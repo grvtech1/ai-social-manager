@@ -1,0 +1,31 @@
+/* R4-V2 P4-B1: the Today page (layer features). Tokens only: no colour, no px spacing, no look name. The lead card, the problems band, the
+   film strip, the poster and the stage tags are drawn by the P3 sheets; this file only arranges the page and styles the four lists
+   under the strip. Own class names are tday-*; every rule sits under [data-kind="v2"] so no old page is touched.
+   On a phone the lists show their first 3 rows and the plan its titles: the whole page stays under 2,500 px (plan 5.4). Nothing is
+   lost: every list ends in a "See all" link, and the problems band (never shortened here) has its own "Show all" button. */
+[data-kind="v2"] .tday-stack { display: grid; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .tday-bad { color: var(--pp-danger); }
+[data-kind="v2"] .tday-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); align-items: start; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .tday-col { display: grid; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .tday-col:empty { display: none; }
+
+[data-kind="v2"] .tday-card { display: grid; gap: var(--pp-space-3); min-width: 0; padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
+[data-kind="v2"] .tday-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--pp-space-3); }
+[data-kind="v2"] .tday-h { display: flex; align-items: baseline; gap: var(--pp-space-2); margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
+[data-kind="v2"] .tday-n { color: var(--pp-text-muted); font-weight: 400; font-size: .875rem; }
+[data-kind="v2"] .tday-link { display: inline-flex; align-items: center; min-height: var(--pp-target); font-size: .875rem; }
+
+[data-kind="v2"] .tday-rows { display: grid; gap: var(--pp-space-2-5); margin: 0; padding: 0; list-style: none; }
+[data-kind="v2"] .tday-rows > li { min-width: 0; }
+[data-kind="v2"] .tday-rows .row-t { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .tday-rows .row-s { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-1-5); margin: var(--pp-space-0-5) 0 0; color: var(--pp-text-muted); }
+[data-kind="v2"] .tday-more { margin: 0; color: var(--pp-text-muted); }
+[data-kind="v2"] .tday-plan, [data-kind="v2"] .tday-mine { display: grid; gap: var(--pp-space-0-5); }
+[data-kind="v2"] .tday-plan-t { margin: 0; font-weight: 700; }
+[data-kind="v2"] .tday-plan .small, [data-kind="v2"] .tday-mine .small { margin: 0; color: var(--pp-text-2); overflow-wrap: anywhere; }
+
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .tday-grid { grid-template-columns: minmax(0, 1fr); }
+  [data-kind="v2"] .tday-rows > li:nth-child(n+4) { display: none; }
+  [data-kind="v2"] .tday-plan .small { display: none; }
+}
