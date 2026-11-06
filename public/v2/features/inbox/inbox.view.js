@@ -18,13 +18,25 @@ const REPLY_MAX = 500; // updateComment keeps at most 500 characters of a reply
 const kbd = (text, key) => html`${text}<kbd class="pp-kbd" aria-hidden="true">${key}</kbd>`;
 const avatar = (item) => html`<span class="inb-avatar" aria-hidden="true">${item.initials}</span>`;
 const PRIMARY = Object.freeze({ draft: T.action.draft, send: T.action.send, copy: T.action.copy });
+const primaryLabel = (item, plan) => (plan === 'send' && item.sendState === 'again' ? T.action.again : PRIMARY[plan]); // the last try posted nothing: Send again
 
 // ---------- the card ----------
+// The reply may already be on the platform (the last try failed in a way that does not say): he is asked to look, and then chooses. The link to the
+// comment is the one primary (a safe step); both choices are plain buttons for this comment only (the id is in the action), and Enter never picks one.
+function checkActions(item, later) {
+  const open = item.url ? html`<a class="btn btn-primary" href="${item.url}" target="_blank" rel="noopener noreferrer">${T.action.open}</a>` : '';
+  const again = button({ label: T.action.confirm, action: `confirm-send:${item.id}` });
+  const mark = button({ label: T.action.mark, action: `mark-sent:${item.id}` });
+  const drop = button({ variant: 'quiet', label: kbd(T.action.drop, 'X'), action: 'drop', keyshortcuts: 'X' });
+  return html`<div class="pp-tf-act">${open}${again}${mark}${later}<span class="pp-tf-end">${drop}</span></div>`;
+}
+
 function actions(item, plan, drafting) {
   const later = button({ label: kbd(T.action.later, 'L'), action: 'later', keyshortcuts: 'L' });
   if (plan === 'drop') return html`<div class="pp-tf-act">${button({ variant: 'primary', label: kbd(T.action.drop, 'X'), action: 'drop', keyshortcuts: 'X' })}${later}</div>`;
+  if (plan === 'check') return checkActions(item, later);
   const busy = drafting === item.id;
-  const primary = button({ variant: 'primary', label: kbd(PRIMARY[plan], 'Enter'), action: 'keep', keyshortcuts: 'Enter', busy, busyLabel: T.action.drafting });
+  const primary = button({ variant: 'primary', label: kbd(primaryLabel(item, plan), 'Enter'), action: 'keep', keyshortcuts: 'Enter', busy, busyLabel: T.action.drafting });
   const edit = button({ label: kbd(T.action.edit, 'E'), action: 'edit', keyshortcuts: 'E' });
   const drop = button({ variant: 'quiet', label: kbd(T.action.drop, 'X'), action: 'drop', keyshortcuts: 'X' });
   return html`<div class="pp-tf-act">${primary}${edit}${later}<span class="pp-tf-end">${drop}</span></div>`;
@@ -35,16 +47,18 @@ function draftBlock(item, ui) {
   if (ui.editing) {
     return field({ id: 'draft-in', label: T.editLabel, type: 'textarea', value: ui.editText ?? item.draft, hint: T.editHint, max: REPLY_MAX, counter: true, lang: item.draftLang, attrs: { rows: 4, 'data-draft-editor': '' } });
   }
-  if (!item.draft.trim()) return html`<p class="inb-note">${T.noDraft}</p>`;
+  if (!item.draft.trim()) return html`<p class="inb-note">${T.noDraft}<span class="pp-kbd-hint">${T.noDraftKey}</span></p>`;
   return html`<div class="inb-draft"><p class="inb-draft-h">${T.draftLabel}</p><p class="inb-draft-text"${attr('lang', safeLang(item.draftLang))}>${item.draft}</p></div>`;
 }
 
 const copyNote = (item) => html`<p class="inb-note">${fmt(item.notSent ? T.notSentNote : T.copyNote, { platform: item.platformName })}</p>`;
-const notes = (item, plan, ui) => html`${plan === 'copy' ? copyNote(item) : ''}${plan === 'send' && ui.stopped ? html`<p class="inb-note">${T.stoppedNote}</p>` : ''}`;
+const checkNote = (item) => html`<p class="inb-note">${item.checkText || fmt(T.checkNote, { platform: item.platformName })}</p>`; // the server's own sentence when it gave one
+const againNote = () => html`<p class="inb-note">${T.againNote}</p>`;
+const notes = (item, plan, ui) => html`${plan === 'copy' ? copyNote(item) : ''}${plan === 'check' ? checkNote(item) : ''}${plan === 'send' && item.sendState === 'again' ? againNote() : ''}${plan === 'send' && ui.stopped ? html`<p class="inb-note">${T.stoppedNote}</p>` : ''}`;
 
 function focusCard(item, ui) {
   const base = planOf(item);
-  const plan = ui.editing && base !== 'drop' ? (item.canSend ? 'send' : 'copy') : base; // with the reply box open Enter sends what is in it
+  const plan = ui.editing && base !== 'drop' && base !== 'check' ? (item.canSend ? 'send' : 'copy') : base; // with the reply box open Enter sends what is in it
   const where = item.video ? html`<a class="inb-on" href="#/videos/${encodeURIComponent(item.video.id)}"><span class="inb-on-text">${fmtHtml(T.on, { title: html`<strong>${item.video.title}</strong>` })}</span></a>` : ''; // one span: the link is a flex box, which would drop the space beside <strong>
   const head = html`<h2 class="inb-who" id="tf-h">${avatar(item)}<span>${fmt(T.who, { author: item.author, platform: item.platformName })}</span></h2><p class="inb-meta">${fmt(T.meta, { age: item.age, group: T.catOne[item.cat] })}</p>`;
   const text = html`<p class="inb-text"${attr('lang', safeLang(item.lang))}>${item.text}</p>${where}`;

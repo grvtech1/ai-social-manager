@@ -1094,7 +1094,7 @@ test('inbox page: a flagged comment has no draft, says why, and Drop is the one 
 
 test('inbox page: no draft yet -> the primary writes one; an imported comment -> the primary copies and says why', () => {
   const none = String(V.inboxHtml({ queue: queueOf([row(1, { status: 'new', draft_reply: null })]) }));
-  assert.match(none, /There is no draft yet\. Press Enter to write one\./);
+  assert.match(none, /There is no draft yet\.<span class="pp-kbd-hint"> Press Enter to write one\.<\/span>/);
   assert.match(none, /class="btn btn-primary"[^>]*data-action="keep"[^>]*>Write a draft</);
   const busy = String(V.inboxHtml({ queue: queueOf([row(1, { status: 'new', draft_reply: null })]), drafting: 'cmt_1' }));
   assert.match(busy, /aria-busy="true"/);
@@ -1438,6 +1438,8 @@ test('api: commentsApi calls the same endpoints the v1 community view calls', as
   await c.setStatus('cmt_1', 'ignored');
   await c.fetchNow();
   await c.draft('a/b?c');
+  await c.send('cmt_1', { confirmNotPosted: true });
+  await c.setStatus('cmt_1', 'sent');
   assert.deepEqual(sent, [
     ['POST', '/api/comments/cmt_1/draft'],
     ['PUT', '/api/comments/cmt_1', { status: 'approved', draft_reply: 'Thanks' }],
@@ -1445,6 +1447,8 @@ test('api: commentsApi calls the same endpoints the v1 community view calls', as
     ['PUT', '/api/comments/cmt_1', { status: 'ignored' }],
     ['POST', '/api/comments/fetch'],
     ['POST', '/api/comments/a%2Fb%3Fc/draft'],
+    ['POST', '/api/comments/cmt_1/send', { confirmNotPosted: true }],
+    ['PUT', '/api/comments/cmt_1', { status: 'sent' }],
   ]);
 });
 

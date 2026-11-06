@@ -34,9 +34,10 @@ export function commentsApi(api = lazyApi) {
   return Object.freeze({
     draft: (id) => api('POST', `/api/comments/${enc(id)}/draft`), // -> { reply, method }
     approve: (id, text) => api('PUT', `/api/comments/${enc(id)}`, { status: 'approved', draft_reply: text }),
-    // queues the job (only an approved comment from the API is accepted) and answers with it. The key is reply:<id> and a finished job with that key is returned
-    // again, so a second send after a failure starts nothing: the answer is the OLD failed job (retryJob refuses community.send_reply as well).
-    send: (id) => api('POST', `/api/comments/${enc(id)}/send`),
+    // queues the job (only an approved comment from the API is accepted) and answers with it. On the server of today a finished job with the key reply:<id> is
+    // returned again, so a second send after a failure starts nothing (the answer is the OLD failed job). A newer server (fix-send-retry-phone-stop) starts a new
+    // try when the last one provably posted nothing, answers 409 with a sentence when it may have gone out, and then wants { confirmNotPosted: true } (the body).
+    send: (id, body) => (body ? api('POST', `/api/comments/${enc(id)}/send`, body) : api('POST', `/api/comments/${enc(id)}/send`)),
     job: async (id) => (await api('GET', `/api/jobs/${enc(id)}`)).job, // { id, status: queued|running|paused|succeeded|failed|cancelled, last_error }
     setStatus: (id, status) => api('PUT', `/api/comments/${enc(id)}`, { status }),
     fetchNow: () => api('POST', '/api/comments/fetch'), // queues a community.fetch job

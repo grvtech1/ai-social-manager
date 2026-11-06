@@ -71,11 +71,12 @@ export function createInboxActions(d) {
     toastFor(entry, fmt(T.said.sending, names(entry.item)), fmt(T.said.sendingSaid, names(entry.item)));
   }
 
-  function queueSend(item, reply) {
+  // `confirm`: he checked the platform and the reply is not there, so the server may start another try (confirmNotPosted). Only sendAgain sets it.
+  function queueSend(item, reply, { confirm = false } = {}) {
     const taken = take(d.getQueue(), item.id);
     if (!taken) return;
     d.setQueue(taken.queue);
-    const entry = { kind: 'send', item, reply, record: taken.record, state: 'pending', timer: null, handle: null };
+    const entry = { kind: 'send', item, reply, confirm, record: taken.record, state: 'pending', timer: null, handle: null };
     entry.timer = d.setTimer(() => commit(entry), UNDO_MS);
     stack = [...stack.filter((e) => e.kind === 'send'), entry];
     showSend(entry);
@@ -95,22 +96,34 @@ export function createInboxActions(d) {
       await serial(async () => {
         await d.api.approve(entry.item.id, entry.reply);
         approved = true;
-        job = await d.api.send(entry.item.id);
+        job = await d.api.send(entry.item.id, entry.confirm ? { confirmNotPosted: true } : undefined);
       });
       d.say('polite', fmt(T.said.sent, names(entry.item)));
       watchJob(entry, job);
     } catch (err) {
+      if (err?.status === 409) { refused(entry, err); return; }
       restore(entry, approved ? { draft: entry.reply, status: 'approved' } : {}, fmt(T.said.sendFailed, { name: entry.item.author, reason: why(err) }));
     }
   }
 
-  // The server only queued the send. It answers with the job: a job that already failed is an OLD one (same key, nothing new was started).
-  // Both cases end the same way: the comment is back, the reason is said, and because the server will not run a second send for it, the primary is Copy reply.
+  // The server said 409 to a send: either the reply is already marked sent, or the last try may already be on the platform and he must check it first
+  // (the server's own sentence goes on the card, word for word; nothing is sent again until he chooses).
+  function refused(entry, err) {
+    if (/already sent/i.test(why(err))) { d.say('polite', fmt(T.said.alreadySent, names(entry.item))); return; } // the comment stays out
+    restore(entry, { draft: entry.reply, status: 'approved', sendState: 'check', checkText: why(err) }, fmt(T.said.checkFirst, names(entry.item)));
+  }
+
+  const sentence = (text) => { const t = why(text); return t ? `${t.replace(/[.!?]+$/, '')}.` : ''; };
+
+  // The server only queued the send. A failed job says what the failure means (result.delivery, newer servers): "not_delivered" = nothing was posted, so he may
+  // send again; "ambiguous" = it may be on the platform, so he checks first. With no such record (an older server, which also answers a second send with the OLD
+  // failed job and starts nothing) the comment is back with the old rule: it cannot be sent again here, so the primary is Copy reply.
   function notSent(entry, job) {
-    const text = why(job?.last_error);
-    const reason = text ? `${text.replace(/[.!?]+$/, '')}.` : '';
-    const message = fmt(T.said.notSent, { name: entry.item.author, platform: entry.item.platformName, reason }).replace(/\s{2,}/g, ' ');
-    restore(entry, { draft: entry.reply, status: 'approved', canSend: false, notSent: true }, message);
+    const fields = { draft: entry.reply, status: 'approved' };
+    const delivery = job?.result?.delivery;
+    if (delivery === 'not_delivered') return restore(entry, { ...fields, sendState: 'again', checkText: null }, fmt(T.said.sendAgain, { ...names(entry.item), reason: sentence(job.last_error) }).replace(/\s{2,}/g, ' '));
+    if (delivery === 'ambiguous') return restore(entry, { ...fields, sendState: 'check', checkText: null }, fmt(T.said.checkFirst, names(entry.item)));
+    return restore(entry, { ...fields, canSend: false, notSent: true }, fmt(T.said.notSent, { ...names(entry.item), reason: sentence(job?.last_error) }).replace(/\s{2,}/g, ' '));
   }
 
   async function watchJob(entry, job) {
@@ -131,22 +144,48 @@ export function createInboxActions(d) {
     reversible(item, reply, 'copy');
   }
 
-  /** Drop and copy: the comment leaves now, the server hears it now (not waited for: the next key must not stall), Undo sends the old status back. */
+  // What each reversible action tells him, tells the server, and says when the server refuses.
+  const REVERSIBLE = {
+    drop: { words: () => [T.said.dropped, T.said.droppedSaid], run: (item) => d.api.setStatus(item.id, 'ignored'), failed: T.said.dropFailed },
+    copy: { words: (item) => [fmt(T.said.copied, names(item)), T.said.copiedSaid], run: (item, reply) => d.api.approve(item.id, reply), failed: T.said.dropFailed },
+    sent: { words: () => [T.said.markedSent, T.said.markedSentSaid], run: (item) => d.api.setStatus(item.id, 'sent'), failed: T.said.markFailed }, // "it is there": he found his reply on the platform
+  };
+
+  /** Drop, copy and mark as sent: the comment leaves now, the server hears it now (not waited for: the next key must not stall), Undo sends the old status back. */
   function reversible(item, reply, kind) {
     const taken = take(d.getQueue(), item.id);
     if (!taken) return;
     d.setQueue(taken.queue);
     const entry = { kind, item, record: taken.record, prev: item.status, state: 'done', handle: null };
     stack = [...stack.filter((e) => e.kind === 'send'), entry];
-    const copied = kind === 'copy';
-    toastFor(entry, copied ? fmt(T.said.copied, names(item)) : T.said.dropped, copied ? T.said.copiedSaid : T.said.droppedSaid);
+    const how = REVERSIBLE[kind];
+    toastFor(entry, ...how.words(item));
     changed();
-    serial(() => (copied ? d.api.approve(item.id, reply) : d.api.setStatus(item.id, 'ignored'))).catch((err) => {
+    serial(() => how.run(item, reply)).catch((err) => {
       if (!stack.includes(entry)) return; // already undone: nothing to put back
       remove(entry);
       entry.handle?.dismiss();
-      restore(entry, {}, fmt(T.said.dropFailed, { reason: why(err) }));
+      restore(entry, {}, fmt(how.failed, { reason: why(err) }));
     });
+  }
+
+  // The two choices of the check state. Each acts only on the comment in focus that is waiting for a choice and only on the id of the button that was
+  // pressed, so a double click (the first press already moved the next card in) or a stale button changes nothing, and nothing is ever confirmed by Enter.
+  const waitingToCheck = (id) => { const item = current(d.getQueue()); return item?.id === id && item.sendState === 'check' ? item : null; };
+
+  /** "I checked: it is not there, send again": the same Undo window as every send, then the server is told { confirmNotPosted: true }. */
+  function sendAgain(id) {
+    const item = waitingToCheck(id);
+    if (!item) return;
+    const reply = item.draft.trim();
+    if (!reply) { d.say('assertive', T.said.writeFirst); return; }
+    queueSend(item, reply, { confirm: true });
+  }
+
+  /** "It is there: mark as sent": records it (status sent). Undo puts the status back. */
+  function markSent(id) {
+    const item = waitingToCheck(id);
+    if (item) reversible(item, '', 'sent');
   }
 
   async function keep({ text } = {}) {
@@ -156,6 +195,7 @@ export function createInboxActions(d) {
     const plan = editing && item.cat !== 'flagged' ? (item.canSend ? 'send' : 'copy') : planOf(item);
     if (plan === 'draft') return writeDraft(item);
     if (plan === 'drop') return drop();
+    if (plan === 'check') { d.say('polite', fmt(T.said.checkReminder, names(item))); return; } // never a blind send: he opens the comment and chooses
     const reply = String(editing ? text : item.draft).trim();
     if (!reply) { d.say('assertive', T.said.writeFirst); return; }
     if (plan === 'send') return queueSend(item, reply);
@@ -212,5 +252,5 @@ export function createInboxActions(d) {
   const pendingList = () => sends().map((e) => ({ id: e.item.id, ...names(e.item) }));
   const undoSend = (id) => { const entry = sends().find((e) => e.item.id === id); if (entry) undoEntry(entry); };
 
-  return Object.freeze({ keep, drop, later, undo, undoSend, flush: () => Promise.all(sends().map(commit)), pending: () => sends().length, pendingList });
+  return Object.freeze({ keep, drop, later, undo, undoSend, sendAgain, markSent, flush: () => Promise.all(sends().map(commit)), pending: () => sends().length, pendingList });
 }

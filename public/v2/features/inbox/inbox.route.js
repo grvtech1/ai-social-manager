@@ -23,6 +23,9 @@ import { errorHtml, inboxHtml } from './inbox.view.js';
 
 const T = STRINGS.inbox;
 const LEAVE_MS = 180; // plan 3.4: the card leaves in 180 ms (the next one enters in 200 ms, CSS)
+const CLICK_GAP_MS = 400; // two clicks on a send button closer than this are one (a double click: the next card is already under the mouse)
+const KEYBOARD_MS = 300; // the on-screen keyboard takes about this long to rise; then the reply box is scrolled above it
+const GUARDED = new Set(['keep', 'confirm-send', 'mark-sent']); // the buttons that send, or settle a send; Drop and the rest can be undone, so they are not held back
 const FETCH_WAIT_MS = 4000; // after "Check for new comments": look again after 4 s, then after 8 s more, then stop
 const FOCUS = Object.freeze({ primary: '.pp-tf-act .btn-primary', row: '[data-pick][aria-current="true"]', edit: '#draft-in', editButton: '[data-action="edit"]', heading: 'h1' });
 const why = (err) => String(err?.message ?? err ?? '').trim();
@@ -42,6 +45,8 @@ export async function render(pageEl, rest, params, deps = {}) {
   const replaceUrl = deps.replaceUrl ?? ((hash) => win.history.replaceState(null, '', hash));
   const wait = deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   const reduced = deps.reduced ?? reducedMotion;
+  const now = deps.now ?? Date.now;
+  const touch = deps.touch ?? (() => win.matchMedia?.('(hover: none)')?.matches === true);
   const view = parseView(params);
 
   let alive = true;
@@ -223,15 +228,26 @@ export async function render(pageEl, rest, params, deps = {}) {
   }
 
   pageEl.setAttribute('data-screen', 'inbox');
-  const CLICK = { keep, edit, drop: DO.drop, later: DO.later, catall: DO.catall, fetch: fetchNow, retry: begin, dismiss: DO.dismiss, 'undo-send': (id) => actions.undoSend(id) };
+  const CLICK = { keep, edit, drop: DO.drop, later: DO.later, catall: DO.catall, fetch: fetchNow, retry: begin, dismiss: DO.dismiss, 'undo-send': (id) => actions.undoSend(id), 'confirm-send': (id) => actions.sendAgain(id), 'mark-sent': (id) => actions.markSent(id) };
+  let lastSendClick = -Infinity;
   pageEl.addEventListener('click', (e) => {
     const b = e.target?.closest?.('[data-action]');
     const [name, arg] = b && b.tagName !== 'A' ? String(b.dataset.action).split(':') : [];
     const run = name ? CLICK[name] : null;
     if (!run || leaving) return;
     e.preventDefault();
+    if (GUARDED.has(name)) {
+      if (now() - lastSendClick < CLICK_GAP_MS) return;
+      lastSendClick = now();
+    }
     if (name !== 'dismiss' && name !== 'fetch') notice = null;
     run(arg);
+  });
+  // a touch screen: the keyboard rises over the reply box, so once it has had time to rise the box is scrolled into the middle of what is left
+  pageEl.addEventListener('focusin', (e) => {
+    const box = e.target;
+    if (box?.id !== 'draft-in' || !touch()) return;
+    wait(KEYBOARD_MS).then(() => { if (alive) box.scrollIntoView?.({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' }); });
   });
   pageEl.addEventListener('input', (e) => { if (e.target?.id === 'draft-in') ui = Object.freeze({ ...ui, editText: e.target.value }); });
   bindFieldCounters(pageEl, say);
