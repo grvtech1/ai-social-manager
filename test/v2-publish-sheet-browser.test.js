@@ -19,6 +19,8 @@ const SETTINGS = { publishing: { platforms: ['youtube', 'instagram', 'facebook']
 const CONNECTED = { youtube: { status: 'connected' }, instagram: { status: 'connected' }, facebook: { status: 'connected' } };
 const VIDEO = { id: 'v1', title: 'Stop repeating yourself to AI', targetPlatforms: ['youtube', 'instagram'], plannedAt: null, durationS: 58, fbReady: false, fbNeedsReview: false };
 const tick = () => new Promise((r) => setImmediate(r));
+/** A request the test settles by hand: hold.resolve() or hold.reject(error). */
+const deferred = () => { const d = {}; d.promise = new Promise((res, rej) => { d.resolve = res; d.reject = rej; }); return d; };
 
 // ---------- A1: pure rules ----------
 test('platformChoices: targets plus the Facebook Page that follows Instagram, only the enabled ones, all ticked', () => {
@@ -87,7 +89,7 @@ function open(over = {}) {
   let t = NOW;
   const deps = {
     doc, now: () => t, ...(over.realAnnounce ? {} : { announce: (kind, text) => said.push([kind, text]) }),
-    send: async (id, body) => { sent.push({ id, body }); if (over.sendError) throw over.sendError; return { postIds: ['pa', 'pb'] }; },
+    send: async (id, body) => { sent.push({ id, body }); if (over.hold) await over.hold.promise; if (over.sendError) throw over.sendError; return { postIds: ['pa', 'pb'] }; },
     loadPosts: over.loadPosts ?? (async () => over.posts ?? []),
     toast: (m) => toasts.push(m),
   };
@@ -243,6 +245,104 @@ test('one click is one send: a second click while it is sending does nothing', a
   assert.equal(h.sent.length, 1);
 });
 
+// ---------- H6: the sheet cannot be closed while the request is in flight ----------
+const settledState = (promise) => { const s = { done: false, value: undefined }; promise.then((v) => { s.done = true; s.value = v; }); return s; };
+
+test('while a send is in flight Esc and Cancel do nothing, Cancel says why, and a second press sends nothing; success then resolves with the result', async () => {
+  const hold = deferred();
+  const h = open({ hold });
+  await tick();
+  const closedState = settledState(h.sheet.closed);
+  h.primary().click();
+  await tick();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.primary().getAttribute('aria-busy'), 'true');
+  assert.equal(h.primary().getAttribute('aria-disabled'), 'true');
+  assert.equal(h.primary().textContent, 'Sending…');
+  assert.equal(h.cancel().getAttribute('aria-disabled'), 'true', 'Cancel is off while it sends');
+  const why = h.doc.getElementById(h.cancel().getAttribute('aria-describedby'));
+  assert.match(why.textContent, /Publishing/, 'and the reason is visible text');
+  assert.equal(h.doc.activeElement, h.primary(), 'focus stays inside the sheet');
+  press(h.doc, 'Escape');
+  h.cancel().click();
+  h.primary().click();
+  await tick();
+  assert.equal(h.sheet.dialog.isOpen(), true, 'neither Esc nor Cancel closed it');
+  assert.equal(h.sent.length, 1, 'a second press sent nothing');
+  assert.equal(closedState.done, false, 'closed is still waiting');
+  hold.resolve();
+  const result = await h.sheet.closed;
+  assert.deepEqual(result, { mode: 'scheduled', postIds: ['pa', 'pb'] });
+  assert.equal(h.sheet.dialog.isOpen(), false);
+  assert.deepEqual(h.toasts, ['Publishing scheduled']);
+});
+
+test('Esc during a Now send does not close it; the live upload line then appears and Done resolves the result', async () => {
+  const hold = deferred();
+  const h = open({ hold });
+  await tick();
+  h.choose('now');
+  h.primary().click();
+  await tick();
+  press(h.doc, 'Escape');
+  assert.equal(h.sheet.dialog.isOpen(), true);
+  hold.resolve();
+  await tick();
+  assert.equal(h.sheet.dialog.isOpen(), true);
+  assert.equal(h.q('pp-job-status').getAttribute('post-ids'), 'pa,pb');
+  assert.equal(h.primary().textContent, 'Done');
+  assert.equal(h.primary().getAttribute('aria-busy'), null);
+  h.primary().click();
+  assert.deepEqual(await h.sheet.closed, { mode: 'now', postIds: ['pa', 'pb'] });
+});
+
+test('a send that fails shows the error INSIDE the open sheet as visible text, gives Cancel and the button back, and Esc works again', async () => {
+  const hold = deferred();
+  const h = open({ hold });
+  await tick();
+  h.primary().click();
+  await tick();
+  hold.reject(new Error('Network error calling graph.facebook.com: ENOTFOUND'));
+  await tick();
+  assert.equal(h.sheet.dialog.isOpen(), true, 'it stays open');
+  const err = h.doc.getElementById('pub-send-err');
+  assert.equal(err.hidden, false);
+  assert.match(err.textContent, /The PC could not reach the platform\. The internet may be down\./);
+  assert.equal(h.sheet.dialog.el.contains(err), true, 'the text is inside the sheet');
+  assert.deepEqual(h.said.at(-1), ['assertive', err.textContent], 'and it is also said');
+  assert.equal(h.primary().textContent, 'Schedule for today, 6:30 PM', 'the button is back');
+  for (const b of [h.primary(), h.cancel()]) assert.deepEqual([b.getAttribute('aria-disabled'), b.getAttribute('aria-busy')], [null, null]);
+  assert.equal(h.text('pub-status'), '');
+  press(h.doc, 'Escape');
+  assert.equal(h.sheet.dialog.isOpen(), false, 'once nothing is in flight Esc closes it again');
+  assert.equal(await h.sheet.closed, null);
+});
+
+test('safety net: if a close slips through while the request is in flight, closed still waits for the answer and delivers it', async () => {
+  const ok = deferred();
+  const a = open({ hold: ok });
+  await tick();
+  const aState = settledState(a.sheet.closed);
+  a.primary().click();
+  await tick();
+  a.sheet.dialog.close(); // a path the sheet cannot hold back (the browser's own cancel with the focus outside)
+  await tick();
+  assert.equal(aState.done, false, 'closed does not report "nothing happened" while the POST runs');
+  ok.resolve();
+  assert.deepEqual(await a.sheet.closed, { mode: 'scheduled', postIds: ['pa', 'pb'] }, 'the caller still gets the result and can refresh');
+  assert.deepEqual(a.toasts, ['Publishing scheduled'], 'and he is told');
+
+  const bad = deferred();
+  const b = open({ hold: bad });
+  await tick();
+  b.primary().click();
+  await tick();
+  b.sheet.dialog.el.dispatchEvent(new FakeEvent('cancel', { bubbles: false }));
+  bad.reject(new Error('boom'));
+  assert.equal(await b.sheet.closed, null);
+  assert.equal(b.said.at(-1)[0], 'assertive', 'a failure after such a close is at least said');
+});
+
 test('a send that fails keeps the sheet open, says what to do in plain words, and lets him press again', async () => {
   const h = open({ sendError: new Error('Network error calling graph.facebook.com: ENOTFOUND') });
   await tick();
@@ -361,7 +461,10 @@ window.__sent = [];
 const video = { id: 'v1', title: 'Stop repeating yourself to AI', targetPlatforms: ['youtube', 'instagram'], plannedAt: null, durationS: Number(q.get('dur') ?? 58), fbReady: false, fbNeedsReview: false };
 const settings = { publishing: { platforms: ['youtube', 'instagram', 'facebook'], postTimes: { youtube: '18:30' }, timezone: 'Asia/Kolkata' } };
 document.getElementById('view').querySelector('h1').focus();
-window.__sheet = openPublish({ video, accounts: null, settings }, { now: () => now, send: async (id, body) => { window.__sent.push(body); return { postIds: ['pa'] }; }, loadPosts: async () => [], toast() {} });
+// ?hold=1: the request stays in flight until the test calls window.__release()
+const hold = q.get('hold') ? new Promise((resolve) => { window.__release = resolve; }) : null;
+window.__sheet = openPublish({ video, accounts: null, settings }, { now: () => now, send: async (id, body) => { window.__sent.push(body); if (hold) await hold; return { postIds: ['pa'] }; }, loadPosts: async () => [], toast() {} });
+window.__sheet.closed.then((result) => { window.__closedWith = result ?? 'none'; });
 window.__ready = true;
 `;
 
@@ -405,7 +508,15 @@ async function boot(t) {
       for (let i = 0; i < 60; i += 1) { if (await evalJs('window.__ready === true').catch(() => false)) break; await new Promise((r) => setTimeout(r, 150)); }
       await new Promise((r) => setTimeout(r, 300));
     };
-    return { evalJs, load, close: async () => { await browser.close().catch(() => {}); server.close(); } };
+    // real input events (a synthetic KeyboardEvent never triggers the browser's own close request, a CDP key press does)
+    const key = async (name, code) => {
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: code });
+    };
+    const click = async (x, y) => {
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+    };
+    return { evalJs, load, key, click, close: async () => { await browser.close().catch(() => {}); server.close(); } };
   })();
   return booting;
 }
@@ -452,4 +563,28 @@ test('browser: Facebook over 90 s is disabled with its reason on screen; no plat
   await b.evalJs('const d = document.getElementById("pub-date"); d.value = "2026-11-05"; d.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-dialog-role=primary]").click()');
   assert.equal(await b.evalJs('document.activeElement.id'), 'pub-date');
   assert.equal(await b.evalJs('window.__sent.length'), 0);
+});
+
+test('browser: Esc, a click on the scrim and Cancel do nothing while the request is in flight; when it settles the sheet reports the result (H6)', async (t) => {
+  const b = await boot(t);
+  if (!b) return;
+  const waitFor = async (expression) => { // bounded: at most 4 s
+    for (let i = 0; i < 40; i += 1) { if (await b.evalJs(expression)) return true; await new Promise((r) => setTimeout(r, 100)); }
+    return false;
+  };
+  await b.load({ width: 1440, query: '&hold=1' });
+  await b.evalJs('document.querySelector("[data-dialog-role=primary]").click()');
+  assert.equal(await waitFor('window.__sent.length === 1'), true, 'the request is in flight');
+  assert.equal(await b.evalJs('document.querySelector("[data-dialog-role=cancel]").getAttribute("aria-disabled")'), 'true');
+  assert.match(await b.evalJs('document.getElementById("pub-status").textContent'), /Publishing/, 'the reason is on screen');
+  await b.key('Escape', 27); // a real key press: the browser would close the dialog if the sheet did not hold it
+  await b.click(5, 5); // the scrim, outside the panel
+  await b.evalJs('document.querySelector("[data-dialog-role=cancel]").click()');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(await b.evalJs('document.querySelector("dialog.pp-dialog").open'), true, 'still open');
+  assert.equal(await b.evalJs('window.__closedWith === undefined'), true, 'closed has not reported yet');
+  assert.equal(await b.evalJs('window.__sent.length'), 1, 'and nothing was sent twice');
+  await b.evalJs('window.__release()');
+  assert.equal(await waitFor('window.__closedWith && window.__closedWith.mode === "scheduled"'), true, 'closed reports the result');
+  assert.equal(await b.evalJs('document.querySelector("dialog.pp-dialog")'), null, 'and the sheet is gone');
 });

@@ -18,6 +18,7 @@ const TEXT = Object.freeze({
   title: 'Publish this video', cancel: 'Cancel', done: 'Done', where: 'Where', when: 'When', slot: 'Next free slot', now: 'Now', pick: 'Pick a time',
   day: 'Day', time: (tz) => `Time (${tz})`, nowLine: 'Uploads start at once.', noSlot: 'No free day found. Pick a time.', planned: 'Your planned time: ',
   keepOn: 'The computer must be on at the scheduled time.', started: 'Publishing started', sending: 'Sending…', starting: 'Starting…',
+  sendingStatus: 'Publishing… Keep this window open until it is done.',
   postsFailed: 'Could not check your other videos, so the one-a-day check is off.', notConnected: 'Not connected. Connect it in Settings, under Accounts.',
   none: 'No platform is switched on for this video. Turn one on in Settings, under Publishing rules.', failed: 'Could not start publishing.',
   nudge: (title, published, when) => `Within ${SPACING_HOURS} h: "${title}" (${published ? 'posted' : 'scheduled'} ${when}). One video a day works best. Move this one later?`,
@@ -124,11 +125,16 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
   const st = { posts: posts ?? [], slot: null, touched: false, sending: false, done: false, result: null };
   let resolveClosed;
   const closed = new Promise((resolve) => { resolveClosed = resolve; });
+  let settled = false;
+  // `closed` says how it ended: the result of a send that worked, else null. While a request is in flight it says nothing yet, even if
+  // the dialog got closed by a path the sheet cannot hold back: the callers refresh and show the "published" moment from this answer.
+  const settle = () => { if (!settled) { settled = true; resolveClosed(st.result); } };
   const form = choices.length ? buildForm(doc, { video, choices, tz }) : null;
   const primary = dialogButton(doc, { label: TEXT.title, variant: 'primary', role: 'primary', onClick: () => go() });
-  const cancel = dialogButton(doc, { label: TEXT.cancel, variant: 'quiet', role: 'cancel', onClick: () => dialog.close() });
+  const cancel = dialogButton(doc, { label: TEXT.cancel, variant: 'quiet', role: 'cancel', onClick: () => { if (!st.sending) dialog.close(); } });
+  for (const b of [primary, cancel]) b.classList.add('pp-publish__btn');
   const dialog = createDialog({
-    title: TEXT.title, sheet: true, closeLabel: '', doc, footer: [cancel, primary], onClose: () => resolveClosed(st.result),
+    title: TEXT.title, sheet: true, closeLabel: '', doc, footer: [cancel, primary], onClose: () => { if (!st.sending) settle(); },
     content: (body) => body.append(...(form ? form.root : [h(doc, 'p', { class: 'pp-publish__none' }, TEXT.none)])),
   });
   if (!form) {
@@ -157,14 +163,21 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
     form.nudge.textContent = near.length ? TEXT.nudge(near[0].title, near[0].published, fmtWhen(near[0].at, tz)) : '';
   }
 
-  function sync() {
+  /** The words and parts that follow the choices; errors stay as they are. */
+  function paintLabels() {
     if (st.done) return;
-    clearErrors();
     form.pickBox.hidden = choice() !== 'pick';
     const labels = sheetLabels({ slot: st.slot, picked: picked(), tz, now: d.now(), choice: choice(), platformCount: ticked().length });
     form.when.slot.sub.textContent = labels.slotText;
     primary.textContent = labels.button;
     updateNudge();
+  }
+
+  /** A change of any choice: the old messages go, the words follow the choices. */
+  function sync() {
+    if (st.done) return;
+    clearErrors();
+    paintLabels();
   }
 
   function syncSlot() {
@@ -190,9 +203,15 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
     d.announce('assertive', message);
   }
 
-  function showSendError(err) {
+  const errorText = (err) => {
     const text = plainError(err?.message, { contentId: video.id })?.what ?? (String(err?.message ?? '') || TEXT.failed);
-    form.sendErr.textContent = err?.hint ? `${text} ${err.hint}` : text;
+    return err?.hint ? `${text} ${err.hint}` : text;
+  };
+
+  /** The failure is shown INSIDE the open sheet as text (and said), the button is back, he can press again. */
+  function showSendError(err) {
+    paintLabels();
+    form.sendErr.textContent = errorText(err);
     form.sendErr.hidden = false;
     d.announce('assertive', form.sendErr.textContent);
     primary.focus();
@@ -208,22 +227,40 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
     d.announce('polite', TEXT.started);
   }
 
-  async function send(decision) {
-    st.sending = true;
-    primary.setAttribute('aria-busy', 'true');
-    try {
-      const res = await d.send(video.id, decision.body);
-      st.result = { mode: decision.mode, postIds: res?.postIds ?? [] };
-      st.done = true;
-      if (decision.mode === 'now') { showProgress(st.result.postIds); return; }
-      dialog.close(st.result);
-      d.toast(publishDoneText(false));
-    } catch (err) {
-      showSendError(err);
-    } finally {
-      st.sending = false;
-      primary.removeAttribute('aria-busy');
+  /** While a request is in flight the sheet cannot be closed or sent again: Cancel is off and says why, the button is busy, Esc is held. */
+  function setSending(on) {
+    st.sending = on;
+    for (const [btn, name] of [[primary, 'aria-busy'], [primary, 'aria-disabled'], [cancel, 'aria-disabled']]) {
+      if (on) btn.setAttribute(name, 'true'); else btn.removeAttribute(name);
     }
+    if (on) {
+      cancel.setAttribute('aria-describedby', form.status.id); // the visible reason
+      primary.textContent = TEXT.sending;
+      form.status.textContent = TEXT.sendingStatus;
+      primary.focus(); // keep the focus inside the sheet, where Esc is held
+    } else {
+      cancel.removeAttribute('aria-describedby');
+      form.status.textContent = '';
+    }
+  }
+
+  async function send(decision) {
+    setSending(true);
+    let res = null;
+    let failure = null;
+    try { res = await d.send(video.id, decision.body); } catch (err) { failure = err; }
+    setSending(false);
+    if (failure) {
+      if (dialog.isOpen()) showSendError(failure);
+      else { d.announce('assertive', errorText(failure)); settle(); } // closed by a path that slipped through: the best left is to say it
+      return;
+    }
+    st.result = { mode: decision.mode, postIds: res?.postIds ?? [] };
+    st.done = true;
+    if (!dialog.isOpen()) { settle(); d.toast(decision.mode === 'now' ? TEXT.started : publishDoneText(false)); return; }
+    if (decision.mode === 'now') { showProgress(st.result.postIds); return; }
+    dialog.close(st.result);
+    d.toast(publishDoneText(false));
   }
 
   function go() {
@@ -243,6 +280,15 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
     refuse(decision.field === 'pf' ? 'pf' : decision.field, decision.message);
     return undefined;
   }
+
+  // Esc inside the sheet is held while sending: pp-dialog skips an Esc whose default was prevented by a widget inside it. The title, body and
+  // footer listeners run before the dialog's own (bubbling). The scrim and the browser's own cancel (focus outside) are held in the capture
+  // phase, which runs first on the dialog itself; if a browser does not, onClose above is the safety net.
+  const holdEsc = (ev) => { if (st.sending && ev.key === 'Escape') ev.preventDefault(); };
+  for (const part of [dialog.titleEl, dialog.bodyEl, dialog.footerEl]) part.addEventListener('keydown', holdEsc);
+  const holdClose = (ev) => { if (st.sending) { ev.preventDefault(); ev.stopImmediatePropagation?.(); } };
+  dialog.el.addEventListener('cancel', holdClose, true);
+  dialog.el.addEventListener('click', (ev) => { if (ev.target === dialog.el) holdClose(ev); }, true);
 
   for (const b of form.boxes) b.input.addEventListener('change', sync);
   for (const v of ['slot', 'now', 'pick']) form.when[v].input.addEventListener('change', sync);

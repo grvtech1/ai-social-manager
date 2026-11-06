@@ -18,6 +18,12 @@
 .pp-publish__live { display: block; padding: var(--pp-space-3) 0; font-weight: 700; }
 .pp-publish__none { margin: 0; color: var(--pp-text-muted); }
 
+/* While a request is in flight (and for a sheet with no platform) a footer button is off: aria-disabled, never the disabled attribute.
+   Cancel says why in the visible status line above it. The extra class keeps this rule above the dialog's variant colours. */
+.pp-publish__btn.pp-dialog__btn[aria-disabled="true"],
+.pp-publish__btn.pp-dialog__btn[aria-disabled="true"]:hover { background: var(--pp-surface-sunken); color: var(--pp-text-disabled); cursor: not-allowed; }
+.pp-publish__btn.pp-dialog__btn[aria-busy="true"] { cursor: progress; }
+
 @media (max-width: 47.99rem) {
   .pp-publish__pick { grid-template-columns: minmax(0, 1fr); }
 }
