@@ -81,6 +81,7 @@ const CODE_HINTS = Object.freeze({
   engine_snapshot_busy: 'Wait until the file is saved, then try again.',
   engine_snapshot_failed: 'Try again.',
   engine_job_exists: 'Stop that job first, or wait for it to finish.',
+  engine_queue_full: 'Wait for a job to finish, or stop one.',
   engine_estimate_busy: 'Wait for the estimate to finish.',
   engine_preview_gone: 'Make a new preview.',
   engine_preview_replaced: 'Open the newer preview.',

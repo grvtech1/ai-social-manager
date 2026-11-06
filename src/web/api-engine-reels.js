@@ -21,7 +21,7 @@ import path from 'node:path';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { resolveEngineConfig } from '../reels/engine-config.js';
-import { PREVIEW_PARTS, prepare } from '../jobs/engine-reels.js';
+import { PREVIEW_PARTS, prepare, stableReelId } from '../jobs/engine-reels.js';
 import { estimateEngineReel } from '../jobs/engine-reels-estimate.js';
 import { addEvent, cancelJob, enqueue } from '../jobs/queue.js';
 import { NOT_IMPORTABLE } from '../jobs/reels-render.js';
@@ -33,6 +33,7 @@ import {
 
 const NUMBERS = Object.freeze(['minFreeDiskMB', 'minFreeMemoryMB', 'cacheMaxMB', 'lockWaitMinutes']);
 const ACTIVE = "('queued', 'running', 'paused')";
+const MAX_ACTIVE_JOBS = 3; // waiting + running + paused: the queue of one laptop worker is not a place to pile up renders
 const NOCASE = process.platform === 'win32' ? ' COLLATE NOCASE' : ''; // Windows file names ignore case: Reel.spec.json is reel.spec.json
 const DISABLED = 'Turn on Reel engine in Settings first.';
 
@@ -137,6 +138,10 @@ export function registerEngineReels(router, ctx, opts = {}) {
       if (dupe) {
         throw new AppError('engine_job_exists', 'This reel already has a job that is waiting or running. Stop it first, or wait for it to finish.', { status: 409, hint: 'Stop that job first, or wait for it to finish.', details: { jobId: dupe.id } });
       }
+      const { n: active } = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE type = 'engine.reels' AND status IN ${ACTIVE}`);
+      if (active >= MAX_ACTIVE_JOBS) {
+        throw new AppError('engine_queue_full', `${MAX_ACTIVE_JOBS} reel jobs are already waiting or running. Wait for one to finish, or stop one, then try again.`, { status: 409, hint: 'Wait for a job to finish, or stop one.' });
+      }
       return enqueue(db, { type: 'engine.reels', payload, maxAttempts: MAX_ATTEMPTS, priority: 1 });
     });
     ok(res, { job: jobSummary(job) }, 202);
@@ -183,6 +188,13 @@ export function registerEngineReels(router, ctx, opts = {}) {
     if (job.status !== 'succeeded' || !previewResultOk(result)) throw notFound('Preview');
     const latest = db.get("SELECT id FROM jobs WHERE type = 'engine.reels' AND status = 'succeeded' AND CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.mode') END = 'preview' AND CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.reelId') END = ? ORDER BY finished_at DESC, id DESC LIMIT 1", result.reelId);
     if (latest?.id !== job.id) throw new AppError('engine_preview_replaced', 'A newer preview of this reel replaced this one. Open the newer one.', { status: 410, hint: 'Open the newer preview.' });
+    // A preview job of the same reel that waits, runs or is paused removes and rewrites this very file: say so now, whatever the file holds.
+    const making = db.all(`SELECT payload_json FROM jobs WHERE type = 'engine.reels' AND status IN ${ACTIVE} AND id != ? AND json_extract(payload_json, '$.mode') = 'preview'`, job.id)
+      .some((row) => {
+        const p = parseJson(row.payload_json, {});
+        return typeof p.projectDir === 'string' && typeof p.specFile === 'string' && stableReelId(p.projectDir, path.basename(p.specFile)) === result.reelId;
+      });
+    if (making) throw new AppError('engine_preview_replaced', 'A newer preview of this reel is being made. Open it when it is ready.', { status: 410, hint: 'Wait for the newer preview.' });
     // The file is chosen here, never by the browser: <scratch>/<reel id>/make/preview.mp4, and it must really be inside that folder.
     const reelRoot = path.join(config().scratchDir, result.reelId);
     const file = path.join(reelRoot, ...PREVIEW_PARTS);

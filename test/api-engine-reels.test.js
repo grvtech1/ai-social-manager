@@ -16,7 +16,7 @@ import { paths } from '../src/config.js';
 import { AppError } from '../src/core/errors.js';
 import { createContentItem } from '../src/content/store.js';
 import { getIdea } from '../src/research/ideas.js';
-import { addEvent, fail as failJob } from '../src/jobs/queue.js';
+import { addEvent, enqueue, fail as failJob } from '../src/jobs/queue.js';
 import { mapEngineFailure } from '../src/reels/engine-runner.js';
 import { mediaUrl } from '../src/web/http.js';
 import { KNOWN_ENGINE_CODES, friendlyEngineError } from '../src/web/engine-reels-support.js';
@@ -305,6 +305,20 @@ test('the guard sees one reel through every spelling of its paths, but not anoth
   assert.equal(alt.status, 202, 'another spec of the same folder has its own cache and its own job');
   const other = world(t, { project: 'second' });
   assert.equal((await press(other, 'preview')).status, 202);
+});
+
+test('at most 3 engine jobs wait or run at the same time; the 4th press is refused with a plain message, and a finished job frees a place (round 2 L8)', async (t) => {
+  const w = world(t);
+  const others = ['a', 'b', 'c'].map((name) => enqueue(w.db, { type: 'engine.reels', payload: { projectDir: path.join(w.reelsRoot, name), specFile: path.join(w.reelsRoot, name, 'reel.spec.json'), mode: 'preview' }, maxAttempts: 6 }));
+  const refused = await press(w, 'preview');
+  assert.equal(refused.status, 409, JSON.stringify(refused.json));
+  assert.equal(err(refused).code, 'engine_queue_full');
+  assert.match(err(refused).message, /3 reel jobs/i);
+  assert.equal((await press(w, 'render')).status, 409);
+  assert.equal(w.jobs().length, 3, 'nothing was queued');
+  w.db.run("UPDATE jobs SET status = 'cancelled' WHERE id = ?", others[0].id);
+  assert.equal((await press(w, 'preview')).status, 202, 'a place is free again');
+  assert.equal((await press(w, 'preview')).status, 409, 'and the same reel is still refused by its own rule');
 });
 
 test('the guard also sees the spelling of the spec file name: Reel.spec.json is reel.spec.json on Windows (round 2 L1)', { skip: process.platform !== 'win32' && 'Windows file names ignore case' }, async (t) => {

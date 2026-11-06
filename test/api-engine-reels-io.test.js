@@ -14,6 +14,7 @@ import { createGuard } from '../src/web/http.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
 import { SNAPSHOT_FOLDER } from '../src/jobs/engine-reels.js';
 import { phoneBlocked } from '../src/web/phone.js';
+import { enqueue } from '../src/jobs/queue.js';
 
 const API = '/api/engine-reels';
 const NO_PATH = /[A-Za-z]:[\\/]/;
@@ -184,7 +185,9 @@ test('preview video: a stored result that names another file, another folder or 
 
 test('preview video: not finished, not a preview, not an engine job, no file, a file that is not a video: all refused', async (t) => {
   const w = world(t);
-  assert.equal((await get(w, previewJob(w, { status: 'running' }))).status, 404);
+  const running = previewJob(w, { status: 'running' });
+  assert.equal((await get(w, running)).status, 404);
+  w.db.run("UPDATE jobs SET status = 'cancelled' WHERE id = ?", running); // a running preview of this reel would (rightly) make every older preview 410 (round 2 L9)
   writePreview(w);
   assert.equal((await get(w, previewJob(w, { status: 'failed' }))).status, 404);
   assert.equal((await get(w, previewJob(w, { result: { mode: 'full' } }))).status, 404);
@@ -263,6 +266,31 @@ test('preview video (M5): a result without a size, or with a bad one, or with a 
   assert.equal((await get(w, previewJob(w, { result: { sha256: null } }))).status, 200, 'no sha256 from the engine: the size still has to match');
   writePreview(w, Buffer.concat([MP4, Buffer.from('x')]));
   assert.equal((await get(w, previewJob(w, { result: { sha256: null } }))).status, 410);
+});
+
+test('preview video (round 2 L9): while a newer preview job of the same reel is waiting, running or paused, the older preview is 410 (its file is about to be replaced)', async (t) => {
+  const w = world(t);
+  writePreview(w);
+  const id = previewJob(w);
+  assert.equal((await get(w, id)).status, 200);
+  const newer = enqueue(w.db, { type: 'engine.reels', payload: { projectDir: w.realProject, specFile: w.realSpec, mode: 'preview' }, maxAttempts: 6 });
+  for (const status of ['queued', 'running', 'paused']) {
+    w.db.run('UPDATE jobs SET status = ? WHERE id = ?', status, newer.id);
+    const r = await get(w, id);
+    assert.equal(r.status, 410, status);
+    assert.match(err(r).message, /newer preview/i);
+    assert.ok(!r.buffer.includes(MP4), 'the video is not sent');
+  }
+  // what does not replace this file does not block it: a full render, a preview of another reel, a job that ended
+  w.db.run("UPDATE jobs SET status = 'queued', payload_json = ? WHERE id = ?", JSON.stringify({ projectDir: w.realProject, specFile: w.realSpec, mode: 'full' }), newer.id);
+  assert.equal((await get(w, id)).status, 200, 'a full render writes into its own copy');
+  w.db.run('UPDATE jobs SET payload_json = ? WHERE id = ?', JSON.stringify({ projectDir: path.join(w.reelsRoot, 'second'), specFile: path.join(w.reelsRoot, 'second', 'reel.spec.json'), mode: 'preview' }), newer.id);
+  assert.equal((await get(w, id)).status, 200, 'a preview of another reel has another file');
+  w.db.run('UPDATE jobs SET payload_json = ? WHERE id = ?', JSON.stringify({ projectDir: w.realProject, specFile: w.realSpec, mode: 'preview' }), newer.id);
+  for (const status of ['failed', 'cancelled', 'succeeded']) {
+    w.db.run('UPDATE jobs SET status = ? WHERE id = ?', status, newer.id);
+    assert.equal((await get(w, id)).status, 200, `a ${status} job does not block (the check of the file itself decides)`);
+  }
 });
 
 // ---- the guard in front of every route ----
