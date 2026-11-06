@@ -166,8 +166,9 @@ test('Calendar: the 3-day collapse and "Show the rest of the week" are phone-onl
   const phone = phoneBlocks(css, '47.99rem').join('\n');
   assert.doesNotMatch(laptop, /\.cal-more/, 'the button is not shown below 80 rem');
   assert.doesNotMatch(laptop, /data-collapsed/, 'no day is hidden below 80 rem');
-  assert.match(phone, /\.cal-more \{ display: inline-flex; \}/);
+  // !important on both: the Reel Pop look's .btn rule (looks/reelpop.css, specificity 0,3,0) sets display: inline-flex and would show the button on a PC.
+  assert.match(phone, /\.cal-more \{ display: inline-flex !important; \}/);
   assert.match(phone, /\.cal-week\[data-collapsed="true"\] \.cal-day\.is-later \{ display: none; \}/);
-  assert.match(css, /\.cal-more \{ display: none;/, 'hidden by default');
+  assert.match(css, /\.cal-more \{ display: none !important;/, 'hidden by default, whatever the look says');
   assert.match(laptop, /\.cal-week \{ grid-template-columns: minmax\(0, 1fr\)/, 'the one-column week still starts below 80 rem');
 });
