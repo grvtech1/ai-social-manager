@@ -34,6 +34,8 @@ function open(over = {}) {
   const cuts = [];
   const loads = [];
   const jobs = jobsBus();
+  const looks = [];
+  const polls = [];
   const viewport = { fns: new Set(), addEventListener(t, f) { this.fns.add(f); }, removeEventListener(t, f) { this.fns.delete(f); }, resize() { for (const f of [...this.fns]) f({ type: 'resize' }); } };
   const deps = {
     doc, now: () => NOW, viewport, announce: (kind, text) => said.push([kind, text]), toast: (m) => toasts.push(m),
@@ -42,11 +44,13 @@ function open(over = {}) {
     makeCut: async (id) => { cuts.push(id); if (over.cutError) throw over.cutError; return { queued: true, renderId: 'r1', jobId: 'jfb' }; },
     loadMedia: async (id) => { loads.push(id); return over.media ?? { durationS: 136, fbReady: true, fbNeedsReview: true }; },
     subscribeJobs: jobs.subscribe,
+    lookupJob: async (id) => { looks.push(id); return { id, status: over.jobStatus ?? 'running' }; },
+    pollNow: () => polls.push(1),
   };
   const sheet = S.openPublish({ video: { ...VIDEO, ...over.video }, accounts: over.accounts === undefined ? CONNECTED : over.accounts, settings: SETTINGS }, deps);
   const q = (sel) => doc.querySelector(sel);
   const h = {
-    ...page, sheet, sent, said, toasts, cuts, loads, jobs, viewport, q,
+    ...page, sheet, sent, said, toasts, cuts, loads, looks, polls, jobs, viewport, q,
     box: (key) => doc.getElementById(`pub-pf-${key}`),
     radio: (v) => doc.getElementById(`pub-when-${v}`),
     trial: (v) => doc.getElementById(`pub-trial-${v}`),
@@ -163,10 +167,10 @@ test('over 90 s with no cut: a Make the 90 s version button sits with the Facebo
   assert.equal(h.doc.getElementById('pub-cut').hidden, false);
   const short = open();
   await tick();
-  assert.equal(short.makeBtn(), null);
+  assert.equal(short.doc.getElementById('pub-cut').hidden, true, 'a short video needs no cut');
   const review = open({ video: { ...LONG, fbReady: true, fbNeedsReview: true } });
   await tick();
-  assert.equal(review.makeBtn(), null, 'the cut exists: he has to watch it and confirm it on the video page');
+  assert.equal(review.doc.getElementById('pub-cut').hidden, true, 'the cut exists: he has to watch it and confirm it on the video page');
   assert.match(review.text('pub-pf-why-facebook'), /made but not confirmed yet/);
 });
 
@@ -202,7 +206,7 @@ test('when the job is done the sheet looks again: a cut that needs review says s
   assert.deepEqual(a.loads, ['v1']);
   assert.match(a.text('pub-pf-why-facebook'), /made but not confirmed yet/);
   assert.equal(a.box('facebook').disabled, true);
-  assert.equal(a.makeBtn(), null, 'nothing more to make');
+  assert.equal(a.doc.getElementById('pub-cut').hidden, true, 'nothing more to make');
   assert.equal(a.jobs.count(), 0, 'it stopped listening');
 
   const b = open({ video: LONG, media: { durationS: 136, fbReady: true, fbNeedsReview: false } });
@@ -216,6 +220,31 @@ test('when the job is done the sheet looks again: a cut that needs review says s
   b.primary().click();
   await tick();
   assert.deepEqual(b.sent[0].body.platforms, ['youtube', 'instagram', 'facebook']);
+});
+
+test('a job that finished before the poller ever saw it is found by one lookup on the first tick that does not list it', async () => {
+  const done = open({ video: LONG, jobStatus: 'succeeded' });
+  await tick();
+  done.makeBtn().click();
+  await tick();
+  assert.equal(done.polls.length, 1, 'the poller is asked for a look at once, not at its next slow tick');
+  done.jobs.emit({ type: 'tick', jobs: [{ id: 'jfb', type: 'content.fb_version', status: 'running', contentId: null, error: '' }], active: 1 });
+  await tick();
+  assert.deepEqual(done.looks, [], 'still listed as running: nothing to look up');
+  done.jobs.emit({ type: 'tick', jobs: [], active: 0 });
+  await tick();
+  assert.deepEqual(done.looks, ['jfb']);
+  assert.deepEqual(done.loads, ['v1'], 'it succeeded: look at the video again');
+  assert.equal(done.jobs.count(), 0);
+
+  const busy = open({ video: LONG, jobStatus: 'running' });
+  await tick();
+  busy.makeBtn().click();
+  await tick();
+  busy.jobs.emit({ type: 'tick', jobs: [], active: 0 });
+  await tick();
+  assert.deepEqual([busy.looks, busy.loads, busy.jobs.count()], [['jfb'], [], 1], 'a lookup that says it is still running changes nothing');
+  assert.equal(busy.makeBtn().getAttribute('aria-busy'), 'true');
 });
 
 test('a failed job puts the button back with a visible message; so does a refusal from the server', async () => {

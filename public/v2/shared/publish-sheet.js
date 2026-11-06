@@ -9,7 +9,8 @@ import { toast as toastDefault } from '../ui/pp-toast-region.js';
 import '../ui/pp-job-status.js'; // defines <pp-job-status> where custom elements exist
 import { announce as announceDefault } from '../core/a11y.js';
 import { query } from '../core/query.js';
-import { lazyApi } from '../core/jobs.js';
+import { lazyApi, getJobs } from '../core/jobs.js';
+import { buildTrial, buildCut, publishWait, CUT_TEXT } from './publish-extras.js';
 import { SPACING_HOURS, zonedMs, nextFreeSlot, slotText, slotPassedText, nearbyVideos, buildPublishRequest, staleSlotAction, facebookBlock, publishButtonLabel, publishDoneText } from '../../js/publish-spacing.js';
 import { plainError } from '../../js/plain-errors.js';
 
@@ -87,8 +88,10 @@ function fieldNode(doc, { id, label, type, describedBy }) {
 const errNode = (doc, id) => h(doc, 'p', { class: 'pp-publish__err', id, hidden: true });
 const group = (doc, legend, ...kids) => h(doc, 'fieldset', { class: 'pp-publish__group' }, h(doc, 'legend', { class: 'pp-publish__legend' }, legend), ...kids);
 
-function buildForm(doc, { video, choices, tz }) {
-  const boxes = choices.map((c) => optionNode(doc, { type: 'checkbox', name: 'pf', value: c.key, id: `pub-pf-${c.key}`, title: c.label, sub: c.reason || undefined, subId: `pub-pf-why-${c.key}`, checked: c.checked, disabled: c.disabled }));
+function buildForm(doc, { video, choices, tz, extras = {} }) {
+  // every platform card has its reason line (empty and hidden when there is none): the 90 s cut can switch Facebook on later
+  const boxes = choices.map((c) => ({ key: c.key, ...optionNode(doc, { type: 'checkbox', name: 'pf', value: c.key, id: `pub-pf-${c.key}`, title: c.label, sub: c.reason, subId: `pub-pf-why-${c.key}`, checked: c.checked, disabled: c.disabled }) }));
+  for (const b of boxes) b.sub.hidden = b.sub.textContent === '';
   const radio = (value, title, sub, checked) => optionNode(doc, { type: 'radio', name: 'when', value, id: `pub-when-${value}`, title, sub, subId: `pub-${value}-text`, checked });
   const when = { slot: radio('slot', TEXT.slot, '', true), now: radio('now', TEXT.now, TEXT.nowLine, false), pick: radio('pick', TEXT.pick, undefined, false) };
   const date = fieldNode(doc, { id: 'pub-date', label: TEXT.day, type: 'date', describedBy: 'pub-when-err' });
@@ -101,7 +104,8 @@ function buildForm(doc, { video, choices, tz }) {
   };
   const root = [
     h(doc, 'p', { class: 'pp-publish__video' }, video.title),
-    group(doc, TEXT.where, h(doc, 'div', { class: 'pp-publish__cards' }, ...boxes.map((b) => b.label)), els.pfErr),
+    group(doc, TEXT.where, h(doc, 'div', { class: 'pp-publish__cards' }, ...boxes.flatMap((b) => (b.key === 'facebook' && extras.cut ? [b.label, extras.cut] : [b.label]))), els.pfErr),
+    ...(extras.trial ? [extras.trial] : []),
     group(doc, TEXT.when, h(doc, 'div', { class: 'pp-publish__cards' }, when.slot.label, when.now.label, when.pick.label), pickBox),
     els.nudge, els.status, els.sendErr, h(doc, 'p', { class: 'pp-publish__hint' }, TEXT.keepOn),
   ];
@@ -117,6 +121,16 @@ const defaults = (deps) => {
     now: Date.now, toast: toastDefault, announce: (kind, text) => announceDefault(kind, text, doc),
     send: (id, body) => lazyApi('POST', `/api/content/${encodeURIComponent(id)}/publish`, body),
     loadPosts: () => query('posts:publish', () => lazyApi('GET', '/api/posts'), { signal: null }),
+    // the Facebook cut (v1: POST /api/content/:id/fb-version; its job is content.fb_version) and what the video looks like afterwards (v1: urls.fb)
+    makeCut: (id) => lazyApi('POST', `/api/content/${encodeURIComponent(id)}/fb-version`),
+    loadMedia: async (id) => {
+      const detail = await lazyApi('GET', `/api/content/${encodeURIComponent(id)}`);
+      return { durationS: detail.render?.duration_s ?? null, fbReady: Boolean(detail.urls?.fb), fbNeedsReview: Boolean(detail.urls?.fbNeedsReview) };
+    },
+    lookupJob: async (id) => (await lazyApi('GET', `/api/jobs/${encodeURIComponent(id)}`)).job,
+    subscribeJobs: (fn) => getJobs().subscribe(fn),
+    pollNow: () => getJobs().tickNow(),
+    viewport: globalThis.visualViewport ?? null, // the keyboard shows as a smaller visual viewport
     ...deps, doc,
   };
 };
@@ -126,21 +140,31 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
   const { doc } = d;
   const tz = settings.publishing.timezone;
   const choices = platformChoices({ video, enabled: settings.publishing.platforms ?? [], accounts });
-  const st = { posts: posts ?? [], slot: null, touched: false, sending: false, done: false, result: null };
+  const st = { posts: posts ?? [], slot: null, touched: false, sending: false, done: false, result: null, choices, media: { durationS: video.durationS, fbReady: video.fbReady, fbNeedsReview: video.fbNeedsReview } };
+  const live = { off: null }; // what must be let go when the sheet closes: the keyboard listener (the cut's job listener is in `cut`)
   let resolveClosed;
   const closed = new Promise((resolve) => { resolveClosed = resolve; });
   let settled = false;
   // `closed` says how it ended: the result of a send that worked, else null. While a request is in flight it says nothing yet, even if
   // the dialog got closed by a path the sheet cannot hold back: the callers refresh and show the "published" moment from this answer.
   const settle = () => { if (!settled) { settled = true; resolveClosed(st.result); } };
-  const form = choices.length ? buildForm(doc, { video, choices, tz }) : null;
+  // The Trial Reel choice (while Instagram is ticked) and the 90 s cut button (with the Facebook card), built before the form so it can place them.
+  const dom = { h, optionNode };
+  const trial = choices.some((c) => c.key === 'instagram') ? buildTrial(doc, dom, { accounts }) : null;
+  const cut = choices.some((c) => c.key === 'facebook') ? buildCut(doc, dom, {
+    videoId: video.id, makeCut: d.makeCut, subscribeJobs: d.subscribeJobs, lookupJob: d.lookupJob, pollNow: d.pollNow, announce: d.announce,
+    onState: () => paintLabels(), onDone: () => reloadMedia(),
+  }) : null;
+  const form = choices.length ? buildForm(doc, { video, choices, tz, extras: { trial: trial?.node, cut: cut?.node } }) : null;
   const primary = dialogButton(doc, { label: TEXT.title, variant: 'primary', role: 'primary', onClick: () => go() });
   const cancel = dialogButton(doc, { label: TEXT.cancel, variant: 'quiet', role: 'cancel', onClick: () => { if (!st.sending) dialog.close(); } });
   for (const b of [primary, cancel]) b.classList.add('pp-publish__btn');
+  const release = () => { cut?.stop(); live.off?.(); live.off = null; };
   const dialog = createDialog({
-    title: TEXT.title, sheet: true, closeLabel: '', doc, footer: [cancel, primary], onClose: () => { if (!st.sending) settle(); },
+    title: TEXT.title, sheet: true, closeLabel: '', doc, footer: [cancel, primary], onClose: () => { release(); if (!st.sending) settle(); },
     content: (body) => body.append(...(form ? form.root : [h(doc, 'p', { class: 'pp-publish__none' }, TEXT.none)])),
   });
+  dialog.bodyEl.classList.add('pp-publish__body'); // the phone: room for the safe area and above the footer
   if (!form) {
     primary.setAttribute('aria-disabled', 'true');
     dialog.open();
@@ -155,8 +179,32 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
   function clearErrors() {
     for (const e of [form.pfErr, form.sendErr, form.whenErr]) { e.textContent = ''; e.hidden = true; }
     for (const el of [...form.boxes.map((b) => b.input), form.date, form.time]) el.removeAttribute('aria-invalid');
-    for (const b of form.boxes) { if (b.sub) b.input.setAttribute('aria-describedby', b.sub.id); else b.input.removeAttribute('aria-describedby'); }
+    for (const b of form.boxes) { if (b.sub.textContent) b.input.setAttribute('aria-describedby', b.sub.id); else b.input.removeAttribute('aria-describedby'); }
     form.status.textContent = '';
+  }
+
+  /** A fresh look at the video (the Facebook cut was made): the cards follow it; a card that just turned on is ticked like the others. */
+  function applyChoices() {
+    st.choices = platformChoices({ video: { ...video, ...st.media }, enabled: settings.publishing.platforms ?? [], accounts });
+    for (const c of st.choices) {
+      const b = form.boxes.find((x) => x.key === c.key);
+      const wasOff = b.input.disabled;
+      if (c.disabled) b.input.setAttribute('disabled', ''); else b.input.removeAttribute('disabled');
+      b.input.checked = c.disabled ? false : (wasOff || b.input.checked);
+      b.sub.textContent = c.reason;
+      b.sub.hidden = c.reason === '';
+    }
+    cut?.show(st.choices.some((c) => c.fix === 'make'));
+    sync();
+  }
+
+  async function reloadMedia() {
+    try {
+      const media = await d.loadMedia(video.id);
+      if (dialog.isOpen()) { st.media = { ...st.media, ...media }; applyChoices(); }
+    } catch {
+      if (dialog.isOpen()) form.status.textContent = CUT_TEXT.mediaFailed; // the cards stay as they were; he is told, not left guessing
+    }
   }
 
   function updateNudge() {
@@ -174,6 +222,10 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
     const labels = sheetLabels({ slot: st.slot, picked: picked(), tz, now: d.now(), choice: choice(), platformCount: ticked().length });
     form.when.slot.sub.textContent = labels.slotText;
     primary.textContent = labels.button;
+    trial?.setVisible(ticked().includes('instagram'));
+    // nothing to send to yet (every card is off): the Publish button waits and says why, or that the Facebook cut is being made
+    const wait = publishWait({ choices: st.choices, making: cut?.making() ?? false });
+    if (wait.blocked) { primary.setAttribute('aria-disabled', 'true'); form.status.textContent = wait.reason; } else if (!st.sending) primary.removeAttribute('aria-disabled');
     updateNudge();
   }
 
@@ -270,7 +322,8 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
   function go() {
     if (st.sending || st.done || primary.getAttribute('aria-disabled') === 'true') return undefined;
     const at = d.now();
-    const decision = submitDecision({ choice: choice(), slot: st.slot, fresh: findSlot(at), picked: picked(), platforms: ticked(), tz, now: at });
+    const trialPick = ticked().includes('instagram') ? trial?.value() ?? null : null; // a Trial Reel choice that is out of sight is never sent
+    const decision = submitDecision({ choice: choice(), slot: st.slot, fresh: findSlot(at), picked: picked(), platforms: ticked(), trial: trialPick, tz, now: at });
     if (decision.kind === 'send') return send(decision);
     if (decision.kind === 'refresh') {
       st.slot = decision.fresh;
@@ -301,6 +354,14 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
     input.addEventListener('input', typed);
     input.addEventListener('change', typed);
   }
+  // The keyboard (a smaller visual viewport) must not hide the field he is typing in: scroll it to the middle of the sheet.
+  const onViewport = () => {
+    const el = doc.activeElement;
+    if (el && dialog.bodyEl.contains(el) && /^(input|select|textarea)$/i.test(el.localName ?? '')) el.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+  };
+  d.viewport?.addEventListener('resize', onViewport);
+  live.off = () => d.viewport?.removeEventListener('resize', onViewport);
+  cut?.show(st.choices.some((c) => c.fix === 'make')); // the button only while the Facebook card says "make it"
   syncSlot();
   sync();
   dialog.open();

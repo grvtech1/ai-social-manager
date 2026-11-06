@@ -24,6 +24,23 @@
 .pp-publish__btn.pp-dialog__btn[aria-disabled="true"]:hover { background: var(--pp-surface-sunken); color: var(--pp-text-disabled); cursor: not-allowed; }
 .pp-publish__btn.pp-dialog__btn[aria-busy="true"] { cursor: progress; }
 
+/* Wave 4, parity row 5: the Trial Reel group, the 90 s cut, and the phone. Hidden parts stay hidden (display: grid would beat [hidden]). */
+.pp-publish__group[hidden], .pp-publish__cut[hidden] { display: none; }
+.pp-publish__cut { display: grid; gap: var(--pp-space-2); margin-block-start: var(--pp-space-2); }
+.pp-publish__cutbtn { justify-self: start; }
+.pp-publish__cutlive { font-weight: 700; }
+.pp-publish__cutlive:empty { display: none; }
+.pp-publish__link { display: inline-flex; align-items: center; min-block-size: var(--pp-target); color: var(--pp-text); font-weight: 700; text-decoration: underline; }
+/* The sheet body keeps the notch and the home bar off the text, and room below a field so the footer never covers the one being typed in. */
+.pp-dialog__body.pp-publish__body {
+  scroll-padding-block: var(--pp-space-8);
+  padding-inline-start: max(var(--pp-space-5), env(safe-area-inset-left));
+  padding-inline-end: max(var(--pp-space-5), env(safe-area-inset-right));
+}
+
 @media (max-width: 47.99rem) {
   .pp-publish__pick { grid-template-columns: minmax(0, 1fr); }
+  /* One thumb: the Publish button takes the width of the footer (Cancel stays small beside it); the cut button spans the card. */
+  .pp-publish__btn[data-dialog-role="primary"] { flex: 1 1 auto; }
+  .pp-publish__cutbtn { justify-self: stretch; }
 }
