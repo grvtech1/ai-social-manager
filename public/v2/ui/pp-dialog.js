@@ -76,7 +76,8 @@ export function createDialog({
   let resolveClosed;
   const closed = new Promise((resolve) => { resolveClosed = resolve; });
 
-  const tabbables = () => el.querySelectorAll(FOCUSABLE).filter((e) => e.tabIndex >= 0 && e.getClientRects().length > 0);
+  // querySelectorAll gives a NodeList (no filter/find/map): Array.from first
+  const tabbables = () => Array.from(el.querySelectorAll(FOCUSABLE)).filter((e) => e.tabIndex >= 0 && e.getClientRects().length > 0);
 
   function onKeydown(ev) {
     if (ev.key === 'Escape') {
@@ -118,7 +119,7 @@ export function createDialog({
     let target = null;
     if (initialFocus && typeof initialFocus === 'object') target = initialFocus;
     else if (typeof initialFocus === 'string' && initialFocus !== 'title') target = el.querySelector(initialFocus);
-    else if (initialFocus !== 'title') target = bodyEl.querySelectorAll(FIELD).find((f) => f.getClientRects().length > 0) ?? null;
+    else if (initialFocus !== 'title') target = Array.from(bodyEl.querySelectorAll(FIELD)).find((f) => f.getClientRects().length > 0) ?? null;
     (target ?? titleEl).focus({ preventScroll: true });
   }
 

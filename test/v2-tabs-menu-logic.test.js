@@ -20,8 +20,8 @@ function tabsPage({ url = null, ...extra } = {}) {
   const t = createTabs({ doc: s.doc, label: 'Video sections', tabs: TABS, readParam: () => url, writeParam: (v) => writes.push(v), ...extra });
   assert.ok(t.el, 'createTabs returns an element');
   s.view.append(t.el);
-  const tabs = () => t.el.querySelectorAll('[role="tab"]');
-  const panels = () => t.el.querySelectorAll('[role="tabpanel"]');
+  const tabs = () => Array.from(t.el.querySelectorAll('[role="tab"]'));
+  const panels = () => Array.from(t.el.querySelectorAll('[role="tabpanel"]'));
   return { ...s, t, writes, tabs, panels };
 }
 const selectedIds = (p) => p.tabs().filter((x) => x.getAttribute('aria-selected') === 'true').map((x) => x.getAttribute('data-tab'));
@@ -162,7 +162,7 @@ function menuPage(extra = {}) {
   const before = s.doc.createElement('button');
   const after = s.doc.createElement('button');
   s.view.append(before, m.el, after);
-  const items = () => m.listEl.querySelectorAll('[role="menuitem"]');
+  const items = () => Array.from(m.listEl.querySelectorAll('[role="menuitem"]'));
   return { ...s, m, picked, before, after, items };
 }
 

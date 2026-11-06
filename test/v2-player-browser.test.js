@@ -51,6 +51,7 @@ const state = () => {
 const rectOf = (selector) => {
   const e = document.querySelector(selector);
   if (!e) return null;
+  e.scrollIntoView({ block: 'center', inline: 'center' }); // the player sits below the Today page: a real mouse click only lands on what is inside the window
   const r = e.getBoundingClientRect();
   return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) };
 };
