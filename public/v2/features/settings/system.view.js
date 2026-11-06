@@ -74,14 +74,14 @@ export async function render(bodyEl, rest, params = {}, ctx = {}, deps = {}) {
     ...connActions({ root: bodyEl, refresh: () => ctx.refresh() }),
   }, (err, el) => problem(errorText(err), el));
   // The pause switches act at once. ONE click listener flips a switch (a form's own listener handles the switches of its fields), and a failed call flips it back.
-  // On a phone only a pause is taken (a switch that is off); the page is drawn again after it, so the switch that is now on is unavailable and says why.
+  // A switch that is on means the part is running. On a phone only a pause is taken (a running part, a switch that is on); the page is drawn again after it, so the switch that is now off (paused) is unavailable and says why.
   const apply = async (el, on) => {
     await pauseSwitch(el, on);
     if (!readOnly) return;
     await tabs.reload('safety');
     focusAfter(panelOf('safety'), `#${el.id}`);
   };
-  const pauseClick = createPauseClick({ toggle: toggleSwitch, apply, fail: (err, el) => problem(errorText(err), el), allow: (el) => !readOnly || el.getAttribute('aria-checked') === 'false' });
+  const pauseClick = createPauseClick({ toggle: toggleSwitch, apply, fail: (err, el) => problem(errorText(err), el), allow: (el) => !readOnly || el.getAttribute('aria-checked') === 'true' });
   const onSwitch = (ev) => {
     const el = ev.target?.closest?.('button.switch[id^="pause-"]');
     if (el) pauseClick(el);

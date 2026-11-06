@@ -478,7 +478,7 @@ export const settingsA = {
       saidOn: 'Publishing is stopped.', saidOff: 'Publishing is released.',
     },
     pauses: {
-      title: 'Pause parts of the app', sub: 'A switch that is on means that part is paused.', worker: 'Background work (all jobs)', scheduler: 'Scheduled work (research, drafts, backups, reports)', paidGeneration: 'Paid AI and voice', publishing: 'Publishing',
+      title: 'Pause parts of the app', sub: 'Turn a switch off to pause that part. On means it is running.', worker: 'Background work (all jobs)', scheduler: 'Scheduled work (research, drafts, backups, reports)', paidGeneration: 'Paid AI and voice', publishing: 'Publishing',
       saidPaused: '{what} is paused.', saidResumed: '{what} is running again.',
     },
     worker: {

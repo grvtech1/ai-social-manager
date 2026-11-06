@@ -257,13 +257,20 @@ test('System: Stop all publishing starts on Cancel; Cancel sends nothing; confir
 test('System: a pause switch acts at once (one call, one flip) and has a visible name', { skip }, async () => {
   const { evalJs, open, click, calls } = await boot();
   await open({ section: 'system' });
+  // a switch that is ON means the part is running (as on the Automations page): publishing runs, so it starts ON; one click pauses it, a second one resumes it
+  assert.equal(await evalJs('document.querySelector("#pause-publishing").getAttribute("aria-checked")'), 'true', 'running = on');
   await click('#pause-publishing');
   await sleep(400);
-  assert.equal(await evalJs('document.querySelector("#pause-publishing").getAttribute("aria-checked")'), 'true');
+  assert.equal(await evalJs('document.querySelector("#pause-publishing").getAttribute("aria-checked")'), 'false', 'paused = off');
   const pauses = (await calls()).filter((c) => c.path === '/api/ops/pause');
   assert.equal(pauses.length, 1);
   assert.deepEqual(pauses[0].body, { component: 'publishing', paused: true });
   assert.equal(await evalJs('document.querySelector("#pause-publishing").getAttribute("aria-labelledby")'), 'pause-publishing-l');
+  await click('#pause-publishing');
+  await sleep(400);
+  assert.equal(await evalJs('document.querySelector("#pause-publishing").getAttribute("aria-checked")'), 'true', 'resumed = on again');
+  const both = (await calls()).filter((c) => c.path === '/api/ops/pause');
+  assert.deepEqual(both.map((c) => c.body.paused), [true, false], 'one call to pause, one to resume');
 });
 
 for (const [section, tab] of [['accounts', ''], ['accounts', 'phone'], ['ai', ''], ['ai', 'secrets'], ['system', ''], ['system', 'advanced']]) {

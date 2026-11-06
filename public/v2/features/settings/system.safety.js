@@ -26,15 +26,16 @@ function estopCard(ops, readOnly) {
 }
 
 /**
- * One pause switch. On a phone a switch that is off may be switched on (a pause); it is marked data-phone-ok so the phone lock leaves it alone.
- * A switch that is on would resume the part: it stays locked, with the reason written beside it and linked to it.
+ * One pause switch. A switch that is ON means the part is RUNNING (as on the Automations page); `r.on` from the model is the server's "paused", so the switch shows its opposite.
+ * On a phone a running part may be switched off (a pause); it is marked data-phone-ok so the phone lock leaves it alone.
+ * A paused part (switch off) would be resumed by switching it on: it stays locked, with the reason written beside it and linked to it.
  */
 function pauseRow(r, readOnly) {
   const resume = readOnly && r.on;
   const whyId = `pause-${r.key}-why`;
   const label = html`<span class="field-label" id="pause-${r.key}-l">${r.label}</span>`;
   const text = resume ? html`<span class="pp-set-switch__text">${label}<span class="hint" id="${whyId}">${S.onlyLaptop}</span></span>` : label;
-  return html`<li class="pp-set-switch"${attr('data-phone-ok', readOnly && !r.on ? true : null)}>${text}${switchControl({ id: `pause-${r.key}`, labelledBy: `pause-${r.key}-l`, on: r.on, describedBy: resume ? whyId : null })}</li>`;
+  return html`<li class="pp-set-switch"${attr('data-phone-ok', readOnly && !r.on ? true : null)}>${text}${switchControl({ id: `pause-${r.key}`, labelledBy: `pause-${r.key}-l`, on: !r.on, describedBy: resume ? whyId : null })}</li>`;
 }
 
 function pausesCard(ops, readOnly) {
@@ -171,8 +172,8 @@ export function createPauseClick({ toggle, apply, fail, busy = new Set(), allow 
   };
 }
 
-/** The pause switches act at once (no save bar: it is a switch on a machine, not a form). A failed call flips the switch back. */
-export function pauseSwitch(el, on) {
+/** The pause switches act at once (no save bar: it is a switch on a machine, not a form). A failed call flips the switch back. `running` = the state of the switch after the click. */
+export function pauseSwitch(el, running) {
   const key = el.id.replace(/^pause-/, '');
-  return setPause(key, on).then(() => done(fmt(on ? S.pauses.saidPaused : S.pauses.saidResumed, { what: S.pauses[key].toLowerCase() })));
+  return setPause(key, !running).then(() => done(fmt(running ? S.pauses.saidResumed : S.pauses.saidPaused, { what: S.pauses[key].toLowerCase() })));
 }

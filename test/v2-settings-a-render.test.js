@@ -212,6 +212,20 @@ test('System > Safety on a phone: a pause switch that is off may be switched on;
   noBadMarkup(out, 'safety phone pauses');
 });
 
+// Real-data preview of wave 4: System > Pause parts showed a paused part as ON, and Automations showed it as OFF. One meaning everywhere: a switch that is on is RUNNING.
+test('System > Pause parts reads like Automations: a switch that is on means the part is running, off means it is paused, and the page says so', () => {
+  const out = str(safety.safetyHtml(OPS, { readOnly: false })); // OPS: only "Paid AI and voice" is paused
+  const rows = out.match(/<li class="pp-set-switch"[\s\S]*?<\/li>/g);
+  const checked = (row) => row.match(/aria-checked="(true|false)"/)[1];
+  const [worker, scheduler, paid, publishing] = rows;
+  for (const running of [worker, scheduler, publishing]) assert.equal(checked(running), 'true', 'a running part is ON');
+  assert.equal(checked(paid), 'false', 'a paused part is OFF');
+  assert.match(out, /Turn a switch off to pause that part\. On means it is running\./);
+  assert.doesNotMatch(out, /switch that is on means that part is paused/i, 'the old, opposite sentence is gone');
+  const all = str(safety.safetyHtml({ ...OPS, ops: { ...OPS.ops, paused: { worker: true, scheduler: true, paidGeneration: true, publishing: true } } }, { readOnly: false }));
+  assert.equal(count(all, /aria-checked="false"/g), 4, 'everything paused: every switch is OFF');
+});
+
 test('lockControls (a phone): every switch is locked except the ones a phone may still use (marked data-phone-ok)', () => {
   const doc = createDocument();
   const root = doc.createElement('div');
