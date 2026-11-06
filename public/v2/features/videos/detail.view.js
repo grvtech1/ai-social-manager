@@ -167,11 +167,25 @@ export function mountDetail(root, m, deps) {
   root.addEventListener('input', onInput);
   root.addEventListener('click', onClick);
 
+  // The button he just pressed (Approve, Publish, Try again) is replaced by the redraw, and focus would fall to the page. When focus was in
+  // the status box it goes to the new button; with no button (the app is working now) to the sentence, which a screen reader then reads.
+  function redrawStatus(next) {
+    const slot = root.querySelector('[data-slot="status"]');
+    const active = root.ownerDocument.activeElement;
+    const hadFocus = Boolean(active && slot.contains(active));
+    mount(slot, statusHtml(next));
+    if (!hadFocus) return;
+    const target = slot.querySelector('#vd-primary') ?? slot.querySelector('.status-line');
+    if (!target) return;
+    if (!target.matches('a, button')) target.setAttribute('tabindex', '-1');
+    target.focus();
+  }
+
   function update(next, nextAnswer) {
     model = next;
     answer = nextAnswer;
     gateOpen = next.stage === 'review' && next.gate.enabled;
-    mount(root.querySelector('[data-slot="status"]'), statusHtml(next));
+    redrawStatus(next);
     mount(root.querySelector('[data-slot="tracker"]'), stageTracker({ stage: next.stage }));
     for (const id of Object.keys(PANELS)) {
       const panel = root.querySelector('.pp-tabs__panel[data-tab="' + id + '"]');

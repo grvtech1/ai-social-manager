@@ -538,10 +538,15 @@ globalThis.fetch = async (url, opts = {}) => {
 // What detailHtml() puts inside #vdetail that the route and mountDetail look for: the slots, the status box with its button, the checks.
 function paintParts(detail) {
   const make = (tag, attrs = {}) => { const el = fdoc.createElement(tag); Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v)); return el; };
-  const primary = make('button', { id: 'vd-primary', class: 'btn btn-neo', 'data-action': 'approve', 'aria-disabled': 'true' });
   const status = make('div', { 'data-slot': 'status' });
-  status.append(make('div', { class: 'statusbox' }));
-  status.children[0].append(primary);
+  const fillStatus = (withButton) => {
+    const box = make('div', { class: 'statusbox' });
+    if (withButton) box.append(make('button', { id: 'vd-primary', class: 'btn btn-neo', 'data-action': 'approve', 'aria-disabled': 'true' }));
+    box.append(make('p', { class: 'status-line' }));
+    status.replaceChildren(box);
+  };
+  fillStatus(true);
+  Object.defineProperty(status, 'innerHTML', { configurable: true, get() { return this.html ?? ''; }, set(v) { this.html = String(v); fillStatus(this.html.includes('id="vd-primary"')); } });
   const boxes = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id) => { const b = make('input', { 'data-manual': id }); b.checked = false; return b; });
   detail.replaceChildren(make('div', { 'data-slot': 'player' }), make('div', { 'data-slot': 'tabs' }), make('div', { 'data-slot': 'error' }), make('div', { 'data-slot': 'tracker' }), status, make('span', { id: 'manual-h' }), ...boxes);
 }
@@ -828,6 +833,52 @@ test('videos.css: in a narrow list a row is about 64 px - a small poster, a one-
   assert.equal(rule('[data-kind="v2"] .more-row').padding, '0 var(--pp-space-3)');
   assert.equal(rule('[data-kind="v2"] .vtools')['margin-bottom'], 'var(--pp-space-3)');
   assert.match(css, /\.searchfield \{ position: relative; flex: 1 1 8rem; \}/, 'the search field and the view switch fit on one line at 390');
+});
+
+// ---------- after a redraw of the status box the keyboard is not lost ----------
+test('mountDetail.update: focus on the button of the status box moves to the new button; with no button it moves to the sentence; focus elsewhere stays', () => {
+  const root = fdoc.createElement('div');
+  fdoc.body.append(root);
+  const modelOf = (state, jobs = []) => { const d = detailFixture({ item: { ...detailFixture().item, state } }); return [api.buildDetailModel(d, core.toVideo(d.item, { jobs }), { now: NOW, tz: TZ }), d]; };
+  const [review, dReview] = modelOf('review_required');
+  paintParts(root);
+  const ctl = detailView.mountDetail(root, review, { detail: dReview, refresh() {}, onTick() {}, onReason() {} });
+  const old = root.querySelector('#vd-primary');
+  old.focus();
+  assert.equal(fdoc.activeElement, old);
+
+  const [ready, dReady] = modelOf('approved');
+  ctl.update(ready, dReady);
+  const now = root.querySelector('#vd-primary');
+  assert.notEqual(now, old, 'the button was redrawn');
+  assert.equal(fdoc.activeElement, now, 'and the keyboard is on the new one (Publish or schedule)');
+
+  const [working, dWorking] = modelOf('scripted', [{ id: 'j', type: 'content.script', status: 'running', payload: { contentId: 'c9' } }]);
+  ctl.update(working, dWorking);
+  assert.equal(root.querySelector('#vd-primary'), null, 'the app is working: no button');
+  const line = root.querySelector('[data-slot="status"] .status-line');
+  assert.equal(fdoc.activeElement, line, 'the sentence takes the focus, so a screen reader reads the new state');
+  assert.equal(line.getAttribute('tabindex'), '-1');
+
+  const box = root.querySelector('[data-manual]');
+  box.focus();
+  ctl.update(ready, dReady);
+  assert.equal(fdoc.activeElement, box, 'focus that was not in the status box is left alone');
+  ctl.destroy();
+});
+
+test('route: the keyboard stays in the status box when a job changes the video under it', async (t) => {
+  t.after(unbump);
+  const p = openPage('#/videos/c31?tab=checks');
+  await ready(p);
+  await until(() => p.slots[1].children.length > 0);
+  p.primary.focus();
+  assert.equal(fdoc.activeElement, p.primary);
+  await bump({ id: 'jf', type: 'content.render', status: 'running', payload: { contentId: 'c31' } });
+  await until(() => p.slots[3].innerHTML.includes('The app is making the video.'));
+  assert.ok(p.slots[3].contains(fdoc.activeElement), 'focus is still inside the status box, not on the page body');
+  assert.equal(fdoc.activeElement.className, 'status-line');
+  p.close();
 });
 
 // ---------- hygiene of the package ----------
