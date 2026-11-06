@@ -1,0 +1,26 @@
+/* R4-V2 P6.5: recording mode (layer features). Tokens only: no colour, no px spacing, no look name. One line in big type (44/56 on a laptop),
+   a line counter, a 6-frame film and ONE primary button. The bars are hidden by layout.css on :root[data-route="record"], so this page is the screen.
+   Own class names are pp-rec*; every rule sits under [data-kind="v2"]. The film never carries meaning by colour alone: a done frame is filled,
+   the current one is taller with a strong edge, a coming one is an empty outline, and the counter says the same in words. */
+[data-kind="v2"] .pp-rec { display: grid; align-content: start; gap: var(--pp-space-5); box-sizing: border-box; min-height: 100dvh; max-width: 60rem; margin-inline: auto; padding: var(--pp-page-pad); }
+[data-kind="v2"] .pp-rec__head { display: grid; gap: var(--pp-space-1); }
+[data-kind="v2"] .pp-rec__head .strip { margin: 0; }
+[data-kind="v2"] .pp-rec__title { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-rec__count { margin: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+[data-kind="v2"] .pp-rec__film { display: flex; align-items: flex-end; gap: var(--pp-space-1-5); margin: 0; padding: 0; list-style: none; }
+[data-kind="v2"] .pp-rec__frame { flex: 1 1 0; min-width: 0; height: var(--pp-space-3); border: var(--pp-stroke-ui) solid var(--pp-border-strong); border-radius: var(--pp-radius-tag); background: transparent; }
+[data-kind="v2"] .pp-rec__frame.is-done { background: var(--pp-accent); border-color: var(--pp-accent); }
+[data-kind="v2"] .pp-rec__frame.is-now { height: var(--pp-space-5); background: var(--pp-surface-selected); border-color: var(--pp-text); border-width: var(--pp-stroke-loud); }
+[data-kind="v2"] .pp-rec__line { margin: 0; font-size: 2.75rem; line-height: 3.5rem; font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-rec__done { margin: 0; font-size: 2rem; line-height: 2.5rem; font-weight: 700; }
+[data-kind="v2"] .pp-rec__sub { margin: 0; font-size: 1.25rem; line-height: 1.75rem; color: var(--pp-text-2); }
+[data-kind="v2"] .pp-rec__actions { display: flex; flex-wrap: wrap; gap: var(--pp-space-3); align-items: center; }
+[data-kind="v2"] .pp-rec__actions .btn { min-height: var(--pp-target); flex: 1 1 12rem; justify-content: center; }
+[data-kind="v2"] .pp-rec__hint { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.375rem; }
+[data-kind="v2"] .pp-rec__leave { margin: 0; }
+
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .pp-rec { gap: var(--pp-space-4); }
+  [data-kind="v2"] .pp-rec__line { font-size: 2rem; line-height: 2.5rem; }
+  [data-kind="v2"] .pp-rec__hint { display: none; }
+}
