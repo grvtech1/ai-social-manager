@@ -375,6 +375,17 @@ test('tools page: the list address mounts the "list" view and links back to Imag
   }
 });
 
+test('phone: every button, tab and summary inside an embedded older page is at least 44 px high (the audit saw 37 px on Inbox tools)', async () => {
+  const { parseRules, declarations } = await import('./v2-css-util.mjs');
+  const css = fs.readFileSync(path.join(BRIDGES, '..', '..', 'css', 'features', 'bridges.css'), 'utf8');
+  const rules = parseRules(css);
+  const floors = (list) => list.flatMap((r) => (declarations(r.body).some((d) => d.prop === 'min-height' && d.value === 'var(--pp-target)') ? r.sel.split(',').map((s) => s.trim()) : []));
+  const onPhone = floors(rules.filter((r) => r.at.includes('max-width: 47.99rem')));
+  for (const el of ['button', '[role="tab"]', 'summary']) assert.ok(onPhone.includes(`[data-kind="v2"] .pp-bridge ${el}`), `${el} gets the floor on a phone`);
+  assert.deepEqual(floors(rules.filter((r) => r.at === '')), [], 'the floor is a phone rule, the laptop keeps the older sizes');
+  for (const sel of onPhone) assert.ok(sel.startsWith('[data-kind="v2"] .pp-bridge'), `scoped: ${sel}`);
+});
+
 test('strings: the bridges block is plain English (no Hinglish markers) and complete', () => {
   const T = STRINGS.bridges;
   for (const k of ['loading', 'failed', 'badView', 'badPost', 'noAssets']) assert.equal(typeof T[k], 'string', k);

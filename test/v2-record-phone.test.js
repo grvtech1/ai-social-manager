@@ -1,0 +1,205 @@
+// R4-V2 wave 4 (phone pass, record page), dependency-free (fake DOM, no browser): the pinned bottom bar, long scripts, the screen wake lock,
+// 44 px targets, the last step. Source: R4-PHONE-PASS-PLAN-nov06.md rows R1-R4. Laptop keys (Space, Left, Esc) are tested in v2-record-logic.test.js.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+globalThis.document = { querySelector: () => null, addEventListener() {}, documentElement: { dataset: {} }, getElementById: () => null };
+globalThis.window = globalThis;
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+
+const { createDocument, FakeEvent } = await import('./v2-fake-dom.mjs');
+const { parseRules, declarations } = await import('./v2-css-util.mjs');
+const M = await import('../public/v2/features/record/record.model.js');
+const R = await import('../public/v2/features/record/record.route.js');
+const { STRINGS } = await import('../public/v2/strings/en.js');
+
+const tick = () => new Promise((r) => setImmediate(r));
+const many = (n) => Array.from({ length: n }, (_, i) => `Text ${i + 1}`);
+const detail = (lines) => ({ item: { id: 'v1', title: 'A video', language: 'en' }, version: { package: { scenes: lines.map((narration) => ({ narration })) } } });
+
+function rig({ lines = many(6), wake } = {}) {
+  const doc = createDocument();
+  const pageEl = doc.createElement('div');
+  doc.body.append(pageEl);
+  const deps = {
+    say: () => {}, paint: (el, m) => { el.markup = String(m); }, go: () => {},
+    load: async () => detail(lines),
+    wake: wake ?? (async () => ({ release: async () => {} })),
+  };
+  const key = (k) => doc.dispatchEvent(new FakeEvent('keydown', { key: k }));
+  const click = (action) => {
+    const ev = new FakeEvent('click');
+    ev.target = { closest: (sel) => (sel.includes('data-action') ? { dataset: { action } } : null) };
+    pageEl.dispatchEvent(ev);
+  };
+  return { doc, pageEl, key, click, render: () => R.render(pageEl, ['v1'], {}, deps) };
+}
+const primaries = (m) => (String(m).match(/class="btn btn-primary/g) ?? []).length;
+const frameCount = (m) => (m.match(/class="pp-rec__frame /g) ?? []).length;
+const barOf = (m) => /<div class="pp-rec__bar[^"]*">([\s\S]*?)<\/div>/.exec(m)?.[1] ?? '';
+
+const CSS = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'v2', 'css', 'features', 'record.css'), 'utf8');
+const ALL = parseRules(CSS);
+const PHONE = ALL.filter((r) => r.at.includes('max-width: 47.99rem'));
+const BASE = ALL.filter((r) => r.at === '');
+const find = (rules, sel) => rules.find((r) => r.sel.split(',').map((s) => s.trim()).includes(sel));
+const decl = (rule, prop) => (rule ? declarations(rule.body).find((d) => d.prop === prop)?.value ?? null : null);
+
+// ---------- long scripts ----------
+test('film or bar: up to 24 lines one frame per line; above 24 a counter with a thin progress bar', async () => {
+  assert.equal(M.FILM_MAX, 24);
+  assert.deepEqual([1, 24, 25, 0].map(M.filmMode), ['frames', 'frames', 'bar', 'frames']);
+  const a = rig({ lines: many(24) });
+  await a.render();
+  assert.equal(frameCount(a.pageEl.markup), 24);
+  assert.doesNotMatch(a.pageEl.markup, /<progress/);
+  const b = rig({ lines: many(25) });
+  await b.render();
+  assert.equal(frameCount(b.pageEl.markup), 0);
+  assert.match(b.pageEl.markup, /<progress[^>]*value="0"[^>]*max="25"/);
+  assert.match(b.pageEl.markup, /Line 1 of 25/, 'the counter stays in words');
+});
+
+test('a 40 line script: the bar follows the line, is full at the end, and shows no frames', async () => {
+  const c = rig({ lines: many(40) });
+  await c.render();
+  for (let i = 0; i < 12; i++) c.key(' ');
+  assert.match(c.pageEl.markup, /Line 13 of 40/);
+  assert.match(c.pageEl.markup, /<progress[^>]*value="12"[^>]*max="40"/);
+  assert.equal(frameCount(c.pageEl.markup), 0);
+  for (let i = 0; i < 28; i++) c.key(' ');
+  assert.match(c.pageEl.markup, /<progress[^>]*value="40"[^>]*max="40"/, 'done: the bar is full');
+});
+
+test('a frame is never narrower than 6 px: a floor in the CSS, and 24 frames fit a 360 px phone', () => {
+  assert.equal(decl(find(BASE, '[data-kind="v2"] .pp-rec__frame'), 'min-width'), 'var(--pp-space-1-5)', '--pp-space-1-5 is 6 px');
+  const room = 360 - 2 * 16 - 23 * 2; // 360 px phone, page padding 16, gap 2 px
+  assert.ok(room / 24 >= 6, `${(room / 24).toFixed(1)} px per frame`);
+});
+
+// ---------- the pinned bar ----------
+test('on a phone the bar is pinned to the bottom: sticky, safe-area padding, 56 px buttons; the page is a column so a short line still leaves it at the bottom', () => {
+  const bar = find(PHONE, '[data-kind="v2"] .pp-rec__bar');
+  assert.ok(bar, 'a phone rule for .pp-rec__bar');
+  assert.equal(decl(bar, 'position'), 'sticky');
+  assert.equal(decl(bar, 'bottom'), '0');
+  assert.match(decl(bar, 'padding-bottom') ?? '', /env\(safe-area-inset-bottom\)/);
+  assert.equal(decl(find(PHONE, '[data-kind="v2"] .pp-rec__bar .btn'), 'min-height'), 'calc(var(--pp-target) + var(--pp-space-3))', '44 + 12 = 56 px');
+  const page = find(BASE, '[data-kind="v2"] .pp-rec');
+  assert.equal(decl(page, 'display'), 'flex');
+  assert.equal(decl(page, 'flex-direction'), 'column');
+  assert.equal(decl(find(BASE, '[data-kind="v2"] .pp-rec__main'), 'flex'), '1 1 auto', 'the line area takes the space above the bar');
+});
+
+test('every control is at least 44 px: the Leave button and the bar buttons', () => {
+  assert.equal(decl(find(BASE, '[data-kind="v2"] .pp-rec__leave .btn'), 'min-height'), 'var(--pp-target)');
+  assert.equal(decl(find(BASE, '[data-kind="v2"] .pp-rec__actions .btn'), 'min-height'), 'var(--pp-target)');
+});
+
+test('the markup: Back and Next line (one primary) sit in the bar; Leave is a quiet button in the header, away from the thumb', async () => {
+  const r = rig();
+  await r.render();
+  r.key(' ');
+  const m = r.pageEl.markup;
+  assert.match(barOf(m), /data-action="back"/);
+  assert.match(barOf(m), /data-action="next"/);
+  assert.doesNotMatch(barOf(m), /Leave recording/);
+  assert.match(/<header class="pp-rec__head">([\s\S]*?)<\/header>/.exec(m)?.[1] ?? '', /href="#\/videos\/v1"[^>]*>[^<]*Leave recording/);
+  assert.equal(primaries(m), 1);
+  assert.match(m, /class="pp-rec__main"/);
+});
+
+test('the last step: the bar holds "Read the last line again" and the one primary "Add the takes" (a link to the takes tab)', async () => {
+  const r = rig({ lines: many(3) });
+  await r.render();
+  for (let i = 0; i < 3; i++) r.key(' ');
+  assert.match(barOf(r.pageEl.markup), /data-action="back"[^>]*>[^<]*Read the last line again/);
+  assert.match(barOf(r.pageEl.markup), /href="#\/videos\/v1\?tab=takes"[^>]*>[^<]*Add the takes/);
+  assert.equal(primaries(r.pageEl.markup), 1);
+  r.click('back');
+  assert.match(r.pageEl.markup, /Line 3 of 3/);
+});
+
+// ---------- the screen wake lock ----------
+const wakeNote = (m) => /data-wake="(on|off)"[^>]*>([^<]*)</.exec(m)?.slice(1) ?? null;
+function lockRig(wake) {
+  const log = { requests: 0, released: 0, fire: [] };
+  const mk = () => ({ release: async () => { log.released += 1; }, addEventListener: (type, fn) => { if (type === 'release') log.fire.push(fn); } });
+  const r = rig({ wake: wake ?? (async () => { log.requests += 1; return mk(); }) });
+  return { r, log };
+}
+const visible = (r, state) => {
+  r.doc.visibilityState = state;
+  r.doc.dispatchEvent(new FakeEvent('visibilitychange', { bubbles: false }));
+};
+
+test('wake lock: asked when the lines appear; the note says "Screen stays on" while it is held', async () => {
+  const { r, log } = lockRig();
+  await r.render();
+  await tick();
+  assert.equal(log.requests, 1);
+  assert.deepEqual(wakeNote(r.pageEl.markup), ['on', 'Screen stays on']);
+});
+
+test('wake lock: not supported or refused shows "Screen may turn off", and recording mode still works', async () => {
+  for (const wake of [async () => undefined, async () => { throw new Error('not allowed'); }]) {
+    const { r } = lockRig(wake);
+    await r.render();
+    await tick();
+    assert.deepEqual(wakeNote(r.pageEl.markup), ['off', 'Screen may turn off']);
+    r.key(' ');
+    assert.match(r.pageEl.markup, /Line 2 of 6/);
+  }
+});
+
+test('wake lock: a refused first request is tried again on the next user action (a gesture); a held lock is not asked for again', async () => {
+  let calls = 0;
+  const { r } = lockRig(async () => { calls += 1; if (calls === 1) throw new Error('needs a gesture'); return { release: async () => {} }; });
+  await r.render();
+  await tick();
+  assert.equal(wakeNote(r.pageEl.markup)?.[0], 'off');
+  r.key(' ');
+  await tick();
+  assert.equal(calls, 2);
+  assert.deepEqual(wakeNote(r.pageEl.markup), ['on', 'Screen stays on']);
+  r.click('next');
+  await tick();
+  assert.equal(calls, 2);
+});
+
+test('wake lock: the browser lets go when the tab is hidden; when it is visible again the lock is asked for again, once', async () => {
+  const { r, log } = lockRig();
+  await r.render();
+  await tick();
+  for (const fn of log.fire) fn(); // the browser releases the lock
+  assert.equal(wakeNote(r.pageEl.markup)?.[0], 'off');
+  visible(r, 'hidden');
+  await tick();
+  assert.equal(log.requests, 1, 'not while hidden');
+  visible(r, 'visible');
+  visible(r, 'visible');
+  await tick();
+  assert.equal(log.requests, 2, 'once, even if the event fires twice');
+  assert.deepEqual(wakeNote(r.pageEl.markup), ['on', 'Screen stays on']);
+});
+
+test('wake lock: destroy releases it and removes the visibility listener; a late visible event does nothing', async () => {
+  const { r, log } = lockRig();
+  const page = await r.render();
+  await tick();
+  assert.equal(r.doc.listenerCount('visibilitychange'), 1);
+  page.destroy();
+  await tick();
+  assert.equal(log.released, 1);
+  assert.equal(r.doc.listenerCount('visibilitychange'), 0);
+  visible(r, 'visible');
+  await tick();
+  assert.equal(log.requests, 1);
+});
+
+test('the new strings are plain English', () => {
+  assert.equal(STRINGS.record.wakeOn, 'Screen stays on');
+  assert.equal(STRINGS.record.wakeOff, 'Screen may turn off');
+});
