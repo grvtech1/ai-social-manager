@@ -239,6 +239,27 @@ test('the destination must not exist: nothing is overwritten and an existing fol
   assert.equal(fs.readFileSync(path.join(r.dest, 'keep.txt'), 'utf8'), 'mine');
 });
 
+test('the snapshot is never made inside the reel folder, not even through a junction', (t) => {
+  const r = reel(t);
+  const inside = path.join(r.dir, 'snap-here');
+  assert.throws(() => run({ ...r, dest: inside }), refusal('engine_snapshot_unsafe', /inside the reel folder/));
+  assert.equal(fs.existsSync(inside), false);
+  const elsewhere = tmpDir(t);
+  const link = path.join(elsewhere, 'via');
+  try {
+    fs.symlinkSync(r.dir, link, 'junction');
+  } catch (err) {
+    t.skip(`no junctions here (${err.code})`);
+    return;
+  }
+  try {
+    assert.throws(() => run({ ...r, dest: path.join(link, 'snap-there') }), refusal('engine_snapshot_unsafe', /inside the reel folder/));
+    assert.equal(fs.existsSync(path.join(r.dir, 'snap-there')), false);
+  } finally {
+    fs.unlinkSync(link);
+  }
+});
+
 test('a clash between two named files (the forced out/mouth.json) is refused, not overwritten', (t) => {
   const spec = { ...SPEC, assets: { 'plates/x.jpg': 'out/mouth.json' } };
   const r = reel(t, { spec });

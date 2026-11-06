@@ -159,6 +159,8 @@ const BAD_PATHS = [
   'scenes/a.js.', 'scenes/a.js ', 'scenes /a.js',
   'scenes/a\0.js', 'scenes/a\n.js', 'scenes/a*.js', 'scenes/a?.js', 'scenes/<a>.js', 'scenes/a|b.js', 'scenes/"a".js',
   '', '   ', '.', './', 'scenes/', 'a'.repeat(261), 5, true, null, ['a.js'], { p: 'a.js' },
+  // not plain ASCII: look-alikes, a right-to-left mark, full-width letters; the console and clock devices of Windows
+  'scenes/é.js', 'scenes/a‮b.js', 'scenes/ａ.js', 'scenes/a​.js', 'CONIN$', 'scenes/conout$.js', 'clock$',
 ];
 
 test('every path field refuses every escape, web address and Windows trick (spec_path_outside, field named)', (t) => {
@@ -234,6 +236,19 @@ test('a field the app does not know is refused (deny by default), with its name 
   assert.throws(() => validateEngineSpec({ ...goodSpec(), fonts: 'C:/Windows/Fonts' }, { projectDir: dir }), (err) => refusal('engine_spec_invalid', 'fonts')(err) && /fonts/.test(err.message));
   for (const known of ['version', 'title', 'fps', 'duration', 'size', 'scratch', 'timeline', 'sources', 'derived', 'audio', 'mouth', 'scenes', 'assets', 'chapters', 'counter', 'tracker', 'motion', 'transition', 'presenter', 'beats', 'lint', 'payoffWords', 'namedSources']) {
     assert.ok(ENGINE_SPEC_LIMITS.topLevelKeys.includes(known), known);
+  }
+});
+
+test('text from the spec that is echoed in a message has no HTML-starting signs (safe to show anywhere)', (t) => {
+  const dir = project(t);
+  const hostile = '<img src=x onerror=alert(1)>&amp;';
+  const specs = [{ ...goodSpec(), [hostile]: 1 }, { ...goodSpec(), scenes: { [hostile.slice(0, 20)]: 'scenes/a.js' } }, { ...goodSpec(), timeline: `${hostile}.json` }];
+  for (const raw of specs) {
+    assert.throws(() => validateEngineSpec(raw, { projectDir: dir }), (err) => {
+      assert.equal(err.name, 'AppError');
+      assert.ok(!/[<>&]/.test(err.message + JSON.stringify(err.details)), err.message);
+      return true;
+    });
   }
 });
 
@@ -325,6 +340,20 @@ test('loadEngineSpec: the file is capped at 1 MB, read once, and broken JSON is 
     const dir = project(t, { 'reel.spec.json': text });
     assert.throws(() => loadEngineSpec({ projectDir: dir, specFile: path.join(dir, 'reel.spec.json') }), refusal('engine_spec_invalid'), JSON.stringify(text));
   }
+});
+
+test('loadEngineSpec: the JSON error says where, and never quotes the file; a hard-linked spec is refused', (t) => {
+  const secret = 'SECRET_TOKEN_abc123_not_json';
+  const dir = project(t, { 'reel.spec.json': secret });
+  assert.throws(() => loadEngineSpec({ projectDir: dir, specFile: path.join(dir, 'reel.spec.json') }), (err) => {
+    refusal('engine_spec_invalid')(err);
+    assert.match(err.message, /not valid JSON/);
+    assert.ok(!err.message.includes('SECRET') && !JSON.stringify(err.details).includes('SECRET'), 'the file text is not echoed');
+    return true;
+  });
+  fs.linkSync(path.join(dir, 'reel.spec.json'), path.join(dir, 'other-name.spec.json'));
+  fs.writeFileSync(path.join(dir, 'reel.spec.json'), specText(goodSpec()));
+  assert.throws(() => loadEngineSpec({ projectDir: dir, specFile: path.join(dir, 'reel.spec.json') }), (err) => refusal('engine_spec_invalid')(err) && /hard link/i.test(err.message));
 });
 
 test('loadEngineSpec: a number JSON can only write as Infinity (1e999) is refused', (t) => {

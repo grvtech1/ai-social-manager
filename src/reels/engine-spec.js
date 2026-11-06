@@ -28,10 +28,11 @@
 //  3. Paths. EVERY path field (timeline, sources, audio.voice, audio.mix, mouth.vo, mouth.schedule, each value of
 //     scenes and assets, and each key of assets, which becomes the URL /assets/<key>) obeys specPathProblem:
 //     a relative path with "/" between folders, at most 260 characters, naming a file. REFUSED: not text; empty or
-//     blank; a control character or NUL; a backslash; a leading "/" (absolute) or "//" (network share); a drive
+//     blank; a control character or NUL; any character outside printable ASCII (no look-alike letters, no right-to-left
+//     marks, no names Windows could fold to another name); a backslash; a leading "/" (absolute) or "//" (network share); a drive
 //     letter ("C:x" too); any ":" (drive, or an NTFS data stream); a web address (http://, file:// ... data: javascript:);
 //     a ".." part (even one that would stay inside: no reason to write it); a part that ends in a dot or a space (Windows
-//     drops them, so the path names another file); a Windows device name (CON, NUL, COM1 ...) with or without an
+//     drops them, so the path names another file); a Windows device name (CON, NUL, COM1, CONIN$ ...) with or without an
 //     extension; the characters < > " | ? *; a trailing "/" (a folder, not a file); "." alone.
 //     This is the engine's own sanitizer (lib/specpaths.mjs) plus: backslash, "..", the wildcard characters and the
 //     folder forms are refused too, because the engine's local server answers a backslash with 403 anyway.
@@ -82,7 +83,7 @@ const SPEC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.spec\.json$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const PATH_CONTAINERS = new Set(['audio', 'mouth', 'scenes', 'assets']);
-const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+const RESERVED = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 // ---- rule 3: the text of a path ----
 
@@ -92,6 +93,7 @@ export function specPathProblem(p) {
   if (p.trim() === '') return 'is empty';
   if (p.length > L.maxPath) return `is longer than ${L.maxPath} characters`;
   if (/[\u0000-\u001f\u007f]/.test(p)) return 'has a control character in it';
+  if (/[^ -~]/.test(p)) return 'has a character that is not plain ASCII (letters, digits and common signs only)';
   if (p.includes('\\')) return 'has a backslash in it (use "/" between folders)';
   if (/^\/\//.test(p)) return 'is a network address (//server/share), not a file in the reel folder';
   if (p.startsWith('/')) return 'starts with "/": an absolute path (it must be relative to the reel folder)';
@@ -153,8 +155,10 @@ export function pathChainProblem(realRoot, rel, lstat = fs.lstatSync) {
 
 // ---- issues and errors ----
 
-const excerpt = (v) => (typeof v === 'string' ? v.slice(0, 80) : v === undefined ? '' : JSON.stringify(v)?.slice(0, 80) ?? '');
-const issue = (field, reason, value, kind = 'shape') => Object.freeze({ field, reason, value: excerpt(value), kind });
+// Text from the spec is echoed in messages (at most 80 characters): the signs that start HTML are replaced, so a message is safe to show anywhere.
+const echo = (s) => String(s).replace(/[<>&]/g, '?');
+const excerpt = (v) => echo(typeof v === 'string' ? v.slice(0, 80) : v === undefined ? '' : JSON.stringify(v)?.slice(0, 80) ?? '');
+const issue = (field, reason, value, kind = 'shape') => Object.freeze({ field: echo(field), reason: echo(reason), value: excerpt(value), kind });
 
 function specError(issues) {
   const shown = issues.slice(0, L.maxIssues);
@@ -324,31 +328,25 @@ const file = (field, kind, from, to = from) => Object.freeze({ field, kind, from
 
 function sanitized(data) {
   const { scratch, ...rest } = structuredClone(data);
-  const norm = (p) => (p === undefined ? undefined : normalizeSpecPath(p));
-  const mapValues = (obj) => (obj === undefined ? undefined : Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, normalizeSpecPath(v)])));
-  const audio = rest.audio && { ...rest.audio, ...(rest.audio.voice !== undefined && { voice: norm(rest.audio.voice) }), ...(rest.audio.mix !== undefined && { mix: norm(rest.audio.mix) }) };
-  const mouth = rest.mouth && { ...rest.mouth, ...(rest.mouth.vo !== undefined && { vo: norm(rest.mouth.vo) }), schedule: MOUTH_SCHEDULE_TARGET };
+  const n = normalizeSpecPath;
+  const paths = (obj) => Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, n(v)]));
   const spec = {
     ...rest,
-    ...(rest.timeline !== undefined && { timeline: norm(rest.timeline) }),
-    ...(rest.sources !== undefined && { sources: norm(rest.sources) }),
-    ...(audio && { audio }),
-    ...(mouth && { mouth }),
-    ...(rest.scenes !== undefined && { scenes: mapValues(rest.scenes) }),
-    ...(rest.assets !== undefined && { assets: mapValues(rest.assets) }),
+    ...(rest.timeline && { timeline: n(rest.timeline) }),
+    ...(rest.sources && { sources: n(rest.sources) }),
+    ...(rest.audio && { audio: { ...(rest.audio.voice && { voice: n(rest.audio.voice) }), ...(rest.audio.mix && { mix: n(rest.audio.mix) }) } }),
+    ...(rest.mouth && { mouth: { ...(rest.mouth.vo && { vo: n(rest.mouth.vo) }), schedule: MOUTH_SCHEDULE_TARGET } }),
+    ...(rest.scenes && { scenes: paths(rest.scenes) }),
+    ...(rest.assets && { assets: paths(rest.assets) }),
   };
-  const dropped = scratch === undefined ? [] : [Object.freeze({ field: 'scratch', reason: 'scratch is the app\'s own setting, so the value in the spec is ignored' })];
-  const original = data.mouth?.schedule;
+  const named = [['timeline', 'timeline', spec.timeline], ['sources', 'sources', spec.sources], ['audio.voice', 'audio', spec.audio?.voice], ['audio.mix', 'audio', spec.audio?.mix], ['mouth.vo', 'audio', spec.mouth?.vo]];
   const files = [
-    ...(spec.timeline ? [file('timeline', 'timeline', spec.timeline)] : []),
-    ...(spec.sources ? [file('sources', 'sources', spec.sources)] : []),
-    ...(spec.audio?.voice ? [file('audio.voice', 'audio', spec.audio.voice)] : []),
-    ...(spec.audio?.mix ? [file('audio.mix', 'audio', spec.audio.mix)] : []),
-    ...(spec.mouth?.vo ? [file('mouth.vo', 'audio', spec.mouth.vo)] : []),
-    ...(original !== undefined ? [file('mouth.schedule', 'mouth-schedule', normalizeSpecPath(original), MOUTH_SCHEDULE_TARGET)] : []),
+    ...named.filter(([, , p]) => p).map(([field, kind, p]) => file(field, kind, p)),
+    ...(data.mouth?.schedule ? [file('mouth.schedule', 'mouth-schedule', n(data.mouth.schedule), MOUTH_SCHEDULE_TARGET)] : []),
     ...Object.entries(spec.scenes ?? {}).map(([id, p]) => file(`scenes.${id}`, 'scene', p)),
     ...Object.entries(spec.assets ?? {}).map(([name, p]) => file(`assets.${name}`, 'asset', p)),
   ];
+  const dropped = scratch === undefined ? [] : [Object.freeze({ field: 'scratch', reason: "scratch is the app's own setting, so the value in the spec is ignored" })];
   return { spec, files, dropped };
 }
 
@@ -381,10 +379,15 @@ export function validateEngineSpec(raw, { projectDir, _lstat = fs.lstatSync } = 
   return Object.freeze({ spec: deepFreeze(out.spec), files: Object.freeze(out.files), dropped: Object.freeze(out.dropped) });
 }
 
-/** Read the spec text through a bounded buffer: at most maxBytes + 1 bytes are ever held. */
-function readBounded(fileName) {
+/**
+ * Read the spec text through a bounded buffer: at most maxBytes + 1 bytes are ever held. The open handle must be the file
+ * that was looked at (lstat `st`): a link swapped in between the look and the open is refused.
+ */
+function readBounded(fileName, st) {
   const fd = fs.openSync(fileName, 'r');
   try {
+    const fst = fs.fstatSync(fd);
+    if (!fst.isFile() || fst.ino !== st.ino || fst.dev !== st.dev) throw fail('(spec file)', 'changed while it was being read');
     const buf = Buffer.alloc(L.maxBytes + 1);
     let n = 0;
     while (n < buf.length) {
@@ -423,14 +426,17 @@ export function loadEngineSpec({ projectDir, specFile, _lstat = fs.lstatSync } =
   }
   if (st.isSymbolicLink()) throw fail('(spec file)', 'is a link or junction, which is not allowed');
   if (!st.isFile()) throw fail('(spec file)', 'is not a regular file');
+  if (st.nlink > 1) throw fail('(spec file)', 'is a hard link (another name for the same file), which is not allowed');
   if (st.size > L.maxBytes) throw fail('(spec file)', 'is bigger than 1 MB');
-  const { text, bytes } = readBounded(target);
+  const { text, bytes } = readBounded(target, st);
   if (bytes > L.maxBytes) throw fail('(spec file)', 'is bigger than 1 MB');
   let raw;
   try {
     raw = JSON.parse(text);
   } catch (err) {
-    throw fail('(spec file)', `is not valid JSON (${String(err.message).slice(0, 100)})`);
+    // Only the place of the mistake is reported: the parser's own message quotes the file, and a file that is not the spec must not be echoed.
+    const at = /position (\d+)/.exec(String(err.message));
+    throw fail('(spec file)', `is not valid JSON${at ? ` (at character ${at[1]})` : ''}`);
   }
   return Object.freeze({ ...validateEngineSpec(raw, { projectDir: realRoot, _lstat }), specName: name, specBytes: bytes });
 }

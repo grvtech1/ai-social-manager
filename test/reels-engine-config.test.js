@@ -96,6 +96,8 @@ test('the scratch folder: local-tools.json when it exists, else data/tmp/reel-en
   const none = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir });
   assert.equal(none.scratchDir, derived);
   assert.equal(none.sources.scratchDir, 'default');
+  assert.equal(none.outDir, path.join(derived, '_out'), 'the engine output folder is inside the scratch folder, never inside the engine\'s own code folder');
+  assert.equal(none.sources.outDir, 'default');
   const tools = { reelEngineScratchDir: 'D:\\reel-scratch' };
   assert.equal(resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: {}, isDir: noDir }).scratchDir, derived, 'a named folder that is not there is not used');
   const named = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: {}, isDir: asDir('D:\\reel-scratch') });
@@ -107,6 +109,19 @@ test('the scratch folder: local-tools.json when it exists, else data/tmp/reel-en
   const over = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: { REEL_SCRATCH: 'E:\\other' }, overrides: { scratchDir: 'F:\\x' }, isDir: noDir });
   assert.equal(over.scratchDir, 'F:\\x');
   assert.equal(over.sources.scratchDir, 'override');
+  assert.equal(over.outDir, 'F:\\x\\_out', 'the output folder follows the scratch folder that won');
+});
+
+test('the engine output folder: follows the scratch folder, REEL_OUT_DIR beats it, an override beats both, and it is checked like any path', win, () => {
+  const base = { settings: ENGINE_REELS_DEFAULTS, tools: {}, isDir: noDir };
+  const env = resolveEngineConfig({ ...base, env: { REEL_OUT_DIR: 'E:\\engine-out' } });
+  assert.equal(env.outDir, 'E:\\engine-out');
+  assert.equal(env.sources.outDir, 'environment');
+  const over = resolveEngineConfig({ ...base, env: { REEL_OUT_DIR: 'E:\\engine-out' }, overrides: { outDir: 'F:\\o' } });
+  assert.equal(over.outDir, 'F:\\o');
+  for (const bad of ['out', '\\\\server\\share\\o', 'C:\\a\\..\\b']) {
+    assert.throws(() => resolveEngineConfig({ ...base, env: { REEL_OUT_DIR: bad } }), (err) => err.code === 'engine_config_invalid' && /output folder/i.test(err.message), bad);
+  }
 });
 
 test('Chrome and puppeteer: local-tools.json, then the environment, then the override; empty = the engine finds them', win, () => {
@@ -167,9 +182,10 @@ test('the child environment is an allow-list: no secrets, no NODE_OPTIONS, a new
 
 test('the engine variables come from the resolved config and beat the same names in the base environment', () => {
   const cfg = resolveEngineConfig({ settings: { ...ENGINE_REELS_DEFAULTS, lockWaitMinutes: 5 }, tools: { reelChromeExe: process.platform === 'win32' ? 'C:\\c.exe' : '/c', reelPuppeteerDir: process.platform === 'win32' ? 'C:\\p' : '/p' }, env: {}, overrides: { scratchDir: process.platform === 'win32' ? 'D:\\s' : '/s' }, isDir: noDir });
-  const env = buildEngineEnv(cfg, { REEL_LOCK_WAIT_MIN: '40', REEL_SCRATCH: 'E:\\elsewhere', REEL_CHROME: 'E:\\other.exe' });
+  const env = buildEngineEnv(cfg, { REEL_LOCK_WAIT_MIN: '40', REEL_SCRATCH: 'E:\\elsewhere', REEL_OUT_DIR: 'E:\\somewhere\\out', REEL_CHROME: 'E:\\other.exe' });
   assert.equal(env.REEL_LOCK_WAIT_MIN, '5');
   assert.equal(env.REEL_SCRATCH, cfg.scratchDir);
+  assert.equal(env.REEL_OUT_DIR, cfg.outDir, 'the engine never writes its output inside src/');
   assert.equal(env.REEL_CHROME, cfg.chromeExe);
   assert.equal(env.REEL_PUPPETEER, cfg.puppeteerDir);
   const bare = buildEngineEnv(resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir }), { REEL_CHROME: 'E:\\other.exe' });

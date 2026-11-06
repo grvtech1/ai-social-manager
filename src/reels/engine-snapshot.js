@@ -79,7 +79,7 @@ function quoted(text, at) {
 }
 
 /** after the word "import": import 'a' | import x from 'a' | import { x } from 'a' | import('a') */
-function afterImport(text, p) {
+function afterImport(text, p, scan) {
   let i = skipSpace(text, p);
   const spaced = i > p;
   if (text[i] === '(') {
@@ -89,10 +89,8 @@ function afterImport(text, p) {
   }
   if (!spaced) return null;
   if (isQuote(text[i])) return quoted(text, i);
-  let j = i;
-  const stop = Math.min(text.length, i + MAX_CLAUSE);
-  while (j < stop && isClause(text[j])) j += 1;
-  if (!isQuote(text[j])) return null;
+  const j = scan.clauseEnd(i);
+  if (j - i > MAX_CLAUSE || !isQuote(text[j])) return null;
   let e = j;
   while (e > i && isSpace(text[e - 1])) e -= 1;
   const fromAt = e - 4;
@@ -101,7 +99,7 @@ function afterImport(text, p) {
 }
 
 /** after the word "export": export * from 'a' | export * as n from 'a' | export { x } from 'a' */
-function afterExport(text, p) {
+function afterExport(text, p, scan) {
   let i = skipSpace(text, p);
   if (i === p) return null;
   if (text[i] === '*') {
@@ -112,10 +110,8 @@ function afterExport(text, p) {
       i = skipSpace(text, i);
     }
   } else if (text[i] === '{') {
-    const stop = Math.min(text.length, i + MAX_CLAUSE);
-    let k = i + 1;
-    while (k < stop && text[k] !== '}') k += 1;
-    if (text[k] !== '}') return null;
+    const k = scan.nextClose(i + 1);
+    if (k === -1 || k - i > MAX_CLAUSE) return null;
     i = skipSpace(text, k + 1);
   } else {
     return null;
@@ -126,15 +122,33 @@ function afterExport(text, p) {
 }
 
 /**
- * Every import specifier and literal /reel/ URL in a script's text. Linear: each "import" or "export" costs at most a few hundred
- * characters. Comments are not stripped (a commented-out import only makes the copy bigger), like the engine's own scan.
+ * Every import specifier and literal /reel/ URL in a script's text. Linear in the length of the text, whatever it holds: the
+ * two scans that could repeat (the run of clause characters after "import", the next "}" after "export {") are remembered, so
+ * a text made of "import import import ..." is walked once, not once per word. Comments are not stripped (a commented-out
+ * import only makes the copy bigger), like the engine's own scan.
  */
 function references(text) {
   const out = new Set();
+  let run = { from: -1, to: -1 }; // text[from..to) are clause characters and text[to] is not one
+  let close = { after: Infinity, at: -1 }; // the first "}" at or after `after` (-1: none); Infinity = not measured yet
+  const scan = {
+    clauseEnd(i) {
+      if (i >= run.from && i < run.to) return run.to;
+      let j = i;
+      while (j < text.length && isClause(text[j])) j += 1;
+      run = { from: i, to: j };
+      return j;
+    },
+    nextClose(i) {
+      if (close.after <= i && (close.at === -1 || close.at >= i)) return close.at;
+      close = { after: i, at: text.indexOf('}', i) };
+      return close.at;
+    },
+  };
   for (const [word, after] of [['import', afterImport], ['export', afterExport]]) {
     for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + word.length)) {
       if (isWord(text[at - 1])) continue;
-      const found = after(text, at + word.length);
+      const found = after(text, at + word.length, scan);
       if (found) out.add(found.value);
     }
   }
@@ -200,6 +214,7 @@ export function snapshotSpecClosure({ projectDir, loaded, destDir, maxBytes = SN
   const dest = path.resolve(destDir);
   if (isInside(realRoot, dest)) throw unsafe('The snapshot cannot be made inside the reel folder');
   fs.mkdirSync(path.dirname(dest), { recursive: true });
+  if (isInside(realRoot, fs.realpathSync.native(path.dirname(dest)))) throw unsafe('The snapshot cannot be made inside the reel folder');
   try {
     fs.mkdirSync(dest); // not recursive: an existing folder is refused, never reused and never deleted
   } catch (err) {
@@ -215,7 +230,7 @@ export function snapshotSpecClosure({ projectDir, loaded, destDir, maxBytes = SN
 }
 
 function copyClosure({ realRoot, dest, loaded, maxBytes, maxFiles, _lstat }) {
-  const planned = new Map(); // target path in the snapshot -> { from, kind, code }
+  const planned = new Map(); // target path in the snapshot -> { from }
   const queue = [];
   const manifest = [];
   let total = 0;
