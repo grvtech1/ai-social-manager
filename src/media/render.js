@@ -63,6 +63,7 @@ export function ttsWordsForRender(ttsWords, sceneIds, durations) {
 }
 import { FONT_ASSETS } from './fonts.js';
 import { hookLineOf } from '../qc/hook.js';
+import { laneForRender } from '../qc/media-metrics.js';
 import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion.js';
 import { VOICE_FILE } from '../critic/index.js';
 import { MOTION_VERSION, renderMotionClip } from './motion-cards.js';
@@ -1868,7 +1869,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       captionClearance?.status === 'measured' ? fingerprints.measured : fingerprint, // measured: filed under the fingerprint that includes the capped caption zone
       isRange ? 'range_preview' : preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson), // [slice1-range]
       JSON.stringify({
-        scenes: timings, captionCues: cues.length, captionClearance, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
+        scenes: timings, lane: laneForRender({ tts_provider: audio.provider }, pkg), captionCues: cues.length, captionClearance, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
         // Sentence timing from pauses: the points whose part of the recording holds no speech at all.
         unspokenScenes: audio.timing?.sentenceTiming === 'pauses' ? audio.timing.scriptWords.map((w, i) => (w ? -1 : i)).filter((i) => i >= 0) : [],

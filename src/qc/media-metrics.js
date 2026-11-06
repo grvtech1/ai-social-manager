@@ -11,6 +11,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ffmpeg } from '../media/ffmpeg.js';
+import { jobSignal } from '../core/job-context.js';
+import { ownRecordedVoice } from './human-policy.js';
 
 const FPS = 10;
 const WIDTH = 90;
@@ -28,9 +30,12 @@ const DETECTOR = Object.freeze({
   spikeGapS: 0.6, // L109 (runner bar.mjs spikeGapS): changes closer than this count once
   contentRatioMax: 300, // runner bar.mjs: a step with m / mz over 300 is light only (dim, flash), not a change
   blackBelow: 0.02, // runner bar.mjs blank.meanBelow: mean luma (0-1) under this is black
+  blackShare: 0.95, // a frame is also black when this share of its pixels is under that line (a lone bright caption lifts the mean)
 });
 const TV_BLACK = 16; // video black is Y 16 and white is Y 235
 const TV_RANGE = 219;
+const DARK_BELOW_Y = TV_BLACK + DETECTOR.blackBelow * TV_RANGE;
+export const MAX_SECONDS = 600; // longer videos are refused: the raw frames are 144 KB a second
 
 /** Per lane (A: 3D reels, B: totally-AI videos, C: his own recordings). A and B are runner/BAR.md; C is the face-video bar. */
 export const LANE_LIMITS = Object.freeze({
@@ -48,13 +53,15 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
 function planeStats(buf, off) {
   let s = 0;
   let s2 = 0;
+  let dark = 0;
   for (let i = 0; i < FRAME_BYTES; i++) {
     const v = buf[off + i];
     s += v;
     s2 += v * v;
+    if (v < DARK_BELOW_Y) dark++;
   }
   const mean = s / FRAME_BYTES;
-  return { mean, std: Math.max(1, Math.sqrt(Math.max(0, s2 / FRAME_BYTES - mean * mean))) };
+  return { mean, dark: dark / FRAME_BYTES, std: Math.max(1, Math.sqrt(Math.max(0, s2 / FRAME_BYTES - mean * mean))) };
 }
 
 function stepBetween(buf, a, b, sa, sb) {
@@ -69,16 +76,18 @@ function stepBetween(buf, a, b, sa, sb) {
   return { m: d / FRAME_BYTES, mz: dz / FRAME_BYTES };
 }
 
-/** Raw 90x160 gray frames (one byte a pixel) -> { m, mz, lumaMeans }. A stray tail that is not a whole frame is ignored. */
+/** Raw 90x160 gray frames (one byte a pixel) -> { m, mz, lumaMeans, darkShares }. A stray tail that is not a whole frame is ignored. */
 export function seriesFromRaw(buf) {
   const frames = Math.floor(buf.length / FRAME_BYTES);
   const m = [];
   const mz = [];
   const lumaMeans = [];
+  const darkShares = [];
   let prev = null;
   for (let k = 0; k < frames; k++) {
     const cur = planeStats(buf, k * FRAME_BYTES);
     lumaMeans.push(Math.min(1, Math.max(0, (cur.mean - TV_BLACK) / TV_RANGE)));
+    darkShares.push(cur.dark);
     if (prev) {
       const s = stepBetween(buf, (k - 1) * FRAME_BYTES, k * FRAME_BYTES, prev, cur);
       m.push(s.m);
@@ -86,7 +95,7 @@ export function seriesFromRaw(buf) {
     }
     prev = cur;
   }
-  return { m, mz, lumaMeans };
+  return { m, mz, lumaMeans, darkShares };
 }
 
 /** Mean motion, the lowest 2 s window (mean of 20 steps) and the longest run of still steps, in seconds. */
@@ -133,17 +142,20 @@ export function changeSpikes(m, mz = null) {
   return out;
 }
 
-/** Samples (0.1 s each) whose mean luma is under 0.02. */
-export function blackFrames(lumaMeans) {
-  const at = lumaMeans.flatMap((v, k) => (v < DETECTOR.blackBelow ? [k] : []));
-  return { count: at.length, seconds: at.length / FPS, firstAt: at.length ? at[0] / FPS : null };
+/**
+ * Samples (0.1 s each) that are black: mean luma under 0.02, or (when the shares are given) 95% of the pixels that dark.
+ * share = the part of the video that is black, 0-1.
+ */
+export function blackFrames(lumaMeans, darkShares = []) {
+  const at = lumaMeans.flatMap((v, k) => (v < DETECTOR.blackBelow || (darkShares[k] ?? 0) >= DETECTOR.blackShare ? [k] : []));
+  return { count: at.length, seconds: at.length / FPS, firstAt: at.length ? at[0] / FPS : null, share: lumaMeans.length ? at.length / lumaMeans.length : 0 };
 }
 
 /** Everything the rows need, from the series of one video. */
 export function measuresOf(series) {
   const stats = motionStats(series.m);
   const changeTimes = changeSpikes(series.m, series.mz);
-  const black = blackFrames(series.lumaMeans);
+  const black = blackFrames(series.lumaMeans, series.darkShares);
   const durationS = (series.m.length + 1) / FPS;
   return {
     motionMean: stats.mean,
@@ -154,6 +166,7 @@ export function measuresOf(series) {
     firstChangeS: changeTimes.length ? changeTimes[0] : null,
     blackSeconds: black.seconds,
     blackFirstAt: black.firstAt,
+    blackShare: black.share,
   };
 }
 
@@ -161,25 +174,31 @@ export function measuresOf(series) {
 
 const MISSING = 'The video file is missing.';
 
-/** The 10 fps, 90x160 gray series of a video: { ok: true, series } or { ok: false, reason }. Never throws. */
-export async function readSeries(file) {
+/** A cancelled job (or one that lost its place) must stop QC, not become a skipped row. */
+const isAbort = (err) => err?.name === 'AbortError' || err?.code === 'job_obsolete' || Boolean(jobSignal()?.aborted);
+
+/** The 10 fps, 90x160 gray series of a video: { ok: true, series } or { ok: false, reason }. Only a cancelled job throws. */
+export async function readSeries(file, { maxSeconds = MAX_SECONDS } = {}) {
   if (!file || !fs.existsSync(file)) return { ok: false, reason: MISSING };
   let tmp = null;
   try {
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-mm-'));
     const raw = path.join(tmp, 'y.raw');
-    // extractplanes keeps the Y values as they are (a plain gray conversion would stretch the video range); it needs yuv420p named
-    await ffmpeg(['-protocol_whitelist', 'file', '-i', file, '-vf', `fps=${FPS},scale=${WIDTH}:${HEIGHT},format=yuv420p,extractplanes=y`, '-an', '-f', 'rawvideo', '-pix_fmt', 'gray', raw], { timeoutMs: TIMEOUT_MS });
+    // extractplanes keeps the Y values as they are (a plain gray conversion would stretch the video range); it needs yuv420p named.
+    // -t stops the file at one second past the cap, so a very long video can never fill the disk.
+    await ffmpeg(['-protocol_whitelist', 'file', '-i', file, '-vf', `fps=${FPS},scale=${WIDTH}:${HEIGHT},format=yuv420p,extractplanes=y`, '-an', '-t', String(maxSeconds + 1), '-f', 'rawvideo', '-pix_fmt', 'gray', raw], { timeoutMs: TIMEOUT_MS });
+    if (fs.statSync(raw).size > (maxSeconds * FPS + 1) * FRAME_BYTES) return { ok: false, reason: `The video is longer than ${maxSeconds} seconds, so its numbers were not measured.` };
     const series = seriesFromRaw(fs.readFileSync(raw));
     return series.m.length ? { ok: true, series } : { ok: false, reason: 'The video is too short to measure.' };
   } catch (err) {
+    if (isAbort(err)) throw err;
     return { ok: false, reason: 'The video could not be read, so its motion was not measured.', error: String(err?.message ?? err).slice(0, 200) };
   } finally {
     if (tmp) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
-/** The loudest true peak (dBFS) of the sound: { ok: true, truePeak } or { ok: false, reason }. Never throws. */
+/** The loudest true peak (dBFS) of the sound: { ok: true, truePeak } or { ok: false, reason }. Only a cancelled job throws. */
 export async function measureAudio(file) {
   if (!file || !fs.existsSync(file)) return { ok: false, reason: MISSING };
   try {
@@ -187,6 +206,7 @@ export async function measureAudio(file) {
     const peak = [...stderr.matchAll(/Peak:\s+(-?[\d.]+) dBFS/g)].pop();
     return peak ? { ok: true, truePeak: Number(peak[1]) } : { ok: false, reason: 'No sound could be measured (the sound is silent).' };
   } catch (err) {
+    if (isAbort(err)) throw err;
     const msg = String(err?.message ?? err);
     const none = /does not contain any stream|matches no streams|no audio/i.test(msg);
     return { ok: false, reason: none ? 'This video has no sound.' : 'The sound could not be measured.', error: msg.slice(0, 200) };
@@ -224,7 +244,7 @@ function pictureRows(m, lim) {
     judged('cuts.per_min', m.cutsPerMin >= lim.cutsPerMin,
       `${one(m.cutsPerMin)} changes a minute (wanted: ${lim.cutsPerMin} or more).`, 'Add more cuts or new pictures.'),
     judged('video.black_frames', m.blackSeconds === 0,
-      m.blackSeconds === 0 ? 'No black frames found.' : `${one(m.blackSeconds)} s of black picture, the first at ${one(m.blackFirstAt)} s.`, 'Cut the black part out, or cover it with a picture.'),
+      m.blackSeconds === 0 ? 'No black frames found.' : `${one(m.blackSeconds)} s of black picture, the first at ${one(m.blackFirstAt)} s (${Math.round(m.blackShare * 100)}% of the video).`, 'Cut the black part out, or cover it with a picture.'),
   ];
 }
 
@@ -255,6 +275,13 @@ export function laneOf({ timings = null, recorded = false } = {}) {
 }
 
 /**
+ * The lane a render is filed under, written to timings.lane when the render is made: C when the narration is his own
+ * recording, B for everything else made in the app (AI voice, the animated presenter, an AI twin). Lane A (the full-AI
+ * engine reel) is written by the reels.render job itself.
+ */
+export const laneForRender = (render, pkg) => (pkg?.presenter?.mode !== 'animated' && ownRecordedVoice(render, pkg) ? 'C' : 'B');
+
+/**
  * The seven numbers as ONE row, so a video never needs more than one tick for them: warn when any number misses its
  * lane's limit (every number is listed, one per line, and the fix names only the misses), pass when all are fine,
  * skipped (no tick) when nothing could be measured. `metrics` keeps each number's own status by id.
@@ -276,7 +303,7 @@ export function qualityRow(input) {
   };
 }
 
-/** The one numbers row for a render of a known lane; [] for an unknown lane. Never throws: a video that cannot be read gives a skipped row. */
+/** The one numbers row for a render of a known lane; [] for an unknown lane. A video that cannot be read gives a skipped row; only a cancelled job throws. */
 export async function mediaMetricChecks({ render, lane, log = () => {} }) {
   if (!Object.hasOwn(LANE_LIMITS, lane)) return [];
   const file = render?.video_path ?? null;

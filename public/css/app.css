@@ -804,6 +804,8 @@ details summary { cursor: pointer; color: var(--text-2); }
 .cover-form .row > .field { flex: 1 1 160px; }
 .qc-item { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--grid); }
 .qc-item:last-child { border-bottom: none; }
+/* The quality numbers row lists one number per line: keep its line breaks (review list and tick list). */
+.qc-item .small, .qc-item .help, .check .small, .check .help { white-space: pre-line; }
 /* A rule's status is a word badge, not a dot: its column fits the badge so it never covers the rule's text. */
 .qc-item.rule-item { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
 .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 4px; display: inline-block; }

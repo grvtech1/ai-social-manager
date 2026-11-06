@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ffmpeg } from '../src/media/ffmpeg.js';
+import { withJobContext } from '../src/core/job-context.js';
 import {
-  LANE_LIMITS, blackFrames, changeSpikes, laneOf, measureAudio, measuresOf, mediaMetricChecks, metricRows, motionStats, qualityRow, readSeries, seriesFromRaw,
+  LANE_LIMITS, MAX_SECONDS, blackFrames, changeSpikes, laneOf, measureAudio, measuresOf, mediaMetricChecks, metricRows, motionStats, qualityRow, readSeries, seriesFromRaw,
 } from '../src/qc/media-metrics.js';
 
 const IDS = ['motion.mean', 'motion.low2s', 'motion.still_run', 'cuts.per_min', 'video.black_frames', 'audio.true_peak', 'hook.first_change'];
@@ -65,7 +66,7 @@ test('seriesFromRaw: motion is the mean absolute step /255 units, content is the
   assert.ok(Math.abs(s.mz[1] - 1) < 1e-9, 'half 100 / half 200 normalises to -1 / +1 against a flat 0');
   assert.equal(s.lumaMeans.length, 3);
   assert.ok(Math.abs(s.lumaMeans[0] - (100 - 16) / 219) < 1e-9, 'video black is Y 16, white is Y 235');
-  assert.deepEqual(seriesFromRaw(Buffer.alloc(0)), { m: [], mz: [], lumaMeans: [] });
+  assert.deepEqual(seriesFromRaw(Buffer.alloc(0)), { m: [], mz: [], lumaMeans: [], darkShares: [] });
 });
 
 // ── motion numbers (muse-eval.py lines 96-114) ────────────────────────────────────────────────────
@@ -117,8 +118,21 @@ test('changeSpikes: a step that only moves brightness is not a change, and it do
 
 test('black frames: mean luma under 0.02 (video black is Y 16), counted per 0.1 s sample', () => {
   const r = blackFrames([0.5, 0.01, 0, 0.5, 0.019, 0.02]);
-  assert.deepEqual(r, { count: 3, seconds: 0.3, firstAt: 0.1 });
-  assert.deepEqual(blackFrames([0.5, 0.5]), { count: 0, seconds: 0, firstAt: null });
+  assert.deepEqual(r, { count: 3, seconds: 0.3, firstAt: 0.1, share: 0.5 });
+  assert.deepEqual(blackFrames([0.5, 0.5]), { count: 0, seconds: 0, firstAt: null, share: 0 });
+  assert.deepEqual(blackFrames([]), { count: 0, seconds: 0, firstAt: null, share: 0 });
+});
+
+test('black frames: a frame that is 95% black pixels is black too, even if one bright caption lifts its mean luma', () => {
+  const px = 90 * 160;
+  const frame = (dark, v) => Buffer.concat([Buffer.alloc(dark, 16), Buffer.alloc(px - dark, v)]);
+  const raw = Buffer.concat([frame(px, 16), frame(Math.round(px * 0.96), 255), frame(0, 128)]);
+  const s = seriesFromRaw(raw);
+  assert.deepEqual(s.darkShares.map((x) => +x.toFixed(2)), [1, 0.96, 0]);
+  assert.ok(s.lumaMeans[1] > 0.02, `its mean luma ${s.lumaMeans[1]} is over the black line, so the mean alone would miss it`);
+  assert.deepEqual(blackFrames(s.lumaMeans, s.darkShares), { count: 2, seconds: 0.2, firstAt: 0, share: 2 / 3 });
+  assert.equal(blackFrames(s.lumaMeans).count, 1, 'without the pixel shares only the mean is used');
+  assert.equal(blackFrames([0.5], [0.94]).count, 0, '94% is not enough');
 });
 
 // ── real clips through ffmpeg ─────────────────────────────────────────────────────────────────────
@@ -145,9 +159,10 @@ test('1 s of black is seen as black frames', async () => {
   const { measures } = await measuresOfClip('black');
   assert.ok(measures.blackSeconds >= 0.9 && measures.blackSeconds <= 1.1, `black seconds ${measures.blackSeconds}`);
   assert.equal(measures.blackFirstAt, 0);
+  assert.ok(measures.blackShare > 0.9, `share of the video ${measures.blackShare}`);
   const row = byId(metricRows({ video: { ok: true, measures }, audio: { ok: false, reason: 'x' }, lane: 'C' }))['video.black_frames'];
   assert.equal(row.status, 'warn');
-  assert.match(row.detail, /black/i);
+  assert.match(row.detail, /black picture, the first at 0\.0 s \(\d+% of the video\)/);
 });
 
 test('a clip with exactly two hard cuts has two changes, one second apart', async () => {
@@ -192,7 +207,7 @@ test('true peak: a loud sine is over the -1.5 limit and warns, a quiet one passe
 
 // ── rows and lanes (pure) ─────────────────────────────────────────────────────────────────────────
 
-const measuresFor = (over = {}) => ({ motionMean: 8, motionLow2s: 5, stillRunS: 0.3, cutsPerMin: 45, blackSeconds: 0, blackFirstAt: null, firstChangeS: 0.2, changeTimes: [0.2], ...over });
+const measuresFor = (over = {}) => ({ motionMean: 8, motionLow2s: 5, stillRunS: 0.3, cutsPerMin: 45, blackSeconds: 0, blackFirstAt: null, blackShare: 0, firstChangeS: 0.2, changeTimes: [0.2], ...over });
 const rowsFor = (over, lane, audio = { ok: true, truePeak: -3 }) => byId(metricRows({ video: { ok: true, measures: measuresFor(over) }, audio, lane }));
 
 test('the limits: lanes A and B use the engine bar, lane C the face-video numbers; all are frozen', () => {
@@ -374,6 +389,28 @@ test('mediaMetricChecks on a real clip: one row, and the lane picks the limits',
   assert.match(forA[0].detail, /Average motion is 0\.0 \(wanted: 6 or more\)/);
   assert.match(forC[0].detail, /Average motion is 0\.0 \(wanted: 4 or more\)/);
   assert.equal(forA[0].metrics['audio.true_peak'], 'skipped', 'no sound track in this clip');
+});
+
+test('an abort during ffmpeg is passed on, never swallowed as a skipped row', async () => {
+  const ctrl = new AbortController();
+  ctrl.abort();
+  const aborted = { signal: ctrl.signal, active: true, ownsLease: () => true };
+  await assert.rejects(withJobContext(aborted, () => readSeries(clip.still)), { name: 'AbortError' });
+  await assert.rejects(withJobContext(aborted, () => measureAudio(clip.loud)), { name: 'AbortError' });
+  await assert.rejects(withJobContext(aborted, () => mediaMetricChecks({ render: { video_path: clip.still }, lane: 'C' })), { name: 'AbortError' });
+  const lost = { signal: new AbortController().signal, active: false, ownsLease: () => false };
+  await assert.rejects(withJobContext(lost, () => readSeries(clip.still)), { code: 'job_obsolete' });
+  // a job that is not aborted still reads the clip
+  const live = { signal: new AbortController().signal, active: true, ownsLease: () => true };
+  assert.equal((await withJobContext(live, () => readSeries(clip.still))).ok, true);
+});
+
+test('a video longer than the cap is refused with a plain message before its frames are read', async () => {
+  assert.equal(MAX_SECONDS, 600);
+  const over = await readSeries(clip.still, { maxSeconds: 1 });
+  assert.equal(over.ok, false);
+  assert.equal(over.reason, 'The video is longer than 1 seconds, so its numbers were not measured.');
+  assert.equal((await readSeries(clip.still, { maxSeconds: 5 })).ok, true, 'a 2 s clip is inside a 5 s cap');
 });
 
 // ── which lane an item is ─────────────────────────────────────────────────────────────────────────
