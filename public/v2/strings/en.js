@@ -81,4 +81,32 @@ export const STRINGS = deepFreeze({
     settings: 'Settings did not load. Reload the page to try again.',
     viewName: 'That is not a plain view name',
   },
+  // R4-V2 P4-B1: the Today page (public/v2/features/today). {placeholders} are filled in by code; the video title is passed as data, never glued in.
+  today: {
+    title: 'Today',
+    hero: {
+      stopped: { marker: 'Publishing stopped', title: 'Release publishing first.', accent: 'publishing', context: 'Nothing goes out until you release it. Scheduled videos keep their time.', button: 'Release publishing' },
+      account: { marker: 'Your turn', title: 'Connect an account first.', accent: 'account', context: '{video} is ready, but no account is connected for {platforms}.', button: 'Connect an account' },
+      ready: { marker: 'Your turn', title: 'Publish the ready video.', accent: 'ready', context: '{video} is approved.', more: '{n} more are ready too.', button: 'Publish or schedule…', open: 'Open the video' },
+      review: { marker: 'Your turn', title: 'Review the next video.', accent: 'next', context: '{video} is ready to watch.', more: '{n} more wait for a review.', button: 'Review' },
+      record: { marker: 'Your turn', title: 'Record the next one.', accent: 'next', context: '{video} has its script and waits for your recording.', more: '{n} more wait for a recording.', button: 'Open the video' },
+      none: { marker: 'All caught up', title: 'Nothing needs you right now.', accent: 'you', context: 'The app is quiet. Start a video if you have a topic.', contextProblems: 'Nothing waits for a review or a recording, but the app has problems. They are listed above.', button: 'Start a video', poster: 'Your next video', posterHook: 'Your *next* video' },
+    },
+    facts: {
+      failed: { one: '{n} check failed', other: '{n} checks failed' },
+      warned: { one: '{n} warning accepted', other: '{n} warnings accepted' },
+      passed: 'All checks passed',
+      length: '{s} s',
+    },
+    day: { problems: { one: '{n} problem', other: '{n} problems' } },
+    jobs: { running: { one: '{n} job is running.', other: '{n} jobs are running.' }, failed: { one: '{n} job failed in the last 24 hours.', other: '{n} jobs failed in the last 24 hours.' } },
+    record: { title: 'Ready to record', waiting: 'Waiting for your recording', open: 'Open', more: 'and {n} more', all: 'See all' },
+    working: { title: 'Videos in progress', all: 'All videos', empty: 'The app is not making a video right now.' },
+    plan: { title: 'Today’s plan', open: 'Open' },
+    mine: { title: 'My videos', numbers: 'Numbers', empty: 'Videos you posted show up here.', posted: 'Posted {date}', added: 'Added {date}', noViews: 'no numbers yet' },
+    uploads: { open: 'Opening the video that needs a fix.' },
+    retry: 'Try again', openSystem: 'Open System',
+    loadFailed: 'Today could not be loaded. The app may be restarting. Nothing is lost: your videos, drafts and schedule are saved on this PC.',
+    done: { published: 'Done. The video is going out.', scheduled: 'Scheduled.', released: 'Publishing is released.', resumed: 'Background work is running again.', failed: 'That did not work. Try again, or open System.' },
+  },
 });

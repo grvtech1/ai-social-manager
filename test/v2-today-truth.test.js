@@ -1,0 +1,453 @@
+// R4-V2 P4-B1: the Today page tells the truth (plan 5.4, "tests first"). Dependency-free: node built-ins only.
+// - 6 failed uploads + a paused worker are BOTH in Problems; the day line never says "All clear" then.
+// - "All checks passed" only when the warnings are known to be 0; never beside accepted warnings.
+// - empty -> "Nothing needs you right now."
+// - the counts truth: badge = day summary = strip caption = needsYou(); the strip adds up to the total.
+// - the loader asks the endpoints of the brief through the shared query (dedupe, abort on route change) and one slow extra does not blank the page.
+// The view's markup is checked as a string through a tiny document stub (the primitives import the v1 lib.js, which reads `document` once).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as M from '../public/v2/shared/status-model.js';
+
+globalThis.document = { querySelector: () => null, addEventListener() {}, documentElement: { dataset: {} }, getElementById: () => null };
+globalThis.window = globalThis;
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+
+const { buildToday, loadToday, publishInput, TODAY_QUERIES } = await import('../public/v2/features/today/today.api.js');
+const { todayHtml } = await import('../public/v2/features/today/today.view.js');
+const { STRINGS: S } = await import('../public/v2/strings/en.js');
+
+let n = 0;
+const item = (state, extra = {}) => ({ id: `v${++n}`, title: `Video ${n}`, state, state_reason: '', updated_at: `2026-11-0${1 + (n % 5)}T10:00:00.000Z`, current_version_id: 'ver1', targetPlatforms: ['youtube', 'instagram'], ...extra });
+const post = (content_id, platform, state, last_error = null) => ({ id: `p${++n}`, content_id, platform, state, version_id: 'ver1', last_error, updated_at: '2026-11-02T10:00:00.000Z' });
+const many = (count, state) => Array.from({ length: count }, () => item(state));
+const CONNECTED = { youtube: { status: 'connected' }, instagram: { status: 'connected' }, facebook: { status: 'connected' } };
+const NOW = Date.parse('2026-11-06T09:00:00.000Z');
+
+const FAIL_ALERT = { level: 'danger', text: 'Posts that failed: 6.', action: 'publishing' };
+const PAUSED_ALERT = { level: 'warn', text: 'Background work is paused. Resume it on the System page.', action: 'operations' };
+
+/** inputs of buildToday() from raw API rows; `over` replaces any input. */
+function inputs({ items = [], posts = [], jobs = [], alerts = [], over = {} } = {}) {
+  const overview = { alerts, worker: { running: true }, counts: {} };
+  const videos = M.buildVideos({ items, posts, jobs });
+  return { snapshot: M.snapshot({ videos, overview }), overview, accounts: CONNECTED, settings: null, pulse: null, running: [], brief: null, mine: null, detail: null, ...over };
+}
+const build = (x) => buildToday(x, { now: NOW, tz: 'Asia/Kolkata' });
+
+/** 6 failed uploads on live videos and a paused worker. */
+function sixFailedAndPaused() {
+  const live = many(6, 'published');
+  const posts = live.map((v) => post(v.id, 'instagram', 'failed', 'Instagram could not process this video'));
+  return inputs({ items: [...live, item('review_required')], posts, alerts: [FAIL_ALERT, PAUSED_ALERT] });
+}
+
+test('6 failed uploads and a paused worker are both in Problems, danger first', () => {
+  const t = build(sixFailedAndPaused());
+  const ids = t.problems.map((r) => r.id);
+  assert.ok(ids.includes('uploads'), 'failed uploads row');
+  assert.ok(ids.includes('worker-paused'), 'paused worker row');
+  assert.match(t.problems.find((r) => r.id === 'uploads').short, /^6 uploads failed/);
+  assert.equal(t.problems[0].severity, 'danger');
+  assert.equal(t.problems.at(-1).severity, 'warning');
+  assert.ok(t.problems.every((r) => r.button && (r.button.action || r.button.href)), 'every problem has one way to act');
+});
+
+test('with problems the day line never says all clear and the hero never claims it either', () => {
+  const t = build(sixFailedAndPaused());
+  assert.equal(t.empty, false);
+  assert.match(t.summary, /2 problems to fix first/);
+  const all = JSON.stringify(t);
+  assert.doesNotMatch(all, /All clear/);
+  assert.doesNotMatch(all, /All checks passed/);
+});
+
+test('a server alert that has no row of its own still becomes a row (a problem is never dropped)', () => {
+  const extra = { level: 'danger', text: 'The video tools (FFmpeg) are missing, so videos cannot be made. Run scripts\\setup.ps1 to fix it.', action: 'operations' };
+  const t = build(inputs({ items: many(2, 'idea'), alerts: [PAUSED_ALERT, extra] }));
+  assert.equal(t.problems.length, 2);
+  assert.ok(t.problems.some((r) => /FFmpeg/.test(`${r.short} ${r.detail}`)));
+});
+
+test('nothing at all -> "Nothing needs you right now." and the all-clear line', () => {
+  const t = build(inputs());
+  assert.equal(t.empty, true);
+  assert.equal(t.hero.kind, 'none');
+  assert.equal(t.hero.title, 'Nothing needs you right now.');
+  assert.equal(t.hero.accent, 'you');
+  assert.deepEqual(t.problems, []);
+  assert.match(t.summary, /^All clear/);
+});
+
+test('no video needs you but a problem exists -> the hero still says nothing needs you, and points at the problems', () => {
+  const t = build(inputs({ items: many(3, 'idea'), alerts: [PAUSED_ALERT] }));
+  assert.equal(t.hero.kind, 'none');
+  assert.equal(t.hero.title, 'Nothing needs you right now.');
+  assert.match(t.hero.context, /problems/);
+  assert.equal(t.empty, false);
+});
+
+// ---------- "All checks passed" ----------
+const readyInputs = (detail) => inputs({ items: [item('approved')], over: { detail } });
+const factTexts = (t) => t.hero.facts.map((f) => f.text);
+
+test('ready video with 3 accepted warnings says "3 warnings accepted" and never "All checks passed"', () => {
+  const t = build(readyInputs({ warnings: 3, durationS: 38, urlsFb: false, fbNeedsReview: false }));
+  assert.equal(t.hero.kind, 'ready');
+  assert.ok(factTexts(t).includes('3 warnings accepted'));
+  assert.ok(!factTexts(t).some((x) => /All checks passed/.test(x)));
+});
+
+test('ready video with 0 warnings says "All checks passed"; unknown warnings say nothing about checks', () => {
+  assert.ok(factTexts(build(readyInputs({ warnings: 0, durationS: 38 }))).includes('All checks passed'));
+  const unknown = factTexts(build(readyInputs({ warnings: null, durationS: 38 })));
+  assert.ok(!unknown.some((x) => /check|warning/i.test(x)));
+  assert.ok(!factTexts(build(readyInputs(null))).some((x) => /check|warning/i.test(x)));
+});
+
+test('one warning is singular', () => {
+  assert.ok(factTexts(build(readyInputs({ warnings: 1, durationS: 30 }))).includes('1 warning accepted'));
+});
+
+// ---------- the one primary action per kind (X5) ----------
+test('primary action by kind: stopped -> release, ready -> publish, review and record -> open the video, account -> settings', () => {
+  const stopped = build(inputs({ items: [item('approved')], alerts: [{ level: 'danger', text: 'Emergency stop is ON — nothing will be published.', action: 'operations' }] }));
+  assert.equal(stopped.hero.kind, 'stopped');
+  assert.equal(stopped.hero.primary.action, 'release');
+
+  const ready = build(readyInputs(null));
+  assert.equal(ready.hero.primary.action, 'publish');
+  assert.equal(ready.hero.secondary.href, `#/videos/${ready.hero.video.id}`);
+
+  const review = build(inputs({ items: [item('review_required')] }));
+  assert.equal(review.hero.kind, 'review');
+  assert.equal(review.hero.primary.href, `#/videos/${review.hero.video.id}`);
+
+  const record = build(inputs({ items: [item('scripted')] }));
+  assert.equal(record.hero.kind, 'record');
+  assert.equal(record.hero.primary.href, `#/videos/${record.hero.video.id}`);
+
+  const account = build(inputs({ items: [item('approved')], over: { accounts: { youtube: { status: 'expired' }, instagram: { status: 'expired' }, facebook: { status: 'expired' } } } }));
+  assert.equal(account.hero.kind, 'account');
+  assert.equal(account.hero.primary.href, '#/settings/accounts');
+});
+
+test('the primary video is the one waiting longest, and "more" says how many else are ready', () => {
+  const older = item('approved', { updated_at: '2026-10-01T10:00:00.000Z' });
+  const t = build(inputs({ items: [item('approved'), older, item('approved')] }));
+  assert.equal(t.hero.video.id, older.id);
+  assert.match(t.hero.context, /2 more are ready too\./);
+});
+
+// ---------- the counts truth ----------
+test('counts truth: badge = day summary = strip caption = needsYou(); the strip sums to the total', () => {
+  const live = many(5, 'published');
+  const items = [...many(4, 'idea'), ...many(3, 'scripted'), item('review_required'), item('approved'), ...live];
+  const posts = [post(live[0].id, 'instagram', 'failed', 'x'), post(live[1].id, 'youtube', 'failed', 'x')];
+  const t = build(inputs({ items, posts, alerts: [FAIL_ALERT] }));
+  const need = M.needsYou(t.snapshot.videos).length;
+  assert.equal(t.badge.videos, need);
+  assert.equal(t.day.needsYou, need);
+  assert.equal(t.film.needsYou, need);
+  assert.equal(t.badge.problems, t.problems.length);
+  assert.equal(Object.values(t.film.counts).reduce((a, b) => a + b, 0), items.length);
+  const markup = String(todayHtml(t));
+  assert.match(markup, new RegExp(`<span class="mono">${need} need you</span>`));
+  assert.match(markup, new RegExp(`Your pipeline · ${items.length} videos`));
+});
+
+test('Ready to record is the Record stage: its count is the strip Record count, 5 rows at most, oldest first', () => {
+  const rec = Array.from({ length: 8 }, (_, i) => item('scripted', { updated_at: `2026-10-0${i + 1}T10:00:00.000Z` }));
+  const t = build(inputs({ items: rec }));
+  assert.equal(t.record.count, t.film.counts.record);
+  assert.equal(t.record.count, 8);
+  assert.equal(t.record.items.length, 5);
+  assert.equal(t.record.items[0].id, rec[0].id);
+  assert.equal(t.record.more, 3);
+});
+
+test('Videos in progress lists what the app is making (writing, editing), with their stage', () => {
+  const a = item('scripted');
+  const b = item('scripted');
+  const jobs = [{ id: 'j1', type: 'content.script', status: 'running', payload: { contentId: a.id } }, { id: 'j2', type: 'content.render', status: 'queued', payload: { contentId: b.id } }];
+  const t = build(inputs({ items: [a, b, item('idea')], jobs }));
+  assert.deepEqual(t.working.map((v) => v.stage).sort(), ['editing', 'writing']);
+});
+
+test('jobs line: running jobs and the failures of the last 24 hours, from /api/jobs and /api/ops/pulse', () => {
+  const pulse = { types24h: [{ type: 'a', total: 6, succeeded: 3, failed: 3 }, { type: 'b', total: 2, succeeded: 1, failed: 1 }], types7d: [], errorGroups: [] };
+  const t = build(inputs({ alerts: [PAUSED_ALERT], over: { running: [{ id: 'j1' }, { id: 'j2' }], pulse } }));
+  assert.equal(t.jobsLine, '2 jobs are running. 4 jobs failed in the last 24 hours.');
+  assert.equal(build(inputs({ over: { running: [{ id: 'j1' }] } })).jobsLine, '1 job is running.');
+  assert.equal(build(inputs()).jobsLine, '');
+});
+
+test('plan and my videos: shaped from /api/brief and /api/my-videos, links kept to in-app hashes only', () => {
+  const brief = { sections: [{ key: 'make', title: 'What to make today', lines: ['A', 'B', 'C'], href: '#/research' }, { key: 'x', title: 'Odd', lines: ['z'], href: 'javascript:alert(1)' }] };
+  const mine = { folder: 'x', videos: [{ name: 'a.mp4', title: 'Posted one', publishedAt: '2026-11-05T10:00:00.000Z', posts: [{ platform: 'youtube', views: 82 }, { platform: 'instagram', views: null }] }] };
+  const t = build(inputs({ over: { brief, mine } }));
+  assert.equal(t.plan[0].title, 'What to make today');
+  assert.deepEqual(t.plan[0].lines, ['A', 'B']);
+  assert.equal(t.plan[1].href, null, 'a link that is not an in-app hash is dropped');
+  assert.deepEqual(t.mine[0].chips, [{ platform: 'YT', views: '82' }, { platform: 'IG', views: '' }]);
+});
+
+test('the strip line is the date in the app time zone', () => {
+  assert.equal(build(inputs()).strip, 'Fri 6 Nov');
+});
+
+// ---------- the view: one primary, no inline anything, escaped ----------
+const EVIL = '<img src=x onerror=alert(1)>"\'&';
+
+test('markup: problems band first, exactly one primary button and one lead card, text escaped, no inline style or handler', () => {
+  const t = build(inputs({ items: [item('approved', { title: EVIL }), ...many(2, 'scripted')], alerts: [FAIL_ALERT, PAUSED_ALERT], over: { detail: { warnings: 2, durationS: 40 } } }));
+  const markup = String(todayHtml(t));
+  assert.ok(markup.indexOf('class="pband') < markup.indexOf('class="next'), 'the band comes before the lead card');
+  assert.equal((markup.match(/class="next"/g) ?? []).length, 1);
+  assert.equal((markup.match(/btn-neo/g) ?? []).length, 1, 'one primary');
+  assert.ok(!markup.includes('<img'), 'a title cannot inject markup');
+  assert.ok(markup.includes('&lt;img'));
+  assert.doesNotMatch(markup, /<[^<>]*\s(?:style|on[a-z]+)=/i, 'no inline style or handler attribute on any tag');
+  assert.doesNotMatch(markup, /javascript:/i);
+});
+
+test('markup: empty page has the lead card and no problems band', () => {
+  const markup = String(todayHtml(build(inputs())));
+  assert.ok(markup.includes('Nothing needs <em>you</em> right now.'));
+  assert.ok(!markup.includes('class="pband'));
+  assert.equal((markup.match(/btn-neo/g) ?? []).length, 1);
+});
+
+// ---------- the loader ----------
+function fakeDeps(table, { failing = [] } = {}) {
+  const calls = [];
+  const api = async (method, p) => {
+    calls.push(`${method} ${p}`);
+    if (failing.includes(p)) throw new Error(`boom ${p}`);
+    return structuredClone(table[p] ?? null);
+  };
+  const asked = [];
+  const ask = (key, fetcher, opts) => { asked.push({ key, opts }); return fetcher({ signal: opts?.signal ?? null }); };
+  const snap = M.snapshot({ videos: M.buildVideos({ items: [item('approved')] }), overview: { alerts: [] } });
+  const appData = { load: async () => {}, store: { get: () => ({ status: 'ready', snapshot: snap }) } };
+  return { calls, asked, deps: { api, ask, appData, settings: { publishing: { platforms: ['youtube'] } } } };
+}
+const TABLE = {
+  '/api/overview': { alerts: [], worker: { running: true }, counts: {} },
+  '/api/ops/pulse': { types24h: [], types7d: [], errorGroups: [] },
+  '/api/jobs?status=running': [],
+  '/api/accounts': CONNECTED,
+  '/api/brief': { sections: [] },
+  '/api/my-videos': { videos: [] },
+};
+
+test('loader: asks exactly the Today endpoints through query(), the shared overview under the shared key', async () => {
+  const { calls, asked, deps } = fakeDeps({ ...TABLE, [`/api/content/${'v' + (n + 1)}`]: { qc: { checks: [{ status: 'warn' }, { status: 'pass' }, { status: 'fail' }] }, render: { duration_s: 41.2 }, urls: { fb: null } } });
+  const got = await loadToday(deps);
+  assert.deepEqual([...calls].filter((c) => !c.startsWith('GET /api/content/')).sort(), Object.keys(TABLE).map((p) => `GET ${p}`).sort());
+  assert.ok(asked.some((a) => a.key === 'app:overview'), 'overview shares the store key (one request)');
+  assert.ok(asked.every((a) => a.key.startsWith('today:') || a.key.startsWith('app:')));
+  assert.equal(got.detail?.warnings, 2, 'warn and fail both count as accepted warnings, as v1 does');
+  assert.equal(got.detail?.durationS, 41.2);
+  assert.ok(got.snapshot && got.overview);
+  assert.ok(asked.filter((a) => a.key.startsWith('today:')).every((a) => TODAY_QUERIES.includes(a.key) || a.key.startsWith('today:detail:')), 'every Today key is listed in TODAY_QUERIES');
+});
+
+test('loader: a failing extra (brief, my videos, pulse, jobs, accounts, detail) does not stop Today', async () => {
+  const { deps } = fakeDeps(TABLE, { failing: ['/api/brief', '/api/my-videos', '/api/ops/pulse', '/api/jobs?status=running', '/api/accounts'] });
+  const got = await loadToday(deps);
+  assert.equal(got.brief, null);
+  assert.equal(got.mine, null);
+  assert.equal(got.pulse, null);
+  assert.deepEqual(got.running, []);
+  assert.equal(got.accounts, null);
+  assert.ok(got.snapshot);
+});
+
+test('loader: a failing overview is an error (the page shows its retry box), and an abort is not swallowed', async () => {
+  const { deps } = fakeDeps(TABLE, { failing: ['/api/overview'] });
+  await assert.rejects(() => loadToday(deps), /boom/);
+  const aborted = { ...deps, ask: async () => { throw new DOMException('The request was cancelled.', 'AbortError'); } };
+  await assert.rejects(() => loadToday(aborted), (e) => e.name === 'AbortError');
+});
+
+test('loader: the video detail is asked only for the ready video that will be the lead card', async () => {
+  const { calls, deps } = fakeDeps(TABLE);
+  await loadToday(deps);
+  assert.equal(calls.filter((c) => c.startsWith('GET /api/content/')).length, 1);
+  const none = fakeDeps(TABLE);
+  none.deps.appData.store.get = () => ({ status: 'ready', snapshot: M.snapshot({ videos: M.buildVideos({ items: [item('scripted')] }), overview: { alerts: [] } }) });
+  await loadToday(none.deps);
+  assert.equal(none.calls.filter((c) => c.startsWith('GET /api/content/')).length, 0);
+});
+
+test('publishInput maps a ready video and its detail to what the publish sheet takes', () => {
+  const t = build(readyInputs({ warnings: 0, durationS: 95, urlsFb: true, fbNeedsReview: true }));
+  const input = publishInput(t.hero.video, { accounts: CONNECTED, settings: { x: 1 }, detail: { durationS: 95, urlsFb: true, fbNeedsReview: true }, posts: [] });
+  assert.equal(input.video.id, t.hero.video.id);
+  assert.equal(input.video.durationS, 95);
+  assert.equal(input.video.fbReady, true);
+  assert.equal(input.video.fbNeedsReview, true);
+  assert.deepEqual(input.video.targetPlatforms, ['youtube', 'instagram']);
+  assert.equal(input.accounts, CONNECTED);
+  assert.equal(publishInput(t.hero.video, { settings: {} }).posts, null, 'null: the sheet loads the posts itself');
+});
+
+// ---------- house rules for the files of this package ----------
+const FILES = ['today.route.js', 'today.api.js', 'today.view.js'].map((f) => path.join(import.meta.dirname, '..', 'public', 'v2', 'features', 'today', f));
+const code = (f) => fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+test('house rules: no confirm(, no variable named style, no inline style or handler, files under 400 lines, strings come from the today block', () => {
+  for (const f of FILES) {
+    const src = code(f);
+    assert.doesNotMatch(src, /\bconfirm\(/, f);
+    assert.doesNotMatch(src, /\b(?:const|let|var)\s+style\b/, f);
+    assert.doesNotMatch(src, /\.style\b|setAttribute\(\s*['"]style|\sstyle=/, f);
+    assert.doesNotMatch(src, /\bon(?:click|error|load)\s*=/i, f);
+    assert.doesNotMatch(src, /data-look|reelpop/i, f);
+    assert.ok(fs.readFileSync(f, 'utf8').split('\n').length <= 400, `${f} is at most 400 lines`);
+  }
+  assert.ok(S.today.hero.none.title);
+});
+
+test('only one route row is needed and it is a v2 row that loads this package', async () => {
+  const route = await import('../public/v2/features/today/today.route.js');
+  assert.equal(typeof route.render, 'function');
+  assert.equal(route.ROUTE_ROW.key, 'today');
+  assert.equal(route.ROUTE_ROW.kind, 'v2');
+  assert.equal(route.ROUTE_ROW.nav, 'today');
+});
+
+// ---------- the route: load, repaint, actions (a stub page; no browser) ----------
+const { createStore } = await import('../public/v2/core/store.js');
+const { render, uploadsTarget } = await import('../public/v2/features/today/today.route.js');
+
+function stubPage() {
+  const listeners = [];
+  return { html: '', attrs: {}, listeners, set innerHTML(v) { this.html = String(v); }, setAttribute(k, v) { this.attrs[k] = v; }, querySelector: () => null, querySelectorAll: () => [], contains: () => false, ownerDocument: null, addEventListener(t, fn) { if (t === 'click') listeners.push(fn); } };
+}
+const flush = () => new Promise((r) => setImmediate(r));
+
+function harness(initial) {
+  const store = createStore({ status: 'idle', snapshot: null, error: null });
+  const log = { loads: [], api: [], said: [], went: [] };
+  let current = initial;
+  const flags = { failApi: false };
+  const appData = { store, load: async ({ force } = {}) => { log.loads.push(Boolean(force)); store.patch({ snapshot: { at: log.loads.length } }); } };
+  const deps = {
+    appData, say: (k, t) => log.said.push(`${k}: ${t}`), go: (h) => log.went.push(h),
+    api: async (m, p, b) => { if (flags.failApi) throw new Error('nope'); log.api.push(`${m} ${p} ${JSON.stringify(b)}`); return {}; },
+    load: async () => { if (current instanceof Error) throw current; return current; },
+    importSheet: async () => ({ openPublish: (input) => { log.sheet = input; return { closed: Promise.resolve({ mode: 'now', postIds: ['p1'] }) }; } }),
+  };
+  const click = async (page, action, href = null) => {
+    const el = { tagName: href ? 'A' : 'BUTTON', getAttribute: (k) => (k === 'data-action' ? action : k === 'href' ? href : null), setAttribute() {}, removeAttribute() {} };
+    const ev = { target: { closest: (sel) => (sel === '[data-action]' || sel.includes(`"${action}"`) ? el : null) }, preventDefault() { ev.prevented = true; } };
+    await Promise.all(page.listeners.map((fn) => fn(ev)));
+    return ev;
+  };
+  return { deps, log, click, flags, set: (x) => { current = x; }, store };
+}
+
+test('route: paints the page into the detached container and marks it as the Today screen', async () => {
+  const h = harness(inputs());
+  const page = stubPage();
+  await render(page, [], {}, h.deps);
+  assert.equal(page.attrs['data-screen'], 'today');
+  assert.ok(page.html.includes('Nothing needs <em>you</em> right now.'));
+});
+
+test('route: a failed first load paints ONE retry box (no throw) and says it assertively; Try again loads the page', async () => {
+  const h = harness(new Error('down'));
+  const page = stubPage();
+  await render(page, [], {}, h.deps);
+  assert.ok(page.html.includes('class="errbox"') && page.html.includes('data-action="retry"'));
+  assert.ok(h.log.said[0].startsWith('assertive: Today could not be loaded'));
+  h.set(inputs());
+  await h.click(page, 'retry');
+  assert.ok(page.html.includes('class="next"'));
+});
+
+test('route: Release publishing posts the release, reloads the shared data and says so politely', async () => {
+  const h = harness(inputs({ items: [item('approved')], alerts: [{ level: 'danger', text: 'Emergency stop is ON — nothing will be published.', action: 'operations' }] }));
+  const page = stubPage();
+  await render(page, [], {}, h.deps);
+  assert.ok(page.html.includes('data-action="release"'));
+  await h.click(page, 'release');
+  assert.deepEqual(h.log.api, ['POST /api/ops/emergency-stop {"on":false}']);
+  assert.ok(h.log.loads.includes(true), 'a forced reload of the shared data');
+  assert.ok(h.log.said.includes('polite: Publishing is released.'));
+});
+
+test('route: Resume posts the worker resume; a failing action says it assertively and does not throw', async () => {
+  const h = harness(inputs({ items: many(2, 'idea'), alerts: [PAUSED_ALERT] }));
+  const page = stubPage();
+  await render(page, [], {}, h.deps);
+  await h.click(page, 'resume');
+  assert.deepEqual(h.log.api, ['POST /api/ops/pause {"component":"worker","paused":false}']);
+  h.flags.failApi = true;
+  await h.click(page, 'resume');
+  assert.ok(h.log.said.includes('assertive: That did not work. Try again, or open System.'));
+});
+
+test('route: the uploads button opens the video that needs one tap; none -> the ready list', async () => {
+  const live = item('published');
+  const t = inputs({ items: [live, item('idea')], posts: [post(live.id, 'instagram', 'failed', 'x')], alerts: [FAIL_ALERT] });
+  assert.equal(uploadsTarget(t.snapshot.videos), `#/videos/${live.id}`);
+  assert.equal(uploadsTarget(inputs({ items: [item('idea')] }).snapshot.videos), '#/videos?stage=ready');
+  const h = harness(t);
+  const page = stubPage();
+  await render(page, [], {}, h.deps);
+  await h.click(page, 'uploads');
+  assert.deepEqual(h.log.went, [`#/videos/${live.id}`]);
+});
+
+test('route: Publish opens the sheet for the lead video, then shows the live moment and announces it', async () => {
+  const lead = readyInputs({ warnings: 0, durationS: 30, urlsFb: false });
+  lead.settings = { publishing: { postTimes: {} } };
+  const h = harness(lead);
+  const page = stubPage();
+  await render(page, [], {}, h.deps);
+  await h.click(page, 'publish');
+  await flush();
+  assert.equal(h.log.sheet.video.id, lead.snapshot.videos[0].id);
+  assert.equal(h.log.sheet.video.durationS, 30);
+  assert.deepEqual(h.log.sheet.video.targetPlatforms, ['youtube', 'instagram']);
+  assert.ok(page.html.includes('Live now'), 'the lead card is the live moment');
+  assert.ok(h.log.said.includes('polite: Done. The video is going out.'));
+  await h.click(page, 'ackpub');
+  assert.ok(!page.html.includes('Live now'), 'Done goes back to the normal lead card');
+});
+
+test('route: a change in the shared data repaints once; the same data does not; destroy stops listening', async () => {
+  const h = harness(inputs());
+  const page = stubPage();
+  let paints = 0;
+  Object.defineProperty(page, 'innerHTML', { set(v) { paints += 1; this.html = String(v); }, get() { return this.html; } });
+  const page2 = await render(page, [], {}, h.deps);
+  assert.equal(paints, 1);
+  h.store.patch({ snapshot: { at: 'same data, new object' } });
+  await flush();
+  assert.equal(paints, 1, 'identical page, no repaint');
+  h.set(inputs({ items: [item('review_required')] }));
+  h.store.patch({ snapshot: { at: 'changed' } });
+  await flush();
+  assert.equal(paints, 2);
+  assert.ok(page.html.includes('Review the <em>next</em> video.'));
+  page2.destroy();
+  h.set(inputs({ items: [item('approved')] }));
+  h.store.patch({ snapshot: { at: 'after destroy' } });
+  await flush();
+  assert.equal(paints, 2, 'a closed page is not painted again');
+});
+
+test('route: Publish without loaded settings says so instead of opening a broken sheet', async () => {
+  const h = harness(readyInputs(null));
+  const page = stubPage();
+  await render(page, [], {}, h.deps);
+  await h.click(page, 'publish');
+  assert.equal(h.log.sheet, undefined);
+  assert.ok(h.log.said.includes('assertive: That did not work. Try again, or open System.'));
+});
