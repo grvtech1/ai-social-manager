@@ -45,15 +45,19 @@
 [data-kind="v2"] .cal-plan-act { display: flex; flex-wrap: wrap; gap: var(--pp-space-3); }
 
 @media (max-width: 79.99rem) {
-  /* a phone shows 3 days first; "Show the rest of the week" opens the others (the route switches data-collapsed) */
-  [data-kind="v2"] .cal-more { display: inline-flex; }
-  [data-kind="v2"] .cal-week[data-collapsed="true"] .cal-day.is-later { display: none; }
+  /* below 80 rem the week is one column; every day is shown (the collapse below is for a phone only) */
   [data-kind="v2"] .cal-day.is-later + .cal-day:not(.is-later) { border-top: 0; }
   [data-kind="v2"] .cal-week { grid-template-columns: minmax(0, 1fr); gap: 0; border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); overflow: hidden; }
   [data-kind="v2"] .cal-day { grid-template-columns: 5.5rem minmax(0, 1fr); min-height: 0; border: 0; border-top: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: 0; }
   [data-kind="v2"] .cal-day:first-child { border-top: 0; }
   [data-kind="v2"] .cal-day.is-today { border: var(--pp-stroke-ui) solid var(--pp-ink-line); border-radius: var(--pp-radius-card); }
   [data-kind="v2"] .cal-pick { flex-direction: column; align-items: flex-start; align-content: start; }
+}
+
+@media (max-width: 47.99rem) {
+  /* a phone shows 3 days first; "Show the rest of the week" opens the others (the route switches data-collapsed) */
+  [data-kind="v2"] .cal-more { display: inline-flex; }
+  [data-kind="v2"] .cal-week[data-collapsed="true"] .cal-day.is-later { display: none; }
 }
 
 @media (hover: none) {

@@ -116,9 +116,10 @@ test('the Publish sheet extras words are not part of STRINGS, so the Posts words
 // ---------- phone: a toast must not cover a thumb-zone bar (review M5) ----------
 // Toasts sit at the bottom bar + space-4 (components/widgets.css). A feature that pins its own bar or primary button in the same place lifts the toasts above it with
 // `:root:has(<bar>) .pp-toasts` inside its phone block (Videos did; Ideas and Posts now do). Record hides every bar and raises no toast; the Inbox pins nothing.
-const phoneBlocks = (css) => {
+const phoneBlocks = (css, width = '47.99rem') => {
   const out = [];
-  for (let at = css.indexOf('@media (max-width: 47.99rem) {'); at !== -1; at = css.indexOf('@media (max-width: 47.99rem) {', at + 1)) {
+  const head = `@media (max-width: ${width}) {`;
+  for (let at = css.indexOf(head); at !== -1; at = css.indexOf(head, at + 1)) {
     let depth = 0;
     let i = css.indexOf('{', at);
     const start = i + 1;
@@ -154,4 +155,19 @@ test('Record and the Inbox need no toast lift: Record hides every bar, and neith
   assert.match(cssOf('css/layout.css'), /:root\[data-route="record"\] :is\(\.tabbar, \.topbar, \.bottomnav\) \{ display: none !important; \}/);
   assert.equal(/toast/.test(read('features/record/record.route.js')), false, 'Record raises no toast');
   assert.equal(/position: *(sticky|fixed)/.test(cssOf('css/features/inbox.css')), false, 'the Inbox pins nothing');
+});
+
+// ---------- Calendar: the 3-day collapse belongs to a phone, not to every window under 1280 px (review L8) ----------
+// "Show the rest of the week" is worded for a phone and hidden on a PC. A laptop window narrower than 80 rem used to get it too. The one-column list of the week
+// may stay for that width, but all seven days are shown there and the button is not.
+test('Calendar: the 3-day collapse and "Show the rest of the week" are phone-only (47.99rem); a narrower laptop window shows all seven days and no button', () => {
+  const css = cssOf('css/features/calendar.css');
+  const laptop = phoneBlocks(css, '79.99rem').join('\n');
+  const phone = phoneBlocks(css, '47.99rem').join('\n');
+  assert.doesNotMatch(laptop, /\.cal-more/, 'the button is not shown below 80 rem');
+  assert.doesNotMatch(laptop, /data-collapsed/, 'no day is hidden below 80 rem');
+  assert.match(phone, /\.cal-more \{ display: inline-flex; \}/);
+  assert.match(phone, /\.cal-week\[data-collapsed="true"\] \.cal-day\.is-later \{ display: none; \}/);
+  assert.match(css, /\.cal-more \{ display: none;/, 'hidden by default');
+  assert.match(laptop, /\.cal-week \{ grid-template-columns: minmax\(0, 1fr\)/, 'the one-column week still starts below 80 rem');
 });
