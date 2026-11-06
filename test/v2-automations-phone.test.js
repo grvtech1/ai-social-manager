@@ -16,10 +16,10 @@ const SETTINGS = { publishing: { timezone: 'Asia/Kolkata' }, research: { dailyTi
 const OPS = (paused = {}, emergencyStop = false) => ({ emergencyStop, paused: { worker: false, scheduler: false, paidGeneration: false, publishing: false, ...paused } });
 
 /** A page that records its markup and its click listeners. `host` = the address the page was opened on (undefined: none, as in a test). */
-async function open({ ops = OPS({ worker: true }, true), hostname } = {}) {
+async function open({ ops = OPS({ worker: true }, true), hostname, phoneScreen = false } = {}) {
   const log = { api: [], confirms: [], said: [], events: [] };
   const listeners = [];
-  const win = { dispatchEvent: (ev) => log.events.push(ev.type), CustomEvent: class { constructor(type) { this.type = type; } } };
+  const win = { dispatchEvent: (ev) => log.events.push(ev.type), CustomEvent: class { constructor(type) { this.type = type; } }, ...(phoneScreen ? { matchMedia: () => ({ matches: true }) } : {}) };
   const doc = { defaultView: win, documentElement: { dataset: {} }, activeElement: null, addEventListener() {}, removeEventListener() {}, querySelector: () => null };
   const page = { html: '', ownerDocument: doc, set innerHTML(v) { this.html = String(v); }, get innerHTML() { return this.html; }, contains: () => false, querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, addEventListener(type, fn) { if (type === 'click') listeners.push(fn); } };
   const deps = {
@@ -68,6 +68,17 @@ test('route on a phone: a paused part\'s switch is unavailable (nothing is sent,
   const pause = await h.click({ switchId: 'au-ps-scheduler', checked: true });
   assert.deepEqual(h.log.api, ['POST /api/ops/pause {"component":"scheduler","paused":true}'], 'a pause is sent');
   assert.equal(pause.state['aria-checked'], 'false', 'it flipped at once (the page is drawn again from the server after it)');
+});
+
+test('route on a phone: the folds (quiet groups closed) and the laptop lock (Release unavailable) hold at the same time', async () => {
+  const h = await open({ ops: OPS({ worker: true }, true), hostname: PHONE_HOST, phoneScreen: true });
+  assert.match(h.page.html, /<details class="au-group"/, 'the routines are in folds');
+  assert.equal(/<details class="au-group"[^>]*\sopen/.test(h.page.html), false, 'no failure: every fold is closed on a phone screen');
+  assert.match(h.page.html, /data-action="release"[^>]*aria-disabled="true"/, 'Release is unavailable on the phone address');
+  assert.ok(h.page.html.includes('Only on the laptop'));
+  const pc = await open({ ops: OPS({ worker: true }, true), hostname: '127.0.0.1' });
+  assert.match(pc.page.html, /<details class="au-group"[^>]*\sopen/, 'a wide screen opens every fold');
+  assert.equal(pc.page.html.includes('Only on the laptop'), false);
 });
 
 test('route on the laptop: Release and Resume work as before', async () => {

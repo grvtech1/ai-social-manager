@@ -17,7 +17,7 @@ import { toast as pageToast } from '../../ui/pp-toast-region.js';
 import { fmt } from '../../ui/button.js';
 import { STRINGS as S } from '../../strings/en.js';
 import * as M from './calendar.model.js';
-import { loadCalendar, readSettings, fillPlan, makeFromSlot, loadPublishData, publishInput } from './calendar.api.js';
+import { loadCalendar, readSettings, fillPlan, makeFromSlot, loadPublishData, publishInput, loadTopics, pickTopic as setTopic, saveSlot } from './calendar.api.js';
 import { calendarHtml, loadingHtml, loadFailedHtml } from './calendar.view.js';
 
 const T = S.calendar;
@@ -37,12 +37,14 @@ export async function render(pageEl, rest, params, deps = {}) {
   const go = deps.go ?? ((hash) => { globalThis.location.hash = hash; });
   const confirmDialog = deps.confirm ?? (async (opts) => (await import('../../ui/confirm-dialog.js')).confirmDialog(opts));
   const importSheet = deps.importSheet ?? (() => import('../../shared/publish-sheet.js'));
+  const importSheets = deps.importSheets ?? (() => import('./calendar.sheets.js'));
   const doc = pageEl.ownerDocument;
 
   let alive = true;
   let data = null;
   let weekStart = null;
   let focusDate = null;
+  let showAll = false; // phone: the rest of the week (CSS shows all seven days on a PC)
   let inflight = 0; // the newest load wins: a slow week never paints over a newer one
 
   const cfg = await (deps.settings === undefined ? readSettings() : Promise.resolve(deps.settings)).catch(() => null);
@@ -52,7 +54,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   weekStart = M.weekStartOf(today());
   focusDate = today();
 
-  const uiState = () => ({ tz: data?.tz ?? zone, time: data?.time ?? usual, focusDate, isThisWeek: weekStart === M.weekStartOf(today()), planFailed: Boolean(data?.planFailed) });
+  const uiState = () => ({ tz: data?.tz ?? zone, time: data?.time ?? usual, focusDate, isThisWeek: weekStart === M.weekStartOf(today()), planFailed: Boolean(data?.planFailed), showAll });
   const week = () => M.buildWeek({ videos: data.videos, plan: data.plan, now: now(), tz: data.tz, time: data.time, weekStart, ready: M.oldestReady(data.videos) });
 
   function focusDay(date) {
@@ -61,6 +63,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     return el;
   }
   function paint(focus) {
+    if (focus && week().days.find((d) => d.date === focusDate)?.later) showAll = true; // keys never land on a hidden day
     const held = pageEl.contains(doc.activeElement) ? doc.activeElement?.dataset?.day : null; // a repaint must not drop the key focus
     pageEl.innerHTML = String(calendarHtml(week(), uiState()));
     if (focus) focusDay(focusDate);
@@ -94,11 +97,13 @@ export async function render(pageEl, rest, params, deps = {}) {
     focusDate = date;
     const start = M.weekStartOf(date);
     if (start === weekStart) {
+      if (!showAll && week().days.find((d) => d.date === date)?.later) { showAll = true; paint(true); return Promise.resolve(); }
       pageEl.querySelectorAll('[data-day]').forEach((b) => b.setAttribute('tabindex', b.dataset.day === date ? '0' : '-1'));
       focusDay(date);
       return Promise.resolve();
     }
     weekStart = start;
+    showAll = false;
     return refresh({ focus: true, sayWeek: true });
   }
   const stepWeek = (n) => goToDate(M.addDays(focusDate, 7 * n));
@@ -148,7 +153,46 @@ export async function render(pageEl, rest, params, deps = {}) {
     } catch (err) { showError(fmt(T.toasts.planFailed, { why: err.message })); }
   }
 
+  // ---------- the rest of the week, Pick topic, Edit slot ----------
+  function more() {
+    showAll = !showAll;
+    paint(false);
+    pageEl.querySelector('[data-action="more"]')?.focus({ preventScroll: true });
+  }
+
+  const planItem = (slotId) => week().days.flatMap((d) => d.items).find((i) => i.kind === 'plan' && i.slotId === slotId);
+  const backTo = (slotId, action) => [...pageEl.querySelectorAll('[data-slot]')].find((b) => b.dataset.slot === slotId && b.dataset.action === action)?.focus({ preventScroll: true });
+  async function changed(text, slotId, action) {
+    invalidate(['calendar:plan', weekStart]);
+    toast(text);
+    say('polite', text);
+    await refresh({ focus: false });
+    backTo(slotId, action);
+  }
+
+  async function pick(el) {
+    const slot = planItem(el.dataset.slot);
+    if (!slot) return;
+    clearError();
+    let topics;
+    try { topics = await loadTopics(call); } catch (err) { showError(fmt(T.sheets.pick.loadFailed, { why: err.message })); return; }
+    const { openPickTopic } = await importSheets();
+    const result = await openPickTopic({ slot, topics, save: (topicId) => setTopic(call, slot.slotId, topicId), say, doc, opener: el }).closed;
+    if (result?.ok && alive) await changed(T.sheets.pick.done, slot.slotId, 'pick');
+  }
+
+  async function edit(el) {
+    const slot = planItem(el.dataset.slot);
+    if (!slot) return;
+    clearError();
+    const day = week().days.find((d) => d.date === slot.date);
+    const { openEditSlot } = await importSheets();
+    const result = await openEditSlot({ slot, dateLabel: fmt(T.day.label, { weekday: day?.weekday ?? '', date: day?.label ?? slot.date }), save: (patch) => saveSlot(call, slot.slotId, patch), say, doc, opener: el }).closed;
+    if (result?.ok && alive) await changed(T.sheets.edit.done, slot.slotId, 'edit');
+  }
+
   const actions = {
+    more, pick, edit,
     prev: () => stepWeek(-1), next: () => stepWeek(1), thisweek: () => goToDate(today()),
     schedule: (el) => schedule(el.dataset.vid), make: (el) => make(el.dataset.slot), fill: () => plan(false), replan: () => plan(true),
     retry: () => refresh({ focus: true }),

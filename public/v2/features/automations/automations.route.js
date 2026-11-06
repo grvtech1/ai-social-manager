@@ -24,6 +24,7 @@ const DIALOG_OPEN = 'dialog[open], [role="dialog"][aria-modal="true"]';
 const SW = 'au-sw-';
 const PS = 'au-ps-';
 const RUN = 'au-run-';
+const PHONE = '(max-width: 63.99rem)'; // the width where the table becomes cards (automations.css)
 
 /** The row as data (the captain's line above is the same row with the load path of routes.js). */
 export const ROUTE_ROW = Object.freeze({ key: 'automations', nav: 'automations', title: S.titles.automations, match: (p) => p.name === 'automations', kind: 'v2', load: () => import('./automations.route.js') });
@@ -47,13 +48,20 @@ export async function render(pageEl, rest, params, deps = {}) {
   let data = null;
   let model = null;
   let inflight = 0; // the newest load wins
+  const chosen = new Map(); // fold id -> open (what he chose; a repaint keeps it)
 
   const build = () => M.buildAutomations({ settings: data.settings, ops: data.ops, jobs: data.jobs, videos: data.videos, now: now() });
   const routineOf = (id) => model.routines.find((r) => r.id === id);
 
+  /** A PC opens every fold. A phone opens only the folds with a failure (everything else is one tap away) and keeps what he chose. */
+  function openFolds() {
+    const phone = win.matchMedia?.(PHONE)?.matches === true;
+    return model.groups.filter((g) => (chosen.has(g.id) ? chosen.get(g.id) : !phone || g.summary.failed > 0)).map((g) => g.id);
+  }
+
   function paint() {
     const held = pageEl.contains(doc.activeElement) ? doc.activeElement?.id : '';
-    pageEl.innerHTML = String(automationsHtml(model, { jobsFailed: data.jobsFailed, laptop }));
+    pageEl.innerHTML = String(automationsHtml(model, { jobsFailed: data.jobsFailed, openGroups: openFolds(), laptop }));
     if (held) pageEl.querySelector(`[id="${held}"]`)?.focus({ preventScroll: true });
   }
   function showError(text) {
@@ -134,6 +142,8 @@ export async function render(pageEl, rest, params, deps = {}) {
   const actions = { run, 'resume-worker': () => doResume('worker'), 'resume-scheduler': () => doResume('scheduler'), stop: () => stop(true), release: () => stop(false), retry: () => refresh() };
 
   pageEl.addEventListener('click', async (ev) => {
+    const fold = ev.target?.closest?.('summary.au-gsum')?.parentElement;
+    if (fold?.dataset.group) { chosen.set(fold.dataset.group, !fold.open); return; } // the click is about to open or shut it
     const sw = ev.target?.closest?.('button.switch[role="switch"]');
     if (sw) { if (sw.getAttribute('aria-busy') !== 'true' && sw.getAttribute('aria-disabled') !== 'true') await flip(sw); return; } // an unavailable switch names its reason
     const el = ev.target?.closest?.('[data-action]');
@@ -154,6 +164,8 @@ export async function render(pageEl, rest, params, deps = {}) {
     const current = ev.target?.closest?.('[data-routine]')?.dataset.routine ?? null;
     const next = M.stepRow(model.routines.map((r) => r.id), current, key.type === 'next' ? 1 : -1);
     const row = [...pageEl.querySelectorAll('[data-routine]')].find((tr) => tr.dataset.routine === next);
+    const fold = row?.closest('details');
+    if (fold && !fold.open) { fold.open = true; chosen.set(fold.dataset.group, true); } // a folded routine opens before it takes the focus
     row?.querySelector('th')?.focus({ preventScroll: false });
   };
   doc.addEventListener('keydown', onKey);

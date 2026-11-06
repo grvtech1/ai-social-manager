@@ -4,7 +4,7 @@
 // lang="hi-Latn". No inline style, no handler attribute: the route binds the click and key listeners.
 import { html } from '../../core/dom.js';
 import { pageHeader } from '../../ui/page-header.js';
-import { button, icon, attr, fmt, safeLang } from '../../ui/button.js';
+import { button, icon, attr, fmt, plural, safeLang } from '../../ui/button.js';
 import { tag } from '../../ui/tag.js';
 import { loading, error } from '../../ui/state.js';
 import { STRINGS } from '../../strings/en.js';
@@ -22,11 +22,15 @@ function videoItem(item) {
   return html`<li class="cal-item${item.kind === 'fix' ? ' is-fix' : ''}"><span class="cal-time mono">${item.time}</span>${tag({ stage })}${link(item)}<span class="cal-pf">${platformsText(item.platforms)}</span>${why}</li>`;
 }
 
+const quiet = (action, item, label, text) => html`<button class="btn btn-quiet btn-sm" type="button" data-action="${action}" data-slot="${item.slotId}" aria-label="${fmt(label, { title: item.title })}">${text}</button>`;
+
 function planItem(item) {
-  const act = item.contentId
+  const main = item.contentId
     ? html`<a class="btn btn-sm" href="#/videos/${encodeURIComponent(item.contentId)}" aria-label="${fmt(T.item.openLabel, { title: item.title })}">${T.item.open}</a>`
-    : item.canMake ? html`<button class="btn btn-sm" type="button" data-action="make" data-slot="${item.slotId}" aria-label="${fmt(T.item.makeLabel, { title: item.title })}">${T.item.make}</button>` : html`<p class="cal-why">${item.reason}</p>`;
-  return html`<li class="cal-item is-plan"><span class="cal-time mono">${T.item.plan}</span><p class="cal-plan-title">${item.title}</p>${item.status === 'in_production' ? html`<span class="cal-pf">${T.item.inProduction}</span>` : ''}${act}</li>`;
+    : item.canMake ? html`<button class="btn btn-sm" type="button" data-action="make" data-slot="${item.slotId}" aria-label="${fmt(T.item.makeLabel, { title: item.title })}">${T.item.make}</button>` : '';
+  const topic = item.contentId ? '' : item.topicId ? quiet('pick', item, T.item.changeLabel, T.item.changeTopic) : quiet('pick', item, T.item.pickLabel, T.item.pickTopic);
+  const why = !item.contentId && !item.canMake ? html`<p class="cal-why">${item.reason}</p>` : '';
+  return html`<li class="cal-item is-plan"><span class="cal-time mono">${T.item.plan}</span><p class="cal-plan-title">${item.title}</p>${item.status === 'in_production' ? html`<span class="cal-pf">${T.item.inProduction}</span>` : ''}${why}<div class="cal-act">${main}${topic}${quiet('edit', item, T.item.editLabel, T.item.edit)}</div></li>`;
 }
 
 function slotItem(item) {
@@ -39,7 +43,7 @@ const ITEM = Object.freeze({ live: videoItem, scheduled: videoItem, fix: videoIt
 
 function dayHtml(day, focusDate) {
   const label = fmt(T.day.label, { weekday: day.weekday, date: day.label });
-  const cls = `cal-day${day.isToday ? ' is-today' : ''}${day.isPast ? ' is-past' : ''}`;
+  const cls = `cal-day${day.isToday ? ' is-today' : ''}${day.isPast ? ' is-past' : ''}${day.later ? ' is-later' : ''}`;
   return html`<li class="${cls}"${attr('aria-current', day.isToday ? 'date' : null)}><h2 class="cal-dh"><button class="cal-pick" type="button" data-day="${day.date}" tabindex="${day.date === focusDate ? '0' : '-1'}" aria-label="${day.isToday ? `${label}, ${T.day.today}` : label}"><span class="cal-dn">${day.weekday}</span> <span class="cal-dd">${day.label}</span>${day.isToday ? html` <span class="cal-now">${T.day.today}</span>` : ''}</button></h2><ul class="cal-items">${day.items.map((i) => ITEM[i.kind](i))}</ul></li>`;
 }
 
@@ -53,9 +57,16 @@ function planHtml(ui) {
   return html`<details class="cal-plan"><summary>${T.plan.heading}</summary><div class="cal-plan-body"><p>${T.plan.body}</p>${ui.planFailed ? html`<p class="cal-why">${T.plan.unavailable}</p>` : ''}<div class="cal-plan-act">${button({ label: T.plan.fill, action: 'fill' })}${button({ label: T.plan.replan, variant: 'quiet', action: 'replan' })}</div></div></details>`;
 }
 
+/** Phone only (CSS hides it on a PC): the rest of the week is one tap away. */
+function moreHtml(week, ui) {
+  if (!week.laterCount) return '';
+  const text = ui.showAll ? T.more.shut : plural(week.laterCount, T.more.open);
+  return html`<button class="btn btn-quiet cal-more" type="button" data-action="more" aria-expanded="${ui.showAll ? 'true' : 'false'}" aria-controls="cal-body">${text}</button>`;
+}
+
 /** The whole page. week = buildWeek(); ui = { tz, time, focusDate, isThisWeek, planFailed }. */
 export function calendarHtml(week, ui) {
-  return html`${headerHtml(week, ui)}${barHtml(week, ui)}<p class="cal-error" id="cal-error" hidden></p><ol class="cal-week" id="cal-body" aria-label="${fmt(T.nav.gridLabel, { range: week.rangeText })}">${week.days.map((d) => dayHtml(d, ui.focusDate))}</ol><p class="cal-note">${icon('image')}${T.note}</p>${planHtml(ui)}`;
+  return html`${headerHtml(week, ui)}${barHtml(week, ui)}<p class="cal-error" id="cal-error" hidden></p><ol class="cal-week" id="cal-body" data-collapsed="${ui.showAll ? 'false' : 'true'}" aria-label="${fmt(T.nav.gridLabel, { range: week.rangeText })}">${week.days.map((d) => dayHtml(d, ui.focusDate))}</ol>${moreHtml(week, ui)}<p class="cal-note">${icon('image')}${T.note}</p>${planHtml(ui)}`;
 }
 
 export const loadingHtml = (ui) => html`${headerHtml(null, ui)}${loading({ shape: 'page' })}`;

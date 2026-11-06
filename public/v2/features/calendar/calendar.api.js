@@ -55,3 +55,10 @@ export function publishInput(video, { detail = null, accounts = null, settings =
     accounts, settings, posts,
   };
 }
+
+/** The topics a slot can take (v1: the candidates, best score first). */
+export const loadTopics = (send) => send('GET', '/api/topics?status=candidate');
+/** Gives a slot a topic (the server also takes the topic's title). */
+export const pickTopic = (send, slotId, topicId) => send('PUT', `/api/calendar/${enc(slotId)}`, { topic_id: topicId });
+/** Saves the Edit sheet: slotPatch() of calendar.slot.js. */
+export const saveSlot = (send, slotId, patch) => send('PUT', `/api/calendar/${enc(slotId)}`, patch);

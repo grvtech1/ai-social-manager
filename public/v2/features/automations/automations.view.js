@@ -7,7 +7,7 @@ import { button, icon, attr } from '../../ui/button.js';
 import { switchControl } from '../../ui/switch.js';
 import { loading, error } from '../../ui/state.js';
 import { STRINGS } from '../../strings/en.js';
-import { summaryText } from './automations.model.js';
+import { summaryText, groupText } from './automations.model.js';
 
 const T = STRINGS.automations;
 const RESULT = Object.freeze({ done: ['t-live', 'check', 'live', T.result.done], fail: ['t-fix', 'x', 'fix', T.result.fail], wait: ['t-wait', 'pause', 'wait', T.result.wait] });
@@ -40,9 +40,15 @@ function rowHtml(r) {
   return html`<tr class="au-row" data-routine="${r.id}"><th scope="row" tabindex="-1" id="au-th-${r.id}"><span class="au-name" id="au-n-${r.id}">${r.name}</span><span class="au-what">${r.what}</span></th><td data-l="${T.columns.when}">${r.when}</td><td data-l="${T.columns.last}">${chip(r.last.result)}<span class="au-last">${r.last.text}</span></td><td data-l="${T.columns.next}">${nextCell(r)}</td><td data-l="${T.columns.on}">${controlCell(r)}</td><td class="au-act">${runCell(r)}</td></tr>`;
 }
 
-function tableHtml(model) {
+function tableHtml(group, byId) {
   const C = T.columns;
-  return html`<div class="au-wrap"><table class="au-table"><caption class="u-sr-only">${T.caption}</caption><thead><tr><th scope="col">${C.routine}</th><th scope="col">${C.when}</th><th scope="col">${C.last}</th><th scope="col">${C.next}</th><th scope="col">${C.on}</th><th scope="col"><span class="u-sr-only">${C.action}</span></th></tr></thead><tbody>${model.routines.map(rowHtml)}</tbody></table></div>`;
+  const name = T.groups[group.id];
+  return html`<div class="au-wrap"><table class="au-table"><caption class="u-sr-only">${T.caption}: ${name}</caption><thead><tr><th scope="col">${C.routine}</th><th scope="col">${C.when}</th><th scope="col">${C.last}</th><th scope="col">${C.next}</th><th scope="col">${C.on}</th><th scope="col"><span class="u-sr-only">${C.action}</span></th></tr></thead><tbody>${group.ids.map((id) => rowHtml(byId.get(id)))}</tbody></table></div>`;
+}
+
+/** One fold: its name and what needs a look stay on the summary line, so a folded failure is still seen. `open`: a PC opens all, a phone the ones with a failure. */
+function groupHtml(group, byId, open) {
+  return html`<details class="au-group" id="au-g-${group.id}" data-group="${group.id}"${attr('open', open ? true : null)}><summary class="au-gsum"><span class="au-gline"><span class="au-gname">${T.groups[group.id]}</span><span class="au-gcount">${groupText(group.summary)}</span></span></summary>${tableHtml(group, byId)}</details>`;
 }
 
 // A phone may stop publishing and pause a part, but Release, Resume and switching a paused part on again are laptop actions (the server refuses them):
@@ -74,9 +80,11 @@ function barHtml(model, laptop) {
   return html`<div class="au-bar"><p class="au-keys">${T.keys.hint}</p><div class="au-stop">${button({ label: T.stop.button, variant: 'danger', action: 'stop' })}</div></div>`;
 }
 
-/** The whole page. model = buildAutomations(). */
-export function automationsHtml(model, { jobsFailed = false, laptop = true } = {}) {
-  return html`${headerHtml(model)}${barHtml(model, laptop)}${bannerHtml(model, laptop)}<p class="au-error" id="au-error" hidden></p>${jobsFailed ? html`<p class="au-note">${T.last.unavailable}</p>` : ''}<div id="au-body">${tableHtml(model)}${pausesHtml(model, laptop)}</div><p class="au-foot">${T.foot} <a href="#/settings/system">${T.footLink}</a></p>`;
+/** The whole page. model = buildAutomations(); openGroups = the ids of the folds to open (null: all); laptop false = the phone address (Release, Resume and a paused switch unavailable). */
+export function automationsHtml(model, { jobsFailed = false, openGroups = null, laptop = true } = {}) {
+  const byId = new Map(model.routines.map((r) => [r.id, r]));
+  const groups = model.groups.map((g) => groupHtml(g, byId, openGroups === null || openGroups.includes(g.id)));
+  return html`${headerHtml(model)}${barHtml(model, laptop)}${bannerHtml(model, laptop)}<p class="au-error" id="au-error" hidden></p>${jobsFailed ? html`<p class="au-note">${T.last.unavailable}</p>` : ''}<div id="au-body">${groups}${pausesHtml(model, laptop)}</div><p class="au-foot">${T.foot} <a href="#/settings/system">${T.footLink}</a></p>`;
 }
 
 export const loadingHtml = () => html`${headerHtml(null)}${loading({ shape: 'list' })}`;

@@ -19,8 +19,9 @@ const PUBLIC = path.join(root, 'public');
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-// pagePhone: measured 4,435 px with 288 px cards; compact cards (about 150-175 px) should land near 2,800-3,000.
-const LIMIT = { pagePhone: 3000, target: 44, firstScreen: 900, routines: 13, switches: 6, pauseSwitches: 4 };
+// pagePhone: the audit measured 3,088 px (paused, every routine open). Wave 4 folds the 13 routines into 4 groups: a phone opens only the folds with a failure,
+// so the page is about 1,500 px; the paused page is shorter still. Both must stay under 2,500. pageAllOpen (every fold open) is an ESTIMATE: set it from the first run.
+const LIMIT = { pagePhone: 2500, pageAllOpen: 3400, target: 44, firstScreen: 900, routines: 13, switches: 6, pauseSwitches: 4 };
 
 const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/v2/css/fixture.css"></head><body><main id="view" data-kind="v2" tabindex="-1"></main><div id="announce-polite"></div><div id="alert-region"></div><script type="module" src="/fixture.js"></script></body></html>';
 
@@ -118,7 +119,9 @@ test('desktop 1440: a table of 13 routines, switches only on 6 of them, 4 pause 
   await open({ width: 1440 });
   assert.equal(await evalJs('document.querySelectorAll("#view h1").length'), 1);
   assert.equal(await evalJs('document.querySelectorAll(".au-table tbody tr").length'), LIMIT.routines);
-  assert.deepEqual(await evalJs('[...document.querySelectorAll(".au-table thead th")].map((th) => th.textContent.trim())'), ['Routine', 'When', 'Last run', 'Next', 'On', 'Action']);
+  assert.deepEqual(await evalJs('[...document.querySelector(".au-table").querySelectorAll("thead th")].map((th) => th.textContent.trim())'), ['Routine', 'When', 'Last run', 'Next', 'On', 'Action']);
+  assert.equal(await evalJs('document.querySelectorAll("details.au-group[open]").length'), 4, 'a PC opens every fold');
+  assert.deepEqual(await evalJs('[...document.querySelectorAll(".au-gline")].map((e) => e.textContent)'), ['Ideas and drafts4 routines · 1 failed', 'Comments and DMs2 routines', 'Numbers and reports4 routines', 'Sign-ins, backup and publishing3 routines']);
   assert.equal(await evalJs('document.querySelectorAll(".au-table button.switch").length'), LIMIT.switches);
   assert.equal(await evalJs('document.querySelectorAll(".au-pitem button.switch").length'), LIMIT.pauseSwitches);
   assert.equal(await evalJs('document.querySelectorAll("#view .btn-primary").length'), 0, 'nothing is paused: no primary');
@@ -236,4 +239,57 @@ test('phone 390: cards instead of a table, page <= 3,000 px, no sideways overflo
   assert.equal(await evalJs('getComputedStyle(document.querySelector(".au-table thead")).position'), 'absolute', 'the header row is hidden (cards)');
   assert.equal(await evalJs(`[...document.querySelectorAll("#view .btn, #view button.switch")].filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < ${LIMIT.target}).length`), 0, 'every target is 44 px');
   assert.equal(await evalJs('[...document.querySelectorAll(".au-table td[data-l]")].some((td) => getComputedStyle(td, "::before").content.includes("When"))'), true, 'each line is labelled');
+});
+
+test('phone 390: only the fold with a failure is open; every fold summary says what is inside and is 44 px; a tap opens the others', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  assert.deepEqual(await evalJs('[...document.querySelectorAll("details.au-group")].map((d) => d.dataset.group + ":" + d.open)'), ['ideas:true', 'community:false', 'numbers:false', 'keeping:false']);
+  assert.equal(await evalJs('[...document.querySelectorAll(".au-gsum")].filter((s) => s.getBoundingClientRect().height < 44).length'), 0, 'every summary is 44 px');
+  assert.match(await evalJs('document.querySelector("#au-g-ideas .au-gcount").textContent'), /1 failed/, 'the failure is seen even when folded');
+  assert.equal(await evalJs('document.getElementById("au-sw-comments").getBoundingClientRect().height'), 0, 'a folded routine takes no room');
+  await evalJs('document.querySelector("#au-g-community .au-gsum").click()');
+  await sleep(200);
+  assert.ok(await evalJs('document.getElementById("au-sw-comments").getBoundingClientRect().height') >= LIMIT.target);
+});
+
+test('phone 390: a fold he opened stays open after a switch is changed and the page is drawn again', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  await evalJs('document.querySelector("#au-g-numbers .au-gsum").click()');
+  await sleep(200);
+  await evalJs('document.getElementById("au-sw-bundle").click()');
+  await sleep(600);
+  assert.equal(await evalJs('document.getElementById("au-g-numbers").open'), true, 'still open after the repaint');
+  assert.equal(await evalJs('document.getElementById("au-g-community").open'), false);
+});
+
+test('phone 390: J opens a folded routine before it takes the focus', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  await evalJs('document.getElementById("au-th-brief").focus()');
+  await evalJs(pressOn('j'));
+  await sleep(200);
+  assert.equal(await evalJs('document.activeElement.id'), 'au-th-comments');
+  assert.equal(await evalJs('document.getElementById("au-g-community").open'), true);
+});
+
+test('phone 390: paused with every reason shown (the long state), the page is <= 2,500 px and Run now has its reason next to it', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390, search: '&paused=worker' });
+  const page = await evalJs('document.documentElement.scrollHeight');
+  assert.ok(page <= LIMIT.pagePhone, `the paused page is ${page} px tall at 390 (limit ${LIMIT.pagePhone})`);
+  assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
+  assert.match(await evalJs('document.getElementById("au-run-why-research").textContent'), /Background work is paused\. Resume it first\./);
+  assert.ok(await evalJs('document.getElementById("au-run-why-research").getBoundingClientRect().height') > 0, 'the reason is on screen, not hidden');
+  assert.equal(await evalJs('document.querySelectorAll("#view .btn-primary").length'), 1);
+});
+
+test('phone 390: every fold open, even the paused page stays under the all-open estimate', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390, search: '&paused=worker' });
+  await evalJs('document.querySelectorAll("details.au-group:not([open]) .au-gsum").forEach((s) => s.click())');
+  await sleep(300);
+  const page = await evalJs('document.documentElement.scrollHeight');
+  assert.ok(page <= LIMIT.pageAllOpen, `all folds open: ${page} px (estimate ${LIMIT.pageAllOpen})`);
 });
