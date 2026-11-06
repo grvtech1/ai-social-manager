@@ -2,9 +2,12 @@
 import { STATE_LABEL as _STATE_LABEL } from './strings.js';
 const CSRF = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
 
+// The server answers laptop_only with a different sentence for each route (a list of things a phone cannot do). Every panel, old and new, says this one.
+export const LAPTOP_ONLY_TEXT = 'This can only be done on the laptop. A phone can look but not change it.';
+
 export class ApiError extends Error {
   constructor(error, status) {
-    super(error?.message ?? `HTTP ${status}`);
+    super(error?.code === 'laptop_only' ? LAPTOP_ONLY_TEXT : (error?.message ?? `HTTP ${status}`));
     this.code = error?.code;
     this.hint = error?.hint;
     this.details = error?.details;

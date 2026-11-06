@@ -6,7 +6,8 @@ import { createDialog, dialogButton } from '../../ui/pp-dialog.js';
 import { STRINGS } from '../../strings/en.js';
 import { kaggleRows, failPercent, whenText } from './system.model.js';
 import { runJob, jobAction, loadJobLog, checkKaggleAccounts, checkKaggleConnection, saveKaggleRoles, saveSeries } from './system.api.js';
-import { card, fold, chip, done, uid } from './settings-a.parts.js';
+import { card, fold, chip, done, uid, explained } from './settings-a.parts.js';
+import { plainInfo } from './settings-a.plain.js';
 
 const T = STRINGS.settingsA;
 const S = T.system;
@@ -24,7 +25,7 @@ const more = (shown, total) => (total > shown ? html`<p class="pp-set-meta">${fm
 export function jobsHtml(jobs, { readOnly = false } = {}) {
   const J = S.jobs;
   const list = Array.isArray(jobs) ? jobs : [];
-  const rows = list.slice(0, MAX_ROWS).map((j) => html`<tr data-job="${j.id}"><td><code>${j.type}</code></td><td>${chip({ tone: JOB_TONE[j.status] ?? 'off', word: J.status[j.status] ?? j.status })}</td><td>${j.attempts}/${j.max_attempts}</td><td>${whenText(j.run_after)}</td><td>${short(j.last_error)}</td>
+  const rows = list.slice(0, MAX_ROWS).map((j) => html`<tr data-job="${j.id}"><td><code>${j.type}</code></td><td>${chip({ tone: JOB_TONE[j.status] ?? 'off', word: J.status[j.status] ?? j.status })}</td><td>${j.attempts}/${j.max_attempts}</td><td>${whenText(j.run_after)}</td><td>${explained(j.last_error)}</td>
 <td><span class="pp-set-actions">${button({ label: J.log, variant: 'quiet', size: 'sm', id: uid('job-log', j.id), action: 'job-log', ariaLabel: fmt(J.logAria, { type: j.type }) })}${['failed', 'paused', 'cancelled'].includes(j.status) && !j.type.startsWith('publish.post') ? button({ label: J.retry, variant: 'quiet', size: 'sm', id: uid('job-retry', j.id), action: 'job-retry', ariaLabel: fmt(J.retryAria, { type: j.type }), disabledReason: why(readOnly) }) : ''}${['queued', 'paused', 'failed'].includes(j.status) ? button({ label: J.cancel, variant: 'quiet', size: 'sm', id: uid('job-cancel', j.id), action: 'job-cancel', ariaLabel: fmt(J.cancelAria, { type: j.type }), disabledReason: why(readOnly) }) : ''}</span></td></tr>`);
   const runs = RUNNABLE.map((t) => html`<span data-job-type="${t}">${button({ label: fmt(J.run, { name: J.names[t] }), variant: 'quiet', size: 'sm', id: uid('job-run', t), action: 'job-run', ariaLabel: fmt(J.runAria, { name: J.names[t] }), disabledReason: why(readOnly) })}</span>`);
   return html`${card({ id: 'sys-run', title: J.runTitle, sub: J.runSub, body: html`<div class="pp-set-actions">${runs}</div>` })}
@@ -35,7 +36,7 @@ ${card({ id: 'sys-jobs', title: J.title, body: list.length ? html`${table(J.titl
 export async function showJobLog(id, opener) {
   const r = await loadJobLog(id);
   const L = S.jobs;
-  const rows = (r.events ?? []).slice(-MAX_ROWS).map((e) => html`<tr><td>${whenText(e.at)}</td><td>${chip({ tone: e.level === 'error' ? 'bad' : e.level === 'warn' ? 'warn' : 'off', word: e.level })}</td><td>${short(e.message, 300)}</td></tr>`);
+  const rows = (r.events ?? []).slice(-MAX_ROWS).map((e) => html`<tr><td>${whenText(e.at)}</td><td>${chip({ tone: e.level === 'error' ? 'bad' : e.level === 'warn' ? 'warn' : 'off', word: e.level })}</td><td>${explained(e.message, e.level === 'error' || e.level === 'warn' ? 'error' : 'info')}</td></tr>`);
   createDialog({
     title: fmt(L.logTitle, { type: r.job.type }), opener,
     content: (body) => { body.innerHTML = String(rows.length ? table(L.logTitle, L.logHead, rows) : html`<p>${L.logNone}</p>`); },
@@ -63,9 +64,9 @@ function pulseTable(rows, caption) {
 
 export function healthHtml({ doctor, pulse }) {
   const H = S.health;
-  const sources = (doctor?.sources ?? []).map((s) => html`<tr><td><strong>${s.label}</strong></td><td>${chip({ tone: DOCTOR_TONE[s.status] ?? 'off', word: H.status[s.status] ?? s.status })}</td><td>${s.detail ?? H.noDetail}</td></tr>`);
+  const sources = (doctor?.sources ?? []).map((s) => html`<tr><td><strong>${s.label}</strong></td><td>${chip({ tone: DOCTOR_TONE[s.status] ?? 'off', word: H.status[s.status] ?? s.status })}</td><td>${s.detail ? explained(s.detail, s.status === 'green' ? 'info' : 'error') : H.noDetail}</td></tr>`);
   const doc = card({ id: 'sys-doctor', title: H.doctorTitle, sub: H.doctorSub, head: button({ label: T.common.refresh, variant: 'quiet', size: 'sm', icon: 'refresh', action: 'health-refresh' }), body: sources.length ? table(H.doctorTitle, H.doctorHead, sources) : html`<p class="pp-set-meta">${H.noSources}</p>` });
-  const groups = pulse?.errorGroups?.length ? html`<h3 class="pp-set-h3">${H.errorsTitle}</h3>${table(H.errorsTitle, H.errorsHead, pulse.errorGroups.map((g) => html`<tr><td>${g.type}</td><td>${short(g.last_error ?? H.noMessage)}</td><td>${g.count}</td></tr>`))}` : '';
+  const groups = pulse?.errorGroups?.length ? html`<h3 class="pp-set-h3">${H.errorsTitle}</h3>${table(H.errorsTitle, H.errorsHead, pulse.errorGroups.map((g) => html`<tr><td>${g.type}</td><td>${g.last_error ? explained(g.last_error) : H.noMessage}</td><td>${g.count}</td></tr>`))}` : '';
   const pulseCard = pulse
     ? card({ id: 'sys-pulse', title: H.pulseTitle, body: html`<h3 class="pp-set-h3">${H.last24}</h3>${pulseTable(pulse.types24h, H.last24)}${groups}<h3 class="pp-set-h3">${H.last7}</h3>${pulseTable(pulse.types7d, H.last7)}` })
     : '';
@@ -108,9 +109,9 @@ export function costActions(ctx) {
 // ---------- Data flows and logs ----------
 export function dataHtml({ flows, logs }) {
   const D = S.data;
-  const rows = (flows?.flows ?? []).map((f) => html`<tr><td><strong>${f.name}</strong><span class="pp-set-meta">${f.direction}</span></td><td>${f.hosts?.length ? f.hosts.join(', ') : D.thisPc}</td><td>${f.sends}</td><td>${f.cost}</td><td>${chip({ tone: f.active ? 'ok' : 'off', word: f.active ? D.active : D.off })}</td></tr>`);
-  const lines = (logs ?? []).slice(0, MAX_ROWS).map((l) => html`<tr><td>${whenText(l.ts)}</td><td>${chip({ tone: l.level === 'error' ? 'bad' : l.level === 'warn' ? 'warn' : 'off', word: l.level })}</td><td>${short(l.msg, 300)}</td></tr>`);
-  return html`${card({ id: 'sys-flows', title: D.flowsTitle, sub: flows?.note, body: rows.length ? table(D.flowsTitle, D.flowsHead, rows) : html`<p class="pp-set-meta">${D.noFlows}</p>` })}
+  const rows = (flows?.flows ?? []).map((f) => html`<tr><td><strong>${f.name}</strong><span class="pp-set-meta">${explained(f.direction, 'info')}</span></td><td>${f.hosts?.length ? f.hosts.join(', ') : D.thisPc}</td><td>${explained(f.sends, 'info')}</td><td>${explained(f.cost, 'info')}</td><td>${chip({ tone: f.active ? 'ok' : 'off', word: f.active ? D.active : D.off })}</td></tr>`);
+  const lines = (logs ?? []).slice(0, MAX_ROWS).map((l) => html`<tr><td>${whenText(l.ts)}</td><td>${chip({ tone: l.level === 'error' ? 'bad' : l.level === 'warn' ? 'warn' : 'off', word: l.level })}</td><td>${explained(l.msg, l.level === 'error' || l.level === 'warn' ? 'error' : 'info')}</td></tr>`);
+  return html`${card({ id: 'sys-flows', title: D.flowsTitle, sub: flows?.note ? plainInfo(flows.note)?.plain : undefined, body: rows.length ? table(D.flowsTitle, D.flowsHead, rows) : html`<p class="pp-set-meta">${D.noFlows}</p>` })}
 ${card({ id: 'sys-logs', title: D.logsTitle, sub: D.logsSub, body: lines.length ? html`${table(D.logsTitle, D.logsHead, lines)}${more(Math.min((logs ?? []).length, MAX_ROWS), (logs ?? []).length)}` : html`<p class="pp-set-meta">${D.noLogs}</p>` })}`;
 }
 
@@ -124,7 +125,7 @@ export function kaggleConnHtml(b, { readOnly = false, open = true } = {}) {
   const rows = list.slice(0, 10).map((x) => {
     const notes = x.error ?? (x.result?.outcomes ? fmt(K.imported, { n: x.result.outcomes.filter((o) => o.status === 'imported').length }) : '');
     const onPc = x.result?.fallback?.length ? ` · ${fmt(K.onPc, { n: x.result.fallback.length })}` : '';
-    return html`<tr><td>${whenText(x.created_at)}</td><td>${chip({ tone: BATCH_TONE[x.status] ?? 'off', word: x.status })}</td><td>${(x.sent?.length || x.contentIds?.length) ?? 0}</td><td>${x.bytes ? `${Math.round(x.bytes / 1024 ** 2)} MB` : ''}</td><td>${short(notes)}${onPc}</td></tr>`;
+    return html`<tr><td>${whenText(x.created_at)}</td><td>${chip({ tone: BATCH_TONE[x.status] ?? 'off', word: x.status })}</td><td>${(x.sent?.length || x.contentIds?.length) ?? 0}</td><td>${x.bytes ? `${Math.round(x.bytes / 1024 ** 2)} MB` : ''}</td><td>${x.error ? explained(x.error) : short(notes)}${onPc}</td></tr>`;
   });
   const body = html`<div class="pp-set-actions">${button({ label: K.check, variant: 'quiet', action: 'kaggle-conn', disabledReason: why(readOnly) })}</div><p class="pp-set-meta" data-slot="kaggle-who">${b?.active ? K.on : K.off}</p>
 <h3 class="pp-set-h3">${K.batchesTitle}</h3>${rows.length ? table(K.batchesTitle, K.batchesHead, rows) : html`<p class="pp-set-meta">${K.none}</p>`}`;
