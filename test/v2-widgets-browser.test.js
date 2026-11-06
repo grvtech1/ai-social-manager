@@ -96,7 +96,25 @@ const showToast = async (opts) => {
   const { createToastRegion } = await import('/v2/ui/pp-toast-region.js');
   window.__region = createToastRegion({ duration: opts.duration }); // a new region each time, so each call has its own duration
   window.__undone = false;
-  window.__region.toast(opts.message, opts.undo ? { undo: { label: 'Undo', onUndo: () => { window.__undone = true; } } } : {});
+  window.__region.toast(opts.message, opts.undo ? { announce: `${opts.message}. Undo is available`, undo: { label: 'Undo', onUndo: () => { window.__undone = true; } } } : {});
+  return true;
+};
+const openLongDialog = async () => {
+  const { openDialog } = await import('/v2/ui/pp-dialog.js');
+  window.__d = openDialog({
+    title: 'Long text',
+    closeLabel: 'Close',
+    content: (body) => { for (let i = 1; i <= 60; i += 1) { const para = document.createElement('p'); para.textContent = `Paragraph ${i}. This is long enough to make the body scroll.`; body.append(para); } },
+  });
+  return true;
+};
+const mountManyTabs = async () => {
+  const { createTabs } = await import('/v2/ui/pp-tabs.js');
+  history.replaceState(null, '', '#/today');
+  const tabs = Array.from({ length: 12 }, (_, i) => ({ id: `t${i}`, label: `Section number ${i + 1}`, panel: `Panel ${i + 1}` }));
+  const t = createTabs({ label: 'Many sections', tabs });
+  document.getElementById('t-fixture').append(t.el);
+  t.el.querySelector('[role="tab"][aria-selected="true"]').focus();
   return true;
 };
 const liveRegions = () => [...document.querySelectorAll('[aria-live], [role="status"], [role="alert"], [role="log"]')].map((e) => e.id || e.className);
@@ -332,17 +350,71 @@ test('toast: the words go to the polite region, the page keeps exactly two live 
   const before = (await p.run(liveRegions)).sort();
   assert.ok(before.includes('announce-polite') && before.includes('alert-region'), `the shell's two regions are there (${before.join(', ')})`);
   await p.run(showToast, { message: 'Saved', duration: 700 });
-  assert.equal(await p.evalJs('document.getElementById("announce-polite").textContent'), 'Saved');
+  await p.wait('document.getElementById("announce-polite").textContent === "Saved"', 5_000); // announce() writes the sentence ~50 ms after it empties the region
   assert.equal(await p.evalJs('document.getElementById("alert-region").textContent'), '', 'never the assertive region');
   assert.deepEqual((await p.run(liveRegions)).sort(), before, 'after: the toast added no live region');
   assert.equal(await p.evalJs('document.querySelector(".pp-toasts").closest("#toasts")'), null, 'and it is not inside the v1 #toasts region, so nothing is read twice');
   assert.ok((await p.run(rectOf, '.pp-toast')).h > 0, 'visible');
   await p.wait('document.querySelectorAll(".pp-toast").length === 0', 5_000);
-  await p.run(showToast, { message: 'Moved', duration: 60_000, undo: true });
+  // a toast with an action never times out (WCAG 2.2.1): the region's duration is 0.3 s here and the toast is still there after 1.2 s
+  await p.run(showToast, { message: 'Moved', duration: 300, undo: true });
+  await p.wait('document.getElementById("announce-polite").textContent === "Moved. Undo is available"', 5_000);
+  await p.sleep(1200);
+  assert.equal(await p.evalJs('document.querySelectorAll(".pp-toast").length'), 1, 'still there');
   const undo = await p.run(rectOf, '.pp-toast__undo');
   await p.click(undo.x, undo.y);
   await p.wait('window.__undone === true');
   assert.equal(await p.evalJs('document.querySelectorAll(".pp-toast").length'), 0);
+});
+
+test('toast: raised while a dialog is open, it waits and shows after the dialog closes', { skip, timeout: 120_000 }, async () => {
+  const p = await page();
+  await p.open('#/today');
+  await p.wait(DRAWN);
+  await p.run(fixture);
+  await p.run(openDialogIn);
+  await p.run(showToast, { message: 'Saved under a dialog', duration: 60_000 });
+  await p.sleep(300);
+  assert.equal(await p.evalJs('document.querySelectorAll(".pp-toast").length'), 0, 'not shown under the modal');
+  await p.press('Escape');
+  await p.wait(NO_DIALOG);
+  await p.wait('document.querySelectorAll(".pp-toast").length === 1', 5_000);
+  await p.wait('document.getElementById("announce-polite").textContent === "Saved under a dialog"', 5_000);
+});
+
+// ---------------------------------------------------------------- a11y fix round: scrolling body and sideways tabs
+test('dialog: a body that overflows is a focusable region the keyboard can scroll; a short one is plain', { skip, timeout: 120_000 }, async () => {
+  const p = await page();
+  await p.open('#/today', { width: 390 });
+  await p.wait(DRAWN);
+  await p.run(fixture);
+  await p.run(openDialogIn);
+  assert.equal(await p.evalJs('document.querySelector(".pp-dialog__body").hasAttribute("tabindex")'), false, 'two buttons fit: plain');
+  await p.press('Escape');
+  await p.wait(NO_DIALOG);
+  await p.run(openLongDialog);
+  await p.sleep(300);
+  const attrs = await p.evalJs(`(() => { const b = document.querySelector('.pp-dialog__body'); return { tabindex: b.getAttribute('tabindex'), role: b.getAttribute('role'), named: b.getAttribute('aria-labelledby') === document.querySelector('.pp-dialog__title').id, scrolls: b.scrollHeight > b.clientHeight }; })()`);
+  assert.deepEqual(attrs, { tabindex: '0', role: 'region', named: true, scrolls: true });
+  await p.press('Tab');
+  assert.equal((await p.run(where)).text, 'Close');
+  await p.press('Tab');
+  assert.equal(await p.evalJs('document.activeElement.classList.contains("pp-dialog__body")'), true, 'Tab reaches the scrolling body');
+  for (let i = 0; i < 4; i += 1) await p.press('ArrowDown');
+  assert.ok(await p.evalJs('document.querySelector(".pp-dialog__body").scrollTop') > 0, 'arrow keys scroll it');
+  await p.press('Escape');
+  await p.wait(NO_DIALOG);
+});
+
+test('tabs: a tab reached by the keyboard is scrolled into view inside a tablist that scrolls sideways', { skip, timeout: 120_000 }, async () => {
+  const p = await page();
+  await p.open('#/today', { width: 390 });
+  await p.wait(DRAWN);
+  await p.run(fixture);
+  await p.run(mountManyTabs);
+  await p.press('End');
+  const seen = await p.evalJs(`(() => { const list = document.querySelector('.pp-tabs__list').getBoundingClientRect(); const tab = document.activeElement.getBoundingClientRect(); return { last: document.activeElement.dataset.tab, inside: tab.left >= list.left - 1 && tab.right <= list.right + 1, scrolled: document.querySelector('.pp-tabs__list').scrollLeft > 0 }; })()`);
+  assert.deepEqual(seen, { last: 't11', inside: true, scrolled: true });
 });
 
 test('toast: on a phone it sits above the bottom bar', { skip, timeout: 120_000 }, async () => {

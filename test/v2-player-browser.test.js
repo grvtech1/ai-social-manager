@@ -29,7 +29,7 @@ const mount = async (opts) => {
     pause() { this.pauses += 1; this.paused = true; this.dispatchEvent(new Event('pause')); }
   }
   window.__media = new Stand();
-  const labels = { play: 'Play', pause: 'Pause', seek: 'Video position', chapters: 'Steps', warnings: 'Checks', accepted: 'Accepted' };
+  const labels = { play: 'Play', pause: 'Pause', seek: 'Video position', of: 'of', chapters: 'Steps', warnings: 'Checks', accepted: 'Accepted' };
   const chapters = [{ at: 0, label: 'Step 1' }, { at: 20, label: 'Step 2' }, { at: 50, label: 'Step 3' }];
   const warnings = [{ id: 'w1', at: 31, label: 'Face is small', state: 'open' }, { id: 'w2', at: 62, label: 'Audio is quiet', state: 'open' }];
   window.__player = createPlayer({ ...(opts?.realVideo ? { video: { duration: 80 } } : { media: window.__media }), chapters, warnings, labels });
@@ -62,14 +62,14 @@ test('player: the slider moves in half seconds, with a spoken value, when a real
   await p.wait(DRAWN);
   await p.run(mount);
   const first = await p.run(state);
-  assert.deepEqual([first.value, first.text, first.time], ['0', '0:00, Step 1', '0:00 / 1:20']);
+  assert.deepEqual([first.value, first.text, first.time], ['0', '0:00 of 1:20, Step 1', '0:00 / 1:20']);
   assert.deepEqual(await p.evalJs('["min","max","step"].map((a) => document.querySelector(".pp-player__range").getAttribute(a))'), ['0', '80', '0.5']);
   await p.evalJs('document.querySelector(".pp-player__range").focus()');
   await p.press('ArrowRight');
   assert.equal((await p.run(state)).value, '0.5', 'one press = half a second');
   await p.press('End');
   const end = await p.run(state);
-  assert.deepEqual([end.value, end.text], ['80', '1:20, Step 3']);
+  assert.deepEqual([end.value, end.text], ['80', '1:20 of 1:20, Step 3']);
   await p.press('Home');
   assert.equal((await p.run(state)).value, '0');
 });
@@ -83,7 +83,7 @@ test('player: seek by a check sets the slider to 31 s and it is still Step 2 (th
   await p.click(warning.x, warning.y);
   await p.wait('document.querySelector(".pp-player__range").value === "31"');
   const s = await p.run(state);
-  assert.deepEqual([s.text, s.time, s.current], ['0:31, Step 2', '0:31 / 1:20', [null, 'true', null]]);
+  assert.deepEqual([s.text, s.time, s.current], ['0:31 of 1:20, Step 2', '0:31 / 1:20', [null, 'true', null]]);
 });
 
 test('player: Space plays and pauses from the slider; on the Play button it is that button\'s own click (one toggle)', { skip, timeout: 120_000 }, async () => {

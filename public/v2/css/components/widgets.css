@@ -59,6 +59,7 @@ html:has(dialog.pp-dialog[open]) { overflow: hidden; }
 }
 .pp-dialog__x:hover { background: var(--pp-surface-sunken); }
 .pp-dialog__body { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: var(--pp-space-2) var(--pp-space-5) var(--pp-space-4); line-height: 1.5rem; }
+.pp-dialog__body:focus-visible { outline-offset: calc(-1 * var(--pp-focus-width)); } /* a scrolling body that takes focus: the ring inside, so overflow does not clip it */
 .pp-dialog__foot {
   flex: none;
   display: flex;
