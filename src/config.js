@@ -26,7 +26,8 @@ export const paths = Object.freeze({
   models: process.env.ASM_MODELS_DIR ? path.resolve(process.env.ASM_MODELS_DIR) : path.join(DATA_DIR, 'models'),
   pidFile: path.join(DATA_DIR, 'app.pid'),
   restoreMarker: path.join(DATA_DIR, 'restore-pending.json'),
-  public: path.join(ROOT, 'public'),
+  // R4-V2 F1: ASM_PUBLIC_DIR lets a test start the server on a small copy of public/ (default unchanged).
+  public: process.env.ASM_PUBLIC_DIR ? path.resolve(process.env.ASM_PUBLIC_DIR) : path.join(ROOT, 'public'),
   config: path.join(ROOT, 'config'),
   fonts: path.join(ROOT, 'assets', 'fonts'),
 });

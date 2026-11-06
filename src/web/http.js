@@ -140,8 +140,10 @@ export function streamToFile(req, file, limit) {
 }
 
 // R4-V2 F1: gzip + weak ETag for the static code under public/. The caller opts in with { compress: true }; data/, media,
-// the HTML shell and API answers never do. Only these text types are touched: fonts, images, audio and video are not.
+// the HTML shell and API answers never do. Text types get gzip + ETag; fonts and images that are already compressed get the
+// ETag (and 304) only, so a page load does not download them again; audio, video and everything else are not touched.
 const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.txt', '.map']);
+const TAG_ONLY = new Set(['.woff2', '.woff', '.png', '.jpg', '.jpeg', '.webp', '.ico']);
 const GZIP_LEVEL = 6;
 
 const MAX_ACCEPT_ENCODING = 1024; // a real browser sends about 30 characters; a longer value is not worth parsing
@@ -201,9 +203,9 @@ const gzipCache = createGzipCache();
  * Answer a public/ text file that revalidates: 304 on a matching tag, else the gzip copy when the browser takes it.
  * Returns true when it answered; otherwise the extra headers (ETag, Vary) for the ordinary plain 200.
  */
-function revalidate(req, res, { real, stat, type, log, name }) {
-  const wantGzip = acceptsGzip(req.headers['accept-encoding']) && gzipCache.fits(stat);
-  const vary = { Vary: 'Accept-Encoding' };
+function revalidate(req, res, { real, stat, type, log, name, gzippable }) {
+  const wantGzip = gzippable && acceptsGzip(req.headers['accept-encoding']) && gzipCache.fits(stat);
+  const vary = gzippable ? { Vary: 'Accept-Encoding' } : {}; // only an answer that can differ by encoding varies
   const tag = weakEtag(stat, wantGzip);
   if (etagMatches(req.headers['if-none-match'], tag)) {
     res.writeHead(304, { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache', ETag: tag, ...vary });
@@ -249,8 +251,8 @@ export function serveFile(req, res, file, root, { compress = false, log = null }
   const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
   // R4-V2 F1: after the containment check above. Any Range header (even one this server cannot read) keeps today's answer.
   let tagHeaders = {};
-  if (compress && COMPRESSIBLE.has(ext) && req.headers.range === undefined) {
-    const revalidated = revalidate(req, res, { real: real(resolved), stat, type, log, name: path.relative(root, resolved) });
+  if (compress && (COMPRESSIBLE.has(ext) || TAG_ONLY.has(ext)) && req.headers.range === undefined) {
+    const revalidated = revalidate(req, res, { real: real(resolved), stat, type, log, name: path.relative(root, resolved), gzippable: COMPRESSIBLE.has(ext) });
     if (revalidated === true) return;
     tagHeaders = revalidated;
   }

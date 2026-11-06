@@ -1,7 +1,8 @@
 // R4-V2 F1 (P1 server half): the ui.version switch on the real server (child processes, each with its own data folder).
 // Needs the packages (zod) -> runs in the integration worktree. Also checks the shell and static wiring of src/server.js.
-// Three servers are started one after the other: (1) no second shell file, (2) a second shell that cannot be read,
-// (3) the second shell present (a stub unless the shell package's real file is there).
+// Three servers are started one after the other: (1) and (2) on a TEMP copy of public/ (env ASM_PUBLIC_DIR, read in
+// src/config.js) with no second shell file / one that cannot be read; (3) the real public/ (a stub shell is laid only if
+// the shell package's real file is not there).
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -34,17 +35,12 @@ const readText = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch
 const isLeftoverStub = (file) => readText(file)?.includes(STUB_MARK) === true;
 let laidDir = false;
 let laidFile = false;
-let laidBlocker = false;
 
 // The cleanup is synchronous, deletes only what this test laid and only while it still has the stub's exact content
 // (so a real file the shell package writes meanwhile is never removed), and also runs when the process exits.
 function removeStub() {
   if (laidFile && readText(v2File) === stub) fs.rmSync(v2File, { force: true });
   laidFile = false;
-  if (laidBlocker) {
-    try { fs.rmdirSync(v2File); } catch { /* not ours any more, or not empty */ }
-    laidBlocker = false;
-  }
   if (laidDir) {
     try { fs.rmdirSync(v2Dir); } catch { /* the shell package put files there: leave them */ }
     laidDir = false;
@@ -52,11 +48,6 @@ function removeStub() {
 }
 process.on('exit', removeStub);
 
-/** Make sure no second shell file exists (a leftover stub of an earlier killed run goes). Returns false if a real one is there. */
-function clearStub() {
-  if (isLeftoverStub(v2File)) fs.rmSync(v2File, { force: true });
-  return !fs.existsSync(v2File);
-}
 function layStub() {
   if (isLeftoverStub(v2File)) {
     fs.writeFileSync(v2File, stub); // replace the leftover of a killed run with this run's own, and own it
@@ -73,7 +64,7 @@ function layStub() {
 }
 
 // ---- a server in a child process ----
-async function bootServer() {
+async function bootServer({ publicDir } = {}) {
   const port = nextPort;
   nextPort += 2;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-ui-switch-'));
@@ -96,7 +87,7 @@ async function bootServer() {
   s.putSettings = (patch, token = s.csrf) => call({ method: 'PUT', path: '/api/settings', headers: { Cookie: s.cookie, 'X-CSRF-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
   s.child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], {
     cwd: root,
-    env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir, ASM_NO_WORKER: '1', ASM_PHONE_HOST: PHONE_HOST, ASM_TAILSCALE_EXE: path.join(dataDir, 'no-tailscale.exe') },
+    env: { ...process.env, ...(publicDir ? { ASM_PUBLIC_DIR: publicDir } : {}), ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir, ASM_NO_WORKER: '1', ASM_PHONE_HOST: PHONE_HOST, ASM_TAILSCALE_EXE: path.join(dataDir, 'no-tailscale.exe') },
     stdio: 'ignore',
   });
   try {
@@ -138,19 +129,32 @@ async function stopServer(s) {
   }
 }
 
-// ---- 1 and 2: no usable second shell ----
-function noSecondShell(title, { prepare, undo }) {
-  // decided without changing anything: skipped once the shell package's real file is in place
-  const free = !fs.existsSync(v2File) || isLeftoverStub(v2File);
-  describe(title, { skip: free ? false : 'a real public/v2/index.html is there (the shell package landed)' }, () => {
+// ---- 1 and 2: no usable second shell. The server runs on a small TEMP copy of public/ (ASM_PUBLIC_DIR, read in src/config.js), so
+// these suites run whatever is in the real public/v2/ - also now that the shell package's real file exists. ----
+function noSecondShell(title, { makeV2 }) {
+  describe(title, () => {
     let s;
+    let publicDir;
     before(async () => {
-      assert.ok(prepare(), 'could not prepare the folder');
-      s = await bootServer();
+      publicDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-public-copy-'));
+      fs.copyFileSync(path.join(root, 'public', 'index.html'), path.join(publicDir, 'index.html')); // the first shell, the only file the app reads at start
+      makeV2(publicDir);
+      s = await bootServer({ publicDir });
     });
     after(async () => {
-      if (s) await stopServer(s);
-      undo();
+      try {
+        if (s) await stopServer(s);
+      } finally {
+        fs.rmSync(publicDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      }
+    });
+
+    it('the app starts and serves the first interface', async () => {
+      const res = await s.laptop('/');
+      assert.equal(res.status, 200);
+      assert.ok(isV1(res.text));
+      assert.ok(tokenOf(res.text), 'with its CSRF token');
+      assert.equal((await s.laptop('/api/health')).status, 200);
     });
 
     it('GET /?ui=2 is ignored: the first interface, no Set-Cookie', async () => {
@@ -185,23 +189,10 @@ function noSecondShell(title, { prepare, undo }) {
   });
 }
 
-noSecondShell('without a second shell file', {
-  prepare: () => clearStub(),
-  undo: () => {},
-});
+noSecondShell('without a second shell file', { makeV2: () => {} });
 
 noSecondShell('a second shell that cannot be read (index.html is a folder): the app still starts', {
-  prepare: () => {
-    if (!clearStub()) return false;
-    if (!fs.existsSync(v2Dir)) {
-      fs.mkdirSync(v2Dir);
-      laidDir = true;
-    }
-    fs.mkdirSync(v2File);
-    laidBlocker = true;
-    return true;
-  },
-  undo: () => removeStub(),
+  makeV2: (publicDir) => fs.mkdirSync(path.join(publicDir, 'v2', 'index.html'), { recursive: true }),
 });
 
 // ---- 3: the second shell is there ----
