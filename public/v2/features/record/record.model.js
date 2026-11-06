@@ -1,7 +1,6 @@
 // R4-V2 P6.5: the pure part of recording mode (no DOM): the lines of a video, the position, the film progress and the key map.
 // Position = { index, total } (frozen). index runs 0..total-1 over the lines; index === total is the done state ("That was the last line").
 
-export const FRAME_COUNT = 6;
 const TITLE_MAX = 200;
 
 const position = (index, total) => Object.freeze({ index, total });
@@ -21,16 +20,8 @@ export const next = (s) => (isDone(s) ? s : position(s.index + 1, s.total));
 /** The line before; from the done state it is the last line again; nothing before the first. */
 export const back = (s) => (s.index === 0 ? s : position(s.index - 1, s.total));
 
-/** The film: up to FRAME_COUNT frames, each covering an equal share of the lines: 'done' before the current line, 'now' on it, 'todo' after. */
-export function frames(s, count = FRAME_COUNT) {
-  const n = Math.min(count, s.total);
-  return Array.from({ length: n }, (_, i) => {
-    const from = Math.floor((i * s.total) / n);
-    const to = Math.floor(((i + 1) * s.total) / n);
-    if (to <= s.index) return 'done';
-    return from <= s.index ? 'now' : 'todo';
-  });
-}
+/** The film: ONE frame per line, so it always agrees with "Line N of M": 'done' before the current line, 'now' on it, 'todo' after. */
+export const frames = (s) => Array.from({ length: s.total }, (_, i) => (i < s.index ? 'done' : i === s.index ? 'now' : 'todo'));
 
 const TYPING = 'input, textarea, select, [contenteditable]';
 const NATIVE_SPACE = 'button, a[href], summary';

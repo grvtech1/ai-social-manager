@@ -101,7 +101,7 @@ const LINE = 'document.querySelector(".pp-rec__line")?.textContent ?? ""';
 const COUNT = 'document.querySelector(".pp-rec__count")?.textContent ?? ""';
 const PRIMARY = 'document.querySelectorAll("#view .btn-primary").length';
 
-test('desktop 1440: the first line is 44/56 type, the counter and the 6-frame film show, exactly one primary button, the bars are hidden', { skip }, async () => {
+test('desktop 1440: the first line is 44/56 type, the counter and the film (one frame per line) show, exactly one primary button, the bars are hidden', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ width: 1440 });
   assert.match(await evalJs(LINE), /^Claude ko kya yaad hai/);

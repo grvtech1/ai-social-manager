@@ -1,5 +1,5 @@
 // R4-V2 P6.5: recording mode (#/record/<id>), dependency-free (fake DOM, no browser). One line at a time, big text, ONE primary button.
-// - the model: lines from a video's script, the line counter, the 6-frame film progress, the key map (Space next, Left back, Esc leave);
+// - the model: lines from a video's script, the line counter, the film progress (one frame per line), the key map (Space next, Left back, Esc leave);
 // - the route: it paints the first line, Space/Left/Esc do what they say, "Add the takes" at the end, typing and modifier keys are left alone,
 //   a bad address / failed load / empty script are plain sentences, cleanup removes the key listener and lets the screen sleep again.
 import test from 'node:test';
@@ -56,15 +56,32 @@ test('the position moves one line at a time, stays inside the script, and never 
   assert.ok(Object.isFrozen(s1));
 });
 
-test('the film shows up to 6 frames: done before, now on the current line, todo after; all done at the end', () => {
+test('the film has ONE frame per line: done before, now on the current line, todo after; all done at the end', () => {
   assert.deepEqual(M.frames(M.start(6)), ['now', 'todo', 'todo', 'todo', 'todo', 'todo']);
   assert.deepEqual(M.frames({ index: 2, total: 6 }), ['done', 'done', 'now', 'todo', 'todo', 'todo']);
-  assert.deepEqual(M.frames({ index: 6, total: 6 }), ['done', 'done', 'done', 'done', 'done', 'done']);
-  assert.deepEqual(M.frames({ index: 3, total: 12 }), ['done', 'now', 'todo', 'todo', 'todo', 'todo'], '12 lines: two lines per frame');
-  assert.deepEqual(M.frames({ index: 6, total: 7 }), ['done', 'done', 'done', 'done', 'done', 'now'], '7 lines: the last frame holds two');
-  assert.deepEqual(M.frames({ index: 1, total: 3 }), ['done', 'now', 'todo'], 'fewer lines than frames: one frame per line');
+  assert.deepEqual(M.frames({ index: 6, total: 6 }), Array(6).fill('done'));
+  assert.deepEqual(M.frames({ index: 1, total: 3 }), ['done', 'now', 'todo'], '3 lines: 3 frames');
   assert.deepEqual(M.frames({ index: 0, total: 0 }), []);
-  assert.equal(M.FRAME_COUNT, 6);
+  assert.equal(M.frames({ index: 0, total: 7 }).length, 7, '7 lines: 7 frames, as "Line 1 of 7" says');
+  assert.deepEqual(M.frames({ index: 6, total: 7 }), ['done', 'done', 'done', 'done', 'done', 'done', 'now']);
+  const twelve = M.frames({ index: 3, total: 12 });
+  assert.equal(twelve.length, 12, '12 lines: 12 frames');
+  assert.deepEqual(twelve.slice(0, 5), ['done', 'done', 'done', 'now', 'todo']);
+  assert.equal(M.FRAME_COUNT, undefined, 'there is no cap that could make the film disagree with the counter');
+});
+
+test('the page draws as many film frames as the counter has lines (3, 7 and 12 lines), on every step and at the end', async () => {
+  for (const n of [3, 7, 12]) {
+    const r = rig({ lines: Array.from({ length: n }, (_, i) => `Text ${i + 1}`) });
+    await r.render();
+    for (let i = 0; i < n; i++) {
+      assert.match(r.pageEl.markup, new RegExp(`Line ${i + 1} of ${n}`));
+      assert.equal((r.pageEl.markup.match(/class="pp-rec__frame /g) ?? []).length, n, `${n} lines, step ${i + 1}`);
+      assert.equal((r.pageEl.markup.match(/is-now/g) ?? []).length, 1);
+      r.key(' ');
+    }
+    assert.equal((r.pageEl.markup.match(/class="pp-rec__frame is-done"/g) ?? []).length, n, `${n} lines: at the end every frame is done`);
+  }
 });
 
 test('the key map: Space next, Left back, Esc leave; modifiers, repeats, typing and a focused button are left alone', () => {

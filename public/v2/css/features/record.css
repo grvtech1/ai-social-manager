@@ -1,5 +1,5 @@
 /* R4-V2 P6.5: recording mode (layer features). Tokens only: no colour, no px spacing, no look name. One line in big type (44/56 on a laptop),
-   a line counter, a 6-frame film and ONE primary button. The bars are hidden by layout.css on :root[data-route="record"], so this page is the screen.
+   a line counter, a film with one frame per line and ONE primary button. The bars are hidden by layout.css on :root[data-route="record"], so this page is the screen.
    Own class names are pp-rec*; every rule sits under [data-kind="v2"]. The film never carries meaning by colour alone: a done frame is filled,
    the current one is taller with a strong edge, a coming one is an empty outline, and the counter says the same in words. */
 [data-kind="v2"] .pp-rec { display: grid; align-content: start; gap: var(--pp-space-5); box-sizing: border-box; min-height: 100dvh; max-width: 60rem; margin-inline: auto; padding: var(--pp-page-pad); }
@@ -21,6 +21,7 @@
 
 @media (max-width: 47.99rem) {
   [data-kind="v2"] .pp-rec { gap: var(--pp-space-4); }
+  [data-kind="v2"] .pp-rec__film { gap: var(--pp-space-0-5); } /* one frame per line: a long script still fits in a row */
   [data-kind="v2"] .pp-rec__line { font-size: 2rem; line-height: 2.5rem; }
   [data-kind="v2"] .pp-rec__hint { display: none; }
 }
