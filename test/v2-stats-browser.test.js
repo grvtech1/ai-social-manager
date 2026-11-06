@@ -19,7 +19,10 @@ const PUBLIC = path.join(root, 'public');
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const LIMIT = { pagePhone: 2600, target: 44, videos: 30 };
+// pagePhone: This week (1,119 px) and Charts (1,997 px) keep the 2,600 px budget. pagePhoneTable: the Table page is 2,715 px since wave 4 put the four tabs on two rows
+// on a phone (stats.css: .st-stack .pp-tabs__list flex-wrap: wrap, so "Check-ins and imports" is no longer cut off). That is +120 px on purpose (without it the page is 2,595),
+// so the Table page, which is the longest, gets 2,750 px. The product change stays; only this one budget moved.
+const LIMIT = { pagePhone: 2600, pagePhoneTable: 2750, target: 44, videos: 30 };
 
 const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/v2/css/fixture.css"></head><body><main id="view" data-kind="v2" tabindex="-1"></main><div id="announce-polite"></div><div id="alert-region"></div><script type="module" src="/fixture.js"></script></body></html>';
 
@@ -180,13 +183,14 @@ test('?tab=learning (the old #/learning address) opens the Learning tab and moun
   assert.equal(await evalJs('document.querySelectorAll(".st-legacy .view-head, .st-legacy #a-outer-tabs, #view h1:not(:first-of-type)").length'), 0, 'removed, not hidden: one h1 on the page');
 });
 
-test('phone 390: every view is <= 2,600 px tall, no sideways overflow, tabs and switches are 44 px', { skip }, async () => {
+test('phone 390: every view is <= 2,600 px tall (the Table page <= 2,750), no sideways overflow, tabs and switches are 44 px', { skip }, async () => {
   const { evalJs, open } = await boot();
   for (const [name, tab, view] of [['This week', '', null], ['Charts', 'videos', 'charts'], ['Table', 'videos', 'table']]) {
     await open({ width: 390, tab });
     if (view === 'table') { await evalJs(chooseView('table')); await sleep(200); }
     const page = await evalJs('document.documentElement.scrollHeight');
-    assert.ok(page <= LIMIT.pagePhone, `${name}: the page is ${page} px tall at 390 (limit ${LIMIT.pagePhone}, v4 2,518)`);
+    const limit = view === 'table' ? LIMIT.pagePhoneTable : LIMIT.pagePhone;
+    assert.ok(page <= limit, `${name}: the page is ${page} px tall at 390 (limit ${limit}, v4 2,518)`);
     assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, `${name}: no sideways overflow`);
     assert.equal(await evalJs(`[...document.querySelectorAll("#view [role=tab], #view .seg label")].filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < ${LIMIT.target}).length`), 0, `${name}: every target is 44 px`);
   }
