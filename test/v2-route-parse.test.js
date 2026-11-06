@@ -1,6 +1,6 @@
 // R4-V2 F2: the v2 router, without a browser and without packages (plan X13: v2 pure-logic modules import no DOM and no lib.js).
 //  - route-parse.js : '#/name/rest?qs' parsing
-//  - routes.js      : every row of plan section 2.4 (v1 hash -> v2 hash) and the legacy view each v2 route runs until it is rebuilt
+//  - routes.js      : every row of plan section 2.4 (v1 hash -> v2 hash), the v2 page each rebuilt route loads, and the legacy view the others still run
 //  - router.js      : the legacy adapter core, driven here with a fake page (destroy on leave, stale renders dropped, focus rules)
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v2-route-parse.test.js
 import test from 'node:test';
@@ -59,7 +59,6 @@ const REDIRECTS = [
   ['#/operations', '#/settings/system'],
   ['#/setup', '#/settings'],
   ['#/nonsense', '#/today'],
-  ['#/record/abc', '#/today'], // recording mode is P6.5; until it has a row the link falls back to Today
 ];
 
 test('plan 2.4: each v1 hash redirects to its v2 hash', () => {
@@ -86,7 +85,7 @@ test('plan 2.4: #/setup?tab=<x> reaches one of the 6 sections for all 13 old tab
   assert.deepEqual(resolveHash('#/setup?tab=nonsense'), { type: 'redirect', hash: '#/settings' });
 });
 
-test('R4-V2 F2 fix: the links the server builds (src/ops/health.js) keep every query key the legacy Settings page reads', () => {
+test('R4-V2 F2 fix: the links the server builds (src/ops/health.js) reach the right Settings section and keep every other query key', () => {
   assert.deepEqual(resolveHash('#/setup?tab=production&section=voice'), { type: 'redirect', hash: '#/settings/voice?section=voice' });
   assert.deepEqual(resolveHash('#/setup?section=voice'), { type: 'redirect', hash: '#/settings?section=voice' });
   const healthSrc = fs.readFileSync(path.join(PUBLIC, '..', 'src', 'ops', 'health.js'), 'utf8');
@@ -97,9 +96,14 @@ test('R4-V2 F2 fix: the links the server builds (src/ops/health.js) keep every q
     let r = resolveHash(link);
     if (r.type === 'redirect') r = resolveHash(r.hash);
     assert.equal(r.type, 'route', link);
-    assert.equal(r.view, 'setup', `${link} still opens the legacy Settings page`);
-    if (want.params.tab) assert.equal(r.params.tab, want.params.tab, `${link}: the tab survives`);
-    for (const [k, v] of Object.entries(want.params)) assert.equal(r.params[k], v, `${link}: ${k} survives`);
+    // Wave 2: the Settings page is v2's own. The section is in the address (rest[0]); a tab that is not the section's first one rides in ?tab=.
+    assert.deepEqual([r.key, r.kind], ['settings', 'v2'], `${link} opens the v2 Settings page`);
+    const target = want.params.tab ? parseHash(SETTINGS_TABS[want.params.tab]) : null;
+    if (target) {
+      assert.deepEqual(r.rest, target.rest, `${link}: the section survives`);
+      assert.equal(r.params.tab, target.params.tab, `${link}: a tab that is not the first of its section survives`);
+    }
+    for (const [k, v] of Object.entries(want.params)) if (k !== 'tab') assert.equal(r.params[k], v, `${link}: ${k} survives`);
   }
 });
 
@@ -112,43 +116,45 @@ test('a fragment that is not a route is ignored, not sent to Today', () => {
   assert.deepEqual(resolveHash('#view'), { type: 'ignore' });
 });
 
-// ── the legacy view each v2 route runs until it is rebuilt ────────────────────
+// ── what each route runs: a v2 page, or the legacy view it still uses ────────
 
-const LEGACY = [
-  // [v2 hash, key, nav, view, rest, params]
-  ['#/today', 'today', 'today', 'home', [], {}],
-  ['#/videos', 'videos', 'videos', 'studio', [], {}],
-  ['#/videos/abc', 'videos', 'videos', 'studio', ['abc'], {}],
-  ['#/videos/abc?tab=checks', 'videos', 'videos', 'studio', ['abc'], { tab: 'checks' }],
-  ['#/videos/abc/edit?step=cut', 'edit', 'videos', 'editor', ['abc'], { step: 'cut' }],
-  ['#/videos?view=schedule', 'videos', 'videos', 'studio', [], {}], // R4-V2 F2 fix: nothing links here any more (Calendar has its own page), so the list just ignores it
-  ['#/calendar', 'calendar', 'calendar', 'setup', [], { tab: 'calendar' }], // v6: a page of its own; shows the v1 calendar until it is built
-  ['#/automations', 'automations', 'automations', 'setup', [], { tab: 'operations' }], // v6: the system pill opens it; v1's System tab stands in
-  ['#/media', 'media', 'videos', 'studio', [], {}], // v6: Media library is a sub-tab of Videos; the Videos tab stays current
-  ['#/ideas', 'ideas', 'ideas', 'research', [], {}],
-  ['#/inbox', 'inbox', 'inbox', 'setup', [], { tab: 'comment-dm' }],
-  ['#/stats', 'stats', 'stats', 'analytics', [], {}],
-  ['#/stats?tab=learning', 'stats', 'stats', 'analytics', [], { tab: 'learning' }],
-  ['#/posts', 'posts', 'posts', 'posts', [], {}],
-  ['#/posts/p1', 'posts', 'posts', 'posts', ['p1'], {}],
-  ['#/settings', 'settings', 'settings', 'setup', [], {}],
-  ['#/settings/accounts', 'settings', 'settings', 'setup', [], { tab: 'connections' }],
-  ['#/settings/brand', 'settings', 'settings', 'setup', [], { tab: 'creator' }],
-  ['#/settings/voice', 'settings', 'settings', 'setup', [], { tab: 'production' }],
-  ['#/settings/ai', 'settings', 'settings', 'setup', [], { tab: 'ai' }],
-  ['#/settings/rules', 'settings', 'settings', 'setup', [], { tab: 'publishing' }],
-  ['#/settings/system', 'settings', 'settings', 'setup', [], { tab: 'operations' }],
-  ['#/settings/rules?tab=comment-dm', 'settings', 'settings', 'setup', [], { tab: 'comment-dm' }],
-  ['#/settings/accounts?tab=comment-dm', 'settings', 'settings', 'setup', [], { tab: 'connections' }], // a tab of another section is not honoured
-  ['#/settings/system?tab=advanced', 'settings', 'settings', 'setup', [], { tab: 'advanced' }],
-  ['#/settings/voice?section=voice', 'settings', 'settings', 'setup', [], { section: 'voice', tab: 'production' }], // R4-V2 F2 fix: other query keys reach the legacy page
+// Wave 2: Today, Videos, Ideas, Inbox, Stats, Image posts and Settings are v2 pages. The video editor, Calendar, Automations and Media
+// library are still v1 views inside the v2 frame. A v2 row hands its page the parts of the v2 address untouched: (rest, params).
+const ROUTE_TABLE = [
+  // [hash, key, nav, kind, view (legacy only), rest, params]
+  ['#/today', 'today', 'today', 'v2', null, [], {}],
+  ['#/videos', 'videos', 'videos', 'v2', null, [], {}],
+  ['#/videos/abc', 'videos', 'videos', 'v2', null, ['abc'], {}],
+  ['#/videos/abc?tab=checks', 'videos', 'videos', 'v2', null, ['abc'], { tab: 'checks' }],
+  ['#/videos?view=schedule', 'videos', 'videos', 'v2', null, [], { view: 'schedule' }], // the Videos page has a schedule view of its own
+  ['#/videos/abc/edit?step=cut', 'edit', 'videos', 'legacy', 'editor', ['abc'], { step: 'cut' }], // the editor stays v1 until E1
+  ['#/calendar', 'calendar', 'calendar', 'v2', null, [], {}],
+  ['#/automations', 'automations', 'automations', 'v2', null, [], {}],
+  ['#/media', 'media', 'videos', 'legacy', 'studio', [], {}], // v6: Media library is a sub-tab of Videos; the Videos tab stays current
+  ['#/ideas', 'ideas', 'ideas', 'v2', null, [], {}],
+  ['#/inbox', 'inbox', 'inbox', 'v2', null, [], {}],
+  ['#/stats', 'stats', 'stats', 'v2', null, [], {}],
+  ['#/stats?tab=learning', 'stats', 'stats', 'v2', null, [], { tab: 'learning' }],
+  ['#/posts', 'posts', 'posts', 'v2', null, [], {}],
+  ['#/posts/p1', 'posts', 'posts', 'v2', null, ['p1'], {}],
+  ['#/settings', 'settings', 'settings', 'v2', null, [], {}],
+  ['#/settings/accounts', 'settings', 'settings', 'v2', null, ['accounts'], {}],
+  ['#/settings/brand', 'settings', 'settings', 'v2', null, ['brand'], {}],
+  ['#/settings/voice', 'settings', 'settings', 'v2', null, ['voice'], {}],
+  ['#/settings/ai', 'settings', 'settings', 'v2', null, ['ai'], {}],
+  ['#/settings/rules', 'settings', 'settings', 'v2', null, ['rules'], {}],
+  ['#/settings/system', 'settings', 'settings', 'v2', null, ['system'], {}],
+  ['#/settings/rules?tab=comment-dm', 'settings', 'settings', 'v2', null, ['rules'], { tab: 'comment-dm' }],
+  ['#/settings/system?tab=advanced', 'settings', 'settings', 'v2', null, ['system'], { tab: 'advanced' }],
+  ['#/settings/voice?section=voice', 'settings', 'settings', 'v2', null, ['voice'], { section: 'voice' }], // R4-V2 F2 fix: other query keys reach the page
 ];
 
-test('each v2 route runs the legacy view the table names, with the arguments v1 gave it', () => {
-  for (const [hash, key, nav, view, rest, params] of LEGACY) {
+test('each route runs what the table names (a v2 page or a legacy view), with the arguments of its address', () => {
+  for (const [hash, key, nav, kind, view, rest, params] of ROUTE_TABLE) {
     const r = resolveHash(hash);
     assert.equal(r.type, 'route', hash);
-    assert.deepEqual({ key: r.key, nav: r.nav, kind: r.kind, view: r.view, rest: r.rest, params: r.params }, { key, nav, kind: 'legacy', view, rest, params }, hash);
+    assert.deepEqual({ key: r.key, nav: r.nav, kind: r.kind, view: r.view ?? null, rest: r.rest, params: r.params }, { key, nav, kind, view, rest, params }, hash);
+    assert.equal(typeof r.load, kind === 'v2' ? 'function' : 'undefined', `${hash}: a v2 row loads a module, a legacy row names a view`);
   }
 });
 
@@ -156,7 +162,23 @@ test('an unknown Settings section falls back to #/settings', () => {
   assert.deepEqual(resolveHash('#/settings/bogus'), { type: 'redirect', hash: '#/settings' });
 });
 
-test('all 12 v1 routes resolve to a legacy view that exists (12 of 12), and #/learning too', () => {
+test('wave 2: the v2 rows are exactly Today, Videos, Ideas, Inbox, Stats, Posts and Settings; the editor and Media stay legacy', () => {
+  assert.deepEqual(ROUTES.filter((r) => r.kind === 'v2').map((r) => r.key).sort(), ['automations', 'calendar', 'ideas', 'ideas-tools', 'inbox', 'inbox-tools', 'posts', 'posts-tools', 'record', 'settings', 'stats', 'today', 'videos']);
+  assert.deepEqual(ROUTES.filter((r) => r.kind === 'legacy').map((r) => r.key).sort(), ['edit', 'media']);
+});
+
+test('every v2 row loads features/<key>/<key>.route.js, which exists and exports render(); a ROUTE_ROW in it names the same key and nav (read as text: the pages import the DOM)', () => {
+  for (const row of ROUTES.filter((r) => r.kind === 'v2' && !r.key.endsWith('-tools'))) {
+    const file = /import\('\.\.\/features\/([\w-]+\/[\w.-]+\.js)'\)/.exec(String(row.load))?.[1];
+    assert.equal(file, `${row.key}/${row.key}.route.js`, `${row.key}: load() is a literal import of its own route file`);
+    const src = fs.readFileSync(path.join(PUBLIC, 'v2', 'features', file), 'utf8');
+    assert.match(src, /export (async )?function render\(/, `${file} exports render`);
+    const own = /ROUTE_ROW = Object\.freeze\(\{ key: '(\w+)', nav: '(\w+)'/.exec(src);
+    if (own) assert.deepEqual([own[1], own[2]], [row.key, row.nav], `${file}: its own ROUTE_ROW names the same key and nav`);
+  }
+});
+
+test('all 12 v1 routes resolve to a page that exists (12 of 12), and #/learning too', () => {
   const appSrc = fs.readFileSync(path.join(PUBLIC, 'js/app.js'), 'utf8');
   const views = appSrc.match(/const VIEWS = \[([^\]]+)\]/)[1].match(/'[^']+'/g).map((s) => s.slice(1, -1));
   assert.equal(views.length, 12, 'v1 has 12 routable views');
@@ -165,7 +187,8 @@ test('all 12 v1 routes resolve to a legacy view that exists (12 of 12), and #/le
     let r = resolveHash(sample[v] ?? `#/${v}`);
     if (r.type === 'redirect') r = resolveHash(r.hash);
     assert.equal(r.type, 'route', v);
-    assert.ok(fs.existsSync(path.join(PUBLIC, 'js/views', `${r.view}.js`)), `#/${v} -> legacy view ${r.view}.js`);
+    if (r.kind === 'legacy') assert.ok(fs.existsSync(path.join(PUBLIC, 'js/views', `${r.view}.js`)), `#/${v} -> legacy view ${r.view}.js`);
+    else assert.equal(typeof r.load, 'function', `#/${v} -> the v2 page ${r.key}`);
   }
 });
 
@@ -273,7 +296,17 @@ function fakePage() {
   return el;
 }
 
-function harness({ views = {}, resolve } = {}) {
+// Wave 2 moved seven pages to v2. These tests are about the legacy adapter of the router, so by default they resolve an address the way
+// the table did before: a v2 row is turned back into the v1 view it replaced (a test that wants a v2 row passes its own `resolve`).
+const V1_VIEW = Object.freeze({ today: 'home', videos: 'studio', ideas: 'research', inbox: 'setup', stats: 'analytics', posts: 'posts', settings: 'setup' });
+function legacyResolve(hash) {
+  const r = resolveHash(hash);
+  if (r.type !== 'route' || r.kind !== 'v2') return r;
+  const { load, ...rest } = r;
+  return { ...rest, kind: 'legacy', view: V1_VIEW[r.key] };
+}
+
+function harness({ views = {}, resolve = legacyResolve } = {}) {
   const viewEl = fakePage();
   const state = { hash: '', replaced: [], loaded: [], routes: [], scrolled: 0, focusCalls: [], pages: [] };
   const router = createRouter({
@@ -285,7 +318,7 @@ function harness({ views = {}, resolve } = {}) {
     onRoute: (r) => state.routes.push(r.key),
     focus: (el, r) => { state.focusCalls.push(r.kind); el.focus(); },
     scrollTop: () => { state.scrolled += 1; },
-    ...(resolve ? { resolve } : {}),
+    resolve,
   });
   const go = async (hash) => { state.hash = hash; await router.route(); };
   return { viewEl, state, go, router };

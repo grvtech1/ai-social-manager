@@ -70,6 +70,8 @@ test('system pill: a word, a link to Automations, one visible per width', { skip
   assert.match(await page.evalJs('document.querySelector(".tabbar [data-sys]").textContent'), /Running|Paused|Stopped/);
   assert.equal(await page.evalJs('document.querySelector(".tabbar [data-sys]").getAttribute("href")'), '#/automations');
   await page.open('#/today', { width: 390 });
+  // the pill is drawn once the status answers (as above for 1440): wait for it, then count, so two at once would still fail
+  await page.wait(`${shown('[data-sys]')}.length > 0`);
   assert.equal(await page.evalJs(`${shown('[data-sys]')}.length`), 1);
 });
 
@@ -153,7 +155,8 @@ test('command bar: the Close button and a click outside both close it', { skip: 
   await page.wait('!document.querySelector("dialog.pp-cmd[open]")');
   await page.evalJs('document.querySelector(".tabbar .searchbtn").click()');
   await page.wait('Boolean(document.querySelector("dialog.pp-cmd[open]"))');
-  await page.evalJs('document.querySelector("dialog.pp-cmd").dispatchEvent(new MouseEvent("click", { bubbles: true }))');
+  // [open]: the first dialog's node is removed on its close event, which can still be pending when the second one opens, and the click must reach the open one
+  await page.evalJs('document.querySelector("dialog.pp-cmd[open]").dispatchEvent(new MouseEvent("click", { bubbles: true }))');
   await page.wait('!document.querySelector("dialog.pp-cmd[open]")');
 });
 

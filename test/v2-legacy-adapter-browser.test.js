@@ -95,30 +95,32 @@ function boot() {
 test.after(async () => { if (booting) await (await booting).close(); });
 
 const ID = '<id>';
-// [v1 hash, the v2 hash it ends at, route key, page title]: the 12 v1 views, #/studio/<id> and #/learning
+// [v1 hash, the v2 hash it ends at, route key, page title, kind]: the 12 v1 views, #/studio/<id> and #/learning.
+// Wave 2: kind is 'v2' for the pages that were rebuilt (Today, Videos, Ideas, Inbox, Stats, Image posts, Settings, Calendar, Automations); the editor and the Media library stay 'legacy'.
 const ROUTES = [
-  ['#/home', '#/today', 'today', 'Today'],
-  ['#/overview', '#/today', 'today', 'Today'],
-  ['#/studio', '#/videos', 'videos', 'Videos'],
-  [`#/studio/${ID}`, `#/videos/${ID}`, 'videos', 'Videos'],
-  [`#/editor/${ID}`, `#/videos/${ID}/edit`, 'edit', 'Edit video'],
-  ['#/posts', '#/posts', 'posts', 'Image posts'],
-  ['#/calendar', '#/calendar', 'calendar', 'Calendar'],
-  ['#/research', '#/ideas', 'ideas', 'Ideas'],
-  ['#/publishing', '#/settings/accounts', 'settings', 'Settings'],
-  ['#/analytics', '#/stats', 'stats', 'Stats'],
-  ['#/learning', '#/stats?tab=learning', 'stats', 'Stats'],
-  ['#/community', '#/inbox', 'inbox', 'Inbox'],
-  ['#/operations', '#/settings/system', 'settings', 'Settings'],
-  ['#/setup', '#/settings', 'settings', 'Settings'],
-  ['#/setup?tab=production&section=voice', '#/settings/voice?section=voice', 'settings', 'Settings'], // the link src/ops/health.js builds
-  ['#/setup?tab=advanced', '#/settings/system?tab=advanced', 'settings', 'Settings'],
+  ['#/home', '#/today', 'today', 'Today', 'v2'],
+  ['#/overview', '#/today', 'today', 'Today', 'v2'],
+  ['#/studio', '#/videos', 'videos', 'Videos', 'v2'],
+  [`#/studio/${ID}`, `#/videos/${ID}`, 'videos', 'Videos', 'v2'],
+  [`#/editor/${ID}`, `#/videos/${ID}/edit`, 'edit', 'Edit video', 'legacy'],
+  ['#/posts', '#/posts', 'posts', 'Image posts', 'v2'],
+  ['#/calendar', '#/calendar', 'calendar', 'Calendar', 'v2'],
+  ['#/media', '#/media', 'media', 'Media library', 'legacy'],
+  ['#/research', '#/ideas', 'ideas', 'Ideas', 'v2'],
+  ['#/publishing', '#/settings/accounts', 'settings', 'Settings', 'v2'],
+  ['#/analytics', '#/stats', 'stats', 'Stats', 'v2'],
+  ['#/learning', '#/stats?tab=learning', 'stats', 'Stats', 'v2'],
+  ['#/community', '#/inbox', 'inbox', 'Inbox', 'v2'],
+  ['#/operations', '#/settings/system', 'settings', 'Settings', 'v2'],
+  ['#/setup', '#/settings', 'settings', 'Settings', 'v2'],
+  ['#/setup?tab=production&section=voice', '#/settings/voice?section=voice', 'settings', 'Settings', 'v2'], // the link src/ops/health.js builds
+  ['#/setup?tab=advanced', '#/settings/system?tab=advanced', 'settings', 'Settings', 'v2'],
 ];
 
 test('each of the 12 v1 routes (and #/learning) renders inside the v2 shell', { skip, timeout: 300_000 }, async () => {
   const page = await boot();
   const failures = [];
-  for (const [from, to, key, title] of ROUTES) {
+  for (const [from, to, key, title, kind] of ROUTES) {
     const v1 = from.replace(ID, page.item.id);
     const v2 = to.replace(ID, page.item.id);
     await page.open(v1);
@@ -128,10 +130,10 @@ test('each of the 12 v1 routes (and #/learning) renders inside the v2 shell', { 
       assert.equal(got.shell, true, 'the v2 shell is what answered');
       assert.equal(got.hash, v2, 'the old address was replaced by the new one');
       assert.equal(got.route, key);
-      assert.equal(got.kind, 'legacy');
+      assert.equal(got.kind, kind);
       assert.equal(got.title, `${title} · AI PopUp`);
       assert.equal(got.error, false, 'the router showed no load error');
-      assert.ok(got.text > 0, 'the legacy page drew something');
+      assert.ok(got.text > 0, 'the page drew something');
     } catch (err) {
       failures.push(`${from}: ${err.message.split('\n')[0]}`);
     }
@@ -147,20 +149,21 @@ test('leaving a page runs its destroy(); the router module loads in the browser'
     const { createRouter } = await import('/v2/core/router.js');
     const host = document.createElement('div');
     const log = [];
-    const views = { home: { render: () => ({ destroy: () => log.push('home destroyed') }) }, research: { render: () => { log.push('research drawn'); return null; } } };
-    const hash = { v: '#/today' };
+    // The editor and the Media library are the legacy routes left after wave 2 (view editor and view studio)
+    const views = { editor: { render: () => ({ destroy: () => log.push('editor destroyed') }) }, studio: { render: () => { log.push('studio drawn'); return null; } } };
+    const hash = { v: '#/videos/abc/edit' };
     const router = createRouter({ viewEl: host, getHash: () => hash.v, replaceHash() {}, loadLegacy: async (v) => views[v], focus() {}, scrollTop() {} });
     await router.route();
-    hash.v = '#/ideas';
+    hash.v = '#/media';
     await router.route();
     return log;
   })()`);
-  assert.deepEqual(result, ['home destroyed', 'research drawn'], 'the old page is closed before the next one is drawn');
+  assert.deepEqual(result, ['editor destroyed', 'studio drawn'], 'the old page is closed before the next one is drawn');
 });
 
 test('toast() and modal() of the v1 helpers work in the shell, and a legacy page has its polite toast region', { skip, timeout: 120_000 }, async () => {
   const page = await boot();
-  await page.open('#/research');
+  await page.open('#/media'); // a legacy route (Ideas and Calendar are v2 pages since wave 2)
   await page.wait(page.drawn);
   const got = await page.evalJs(`(async () => {
     const lib = await import('/js/lib.js');
@@ -199,11 +202,11 @@ test('route focus: nothing on first load; the view (a legacy page) after moving 
   await page.open('#/today');
   await page.wait(page.drawn);
   assert.equal(await page.evalJs('document.activeElement === document.body'), true, 'first load leaves focus where it is');
-  await page.evalJs(`location.hash = '#/ideas'`);
-  await page.wait(`location.hash === '#/ideas' && ${page.drawn} && document.activeElement === document.getElementById('view')`);
+  await page.evalJs(`location.hash = '#/media'`); // a legacy page: focus goes to the view itself (a v2 page puts it on its heading)
+  await page.wait(`location.hash === '#/media' && ${page.drawn} && document.activeElement === document.getElementById('view')`);
   assert.equal(await page.evalJs(`document.getElementById('announce-polite').textContent + document.getElementById('alert-region').textContent`), '', 'a route change announces nothing');
   await page.evalJs(`document.querySelector('.skip').click()`);
-  assert.equal(await page.evalJs(`location.hash + '|' + (document.activeElement === document.getElementById('view'))`), '#/ideas|true', 'the skip link moves focus and leaves the route alone');
+  assert.equal(await page.evalJs(`location.hash + '|' + (document.activeElement === document.getElementById('view'))`), '#/media|true', 'the skip link moves focus and leaves the route alone');
 });
 
 test('the tab bar, the gear and the system pill come from the table; on the phone More opens the sheet', { skip, timeout: 120_000 }, async () => {
