@@ -84,7 +84,7 @@ export const STRINGS = deepFreeze({
   // R4-V2 P4-B2: the Videos pages (list, one video, schedule). {n}, {stage}, {title} and the like are filled in by code.
   videos: {
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
-    strip: { one: 'Videos · {n} video in total', other: 'Videos · {n} videos in total' },
+    strip: { one: 'Videos · {n} video', other: 'Videos · {n} videos' },
     toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search by title', viewLabel: 'View', byStage: 'By stage', schedule: 'Schedule' },
     found: { one: '{n} video found', other: '{n} videos found' },
     noMatch: 'No video matches "{q}".', clearSearch: 'Clear search',

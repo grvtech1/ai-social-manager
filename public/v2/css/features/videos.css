@@ -34,7 +34,8 @@
 [data-kind="v2"] .vd-note { margin: 0; color: var(--pp-text-2); }
 [data-kind="v2"] .vd-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); grid-template-areas: "player status" "player tabs"; grid-template-rows: auto 1fr; gap: var(--pp-space-6) var(--pp-space-8); align-items: start; }
 [data-kind="v2"] .vd-grid > .vd-player { grid-area: player; display: grid; gap: var(--pp-space-3); min-width: 0; }
-[data-kind="v2"] .vd-grid > .statusbox { grid-area: status; grid-template-columns: minmax(0, 1fr); }
+[data-kind="v2"] .vd-grid > .vd-status { grid-area: status; min-width: 0; }
+[data-kind="v2"] .vd-status > .statusbox { grid-template-columns: minmax(0, 1fr); }
 [data-kind="v2"] .vd-grid > .vd-tabs { grid-area: tabs; min-width: 0; }
 [data-kind="v2"] .stage { position: relative; }
 [data-kind="v2"] .stage .poster { width: 100%; }

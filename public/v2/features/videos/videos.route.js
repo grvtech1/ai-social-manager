@@ -73,21 +73,27 @@ function createPage(pageEl, addr) {
 
   function drawStrip() {
     const strip = $('.page-head .strip');
-    if (strip) strip.textContent = plural(st.snap.snapshot.total, T.strip);
+    if (strip) strip.textContent = plural(data.shownCount(st.snap.snapshot), T.strip);
   }
 
   // ---------- one video ----------
   const dropCtl = () => { st.ctl?.destroy(); patch({ ctl: null, shownId: null }); };
 
   function paintDetail(d, video, view) {
-    const model = data.buildDetailModel(d, video, { now: Date.now(), tz: v1.tz, ticked: ticksOf(d.item.id), reasons: reasonsOf(d.item.id), workerPaused: data.isWorkerPaused(st.snap.snapshot) });
+    const id = d.item.id;
+    const model = data.buildDetailModel(d, video, { now: Date.now(), tz: v1.tz, ticked: ticksOf(id), reasons: reasonsOf(id), workerPaused: data.isWorkerPaused(st.snap.snapshot) });
+    const key = data.mediaKey(d);
+    if (st.ctl && st.shownId === id && st.mediaKey === key) { // the same video file: the status and the words change, the player and the tab strip stay
+      st.ctl.update(model, d);
+      patch({ detail: d, model, sig: sigOf(video) });
+      return;
+    }
     const el = $('#vdetail');
     dropCtl();
     mount(el, view.detailHtml(model));
-    const id = d.item.id;
     const onTick = (check, on) => { const next = new Set(ticksOf(id)); if (on) next.add(check); else next.delete(check); patch({ ticks: new Map(st.ticks).set(id, next) }); };
     const onReason = (check, text) => patch({ reasons: new Map(st.reasons).set(id, { ...reasonsOf(id), [check]: text }) });
-    patch({ detail: d, model, shownId: id, sig: sigOf(video), ctl: view.mountDetail(el, model, { tab: st.addr.tab, detail: d, refresh: () => drawDetail(true), onTick, onReason }) });
+    patch({ detail: d, model, shownId: id, mediaKey: key, sig: sigOf(video), ctl: view.mountDetail(el, model, { tab: st.addr.tab, detail: d, refresh: () => drawDetail(true), onTick, onReason }) });
   }
 
   async function drawDetail(fresh = false) {
@@ -176,6 +182,7 @@ function createPage(pageEl, addr) {
     }
   }
   async function publish() {
+    if (!v1.settings?.publishing) throw new Error(STRINGS.errors.settings); // the sheet needs the publishing settings the shell loads
     const { detail: d } = st;
     const video = videos().find((v) => v.id === d.item.id);
     const [{ openPublish }, inputs] = await Promise.all([import('../../shared/publish-sheet.js'), data.loadPublishInputs()]);

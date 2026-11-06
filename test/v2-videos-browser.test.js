@@ -152,7 +152,7 @@ test('group numbers on the page are the core numbers (needs, working, scheduled,
   assert.deepEqual(await evalJs(groupNumbers), [facts.needs, facts.working, facts.scheduled, facts.live]);
   assert.equal(facts.needs, 12, 'v4 and v5 measured 12 on this fixture');
   assert.equal(facts.total, 66);
-  assert.match(await evalJs('document.querySelector(".page-head .strip").textContent'), /66 videos in total/);
+  assert.match(await evalJs('document.querySelector(".page-head .strip").textContent'), /46 videos$/, 'the strip counts what the list shows (66 minus the 20 ideas)');
   assert.equal(await evalJs('document.querySelectorAll("h1").length'), 1);
 });
 

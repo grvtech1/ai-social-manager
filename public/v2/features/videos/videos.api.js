@@ -65,6 +65,8 @@ export function groupVideos(videos, { query: text = '', stage = null } = {}) {
 
 export const groupTotals = (groups) => Object.freeze(Object.fromEntries(GROUP_KEYS.map((k) => [k, groups[k].length])));
 export const searchSummary = (n) => plural(n, T.found);
+/** The number the page header says: the videos the list can show (the ideas are in Ideas, so they are left out). */
+export const shownCount = (snapshot) => snapshot.total - snapshot.counts.idea;
 
 /** What is drawn: Live shows 6 (3 on the phone), and on the phone 2 waiting recordings; a search or a stage filter never hides a row. */
 export function shelfPlan(groups, { phone = false, showAllLive = false, showAllRecord = false, filtered = false } = {}) {
@@ -270,6 +272,9 @@ export function statusModel(d, video, { now = Date.now(), tz = DEFAULT_TZ, ticke
   return Object.freeze({ stage, overlay: over?.kind ?? null, line: body.line, sub, primary: body.primary ?? null });
 }
 
+/** What the player and the tabs are made of: they are rebuilt only when this changes (another video, version, render or video file). */
+export const mediaKey = (d) => [d.item?.id, d.version?.id, d.render?.id, d.urls?.video, d.urls?.cover].map((x) => x ?? '').join('|');
+
 const APPROVED = new Set(['approved', 'scheduled', 'uploading', 'published', 'failed']);
 const money = (n) => `$${Number(n ?? 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
 const langOf = (d, video) => (d.item?.language === 'hinglish' || d.version?.package?.language === 'hinglish' || video?.lang === 'hi-Latn' ? 'hi-Latn' : '');
@@ -326,8 +331,8 @@ export async function loadVideos({ force = false } = {}) {
 export const onVideosChange = (fn) => getAppData().store.subscribe(fn);
 export const loadDetail = (id, { signal } = {}) => ask(['videos:detail', id], () => http('GET', `/api/content/${enc(id)}`), { signal });
 export const dropDetail = (id) => invalidate(['videos:detail', id]);
-/** Accounts and posts for the Publish dialog. */
-export const loadPublishInputs = () => Promise.all([http('GET', '/api/accounts'), http('GET', '/api/posts')]).then(([accounts, posts]) => ({ accounts, posts }));
+/** Accounts and posts for the Publish dialog. Posts that cannot be read are null: the sheet reads them itself and tolerates a failure. */
+export const loadPublishInputs = () => Promise.all([http('GET', '/api/accounts'), http('GET', '/api/posts').catch(() => null)]).then(([accounts, posts]) => ({ accounts, posts }));
 
 /** A change on one video, then the shared data and this video page are read again. */
 async function change(id, send) {

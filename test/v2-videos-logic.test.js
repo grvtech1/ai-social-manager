@@ -4,7 +4,7 @@
 // these tests check that the page groups, filters and counts exactly what the core counts.
 // It imports the data core of P4-B3 (shared/status-model.js, core/query.js, core/store.js, core/jobs.js), so it runs once B3 is merged.
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v2-videos-logic.test.js
-import test from 'node:test';
+import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -513,7 +513,7 @@ globalThis.addEventListener = () => {};
 globalThis.removeEventListener = () => {};
 for (const id of ['announce-polite', 'alert-region']) { const el = fdoc.createElement('div'); el.id = id; fdoc.body.append(el); }
 
-const server = { fail: false, refuse: null, sent: [] };
+const server = { fail: false, failPosts: false, refuse: null, video: null, sent: [] };
 const fx = v5Fixture();
 const answer = (data) => ({ json: async () => ({ ok: true, data }), status: 200 });
 globalThis.fetch = async (url, opts = {}) => {
@@ -523,14 +523,30 @@ globalThis.fetch = async (url, opts = {}) => {
   if (server.fail && p === '/api/content') throw new Error('offline');
   if (p === '/api/overview') return answer({ alerts: [], worker: { running: true }, counts: {} });
   if (p === '/api/content') return answer(fx.items);
+  if (server.failPosts && p === '/api/posts') throw new Error('offline');
   if (p === '/api/posts') return answer(fx.posts);
+  if (p === '/api/accounts') return answer({});
   if (p.startsWith('/api/jobs')) return answer(fx.jobs);
   const row = fx.items.find((c) => p === `/api/content/${c.id}`);
   const review = row?.state === 'review_required';
   const d = detailFixture({ item: { ...detailFixture().item, ...row, language: 'en' } });
+  if (server.video && review) d.urls = { video: server.video };
   return answer(review ? d : { ...d, qc: null, render: null, urls: {}, next: { action: 'none', text: 'Next.' } });
 };
 
+// What detailHtml() puts inside #vdetail that the route and mountDetail look for: the slots, the status box with its button, the checks.
+function paintParts(detail) {
+  const make = (tag, attrs = {}) => { const el = fdoc.createElement(tag); Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v)); return el; };
+  const primary = make('button', { id: 'vd-primary', class: 'btn btn-neo', 'data-action': 'approve', 'aria-disabled': 'true' });
+  const status = make('div', { 'data-slot': 'status' });
+  status.append(make('div', { class: 'statusbox' }));
+  status.children[0].append(primary);
+  const boxes = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id) => { const b = make('input', { 'data-manual': id }); b.checked = false; return b; });
+  detail.replaceChildren(make('div', { 'data-slot': 'player' }), make('div', { 'data-slot': 'tabs' }), make('div', { 'data-slot': 'error' }), make('div', { 'data-slot': 'tracker' }), status, make('span', { id: 'manual-h' }), ...boxes);
+}
+
+const pages = [];
+afterEach(() => { pages.splice(0).forEach((close) => close()); }); // a failed assertion must not leave a page listening to the keys
 function openPage(hash = '#/videos') {
   hashNow = hash;
   const page = fdoc.createElement('div');
@@ -540,16 +556,20 @@ function openPage(hash = '#/videos') {
   spots['.vwrap'].clientWidth = 1200;
   const detail = part('div');
   spots['#vdetail'] = detail;
-  const slots = ['player', 'tabs', 'error'].map((n) => { const el = fdoc.createElement('div'); el.setAttribute('data-slot', n); detail.append(el); return el; });
-  const primary = fdoc.createElement('button');
-  Object.entries({ id: 'vd-primary', class: 'btn btn-neo', 'data-action': 'approve', 'aria-disabled': 'true' }).forEach(([k, v]) => primary.setAttribute(k, v));
-  detail.append(primary);
-  const head = fdoc.createElement('span'); head.id = 'manual-h'; detail.append(head);
-  const boxes = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id) => { const b = fdoc.createElement('input'); b.setAttribute('data-manual', id); b.checked = false; detail.append(b); return b; });
+  // #vdetail is one element for the life of the page; every paint of a video gives it new children (as innerHTML does in a browser)
+  Object.defineProperty(detail, 'innerHTML', { configurable: true, get() { return this.html ?? ''; }, set(v) { this.html = String(v); paintParts(this); } });
+  paintParts(detail);
   page.querySelector = (sel) => spots[sel] ?? null;
   page.querySelectorAll = () => [];
   const handle = routeMod.render(page, hash.replace(/^#\//, '').split('?')[0].split('/').slice(1), Object.fromEntries(new URLSearchParams(hash.split('?')[1] ?? '')));
-  return { page, spots, boxes, primary, slots, handle, close: () => { handle.destroy(); page.remove(); }, list: () => spots['#vlist'].innerHTML, detail: () => detail.innerHTML };
+  const close = () => { handle.destroy(); page.remove(); };
+  pages.push(close);
+  return {
+    page, spots, handle, close, list: () => spots['#vlist'].innerHTML, detail: () => detail.innerHTML,
+    get boxes() { return [...detail.querySelectorAll('[data-manual]')]; },
+    get primary() { return detail.querySelector('#vd-primary'); },
+    get slots() { return ['player', 'tabs', 'error', 'status', 'tracker'].map((n) => detail.querySelector(`[data-slot="${n}"]`)); },
+  };
 }
 const routeMod = await load('videos.route');
 const rowsIn = (html) => (html.match(/class="vrow"/g) ?? []).length;
@@ -573,7 +593,7 @@ test('route: the list and the first video draw on a wide screen, with the number
   const p = openPage();
   await ready(p);
   assert.equal(rowsIn(p.list()), 12 + 5 + 3 + 6);
-  assert.equal(p.spots['.page-head .strip'].textContent, 'Videos · 66 videos in total');
+  assert.equal(p.spots['.page-head .strip'].textContent, 'Videos · 46 videos', 'the strip counts what the list shows: the 20 ideas are in Ideas');
   assert.equal(selectedId(p.list()), api.visibleIds(api.shelfPlan(api.groupVideos(fixtureVideos()), {}))[0], 'the first row is selected');
   assert.match(p.detail(), /<h2 class="vd-title"/);
   assert.equal(p.spots['.vids'].classList.contains('show-detail'), false, 'no id in the address: the phone shows the list');
@@ -671,6 +691,120 @@ test('route: Try again on a failed upload sends the retry for that post only', a
   p.primary.click();
   await sleep(300);
   assert.equal(server.sent.filter((x) => x.path.endsWith('/retry')).map((x) => x.path).join(), `/api/posts/${failed.id}/retry`);
+  p.close();
+});
+
+// ---------- fix round: an old paint stops listening, a change updates in place, the strip total, the publish guards ----------
+const { getAppData } = await import('../public/v2/core/store.js');
+const { invalidate } = await import('../public/v2/core/query.js');
+const reload = async () => { invalidate('jobs:active'); await getAppData().load({ force: true }); }; // the jobs list keeps its own 1 s answer
+const bump = async (job) => { fx.jobs.push(job); await reload(); }; // a job on a video changes its signature, as the poller would
+const unbump = async () => { fx.jobs.pop(); await reload(); };
+
+test('mediaKey: a state or job change keeps it; another video, version, render or video file changes it', () => {
+  const d = detailFixture();
+  const key = api.mediaKey(d);
+  assert.equal(api.mediaKey({ ...d, item: { ...d.item, state: 'approved' } }), key);
+  assert.notEqual(api.mediaKey({ ...d, urls: { video: '/media/other.mp4' } }), key);
+  assert.notEqual(api.mediaKey({ ...d, render: { ...d.render, id: 'r2' } }), key);
+  assert.notEqual(api.mediaKey({ ...d, item: { ...d.item, id: 'c10' } }), key);
+  assert.notEqual(api.mediaKey({ ...d, version: { ...d.version, id: 'v2' } }), key);
+});
+
+test('shownCount: the strip number is the videos the list can show (the ideas are in Ideas)', () => {
+  const videos = fixtureVideos();
+  const snap = core.snapshot({ videos, overview: { alerts: [] } });
+  assert.equal(api.shownCount(snap), 46);
+  assert.equal(api.shownCount(snap), Object.values(api.groupTotals(api.groupVideos(videos))).reduce((a, b) => a + b, 0));
+});
+
+test('mountDetail: a second paint of the same root does not leave the first one listening - one tick lands on one video only', () => {
+  const root = fdoc.createElement('div');
+  fdoc.body.append(root);
+  const model = (id) => { const d = detailFixture({ item: { ...detailFixture().item, id } }); return api.buildDetailModel(d, core.toVideo(d.item, {}), { now: NOW, tz: TZ }); };
+  const ticks = { a: [], b: [] };
+  const deps = (k) => ({ detail: {}, refresh() {}, onTick: (id, on) => ticks[k].push([id, on]), onReason() {} });
+  paintParts(root);
+  detailView.mountDetail(root, model('A'), deps('a')).destroy();
+  paintParts(root); // the page draws the next video into the same #vdetail
+  const second = detailView.mountDetail(root, model('B'), deps('b'));
+  const box = root.querySelector('[data-manual]');
+  box.checked = true;
+  box.dispatchEvent(new FakeEvent('change'));
+  assert.deepEqual(ticks, { a: [], b: [['m1', true]] });
+  second.destroy();
+  for (const type of ['change', 'input', 'click']) assert.equal(root.listenerCount(type), 0, 'a destroyed paint leaves no ' + type + ' listener');
+  box.dispatchEvent(new FakeEvent('change'));
+  assert.equal(ticks.b.length, 1);
+});
+
+test('route: a tick made on one video does not land on the video that was open before it', async () => {
+  const p = openPage('#/videos/c31?tab=checks');
+  await ready(p);
+  const checkedOn = () => (p.slots[1].querySelector('.pp-tabs__panel[data-tab="checks"]')?.innerHTML.match(/type="checkbox"[^>]* checked/g) ?? []).length;
+  const shows = (id) => until(() => selectedId(p.list()) === id && titleOf(p.detail()) === 'Video ' + id.slice(1) && p.slots[1].children.length > 0);
+  press(fdoc, 'k'); await shows('c32');
+  p.boxes[0].checked = true;
+  p.boxes[0].dispatchEvent(new FakeEvent('change'));
+  press(fdoc, 'j'); await shows('c31');
+  assert.equal(checkedOn(), 0, 'nothing was ticked on c31');
+  press(fdoc, 'k'); await shows('c32');
+  assert.equal(checkedOn(), 1, 'the tick is on c32');
+  p.close();
+});
+
+test('route: a change to the video state or jobs updates the status in place - the player, the tab strip and the chosen tab stay', async (t) => {
+  t.after(unbump);
+  const p = openPage('#/videos/c31?tab=script');
+  await ready(p);
+  await until(() => p.slots[1].children.length > 0);
+  const [playerSlot, tabsSlot] = p.slots;
+  const playerEl = playerSlot.children[0];
+  const tabsEl = tabsSlot.children[0];
+  await bump({ id: 'jx', type: 'content.render', status: 'running', payload: { contentId: 'c31' } });
+  await until(() => p.slots[3].innerHTML.includes('The app is making the video.'));
+  assert.match(p.slots[3].innerHTML, /The app is making the video\./, 'the status box says what the app is doing');
+  assert.match(p.slots[4].innerHTML, /Stage 4 of 8 · Editing/, 'and so does the tracker');
+  assert.equal(p.slots[0], playerSlot);
+  assert.equal(p.slots[0].children[0], playerEl, 'the player was not rebuilt');
+  assert.equal(p.slots[1], tabsSlot);
+  assert.equal(p.slots[1].children[0], tabsEl, 'the tab strip was not rebuilt');
+  assert.equal(tabsEl.querySelector('[role="tab"][aria-selected="true"]').getAttribute('data-tab'), 'script', 'the chosen tab stayed');
+  p.close();
+});
+
+test('route: a new video file remounts the player and the tabs', async (t) => {
+  t.after(async () => { server.video = null; await unbump(); });
+  const p = openPage('#/videos/c31?tab=checks');
+  await ready(p);
+  await until(() => p.slots[1].children.length > 0);
+  const before = p.slots[1];
+  server.video = '/media/other.mp4';
+  await bump({ id: 'jy', type: 'content.render', status: 'running', payload: { contentId: 'c31' } });
+  await until(() => p.slots[1] !== before && p.slots[1].children.length > 0);
+  assert.notEqual(p.slots[1], before, 'a different file is a different player');
+  p.close();
+});
+
+test('loadPublishInputs: if the posts cannot be read the sheet still opens (posts null: it checks them itself)', async (t) => {
+  t.after(() => { server.failPosts = false; });
+  const ok = await api.loadPublishInputs();
+  assert.equal(ok.posts.length, fx.posts.length);
+  server.failPosts = true;
+  assert.deepEqual({ ...(await api.loadPublishInputs()) }, { accounts: {}, posts: null });
+});
+
+test('route: Publish with no settings loaded says so in plain words, never a raw TypeError', async () => {
+  const p = openPage('#/videos/c34');
+  await ready(p);
+  p.primary.setAttribute('data-action', 'publish');
+  p.primary.removeAttribute('aria-disabled');
+  const asked = server.sent.length;
+  p.primary.click();
+  await until(() => p.slots[2].innerHTML !== '');
+  assert.match(p.slots[2].innerHTML, /Publishing could not start: Settings did not load\. Reload the page to try again\./);
+  assert.doesNotMatch(p.slots[2].innerHTML, /TypeError|Cannot read/);
+  assert.equal(server.sent.length, asked, 'nothing was sent');
   p.close();
 });
 
