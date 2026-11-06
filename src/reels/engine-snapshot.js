@@ -14,14 +14,17 @@
 //     under its own file name. The original spec file is never touched.
 // What is refused, with a plain message and no host path (the folder is removed again):
 //   engine_snapshot_unsafe     a link or junction anywhere on the way, a hard link (more than one name), anything that is
-//                              not a regular file, a file that changes while it is copied, two files for one target, a
+//                              not a regular file, a file swapped while it is copied, two files for one target, a
 //                              destination folder that already exists (it is never overwritten or deleted);
+//   engine_snapshot_busy       a file that kept changing through 4 reads (retryable: the job retry takes over);
 //   engine_snapshot_missing    the spec names a file that is not there (the mouth schedule alone may be missing: the engine makes it);
 //   engine_snapshot_too_large  more than 150 MB or 2,000 files;
 //   engine_spec_path_outside   an import or /reel/ URL that leaves the reel folder, or is not a plain relative path.
 //
-// "Consistent": each file is looked at (lstat), opened, checked against the open handle (same file, same size and time),
-// read ONCE into memory, hashed from that very buffer, written from that same buffer, and looked at again (lstat).
+// "Consistent": each file is looked at (lstat), opened, checked against the open handle (same file: is a file, inode, device,
+// link count), read into memory, checked again on the SAME handle (size and time unchanged by the read), hashed from that very
+// buffer, written from that same buffer, and looked at again (lstat, same identity). A file still being written is read again
+// (3 retries, 250 ms apart), then engine_snapshot_busy, which is RETRYABLE.
 // The sha256 in the manifest is therefore the sha256 of the bytes that are in the snapshot. snapshotSha256 is the sha256
 // of the sorted manifest lines "<sha256>  <bytes>  <path>", so the whole snapshot has one value.
 import crypto from 'node:crypto';
@@ -177,32 +180,56 @@ function remove(dir) {
   }
 }
 
-/** Read one regular file exactly once, from an open handle that is checked to be the file we looked at. */
-function readOnce(abs, from, st1) {
+// A file that is still being written (a render of the Muse, an editor saving) is read again, not refused: up to 3 more reads,
+// 250 ms apart. Only when it never settles does the job get the RETRYABLE engine_snapshot_busy and the job retry takes over.
+const READ_RETRIES = 3;
+const RETRY_WAIT_MS = 250;
+const sleepSync = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+const busy = (from) => new AppError('engine_snapshot_busy', `${from} was still being changed while it was being copied.`, { status: 409, retryable: true, hint: 'Wait until the file is saved, then try again.' });
+const changed = (from) => unsafe(`${from} changed while it was being copied`);
+
+/**
+ * One read of one regular file from an open handle. The IDENTITY (is a file, inode, device, link count) must be the one of the
+ * first look (lstat): another one means the path was swapped, and that throws, never retries. SIZE and TIME are compared on this
+ * same handle before and after the read (they are not compared with the lstat, which is a different call at a different moment):
+ * if either moved, or fewer bytes came than the size said, the file was being written and null is returned.
+ */
+function readOnce(abs, from, st1, afterRead, attempt) {
   const fd = fs.openSync(abs, 'r');
   try {
-    const fst = fs.fstatSync(fd);
-    if (!fst.isFile() || fst.size !== st1.size || fst.ino !== st1.ino || fst.dev !== st1.dev || fst.mtimeMs !== st1.mtimeMs) throw unsafe(`${from} changed while it was being copied`);
-    const buf = Buffer.alloc(st1.size + 1);
+    const before = fs.fstatSync(fd);
+    if (!before.isFile() || before.ino !== st1.ino || before.dev !== st1.dev || before.nlink !== st1.nlink) throw changed(from);
+    const buf = Buffer.alloc(before.size + 1);
     let n = 0;
     while (n < buf.length) {
       const got = fs.readSync(fd, buf, n, buf.length - n, n);
       if (got === 0) break;
       n += got;
     }
-    if (n !== st1.size) throw unsafe(`${from} changed while it was being copied`);
+    afterRead?.({ rel: from, attempt }); // test hook: an injected writer
+    const after = fs.fstatSync(fd);
+    if (n !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) return null;
     return buf.subarray(0, n);
   } finally {
     fs.closeSync(fd);
   }
 }
 
+function readStable(abs, from, st1, { sleep, afterRead }) {
+  for (let attempt = 0; attempt <= READ_RETRIES; attempt += 1) {
+    const bytes = readOnce(abs, from, st1, afterRead, attempt);
+    if (bytes) return bytes;
+    if (attempt < READ_RETRIES) sleep(RETRY_WAIT_MS);
+  }
+  throw busy(from);
+}
+
 /**
  * Copy the closure of a loaded spec into `destDir` (which must not exist yet) and return
  * { dir, specFile, files: [{ rel, bytes, sha256 }], totalBytes, snapshotSha256, specSha256 } (all frozen).
- * `loaded` is the result of loadEngineSpec. `maxBytes`, `maxFiles` and `_lstat` are for tests.
+ * `loaded` is the result of loadEngineSpec. `maxBytes`, `maxFiles`, `_lstat`, `_sleep` and `_afterRead` (an injected writer) are for tests.
  */
-export function snapshotSpecClosure({ projectDir, loaded, destDir, maxBytes = SNAPSHOT_LIMITS.maxBytes, maxFiles = SNAPSHOT_LIMITS.maxFiles, _lstat = fs.lstatSync } = {}) {
+export function snapshotSpecClosure({ projectDir, loaded, destDir, maxBytes = SNAPSHOT_LIMITS.maxBytes, maxFiles = SNAPSHOT_LIMITS.maxFiles, _lstat = fs.lstatSync, _sleep = sleepSync, _afterRead = null } = {}) {
   if (typeof destDir !== 'string' || !path.isAbsolute(destDir)) throw unsafe('The snapshot folder must be a full path');
   if (!loaded || typeof loaded.specName !== 'string' || !Array.isArray(loaded.files) || loaded.spec === null || typeof loaded.spec !== 'object') throw unsafe('The reel spec was not loaded');
   let realRoot;
@@ -221,7 +248,7 @@ export function snapshotSpecClosure({ projectDir, loaded, destDir, maxBytes = SN
     throw err.code === 'EEXIST' ? unsafe('The snapshot folder already exists') : err;
   }
   try {
-    return copyClosure({ realRoot, dest, loaded, maxBytes, maxFiles, _lstat });
+    return copyClosure({ realRoot, dest, loaded, maxBytes, maxFiles, _lstat, _sleep, _afterRead });
   } catch (err) {
     remove(dest);
     if (err instanceof AppError) throw err;
@@ -229,7 +256,7 @@ export function snapshotSpecClosure({ projectDir, loaded, destDir, maxBytes = SN
   }
 }
 
-function copyClosure({ realRoot, dest, loaded, maxBytes, maxFiles, _lstat }) {
+function copyClosure({ realRoot, dest, loaded, maxBytes, maxFiles, _lstat, _sleep, _afterRead }) {
   const planned = new Map(); // target path in the snapshot -> { from }
   const queue = [];
   const manifest = [];
@@ -281,9 +308,10 @@ function copyClosure({ realRoot, dest, loaded, maxBytes, maxFiles, _lstat }) {
     if (!st1.isFile()) throw unsafe(`${from} is not a regular file`);
     if (st1.nlink > 1) throw unsafe(`${from} is a hard link (another name for the same file); copy it as a normal file`);
     if (total + st1.size > maxBytes) throw problem('engine_snapshot_too_large', `The reel files are bigger than the limit (${size(total + st1.size)} so far, limit ${size(maxBytes)}).`, 'Remove files the reel does not use.');
-    const bytes = readOnce(abs, from, st1);
+    const bytes = readStable(abs, from, st1, { sleep: _sleep, afterRead: _afterRead });
+    if (total + bytes.length > maxBytes) throw problem('engine_snapshot_too_large', `The reel files are bigger than the limit (${size(total + bytes.length)} so far, limit ${size(maxBytes)}).`, 'Remove files the reel does not use.');
     const st2 = _lstat(abs);
-    if (st2.isSymbolicLink() || st2.ino !== st1.ino || st2.dev !== st1.dev || st2.size !== st1.size || st2.mtimeMs !== st1.mtimeMs || st2.nlink > 1) throw unsafe(`${from} changed while it was being copied`);
+    if (st2.isSymbolicLink() || !st2.isFile() || st2.ino !== st1.ino || st2.dev !== st1.dev || st2.nlink !== st1.nlink) throw changed(from); // identity only: size and time were checked on the handle
     const out = path.join(dest, ...to.split('/'));
     fs.mkdirSync(path.dirname(out), { recursive: true });
     writeNew(out, bytes, to);

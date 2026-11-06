@@ -282,13 +282,121 @@ function fakeLstat(real, target, field) {
   };
 }
 
-test('a file whose identity or size changes between the first look and the end of the copy is refused (TOCTOU)', (t) => {
-  for (const field of ['ino', 'size', 'mtimeMs', 'nlink']) {
+// The IDENTITY of a file (is a file, inode, device, link count) must be the same at the first look (lstat), on the open
+// handle (fstat) and at the last look (lstat): a different one means the path was swapped, which is never retried.
+test('a file whose identity changes between the first look, the open handle and the last look is refused (swap)', (t) => {
+  for (const field of ['ino', 'dev', 'nlink']) {
     const r = reel(t);
     const _lstat = fakeLstat(fs.lstatSync, path.resolve(r.dir, 'scenes', 'a.js'), field);
     assert.throws(() => run(r, { _lstat }), refusal('engine_snapshot_unsafe', /changed|hard ?link/i), field);
     assert.equal(fs.existsSync(r.dest), false, field);
   }
+});
+
+test('size and time are NOT compared between lstat and the open handle (they differ in precision and moment); the copy is still exact', (t) => {
+  for (const field of ['size', 'mtimeMs']) {
+    const r = reel(t);
+    const _lstat = fakeLstat(fs.lstatSync, path.resolve(r.dir, 'scenes', 'a.js'), field);
+    const snap = run(r, { _lstat });
+    const copied = fs.readFileSync(path.join(r.dest, 'scenes', 'a.js'));
+    assert.deepEqual(copied, fs.readFileSync(path.join(r.dir, 'scenes', 'a.js')), field);
+    assert.equal(snap.files.find((f) => f.rel === 'scenes/a.js').sha256, sha(copied));
+  }
+});
+
+// Size and time ARE compared on the SAME open handle before and after the read: a writer that changes the file during the
+// copy gets 3 retries, 250 ms apart, then a RETRYABLE engine_snapshot_busy. `_afterRead` is the injected writer.
+const A_JS = (r) => path.join(r.dir, 'scenes', 'a.js');
+
+test('a writer that changes the file once during the read: the file is read again after 250 ms and the copy is of the final bytes', (t) => {
+  const r = reel(t);
+  const waits = [];
+  const seen = [];
+  const _afterRead = ({ rel, attempt }) => {
+    if (rel !== 'scenes/a.js') return;
+    seen.push(attempt);
+    if (attempt === 0) fs.appendFileSync(A_JS(r), '// edited while being copied\n');
+  };
+  const snap = run(r, { _afterRead, _sleep: (ms) => waits.push(ms) });
+  assert.deepEqual(seen, [0, 1], 'read twice');
+  assert.deepEqual(waits, [250]);
+  const copied = fs.readFileSync(path.join(r.dest, 'scenes', 'a.js'), 'utf8');
+  assert.ok(copied.endsWith('// edited while being copied\n'), 'the final bytes, not the half-edited ones');
+  assert.equal(snap.files.find((f) => f.rel === 'scenes/a.js').sha256, sha(Buffer.from(copied)));
+  assert.equal(snap.files.find((f) => f.rel === 'scenes/a.js').bytes, Buffer.byteLength(copied));
+});
+
+test('a change of the time alone (same size) is also caught, and the real wait is 250 ms', (t) => {
+  const r = reel(t);
+  let touched = false;
+  const _afterRead = ({ rel }) => {
+    if (rel !== 'scenes/a.js' || touched) return;
+    touched = true;
+    const later = new Date(Date.now() + 60_000);
+    fs.utimesSync(A_JS(r), later, later);
+  };
+  const started = performance.now();
+  const snap = run(r, { _afterRead });
+  assert.ok(performance.now() - started >= 200, 'the default wait between reads is 250 ms');
+  assert.ok(snap.files.some((f) => f.rel === 'scenes/a.js'));
+});
+
+test('a file that is truncated during the read is read again', (t) => {
+  const r = reel(t);
+  let done = false;
+  const snap = run(r, {
+    _sleep: () => {},
+    _afterRead: ({ rel }) => {
+      if (rel !== 'scenes/a.js' || done) return;
+      done = true;
+      fs.writeFileSync(A_JS(r), 'export default { id: "A2" };\n');
+    },
+  });
+  assert.equal(fs.readFileSync(path.join(r.dest, 'scenes', 'a.js'), 'utf8'), 'export default { id: "A2" };\n');
+  assert.ok(snap.totalBytes > 0);
+});
+
+test('a writer that never stops: 1 read + 3 retries, 250 ms apart, then a RETRYABLE engine_snapshot_busy and no folder left', (t) => {
+  const r = reel(t);
+  const waits = [];
+  const attempts = [];
+  const _afterRead = ({ rel, attempt }) => {
+    if (rel !== 'scenes/a.js') return;
+    attempts.push(attempt);
+    fs.appendFileSync(A_JS(r), 'x');
+  };
+  assert.throws(() => run(r, { _afterRead, _sleep: (ms) => waits.push(ms) }), (err) => {
+    assert.equal(err.name, 'AppError');
+    assert.equal(err.code, 'engine_snapshot_busy');
+    assert.equal(err.retryable, true);
+    assert.match(err.message, /scenes\/a\.js/);
+    assert.match(err.message, /still being changed|still changing/i);
+    assert.ok(!err.message.includes(r.dir));
+    return true;
+  });
+  assert.deepEqual(attempts, [0, 1, 2, 3]);
+  assert.deepEqual(waits, [250, 250, 250]);
+  assert.equal(fs.existsSync(r.dest), false);
+});
+
+test('a swap noticed at the last look, after a retry, is still refused', (t) => {
+  const r = reel(t);
+  const target = path.resolve(A_JS(r));
+  const real = fs.lstatSync;
+  let reads = 0;
+  const _afterRead = ({ rel }) => {
+    if (rel === 'scenes/a.js' && reads === 0) fs.appendFileSync(A_JS(r), 'x');
+    if (rel === 'scenes/a.js') reads += 1;
+  };
+  let looks = 0;
+  const _lstat = (p) => {
+    const st = real(p);
+    if (path.resolve(p) !== target) return st;
+    looks += 1;
+    return looks >= 3 ? { isSymbolicLink: () => false, isFile: () => true, isDirectory: () => false, size: st.size, ino: st.ino + 8, dev: st.dev, nlink: 1, mtimeMs: st.mtimeMs } : st; // + 8: a Windows inode is above 2^53, where + 1 changes nothing
+  };
+  assert.throws(() => run(r, { _afterRead, _lstat, _sleep: () => {} }), refusal('engine_snapshot_unsafe', /changed/i));
+  assert.equal(fs.existsSync(r.dest), false);
 });
 
 // ---- reading scripts ----

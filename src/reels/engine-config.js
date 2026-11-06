@@ -6,7 +6,8 @@
 //     (reelChromeExe, reelPuppeteerDir, reelEngineScratchDir) and PUT /api/settings refuses it (LOCAL_ONLY_SETTINGS).
 //  2. resolveEngineConfig: ONE precedence rule, the same order the engine itself uses for its own settings:
 //        override (the job, e.g. a smaller lock wait for one run)
-//      > environment (ASM_ENGINE_* for the numbers; REEL_SCRATCH, REEL_OUT_DIR, REEL_CHROME, REEL_PUPPETEER for the paths)
+//      > environment (ASM_ENGINE_* for the numbers; REEL_SCRATCH, REEL_OUT_DIR, REEL_CHROME, REEL_PUPPETEER for the paths;
+//        NOT for the tools the app fixes itself: REEL_VENDOR, REEL_FONTS, REEL_RHUBARB, REEL_PY, REEL_MUSE_DIR, REEL_MUSE_RIG)
 //      > settings (engineReels block) or data/local-tools.json (the paths)
 //      > derived default (the numbers above; scratch = data/tmp/reel-engine).
 //     Every value that wins is checked (bounds for numbers, plain absolute paths for folders). A bad value is
@@ -55,6 +56,15 @@ const PATH_FIELDS = Object.freeze({
   // Where the engine keeps what is not a window: its Rhubarb cues and test reports (and, without a mouth section in a spec,
   // its shared mouth.json). Without this the engine writes them inside ITS OWN code folder, which is src/reels/engine here.
   outDir: { label: 'The output folder of the reel engine', env: 'REEL_OUT_DIR', tool: null },
+  // The tools the engine must find. Its own defaults count three folders up from ITSELF, which here (src/reels/engine) is the app
+  // folder, so every one of them would point to a folder that does not exist. They are fixed by the app: the user's environment
+  // never sets them (`fixed`: not read from the environment, and the name is dropped from the child's environment).
+  vendorDir: { label: 'The three.js folder of the reel engine', env: 'REEL_VENDOR', tool: null, fixed: true },
+  fonts: { label: 'The fonts folder of the reel engine', env: 'REEL_FONTS', tool: null, fixed: true },
+  rhubarb: { label: 'The Rhubarb lip-sync program', env: 'REEL_RHUBARB', tool: 'animatedRhubarbPath', fixed: true },
+  py: { label: 'The Python program of the reel engine', env: 'REEL_PY', tool: 'pythonExe', fixed: true },
+  museDir: { label: 'The presenter rig folder', env: 'REEL_MUSE_DIR', tool: 'animatedRigDir', fixed: true },
+  museRig: { label: 'The presenter rig script (muse-rig.js)', env: 'REEL_MUSE_RIG', tool: null, fixed: true },
 });
 
 /** what is wrong with a machine path (text only, no disk access), or null. The same words appear in the error message. */
@@ -120,17 +130,26 @@ function pickNumber(name, { settings, env, overrides }) {
   return { value, source };
 }
 
-function pickPath(name, { env, tools, overrides, isDir, scratchDir }) {
+/** what the app itself decides when nothing is named: the scratch and output folders, the vendored three.js, the app's fonts, the rig script beside the rig folder; '' = not set up */
+const DERIVED = {
+  scratchDir: () => path.join(paths.tmp, 'reel-engine'),
+  outDir: (soFar) => path.join(soFar.scratchDir, '_out'),
+  vendorDir: () => path.join(paths.root, 'src', 'reels', 'engine', 'vendor', 'three-r186'),
+  fonts: () => paths.fonts,
+  museRig: (soFar) => (soFar.museDir ? path.join(path.dirname(soFar.museDir), 'muse-rig.js') : ''),
+};
+const derivedPath = (name, soFar) => DERIVED[name]?.(soFar) ?? '';
+
+function pickPath(name, { env, tools, overrides, isDir, soFar }) {
   const f = PATH_FIELDS[name];
   if (overrides?.[name] !== undefined) return { value: checkedPath(name, overrides[name], 'override'), source: 'override' };
-  if (nonEmpty(env?.[f.env])) return { value: checkedPath(name, env[f.env], 'environment'), source: 'environment' };
+  if (!f.fixed && nonEmpty(env?.[f.env])) return { value: checkedPath(name, env[f.env], 'environment'), source: 'environment' };
   if (f.tool && nonEmpty(tools?.[f.tool])) {
     const value = checkedPath(name, tools[f.tool], 'local-tools');
     // A scratch folder that is not there (a drive that is not plugged in) is not used: the derived folder is.
     if (name !== 'scratchDir' || isDir(value)) return { value, source: 'local-tools' };
   }
-  const derived = { scratchDir: path.join(paths.tmp, 'reel-engine'), outDir: scratchDir && path.join(scratchDir, '_out') }[name] ?? '';
-  return { value: derived, source: 'default' };
+  return { value: derivedPath(name, soFar), source: 'default' };
 }
 
 /**
@@ -149,7 +168,7 @@ export function resolveEngineConfig({ settings, tools = localTools(), env = proc
     sources[name] = source;
   }
   for (const name of Object.keys(PATH_FIELDS)) {
-    const { value, source } = pickPath(name, { env, tools, overrides, isDir, scratchDir: config.scratchDir });
+    const { value, source } = pickPath(name, { env, tools, overrides, isDir, soFar: config });
     config[name] = value;
     sources[name] = source;
   }
@@ -165,15 +184,22 @@ const OS_VARIABLES = new Set([
   'USERPROFILE', 'HOME', 'HOMEDRIVE', 'HOMEPATH', 'LOCALAPPDATA', 'APPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
   'COMPUTERNAME', 'USERNAME', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'NPM_CONFIG_CACHE',
 ]);
-// Set from the resolved config only: the app and the engine must agree on them.
-const OWNED_BY_CONFIG = new Set(['REEL_SCRATCH', 'REEL_OUT_DIR', 'REEL_CHROME', 'REEL_PUPPETEER', 'REEL_LOCK_WAIT_MIN']);
+// The engine variables the app sets from the resolved config (variable -> config field). One that is empty is not set at all:
+// the engine then reports the tool as missing, instead of trusting a value from the user's environment.
+const FROM_CONFIG = Object.freeze(Object.fromEntries(Object.entries(PATH_FIELDS).map(([field, f]) => [f.env, field])));
+// Set from the resolved config only: the app and the engine must agree on them. A same-named variable of the user is dropped.
+const OWNED_BY_CONFIG = new Set([...Object.keys(FROM_CONFIG), 'REEL_LOCK_WAIT_MIN']);
+// The only REEL_* names of the user's own environment that reach the engine. Everything else is dropped, including the ones
+// that weaken it (REEL_CHROME_NO_SANDBOX, REEL_IGNORE_FX_LOCK, REEL_SETTINGS, which points the engine at any settings file) and
+// the test hooks REEL_TEST*, which must never be set for a real render (they are not on this list, so they are always denied).
+const REEL_PASS_THROUGH = new Set(['REEL_FFMPEG', 'REEL_FFPROBE', 'REEL_SYSFONT', 'REEL_LOCK_POLL_MS', 'REEL_SHARED_DIR', 'REEL_LOCK', 'REEL_QUEUE', 'REEL_FX_LOCK']);
 
 const cleanValue = (v) => typeof v === 'string' && !v.includes('\u0000');
 
 /**
- * The environment for the engine's child process: the allow-listed system names, the operator's own REEL_*
- * variables (except the engine's test-only hooks, which must never be set for a real render), and the values of the
- * resolved config (REEL_SCRATCH, REEL_OUT_DIR, REEL_LOCK_WAIT_MIN, and REEL_CHROME / REEL_PUPPETEER when named).
+ * The environment for the engine's child process: the allow-listed system names, the few REEL_* names of the user that are
+ * on REEL_PASS_THROUGH, and the values of the resolved config (REEL_SCRATCH, REEL_OUT_DIR, REEL_VENDOR, REEL_FONTS,
+ * REEL_LOCK_WAIT_MIN always; REEL_CHROME, REEL_PUPPETEER, REEL_RHUBARB, REEL_PY, REEL_MUSE_DIR, REEL_MUSE_RIG when named).
  * A new frozen object; `baseEnv` is not changed.
  */
 export function buildEngineEnv(config, baseEnv = process.env) {
@@ -181,13 +207,9 @@ export function buildEngineEnv(config, baseEnv = process.env) {
   for (const [name, value] of Object.entries(baseEnv ?? {})) {
     if (!cleanValue(value)) continue;
     const upper = name.toUpperCase();
-    const reel = upper.startsWith('REEL_') && !upper.startsWith('REEL_TEST') && !OWNED_BY_CONFIG.has(upper);
-    if (OS_VARIABLES.has(upper) || reel) out[name] = value;
+    if (OS_VARIABLES.has(upper) || (REEL_PASS_THROUGH.has(upper) && !OWNED_BY_CONFIG.has(upper))) out[name] = value;
   }
-  out.REEL_SCRATCH = config.scratchDir;
-  out.REEL_OUT_DIR = config.outDir;
+  for (const [variable, field] of Object.entries(FROM_CONFIG)) if (config[field]) out[variable] = config[field];
   out.REEL_LOCK_WAIT_MIN = String(config.lockWaitMinutes);
-  if (config.chromeExe) out.REEL_CHROME = config.chromeExe;
-  if (config.puppeteerDir) out.REEL_PUPPETEER = config.puppeteerDir;
   return Object.freeze(out);
 }

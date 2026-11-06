@@ -176,7 +176,7 @@ test('the child environment is an allow-list: no secrets, no NODE_OPTIONS, a new
   assert.equal(env.PATH, 'C:\\bin');
   assert.equal(env.SystemRoot, 'C:\\Windows');
   assert.equal(env.TEMP, 'C:\\Temp');
-  assert.equal(env.REEL_SHARED_DIR, 'C:\\shared', 'REEL_* of the operator pass through');
+  assert.equal(env.REEL_SHARED_DIR, 'C:\\shared', 'a REEL_* name on the allow-list passes through');
   for (const [k, v] of Object.entries(env)) assert.equal(typeof v, 'string', k);
 });
 
@@ -198,9 +198,95 @@ test('test-only engine variables, non-string values and NUL bytes never reach th
   const env = buildEngineEnv(cfg, { Path: 'C:\\bin', systemroot: 'C:\\Windows', REEL_TEST: '1', REEL_TEST_CRASH_AT: '3', REEL_TEST_BOOT_MS: '5', REEL_GPU_VERDICT_FILE: 'C:\\v.json', TEMP: 12, TMP: 'C:\\t\0x', WINDIR: undefined, HOME: null });
   assert.equal(env.Path, 'C:\\bin');
   assert.equal(env.systemroot, 'C:\\Windows');
-  assert.equal(env.REEL_GPU_VERDICT_FILE, 'C:\\v.json');
+  assert.equal('REEL_GPU_VERDICT_FILE' in env, false, 'not on the explicit REEL_* allow-list');
   for (const name of ['REEL_TEST', 'REEL_TEST_CRASH_AT', 'REEL_TEST_BOOT_MS', 'TEMP', 'TMP', 'WINDIR', 'HOME']) assert.equal(name in env, false, name);
 });
+
+// ---- the tools the engine must find (R3-PORT-2 fix round, item 1) ----
+// The vendored engine sits at src/reels/engine, so its own defaults (three folders up = the app folder) point to folders that do not exist.
+
+const TOOL_VARIABLES = { REEL_VENDOR: 'vendorDir', REEL_FONTS: 'fonts', REEL_RHUBARB: 'rhubarb', REEL_PY: 'py', REEL_MUSE_DIR: 'museDir', REEL_MUSE_RIG: 'museRig' };
+const rigTools = { animatedRhubarbPath: 'D:\\tools\\rhubarb\\rhubarb.exe', pythonExe: 'D:\\venv-mp\\Scripts\\python.exe', animatedRigDir: 'D:\\presenter\\rig\\muse' };
+const ENGINE_FOLDER = path.join(paths.root, 'src', 'reels', 'engine');
+
+test('REEL_VENDOR is the vendored three.js folder and REEL_FONTS is the app\'s own fonts folder, always', () => {
+  const cfg = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir });
+  assert.equal(cfg.vendorDir, path.join(ENGINE_FOLDER, 'vendor', 'three-r186'));
+  assert.equal(cfg.fonts, paths.fonts);
+  assert.equal(cfg.sources.vendorDir, 'default');
+  const env = buildEngineEnv(cfg, {});
+  assert.equal(env.REEL_VENDOR, cfg.vendorDir);
+  assert.equal(env.REEL_FONTS, cfg.fonts);
+});
+
+test('REEL_RHUBARB, REEL_PY, REEL_MUSE_DIR and REEL_MUSE_RIG come from local-tools.json; the rig script is muse-rig.js beside the rig folder', win, () => {
+  const cfg = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: rigTools, env: {}, isDir: noDir });
+  assert.equal(cfg.rhubarb, rigTools.animatedRhubarbPath);
+  assert.equal(cfg.py, rigTools.pythonExe);
+  assert.equal(cfg.museDir, rigTools.animatedRigDir);
+  assert.equal(cfg.museRig, 'D:\\presenter\\rig\\muse-rig.js');
+  assert.equal(cfg.sources.rhubarb, 'local-tools');
+  assert.equal(cfg.sources.museDir, 'local-tools');
+  const env = buildEngineEnv(cfg, {});
+  assert.equal(env.REEL_RHUBARB, rigTools.animatedRhubarbPath);
+  assert.equal(env.REEL_PY, rigTools.pythonExe);
+  assert.equal(env.REEL_MUSE_DIR, rigTools.animatedRigDir);
+  assert.equal(env.REEL_MUSE_RIG, 'D:\\presenter\\rig\\muse-rig.js');
+});
+
+for (const [name, field] of Object.entries(TOOL_VARIABLES)) {
+  test(`${name} in the user's own environment never overrides the app's value, and is dropped when the app has none`, win, () => {
+    const hostile = Object.fromEntries(Object.keys(TOOL_VARIABLES).map((n) => [n, `E:\\evil\\${n.toLowerCase()}`]));
+    // the config is resolved from the SAME hostile environment: the tool variables are not read from it
+    const named = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: rigTools, env: hostile, isDir: noDir });
+    const env = buildEngineEnv(named, hostile);
+    assert.equal(env[name], named[field], `${name} = the app's value`);
+    assert.ok(!env[name].includes('evil'), `${name} = ${env[name]}`);
+    // an app with no Rhubarb / Python / rig configured sets nothing: the hostile value must not slip through
+    const bare = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: hostile, isDir: noDir });
+    const bareEnv = buildEngineEnv(bare, hostile);
+    assert.ok(!(name in bareEnv) || !bareEnv[name].includes('evil'), `${name} must not come from the environment`);
+  });
+}
+
+test('the tool paths are checked like any machine path (UNC and relative are refused, named by what they are); an override wins', win, () => {
+  for (const [key, label] of [['animatedRhubarbPath', /rhubarb/i], ['pythonExe', /python/i], ['animatedRigDir', /rig/i]]) {
+    for (const bad of ['\\\\server\\share\\x', 'tools\\x.exe']) {
+      assert.throws(() => resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: { ...rigTools, [key]: bad }, env: {}, isDir: noDir }), (err) => err.code === 'engine_config_invalid' && label.test(err.message), `${key} ${bad}`);
+    }
+  }
+  const over = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: rigTools, env: {}, overrides: { vendorDir: 'F:\\v', fonts: 'F:\\f' }, isDir: noDir });
+  assert.equal(over.vendorDir, 'F:\\v');
+  assert.equal(over.fonts, 'F:\\f');
+});
+
+// ---- which REEL_* names of the operator reach the engine (fix round, item 2) ----
+
+const REEL_PASS = ['REEL_FFMPEG', 'REEL_FFPROBE', 'REEL_SYSFONT', 'REEL_LOCK_POLL_MS', 'REEL_SHARED_DIR', 'REEL_LOCK', 'REEL_QUEUE', 'REEL_FX_LOCK'];
+const REEL_DENIED = ['REEL_CHROME_NO_SANDBOX', 'REEL_IGNORE_FX_LOCK', 'REEL_SETTINGS', 'REEL_TEST', 'REEL_TEST_CRASH_AT', 'REEL_TEST_BOOT_MS'];
+const bareConfig = () => resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir });
+
+test('only the REEL_* names on the explicit allow-list pass through, with their values and in any letter case', () => {
+  const base = Object.fromEntries(REEL_PASS.map((n) => [n, `value-of-${n}`]));
+  const env = buildEngineEnv(bareConfig(), { ...base, reel_ffmpeg: 'lower-case-name' });
+  for (const name of REEL_PASS) assert.equal(env[name], `value-of-${name}`, name);
+  assert.equal(env.reel_ffmpeg, 'lower-case-name');
+});
+
+test('every other REEL_* name is dropped (an unknown one, the state, cache, speed, verdict and muse-eval paths)', () => {
+  const other = ['REEL_STATE_DIR', 'REEL_CACHE', 'REEL_SPEED_FILE', 'REEL_GPU_VERDICT_FILE', 'REEL_MUSE_EVAL', 'REEL_SOMETHING_NEW', 'REELX_FFMPEG', 'REEL_', 'REEL_FFMPEG2'];
+  const env = buildEngineEnv(bareConfig(), Object.fromEntries(other.map((n) => [n, 'x'])));
+  for (const name of other) assert.equal(name in env, false, name);
+});
+
+for (const name of REEL_DENIED) {
+  test(`${name} is denied: it never reaches the engine, in any letter case`, () => {
+    const env = buildEngineEnv(bareConfig(), { [name]: '1', [name.toLowerCase()]: '1' });
+    assert.equal(name in env, false, name);
+    assert.equal(name.toLowerCase() in env, false, name.toLowerCase());
+    assert.deepEqual(Object.keys(env).filter((k) => /sandbox|ignore_fx|settings|test/i.test(k)), []);
+  });
+}
 
 // ---- local-tools.json keys ----
 
