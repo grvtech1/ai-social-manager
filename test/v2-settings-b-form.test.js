@@ -352,7 +352,7 @@ function addEl(doc, parent, tag, id, props = {}) {
 const flush = async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r)); };
 const click = (el) => el.dispatchEvent(Object.assign(new FakeEvent('click'), { target: el }));
 
-function cardRig({ laptop = true, routes = {}, answer = true } = {}) {
+function cardRig({ laptop = true, routes = {}, answer = true, refreshFails = false } = {}) {
   const doc = createDocument();
   const panel = doc.createElement('div');
   doc.body.append(panel);
@@ -381,7 +381,7 @@ function cardRig({ laptop = true, routes = {}, answer = true } = {}) {
     }
   };
   const confirm = async (opts) => { asked.push(opts); return answer; };
-  const ctx = Object.freeze({ edits, laptop, api, say: (k, t) => said.push([k, t]), refresh: async () => { refreshed += 1; }, paint, confirm });
+  const ctx = Object.freeze({ edits, laptop, api, say: (k, t) => said.push([k, t]), refresh: async () => { refreshed += 1; if (refreshFails) throw new Error('offline'); }, paint, confirm });
   return { doc, panel, calls, said, painted, asked, ctx, refreshed: () => refreshed };
 }
 
@@ -679,6 +679,29 @@ test('presenter photo: no file or no "this is me" tick sends nothing; a good pho
   stop();
 });
 
+const REFRESH_LATE = 'Done. The page could not refresh: reload to see it.';
+
+test('voice cards: a clip that was saved or removed is not reported as failed when only the page refresh fails', async () => {
+  const routes = { ...VOICE_ROUTES(), 'POST /api/settings/voice-ref': {}, 'DELETE /api/settings/voice-ref': {} };
+  const r = cardRig({ routes, refreshFails: true });
+  const stop = VoiceView.voiceCards(r.panel, r.ctx);
+  const d = voiceDom(r);
+  await flush();
+  d['pps-ref-file'].files = [{ name: 'me.wav', size: 100, type: 'audio/wav' }];
+  d['pps-ref-consent'].checked = true;
+  d['pps-ref-text'].value = 'Hello there';
+  click(d['pps-ref-save']);
+  await flush();
+  assert.ok(r.said.some(([, t]) => t === 'Reference clip saved.'), 'saved is said');
+  assert.equal(d['pps-ref-err'].textContent, REFRESH_LATE, 'not "not saved"');
+  assert.equal(d['pps-ref-save'].getAttribute('aria-busy'), null);
+  click(d['pps-ref-clear']);
+  await flush();
+  assert.ok(r.said.some(([, t]) => t === 'Reference clip removed.'));
+  assert.equal(d['pps-ref-err'].textContent, REFRESH_LATE, 'not "could not be removed"');
+  stop();
+});
+
 async function photoRig(opts = {}) {
   const routes = {
     'GET /api/assets': [{ id: 'a1', kind: 'presenter_photo', url: '/media/a1.jpg' }],
@@ -687,7 +710,7 @@ async function photoRig(opts = {}) {
     'PUT /api/settings': {},
     ...opts.routes,
   };
-  const r = cardRig({ routes, answer: opts.answer });
+  const r = cardRig({ routes, answer: opts.answer, refreshFails: opts.refreshFails });
   const stop = BrandView.presenterCards(r.panel, r.ctx);
   const root = r.panel.querySelector('.pps-cards');
   addEl(r.doc, root, 'div', 'pps-photo-slot');
@@ -805,6 +828,22 @@ test('presenter photo: a retry after "saved but not in use yet" reuses the photo
   assert.equal(posts, 2, 'another file is another upload');
   assert.deepEqual(q.r.calls.filter((c) => c.method === 'PUT').map((c) => c.body.presenter.photoAssetId), ['b1', 'b2']);
   q.stop();
+});
+
+test('presenter photo: when only the page refresh fails after the photo was set, it is not reported as failed, and nothing is uploaded again', async () => {
+  let posts = 0;
+  const p = await photoRig({ refreshFails: true, routes: { 'POST /api/assets': () => { posts += 1; return { id: 'a2' }; } } });
+  p.ready();
+  click(p.save);
+  await flush();
+  assert.deepEqual(p.r.said.find(([, t]) => t === 'Photo saved.'), ['polite', 'Photo saved.']);
+  assert.equal(p.slot.querySelector('#pps-photo-err').textContent, REFRESH_LATE);
+  assert.ok(!/not in use yet|could not be saved/.test(p.slot.querySelector('#pps-photo-err').textContent));
+  assert.equal(posts, 1, 'one upload');
+  click(p.remove);
+  await flush();
+  assert.equal(p.slot.querySelector('#pps-photo-err').textContent, REFRESH_LATE, 'removal went through too');
+  p.stop();
 });
 
 test('presenter photo: the error line is tied to the file box or the consent box it is about', async () => {

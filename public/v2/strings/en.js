@@ -81,7 +81,7 @@ export const STRINGS = deepFreeze({
     page: {
       title: 'Settings', sectionsLabel: 'Settings sections', saveHint: 'Press Ctrl+S to save your changes.',
       phoneNote: 'Settings can only be changed on the laptop. A phone cannot change settings, secrets or accounts, so this page is read-only here.',
-      loadFailed: 'Settings did not load. Try again.', retry: 'Try again', fallbackNote: 'This part of Settings is still the earlier page.',
+      loadFailed: 'Settings did not load. Try again.', refreshLate: 'Done. The page could not refresh: reload to see it.', retry: 'Try again', fallbackNote: 'This part of Settings is still the earlier page.',
       problems: 'Some saved settings were not valid, so their default values are used: {list}. The next save keeps everything else as it was.',
     },
     intro: {

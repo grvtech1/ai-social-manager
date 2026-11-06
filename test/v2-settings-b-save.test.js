@@ -302,6 +302,69 @@ test('a yes drops the changes and goes to the address that was asked for; a seco
   assert.ok(!after.stopped, 'with nothing to lose the router goes on');
 });
 
+// With the Navigation API (navigation.currentEntry.index) the guard undoes the move itself, so the history keeps every entry:
+// a new page is undone with history.go(-1) (the entry stays as a forward entry, nothing is overwritten), Back with go(+1), Forward with go(-1).
+function navRig() {
+  const store = L.createEditStore(BASE());
+  const { map, doc, win } = targets();
+  const nav = { index: 3, traversed: [], restored: [], went: [], asked: 0 };
+  const off = Save.guardLeaving({
+    store, ask: async () => { nav.asked += 1; return false; }, go: (h) => nav.went.push(h), restore: (h) => nav.restored.push(h),
+    index: () => nav.index, traverse: (delta) => { nav.traversed.push(delta); nav.index += delta; }, doc, win, currentHash: () => '#/settings/voice',
+  });
+  store.apply('brand.name', 'N');
+  return { nav, store, onHash: map.get('win:hashchange'), off };
+}
+const settle = () => new Promise((res) => setImmediate(res));
+
+test('a new page (G+letter, Ctrl+K, N): the move is undone with history.go(-1), nothing is overwritten, and the undo itself is not asked about', async () => {
+  const r = navRig();
+  r.nav.index = 4; // the push made entry 4
+  const ev = hashEvent('#/settings/voice', '#/videos');
+  r.onHash(ev);
+  assert.ok(ev.stopped);
+  assert.deepEqual(r.nav.traversed, [-1]);
+  assert.deepEqual(r.nav.restored, [], 'no replaceState: no duplicate entry');
+  assert.equal(r.nav.index, 3);
+  const undo = hashEvent('#/videos', '#/settings/voice'); // the event our own go() causes
+  r.onHash(undo);
+  assert.ok(undo.stopped, 'the router never sees our own undo');
+  await settle();
+  assert.equal(r.nav.asked, 1, 'one question, not two');
+  assert.deepEqual(r.nav.traversed, [-1], 'the undo is not undone again');
+});
+
+test('Back and Forward are undone the other way round; the entry that was left is never overwritten', async () => {
+  const back = navRig();
+  back.nav.index = 2; // Back
+  back.onHash(hashEvent('#/settings/voice', '#/today'));
+  assert.deepEqual(back.nav.traversed, [1], 'forward again by one');
+  assert.deepEqual(back.nav.restored, []);
+  const fwd = navRig();
+  fwd.nav.index = 4; // Forward
+  fwd.onHash(hashEvent('#/settings/voice', '#/ideas'));
+  assert.deepEqual(fwd.nav.traversed, [-1], 'back again by one');
+});
+
+test('a hash change that is not the undo we expect is held like any other (a stale flag cannot swallow a real move)', async () => {
+  const r = navRig();
+  r.nav.index = 4;
+  r.onHash(hashEvent('#/settings/voice', '#/videos'));
+  // the undo never came; the next real move arrives instead
+  r.nav.index = 4;
+  const next = hashEvent('#/settings/voice', '#/ideas');
+  r.onHash(next);
+  assert.ok(next.stopped);
+  assert.deepEqual(r.nav.traversed, [-1, -1], 'it is undone and asked about');
+});
+
+test('without the Navigation API the guard falls back to putting the old address back with replaceState', () => {
+  const r = hashRig();
+  r.store.apply('brand.name', 'N');
+  r.onHash(hashEvent('#/settings/voice', '#/inbox'));
+  assert.deepEqual(r.restored, ['#/settings/voice']);
+});
+
 test('the guard removes the hashchange listener with the others', () => {
   const r = hashRig();
   assert.ok(r.map.has('win:hashchange'));

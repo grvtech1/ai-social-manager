@@ -91,7 +91,12 @@ export function createSaveController({ store, api, say, paint, onSaved = () => {
  * Holds a click on a link to another page, and a closing tab, while the store has changes. `ask()` resolves true when he chose to leave;
  * the default answer of the question is to stay. Returns a function that removes both listeners.
  */
-export function guardLeaving({ store, ask, go, doc, win, currentHash, restore = (hash) => win.history?.replaceState?.(null, '', hash || '#') }) {
+export function guardLeaving({
+  store, ask, go, doc, win, currentHash,
+  restore = (hash) => win.history?.replaceState?.(null, '', hash || '#'),
+  index = () => win.navigation?.currentEntry?.index ?? null, // the Navigation API (Chrome, Edge); null where it does not exist
+  traverse = (delta) => win.history?.go?.(delta),
+}) {
   let asking = false; // one question at a time
   const question = (target) => {
     if (asking) return;
@@ -112,11 +117,22 @@ export function guardLeaving({ store, ask, go, doc, win, currentHash, restore = 
   };
   // A change of address without a click (G and a letter, Ctrl+K "Go to", N, the browser's Back and Forward). The router listens for the same event
   // and would close this page at once, so this listener runs first (capture: a capturing listener on the window goes before the router's), stops the
-  // event, and puts the old address back without a new event (replaceState). The page, and what he typed, stay.
+  // event, and undoes the move. With the Navigation API the entry index tells how far it moved, so history.go(-delta) walks back and every history
+  // entry stays (a new page stays as a forward entry; Back and Forward are walked the other way). Without it the old address is put back with
+  // replaceState (the entry that was moved to is overwritten). The page, and what he typed, stay.
+  const heldIndex = index();
+  let undoing = null; // the address our own history.go() is about to bring back; that one event is swallowed too
   const onHash = (ev) => {
     if (store.count() === 0) return;
     ev.stopImmediatePropagation?.();
-    restore(hashOf(ev.oldURL));
+    const back = hashOf(ev.oldURL);
+    if (undoing !== null) {
+      const expected = undoing;
+      undoing = null;
+      if (hashOf(ev.newURL) === expected) return; // the walk back we asked for
+    }
+    const now = index();
+    if (now !== null && heldIndex !== null && now !== heldIndex) { undoing = back; traverse(heldIndex - now); } else restore(back);
     question(hashOf(ev.newURL) || currentHash());
   };
   const onUnload = (ev) => {

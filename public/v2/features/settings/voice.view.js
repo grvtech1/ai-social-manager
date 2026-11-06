@@ -81,6 +81,7 @@ export function voiceCards(panel, ctx) {
 
   // One upload or removal at a time: a second click while one runs does nothing (a second upload would delete the first on the server).
   const busyOn = (on) => { busy = on; setBusy(root, BUSY, on); };
+  const refreshSoft = async () => { try { await ctx.refresh(); } catch { err(T.page.refreshLate); } };
 
   async function saveRef() {
     if (busy) return;
@@ -94,14 +95,17 @@ export function voiceCards(panel, ctx) {
     busyOn(true);
     ctx.say('polite', C.refBusy);
     try {
-      const q = new URLSearchParams({ filename: file.name, voice_consent: '1', transcript: text });
-      await ctx.api('POST', `/api/settings/voice-ref?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'audio/wav' } });
-      ctx.say('polite', C.refSaved);
+      try {
+        const q = new URLSearchParams({ filename: file.name, voice_consent: '1', transcript: text });
+        await ctx.api('POST', `/api/settings/voice-ref?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'audio/wav' } });
+      } catch (e) {
+        const key = uploadErrorKey(e?.message);
+        err(C.err[key], ERR_CONTROL[key]);
+        return;
+      }
+      ctx.say('polite', C.refSaved); // the clip is saved; a page that cannot refresh afterwards does not make that untrue
       await loadRef();
-      await ctx.refresh();
-    } catch (e) {
-      const key = uploadErrorKey(e?.message);
-      err(C.err[key], ERR_CONTROL[key]);
+      await refreshSoft();
     } finally { busyOn(false); }
   }
 
@@ -112,11 +116,16 @@ export function voiceCards(panel, ctx) {
     if (!yes) { busy = false; return; }
     busyOn(true);
     try {
-      await ctx.api('DELETE', '/api/settings/voice-ref');
+      try {
+        await ctx.api('DELETE', '/api/settings/voice-ref');
+      } catch {
+        err(C.refRemoveFailed);
+        return;
+      }
       ctx.say('polite', C.refCleared);
       await loadRef();
-      await ctx.refresh();
-    } catch { err(C.refRemoveFailed); } finally { busyOn(false); }
+      await refreshSoft();
+    } finally { busyOn(false); }
   }
 
   const onClick = (ev) => {

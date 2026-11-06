@@ -69,22 +69,33 @@ export function presenterCards(panel, ctx) {
     let uploaded = false;
     const key = `${file.name}|${file.size}|${file.lastModified}`;
     try {
-      // A retry after "saved but not in use yet" uses the photo that is already uploaded, so no second asset is made.
-      let assetId = sent?.key === key ? sent.id : null;
-      if (!assetId) {
-        const q = new URLSearchParams({ kind: 'presenter_photo', usage_rights: 'owned', voice_consent: '1', filename: file.name });
-        const asset = await ctx.api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'image/jpeg' } });
-        assetId = asset.id;
-        sent = { key, id: assetId };
+      try {
+        // A retry after "saved but not in use yet" uses the photo that is already uploaded, so no second asset is made.
+        let assetId = sent?.key === key ? sent.id : null;
+        if (!assetId) {
+          const q = new URLSearchParams({ kind: 'presenter_photo', usage_rights: 'owned', voice_consent: '1', filename: file.name });
+          const asset = await ctx.api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'image/jpeg' } });
+          assetId = asset.id;
+          sent = { key, id: assetId };
+        }
+        uploaded = true;
+        await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: assetId } });
+      } catch {
+        err(uploaded ? P.notInUse : P.failed);
+        return;
       }
-      uploaded = true;
-      await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: assetId } });
       sent = null;
-      ctx.say('polite', P.saved);
-      await ctx.refresh();
-      busyOn(false); // the card is drawn again below, so free it before
-      await drawPhoto();
-    } catch { err(uploaded ? P.notInUse : P.failed); } finally { busyOn(false); }
+      ctx.say('polite', P.saved); // the photo is set; a page that cannot refresh afterwards does not make that untrue
+      await finish();
+    } finally { busyOn(false); }
+  }
+
+  /** After a change that went through: re-read the settings, draw the card again, and (only then, the redraw would erase it) say if the re-read failed. */
+  async function finish() {
+    const fresh = await ctx.refresh().then(() => true, () => false);
+    busyOn(false);
+    await drawPhoto();
+    if (!fresh) err(T.page.refreshLate);
   }
 
   async function removePhoto(btn) {
@@ -94,12 +105,15 @@ export function presenterCards(panel, ctx) {
     if (!yes) { busy = false; return; }
     busyOn(true);
     try {
-      await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: '' } });
+      try {
+        await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: '' } });
+      } catch {
+        err(P.removeFailed);
+        return;
+      }
       ctx.say('polite', P.removed);
-      await ctx.refresh();
-      busyOn(false);
-      await drawPhoto();
-    } catch { err(P.removeFailed); } finally { busyOn(false); }
+      await finish();
+    } finally { busyOn(false); }
   }
   const onClick = (ev) => {
     const btn = ctx.laptop ? ev.target.closest?.('button[data-action]') : null;
