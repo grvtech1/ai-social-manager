@@ -340,4 +340,60 @@ export const STRINGS = deepFreeze({
     wrap: { title: 'That is a wrap.', body: 'Every comment has an answer. New ones show up here.', today: 'Back to Today' },
     loadFailed: 'Comments did not load. Try again.',
   },
+  // R4-V2 P6-B3: the Ideas page. {n}, {done}, {left}, {why} are filled in by code.
+  ideas: {
+    title: 'Ideas', strip: 'Ideas · picked for you', loadFailed: 'Ideas did not load. Try again.', retry: 'Try again', loading: 'Loading ideas…',
+    summary: { some: { one: '{n} idea to sort.', other: '{n} ideas to sort.' }, hint: 'Start sends one to writing. Later moves it to the back. Drop removes it.', none: 'Nothing to sort.' },
+    writing: { one: '{n} video is being written.', other: '{n} videos are being written.', link: 'See them' },
+    actions: { own: 'Start your own video', research: 'Find new ideas', researchQueued: 'Looking for new ideas. Come back in a minute.', researchFailed: 'Could not start the search for ideas: {why}' },
+    queue: { label: 'Ideas waiting', progress: '{done} done this session', left: '{left} left', progressLabel: '{done} done, {left} left', more: 'And {n} more in the queue' },
+    focus: {
+      region: 'The open idea', sources: { one: '{n} source', other: '{n} sources' }, big: 'Big story', timeSensitive: 'Time-sensitive',
+      few: 'Only {n} sources so far. The script will mark anything that is not confirmed.', none: 'No source yet. The script will mark anything that is not confirmed.', sourcesLabel: 'Where it comes from', open: 'Open the story',
+      kinds: { news: 'AI news', tool: 'AI tool', howto: 'How-to', gadget: 'Gadget', security: 'Security', other: 'Idea' },
+      takeaway: 'The point of the video',
+    },
+    facts: { summary: 'Check the facts before you start', loading: 'Checking the sources…', failed: 'The facts did not load: {why}', disputed: 'The sources disagree: {context}: {values}. Say this instead: {useInstead}', none: 'No fact is confirmed by 2 independent sources, so the script will use advice only.', refused: 'Not used: {url}. {reason}' },
+    buttons: { start: 'Start video', later: 'Later', drop: 'Drop' },
+    toasts: {
+      started: 'Started. The script is being written.', startedPaused: 'Started. The script waits until background work resumes.', dropped: 'Idea dropped.',
+      droppedAnnounce: 'Idea dropped. Undo is available.', undo: 'Undo', undone: 'Undone. The idea is back in the queue.', later: 'Moved to the back of the queue.',
+      startFailed: 'Could not start this video: {why}', dropFailed: 'Could not drop this idea: {why}',
+    },
+    empty: { title: 'No more ideas today', body: 'Find new ideas, or start one of your own.' },
+    own: {
+      title: 'Start a video', label: 'What is the video about?', hint: 'One sentence, 5 to 120 characters.', submit: 'Start video', cancel: 'Cancel', close: 'Close',
+      errors: { empty: 'Write what the video is about.', short: 'Write at least 5 characters.', long: 'Keep it to 120 characters or less.' }, failed: 'Could not start the video: {why}',
+    },
+  },
+  // R4-V2 P6-B3: the Stats page. Every number on it comes with its own n; a hint is never called a rule.
+  stats: {
+    title: 'Stats', strip: 'Stats · numbers from the platforms', loadFailed: 'Stats did not load. Try again.', retry: 'Try again', loading: 'Loading numbers…',
+    tabsLabel: 'Stats sections', tabs: { week: 'This week', videos: 'All videos', learning: 'Learning', more: 'Check-ins and imports' },
+    summary: { some: '{with} of {n} published videos have numbers.', dueOne: '{n} check-in is due.', dueMany: '{n} check-ins are due.', empty: 'No video has been published from the app yet.' },
+    empty: { title: 'No numbers yet', body: 'Numbers show up about a day after a video goes live. A lesson needs at least 3 videos of one kind.', action: 'See videos' },
+    week: {
+      lessonTitle: 'This week’s lesson', bestTitle: 'Best in the last 7 days', viewsLabel: '{platform} views so far', open: 'Open the video', daysAgo: { one: 'Posted {n} day ago', other: 'Posted {n} days ago' }, today: 'Posted today',
+      none: 'No video from the last 7 days has numbers yet.', basis: 'Ranked on YouTube first, then Instagram, then Facebook. The platforms count views in their own ways, so they are never added together.', videosLabel: 'Videos in the last 7 days',
+    },
+    lesson: {
+      none: 'Too few videos per kind to compare yet (n {n} with YouTube numbers).',
+      pair: '{a}: median {am} YouTube views (n {an}). {b}: median {bm} (n {bn}).',
+      hint: 'The middle halves of the two kinds overlap, or there are few videos, so this is a hint, not a rule. Try the leading kind again and check.',
+      gap: 'The gap is bigger than the usual spread. Lean into the leading kind, and keep checking.',
+      from: 'From {n} videos. Small numbers swing a lot; one viral video can move a median.',
+    },
+    show: { label: 'Show as', charts: 'Charts', table: 'Table' },
+    chart: {
+      youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', panel: '{platform} · median {median} (n {n})', median: 'median {median}', n: 'n {n}',
+      noNumber: 'no number', noNumbersYet: 'no numbers yet', none: 'No video has numbers yet.',
+      barsHeading: 'Views of the newest {count} videos', barsNote: 'Same scale in both panels. The dashed line is the median of each panel. A dashed box means the number is missing, with the reason.',
+      barsTitle: 'Views of the newest {count} videos with numbers', barsDesc: 'Two panels on the same scale, YouTube and Instagram. The dashed line is the median of each panel. A dashed box means the number is missing. The table view lists every number.',
+      stripHeading: 'Which kind of video works', stripNote: 'YouTube views, {n} videos. One dot per video. With fewer than 10 videos in a kind, treat its median as a rough guide.',
+      stripTitle: 'YouTube views by kind of video', stripDesc: 'One dot per video. The dark tick is the median. The pale band is the middle half of the videos, shown when a kind has 4 or more. The table view lists every number.',
+    },
+    table: { heading: 'All {n} published videos', caption: 'Every published video and its views so far', video: 'Video', who: 'Who speaks', days: 'Days', youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' },
+    missing: { failed: 'failed', notPosted: 'not posted', under24: 'under 24 h', notIn: 'not in yet', unknown: 'unknown' },
+    more: { loading: 'Loading…', failed: 'This part did not load: {why}' },
+  },
 });
