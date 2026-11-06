@@ -55,6 +55,7 @@ const ask = async (opts) => {
 const rectOf = (selector) => {
   const e = document.querySelector(selector);
   if (!e) return null;
+  e.scrollIntoView({ block: 'center', inline: 'center' }); // a real mouse click only lands on what is inside the window
   const r = e.getBoundingClientRect();
   return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), w: Math.round(r.width), h: Math.round(r.height), bottom: Math.round(r.bottom), top: Math.round(r.top) };
 };
@@ -226,12 +227,19 @@ test('targets: close button, dialog buttons, menu items, tabs, Undo are at least
   await p.run(fixture);
   await p.run(mountTabs);
   await p.run(mountMenu);
+  const measure = (selector) => p.evalJs(`(() => { const all = [...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => { const r = e.getBoundingClientRect(); return { cls: e.className, w: Math.round(r.width), h: Math.round(r.height) }; }); return { count: all.length, small: all.filter((r) => r.w < 44 || r.h < 44) }; })()`);
+  // The menu list is measured while it is OPEN (a closed list is display:none: 0 x 0) and before a dialog opens (focus moving into a dialog closes the menu).
   await p.run(() => { window.__m.open(); return true; });
+  const open = await measure('.pp-menu__item, .pp-menu__btn, .pp-tabs__tab');
+  assert.equal(open.count, 7, '3 menu items + the menu button + 3 tabs');
+  assert.deepEqual(open.small, []);
+  await p.run(() => { window.__m.close(); return true; });
   await p.run(showToast, { message: 'Moved', duration: 60_000, undo: true });
   await p.run(ask);
   await p.sleep(400);
-  const small = await p.evalJs(`[...document.querySelectorAll('.pp-dialog__btn, .pp-dialog__x, .pp-menu__item, .pp-menu__btn, .pp-tabs__tab, .pp-toast__undo')].map((e) => { const r = e.getBoundingClientRect(); return { cls: e.className, w: Math.round(r.width), h: Math.round(r.height) }; }).filter((r) => r.w < 44 || r.h < 44)`);
-  assert.deepEqual(small, []);
+  const rest = await measure('.pp-dialog__btn, .pp-dialog__x, .pp-toast__undo');
+  assert.equal(rest.count, 3, 'Cancel + Delete video + the toast Undo; the confirm dialog has no X');
+  assert.deepEqual(rest.small, []);
 });
 
 // ---------------------------------------------------------------- tabs
@@ -319,11 +327,15 @@ test('toast: the words go to the polite region, the page keeps exactly two live 
   const p = await page();
   await p.open('#/today');
   await p.wait(DRAWN);
-  assert.deepEqual((await p.run(liveRegions)).sort(), ['alert-region', 'announce-polite'], 'before: the two regions of the shell');
+  // #/today is still a legacy page, and on a legacy page the shell keeps #toasts as a polite region for the v1 helpers: so the baseline is
+  // whatever the page has now, and the toast region must add nothing to it (it is its own plain box, not inside #toasts).
+  const before = (await p.run(liveRegions)).sort();
+  assert.ok(before.includes('announce-polite') && before.includes('alert-region'), `the shell's two regions are there (${before.join(', ')})`);
   await p.run(showToast, { message: 'Saved', duration: 700 });
   assert.equal(await p.evalJs('document.getElementById("announce-polite").textContent'), 'Saved');
   assert.equal(await p.evalJs('document.getElementById("alert-region").textContent'), '', 'never the assertive region');
-  assert.equal((await p.run(liveRegions)).length, 2, 'after: still two');
+  assert.deepEqual((await p.run(liveRegions)).sort(), before, 'after: the toast added no live region');
+  assert.equal(await p.evalJs('document.querySelector(".pp-toasts").closest("#toasts")'), null, 'and it is not inside the v1 #toasts region, so nothing is read twice');
   assert.ok((await p.run(rectOf, '.pp-toast')).h > 0, 'visible');
   await p.wait('document.querySelectorAll(".pp-toast").length === 0', 5_000);
   await p.run(showToast, { message: 'Moved', duration: 60_000, undo: true });
