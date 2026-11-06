@@ -121,7 +121,7 @@ export function reelEngineView({ status, projects, picked, job, estimate, itemId
       <button class="btn primary" type="button" data-re-render ${busy || !canRender ? 'disabled' : ''}>${T.render}</button>
     </div>
     ${estimate ? html`<p class="small" data-re-estimate-text>${estimateText(estimate)}</p>` : ''}
-    ${jobHtml(job)}`);
+    <div data-re-job-slot>${jobHtml(job)}</div>`);
 }
 
 // ---- wiring ----
@@ -141,10 +141,21 @@ export function mountReelEngine(slot, item, stillShown = () => true) {
     const p = projects[picked.project] ?? projects[0];
     return { projectDir: p.projectDir, specFile: (p.specs[picked.spec] ?? p.specs[0]).specFile, ...(withItem && picked.onItem && item?.id ? { contentId: item.id } : {}) };
   };
+  let drawnBusy = null; // whether the card was last drawn with its buttons off (a job waiting or running)
   const draw = () => {
     if (!alive()) return;
+    drawnBusy = ACTIVE.includes(job?.status);
     remount(slot, reelEngineView({ status, projects, picked, job, estimate, itemId: item?.id ?? null }));
     wire();
+  };
+  // A poll (every 4 s) redraws only the job part: the folder list, the buttons and an open dropdown are not rebuilt under the cursor.
+  // The whole card is drawn again only when the buttons must change (the job starts or ends) or the job part is not there.
+  const drawJob = () => {
+    if (!alive()) return;
+    const jobSlot = slot.querySelector('[data-re-job-slot]');
+    if (!jobSlot || ACTIVE.includes(job?.status) !== drawnBusy) return draw();
+    remount(jobSlot, jobHtml(job));
+    wireJob();
   };
   const schedule = () => {
     clearTimeout(timer);
@@ -154,7 +165,7 @@ export function mountReelEngine(slot, item, stillShown = () => true) {
   async function refreshJob() {
     if (!job) return;
     job = (await api('GET', `${API}/jobs/${job.id}`)).job;
-    draw();
+    drawJob();
     schedule();
   }
   async function start(kind) {
@@ -174,6 +185,9 @@ export function mountReelEngine(slot, item, stillShown = () => true) {
     }));
     slot.querySelector('[data-re-preview]')?.addEventListener('click', (e) => act(e.currentTarget, () => start('preview'), T.started));
     slot.querySelector('[data-re-render]')?.addEventListener('click', (e) => act(e.currentTarget, () => start('render'), T.started));
+    wireJob();
+  }
+  function wireJob() {
     slot.querySelector('[data-re-cancel]')?.addEventListener('click', (e) => {
       const btn = e.currentTarget;
       return act(btn, async () => {

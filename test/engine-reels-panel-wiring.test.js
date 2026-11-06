@@ -32,6 +32,17 @@ function fakeSlot() {
     querySelector(sel) {
       const m = /^\[(data-re-[a-z-]+)\]$/.exec(sel);
       if (!m || !html.includes(m[1])) return null;
+      if (m[1] === 'data-re-job-slot') {
+        // the job part of the card: setting its content changes only that part of the page (the other elements keep their identity)
+        return {
+          querySelectorAll: () => [],
+          get innerHTML() { return /<div data-re-job-slot>([\s\S]*)<\/div>\s*<\/section>\s*$/.exec(html)?.[1] ?? ''; },
+          set innerHTML(v) {
+            html = html.replace(/(<div data-re-job-slot>)[\s\S]*(<\/div>\s*<\/section>\s*)$/, (_, a, b) => `${a}${String(v)}${b}`);
+            delete els['data-re-cancel']; // the buttons of the job part are new elements
+          },
+        };
+      }
       els[m[1]] ??= fakeElement(html, m[1]);
       return els[m[1]];
     },
@@ -149,6 +160,42 @@ test('Preview posts the folder and spec, then follows the job: every 15 s while 
   t.mock.timers.tick(60_000);
   await flush();
   assert.equal(jobCalls(), 3, 'a finished job is not asked about again');
+});
+
+test('a poll redraws only the job part: the folder list and the three buttons stay the same elements (an open dropdown is not closed); the card is drawn again only when the job starts or ends (round 2 L7/L10)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const server = fakeServer(t, { status: ENABLED });
+  const slot = fakeSlot();
+  t.after(mountReelEngine(slot, { id: 'cnt_1' }));
+  await flush();
+  slot.querySelector('[data-re-preview]').fire('click');
+  await flush();
+  const reel = slot.querySelector('[data-re-reel]');
+  const preview = slot.querySelector('[data-re-preview]');
+  assert.match(slot.innerHTML, /data-re-preview[^>]*disabled/, 'a waiting job disables the buttons');
+
+  server.state.made = detail({ status: 'running', attempt: 1, progress: { done: 1, toRender: 2, percent: 50 } });
+  t.mock.timers.tick(15_000);
+  await flush();
+  assert.match(slot.innerHTML, /data-w="50"/, 'the job part shows the new progress');
+  assert.equal(slot.querySelector('[data-re-reel]'), reel, 'the folder list is the same element');
+  assert.equal(slot.querySelector('[data-re-preview]'), preview, 'so is a button');
+  server.state.made = detail({ status: 'running', attempt: 1, progress: { done: 2, toRender: 2, percent: 100 } });
+  t.mock.timers.tick(4000);
+  await flush();
+  assert.match(slot.innerHTML, /data-w="100"/);
+  assert.equal(slot.querySelector('[data-re-reel]'), reel, 'and again after the next poll');
+
+  slot.querySelector('[data-re-cancel]').fire('click'); // the Stop button of the redrawn job part is wired
+  await flush();
+  assert.ok(server.calls.includes('POST /api/engine-reels/jobs/job_abc123456/cancel'));
+
+  server.state.made = detail({ status: 'succeeded', cancellable: false, attempt: 1, result: { windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1, gpu: null, previewUrl: '/api/engine-reels/preview/job_abc123456' } });
+  t.mock.timers.tick(4000);
+  await flush();
+  assert.match(slot.innerHTML, /<video/);
+  assert.notEqual(slot.querySelector('[data-re-reel]'), reel, 'the card is drawn again when the job ends: the buttons work again');
+  assert.doesNotMatch(slot.innerHTML, /data-re-preview[^>]*disabled/);
 });
 
 test('Render posts the folder and spec; "file on this item" adds the item id, and only then', async (t) => {
