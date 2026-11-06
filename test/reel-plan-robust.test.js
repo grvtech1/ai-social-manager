@@ -133,3 +133,11 @@ test('checkPlan leaves the plan untouched (frozen input)', () => {
   const freeze = (o) => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
   assert.doesNotThrow(() => checkPlan(freeze(plan), { timeline: HACK.timeline, sources: [] }));
 });
+
+test('a segment named like an object internal is refused with a clear message (it used to vanish silently)', () => {
+  const t = STAT.timeline;
+  for (const name of ['__proto__', 'constructor', 'prototype']) {
+    const segs = JSON.parse(`{"${name}": [0, ${t.dur}]}`);
+    assert.throws(() => planReel({ ...STAT, timeline: { ...t, segs } }), (e) => plain(e) && /reserved/.test(e.message) && e.message.includes(name), name);
+  }
+});

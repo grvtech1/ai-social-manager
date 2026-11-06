@@ -2,11 +2,12 @@
 // recipe ids, anchors, chips, tracker, CTA, light/dark rhythm). Pure: same input -> byte-identical output.
 // The plan is lint-clean by construction (reel-plan-rules.js checks it independently and the result is
 // returned as `plan.lint`). It never turns generated imagery into proof: a number is shown only from a
-// real source that covers its line (same rule as shot-plan.js). Not verified against the real engine lint.
+// real source that covers its line (same rule as shot-plan.js). Verified against lint-spec v1.2-p0 without --probe
+// (6 plans, 800 fuzz inputs); the probe rules and a render are not covered.
 import { z } from 'zod';
 import { invalid } from '../core/errors.js';
 import { canonicalJson, sha256 } from '../core/util.js';
-import { bare, checkPlan, debounce, isPayoffWord, loadContract, normNumber, numbersOnScreen, recipeOf, sourceNumbers, spokenIn } from './reel-plan-rules.js';
+import { bare, checkPlan, chipEarliest, debounce, engineDigits, isPayoffWord, loadContract, normNumber, numbersOnScreen, recipeOf, sourceNumbers, spokenIn } from './reel-plan-rules.js';
 
 const r3 = (x) => Math.round(x * 1000) / 1000;
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -67,7 +68,12 @@ function checkTimeline(t, bar) {
   for (const [sid, [a, b]] of segs) if (!(a >= 0 && b > a && b <= t.dur + 0.02)) throw invalid(`Segment "${sid}" must satisfy 0 <= a < b <= the reel length`);
 }
 
+const RESERVED_SEGS = ['__proto__', 'constructor', 'prototype'];
+
 function readInput(raw, bar) {
+  const segNames = raw?.timeline?.segs && typeof raw.timeline.segs === 'object' ? Object.keys(raw.timeline.segs) : [];
+  const reserved = segNames.find((n) => RESERVED_SEGS.includes(n));
+  if (reserved) throw invalid(`The segment name "${reserved}" is reserved: name the chapter something else`);
   const p = inputSchema.safeParse(raw);
   if (!p.success) {
     const why = p.error.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ');
@@ -121,8 +127,10 @@ function lineChips(line, cap, sources) {
         ? cap.words.findIndex((_, i) => phrase.every((p, k) => bare(cap.words[i + k]?.w ?? '') === p))
         : cap.words.findIndex((w) => normNumber(bare(w.w)) === normNumber(entry.n));
       if (at < 0) continue; // the voice never says it: no chip, so nothing is given away (the rules report CHIP_UNSAID)
-      const word = cap.words[at + (phrase ? entry.sayIndex ?? 0 : 0)];
       const v = ['x', '%'].includes(entry.unit) ? `${entry.n}${entry.unit}` : `${entry.n} ${entry.unit}`;
+      // A number said in words AND as digits in this line: the chip goes on the digit word (the engine measures CHIPSPOIL from it).
+      const digitWord = cap.words.find((w) => engineDigits(w.w).some((d) => engineDigits(v).includes(d)));
+      const word = digitWord ?? cap.words[at + (phrase ? entry.sayIndex ?? 0 : 0)];
       chips.push({ v, n: entry.n, u: entry.unit, s: s.label, sourceId: s.id, at: word.t, word: bare(word.w) });
     }
   }
@@ -142,10 +150,12 @@ function pickKey(words, chips, sourced, names) {
 }
 
 // The window with the fewest broken text rules wins (unsourced number 1000, stale 100, named source 10, payoff 5,
-// key word 3); ties go to a length near 5 with the key near the end. Payoff words left out are listed in spokenOnly.
+// key word 3); then whole clauses (start after a comma or full stop, end on one: never the tail "hai, AI ka"); then a length
+// near 5 with the key near the end. Payoff words left out are listed in spokenOnly.
 function pickHeadline(b, key, ctx) {
   const { words } = b;
   const { bar, sourced, names, spoken } = ctx;
+  const edge = (w) => /[,.;:!?]$/.test(w);
   const said = spoken.map((x) => x.w).join(' ');
   const payoff = spoken.some((x) => isPayoffWord(x.w) && !numbersOnScreen(x.raw).some((d) => !sourced.has(d)));
   const stale = b.to - b.from >= bar.staleCheckMinBeatSec && spoken.length;
@@ -156,7 +166,10 @@ function pickHeadline(b, key, ctx) {
       + (stale && spoken.at(-1).t - win.at(-1).t > bar.staleHeadlineSec ? 100 : 0)
       + names.filter((nm) => said.includes(nm) && !text.includes(nm)).length * 10
       + (payoff && !win.some((w) => isPayoffWord(bare(w.w))) ? 5 : 0) + (s <= key && key < s + len ? 0 : 3);
-    return [bad, Math.abs(len - 5), s <= key && key < s + len ? Math.abs(key - s - (len - 2)) : 99, s];
+    const startsClause = s === 0 ? !ctx.prevWord || edge(ctx.prevWord.w) : edge(words[s - 1].w);
+    const endsClause = edge(win.at(-1).w) || (s + len === words.length && ctx.lastOfCap);
+    const clauseMiss = (startsClause ? 0 : 1) + (endsClause ? 0 : 1) + (edge(win[0].w) ? 2 : 0);
+    return [bad, clauseMiss, Math.abs(len - 5), s <= key && key < s + len ? Math.abs(key - s - (len - 2)) : 99, s];
   };
   const less = (x, y) => { const i = x.findIndex((v, k) => v !== y[k]); return i >= 0 && x[i] < y[i]; };
   let best = null;
@@ -333,14 +346,24 @@ export function planReel(raw) {
     const chips = lineChips(line, cap, sources);
     const cta = CTA_RE.exec(script.lines[i].text)?.[1];
     const parts = splitCap(cap, end, bar).map((p, k) => (i === 0 && k === 0 ? { ...p, from: 0 } : p));
-    return parts.map((p, k) => ({ ...p, line, cap, chips: chips.filter((c) => c.at >= p.from && (c.at < p.to || (k === parts.length - 1 && c.at <= p.to))).slice(0, bar.maxChipsPerBeat), sourced, names: covering, cta, first: k === 0 }));
+    // Place each chip in the beat of its word. Digits spoken just after that beat (the engine looks 4 s ahead) hold the chip
+    // back; if that does not fit in the beat, try the later beats of the line, else drop it (the rules warn CHIP_UNSAID).
+    const slot = (c) => parts.findIndex((p, k) => c.at >= p.from && (c.at < p.to || (k === parts.length - 1 && c.at <= p.to)));
+    const placed = chips.flatMap((c) => {
+      for (let k = slot(c); k >= 0 && k < parts.length; k += 1) {
+        const at = Math.max(c.at, Math.ceil(chipEarliest(timeline, c.v, parts[k].from, parts[k].to) * 1000) / 1000);
+        if (at === c.at || at <= parts[k].to - 0.05) return [{ k, chip: { ...c, at } }];
+      }
+      return [];
+    });
+    return parts.map((p, k) => ({ ...p, line, cap, chips: placed.filter((x) => x.k === k).map((x) => x.chip).sort((a, b) => a.at - b.at).slice(0, bar.maxChipsPerBeat), sourced, names: covering, cta, first: k === 0, last: k === parts.length - 1 }));
   });
 
   const built = raws.reduce((acc, r, index) => {
     const lineInfo = script.lines[r.line - 1];
     const keyIdx = pickKey(r.words, r.chips, r.sourced, r.names.flatMap((s) => s.names.map((n) => n.toLowerCase())));
     const spoken = spokenIn(timeline, r.from, r.to);
-    const win = pickHeadline(r, keyIdx, { bar, sourced: r.sourced, names, spoken });
+    const win = pickHeadline(r, keyIdx, { bar, sourced: r.sourced, names, spoken, prevWord: r.cap.words[r.cap.words.indexOf(r.words[0]) - 1], lastOfCap: r.last });
     const headline = headlineWords(r.words, win.s, win.len, keyIdx);
     const key = r.words[keyIdx];
     const ctaWord = r.cta && r.cap.words.find((w) => bare(w.w) === r.cta.toLowerCase());
@@ -352,7 +375,7 @@ export function planReel(raw) {
     });
     const payoff = spoken.filter((x) => isPayoffWord(x.w));
     const spokenOnly = payoff.length && !headline.some((w) => isPayoffWord(bare(w.w))) ? [...new Set(payoff.map((p) => p.raw))] : null;
-    const beat = { id: `b${pad2(index + 1)}`, from: r.from, to: r.to, line: r.line, recipe: choice.recipe, params: choice.params, anchor: { w: key.w, t: key.t }, headline: { words: headline }, chips: r.chips, words: r.words, key };
+    const beat = { id: `b${pad2(index + 1)}`, opinion: lineInfo.opinion, from: r.from, to: r.to, line: r.line, recipe: choice.recipe, params: choice.params, anchor: { w: key.w, t: key.t }, headline: { words: headline }, chips: r.chips, words: r.words, key };
     return [...acc, { ...beat, spokenOnly, ctaAt: ctaWord && ctaWord.t >= r.from && ctaWord.t < r.to ? { keyword: r.cta, at: ctaWord.t } : null }];
   }, []);
 
@@ -362,7 +385,7 @@ export function planReel(raw) {
   const evs = planEvents(capped, (tracker?.slots ?? []).map((s) => s.at), bar);
   const beats = capped.map((b, i) => ({
     id: b.id, from: b.from, to: b.to, chapter: chapterOf(chapters, b), line: b.line, recipe: b.recipe, params: b.params, anchor: b.anchor, headline: b.headline,
-    chips: b.chips, ...(b.spokenOnly ? { spokenOnly: b.spokenOnly } : {}), ...themes[i], ...evs[i],
+    chips: b.chips, ...(b.spokenOnly ? { spokenOnly: b.spokenOnly } : {}), ...(b.opinion ? { opinion: true } : {}), ...themes[i], ...evs[i],
   }));
   const ctaHit = capped.find((b) => b.ctaAt);
   const plan = {

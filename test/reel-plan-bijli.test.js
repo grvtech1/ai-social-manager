@@ -139,3 +139,18 @@ test('Bijli: unsaid numbers are warned about, not dropped silently', () => {
   assert.match(warned, /0\.3 Wh/);
   assert.match(warned, /0\.26 mL/);
 });
+
+test('Bijli: no headline starts with the tail of a clause ("hai, AI ka faayda is"), and several start and end on a clause edge', () => {
+  const edge = /[,.;:!?]$/;
+  let clean = 0;
+  for (const b of plan.beats) {
+    const words = b.headline.words;
+    assert.equal(edge.test(words[0].w), false, `${b.id} starts with "${words.map((w) => w.w).join(' ')}"`);
+    const caption = cap(b.line).words;
+    const i = caption.findIndex((w) => w.t === words[0].t);
+    const startsClause = i === 0 || edge.test(caption[i - 1].w);
+    const endsClause = edge.test(words.at(-1).w) || caption.findIndex((w) => w.t === words.at(-1).t) === caption.length - 1;
+    if (startsClause && endsClause) clean += 1;
+  }
+  assert.ok(clean >= 5, `${clean} of ${plan.beats.length} headlines are whole clauses (it was 2 before the clause preference)`);
+});

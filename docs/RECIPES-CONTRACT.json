@@ -193,7 +193,7 @@
     }
   },
   "engineSpec": {
-    "$comment": "How the spec writer (R3 engine.import side) turns plan.json into the engine reel spec. The planner never writes the engine spec; this section is the agreement. Engine references: runner lib/lint.mjs and lib/lint-v11.mjs (v1.2-p0). NOT yet verified against the real engine lint: no engine was run.",
+    "$comment": "How the spec writer (R3 engine.import side) turns plan.json into the engine reel spec. The planner never writes the engine spec; this section is the agreement. Engine references: runner lib/lint.mjs and lib/lint-v11.mjs (v1.2-p0). Verified against lint-spec v1.2-p0 without --probe (6 plans, 800 fuzz inputs); the probe rules and a render are not covered.",
     "fieldMap": {
       "top": {
         "duration": "duration (spec.duration; must equal timeline.dur within half a frame)",
@@ -221,6 +221,7 @@
         "in.hard": "hard",
         "events": "events",
         "spokenOnly": "spokenOnly",
+        "opinion": "(dropped: an opinion line needs his OK; hold the run before the voice)",
         "chapter": "(dropped: the strip comes from chapters)",
         "line": "(dropped)",
         "anchor": "(dropped: the arrival target for the scene, 0.15-0.25 s before this word)",
@@ -272,8 +273,8 @@
       },
       "checklistStepPose": {
         "pattern": "count_<step>",
-        "steps": [1,2,3,4,5],
-        "note": "Step k (1 to 5) uses pose count_k and the writer declares beat.count = k (otherwise lint POSECOUNT). Beyond step 5 use the rotation."
+        "steps": [1,2,3],
+        "note": "Step k (1 to 3) uses pose count_k and the writer declares beat.count = k (otherwise lint POSECOUNT). The rig has only count_1..count_3 (count_4 and count_5 are unknown poses): from step 4 on use the rotation."
       }
     },
     "planSchema": {
@@ -319,7 +320,7 @@
           "items": {
             "type": "object",
             "required": ["id","from","to","chapter","line","recipe","params","anchor","headline","chips","theme","events","eventWords","eventKinds"],
-            "properties": {"id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},"from":{"type":"number","minimum":0},"to":{"type":"number","minimum":0},"chapter":{"type":"string"},"line":{"type":"integer","minimum":1},"recipe":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]*@\\d+$"},"params":{"type":"object","additionalProperties":true},"anchor":{"type":"object","required":["w","t"],"properties":{"w":{"type":"string"},"t":{"type":"number","minimum":0}}},"headline":{"type":"object","required":["words"],"properties":{"words":{"type":"array","items":{"type":"object","required":["w","t"],"properties":{"w":{"type":"string"},"t":{"type":"number","minimum":0},"key":{"type":"boolean"},"br":{"type":"boolean"}}},"minItems":2,"maxItems":7}}},"chips":{"type":"array","items":{"type":"object","required":["v","n","u","s","sourceId","at","word"],"properties":{"v":{"type":"string"},"n":{"type":"string"},"u":{"type":"string"},"s":{"type":"string"},"sourceId":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"},"at":{"type":"number","minimum":0},"word":{"type":"string"}}},"maxItems":2},"theme":{"type":"string","enum":["paper","dark"]},"in":{"type":"object","required":["type","dur"],"properties":{"type":{"type":"string","enum":["crossfade"]},"dur":{"type":"number","minimum":0,"maximum":0.6},"hard":{"type":"boolean"}}},"events":{"type":"array","items":{"type":"number","minimum":0}},"eventWords":{"type":"array","items":{"type":["string","null"]}},"eventKinds":{"type":"array","items":{"type":"string","enum":["anchor","chip","word","fill"]}},"spokenOnly":{"type":"array","items":{"type":"string"}}}
+            "properties": {"id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},"from":{"type":"number","minimum":0},"to":{"type":"number","minimum":0},"chapter":{"type":"string"},"line":{"type":"integer","minimum":1},"recipe":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]*@\\d+$"},"params":{"type":"object","additionalProperties":true},"anchor":{"type":"object","required":["w","t"],"properties":{"w":{"type":"string"},"t":{"type":"number","minimum":0}}},"headline":{"type":"object","required":["words"],"properties":{"words":{"type":"array","items":{"type":"object","required":["w","t"],"properties":{"w":{"type":"string"},"t":{"type":"number","minimum":0},"key":{"type":"boolean"},"br":{"type":"boolean"}}},"minItems":2,"maxItems":7}}},"chips":{"type":"array","items":{"type":"object","required":["v","n","u","s","sourceId","at","word"],"properties":{"v":{"type":"string"},"n":{"type":"string"},"u":{"type":"string"},"s":{"type":"string"},"sourceId":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"},"at":{"type":"number","minimum":0},"word":{"type":"string"}}},"maxItems":2},"theme":{"type":"string","enum":["paper","dark"]},"in":{"type":"object","required":["type","dur"],"properties":{"type":{"type":"string","enum":["crossfade"]},"dur":{"type":"number","minimum":0,"maximum":0.6},"hard":{"type":"boolean"}}},"events":{"type":"array","items":{"type":"number","minimum":0}},"eventWords":{"type":"array","items":{"type":["string","null"]}},"eventKinds":{"type":"array","items":{"type":"string","enum":["anchor","chip","word","fill"]}},"spokenOnly":{"type":"array","items":{"type":"string"}},"opinion":{"type":"boolean"}}
           },
           "minItems": 1
         },

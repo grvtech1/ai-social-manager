@@ -4,8 +4,8 @@
 // the contract file is read once. Numbers come from docs/RECIPES-CONTRACT.json (`bar`).
 // Every finding has `rule` (ours), `severity` and `engineCode` (the code the engine lint gives the same fault, or null).
 // Rules: COVERAGE ANCHOR HEADLINE CHIPSPOIL CHIPS NUMBERSRC PAYOFF NAMEDSRC STALEHEAD PARAMS EVENTRATE GAPSPAN
-// LIGHTSHARE THEMEFLIP FLIPDENSITY TRACKER (errors); CTA_MISSING CHIP_UNSAID TRACKER_UNMATCHED TRACKER_ORDER QUOTEPUT (warnings).
-// NOT verified against the real engine lint: no engine was run for this module.
+// LIGHTSHARE THEMEFLIP FLIPDENSITY TRACKER (errors); CTA_MISSING CHIP_UNSAID TRACKER_UNMATCHED TRACKER_ORDER QUOTEPUT OPINION (warnings).
+// Verified against lint-spec v1.2-p0 without --probe (6 plans, 800 fuzz inputs); the probe rules and a render are not covered.
 import fs from 'node:fs';
 
 let contractCache = null;
@@ -80,6 +80,17 @@ export function validateParams(contract, ref, params) {
   const recipe = recipeOf(contract, r.id);
   if (!recipe) return [`unknown recipe ${r.id}`];
   return own(recipe.versions, r.version) ? checkSchema(recipe.versions[r.version].params, params, 'params') : [`${r.id} has no version ${r.version}`];
+}
+
+// The engine's digits() of a string: "1,500" -> "1500", only numbers with 2 digits or a decimal count (lint-v11.mjs CHIPSPOIL).
+export const engineDigits = (s) => (String(s).match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((t) => t.replace(/,/g, '')).filter((d) => d.length > 1 || d.includes('.'));
+
+// The earliest time a chip may show, by the engine's own search: for each number of the chip, the FIRST spoken word that holds
+// its digits anywhere in [a - 0.5, b + 4] across ALL caption units; the chip may show at most 0.3 s before it. -Infinity = no limit.
+export function chipEarliest(timeline, chipText, a, b) {
+  const words = timeline.caps.flatMap((c) => c.words);
+  const limits = engineDigits(chipText).map((n) => words.find((w) => w.t >= a - 0.5 && w.t <= b + 4 && engineDigits(w.w).includes(n))).filter(Boolean).map((w) => w.t - 0.3);
+  return limits.length ? Math.max(...limits) : -Infinity;
 }
 
 // ---- spoken words, payoff words (engine lint-v11.mjs) ----
@@ -199,6 +210,8 @@ function chipRules({ plan, timeline }) {
       if (!spoken.length) out.push(issue('CHIPSPOIL', `Beat ${b.id}: the chip word "${c.word}" is not spoken in this line`, b.id));
       else if (c.at + 0.0005 < Math.min(...spoken)) out.push(issue('CHIPSPOIL', `Beat ${b.id}: chip "${c.v}" shows ${r3(Math.min(...spoken) - c.at)} s before its spoken word`, b.id));
       if (c.at < b.from - 1e-6 || c.at > b.to + 1e-6) out.push(issue('CHIPSPOIL', `Beat ${b.id}: chip "${c.v}" is outside its beat`, b.id));
+      const earliest = chipEarliest(timeline, c.v, b.from, b.to);
+      if (c.at < earliest - 1e-6) out.push(issue('CHIPSPOIL', `Beat ${b.id}: chip "${c.v}" shows ${r3(earliest + 0.3 - c.at)} s before its digits are spoken (the engine looks from 0.5 s before to 4 s after the beat)`, b.id));
     }
   }
   return out;
@@ -308,10 +321,15 @@ function chipUnsaidRules({ plan, sources }) {
   for (const s of sources.filter((x) => x.origin !== 'generated')) {
     for (const num of s.numbers.filter((x) => x.unit)) {
       const shown = plan.beats.some((b) => s.lines.includes(b.line) && b.chips.some((c) => c.sourceId === s.id && normNumber(c.n) === normNumber(num.n)));
-      if (!shown) out.push(issue('CHIP_UNSAID', `Number ${num.n} ${num.unit} (${s.id}, lines ${s.lines.join(', ')}) has no chip: the voice never says it, or its beat already has ${plan.bar.maxChipsPerBeat} chips. Add \`say\` to the source if it is spoken in words`, undefined, 'warn'));
+      if (!shown) out.push(issue('CHIP_UNSAID', `Number ${num.n} ${num.unit} (${s.id}, lines ${s.lines.join(', ')}) has no chip: the voice never says it, its digits are spoken too close after the beat, or its beat already has ${plan.bar.maxChipsPerBeat} chips. Add \`say\` to the source if it is spoken in words`, undefined, 'warn'));
     }
   }
   return out;
+}
+
+function opinionRules({ plan }) {
+  const lines = [...new Set(plan.beats.filter((b) => b.opinion).map((b) => b.line))];
+  return lines.map((n) => issue('OPINION', `Line ${n} is an opinion and needs his OK before the video is made`, plan.beats.find((b) => b.line === n && b.opinion).id, 'warn'));
 }
 
 function ctaRules({ plan }) {
@@ -326,7 +344,7 @@ export function checkPlan(plan, { timeline, sources = [], contract = loadContrac
   const stats = planStats(plan, contract.bar);
   const issues = [
     ...coverageRules(ctx), ...headlineRules(ctx), ...textRules(ctx), ...chipRules(ctx), ...numberRules(ctx), ...paramsRules(ctx),
-    ...paceRules(ctx, stats), ...themeRules(ctx, stats), ...trackerRules(ctx), ...chipUnsaidRules(ctx), ...ctaRules(ctx),
+    ...paceRules(ctx, stats), ...themeRules(ctx, stats), ...trackerRules(ctx), ...chipUnsaidRules(ctx), ...opinionRules(ctx), ...ctaRules(ctx),
   ];
   const { gaps, ...publicStats } = stats;
   return { ok: !issues.some((i) => i.severity === 'error'), issues, stats: publicStats };

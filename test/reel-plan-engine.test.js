@@ -212,3 +212,68 @@ test('number forms: 2.3x and 1.5k read as 2.3 and 1.5', () => {
   const p = planReel(inputOf('stat', 'S', lines, [...STAT_SOURCES, src('calc', 'Our maths', [8], [{ n: '2.3x' }])]));
   assert.equal(p.lint.ok, true, JSON.stringify(p.lint.issues.filter((i) => i.severity === 'error')));
 });
+
+// ---- CHIPSPOIL exactly as the engine measures it (lint-v11.mjs): the first spoken word that holds the chip's digits
+// anywhere in [beat.from - 0.5, beat.to + 4] across all caption units; a chip may not show more than 0.3 s before it. ----
+const digitsOf = (s) => (String(s).match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((t) => t.replace(/,/g, ''));
+function engineChipSpoil(p, input) {
+  const words = input.timeline.caps.flatMap((c) => c.words);
+  return p.beats.flatMap((b) => b.chips.flatMap((c) => digitsOf(c.v).filter((n) => n.length > 1 || n.includes('.')).flatMap((n) => {
+    const hit = words.find((w) => w.t >= b.from - 0.5 && w.t <= b.to + 4 && digitsOf(w.w).includes(n));
+    return hit && c.at < hit.t - 0.3 - 1e-6 ? [`${b.id} ${c.v} ${r(hit.t - c.at)} s early`] : [];
+  })));
+}
+const r = (x) => Math.round(x * 10) / 10;
+const edgeLines = (a, b) => STAT_LINES.map((l, i) => (i === 4 ? { ...l, text: a } : i === 5 && b ? { ...l, text: b } : l));
+
+test('CHIPSPOIL: a say chip whose number is also said as digits later in the line goes on the digit word', () => {
+  const input = inputOf('stat', 'Edge', edgeLines('Ye 2030 tak lagbhag doguni ho sakti hai, matlab poore 945 terawatt-hour.'), STAT_SOURCES);
+  const p = planReel(input);
+  assert.deepEqual(engineChipSpoil(p, input), []);
+  assert.equal(p.lint.ok, true, JSON.stringify(p.lint.issues.filter((i) => i.severity === 'error')));
+  const chip = p.beats.flatMap((b) => b.chips).find((c) => c.n === '945');
+  assert.equal(chip.at, input.timeline.caps[4].words.find((w) => w.w.startsWith('945')).t);
+  assert.equal(chip.word, '945');
+});
+
+test('CHIPSPOIL: digits at the start of the next line (within 4 s) hold the chip back, never earlier than 0.3 s before them', () => {
+  const input = inputOf('stat', 'Edge', edgeLines('Ye 2030 tak lagbhag doguni ho sakti hai, aur kaaran AI hai.', '945 terawatt-hour, aur India mein 375 megawatt se 1,500 megawatt tak chaar guna.'), STAT_SOURCES);
+  const p = planReel(input);
+  assert.deepEqual(engineChipSpoil(p, input), []);
+  assert.equal(p.lint.ok, true, JSON.stringify(p.lint.issues.filter((i) => i.severity === 'error')));
+  const beat = p.beats.find((b) => b.chips.some((c) => c.n === '945'));
+  assert.ok(beat, 'the chip is kept, just later');
+  const chip = beat.chips.find((c) => c.n === '945');
+  assert.ok(chip.at <= beat.to && chip.at >= input.timeline.caps[5].words[0].t - 0.3 - 1e-6);
+});
+
+test('CHIPSPOIL: the rule uses the engine search and names the engine code', () => {
+  const input = inputOf('stat', 'Edge', edgeLines('Ye 2030 tak lagbhag doguni ho sakti hai, matlab poore 945 terawatt-hour.'), STAT_SOURCES);
+  const p = planReel(input);
+  const b = p.beats.find((x) => x.chips.some((c) => c.n === '945'));
+  const early = withBeat(p, b.id, { chips: b.chips.map((c) => ({ ...c, at: input.timeline.caps[4].words.find((w) => w.w === 'doguni').t, word: 'doguni' })) });
+  const hit = verify(early, input).issues.find((i) => i.rule === 'CHIPSPOIL' && /945/.test(i.message));
+  assert.ok(hit && hit.engineCode === 'CHIPSPOIL', JSON.stringify(verify(early, input).issues.slice(0, 3)));
+  for (const plan of [planReel(STAT), planReel(NEWS), planReel(HACK)]) assert.deepEqual(engineChipSpoil(plan, plan.type === 'hack' ? HACK : STAT), []);
+});
+
+test('poses: only count_1..count_3 exist in the rig, so checklist steps 4 and 5 use the rotation', () => {
+  const p = loadContract().engineSpec.poses;
+  assert.deepEqual(p.checklistStepPose.steps, [1, 2, 3]);
+  assert.match(p.checklistStepPose.note, /step 4/i);
+});
+
+test('an [OPINION] script line marks its beats opinion:true (held for his OK), and the schema allows it', () => {
+  const script = STAT.script.replace('7. Sam Altman', '7. [OPINION — needs his OK] Sam Altman');
+  assert.notEqual(script, STAT.script);
+  const p = planReel({ ...STAT, script });
+  const flagged = p.beats.filter((b) => b.opinion === true);
+  assert.ok(flagged.length >= 1 && flagged.every((b) => b.line === 7));
+  assert.equal(p.beats.filter((b) => b.line === 7).length, flagged.length);
+  assert.equal(p.beats.filter((b) => b.line !== 7).some((b) => 'opinion' in b), false);
+  assert.deepEqual(validateSchema(loadContract().engineSpec.planSchema, p), []);
+  const w = p.lint.issues.find((i) => i.rule === 'OPINION');
+  assert.ok(w && w.severity === 'warn' && /OK/.test(w.message));
+  assert.equal(p.lint.ok, true);
+  assert.equal(planReel(STAT).lint.issues.some((i) => i.rule === 'OPINION'), false);
+});
