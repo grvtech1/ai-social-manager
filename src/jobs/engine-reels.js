@@ -38,7 +38,7 @@ export const SNAPSHOT_FOLDER = '_snap';
 // The worker stops any engine.reels job after 90 minutes (worker.js): these leave room for the steps around the render.
 export const ENGINE_TIMEOUTS = Object.freeze({ dryRun: 60_000, preview: 30 * 60_000, full: 70 * 60_000 });
 const RETRY_LATER_SEC = 300;
-const PREVIEW_PARTS = Object.freeze(['make', 'preview.mp4']);
+export const PREVIEW_PARTS = Object.freeze(['make', 'preview.mp4']); // R3-PORT-4: the preview route serves exactly this file
 
 // ---- the payload ----
 
@@ -101,8 +101,8 @@ function fullPaths(p, loaded, project, reelsRoot) {
   return { validated, importRel };
 }
 
-/** Everything that can be checked without touching the disk. Throws before any folder is made. */
-function prepare({ payload, settings, reelsRoot, _tools, _env }) {
+/** Everything that can be checked without touching the disk. Throws before any folder is made. Exported (R3-PORT-4) so the route checks a request with the job's own rules before it queues one. */
+export function prepare({ payload, settings, reelsRoot, _tools, _env }) {
   const p = parsePayload(payload);
   const config = resolveEngineConfig({ settings: settings?.engineReels, tools: _tools, env: _env });
   if (!config.enabled) throw new AppError('engine_disabled', 'Turn on Reel engine in Settings first.', { status: 409, retryable: false, hint: 'Settings, Reel engine.' });

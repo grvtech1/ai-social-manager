@@ -27,7 +27,7 @@ import { withDisclosures } from '../content/presenter.js';
 
 // States from which a new version cannot be imported (the item is mid-publish or already approved).
 // 'approved' and 'scheduled' are refused because addVersion revokes approval.
-const NOT_IMPORTABLE = new Set(['published', 'uploading', 'cancelled', 'approved', 'scheduled']);
+export const NOT_IMPORTABLE = new Set(['published', 'uploading', 'cancelled', 'approved', 'scheduled']); // R3-PORT-4: exported so the engine route refuses such an item before a long render
 
 // HyperFrames render output is always written to <projectDir>/out/render.mp4.
 const HF_OUT_SUBPATH = path.join('out', 'render.mp4');
