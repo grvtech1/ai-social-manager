@@ -1,7 +1,7 @@
 // R4-V2 P3-B3: the page bar (tab bar, right side), the phone top bar's buttons, and startShell(), the one call that makes the
 // shell's buttons and keys work. The command bar and the keys sheet are imported on first use (the boot closure is at its budget).
 import { NAV } from '../../core/routes.js';
-import { createKeys } from '../../core/keys.js';
+import { createKeys, createSingleKeys } from '../../core/keys.js';
 import { announce } from '../../core/a11y.js';
 import { STRINGS as S } from '../../strings/en.js';
 import { esc, fill, icon, bindCounts } from './rail.js';
@@ -21,7 +21,7 @@ export function pageBarHtml() {
   return [
     systemPill(),
     `<button class="searchbtn" type="button" data-action="cmd" aria-keyshortcuts="Control+K" aria-label="${esc(S.shell.searchLabel)}">${GLYPH.search}<span class="lbl">${esc(S.shell.search)}</span><kbd>Ctrl K</kbd></button>`,
-    `<button class="btn" type="button" data-action="newvideo" aria-keyshortcuts="N">${GLYPH.plus}<span class="nv-lbl">${esc(S.shell.newVideo)}</span></button>`,
+    `<button class="btn" type="button" data-action="newvideo" aria-keyshortcuts="N" aria-label="${esc(S.shell.newVideo)}">${GLYPH.plus}<span class="nv-lbl">${esc(S.shell.newVideo)}</span></button>`,
     `<button class="btn btn-icon nv" type="button" data-action="keys" aria-keyshortcuts="?" aria-label="${esc(S.shell.keysLabel)}">${GLYPH.keyboard}</button>`,
     `<button class="btn btn-icon nv" type="button" data-action="theme" aria-label="${esc(S.shell.themeLabel)}">${GLYPH.theme}</button>`,
     `<a class="btn btn-icon gear" href="${esc(gear.hash)}" data-nav="${esc(gear.key)}" aria-label="${esc(S.nav[gear.key])}">${icon(gear.icon)}</a>`,
@@ -38,8 +38,8 @@ export function topbarActionsHtml() {
 
 const THEME_CYCLE = ['auto', 'dark', 'light'];
 
-/** The four things a shell button or key can do. The two sheets load on first use; a failed load is said out loud. */
-export function createShellActions({ doc = document, win = window } = {}) {
+/** What a shell button or key can do. The two sheets load on first use; a failed load is said out loud. `singleKeys` is the on/off switch of the letter shortcuts. */
+export function createShellActions({ doc = document, win = window, singleKeys = createSingleKeys({ root: doc.documentElement }) } = {}) {
   const lazy = (load, use) => async () => {
     try {
       use(await load());
@@ -50,7 +50,7 @@ export function createShellActions({ doc = document, win = window } = {}) {
   };
   const actions = Object.freeze({
     search: lazy(() => import('../pp-command.js'), (m) => m.openCommand({ doc, actions })), // actions is read when the bar opens
-    keys: lazy(() => import('../keys-sheet.js'), (m) => m.openKeysSheet({ doc })),
+    keys: lazy(() => import('../keys-sheet.js'), (m) => m.openKeysSheet({ doc, singleKeys })),
     // The New video sheet belongs to a later package: a page that has one cancels this event; until then Ideas is where a video starts.
     newVideo: () => { if (win.dispatchEvent(new win.CustomEvent('pp:new-video', { cancelable: true }))) win.location.hash = '#/ideas'; },
     theme: () => {
@@ -60,6 +60,11 @@ export function createShellActions({ doc = document, win = window } = {}) {
       win.dispatchEvent(new win.CustomEvent('app:theme', { detail: next })); // the shell's applyTheme listens
       announce('polite', fill(S.shell.themeSaid, { name: S.theme[next] }), doc);
     },
+    toggleSingleKeys: () => { // runs after the command bar has closed, so the page's polite region is readable again
+      singleKeys.set(!singleKeys.isOn());
+      announce('polite', singleKeys.isOn() ? S.keys.singleKeysOnSaid : S.keys.singleKeysOffSaid, doc);
+    },
+    singleKeys,
     go: (hash) => { win.location.hash = hash; },
   });
   return actions;
@@ -71,12 +76,12 @@ const BUTTON_ACTION = Object.freeze({ cmd: 'search', keys: 'keys', newvideo: 'ne
 export function startShell({ doc = document, win = window } = {}) {
   const actions = createShellActions({ doc, win });
   const onClick = (e) => {
-    const button = e.target instanceof Element ? e.target.closest('[data-action]') : null;
+    const button = e.target?.closest?.('[data-action]') ?? null;
     const name = button ? BUTTON_ACTION[button.dataset.action] : null;
     if (name) actions[name]();
   };
   doc.addEventListener('click', onClick);
-  const keys = createKeys({ doc, actions });
+  const keys = createKeys({ doc, actions, singleKeys: actions.singleKeys });
   const unbindCounts = bindCounts(win, doc);
   return {
     actions,

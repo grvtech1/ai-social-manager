@@ -18,6 +18,7 @@ const visible = '(el) => { const r = el.getBoundingClientRect(); return r.width 
 /** Targets under 44 px high inside the chrome `roots`, as "tag.class:height". */
 const smallTargets = (roots) => `JSON.stringify([...document.querySelectorAll(${JSON.stringify(roots)})]
   .flatMap((root) => [...root.querySelectorAll("button, a, input, select, summary")])
+  .map((el) => (el.type === "checkbox" && el.closest("label")) || el)
   .filter(${visible}).filter((el) => el.getBoundingClientRect().height < ${MIN_TARGET})
   .map((el) => (el.className || el.tagName) + ":" + Math.round(el.getBoundingClientRect().height)))`;
 
@@ -65,8 +66,8 @@ test('phone shell: the More sheet, the command bar and the keys sheet meet the s
 
   await page.evalJs('document.querySelector("#bottom-nav [data-shell=more]").click()');
   await page.wait('Boolean(document.querySelector("[data-more-sheet]"))');
-  assert.deepEqual(JSON.parse(await page.evalJs(smallTargets('[data-more-sheet]'))), [], 'More sheet targets');
-  assert.ok(JSON.parse(await page.evalJs(smallestText('[data-more-sheet]'))).min >= MIN_TEXT_PX, 'More sheet text');
+  assert.deepEqual(JSON.parse(await page.evalJs(smallTargets('dialog.pp-dialog'))), [], 'More sheet targets (links, theme, keyboard help, close)');
+  assert.ok(JSON.parse(await page.evalJs(smallestText('dialog.pp-dialog'))).min >= MIN_TEXT_PX, 'More sheet text');
   await page.press('Escape');
   await page.wait('!document.querySelector("[data-more-sheet]")');
 

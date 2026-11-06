@@ -59,7 +59,7 @@ export const STRINGS = deepFreeze({
     posts: { one: '{n} image post needs you', other: '{n} image posts need you' },
   },
   command: {
-    title: 'Search or do anything', placeholder: 'Type a page, a video or an action', list: 'Results', close: 'Close',
+    title: 'Search or do anything', inputLabel: 'Search pages, videos and actions', singleKeysOff: 'Turn single-key shortcuts off', singleKeysOn: 'Turn single-key shortcuts on', placeholder: 'Type a page, a video or an action', list: 'Results', close: 'Close',
     hint: 'Use the up and down arrows, then press Enter.',
     groups: { do: 'Do', go: 'Go to', settings: 'Settings', videos: 'Open video' },
     results: { one: '{n} result', other: '{n} results', none: 'No results' },
@@ -67,7 +67,7 @@ export const STRINGS = deepFreeze({
     videosFailed: 'Videos could not be searched. Pages and actions still work.', untitled: 'Untitled video',
   },
   keys: {
-    title: 'Keyboard shortcuts', close: 'Close', then: 'then', or: 'or', keyHeading: 'Keys', doesHeading: 'What it does', whereHeading: 'Where',
+    title: 'Keyboard shortcuts', close: 'Close', singleKeys: 'Single-key shortcuts', singleKeysHint: 'Turn this off to stop letter keys such as N and G from doing anything. Ctrl+K and Esc always work.', singleKeysOnSaid: 'Single-key shortcuts are on', singleKeysOffSaid: 'Single-key shortcuts are off', then: 'then', or: 'or', keyHeading: 'Keys', doesHeading: 'What it does', whereHeading: 'Where',
     scopes: { global: 'Everywhere', lists: 'In lists', triage: 'Inbox and Ideas', tabs: 'In tabs', dialog: 'In dialogs' },
     rows: {
       search: 'Search or do anything', goToday: 'Go to Today', goVideos: 'Go to Videos', goIdeas: 'Go to Ideas', goInbox: 'Go to Inbox', goStats: 'Go to Stats',

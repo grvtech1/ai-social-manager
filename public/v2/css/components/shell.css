@@ -30,8 +30,13 @@
 .pp-cmd-note:empty { display: none; }
 
 /* ===== keys sheet ===== */
-.pp-keys .pp-sheet-box { grid-template-rows: auto minmax(0, 1fr); }
+.pp-keys .pp-sheet-box { grid-template-rows: auto auto auto minmax(0, 1fr); }
+.pp-keys-switch { display: flex; align-items: center; gap: var(--pp-space-3); min-height: var(--pp-target); font-weight: 700; cursor: pointer; }
+.pp-keys-switch input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--pp-accent); }
+.pp-keys-hint { margin: 0; color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; }
+/* the table scrolls, so the box takes focus: a keyboard user can scroll it, and sees where focus is */
 .pp-keys-scroll { min-height: 0; overflow-y: auto; }
+.pp-keys-scroll:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: calc(-1 * var(--pp-focus-width)); }
 .pp-keys-table { width: 100%; border-collapse: collapse; font-size: .875rem; line-height: 1.25rem; }
 .pp-keys-table :is(th, td) { padding: var(--pp-space-2) var(--pp-space-3); border-bottom: var(--pp-stroke-quiet) solid var(--pp-border); text-align: left; vertical-align: top; }
 .pp-keys-table th { color: var(--pp-text-2); font-weight: 700; }

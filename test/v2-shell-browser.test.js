@@ -47,6 +47,9 @@ test('page bar: pill, search, New video, keys, theme, Settings are drawn left to
   assert.equal(await page.evalJs(`${shown('.tabbar [data-action=keys], .tabbar [data-action=theme]')}.length`), 2, 'keys and theme show from 64rem (1024 px)');
   await page.open('#/today', { width: 900 });
   assert.equal(await page.evalJs(`${shown('.tabbar [data-action=keys], .tabbar [data-action=theme]')}.length`), 0, 'keys and theme hide below 64rem (1024 px)');
+  // the label of New video is hidden here: the button still has a name
+  assert.equal(await page.evalJs('getComputedStyle(document.querySelector(".tabbar [data-action=newvideo] .nv-lbl")).display'), 'none');
+  assert.equal(await page.evalJs('document.querySelector(".tabbar [data-action=newvideo]").getAttribute("aria-label")'), 'New video');
   assert.equal(await page.evalJs(`${shown('.tabbar [data-action=newvideo]')}.length`), 1, 'New video stays');
 });
 
@@ -119,7 +122,9 @@ test('command bar: empty query shows Do and Go to; typing finds the video; arrow
   await page.type('shell test');
   await page.wait('[...document.querySelectorAll(".pp-cmd-opt")].some((e) => e.textContent === "Shell test video")', 10_000);
   await page.sleep(700);
-  assert.match(await page.evalJs('document.getElementById("announce-polite").textContent'), /^\d+ results?$/, 'the count is announced politely after 400 ms');
+  assert.equal(await page.evalJs('document.querySelectorAll("dialog.pp-cmd [role=status]").length'), 1, 'one status line inside the sheet');
+  await page.wait('/^\\d+ results?$/.test(document.querySelector("dialog.pp-cmd [role=status]").textContent)', 5_000);
+  assert.equal(await page.evalJs('document.querySelector("dialog.pp-cmd").contains(document.querySelector("dialog.pp-cmd [role=status]"))'), true, 'the count is said inside the modal: the page region is inert behind it');
   await page.evalJs(`document.querySelector('.pp-cmd-opt[aria-selected="true"]')?.textContent`);
   await page.press('Enter');
   await page.wait(`location.hash === "#/videos/${page.item.id}"`);
@@ -158,6 +163,76 @@ test('theme button cycles Auto to Dark and says so politely', { skip: shellSkip,
   await page.evalJs('localStorage.removeItem("theme"); document.documentElement.removeAttribute("data-theme")');
   await page.evalJs('document.querySelector(".tabbar [data-action=theme]").click()');
   assert.equal(await page.evalJs('document.documentElement.getAttribute("data-theme")'), 'dark');
-  assert.equal(await page.evalJs('document.getElementById("announce-polite").textContent'), 'Theme: Dark');
+  await page.wait('document.getElementById("announce-polite").textContent === "Theme: Dark"', 5_000);
   await page.evalJs('localStorage.removeItem("theme")');
+});
+
+test('More sheet is a real dialog: Tab and Shift+Tab never leave it, Esc closes, focus returns to More', { skip: shellSkip, timeout: 120_000 }, async () => {
+  const page = await boot();
+  await page.open('#/today', { width: 390 });
+  await page.evalJs('document.querySelector("#bottom-nav [data-shell=more]").focus()');
+  await page.evalJs('document.querySelector("#bottom-nav [data-shell=more]").click()');
+  await page.wait('Boolean(document.querySelector("dialog.pp-dialog[open] [data-more-sheet]"))');
+  for (let i = 0; i < 14; i += 1) {
+    await page.press('Tab');
+    assert.equal(await page.evalJs('Boolean(document.activeElement.closest("dialog.pp-dialog"))'), true, `Tab ${i + 1} stays inside the sheet`);
+  }
+  await page.press('Tab', { shift: true });
+  assert.equal(await page.evalJs('Boolean(document.activeElement.closest("dialog.pp-dialog"))'), true);
+  await page.press('Escape');
+  await page.wait('!document.querySelector("dialog.pp-dialog[open]")');
+  assert.equal(await page.evalJs('document.activeElement.dataset.nav'), 'more-p');
+});
+
+test('More sheet theme button: the new theme is said from a status line inside the sheet', { skip: shellSkip, timeout: 120_000 }, async () => {
+  const page = await boot();
+  await page.open('#/today', { width: 390 });
+  await page.evalJs('localStorage.removeItem("theme"); document.documentElement.removeAttribute("data-theme")');
+  await page.evalJs('document.querySelector("#bottom-nav [data-shell=more]").click()');
+  await page.wait('Boolean(document.querySelector("[data-more-sheet] [data-shell=theme]"))');
+  await page.evalJs('document.querySelector("[data-more-sheet] [data-shell=theme]").click()');
+  await page.wait('document.querySelector("[data-more-sheet] [role=status]").textContent === "Theme: Dark"', 5_000);
+  await page.evalJs('localStorage.removeItem("theme"); document.documentElement.removeAttribute("data-theme")');
+});
+
+test('keys sheet: the scrolling table is a named region reachable by Tab; Tab does not go from Close to Close', { skip: shellSkip, timeout: 120_000 }, async () => {
+  const page = await boot();
+  await page.open('#/today', { width: 900 });
+  await page.evalJs('document.querySelector(".tabbar [data-action=keys]").click()');
+  await page.wait('Boolean(document.querySelector("dialog.pp-keys[open]"))');
+  assert.equal(await page.evalJs('document.querySelector(".pp-keys-scroll").getAttribute("role")'), 'region');
+  assert.equal(await page.evalJs('document.querySelector(".pp-keys-scroll").getAttribute("aria-labelledby")'), 'pp-keys-title');
+  const seen = [];
+  for (let i = 0; i < 6; i += 1) {
+    await page.press('Tab');
+    seen.push(await page.evalJs('document.activeElement.className || document.activeElement.tagName'));
+  }
+  assert.ok(seen.includes('pp-keys-scroll'), `the table region took focus: ${seen}`);
+  assert.ok(new Set(seen).size >= 3, `more than one stop: ${seen}`);
+});
+
+test('command bar: choosing the page you are already on closes it and puts focus back on the opener', { skip: shellSkip, timeout: 120_000 }, async () => {
+  const page = await boot();
+  await page.open('#/today', { width: 1440 });
+  await page.evalJs('document.querySelector(".tabbar .searchbtn").focus(); document.querySelector(".tabbar .searchbtn").click()');
+  await page.wait('Boolean(document.querySelector("dialog.pp-cmd[open]"))');
+  await page.type('today');
+  await page.wait('[...document.querySelectorAll(".pp-cmd-opt")].some((e) => e.textContent === "Today")', 5_000);
+  await page.press('Enter');
+  await page.wait('!document.querySelector("dialog.pp-cmd[open]")');
+  await page.wait('document.activeElement.classList.contains("searchbtn")', 5_000);
+});
+
+test('command bar: groups are labelled groups inside the listbox; the arrow keys change attributes only', { skip: shellSkip, timeout: 120_000 }, async () => {
+  const page = await boot();
+  await page.open('#/today', { width: 1440 });
+  await page.evalJs('document.querySelector(".tabbar .searchbtn").click()');
+  await page.wait('Boolean(document.querySelector("dialog.pp-cmd[open]"))');
+  assert.ok(await page.evalJs('document.querySelectorAll("#pp-cmd-list [role=group][aria-labelledby]").length') >= 3);
+  assert.equal(await page.evalJs('document.querySelectorAll("#pp-cmd-list [role=presentation]").length'), 0);
+  assert.equal(await page.evalJs('document.querySelector(".pp-cmd-input").getAttribute("aria-describedby")'), 'pp-cmd-hint');
+  await page.evalJs('window.__optionNode = document.getElementById("pp-cmd-o-1")');
+  await page.press('ArrowDown');
+  assert.equal(await page.evalJs('window.__optionNode === document.getElementById("pp-cmd-o-1")'), true, 'the option element is the same one: the list was not redrawn');
+  assert.equal(await page.evalJs('document.getElementById("pp-cmd-o-1").getAttribute("aria-selected")'), 'true');
 });

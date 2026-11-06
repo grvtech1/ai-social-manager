@@ -42,7 +42,7 @@ test('"/" opens the command bar and "?" opens the keys sheet with every row', { 
   await page.wait(`!${cmdOpen}`);
   await page.press('?', { shift: true });
   await page.wait(keysOpen);
-  assert.ok(await page.evalJs('document.querySelectorAll("dialog.pp-keys tbody tr").length') >= 15);
+  assert.equal(await page.evalJs('document.querySelectorAll("dialog.pp-keys tbody tr").length'), 10, 'only the keys that do something today');
   assert.equal(await page.evalJs('document.querySelector("dialog.pp-keys").getAttribute("aria-labelledby")'), 'pp-keys-title');
   await page.press('Escape');
   await page.wait(`!${keysOpen}`);
@@ -88,7 +88,7 @@ test('no global key fires while the keys sheet is open', { skip: shellSkip, time
   await page.wait(`!${keysOpen}`);
 });
 
-test('the buttons name their keys (aria-keyshortcuts) and the tabs name the G keys', { skip: shellSkip, timeout: 120_000 }, async () => {
+test('the buttons name their single keys (aria-keyshortcuts); the tabs carry none', { skip: shellSkip, timeout: 120_000 }, async () => {
   const page = await boot();
   await fresh(page);
   const shortcuts = await page.evalJs('JSON.stringify(Object.fromEntries([...document.querySelectorAll("[aria-keyshortcuts]")].map((e) => [e.dataset.action || e.dataset.nav, e.getAttribute("aria-keyshortcuts")])))');
@@ -96,7 +96,58 @@ test('the buttons name their keys (aria-keyshortcuts) and the tabs name the G ke
   assert.equal(map.cmd, 'Control+K');
   assert.equal(map.newvideo, 'N');
   assert.equal(map.keys, '?');
-  assert.equal(map.today, 'G T');
-  assert.equal(map.videos, 'G V');
-  assert.equal(map.stats, 'G S');
+  // ARIA reads "G T" as G or T, so the G-then-letter keys are in the keys sheet only
+  for (const k of ['today', 'videos', 'ideas', 'inbox', 'stats']) assert.equal(map[k], undefined, `no aria-keyshortcuts on the ${k} tab`);
+});
+
+test('nothing fires over the v1 teleprompter or a data-keys="off" page', { skip: shellSkip, timeout: 120_000 }, async () => {
+  const page = await boot();
+  await fresh(page);
+  await page.evalJs('(() => { const d = document.createElement("div"); d.className = "prompter"; d.id = "probe-prompter"; document.body.append(d); return true; })()');
+  const before = await page.evalJs(hash);
+  await page.press('n');
+  await page.press('k', { ctrl: true });
+  await page.sleep(300);
+  assert.equal(await page.evalJs(hash), before);
+  assert.equal(await page.evalJs(cmdOpen), false);
+  await page.evalJs('document.getElementById("probe-prompter").remove()');
+  await page.evalJs('document.body.setAttribute("data-keys", "off")');
+  await page.press('n');
+  await page.sleep(300);
+  assert.equal(await page.evalJs(hash), before);
+  await page.evalJs('document.body.removeAttribute("data-keys")');
+});
+
+test('single-key shortcuts can be turned off in the keys sheet; Ctrl+K and Esc still work; the command bar turns them back on', { skip: shellSkip, timeout: 180_000 }, async () => {
+  const page = await boot();
+  await fresh(page);
+  await page.evalJs('localStorage.removeItem("pp-single-keys")');
+  await page.press('?', { shift: true });
+  await page.wait(keysOpen);
+  assert.equal(await page.evalJs('document.querySelector("dialog.pp-keys [data-single-keys]").checked'), true, 'on by default');
+  await page.evalJs('document.querySelector("dialog.pp-keys [data-single-keys]").click()');
+  await page.wait('document.querySelector("dialog.pp-keys [role=status]").textContent === "Single-key shortcuts are off"', 5_000);
+  assert.equal(await page.evalJs('localStorage.getItem("pp-single-keys")'), '0');
+  assert.equal(await page.evalJs('document.documentElement.dataset.singleKeys'), 'off');
+  await page.press('Escape');
+  await page.wait(`!${keysOpen}`);
+  await page.evalJs('document.activeElement && document.activeElement.blur()');
+  const before = await page.evalJs(hash);
+  await page.press('n');
+  await page.press('g');
+  await page.press('v');
+  await page.press('?', { shift: true });
+  await page.sleep(300);
+  assert.equal(await page.evalJs(hash), before, 'N and G V do nothing');
+  assert.equal(await page.evalJs(keysOpen), false, '? does nothing');
+  await page.press('k', { ctrl: true });
+  await page.wait(cmdOpen);
+  await page.wait('[...document.querySelectorAll(".pp-cmd-opt")].some((e) => e.textContent === "Turn single-key shortcuts on")', 5_000);
+  await page.type('shortcuts on');
+  await page.press('Enter');
+  await page.wait(`!${cmdOpen}`);
+  await page.wait('document.getElementById("announce-polite").textContent === "Single-key shortcuts are on"', 5_000);
+  assert.equal(await page.evalJs('localStorage.getItem("pp-single-keys")'), null);
+  await page.press('n');
+  await page.wait(`${hash} === "#/ideas"`);
 });

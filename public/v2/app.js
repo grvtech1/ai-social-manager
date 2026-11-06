@@ -2,11 +2,11 @@
 // Every v1 page runs unchanged inside this shell (plan 2.5): it finds #toasts, #alert-region and #modal-root, reads
 // `state.settings` / `state.tz` / `state.ops`, and listens to four window events. The bridge below is the one
 // documented exception to the immutability rule; it is deleted with v1 (P10).
-import { api, state, toast, modal, raw, mount } from './core/dom.js';
+import { api, state, toast, raw, mount } from './core/dom.js';
 import { createRouter } from './core/router.js';
 import { NAV } from './core/routes.js';
 import { STRINGS as S } from './strings/en.js';
-import { railNav } from './ui/shell/rail.js';
+import { railNav, fill } from './ui/shell/rail.js';
 import { bottomNav, createMoreSheet } from './ui/shell/bottom-nav.js';
 import { paintSystem } from './ui/shell/system-pill.js';
 import { pageBarHtml, topbarActionsHtml, startShell } from './ui/shell/page-bar.js';
@@ -29,11 +29,22 @@ function markNav(navKey) {
   }
 }
 
-// What does not fit the bottom bar (and, on a narrow laptop window, the tab bar) sits behind More; the sheet is shown by one function (pp-dialog later).
+// What does not fit the bottom bar (and, on a narrow laptop window, the tab bar) sits behind More. R4-V2 B3: the sheet is pp-dialog's
+// (Tab trap, Esc, focus back to More), loaded on first use; present() is the one function that knows which dialog it is.
 let currentNav = 'today';
-const more = createMoreSheet({ present: (title, body, { onClose }) => modal(title, raw(body), { onClose }), getRoute: () => currentNav });
-function openMore() {
-  more.open();
+const present = async (title, content, { onClose }) => {
+  const { createDialog } = await import('./ui/pp-dialog.js');
+  return createDialog({ title, content, sheet: true, closeLabel: S.keys.close, onClose }).open();
+};
+const more = createMoreSheet({ present, getRoute: () => currentNav });
+async function openMore() {
+  try {
+    await more.open();
+  } catch (err) {
+    console.error('The More sheet did not open', err);
+    toast(S.shell.loadFailed, 'bad');
+    return;
+  }
   showTheme(currentTheme);
 }
 
@@ -112,7 +123,10 @@ document.addEventListener('click', (e) => {
   if (e.target.closest('[data-more-sheet] a')) { setTimeout(() => more.close(), 0); return; }
   const el = e.target.closest('[data-shell]');
   if (!el) return;
-  if (el.dataset.shell === 'theme') applyTheme(THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length]);
+  if (el.dataset.shell === 'theme') {
+    applyTheme(THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length]);
+    more.say(fill(S.shell.themeSaid, { name: S.theme[currentTheme] })); // R4-V2 B3: said inside the open sheet (the page's polite region is inert behind a modal)
+  }
   else if (el.dataset.shell === 'more') openMore();
   else if (el.dataset.shell === 'skip') { e.preventDefault(); viewEl.focus({ preventScroll: true }); } // not a route: the address stays
 });
