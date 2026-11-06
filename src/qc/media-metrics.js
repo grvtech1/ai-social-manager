@@ -254,7 +254,29 @@ export function laneOf({ timings = null, recorded = false } = {}) {
   return recorded ? 'C' : null;
 }
 
-/** The rows for one render of a known lane; [] for an unknown lane. Never throws: a video that cannot be read gives skipped rows. */
+/**
+ * The seven numbers as ONE row, so a video never needs more than one tick for them: warn when any number misses its
+ * lane's limit (every number is listed, one per line, and the fix names only the misses), pass when all are fine,
+ * skipped (no tick) when nothing could be measured. `metrics` keeps each number's own status by id.
+ */
+export function qualityRow(input) {
+  const rows = metricRows(input);
+  const missed = rows.filter((r) => r.status === 'warn');
+  const measured = rows.some((r) => r.status !== 'skipped');
+  const reasons = [...new Set(rows.map((r) => r.detail.replace(/^Not checked\. /, '')))];
+  const lines = rows.map((r) => (r.status === 'skipped' ? r.detail : `${r.status === 'warn' ? 'Needs work' : 'OK'}: ${r.detail}`));
+  return {
+    id: 'quality.numbers',
+    group: 'Video',
+    label: 'Video quality numbers',
+    status: missed.length ? 'warn' : measured ? 'pass' : 'skipped',
+    detail: measured ? lines.join('\n') : `Not checked. ${reasons.join(' ')}`,
+    fix: missed.length ? missed.map((r) => r.fix).join('\n') : null,
+    metrics: Object.fromEntries(rows.map((r) => [r.id, r.status])),
+  };
+}
+
+/** The one numbers row for a render of a known lane; [] for an unknown lane. Never throws: a video that cannot be read gives a skipped row. */
 export async function mediaMetricChecks({ render, lane, log = () => {} }) {
   if (!Object.hasOwn(LANE_LIMITS, lane)) return [];
   const file = render?.video_path ?? null;
@@ -262,7 +284,7 @@ export async function mediaMetricChecks({ render, lane, log = () => {} }) {
   const audio = await measureAudio(file);
   const video = seen.ok ? { ok: true, measures: measuresOf(seen.series) } : seen;
   for (const part of [seen, audio]) if (!part.ok && part.error) log(`media metrics: ${part.reason} (${part.error})`, null, 'warn');
-  const rows = metricRows({ video, audio, lane });
-  log(`media metrics (lane ${lane}): ${rows.map((r) => `${r.id} ${r.status}`).join(', ')}`);
-  return rows;
+  const row = qualityRow({ video, audio, lane });
+  log(`media metrics (lane ${lane}): ${Object.entries(row.metrics).map(([id, st]) => `${id} ${st}`).join(', ')}`);
+  return [row];
 }

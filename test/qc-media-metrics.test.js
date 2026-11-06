@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ffmpeg } from '../src/media/ffmpeg.js';
 import {
-  LANE_LIMITS, blackFrames, changeSpikes, laneOf, measureAudio, measuresOf, mediaMetricChecks, metricRows, motionStats, readSeries, seriesFromRaw,
+  LANE_LIMITS, blackFrames, changeSpikes, laneOf, measureAudio, measuresOf, mediaMetricChecks, metricRows, motionStats, qualityRow, readSeries, seriesFromRaw,
 } from '../src/qc/media-metrics.js';
 
 const IDS = ['motion.mean', 'motion.low2s', 'motion.still_run', 'cuts.per_min', 'video.black_frames', 'audio.true_peak', 'hook.first_change'];
@@ -254,6 +254,73 @@ test('a video or a sound that could not be measured gives skipped rows with the 
   assert.match(byId(rows)['audio.true_peak'].detail, /no sound/);
 });
 
+// ── ONE combined row: at most one tick for the whole numbers block ────────────────────────────────
+
+const OK = { ok: true, truePeak: -3 };
+const quality = (over, lane = 'C', audio = OK) => qualityRow({ video: { ok: true, measures: measuresFor(over) }, audio, lane });
+
+test('quality.numbers: one row, pass when all seven numbers are fine (nothing to fix, nothing to tick)', () => {
+  const r = quality({});
+  assert.deepEqual(Object.keys(r).sort(), ['detail', 'fix', 'group', 'id', 'label', 'metrics', 'status']);
+  assert.equal(r.id, 'quality.numbers');
+  assert.equal(r.group, 'Video');
+  assert.equal(r.label, 'Video quality numbers');
+  assert.equal(r.status, 'pass');
+  assert.equal(r.fix, null);
+  assert.equal(r.detail.split('\n').length, 7, 'one line per number');
+  assert.ok(r.detail.split('\n').every((l) => l.startsWith('OK: ')));
+  assert.deepEqual(Object.keys(r.metrics), IDS);
+  assert.ok(Object.values(r.metrics).every((s) => s === 'pass'));
+});
+
+test('quality.numbers: one miss makes the whole row a warn; the detail names every number with its value and limit, the fix only the misses', () => {
+  const r = quality({ motionMean: 3, cutsPerMin: 10 }, 'C');
+  assert.equal(r.status, 'warn');
+  const lines = r.detail.split('\n');
+  assert.equal(lines.length, 7);
+  assert.match(lines.find((l) => /Average motion/.test(l)), /^Needs work: .*3\.0.*\b4\b/);
+  assert.match(lines.find((l) => /changes a minute/.test(l)), /^Needs work: .*10\.0.*\b15\b/);
+  assert.equal(lines.filter((l) => l.startsWith('Needs work: ')).length, 2);
+  assert.equal(r.metrics['motion.mean'], 'warn');
+  assert.equal(r.metrics['cuts.per_min'], 'warn');
+  assert.equal(r.metrics['motion.still_run'], 'pass');
+  assert.match(r.fix, /movement/);
+  assert.match(r.fix, /cuts/);
+  assert.doesNotMatch(r.fix, /black/i, 'only what missed');
+});
+
+test('quality.numbers: the lane decides; the worst video is still a warn, never a fail or a manual', () => {
+  assert.equal(quality({ motionMean: 5 }, 'A').status, 'warn');
+  assert.equal(quality({ motionMean: 5 }, 'C').status, 'pass');
+  const worst = { motionMean: 0, motionLow2s: 0, stillRunS: 30, cutsPerMin: 0, blackSeconds: 5, blackFirstAt: 0, firstChangeS: null, changeTimes: [] };
+  for (const lane of ['A', 'B', 'C']) {
+    const r = quality(worst, lane, { ok: true, truePeak: 3 });
+    assert.equal(r.status, 'warn');
+    assert.equal(r.detail.split('\n').filter((l) => l.startsWith('Needs work: ')).length, lane === 'C' ? 6 : 7);
+  }
+});
+
+test('quality.numbers: a number that could not be measured is not a miss; nothing measured at all is skipped, which needs no tick', () => {
+  const noSound = quality({}, 'C', { ok: false, reason: 'This video has no sound.' });
+  assert.equal(noSound.status, 'pass');
+  assert.ok(noSound.detail.split('\n').some((l) => /^Not checked\. .*no sound/.test(l)));
+  assert.equal(noSound.metrics['audio.true_peak'], 'skipped');
+  const none = qualityRow({ video: { ok: false, reason: 'The video file is missing.' }, audio: { ok: false, reason: 'The video file is missing.' }, lane: 'C' });
+  assert.equal(none.id, 'quality.numbers');
+  assert.equal(none.status, 'skipped');
+  assert.equal(none.fix, null);
+  assert.equal(none.detail, 'Not checked. The video file is missing.');
+});
+
+test('quality.numbers: frozen inputs work and each call returns a new row', () => {
+  const input = deepFreeze({ video: { ok: true, measures: measuresFor({ motionMean: 1 }) }, audio: OK, lane: 'A' });
+  const a = qualityRow(input);
+  const b = qualityRow(input);
+  assert.deepEqual(a, b);
+  assert.notStrictEqual(a, b);
+  assert.notStrictEqual(a.metrics, b.metrics);
+});
+
 test('nothing is changed in place: frozen inputs work, results are new objects each time, the limits stay as they were', () => {
   const series = deepFreeze({ m: [...zeros(9), 40, ...zeros(20)], mz: Array(30).fill(0.5), lumaMeans: Array(31).fill(0.5) });
   const a = measuresOf(series);
@@ -286,24 +353,27 @@ test('a missing file, a file ffmpeg cannot read and an unknown lane never throw'
   assert.equal(audioBroken.ok, false);
 
   const rows = await mediaMetricChecks({ render: { video_path: path.join(dir, 'nope.mp4') }, lane: 'C' });
-  assert.deepEqual(rows.map((r) => r.id), IDS);
-  assert.ok(rows.every((r) => r.status === 'skipped' && r.detail.length > 10));
+  assert.deepEqual(rows.map((r) => r.id), ['quality.numbers']);
+  assert.equal(rows[0].status, 'skipped');
+  assert.match(rows[0].detail, /^Not checked\. The video file is missing\.$/);
   const logged = [];
   const unreadable = await mediaMetricChecks({ render: { video_path: path.join(dir, 'broken.mp4') }, lane: 'A', log: (line) => logged.push(line) });
-  assert.ok(unreadable.every((r) => r.status === 'skipped'), 'a file that is not a video: every row skipped');
+  assert.deepEqual(unreadable.map((r) => [r.id, r.status]), [['quality.numbers', 'skipped']], 'a file that is not a video: one skipped row');
   assert.ok(logged.some((l) => /^media metrics: The video could not be read/.test(l)), `the technical reason goes to the log: ${logged}`);
   assert.deepEqual(await mediaMetricChecks({ render: { video_path: clip.still }, lane: null }), []);
   assert.deepEqual(await mediaMetricChecks({ render: { video_path: clip.still }, lane: 'Z' }), []);
-  assert.deepEqual(await mediaMetricChecks({ render: null, lane: 'C' }).then((r) => r.map((x) => x.status)), Array(7).fill('skipped'));
+  assert.deepEqual(await mediaMetricChecks({ render: null, lane: 'C' }).then((r) => r.map((x) => x.status)), ['skipped']);
 });
 
-test('mediaMetricChecks on a real clip: the lane picks the limits', async () => {
-  const forA = byId(await mediaMetricChecks({ render: { video_path: clip.still }, lane: 'A' }));
-  const forC = byId(await mediaMetricChecks({ render: { video_path: clip.still }, lane: 'C' }));
-  assert.equal(forA['motion.mean'].status, 'warn');
-  assert.match(forA['motion.mean'].detail, /\b6\b/);
-  assert.match(forC['motion.mean'].detail, /\b4\b/);
-  assert.equal(forA['audio.true_peak'].status, 'skipped', 'no sound track in this clip');
+test('mediaMetricChecks on a real clip: one row, and the lane picks the limits', async () => {
+  const forA = await mediaMetricChecks({ render: { video_path: clip.still }, lane: 'A' });
+  const forC = await mediaMetricChecks({ render: { video_path: clip.still }, lane: 'C' });
+  assert.equal(forA.length, 1);
+  assert.equal(forC.length, 1);
+  assert.equal(forA[0].status, 'warn');
+  assert.match(forA[0].detail, /Average motion is 0\.0 \(wanted: 6 or more\)/);
+  assert.match(forC[0].detail, /Average motion is 0\.0 \(wanted: 4 or more\)/);
+  assert.equal(forA[0].metrics['audio.true_peak'], 'skipped', 'no sound track in this clip');
 });
 
 // ── which lane an item is ─────────────────────────────────────────────────────────────────────────
@@ -347,16 +417,26 @@ test('runQc adds the seven rows for a recorded video (lane C) and for a marked l
     await runQc({ db, settings, contentId: id, recheck: false });
     return parseJson(db.get('SELECT checks_json FROM qc_reports WHERE content_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', id).checks_json, []);
   };
-  const media = (rows) => rows.filter((c) => IDS.includes(c.id));
+  const media = (rows) => rows.filter((c) => c.id === 'quality.numbers');
+  const separate = (rows) => rows.filter((c) => IDS.includes(c.id));
 
-  const recorded = media(await rowsOf(filed('upload', { scenes: [] })));
-  assert.deepEqual(recorded.map((c) => c.id), IDS);
-  assert.ok(recorded.every((c) => c.status !== 'fail'));
-  assert.match(byId(recorded)['motion.mean'].detail, /\b4\b/, 'his recording is lane C: the face-video limit');
+  const recordedAll = await rowsOf(filed('upload', { scenes: [] }));
+  const recorded = media(recordedAll);
+  assert.equal(recorded.length, 1, 'ONE row for the whole numbers block');
+  assert.deepEqual(separate(recordedAll), [], 'no separate row per number: no tick per number');
+  assert.equal(recorded[0].status, 'warn', 'a still colour misses the motion limit');
+  assert.match(recorded[0].detail, /wanted: 4 or more/, 'his recording is lane C: the face-video limit');
 
-  const marked = media(await rowsOf(filed('indicf5-clone', { scenes: [], lane: 'A' })));
-  assert.deepEqual(marked.map((c) => c.id), IDS);
-  assert.match(byId(marked)['motion.mean'].detail, /\b6\b/, 'lane A: the engine bar');
+  const markedAll = await rowsOf(filed('indicf5-clone', { scenes: [], lane: 'A' }));
+  assert.equal(media(markedAll).length, 1);
+  assert.deepEqual(separate(markedAll), []);
+  assert.match(media(markedAll)[0].detail, /wanted: 6 or more/, 'lane A: the engine bar');
 
-  assert.deepEqual(media(await rowsOf(filed('indicf5-clone', { scenes: [] }))), [], 'no lane known: no rows');
+  const noneAll = await rowsOf(filed('indicf5-clone', { scenes: [] }));
+  assert.deepEqual(media(noneAll), [], 'no lane known: no row');
+  assert.deepEqual(separate(noneAll), []);
+
+  // a skipped row can never ask for a tick: the report result ignores it
+  const { summarise } = await import('../src/qc/checks.js');
+  assert.equal(summarise([{ id: 'quality.numbers', status: 'skipped' }]), 'pass');
 });
