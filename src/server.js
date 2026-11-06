@@ -60,6 +60,7 @@ import { registerEditorDelivery } from './web/api-editor-delivery.js';
 import { registerFbVersion } from './web/api-fb-version.js';
 import { registerMoves } from './web/api-moves.js';
 import { registerAnimatedRender } from './web/api-animated.js';
+import { registerEngineReels } from './web/api-engine-reels.js'; // R3-PORT
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -213,6 +214,7 @@ async function main() {
   registerEditorDelivery(router,ctx);
   registerFbVersion(router, ctx);
   registerMoves(router, ctx); // Slice 8: /moves/* static + /api/content/:id/moves routes
+  registerEngineReels(router, ctx); // R3-PORT
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {
