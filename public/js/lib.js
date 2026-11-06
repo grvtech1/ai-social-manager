@@ -294,14 +294,20 @@ export function edgeFade(row) {
   edge();
 }
 
-/** A row of tabs that scrolls sideways (on a phone) shows its active tab; the page itself never moves. */
+/** The width of the fade at the right end of a row that scrolls sideways (app.css: .tabs.has-more mask, 40 px). */
+export const EDGE_FADE_PX = 40;
+
+/**
+ * A row of tabs that scrolls sideways (on a phone) shows its active tab; the page itself never moves. The active tab is brought in with room for the fade at the right end
+ * (it used to stop 16 px from the end, under the 40 px fade, and read "Check|s").
+ */
 export function keepTabInView(row) {
   const b = row?.querySelector('button.active');
   if (!b || row.scrollWidth <= row.clientWidth) return;
   const box = row.getBoundingClientRect();
   const at = b.getBoundingClientRect();
   if (at.left < box.left) row.scrollLeft -= box.left - at.left + 16;
-  else if (at.right > box.right) row.scrollLeft += at.right - box.right + 16;
+  else if (at.right > box.right - EDGE_FADE_PX) row.scrollLeft += at.right - box.right + EDGE_FADE_PX + 8;
 }
 
 /**

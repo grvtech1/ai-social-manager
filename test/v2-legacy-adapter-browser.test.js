@@ -32,7 +32,7 @@ function boot() {
     ensureDataDirs();
     const db = openDatabase(path.join(paths.data, 'app.db'));
     const item = createContentItem(db, { title: 'Adapter test video', series: 'ai-in-30', pillar: 'tutorial' });
-    addVersion(db, item.id, { ...packageFromIdea(getIdea('token-basics'), getSettings(db)), presenter: { mode: 'none', assetId: null, focusY: 0.4 } }, { createdBy: 'test' });
+    addVersion(db, item.id, { ...packageFromIdea(getIdea('token-basics'), getSettings(db)), presenter: { mode: 'none', assetId: null, focusY: 0.4 } }, { createdBy: 'owner' });
     db.close();
 
     const port = 21000 + Math.floor(Math.random() * 400) * 2;
@@ -250,4 +250,26 @@ test('/?ui=1 still gives the v1 app, with its own shell', { skip, timeout: 60_00
   await page.wait('document.getElementById("view") && document.getElementById("view").children.length > 0');
   const got = await page.evalJs(`({ v1: Boolean(document.querySelector('script[src="/js/app.js"]')), v2: Boolean(document.getElementById('tab-nav')), hash: location.hash })`);
   assert.deepEqual(got, { v1: true, v2: false, hash: '#/home' });
+});
+
+// Real-data preview of wave 4 (Videos > More tools at 390): the open tab "Checks" sat under the fade at the right end of the tab row and read "Check|s", and the version badge said
+// "v43 · owner". The tab row keeps room at its right end (scroll-padding), the old second fade (a bar painted on top) is off, and the badge says "you".
+test('Videos > More tools on a phone: the open tab is never under the right-edge fade, no stray fade bar is painted, and the version badge says "you", not "owner"', { skip, timeout: 180_000 }, async () => {
+  const page = await boot();
+  await page.open(`#/videos/${page.item.id}/tools`, { width: 390 });
+  await page.wait('Boolean(document.querySelector("#detail-tabs button"))');
+  const count = await page.evalJs('document.querySelectorAll("#detail-tabs button").length');
+  assert.ok(count >= 4, `the studio has its tabs (${count})`);
+  assert.equal(await page.evalJs('getComputedStyle(document.querySelector("#detail-tabs"), "::after").display'), 'none', 'the second fade (a bar painted over the row) is off');
+  const clear = [];
+  for (let i = 0; i < count; i += 1) {
+    await page.evalJs(`(() => { const b = document.querySelectorAll('#detail-tabs button')[${i}]; b.focus(); b.click(); })()`);
+    await new Promise((r) => setTimeout(r, 350));
+    const got = JSON.parse(await page.evalJs(`JSON.stringify((() => { const row = document.querySelector('#detail-tabs'); const b = row.querySelector('button.active') ?? row.querySelectorAll('button')[${i}]; const r = b.getBoundingClientRect(); const s = row.getBoundingClientRect(); return { name: b.textContent.trim(), under: Math.round(s.right - r.right), more: row.classList.contains('has-more'), left: Math.round(r.left - s.left) }; })())`));
+    if (got.more && got.under < 36) clear.push(`${got.name}: ${got.under} px from the right end while more tabs wait beyond it`);
+    if (got.left < 0) clear.push(`${got.name}: cut off on the left (${got.left} px)`);
+  }
+  assert.deepEqual(clear, [], 'every tab, once open, is whole and clear of the fade');
+  const badge = await page.evalJs('[...document.querySelectorAll("#view .detail-meta .badge")].map((b) => b.textContent.trim()).join(" | ")');
+  assert.doesNotMatch(badge, /\bowner\b/i, `the version badge (${badge})`);
 });

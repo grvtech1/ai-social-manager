@@ -19,6 +19,8 @@ const SHARED = {
   dot: { why: 'v1 .dot.pass/.warn/.fail are status dots; v2 styles .dot only under .sys' },
   help: { why: 'v1 .help is small helper text; the bridge styles it only as `[data-kind="v2"] .pp-bridge--connections p.small > .help` (the "Not exported" line of the weekly bundle)' },
   'table-wrap': { why: 'v1 .table-wrap { overflow-x: auto } wraps every older table; the bridge styles it only under `[data-kind="v2"] .pp-bridge` (a table scrolls inside its own box)' },
+  tabs: { why: 'v1 .tabs is the row of tabs of an older page (scrolls sideways, fades at its right end); the bridge only switches off studio.css\'s second fade, as `[data-kind="v2"] .pp-bridge .tabs.has-more::after`' },
+  'has-more': { why: 'v1 lib.js edgeFade() sets .has-more on a row that scrolls sideways; v2 only reads it in the bridge rule above' },
   lbl: { why: 'v1 .sb-controls .lbl; v2 styles .lbl only under .tabbar' },
   modal: { bare: true, why: 'the v2 rule only re-points three custom properties (quiet scope) on v1 modals' },
   num: { why: 'v1 `td.num` right-aligned numbers; v2 styles .num only inside [data-kind="v2"]' },

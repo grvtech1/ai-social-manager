@@ -75,6 +75,9 @@ export const NEXT_WHO = Object.freeze({
   app: ['app', 'App is working'],
 });
 
+// Who made a version (content_versions.created_by): "owner" is how the app stores his own edits; on a page it reads "you". Anything else (ai:<model>, system) is shown as it is.
+export const createdByLabel = (by) => (by === 'owner' ? 'you' : String(by ?? ''));
+
 // ---------------------------------------------------------------------------
 // Studio filter labels  (replaces Hinglish FILTERS in studio.js)
 // ---------------------------------------------------------------------------

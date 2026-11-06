@@ -22,6 +22,8 @@
 [data-kind="v2"] .pp-bridge .table-wrap :is(th, td) { min-width: 6rem; }
 [data-kind="v2"] .pp-bridge .table-wrap :is(th, td):first-child { min-width: 12rem; }
 [data-kind="v2"] .pp-bridge :is(p, li, h2, h3, summary) { overflow-wrap: anywhere; } /* (not the cells of a table: that would squeeze a column to one letter) */
+/* a row of tabs that scrolls sideways fades at its right end with a mask (app.css); studio.css paints a second, absolutely placed fade bar over it that sits on top of the open tab: off */
+[data-kind="v2"] .pp-bridge .tabs.has-more::after { display: none; }
 /* the line that lists what was not exported sits on its own line (it was glued to the folder, which is no longer shown) */
 [data-kind="v2"] .pp-bridge--connections p.small > .help { display: block; margin-top: var(--pp-space-1); }
 
