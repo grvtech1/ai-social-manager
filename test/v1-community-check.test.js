@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 // UI helpers only read the CSRF meta tag at import.
 const oldDocument = globalThis.document;
 globalThis.document = { querySelector: () => null };
-const { checkInNewInbox } = await import('../public/js/views/community.js');
+const { checkInNewInbox, inNewApp } = await import('../public/js/views/community.js');
 if (oldDocument === undefined) delete globalThis.document;
 else globalThis.document = oldDocument;
 
@@ -38,4 +38,37 @@ test('every other error is passed through untouched', () => {
 test('the Send button of the older page runs its error through it', () => {
   const src = readFileSync(new URL('../public/js/views/community.js', import.meta.url), 'utf8');
   assert.match(src, /on\('data-send',[^\n]*checkInNewInbox/);
+});
+
+// ---------- the same page also runs inside the new Inbox ("More tools"): there, "add ?ui=2 to the address" would be wrong (review M4) ----------
+test('inside the new app the message says go back to Inbox, and asks him to edit no address', () => {
+  const out = checkInNewInbox(serverCheck, { inNewApp: true });
+  assert.ok(out instanceof Error);
+  assert.match(out.message, /may already be on the platform/i);
+  assert.match(out.message, /Go back to Inbox, find this comment there and choose\./);
+  assert.doesNotMatch(out.message, /\?ui=2|#\/inbox|address/i, 'he is already in the new app');
+  assert.doesNotMatch(out.message, /send again and confirm|job_|conflict|HTTP/i, 'plain words');
+});
+
+test('on the older app (no flag) the message keeps the ?ui=2 wording: its menu has no link to the new Inbox', () => {
+  for (const options of [undefined, {}, { inNewApp: false }]) {
+    const out = checkInNewInbox(serverCheck, options);
+    assert.match(out.message, /\?ui=2/);
+    assert.match(out.message, /#\/inbox/);
+  }
+  const menu = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(menu, /#\/inbox|ui=2/, 'if the older menu ever gets a link to the new Inbox, this wording should use it');
+});
+
+test('inNewApp: the page is inside the new app when its element sits in a bridge host', () => {
+  assert.equal(inNewApp({ closest: (sel) => (sel === '[data-bridge]' ? {} : null) }), true);
+  assert.equal(inNewApp({ closest: () => null }), false);
+  assert.equal(inNewApp({}), false, 'an element with no closest()');
+  assert.equal(inNewApp(null), false);
+});
+
+test('the Send button of the older page tells the helper whether it runs inside the new app', () => {
+  const src = readFileSync(new URL('../public/js/views/community.js', import.meta.url), 'utf8');
+  assert.match(src, /checkInNewInbox\(err, \{ inNewApp: insideNew \}\)/);
+  assert.match(src, /const insideNew = inNewApp\(el\)/);
 });

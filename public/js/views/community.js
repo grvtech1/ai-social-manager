@@ -5,14 +5,19 @@ import { openAiCompare } from './ai-compare.js';
 const CAT_TONE = { question: 'info', correction: 'warn', spam: 'fail', sensitive: 'fail', praise: 'pass', other: '' };
 
 // A send the server refuses because the reply may already be on the platform needs the check-and-confirm step. Only the new Inbox has it, so this page says so.
+// This page also runs inside the new app (Inbox > More tools): there he only has to go back; on the older app (its menu has no link to the new Inbox) the address is named.
 const NEW_INBOX_TEXT = 'This reply may already be on the platform, and this older page cannot check it. Open the new Inbox (add ?ui=2 to the address, then go to #/inbox), find the comment there and choose.';
-export const checkInNewInbox = (err) => (err?.status === 409 && err.details && typeof err.details === 'object' && 'lastJobId' in err.details ? new Error(NEW_INBOX_TEXT) : err);
+const BACK_TO_INBOX_TEXT = 'This reply may already be on the platform, and this page cannot check it. Go back to Inbox, find this comment there and choose.';
+export const checkInNewInbox = (err, { inNewApp: inside = false } = {}) => (err?.status === 409 && err.details && typeof err.details === 'object' && 'lastJobId' in err.details ? new Error(inside ? BACK_TO_INBOX_TEXT : NEW_INBOX_TEXT) : err);
+/** The new app mounts this page in a bridge host (public/v2/features/bridges/legacy-mount.js, data-bridge); the older app does not. */
+export const inNewApp = (el) => Boolean(el?.closest?.('[data-bridge]'));
 
 export async function render(el) {
   mount(el, html`<div class="view-head"><div><h1>Inbox and DM rules</h1><p class="muted">Comment and DM rules are both here. Replies go out after your approval. Comment → DM: set the link on the video's DM setup tab, manage keywords and the toggle here. Spam and sensitive comments are flagged; questions can become topics.</p></div>
     <div class="row"><button class="btn" data-fetch>Fetch comments now</button><button class="btn" data-import>Paste comments</button></div></div>
     <div class="tabs" id="c-tabs"></div><div id="c-body"></div>`);
   const body = el.querySelector('#c-body');
+  const insideNew = inNewApp(el);
   el.querySelector('[data-fetch]').onclick = (e) => act(e.target, () => api('POST', '/api/comments/fetch'), state.settings?.community.fetchComments ? 'Fetching…' : 'Comment fetching is off — enable it in Setup → Advanced → "Fetch comments twice a day" (needs the comments permission).');
   el.querySelector('[data-import]').onclick = () => {
     const close = modal('Paste comments', html`<p class="small">One comment per line, optionally "author: text". Use this when the API isn't connected.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: ['youtube', 'instagram'] })}${field({ label: 'Comments', name: 'text', type: 'textarea', attrs: 'rows="8"' })}<button class="btn primary" data-go type="button">Import</button>`.toString(), {
@@ -43,7 +48,7 @@ export async function render(el) {
       });
       on('data-gen', (id) => api('POST', `/api/comments/${id}/draft`));
       on('data-approve', (id) => api('PUT', `/api/comments/${id}`, { status: 'approved', draft_reply: body.querySelector(`[data-draft="${id}"]`).value }));
-      on('data-send', (id) => api('POST', `/api/comments/${id}/send`).catch((err) => { throw checkInNewInbox(err); }));
+      on('data-send', (id) => api('POST', `/api/comments/${id}/send`).catch((err) => { throw checkInNewInbox(err, { inNewApp: insideNew }); }));
       on('data-ignore', (id) => api('PUT', `/api/comments/${id}`, { status: 'ignored' }));
       on('data-topic', (id) => api('POST', `/api/comments/${id}/topic`));
       // Both free AIs draft this reply, blind; his pick only fills the draft above (Approve and Send stay his).
