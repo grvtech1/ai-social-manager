@@ -1,0 +1,264 @@
+// R4-V2 P4-B3: the status model. The one place that turns v1 data (content rows, posts, jobs, the overview) into stages, counts and
+// problems. Every number on Today, the Videos list, the strip and the shell badge comes from snapshot(): nobody counts on their own
+// (plan X5, X6). Pure and immutable: no DOM, no network, no clock except where `now` is a parameter. API: R4-P4-DATA-CORE-API.md.
+import { plainError } from '../../js/plain-errors.js';
+
+export const STAGES = Object.freeze(['idea', 'writing', 'record', 'editing', 'review', 'ready', 'scheduled', 'publishing', 'live', 'learned']);
+export const FRAMES = Object.freeze([
+  ['idea', 'Idea'], ['writing', 'Writing'], ['record', 'Record'], ['editing', 'Editing'],
+  ['review', 'Review'], ['ready', 'Ready'], ['scheduled', 'Scheduled'], ['live', 'Live'],
+].map(([key, label]) => Object.freeze({ key, label })));
+export const YOU_STAGES = Object.freeze(['record', 'review', 'ready']);
+
+// publishing reads as "going out" (Scheduled); learned is still a Live video: each video is in exactly one of the 8 frames
+const FRAME_OF_STAGE = Object.freeze({ idea: 'idea', writing: 'writing', record: 'record', editing: 'editing', review: 'review', ready: 'ready', scheduled: 'scheduled', publishing: 'scheduled', live: 'live', learned: 'live' });
+const BASE_STAGE = Object.freeze({ idea: 'idea', researched: 'idea', expired: 'idea', scripted: 'record', rejected: 'record', rendered: 'review', review_required: 'review', approved: 'ready', scheduled: 'scheduled', uploading: 'publishing' });
+const BEFORE_APPROVAL = new Set(['idea', 'researched', 'scripted', 'rendered', 'review_required']);
+const MAKING_STATES = new Set(['scripted', 'rendered', 'review_required']);
+const ACTIVE_JOB = new Set(['queued', 'running', 'paused']);
+const MAKING_JOB = /^(?:content\.(?:render|qc|preview|storyboard|scene|edit_chat|stock_autopick)|takes\.|voice\.|cloud\.)/;
+const PLATFORMS = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
+const ONE_TAP_POST = new Set(['failed', 'missed', 'held_for_review']);
+const OPEN_POST = new Set(['pending', 'scheduled', 'uploading', 'scheduled_remote']);
+const OPEN_THE_VIDEO = new Set(['approval_changed', 'held_after_approval', 'facebook_not_confirmed']);
+const WHY = Object.freeze({ failed: 'did not take the video.', missed: 'missed its planned time.', held_for_review: 'is held until you look at the video.', retry: 'was busy. The app tries again by itself.' });
+const STOP_ALERT = /^Emergency stop is ON/;
+const PAUSED_ALERT = /^Background work is paused/;
+const UPLOAD_ALERT = /^Posts (?:that failed|that missed their time|held for your review):/;
+const SERVER_FAILED = /^Posts that failed: (\d+)/;
+const SIGN_IN_ALERT = /sign-in (?:has ended|ends )/;
+const ACTION_NAME = /^[a-z][a-z0-9-]*$/;
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const freezeAll = (list) => Object.freeze(list.map((x) => Object.freeze(x)));
+
+function payloadOf(job) {
+  if (job.payload && typeof job.payload === 'object') return job.payload;
+  try { return JSON.parse(job.payload_json ?? '{}') ?? {}; } catch { return {}; }
+}
+
+const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null });
+const toJob = (j) => ({ id: j.id, type: j.type, status: j.status, contentId: payloadOf(j).contentId ?? null, runAfter: j.run_after ?? null, quota: String(j.idempotency_key ?? '').startsWith('quota:'), error: j.last_error ?? '' });
+
+/** The posts that count for this version of the video: current version only, and only the newest row of each platform. */
+function currentPosts(rows, versionId) {
+  const newest = new Map();
+  rows.map(toPost).forEach((p, i) => {
+    if (versionId && p.versionId && p.versionId !== versionId) return;
+    const have = newest.get(p.platform);
+    if (!have || p.updatedAt >= have.p.updatedAt) newest.set(p.platform, { p, i });
+  });
+  return [...newest.values()].sort((a, b) => a.i - b.i).map((x) => x.p);
+}
+
+function targetsOf(item) {
+  let list = item.targetPlatforms;
+  if (!Array.isArray(list)) { try { list = JSON.parse(item.target_platforms_json ?? '[]'); } catch { list = []; } }
+  return Array.isArray(list) ? list.filter((p) => PLATFORMS[p]) : [];
+}
+
+/** One content item (+ its posts and jobs, already picked for it) as a frozen Video. */
+export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
+  const versionId = item.current_version_id ?? null;
+  return Object.freeze({
+    id: item.id, title: item.title ?? '',
+    state: item.state, reason: item.state_reason ?? '', updatedAt: item.updated_at ?? '', sample: Boolean(item.sample), versionId, targets: Object.freeze(targetsOf(item)),
+    posts: freezeAll(currentPosts(posts, versionId)),
+    jobs: freezeAll(jobs.map(toJob).filter((j) => ACTIVE_JOB.has(j.status))),
+    learned: Boolean(learned),
+  });
+}
+
+/** items (GET /api/content) + posts + jobs -> Video[]. Input order kept; cancelled items are not part of the pipeline. */
+export function buildVideos({ items = [], posts = [], jobs = [], learned = [] } = {}) {
+  const byContent = (rows, pick) => rows.reduce((m, r) => { const k = pick(r); if (k) m.set(k, [...(m.get(k) ?? []), r]); return m; }, new Map());
+  const postsOf = byContent(posts, (p) => p.content_id);
+  const jobsOf = byContent(jobs, (j) => payloadOf(j).contentId);
+  const done = new Set(learned);
+  return Object.freeze(items.filter((i) => i.state !== 'cancelled').map((i) => toVideo(i, { posts: postsOf.get(i.id) ?? [], jobs: jobsOf.get(i.id) ?? [], learned: done.has(i.id) })));
+}
+
+/** The one stage of a video (null only for a cancelled one). An unknown state shows as an idea: visible, never dropped. */
+export function stage(video) {
+  const s = video.state;
+  if (s === 'cancelled') return null;
+  if (BEFORE_APPROVAL.has(s)) {
+    if (video.jobs.some((j) => j.type === 'content.script')) return 'writing';
+    if (MAKING_STATES.has(s) && video.jobs.some((j) => MAKING_JOB.test(j.type))) return 'editing';
+  }
+  if (s === 'published') return video.learned ? 'learned' : 'live';
+  if (s === 'failed') return video.posts.length ? 'ready' : 'editing';
+  return BASE_STAGE[s] ?? 'idea';
+}
+
+/** The strip frame of a video or of a stage name. */
+export function frameOf(x) {
+  const key = typeof x === 'string' ? x : stage(x);
+  return FRAME_OF_STAGE[key] ?? null;
+}
+
+export function groupByFrame(videos) {
+  const groups = Object.fromEntries(FRAMES.map((f) => [f.key, []]));
+  for (const v of videos) { const k = frameOf(v); if (k) groups[k].push(v); }
+  return Object.freeze(Object.fromEntries(Object.entries(groups).map(([k, list]) => [k, Object.freeze(list)])));
+}
+
+// ---------- failures: one tap, or the app retries ----------
+function postFailure(video, post) {
+  const name = PLATFORMS[post.platform] ?? post.platform;
+  const oneTap = ONE_TAP_POST.has(post.state);
+  if (!oneTap && !(OPEN_POST.has(post.state) && post.error)) return null;
+  const plain = plainError(post.error, { contentId: video.id });
+  let fix = 'retry';
+  if (post.state === 'held_for_review' || OPEN_THE_VIDEO.has(plain?.code)) fix = 'open';
+  else if (plain?.code === 'facebook_too_long') fix = 'make90';
+  return { videoId: video.id, platform: post.platform, source: 'post', oneTap, fix: oneTap ? fix : 'retry', why: plain?.what ?? `${name} ${WHY[oneTap ? post.state : 'retry']}` };
+}
+
+/** Failed uploads (and a failed render) of one video, each marked one tap (he must act) or not (the app tries again by itself). */
+export function failures(video) {
+  const list = video.posts.map((p) => postFailure(video, p)).filter(Boolean);
+  if (video.state === 'failed' && !list.some((f) => f.oneTap)) {
+    list.push({ videoId: video.id, platform: null, source: video.posts.length ? 'post' : 'render', oneTap: true, fix: 'retry', why: video.reason || 'The video could not be made.' });
+  }
+  return list;
+}
+
+const hasOneTap = (video) => failures(video).some((f) => f.oneTap);
+
+/** What sits on top of a stage: a failure he must fix, or a wait. Fix wins. null when neither. */
+export function overlay(video, { workerPaused = false, now = Date.now() } = {}) {
+  const all = failures(video);
+  const tap = all.filter((f) => f.oneTap);
+  if (tap.length) return { kind: 'fix', failures: tap };
+  if (video.jobs.some((j) => j.status === 'paused')) return { kind: 'wait', why: 'paused', until: null };
+  const quota = video.jobs.find((j) => j.quota && j.status === 'queued' && Date.parse(j.runAfter ?? '') > now);
+  if (quota) return { kind: 'wait', why: 'quota', until: quota.runAfter };
+  if (workerPaused && video.jobs.length) return { kind: 'wait', why: 'worker', until: null };
+  if (all.length) return { kind: 'wait', why: 'retry', until: null };
+  return null;
+}
+
+// ---------- counts ----------
+/** Videos per strip frame: all 8 keys, whole numbers. */
+export function counts(videos) {
+  const c = Object.fromEntries(FRAMES.map((f) => [f.key, 0]));
+  for (const v of videos) { const k = frameOf(v); if (k) c[k] += 1; }
+  return Object.freeze(c);
+}
+export const countsTotal = (c) => FRAMES.reduce((sum, f) => sum + (c[f.key] ?? 0), 0);
+
+/** DISTINCT videos waiting for him: Record, Review or Ready, or any video with a one-tap failure. The retried failures do not count. */
+export function needsYou(videos) {
+  const seen = new Set();
+  return Object.freeze(videos.filter((v) => {
+    if (seen.has(v.id) || !(YOU_STAGES.includes(stage(v)) || hasOneTap(v))) return false;
+    seen.add(v.id);
+    return true;
+  }));
+}
+
+// ---------- problems ----------
+export const isStopped = (overview) => (overview?.alerts ?? []).some((a) => STOP_ALERT.test(a.text));
+
+// "Big story" alerts point at Ideas ('research'): news, not a problem (same split as splitAlerts in public/js/views/overview.js, R4-W1 Q2b).
+const NEWS_ACTION = 'research';
+const isNews = (alert) => alert.action === NEWS_ACTION;
+/** The overview alerts that are news for the Ideas lane. They never count as problems. */
+export const newsAlerts = (overview) => Object.freeze((overview?.alerts ?? []).filter(isNews));
+
+function splitSentence(text) {
+  const m = /^(.+?)[.!?]\s+(.+)$/s.exec(String(text ?? '').trim());
+  return m ? { short: m[1], detail: m[2] } : { short: String(text ?? '').trim().replace(/[.!?]$/, ''), detail: '' };
+}
+
+function uploadsRow(fails) {
+  const tap = fails.filter((f) => f.oneTap).length;
+  const rest = fails.length - tap;
+  const detail = tap
+    ? `${tap} need one tap from you${rest ? `; the app retries the other ${rest} by itself.` : '.'}`
+    : `None need you; the app retries all ${rest} by itself.`;
+  return { id: 'uploads', severity: 'danger', icon: 'x', short: `${plural(fails.length, 'upload')} failed${tap ? ` · ${tap} need you` : ''}`, detail, button: { label: tap ? 'Fix uploads' : 'See uploads', action: 'uploads' } };
+}
+
+function alertRow(alert, i) {
+  const signIn = SIGN_IN_ALERT.test(alert.text);
+  const { short, detail } = splitSentence(alert.text);
+  const href = ACTION_NAME.test(alert.action ?? '') ? `#/${alert.action}` : '#/';
+  return { id: `alert-${i}`, severity: alert.level === 'danger' ? 'danger' : 'warning', icon: 'alert', short, detail, button: signIn ? { label: 'Reconnect', href: '#/settings/accounts' } : { label: 'Open', href } };
+}
+
+/**
+ * Rows for the problems band. Danger first (X4), then warning; inside each: stopped, uploads, paused work, the other alerts.
+ * With `videos` the failed uploads are counted from the posts and split; without it the server's own count is kept.
+ * Every alert that has no row of its own becomes one: a problem is never dropped.
+ */
+export function problems(overview, { videos = null, workerPaused } = {}) {
+  const alerts = Array.isArray(overview?.alerts) ? overview.alerts : [];
+  const taken = new Set();
+  const rows = [];
+  const claim = (re) => alerts.forEach((a, i) => { if (re.test(a.text)) taken.add(i); });
+  if (isStopped(overview)) { claim(STOP_ALERT); rows.push({ id: 'stopped', severity: 'danger', icon: 'stop', short: 'Publishing is stopped', detail: 'Nothing goes out until you release it.', button: { label: 'Release', action: 'release' } }); }
+  const fails = videos ? videos.flatMap(failures).filter((f) => f.source === 'post') : [];
+  if (fails.length) { claim(UPLOAD_ALERT); rows.push(uploadsRow(fails)); } else if (!videos) {
+    const i = alerts.findIndex((a) => SERVER_FAILED.test(a.text));
+    if (i >= 0) { taken.add(i); rows.push({ id: 'uploads', severity: 'danger', icon: 'x', short: `${plural(Number(SERVER_FAILED.exec(alerts[i].text)[1]), 'upload')} failed`, detail: 'Open the uploads to see which ones need you.', button: { label: 'See uploads', action: 'uploads' } }); }
+  }
+  const pausedAlert = alerts.some((a) => PAUSED_ALERT.test(a.text));
+  if (pausedAlert || workerPaused === true || overview?.worker?.running === false) { claim(PAUSED_ALERT); rows.push({ id: 'worker-paused', severity: 'warning', icon: 'pause', short: 'Background work is paused', detail: 'No scripts, voices or renders are being made.', button: { label: 'Resume', action: 'resume' } }); }
+  alerts.forEach((a, i) => { if (!taken.has(i) && !isNews(a)) rows.push(alertRow(a, i)); });
+  const rank = (r) => (r.severity === 'danger' ? 0 : 1);
+  return Object.freeze(rows.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => Object.freeze(x.r)));
+}
+
+// ---------- the next thing (X5) ----------
+const publishable = (v) => {
+  const targets = v.targets.length ? v.targets : ['youtube', 'instagram'];
+  return targets.includes('instagram') && !targets.includes('facebook') ? [...targets, 'facebook'] : targets; // Facebook follows Instagram (publishablePlatforms in src/content/next-step.js)
+};
+
+/** The platforms that stop this video leaving, or null when it can leave. Only judged when `accounts` is known. */
+function accountBlock(video, accounts, settings) {
+  if (!accounts) return null;
+  const enabled = settings?.publishing?.platforms ?? null;
+  const targets = publishable(video).filter((p) => !enabled || enabled.includes(p));
+  if (targets.some((p) => accounts[p]?.status === 'connected')) return null;
+  return targets.length ? targets : publishable(video);
+}
+
+const oldestFirst = (list) => list.map((v, i) => ({ v, i })).sort((a, b) => (a.v.updatedAt < b.v.updatedAt ? -1 : a.v.updatedAt > b.v.updatedAt ? 1 : a.i - b.i)).map((x) => x.v);
+
+/** X5: publishing stopped -> an account blocks the ready video -> Ready -> Review -> Record -> nothing. */
+export function nextAction({ videos = [], overview = null, accounts = null, settings = null } = {}) {
+  const answer = (kind, list = [], platforms = []) => Object.freeze({ kind, video: list.length ? oldestFirst(list)[0] : null, count: list.length, platforms: Object.freeze(platforms) });
+  if (isStopped(overview)) return answer('stopped');
+  const at = (s) => videos.filter((v) => stage(v) === s);
+  const ready = at('ready');
+  if (ready.length) {
+    const blocked = accountBlock(oldestFirst(ready)[0], accounts, settings);
+    return blocked ? answer('account', ready, blocked) : answer('ready', ready);
+  }
+  for (const kind of ['review', 'record']) if (at(kind).length) return answer(kind, at(kind));
+  return answer('none');
+}
+
+// ---------- the one source of every number ----------
+export function snapshot({ videos = [], overview = null, workerPaused } = {}) {
+  const c = counts(videos);
+  const you = needsYou(videos);
+  const rows = problems(overview, { videos, workerPaused });
+  return Object.freeze({ videos, counts: c, total: countsTotal(c), needsYou: you.length, needsYouIds: Object.freeze(you.map((v) => v.id)), problems: rows, problemCount: rows.length, stopped: isStopped(overview), scheduled: c.scheduled });
+}
+
+/** The Today day line: "2 problems to fix first · 12 videos need you · 3 videos scheduled", or the all-clear sentence. */
+export function daySummary(s) {
+  const parts = [];
+  if (s.problemCount) parts.push({ strong: plural(s.problemCount, 'problem'), rest: ' to fix first', tone: 'bad' });
+  parts.push({ strong: plural(s.needsYou, 'video'), rest: s.needsYou === 1 ? ' needs you' : ' need you' });
+  parts.push(s.scheduled ? { strong: plural(s.scheduled, 'video'), rest: ' scheduled' } : { strong: 'nothing', rest: ' scheduled yet' });
+  const empty = s.problemCount === 0 && s.needsYou === 0 && s.scheduled === 0;
+  return Object.freeze({ empty, text: empty ? 'All clear. No problems, nothing waiting for you, nothing scheduled.' : parts.map((p) => `${p.strong}${p.rest}`).join(' · '), parts: Object.freeze(parts), needsYou: s.needsYou, problems: s.problemCount, scheduled: s.scheduled });
+}
+
+/** The `app:counts` window event payload (the shell badges): inbox and posts only when the caller knows them. */
+export const appCountsDetail = (s, { inbox, posts } = {}) => ({ problems: s.problemCount, videos: s.needsYou, ...(Number.isInteger(inbox) ? { inbox } : {}), ...(Number.isInteger(posts) ? { posts } : {}) });
