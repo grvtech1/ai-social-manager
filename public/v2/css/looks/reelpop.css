@@ -37,8 +37,9 @@
 :root[data-look="reelpop"] .sys { display: flex; align-items: center; gap: var(--pp-space-2); min-height: var(--pp-target); margin: 0; padding: 0 var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-radius-round); background: var(--pp-surface); color: var(--pp-text); font-size: .875rem; line-height: 1.25rem; font-weight: 700; text-decoration: none; white-space: nowrap; }
 :root[data-look="reelpop"] .sys:hover { background: var(--pp-surface-sunken); color: var(--pp-text); }
 :root[data-look="reelpop"] .sys .dot { display: inline-block; flex: none; width: .625rem; height: .625rem; margin: 0; border-radius: 50%; background: var(--pp-success); }
-:root[data-look="reelpop"] .sys[data-state="paused"] .dot { background: var(--pp-warning); }
-:root[data-look="reelpop"] .sys[data-state="stopped"] .dot { background: var(--pp-danger); }
+/* status without colour (WCAG 1.4.1; the text is hidden below 64rem): running round, paused square, stopped diamond */
+:root[data-look="reelpop"] .sys[data-state="paused"] .dot { background: var(--pp-warning); border-radius: 0; }
+:root[data-look="reelpop"] .sys[data-state="stopped"] .dot { background: var(--pp-danger); border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 :root[data-look="reelpop"] .topbar .sys { margin-right: var(--pp-space-1); }
 :root[data-look="reelpop"] .searchbtn { display: inline-flex; align-items: center; gap: var(--pp-space-2); min-height: var(--pp-target); margin: 0; padding: 0 var(--pp-space-2) 0 var(--pp-space-3-5); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-radius-round); background: var(--pp-surface); color: var(--pp-text-2); font-size: .875rem; cursor: pointer; }
 :root[data-look="reelpop"] .searchbtn .lbl { display: none; }
@@ -224,6 +225,4 @@
   :root[data-look="reelpop"] [data-kind="v2"] .seg label:has(input:checked) { outline: 2px solid Highlight; }
   :root[data-look="reelpop"] .count.c-you { border: 2px solid Highlight; }
   :root[data-look="reelpop"] .sys .dot { border: 2px solid CanvasText; }
-  :root[data-look="reelpop"] .sys[data-state="paused"] .dot { border-radius: 0; }
-  :root[data-look="reelpop"] .sys[data-state="stopped"] .dot { border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 }
