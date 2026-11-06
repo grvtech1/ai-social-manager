@@ -296,6 +296,22 @@ test('approvePayload: the version, every warning and manual check acknowledged, 
   assert.deepEqual(body.overrides, [{ id: 'f2', reason: 'Tested well last week' }]);
 });
 
+// Real-data preview of wave 4: "1 warnings accepted". One check, one warning, one to check yourself are singular; two or more are plural; none is "0 ... " in plural.
+test('statusModel: the review and ready sentences count in the singular and the plural ("1 check passed", "1 warning accepted")', () => {
+  const check = (id, status) => ({ id, label: `Check ${id}`, group: 'g', status, detail: `detail ${id}` });
+  const withChecks = (checks, state) => { const base = detailFixture(); return detailFixture({ item: { ...base.item, state }, qc: { ...base.qc, checks } }); };
+  const one = [check('p1', 'pass'), check('w1', 'warn'), check('m1', 'manual')];
+  const none = [check('p1', 'pass'), check('p2', 'pass')];
+  const ready = (checks) => { const d = withChecks(checks, 'approved'); return api.statusModel(d, reviewVideo(d), { now: NOW, tz: TZ }).sub; };
+  const review = (checks) => { const d = withChecks(checks, 'review_required'); return api.statusModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set() }).sub; };
+  assert.equal(ready(one), '1 check passed · 1 warning accepted');
+  assert.equal(ready(none), '2 checks passed · 0 warnings accepted');
+  assert.equal(ready(detailFixture().qc.checks), '5 checks passed · 2 warnings accepted');
+  assert.equal(review(one), '1 check passed · 1 warning to accept · 1 to check yourself');
+  assert.equal(review(detailFixture().qc.checks), '5 checks passed · 2 warnings to accept · 6 to check yourself');
+  for (const sub of [ready(one), review(one)]) assert.doesNotMatch(sub, /\b1 (checks|warnings)\b/, 'no "1 warnings"');
+});
+
 test('statusModel: one sentence and at most one button per stage; the Approve button carries the gate reason', () => {
   const d = detailFixture();
   const review = api.statusModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set() });

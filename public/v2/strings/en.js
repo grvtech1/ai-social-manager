@@ -150,8 +150,9 @@ export const STRINGS = deepFreeze({
     },
     status: {
       fix: 'Needs a fix: {why}', fixSub: 'The other platforms are not affected.', fixSubAll: 'Press the button to try again.',
-      ready: 'Your turn: publish it.', readySub: '{passed} checks passed · {warns} warnings accepted', readySubNone: 'Approved. Nothing is waiting except publishing.',
-      review: 'Your turn: watch it once with sound, then tick what you checked.', reviewSub: '{passed} checks passed · {warns} warnings to accept · {manual} to check yourself',
+      ready: 'Your turn: publish it.', readySub: '{passed} · {warns}', readySubNone: 'Approved. Nothing is waiting except publishing.',
+      review: 'Your turn: watch it once with sound, then tick what you checked.', reviewSub: '{passed} · {warns} · {manual} to check yourself',
+      checksPassed: { one: '{n} check passed', other: '{n} checks passed' }, warnsAccepted: { one: '{n} warning accepted', other: '{n} warnings accepted' }, warnsToAccept: { one: '{n} warning to accept', other: '{n} warnings to accept' },
       record: 'Your turn: record your lines.', recordSub: 'Recording shows one line at a time.',
       writing: 'The app is writing the script.', writingSub: 'About 1 minute. Nothing to do.',
       editing: 'The app is making the video.', editingSub: 'Nothing to do. This page updates by itself.',
@@ -260,7 +261,7 @@ export const STRINGS = deepFreeze({
         copy: { quiz: 'A Quiz post has exactly one answer slide, so it cannot be copied.', top3: 'A Top 3 post has exactly three rank slides, so a rank slide cannot be copied.', mistake: 'A Mistake vs right post has one wrong and one right example, so they cannot be copied.' },
       },
       locked: 'The cover stays first and the last slide stays last.', onlyPhoto: 'Only your own photo or screenshot slides can be removed.', atMin: 'A post needs at least {min} slides.', atMax: 'A post has at most {max} slides.',
-      limits: '{n} of {max} slides · {min} to {max} allowed',
+      limits: '{n} of {max} slides. A post can have {min} to {max}.', limitsFull: '{n} of {max} slides. That is the most a post can have.',
       fields: {
         badge: 'Badge', hook: 'Hook', sub: 'Line under the hook', heading: 'Headline', body: 'Text', items: 'Items, one per line', steps: 'Steps, one per line', label: 'Label', prompt: 'Prompt', note: 'Note',
         value: 'Number', headline: 'Headline', beforeLabel: 'Before label', before: 'Before', afterLabel: 'After label', after: 'After', caption: 'Caption', credit: 'Photo credit',

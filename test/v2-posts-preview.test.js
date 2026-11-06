@@ -117,10 +117,23 @@ const detail = (state, extra = {}) => ({
 test('the slide limit sentence is its own paragraph below the status box, not inside the narrow strip column', () => {
   const markup = text(detailHtml(A.buildDetail(detail('published'), { options: null }), { selected: 0 }));
   const left = markup.slice(markup.indexOf('class="pp-pleft"'), markup.indexOf('class="pp-pstage"'));
-  assert.ok(!left.includes('slides ·'), 'the strip column holds only the strip');
-  assert.match(markup, /<p class="small pp-muted pp-plimits">4 of 9 slides · 4 to 9 allowed<\/p>/);
+  assert.ok(!left.includes('slides of'), 'the strip column holds only the strip');
+  assert.match(markup, /<p class="small pp-muted pp-plimits">4 of 9 slides\. A post can have 4 to 9\.<\/p>/);
   assert.ok(markup.indexOf('pp-plimits') < markup.indexOf('pp-pgrid3'));
   assert.match(read('public/v2/css/features/posts.css'), /\.pp-plimits \{[^}]*margin/);
+});
+
+// Real-data preview of wave 4: at 9 slides the line read "9 of 9 slides · 4 to 9 allowed A post has at most 9 slides." (two sentences run together, the second saying the first again).
+test('the slide limit line is clean sentences, also when the post is full (no run-on, nothing said twice)', () => {
+  const full = Array.from({ length: 9 }, (_, i) => (i === 0 ? { type: 'cover', badge: 'B', hook: 'Hook here', sub: 'Sub' } : i === 8 ? { type: 'cta', headline: 'Q', sub: 'S' } : { type: 'point', heading: `Point ${i}`, body: `Body ${i}`, teaser: null }));
+  const markup = text(detailHtml(A.buildDetail(detail('review', { slides: 9, spec: { ...detail('review').spec, slides: full } }), { options: null }), { selected: 0 }));
+  const line = markup.match(/<p class="small pp-muted pp-plimits">([^<]*)<\/p>/)?.[1] ?? '';
+  assert.equal(line, '9 of 9 slides. That is the most a post can have.');
+  const normal = text(detailHtml(A.buildDetail(detail('review'), { options: null }), { selected: 0 })).match(/<p class="small pp-muted pp-plimits">([^<]*)<\/p>/)?.[1] ?? '';
+  for (const l of [line, normal]) {
+    assert.doesNotMatch(l, /allowed [A-Z]|·/, `no run-on and no dot between sentences: "${l}"`);
+    assert.ok(l.split('. ').length <= 2 && l.endsWith('.'), `two short sentences: "${l}"`);
+  }
 });
 
 test('source links, Download slide and Open the post are pp-link, and pp-link is a 44 px target on a phone', () => {

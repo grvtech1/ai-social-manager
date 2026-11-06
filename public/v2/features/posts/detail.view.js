@@ -35,8 +35,9 @@ function strip(m, sel) {
 
 function limits(m) {
   const add = canAddSlide(m.slides);
-  const line = fmt(T.slide.limits, { n: m.limits.count, max: m.limits.max, min: m.limits.min });
-  return html`<p class="small pp-muted pp-plimits">${line}${add.ok ? '' : html` ${add.reason}`}</p>`;
+  // two clean sentences; a full post says it once ("That is the most a post can have"), it does not add the "at most" sentence of the Duplicate button after the counts
+  const line = fmt(add.ok ? T.slide.limits : T.slide.limitsFull, { n: m.limits.count, max: m.limits.max, min: m.limits.min });
+  return html`<p class="small pp-muted pp-plimits">${line}</p>`;
 }
 
 /**

@@ -251,7 +251,7 @@ function reviewStatus(d, gate) {
   const card = approveCardState({ state: d.item.state, allowed: canApprove(d), mustFix: q?.mustFix.length ?? 0, qcFresh: Boolean(d.qc) && d.qc.render_id === d.render?.id });
   const reason = card.reason || gate.reason;
   return {
-    line: T.status.review, sub: fmt(T.status.reviewSub, { passed: q?.passed.length ?? 0, warns: q?.warns.length ?? 0, manual: q?.manual.length ?? 0 }),
+    line: T.status.review, sub: fmt(T.status.reviewSub, { passed: plural(q?.passed.length ?? 0, T.status.checksPassed), warns: plural(q?.warns.length ?? 0, T.status.warnsToAccept), manual: q?.manual.length ?? 0 }),
     primary: { label: T.actions.approve, action: 'approve', ...(reason ? { disabledReason: reason } : {}), ...(card.reason ? { locked: true } : {}) },
   };
 }
@@ -266,7 +266,7 @@ function stageStatus(stage, d, video, gate, { now, tz }) {
     record: () => ({ line: T.status.record, sub: d.next?.text || T.status.recordSub, primary: { label: T.actions.record, action: 'record' } }),
     editing: () => ({ line: T.status.editing, sub: T.status.editingSub, primary: null }),
     review: () => reviewStatus(d, gate),
-    ready: () => ({ line: T.status.ready, sub: q ? fmt(T.status.readySub, { passed: q.passed.length, warns: q.warns.length }) : T.status.readySubNone, primary: { label: T.actions.publish, action: 'publish' } }),
+    ready: () => ({ line: T.status.ready, sub: q ? fmt(T.status.readySub, { passed: plural(q.passed.length, T.status.checksPassed), warns: plural(q.warns.length, T.status.warnsAccepted) }) : T.status.readySubNone, primary: { label: T.actions.publish, action: 'publish' } }),
     scheduled: () => ({ line: fmt(T.status.scheduled, { when: at === null ? T.status.whenUnknown : whenText(at, now, tz) }), sub: fmt(T.status.scheduledSub, { platforms: platformsOf(video, (p) => OPEN_POST.has(p.state)) }), primary: { label: T.actions.changeTime, action: 'reschedule' } }),
     publishing: () => ({ line: T.status.publishing, sub: T.status.publishingSub, primary: null }),
     live: () => ({ line: fmt(T.status.live, { platforms: platformsOf(video, (p) => p.state === 'published') }), sub: due ? T.status.liveDue : T.status.liveDone, primary: due ? { label: T.actions.addNumbers, href: '#/stats' } : null }),
