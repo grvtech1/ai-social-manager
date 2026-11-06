@@ -184,7 +184,7 @@ export const STRINGS = deepFreeze({
     publish: { failed: 'Publishing could not start: {why}' },
     // Change time (a scheduled video): the dialog of the video page. {when} is a day and time such as "tomorrow, 6:30 PM".
     reschedule: {
-      title: 'Change time', now: 'Now set for {when}.', day: 'Day', time: 'Time ({tz})', cancel: 'Cancel', button: 'Move to {when}', buttonNone: 'Move video',
+      title: 'Change time', openFailed: 'The time could not be changed: {why}', now: 'Now set for {when}.', day: 'Day', time: 'Time ({tz})', cancel: 'Cancel', button: 'Move to {when}', buttonNone: 'Move video',
       keepOn: 'The computer must be on at the new time.', sending: 'Moving…', sendingStatus: 'Moving… Keep this window open until it is done.',
       nudge: 'Within {hours} h: "{title}" ({kind} {when}). One video a day works best. Move this one later?', posted: 'posted', scheduled: 'scheduled',
       postsFailed: 'Could not check your other videos, so the one-a-day check is off.', done: 'Moved to {when}.',

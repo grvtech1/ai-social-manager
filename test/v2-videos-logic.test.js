@@ -966,6 +966,62 @@ test('list view on his data: Live says 18 with 14 on the shelf and tells where t
   assert.match(S(ideas.html), /<h2 class="vgroup-h mono"><span>Ideas<\/span><span>9<\/span><\/h2>/);
 });
 
+// ---------- wave 4: Change time on a scheduled video ----------
+test('statusModel: a scheduled video has one button, Change time, and still says when it goes out', () => {
+  const d = detailFixture({ item: { ...detailFixture().item, state: 'scheduled' }, qc: null });
+  const video = core.toVideo(d.item, { posts: [{ id: 'p1', content_id: 'c9', platform: 'youtube', state: 'scheduled', version_id: 'v1', scheduled_at: '2026-11-07T13:00:00Z', updated_at: daysAgo(1) }] });
+  const m = api.statusModel(d, video, { now: NOW, tz: TZ });
+  assert.equal(m.stage, 'scheduled');
+  assert.match(m.line, /^Scheduled for tomorrow, 6:30 PM\.$/);
+  assert.deepEqual({ label: m.primary.label, action: m.primary.action }, { label: 'Change time', action: 'reschedule' });
+});
+
+test('route: Change time with no settings loaded says so in plain words and sends nothing', async () => {
+  const p = openPage('#/videos/c36');
+  await ready(p);
+  p.primary.setAttribute('data-action', 'reschedule');
+  p.primary.removeAttribute('aria-disabled');
+  const asked = server.sent.length;
+  p.primary.click();
+  await until(() => p.slots[2].innerHTML !== '');
+  assert.match(p.slots[2].innerHTML, /The time could not be changed: Settings did not load\. Reload the page to try again\./);
+  assert.doesNotMatch(p.slots[2].innerHTML, /TypeError|Cannot read/);
+  assert.equal(server.sent.length, asked);
+  p.close();
+});
+
+test('route: Change time opens the dialog, sends the time as typed, closes, reloads, and the focus is back on the button', async (t) => {
+  const { state: v1 } = await import('../public/js/lib.js');
+  const before = v1.settings;
+  v1.settings = { publishing: { timezone: 'Asia/Kolkata', postTimes: { youtube: '18:30' } } };
+  t.after(() => { v1.settings = before; fdoc.querySelectorAll('dialog').forEach((x) => x.remove()); });
+  const p = openPage('#/videos/c36');
+  await ready(p);
+  p.primary.setAttribute('data-action', 'reschedule');
+  p.primary.removeAttribute('aria-disabled');
+  const opener = p.primary;
+  opener.focus();
+  opener.click();
+  await until(() => fdoc.querySelector('dialog[open]'));
+  const dialog = fdoc.querySelector('dialog[open]');
+  assert.ok(dialog, 'the dialog is open');
+  assert.equal(dialog.querySelector('h2').textContent, 'Change time');
+  const date = dialog.querySelector('#resched-date');
+  const time = dialog.querySelector('#resched-time');
+  date.value = '2099-01-01';
+  date.dispatchEvent(new FakeEvent('input'));
+  time.value = '10:00';
+  time.dispatchEvent(new FakeEvent('input'));
+  dialog.querySelector('[data-dialog-role="primary"]').click();
+  await until(() => !fdoc.querySelector('dialog[open]'));
+  const post = server.sent.filter((x) => x.path === '/api/content/c36/reschedule');
+  assert.equal(post.length, 1);
+  assert.deepEqual(post[0].body, { date: '2099-01-01', time: '10:00' });
+  await until(() => !opener.getAttribute('aria-busy'));
+  assert.equal(fdoc.activeElement, opener, 'focus is back on the Change time button');
+  p.close();
+});
+
 // ---------- hygiene of the package ----------
 const OWN = ['videos.route.js', 'videos.api.js', 'list.view.js', 'detail.view.js', 'schedule.view.js'];
 const read = (f) => fs.readFileSync(path.join(FEATURE, f), 'utf8');
