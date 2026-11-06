@@ -49,6 +49,7 @@ function parkedPublish(db) {
   return job.id;
 }
 
+const auditOf = (db, action) => db.all('SELECT actor, action, target, details_json FROM audit_log WHERE action = ? ORDER BY id', action);
 const laptopOnly = (text) => (err) => err.code === 'laptop_only' && err.status === 403 && err.message === text;
 
 // ---------- the rule itself ----------
@@ -87,7 +88,8 @@ test('phone: releasing the stop is refused (403, plain words) and changes nothin
   const { db, stop } = rig();
   updateOps(db, { emergencyStop: true });
   const jobId = parkedPublish(db);
-  const auditBefore = db.get('SELECT COUNT(*) AS n FROM audit_log').n;
+  const changesBefore = auditOf(db, 'ops.update').length;
+  let refused = 0;
   for (const body of [{ on: false }, {}, { on: 'false' }, { on: 0 }, { on: 'off' }, { on: null }, { on: [] }, { on: [false] }, { on: true, extra: 1 }, [], null, '"x"', 'not json at all']) {
     const r = await stop(body, true);
     if (body === 'not json at all') {
@@ -96,10 +98,14 @@ test('phone: releasing the stop is refused (403, plain words) and changes nothin
     }
     assert.ok(r.error, JSON.stringify(body));
     assert.ok(laptopOnly(RELEASE_TEXT)(r.error), `${JSON.stringify(body)}: ${r.error.message}`);
+    refused += 1;
   }
   assert.equal(getOps(db).emergencyStop, true, 'still stopped');
   assert.equal(getJob(db, jobId).status, 'paused', 'the parked publish stays parked');
-  assert.equal(db.get('SELECT COUNT(*) AS n FROM audit_log').n, auditBefore, 'nothing was recorded as changed');
+  assert.equal(auditOf(db, 'ops.update').length, changesBefore, 'nothing was recorded as changed');
+  const rows = auditOf(db, 'phone.refused');
+  assert.equal(rows.length, refused, 'every refused attempt is on record');
+  for (const row of rows) assert.deepEqual([row.actor, row.target, row.details_json], ['phone', '/api/ops/emergency-stop', null], 'the route is recorded, the body is not');
 });
 
 test('phone: pausing a part is allowed, resuming it is refused in every body shape', async () => {
@@ -114,6 +120,20 @@ test('phone: pausing a part is allowed, resuming it is refused in every body sha
     assert.ok(laptopOnly(RESUME_TEXT)(r.error), `${JSON.stringify(body)}: ${r.error?.message}`);
   }
   assert.deepEqual(getOps(db).paused, { worker: true, scheduler: true, paidGeneration: true, publishing: true }, 'all four are still paused');
+  const rows = auditOf(db, 'phone.refused');
+  assert.equal(rows.length, 12);
+  for (const row of rows) assert.deepEqual([row.actor, row.target, row.details_json], ['phone', '/api/ops/pause', null]);
+});
+
+test('the audit log says who changed the stop and the pauses: the phone or the laptop (not "user")', async () => {
+  const { db, stop, pause } = rig();
+  await stop({ on: true }, true);
+  await pause({ component: 'worker', paused: true }, true);
+  await stop({ on: false }, false);
+  await pause({ component: 'worker', paused: false }, false);
+  await stop({ on: true }, undefined);
+  assert.deepEqual(auditOf(db, 'ops.update').map((r) => r.actor), ['phone', 'phone', 'laptop', 'laptop', 'laptop']);
+  assert.equal(auditOf(db, 'phone.refused').length, 0, 'allowed requests are not refusals');
 });
 
 test('phone: an unknown part is still "Unknown component", not a laptop-only message', async () => {
