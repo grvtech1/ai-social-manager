@@ -45,7 +45,7 @@ const notes = (item, plan, ui) => html`${plan === 'copy' ? copyNote(item) : ''}$
 function focusCard(item, ui) {
   const base = planOf(item);
   const plan = ui.editing && base !== 'drop' ? (item.canSend ? 'send' : 'copy') : base; // with the reply box open Enter sends what is in it
-  const where = item.video ? html`<a class="inb-on" href="#/videos/${encodeURIComponent(item.video.id)}">${fmtHtml(T.on, { title: html`<strong>${item.video.title}</strong>` })}</a>` : '';
+  const where = item.video ? html`<a class="inb-on" href="#/videos/${encodeURIComponent(item.video.id)}"><span class="inb-on-text">${fmtHtml(T.on, { title: html`<strong>${item.video.title}</strong>` })}</span></a>` : ''; // one span: the link is a flex box, which would drop the space beside <strong>
   const head = html`<h2 class="inb-who" id="tf-h">${avatar(item)}<span>${fmt(T.who, { author: item.author, platform: item.platformName })}</span></h2><p class="inb-meta">${fmt(T.meta, { age: item.age, group: T.catOne[item.cat] })}</p>`;
   const text = html`<p class="inb-text"${attr('lang', safeLang(item.lang))}>${item.text}</p>${where}`;
   return html`<article class="pp-tfocus${ui.enter ? ' pp-in' : ''}" id="tfocus" aria-labelledby="tf-h" data-swipe data-id="${item.id}">${head}${text}${draftBlock(item, ui)}${notes(item, plan, ui)}${actions(item, plan, ui.drafting)}</article>`;

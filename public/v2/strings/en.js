@@ -120,7 +120,7 @@ export const STRINGS = deepFreeze({
     who: '{author} on {platform}',
     rowSub: '{platform} · {video}',
     meta: '{age} · {group}',
-    on: 'On {title}',
+    on: 'On {title}', // a no-break space: "On" never ends a line alone
     draftLabel: 'Draft reply',
     noDraft: 'There is no draft yet. Press Enter to write one.',
     editLabel: 'Your reply',

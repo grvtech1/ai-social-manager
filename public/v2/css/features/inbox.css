@@ -58,6 +58,7 @@
 [data-kind="v2"] .inb-meta { margin: calc(-1 * var(--pp-space-2)) 0 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
 [data-kind="v2"] .inb-text { margin: 0; font-size: 1.25rem; line-height: 1.75rem; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
 [data-kind="v2"] .inb-on { display: flex; align-items: center; min-height: var(--pp-target); color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; overflow-wrap: anywhere; }
+[data-kind="v2"] .inb-on-text { min-width: 0; }
 [data-kind="v2"] .inb-draft { display: grid; gap: var(--pp-space-1); padding: var(--pp-space-3) var(--pp-space-4); border-radius: var(--pp-radius-ctl); background: var(--pp-surface-sunken); }
 [data-kind="v2"] .inb-draft-h { margin: 0; color: var(--pp-text-muted); font: 700 .75rem/1rem var(--pp-font-mono); }
 [data-kind="v2"] .inb-draft-text { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }

@@ -7,6 +7,8 @@
 // Run: node --test test/v2-triage-logic.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { parseRules, selectors, declarations } from './v2-css-util.mjs';
 
 globalThis.document = { querySelector: () => null, addEventListener() {}, documentElement: { dataset: {} }, getElementById: () => null };
 globalThis.window = globalThis;
@@ -1026,6 +1028,67 @@ test('inbox page: a reply the server could not send, and will not try again, sho
   assert.match(out, />Copy reply</);
   assert.match(out, /The app could not send this reply and cannot try again\. Copy it and post it in YouTube\./);
   assert.doesNotMatch(out, /pasted in/);
+});
+
+// A flex or grid container turns every direct child into an item and DROPS the white space between items, so "On <strong>Title</strong>" inside one
+// is drawn "OnTitle" (and a long line wraps "O / n"). A container drawn by inbox.css may hold loose text OR elements, never both: put the words in one span.
+const VOID = new Set(['input', 'br', 'img', 'hr', 'use']);
+function parseTags(src) {
+  const root = { tag: '#root', cls: [], kids: [] };
+  const open = [root];
+  for (const m of src.matchAll(/<(\/?)([a-z][a-z0-9-]*)([^>]*?)(\/?)>|([^<]+)/gi)) {
+    const top = open.at(-1);
+    if (m[5] !== undefined) { top.kids.push({ text: m[5] }); continue; }
+    if (m[1]) { open.pop(); continue; }
+    const node = { tag: m[2].toLowerCase(), cls: (/class="([^"]*)"/.exec(m[3])?.[1] ?? '').split(/\s+/).filter(Boolean), kids: [] };
+    top.kids.push(node);
+    if (!m[4] && !VOID.has(node.tag)) open.push(node);
+  }
+  return root;
+}
+const walkTags = (node, fn) => { fn(node); for (const k of node.kids) if (k.tag) walkTags(k, fn); };
+function flexClasses() {
+  const css = fs.readFileSync(new URL('../public/v2/css/features/inbox.css', import.meta.url), 'utf8');
+  const names = new Set();
+  for (const r of parseRules(css).filter((x) => !x.sel.startsWith('@'))) {
+    if (!declarations(r.body).some((d) => d.prop === 'display' && /flex|grid/.test(d.value))) continue;
+    for (const sel of selectors(r.sel)) { const m = /^\[data-kind="v2"\] \.([\w-]+)$/.exec(sel); if (m) names.add(m[1]); }
+  }
+  return names;
+}
+
+test('the Inbox never puts loose words beside an element inside a flex or grid box (the space would vanish: "OnMuse AI", "O / n")', () => {
+  const boxes = flexClasses();
+  assert.ok(boxes.has('inb-on') && boxes.has('pp-trow') && boxes.has('pp-tf-act'), 'the check sees the boxes of inbox.css');
+  const long = 'Muse AI India mein kaise use karein? 1 billion tokens free, and a long second half that has to wrap on a phone';
+  const posts = [{ id: 'post_1', content_id: 'vid_1', title: long }];
+  const q = (rows) => T.makeQueue(M.toItems(rows, { posts, now: NOW }));
+  const pages = [
+    V.inboxHtml({ queue: q(drafted(3)) }),
+    V.inboxHtml({ queue: q(drafted(3)), editing: true }),
+    V.inboxHtml({ queue: q([row(1, { status: 'new', draft_reply: null, source: 'manual_import', remote_comment_id: null })]) }),
+    V.inboxHtml({ queue: q([row(1, { category: 'spam', status: 'flagged' })]), stopped: true }),
+    V.inboxHtml({ queue: q(drafted(3)), stopped: true, notice: { tone: 'error', text: 'Could not send the reply to Ravi Kumar.' }, pending: [{ id: 'cmt_1', name: 'Ravi Kumar', platform: 'YouTube' }], fetching: true, capped: true }),
+    V.inboxHtml({ queue: T.setCat(q(drafted(3)), 'praise') }),
+    V.inboxHtml({ queue: T.makeQueue([]) }),
+  ].map(String);
+  const bad = [];
+  for (const page of pages) {
+    walkTags(parseTags(page), (node) => {
+      if (!node.cls.some((c) => boxes.has(c))) return;
+      const loose = node.kids.some((k) => k.text !== undefined && k.text.trim() !== '');
+      if (loose && node.kids.some((k) => k.tag)) bad.push(`.${node.cls.join('.')} holds words beside elements`);
+    });
+  }
+  assert.deepEqual([...new Set(bad)], []);
+});
+
+test('inbox page: "On <video>" is one run of words inside the link (a no-break space after On), and a long title is text', () => {
+  const long = 'Muse AI India mein kaise use karein? 1 billion tokens free, and a long second half <b>that</b> has to wrap on a phone';
+  const out = String(V.inboxHtml({ queue: T.makeQueue(M.toItems(drafted(1), { posts: [{ id: 'post_1', content_id: 'vid_1', title: long }], now: NOW })) }));
+  assert.match(out, /<a class="inb-on" href="#\/videos\/vid_1"><span class="inb-on-text">On <strong>Muse AI India mein kaise use karein\?/);
+  assert.doesNotMatch(out, /<b>that/);
+  assert.match(out, /&lt;b&gt;that&lt;\/b&gt;/);
 });
 
 // bindTriage: the keyboard and the swipe, with a hand-made page (it only needs addEventListener, querySelector and the dataset)

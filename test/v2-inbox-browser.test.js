@@ -40,7 +40,7 @@ for (let i = 0; i < 14; i += 1) add('praise', 'Great video number ' + (i + 1) + 
 for (let i = 0; i < 6; i += 1) add('correction', 'That is wrong, the price is different, point ' + (i + 1));
 add('spam', 'Earn money at home, check my page https://example.com', { status: 'flagged', draft_reply: null });
 add('other', 'First');
-const posts = [{ id: 'post_1', content_id: 'vid_1', title: 'Google TV in one minute', platform: 'youtube' }];
+const posts = [{ id: 'post_1', content_id: 'vid_1', title: 'Muse AI India mein kaise use karein? 1 billion tokens free, plus a long second half that has to wrap on a phone', platform: 'youtube' }];
 const server = {
   draft: async (id) => { window.__calls.push(['draft', id]); return { reply: 'A fresh draft' }; },
   approve: async (id, text) => { window.__calls.push(['approve', id, text]); },
@@ -128,6 +128,17 @@ function boot() {
 }
 test.after(async () => { if (booting) await (await booting).close(); });
 
+// "On <video>": the label stays on ONE line (never "O / n"), the title follows it after a space (never "OnMuse"), and nothing overflows its link
+const ON_LINK = `(() => {
+  const link = document.querySelector(".inb-on");
+  const label = link.querySelector(".inb-on-text").firstChild;
+  const range = document.createRange();
+  range.setStart(label, 0);
+  range.setEnd(label, 2);
+  const word = [...range.getClientRects()];
+  const title = link.querySelector("strong").getClientRects();
+  return JSON.stringify({ lines: word.length, gap: Math.round(title[0].left - word[0].right), titleLines: title.length, overflow: link.scrollWidth > link.clientWidth });
+})()`;
 const left = 'Number(/(\\d+) left/.exec(document.querySelector(".progress-label").textContent)[1])';
 const currentId = 'document.querySelector("#view .pp-trow[aria-current=true]")?.dataset.pick';
 const HARD_SHADOWS = `[...document.querySelectorAll('#view *')].filter((el) => !el.closest('.btn') && /(-?[\\d.]+)px (-?[\\d.]+)px 0px/.test(getComputedStyle(el).boxShadow) && !/ 0px 0px 0px/.test(getComputedStyle(el).boxShadow)).length`;
@@ -137,6 +148,10 @@ test('desktop 1440: one primary, no hard shadow, one h1, 44 waiting, the card fi
   await open({ width: 1440 });
   assert.equal(await evalJs('document.querySelectorAll("#view .btn-primary").length'), 1, 'one primary');
   assert.equal(await evalJs('document.querySelectorAll("#view h1").length'), 1);
+  const on = JSON.parse(await evalJs(ON_LINK));
+  assert.equal(on.lines, 1, 'the word "On" is on one line');
+  assert.ok(on.gap >= 1 && on.gap <= 12, `a space (${on.gap} px) between "On" and the title`);
+  assert.equal(on.overflow, false);
   assert.equal(await evalJs(HARD_SHADOWS), 0, 'no hard shadow: it belongs to Today\'s lead card');
   assert.equal(await evalJs(left), 44);
   assert.match(await evalJs('document.querySelector(".page-sub").textContent'), /^44 comments are waiting/);
@@ -282,4 +297,9 @@ test('phone 390: the page <= 2,500 px, 0 targets under 44 px, text >= 12 px, no 
   assert.equal(tiny, '', 'text under 12 px');
   assert.equal(await evalJs('document.querySelector(".pp-tfocus").getBoundingClientRect().top < document.querySelector(".pp-tqpane").getBoundingClientRect().top'), true, 'the card is above the queue');
   assert.equal(await evalJs('document.querySelectorAll("#view .btn-primary").length'), 1);
+  const on = JSON.parse(await evalJs(ON_LINK));
+  assert.equal(on.lines, 1, 'the word "On" is not split ("O" / "n") on a phone');
+  assert.ok(on.titleLines >= 2, `the long title wraps (${on.titleLines} lines) and the label stays whole`);
+  assert.ok(on.gap >= 1 && on.gap <= 12, `a space (${on.gap} px) between "On" and the title`);
+  assert.equal(on.overflow, false);
 });
