@@ -81,7 +81,8 @@ function world(t, { spec = SPEC, files = FILES, project = 'bijli' } = {}) {
   const settings = { engineReels: { enabled: true, minFreeDiskMB: 600, minFreeMemoryMB: 3000, cacheMaxMB: 400, lockWaitMinutes: 5 } };
   w.job = (payload = {}, extra = {}) => engineReelsJob({
     db: null, settings, payload: { projectDir, specFile: w.specFile, mode: 'preview', ...payload }, log: (m, d, l = 'info') => w.logs.push({ m, d, l }), reelsRoot,
-    _run: w.run, _import: w.import, _freeCommitMb: async () => 16_000, _freeMB: () => 100_000, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base },
+    // The mix here is a fake wav: the audio check is a pass-through (its own test is reels-engine-audio.test.js, real ffmpeg).
+    _run: w.run, _import: w.import, _prepareAudio: async ({ wav }) => ({ file: wav, mastered: null }), _freeCommitMb: async () => 16_000, _freeMB: () => 100_000, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base },
     _tools: { reelEngineScratchDir: scratch }, _env: {}, ...extra,
   });
   w.full = (payload = {}, extra = {}) => w.job({ mode: 'full', importFile: path.join(projectDir, 'app-import.json'), contentId: 'cnt_1', ...payload }, extra);

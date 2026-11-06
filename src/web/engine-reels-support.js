@@ -87,6 +87,7 @@ const CODE_HINTS = Object.freeze({
   engine_estimate_busy: 'Wait for the estimate to finish.',
   engine_preview_gone: 'Make a new preview.',
   engine_preview_replaced: 'Open the newer preview.',
+  engine_audio_loudness: 'Master the mix .wav to -14 LUFS outside the app, then render again.',
 });
 export const KNOWN_ENGINE_CODES = Object.freeze(Object.keys(CODE_HINTS));
 const KNOWN = new Set(KNOWN_ENGINE_CODES);

@@ -34,7 +34,8 @@ function runJob(w, row, extra = {}) {
   const events = [];
   return engineReelsJob({
     db: w.db, settings: getSettings(w.db), payload: row.payload, reelsRoot: w.reelsRoot, log: (m, d, l) => events.push({ m, d, l }),
-    _run: fakeRun, _import: fakeImport, _freeCommitMb: async () => 16_000, _freeMB: () => 100_000,
+    // The mix here is a fake wav: the audio check is a pass-through (its own test is reels-engine-audio.test.js, real ffmpeg).
+    _run: fakeRun, _import: fakeImport, _prepareAudio: async ({ wav }) => ({ file: wav, mastered: null }), _freeCommitMb: async () => 16_000, _freeMB: () => 100_000,
     _dirs: { mediaDir: path.join(w.base, 'media'), systemDir: w.base }, _tools: { reelEngineScratchDir: w.scratch }, _env: {}, ...extra,
   }).then((result) => ({ result, filed, events }));
 }

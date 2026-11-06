@@ -416,6 +416,8 @@ export async function reelsRenderJob({
   _finalize = finalizeHfAudio,
   /** R3-PORT: true = voiceFile is already the finished mix (the reel engine's mix.wav holds the voice): finalize it as it is. Payload only. */
   premixedAudio = false,
+  /** R3 fix: with premixedAudio, the copy of the mix the engine job mastered in its own snapshot (engine-audio.js). Never from a payload. */
+  premixedAudioFile = null,
 } = {}) {
   signal?.throwIfAborted();
   // R3-PORT: the voice is already in the mix, so a second mix (audioMix) would add it twice.
@@ -512,7 +514,9 @@ export async function reelsRenderJob({
 
   // ── 2. Render ───────────────────────────────────────────────────────────────
   // A: Pass snapDir to the renderer — it works on the snapshot copy, not the original.
-  log(`reels.render: running HyperFrames renderer on ${path.basename(snapDir)}`);
+  log(premixedAudio
+    ? `reels.render: running the 3D reel engine on ${path.basename(snapDir)}`
+    : `reels.render: running HyperFrames renderer on ${path.basename(snapDir)}`);
   const { outFile: rawRender } = await renderer(snapDir, { signal, log });
   signal?.throwIfAborted();
   log(`reels.render: raw render → ${path.basename(rawRender)}`);
@@ -540,8 +544,10 @@ export async function reelsRenderJob({
       finalizeOpts = { signal, premixed: true, targetLufs: mixed?.targetLufs ?? audioMix.targetLufs ?? DEFAULT_TARGET_LUFS };
     } else if (premixedAudio) {
       // R3-PORT: the snapshot copy of the engine's mix is used as it is (stereo, no pan, no second mix); the default -14 LUFS target applies.
-      finalizeOpts = { signal, premixed: true };
-      log('reels.render: using the reel engine mix as it is');
+      // R3 fix: or the copy the engine job mastered before the render, when the mix was outside the target.
+      if (premixedAudioFile) finalizeSource = premixedAudioFile;
+      finalizeOpts = { signal, premixed: true, engineMix: true };
+      log(premixedAudioFile ? 'reels.render: using the premixed audio mastered in this job' : 'reels.render: using the premixed audio of the 3D reel engine as it is');
     } else {
       log('reels.render: finalizing loudness (HF mono → stereo -3.01 dB pan)');
     }

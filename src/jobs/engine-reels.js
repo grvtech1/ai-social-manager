@@ -11,7 +11,9 @@
 //   4. memory guard; 5. a snapshot of the spec's closure in a NEW folder under <scratch>/_snap (the engine never sees the reel
 //      folder or the original spec); 6. the reel cache folder is marked as used; 7. a dry run of the engine to learn how many
 //      windows must be made; 8. the disk guard (other reels' caches may be removed to make room, never this reel's);
-//   9. the render; 10. preview: keep the file / full: hand the snapshot and the engine's own mix to reelsRenderJob.
+//   8b. full only: the premixed audio is measured and, outside -14 +/-0.5 LUFS, mastered into the snapshot (src/reels/engine-audio.js),
+//       so a wrong mix ends the job before any window is rendered;
+//   9. the render; 10. preview: keep the file / full: hand the snapshot and the engine's own mix (or its mastered copy) to reelsRenderJob.
 //
 // The reel id passed to the engine is stable (folder name + 6 hex of sha1(real project path + spec name)), so the window cache
 // hits again although every run renders from a snapshot in a different place.
@@ -35,6 +37,7 @@ import { freeCommitMb } from '../media/memory.js';
 import { resolveEngineConfig } from '../reels/engine-config.js';
 import { cleanText } from '../reels/engine-progress.js';
 import { DISK, ensureDiskBudget, isReelId, markReelUsed, pruneOtherReels } from '../reels/engine-disk.js';
+import { masteredText, prepareEngineAudio } from '../reels/engine-audio.js';
 import { runEngine, verifyVideoOutput } from '../reels/engine-runner.js';
 import { snapshotSpecClosure } from '../reels/engine-snapshot.js';
 import { MOUTH_SCHEDULE_TARGET, loadEngineSpec, specPathProblem } from '../reels/engine-spec.js';
@@ -128,7 +131,7 @@ function fullPaths(p, loaded, project, reelsRoot) {
   const importRel = path.relative(validated.projectDir, validated.specFile).split(path.sep).join('/');
   const why = specPathProblem(importRel);
   if (why) throw invalid(`The import file name ${why}`);
-  return { validated, importRel };
+  return { validated, importRel, mixRel: mix.to };
 }
 
 /** Everything that can be checked without touching the disk. Throws before any folder is made. Exported (R3-PORT-4) so the route checks a request with the job's own rules before it queues one. */
@@ -205,7 +208,16 @@ async function renderPreview(job, snap, ctx) {
   return Object.freeze({ mode: 'preview', reelId: job.reelId, previewFile: PREVIEW_PARTS.join('/'), bytes: video.bytes, sha256: video.sha256, ...summary(result) });
 }
 
-async function renderFull(job, snap, ctx) {
+/** Full mode, before any window: the premixed audio is measured and, when needed, mastered into the snapshot (never the reel folder). */
+async function checkAudio(job, snap, ctx) {
+  const workDir = path.join(snap.dir, 'out');
+  fs.mkdirSync(workDir, { recursive: true });
+  const audio = await ctx.prepareAudio({ wav: path.join(snap.dir, ...job.full.mixRel.split('/')), workDir, signal: ctx.signal });
+  if (audio.mastered) ctx.log(masteredText(audio.mastered), null, 'info');
+  return audio;
+}
+
+async function renderFull(job, snap, ctx, audio) {
   const outFile = path.join(snap.dir, 'out', 'render.mp4');
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   let rendered = null;
@@ -213,7 +225,7 @@ async function renderFull(job, snap, ctx) {
   const filed = await ctx.importer({
     db: ctx.db, settings: ctx.settings, projectDir: job.project, voiceFile: validated.voiceFile, specFile: validated.specFile,
     contentId: job.p.contentId ?? undefined, disclosureProfile: job.p.disclosureProfile ?? null,
-    premixedAudio: true, jobId: ctx.jobId, log: ctx.log, signal: ctx.signal,
+    premixedAudio: true, ...(audio.mastered ? { premixedAudioFile: audio.file } : {}), jobId: ctx.jobId, log: ctx.log, signal: ctx.signal,
     _validatePaths: () => validated, _snapshotProject: () => snap.dir,
     renderer: async () => {
       rendered = (await renderReel(job, snap, outFile, ctx)).result;
@@ -222,7 +234,7 @@ async function renderFull(job, snap, ctx) {
     },
   });
   if (!rendered) throw bad('The reel engine was not run.');
-  return Object.freeze({ mode: 'full', ...filed, reelId: job.reelId, ...summary(rendered) });
+  return Object.freeze({ mode: 'full', ...filed, reelId: job.reelId, ...summary(rendered), ...(audio.mastered ? { audioMastered: audio.mastered } : {}) });
 }
 
 // ---- housekeeping ----
@@ -314,7 +326,7 @@ function plainError(err, signal) {
 
 /**
  * Run one engine.reels job. opts: { db, settings, payload, log, signal, reelsRoot, jobId }. The `_` options are for tests:
- * _run (the runner), _import (the importer), _freeCommitMb, _freeMB, _dirs ({ mediaDir, systemDir }), _tools, _env.
+ * _run (the runner), _import (the importer), _prepareAudio (the audio check), _freeCommitMb, _freeMB, _dirs ({ mediaDir, systemDir }), _tools, _env.
  */
 export async function engineReelsJob(opts) {
   try {
@@ -326,7 +338,7 @@ export async function engineReelsJob(opts) {
 
 async function runJob(opts) {
   const { db, settings, log = () => {}, signal = jobSignal(), reelsRoot = reelsProjectsRoot(), jobId = null } = opts;
-  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob };
+  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio };
   signal?.throwIfAborted();
   const job = prepare({ ...opts, reelsRoot });
   for (const reason of Object.values(job.config.reasons)) log(stripAbsPaths(reason), null, 'warn'); // a value that fell back to its default, and why
@@ -346,7 +358,9 @@ async function runJob(opts) {
     signal?.throwIfAborted();
     makeRoom(job, plan, snap, opts, log);
     signal?.throwIfAborted();
-    const out = job.mode === 'preview' ? await renderPreview(job, snap, ctx) : await renderFull(job, snap, ctx);
+    const audio = job.full ? await checkAudio(job, snap, ctx) : null;
+    signal?.throwIfAborted();
+    const out = job.mode === 'preview' ? await renderPreview(job, snap, ctx) : await renderFull(job, snap, ctx, audio);
     tidyCaches(job, log);
     return out;
   } finally {

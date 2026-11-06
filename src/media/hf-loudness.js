@@ -14,7 +14,7 @@ const PAN_STEREO = `pan=stereo|c0=${PAN_FACTOR}*c0|c1=${PAN_FACTOR}*c0`;
 
 // -14 LUFS is the platform target; ±0.5 LU tolerance (finalize.mjs uses the same bound).
 export const DEFAULT_TARGET_LUFS = -14;
-const TOLERANCE_LU = 0.5;
+export const TOLERANCE_LU = 0.5;
 
 /**
  * Replace the audio track of a HyperFrames render with the mastered mono voice, panned
@@ -27,11 +27,12 @@ const TOLERANCE_LU = 0.5;
  *   premixed: voiceWav is already a finished STEREO mix at the target loudness (C3 score + SFX mix),
  *             so it is not panned from its left channel again. Default false = unchanged behaviour.
  *   targetLufs: loudness the file must measure (default -14, tolerance +/-0.5 LU).
+ *   engineMix: the premixed audio of the 3D reel engine (R3): only the words of the errors change.
  *   _ffmpeg / _audioStats: injectable for tests.
  * @returns {Promise<{ lufs: number }>} Integrated LUFS of the finished file.
  */
 export async function finalizeHfAudio(rawMp4, voiceWav, outMp4, {
-  signal, premixed = false, targetLufs = DEFAULT_TARGET_LUFS, _ffmpeg = realFfmpeg, _audioStats = realAudioStats,
+  signal, premixed = false, targetLufs = DEFAULT_TARGET_LUFS, engineMix = false, _ffmpeg = realFfmpeg, _audioStats = realAudioStats,
 } = {}) {
   // Copy video from rawMp4, audio from voiceWav, pan -3.01 dB per channel, AAC 192 k.
   // apad/aresample: handle minor length differences between the two sources.
@@ -53,17 +54,23 @@ export async function finalizeHfAudio(rawMp4, voiceWav, outMp4, {
     // Silent or unmeasurable audio: the voice file is likely empty or corrupt.
     throw new AppError(
       'hf_loudness',
-      `${path.basename(outMp4)}: could not measure integrated LUFS — check the voice file`,
-      { retryable: false, hint: 'The voice WAV may be silent or too short for BS.1770 measurement.' }
+      engineMix
+        ? `${path.basename(outMp4)}: could not measure integrated LUFS — check the premixed audio of the 3D reel engine (audio.mix)`
+        : `${path.basename(outMp4)}: could not measure integrated LUFS — check the voice file`,
+      { retryable: false, hint: engineMix
+        ? 'The premixed audio file may be silent or too short to measure.'
+        : 'The voice WAV may be silent or too short for BS.1770 measurement.' }
     );
   }
   if (Math.abs(integratedLufs - targetLufs) > TOLERANCE_LU) {
     throw new AppError(
       'hf_loudness',
-      `${path.basename(outMp4)}: ${integratedLufs} LUFS — want ${targetLufs} ±${TOLERANCE_LU} LU`,
-      { retryable: false, hint: premixed
-        ? 'The score + SFX mix did not reach the loudness target — check the music/SFX files.'
-        : 'Re-master the voice WAV to -14 LUFS before rendering.' }
+      `${path.basename(outMp4)}: ${integratedLufs} LUFS${engineMix ? ' (3D reel engine, premixed audio)' : ''} — want ${targetLufs} ±${TOLERANCE_LU} LU`,
+      { retryable: false, hint: engineMix
+        ? 'The finished video of the 3D reel engine missed the loudness target. Master the premixed audio (audio.mix) to -14 LUFS and render again.'
+        : premixed
+          ? 'The score + SFX mix did not reach the loudness target — check the music/SFX files.'
+          : 'Re-master the voice WAV to -14 LUFS before rendering.' }
     );
   }
   return { lufs: integratedLufs };
