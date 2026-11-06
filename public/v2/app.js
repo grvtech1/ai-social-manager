@@ -2,25 +2,22 @@
 // Every v1 page runs unchanged inside this shell (plan 2.5): it finds #toasts, #alert-region and #modal-root, reads
 // `state.settings` / `state.tz` / `state.ops`, and listens to four window events. The bridge below is the one
 // documented exception to the immutability rule; it is deleted with v1 (P10).
-import { api, state, toast, modal, html, raw, mount } from './core/dom.js';
+import { api, state, toast, modal, raw, mount } from './core/dom.js';
 import { createRouter } from './core/router.js';
 import { NAV } from './core/routes.js';
 import { STRINGS as S } from './strings/en.js';
+import { railNav } from './ui/shell/rail.js';
+import { bottomNav, createMoreSheet } from './ui/shell/bottom-nav.js';
+import { paintSystem } from './ui/shell/system-pill.js';
+import { pageBarHtml, topbarActionsHtml, startShell } from './ui/shell/page-bar.js';
 
 const viewEl = document.getElementById('view');
 
 // ── navigation (plan 2.1 + v6): one NAV table feeds the tab bar, the gear, the bottom bar and the More sheet ──
-const icon = (name) => raw(`<svg class="i" width="24" height="24" aria-hidden="true" focusable="false"><use href="#i-${name}"/></svg>`);
-const label = (n) => S.nav[n.key];
-const tabLink = (n) => html`<a${n.tab ? raw(` class="${n.tab}"`) : ''} href="${n.hash}" data-nav="${n.key}">${icon(n.icon)}<span class="lbl">${label(n)}</span></a>`;
-const barLink = (n) => html`<a href="${n.hash}" data-nav="${n.key}"><span class="pill">${icon(n.icon)}</span>${label(n)}</a>`;
-const gearLink = (n) => html`<a class="btn btn-icon gear" href="${n.hash}" data-nav="${n.key}" aria-label="${label(n)}">${icon(n.icon)}</a>`;
-const moreTab = html`<button class="nav-more" type="button" data-shell="more" data-nav="more" aria-haspopup="dialog">${icon('more')}<span class="lbl">${S.nav.more}</span></button>`;
-const moreBar = html`<button type="button" data-shell="more" data-nav="more-p" aria-haspopup="dialog"><span class="pill">${icon('more')}</span>${S.nav.more}</button>`;
-
-mount(document.getElementById('tab-nav'), html`${NAV.filter((n) => n.tab !== null).map(tabLink)}${moreTab}`);
-mount(document.getElementById('bottom-nav'), html`${NAV.filter((n) => n.phone === 'bar').map(barLink)}${moreBar}`);
-document.getElementById('pagebar').insertAdjacentHTML('beforeend', String(html`${NAV.filter((n) => n.gear).map(gearLink)}`));
+mount(document.getElementById('tab-nav'), raw(railNav({})));
+mount(document.getElementById('bottom-nav'), raw(bottomNav({})));
+mount(document.getElementById('pagebar'), raw(pageBarHtml()));
+document.querySelector('.topbar').insertAdjacentHTML('beforeend', topbarActionsHtml());
 
 function markNav(navKey) {
   const inMore = NAV.some((n) => n.key === navKey && n.phone === 'more');
@@ -32,35 +29,19 @@ function markNav(navKey) {
   }
 }
 
-// What does not fit the bottom bar (and, on a narrow laptop window, the tab bar) sits behind More. A v1 modal() is the sheet until pp-dialog exists (P3).
-let closeMore = null;
+// What does not fit the bottom bar (and, on a narrow laptop window, the tab bar) sits behind More; the sheet is shown by one function (pp-dialog later).
+let currentNav = 'today';
+const more = createMoreSheet({ present: (title, body, { onClose }) => modal(title, raw(body), { onClose }), getRoute: () => currentNav });
 function openMore() {
-  const link = (n) => html`<a href="${n.hash}">${icon(n.icon)}${label(n)}</a>`;
-  closeMore = modal(S.nav.moreTitle, html`<nav class="sheet-body" aria-label="${S.nav.moreTitle}" data-more-sheet><div class="subnav">${NAV.filter((n) => n.phone === 'more').map(link)}<button class="btn btn-quiet more-theme" type="button" data-shell="theme"></button></div></nav>`);
+  more.open();
   showTheme(currentTheme);
-}
-
-// ── system pill: what the app is doing, in words; it opens Automations ──
-function systemState(ops) {
-  if (ops?.emergencyStop) return 'stopped';
-  return Object.values(ops?.paused ?? {}).some(Boolean) ? 'paused' : 'running';
-}
-
-function showSystem(ops) {
-  const s = systemState(ops);
-  for (const pill of document.querySelectorAll('[data-sys]')) {
-    pill.hidden = false;
-    pill.dataset.state = s;
-    pill.setAttribute('aria-label', S.system[s].label);
-    pill.querySelector('[data-sys-text]').textContent = S.system[s].text;
-  }
 }
 
 // ── the v1 bridge: settings, the emergency stop and the theme ──
 let lastStopped = null;
 function applyOps(ops) {
   state.ops = ops; // R4-V2 F2: v1 pages read it
-  showSystem(ops);
+  paintSystem(document, ops);
   const stopped = Boolean(ops?.emergencyStop);
   // An open Settings page follows the stop (public/js/views/setup.js listens); only a real change is re-emitted.
   if (lastStopped !== null && stopped !== lastStopped) window.dispatchEvent(new CustomEvent('app:estop-banner', { detail: ops }));
@@ -120,6 +101,7 @@ function onRoute(r) {
   document.documentElement.dataset.route = r.key; // 'edit' hides the tab bar and the bottom bar (plan 2.2)
   document.title = `${r.title} · ${S.app.name}`;
   viewEl.dataset.kind = r.kind; // 'legacy' | 'v2'
+  currentNav = r.nav;
   markNav(r.nav);
   setLegacyToasts(r.kind === 'legacy');
 }
@@ -127,7 +109,7 @@ function onRoute(r) {
 document.addEventListener('click', (e) => {
   if (!(e.target instanceof Element)) return;
   // A link in the More sheet to the page already open changes no address: close the sheet here (after the click has navigated).
-  if (e.target.closest('[data-more-sheet] a')) { setTimeout(() => { closeMore?.(); closeMore = null; }, 0); return; }
+  if (e.target.closest('[data-more-sheet] a')) { setTimeout(() => more.close(), 0); return; }
   const el = e.target.closest('[data-shell]');
   if (!el) return;
   if (el.dataset.shell === 'theme') applyTheme(THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length]);
@@ -136,7 +118,8 @@ document.addEventListener('click', (e) => {
 });
 
 const router = createRouter({ viewEl, onRoute });
-window.addEventListener('hashchange', () => { closeMore?.(); closeMore = null; });
+startShell();
+window.addEventListener('hashchange', () => more.close());
 window.addEventListener('hashchange', () => router.route());
 window.addEventListener('app:settings-changed', () => loadSettings().catch(settingsFailed));
 window.addEventListener('app:estop-changed', (e) => applyOps(e.detail));

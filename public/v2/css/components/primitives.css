@@ -103,7 +103,7 @@
 [data-kind="v2"] .pband-sub { color: var(--pp-text-muted); font-weight: 400; }
 [data-kind="v2"] .pband-tog, [data-kind="v2"] .pband-all { margin-block: calc(-1 * var(--pp-space-1-5)); }
 [data-kind="v2"] .pband-tog .chev { width: 1rem; height: 1rem; transition: transform var(--pp-dur-fast) var(--pp-ease-out); }
-[data-kind="v2"] .pband[data-open="true"] .pband-tog .chev { transform: rotate(90deg); }
+[data-kind="v2"] .pband[data-open="true"] .pband-tog .chev { transform: rotate(var(--pp-chev-rotate-open)); }
 [data-kind="v2"] .pband-all { display: none; }
 [data-kind="v2"] .pband-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--pp-space-2); margin: 0; padding: 0; list-style: none; }
 [data-kind="v2"] .pitem { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto; align-items: center; gap: var(--pp-space-2-5); min-height: var(--pp-target); padding: var(--pp-space-1) var(--pp-space-1-5) var(--pp-space-1) var(--pp-space-1); border-radius: var(--pp-radius-ctl); }
