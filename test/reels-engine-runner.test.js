@@ -595,6 +595,26 @@ test('cancel: an abort with no reason rejects with an error, not a hang; an alre
   assert.equal(r.calls().length, before, 'no child was started');
 });
 
+test('log: a log function that throws never escapes into the output listener of the child (that would be an uncaught exception, and the app would exit): the run stops and rejects with that error', async (t) => {
+  const r = rig(t);
+  const crashes = [];
+  const onCrash = (e) => crashes.push(String(e?.message));
+  process.prependListener('uncaughtException', onCrash);
+  t.after(() => process.removeListener('uncaughtException', onCrash));
+  const boom = new AppError('job_obsolete', 'This job execution is no longer active');
+  const err = await r.run({ hang: true, grandchild: true, lines: ['render bijli: 0 cached, 5 to render', 'w01 [0-8 s] 30 frames in 1.0 s = 30.0 frames/s (x)'] }, { log: () => { throw boom; } }).then(() => null, (e) => e);
+  assert.equal(err, boom, 'the error of the log function is what the run rejects with');
+  await sleep(400);
+  assert.deepEqual(crashes, []);
+  assert.ok(await waitDead(r.calls()[0].pid), 'the engine was stopped');
+  assert.ok(await waitDead(r.grandchild()), 'and everything it started');
+  // the last line (no newline) is flushed through the log at the end: a throw there must not escape either
+  const last = await r.run({ rawEnd: 'render bijli: 0 cached, 5 to render' }, { log: () => { throw boom; } }).then(() => null, (e) => e);
+  assert.ok(last instanceof Error);
+  await sleep(200);
+  assert.deepEqual(crashes, []);
+});
+
 test('flood: 300,000 tiny lines are read in a few seconds, make no job events, and the RESULT after them is still found', async (t) => {
   const r = rig(t);
   const events = [];

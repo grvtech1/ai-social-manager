@@ -148,14 +148,19 @@ export function registerEngineReels(router, ctx, opts = {}) {
     ok(res, { job: jobDetail(db, engineJob(id)) });
   });
 
-  // A queued or paused job is cancelled as any job is. A RUNNING job is marked cancelled and loses its lease: the worker checks
-  // the lease every minute, sees it is gone, aborts the job's signal and the runner kills the engine's process tree. Nothing else
-  // in the app stops a running job, and a job that finishes in the same moment is simply ignored by the worker.
+  // A queued or paused job is cancelled as any job is. A RUNNING job is stopped by the worker that runs it (worker.requestCancel): its
+  // signal aborts AT ONCE, the runner kills the engine's process tree, and the row becomes "cancelled" when the handler has ended.
+  // The row is NOT closed here while the handler runs: a job that lost its lease while its engine still prints progress would have
+  // every log write refused. Only a row this worker does not run (the app was restarted) is closed here.
   router.post(`${API_BASE}/jobs/:id/cancel`, (req, res, { id }) => {
     laptopOnly(req);
     const out = db.tx(() => {
       const row = engineJob(id);
       if (row.status === 'running') {
+        if (ctx.worker?.requestCancel(id)) {
+          addEvent(db, id, 'info', 'cancelled by user (the render is being stopped)');
+          return { stopping: true };
+        }
         const now = nowIso();
         db.run("UPDATE jobs SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL, last_error = 'Stopped by you', finished_at = ?, updated_at = ? WHERE id = ? AND status = 'running'", now, now, id);
         addEvent(db, id, 'info', 'cancelled by user (the render is being stopped)');

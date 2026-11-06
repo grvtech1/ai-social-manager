@@ -287,7 +287,7 @@ export function runEngine({ tool = 'render', specFile, reelId, options, config, 
 
     const answer = () => {
       if (state.spawnErr) throw spawnFailed(state.spawnErr);
-      if (state.stop === 'abort') throw signal?.reason ?? new Error('aborted');
+      if (state.stop === 'abort') throw signal?.reason ?? state.sinkError ?? new Error('aborted');
       if (state.stop === 'timeout') throw new AppError('engine_timeout', `The reel engine did not finish within ${mins(timeoutMs)}, so it was stopped.`, { status: 504, retryable: false, hint: 'A very large or broken scene can cause this. Check the scene files.' });
       if (state.stop === 'flood') throw new AppError('engine_output_flood', 'The reel engine printed far too much text, so it was stopped.', { status: 502, retryable: false, hint: 'Check the scene files for a loop that prints.' });
       return interpret({ last: state.last, exitInfo: state.exitInfo, tool, reelId, progress, stderr: state.stderr });
@@ -314,7 +314,9 @@ export function runEngine({ tool = 'render', specFile, reelId, options, config, 
           s.destroy();
         } catch { /* already closed */ }
       }
-      splitter.end();
+      try {
+        splitter.end(); // the last line goes to the log too: it must not throw out of this close listener either
+      } catch { /* the answer below decides */ }
       try {
         resolve(answer());
       } catch (e) {
@@ -332,11 +334,19 @@ export function runEngine({ tool = 'render', specFile, reelId, options, config, 
       killTimer = setTimeout(finish, L.killGraceMs * 2); // the kill command (one grace time at most), then the child's close (one more): nothing holds the job for ever
     }
 
+    // The sink writes to the job log (a database write that the job's fence can refuse). An error thrown here would be an uncaught
+    // exception inside the child's data listener, which ends the whole app. So it never escapes: the run is stopped instead and the
+    // error is what the run rejects with (unless the signal has its own reason, e.g. a cancel).
     const onData = (decoder, sink) => (chunk) => {
       if (state.settled || state.stop) return;
       state.bytes += chunk.length;
       if (state.bytes > L.maxOutputBytes) return stop('flood');
-      sink(decoder.write(chunk));
+      try {
+        sink(decoder.write(chunk));
+      } catch (err) {
+        state.sinkError = err;
+        stop('abort');
+      }
     };
     child.stdout.on('data', onData(outDecoder, (text) => splitter.push(text)));
     child.stderr.on('data', onData(errDecoder, (text) => { state.stderr = (state.stderr + text).slice(-L.stderrKeep); }));
