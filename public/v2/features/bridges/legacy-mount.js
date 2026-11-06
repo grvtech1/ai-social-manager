@@ -41,6 +41,42 @@ export function demoteHeadings(root) {
   return changed;
 }
 
+// A folder of this PC ("C:\Users\Gaurav\...\exports", "D:/exports/week", "\\PC\share\x") is no use to him on a page and carries his user name into every screenshot.
+// A drive letter must stand alone and be followed by a back slash or a single slash, so "https://", "19:00" and "a: b" are never touched.
+const LOCAL_PATH = /(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\/(?!\/))[^\s<>"'|?*]*|\\\\[\w$.-]+\\[^\s<>"'|?*]*/g;
+const PATH_START = /^\s*(?:[A-Za-z]:(?:\\|\/(?!\/))|\\\\[\w$.-]+\\)/;
+const KEEP_AS_TYPED = new Set(['textarea', 'input', 'script', 'style']);
+
+/**
+ * Cuts the folders of this PC out of the text under `root` (what the older pages print about where a bundle or an export went). A <code> that held only a folder goes
+ * with the dot ("·") that led to it. What he typed in a box stays. Returns how many text nodes it changed; a second pass finds nothing.
+ */
+export function scrubLocalPaths(root) {
+  let changed = 0;
+  const visit = (node) => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === 1) {
+        if (!KEEP_AS_TYPED.has(String(child.localName).toLowerCase())) visit(child);
+      } else if (child.nodeType === 3 && new RegExp(LOCAL_PATH.source).test(child.data)) {
+        const rest = child.data.replace(LOCAL_PATH, '').replace(/ {2,}/g, ' ');
+        changed += 1;
+        const holder = child.parentNode;
+        // a <code> that starts with a folder is all folder (its name may hold spaces: "Documents\ai social manager"), so the whole element goes
+        if (holder?.nodeType === 1 && holder.localName === 'code' && holder.parentNode && (!rest.trim() || PATH_START.test(child.data))) {
+          const siblings = Array.from(holder.parentNode.childNodes);
+          const before = siblings[siblings.indexOf(holder) - 1];
+          if (before?.nodeType === 3) before.data = before.data.replace(/\s*\u00b7\s*$/, ' ');
+          holder.remove();
+        } else {
+          child.data = rest;
+        }
+      }
+    }
+  };
+  visit(root);
+  return changed;
+}
+
 /** A loader that always fails with `message` (an unknown view or a bad id): the same plain error, nothing imported. */
 export const refuse = (message) => async () => { throw new Error(message); };
 
@@ -70,7 +106,7 @@ export function mountLegacyView(hostEl, spec, deps = {}) {
   function watchHeadings(page) {
     stopWatching();
     if (typeof Observer !== 'function') return;
-    watcher = new Observer(() => demoteHeadings(page));
+    watcher = new Observer(() => { demoteHeadings(page); scrubLocalPaths(page); });
     watcher.observe(page, { childList: true, subtree: true });
   }
 
@@ -107,8 +143,10 @@ export function mountLegacyView(hostEl, spec, deps = {}) {
       }
       current = out;
       demoteHeadings(page);
+      scrubLocalPaths(page);
       await spec.after?.(page);
       demoteHeadings(page);
+      scrubLocalPaths(page);
     } catch (err) {
       if (alive && mine === attempt) {
         stopWatching();

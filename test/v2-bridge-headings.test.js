@@ -9,7 +9,7 @@ globalThis.window = globalThis;
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 
 const { createDocument, FakeEvent } = await import('./v2-fake-dom.mjs');
-const { mountLegacyView, demoteHeadings } = await import('../public/v2/features/bridges/legacy-mount.js');
+const { mountLegacyView, demoteHeadings, scrubLocalPaths } = await import('../public/v2/features/bridges/legacy-mount.js');
 
 const tick = () => new Promise((r) => setImmediate(r));
 
@@ -158,4 +158,97 @@ test('a view that fails to draw leaves no observer behind', async () => {
   await handle.ready;
   assert.equal(r.made.every((o) => !o.connected), true);
   handle.destroy();
+});
+
+// ---------- a folder of this PC is not shown on a bridged page (wave 4 real-data preview: "C:\Users\Gaurav\...\exports" printed under the weekly bundle) ----------
+const para = (doc, ...parts) => {
+  const p = doc.createElement('p');
+  for (const part of parts) {
+    if (typeof part === 'string') p.append(part);
+    else { const el = doc.createElement(part.tag); el.textContent = part.text; p.append(el); }
+  }
+  return p;
+};
+
+test('scrubLocalPaths: the <code> of a folder goes with the dot that led to it; what follows stays', () => {
+  const doc = createDocument();
+  const root = doc.createElement('div');
+  const p = para(doc, 'Latest: 3 videos for 2026-11-09 \u2192 2026-11-15 (1 spare) \u00b7 ', { tag: 'code', text: 'C:\\Users\\Gaurav\\Documents\\ai-social-manager\\data\\exports\\week-2026-11-09' }, { tag: 'span', text: 'Not exported: Reel 2 (the video file is missing)' });
+  root.append(p);
+  assert.equal(scrubLocalPaths(root), 1);
+  assert.equal(p.querySelectorAll('code').length, 0, 'the folder element is gone');
+  assert.equal(p.textContent.includes('Users'), false);
+  assert.match(p.textContent, /\(1 spare\)\s*Not exported: Reel 2/);
+  assert.doesNotMatch(p.textContent, /\u00b7/, 'no dangling dot');
+});
+
+test('scrubLocalPaths: a folder with spaces in its name, inside a <code>, goes whole', () => {
+  const doc = createDocument();
+  const root = doc.createElement('div');
+  const p = para(doc, 'Latest: 1 video \u00b7 ', { tag: 'code', text: 'C:\\Users\\Gaurav\\Documents\\Deops mentor\\exports\\week one' });
+  root.append(p);
+  assert.equal(scrubLocalPaths(root), 1);
+  assert.doesNotMatch(p.textContent, /mentor|week one|Users/);
+  assert.match(p.textContent, /^Latest: 1 video\s*$/);
+});
+
+test('scrubLocalPaths: a drive path or a network share inside a sentence is cut out, with forward or back slashes, any letter', () => {
+  const doc = createDocument();
+  const root = doc.createElement('div');
+  const a = para(doc, 'Saved to D:/exports/week-1/plan.md and C:\\x\\y.csv done');
+  const b = para(doc, 'Copy of \\\\LAPTOP\\share\\exports\\week.zip is ready');
+  root.append(a, b);
+  assert.equal(scrubLocalPaths(root), 2);
+  assert.doesNotMatch(a.textContent, /[A-Za-z]:[\\/]|exports|y\.csv/);
+  assert.match(a.textContent, /^Saved to\s+and\s+done$/);
+  assert.doesNotMatch(b.textContent, /LAPTOP|share|week\.zip/);
+  assert.match(b.textContent, /^Copy of\s+is ready$/);
+});
+
+test('scrubLocalPaths leaves everything that is not a folder of this PC: web addresses, times, a lone letter and colon, what he typed in a box', () => {
+  const doc = createDocument();
+  const root = doc.createElement('div');
+  const keep = [
+    para(doc, 'Open https://www.instagram.com/reel/abc/ and http://127.0.0.1:8787/#/today now'),
+    para(doc, 'Every Sun at 19:00 a: b c:d and 5:30 PM'),
+    para(doc, 'Note: C is for cat, ratio 3:1/2'),
+  ];
+  const box = doc.createElement('textarea');
+  box.append('C:\\keep\\this\\typed\\path');
+  root.append(...keep, box);
+  const before = root.textContent;
+  assert.equal(scrubLocalPaths(root), 0);
+  assert.equal(root.textContent, before);
+});
+
+test('scrubLocalPaths: a second pass changes nothing (the page watches itself and scrubs again after every repaint)', () => {
+  const doc = createDocument();
+  const root = doc.createElement('div');
+  root.append(para(doc, 'x \u00b7 ', { tag: 'code', text: 'C:\\a\\b' }, { tag: 'span', text: 'tail' }));
+  assert.equal(scrubLocalPaths(root), 1);
+  const once = root.textContent;
+  assert.equal(scrubLocalPaths(root), 0);
+  assert.equal(root.textContent, once);
+});
+
+test('a bridged page is scrubbed once it has drawn and again whenever it repaints', async () => {
+  const { host, deps, made } = rig();
+  let page = null;
+  const view = {
+    render: async (el) => {
+      const p = el.ownerDocument.createElement('p');
+      p.append('Folder C:\\Users\\x\\exports ok');
+      el.append(p);
+      page = el;
+      return { destroy() {} };
+    },
+  };
+  await mountLegacyView(host, { name: 'connections', load: async () => view }, deps).ready;
+  assert.doesNotMatch(page.textContent, /Users/, 'cut out after the first draw');
+  assert.match(page.textContent, /Folder\s+ok/);
+  const later = page.ownerDocument.createElement('p'); // the older page repaints and puts a folder in again
+  later.append('Again D:/data/exports/week-2 here');
+  page.append(later);
+  made[0].deliver();
+  assert.doesNotMatch(page.textContent, /data\/exports/, 'and again after a repaint');
 });

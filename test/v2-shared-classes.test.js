@@ -17,6 +17,8 @@ const SHARED = {
   'btn-icon': { why: 'same as .btn' },
   card: { why: 'v1 .card is in 12 rules; v2 styles it only inside [data-kind="v2"]' },
   dot: { why: 'v1 .dot.pass/.warn/.fail are status dots; v2 styles .dot only under .sys' },
+  help: { why: 'v1 .help is small helper text; the bridge styles it only as `[data-kind="v2"] .pp-bridge--connections p.small > .help` (the "Not exported" line of the weekly bundle)' },
+  'table-wrap': { why: 'v1 .table-wrap { overflow-x: auto } wraps every older table; the bridge styles it only under `[data-kind="v2"] .pp-bridge` (a table scrolls inside its own box)' },
   lbl: { why: 'v1 .sb-controls .lbl; v2 styles .lbl only under .tabbar' },
   modal: { bare: true, why: 'the v2 rule only re-points three custom properties (quiet scope) on v1 modals' },
   num: { why: 'v1 `td.num` right-aligned numbers; v2 styles .num only inside [data-kind="v2"]' },

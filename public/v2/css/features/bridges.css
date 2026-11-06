@@ -12,6 +12,19 @@
 [data-kind="v2"] .pp-bridge-section { display: grid; gap: var(--pp-space-3); margin-bottom: var(--pp-section-gap); min-width: 0; }
 [data-kind="v2"] .pp-bridge-section__title { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
 
+/* An older page may be wider than the screen (its tables). Html and body CLIP sideways overflow, they do not scroll it, so the page must never be the thing that is too wide:
+   the grid column of a section, the bridge and its page may shrink (min-width: 0 on each), a table scrolls inside its own box, and a long word or link wraps. */
+[data-kind="v2"] .pp-bridge-section { grid-template-columns: minmax(0, 1fr); }
+[data-kind="v2"] .pp-bridge-section > div, [data-kind="v2"] .pp-bridge, [data-kind="v2"] .pp-bridge__page { min-width: 0; max-width: 100%; }
+[data-kind="v2"] .pp-bridge .table-wrap { max-width: 100%; overflow-x: auto; }
+/* a table of an older page keeps readable columns (on a PC too: its Result column holds a long link and squeezed the title to 129 px) and scrolls inside its box when they do not fit */
+[data-kind="v2"] .pp-bridge .table-wrap > table { min-width: 36rem; }
+[data-kind="v2"] .pp-bridge .table-wrap :is(th, td) { min-width: 6rem; }
+[data-kind="v2"] .pp-bridge .table-wrap :is(th, td):first-child { min-width: 12rem; }
+[data-kind="v2"] .pp-bridge :is(p, li, h2, h3, summary) { overflow-wrap: anywhere; } /* (not the cells of a table: that would squeeze a column to one letter) */
+/* the line that lists what was not exported sits on its own line (it was glued to the folder, which is no longer shown) */
+[data-kind="v2"] .pp-bridge--connections p.small > .help { display: block; margin-top: var(--pp-space-1); }
+
 /* the older Inbox page: its first block is the title and the long description (the buttons beside it stay) */
 [data-kind="v2"] .pp-bridge--community [class~="view-head"] > div:first-child { display: none; }
 /* the older Ideas page: the Top 5 picks are the new Ideas queue */

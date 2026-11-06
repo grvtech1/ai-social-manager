@@ -34,6 +34,14 @@ const SETTINGS = {
   cloud: { enabled: true, accelerator: 'NvidiaTeslaT4', batchDelayMinutes: 5, maxWaitMinutes: 120, fallbackToLaptop: true, keepOnKaggle: false },
 };
 const ACCOUNTS = { mode: 'publish_approved', youtube: { status: 'connected', account_name: 'Gaurav', token_expires_at: '2027-01-01T00:00:00Z', clientConfigured: true, requestedScopes: [] }, instagram: { status: 'expired', appConfigured: true, details: {} }, facebook: { status: 'disconnected', appConfigured: false, requestedScopes: [], details: {} } };
+// What the older publishing page (Accounts > More tools) shows with real data: posts with long titles, links and errors, and a weekly bundle with the folder it was written to.
+const LOCAL_FOLDER = 'C:\\Users\\Gaurav\\Documents\\ai-social-manager\\data\\exports\\week-2026-11-09';
+const POSTS = [
+  { id: 'p1', content_id: 'c1', title: 'Ek AI sawaal = kitni bijli? Purana 10x number, naya naap, aur India ke data centers', mode: 'api', platform: 'youtube', state: 'failed', scheduled_at: '2026-11-08T12:30:00Z', published_at: null, remote_url: null, cover: 'failed: the platform refused the thumbnail', last_error: 'YouTube reply failed: quotaExceeded for the daily limit of this project', recovery_hint: 'Try again after midnight Pacific time.', attemptsLog: [{ attempt_no: 1, started_at: '2026-11-07T10:00:00Z', outcome: 'failed', error: 'quotaExceeded' }], needsManualCheck: false },
+  { id: 'p2', content_id: 'c2', title: 'Government agencies driving AI adoption in India: GitHub\u2019s Sharryn Napier', mode: 'api', platform: 'instagram', state: 'published', scheduled_at: '2026-11-02T12:30:00Z', published_at: '2026-11-02T12:31:00Z', remote_url: 'https://www.instagram.com/reel/DRxyzAbCdEfGhIjKlMnOpQrStUvWxYz0123456789/', cover: 'set', last_error: null, recovery_hint: null, attemptsLog: [], needsManualCheck: false },
+  { id: 'p3', content_id: 'c3', title: 'Apple MacBook Pro mein pehli baar touch screen', mode: 'manual', platform: 'youtube', state: 'scheduled', scheduled_at: '2026-11-09T12:30:00Z', published_at: null, remote_url: null, cover: null, last_error: null, recovery_hint: null, attemptsLog: [], needsManualCheck: false },
+];
+const BUNDLES = [{ data: { videos: 3, start: '2026-11-09', end: '2026-11-15', spare: 1, dir: LOCAL_FOLDER, problems: ['Reel 2 (Ek AI sawaal = kitni bijli): the video file is missing', 'Reel 3 (Cursor marketplace pe nakli Claude Code extension): no thumbnail'] } }];
 const SECRETS = [{ name: 'gemini_api_key', label: 'Gemini API key', group: 'AI', configured: true, updatedAt: '2026-11-01T00:00:00Z' }, { name: 'groq_api_key', label: 'Groq API key', group: 'AI', configured: false }];
 const OPS = { ops: { emergencyStop: false, paused: { worker: false, scheduler: false, paidGeneration: false, publishing: false } }, worker: { running: true, current: null }, lastSchedulerTick: '2026-11-06T09:00:00Z', sleepGaps: [], vault: { configured: false }, backups: [{ name: 'b1', createdAt: '2026-11-05T00:00:00Z', databaseOnly: true, size: 5e6 }] };
 
@@ -77,6 +85,8 @@ function startFixtureServer() {
       if (p === '/api/ai/health') return ok(res, { legs: [] });
       if (p === '/api/production/tools') return ok(res, { localAi: { ready: false, note: 'Not installed' }, speech: { ready: true, note: 'Ready' }, ffmpeg: { ready: true, note: 'Ready' } });
       if (p === '/api/ops') return ok(res, state.ops);
+      if (p === '/api/posts') return ok(res, POSTS);
+      if (p === '/api/bundles') return ok(res, BUNDLES);
       if (p === '/api/jobs') return ok(res, []);
       return ok(res, {});
     }
@@ -280,4 +290,43 @@ test('phone 390: Accounts still reads (cards and checklist show) and the account
   assert.equal(await evalJs('document.querySelectorAll("#acct-youtube, #acct-instagram, #acct-facebook").length'), 3);
   assert.equal(await evalJs('document.querySelectorAll(".btn-why").length > 0'), true);
   assert.match(await evalJs('document.querySelector(".btn-why").innerText'), /laptop/);
+});
+
+// ---------- Accounts > More tools (the older publishing and assets pages) on a phone, with real-looking data (wave 4 real-data preview) ----------
+// It was 22,888 px tall at 390 and clipped on the right with no way to scroll: html and body clip sideways overflow, so anything wider than the screen is lost.
+// A legacy table must scroll inside its own box, a heading must wrap instead of being cut with "...", and a folder on this PC must not be printed.
+const BRIDGE_ESCAPES = `(() => { const W = document.documentElement.clientWidth; const out = []; for (const e of document.querySelectorAll('#view .pp-bridge *')) { const r = e.getBoundingClientRect(); if (r.width === 0 || r.right <= W + 1) continue; let scroller = false; for (let p = e.parentElement; p && p.id !== 'view'; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if ((o === 'auto' || o === 'scroll') && p.getBoundingClientRect().right <= W + 1) { scroller = true; break; } } if (!scroller) out.push(e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0] + ' right=' + Math.round(r.right)); } return JSON.stringify(out.slice(0, 8)); })()`;
+const BRIDGE_CUT = `JSON.stringify([...document.querySelectorAll('#view .pp-bridge h2, #view .pp-bridge h3, #view .pp-bridge summary')].filter((h) => h.scrollWidth > h.clientWidth + 1).map((h) => h.textContent.trim().slice(0, 50)))`;
+const BRIDGE_CELLS = `JSON.stringify([...document.querySelectorAll('#view .pp-bridge td')].map((td) => [Math.round(td.getBoundingClientRect().width), td.innerText.trim().length]))`;
+async function openTools(width) {
+  const { evalJs, open } = await boot();
+  await open({ section: 'accounts', tab: 'tools', width });
+  for (let i = 0; i < 80 && !(await evalJs('Boolean(document.querySelector("#view .pp-bridge table")) && /Posts/.test(document.querySelector("#view .pp-bridge")?.innerText ?? "")')); i += 1) await sleep(200);
+  await sleep(500);
+  return evalJs;
+}
+
+test('phone 390, Accounts > More tools: nothing is cut off on the right, a heading wraps, the tables scroll inside their own box, and no folder of this PC is printed', { skip, timeout: 180_000 }, async () => {
+  const evalJs = await openTools(390);
+  assert.equal(await evalJs(BRIDGE_ESCAPES), '[]', 'nothing sticks out past the screen (outside a box that scrolls)');
+  assert.equal(await evalJs(BRIDGE_CUT), '[]', 'no heading is cut with an ellipsis');
+  const text = await evalJs('document.querySelector("#view .pp-bridge").innerText');
+  assert.doesNotMatch(text, /(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\/(?!\/))/, 'no folder of this PC is shown: ' + (text.match(/.{0,30}(?<![A-Za-z0-9])[A-Za-z]:(?:\\|\/(?!\/)).{0,40}/)?.[0] ?? ''));
+  assert.equal(text.includes('Users'), false, 'not even the user name');
+  assert.match(text, /Not exported/, 'the problems of the bundle are still listed');
+  assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways scroll of the page');
+});
+
+test('desktop 1440, Accounts > More tools: no folder of this PC is shown and the Posts table is not squeezed (cells at least 96 px, the title column at least 192 px)', { skip, timeout: 180_000 }, async () => {
+  const evalJs = await openTools(1440);
+  assert.equal(await evalJs(BRIDGE_ESCAPES), '[]', 'nothing sticks out past the screen');
+  const text = await evalJs('document.querySelector("#view .pp-bridge").innerText');
+  assert.equal(text.includes('Users'), false, 'no folder of this PC (not even the user name)');
+  const rows = JSON.parse(await evalJs('JSON.stringify([...document.querySelectorAll("#view .pp-bridge tbody tr")].map((tr) => [...tr.children].map((td) => Math.round(td.getBoundingClientRect().width))))'));
+  assert.ok(rows.length >= 3, 'the three posts are drawn');
+  for (const row of rows) {
+    assert.ok(row[0] >= 192, `the title column is ${row[0]} px`);
+    assert.ok(row.slice(1).every((w) => w >= 96), `every other cell is at least 96 px wide: ${row.join(', ')}`);
+  }
+  assert.match(await evalJs('document.querySelector("#view .pp-bridge p.small > .help")?.getBoundingClientRect().top - document.querySelector("#view .pp-bridge p.small > .help")?.previousSibling?.parentElement.getBoundingClientRect().top > 0 ? "below" : "same line"'), /below/, 'the "Not exported" line starts below the "Latest" line');
 });
