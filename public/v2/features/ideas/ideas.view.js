@@ -8,7 +8,7 @@ import { poster } from '../../ui/poster.js';
 import { progressBar } from '../../ui/progress.js';
 import { empty, error } from '../../ui/state.js';
 import { STRINGS } from '../../strings/en.js';
-import { windowOf } from './ideas.model.js';
+import { windowOf, DROP_REASONS } from './ideas.model.js';
 
 const T = STRINGS.ideas;
 const LIST_ROWS = 9;
@@ -73,14 +73,27 @@ function focusHtml(idea) {
   return html`<article class="id-focus" id="id-focus" aria-labelledby="id-h" data-idea="${idea.id}"><div class="id-focus-body"><div class="id-chips">${chips}</div><h2 class="id-title" id="id-h"${attr('lang', safeLang(idea.lang))}>${idea.title}</h2><p class="id-why">${idea.why}</p>${idea.takeaway ? html`<p class="id-take"><strong>${T.focus.takeaway}:</strong> ${idea.takeaway}</p>` : ''}${sourcesNote(idea)}${sourceLinks(idea)}${idea.links.length ? html`<details class="id-facts" data-facts="${idea.id}"><summary>${T.facts.summary}</summary><div class="id-facts-body"></div></details>` : ''}</div><div class="id-poster" data-scrub-zone>${poster({ video: { title: idea.title, short: shortTitle(idea.title), style: POSTER_LOOK[idea.kind] }, size: 'lg' })}</div><div class="id-act"><button class="btn btn-primary" type="button" data-action="start" aria-keyshortcuts="Enter">${icon('pen')}${T.buttons.start}<kbd class="id-key">Enter</kbd></button><button class="btn" type="button" data-action="later" aria-keyshortcuts="L">${T.buttons.later}<kbd class="id-key">L</kbd></button><button class="btn btn-quiet id-grow" type="button" data-action="drop" aria-keyshortcuts="X">${T.buttons.drop}<kbd class="id-key">X</kbd></button></div></article>`;
 }
 
+/**
+ * The optional "why drop it?" after a Drop. `reason` = { state: 'ask', title } | { state: 'saved', label } | null (an empty box stays so the route can swap it).
+ * Plain visible text and ordinary buttons: nothing blocks, every chip is reachable with Tab (and R moves focus to the first one).
+ */
+export function reasonHtml(reason) {
+  const R = T.reason;
+  if (reason?.state === 'saved') return html`<p class="id-reason" id="id-reason">${fmt(R.saved, { reason: reason.label })}</p>`;
+  if (reason?.state !== 'ask') return html`<div class="id-reason" id="id-reason" hidden></div>`;
+  const chips = DROP_REASONS.map((r) => html`<button class="btn btn-sm" type="button" data-reason="${r.value}">${R.labels[r.key]}</button>`);
+  return html`<div class="id-reason" id="id-reason" role="group" aria-labelledby="id-reason-h"><p class="id-reason-h" id="id-reason-h">${fmt(R.title, { title: reason.title })}</p><p class="id-note">${R.hint}</p><div class="id-reason-chips">${chips}<button class="btn btn-quiet btn-sm" type="button" data-action="reason-skip">${R.skip}</button></div></div>`;
+}
+
 /** The queue and the open idea, or the empty state when nothing is left. `view` = queueView(q). */
 export function triageHtml(view) {
   if (!view.current) return empty({ title: T.empty.title, body: T.empty.body, action: { label: T.actions.own, variant: 'primary', action: 'own', icon: 'bulb' } });
-  return html`<div class="id-triage">${queueHtml(view)}${focusHtml(view.current)}</div>`;
+  // the open idea comes first in the page: on a phone its buttons sit at the top, on a PC the grid puts the queue on the left
+  return html`<div class="id-triage">${focusHtml(view.current)}${queueHtml(view)}</div>`;
 }
 
-export function pageHtml(view, writing) {
-  return html`${headerHtml(view)}${actionsHtml({ hasIdeas: Boolean(view.current) })}${writingHtml(writing)}<p class="id-error" id="id-error" hidden></p><div id="id-body" aria-busy="false">${triageHtml(view)}</div>`;
+export function pageHtml(view, writing, { reason = null } = {}) {
+  return html`${headerHtml(view)}${actionsHtml({ hasIdeas: Boolean(view.current) })}${writingHtml(writing)}<p class="id-error" id="id-error" hidden></p>${reasonHtml(reason)}<div id="id-body" aria-busy="false">${triageHtml(view)}</div>`;
 }
 
 export function loadFailedHtml(what) {

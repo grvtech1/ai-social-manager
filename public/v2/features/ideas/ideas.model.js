@@ -10,6 +10,11 @@ import { pickWeeklyTopics, bigStoryLane, whyChips, whyUp } from '../../../js/pic
 export const TITLE_MIN = 5; // the server's rule for a topic of his own (src/web/api-content.js)
 export const TITLE_MAX = 120;
 export const UNDO_WINDOW_MS = 10_000;
+/** The reasons a drop can give: `value` is what the server accepts (research/collector.js DISMISS_REASONS, a test keeps them equal), `key` names the label in strings/en.js. */
+export const DROP_REASONS = Object.freeze([
+  { value: 'Off-topic', key: 'offTopic' }, { value: 'Old news', key: 'seenIt' }, { value: 'Just PR', key: 'justPr' },
+  { value: 'Wrong facts', key: 'wrongFacts' }, { value: 'Not for India', key: 'notIndia' },
+].map(Object.freeze));
 const MAX_LINKS = 3;
 
 const KIND_OF = Object.freeze({ ai_tool: 'tool', tech_gadget: 'gadget', ai_tech_news: 'news', workaround: 'howto', security_incident: 'security' });
@@ -144,6 +149,8 @@ export function createCommitWindow({ commit, onError = null, ms = UNDO_WINDOW_MS
   }
   return Object.freeze({
     stage(item) { flush(); staged = item; timer = timers.setTimeout(flush, ms); },
+    // a copy with the change: the object that was staged is never edited; false when nothing is held
+    amend(patch) { if (staged === null) return false; staged = { ...staged, ...patch }; return true; },
     undo() { clear(); const item = staged; staged = null; return item; },
     flush,
     pending: () => staged,
@@ -175,6 +182,6 @@ export function triageKey(ev, ctx) {
   if (ev.key === 'ArrowDown') return 'next';
   if (ev.key === 'ArrowUp') return 'previous';
   if (!ctx.singleKeys) return null;
-  const action = { j: 'next', k: 'previous', l: 'later', x: 'drop', u: 'undo' }[String(ev.key).toLowerCase()] ?? null;
-  return !ctx.inZone && (action === 'later' || action === 'drop') ? null : action;
+  const action = { j: 'next', k: 'previous', l: 'later', x: 'drop', u: 'undo', r: 'reason' }[String(ev.key).toLowerCase()] ?? null;
+  return !ctx.inZone && (action === 'later' || action === 'drop') ? null : action; // 'reason' only moves focus, like moving and Undo: it works from anywhere
 }

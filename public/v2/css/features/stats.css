@@ -54,6 +54,8 @@
 }
 
 @media (max-width: 47.99rem) {
+  /* four tabs do not fit in 390 px: they wrap to a second row, so "Check-ins and imports" is never cut off (this page only; the shared tab widget is not changed) */
+  [data-kind="v2"] .st-stack .pp-tabs__list { flex-wrap: wrap; overflow-x: visible; }
   [data-kind="v2"] .st-card { padding: var(--pp-space-4); }
   [data-kind="v2"] .st-table .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   [data-kind="v2"] .st-table .tbl, [data-kind="v2"] .st-table .tbl tbody { display: block; }
