@@ -35,10 +35,11 @@ import { isInside, pathChainProblem, specPathProblem } from './engine-spec.js';
 
 export const SNAPSHOT_LIMITS = Object.freeze({ maxBytes: 150 * 1024 * 1024, maxFiles: 2000 });
 
-// A script is read for imports only up to 1 MB (real scenes are 10 to 100 KB). The engine's own scan (importgraph.mjs) uses a
-// regular expression that is quadratic on a hostile file (140 KB of "import import import ..." took 10 s when measured on
-// 6 Nov 2026), so the app scans with the linear, bounded scanner below and refuses a bigger script.
-const MAX_SCRIPT_BYTES = 1_048_576;
+// A script is read for imports only up to 256 KB (the largest real scene script is 18 KB). The engine's own scan (importgraph.mjs)
+// uses a regular expression that is quadratic on a hostile file (140 KB of "import import import ..." took 10 s when measured on
+// 6 Nov 2026), so the app scans with the linear, bounded scanner below and refuses a bigger script, which also bounds the
+// engine's own scan of the copy.
+const MAX_SCRIPT_BYTES = 262_144;
 const MAX_CLAUSE = 600; // the longest "{ a, b, c }" between import and from
 const MAX_SPECIFIER = 300;
 const REEL_URL = /['"`]\/reel\/([^'"`?#\s]+)['"`]/g; // a literal '/reel/<path>' (the page serves the reel folder there); linear: one negated class
@@ -53,7 +54,7 @@ const outside = (from, why) => problem('engine_spec_path_outside', `${from} impo
 
 const size = (n) => (n >= 1048576 ? `${Math.round(n / 1048576)} MB` : `${n} bytes`);
 
-// Character tests with an ASCII fast path (this runs once per character of a script, up to 1 MB of them).
+// Character tests with an ASCII fast path (this runs once per character of a script, up to 256 KB of them).
 const isSpace = (ch) => {
   if (ch === undefined) return false;
   const c = ch.charCodeAt(0);
@@ -318,7 +319,7 @@ function copyClosure({ realRoot, dest, loaded, maxBytes, maxFiles, _lstat, _slee
     total += bytes.length;
     manifest.push({ rel: to, bytes: bytes.length, sha256: sha256(bytes) });
     if (CODE.test(from) && (kind === 'scene' || kind === 'import' || kind === 'ref')) {
-      if (bytes.length > MAX_SCRIPT_BYTES) throw problem('engine_snapshot_too_large', `${from} is a script bigger than 1 MB, which is too big to check.`, 'Split the script or remove what it does not use.');
+      if (bytes.length > MAX_SCRIPT_BYTES) throw problem('engine_snapshot_too_large', `${from} is a script bigger than 256 KB, which is too big to check.`, 'Split the script or remove what it does not use.');
       follow(from, bytes.toString('utf8'));
     }
   };

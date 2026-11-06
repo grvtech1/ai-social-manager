@@ -422,13 +422,13 @@ test('every import form is followed: default, named, namespace, side effect, def
   assert.equal(copied.includes('scenes/nope.js'), false, 'importFoo(...) is not an import');
 });
 
-test('a hostile script (hundreds of KB of import, export and spaces) is read in linear time, not minutes', (t) => {
+test('a hostile script (up to 256 KB of import, export and spaces) is read in linear time, not minutes', (t) => {
   const hostile = [
-    'import '.repeat(60_000),
-    `import ${'a '.repeat(150_000)}`,
-    `export {${'a,'.repeat(150_000)}`,
-    `import(${' '.repeat(300_000)}`,
-    `import${' '.repeat(300_000)}x`,
+    'import '.repeat(30_000),
+    `import ${'a '.repeat(100_000)}`,
+    `export {${'a,'.repeat(100_000)}`,
+    `import(${' '.repeat(250_000)}`,
+    `import${' '.repeat(250_000)}x`,
   ];
   for (const text of hostile) {
     const r = reel(t, { files: { ...FILES, 'scenes/a.js': `${text}\nexport default {}` } });
@@ -440,13 +440,13 @@ test('a hostile script (hundreds of KB of import, export and spaces) is read in 
   }
 });
 
-test('a script bigger than 1 MB is refused (it is too big to check), and one at exactly 1 MB is read', (t) => {
+test('a script bigger than 256 KB is refused (it is too big to check), and one at exactly 256 KB is read', (t) => {
   const pad = (n) => `export default {};\n${'/'.repeat(n)}`;
   const base = Buffer.byteLength(pad(0));
-  const exact = reel(t, { files: { ...FILES, 'scenes/a.js': pad(1_048_576 - base) } });
+  const exact = reel(t, { files: { ...FILES, 'scenes/a.js': pad(262_144 - base) } });
   assert.ok(run(exact));
-  const big = reel(t, { files: { ...FILES, 'scenes/a.js': pad(1_048_576 - base + 1) } });
-  assert.throws(() => run(big), refusal('engine_snapshot_too_large', /scenes\/a\.js.*1 MB/));
+  const big = reel(t, { files: { ...FILES, 'scenes/a.js': pad(262_144 - base + 1) } });
+  assert.throws(() => run(big), refusal('engine_snapshot_too_large', /scenes\/a\.js.*256 KB/));
   assert.equal(fs.existsSync(big.dest), false);
 });
 

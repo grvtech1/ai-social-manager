@@ -275,3 +275,86 @@ test('ensureDiskBudget: when removing every other reel is still not enough it re
   assert.equal(exists(scratch, 'r-a'), false, 'the other reel was tried first');
   assert.equal(exists(scratch, 'r-cur'), true, 'the current reel is never removed');
 });
+
+// ---- fix round: items 4, 6 and 7 ----
+
+test('the snapshot size is part of the budget (estimateNeedMB and checkDiskBudget take snapshotMB)', win, () => {
+  const plain = estimateNeedMB(BIJLI);
+  const withSnap = estimateNeedMB({ ...BIJLI, snapshotMB: 23 });
+  assert.equal(withSnap.scratchMB, Math.ceil(11 * 9.7 + 126 + 50 + 23));
+  assert.equal(withSnap.mediaMB, plain.mediaMB);
+  assert.equal(withSnap.totalMB, Math.ceil(11 * 9.7 + 2 * 126 + 50 + 23));
+  assert.equal(estimateNeedMB({ ...BIJLI, snapshotMB: 0 }).scratchMB, plain.scratchMB, 'no snapshot size = as before');
+  for (const bad of [-1, Number.NaN, Infinity, '23']) assert.throws(() => estimateNeedMB({ ...BIJLI, snapshotMB: bad }), (err) => err.code === 'validation_failed', String(bad));
+  assert.equal(checkDiskBudget({ ...BIJLI, ...onC, snapshotMB: 23, freeMB: free({ 'C:': 1032 }) }).ok, true);
+  const low = checkDiskBudget({ ...BIJLI, ...onC, snapshotMB: 23, freeMB: free({ 'C:': 1031 }) });
+  assert.equal(low.ok, false);
+  assert.equal(low.message, 'Not enough free space on C: (1031 MB free, needs 1032 MB). Plug in D: or free space.');
+});
+
+test('the system drive is always read on its own, and the lowest reading of the folders on one drive letter counts (a folder mounted from another volume)', win, () => {
+  const asked = [];
+  const reading = (dir) => { asked.push(dir); return dir.includes('mnt') ? 700 : 5000; };
+  const where = { scratchDir: 'C:\\mnt\\scratch-volume\\reel-engine', mediaDir: 'C:\\app\\data\\media', systemDir: 'C:\\' };
+  const r = checkDiskBudget({ ...BIJLI, ...where, freeMB: reading });
+  assert.deepEqual([...asked].sort(), [where.mediaDir, where.scratchDir, where.systemDir].sort(), 'every folder is read, the system drive too');
+  assert.equal(r.ok, false);
+  assert.equal(r.drives.length, 1);
+  assert.equal(r.drives[0].freeMB, 700, 'the mounted volume is nearly full, and that reading is the one that counts');
+  asked.length = 0;
+  checkDiskBudget({ ...BIJLI, ...onC, freeMB: (dir) => { asked.push(dir); return 99_999; } });
+  assert.ok(asked.includes('C:\\'), 'the system drive is read even when the scratch and media folders are on the same drive');
+});
+
+const MINUTE = 1 / 1440; // in days, for reelFolder's daysOld
+
+test('a cache folder used in the last 30 minutes is kept (an outside render may be using it) unless the caller holds the render lock', (t) => {
+  const scratch = tmpDir(t);
+  reelFolder(scratch, 'recent', { daysOld: 5 * MINUTE });
+  reelFolder(scratch, 'borderline', { daysOld: 29 * MINUTE });
+  reelFolder(scratch, 'older', { daysOld: 31 * MINUTE });
+  const r = pruneOtherReels({ scratchDir: scratch, keepReelId: 'zzz', cacheMaxMB: 0 });
+  assert.deepEqual(r.removed, ['older']);
+  assert.deepEqual(['recent', 'borderline'].map((n) => exists(scratch, n)), [true, true]);
+  const held = pruneOtherReels({ scratchDir: scratch, keepReelId: 'zzz', cacheMaxMB: 0, lockHeld: true });
+  assert.deepEqual(held.removed, ['borderline', 'recent'], 'with the lock held nobody else is using them');
+});
+
+test('ensureDiskBudget also keeps recent folders unless the lock is held', win, (t) => {
+  const scratch = tmpDir(t);
+  reelFolder(scratch, 'r-recent', { daysOld: 2 * MINUTE });
+  const reading = () => 700 + 400 * (1 - fs.readdirSync(scratch).length);
+  const input = { ...BIJLI, scratchDir: scratch, mediaDir: scratch, systemDir: scratch, keepReelId: 'zzz', freeMB: reading };
+  assert.throws(() => ensureDiskBudget(input), (err) => err.code === 'engine_low_disk');
+  assert.equal(exists(scratch, 'r-recent'), true);
+  const r = ensureDiskBudget({ ...input, lockHeld: true });
+  assert.deepEqual(r.pruned, ['r-recent']);
+});
+
+test('a folder that cannot be removed (a virus scanner holds a file) is skipped, reported in failed, and the next one is tried', (t) => {
+  const scratch = tmpDir(t);
+  reelFolder(scratch, 'r-stuck', { daysOld: 30 });
+  reelFolder(scratch, 'r-fine', { daysOld: 20 });
+  const _rm = (dir, options) => {
+    if (path.basename(dir) === 'r-stuck') throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    fs.rmSync(dir, options);
+  };
+  const r = pruneOtherReels({ scratchDir: scratch, keepReelId: 'zzz', cacheMaxMB: 0, _rm });
+  assert.deepEqual(r.removed, ['r-fine']);
+  assert.deepEqual(r.failed, ['r-stuck']);
+  assert.equal(exists(scratch, 'r-stuck'), true);
+});
+
+test('ensureDiskBudget moves on past a folder that cannot be removed', win, (t) => {
+  const scratch = tmpDir(t);
+  reelFolder(scratch, 'r-stuck', { daysOld: 30 });
+  reelFolder(scratch, 'r-fine', { daysOld: 20 });
+  const reading = () => 700 + 400 * (2 - fs.readdirSync(scratch).length);
+  const _rm = (dir, options) => {
+    if (path.basename(dir) === 'r-stuck') throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' });
+    fs.rmSync(dir, options);
+  };
+  const r = ensureDiskBudget({ ...BIJLI, scratchDir: scratch, mediaDir: scratch, systemDir: scratch, keepReelId: 'zzz', freeMB: reading, _rm });
+  assert.deepEqual(r.pruned, ['r-fine']);
+  assert.equal(r.report.ok, true);
+});
