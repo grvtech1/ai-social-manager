@@ -15,6 +15,7 @@
 @import url('./base.css') layer(base);
 @import url('./components/primitives.css') layer(components);
 @import url('./components/shell.css') layer(components);
+@import url('./components/widgets.css') layer(components);
 @import url('./layout.css') layer(layout);
 @import url('./looks/reelpop.css') layer(looks);
 @import url('./utilities.css') layer(utilities);
