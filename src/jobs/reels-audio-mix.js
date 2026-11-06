@@ -38,8 +38,8 @@ export const AUDIO_MIX_LIMITS = Object.freeze({
 const TARGET_LUFS_RANGE = [-20, -10];
 // Ceiling for the master. -1.5 leaves room for the AAC encode that follows, which can add a few tenths of a dB;
 // the file the user gets is then measured by finalizeHfAudio and the acceptance script (<= -1 dBTP).
-const TRUE_PEAK_DB = -1.5;
-const LRA = 11;
+export const TRUE_PEAK_DB = -1.5;
+export const LRA = 11;
 const DUCK_DB_DEFAULT = 9;
 const DUCK_DB_RANGE = [0, 24];
 const MUSIC_DB_RANGE = [-30, 6];
@@ -61,7 +61,7 @@ const MIN_THRESHOLD = 0.000976563;   // ffmpeg's sidechaincompress lower bound
 
 // Before every WAV input of the mix command: read the file as a plain wav from disk, never guess the format from its
 // content and never open another protocol (http, subfile, concat...) that a playlist hidden in a .wav could name.
-const WAV_INPUT_FLAGS = Object.freeze(['-protocol_whitelist', 'file', '-f', 'wav']);
+export const WAV_INPUT_FLAGS = Object.freeze(['-protocol_whitelist', 'file', '-f', 'wav']);
 
 const inputError = (message) => new AppError('reels_audio_input', message, { status: 422, retryable: false });
 /**
@@ -242,7 +242,7 @@ function buildGraph(plan, durationS) {
   return chains.join(';');
 }
 
-function parseLoudnorm(stderr) {
+export function parseLoudnorm(stderr) {
   const start = stderr.lastIndexOf('{');
   const end = stderr.lastIndexOf('}');
   if (start < 0 || end < start) throw mixError('Could not measure the mix loudness');

@@ -17,7 +17,7 @@ const MIN = 60_000;
 // A backup's first copy into the backup folder's vault stores every recording once (vault.js).
 // reels.render: a HyperFrames render of a 90 s–3 min reel typically takes 15–30 min on this laptop;
 // 90 min leaves room for a long composition and includes the finalize + cover + file steps.
-const MAX_RUN_MS = Object.freeze({ 'content.render': 150 * MIN, 'cloud.dispatch': 45 * MIN, 'cloud.poll': 20 * MIN, 'aiclips.dispatch': 10 * MIN, 'aiclips.poll': 20 * MIN, 'ops.backup': 60 * MIN, 'takes.transcribe': 90 * MIN, 'reels.render': 90 * MIN });
+const MAX_RUN_MS = Object.freeze({ 'content.render': 150 * MIN, 'cloud.dispatch': 45 * MIN, 'cloud.poll': 20 * MIN, 'aiclips.dispatch': 10 * MIN, 'aiclips.poll': 20 * MIN, 'ops.backup': 60 * MIN, 'takes.transcribe': 90 * MIN, 'reels.render': 90 * MIN, 'engine.reels': 90 * MIN /* R3-PORT: the engine's own limits are 70 min (full) and 30 min (preview), see jobs/engine-reels.js */ });
 const DEFAULT_MAX_RUN_MS = 45 * MIN;
 export const maxRunFor = (type) => MAX_RUN_MS[type] ?? DEFAULT_MAX_RUN_MS;
 // The idle loop moves every few seconds: this long without a move means it has stopped.
@@ -45,6 +45,7 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
   let lastLoopAt = null;
   let cancellation = null;
   let stopped = Promise.resolve();
+  const stopRequests = new Map(); // id of the job running now -> { controller, byUser } (a person pressed Stop: requestCancel)
 
   async function runJob(job) {
     const handler = handlers[job.type];
@@ -57,6 +58,8 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
       const row = db.get('SELECT status, lease_owner, attempts FROM jobs WHERE id = ?', job.id);
       return row?.status === 'running' && row.lease_owner === workerId && row.attempts === job.attempts;
     };
+    const request = { controller, byUser: false };
+    stopRequests.set(job.id, request);
     const scope = { signal: controller.signal, active: true, ownsLease };
     const beat = setInterval(() => {
       if (ownsLease()) heartbeat(db, job.id, LEASE_MS);
@@ -90,6 +93,14 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
         log.warn('obsolete job result ignored', { id: job.id });
         return;
       }
+      if (request.byUser) {
+        // Stopped by a person (requestCancel): the handler has ended now (its processes are gone), so the row can be closed.
+        const now = nowIso();
+        db.run("UPDATE jobs SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL, last_error = 'Stopped by you', finished_at = ?, updated_at = ? WHERE id = ? AND status = 'running'", now, now, job.id);
+        addEvent(db, job.id, 'info', 'cancelled by user');
+        log.info(`job ${job.type} cancelled by user`, { id: job.id });
+        return;
+      }
       if (controller.signal.aborted) err = controller.signal.reason;
       if (err.code === 'job_timeout' && job.type === 'content.render' && job.payload?.contentId) {
         // The cancelled handler's catch block is fenced too. Finalize only this attempt's
@@ -110,6 +121,7 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
       log.warn(`job ${job.type} ${budget ? 'paused' : 'failed'}`, { id: job.id, error: err?.message, code: err?.code });
       if (!(err instanceof AppError)) log.error('unexpected job error', { id: job.id, stack: String(err?.stack ?? '').slice(0, 1500) });
     } finally {
+      stopRequests.delete(job.id);
       scope.active = false;
       clearInterval(beat);
       clearTimeout(limit);
@@ -149,6 +161,20 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
   return {
     liveJobIds,
     workerId,
+    /**
+     * Stop the job this worker is running NOW, because a person asked: its signal aborts at once (the handler stops what it started),
+     * and the row stays the job's own until the handler has ended, then becomes "cancelled". Returns false when this worker is not
+     * running that job (the caller then closes the row itself). Asking twice is harmless.
+     */
+    requestCancel(jobId) {
+      const request = stopRequests.get(jobId);
+      if (!request) return false;
+      if (!request.byUser) {
+        request.byUser = true;
+        request.controller.abort(new AppError('job_cancelled', 'Stopped by you', { retryable: false }));
+      }
+      return true;
+    },
     start() {
       if (running || loopActive) return;
       running = true;

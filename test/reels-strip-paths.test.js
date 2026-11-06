@@ -37,6 +37,17 @@ const CASES = [
     'first C:\\x\\y.wav: bad\nsecond line stays',
     'first <path>: bad\nsecond line stays'],
   ['no path, nothing changes', 'Invalid data found when processing input', 'Invalid data found when processing input'],
+  // round 2 L4: file: URLs (what node prints for a failed import) and forward-slash UNC paths
+  ['file: URL with a drive', 'Cannot find module file:///C:/Users/Gaurav/reels/a.js imported from x', 'Cannot find module <path> imported from x'],
+  ['file: URL with a drive and a space in a folder name', 'import("file:///C:/Users/Gaurav/My Docs/a.js") failed', 'import("<path>") failed'],
+  ['file: URL in capitals, with a position', 'at FILE:///c:/Users/x/a.js:3:4', 'at <path>:3:4'],
+  ['file: URL with a host (a network share)', 'open file://server/share/dir/f.txt: denied', 'open <path>: denied'],
+  ['file: URL of a posix path', 'open file:///home/gaurav/f.txt now', 'open <path> now'],
+  ['UNC path with forward slashes', 'copy //server/share/dir/f.txt: denied', 'copy <path>: denied'],
+  ['UNC host with only a trailing backslash', 'host \\\\server\\ is down', 'host <path> is down'],
+  ['device path with a drive', 'open \\\\?\\C:\\Users\\Gaurav\\x.js now', 'open <path> now'],
+  ['device path of a pipe', 'pipe \\\\.\\pipe\\name', 'pipe <path>'],
+  ['web addresses and comments are not paths', 'GET https://example.com/a/b failed // note: see docs', 'GET https://example.com/a/b failed // note: see docs'],
 ];
 
 for (const [name, input, expected] of CASES) {

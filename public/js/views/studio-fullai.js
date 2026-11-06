@@ -5,6 +5,7 @@ import { api, act, html, remount, mount, toast } from '../lib.js';
 // Phase 5 (31 Oct 2026): user-friendly voice run error messages.
 import { friendlyRunError } from '../voice-strings.js';
 import { canElevenLabs } from '../can-do.js';
+import { mountReelEngine } from './studio-reelengine.js'; // R3-PORT-4
 
 const POLL_MS = 15000;
 
@@ -191,4 +192,18 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
 
   // Cleanup: stop polling when the panel is replaced.
   return stopPolling;
+}
+
+// R3-PORT-4: the tab = the voice panel above and the 3D reel engine card below, each in its own box, so the voice panel's
+// 15-second redraw never touches the card. Returns one clean-up.
+export function mountFullAiTab(body, item, refresh, stillShown = () => true) {
+  const main = document.createElement('div');
+  const engine = document.createElement('div');
+  body.replaceChildren(main, engine);
+  const stopVoice = mountFullAi(main, item, refresh, stillShown);
+  const stopEngine = mountReelEngine(engine, item, stillShown);
+  return () => {
+    stopVoice?.();
+    stopEngine?.();
+  };
 }

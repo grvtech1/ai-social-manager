@@ -1,0 +1,17 @@
+Vendored 1 Nov 2026 by Claude for kit v3 Phase B (his "haan" for the downloads, 1 Nov ~18:20).
+
+three/  = three@0.186.0 (MIT, see three/LICENSE), from https://registry.npmjs.org/three/-/three-0.186.0.tgz
+          tarball integrity verified: sha512-cr/fIM2ddMSVbYVgkfD4jLJv7Fh/8ZTjvo+7gQeSVGUZHxpx9FDwoL5iC7hUz/LiRA8wMbqfnb90xKfm1/HHkQ==
+          kept: build/three.module.js + build/three.core.js (ES modules; r160+ ships no three.min.js),
+          examples/jsm/{postprocessing,shaders,environments,geometries,lights,math,utils} and
+          examples/jsm/loaders/{HDRLoader,RGBELoader,FontLoader,GLTFLoader}.js. Folder layout = the npm package, so the
+          addons' relative imports work. Import map:
+            { "imports": { "three": "<kit>/vendor-r186/three/build/three.module.js",
+                           "three/addons/": "<kit>/vendor-r186/three/examples/jsm/" } }
+          Do not load lights/SunLightNode.js, lights/SunShadowNode.js, utils/ShadowMapViewerGPU.js,
+          utils/WebGPUTextureUtils.js (they import three/webgpu or three/tsl, not vendored).
+hdri/   = Poly Haven, CC0 (public domain), 1k Radiance HDR, size + md5 checked against api.polyhaven.com:
+          studio_small_09_1k.hdr  md5 d5d7eb9d26d341d6aa4d11c1a54fd97c
+          studio_small_08_1k.hdr  md5 de3ba64222895aca876b1d1c2e0cf81a
+fonts/  = helvetiker_bold.typeface.json copied from vendor/three-addons/fonts (three r147 example font + its LICENSE);
+          the r186 npm package ships no example fonts and the typeface JSON format is unchanged.

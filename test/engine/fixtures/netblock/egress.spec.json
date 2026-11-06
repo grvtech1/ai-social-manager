@@ -1,0 +1,8 @@
+{
+  "version": 1, "title": "netblock egress fixture", "fps": 30, "duration": 3, "size": [1080, 1920],
+  "chapters": [ {"id":"one","a":0,"b":3,"label":"// 01 - egress"} ], "counter": [ {"t":0,"text":"EGRESS"} ],
+  "scenes": { "egress": "scenes/egress.js" },
+  "beats": [
+    {"id":"e1","a":0,"b":3,"theme":"paper","scene":"egress","headline":{"words":[{"w":"network","t":0.2},{"w":"blocked","t":1.0,"key":true}]},"pose":"rest","mouth":"closed","tracker":false}
+  ]
+}
