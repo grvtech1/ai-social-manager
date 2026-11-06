@@ -347,7 +347,7 @@ export const STRINGS = deepFreeze({
       undone: 'Undone.',
       undoFailed: 'Could not undo that. {reason}',
       nothingToUndo: 'Nothing to undo.',
-      later: 'Moved to the back of the queue.',
+      later: 'Moved to the back of the queue. It stays there next time too.',
       drafted: 'Draft ready. Press Enter to send it.',
       draftFailed: 'Could not write a draft. {reason}',
       writeFirst: 'Write a reply first.',
@@ -377,7 +377,7 @@ export const STRINGS = deepFreeze({
     },
     toasts: {
       started: 'Started. The script is being written.', startedPaused: 'Started. The script waits until background work resumes.', dropped: 'Idea dropped.',
-      droppedAnnounce: 'Idea dropped. Undo is available. Press R to say why.', undo: 'Undo', undone: 'Undone. The idea is back in the queue.', later: 'Moved to the back of the queue.',
+      droppedAnnounce: 'Idea dropped. Undo is available. Press R to say why.', undo: 'Undo', undone: 'Undone. The idea is back in the queue.', later: 'Moved to the back of the queue. It stays there next time too.',
       startFailed: 'Could not start this video: {why}', dropFailed: 'Could not drop this idea: {why}',
     },
     empty: { title: 'No more ideas today', body: 'Find new ideas, or start one of your own.' },

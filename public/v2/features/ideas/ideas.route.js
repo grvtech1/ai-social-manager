@@ -1,7 +1,8 @@
 // R4-V2 P6-B3: the Ideas route. render(pageEl, rest, params) -> { destroy }. The router hands a v2 page a DETACHED container (R4-V2 F2):
 // everything here looks nodes up on pageEl, never on the document (except the key listener and the dialog check, which are the page's keyboard).
 // The page is a triage: Start video (Enter) sends the open idea to writing, Later (L) moves it to the back, Drop (X) removes it with a real
-// Undo (U): the server cannot un-drop, so a drop is held for 10 seconds and only then sent.
+// Undo (U): the server cannot un-drop, so a drop is held for 10 seconds and only then sent. While it is held the page asks, never blocking, WHY
+// (five plain chips + Skip, or R to jump to them): the answer rides on the same send as the reason the server stores. Later is kept in this browser.
 //
 // The ONE line the merge captain puts in ROUTES in public/v2/core/routes.js (it replaces the legacy `ideas` row):
 //   { key: 'ideas', nav: 'ideas', title: S.titles.ideas, match: named('ideas'), kind: 'v2', load: () => import('../features/ideas/ideas.route.js') },
@@ -18,7 +19,8 @@ import { STRINGS as S } from '../../strings/en.js';
 import { factPackRows } from '../../../js/factpack-view.js';
 import * as M from './ideas.model.js';
 import { loadIdeas, startTopic, dropTopic, startOwn, runResearch, loadFactPack, writingOf } from './ideas.api.js';
-import { pageHtml, writingHtml, headerHtml, loadFailedHtml, factsHtml } from './ideas.view.js';
+import { pageHtml, writingHtml, reasonHtml, headerHtml, loadFailedHtml, factsHtml } from './ideas.view.js';
+import { applyLater, rememberLater, forgetLater, pruneLater, readLater, writeLater } from './ideas.later.js';
 import { openOwnSheet } from './ideas.own-sheet.js';
 
 const T = S.ideas;
@@ -27,7 +29,9 @@ const DIALOG_OPEN = 'dialog[open], [role="dialog"][aria-modal="true"]';
 /** The row as data (the captain's line above is the same row with the load path of routes.js). */
 export const ROUTE_ROW = Object.freeze({ key: 'ideas', nav: 'ideas', title: S.titles.ideas, match: (p) => p.name === 'ideas', kind: 'v2', load: () => import('./ideas.route.js') });
 
-/** deps (tests): api(method, path, body), appData, load, say(kind, text), toast, openOwn, win, timers. */
+const safeStorage = (win) => { try { return win.localStorage ?? null; } catch { return null; } }; // reading it can throw when storage is blocked
+
+/** deps (tests): api(method, path, body), appData, load, say(kind, text), toast, openOwn, win, timers, storage. */
 export async function render(pageEl, rest, params, deps = {}) {
   const call = deps.api ?? lazyApi;
   const appData = deps.appData ?? getAppData();
@@ -38,11 +42,14 @@ export async function render(pageEl, rest, params, deps = {}) {
   const doc = pageEl.ownerDocument;
   const win = deps.win ?? doc.defaultView ?? globalThis;
   const timers = deps.timers ?? globalThis;
+  const storage = deps.storage !== undefined ? deps.storage : safeStorage(win);
 
   let alive = true;
   let q = M.createQueue([]);
   let writing = null;
   let workerPaused = false;
+  let laterIds = []; // ideas he put off, kept in this browser (ideas.later.js)
+  let reasonState = null; // the "why drop it?" box: { state: 'ask', id, title } | { state: 'saved', label } | null
   let errorText = ''; // the last failure, kept on the page (a repaint must not hide it); live regions are for screen readers only
   const ownTopics = new Map(); // title -> topic id, so a retry of a failed start does not make the topic twice
   const view = () => M.queueView(q);
@@ -53,7 +60,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (row) { row.focus({ preventScroll: true }); row.scrollIntoView?.({ block: 'nearest' }); } else pageEl.querySelector('h1')?.focus({ preventScroll: true });
   }
   function paint(focusId) {
-    pageEl.innerHTML = String(pageHtml(view(), writing));
+    pageEl.innerHTML = String(pageHtml(view(), writing, { reason: reasonState }));
     showText(errorText);
     if (focusId !== undefined) focusRow(focusId);
   }
@@ -75,12 +82,23 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (el) el.outerHTML = String(writingHtml(writing));
   }
 
+  function showReason() {
+    const el = pageEl.querySelector('#id-reason');
+    if (el) el.outerHTML = String(reasonHtml(reasonState));
+  }
+  const forgetReason = (id) => { if (reasonState?.id === id) { reasonState = null; showReason(); } };
+  function forget(id) {
+    if (!laterIds.includes(id)) return;
+    laterIds = forgetLater(laterIds, id);
+    writeLater(storage, laterIds);
+  }
+
   // ---------- the moves ----------
   const select = (next) => { if (next === q) return; q = next; paint(q.cur); };
 
   const commit = M.createCommitWindow({
     timers,
-    commit: async (p) => { p.toast?.dismiss(); await dropTopic(call, p.id); },
+    commit: async (p) => { p.toast?.dismiss(); forgetReason(p.id); await dropTopic(call, p.id, p.reason); },
     onError: (err, p) => {
       if (!alive) return;
       q = M.restore(q, p.item, p.index);
@@ -93,6 +111,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     const { q: after, item, index } = M.settle(q);
     if (!item) return;
     clearError();
+    forget(item.id);
     q = after;
     paint(q.cur);
     try {
@@ -112,17 +131,20 @@ export async function render(pageEl, rest, params, deps = {}) {
     const { q: after, item, index } = M.settle(q);
     if (!item) return;
     clearError();
+    forget(item.id);
     q = after;
+    reasonState = { state: 'ask', id: item.id, title: item.title };
     paint(q.cur);
-    const staged = { id: item.id, item, index, toast: null }; // `toast` is filled in below so the window can close it when the 10 s end
-    commit.stage(staged);
-    staged.toast = toast(T.toasts.dropped, { announce: T.toasts.droppedAnnounce, undo: { label: T.toasts.undo, onUndo: undo } });
+    commit.stage({ id: item.id, item, index, toast: null, reason: null });
+    // the toast is added to what is held, so the window can close it when its 10 seconds end
+    commit.amend({ toast: toast(T.toasts.dropped, { announce: T.toasts.droppedAnnounce, undo: { label: T.toasts.undo, onUndo: undo } }) });
   }
 
   function undo() {
     const held = commit.undo();
     if (!held) return false;
     held.toast?.dismiss();
+    if (reasonState?.id === held.id) reasonState = null;
     q = M.restore(q, held.item, held.index);
     paint(held.item.id);
     toast(T.toasts.undone);
@@ -131,10 +153,31 @@ export async function render(pageEl, rest, params, deps = {}) {
 
   function later() {
     if (view().left < 2) return;
+    const putOff = q.cur;
     q = M.defer(q);
+    laterIds = rememberLater(laterIds, putOff);
+    writeLater(storage, laterIds);
     paint(q.cur);
     toast(T.toasts.later);
   }
+
+  /** One of the five chips: the reason joins the drop that is still held (so Undo stays real); a late click re-sends the drop with it. */
+  function chooseReason(value) {
+    const choice = M.DROP_REASONS.find((r) => r.value === value);
+    if (!choice || reasonState?.state !== 'ask') return;
+    const { id } = reasonState;
+    const held = commit.pending()?.id === id && commit.amend({ reason: value });
+    reasonState = { state: 'saved', label: T.reason.labels[choice.key] };
+    showReason();
+    focusRow(q.cur);
+    if (!held) dropTopic(call, id, value).catch((err) => { if (alive) showError(fmt(T.toasts.dropFailed, { why: err.message })); });
+  }
+  function skipReason() {
+    reasonState = null;
+    showReason();
+    focusRow(q.cur);
+  }
+  const reasonFocus = () => { pageEl.querySelector('[data-reason]')?.focus({ preventScroll: true }); };
 
   async function own() {
     const { closed } = openOwn({ start: (title) => startOwn(call, title, ownTopics), say, doc });
@@ -162,7 +205,8 @@ export async function render(pageEl, rest, params, deps = {}) {
       if (!alive) return;
       writing = data.writing;
       workerPaused = data.workerPaused;
-      q = M.createQueue(data.ideas, { capped: data.capped });
+      laterIds = pruneLater(readLater(storage), data.ideas);
+      q = M.createQueue(applyLater(data.ideas, laterIds), { capped: data.capped });
       paint();
     } catch (err) {
       if (!alive || err?.name === 'AbortError') return;
@@ -171,12 +215,14 @@ export async function render(pageEl, rest, params, deps = {}) {
     }
   }
 
-  const actions = { start, drop, later, own, research, retry: init, undo, next: () => select(M.step(q, 1)), previous: () => select(M.step(q, -1)) };
+  const actions = { start, drop, later, own, research, retry: init, undo, reason: reasonFocus, 'reason-skip': skipReason, next: () => select(M.step(q, 1)), previous: () => select(M.step(q, -1)) };
 
   // ---------- events ----------
   pageEl.addEventListener('click', async (ev) => {
     const row = ev.target?.closest?.('[data-pick]');
     if (row) { select(M.pick(q, row.dataset.pick)); return; }
+    const chip = ev.target?.closest?.('[data-reason]');
+    if (chip) { chooseReason(chip.dataset.reason); return; }
     const el = ev.target?.closest?.('[data-action]');
     const run = actions[el?.getAttribute('data-action')];
     if (!run || el.getAttribute('aria-busy') === 'true') return;
