@@ -584,6 +584,7 @@ export async function reelsRenderJob({
         how: spec.how ?? 'Full-AI reel rendered in-app by reels.render job',
       },
       scenes: [],
+      lane: 'A', // a full-AI engine reel: the quality numbers judge it by the engine bar
       captionCues: spec.captionCues ?? 0,
       slideIssues: [],
       captionIssues: [],
