@@ -8,6 +8,8 @@
 //  - <dialog>.close() does NOT give focus back (the widget must), and innerHTML is not supported (the widgets build nodes).
 // Selectors: tag, #id, .class, [attr], [attr=v|^=|$=|*=|~=], :not(simple), descendant and child combinators, commas.
 
+import { inspect } from 'node:util';
+
 export class FakeEvent {
   constructor(type, init = {}) {
     Object.assign(this, { bubbles: true, cancelable: true, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }, init);
@@ -124,6 +126,8 @@ class FakeNode extends Target {
     this.childNodes = [];
   }
   parentTarget() { return this.parentNode; }
+  // a failing assert.equal(elementA, elementB) would otherwise diff two huge cyclic graphs (about 40 s, then a crash): print <button#id.class> instead
+  [inspect.custom]() { return this.nodeType === 1 ? `<${this.localName}${this.id ? `#${this.id}` : ''}${this.className ? `.${this.className.split(' ').join('.')}` : ''}>` : this.nodeType === 3 ? '#text' : '#document'; }
   get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === this.ownerDocument; }
   contains(other) { for (let n = other; n; n = n.parentNode) if (n === this) return true; return false; }
   appendChild(node) {
