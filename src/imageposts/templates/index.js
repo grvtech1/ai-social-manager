@@ -13,12 +13,12 @@ const MODULES = Object.freeze({ breaking, chat, quiz, mistake, top3 });
 
 /** What the template picker shows: name, when to use it, and the post kinds it suits. */
 export const TEMPLATE_INFO = Object.freeze([
-  { id: 'breaking', name: 'Breaking News', help: 'Akhbaar jaisa: laal BREAKING patti, kya hua → kaise hua → sabak. Badi AI news ke liye.' },
-  { id: 'chat', name: 'Chat Screenshot', help: 'Phone ki chat: galat reply → prompt → AI ka sahi reply. Roz ke messages ke liye.' },
-  { id: 'quiz', name: 'Guess Karo (Quiz)', help: 'Peela-kaala game show: sawaal, A/B, phir jawab. Comments badhate hain.' },
-  { id: 'mistake', name: 'Galti vs Sahi', help: 'Galat reply ki 3 galtiyan, phir sahi reply aur prompt. Office hacks ke liye.' },
-  { id: 'top3', name: 'Top 3 Countdown', help: 'Har slide naya rang: #3 → #2 → #1. Comparison aur "kaunsa lein" ke liye.' },
-  { id: 'classic', name: 'Classic', help: 'Pehle wala look: gradient cover, safed cards.' },
+  { id: 'breaking', name: 'Breaking News', help: 'A newspaper page with a red BREAKING band: what happened, how, and the lesson. For big AI news.' },
+  { id: 'chat', name: 'Chat Screenshot', help: 'A phone chat: a wrong reply, then the prompt, then the right AI reply. For everyday messages.' },
+  { id: 'quiz', name: 'Quiz', help: 'A yellow and black game show: a question, A or B, then the answer. It draws comments.' },
+  { id: 'mistake', name: 'Mistake vs right', help: 'The 3 mistakes in a wrong reply, then the right reply and its prompt. For office tips.' },
+  { id: 'top3', name: 'Top 3 Countdown', help: 'A new colour on every slide: #3, then #2, then #1. For comparisons and "which one to pick".' },
+  { id: 'classic', name: 'Classic', help: 'The older look: a gradient cover and white cards.' },
 ].map((t) => ({ ...t, kinds: TEMPLATE_RULES[t.id].kinds })));
 
 export const isTemplated = (post) => Boolean(post?.template && post.template !== 'classic');

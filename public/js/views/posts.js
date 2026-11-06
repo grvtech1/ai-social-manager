@@ -19,7 +19,7 @@ const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : nu
 const stateBadge = (s) => html`<span class="badge ${STATE[s]?.[1] ?? ''}">${STATE[s]?.[0] ?? s}</span>`;
 const kindBadge = (k) => html`<span class="badge">${KINDS[k]?.label ?? k}</span>`;
 // The look a post is made in (src/imageposts/templates); classic posts carry no badge.
-const TEMPLATE_NAMES = Object.freeze({ breaking: 'Breaking News', chat: 'Chat Screenshot', quiz: 'Guess', mistake: 'Galti vs Sahi', top3: 'Top 3 Countdown', classic: 'Classic' });
+const TEMPLATE_NAMES = Object.freeze({ breaking: 'Breaking News', chat: 'Chat Screenshot', quiz: 'Quiz', mistake: 'Mistake vs right', top3: 'Top 3 Countdown', classic: 'Classic' });
 const templateBadge = (t) => (t && t !== 'classic' ? html`<span class="badge info">${TEMPLATE_NAMES[t] ?? t}</span>` : '');
 const templated = (p) => Boolean(p.template && p.template !== 'classic');
 

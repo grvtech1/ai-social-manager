@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateImagePost, slideText, TEMPLATE_IDS } from '../src/imageposts/spec.js';
 import { TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
+import { TEMPLATE_INFO } from '../src/imageposts/templates/index.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const sample = (id) => clone(TEMPLATE_SAMPLES[id]);
@@ -155,4 +156,19 @@ test('templates: a real photo slide carries its credit', () => {
   assert.equal(r.ok, true, JSON.stringify(r.issues));
   assert.equal(r.value.slides[1].credit, 'Photo: Steve Jurvetson, CC BY 2.0');
   assert.ok(slideText(r.value.slides[1]).includes('Photo: Steve Jurvetson, CC BY 2.0'));
+});
+
+// Real-data preview of wave 4: the template picker (Image posts > More tools, and the Look section of a post) read "Akhbaar jaisa: laal BREAKING patti..." and "Guess Karo (Quiz)".
+// The name and the help of a template are labels the owner reads, so they are plain English. (The words a template PUTS ON A SLIDE are the post's content and stay in the
+// audience's language: samples.js and the AI prompts are not touched.)
+const HINGLISH = /\b(akhbaar|jaisa|laal|patti|kya|hua|kaise|sabak|badi|ke liye|phone ki|galat|galti|galtiyan|sahi|ka sahi|roz|peela|kaala|sawaal|jawab|phir|badhate|har slide|naya|rang|kaunsa|lein|pehle|wala|safed|karo|guess karo)\b/i;
+
+test('templates: the name and the help of every template are plain English (no Hinglish), and each help is one short sentence or two', () => {
+  assert.equal(TEMPLATE_INFO.length, 6);
+  for (const t of TEMPLATE_INFO) {
+    assert.doesNotMatch(t.name, HINGLISH, `${t.id}: the name "${t.name}"`);
+    assert.doesNotMatch(t.help, HINGLISH, `${t.id}: the help "${t.help}"`);
+    assert.ok(t.help.length >= 20 && t.help.length <= 140, `${t.id}: the help is ${t.help.length} characters`);
+  }
+  assert.deepEqual(TEMPLATE_INFO.map((t) => t.name), ['Breaking News', 'Chat Screenshot', 'Quiz', 'Mistake vs right', 'Top 3 Countdown', 'Classic']);
 });
