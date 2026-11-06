@@ -1,27 +1,41 @@
 /* R4-V2 P6.5: recording mode (layer features). Tokens only: no colour, no px spacing, no look name. One line in big type (44/56 on a laptop),
-   a line counter, a film with one frame per line and ONE primary button. The bars are hidden by layout.css on :root[data-route="record"], so this page is the screen.
-   Own class names are pp-rec*; every rule sits under [data-kind="v2"]. The film never carries meaning by colour alone: a done frame is filled,
-   the current one is taller with a strong edge, a coming one is an empty outline, and the counter says the same in words. */
-[data-kind="v2"] .pp-rec { display: grid; align-content: start; gap: var(--pp-space-5); box-sizing: border-box; min-height: 100dvh; max-width: 60rem; margin-inline: auto; padding: var(--pp-page-pad); }
-[data-kind="v2"] .pp-rec__head { display: grid; gap: var(--pp-space-1); }
+   a line counter, a film with one frame per line (a thin progress bar above 24 lines) and ONE primary button. The bars are hidden by layout.css on
+   :root[data-route="record"], so this page is the screen. Own class names are pp-rec*; every rule sits under [data-kind="v2"].
+   The film never carries meaning by colour alone: a done frame is filled, the current one is taller with a strong edge, a coming one is an empty
+   outline, and the counter says the same in words.
+   Phone (wave 4): the page is a column that fills the screen; the line area (.pp-rec__main) takes the space and scrolls, the button bar
+   (.pp-rec__bar) sticks to the bottom with a safe-area gap, so Next line is always in the same place under the thumb. */
+[data-kind="v2"] .pp-rec { display: flex; flex-direction: column; gap: var(--pp-space-5); box-sizing: border-box; min-height: 100dvh; max-width: 60rem; margin-inline: auto; padding: var(--pp-page-pad); }
+[data-kind="v2"] .pp-rec__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--pp-space-2) var(--pp-space-4); }
+[data-kind="v2"] .pp-rec__id { display: grid; gap: var(--pp-space-1); min-width: 0; }
 [data-kind="v2"] .pp-rec__head .strip { margin: 0; }
 [data-kind="v2"] .pp-rec__title { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-rec__main { display: grid; align-content: start; gap: var(--pp-space-5); flex: 1 1 auto; min-width: 0; }
 [data-kind="v2"] .pp-rec__count { margin: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 [data-kind="v2"] .pp-rec__film { display: flex; align-items: flex-end; gap: var(--pp-space-1-5); margin: 0; padding: 0; list-style: none; }
-[data-kind="v2"] .pp-rec__frame { flex: 1 1 0; min-width: 0; height: var(--pp-space-3); border: var(--pp-stroke-ui) solid var(--pp-border-strong); border-radius: var(--pp-radius-tag); background: transparent; }
+[data-kind="v2"] .pp-rec__frame { flex: 1 1 0; min-width: var(--pp-space-1-5); height: var(--pp-space-3); border: var(--pp-stroke-ui) solid var(--pp-border-strong); border-radius: var(--pp-radius-tag); background: transparent; }
 [data-kind="v2"] .pp-rec__frame.is-done { background: var(--pp-accent); border-color: var(--pp-accent); }
 [data-kind="v2"] .pp-rec__frame.is-now { height: var(--pp-space-5); background: var(--pp-surface-selected); border-color: var(--pp-text); border-width: var(--pp-stroke-loud); }
+[data-kind="v2"] .pp-rec__progress { margin: 0; }
 [data-kind="v2"] .pp-rec__line { margin: 0; font-size: 2.75rem; line-height: 3.5rem; font-weight: 700; overflow-wrap: anywhere; }
 [data-kind="v2"] .pp-rec__done { margin: 0; font-size: 2rem; line-height: 2.5rem; font-weight: 700; }
 [data-kind="v2"] .pp-rec__sub { margin: 0; font-size: 1.25rem; line-height: 1.75rem; color: var(--pp-text-2); }
 [data-kind="v2"] .pp-rec__actions { display: flex; flex-wrap: wrap; gap: var(--pp-space-3); align-items: center; }
 [data-kind="v2"] .pp-rec__actions .btn { min-height: var(--pp-target); flex: 1 1 12rem; justify-content: center; }
+[data-kind="v2"] .pp-rec__wake { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.375rem; }
+[data-kind="v2"] .pp-rec__wake[data-wake="off"] { color: var(--pp-text-2); font-weight: 700; }
 [data-kind="v2"] .pp-rec__hint { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.375rem; }
 [data-kind="v2"] .pp-rec__leave { margin: 0; }
+[data-kind="v2"] .pp-rec__leave .btn { min-height: var(--pp-target); }
 
 @media (max-width: 47.99rem) {
-  [data-kind="v2"] .pp-rec { gap: var(--pp-space-4); }
-  [data-kind="v2"] .pp-rec__film { gap: var(--pp-space-0-5); } /* one frame per line: a long script still fits in a row */
+  [data-kind="v2"] .pp-rec { gap: var(--pp-space-4); padding-bottom: 0; }
+  [data-kind="v2"] .pp-rec__main { gap: var(--pp-space-4); padding-bottom: var(--pp-space-4); }
+  [data-kind="v2"] .pp-rec__film { gap: var(--pp-space-0-5); } /* one frame per line (24 at most): 24 frames still fit a 360 px phone at about 13 px each */
   [data-kind="v2"] .pp-rec__line { font-size: 2rem; line-height: 2.5rem; }
   [data-kind="v2"] .pp-rec__hint { display: none; }
+  /* the pinned bar: full width of the screen, one thumb, nothing under the home bar */
+  [data-kind="v2"] .pp-rec__bar { position: sticky; bottom: 0; z-index: 2; flex-wrap: nowrap; margin-inline: calc(var(--pp-page-pad) * -1); padding: var(--pp-space-3) var(--pp-page-pad); padding-bottom: calc(var(--pp-space-3) + env(safe-area-inset-bottom)); border-top: var(--pp-stroke-quiet) solid var(--pp-border); background: var(--pp-bg); }
+  [data-kind="v2"] .pp-rec__bar .btn { min-height: calc(var(--pp-target) + var(--pp-space-3)); flex: 1 1 0; }
+  [data-kind="v2"] .pp-rec__bar .btn:last-child { flex: 2 1 0; } /* the one primary is always the last button: twice as wide */
 }

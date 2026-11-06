@@ -42,29 +42,40 @@ export async function render(pageEl, rest, params, deps = {}) {
   let model = null;
   let st = null;
   let lock = null;
+  let wakeState = null; // null = not asked yet (nothing is said), 'on' = the screen is held awake, 'off' = refused, unsupported or let go
+  let asking = false;
 
   const draw = () => {
-    paint(pageEl, recordHtml(id, model, st));
+    paint(pageEl, recordHtml(id, model, st, { wake: wakeState }));
     pageEl.querySelector('[data-action="next"], .pp-rec__actions a')?.focus?.({ preventScroll: true });
   };
-    function step(change) {
+  async function hold() {
+    if (!alive || !model || asking || lock) return;
+    asking = true;
+    try {
+      const got = await wake();
+      if (!alive) got?.release?.().catch?.(() => {});
+      else if (got) {
+        lock = got;
+        wakeState = 'on';
+        got.addEventListener?.('release', () => { lock = null; if (alive) { wakeState = 'off'; draw(); } }); // the browser lets go when the tab is hidden
+      } else wakeState = 'off'; // not supported here
+    } catch {
+      wakeState = 'off'; // refused (battery saver, or it wants a tap first): recording mode still works
+    }
+    asking = false;
+    if (alive) draw();
+  }
+  function step(change) {
     if (!model?.lines.length) return;
     const moved = change(st);
     if (moved === st) return;
     st = moved;
     draw();
+    hold(); // a key press or a tap is a user gesture: a refused request is tried again here (a held lock is left alone)
     say('polite', isDone(st) ? T.doneTitle : fmt(T.said, { n: st.index + 1, total: st.total }));
   }
-
-  async function hold() {
-    try {
-      const got = await wake();
-      if (alive) lock = got ?? null;
-      else got?.release?.().catch?.(() => {});
-    } catch {
-      lock = null; // not allowed (battery saver): recording mode still works
-    }
-  }
+  const onVisible = () => { if (doc.visibilityState === 'visible') hold(); }; // coming back to the tab: the lock was released while it was hidden
 
   async function open() {
     paint(pageEl, loadingHtml());
@@ -97,6 +108,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   pageEl.setAttribute('data-screen', 'record');
   pageEl.addEventListener('click', onClick);
   doc.addEventListener('keydown', onKey);
+  doc.addEventListener('visibilitychange', onVisible);
   if (id) await open();
   else paint(pageEl, problemHtml(T.badAddress));
 
@@ -105,6 +117,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       if (!alive) return;
       alive = false;
       doc.removeEventListener('keydown', onKey);
+      doc.removeEventListener('visibilitychange', onVisible);
       pageEl.removeEventListener('click', onClick);
       lock?.release?.().catch?.(() => {});
       lock = null;

@@ -23,6 +23,10 @@ export const back = (s) => (s.index === 0 ? s : position(s.index - 1, s.total));
 /** The film: ONE frame per line, so it always agrees with "Line N of M": 'done' before the current line, 'now' on it, 'todo' after. */
 export const frames = (s) => Array.from({ length: s.total }, (_, i) => (i < s.index ? 'done' : i === s.index ? 'now' : 'todo'));
 
+/** Up to FILM_MAX lines the film has one frame per line (24 frames fit a 360 px phone at 13 px each, never under 6 px); a longer script gets a thin progress bar. */
+export const FILM_MAX = 24;
+export const filmMode = (total) => (total > FILM_MAX ? 'bar' : 'frames');
+
 const TYPING = 'input, textarea, select, [contenteditable]';
 const NATIVE_SPACE = 'button, a[href], summary';
 
