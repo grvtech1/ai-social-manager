@@ -71,12 +71,36 @@ test('calendar: a plan slot with a topic offers Make the video; one without a to
 });
 
 test('calendar: the week is a labelled list of 7 days; the range and the keys hint are on the page; This week shows only away from this week', () => {
-  assert.match(calHtml, /<ol class="cal-week" id="cal-body" aria-label="Week of 2 – 8 Nov">/);
+  assert.match(calHtml, /<ol class="cal-week" id="cal-body" data-collapsed="true" aria-label="Week of 2 – 8 Nov">/);
   assert.match(calHtml, /id="cal-range">2 – 8 Nov</);
   assert.match(calHtml, /Arrow keys move between days\./);
   assert.equal(calHtml.includes('data-action="thisweek"'), false);
   const away = String(calView.calendarHtml(week, { ...ui, isThisWeek: false }));
   assert.equal(away.includes('data-action="thisweek"'), true);
+});
+
+test('calendar: a phone shows 3 days first: the others are marked later, and one button opens them', () => {
+  assert.equal(count(calHtml, /class="cal-day[^"]*is-later/g), 4);
+  assert.ok(calHtml.includes('<button class="btn btn-quiet cal-more" type="button" data-action="more" aria-expanded="false" aria-controls="cal-body">Show the rest of the week (4 days)</button>'));
+  const all = String(calView.calendarHtml(week, { ...ui, showAll: true }));
+  assert.match(all, /data-collapsed="false"/);
+  assert.ok(all.includes('aria-expanded="true" aria-controls="cal-body">Show fewer days</button>'));
+  assert.equal(count(calHtml, /btn-primary/g), 1, 'the extra button is not a second primary');
+});
+
+test('calendar: every plan item can be edited; one without a topic offers Pick topic, one with a topic Change topic, one made into a video only Open and Edit', () => {
+  const planWeek = cal.buildWeek({ videos: [], plan: [
+    { id: 'n1', date: '2026-11-06', status: 'planned', title: 'No topic', topic_id: null, content_id: null },
+    { id: 'w1', date: '2026-11-06', status: 'planned', title: 'With topic', topic_id: 't', content_id: null },
+    { id: 'c1', date: '2026-11-06', status: 'in_production', title: 'Made one', topic_id: 't', content_id: 'cv' },
+  ], now: NOW, tz: 'Asia/Kolkata', time: '18:30', weekStart: '2026-11-02' });
+  const h = String(calView.calendarHtml(planWeek, ui));
+  assert.match(h, /data-action="pick" data-slot="n1" aria-label="Pick topic: No topic">Pick topic</);
+  assert.match(h, /data-action="pick" data-slot="w1" aria-label="Change topic: With topic">Change topic</);
+  assert.equal(h.includes('data-action="pick" data-slot="c1"'), false);
+  for (const id of ['n1', 'w1', 'c1']) assert.match(h, new RegExp(`data-action="edit" data-slot="${id}" aria-label="Edit slot: [^"]+">Edit<`));
+  assert.ok(h.includes('This slot has no topic yet.'));
+  assert.equal(count(h, /btn-primary/g), 0);
 });
 
 test('calendar: the loading and failed states are plain markup with one Try again button', () => {
