@@ -36,6 +36,9 @@
   [data-kind="v2"] .pp-rec__hint { display: none; }
   /* the pinned bar: full width of the screen, one thumb, nothing under the home bar */
   [data-kind="v2"] .pp-rec__bar { position: sticky; bottom: 0; z-index: 2; flex-wrap: nowrap; margin-inline: calc(var(--pp-page-pad) * -1); padding: var(--pp-space-3) var(--pp-page-pad); padding-bottom: calc(var(--pp-space-3) + env(safe-area-inset-bottom)); border-top: var(--pp-stroke-quiet) solid var(--pp-border); background: var(--pp-bg); }
-  [data-kind="v2"] .pp-rec__bar .btn { min-height: calc(var(--pp-target) + var(--pp-space-3)); flex: 1 1 0; }
+  /* a focused field or a scrolled-to line keeps clear of the bar: the page-wide 80 px was 1 px short of the 56 px buttons (81 px bar) and short by the home-bar inset on a phone with one */
+  :root[data-route="record"] { scroll-padding-bottom: calc(var(--pp-target) + var(--pp-space-3) * 3 + var(--pp-stroke-quiet) + var(--pp-space-2) + env(safe-area-inset-bottom)); }
+  /* !important on the height: the Reel Pop look's .btn rule (looks/reelpop.css, 0,3,0) sets min-height: 44 px and would win the tie */
+  [data-kind="v2"] .pp-rec__bar .btn { min-height: calc(var(--pp-target) + var(--pp-space-3)) !important; flex: 1 1 0; }
   [data-kind="v2"] .pp-rec__bar .btn:last-child { flex: 2 1 0; } /* the one primary is always the last button: twice as wide */
 }

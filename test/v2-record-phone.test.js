@@ -86,7 +86,7 @@ test('on a phone the bar is pinned to the bottom: sticky, safe-area padding, 56 
   assert.equal(decl(bar, 'position'), 'sticky');
   assert.equal(decl(bar, 'bottom'), '0');
   assert.match(decl(bar, 'padding-bottom') ?? '', /env\(safe-area-inset-bottom\)/);
-  assert.equal(decl(find(PHONE, '[data-kind="v2"] .pp-rec__bar .btn'), 'min-height'), 'calc(var(--pp-target) + var(--pp-space-3))', '44 + 12 = 56 px');
+  assert.equal(decl(find(PHONE, '[data-kind="v2"] .pp-rec__bar .btn'), 'min-height'), 'calc(var(--pp-target) + var(--pp-space-3)) !important', '44 + 12 = 56 px (!important: the look\'s .btn rule would otherwise make it 44)');
   const page = find(BASE, '[data-kind="v2"] .pp-rec');
   assert.equal(decl(page, 'display'), 'flex');
   assert.equal(decl(page, 'flex-direction'), 'column');
