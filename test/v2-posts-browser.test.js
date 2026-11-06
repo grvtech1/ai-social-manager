@@ -181,6 +181,21 @@ test('a picture that does not load leaves a neutral box, not the broken-image ic
   assert.equal(await evalJs('[...document.querySelectorAll("#view img")].filter((i) => i.complete && i.naturalWidth === 0).length'), 0, 'no broken picture is left');
 });
 
+// Real-data preview of wave 4: with the pictures missing, the "8 SLIDES" chip on a card at 390 was wider than its 72 px stack and spilled over the left edge of the card.
+test('list at 390 with the pictures missing: the slide count stays inside its box on every card (it wraps instead of spilling over the card edge)', { skip, timeout: 120_000 }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ page: 'list', width: 390 });
+  await evalJs('document.querySelectorAll(".pp-stack img").forEach((img) => { img.src = "/files/missing/none.png"; })');
+  await sleep(700);
+  const out = JSON.parse(await evalJs('JSON.stringify([...document.querySelectorAll(".pp-pcard")].map((card) => { const c = card.getBoundingClientRect(); const stack = card.querySelector(".pp-stack"); const chip = card.querySelector(".pp-count"); if (!stack || !chip) return null; const s = stack.getBoundingClientRect(); const k = chip.getBoundingClientRect(); return { stackMissing: stack.hasAttribute("data-missing"), insideStack: k.left >= s.left - 0.5 && k.right <= s.right + 0.5, insideCard: k.left >= c.left && k.right <= c.right, w: Math.round(k.width), sw: Math.round(s.width), text: chip.textContent.trim() }; }).filter(Boolean))'));
+  assert.ok(out.length >= 3, `cards with a count chip (${out.length})`);
+  for (const o of out) {
+    assert.equal(o.stackMissing, true, 'the picture is gone');
+    assert.equal(o.insideCard, true, `"${o.text}" is inside the card`);
+    assert.equal(o.insideStack, true, `"${o.text}" (${o.w} px) is inside its ${o.sw} px box`);
+  }
+});
+
 test('post at 1440: one primary (Approve), three columns, the big slide is 4:5 with a text label, the cover is locked first', { skip, timeout: 120_000 }, async () => {
   const { evalJs, open } = await boot();
   await open({ page: 'post', width: 1440 });

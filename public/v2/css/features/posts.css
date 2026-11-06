@@ -25,7 +25,8 @@
 [data-kind="v2"] .pp-slide { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-ctl); background: var(--pp-surface-sunken); }
 [data-kind="v2"] .pp-stack .pp-front { position: relative; z-index: 1; }
 [data-kind="v2"] .pp-stack .pp-peek { position: absolute; inset: 0; transform: translateX(var(--pp-space-3)); }
-[data-kind="v2"] .pp-count { position: absolute; z-index: 2; right: var(--pp-space-2); bottom: var(--pp-space-2); padding: var(--pp-space-0-5) var(--pp-space-2); border-radius: var(--pp-radius-tag); background: var(--pp-bg); color: var(--pp-text); font-size: .75rem; line-height: 1rem; }
+/* max-width and wrapping: in a small stack (72 px on a phone, and a picture that is missing leaves it that size) "8 slides" is wider than the box and spilled over the card edge; it wraps instead */
+[data-kind="v2"] .pp-count { position: absolute; z-index: 2; right: var(--pp-space-2); bottom: var(--pp-space-2); box-sizing: border-box; max-width: calc(100% - 2 * var(--pp-space-2)); padding: var(--pp-space-0-5) var(--pp-space-1); border-radius: var(--pp-radius-tag); background: var(--pp-bg); color: var(--pp-text); font-size: .75rem; line-height: 1rem; text-align: center; white-space: normal; overflow-wrap: anywhere; }
 [data-kind="v2"] .pp-stack-ghost .pp-slide { position: absolute; inset: 0; border-style: dashed; }
 [data-kind="v2"] .pp-stack-ghost .pp-g2 { transform: translateX(var(--pp-space-3)); }
 [data-kind="v2"] .pp-stack-ghost .pp-g1 { z-index: 1; }
