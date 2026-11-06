@@ -1,0 +1,147 @@
+// R4-V2 P6-B1: the carousel editor (one image post). detailHtml() turns the post model (posts.api.js buildDetail) into markup:
+// back link and title, ONE status box (a sentence and at most one primary: Approve, then Publish to Instagram), then three columns on a
+// laptop: the slide strip (aria-current), the big 4:5 slide (role=img with a text label) with its tools, and the forms (slide text, caption
+// and hashtags, Value check, Look, Where it goes). On a phone the strip becomes a row and Look, Checks and Where start closed.
+// The pictures are the real ones the app drew. Every text comes from strings/en.js (block `posts`). No inline style, no handler attribute.
+import { html } from '../../core/dom.js';
+import { button, icon, fmt, fmtHtml, plural, attr, safeLang } from '../../ui/button.js';
+import { field } from '../../ui/field.js';
+import { optionCard } from '../../ui/option-card.js';
+import { STRINGS } from '../../strings/en.js';
+import { postTag } from './list.view.js';
+import { LIMITS, canAddSlide, langOf } from './posts.api.js';
+
+const T = STRINGS.posts;
+const PLATFORMS = Object.freeze([['instagram', 'Instagram'], ['facebook', 'Facebook'], ['youtube', 'YouTube']]);
+const MARKABLE = new Set(['approved', 'publishing', 'published']);
+const words = (s) => String(s ?? '').replace(/[*|]/g, ' ').trim().split(/\s+/).filter(Boolean).length;
+const chevron = () => icon('chev-r');
+
+const isOpen = (ui, id) => ui.sections?.[id] ?? ui.open ?? true;
+const section = (ui, id, summary, body) => html`<details class="pp-psec" id="pp-sec-${id}"${attr('open', isOpen(ui, id) ? true : null)}><summary><span class="h3">${summary}</span>${chevron()}</summary>${body}</details>`;
+
+// ---------- status box ----------
+function statusBox(m, ui) {
+  const s = m.status;
+  const primary = s.primary ? button({ variant: 'neo', size: 'lg', label: s.primary.label, action: s.primary.action, busy: s.primary.busy }) : '';
+  return html`<div class="statusbox" data-tone="${s.tone}"><div>${postTag(s.tag, m.state)}<p class="status-line">${s.line}</p>${s.sub ? html`<p class="status-sub">${s.sub}</p>` : ''}${s.error ? html`<p class="status-sub pp-warn">${s.error}</p>` : ''}</div>${primary}</div>${ui.error ? html`<div class="errbox pp-perr" id="pp-perr">${icon('alert')}<p class="errbox-what">${ui.error}</p></div>` : ''}`;
+}
+
+// ---------- slide strip, big slide, tools ----------
+function strip(m, sel) {
+  const items = m.slides.map((s) => html`<li><button class="pp-pthumb" type="button" data-action="pslide" data-i="${s.index}"${attr('aria-current', s.index === sel ? 'true' : null)} aria-label="${s.label}">${s.image ? html`<img src="${s.image}" alt="" loading="lazy" decoding="async" width="216" height="270">` : html`<span class="pp-pnoimg"></span>`}<span class="pp-pn mono" aria-hidden="true">${s.n}</span></button></li>`);
+  const add = canAddSlide(m.slides);
+  const limit = fmt(T.slide.limits, { n: m.limits.count, max: m.limits.max, min: m.limits.min });
+  return html`<div class="pp-pleft"><ol class="pp-pstrip" aria-label="${T.detail.stripLabel}">${items}</ol><p class="small pp-muted">${limit}${add.ok ? '' : html` ${add.reason}`}</p></div>`;
+}
+
+function tools(m, s) {
+  if (!m.editable || m.busy) return '';
+  if (s.type !== 'shot') return html`<p class="small pp-muted pp-ptool-why">${s.reason}</p>`;
+  const off = s.canRemove ? null : s.reason;
+  return html`<div class="pp-ptools" role="group" aria-label="${fmt(T.detail.slideSaid, { i: s.n, n: m.slides.length })}">${button({ size: 'sm', label: T.slide.remove, icon: 'x', action: 'slide-remove', disabledReason: off })}</div>`;
+}
+
+function stage(m, s) {
+  const prev = s.index === 0;
+  const next = s.index === m.slides.length - 1;
+  const picture = s.image ? html`<img src="${s.image}" alt="" decoding="async" width="1080" height="1350">` : html`<p class="small pp-muted">${T.detail.noImage}</p>`;
+  const nav = html`<div class="pp-pnav"><button class="btn btn-icon" type="button" data-action="pprev" aria-label="${T.detail.prev}"${attr('aria-disabled', prev ? 'true' : null)}>${icon('chev-l')}</button><span class="mono" id="pp-pos">${fmt(T.detail.position, { i: s.n, n: m.slides.length })}</span><button class="btn btn-icon" type="button" data-action="pnext" aria-label="${T.detail.next}"${attr('aria-disabled', next ? 'true' : null)}>${icon('chev-r')}</button></div>`;
+  const dl = s.image ? html` · <a href="${s.image}" download="slide-${String(s.n).padStart(2, '0')}.jpg">${fmt(T.where.download, { n: s.n })}</a>` : '';
+  return html`<figure class="pp-pstage"><div class="pp-pbig" id="pp-big" role="img" aria-label="${s.label}">${picture}</div>${nav}<figcaption class="small pp-muted">${T.detail.drawnNote}${dl}</figcaption>${tools(m, s)}</figure>`;
+}
+
+// ---------- forms ----------
+function slideForm(m, s, ui) {
+  if (!m.editable || m.busy || !s.fields.length) return m.editable && !m.busy ? html`<p class="small pp-muted">${T.slide.noFields}</p>` : '';
+  const draft = ui.drafts?.[s.index] ?? {};
+  const valueOf = (f) => draft[f.key] ?? s.values[f.key];
+  const inputs = s.fields.map((f) => field({
+    id: `pf-${f.key}`, label: f.label, type: f.multiline ? 'textarea' : 'text', value: valueOf(f), max: f.max ?? undefined, counter: Boolean(f.max), lang: langOf(valueOf(f)),
+    attrs: { 'data-slide-field': f.key, ...(f.multiline ? { rows: f.list ? 4 : 3 } : {}) },
+  }));
+  const n = words(s.fields.map(valueOf).join(' '));
+  const kind = s.isCover ? T.slide.cover : s.isLast && s.type === 'cta' ? T.slide.last : s.type;
+  const hooks = s.isCover && m.hooks.length ? html`<div class="pp-hooks"><p class="small pp-muted">${T.slide.hooksNote}</p><ul>${m.hooks.map((h, i) => html`<li><span class="pp-hook-text" lang="hi-Latn">${h.replace(/\*/g, '')}</span><button class="btn btn-sm" type="button" data-action="hook" data-i="${i}">${T.slide.useHook}</button></li>`)}</ul></div>` : '';
+  return html`<fieldset class="pp-pform" id="pp-slideform"><legend class="h3">${fmt(T.slide.textTitle, { i: s.n })} <span class="small pp-muted">· ${kind}</span></legend>${inputs}<p class="hint"><span data-n="words">${n}</span> ${T.slide.words[n === 1 ? 'one' : 'other']} · ${T.slide.wordsTip}</p><p class="small pp-muted">${T.slide.starNote}</p><div class="pp-prow">${button({ size: 'sm', label: T.slide.save, action: 'slide-save' })}</div>${hooks}</fieldset>`;
+}
+
+function chips(tags, ui, editable) {
+  const items = tags.map((t) => html`<li><span lang="en">${t}</span>${editable ? html`<button class="btn btn-icon btn-sm" type="button" data-action="tag-remove" data-tag="${t}" aria-label="${fmt(T.caption.remove, { tag: t })}">${icon('x')}</button>` : ''}</li>`);
+  return html`<ul class="pp-tagchips" id="pp-tags" aria-labelledby="pp-tags-l">${items}</ul>${ui.tagError ? html`<p class="err" id="pp-tag-err">${icon('alert')}<span>${ui.tagError}</span></p>` : ''}`;
+}
+
+function captionForm(m, ui) {
+  const c = ui.caption ?? { text: m.caption.text, tags: m.caption.tags };
+  const k = m.caption.counts;
+  const sources = m.evidence.length ? html`<h3 class="h3">${T.check.sources}</h3><ul class="small pp-sources">${m.evidence.map((e) => html`<li>${e.url ? html`<a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a>` : e.title} · ${e.publisher}</li>`)}</ul>` : '';
+  const copy = button({ size: 'sm', variant: 'quiet', label: T.caption.copy, icon: 'copy', action: 'copy' });
+  if (!m.editable) return html`<section class="pp-pform"><h3 class="h3">${T.caption.title}</h3><p class="pp-capro">${c.text}</p><p class="small">${c.tags.join(' ')}</p><div class="pp-prow">${copy}</div>${sources}</section>`;
+  const hint = html`${fmtHtml(T.caption.counter, { n: html`<span data-n="cap">${k.chars}</span>`, max: LIMITS.captionMax.toLocaleString('en-US') })} · ${fmtHtml(T.caption.withTags, { n: html`<span data-n="ig">${k.withTags}</span>`, max: LIMITS.captionWithTagsMax.toLocaleString('en-US') })} · ${T.caption.noLinks}`;
+  const over = k.overInstagram ? html`<p class="err">${icon('alert')}<span>${fmt(T.caption.overInstagram, { max: LIMITS.captionWithTagsMax.toLocaleString('en-US') })}</span></p>` : '';
+  const addRow = c.tags.length < LIMITS.hashtagsMax
+    ? html`<div class="pp-prow"><label class="u-sr-only" for="pp-tag">${T.caption.addLabel}</label><input class="input" id="pp-tag" type="text" placeholder="${T.caption.addPlaceholder}" maxlength="41" autocomplete="off" lang="en">${button({ size: 'sm', label: T.caption.add, action: 'tag-add' })}</div>`
+    : html`<p class="hint">${fmt(T.caption.atMax, { max: LIMITS.hashtagsMax })}</p>`;
+  return html`<fieldset class="pp-pform" id="pp-capform"><legend class="h3">${T.caption.title}</legend>${field({ id: 'pp-cap', label: T.caption.label, type: 'textarea', value: c.text, max: LIMITS.captionMax, hint, lang: langOf(c.text), attrs: { rows: 5, 'data-caption': '' } })}${over}<div class="field-box"><p class="field-label" id="pp-tags-l">${T.caption.tags} <span class="small pp-muted">· <span data-n="tags">${c.tags.length}</span> ${fmt(T.caption.tagsCount, { max: LIMITS.hashtagsMax })}</span></p>${chips(c.tags, ui, true)}${addRow}</div><div class="pp-prow">${button({ size: 'sm', label: T.caption.save, action: 'caption-save' })}${copy}</div>${sources}</fieldset>`;
+}
+
+function valueChecks(m, ui) {
+  if (!m.value) return '';
+  const items = m.value.items.map((i) => html`<li class="${i.ok ? 'pp-ok' : 'pp-bad'}">${icon(i.ok ? 'check' : 'alert')}<span>${i.label}${i.critical && !i.ok ? html` <span class="small pp-muted">(${T.check.mustPass})</span>` : ''}${i.fix ? html`<span class="small"> ${i.fix}</span>` : ''}</span></li>`);
+  const shrunk = m.issues.length ? html`<li class="pp-bad">${icon('alert')}<span>${fmt(T.check.shrunk, { list: m.issues.join(' · ') })}</span></li>` : '';
+  return section(ui, 'checks', fmt(T.check.title, { passed: m.value.passed, total: m.value.total }), html`<ul class="pp-pchecks">${items}${shrunk}</ul>`);
+}
+
+function look(m, ui) {
+  if (!m.editable) return '';
+  const options = m.templates.map((t) => optionCard({ type: 'radio', name: 'ptpl', value: t.id, title: t.name, sub: t.disabled ? t.reason : t.help, checked: t.checked, disabled: t.disabled }));
+  return section(ui, 'look', fmt(T.look.title, { name: m.templateName }), html`<p class="small pp-muted">${T.look.note}</p><div class="pp-tpls" role="radiogroup" aria-label="${T.look.label}">${options}</div><div class="pp-prow">${button({ size: 'sm', label: T.look.apply, icon: 'refresh', action: 'look-apply' })}</div>`);
+}
+
+function markForm(platform, name) {
+  return html`<div class="pp-markbox"><p class="small">${T.where.markTitle}</p>${field({ id: `pm-url-${platform}`, label: T.where.markUrl, type: 'url', attrs: { 'data-mark-url': platform } })}<button class="btn btn-sm" type="button" data-action="mark-posted" data-platform="${platform}">${fmt(T.where.mark, { name })}</button></div>`;
+}
+
+function destination(m, platform, name) {
+  const w = m.where[platform];
+  const missing = (w.missing ?? []).length ? html`<details class="small"><summary>${T.where.missingTitle}</summary><ul>${w.missing.map((x) => html`<li>${x}</li>`)}</ul></details>` : '';
+  let body;
+  if (w.posted) body = html`<p class="small">${fmt(T.where.postedAt, { name })}${w.url ? html` · <a href="${w.url}" target="_blank" rel="noopener noreferrer">${T.where.openPost}</a>` : ''}</p>`;
+  else if (platform === 'facebook' && m.state === 'approved' && w.ready) {
+    body = html`${w.halfSent ? html`<p class="small pp-warn">${T.where.facebookAgain}</p>` : ''}<div class="pp-prow">${button({ size: 'sm', label: w.page ? fmt(T.where.publishFacebookPage, { page: w.page }) : T.where.publishFacebook, action: 'publish-facebook', busy: m.busy })}</div>`;
+  } else if (platform === 'youtube') body = html`<p class="small">${T.where.youtubeHow}</p>`;
+  else body = missing;
+  return html`<li class="pp-pdest"><p class="pp-pdest-name"><strong>${name}</strong> <span class="small">${destLine(m, platform)}</span></p>${body}${!w.posted && MARKABLE.has(m.state) ? markForm(platform, name) : ''}</li>`;
+}
+
+function destLine(m, platform) {
+  if (platform === 'instagram') return fmt(T.where.instagram, { pictures: m.where.pictures });
+  return platform === 'facebook' ? T.where.facebook : T.where.youtube;
+}
+
+function where(m, ui) {
+  const list = PLATFORMS.map(([p, name]) => destination(m, p, name));
+  const reject = m.editable ? html`<div class="pp-prow">${button({ size: 'sm', variant: 'quiet', label: T.actions.reject, action: 'reject', disabledReason: m.busy ? T.actions.busy : null })}</div>` : '';
+  return section(ui, 'where', T.where.title, html`<ul class="pp-pwhere">${list}</ul><p class="small pp-muted">${icon('clock')} ${T.where.schedule}</p>${reject}`);
+}
+
+// ---------- the page ----------
+function making(m) {
+  return html`<div class="pp-pempty"><div class="pp-ghostcar" aria-hidden="true"><span class="pp-slide pp-g3"></span><span class="pp-slide pp-g2"></span><span class="pp-slide pp-g1"></span></div><p>${T.detail.made}</p></div>`;
+}
+
+/** The post page. `ui` = { selected, open (laptop: true), sections: { look|checks|where: bool }, drafts, caption: { text, tags }, tagError, error }. */
+export function detailHtml(m, ui = {}) {
+  const sel = Math.min(Math.max(0, ui.selected ?? 0), Math.max(0, m.slides.length - 1));
+  const s = m.slides[sel];
+  const eyebrow = m.slides.length
+    ? fmt(T.detail.eyebrowSlides, { kind: m.kindLabel, template: m.templateName, slides: plural(m.slides.length, T.list.slides) })
+    : fmt(T.detail.eyebrow, { kind: m.kindLabel, template: m.templateName });
+  const head = html`<a class="btn btn-quiet pp-back" href="#/posts">${icon('chev-l')}${T.back}</a><header class="page-head"><p class="strip mono">${eyebrow}</p><h1 class="title" tabindex="-1"${attr('lang', safeLang(m.lang))}>${m.title}</h1></header>${statusBox(m, ui)}`;
+  if (!s) return html`<div class="pp-pdetail">${head}${making(m)}</div>`;
+  return html`<div class="pp-pdetail">${head}<div class="pp-pgrid3">${strip(m, sel)}${stage(m, s)}<div class="pp-ppanel">${slideForm(m, s, ui)}${m.caption.text ? captionForm(m, ui) : ''}${valueChecks(m, ui)}${look(m, ui)}${where(m, ui)}</div></div></div>`;
+}
+
+export function errorHtml(what) {
+  return html`<a class="btn btn-quiet pp-back" href="#/posts">${icon('chev-l')}${T.back}</a><div class="errbox">${icon('alert')}<p class="errbox-what">${what}</p><div class="errbox-act">${button({ label: T.detail.retry, icon: 'refresh', action: 'retry' })}</div></div>`;
+}
