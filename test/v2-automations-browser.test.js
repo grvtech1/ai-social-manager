@@ -255,6 +255,23 @@ test('phone 390: only the fold with a failure is open; every fold summary says w
   assert.ok(await evalJs('document.getElementById("au-sw-comments").getBoundingClientRect().height') >= LIMIT.target);
 });
 
+// Round 2 of the preview: at 390 the fold arrow of "Sign-ins, backup and publishing" sat alone on a line above its text, and the help under each pause switch ended in "..." (a one-line clamp),
+// although that line is the only explanation of what the switch does.
+test('phone 390: every fold arrow shares its line with the name of the fold, and the help under a pause switch is shown whole (no ellipsis)', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  const folds = JSON.parse(await evalJs('JSON.stringify([...document.querySelectorAll(".au-gsum")].map((s) => { const name = s.querySelector(".au-gname"); const r = document.createRange(); r.selectNodeContents(name); const first = r.getClientRects()[0]; const box = s.getBoundingClientRect(); return { name: name.textContent.trim(), fromTop: Math.round(first.top - box.top), height: Math.round(box.height) }; }))'));
+  assert.equal(folds.length, 4);
+  for (const f of folds) assert.ok(f.fromTop <= 22, `"${f.name}": its text starts ${f.fromTop} px below the top of the summary (the arrow is alone on the first line); the summary is ${f.height} px tall`);
+  const helps = JSON.parse(await evalJs('JSON.stringify([...document.querySelectorAll(".au-pitem .au-what")].map((w) => ({ text: w.textContent.trim().slice(0, 30), clamp: getComputedStyle(w).webkitLineClamp, cut: w.scrollHeight > w.clientHeight + 1 })))'));
+  assert.equal(helps.length, 4);
+  for (const h of helps) {
+    assert.equal(h.clamp, 'none', `"${h.text}" has no line clamp`);
+    assert.equal(h.cut, false, `"${h.text}" is shown whole`);
+  }
+  assert.equal(await evalJs('[...document.querySelectorAll(".au-pitem .au-what")].every((w) => w.getClientRects().length > 0)'), true);
+});
+
 test('phone 390: a fold he opened stays open after a switch is changed and the page is drawn again', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ width: 390 });

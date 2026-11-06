@@ -24,9 +24,10 @@
 [data-kind="v2"] .au-gsum:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
 [data-kind="v2"] .au-group[open] > .au-gsum { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 [data-kind="v2"] .au-group[open] > .au-wrap { border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
-[data-kind="v2"] .au-gline { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--pp-space-0-5) var(--pp-space-3); vertical-align: middle; }
+/* inline, not inline-flex: an inline-flex box that does not fit beside the fold arrow (a long name) jumps to the next line and leaves the arrow alone; inline text keeps the arrow on the first line */
+[data-kind="v2"] .au-gline { display: inline; }
 [data-kind="v2"] .au-gname { font-weight: 700; }
-[data-kind="v2"] .au-gcount { color: var(--pp-text-2); font-size: .875rem; }
+[data-kind="v2"] .au-gcount { margin-inline-start: var(--pp-space-3); color: var(--pp-text-2); font-size: .875rem; }
 [data-kind="v2"] .au-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .875rem; line-height: 1.25rem; }
 [data-kind="v2"] .au-table th, [data-kind="v2"] .au-table td { padding: var(--pp-space-3) var(--pp-space-3); text-align: left; vertical-align: top; border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
 [data-kind="v2"] .au-table thead th { border-top: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; line-height: 1rem; font-weight: 400; }
@@ -62,7 +63,8 @@
   [data-kind="v2"] .au-table tbody tr:first-child { border-top: 0; }
   [data-kind="v2"] .au-table th, [data-kind="v2"] .au-table td { display: block; padding: 0; border: 0; min-width: 0; }
   [data-kind="v2"] .au-table tbody th { grid-column: 1; grid-row: 1; max-width: none; }
-  [data-kind="v2"] .au-table tbody th .au-what, [data-kind="v2"] .au-pitem .au-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+  /* the one-line clamp is for the sentence under a routine's name; the help under a pause switch is the only explanation of what the switch does, so it wraps in full */
+  [data-kind="v2"] .au-table tbody th .au-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
   [data-kind="v2"] .au-table td[data-l]::before { content: attr(data-l) ": "; color: var(--pp-text-muted); font-size: .75rem; }
   [data-kind="v2"] .au-table td[data-l="On"] { grid-column: 2; grid-row: 1; }
   [data-kind="v2"] .au-table td[data-l="On"]::before { content: none; }
