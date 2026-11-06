@@ -8,12 +8,12 @@ import path from 'node:path';
 import { NAV } from '../public/v2/core/routes.js';
 import { STRINGS as S } from '../public/v2/strings/en.js';
 import { esc, fill, railNav, countView } from '../public/v2/ui/shell/rail.js';
-import { bottomNav, moreSheetHtml } from '../public/v2/ui/shell/bottom-nav.js';
+import { bottomNav } from '../public/v2/ui/shell/bottom-nav.js';
 import { systemState, systemPill, backupLine, SYSTEM_HREF } from '../public/v2/ui/shell/system-pill.js';
 import { pageBarHtml, topbarActionsHtml } from '../public/v2/ui/shell/page-bar.js';
-import { commandItems, filterItems, resultsText, tabWrapTarget } from '../public/v2/ui/pp-command.js';
-import { KEYS, navShortcut } from '../public/v2/core/keys.js';
-import { keysSheetHtml } from '../public/v2/ui/keys-sheet.js';
+import { commandItems, filterItems, resultsText, tabWrapTarget, shouldLeave, listHtml, videoItems } from '../public/v2/ui/pp-command.js';
+import { KEYS, BOUND_KEYS } from '../public/v2/core/keys.js';
+import { keysSheetHtml, keysSheetBox } from '../public/v2/ui/keys-sheet.js';
 
 const V2 = path.resolve(import.meta.dirname, '..', 'public', 'v2');
 const count = (s, re) => (s.match(re) ?? []).length;
@@ -53,14 +53,13 @@ test('railNav: one link per tab of NAV in order, then More; classes and hooks of
   assert.ok(html.lastIndexOf('nav-more') > html.lastIndexOf('data-nav="automations"'), 'More is last');
 });
 
-test('railNav: aria-current on the current tab; a page inside More marks More too; shortcuts named', () => {
+test('railNav: aria-current on the current tab; a page inside More marks More too; no aria-keyshortcuts on the tabs', () => {
   const v = railNav({ route: 'videos' });
   assert.equal(count(v, /aria-current="page"/g), 1);
   assert.match(v, /data-nav="videos"[^>]*aria-current="page"|aria-current="page"[^>]*data-nav="videos"/);
   const stats = railNav({ route: 'stats' });
   assert.equal(count(stats, /aria-current="page"/g), 2, 'the Stats tab and the More button');
-  assert.match(railNav({}), /data-nav="today"[^>]*aria-keyshortcuts="G T"/);
-  assert.equal(count(railNav({}), /data-nav="calendar"[^>]*aria-keyshortcuts/g), 0);
+  assert.equal(count(railNav({}), /aria-keyshortcuts/g), 0, 'ARIA reads "G T" as G or T: the G-then-letter keys are documented in the keys sheet, not on the tabs');
 });
 
 test('railNav: every badge is in the markup (hidden until a count arrives) with words, on the four badge tabs only', () => {
@@ -85,20 +84,6 @@ test('bottomNav: four bar items then More, F2 hooks kept, badges, current page',
   assert.equal(count(html, /aria-current="page"/g), 1);
   assert.match(html, /aria-label="4 comments are waiting">4</);
   assert.equal(count(bottomNav({ route: 'posts' }), /aria-current="page"/g), 1, 'a page in More marks the More button');
-});
-
-test('moreSheetHtml: every page behind More, the current page marked, theme, keyboard help, backup line', () => {
-  const more = NAV.filter((n) => n.phone === 'more');
-  const html = moreSheetHtml({ route: 'settings', backup: 'Backup OK at 02:31' });
-  assert.deepEqual([...html.matchAll(/<a href="([^"]+)"/g)].map((m) => m[1]), more.map((n) => n.hash));
-  assert.equal(count(html, /aria-current="page"/g), 1);
-  assert.match(html, /<a href="#\/settings" aria-current="page">/);
-  assert.match(html, /data-more-sheet/);
-  assert.match(html, /class="btn btn-quiet more-theme" type="button" data-shell="theme"/);
-  assert.match(html, /<button class="btn btn-quiet" type="button" data-action="keys" aria-keyshortcuts="\?">.*Keyboard help/s);
-  assert.match(html, /<p class="pp-more-note" data-backup>Backup OK at 02:31<\/p>/);
-  assert.equal(count(moreSheetHtml({ route: 'today' }), /data-backup/g), 0, 'no backup text, no line');
-  assert.match(moreSheetHtml({ route: 'x', backup: '<img>' }), /&lt;img&gt;/, 'the backup text is escaped');
 });
 
 // ── system pill and backup line ─────────────────────────────────────────────
@@ -143,7 +128,8 @@ test('pageBarHtml: DOM order is the visual order: pill, search, New video, keys,
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'increasing = the order they are drawn');
   assert.match(html, /<button class="searchbtn" type="button" data-action="cmd" aria-keyshortcuts="Control\+K" aria-label="Search or do anything">/);
   assert.match(html, /<kbd>Ctrl K<\/kbd>/);
-  assert.match(html, /<button class="btn" type="button" data-action="newvideo" aria-keyshortcuts="N">.*<span class="nv-lbl">New video<\/span>/s);
+  assert.match(html, /<button class="btn" type="button" data-action="newvideo" aria-keyshortcuts="N" aria-label="New video">.*<span class="nv-lbl">New video<\/span>/s);
+  assert.doesNotMatch(html, /aria-keyshortcuts="G /, "no G-sequence in aria-keyshortcuts");
   assert.match(html, /<button class="btn btn-icon nv" type="button" data-action="keys" aria-keyshortcuts="\?" aria-label="Keyboard shortcuts">/);
   assert.match(html, /<button class="btn btn-icon nv" type="button" data-action="theme" aria-label="Change theme">/);
   assert.match(html, /<a class="btn btn-icon gear" href="#\/settings" data-nav="settings" aria-label="Settings">/);
@@ -192,6 +178,56 @@ test('filterItems: empty query keeps all; case-insensitive; trims; no match is [
   assert.equal(JSON.stringify(items.map((i) => i.id)), before);
 });
 
+test('commandItems: a Do item turns single-key shortcuts off or on, by the state it is given', () => {
+  const off = commandItems({ singleKeysOn: true }).find((i) => i.action === 'toggleSingleKeys');
+  assert.equal(off.label, 'Turn single-key shortcuts off');
+  assert.equal(off.group, 'do');
+  assert.equal(commandItems({ singleKeysOn: false }).find((i) => i.action === 'toggleSingleKeys').label, 'Turn single-key shortcuts on');
+  assert.equal(commandItems({}).find((i) => i.action === 'toggleSingleKeys').label, 'Turn single-key shortcuts off', 'on by default');
+});
+
+test('shouldLeave: only a command that changes the page leaves focus to the router', () => {
+  assert.equal(shouldLeave({ hash: '#/videos' }, '#/today'), true);
+  assert.equal(shouldLeave({ hash: '#/today' }, '#/today'), false, 'same page: focus goes back to the opener');
+  assert.equal(shouldLeave({ action: 'toggleSingleKeys' }, '#/today'), false);
+  assert.equal(shouldLeave({ run() {} }, '#/today'), false);
+  assert.equal(shouldLeave(undefined, '#/today'), false);
+});
+
+test('listHtml: one labelled group per heading, options inside the group, no presentation rows, the active option marked', () => {
+  const entries = [
+    { group: 'do', label: 'New video' }, { group: 'go', label: 'Today' }, { group: 'go', label: 'Videos' },
+  ];
+  const html = listHtml(entries, 1);
+  assert.equal(count(html, /role="group" aria-labelledby="pp-cmd-g-(do|go)"/g), 2);
+  assert.match(html, /<div class="pp-cmd-group" id="pp-cmd-g-go">Go to<\/div>/);
+  assert.equal(count(html, /role="option"/g), 3);
+  assert.match(html, /id="pp-cmd-o-1"[^>]*aria-selected="true">Today/);
+  assert.equal(count(html, /aria-selected="true"/g), 1);
+  assert.doesNotMatch(html, /role="presentation"/);
+  assert.match(listHtml([], 0), /No results/);
+});
+
+test('listHtml: a video title or id from the server cannot break out of the markup', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const html = listHtml([{ group: 'videos', label: evil, hash: '#/videos/1' }, { group: 'videos', label: '"><script>alert(2)</script>', hash: '#/videos/2' }], 0);
+  assert.doesNotMatch(html, /<img/i);
+  assert.doesNotMatch(html, /<script/i);
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.equal(count(html, /role="option"/g), 2, 'still exactly the two options');
+  assert.doesNotMatch(html, /onerror=alert(1)>/, 'the attribute text is inert escaped text');
+});
+
+test('videoItems: matches the title, at most 5, and a video id with quotes or slashes is URL-encoded in its link', () => {
+  const videos = [{ id: '"x"/<y>', title: 'Alpha video' }, ...Array.from({ length: 8 }, (_, i) => ({ id: String(i), title: `Beta ${i}` })), { id: 'n', title: null }];
+  const found = videoItems(videos, ' ALPHA ');
+  assert.equal(found.length, 1);
+  assert.equal(found[0].hash, '#/videos/%22x%22%2F%3Cy%3E');
+  assert.equal(found[0].group, 'videos');
+  assert.equal(videoItems(videos, 'beta').length, 5, 'at most five');
+  assert.deepEqual(videoItems(videos, ''), [], 'nothing until something is typed');
+});
+
 test('resultsText: one, many and none, in words', () => {
   assert.equal(resultsText(1), '1 result');
   assert.equal(resultsText(7), '7 results');
@@ -222,24 +258,36 @@ test('KEYS: unique ids, every row has words, every Go-to key leads to a NAV page
     assert.ok(Array.isArray(r.keys) && r.keys.every((alt) => Array.isArray(alt) && alt.length > 0));
   }
   assert.ok(Object.isFrozen(KEYS));
-  for (const key of ['today', 'videos', 'ideas', 'inbox', 'stats']) {
-    assert.ok(navShortcut(key), `${key} has a shortcut`);
-    assert.ok(NAV.some((n) => n.key === key && n.hash === `#/${key}`));
-  }
-  assert.equal(navShortcut('today'), 'G T');
-  assert.equal(navShortcut('ideas'), 'G D');
-  assert.equal(navShortcut('calendar'), null);
+  for (const id of ['goToday', 'goVideos', 'goIdeas', 'goInbox', 'goStats']) assert.ok(KEYS.some((r) => r.id === id && r.seq), id);
 });
 
 test('keysSheetHtml: a real table, every row once, keys in <kbd>, sequences say "then"', () => {
   const html = keysSheetHtml();
   assert.match(html, /<table class="pp-keys-table">/);
   assert.match(html, /<caption class="u-sr-only">Keyboard shortcuts<\/caption>/);
-  assert.equal(count(html, /<tr>/g), KEYS.length + 1, 'a header row and one row each');
-  for (const r of KEYS) assert.ok(html.includes(esc(S.keys.rows[r.id])), r.id);
+  assert.equal(count(html, /<tr>/g), BOUND_KEYS.length + 1, 'a header row and one row for each key that does something today');
+  for (const r of BOUND_KEYS) assert.ok(html.includes(esc(S.keys.rows[r.id])), r.id);
+  for (const r of KEYS.filter((k) => !k.bound)) assert.ok(!html.includes(esc(S.keys.rows[r.id])), `${r.id} is not in the sheet until its owner binds it`);
   assert.match(html, /<kbd>G<\/kbd> then <kbd>T<\/kbd>/);
   assert.match(html, /<kbd>Ctrl<\/kbd>\+<kbd>K<\/kbd> or <kbd>\/<\/kbd>/);
   assert.doesNotMatch(html, /style=/);
+});
+
+test('KEYS: the rows that do nothing yet are flagged unbound (lists, Inbox and Ideas queue); the global keys, tabs and Esc are bound', () => {
+  const unbound = KEYS.filter((r) => !r.bound).map((r) => r.id);
+  assert.deepEqual(unbound, ['next', 'previous', 'keep', 'later', 'drop', 'edit', 'undo']);
+  for (const id of ['search', 'goToday', 'goVideos', 'goIdeas', 'goInbox', 'goStats', 'newVideo', 'keys', 'tabs', 'close']) assert.equal(KEYS.find((r) => r.id === id).bound, true, id);
+  assert.deepEqual(BOUND_KEYS.map((r) => r.id), KEYS.filter((r) => r.bound).map((r) => r.id));
+  assert.ok(Object.isFrozen(BOUND_KEYS));
+});
+
+test('keysSheetBox: the scrolling table is a labelled, focusable region; the switch is inside the sheet; a status line for changes', () => {
+  const html = keysSheetBox();
+  assert.match(html, /<div class="pp-keys-scroll" tabindex="0" role="region" aria-labelledby="pp-keys-title">/);
+  assert.match(html, /<h2 id="pp-keys-title">Keyboard shortcuts<\/h2>/);
+  assert.match(html, /<label[^>]*><input type="checkbox" data-single-keys>[^<]*Single-key shortcuts/);
+  assert.equal(count(html, /role="status"/g), 1, 'one status element in the sheet');
+  assert.ok(html.includes(keysSheetHtml()));
 });
 
 // ── static rules for these files ────────────────────────────────────────────

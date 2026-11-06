@@ -2,13 +2,29 @@
 // Pure string builders (no DOM at load, so node --test can run them). F2's hooks are kept: data-nav, data-shell="more", the
 // t-cal / t-x width classes. The tab bar has one arrangement; CSS decides which tabs show at which width (looks/reelpop.css).
 import { NAV } from '../../core/routes.js';
-import { navShortcut } from '../../core/keys.js';
 import { STRINGS as S } from '../../strings/en.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 /** Fills {name} holes; a name that is not given stays as it is. */
 export const fill = (text, vars) => String(text).replace(/\{(\w+)\}/g, (hole, k) => (k in vars ? String(vars[k]) : hole));
+const SAY_GAP_MS = 50;
+
+/**
+ * A status line that is spoken again even when the words are the same: emptied at once, written after a short gap. For a line INSIDE an
+ * open modal sheet (the page's own live regions are inert while a modal is open). `timers` is { setTimeout, clearTimeout }.
+ */
+export function createSayer(el, timers = globalThis) {
+  let pending = null;
+  const cancel = () => { if (pending !== null) { timers.clearTimeout(pending); pending = null; } };
+  const say = (text) => {
+    cancel();
+    el.textContent = '';
+    pending = timers.setTimeout(() => { pending = null; el.textContent = text; }, SAY_GAP_MS);
+  };
+  return { say, cancel };
+}
+
 export const icon = (name) => `<svg class="i" width="24" height="24" aria-hidden="true" focusable="false"><use href="#i-${esc(name)}"/></svg>`;
 
 // Which nav item carries which badge (plan 2.1: Ideas has none) and the badge colour: red = problems, yellow = needs you.
@@ -46,8 +62,7 @@ const current = (on) => (on ? ' aria-current="page"' : '');
 export function railNav({ route = '', counts = {} } = {}) {
   const tab = (n) => {
     const cls = n.tab ? ` class="${esc(n.tab)}"` : '';
-    const keys = navShortcut(n.key);
-    return `<a${cls} href="${esc(n.hash)}" data-nav="${esc(n.key)}"${keys ? ` aria-keyshortcuts="${keys}"` : ''}${current(n.key === route)}>${icon(n.icon)}<span class="lbl">${esc(S.nav[n.key])}</span>${badgeFor(n.key, counts)}</a>`;
+    return `<a${cls} href="${esc(n.hash)}" data-nav="${esc(n.key)}"${current(n.key === route)}>${icon(n.icon)}<span class="lbl">${esc(S.nav[n.key])}</span>${badgeFor(n.key, counts)}</a>`;
   };
   const more = `<button class="nav-more" type="button" data-shell="more" data-nav="more" aria-haspopup="dialog"${current(inMore(route))}>${icon('more')}<span class="lbl">${esc(S.nav.more)}</span></button>`;
   return NAV.filter((n) => n.tab !== null).map(tab).join('') + more;
