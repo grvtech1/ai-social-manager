@@ -3,22 +3,26 @@
 // Section contract: render(host, rest, params, ctx) -> { destroy }. ctx: { edits, laptop, api, say, refresh }.
 import { html, mount } from '../../core/dom.js';
 import { button } from '../../ui/button.js';
+import { confirmDialog } from '../../ui/confirm-dialog.js';
 import { segmented } from '../../ui/segmented.js';
 import { STRINGS } from '../../strings/en.js';
-import { appendCards, mountForm } from './settings-b.form.js';
+import { appendCards, mountForm, setBusy, showCardError } from './settings-b.form.js';
 import { FIELDS, TAB_ORDER } from './settings-b.fields.js';
 
 const T = STRINGS.settingsB;
+const P = T.photoCard;
+const BUSY = Object.freeze({ buttons: ['pps-photo-save', 'pps-photo-remove'], inputs: ['pps-photo-file', 'pps-photo-consent'] });
 const THEMES = Object.freeze(['auto', 'light', 'dark']);
 const soft = (promise) => promise.catch(() => null);
 
-function photoCard(current) {
+/** `hasId`: a photo is set in the settings (even when its file is missing), so there is something to remove. */
+export function photoCard(current, hasId = Boolean(current)) {
   const shown = current ? html`<div class="pps-photo"><img src="${current.url}" alt="${T.photoCard.alt}" width="160"></div>` : html`<p class="hint">${T.photoCard.none}</p>`;
   return html`<section class="pps-card" aria-labelledby="pps-photo-h"><h3 class="pps-card-h" id="pps-photo-h">${T.photoCard.title}</h3><p class="hint">${T.photoCard.body}</p>${shown}
 <div class="field-box"><label class="field-label" for="pps-photo-file">${T.photoCard.file}</label><input class="input" type="file" id="pps-photo-file" accept=".png,.jpg,.jpeg"></div>
 <label class="pps-check"><input type="checkbox" id="pps-photo-consent"><span>${T.photoCard.consent}</span></label>
 <p class="err pps-err" id="pps-photo-err" hidden></p>
-<div class="pps-row">${button({ label: T.photoCard.save, action: 'photo-save', id: 'pps-photo-save' })}</div><p class="hint">${T.photoCard.immediate}</p></section>`;
+<div class="pps-row">${button({ label: T.photoCard.save, action: 'photo-save', id: 'pps-photo-save' })}${hasId ? button({ label: T.photoCard.remove, variant: 'quiet', action: 'photo-remove', id: 'pps-photo-remove' }) : ''}</div><p class="hint">${T.photoCard.immediate}</p></section>`;
 }
 
 function rigCard(status) {
@@ -38,14 +42,16 @@ export function presenterCards(panel, ctx) {
   const root = appendCards(panel, html`<div id="pps-photo-slot"></div><div id="pps-rig-slot"></div>`, { paint: ctx.paint });
   let alive = true; // answers arrive later and the page may not be attached yet, so "connected" is not the test
   const $ = (id) => root.querySelector(`#${id}`);
-  const err = (text) => { const e = $('pps-photo-err'); if (!e) return; e.textContent = text; e.hidden = !text; if (text) ctx.say('assertive', text); };
+  let busy = false;
+  const err = (text, controlId = null) => { showCardError(root, 'pps-photo-err', text, controlId); if (text) ctx.say('assertive', text); };
+  const busyOn = (on) => { busy = on; setBusy(root, BUSY, on); };
 
   async function drawPhoto() {
     const assets = (await soft(ctx.api('GET', '/api/assets'))) ?? [];
     const id = ctx.edits.baselineValue('presenter.photoAssetId');
     const current = assets.filter((a) => a.kind === 'presenter_photo').find((a) => a.id === id) ?? null;
     if (!alive) return;
-    paint($('pps-photo-slot'), photoCard(current));
+    paint($('pps-photo-slot'), photoCard(current, Boolean(id)));
     $('pps-photo-slot').querySelector('.pps-photo img')?.addEventListener('error', () => paint($('pps-photo-slot').querySelector('.pps-photo'), html`<p class="hint">${T.photoCard.missing}</p>`));
     if (!ctx.laptop) root.querySelectorAll('input, button').forEach((el) => { el.disabled = true; });
   }
@@ -53,20 +59,44 @@ export function presenterCards(panel, ctx) {
   soft(ctx.api('GET', '/api/presenter/animated/status')).then((status) => { if (alive) paint($('pps-rig-slot'), rigCard(status)); });
 
   async function savePhoto() {
+    if (busy) return;
     const file = $('pps-photo-file').files?.[0];
-    if (!file) return err(T.photoCard.needFile);
-    if (!$('pps-photo-consent').checked) return err(T.photoCard.needConsent);
+    if (!file) return err(P.needFile, 'pps-photo-file');
+    if (!$('pps-photo-consent').checked) return err(P.needConsent, 'pps-photo-consent');
     err('');
+    busyOn(true);
+    let uploaded = false;
     try {
       const q = new URLSearchParams({ kind: 'presenter_photo', usage_rights: 'owned', voice_consent: '1', filename: file.name });
       const asset = await ctx.api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'image/jpeg' } });
+      uploaded = true;
       await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: asset.id } });
-      ctx.say('polite', T.photoCard.saved);
+      ctx.say('polite', P.saved);
       await ctx.refresh();
+      busyOn(false); // the card is drawn again below, so free it before
       await drawPhoto();
-    } catch (e) { err(e?.message ?? T.photoCard.needFile); }
+    } catch { err(uploaded ? P.notInUse : P.failed); } finally { busyOn(false); }
   }
-  const onClick = (ev) => { if (ctx.laptop && ev.target.closest?.('button[data-action="photo-save"]')) savePhoto(); };
+
+  async function removePhoto(btn) {
+    if (busy) return;
+    busy = true; // while the question is open, a second click must not open another
+    const yes = await (ctx.confirm ?? confirmDialog)({ title: P.removeTitle, body: P.removeBody, confirmLabel: P.removeConfirm, cancelLabel: P.removeCancel, danger: true, opener: btn });
+    if (!yes) { busy = false; return; }
+    busyOn(true);
+    try {
+      await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: '' } });
+      ctx.say('polite', P.removed);
+      await ctx.refresh();
+      busyOn(false);
+      await drawPhoto();
+    } catch { err(P.removeFailed); } finally { busyOn(false); }
+  }
+  const onClick = (ev) => {
+    const btn = ctx.laptop ? ev.target.closest?.('button[data-action]') : null;
+    if (btn?.dataset.action === 'photo-save') savePhoto();
+    else if (btn?.dataset.action === 'photo-remove') removePhoto(btn);
+  };
   root.addEventListener('click', onClick);
   return () => { alive = false; root.removeEventListener('click', onClick); };
 }

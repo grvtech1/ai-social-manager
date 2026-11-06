@@ -352,13 +352,14 @@ function addEl(doc, parent, tag, id, props = {}) {
 const flush = async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r)); };
 const click = (el) => el.dispatchEvent(Object.assign(new FakeEvent('click'), { target: el }));
 
-function cardRig({ laptop = true, routes = {} } = {}) {
+function cardRig({ laptop = true, routes = {}, answer = true } = {}) {
   const doc = createDocument();
   const panel = doc.createElement('div');
   doc.body.append(panel);
   const calls = [];
   const said = [];
   const painted = [];
+  const asked = [];
   let refreshed = 0;
   const edits = L.createEditStore({ settings: { presenter: { photoAssetId: 'a1' } }, memory: {} });
   const api = async (method, path, body, opts) => {
@@ -374,12 +375,14 @@ function cardRig({ laptop = true, routes = {} } = {}) {
       addEl(doc, el, 'input', 'pps-photo-file');
       addEl(doc, el, 'input', 'pps-photo-consent', { checked: false });
       addEl(doc, el, 'p', 'pps-photo-err', { hidden: true });
-      const b = addEl(doc, el, 'button');
+      const b = addEl(doc, el, 'button', 'pps-photo-save');
       b.setAttribute('data-action', 'photo-save');
+      if (String(markup).includes('data-action="photo-remove"')) addEl(doc, el, 'button', 'pps-photo-remove').setAttribute('data-action', 'photo-remove');
     }
   };
-  const ctx = Object.freeze({ edits, laptop, api, say: (k, t) => said.push([k, t]), refresh: async () => { refreshed += 1; }, paint });
-  return { doc, panel, calls, said, painted, ctx, refreshed: () => refreshed };
+  const confirm = async (opts) => { asked.push(opts); return answer; };
+  const ctx = Object.freeze({ edits, laptop, api, say: (k, t) => said.push([k, t]), refresh: async () => { refreshed += 1; }, paint, confirm });
+  return { doc, panel, calls, said, painted, asked, ctx, refreshed: () => refreshed };
 }
 
 function voiceDom(r) {
@@ -462,8 +465,24 @@ test('voice cards: a good clip is uploaded raw with its consent and words, then 
   stop();
 });
 
-test('voice cards: removing the clip is a DELETE, then the page re-reads', async () => {
+test('voice cards: removing the clip asks first in a danger dialog that names what is lost; only a yes sends the DELETE, then the page re-reads', async () => {
   const routes = { ...VOICE_ROUTES(), 'DELETE /api/settings/voice-ref': {} };
+  const no = cardRig({ routes, answer: false });
+  const stopNo = VoiceView.voiceCards(no.panel, no.ctx);
+  const dn = voiceDom(no);
+  await flush();
+  click(dn['pps-ref-clear']);
+  await flush();
+  assert.equal(no.asked.length, 1);
+  assert.equal(no.asked[0].danger, true);
+  assert.equal(no.asked[0].title, 'Remove your voice clip?');
+  assert.match(no.asked[0].body, /The clip is deleted from this PC\. Videos that use your cloned voice cannot be made until you upload a new clip\./);
+  assert.equal(no.asked[0].confirmLabel, 'Remove the clip');
+  assert.equal(no.asked[0].cancelLabel, 'Keep the clip');
+  assert.equal(no.asked[0].opener, dn['pps-ref-clear'], 'focus returns to the button that asked');
+  assert.ok(!no.calls.some((c) => c.method === 'DELETE'), 'Cancel deletes nothing');
+  assert.equal(no.refreshed(), 0);
+  stopNo();
   const r = cardRig({ routes });
   const stop = VoiceView.voiceCards(r.panel, r.ctx);
   const d = voiceDom(r);
@@ -472,6 +491,111 @@ test('voice cards: removing the clip is a DELETE, then the page re-reads', async
   await flush();
   assert.ok(r.calls.some((c) => c.method === 'DELETE'));
   assert.equal(r.refreshed(), 1);
+  assert.deepEqual(r.said.at(-1), ['polite', 'Reference clip removed.']);
+  stop();
+});
+
+test('voice cards: a failed removal says so in plain words and keeps the page usable', async () => {
+  const r = cardRig({ routes: { ...VOICE_ROUTES(), 'DELETE /api/settings/voice-ref': new Error('EPERM: rmSync failed') } });
+  const stop = VoiceView.voiceCards(r.panel, r.ctx);
+  const d = voiceDom(r);
+  await flush();
+  click(d['pps-ref-clear']);
+  await flush();
+  assert.equal(d['pps-ref-err'].textContent, 'The clip could not be removed. Try again.');
+  assert.ok(!d['pps-ref-err'].textContent.includes('EPERM'), 'no technical text on screen');
+  assert.equal(d['pps-ref-clear'].getAttribute('aria-busy'), null);
+  stop();
+});
+
+test('voice cards: while a clip uploads the controls are off and a second click sends nothing; they come back after success and after failure', async () => {
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  const routes = { ...VOICE_ROUTES(), 'POST /api/settings/voice-ref': async () => { await gate; return {}; } };
+  const r = cardRig({ routes });
+  const stop = VoiceView.voiceCards(r.panel, r.ctx);
+  const d = voiceDom(r);
+  await flush();
+  d['pps-ref-file'].files = [{ name: 'me.wav', size: 100, type: 'audio/wav' }];
+  d['pps-ref-consent'].checked = true;
+  d['pps-ref-text'].value = 'Hello there';
+  click(d['pps-ref-save']);
+  await flush();
+  assert.equal(d['pps-ref-save'].getAttribute('aria-busy'), 'true');
+  assert.equal(d['pps-ref-save'].getAttribute('aria-disabled'), 'true');
+  assert.equal(d['pps-ref-file'].disabled, true);
+  assert.equal(d['pps-ref-consent'].disabled, true);
+  assert.equal(d['pps-ref-text'].disabled, true);
+  click(d['pps-ref-save']);
+  click(d['pps-ref-clear']);
+  await flush();
+  assert.equal(r.calls.filter((c) => c.method === 'POST').length, 1, 'one upload only');
+  assert.equal(r.calls.filter((c) => c.method === 'DELETE').length, 0, 'no removal while saving');
+  release();
+  await flush();
+  assert.equal(d['pps-ref-save'].getAttribute('aria-busy'), null);
+  assert.equal(d['pps-ref-save'].getAttribute('aria-disabled'), null);
+  assert.equal(d['pps-ref-file'].disabled, false);
+  stop();
+  const f = cardRig({ routes: { ...VOICE_ROUTES(), 'POST /api/settings/voice-ref': new Error('disk full') } });
+  const stopF = VoiceView.voiceCards(f.panel, f.ctx);
+  const df = voiceDom(f);
+  await flush();
+  df['pps-ref-file'].files = [{ name: 'me.wav', size: 100, type: 'audio/wav' }];
+  df['pps-ref-consent'].checked = true;
+  df['pps-ref-text'].value = 'Hello there';
+  click(df['pps-ref-save']);
+  await flush();
+  assert.equal(df['pps-ref-save'].getAttribute('aria-busy'), null, 'a failure frees the controls too');
+  assert.equal(df['pps-ref-file'].disabled, false);
+  stopF();
+});
+
+test('voice cards: a server refusal is shown in simple English, never as a technical message; an unknown failure says the clip was not saved', async () => {
+  const cases = [
+    ['Confirm that this is your own voice (voice_consent=1 is required)', 'Tick the box to confirm this is your own voice.'],
+    ['Transcript is too long (max 500 characters; got 600)', 'What you say in the clip is longer than 500 characters. Shorten it.'],
+    ['A transcript of the reference clip is required (transcript must not be empty)', 'Write what you say in the clip.'],
+    ['Voice reference must be a .wav or .mp3 file (got: txt)', 'Use a .wav or .mp3 file.'],
+    ['The file content does not match its extension', 'This file is not a real .wav or .mp3. Choose another file.'],
+    ['Unexpected response (500)', 'The clip could not be saved. Try again.'],
+  ];
+  for (const [server, shown] of cases) {
+    const r = cardRig({ routes: { ...VOICE_ROUTES(), 'POST /api/settings/voice-ref': new Error(server) } });
+    const stop = VoiceView.voiceCards(r.panel, r.ctx);
+    const d = voiceDom(r);
+    await flush();
+    d['pps-ref-file'].files = [{ name: 'me.wav', size: 100, type: 'audio/wav' }];
+    d['pps-ref-consent'].checked = true;
+    d['pps-ref-text'].value = 'Hello there';
+    click(d['pps-ref-save']);
+    await flush();
+    assert.equal(d['pps-ref-err'].textContent, shown, server);
+    stop();
+  }
+});
+
+test('voice cards: an error line is tied to the control it is about (aria-describedby, aria-invalid, focus) and the tie moves or goes with the next attempt', async () => {
+  const r = cardRig({ routes: VOICE_ROUTES() });
+  const stop = VoiceView.voiceCards(r.panel, r.ctx);
+  const d = voiceDom(r);
+  await flush();
+  click(d['pps-ref-save']);
+  await flush();
+  assert.equal(d['pps-ref-file'].getAttribute('aria-describedby'), 'pps-ref-err');
+  assert.equal(d['pps-ref-file'].getAttribute('aria-invalid'), 'true');
+  assert.equal(r.doc.activeElement, d['pps-ref-file']);
+  d['pps-ref-file'].files = [{ name: 'me.wav', size: 100, type: 'audio/wav' }];
+  click(d['pps-ref-save']);
+  await flush();
+  assert.equal(d['pps-ref-file'].getAttribute('aria-describedby'), null, 'the old tie is gone');
+  assert.equal(d['pps-ref-file'].getAttribute('aria-invalid'), null);
+  assert.equal(d['pps-ref-consent'].getAttribute('aria-describedby'), 'pps-ref-err');
+  d['pps-ref-consent'].checked = true;
+  click(d['pps-ref-save']);
+  await flush();
+  assert.equal(d['pps-ref-consent'].getAttribute('aria-describedby'), null);
+  assert.equal(d['pps-ref-text'].getAttribute('aria-describedby'), 'pps-ref-err');
   stop();
 });
 
@@ -553,4 +677,135 @@ test('presenter photo: no file or no "this is me" tick sends nothing; a good pho
   assert.equal(r.refreshed(), 1);
   assert.deepEqual(r.said.at(-1), ['polite', 'Photo saved.']);
   stop();
+});
+
+async function photoRig(opts = {}) {
+  const routes = {
+    'GET /api/assets': [{ id: 'a1', kind: 'presenter_photo', url: '/media/a1.jpg' }],
+    'GET /api/presenter/animated/status': { configured: false, rigDir: null, rhubarbPath: null },
+    'POST /api/assets': { id: 'a2' },
+    'PUT /api/settings': {},
+    ...opts.routes,
+  };
+  const r = cardRig({ routes, answer: opts.answer });
+  const stop = BrandView.presenterCards(r.panel, r.ctx);
+  const root = r.panel.querySelector('.pps-cards');
+  addEl(r.doc, root, 'div', 'pps-photo-slot');
+  addEl(r.doc, root, 'div', 'pps-rig-slot');
+  await flush();
+  const slot = r.panel.querySelector('#pps-photo-slot');
+  const ready = () => { slot.querySelector('#pps-photo-file').files = [{ name: 'me.jpg', type: 'image/jpeg' }]; slot.querySelector('#pps-photo-consent').checked = true; };
+  return { r, stop, slot, ready, save: slot.querySelector('button[data-action="photo-save"]'), remove: slot.querySelector('button[data-action="photo-remove"]') };
+}
+
+test('presenter photo: there is a Remove button; it asks first in a danger dialog, and only a yes clears presenter.photoAssetId (the consent can be taken back)', async () => {
+  const no = await photoRig({ answer: false });
+  assert.ok(no.remove, 'a photo is set: the button is there');
+  click(no.remove);
+  await flush();
+  assert.equal(no.r.asked.length, 1);
+  assert.equal(no.r.asked[0].danger, true);
+  assert.equal(no.r.asked[0].title, 'Remove your presenter photo?');
+  assert.equal(no.r.asked[0].confirmLabel, 'Remove the photo');
+  assert.equal(no.r.asked[0].cancelLabel, 'Keep the photo');
+  assert.equal(no.r.asked[0].opener, no.remove);
+  assert.equal(no.r.calls.filter((c) => c.method === 'PUT').length, 0, 'Cancel changes nothing');
+  no.stop();
+  const yes = await photoRig();
+  click(yes.remove);
+  await flush();
+  assert.deepEqual(yes.r.calls.find((c) => c.method === 'PUT').body, { presenter: { photoAssetId: '' } });
+  assert.equal(yes.r.refreshed(), 1);
+  assert.deepEqual(yes.r.said.at(-1), ['polite', 'Photo removed.']);
+  yes.stop();
+});
+
+test('presenter photo: with no photo set there is nothing to remove', async () => {
+  const doc = createDocument();
+  const out = String(BrandView.photoCard(null, false));
+  assert.ok(!out.includes('photo-remove'));
+  assert.ok(String(BrandView.photoCard({ url: '/m.jpg' }, true)).includes('data-action="photo-remove"'));
+  assert.ok(String(BrandView.photoCard(null, true)).includes('data-action="photo-remove"'), 'a set id whose file is missing can still be removed');
+  assert.ok(doc);
+});
+
+test('presenter photo: while it uploads the controls are off and a second click sends one upload only; they return after success and after failure', async () => {
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  const a = await photoRig({ routes: { 'POST /api/assets': async () => { await gate; return { id: 'a2' }; } } });
+  a.ready();
+  click(a.save);
+  await flush();
+  assert.equal(a.save.getAttribute('aria-busy'), 'true');
+  assert.equal(a.save.getAttribute('aria-disabled'), 'true');
+  assert.equal(a.slot.querySelector('#pps-photo-file').disabled, true);
+  click(a.save);
+  click(a.remove);
+  await flush();
+  assert.equal(a.r.calls.filter((c) => c.method === 'POST').length, 1);
+  assert.equal(a.r.asked.length, 0, 'no removal while saving');
+  release();
+  await flush();
+  assert.equal(a.save.getAttribute('aria-busy'), null);
+  assert.equal(a.slot.querySelector('#pps-photo-file').disabled, false);
+  a.stop();
+  const f = await photoRig({ routes: { 'POST /api/assets': new Error('disk full') } });
+  f.ready();
+  click(f.save);
+  await flush();
+  assert.equal(f.save.getAttribute('aria-busy'), null);
+  assert.equal(f.slot.querySelector('#pps-photo-file').disabled, false);
+  f.stop();
+});
+
+test('presenter photo: a failed upload says the photo was not saved; an upload that worked but could not be set says it is saved but not in use yet', async () => {
+  const up = await photoRig({ routes: { 'POST /api/assets': new Error('Unexpected response (500)') } });
+  up.ready();
+  click(up.save);
+  await flush();
+  assert.equal(up.slot.querySelector('#pps-photo-err').textContent, 'The photo could not be saved. Try again.');
+  assert.equal(up.r.calls.filter((c) => c.method === 'PUT').length, 0);
+  up.stop();
+  const set = await photoRig({ routes: { 'PUT /api/settings': new Error('Settings are invalid') } });
+  set.ready();
+  click(set.save);
+  await flush();
+  assert.equal(set.slot.querySelector('#pps-photo-err').textContent, 'The photo was saved but is not in use yet. Try again.');
+  assert.equal(set.r.said.at(-1)[0], 'assertive');
+  set.stop();
+  const gone = await photoRig({ routes: { 'PUT /api/settings': new Error('x') } });
+  click(gone.remove);
+  await flush();
+  assert.equal(gone.slot.querySelector('#pps-photo-err').textContent, 'The photo could not be removed. Try again.');
+  gone.stop();
+});
+
+test('presenter photo: the error line is tied to the file box or the consent box it is about', async () => {
+  const p = await photoRig();
+  click(p.save);
+  await flush();
+  const file = p.slot.querySelector('#pps-photo-file');
+  const consent = p.slot.querySelector('#pps-photo-consent');
+  assert.equal(file.getAttribute('aria-describedby'), 'pps-photo-err');
+  assert.equal(file.getAttribute('aria-invalid'), 'true');
+  file.files = [{ name: 'me.jpg', type: 'image/jpeg' }];
+  click(p.save);
+  await flush();
+  assert.equal(file.getAttribute('aria-describedby'), null);
+  assert.equal(consent.getAttribute('aria-describedby'), 'pps-photo-err');
+  p.stop();
+});
+
+test('consent and storage wording (Opus review): what the person agrees to and where the photo and clip go are stated truthfully', () => {
+  const P = T.photoCard;
+  const V = T.voiceCard;
+  assert.equal(P.consent, 'This is me, and I agree this photo is used in my own videos and covers.');
+  assert.equal(V.refConsent, 'This is my own voice, and I agree it is used to make my voice for my own videos.');
+  assert.ok(!/stays on this PC/i.test(P.body), 'the old claim is gone');
+  assert.match(P.body, /It is used in your videos with your photo and on covers, so it appears wherever those are posted\. It is kept on this PC\. It also goes to your Kaggle render account when cloud rendering is on, and to your backup folder if you set one\. It is never sent to an AI\./);
+  assert.match(V.refBody, /The clip goes only to a private space on the Kaggle account you chose for Voice jobs \(System, Costs and Kaggle\), where the voice model learns your voice for your own videos\. It is never sent to an AI service such as ChatGPT or Gemini\./);
+  assert.ok(!/your own Kaggle space and never to an AI\./.test(V.refBody), 'the old overclaim is gone');
+  assert.equal(V.refReplace, 'A new clip replaces the old one.');
+  assert.ok(String(VoiceView.referenceCard()).includes('A new clip replaces the old one.'));
+  assert.match(String(VoiceView.referenceCard()), /<input type="checkbox" id="pps-ref-consent"><span>This is my own voice, and I agree/);
 });

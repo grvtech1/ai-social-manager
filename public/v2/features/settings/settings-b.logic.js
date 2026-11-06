@@ -136,6 +136,18 @@ export function buildPatch(store) {
   return { settings, memory };
 }
 
+// ---------- uploads ----------
+// The server's refusals of a voice clip upload (src/web/api-voice-ref.js), told apart by their words so the page can say them in simple English.
+const UPLOAD_ERRORS = Object.freeze([
+  ['consent', /voice_consent|own voice/i],
+  ['transcriptLong', /transcript is too long/i],
+  ['transcriptNeeded', /transcript .*required|must not be empty/i],
+  ['fileType', /must be a \.wav or \.mp3/i],
+  ['fileContent', /does not match its extension/i],
+]);
+/** Which plain sentence an upload refusal gets: consent, transcriptNeeded, transcriptLong, fileType, fileContent, or other. */
+export const uploadErrorKey = (message) => UPLOAD_ERRORS.find(([, re]) => re.test(String(message ?? '')))?.[0] ?? 'other';
+
 // ---------- the phone ----------
 const LAPTOP_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 /** The server refuses settings writes from the phone address; the page asks the same question first and shows a read-only page. */

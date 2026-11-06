@@ -3,13 +3,17 @@
 // Section contract (the route calls it): render(host, rest, params, ctx) -> { destroy }. ctx: { edits, laptop, api, say, refresh }.
 import { html, mount } from '../../core/dom.js';
 import { button } from '../../ui/button.js';
+import { confirmDialog } from '../../ui/confirm-dialog.js';
 import { STRINGS } from '../../strings/en.js';
-import { appendCards, mountForm } from './settings-b.form.js';
+import { appendCards, mountForm, setBusy, showCardError } from './settings-b.form.js';
 import { FIELDS, TAB_ORDER } from './settings-b.fields.js';
-import { parseControl } from './settings-b.logic.js';
+import { parseControl, uploadErrorKey } from './settings-b.logic.js';
 
 const T = STRINGS.settingsB;
 const C = T.voiceCard;
+const BUSY = Object.freeze({ buttons: ['pps-ref-save', 'pps-ref-clear'], inputs: ['pps-ref-file', 'pps-ref-text', 'pps-ref-consent'] });
+// which box an upload refusal is about (focus goes there)
+const ERR_CONTROL = Object.freeze({ consent: 'pps-ref-consent', transcriptNeeded: 'pps-ref-text', transcriptLong: 'pps-ref-text', fileType: 'pps-ref-file', fileContent: 'pps-ref-file', other: null });
 const KOKORO_PATH = 'production.voice.kokoroVoice';
 const SPEED_PATH = 'production.voice.kokoroSpeed';
 const MAX_CLIP_BYTES = 30 * 1024 * 1024;
@@ -24,9 +28,9 @@ function sampleCard() {
 <audio class="pps-audio" id="pps-sample-audio" controls hidden aria-label="${C.previewAudio}"></audio></section>`;
 }
 
-function referenceCard() {
+export function referenceCard() {
   return html`<section class="pps-card" aria-labelledby="pps-ref-h"><h3 class="pps-card-h" id="pps-ref-h">${C.refTitle}</h3>
-<p class="hint">${C.refBody}</p><p class="pps-status-line" id="pps-ref-status"></p>
+<p class="hint">${C.refBody}</p><p class="pps-status-line" id="pps-ref-status"></p><p class="hint">${C.refReplace}</p>
 <div class="field-box"><label class="field-label" for="pps-ref-file">${C.refFile}</label><input class="input" type="file" id="pps-ref-file" accept=".wav,.mp3"></div>
 <div class="field-box"><label class="field-label" for="pps-ref-text">${C.refTranscript}</label><textarea class="input" id="pps-ref-text" rows="3" maxlength="500"></textarea></div>
 <label class="pps-check"><input type="checkbox" id="pps-ref-consent"><span>${C.refConsent}</span></label>
@@ -46,7 +50,8 @@ export function voiceCards(panel, ctx) {
   const root = appendCards(panel, html`${sampleCard()}${referenceCard()}<div id="pps-win-slot"></div>`, { paint: ctx.paint });
   let alive = true; // the card is filled by answers that arrive later; the page may not be on screen yet, so "connected" is not the test
   const $ = (id) => root.querySelector(`#${id}`);
-  const err = (text) => { const e = $('pps-ref-err'); e.textContent = text; e.hidden = !text; if (text) ctx.say('assertive', text); };
+  let busy = false;
+  const err = (text, controlId = null) => { showCardError(root, 'pps-ref-err', text, controlId); if (text) ctx.say('assertive', text); };
 
   const paintRef = (ref) => {
     $('pps-ref-status').textContent = ref?.ready ? C.refNow.replace('{name}', ref.name ?? '') : C.refNone;
@@ -74,30 +79,44 @@ export function voiceCards(panel, ctx) {
     }
   }
 
+  // One upload or removal at a time: a second click while one runs does nothing (a second upload would delete the first on the server).
+  const busyOn = (on) => { busy = on; setBusy(root, BUSY, on); };
+
   async function saveRef() {
+    if (busy) return;
     const file = $('pps-ref-file').files?.[0];
     const text = $('pps-ref-text').value.trim();
-    if (!file) return err(C.refNeedFile);
-    if (file.size > MAX_CLIP_BYTES) return err(C.refTooBig);
-    if (!$('pps-ref-consent').checked) return err(C.refNeedConsent);
-    if (!text) return err(C.refNeedText);
+    if (!file) return err(C.refNeedFile, 'pps-ref-file');
+    if (file.size > MAX_CLIP_BYTES) return err(C.refTooBig, 'pps-ref-file');
+    if (!$('pps-ref-consent').checked) return err(C.refNeedConsent, 'pps-ref-consent');
+    if (!text) return err(C.refNeedText, 'pps-ref-text');
     err('');
+    busyOn(true);
+    ctx.say('polite', C.refBusy);
     try {
       const q = new URLSearchParams({ filename: file.name, voice_consent: '1', transcript: text });
       await ctx.api('POST', `/api/settings/voice-ref?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'audio/wav' } });
       ctx.say('polite', C.refSaved);
       await loadRef();
       await ctx.refresh();
-    } catch (e) { err(e?.message || C.refNeedFile); }
+    } catch (e) {
+      const key = uploadErrorKey(e?.message);
+      err(C.err[key], ERR_CONTROL[key]);
+    } finally { busyOn(false); }
   }
 
-  async function clearRef() {
+  async function clearRef(btn) {
+    if (busy) return;
+    busy = true; // while the question is open, a second click must not open another
+    const yes = await (ctx.confirm ?? confirmDialog)({ title: C.refRemoveTitle, body: C.refRemoveBody, confirmLabel: C.refRemoveConfirm, cancelLabel: C.refRemoveCancel, danger: true, opener: btn });
+    if (!yes) { busy = false; return; }
+    busyOn(true);
     try {
       await ctx.api('DELETE', '/api/settings/voice-ref');
       ctx.say('polite', C.refCleared);
       await loadRef();
       await ctx.refresh();
-    } catch (e) { err(e?.message ?? ''); }
+    } catch { err(C.refRemoveFailed); } finally { busyOn(false); }
   }
 
   const onClick = (ev) => {
@@ -105,7 +124,7 @@ export function voiceCards(panel, ctx) {
     if (!btn || !ctx.laptop) return;
     if (btn.dataset.action === 'sample') sample(btn);
     else if (btn.dataset.action === 'ref-save') saveRef();
-    else if (btn.dataset.action === 'ref-clear') clearRef();
+    else if (btn.dataset.action === 'ref-clear') clearRef(btn);
   };
   root.addEventListener('click', onClick);
   return () => { alive = false; root.removeEventListener('click', onClick); };

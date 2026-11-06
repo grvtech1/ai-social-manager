@@ -127,6 +127,35 @@ export function appendCards(panel, markup, { local = false, paint = mount } = {}
 }
 
 /**
+ * An error line of a card (voice clip, photo): fills the line, and ties it to the control it is about with aria-describedby and aria-invalid,
+ * moving focus there. Any earlier tie to this line is removed first. An empty `text` clears the line and every tie.
+ */
+export function showCardError(root, errId, text, controlId = null) {
+  const slot = root.querySelector(`#${errId}`);
+  if (slot) { slot.textContent = text; slot.hidden = !text; }
+  root.querySelectorAll(`[aria-describedby~="${errId}"]`).forEach((el) => {
+    const rest = (el.getAttribute('aria-describedby') ?? '').split(' ').filter((id) => id && id !== errId);
+    if (rest.length) el.setAttribute('aria-describedby', rest.join(' ')); else el.removeAttribute('aria-describedby');
+    el.removeAttribute('aria-invalid');
+  });
+  const control = text && controlId ? root.querySelector(`#${controlId}`) : null;
+  if (!control) return;
+  control.setAttribute('aria-describedby', [...(control.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean), errId].join(' '));
+  control.setAttribute('aria-invalid', 'true');
+  control.focus?.({ preventScroll: false });
+}
+
+/** While an upload or removal runs: the buttons are busy and unavailable, and the inputs cannot be changed. `ids` = { buttons: [...], inputs: [...] }. */
+export function setBusy(root, ids, on) {
+  for (const id of ids.buttons) {
+    const el = root.querySelector(`#${id}`);
+    if (!el) continue;
+    if (on) { el.setAttribute('aria-busy', 'true'); el.setAttribute('aria-disabled', 'true'); } else { el.removeAttribute('aria-busy'); el.removeAttribute('aria-disabled'); }
+  }
+  for (const id of ids.inputs) { const el = root.querySelector(`#${id}`); if (el) el.disabled = on; }
+}
+
+/**
  * mountForm(host, { section, tabs, ctx, label })
  *   tabs: [{ id, label, defs, extra?(panelEl, ctx) -> cleanup|void }]; ctx: { edits (the edit store), laptop, serverOptions? }
  * Draws a pp-tabs set into `host` (the tab named in ?tab= opens first), reports every change to ctx.edits, and returns { tabs, destroy }.

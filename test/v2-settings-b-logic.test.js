@@ -216,6 +216,17 @@ test('buildPatch gives null for the part that did not change', () => {
   assert.equal(L.buildPatch(st).settings, null);
 });
 
+// ---------- what the server says about an upload, in our words ----------
+test('uploadErrorKey maps the server messages of the clip and photo uploads to a plain-English key; anything else is "other"', () => {
+  assert.equal(L.uploadErrorKey('Confirm that this is your own voice (voice_consent=1 is required)'), 'consent');
+  assert.equal(L.uploadErrorKey('A transcript of the reference clip is required (transcript must not be empty)'), 'transcriptNeeded');
+  assert.equal(L.uploadErrorKey('Transcript is too long (max 500 characters; got 600)'), 'transcriptLong');
+  assert.equal(L.uploadErrorKey('Voice reference must be a .wav or .mp3 file (got: txt)'), 'fileType');
+  assert.equal(L.uploadErrorKey('The file content does not match its extension'), 'fileContent');
+  for (const other of ['Unexpected response (500)', '', undefined, null, 'EPERM: rmSync failed']) assert.equal(L.uploadErrorKey(other), 'other', String(other));
+  for (const key of ['consent', 'transcriptNeeded', 'transcriptLong', 'fileType', 'fileContent', 'other']) assert.ok(T.voiceCard.err[key], `a sentence for ${key}`);
+});
+
 // ---------- the phone ----------
 test('isLaptopHost: only this PC may change settings; any other host (the phone address) is read-only', () => {
   for (const h of ['127.0.0.1', 'localhost', '[::1]', '::1']) assert.equal(L.isLaptopHost(h), true, h);
