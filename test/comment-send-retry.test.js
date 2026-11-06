@@ -3,80 +3,15 @@
 // that may have reached the platform (timeout, server error) waits for the captain to check the platform first.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Readable } from 'node:stream';
 import { freshDb, settingsFor } from './helpers.js';
-import { registerGrowth } from '../src/web/api-growth.js';
 import * as comments from '../src/community/comments.js';
 import { claimNext, complete, enqueue, fail, getJob, resumePaused } from '../src/jobs/queue.js';
-import { createHandlers } from '../src/jobs/handlers.js';
-import { saveAccount } from '../src/publishing/oauth.js';
 import { YOUTUBE_SCOPES } from '../src/publishing/youtube.js';
+import { saveAccount } from '../src/publishing/oauth.js';
 import { updateOps } from '../src/core/settings.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../src/core/errors.js';
 import { PausedError } from '../src/publishing/publisher.js';
-
-const TOKENS = { refresh_token: 'r', access_token: 'tok', expires_at: Date.now() + 3_600_000 };
-const secrets = { getJson: async () => TOKENS };
-
-function rig() {
-  const db = freshDb();
-  const routes = {};
-  const router = new Proxy({}, { get: (_, method) => (p, handler) => { routes[`${String(method)} ${p}`] = handler; } });
-  registerGrowth(router, { db, secrets, getSettings: () => settingsFor(db), port: 0 });
-  const sendRoute = routes['post /api/comments/:id/send'];
-  /** POST /api/comments/:id/send: { job } (the envelope's data) or { error } (what the server would turn into the error envelope). */
-  const post = async (id, body) => {
-    const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
-    let out = null;
-    const res = { writeHead(status) { this.status = status; }, end(b) { out = JSON.parse(b); } };
-    try {
-      await sendRoute(req, res, { id });
-    } catch (error) {
-      return { error };
-    }
-    return { job: out.data };
-  };
-  return { db, post };
-}
-
-function approved(db, extra = {}) {
-  const id = `cmt_${Math.random().toString(36).slice(2, 10)}`;
-  const now = new Date().toISOString();
-  db.run(
-    `INSERT INTO comments (id, platform, post_id, remote_comment_id, author, text, published_at, fetched_at, category, status, source, draft_reply)
-     VALUES (?, ?, NULL, ?, 'viewer', 'kaise kare?', ?, ?, 'question', ?, 'api', 'Aise karo.')`,
-    id, extra.platform ?? 'youtube', `r_${id}`, now, now, extra.status ?? 'approved',
-  );
-  return id;
-}
-
-const statusOf = (db, id) => db.get('SELECT status FROM comments WHERE id = ?', id).status;
-const jobsOf = (db, id) => db.all("SELECT * FROM jobs WHERE type = 'community.send_reply' AND payload_json LIKE ? ORDER BY created_at, id", `%${id}%`);
-const connect = (db, scopes = [YOUTUBE_SCOPES.readonly, YOUTUBE_SCOPES.comments]) => saveAccount(db, 'youtube', { status: 'connected', scopes });
-
-/** What the worker does with one job: claim it, run the real handler, then complete / pause / fail it. */
-async function runNext(db) {
-  const handlers = createHandlers({ db, secrets, getSettings: () => settingsFor(db) });
-  const job = claimNext(db, 'test-worker', 60_000);
-  assert.ok(job, 'a job was waiting');
-  try {
-    complete(db, job.id, await handlers['community.send_reply'](job.payload, { job, log: () => {} }));
-  } catch (err) {
-    fail(db, job.id, err, { retryable: Boolean(err?.retryable), paused: Boolean(err?.paused) });
-  }
-  return getJob(db, job.id);
-}
-
-/** Replace the network for one test: `respond(url, init)` gives a Response or throws what fetch throws. */
-function stubFetch(t, respond) {
-  const real = globalThis.fetch;
-  const calls = [];
-  globalThis.fetch = async (url, init) => { calls.push(String(url)); return respond(String(url), init); };
-  t.after(() => { globalThis.fetch = real; });
-  return calls;
-}
-const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const networkError = (code) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
+import { secrets, rig, approved, statusOf, jobsOf, connect, runNext, stubFetch, json, networkError } from './comment-send-rig.mjs';
 
 // ---------- what each failure means for a second send ----------
 
