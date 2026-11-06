@@ -77,15 +77,30 @@ function parsePayload(payload) {
 
 // ---- the reel folder and the reel id ----
 
-/** The real path of the reel folder, which must be strictly inside the reels folder (links are resolved first). */
+/** True when `target` is strictly inside `base`, judged from the TEXT of the two paths alone (no disk access; case ignored on Windows). */
+export function insideText(base, target) {
+  const fold = process.platform === 'win32' ? (p) => p.toLowerCase() : (p) => p;
+  const rel = path.relative(fold(path.resolve(base)), fold(path.resolve(target)));
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * The real path of the reel folder, which must be strictly inside the reels folder (links are resolved first). The text of the path
+ * is judged BEFORE the disk is asked about it, so a folder outside the reels folder gets the same answer whether it exists or not.
+ */
 function checkProject(projectDir, root) {
   if (!root) throw invalid('Reel render is not enabled on this instance');
   if (!path.isAbsolute(projectDir) || /^[\\/]{2}/.test(projectDir)) throw invalid('The reel folder must be a full path on a drive');
   let real;
   let realRoot;
   try {
-    real = fs.realpathSync.native(projectDir);
     realRoot = fs.realpathSync.native(root);
+  } catch {
+    throw invalid('The reel folder is not there');
+  }
+  if (!insideText(root, projectDir) && !insideText(realRoot, projectDir)) throw invalid('The reel folder must be inside the reels folder');
+  try {
+    real = fs.realpathSync.native(projectDir);
   } catch {
     throw invalid('The reel folder is not there');
   }

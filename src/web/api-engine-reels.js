@@ -21,7 +21,7 @@ import path from 'node:path';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { resolveEngineConfig } from '../reels/engine-config.js';
-import { FILING_EVENT, PREVIEW_PARTS, prepare, stableReelId } from '../jobs/engine-reels.js';
+import { FILING_EVENT, PREVIEW_PARTS, insideText, prepare, stableReelId } from '../jobs/engine-reels.js';
 import { estimateEngineReel } from '../jobs/engine-reels-estimate.js';
 import { addEvent, cancelJob, enqueue } from '../jobs/queue.js';
 import { NOT_IMPORTABLE } from '../jobs/reels-render.js';
@@ -118,7 +118,8 @@ export function registerEngineReels(router, ctx, opts = {}) {
     requireEnabled();
     const body = parseBody(mode === 'full' ? BODIES.render : BODIES.preview, await readJson(req, BODY_LIMIT));
     const importFile = mode === 'full' ? body.importFile ?? path.join(body.projectDir, 'app-import.json') : null;
-    if (importFile && !fs.existsSync(importFile)) throw invalid('A full render needs the import file (app-import.json) in the reel folder. Add it, then try again.');
+    // Judged from the text before the disk is asked about it: an import file outside the reel folder gets one answer whether it exists or not.
+    if (importFile && !insideText(body.projectDir, importFile)) throw invalid('The import file must be inside the reel folder.');
     if (body.contentId) checkItem(body.contentId);
     let checked;
     try {
@@ -127,7 +128,9 @@ export function registerEngineReels(router, ctx, opts = {}) {
         settings: getSettings(), reelsRoot: root(), _tools: opts._tools, _env: opts._env,
       });
     } catch (err) {
-      throw asAppError(err);
+      // prepare() checks the reel folder before the import file, so a file that is missing at this point is the import file: say it in plain words
+      const noImport = mode === 'full' && err?.code === 'validation_failed' && err.message === 'specFile does not exist';
+      throw asAppError(noImport ? invalid('A full render needs the import file (app-import.json) in the reel folder. Add it, then try again.') : err);
     }
     const payload = {
       projectDir: checked.project, specFile: path.join(checked.project, checked.loaded.specName), mode,

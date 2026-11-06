@@ -172,6 +172,21 @@ test('paths: a project outside the reels folder, the reels folder itself, a sibl
   assert.equal(w.runs.length, 0);
 });
 
+test('paths: a folder outside the reels folder gets the same answer whether it exists or not - the disk is not asked about it (round 2 L3)', async (t) => {
+  const w = world(t);
+  const there = path.join(w.base, 'elsewhere');
+  fs.mkdirSync(there);
+  const answer = async (dir) => (await rejects(w.job({ projectDir: dir, specFile: path.join(dir, 'reel.spec.json') }), 'validation_failed')).message;
+  const a = await answer(there);
+  const b = await answer(path.join(w.base, 'nowhere-at-all'));
+  const c = await answer(path.win32.join('Z:', 'no', 'such', 'drive'));
+  assert.match(a, /inside the reels folder/);
+  assert.equal(b, a);
+  assert.equal(c, a);
+  assert.match(await answer(path.join(w.reelsRoot, 'bijli-missing')).catch(() => ''), /not there|inside/, 'inside the reels folder, a missing folder is still said to be missing');
+  assert.equal(w.runs.length, 0);
+});
+
 test('the spec is sanitised by the existing schema: the real Bijli escape (mouth schedule outside the reel) is refused and no child starts', async (t) => {
   const w = world(t, { spec: { ...SPEC, mouth: { vo: 'voice/vo.wav', schedule: '../_kit3d/runner/out/mouth.json' } } });
   const err = await rejects(w.job(), 'engine_spec_path_outside');

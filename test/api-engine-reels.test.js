@@ -252,6 +252,21 @@ test('render: a named import file must be inside the reel folder; a missing one 
   assert.equal(w.jobs().length + nomix.jobs().length, 0);
 });
 
+test('render: an import file outside the reel folder gets the same answer whether it exists or not, and the disk is not asked about it (round 2 L3)', async (t) => {
+  const w = world(t);
+  fs.writeFileSync(path.join(w.base, 'other-import.json'), '{}');
+  const there = await press(w, 'render', { importFile: path.join(w.base, 'other-import.json') });
+  const gone = await press(w, 'render', { importFile: path.join(w.base, 'no', 'such', 'import.json') });
+  const drive = await press(w, 'render', { importFile: path.win32.join('Z:', 'no', 'such', 'drive', 'import.json') });
+  for (const r of [there, gone, drive]) {
+    assert.equal(r.status, 422, JSON.stringify(r.json));
+    assert.match(err(r).message, /inside the reel folder/i);
+  }
+  assert.equal(err(gone).message, err(there).message);
+  assert.equal(err(drive).message, err(there).message);
+  assert.equal(w.jobs().length, 0);
+});
+
 test('render: a content id must be an item that exists; a good one goes into the payload', async (t) => {
   const w = world(t);
   const missing = await press(w, 'render', { contentId: 'cnt_nope' });
