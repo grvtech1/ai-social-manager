@@ -373,7 +373,7 @@ export const STRINGS = deepFreeze({
       undone: 'Undone.',
       undoFailed: 'Could not undo that. {reason}',
       nothingToUndo: 'Nothing to undo.',
-      later: 'Moved to the back of the queue. It stays there next time too.',
+      later: 'Moved to the back of the queue.',
       drafted: 'Draft ready. Press Enter to send it.',
       draftFailed: 'Could not write a draft. {reason}',
       writeFirst: 'Write a reply first.',
