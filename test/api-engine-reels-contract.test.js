@@ -5,6 +5,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { world, GOOD } from './engine-reels-world.js';
@@ -13,6 +14,7 @@ import { getSettings } from '../src/core/settings.js';
 
 const API = '/api/engine-reels';
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(2000, 7)]);
+const MP4_SHA256 = crypto.createHash('sha256').update(MP4).digest('hex'); // the real engine reports the hash of the file it wrote (M5: the preview route compares it)
 const answer = (extra) => ({ result: { ...GOOD, ...extra }, exitCode: 0, progress: {}, tail: [] });
 
 function runJob(w, row, extra = {}) {
@@ -20,7 +22,7 @@ function runJob(w, row, extra = {}) {
     if (o.options.dryRun) return answer({ windows: { total: 3, cached: 1, rendered: 0 } });
     fs.mkdirSync(path.dirname(o.options.out), { recursive: true });
     fs.writeFileSync(o.options.out, MP4);
-    return answer({ windows: { total: 3, cached: 1, rendered: 2 }, gpu: { used: 'd3d11' }, secs: 90, outputs: [{ kind: 'video', path: o.options.out, bytes: MP4.length, sha256: 'a'.repeat(64) }] });
+    return answer({ windows: { total: 3, cached: 1, rendered: 2 }, gpu: { used: 'd3d11' }, secs: 90, outputs: [{ kind: 'video', path: o.options.out, bytes: MP4.length, sha256: MP4_SHA256 }] });
   };
   const filed = [];
   const fakeImport = async (opts) => {

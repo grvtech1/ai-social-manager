@@ -5,6 +5,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { world, FILES, GOOD } from './engine-reels-world.js';
@@ -19,6 +20,7 @@ const NO_PATH = /[A-Za-z]:[\\/]/;
 const err = (r) => r.json.error;
 const press = (w, kind, extra = {}) => w.call('POST', `${API}/${kind}`, { ...w.body, ...extra });
 const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(2000, 7)]);
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const snapshots = (w) => (fs.existsSync(path.join(w.scratch, SNAPSHOT_FOLDER)) ? fs.readdirSync(path.join(w.scratch, SNAPSHOT_FOLDER)) : []);
 
 // ---- estimate ----
@@ -109,7 +111,7 @@ function previewJob(w, { result = {}, status = 'succeeded' } = {}) {
   w.db.run(
     "INSERT INTO jobs (id, type, payload_json, status, priority, attempts, max_attempts, run_after, result_json, created_at, updated_at, finished_at) VALUES (?, 'engine.reels', ?, ?, 1, 1, 6, ?, ?, ?, ?, ?)",
     id, JSON.stringify({ projectDir: w.realProject, specFile: w.realSpec, mode: 'preview' }), status, now,
-    JSON.stringify({ mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1, gpu: null, ...result }), now, now, now,
+    JSON.stringify({ mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', bytes: MP4.length, sha256: sha256(MP4), windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1, gpu: null, ...result }), now, now, now,
   );
   return id;
 }
@@ -206,6 +208,48 @@ test('preview video: when a newer preview of the same reel is finished, the olde
   assert.equal(old.status, 410);
   assert.match(err(old).message, /newer preview/i);
   assert.equal((await get(w, newId)).status, 200);
+});
+
+test('preview video (M5): the file must still be the one THIS job made: another size or other bytes under the same name is 410, never served', async (t) => {
+  const w = world(t);
+  const mine = previewJob(w); // its result says: MP4.length bytes with the sha256 of MP4
+  writePreview(w, Buffer.concat([MP4, Buffer.from('LATER RENDER')])); // a later render of the same reel wrote this file
+  const bigger = await get(w, mine);
+  assert.equal(bigger.status, 410);
+  assert.ok(!bigger.buffer.includes('LATER RENDER'));
+  writePreview(w, Buffer.concat([MP4.subarray(0, MP4.length - 6), Buffer.from('OTHER!')])); // the same size, other bytes
+  const same = await get(w, mine);
+  assert.equal(same.status, 410);
+  assert.ok(!same.buffer.includes('OTHER!'));
+  assert.match(err(same).message, /replaced|changed|new/i);
+  writePreview(w); // the real file is back
+  assert.equal((await get(w, mine)).status, 200);
+});
+
+test('preview video (M5): a size and a sha256 are checked on every request, so a file replaced after the first one is caught', async (t) => {
+  const w = world(t);
+  writePreview(w);
+  const id = previewJob(w);
+  assert.equal((await get(w, id)).status, 200);
+  assert.equal((await get(w, id, { range: 'bytes=0-9' })).status, 206);
+  writePreview(w, Buffer.concat([MP4.subarray(0, MP4.length - 6), Buffer.from('OTHER!')]));
+  assert.equal((await get(w, id)).status, 410);
+  assert.equal((await get(w, id, { range: 'bytes=0-9' })).status, 410);
+});
+
+test('preview video (M5): a result without a size, or with a bad one, or with a sha256 that is not 64 hex digits offers no video; the engine giving no sha256 (null) still checks the size', async (t) => {
+  const w = world(t);
+  writePreview(w);
+  for (const result of [{ bytes: undefined }, { bytes: -1 }, { bytes: 1.5 }, { bytes: '2008' }, { sha256: undefined }, { sha256: 'zz' }, { sha256: 'A'.repeat(64) }]) {
+    const id = previewJob(w, { result });
+    const r = await get(w, id);
+    assert.equal(r.status, 404, JSON.stringify(result));
+    const view = (await w.call('GET', `${API}/jobs/${id}`)).json.data.job;
+    assert.equal(view.result.previewUrl ?? null, null, JSON.stringify(result));
+  }
+  assert.equal((await get(w, previewJob(w, { result: { sha256: null } }))).status, 200, 'no sha256 from the engine: the size still has to match');
+  writePreview(w, Buffer.concat([MP4, Buffer.from('x')]));
+  assert.equal((await get(w, previewJob(w, { result: { sha256: null } }))).status, 410);
 });
 
 // ---- the guard in front of every route ----

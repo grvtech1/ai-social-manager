@@ -78,6 +78,7 @@ const CODE_HINTS = Object.freeze({
   engine_snapshot_too_large: 'Remove files the reel does not use.',
   engine_snapshot_unsafe: 'Remove links and shortcuts from the reel folder.',
   engine_snapshot_missing: 'Add the file to the reel folder, or take it out of the spec.',
+  engine_snapshot_busy: 'Wait until the file is saved, then try again.',
   engine_snapshot_failed: 'Try again.',
   engine_job_exists: 'Stop that job first, or wait for it to finish.',
   engine_estimate_busy: 'Wait for the estimate to finish.',
@@ -186,8 +187,14 @@ const numberOr = (v, max) => (typeof v === 'number' && Number.isFinite(v) && v >
 const windowsOf = (w) => (w && typeof w === 'object' && wholeIn(w.total, 100_000) && wholeIn(w.cached, 100_000) && wholeIn(w.rendered, 100_000) ? { total: w.total, cached: w.cached, rendered: w.rendered } : null);
 const idOr = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
 
-/** True when a stored preview result is exactly what the job writes: the preview file name is fixed, the reel id is a safe name. */
-export const previewResultOk = (r) => Boolean(r) && r.mode === 'preview' && r.previewFile === PREVIEW_PARTS.join('/') && isReelId(r.reelId);
+const SHA256 = /^[0-9a-f]{64}$/;
+/**
+ * True when a stored preview result is exactly what the job writes: the preview file name is fixed, the reel id is a safe name, and
+ * the size and sha256 of the file the job made are there (the sha256 is null when the engine gave none). The file name is shared by
+ * every preview of the reel, so the route compares these with the file before it serves it.
+ */
+export const previewResultOk = (r) => Boolean(r) && r.mode === 'preview' && r.previewFile === PREVIEW_PARTS.join('/') && isReelId(r.reelId)
+  && Number.isSafeInteger(r.bytes) && r.bytes >= 0 && (r.sha256 === null || (typeof r.sha256 === 'string' && SHA256.test(r.sha256)));
 
 function resultView(db, row, mode, r) {
   if (!r || typeof r !== 'object') return null;

@@ -15,6 +15,7 @@
 // answer, not a failed job), stores CANONICAL paths in the payload, builds the disclosure flags itself, and refuses a second job
 // for the same reel while one is queued, running or paused. No idempotency key is used: a cancelled job keeps its key forever,
 // so pressing the button again would silently return the cancelled job.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
@@ -41,6 +42,20 @@ const isDirectory = (p) => {
     return false;
   }
 };
+
+// A preview is read many times (the browser asks for ranges), so the sha256 of a file is worked out once for its (path, size, time).
+const hashes = new Map();
+const HASHES_KEPT = 8;
+async function sha256Of(file, st) {
+  const key = `${file}|${st.size}|${st.mtimeMs}`;
+  if (hashes.has(key)) return hashes.get(key);
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  const hex = hash.digest('hex');
+  if (hashes.size >= HASHES_KEPT) hashes.delete(hashes.keys().next().value);
+  hashes.set(key, hex);
+  return hex;
+}
 
 /** opts are for tests: _reelsRoot, _tools (local-tools.json), _env, _run (the engine runner used by the estimate). */
 export function registerEngineReels(router, ctx, opts = {}) {
@@ -155,7 +170,7 @@ export function registerEngineReels(router, ctx, opts = {}) {
     ok(res, { job: jobSummary(engineJob(id)), ...out });
   });
 
-  router.get(`${API_BASE}/preview/:id`, (req, res, { id }) => {
+  router.get(`${API_BASE}/preview/:id`, async (req, res, { id }) => {
     laptopOnly(req);
     const job = engineJob(id);
     const result = parseJson(job.result_json, null);
@@ -176,7 +191,12 @@ export function registerEngineReels(router, ctx, opts = {}) {
     }
     const inside = path.relative(realRoot, real);
     if (inside === '' || inside.startsWith('..') || path.isAbsolute(inside)) throw gone();
-    if (!fs.statSync(real).isFile() || sniffMedia(real) !== 'mp4') throw gone();
+    const st = fs.statSync(real);
+    if (!st.isFile() || sniffMedia(real) !== 'mp4') throw gone();
+    // The file name is shared by every preview of this reel: serve it only while it still is what THIS job made (size, and sha256 when the engine gave one).
+    if (st.size !== result.bytes || (result.sha256 !== null && (await sha256Of(real, st)) !== result.sha256)) {
+      throw new AppError('engine_preview_replaced', 'This preview file was replaced by a later render of the same reel. Make a new preview.', { status: 410, hint: 'Make a new preview.' });
+    }
     serveFile(req, res, file, reelRoot);
   });
 }

@@ -453,7 +453,7 @@ test('job view: every engine failure the runner can report ends as a path-free, 
 test('job view: a finished preview offers its video by job id (never by a file name), a finished render offers the filed video and the item', async (t) => {
   const w = world(t);
   const pid = (await press(w, 'preview')).json.data.job.id;
-  w.db.run("UPDATE jobs SET status = 'succeeded', result_json = ? WHERE id = ?", JSON.stringify({ mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11' }), pid);
+  w.db.run("UPDATE jobs SET status = 'succeeded', result_json = ? WHERE id = ?", JSON.stringify({ mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', bytes: 2048, sha256: 'a'.repeat(64), windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11' }), pid);
   const p = (await w.call('GET', `${API}/jobs/${pid}`)).json.data.job;
   assert.equal(p.status, 'succeeded');
   assert.deepEqual(p.result, { windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11', previewUrl: `${API}/preview/${pid}` });
