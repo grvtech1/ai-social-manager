@@ -1,7 +1,9 @@
 // R4-V2 P6.5: the recording-mode route, #/record/<id>. render(pageEl, rest, params, deps?) -> { destroy }. The router hands a v2 page a DETACHED
 // container (R4-V2 F2): everything is looked up on pageEl; the key listener sits on the document and is removed by destroy().
 // It shows the script one line at a time: Space = next line, Left arrow = previous line, Esc = back to the video page; at the end the one
-// primary button is "Add the takes". The screen is kept awake while the lines are shown (a phone would dim mid-take). It does not record
+// primary button is "Add the takes". The screen is kept awake while the lines are shown (a phone would dim mid-take): the wake lock is asked for
+// when the lines appear, asked again on the next key press or tap if it was refused (a user gesture), and again when the tab is visible after being
+// hidden (the browser lets go of it then); a small note says "Screen stays on" or "Screen may turn off". It does not record
 // by itself: the takes are recorded on the phone and added to the video.
 //
 // The ONE row the merge captain adds to ROUTES in public/v2/core/routes.js (the address #/record/<id> has no row today and falls back to Today):
@@ -42,29 +44,40 @@ export async function render(pageEl, rest, params, deps = {}) {
   let model = null;
   let st = null;
   let lock = null;
+  let wakeState = null; // null = not asked yet (nothing is said), 'on' = the screen is held awake, 'off' = refused, unsupported or let go
+  let asking = false;
 
   const draw = () => {
-    paint(pageEl, recordHtml(id, model, st));
+    paint(pageEl, recordHtml(id, model, st, { wake: wakeState }));
     pageEl.querySelector('[data-action="next"], .pp-rec__actions a')?.focus?.({ preventScroll: true });
   };
-    function step(change) {
+  async function hold() {
+    if (!alive || !model || asking || lock) return;
+    asking = true;
+    try {
+      const got = await wake();
+      if (!alive) got?.release?.().catch?.(() => {});
+      else if (got) {
+        lock = got;
+        wakeState = 'on';
+        got.addEventListener?.('release', () => { lock = null; if (alive) { wakeState = 'off'; draw(); } }); // the browser lets go when the tab is hidden
+      } else wakeState = 'off'; // not supported here
+    } catch {
+      wakeState = 'off'; // refused (battery saver, or it wants a tap first): recording mode still works
+    }
+    asking = false;
+    if (alive) draw();
+  }
+  function step(change) {
     if (!model?.lines.length) return;
     const moved = change(st);
     if (moved === st) return;
     st = moved;
     draw();
+    hold(); // a key press or a tap is a user gesture: a refused request is tried again here (a held lock is left alone)
     say('polite', isDone(st) ? T.doneTitle : fmt(T.said, { n: st.index + 1, total: st.total }));
   }
-
-  async function hold() {
-    try {
-      const got = await wake();
-      if (alive) lock = got ?? null;
-      else got?.release?.().catch?.(() => {});
-    } catch {
-      lock = null; // not allowed (battery saver): recording mode still works
-    }
-  }
+  const onVisible = () => { if (doc.visibilityState === 'visible') hold(); }; // coming back to the tab: the lock was released while it was hidden
 
   async function open() {
     paint(pageEl, loadingHtml());
@@ -97,6 +110,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   pageEl.setAttribute('data-screen', 'record');
   pageEl.addEventListener('click', onClick);
   doc.addEventListener('keydown', onKey);
+  doc.addEventListener('visibilitychange', onVisible);
   if (id) await open();
   else paint(pageEl, problemHtml(T.badAddress));
 
@@ -105,6 +119,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       if (!alive) return;
       alive = false;
       doc.removeEventListener('keydown', onKey);
+      doc.removeEventListener('visibilitychange', onVisible);
       pageEl.removeEventListener('click', onClick);
       lock?.release?.().catch?.(() => {});
       lock = null;

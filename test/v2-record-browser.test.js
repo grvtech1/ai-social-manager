@@ -27,12 +27,16 @@ const FIXTURE_JS = `
 import { render } from '/v2/features/record/record.route.js';
 const qs = new URLSearchParams(location.search);
 const lines = ['Claude ko kya yaad hai, ye ek minute mein check karo.', 'Settings kholo, phir Memory par jao.', 'Wahan jo likha hai wo sab tumhare baare mein hai.', 'Kuch galat ho to ek click mein hata do.', 'Ye sab free hai, aur 30 second lagte hain.', 'Try karo aur batao kya mila.'];
+const count = Number(qs.get('lines') || 0); // ?lines=40: a long script
+const script = count ? Array.from({ length: count }, (_, i) => 'Line number ' + (i + 1) + ' of the script, said your own way.') : lines;
+const long = qs.get('long') === '1'; // ?long=1: every line is about 8 lines of big type
+const said = long ? script.map((l) => (l + ' ').repeat(6)) : script;
 window.__went = [];
 history.replaceState(null, '', '#/record/v1');
 const page = document.createElement('div');
 await render(page, ['v1'], {}, {
-  load: async () => ({ item: { id: 'v1', title: 'Claude memory check', language: 'hinglish' }, version: { package: { scenes: lines.map((narration) => ({ narration })) } } }),
-  wake: async () => ({ release: async () => {} }), go: (h) => { window.__went.push(h); },
+  load: async () => ({ item: { id: 'v1', title: 'Claude memory check', language: 'hinglish' }, version: { package: { scenes: said.map((narration) => ({ narration })) } } }),
+  wake: qs.get('wake') === 'off' ? async () => undefined : async () => ({ release: async () => {} }), go: (h) => { window.__went.push(h); },
 });
 document.getElementById('view').append(page);
 window.__ready = true;
@@ -71,9 +75,9 @@ function boot() {
       if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.text}: ${r.exceptionDetails.exception?.description ?? ''}`);
       return r.result.value;
     };
-    const open = async ({ width = 1440 } = {}) => {
+    const open = async ({ width = 1440, query = '' } = {}) => {
       await send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 600 });
-      await send('Page.navigate', { url: `${base}/fixture.html?n=${Math.random()}` });
+      await send('Page.navigate', { url: `${base}/fixture.html?n=${Math.random()}${query ? `&${query}` : ''}` });
       for (let i = 0; i < 100; i += 1) {
         if (await evalJs('window.__ready === true').catch(() => false)) break;
         await sleep(150);
@@ -163,4 +167,68 @@ test('phone 390: the page is <= 1,000 px tall, no sideways overflow, every butto
     await press(' ');
   }
   assert.equal(await evalJs('getComputedStyle(document.querySelector(".pp-rec__hint")).display'), 'none');
+});
+
+const BAR_EDGE = '(() => { const r = document.querySelector(".pp-rec__bar").getBoundingClientRect(); return [Math.round(r.bottom), window.innerHeight, Math.round(r.height)]; })()';
+
+test('phone 390 (wave 4): the bar is pinned to the bottom of the screen for a short line AND a very long one, Next line is 56 px, Leave is 44 px', { skip }, async () => {
+  const { evalJs, open, press } = await boot();
+  for (const query of ['', 'long=1']) {
+    await open({ width: 390, query });
+    for (let step = 0; step < 3; step += 1) {
+      const [bottom, inner, height] = await evalJs(BAR_EDGE);
+      assert.ok(Math.abs(bottom - inner) <= 1, `${query || 'short'} step ${step}: the bar ends at the bottom of the screen (${bottom} of ${inner})`);
+      const next = await evalJs('(() => { const r = document.querySelector("[data-action=next]").getBoundingClientRect(); return [Math.round(r.height), Math.round(r.top)]; })()');
+      assert.ok(next[0] >= 56, `Next line is ${next[0]} px high (56 wanted)`);
+      assert.ok(next[1] > 844 / 2, `Next line is in the lower half (top ${next[1]})`);
+      assert.ok(height >= 56, `the bar is ${height} px`);
+      await press(' ');
+    }
+    const leave = await evalJs('Math.round(document.querySelector(".pp-rec__leave .btn").getBoundingClientRect().height)');
+    assert.ok(leave >= 44, `Leave recording is ${leave} px high`);
+    assert.equal(await evalJs('document.querySelector(".pp-rec__head").contains(document.querySelector(".pp-rec__leave"))'), true, 'Leave is in the header, away from the bar');
+  }
+});
+
+test('phone 390 (wave 4): the long line scrolls above the bar and never goes under it; the safe-area padding is part of the bar', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390, query: 'long=1' });
+  const gap = await evalJs('(() => { const line = document.querySelector(".pp-rec__line").getBoundingClientRect(); const bar = document.querySelector(".pp-rec__bar").getBoundingClientRect(); document.querySelector(".pp-rec__line").scrollIntoView({ block: "end" }); const after = document.querySelector(".pp-rec__line").getBoundingClientRect(); return [Math.round(after.bottom), Math.round(bar.top), Math.round(line.height)]; })()');
+  assert.ok(gap[2] > 200, `the line is tall (${gap[2]} px)`);
+  assert.ok(gap[0] <= gap[1], `the end of the line (${gap[0]}) is above the bar (${gap[1]}) once scrolled`);
+  assert.match(await evalJs('getComputedStyle(document.querySelector(".pp-rec__bar")).paddingBottom'), /^\d+(\.\d+)?px$/);
+});
+
+test('a 40 line script shows a counter and a thin progress bar, not 40 slivers; 24 lines still show frames at least 6 px wide', { skip }, async () => {
+  const { evalJs, open, press } = await boot();
+  await open({ width: 390, query: 'lines=40' });
+  assert.equal(await evalJs('document.querySelectorAll(".pp-rec__frame").length'), 0);
+  assert.equal(await evalJs('document.querySelectorAll("progress.pp-rec__progress").length'), 1);
+  assert.equal(await evalJs(COUNT), 'Line 1 of 40');
+  await press(' ');
+  assert.equal(await evalJs('document.querySelector("progress.pp-rec__progress").value'), 1);
+  await open({ width: 360, query: 'lines=24' });
+  assert.equal(await evalJs('document.querySelectorAll(".pp-rec__frame").length'), 24);
+  const narrowest = await evalJs('Math.min(...[...document.querySelectorAll(".pp-rec__frame")].map((f) => f.getBoundingClientRect().width))');
+  assert.ok(narrowest >= 6, `the narrowest frame is ${narrowest} px at 360`);
+  assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
+});
+
+test('the screen note: "Screen stays on" when the lock is held, "Screen may turn off" when the browser has no wake lock', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  assert.equal(await evalJs('document.querySelector(".pp-rec__wake").textContent'), 'Screen stays on');
+  await open({ width: 390, query: 'wake=off' });
+  assert.equal(await evalJs('document.querySelector(".pp-rec__wake").textContent'), 'Screen may turn off');
+});
+
+test('the last step on a phone: the bar holds "Read the last line again" and the one primary "Add the takes", both 56 px high', { skip }, async () => {
+  const { evalJs, open, press } = await boot();
+  await open({ width: 390 });
+  for (let i = 0; i < 6; i += 1) await press(' ');
+  assert.equal(await evalJs('document.querySelector(".pp-rec__bar .btn-primary").getAttribute("href")'), '#/videos/v1?tab=takes');
+  assert.equal(await evalJs(PRIMARY), 1);
+  assert.equal(await evalJs('[...document.querySelectorAll(".pp-rec__bar .btn")].every((b) => b.getBoundingClientRect().height >= 56)'), true);
+  const [bottom, inner] = await evalJs(BAR_EDGE);
+  assert.ok(Math.abs(bottom - inner) <= 1, 'the bar is still at the bottom on the last step');
 });

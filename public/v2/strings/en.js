@@ -456,6 +456,8 @@ export const STRINGS = deepFreeze({
     toVideo: 'Open the video',
     loadFailed: 'The script did not load. Check the connection and try again.',
     badAddress: 'This recording address is not valid.',
+    wakeOn: 'Screen stays on',
+    wakeOff: 'Screen may turn off',
   },
   // R4-V2 P6-CAL: the Calendar page (public/v2/features/calendar).
   calendar: {

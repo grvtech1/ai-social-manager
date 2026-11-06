@@ -19,3 +19,10 @@
 /* the older Accounts page: its head and the three account cards are the new Settings > Accounts */
 [data-kind="v2"] .pp-bridge--connections [class~="view-head"],
 [data-kind="v2"] .pp-bridge--connections [class~="grid"][class~="g2"] { display: none; }
+
+/* phone: the older pages draw 37 px buttons, tabs and summaries; every one is at least 44 px high here (the laptop keeps the older sizes) */
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .pp-bridge button,
+  [data-kind="v2"] .pp-bridge [role="tab"],
+  [data-kind="v2"] .pp-bridge summary { min-height: var(--pp-target); }
+}
