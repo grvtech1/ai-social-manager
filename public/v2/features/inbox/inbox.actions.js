@@ -72,6 +72,8 @@ export function createInboxActions(d) {
   }
 
   // `confirm`: he checked the platform and the reply is not there, so the server may start another try (confirmNotPosted). Only sendAgain sets it.
+  // The confirm carries the id of the try the card is about (item.lastSendJobId, from the list or from a refusal), so a page that is out of date cannot
+  // confirm a newer try; with no id (no send job exists, or an older server) it is a plain true.
   function queueSend(item, reply, { confirm = false } = {}) {
     const taken = take(d.getQueue(), item.id);
     if (!taken) return;
@@ -97,7 +99,7 @@ export function createInboxActions(d) {
         // A reply the server holds as "sending" (the app was interrupted) is already approved and accepts no change: the confirmed send itself puts it back.
         if (entry.item.status !== 'sending') await d.api.approve(entry.item.id, entry.reply);
         approved = true;
-        job = await d.api.send(entry.item.id, entry.confirm ? { confirmNotPosted: true } : undefined);
+        job = await d.api.send(entry.item.id, entry.confirm ? { confirmNotPosted: entry.item.lastSendJobId ?? true } : undefined);
       });
       d.say('polite', fmt(T.said.sent, names(entry.item)));
       watchJob(entry, job);
@@ -108,10 +110,12 @@ export function createInboxActions(d) {
   }
 
   // The server said 409 to a send: either the reply is already marked sent, or the last try may already be on the platform and he must check it first
-  // (the server's own sentence goes on the card, word for word; nothing is sent again until he chooses).
+  // (the server's own sentence goes on the card, word for word; nothing is sent again until he chooses). The refusal names the newest try (details.lastJobId):
+  // the card keeps it, so the next confirm is about that try. A reply the server still holds as "sending" stays "sending" here (a refused send changed nothing).
   function refused(entry, err) {
     if (/already sent/i.test(why(err))) { d.say('polite', fmt(T.said.alreadySent, names(entry.item))); return; } // the comment stays out
-    restore(entry, { draft: entry.reply, status: 'approved', sendState: 'check', checkText: why(err) }, fmt(T.said.checkFirst, names(entry.item)));
+    const status = entry.item.status === 'sending' ? 'sending' : 'approved';
+    restore(entry, { draft: entry.reply, status, sendState: 'check', checkText: why(err), lastSendJobId: err?.details?.lastJobId ?? null }, fmt(T.said.checkFirst, names(entry.item)));
   }
 
   const sentence = (text) => { const t = why(text); return t ? `${t.replace(/[.!?]+$/, '')}.` : ''; };
@@ -123,7 +127,7 @@ export function createInboxActions(d) {
     const fields = { draft: entry.reply, status: 'approved' };
     const delivery = job?.result?.delivery;
     if (delivery === 'not_delivered') return restore(entry, { ...fields, sendState: 'again', checkText: null }, fmt(T.said.sendAgain, { ...names(entry.item), reason: sentence(job.last_error) }).replace(/\s{2,}/g, ' '));
-    if (delivery === 'ambiguous') return restore(entry, { ...fields, sendState: 'check', checkText: null }, fmt(T.said.checkFirst, names(entry.item)));
+    if (delivery === 'ambiguous') return restore(entry, { ...fields, sendState: 'check', checkText: null, lastSendJobId: job.id ?? null }, fmt(T.said.checkFirst, names(entry.item)));
     return restore(entry, { ...fields, canSend: false, notSent: true }, fmt(T.said.notSent, { ...names(entry.item), reason: sentence(job?.last_error) }).replace(/\s{2,}/g, ' '));
   }
 
@@ -174,7 +178,7 @@ export function createInboxActions(d) {
   // pressed, so a double click (the first press already moved the next card in) or a stale button changes nothing, and nothing is ever confirmed by Enter.
   const waitingToCheck = (id) => { const item = current(d.getQueue()); return item?.id === id && item.sendState === 'check' ? item : null; };
 
-  /** "I checked: it is not there, send again": the same Undo window as every send, then the server is told { confirmNotPosted: true }. */
+  /** "I checked: it is not there, send again": the same Undo window as every send, then the server is told { confirmNotPosted: <the try he checked> }. */
   function sendAgain(id) {
     const item = waitingToCheck(id);
     if (!item) return;

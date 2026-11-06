@@ -84,13 +84,20 @@ test('the page draws a flagged "sending" comment as a check card: two choices an
 
 // ---------- the choices on such a card ----------
 const tick = () => new Promise((resolve) => setImmediate(resolve));
-function rig(rows) {
-  const h = { queue: T.makeQueue(M.toItems(rows, { posts: POSTS, now: NOW })), calls: [], timers: new Map(), said: [] };
+/** `sends`: what each POST /send answers, in order (an Error is thrown); after them a queued job. */
+function rig(rows, { sends = [] } = {}) {
+  const h = { queue: T.makeQueue(M.toItems(rows, { posts: POSTS, now: NOW })), calls: [], timers: new Map(), said: [], sendCalls: 0 };
   let seq = 0;
   const api = {
     draft: async () => ({ reply: 'x' }),
     approve: async (id, text) => { h.calls.push(['approve', id, text]); },
-    send: async (id, body) => { h.calls.push(body ? ['send', id, body] : ['send', id]); return { id: 'job_1', status: 'queued' }; },
+    send: async (id, body) => {
+      h.calls.push(body ? ['send', id, body] : ['send', id]);
+      const out = h.sendCalls < sends.length ? sends[h.sendCalls] : { id: 'job_1', status: 'queued' };
+      h.sendCalls += 1;
+      if (out instanceof Error) throw out;
+      return out;
+    },
     job: async () => ({ status: 'succeeded' }),
     setStatus: async (id, status) => { h.calls.push(['status', id, status]); },
   };
@@ -131,4 +138,81 @@ test('"It is there: mark as sent" on a flagged "sending" comment records it with
   h.actions.markSent('cmt_2');
   await tick();
   assert.deepEqual(h.calls, [['status', 'cmt_2', 'sent']]);
+});
+
+// ---------- the confirm names the try he checked (a page that is out of date cannot confirm a newer try) ----------
+const JOB1 = 'job_0aaaaaaaa1111111111';
+const JOB2 = 'job_0aaaaaaaa2222222222';
+const staleRefusal = (lastJobId) => Object.assign(new Error('Something changed since you last looked at this reply. The last try to reply on YouTube may already have gone out before it failed. Open the comment on YouTube and check.'), { status: 409, code: 'conflict', details: { lastJobId } });
+
+test('toItem: the try the server named (lastSendJobId) rides on a flagged item; a plain item and a flagged one with no job carry none', () => {
+  const named = M.toItem(row(2, { status: 'approved', needsCheck: true, lastSendJobId: JOB1 }), { posts: POSTS, now: NOW });
+  assert.equal(named.lastSendJobId, JOB1);
+  assert.equal('lastSendJobId' in M.toItem(row(2, { status: 'sending', needsCheck: true, lastSendJobId: null }), { posts: POSTS, now: NOW }), false);
+  assert.equal('lastSendJobId' in M.toItem(row(1, { status: 'drafted', lastSendJobId: JOB1 }), { posts: POSTS, now: NOW }), false, 'no flag, no check state, no id');
+  assert.equal('lastSendJobId' in M.toItem(row(2, { status: 'approved', needsCheck: true, lastSendJobId: 42 }), { posts: POSTS, now: NOW }), false, 'only a string id is believed');
+});
+
+test('"I checked: send again" sends the id of the try the card is about; with no id it sends a plain true, as before', async () => {
+  const named = rig([row(4, { status: 'approved', needsCheck: true, lastSendJobId: JOB1 })]);
+  named.actions.sendAgain('cmt_4');
+  await named.fire();
+  assert.deepEqual(named.calls, [['approve', 'cmt_4', 'Draft 4'], ['send', 'cmt_4', { confirmNotPosted: JOB1 }]]);
+  const sending = rig([row(2, { status: 'sending', needsCheck: true, lastSendJobId: JOB1 })]);
+  sending.actions.sendAgain('cmt_2');
+  await sending.fire();
+  assert.deepEqual(sending.calls, [['send', 'cmt_2', { confirmNotPosted: JOB1 }]], 'a sending reply is not approved first');
+  const unnamed = rig([row(2, { status: 'sending', needsCheck: true })]);
+  unnamed.actions.sendAgain('cmt_2');
+  await unnamed.fire();
+  assert.deepEqual(unnamed.calls, [['send', 'cmt_2', { confirmNotPosted: true }]]);
+});
+
+test('a page that is out of date: the server refuses with the fresh try; the card is back in the check state with the server\'s words and the fresh id; the next confirm sends that id', async () => {
+  const h = rig([row(4, { status: 'approved', needsCheck: true, lastSendJobId: JOB1 })], { sends: [staleRefusal(JOB2)] });
+  h.actions.sendAgain('cmt_4');
+  await h.fire();
+  const item = T.current(h.queue);
+  assert.equal(item.id, 'cmt_4', 'the comment is back in the queue');
+  assert.equal(item.sendState, 'check');
+  assert.equal(item.lastSendJobId, JOB2, 'the fresh try is remembered');
+  assert.match(item.checkText, /^Something changed since you last looked/);
+  assert.match(h.said.at(-1)[1], /check/i);
+  h.actions.sendAgain('cmt_4');
+  await h.fire();
+  assert.deepEqual(h.calls.filter((c) => c[0] === 'send').map((c) => c[2]), [{ confirmNotPosted: JOB1 }, { confirmNotPosted: JOB2 }]);
+});
+
+test('a send that failed in a way that may have gone out puts the card back naming THAT job, so the next confirm is about it', async () => {
+  const h = rig([row(4, { status: 'drafted' })], { sends: [{ id: JOB1, status: 'failed', last_error: 'The operation was aborted', result: { delivery: 'ambiguous' } }] });
+  await h.actions.keep();
+  await h.fire();
+  const item = T.current(h.queue);
+  assert.equal(item.sendState, 'check');
+  assert.equal(item.lastSendJobId, JOB1);
+  h.actions.sendAgain('cmt_4');
+  await h.fire();
+  assert.deepEqual(h.calls.at(-1), ['send', 'cmt_4', { confirmNotPosted: JOB1 }]);
+});
+
+test('a refusal from an older server (no details) leaves no id: the next confirm is the plain true', async () => {
+  const older = Object.assign(new Error('The last try may already have gone out. Check.'), { status: 409 });
+  const h = rig([row(4, { status: 'approved', needsCheck: true })], { sends: [older] });
+  h.actions.sendAgain('cmt_4');
+  await h.fire();
+  assert.equal(T.current(h.queue).lastSendJobId, null);
+  h.actions.sendAgain('cmt_4');
+  await h.fire();
+  assert.deepEqual(h.calls.filter((c) => c[0] === 'send').map((c) => c[2]), [{ confirmNotPosted: true }, { confirmNotPosted: true }]);
+});
+
+test('a reply the server holds as "sending" stays "sending" on the card after a refusal: the next confirm still skips the approve, and names the fresh try', async () => {
+  const h = rig([row(2, { status: 'sending', needsCheck: true, lastSendJobId: JOB1 })], { sends: [staleRefusal(JOB2)] });
+  h.actions.sendAgain('cmt_2');
+  await h.fire();
+  assert.equal(T.current(h.queue).status, 'sending');
+  assert.equal(T.current(h.queue).lastSendJobId, JOB2);
+  h.actions.sendAgain('cmt_2');
+  await h.fire();
+  assert.deepEqual(h.calls, [['send', 'cmt_2', { confirmNotPosted: JOB1 }], ['send', 'cmt_2', { confirmNotPosted: JOB2 }]], 'no approve either time (the server would refuse it)');
 });

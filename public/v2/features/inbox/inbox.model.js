@@ -101,7 +101,9 @@ export function toItem(c, { posts = [], now = Date.now() } = {}) {
     platform: c.platform, platformName: PLATFORMS[c.platform] ?? String(c.platform ?? ''),
     author, initials: initials(author), text, lang: commentLang(text),
     draft, draftLang: commentLang(draft), status: c.status, canSend: sendable(c),
-    ...(needsCheck(c) ? { sendState: 'check' } : {}), // the check card: Enter never sends it, he chooses (planOf)
+    // The check card: Enter never sends it, he chooses (planOf). lastSendJobId = the try the server asks him to check; the confirm sends it back, so a page
+    // that is out of date cannot confirm a newer try (absent when the server names none).
+    ...(needsCheck(c) ? { sendState: 'check', ...(typeof c.lastSendJobId === 'string' && c.lastSendJobId ? { lastSendJobId: c.lastSendJobId } : {}) } : {}),
     video: post ? Object.freeze({ id: post.content_id, title: String(post.title ?? '') }) : null, url: commentUrl(c, post),
     age: ageText(c.published_at ?? c.fetched_at, now),
   });
