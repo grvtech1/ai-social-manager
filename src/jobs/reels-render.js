@@ -414,8 +414,12 @@ export async function reelsRenderJob({
   _mixAudio = null,
   /** Injectable for tests: the loudness finalizer (default = finalizeHfAudio). */
   _finalize = finalizeHfAudio,
+  /** R3-PORT: true = voiceFile is already the finished mix (the reel engine's mix.wav holds the voice): finalize it as it is. Payload only. */
+  premixedAudio = false,
 } = {}) {
   signal?.throwIfAborted();
+  // R3-PORT: the voice is already in the mix, so a second mix (audioMix) would add it twice.
+  if (premixedAudio && audioMix) throw new AppError('reels_premixed_conflict', 'premixedAudio and audioMix cannot be used together: the voice would be mixed in twice', { retryable: false });
 
   // ── 0a. Validate paths (M3/A: re-validate inside the job, fail-closed) ──────
   // Default FAILS CLOSED — no injected validator throws.
@@ -534,6 +538,10 @@ export async function reelsRenderJob({
       signal?.throwIfAborted();
       finalizeSource = mixedWav;
       finalizeOpts = { signal, premixed: true, targetLufs: mixed?.targetLufs ?? audioMix.targetLufs ?? DEFAULT_TARGET_LUFS };
+    } else if (premixedAudio) {
+      // R3-PORT: the snapshot copy of the engine's mix is used as it is (stereo, no pan, no second mix); the default -14 LUFS target applies.
+      finalizeOpts = { signal, premixed: true };
+      log('reels.render: using the reel engine mix as it is');
     } else {
       log('reels.render: finalizing loudness (HF mono → stereo -3.01 dB pan)');
     }
