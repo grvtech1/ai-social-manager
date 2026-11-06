@@ -44,7 +44,9 @@ test('page bar: pill, search, New video, keys, theme, Settings are drawn left to
   assert.deepEqual([...lefts].sort((a, b) => a - b), lefts, `left edges ${lefts}`);
   assert.ok(lefts.every((x) => x > 0));
   await page.open('#/today', { width: 1100 });
-  assert.equal(await page.evalJs(`${shown('.tabbar [data-action=keys], .tabbar [data-action=theme]')}.length`), 0, 'keys and theme hide below 64rem');
+  assert.equal(await page.evalJs(`${shown('.tabbar [data-action=keys], .tabbar [data-action=theme]')}.length`), 2, 'keys and theme show from 64rem (1024 px)');
+  await page.open('#/today', { width: 900 });
+  assert.equal(await page.evalJs(`${shown('.tabbar [data-action=keys], .tabbar [data-action=theme]')}.length`), 0, 'keys and theme hide below 64rem (1024 px)');
   assert.equal(await page.evalJs(`${shown('.tabbar [data-action=newvideo]')}.length`), 1, 'New video stays');
 });
 
@@ -102,13 +104,20 @@ test('command bar: empty query shows Do and Go to; typing finds the video; arrow
   const input = 'document.querySelector(".pp-cmd-input")';
   assert.equal(await page.evalJs(`${input}.getAttribute("aria-controls")`), 'pp-cmd-list');
   assert.equal(await page.evalJs('document.querySelector("#pp-cmd-list").getAttribute("role")'), 'listbox');
+  // Arrows: the first option is active when the bar opens; ArrowDown goes to the next one (and wraps from the last to the first).
+  await page.type('video'); // New video, Videos and the fixture video: three options
+  await page.wait('document.querySelectorAll(".pp-cmd-opt").length >= 3', 10_000);
+  const active = `${input}.getAttribute("aria-activedescendant")`;
+  assert.equal(await page.evalJs(active), 'pp-cmd-o-0');
+  await page.press('ArrowDown');
+  assert.equal(await page.evalJs(active), 'pp-cmd-o-1', 'ArrowDown moved to the next option');
+  await page.press('ArrowUp');
+  assert.equal(await page.evalJs(active), 'pp-cmd-o-0', 'ArrowUp moved back');
+  await page.press('ArrowUp');
+  assert.equal(await page.evalJs(active), `pp-cmd-o-${(await page.evalJs('document.querySelectorAll(".pp-cmd-opt").length')) - 1}`, 'ArrowUp from the first wraps to the last');
+  await page.evalJs(`${input}.select()`);
   await page.type('shell test');
   await page.wait('[...document.querySelectorAll(".pp-cmd-opt")].some((e) => e.textContent === "Shell test video")', 10_000);
-  const first = await page.evalJs(`${input}.getAttribute("aria-activedescendant")`);
-  await page.press('ArrowDown');
-  assert.notEqual(await page.evalJs(`${input}.getAttribute("aria-activedescendant")`), first, 'the arrow moved the active option');
-  await page.press('ArrowUp');
-  assert.equal(await page.evalJs(`${input}.getAttribute("aria-activedescendant")`), first);
   await page.sleep(700);
   assert.match(await page.evalJs('document.getElementById("announce-polite").textContent'), /^\d+ results?$/, 'the count is announced politely after 400 ms');
   await page.evalJs(`document.querySelector('.pp-cmd-opt[aria-selected="true"]')?.textContent`);
