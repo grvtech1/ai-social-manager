@@ -482,6 +482,7 @@ export const STRINGS = deepFreeze({
   // R4-V2 P6-CAL: the Automations page (public/v2/features/automations).
   automations: {
     title: 'Automations', strip: 'Automations · the routines the app runs for you', loadFailed: 'Automations did not load. Try again.', retry: 'Try again',
+    onlyLaptop: 'Only on the laptop', // the reason Release, Resume and a switch that resumes a paused part are unavailable on a phone (a stop and a pause are allowed there)
     summary: {
       counts: '{on} of {total} routines on', failed: '{n} failed on their last run', running: 'background work is running',
       paused: { worker: 'background work is paused', scheduler: 'daily routines are paused', both: 'background work and daily routines are paused' },

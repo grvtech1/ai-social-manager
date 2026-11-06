@@ -45,27 +45,38 @@ function tableHtml(model) {
   return html`<div class="au-wrap"><table class="au-table"><caption class="u-sr-only">${T.caption}</caption><thead><tr><th scope="col">${C.routine}</th><th scope="col">${C.when}</th><th scope="col">${C.last}</th><th scope="col">${C.next}</th><th scope="col">${C.on}</th><th scope="col"><span class="u-sr-only">${C.action}</span></th></tr></thead><tbody>${model.routines.map(rowHtml)}</tbody></table></div>`;
 }
 
-function bannerHtml(model) {
+// A phone may stop publishing and pause a part, but Release, Resume and switching a paused part on again are laptop actions (the server refuses them):
+// there they are unavailable and say "Only on the laptop". `laptop` false = this is the phone.
+const lockedOnPhone = (laptop) => (laptop ? {} : { disabledReason: T.onlyLaptop });
+
+function bannerHtml(model, laptop) {
   const paused = model.summary.paused;
   if (!paused.length) return html``;
-  const buttons = paused.map((component, i) => button({ label: component === 'worker' ? T.banner.resumeWorker : T.banner.resumeScheduler, variant: i === 0 ? 'primary' : 'secondary', action: `resume-${component}` }));
+  const buttons = paused.map((component, i) => button({ label: component === 'worker' ? T.banner.resumeWorker : T.banner.resumeScheduler, variant: i === 0 ? 'primary' : 'secondary', action: `resume-${component}`, ...lockedOnPhone(laptop) }));
   return html`<div class="au-banner" role="group" aria-labelledby="au-pt">${icon('pause')}<div><p class="au-bt" id="au-pt">${T.banner.title}</p><p class="au-bb">${T.banner.body}</p></div><div class="au-ba">${buttons}</div></div>`;
 }
 
-function pausesHtml(model) {
+function pauseItem(p, laptop) {
   const P = T.pauses;
-  const items = model.pauses.map((p) => html`<li class="au-pitem"><div><span class="au-name" id="au-pn-${p.component}">${P[p.component].name}</span><span class="au-what">${P[p.component].what}</span></div>${switchControl({ id: `au-ps-${p.component}`, labelledBy: `au-pn-${p.component}`, on: p.on })}</li>`);
-  return html`<section class="au-pauses" aria-labelledby="au-ph"><h2 class="au-h" id="au-ph">${P.heading}</h2><p class="au-hint">${P.hint}</p><ul class="au-plist">${items}</ul></section>`;
+  const locked = !laptop && !p.on; // a switch that is off = paused: switching it on would resume it
+  const whyId = `au-ps-why-${p.component}`;
+  const reason = locked ? html`<span class="au-what" id="${whyId}">${T.onlyLaptop}</span>` : '';
+  return html`<li class="au-pitem"><div><span class="au-name" id="au-pn-${p.component}">${P[p.component].name}</span><span class="au-what">${P[p.component].what}</span>${reason}</div>${switchControl({ id: `au-ps-${p.component}`, labelledBy: `au-pn-${p.component}`, on: p.on, disabled: locked, describedBy: locked ? whyId : null })}</li>`;
 }
 
-function barHtml(model) {
-  if (model.stopped) return html`<div class="au-bar"><p class="au-keys">${T.keys.hint}</p></div><div class="au-stopped" role="group" aria-label="${T.stop.release}"><p class="au-stopnote">${T.stop.stoppedNote}</p>${button({ label: T.stop.release, action: 'release' })}</div>`;
+function pausesHtml(model, laptop) {
+  const P = T.pauses;
+  return html`<section class="au-pauses" aria-labelledby="au-ph"><h2 class="au-h" id="au-ph">${P.heading}</h2><p class="au-hint">${P.hint}</p><ul class="au-plist">${model.pauses.map((p) => pauseItem(p, laptop))}</ul></section>`;
+}
+
+function barHtml(model, laptop) {
+  if (model.stopped) return html`<div class="au-bar"><p class="au-keys">${T.keys.hint}</p></div><div class="au-stopped" role="group" aria-label="${T.stop.release}"><p class="au-stopnote">${T.stop.stoppedNote}</p>${button({ label: T.stop.release, action: 'release', ...lockedOnPhone(laptop) })}</div>`;
   return html`<div class="au-bar"><p class="au-keys">${T.keys.hint}</p><div class="au-stop">${button({ label: T.stop.button, variant: 'danger', action: 'stop' })}</div></div>`;
 }
 
 /** The whole page. model = buildAutomations(). */
-export function automationsHtml(model, { jobsFailed = false } = {}) {
-  return html`${headerHtml(model)}${barHtml(model)}${bannerHtml(model)}<p class="au-error" id="au-error" hidden></p>${jobsFailed ? html`<p class="au-note">${T.last.unavailable}</p>` : ''}<div id="au-body">${tableHtml(model)}${pausesHtml(model)}</div><p class="au-foot">${T.foot} <a href="#/settings/system">${T.footLink}</a></p>`;
+export function automationsHtml(model, { jobsFailed = false, laptop = true } = {}) {
+  return html`${headerHtml(model)}${barHtml(model, laptop)}${bannerHtml(model, laptop)}<p class="au-error" id="au-error" hidden></p>${jobsFailed ? html`<p class="au-note">${T.last.unavailable}</p>` : ''}<div id="au-body">${tableHtml(model)}${pausesHtml(model, laptop)}</div><p class="au-foot">${T.foot} <a href="#/settings/system">${T.footLink}</a></p>`;
 }
 
 export const loadingHtml = () => html`${headerHtml(null)}${loading({ shape: 'list' })}`;
