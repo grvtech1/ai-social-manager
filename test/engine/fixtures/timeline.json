@@ -1,0 +1,8 @@
+{"fps":30,"dur":12,"vo_end":11.5,"clips":{"main":{"a":0,"b":12}},"ev":{"s1":3.0,"s2":9.0,"mid":6.0},
+ "segs":{"one":[0,6],"two":[6,12]},
+ "caps":[
+  {"a":0,"b":2.9,"text":"alpha beta gamma delta epsilon zeta","unit":"u00","words":[{"t":0.2,"w":"alpha"},{"t":0.7,"w":"beta"},{"t":1.2,"w":"gamma"},{"t":1.7,"w":"delta"},{"t":2.2,"w":"epsilon"},{"t":2.6,"w":"zeta"}]},
+  {"a":3.0,"b":5.9,"text":"seven points tracked today","unit":"u01","words":[{"t":3.0,"w":"seven"},{"t":3.6,"w":"points"},{"t":4.2,"w":"tracked"},{"t":4.9,"w":"today"}]},
+  {"a":6.0,"b":8.9,"text":"eta theta iota kappa lambda mu","unit":"u02","words":[{"t":6.1,"w":"eta"},{"t":6.7,"w":"theta"},{"t":7.3,"w":"iota"},{"t":7.9,"w":"kappa"},{"t":8.4,"w":"lambda"},{"t":8.7,"w":"mu"}]},
+  {"a":9.0,"b":11.9,"text":"twelve points at the end","unit":"u03","words":[{"t":9.0,"w":"twelve"},{"t":9.6,"w":"points"},{"t":10.2,"w":"at"},{"t":10.7,"w":"the"},{"t":11.2,"w":"end."}]}
+ ]}
