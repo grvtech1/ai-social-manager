@@ -101,6 +101,7 @@
 [data-kind="v2"] .pband-h { display: flex; align-items: center; gap: var(--pp-space-2); margin: 0; font-size: .9375rem; line-height: 1.25rem; font-weight: 700; color: var(--pp-danger); }
 [data-kind="v2"] .pband-h .i { width: 1.125rem; height: 1.125rem; }
 [data-kind="v2"] .pband-sub { color: var(--pp-text-muted); font-weight: 400; }
+[data-kind="v2"] .pband-sub::before { content: "\00b7"; margin-inline: var(--pp-space-1-5); }
 /* Details / Show all are NOT .btn: the look's .btn rules (a higher layer) fix its height and margin, which made the band 116 / 182 px. They keep a 44 px target and give back 16 px of it as negative margin, so the head stays 28 px. */
 [data-kind="v2"] :is(.pband-tog, .pband-all) { align-items: center; gap: var(--pp-space-1); min-height: var(--pp-target); margin-block: calc(-1 * var(--pp-space-2)); padding: 0 var(--pp-space-2); border: 0; background: transparent; color: var(--pp-text); font: 700 .875rem/1.25rem var(--pp-font-ui); text-decoration: underline; text-decoration-color: var(--pp-accent); text-decoration-thickness: var(--pp-focus-width); text-underline-offset: .25rem; cursor: pointer; }
 [data-kind="v2"] .pband-tog { display: inline-flex; }

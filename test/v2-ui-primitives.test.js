@@ -487,6 +487,72 @@ test('the primitives are 18 small files with no inline style, handler, confirm(,
   }
 });
 
-test('a primitive module with no DOM at load: importing the 18 files touched no document method beyond lib.js start-up', () => {
-  assert.equal(OWN.length, 18);
+// ---------- plurals and whole-sentence words (P3-B1 small fix from the integrated review) ----------
+test('text helpers: fmt fills {placeholders}, plural picks one / other, fmtHtml escapes text and passes raw() values', async () => {
+  const { raw } = await import('../public/v2/core/dom.js');
+  assert.equal(btn.fmt('Stage {i} of {total}', { i: 5, total: 8 }), 'Stage 5 of 8');
+  assert.equal(btn.fmt('Keep {unknown}', {}), 'Keep {unknown}', 'an unknown placeholder is left as written');
+  const forms = { one: '{n} video', other: '{n} videos' };
+  assert.deepEqual([0, 1, 2].map((n) => btn.plural(n, forms)), ['0 videos', '1 video', '2 videos']);
+  assert.equal(S(btn.fmtHtml('{who} went on {where}.', { who: raw('<q>A</q>'), where: EVIL })).includes('<img'), false);
+  assert.equal(S(btn.fmtHtml('{who} went on {where}.', { who: raw('<q>A</q>'), where: 'X' })), '<q>A</q> went on X.');
+  assert.equal(S(btn.fmtHtml('a {x} b', { x: '<b>' })), 'a &lt;b&gt; b');
 });
+
+test('filmStrip: the title and the needs-you line use the right singular and plural (1 video, 1 needs you)', () => {
+  const one = S(filmM.filmStrip({ counts: { idea: 1 }, needsYou: 1 }));
+  assert.match(one, /Your pipeline · 1 video</);
+  assert.doesNotMatch(one, /1 videos/);
+  assert.match(one, />1 needs you</);
+  assert.match(S(filmM.filmStrip({ counts: {}, needsYou: 0 })), /Your pipeline · 0 videos</);
+  assert.match(S(filmM.filmStrip({ counts: { idea: 2 }, needsYou: 2 })), />2 need you</);
+  assert.match(S(filmM.filmStrip({ counts: { review: 1 } })), /aria-label="Review: 1, needs you"/);
+  assert.match(S(filmM.filmStrip({ counts: { review: 1 } })), />05</);
+});
+
+test('publishedMoment: one whole sentence per case (1, 2, 3 platforms, none); the platform facts use fact-good', () => {
+  const sentence = (platforms) => S(nextM.publishedMoment({ video: { title: 'Hi', short: 'Hi' }, platforms, next: null })).match(/<p class="hero-ctx">([\s\S]*?)<\/p>/)[1];
+  assert.equal(sentence(['YouTube']), '<q>Hi</q> went out on YouTube.');
+  assert.equal(sentence(['YouTube', 'Instagram']), '<q>Hi</q> went out on YouTube and Instagram.');
+  assert.equal(sentence(['YouTube', 'Instagram', 'Facebook']), '<q>Hi</q> went out on YouTube, Instagram, and Facebook.');
+  assert.equal(sentence([]), '<q>Hi</q> went out.');
+  const out = S(nextM.publishedMoment({ video: { title: 'Hi', short: 'Hi' }, platforms: ['YouTube'], next: null }));
+  assert.match(out, /class="fact fact-good"/);
+  assert.match(out, /YouTube · done/);
+});
+
+test('progressBar, offlineBanner, stageTracker, field counter, saveBar, problemsBand: whole sentences with the right plural', () => {
+  assert.match(S(progM.progressBar({ value: 1, max: 2, label: 'Render', paused: true })), />Render · Paused</);
+  assert.match(S(stateM.offlineBanner({ since: '6:02 PM' })), /<strong>You are offline\.<\/strong> <span>Showing what was loaded at 6:02 PM\.<\/span>/);
+  assert.match(S(stateM.offlineBanner({})), /<span>Showing what was loaded earlier\.<\/span>/);
+  assert.match(S(trkM.stageTracker({ stage: 'ready' })), />Stage 6 of 8 · Ready</);
+  assert.equal(fieldM.counterAnnouncement(99, 100), '1 character left');
+  assert.equal(fieldM.counterAnnouncement(95, 100), '5 characters left');
+  assert.match(S(saveM.saveBar({ count: 1 })), /Save 1 change</);
+  assert.match(S(bandM.problemsBand({ rows: [row(1)] })), /<span>1 problem<\/span>/);
+  assert.match(S(bandM.problemsBand({ rows: [row(1), row(2)] })), /<span>2 problems<\/span>/);
+});
+
+test('poster: the brand name is a prop (the app name from the strings file), defaulting to the built-in one', () => {
+  assert.match(S(posterM.poster({ video: { short: 'Hi' }, size: 'md' })), /AI PopUp/);
+  const own = S(posterM.poster({ video: { short: 'Hi' }, size: 'md', brand: 'My <App>' }));
+  assert.match(own, /My &lt;App&gt;/);
+  assert.doesNotMatch(own, /AI PopUp/);
+  assert.match(S(posterM.poster({ video: { short: 'Hi' }, size: 'sm', brand: 'Zed' })), /Zed/);
+});
+
+test('words: no string in a TEXT / WORD block is a sentence fragment (starts or ends with a space or a separator); no " and " / " · " glue in code', () => {
+  const bad = [];
+  for (const name of OWN) {
+    const src = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'public', 'v2', 'ui', `${name}.js`), 'utf8');
+    for (const block of src.matchAll(/const (?:TEXT|WORD)\s*=\s*Object\.freeze\(\{([\s\S]*?)\n?\}\);/g)) {
+      for (const lit of block[1].matchAll(/'((?:[^'\\]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g)) {
+        const s = lit[1] ?? lit[2];
+        if (/^\s|\s$|^[·,.:;]/.test(s)) bad.push(`${name}: "${s}"`);
+      }
+    }
+    for (const lit of src.matchAll(/'( and |[^']* · |· [^']*)'/g)) bad.push(`${name}: "${lit[1]}"`);
+  }
+  assert.deepEqual(bad, []);
+});
+

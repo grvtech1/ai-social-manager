@@ -3,7 +3,7 @@
 // and its number counts up (300 ms, settle); with reduced motion the final number is written at once, and a timer
 // guarantees the final value even if animation frames never run.
 import { html } from '../core/dom.js';
-import { reducedMotion } from './button.js';
+import { reducedMotion, fmt, plural } from './button.js';
 
 const FRAMES = Object.freeze([
   ['idea', 'Idea'], ['writing', 'Writing'], ['record', 'Record'], ['editing', 'Editing'],
@@ -12,7 +12,15 @@ const FRAMES = Object.freeze([
 const YOU_STAGES = Object.freeze(['record', 'review', 'ready']);
 const COUNT_UP_MS = 300;
 const GUARD_MS = 340;
-const TEXT = Object.freeze({ title: (n) => `Your pipeline · ${n} videos`, needYou: (n) => `${n} need you`, navLabel: 'Videos by stage', you: 'YOU', needsYouWord: ', needs you' });
+const TEXT = Object.freeze({
+  title: { one: 'Your pipeline · {n} video', other: 'Your pipeline · {n} videos' },
+  needYou: { one: '{n} needs you', other: '{n} need you' },
+  frame: '{stage}: {n}',
+  frameYou: '{stage}: {n}, needs you',
+  navLabel: 'Videos by stage',
+  you: 'YOU',
+});
+const frameCode = (i) => String(i + 1).padStart(2, '0');
 
 const clean = (n) => (Number.isInteger(n) && n > 0 ? n : 0);
 
@@ -23,9 +31,9 @@ export function filmStrip({ counts = {}, needsYou = 0, flash = {} } = {}) {
     const n = clean(counts[key]);
     const you = YOU_STAGES.includes(key) && n > 0;
     const cls = ['frame', `st-${key}`, you ? 'you' : '', n === 0 ? 'zero' : '', flash[key] ? 'flash' : ''].filter(Boolean).join(' ');
-    return html`<li><a class="${cls}" href="#/videos?stage=${key}" aria-label="${label}: ${n}${you ? TEXT.needsYouWord : ''}"><span class="fc mono" aria-hidden="true">0${i + 1}</span>${you ? html`<span class="chip" aria-hidden="true">${TEXT.you}</span>` : ''}<span class="pn num" aria-hidden="true" data-pn="${key}">${n}</span><span class="pl mono" aria-hidden="true">${label}</span></a></li>`;
+    return html`<li><a class="${cls}" href="#/videos?stage=${key}" aria-label="${fmt(you ? TEXT.frameYou : TEXT.frame, { stage: label, n })}"><span class="fc mono" aria-hidden="true">${frameCode(i)}</span>${you ? html`<span class="chip" aria-hidden="true">${TEXT.you}</span>` : ''}<span class="pn num" aria-hidden="true" data-pn="${key}">${n}</span><span class="pl mono" aria-hidden="true">${label}</span></a></li>`;
   });
-  return html`<section class="today-film" aria-labelledby="h-film"><div class="film-cap"><h2 class="mono" id="h-film">${TEXT.title(total)}</h2><span class="mono">${TEXT.needYou(clean(needsYou))}</span></div><nav class="film" aria-label="${TEXT.navLabel}"><ol class="film-frames">${frames}</ol></nav></section>`;
+  return html`<section class="today-film" aria-labelledby="h-film"><div class="film-cap"><h2 class="mono" id="h-film">${plural(total, TEXT.title)}</h2><span class="mono">${plural(clean(needsYou), TEXT.needYou)}</span></div><nav class="film" aria-label="${TEXT.navLabel}"><ol class="film-frames">${frames}</ol></nav></section>`;
 }
 
 const settle = (p) => 1 - (1 - p) ** 3;

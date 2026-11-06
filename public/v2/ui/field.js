@@ -2,21 +2,21 @@
 // An error is a 2 px red edge (CSS, from aria-invalid) plus an icon line, so it never relies on colour alone.
 import { html, raw } from '../core/dom.js';
 import { announce } from '../core/a11y.js';
-import { attr, icon, safeId, safeLang, oneOf } from './button.js';
+import { attr, icon, safeId, safeLang, oneOf, fmt, plural } from './button.js';
 
 const TYPES = Object.freeze(['text', 'email', 'url', 'number', 'search', 'tel', 'password', 'date', 'time', 'datetime-local', 'textarea']);
 // Extra attributes a caller may add: data-*, aria-*, and a short list of plain input attributes. Never style, never on*.
 const SAFE_ATTR = /^(?:data-[a-z0-9-]+|aria-[a-z]+|name|autocomplete|inputmode|rows|min|step|pattern|dir|spellcheck|enterkeyhint)$/;
 const NEAR_LIMIT = 0.9;
-const TEXT = Object.freeze({ required: '(required)', left: (n) => `${n} ${n === 1 ? 'character' : 'characters'} left`, limit: (max) => `Limit reached: ${max} characters` });
+const TEXT = Object.freeze({ required: '(required)', left: { one: '{n} character left', other: '{n} characters left' }, limit: 'Limit reached: {max} characters', count: '{len} / {max}' });
 
-export const counterText = (len, max) => `${len} / ${max}`;
+export const counterText = (len, max) => fmt(TEXT.count, { len, max });
 
 /** What a screen reader hears while typing: nothing until 90% of the limit, then the characters left, then the limit. */
 export function counterAnnouncement(len, max) {
   if (!(max > 0)) return null;
-  if (len >= max) return TEXT.limit(max);
-  return len >= max * NEAR_LIMIT ? TEXT.left(max - len) : null;
+  if (len >= max) return fmt(TEXT.limit, { max });
+  return len >= max * NEAR_LIMIT ? plural(max - len, TEXT.left) : null;
 }
 
 function extraAttrs(attrs = {}) {
