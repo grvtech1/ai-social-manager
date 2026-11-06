@@ -358,6 +358,7 @@ export const STRINGS = deepFreeze({
       sendAgain: 'The reply to {name} was not sent. {reason} Nothing was posted, so you can send it again.',
       checkFirst: 'The reply to {name} may already be on {platform}. Open the comment and check before you send again.',
       checkReminder: 'Open the comment on {platform} and check first. Then choose below.',
+      checkNoEdit: 'The reply to {name} on {platform} cannot be changed while it may already be sent. Check it first, then send it as it is.',
       alreadySent: 'The reply to {name} was already sent.',
       markedSent: 'Marked as sent. Nothing more will be sent.',
       markedSentSaid: 'Marked as sent. Nothing more will be sent. Press U to undo.',

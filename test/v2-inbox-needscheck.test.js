@@ -216,3 +216,34 @@ test('a reply the server holds as "sending" stays "sending" on the card after a 
   await h.fire();
   assert.deepEqual(h.calls, [['send', 'cmt_2', { confirmNotPosted: JOB1 }], ['send', 'cmt_2', { confirmNotPosted: JOB2 }]], 'no approve either time (the server would refuse it)');
 });
+
+// ---------- an edit box on a check card (review H1): what he typed must never be dropped for the old draft ----------
+test('"I checked: send again" with an edit box open sends what is in the box, never silently the old draft', async () => {
+  const h = rig([row(4, { status: 'approved', needsCheck: true, lastSendJobId: JOB1 })]);
+  h.actions.sendAgain('cmt_4', { text: '  My new words  ' });
+  await h.fire();
+  assert.deepEqual(h.calls, [['approve', 'cmt_4', 'My new words'], ['send', 'cmt_4', { confirmNotPosted: JOB1 }]], 'the edited text is saved, then sent with the confirmation');
+});
+
+test('"I checked: send again" with an empty box sends nothing and says so; with the box text equal to the draft it is the plain send again', async () => {
+  const h = rig([row(4, { status: 'approved', needsCheck: true, lastSendJobId: JOB1 })]);
+  h.actions.sendAgain('cmt_4', { text: '   ' });
+  await h.fire();
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.said.at(-1), ['assertive', 'Write a reply first.']);
+  h.actions.sendAgain('cmt_4', { text: 'Draft 4' });
+  await h.fire();
+  assert.deepEqual(h.calls, [['approve', 'cmt_4', 'Draft 4'], ['send', 'cmt_4', { confirmNotPosted: JOB1 }]]);
+});
+
+test('a reply the server holds as "sending" cannot be changed: an edited text is refused with a plain sentence and nothing is sent', async () => {
+  const h = rig([row(2, { status: 'sending', needsCheck: true, lastSendJobId: JOB1 })]);
+  h.actions.sendAgain('cmt_2', { text: 'Something else entirely' });
+  await h.fire();
+  assert.deepEqual(h.calls, [], 'the old draft is not sent in its place, and nothing is approved');
+  assert.match(h.said.at(-1)[1], /cannot be changed/i);
+  assert.equal(T.current(h.queue).id, 'cmt_2', 'the card stays');
+  h.actions.sendAgain('cmt_2', { text: 'Draft 2' });
+  await h.fire();
+  assert.deepEqual(h.calls, [['send', 'cmt_2', { confirmNotPosted: JOB1 }]], 'the same text is the plain confirm');
+});

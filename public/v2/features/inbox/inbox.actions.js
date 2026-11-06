@@ -178,12 +178,18 @@ export function createInboxActions(d) {
   // pressed, so a double click (the first press already moved the next card in) or a stale button changes nothing, and nothing is ever confirmed by Enter.
   const waitingToCheck = (id) => { const item = current(d.getQueue()); return item?.id === id && item.sendState === 'check' ? item : null; };
 
-  /** "I checked: it is not there, send again": the same Undo window as every send, then the server is told { confirmNotPosted: <the try he checked> }. */
-  function sendAgain(id) {
+  /**
+   * "I checked: it is not there, send again": the same Undo window as every send, then the server is told { confirmNotPosted: <the try he checked> }.
+   * `text` is given when a reply box is open: what is in it is the reply, never silently the old draft. A reply the server holds as "sending" accepts no change,
+   * so an edited text is refused there (the page does not open the box on a check card; this keeps the rule even if it ever does).
+   */
+  function sendAgain(id, { text } = {}) {
     const item = waitingToCheck(id);
     if (!item) return;
-    const reply = item.draft.trim();
+    const edited = text !== undefined;
+    const reply = String(edited ? text : item.draft).trim();
     if (!reply) { d.say('assertive', T.said.writeFirst); return; }
+    if (edited && item.status === 'sending' && reply !== item.draft.trim()) { d.say('assertive', fmt(T.said.checkNoEdit, names(item))); return; }
     queueSend(item, reply, { confirm: true });
   }
 

@@ -117,10 +117,12 @@ export async function render(pageEl, rest, params, deps = {}) {
     card.removeAttribute('data-leaving'); // when the card stayed (nothing left the queue) it comes back
   }
 
+  const editedText = () => (ui.editing ? (pageEl.querySelector('#draft-in')?.value ?? ui.editText ?? '') : undefined); // the reply box, when it is open
+
   async function keep() {
     const item = current(queue);
     if (!item) return;
-    const text = ui.editing ? (pageEl.querySelector('#draft-in')?.value ?? ui.editText ?? '') : undefined;
+    const text = editedText();
     const plan = planOf(item);
     if (plan !== 'draft' || text !== undefined) {
       const blank = text !== undefined && !text.trim(); // nothing will leave: no animation, just the reminder
@@ -137,7 +139,8 @@ export async function render(pageEl, rest, params, deps = {}) {
 
   function edit() {
     const item = current(queue);
-    if (!item || item.cat === 'flagged' || ui.editing) return;
+    // A check card is not editable: what he would type could never replace the reply that may already be on the platform (it is only sent again as it is).
+    if (!item || item.cat === 'flagged' || planOf(item) === 'check' || ui.editing) return;
     ui = Object.freeze({ ...ui, editing: true, editText: null });
     paint('edit');
   }
@@ -228,7 +231,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   }
 
   pageEl.setAttribute('data-screen', 'inbox');
-  const CLICK = { keep, edit, drop: DO.drop, later: DO.later, catall: DO.catall, fetch: fetchNow, retry: begin, dismiss: DO.dismiss, 'undo-send': (id) => actions.undoSend(id), 'confirm-send': (id) => actions.sendAgain(id), 'mark-sent': (id) => actions.markSent(id) };
+  const CLICK = { keep, edit, drop: DO.drop, later: DO.later, catall: DO.catall, fetch: fetchNow, retry: begin, dismiss: DO.dismiss, 'undo-send': (id) => actions.undoSend(id), 'confirm-send': (id) => actions.sendAgain(id, { text: editedText() }), 'mark-sent': (id) => actions.markSent(id) };
   let lastSendClick = -Infinity;
   pageEl.addEventListener('click', (e) => {
     const b = e.target?.closest?.('[data-action]');

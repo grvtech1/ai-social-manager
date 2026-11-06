@@ -1896,3 +1896,18 @@ test('route: on a touch screen the reply box is scrolled into view when it takes
   await tick();
   assert.deepEqual(seen, [['draft-in', { block: 'center', behavior: 'auto' }]], 'only the reply box, centred (no animation: reduced motion is on in this rig)');
 });
+
+// ---------- wave 4 review H1: a check card is not editable ----------
+test('route: Edit does not open the reply box on a check card (click or the E key), so an edit can never be lost behind "send again"', async () => {
+  const r = await routeRig({ n: 3, jobs: [{ status: 'failed', last_error: 'The connection dropped', result: { delivery: 'ambiguous' } }] });
+  r.key('Enter');
+  await r.fireAll();
+  assert.match(r.page.innerHTML, /data-action="confirm-send:cmt_1"/, 'it is a check card');
+  r.click('edit');
+  assert.doesNotMatch(r.page.innerHTML, /id="draft-in"/);
+  r.key('e');
+  assert.doesNotMatch(r.page.innerHTML, /id="draft-in"/);
+  r.click('confirm-send:cmt_1');
+  await r.fireAll();
+  assert.deepEqual(r.calls.filter((c) => c[0] === 'approve').at(-1), ['approve', 'cmt_1', 'Draft 1'], 'the draft that was shown is the one that goes out');
+});
