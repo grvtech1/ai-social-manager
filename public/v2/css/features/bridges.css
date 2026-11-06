@@ -19,6 +19,11 @@
 /* the older Accounts page: its head and the three account cards are the new Settings > Accounts */
 [data-kind="v2"] .pp-bridge--connections [class~="view-head"],
 [data-kind="v2"] .pp-bridge--connections [class~="grid"][class~="g2"] { display: none; }
+/* the older Videos studio (opened for one video): the new Videos page owns the list, the filter, the heading and the way back; the tools stay */
+[data-kind="v2"] .pp-bridge--studio [class~="view-head"],
+[data-kind="v2"] .pp-bridge--studio [id="content-list"],
+[data-kind="v2"] .pp-bridge--studio [class~="back-link"] { display: none; }
+[data-kind="v2"] .pp-bridge--studio [class~="studio"] { grid-template-columns: minmax(0, 1fr); }
 
 /* phone: the older pages draw 37 px buttons, tabs and summaries; every one is at least 44 px high here (the laptop keeps the older sizes) */
 @media (max-width: 47.99rem) {

@@ -144,7 +144,7 @@ export const STRINGS = deepFreeze({
       next: 'Next 3 slots', later: 'Later', free: 'Free slot', none: 'Nothing is scheduled yet. Approve a video, then press Publish or schedule.',
     },
     detail: {
-      back: 'All videos', edit: 'Edit video', editHint: 'Captions, scenes, voice, music and moves in one place', tabsLabel: 'Video sections', details: 'Video details',
+      back: 'All videos', edit: 'Edit video', editHint: 'Captions, scenes, voice, music and moves in one place', moreTools: 'More tools', moreHint: 'Reject, regenerate, cancel and the other tools', tabsLabel: 'Video sections', details: 'Video details',
       eyebrow: '{seconds} s · 9:16 video', scene: 'Scene {n}', roles: { hook: 'Hook', context: 'Context', explanation: 'Explanation', takeaway: 'Takeaway', cta: 'Call to action' }, noVideo: 'No video yet. The cover and stills are drafts from the script.',
       tabs: { checks: 'Checks', script: 'Script', takes: 'Takes', details: 'Details' },
     },
@@ -450,6 +450,7 @@ export const STRINGS = deepFreeze({
     failed: 'This part did not load: {why}',
     badView: 'This tool is not available.',
     badPost: 'This post address is not valid.',
+    badVideo: 'This video address is not valid.',
     noAssets: 'The list of assets and rights was not found on the older page.',
     strip: 'More tools',
     intro: {
@@ -457,9 +458,10 @@ export const STRINGS = deepFreeze({
       ideas: 'Add a link, trends, evidence, sources, competitor watch and every topic with its score.',
       posts: 'Daily draft settings and the Comment to DM rules for image posts.',
       post: 'Add a photo slide, set up Comment to DM and use the other tools for this post.',
+      video: 'Reject with a reason, regenerate a part with your own instructions, cancel the video, AI compare, feedback, covers, clips and your own files.',
     },
-    back: { inbox: 'Back to Inbox', ideas: 'Back to Ideas', posts: 'Back to Image posts', post: 'Back to this post' },
-    titles: { inbox: 'Inbox: more tools', ideas: 'Ideas: more tools', posts: 'Image posts: more tools' },
+    back: { inbox: 'Back to Inbox', ideas: 'Back to Ideas', posts: 'Back to Image posts', post: 'Back to this post', video: 'Back to this video' },
+    titles: { inbox: 'Inbox: more tools', ideas: 'Ideas: more tools', posts: 'Image posts: more tools', videos: 'Video: more tools' },
     accounts: { posts: 'Posts and the weekly bundle', assets: 'Assets and rights' },
   },
   // R4-V2 P6.5: recording mode (one line at a time, big text, one button).

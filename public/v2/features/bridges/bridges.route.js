@@ -1,4 +1,4 @@
-// R4-V2 P6-BRIDGES: the "More tools" pages (#/inbox/tools, #/ideas/tools, #/posts/tools, #/posts/<id>/tools): a small page with a Back link that
+// R4-V2 P6-BRIDGES: the "More tools" pages (#/inbox/tools, #/ideas/tools, #/posts/tools, #/posts/<id>/tools, #/videos/<id>/tools): a small page with a Back link that
 // mounts one v1 page through its bridge. render(pageEl, rest, params, deps?) -> { destroy }. A v2 page gets a DETACHED container: look nodes up on pageEl.
 // Rows are in bridges.rows.js. deps (tests): paint(el, markup), mount(hostEl, { view, params }) -> { destroy }.
 import { html } from '../../core/dom.js';
@@ -12,11 +12,13 @@ const BRIDGES = Object.freeze({
   inbox: () => import('./inbox.bridge.js'),
   ideas: () => import('./ideas.bridge.js'),
   posts: () => import('./posts.bridge.js'),
+  videos: () => import('./videos.bridge.js'),
 });
 const VIEW = Object.freeze({ inbox: 'community', ideas: 'research' });
 
 /** What the page shows for `area` and the address parts before "tools": { view, params, back, backLabel, intro }. */
 function describe(area, rest) {
+  if (area === 'videos') return { view: 'detail', params: { id: rest[0] }, back: `#/videos/${encodeURIComponent(rest[0])}`, backLabel: T.back.video, intro: T.intro.video };
   if (area !== 'posts') return { view: VIEW[area], params: {}, back: `#/${area}`, backLabel: T.back[area], intro: T.intro[area] };
   const id = rest.length === 2 ? rest[0] : null;
   if (id === null) return { view: 'list', params: {}, back: '#/posts', backLabel: T.back.posts, intro: T.intro.posts };

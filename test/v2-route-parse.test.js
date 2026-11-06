@@ -128,6 +128,8 @@ const ROUTE_TABLE = [
   ['#/videos/abc?tab=checks', 'videos', 'videos', 'v2', null, ['abc'], { tab: 'checks' }],
   ['#/videos?view=schedule', 'videos', 'videos', 'v2', null, [], { view: 'schedule' }], // the Videos page has a schedule view of its own
   ['#/videos/abc/edit?step=cut', 'edit', 'videos', 'legacy', 'editor', ['abc'], { step: 'cut' }], // the editor stays v1 until E1
+  ['#/videos/abc/tools', 'videos-tools', 'videos', 'v2', null, ['abc', 'tools'], {}], // More tools for one video (the older studio detail)
+  ['#/videos/a%2Fb/tools', 'videos', 'videos', 'v2', null, ['a%2Fb', 'tools'], {}], // an id that is not one safe path part never reaches the bridge
   ['#/calendar', 'calendar', 'calendar', 'v2', null, [], {}],
   ['#/automations', 'automations', 'automations', 'v2', null, [], {}],
   ['#/media', 'media', 'videos', 'legacy', 'studio', [], {}], // v6: Media library is a sub-tab of Videos; the Videos tab stays current
@@ -163,7 +165,7 @@ test('an unknown Settings section falls back to #/settings', () => {
 });
 
 test('wave 2: the v2 rows are exactly Today, Videos, Ideas, Inbox, Stats, Posts and Settings; the editor and Media stay legacy', () => {
-  assert.deepEqual(ROUTES.filter((r) => r.kind === 'v2').map((r) => r.key).sort(), ['automations', 'calendar', 'ideas', 'ideas-tools', 'inbox', 'inbox-tools', 'posts', 'posts-tools', 'record', 'settings', 'stats', 'today', 'videos']);
+  assert.deepEqual(ROUTES.filter((r) => r.kind === 'v2').map((r) => r.key).sort(), ['automations', 'calendar', 'ideas', 'ideas-tools', 'inbox', 'inbox-tools', 'posts', 'posts-tools', 'record', 'settings', 'stats', 'today', 'videos', 'videos-tools']);
   assert.deepEqual(ROUTES.filter((r) => r.kind === 'legacy').map((r) => r.key).sort(), ['edit', 'media']);
 });
 
