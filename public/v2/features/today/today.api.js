@@ -47,6 +47,7 @@ function detailOf(d) {
     durationS: Number(d?.render?.duration_s) > 0 ? Number(d.render.duration_s) : null,
     urlsFb: Boolean(d?.urls?.fb),
     fbNeedsReview: Boolean(d?.urls?.fbNeedsReview),
+    plannedAt: d?.item?.scheduled_at ?? null, // the time he planned for it: the publish sheet starts from it (as v1 does)
   };
 }
 
@@ -170,7 +171,7 @@ export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata' } = {
 /** What the publish sheet (shared/publish-sheet.js) takes for the lead video. `posts` null = the sheet loads the posts itself (for the one-a-day check); [] would switch that check off. */
 export function publishInput(video, { accounts = null, settings = null, detail = null, posts = null } = {}) {
   return {
-    video: { id: video.id, title: video.title, targetPlatforms: [...video.targets], plannedAt: null, durationS: detail?.durationS ?? null, fbReady: Boolean(detail?.urlsFb), fbNeedsReview: Boolean(detail?.fbNeedsReview) },
+    video: { id: video.id, title: video.title, targetPlatforms: [...video.targets], plannedAt: detail?.plannedAt ?? null, durationS: detail?.durationS ?? null, fbReady: Boolean(detail?.urlsFb), fbNeedsReview: Boolean(detail?.fbNeedsReview) },
     accounts, settings, posts,
   };
 }

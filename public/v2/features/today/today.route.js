@@ -31,24 +31,28 @@ const nextReview = (videos) => {
   return v ? { id: v.id, short: v.title } : null;
 };
 
-/** deps (tests): appData, api, go(hash), say(kind, text), load (loadToday), importSheet(). */
+const askConfirm = async (options) => (await import('../../ui/confirm-dialog.js')).confirmDialog(options);
+
+/** deps (tests): appData, api, go(hash), say(kind, text), load (loadToday), importSheet(), confirm(options), fire(event). */
 export async function render(pageEl, rest, params, deps = {}) {
   const appData = deps.appData ?? getAppData();
   const call = deps.api ?? lazyApi;
   const say = deps.say ?? announce;
   const go = deps.go ?? ((hash) => { globalThis.location.hash = hash; });
   const load = deps.load ?? loadToday;
+  const ask = deps.confirm ?? askConfirm;
+  const fire = deps.fire ?? ((event) => globalThis.dispatchEvent?.(event)); // the shell's top-bar pill listens on the window
   const importSheet = deps.importSheet ?? (() => import('../../shared/publish-sheet.js'));
 
   let alive = true;
   let inputs = null;
   let model = null;
   let signature = '';
-  let ui = Object.freeze({ published: null, flash: {} });
+  let ui = Object.freeze({ published: null, flash: {}, status: null });
   let inflight = null;
 
   function show(next) {
-    const sig = JSON.stringify({ ...next, snapshot: null, published: ui.published });
+    const sig = JSON.stringify({ ...next, snapshot: null, published: ui.published, status: ui.status });
     if (sig === signature) return;
     const prev = model;
     model = next;
@@ -57,9 +61,18 @@ export async function render(pageEl, rest, params, deps = {}) {
     paint(pageEl, todayHtml(next, ui), { prevCounts: prev?.film.counts ?? null, counts: next.film.counts });
   }
 
+  /** What happened, written on the page AND said to a screen reader (the live regions are invisible). */
+  function report(tone, text) {
+    ui = Object.freeze({ ...ui, status: { tone, text } });
+    if (model) show(model);
+    say(tone === 'error' ? 'assertive' : 'polite', text);
+  }
+
   function fail(err) {
     if (!alive || err?.name === 'AbortError') return;
-    if (!model) { signature = ''; paint(pageEl, errorHtml(T.loadFailed)); }
+    if (model) { report('error', T.loadFailed); return; } // the last good page stays, with the reason written on it
+    signature = '';
+    paint(pageEl, errorHtml(T.loadFailed));
     say('assertive', T.loadFailed);
   }
 
@@ -75,7 +88,22 @@ export async function render(pageEl, rest, params, deps = {}) {
   }
 
   const reload = () => appData.load({ force: true });
-  const post = (path, body, said) => async () => { await call('POST', path, body); await reload(); say('polite', said); };
+  async function release(el) {
+    const C = T.confirmRelease;
+    if (!await ask({ title: C.title, body: C.body, confirmLabel: C.confirm, cancelLabel: C.cancel, opener: el })) return; // Cancel is the default
+    const ops = await call('POST', '/api/ops/emergency-stop', { on: false });
+    fire(new CustomEvent('app:estop-changed', { detail: ops })); // the top-bar pill and banner follow, as in System
+    fire(new Event('app:settings-changed'));
+    await reload();
+    report('ok', T.done.released);
+  }
+
+  async function resume() {
+    await call('POST', '/api/ops/pause', { component: 'worker', paused: false });
+    fire(new Event('app:settings-changed'));
+    await reload();
+    report('ok', T.done.resumed);
+  }
 
   async function publish() {
     const video = model.hero.video;
@@ -87,21 +115,21 @@ export async function render(pageEl, rest, params, deps = {}) {
     const went = result.mode === 'now';
     if (went) ui = Object.freeze({ ...ui, published: { title: video.title, platforms: video.targets.map((p) => PLATFORM_NAME[p] ?? p), next: nextReview(model.snapshot.videos.filter((v) => v.id !== video.id)) } });
     await reload();
-    say('polite', went ? T.done.published : T.done.scheduled);
+    report('ok', went ? T.done.published : T.done.scheduled);
     if (went) { const h = pageEl.querySelector('#h-next'); h?.setAttribute('tabindex', '-1'); h?.focus({ preventScroll: true }); }
   }
 
   const actions = {
     publish,
-    release: post('/api/ops/emergency-stop', { on: false }, T.done.released),
-    resume: post('/api/ops/pause', { component: 'worker', paused: false }, T.done.resumed),
+    release,
+    resume,
     uploads: () => { say('polite', T.uploads.open); go(uploadsTarget(model.snapshot.videos)); },
     ackpub: () => { ui = Object.freeze({ ...ui, published: null }); signature = ''; show(model); },
     retry: () => refresh(),
   };
 
   pageEl.setAttribute('data-screen', 'today');
-  bindToday(pageEl, actions, () => say('assertive', T.done.failed));
+  bindToday(pageEl, actions, () => report('error', T.done.failed));
   await refresh();
   const off = appData.store.subscribe((next, prev) => { if (next.snapshot !== prev.snapshot) refresh(); });
   return { destroy: () => { alive = false; off(); } };

@@ -5,6 +5,8 @@
    lost: every list ends in a "See all" link, and the problems band (never shortened here) has its own "Show all" button. */
 [data-kind="v2"] .tday-stack { display: grid; gap: var(--pp-section-gap); min-width: 0; }
 [data-kind="v2"] .tday-bad { color: var(--pp-danger); }
+[data-kind="v2"] .tday-status { margin: 0 0 var(--pp-space-4); font-weight: 700; }
+[data-kind="v2"] .errbox[data-slot="status"] { margin-bottom: var(--pp-space-4); }
 [data-kind="v2"] .tday-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); align-items: start; gap: var(--pp-section-gap); min-width: 0; }
 [data-kind="v2"] .tday-col { display: grid; gap: var(--pp-section-gap); min-width: 0; }
 [data-kind="v2"] .tday-col:empty { display: none; }

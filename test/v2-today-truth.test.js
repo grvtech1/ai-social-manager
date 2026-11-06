@@ -244,13 +244,14 @@ const TABLE = {
 };
 
 test('loader: asks exactly the Today endpoints through query(), the shared overview under the shared key', async () => {
-  const { calls, asked, deps } = fakeDeps({ ...TABLE, [`/api/content/${'v' + (n + 1)}`]: { qc: { checks: [{ status: 'warn' }, { status: 'pass' }, { status: 'fail' }] }, render: { duration_s: 41.2 }, urls: { fb: null } } });
+  const { calls, asked, deps } = fakeDeps({ ...TABLE, [`/api/content/${'v' + (n + 1)}`]: { qc: { checks: [{ status: 'warn' }, { status: 'pass' }, { status: 'fail' }] }, item: { scheduled_at: '2026-11-08T13:00:00.000Z' }, render: { duration_s: 41.2 }, urls: { fb: null } } });
   const got = await loadToday(deps);
   assert.deepEqual([...calls].filter((c) => !c.startsWith('GET /api/content/')).sort(), Object.keys(TABLE).map((p) => `GET ${p}`).sort());
   assert.ok(asked.some((a) => a.key === 'app:overview'), 'overview shares the store key (one request)');
   assert.ok(asked.every((a) => a.key.startsWith('today:') || a.key.startsWith('app:')));
   assert.equal(got.detail?.warnings, 2, 'warn and fail both count as accepted warnings, as v1 does');
   assert.equal(got.detail?.durationS, 41.2);
+  assert.equal(got.detail?.plannedAt, '2026-11-08T13:00:00.000Z', 'the item planned time is kept');
   assert.ok(got.snapshot && got.overview);
   assert.ok(asked.filter((a) => a.key.startsWith('today:')).every((a) => TODAY_QUERIES.includes(a.key) || a.key.startsWith('today:detail:')), 'every Today key is listed in TODAY_QUERIES');
 });
@@ -290,6 +291,9 @@ test('publishInput maps a ready video and its detail to what the publish sheet t
   assert.equal(input.video.durationS, 95);
   assert.equal(input.video.fbReady, true);
   assert.equal(input.video.fbNeedsReview, true);
+  assert.equal(input.video.plannedAt, null, 'no planned time -> null');
+  const planned = publishInput(t.hero.video, { detail: { plannedAt: '2026-11-08T13:00:00.000Z' } });
+  assert.equal(planned.video.plannedAt, '2026-11-08T13:00:00.000Z', 'the planned time of the item reaches the sheet');
   assert.deepEqual(input.video.targetPlatforms, ['youtube', 'instagram']);
   assert.equal(input.accounts, CONNECTED);
   assert.equal(publishInput(t.hero.video, { settings: {} }).posts, null, 'null: the sheet loads the posts itself');
@@ -332,15 +336,17 @@ const flush = () => new Promise((r) => setImmediate(r));
 
 function harness(initial) {
   const store = createStore({ status: 'idle', snapshot: null, error: null });
-  const log = { loads: [], api: [], said: [], went: [] };
+  const log = { loads: [], api: [], said: [], went: [], confirms: [], events: [] };
   let current = initial;
-  const flags = { failApi: false };
+  const flags = { failApi: false, confirm: true, sheet: 'now', sheetFails: false };
   const appData = { store, load: async ({ force } = {}) => { log.loads.push(Boolean(force)); store.patch({ snapshot: { at: log.loads.length } }); } };
   const deps = {
     appData, say: (k, t) => log.said.push(`${k}: ${t}`), go: (h) => log.went.push(h),
-    api: async (m, p, b) => { if (flags.failApi) throw new Error('nope'); log.api.push(`${m} ${p} ${JSON.stringify(b)}`); return {}; },
+    api: async (m, p, b) => { if (flags.failApi) throw new Error('nope'); log.api.push(`${m} ${p} ${JSON.stringify(b)}`); return p.includes('emergency-stop') ? { emergencyStop: Boolean(b.on) } : {}; },
+    confirm: async (o) => { log.confirms.push(o); return flags.confirm; },
+    fire: (ev) => log.events.push(`${ev.type}:${JSON.stringify(ev.detail ?? null)}`),
     load: async () => { if (current instanceof Error) throw current; return current; },
-    importSheet: async () => ({ openPublish: (input) => { log.sheet = input; return { closed: Promise.resolve({ mode: 'now', postIds: ['p1'] }) }; } }),
+    importSheet: async () => { if (flags.sheetFails) throw new Error('chunk'); return { openPublish: (input) => { log.sheet = input; return { closed: Promise.resolve({ mode: flags.sheet, postIds: ['p1'] }) }; } }; },
   };
   const click = async (page, action, href = null) => {
     const el = { tagName: href ? 'A' : 'BUTTON', getAttribute: (k) => (k === 'data-action' ? action : k === 'href' ? href : null), setAttribute() {}, removeAttribute() {} };
@@ -370,7 +376,20 @@ test('route: a failed first load paints ONE retry box (no throw) and says it ass
   assert.ok(page.html.includes('class="next"'));
 });
 
-test('route: Release publishing posts the release, reloads the shared data and says so politely', async () => {
+test('route: Release asks first (Cancel by default); Cancel sends nothing', async () => {
+  const h = harness(inputs({ items: [item('approved')], alerts: [{ level: 'danger', text: 'Emergency stop is ON — nothing will be published.', action: 'operations' }] }));
+  const page = stubPage();
+  await render(page, [], {}, h.deps);
+  h.flags.confirm = false;
+  await h.click(page, 'release');
+  assert.equal(h.log.confirms.length, 1);
+  assert.equal(h.log.confirms[0].title, 'Release publishing?');
+  assert.equal(h.log.confirms[0].cancelLabel, 'Cancel');
+  assert.deepEqual(h.log.api, [], 'nothing is sent after Cancel');
+  assert.ok(!page.html.includes('data-slot="status"'), 'and nothing is shown');
+});
+
+test('route: Release posts the release, reloads, refreshes the top-bar pill, and shows and announces the result', async () => {
   const h = harness(inputs({ items: [item('approved')], alerts: [{ level: 'danger', text: 'Emergency stop is ON — nothing will be published.', action: 'operations' }] }));
   const page = stubPage();
   await render(page, [], {}, h.deps);
@@ -379,17 +398,54 @@ test('route: Release publishing posts the release, reloads the shared data and s
   assert.deepEqual(h.log.api, ['POST /api/ops/emergency-stop {"on":false}']);
   assert.ok(h.log.loads.includes(true), 'a forced reload of the shared data');
   assert.ok(h.log.said.includes('polite: Publishing is released.'));
+  assert.deepEqual(h.log.events, ['app:estop-changed:{"emergencyStop":false}', 'app:settings-changed:null']);
+  assert.match(page.html, /data-slot="status"[^>]*data-tone="ok"[^>]*>[^<]*Publishing is released./, 'a sighted user sees it');
 });
 
-test('route: Resume posts the worker resume; a failing action says it assertively and does not throw', async () => {
+test('route: Resume posts the worker resume and refreshes the pill; the result is visible', async () => {
   const h = harness(inputs({ items: many(2, 'idea'), alerts: [PAUSED_ALERT] }));
   const page = stubPage();
   await render(page, [], {}, h.deps);
   await h.click(page, 'resume');
   assert.deepEqual(h.log.api, ['POST /api/ops/pause {"component":"worker","paused":false}']);
-  h.flags.failApi = true;
-  await h.click(page, 'resume');
-  assert.ok(h.log.said.includes('assertive: That did not work. Try again, or open System.'));
+  assert.deepEqual(h.log.events, ['app:settings-changed:null']);
+  assert.ok(page.html.includes('Background work is running again.'));
+});
+
+test('route: when Release, Resume or Publish fails, a sighted user SEES the failure (error box) and it is announced; the next try clears it', async () => {
+  const stopped = { level: 'danger', text: 'Emergency stop is ON — nothing will be published.', action: 'operations' };
+  const cases = [
+    ['release', inputs({ items: [item('approved')], alerts: [stopped] }), (h) => { h.flags.failApi = true; }],
+    ['resume', inputs({ items: many(2, 'idea'), alerts: [PAUSED_ALERT] }), (h) => { h.flags.failApi = true; }],
+    ['publish', Object.assign(readyInputs(null), { settings: { publishing: { postTimes: {} } } }), (h) => { h.flags.sheetFails = true; }],
+  ];
+  for (const [action, data, breakIt] of cases) {
+    const h = harness(data);
+    const page = stubPage();
+    await render(page, [], {}, h.deps);
+    breakIt(h);
+    await h.click(page, action);
+    assert.match(page.html, /data-slot="status"[^>]*data-tone="error"/, `${action}: a visible error`);
+    assert.ok(page.html.includes('That did not work. Try again, or open System.'), `${action}: the words`);
+    assert.ok(h.log.said.includes('assertive: That did not work. Try again, or open System.'), `${action}: still announced`);
+    h.flags.failApi = false;
+    h.flags.sheetFails = false;
+    await h.click(page, action);
+    assert.ok(!page.html.includes('data-tone="error"'), `${action}: a new try clears the old error`);
+  }
+});
+
+test('route: a scheduled publish shows "Scheduled." on the page; Publish-now shows the live moment', async () => {
+  const lead = readyInputs(null);
+  lead.settings = { publishing: { postTimes: {} } };
+  const h = harness(lead);
+  h.flags.sheet = 'scheduled';
+  const page = stubPage();
+  await render(page, [], {}, h.deps);
+  await h.click(page, 'publish');
+  await flush();
+  assert.ok(page.html.includes('data-tone="ok"') && page.html.includes('Scheduled.'));
+  assert.ok(!page.html.includes('Live now'));
 });
 
 test('route: the uploads button opens the video that needs one tap; none -> the ready list', async () => {

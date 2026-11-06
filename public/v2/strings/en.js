@@ -107,6 +107,7 @@ export const STRINGS = deepFreeze({
     uploads: { open: 'Opening the video that needs a fix.' },
     retry: 'Try again', openSystem: 'Open System',
     loadFailed: 'Today could not be loaded. The app may be restarting. Nothing is lost: your videos, drafts and schedule are saved on this PC.',
+    confirmRelease: { title: 'Release publishing?', body: 'Paused publishing will carry on, and planned posts can go out again.', confirm: 'Release publishing', cancel: 'Cancel' },
     done: { published: 'Done. The video is going out.', scheduled: 'Scheduled.', released: 'Publishing is released.', resumed: 'Background work is running again.', failed: 'That did not work. Try again, or open System.' },
   },
 });

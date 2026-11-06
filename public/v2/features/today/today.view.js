@@ -73,9 +73,16 @@ function mineCard(mine) {
   return card('h-mine', T.mine.title, null, { href: '#/stats', label: T.mine.numbers }, html`<ul class="tday-rows">${rows}</ul>`);
 }
 
-/** The whole page body. `ui` = { published: { title, platforms, next } | null, flash: { <stage>: true } }. */
+/** The result of the last action, written on the page (the live regions are for screen readers only): an error box, or a plain line. */
+function statusLine(status) {
+  if (!status) return '';
+  if (status.tone === 'error') return html`<div class="errbox" data-slot="status" data-tone="error">${icon('alert')}<p class="errbox-what">${status.text}</p></div>`;
+  return html`<p class="tday-status" data-slot="status" data-tone="ok">${status.text}</p>`;
+}
+
+/** The whole page body. `ui` = { published: { title, platforms, next } | null, flash: { <stage>: true }, status: { tone: 'ok' | 'error', text } | null }. */
 export function todayHtml(model, ui = {}) {
-  return html`${pageHeader({ strip: model.strip, title: T.title, summaryHtml: dayLine(model) })}<div class="tday-stack">${problemsBand({ rows: model.problems, jobsLine: model.jobsLine })}${lead(model, ui.published)}${filmStrip({ counts: model.film.counts, needsYou: model.film.needsYou, flash: ui.flash ?? {} })}<div class="tday-grid"><div class="tday-col">${recordCard(model.record)}${workingCard(model.working)}</div><div class="tday-col">${planCard(model.plan)}${mineCard(model.mine)}</div></div></div>`;
+  return html`${pageHeader({ strip: model.strip, title: T.title, summaryHtml: dayLine(model) })}${statusLine(ui.status)}<div class="tday-stack">${problemsBand({ rows: model.problems, jobsLine: model.jobsLine })}${lead(model, ui.published)}${filmStrip({ counts: model.film.counts, needsYou: model.film.needsYou, flash: ui.flash ?? {} })}<div class="tday-grid"><div class="tday-col">${recordCard(model.record)}${workingCard(model.working)}</div><div class="tday-col">${planCard(model.plan)}${mineCard(model.mine)}</div></div></div>`;
 }
 
 export function errorHtml(what) {
