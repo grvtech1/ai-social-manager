@@ -12,7 +12,7 @@
 
 /* ===== List: search, view switch, filter chip, groups, rows ===== */
 [data-kind="v2"] .vtools { display: flex; flex-wrap: wrap; gap: var(--pp-space-3); margin-bottom: var(--pp-space-5); }
-[data-kind="v2"] .searchfield { position: relative; flex: 1 1 12.5rem; }
+[data-kind="v2"] .searchfield { position: relative; flex: 1 1 8rem; }
 [data-kind="v2"] .searchfield > .i { position: absolute; left: var(--pp-space-3); top: 50%; transform: translateY(-50%); color: var(--pp-text-muted); pointer-events: none; }
 [data-kind="v2"] .searchfield .input { padding-left: var(--pp-space-10); }
 [data-kind="v2"] .filterchip { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-2); margin: 0 0 var(--pp-space-4); padding: var(--pp-space-1) var(--pp-space-1) var(--pp-space-1) var(--pp-space-3); border-radius: var(--pp-radius-ctl); background: var(--pp-accent-soft); color: var(--pp-accent-soft-text); font-size: .875rem; line-height: 1.25rem; font-weight: 700; }
@@ -87,6 +87,20 @@
   [data-kind="v2"] .vids.show-detail .vpane { display: none; }
   [data-kind="v2"] .vids.show-detail .vdetail { display: grid; }
   [data-kind="v2"] .vd-back { display: block; }
+  /* Compact rows (the v5 list measured 1,903 px at 390): a 28 px poster, a one-line title, the sticker and its words on one line.
+     A row is about 64 px and never under the 44 px target; the full title is on the video page. */
+  [data-kind="v2"] .vtools { margin-bottom: var(--pp-space-3); }
+  [data-kind="v2"] .vgroup + .vgroup { margin-top: var(--pp-space-4); }
+  [data-kind="v2"] .vlist { gap: var(--pp-space-1); }
+  [data-kind="v2"] .vrow { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--pp-space-2-5); min-height: var(--pp-target); padding: var(--pp-space-1-5) var(--pp-space-3); }
+  [data-kind="v2"] .vrow-body { gap: 0; }
+  [data-kind="v2"] .vrow .poster { width: 1.75rem; }
+  [data-kind="v2"] .vrow .row-ico { width: 1.75rem; }
+  [data-kind="v2"] .vrow .row-t { -webkit-line-clamp: 1; }
+  [data-kind="v2"] .vrow .row-s { flex-wrap: nowrap; margin-top: var(--pp-space-0-5); }
+  [data-kind="v2"] .vrow .row-s > .tag { flex: none; }
+  [data-kind="v2"] .vrow .row-s > :not(.tag) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-kind="v2"] .more-row { padding: 0 var(--pp-space-3); }
 }
 @container vd (max-width: 39.99rem) {
   [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "player" "tabs"; grid-template-rows: auto; }

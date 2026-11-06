@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createDocument, press, FakeElement, FakeEvent } from './v2-fake-dom.mjs';
+import { parseRules, declarations } from './v2-css-util.mjs';
 
 const fdoc = createDocument();
 globalThis.document = fdoc;
@@ -806,6 +807,27 @@ test('route: Publish with no settings loaded says so in plain words, never a raw
   assert.doesNotMatch(p.slots[2].innerHTML, /TypeError|Cannot read/);
   assert.equal(server.sent.length, asked, 'nothing was sent');
   p.close();
+});
+
+// ---------- the phone list is compact: the v5 list measured 1,903 px at 390, the first build 2,600 ----------
+test('videos.css: in a narrow list a row is about 64 px - a small poster, a one-line title, the sticker and its words on one line, never under the 44 px target', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'v2', 'css', 'features', 'videos.css'), 'utf8');
+  const narrow = parseRules(css).filter((r) => r.at === '@container vwrap (max-width: 47.99rem)');
+  const rule = (sel) => Object.fromEntries(declarations(narrow.find((r) => r.sel === sel)?.body ?? '').map((d) => [d.prop, d.value]));
+  const row = rule('[data-kind="v2"] .vrow');
+  assert.match(row['grid-template-columns'] ?? '', /^1\.75rem /, 'a poster 28 px wide (50 px tall) instead of 40 px (71 px tall)');
+  assert.equal(row['min-height'], 'var(--pp-target)', 'a row is never a target under 44 px');
+  assert.match(row.padding ?? '', /^var\(--pp-space-1-5\) /, 'the row padding is 6 px, not 10');
+  assert.equal(rule('[data-kind="v2"] .vrow .poster').width, '1.75rem');
+  assert.equal(rule('[data-kind="v2"] .vrow .row-t')['-webkit-line-clamp'], '1', 'the title is one line');
+  assert.equal(rule('[data-kind="v2"] .vrow .row-s')['flex-wrap'], 'nowrap', 'the sticker and its words stay on one line');
+  assert.equal(rule('[data-kind="v2"] .vrow .row-s > :not(.tag)')['text-overflow'], 'ellipsis', 'a long sentence is cut, the sticker is not');
+  assert.equal(rule('[data-kind="v2"] .vrow-body').gap, '0', 'title and sticker line sit 2 px apart, not 4 + 4');
+  assert.equal(rule('[data-kind="v2"] .vlist').gap, 'var(--pp-space-1)');
+  assert.equal(rule('[data-kind="v2"] .vgroup + .vgroup')['margin-top'], 'var(--pp-space-4)');
+  assert.equal(rule('[data-kind="v2"] .more-row').padding, '0 var(--pp-space-3)');
+  assert.equal(rule('[data-kind="v2"] .vtools')['margin-bottom'], 'var(--pp-space-3)');
+  assert.match(css, /\.searchfield \{ position: relative; flex: 1 1 8rem; \}/, 'the search field and the view switch fit on one line at 390');
 });
 
 // ---------- hygiene of the package ----------
