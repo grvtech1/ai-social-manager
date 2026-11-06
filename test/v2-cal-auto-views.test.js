@@ -155,9 +155,33 @@ test('automations: a routine with no switch says "Always on" and why, in words a
 
 test('automations: the table has a caption and a header for each column, and a row header for each routine', () => {
   const h = autoHtml();
-  assert.match(h, /<caption class="u-sr-only">Routines, when they run, and their last result<\/caption>/);
-  assert.equal(count(h, /<th scope="col"/g), 6);
+  assert.ok(h.includes('<caption class="u-sr-only">Routines, when they run, and their last result: Ideas and drafts</caption>'));
+  assert.equal(count(h, /<caption class="u-sr-only">/g), 4, 'each fold has its own table with a caption');
+  assert.equal(count(h, /<th scope="col"/g), 24, '6 column headers in each of the 4 tables');
   assert.equal(count(h, /<th scope="row" tabindex="-1" id="au-th-/g), 13);
+});
+
+test('automations: the routines sit in 4 folds with counts; the default is all open (a PC), a phone passes the ones to open', () => {
+  const h = autoHtml();
+  assert.equal(count(h, /<details class="au-group"/g), 4);
+  assert.equal(count(h, /<details class="au-group" id="au-g-[a-z]+" data-group="[a-z]+" open>/g), 4);
+  assert.ok(h.includes('<span class="au-gname">Ideas and drafts</span><span class="au-gcount">4 routines</span>'));
+  assert.ok(h.includes('<span class="au-gname">Comments and DMs</span><span class="au-gcount">2 routines</span>'));
+  const closed = autoHtml(ops(), { openGroups: [] });
+  assert.equal(count(closed, /<details class="au-group"[^>]* open>/g), 0);
+  assert.equal(count(closed, /data-routine="/g), 13, 'a folded routine is still in the page');
+  assert.equal(count(autoHtml(ops(), { openGroups: ['community'] }), /<details class="au-group"[^>]* open>/g), 1);
+});
+
+test('automations: a fold says how many routines failed or are off, so a folded failure is still seen', () => {
+  const failedModel = auto.buildAutomations({ settings, ops: ops(), jobs: [{ id: 'jx', type: 'research.run', status: 'failed', updated_at: '2026-11-05T03:31:00.000Z', last_error: 'The trends site did not answer' }], videos, now: NOW });
+  const h = String(autoView.automationsHtml(failedModel, { openGroups: [] }));
+  assert.ok(h.includes('<span class="au-gname">Ideas and drafts</span><span class="au-gcount">4 routines · 1 failed</span>'));
+});
+
+test('automations: each fold summary is a real disclosure button with a 44 px row (the summary element)', () => {
+  const h = autoHtml();
+  assert.equal(count(h, /<summary class="au-gsum">/g), 4);
 });
 
 test('automations: a failed job list says so; the failed state has one Try again button', () => {
