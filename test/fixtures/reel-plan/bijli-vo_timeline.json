@@ -1,0 +1,1132 @@
+{
+ "fps": 30,
+ "dur": 81.3,
+ "vo_end": 80.3,
+ "tempo": null,
+ "clips": {
+  "main": {
+   "a": 0.0,
+   "b": 81.3
+  }
+ },
+ "ev": {
+  "reel_open": 0.0,
+  "phone_in": 0.368,
+  "claim_10x": 3.946,
+  "query_arc": 4.498,
+  "stamp_crack": 6.493,
+  "ch1_info": 7.713,
+  "india_arc": 9.404,
+  "ch_flip1": 11.792,
+  "google_type": 12.469,
+  "chip_in": 14.743,
+  "reveal_024": 17.614,
+  "wh_unit": 19.214,
+  "tv_timer": 20.342,
+  "tv_9s": 20.924,
+  "tv_hold": 22.752,
+  "drops_in": 24.574,
+  "drop_count": 24.82,
+  "ch_flip2": 26.912,
+  "altman_type": 29.508,
+  "reveal_034": 31.005,
+  "compare_card": 32.751,
+  "ch_flip3": 34.943,
+  "packets_multiply": 37.032,
+  "dc_hall": 38.296,
+  "iea_card": 39.106,
+  "reveal_415": 41.639,
+  "bar_415": 41.639,
+  "ch_flip4": 44.619,
+  "bar_945": 45.917,
+  "ai_stamp": 48.561,
+  "ch_flip5": 49.806,
+  "india_375_2020": 52.896,
+  "reveal_375": 54.885,
+  "mw_label": 55.382,
+  "india_1500": 57.953,
+  "count_rise": 60.337,
+  "chaar_guna": 60.497,
+  "power_pylon": 61.518,
+  "gw_build": 63.28,
+  "reveal_1356": 64.666,
+  "pylon_glow": 65.897,
+  "ch_flip6": 67.155,
+  "presenter_lean": 67.919,
+  "node_graph": 70.057,
+  "check_mark": 72.591,
+  "question_card": 73.441,
+  "bijli_keyword": 75.548,
+  "cta_bijli": 77.461,
+  "dm_card": 79.313,
+  "fill_01": 2.626,
+  "fill_02": 51.571,
+  "fill_03": 43.42,
+  "fill_04": 16.243,
+  "fill_05": 47.588,
+  "fill_06": 28.159,
+  "fill_07": 56.674,
+  "fill_08": 71.452,
+  "fill_09": 40.725
+ },
+ "segs": {
+  "hook": [
+   0.0,
+   11.485
+  ],
+  "naya-naap": [
+   11.485,
+   33.595
+  ],
+  "twist": [
+   33.595,
+   49.325
+  ],
+  "india": [
+   49.325,
+   66.845
+  ],
+  "cta": [
+   66.845,
+   81.3
+  ]
+ },
+ "caps": [
+  {
+   "a": 0.0,
+   "b": 5.417,
+   "text": "Tumne bhi suna hoga, ChatGPT ka ek sawaal Google search se das guna bijli khata hai.",
+   "unit": "u00",
+   "words": [
+    {
+     "t": 0.0,
+     "w": "Tumne"
+    },
+    {
+     "t": 0.368,
+     "w": "bhi"
+    },
+    {
+     "t": 0.552,
+     "w": "suna"
+    },
+    {
+     "t": 1.013,
+     "w": "hoga,"
+    },
+    {
+     "t": 1.522,
+     "w": "ChatGPT"
+    },
+    {
+     "t": 2.258,
+     "w": "ka"
+    },
+    {
+     "t": 2.442,
+     "w": "ek"
+    },
+    {
+     "t": 2.626,
+     "w": "sawaal"
+    },
+    {
+     "t": 2.993,
+     "w": "Google"
+    },
+    {
+     "t": 3.578,
+     "w": "search"
+    },
+    {
+     "t": 3.762,
+     "w": "se"
+    },
+    {
+     "t": 3.946,
+     "w": "das"
+    },
+    {
+     "t": 4.13,
+     "w": "guna"
+    },
+    {
+     "t": 4.498,
+     "w": "bijli"
+    },
+    {
+     "t": 4.865,
+     "w": "khata"
+    },
+    {
+     "t": 5.233,
+     "w": "hai."
+    }
+   ]
+  },
+  {
+   "a": 5.795,
+   "b": 7.713,
+   "text": "Ye number ab purana ho chuka hai.",
+   "unit": "u01",
+   "words": [
+    {
+     "t": 5.795,
+     "w": "Ye"
+    },
+    {
+     "t": 5.969,
+     "w": "number"
+    },
+    {
+     "t": 6.318,
+     "w": "ab"
+    },
+    {
+     "t": 6.493,
+     "w": "purana"
+    },
+    {
+     "t": 7.016,
+     "w": "ho"
+    },
+    {
+     "t": 7.19,
+     "w": "chuka"
+    },
+    {
+     "t": 7.539,
+     "w": "hai."
+    }
+   ]
+  },
+  {
+   "a": 7.713,
+   "b": 11.017,
+   "text": "Asli bojh kahin aur hai, aur wo India tak aa raha hai.",
+   "unit": "u01",
+   "words": [
+    {
+     "t": 7.713,
+     "w": "Asli"
+    },
+    {
+     "t": 8.183,
+     "w": "bojh"
+    },
+    {
+     "t": 8.358,
+     "w": "kahin"
+    },
+    {
+     "t": 8.706,
+     "w": "aur"
+    },
+    {
+     "t": 8.881,
+     "w": "hai,"
+    },
+    {
+     "t": 9.055,
+     "w": "aur"
+    },
+    {
+     "t": 9.229,
+     "w": "wo"
+    },
+    {
+     "t": 9.404,
+     "w": "India"
+    },
+    {
+     "t": 10.318,
+     "w": "tak"
+    },
+    {
+     "t": 10.492,
+     "w": "aa"
+    },
+    {
+     "t": 10.667,
+     "w": "raha"
+    },
+    {
+     "t": 11.016,
+     "w": "hai."
+    }
+   ]
+  },
+  {
+   "a": 11.792,
+   "b": 15.42,
+   "text": "Google ne 2025 mein apna khud ka naap bataya.",
+   "unit": "u02",
+   "words": [
+    {
+     "t": 11.792,
+     "w": "Google"
+    },
+    {
+     "t": 12.243,
+     "w": "ne"
+    },
+    {
+     "t": 12.469,
+     "w": "2025"
+    },
+    {
+     "t": 13.445,
+     "w": "mein"
+    },
+    {
+     "t": 13.671,
+     "w": "apna"
+    },
+    {
+     "t": 14.122,
+     "w": "khud"
+    },
+    {
+     "t": 14.348,
+     "w": "ka"
+    },
+    {
+     "t": 14.743,
+     "w": "naap"
+    },
+    {
+     "t": 14.969,
+     "w": "bataya."
+    }
+   ]
+  },
+  {
+   "a": 15.786,
+   "b": 19.899,
+   "text": "Ek aam Gemini sawaal sirf 0.24 watt-hour leta hai.",
+   "unit": "u03",
+   "words": [
+    {
+     "t": 15.786,
+     "w": "Ek"
+    },
+    {
+     "t": 16.015,
+     "w": "aam"
+    },
+    {
+     "t": 16.243,
+     "w": "Gemini"
+    },
+    {
+     "t": 16.929,
+     "w": "sawaal"
+    },
+    {
+     "t": 17.386,
+     "w": "sirf"
+    },
+    {
+     "t": 17.614,
+     "w": "0.24"
+    },
+    {
+     "t": 18.528,
+     "w": "watt-hour"
+    },
+    {
+     "t": 19.214,
+     "w": "leta"
+    },
+    {
+     "t": 19.671,
+     "w": "hai."
+    }
+   ]
+  },
+  {
+   "a": 19.899,
+   "b": 23.209,
+   "text": "Ye TV ko nau second chalane se bhi kam hai.",
+   "unit": "u03",
+   "words": [
+    {
+     "t": 19.899,
+     "w": "Ye"
+    },
+    {
+     "t": 20.342,
+     "w": "TV"
+    },
+    {
+     "t": 20.695,
+     "w": "ko"
+    },
+    {
+     "t": 20.924,
+     "w": "nau"
+    },
+    {
+     "t": 21.152,
+     "w": "second"
+    },
+    {
+     "t": 21.609,
+     "w": "chalane"
+    },
+    {
+     "t": 22.295,
+     "w": "se"
+    },
+    {
+     "t": 22.523,
+     "w": "bhi"
+    },
+    {
+     "t": 22.752,
+     "w": "kam"
+    },
+    {
+     "t": 22.98,
+     "w": "hai."
+    }
+   ]
+  },
+  {
+   "a": 23.593,
+   "b": 26.574,
+   "text": "Aur paani sirf paanch boond jitna lagta hai.",
+   "unit": "u04",
+   "words": [
+    {
+     "t": 23.593,
+     "w": "Aur"
+    },
+    {
+     "t": 23.838,
+     "w": "paani"
+    },
+    {
+     "t": 24.329,
+     "w": "sirf"
+    },
+    {
+     "t": 24.574,
+     "w": "paanch"
+    },
+    {
+     "t": 24.82,
+     "w": "boond"
+    },
+    {
+     "t": 25.065,
+     "w": "jitna"
+    },
+    {
+     "t": 25.838,
+     "w": "lagta"
+    },
+    {
+     "t": 26.329,
+     "w": "hai."
+    }
+   ]
+  },
+  {
+   "a": 26.912,
+   "b": 32.752,
+   "text": "OpenAI ke Sam Altman ne ChatGPT ke liye 0.34 watt-hour bataya.",
+   "unit": "u05",
+   "words": [
+    {
+     "t": 26.912,
+     "w": "OpenAI"
+    },
+    {
+     "t": 27.91,
+     "w": "ke"
+    },
+    {
+     "t": 28.159,
+     "w": "Sam"
+    },
+    {
+     "t": 28.409,
+     "w": "Altman"
+    },
+    {
+     "t": 29.259,
+     "w": "ne"
+    },
+    {
+     "t": 29.508,
+     "w": "ChatGPT"
+    },
+    {
+     "t": 30.506,
+     "w": "ke"
+    },
+    {
+     "t": 30.755,
+     "w": "liye"
+    },
+    {
+     "t": 31.005,
+     "w": "0.34"
+    },
+    {
+     "t": 32.003,
+     "w": "watt-hour"
+    },
+    {
+     "t": 32.751,
+     "w": "bataya."
+    }
+   ]
+  },
+  {
+   "a": 33.886,
+   "b": 34.943,
+   "text": "Toh phir problem kya hai?",
+   "unit": "u06",
+   "words": [
+    {
+     "t": 33.886,
+     "w": "Toh"
+    },
+    {
+     "t": 34.062,
+     "w": "phir"
+    },
+    {
+     "t": 34.238,
+     "w": "problem"
+    },
+    {
+     "t": 34.591,
+     "w": "kya"
+    },
+    {
+     "t": 34.767,
+     "w": "hai?"
+    }
+   ]
+  },
+  {
+   "a": 34.943,
+   "b": 37.913,
+   "text": "Problem ek sawaal nahi, duniya bhar ke roz ke sawaal hain.",
+   "unit": "u06",
+   "words": [
+    {
+     "t": 34.943,
+     "w": "Problem"
+    },
+    {
+     "t": 35.295,
+     "w": "ek"
+    },
+    {
+     "t": 35.471,
+     "w": "sawaal"
+    },
+    {
+     "t": 35.976,
+     "w": "nahi,"
+    },
+    {
+     "t": 36.328,
+     "w": "duniya"
+    },
+    {
+     "t": 36.68,
+     "w": "bhar"
+    },
+    {
+     "t": 36.856,
+     "w": "ke"
+    },
+    {
+     "t": 37.032,
+     "w": "roz"
+    },
+    {
+     "t": 37.208,
+     "w": "ke"
+    },
+    {
+     "t": 37.385,
+     "w": "sawaal"
+    },
+    {
+     "t": 37.737,
+     "w": "hain."
+    }
+   ]
+  },
+  {
+   "a": 38.296,
+   "b": 44.23,
+   "text": "IEA ke hisaab se 2024 mein data centers 415 terawatt-hour bijli kha gaye.",
+   "unit": "u07",
+   "words": [
+    {
+     "t": 38.296,
+     "w": "IEA"
+    },
+    {
+     "t": 38.903,
+     "w": "ke"
+    },
+    {
+     "t": 39.106,
+     "w": "hisaab"
+    },
+    {
+     "t": 39.511,
+     "w": "se"
+    },
+    {
+     "t": 39.713,
+     "w": "2024"
+    },
+    {
+     "t": 40.523,
+     "w": "mein"
+    },
+    {
+     "t": 40.725,
+     "w": "data"
+    },
+    {
+     "t": 41.234,
+     "w": "centers"
+    },
+    {
+     "t": 41.639,
+     "w": "415"
+    },
+    {
+     "t": 42.246,
+     "w": "terawatt-hour"
+    },
+    {
+     "t": 43.42,
+     "w": "bijli"
+    },
+    {
+     "t": 43.825,
+     "w": "kha"
+    },
+    {
+     "t": 44.028,
+     "w": "gaye."
+    }
+   ]
+  },
+  {
+   "a": 44.619,
+   "b": 49.048,
+   "text": "2030 tak ye lagbhag doguni ho sakti hai, aur sabse bada kaaran AI hai.",
+   "unit": "u08",
+   "words": [
+    {
+     "t": 44.619,
+     "w": "2030"
+    },
+    {
+     "t": 45.268,
+     "w": "tak"
+    },
+    {
+     "t": 45.43,
+     "w": "ye"
+    },
+    {
+     "t": 45.592,
+     "w": "lagbhag"
+    },
+    {
+     "t": 45.917,
+     "w": "doguni"
+    },
+    {
+     "t": 46.404,
+     "w": "ho"
+    },
+    {
+     "t": 46.667,
+     "w": "sakti"
+    },
+    {
+     "t": 47.132,
+     "w": "hai,"
+    },
+    {
+     "t": 47.426,
+     "w": "aur"
+    },
+    {
+     "t": 47.588,
+     "w": "sabse"
+    },
+    {
+     "t": 47.912,
+     "w": "bada"
+    },
+    {
+     "t": 48.237,
+     "w": "kaaran"
+    },
+    {
+     "t": 48.561,
+     "w": "AI"
+    },
+    {
+     "t": 48.886,
+     "w": "hai."
+    }
+   ]
+  },
+  {
+   "a": 49.634,
+   "b": 51.179,
+   "text": "Ab India ki baat karte hain.",
+   "unit": "u09",
+   "words": [
+    {
+     "t": 49.634,
+     "w": "Ab"
+    },
+    {
+     "t": 49.806,
+     "w": "India"
+    },
+    {
+     "t": 50.321,
+     "w": "ki"
+    },
+    {
+     "t": 50.492,
+     "w": "baat"
+    },
+    {
+     "t": 50.664,
+     "w": "karte"
+    },
+    {
+     "t": 51.007,
+     "w": "hain."
+    }
+   ]
+  },
+  {
+   "a": 51.571,
+   "b": 56.283,
+   "text": "IT Ministry ke mutabiq 2020 mein hamare data centers 375 megawatt ke the.",
+   "unit": "u10",
+   "words": [
+    {
+     "t": 51.571,
+     "w": "IT"
+    },
+    {
+     "t": 51.737,
+     "w": "Ministry"
+    },
+    {
+     "t": 52.234,
+     "w": "ke"
+    },
+    {
+     "t": 52.399,
+     "w": "mutabiq"
+    },
+    {
+     "t": 52.896,
+     "w": "2020"
+    },
+    {
+     "t": 53.559,
+     "w": "mein"
+    },
+    {
+     "t": 53.725,
+     "w": "hamare"
+    },
+    {
+     "t": 54.222,
+     "w": "data"
+    },
+    {
+     "t": 54.553,
+     "w": "centers"
+    },
+    {
+     "t": 54.885,
+     "w": "375"
+    },
+    {
+     "t": 55.382,
+     "w": "megawatt"
+    },
+    {
+     "t": 55.952,
+     "w": "ke"
+    },
+    {
+     "t": 56.117,
+     "w": "the."
+    }
+   ]
+  },
+  {
+   "a": 56.674,
+   "b": 60.977,
+   "text": "2025 mein ye lagbhag 1,500 megawatt ho gaye. Paanch saal mein seedha chaar guna ho gaye.",
+   "unit": "u11",
+   "words": [
+    {
+     "t": 56.674,
+     "w": "2025"
+    },
+    {
+     "t": 57.313,
+     "w": "mein"
+    },
+    {
+     "t": 57.473,
+     "w": "ye"
+    },
+    {
+     "t": 57.633,
+     "w": "lagbhag"
+    },
+    {
+     "t": 57.953,
+     "w": "1,500"
+    },
+    {
+     "t": 58.592,
+     "w": "megawatt"
+    },
+    {
+     "t": 59.071,
+     "w": "ho"
+    },
+    {
+     "t": 59.231,
+     "w": "gaye."
+    },
+    {
+     "t": 59.391,
+     "w": "Paanch"
+    },
+    {
+     "t": 59.698,
+     "w": "saal"
+    },
+    {
+     "t": 59.857,
+     "w": "mein"
+    },
+    {
+     "t": 60.017,
+     "w": "seedha"
+    },
+    {
+     "t": 60.337,
+     "w": "chaar"
+    },
+    {
+     "t": 60.497,
+     "w": "guna"
+    },
+    {
+     "t": 60.816,
+     "w": "ho"
+    },
+    {
+     "t": 60.976,
+     "w": "gaye."
+    }
+   ]
+  },
+  {
+   "a": 61.518,
+   "b": 66.513,
+   "text": "Power Ministry ka andaza hai, 2031 tak ye maang lagbhag saadhe terah gigawatt tak ja sakti hai.",
+   "unit": "u12",
+   "words": [
+    {
+     "t": 61.518,
+     "w": "Power"
+    },
+    {
+     "t": 61.826,
+     "w": "Ministry"
+    },
+    {
+     "t": 62.288,
+     "w": "ka"
+    },
+    {
+     "t": 62.442,
+     "w": "andaza"
+    },
+    {
+     "t": 62.903,
+     "w": "hai,"
+    },
+    {
+     "t": 63.28,
+     "w": "2031"
+    },
+    {
+     "t": 63.896,
+     "w": "tak"
+    },
+    {
+     "t": 64.05,
+     "w": "ye"
+    },
+    {
+     "t": 64.204,
+     "w": "maang"
+    },
+    {
+     "t": 64.358,
+     "w": "lagbhag"
+    },
+    {
+     "t": 64.666,
+     "w": "saadhe"
+    },
+    {
+     "t": 64.974,
+     "w": "terah"
+    },
+    {
+     "t": 65.282,
+     "w": "gigawatt"
+    },
+    {
+     "t": 65.743,
+     "w": "tak"
+    },
+    {
+     "t": 65.897,
+     "w": "ja"
+    },
+    {
+     "t": 66.051,
+     "w": "sakti"
+    },
+    {
+     "t": 66.359,
+     "w": "hai."
+    }
+   ]
+  },
+  {
+   "a": 67.155,
+   "b": 73.049,
+   "text": "Mujhe lagta hai, har AI company ko apni bijli ka hisaab khulke batana chahiye, aur koi bahar wala usse check kare.",
+   "unit": "u13",
+   "words": [
+    {
+     "t": 67.155,
+     "w": "Mujhe"
+    },
+    {
+     "t": 67.46,
+     "w": "lagta"
+    },
+    {
+     "t": 67.766,
+     "w": "hai,"
+    },
+    {
+     "t": 67.919,
+     "w": "har"
+    },
+    {
+     "t": 68.071,
+     "w": "AI"
+    },
+    {
+     "t": 68.377,
+     "w": "company"
+    },
+    {
+     "t": 68.835,
+     "w": "ko"
+    },
+    {
+     "t": 68.988,
+     "w": "apni"
+    },
+    {
+     "t": 69.293,
+     "w": "bijli"
+    },
+    {
+     "t": 69.599,
+     "w": "ka"
+    },
+    {
+     "t": 69.751,
+     "w": "hisaab"
+    },
+    {
+     "t": 70.057,
+     "w": "khulke"
+    },
+    {
+     "t": 70.362,
+     "w": "batana"
+    },
+    {
+     "t": 70.821,
+     "w": "chahiye,"
+    },
+    {
+     "t": 71.299,
+     "w": "aur"
+    },
+    {
+     "t": 71.452,
+     "w": "koi"
+    },
+    {
+     "t": 71.674,
+     "w": "bahar"
+    },
+    {
+     "t": 71.98,
+     "w": "wala"
+    },
+    {
+     "t": 72.285,
+     "w": "usse"
+    },
+    {
+     "t": 72.591,
+     "w": "check"
+    },
+    {
+     "t": 72.744,
+     "w": "kare."
+    }
+   ]
+  },
+  {
+   "a": 73.441,
+   "b": 76.229,
+   "text": "Tumhe kya lagta hai, AI ka faayda is bijli ke laayak hai?",
+   "unit": "u14",
+   "words": [
+    {
+     "t": 73.441,
+     "w": "Tumhe"
+    },
+    {
+     "t": 73.781,
+     "w": "kya"
+    },
+    {
+     "t": 73.951,
+     "w": "lagta"
+    },
+    {
+     "t": 74.291,
+     "w": "hai,"
+    },
+    {
+     "t": 74.461,
+     "w": "AI"
+    },
+    {
+     "t": 74.801,
+     "w": "ka"
+    },
+    {
+     "t": 74.972,
+     "w": "faayda"
+    },
+    {
+     "t": 75.312,
+     "w": "is"
+    },
+    {
+     "t": 75.548,
+     "w": "bijli"
+    },
+    {
+     "t": 75.888,
+     "w": "ke"
+    },
+    {
+     "t": 76.058,
+     "w": "laayak"
+    },
+    {
+     "t": 76.228,
+     "w": "hai?"
+    }
+   ]
+  },
+  {
+   "a": 76.905,
+   "b": 80.239,
+   "text": "Comment mein BIJLI likho, saare sources tumhe DM mein mil jayenge.",
+   "unit": "u15",
+   "words": [
+    {
+     "t": 76.905,
+     "w": "Comment"
+    },
+    {
+     "t": 77.275,
+     "w": "mein"
+    },
+    {
+     "t": 77.461,
+     "w": "BIJLI"
+    },
+    {
+     "t": 77.831,
+     "w": "likho,"
+    },
+    {
+     "t": 78.202,
+     "w": "saare"
+    },
+    {
+     "t": 78.572,
+     "w": "sources"
+    },
+    {
+     "t": 78.942,
+     "w": "tumhe"
+    },
+    {
+     "t": 79.313,
+     "w": "DM"
+    },
+    {
+     "t": 79.498,
+     "w": "mein"
+    },
+    {
+     "t": 79.683,
+     "w": "mil"
+    },
+    {
+     "t": 79.869,
+     "w": "jayenge."
+    }
+   ]
+  }
+ ]
+}
