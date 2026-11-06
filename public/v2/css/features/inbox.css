@@ -1,0 +1,65 @@
+/* R4-V2 P6-B2: the Inbox page (layer features). Two parts: the shared triage queue (pp-triage: the card in focus, the queue beside it, the key
+   hints; Ideas uses the same pp-* classes) and the Inbox's own card (inb-*). Tokens only: no colour, no px spacing, no look name, no rotate.
+   Every rule sits under [data-kind="v2"] so no old page is touched. The document order is: the card in focus first (the primary button is
+   reached at once), then the progress and the queue; on a wide screen the queue is drawn on the left. The primary button, the group filter,
+   the progress bar and the empty state are drawn by the P3 sheets. Phone: one column, the card first, nothing hidden. */
+[data-kind="v2"] .inb-stack { display: grid; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .inb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pp-space-3); min-width: 0; }
+[data-kind="v2"] .inb-none { display: grid; justify-items: start; gap: var(--pp-space-3); padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
+[data-kind="v2"] .inb-none p { margin: 0; }
+
+/* ----- pp-triage: the frame ----- */
+[data-kind="v2"] .pp-triage { display: grid; grid-template-columns: minmax(0, 21.25rem) minmax(0, 1fr); grid-template-areas: "queue focus"; align-items: start; gap: var(--pp-space-8); min-width: 0; }
+[data-kind="v2"] .pp-tfocus { grid-area: focus; display: grid; gap: var(--pp-space-4); min-width: 0; padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); touch-action: pan-y; }
+[data-kind="v2"] .pp-tqpane { grid-area: queue; display: grid; gap: var(--pp-space-3); min-width: 0; }
+[data-kind="v2"] .pp-tq { display: grid; gap: var(--pp-space-1); }
+[data-kind="v2"] .pp-tq-more { margin: 0; padding: var(--pp-space-2) var(--pp-space-3); color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
+
+/* one row of the queue: the face, two lines, the age. 56 px tall, so it is a comfortable touch target too */
+[data-kind="v2"] .pp-trow { display: grid; grid-template-columns: var(--pp-space-8) minmax(0, 1fr) auto; align-items: center; gap: var(--pp-space-3); width: 100%; min-height: calc(var(--pp-target) + var(--pp-space-3)); margin: 0; padding: var(--pp-space-2) var(--pp-space-3); border: var(--pp-stroke-quiet) solid transparent; border-radius: var(--pp-radius-ctl); background: transparent; color: var(--pp-text); font: inherit; text-align: left; cursor: pointer; }
+[data-kind="v2"] .pp-trow:hover { background: var(--pp-surface-sunken); }
+[data-kind="v2"] .pp-trow[aria-current="true"] { border-color: var(--pp-accent); background: var(--pp-surface-selected); }
+[data-kind="v2"] .pp-trow:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+[data-kind="v2"] .pp-trow-body { display: grid; min-width: 0; }
+[data-kind="v2"] .pp-trow-t, [data-kind="v2"] .pp-trow-s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-kind="v2"] .pp-trow-t { font-size: .875rem; line-height: 1.25rem; font-weight: 700; }
+[data-kind="v2"] .pp-trow-s, [data-kind="v2"] .pp-trow-age { color: var(--pp-text-muted); font-size: .75rem; line-height: 1rem; }
+
+/* the actions under the card: the primary first, Drop pushed to the far end; the key is shown on a keyboard, hidden on a touch screen */
+[data-kind="v2"] .pp-tf-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-2); }
+[data-kind="v2"] .pp-tf-end { margin-inline-start: auto; }
+[data-kind="v2"] .pp-kbd { margin-inline-start: var(--pp-space-2); padding: 0 var(--pp-space-1-5); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-radius-tag); background: var(--pp-surface-sunken); color: var(--pp-text-2); font: 700 .75rem/1.25rem var(--pp-font-mono); }
+@media (pointer: coarse) {
+  [data-kind="v2"] .pp-kbd { display: none; }
+}
+
+/* the group filter: the number sits after the word, quieter */
+[data-kind="v2"] .pp-cat-n { color: var(--pp-text-muted); font-weight: 400; }
+[data-kind="v2"] .pp-cats label:has(input:checked) .pp-cat-n { color: var(--pp-text-2); }
+
+/* a new card enters in 200 ms; the one leaving goes in 180 ms (the route waits for it); none of it with reduced motion (reset layer) */
+@keyframes pp-tin { from { opacity: 0; transform: translateY(var(--pp-space-1-5)); } to { opacity: 1; transform: none; } }
+@keyframes pp-tout-r { to { opacity: 0; transform: translateX(var(--pp-space-8)); } }
+@keyframes pp-tout-l { to { opacity: 0; transform: translateX(calc(-1 * var(--pp-space-8))); } }
+[data-kind="v2"] .pp-tfocus.pp-in { animation: pp-tin var(--pp-dur-base) var(--pp-ease-settle); }
+[data-kind="v2"] .pp-tfocus[data-leaving="right"] { animation: pp-tout-r var(--pp-dur-fast) var(--pp-ease-out) forwards; }
+[data-kind="v2"] .pp-tfocus[data-leaving="left"] { animation: pp-tout-l var(--pp-dur-fast) var(--pp-ease-out) forwards; }
+
+/* ----- the Inbox card ----- */
+[data-kind="v2"] .inb-avatar { display: inline-grid; place-items: center; flex: none; width: var(--pp-space-8); height: var(--pp-space-8); border-radius: var(--pp-radius-round); background: var(--pp-accent-soft); color: var(--pp-accent-soft-text); font-size: .75rem; line-height: 1; font-weight: 700; }
+[data-kind="v2"] .inb-who { display: flex; align-items: center; gap: var(--pp-space-3); margin: 0; font-size: 1rem; line-height: 1.5rem; font-weight: 700; }
+[data-kind="v2"] .inb-meta { margin: calc(-1 * var(--pp-space-2)) 0 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
+[data-kind="v2"] .inb-text { margin: 0; font-size: 1.25rem; line-height: 1.75rem; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+[data-kind="v2"] .inb-on { display: flex; align-items: center; min-height: var(--pp-target); color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; overflow-wrap: anywhere; }
+[data-kind="v2"] .inb-draft { display: grid; gap: var(--pp-space-1); padding: var(--pp-space-3) var(--pp-space-4); border-radius: var(--pp-radius-ctl); background: var(--pp-surface-sunken); }
+[data-kind="v2"] .inb-draft-h { margin: 0; color: var(--pp-text-muted); font: 700 .75rem/1rem var(--pp-font-mono); }
+[data-kind="v2"] .inb-draft-text { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+[data-kind="v2"] .inb-note { margin: 0; padding: var(--pp-space-3) var(--pp-space-4); border-radius: var(--pp-radius-ctl); background: var(--pp-info-bg); color: var(--pp-text); font-size: .875rem; line-height: 1.25rem; }
+
+/* narrow: one column, the card first (it is first in the document), the queue under it */
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .pp-triage { grid-template-columns: minmax(0, 1fr); grid-template-areas: "focus" "queue"; gap: var(--pp-space-5); }
+  [data-kind="v2"] .pp-tfocus { padding: var(--pp-space-4); }
+  [data-kind="v2"] .inb-text { font-size: 1.125rem; line-height: 1.625rem; }
+  [data-kind="v2"] .pp-tf-end { margin-inline-start: 0; }
+}
