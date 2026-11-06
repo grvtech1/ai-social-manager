@@ -1,0 +1,371 @@
+// R3-PORT: the engine.reels job - renders a 3D reel with the vendored engine (plan sections 2, 3 and 4).
+//
+// mode "preview": a small, fast render for polish. The file is KEPT in the reel's cache folder and returned by name; nothing
+//                 is filed. mode "full": the same render at full size, then the EXISTING filing path (reelsRenderJob: loudness,
+//                 cover, probe, file as "rendered", QC queued). Nothing is ever published or scheduled here.
+//
+// Steps (each can fail with a plain-English AppError; the temporary copy is removed on every path):
+//   1. payload (zod) and settings: the job is OFF unless Settings > Reel engine is on;
+//   2. the reel folder must be strictly inside the reels folder (real paths, links resolved);
+//   3. the spec is loaded through the sanitising schema (src/reels/engine-spec.js): an escaping path is refused here;
+//   4. memory guard; 5. a snapshot of the spec's closure in a NEW folder under <scratch>/_snap (the engine never sees the reel
+//      folder or the original spec); 6. the reel cache folder is marked as used; 7. a dry run of the engine to learn how many
+//      windows must be made; 8. the disk guard (other reels' caches may be removed to make room, never this reel's);
+//   8b. full only: the premixed audio is measured and, outside -14 +/-0.5 LUFS, mastered into the snapshot (src/reels/engine-audio.js),
+//       so a wrong mix ends the job before any window is rendered;
+//   9. the render; 10. preview: keep the file / full: hand the snapshot and the engine's own mix (or its mastered copy) to reelsRenderJob.
+//
+// The reel id passed to the engine is stable (folder name + 6 hex of sha1(real project path + spec name)), so the window cache
+// hits again although every run renders from a snapshot in a different place.
+//
+// Retry (one rule, the same in the runner and here): engine_busy and engine_file_locked (from the runner), engine_snapshot_busy
+// (a file that kept changing) and engine_low_memory (here) are retryable with details.retryAfterSec >= 120 (the queue waits at
+// least that long: no tight loop). engine_low_disk is NOT retried (plan section 2): it fails again until a person frees space.
+// The route that enqueues the job should allow 6 attempts. Everything else stops the job.
+//
+// Around the steps: a second job for the same reel ends at once (engine_job_exists); snapshot folders an earlier run left behind
+// are removed first; the engine's time limit covers its wait for the render lock; and an error that is not one of ours (a raw file
+// system error, text from a scene) is wrapped in plain words at the boundary (no path of this PC reaches a job event).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { z } from 'zod';
+import { AppError, invalid } from '../core/errors.js';
+import { jobSignal } from '../core/job-context.js';
+import { stripAbsPaths } from '../core/strip-paths.js';
+import { freeCommitMb } from '../media/memory.js';
+import { resolveEngineConfig } from '../reels/engine-config.js';
+import { cleanText } from '../reels/engine-progress.js';
+import { DISK, ensureDiskBudget, isReelId, markReelUsed, pruneOtherReels } from '../reels/engine-disk.js';
+import { masteredText, prepareEngineAudio } from '../reels/engine-audio.js';
+import { runEngine, verifyVideoOutput } from '../reels/engine-runner.js';
+import { snapshotSpecClosure } from '../reels/engine-snapshot.js';
+import { MOUTH_SCHEDULE_TARGET, loadEngineSpec, specPathProblem } from '../reels/engine-spec.js';
+import { reelsProjectsRoot, validateReelsPaths } from '../web/reels-paths.js';
+import { reelsRenderJob } from './reels-render.js';
+import { maxRunFor } from './worker.js';
+
+export const SNAPSHOT_FOLDER = '_snap';
+// The worker stops any engine.reels job after 90 minutes (worker.js): these leave room for the steps around the render.
+export const ENGINE_TIMEOUTS = Object.freeze({ dryRun: 60_000, preview: 30 * 60_000, full: 70 * 60_000 });
+export const LOCK_GRACE_MS = 60_000; // after the lock wait, the engine needs a moment to say "busy" before the run's time limit
+const WORKER_MARGIN_MS = 3 * 60_000; // the engine run ends this long before the worker's own limit (that one ends the job as job_timeout, not retried)
+// The job event that says the finished video is being filed. From here Stop is refused (the cancel route looks for this exact text): a
+// cancel in the middle of the filing could leave a filed render without its quality check queued.
+export const FILING_EVENT = 'Filing the finished video. From here the job can no longer be stopped.';
+const RETRY_LATER_SEC = 300;
+const MB = 1024 * 1024;
+export const SWEEP_AGE_MS = Object.freeze({ job: 10 * 60_000, startup: 2 * 3_600_000 }); // a snapshot folder this old is not in use (an estimate takes a minute)
+export const PREVIEW_PARTS = Object.freeze(['make', 'preview.mp4']); // R3-PORT-4: the preview route serves exactly this file
+
+// ---- the payload ----
+
+const text = (max) => z.string().min(1).max(max);
+const flag = z.boolean().optional();
+const PAYLOAD = z.object({
+  projectDir: text(500),
+  specFile: text(500),
+  mode: z.enum(['preview', 'full']),
+  importFile: text(500).optional(),
+  contentId: text(80).nullish(),
+  disclosureProfile: z.object({ syntheticPresenter: flag, aiTwin: flag, syntheticVoice: flag, animated: flag }).strict().nullish(),
+}).strict();
+
+function parsePayload(payload) {
+  const parsed = PAYLOAD.safeParse(payload);
+  if (parsed.success) return parsed.data;
+  const where = parsed.error.issues.slice(0, 3).map((i) => (i.path.length ? i.path.join('.') : (i.keys ?? ['(payload)']).join(', ')).slice(0, 40));
+  throw invalid(`The reel job settings are not valid (${where.join('; ')})`);
+}
+
+// ---- the reel folder and the reel id ----
+
+/** True when `target` is strictly inside `base`, judged from the TEXT of the two paths alone (no disk access; case ignored on Windows). */
+export function insideText(base, target) {
+  const fold = process.platform === 'win32' ? (p) => p.toLowerCase() : (p) => p;
+  const rel = path.relative(fold(path.resolve(base)), fold(path.resolve(target)));
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/**
+ * The real path of the reel folder, which must be strictly inside the reels folder (links are resolved first). The text of the path
+ * is judged BEFORE the disk is asked about it, so a folder outside the reels folder gets the same answer whether it exists or not.
+ */
+function checkProject(projectDir, root) {
+  if (!root) throw invalid('Reel render is not enabled on this instance');
+  if (!path.isAbsolute(projectDir) || /^[\\/]{2}/.test(projectDir)) throw invalid('The reel folder must be a full path on a drive');
+  let real;
+  let realRoot;
+  try {
+    realRoot = fs.realpathSync.native(root);
+  } catch {
+    throw invalid('The reel folder is not there');
+  }
+  if (!insideText(root, projectDir) && !insideText(realRoot, projectDir)) throw invalid('The reel folder must be inside the reels folder');
+  try {
+    real = fs.realpathSync.native(projectDir);
+  } catch {
+    throw invalid('The reel folder is not there');
+  }
+  const rel = path.relative(realRoot, real);
+  if (rel === '' || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw invalid('The reel folder must be inside the reels folder');
+  return real;
+}
+
+/** The engine reel id: folder name (lower case, letters, digits, "_" and "-" only) + 6 hex of sha1(real project path + spec name; case ignored on Windows). */
+export function stableReelId(realProject, specName) {
+  const abs = path.resolve(realProject);
+  const fold = process.platform === 'win32' ? (s) => s.toLowerCase() : (s) => s;
+  const folder = path.basename(abs).replace(/[^A-Za-z0-9_-]/g, '_').replace(/^[_-]+/, '').slice(0, 56).toLowerCase() || 'reel'; // lower case: renaming bijli to Bijli must not change the id
+  const id = `${folder}-${crypto.createHash('sha1').update(`${fold(abs)}\n${fold(specName)}`).digest('hex').slice(0, 6)}`;
+  if (!isReelId(id)) throw invalid('Could not make a safe name for the reel cache');
+  return id;
+}
+
+/** Full mode: the sound file must be a .wav named by the spec; both it and the import file go through the existing reels path check. */
+function fullPaths(p, loaded, project, reelsRoot) {
+  if (!p.importFile) throw invalid('A full render needs the import file (the app-import.json next to the spec)');
+  const mix = loaded.files.find((f) => f.field === 'audio.mix');
+  if (!mix || !/\.wav$/i.test(mix.to)) throw invalid('A full render needs "audio.mix" in the spec: the finished sound, as a .wav file');
+  const validated = validateReelsPaths(project, path.join(project, ...mix.to.split('/')), p.importFile, reelsRoot);
+  const importRel = path.relative(validated.projectDir, validated.specFile).split(path.sep).join('/');
+  const why = specPathProblem(importRel);
+  if (why) throw invalid(`The import file name ${why}`);
+  return { validated, importRel, mixRel: mix.to };
+}
+
+/** Everything that can be checked without touching the disk. Throws before any folder is made. Exported (R3-PORT-4) so the route checks a request with the job's own rules before it queues one. */
+export function prepare({ payload, settings, reelsRoot, _tools, _env }) {
+  const p = parsePayload(payload);
+  const config = resolveEngineConfig({ settings: settings?.engineReels, tools: _tools, env: _env });
+  if (!config.enabled) throw new AppError('engine_disabled', 'Turn on Reel engine in Settings first.', { status: 409, retryable: false, hint: 'Settings, Reel engine.' });
+  const project = checkProject(p.projectDir, reelsRoot);
+  const loaded = loadEngineSpec({ projectDir: project, specFile: p.specFile });
+  const full = p.mode === 'full' ? fullPaths(p, loaded, project, reelsRoot) : null;
+  return Object.freeze({ p, mode: p.mode, config, project, loaded, full, reelId: stableReelId(project, loaded.specName) });
+}
+
+async function checkMemory(config, freeMemory) {
+  const free = await freeMemory();
+  if (Number.isFinite(free) && free >= config.minFreeMemoryMB) return;
+  const have = Number.isFinite(free) ? ` (${Math.round(free)} MB free, needs ${config.minFreeMemoryMB} MB)` : '';
+  throw new AppError('engine_low_memory', `Not enough free memory to render${have}. Close other programs. The app will try again in about 5 minutes.`, {
+    status: 503, retryable: true, hint: 'Close other programs to free memory.', details: { retryAfterSec: RETRY_LATER_SEC },
+  });
+}
+
+// ---- steps with the engine ----
+
+/**
+ * The lock wait and the time limit of the render run. The limit is the render budget PLUS the whole lock wait (plus a minute to say
+ * "busy"), so a busy engine ends the run as engine_busy (retried) and not as engine_timeout (not retried). A wait that would push
+ * the run past the worker's limit is shortened to fit; `shortened` says so.
+ */
+export function renderLimits(mode, wantedWaitMin) {
+  const room = Math.floor((maxRunFor('engine.reels') - WORKER_MARGIN_MS - LOCK_GRACE_MS - ENGINE_TIMEOUTS[mode]) / 60_000);
+  const lockWaitMin = Math.max(0, Math.min(wantedWaitMin, room));
+  return Object.freeze({ lockWaitMin, timeoutMs: ENGINE_TIMEOUTS[mode] + lockWaitMin * 60_000 + LOCK_GRACE_MS, shortened: lockWaitMin < wantedWaitMin });
+}
+
+const bad = (message) => new AppError('engine_bad_result', message, { status: 502, retryable: false, hint: 'Run the render again.' });
+const summary = (r) => ({ windows: { ...r.windows }, minutes: Math.round(((r.secs ?? 0) / 60) * 10) / 10, gpu: r.gpu?.used ?? null });
+
+/** A dry run: how many windows the reel has and how many are already in the cache. */
+async function measure(job, snap, { run, signal }) {
+  const { result } = await run({ tool: 'render', specFile: snap.specFile, reelId: job.reelId, options: { dryRun: true, preview: job.mode === 'preview' }, config: job.config, timeoutMs: ENGINE_TIMEOUTS.dryRun, signal, log: () => {} });
+  const w = result.windows;
+  if (!w) throw bad('The reel engine did not say how many windows the reel has.');
+  // Without a mouth schedule file the engine builds one first, and then every window key changes: plan for all windows.
+  const scheduleThere = snap.files.some((f) => f.rel === MOUTH_SCHEDULE_TARGET);
+  return Object.freeze({ total: w.total, toRender: scheduleThere ? Math.max(0, w.total - w.cached) : w.total });
+}
+
+function makeRoom(job, plan, snap, { _freeMB, _dirs }, log) {
+  const perWindowMB = DISK.windowMB[job.mode === 'full' ? 'full' : 'preview'];
+  const { pruned } = ensureDiskBudget({
+    keepReelId: job.reelId, scratchDir: job.config.scratchDir, ..._dirs, freeMB: _freeMB, minFreeDiskMB: job.config.minFreeDiskMB,
+    windowsToRender: plan.toRender, perWindowMB, videoMB: Math.ceil(plan.total * perWindowMB), keepFinal: job.mode === 'full', snapshotMB: snap.totalBytes / MB,
+  });
+  if (pruned.length) log(`Freed disk space by removing the cache of ${pruned.length} other ${pruned.length === 1 ? 'reel' : 'reels'}`, null, 'info');
+}
+
+/** Runs the render. Returns { result, video }: the engine's RESULT and the video it made, checked ({ file, bytes, sha256 }). */
+async function renderReel(job, snap, outFile, { run, log, signal }) {
+  const limits = renderLimits(job.mode, job.config.lockWaitMinutes);
+  if (limits.shortened) log(`The wait for the render lock was shortened to ${limits.lockWaitMin} minutes so the render can finish inside the time limit of the job`, null, 'warn');
+  const options = { out: outFile, preview: job.mode === 'preview', prune: true, gate: job.mode === 'full' ? 'on' : 'warn', lockWaitMin: limits.lockWaitMin };
+  const { result } = await run({ tool: 'render', specFile: snap.specFile, reelId: job.reelId, options, config: job.config, timeoutMs: limits.timeoutMs, signal, log });
+  return { result, video: verifyVideoOutput(result, outFile) };
+}
+
+async function renderPreview(job, snap, ctx) {
+  const out = path.join(job.config.scratchDir, job.reelId, ...PREVIEW_PARTS);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.rmSync(out, { force: true }); // a failed render must never show the old preview
+  const { result, video } = await renderReel(job, snap, out, ctx);
+  // The size and the sha256 of the file tie this result to THIS render: the file name is shared by every preview of the reel, and
+  // the preview route serves the file only while it still has these bytes (a later render of the same reel replaces it).
+  return Object.freeze({ mode: 'preview', reelId: job.reelId, previewFile: PREVIEW_PARTS.join('/'), bytes: video.bytes, sha256: video.sha256, ...summary(result) });
+}
+
+/**
+ * Full mode, before any window: the premixed audio is measured and, when needed, mastered into the snapshot (never the reel folder).
+ * The work folder is NEW with a random name (mkdtemp), so it can never be a file the spec named; it goes with the snapshot.
+ */
+async function checkAudio(job, snap, ctx) {
+  const workDir = fs.mkdtempSync(path.join(snap.dir, '.app-audio-'));
+  const audio = await ctx.prepareAudio({ wav: path.join(snap.dir, ...job.full.mixRel.split('/')), workDir, signal: ctx.signal });
+  if (audio.mastered) ctx.log(masteredText(audio.mastered), null, 'info');
+  return audio;
+}
+
+async function renderFull(job, snap, ctx, audio) {
+  const outFile = path.join(snap.dir, 'out', 'render.mp4');
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  let rendered = null;
+  const { validated } = job.full;
+  const filed = await ctx.importer({
+    db: ctx.db, settings: ctx.settings, projectDir: job.project, voiceFile: validated.voiceFile, specFile: validated.specFile,
+    contentId: job.p.contentId ?? undefined, disclosureProfile: job.p.disclosureProfile ?? null,
+    premixedAudio: true, ...(audio.mastered ? { premixedAudioFile: audio.file } : {}), jobId: ctx.jobId, log: ctx.log, signal: ctx.signal,
+    _validatePaths: () => validated, _snapshotProject: () => snap.dir,
+    renderer: async () => {
+      rendered = (await renderReel(job, snap, outFile, ctx)).result;
+      ctx.log(FILING_EVENT, null, 'info'); // the filing steps start now: the cancel route refuses from here
+      return { outFile };
+    },
+  });
+  if (!rendered) throw bad('The reel engine was not run.');
+  return Object.freeze({ mode: 'full', ...filed, reelId: job.reelId, ...summary(rendered), ...(audio.mastered ? { audioMastered: audio.mastered } : {}) });
+}
+
+// ---- housekeeping ----
+
+const quietly = (log, what, fn) => {
+  try {
+    return fn();
+  } catch (err) {
+    log(`${what} (${String(err?.code ?? 'error').slice(0, 20)})`, null, 'warn');
+    return null;
+  }
+};
+
+const removeSnapshot = (dest, log) => quietly(log, 'Could not remove the temporary copy of the reel', () => fs.rmSync(dest, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+
+/**
+ * Remove snapshot folders under <scratch>/_snap that nobody can be using: last touched `minAgeMs` ago or earlier (the app stopped
+ * in the middle of a render, or an estimate was cut off). Only one worker runs, and an estimate takes about a minute, so a folder
+ * that old is a leftover. Only folders are removed; never a link. Never throws. Returns the number removed.
+ */
+export function sweepSnapshots(scratchDir, { minAgeMs, now = Date.now(), log = () => {} } = {}) {
+  const root = path.join(scratchDir, SNAPSHOT_FOLDER);
+  let removed = 0;
+  try {
+    for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+      const dir = path.join(root, entry.name);
+      const st = fs.lstatSync(dir);
+      if (!st.isDirectory() || st.isSymbolicLink() || now - st.mtimeMs < minAgeMs) continue;
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+        removed += 1;
+      } catch (err) {
+        log(`Could not remove an old temporary copy of a reel (${String(err?.code ?? 'error').slice(0, 20)})`, null, 'warn');
+      }
+    }
+  } catch { /* no snapshot folder yet, or it cannot be read: nothing to sweep */ }
+  return removed;
+}
+
+/**
+ * At app start-up: the same sweep, for folders two hours old or older (nothing runs yet, but a second app instance might: a younger
+ * folder stays). Covers the copies an estimate left too. Never throws; a setting or folder that is wrong means there is nothing to sweep.
+ */
+export function sweepSnapshotsAtStartup({ settings, log = () => {}, _tools, _env } = {}) {
+  try {
+    const config = resolveEngineConfig({ settings: settings?.engineReels, tools: _tools, env: _env });
+    const n = sweepSnapshots(config.scratchDir, { minAgeMs: SWEEP_AGE_MS.startup, log });
+    if (n) log(`Removed ${n} old temporary ${n === 1 ? 'copy' : 'copies'} of reels left by an earlier run`, null, 'info');
+    return n;
+  } catch {
+    return 0;
+  }
+}
+
+/** After a good run: keep the caches of all reels together under the size limit (this reel's is never removed). */
+function tidyCaches(job, log) {
+  const r = quietly(log, 'Could not clean old reel caches', () => pruneOtherReels({ scratchDir: job.config.scratchDir, keepReelId: job.reelId, cacheMaxMB: job.config.cacheMaxMB }));
+  if (r?.removed.length) log(`Removed the cache of ${r.removed.length} old ${r.removed.length === 1 ? 'reel' : 'reels'} to keep the cache under ${job.config.cacheMaxMB} MB`, null, 'info');
+}
+
+/**
+ * One job per reel: another engine.reels job for the same reel folder and spec that is RUNNING, or is queued or paused and older,
+ * ends this one (the route refuses a second press too; this catches a job that came in another way). The older one is kept, so a
+ * job waiting for its retry is not killed by a newer press. Skipped without a database or a job id (nothing to compare with).
+ */
+function assertOnlyJob({ db, jobId }, job) {
+  if (!db || !jobId) return;
+  const nocase = process.platform === 'win32' ? ' COLLATE NOCASE' : '';
+  const specFile = path.join(job.project, job.loaded.specName);
+  const mine = db.get('SELECT created_at FROM jobs WHERE id = ?', jobId)?.created_at ?? null;
+  const other = db.get(
+    `SELECT id FROM jobs WHERE type = 'engine.reels' AND id != ? AND status IN ('queued', 'running', 'paused')
+       AND json_extract(payload_json, '$.projectDir')${nocase} IN (?, ?) AND json_extract(payload_json, '$.specFile')${nocase} IN (?, ?)
+       AND (status = 'running' OR created_at < ? OR (created_at = ? AND id < ?)) LIMIT 1`,
+    jobId, job.project, job.p.projectDir, specFile, job.p.specFile, mine, mine, jobId,
+  );
+  if (other) throw new AppError('engine_job_exists', 'This reel already has another job that is waiting or running, so this one was stopped.', { status: 409, retryable: false, hint: 'Wait for the other job to finish, or stop it first.' });
+}
+
+/** An error that is not one of ours (a raw file system error, a bug, text thrown by a scene) in plain words: cut, no control characters, no path. */
+function plainError(err, signal) {
+  if (err instanceof AppError || signal?.aborted) return err; // our own words; a cancel is the signal's own reason
+  const code = String(err?.code ?? '').replace(/[^A-Za-z0-9_]/g, '').slice(0, 20);
+  const detail = cleanText(err?.message, 200);
+  return new AppError('engine_internal', `The reel job stopped on an unexpected problem${code ? ` (${code})` : ''}.${detail ? ` Detail: ${detail}` : ''}`, {
+    status: 500, retryable: false, hint: 'Try again. If it keeps happening, check the reel folder and the free disk space.',
+  });
+}
+
+/**
+ * Run one engine.reels job. opts: { db, settings, payload, log, signal, reelsRoot, jobId }. The `_` options are for tests:
+ * _run (the runner), _import (the importer), _prepareAudio (the audio check), _freeCommitMb, _freeMB, _dirs ({ mediaDir, systemDir }), _tools, _env.
+ */
+export async function engineReelsJob(opts) {
+  try {
+    return await runJob(opts);
+  } catch (err) {
+    throw plainError(err, opts.signal ?? jobSignal());
+  }
+}
+
+async function runJob(opts) {
+  const { db, settings, log = () => {}, signal = jobSignal(), reelsRoot = reelsProjectsRoot(), jobId = null } = opts;
+  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio };
+  signal?.throwIfAborted();
+  const job = prepare({ ...opts, reelsRoot });
+  for (const reason of Object.values(job.config.reasons)) log(stripAbsPaths(reason), null, 'warn'); // a value that fell back to its default, and why
+  assertOnlyJob(opts, job);
+  await checkMemory(job.config, opts._freeCommitMb ?? freeCommitMb);
+  signal?.throwIfAborted();
+  const swept = sweepSnapshots(job.config.scratchDir, { minAgeMs: SWEEP_AGE_MS.job, log });
+  if (swept) log(`Removed ${swept} old temporary ${swept === 1 ? 'copy' : 'copies'} of reels left by an earlier run`, null, 'info');
+  const dest = path.join(job.config.scratchDir, SNAPSHOT_FOLDER, `${job.reelId}-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`);
+  try {
+    const toCopy = job.full ? { ...job.loaded, files: [...job.loaded.files, { field: 'importFile', kind: 'ref', from: job.full.importRel, to: job.full.importRel }] } : job.loaded;
+    const snap = snapshotSpecClosure({ projectDir: job.project, loaded: toCopy, destDir: dest });
+    log(`Copied ${snap.files.length} files of the reel for the render`, null, 'info');
+    quietly(log, 'Could not mark the reel cache as used', () => markReelUsed(job.config.scratchDir, job.reelId));
+    signal?.throwIfAborted();
+    const plan = await measure(job, snap, ctx);
+    signal?.throwIfAborted();
+    makeRoom(job, plan, snap, opts, log);
+    signal?.throwIfAborted();
+    const audio = job.full ? await checkAudio(job, snap, ctx) : null;
+    signal?.throwIfAborted();
+    const out = job.mode === 'preview' ? await renderPreview(job, snap, ctx) : await renderFull(job, snap, ctx, audio);
+    tidyCaches(job, log);
+    return out;
+  } finally {
+    removeSnapshot(dest, log);
+  }
+}

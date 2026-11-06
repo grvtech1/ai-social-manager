@@ -1,0 +1,39 @@
+R3 phase 0, step 0: interface freeze (5 Nov 2026). Spec: AI-PopUp-review/R3-PHASE0-BUILD-SPEC.md section 2.
+Names below exist in runner-next with TODAY'S behaviour. Packages A, B, C code against them; fill the bodies in, never rename, remove or change a signature
+(if one must change, tell the integrator first). test/freeze.test.mjs checks that every name exists. Owner = the package that may edit that file (spec section 5).
+
+lib/result.mjs  [C]        (stubs: no RESULT line is printed yet; every tool keeps its own exits)
+  CODES                    { code: { exit: { lint, render, assemble, make }, retryable } } = the table of F5; a missing tool = never reports it; 'lint' = lint-spec.mjs
+  class EngineError        new EngineError(code, message, details = {}); fields .code .details
+  runMain(tool, fn)        async; stub = return fn()
+  emitResult(obj)          async; stub = writes nothing; F5: writes `RESULT {json}` as the last line, resolves when flushed
+  parseResult(text)        stub = null; F5: object of the last RESULT line
+lib/fsx.mjs  [B]           ALL SYNCHRONOUS (readWindow / writeWindow / assembleWindows are sync; the F7 retry sleeps with Atomics.wait)
+  renameRetry(src, dst, opts = {})   stub = fs.renameSync
+  writeFileAtomic(file, data)        stub = fs.writeFileSync
+  sha256File(file)                   -> hex (real, streams 1 MB chunks)
+  fsyncFile(file)                    real (opens r+, fsync, close)
+lib/gpu.mjs  [C]           moved unchanged out of session.mjs (which re-exports every one of them)
+  GPU_RULE, deriveChoice(summary), GPU_FLAGS { swiftshader, d3d11 } (built from BASE_FLAGS), resolveGpu(req), gpuIdentity(), GPU_CHOICE_FILE (= out/gpu-choice.json, the LEGACY verdict file)
+  resolveGpuInfo(req = 'auto')       -> { name: resolveGpu(req), verified: false, reason: 'legacy' }   (sync)
+  checkRenderer(browser)             async -> { renderer: null }                                      (F8: reads WebGL UNMASKED_RENDERER in an about:blank page)
+lib/browserflags.mjs  [A]
+  BASE_FLAGS                         = the old BASE of session.mjs: --no-sandbox --hide-scrollbars --force-color-profile=srgb --ignore-gpu-blocklist
+lib/specpaths.mjs  [A]
+  checkSpecPaths(S)                  -> []   (one array entry per bad path; the entry shape is A's call)
+lib/spec.mjs  [A]          (the file already existed)
+  loadSpec(file, opts = {})          opts = { paths: 'warn' | 'strict' }, ignored for now
+lib/windows.mjs  [B]
+  commitWindow(scratch, w, partFile, man)   stub = renameRetry(part -> winFile) then writeWindow(scratch, w, man)   (sync)
+  failWindow(scratch, w)                    stub = renameRetry(mp4 -> .failed.mp4) + remove the manifest          (sync; the old render.mjs gate-failure code)
+lib/mouthfile.mjs  [B]
+  ensureMouth(S, { outDir = OUT_DIR, stateDir = STATE_DIR, log = console.log } = {})   verbatim from render.mjs; returns the mouth file path; render.mjs imports it
+lib/paths.mjs  [A]         new constants (nothing else reads them yet; the old defaults such as LOCK 'C:/tmp/...' are unchanged until A derives them)
+  SYSTEM_DRIVE   win32: %SystemDrive% (else the drive of the home folder), e.g. "C:"; other OS: "/"
+  SHARED_DIR     win32: <SYSTEM_DRIVE>/tmp (= today's C:/tmp), else os.tmpdir()
+  RUNNER_ID      <runner folder name>-<6 hex of sha1(realpath of the runner)>
+  STATE_DIR      <SHARED_DIR>/reel-engine-state/<RUNNER_ID>
+  PROFILE_ROOT   <STATE_DIR>/profiles
+  GPU_VERDICT_FILE   <SHARED_DIR>/reel-engine-gpu.json = the F8 TARGET (map identity-hash -> verdict). It does not exist yet; GPU_CHOICE_FILE above is the legacy verdict.
+
+Not frozen on purpose: the env names of F2 (REEL_SHARED_DIR, REEL_STATE_DIR, ...), the settings file, and every RESULT field (package C owns them).

@@ -7,7 +7,7 @@ import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
 import { openTeleprompter } from './teleprompter.js';
 import { mountAiEdit } from './studio-aiedit.js';
-import { mountFullAi } from './studio-fullai.js';
+import { mountFullAiTab } from './studio-fullai.js'; // R3-PORT-4
 import { qcPlayerHtml, wireQcPlayer } from './studio-qc-player.js';
 import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
@@ -533,7 +533,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>AI Edit could not be shown: ${err.message}</span></div>`); });
     } else if (k === 'fullai') {
       mount(body, html`<div class="empty">Loading Poori AI video…</div>`);
-      cleanupTab = mountFullAi(body, d.item, refresh, current);
+      cleanupTab = mountFullAiTab(body, d.item, refresh, current); // R3-PORT-4
     } else {
       remount(body, views[k]());
       if (k === 'script') {

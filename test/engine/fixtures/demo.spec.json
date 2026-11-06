@@ -1,0 +1,21 @@
+{
+  "version": 1, "title": "engine demo", "fps": 30, "duration": 12, "size": [1080, 1920],
+  "timeline": "timeline.json", "sources": "sources.md",
+  "mouth": { "schedule": "mouth.json" },
+  "scenes": { "card": "scenes/card.js", "num": "scenes/num.js" },
+  "chapters": [ {"id":"one","a":0,"b":6,"label":"// 01 - one"}, {"id":"two","a":6,"b":12,"label":"// 02 - two"} ],
+  "counter": [ {"t":0,"text":"DEMO 1"}, {"t":6,"text":"DEMO 2"} ],
+  "tracker": { "title": "// demo tracker", "icon": "dot", "slots": [ {"ev":"s1","n":"7","u":"pts"}, {"ev":"s2","n":"12","u":"pts"} ] },
+  "motion": { "drift": 1, "parallax": 1, "float": 1, "glint": 1, "bloom": 1, "grain": 1 },
+  "transition": { "type": "cut", "dur": 0 },
+  "beats": [
+    {"id":"b1","a":0,"b":1.5,"theme":"paper","scene":"card","headline":{"words":[{"w":"alpha","t":0.2},{"w":"beta","t":0.7},{"w":"gamma","t":1.2,"key":true}]},"pose":"point_viewer","events":[0.75]},
+    {"id":"b2","a":1.5,"b":3,"theme":"paper","scene":"card","headline":{"words":[{"w":"delta","t":1.7},{"w":"epsilon","t":2.2,"key":true},{"w":"zeta","t":2.6}]},"pose":"thumbs_up","events":[2.2]},
+    {"id":"b3","a":3,"b":4.5,"theme":"dark","scene":"num","params":{"value":"7"},"headline":{"words":[{"w":"seven","t":3.0,"key":true},{"w":"points","t":3.6},{"w":"tracked","t":4.2}]},"pose":"open_palms","events":[3.75]},
+    {"id":"b4","a":4.5,"b":6,"theme":"paper","scene":"card","headline":{"words":[{"w":"tracked","t":4.2},{"w":"today","t":4.9,"key":true}]},"pose":"count_1","events":[5.2]},
+    {"id":"b5","a":6,"b":7.5,"theme":"paper","scene":"card","headline":{"words":[{"w":"eta","t":6.1},{"w":"theta","t":6.7,"key":true},{"w":"iota","t":7.3}]},"pose":"wave","in":{"type":"wipe","dur":0.2},"events":[6.8]},
+    {"id":"b6","a":7.5,"b":9,"theme":"dark","scene":"num","params":{"value":"12"},"headline":{"words":[{"w":"kappa","t":7.9},{"w":"lambda","t":8.4,"key":true},{"w":"mu","t":8.7}]},"pose":"stop","in":{"type":"crossfade","dur":0.2},"events":[8.2]},
+    {"id":"b7","a":9,"b":10.5,"theme":"paper","scene":"card","headline":{"words":[{"w":"twelve","t":9.0,"key":true},{"w":"points","t":9.6},{"w":"at","t":10.2}]},"pose":"hand_on_chin","events":[9.75]},
+    {"id":"b8","a":10.5,"b":12,"theme":"paper","scene":"card","headline":{"words":[{"w":"the","t":10.7},{"w":"end.","t":11.2,"key":true}]},"pose":"count_2","events":[11.2]}
+  ]
+}

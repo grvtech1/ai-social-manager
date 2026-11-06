@@ -59,6 +59,7 @@ import { transliterateVoice, dispatchVoiceRun, pollVoiceRun } from '../cloud/voi
 import { fullAiNext } from '../content/full-ai.js';
 import { afterRenderFiled } from '../content/after-render.js';
 import { reelsRenderJob } from './reels-render.js';
+import { engineReelsJob } from './engine-reels.js'; // R3-PORT
 import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
 import { animatedProjectsRoot } from '../web/api-animated.js';
 // Slice 5 (29 Oct 2026): voice audition picker — join selected candidate WAVs then preview.
@@ -412,6 +413,10 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       log: ctx.log,
       signal: ctx.signal,
     }),
+
+    // R3-PORT: the 3D reel engine (src/reels/engine). OFF unless Settings > Reel engine is on; laptop only (phone.js).
+    // The payload is set by the server (a route), never by a spec file. A preview is kept in the engine's cache, a full run is filed for review.
+    'engine.reels': (payload, ctx) => engineReelsJob({ db, settings: getSettings(), payload, log: ctx.log, signal: ctx.signal, jobId: ctx.job?.id }),
 
     // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
     'content.edit_chat': ({ contentId, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, text, jobId: ctx.job.id, log: ctx.log }),

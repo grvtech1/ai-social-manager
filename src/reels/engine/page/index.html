@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>reel engine page</title>
+<!-- Every visual state is a pure function of t (window.__seek). No Date, no Math.random, no CSS animation or transition. -->
+<script type="importmap">
+{ "imports": { "three": "/vendor/three/build/three.module.js",
+               "three/addons/": "/vendor/three/examples/jsm/",
+               "engine/": "/engine/" } }
+</script>
+<link rel="stylesheet" href="/engine/engine.css">
+</head>
+<body style="margin:0;background:#0F1118">
+<div id="root" class="paper">
+  <div id="strip"><span id="strip-l"></span><span id="strip-r"></span></div>
+  <div id="tracker"></div>
+  <div id="presenter"></div>
+</div>
+<script src="/assets/muse-rig.js"></script>
+<script type="module" src="/engine/engine.js"></script>
+</body>
+</html>
