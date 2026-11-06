@@ -156,6 +156,27 @@ test('a phone gets the same page, read-only: the note says why and the controlle
   assert.equal(r.calls.filter((c) => c[0] === 'PUT').length, 0);
 });
 
+test('a phone sees the laptop-only reason on every section, accounts, ai and system included; a laptop sees it on none', async () => {
+  for (const section of ['accounts', 'brand', 'voice', 'ai', 'rules', 'system']) {
+    const phone = rig({ hostname: 'laptop.tail1234.ts.net' });
+    await R.render(phone.pageEl, [section], {}, phone.deps);
+    assert.match($(phone.pageEl, '.pps-notes').markup ?? '', /data-tone="info">Settings can only be changed on the laptop/, `${section} on a phone`);
+    const laptop = rig();
+    await R.render(laptop.pageEl, [section], {}, laptop.deps);
+    assert.ok(!/only be changed on the laptop/.test($(laptop.pageEl, '.pps-notes').markup ?? ''), `${section} on a laptop`);
+  }
+});
+
+test('the save hint and the invalid-settings note stay with our own sections only', async () => {
+  const r = rig({ settings: { ...SETTINGS(), problems: [{ path: 'brand.name', message: 'x' }] } });
+  await R.render(r.pageEl, ['accounts'], {}, r.deps);
+  assert.ok(!$(r.pageEl, '.pps-notes').markup, 'Accounts draws no note of ours on a laptop');
+  const own = rig({ settings: { ...SETTINGS(), problems: [{ path: 'brand.name', message: 'x' }] } });
+  await R.render(own.pageEl, ['brand'], {}, own.deps);
+  assert.match($(own.pageEl, '.pps-notes').markup, /Press Ctrl\+S to save/);
+  assert.match($(own.pageEl, '.pps-notes').markup, /brand\.name/);
+});
+
 test('no change, no bar; one change, "Save 1 change"; typing the old value back removes the bar', async () => {
   const r = rig();
   await R.render(r.pageEl, ['brand'], {}, r.deps);

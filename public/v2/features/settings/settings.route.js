@@ -137,11 +137,11 @@ export async function render(pageEl, rest, params, deps = {}) {
   const ctx = Object.freeze({ edits, laptop, api, say, refresh, section, problems: data.problems ?? [] });
 
   // ----- notes above the form -----
-  if (own) {
+  if (!laptop || own) {
     const lines = [];
-    if (!laptop) lines.push(html`<p class="pps-note" data-tone="info">${T.page.phoneNote}</p>`);
+    if (!laptop) lines.push(html`<p class="pps-note" data-tone="info">${T.page.phoneNote}</p>`); // every section: a phone cannot change settings
     else lines.push(html`<p class="pps-note hint">${T.page.saveHint}</p>`);
-    if (data.problems?.length) lines.push(html`<p class="pps-note" data-tone="warn">${T.page.problems.replace('{list}', data.problems.map((p) => p.path || 'all settings').join(', '))}</p>`);
+    if (own && data.problems?.length) lines.push(html`<p class="pps-note" data-tone="warn">${T.page.problems.replace('{list}', data.problems.map((p) => p.path || 'all settings').join(', '))}</p>`);
     paint(notes, html`${lines}`);
   }
 
