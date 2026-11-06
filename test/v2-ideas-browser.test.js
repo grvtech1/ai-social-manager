@@ -118,6 +118,20 @@ const OPEN_TITLE = 'document.querySelector(".id-row[aria-current=\\"true\\"] .id
 const WRITING = 'Number(/(\\d+) videos? (?:is|are) being written/.exec(document.getElementById("id-writing").textContent)?.[1] ?? 0)';
 const calls = () => 'window.__calls.slice()';
 
+// Real-data preview of wave 4: the Drop button of the open idea is meant to sit at the far right of its row on a PC (margin-inline-start: auto), but the Reel Pop look's
+// `.btn { margin: 0 }` won the cascade. On a phone the buttons share the row and Drop is not pushed.
+test('Drop is pushed to the right end of the action row on a PC, and is not pushed on a phone', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  const drop = 'document.querySelector("#id-focus [data-action=drop]")';
+  await open({ width: 1440 });
+  const pc = JSON.parse(await evalJs(`JSON.stringify((() => { const d = ${drop}; const r = d.getBoundingClientRect(); const row = d.parentElement.getBoundingClientRect(); return { margin: parseFloat(getComputedStyle(d).marginLeft), toEnd: Math.round(row.right - r.right) }; })())`));
+  assert.ok(pc.margin > 40, `on a PC the margin before Drop is ${pc.margin} px (auto = it takes the free room)`);
+  assert.ok(pc.toEnd <= 20, `Drop ends ${pc.toEnd} px from the right end of its row`);
+  await open({ width: 390 });
+  const phone = await evalJs(`parseFloat(getComputedStyle(${drop}).marginLeft)`);
+  assert.equal(phone, 0, 'on a phone Drop is not pushed away from the other buttons');
+});
+
 test('desktop 1440: one primary, the open idea and Start are on the first screen, nine rows and "3 more"', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ width: 1440 });
