@@ -4,7 +4,6 @@
 // always escaped by the html`` door. No inline style, no handler attribute: one delegated click listener (bindToday) does the work.
 import { html } from '../../core/dom.js';
 import { icon, fmt } from '../../ui/button.js';
-import { pageHeader } from '../../ui/page-header.js';
 import { problemsBand, bindProblemsBand, togglePbandDetails, togglePbandAll } from '../../ui/problems-band.js';
 import { nextActionCard, publishedMoment } from '../../ui/next-action.js';
 import { filmStrip, runFilmCounts } from '../../ui/film-strip.js';
@@ -21,6 +20,9 @@ function dayLine(model) {
   if (model.empty) return model.summary;
   return html`${model.day.parts.map((p, i) => html`${i ? ' · ' : ''}<strong class="${p.tone === 'bad' ? 'tday-bad' : ''}">${p.strong}</strong>${p.rest}`)}`;
 }
+
+/** The v5 page head: one h1 that is the small strip line ("Today · Fri 6 Nov"), then the day line. Short on purpose: the lead card must end within 600 px of 900 (plan 5.4). */
+const head = (strip, sub) => html`<header class="page-head tday-top"><h1 class="strip mono" tabindex="-1">${T.title}${strip ? ` · ${strip}` : ''}</h1>${sub ? html`<p class="page-sub">${sub}</p>` : ''}</header>`;
 
 function heroPoster(hero) {
   if (!hero.video) return poster({ video: { short: T.hero.none.poster, hook: T.hero.none.posterHook, style: 'neo' }, size: 'lg' });
@@ -82,11 +84,11 @@ function statusLine(status) {
 
 /** The whole page body. `ui` = { published: { title, platforms, next } | null, flash: { <stage>: true }, status: { tone: 'ok' | 'error', text } | null }. */
 export function todayHtml(model, ui = {}) {
-  return html`${pageHeader({ strip: model.strip, title: T.title, summaryHtml: dayLine(model) })}${statusLine(ui.status)}<div class="tday-stack">${problemsBand({ rows: model.problems, jobsLine: model.jobsLine })}${lead(model, ui.published)}${filmStrip({ counts: model.film.counts, needsYou: model.film.needsYou, flash: ui.flash ?? {} })}<div class="tday-grid"><div class="tday-col">${recordCard(model.record)}${workingCard(model.working)}</div><div class="tday-col">${planCard(model.plan)}${mineCard(model.mine)}</div></div></div>`;
+  return html`${head(model.strip, dayLine(model))}${statusLine(ui.status)}<div class="tday-stack">${problemsBand({ rows: model.problems, jobsLine: model.jobsLine })}${lead(model, ui.published)}${filmStrip({ counts: model.film.counts, needsYou: model.film.needsYou, flash: ui.flash ?? {} })}<div class="tday-grid"><div class="tday-col">${recordCard(model.record)}${workingCard(model.working)}</div><div class="tday-col">${planCard(model.plan)}${mineCard(model.mine)}</div></div></div>`;
 }
 
 export function errorHtml(what) {
-  return html`${pageHeader({ title: T.title })}<div class="tday-stack"><div class="errbox">${icon('alert')}<p class="errbox-what">${what}</p><div class="errbox-act"><button class="btn btn-primary" type="button" data-action="retry">${icon('refresh')}${T.retry}</button><a class="btn btn-quiet" href="#/settings/system">${T.openSystem}</a></div></div></div>`;
+  return html`${head('', '')}<div class="tday-stack"><div class="errbox">${icon('alert')}<p class="errbox-what">${what}</p><div class="errbox-act"><button class="btn btn-primary" type="button" data-action="retry">${icon('refresh')}${T.retry}</button><a class="btn btn-quiet" href="#/settings/system">${T.openSystem}</a></div></div></div>`;
 }
 
 // ---------- repaint ----------

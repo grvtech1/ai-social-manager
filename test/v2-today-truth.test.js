@@ -507,3 +507,21 @@ test('route: Publish without loaded settings says so instead of opening a broken
   assert.equal(h.log.sheet, undefined);
   assert.ok(h.log.said.includes('assertive: That did not work. Try again, or open System.'));
 });
+
+// ---------- the lead card stays inside the plan's height budget (the browser test measures it; this guards the cause) ----------
+test('header: ONE h1, the v5 strip line "Today · <date>", then the day line; no second big title', () => {
+  const markup = String(todayHtml(build(inputs())));
+  assert.equal((markup.match(/<h1\b/g) ?? []).length, 1);
+  assert.match(markup, /<h1 class="strip mono"[^>]*tabindex="-1">Today · Fri 6 Nov<\/h1>/);
+  assert.ok(markup.indexOf('class="page-sub"') > markup.indexOf('<h1'), 'the day line follows the h1');
+  assert.ok(!markup.includes('class="title"'), 'no display title above the band');
+});
+
+test('css: the stack spaces its children once, the lead poster is compact and a phone hides it (as the v5 prototype does)', () => {
+  const css = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'v2', 'css', 'features', 'today.css'), 'utf8');
+  assert.match(css, /\.tday-stack > :is\(\.pband, \.next\) \{ margin-bottom: 0; \}/, 'no double spacing (the primitives add a margin, the stack a gap)');
+  assert.match(css, /\.tday-stack \.next \{[^}]*grid-template-columns: minmax\(0, 1fr\) 9rem;/, 'poster column is 9rem, not 10.5rem');
+  const phone = css.slice(css.indexOf('@media (max-width: 47.99rem)'));
+  assert.match(phone, /\.tday-stack \.next \{[^}]*grid-template-columns: minmax\(0, 1fr\);/, 'one column on a phone');
+  assert.match(phone, /\.tday-stack \.hero-poster \{ display: none; \}/, 'the poster is decorative and goes on a phone');
+});

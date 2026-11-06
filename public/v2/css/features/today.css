@@ -4,7 +4,12 @@
    On a phone the lists show their first 3 rows and the plan its titles: the whole page stays under 2,500 px (plan 5.4). Nothing is
    lost: every list ends in a "See all" link, and the problems band (never shortened here) has its own "Show all" button. */
 [data-kind="v2"] .tday-stack { display: grid; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .tday-top { margin-bottom: var(--pp-space-4); }
 [data-kind="v2"] .tday-bad { color: var(--pp-danger); }
+/* The primitives give the band and the lead card a bottom margin AND the stack has a gap: space them once. The lead card is the v5 shape
+   (text left, poster right) with a 9 rem poster that is no taller than the text, so the card is as tall as its text and no taller. */
+[data-kind="v2"] .tday-stack > :is(.pband, .next) { margin-bottom: 0; }
+[data-kind="v2"] .tday-stack .next { grid-template-columns: minmax(0, 1fr) 9rem; gap: var(--pp-space-6); padding: var(--pp-space-6); }
 [data-kind="v2"] .tday-status { margin: 0 0 var(--pp-space-4); font-weight: 700; }
 [data-kind="v2"] .errbox[data-slot="status"] { margin-bottom: var(--pp-space-4); }
 [data-kind="v2"] .tday-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); align-items: start; gap: var(--pp-section-gap); min-width: 0; }
@@ -27,6 +32,9 @@
 [data-kind="v2"] .tday-plan .small, [data-kind="v2"] .tday-mine .small { margin: 0; color: var(--pp-text-2); overflow-wrap: anywhere; }
 
 @media (max-width: 47.99rem) {
+  [data-kind="v2"] .tday-top { margin-bottom: var(--pp-space-3); }
+  [data-kind="v2"] .tday-stack .next { grid-template-columns: minmax(0, 1fr); gap: 0; padding: var(--pp-space-4); }
+  [data-kind="v2"] .tday-stack .hero-poster { display: none; }
   [data-kind="v2"] .tday-grid { grid-template-columns: minmax(0, 1fr); }
   [data-kind="v2"] .tday-rows > li:nth-child(n+4) { display: none; }
   [data-kind="v2"] .tday-plan .small { display: none; }
