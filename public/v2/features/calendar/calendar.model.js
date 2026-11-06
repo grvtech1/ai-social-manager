@@ -144,6 +144,12 @@ export function moveDay(date, key) {
   return key in MOVES ? addDays(date, MOVES[key]) : null;
 }
 
+/** The date of the day button the key was pressed on (the focus may arrive from outside the page's own moves); `fallback` when it is not on one. */
+export function focusedDate(target, fallback) {
+  const day = target?.closest?.('[data-day]')?.dataset?.day;
+  return /^\d{4}-\d{2}-\d{2}$/.test(day ?? '') ? day : fallback;
+}
+
 /** What a key press means on the calendar, or null: { type: 'move', key } | { type: 'today' }. */
 export function calendarKey(ev, { singleKeys = true, typing = false, dialogOpen = false, onDay = false } = {}) {
   if (typing || dialogOpen || ev.ctrlKey || ev.metaKey || ev.altKey) return null;

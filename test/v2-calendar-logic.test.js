@@ -196,6 +196,15 @@ test('arrow keys move one day, Home and End go to the ends of the week, PageUp a
   assert.equal(M.moveDay('2026-11-05', 'q'), null);
 });
 
+test('arrows move from the day button that has the focus, not from the date the page last stored', () => {
+  const target = (date) => ({ closest: (sel) => (sel === '[data-day]' ? { dataset: { day: date } } : null) });
+  assert.equal(M.focusedDate(target('2026-11-07'), '2026-11-05'), '2026-11-07');
+  assert.equal(M.moveDay(M.focusedDate(target('2026-11-07'), '2026-11-05'), 'ArrowRight'), '2026-11-08');
+  assert.equal(M.focusedDate({ closest: () => null }, '2026-11-05'), '2026-11-05', 'not on a day: the stored date');
+  assert.equal(M.focusedDate(null, '2026-11-05'), '2026-11-05');
+  assert.equal(M.focusedDate(target('not-a-date'), '2026-11-05'), '2026-11-05', 'a bad value is ignored');
+});
+
 test('the key map: arrows only on a day, T only with single keys on, nothing while typing or with a dialog open', () => {
   const base = { singleKeys: true, typing: false, dialogOpen: false, onDay: true };
   const key = (k, over = {}, mods = {}) => M.calendarKey({ key: k, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods }, { ...base, ...over });

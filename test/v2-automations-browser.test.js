@@ -2,7 +2,7 @@
 // The real Automations route and the real stylesheet draw 13 routines with a fake api (a small server state, so a switch changes what the next read says),
 // and the gates are measured: the table on a PC, switches only where the app has one, a switch is sent and shown at once and goes back with a reason when
 // the server refuses, J and K move between routines, background work paused shows one Resume (the only primary) and greys Run now with the reason,
-// Stop asks first, Run now sends the right job, phone 390: cards instead of a table, page <= 3,400 px, no sideways overflow, every target 44 px.
+// Stop asks first, Run now sends the right job, phone 390: cards instead of a table, page <= 3,000 px, no sideways overflow, every target 44 px.
 // No app server, no network. Run (PowerShell, integration worktree):
 //   node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v2-automations-browser.test.js
 import './helpers.js';
@@ -19,8 +19,8 @@ const PUBLIC = path.join(root, 'public');
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-// pagePhone is an ESTIMATE (13 cards of about 170 px, the pause card, the header): the captain sets it from the first measured run.
-const LIMIT = { pagePhone: 3400, target: 44, firstScreen: 900, routines: 13, switches: 6, pauseSwitches: 4 };
+// pagePhone: measured 4,435 px with 288 px cards; compact cards (about 150-175 px) should land near 2,800-3,000.
+const LIMIT = { pagePhone: 3000, target: 44, firstScreen: 900, routines: 13, switches: 6, pauseSwitches: 4 };
 
 const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/v2/css/fixture.css"></head><body><main id="view" data-kind="v2" tabindex="-1"></main><div id="announce-polite"></div><div id="alert-region"></div><script type="module" src="/fixture.js"></script></body></html>';
 
@@ -227,7 +227,7 @@ test('Stop all publishing asks first; after the confirm it is sent and the page 
   assert.match(await evalJs(`${row('publish')}.textContent`), /Stopped by the emergency stop/);
 });
 
-test('phone 390: cards instead of a table, page <= 3,400 px, no sideways overflow, every button and switch 44 px', { skip }, async () => {
+test('phone 390: cards instead of a table, page <= 3,000 px, no sideways overflow, every button and switch 44 px', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ width: 390 });
   const page = await evalJs('document.documentElement.scrollHeight');

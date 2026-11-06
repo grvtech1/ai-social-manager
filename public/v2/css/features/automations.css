@@ -43,14 +43,20 @@
 @media (max-width: 63.99rem) {
   [data-kind="v2"] .au-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   [data-kind="v2"] .au-table, [data-kind="v2"] .au-table tbody { display: block; }
-  [data-kind="v2"] .au-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--pp-space-1-5) var(--pp-space-3); padding: var(--pp-space-3) var(--pp-space-4); border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
+  [data-kind="v2"] .au-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--pp-space-0-5) var(--pp-space-3); padding: var(--pp-space-2-5) var(--pp-space-4); border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
   [data-kind="v2"] .au-table tbody tr:first-child { border-top: 0; }
-  [data-kind="v2"] .au-table th, [data-kind="v2"] .au-table td { display: block; padding: 0; border: 0; }
-  [data-kind="v2"] .au-table tbody th { grid-column: 1 / -1; max-width: none; }
+  [data-kind="v2"] .au-table th, [data-kind="v2"] .au-table td { display: block; padding: 0; border: 0; min-width: 0; }
+  [data-kind="v2"] .au-table tbody th { grid-column: 1; grid-row: 1; max-width: none; }
+  [data-kind="v2"] .au-table tbody th .au-what, [data-kind="v2"] .au-pitem .au-what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
   [data-kind="v2"] .au-table td[data-l]::before { content: attr(data-l) ": "; color: var(--pp-text-muted); font-size: .75rem; }
+  [data-kind="v2"] .au-table td[data-l="On"] { grid-column: 2; grid-row: 1; }
   [data-kind="v2"] .au-table td[data-l="On"]::before { content: none; }
-  [data-kind="v2"] .au-table td[data-l="Last run"] { grid-column: 1 / -1; }
-  [data-kind="v2"] .au-act { grid-column: 1 / -1; text-align: left; }
+  [data-kind="v2"] .au-table td[data-l="When"] { grid-column: 1; grid-row: 2; }
+  [data-kind="v2"] .au-table td[data-l="Next"] { grid-column: 1; grid-row: 3; }
+  [data-kind="v2"] .au-table td[data-l="Last run"] { grid-column: 1 / -1; grid-row: 4; padding-top: var(--pp-space-1); }
+  [data-kind="v2"] .au-table td[data-l="Last run"] .au-last { display: inline; margin: 0; }
+  [data-kind="v2"] .au-act { grid-column: 2; grid-row: 2 / span 2; text-align: right; }
+  [data-kind="v2"] .au-pitem { padding: var(--pp-space-2) var(--pp-space-4); }
   [data-kind="v2"] .au-banner { grid-template-columns: 1.5rem minmax(0, 1fr); }
   [data-kind="v2"] .au-ba { grid-column: 1 / -1; }
 }

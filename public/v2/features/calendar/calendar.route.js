@@ -176,7 +176,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (!key || !data) return;
     ev.preventDefault();
     if (key.type === 'today') goToDate(today());
-    else goToDate(M.moveDay(focusDate, key.key));
+    else goToDate(M.moveDay(M.focusedDate(target, focusDate), key.key));
   };
   doc.addEventListener('keydown', onKey);
   const off = appData.store.subscribe((next, prev) => { if (data && next.snapshot !== prev.snapshot) refresh({ focus: false }); });
