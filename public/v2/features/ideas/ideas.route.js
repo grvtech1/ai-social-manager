@@ -49,7 +49,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   let writing = null;
   let workerPaused = false;
   let laterIds = []; // ideas he put off, kept in this browser (ideas.later.js)
-  let reasonState = null; // the "why drop it?" box: { state: 'ask', id, title } | { state: 'saved', label } | null
+  let reasonState = null; // the "why drop it?" box: { state: 'ask', id, title } | { state: 'saved', id, label } | null
   let errorText = ''; // the last failure, kept on the page (a repaint must not hide it); live regions are for screen readers only
   const ownTopics = new Map(); // title -> topic id, so a retry of a failed start does not make the topic twice
   const view = () => M.queueView(q);
@@ -167,7 +167,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (!choice || reasonState?.state !== 'ask') return;
     const { id } = reasonState;
     const held = commit.pending()?.id === id && commit.amend({ reason: value });
-    reasonState = { state: 'saved', label: T.reason.labels[choice.key] };
+    reasonState = { state: 'saved', id, label: T.reason.labels[choice.key] }; // the id stays, so Undo (which clears the box for its own drop) clears this too
     showReason();
     focusRow(q.cur);
     if (!held) dropTopic(call, id, value).catch((err) => { if (alive) showError(fmt(T.toasts.dropFailed, { why: err.message })); });
