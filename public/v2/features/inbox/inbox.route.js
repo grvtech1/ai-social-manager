@@ -1,0 +1,222 @@
+// R4-V2 P6-B2: the Inbox route. render(pageEl, rest, params, deps?) -> { destroy }. The router hands a v2 page a DETACHED container (R4-V2 F2):
+// everything here looks nodes up on pageEl, never on the document. The page loads the comments through inbox.api.js, keeps ONE immutable queue
+// (pp-triage), repaints the whole page from it after every change, and sends each key and click to inbox.actions.js (Enter send, X drop,
+// L later, U undo) or to the queue (J / K, pick, filter). deps (tests): say, load, server, appData, toast, copy, replaceUrl, wait, reduced, settings,
+// setTimer, clearTimer.
+//
+// The ONE line the merge captain adds to ROUTES in public/v2/core/routes.js (it replaces the legacy `inbox` row):
+//   { key: 'inbox', nav: 'inbox', title: S.titles.inbox, match: named('inbox'), kind: 'v2', load: () => import('../features/inbox/inbox.route.js') },
+// and the one line in public/v2/css/v2.css (after the components imports):
+//   @import url('./features/inbox.css') layer(features);
+import { announce } from '../../core/a11y.js';
+import { getAppData } from '../../core/store.js';
+import { plural, fmt, reducedMotion } from '../../ui/button.js';
+import { bindFieldCounters } from '../../ui/field.js';
+import { toast } from '../../ui/pp-toast-region.js';
+import { bindCategoryFilter } from '../../ui/category-filter.js';
+import { bindTriage, current, makeQueue, mergeIn, select, setCat, step, visible } from '../../ui/pp-triage.js';
+import { STRINGS } from '../../strings/en.js';
+import { commentsApi, loadInbox, publishInboxCount } from './inbox.api.js';
+import { createInboxActions } from './inbox.actions.js';
+import { hashFor, parseView, planOf } from './inbox.model.js';
+import { errorHtml, inboxHtml } from './inbox.view.js';
+
+const T = STRINGS.inbox;
+const LEAVE_MS = 180; // plan 3.4: the card leaves in 180 ms (the next one enters in 200 ms, CSS)
+const FETCH_WAIT_MS = 4000; // after "Check for new comments": look again after 4 s, then after 8 s more, then stop
+const FOCUS = Object.freeze({ primary: '.pp-tf-act .btn-primary', row: '[data-pick][aria-current="true"]', edit: '#draft-in', editButton: '[data-action="edit"]', heading: 'h1' });
+const why = (err) => String(err?.message ?? err ?? '').trim();
+const lazySettings = async () => (await import('../../core/dom.js')).state.settings ?? null;
+
+/** The row as data (the captain's line above is the same row with the load path of routes.js). */
+export const ROUTE_ROW = Object.freeze({ key: 'inbox', nav: 'inbox', title: STRINGS.titles.inbox, match: (p) => p.name === 'inbox', kind: 'v2', load: () => import('./inbox.route.js') });
+
+export async function render(pageEl, rest, params, deps = {}) {
+  const doc = pageEl.ownerDocument;
+  const win = doc.defaultView;
+  const say = deps.say ?? announce;
+  const loadData = deps.load ?? loadInbox;
+  const server = deps.server ?? commentsApi();
+  const appData = deps.appData ?? getAppData();
+  const replaceUrl = deps.replaceUrl ?? ((hash) => win.history.replaceState(null, '', hash));
+  const wait = deps.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const reduced = deps.reduced ?? reducedMotion;
+  const view = parseView(params);
+
+  let alive = true;
+  let leaving = false; // the card is on its way out: keys wait (the next card is not drawn yet)
+  let queue = makeQueue([]);
+  let ui = Object.freeze({ editing: false, editText: null, drafting: null, enter: false });
+  let shownId = null;
+  let nextFocus = null;
+  const seen = new Set(); // every comment id this page has loaded: a refetch adds only the ones never seen
+
+  // ---------- drawing ----------
+  function describeFocus() {
+    const el = doc.activeElement;
+    if (!el || !pageEl.contains(el)) return null;
+    if (el.id === 'draft-in') return FOCUS.edit;
+    if (el.name === 'cat') return 'input[name="cat"]:checked';
+    if (el.dataset?.pick) return FOCUS.row;
+    return el.dataset?.action ? `[data-action="${el.dataset.action}"]` : null;
+  }
+
+  function paint(focus = 'same') {
+    const sel = focus === 'same' ? describeFocus() : FOCUS[focus];
+    pageEl.innerHTML = String(inboxHtml({ queue, stopped: Boolean(appData.store.get().snapshot?.stopped), ...ui }));
+    ui = Object.freeze({ ...ui, enter: false });
+    if (sel) pageEl.querySelector(sel)?.focus({ preventScroll: focus === 'primary' });
+  }
+
+  function onChange() {
+    if (!alive) return;
+    const id = current(queue)?.id ?? null;
+    const moved = id !== shownId;
+    shownId = id;
+    if (moved) ui = Object.freeze({ ...ui, editing: false, editText: null, enter: true });
+    paint(nextFocus ?? (moved ? (id ? 'primary' : 'heading') : 'same'));
+    nextFocus = null;
+    if (hashFor({ cat: queue.cat, id }) !== win.location.hash) replaceUrl(hashFor({ cat: queue.cat, id }));
+    publishInboxCount(queue.items.length, { appData, win });
+  }
+
+  // ---------- doing ----------
+  const actions = createInboxActions({
+    getQueue: () => queue, setQueue: (next) => { queue = next; }, api: server, toast: deps.toast ?? toast, say,
+    copy: deps.copy ?? (async (text) => { try { await win.navigator.clipboard.writeText(text); return true; } catch { return false; } }),
+    setTimer: deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms)), clearTimer: deps.clearTimer ?? ((id) => clearTimeout(id)), onChange, alive: () => alive,
+  });
+
+  async function withLeave(dir, run) {
+    const card = pageEl.querySelector('#tfocus');
+    if (!card || reduced()) { await run(); return; }
+    card.setAttribute('data-leaving', dir);
+    leaving = true;
+    await wait(LEAVE_MS);
+    leaving = false;
+    if (alive) await run();
+    card.removeAttribute('data-leaving'); // when the card stayed (nothing left the queue) it comes back
+  }
+
+  async function keep() {
+    const item = current(queue);
+    if (!item) return;
+    const text = ui.editing ? (pageEl.querySelector('#draft-in')?.value ?? ui.editText ?? '') : undefined;
+    const plan = planOf(item);
+    if (plan !== 'draft' || text !== undefined) {
+      const blank = text !== undefined && !text.trim(); // nothing will leave: no animation, just the reminder
+      await (blank ? actions.keep({ text }) : withLeave(plan === 'drop' ? 'left' : 'right', () => actions.keep({ text })));
+      return;
+    }
+    ui = Object.freeze({ ...ui, drafting: item.id }); // writing a draft keeps the card; the button shows it is busy
+    paint();
+    try { await actions.keep({}); } finally {
+      ui = Object.freeze({ ...ui, drafting: null });
+      if (alive) paint('primary');
+    }
+  }
+
+  function edit() {
+    const item = current(queue);
+    if (!item || item.cat === 'flagged' || ui.editing) return;
+    ui = Object.freeze({ ...ui, editing: true, editText: null });
+    paint('edit');
+  }
+
+  function cancelEdit() {
+    ui = Object.freeze({ ...ui, editing: false, editText: null });
+    paint('editButton');
+  }
+
+  function look(change, focus) { // J / K / a click on a row / a filter change
+    queue = change(queue);
+    nextFocus = focus;
+    onChange();
+  }
+
+  const DO = {
+    keep, edit, cancelEdit, undo: () => actions.undo(),
+    drop: () => withLeave('left', () => actions.drop()), later: () => withLeave('right', () => actions.later()),
+    next: () => look((q) => step(q, 1), 'row'), prev: () => look((q) => step(q, -1), 'row'),
+    catall: () => look((q) => setCat(q, 'all'), 'primary'),
+  };
+
+  function intent(name, arg) {
+    if (!alive || leaving) return;
+    if (name === 'pick') look((q) => select(q, arg), 'primary');
+    else DO[name]?.();
+  }
+
+  // ---------- checking for new comments ----------
+  async function reloadNew() {
+    try {
+      const fresh = (await loadData()).items.filter((it) => !seen.has(it.id));
+      fresh.forEach((it) => seen.add(it.id));
+      if (!fresh.length || !alive) return 0;
+      queue = mergeIn(queue, fresh);
+      onChange();
+      return fresh.length;
+    } catch { return 0; }
+  }
+
+  async function fetchNow() {
+    const settings = deps.settings === undefined ? await lazySettings().catch(() => null) : deps.settings;
+    if (settings?.community?.fetchComments === false) { say('polite', T.fetchOff); return; }
+    try { await server.fetchNow(); } catch (err) { say('assertive', fmt(T.fetchFailed, { reason: why(err) })); return; }
+    say('polite', T.fetching);
+    for (const ms of [FETCH_WAIT_MS, FETCH_WAIT_MS * 2]) { // bounded: two looks, then stop
+      await wait(ms);
+      if (!alive) return;
+      const added = await reloadNew();
+      if (added) { say('polite', plural(added, T.fetched)); return; }
+    }
+    say('polite', T.fetchedNone);
+  }
+
+  // ---------- start ----------
+  async function begin() {
+    try {
+      const { items } = await loadData();
+      items.forEach((it) => seen.add(it.id));
+      queue = makeQueue(items, { cat: view.cat, cur: view.id });
+      shownId = current(queue)?.id ?? null;
+      paint('none');
+      publishInboxCount(queue.items.length, { appData, win });
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      pageEl.innerHTML = String(errorHtml(T.loadFailed));
+      say('assertive', T.loadFailed);
+    }
+  }
+
+  pageEl.setAttribute('data-screen', 'inbox');
+  const CLICK = { keep, edit, drop: DO.drop, later: DO.later, catall: DO.catall, fetch: fetchNow, retry: begin };
+  pageEl.addEventListener('click', (e) => {
+    const b = e.target?.closest?.('[data-action]');
+    const run = b && b.tagName !== 'A' ? CLICK[b.dataset.action] : null;
+    if (!run || leaving) return;
+    e.preventDefault();
+    run();
+  });
+  pageEl.addEventListener('input', (e) => { if (e.target?.id === 'draft-in') ui = Object.freeze({ ...ui, editText: e.target.value }); });
+  bindFieldCounters(pageEl, say);
+  const keys = bindTriage(pageEl, { doc, intent });
+  const offFilter = bindCategoryFilter(pageEl, (value) => {
+    look((q) => setCat(q, value), 'same');
+    say('polite', plural(visible(queue).length, T.catSaid));
+  });
+  // the shared app data re-sends app:counts without the Inbox number every time it loads: say it again while this page is open
+  const onCounts = (e) => { if (alive && e.detail && e.detail.inbox === undefined) publishInboxCount(queue.items.length, { appData, win }); };
+  win.addEventListener('app:counts', onCounts);
+
+  await begin();
+  return {
+    destroy: () => {
+      alive = false;
+      keys.destroy();
+      offFilter();
+      win.removeEventListener('app:counts', onCounts);
+      actions.flush(); // a reply he sent is sent, even if he left inside the undo time
+    },
+  };
+}
