@@ -34,8 +34,8 @@
 [data-kind="v2"] .cal-item.is-slot:not(.is-you) .cal-free { color: var(--pp-text-muted); }
 
 [data-kind="v2"] .cal-act { display: flex; flex-wrap: wrap; gap: var(--pp-space-1-5); }
-/* !important: the Reel Pop look's .btn rule (looks/reelpop.css, display: inline-flex, specificity 0,3,0) would otherwise show this phone-only button on a PC (as today.css does) */
-[data-kind="v2"] .cal-more { display: none !important; width: 100%; margin-top: var(--pp-space-3); justify-content: center; }
+/* !important: the Reel Pop look's .btn rule (looks/reelpop.css, display: inline-flex, margin: 0, specificity 0,3,0) would otherwise show this phone-only button on a PC and drop its margin (as today.css does) */
+[data-kind="v2"] .cal-more { display: none !important; width: 100%; margin-top: var(--pp-space-3) !important; justify-content: center; }
 [data-kind="v2"] .cal-note { display: flex; align-items: center; flex-wrap: wrap; gap: var(--pp-space-1-5); margin: var(--pp-space-4) 0 0; color: var(--pp-text-muted); font-size: .875rem; }
 [data-kind="v2"] .cal-note .i { width: 1rem; height: 1rem; flex: none; }
 [data-kind="v2"] .cal-plan { margin-top: var(--pp-space-4); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }

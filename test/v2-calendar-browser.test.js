@@ -296,6 +296,9 @@ test('phone 390: 3 days first (Thu, Fri, Sat), a button opens the rest of the we
   await evalJs('document.querySelector(".cal-more").click()');
   await sleep(200);
   assert.deepEqual(await evalJs(shown), ['Thu', 'Fri', 'Sat']);
+  // Real-data preview of wave 4: the button sat flush under the week because the look's `.btn { margin: 0 }` beat its margin-top (space-3, 12 px)
+  const gap = await evalJs('Math.round(document.querySelector(".cal-more").getBoundingClientRect().top - document.querySelector(".cal-week").getBoundingClientRect().bottom)');
+  assert.ok(gap >= 12, `${gap} px between the week and "Show the rest of the week"`);
 });
 
 test('phone 390: an arrow key into a day that is hidden opens the rest of the week first, so the focus is never lost', { skip }, async () => {
