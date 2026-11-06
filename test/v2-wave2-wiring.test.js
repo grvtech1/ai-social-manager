@@ -58,12 +58,13 @@ const LINKED = Object.freeze({
   'inbox-tools': ['#/inbox/tools'],
   'ideas-tools': ['#/ideas/tools'],
   'posts-tools': ['#/posts/tools', '#/posts/p_1/tools'],
+  'videos-tools': ['#/videos/v_1/tools'],
   record: ['#/record/c_1'],
 });
 const ROW_FILES = new Set(['core/routes.js', 'features/bridges/bridges.rows.js']);
 // the sample with its id replaced by "anything that is one path part": a template slot ${...} or plain text
 const ID_PART = String.raw`(?:\$\{[^}]*\}|[^/'"\x60\s]+)`;
-const asPattern = (sample) => sample.replace(/\/(p_1|c_1)(?=\/|$)/, `/${ID_PART}`); // the samples hold no other character a pattern treats as special
+const asPattern = (sample) => sample.replace(/\/(p_1|c_1|v_1)(?=\/|$)/, `/${ID_PART}`); // the samples hold no other character a pattern treats as special
 
 test('every bridge row and the record row has a sample address here, so a new row cannot go unchecked', () => {
   assert.deepEqual(Object.keys(LINKED).sort(), [...BRIDGE_ROWS.map((r) => r.key), 'record'].sort());

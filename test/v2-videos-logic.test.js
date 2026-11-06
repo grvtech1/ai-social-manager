@@ -394,6 +394,16 @@ test('list view: a stage filter, an idea stage and an empty search each say what
   assert.match(S(listView.renderList({ ...base, videos: [] }).html), /Your first video starts here/);
 });
 
+test('detail view: a quiet More tools link goes to #/videos/<id>/tools, with the id encoded and a plain hint', () => {
+  const d = detailFixture();
+  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set() });
+  const text = S(detailView.detailHtml(m));
+  assert.match(text, /<a class="btn btn-quiet" href="#\/videos\/c9\/tools">[^]*?More tools<\/a>/);
+  assert.match(text, /Reject, regenerate, cancel and the other tools/);
+  const odd = S(detailView.detailHtml({ ...m, id: 'a b/c' }));
+  assert.ok(odd.includes('href="#/videos/a%20b%2Fc/tools"'));
+});
+
 test('detail view: one primary button, a visible gate reason, the Edit video link, the back link and escaped text', () => {
   const d = detailFixture();
   const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set() });

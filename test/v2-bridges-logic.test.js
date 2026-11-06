@@ -1,8 +1,8 @@
 // R4-V2 P6-BRIDGES: the older v1 pages mounted inside the new pages ("More tools"), dependency-free (fake DOM, no browser).
 // - mountLegacyView: loading text, the legacy render gets its own element + (rest, params), destroy cleans up (also while loading),
 //   a failure shows a plain error with Try again (and says it), Try again works, a stale attempt never paints;
-// - the four bridges (posts, inbox, ideas, accounts) map a view name to the right v1 page and refuse an unknown view or a bad id;
-// - the "More tools" sub-routes (#/inbox/tools, #/ideas/tools, #/posts/tools, #/posts/<id>/tools) come BEFORE the page owners' rows;
+// - the five bridges (posts, inbox, ideas, accounts, videos) map a view name to the right v1 page and refuse an unknown view or a bad id;
+// - the "More tools" sub-routes (#/inbox/tools, #/ideas/tools, #/posts/tools, #/posts/<id>/tools, #/videos/<id>/tools) come BEFORE the page owners' rows;
 // - every default import path in a bridge points at a v1 view that exists.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,6 +20,7 @@ const posts = await import('../public/v2/features/bridges/posts.bridge.js');
 const inbox = await import('../public/v2/features/bridges/inbox.bridge.js');
 const ideas = await import('../public/v2/features/bridges/ideas.bridge.js');
 const accounts = await import('../public/v2/features/bridges/accounts.bridge.js');
+const videos = await import('../public/v2/features/bridges/videos.bridge.js');
 const { BRIDGE_ROWS } = await import('../public/v2/features/bridges/bridges.rows.js');
 const { forArea } = await import('../public/v2/features/bridges/bridges.route.js');
 const { parseHash } = await import('../public/v2/core/route-parse.js');
@@ -194,7 +195,7 @@ test('mount: Try again pressed twice quickly does not draw two pages (the older 
   assert.equal(log.filter((x) => x === 'destroyed').length, 0);
 });
 
-// ---------- the four bridges ----------
+// ---------- the bridges ----------
 const named = (over = {}) => {
   const seen = [];
   return { seen, load: async (file) => { seen.push(file); return legacy(over.log ?? []); }, ...over };
@@ -243,6 +244,28 @@ test('posts bridge: "list" mounts posts with no id; "detail" passes the post id;
     assert.deepEqual(dd.seen, [], `no import for id ${String(id).slice(0, 12)}`);
     assert.match(root(rr.host).querySelector('.pp-bridge__state').markup, /post address is not valid/);
   }
+});
+
+test('videos bridge: mounts the v1 studio with the video id as its only address part; a bad id is refused before any import', async () => {
+  const r = rig();
+  const log = [];
+  const d = named({ log });
+  await videos.mountLegacy(r.host, { view: 'detail', params: { id: 'c_8f3a-12' } }, { ...r.deps, load: d.load }).ready;
+  assert.deepEqual(d.seen, ['studio']);
+  assert.deepEqual(log.map((x) => x.rest), [['c_8f3a-12']]);
+  assert.equal(root(r.host).getAttribute('data-bridge'), 'studio');
+  for (const id of ['', undefined, '../x', 'a/b', 'a?b=1', '<b>', 'x'.repeat(200)]) {
+    const rr = rig();
+    const dd = named();
+    await videos.mountLegacy(rr.host, { view: 'detail', params: { id } }, { ...rr.deps, load: dd.load }).ready;
+    assert.deepEqual(dd.seen, [], `no import for id ${String(id).slice(0, 12)}`);
+    assert.match(root(rr.host).querySelector('.pp-bridge__state').markup, /video address is not valid/);
+  }
+  const r3 = rig();
+  const d3 = named();
+  await videos.mountLegacy(r3.host, { view: 'list', params: { id: 'c1' } }, { ...r3.deps, load: d3.load }).ready;
+  assert.deepEqual(d3.seen, [], 'only the detail view exists');
+  assert.match(root(r3.host).querySelector('.pp-bridge__state').markup, /This tool is not available/);
 });
 
 test('accounts bridge: "connections" mounts publishing.js (posts table and weekly bundle)', async () => {
@@ -306,10 +329,10 @@ test('every default import path in a bridge points at a v1 view file that exists
     const src = fs.readFileSync(path.join(BRIDGES, f), 'utf8');
     for (const m of src.matchAll(/import\('([^']+)'\)/g)) found.push([f, path.resolve(BRIDGES, m[1])]);
   }
-  assert.ok(found.length >= 5, `five v1 views are reachable (${found.length})`);
+  assert.ok(found.length >= 6, `six v1 views are reachable (${found.length})`);
   for (const [f, p] of found) assert.ok(fs.existsSync(p), `${f}: ${p}`);
   const names = found.map(([, p]) => path.basename(p, '.js')).sort();
-  assert.deepEqual(names, ['community', 'operations', 'posts', 'publishing', 'research']);
+  assert.deepEqual(names, ['community', 'operations', 'posts', 'publishing', 'research', 'studio']);
 });
 
 // ---------- the "More tools" sub-routes ----------
@@ -323,7 +346,9 @@ test('the tools rows match only the tools addresses', () => {
   assert.equal(keys('#/ideas/tools'), 'ideas-tools');
   assert.equal(keys('#/posts/tools'), 'posts-tools');
   assert.equal(keys('#/posts/ip_1/tools'), 'posts-tools');
-  for (const h of ['#/inbox', '#/inbox?cat=q', '#/ideas', '#/posts', '#/posts/ip_1', '#/posts/ip_1/edit', '#/inbox/tools/x', '#/stats/tools', '#/videos/v1/tools', '#/today']) {
+  assert.equal(keys('#/videos/c_1/tools'), 'videos-tools');
+  assert.equal(keys('#/videos/c-1_x/tools'), 'videos-tools');
+  for (const h of ['#/inbox', '#/inbox?cat=q', '#/ideas', '#/posts', '#/posts/ip_1', '#/posts/ip_1/edit', '#/inbox/tools/x', '#/stats/tools', '#/videos/tools', '#/videos', '#/videos/v1', '#/videos/v1/edit', '#/videos/v1/tools/x', '#/videos/a%2Fb/tools', '#/videos/-x/tools', '#/today']) {
     assert.equal(keys(h), null, h);
   }
 });
@@ -333,10 +358,13 @@ test('placed before the owners, a tools address wins and the owner address still
   assert.equal(firstRow('#/posts/ip_1/tools', MERGED).key, 'posts-tools');
   assert.equal(firstRow('#/inbox', MERGED).key, 'inbox');
   assert.equal(firstRow('#/posts/ip_1', MERGED).key, 'posts');
+  assert.equal(firstRow('#/videos/c_1/tools', MERGED).key, 'videos-tools');
+  assert.equal(firstRow('#/videos/c_1', MERGED).key, 'videos');
+  assert.equal(firstRow('#/videos/c_1/edit', MERGED).key, 'edit');
 });
 
 test('each row is a v2 row with its page highlighted in the navigation, a title and a lazy loader', () => {
-  const navOf = { 'inbox-tools': 'inbox', 'ideas-tools': 'ideas', 'posts-tools': 'posts' };
+  const navOf = { 'inbox-tools': 'inbox', 'ideas-tools': 'ideas', 'posts-tools': 'posts', 'videos-tools': 'videos' };
   assert.deepEqual(BRIDGE_ROWS.map((r) => r.key).sort(), Object.keys(navOf).sort());
   for (const row of BRIDGE_ROWS) {
     assert.equal(row.kind, 'v2');
@@ -357,6 +385,24 @@ test('tools page: header with the title and a Back link, the intro, and the brid
   assert.match(top(pageEl).markup, /href="#\/posts\/ip_7"/);
   assert.match(top(pageEl).markup, /Back to this post/);
   assert.deepEqual(calls[0], { view: 'detail', params: { id: 'ip_7' } });
+  page.destroy();
+  assert.equal(calls.at(-1), 'bye');
+});
+
+test('tools page: a video gets the studio detail view for its id, a Back link to the video and no primary button', async () => {
+  const doc = createDocument();
+  const pageEl = doc.createElement('div');
+  doc.body.append(pageEl);
+  const calls = [];
+  const deps = { paint: (el, m) => { el.markup = String(m); }, mount: (host, arg) => { calls.push(arg); return { destroy() { calls.push('bye'); } }; } };
+  const page = await forArea('videos').render(pageEl, ['c 1/2', 'tools'], {}, deps);
+  assert.match(top(pageEl).markup, /<h1[^>]*>Video: more tools<\/h1>/);
+  assert.match(top(pageEl).markup, /href="#\/videos\/c%201%2F2"/);
+  assert.match(top(pageEl).markup, /Back to this video/);
+  assert.match(top(pageEl).markup, /Reject/);
+  assert.equal((top(pageEl).markup.match(/btn-primary/g) ?? []).length, 0);
+  assert.equal(pageEl.getAttribute('data-screen'), 'videos-tools');
+  assert.deepEqual(calls[0], { view: 'detail', params: { id: 'c 1/2' } });
   page.destroy();
   assert.equal(calls.at(-1), 'bye');
 });
@@ -390,4 +436,5 @@ test('strings: the bridges block is plain English (no Hinglish markers) and comp
   const T = STRINGS.bridges;
   for (const k of ['loading', 'failed', 'badView', 'badPost', 'noAssets']) assert.equal(typeof T[k], 'string', k);
   for (const a of ['inbox', 'ideas', 'posts']) assert.ok(T.titles[a] && T.back[a] && T.intro[a], a);
+  assert.ok(T.titles.videos && T.back.video && T.intro.video && T.badVideo);
 });
