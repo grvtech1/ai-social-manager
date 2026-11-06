@@ -29,8 +29,8 @@ export const isQueued = (c) => WAITING.has(c.status) || (c.status === 'approved'
 
 // ---------- language ----------
 // Hinglish = Hindi in Roman letters. STRONG words are enough in a very short comment; WEAK ones also look like English or names, so they only count in company.
-const STRONG = new Set('kya kaise kaisa kyun kyu kab kaun kitna kitni aap mujhe hai hain nahi nahin nhi bhai yaar accha acha achha bahut bohot shukriya dhanyavad badhiya mast zabardast'.split(' '));
-const WEAK = new Set('mein se ko ka ki ke ye yeh wo woh aur bhi lekin magar abhi phir kuch sab tha thi raha rahi rahe hoga hogi tum tumhe mera meri tera teri apna apni sahi galat bilkul karna karo dost baat'.split(' '));
+const STRONG = new Set('kya kaise kaisa kyun kyu kab kaun kitna kitni aap mujhe hai hain nahi nahin nhi bhai yaar accha acha achha bahut bohot shukriya dhanyavad badhiya mast zabardast'.split(' ')); // hinglish-ok: detection words for lang="hi-Latn", never shown
+const WEAK = new Set('mein se ko ka ki ke ye yeh wo woh aur bhi lekin magar abhi phir kuch sab tha thi raha rahi rahe hoga hogi tum tumhe mera meri tera teri apna apni sahi galat bilkul karna karo dost baat'.split(' ')); // hinglish-ok: detection words for lang="hi-Latn", never shown
 const SHORT_COMMENT_WORDS = 3;
 
 /** 'hi-Latn' for Hinglish, 'hi' for Hindi script, '' for anything else (the page sets lang= only when this is not empty). */

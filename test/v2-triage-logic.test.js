@@ -396,7 +396,7 @@ function harness({ n = 44, extra = () => ({}), failOn = {}, alive = true, gate =
     draft: async (id) => { h.calls.push(['draft', id]); fail('draft'); return { reply: 'Thanks for asking!' }; },
     approve: async (id, text) => { h.calls.push(['approve', id, text]); fail('approve'); },
     send: async (id) => { h.calls.push(['send', id]); fail('send'); },
-    setStatus: async (id, status) => { h.calls.push(['status', id, status]); if (gate && h.calls.filter((c) => c[0] === 'status').length === 1) await gate.promise; fail('status'); },
+    setStatus: async (id, status) => { h.calls.push(['status', id, status]); if (gate && h.calls.filter((c) => c[0] === 'status').length === 1) await gate.promise; if (failOn.undoStatus && h.calls.filter((c) => c[0] === 'status').length >= 2) throw new Error(failOn.undoStatus); fail('status'); },
   };
   const deps = {
     getQueue: () => h.queue, setQueue: (next) => { h.queue = next; h.queueSets += 1; }, api,
@@ -566,6 +566,18 @@ test('a drop the server refuses puts the comment back and says so', async () => 
   assert.equal(h.count(), 44);
   assert.match(h.said.at(-1)[1], /^Could not drop this comment\. It is back in your queue\. Unknown status/);
   assert.equal(h.last().dismissed, true);
+});
+
+test('an undo the server refuses leaves the comment out of the queue (it is still dropped there) and says so', async () => {
+  const h = harness({ failOn: { undoStatus: 'Unknown status' } });
+  await h.actions.drop();
+  await tick();
+  await h.actions.undo();
+  assert.equal(h.count(), 44, 'put back at once');
+  await tick();
+  assert.equal(h.count(), 43, 'taken out again when the server said no');
+  assert.match(h.said.at(-1)[1], /^Could not undo that\. Unknown status/);
+  assert.equal(h.said.at(-1)[0], 'assertive');
 });
 
 test('L moves the comment to the back: nothing is sent, nothing counts as done, no toast', async () => {
@@ -885,6 +897,16 @@ test('bindTriage: Enter on a button or link is that control\'s own click; on a q
   assert.deepEqual(r.intents, ['keep']);
 });
 
+test('bindTriage: a focused filter radio is not typing: J / K still move; a text box still is typing', () => {
+  const r = triageRig();
+  r.key('j', r.el('INPUT', { type: 'radio' }));
+  r.key('k', r.el('INPUT', { type: 'checkbox' }));
+  assert.deepEqual(r.intents, ['next', 'prev']);
+  const text = r.key('j', r.el('INPUT', { type: 'text' }));
+  assert.equal(text.prevented, false);
+  assert.deepEqual(r.intents, ['next', 'prev']);
+});
+
 test('bindTriage: in the reply box Ctrl+Enter sends and Esc leaves it; a dialog or "single keys off" silences the queue', () => {
   const r = triageRig();
   const ta = r.el('TEXTAREA', { matches: ['data-draft-editor'] });
@@ -923,6 +945,52 @@ test('bindTriage: destroy takes every listener off', () => {
 
 // ---------- part 5: the route (inbox.route.js) with a hand-made page: load, draw, keys, clicks, address, badge, leaving ----------
 const R = await import('../public/v2/features/inbox/inbox.route.js');
+const P = await import('../public/v2/features/inbox/inbox.api.js');
+
+test('api: loadInbox reads the comments and the posts, names the video, and keeps going without the posts', async () => {
+  const asked = [];
+  const ask = (key, fetcher) => { asked.push(key); return fetcher(); };
+  const paths = [];
+  const api = async (method, path) => { paths.push([method, path]); return path === '/api/comments' ? drafted(2) : POSTS; };
+  const ok = await P.loadInbox({ ask, api, now: () => NOW });
+  assert.deepEqual(asked.sort(), ['app:posts', 'inbox:comments']);
+  assert.deepEqual(paths.sort(), [['GET', '/api/comments'], ['GET', '/api/posts']]);
+  assert.equal(ok.items.length, 2);
+  assert.equal(ok.items[0].video.title, 'Google TV in one minute');
+  const noPosts = await P.loadInbox({ ask, api: async (m, p) => { if (p === '/api/posts') throw new Error('x'); return drafted(2); }, now: () => NOW });
+  assert.equal(noPosts.items.length, 2);
+  assert.equal(noPosts.items[0].video, null);
+  await assert.rejects(P.loadInbox({ ask, api: async (m, p) => { if (p === '/api/comments') throw new Error('offline'); return []; } }), /offline/);
+  const abort = Object.assign(new Error('gone'), { name: 'AbortError' });
+  await assert.rejects(P.loadInbox({ ask, api: async (m, p) => { if (p === '/api/posts') throw abort; return drafted(1); } }), /gone/, 'a route change still ends the load');
+});
+
+test('api: commentsApi calls the same endpoints the v1 community view calls', async () => {
+  const sent = [];
+  const c = P.commentsApi(async (...args) => { sent.push(args); return {}; });
+  await c.draft('cmt_1');
+  await c.approve('cmt_1', 'Thanks');
+  await c.send('cmt_1');
+  await c.setStatus('cmt_1', 'ignored');
+  await c.fetchNow();
+  await c.draft('a/b?c');
+  assert.deepEqual(sent, [
+    ['POST', '/api/comments/cmt_1/draft'],
+    ['PUT', '/api/comments/cmt_1', { status: 'approved', draft_reply: 'Thanks' }],
+    ['POST', '/api/comments/cmt_1/send'],
+    ['PUT', '/api/comments/cmt_1', { status: 'ignored' }],
+    ['POST', '/api/comments/fetch'],
+    ['POST', '/api/comments/a%2Fb%3Fc/draft'],
+  ]);
+});
+
+test('api: publishInboxCount sends the Inbox number with the other badge numbers from the shared snapshot (or alone before it exists)', () => {
+  const seen = [];
+  const win = { dispatchEvent: (e) => seen.push(e.detail) };
+  P.publishInboxCount(7, { win, appData: { store: { get: () => ({ snapshot: null }) } } });
+  P.publishInboxCount(7, { win, appData: { store: { get: () => ({ snapshot: { problemCount: 2, needsYou: 5 } }) } } });
+  assert.deepEqual(seen, [{ inbox: 7 }, { problems: 2, videos: 5, inbox: 7 }]);
+});
 
 async function routeRig({ n = 44, params = {}, extra = () => ({}), loads = null, failLoad = false, settings = { community: { fetchComments: true } } } = {}) {
   const lists = new Map(); // listeners by element name and type: an array each (the route and bindTriage both listen for click)

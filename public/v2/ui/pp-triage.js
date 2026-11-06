@@ -153,6 +153,8 @@ export function triageFrame({ kind, done = 0, left = 0, progressText, queueLabel
 const OVERLAY = 'dialog[open], [role="dialog"][aria-modal="true"], .prompter, [data-keys="off"]'; // the same list core/keys.js stops for
 const CONTROL = 'button, a[href], summary, select, input, textarea, [role="button"]';
 const NOT_A_SWIPE = 'button, a, textarea, input';
+const NO_TEXT = new Set(['radio', 'checkbox']); // a focused filter radio takes arrow keys, not letters: J / K must still move the queue
+const typingIn = (t) => isTyping(t) && !(t.tagName === 'INPUT' && NO_TEXT.has(t.type));
 
 /**
  * Listens for the queue's keys (document), a click on a row and a touch swipe on the card ([data-swipe]); every one becomes
@@ -164,7 +166,7 @@ export function bindTriage(root, { doc = root.ownerDocument, intent }) {
   const onKey = (e) => {
     const t = e.target;
     const ctx = {
-      typing: isTyping(t), editing: Boolean(t?.closest?.('[data-draft-editor]')), overlay: Boolean(doc.querySelector(OVERLAY)),
+      typing: typingIn(t), editing: Boolean(t?.closest?.('[data-draft-editor]')), overlay: Boolean(doc.querySelector(OVERLAY)),
       singleKeys: doc.documentElement?.dataset?.singleKeys !== 'off', onControl: Boolean(t?.closest?.(CONTROL)), onRow: Boolean(t?.closest?.('[data-pick]')),
     };
     const what = keyIntent(e, ctx);
