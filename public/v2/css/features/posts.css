@@ -57,6 +57,7 @@
 [data-kind="v2"] .pp-pnav { display: flex; align-items: center; justify-content: center; gap: var(--pp-space-4); }
 [data-kind="v2"] .pp-pstage figcaption, [data-kind="v2"] .pp-ptool-why { margin: 0; }
 [data-kind="v2"] .pp-ptools { display: flex; flex-wrap: wrap; gap: var(--pp-space-2); }
+[data-kind="v2"] .pp-result { margin: 0; color: var(--pp-text); font-weight: 700; }
 
 [data-kind="v2"] .pp-ppanel { display: grid; gap: var(--pp-space-4); min-width: 0; }
 [data-kind="v2"] .pp-pform { display: grid; gap: var(--pp-space-3); min-width: 0; margin: 0; padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
@@ -106,8 +107,19 @@
 
 @media (max-width: 47.99rem) {
   [data-kind="v2"] .pp-link { display: inline-flex; align-items: center; min-height: var(--pp-target); }
-  [data-kind="v2"] .pp-pgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pp-space-3); }
-  [data-kind="v2"] .pp-pcard { padding: var(--pp-space-2); }
+  /* the list: one column of compact rows (a small stack beside the tag, title and kind), so more posts read in one screen */
+  [data-kind="v2"] .pp-pgrid { grid-template-columns: minmax(0, 1fr); gap: var(--pp-space-3); }
+  [data-kind="v2"] .pp-pcard { padding: var(--pp-space-3); }
+  [data-kind="v2"] .pp-pcard-link { grid-template-columns: 4.5rem minmax(0, 1fr); align-items: start; column-gap: var(--pp-space-4); row-gap: var(--pp-space-1); }
+  [data-kind="v2"] .pp-pcard-link .pp-stack { grid-row: 1 / span 3; margin-right: var(--pp-space-3); }
+  [data-kind="v2"] .pp-pcard-link > :not(.pp-stack) { grid-column: 2; }
+  [data-kind="v2"] .pp-ptools .btn { flex: 1 1 9rem; min-height: var(--pp-target); }
+  /* the one primary (Approve, Publish) sits in the thumb zone above the bottom bar; it steps aside while a field is typed in, and the page leaves room */
+  [data-kind="v2"] .pp-pdetail .statusbox:has(.btn-neo) .btn-neo { position: fixed; z-index: 15; left: var(--pp-page-pad); right: var(--pp-page-pad); bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom) + var(--pp-space-3)); width: auto; }
+  [data-kind="v2"] .pp-pdetail:has(.statusbox .btn-neo) { padding-bottom: calc(var(--pp-ctl-h) + var(--pp-space-6)); }
+  [data-kind="v2"] .pp-pdetail:has(.pp-pform :is(input, textarea):focus) .statusbox .btn-neo { position: static; }
+  /* a field being typed in keeps clear of the bottom bar and the fixed primary */
+  [data-kind="v2"] .pp-pform :is(textarea, .input) { scroll-margin-bottom: calc(var(--pp-bottomnav-h) + var(--pp-ctl-h) + var(--pp-space-8)); }
   [data-kind="v2"] .pp-keyhint { display: none; }
   [data-kind="v2"] .pp-pempty { grid-template-columns: minmax(0, 1fr); }
   [data-kind="v2"] .pp-ghostcar { max-width: 10rem; }

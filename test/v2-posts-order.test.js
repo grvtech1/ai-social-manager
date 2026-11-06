@@ -146,7 +146,7 @@ test('a visible result line sits with the slide actions', () => {
 // ---------- the controller ----------
 function stubPage(focused) {
   const listeners = {};
-  const button = { getAttribute: (n) => ({ 'data-action': 'slide-up' })[n] ?? null, id: '' };
+  const button = { getAttribute: (n) => ({ 'data-action': 'slide-up' })[n] ?? null, hasAttribute: (n) => n === 'data-action', id: '' };
   const docStub = { activeElement: button, documentElement: { dataset: {} }, body: {}, querySelector: () => null, addEventListener() {}, removeEventListener() {}, createElement: () => ({}), defaultView: { location: { hash: '' }, history: null, matchMedia: () => ({ matches: false }) } };
   const page = {
     innerHTML: '', ownerDocument: docStub, contains: () => true, setAttribute() {}, querySelectorAll: () => [],
@@ -247,4 +247,28 @@ test('every word of the new buttons and lines is in the posts block, in simple E
   assert.equal(T.slide.up, 'Move slide {n} up');
   assert.deepEqual(Object.keys(T.slide.pins.move).sort(), ['mistake', 'quiz', 'top3']);
   assert.deepEqual(Object.keys(T.slide.pins.copy).sort(), ['mistake', 'quiz', 'top3']);
+});
+
+// ---------- phone pass (R4-PHONE-PASS-PLAN: list rows, thumb reach of the primary, the keyboard over the caption) ----------
+test('phone: the list is one column of compact rows (a small stack beside the text)', () => {
+  const css = read('public/v2/css/features/posts.css');
+  const phone = css.slice(css.indexOf('@media (max-width: 47.99rem)'));
+  assert.match(phone, /\.pp-pgrid \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(phone, /\.pp-pcard-link \{[^}]*grid-template-columns: [\d.]+rem minmax\(0, 1fr\)/);
+  assert.match(phone, /\.pp-pcard-link \.pp-stack \{[^}]*grid-row: 1 \/ span 3/);
+});
+
+test('phone: the one primary (Approve, Publish) sits in the thumb zone above the bottom bar, and steps aside while a field is being typed in', () => {
+  const css = read('public/v2/css/features/posts.css');
+  const phone = css.slice(css.indexOf('@media (max-width: 47.99rem)'));
+  assert.match(phone, /\.pp-pdetail \.statusbox:has\(\.btn-neo\) \.btn-neo \{[^}]*position: fixed[^}]*bottom: calc\(var\(--pp-bottomnav-h\)/);
+  assert.match(phone, /\.pp-pdetail:has\(\.statusbox \.btn-neo\) \{[^}]*padding-bottom/);
+  assert.match(phone, /\.pp-pdetail:has\(\.pp-pform :is\(input, textarea\):focus\) \.statusbox \.btn-neo \{[^}]*position: static/);
+  assert.ok(!/\.pp-pdetail[^{]*\{[^}]*position: fixed/.test(css.slice(0, css.indexOf('@media (max-width: 47.99rem)'))), 'on a laptop the primary is not fixed');
+});
+
+test('phone: a field being typed in keeps clear of the bottom bar and the fixed primary', () => {
+  const css = read('public/v2/css/features/posts.css');
+  const phone = css.slice(css.indexOf('@media (max-width: 47.99rem)'));
+  assert.match(phone, /\.pp-pform :is\(textarea, \.input\) \{[^}]*scroll-margin-bottom: calc\(/);
 });

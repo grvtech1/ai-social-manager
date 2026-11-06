@@ -39,20 +39,32 @@ function limits(m) {
   return html`<p class="small pp-muted pp-plimits">${line}${add.ok ? '' : html` ${add.reason}`}</p>`;
 }
 
-function tools(m, s) {
+/**
+ * The actions on the slide in view: Move slide N up / down, Duplicate slide N, and Remove for his own photo or screenshot. Each label says which slide.
+ * A button that cannot work (the cover, the last slide, the look's order, 4 to 9 slides) or while text is unsaved is aria-disabled, never hidden, and
+ * the reasons are one visible line the buttons point to (aria-describedby). The result of the last action is the line under the buttons (see stage).
+ */
+function tools(m, s, ui) {
   if (!m.editable || m.busy) return '';
-  if (s.type !== 'shot') return html`<p class="small pp-muted pp-ptool-why">${s.reason}</p>`;
-  const off = s.canRemove ? null : s.reason;
-  return html`<div class="pp-ptools" role="group" aria-label="${fmt(T.detail.slideSaid, { i: s.n, n: m.slides.length })}">${button({ size: 'sm', label: T.slide.remove, icon: 'x', action: 'slide-remove', disabledReason: off })}</div>`;
+  const dirty = unsavedChanges(m, ui).count > 0;
+  const remove = s.type === 'shot' ? { ok: s.canRemove, reason: s.reason } : null;
+  const rules = [['slide-up', fmt(T.slide.up, { n: s.n }), s.moves.up], ['slide-down', fmt(T.slide.down, { n: s.n }), s.moves.down], ['slide-copy', fmt(T.slide.copy, { n: s.n }), s.moves.copy]];
+  if (remove) rules.push(['slide-remove', T.slide.remove, remove]);
+  const off = (rule) => dirty || !rule.ok;
+  const buttons = rules.map(([action, label, rule]) => html`<button class="btn btn-sm" type="button" data-action="${action}"${attr('aria-disabled', off(rule) ? 'true' : null)}${attr('aria-describedby', off(rule) ? 'pp-ptool-why' : null)}>${label}</button>`);
+  const reasons = [...new Set([...rules.filter(([, , rule]) => !rule.ok).map(([, , rule]) => rule.reason), ...(dirty ? [T.actions.unsaved] : [])])];
+  const why = reasons.length ? html`<p class="small pp-muted pp-ptool-why" id="pp-ptool-why">${reasons.join(' ')}</p>` : '';
+  const note = remove || s.locked ? '' : html`<p class="small pp-muted">${s.reason}</p>`;
+  return html`<div class="pp-ptools" role="group" aria-label="${fmt(T.detail.slideSaid, { i: s.n, n: m.slides.length })}">${buttons}</div>${why}${note}`;
 }
 
-function stage(m, s) {
+function stage(m, s, ui) {
   const prev = s.index === 0;
   const next = s.index === m.slides.length - 1;
   const picture = s.image ? html`<img src="${s.image}" alt="" decoding="async" width="1080" height="1350">` : html`<p class="small pp-muted">${T.detail.noImage}</p>`;
   const nav = html`<div class="pp-pnav"><button class="btn btn-icon" type="button" data-action="pprev" aria-label="${T.detail.prev}"${attr('aria-disabled', prev ? 'true' : null)}>${icon('chev-l')}</button><span class="mono" id="pp-pos">${fmt(T.detail.position, { i: s.n, n: m.slides.length })}</span><button class="btn btn-icon" type="button" data-action="pnext" aria-label="${T.detail.next}"${attr('aria-disabled', next ? 'true' : null)}>${icon('chev-r')}</button></div>`;
   const dl = s.image ? html` · <a class="pp-link" href="${s.image}" download="slide-${String(s.n).padStart(2, '0')}.jpg">${fmt(T.where.download, { n: s.n })}</a>` : '';
-  return html`<figure class="pp-pstage"><div class="pp-pbig" id="pp-big" role="img" aria-label="${s.label}">${picture}</div>${nav}<figcaption class="small pp-muted">${T.detail.drawnNote}${dl}</figcaption>${tools(m, s)}</figure>`;
+  return html`<figure class="pp-pstage"><div class="pp-pbig" id="pp-big" role="img" aria-label="${s.label}">${picture}</div>${nav}<figcaption class="small pp-muted">${T.detail.drawnNote}${dl}</figcaption>${tools(m, s, ui)}${ui.result ? html`<p class="small pp-result">${ui.result}</p>` : ''}</figure>`;
 }
 
 // ---------- forms ----------
@@ -144,7 +156,7 @@ export function detailHtml(m, ui = {}) {
   const tools = button({ variant: 'quiet', size: 'sm', label: T.moreTools, href: `#/posts/${encodeURIComponent(m.id)}/tools` });
   const head = html`<div class="pp-prow"><a class="btn btn-quiet pp-back" href="#/posts">${icon('chev-l')}${T.back}</a>${tools}</div><header class="page-head"><p class="strip mono">${eyebrow}</p><h1 class="title" tabindex="-1"${attr('lang', safeLang(m.lang))}>${m.title}</h1></header>${statusBox(m, ui)}`;
   if (!s) return html`<div class="pp-pdetail">${head}${making(m)}</div>`;
-  return html`<div class="pp-pdetail">${head}${limits(m)}<div class="pp-pgrid3">${strip(m, sel)}${stage(m, s)}<div class="pp-ppanel">${slideForm(m, s, ui)}${m.caption.text ? captionForm(m, ui) : ''}${valueChecks(m, ui)}${look(m, ui)}${where(m, ui)}</div></div></div>`;
+  return html`<div class="pp-pdetail">${head}${limits(m)}<div class="pp-pgrid3">${strip(m, sel)}${stage(m, s, ui)}<div class="pp-ppanel">${slideForm(m, s, ui)}${m.caption.text ? captionForm(m, ui) : ''}${valueChecks(m, ui)}${look(m, ui)}${where(m, ui)}</div></div></div>`;
 }
 
 export function errorHtml(what) {

@@ -6,110 +6,27 @@
 //   { key: 'posts', nav: 'posts', title: S.titles.posts, match: named('posts'), kind: 'v2', load: () => import('../features/posts/posts.route.js') },
 // and the one line in public/v2/css/v2.css (after the components imports):
 //   @import url('./features/posts.css') layer(features);
-import { announce } from '../../core/a11y.js';
 import { getAppData } from '../../core/store.js';
-import { getJobs } from '../../core/jobs.js';
 import { isTyping } from '../../core/keys.js';
 import { appCountsDetail } from '../../shared/status-model.js';
-import { toast } from '../../ui/pp-toast-region.js';
-import { confirmDialog } from '../../ui/confirm-dialog.js';
 import { counterAnnouncement } from '../../ui/field.js';
 import { fmt, plural } from '../../ui/button.js';
 import { html } from '../../core/dom.js';
 import { field } from '../../ui/field.js';
 import { STRINGS as S } from '../../strings/en.js';
 import {
-  LIMITS, unsavedChanges, buildList, buildDetail, parseFilter, moveSelection, postsNeedYou, applyDrafts, removeSlide, addTag, removeTag, captionCounts, loadList, loadDetail, send, whyText,
+  LIMITS, unsavedChanges, buildList, buildDetail, parseFilter, moveSelection, postsNeedYou, applyDrafts, removeSlide, addTag, removeTag, captionCounts, whyText,
 } from './posts.api.js';
-import { listHtml, errorHtml as listError, askDialog, makeFormHtml } from './list.view.js';
+import { listHtml, errorHtml as listError, makeFormHtml } from './list.view.js';
+import { context, draw, bindClicks, hideBrokenPictures, onJobs } from './posts.page.js';
 import { detailHtml, errorHtml as detailError } from './detail.view.js';
 
 const T = S.posts;
 const POLL_MS = 6_000;
-const PHONE = '(max-width: 47.99rem)';
 const PHONE_PAGE = 6; // posts shown at first on a phone, and added by each Show more
-const jobIsPost = (j) => String(j?.type ?? '').startsWith('imagepost.');
 
 /** The row as data (the captain's line above is the same row with the load path of routes.js). */
 export const ROUTE_ROW = Object.freeze({ key: 'posts', nav: 'posts', title: S.titles.posts, match: (p) => p.name === 'posts', kind: 'v2', load: () => import('./posts.route.js') });
-
-// ---------- shared by both pages ----------
-/** A selector that finds this control again after the page is drawn again. */
-function describe(el) {
-  if (!el?.getAttribute || el === el.ownerDocument?.body) return null;
-  if (el.id) return `#${el.id}`;
-  const name = el.getAttribute('name');
-  if (name) return `[name="${name}"][value="${el.value}"]`;
-  const action = el.getAttribute('data-action');
-  if (!action) return null;
-  return ['data-i', 'data-tag', 'data-platform'].reduce((sel, a) => (el.hasAttribute(a) ? `${sel}[${a}="${el.getAttribute(a)}"]` : sel), `[data-action="${action}"]`);
-}
-
-function context(pageEl, deps) {
-  const doc = pageEl.ownerDocument ?? globalThis.document;
-  const win = doc?.defaultView ?? globalThis;
-  return {
-    doc, win, say: deps.say ?? announce, note: deps.toast ?? toast, jobs: deps.jobs ?? getJobs(), appData: deps.appData ?? null,
-    go: deps.go ?? ((hash) => { win.location.hash = hash; }), replaceUrl: deps.replaceUrl ?? ((hash) => win.history?.replaceState?.(null, '', hash)),
-    list: deps.loadList ?? loadList, detail: deps.loadDetail ?? loadDetail, send: deps.send ?? send, ask: deps.askDialog ?? askDialog, sure: deps.sure ?? confirmDialog,
-    copy: deps.copy ?? (async (text) => { try { await win.navigator.clipboard.writeText(text); return true; } catch { return false; } }),
-    phone: deps.phone ?? (() => Boolean(win.matchMedia?.(PHONE)?.matches)), timers: deps.timers ?? globalThis,
-  };
-}
-
-/** Draws `markup` into the page and keeps the focus: on the same control if it is still there, else on `fallback`. */
-function draw(pageEl, markup, fallback = null) {
-  const active = pageEl.ownerDocument?.activeElement;
-  const wasInside = pageEl.contains(active);
-  const sel = wasInside ? describe(active) : null;
-  pageEl.innerHTML = String(markup);
-  if (!pageEl.ownerDocument || !wasInside) return; // a first draw (the router moves focus) or focus elsewhere: leave it alone
-  const target = (sel && pageEl.querySelector(sel)) ?? (fallback && pageEl.querySelector(fallback));
-  target?.focus({ preventScroll: true });
-}
-
-/**
- * A picture that does not load (a file the app no longer has) must not show the browser's broken-image icon. The CSP forbids an onerror attribute, so
- * one capture listener (error events do not bubble) takes the picture out and marks its box; the big slide says so in words.
- */
-function hideBrokenPictures(pageEl) {
-  pageEl.addEventListener('error', (ev) => {
-    const img = ev.target;
-    if (img?.tagName !== 'IMG') return;
-    const box = img.closest?.('.pp-stack, .pp-pthumb, .pp-pbig');
-    img.remove();
-    box?.setAttribute('data-missing', '');
-    if (box?.classList?.contains('pp-pbig')) {
-      const note = pageEl.ownerDocument.createElement('p');
-      note.className = 'small pp-muted';
-      note.textContent = T.detail.noImage;
-      box.append(note);
-    }
-  }, true);
-}
-
-/** One action at a time: a second press while one runs is ignored. A failing action is handed to `onError`. */
-function bindClicks(pageEl, actions, onError) {
-  let busy = false;
-  pageEl.addEventListener('click', async (ev) => {
-    const el = ev.target?.closest?.('[data-action]');
-    const run = el && actions[el.getAttribute('data-action')];
-    if (!run || el.getAttribute('aria-disabled') === 'true') return;
-    if (el.tagName === 'A') return;
-    ev.preventDefault();
-    if (busy) return;
-    busy = true;
-    el.setAttribute('aria-busy', 'true');
-    try { await run(el); } catch (err) { if (err?.name !== 'AbortError') onError(err); } finally { busy = false; el.removeAttribute('aria-busy'); }
-  });
-}
-
-function onJobs(ctx, refresh) {
-  return ctx.jobs.subscribe((ev) => {
-    if (ev.type === 'change' && [...(ev.started ?? []), ...(ev.finished ?? [])].some(jobIsPost)) return refresh();
-    return undefined;
-  });
-}
 
 // ---------- the list ----------
 async function listPage(ctx, pageEl, params) {
@@ -229,12 +146,12 @@ async function detailPage(ctx, pageEl, id) {
     model = buildDetail(post, { options: got.options });
     patch({ selected: Math.min(ui.selected, Math.max(0, model.slides.length - 1)) });
   }
-  function reload({ focusPrimary = false } = {}) {
+  function reload({ focusPrimary = false, focus = null } = {}) {
     inflight ??= (async () => {
       try {
         await load();
         if (ui.error === T.detail.loadFailed) patch({ error: null });
-        if (alive) { paint(focusPrimary ? '.statusbox .btn-neo' : '.pp-pdetail h1'); schedule(); }
+        if (alive) { paint(focus ?? (focusPrimary ? '.statusbox .btn-neo' : '.pp-pdetail h1')); schedule(); }
       } catch (err) {
         if (!alive || err?.name === 'AbortError') return;
         if (model) { patch({ error: T.detail.loadFailed }); paint(); } else pageEl.innerHTML = String(detailError(T.detail.loadFailed));
@@ -246,7 +163,7 @@ async function detailPage(ctx, pageEl, id) {
   const fail = (err) => { patch({ error: fmt(T.actions.failed, { why: whyText(err) }) }); paint('#pp-perr'); ctx.say('assertive', ui.error); };
   /** A write: clear the old error, send, tell him, read the post again. */
   const write = (name, body, said, { after, ...opts } = {}) => async () => {
-    patch({ error: null });
+    patch({ error: null, result: null });
     await ctx.send(name, id, body);
     after?.();
     ctx.note(said);
@@ -267,7 +184,7 @@ async function detailPage(ctx, pageEl, id) {
   };
   const select = (i, { focusThumb = false } = {}) => {
     const at = Math.min(Math.max(0, i), model.slides.length - 1);
-    patch({ selected: at });
+    patch({ selected: at, result: null });
     paint();
     if (focusThumb) pageEl.querySelector(`.pp-pthumb[data-i="${at}"]`)?.focus({ preventScroll: true });
     ctx.say('polite', model.slides[at].label);
@@ -279,6 +196,17 @@ async function detailPage(ctx, pageEl, id) {
   };
   const dialogField = (fieldId, label, max) => field({ id: fieldId, label, type: 'text', max, attrs: { 'data-form': 'note' } });
   const note = (el) => el.querySelector('[data-form="note"]')?.value.trim() || null;
+
+  const THUMB = '.pp-pthumb[aria-current="true"]';
+  async function reshape(command, step) {
+    const from = ui.selected;
+    const copy = command === 'duplicateSlide';
+    const to = from + step;
+    const total = model.slides.length + (copy ? 1 : 0);
+    const said = fmt(copy ? T.slide.copied : step < 0 ? T.slide.movedUp : T.slide.movedDown, { from: from + 1, to: to + 1, n: total });
+    const body = copy ? { index: from } : { index: from, to };
+    await write(command, body, said, { focus: THUMB, after: () => patch({ selected: to, drafts: {}, result: said }) })();
+  }
 
   const actions = {
     retry: () => reload(),
@@ -304,6 +232,11 @@ async function detailPage(ctx, pageEl, id) {
       if (!Object.keys(ui.drafts).length) { ctx.note(T.slide.noChange); return; }
       await write('slides', { slides: applyDrafts(slidesNow(), ui.drafts) }, T.slide.saved, { after: () => patch({ drafts: {} }) })();
     },
+    // Move slide N up / down and Duplicate slide N: the server works on the slides it holds (not on a copy from this page), so text typed but not saved
+    // must be saved first (saved() refuses and says so). The result is a line under the buttons and a toast; the moved slide stays selected and gets focus.
+    'slide-up': saved(() => reshape('moveSlide', -1)),
+    'slide-down': saved(() => reshape('moveSlide', 1)),
+    'slide-copy': saved(() => reshape('duplicateSlide', 1)),
     'slide-remove': async () => {
       const i = ui.selected;
       const yes = await ctx.sure({ title: fmt(T.slide.removeTitle, { i: i + 1 }), body: T.slide.removeBody, confirmLabel: T.slide.remove, cancelLabel: T.slide.cancel, danger: true, doc: ctx.doc });
