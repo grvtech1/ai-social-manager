@@ -10,6 +10,10 @@
 
 import { inspect } from 'node:util';
 
+// Links between nodes are non-enumerable: node:assert prints (and diffs) enumerable fields only, and a failing assert.equal(elementA,
+// elementB) on a cyclic page graph would otherwise take ~40 s and crash (assert ignores custom inspect).
+const hide = (obj, key, value) => Object.defineProperty(obj, key, { value, writable: true, enumerable: false, configurable: true });
+
 export class FakeEvent {
   constructor(type, init = {}) {
     Object.assign(this, { bubbles: true, cancelable: true, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false }, init);
@@ -24,7 +28,7 @@ export class FakeEvent {
 }
 
 class Target {
-  constructor() { this.listeners = new Map(); }
+  constructor() { hide(this, 'listeners', new Map()); }
   addEventListener(type, fn, opts) {
     const list = this.listeners.get(type) ?? [];
     if (list.some((l) => l.fn === fn)) return;
@@ -121,9 +125,9 @@ const NATIVE_FOCUS = new Set(['button', 'input', 'select', 'textarea', 'summary'
 class FakeNode extends Target {
   constructor(doc) {
     super();
-    this.ownerDocument = doc;
-    this.parentNode = null;
-    this.childNodes = [];
+    hide(this, 'ownerDocument', doc);
+    hide(this, 'parentNode', null);
+    hide(this, 'childNodes', []);
   }
   parentTarget() { return this.parentNode; }
   // a failing assert.equal(elementA, elementB) would otherwise diff two huge cyclic graphs (about 40 s, then a crash): print <button#id.class> instead
