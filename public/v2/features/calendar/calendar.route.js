@@ -161,13 +161,13 @@ export async function render(pageEl, rest, params, deps = {}) {
   }
 
   const planItem = (slotId) => week().days.flatMap((d) => d.items).find((i) => i.kind === 'plan' && i.slotId === slotId);
-  const backTo = (slotId) => [...pageEl.querySelectorAll('[data-slot]')].find((b) => b.dataset.slot === slotId && b.dataset.action !== 'make')?.focus({ preventScroll: true });
-  async function changed(text, slotId) {
+  const backTo = (slotId, action) => [...pageEl.querySelectorAll('[data-slot]')].find((b) => b.dataset.slot === slotId && b.dataset.action === action)?.focus({ preventScroll: true });
+  async function changed(text, slotId, action) {
     invalidate(['calendar:plan', weekStart]);
     toast(text);
     say('polite', text);
     await refresh({ focus: false });
-    backTo(slotId);
+    backTo(slotId, action);
   }
 
   async function pick(el) {
@@ -178,7 +178,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     try { topics = await loadTopics(call); } catch (err) { showError(fmt(T.sheets.pick.loadFailed, { why: err.message })); return; }
     const { openPickTopic } = await importSheets();
     const result = await openPickTopic({ slot, topics, save: (topicId) => setTopic(call, slot.slotId, topicId), say, doc, opener: el }).closed;
-    if (result?.ok && alive) await changed(T.sheets.pick.done, slot.slotId);
+    if (result?.ok && alive) await changed(T.sheets.pick.done, slot.slotId, 'pick');
   }
 
   async function edit(el) {
@@ -188,7 +188,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     const day = week().days.find((d) => d.date === slot.date);
     const { openEditSlot } = await importSheets();
     const result = await openEditSlot({ slot, dateLabel: fmt(T.day.label, { weekday: day?.weekday ?? '', date: day?.label ?? slot.date }), save: (patch) => saveSlot(call, slot.slotId, patch), say, doc, opener: el }).closed;
-    if (result?.ok && alive) await changed(T.sheets.edit.done, slot.slotId);
+    if (result?.ok && alive) await changed(T.sheets.edit.done, slot.slotId, 'edit');
   }
 
   const actions = {

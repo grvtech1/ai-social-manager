@@ -42,15 +42,27 @@ const videos = [
 ];
 videos[0] = { ...videos[0], lang: 'hi-Latn' };
 videos[3] = { ...videos[3], lang: 'hi-Latn' };
-const plan = [{ id: 's1', date: '2026-11-06', status: 'planned', title: 'Explain AI glasses', topic_id: 't1', content_id: null, pillar: 'news' }];
+const plan = [
+  { id: 's1', date: '2026-11-06', status: 'planned', title: 'Explain AI glasses', hook: 'A hook for glasses', notes: 'Use the demo clip', topic_id: 't1', content_id: null, pillar: 'news' },
+  { id: 's2', date: '2026-11-07', status: 'planned', title: 'Slot without a topic', hook: null, notes: null, topic_id: null, content_id: null, pillar: 'tutorial' },
+];
+const topics = [{ id: 't1', title: 'Explain AI glasses', pillar: 'news', score: 0.9 }, { id: 't2', title: 'Gemini mein Gmail search: purana email', pillar: 'tutorial', score: 0.8 }];
 window.__calls = [];
 window.__went = [];
+window.__toasts = [];
+window.__said = [];
+window.__failNext = false;
 const store = createStore({ status: 'ready', snapshot: { videos } });
 const appData = { store, load: async () => {} };
 const settings = { publishing: { timezone: 'Asia/Kolkata', platforms: ['youtube', 'instagram'], postTimes: { youtube: '18:30', instagram: '18:30', facebook: '18:30' } } };
 const api = async (method, path, body) => {
   window.__calls.push(method + ' ' + path + (body ? ' ' + JSON.stringify(body) : ''));
   if (path.startsWith('/api/calendar?')) return plan;
+  if (path === '/api/topics?status=candidate') return topics;
+  if (method === 'PUT' && path.startsWith('/api/calendar/')) {
+    if (window.__failNext) { window.__failNext = false; throw new Error('The server said no'); }
+    return {};
+  }
   if (path === '/api/calendar/generate') return { created: 4, start: '2026-11-05', end: '2026-12-04' };
   if (path.endsWith('/produce')) return { item: { id: 'v-new' } };
   if (path.startsWith('/api/content/')) return { render: { duration_s: 38 }, urls: {} };
@@ -58,7 +70,7 @@ const api = async (method, path, body) => {
 };
 const page = document.createElement('div');
 document.getElementById('view').append(page);
-await render(page, [], {}, { api, appData, settings, say() {}, toast() {}, now: () => NOW, go: (h) => window.__went.push(h) });
+await render(page, [], {}, { api, appData, settings, say: (k, t) => window.__said.push(k + ': ' + t), toast: (t) => window.__toasts.push(t), now: () => NOW, go: (h) => window.__went.push(h) });
 window.__ready = true;
 `;
 
@@ -263,6 +275,135 @@ test('phone 390: page <= 2,500 px, no sideways overflow, every button 44 px, the
   assert.ok(page <= LIMIT.pagePhone, `the page is ${page} px tall at 390 (limit ${LIMIT.pagePhone})`);
   assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways overflow');
   assert.equal(await evalJs(`[...document.querySelectorAll("#view .btn, #view .cal-pick")].filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < ${LIMIT.target}).length`), 0, 'every target is 44 px');
-  assert.equal(await evalJs('[...document.querySelectorAll(".cal-day")].every((d, i, all) => i === 0 || d.getBoundingClientRect().top > all[i - 1].getBoundingClientRect().top)'), true, 'one column');
+  const shown = '[...document.querySelectorAll(".cal-day")].filter((d) => d.getBoundingClientRect().height > 0)';
+  assert.equal(await evalJs(`${shown}.every((d, i, all) => i === 0 || d.getBoundingClientRect().top > all[i - 1].getBoundingClientRect().top)`), true, 'one column');
   assert.equal(await evalJs('document.querySelectorAll("#view .btn-primary").length'), 1);
+});
+
+test('phone 390: 3 days first (Thu, Fri, Sat), a button opens the rest of the week and the rest can be shut again', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  const shown = '[...document.querySelectorAll(".cal-day")].filter((d) => d.getBoundingClientRect().height > 0).map((d) => d.querySelector(".cal-dn").textContent)';
+  assert.deepEqual(await evalJs(shown), ['Thu', 'Fri', 'Sat']);
+  assert.equal(await evalJs('document.querySelector(".cal-more").textContent'), 'Show the rest of the week (4 days)');
+  assert.equal(await evalJs('document.querySelector(".cal-more").getAttribute("aria-expanded")'), 'false');
+  assert.ok(await evalJs('document.querySelector(".cal-more").getBoundingClientRect().height') >= LIMIT.target);
+  await evalJs('document.querySelector(".cal-more").click()');
+  await sleep(200);
+  assert.deepEqual(await evalJs(shown), ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+  assert.equal(await evalJs('document.querySelector(".cal-more").textContent'), 'Show fewer days');
+  assert.equal(await evalJs('document.activeElement.classList.contains("cal-more")'), true, 'focus stays on the button');
+  await evalJs('document.querySelector(".cal-more").click()');
+  await sleep(200);
+  assert.deepEqual(await evalJs(shown), ['Thu', 'Fri', 'Sat']);
+});
+
+test('phone 390: an arrow key into a day that is hidden opens the rest of the week first, so the focus is never lost', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  await evalJs(focusDay('2026-11-05'));
+  await evalJs(pressOn('ArrowLeft'));
+  await sleep(200);
+  assert.equal(await evalJs(ACTIVE_DAY), '2026-11-04');
+  assert.ok(await evalJs(`${dayBtn('2026-11-04')}.getBoundingClientRect().height`) > 0, 'Wednesday is shown now');
+});
+
+test('desktop 1440: the show-the-rest button is hidden and all 7 days are shown', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  assert.equal(await evalJs('getComputedStyle(document.querySelector(".cal-more")).display'), 'none');
+  assert.equal(await evalJs('[...document.querySelectorAll(".cal-day")].filter((d) => d.getBoundingClientRect().height > 0).length'), 7);
+});
+
+// ---- wave 4: Pick topic and Edit slot ----
+const TOASTS = 'window.__toasts.slice()';
+const FOCUS_SLOT = 'document.activeElement?.dataset?.action + ":" + document.activeElement?.dataset?.slot';
+
+test('Pick topic: the sheet lists the topics, Use this topic sends the topic only, the sheet closes, a line says it worked and focus returns', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  assert.equal(await evalJs('document.querySelector("[data-action=pick][data-slot=s1]").textContent'), 'Change topic');
+  await evalJs('document.querySelector("[data-action=pick][data-slot=s2]").click()');
+  await sleep(500);
+  assert.notEqual(await evalJs('document.querySelector("dialog[open]")'), null, 'the sheet is open');
+  assert.equal(await evalJs('document.querySelector("dialog[open] h2").textContent'), 'Pick a topic for this slot');
+  assert.equal(await evalJs('document.querySelectorAll("#slot-topic option").length'), 2);
+  assert.equal(await evalJs('document.querySelector("#slot-topic option[lang=\\"hi-Latn\\"]") !== null'), true, 'a Hinglish topic carries its language');
+  await evalJs('(() => { const s = document.getElementById("slot-topic"); s.value = "t2"; })()');
+  await evalJs('document.querySelector("[data-dialog-role=submit]").click()');
+  await sleep(600);
+  assert.deepEqual(await evalJs(calls()), ['PUT /api/calendar/s2 {"topic_id":"t2"}']);
+  assert.equal(await evalJs('document.querySelector("dialog[open]")'), null, 'the sheet closed');
+  assert.deepEqual(await evalJs(TOASTS), ['The slot has a topic now.']);
+  assert.equal(await evalJs(FOCUS_SLOT), 'pick:s2', 'focus is back on the button that opened the sheet');
+});
+
+test('Pick topic: when the server says no, the sheet stays open and a line says why', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  await evalJs('document.querySelector("[data-action=pick][data-slot=s2]").click()');
+  await sleep(500);
+  await evalJs('window.__failNext = true');
+  await evalJs('document.querySelector("[data-dialog-role=submit]").click()');
+  await sleep(400);
+  assert.notEqual(await evalJs('document.querySelector("dialog[open]")'), null, 'still open');
+  assert.match(await evalJs('document.getElementById("slot-failed").textContent'), /The topic could not be set: The server said no/);
+  assert.deepEqual(await evalJs(TOASTS), []);
+});
+
+test('Edit slot: the sheet starts from the slot, a missing title is refused under the field, Save sends the five fields, the sheet closes and focus returns', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  await evalJs('document.querySelector("[data-action=edit][data-slot=s1]").click()');
+  await sleep(500);
+  assert.equal(await evalJs('document.querySelector("dialog[open] h2").textContent'), 'Edit slot for Fri 6 Nov');
+  assert.equal(await evalJs('document.getElementById("slot-title").value'), 'Explain AI glasses');
+  assert.equal(await evalJs('document.getElementById("slot-hook").value'), 'A hook for glasses');
+  assert.equal(await evalJs('document.getElementById("slot-date").value'), '2026-11-06');
+  assert.equal(await evalJs('document.getElementById("slot-status").value'), 'planned');
+  assert.equal(await evalJs('document.getElementById("slot-notes").value'), 'Use the demo clip');
+  await evalJs('document.getElementById("slot-title").value = "  "');
+  await evalJs('document.querySelector("[data-dialog-role=submit]").click()');
+  await sleep(200);
+  assert.match(await evalJs('document.getElementById("slot-title-err").textContent'), /Write a title\./);
+  assert.equal(await evalJs('document.activeElement.id'), 'slot-title', 'focus goes to the field that needs a fix');
+  assert.deepEqual(await evalJs(calls()), [], 'nothing was sent');
+  await evalJs('(() => { document.getElementById("slot-title").value = "Glasses, simply"; document.getElementById("slot-status").value = "in_production"; document.getElementById("slot-date").value = "2026-11-08"; })()');
+  await evalJs('document.querySelector("[data-dialog-role=submit]").click()');
+  await sleep(600);
+  assert.deepEqual(await evalJs(calls()), ['PUT /api/calendar/s1 {"title":"Glasses, simply","hook":"A hook for glasses","date":"2026-11-08","status":"in_production","notes":"Use the demo clip"}']);
+  assert.equal(await evalJs('document.querySelector("dialog[open]")'), null);
+  assert.deepEqual(await evalJs(TOASTS), ['The slot is saved.']);
+  assert.equal(await evalJs(FOCUS_SLOT), 'edit:s1');
+});
+
+test('Edit slot: Esc closes it and sends nothing; a refusal from the server keeps the sheet open with the reason', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  await evalJs('document.querySelector("[data-action=edit][data-slot=s1]").click()');
+  await sleep(500);
+  await evalJs(pressOn('Escape', 'document.querySelector("dialog[open]")'));
+  await sleep(300);
+  assert.equal(await evalJs('document.querySelector("dialog[open]")'), null);
+  assert.deepEqual(await evalJs(calls()), []);
+  assert.equal(await evalJs(FOCUS_SLOT), 'edit:s1', 'focus is back');
+  await evalJs('document.querySelector("[data-action=edit][data-slot=s1]").click()');
+  await sleep(500);
+  await evalJs('window.__failNext = true');
+  await evalJs('document.querySelector("[data-dialog-role=submit]").click()');
+  await sleep(400);
+  assert.notEqual(await evalJs('document.querySelector("dialog[open]")'), null);
+  assert.match(await evalJs('document.getElementById("slot-failed").textContent'), /The slot could not be saved: The server said no/);
+});
+
+test('phone 390: the sheets are bottom sheets and every field and button is 44 px', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  await evalJs('document.querySelector(".cal-more").click()');
+  await sleep(200);
+  await evalJs('document.querySelector("[data-action=edit][data-slot=s1]").click()');
+  await sleep(500);
+  assert.equal(await evalJs('document.querySelector("dialog[open]").dataset.sheet !== undefined'), true);
+  assert.equal(await evalJs('[...document.querySelectorAll("dialog[open] input, dialog[open] select, dialog[open] button")].filter((el) => el.type !== "hidden" && el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 44).length'), 0);
+  assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
 });
