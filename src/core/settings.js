@@ -6,6 +6,7 @@ import { nowIso } from './util.js';
 import { invalid } from './errors.js';
 import { PROVIDER_IDS, TASK_PICKS, isFreeModelFor, isFreeModelId, providerById, readFallbackChain, readTaskPick } from '../ai/provider-registry.js'; // groq-cf leg: isFreeModelFor, providerById
 import { localAiOrigin } from '../ai/local.js';
+import { engineReelsSchema } from '../reels/engine-config.js'; // R3-PORT
 
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Use a #RRGGBB colour');
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24h)');
@@ -476,6 +477,8 @@ export const settingsSchema = z.object({
   }).default({ html3d: false }),
   // R4-V2 F1: which interface a browser with no `ui` cookie gets: 1 = the classic pages, 2 = the new frame (src/web/ui-switch.js).
   ui: z.object({ version: z.union([z.literal(1), z.literal(2)]) }),
+  // R3-PORT: the 3D reel engine (src/reels/). OFF by default; numbers only (bounds in src/reels/engine-config.js).
+  engineReels: engineReelsSchema,
 });
 
 const DEFAULT_OPS = Object.freeze({
