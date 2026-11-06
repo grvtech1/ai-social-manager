@@ -118,7 +118,7 @@ export const STRINGS = deepFreeze({
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
     strip: { one: 'Videos · {n} video', other: 'Videos · {n} videos' },
     stripIdeas: { one: ', {n} more is an idea', other: ', {n} more are ideas' },
-    toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search by title', viewLabel: 'View', byStage: 'By stage', schedule: 'Schedule' },
+    toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search', viewLabel: 'View', byStage: 'By stage', schedule: 'Schedule' },
     found: { one: '{n} video found', other: '{n} videos found' },
     noMatch: 'No video matches "{q}".', clearSearch: 'Clear search',
     groups: { needs: 'Needs you', working: 'App is working', scheduled: 'Scheduled', live: 'Live, newest first', ideas: 'Ideas' },

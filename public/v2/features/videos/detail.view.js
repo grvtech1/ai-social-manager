@@ -30,8 +30,8 @@ export function statusHtml(m) {
 
 /** The whole page of one video except the player, the tabs and their panels (mountDetail adds those into the slots). */
 export function detailHtml(m) {
-  const noVideo = m.player ? '' : html`<div class="stage">${poster({ video: { title: m.title, short: m.title }, size: 'lg' })}</div><p class="vd-note">${T.detail.noVideo}</p>`;
-  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${m.eyebrow ? html`<p class="mono vd-eyebrow">${m.eyebrow}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div>${editLink(m)}</header><div data-slot="error"></div><div class="vd-grid"><div class="vd-player" data-slot="player">${noVideo}</div><div class="vd-status" data-slot="status">${statusHtml(m)}</div><div class="vd-tabs" data-slot="tabs"></div></div>`;
+  const noVideo = m.player ? '' : html`<div class="vd-draft"><div class="stage">${poster({ video: { title: m.title, short: m.title }, size: 'lg' })}</div><p class="vd-note">${T.detail.noVideo}</p></div>`;
+  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${m.eyebrow ? html`<p class="mono vd-eyebrow">${m.eyebrow}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div>${editLink(m)}</header><div data-slot="error"></div><div class="vd-grid"><div class="vd-player" data-slot="player">${noVideo}</div><div class="vd-status" data-slot="status">${statusHtml(m)}</div><div class="vd-tabs" data-slot="tabs"></div></div><div class="vd-bar" data-slot="bar" hidden></div>`;
 }
 
 // ---------- the Checks tab ----------
@@ -80,9 +80,18 @@ export function showActionError(root, what) {
   announceError(what);
 }
 
+/** Calls cb(true|false) with whether el is on the screen; returns stop(). Without IntersectionObserver the bar simply never shows. */
+function watchOnScreen(el, cb) {
+  const IO = globalThis.IntersectionObserver;
+  if (typeof IO !== 'function') return () => {};
+  const io = new IO((entries) => cb(entries.at(-1).isIntersecting));
+  io.observe(el);
+  return () => io.disconnect();
+}
+
 /**
  * root = the element holding detailHtml(m). deps = { tab, detail, refresh, onTick(id, on), onReason(id, text) }.
- * Returns { tabs, player, update(model, detail), destroy }. The Takes tab loads the v1 AI Edit panel the first time it is shown, through the legacy module.
+ * deps.observe(el, cb) -> stop() is for tests. Returns { tabs, player, update(model, detail), destroy }. The Takes tab loads the v1 AI Edit panel the first time it is shown, through the legacy module.
  * The page draws every video into the SAME root, so destroy() must take the root's listeners off: a paint that stayed listening would
  * answer the next video's ticks. update() puts a newer model of the same video (its state or jobs changed) into the status box, the
  * tracker and the panels whose words changed; the player and the tab strip are not rebuilt.
@@ -143,6 +152,7 @@ export function mountDetail(root, m, deps) {
     if (head) head.textContent = manualText(boxes.length, left);
     if (gate.enabled && !gateOpen) announce('polite', T.gate.ready);
     gateOpen = gate.enabled;
+    paintBar();
   }
 
   const onChange = (ev) => {
@@ -174,11 +184,59 @@ export function mountDetail(root, m, deps) {
     const active = root.ownerDocument.activeElement;
     const hadFocus = Boolean(active && slot.contains(active));
     mount(slot, statusHtml(next));
-    if (!hadFocus) return;
-    const target = slot.querySelector('#vd-primary') ?? slot.querySelector('.status-line');
-    if (!target) return;
-    if (!target.matches('a, button')) target.setAttribute('tabindex', '-1');
-    target.focus();
+    const target = hadFocus ? (slot.querySelector('#vd-primary') ?? slot.querySelector('.status-line')) : null;
+    if (target) {
+      if (!target.matches('a, button')) target.setAttribute('tabindex', '-1');
+      target.focus();
+    }
+    watchPrimary();
+    paintBar();
+  }
+
+  // D2: on a phone the main button scrolls away while he ticks the checks below it. While the real one is off the screen it is repeated in a
+  // bar above the bottom nav (the same action, the same state and the same reason); on the screen the bar holds nothing, so there is one main button.
+  const observe = deps.observe ?? watchOnScreen;
+  let stopWatching = () => {};
+  let primaryOnScreen = true;
+  function watchPrimary() {
+    stopWatching();
+    const btn = root.querySelector('#vd-primary');
+    stopWatching = btn ? observe(btn, (on) => { primaryOnScreen = on; paintBar(); }) : () => {};
+  }
+  function paintBar() {
+    const bar = root.querySelector('[data-slot="bar"]');
+    if (!bar) return;
+    const btn = root.querySelector('#vd-primary');
+    const doc = root.ownerDocument;
+    const hadFocus = bar.contains(doc.activeElement);
+    const action = btn?.getAttribute('data-action');
+    if (primaryOnScreen || !btn || btn.localName !== 'button' || !action) {
+      bar.replaceChildren();
+      bar.hidden = true;
+      if (hadFocus) btn?.focus();
+      return;
+    }
+    const copy = doc.createElement('button');
+    copy.setAttribute('type', 'button');
+    copy.className = 'btn btn-neo vd-bar__btn';
+    copy.setAttribute('data-action', action);
+    copy.textContent = btn.textContent;
+    const parts = [copy];
+    if (btn.getAttribute('aria-disabled') === 'true') {
+      copy.setAttribute('aria-disabled', 'true');
+      const why = root.querySelector('#vd-primary-why')?.textContent ?? '';
+      if (why) {
+        const line = doc.createElement('p');
+        line.id = 'vd-bar-why';
+        line.className = 'vd-bar__why';
+        line.textContent = why;
+        copy.setAttribute('aria-describedby', line.id);
+        parts.push(line);
+      }
+    }
+    bar.replaceChildren(...parts);
+    bar.hidden = false;
+    if (hadFocus) copy.focus();
   }
 
   function update(next, nextAnswer) {
@@ -193,10 +251,12 @@ export function mountDetail(root, m, deps) {
     }
     paintGate();
   }
+  watchPrimary();
   return Object.freeze({
     tabs, player, update,
     destroy() {
       alive = false;
+      stopWatching();
       player?.destroy();
       root.removeEventListener('change', onChange);
       root.removeEventListener('input', onInput);

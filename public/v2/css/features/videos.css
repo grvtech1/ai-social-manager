@@ -15,6 +15,8 @@
 [data-kind="v2"] .searchfield { position: relative; flex: 1 1 8rem; }
 [data-kind="v2"] .searchfield > .i { position: absolute; left: var(--pp-space-3); top: 50%; transform: translateY(-50%); color: var(--pp-text-muted); pointer-events: none; }
 [data-kind="v2"] .searchfield .input { padding-left: var(--pp-space-10); }
+/* the radios of the view switch cover their label (they have no size of their own and measured 16 px) */
+[data-kind="v2"] .vtools .seg input { width: 100%; height: 100%; }
 [data-kind="v2"] .filterchip { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-2); margin: 0 0 var(--pp-space-4); padding: var(--pp-space-1) var(--pp-space-1) var(--pp-space-1) var(--pp-space-3); border-radius: var(--pp-radius-ctl); background: var(--pp-accent-soft); color: var(--pp-accent-soft-text); font-size: .875rem; line-height: 1.25rem; font-weight: 700; }
 [data-kind="v2"] .vgroup + .vgroup { margin-top: var(--pp-space-6); }
 [data-kind="v2"] .vgroup-h { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--pp-space-2); color: var(--pp-text-muted); }
@@ -42,6 +44,9 @@
 [data-kind="v2"] .stage .poster { width: 100%; }
 [data-kind="v2"] .stage .pp-player__video { aspect-ratio: 9 / 16; }
 [data-kind="v2"] .vd-tabs .pp-tabs__panel { padding-top: var(--pp-space-4); }
+/* the main button repeated at the bottom of a phone screen while the real one is scrolled away (shown in the narrow block below) */
+[data-kind="v2"] .vd-bar { display: none; }
+[data-kind="v2"] .vd-bar__why { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
 
 /* ===== Checks tab ===== */
 [data-kind="v2"] .checkgroup { min-width: 0; margin: 0 0 var(--pp-space-3); padding: 0; border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); overflow: hidden; }
@@ -88,6 +93,9 @@
   [data-kind="v2"] .vids.show-detail .vpane { display: none; }
   [data-kind="v2"] .vids.show-detail .vdetail { display: grid; }
   [data-kind="v2"] .vd-back { display: block; }
+  [data-kind="v2"] .vd-bar { position: fixed; z-index: 15; left: 0; right: 0; bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom)); display: grid; gap: var(--pp-space-1); padding: var(--pp-space-2) var(--pp-page-pad); background: var(--pp-bg); border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
+  [data-kind="v2"] .vd-bar__btn { width: 100%; }
+  [data-kind="v2"] .vdetail:has(.vd-bar:not([hidden])) { padding-bottom: calc(var(--pp-target) + var(--pp-space-12)); }
   /* Compact rows (the v5 list measured 1,903 px at 390): a 28 px poster, a one-line title, the sticker and its words on one line.
      A row is about 64 px and never under the 44 px target; the full title is on the video page. */
   [data-kind="v2"] .vtools { margin-bottom: var(--pp-space-3); }
@@ -104,6 +112,28 @@
   [data-kind="v2"] .more-row { padding: 0 var(--pp-space-3); }
 }
 @container vd (max-width: 39.99rem) {
+  /* a video with no video yet: a 54 x 96 px cover beside its note, not a 250 x 425 px poster (the tabs were 1,170 px down) */
+  [data-kind="v2"] .vd-draft { display: flex; align-items: center; gap: var(--pp-space-3); }
+  [data-kind="v2"] .vd-draft .stage { flex: none; width: 3.375rem; margin: 0; }
   [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "player" "tabs"; grid-template-rows: auto; }
   [data-kind="v2"] .stage { width: min(15rem, 100%); margin: 0 auto; }
+}
+
+/* ===== Change time: the dialog is drawn inside a native <dialog>, outside #view, so these are own pp-resched classes (the fields and the
+   footer buttons are the primitives' and pp-dialog's own markup). Same look as the publish sheet's messages. ===== */
+.pp-resched__video { margin: 0 0 var(--pp-space-1); font-weight: 700; overflow-wrap: anywhere; }
+.pp-resched__now { margin: 0 0 var(--pp-space-3); color: var(--pp-text-2); }
+.pp-resched__pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--pp-space-3); margin-bottom: var(--pp-space-3); }
+.pp-resched__err { margin: 0 0 var(--pp-space-3); color: var(--pp-danger); font-size: .875rem; line-height: 1.25rem; font-weight: 700; }
+.pp-resched__nudge { margin: 0 0 var(--pp-space-3); padding: var(--pp-space-2-5) var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-warning); border-radius: var(--pp-radius-card); background: var(--pp-warning-bg); font-size: .875rem; line-height: 1.25rem; }
+.pp-resched__status { margin: 0 0 var(--pp-space-3); font-size: .875rem; line-height: 1.25rem; }
+.pp-resched__status:empty { display: none; }
+.pp-resched__hint { margin: 0; font-size: .875rem; line-height: 1.25rem; color: var(--pp-text-muted); }
+.pp-resched__btn.pp-dialog__btn[aria-disabled="true"],
+.pp-resched__btn.pp-dialog__btn[aria-disabled="true"]:hover { background: var(--pp-surface-sunken); color: var(--pp-text-disabled); cursor: not-allowed; }
+.pp-resched__btn.pp-dialog__btn[aria-busy="true"] { cursor: progress; }
+
+@media (max-width: 47.99rem) {
+  .pp-resched__pick { grid-template-columns: minmax(0, 1fr); }
+  :root:has(.vd-bar:not([hidden])) .pp-toasts { inset-block-end: calc(var(--pp-bottomnav-h) + var(--pp-space-16) + var(--pp-space-8)); }
 }
