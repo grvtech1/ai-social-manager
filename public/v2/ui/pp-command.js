@@ -31,6 +31,21 @@ export function filterItems(items, query) {
 
 export const resultsText = (n) => (n === 0 ? C.results.none : fill(n === 1 ? C.results.one : C.results.other, { n }));
 
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+/**
+ * Where Tab or Shift+Tab must send focus to stay inside a sheet, or null when the browser may move on its own. Native showModal()
+ * lets Tab leave to the browser's own toolbar after the last control (focus then sits on <body>), so the ends are wrapped by hand
+ * (same rule as pp-dialog). `active` outside `items` counts as "left the sheet".
+ */
+export function tabWrapTarget(items, active, shift) {
+  if (items.length === 0) return null;
+  const at = items.indexOf(active);
+  if (shift && at <= 0) return items.at(-1);
+  if (!shift && (at === -1 || at === items.length - 1)) return items[0];
+  return null;
+}
+
 /**
  * A modal sheet. Esc and the backdrop close it; any [data-close] inside closes it. On close the node is removed and focus goes
  * back to the opener (or the page heading when it is gone) unless leave() was used because the sheet sent the user to another page.
@@ -47,6 +62,14 @@ export function modalDialog(doc, { className, labelledBy, html, onClose = null }
     dialog.remove();
     onClose?.();
     if (restore) restoreFocus(opener, doc.getElementById('view'));
+  });
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const items = [...dialog.querySelectorAll(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
+    const target = tabWrapTarget(items, doc.activeElement, e.shiftKey);
+    if (!target) return;
+    e.preventDefault();
+    target.focus({ preventScroll: true });
   });
   dialog.addEventListener('click', (e) => {
     if (e.target === dialog || (e.target instanceof Element && e.target.closest('[data-close]'))) dialog.close();

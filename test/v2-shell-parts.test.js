@@ -11,7 +11,7 @@ import { esc, fill, railNav, countView } from '../public/v2/ui/shell/rail.js';
 import { bottomNav, moreSheetHtml } from '../public/v2/ui/shell/bottom-nav.js';
 import { systemState, systemPill, backupLine, SYSTEM_HREF } from '../public/v2/ui/shell/system-pill.js';
 import { pageBarHtml, topbarActionsHtml } from '../public/v2/ui/shell/page-bar.js';
-import { commandItems, filterItems, resultsText } from '../public/v2/ui/pp-command.js';
+import { commandItems, filterItems, resultsText, tabWrapTarget } from '../public/v2/ui/pp-command.js';
 import { KEYS, navShortcut } from '../public/v2/core/keys.js';
 import { keysSheetHtml } from '../public/v2/ui/keys-sheet.js';
 
@@ -196,6 +196,20 @@ test('resultsText: one, many and none, in words', () => {
   assert.equal(resultsText(1), '1 result');
   assert.equal(resultsText(7), '7 results');
   assert.equal(resultsText(0), 'No results');
+});
+
+test('tabWrapTarget: Tab on the last control wraps to the first, Shift+Tab on the first wraps to the last, focus outside comes in', () => {
+  const [a, b, c] = ['a', 'b', 'c'];
+  const items = [a, b, c];
+  assert.equal(tabWrapTarget(items, c, false), a, 'last -> first');
+  assert.equal(tabWrapTarget(items, a, true), c, 'first, shifted -> last');
+  assert.equal(tabWrapTarget(items, b, false), null, 'the middle moves on its own');
+  assert.equal(tabWrapTarget(items, b, true), null);
+  assert.equal(tabWrapTarget(items, 'body', false), a, 'focus left the dialog: back to the first');
+  assert.equal(tabWrapTarget(items, 'body', true), c, 'focus left the dialog, shifted: the last');
+  assert.equal(tabWrapTarget([a], a, false), a, 'one control: stay on it');
+  assert.equal(tabWrapTarget([a], a, true), a);
+  assert.equal(tabWrapTarget([], 'body', false), null, 'nothing to focus');
 });
 
 // ── keys table and the keys sheet ───────────────────────────────────────────
