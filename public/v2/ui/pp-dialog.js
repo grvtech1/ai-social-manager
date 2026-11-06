@@ -11,6 +11,16 @@ const FIELD = 'input:not([type="hidden"]):not([disabled]), select:not([disabled]
 
 let counter = 0; // makes the title and body ids of each dialog unique
 
+// Which pp-dialogs are open on a page, so the toast region can wait for the last one to close (a toast under a modal is inert and unseen).
+const openByDoc = new WeakMap(); // doc -> array of open handles (replaced, never edited)
+const idleByDoc = new WeakMap(); // doc -> callbacks for "no pp-dialog is open any more"
+export const dialogsOpen = (doc) => (openByDoc.get(doc) ?? []).length;
+/** Runs `fn` now when no pp-dialog is open on `doc`, else once, right after the last one has closed and given focus back. */
+export function afterDialogsClose(doc, fn) {
+  if (dialogsOpen(doc) === 0) { fn(); return; }
+  idleByDoc.set(doc, [...(idleByDoc.get(doc) ?? []), fn]);
+}
+
 const h = (doc, tag, attrs = {}, ...kids) => {
   const e = doc.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? '' : String(v));
@@ -123,13 +133,30 @@ export function createDialog({
     (target ?? titleEl).focus({ preventScroll: true });
   }
 
+  // A body taller than its box scrolls, and a scrolling box a keyboard cannot reach is a trap (WCAG 2.1.1): while it overflows (long text,
+  // 400 percent zoom) the body is a focusable region named by the title; when it fits it is plain. Checked on open and on every resize or zoom.
+  function checkOverflow() {
+    if (bodyEl.scrollHeight > bodyEl.clientHeight) {
+      bodyEl.setAttribute('tabindex', '0');
+      bodyEl.setAttribute('role', 'region');
+      bodyEl.setAttribute('aria-labelledby', titleEl.id);
+    } else {
+      bodyEl.removeAttribute('tabindex');
+      bodyEl.removeAttribute('role');
+      bodyEl.removeAttribute('aria-labelledby');
+    }
+  }
+
   function open() {
     if (state !== 'new') return handle;
     state = 'open';
     const active = opener ?? doc.activeElement;
     returnTo = active && active !== doc.body ? active : null;
+    openByDoc.set(doc, [...(openByDoc.get(doc) ?? []), handle]);
     doc.body.append(el);
     el.showModal();
+    checkOverflow();
+    doc.defaultView?.addEventListener('resize', checkOverflow);
     focusInitial();
     return handle;
   }
@@ -137,11 +164,19 @@ export function createDialog({
   function close(result) {
     if (state !== 'open') return;
     state = 'closed';
+    doc.defaultView?.removeEventListener('resize', checkOverflow);
     if (el.open) el.close();
     el.remove();
     restoreFocus(returnTo, doc.getElementById('view'));
     resolveClosed(result);
     onClose?.(result);
+    const stillOpen = (openByDoc.get(doc) ?? []).filter((d) => d !== handle);
+    openByDoc.set(doc, stillOpen);
+    if (stillOpen.length === 0) {
+      const waiting = idleByDoc.get(doc) ?? [];
+      idleByDoc.delete(doc);
+      for (const fn of waiting) fn();
+    }
   }
 
   const handle = Object.freeze({ el, titleEl, bodyEl, footerEl, open, close, isOpen: () => state === 'open', closed });

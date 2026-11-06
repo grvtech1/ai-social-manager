@@ -47,7 +47,7 @@ const need = (labels, ...keys) => {
  *   setWarnings: (list: object[]) => void, state: () => string, time: () => number, destroy: () => void }}
  */
 export function createPlayer({ video = null, media = null, chapters = [], warnings = [], labels, doc = globalThis.document }) {
-  need(labels, 'play', 'pause', 'seek');
+  need(labels, 'play', 'pause', 'seek', 'of');
   if (chapters.length > 0) need(labels, 'chapters');
   if (warnings.length > 0) need(labels, 'warnings', 'accepted');
   if (!video && !media) throw new TypeError('pp-player needs a video or a media element');
@@ -83,10 +83,17 @@ export function createPlayer({ video = null, media = null, chapters = [], warnin
 
   // `t` is the time asked for when a seek has just been made: a video that has not loaded yet ignores the seek and still says 0, but the
   // slider must already be where the user put it. The next timeupdate or seeked event brings the media's own time back in.
-  function sync(t = time()) {
+  // `quiet` (a timeupdate while it plays and the slider has focus): the thumb and the read-out move, but the spoken value is left alone, or a
+  // screen reader would read the slider every second; it is written again when the step changes, on a seek, and on pause.
+  let spokenStep = null;
+  function sync(t = time(), { quiet = false } = {}) {
     range.value = String(t);
     const step = chapterAt(steps, t);
-    range.setAttribute('aria-valuetext', step ? `${formatTime(t)}, ${step.label}` : formatTime(t));
+    if (!quiet || step !== spokenStep) {
+      const total = duration() > 0 ? ` ${labels.of} ${formatTime(duration())}` : '';
+      range.setAttribute('aria-valuetext', `${formatTime(t)}${total}${step ? `, ${step.label}` : ''}`);
+      spokenStep = step;
+    }
     timeEl.textContent = `${formatTime(t)} / ${formatTime(duration())}`;
     stepButtons.forEach((b, i) => {
       if (steps[i] === step) b.setAttribute('aria-current', 'true');
@@ -144,9 +151,9 @@ export function createPlayer({ video = null, media = null, chapters = [], warnin
   const toggle = () => (m.paused || m.ended ? play() : pause());
 
   const listeners = [
-    ['timeupdate', () => sync()], ['seeked', () => sync()],
+    ['timeupdate', () => sync(undefined, { quiet: state === 'playing' && doc.activeElement === range })], ['seeked', () => sync()],
     ['play', () => setState('playing')], ['playing', () => setState('playing')],
-    ['pause', () => setState(m.ended ? 'ended' : 'paused')],
+    ['pause', () => { setState(m.ended ? 'ended' : 'paused'); sync(); }],
     ['ended', () => { setState('ended'); sync(); }],
     ['loadedmetadata', onDuration], ['durationchange', onDuration],
   ];

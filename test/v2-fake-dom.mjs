@@ -180,7 +180,12 @@ export class FakeElement extends FakeNode {
     this.tagName = ns ? tag : tag.toUpperCase();
     this.attrs = new Map();
     this.value = '';
+    hide(this, 'scrollHeight', 0); // set by a test to say "this box overflows"
+    hide(this, 'clientHeight', 0);
+    hide(this, 'scrolls', []);
   }
+  /** Records the call (a test reads `scrolls`); a real browser would scroll the nearest scrollable ancestor. */
+  scrollIntoView(opts) { this.scrolls = [...this.scrolls, opts]; }
   getAttribute(n) { return this.attrs.has(n) ? this.attrs.get(n) : null; }
   setAttribute(n, v) { this.attrs.set(n, String(v)); }
   removeAttribute(n) { this.attrs.delete(n); }

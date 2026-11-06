@@ -470,13 +470,38 @@ function fakeFocusable({ connected = true } = {}) {
   return { isConnected: connected, calls: [], attrs, focus(opts) { this.calls.push(opts); }, setAttribute: (k, v) => attrs.set(k, String(v)), hasAttribute: (k) => attrs.has(k) };
 }
 
+// R4-V2 B2 (a11y review item 13): announce() empties the region now and writes the sentence a moment later (a pause between the two is
+// what makes a screen reader speak a repeated sentence again); these timers let a test be that moment.
+function manualTimers() {
+  const queue = new Map();
+  let n = 0;
+  return {
+    setTimeout: (fn) => { n += 1; queue.set(n, fn); return n; },
+    clearTimeout: (id) => { queue.delete(id); },
+    flush: () => { for (const [id, fn] of [...queue]) { queue.delete(id); fn(); } },
+  };
+}
+
 test('announce: polite and assertive go to their own regions, the region is emptied first, no page or region is a quiet false', () => {
   const { regions, doc } = fakeRegions(['announce-polite', 'alert-region']);
-  assert.equal(announce('polite', '3 videos need you', doc), true);
-  assert.deepEqual(regions['announce-polite'].writes, ['', '3 videos need you'], 'emptied, then written: a repeated sentence is read again');
-  assert.equal(announce('assertive', 'Upload failed', doc), true);
+  const timers = manualTimers();
+  assert.equal(announce('polite', '3 videos need you', doc, timers), true);
+  assert.deepEqual(regions['announce-polite'].writes, [''], 'emptied now, at once');
+  timers.flush();
+  assert.deepEqual(regions['announce-polite'].writes, ['', '3 videos need you'], 'then written after a pause: a repeated sentence is read again');
+  assert.equal(announce('assertive', 'Upload failed', doc, timers), true);
+  timers.flush();
   assert.deepEqual(regions['alert-region'].writes, ['', 'Upload failed']);
-  assert.equal(announce('polite', undefined, doc), true);
+  announce('polite', '3 videos need you', doc, timers);
+  timers.flush();
+  assert.deepEqual(regions['announce-polite'].writes, ['', '3 videos need you', '', '3 videos need you'], 'the same sentence again is emptied and written again');
+  announce('polite', 'first', doc, timers);
+  announce('polite', 'second', doc, timers);
+  timers.flush();
+  assert.equal(regions['announce-polite'].textContent, 'second', 'a newer sentence replaces one still waiting');
+  assert.ok(!regions['announce-polite'].writes.includes('first'), 'the one that was waiting is never written');
+  assert.equal(announce('polite', undefined, doc, timers), true);
+  timers.flush();
   assert.equal(regions['announce-polite'].textContent, '', 'no text clears the region');
   assert.equal(announce('loud', 'x', doc), false, 'an unknown kind');
   assert.equal(announce('polite', 'x', { getElementById: () => null }), false, 'no such region');
@@ -544,6 +569,7 @@ test('router: a page that fails to load is announced to the assertive region as 
     const { go, viewEl } = harness({ views: { home: { render: () => { throw new Error('the API is down'); } } } });
     await go('#/today');
     assert.match(viewEl.innerHTML, /the API is down/);
+    await new Promise((resolve) => { setTimeout(resolve, 120); }); // R4-V2 B2: announce() writes its sentence ~50 ms after it empties the region
     assert.equal(regions['alert-region'].textContent, 'Could not load this page. the API is down');
     assert.equal(regions['announce-polite'].writes.length, 0, 'nothing goes to the polite region');
   } finally {
