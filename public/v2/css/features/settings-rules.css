@@ -1,0 +1,80 @@
+/* R4-V2 P7-S2: Settings part 2 (layer features): the Settings frame (section menu, notes, save bar line), the form grid and the cards of Voice and video,
+   Brand and look and Publishing rules. Tokens only: no colour, no px spacing, no look name. Own class names are pps-*; every rule sits under
+   [data-kind="v2"] so no old page is touched. Fields, switches, segments, option cards, tabs and the save bar are drawn by the P3 sheets; this
+   file only arranges them. PC first: a menu on the left from 64rem, two columns of fields; on a phone the menu is one scrolling row and the fields
+   stack, every target stays 44 px and nothing scrolls sideways (the menu row scrolls inside itself). */
+[data-kind="v2"] .pps-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--pp-space-5); min-width: 0; }
+[data-kind="v2"] .pps-main { display: grid; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .pps-body { min-width: 0; }
+
+/* the section menu */
+[data-kind="v2"] .pps-nav { min-width: 0; }
+[data-kind="v2"] .pps-nav-list { display: flex; gap: var(--pp-space-1); margin: 0; padding: 0; list-style: none; overflow-x: auto; }
+[data-kind="v2"] .pps-nav-link { display: inline-flex; align-items: center; min-height: var(--pp-target); padding: 0 var(--pp-space-4); border-radius: var(--pp-radius-ctl); color: var(--pp-text-2); font-weight: 400; text-decoration: none; white-space: nowrap; }
+[data-kind="v2"] .pps-nav-link:hover { color: var(--pp-text); background: var(--pp-surface-selected); }
+[data-kind="v2"] .pps-nav-link[aria-current="page"] { color: var(--pp-accent-soft-text); background: var(--pp-surface-selected); font-weight: 700; }
+@media (min-width: 64rem) {
+  [data-kind="v2"] .pps-layout { grid-template-columns: 14rem minmax(0, 1fr); gap: var(--pp-space-8); }
+  [data-kind="v2"] .pps-nav { position: sticky; top: calc(var(--pp-tabbar-h) + var(--pp-space-4)); }
+  [data-kind="v2"] .pps-nav-list { flex-direction: column; overflow: visible; }
+  [data-kind="v2"] .pps-nav-link { width: 100%; box-sizing: border-box; }
+}
+
+/* notes above the form */
+[data-kind="v2"] .pps-notes:empty { display: none; }
+[data-kind="v2"] .pps-notes { display: grid; gap: var(--pp-space-2); }
+[data-kind="v2"] .pps-note { margin: 0; padding: var(--pp-space-3) var(--pp-space-4); border-radius: var(--pp-radius-ctl); background: var(--pp-surface); }
+[data-kind="v2"] .pps-note[data-tone] { border-inline-start: var(--pp-stroke-loud) solid var(--pp-info); }
+[data-kind="v2"] .pps-note[data-tone="warn"] { border-inline-start-color: var(--pp-warning); }
+[data-kind="v2"] .pps-note.hint { padding: 0; background: none; }
+
+/* the form */
+[data-kind="v2"] .pps-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); align-items: start; gap: var(--pp-row-gap) var(--pp-space-6); min-width: 0; max-width: 60rem; }
+[data-kind="v2"] .pps-ctl { min-width: 0; display: grid; gap: var(--pp-space-1-5); }
+[data-kind="v2"] .pps-ctl:is([data-kind="switch"], [data-kind="textarea"], [data-kind="lines"], [data-kind="multi"], [data-kind="seg"]) { grid-column: 1 / -1; }
+[data-kind="v2"] .pps-ctl .pps-err[hidden] { display: none; }
+[data-kind="v2"] .pps-ctl select.input { appearance: auto; }
+[data-kind="v2"] .pps-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-4); padding-block: var(--pp-space-2); border-block-end: var(--pp-stroke-quiet) solid var(--pp-border); }
+[data-kind="v2"] .pps-switch-text { display: grid; gap: var(--pp-space-0-5); min-width: 0; }
+[data-kind="v2"] .pps-switch-label { font-weight: 700; }
+[data-kind="v2"] .pps-multi { display: grid; gap: var(--pp-space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+[data-kind="v2"] .pps-multi-row { display: flex; flex-wrap: wrap; gap: var(--pp-space-2); }
+[data-kind="v2"] .pps-colour { display: flex; align-items: center; gap: var(--pp-space-3); }
+[data-kind="v2"] .pps-colour-input { box-sizing: border-box; inline-size: 4rem; block-size: var(--pp-ctl-h); padding: var(--pp-space-0-5); border: var(--pp-stroke-ui) solid var(--pp-border-strong); border-radius: var(--pp-radius-ctl); background: var(--pp-surface); cursor: pointer; }
+[data-kind="v2"] .pps-colour-code { font-family: var(--pp-font-mono); color: var(--pp-text-2); }
+[data-kind="v2"] .pps-more { margin-top: var(--pp-section-gap); }
+[data-kind="v2"] :is(.pps-more, .pps-fold) > summary { display: flex; align-items: center; min-height: var(--pp-target); font-weight: 700; cursor: pointer; }
+[data-kind="v2"] :is(.pps-more, .pps-fold)[open] > summary { margin-bottom: var(--pp-space-3); }
+[data-kind="v2"] :is(.pps-more, .pps-fold) > summary:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+
+/* cards: actions that act at once, and pointers to other pages */
+[data-kind="v2"] .pps-cards { display: grid; gap: var(--pp-section-gap); max-width: 60rem; margin-top: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .pps-card { display: grid; gap: var(--pp-space-3); min-width: 0; padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
+[data-kind="v2"] .pps-card-h { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
+[data-kind="v2"] .pps-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-2); }
+[data-kind="v2"] .pps-check { display: flex; align-items: center; gap: var(--pp-space-3); min-height: var(--pp-target); }
+[data-kind="v2"] .pps-check input { inline-size: 1.25rem; block-size: 1.25rem; }
+[data-kind="v2"] .pps-status-line { margin: 0; font-weight: 700; }
+[data-kind="v2"] .pps-list { margin: 0; padding-inline-start: var(--pp-space-5); }
+[data-kind="v2"] .pps-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--pp-space-1) var(--pp-space-4); margin: 0; }
+[data-kind="v2"] .pps-facts dt { font-weight: 700; }
+[data-kind="v2"] .pps-facts dd { margin: 0; overflow-wrap: anywhere; }
+[data-kind="v2"] .pps-photo img { display: block; max-inline-size: 100%; block-size: auto; border-radius: var(--pp-radius-ctl); }
+[data-kind="v2"] .pps-audio { inline-size: 100%; }
+[data-kind="v2"] .pps-pointer { margin: 0; }
+[data-kind="v2"] .pps-link { color: var(--pp-accent-soft-text); font-weight: 700; text-decoration: underline; }
+
+/* the save bar's line: "Saved 2 changes." / what went wrong. Its own words carry the meaning; the edge colour only repeats it. */
+[data-kind="v2"] .pps-bar { display: contents; }
+[data-kind="v2"] .pps-status { position: sticky; bottom: var(--pp-space-16); z-index: 5; margin: 0; padding: var(--pp-space-3) var(--pp-space-4); border: var(--pp-stroke-quiet) solid var(--pp-border); border-inline-start: var(--pp-stroke-loud) solid var(--pp-success); border-radius: var(--pp-radius-ctl); background: var(--pp-surface); color: var(--pp-text); font-weight: 700; }
+[data-kind="v2"] .pps-status[data-tone="error"] { border-inline-start-color: var(--pp-danger); }
+[data-kind="v2"] .pps-status[data-tone="ok"] { bottom: var(--pp-space-4); }
+[data-kind="v2"] .pps-status[hidden] { display: none; }
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .pps-status { bottom: calc(var(--pp-bottomnav-h) + var(--pp-space-16)); }
+  [data-kind="v2"] .pps-status[data-tone="ok"] { bottom: calc(var(--pp-bottomnav-h) + var(--pp-space-3)); }
+  [data-kind="v2"] .pps-switch { align-items: flex-start; }
+}
+@media (forced-colors: active) {
+  [data-kind="v2"] .pps-nav-link[aria-current="page"] { border: var(--pp-stroke-loud) solid Highlight; }
+}
