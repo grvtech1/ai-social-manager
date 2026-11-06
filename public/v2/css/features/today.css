@@ -31,7 +31,21 @@
 [data-kind="v2"] .tday-plan-t { margin: 0; font-weight: 700; }
 [data-kind="v2"] .tday-plan .small, [data-kind="v2"] .tday-mine .small { margin: 0; color: var(--pp-text-2); overflow-wrap: anywhere; }
 
+/* The pipeline tiles (the film strip). The look draws the number and the label side by side and pins the YOU chip over the tile's corner, so with
+   2-3 digit counts the chip covered the label and "Scheduled" was cut. Here a tile is a wrapping row: number, then the chip beside it (it drops
+   to its own row if there is no room), then the label on a row of its own that wraps rather than clips. The look sits in a later layer, so the
+   few properties it sets (the chip's position, the column counts) need !important here. 8 across only on a wide window, 4 under 1024 px, 3 on a phone. */
+[data-kind="v2"] .film-frames .frame { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: var(--pp-space-0-5) var(--pp-space-1-5); min-width: 0; }
+[data-kind="v2"] .frame .pn { order: 1; }
+[data-kind="v2"] .frame .chip { order: 2; margin-left: auto; position: static !important; }
+[data-kind="v2"] .frame .pl { order: 3; flex: 1 1 100%; min-width: 0; overflow-wrap: break-word; }
+
+@media (max-width: 63.99rem) {
+  [data-kind="v2"] .film-frames { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+}
+
 @media (max-width: 47.99rem) {
+  [data-kind="v2"] .film-frames { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
   [data-kind="v2"] .tday-top { margin-bottom: var(--pp-space-3); }
   [data-kind="v2"] .tday-stack .next { grid-template-columns: minmax(0, 1fr); gap: 0; padding: var(--pp-space-4); }
   [data-kind="v2"] .tday-stack .hero-poster { display: none; }

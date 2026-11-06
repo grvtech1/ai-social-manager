@@ -525,3 +525,30 @@ test('css: the stack spaces its children once, the lead poster is compact and a 
   assert.match(phone, /\.tday-stack \.next \{[^}]*grid-template-columns: minmax\(0, 1fr\);/, 'one column on a phone');
   assert.match(phone, /\.tday-stack \.hero-poster \{ display: none; \}/, 'the poster is decorative and goes on a phone');
 });
+
+// ---------- the pipeline tiles hold with 2-3 digit counts and long labels (real data: "24 Record", "6 Ready", "Scheduled") ----------
+const filmCss = () => fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'v2', 'css', 'features', 'today.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const escapeRe = (text) => text.replace(/[.[\]()|*+?^${}\\]/g, '\\$&');
+const ruleBody = (css, selector) => new RegExp(`${escapeRe(selector)}\\s*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+
+test('tiles: number, YOU chip and label are laid out in a wrapping flex row, so the chip sits BESIDE the number and the label has its own row', () => {
+  const css = filmCss();
+  const frame = ruleBody(css, '[data-kind="v2"] .film-frames .frame');
+  assert.match(frame, /display:\s*flex/);
+  assert.match(frame, /flex-wrap:\s*wrap/);
+  assert.match(ruleBody(css, '[data-kind="v2"] .frame .pn'), /order:\s*1/);
+  const chip = ruleBody(css, '[data-kind="v2"] .frame .chip');
+  assert.match(chip, /order:\s*2/);
+  assert.match(chip, /position:\s*static\s*!important/, 'the look pins the chip over the tile (absolute, later layer): this one rule needs !important');
+  const label = ruleBody(css, '[data-kind="v2"] .frame .pl');
+  assert.match(label, /order:\s*3/);
+  assert.match(label, /flex:\s*1 1 100%/, 'the label always has a row of its own');
+  assert.match(label, /overflow-wrap:\s*break-word/, 'a long label wraps, it is never cut');
+});
+
+test('tiles: 8 across only on a wide window; 4 below 1024 px; 3 on a phone (so "Scheduled" and a 3-digit count with its chip fit)', () => {
+  const css = filmCss();
+  const at = (query) => { const i = css.indexOf(`@media (${query})`); return i < 0 ? '' : css.slice(i, css.indexOf('\n}\n', i)); };
+  assert.match(at('max-width: 63.99rem'), /\.film-frames \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\) !important; \}/);
+  assert.match(at('max-width: 47.99rem'), /\.film-frames \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\) !important; \}/);
+});
