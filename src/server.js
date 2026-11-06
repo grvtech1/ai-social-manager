@@ -61,6 +61,7 @@ import { registerFbVersion } from './web/api-fb-version.js';
 import { registerMoves } from './web/api-moves.js';
 import { registerAnimatedRender } from './web/api-animated.js';
 import { registerEngineReels } from './web/api-engine-reels.js'; // R3-PORT
+import { sweepSnapshotsAtStartup } from './jobs/engine-reels.js'; // R3-PORT
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -108,6 +109,10 @@ async function main() {
   // working files can be cleared and its folder pruned like any other.
   const staleRenders = markInterruptedRenders(db);
   if (staleRenders > 0) log.warn(`marked ${staleRenders} interrupted render(s) as failed at startup`);
+
+  // R3-PORT: temporary copies of reels that the 3D reel engine's jobs and estimates left in its scratch folder (the app stopped mid-render).
+  const leftCopies = sweepSnapshotsAtStartup({ settings: settingsNow() });
+  if (leftCopies > 0) log.warn(`removed ${leftCopies} old temporary reel cop${leftCopies === 1 ? 'y' : 'ies'} of the 3D reel engine at startup`);
 
   // Recover anything interrupted by a crash, shutdown or sleep before taking new work.
   const recovered = recoverExpiredLeases(db, new Date(Date.now() + 10 * 60_000));

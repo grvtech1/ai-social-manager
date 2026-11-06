@@ -517,6 +517,32 @@ test('start: snapshot folders an earlier run left behind (the app stopped mid-re
   assert.ok(w.logs.some((l) => /Removed 2 old temporary copies/.test(l.m)), JSON.stringify(w.logs.map((l) => l.m)));
 });
 
+test('start-up: the app removes snapshot folders older than 2 hours in the scratch folder (also the ones an estimate left), before any job runs (round 2 M1)', async (t) => {
+  const mod = await import('../src/jobs/engine-reels.js');
+  const w = world(t);
+  const root = path.join(w.scratch, SNAPSHOT_FOLDER);
+  const make = (name, ageMs) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'x');
+    const at = new Date(Date.now() - ageMs);
+    fs.utimesSync(dir, at, at);
+    return dir;
+  };
+  const old = make('bijli-aaaaaa-est-lq1-cafebabe', 3 * 3_600_000);
+  const hour = make('bijli-aaaaaa-lq2-deadbeef', 3_600_000);
+  const logs = [];
+  const n = mod.sweepSnapshotsAtStartup({ settings: { engineReels: { enabled: false } }, log: (m) => logs.push(m), _tools: { reelEngineScratchDir: w.scratch }, _env: {} });
+  assert.equal(n, 1);
+  assert.equal(fs.existsSync(old), false);
+  assert.equal(fs.existsSync(hour), true, 'an hour old: maybe a job of another app instance, so it stays until it is 2 hours old');
+  assert.match(logs.join(' '), /Removed 1 old temporary copy/);
+  // nothing to do, and a broken setting, never throw
+  assert.equal(mod.sweepSnapshotsAtStartup({ settings: { engineReels: { enabled: false } }, _tools: { reelEngineScratchDir: path.join(w.base, 'nowhere') }, _env: {} }), 0);
+  assert.equal(mod.sweepSnapshotsAtStartup({ settings: { engineReels: { enabled: 'maybe' } }, _tools: {}, _env: {} }), 0);
+  assert.match(fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'server.js'), 'utf8'), /sweepSnapshotsAtStartup\(/, 'server.js calls it at start-up');
+});
+
 test('unexpected errors are wrapped in plain words at the job boundary: no path of this PC and no raw text of a scene (L2, L3)', async (t) => {
   const NO_PATH = /eng-job-|[A-Za-z]:[\\/]|Gaurav|\u0007/;
   const look = (err) => JSON.stringify([err.message, err.hint, err.details]);

@@ -243,6 +243,21 @@ export function sweepSnapshots(scratchDir, { minAgeMs, now = Date.now(), log = (
   return removed;
 }
 
+/**
+ * At app start-up: the same sweep, for folders two hours old or older (nothing runs yet, but a second app instance might: a younger
+ * folder stays). Covers the copies an estimate left too. Never throws; a setting or folder that is wrong means there is nothing to sweep.
+ */
+export function sweepSnapshotsAtStartup({ settings, log = () => {}, _tools, _env } = {}) {
+  try {
+    const config = resolveEngineConfig({ settings: settings?.engineReels, tools: _tools, env: _env });
+    const n = sweepSnapshots(config.scratchDir, { minAgeMs: SWEEP_AGE_MS.startup, log });
+    if (n) log(`Removed ${n} old temporary ${n === 1 ? 'copy' : 'copies'} of reels left by an earlier run`, null, 'info');
+    return n;
+  } catch {
+    return 0;
+  }
+}
+
 /** After a good run: keep the caches of all reels together under the size limit (this reel's is never removed). */
 function tidyCaches(job, log) {
   const r = quietly(log, 'Could not clean old reel caches', () => pruneOtherReels({ scratchDir: job.config.scratchDir, keepReelId: job.reelId, cacheMaxMB: job.config.cacheMaxMB }));
