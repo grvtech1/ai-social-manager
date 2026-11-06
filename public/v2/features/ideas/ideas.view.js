@@ -13,7 +13,14 @@ import { windowOf } from './ideas.model.js';
 const T = STRINGS.ideas;
 const LIST_ROWS = 9;
 const POSTER_LOOK = Object.freeze({ news: 'blue', tool: 'pink', howto: 'neo', gadget: 'blue', security: 'pink', other: 'blue' });
-const shortTitle = (title) => String(title).split(/[:?]/)[0].slice(0, 34);
+const SHORT_MAX = 34;
+/** The poster's title: the part before a colon or question mark, cut at a whole word with an ellipsis when it is long (never mid-word). */
+function shortTitle(title) {
+  const head = String(title).split(/[:?]/)[0].trim();
+  if (head.length <= SHORT_MAX) return head;
+  const cut = head.slice(0, SHORT_MAX + 1).replace(/\s+\S*$/, '');
+  return `${cut || head.slice(0, SHORT_MAX)}…`;
+}
 
 export function summaryText(view) {
   if (!view.left) return T.summary.none;
@@ -63,7 +70,7 @@ function focusHtml(idea) {
   const chips = [html`<span class="id-chip">${kindLabel(idea)}</span>`, html`<span class="id-chip">${plural(idea.sources, T.focus.sources)}</span>`,
     idea.big ? html`<span class="id-chip id-chip-hot">${T.focus.big}</span>` : '', idea.timeSensitive ? html`<span class="id-chip">${T.focus.timeSensitive}</span>` : '',
     ...idea.chips.map((c) => html`<span class="id-chip">${c}</span>`)];
-  return html`<article class="id-focus" id="id-focus" aria-labelledby="id-h" data-idea="${idea.id}"><div class="id-focus-body"><div class="id-chips">${chips}</div><h2 class="id-title" id="id-h"${attr('lang', safeLang(idea.lang))}>${idea.title}</h2><p class="id-why">${idea.why}</p>${idea.takeaway ? html`<p class="id-take"><strong>${T.focus.takeaway}:</strong> ${idea.takeaway}</p>` : ''}${sourcesNote(idea)}${sourceLinks(idea)}<details class="id-facts" data-facts="${idea.id}"><summary>${T.facts.summary}</summary><div class="id-facts-body"></div></details></div><div class="id-poster" data-scrub-zone>${poster({ video: { title: idea.title, short: shortTitle(idea.title), style: POSTER_LOOK[idea.kind] }, size: 'lg' })}</div><div class="id-act"><button class="btn btn-primary" type="button" data-action="start" aria-keyshortcuts="Enter">${icon('pen')}${T.buttons.start}<kbd class="id-key">Enter</kbd></button><button class="btn" type="button" data-action="later" aria-keyshortcuts="L">${T.buttons.later}<kbd class="id-key">L</kbd></button><button class="btn btn-quiet id-grow" type="button" data-action="drop" aria-keyshortcuts="X">${T.buttons.drop}<kbd class="id-key">X</kbd></button></div></article>`;
+  return html`<article class="id-focus" id="id-focus" aria-labelledby="id-h" data-idea="${idea.id}"><div class="id-focus-body"><div class="id-chips">${chips}</div><h2 class="id-title" id="id-h"${attr('lang', safeLang(idea.lang))}>${idea.title}</h2><p class="id-why">${idea.why}</p>${idea.takeaway ? html`<p class="id-take"><strong>${T.focus.takeaway}:</strong> ${idea.takeaway}</p>` : ''}${sourcesNote(idea)}${sourceLinks(idea)}${idea.links.length ? html`<details class="id-facts" data-facts="${idea.id}"><summary>${T.facts.summary}</summary><div class="id-facts-body"></div></details>` : ''}</div><div class="id-poster" data-scrub-zone>${poster({ video: { title: idea.title, short: shortTitle(idea.title), style: POSTER_LOOK[idea.kind] }, size: 'lg' })}</div><div class="id-act"><button class="btn btn-primary" type="button" data-action="start" aria-keyshortcuts="Enter">${icon('pen')}${T.buttons.start}<kbd class="id-key">Enter</kbd></button><button class="btn" type="button" data-action="later" aria-keyshortcuts="L">${T.buttons.later}<kbd class="id-key">L</kbd></button><button class="btn btn-quiet id-grow" type="button" data-action="drop" aria-keyshortcuts="X">${T.buttons.drop}<kbd class="id-key">X</kbd></button></div></article>`;
 }
 
 /** The queue and the open idea, or the empty state when nothing is left. `view` = queueView(q). */

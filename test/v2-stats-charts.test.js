@@ -189,3 +189,13 @@ test('stats.css paints the marks with the chart tokens and no other colour sourc
   for (const token of ['--pp-chart-mark', '--pp-chart-grid', '--pp-chart-ref', '--pp-chart-soft']) assert.ok(css.includes(`var(${token})`), token);
   assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 });
+
+test('stats.css: value labels get a halo so the dashed line never runs through a number; titles keep their case; headers do not wrap', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'v2', 'css', 'features', 'stats.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = (sel) => (css.split('}').find((r) => r.includes(sel) && !r.includes('@media')) ?? '');
+  const val = rule('.st-chart .val');
+  assert.match(val, /paint-order:\s*stroke/);
+  assert.match(val, /stroke:\s*var\(--pp-surface\)/);
+  assert.match(rule('.st-table .tbl tbody th'), /text-transform:\s*none/);
+  assert.match(rule('.st-table .tbl thead th'), /white-space:\s*nowrap/);
+});

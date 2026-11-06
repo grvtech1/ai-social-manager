@@ -176,7 +176,7 @@ test('?tab=learning (the old #/learning address) opens the Learning tab and moun
   await evalJs('document.querySelector("[role=tab][data-tab=more]").click()');
   await sleep(300);
   assert.equal(await evalJs('!!document.getElementById("legacy-more")'), true);
-  assert.equal(await evalJs('[...document.querySelectorAll(".st-legacy .view-head, .st-legacy #a-outer-tabs")].every((el) => getComputedStyle(el).display === "none")'), true);
+  assert.equal(await evalJs('document.querySelectorAll(".st-legacy .view-head, .st-legacy #a-outer-tabs, #view h1:not(:first-of-type)").length'), 0, 'removed, not hidden: one h1 on the page');
 });
 
 test('phone 390: every view is <= 2,600 px tall, no sideways overflow, tabs and switches are 44 px', { skip }, async () => {

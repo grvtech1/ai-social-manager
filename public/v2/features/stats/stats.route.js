@@ -14,7 +14,7 @@ import { fmt } from '../../ui/button.js';
 import { STRINGS as S } from '../../strings/en.js';
 import { loadStats } from './stats.api.js';
 import { resolveTab } from './stats.model.js';
-import { headerHtml, weekHtml, videosHtml, viewHtml, drawCharts, watchCharts, loadFailedHtml, VIEW_MODES } from './stats.view.js';
+import { headerHtml, weekHtml, videosHtml, viewHtml, drawCharts, watchCharts, dropDuplicateHeading, loadFailedHtml, VIEW_MODES } from './stats.view.js';
 
 const T = S.stats;
 const LEGACY = Object.freeze({ learning: () => import('../../../js/views/learning.js'), more: () => import('../../../js/views/analytics.js') });
@@ -52,7 +52,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       host.className = 'st-legacy';
       box.replaceChildren(host);
       await mod.render(host, [], { tab: 'numbers' });
-      if (id === 'more') for (const dup of host.querySelectorAll('.view-head, #a-outer-tabs')) dup.setAttribute('hidden', ''); // the page already has its title and its tabs
+      if (id === 'more') dropDuplicateHeading(host); // the page already has its title and its tabs
     } catch (err) {
       if (!alive) return;
       const what = fmt(T.more.failed, { why: err.message });

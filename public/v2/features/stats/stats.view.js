@@ -93,6 +93,11 @@ export function watchCharts({ host, win, redraw }) {
   return { stop: () => win.removeEventListener?.('resize', redraw) };
 }
 
+/** The v1 Check-ins page brings its own title and tabs: remove them (not just hide), so the page keeps one h1 and one set of tabs. */
+export function dropDuplicateHeading(host) {
+  for (const dup of host.querySelectorAll('.view-head, #a-outer-tabs')) dup.remove();
+}
+
 export function loadFailedHtml(what) {
   return html`${headerHtml(null)}<div class="st-stack">${error({ what, retryAction: 'retry' })}</div>`;
 }

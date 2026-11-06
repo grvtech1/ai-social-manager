@@ -28,7 +28,7 @@
 [data-kind="v2"] .st-chart svg { display: block; max-width: 100%; height: auto; }
 [data-kind="v2"] .st-chart text { fill: var(--pp-text); font-size: .75rem; line-height: 1rem; }
 [data-kind="v2"] .st-chart .ax { fill: var(--pp-text-muted); }
-[data-kind="v2"] .st-chart .val { font-weight: 700; }
+[data-kind="v2"] .st-chart .val { font-weight: 700; paint-order: stroke; stroke: var(--pp-surface); stroke-width: 4px; stroke-linejoin: round; } /* a halo in the card colour: the dashed line never runs through a number */
 [data-kind="v2"] .st-chart .st-grid { stroke: var(--pp-chart-grid); stroke-width: 1; }
 [data-kind="v2"] .st-chart .st-bar { fill: var(--pp-chart-mark); }
 [data-kind="v2"] .st-chart .st-bar.st-miss { fill: none; stroke: var(--pp-text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
@@ -41,8 +41,8 @@
 [data-kind="v2"] .st-table .tblwrap { overflow-x: auto; min-width: 0; }
 [data-kind="v2"] .st-table .tbl { width: 100%; border-collapse: collapse; font-size: .9375rem; }
 [data-kind="v2"] .st-table .tbl th, [data-kind="v2"] .st-table .tbl td { padding: var(--pp-space-2-5) var(--pp-space-3); border-bottom: var(--pp-stroke-quiet) solid var(--pp-border); text-align: left; vertical-align: top; }
-[data-kind="v2"] .st-table .tbl thead th { color: var(--pp-text-muted); font-size: .875rem; font-weight: 700; }
-[data-kind="v2"] .st-table .tbl tbody th { font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .st-table .tbl thead th { color: var(--pp-text-muted); font-size: .875rem; font-weight: 700; white-space: nowrap; }
+[data-kind="v2"] .st-table .tbl tbody th { font-weight: 700; overflow-wrap: anywhere; text-transform: none; letter-spacing: normal; } /* the title is the creator's own text: its own case */
 [data-kind="v2"] .st-table .tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
 [data-kind="v2"] .st-table .tbl .st-miss { color: var(--pp-text-muted); font-style: italic; }
 

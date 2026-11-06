@@ -433,3 +433,21 @@ test('a capped list says "N or more" in the summary and the counts', () => {
   assert.match(capped, /0 done, 5 or more left/);
   assert.equal(queueView(createQueue(ideas(2), { capped: true })).capped, true);
 });
+
+// ---------- fix round: real-data preview ----------
+test('the poster title is cut at a word and ends with an ellipsis, never in the middle of a word', () => {
+  const idea = toIdea(topic({ title: 'Google expands AI Search ads globally as core ad growth slows' }), NOW);
+  const out = String(V.pageHtml(viewOf([idea]), 0));
+  assert.match(out, /class="ps-title">Google expands AI Search ads…</);
+  assert.doesNotMatch(out, /globa[^l]|globa</);
+  const short = String(V.pageHtml(viewOf([toIdea(topic({ title: 'Short title: with a colon' }), NOW)]), 0));
+  assert.match(short, /class="ps-title">Short title</, 'a title with a colon keeps the part before it');
+});
+
+test('the fact check is offered only when there is a source to check; with none, the page already says so in one line', () => {
+  const withLinks = String(V.pageHtml(viewOf([toIdea(topic(), NOW)]), 0));
+  assert.match(withLinks, /<details class="id-facts"/);
+  const none = String(V.pageHtml(viewOf([toIdea(topic({ evidence: [] }), NOW)]), 0));
+  assert.doesNotMatch(none, /id-facts|Check the facts/);
+  assert.match(none, /No source yet\./);
+});

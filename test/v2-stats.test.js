@@ -278,3 +278,11 @@ test('without ResizeObserver the window resize event is used, and removed on sto
   watch.stop();
   assert.equal(listeners.size, 0);
 });
+
+test('the old Check-ins page keeps no second heading and no second set of tabs (removed, not hidden)', async () => {
+  const { dropDuplicateHeading } = await import('../public/v2/features/stats/stats.view.js');
+  const removed = [];
+  const host = { querySelectorAll: (sel) => { assert.match(sel, /\.view-head/); assert.match(sel, /#a-outer-tabs/); return [{ remove: () => removed.push('a') }, { remove: () => removed.push('b') }]; } };
+  dropDuplicateHeading(host);
+  assert.deepEqual(removed, ['a', 'b']);
+});
