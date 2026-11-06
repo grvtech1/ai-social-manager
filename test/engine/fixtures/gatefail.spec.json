@@ -1,0 +1,13 @@
+{
+  "version": 1, "title": "gate-fail fixture (one 30-frame window of the demo scene: far too little motion for the measured gate)", "fps": 30, "duration": 1, "size": [1080, 1920],
+  "timeline": "timeline.json", "sources": "sources.md",
+  "mouth": { "schedule": "mouth.json" },
+  "scenes": { "card": "scenes/card.js" },
+  "chapters": [ {"id":"one","a":0,"b":1,"label":"// 01 - one"} ],
+  "counter": [ {"t":0,"text":"DEMO 1"} ],
+  "motion": { "drift": 1, "parallax": 1, "float": 1, "glint": 1, "bloom": 1, "grain": 1 },
+  "transition": { "type": "cut", "dur": 0 },
+  "beats": [
+    {"id":"b1","a":0,"b":1,"theme":"paper","scene":"card","headline":{"words":[{"w":"alpha","t":0.2},{"w":"beta","t":0.5,"key":true}]},"pose":"point_viewer","events":[0.5]}
+  ]
+}

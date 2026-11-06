@@ -1,0 +1,1 @@
+{ "name": "reel-engine-runner", "private": true, "type": "module", "description": "Reusable reel engine (kit v3 runner): spec -> scheduler -> pipe-render -> gates" }
