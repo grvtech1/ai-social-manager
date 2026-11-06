@@ -214,8 +214,61 @@ test('tickNow() asks at once and restarts the wait; it is ignored while a reques
   assert.equal(h.fetches, 3);
 });
 
+// ---------- the real defaults: the page's visibility, the three job lists, one shared poller ----------
+const { fetchActiveJobs, getJobs } = await import('../public/v2/core/jobs.js');
+
+test('fetchActiveJobs asks for running, queued and paused jobs and merges them by id', async () => {
+  const asked = [];
+  const rows = { running: [{ id: 'a' }, { id: 'b' }], queued: [{ id: 'c' }], paused: [{ id: 'b' }] };
+  const jobs = await fetchActiveJobs(async (method, path) => { asked.push(`${method} ${path}`); return rows[path.split('=')[1]]; });
+  assert.deepEqual(asked.sort(), ['GET /api/jobs?status=paused', 'GET /api/jobs?status=queued', 'GET /api/jobs?status=running']);
+  assert.deepEqual(jobs.map((j) => j.id).sort(), ['a', 'b', 'c']);
+});
+
+test('getJobs() is one shared poller; by default it reads the page visibility and waits while the tab is hidden', async () => {
+  assert.equal(getJobs(), getJobs());
+  const listeners = new Set();
+  const page = { visibilityState: 'hidden', addEventListener: (t, f) => listeners.add(f), removeEventListener: (t, f) => listeners.delete(f) };
+  const before = globalThis.document;
+  globalThis.document = page;
+  try {
+    const timers = fakeTimers();
+    let fetches = 0;
+    const poller = createJobsPoller({ fetchJobs: async () => { fetches += 1; return []; }, lookup: async () => ({}), timers });
+    const off = poller.subscribe(() => {});
+    await flush();
+    assert.equal(fetches, 0, 'hidden: no request');
+    assert.equal(listeners.size, 1, 'it listens for the tab coming back');
+    page.visibilityState = 'visible';
+    for (const fn of listeners) fn();
+    await flush();
+    assert.equal(fetches, 1);
+    off();
+    assert.equal(listeners.size, 0);
+  } finally {
+    globalThis.document = before;
+  }
+});
+
 // ---------- <pp-job-status> (public/v2/ui/pp-job-status.js): one line of words per job or per upload ----------
-const { jobText, uploadLines, bindJobStatus } = await import('../public/v2/ui/pp-job-status.js');
+const { jobText, uploadLines, bindJobStatus, definePpJobStatus } = await import('../public/v2/ui/pp-job-status.js');
+
+test('definePpJobStatus registers the element once, and does nothing without a custom element registry', () => {
+  assert.equal(definePpJobStatus(null), false);
+  const defined = [];
+  const registry = { get: (name) => defined.find((d) => d[0] === name)?.[1], define: (name, ctor) => defined.push([name, ctor]) };
+  const had = globalThis.HTMLElement;
+  globalThis.HTMLElement = class {};
+  try {
+    assert.equal(definePpJobStatus(registry), true);
+    assert.equal(definePpJobStatus(registry), false, 'already defined');
+    assert.deepEqual(defined.map((d) => d[0]), ['pp-job-status']);
+    assert.equal(typeof defined[0][1].prototype.connectedCallback, 'function');
+    assert.equal(typeof defined[0][1].prototype.disconnectedCallback, 'function');
+  } finally {
+    globalThis.HTMLElement = had;
+  }
+});
 const { createDocument } = await import('./v2-fake-dom.mjs');
 
 test('jobText: plain words for a waiting, running, paused, finished or failed job', () => {

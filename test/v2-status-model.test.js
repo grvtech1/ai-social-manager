@@ -278,6 +278,14 @@ test('problems: every other alert becomes a row with a link; sign-in alerts offe
   assert.equal(new Set(rows.map((r) => r.id)).size, rows.length, 'ids are unique');
 });
 
+test('news alerts (action research, the Ideas lane) are not problems and are not counted; newsAlerts() lists them', () => {
+  const o = ov({ alerts: [ALERT('Big story not found in Ideas: "Chips ban".', 'warn', 'research'), ALERT('Disk is nearly full.')] });
+  assert.deepEqual(M.problems(o).map((r) => r.id), ['alert-1']);
+  assert.deepEqual(M.newsAlerts(o).map((a) => a.text), ['Big story not found in Ideas: "Chips ban".']);
+  assert.equal(M.snapshot({ videos: [], overview: o }).problemCount, 1);
+  assert.deepEqual(M.newsAlerts(null), []);
+});
+
 test('problems: held posts are replaced by the uploads row when the posts are known', () => {
   const videos = M.buildVideos({ items: [item('approved', { id: 'h' })], posts: [post('youtube', 'held_for_review', { content_id: 'h' })] });
   const rows = M.problems(ov({ alerts: [ALERT('Posts held for your review: 1.', 'warn', 'publishing')] }), { videos });

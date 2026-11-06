@@ -182,6 +182,15 @@ test('abort on route change: { signal: null } opts a query out', async () => {
   assert.equal(g.signals[0].aborted, false);
 });
 
+test('abort: a reason that is not an AbortError still rejects as an AbortError', async () => {
+  const { query } = client();
+  const g = gate();
+  const c = new AbortController();
+  const p = query('k', g.fetcher, { signal: c.signal });
+  c.abort('he left the page');
+  await assert.rejects(p, isAbort);
+});
+
 // ---------- store ----------
 test('store: get, set, patch, subscribe; the state is frozen and set replaces it', () => {
   const s = createStore({ a: 1, list: [1] });
@@ -230,6 +239,12 @@ function appData(over = {}) {
   win.addEventListener('app:counts', (e) => events.push(e.detail));
   return { data, win, clock, calls, subs, events, q, over };
 }
+
+test('getAppData() is one shared instance and starts nothing by itself', async () => {
+  const { getAppData } = await import('../public/v2/core/store.js');
+  assert.equal(getAppData(), getAppData());
+  assert.equal(getAppData().store.get().status, 'idle');
+});
 
 test('app data: load() builds one snapshot, stores it and sends app:counts once', async () => {
   const { data, events } = appData();

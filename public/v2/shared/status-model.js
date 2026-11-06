@@ -161,6 +161,12 @@ export function needsYou(videos) {
 // ---------- problems ----------
 export const isStopped = (overview) => (overview?.alerts ?? []).some((a) => STOP_ALERT.test(a.text));
 
+// "Big story" alerts point at Ideas ('research'): news, not a problem (same split as splitAlerts in public/js/views/overview.js, R4-W1 Q2b).
+const NEWS_ACTION = 'research';
+const isNews = (alert) => alert.action === NEWS_ACTION;
+/** The overview alerts that are news for the Ideas lane. They never count as problems. */
+export const newsAlerts = (overview) => Object.freeze((overview?.alerts ?? []).filter(isNews));
+
 function splitSentence(text) {
   const m = /^(.+?)[.!?]\s+(.+)$/s.exec(String(text ?? '').trim());
   return m ? { short: m[1], detail: m[2] } : { short: String(text ?? '').trim().replace(/[.!?]$/, ''), detail: '' };
@@ -200,7 +206,7 @@ export function problems(overview, { videos = null, workerPaused } = {}) {
   }
   const pausedAlert = alerts.some((a) => PAUSED_ALERT.test(a.text));
   if (pausedAlert || workerPaused === true || overview?.worker?.running === false) { claim(PAUSED_ALERT); rows.push({ id: 'worker-paused', severity: 'warning', icon: 'pause', short: 'Background work is paused', detail: 'No scripts, voices or renders are being made.', button: { label: 'Resume', action: 'resume' } }); }
-  alerts.forEach((a, i) => { if (!taken.has(i)) rows.push(alertRow(a, i)); });
+  alerts.forEach((a, i) => { if (!taken.has(i) && !isNews(a)) rows.push(alertRow(a, i)); });
   const rank = (r) => (r.severity === 'danger' ? 0 : 1);
   return Object.freeze(rows.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => Object.freeze(x.r)));
 }
