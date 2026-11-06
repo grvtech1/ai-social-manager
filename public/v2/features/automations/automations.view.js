@@ -19,8 +19,16 @@ function chip(result) {
   return meta ? html`<span class="tag ${meta[0]}" data-stage="${meta[2]}">${icon(meta[1])}${meta[3]}</span>` : '';
 }
 
-function controlCell(r) {
-  if (r.control.kind === 'switch') return html`${switchControl({ id: `au-sw-${r.id}`, labelledBy: `au-n-${r.id}`, on: r.control.on })}`;
+// On the phone address the server refuses every change to a setting (PUT /api/settings is laptop only) and every resume (POST /api/ops/pause with paused:false).
+// So a switch that writes a setting is unavailable in both directions there, and the publishing switch (a pause) only when it would turn publishing back on.
+const switchLocked = (r, laptop) => !laptop && (r.control.source === 'setting' || (r.control.source === 'pause' && !r.control.on));
+
+function controlCell(r, laptop) {
+  if (r.control.kind === 'switch') {
+    const locked = switchLocked(r, laptop);
+    const whyId = `au-sw-why-${r.id}`;
+    return html`${switchControl({ id: `au-sw-${r.id}`, labelledBy: `au-n-${r.id}`, on: r.control.on, disabled: locked, describedBy: locked ? whyId : null })}${locked ? html`<span class="au-why" id="${whyId}">${T.onlyLaptop}</span>` : ''}`;
+  }
   return html`<span class="au-always">${T.control.always}</span><span class="u-sr-only">. ${T.control.alwaysWhy}</span>`;
 }
 
@@ -36,19 +44,19 @@ function nextCell(r) {
   return r.next.kind === 'waits' ? html`<span class="au-waits">${r.next.text}</span>` : html`${r.next.text}`;
 }
 
-function rowHtml(r) {
-  return html`<tr class="au-row" data-routine="${r.id}"><th scope="row" tabindex="-1" id="au-th-${r.id}"><span class="au-name" id="au-n-${r.id}">${r.name}</span><span class="au-what">${r.what}</span></th><td data-l="${T.columns.when}">${r.when}</td><td data-l="${T.columns.last}">${chip(r.last.result)}<span class="au-last">${r.last.text}</span></td><td data-l="${T.columns.next}">${nextCell(r)}</td><td data-l="${T.columns.on}">${controlCell(r)}</td><td class="au-act">${runCell(r)}</td></tr>`;
+function rowHtml(r, laptop) {
+  return html`<tr class="au-row" data-routine="${r.id}"><th scope="row" tabindex="-1" id="au-th-${r.id}"><span class="au-name" id="au-n-${r.id}">${r.name}</span><span class="au-what">${r.what}</span></th><td data-l="${T.columns.when}">${r.when}</td><td data-l="${T.columns.last}">${chip(r.last.result)}<span class="au-last">${r.last.text}</span></td><td data-l="${T.columns.next}">${nextCell(r)}</td><td data-l="${T.columns.on}">${controlCell(r, laptop)}</td><td class="au-act">${runCell(r)}</td></tr>`;
 }
 
-function tableHtml(group, byId) {
+function tableHtml(group, byId, laptop) {
   const C = T.columns;
   const name = T.groups[group.id];
-  return html`<div class="au-wrap"><table class="au-table"><caption class="u-sr-only">${T.caption}: ${name}</caption><thead><tr><th scope="col">${C.routine}</th><th scope="col">${C.when}</th><th scope="col">${C.last}</th><th scope="col">${C.next}</th><th scope="col">${C.on}</th><th scope="col"><span class="u-sr-only">${C.action}</span></th></tr></thead><tbody>${group.ids.map((id) => rowHtml(byId.get(id)))}</tbody></table></div>`;
+  return html`<div class="au-wrap"><table class="au-table"><caption class="u-sr-only">${T.caption}: ${name}</caption><thead><tr><th scope="col">${C.routine}</th><th scope="col">${C.when}</th><th scope="col">${C.last}</th><th scope="col">${C.next}</th><th scope="col">${C.on}</th><th scope="col"><span class="u-sr-only">${C.action}</span></th></tr></thead><tbody>${group.ids.map((id) => rowHtml(byId.get(id), laptop))}</tbody></table></div>`;
 }
 
 /** One fold: its name and what needs a look stay on the summary line, so a folded failure is still seen. `open`: a PC opens all, a phone the ones with a failure. */
-function groupHtml(group, byId, open) {
-  return html`<details class="au-group" id="au-g-${group.id}" data-group="${group.id}"${attr('open', open ? true : null)}><summary class="au-gsum"><span class="au-gline"><span class="au-gname">${T.groups[group.id]}</span><span class="au-gcount">${groupText(group.summary)}</span></span></summary>${tableHtml(group, byId)}</details>`;
+function groupHtml(group, byId, open, laptop) {
+  return html`<details class="au-group" id="au-g-${group.id}" data-group="${group.id}"${attr('open', open ? true : null)}><summary class="au-gsum"><span class="au-gline"><span class="au-gname">${T.groups[group.id]}</span><span class="au-gcount">${groupText(group.summary)}</span></span></summary>${tableHtml(group, byId, laptop)}</details>`;
 }
 
 // A phone may stop publishing and pause a part, but Release, Resume and switching a paused part on again are laptop actions (the server refuses them):
@@ -83,7 +91,7 @@ function barHtml(model, laptop) {
 /** The whole page. model = buildAutomations(); openGroups = the ids of the folds to open (null: all); laptop false = the phone address (Release, Resume and a paused switch unavailable). */
 export function automationsHtml(model, { jobsFailed = false, openGroups = null, laptop = true } = {}) {
   const byId = new Map(model.routines.map((r) => [r.id, r]));
-  const groups = model.groups.map((g) => groupHtml(g, byId, openGroups === null || openGroups.includes(g.id)));
+  const groups = model.groups.map((g) => groupHtml(g, byId, openGroups === null || openGroups.includes(g.id), laptop));
   return html`${headerHtml(model)}${barHtml(model, laptop)}${bannerHtml(model, laptop)}<p class="au-error" id="au-error" hidden></p>${jobsFailed ? html`<p class="au-note">${T.last.unavailable}</p>` : ''}<div id="au-body">${groups}${pausesHtml(model, laptop)}</div><p class="au-foot">${T.foot} <a href="#/settings/system">${T.footLink}</a></p>`;
 }
 

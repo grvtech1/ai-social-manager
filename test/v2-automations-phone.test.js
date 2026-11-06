@@ -87,3 +87,47 @@ test('route on the laptop: Release and Resume work as before', async () => {
   await h.click({ action: 'resume-worker' });
   assert.deepEqual(h.log.api, ['POST /api/ops/emergency-stop {"on":false}', 'POST /api/ops/pause {"component":"worker","paused":false}']);
 });
+
+// ---------- the routine switches on a phone (review M3) ----------
+// The server refuses every change to the settings from a phone (PUT /api/settings is laptop only, src/web/phone.js PHONE_BLOCKED) and it refuses a resume
+// (POST /api/ops/pause with paused:false). So on the phone address the five routine switches that write a setting are unavailable in BOTH directions,
+// and the publishing switch is unavailable only when turning it ON (a pause is allowed from a phone). Each says "Only on the laptop".
+const SETTING_ROUTINES = ['scripts', 'imageposts', 'comments', 'dm', 'bundle'];
+const switchTag = (html, id) => new RegExp(`<button[^>]*id="au-sw-${id}"[^>]*>`).exec(html)?.[0] ?? '';
+
+test('phone: a routine switch that writes a setting is unavailable (on or off) with its reason; the others are not touched', async () => {
+  const phone = await open({ ops: OPS(), hostname: PHONE_HOST });
+  for (const id of SETTING_ROUTINES) {
+    const tag = switchTag(phone.page.html, id);
+    assert.match(tag, /aria-disabled="true"/, `${id} is unavailable on the phone`);
+    assert.match(tag, /aria-describedby="au-sw-why-/, `${id} names why`);
+    assert.ok(phone.page.html.includes(`id="au-sw-why-${id}"`), `${id}: the reason is text on the page`);
+  }
+  assert.ok((phone.page.html.match(/id="au-sw-why-/g) ?? []).length >= SETTING_ROUTINES.length);
+  const laptop = await open({ ops: OPS(), hostname: '127.0.0.1' });
+  for (const id of SETTING_ROUTINES) assert.doesNotMatch(switchTag(laptop.page.html, id), /aria-disabled/, `${id} works on the laptop`);
+  assert.equal(laptop.page.html.includes('au-sw-why-'), false);
+});
+
+test('phone: the publishing switch can be turned OFF (a pause is allowed) but not ON again (a resume is the laptop\'s)', async () => {
+  const running = await open({ ops: OPS(), hostname: PHONE_HOST });
+  assert.doesNotMatch(switchTag(running.page.html, 'publish'), /aria-disabled/, 'running: it can be paused from the phone');
+  const paused = await open({ ops: OPS({ publishing: true }), hostname: PHONE_HOST });
+  assert.match(switchTag(paused.page.html, 'publish'), /aria-disabled="true"/, 'paused: turning it on is a resume');
+  assert.ok(paused.page.html.includes('id="au-sw-why-publish"'));
+  const laptop = await open({ ops: OPS({ publishing: true }), hostname: 'localhost' });
+  assert.doesNotMatch(switchTag(laptop.page.html, 'publish'), /aria-disabled/, 'the laptop can always resume');
+});
+
+test('route on a phone: pressing an unavailable routine switch sends nothing and the switch does not flip; the allowed pause still goes', async () => {
+  const h = await open({ ops: OPS({ publishing: true }), hostname: PHONE_HOST });
+  const locked = await h.click({ switchId: 'au-sw-publish', checked: false, disabled: true });
+  const setting = await h.click({ switchId: 'au-sw-scripts', checked: true, disabled: true });
+  assert.deepEqual(h.log.api, [], 'nothing reached the server');
+  assert.equal(locked.state['aria-checked'], 'false');
+  assert.equal(setting.state['aria-checked'], 'true');
+  const ok = await open({ ops: OPS(), hostname: PHONE_HOST });
+  const pause = await ok.click({ switchId: 'au-sw-publish', checked: true });
+  assert.deepEqual(ok.log.api, ['POST /api/ops/pause {"component":"publishing","paused":true}'], 'a pause from the phone is sent');
+  assert.equal(pause.state['aria-checked'], 'false');
+});
