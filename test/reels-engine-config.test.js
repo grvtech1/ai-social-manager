@@ -1,0 +1,211 @@
+// R3-PORT-2: the app side of the reel engine's configuration (src/reels/engine-config.js).
+// Proves: the engineReels settings block is OFF by default and bounded; one precedence rule
+// (override > environment > settings or local-tools.json > derived default) with plain-English errors;
+// machine paths are checked; the child process gets an allow-listed environment and no secrets.
+import './env.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { defaultSettings, settingsSchema, validateSettings } from '../src/core/settings.js';
+import { localTools, LOCAL_ONLY_SETTINGS } from '../src/core/local-tools.js';
+import { paths } from '../src/config.js';
+import { ENGINE_REELS_DEFAULTS, ENGINE_ENV_NUMBERS, engineReelsSchema, resolveEngineConfig, buildEngineEnv } from '../src/reels/engine-config.js';
+
+const win = { skip: process.platform !== 'win32' ? 'Windows path rules' : false };
+const noDir = () => false;
+const asDir = (...dirs) => (p) => dirs.includes(p);
+
+// ---- the settings block ----
+
+test('the engineReels block defaults to OFF with the documented numbers', () => {
+  assert.deepEqual({ ...ENGINE_REELS_DEFAULTS }, { enabled: false, minFreeDiskMB: 600, minFreeMemoryMB: 3000, cacheMaxMB: 400, lockWaitMinutes: 5 });
+  assert.ok(Object.isFrozen(ENGINE_REELS_DEFAULTS));
+  assert.deepEqual(defaultSettings().engineReels, { ...ENGINE_REELS_DEFAULTS }, 'config/default-settings.json carries the same block');
+  assert.deepEqual(validateSettings(defaultSettings()).engineReels, { ...ENGINE_REELS_DEFAULTS });
+});
+
+test('settings stored before the block existed validate and get the defaults, as a new object each time', () => {
+  const { engineReels, ...rest } = defaultSettings();
+  assert.ok(engineReels);
+  const a = settingsSchema.parse(rest);
+  assert.deepEqual(a.engineReels, { ...ENGINE_REELS_DEFAULTS });
+  a.engineReels.enabled = true; // a caller changing its copy must not change the defaults or the next parse
+  assert.equal(ENGINE_REELS_DEFAULTS.enabled, false);
+  assert.equal(settingsSchema.parse(rest).engineReels.enabled, false);
+});
+
+test('the block rejects out-of-range, fractional and wrongly typed values and accepts the edges', () => {
+  const ok = { ...ENGINE_REELS_DEFAULTS };
+  const bad = [['minFreeDiskMB', 599], ['minFreeDiskMB', 100001], ['minFreeDiskMB', 600.5], ['minFreeDiskMB', '600'], ['minFreeDiskMB', Number.NaN],
+    ['minFreeMemoryMB', 999], ['minFreeMemoryMB', 64001], ['cacheMaxMB', 49], ['cacheMaxMB', 100001], ['lockWaitMinutes', -1], ['lockWaitMinutes', 41], ['enabled', 'yes'], ['enabled', 1]];
+  for (const [key, value] of bad) assert.equal(engineReelsSchema.safeParse({ ...ok, [key]: value }).success, false, `${key}=${String(value)} must be refused`);
+  for (const [key, value] of [['minFreeDiskMB', 600], ['minFreeDiskMB', 100000], ['minFreeMemoryMB', 1000], ['cacheMaxMB', 50], ['lockWaitMinutes', 0], ['lockWaitMinutes', 40], ['enabled', true]]) {
+    assert.equal(engineReelsSchema.safeParse({ ...ok, [key]: value }).success, true, `${key}=${String(value)} must be accepted`);
+  }
+});
+
+// ---- precedence for the numbers ----
+
+test('the numbers follow override > environment > settings > default', () => {
+  const field = { minFreeDiskMB: [700, '800', 900], minFreeMemoryMB: [3500, '4000', 4500], cacheMaxMB: [500, '600', 700], lockWaitMinutes: [7, '8', 9] };
+  for (const [name, [fromSettings, fromEnv, fromOverride]] of Object.entries(field)) {
+    const envName = ENGINE_ENV_NUMBERS[name];
+    assert.match(envName, /^ASM_ENGINE_[A-Z_]+$/);
+    const settings = { ...ENGINE_REELS_DEFAULTS, [name]: fromSettings };
+    assert.equal(resolveEngineConfig({ settings: undefined, tools: {}, env: {}, isDir: noDir })[name], ENGINE_REELS_DEFAULTS[name], `${name}: no settings = default`);
+    const s = resolveEngineConfig({ settings, tools: {}, env: {}, isDir: noDir });
+    assert.equal(s[name], fromSettings);
+    assert.equal(s.sources[name], 'settings');
+    const e = resolveEngineConfig({ settings, tools: {}, env: { [envName]: fromEnv }, isDir: noDir });
+    assert.equal(e[name], Number(fromEnv));
+    assert.equal(e.sources[name], 'environment');
+    const o = resolveEngineConfig({ settings, tools: {}, env: { [envName]: fromEnv }, overrides: { [name]: fromOverride }, isDir: noDir });
+    assert.equal(o[name], fromOverride);
+    assert.equal(o.sources[name], 'override');
+  }
+});
+
+test('an empty environment variable counts as not set; the result is frozen and the inputs are not changed', () => {
+  const settings = Object.freeze({ ...ENGINE_REELS_DEFAULTS, minFreeDiskMB: 750 });
+  const env = Object.freeze({ ASM_ENGINE_MIN_FREE_DISK_MB: '' });
+  const overrides = Object.freeze({});
+  const cfg = resolveEngineConfig({ settings, tools: Object.freeze({}), env, overrides, isDir: noDir });
+  assert.equal(cfg.minFreeDiskMB, 750);
+  assert.ok(Object.isFrozen(cfg) && Object.isFrozen(cfg.sources));
+  assert.equal(cfg.enabled, false, 'enabled comes from the settings only');
+});
+
+test('a bad number is refused with a plain message that names where it came from', () => {
+  const base = { settings: { ...ENGINE_REELS_DEFAULTS }, tools: {}, isDir: noDir };
+  for (const text of ['abc', '599', '12.5', '-700', '1e3', '0x2bc', '700 MB', '100001']) {
+    assert.throws(() => resolveEngineConfig({ ...base, env: { ASM_ENGINE_MIN_FREE_DISK_MB: text } }),
+      (err) => err.code === 'engine_config_invalid' && /ASM_ENGINE_MIN_FREE_DISK_MB/.test(err.message) && /600/.test(err.message), `env ${text}`);
+  }
+  assert.throws(() => resolveEngineConfig({ ...base, env: {}, overrides: { cacheMaxMB: 49 } }),
+    (err) => err.code === 'engine_config_invalid' && /cache/i.test(err.message) && /50/.test(err.message));
+  assert.throws(() => resolveEngineConfig({ ...base, settings: { ...ENGINE_REELS_DEFAULTS, lockWaitMinutes: 99 }, env: {} }),
+    (err) => err.code === 'engine_config_invalid' && /lock/i.test(err.message));
+  assert.throws(() => resolveEngineConfig({ ...base, settings: { ...ENGINE_REELS_DEFAULTS, enabled: 'yes' }, env: {} }), (err) => err.code === 'engine_config_invalid');
+});
+
+// ---- machine paths ----
+
+test('the scratch folder: local-tools.json when it exists, else data/tmp/reel-engine; environment and override win', win, () => {
+  const derived = path.join(paths.tmp, 'reel-engine');
+  const none = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir });
+  assert.equal(none.scratchDir, derived);
+  assert.equal(none.sources.scratchDir, 'default');
+  const tools = { reelEngineScratchDir: 'D:\\reel-scratch' };
+  assert.equal(resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: {}, isDir: noDir }).scratchDir, derived, 'a named folder that is not there is not used');
+  const named = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: {}, isDir: asDir('D:\\reel-scratch') });
+  assert.equal(named.scratchDir, 'D:\\reel-scratch');
+  assert.equal(named.sources.scratchDir, 'local-tools');
+  const env = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: { REEL_SCRATCH: 'E:\\other' }, isDir: asDir('D:\\reel-scratch') });
+  assert.equal(env.scratchDir, 'E:\\other');
+  assert.equal(env.sources.scratchDir, 'environment');
+  const over = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: { REEL_SCRATCH: 'E:\\other' }, overrides: { scratchDir: 'F:\\x' }, isDir: noDir });
+  assert.equal(over.scratchDir, 'F:\\x');
+  assert.equal(over.sources.scratchDir, 'override');
+});
+
+test('Chrome and puppeteer: local-tools.json, then the environment, then the override; empty = the engine finds them', win, () => {
+  const tools = { reelChromeExe: 'C:\\chrome\\chrome-headless-shell.exe', reelPuppeteerDir: 'C:\\npx\\node_modules' };
+  const a = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir });
+  assert.equal(a.chromeExe, '');
+  assert.equal(a.puppeteerDir, '');
+  const b = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: {}, isDir: noDir });
+  assert.equal(b.chromeExe, tools.reelChromeExe);
+  assert.equal(b.puppeteerDir, tools.reelPuppeteerDir);
+  const c = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: { REEL_CHROME: 'D:\\c.exe', REEL_PUPPETEER: 'D:\\p' }, isDir: noDir });
+  assert.equal(c.chromeExe, 'D:\\c.exe');
+  assert.equal(c.puppeteerDir, 'D:\\p');
+  const d = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: { REEL_CHROME: 'D:\\c.exe' }, overrides: { chromeExe: 'E:\\o.exe', puppeteerDir: 'E:\\o' }, isDir: noDir });
+  assert.equal(d.chromeExe, 'E:\\o.exe');
+  assert.equal(d.puppeteerDir, 'E:\\o');
+});
+
+test('a machine path must be a plain absolute path: relative, UNC, device, NUL, ".." and over-long ones are refused', win, () => {
+  const refused = ['tmp\\x', '.\\x', 'C:foo', '\\x', '/x', '\\\\server\\share\\x', '//server/share/x', '\\\\?\\C:\\x', '\\\\.\\C:\\x', 'C:\\a\\..\\b', 'C:\\a\\x\0y', 'C:\\a\\x\ny', `C:\\${'a'.repeat(500)}`];
+  for (const value of refused) {
+    for (const where of ['tools', 'env', 'override']) {
+      const input = { settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, overrides: {}, isDir: noDir };
+      if (where === 'tools') input.tools = { reelEngineScratchDir: value };
+      if (where === 'env') input.env = { REEL_SCRATCH: value };
+      if (where === 'override') input.overrides = { scratchDir: value };
+      assert.throws(() => resolveEngineConfig(input), (err) => err.code === 'engine_config_invalid' && /scratch/i.test(err.message), `${where}: ${JSON.stringify(value).slice(0, 40)}`);
+    }
+  }
+  assert.throws(() => resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: { reelChromeExe: '\\\\server\\share\\chrome.exe' }, env: {}, isDir: noDir }), (err) => err.code === 'engine_config_invalid' && /chrome/i.test(err.message));
+  assert.throws(() => resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: { reelPuppeteerDir: 'node_modules' }, env: {}, isDir: noDir }), (err) => err.code === 'engine_config_invalid' && /puppeteer/i.test(err.message));
+});
+
+// ---- the child process environment ----
+
+const SECRETS = {
+  OPENAI_API_KEY: 'sk-test-1', GEMINI_API_KEY: 'g-test', ANTHROPIC_API_KEY: 'a-test', GITHUB_TOKEN: 'ghp_x', GH_TOKEN: 'ghp_y',
+  AWS_SECRET_ACCESS_KEY: 'aws', META_APP_SECRET: 'meta', ASM_DASHBOARD_PASSWORD: 'pw', KAGGLE_KEY: 'kg', ELEVENLABS_API_KEY: 'el',
+  NODE_OPTIONS: '--require C:\\evil.js', NODE_PATH: 'C:\\evil', ASM_DATA_DIR: 'C:\\data', ASM_PORT: '8787', HTTPS_PROXY: 'http://proxy',
+};
+
+test('the child environment is an allow-list: no secrets, no NODE_OPTIONS, a new frozen object', () => {
+  const base = { ...SECRETS, PATH: 'C:\\bin', SystemRoot: 'C:\\Windows', TEMP: 'C:\\Temp', USERPROFILE: 'C:\\Users\\x', LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local', npm_config_cache: 'C:\\npm', REEL_SHARED_DIR: 'C:\\shared' };
+  const snapshot = JSON.stringify(base);
+  const cfg = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir });
+  const env = buildEngineEnv(cfg, base);
+  assert.equal(JSON.stringify(base), snapshot, 'the base environment is not changed');
+  assert.ok(Object.isFrozen(env));
+  assert.notEqual(env, base);
+  for (const name of Object.keys(SECRETS)) assert.equal(name in env, false, `${name} must not reach the engine`);
+  assert.ok(Object.keys(env).every((k) => !/KEY|TOKEN|SECRET|PASSWORD/i.test(k)));
+  assert.equal(env.PATH, 'C:\\bin');
+  assert.equal(env.SystemRoot, 'C:\\Windows');
+  assert.equal(env.TEMP, 'C:\\Temp');
+  assert.equal(env.REEL_SHARED_DIR, 'C:\\shared', 'REEL_* of the operator pass through');
+  for (const [k, v] of Object.entries(env)) assert.equal(typeof v, 'string', k);
+});
+
+test('the engine variables come from the resolved config and beat the same names in the base environment', () => {
+  const cfg = resolveEngineConfig({ settings: { ...ENGINE_REELS_DEFAULTS, lockWaitMinutes: 5 }, tools: { reelChromeExe: process.platform === 'win32' ? 'C:\\c.exe' : '/c', reelPuppeteerDir: process.platform === 'win32' ? 'C:\\p' : '/p' }, env: {}, overrides: { scratchDir: process.platform === 'win32' ? 'D:\\s' : '/s' }, isDir: noDir });
+  const env = buildEngineEnv(cfg, { REEL_LOCK_WAIT_MIN: '40', REEL_SCRATCH: 'E:\\elsewhere', REEL_CHROME: 'E:\\other.exe' });
+  assert.equal(env.REEL_LOCK_WAIT_MIN, '5');
+  assert.equal(env.REEL_SCRATCH, cfg.scratchDir);
+  assert.equal(env.REEL_CHROME, cfg.chromeExe);
+  assert.equal(env.REEL_PUPPETEER, cfg.puppeteerDir);
+  const bare = buildEngineEnv(resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir }), { REEL_CHROME: 'E:\\other.exe' });
+  assert.equal('REEL_CHROME' in bare, false, 'no configured Chrome = no variable: the engine finds it itself (an operator value does not sneak past the config)');
+  assert.equal('REEL_PUPPETEER' in bare, false);
+});
+
+test('test-only engine variables, non-string values and NUL bytes never reach the child; names match in any case', () => {
+  const cfg = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools: {}, env: {}, isDir: noDir });
+  const env = buildEngineEnv(cfg, { Path: 'C:\\bin', systemroot: 'C:\\Windows', REEL_TEST: '1', REEL_TEST_CRASH_AT: '3', REEL_TEST_BOOT_MS: '5', REEL_GPU_VERDICT_FILE: 'C:\\v.json', TEMP: 12, TMP: 'C:\\t\0x', WINDIR: undefined, HOME: null });
+  assert.equal(env.Path, 'C:\\bin');
+  assert.equal(env.systemroot, 'C:\\Windows');
+  assert.equal(env.REEL_GPU_VERDICT_FILE, 'C:\\v.json');
+  for (const name of ['REEL_TEST', 'REEL_TEST_CRASH_AT', 'REEL_TEST_BOOT_MS', 'TEMP', 'TMP', 'WINDIR', 'HOME']) assert.equal(name in env, false, name);
+});
+
+// ---- local-tools.json keys ----
+
+test('the new local-tools.json keys are read, trimmed, and cannot be set over HTTP', () => {
+  const file = path.join(paths.data, 'local-tools.json');
+  fs.mkdirSync(paths.data, { recursive: true });
+  try {
+    fs.rmSync(file, { force: true });
+    const none = localTools();
+    assert.deepEqual([none.reelChromeExe, none.reelPuppeteerDir, none.reelEngineScratchDir], ['', '', '']);
+    fs.writeFileSync(file, JSON.stringify({ reelChromeExe: ' D:\\c\\chrome-headless-shell.exe ', reelPuppeteerDir: 'D:\\npx\\node_modules', reelEngineScratchDir: 'D:\\reel', reelOther: 'x', pythonExe: 5 }));
+    const tools = localTools();
+    assert.equal(tools.reelChromeExe, 'D:\\c\\chrome-headless-shell.exe');
+    assert.equal(tools.reelPuppeteerDir, 'D:\\npx\\node_modules');
+    assert.equal(tools.reelEngineScratchDir, 'D:\\reel');
+    assert.equal(tools.pythonExe, '', 'a non-string value is ignored');
+    assert.equal('reelOther' in tools, false);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+  const listed = LOCAL_ONLY_SETTINGS.map((k) => k.join('.'));
+  for (const name of ['engineReels.chromeExe', 'engineReels.puppeteerDir', 'engineReels.scratchDir']) assert.ok(listed.includes(name), `${name} must be refused by PUT /api/settings`);
+  assert.ok(Object.isFrozen(LOCAL_ONLY_SETTINGS));
+});
