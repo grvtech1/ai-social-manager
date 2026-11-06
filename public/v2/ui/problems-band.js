@@ -24,8 +24,8 @@ function item(row, index) {
 export function problemsBand({ rows, jobsLine } = {}) {
   if (!Array.isArray(rows) || rows.length === 0) return html``;
   const extra = rows.length - PHONE_ROWS;
-  const toggle = html`<button class="btn btn-quiet btn-sm pband-tog" type="button" data-action="pband-details" aria-expanded="false" aria-controls="pband-list">${TEXT.details}${icon('chev-r', 'chev')}</button>`;
-  const all = extra > 0 ? html`<button class="btn btn-quiet btn-sm pband-all" type="button" data-action="pband-all" aria-expanded="false" aria-controls="pband-list">${TEXT.showAll(rows.length)}</button>` : '';
+  const toggle = html`<button class="pband-tog" type="button" data-action="pband-details" aria-expanded="false" aria-controls="pband-list">${TEXT.details}${icon('chev-r', 'chev')}</button>`;
+  const all = extra > 0 ? html`<button class="pband-all" type="button" data-action="pband-all" aria-expanded="false" aria-controls="pband-list">${TEXT.showAll(rows.length)}</button>` : '';
   return html`<section class="pband${extra > 0 ? ' pband-more' : ''}" id="pband" data-open="false" data-all="false" data-total="${rows.length}" aria-labelledby="h-prob"><div class="pband-head"><h2 class="pband-h" id="h-prob">${icon('alert')}<span>${plural(rows.length)}</span><span class="pband-sub">${TEXT.fixFirst}</span></h2>${toggle}${all}</div><ul class="pband-list" id="pband-list">${rows.map(item)}</ul>${jobsLine ? html`<p class="pband-jobs small">${jobsLine}</p>` : ''}</section>`;
 }
 
