@@ -1,0 +1,61 @@
+/* R4-V2 P6-B3: the Ideas page (layer features). Tokens only: no colour, no px spacing, no look name. The header, buttons, poster, progress bar,
+   empty state and dialog are drawn by the P3 sheets; this file arranges the queue (left) and the open idea (right) and styles their parts.
+   Own class names are id-*; every rule sits under [data-kind="v2"] so no old page is touched.
+   On a PC the queue is a 22 rem column beside the open idea (keys named on the buttons); under 64 rem they stack, and on a phone the poster
+   and the key hints go (no keyboard there) so the page stays well under 2,500 px. */
+[data-kind="v2"] .id-stack { display: grid; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .id-actions { display: flex; flex-wrap: wrap; gap: var(--pp-space-3); margin-bottom: var(--pp-space-4); }
+[data-kind="v2"] .id-writing { margin: 0 0 var(--pp-space-4); color: var(--pp-text-2); }
+[data-kind="v2"] .id-writing:empty { display: none; }
+[data-kind="v2"] .id-error { margin: 0 0 var(--pp-space-4); padding: var(--pp-space-3) var(--pp-space-4); border-left: var(--pp-stroke-loud) solid var(--pp-danger); background: var(--pp-danger-bg); color: var(--pp-text); border-radius: var(--pp-radius-ctl); }
+
+[data-kind="v2"] .id-triage { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); align-items: start; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .id-queue { display: grid; gap: var(--pp-space-3); min-width: 0; }
+[data-kind="v2"] .id-prog { display: grid; gap: var(--pp-space-1-5); }
+[data-kind="v2"] .id-prog-t { display: flex; justify-content: space-between; gap: var(--pp-space-3); margin: 0; color: var(--pp-text-2); font-size: .875rem; }
+[data-kind="v2"] .id-prog .progress-label { display: none; }
+[data-kind="v2"] .id-list { display: grid; gap: var(--pp-space-1-5); min-width: 0; }
+[data-kind="v2"] .id-more { margin: 0; color: var(--pp-text-muted); font-size: .875rem; }
+
+[data-kind="v2"] .id-row { display: flex; align-items: center; gap: var(--pp-space-3); width: 100%; min-width: 0; min-height: var(--pp-target); padding: var(--pp-space-2) var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-border); border-left: var(--pp-stroke-loud) solid transparent; border-radius: var(--pp-radius-ctl); background: var(--pp-surface); color: var(--pp-text); font: inherit; text-align: left; cursor: pointer; }
+[data-kind="v2"] .id-row:hover { background: var(--pp-surface-sunken); }
+[data-kind="v2"] .id-row[aria-current="true"] { border-left-color: var(--pp-accent); background: var(--pp-surface-selected); }
+[data-kind="v2"] .id-row:focus-visible, [data-kind="v2"] .id-facts summary:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+[data-kind="v2"] .id-row-body { display: grid; gap: var(--pp-space-0-5); min-width: 0; }
+[data-kind="v2"] .id-row-t { font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .id-row-s { color: var(--pp-text-muted); font-size: .875rem; }
+
+[data-kind="v2"] .id-focus { display: grid; grid-template-columns: minmax(0, 1fr) 11rem; gap: var(--pp-space-4) var(--pp-space-5); min-width: 0; padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
+[data-kind="v2"] .id-focus-body { display: grid; gap: var(--pp-space-3); align-content: start; min-width: 0; }
+[data-kind="v2"] .id-poster { grid-column: 2; grid-row: 1; align-self: start; min-width: 0; }
+[data-kind="v2"] .id-act { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); }
+[data-kind="v2"] .id-grow { margin-inline-start: auto; }
+[data-kind="v2"] .id-chips { display: flex; flex-wrap: wrap; gap: var(--pp-space-1-5); }
+[data-kind="v2"] .id-chip { display: inline-flex; align-items: center; padding: var(--pp-space-0-5) var(--pp-space-2-5); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-tag); background: var(--pp-surface-sunken); color: var(--pp-text-2); font-size: .875rem; }
+[data-kind="v2"] .id-chip-hot { border-color: var(--pp-highlight); background: var(--pp-highlight); color: var(--pp-on-highlight); font-weight: 700; }
+[data-kind="v2"] .id-title { margin: 0; font-size: 1.5rem; line-height: 2rem; font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .id-why, [data-kind="v2"] .id-take, [data-kind="v2"] .id-note { margin: 0; color: var(--pp-text-2); overflow-wrap: anywhere; }
+[data-kind="v2"] .id-nudge { margin: 0; padding: var(--pp-space-2-5) var(--pp-space-3); border-left: var(--pp-stroke-loud) solid var(--pp-warning); border-radius: var(--pp-radius-ctl); background: var(--pp-warning-bg); color: var(--pp-text); }
+[data-kind="v2"] .id-eyebrow { margin: 0 0 var(--pp-space-1); color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+[data-kind="v2"] .id-links, [data-kind="v2"] .id-facts-list { display: grid; gap: var(--pp-space-1-5); margin: 0; padding: 0; list-style: none; }
+[data-kind="v2"] .id-links a { overflow-wrap: anywhere; }
+[data-kind="v2"] .id-pub { color: var(--pp-text-muted); font-size: .875rem; }
+[data-kind="v2"] .id-facts summary { display: flex; align-items: center; min-height: var(--pp-target); cursor: pointer; font-weight: 700; }
+[data-kind="v2"] .id-facts-body { display: grid; gap: var(--pp-space-2); padding-block: var(--pp-space-2); }
+[data-kind="v2"] .id-key { margin-inline-start: var(--pp-space-2); padding: 0 var(--pp-space-1-5); border: var(--pp-stroke-quiet) solid currentcolor; border-radius: var(--pp-radius-tag); font-family: var(--pp-font-mono); font-size: .75rem; opacity: .8; }
+
+@media (max-width: 63.99rem) {
+  [data-kind="v2"] .id-triage { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .id-focus { grid-template-columns: minmax(0, 1fr); padding: var(--pp-space-4); }
+  [data-kind="v2"] .id-poster { display: none; }
+  [data-kind="v2"] .id-title { font-size: 1.25rem; line-height: 1.75rem; }
+  [data-kind="v2"] .id-act .btn { flex: 1 1 auto; justify-content: center; }
+  [data-kind="v2"] .id-grow { margin-inline-start: 0; }
+}
+
+@media (hover: none) {
+  [data-kind="v2"] .id-key { display: none; }
+}

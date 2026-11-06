@@ -1,0 +1,59 @@
+/* R4-V2 P6-B3: the Stats page (layer features). Tokens only: no colour, no px spacing, no look name. The header, tabs, segmented control,
+   tags and the empty state are drawn by the P3 sheets; this file arranges the page and paints the chart marks. Own class names are st-*;
+   every rule sits under [data-kind="v2"] so no old page is touched.
+   Chart colours come ONLY from the --pp-chart-* tokens (mark, soft, grid, ref), light and dark: the SVG text carries class names, never a colour.
+   Charts are drawn at the container's real width (viewBox = width), so 12 px text stays 12 px; the table scrolls sideways inside its own box on a phone. */
+[data-kind="v2"] .st-stack { display: grid; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .st-panel { display: grid; gap: var(--pp-section-gap); min-width: 0; padding-top: var(--pp-space-4); }
+[data-kind="v2"] .st-week { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; gap: var(--pp-section-gap); min-width: 0; }
+
+[data-kind="v2"] .st-card { display: grid; gap: var(--pp-space-3); min-width: 0; padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
+[data-kind="v2"] .st-eyebrow { margin: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+[data-kind="v2"] .st-h { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
+[data-kind="v2"] .st-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--pp-space-2) var(--pp-space-4); }
+[data-kind="v2"] .st-lesson { margin: 0; font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; overflow-wrap: anywhere; }
+[data-kind="v2"] .st-note { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.375rem; }
+[data-kind="v2"] .st-best { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: var(--pp-space-4); align-items: start; }
+[data-kind="v2"] .st-best-body { display: grid; gap: var(--pp-space-2); min-width: 0; }
+[data-kind="v2"] .st-best-t { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .st-kv { display: grid; gap: var(--pp-space-1); margin: 0; }
+[data-kind="v2"] .st-kv dt { color: var(--pp-text-muted); font-size: .875rem; }
+[data-kind="v2"] .st-kv dd { margin: 0; font-size: 1.5rem; line-height: 2rem; font-weight: 700; }
+[data-kind="v2"] .st-link { display: inline-flex; align-items: center; min-height: var(--pp-target); }
+[data-kind="v2"] .st-empty-week { margin: 0; color: var(--pp-text-2); }
+[data-kind="v2"] .st-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); }
+
+/* ---- the charts ---- */
+[data-kind="v2"] .st-chart { min-width: 0; overflow-x: auto; }
+[data-kind="v2"] .st-chart svg { display: block; max-width: 100%; height: auto; }
+[data-kind="v2"] .st-chart text { fill: var(--pp-text); font-size: .75rem; line-height: 1rem; }
+[data-kind="v2"] .st-chart .ax { fill: var(--pp-text-muted); }
+[data-kind="v2"] .st-chart .val { font-weight: 700; }
+[data-kind="v2"] .st-chart .st-grid { stroke: var(--pp-chart-grid); stroke-width: 1; }
+[data-kind="v2"] .st-chart .st-bar { fill: var(--pp-chart-mark); }
+[data-kind="v2"] .st-chart .st-bar.st-miss { fill: none; stroke: var(--pp-text-muted); stroke-width: 1; stroke-dasharray: 3 3; }
+[data-kind="v2"] .st-chart .ref { stroke: var(--pp-chart-ref); stroke-width: 1; stroke-dasharray: 4 3; }
+[data-kind="v2"] .st-chart .iqr { fill: var(--pp-chart-soft); }
+[data-kind="v2"] .st-chart .dot { fill: var(--pp-chart-mark); fill-opacity: .75; stroke: var(--pp-surface); stroke-width: 1; }
+[data-kind="v2"] .st-chart .med { stroke: var(--pp-chart-ref); stroke-width: 2; }
+
+/* ---- the table view ---- */
+[data-kind="v2"] .st-table .tblwrap { overflow-x: auto; min-width: 0; }
+[data-kind="v2"] .st-table .tbl { width: 100%; min-width: 36rem; border-collapse: collapse; font-size: .9375rem; }
+[data-kind="v2"] .st-table .tbl th, [data-kind="v2"] .st-table .tbl td { padding: var(--pp-space-2-5) var(--pp-space-3); border-bottom: var(--pp-stroke-quiet) solid var(--pp-border); text-align: left; vertical-align: top; }
+[data-kind="v2"] .st-table .tbl thead th { color: var(--pp-text-muted); font-size: .875rem; font-weight: 700; }
+[data-kind="v2"] .st-table .tbl tbody th { font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .st-table .tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
+[data-kind="v2"] .st-table .tbl .st-miss { color: var(--pp-text-muted); font-style: italic; }
+
+/* ---- the two old pages that live inside the Learning and Check-ins tabs until they are rebuilt ---- */
+[data-kind="v2"] .st-legacy { min-width: 0; }
+
+@media (max-width: 63.99rem) {
+  [data-kind="v2"] .st-week { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .st-card { padding: var(--pp-space-4); }
+  [data-kind="v2"] .st-best { grid-template-columns: 5rem minmax(0, 1fr); }
+}
