@@ -47,7 +47,9 @@ function open(over = {}) {
     lookupJob: async (id) => { looks.push(id); return { id, status: over.jobStatus ?? 'running' }; },
     pollNow: () => polls.push(1),
   };
-  const sheet = S.openPublish({ video: { ...VIDEO, ...over.video }, accounts: over.accounts === undefined ? CONNECTED : over.accounts, settings: SETTINGS }, deps);
+  // over.laptop: the page's own flag (the shell may know better); over.hostname: the host the page was opened on (default: unknown, which counts as the laptop in a test page)
+  const flag = over.laptop === undefined ? {} : { laptop: over.laptop };
+  const sheet = S.openPublish({ video: { ...VIDEO, ...over.video }, accounts: over.accounts === undefined ? CONNECTED : over.accounts, settings: SETTINGS, ...flag }, { ...deps, ...(over.hostname === undefined ? {} : { hostname: over.hostname }) });
   const q = (sel) => doc.querySelector(sel);
   const h = {
     ...page, sheet, sent, said, toasts, cuts, loads, looks, polls, jobs, viewport, q,
@@ -290,6 +292,46 @@ test('closing the sheet stops listening to the job; a publish to the other platf
   assert.deepEqual(result, { mode: 'scheduled', postIds: ['pa'] });
   assert.equal(h.jobs.count(), 0);
   assert.equal(h.viewport.fns.size, 0);
+});
+
+// ---------- the host flag: on a phone the 90 s button is off up front (the server would refuse it after the press) ----------
+test('on a phone the Make the 90 s version button is off with the visible reason "Only on the laptop", and a press does nothing', async () => {
+  for (const over of [{ laptop: false }, { hostname: '192.168.1.5' }, { hostname: 'laptop.tail1234.ts.net' }, { hostname: '' }, { laptop: false, hostname: 'localhost' }]) {
+    const h = open({ video: LONG, ...over });
+    await tick();
+    assert.equal(h.makeBtn().getAttribute('aria-disabled'), 'true', JSON.stringify(over));
+    const why = h.doc.getElementById(h.makeBtn().getAttribute('aria-describedby'));
+    assert.equal(why.textContent, 'Only on the laptop', 'the reason is visible text linked to the button');
+    assert.equal(why.hidden, false);
+    h.makeBtn().click();
+    await tick();
+    assert.deepEqual(h.cuts, [], JSON.stringify(over));
+    assert.equal(h.jobs.count(), 0);
+    assert.equal(h.makeBtn().getAttribute('aria-busy'), null);
+  }
+});
+
+test('on the laptop the button works: the flag, localhost, 127.0.0.1, or no host known; the flag beats the host', async () => {
+  for (const over of [{ laptop: true }, { hostname: 'localhost' }, { hostname: '127.0.0.1' }, {}, { laptop: true, hostname: '192.168.1.5' }]) {
+    const h = open({ video: LONG, ...over });
+    await tick();
+    assert.equal(h.makeBtn().getAttribute('aria-disabled'), null, JSON.stringify(over));
+    assert.equal(h.makeBtn().getAttribute('aria-describedby'), null);
+    assert.equal(h.doc.getElementById('pub-cut-why'), null, 'no reason on the laptop');
+    h.makeBtn().click();
+    await tick();
+    assert.deepEqual(h.cuts, ['v1'], JSON.stringify(over));
+  }
+});
+
+test('the server refusal stays as the fallback: a laptop-looking page that the server calls a phone still shows its words', async () => {
+  const refusal = Object.assign(new Error('Do this on the laptop.'), { code: 'laptop_only', status: 403 });
+  const h = open({ video: LONG, hostname: 'localhost', cutError: refusal });
+  await tick();
+  h.makeBtn().click();
+  await tick();
+  assert.equal(h.text('pub-cut-err'), 'Do this on the laptop.');
+  assert.equal(h.makeBtn().getAttribute('aria-disabled'), null, 'he can press again');
 });
 
 // ---------- the Publish button waits or explains ----------
