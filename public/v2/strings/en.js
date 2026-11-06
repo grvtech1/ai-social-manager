@@ -243,6 +243,12 @@ export const STRINGS = deepFreeze({
       starNote: 'Put stars around one or two key words, like *this*. They are drawn in colour.', words: { one: 'word on this slide', other: 'words on this slide' }, wordsTip: '25 or fewer reads best',
       noChange: 'Nothing to save: you have not changed any slide text.', removeTitle: 'Remove slide {i}?', removeBody: 'This takes your own picture out of the post. The app draws the slides again.', cancel: 'Cancel', moreHooks: 'More hooks', hooksNote: 'Other covers the app wrote. Use one and the slides are drawn again.', useHook: 'Use this', hookUsed: 'Hook changed. The app is drawing the cover again.',
       remove: 'Remove this slide', removed: 'Slide removed. The app is drawing the slides again.',
+      up: 'Move slide {n} up', down: 'Move slide {n} down', copy: 'Duplicate slide {n}', firstStays: 'The cover stays first.', lastStays: 'The last slide stays last.', copyEnds: 'The cover and the last slide cannot be copied.',
+      movedUp: 'Slide {from} moved up. It is now slide {to} of {n}.', movedDown: 'Slide {from} moved down. It is now slide {to} of {n}.', copied: 'Slide {from} copied. The copy is slide {to} of {n}.',
+      pins: {
+        move: { quiz: 'In a Quiz post the answer slide stays second.', top3: 'In a Top 3 post the rank slides stay in order, right after the cover.', mistake: 'In a Mistake vs right post the wrong example stays before the right one.' },
+        copy: { quiz: 'A Quiz post has exactly one answer slide, so it cannot be copied.', top3: 'A Top 3 post has exactly three rank slides, so a rank slide cannot be copied.', mistake: 'A Mistake vs right post has one wrong and one right example, so they cannot be copied.' },
+      },
       locked: 'The cover stays first and the last slide stays last.', onlyPhoto: 'Only your own photo or screenshot slides can be removed.', atMin: 'A post needs at least {min} slides.', atMax: 'A post has at most {max} slides.',
       limits: '{n} of {max} slides · {min} to {max} allowed',
       fields: {
