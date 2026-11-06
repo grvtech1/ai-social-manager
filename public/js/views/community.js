@@ -4,6 +4,10 @@ import { openAiCompare } from './ai-compare.js';
 
 const CAT_TONE = { question: 'info', correction: 'warn', spam: 'fail', sensitive: 'fail', praise: 'pass', other: '' };
 
+// A send the server refuses because the reply may already be on the platform needs the check-and-confirm step. Only the new Inbox has it, so this page says so.
+const NEW_INBOX_TEXT = 'This reply may already be on the platform, and this older page cannot check it. Open the new Inbox (add ?ui=2 to the address, then go to #/inbox), find the comment there and choose.';
+export const checkInNewInbox = (err) => (err?.status === 409 && err.details && typeof err.details === 'object' && 'lastJobId' in err.details ? new Error(NEW_INBOX_TEXT) : err);
+
 export async function render(el) {
   mount(el, html`<div class="view-head"><div><h1>Inbox and DM rules</h1><p class="muted">Comment and DM rules are both here. Replies go out after your approval. Comment → DM: set the link on the video's DM setup tab, manage keywords and the toggle here. Spam and sensitive comments are flagged; questions can become topics.</p></div>
     <div class="row"><button class="btn" data-fetch>Fetch comments now</button><button class="btn" data-import>Paste comments</button></div></div>
@@ -39,7 +43,7 @@ export async function render(el) {
       });
       on('data-gen', (id) => api('POST', `/api/comments/${id}/draft`));
       on('data-approve', (id) => api('PUT', `/api/comments/${id}`, { status: 'approved', draft_reply: body.querySelector(`[data-draft="${id}"]`).value }));
-      on('data-send', (id) => api('POST', `/api/comments/${id}/send`));
+      on('data-send', (id) => api('POST', `/api/comments/${id}/send`).catch((err) => { throw checkInNewInbox(err); }));
       on('data-ignore', (id) => api('PUT', `/api/comments/${id}`, { status: 'ignored' }));
       on('data-topic', (id) => api('POST', `/api/comments/${id}/topic`));
       // Both free AIs draft this reply, blind; his pick only fills the draft above (Approve and Send stay his).
