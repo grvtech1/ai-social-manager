@@ -33,6 +33,7 @@ import {
 
 const NUMBERS = Object.freeze(['minFreeDiskMB', 'minFreeMemoryMB', 'cacheMaxMB', 'lockWaitMinutes']);
 const ACTIVE = "('queued', 'running', 'paused')";
+const NOCASE = process.platform === 'win32' ? ' COLLATE NOCASE' : ''; // Windows file names ignore case: Reel.spec.json is reel.spec.json
 const DISABLED = 'Turn on Reel engine in Settings first.';
 
 const isDirectory = (p) => {
@@ -132,7 +133,7 @@ export function registerEngineReels(router, ctx, opts = {}) {
       ...(checked.full && { importFile: checked.full.validated.specFile }), ...(body.contentId && { contentId: body.contentId }), disclosureProfile: DISCLOSURE,
     };
     const job = db.tx(() => {
-      const dupe = db.get(`SELECT id FROM jobs WHERE type = 'engine.reels' AND status IN ${ACTIVE} AND json_extract(payload_json, '$.projectDir') = ? AND json_extract(payload_json, '$.specFile') = ? LIMIT 1`, payload.projectDir, payload.specFile);
+      const dupe = db.get(`SELECT id FROM jobs WHERE type = 'engine.reels' AND status IN ${ACTIVE} AND json_extract(payload_json, '$.projectDir')${NOCASE} = ? AND json_extract(payload_json, '$.specFile')${NOCASE} = ? LIMIT 1`, payload.projectDir, payload.specFile);
       if (dupe) {
         throw new AppError('engine_job_exists', 'This reel already has a job that is waiting or running. Stop it first, or wait for it to finish.', { status: 409, hint: 'Stop that job first, or wait for it to finish.', details: { jobId: dupe.id } });
       }

@@ -307,6 +307,17 @@ test('the guard sees one reel through every spelling of its paths, but not anoth
   assert.equal((await press(other, 'preview')).status, 202);
 });
 
+test('the guard also sees the spelling of the spec file name: Reel.spec.json is reel.spec.json on Windows (round 2 L1)', { skip: process.platform !== 'win32' && 'Windows file names ignore case' }, async (t) => {
+  const w = world(t);
+  assert.equal((await press(w, 'preview')).status, 202);
+  const spelled = await w.call('POST', `${API}/preview`, { projectDir: w.projectDir, specFile: path.join(w.projectDir, 'Reel.spec.json') });
+  assert.equal(spelled.status, 409, JSON.stringify(spelled.json));
+  assert.equal(err(spelled).code, 'engine_job_exists');
+  const folder = await w.call('POST', `${API}/preview`, { projectDir: w.projectDir.toUpperCase(), specFile: path.join(w.projectDir.toUpperCase(), 'REEL.spec.json') });
+  assert.equal(folder.status, 409, JSON.stringify(folder.json));
+  assert.equal(w.jobs().length, 1);
+});
+
 test('finished jobs do not block: after succeeded, failed or cancelled a new press makes a new job', async (t) => {
   const w = world(t);
   let last = (await press(w, 'preview')).json.data.job;
