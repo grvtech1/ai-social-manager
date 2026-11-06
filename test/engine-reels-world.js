@@ -96,7 +96,7 @@ export function world(t, { enabled = true, spec = SPEC, files = FILES, project =
   const router = createRouter();
   w.router = router;
   // `worker` is read when a route runs (like server.js, where ctx.worker is the real worker): a test sets w.worker after the world exists.
-  registerEngineReels(router, { db, getSettings: () => getSettings(db), get worker() { return w.worker; } }, { _reelsRoot: reelsRoot, _tools: { reelEngineScratchDir: scratch }, _env: {}, _run: w.run, ...extraOpts });
+  registerEngineReels(router, { db, getSettings: () => getSettings(db), get worker() { return w.worker; } }, { _reelsRoot: reelsRoot, _tools: { reelEngineScratchDir: scratch }, _env: {}, _run: w.run, _freeMB: () => 100_000, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base }, ...extraOpts });
   w.setEnabled = (on) => updateSettings(db, { engineReels: { enabled: on } }, 'test');
   w.call = async (method, url, body, extra = {}) => {
     const u = new URL(url, 'http://127.0.0.1:8787');

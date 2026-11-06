@@ -58,7 +58,7 @@ async function sha256Of(file, st) {
   return hex;
 }
 
-/** opts are for tests: _reelsRoot, _tools (local-tools.json), _env, _run (the engine runner used by the estimate). */
+/** opts are for tests: _reelsRoot, _tools (local-tools.json), _env, _run (the engine runner used by the estimate), _freeMB and _dirs (the disk check of the estimate). */
 export function registerEngineReels(router, ctx, opts = {}) {
   const { db, getSettings } = ctx;
   const root = () => opts._reelsRoot ?? reelsProjectsRoot();
@@ -103,7 +103,7 @@ export function registerEngineReels(router, ctx, opts = {}) {
     if (estimating) throw new AppError('engine_estimate_busy', 'An estimate is already running. Wait for it to finish.', { status: 409, hint: 'Wait for the estimate to finish.' });
     estimating = true;
     try {
-      ok(res, await estimateEngineReel({ settings: getSettings(), reelsRoot: root(), projectDir: body.projectDir, specFile: body.specFile, mode: body.mode ?? 'full', _run: opts._run, _tools: opts._tools, _env: opts._env }));
+      ok(res, await estimateEngineReel({ settings: getSettings(), reelsRoot: root(), projectDir: body.projectDir, specFile: body.specFile, mode: body.mode ?? 'full', _run: opts._run, _tools: opts._tools, _env: opts._env, _freeMB: opts._freeMB, _dirs: opts._dirs }));
     } catch (err) {
       throw asAppError(err);
     } finally {

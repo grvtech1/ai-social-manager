@@ -37,7 +37,7 @@ test('estimate: a dry run of the engine on a snapshot; answers windows and minut
   assert.equal(run.options.dryRun, true);
   assert.equal(run.options.preview, false);
   assert.equal(run.reelId, w.reelId, 'the stable reel id, so the cache of the real run is the one measured');
-  assert.equal(run.timeoutMs, 30_000);
+  assert.equal(run.timeoutMs, 60_000, 'the same limit as the dry run inside a job (round 2 L5)');
   assert.equal(run.snapExists, true);
   assert.notEqual(path.dirname(run.specFile), w.realProject, 'the engine reads the snapshot, never the reel folder');
   assert.ok(path.dirname(run.specFile).startsWith(path.join(w.scratch, SNAPSHOT_FOLDER)));
@@ -101,6 +101,19 @@ test('estimate: one at a time (a second press while one runs is refused, then wo
   assert.equal((await first).status, 200);
   w.behave.dry = null;
   assert.equal((await press(w, 'estimate')).status, 200);
+});
+
+test('estimate (round 2 L5): the free space is checked BEFORE the copy; a drive that is too full is a plain refusal, nothing is copied and nothing runs', async (t) => {
+  const w = world(t, { extraOpts: { _freeMB: () => 300 } });
+  const r = await press(w, 'estimate');
+  assert.equal(r.status, 507, JSON.stringify(r.json));
+  assert.equal(err(r).code, 'engine_low_disk');
+  assert.match(err(r).message, /Not enough free space/);
+  assert.doesNotMatch(err(r).message, NO_PATH);
+  assert.equal(w.runs.length, 0, 'the engine was not started');
+  assert.deepEqual(snapshots(w), [], 'no copy of the reel was made');
+  const fine = world(t, { extraOpts: { _freeMB: () => 5000 } });
+  assert.equal((await press(fine, 'estimate')).status, 200);
 });
 
 // ---- the preview video ----
