@@ -401,7 +401,11 @@ test('dialog: a body that overflows is a focusable region the keyboard can scrol
   await p.press('Tab');
   assert.equal(await p.evalJs('document.activeElement.classList.contains("pp-dialog__body")'), true, 'Tab reaches the scrolling body');
   for (let i = 0; i < 4; i += 1) await p.press('ArrowDown');
-  assert.ok(await p.evalJs('document.querySelector(".pp-dialog__body").scrollTop') > 0, 'arrow keys scroll it');
+  // Chrome scrolls with the keyboard by an ANIMATION (smooth scrolling): reading scrollTop in the same instant as the last key press can
+  // still say 0. Wait for it (4 s at most); a body that really cannot be scrolled by the keyboard still fails, and says why.
+  const scrolled = await p.wait('document.querySelector(".pp-dialog__body").scrollTop > 0', 4_000).then(() => true, () => false);
+  const diag = await p.evalJs(`(() => { const b = document.querySelector('.pp-dialog__body'); return { focusIsBody: document.activeElement === b, scrollTop: b.scrollTop, scrollHeight: b.scrollHeight, clientHeight: b.clientHeight, overflowY: getComputedStyle(b).overflowY }; })()`);
+  assert.ok(scrolled, `arrow keys scroll it (${JSON.stringify(diag)})`);
   await p.press('Escape');
   await p.wait(NO_DIALOG);
 });
