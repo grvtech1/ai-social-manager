@@ -21,15 +21,15 @@ function defaultHook(short) {
   return `*${words.slice(0, HOOK_HEAD_WORDS).join(' ')}* ${words.slice(HOOK_HEAD_WORDS, HOOK_HEAD_WORDS + HOOK_TAIL_WORDS).join(' ')}`;
 }
 
-/** poster({ video: { short|title, hook?, style? }, size: 'sm'|'md'|'lg', live? }) */
-export function poster({ video = {}, size = 'md', live = false } = {}) {
+/** poster({ video: { short|title, hook?, style? }, size: 'sm'|'md'|'lg', live?, brand? }); brand is the app name (strings file), TEXT.brand when absent. */
+export function poster({ video = {}, size = 'md', live = false, brand = TEXT.brand } = {}) {
   const look = oneOf(video.style, POSTER_STYLES, 'blue');
   const short = video.short ?? video.title ?? '';
-  const first = html`<div class="fr fr0"><div class="ps-band"><span class="ps-label">${TEXT.brand}</span><span class="ps-title">${short}</span></div><div class="ps-dots"></div></div>`;
+  const first = html`<div class="fr fr0"><div class="ps-band"><span class="ps-label">${brand}</span><span class="ps-title">${short}</span></div><div class="ps-dots"></div></div>`;
   if (size === 'sm') return html`<div class="poster poster-sm ps-${look}" aria-hidden="true">${first}</div>`;
   const cls = ['poster', `ps-${look}`, size === 'lg' ? 'lg' : ''].filter(Boolean).join(' ');
   const scrub = live ? raw(' data-live="true" data-scrub-zone') : '';
-  return html`<div class="${cls}" data-frame="0"${scrub} aria-hidden="true">${first}<div class="fr fr1"><p class="cap">${caption(video.hook ?? defaultHook(short))}</p></div><div class="fr fr2"><div class="panel"><span class="ps-badge">1</span><span>${TEXT.step}</span></div></div><div class="fr fr3"><span class="ps-label">${TEXT.brand}</span><p class="big">${TEXT.outro}</p></div></div>`;
+  return html`<div class="${cls}" data-frame="0"${scrub} aria-hidden="true">${first}<div class="fr fr1"><p class="cap">${caption(video.hook ?? defaultHook(short))}</p></div><div class="fr fr2"><div class="panel"><span class="ps-badge">1</span><span>${TEXT.step}</span></div></div><div class="fr fr3"><span class="ps-label">${brand}</span><p class="big">${TEXT.outro}</p></div></div>`;
 }
 
 /** Which still (0-3) the pointer is over, for a poster that starts at `left` and is `width` wide. */

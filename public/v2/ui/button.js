@@ -37,6 +37,18 @@ export const safeLang = (lang) => (LANG_RE.test(String(lang ?? '')) ? String(lan
 
 export const oneOf = (value, list, fallback) => (list.includes(value) ? value : fallback);
 
+/**
+ * Words are whole sentences with {placeholders}, never pieces glued together in code (so they can be lifted into
+ * strings/en.js and translated). fmt fills plain text (the html`` door escapes it); an unknown placeholder stays as written.
+ */
+export const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
+
+/** plural(n, { one: '{n} video', other: '{n} videos' }, extraVars?): the form for n (1 is singular; 0 and the rest are plural). */
+export const plural = (n, forms, vars = {}) => fmt(forms[n === 1 ? 'one' : 'other'], { n, ...vars });
+
+/** Like fmt, but a value may be markup (a raw() value); the template's own text and plain values are escaped. */
+export const fmtHtml = (template, vars = {}) => html`${String(template).split(/\{(\w+)\}/).map((part, i) => (i % 2 ? (vars[part] ?? '') : part))}`;
+
 /** True when the user asked for less motion (the system setting, or the app's own data-motion="reduce"). */
 export const reducedMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
   || globalThis.document?.documentElement?.dataset?.motion === 'reduce';

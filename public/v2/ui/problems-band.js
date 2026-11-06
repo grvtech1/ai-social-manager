@@ -2,16 +2,15 @@
 // explanations sit behind a real Details button with aria-expanded and nothing is remembered). Every problem is in the markup:
 // on a phone CSS shows the first 3 and a "Show all N" button; nothing is ever dropped (never hides a problem).
 import { html } from '../core/dom.js';
-import { button, icon, oneOf } from './button.js';
+import { button, icon, oneOf, fmt, plural } from './button.js';
 
 const PHONE_ROWS = 3;
 const SEVERITIES = Object.freeze(['danger', 'warning']);
 const TEXT = Object.freeze({
-  one: 'problem', many: 'problems', fixFirst: ' · fix these first',
-  details: 'Details', hide: 'Hide details', showAll: (n) => `Show all ${n}`, showFewer: 'Show fewer',
+  count: { one: '{n} problem', other: '{n} problems' }, fixFirst: 'Fix these first',
+  details: 'Details', hide: 'Hide details', showAll: 'Show all {n}', showFewer: 'Show fewer',
 });
 
-const plural = (n) => `${n} ${n === 1 ? TEXT.one : TEXT.many}`;
 
 function item(row, index) {
   const sev = oneOf(row.severity, SEVERITIES, 'danger');
@@ -25,8 +24,8 @@ export function problemsBand({ rows, jobsLine } = {}) {
   if (!Array.isArray(rows) || rows.length === 0) return html``;
   const extra = rows.length - PHONE_ROWS;
   const toggle = html`<button class="pband-tog" type="button" data-action="pband-details" aria-expanded="false" aria-controls="pband-list">${TEXT.details}${icon('chev-r', 'chev')}</button>`;
-  const all = extra > 0 ? html`<button class="pband-all" type="button" data-action="pband-all" aria-expanded="false" aria-controls="pband-list">${TEXT.showAll(rows.length)}</button>` : '';
-  return html`<section class="pband${extra > 0 ? ' pband-more' : ''}" id="pband" data-open="false" data-all="false" data-total="${rows.length}" aria-labelledby="h-prob"><div class="pband-head"><h2 class="pband-h" id="h-prob">${icon('alert')}<span>${plural(rows.length)}</span><span class="pband-sub">${TEXT.fixFirst}</span></h2>${toggle}${all}</div><ul class="pband-list" id="pband-list">${rows.map(item)}</ul>${jobsLine ? html`<p class="pband-jobs small">${jobsLine}</p>` : ''}</section>`;
+  const all = extra > 0 ? html`<button class="pband-all" type="button" data-action="pband-all" aria-expanded="false" aria-controls="pband-list">${fmt(TEXT.showAll, { n: rows.length })}</button>` : '';
+  return html`<section class="pband${extra > 0 ? ' pband-more' : ''}" id="pband" data-open="false" data-all="false" data-total="${rows.length}" aria-labelledby="h-prob"><div class="pband-head"><h2 class="pband-h" id="h-prob">${icon('alert')}<span>${plural(rows.length, TEXT.count)}</span><span class="pband-sub">${TEXT.fixFirst}</span></h2>${toggle}${all}</div><ul class="pband-list" id="pband-list">${rows.map(item)}</ul>${jobsLine ? html`<p class="pband-jobs small">${jobsLine}</p>` : ''}</section>`;
 }
 
 const label = (el, text) => { if (el.firstChild) el.firstChild.textContent = text; };
@@ -45,7 +44,7 @@ export function togglePbandAll(button_, band = button_.closest('.pband')) {
   const all = band.getAttribute('data-all') !== 'true';
   band.setAttribute('data-all', all ? 'true' : 'false');
   button_.setAttribute('aria-expanded', all ? 'true' : 'false');
-  label(button_, all ? TEXT.showFewer : TEXT.showAll(band.getAttribute('data-total')));
+  label(button_, all ? TEXT.showFewer : fmt(TEXT.showAll, { n: band.getAttribute('data-total') }));
   return all;
 }
 
