@@ -25,7 +25,7 @@ test('every rotate() in v2 CSS goes through --pp-tag-rotate or --pp-poster-rotat
   for (const f of cssFiles().filter((x) => x.file !== 'tokens.css')) {
     for (const r of parseRules(f.text).filter((x) => !x.sel.startsWith('@'))) {
       for (const d of declarations(r.body)) {
-        if (/\brotate(?:[XYZ]|3d)?\(/.test(d.value) && !/^rotate\(var\(--pp-(?:tag|poster)-rotate\)\)$/.test(d.value)) hits.push(`${f.file}: ${r.sel} { ${d.prop}: ${d.value} }`);
+        if (/\brotate(?:[XYZ]|3d)?\(/.test(d.value) && !/^rotate\(var\(--pp-(?:tag|poster)-rotate\)\)$/.test(d.value) && d.value !== 'rotate(var(--pp-chev-rotate-open))') hits.push(`${f.file}: ${r.sel} { ${d.prop}: ${d.value} }`);
         if (d.prop === 'rotate') hits.push(`${f.file}: ${r.sel} { rotate: ${d.value} }`);
       }
     }

@@ -97,6 +97,7 @@
   --pp-shadow-hard: 6px 6px 0 var(--pp-neo-shadow);
   --pp-shadow-press: 3px 3px 0 var(--pp-neo-shadow); --pp-shadow-press-down: 1px 1px 0 var(--pp-neo-shadow);
   --pp-tag-rotate: 0deg; --pp-tag-rotate-loud: -2deg; --pp-poster-rotate: 3deg;
+  --pp-chev-rotate-open: 90deg; /* R4-V2 captain: a disclosure chevron turning when open is a direction cue, not a tilt */
   /* motion: "pop" (presses and stickers only), everything <= 300 ms */
   --pp-dur-instant: 60ms; --pp-dur-fast: 140ms; --pp-dur-base: 200ms; --pp-dur-slow: 300ms;
   --pp-ease-out: cubic-bezier(.2, .8, .2, 1); --pp-ease-pop: cubic-bezier(.34, 1.56, .64, 1); --pp-ease-settle: cubic-bezier(.16, 1, .3, 1);

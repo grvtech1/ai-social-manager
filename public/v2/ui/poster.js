@@ -23,11 +23,11 @@ function defaultHook(short) {
 
 /** poster({ video: { short|title, hook?, style? }, size: 'sm'|'md'|'lg', live? }) */
 export function poster({ video = {}, size = 'md', live = false } = {}) {
-  const style = oneOf(video.style, POSTER_STYLES, 'blue');
+  const look = oneOf(video.style, POSTER_STYLES, 'blue');
   const short = video.short ?? video.title ?? '';
   const first = html`<div class="fr fr0"><div class="ps-band"><span class="ps-label">${TEXT.brand}</span><span class="ps-title">${short}</span></div><div class="ps-dots"></div></div>`;
-  if (size === 'sm') return html`<div class="poster poster-sm ps-${style}" aria-hidden="true">${first}</div>`;
-  const cls = ['poster', `ps-${style}`, size === 'lg' ? 'lg' : ''].filter(Boolean).join(' ');
+  if (size === 'sm') return html`<div class="poster poster-sm ps-${look}" aria-hidden="true">${first}</div>`;
+  const cls = ['poster', `ps-${look}`, size === 'lg' ? 'lg' : ''].filter(Boolean).join(' ');
   const scrub = live ? raw(' data-live="true" data-scrub-zone') : '';
   return html`<div class="${cls}" data-frame="0"${scrub} aria-hidden="true">${first}<div class="fr fr1"><p class="cap">${caption(video.hook ?? defaultHook(short))}</p></div><div class="fr fr2"><div class="panel"><span class="ps-badge">1</span><span>${TEXT.step}</span></div></div><div class="fr fr3"><span class="ps-label">${TEXT.brand}</span><p class="big">${TEXT.outro}</p></div></div>`;
 }
