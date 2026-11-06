@@ -81,8 +81,9 @@ export function createPlayer({ video = null, media = null, chapters = [], warnin
     playBtn.setAttribute('aria-label', next === 'playing' ? labels.pause : labels.play);
   }
 
-  function sync() {
-    const t = time();
+  // `t` is the time asked for when a seek has just been made: a video that has not loaded yet ignores the seek and still says 0, but the
+  // slider must already be where the user put it. The next timeupdate or seeked event brings the media's own time back in.
+  function sync(t = time()) {
     range.value = String(t);
     const step = chapterAt(steps, t);
     range.setAttribute('aria-valuetext', step ? `${formatTime(t)}, ${step.label}` : formatTime(t));
@@ -96,8 +97,9 @@ export function createPlayer({ video = null, media = null, chapters = [], warnin
   function seek(t) {
     if (!Number.isFinite(t)) return;
     const d = duration();
-    m.currentTime = Math.max(0, d > 0 ? Math.min(t, d) : t);
-    sync();
+    const to = Math.max(0, d > 0 ? Math.min(t, d) : t);
+    m.currentTime = to;
+    sync(to);
   }
 
   const tick = (at, kind, y1, y2) => svg(doc, 'line', { class: `pp-player__tick pp-player__tick--${kind}`, x1: at, x2: at, y1, y2 });
@@ -142,7 +144,7 @@ export function createPlayer({ video = null, media = null, chapters = [], warnin
   const toggle = () => (m.paused || m.ended ? play() : pause());
 
   const listeners = [
-    ['timeupdate', sync], ['seeked', sync],
+    ['timeupdate', () => sync()], ['seeked', () => sync()],
     ['play', () => setState('playing')], ['playing', () => setState('playing')],
     ['pause', () => setState(m.ended ? 'ended' : 'paused')],
     ['ended', () => { setState('ended'); sync(); }],
@@ -169,6 +171,7 @@ export function createPlayer({ video = null, media = null, chapters = [], warnin
       checks = Object.freeze([...list].sort(byTime));
       drawLists();
       drawTicks();
+      sync(); // drawLists made new step buttons: mark the playing one again
     },
     destroy() { for (const [type, fn] of listeners) m.removeEventListener(type, fn); },
   });

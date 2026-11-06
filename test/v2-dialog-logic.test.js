@@ -219,7 +219,7 @@ test('hidden and disabled controls are not tab stops of the trap', () => {
       body.append(button(p.doc, 'First'), hiddenBtn, off, button(p.doc, 'Last'));
     },
   });
-  p.doc.querySelector('dialog').querySelectorAll('button').find((b) => b.textContent === 'Last').focus();
+  Array.from(p.doc.querySelector('dialog').querySelectorAll('button')).find((b) => b.textContent === 'Last').focus();
   press(p.doc, 'Tab');
   assert.equal(p.doc.activeElement.textContent, 'First');
   h.close();
@@ -277,7 +277,7 @@ test('the footer holds the nodes given; it is hidden when there are none', () =>
   none.close();
   const some = openDialog({ doc: p.doc, title: 'S', content: 'x', footer: [button(p.doc, 'Cancel'), button(p.doc, 'Save')] });
   assert.equal(some.footerEl.hidden, false);
-  assert.deepEqual(some.footerEl.querySelectorAll('button').map((b) => b.textContent), ['Cancel', 'Save']);
+  assert.deepEqual(Array.from(some.footerEl.querySelectorAll('button')).map((b) => b.textContent), ['Cancel', 'Save']);
 });
 
 test('two dialogs: Esc closes the top one only, and focus goes back to the control in the first', () => {

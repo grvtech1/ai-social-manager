@@ -14,7 +14,7 @@ function toastPage(extra = {}) {
   const opener = s.doc.createElement('button');
   opener.textContent = 'Save';
   s.view.append(opener);
-  const toasts = () => s.doc.querySelectorAll('.pp-toast');
+  const toasts = () => Array.from(s.doc.querySelectorAll('.pp-toast'));
   return { ...s, timers, region, opener, toasts };
 }
 const liveRegions = (doc) => doc.querySelectorAll('[aria-live], [role="status"], [role="alert"], [role="log"]');

@@ -64,8 +64,8 @@ test('player: a play button named by its label, a position slider in half second
   assert.equal(p.range.getAttribute('aria-valuetext'), '0:00, Step 1');
   assert.equal(p.q('.pp-player__chapters').getAttribute('aria-label'), 'Steps');
   assert.equal(p.q('.pp-player__warnings').getAttribute('aria-label'), 'Checks');
-  assert.deepEqual(p.pl.el.querySelectorAll('.pp-player__chapter').map((b) => b.textContent), ['Step 1 0:00', 'Step 2 0:20', 'Step 3 0:50']);
-  assert.deepEqual(p.pl.el.querySelectorAll('.pp-player__warning').map((b) => b.textContent), ['Face is small 0:31', 'Audio is quiet 1:02']);
+  assert.deepEqual(Array.from(p.pl.el.querySelectorAll('.pp-player__chapter')).map((b) => b.textContent), ['Step 1 0:00', 'Step 2 0:20', 'Step 3 0:50']);
+  assert.deepEqual(Array.from(p.pl.el.querySelectorAll('.pp-player__warning')).map((b) => b.textContent), ['Face is small 0:31', 'Audio is quiet 1:02']);
   assert.equal(p.q('svg').getAttribute('aria-hidden'), 'true', 'the ticks are drawn only; the buttons carry the meaning');
   assert.equal(p.pl.el.querySelectorAll('.pp-player__tick').length, 5, '3 steps + 2 checks');
   assert.equal(p.pl.el.querySelectorAll('[controls]').length, 0, 'no native controls: these are the controls');
@@ -107,7 +107,7 @@ test('player: seek by a check sets the slider to its second and stays on the sam
 
 test('player: a step button seeks to the step and marks it current; only one step is current', () => {
   const p = playerPage();
-  const steps = p.pl.el.querySelectorAll('.pp-player__chapter');
+  const steps = Array.from(p.pl.el.querySelectorAll('.pp-player__chapter'));
   steps[2].click();
   assert.equal(p.media.currentTime, 50);
   assert.deepEqual(steps.map((b) => b.getAttribute('aria-current')), [null, null, 'true']);
@@ -151,12 +151,12 @@ test('player: at the end it says so, and Play starts again from the beginning', 
 
 test('player: accepting a check changes its state, its words and its tick (not by colour alone)', () => {
   const p = playerPage();
-  const before = p.pl.el.querySelectorAll('.pp-player__tick--warning').map((t) => t.getAttribute('y1'));
+  const before = Array.from(p.pl.el.querySelectorAll('.pp-player__tick--warning')).map((t) => t.getAttribute('y1'));
   p.pl.setWarnings(WARNINGS.map((w) => ({ ...w, state: 'ok' })));
-  const buttons = p.pl.el.querySelectorAll('.pp-player__warning');
+  const buttons = Array.from(p.pl.el.querySelectorAll('.pp-player__warning'));
   assert.deepEqual(buttons.map((b) => b.getAttribute('data-state')), ['ok', 'ok']);
   assert.equal(buttons[0].textContent, 'Face is small 0:31 Accepted');
-  const after = p.pl.el.querySelectorAll('.pp-player__tick--warning').map((t) => t.getAttribute('y1'));
+  const after = Array.from(p.pl.el.querySelectorAll('.pp-player__tick--warning')).map((t) => t.getAttribute('y1'));
   assert.notDeepEqual(after, before, 'an accepted tick is drawn shorter');
   assert.equal(p.pl.el.querySelectorAll('.pp-player__tick').length, 5);
   assert.equal(WARNINGS[0].state, 'open', 'the caller\'s list is not changed');
@@ -201,6 +201,34 @@ test('player: a given video makes a <video> with the source and poster, preloadi
   const v = pl.el.querySelector('video');
   assert.deepEqual(['src', 'poster', 'preload', 'playsinline'].map((a) => v.getAttribute(a)), ['/media/a.mp4', '/media/a.jpg', 'metadata', '']);
   assert.equal(v.hasAttribute('controls'), false);
+});
+
+test('player: the playing step stays marked after the checks are replaced (found by the real-browser run)', () => {
+  const p = playerPage();
+  p.media.tick(25);
+  p.pl.setWarnings(WARNINGS.map((w) => ({ ...w, state: 'ok' })));
+  const steps = Array.from(p.pl.el.querySelectorAll('.pp-player__chapter'));
+  assert.deepEqual(steps.map((b) => b.getAttribute('aria-current')), [null, 'true', null]);
+});
+
+test('player: the slider shows the time asked for at once, even when the media cannot seek yet (no metadata), and the media corrects it later', () => {
+  const s = shellDocument();
+  const media = new FakeMedia();
+  let real = 0;
+  Object.defineProperty(media, 'currentTime', { get: () => real, set: () => {} }); // a video that has not loaded: it ignores the seek
+  const pl = createPlayer({ doc: s.doc, media, chapters: CHAPTERS, warnings: WARNINGS, labels: LABELS });
+  s.view.append(pl.el);
+  const range = pl.el.querySelector('input');
+  pl.el.querySelectorAll('.pp-player__warning')[0].click();
+  assert.equal(range.value, '31', 'the slider moved to the check');
+  assert.equal(range.getAttribute('aria-valuetext'), '0:31, Step 2');
+  assert.equal(pl.el.querySelector('.pp-player__time').textContent, '0:31 / 1:20');
+  real = 31;
+  media.dispatchEvent(new Event('timeupdate'));
+  assert.equal(range.value, '31', 'the media agrees once it can');
+  real = 33;
+  media.dispatchEvent(new Event('timeupdate'));
+  assert.equal(range.value, '33', 'and from then on it leads');
 });
 
 test('player: refuses to start without the words it needs, or without a video', () => {

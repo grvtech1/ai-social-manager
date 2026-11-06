@@ -150,6 +150,22 @@ class FakeNode extends Target {
   remove() { this.parentNode?.removeChild(this); }
 }
 
+// What querySelectorAll returns in a browser: indexable, iterable, forEach, item() and length, but NO map, filter, find, indexOf, at or
+// some. (An array here once hid a real bug: pp-dialog called .find() and .filter() on it and threw in Chrome.) Use Array.from() to get an array.
+class FakeNodeList {
+  constructor(nodes) {
+    hide(this, 'nodes', nodes);
+    nodes.forEach((n, i) => Object.defineProperty(this, i, { value: n, enumerable: true }));
+  }
+  get length() { return this.nodes.length; }
+  item(i) { return this.nodes[i] ?? null; }
+  forEach(fn, thisArg) { this.nodes.forEach((n, i) => fn.call(thisArg, n, i, this)); }
+  entries() { return this.nodes.entries(); }
+  keys() { return this.nodes.keys(); }
+  values() { return this.nodes.values(); }
+  [Symbol.iterator]() { return this.nodes.values(); }
+}
+
 class FakeText extends FakeNode {
   constructor(doc, data) { super(doc); this.nodeType = 3; this.data = String(data); }
   get textContent() { return this.data; }
@@ -206,7 +222,7 @@ export class FakeElement extends FakeNode {
   descendants() { return this.children.flatMap((c) => [c, ...c.descendants()]); }
   matches(sel) { return compile(sel).some((parts) => matchComplex(this, parts)); }
   closest(sel) { for (let n = this; n?.nodeType === 1; n = n.parentNode) if (n.matches(sel)) return n; return null; }
-  querySelectorAll(sel) { const q = compile(sel); return this.descendants().filter((e) => q.some((p) => matchComplex(e, p))); }
+  querySelectorAll(sel) { const q = compile(sel); return new FakeNodeList(this.descendants().filter((e) => q.some((p) => matchComplex(e, p)))); }
   querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
   isRendered() {
     for (let n = this; n?.nodeType === 1; n = n.parentNode) {
@@ -238,7 +254,7 @@ export class FakeElement extends FakeNode {
     if (this.open) throw new Error('InvalidStateError: the dialog is already open');
     this.setAttribute('open', '');
     this.ownerDocument.modals.push(this);
-    (this.querySelectorAll('*').find((e) => this.ownerDocument.canFocus(e) && e.tabIndex >= 0) ?? this).focus();
+    (this.descendants().find((e) => this.ownerDocument.canFocus(e) && e.tabIndex >= 0) ?? this).focus();
   }
   close() {
     if (!this.open) return;
