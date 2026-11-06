@@ -4,10 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { settingsFor } from './helpers.js';
 import * as comments from '../src/community/comments.js';
-import { claimNext, enqueue, fail, getJob, resumePaused, recoverExpiredLeases } from '../src/jobs/queue.js';
+import { claimNext, enqueue, getJob, resumePaused, recoverExpiredLeases } from '../src/jobs/queue.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { updateOps } from '../src/core/settings.js';
-import { rig, approved, statusOf, jobsOf, connect, runNext, startNext, stubFetch, json, networkError, tick } from './comment-send-rig.mjs';
+import { rig, approved, statusOf, jobsOf, connect, runNext, startNext, stubFetch, json, networkError, tick, failedSend } from './comment-send-rig.mjs';
 
 const CHECK_FIRST = /may already have gone out/i;
 const auditOf = (db, action) => db.all('SELECT actor, action, target, details_json FROM audit_log WHERE action = ? ORDER BY id', action);
@@ -76,8 +76,10 @@ test('pause, release, then the app dies while the reply is on its way: sending a
   db.run("UPDATE comments SET status = 'approved' WHERE id = ?", id);
   assert.match((await post(id)).error.message, CHECK_FIRST);
   assert.equal(jobsOf(db, id).length, 1, 'no second job, so no second public reply');
-  const confirmed = await post(id, { confirmNotPosted: true });
-  assert.equal(confirmed.job.status, 'queued', 'only the deliberate confirm sends again');
+  assert.equal((await post(id, { confirmNotPosted: true })).error?.status, 409, 'a bare confirm does not name the try he checked');
+  assert.equal(jobsOf(db, id).length, 1);
+  const confirmed = await post(id, { confirmNotPosted: first.job.id });
+  assert.equal(confirmed.job.status, 'queued', 'only the deliberate confirm of that try sends again');
 });
 
 // ---------- MEDIUM-2: a reply that is sending or sent cannot be approved or drafted again ----------
@@ -122,10 +124,10 @@ test('the ordinary steps still work: draft, edit the draft, approve, re-approve,
   assert.equal((await put(id, { status: 'approved' })).comment.status, 'approved');
 });
 
-test('refused by the platform (403), then marked sent by hand: approving and sending again cannot send a second reply', async (t) => {
+test('a send that may have gone out (server error), then marked sent by hand: approving and sending again cannot send a second reply', async (t) => {
   const { db, post, put } = rig();
   connect(db);
-  const calls = stubFetch(t, () => json(403, { error: { errors: [{ reason: 'forbidden' }], message: 'No permission' } }));
+  const calls = stubFetch(t, () => json(500, { error: { message: 'Backend Error' } }));
   const id = approved(db);
   await post(id);
   assert.equal((await runNext(db)).status, 'failed');
@@ -141,18 +143,12 @@ test('refused by the platform (403), then marked sent by hand: approving and sen
 
 test('GET /api/comments flags the replies that need a check (needsCheck) and keeps every old field', async () => {
   const { db, list } = rig();
-  const failedSend = (id, delivery) => {
-    enqueue(db, { type: 'community.send_reply', payload: { commentId: id }, idempotencyKey: `reply:${id}`, maxAttempts: 1 });
-    const job = claimNext(db, 'w', 60_000);
-    fail(db, job.id, new Error('The send failed'));
-    if (delivery) db.run('UPDATE jobs SET result_json = ? WHERE id = ?', JSON.stringify({ delivery }), job.id);
-  };
   const unsure = approved(db);
-  failedSend(unsure, 'ambiguous');
+  const unsureJob = failedSend(db, unsure, 'ambiguous');
   const oldFailure = approved(db);
-  failedSend(oldFailure, null); // a job from before the record existed
+  const oldJob = failedSend(db, oldFailure, null); // a job from before the record existed
   const safe = approved(db);
-  failedSend(safe, 'not_delivered');
+  failedSend(db, safe, 'not_delivered');
   const queued = approved(db);
   enqueue(db, { type: 'community.send_reply', payload: { commentId: queued }, idempotencyKey: `reply:${queued}`, maxAttempts: 1 });
   const live = approved(db, { status: 'sending' });
@@ -172,6 +168,12 @@ test('GET /api/comments flags the replies that need a check (needsCheck) and kee
   for (const col of ['id', 'platform', 'post_id', 'remote_comment_id', 'author', 'text', 'published_at', 'fetched_at', 'category', 'status', 'draft_reply', 'reply_remote_id', 'source']) assert.ok(col in rows[unsure], col);
   assert.equal(rows[safe].needsCheck && rows[queued].needsCheck && rows[live].needsCheck && rows[plain].needsCheck && rows[fresh].needsCheck && rows[sent].needsCheck && rows[manual].needsCheck, false);
   assert.equal(list('sending').every((r) => 'needsCheck' in r), true, 'the status filter keeps the flag');
+  // The row also names the try the check card is about, so a page can send it back with the confirm.
+  assert.equal(rows[unsure].lastSendJobId, unsureJob);
+  assert.equal(rows[oldFailure].lastSendJobId, oldJob);
+  assert.equal(rows[interrupted].lastSendJobId, null, 'interrupted with no job at all: nothing to name');
+  for (const id of [safe, queued, live, plain, fresh, sent, manual]) assert.equal(rows[id].lastSendJobId, null, 'only a row that needs a check names a try');
+  assert.equal(list('sending').find((r) => r.id === interrupted).lastSendJobId, null, 'the status filter keeps the field');
 });
 
 test('a sending comment whose job is still alive is not flagged (the send is in progress)', async (t) => {
@@ -217,9 +219,11 @@ test('confirming a send ("I checked, it is not there") is audited with who did i
   assert.equal((await runNext(db)).result.delivery, 'ambiguous');
   assert.equal(auditOf(db, 'comment.send_confirmed').length, 0);
 
-  assert.ok((await post(id, {}, { viaPhone: true })).error, 'refused without the confirm');
+  const refused = await post(id, {}, { viaPhone: true });
+  assert.ok(refused.error, 'refused without the confirm');
+  assert.equal((await post(id, { confirmNotPosted: true }, { viaPhone: true })).error?.status, 409, 'a bare confirm is refused too');
   assert.equal(auditOf(db, 'comment.send_confirmed').length, 0, 'a refusal is not a decision');
-  assert.equal((await post(id, { confirmNotPosted: true }, { viaPhone: false })).job.status, 'queued');
+  assert.equal((await post(id, { confirmNotPosted: refused.error.details.lastJobId }, { viaPhone: false })).job.status, 'queued');
   const [row] = auditOf(db, 'comment.send_confirmed');
   assert.equal(row.actor, 'laptop');
   assert.equal(row.target, id);
@@ -227,13 +231,15 @@ test('confirming a send ("I checked, it is not there") is audited with who did i
 
   answer = json(500, { error: { message: 'Backend Error' } });
   assert.equal((await runNext(db)).status, 'failed');
-  assert.equal((await post(id, { confirmNotPosted: true }, { viaPhone: true })).job.status, 'queued');
+  const again = await post(id, {}, { viaPhone: true });
+  assert.equal((await post(id, { confirmNotPosted: again.error.details.lastJobId }, { viaPhone: true })).job.status, 'queued');
   assert.deepEqual(auditOf(db, 'comment.send_confirmed').map((r) => r.actor), ['laptop', 'phone']);
 });
 
 test('marking a reply sent by hand is audited with who did it', async () => {
   const { db, put } = rig();
   const a = approved(db);
+  failedSend(db, a, 'ambiguous'); // the last try may have gone out: that is what he checked
   const b = approved(db, { status: 'sending' });
   await put(a, { status: 'sent' }, { viaPhone: false });
   await put(b, { status: 'sent' }, { viaPhone: true });

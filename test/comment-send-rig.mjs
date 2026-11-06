@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { freshDb, settingsFor } from './helpers.js';
 import { registerGrowth } from '../src/web/api-growth.js';
-import { claimNext, complete, fail, getJob } from '../src/jobs/queue.js';
+import { claimNext, complete, enqueue, fail, getJob } from '../src/jobs/queue.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { YOUTUBE_SCOPES } from '../src/publishing/youtube.js';
@@ -93,3 +93,16 @@ export function stubFetch(t, respond) {
 }
 export const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 export const networkError = (code) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
+
+/**
+ * A send job that already ran and failed, without the network: `delivery` is what the failure means ('ambiguous', 'not_delivered', or null = an older job with
+ * no record). `attempt` is the number of the try (1 = reply:<id>, 2 = reply:<id>:2). Returns the job id.
+ */
+export function failedSend(db, commentId, delivery = 'ambiguous', attempt = 1) {
+  const key = attempt === 1 ? `reply:${commentId}` : `reply:${commentId}:${attempt}`;
+  const job = enqueue(db, { type: 'community.send_reply', payload: { commentId }, idempotencyKey: key, maxAttempts: 1 });
+  claimNext(db, 'test-worker', 60_000);
+  fail(db, job.id, new Error('The send failed'));
+  if (delivery) db.run('UPDATE jobs SET result_json = ? WHERE id = ?', JSON.stringify({ delivery }), job.id);
+  return job.id;
+}

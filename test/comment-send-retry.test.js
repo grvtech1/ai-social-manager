@@ -11,7 +11,7 @@ import { saveAccount } from '../src/publishing/oauth.js';
 import { updateOps } from '../src/core/settings.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../src/core/errors.js';
 import { PausedError } from '../src/publishing/publisher.js';
-import { secrets, rig, approved, statusOf, jobsOf, connect, runNext, stubFetch, json, networkError } from './comment-send-rig.mjs';
+import { secrets, rig, approved, statusOf, jobsOf, connect, runNext, stubFetch, json, networkError, failedSend } from './comment-send-rig.mjs';
 
 // ---------- what each failure means for a second send ----------
 
@@ -175,9 +175,13 @@ for (const [name, respond] of [
     assert.doesNotMatch(refused.error.message, /ambiguous|idempoten|HTTP|job/i, 'plain words');
     assert.equal(jobsOf(db, id).length, 1);
 
-    // He checked, the reply is not there: a deliberate new send is allowed.
+    // The refusal names the try he is asked to check; a bare "true" does not answer it.
+    assert.equal(refused.error.details.lastJobId, first.job.id);
     answer = () => json(200, { id: 'yt_reply_4' });
-    const deliberate = await post(id, { confirmNotPosted: true });
+    assert.equal((await post(id, { confirmNotPosted: true })).error?.status, 409, 'a bare confirm does not say which try he checked');
+    assert.equal(jobsOf(db, id).length, 1);
+    // He checked, the reply is not there: a deliberate new send for THAT try is allowed.
+    const deliberate = await post(id, { confirmNotPosted: refused.error.details.lastJobId });
     assert.notEqual(deliberate.job.id, first.job.id);
     assert.equal((await runNext(db)).status, 'succeeded');
     assert.equal(statusOf(db, id), 'sent');
@@ -194,7 +198,10 @@ test('a failed send with no record of what happened (older job) is treated as un
   const refused = await post(id);
   assert.ok(refused.error);
   assert.match(refused.error.message, /may already have gone out/i);
+  assert.equal(refused.error.details.lastJobId, old.id);
   assert.equal(jobsOf(db, id).length, 1);
+  assert.equal((await post(id, { confirmNotPosted: true })).error?.status, 409, 'a bare confirm is not enough after a failed try');
+  assert.equal((await post(id, { confirmNotPosted: old.id })).job.status, 'queued', 'naming that try is');
 });
 
 test('a send the app was interrupted in (comment still "sending") needs the same check; confirming puts it back and queues it', async () => {
@@ -204,8 +211,9 @@ test('a send the app was interrupted in (comment still "sending") needs the same
   assert.ok(refused.error);
   assert.match(refused.error.message, /may already have gone out/i);
   assert.equal(statusOf(db, id), 'sending');
+  assert.equal(refused.error.details.lastJobId, null, 'there is no earlier job to name');
   const deliberate = await post(id, { confirmNotPosted: true });
-  assert.equal(deliberate.job.status, 'queued');
+  assert.equal(deliberate.job.status, 'queued', 'with no earlier job a plain confirm still works');
   assert.equal(statusOf(db, id), 'approved');
 });
 
@@ -272,16 +280,87 @@ test('two sends pressed at the same moment after a not-delivered failure make ex
   assert.equal(jobsOf(db, id).filter((j) => j.status === 'queued').length, 1);
 });
 
-test('the body is checked strictly: only { confirmNotPosted: true|false }', async () => {
+test('the body is checked strictly: only { confirmNotPosted: true|false|<the id of a send job> }', async () => {
   const { db, post } = rig();
   const id = approved(db);
-  for (const body of [{ confirmNotPosted: 'yes' }, { confirmNotPosted: 1 }, { confirmNotPosted: null }, { other: true }, { confirmNotPosted: true, extra: 1 }, [], 'x', 5, JSON.parse('{"__proto__":{"confirmNotPosted":true}}')]) {
+  for (const body of [{ confirmNotPosted: 'yes' }, { confirmNotPosted: 'job_' }, { confirmNotPosted: `job_${'a'.repeat(80)}` }, { confirmNotPosted: ['job_abcdefghi'] }, { confirmNotPosted: 1 }, { confirmNotPosted: null }, { other: true }, { confirmNotPosted: true, extra: 1 }, [], 'x', 5, JSON.parse('{"__proto__":{"confirmNotPosted":true}}')]) {
     const r = await post(id, body);
     assert.equal(r.error?.code, 'validation_failed', JSON.stringify(body));
   }
   assert.equal(jobsOf(db, id).length, 0, 'a bad body starts nothing');
   assert.equal((await post(id, {})).job.status, 'queued');
   assert.equal((await post(id, { confirmNotPosted: false })).job.status, 'queued');
+});
+
+// ---------- the confirm names the try he checked (a stale page cannot confirm a newer try) ----------
+
+test('a confirm that names an old try is refused again with the newest try named, and starts nothing', async () => {
+  const { db, post } = rig();
+  const id = approved(db);
+  const first = failedSend(db, id, 'ambiguous', 1);
+  const second = failedSend(db, id, 'ambiguous', 2);
+  const stale = await post(id, { confirmNotPosted: first });
+  assert.equal(stale.error?.status, 409);
+  assert.equal(stale.error.code, 'conflict');
+  assert.deepEqual(stale.error.details, { lastJobId: second }, 'the fresh try is named so the page can ask again');
+  assert.match(stale.error.message, /may already have gone out/i);
+  assert.match(stale.error.message, /since you last looked/i, 'plain words: something changed');
+  assert.doesNotMatch(stale.error.message, /job_|ambiguous|idempoten|HTTP/i);
+  assert.equal(jobsOf(db, id).length, 2, 'no third try');
+  const fresh = await post(id, { confirmNotPosted: second });
+  assert.equal(fresh.job.status, 'queued');
+  assert.equal(jobsOf(db, id).length, 3);
+});
+
+test('two pages show the check card for try 1; he confirms on the laptop, try 2 may have gone out; the phone page, still on try 1, cannot start try 3', async () => {
+  const { db, post, list } = rig();
+  const id = approved(db);
+  const first = failedSend(db, id, 'ambiguous', 1);
+  assert.equal(list().find((r) => r.id === id).lastSendJobId, first, 'both pages learn which try they are asking about');
+  const laptop = await post(id, { confirmNotPosted: first }, { viaPhone: false });
+  assert.equal(laptop.job.status, 'queued', 'the laptop confirm starts try 2');
+  db.run("UPDATE jobs SET status = 'failed', attempts = 1, result_json = ? WHERE id = ?", JSON.stringify({ delivery: 'ambiguous' }), laptop.job.id); // try 2 timed out: it may have posted
+  const phone = await post(id, { confirmNotPosted: first }, { viaPhone: true });
+  assert.equal(phone.error?.status, 409, 'the stale phone page is refused');
+  assert.equal(phone.error.details.lastJobId, laptop.job.id);
+  assert.equal(jobsOf(db, id).length, 2, 'no possible second public reply from the stale page');
+  assert.equal((await post(id, { confirmNotPosted: true }, { viaPhone: true })).error?.status, 409, 'a bare confirm cannot get round it');
+  assert.equal(jobsOf(db, id).length, 2);
+  assert.equal(list().find((r) => r.id === id).lastSendJobId, laptop.job.id, 'a page that reloads sees the newest try');
+});
+
+test('the id of another comment\'s send is refused', async () => {
+  const { db, post } = rig();
+  const a = approved(db);
+  const b = approved(db);
+  const jobA = failedSend(db, a, 'ambiguous');
+  const jobB = failedSend(db, b, 'ambiguous');
+  const wrong = await post(a, { confirmNotPosted: jobB });
+  assert.equal(wrong.error?.status, 409);
+  assert.deepEqual(wrong.error.details, { lastJobId: jobA }, 'the answer names this comment\'s own try, never the other one');
+  assert.equal(jobsOf(db, a).length, 1);
+  assert.equal(jobsOf(db, b).length, 1);
+  assert.equal((await post(a, { confirmNotPosted: jobA })).job.status, 'queued');
+  assert.equal(jobsOf(db, b).length, 1, 'the other comment is untouched');
+});
+
+test('an id that names no job at all is refused like any wrong id', async () => {
+  const { db, post } = rig();
+  const id = approved(db);
+  const real = failedSend(db, id, 'ambiguous');
+  const refused = await post(id, { confirmNotPosted: 'job_000000000aaaaaaaaaa' });
+  assert.equal(refused.error?.status, 409);
+  assert.equal(refused.error.details.lastJobId, real);
+  assert.equal(jobsOf(db, id).length, 1);
+});
+
+test('when no check is needed the confirm is not looked at: a first send and a safe retry go through with any valid confirm', async () => {
+  const { db, post } = rig();
+  const plain = approved(db);
+  assert.equal((await post(plain, { confirmNotPosted: 'job_000000000aaaaaaaaaa' })).job.status, 'queued', 'a first send has nothing to check');
+  const safe = approved(db);
+  failedSend(db, safe, 'not_delivered');
+  assert.equal((await post(safe, { confirmNotPosted: true })).job.status, 'queued', 'the platform never took the last try');
 });
 
 test('cancelled before it ever ran: a new send is allowed', async () => {
@@ -299,6 +378,7 @@ test('cancelled before it ever ran: a new send is allowed', async () => {
 test('he can mark an approved reply as sent after checking the platform (and only that)', async () => {
   const { db, post } = rig();
   const id = approved(db);
+  failedSend(db, id, 'ambiguous'); // the last try may have gone out: that is what he checked
   assert.equal(comments.updateComment(db, id, { status: 'sent' }).status, 'sent');
   assert.match((await post(id)).error.message, /already sent/i);
   for (const status of ['new', 'drafted', 'ignored', 'flagged']) {
@@ -306,6 +386,36 @@ test('he can mark an approved reply as sent after checking the platform (and onl
     assert.throws(() => comments.updateComment(db, other, { status: 'sent' }), (e) => e.code === 'conflict' && /approved/i.test(e.message), status);
     assert.equal(statusOf(db, other), status);
   }
+});
+
+test('an approved reply that was never tried, or whose last try provably posted nothing, cannot be marked as sent (plain 409, nothing changes)', async () => {
+  const { db, put } = rig();
+  const never = approved(db);
+  const refused = await put(never, { status: 'sent' });
+  assert.equal(refused.error?.status, 409);
+  assert.equal(refused.error.code, 'conflict');
+  assert.match(refused.error.message, /cannot be marked as sent/i);
+  assert.doesNotMatch(refused.error.message, /job|ambiguous|needsCheck|HTTP/i, 'plain words');
+  assert.equal(statusOf(db, never), 'approved');
+  const safe = approved(db);
+  failedSend(db, safe, 'not_delivered');
+  assert.equal((await put(safe, { status: 'sent' })).error?.status, 409, 'the platform refused it: nothing can be there');
+  assert.equal(statusOf(db, safe), 'approved');
+  const queued = approved(db);
+  await put(queued, { draft_reply: 'x' }); // an ordinary edit still works
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'comment.send_confirmed'").n, 0, 'a refused mark leaves no audit row');
+});
+
+test('an approved reply whose last try may have gone out can be marked as sent; so can a reply left "sending"', async () => {
+  const { db, put } = rig();
+  const unsure = approved(db);
+  failedSend(db, unsure, 'ambiguous');
+  assert.equal((await put(unsure, { status: 'sent' })).comment.status, 'sent');
+  const noRecord = approved(db);
+  failedSend(db, noRecord, null);
+  assert.equal((await put(noRecord, { status: 'sent' })).comment.status, 'sent', 'an older job with no record counts as unsure');
+  const sending = approved(db, { status: 'sending' });
+  assert.equal((await put(sending, { status: 'sent' })).comment.status, 'sent');
 });
 
 test('sendReply records "not delivered" for a refusal before the platform was called, and nothing without a job id', async () => {
