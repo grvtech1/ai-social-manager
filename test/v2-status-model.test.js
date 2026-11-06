@@ -51,6 +51,21 @@ test('buildVideos drops cancelled items, keeps the input order and never mutates
   assert.ok(Object.isFrozen(videos[0]));
 });
 
+test('live means at least one platform has it: uploading, scheduled, approved or failed with a published post is live', () => {
+  // the server moves the state with the LAST platform's event (publisher.js moveContent): while Instagram uploads after YouTube went live, the state says uploading
+  for (const state of ['uploading', 'scheduled', 'approved', 'failed']) {
+    const v = one(state, { posts: [post('youtube', 'published'), post('instagram', state === 'uploading' ? 'uploading' : 'scheduled')] });
+    assert.equal(M.stage(v), 'live', state);
+  }
+  // with nothing published the state decides, as before
+  assert.equal(M.stage(one('uploading', { posts: [post('youtube', 'uploading')] })), 'publishing');
+  assert.equal(M.stage(one('scheduled', { posts: [post('youtube', 'scheduled')] })), 'scheduled');
+  assert.equal(M.stage(one('approved', { posts: [post('youtube', 'failed')] })), 'ready');
+  assert.equal(M.stage(one('uploading', { posts: [post('youtube', 'published')], learned: true })), 'learned', 'learned still follows live');
+  // a published post of another version does not make this version live
+  assert.equal(M.stage(one('uploading', { posts: [post('youtube', 'published', { version_id: 'ver0' })] })), 'publishing');
+});
+
 test('learned moves a published video to learned, and only a published one', () => {
   assert.equal(M.stage(one('published', { learned: true })), 'learned');
   assert.equal(M.stage(one('approved', { learned: true })), 'ready');

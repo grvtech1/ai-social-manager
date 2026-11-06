@@ -136,6 +136,120 @@ test('the strip sum is the number of videos and every number comes from one snap
   }
 });
 
+// ---------- ONE definition of "videos", "live" and "needs you" (real-data finding, 6 Nov) ----------
+// His real data copy: 75 content rows, 6 cancelled, so 69 tracked; 18 published; 4 of the published have a failed upload; 9 ideas.
+// Today said 69 videos / Live 18, the Videos page said 60 videos / Live 14 ("Show all 14"), Stats said "18 of 18" but "From 17 videos".
+function hisData() {
+  const mk = (state, extra = {}) => item(state, extra);
+  const live = Array.from({ length: 18 }, () => mk('published'));
+  const items = [
+    ...Array.from({ length: 3 }, () => mk('idea')), ...Array.from({ length: 6 }, () => mk('researched')),
+    ...Array.from({ length: 23 }, () => mk('scripted')), mk('rejected'), mk('failed'), // a render that failed: no posts
+    ...Array.from({ length: 11 }, () => mk('review_required')), ...Array.from({ length: 6 }, () => mk('approved')),
+    ...live, ...Array.from({ length: 6 }, () => mk('cancelled')),
+  ];
+  const posts = [
+    // every published video has a published post; some are on 3 platforms, some on 1 (imported by hand: mode manual)
+    ...live.map((v, i) => ({ ...post(v.id, 'youtube', 'published'), mode: i % 5 === 0 ? 'manual' : 'api' })),
+    ...live.slice(0, 14).map((v) => post(v.id, 'instagram', 'published')), ...live.slice(0, 14).map((v) => post(v.id, 'facebook', 'published')),
+    // four live videos whose Facebook or Instagram upload failed: they stay live, and each needs one tap
+    post(live[14].id, 'instagram', 'failed', 'Instagram could not process this video'), post(live[15].id, 'facebook', 'failed', 'Facebook upload failed'),
+    post(live[16].id, 'facebook', 'failed', 'Facebook upload failed'), post(live[17].id, 'facebook', 'failed', 'Facebook upload failed'),
+  ];
+  return { items, posts, videos: M.buildVideos({ items, posts }) };
+}
+
+test('his real data shape: 69 videos (cancelled left out), 18 live counted once each, 46 need you, 60 can be listed', () => {
+  const { videos } = hisData();
+  const s = M.snapshot({ videos, overview: { alerts: [] } });
+  assert.deepEqual(s.counts, { idea: 9, writing: 0, record: 24, editing: 1, review: 11, ready: 6, scheduled: 0, live: 18 });
+  assert.equal(s.total, 69, 'the 6 cancelled rows are not videos');
+  assert.equal(s.needsYou, 46, '24 record + 11 review + 6 ready + 4 live with a failed upload + 1 render that failed');
+  assert.equal(s.live, 18, 'live = videos with at least one platform; a video on 3 platforms, or on 1 by hand, counts once');
+  assert.equal(s.ideas, 9);
+  assert.equal(s.listed, 60, 'what the Videos list can show: every video except the ideas');
+});
+
+test('live and needs you overlap on purpose, and the numbers say how: liveShelf + liveNeedsYou = live', () => {
+  const { videos } = hisData();
+  const s = M.snapshot({ videos, overview: { alerts: [] } });
+  assert.equal(s.liveNeedsYou, 4, 'live videos that also need him (a failed upload)');
+  assert.equal(s.liveShelf, 14, 'the Live shelf of the Videos page holds the others');
+  assert.equal(s.liveShelf + s.liveNeedsYou, s.live, 'so the strip (18) and the shelf (14) are the same set, 4 of them listed under Needs you');
+  assert.equal(M.liveVideos(videos).length, s.live, 'Stats counts "published videos" with liveVideos()');
+  assert.deepEqual(M.liveVideos(videos).map((v) => v.state), Array(18).fill('published'));
+});
+
+test('partition: needs, working, scheduled, live, ideas are a partition of every video (each in exactly one); the sizes are in the snapshot', () => {
+  const { videos } = hisData();
+  const p = M.partition(videos);
+  const ids = Object.values(p).flatMap((list) => list.map((v) => v.id));
+  assert.equal(new Set(ids).size, ids.length, 'no video twice');
+  assert.equal(ids.length, videos.length, 'no video lost');
+  const s = M.snapshot({ videos, overview: { alerts: [] } });
+  assert.deepEqual(s.parts, { needs: 46, working: 0, scheduled: 0, live: 14, ideas: 9 });
+  assert.equal(Object.values(s.parts).reduce((a, b) => a + b, 0), s.total);
+  assert.deepEqual(p.needs.map((v) => v.id), M.needsYou(videos).map((v) => v.id), 'needs is the core needsYou(), nothing else');
+});
+
+test('partition over every mix of states (seeded, bounded): a partition, and live = liveShelf + liveNeedsYou', () => {
+  let seed = 6112026;
+  const next = (max) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed % max; };
+  for (let round = 0; round < 100; round++) {
+    const items = Array.from({ length: next(50) }, () => item(STATES[next(STATES.length)]));
+    const posts = items.filter(() => next(3) === 0).map((it) => post(it.id, ['youtube', 'instagram', 'facebook'][next(3)], ['failed', 'published', 'scheduled', 'held_for_review'][next(4)], next(2) ? 'error' : null));
+    const jobs = items.filter(() => next(5) === 0).map((it) => ({ id: `j${++n}`, type: ['content.script', 'takes.join'][next(2)], status: 'running', payload: { contentId: it.id } }));
+    const videos = M.buildVideos({ items, posts, jobs });
+    const s = M.snapshot({ videos, overview: null });
+    const p = M.partition(videos);
+    const ids = Object.values(p).flatMap((list) => list.map((v) => v.id));
+    assert.equal(ids.length, videos.length, `round ${round}: every video in a group`);
+    assert.equal(new Set(ids).size, ids.length, `round ${round}: none twice`);
+    assert.equal(s.liveShelf + s.liveNeedsYou, s.live, `round ${round}`);
+    assert.equal(s.listed + s.ideas, s.total);
+    assert.equal(M.liveVideos(videos).length, s.counts.live);
+  }
+});
+
+test('the edge cases on their own: a cancelled video, a video live on one platform only, an imported one, a duplicate title', () => {
+  const items = [
+    item('cancelled', { id: 'gone' }),
+    item('published', { id: 'one' }), item('published', { id: 'three' }), item('published', { id: 'by-hand' }),
+    item('published', { id: 'twin-a', title: 'PHP2Shell: websites ka khatarnaak bug' }), item('published', { id: 'twin-b', title: 'PHP2Shell: websites ka khatarnaak bug' }),
+  ];
+  const posts = [
+    post('one', 'youtube', 'published'), post('one', 'instagram', 'failed', 'Instagram could not process this video'), // live on ONE platform, the other failed
+    post('three', 'youtube', 'published'), post('three', 'instagram', 'published'), post('three', 'facebook', 'published'),
+    { ...post('by-hand', 'youtube', 'published'), mode: 'manual' }, // an imported / hand-recorded post is a published video like any other
+    post('twin-a', 'youtube', 'published'), post('twin-b', 'youtube', 'published'),
+  ];
+  const videos = M.buildVideos({ items, posts });
+  const s = M.snapshot({ videos, overview: null });
+  assert.equal(s.total, 5, 'the cancelled one is not a video');
+  assert.equal(s.live, 5, '5 videos, not 8 posts: live is per video, and two videos with the same title are two videos');
+  assert.deepEqual([s.liveNeedsYou, s.liveShelf, s.needsYou], [1, 4, 1], 'only the one with the failed upload also needs him');
+  assert.deepEqual(s.parts, { needs: 1, working: 0, scheduled: 0, live: 4, ideas: 0 });
+});
+
+test('Stats and the strip count the same videos: every video with a published post is live, whatever its state says right now', () => {
+  const states = ['published', 'uploading', 'scheduled', 'approved', 'failed'];
+  const items = states.map((s) => item(s, { id: `s-${s}` }));
+  const posts = items.map((it) => post(it.id, 'youtube', 'published'));
+  const videos = M.buildVideos({ items, posts });
+  const published = new Set(posts.map((p) => p.content_id)); // what Stats counts: videos with at least one published post
+  assert.deepEqual(M.liveVideos(videos).map((v) => v.id).sort(), [...published].sort());
+  assert.equal(M.snapshot({ videos, overview: null }).live, 5);
+});
+
+test('the definitions are written in plain English next to the numbers', () => {
+  for (const key of ['video', 'listed', 'live', 'needsYou']) {
+    assert.equal(typeof M.DEFINITIONS[key], 'string', key);
+    assert.ok(M.DEFINITIONS[key].length > 40, key);
+  }
+  assert.match(M.DEFINITIONS.live, /once/);
+  assert.match(M.DEFINITIONS.listed, /idea/i);
+});
+
 test('a video counts in one frame only', () => {
   const videos = M.buildVideos({ items: STATES.map((s) => item(s)) });
   const g = M.groupByFrame(videos);

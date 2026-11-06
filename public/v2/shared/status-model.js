@@ -78,6 +78,12 @@ export function buildVideos({ items = [], posts = [], jobs = [], learned = [] } 
   return Object.freeze(items.filter((i) => i.state !== 'cancelled').map((i) => toVideo(i, { posts: postsOf.get(i.id) ?? [], jobs: jobsOf.get(i.id) ?? [], learned: done.has(i.id) })));
 }
 
+// The server moves the state with the LAST platform's event (publisher.js moveContent): while Instagram uploads after YouTube went live, the
+// state says uploading, scheduled or even failed. A video with a published post is live whatever the state says (DEFINITIONS.live), so the
+// strip's Live frame and Stats' "published videos" are the same set.
+const LIVE_ELSEWHERE = new Set(['uploading', 'scheduled', 'approved', 'failed']);
+const isLive = (video) => video.state === 'published' || (LIVE_ELSEWHERE.has(video.state) && video.posts.some((p) => p.state === 'published'));
+
 /** The one stage of a video (null only for a cancelled one). An unknown state shows as an idea: visible, never dropped. */
 export function stage(video) {
   const s = video.state;
@@ -86,7 +92,7 @@ export function stage(video) {
     if (video.jobs.some((j) => j.type === 'content.script')) return 'writing';
     if (MAKING_STATES.has(s) && video.jobs.some((j) => MAKING_JOB.test(j.type))) return 'editing';
   }
-  if (s === 'published') return video.learned ? 'learned' : 'live';
+  if (isLive(video)) return video.learned ? 'learned' : 'live';
   if (s === 'failed') return video.posts.length ? 'ready' : 'editing';
   return BASE_STAGE[s] ?? 'idea';
 }
@@ -242,12 +248,45 @@ export function nextAction({ videos = [], overview = null, accounts = null, sett
   return answer('none');
 }
 
+// ---------- ONE definition of "videos", "live" and "needs you" ----------
+// Written in plain English so a page's words and a test can quote them. Every page (Today strip and day line, the Videos header, list and
+// Live shelf, the shell badges, Stats "published videos") takes its numbers from snapshot() below; none of them filters or counts on its own.
+export const DEFINITIONS = Object.freeze({
+  video: 'A video is any piece of content that is not cancelled. Ideas count too: an idea is a video at the Idea stage. Posts are not videos: a video on three platforms is one video.',
+  listed: 'The Videos page lists every video except the ideas, which live on the Ideas page. Its number is the total minus the ideas.',
+  live: 'A video is live when at least one platform has it. It counts once, even when it is on several platforms or one of its uploads failed. Stats counts these same videos as "published".',
+  needsYou: 'A video needs you when it waits for your recording, your review or your publish, or when one of its uploads needs one tap from you. It counts once, whatever else it is.',
+});
+
+/** The videos that are live (stage live or learned): the same set as the strip's Live frame, and Stats' "published videos". */
+export const liveVideos = (videos) => Object.freeze(videos.filter((v) => frameOf(v) === 'live'));
+
+/**
+ * Every video in exactly one group, in this order of priority: needs (the core needsYou()), then by frame: working (writing, editing),
+ * scheduled, live (the ones that do not also need you), ideas. The Videos list is this partition; its Live shelf is `live`, the other live
+ * videos are in `needs` with their Needs fix tag.
+ */
+export function partition(videos) {
+  const needs = needsYou(videos);
+  const need = new Set(needs.map((v) => v.id));
+  const rest = (frames) => Object.freeze(videos.filter((v) => !need.has(v.id) && frames.includes(frameOf(v))));
+  return Object.freeze({ needs, working: rest(['writing', 'editing']), scheduled: rest(['scheduled']), live: rest(['live']), ideas: rest(['idea']) });
+}
+
 // ---------- the one source of every number ----------
 export function snapshot({ videos = [], overview = null, workerPaused } = {}) {
   const c = counts(videos);
   const you = needsYou(videos);
   const rows = problems(overview, { videos, workerPaused });
-  return Object.freeze({ videos, counts: c, total: countsTotal(c), needsYou: you.length, needsYouIds: Object.freeze(you.map((v) => v.id)), problems: rows, problemCount: rows.length, stopped: isStopped(overview), scheduled: c.scheduled });
+  const p = partition(videos);
+  const parts = Object.freeze({ needs: p.needs.length, working: p.working.length, scheduled: p.scheduled.length, live: p.live.length, ideas: p.ideas.length });
+  return Object.freeze({
+    videos, counts: c, total: countsTotal(c), needsYou: you.length, needsYouIds: Object.freeze(you.map((v) => v.id)),
+    problems: rows, problemCount: rows.length, stopped: isStopped(overview), scheduled: c.scheduled,
+    ideas: c.idea, listed: countsTotal(c) - c.idea, // DEFINITIONS.video / listed
+    live: c.live, liveShelf: parts.live, liveNeedsYou: c.live - parts.live, // DEFINITIONS.live: live = liveShelf + liveNeedsYou
+    parts, // the sizes of partition(): they add up to total
+  });
 }
 
 /** The Today day line: "2 problems to fix first · 12 videos need you · 3 videos scheduled", or the all-clear sentence. */
