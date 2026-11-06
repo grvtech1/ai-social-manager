@@ -34,7 +34,7 @@ export function createToastRegion({ doc = globalThis.document, duration = TOAST_
 
   function toast(message, { undo = null } = {}) {
     if (typeof message !== 'string' || message.trim() === '') throw new TypeError('a toast needs a message');
-    if (undo && (typeof undo.label !== 'string' || undo.label === '' || typeof undo.onUndo !== 'function')) throw new TypeError('a toast Undo needs a label and onUndo');
+    if (undo && (typeof undo.label !== 'string' || undo.label === '' || typeof undo.onUndo !== 'function')) throw new TypeError('a toast action needs a label and onUndo');
     const undoBtn = undo ? h(doc, 'button', { type: 'button', class: 'pp-toast__undo' }, undo.label) : null;
     const el = h(doc, 'div', { class: 'pp-toast' }, h(doc, 'p', { class: 'pp-toast__text' }, message), ...(undoBtn ? [undoBtn] : []));
     let timer = null;
