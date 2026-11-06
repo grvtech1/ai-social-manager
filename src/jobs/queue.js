@@ -49,8 +49,10 @@ export function claimNext(db, workerId, leaseMs, now = new Date()) {
     );
     if (!row) return null;
     const lease = new Date(now.getTime() + leaseMs).toISOString();
+    // A reply send starts every run without the record of an earlier one: a "not delivered" left by a pause must not outlive a run that dies mid-send.
     db.run(
-      `UPDATE jobs SET status = 'running', attempts = attempts + 1, lease_owner = ?, lease_expires_at = ?, started_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'`,
+      `UPDATE jobs SET status = 'running', attempts = attempts + 1, lease_owner = ?, lease_expires_at = ?, started_at = ?, updated_at = ?,
+         result_json = CASE WHEN type = 'community.send_reply' THEN NULL ELSE result_json END WHERE id = ? AND status = 'queued'`,
       workerId, lease, now.toISOString(), now.toISOString(), row.id
     );
     addEvent(db, row.id, 'info', `started (attempt ${row.attempts + 1}/${row.max_attempts})`);

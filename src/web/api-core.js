@@ -278,15 +278,19 @@ export function registerCore(router, ctx) {
     ok(res, { ops: getOps(db), worker: { ...worker, health: workerHealth({ ...worker, running: worker.running && !getOps(db).paused.worker }) }, lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), vault: { ...vault, lastError }, lastBackup, sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
   });
   // From the phone only a stop and a pause go through; releasing and resuming are laptop actions (phoneOpsRefusal reads the body strictly).
+  // A refused attempt is written to the audit log (the route only, never the body).
   const phoneOnlyStops = (req, pathname, body) => {
     const refusal = req.viaPhone ? phoneOpsRefusal(pathname, body) : null;
-    if (refusal) throw new AppError('laptop_only', refusal, { status: 403 });
+    if (!refusal) return;
+    db.audit('phone', 'phone.refused', pathname, null);
+    throw new AppError('laptop_only', refusal, { status: 403 });
   };
+  const actorOf = (req) => (req.viaPhone ? 'phone' : 'laptop'); // who changed it, for the audit log
   router.post('/api/ops/emergency-stop', async (req, res) => {
     const body = await readJson(req);
     phoneOnlyStops(req, '/api/ops/emergency-stop', body);
     const { on } = body;
-    const ops = updateOps(db, { emergencyStop: Boolean(on) });
+    const ops = updateOps(db, { emergencyStop: Boolean(on) }, actorOf(req));
     ctx.log.warn(`emergency stop ${on ? 'ON' : 'off'}`);
     if (!on) resumePaused(db, ['publish.post']);
     ok(res, ops);
@@ -296,7 +300,7 @@ export function registerCore(router, ctx) {
     phoneOnlyStops(req, '/api/ops/pause', body);
     const { component, paused } = body;
     if (!['worker', 'scheduler', 'paidGeneration', 'publishing'].includes(component)) throw invalid('Unknown component');
-    ok(res, updateOps(db, { paused: { [component]: Boolean(paused) } }));
+    ok(res, updateOps(db, { paused: { [component]: Boolean(paused) } }, actorOf(req)));
   });
   // Back up now runs as the daily job does (one at a time with it, drilled, the vault included): the page follows the job.
   router.post('/api/ops/backup', (req, res) => ok(res, enqueue(db, { type: 'ops.backup', idempotencyKey: `manual:ops.backup:${Date.now()}`, maxAttempts: 1 }), 202));
