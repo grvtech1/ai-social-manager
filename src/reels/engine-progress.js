@@ -4,7 +4,10 @@
 //  1. Memory is bounded whatever it prints. Lines are cut at 16 KB by a splitter that keeps at most one partial line; the
 //     log keeps at most 300 events and the tail at most 20 lines of 300 characters.
 //  2. A progress event is built from NUMBERS the parser read (digits only, bounded) and from this file's own English words.
-//     The child's text never reaches a job event: a hostile scene cannot put words into the job log through a progress line.
+//     The child's text never reaches a job event THROUGH A PROGRESS LINE: a hostile scene cannot put words into the job log that way.
+//     The only child text that can reach a job's error is the short detail of a few failure codes (engine-runner.js withDetail), cut
+//     to 160 characters with control characters and absolute paths removed (cleanText below), and the job boundary (jobs/engine-reels.js)
+//     wraps every other unexpected error in plain words.
 //  3. The final line `RESULT {json}` is accepted only when it is ASCII, at most 8192 JSON characters, valid JSON and it fits the
 //     zod schema below. Unknown fields are dropped. The caller still has to check it against what it knows (exit code, tool).
 //
@@ -178,6 +181,11 @@ export function createProgressTracker({ log = () => {}, now = Date.now, limits =
 const int = (max) => z.number().int().min(0).max(max);
 const text = (max) => z.string().max(max);
 const num = (max) => z.number().finite().min(0).max(max);
+// Text and lists that are only shown to a person are CUT to the length the app keeps, never refused: the engine itself cuts a long
+// line to strings of 500 characters (+ "...") and lists of 50, and its lists of addresses and warnings have no limit of their own.
+// A refused line would hide the real reason of a failure. What the app compares or needs exactly (paths, codes, names) stays strict.
+const cutText = (max) => z.string().transform((v) => v.slice(0, max));
+const cutList = (item, max) => z.array(item).transform((list) => list.slice(0, max));
 
 // `tool` is any short name, not only a tool of the engine: a tool_missing result carries the name of the missing program in
 // the same field (lib/result.mjs merges the failure details over it). The caller checks it for an ok result only.
@@ -192,11 +200,11 @@ const RESULT_SCHEMA = z.object({
   spec: text(1024).optional(),
   reelId: text(64).optional(),
   windows: z.object({ total: int(100_000), cached: int(100_000), rendered: int(100_000) }).optional(),
-  gpu: z.object({ requested: text(20).optional(), used: text(40).optional(), verified: z.boolean().optional(), slowPath: z.boolean().optional(), renderer: text(300).optional(), reason: text(40).optional() }).optional(),
+  gpu: z.object({ requested: text(20).optional(), used: text(40).optional(), verified: z.boolean().optional(), slowPath: z.boolean().optional(), renderer: cutText(300).optional(), reason: text(40).optional() }).optional(),
   lock: z.object({ waitedS: num(1e7) }).optional(),
   outputs: z.array(z.object({ kind: text(20), path: text(1024), bytes: int(2 ** 40), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() })).max(50).optional(),
   secs: num(1e8).optional(),
-  warnings: z.array(z.object({ code: text(60), msg: text(1000) })).max(100).optional(),
+  warnings: cutList(z.object({ code: text(60), msg: cutText(1000) }), 100).optional(),
   truncated: z.boolean().optional(),
   // what a failure adds (README, "The RESULT line"); only what the app turns into a message
   reason: text(40).optional(),
@@ -206,9 +214,9 @@ const RESULT_SCHEMA = z.object({
   drive: text(40).optional(),
   freeMB: num(1e9).optional(),
   minMB: num(1e9).optional(),
-  failures: z.array(z.object({ check: text(60), t: z.number().finite().nullable().optional(), msg: text(500) })).max(50).optional(),
+  failures: cutList(z.object({ check: text(60), t: z.number().finite().nullable().optional(), msg: cutText(500) }), 50).optional(),
   lint: z.object({ errors: int(1e6), warnings: int(1e6) }).partial().optional(),
-  urls: z.array(text(300)).max(20).optional(),
+  urls: cutList(cutText(300), 20).optional(),
 });
 
 const deepFreeze = (v) => {

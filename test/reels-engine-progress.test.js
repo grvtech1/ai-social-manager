@@ -262,7 +262,7 @@ test('RESULT: the schema refuses wrong types and out-of-range values, and says w
   for (const patch of [{ v: 2 }, { tool: 5 }, { tool: '' }, { tool: 'x'.repeat(61) }, { ok: 'yes' }, { code: 'Not A Code' }, { code: 'x'.repeat(50) }, { exit: 256 }, { exit: -1 }, { exit: 1.5 }, { retryable: 1 },
     { message: 42 }, { windows: { total: -1, cached: 0, rendered: 0 } }, { windows: { total: 1e9, cached: 0, rendered: 0 } }, { windows: { total: 'a', cached: 0, rendered: 0 } },
     { outputs: [{ kind: 'video', path: 'x', bytes: -5, sha256: 'a'.repeat(64) }] }, { outputs: [{ kind: 'video', path: 'x', bytes: 5, sha256: 'zz' }] },
-    { outputs: new Array(51).fill({ kind: 'video', path: 'x', bytes: 5 }) }, { warnings: new Array(101).fill({ code: 'a', msg: 'b' }) }, { secs: 'fast' }, { reelId: 7 }]) {
+    { outputs: new Array(51).fill({ kind: 'video', path: 'x', bytes: 5 }) }, { secs: 'fast' }, { reelId: 7 }]) {
     const r = bad(patch);
     assert.equal(r.ok, false, JSON.stringify(patch).slice(0, 80));
     assert.equal(r.reason, 'schema');
@@ -270,6 +270,35 @@ test('RESULT: the schema refuses wrong types and out-of-range values, and says w
     assert.ok(r.fields.every((f) => typeof f === 'string' && f.length < 80));
   }
   assert.equal(parseResultLine(line({ v: 1, tool: 'render', ok: true })).ok, false, 'missing required fields');
+});
+
+test('RESULT: informational text and lists longer than the app shows are CUT, the line is still accepted (L1: a refused line hides the real reason of a failure)', () => {
+  const base = { v: 1, tool: 'render', ok: false, retryable: false, exit: 5, code: 'gate_failed', message: 'm' };
+  // the engine itself cuts a long line to strings of 500 characters + "..." and lists of 50, so these are normal lines
+  const gate = parseResultLine(line({ ...base, failures: [{ check: 'FLASH', t: 1.5, msg: 'f'.repeat(503) }, { check: 'STILL', t: null, msg: 'short' }] }));
+  assert.equal(gate.ok, true, JSON.stringify(gate));
+  assert.equal(gate.result.failures[0].msg.length, 500);
+  assert.equal(gate.result.failures[1].msg, 'short');
+  const net = parseResultLine(line({ ...base, code: 'page_network_blocked', exit: 1, urls: Array.from({ length: 25 }, (_, i) => `http://evil.example/${i}${'u'.repeat(400)}`.slice(0, 480)).slice(0, 12).concat(Array.from({ length: 13 }, (_, i) => `http://b.example/${i}`)) }));
+  assert.equal(net.ok, true, JSON.stringify(net));
+  assert.equal(net.result.urls.length, 20, 'the list is cut to 20');
+  assert.ok(net.result.urls.every((u) => u.length <= 300), 'each address is cut to 300');
+  assert.equal(net.result.urls[19], 'http://b.example/7', 'the first entries stay');
+  const many = parseResultLine(line({ ...OK, warnings: Array.from({ length: 120 }, (_, i) => ({ code: 'w', msg: `m${i}` })) }));
+  assert.equal(many.ok, true);
+  assert.equal(many.result.warnings.length, 100);
+  assert.equal(many.result.warnings[99].msg, 'm99');
+  const longWarning = parseResultLine(line({ ...OK, warnings: [{ code: 'gpu_unverified', msg: 'w'.repeat(1200) }], gpu: { renderer: 'R'.repeat(400) } }));
+  assert.equal(longWarning.ok, true);
+  assert.equal(longWarning.result.warnings[0].msg.length, 1000);
+  assert.equal(longWarning.result.gpu.renderer.length, 300);
+  assert.ok(Object.isFrozen(longWarning.result.warnings[0]));
+});
+
+test('RESULT: what the app compares or needs exactly is still refused when it is too long (a path, a code, the tool)', () => {
+  assert.equal(parseResultLine(line({ ...OK, outputs: [{ kind: 'video', path: 'x'.repeat(1025), bytes: 5 }] })).ok, false);
+  assert.equal(parseResultLine(line({ ...OK, code: 'x'.repeat(50) })).ok, false);
+  assert.equal(parseResultLine(line({ ...OK, warnings: [{ code: 'c'.repeat(61), msg: 'm' }] })).ok, false);
 });
 
 test('RESULT: a minimal valid line (only the required fields) is accepted', () => {
