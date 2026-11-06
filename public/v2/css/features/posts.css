@@ -73,6 +73,8 @@
 
 [data-kind="v2"] .pp-psec { border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
 [data-kind="v2"] .pp-psec > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-3); min-height: var(--pp-target); padding: var(--pp-space-2) var(--pp-card-pad); cursor: pointer; list-style: none; }
+[data-kind="v2"] .pp-missing > summary { display: flex; align-items: center; min-height: var(--pp-target); cursor: pointer; }
+[data-kind="v2"] .pp-missing > summary:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
 [data-kind="v2"] .pp-psec > summary::-webkit-details-marker { display: none; }
 [data-kind="v2"] .pp-psec > summary:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
 [data-kind="v2"] .pp-psec[open] > summary .i { transform: rotate(var(--pp-chev-rotate-open)); }

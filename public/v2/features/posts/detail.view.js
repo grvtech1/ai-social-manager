@@ -104,7 +104,7 @@ function markForm(platform, name) {
 
 function destination(m, platform, name, ui) {
   const w = m.where[platform];
-  const missing = (w.missing ?? []).length ? html`<details class="small"><summary>${T.where.missingTitle}</summary><ul>${w.missing.map((x) => html`<li>${x}</li>`)}</ul></details>` : '';
+  const missing = (w.missing ?? []).length ? html`<details class="small pp-missing"><summary>${T.where.missingTitle}</summary><ul>${w.missing.map((x) => html`<li>${x}</li>`)}</ul></details>` : '';
   let body;
   if (w.posted) body = html`<p class="small">${fmt(T.where.postedAt, { name })}${w.url ? html` · <a href="${w.url}" target="_blank" rel="noopener noreferrer">${T.where.openPost}</a>` : ''}</p>`;
   else if (platform === 'facebook' && m.state === 'approved' && w.ready) {

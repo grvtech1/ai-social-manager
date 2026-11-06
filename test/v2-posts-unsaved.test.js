@@ -195,3 +195,17 @@ test('every sentence the route announces assertively is also drawn on the page',
     assert.match(near, /patch\(\{ (error|tagError)|error = |innerHTML|loadFailed|\.say\('assertive', added\.error\)/, `line ${i + 1}: ${line.trim()}`);
   });
 });
+
+// ---------- browser finding: every <summary> is a 44 px target ----------
+test('every summary in the posts files has a rule with min-height var(--pp-target)', () => {
+  const css = fs.readFileSync(path.join(root, 'public/v2/css/features/posts.css'), 'utf8');
+  const view = fs.readFileSync(path.join(root, 'public/v2/features/posts/detail.view.js'), 'utf8');
+  const parents = [...view.matchAll(/<details class="([^"]+)"[^>]*><summary/g)].map((m) => m[1]);
+  assert.ok(parents.length >= 2, 'the section summary and the missing-items summary');
+  for (const cls of parents) {
+    const main = cls.split(' ').find((c) => c.startsWith('pp-'));
+    assert.ok(main, `${cls}: a details with a pp- class`);
+    const rule = css.split('\n').find((l) => l.includes(`.${main} > summary {`));
+    assert.ok(rule && /min-height: var\(--pp-target\)/.test(rule), `${main} > summary has the 44 px target`);
+  }
+});
