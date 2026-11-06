@@ -383,3 +383,37 @@ test('sendReply records "not delivered" for a refusal before the platform was ca
   updateOps(db, { emergencyStop: true });
   await assert.rejects(comments.sendReply({ db, secrets, settings: settingsFor(db), commentId: id }), (e) => e instanceof PausedError);
 });
+
+test('Instagram replies follow the same rule: sent on success; a refusal or a bad token is safe to send again; "unknown error", a rate-limit answer and a server error are not', async (t) => {
+  const { db, post } = rig();
+  saveAccount(db, 'instagram', { status: 'connected', scopes: ['instagram_business_manage_comments'] });
+  let answer = json(200, { id: 'ig_reply_1' });
+  const calls = stubFetch(t, () => answer);
+  const first = approved(db, { platform: 'instagram' });
+  await post(first);
+  assert.equal((await runNext(db)).status, 'succeeded');
+  assert.equal(statusOf(db, first), 'sent');
+  assert.match(calls[0], /\/replies$/);
+  assert.equal(db.get('SELECT reply_remote_id FROM comments WHERE id = ?', first).reply_remote_id, 'ig_reply_1');
+
+  const cases = [
+    [400, { error: { code: 100, message: 'Invalid parameter' } }, 'not_delivered'],
+    [400, { error: { code: 190, message: 'Invalid OAuth access token' } }, 'not_delivered'],
+    [400, { error: { code: 1, message: 'An unknown error occurred' } }, 'ambiguous'],
+    [400, { error: { code: 4, message: 'Application request limit reached' } }, 'ambiguous'],
+    [400, { error: { code: 2, message: 'Service temporarily unavailable', is_transient: true } }, 'ambiguous'],
+    [500, { error: { code: 2, message: 'Server error' } }, 'ambiguous'],
+  ];
+  for (const [status, body, delivery] of cases) {
+    const id = approved(db, { platform: 'instagram' });
+    answer = json(status, body);
+    await post(id);
+    const failed = await runNext(db);
+    assert.equal(failed.status, 'failed', `${status} ${JSON.stringify(body.error)}`);
+    assert.equal(failed.result.delivery, delivery, `${status} ${JSON.stringify(body.error)}`);
+    assert.equal(statusOf(db, id), 'approved');
+    const again = await post(id);
+    assert.equal(Boolean(again.error), delivery === 'ambiguous', `${delivery}: a second send is ${delivery === 'ambiguous' ? 'refused' : 'queued'}`);
+    if (!again.error) await runNext(db); // the new job runs (and is refused again by the same answer), so the next case starts from an empty queue
+  }
+});
