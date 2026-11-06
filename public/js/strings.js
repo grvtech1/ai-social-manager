@@ -388,3 +388,39 @@ export const PATH_DESCS = Object.freeze({
   fullai: 'AI voice reads the script — you control the style',
   animated: 'Animated avatar lip-syncs to your script',
 });
+
+// ---------------------------------------------------------------------------
+// 3D reel engine card (Studio -> Poori AI video) - R3-PORT-4
+// ---------------------------------------------------------------------------
+export const REEL_ENGINE = Object.freeze({
+  title: '3D reel engine',
+  lead: 'Make a 3D reel from a reel folder on this PC. A preview is small and quick. A render makes the full video and files it for review. Nothing is published.',
+  loading: 'Loading the reel engine…',
+  offTitle: 'Reel engine is off.',
+  offBody: 'Turn it on in Settings, under Voice and video.',
+  openSettings: 'Open Settings',
+  noRoot: 'The reels folder was not found on this PC.',
+  noProjects: 'No reel folders found. A reel folder holds a file that ends in .spec.json.',
+  reelLabel: 'Reel folder',
+  specLabel: 'Spec file',
+  onItem: 'File the finished video on this item (otherwise it becomes a new item)',
+  noImport: 'This folder has no app-import.json, so it can only be previewed.',
+  estimate: 'Estimate',
+  preview: 'Preview',
+  render: 'Render',
+  stop: 'Stop',
+  loadFailed: 'The reel engine card could not load',
+  queued: 'Waiting in line. The app makes one video at a time.',
+  retryAt: 'Waiting to try again at',
+  retryLater: 'Waiting to try again.',
+  paused: 'Paused.',
+  starting: 'Starting…',
+  assembling: 'All windows are ready. Putting the video together.',
+  previewReady: 'Preview is ready.',
+  renderReady: 'The video is ready and filed for review. Nothing is published.',
+  failed: 'Failed.',
+  stopped: 'Stopped. A render that was running ends within about a minute.',
+  openItem: 'Open the item',
+  openVideo: 'Open the video',
+  started: 'Started',
+});

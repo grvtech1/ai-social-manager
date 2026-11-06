@@ -154,3 +154,9 @@
 .fullai-start-btn {
   min-width: 10rem;
 }
+
+/* R3-PORT-4 - the 3D reel engine card under the voice panel (studio-reelengine.js). */
+.reel-engine { margin-top: 1rem; }
+.reel-engine-job { margin-top: 0.75rem; }
+.reel-engine-events { margin: 0.25rem 0; padding-left: 1.25rem; }
+.reel-engine-phone { max-width: 15rem; margin: 0.5rem 0; }

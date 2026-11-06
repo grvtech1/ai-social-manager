@@ -135,6 +135,10 @@ const SECTIONS = {
     ['production.screenTutorial.stabilize', 'Steady a phone filming the laptop', 'select', 'auto = stabilise when the camera-shake score says it is needed · off = never', ['auto', 'off']],
     ['production.screenTutorial.followCursor', 'Zoom follows your mouse (laptop recordings made here)', 'checkbox', 'Only the mouse position and clicks are noted while you record (never the keyboard); they stay with the recording to steer its zoom.'],
   ],
+  // R3-PORT-4: the 3D reel engine switch (off by default; the programs it needs are named in data\local-tools.json, not here)
+  reelEngine: [
+    ['engineReels.enabled', 'Reel engine (3D reels)', 'checkbox', 'Lets this app make 3D reels from a reel folder on this PC (Studio, Poori AI video). It opens Chrome and needs free memory and disk space while it works. Off until you turn it on. Nothing is published by it.'],
+  ],
   automation: [
     ['review.humanOnly', 'Human-only: block AI voices and AI avatars in published videos (your voice, your face, your words); AI B-roll such as Veo clips is allowed only when labelled', 'checkbox'],
     ['review.acceptStandardAiDisclosure', 'Standing decision: accept the standard AI-voice disclosure (no AI images, no sponsorship) without asking each time', 'checkbox'],
@@ -171,7 +175,7 @@ function isOnboardingComplete(s) {
 
 const GROUPS = {
   creator: ['brand', 'presenter'],
-  production: ['production', 'screenTutorial'],
+  production: ['production', 'screenTutorial', 'reelEngine'],
   ai: ['ai'],
   publishing: ['publishing', 'automation'],
   advanced: ['strategy', 'community', 'cloud'],
