@@ -94,6 +94,11 @@ test('toast: while the pointer is over it or focus is in it, it stays; when both
   undo.focus();
   p.timers.advance(30_000);
   assert.equal(p.toasts().length, 1, 'held by keyboard focus');
+  const el2 = p.toasts()[0];
+  el2.dispatchEvent(new FakeEvent('pointerenter', { bubbles: false }));
+  el2.dispatchEvent(new FakeEvent('pointerleave', { bubbles: false }));
+  p.timers.advance(30_000);
+  assert.equal(p.toasts().length, 1, 'the pointer left but focus is still inside: it keeps waiting');
   p.opener.focus();
   p.timers.advance(8000);
   assert.equal(p.toasts().length, 0);
