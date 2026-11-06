@@ -45,6 +45,8 @@ const store = createStore({ status: 'ready', snapshot: snap() });
 const appData = { store, load: async () => { store.set({ status: 'ready', snapshot: snap() }); } };
 const api = async (method, path, body) => {
   window.__calls.push(method + ' ' + path + (body ? ' ' + JSON.stringify(body) : ''));
+  if (path.endsWith('/produce') && window.__failNext) { window.__failNext = false; throw new Error('server busy'); }
+  if (path.endsWith('/produce') && window.__failProduceOnce) { window.__failProduceOnce = false; throw new Error('server busy'); }
   if (path.endsWith('/produce')) { writing += 1; return { item: { id: 'v' }, jobId: 'j' }; }
   if (method === 'POST' && path === '/api/topics') return { id: 'own1' };
   if (path.endsWith('/factpack')) return { facts: [], independentSources: 0 };
@@ -254,4 +256,42 @@ test('phone 390: page <= 2,500 px, no sideways overflow, every button 44 px, the
   assert.equal(await evalJs(`[...document.querySelectorAll("#view .btn, #view .id-row")].filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < ${LIMIT.target}).length`), 0, 'every target is 44 px');
   assert.equal(await evalJs('getComputedStyle(document.querySelector(".id-poster")).display'), 'none');
   assert.equal(await evalJs('document.querySelectorAll("#view .btn-primary").length'), 1);
+});
+
+test('every result is visible text: Later and Undo show a toast, and an error stays on the page through a repaint', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  await evalJs(key('l'));
+  await sleep(150);
+  assert.match(await evalJs('document.querySelector(".pp-toast .pp-toast__text").textContent'), /Moved to the back of the queue/);
+  await evalJs(key('x'));
+  await sleep(150);
+  await evalJs(key('u'));
+  await sleep(150);
+  assert.match(await evalJs('[...document.querySelectorAll(".pp-toast .pp-toast__text")].map((t) => t.textContent).join(" | ")'), /Undone/);
+  // a failed start keeps its reason on the page after the next move repaints it
+  await evalJs('window.__failNext = true');
+  await evalJs(key('Enter'));
+  await sleep(300);
+  assert.match(await evalJs('document.getElementById("id-error").textContent'), /Could not start this video/);
+  assert.equal(await evalJs('document.getElementById("id-error").hidden'), false);
+  await evalJs(key('j'));
+  await sleep(100);
+  assert.equal(await evalJs('document.getElementById("id-error").hidden'), false, 'the error is still there after a repaint');
+});
+
+test('a retry of his own topic after a failure does not make the topic twice', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  await evalJs('window.__failProduceOnce = true');
+  await evalJs(clickEl('[data-action=own]'));
+  await sleep(200);
+  await evalJs('(() => { const i = document.getElementById("own-title"); i.value = "How I plan one video a day"; i.dispatchEvent(new Event("input", { bubbles: true })); })()');
+  await evalJs(clickEl('[data-dialog-role=submit]'));
+  await sleep(400);
+  assert.match(await evalJs('document.getElementById("own-title-err").textContent'), /Could not start the video/);
+  await evalJs(clickEl('[data-dialog-role=submit]'));
+  await sleep(500);
+  const made = (await evalJs(calls())).filter((c) => c.startsWith('POST /api/topics {'));
+  assert.equal(made.length, 1, `the topic was made once: ${made.join(' | ')}`);
 });

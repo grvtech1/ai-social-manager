@@ -385,3 +385,51 @@ test('startOwn makes the topic with a trimmed title and then starts it; ids are 
     ['POST', '/api/topics/a%2Fb/dismiss', {}],
   ]);
 });
+
+// ---------- fix round: a retry of his own topic, and a list the server cut ----------
+test('a failed start of a topic of his own is retried WITHOUT making the topic twice', async () => {
+  const calls = [];
+  let failProduce = true;
+  const fake = async (method, path, body) => {
+    calls.push(`${method} ${path}`);
+    if (method === 'POST' && path === '/api/topics') return { id: 'top1' };
+    if (path.endsWith('/produce') && failProduce) { failProduce = false; throw new Error('server busy'); }
+    return {};
+  };
+  const made = new Map();
+  await assert.rejects(api.startOwn(fake, 'A video about one trick', made), /server busy/);
+  await api.startOwn(fake, '  A video about one trick ', made);
+  assert.deepEqual(calls, ['POST /api/topics', 'POST /api/topics/top1/produce', 'POST /api/topics/top1/produce'], 'the topic is created once');
+  await api.startOwn(fake, 'A video about one trick', made);
+  assert.equal(calls.filter((c) => c === 'POST /api/topics').length, 2, 'after a success the same words make a new topic');
+});
+
+test('a different title after a failure makes its own topic', async () => {
+  const made = new Map();
+  const ids = ['a', 'b'];
+  const calls = [];
+  const fake = async (m, p) => { calls.push(p); if (p === '/api/topics') return { id: ids.shift() }; if (p.includes('/a/')) throw new Error('x'); return {}; };
+  await assert.rejects(api.startOwn(fake, 'First idea here', made));
+  await api.startOwn(fake, 'Second idea here', made);
+  assert.deepEqual(calls, ['/api/topics', '/api/topics/a/produce', '/api/topics', '/api/topics/b/produce']);
+});
+
+test('loadIdeas says when the server cut the list at its cap', async () => {
+  const appData = { load: async () => {}, store: { get: () => ({ snapshot: null }) } };
+  const rows = (n) => Array.from({ length: n }, () => topic());
+  const run = (n) => api.loadIdeas({ appData, ask: (k, f) => f(), api: async () => rows(n), now: NOW });
+  assert.equal(api.TOPICS_CAP, 200);
+  assert.equal((await run(199)).capped, false);
+  assert.equal((await run(200)).capped, true);
+});
+
+test('a capped list says "N or more" in the summary and the counts', () => {
+  const plain = String(V.pageHtml(queueView(createQueue(ideas(5))), 0));
+  const capped = String(V.pageHtml(queueView(createQueue(ideas(5), { capped: true })), 0));
+  assert.match(plain, /5 ideas to sort\./);
+  assert.doesNotMatch(plain, /or more/);
+  assert.match(capped, /5 or more ideas to sort\./);
+  assert.match(capped, /5 or more left/);
+  assert.match(capped, /0 done, 5 or more left/);
+  assert.equal(queueView(createQueue(ideas(2), { capped: true })).capped, true);
+});

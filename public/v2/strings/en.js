@@ -84,10 +84,10 @@ export const STRINGS = deepFreeze({
   // R4-V2 P6-B3: the Ideas page. {n}, {done}, {left}, {why} are filled in by code.
   ideas: {
     title: 'Ideas', strip: 'Ideas · picked for you', loadFailed: 'Ideas did not load. Try again.', retry: 'Try again', loading: 'Loading ideas…',
-    summary: { some: { one: '{n} idea to sort.', other: '{n} ideas to sort.' }, hint: 'Start sends one to writing. Later moves it to the back. Drop removes it.', none: 'Nothing to sort.' },
+    summary: { some: { one: '{n} idea to sort.', other: '{n} ideas to sort.' }, capped: '{n} or more ideas to sort.', hint: 'Start sends one to writing. Later moves it to the back. Drop removes it.', none: 'Nothing to sort.' },
     writing: { one: '{n} video is being written.', other: '{n} videos are being written.', link: 'See them' },
     actions: { own: 'Start your own video', research: 'Find new ideas', researchQueued: 'Looking for new ideas. Come back in a minute.', researchFailed: 'Could not start the search for ideas: {why}' },
-    queue: { label: 'Ideas waiting', progress: '{done} done this session', left: '{left} left', progressLabel: '{done} done, {left} left', more: 'And {n} more in the queue' },
+    queue: { label: 'Ideas waiting', progress: '{done} done this session', left: '{left} left', leftCapped: '{left} or more left', progressLabel: '{done} done, {left} left', progressLabelCapped: '{done} done, {left} or more left', more: 'And {n} more in the queue' },
     focus: {
       region: 'The open idea', sources: { one: '{n} source', other: '{n} sources' }, big: 'Big story', timeSensitive: 'Time-sensitive',
       few: 'Only {n} sources so far. The script will mark anything that is not confirmed.', none: 'No source yet. The script will mark anything that is not confirmed.', sourcesLabel: 'Where it comes from', open: 'Open the story',

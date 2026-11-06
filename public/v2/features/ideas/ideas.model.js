@@ -67,15 +67,15 @@ export function buildIdeas(topics, now = Date.now()) {
 }
 
 // ---------- the queue (immutable) ----------
-/** { items: { id -> Idea }, order: id[], cur: id|null, done, total } */
-export function createQueue(ideas) {
+/** { items: { id -> Idea }, order: id[], cur: id|null, done, total, capped } (capped: the server cut the list, so counts say "or more") */
+export function createQueue(ideas, { capped = false } = {}) {
   const list = Array.isArray(ideas) ? ideas : [];
   const order = list.map((i) => i.id);
-  return Object.freeze({ items: Object.freeze(Object.fromEntries(list.map((i) => [i.id, i]))), order: Object.freeze(order), cur: order[0] ?? null, done: 0, total: order.length });
+  return Object.freeze({ items: Object.freeze(Object.fromEntries(list.map((i) => [i.id, i]))), order: Object.freeze(order), cur: order[0] ?? null, done: 0, total: order.length, capped: Boolean(capped) });
 }
 
 export function queueView(q) {
-  return Object.freeze({ open: q.order.map((id) => q.items[id]), current: q.cur ? q.items[q.cur] ?? null : null, done: q.done, left: q.order.length, total: q.total });
+  return Object.freeze({ open: q.order.map((id) => q.items[id]), current: q.cur ? q.items[q.cur] ?? null : null, done: q.done, left: q.order.length, total: q.total, capped: q.capped });
 }
 
 const next = (q, patch) => Object.freeze({ ...q, ...patch });

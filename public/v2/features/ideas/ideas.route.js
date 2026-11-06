@@ -43,6 +43,8 @@ export async function render(pageEl, rest, params, deps = {}) {
   let q = M.createQueue([]);
   let writing = null;
   let workerPaused = false;
+  let errorText = ''; // the last failure, kept on the page (a repaint must not hide it); live regions are for screen readers only
+  const ownTopics = new Map(); // title -> topic id, so a retry of a failed start does not make the topic twice
   const view = () => M.queueView(q);
 
   // ---------- painting ----------
@@ -52,14 +54,19 @@ export async function render(pageEl, rest, params, deps = {}) {
   }
   function paint(focusId) {
     pageEl.innerHTML = String(pageHtml(view(), writing));
+    showText(errorText);
     if (focusId !== undefined) focusRow(focusId);
   }
-  function showError(text) {
+  function showText(text) {
     const el = pageEl.querySelector('#id-error');
-    if (el) { el.textContent = text; el.hidden = false; }
+    if (el) { el.textContent = text; el.hidden = text === ''; }
+  }
+  function showError(text) {
+    errorText = text;
+    showText(text);
     say('assertive', text);
   }
-  const clearError = () => { const el = pageEl.querySelector('#id-error'); if (el) { el.textContent = ''; el.hidden = true; } };
+  const clearError = () => { errorText = ''; showText(''); };
   function updateWriting() {
     const next = writingOf(appData.store.get().snapshot);
     writing = next.writing;
@@ -118,7 +125,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     held.toast?.dismiss();
     q = M.restore(q, held.item, held.index);
     paint(held.item.id);
-    say('polite', T.toasts.undone);
+    toast(T.toasts.undone);
     return true;
   }
 
@@ -126,11 +133,11 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (view().left < 2) return;
     q = M.defer(q);
     paint(q.cur);
-    say('polite', T.toasts.later);
+    toast(T.toasts.later);
   }
 
   async function own() {
-    const { closed } = openOwn({ start: (title) => startOwn(call, title), say, doc });
+    const { closed } = openOwn({ start: (title) => startOwn(call, title, ownTopics), say, doc });
     const result = await closed;
     if (!result?.ok || !alive) return;
     toast(workerPaused ? T.toasts.startedPaused : T.toasts.started);
@@ -155,7 +162,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       if (!alive) return;
       writing = data.writing;
       workerPaused = data.workerPaused;
-      q = M.createQueue(data.ideas);
+      q = M.createQueue(data.ideas, { capped: data.capped });
       paint();
     } catch (err) {
       if (!alive || err?.name === 'AbortError') return;

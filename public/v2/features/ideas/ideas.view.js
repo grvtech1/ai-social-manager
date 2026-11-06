@@ -16,7 +16,9 @@ const POSTER_LOOK = Object.freeze({ news: 'blue', tool: 'pink', howto: 'neo', ga
 const shortTitle = (title) => String(title).split(/[:?]/)[0].slice(0, 34);
 
 export function summaryText(view) {
-  return view.left ? `${fmt(T.summary.some[view.left === 1 ? 'one' : 'other'], { n: view.left })} ${T.summary.hint}` : T.summary.none;
+  if (!view.left) return T.summary.none;
+  const count = view.capped ? fmt(T.summary.capped, { n: view.left }) : fmt(T.summary.some[view.left === 1 ? 'one' : 'other'], { n: view.left });
+  return `${count} ${T.summary.hint}`;
 }
 
 export const headerHtml = (view) => pageHeader({ strip: T.strip, title: T.title, summaryHtml: view ? summaryText(view) : '' });
@@ -42,8 +44,8 @@ function queueHtml(view) {
   const order = view.open;
   const { start, end } = windowOf(order.map((i) => i.id), view.current?.id, LIST_ROWS);
   const hidden = order.length - (end - start);
-  const label = fmt(T.queue.progressLabel, { done: view.done, left: view.left });
-  return html`<div class="id-queue"><div class="id-prog"><p class="id-prog-t"><span>${fmt(T.queue.progress, { done: view.done })}</span><span>${fmt(T.queue.left, { left: view.left })}</span></p>${progressBar({ value: view.done, max: view.total, label })}</div><div class="id-list" role="group" aria-label="${T.queue.label}">${order.slice(start, end).map((i) => row(i, view.current?.id))}</div>${hidden > 0 ? html`<p class="id-more">${fmt(T.queue.more, { n: hidden })}</p>` : ''}</div>`;
+  const label = fmt(view.capped ? T.queue.progressLabelCapped : T.queue.progressLabel, { done: view.done, left: view.left });
+  return html`<div class="id-queue"><div class="id-prog"><p class="id-prog-t"><span>${fmt(T.queue.progress, { done: view.done })}</span><span>${fmt(view.capped ? T.queue.leftCapped : T.queue.left, { left: view.left })}</span></p>${progressBar({ value: view.done, max: view.total, label })}</div><div class="id-list" role="group" aria-label="${T.queue.label}">${order.slice(start, end).map((i) => row(i, view.current?.id))}</div>${hidden > 0 ? html`<p class="id-more">${fmt(T.queue.more, { n: hidden })}</p>` : ''}</div>`;
 }
 
 function sourcesNote(idea) {
