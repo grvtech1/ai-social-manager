@@ -51,7 +51,7 @@ export const CUT_TEXT = Object.freeze({
   hint: 'Facebook takes Reels of 90 seconds at most. The cut is made from this video; no new render is needed.',
   failed: 'The 90 s version could not be made. Try again.', mediaFailed: 'Could not check the Facebook version. Close this window and open it again.',
   waiting: 'Waiting for the 90 s Facebook version…', nothingYet: 'Nothing can be published yet. See the reasons above.',
-  laptopOnly: 'Only on the laptop',
+  laptopOnly: 'Only on the laptop', ready: 'The 90 s Facebook version is ready. Facebook is on.',
 });
 
 /** The Publish button is off while every card is off: it says why, or that the Facebook cut is being made. */
@@ -64,12 +64,12 @@ const TERMINAL_BAD = new Set(['failed', 'cancelled']);
 
 /**
  * The button, its job line and its messages. deps: { videoId, makeCut(id) -> { jobId }, subscribeJobs(fn) -> off, lookupJob(id) -> job, pollNow(),
- * announce(kind, text), onState() (making started or stopped), onDone() (look at the video again) }. Returns { node, show(on), making(), stop() }.
+ * say(text) (the sheet's one status: each state once), onState() (making started or stopped), onDone() (look at the video again) }. Returns { node, show(on), making(), stop() }.
  * The job is followed through the ONE jobs poller: a finished job arrives as a `change` event; a job that finished before the poller ever saw it
  * is found by one lookup on the first tick that does not list it. A server refusal (409: the facts were old) also looks at the video again.
  */
 export function buildCut(doc, { h }, deps) {
-  const { videoId, makeCut, subscribeJobs, lookupJob, pollNow, announce, onState, onDone, laptop = true } = deps;
+  const { videoId, makeCut, subscribeJobs, lookupJob, pollNow, say, onState, onDone, laptop = true } = deps;
   const button = h(doc, 'button', { type: 'button', class: 'pp-dialog__btn pp-publish__btn pp-publish__cutbtn', 'data-variant': 'quiet', 'data-action': 'make-fb' }, CUT_TEXT.button);
   const live = h(doc, 'div', { class: 'pp-publish__cutlive', id: 'pub-cut-live' });
   const err = h(doc, 'p', { class: 'pp-publish__err', id: 'pub-cut-err', hidden: true });
@@ -91,7 +91,7 @@ export function buildCut(doc, { h }, deps) {
     button.textContent = CUT_TEXT.button;
     onState();
   };
-  const fail = (text) => { err.textContent = text; err.hidden = false; announce('assertive', text); rest(); };
+  const fail = (text) => { err.textContent = text; err.hidden = false; say(text); rest(); };
   const settle = (status) => {
     stop();
     if (TERMINAL_BAD.has(status)) { fail(CUT_TEXT.failed); return; }
@@ -124,8 +124,9 @@ export function buildCut(doc, { h }, deps) {
       const res = await makeCut(videoId);
       jobId = res?.jobId ?? null;
       if (!jobId) throw new Error(CUT_TEXT.failed);
-      live.replaceChildren(h(doc, 'pp-job-status', { class: 'pp-publish__livejob', 'job-id': jobId }, CUT_TEXT.starting));
-      announce('polite', CUT_TEXT.announce);
+      // silent: the sheet speaks once for each state through its one status (the line itself would speak into the inert page region)
+      live.replaceChildren(h(doc, 'pp-job-status', { class: 'pp-publish__livejob', 'job-id': jobId, silent: true }, CUT_TEXT.starting));
+      say(CUT_TEXT.announce);
       off = subscribeJobs(onJob);
       pollNow?.();
     } catch (e) {

@@ -102,13 +102,16 @@ function buildForm(doc, { video, choices, tz, extras = {} }) {
   const els = {
     whenErr, pfErr: errNode(doc, 'pub-pf-err'), sendErr: errNode(doc, 'pub-send-err'), status: h(doc, 'p', { class: 'pp-publish__status', id: 'pub-status' }),
     nudge: h(doc, 'p', { class: 'pp-publish__nudge', id: 'pub-nudge', hidden: true }),
+    // THE one live element of the sheet (documented exception in test/v2-live-regions.test.js): the page's polite region is inert while this
+    // modal is open, so the sheet says the 90 s cut states and the upload start itself, here, inside itself. Removed with the sheet.
+    live: h(doc, 'p', { class: 'u-sr-only', role: 'status', id: 'pub-live' }),
   };
   const root = [
     h(doc, 'p', { class: 'pp-publish__video' }, video.title),
     group(doc, TEXT.where, h(doc, 'div', { class: 'pp-publish__cards' }, ...boxes.flatMap((b) => (b.key === 'facebook' && extras.cut ? [b.label, extras.cut] : [b.label]))), els.pfErr),
     ...(extras.trial ? [extras.trial] : []),
     group(doc, TEXT.when, h(doc, 'div', { class: 'pp-publish__cards' }, when.slot.label, when.now.label, when.pick.label), pickBox),
-    els.nudge, els.status, els.sendErr, h(doc, 'p', { class: 'pp-publish__hint' }, TEXT.keepOn),
+    els.nudge, els.status, els.sendErr, h(doc, 'p', { class: 'pp-publish__hint' }, TEXT.keepOn), els.live,
   ];
   return { root, boxes, when, date: date.input, time: time.input, pickBox, ...els };
 }
@@ -144,8 +147,10 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
   const onLaptop = laptop ?? (d.hostname === undefined || isLaptopHost(d.hostname));
   const tz = settings.publishing.timezone;
   const choices = platformChoices({ video, enabled: settings.publishing.platforms ?? [], accounts });
-  const st = { posts: posts ?? [], slot: null, touched: false, sending: false, done: false, result: null, choices, media: { durationS: video.durationS, fbReady: video.fbReady, fbNeedsReview: video.fbNeedsReview } };
+  const st = { posts: posts ?? [], slot: null, touched: false, sending: false, done: false, result: null, said: '', choices, media: { durationS: video.durationS, fbReady: video.fbReady, fbNeedsReview: video.fbNeedsReview } };
   const live = { off: null }; // what must be let go when the sheet closes: the keyboard listener (the cut's job listener is in `cut`)
+  // Says a state through the sheet's one status, once per change (the same words twice in a row are not written again).
+  const say = (text) => { if (text && text !== st.said) { st.said = text; form.live.textContent = text; } };
   let resolveClosed;
   const closed = new Promise((resolve) => { resolveClosed = resolve; });
   let settled = false;
@@ -156,7 +161,7 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
   const dom = { h, optionNode };
   const trial = choices.some((c) => c.key === 'instagram') ? buildTrial(doc, dom, { accounts }) : null;
   const cut = choices.some((c) => c.key === 'facebook') ? buildCut(doc, dom, {
-    videoId: video.id, makeCut: d.makeCut, subscribeJobs: d.subscribeJobs, lookupJob: d.lookupJob, pollNow: d.pollNow, announce: d.announce, laptop: onLaptop,
+    videoId: video.id, makeCut: d.makeCut, subscribeJobs: d.subscribeJobs, lookupJob: d.lookupJob, pollNow: d.pollNow, say, laptop: onLaptop,
     onState: () => paintLabels(), onDone: () => reloadMedia(),
   }) : null;
   const form = choices.length ? buildForm(doc, { video, choices, tz, extras: { trial: trial?.node, cut: cut?.node } }) : null;
@@ -205,7 +210,12 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
   async function reloadMedia() {
     try {
       const media = await d.loadMedia(video.id);
-      if (dialog.isOpen()) { st.media = { ...st.media, ...media }; applyChoices(); }
+      if (!dialog.isOpen()) return;
+      st.media = { ...st.media, ...media };
+      applyChoices();
+      const fb = st.choices.find((c) => c.key === 'facebook');
+      if (fb?.fix === 'review') say(fb.reason); // made, but he has to watch it and confirm it
+      else if (fb && !fb.disabled) say(CUT_TEXT.ready);
     } catch {
       if (dialog.isOpen()) form.status.textContent = CUT_TEXT.mediaFailed; // the cards stay as they were; he is told, not left guessing
     }
@@ -278,13 +288,14 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
   }
 
   function showProgress(postIds) {
-    const live = h(doc, 'pp-job-status', { class: 'pp-publish__live', 'post-ids': postIds.join(',') }, TEXT.starting);
-    dialog.bodyEl.replaceChildren(h(doc, 'p', { class: 'pp-publish__video' }, video.title), live);
+    // the upload lines speak into the sheet's status (status-id); the status is carried over into the new body
+    const lines = h(doc, 'pp-job-status', { class: 'pp-publish__live', 'post-ids': postIds.join(','), 'status-id': 'pub-live' }, TEXT.starting);
+    dialog.bodyEl.replaceChildren(h(doc, 'p', { class: 'pp-publish__video' }, video.title), lines, form.live);
     cancel.remove();
     primary.textContent = TEXT.done;
     primary.addEventListener('click', () => dialog.close(st.result)); // the first listener (go) now returns at once: st.done is set
     primary.focus();
-    d.announce('polite', TEXT.started);
+    say(TEXT.started);
   }
 
   /** While a request is in flight the sheet cannot be closed or sent again: Cancel is off and says why, the button is busy, Esc is held. */
