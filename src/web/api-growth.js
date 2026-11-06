@@ -20,7 +20,7 @@ import { ruleDef } from '../learning/registry.js';
 import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
-import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
+import { createCorrection, draftReply, importComments, queueReplySend, topicFromComment, updateComment } from '../community/comments.js';
 import { isRuleTarget, keywordDmList, keywordDmView, normalizeKeywords, runKeywordDms, saveDmOffer, saveKeywordRule } from '../community/keyword-dm.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson, zonedTimeToUtc } from '../core/util.js';
@@ -237,12 +237,8 @@ export function registerGrowth(router, ctx) {
   router.post('/api/comments/fetch', (req, res) => ok(res, enqueue(db, { type: 'community.fetch', idempotencyKey: `manual:comments:${Date.now()}` })));
   router.post('/api/comments/:id/draft', async (req, res, { id }) => ok(res, await draftReply({ db, secrets, settings: getSettings(), commentId: id })));
   router.put('/api/comments/:id', async (req, res, { id }) => ok(res, updateComment(db, id, await readJson(req))));
-  router.post('/api/comments/:id/send', (req, res, { id }) => {
-    const c = db.get('SELECT status FROM comments WHERE id = ?', id);
-    if (!c) throw notFound('Comment');
-    if (c.status !== 'approved') throw invalid('Approve the reply first');
-    ok(res, enqueue(db, { type: 'community.send_reply', payload: { commentId: id }, idempotencyKey: `reply:${id}`, maxAttempts: 1 }));
-  });
+  // Queues one send per comment (a failed one that provably posted nothing may be sent again); see queueReplySend.
+  router.post('/api/comments/:id/send', async (req, res, { id }) => ok(res, queueReplySend(db, id, await readJson(req))));
   router.post('/api/comments/:id/topic', (req, res, { id }) => ok(res, topicFromComment(db, getSettings(), id), 201));
 
   // ---- keyword DM rules ----

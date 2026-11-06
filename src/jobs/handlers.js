@@ -487,7 +487,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     },
 
     'community.fetch': (p, ctx) => fetchComments({ db, secrets, settings: getSettings(), log: ctx.log }),
-    'community.send_reply': ({ commentId }) => sendReply({ db, secrets, settings: getSettings(), commentId }),
+    'community.send_reply': ({ commentId }, ctx) => sendReply({ db, secrets, settings: getSettings(), commentId, jobId: ctx.job.id }),
     // Comment → DM: poll comments on Reels that have an enabled keyword rule and DM matching viewers.
     // Per-comment rows (UNIQUE comment_id) prevent double-sends even if the job retries; maxAttempts=1
     // so a rate-limit stop is retried only by the next scheduler slot, not the same run again.
