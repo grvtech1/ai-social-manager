@@ -1,0 +1,8 @@
+[
+  {"id":"epoch-2025","label":"Epoch AI, 2025","origin":"real","lines":[1,2],"names":[],"numbers":[{"n":"10","unit":"x","say":"das"},{"n":"0.3","unit":"Wh"}]},
+  {"id":"google-2025","label":"Google, Aug 2025","origin":"real","lines":[4,5,6,7],"names":["Google"],"numbers":[{"n":"2025"},{"n":"0.24","unit":"Wh"},{"n":"0.26","unit":"mL"}]},
+  {"id":"altman-2025","label":"Sam Altman, Jun 2025","origin":"real","lines":[8],"names":["Sam Altman"],"numbers":[{"n":"0.34","unit":"Wh"}]},
+  {"id":"iea-2025","label":"IEA, Energy and AI, 2025","origin":"real","lines":[11,12],"names":["IEA"],"numbers":[{"n":"2024"},{"n":"415","unit":"TWh"},{"n":"945","unit":"TWh","say":"doguni"},{"n":"2030"}]},
+  {"id":"meity-2026","label":"IT Ministry (MeitY), 2026","origin":"real","lines":[14,15],"names":["IT Ministry"],"numbers":[{"n":"2020"},{"n":"375","unit":"MW"},{"n":"2025"},{"n":"1,500","unit":"MW"}]},
+  {"id":"mop-2026","label":"Ministry of Power","origin":"real","lines":[16],"names":["Power Ministry"],"numbers":[{"n":"2031"},{"n":"13.56","unit":"GW","say":"terah"}]}
+]

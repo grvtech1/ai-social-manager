@@ -1,0 +1,4 @@
+{
+  "derived": ["2.3"],
+  "tracker": { "title": "// bijli meter", "icon": "bulb", "slots": ["0.24", "415", "945", "1,500", "13.56"] }
+}
