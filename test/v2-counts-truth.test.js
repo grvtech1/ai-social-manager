@@ -39,8 +39,14 @@ function v5Fixture() {
   return { videos: M.buildVideos({ items, posts, jobs }), overview };
 }
 
-const captionNumber = (markup) => Number(/<span class="mono">(\d+) need you<\/span>/.exec(String(markup))?.[1]);
-const stripTotal = (markup) => Number(/Your pipeline · (\d+) videos/.exec(String(markup))?.[1]);
+// The ONE place that reads the rendered strip. It reads structure, never words (the wording has singular and plural forms and may change):
+// the number inside each data-pn frame, and the digits of the two caption elements (the h2#h-film title, then the span next to it).
+function stripNumbers(markup) {
+  const text = String(markup);
+  const frames = Object.fromEntries([...text.matchAll(/data-pn="([a-z]+)"[^>]*>(\d+)</g)].map((m) => [m[1], Number(m[2])]));
+  const cap = /<h2[^>]*id="h-film"[^>]*>[^<]*?(\d+)[^<]*<\/h2><span[^>]*>[^<]*?(\d+)[^<]*<\/span>/.exec(text);
+  return { frames, total: Number(cap?.[1]), needsYou: Number(cap?.[2]) };
+}
 
 test('v5-shaped fixture: the strip is 12 / 8 / 1 / 2 / 1 / 1 / 0 / 41 = 66 and 12 videos need you', () => {
   const { videos, overview } = v5Fixture();
@@ -58,11 +64,23 @@ test('counts truth: badge = day summary = strip caption = needsYou()', () => {
   const direct = M.needsYou(videos).length;
   const badge = M.appCountsDetail(s).videos;
   const day = M.daySummary(s);
-  const strip = filmStrip({ counts: s.counts, needsYou: s.needsYou });
   assert.equal(direct, 12);
-  assert.deepEqual([badge, day.needsYou, captionNumber(strip), s.needsYou], [12, 12, 12, 12]);
-  assert.equal(stripTotal(strip), 66, 'the strip title says the same total as the sum of its frames');
-  assert.match(day.text, /\b12 videos need you\b/);
+  assert.deepEqual([badge, day.needsYou, s.needsYou], [12, 12, 12]);
+  assert.equal(day.parts[day.parts.length - 2].strong, '12 videos', 'the day line carries the same number');
+  assert.equal(s.total, videos.length, 'the strip adds up to the number of videos');
+});
+
+test('the film strip draws the snapshot numbers (one loose structural check: frame data, and the digits of the caption)', () => {
+  const { videos, overview } = v5Fixture();
+  const s = M.snapshot({ videos, overview });
+  const drawn = stripNumbers(filmStrip({ counts: s.counts, needsYou: s.needsYou }));
+  assert.deepEqual(drawn.frames, s.counts, 'every frame shows its count');
+  assert.deepEqual([drawn.total, drawn.needsYou], [s.total, s.needsYou], 'the caption numbers are the snapshot numbers');
+  // singular and plural wording must not change the digits that are read
+  for (const [counts, you] of [[{}, 0], [{ idea: 1 }, 1], [{ record: 2, live: 1 }, 2], [{ idea: 12, live: 54 }, 12]]) {
+    const d = stripNumbers(filmStrip({ counts, needsYou: you }));
+    assert.deepEqual([d.total, d.needsYou], [Object.values(counts).reduce((a, b) => a + b, 0), you]);
+  }
 });
 
 test('problems truth: the Today badge = the rows in the band = problemCount', () => {
@@ -96,7 +114,7 @@ test('day summary wording: singular, plural, scheduled, and the all-clear senten
   assert.equal(only.stopped, true);
 });
 
-test('the strip title and the sum agree for every mix of states (seeded, 150 rounds, bounded)', () => {
+test('the strip sum is the number of videos and every number comes from one snapshot, for every mix of states (seeded, 150 rounds, bounded)', () => {
   let seed = 20261106;
   const next = (max) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed % max; };
   for (let round = 0; round < 150; round++) {
@@ -111,7 +129,8 @@ test('the strip title and the sum agree for every mix of states (seeded, 150 rou
     assert.equal(s.needsYou, M.needsYou(videos).length);
     assert.equal(new Set(s.needsYouIds).size, s.needsYouIds.length, 'distinct');
     assert.ok(s.needsYou <= tracked);
-    assert.equal(captionNumber(filmStrip({ counts: s.counts, needsYou: s.needsYou })), s.needsYou);
+    assert.equal(M.appCountsDetail(s).videos, s.needsYou);
+    assert.equal(M.daySummary(s).needsYou, s.needsYou);
     const g = M.groupByFrame(videos);
     for (const f of M.FRAMES) assert.equal(g[f.key].length, s.counts[f.key], `${f.key}`);
   }
