@@ -4,7 +4,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { conflict, invalid } from '../core/errors.js';
 import { enqueue } from '../jobs/queue.js';
-import { MAX_SLIDES, validateImagePost } from './spec.js';
+import { MAX_SLIDES, MIN_SLIDES, validateImagePost } from './spec.js';
 import { getImagePost, updateSpec } from './store.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
 
@@ -148,6 +148,7 @@ export function removeCopy(db, id, { index }) {
   if (isEnd(slides, index)) throw invalid('The cover and the last slide cannot be removed.');
   const twin = [slides[index - 1], slides[index + 1]].some((s) => s !== undefined && isDeepStrictEqual(s, slides[index]));
   if (!twin) throw invalid('Only an unchanged copy of a slide can be taken back. This slide has no copy next to it, or it was changed after it was copied.');
+  if (slides.length <= MIN_SLIDES) throw invalid(`A post needs at least ${MIN_SLIDES} slides.`);
   return apply(db, id, post, slides.filter((_, i) => i !== index), {}, 'imagepost.uncopy', { index });
 }
 

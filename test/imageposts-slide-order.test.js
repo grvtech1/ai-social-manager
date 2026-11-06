@@ -244,8 +244,28 @@ test('removeCopy never goes under 4 slides and keeps the look\'s rules (a refusa
   const spec = classic(2); // cover, point 1, point 2, cta
   spec.slides = [spec.slides[0], spec.slides[1], structuredClone(spec.slides[1]), spec.slides[3]]; // 4 slides: the twin is real, but 3 would be too few
   const id = post(spec);
-  assert.throws(() => removeCopy(db, id, { index: 2 }), (err) => !/slides\.\d/.test(err.message) && err.message.length > 10);
+  for (const index of [1, 2]) { // either of the two identical slides: the same plain sentence, not the generic "would break the post"
+    assert.throws(() => removeCopy(db, id, { index }), (err) => err.message === 'A post needs at least 4 slides.' && !/slides\.\d|break the post/.test(err.message), `slide ${index + 1}`);
+  }
   assert.equal(getImagePost(db, id).spec.slides.length, 4);
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'imagepost.uncopy'").n, 0, 'a refusal leaves no audit row');
+  db.close();
+});
+
+test('removeCopy: the twin may be on either side: the second of two identical slides (twin on its left) and the first (twin on its right) both go', () => {
+  const { db, post } = setup();
+  const twins = () => { // cover, Point 1, Point 2, Point 2 (copy), Point 3, cta
+    const spec = classic(3);
+    return { ...spec, slides: [spec.slides[0], spec.slides[1], spec.slides[2], structuredClone(spec.slides[2]), spec.slides[3], spec.slides[4]] };
+  };
+  const expected = ['cover', 'Point 1', 'Point 2', 'Point 3', 'cta'];
+  const left = post(twins());
+  assert.deepEqual(titles(getImagePost(db, left)), ['cover', 'Point 1', 'Point 2', 'Point 2', 'Point 3', 'cta']);
+  assert.deepEqual(titles(removeCopy(db, left, { index: 3 }).post), expected, 'index 3: its identical twin is the slide before it (index 2)');
+  const right = post(twins());
+  assert.deepEqual(titles(removeCopy(db, right, { index: 2 }).post), expected, 'index 2: its identical twin is the slide after it (index 3)');
+  const rows = db.all("SELECT target, details_json FROM audit_log WHERE action = 'imagepost.uncopy' ORDER BY id").map((r) => [r.target, JSON.parse(r.details_json)]);
+  assert.deepEqual(rows, [[left, { index: 3 }], [right, { index: 2 }]]);
   db.close();
 });
 
