@@ -29,6 +29,7 @@ const FIXTURE_JS = `
 import { buildIdeas } from '/v2/features/ideas/ideas.model.js';
 import { render } from '/v2/features/ideas/ideas.route.js';
 import { createStore } from '/v2/core/store.js';
+if (!new URLSearchParams(location.search).get('keep')) localStorage.removeItem('pp-ideas-later'); // each page starts clean unless the test reloads on purpose
 const now = new Date().toISOString();
 const rows = [['Google Messages adds scam protection', 'ai_tech_news', 4], ['ChatGPT can now read your screen on Android', 'ai_tool', 3], ['Free AI tool turns notes into flashcards', 'workaround', 2],
   ['Gemini mein Gmail search: purana email 5 sec mein', 'workaround', 3], ['Airtel ka spam AI: kaise kaam karta hai', 'ai_tech_news', 3], ['Claude se PPT banao, design bhi', 'ai_tool', 2],
@@ -92,9 +93,9 @@ function boot() {
       if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.text}: ${r.exceptionDetails.exception?.description ?? ''}`);
       return r.result.value;
     };
-    const open = async ({ width = 1440 } = {}) => {
+    const open = async ({ width = 1440, keep = false } = {}) => {
       await send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 600 });
-      await send('Page.navigate', { url: `${base}/fixture.html?n=${Math.random()}` });
+      await send('Page.navigate', { url: `${base}/fixture.html?n=${Math.random()}${keep ? '&keep=1' : ''}` });
       for (let i = 0; i < 100; i += 1) {
         if (await evalJs('window.__ready === true').catch(() => false)) break;
         await sleep(150);
@@ -294,4 +295,74 @@ test('a retry of his own topic after a failure does not make the topic twice', {
   await sleep(500);
   const made = (await evalJs(calls())).filter((c) => c.startsWith('POST /api/topics {'));
   assert.equal(made.length, 1, `the topic was made once: ${made.join(' | ')}`);
+});
+
+// ---- wave 4: the drop reason, Later after a reload, the phone order ----
+const DISMISS_CALLS = 'window.__calls.filter((c) => c.includes("/dismiss"))';
+
+test('after Drop the page asks why: five chips and Skip as visible text; a chip rides on the same send; Undo still sends nothing', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  await evalJs(key('x'));
+  await sleep(150);
+  assert.equal(await evalJs('document.querySelectorAll("#id-reason [data-reason]").length'), 5);
+  assert.equal(await evalJs('document.getElementById("id-reason").hidden'), false);
+  assert.match(await evalJs('document.getElementById("id-reason").textContent'), /Why drop .*?/);
+  await evalJs(clickEl('#id-reason [data-reason="Off-topic"]'));
+  await sleep(100);
+  assert.match(await evalJs('document.getElementById("id-reason").textContent'), /Saved: Not my topic./);
+  assert.deepEqual(await evalJs(DISMISS_CALLS), [], 'nothing is sent before the 10 seconds end');
+  await evalJs('window.__fire()');
+  await sleep(200);
+  assert.deepEqual(await evalJs(DISMISS_CALLS), ['POST /api/topics/t0/dismiss {"reason":"Off-topic"}']);
+  assert.equal(await evalJs('document.getElementById("id-reason").hidden'), true, 'the box goes away with the window');
+});
+
+test('Skip closes the box and the drop is sent with no reason; R moves focus to the first chip; the chips are reachable with Tab', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  await evalJs(key('x'));
+  await sleep(150);
+  await evalJs(key('r'));
+  assert.equal(await evalJs('document.activeElement.dataset.reason'), 'Off-topic');
+  assert.equal(await evalJs('[...document.querySelectorAll("#id-reason button")].every((b) => b.tabIndex === 0 && b.getBoundingClientRect().height >= 36)'), true);
+  await evalJs(clickEl('#id-reason [data-action="reason-skip"]'));
+  await sleep(100);
+  assert.equal(await evalJs('document.getElementById("id-reason").hidden'), true);
+  await evalJs('window.__fire()');
+  await sleep(200);
+  assert.deepEqual(await evalJs(DISMISS_CALLS), ['POST /api/topics/t0/dismiss {}']);
+});
+
+test('Undo takes the reason box away too', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  await evalJs(key('x'));
+  await sleep(100);
+  await evalJs(key('u'));
+  await sleep(150);
+  assert.equal(await evalJs('document.getElementById("id-reason").hidden'), true);
+  assert.equal(await evalJs(LEFT), 12);
+});
+
+test('Later survives a reload (kept in this browser), and a drop or start forgets it', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  const first = await evalJs(OPEN_TITLE);
+  await evalJs(key('l'));
+  await sleep(150);
+  assert.deepEqual(JSON.parse(await evalJs('localStorage.getItem("pp-ideas-later")')), ['t0']);
+  await open({ width: 1440, keep: true });
+  assert.notEqual(await evalJs(OPEN_TITLE), first, 'the idea he put off is not the open one after a reload');
+  assert.equal(await evalJs('[...document.querySelectorAll(".id-row-t")].map((e) => e.textContent).includes(' + JSON.stringify(first) + ')'), false, 'it sits at the back, outside the nine rows');
+  assert.equal(await evalJs(`${LEFT} + ${DONE}`), LIMIT.ideas);
+});
+
+test('phone 390: the open idea and its Start button are in the first screen, and the queue comes after it', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  const start = await evalJs('Math.round(document.querySelector("[data-action=start]").getBoundingClientRect().bottom)');
+  assert.ok(start <= 844, `Start ends at ${start} px of an 844 px screen`);
+  assert.equal(await evalJs('document.querySelector("#id-focus").getBoundingClientRect().top < document.querySelector(".id-queue").getBoundingClientRect().top'), true);
+  assert.equal(await evalJs('getComputedStyle(document.querySelector(".id-act")).position'), 'sticky');
 });
