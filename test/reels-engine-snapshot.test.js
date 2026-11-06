@@ -1,0 +1,361 @@
+// R3-PORT-2: the snapshot of a reel's spec closure (src/reels/engine-snapshot.js).
+// Proves: only the files the spec names (and what the scenes import or load from /reel/) are copied; the sanitized
+// spec is written next to them and the original is never changed; every copied file has its sha256 in a manifest;
+// links, junctions, hardlinks, odd entries, escaping imports, a changing file and an over-size reel are refused,
+// and a refused snapshot leaves no folder behind.
+import './env.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { loadEngineSpec } from '../src/reels/engine-spec.js';
+import { SNAPSHOT_LIMITS, snapshotSpecClosure } from '../src/reels/engine-snapshot.js';
+
+const RUNNER_IMPORTGRAPH = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_kit3d\\runner\\lib\\importgraph.mjs';
+const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+function tmpDir(t) {
+  const base = process.env.ASM_TEST_RUN_DIR || os.tmpdir();
+  const dir = fs.mkdtempSync(path.join(base, 'eng-snap-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }));
+  return dir;
+}
+
+function write(root, files) {
+  for (const [name, text] of Object.entries(files)) {
+    const file = path.join(root, ...name.split('/'));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+}
+
+const SPEC = {
+  version: 1, title: 'T', fps: 30, duration: 20, size: [1080, 1920], scratch: 'C:/tmp/bijli-scratch-full',
+  timeline: 'stage/timeline.json', sources: 'research/sources.md',
+  audio: { voice: 'voice/vo.wav', mix: 'audio/mix.wav' },
+  mouth: { vo: 'voice/vo.wav', schedule: 'audio/mouth-sched.json' },
+  scenes: { A: 'scenes/a.js', B: 'scenes/b.js' },
+  assets: { 'plates/x.jpg': 'art/x.jpg' },
+  beats: [{ id: 'b1', a: 0, b: 10, scene: 'A' }, { id: 'b2', a: 10, b: 20, scene: 'B' }],
+};
+
+const FILES = {
+  'stage/timeline.json': '{"dur":20}',
+  'research/sources.md': '# sources',
+  'voice/vo.wav': 'RIFF-voice',
+  'audio/mix.wav': 'RIFF-mix',
+  'audio/mouth-sched.json': '{"cues":[1,2,3]}',
+  'art/x.jpg': 'JPEG-x',
+  'scenes/a.js': "import { h } from './lib/h.js';\nimport u from 'engine/util.js';\nimport * as THREE from 'three';\nexport default { id: 'A' };\n",
+  'scenes/lib/h.js': "export * from '../shared/s.js';\nexport const later = () => import('./dyn.js');\n",
+  'scenes/lib/dyn.js': 'export const d = 1;\n',
+  'scenes/shared/s.js': 'export const s = 1;\n',
+  'scenes/b.js': "import h from \"/reel/scenes/lib/h.js\";\nconst data = await (await fetch(`/reel/data/table.json`)).json();\nimport('./gone.js');\nexport default { id: 'B' };\n",
+  'data/table.json': '{"rows":[]}',
+  // present in the project but named by nobody:
+  'scenes/unused.js': 'export default {}',
+  'scenes/lib/unused2.js': 'export default {}',
+  'audio/stems/big.wav': 'RIFF-stem',
+  'hf/old/x.js': 'old',
+  'out/mouth.json': '{"stale":true}',
+  'notes.txt': 'private notes',
+};
+
+function reel(t, { files = FILES, spec = SPEC } = {}) {
+  const dir = tmpDir(t);
+  write(dir, files);
+  fs.writeFileSync(path.join(dir, 'reel.spec.json'), JSON.stringify(spec));
+  const loaded = loadEngineSpec({ projectDir: dir, specFile: path.join(dir, 'reel.spec.json') });
+  return { dir, loaded, dest: path.join(tmpDir(t), 'snap') };
+}
+
+const run = (r, extra = {}) => snapshotSpecClosure({ projectDir: r.dir, loaded: r.loaded, destDir: r.dest, ...extra });
+const listFiles = (root) => {
+  const out = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else out.push(path.relative(root, p).split(path.sep).join('/')); } };
+  walk(root);
+  return out.sort();
+};
+const refusal = (code, pattern) => (err) => {
+  assert.equal(err.name, 'AppError');
+  assert.equal(err.code, code, err.message);
+  if (pattern) assert.match(err.message, pattern);
+  assert.equal(err.retryable, false);
+  return true;
+};
+
+const EXPECTED = [
+  'art/x.jpg', 'audio/mix.wav', 'data/table.json', 'out/mouth.json', 'reel.spec.json', 'research/sources.md', 'scenes/a.js', 'scenes/b.js',
+  'scenes/lib/dyn.js', 'scenes/lib/h.js', 'scenes/shared/s.js', 'stage/timeline.json', 'voice/vo.wav',
+];
+
+// ---- what is copied ----
+
+test('only the closure is copied: named files, scene imports (static, re-export, literal dynamic, /reel/ URLs) and /reel/ data files', (t) => {
+  const r = run_(t);
+  assert.deepEqual(listFiles(r.dest), EXPECTED);
+  assert.deepEqual(r.snap.files.map((f) => f.rel), EXPECTED);
+  for (const never of ['scenes/unused.js', 'scenes/lib/unused2.js', 'audio/stems/big.wav', 'hf/old/x.js', 'notes.txt', 'audio/mouth-sched.json']) assert.equal(fs.existsSync(path.join(r.dest, ...never.split('/'))), false, never);
+});
+
+function run_(t, opts = {}) {
+  const r = reel(t, opts.reel);
+  return { ...r, snap: run(r, opts.extra) };
+}
+
+test('the mouth schedule is copied to out/mouth.json whatever it was called, and the stale out/mouth.json of the project is NOT copied over it', (t) => {
+  const r = run_(t);
+  assert.equal(fs.readFileSync(path.join(r.dest, 'out', 'mouth.json'), 'utf8'), '{"cues":[1,2,3]}');
+});
+
+test('a missing mouth schedule is fine (the engine makes one); any other missing file is refused by name', (t) => {
+  const { 'audio/mouth-sched.json': _drop, ...files } = FILES;
+  const r = run_(t, { reel: { files } });
+  assert.equal(fs.existsSync(path.join(r.dest, 'out', 'mouth.json')), false);
+  for (const gone of ['scenes/a.js', 'voice/vo.wav', 'art/x.jpg', 'stage/timeline.json', 'research/sources.md', 'audio/mix.wav']) {
+    const { [gone]: _x, ...rest } = FILES;
+    const bad = reel(t, { files: rest });
+    assert.throws(() => run(bad), (err) => refusal('engine_snapshot_missing', new RegExp(gone.replace(/[./]/g, '\\$&')))(err) && !err.message.includes(bad.dir), gone);
+    assert.equal(fs.existsSync(bad.dest), false, 'nothing is left behind');
+  }
+});
+
+test('the sanitized spec is written into the snapshot; the original is untouched', (t) => {
+  const r = reel(t);
+  const specFile = path.join(r.dir, 'reel.spec.json');
+  const before = { bytes: fs.readFileSync(specFile), mtime: fs.statSync(specFile).mtimeMs };
+  Object.freeze(r.loaded);
+  const snap = run(r);
+  assert.deepEqual(fs.readFileSync(specFile), before.bytes);
+  assert.equal(fs.statSync(specFile).mtimeMs, before.mtime);
+  const written = JSON.parse(fs.readFileSync(path.join(r.dest, 'reel.spec.json'), 'utf8'));
+  assert.equal('scratch' in written, false);
+  assert.equal(written.mouth.schedule, 'out/mouth.json');
+  assert.deepEqual(written, JSON.parse(JSON.stringify(r.loaded.spec)));
+  assert.equal(snap.specFile, path.join(r.dest, 'reel.spec.json'));
+  assert.equal(snap.specSha256, sha(fs.readFileSync(path.join(r.dest, 'reel.spec.json'))));
+  assert.equal(snap.dir, r.dest);
+});
+
+// ---- the manifest ----
+
+test('every file has its size and sha256; the manifest is sorted and its own sha256 is stable and changes with any byte', (t) => {
+  const a = run_(t);
+  let total = 0;
+  for (const f of a.snap.files) {
+    const bytes = fs.readFileSync(path.join(a.dest, ...f.rel.split('/')));
+    assert.equal(f.bytes, bytes.length, f.rel);
+    assert.equal(f.sha256, sha(bytes), f.rel);
+    total += f.bytes;
+  }
+  assert.equal(a.snap.totalBytes, total);
+  assert.deepEqual(a.snap.files.map((f) => f.rel), [...a.snap.files.map((f) => f.rel)].sort());
+  assert.match(a.snap.snapshotSha256, /^[0-9a-f]{64}$/);
+  assert.ok(Object.isFrozen(a.snap) && Object.isFrozen(a.snap.files) && a.snap.files.every((f) => Object.isFrozen(f)));
+  const b = run_(t);
+  assert.equal(b.snap.snapshotSha256, a.snap.snapshotSha256, 'same reel, same sha, whatever the folder names are');
+  const c = run_(t, { reel: { files: { ...FILES, 'scenes/lib/dyn.js': 'export const d = 2;\n' } } });
+  assert.notEqual(c.snap.snapshotSha256, a.snap.snapshotSha256);
+});
+
+// ---- imports that leave the folder ----
+
+test('a scene import or /reel/ URL that leaves the reel folder is refused and nothing is left behind', (t) => {
+  for (const code of ["import x from '../../outside.js';", "import('../../outside.js');", "const u = '/reel/../x.json';", "import y from '/reel/../../y.js';", "import z from './a:b.js';", "import w from './con.js';"]) {
+    const r = reel(t, { files: { ...FILES, 'scenes/a.js': `${code}\nexport default {}` } });
+    assert.throws(() => run(r), (err) => refusal('engine_spec_path_outside', /scenes\/a\.js/)(err) && !err.message.includes(r.dir), code);
+    assert.equal(fs.existsSync(r.dest), false, code);
+  }
+});
+
+test('an import that points at nothing is skipped (the engine does the same); a folder is not a file', (t) => {
+  const r = run_(t, { reel: { files: { ...FILES, 'scenes/a.js': "import './nowhere.js';\nimport './lib';\nexport default {}" } } });
+  assert.ok(r.snap.files.every((f) => f.rel !== 'scenes/lib'));
+  assert.equal(fs.existsSync(path.join(r.dest, 'scenes', 'lib', 'h.js')), true, 'b.js still pulls h.js in');
+});
+
+// ---- links, hardlinks, odd entries ----
+
+test('a junction in the path of a named or imported file is refused', (t) => {
+  const outside = tmpDir(t);
+  write(outside, { 'h.js': 'export const h = 1;' });
+  const files = { ...FILES };
+  delete files['scenes/lib/h.js'];
+  delete files['scenes/lib/dyn.js'];
+  delete files['scenes/lib/unused2.js'];
+  const r = reel(t, { files });
+  const link = path.join(r.dir, 'scenes', 'lib');
+  try {
+    fs.symlinkSync(outside, link, 'junction');
+  } catch (err) {
+    t.skip(`no junctions here (${err.code})`);
+    return;
+  }
+  try {
+    assert.throws(() => run(r), refusal('engine_snapshot_unsafe', /link|junction/i));
+    assert.equal(fs.existsSync(r.dest), false);
+  } finally {
+    fs.unlinkSync(link);
+  }
+});
+
+test('a hardlinked file is refused', (t) => {
+  const r = reel(t);
+  fs.linkSync(path.join(r.dir, 'art', 'x.jpg'), path.join(r.dir, 'art', 'same-bytes.jpg'));
+  assert.throws(() => run(r), refusal('engine_snapshot_unsafe', /hard ?link/i));
+  assert.equal(fs.existsSync(r.dest), false);
+});
+
+test('a named path that is a folder, not a file, is refused', (t) => {
+  const spec = { ...SPEC, assets: { 'plates/x.jpg': 'art' } };
+  const r = reel(t, { spec });
+  assert.throws(() => run(r), refusal('engine_snapshot_unsafe', /not a regular file/i));
+  assert.equal(fs.existsSync(r.dest), false);
+});
+
+// ---- limits ----
+
+test('the limits are 150 MB and a file count; a reel over either is refused with the sizes in plain words', (t) => {
+  assert.equal(SNAPSHOT_LIMITS.maxBytes, 150 * 1024 * 1024);
+  assert.ok(Number.isInteger(SNAPSHOT_LIMITS.maxFiles) && SNAPSHOT_LIMITS.maxFiles >= 500 && SNAPSHOT_LIMITS.maxFiles <= 5000);
+  const r = reel(t);
+  assert.throws(() => run(r, { maxBytes: 100 }), refusal('engine_snapshot_too_large', /MB|bytes/i));
+  assert.equal(fs.existsSync(r.dest), false);
+  assert.throws(() => run(r, { maxFiles: 3 }), refusal('engine_snapshot_too_large', /files/i));
+  assert.equal(fs.existsSync(r.dest), false);
+  assert.ok(run(r, { maxBytes: 100_000, maxFiles: EXPECTED.length }), 'exactly at the limit is fine');
+});
+
+// ---- the destination ----
+
+test('the destination must not exist: nothing is overwritten and an existing folder is never deleted', (t) => {
+  const r = reel(t);
+  fs.mkdirSync(r.dest, { recursive: true });
+  fs.writeFileSync(path.join(r.dest, 'keep.txt'), 'mine');
+  assert.throws(() => run(r), refusal('engine_snapshot_unsafe', /already/i));
+  assert.equal(fs.readFileSync(path.join(r.dest, 'keep.txt'), 'utf8'), 'mine');
+});
+
+test('the snapshot is never made inside the reel folder, not even through a junction', (t) => {
+  const r = reel(t);
+  const inside = path.join(r.dir, 'snap-here');
+  assert.throws(() => run({ ...r, dest: inside }), refusal('engine_snapshot_unsafe', /inside the reel folder/));
+  assert.equal(fs.existsSync(inside), false);
+  const elsewhere = tmpDir(t);
+  const link = path.join(elsewhere, 'via');
+  try {
+    fs.symlinkSync(r.dir, link, 'junction');
+  } catch (err) {
+    t.skip(`no junctions here (${err.code})`);
+    return;
+  }
+  try {
+    assert.throws(() => run({ ...r, dest: path.join(link, 'snap-there') }), refusal('engine_snapshot_unsafe', /inside the reel folder/));
+    assert.equal(fs.existsSync(path.join(r.dir, 'snap-there')), false);
+  } finally {
+    fs.unlinkSync(link);
+  }
+});
+
+test('a clash between two named files (the forced out/mouth.json) is refused, not overwritten', (t) => {
+  const spec = { ...SPEC, assets: { 'plates/x.jpg': 'out/mouth.json' } };
+  const r = reel(t, { spec });
+  assert.throws(() => run(r), refusal('engine_snapshot_unsafe', /out\/mouth\.json/));
+  assert.equal(fs.existsSync(r.dest), false);
+});
+
+// ---- a file that changes while it is copied ----
+
+// An lstat that tells the truth except for one file: from its 2nd look on, a field differs on every look.
+function fakeLstat(real, target, field) {
+  let n = 0;
+  return (p) => {
+    const st = real(p);
+    if (path.resolve(p) !== target) return st;
+    n += 1;
+    if (n < 2) return st;
+    const changed = { ino: st.ino + n, size: st.size + n, mtimeMs: st.mtimeMs + n, nlink: 2 }[field];
+    return { isSymbolicLink: () => false, isFile: () => true, isDirectory: () => false, size: st.size, ino: st.ino, dev: st.dev, nlink: st.nlink, mtimeMs: st.mtimeMs, [field]: changed };
+  };
+}
+
+test('a file whose identity or size changes between the first look and the end of the copy is refused (TOCTOU)', (t) => {
+  for (const field of ['ino', 'size', 'mtimeMs', 'nlink']) {
+    const r = reel(t);
+    const _lstat = fakeLstat(fs.lstatSync, path.resolve(r.dir, 'scenes', 'a.js'), field);
+    assert.throws(() => run(r, { _lstat }), refusal('engine_snapshot_unsafe', /changed|hard ?link/i), field);
+    assert.equal(fs.existsSync(r.dest), false, field);
+  }
+});
+
+// ---- reading scripts ----
+
+const FORMS = `import a from './f1.js';
+import { b, c as d } from "./f2.js";
+import * as e from './f3.js';
+import './f4.js';
+import x, { y } from './f5.js';
+export * from './f6.js';
+export { z } from './f8.js';
+const m = await import('./f9.js');
+const n = await import( "./f10.js" );
+const importer = 1; importFoo('./nope.js'); const j = 'import x from "./nope2.js"'.length;
+export default { id: 'A' };
+`;
+const formFiles = () => Object.fromEntries([1, 2, 3, 4, 5, 6, 8, 9, 10].map((n) => [`scenes/f${n}.js`, `export const f${n} = ${n};\n`]));
+
+test('every import form is followed: default, named, namespace, side effect, default plus named, re-exports, literal dynamic imports', (t) => {
+  const r = run_(t, { reel: { files: { ...FILES, ...formFiles(), 'scenes/f7.js': 'export const f7 = 7;\n', 'scenes/nope.js': 'x', 'scenes/a.js': `${FORMS}export * as ns from './f7.js';\n` } } });
+  const copied = r.snap.files.map((f) => f.rel);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) assert.ok(copied.includes(`scenes/f${n}.js`), `f${n}.js`);
+  assert.equal(copied.includes('scenes/nope.js'), false, 'importFoo(...) is not an import');
+});
+
+test('a hostile script (hundreds of KB of import, export and spaces) is read in linear time, not minutes', (t) => {
+  const hostile = [
+    'import '.repeat(60_000),
+    `import ${'a '.repeat(150_000)}`,
+    `export {${'a,'.repeat(150_000)}`,
+    `import(${' '.repeat(300_000)}`,
+    `import${' '.repeat(300_000)}x`,
+  ];
+  for (const text of hostile) {
+    const r = reel(t, { files: { ...FILES, 'scenes/a.js': `${text}\nexport default {}` } });
+    const started = performance.now();
+    const snap = run(r);
+    const ms = performance.now() - started;
+    assert.ok(ms < 4000, `${text.slice(0, 12)}... took ${Math.round(ms)} ms`);
+    assert.ok(snap.files.some((f) => f.rel === 'scenes/a.js'));
+  }
+});
+
+test('a script bigger than 1 MB is refused (it is too big to check), and one at exactly 1 MB is read', (t) => {
+  const pad = (n) => `export default {};\n${'/'.repeat(n)}`;
+  const base = Buffer.byteLength(pad(0));
+  const exact = reel(t, { files: { ...FILES, 'scenes/a.js': pad(1_048_576 - base) } });
+  assert.ok(run(exact));
+  const big = reel(t, { files: { ...FILES, 'scenes/a.js': pad(1_048_576 - base + 1) } });
+  assert.throws(() => run(big), refusal('engine_snapshot_too_large', /scenes\/a\.js.*1 MB/));
+  assert.equal(fs.existsSync(big.dest), false);
+});
+
+// ---- the same files as the engine's own import graph ----
+
+test('the files the snapshot takes from a scene equal the engine\'s own importClosure (drift guard; skipped when the runner is not on this PC)', { skip: fs.existsSync(RUNNER_IMPORTGRAPH) ? false : 'the outside runner is not on this PC' }, async (t) => {
+  const { importClosure, reelFileRefs } = await import(pathToFileURL(RUNNER_IMPORTGRAPH).href);
+  const r = run_(t);
+  const specDir = r.dir;
+  const fromEngine = new Set();
+  for (const scene of ['scenes/a.js', 'scenes/b.js']) {
+    for (const f of importClosure(path.join(specDir, scene), { specDir })) {
+      fromEngine.add(path.relative(specDir, f).split(path.sep).join('/'));
+      for (const g of reelFileRefs(fs.readFileSync(f, 'utf8'), specDir)) fromEngine.add(path.relative(specDir, g).split(path.sep).join('/'));
+    }
+  }
+  const codeAndData = r.snap.files.map((f) => f.rel).filter((x) => x.startsWith('scenes/') || x.startsWith('data/'));
+  assert.deepEqual(codeAndData, [...fromEngine].sort());
+});
+
