@@ -262,7 +262,7 @@ for (const [section, tab] of [['accounts', ''], ['accounts', 'phone'], ['ai', ''
     await open({ section, tab, width: 390, phone: true });
     assert.match(await evalJs('document.querySelector(".pps-note[data-tone=info]").innerText'), /only be changed on the laptop/);
     assert.equal(await evalJs('[...document.querySelectorAll("#view input, #view select, #view textarea")].every((e) => e.disabled)'), true, 'every field is unavailable');
-    assert.equal(await evalJs('[...document.querySelectorAll("#view .btn[data-action]")].every((b) => b.getAttribute("aria-disabled") === "true" || b.tagName === "A" || ["tab-retry", "health-refresh", "phone-refresh", "job-log", "goto-card", "to-keys", "ai-keys"].includes(b.dataset.action))'), true, 'a button that changes something is unavailable');
+    assert.equal(await evalJs('[...document.querySelectorAll("#view .btn[data-action]")].every((b) => b.getAttribute("aria-disabled") === "true" || b.tagName === "A" || ["tab-retry", "health-refresh", "phone-refresh", "job-log", "goto-card", "to-keys", "ai-keys", "estop"].includes(b.dataset.action))'), true, 'a button that changes something is unavailable (Stop all publishing is the one a phone may use: a stop is safe anywhere)');
     assert.equal(await evalJs('document.querySelector(".savebar")'), null);
     const h = await evalJs('document.getElementById("view").scrollHeight');
     assert.ok(h <= MAX_HEIGHT_PHONE, `${section} ${tab} is ${h} px tall at 390 (limit ${MAX_HEIGHT_PHONE})`);

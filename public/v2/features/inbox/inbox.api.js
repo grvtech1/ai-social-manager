@@ -34,8 +34,9 @@ export function commentsApi(api = lazyApi) {
   return Object.freeze({
     draft: (id) => api('POST', `/api/comments/${enc(id)}/draft`), // -> { reply, method }
     approve: (id, text) => api('PUT', `/api/comments/${enc(id)}`, { status: 'approved', draft_reply: text }),
-    // queues the job (only an approved comment from the API is accepted) and answers with it. The key is reply:<id> and a finished job with that key is returned
-    // again, so a second send after a failure starts nothing: the answer is the OLD failed job (retryJob refuses community.send_reply as well).
+    // queues the job (only an approved comment from the API is accepted) and answers with it. A send that is queued, running or paused answers with its own job.
+    // After a failure that provably posted nothing the server starts a NEW job; after one that may have gone out it refuses (409, plain words) until he has checked
+    // the platform and sends again with { confirmNotPosted: true } (not wired in this page yet). A sent comment is refused.
     send: (id) => api('POST', `/api/comments/${enc(id)}/send`),
     job: async (id) => (await api('GET', `/api/jobs/${enc(id)}`)).job, // { id, status: queued|running|paused|succeeded|failed|cancelled, last_error }
     setStatus: (id, status) => api('PUT', `/api/comments/${enc(id)}`, { status }),

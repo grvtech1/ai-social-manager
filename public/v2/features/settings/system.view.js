@@ -2,7 +2,8 @@
 // (the old "Advanced" tab: ?tab=advanced) and Research and reports. Contract of settings.route.js (P7-S2): render(bodyEl, rest, params, ctx) draws ONLY the
 // body. The fields (backups, Kaggle, AI clips, research, reports) report to ctx.edits and the route's save bar saves them. Everything else acts at once and
 // says so: the emergency stop (asks first, the question starts on Cancel), the pause switches, backups, jobs, the series card and the Kaggle checks.
-// Backups, restores and settings are laptop only: on a phone (ctx.laptop is false) the page is read-only.
+// Backups, restores and settings are laptop only: on a phone (ctx.laptop is false) the page is read-only, except that a phone may Stop publishing
+// and switch a pause on (Release and a switch that resumes stay unavailable: "Only on the laptop").
 import { html } from '../../core/dom.js';
 import { toggleSwitch } from '../../ui/switch.js';
 import { STRINGS } from '../../strings/en.js';
@@ -73,10 +74,17 @@ export async function render(bodyEl, rest, params = {}, ctx = {}, deps = {}) {
     ...connActions({ root: bodyEl, refresh: () => ctx.refresh() }),
   }, (err, el) => problem(errorText(err), el));
   // The pause switches act at once. ONE click listener flips a switch (a form's own listener handles the switches of its fields), and a failed call flips it back.
-  const pauseClick = createPauseClick({ toggle: toggleSwitch, apply: pauseSwitch, fail: (err, el) => problem(errorText(err), el) });
+  // On a phone only a pause is taken (a switch that is off); the page is drawn again after it, so the switch that is now on is unavailable and says why.
+  const apply = async (el, on) => {
+    await pauseSwitch(el, on);
+    if (!readOnly) return;
+    await tabs.reload('safety');
+    focusAfter(panelOf('safety'), `#${el.id}`);
+  };
+  const pauseClick = createPauseClick({ toggle: toggleSwitch, apply, fail: (err, el) => problem(errorText(err), el), allow: (el) => !readOnly || el.getAttribute('aria-checked') === 'false' });
   const onSwitch = (ev) => {
     const el = ev.target?.closest?.('button.switch[id^="pause-"]');
-    if (el && !readOnly) pauseClick(el);
+    if (el) pauseClick(el);
   };
   bodyEl.addEventListener('click', onSwitch);
   return { destroy() { stopActions(); bodyEl.removeEventListener('click', onSwitch); tabs.destroy(); bindings.forEach((b) => b.destroy()); } };

@@ -1,8 +1,10 @@
 // R4-V2 P7-S1: System > Safety and backups. The emergency stop (a confirm that starts on Cancel), the four pause switches, the background
-// work line, backups (back up now, test, restore, delete, the backup folder) and the database clean-up. Laptop only: on a phone every
-// button shows the reason and nothing is sent. Words: settingsA.system. Data: system.api.js.
+// work line, backups (back up now, test, restore, delete, the backup folder) and the database clean-up. Backups and clean-up are laptop only:
+// on a phone those buttons show the reason and nothing is sent. A phone may STOP and PAUSE (safe from anywhere); RELEASE and RESUME are
+// laptop actions (the server refuses them from the phone), so there they are unavailable and say "Only on the laptop".
+// Words: settingsA.system. Data: system.api.js.
 import { html } from '../../core/dom.js';
-import { button, fmt, plural } from '../../ui/button.js';
+import { attr, button, fmt, plural } from '../../ui/button.js';
 import { switchControl } from '../../ui/switch.js';
 import { confirmDialog } from '../../ui/confirm-dialog.js';
 import { STRINGS } from '../../strings/en.js';
@@ -17,13 +19,26 @@ const why = (readOnly) => (readOnly ? T.readOnly.short : undefined);
 
 function estopCard(ops, readOnly) {
   const on = Boolean(ops.ops.emergencyStop);
+  // On a phone the stop stays available; only releasing it is unavailable.
   const body = html`<p class="pp-set-card__sub">${on ? S.estop.onText : S.estop.offText}</p>
-<div class="pp-set-actions">${button({ label: on ? S.estop.releaseButton : S.estop.stopButton, variant: on ? 'neo' : 'danger', action: 'estop', disabledReason: why(readOnly) })}</div>`;
+<div class="pp-set-actions">${button({ label: on ? S.estop.releaseButton : S.estop.stopButton, variant: on ? 'neo' : 'danger', action: 'estop', disabledReason: on && readOnly ? S.onlyLaptop : undefined })}</div>`;
   return card({ id: 'sys-estop', title: S.estop.title, head: chip({ tone: on ? 'bad' : 'ok', word: on ? S.estop.on : S.estop.off }), body });
 }
 
-function pausesCard(ops) {
-  const rows = pauseRows(ops.ops.paused).map((r) => html`<li class="pp-set-switch"><span class="field-label" id="pause-${r.key}-l">${r.label}</span>${switchControl({ id: `pause-${r.key}`, labelledBy: `pause-${r.key}-l`, on: r.on })}</li>`);
+/**
+ * One pause switch. On a phone a switch that is off may be switched on (a pause); it is marked data-phone-ok so the phone lock leaves it alone.
+ * A switch that is on would resume the part: it stays locked, with the reason written beside it and linked to it.
+ */
+function pauseRow(r, readOnly) {
+  const resume = readOnly && r.on;
+  const whyId = `pause-${r.key}-why`;
+  const label = html`<span class="field-label" id="pause-${r.key}-l">${r.label}</span>`;
+  const text = resume ? html`<span class="pp-set-switch__text">${label}<span class="hint" id="${whyId}">${S.onlyLaptop}</span></span>` : label;
+  return html`<li class="pp-set-switch"${attr('data-phone-ok', readOnly && !r.on ? true : null)}>${text}${switchControl({ id: `pause-${r.key}`, labelledBy: `pause-${r.key}-l`, on: r.on, describedBy: resume ? whyId : null })}</li>`;
+}
+
+function pausesCard(ops, readOnly) {
+  const rows = pauseRows(ops.ops.paused).map((r) => pauseRow(r, readOnly));
   return card({ id: 'sys-pause', title: S.pauses.title, sub: S.pauses.sub, body: html`<ul class="pp-set-rows">${rows}</ul>` });
 }
 
@@ -65,7 +80,7 @@ function pruneCard(readOnly) {
 
 /** The panel body for GET /api/ops. */
 export function safetyHtml(ops, { readOnly = false } = {}) {
-  return html`<div class="pp-set-grid">${estopCard(ops, readOnly)}${workerCard(ops)}</div><div class="pp-set-grid">${pausesCard(ops)}${pruneCard(readOnly)}</div>${backupsCard(ops, readOnly)}`;
+  return html`<div class="pp-set-grid">${estopCard(ops, readOnly)}${workerCard(ops)}</div><div class="pp-set-grid">${pausesCard(ops, readOnly)}${pruneCard(readOnly)}</div>${backupsCard(ops, readOnly)}`;
 }
 
 const result = (root, slot, text) => { const el = root.querySelector(`[data-slot="${slot}"]`); if (el) el.textContent = text; };
@@ -143,11 +158,12 @@ export function safetyActions(ctx, deps = {}) {
 
 /**
  * One click on a pause switch. A second click while the first call runs is ignored (no toggle), so a fast double click cannot end on the wrong
- * state; a failed call flips the switch back. Returns whether the click was taken.
+ * state; a failed call flips the switch back. `allow(el)` false (a phone must not resume) = the click is not taken and nothing flips.
+ * Returns whether the click was taken.
  */
-export function createPauseClick({ toggle, apply, fail, busy = new Set() }) {
+export function createPauseClick({ toggle, apply, fail, busy = new Set(), allow = () => true }) {
   return async (el) => {
-    if (busy.has(el.id)) return false;
+    if (!allow(el) || busy.has(el.id)) return false;
     busy.add(el.id);
     const on = toggle(el);
     try { await apply(el, on); } catch (err) { toggle(el); fail(err, el); } finally { busy.delete(el.id); }

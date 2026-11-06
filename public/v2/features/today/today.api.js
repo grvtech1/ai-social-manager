@@ -91,12 +91,17 @@ const quoted = (video) => `“${video.title}”`;
 const withMore = (base, more, n) => (n > 1 ? `${base} ${fmt(more, { n: n - 1 })}` : base);
 const lead = (video) => ({ id: video.id, title: video.title, targets: [...video.targets] });
 
-function heroOf(next, { detail, problemCount }) {
+// A phone may stop and pause, but Release and Resume are laptop actions (the server refuses them): there they are shown unavailable, with the reason.
+const LAPTOP_ACTIONS = Object.freeze(['release', 'resume']);
+const needsLaptop = (button) => ({ ...button, id: `pband-${button.action}`, disabledReason: T.onlyLaptop });
+const phoneProblems = (rows) => rows.map((r) => (LAPTOP_ACTIONS.includes(r.button?.action) ? { ...r, button: needsLaptop(r.button) } : r));
+
+function heroOf(next, { detail, problemCount, laptop = true }) {
   const video = next.video ? lead(next.video) : null;
   const open = video ? { label: T.hero.ready.open, href: videoHref(video.id) } : null;
   const base = (kind, text, extra) => ({ kind, marker: text.marker, title: text.title, accent: text.accent, context: text.context, video, facts: [], secondary: null, ...extra });
   switch (next.kind) {
-    case 'stopped': return base('stopped', T.hero.stopped, { primary: { label: T.hero.stopped.button, action: 'release' } });
+    case 'stopped': return base('stopped', T.hero.stopped, { primary: { label: T.hero.stopped.button, action: 'release', ...(laptop ? {} : { disabledReason: T.onlyLaptop }) } });
     case 'account': {
       const names = LIST.format(next.platforms.map((p) => PLATFORM_NAME[p] ?? p));
       return base('account', T.hero.account, { context: fmt(T.hero.account.context, { video: quoted(video), platforms: names }), primary: { label: T.hero.account.button, href: '#/settings/accounts' } });
@@ -144,8 +149,8 @@ function stripOf(now, tz) {
   return `${part('weekday', parts)} ${part('day', parts)} ${part('month', parts)}`;
 }
 
-/** The page model. Every number in it comes from the one snapshot. `now` and `tz` are parameters (tests). */
-export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata' } = {}) {
+/** The page model. Every number in it comes from the one snapshot. `now` and `tz` are parameters (tests); `laptop` false = this is the phone. */
+export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata', laptop = true } = {}) {
   const { snapshot: snap, overview, accounts = null, settings = null, pulse = null, running = [], detail = null } = inputs;
   const day = daySummary(snap);
   const next = nextAction({ videos: snap.videos, overview, accounts, settings });
@@ -157,9 +162,9 @@ export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata' } = {
     summary: day.text,
     empty: day.empty,
     badge: appCountsDetail(snap),
-    problems: snap.problems,
+    problems: laptop ? snap.problems : phoneProblems(snap.problems),
     jobsLine: jobsLineOf(running, pulse),
-    hero: heroOf(next, { detail, problemCount: snap.problemCount }),
+    hero: heroOf(next, { detail, problemCount: snap.problemCount, laptop }),
     film: { counts: snap.counts, needsYou: snap.needsYou },
     record: recordOf(snap.videos),
     working: workingOf(snap.videos),

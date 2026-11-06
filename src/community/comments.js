@@ -6,7 +6,8 @@ import { instagramComments, instagramReply, instagramToken } from '../publishing
 import { getAccount } from '../publishing/oauth.js';
 import { PausedError } from '../publishing/publisher.js';
 import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
-import { MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
+import { IntegrationError, MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
+import { enqueue, getJob } from '../jobs/queue.js';
 import { getOps } from '../core/settings.js';
 import { newId, nowIso, parseJson, stripControl, truncate } from '../core/util.js';
 
@@ -88,10 +89,23 @@ export const REPLY_SCHEMA_NAME = 'reply.v1';
 // The permission each platform needs to post a reply (reading YouTube comments needs none of these).
 const REPLY_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.comments, instagram: 'instagram_business_manage_comments' });
 
-/** A comment a reply may be drafted for (not a flagged one). Shared by "Draft reply" and its AI muqabla. */
+const platformName = (platform) => (platform === 'youtube' ? 'YouTube' : 'Instagram');
+const checkFirstText = (platform) => `The last try to reply on ${platformName(platform)} may already have gone out before it failed. Open the comment on ${platformName(platform)} and check. If your reply is there, mark it as sent. If it is not there, send again and confirm.`;
+
+/**
+ * A reply that is sent, or sending (it may be on the platform already), is not edited, drafted or approved again: that is how a second public
+ * reply happens. The one way out of "sending" is the check: mark it sent, or send again and confirm (queueReplySend).
+ */
+function assertNotSendingOrSent(c) {
+  if (c.status === 'sent') throw conflict('This reply was already sent.');
+  if (c.status === 'sending') throw conflict(checkFirstText(c.platform));
+}
+
+/** A comment a reply may be drafted for (not a flagged one, not one already sent). Shared by "Draft reply" and its AI muqabla. */
 export function replyableComment(db, commentId) {
   const c = db.get('SELECT * FROM comments WHERE id = ?', commentId);
   if (!c) throw notFound('Comment');
+  assertNotSendingOrSent(c);
   if (['spam', 'sensitive'].includes(c.category)) throw conflict('Flagged comments are not auto-drafted', 'Review it yourself; hide or ignore spam in the platform app.');
   return c;
 }
@@ -106,9 +120,9 @@ export function replyPrompt(db, settings, c) {
   };
 }
 
-/** A reply draft into the comment, waiting for his approval (never sent from here). */
+/** A reply draft into the comment, waiting for his approval (never sent from here). A send that began while the draft was written is not reopened. */
 export function saveReplyDraft(db, commentId, reply) {
-  db.run("UPDATE comments SET draft_reply = ?, status = 'drafted' WHERE id = ?", reply, commentId);
+  db.run("UPDATE comments SET draft_reply = ?, status = 'drafted' WHERE id = ? AND status NOT IN ('sending', 'sent')", reply, commentId);
 }
 
 export async function draftReply({ db, secrets, settings, commentId, jobId = null }) {
@@ -127,17 +141,53 @@ export async function draftReply({ db, secrets, settings, commentId, jobId = nul
   return { reply, method };
 }
 
-export function updateComment(db, id, { status, draft_reply: draft }) {
+export function updateComment(db, id, { status, draft_reply: draft }, { actor = 'user' } = {}) {
   const c = db.get('SELECT * FROM comments WHERE id = ?', id);
   if (!c) throw notFound('Comment');
-  if (status && !['new', 'drafted', 'approved', 'ignored', 'flagged'].includes(status)) throw invalid('Unknown status');
+  if (status && !['new', 'drafted', 'approved', 'ignored', 'flagged', 'sent'].includes(status)) throw invalid('Unknown status');
+  // "Sent" is set by the send itself; he may also mark a reply sent after finding it on the platform (a send that may have gone out).
+  // That is the only change a sending reply accepts; a sent one accepts none.
+  const markedSent = status === 'sent' && ['approved', 'sending'].includes(c.status);
+  if (!(markedSent && c.status === 'sending')) assertNotSendingOrSent(c);
+  if (status === 'sent' && !markedSent) throw conflict('Only an approved reply can be marked as sent');
   if (status === 'approved' && !(draft ?? c.draft_reply)) throw invalid('Write a reply before approving it');
-  db.run('UPDATE comments SET status = COALESCE(?, status), draft_reply = COALESCE(?, draft_reply) WHERE id = ?', status ?? null, draft === undefined ? null : truncate(String(draft), 500), id);
-  return db.get('SELECT * FROM comments WHERE id = ?', id);
+  return db.tx(() => {
+    db.run('UPDATE comments SET status = COALESCE(?, status), draft_reply = COALESCE(?, draft_reply) WHERE id = ?', status ?? null, draft === undefined ? null : truncate(String(draft), 500), id);
+    if (markedSent) db.audit(actor, 'comment.send_confirmed', id, { via: 'marked_sent', platform: c.platform });
+    return db.get('SELECT * FROM comments WHERE id = ?', id);
+  });
 }
 
-/** Send an approved reply (job handler, non-idempotent: guarded by status). */
-export async function sendReply({ db, secrets, settings, commentId }) {
+/**
+ * Whether a failed send may have posted the reply. 'not_delivered' only when the failure proves nothing was posted: no
+ * connection was made, or the platform answered and refused. A timeout, a dropped connection, a server error, a rate-limit
+ * answer (Instagram also uses it for "a temporary problem") or Meta's "unknown error" may have gone through: 'ambiguous'.
+ */
+export function replyDelivery(err) {
+  if (err?.details?.notSent === true || err instanceof MissingRequirementError) return 'not_delivered';
+  const refused = err instanceof IntegrationError && err.status >= 400 && err.status < 500 && ![408, 429].includes(err.status) && ![1, 2].includes(err.details?.graphCode);
+  return refused ? 'not_delivered' : 'ambiguous';
+}
+
+/**
+ * The job keeps what its send means (result_json survives fail()), so a later send can tell a safe retry from a doubtful one. 'ambiguous' is written
+ * BEFORE the request leaves (an app that dies mid-send never gets to write anything, and a record from an earlier run must not outlive it);
+ * a failure then replaces it with what it proves, and success with the result. A new claim clears it (queue.js claimNext).
+ */
+const markReplyDelivery = (db, jobId, delivery) => { if (jobId) db.run('UPDATE jobs SET result_json = ? WHERE id = ?', JSON.stringify({ delivery }), jobId); };
+
+/** Send an approved reply (job handler, non-idempotent: guarded by status). `jobId`: the job to record what the send means on. */
+export async function sendReply({ db, secrets, settings, commentId, jobId = null }) {
+  const attempt = { posting: false }; // set once the reply request may have left this PC
+  try {
+    return await postApprovedReply({ db, secrets, settings, commentId, jobId }, attempt);
+  } catch (err) {
+    markReplyDelivery(db, jobId, attempt.posting ? replyDelivery(err) : 'not_delivered');
+    throw err;
+  }
+}
+
+async function postApprovedReply({ db, secrets, settings, commentId, jobId }, attempt) {
   const c = db.get('SELECT * FROM comments WHERE id = ?', commentId);
   if (!c) throw notFound('Comment');
   if (c.status !== 'approved') throw conflict('Only approved replies are sent');
@@ -155,17 +205,78 @@ export async function sendReply({ db, secrets, settings, commentId }) {
   if (!claimed) return { skipped: true };
   try {
     let remote;
-    if (c.platform === 'youtube') remote = await youtubeReply({ accessToken: await youtubeAccessToken({ db, secrets }), parentId: c.remote_comment_id, text: c.draft_reply });
-    else {
+    if (c.platform === 'youtube') {
+      const accessToken = await youtubeAccessToken({ db, secrets });
+      markReplyDelivery(db, jobId, 'ambiguous');
+      attempt.posting = true;
+      remote = await youtubeReply({ accessToken, parentId: c.remote_comment_id, text: c.draft_reply });
+    } else {
       const t = await instagramToken({ db, secrets });
+      markReplyDelivery(db, jobId, 'ambiguous');
+      attempt.posting = true;
       remote = await instagramReply({ token: t.access_token, version: settings.publishing.instagram.graphVersion, commentId: c.remote_comment_id, text: c.draft_reply });
     }
     db.run("UPDATE comments SET status = 'sent', reply_remote_id = ? WHERE id = ?", remote ?? null, commentId);
     return { sent: true };
   } catch (err) {
-    db.run("UPDATE comments SET status = 'approved' WHERE id = ?", commentId);
+    // Back to approved, unless he has marked it sent meanwhile (found the reply on the platform): that stays.
+    db.run("UPDATE comments SET status = 'approved' WHERE id = ? AND status = 'sending'", commentId);
     throw err;
   }
+}
+
+const sendRequestSchema = z.object({ confirmNotPosted: z.boolean().optional() }).strict();
+const ACTIVE_JOB = ['queued', 'running', 'paused'];
+const replyKey = (commentId, attempt) => (attempt === 1 ? `reply:${commentId}` : `reply:${commentId}:${attempt}`);
+
+/**
+ * POST /send: queue a send for an approved comment, never a second public reply. The check and the enqueue share one transaction, so
+ * two presses at once make one job. A queued, running or paused send answers with its own job; a sent comment is refused. After a
+ * failed send a NEW job (its own key per attempt) is allowed only when that failure proved nothing was posted. A failure that may have
+ * gone out (or one with no record) is refused until he has checked the platform and sends again with { confirmNotPosted: true }.
+ */
+export function queueReplySend(db, commentId, body = {}, { actor = 'user' } = {}) {
+  const parsed = sendRequestSchema.safeParse(body);
+  if (!parsed.success) throw invalid('That send request was not understood');
+  return db.tx(() => {
+    const c = db.get('SELECT status, platform FROM comments WHERE id = ?', commentId);
+    if (!c) throw notFound('Comment');
+    const { last, next } = sendAttempts(db, commentId);
+    if (last && ACTIVE_JOB.includes(last.status)) return getJob(db, last.id);
+    if (c.status === 'sent') throw conflict('This reply was already sent.');
+    if (!['approved', 'sending'].includes(c.status)) throw invalid('Approve the reply first');
+    if (last?.status === 'succeeded') return getJob(db, last.id);
+    if (needsCheck(c, last)) {
+      if (!parsed.data.confirmNotPosted) throw conflict(checkFirstText(c.platform));
+      db.audit(actor, 'comment.send_confirmed', commentId, { via: 'confirmNotPosted', platform: c.platform }); // his decision: he checked and the reply is not there
+    }
+    if (c.status === 'sending') db.run("UPDATE comments SET status = 'approved' WHERE id = ? AND status = 'sending'", commentId);
+    return enqueue(db, { type: 'community.send_reply', payload: { commentId }, idempotencyKey: replyKey(commentId, next), maxAttempts: 1 });
+  });
+}
+
+/** The newest earlier send job of a comment (null when none) and the number the next attempt would have. */
+function sendAttempts(db, commentId) {
+  let last = null;
+  let next = 1;
+  for (let row; (row = db.get('SELECT id, status, attempts, result_json FROM jobs WHERE idempotency_key = ?', replyKey(commentId, next))); next += 1) last = row;
+  return { last, next };
+}
+
+/**
+ * Whether a new send would need the platform checked first: the app was interrupted mid-send (the comment is still "sending"), or the last send failed in a
+ * way that may have gone out, or has no record (an older job). A send in progress, a finished one, or one that provably posted nothing does not.
+ */
+function needsCheck(c, last) {
+  if (last && ACTIVE_JOB.includes(last.status)) return false;
+  if (c.status === 'sending') return true;
+  return Boolean(last) && last.status !== 'succeeded' && last.attempts > 0 && parseJson(last.result_json, null)?.delivery !== 'not_delivered';
+}
+
+/** GET /api/comments: the rows as stored, each with needsCheck (the inbox asks him to check the platform before sending again). */
+export function listComments(db, status = null) {
+  const rows = status ? db.all('SELECT * FROM comments WHERE status = ? ORDER BY fetched_at DESC LIMIT 200', status) : db.all("SELECT * FROM comments WHERE status != 'ignored' ORDER BY fetched_at DESC LIMIT 200");
+  return rows.map((c) => ({ ...c, needsCheck: ['approved', 'sending'].includes(c.status) && c.source === 'api' && Boolean(c.remote_comment_id) && needsCheck(c, sendAttempts(db, c.id).last) }));
 }
 
 export function topicFromComment(db, settings, commentId) {

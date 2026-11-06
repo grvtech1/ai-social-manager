@@ -11,6 +11,7 @@ import { getAppData } from '../../core/store.js';
 import { lazyApi } from '../../core/jobs.js';
 import { failures, stage as stageOf } from '../../shared/status-model.js';
 import { STRINGS as S } from '../../strings/en.js';
+import { isLaptopHost } from '../../shared/laptop-host.js';
 import { loadToday, buildToday, publishInput } from './today.api.js';
 import { todayHtml, errorHtml, paint, changedStages, bindToday } from './today.view.js';
 
@@ -33,8 +34,11 @@ const nextReview = (videos) => {
 
 const askConfirm = async (options) => (await import('../../ui/confirm-dialog.js')).confirmDialog(options);
 
-/** deps (tests): appData, api, go(hash), say(kind, text), load (loadToday), importSheet(), confirm(options), fire(event). */
+/** deps (tests): appData, api, go(hash), say(kind, text), load (loadToday), importSheet(), confirm(options), fire(event), hostname. */
 export async function render(pageEl, rest, params, deps = {}) {
+  // On the phone address Release and Resume are shown unavailable (the server refuses them there). No address at all (a test) is the laptop.
+  const host = deps.hostname ?? globalThis.location?.hostname;
+  const laptop = host === undefined || isLaptopHost(host);
   const appData = deps.appData ?? getAppData();
   const call = deps.api ?? lazyApi;
   const say = deps.say ?? announce;
@@ -81,7 +85,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     inflight ??= (async () => {
       try {
         inputs = await load({ appData });
-        if (alive) show(buildToday(inputs));
+        if (alive) show(buildToday(inputs, { laptop }));
       } catch (err) { fail(err); }
     })().finally(() => { inflight = null; });
     return inflight;

@@ -14,6 +14,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile, execFileSync } from 'node:child_process';
+import { z } from 'zod';
 
 export const PHONE_COOKIE = 'asm_phone';
 const PAIR_MS = 10 * 60_000;
@@ -196,6 +197,18 @@ const PHONE_BLOCKED = [
   // Animated presenter build + HyperFrames render: reads local rig files, copies WAV, runs reels.render — laptop only.
   [/^\/api\/content\/[^/]+\/animated-render$/, 'any'],
 ];
+
+// The emergency stop and the pauses (POST /api/ops/emergency-stop and /api/ops/pause): stopping and pausing are safe from anywhere, so the phone
+// may do them; releasing the stop and resuming a pause are done at the laptop. The path alone cannot tell the two apart, so the routes ask this
+// for a request that came through the phone. The body must be exactly a stop ({ on: true }) or a pause ({ component, paused: true }); anything else
+// (false, 0, 'false', 'off', [], a missing value, an extra key) is read as a release or a resume. Returns the sentence to refuse with, or null.
+const PHONE_STOP = z.object({ on: z.literal(true) }).strict();
+const PHONE_PAUSE = z.object({ component: z.string(), paused: z.literal(true) }).strict();
+export function phoneOpsRefusal(pathname, body) {
+  if (pathname === '/api/ops/emergency-stop') return PHONE_STOP.safeParse(body).success ? null : 'Releasing the stop is only possible on the laptop.';
+  if (pathname === '/api/ops/pause') return PHONE_PAUSE.safeParse(body).success ? null : 'Resuming is only possible on the laptop.';
+  return null;
+}
 
 // Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.
 // voice.* are here because retrying them from the phone would attempt to upload the creator's

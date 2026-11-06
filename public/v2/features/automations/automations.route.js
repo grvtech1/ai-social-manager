@@ -14,6 +14,7 @@ import { toggleSwitch } from '../../ui/switch.js';
 import { toast as pageToast } from '../../ui/pp-toast-region.js';
 import { fmt } from '../../ui/button.js';
 import { STRINGS as S } from '../../strings/en.js';
+import { isLaptopHost } from '../../shared/laptop-host.js';
 import * as M from './automations.model.js';
 import { loadAutomations, forgetAutomations, applyToggle, resume, setStop, runNow } from './automations.api.js';
 import { automationsHtml, loadingHtml, loadFailedHtml } from './automations.view.js';
@@ -27,7 +28,7 @@ const RUN = 'au-run-';
 /** The row as data (the captain's line above is the same row with the load path of routes.js). */
 export const ROUTE_ROW = Object.freeze({ key: 'automations', nav: 'automations', title: S.titles.automations, match: (p) => p.name === 'automations', kind: 'v2', load: () => import('./automations.route.js') });
 
-/** deps (tests): api(method, path, body), appData, load, say(kind, text), toast, confirm(opts), now(), jobs (the poller), win. */
+/** deps (tests): api(method, path, body), appData, load, say(kind, text), toast, confirm(opts), now(), jobs (the poller), win, hostname. */
 export async function render(pageEl, rest, params, deps = {}) {
   const call = deps.api ?? lazyApi;
   const appData = deps.appData ?? getAppData();
@@ -38,6 +39,9 @@ export async function render(pageEl, rest, params, deps = {}) {
   const confirmDialog = deps.confirm ?? (async (opts) => (await import('../../ui/confirm-dialog.js')).confirmDialog(opts));
   const doc = pageEl.ownerDocument;
   const win = deps.win ?? doc.defaultView ?? globalThis;
+  // On the phone address Release, Resume and a paused part's switch are shown unavailable (the server refuses them there). No address (a test) is the laptop.
+  const host = deps.hostname ?? win.location?.hostname;
+  const laptop = host === undefined || isLaptopHost(host);
 
   let alive = true;
   let data = null;
@@ -49,7 +53,7 @@ export async function render(pageEl, rest, params, deps = {}) {
 
   function paint() {
     const held = pageEl.contains(doc.activeElement) ? doc.activeElement?.id : '';
-    pageEl.innerHTML = String(automationsHtml(model, { jobsFailed: data.jobsFailed }));
+    pageEl.innerHTML = String(automationsHtml(model, { jobsFailed: data.jobsFailed, laptop }));
     if (held) pageEl.querySelector(`[id="${held}"]`)?.focus({ preventScroll: true });
   }
   function showError(text) {
@@ -131,7 +135,7 @@ export async function render(pageEl, rest, params, deps = {}) {
 
   pageEl.addEventListener('click', async (ev) => {
     const sw = ev.target?.closest?.('button.switch[role="switch"]');
-    if (sw) { if (sw.getAttribute('aria-busy') !== 'true') await flip(sw); return; }
+    if (sw) { if (sw.getAttribute('aria-busy') !== 'true' && sw.getAttribute('aria-disabled') !== 'true') await flip(sw); return; } // an unavailable switch names its reason
     const el = ev.target?.closest?.('[data-action]');
     const act = actions[el?.getAttribute('data-action')];
     if (!act || el.getAttribute('aria-busy') === 'true') return;

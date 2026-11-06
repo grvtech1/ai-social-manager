@@ -1,0 +1,78 @@
+// R4-V2: the Automations route on a phone. A phone may stop publishing and pause a part; Release, Resume and switching a paused part on again are laptop
+// actions (the server refuses them with a 403). The page shows them unavailable with the reason and, if one is pressed anyway, sends nothing. The route is run
+// against a stub page (no browser, like the Today route tests): it paints markup, binds ONE click listener, and calls the api it is given.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.document = { querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, getElementById: () => null, documentElement: { dataset: {} }, createElement: () => ({}) };
+globalThis.window ??= globalThis;
+globalThis.location ??= { hash: '' };
+
+const { render } = await import('../public/v2/features/automations/automations.route.js');
+
+const PHONE_HOST = 'laptop.tail1234.ts.net';
+const NOW = Date.parse('2026-11-05T12:00:00.000Z');
+const SETTINGS = { publishing: { timezone: 'Asia/Kolkata' }, research: { dailyTime: '09:00' }, backup: { dailyTime: '02:30' }, analytics: { weeklyReportDay: 'Mon', weeklyReportTime: '09:00' }, export: { weeklyBundle: true, weeklyBundleDay: 'Sun', weeklyBundleTime: '22:00' }, community: { fetchComments: true, keywordDm: { enabled: true, pollMinutes: 5 } }, production: { autoDraftDaysAhead: 2 }, imagePosts: { autoDraftPerDay: 1 } };
+const OPS = (paused = {}, emergencyStop = false) => ({ emergencyStop, paused: { worker: false, scheduler: false, paidGeneration: false, publishing: false, ...paused } });
+
+/** A page that records its markup and its click listeners. `host` = the address the page was opened on (undefined: none, as in a test). */
+async function open({ ops = OPS({ worker: true }, true), hostname } = {}) {
+  const log = { api: [], confirms: [], said: [], events: [] };
+  const listeners = [];
+  const win = { dispatchEvent: (ev) => log.events.push(ev.type), CustomEvent: class { constructor(type) { this.type = type; } } };
+  const doc = { defaultView: win, documentElement: { dataset: {} }, activeElement: null, addEventListener() {}, removeEventListener() {}, querySelector: () => null };
+  const page = { html: '', ownerDocument: doc, set innerHTML(v) { this.html = String(v); }, get innerHTML() { return this.html; }, contains: () => false, querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, addEventListener(type, fn) { if (type === 'click') listeners.push(fn); } };
+  const deps = {
+    api: async (method, path, body) => { log.api.push(`${method} ${path} ${JSON.stringify(body ?? null)}`); return {}; },
+    appData: { load: async () => {}, store: { get: () => ({ snapshot: null }), subscribe: () => () => {} } },
+    jobs: { subscribe: () => () => {} },
+    load: async () => ({ settings: SETTINGS, ops, defaults: {}, jobs: [], jobsFailed: false, videos: [] }),
+    say: (kind, text) => log.said.push(`${kind}: ${text}`), toast: () => {}, confirm: async (o) => { log.confirms.push(o); return true; }, now: () => NOW, win,
+    ...(hostname === undefined ? {} : { hostname }),
+  };
+  await render(page, [], {}, deps);
+  /** A click on a button (data-action) or on a switch (id), as the page would see it. */
+  const click = async ({ action = null, switchId = null, checked = null, disabled = false }) => {
+    const state = { 'aria-checked': checked === null ? null : String(checked), 'aria-disabled': disabled ? 'true' : null };
+    const el = { id: switchId ?? '', tagName: 'BUTTON', getAttribute: (k) => (k === 'data-action' ? action : (state[k] ?? null)), setAttribute: (k, v) => { state[k] = v; }, removeAttribute: (k) => { delete state[k]; }, querySelector: () => null };
+    const ev = { target: { closest: (sel) => ((switchId && sel.startsWith('button.switch')) || (action && sel === '[data-action]') ? el : null) }, preventDefault() {} };
+    await Promise.all(listeners.map((fn) => fn(ev)));
+    return { el, state };
+  };
+  return { page, log, click };
+}
+
+test('route: on the phone address Release, Resume and a paused part are shown unavailable; on the laptop addresses (and with no address, as in a test) they are live', async () => {
+  const phone = await open({ hostname: PHONE_HOST });
+  assert.ok(phone.page.html.includes('Only on the laptop'));
+  assert.match(phone.page.html, /data-action="release"[^>]*aria-disabled="true"/);
+  for (const host of ['127.0.0.1', 'localhost', '[::1]', undefined]) {
+    const laptop = await open({ hostname: host });
+    assert.equal(laptop.page.html.includes('Only on the laptop'), false, String(host));
+  }
+});
+
+test('route on a phone: pressing the unavailable Release or Resume sends nothing and asks nothing', async () => {
+  const h = await open({ ops: OPS({ worker: true }, true), hostname: PHONE_HOST });
+  await h.click({ action: 'release', disabled: true });
+  await h.click({ action: 'resume-worker', disabled: true });
+  assert.deepEqual(h.log.api, []);
+  assert.equal(h.log.confirms.length, 0);
+});
+
+test('route on a phone: a paused part\'s switch is unavailable (nothing is sent, nothing flips); a running part\'s switch still pauses it', async () => {
+  const h = await open({ ops: OPS({ worker: true }), hostname: PHONE_HOST });
+  const resume = await h.click({ switchId: 'au-ps-worker', checked: false, disabled: true });
+  assert.deepEqual(h.log.api, [], 'a resume is not sent');
+  assert.equal(resume.state['aria-checked'], 'false', 'the switch did not flip');
+  const pause = await h.click({ switchId: 'au-ps-scheduler', checked: true });
+  assert.deepEqual(h.log.api, ['POST /api/ops/pause {"component":"scheduler","paused":true}'], 'a pause is sent');
+  assert.equal(pause.state['aria-checked'], 'false', 'it flipped at once (the page is drawn again from the server after it)');
+});
+
+test('route on the laptop: Release and Resume work as before', async () => {
+  const h = await open({ ops: OPS({ worker: true }, true), hostname: '127.0.0.1' });
+  await h.click({ action: 'release' });
+  await h.click({ action: 'resume-worker' });
+  assert.deepEqual(h.log.api, ['POST /api/ops/emergency-stop {"on":false}', 'POST /api/ops/pause {"component":"worker","paused":false}']);
+});

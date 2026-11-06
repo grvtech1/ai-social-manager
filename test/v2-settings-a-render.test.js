@@ -160,9 +160,89 @@ test('System > Safety: Stop all publishing is a danger button, not the primary; 
   assert.equal(count(out, /data-backup="/g), 2);
 });
 
-test('System > Safety on a phone: every action is unavailable with the reason', () => {
+// Changed with the phone rule (6 Nov 2026): the old test said the emergency stop is locked on a phone like everything else. The rule is now:
+// a phone may STOP and PAUSE (safe anywhere), but RELEASE and RESUME are laptop actions. Backups, restores and clean-up stay laptop-only.
+test('System > Safety on a phone: backups, restores and clean-up are unavailable with the reason', () => {
   const out = str(safety.safetyHtml(OPS, { readOnly: true }));
-  for (const b of out.match(/<button[^>]*data-action="(?:estop|backup-[a-z]+|vault-[a-z]+|prune)"[^>]*>/g)) assert.match(b, /aria-disabled="true"/);
+  const buttons = out.match(/<button[^>]*data-action="(?:backup-[a-z]+|vault-[a-z]+|prune)"[^>]*>/g);
+  assert.ok(buttons.length >= 5);
+  for (const b of buttons) assert.match(b, /aria-disabled="true"/);
+  assert.ok(count(out, new RegExp(T.readOnly.short.replace('.', '\\.'), 'g')) >= buttons.length, 'each one says why');
+});
+
+test('System > Safety on a phone: Stop all publishing is available (a stop is safe from anywhere)', () => {
+  const out = str(safety.safetyHtml(OPS, { readOnly: true }));
+  const stop = out.match(/<button[^>]*data-action="estop"[^>]*>/)[0];
+  assert.doesNotMatch(stop, /aria-disabled/);
+  assert.match(out, new RegExp(T.system.estop.stopButton));
+  assert.equal(out.includes(T.system.onlyLaptop), true, 'the paused switch still names the laptop');
+});
+
+test('System > Safety on a phone, publishing stopped: Release is unavailable and says "Only on the laptop" in visible words', () => {
+  const out = str(safety.safetyHtml({ ...OPS, ops: { ...OPS.ops, emergencyStop: true } }, { readOnly: true }));
+  const release = out.match(/<button[^>]*data-action="estop"[^>]*>/)[0];
+  assert.match(release, /aria-disabled="true"/);
+  const why = release.match(/aria-describedby="([^"]+)"/)[1];
+  assert.match(out, new RegExp(`<span class="btn-why" id="${why}">${T.system.onlyLaptop}</span>`), 'a visible line, linked to the button');
+  assert.equal(T.system.onlyLaptop, 'Only on the laptop');
+  noBadMarkup(out, 'safety phone stopped');
+});
+
+test('System > Safety on a laptop: Release and every switch are available and nothing says "Only on the laptop"', () => {
+  const stopped = str(safety.safetyHtml({ ...OPS, ops: { ...OPS.ops, emergencyStop: true } }, { readOnly: false }));
+  assert.doesNotMatch(stopped.match(/<button[^>]*data-action="estop"[^>]*>/)[0], /aria-disabled/);
+  assert.equal(stopped.includes(T.system.onlyLaptop), false);
+  assert.equal(count(stopped, /data-phone-ok/g), 0, 'the laptop locks nothing, so it marks nothing');
+});
+
+test('System > Safety on a phone: a pause switch that is off may be switched on; one that is on (a resume) is unavailable with the reason beside it', () => {
+  const out = str(safety.safetyHtml(OPS, { readOnly: true })); // OPS: only "Paid AI and voice" is paused
+  const rows = out.match(/<li class="pp-set-switch"[\s\S]*?<\/li>/g);
+  assert.equal(rows.length, 4);
+  const [worker, scheduler, paid, publishing] = rows;
+  for (const open of [worker, scheduler, publishing]) {
+    assert.match(open, /data-phone-ok/, 'a pause is allowed from the phone');
+    assert.equal(open.includes(T.system.onlyLaptop), false);
+  }
+  assert.doesNotMatch(paid, /data-phone-ok/, 'switching a pause off is a resume');
+  assert.ok(paid.includes(T.system.onlyLaptop), 'with the reason written next to it');
+  const hint = paid.match(/class="hint" id="([^"]+)"/)[1];
+  assert.match(paid, new RegExp(`aria-describedby="${hint}"`), 'and linked to the switch');
+  for (const r of rows) assert.match(r, /role="switch"/);
+  noBadMarkup(out, 'safety phone pauses');
+});
+
+test('lockControls (a phone): every switch is locked except the ones a phone may still use (marked data-phone-ok)', () => {
+  const doc = createDocument();
+  const root = doc.createElement('div');
+  const make = (ok) => {
+    const li = doc.createElement('li');
+    if (ok) li.setAttribute('data-phone-ok', '');
+    const sw = doc.createElement('button');
+    sw.className = 'switch';
+    li.append(sw);
+    root.append(li);
+    return sw;
+  };
+  const [open, shut] = [make(true), make(false)];
+  doc.body.append(root);
+  parts.lockControls(root);
+  assert.equal(shut.disabled, true);
+  assert.equal(shut.getAttribute('aria-disabled'), 'true');
+  assert.notEqual(open.disabled, true);
+  assert.equal(open.getAttribute('aria-disabled'), null);
+});
+
+test('pause switches on a phone: a click that would resume is not taken (nothing flips, nothing is sent)', async () => {
+  const el = { id: 'pause-worker', state: true };
+  const applied = [];
+  const click = safety.createPauseClick({ toggle: (e) => { e.state = !e.state; return e.state; }, apply: async (e, on) => { applied.push(on); }, fail: () => {}, allow: (e) => e.state === false });
+  assert.equal(await click(el), false);
+  assert.equal(el.state, true, 'not flipped');
+  assert.deepEqual(applied, []);
+  el.state = false;
+  assert.equal(await click(el), true, 'a pause is taken');
+  assert.deepEqual(applied, [true]);
 });
 
 test('System > Safety: when publishing is stopped the button releases it', () => {

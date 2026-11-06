@@ -104,8 +104,8 @@ export function createInboxActions(d) {
     }
   }
 
-  // The server only queued the send. It answers with the job: a job that already failed is an OLD one (same key, nothing new was started).
-  // Both cases end the same way: the comment is back, the reason is said, and because the server will not run a second send for it, the primary is Copy reply.
+  // The server only queued the send. It answers with the job: a job that already failed is an OLD one (nothing new was started).
+  // Both cases end the same way: the comment is back, the reason is said, and the primary is Copy reply (a new send is the server's call, after a reload).
   function notSent(entry, job) {
     const text = why(job?.last_error);
     const reason = text ? `${text.replace(/[.!?]+$/, '')}.` : '';
