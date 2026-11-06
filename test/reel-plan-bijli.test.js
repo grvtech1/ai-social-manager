@@ -19,7 +19,6 @@ const INPUT = {
 const plan = planReel(INPUT);
 const cap = (n) => INPUT.timeline.caps[n - 1];
 const wordTime = (n, w) => cap(n).words.find((x) => x.w.replace(/[^\p{L}\p{N}.,-]/gu, '') === w).t;
-const SKIP = new Set(['sourceId', 'attribution', 'subject', 'keyword', 'host', 'command', 'camera']);
 const chipOf = (n) => plan.beats.flatMap((b) => b.chips).find((c) => c.n === n);
 
 test('the Bijli plan passes every rule and the reel is the planned length', () => {
@@ -31,8 +30,8 @@ test('the Bijli plan passes every rule and the reel is the planned length', () =
   assert.ok(plan.beats.every((b) => b.to - b.from <= 4.0), 'no beat is long');
 });
 
-test('Bijli: at least 40 visible changes per minute, measured here independently of the rules module', () => {
-  const points = plan.beats.flatMap((b) => [b.from, ...b.events]).sort((a, b) => a - b);
+test('Bijli: at least 40 visible changes per minute (the first beat start is no change; tracker landings are), measured here independently', () => {
+  const points = [...plan.beats.slice(1).map((b) => b.from), ...plan.beats.flatMap((b) => b.events), ...plan.tracker.slots.map((s) => s.at)].sort((a, b) => a - b);
   let last = -1; let count = 0;
   for (const t of points) if (t - last >= 0.4) { count += 1; last = t; }
   const perMin = (count / plan.duration) * 60;
@@ -52,9 +51,11 @@ test('Bijli: 55-75 percent of the time is a light beat, and every theme change i
   plan.beats.forEach((b, i) => { if (i && b.theme !== plan.beats[i - 1].theme) assert.deepEqual(b.in, { type: 'crossfade', dur: 0.2 }); else assert.equal(b.in, undefined); });
 });
 
-test('Bijli: every number on screen is in the sources file or listed as derived', () => {
-  const sourced = new Set(INPUT.sources.flatMap((s) => s.numbers.map((n) => n.n.replace(/,/g, ''))).concat(INPUT.data.derived));
-  const shown = plan.beats.flatMap((b) => [...b.headline.words.map((w) => w.w), ...b.chips.map((c) => c.v), ...Object.entries(b.params).filter(([k, v]) => typeof v === 'string' && !SKIP.has(k)).map(([, v]) => v)]);
+test('Bijli: every number on screen (every string of params, chip text and labels, tracker) is in the sources file or listed as derived', () => {
+  const inFile = (s) => [...s.numbers.map((n) => n.n), ...((s.label + ' ' + s.id).match(/\d[\d,]*(?:\.\d+)?/g) ?? [])];
+  const sourced = new Set(INPUT.sources.flatMap(inFile).concat(INPUT.data.derived).map((s) => s.replace(/,/g, '')));
+  const leaves = (v) => (typeof v === 'string' ? [v] : Array.isArray(v) ? v.flatMap(leaves) : v && typeof v === 'object' ? Object.values(v).flatMap(leaves) : []);
+  const shown = plan.beats.flatMap((b) => [...b.headline.words.map((w) => w.w), ...b.chips.flatMap((c) => [c.v, c.s]), ...leaves(b.params)]);
   const nums = shown.flatMap((s) => s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((s) => s.replace(/,$/, '').replace(/,/g, '')).filter((s) => s.replace('.', '').length >= 2 || s.includes('.'));
   assert.ok(nums.length >= 10, `found ${nums.length} numbers`);
   for (const n of nums) assert.ok(sourced.has(n), `${n} is sourced`);
@@ -100,4 +101,41 @@ test('Bijli: planning twice gives byte-identical output and the plan re-checks c
   assert.equal(JSON.stringify(planReel(structuredClone(INPUT))), JSON.stringify(plan));
   const again = checkPlan(JSON.parse(JSON.stringify(plan)), { timeline: INPUT.timeline, sources: INPUT.sources });
   assert.equal(again.ok, true);
+});
+
+test('Bijli: events sit on spoken words, no span is longer than 3.0 s and the rate is about 45 to 60 a minute', () => {
+  const onsets = new Set(INPUT.timeline.caps.flatMap((c) => c.words.map((w) => w.t)));
+  const events = plan.beats.flatMap((b) => b.events.map((t, i) => ({ t, kind: b.eventKinds[i], word: b.eventWords[i] })));
+  assert.ok(events.filter((e) => e.kind !== 'fill').every((e) => onsets.has(e.t) && typeof e.word === 'string'));
+  assert.ok(events.filter((e) => e.kind === 'fill').length / events.length < 0.3);
+  assert.ok(plan.lint.stats.maxGapSec <= 3.0);
+  assert.ok(plan.lint.stats.changesPerMin >= 44 && plan.lint.stats.changesPerMin <= 60, `rate ${plan.lint.stats.changesPerMin}`);
+});
+
+test('Bijli: the named sources, payoff words and fresh headlines hold (PAYOFF, NAMEDSRC, STALEHEAD are errors here)', () => {
+  assert.deepEqual(plan.namedSources, ['Google', 'IEA', 'IT Ministry', 'Power Ministry', 'Sam Altman']);
+  for (const b of plan.beats) {
+    const plainWord = (w) => w.toLowerCase().replace(/[^\p{L}\p{N}.,-]/gu, '');
+    const said = INPUT.timeline.caps.flatMap((c) => c.words).filter((w) => w.t >= b.from - 0.02 && w.t < b.to).map((w) => plainWord(w.w)).join(' ');
+    const head = b.headline.words.map((w) => plainWord(w.w)).join(' ');
+    for (const n of plan.namedSources) if (said.includes(n.toLowerCase())) assert.ok(head.includes(n.toLowerCase()), `${b.id} keeps ${n}`);
+  }
+  assert.deepEqual(plan.lint.issues.filter((i) => ['PAYOFF', 'NAMEDSRC', 'STALEHEAD'].includes(i.rule)), []);
+});
+
+test('Bijli as a stat reel: the same words give a lint-clean plan with stat recipes (the stat example of the V plan)', () => {
+  const stat = planReel({ ...INPUT, type: 'stat' });
+  assert.deepEqual(stat.lint.issues.filter((i) => i.severity === 'error'), []);
+  assert.equal(stat.type, 'stat');
+  const used = new Set(stat.beats.map((b) => b.recipe.split('@')[0]));
+  assert.ok(used.has('bigNumber') && used.has('keywordCTA'));
+  assert.ok([...used].every((r) => ['bigNumber', 'compare', 'barRace', 'scaleBalance', 'quoteCard', 'hero3d', 'keywordCTA'].includes(r)));
+  assert.ok(stat.lint.stats.changesPerMin >= 44 && stat.lint.stats.lightShare >= 0.55 && stat.lint.stats.lightShare <= 0.75);
+  assert.equal(stat.contractSha, plan.contractSha);
+});
+
+test('Bijli: unsaid numbers are warned about, not dropped silently', () => {
+  const warned = plan.lint.issues.filter((i) => i.rule === 'CHIP_UNSAID').map((i) => i.message).join(' ');
+  assert.match(warned, /0\.3 Wh/);
+  assert.match(warned, /0\.26 mL/);
 });

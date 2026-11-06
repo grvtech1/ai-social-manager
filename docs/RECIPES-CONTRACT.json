@@ -1,151 +1,358 @@
 {
-  "$comment": "Recipe contract v1 between the reel planner (src/content/reel-plan.js) and the engine recipe library (R3 g1). A beat names a recipe as id@version; the planner validates its params against this file; R3 builds each recipe so that it accepts exactly these params. Rules: (1) a published version is never edited, a new look or new params = a new version; (2) every recipe is pure in t; (3) the beat's `events` list (absolute seconds) is given by the plan and the recipe must show one visible change at each event; (4) a chip with `at` stays hidden until `at`; (5) an unknown param is an error. Param schema subset: type (string|number|integer|boolean|array|object), required, properties, additionalProperties (default false), enum, pattern, minLength, maxLength, minimum, maximum, minItems, maxItems, items.",
+  "$comment": "Recipe contract v1 between the reel planner (src/content/reel-plan.js) and the engine recipe library (R3 g1). A beat names a recipe as id@version; the planner validates its params against this file; R3 builds each recipe so that it accepts exactly these params. Rules: (1) a published version is never edited, a new look or new params = a new version; (2) every recipe is pure in t; (3) the beat's `events` list (absolute seconds) is given by the plan and the recipe must show one visible change at each event; (4) a chip with `at` stays hidden until `at`; (5) an unknown param is an error. The engine NUMBER lint reads EVERY string of a beat (headline, chip v and s, every string in params, tracker n), so every number in any of them must be in the sources file or in `derived`; the sources file must list each source id, label and number (engineSpec.sourcesFile). Param schema subset: type (string|number|integer|boolean|array|object), required, properties, additionalProperties (default false), enum, pattern, minLength, maxLength, minimum, maximum, minItems, maxItems, items.",
   "contract": 1,
   "engine": "1.2",
   "bar": {
-    "$comment": "Numbers from runner/BAR.md and AUTHORING.md, the single source for reel-plan-rules.js.",
+    "$comment": "Numbers from runner/BAR.md and AUTHORING.md, the single source for reel-plan-rules.js. Every key here is read by the planner or the rules (none is decoration). A number on screen is one with 2 digits or more, or a decimal (engine numbersIn + isIndex).",
     "minChangesPerMin": 40,
     "minChangeGapSec": 0.4,
     "rollingWindowSec": 16,
     "maxSpanWithoutChangeSec": 3.2,
-    "eventStepSec": 1.2,
+    "eventStepSec": 1.5,
     "lightShareMin": 0.55,
     "lightShareMax": 0.75,
     "darkTargetShare": 0.33,
     "darkCeilingShare": 0.42,
     "headlineWordsMin": 2,
     "headlineWordsMax": 7,
-    "beatSecMin": 2.0,
     "beatSecMax": 3.5,
-    "minThemeDwellSec": 4.0,
+    "minThemeDwellSec": 4,
     "flipWindowSec": 12,
     "maxFlipsInWindow": 3,
     "crossfadeSec": 0.2,
-    "sourcedNumberMinDigits": 2,
     "maxChipsPerBeat": 2,
-    "maxTrackerSlots": 5
+    "maxTrackerSlots": 5,
+    "targetChangesPerMin": 45,
+    "plannedMaxSpanSec": 3,
+    "minBeatSec": 0.4,
+    "staleHeadlineSec": 1.8,
+    "staleCheckMinBeatSec": 2.5,
+    "maxDurationSec": 900,
+    "maxTrailAfterLastCaptionSec": 5
   },
   "reelTypes": {
-    "stat": { "recipes": ["bigNumber", "compare", "barRace", "scaleBalance", "quoteCard", "hero3d", "keywordCTA"] },
-    "news": { "recipes": ["quoteCard", "bigNumber", "compare", "checklist", "hero3d", "keywordCTA"] },
-    "launch": { "recipes": ["browserCursor", "terminal", "bigNumber", "checklist", "hero3d", "keywordCTA"] },
-    "hack": { "recipes": ["terminal", "checklist", "browserCursor", "bigNumber", "quoteCard", "hero3d", "keywordCTA"] }
+    "stat": {"recipes":["bigNumber","compare","barRace","scaleBalance","quoteCard","hero3d","keywordCTA"]},
+    "news": {"recipes":["quoteCard","bigNumber","compare","checklist","hero3d","keywordCTA"]},
+    "launch": {"recipes":["browserCursor","terminal","plate","bigNumber","checklist","hero3d","keywordCTA"]},
+    "hack": {"recipes":["terminal","checklist","browserCursor","bigNumber","quoteCard","hero3d","keywordCTA"]}
   },
   "recipes": {
     "bigNumber": {
       "description": "One big sourced number that arrives on its spoken word. Never shows an unsourced in-between number (RAMP).",
-      "themes": ["paper", "dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["value", "unit", "sourceId"],
-        "properties": {
-          "value": { "type": "string", "pattern": "^\\d[\\d,]*(\\.\\d+)?$", "maxLength": 12 },
-          "unit": { "type": "string", "maxLength": 12 },
-          "label": { "type": "string", "maxLength": 40 },
-          "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" }
-        } } } }
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["value","unit","sourceId"],
+            "properties": {"value":{"type":"string","pattern":"^\\d[\\d,]*(\\.\\d+)?$","maxLength":12},"unit":{"type":"string","maxLength":12},"label":{"type":"string","maxLength":40},"sourceId":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"}}
+          }
+        }
+      }
     },
     "compare": {
       "description": "Two sourced numbers side by side; the right one lands on its spoken word.",
-      "themes": ["paper", "dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["left", "right"],
-        "properties": {
-          "left": { "type": "object", "required": ["value", "unit", "sourceId"], "properties": {
-            "value": { "type": "string", "pattern": "^\\d[\\d,]*(\\.\\d+)?$", "maxLength": 12 },
-            "unit": { "type": "string", "maxLength": 12 },
-            "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" } } },
-          "right": { "type": "object", "required": ["value", "unit", "sourceId"], "properties": {
-            "value": { "type": "string", "pattern": "^\\d[\\d,]*(\\.\\d+)?$", "maxLength": 12 },
-            "unit": { "type": "string", "maxLength": 12 },
-            "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" } } }
-        } } } }
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["left","right"],
+            "properties": {"left":{"type":"object","required":["value","unit","label","sourceId"],"properties":{"value":{"type":"string","pattern":"^\\d[\\d,]*(\\.\\d+)?$","maxLength":12},"unit":{"type":"string","maxLength":12},"label":{"type":"string","minLength":1,"maxLength":24},"sourceId":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"}}},"right":{"type":"object","required":["value","unit","label","sourceId"],"properties":{"value":{"type":"string","pattern":"^\\d[\\d,]*(\\.\\d+)?$","maxLength":12},"unit":{"type":"string","maxLength":12},"label":{"type":"string","minLength":1,"maxLength":24},"sourceId":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"}}}}
+          }
+        }
+      }
     },
     "barRace": {
-      "description": "Bars that grow to sourced values, tied to the voice with followVoice.",
-      "themes": ["paper", "dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["bars"],
-        "properties": {
-          "bars": { "type": "array", "minItems": 2, "maxItems": 6, "items": {
-            "type": "object", "required": ["label", "value", "sourceId"], "properties": {
-              "label": { "type": "string", "maxLength": 24 },
-              "value": { "type": "number", "minimum": 0 },
-              "unit": { "type": "string", "maxLength": 12 },
-              "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" } } } }
-        } } } }
+      "description": "Bars that grow to sourced values; each bar starts at its own `at` (the time its label is spoken), tied to the voice with followVoice.",
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["bars"],
+            "properties": {"bars":{"type":"array","minItems":2,"maxItems":6,"items":{"type":"object","required":["label","value","at","sourceId"],"properties":{"label":{"type":"string","maxLength":24},"value":{"type":"string","pattern":"^\\d[\\d,]*(\\.\\d+)?$","maxLength":12},"unit":{"type":"string","maxLength":12},"at":{"type":"number","minimum":0},"sourceId":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"}}}}}
+          }
+        }
+      }
     },
     "browserCursor": {
       "description": "A drawn browser window and a cursor that clicks or types. Drawn UI says DEMO, no logos.",
-      "themes": ["paper", "dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["host", "action"],
-        "properties": {
-          "host": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$", "maxLength": 60 },
-          "action": { "type": "string", "enum": ["click", "type", "scroll"] },
-          "target": { "type": "string", "maxLength": 30 }
-        } } } }
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["host","action"],
+            "properties": {"host":{"type":"string","pattern":"^[a-z0-9-]+(\\.[a-z0-9-]+)+$","maxLength":60},"action":{"type":"string","enum":["click","type","scroll"]},"target":{"type":"string","maxLength":30}}
+          }
+        }
+      }
     },
     "terminal": {
       "description": "A drawn terminal that types one command.",
       "themes": ["dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["command"],
-        "properties": {
-          "command": { "type": "string", "minLength": 1, "maxLength": 80 },
-          "caption": { "type": "string", "maxLength": 60 }
-        } } } }
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["command"],
+            "properties": {"command":{"type":"string","minLength":1,"maxLength":80},"caption":{"type":"string","maxLength":60}}
+          }
+        }
+      }
     },
     "checklist": {
-      "description": "A short list whose items tick on their spoken words; `active` is the item the voice is on.",
-      "themes": ["paper", "dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["items", "active"],
-        "properties": {
-          "items": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 40 } },
-          "active": { "type": "integer", "minimum": 0, "maximum": 5 }
-        } } } }
+      "description": "Steps already said, each ticking at its own `at` (the start of its line). Never lists a step from a later line (spoiler). With more than 6 steps the planner keeps the last 6, so `active` (the last item) is at most 5.",
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["items","active"],
+            "properties": {"items":{"type":"array","minItems":1,"maxItems":6,"items":{"type":"object","required":["text","at"],"properties":{"text":{"type":"string","minLength":1,"maxLength":40},"at":{"type":"number","minimum":0}}}},"active":{"type":"integer","minimum":0,"maximum":5}}
+          }
+        }
+      }
     },
     "quoteCard": {
-      "description": "A short line shown as a card with its named source.",
-      "themes": ["paper", "dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["text"],
-        "properties": {
-          "text": { "type": "string", "minLength": 1, "maxLength": 120 },
-          "attribution": { "type": "string", "maxLength": 60 },
-          "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" }
-        } } } }
+      "description": "A short line on a card. mode paraphrase (what the planner always writes): show the text as the narrator's words, NEVER inside quotation marks, and show attribution as a source stamp (\"Source: name, date\"), never as if that person said the words. mode verbatim only for a quote copied from the sources file.",
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["text","mode"],
+            "properties": {"text":{"type":"string","minLength":1,"maxLength":120},"attribution":{"type":"string","maxLength":60},"sourceId":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"},"mode":{"type":"string","enum":["paraphrase","verbatim"]}}
+          }
+        }
+      }
     },
     "scaleBalance": {
       "description": "A balance scale that tips to the heavier side.",
-      "themes": ["paper", "dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["left", "right", "heavier"],
-        "properties": {
-          "left": { "type": "string", "minLength": 1, "maxLength": 24 },
-          "right": { "type": "string", "minLength": 1, "maxLength": 24 },
-          "heavier": { "type": "string", "enum": ["left", "right"] }
-        } } } }
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["left","right","heavier"],
+            "properties": {"left":{"type":"string","minLength":1,"maxLength":24},"right":{"type":"string","minLength":1,"maxLength":24},"heavier":{"type":"string","enum":["left","right"]}}
+          }
+        }
+      }
     },
     "keywordCTA": {
       "description": "The end card: comment keyword, DM line and the AI disclosure chip.",
-      "themes": ["paper", "dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["keyword", "disclosure"],
-        "properties": {
-          "keyword": { "type": "string", "pattern": "^[A-Z0-9]{2,16}$" },
-          "disclosure": { "type": "boolean" }
-        } } } }
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["keyword","disclosure"],
+            "properties": {"keyword":{"type":"string","pattern":"^[A-Z0-9]{2,16}$"},"disclosure":{"type":"boolean"}}
+          }
+        }
+      }
     },
     "hero3d": {
       "description": "A lit 3D insert (kit3d) on one subject word; the default beat when nothing else fits.",
-      "themes": ["paper", "dark"],
-      "versions": { "1": { "status": "draft", "params": {
-        "type": "object", "required": ["subject", "camera"],
-        "properties": {
-          "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
-          "camera": { "type": "string", "enum": ["push", "orbit", "rise"] }
-        } } } }
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["subject","camera","prop"],
+            "properties": {"subject":{"type":"string","minLength":1,"maxLength":40},"camera":{"type":"string","enum":["push","orbit","rise"]},"prop":{"type":"string","enum":["chip","server","bulb","gauge","phone","laptop","globe","battery","cloud","abstract"]}}
+          }
+        }
+      }
+    },
+    "plate": {
+      "description": "A still or frame sequence of an OFFICIAL demo (pre-extracted by ffmpeg, seek = frame n), shown with its credit. Real demos only: origin must be real; generated imagery is never a plate. The drawn UI keeps its DEMO label and no logos.",
+      "themes": ["paper","dark"],
+      "versions": {
+        "1": {
+          "status": "draft",
+          "params": {
+            "type": "object",
+            "required": ["asset","credit","origin"],
+            "properties": {"asset":{"type":"string","pattern":"^(?!.*\\.\\.)(?![/\\\\])[A-Za-z0-9_./-]{1,120}$"},"credit":{"type":"string","minLength":1,"maxLength":60},"origin":{"type":"string","enum":["real"]},"startFrame":{"type":"integer","minimum":0}}
+          }
+        }
+      }
+    }
+  },
+  "engineSpec": {
+    "$comment": "How the spec writer (R3 engine.import side) turns plan.json into the engine reel spec. The planner never writes the engine spec; this section is the agreement. Engine references: runner lib/lint.mjs and lib/lint-v11.mjs (v1.2-p0). NOT yet verified against the real engine lint: no engine was run.",
+    "fieldMap": {
+      "top": {
+        "duration": "duration (spec.duration; must equal timeline.dur within half a frame)",
+        "title": "title",
+        "derived": "derived",
+        "namedSources": "namedSources",
+        "chapters": "chapters (a, b, label, id as they are)",
+        "tracker": "tracker (title, icon, slots)",
+        "contractSha": "(not in the spec; keep it in the run record)",
+        "inputSha": "(not in the spec)",
+        "lint": "(not in the spec)",
+        "type": "(not in the spec)",
+        "cta": "(not in the spec; the keywordCTA beat carries it)"
+      },
+      "beat": {
+        "id": "id",
+        "from": "a",
+        "to": "b",
+        "recipe": "scene (scene key = \"<id>@<n>\", see scene)",
+        "params": "params",
+        "headline": "headline",
+        "chips": "chips",
+        "theme": "theme",
+        "in": "in",
+        "in.hard": "hard",
+        "events": "events",
+        "spokenOnly": "spokenOnly",
+        "chapter": "(dropped: the strip comes from chapters)",
+        "line": "(dropped)",
+        "anchor": "(dropped: the arrival target for the scene, 0.15-0.25 s before this word)",
+        "eventWords": "(dropped: tells the recipe what changes at each event)",
+        "eventKinds": "(dropped)"
+      },
+      "trackerSlot": {"at":"t","n":"n","u":"u","beat":"(dropped)","sourceId":"(dropped)"},
+      "chip": {"v":"v","s":"s","at":"at","n":"(dropped)","u":"(dropped)","sourceId":"(dropped)","word":"(dropped)"}
+    },
+    "scene": {
+      "path": "engine/recipes/<id>/v<n>.js",
+      "specScenesKey": "<id>@<n>",
+      "note": "spec.scenes[\"bigNumber@1\"] = \"engine/recipes/bigNumber/v1.js\". A published version is immutable; a new look is a new file v2.js."
+    },
+    "chapters": {
+      "gapTolerance": 0.02,
+      "contiguous": true,
+      "note": "The engine errors CHAPTER when a chapter does not start where the one before ends (0.02 s) or differs from timeline.segs by more than 0.02 s. The planner copies timeline.segs sorted by start; it cannot repair a timeline whose segments leave a gap, and reports it as COVERAGE/CHAPTER."
+    },
+    "sourcesFile": "The sources file (research/sources.md) must contain, for every source: its id, its label, and every number of its `numbers` list (and derived values), because the engine NUMBER lint reads the whole file for known numbers and also reads sourceId strings in params and chip labels.",
+    "poses": {
+      "minDistinct": 8,
+      "note": "The planner does not choose poses. Lane A (Bijli style) needs at least 8 distinct poses in the reel (lint POSE) and a pose change about every 2 beats. The spec writer sets beat.pose = defaultByRecipe[recipe]; when a beat would repeat the pose of the one before, it takes the next pose of `rotation`; if the reel still has fewer than 8 distinct poses it adds poseEvents (each at least 0.4 s inside the beat) cycling `rotation`. Pose events also count as visible changes.",
+      "rotation": [
+        "open_palms",
+        "point_viewer",
+        "hand_on_chin",
+        "point_up_left",
+        "point_up_right",
+        "both_hands_up",
+        "thumbs_up",
+        "hands_on_head",
+        "wave",
+        "stop",
+        "holding_phone"
+      ],
+      "defaultByRecipe": {
+        "bigNumber": "point_viewer",
+        "compare": "open_palms",
+        "barRace": "point_up_right",
+        "browserCursor": "point_up_left",
+        "terminal": "hand_on_chin",
+        "checklist": "count_1",
+        "quoteCard": "hand_on_chin",
+        "scaleBalance": "open_palms",
+        "keywordCTA": "thumbs_up",
+        "hero3d": "open_palms",
+        "plate": "point_viewer"
+      },
+      "checklistStepPose": {
+        "pattern": "count_<step>",
+        "steps": [1,2,3,4,5],
+        "note": "Step k (1 to 5) uses pose count_k and the writer declares beat.count = k (otherwise lint POSECOUNT). Beyond step 5 use the rotation."
+      }
+    },
+    "planSchema": {
+      "$comment": "JSON schema (the contract schema subset) of plan.json. reel-plan-rules.js validateSchema checks a plan against it.",
+      "type": "object",
+      "required": [
+        "version",
+        "contract",
+        "contractSha",
+        "type",
+        "title",
+        "inputSha",
+        "duration",
+        "chapters",
+        "derived",
+        "namedSources",
+        "beats",
+        "tracker",
+        "cta",
+        "lint"
+      ],
+      "properties": {
+        "version": {"type":"integer","minimum":1},
+        "contract": {"type":"integer","minimum":1},
+        "contractSha": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+        "type": {"type":"string","enum":["stat","news","launch","hack"]},
+        "title": {"type":"string","minLength":1},
+        "inputSha": {"type":"string","pattern":"^[a-f0-9]{64}$"},
+        "duration": {"type":"number","minimum":0.1,"maximum":900},
+        "chapters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id","a","b","label"],
+            "properties": {"id":{"type":"string"},"a":{"type":"number"},"b":{"type":"number"},"label":{"type":"string"}}
+          },
+          "minItems": 1
+        },
+        "derived": {"type":"array","items":{"type":"string"}},
+        "namedSources": {"type":"array","items":{"type":"string"}},
+        "beats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id","from","to","chapter","line","recipe","params","anchor","headline","chips","theme","events","eventWords","eventKinds"],
+            "properties": {"id":{"type":"string","pattern":"^[A-Za-z0-9_-]{1,64}$"},"from":{"type":"number","minimum":0},"to":{"type":"number","minimum":0},"chapter":{"type":"string"},"line":{"type":"integer","minimum":1},"recipe":{"type":"string","pattern":"^[A-Za-z][A-Za-z0-9]*@\\d+$"},"params":{"type":"object","additionalProperties":true},"anchor":{"type":"object","required":["w","t"],"properties":{"w":{"type":"string"},"t":{"type":"number","minimum":0}}},"headline":{"type":"object","required":["words"],"properties":{"words":{"type":"array","items":{"type":"object","required":["w","t"],"properties":{"w":{"type":"string"},"t":{"type":"number","minimum":0},"key":{"type":"boolean"},"br":{"type":"boolean"}}},"minItems":2,"maxItems":7}}},"chips":{"type":"array","items":{"type":"object","required":["v","n","u","s","sourceId","at","word"],"properties":{"v":{"type":"string"},"n":{"type":"string"},"u":{"type":"string"},"s":{"type":"string"},"sourceId":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"},"at":{"type":"number","minimum":0},"word":{"type":"string"}}},"maxItems":2},"theme":{"type":"string","enum":["paper","dark"]},"in":{"type":"object","required":["type","dur"],"properties":{"type":{"type":"string","enum":["crossfade"]},"dur":{"type":"number","minimum":0,"maximum":0.6},"hard":{"type":"boolean"}}},"events":{"type":"array","items":{"type":"number","minimum":0}},"eventWords":{"type":"array","items":{"type":["string","null"]}},"eventKinds":{"type":"array","items":{"type":"string","enum":["anchor","chip","word","fill"]}},"spokenOnly":{"type":"array","items":{"type":"string"}}}
+          },
+          "minItems": 1
+        },
+        "tracker": {
+          "type": ["object","null"],
+          "required": ["title","slots"],
+          "properties": {
+            "title": {"type":"string"},
+            "icon": {"type":"string"},
+            "requested": {"type":"array","items":{"type":"string"}},
+            "slots": {"type":"array","items":{"type":"object","required":["beat","at","n","u","sourceId"],"properties":{"beat":{"type":"string"},"at":{"type":"number","minimum":0},"n":{"type":"string"},"u":{"type":"string"},"sourceId":{"type":"string","pattern":"^[a-z0-9-]{1,40}$"}}},"minItems":1,"maxItems":5}
+          }
+        },
+        "cta": {
+          "type": ["object","null"],
+          "required": ["keyword","at","beat","disclosure"],
+          "properties": {
+            "keyword": {"type":"string"},
+            "at": {"type":"number","minimum":0},
+            "beat": {"type":"string"},
+            "disclosure": {"type":"boolean"}
+          }
+        },
+        "lint": {
+          "type": "object",
+          "required": ["ok","issues","stats"],
+          "properties": {
+            "ok": {"type":"boolean"},
+            "issues": {"type":"array","items":{"type":"object","required":["rule","severity","engineCode","message"],"properties":{"rule":{"type":"string"},"severity":{"type":"string","enum":["error","warn"]},"engineCode":{"type":["string","null"]},"beat":{"type":"string"},"message":{"type":"string"}}}},
+            "stats": {"type":"object","additionalProperties":true}
+          }
+        }
+      }
     }
   }
 }
