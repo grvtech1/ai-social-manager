@@ -59,6 +59,8 @@
 @media (max-width: 47.99rem) {
   /* thumb reach: the open idea is first, and its three buttons stay above the bottom bar while the card is on screen */
   [data-kind="v2"] .id-act { position: sticky; bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom)); z-index: 1; padding-block: var(--pp-space-2); background: var(--pp-surface); }
+  /* a toast (Dropped, Saved, Undo) rises above that bar instead of covering its buttons */
+  :root:has(.id-act) .pp-toasts { inset-block-end: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom) + var(--pp-space-16) + var(--pp-space-4)); }
   [data-kind="v2"] .id-links a, [data-kind="v2"] .id-actions a, [data-kind="v2"] .id-writing a { display: inline-flex; align-items: center; min-height: var(--pp-target); }
   [data-kind="v2"] .id-reason .btn { min-height: var(--pp-target); }
   [data-kind="v2"] .id-focus { grid-template-columns: minmax(0, 1fr); padding: var(--pp-space-4); }

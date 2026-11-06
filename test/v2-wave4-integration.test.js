@@ -112,3 +112,46 @@ test('the Publish sheet extras words are not part of STRINGS, so the Posts words
   assert.equal(all.includes(TRIAL_TEXT.legend), false);
   assert.equal(all.includes('Trial Reel: you share it'), false);
 });
+
+// ---------- phone: a toast must not cover a thumb-zone bar (review M5) ----------
+// Toasts sit at the bottom bar + space-4 (components/widgets.css). A feature that pins its own bar or primary button in the same place lifts the toasts above it with
+// `:root:has(<bar>) .pp-toasts` inside its phone block (Videos did; Ideas and Posts now do). Record hides every bar and raises no toast; the Inbox pins nothing.
+const phoneBlocks = (css) => {
+  const out = [];
+  for (let at = css.indexOf('@media (max-width: 47.99rem) {'); at !== -1; at = css.indexOf('@media (max-width: 47.99rem) {', at + 1)) {
+    let depth = 0;
+    let i = css.indexOf('{', at);
+    const start = i + 1;
+    for (; i < css.length; i += 1) {
+      if (css[i] === '{') depth += 1;
+      else if (css[i] === '}') { depth -= 1; if (depth === 0) break; }
+    }
+    out.push(css.slice(start, i));
+  }
+  return out;
+};
+const cssOf = (rel) => read(rel);
+const BARS = [
+  ['Videos', 'features/videos.css', '.vd-bar:not([hidden])'],
+  ['Ideas', 'features/ideas.css', '.id-act'],
+  ['Posts', 'features/posts.css', '.pp-pdetail .statusbox .btn-neo'],
+];
+
+test('the phone block of the feature CSS finder works on a known block', () => {
+  assert.deepEqual(phoneBlocks('a {} @media (max-width: 47.99rem) { b { c: d; } e:has(f) g { h: i; } } @media (min-width: 1px) { z {} }'), [' b { c: d; } e:has(f) g { h: i; } ']);
+});
+
+for (const [name, file, bar] of BARS) {
+  test(`${name}: on a phone the toasts are lifted above the pinned bar (${bar})`, () => {
+    const rule = phoneBlocks(cssOf(`css/${file}`)).flatMap((block) => [...block.matchAll(/:root:has\(([^{]*?)\) \.pp-toasts \{([^}]*)\}/g)]).find((m) => m[1].includes(bar));
+    assert.ok(rule, `${file} has a :root:has(${bar}) .pp-toasts rule in its phone block`);
+    assert.match(rule[2], /inset-block-end: calc\(var\(--pp-bottomnav-h\) \+/, 'it starts from the bottom bar');
+    assert.doesNotMatch(rule[2], /\d+px|#[0-9a-f]{3,6}\b/i, 'tokens only, no raw lengths or colours');
+  });
+}
+
+test('Record and the Inbox need no toast lift: Record hides every bar, and neither pins a bar of its own', () => {
+  assert.match(cssOf('css/layout.css'), /:root\[data-route="record"\] :is\(\.tabbar, \.topbar, \.bottomnav\) \{ display: none !important; \}/);
+  assert.equal(/toast/.test(read('features/record/record.route.js')), false, 'Record raises no toast');
+  assert.equal(/position: *(sticky|fixed)/.test(cssOf('css/features/inbox.css')), false, 'the Inbox pins nothing');
+});

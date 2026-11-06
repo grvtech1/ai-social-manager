@@ -117,6 +117,8 @@
   /* the one primary (Approve, Publish) sits in the thumb zone above the bottom bar; it steps aside while a field is typed in, and the page leaves room */
   [data-kind="v2"] .pp-pdetail .statusbox:has(.btn-neo) .btn-neo { position: fixed; z-index: 15; left: var(--pp-page-pad); right: var(--pp-page-pad); bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom) + var(--pp-space-3)); width: auto; }
   [data-kind="v2"] .pp-pdetail:has(.statusbox .btn-neo) { padding-bottom: calc(var(--pp-ctl-h) + var(--pp-space-6)); }
+  /* a toast (Slide moved, Undo, Saved) rises above that fixed primary instead of covering it */
+  :root:has(.pp-pdetail .statusbox .btn-neo) .pp-toasts { inset-block-end: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom) + var(--pp-ctl-h) + var(--pp-space-6)); }
   [data-kind="v2"] .pp-pdetail:has(.pp-pform :is(input, textarea):focus) .statusbox .btn-neo { position: static; }
   /* a field being typed in keeps clear of the bottom bar and the fixed primary */
   [data-kind="v2"] .pp-pform :is(textarea, .input) { scroll-margin-bottom: calc(var(--pp-bottomnav-h) + var(--pp-ctl-h) + var(--pp-space-8)); }
