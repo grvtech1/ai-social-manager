@@ -20,8 +20,9 @@ const skip = !locateBrowser() ? 'no browser installed' : false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 // pagePhone: the audit measured 3,088 px (paused, every routine open). Wave 4 folds the 13 routines into 4 groups: a phone opens only the folds with a failure,
-// so the page is about 1,500 px; the paused page is shorter still. Both must stay under 2,500. pageAllOpen (every fold open) is an ESTIMATE: set it from the first run.
-const LIMIT = { pagePhone: 2500, pageAllOpen: 3400, target: 44, firstScreen: 900, routines: 13, switches: 6, pauseSwitches: 4 };
+// so the page is about 1,500 px; the paused page is shorter still. Both must stay under 2,500. pageAllOpen (every fold open) is an ESTIMATE of the worst case, kept as a
+// ceiling against a runaway layout, not a product budget: the first estimate (3,400) was a guess and the all-open paused page measures 3,430 px, so it is 3,800.
+const LIMIT = { pagePhone: 2500, pageAllOpen: 3800, target: 44, firstScreen: 900, routines: 13, switches: 6, pauseSwitches: 4 };
 
 const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/v2/css/fixture.css"></head><body><main id="view" data-kind="v2" tabindex="-1"></main><div id="announce-polite"></div><div id="alert-region"></div><script type="module" src="/fixture.js"></script></body></html>';
 
@@ -247,7 +248,8 @@ test('phone 390: only the fold with a failure is open; every fold summary says w
   assert.deepEqual(await evalJs('[...document.querySelectorAll("details.au-group")].map((d) => d.dataset.group + ":" + d.open)'), ['ideas:true', 'community:false', 'numbers:false', 'keeping:false']);
   assert.equal(await evalJs('[...document.querySelectorAll(".au-gsum")].filter((s) => s.getBoundingClientRect().height < 44).length'), 0, 'every summary is 44 px');
   assert.match(await evalJs('document.querySelector("#au-g-ideas .au-gcount").textContent'), /1 failed/, 'the failure is seen even when folded');
-  assert.equal(await evalJs('document.getElementById("au-sw-comments").getBoundingClientRect().height'), 0, 'a folded routine takes no room');
+  // (Edge keeps the box of the contents of a closed <details> with content-visibility: hidden, so its height is not 0; checkVisibility() says it is not shown.)
+  assert.equal(await evalJs('document.getElementById("au-sw-comments").checkVisibility()'), false, 'a folded routine is not shown');
   await evalJs('document.querySelector("#au-g-community .au-gsum").click()');
   await sleep(200);
   assert.ok(await evalJs('document.getElementById("au-sw-comments").getBoundingClientRect().height') >= LIMIT.target);
