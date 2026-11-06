@@ -65,6 +65,23 @@ export function ageText(iso, now) {
 }
 
 // ---------- rows -> items ----------
+const VIDEO_ID = /^[\w-]{6,20}$/; // a YouTube video id; anything else is not trusted into a link
+const httpsUrl = (u) => { try { const p = new URL(String(u)); return p.protocol === 'https:' ? p.href : null; } catch { return null; } };
+
+/**
+ * Where the comment can be read on its platform (so he can check that a reply is there): YouTube opens the video at that comment (watch?v=...&lc=<comment>),
+ * Instagram has no link to one comment, so it opens the post. null when the post is not known. Only https, never a guess from text we do not trust.
+ */
+export function commentUrl(c, post) {
+  if (!post) return null;
+  if (c.platform === 'youtube' && VIDEO_ID.test(String(post.remote_id ?? ''))) {
+    const q = new URLSearchParams({ v: post.remote_id });
+    if (c.remote_comment_id) q.set('lc', c.remote_comment_id);
+    return `https://www.youtube.com/watch?${q}`;
+  }
+  return httpsUrl(post.remote_url);
+}
+
 /** One queue item. `posts` = GET /api/posts rows ({ id, content_id, title }), used to name the video; a post that is not listed leaves video null. */
 export function toItem(c, { posts = [], now = Date.now() } = {}) {
   const post = c.post_id ? posts.find((p) => p.id === c.post_id) : null;
@@ -76,7 +93,7 @@ export function toItem(c, { posts = [], now = Date.now() } = {}) {
     platform: c.platform, platformName: PLATFORMS[c.platform] ?? String(c.platform ?? ''),
     author, initials: initials(author), text, lang: commentLang(text),
     draft, draftLang: commentLang(draft), status: c.status, canSend: sendable(c),
-    video: post ? Object.freeze({ id: post.content_id, title: String(post.title ?? '') }) : null,
+    video: post ? Object.freeze({ id: post.content_id, title: String(post.title ?? '') }) : null, url: commentUrl(c, post),
     age: ageText(c.published_at ?? c.fetched_at, now),
   });
 }
@@ -84,9 +101,13 @@ export function toItem(c, { posts = [], now = Date.now() } = {}) {
 /** The comments that wait, in the order the server gave them (newest fetched first). */
 export const toItems = (rows, opts) => rows.filter(isQueued).map((c) => toItem(c, opts));
 
-/** What Enter does on the card, the one primary button: 'draft' (write one), 'send', 'copy' (an imported comment) or 'drop' (flagged: no reply is drafted). */
+/**
+ * What Enter does on the card, the one primary button: 'draft' (write one), 'send', 'copy' (an imported comment), 'drop' (flagged: no reply is drafted) or 'check'
+ * (the last try may already be on the platform: Enter never sends it, he chooses). sendState 'again' = the last try provably posted nothing: the same plan, another label.
+ */
 export function planOf(item) {
   if (item.cat === 'flagged') return 'drop';
+  if (item.sendState === 'check') return 'check';
   if (!item.draft.trim()) return 'draft';
   return item.canSend ? 'send' : 'copy';
 }

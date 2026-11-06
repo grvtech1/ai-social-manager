@@ -334,7 +334,11 @@ export const STRINGS = deepFreeze({
     meta: '{age} · {group}',
     on: 'On {title}', // a no-break space: "On" never ends a line alone
     draftLabel: 'Draft reply',
-    noDraft: 'There is no draft yet. Press Enter to write one.',
+    noDraft: 'There is no draft yet.',
+    phone: { reply: 'Write or send a reply', showMore: 'Show {n} more' }, // "More tools" on a phone: the fold over each comment's reply area, and the button after the first ten cards
+    noDraftKey: ' Press Enter to write one.', // its own element: a touch screen hides it
+    againNote: 'The last try did not post anything, so it is safe to send again.',
+    checkNote: 'The last try to reply on {platform} may already have gone out before it failed. Open the comment on {platform} and check. If your reply is there, mark it as sent. If it is not there, send again and confirm.',
     editLabel: 'Your reply',
     editHint: 'Ctrl + Enter sends. Esc keeps the draft.',
     flagged: {
@@ -345,12 +349,19 @@ export const STRINGS = deepFreeze({
     notSentNote: 'The app could not send this reply and cannot try again. Copy it and post it in {platform}.',
     copyNote: 'This comment was pasted in, so the app cannot send the reply. Copy it and post it in {platform}.',
     stoppedNote: 'Publishing is stopped, so a reply waits until you release it.',
-    action: { draft: 'Write a draft', drafting: 'Writing…', fetching: 'Checking…', dismiss: 'Dismiss', send: 'Send reply', copy: 'Copy reply', drop: 'Drop', later: 'Later', edit: 'Edit', undo: 'Undo' },
+    action: { draft: 'Write a draft', drafting: 'Writing…', fetching: 'Checking…', dismiss: 'Dismiss', send: 'Send reply', copy: 'Copy reply', drop: 'Drop', later: 'Later', edit: 'Edit', undo: 'Undo', again: 'Send again', open: 'Open the comment', confirm: 'I checked: it is not there, send again', mark: 'It is there: mark as sent' },
     said: {
       sending: 'Sending your reply to {name}.',
       sendingSaid: 'Sending your reply to {name} in a few seconds. Press U to undo.',
       sent: 'Your reply to {name} is on its way to {platform}.',
       notSent: 'The reply to {name} was not sent. {reason} The app cannot try again for this comment, so copy the reply and post it in {platform}.',
+      sendAgain: 'The reply to {name} was not sent. {reason} Nothing was posted, so you can send it again.',
+      checkFirst: 'The reply to {name} may already be on {platform}. Open the comment and check before you send again.',
+      checkReminder: 'Open the comment on {platform} and check first. Then choose below.',
+      alreadySent: 'The reply to {name} was already sent.',
+      markedSent: 'Marked as sent. Nothing more will be sent.',
+      markedSentSaid: 'Marked as sent. Nothing more will be sent. Press U to undo.',
+      markFailed: 'Could not mark this reply as sent. It is back in your queue. {reason}',
       waiting: 'The reply to {name} is waiting. Publishing is stopped or paused. It goes out when you release it.',
       sendFailed: 'Could not send the reply to {name}. It is back in your queue. {reason}',
       copied: 'Reply copied. Paste it in {platform}.',

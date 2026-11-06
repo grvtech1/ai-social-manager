@@ -61,11 +61,24 @@ document.getElementById('view').replaceChildren(page);
 window.__ready = true;
 `;
 
+// "More tools" (#/inbox/tools): the REAL older community page (public/js/views/community.js, its own sheet) with 45 comments, drawn by the real bridge.
+// fetch is replaced so the older page's api() gets the rows; the page has to paint its list after that request, so the fixture waits for it.
+const TOOLS_JS = `
+const rows = Array.from({ length: 45 }, (_, i) => ({ id: 'c' + (i + 1), platform: i % 2 ? 'youtube' : 'instagram', author: 'Viewer ' + (i + 1), text: 'Comment number ' + (i + 1) + ' about the video', category: i % 7 === 0 ? 'question' : 'other', status: 'new', source: 'api', fetched_at: '2026-11-06T10:00:00.000Z', published_at: '2026-11-06T09:00:00.000Z', draft_reply: null }));
+window.fetch = async (url) => new Response(JSON.stringify({ ok: true, data: String(url).includes('/api/comments') ? rows : [] }), { headers: { 'content-type': 'application/json' } });
+const { mountLegacy } = await import('/v2/features/bridges/inbox.bridge.js');
+const host = document.createElement('div');
+document.getElementById('view').replaceChildren(host);
+await mountLegacy(host, { view: 'community' }).ready;
+await new Promise((resolve) => setTimeout(resolve, 800));
+window.__ready = true;
+`;
+
 function startFixtureServer() {
   const v2css = fs.readFileSync(path.join(PUBLIC, 'v2', 'css', 'v2.css'), 'utf8');
   // the captain adds the inbox.css import to v2.css; until then the fixture adds it so the page is the real thing
   const cssText = v2css.includes('features/inbox.css') ? v2css : `${v2css}\n@import url('./features/inbox.css') layer(features);`;
-  const generated = { '/fixture.html': ['text/html', FIXTURE_HTML], '/fixture.js': ['text/javascript', FIXTURE_JS], '/v2/css/fixture.css': ['text/css', cssText] };
+  const generated = { '/fixture.html': ['text/html', FIXTURE_HTML], '/fixture.js': ['text/javascript', FIXTURE_JS], '/tools.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/tools.js')], '/tools.js': ['text/javascript', TOOLS_JS], '/v2/css/fixture.css': ['text/css', cssText] };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     const gen = generated[url.pathname];
@@ -95,10 +108,10 @@ function boot() {
       if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.text}: ${r.exceptionDetails.exception?.description ?? ''}`);
       return r.result.value;
     };
-    const open = async ({ width, reduce = false }) => {
+    const open = async ({ width, reduce = false, page = 'fixture' }) => {
       await send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 600 });
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduce ? 'reduce' : 'no-preference' }] });
-      await send('Page.navigate', { url: `${base}/fixture.html?n=${Math.random()}` });
+      await send('Page.navigate', { url: `${base}/${page}.html?n=${Math.random()}` });
       for (let i = 0; i < 100; i += 1) {
         if (await evalJs('window.__ready === true').catch(() => false)) break;
         await sleep(150);
@@ -302,4 +315,37 @@ test('phone 390: the page <= 2,500 px, 0 targets under 44 px, text >= 12 px, no 
   assert.ok(on.titleLines >= 2, `the long title wraps (${on.titleLines} lines) and the label stays whole`);
   assert.ok(on.gap >= 1 && on.gap <= 12, `a space (${on.gap} px) between "On" and the title`);
   assert.equal(on.overflow, false);
+});
+
+test('the Inbox more-tools page on a phone: 44 px tabs and buttons, the first 10 comments then Show more, one reply area open at a time, <= 2,500 px; on a wide screen nothing is folded', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390, page: 'tools' });
+  const small = await evalJs('JSON.stringify([...document.querySelectorAll("#view [role=tab], #view .btn, #view summary")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44; }).map((el) => (el.className || el.tagName) + ":" + Math.round(el.getBoundingClientRect().height)))');
+  assert.equal(small, '[]', 'targets under 44 px: ' + small);
+  const shown = 'document.querySelectorAll("#c-body > .card:not([data-pp-hidden])").length';
+  assert.equal(await evalJs(shown), 10, 'the first 10 comments');
+  const page = await evalJs('document.documentElement.scrollHeight');
+  assert.ok(page <= 2500, 'the page is ' + page + ' px tall at 390 (limit 2,500; it was 17,604)');
+  assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways overflow');
+  assert.equal(await evalJs('document.querySelector(".pp-bridge-more button").textContent'), 'Show 35 more');
+  await evalJs('document.querySelectorAll("#c-body details.pp-bridge-reply summary")[0].click()');
+  await evalJs('document.querySelectorAll("#c-body details.pp-bridge-reply summary")[1].click()');
+  await sleep(200);
+  assert.equal(await evalJs('document.querySelectorAll("#c-body details.pp-bridge-reply[open]").length'), 1, 'one reply area open at a time');
+  assert.equal(await evalJs('document.querySelectorAll("#c-body details.pp-bridge-reply")[1].hasAttribute("open")'), true);
+  await evalJs('document.querySelector(".pp-bridge-more button").click()');
+  assert.equal(await evalJs(shown), 45, 'Show more reveals every comment');
+  assert.equal(await evalJs('document.querySelector(".pp-bridge-more")'), null);
+  await open({ width: 1440, page: 'tools' });
+  assert.equal(await evalJs('document.querySelectorAll("#c-body details.pp-bridge-reply").length'), 0, 'a wide screen keeps the older page as it was');
+  assert.equal(await evalJs(shown), 45);
+});
+
+test('the key chips and the keyboard lines are hidden on a touch screen (no hover)', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  // the phone emulation is a touch screen; if this browser build still reports hover, the rule cannot apply and there is nothing to assert
+  const touch = await evalJs('matchMedia("(hover: none)").matches || matchMedia("(pointer: coarse)").matches');
+  if (!touch) return;
+  assert.equal(await evalJs('[...document.querySelectorAll("#view .pp-kbd")].filter((el) => getComputedStyle(el).display !== "none").length'), 0);
 });

@@ -26,3 +26,16 @@
   [data-kind="v2"] .pp-bridge [role="tab"],
   [data-kind="v2"] .pp-bridge summary { min-height: var(--pp-target); }
 }
+
+/* the older Inbox page ("More tools") on a phone (R4-PHONE-PASS-PLAN X1, X2): its tabs and buttons were 37 px, and with 45 comments it was 17,604 px high.
+   Tabs and buttons get the 44 px floor; the list shows its first ten cards (the rest wait behind "Show N more", features/bridges/inbox.phone.js, which also
+   folds each comment's reply area behind one summary). All of it only below 48rem: a wide screen keeps the older page as it was. */
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .pp-bridge--community [role="tab"],
+  [data-kind="v2"] .pp-bridge--community [class~="btn"] { min-height: var(--pp-target); }
+  [data-kind="v2"] .pp-bridge--community [data-pp-hidden] { display: none; }
+  [data-kind="v2"] .pp-bridge-reply { display: grid; gap: var(--pp-space-2); }
+  [data-kind="v2"] .pp-bridge-reply > summary { display: flex; align-items: center; min-height: var(--pp-target); cursor: pointer; font-weight: 700; }
+  [data-kind="v2"] .pp-bridge-more { display: grid; margin-top: var(--pp-space-3); }
+  [data-kind="v2"] .pp-bridge-more .btn { justify-content: center; width: 100%; }
+}

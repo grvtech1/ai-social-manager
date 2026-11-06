@@ -36,8 +36,8 @@ export function commentsApi(api = lazyApi) {
     approve: (id, text) => api('PUT', `/api/comments/${enc(id)}`, { status: 'approved', draft_reply: text }),
     // queues the job (only an approved comment from the API is accepted) and answers with it. A send that is queued, running or paused answers with its own job.
     // After a failure that provably posted nothing the server starts a NEW job; after one that may have gone out it refuses (409, plain words) until he has checked
-    // the platform and sends again with { confirmNotPosted: true } (not wired in this page yet). A sent comment is refused.
-    send: (id) => api('POST', `/api/comments/${enc(id)}/send`),
+    // the platform and sends again with { confirmNotPosted: true } (the body). A sent comment is refused. An older server answers a second send with the OLD failed job.
+    send: (id, body) => (body ? api('POST', `/api/comments/${enc(id)}/send`, body) : api('POST', `/api/comments/${enc(id)}/send`)),
     job: async (id) => (await api('GET', `/api/jobs/${enc(id)}`)).job, // { id, status: queued|running|paused|succeeded|failed|cancelled, last_error }
     setStatus: (id, status) => api('PUT', `/api/comments/${enc(id)}`, { status }),
     fetchNow: () => api('POST', '/api/comments/fetch'), // queues a community.fetch job
