@@ -273,10 +273,10 @@ test('keysSheetHtml: a real table, every row once, keys in <kbd>, sequences say 
   assert.doesNotMatch(html, /style=/);
 });
 
-test('KEYS: the rows that do nothing yet are flagged unbound (lists, Inbox and Ideas queue); the global keys, tabs and Esc are bound', () => {
+test('KEYS: wave 2 bound the list keys (Videos, Inbox, Ideas, Posts) and the queue keys (Inbox, Ideas): every row answers to something now', () => {
   const unbound = KEYS.filter((r) => !r.bound).map((r) => r.id);
-  assert.deepEqual(unbound, ['next', 'previous', 'keep', 'later', 'drop', 'edit', 'undo']);
-  for (const id of ['search', 'goToday', 'goVideos', 'goIdeas', 'goInbox', 'goStats', 'newVideo', 'keys', 'tabs', 'close']) assert.equal(KEYS.find((r) => r.id === id).bound, true, id);
+  assert.deepEqual(unbound, [], 'a key stays unbound only until its page lands; none is left');
+  for (const id of ['next', 'previous', 'keep', 'later', 'drop', 'edit', 'undo', 'search', 'goToday', 'goVideos', 'goIdeas', 'goInbox', 'goStats', 'newVideo', 'keys', 'tabs', 'close']) assert.equal(KEYS.find((r) => r.id === id).bound, true, id);
   assert.deepEqual(BOUND_KEYS.map((r) => r.id), KEYS.filter((r) => r.bound).map((r) => r.id));
   assert.ok(Object.isFrozen(BOUND_KEYS));
 });

@@ -148,6 +148,15 @@ class FakeNode extends Target {
   append(...nodes) { for (const n of nodes) this.appendChild(typeof n === 'string' ? this.ownerDocument.createTextNode(n) : n); }
   replaceChildren(...nodes) { for (const n of [...this.childNodes]) this.removeChild(n); this.append(...nodes); }
   remove() { this.parentNode?.removeChild(this); }
+  replaceWith(node) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    node.parentNode?.removeChild(node);
+    const at = parent.childNodes.indexOf(this);
+    parent.childNodes = [...parent.childNodes.slice(0, at), node, ...parent.childNodes.slice(at + 1)];
+    node.parentNode = parent;
+    this.parentNode = null;
+  }
 }
 
 // What querySelectorAll returns in a browser: indexable, iterable, forEach, item() and length, but NO map, filter, find, indexOf, at or
@@ -187,6 +196,7 @@ export class FakeElement extends FakeNode {
   /** Records the call (a test reads `scrolls`); a real browser would scroll the nearest scrollable ancestor. */
   scrollIntoView(opts) { this.scrolls = [...this.scrolls, opts]; }
   getAttribute(n) { return this.attrs.has(n) ? this.attrs.get(n) : null; }
+  getAttributeNames() { return [...this.attrs.keys()]; }
   setAttribute(n, v) { this.attrs.set(n, String(v)); }
   removeAttribute(n) { this.attrs.delete(n); }
   hasAttribute(n) { return this.attrs.has(n); }

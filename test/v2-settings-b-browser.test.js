@@ -1,0 +1,223 @@
+// R4-V2 P7-S2: Settings part 2 in a real browser (Voice and video, Brand and look, Publishing rules, the save bar, the section menu).
+// INTEGRATION WORKTREE ONLY (the merge captain): it boots the real server and Chrome through v2-shell-browser-util.mjs, and needs the captain's
+// route row for `settings` (kind: 'v2') and the css import line from the P7-S2 report. It skips itself without them. The builder PC only runs
+// `node --check` on this file (machine rules: no browser, no server).
+// Limits come from plan 5.8 and 5.7: each section <= 2,500 px at 390, targets >= 44 px, no sideways scroll, ONE primary button, keyboard first.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { bootShell, shellSkip } from './v2-shell-browser-util.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => (fs.existsSync(path.join(root, rel)) ? fs.readFileSync(path.join(root, rel), 'utf8') : '');
+const routed = /key:\s*'settings'[\s\S]{0,400}kind:\s*'v2'/.test(read('public/v2/core/routes.js'));
+const styled = read('public/v2/css/v2.css').includes('features/settings-rules.css');
+const skip = shellSkip ?? (!routed ? 'needs the settings row of core/routes.js to be kind: v2 (P7-S2 report)' : !styled ? 'needs the settings-rules.css import in v2.css (P7-S2 report)' : undefined);
+
+const SECTIONS = { brand: ['creator', 'look', 'presenter', 'memory', 'theme'], voice: ['voice', 'captions', 'video', 'sound', 'recordings'], rules: ['publishing', 'platforms', 'auto', 'automation', 'comment-dm'] };
+const MAX_PHONE_HEIGHT = 2500;
+const MIN_TARGET = 44;
+
+let shell = null;
+const need = async (t) => {
+  if (skip) { t.skip(skip); return null; }
+  shell ??= await bootShell();
+  return shell;
+};
+test.after(async () => { if (shell) await shell.close(); });
+
+const countPrimary = '[...document.querySelectorAll("#view .btn-primary, #view .btn-neo")].filter((b) => b.getClientRects().length).length';
+
+test('browser 1440: the frame (header, six-link menu, tabs) and exactly one primary button once something changed', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/voice');
+  await s.wait('document.querySelector("#view .pps-ctl") !== null');
+  assert.equal(await s.evalJs('document.querySelector("#view h1").textContent'), 'Voice and video');
+  assert.equal(await s.evalJs('document.querySelectorAll(".pps-nav-link").length'), 6);
+  assert.equal(await s.evalJs('document.querySelector(".pps-nav-link[aria-current=page]").textContent'), 'Voice and video');
+  assert.equal(await s.evalJs('document.querySelectorAll("#view [role=tab]").length'), 5);
+  assert.equal(await s.evalJs('document.querySelectorAll("#view .savebar").length'), 0, 'no change yet: no save bar');
+  assert.equal(await s.evalJs(countPrimary), 0, 'nothing is primary before a change');
+  // PC layout: the menu sits beside the form, not above it
+  assert.equal(await s.evalJs('document.querySelector(".pps-nav").getBoundingClientRect().right <= document.querySelector(".pps-main").getBoundingClientRect().left + 1'), true);
+  assert.equal(await s.evalJs('document.documentElement.scrollWidth <= window.innerWidth'), true, 'no sideways scroll');
+});
+
+test('browser 1440: every control has a label that points at it, and every aria-describedby points at something that exists', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  for (const [section, tabs] of Object.entries(SECTIONS)) {
+    for (const tab of tabs) {
+      await s.open(`#/settings/${section}?tab=${tab}`);
+      await s.wait('document.querySelector("#view .pp-tabs") !== null');
+      const bad = await s.evalJs(`JSON.stringify([...document.querySelectorAll('#view .pp-tabs__panel:not([hidden]) :is(input:not([type=radio]):not([type=checkbox]):not([type=file]), select, textarea)')].flatMap((el) => {
+        const out = [];
+        if (!el.labels || el.labels.length === 0) out.push(el.id + ': no label');
+        for (const id of (el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean)) if (!document.getElementById(id)) out.push(el.id + ': missing ' + id);
+        return out;
+      }))`);
+      assert.deepEqual(JSON.parse(bad), [], `${section}/${tab}`);
+    }
+  }
+});
+
+test('browser 1440: the save bar appears after a change, says the count, and goes when the old value is typed back', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/brand?tab=creator');
+  await s.wait('document.getElementById("pps-brand-name") !== null');
+  const original = await s.evalJs('document.getElementById("pps-brand-name").value');
+  await s.evalJs('document.getElementById("pps-brand-name").focus(); document.getElementById("pps-brand-name").select()');
+  await s.type(`${original} 2`);
+  await s.wait('document.querySelector("#view .savebar") !== null');
+  assert.match(await s.evalJs('document.querySelector("#view .savebar").textContent'), /1 unsaved change/);
+  assert.match(await s.evalJs('document.querySelector("#view .savebar [data-action=save]").textContent'), /Save 1 change/);
+  assert.equal(await s.evalJs(countPrimary), 1, 'exactly one primary: Save');
+  await s.evalJs('document.getElementById("pps-brand-name").select()');
+  await s.type(original);
+  await s.wait('document.querySelector("#view .savebar") === null');
+});
+
+test('browser 1440: Ctrl+S saves, the bar goes, the result is on screen and focus stays where it was', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/brand?tab=creator');
+  await s.wait('document.getElementById("pps-brand-tone") !== null');
+  const before = await s.evalJs('document.getElementById("pps-brand-tone").value');
+  await s.evalJs('document.getElementById("pps-brand-tone").focus(); document.getElementById("pps-brand-tone").select()');
+  await s.type(`${before} .`);
+  await s.wait('document.querySelector("#view .savebar") !== null');
+  await s.press('s', { ctrl: true });
+  await s.wait('document.querySelector("#view .savebar") === null');
+  assert.equal(await s.evalJs('document.getElementById("pps-status").textContent'), 'Saved 1 change.');
+  assert.equal(await s.evalJs('document.activeElement.id'), 'pps-brand-tone');
+  // put it back so the test leaves the data as it found it
+  await s.evalJs('document.getElementById("pps-brand-tone").select()');
+  await s.type(before);
+  await s.press('s', { ctrl: true });
+  await s.wait('document.querySelector("#view .savebar") === null');
+});
+
+test('browser 1440: a number that is not a number blocks the save, names the field and puts focus on it', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/voice?tab=voice');
+  await s.wait('document.getElementById("pps-production-voice-kokoroSpeed") !== null');
+  await s.evalJs('const e = document.getElementById("pps-production-voice-kokoroSpeed"); e.focus(); e.select()');
+  await s.type('9');
+  await s.press('s', { ctrl: true });
+  await s.wait('document.getElementById("pps-status").textContent.length > 0');
+  assert.match(await s.evalJs('document.getElementById("pps-status").textContent'), /Fix 1 field first: Kokoro speed/);
+  assert.equal(await s.evalJs('document.activeElement.id'), 'pps-production-voice-kokoroSpeed');
+  assert.equal(await s.evalJs('document.getElementById("pps-production-voice-kokoroSpeed").getAttribute("aria-invalid")'), 'true');
+  assert.match(await s.evalJs('document.getElementById("pps-production-voice-kokoroSpeed-err").textContent'), /0\.7 to 1\.4/);
+  // leave the page clean: an unsaved change makes the page ask before the browser navigates away (beforeunload), which would block the next test's navigation
+  await s.evalJs('document.querySelector("#view .savebar [data-action=discard]").click()');
+  await s.wait('document.querySelector("#view .savebar") === null');
+});
+
+test('browser 1440: the tabs work by keyboard and keep ?tab= in the address; an old v1 tab name opens its tab', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/rules');
+  await s.wait('document.querySelector("#view [role=tab]") !== null');
+  assert.equal(await s.evalJs('document.querySelector("#view [role=tab][aria-selected=true]").dataset.tab'), 'publishing');
+  await s.evalJs('document.querySelector("#view [role=tab][aria-selected=true]").focus()');
+  await s.press('ArrowRight');
+  assert.equal(await s.evalJs('document.querySelector("#view [role=tab][aria-selected=true]").dataset.tab'), 'platforms');
+  assert.match(await s.evalJs('location.hash'), /tab=platforms/);
+  await s.open('#/setup?tab=comment-dm'); // the v1 address: F2 maps the old tab to rules and keeps ?tab=
+  await s.wait('document.querySelector("#view [role=tab]") !== null');
+  assert.equal(await s.evalJs('document.querySelector("#view [role=tab][aria-selected=true]").dataset.tab'), 'comment-dm');
+  await s.open('#/setup?tab=theme');
+  await s.wait('document.querySelector("#view [role=tab]") !== null');
+  assert.equal(await s.evalJs('document.querySelector("#view h1").textContent'), 'Brand and look');
+  assert.equal(await s.evalJs('document.querySelector("#view [role=tab][aria-selected=true]").dataset.tab'), 'theme');
+});
+
+test('browser 1440: leaving with unsaved changes asks first; Esc stays and keeps the value', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/brand?tab=creator');
+  await s.wait('document.getElementById("pps-brand-name") !== null');
+  await s.evalJs('const e = document.getElementById("pps-brand-name"); e.focus(); e.select()');
+  await s.type('A different name');
+  await s.wait('document.querySelector("#view .savebar") !== null');
+  await s.evalJs('document.querySelector(".pps-nav-link[href=\\"#/settings/voice\\"]").click()');
+  await s.wait('document.querySelector("dialog[open]") !== null');
+  assert.match(await s.evalJs('document.querySelector("dialog[open]").textContent'), /Leave without saving/);
+  assert.equal(await s.evalJs('document.activeElement.textContent'), 'Stay here', 'the default answer is to stay');
+  await s.press('Escape');
+  await s.wait('document.querySelector("dialog[open]") === null');
+  assert.equal(await s.evalJs('document.getElementById("pps-brand-name").value'), 'A different name');
+  assert.match(await s.evalJs('location.hash'), /settings\/brand/);
+  await s.evalJs('document.querySelector("#view .savebar [data-action=discard]").click()');
+  await s.wait('document.querySelector("#view .savebar") === null');
+});
+
+test('browser 1440: a change of address without a click (as G+letter or Ctrl+K do) is held too: the page, the typed value and the old address stay, and the question opens', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/brand?tab=creator');
+  await s.wait('document.getElementById("pps-brand-name") !== null');
+  await s.evalJs('const e = document.getElementById("pps-brand-name"); e.focus(); e.select()');
+  await s.type('Typed but not saved');
+  await s.wait('document.querySelector("#view .savebar") !== null');
+  await s.evalJs('location.hash = "#/videos"');
+  await s.wait('document.querySelector("dialog[open]") !== null');
+  assert.match(await s.evalJs('location.hash'), /settings\/brand/, 'the old address was put back');
+  assert.equal(await s.evalJs('document.getElementById("pps-brand-name").value'), 'Typed but not saved');
+  await s.press('Escape');
+  await s.wait('document.querySelector("dialog[open]") === null');
+  assert.equal(await s.evalJs('document.getElementById("pps-brand-name").value'), 'Typed but not saved');
+  await s.evalJs('document.querySelector("#view .savebar [data-action=discard]").click()');
+  await s.wait('document.querySelector("#view .savebar") === null');
+});
+
+test('browser 1440: a section that S1 has not delivered yet still opens (the earlier Settings page at the matching tab)', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  for (const section of ['accounts', 'ai', 'system']) {
+    await s.open(`#/settings/${section}`);
+    await s.wait('document.querySelector("#pps-body") !== null && document.querySelector("#pps-body").children.length > 0');
+    assert.equal(await s.evalJs('document.querySelectorAll(".pps-nav-link").length'), 6, section);
+  }
+});
+
+test('browser 1440: the theme changes at once and is kept', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/brand?tab=theme');
+  await s.wait('document.querySelector("[name=pps-theme]") !== null');
+  await s.evalJs('document.querySelector("[name=pps-theme][value=dark]").click()');
+  assert.equal(await s.evalJs('document.documentElement.getAttribute("data-theme")'), 'dark');
+  await s.evalJs('document.querySelector("[name=pps-theme][value=auto]").click()');
+  assert.equal(await s.evalJs('document.documentElement.getAttribute("data-theme")'), null);
+});
+
+test('browser 390: each tab of each section stays under 2,500 px, has no sideways scroll, and every control is at least 44 px', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  const tall = [];
+  const small = [];
+  for (const [section, tabs] of Object.entries(SECTIONS)) {
+    for (const tab of tabs) {
+      await s.open(`#/settings/${section}?tab=${tab}`, { width: 390 });
+      await s.wait('document.querySelector("#view .pp-tabs") !== null');
+      await s.sleep(250);
+      const m = JSON.parse(await s.evalJs(`JSON.stringify({
+        h: document.getElementById('view').scrollHeight,
+        wide: document.documentElement.scrollWidth > window.innerWidth,
+        small: [...document.querySelectorAll('#view .pp-tabs__panel:not([hidden]) :is(.input, select, button, summary, .switch, .opt), #view .pps-nav-link, #view [role=tab]')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < ${MIN_TARGET} - 0.5).map((e) => (e.id || e.className || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().height)),
+      })`));
+      if (m.h > MAX_PHONE_HEIGHT) tall.push(`${section}/${tab}: ${m.h} px`);
+      assert.equal(m.wide, false, `${section}/${tab}: sideways scroll at 390`);
+      small.push(...m.small.map((x) => `${section}/${tab}: ${x}`));
+    }
+  }
+  assert.deepEqual(tall, [], 'sections taller than the plan allows (report the numbers)');
+  assert.deepEqual(small, [], 'targets under 44 px');
+});
