@@ -458,3 +458,105 @@ test('the fact check is offered only when there is a source to check; with none,
   assert.doesNotMatch(none, /id-facts|Check the facts/);
   assert.match(none, /No source yet\./);
 });
+
+// ---------- wave 4: the drop reason, Later that survives a reload, the phone order ----------
+import fs from 'node:fs';
+import path from 'node:path';
+const ROOT_DIR = path.resolve(import.meta.dirname, '..');
+
+test('the drop reasons are exactly the ones the server accepts (src/research/collector.js DISMISS_REASONS), each with a plain label', () => {
+  const server = fs.readFileSync(path.join(ROOT_DIR, 'src/research/collector.js'), 'utf8').match(/DISMISS_REASONS = Object\.freeze\(\[([^\]]*)\]\)/)[1].split(',').map((s) => s.trim().replace(/'/g, ''));
+  assert.deepEqual(model.DROP_REASONS.map((r) => r.value), server, 'a value the server does not know is refused with an error');
+  for (const r of model.DROP_REASONS) assert.ok(STRINGS.ideas.reason.labels[r.key], `label for ${r.value}`);
+  assert.equal(model.DROP_REASONS.length, 5);
+});
+
+test('dropTopic sends the reason only when it is one of the five; no reason sends an empty body', async () => {
+  const calls = [];
+  const fake = async (m, p, body) => { calls.push(body); return {}; };
+  await api.dropTopic(fake, 'a', 'Old news');
+  await api.dropTopic(fake, 'a', 'Because I said so');
+  await api.dropTopic(fake, 'a');
+  await api.dropTopic(fake, 'a', null);
+  assert.deepEqual(calls, [{ reason: 'Old news' }, {}, {}, {}]);
+});
+
+test('amend changes the item a drop is holding, without making a second drop; it does nothing when nothing is held', async () => {
+  const sent = []; const timers = fakeTimers();
+  const w = createCommitWindow({ commit: async (p) => { sent.push(p); }, ms: 10_000, timers });
+  assert.equal(w.amend({ reason: 'x' }), false);
+  const first = { id: 'a' };
+  w.stage(first);
+  assert.equal(w.amend({ reason: 'Old news' }), true);
+  assert.deepEqual(first, { id: 'a' }, 'the staged object itself is not changed');
+  assert.deepEqual(w.pending(), { id: 'a', reason: 'Old news' });
+  timers.fire();
+  await w.settled();
+  assert.deepEqual(sent, [{ id: 'a', reason: 'Old news' }]);
+  assert.deepEqual(w.undo(), null);
+});
+
+test('keys: R goes to the drop reason, from anywhere on the page, and stops with single keys off', () => {
+  assert.equal(triageKey(ev('r'), ctx({ inZone: false })), 'reason');
+  assert.equal(triageKey(ev('r'), ctx({ singleKeys: false })), null);
+});
+
+test('Later is remembered in this browser: the deferred ideas go to the back, in the order he deferred them', async () => {
+  const L = await import('../public/v2/features/ideas/ideas.later.js');
+  const list = ideas(5);
+  const [a, b, c, d, e] = list.map((i) => i.id);
+  assert.deepEqual(L.applyLater(list, [c, a]).map((i) => i.id), [b, d, e, c, a]);
+  assert.deepEqual(L.applyLater(list, []).map((i) => i.id), [a, b, c, d, e]);
+  assert.deepEqual(L.applyLater(list, ['gone', e]).map((i) => i.id), [a, b, c, d, e], 'an id that is not in the list is ignored');
+  assert.deepEqual(L.rememberLater([a, b], a), [b, a], 'deferring again moves it to the end');
+  assert.equal(L.rememberLater(Array.from({ length: 205 }, (_, i) => `i${i}`), 'x').length, 200, 'the list stays small');
+  assert.deepEqual(L.forgetLater([a, b, c], b), [a, c]);
+  assert.deepEqual(L.pruneLater([a, 'gone', c], list), [a, c]);
+});
+
+test('Later storage: read and write never throw (blocked storage, bad JSON, wrong shape)', async () => {
+  const L = await import('../public/v2/features/ideas/ideas.later.js');
+  const mem = (initial) => { const m = new Map(initial ? [[L.LATER_KEY, initial]] : []); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, v); } }; };
+  const store = mem();
+  assert.equal(L.writeLater(store, ['a', 'b']), true);
+  assert.deepEqual(L.readLater(store), ['a', 'b']);
+  assert.deepEqual(L.readLater(mem('not json')), []);
+  assert.deepEqual(L.readLater(mem('{"a":1}')), []);
+  assert.deepEqual(L.readLater(mem('["a", 5, null, "b"]')), ['a', 'b']);
+  const blocked = { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } };
+  assert.deepEqual(L.readLater(blocked), []);
+  assert.equal(L.writeLater(blocked, ['a']), false);
+  assert.deepEqual(L.readLater(undefined), []);
+  assert.equal(L.writeLater(undefined, ['a']), false);
+});
+
+test('after a drop the page asks why: five plain chips and Skip, in a labelled group, visible text; saved shows what was saved', () => {
+  const ask = String(V.pageHtml(viewOf(ideas(3)), 0, { reason: { state: 'ask', title: 'A "quoted" <b>title</b>' } }));
+  assert.equal(count(ask, /data-reason="/g), 5);
+  for (const label of ['Not my topic', 'Seen it already', 'Just company PR', 'Not true or not sure', 'Not for India']) assert.ok(ask.includes(label), label);
+  assert.match(ask, /data-action="reason-skip"[^>]*>Skip</);
+  assert.match(ask, /role="group" aria-labelledby="id-reason-h"/);
+  assert.doesNotMatch(ask, /<b>title/);
+  assert.equal(count(ask, /\bbtn-primary\b/g), 1, 'still one primary');
+  const saved = String(V.pageHtml(viewOf(ideas(3)), 0, { reason: { state: 'saved', label: 'Not my topic' } }));
+  assert.match(saved, /Saved: Not my topic\./);
+  assert.equal(count(saved, /data-reason="/g), 0);
+  const none = String(V.pageHtml(viewOf(ideas(3)), 0));
+  assert.match(none, /id="id-reason" hidden/);
+});
+
+test('the open idea comes BEFORE the queue in the page (phone: the action card first, desktop: the grid puts the queue on the left)', () => {
+  const out = String(V.pageHtml(viewOf(ideas(4)), 0));
+  assert.ok(out.indexOf('id="id-focus"') < out.indexOf('class="id-queue"'));
+  const css = fs.readFileSync(path.join(ROOT_DIR, 'public/v2/css/features/ideas.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.match(css, /grid-template-areas:\s*"queue focus"/);
+  assert.match(css, /\.id-queue\s*\{[^}]*grid-area:\s*queue/);
+});
+
+test('phone: the action buttons stay in thumb reach (sticky above the bottom bar), links are 44 px, the strip is not cut off', () => {
+  const css = fs.readFileSync(path.join(ROOT_DIR, 'public/v2/css/features/ideas.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const phone = css.slice(css.indexOf('@media (max-width: 47.99rem)'));
+  assert.match(phone, /\.id-act\s*\{[^}]*position:\s*sticky[^}]*bottom:\s*calc\(var\(--pp-bottomnav-h\)/);
+  assert.match(phone, /\.id-links a[^{]*\{[^}]*min-height:\s*var\(--pp-target\)/);
+  assert.match(phone, /\.id-actions a[^{]*\{[^}]*min-height:\s*var\(--pp-target\)/);
+});

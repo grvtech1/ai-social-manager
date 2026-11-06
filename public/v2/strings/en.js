@@ -348,7 +348,7 @@ export const STRINGS = deepFreeze({
       undone: 'Undone.',
       undoFailed: 'Could not undo that. {reason}',
       nothingToUndo: 'Nothing to undo.',
-      later: 'Moved to the back of the queue.',
+      later: 'Moved to the back of the queue. It stays there next time too.',
       drafted: 'Draft ready. Press Enter to send it.',
       draftFailed: 'Could not write a draft. {reason}',
       writeFirst: 'Write a reply first.',
@@ -371,9 +371,14 @@ export const STRINGS = deepFreeze({
     },
     facts: { summary: 'Check the facts before you start', loading: 'Checking the sources…', failed: 'The facts did not load: {why}', disputed: 'The sources disagree: {context}: {values}. Say this instead: {useInstead}', none: 'No fact is confirmed by 2 independent sources, so the script will use advice only.', refused: 'Not used: {url}. {reason}' },
     buttons: { start: 'Start video', later: 'Later', drop: 'Drop' },
+    // The optional reason after a Drop: the five reasons the server knows (research/collector.js DISMISS_REASONS), in plain words.
+    reason: {
+      title: 'Why drop “{title}”?', hint: 'Optional. It helps the app pick better ideas. Press R to choose.', skip: 'Skip', saved: 'Saved: {reason}. Thank you.',
+      labels: { offTopic: 'Not my topic', seenIt: 'Seen it already', justPr: 'Just company PR', wrongFacts: 'Not true or not sure', notIndia: 'Not for India' },
+    },
     toasts: {
       started: 'Started. The script is being written.', startedPaused: 'Started. The script waits until background work resumes.', dropped: 'Idea dropped.',
-      droppedAnnounce: 'Idea dropped. Undo is available.', undo: 'Undo', undone: 'Undone. The idea is back in the queue.', later: 'Moved to the back of the queue.',
+      droppedAnnounce: 'Idea dropped. Undo is available. Press R to say why.', undo: 'Undo', undone: 'Undone. The idea is back in the queue.', later: 'Moved to the back of the queue. It stays there next time too.',
       startFailed: 'Could not start this video: {why}', dropFailed: 'Could not drop this idea: {why}',
     },
     empty: { title: 'No more ideas today', body: 'Find new ideas, or start one of your own.' },

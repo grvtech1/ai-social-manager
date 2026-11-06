@@ -4,7 +4,7 @@
 import { query } from '../../core/query.js';
 import { getAppData } from '../../core/store.js';
 import { lazyApi } from '../../core/jobs.js';
-import { buildIdeas } from './ideas.model.js';
+import { buildIdeas, DROP_REASONS } from './ideas.model.js';
 
 export const TOPICS_PATH = '/api/topics?status=candidate';
 const TOPICS_TTL_MS = 2_000;
@@ -33,8 +33,8 @@ export async function loadIdeas(deps = {}) {
 
 /** Makes a video from a topic and starts its script. Resolves to { item, jobId }. */
 export const startTopic = (api, id) => api('POST', topicPath(id, 'produce'));
-/** Drops a topic (no reason: the five reason chips of v1 are not asked here). */
-export const dropTopic = (api, id) => api('POST', topicPath(id, 'dismiss'), {});
+/** Drops a topic. `reason` is one of DROP_REASONS (the server refuses any other word and counts only labelled drops for ranking); anything else sends no reason. */
+export const dropTopic = (api, id, reason = null) => api('POST', topicPath(id, 'dismiss'), DROP_REASONS.some((r) => r.value === reason) ? { reason } : {});
 /**
  * A topic of his own, then the same start. The two calls are not one step on the server, so `made` (title -> topic id, kept by the page)
  * remembers a topic whose start failed: the retry starts THAT topic instead of making a second one. A success forgets it.

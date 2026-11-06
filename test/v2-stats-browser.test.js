@@ -194,3 +194,11 @@ test('phone 390: every view is <= 2,600 px tall, no sideways overflow, tabs and 
   assert.equal(await evalJs('Number(document.querySelector(".st-chart svg").getAttribute("data-layout") === "narrow")'), 1, 'the panels stack on a phone');
   assert.equal(await evalJs('[...document.querySelectorAll("#view a, #view button, #view [role=tab]")].filter((el) => !(el.getAttribute("aria-label") || el.textContent.trim())).length'), 0, 'no unnamed control');
 });
+
+test('phone 390: all four tabs are inside the screen (they wrap to a second row), Check-ins and imports included', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  assert.equal(await evalJs('document.querySelectorAll("[role=tab]").length'), 4);
+  assert.equal(await evalJs('[...document.querySelectorAll("[role=tab]")].every((t) => { const r = t.getBoundingClientRect(); return r.left >= 0 && r.right <= document.documentElement.clientWidth; })'), true, 'no tab is cut off');
+  assert.equal(await evalJs('[...document.querySelectorAll("[role=tab]")].every((t) => t.getBoundingClientRect().height >= 44)'), true);
+});
