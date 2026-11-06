@@ -464,5 +464,12 @@
   },
   "moves": {
     "html3d": false
+  },
+  "engineReels": {
+    "enabled": false,
+    "minFreeDiskMB": 600,
+    "minFreeMemoryMB": 3000,
+    "cacheMaxMB": 400,
+    "lockWaitMinutes": 5
   }
 }

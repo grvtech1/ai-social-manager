@@ -26,6 +26,12 @@ export const LOCAL_ONLY_SETTINGS = Object.freeze([
   // Configuring it locally prevents a stolen session from redirecting the asset copy to an
   // arbitrary path outside the app's own vendor tree.
   ['presenter', 'animated', 'gsapPath'],
+  // R3-PORT: the reel engine's Chrome, puppeteer folder and scratch folder. They have no settings field at all (see
+  // src/reels/engine-config.js): they are named only as reelChromeExe, reelPuppeteerDir and reelEngineScratchDir in
+  // data/local-tools.json. Listing them here makes PUT /api/settings answer 403 with the reason instead of silently dropping them.
+  ['engineReels', 'chromeExe'],
+  ['engineReels', 'puppeteerDir'],
+  ['engineReels', 'scratchDir'],
 ]);
 
 /** The programs (Piper, Python, cloudflared) and addresses named in data/local-tools.json ('' when the file does not name them). */
@@ -48,6 +54,11 @@ export function localTools() {
     animatedRigDir: pick('animatedRigDir'),
     animatedRhubarbPath: pick('animatedRhubarbPath'),
     animatedGsapPath: pick('animatedGsapPath'),
+    // R3-PORT: reel engine (src/reels/engine-config.js): Chrome (chrome-headless-shell), the folder that holds puppeteer-core,
+    // and where the engine's scratch files go (for example a folder on D:). All three are optional; '' = the engine finds / derives it.
+    reelChromeExe: pick('reelChromeExe'),
+    reelPuppeteerDir: pick('reelPuppeteerDir'),
+    reelEngineScratchDir: pick('reelEngineScratchDir'),
   };
 }
 

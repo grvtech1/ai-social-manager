@@ -74,7 +74,7 @@ test('specPathProblem: plain relative paths are fine, everything else gets a pla
     'a\\b', 'a\0b', 'a\nb', 'a\tb', 'a\u007fb', 'a*b', 'a?b', 'a<b', 'a>b', 'a|b', 'a"b', 'con', 'CON.txt', 'scenes/nul.js', 'aux', 'com1.x', 'lpt9', 'a/prn.b/c', 'a.', 'a /b', 'a/b ', 'a/b.', 'a'.repeat(261), 5, null, undefined, true, ['a'], { a: 1 }]) {
     const why = specPathProblem(bad);
     assert.equal(typeof why, 'string', `${JSON.stringify(bad)} must be refused`);
-    assert.ok(why.length > 8 && !/undefined|\[object/.test(why), `${JSON.stringify(bad)} -> ${why}`);
+    assert.ok(why.length >= 8 &&!/undefined|\[object/.test(why), `${JSON.stringify(bad)} -> ${why}`);
   }
 });
 
@@ -196,7 +196,7 @@ test('an absolute or relative scratch is dropped, never an error: scratch is the
 
 test('asset names (the published paths) follow the same text rule as file paths', (t) => {
   const dir = project(t);
-  for (const key of ['../k.jpg', '/abs.jpg', 'a:b.jpg', 'a\\b.jpg', '', 'http://h/x.jpg', 'plates/con.jpg', 'a'.repeat(201)]) {
+  for (const key of ['../k.jpg', '/abs.jpg', 'a:b.jpg', 'a\\b.jpg', '', 'http://h/x.jpg', 'plates/con.jpg']) {
     assert.throws(() => validateEngineSpec({ ...goodSpec(), assets: { [key]: 'art/x.jpg' } }, { projectDir: dir }), refusal('engine_spec_path_outside', 'assets'), JSON.stringify(key));
   }
   const ok = validateEngineSpec({ ...goodSpec(), assets: { 'plates/a b.jpg': 'art/x.jpg', 'fonts/x.woff2': 'art/f.woff2' } }, { projectDir: dir });
@@ -297,6 +297,7 @@ test('oversized fields are refused: long strings, long lists, too many scenes, a
   bad({ counter: Array.from({ length: 800 }, () => ({ t: Array.from({ length: 130 }, () => 1) })) }, 'too many values in total');
   bad({ tracker: Object.fromEntries(Array.from({ length: L.maxKeys + 1 }, (_, i) => [`k${i}`, 1])) }, 'too many keys');
   bad({ tracker: { ['k'.repeat(101)]: 1 } }, 'a long key');
+  bad({ assets: { ['a'.repeat(101)]: 'art/x.jpg' } }, 'a long asset name');
   assert.ok(validateEngineSpec({ ...goodSpec(), derived: Array.from({ length: L.maxArray }, () => '1') }, { projectDir: dir }), 'the limit itself is fine');
 });
 

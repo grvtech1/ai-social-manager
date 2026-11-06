@@ -164,7 +164,7 @@ test('every file has its size and sha256; the manifest is sorted and its own sha
 // ---- imports that leave the folder ----
 
 test('a scene import or /reel/ URL that leaves the reel folder is refused and nothing is left behind', (t) => {
-  for (const code of ["import x from '../../outside.js';", "import('../outside.js');", "const u = '/reel/../x.json';", "import y from '/reel/../../y.js';", "import z from './a:b.js';", "import w from './con.js';"]) {
+  for (const code of ["import x from '../../outside.js';", "import('../../outside.js');", "const u = '/reel/../x.json';", "import y from '/reel/../../y.js';", "import z from './a:b.js';", "import w from './con.js';"]) {
     const r = reel(t, { files: { ...FILES, 'scenes/a.js': `${code}\nexport default {}` } });
     assert.throws(() => run(r), (err) => refusal('engine_spec_path_outside', /scenes\/a\.js/)(err) && !err.message.includes(r.dir), code);
     assert.equal(fs.existsSync(r.dest), false, code);
@@ -268,6 +268,57 @@ test('a file whose identity or size changes between the first look and the end o
     assert.throws(() => run(r, { _lstat }), refusal('engine_snapshot_unsafe', /changed|hard ?link/i), field);
     assert.equal(fs.existsSync(r.dest), false, field);
   }
+});
+
+// ---- reading scripts ----
+
+const FORMS = `import a from './f1.js';
+import { b, c as d } from "./f2.js";
+import * as e from './f3.js';
+import './f4.js';
+import x, { y } from './f5.js';
+export * from './f6.js';
+export { z } from './f8.js';
+const m = await import('./f9.js');
+const n = await import( "./f10.js" );
+const importer = 1; importFoo('./nope.js'); const j = 'import x from "./nope2.js"'.length;
+export default { id: 'A' };
+`;
+const formFiles = () => Object.fromEntries([1, 2, 3, 4, 5, 6, 8, 9, 10].map((n) => [`scenes/f${n}.js`, `export const f${n} = ${n};\n`]));
+
+test('every import form is followed: default, named, namespace, side effect, default plus named, re-exports, literal dynamic imports', (t) => {
+  const r = run_(t, { reel: { files: { ...FILES, ...formFiles(), 'scenes/f7.js': 'export const f7 = 7;\n', 'scenes/nope.js': 'x', 'scenes/a.js': `${FORMS}export * as ns from './f7.js';\n` } } });
+  const copied = r.snap.files.map((f) => f.rel);
+  for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]) assert.ok(copied.includes(`scenes/f${n}.js`), `f${n}.js`);
+  assert.equal(copied.includes('scenes/nope.js'), false, 'importFoo(...) is not an import');
+});
+
+test('a hostile script (hundreds of KB of import, export and spaces) is read in linear time, not minutes', (t) => {
+  const hostile = [
+    'import '.repeat(60_000),
+    `import ${'a '.repeat(150_000)}`,
+    `export {${'a,'.repeat(150_000)}`,
+    `import(${' '.repeat(300_000)}`,
+    `import${' '.repeat(300_000)}x`,
+  ];
+  for (const text of hostile) {
+    const r = reel(t, { files: { ...FILES, 'scenes/a.js': `${text}\nexport default {}` } });
+    const started = performance.now();
+    const snap = run(r);
+    const ms = performance.now() - started;
+    assert.ok(ms < 4000, `${text.slice(0, 12)}... took ${Math.round(ms)} ms`);
+    assert.ok(snap.files.some((f) => f.rel === 'scenes/a.js'));
+  }
+});
+
+test('a script bigger than 1 MB is refused (it is too big to check), and one at exactly 1 MB is read', (t) => {
+  const pad = (n) => `export default {};\n${'/'.repeat(n)}`;
+  const base = Buffer.byteLength(pad(0));
+  const exact = reel(t, { files: { ...FILES, 'scenes/a.js': pad(1_048_576 - base) } });
+  assert.ok(run(exact));
+  const big = reel(t, { files: { ...FILES, 'scenes/a.js': pad(1_048_576 - base + 1) } });
+  assert.throws(() => run(big), refusal('engine_snapshot_too_large', /scenes\/a\.js.*1 MB/));
+  assert.equal(fs.existsSync(big.dest), false);
 });
 
 // ---- the same files as the engine's own import graph ----
