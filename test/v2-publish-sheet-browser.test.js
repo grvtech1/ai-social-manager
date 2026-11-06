@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { shellDocument, FakeEvent, press } from './v2-fake-dom.mjs';
 import * as S from '../public/v2/shared/publish-sheet.js';
+import { createDialog, dialogsOpen } from '../public/v2/ui/pp-dialog.js';
 
 const TZ = 'Asia/Kolkata';
 const NOW = Date.parse('2026-11-06T04:00:00.000Z'); // 9:30 AM in India; the usual time is 6:30 PM
@@ -341,6 +342,65 @@ test('safety net: if a close slips through while the request is in flight, close
   bad.reject(new Error('boom'));
   assert.equal(await b.sheet.closed, null);
   assert.equal(b.said.at(-1)[0], 'assertive', 'a failure after such a close is at least said');
+});
+
+// ---------- N1: a close the page cannot stop (Android back twice makes `cancel` non-cancelable; the browser closes the <dialog> itself) ----------
+test('holdsClose: only a close request the page can still cancel is held', () => {
+  assert.equal(S.holdsClose({ sending: true, cancelable: true }), true);
+  assert.equal(S.holdsClose({ sending: true, cancelable: false }), false, 'a request that cannot be cancelled must reach pp-dialog, which then closes cleanly');
+  assert.equal(S.holdsClose({ sending: false, cancelable: true }), false, 'nothing is held when nothing is in flight');
+});
+
+test('pp-dialog: a native close of the <dialog> (no Esc, no cancel the page could stop) still ends it: closed settles, the registry is cleared, focus goes back, once', async () => {
+  const page = shellDocument();
+  const opener = page.doc.createElement('button');
+  page.doc.body.append(opener);
+  opener.focus();
+  let closes = 0;
+  const dlg = createDialog({ title: 'Test', doc: page.doc, onClose: () => { closes += 1; } }).open();
+  assert.equal(dialogsOpen(page.doc), 1);
+  dlg.el.close(); // the browser's own close: no close() of pp-dialog was called
+  assert.equal(dlg.isOpen(), false, 'pp-dialog knows it is closed');
+  assert.equal(dialogsOpen(page.doc), 0, 'the open-dialog registry is cleared (later toasts are not held back)');
+  assert.equal(await dlg.closed, undefined);
+  assert.equal(dlg.el.isConnected, false);
+  assert.equal(page.doc.activeElement, opener, 'focus is given back');
+  assert.equal(closes, 1);
+  const normal = createDialog({ title: 'Normal', doc: page.doc, onClose: () => { closes += 1; } }).open();
+  normal.close('x');
+  assert.equal(closes, 2, 'a normal close still runs onClose once (the close event it causes is ignored)');
+});
+
+test('the sheet: a native close while a Now send is in flight still settles closed with the result, clears the registry and tells him', async () => {
+  const hold = deferred();
+  const h = open({ hold });
+  await tick();
+  h.choose('now');
+  h.primary().click();
+  await tick();
+  const state = settledState(h.sheet.closed);
+  h.sheet.dialog.el.close(); // swiped back twice: the browser closes the dialog itself
+  await tick();
+  assert.equal(dialogsOpen(h.doc), 0, 'the registry no longer holds the dialog');
+  assert.equal(state.done, false, 'closed still waits for the request');
+  hold.resolve();
+  assert.deepEqual(await h.sheet.closed, { mode: 'now', postIds: ['pa', 'pb'] });
+  assert.deepEqual(h.toasts, ['Publishing started'], 'there is no progress view to draw, so he is told');
+  assert.equal(h.q('pp-job-status'), null, 'nothing was drawn into the closed dialog');
+});
+
+test('the sheet: a cancel event that cannot be cancelled while sending ends the sheet cleanly too', async () => {
+  const hold = deferred();
+  const h = open({ hold });
+  await tick();
+  h.primary().click();
+  await tick();
+  h.sheet.dialog.el.dispatchEvent(new FakeEvent('cancel', { bubbles: false, cancelable: false }));
+  await tick();
+  assert.equal(dialogsOpen(h.doc), 0);
+  hold.resolve();
+  assert.deepEqual(await h.sheet.closed, { mode: 'scheduled', postIds: ['pa', 'pb'] });
+  assert.deepEqual(h.toasts, ['Publishing scheduled']);
 });
 
 test('a send that fails keeps the sheet open, says what to do in plain words, and lets him press again', async () => {

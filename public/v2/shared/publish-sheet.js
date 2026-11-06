@@ -58,6 +58,10 @@ export function sheetLabels({ slot, picked = null, tz, now, choice = 'slot', pla
   return { slotText: slotLine, nowText: TEXT.nowLine, button: publishButtonLabel({ choice, platformCount, whenText: when ? slotText(when, { now, tz }) : '' }) };
 }
 
+/** A close request is held while a send is in flight, but only one the page can still cancel: a non-cancelable one (a second Android
+ *  back gesture) must reach pp-dialog, which then closes cleanly; the browser closes the dialog anyway. */
+export const holdsClose = ({ sending, cancelable }) => Boolean(sending) && cancelable !== false;
+
 // ---------- DOM pieces ----------
 const h = (doc, tag, attrs = {}, ...kids) => {
   const e = doc.createElement(tag);
@@ -286,7 +290,7 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
   // phase, which runs first on the dialog itself; if a browser does not, onClose above is the safety net.
   const holdEsc = (ev) => { if (st.sending && ev.key === 'Escape') ev.preventDefault(); };
   for (const part of [dialog.titleEl, dialog.bodyEl, dialog.footerEl]) part.addEventListener('keydown', holdEsc);
-  const holdClose = (ev) => { if (st.sending) { ev.preventDefault(); ev.stopImmediatePropagation?.(); } };
+  const holdClose = (ev) => { if (holdsClose({ sending: st.sending, cancelable: ev.cancelable })) { ev.preventDefault(); ev.stopImmediatePropagation?.(); } };
   dialog.el.addEventListener('cancel', holdClose, true);
   dialog.el.addEventListener('click', (ev) => { if (ev.target === dialog.el) holdClose(ev); }, true);
 
