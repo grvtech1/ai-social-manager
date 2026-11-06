@@ -1,0 +1,75 @@
+// R4-V2 P6-CAL: Automations markup. A table of routines on a PC (name and sentence, when, last run, next, On/Off, Run now), cards under 64 rem.
+// The On/Off switch exists only where the app has a real one; the other rows say "Always on". The pause card below holds the four pauses of the app.
+// Every text comes from strings/en.js (block `automations`). No inline style, no handler attribute: the route binds the click and key listeners.
+import { html } from '../../core/dom.js';
+import { pageHeader } from '../../ui/page-header.js';
+import { button, icon, attr } from '../../ui/button.js';
+import { switchControl } from '../../ui/switch.js';
+import { loading, error } from '../../ui/state.js';
+import { STRINGS } from '../../strings/en.js';
+import { summaryText } from './automations.model.js';
+
+const T = STRINGS.automations;
+const RESULT = Object.freeze({ done: ['t-live', 'check', 'live', T.result.done], fail: ['t-fix', 'x', 'fix', T.result.fail], wait: ['t-wait', 'pause', 'wait', T.result.wait] });
+export const WHY_ID = 'au-run-why';
+
+export const headerHtml = (model) => pageHeader({ strip: T.strip, title: T.title, summaryHtml: model ? summaryText(model.summary) : '' });
+
+function chip(result) {
+  const meta = RESULT[result];
+  return meta ? html`<span class="tag ${meta[0]}" data-stage="${meta[2]}">${icon(meta[1])}${meta[3]}</span>` : '';
+}
+
+function controlCell(r) {
+  if (r.control.kind === 'switch') return html`${switchControl({ id: `au-sw-${r.id}`, labelledBy: `au-n-${r.id}`, on: r.control.on })}`;
+  return html`<span class="au-always">${T.control.always}</span><span class="u-sr-only">. ${T.control.alwaysWhy}</span>`;
+}
+
+function runCell(r) {
+  const run = r.run;
+  if (run.kind === 'link') return html`<a class="btn btn-sm" href="${run.href}">${T.run.link}</a>`;
+  if (run.kind !== 'button') return '';
+  const off = !run.allowed;
+  return html`<button class="btn btn-sm" type="button" id="au-run-${r.id}" data-action="run"${attr('aria-disabled', off ? 'true' : null)}${attr('aria-describedby', off ? WHY_ID : null)} aria-label="${T.run.now}: ${r.name}">${T.run.now}</button>`;
+}
+
+function nextCell(r) {
+  return r.next.kind === 'waits' ? html`<span class="au-waits">${r.next.text}</span>` : html`${r.next.text}`;
+}
+
+function rowHtml(r) {
+  return html`<tr class="au-row" data-routine="${r.id}"><th scope="row" tabindex="-1" id="au-th-${r.id}"><span class="au-name" id="au-n-${r.id}">${r.name}</span><span class="au-what">${r.what}</span></th><td data-l="${T.columns.when}">${r.when}</td><td data-l="${T.columns.last}">${chip(r.last.result)}<span class="au-last">${r.last.text}</span></td><td data-l="${T.columns.next}">${nextCell(r)}</td><td data-l="${T.columns.on}">${controlCell(r)}</td><td class="au-act">${runCell(r)}</td></tr>`;
+}
+
+function tableHtml(model) {
+  const C = T.columns;
+  return html`<div class="au-wrap"><table class="au-table"><caption class="u-sr-only">${T.caption}</caption><thead><tr><th scope="col">${C.routine}</th><th scope="col">${C.when}</th><th scope="col">${C.last}</th><th scope="col">${C.next}</th><th scope="col">${C.on}</th><th scope="col"><span class="u-sr-only">${C.action}</span></th></tr></thead><tbody>${model.routines.map(rowHtml)}</tbody></table></div>`;
+}
+
+function bannerHtml(model) {
+  const paused = model.summary.paused;
+  if (!paused.length) return html``;
+  const buttons = paused.map((component, i) => button({ label: component === 'worker' ? T.banner.resumeWorker : T.banner.resumeScheduler, variant: i === 0 ? 'primary' : 'secondary', action: `resume-${component}` }));
+  return html`<div class="au-banner" role="group" aria-labelledby="au-pt">${icon('pause')}<div><p class="au-bt" id="au-pt">${T.banner.title}</p><p class="au-bb">${T.banner.body}</p></div><div class="au-ba">${buttons}</div></div><span class="u-sr-only" id="${WHY_ID}">${T.run.pausedWhy}</span>`;
+}
+
+function pausesHtml(model) {
+  const P = T.pauses;
+  const items = model.pauses.map((p) => html`<li class="au-pitem"><div><span class="au-name" id="au-pn-${p.component}">${P[p.component].name}</span><span class="au-what">${P[p.component].what}</span></div>${switchControl({ id: `au-ps-${p.component}`, labelledBy: `au-pn-${p.component}`, on: p.on })}</li>`);
+  return html`<section class="au-pauses" aria-labelledby="au-ph"><h2 class="au-h" id="au-ph">${P.heading}</h2><p class="au-hint">${P.hint}</p><ul class="au-plist">${items}</ul></section>`;
+}
+
+function barHtml(model) {
+  const stop = model.stopped
+    ? html`<p class="au-stopnote">${T.stop.stoppedNote}</p>${button({ label: T.stop.release, action: 'release' })}`
+    : button({ label: T.stop.button, variant: 'danger', action: 'stop' });
+  return html`<div class="au-bar"><p class="au-keys">${T.keys.hint}</p><div class="au-stop">${stop}</div></div>`;
+}
+
+/** The whole page. model = buildAutomations(). */
+export function automationsHtml(model, { jobsFailed = false } = {}) {
+  return html`${headerHtml(model)}${barHtml(model)}${bannerHtml(model)}<p class="au-error" id="au-error" hidden></p>${jobsFailed ? html`<p class="au-note">${T.last.unavailable}</p>` : ''}<div id="au-body">${tableHtml(model)}${pausesHtml(model)}</div><p class="au-foot">${T.foot} <a href="#/settings/system">${T.footLink}</a></p>`;
+}
+
+export const loadingHtml = () => html`${headerHtml(null)}${loading({ shape: 'list' })}`;
+export const loadFailedHtml = (what) => html`${headerHtml(null)}<div class="au-stack">${error({ what, retryAction: 'retry' })}</div>`;
