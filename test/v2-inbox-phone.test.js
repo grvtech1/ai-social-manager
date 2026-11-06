@@ -186,7 +186,7 @@ test('the Inbox "More tools" bridge hands the drawn page to the phone layout (an
     const host = doc.createElement('div');
     doc.body.append(host);
     const mod = { render: build(12) };
-    const m = inbox.mountLegacy(host, { view: 'community' }, { load: async () => mod, say() {}, paint: (el, markup) => { el.textContent = String(markup); }, Observer: null, phone: { isPhone, Observer: null } });
+    const m = inbox.mountLegacy(host, { view: 'community' }, { load: async () => mod, say() {}, paint: (el, markup) => { el.textContent = String(markup); }, Observer: null, phone: { isPhone: () => isPhone, Observer: null } });
     await m.ready;
     await tick();
     assert.equal(host.querySelectorAll('details.pp-bridge-reply').length, expected, isPhone ? 'phone' : 'wide');

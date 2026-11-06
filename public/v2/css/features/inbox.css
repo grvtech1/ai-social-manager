@@ -37,9 +37,12 @@
 [data-kind="v2"] .pp-tf-act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-2); }
 [data-kind="v2"] .pp-tf-end { margin-inline-start: auto; }
 [data-kind="v2"] .pp-kbd { margin-inline-start: var(--pp-space-2); padding: 0 var(--pp-space-1-5); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-radius-tag); background: var(--pp-surface-sunken); color: var(--pp-text-2); font: 700 .75rem/1.25rem var(--pp-font-mono); }
-@media (pointer: coarse) {
-  [data-kind="v2"] .pp-kbd { display: none; }
+/* a phone has no keyboard and no hover: the key chips and the keyboard lines ("Press Enter to write one", "Ctrl + Enter sends") are hidden there */
+@media (pointer: coarse), (hover: none) {
+  [data-kind="v2"] .pp-kbd, [data-kind="v2"] .pp-kbd-hint, [data-kind="v2"] .pp-tfocus .hint { display: none; }
 }
+/* the reply box is scrolled into view when the keyboard rises (route): keep room above it, so it is never flush with the keyboard */
+[data-kind="v2"] .pp-tfocus textarea { scroll-margin-block: var(--pp-space-16); }
 
 /* the group filter: the number sits after the word, quieter */
 [data-kind="v2"] .pp-cat-n { color: var(--pp-text-muted); font-weight: 400; }
