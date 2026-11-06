@@ -3,7 +3,7 @@
 // Each goes through updateSpec, so a post already approved goes back to his review and a live one cannot change.
 import { conflict, invalid } from '../core/errors.js';
 import { enqueue } from '../jobs/queue.js';
-import { MAX_SLIDES } from './spec.js';
+import { MAX_SLIDES, validateImagePost } from './spec.js';
 import { getImagePost, updateSpec } from './store.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
 
@@ -76,3 +76,62 @@ export function addPhoto(db, id, { assetId, credit, use = 'slide', after = 0, he
   db.audit('owner', 'imagepost.photo', id, { assetId, use });
   return { post: updated, job: redraw(db, id) };
 }
+
+// ---- move and duplicate a slide (wave 4) ----
+// Both change the order or the number of slides, so they go through updateSpec like every edit above: the validation of spec.js runs (4 to 9 slides, cover
+// first, call to action last, the rules of the look), an approved post goes back to his review, and the pictures are drawn again. spec.js words its
+// complaints for the AI ("slides.2: ..."); here every refusal is a plain sentence he can act on.
+const MOVE_NOTE = Object.freeze({
+  quiz: 'In a Quiz post the answer slide stays second.',
+  top3: 'In a Top 3 post the rank slides stay in order, right after the cover.',
+  mistake: 'In a Mistake vs right post the wrong example stays before the right one.',
+});
+const COPY_NOTE = Object.freeze({
+  quiz: 'A Quiz post has exactly one answer slide, so it cannot be copied.',
+  top3: 'A Top 3 post has exactly three rank slides, so a rank slide cannot be copied.',
+  mistake: 'A Mistake vs right post has one wrong and one right example, so they cannot be copied.',
+});
+const FIXED_ENDS = 'The cover stays first and the last slide stays last.';
+
+function slideNumber(slides, n, what) {
+  if (!Number.isInteger(n)) throw invalid('Slide numbers must be whole numbers.');
+  if (n < 0 || n >= slides.length) throw invalid(`There is no slide ${n + 1} in this post.`, { [what]: n });
+  return n;
+}
+
+const isEnd = (slides, i) => i === 0 || i === slides.length - 1;
+
+/** Rebuilds the post with `slides`, or says in plain words why the look refuses it. */
+function apply(db, id, post, slides, note, action, details) {
+  const spec = { ...post.spec, slides };
+  const checked = validateImagePost({ ...spec, kind: post.kind, template: post.template });
+  if (!checked.ok) throw invalid(note[post.template] ?? 'That change would break the post, so it was not made.');
+  const updated = updateSpec(db, id, spec);
+  db.audit('owner', action, id, details);
+  return { post: updated, job: redraw(db, id) };
+}
+
+/** Moves the slide at `index` to place `to` (both 0-based). Returns { post, job }. */
+export function moveSlide(db, id, { index, to }) {
+  const post = specOf(db, id);
+  const { slides } = post.spec;
+  slideNumber(slides, index, 'index');
+  slideNumber(slides, to, 'to');
+  if (isEnd(slides, index) || isEnd(slides, to)) throw invalid(FIXED_ENDS);
+  if (index === to) throw invalid('That slide is already there.');
+  const next = slides.filter((_, i) => i !== index);
+  next.splice(to, 0, slides[index]);
+  return apply(db, id, post, next, MOVE_NOTE, 'imagepost.move', { index, to });
+}
+
+/** Puts a copy of the slide at `index` right after it (up to 9 slides). Returns { post, job }. */
+export function duplicateSlide(db, id, { index }) {
+  const post = specOf(db, id);
+  const { slides } = post.spec;
+  slideNumber(slides, index, 'index');
+  if (isEnd(slides, index)) throw invalid('The cover and the last slide cannot be copied.');
+  if (slides.length >= MAX_SLIDES) throw invalid(`A post has at most ${MAX_SLIDES} slides.`);
+  const next = [...slides.slice(0, index + 1), structuredClone(slides[index]), ...slides.slice(index + 1)];
+  return apply(db, id, post, next, COPY_NOTE, 'imagepost.duplicate', { index });
+}
+
