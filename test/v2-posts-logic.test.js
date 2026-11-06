@@ -442,7 +442,8 @@ test('the files follow the v2 rules: no inline style, no handler attribute, no c
   assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|\d(\.\d+)?px/i, 'tokens only: no colour or px');
   assert.ok((css.match(/^\[data-kind="v2"\]|^@media|^\s+\[data-kind="v2"\]|^\}/gm) ?? []).length > 10);
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => /\{/.test(l) && !/^@media/.test(l));
-  assert.ok(rules.every((l) => /^\s*\[data-kind="v2"\]/.test(l)), 'every rule is scoped to [data-kind="v2"]');
+  // (Wave 4 review M5: the toast lift above the fixed primary starts at :root because the toast container is outside #view; its :has() is still scoped to v2.)
+  assert.ok(rules.every((l) => /^\s*(\[data-kind="v2"\]|:root:has\(\[data-kind="v2"\] )/.test(l)), 'every rule is scoped to [data-kind="v2"]');
 });
 
 // ---------- the page controllers, driven through a tiny page stub (no DOM: the browser test does the real thing) ----------
