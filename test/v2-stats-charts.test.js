@@ -199,3 +199,9 @@ test('stats.css: value labels get a halo so the dashed line never runs through a
   assert.match(rule('.st-table .tbl tbody th'), /text-transform:\s*none/);
   assert.match(rule('.st-table .tbl thead th'), /white-space:\s*nowrap/);
 });
+
+test('stats.css: on a phone the four tabs wrap instead of being cut off at the edge (inside this page only)', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'v2', 'css', 'features', 'stats.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const phone = css.slice(css.indexOf('@media (max-width: 47.99rem)'));
+  assert.match(phone, /\.st-stack \.pp-tabs__list\s*\{[^}]*flex-wrap:\s*wrap/);
+});
