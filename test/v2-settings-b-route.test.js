@@ -1,0 +1,243 @@
+// R4-V2 P7-S2: the Settings route (settings.route.js) run against the fake DOM of v2-fake-dom.mjs: the frame, the six-section menu, which module draws
+// which section, the fallback to the earlier Settings page, the phone, Save / Discard / Ctrl+S, and cleanup. Dependency-free. Markup goes through an
+// injected `paint` (the fake DOM has no innerHTML); every element the page looks up is built from nodes, so the flow is exercised for real.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.document = { querySelector: () => null, addEventListener() {}, documentElement: { dataset: {} }, getElementById: () => null };
+globalThis.window = globalThis;
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+
+const { createDocument, FakeEvent } = await import('./v2-fake-dom.mjs');
+const R = await import('../public/v2/features/settings/settings.route.js');
+
+const SETTINGS = () => ({ settings: { brand: { name: 'AI PopUp' }, production: { voice: { kokoroSpeed: 1.1 } } }, brandMemory: { doList: [], avoidList: [], vocabulary: [], notes: '' }, problems: [] });
+const tick = () => new Promise((r) => setImmediate(r));
+
+function rig({ hostname = '127.0.0.1', load, settings = SETTINGS(), apiFail = false, confirm } = {}) {
+  const doc = createDocument();
+  const pageEl = doc.createElement('div');
+  doc.body.append(pageEl);
+  const calls = [];
+  const said = [];
+  const dispatched = [];
+  const drawn = [];
+  const win = { location: { hostname, hash: '#/settings/voice' }, CustomEvent: class { constructor(type) { this.type = type; } }, dispatchEvent(e) { dispatched.push(e.type); }, addEventListener() {}, removeEventListener() {} };
+  const api = async (method, path, body) => {
+    calls.push([method, path, body]);
+    if (apiFail && path === '/api/settings' && method === 'GET') throw new Error('offline');
+    if (method === 'GET') return settings;
+    return { ...settings.settings, ...body, brand: { ...settings.settings.brand, ...(body.brand ?? {}) } };
+  };
+  const deps = {
+    doc, win, api, hostname, say: (k, t) => said.push([k, t]),
+    ask: (key, fetcher) => fetcher(), paint: (el, m) => { el.markup = String(m); },
+    load: load ?? (async (name) => ({ render: async (body, rest, params, ctx) => { drawn.push({ name, rest, params, ctx }); return { destroy() { drawn.push({ destroyed: name }); } }; } })),
+    legacy: async (body, section, params) => { drawn.push({ legacy: section, params }); },
+    confirm: confirm ?? (async () => false), go: () => {},
+  };
+  return { doc, pageEl, calls, said, dispatched, drawn, win, deps };
+}
+const $ = (page, sel) => page.querySelector(sel);
+const clickBar = (slot, action) => { const ev = new FakeEvent('click'); ev.target = { closest: (sel) => (sel.includes('data-action') ? { dataset: { action } } : null) }; slot.dispatchEvent(ev); };
+
+test('the frame: page header with the section name, a six-link menu with the current one marked, a body, a bar', async () => {
+  const r = rig();
+  await R.render(r.pageEl, ['voice'], {}, r.deps);
+  assert.equal(r.pageEl.getAttribute('data-screen'), 'settings');
+  const [header, layout] = r.pageEl.children;
+  assert.match(header.markup, /<h1[^>]*>Voice and video<\/h1>/);
+  assert.match(header.markup, /class="strip mono">Settings</);
+  const nav = $(layout, 'nav.pps-nav');
+  assert.equal(nav.getAttribute('aria-label'), 'Settings sections');
+  assert.equal((nav.markup.match(/<a class="pps-nav-link"/g) ?? []).length, 6);
+  assert.match(nav.markup, /href="#\/settings\/voice" aria-current="page">Voice and video</);
+  assert.equal((nav.markup.match(/aria-current/g) ?? []).length, 1);
+  assert.ok($(layout, '#pps-body') && $(layout, '#pps-status'));
+});
+
+test('the six sections open in the menu order and an unknown or missing one opens Accounts', async () => {
+  for (const [rest, want] of [[[], 'accounts'], [['nope'], 'accounts'], [['brand'], 'brand'], [['rules'], 'rules'], [['system'], 'system']]) {
+    const r = rig();
+    await R.render(r.pageEl, rest, {}, r.deps);
+    assert.equal(r.drawn[0].name, want, rest.join('/'));
+  }
+});
+
+test('the section module gets the body, the rest of the address, the params and a context with the edit store', async () => {
+  const r = rig();
+  await R.render(r.pageEl, ['voice', 'extra'], { tab: 'captions' }, r.deps);
+  const call = r.drawn[0];
+  assert.deepEqual(call.rest, ['extra']);
+  assert.deepEqual(call.params, { tab: 'captions' });
+  assert.equal(call.ctx.laptop, true);
+  assert.equal(call.ctx.section, 'voice');
+  assert.equal(call.ctx.edits.baselineValue('brand.name'), 'AI PopUp');
+  assert.ok(Object.isFrozen(call.ctx));
+});
+
+test('a section whose v2 file does not exist yet shows the earlier Settings page at the matching tab (S1 not merged)', async () => {
+  const r = rig({ load: async () => { throw new Error('404'); } });
+  await R.render(r.pageEl, ['accounts'], { tab: 'phone' }, r.deps);
+  assert.deepEqual(r.drawn, [{ legacy: 'accounts', params: { tab: 'phone' } }]);
+});
+
+test('one of our own sections that fails to load says so; it never falls back to the earlier page', async () => {
+  const r = rig({ load: async () => { throw new Error('boom'); } });
+  const quiet = console.error; console.error = () => {};
+  try { await R.render(r.pageEl, ['voice'], {}, r.deps); } finally { console.error = quiet; }
+  assert.match($(r.pageEl, '#pps-body').markup, /Settings did not load/);
+  assert.deepEqual(r.drawn, []);
+  assert.deepEqual(r.said.at(-1), ['assertive', 'Settings did not load. Try again.']);
+});
+
+test('settings that cannot be read: an error with Try again, said out loud, and the menu still works', async () => {
+  const r = rig({ apiFail: true });
+  await R.render(r.pageEl, ['brand'], {}, r.deps);
+  assert.match($(r.pageEl, '#pps-body').markup, /data-action="retry"/);
+  assert.equal(r.said.at(-1)[0], 'assertive');
+  assert.match($(r.pageEl, 'nav.pps-nav').markup, /Brand and look/);
+});
+
+test('a phone gets the same page, read-only: the note says why and the controller refuses to save', async () => {
+  const r = rig({ hostname: 'laptop.tail1234.ts.net' });
+  await R.render(r.pageEl, ['brand'], {}, r.deps);
+  assert.equal(r.drawn[0].ctx.laptop, false);
+  assert.match($(r.pageEl, '.pps-notes').markup, /only be changed on the laptop/);
+  r.drawn[0].ctx.edits.apply('brand.name', 'X');
+  clickBar(r.pageEl.querySelectorAll('.pps-bar')[1], 'save');
+  await tick();
+  assert.equal(r.calls.filter((c) => c[0] === 'PUT').length, 0);
+});
+
+test('no change, no bar; one change, "Save 1 change"; typing the old value back removes the bar', async () => {
+  const r = rig();
+  await R.render(r.pageEl, ['brand'], {}, r.deps);
+  const slot = r.pageEl.querySelectorAll('.pps-bar')[1];
+  assert.equal(slot.markup, '');
+  const { edits } = r.drawn[0].ctx;
+  edits.apply('brand.name', 'New');
+  assert.match(slot.markup, /Save 1 change</);
+  edits.apply('brand.name', 'AI PopUp');
+  assert.equal(slot.markup, '');
+});
+
+test('Save sends only the changed field, clears the bar, says "Saved 1 change." and tells the shell the settings changed', async () => {
+  const r = rig();
+  await R.render(r.pageEl, ['brand'], {}, r.deps);
+  const slot = r.pageEl.querySelectorAll('.pps-bar')[1];
+  const status = $(r.pageEl, '#pps-status');
+  r.drawn[0].ctx.edits.apply('brand.name', 'New');
+  clickBar(slot, 'save');
+  await tick(); await tick();
+  assert.deepEqual(r.calls.filter((c) => c[0] === 'PUT'), [['PUT', '/api/settings', { brand: { name: 'New' } }]]);
+  assert.equal(slot.markup, '');
+  assert.equal(status.textContent, 'Saved 1 change.');
+  assert.equal(status.getAttribute('data-tone'), 'ok');
+  assert.equal(status.hidden, false);
+  assert.deepEqual(r.dispatched, ['app:settings-changed']);
+  assert.deepEqual(r.said.at(-1), ['polite', 'Saved 1 change.']);
+  assert.equal(r.doc.activeElement, status, 'the Save button left the page: focus goes to the result, not to nowhere');
+});
+
+test('a change after "Saved" clears the Saved line', async () => {
+  const r = rig();
+  await R.render(r.pageEl, ['brand'], {}, r.deps);
+  const { edits } = r.drawn[0].ctx;
+  edits.apply('brand.name', 'New');
+  clickBar(r.pageEl.querySelectorAll('.pps-bar')[1], 'save');
+  await tick(); await tick();
+  edits.apply('brand.name', 'Newer');
+  assert.equal($(r.pageEl, '#pps-status').hidden, true);
+});
+
+test('Ctrl+S inside the page saves; a plain S does not', async () => {
+  const r = rig();
+  await R.render(r.pageEl, ['voice'], {}, r.deps);
+  r.drawn[0].ctx.edits.apply('brand.name', 'New');
+  const plain = new FakeEvent('keydown', { key: 's' });
+  r.pageEl.dispatchEvent(plain);
+  assert.ok(!plain.defaultPrevented);
+  const ctrl = new FakeEvent('keydown', { key: 's', ctrlKey: true });
+  r.pageEl.dispatchEvent(ctrl);
+  assert.ok(ctrl.defaultPrevented, 'kept from the browser');
+  await tick(); await tick();
+  assert.equal(r.calls.filter((c) => c[0] === 'PUT').length, 1);
+});
+
+test('Discard drops the changes, draws the section again from the saved values and puts focus on the result', async () => {
+  const r = rig();
+  await R.render(r.pageEl, ['brand'], {}, r.deps);
+  r.drawn[0].ctx.edits.apply('brand.name', 'New');
+  clickBar(r.pageEl.querySelectorAll('.pps-bar')[1], 'discard');
+  await tick(); await tick();
+  assert.equal(r.drawn[0].ctx.edits.count(), 0);
+  assert.ok(r.drawn.some((d) => d.destroyed === 'brand'), 'the old section was closed');
+  assert.equal(r.drawn.filter((d) => d.name === 'brand').length, 2, 'drawn twice');
+  assert.deepEqual(r.said.at(-1), ['polite', 'Changes discarded.']);
+  assert.equal(r.doc.activeElement, $(r.pageEl, '#pps-status'));
+});
+
+test('a bad number blocks the save, sends nothing and puts focus on that field', async () => {
+  const r = rig();
+  const input = r.doc.createElement('input');
+  const wrap = r.doc.createElement('div');
+  wrap.setAttribute('data-path', 'production.voice.kokoroSpeed');
+  wrap.append(input);
+  r.deps.load = async () => ({ render: async (body, rest, params, ctx) => { body.append(wrap); r.drawn.push({ ctx }); } });
+  await R.render(r.pageEl, ['voice'], {}, r.deps);
+  r.drawn[0].ctx.edits.apply('production.voice.kokoroSpeed', 'abc', 'number');
+  clickBar(r.pageEl.querySelectorAll('.pps-bar')[1], 'save');
+  await tick();
+  assert.equal(r.calls.filter((c) => c[0] === 'PUT').length, 0);
+  assert.equal(r.doc.activeElement, input);
+  assert.equal(r.said.at(-1)[0], 'assertive');
+  assert.match($(r.pageEl, '#pps-status').textContent, /^Fix 1 field first: Kokoro speed\.$/);
+});
+
+test('with unsaved changes a click on another page asks first; the default is to stay', async () => {
+  let asked = null;
+  const r = rig({ confirm: async (opts) => { asked = opts; return false; } });
+  await R.render(r.pageEl, ['voice'], {}, r.deps);
+  r.drawn[0].ctx.edits.apply('brand.name', 'New');
+  const ev = new FakeEvent('click');
+  ev.target = { closest: () => ({ getAttribute: () => '#/videos' }) };
+  r.doc.dispatchEvent(ev);
+  await tick();
+  assert.ok(ev.defaultPrevented);
+  assert.equal(asked.title, 'Leave without saving?');
+  assert.equal(asked.cancelLabel, 'Stay here');
+  assert.equal(asked.danger, false);
+  assert.equal(r.drawn[0].ctx.edits.count(), 1, 'staying keeps the changes');
+});
+
+test('destroy closes the section and removes every listener it added', async () => {
+  const r = rig();
+  const page = await R.render(r.pageEl, ['voice'], {}, r.deps);
+  assert.equal(r.pageEl.listenerCount('keydown'), 1);
+  assert.equal(r.doc.listenerCount('click'), 1);
+  page.destroy();
+  assert.equal(r.pageEl.listenerCount('keydown'), 0);
+  assert.equal(r.doc.listenerCount('click'), 0);
+  assert.ok(r.drawn.some((d) => d.destroyed === 'voice'));
+});
+
+test('a section that finishes drawing after the page was left is closed at once', async () => {
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  const closed = [];
+  const r = rig({ load: async () => { await gate; return { render: async () => ({ destroy() { closed.push('late'); } }) }; } });
+  const pending = R.render(r.pageEl, ['voice'], {}, r.deps);
+  await tick();
+  release();
+  const page = await pending;
+  page.destroy();
+  assert.deepEqual(closed, ['late']);
+});
+
+test('ROUTE_ROW is a v2 row for the settings name only', () => {
+  assert.equal(R.ROUTE_ROW.kind, 'v2');
+  assert.equal(R.ROUTE_ROW.key, 'settings');
+  assert.ok(R.ROUTE_ROW.match({ name: 'settings' }) && !R.ROUTE_ROW.match({ name: 'today' }));
+  assert.equal(typeof R.ROUTE_ROW.load, 'function');
+});

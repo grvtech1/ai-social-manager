@@ -1,0 +1,120 @@
+// R4-V2 P7-S2: Settings > Voice and video. Five tabs of fields (voice, captions, video, sound and cuts, recordings) drawn by settings-b.form.js,
+// plus the voice cards that act at once and do not use the save bar: hear a sample, your cloned-voice clip, and the Windows voices on this PC.
+// Section contract (the route calls it): render(host, rest, params, ctx) -> { destroy }. ctx: { edits, laptop, api, say, refresh }.
+import { html, mount } from '../../core/dom.js';
+import { button } from '../../ui/button.js';
+import { STRINGS } from '../../strings/en.js';
+import { appendCards, mountForm } from './settings-b.form.js';
+import { FIELDS, TAB_ORDER } from './settings-b.fields.js';
+import { parseControl } from './settings-b.logic.js';
+
+const T = STRINGS.settingsB;
+const C = T.voiceCard;
+const KOKORO_PATH = 'production.voice.kokoroVoice';
+const SPEED_PATH = 'production.voice.kokoroSpeed';
+const MAX_CLIP_BYTES = 30 * 1024 * 1024;
+
+const soft = (promise) => promise.catch(() => null);
+const value = (panel, path, input) => panel.querySelector(`[data-path="${path}"] ${input}`)?.value;
+
+function sampleCard() {
+  return html`<section class="pps-card" aria-labelledby="pps-sample-h"><h3 class="pps-card-h" id="pps-sample-h">${C.previewTitle}</h3>
+<p class="hint" id="pps-model-status"></p><p class="hint">${C.previewHint}</p>
+<div class="pps-row">${button({ label: C.previewButton, icon: 'play', action: 'sample', id: 'pps-sample-btn' })}</div>
+<audio class="pps-audio" id="pps-sample-audio" controls hidden aria-label="${C.previewAudio}"></audio></section>`;
+}
+
+function referenceCard() {
+  return html`<section class="pps-card" aria-labelledby="pps-ref-h"><h3 class="pps-card-h" id="pps-ref-h">${C.refTitle}</h3>
+<p class="hint">${C.refBody}</p><p class="pps-status-line" id="pps-ref-status"></p>
+<div class="field-box"><label class="field-label" for="pps-ref-file">${C.refFile}</label><input class="input" type="file" id="pps-ref-file" accept=".wav,.mp3"></div>
+<div class="field-box"><label class="field-label" for="pps-ref-text">${C.refTranscript}</label><textarea class="input" id="pps-ref-text" rows="3" maxlength="500"></textarea></div>
+<label class="pps-check"><input type="checkbox" id="pps-ref-consent"><span>${C.refConsent}</span></label>
+<p class="err pps-err" id="pps-ref-err" hidden></p>
+<div class="pps-row">${button({ label: C.refSave, action: 'ref-save', id: 'pps-ref-save' })}${button({ label: C.refClear, variant: 'quiet', action: 'ref-clear', id: 'pps-ref-clear' })}</div>
+<p class="hint">${C.immediate}</p></section>`;
+}
+
+function windowsCard(list) {
+  const rows = (list ?? []).map((v) => html`<li><code>${v.name}</code> <span class="hint">${v.culture ?? ''}</span></li>`);
+  return html`<section class="pps-card" aria-labelledby="pps-win-h"><h3 class="pps-card-h" id="pps-win-h">${C.windowsTitle}</h3>${rows.length ? html`<ul class="pps-list">${rows}</ul>` : html`<p class="hint">${C.windowsNone}</p>`}<p class="hint">${C.windowsHelp}</p></section>`;
+}
+
+/** The three cards of the Voice tab. Returns the function that stops listening. */
+export function voiceCards(panel, ctx) {
+  const paint = ctx.paint ?? mount;
+  const root = appendCards(panel, html`${sampleCard()}${referenceCard()}<div id="pps-win-slot"></div>`, { paint: ctx.paint });
+  let alive = true; // the card is filled by answers that arrive later; the page may not be on screen yet, so "connected" is not the test
+  const $ = (id) => root.querySelector(`#${id}`);
+  const err = (text) => { const e = $('pps-ref-err'); e.textContent = text; e.hidden = !text; if (text) ctx.say('assertive', text); };
+
+  const paintRef = (ref) => {
+    $('pps-ref-status').textContent = ref?.ready ? C.refNow.replace('{name}', ref.name ?? '') : C.refNone;
+    $('pps-ref-clear').hidden = !ref?.ready;
+    if (ref?.transcript && !$('pps-ref-text').value) $('pps-ref-text').value = ref.transcript;
+  };
+  const loadRef = async () => paintRef(await soft(ctx.api('GET', '/api/settings/voice-ref')));
+  loadRef();
+  soft(ctx.api('GET', '/api/voices/kokoro')).then((k) => { if (k) $('pps-model-status').textContent = k.modelReady ? C.modelReady : C.modelMissing; });
+  soft(ctx.api('GET', '/api/voices')).then((list) => { if (alive) paint($('pps-win-slot'), windowsCard(list)); });
+
+  async function sample(btn) {
+    const speed = parseControl('number', value(panel, SPEED_PATH, 'input'), { min: 0.7, max: 1.4 });
+    if (speed.error) { ctx.say('assertive', STRINGS.settingsB.errors.range.replace('{min}', '0.7').replace('{max}', '1.4')); return; }
+    btn.setAttribute('aria-busy', 'true');
+    ctx.say('polite', C.previewBusy);
+    try {
+      const r = await ctx.api('POST', '/api/voices/kokoro/preview', { voice: value(panel, KOKORO_PATH, 'select'), speed: speed.value });
+      const audio = $('pps-sample-audio');
+      audio.hidden = false;
+      audio.src = r.url;
+      await audio.play().catch(() => {});
+    } catch { ctx.say('assertive', C.previewFailed); } finally {
+      btn.removeAttribute('aria-busy');
+    }
+  }
+
+  async function saveRef() {
+    const file = $('pps-ref-file').files?.[0];
+    const text = $('pps-ref-text').value.trim();
+    if (!file) return err(C.refNeedFile);
+    if (file.size > MAX_CLIP_BYTES) return err(C.refTooBig);
+    if (!$('pps-ref-consent').checked) return err(C.refNeedConsent);
+    if (!text) return err(C.refNeedText);
+    err('');
+    try {
+      const q = new URLSearchParams({ filename: file.name, voice_consent: '1', transcript: text });
+      await ctx.api('POST', `/api/settings/voice-ref?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'audio/wav' } });
+      ctx.say('polite', C.refSaved);
+      await loadRef();
+      await ctx.refresh();
+    } catch (e) { err(e?.message || C.refNeedFile); }
+  }
+
+  async function clearRef() {
+    try {
+      await ctx.api('DELETE', '/api/settings/voice-ref');
+      ctx.say('polite', C.refCleared);
+      await loadRef();
+      await ctx.refresh();
+    } catch (e) { err(e?.message ?? ''); }
+  }
+
+  const onClick = (ev) => {
+    const btn = ev.target.closest?.('button[data-action]');
+    if (!btn || !ctx.laptop) return;
+    if (btn.dataset.action === 'sample') sample(btn);
+    else if (btn.dataset.action === 'ref-save') saveRef();
+    else if (btn.dataset.action === 'ref-clear') clearRef();
+  };
+  root.addEventListener('click', onClick);
+  return () => { alive = false; root.removeEventListener('click', onClick); };
+}
+
+export async function render(host, _rest, _params, ctx) {
+  const kokoro = ctx.laptop ? await soft(ctx.api('GET', '/api/voices/kokoro')) : null;
+  const serverOptions = kokoro?.voices?.length ? { [KOKORO_PATH]: kokoro.voices.map((v) => ({ value: v.id, label: v.label ?? v.id })) } : {};
+  const tabs = TAB_ORDER.voice.map((id) => ({ id, defs: FIELDS.voice[id], extra: id === 'voice' ? voiceCards : undefined }));
+  const form = mountForm(host, { section: 'voice', tabs, ctx: { ...ctx, serverOptions }, label: T.tabsLabel.voice });
+  return form;
+}
