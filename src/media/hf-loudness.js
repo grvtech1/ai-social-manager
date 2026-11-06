@@ -14,7 +14,7 @@ const PAN_STEREO = `pan=stereo|c0=${PAN_FACTOR}*c0|c1=${PAN_FACTOR}*c0`;
 
 // -14 LUFS is the platform target; ±0.5 LU tolerance (finalize.mjs uses the same bound).
 export const DEFAULT_TARGET_LUFS = -14;
-export const TOLERANCE_LU = 0.5;
+const TOLERANCE_LU = 0.5;
 
 /**
  * Replace the audio track of a HyperFrames render with the mastered mono voice, panned

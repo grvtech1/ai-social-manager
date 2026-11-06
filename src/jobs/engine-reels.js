@@ -208,10 +208,12 @@ async function renderPreview(job, snap, ctx) {
   return Object.freeze({ mode: 'preview', reelId: job.reelId, previewFile: PREVIEW_PARTS.join('/'), bytes: video.bytes, sha256: video.sha256, ...summary(result) });
 }
 
-/** Full mode, before any window: the premixed audio is measured and, when needed, mastered into the snapshot (never the reel folder). */
+/**
+ * Full mode, before any window: the premixed audio is measured and, when needed, mastered into the snapshot (never the reel folder).
+ * The work folder is NEW with a random name (mkdtemp), so it can never be a file the spec named; it goes with the snapshot.
+ */
 async function checkAudio(job, snap, ctx) {
-  const workDir = path.join(snap.dir, 'out');
-  fs.mkdirSync(workDir, { recursive: true });
+  const workDir = fs.mkdtempSync(path.join(snap.dir, '.app-audio-'));
   const audio = await ctx.prepareAudio({ wav: path.join(snap.dir, ...job.full.mixRel.split('/')), workDir, signal: ctx.signal });
   if (audio.mastered) ctx.log(masteredText(audio.mastered), null, 'info');
   return audio;
