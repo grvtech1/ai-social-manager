@@ -323,7 +323,8 @@ export function press(doc, key, init = {}) {
   const now = doc.activeElement;
   const up = new FakeEvent('keyup', { key, ...init });
   now.dispatchEvent(up);
-  if (key === ' ' && !down.defaultPrevented && !up.defaultPrevented && target === now && now.localName === 'button') now.click();
+  // Space clicks a button on keyup even when keydown was prevented (Firefox does; Chrome does not): the worst case for a widget that also handles Space
+  if (key === ' ' && !up.defaultPrevented && target === now && now.localName === 'button') now.click();
 }
 
 /** A mouse click: pointerdown, then click, both aimed at `el` (aim at the <dialog> itself to hit its backdrop). */
