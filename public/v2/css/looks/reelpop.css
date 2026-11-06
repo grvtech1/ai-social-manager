@@ -53,8 +53,14 @@
 :root[data-look="reelpop"] .subnav a:hover { background: var(--pp-surface-sunken); color: var(--pp-text); }
 :root[data-look="reelpop"] .subnav a[aria-current="page"] { background: var(--pp-surface-selected); color: var(--pp-accent-soft-text); font-weight: 700; }
 
-/* >= 64rem and < 80rem: five tabs + More; search is an icon. Below 64rem the system pill and New video shrink to icons. */
-@media (max-width: 79.99rem) {
+/* >= 64rem and < 84rem: five tabs + More; search is an icon. Below 64rem the system pill and New video shrink to icons.
+   84 rem (1,344 px), not 80: eight tabs with the count badges of real data + search + New video + three buttons + the status pill need about 1,360 px with the "Ctrl K" hint
+   on the search button and about 1,290 px without it; at 1,280 px the eighth tab was drawn on top of the pill (wave 4 real-data preview). So the hint goes below 90 rem
+   (1,440 px) and the extra tabs go behind More below 84 rem: 1,344 px keeps 60 px free after the last tab. */
+@media (max-width: 89.99rem) {
+  :root[data-look="reelpop"] .searchbtn kbd { display: none; }
+}
+@media (max-width: 83.99rem) {
   :root[data-look="reelpop"] .tabbar .nav .t-x { display: none; }
   :root[data-look="reelpop"] .tabbar .nav .nav-more { display: inline-flex; }
   :root[data-look="reelpop"] .searchbtn kbd { display: none; }

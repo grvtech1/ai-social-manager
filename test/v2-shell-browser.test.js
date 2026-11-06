@@ -28,6 +28,38 @@ test('tabs by width: 8 tabs at 1440, 5 + More at 1100, 4 + More at 900, the bott
   assert.deepEqual(JSON.parse(await page.evalJs(visibleNavKeys('#bottom-nav a, #bottom-nav button'))), ['today', 'videos', 'ideas', 'inbox', 'more-p']);
 });
 
+// Real-data preview of wave 4: at 1280 px the eighth tab ("Automations") was drawn on top of the "Stopped" pill. Eight tabs + search + New video + three buttons + the pill need
+// about 1,340 px, so the tabs that do not fit go behind More below that width (not below 1280). At every width no tab may touch the pill or a button, and the page never scrolls sideways.
+const BAR_OVERLAPS = `(() => {
+  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+  const sys = document.querySelector('.tabbar [data-sys]');
+  if (sys) { sys.hidden = false; sys.querySelector('[data-sys-text]').textContent = 'Stopped'; }
+  window.dispatchEvent(new CustomEvent('app:counts', { detail: { problems: 7, videos: 46, inbox: 45, posts: 5 } })); // the badges of real data widen four tabs
+  const tabs = [...document.querySelectorAll('.tabbar #tab-nav a, .tabbar #tab-nav button')].filter(vis);
+  const rest = [...document.querySelectorAll('.tabbar [data-sys], .tabbar .searchbtn, .tabbar [data-action="newvideo"], .tabbar [data-action="keys"], .tabbar [data-action="theme"], .tabbar .gear')].filter(vis);
+  const hit = [];
+  for (const t of tabs) for (const o of rest) {
+    const a = t.getBoundingClientRect();
+    const b = o.getBoundingClientRect();
+    if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom && b.top < a.bottom) hit.push(t.dataset.nav + ' on ' + (o.dataset.action ?? (o.hasAttribute('data-sys') ? 'pill' : o.className)));
+  }
+  const last = tabs.at(-1)?.getBoundingClientRect().right ?? 0;
+  const first = rest.map((o) => o.getBoundingClientRect().left).reduce((m, v) => Math.min(m, v), Infinity);
+  return JSON.stringify({ hit, tabs: tabs.map((t) => t.dataset.nav), gap: Math.round(first - last), sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth });
+})()`;
+
+test('top bar: at 390, 900, 1100, 1279, 1280, 1343, 1344, 1366 and 1440 px no tab sits on the status pill or a button, there is a gap after the last tab, and the page never scrolls sideways', { skip: shellSkip, timeout: 300_000 }, async () => {
+  const page = await boot();
+  for (const width of [390, 900, 1100, 1279, 1280, 1343, 1344, 1366, 1440]) {
+    await page.open('#/today', { width });
+    await page.wait('Boolean(document.querySelector(".tabbar [data-sys]"))');
+    const got = JSON.parse(await page.evalJs(BAR_OVERLAPS));
+    assert.deepEqual(got.hit, [], `${width}: nothing overlaps (${got.tabs.join(', ')})`);
+    if (got.tabs.length) assert.ok(got.gap >= 8, `${width}: ${got.gap} px between the last tab and the pill`); // (on a phone the tab bar is gone: the bottom bar has no pill beside it)
+    assert.equal(got.sideways, false, `${width}: no sideways scroll`);
+  }
+});
+
 test('one visible Main nav; the open page is aria-current; a page behind More marks More', { skip: shellSkip, timeout: 120_000 }, async () => {
   const page = await boot();
   await page.open('#/videos', { width: 1440 });
