@@ -74,7 +74,7 @@ const snap = getAppData().store.get().snapshot;
 const mine = new Set(snap.needsYouIds);
 const inFrame = (frame) => snap.videos.filter((v) => !mine.has(v.id) && frame(v));
 const core = await import('/v2/shared/status-model.js');
-window.__facts = { total: snap.total, needs: snap.needsYou, working: snap.counts.writing + snap.counts.editing, scheduled: snap.counts.scheduled, live: inFrame((v) => core.frameOf(v) === 'live').length };
+window.__facts = { total: snap.total, needs: snap.needsYou, working: snap.counts.writing + snap.counts.editing, scheduled: snap.counts.scheduled, live: snap.live, liveShelf: snap.liveShelf, liveNeedsYou: snap.liveNeedsYou };
 window.__ready = true;
 `;
 
@@ -152,8 +152,18 @@ test('group numbers on the page are the core numbers (needs, working, scheduled,
   assert.deepEqual(await evalJs(groupNumbers), [facts.needs, facts.working, facts.scheduled, facts.live]);
   assert.equal(facts.needs, 12, 'v4 and v5 measured 12 on this fixture');
   assert.equal(facts.total, 66);
-  assert.match(await evalJs('document.querySelector(".page-head .strip").textContent'), /46 videos$/, 'the strip counts what the list shows (66 minus the 20 ideas)');
+  assert.match(await evalJs('document.querySelector(".page-head .strip").textContent'), /46 videos, 20 more are ideas$/, 'the header says the 46 listed and the 20 ideas Today counts too');
+  assert.equal(facts.liveNeedsYou, 2, 'two live videos also need a tap');
+  assert.equal(await evalJs('document.querySelector(".vgroup[aria-label=\\"Live, newest first\\"] .vnote").textContent'), '2 more live videos need you and are listed above.');
   assert.equal(await evalJs('document.querySelectorAll("h1").length'), 1);
+});
+
+test('the strip links its Idea frame here: #/videos?stage=idea lists the 20 ideas under an Ideas header', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ hash: '#/videos?stage=idea' });
+  assert.equal(await evalJs('document.querySelectorAll("#vlist .vrow").length'), 20);
+  assert.deepEqual(await evalJs(groupNumbers), [20]);
+  assert.equal(await evalJs('document.querySelector("#vlist .vgroup-h span").textContent'), 'Ideas');
 });
 
 test('search announces how many videos it found in the polite region', { skip }, async () => {

@@ -85,13 +85,15 @@ export const STRINGS = deepFreeze({
   videos: {
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
     strip: { one: 'Videos · {n} video', other: 'Videos · {n} videos' },
+    stripIdeas: { one: ', {n} more is an idea', other: ', {n} more are ideas' },
     toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search by title', viewLabel: 'View', byStage: 'By stage', schedule: 'Schedule' },
     found: { one: '{n} video found', other: '{n} videos found' },
     noMatch: 'No video matches "{q}".', clearSearch: 'Clear search',
-    groups: { needs: 'Needs you', working: 'App is working', scheduled: 'Scheduled', live: 'Live, newest first' },
-    filter: { showing: 'Showing {stage} · {n}', showAll: 'Show all', none: 'No videos in {stage} right now.', ideas: { one: '{n} idea waits in Ideas, not here.', other: '{n} ideas wait in Ideas, not here.' }, openIdeas: 'Open Ideas' },
+    groups: { needs: 'Needs you', working: 'App is working', scheduled: 'Scheduled', live: 'Live, newest first', ideas: 'Ideas' },
+    filter: { showing: 'Showing {stage} · {n}', showAll: 'Show all', none: 'No videos in {stage} right now.', },
     more: {
       live: { one: '{n} more live video', other: '{n} more live videos' }, showAllLive: 'Show all {total}',
+      liveNeedYou: { one: '{n} more live video needs you and is listed above.', other: '{n} more live videos need you and are listed above.' },
       record: { one: '{n} more waits for your recording', other: '{n} more wait for your recording' }, showThem: 'Show them',
     },
     empty: { title: 'Your first video starts here', body: 'Type a topic or paste a link. The app writes the script and tells you what to record.', action: 'New video' },

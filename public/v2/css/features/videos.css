@@ -24,6 +24,7 @@
 [data-kind="v2"] .row-ico { display: grid; place-items: center; width: 2.5rem; color: var(--pp-text-muted); }
 [data-kind="v2"] .more-row { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-2); margin: 0; padding: var(--pp-space-1-5) var(--pp-space-3); color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
 [data-kind="v2"] .vnote { margin: 0 0 var(--pp-space-4); color: var(--pp-text-2); }
+[data-kind="v2"] .vgroup > .vnote { margin: 0 0 var(--pp-space-2); font-size: .875rem; line-height: 1.25rem; }
 
 /* ===== One video: head, player | status box | tabs ===== */
 [data-kind="v2"] .vd-head { display: grid; gap: var(--pp-space-2); }

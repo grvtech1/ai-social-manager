@@ -2,7 +2,7 @@
 // Every number comes from the data core (shared/status-model.js, R4-P4-DATA-CORE-API.md): the groups here are a partition of the
 // core's own needsYou() / counts(), so the page, the strip on Today and the shell badge cannot disagree (plan X5, X6).
 import { STRINGS } from '../../strings/en.js';
-import { FRAMES, stage as stageOf, frameOf, needsYou, overlay as overlayOf } from '../../shared/status-model.js';
+import { FRAMES, stage as stageOf, frameOf, partition, overlay as overlayOf } from '../../shared/status-model.js';
 import { getAppData } from '../../core/store.js';
 import { query as ask, invalidate } from '../../core/query.js';
 import { slotText, zonedMs, approveCardState } from '../../../js/publish-spacing.js';
@@ -16,7 +16,7 @@ const plural = (n, forms, vars = {}) => fmt(forms[n === 1 ? 'one' : 'other'], { 
 const ms = (iso) => { const t = Date.parse(iso ?? ''); return Number.isFinite(t) ? t : 0; };
 
 export const TABS = Object.freeze(['checks', 'script', 'takes', 'details']);
-export const GROUP_KEYS = Object.freeze(['needs', 'working', 'scheduled', 'live']);
+export const GROUP_KEYS = Object.freeze(['needs', 'working', 'scheduled', 'live', 'ideas']);
 export const LIVE_CAP = Object.freeze({ wide: 6, phone: 3 });
 export const RECORD_CAP_PHONE = 2;
 const FRAME_KEYS = FRAMES.map((f) => f.key);
@@ -48,25 +48,38 @@ export function filterVideos(videos, { query: text = '', stage = null } = {}) {
   return videos.filter((v) => (!q || String(v.title).toLowerCase().includes(q)) && (!stage || frameOf(v) === stage));
 }
 
-/** The four groups of the list. A video is in exactly one: Needs you is the core's needsYou(); ideas live in Ideas and are in none. */
+/**
+ * The groups of the list are the core's partition(): every video in exactly one of needs (the core needsYou()), working, scheduled, live
+ * (the live videos that do not also need a tap) and ideas; then the search and the stage filter and the order of each group. The ideas
+ * live on the Ideas page, so that group is empty unless the stage is Idea (the strip on Today links its Idea frame here).
+ */
 export function groupVideos(videos, { query: text = '', stage = null } = {}) {
-  const need = new Set(needsYou(videos).map((v) => v.id));
-  const wanted = filterVideos(videos, { query: text, stage });
-  const frame = (v) => frameOf(v);
-  const rest = (v) => !need.has(v.id);
+  const parts = partition(videos);
+  const pick = (list) => filterVideos(list, { query: text, stage });
   const lists = {
-    needs: wanted.filter((v) => need.has(v.id)).sort((a, b) => needRank(a) - needRank(b) || waitingLongest(a, b)),
-    working: wanted.filter((v) => rest(v) && ['writing', 'editing'].includes(frame(v))),
-    scheduled: wanted.filter((v) => rest(v) && frame(v) === 'scheduled'),
-    live: wanted.filter((v) => rest(v) && frame(v) === 'live').sort((a, b) => liveAt(b) - liveAt(a)),
+    needs: pick(parts.needs).sort((a, b) => needRank(a) - needRank(b) || waitingLongest(a, b)),
+    working: pick(parts.working),
+    scheduled: pick(parts.scheduled),
+    live: pick(parts.live).sort((a, b) => liveAt(b) - liveAt(a)),
+    ideas: stage === 'idea' ? pick(parts.ideas).sort((a, b) => ms(b.updatedAt) - ms(a.updatedAt)) : [],
   };
   return Object.freeze(Object.fromEntries(GROUP_KEYS.map((k) => [k, Object.freeze(lists[k])])));
 }
 
 export const groupTotals = (groups) => Object.freeze(Object.fromEntries(GROUP_KEYS.map((k) => [k, groups[k].length])));
 export const searchSummary = (n) => plural(n, T.found);
-/** The number the page header says: the videos the list can show (the ideas are in Ideas, so they are left out). */
-export const shownCount = (snapshot) => snapshot.total - snapshot.counts.idea;
+/** The videos the list can show: the core's `listed` (every video but the ideas, which are on the Ideas page). */
+export const shownCount = (snapshot) => snapshot.listed;
+/** The page header: "Videos · 60 videos, 9 more are ideas", so this number and Today's strip (69) read as the same thing. */
+export const stripText = (snapshot) => plural(snapshot.listed, T.strip) + (snapshot.ideas > 0 ? plural(snapshot.ideas, T.stripIdeas) : '');
+/**
+ * What the Live group says about itself: the strip's number (all live videos) and how many of them are listed under Needs you instead
+ * (their upload needs a tap). Only while nothing narrows the list; a search or another stage says the rows it holds (null).
+ */
+export function liveHeader({ snapshot, query = '', stage = null }) {
+  if (String(query).trim() !== '' || (stage && stage !== 'live')) return null;
+  return Object.freeze({ count: snapshot.live, needsYou: snapshot.liveNeedsYou });
+}
 
 /** What is drawn: Live shows 6 (3 on the phone), and on the phone 2 waiting recordings; a search or a stage filter never hides a row. */
 export function shelfPlan(groups, { phone = false, showAllLive = false, showAllRecord = false, filtered = false } = {}) {

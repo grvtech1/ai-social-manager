@@ -57,7 +57,7 @@ function createPage(pageEl, addr) {
     const now = Date.now();
     const out = schedule
       ? { html: scheduleHtml(data.scheduleSlots(videos(), { now, tz: v1.tz, time: v1.settings?.publishing?.postTimes?.youtube ?? '18:30' })), total: 0, ids: [] }
-      : renderList({ videos: videos(), selectedId: st.selected, query: st.query, stage: st.addr.stage, phone: phone(), showAllLive: st.showAllLive, showAllRecord: st.showAllRecord, now, tz: v1.tz });
+      : renderList({ videos: videos(), selectedId: st.selected, query: st.query, stage: st.addr.stage, phone: phone(), showAllLive: st.showAllLive, showAllRecord: st.showAllRecord, live: data.liveHeader({ snapshot: st.snap.snapshot, query: st.query, stage: st.addr.stage }), now, tz: v1.tz });
     el.setAttribute('aria-busy', 'false');
     const text = String(out.html);
     if (text !== st.listHtml) {
@@ -73,7 +73,7 @@ function createPage(pageEl, addr) {
 
   function drawStrip() {
     const strip = $('.page-head .strip');
-    if (strip) strip.textContent = plural(data.shownCount(st.snap.snapshot), T.strip);
+    if (strip) strip.textContent = data.stripText(st.snap.snapshot);
   }
 
   // ---------- one video ----------

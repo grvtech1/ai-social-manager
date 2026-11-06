@@ -82,7 +82,7 @@ test('groupVideos: group counts equal counts() and needsYou(); every video is in
   const videos = fixtureVideos();
   const counts = core.counts(videos);
   const g = api.groupVideos(videos);
-  assert.deepEqual({ ...api.groupTotals(g) }, { needs: 12, working: 5, scheduled: 3, live: 26 });
+  assert.deepEqual({ ...api.groupTotals(g) }, { needs: 12, working: 5, scheduled: 3, live: 26, ideas: 0 });
   assert.equal(g.needs.length, core.needsYou(videos).length, 'Needs you = needsYou()');
   assert.equal(g.working.length, counts.writing + counts.editing);
   assert.equal(g.scheduled.length, counts.scheduled);
@@ -110,7 +110,10 @@ test('groupVideos with a stage filter: the list holds exactly counts()[stage] vi
     const total = Object.values(api.groupTotals(api.groupVideos(videos, { stage }))).reduce((a, b) => a + b, 0);
     assert.equal(total, counts[stage], stage);
   }
-  assert.equal(Object.values(api.groupTotals(api.groupVideos(videos, { stage: 'idea' }))).reduce((a, b) => a + b, 0), 0, 'ideas are listed in Ideas, not in the groups');
+  const ideas = api.groupVideos(videos, { stage: 'idea' });
+  assert.equal(ideas.ideas.length, counts.idea, 'the strip links its Idea frame here: the ideas are listed');
+  assert.equal(Object.values(api.groupTotals(ideas)).reduce((a, b) => a + b, 0), counts.idea);
+  assert.equal(api.groupVideos(videos).ideas.length, 0, 'without that stage the ideas stay on the Ideas page');
 });
 
 test('groupVideos with a search: title match, any case; the count comes from the same list', () => {
@@ -381,7 +384,10 @@ test('list view: a stage filter, an idea stage and an empty search each say what
   assert.match(S(listView.filterChipHtml({ stage: 'review', n: 3 })), /Showing Review · 3/);
   assert.match(S(listView.filterChipHtml({ stage: 'review', n: 3 })), /href="#\/videos"/);
   assert.equal(S(listView.filterChipHtml({ stage: null, n: 0 })), '');
-  assert.match(S(listView.renderList({ ...base, stage: 'idea' }).html), /20 ideas wait in Ideas, not here\./);
+  const ideaList = listView.renderList({ ...base, stage: 'idea' });
+  assert.match(S(ideaList.html), /<h2 class="vgroup-h mono"><span>Ideas<\/span><span>20<\/span><\/h2>/, 'the group says Ideas and how many');
+  assert.equal((S(ideaList.html).match(/class="vrow"/g) ?? []).length, 20);
+  assert.equal(ideaList.total, 20);
   const none = listView.renderList({ ...base, query: 'zzz' });
   assert.match(S(none.html), /No video matches &quot;zzz&quot;\./);
   assert.equal(none.total, 0);
@@ -599,7 +605,7 @@ test('route: the list and the first video draw on a wide screen, with the number
   const p = openPage();
   await ready(p);
   assert.equal(rowsIn(p.list()), 12 + 5 + 3 + 6);
-  assert.equal(p.spots['.page-head .strip'].textContent, 'Videos · 46 videos', 'the strip counts what the list shows: the 20 ideas are in Ideas');
+  assert.equal(p.spots['.page-head .strip'].textContent, 'Videos · 46 videos, 20 more are ideas', 'the list shows 46; the 20 ideas are said, as Today counts them');
   assert.equal(selectedId(p.list()), api.visibleIds(api.shelfPlan(api.groupVideos(fixtureVideos()), {}))[0], 'the first row is selected');
   assert.match(p.detail(), /<h2 class="vd-title"/);
   assert.equal(p.spots['.vids'].classList.contains('show-detail'), false, 'no id in the address: the phone shows the list');
@@ -721,6 +727,7 @@ test('shownCount: the strip number is the videos the list can show (the ideas ar
   const videos = fixtureVideos();
   const snap = core.snapshot({ videos, overview: { alerts: [] } });
   assert.equal(api.shownCount(snap), 46);
+  assert.equal(api.shownCount(snap), snap.listed, 'the core says how many are listed');
   assert.equal(api.shownCount(snap), Object.values(api.groupTotals(api.groupVideos(videos))).reduce((a, b) => a + b, 0));
 });
 
@@ -879,6 +886,72 @@ test('route: the keyboard stays in the status box when a job changes the video u
   assert.ok(p.slots[3].contains(fdoc.activeElement), 'focus is still inside the status box, not on the page body');
   assert.equal(fdoc.activeElement.className, 'status-line');
   p.close();
+});
+
+// ---------- the numbers of his real data: 69 videos, 9 ideas, 18 live (4 of them need a tap), 46 need you ----------
+function hisVideos() {
+  seq = 0;
+  const items = [];
+  const posts = [];
+  const add = (n, state, on = () => {}) => { for (let i = 0; i < n; i += 1) { const c = item(state); items.push(c); on(c, i); } };
+  add(9, 'idea'); add(30, 'scripted'); add(8, 'review_required'); add(4, 'approved');
+  add(18, 'published', (c, i) => {
+    posts.push({ id: 'p' + posts.length, content_id: c.id, platform: 'youtube', state: 'published', version_id: c.current_version_id, published_at: daysAgo(3 + i), updated_at: daysAgo(3 + i) });
+    if (i < 4) posts.push({ id: 'p' + posts.length, content_id: c.id, platform: i < 2 ? 'instagram' : 'facebook', state: 'failed', last_error: 'upload went wrong', version_id: c.current_version_id, updated_at: daysAgo(1) });
+  });
+  return core.buildVideos({ items, posts, jobs: [] });
+}
+
+test('his data: the core says 69 videos, 60 listed, 9 ideas, 18 live of which 14 on the shelf and 4 also need a tap, 46 need you', () => {
+  const snap = core.snapshot({ videos: hisVideos(), overview: { alerts: [] } });
+  assert.deepEqual({ total: snap.total, ideas: snap.ideas, listed: snap.listed, live: snap.live, liveShelf: snap.liveShelf, liveNeedsYou: snap.liveNeedsYou, needsYou: snap.needsYou },
+    { total: 69, ideas: 9, listed: 60, live: 18, liveShelf: 14, liveNeedsYou: 4, needsYou: 46 });
+});
+
+test('groupVideos is the core partition: needs 46, working 0, scheduled 0, live 14, and ideas only when the stage is Idea', () => {
+  const videos = hisVideos();
+  const parts = core.partition(videos);
+  const g = api.groupVideos(videos);
+  assert.deepEqual({ ...api.groupTotals(g) }, { needs: 46, working: 0, scheduled: 0, live: 14, ideas: 0 });
+  assert.deepEqual([g.needs, g.live].map((x) => x.length), [parts.needs.length, parts.live.length]);
+  assert.equal(api.shownCount(core.snapshot({ videos, overview: null })), 60);
+  const ideas = api.groupVideos(videos, { stage: 'idea' });
+  assert.deepEqual({ ...api.groupTotals(ideas) }, { needs: 0, working: 0, scheduled: 0, live: 0, ideas: 9 });
+  const updated = ideas.ideas.map((v) => Date.parse(v.updatedAt));
+  assert.deepEqual(updated, [...updated].sort((a, b) => b - a), 'ideas: newest first');
+  assert.equal(api.groupVideos(videos, { stage: 'live' }).needs.length, 4, 'the Live filter shows the 4 live videos that need a tap under Needs you');
+});
+
+test('stripText: the videos listed, and the ideas said in words, so the page and Today read as the same number', () => {
+  const snap = (listed, ideas) => ({ listed, ideas });
+  assert.equal(api.stripText(snap(60, 9)), 'Videos · 60 videos, 9 more are ideas');
+  assert.equal(api.stripText(snap(60, 1)), 'Videos · 60 videos, 1 more is an idea');
+  assert.equal(api.stripText(snap(1, 0)), 'Videos · 1 video');
+  assert.equal(api.stripText(snap(0, 3)), 'Videos · 0 videos, 3 more are ideas');
+});
+
+test('liveHeader: the Live group says the strip number (18) only when nothing narrows the list; a search or another stage says the rows it holds', () => {
+  const snap = { live: 18, liveNeedsYou: 4 };
+  assert.deepEqual({ ...api.liveHeader({ snapshot: snap, query: '', stage: null }) }, { count: 18, needsYou: 4 });
+  assert.deepEqual({ ...api.liveHeader({ snapshot: snap, query: '  ', stage: 'live' }) }, { count: 18, needsYou: 4 });
+  assert.equal(api.liveHeader({ snapshot: snap, query: 'video', stage: null }), null);
+  assert.equal(api.liveHeader({ snapshot: snap, query: '', stage: 'review' }), null);
+  assert.deepEqual({ ...api.liveHeader({ snapshot: { live: 5, liveNeedsYou: 0 }, query: '', stage: null }) }, { count: 5, needsYou: 0 });
+});
+
+test('list view on his data: Live says 18 with 14 on the shelf and tells where the other 4 are; the ideas list when asked', () => {
+  const videos = hisVideos();
+  const base = { videos, selectedId: null, query: '', stage: null, phone: false, showAllLive: false, showAllRecord: false, now: NOW, tz: TZ };
+  const text = S(listView.renderList({ ...base, live: { count: 18, needsYou: 4 } }).html);
+  assert.match(text, /<h2 class="vgroup-h mono"><span>Live, newest first<\/span><span>18<\/span><\/h2>/);
+  assert.match(text, /4 more live videos need you and are listed above\./);
+  assert.match(text, /Show all 14/, 'the shelf holds the 14');
+  assert.match(S(listView.renderList({ ...base, live: { count: 15, needsYou: 1 } }).html), /1 more live video needs you and is listed above\./);
+  assert.doesNotMatch(S(listView.renderList({ ...base, live: { count: 14, needsYou: 0 } }).html), /need you and (are|is) listed above/);
+  assert.match(S(listView.renderList(base).html), /<h2 class="vgroup-h mono"><span>Live, newest first<\/span><span>14<\/span><\/h2>/, 'with no header given, the group says its rows');
+  const ideas = listView.renderList({ ...base, stage: 'idea' });
+  assert.equal(ideas.total, 9);
+  assert.match(S(ideas.html), /<h2 class="vgroup-h mono"><span>Ideas<\/span><span>9<\/span><\/h2>/);
 });
 
 // ---------- hygiene of the package ----------

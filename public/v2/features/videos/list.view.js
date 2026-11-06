@@ -7,7 +7,6 @@ import { poster } from '../../ui/poster.js';
 import { tag } from '../../ui/tag.js';
 import { empty } from '../../ui/state.js';
 import { segmented } from '../../ui/segmented.js';
-import { counts } from '../../shared/status-model.js';
 import { groupVideos, groupTotals, shelfPlan, visibleIds, rowMeta, frameLabel } from './videos.api.js';
 
 const T = STRINGS.videos;
@@ -38,10 +37,12 @@ function moreRow(group) {
   return html`<p class="more-row"><span>${text}</span>${button({ variant: 'quiet', size: 'sm', label, action: live ? 'all-live' : 'all-record' })}</p>`;
 }
 
-function groupHtml(group, selectedId, opts) {
+function groupHtml(group, selectedId, opts, live) {
   const name = T.groups[group.key];
   const dot = group.key === 'needs' ? html`<span class="dotk" aria-hidden="true"></span>` : '';
-  return html`<section class="vgroup" aria-label="${name}"><h2 class="vgroup-h mono"><span>${dot}${name}</span><span>${group.total}</span></h2><div class="vlist">${group.rows.map((v) => rowHtml(v, selectedId, opts))}${moreRow(group)}</div></section>`;
+  const strip = group.key === 'live' ? live : null; // the strip's number, and where the live videos that need a tap are listed
+  const hint = strip?.needsYou > 0 ? html`<p class="vnote">${plural(strip.needsYou, T.more.liveNeedYou)}</p>` : '';
+  return html`<section class="vgroup" aria-label="${name}"><h2 class="vgroup-h mono"><span>${dot}${name}</span><span>${strip ? strip.count : group.total}</span></h2>${hint}<div class="vlist">${group.rows.map((v) => rowHtml(v, selectedId, opts))}${moreRow(group)}</div></section>`;
 }
 
 const sum = (totals) => Object.values(totals).reduce((a, b) => a + b, 0);
@@ -51,18 +52,15 @@ const done = (markup, total = 0, ids = []) => ({ html: markup, total, ids });
  * The body of the list. Returns { html, total, ids }: `total` is the number of videos the groups hold (what a search announces) and
  * `ids` the rows on screen in order (what J and K walk). Ideas are in none of the groups: they are in Ideas.
  */
-export function renderList({ videos, selectedId = null, query = '', stage = null, phone = false, showAllLive = false, showAllRecord = false, now = Date.now(), tz } = {}) {
+export function renderList({ videos, selectedId = null, query = '', stage = null, phone = false, showAllLive = false, showAllRecord = false, live = null, now = Date.now(), tz } = {}) {
   const searching = String(query).trim() !== '';
   const groups = groupVideos(videos, { query, stage });
   const total = sum(groupTotals(groups));
-  if (stage === 'idea') {
-    return done(empty({ title: plural(counts(videos).idea, T.filter.ideas), body: '', action: { label: T.filter.openIdeas, href: '#/ideas', size: 'sm' } }));
-  }
   if (total === 0 && !searching && !stage) return done(empty({ title: T.empty.title, body: T.empty.body, action: { label: T.empty.action, href: '#/ideas', variant: 'primary' } }));
   if (total === 0) {
     const title = searching ? fmt(T.noMatch, { q: String(query).trim() }) : fmt(T.filter.none, { stage: frameLabel(stage) });
     return done(empty({ title, body: '', action: searching ? { label: T.clearSearch, action: 'clear-search', size: 'sm' } : { label: T.filter.showAll, href: '#/videos', size: 'sm' } }));
   }
   const plan = shelfPlan(groups, { phone, showAllLive, showAllRecord, filtered: searching || Boolean(stage) });
-  return done(html`${plan.map((g) => groupHtml(g, selectedId, { now, tz }))}`, total, visibleIds(plan));
+  return done(html`${plan.map((g) => groupHtml(g, selectedId, { now, tz }, live))}`, total, visibleIds(plan));
 }
