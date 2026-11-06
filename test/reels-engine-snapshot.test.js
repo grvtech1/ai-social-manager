@@ -370,6 +370,7 @@ test('a writer that never stops: 1 read + 3 retries, 250 ms apart, then a RETRYA
     assert.equal(err.name, 'AppError');
     assert.equal(err.code, 'engine_snapshot_busy');
     assert.equal(err.retryable, true);
+    assert.ok(err.details.retryAfterSec >= 120, 'the queue waits at least 2 minutes before it tries again (L5: never a tight loop)');
     assert.match(err.message, /scenes\/a\.js/);
     assert.match(err.message, /still being changed|still changing/i);
     assert.ok(!err.message.includes(r.dir));

@@ -14,9 +14,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
+import { enqueue } from '../src/jobs/queue.js';
 import { AppError } from '../src/core/errors.js';
 import { isReelId } from '../src/reels/engine-disk.js';
-import { ENGINE_TIMEOUTS, SNAPSHOT_FOLDER, engineReelsJob, stableReelId } from '../src/jobs/engine-reels.js';
+import { ENGINE_TIMEOUTS, LOCK_GRACE_MS, SNAPSHOT_FOLDER, engineReelsJob, stableReelId } from '../src/jobs/engine-reels.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { maxRunFor } from '../src/jobs/worker.js';
 import { LAPTOP_ONLY_JOBS, phoneBlocked } from '../src/web/phone.js';
@@ -98,11 +99,17 @@ const rejects = async (promise, code) => {
 
 test('reel id: folder name + 6 hex of the real project path and the spec name; stable; a valid engine reel id', () => {
   const id = stableReelId('C:\\w\\reels\\Bijli', 'reel.spec.json');
-  assert.match(id, /^Bijli-[0-9a-f]{6}$/);
+  assert.match(id, /^bijli-[0-9a-f]{6}$/, 'the folder part is lower case (L6)');
   assert.equal(stableReelId('C:\\w\\reels\\Bijli', 'reel.spec.json'), id);
   assert.notEqual(stableReelId('C:\\w\\reels\\Bijli', 'reel.ch1.spec.json'), id, 'another spec in the same folder has its own cache');
   assert.notEqual(stableReelId('D:\\other\\Bijli', 'reel.spec.json'), id, 'same folder name, another place');
   assert.equal(isReelId(id), true);
+});
+
+test('reel id: renaming the folder only in letter case (bijli -> Bijli) gives the same id on Windows, so the window cache still hits (L6)', { skip: process.platform !== 'win32' && 'Windows folder names ignore case' }, () => {
+  assert.equal(stableReelId('C:\\w\\reels\\bijli', 'reel.spec.json'), stableReelId('C:\\w\\reels\\Bijli', 'reel.spec.json'));
+  assert.equal(stableReelId('C:\\w\\reels\\BIJLI', 'Reel.Spec.json'), stableReelId('c:\\w\\reels\\bijli', 'reel.spec.json'));
+  assert.notEqual(stableReelId('C:\\w\\reels\\bijli', 'reel.spec.json'), stableReelId('C:\\w\\reels\\bijli2', 'reel.spec.json'));
 });
 
 test('reel id: hostile or odd folder names still give a valid, safe id', () => {
@@ -203,7 +210,7 @@ test('preview: sanitized spec in a snapshot, a dry run first, then the render; t
   const [dry, render] = w.runs;
   assert.deepEqual({ ...dry.options }, { dryRun: true, preview: true });
   assert.equal(dry.timeoutMs, ENGINE_TIMEOUTS.dryRun);
-  assert.equal(render.timeoutMs, ENGINE_TIMEOUTS.preview);
+  assert.equal(render.timeoutMs, ENGINE_TIMEOUTS.preview + 5 * 60_000 + LOCK_GRACE_MS, 'the render budget + the 5 minute lock wait + a minute to answer "busy" (L4)');
   const previewFile = path.join(w.scratch, w.reelId, 'make', 'preview.mp4');
   assert.deepEqual({ ...render.options }, { out: previewFile, preview: true, prune: true, gate: 'warn', lockWaitMin: 5 });
   assert.equal(render.reelId, w.reelId);
@@ -216,7 +223,7 @@ test('preview: sanitized spec in a snapshot, a dry run first, then the render; t
   assert.ok(path.dirname(render.specFile).startsWith(path.join(w.scratch, SNAPSHOT_FOLDER)), 'the engine reads the snapshot, never the reel folder');
   assert.notEqual(path.dirname(render.specFile), w.realProject);
 
-  assert.deepEqual({ ...out }, { mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11' });
+  assert.deepEqual({ ...out }, { mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', bytes: 2048, sha256: 'a'.repeat(64), windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11' });
   assert.ok(Object.isFrozen(out));
   assert.equal(fs.statSync(previewFile).size, 2048);
   assert.deepEqual(w.leftovers(), [], 'the snapshot folder is gone');
@@ -275,7 +282,7 @@ test('full: goes through the existing filing path with the sanitized snapshot, t
   assert.equal(render.options.gate, 'on', 'a full render always runs the gate');
   assert.equal(render.options.preview, false);
   assert.equal(render.options.out, path.join(path.dirname(render.specFile), 'out', 'render.mp4'));
-  assert.equal(render.timeoutMs, ENGINE_TIMEOUTS.full);
+  assert.equal(render.timeoutMs, ENGINE_TIMEOUTS.full + 5 * 60_000 + LOCK_GRACE_MS);
   assert.deepEqual({ ...out }, { mode: 'full', contentId: 'cnt_1', versionId: 'ver_1', renderId: 'rnd_1', reelId: w.reelId, windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11' });
   assert.deepEqual(w.leftovers(), []);
 });
@@ -285,6 +292,12 @@ test('full: no content id and no profile in the payload are passed as nothing (t
   await w.full({ contentId: undefined });
   assert.equal(w.imports[0].opts.contentId, undefined);
   assert.equal(w.imports[0].opts.disclosureProfile, null);
+});
+
+test('full: the job\'s own id goes to the importer, so its own duplicate check (reels.render on the same folder) can exclude this job (M1)', async (t) => {
+  const w = world(t);
+  await w.full({}, { jobId: 'job_abc123456789' });
+  assert.equal(w.imports[0].opts.jobId, 'job_abc123456789');
 });
 
 test('full: the same reel id on every run, wherever the snapshot is made (the window cache can hit)', async (t) => {
@@ -418,6 +431,164 @@ test('cancel between steps: an abort after the dry run stops before the render',
   await assert.rejects(w.job({}, { signal: ctrl.signal }), /stop now/);
   assert.equal(w.runs.filter((r) => !r.options.dryRun).length, 0);
   assert.deepEqual(w.leftovers(), []);
+});
+
+// ---- one job per reel (M1) ----
+
+const stored = (w) => ({ projectDir: w.realProject, specFile: path.join(w.realProject, 'reel.spec.json'), mode: 'preview' }); // what the route stores
+const makeJob = (db, w, patch = {}, secondsLater = 0) => {
+  const job = enqueue(db, { type: 'engine.reels', payload: { ...stored(w), ...patch }, maxAttempts: 6 });
+  db.run('UPDATE jobs SET created_at = ? WHERE id = ?', new Date(Date.now() + secondsLater * 1000).toISOString(), job.id);
+  return job;
+};
+
+test('duplicate guard: a job ends with a plain, not retried error when a job for the same reel is running, or is waiting and older (M1)', async (t) => {
+  const w = world(t);
+  const db = freshDb();
+  const older = makeJob(db, w, {}, -10);
+  const mine = makeJob(db, w, {}, 0);
+  const err = await rejects(w.job({}, { db, jobId: mine.id }), 'engine_job_exists');
+  assert.equal(err.retryable, false);
+  assert.match(err.message, /already has another job/i);
+  assert.equal(w.runs.length, 0);
+  assert.deepEqual(fs.readdirSync(w.scratch), [], 'nothing was created');
+  assert.ok((await w.job({}, { db, jobId: older.id })).previewFile, 'the older job is not stopped by a newer one that only waits');
+
+  db.run("UPDATE jobs SET status = 'running', created_at = ? WHERE id = ?", new Date(Date.now() + 20_000).toISOString(), mine.id);
+  await rejects(w.job({}, { db, jobId: older.id }), 'engine_job_exists'); // a running one blocks whatever its age
+  db.run("UPDATE jobs SET status = 'paused' WHERE id = ?", mine.id);
+  assert.ok((await w.job({}, { db, jobId: older.id })).previewFile, 'a newer paused job does not block the older one');
+  db.run("UPDATE jobs SET created_at = ? WHERE id = ?", new Date(Date.now() - 60_000).toISOString(), mine.id);
+  await rejects(w.job({}, { db, jobId: older.id }), 'engine_job_exists'); // an older paused job does
+
+  for (const status of ['succeeded', 'failed', 'cancelled']) {
+    db.run('UPDATE jobs SET status = ? WHERE id = ?', status, mine.id);
+    assert.ok((await w.job({}, { db, jobId: older.id })).previewFile, `a ${status} job does not block`);
+  }
+  db.run("UPDATE jobs SET status = 'running', payload_json = ? WHERE id = ?", JSON.stringify({ ...stored(w), specFile: path.join(w.realProject, 'other.spec.json') }), mine.id);
+  assert.ok((await w.job({}, { db, jobId: older.id })).previewFile, 'another spec in the same folder does not block');
+  db.run("UPDATE jobs SET payload_json = ?, type = 'reels.render' WHERE id = ?", JSON.stringify(stored(w)), mine.id);
+  assert.ok((await w.job({}, { db, jobId: older.id })).previewFile, 'another job type does not block');
+  db.run("UPDATE jobs SET type = 'engine.reels' WHERE id = ?", mine.id);
+  assert.ok((await w.job({}, { db })).previewFile, 'without a job id there is nothing to compare, so nothing blocks');
+  assert.deepEqual(w.leftovers(), []);
+});
+
+test('wiring: the handler passes the id of its own job, so the guard sees the other job (M1)', async (t) => {
+  const w = world(t);
+  const db = freshDb();
+  const before = process.env.ASM_REELS_PROJECTS_ROOT;
+  process.env.ASM_REELS_PROJECTS_ROOT = w.reelsRoot;
+  t.after(() => {
+    if (before === undefined) delete process.env.ASM_REELS_PROJECTS_ROOT;
+    else process.env.ASM_REELS_PROJECTS_ROOT = before;
+  });
+  // The memory limit is set so high that a handler which does NOT stop at the guard stops at the memory check: no engine is ever started here.
+  settingsFor(db, { engineReels: { enabled: true, minFreeDiskMB: 600, minFreeMemoryMB: 64_000, cacheMaxMB: 400, lockWaitMinutes: 5 } });
+  const handlers = createHandlers({ db, secrets: null, getSettings: () => settingsFor(db) });
+  makeJob(db, w, {}, -10);
+  const mine = makeJob(db, w, {}, 0);
+  const err = await handlers['engine.reels'](stored(w), { job: { id: mine.id }, log() {}, signal: undefined }).then(() => null, (e) => e);
+  assert.equal(err?.code, 'engine_job_exists', String(err?.code));
+});
+
+// ---- housekeeping at the start (M2) and unexpected errors (L2, L3) ----
+
+test('start: snapshot folders an earlier run left behind (the app stopped mid-render) are removed; a young one (an estimate may be running) and other files stay (M2)', async (t) => {
+  const w = world(t);
+  const root = path.join(w.scratch, SNAPSHOT_FOLDER);
+  const make = (name, ageMs) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(path.join(dir, 'out'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'reel.spec.json'), '{}');
+    const at = new Date(Date.now() - ageMs);
+    fs.utimesSync(dir, at, at);
+    return dir;
+  };
+  const oldJob = make('bijli-aaaaaa-lq1-deadbeef', 3 * 3_600_000);
+  const oldEstimate = make('bijli-aaaaaa-est-lq1-cafebabe', 3 * 3_600_000);
+  const young = make('bijli-aaaaaa-est-lq2-feedface', 60_000);
+  fs.writeFileSync(path.join(root, 'notes.txt'), 'not a folder');
+  assert.ok((await w.job()).previewFile);
+  assert.equal(fs.existsSync(oldJob), false, 'the folder of a stopped job is gone');
+  assert.equal(fs.existsSync(oldEstimate), false, 'so is the folder of a stopped estimate');
+  assert.equal(fs.existsSync(young), true);
+  assert.equal(fs.existsSync(path.join(root, 'notes.txt')), true, 'only folders are removed');
+  assert.ok(w.logs.some((l) => /Removed 2 old temporary copies/.test(l.m)), JSON.stringify(w.logs.map((l) => l.m)));
+});
+
+test('unexpected errors are wrapped in plain words at the job boundary: no path of this PC and no raw text of a scene (L2, L3)', async (t) => {
+  const NO_PATH = /eng-job-|[A-Za-z]:[\\/]|Gaurav|\u0007/;
+  const look = (err) => JSON.stringify([err.message, err.hint, err.details]);
+  const w = world(t); // a raw file system error: a file where the folder of the preview must be
+  fs.mkdirSync(path.join(w.scratch, w.reelId), { recursive: true });
+  fs.writeFileSync(path.join(w.scratch, w.reelId, 'make'), 'a file where a folder must be');
+  let err = await rejects(w.job(), 'engine_internal');
+  assert.equal(err.retryable, false);
+  assert.doesNotMatch(look(err), NO_PATH);
+  assert.deepEqual(w.leftovers(), []);
+
+  const w2 = world(t); // the folder for the snapshots cannot be made
+  fs.writeFileSync(path.join(w2.scratch, SNAPSHOT_FOLDER), 'a file');
+  err = await rejects(w2.job(), 'engine_internal');
+  assert.doesNotMatch(look(err), NO_PATH);
+  assert.equal(w2.runs.length, 0);
+
+  const w3 = world(t); // text thrown from a scene or a tool: cut, cleaned, no path
+  w3.behave.render = async () => { throw new Error(`scene broke at C:\\Users\\Gaurav\\reels\\a.js:3 \u0007 ${'y'.repeat(900)}`); };
+  err = await rejects(w3.job(), 'engine_internal');
+  assert.doesNotMatch(look(err), NO_PATH);
+  assert.ok(err.message.length <= 400, `${err.message.length}`);
+  assert.deepEqual(w3.leftovers(), []);
+
+  const w4 = world(t); // an AppError keeps its own words
+  w4.behave.render = async () => { throw new AppError('engine_gate_failed', 'A video check failed (FLASH).'); };
+  assert.equal((await rejects(w4.job(), 'engine_gate_failed')).message, 'A video check failed (FLASH).');
+});
+
+test('config: a value that fell back to its default is said in the job log, with every absolute path removed', async (t) => {
+  const w = world(t);
+  await rejects(w.job({}, { _tools: { reelEngineScratchDir: 'Z:\\unplugged\\reel-scratch' }, _freeCommitMb: async () => 100 }), 'engine_low_memory');
+  const said = w.logs.filter((l) => /was not found/.test(l.m));
+  assert.equal(said.length, 1, JSON.stringify(w.logs.map((l) => l.m)));
+  assert.equal(said[0].l, 'warn');
+  assert.doesNotMatch(said[0].m, /unplugged|reel-scratch|[A-Za-z]:[\\/]/);
+  assert.match(said[0].m, /plugged in/);
+});
+
+// ---- time, disk and the preview file ----
+
+test('lock wait: the engine time limit covers the wait for the render lock and stays inside the worker limit, so a busy engine ends as engine_busy (retried), never as engine_timeout (L4)', async (t) => {
+  const worker = maxRunFor('engine.reels');
+  for (const mode of ['preview', 'full']) {
+    for (const lockWaitMinutes of [0, 5, 40]) {
+      const w = world(t);
+      const settings = { engineReels: { enabled: true, minFreeDiskMB: 600, minFreeMemoryMB: 3000, cacheMaxMB: 400, lockWaitMinutes } };
+      await (mode === 'full' ? w.full({}, { settings }) : w.job({}, { settings }));
+      const render = w.runs.find((r) => !r.options.dryRun);
+      const waitMs = render.options.lockWaitMin * 60_000;
+      const label = `${mode}, wait ${lockWaitMinutes}`;
+      assert.ok(render.timeoutMs >= ENGINE_TIMEOUTS[mode] + waitMs + LOCK_GRACE_MS, `${label}: the render keeps its whole budget after the wait (${render.timeoutMs})`);
+      assert.ok(render.timeoutMs <= worker - 3 * 60_000, `${label}: ends before the worker's own limit (${render.timeoutMs})`);
+      if (mode === 'preview' || lockWaitMinutes <= 5) {
+        assert.equal(render.options.lockWaitMin, lockWaitMinutes, `${label}: not shortened when it fits`);
+      } else {
+        assert.ok(render.options.lockWaitMin < lockWaitMinutes, `${label}: shortened to fit`);
+        assert.ok(w.logs.some((l) => /wait for the render lock was shortened/i.test(l.m)), `${label}: and said so`);
+      }
+    }
+  }
+});
+
+test('disk: the size of the snapshot is part of the budget (a 50 MB reel tips a drive that is just big enough without it)', async (t) => {
+  const w = world(t, { files: { ...FILES, 'voice/vo.wav': 'x'.repeat(50 * 1024 * 1024) } });
+  const dirs = { mediaDir: path.join(w.scratch, 'm'), systemDir: w.scratch };
+  w.behave.dry = async () => ({ result: { ...GOOD, windows: { total: 10, cached: 10, rendered: 0 } } });
+  // all windows cached: the video (97) + the margin (50) + the snapshot (50) + the filed video (97) + the 600 floor = 894+; without the snapshot 844
+  const err = await rejects(w.full({}, { _dirs: dirs, _freeMB: () => 880 }), 'engine_low_disk');
+  assert.match(err.message, /880 MB free, needs 89\d MB/);
+  assert.equal(w.runs.filter((r) => !r.options.dryRun).length, 0, 'no render was started');
+  assert.equal((await w.full({}, { _dirs: dirs, _freeMB: () => 900 })).mode, 'full', 'with room for the snapshot it fits');
 });
 
 // ---- the tagged edits ----

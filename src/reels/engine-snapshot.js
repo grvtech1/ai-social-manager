@@ -186,7 +186,8 @@ function remove(dir) {
 const READ_RETRIES = 3;
 const RETRY_WAIT_MS = 250;
 const sleepSync = (ms) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
-const busy = (from) => new AppError('engine_snapshot_busy', `${from} was still being changed while it was being copied.`, { status: 409, retryable: true, hint: 'Wait until the file is saved, then try again.' });
+const BUSY_RETRY_SEC = 120; // the queue waits at least this long before the job tries again (never a tight loop)
+const busy = (from) => new AppError('engine_snapshot_busy', `${from} was still being changed while it was being copied.`, { status: 409, retryable: true, hint: 'Wait until the file is saved, then try again.', details: { retryAfterSec: BUSY_RETRY_SEC } });
 const changed = (from) => unsafe(`${from} changed while it was being copied`);
 
 /**
