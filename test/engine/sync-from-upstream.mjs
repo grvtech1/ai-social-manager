@@ -83,10 +83,14 @@ export function sync(upstream) {
   const engineLines =engineFiles.map((rel) => `${sha256(fs.readFileSync(path.join(ENGINE, rel)))}  ${rel}`);
   const threeLines = threeFiles.map((rel) => `${sha256(fs.readFileSync(path.join(THREE, rel)))}  ${rel}`);
   const testLines = tests.map((t) => `${t.adapted}  ${t.upstream}  ${t.rel}`);
-  const md = vendorMd({ upstream, engineFiles, threeFiles, tests, engineLines, threeLines, testLines });
+  const bytesOf = (dir, rels) => rels.reduce((n, rel) => n + fs.statSync(path.join(dir, rel)).size, 0);
+  const sizes = { three: bytesOf(THREE, threeFiles), engine: bytesOf(ENGINE, engineFiles), tests: bytesOf(TESTS, tests.map((t) => t.rel)) };
+  const md = vendorMd({ upstream, engineFiles, threeFiles, tests, engineLines, threeLines, testLines, sizes });
   fs.writeFileSync(path.join(ENGINE, 'VENDOR.md'), md);
   return { engine: engineFiles.length, three: threeFiles.length, tests: tests.length };
 }
+
+const megabytes = (n) => `${(n / 1e6).toFixed(1)} MB (${n.toLocaleString('en-US')} bytes)`;
 
 function vendorMd(v) {
   const changed = v.tests.filter((t) => t.adapted !== t.upstream).length;
@@ -100,6 +104,7 @@ This folder is a byte-exact copy of the outside reel engine runner. **Never edit
 with \`node test/engine/sync-from-upstream.mjs\`. \`test/engine-vendor-drift.test.js\` hashes every file against the manifest below, and against the outside folder when it exists.
 
 ## What is here
+- Size added to the repository by this copy (measured when it was made): \`vendor/three-r186/\` ${megabytes(v.sizes.three)}, the engine code ${megabytes(v.sizes.engine)}, \`test/engine/\` ${megabytes(v.sizes.tests)}.
 - ${v.engineFiles.length} engine files (\`lib/\`, \`page/\`, the tools, \`templates/\`, \`tools/\`, README, CHANGELOG-v1.2-p0, AUTHORING, BAR). Their sha256 list is the \`engine\` block.
 - \`vendor/three-r186/\` (${v.threeFiles.length} files): three.js r186 (MIT, \`three/LICENSE\`), two Poly Haven HDRIs (CC0, see \`SOURCE.txt\`) and the helvetiker font (\`fonts/LICENSE\`). Copied from the sibling folder \`_kit3d/vendor-r186\`. The \`three\` block lists it.
   The engine finds it through the setting \`vendor\` / env \`REEL_VENDOR\` (the default in \`lib/paths.mjs\` points at the outside folder), so the app sets it to this folder.

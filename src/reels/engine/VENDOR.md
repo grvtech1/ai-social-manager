@@ -8,6 +8,7 @@ This folder is a byte-exact copy of the outside reel engine runner. **Never edit
 with `node test/engine/sync-from-upstream.mjs`. `test/engine-vendor-drift.test.js` hashes every file against the manifest below, and against the outside folder when it exists.
 
 ## What is here
+- Size added to the repository by this copy (measured 6 Nov 2026): `vendor/three-r186/` 6.5 MB (6,528,620 bytes), the engine code 0.5 MB (462,102 bytes), `test/engine/` 0.3 MB (318,660 bytes). In all about 7.3 MB.
 - 66 engine files (`lib/`, `page/`, the tools, `templates/`, `tools/`, README, CHANGELOG-v1.2-p0, AUTHORING, BAR). Their sha256 list is the `engine` block.
 - `vendor/three-r186/` (141 files): three.js r186 (MIT, `three/LICENSE`), two Poly Haven HDRIs (CC0, see `SOURCE.txt`) and the helvetiker font (`fonts/LICENSE`). Copied from the sibling folder `_kit3d/vendor-r186`. The `three` block lists it.
   The engine finds it through the setting `vendor` / env `REEL_VENDOR` (the default in `lib/paths.mjs` points at the outside folder), so the app sets it to this folder.
