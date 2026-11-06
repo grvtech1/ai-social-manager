@@ -159,3 +159,19 @@ test('L5: display titles get a leading of at least 1.2 (Devanagari matras), set 
   assert.ok(hero.length >= 1);
   for (const r of hero) assert.ok(declarations(r.body).filter((d) => d.prop === 'line-height').every((d) => d.value === 'var(--pp-leading-display)'), `${r.at} ${r.sel}`);
 });
+
+// WCAG 1.4.1: between 48rem and 63.99rem the system pill text is hidden, so the dot is the only status. Its shape must differ
+// without colour at every width (running round, paused square, stopped diamond), not only in forced-colors mode.
+test('A11Y: the system dot shows paused (square) and stopped (diamond) as shapes outside the forced-colors block', () => {
+  const rules = parseRules(read('public/v2/css/looks/reelpop.css'));
+  const base = (state) => rules.find((r) => r.at === '' && selectors(r.sel).includes(`:root[data-look="reelpop"] .sys[data-state="${state}"] .dot`));
+  const has = (r, prop, re) => declarations(r.body).some((d) => d.prop === prop && re.test(d.value));
+  const paused = base('paused');
+  const stopped = base('stopped');
+  assert.ok(paused && has(paused, 'border-radius', /^0$/), 'paused: square, outside any media query');
+  assert.ok(stopped && has(stopped, 'clip-path', /^polygon\(/), 'stopped: diamond, outside any media query');
+  assert.ok(has(stopped, 'border-radius', /^0$/));
+  const dot = rules.find((r) => r.at === '' && selectors(r.sel).includes(':root[data-look="reelpop"] .sys .dot'));
+  assert.ok(dot && has(dot, 'border-radius', /^50%$/), 'running stays round');
+  assert.ok(rules.some((r) => r.at === '@media (forced-colors: active)' && r.sel.includes('.sys .dot')), 'the forced-colors cues stay');
+});
