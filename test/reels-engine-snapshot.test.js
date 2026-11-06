@@ -277,7 +277,8 @@ function fakeLstat(real, target, field) {
     if (path.resolve(p) !== target) return st;
     n += 1;
     if (n < 2) return st;
-    const changed = { ino: st.ino + n, size: st.size + n, mtimeMs: st.mtimeMs + n, nlink: 2 }[field];
+    // A Windows inode can be above 2^53, where "+ n" can change nothing (it made this test flaky): ino and dev become 1 or 2 instead.
+    const changed = { ino: st.ino === 1 ? 2 : 1, dev: st.dev === 1 ? 2 : 1, size: st.size + n, mtimeMs: st.mtimeMs + n, nlink: 2 }[field];
     return { isSymbolicLink: () => false, isFile: () => true, isDirectory: () => false, size: st.size, ino: st.ino, dev: st.dev, nlink: st.nlink, mtimeMs: st.mtimeMs, [field]: changed };
   };
 }
@@ -393,7 +394,7 @@ test('a swap noticed at the last look, after a retry, is still refused', (t) => 
     const st = real(p);
     if (path.resolve(p) !== target) return st;
     looks += 1;
-    return looks >= 3 ? { isSymbolicLink: () => false, isFile: () => true, isDirectory: () => false, size: st.size, ino: st.ino + 8, dev: st.dev, nlink: 1, mtimeMs: st.mtimeMs } : st; // + 8: a Windows inode is above 2^53, where + 1 changes nothing
+    return looks >= 3 ? { isSymbolicLink: () => false, isFile: () => true, isDirectory: () => false, size: st.size, ino: st.ino === 1 ? 2 : 1, dev: st.dev, nlink: 1, mtimeMs: st.mtimeMs } : st; // not "+ 1": a Windows inode can be above 2^53
   };
   assert.throws(() => run(r, { _afterRead, _lstat, _sleep: () => {} }), refusal('engine_snapshot_unsafe', /changed/i));
   assert.equal(fs.existsSync(r.dest), false);
