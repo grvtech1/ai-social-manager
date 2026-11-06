@@ -1,0 +1,151 @@
+{
+  "$comment": "Recipe contract v1 between the reel planner (src/content/reel-plan.js) and the engine recipe library (R3 g1). A beat names a recipe as id@version; the planner validates its params against this file; R3 builds each recipe so that it accepts exactly these params. Rules: (1) a published version is never edited, a new look or new params = a new version; (2) every recipe is pure in t; (3) the beat's `events` list (absolute seconds) is given by the plan and the recipe must show one visible change at each event; (4) a chip with `at` stays hidden until `at`; (5) an unknown param is an error. Param schema subset: type (string|number|integer|boolean|array|object), required, properties, additionalProperties (default false), enum, pattern, minLength, maxLength, minimum, maximum, minItems, maxItems, items.",
+  "contract": 1,
+  "engine": "1.2",
+  "bar": {
+    "$comment": "Numbers from runner/BAR.md and AUTHORING.md, the single source for reel-plan-rules.js.",
+    "minChangesPerMin": 40,
+    "minChangeGapSec": 0.4,
+    "rollingWindowSec": 16,
+    "maxSpanWithoutChangeSec": 3.2,
+    "eventStepSec": 1.2,
+    "lightShareMin": 0.55,
+    "lightShareMax": 0.75,
+    "darkTargetShare": 0.33,
+    "darkCeilingShare": 0.42,
+    "headlineWordsMin": 2,
+    "headlineWordsMax": 7,
+    "beatSecMin": 2.0,
+    "beatSecMax": 3.5,
+    "minThemeDwellSec": 4.0,
+    "flipWindowSec": 12,
+    "maxFlipsInWindow": 3,
+    "crossfadeSec": 0.2,
+    "sourcedNumberMinDigits": 2,
+    "maxChipsPerBeat": 2,
+    "maxTrackerSlots": 5
+  },
+  "reelTypes": {
+    "stat": { "recipes": ["bigNumber", "compare", "barRace", "scaleBalance", "quoteCard", "hero3d", "keywordCTA"] },
+    "news": { "recipes": ["quoteCard", "bigNumber", "compare", "checklist", "hero3d", "keywordCTA"] },
+    "launch": { "recipes": ["browserCursor", "terminal", "bigNumber", "checklist", "hero3d", "keywordCTA"] },
+    "hack": { "recipes": ["terminal", "checklist", "browserCursor", "bigNumber", "quoteCard", "hero3d", "keywordCTA"] }
+  },
+  "recipes": {
+    "bigNumber": {
+      "description": "One big sourced number that arrives on its spoken word. Never shows an unsourced in-between number (RAMP).",
+      "themes": ["paper", "dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["value", "unit", "sourceId"],
+        "properties": {
+          "value": { "type": "string", "pattern": "^\\d[\\d,]*(\\.\\d+)?$", "maxLength": 12 },
+          "unit": { "type": "string", "maxLength": 12 },
+          "label": { "type": "string", "maxLength": 40 },
+          "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" }
+        } } } }
+    },
+    "compare": {
+      "description": "Two sourced numbers side by side; the right one lands on its spoken word.",
+      "themes": ["paper", "dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["left", "right"],
+        "properties": {
+          "left": { "type": "object", "required": ["value", "unit", "sourceId"], "properties": {
+            "value": { "type": "string", "pattern": "^\\d[\\d,]*(\\.\\d+)?$", "maxLength": 12 },
+            "unit": { "type": "string", "maxLength": 12 },
+            "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" } } },
+          "right": { "type": "object", "required": ["value", "unit", "sourceId"], "properties": {
+            "value": { "type": "string", "pattern": "^\\d[\\d,]*(\\.\\d+)?$", "maxLength": 12 },
+            "unit": { "type": "string", "maxLength": 12 },
+            "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" } } }
+        } } } }
+    },
+    "barRace": {
+      "description": "Bars that grow to sourced values, tied to the voice with followVoice.",
+      "themes": ["paper", "dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["bars"],
+        "properties": {
+          "bars": { "type": "array", "minItems": 2, "maxItems": 6, "items": {
+            "type": "object", "required": ["label", "value", "sourceId"], "properties": {
+              "label": { "type": "string", "maxLength": 24 },
+              "value": { "type": "number", "minimum": 0 },
+              "unit": { "type": "string", "maxLength": 12 },
+              "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" } } } }
+        } } } }
+    },
+    "browserCursor": {
+      "description": "A drawn browser window and a cursor that clicks or types. Drawn UI says DEMO, no logos.",
+      "themes": ["paper", "dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["host", "action"],
+        "properties": {
+          "host": { "type": "string", "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$", "maxLength": 60 },
+          "action": { "type": "string", "enum": ["click", "type", "scroll"] },
+          "target": { "type": "string", "maxLength": 30 }
+        } } } }
+    },
+    "terminal": {
+      "description": "A drawn terminal that types one command.",
+      "themes": ["dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["command"],
+        "properties": {
+          "command": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "caption": { "type": "string", "maxLength": 60 }
+        } } } }
+    },
+    "checklist": {
+      "description": "A short list whose items tick on their spoken words; `active` is the item the voice is on.",
+      "themes": ["paper", "dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["items", "active"],
+        "properties": {
+          "items": { "type": "array", "minItems": 1, "maxItems": 6, "items": { "type": "string", "minLength": 1, "maxLength": 40 } },
+          "active": { "type": "integer", "minimum": 0, "maximum": 5 }
+        } } } }
+    },
+    "quoteCard": {
+      "description": "A short line shown as a card with its named source.",
+      "themes": ["paper", "dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["text"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "attribution": { "type": "string", "maxLength": 60 },
+          "sourceId": { "type": "string", "pattern": "^[a-z0-9-]{1,40}$" }
+        } } } }
+    },
+    "scaleBalance": {
+      "description": "A balance scale that tips to the heavier side.",
+      "themes": ["paper", "dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["left", "right", "heavier"],
+        "properties": {
+          "left": { "type": "string", "minLength": 1, "maxLength": 24 },
+          "right": { "type": "string", "minLength": 1, "maxLength": 24 },
+          "heavier": { "type": "string", "enum": ["left", "right"] }
+        } } } }
+    },
+    "keywordCTA": {
+      "description": "The end card: comment keyword, DM line and the AI disclosure chip.",
+      "themes": ["paper", "dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["keyword", "disclosure"],
+        "properties": {
+          "keyword": { "type": "string", "pattern": "^[A-Z0-9]{2,16}$" },
+          "disclosure": { "type": "boolean" }
+        } } } }
+    },
+    "hero3d": {
+      "description": "A lit 3D insert (kit3d) on one subject word; the default beat when nothing else fits.",
+      "themes": ["paper", "dark"],
+      "versions": { "1": { "status": "draft", "params": {
+        "type": "object", "required": ["subject", "camera"],
+        "properties": {
+          "subject": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "camera": { "type": "string", "enum": ["push", "orbit", "rise"] }
+        } } } }
+    }
+  }
+}

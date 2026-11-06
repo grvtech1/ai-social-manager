@@ -1,0 +1,289 @@
+// Reel-type planner: a numbered script + the word timeline + sources + a reel type -> plan.json (beats with
+// recipe ids, anchors, chips, tracker, CTA, light/dark rhythm). Pure: same input -> byte-identical output.
+// The plan is lint-clean by construction (reel-plan-rules.js checks it independently and the result is
+// returned as `plan.lint`). It never turns generated imagery into proof: a number is shown only from a
+// real source that covers its line (same rule as shot-plan.js).
+import { z } from 'zod';
+import { invalid } from '../core/errors.js';
+import { canonicalJson, sha256 } from '../core/util.js';
+import { bare, checkPlan, loadContract, normNumber, numbersOnScreen } from './reel-plan-rules.js';
+
+const r3 = (x) => Math.round(x * 1000) / 1000;
+const pad2 = (n) => String(n).padStart(2, '0');
+const clip = (s, n) => (s.length > n ? s.slice(0, n).trim() : s);
+
+// ---- script ----
+export function parseScript(markdown) {
+  const rows = String(markdown).replace(/\r/g, '').split('\n');
+  const title = rows.map((r) => /^##\s+(?!#)(.+)$/.exec(r)?.[1]).find(Boolean);
+  if (!title) throw invalid('The script needs a "## title" line');
+  const units = []; const lines = [];
+  for (const row of rows) {
+    if (/^###\s+/.test(row)) { units.push({ title: row.replace(/^###\s+/, '').trim(), lines: 0 }); continue; }
+    const m = /^(\d+)\.\s+(.*)$/.exec(row.trim());
+    if (!m) continue;
+    if (!units.length) units.push({ title: '', lines: 0 });
+    const raw = m[2];
+    const text = raw.replace(/\[OPINION[^\]]*\]\s*/i, '').replace(/★/g, '').replace(/\*([^*]+)\*/g, '$1').replace(/\s+/g, ' ').trim();
+    lines.push({ n: lines.length + 1, text, unit: units.length, star: raw.includes('★'), opinion: /\[OPINION/i.test(raw) });
+    units[units.length - 1] = { ...units[units.length - 1], lines: units.at(-1).lines + 1 };
+  }
+  if (!lines.length) throw invalid('The script needs numbered lines like "1. text"');
+  return { title: title.trim(), units, lines };
+}
+
+// ---- input ----
+const num = z.number();
+const id = z.string().regex(/^[a-z0-9-]{1,40}$/);
+const timelineSchema = z.looseObject({
+  dur: num.positive(), segs: z.record(z.string(), z.tuple([num, num])),
+  caps: z.array(z.looseObject({ a: num.min(0), b: num.positive(), words: z.array(z.looseObject({ t: num.min(0), w: z.string().min(1).max(100) })).min(2).max(300) })).min(1).max(400),
+});
+const sourceSchema = z.strictObject({
+  id, label: z.string().min(1).max(60), lines: z.array(z.number().int().min(1)).min(1),
+  names: z.array(z.string().min(1).max(40)).default([]), origin: z.enum(['real', 'generated']).default('real'),
+  numbers: z.array(z.strictObject({ n: z.string().regex(/^\d[\d,]*(\.\d+)?$/).max(12), unit: z.string().max(12).optional(), say: z.string().max(40).optional() })).max(50),
+});
+const dataSchema = z.strictObject({
+  derived: z.array(z.string().max(12)).default([]),
+  tracker: z.strictObject({ title: z.string().max(40).optional(), icon: z.string().max(20).optional(), slots: z.array(z.string().max(12)).max(5).optional() }).default({}),
+  hints: z.record(z.string().regex(/^\d+$/), z.strictObject({ recipe: z.string().max(30), params: z.record(z.string(), z.any()) })).default({}),
+}).default({ derived: [], tracker: {}, hints: {} });
+const inputSchema = z.strictObject({
+  type: z.enum(['stat', 'news', 'launch', 'hack']), script: z.string().min(1).max(100000),
+  timeline: timelineSchema, sources: z.array(sourceSchema).max(100).default([]), data: dataSchema,
+});
+
+function readInput(raw) {
+  const p = inputSchema.safeParse(raw);
+  if (!p.success) {
+    const why = p.error.issues.slice(0, 4).map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ');
+    throw invalid(`The reel plan input is invalid (${why})`, p.error.issues.map(({ path, message }) => ({ path, message })));
+  }
+  const input = p.data;
+  const script = parseScript(input.script);
+  const { caps } = input.timeline;
+  if (script.lines.length !== caps.length) throw invalid(`The script has ${script.lines.length} numbered lines but the timeline has ${caps.length} caption units: they must match one to one`);
+  caps.forEach((c, i) => {
+    if ((i && c.a < caps[i - 1].b - 1e-6) || c.words.some((w, k) => k && w.t < c.words[k - 1].t)) throw invalid('Caption units and their words must be in time order and must not overlap');
+  });
+  const ids = input.sources.map((s) => s.id);
+  const twice = ids.find((x, i) => ids.indexOf(x) !== i);
+  if (twice) throw invalid(`Source ids must be unique (${twice} is used twice)`);
+  for (const s of input.sources) for (const n of s.lines) if (n > caps.length) throw invalid(`Source "${s.id}" names line ${n}, but the script has ${caps.length} lines`);
+  return { input, script };
+}
+
+// ---- beats: split every caption unit into 2-3.5 s beats on word boundaries ----
+function splitCap(cap, end, bar) {
+  const { words } = cap;
+  const span = end - cap.a;
+  let n = Math.max(1, Math.round(span / 2.8));
+  if (span / n > bar.beatSecMax) n += 1;
+  n = Math.min(n, Math.max(1, Math.floor(words.length / 2)));
+  const starts = [0];
+  for (let k = 1; k < n; k += 1) {
+    const lo = starts.at(-1) + 2; const hi = words.length - 2 * (n - k);
+    const target = cap.a + (k * span) / n;
+    let best = -1;
+    for (let j = lo; j <= hi; j += 1) if (best < 0 || Math.abs(words[j].t - target) < Math.abs(words[best].t - target)) best = j;
+    if (best < 0) break;
+    starts.push(best);
+  }
+  return starts.map((s, k) => {
+    const next = starts[k + 1];
+    const edge = (j) => r3(words[j].t - Math.min(0.2, (words[j].t - words[j - 1].t) / 2));
+    return { from: k === 0 ? cap.a : edge(s), to: next === undefined ? end : edge(next), words: words.slice(s, next) };
+  });
+}
+
+// ---- chips: a sourced number with a unit, shown on its spoken word ----
+function lineChips(line, cap, sources) {
+  const chips = [];
+  for (const s of sources.filter((x) => x.origin === 'real' && x.lines.includes(line))) {
+    for (const num of s.numbers.filter((x) => x.unit)) {
+      const word = num.say ? cap.words.find((w) => bare(w.w) === bare(num.say)) : cap.words.find((w) => normNumber(bare(w.w)) === normNumber(num.n));
+      if (!word) continue; // the voice never says it: no chip, so nothing is given away
+      const v = ['x', '%'].includes(num.unit) ? `${num.n}${num.unit}` : `${num.n} ${num.unit}`;
+      chips.push({ v, n: num.n, u: num.unit, s: s.label, sourceId: s.id, at: word.t, word: bare(word.w) });
+    }
+  }
+  return chips.sort((a, b) => a.at - b.at);
+}
+
+// ---- headline: 2-7 words, a consecutive run of one caption unit, one key word ----
+function pickKey(words, chips, sourced, names) {
+  const aliases = new Set(chips.map((c) => c.word));
+  const weight = (w) => {
+    const digits = numbersOnScreen(w.w);
+    if (digits.length) return digits.every((d) => sourced.has(d)) ? 100 : -1000;
+    if (aliases.has(bare(w.w))) return 95;
+    return names.some((nm) => nm.split(' ').includes(bare(w.w))) ? 60 : 10 + Math.min(bare(w.w).length, 12);
+  };
+  return words.reduce((best, w, i) => (weight(w) > weight(words[best]) ? i : best), 0);
+}
+
+function pickHeadline(words, key, sourced, bar) {
+  const n = words.length;
+  const top = Math.min(6, n, bar.headlineWordsMax);
+  const clean = (s, len) => !words.slice(s, s + len).some((w) => numbersOnScreen(w.w).some((d) => !sourced.has(d)));
+  const windows = [];
+  for (let len = top; len >= bar.headlineWordsMin; len -= 1) {
+    const starts = Array.from({ length: n - len + 1 }, (_, s) => s);
+    const withKey = starts.filter((s) => s <= key && key < s + len).sort((a, b) => Math.abs(key - a - (len - 2)) - Math.abs(key - b - (len - 2)) || a - b);
+    windows.push(...[...withKey, ...starts.filter((s) => !withKey.includes(s))].map((s) => ({ s, len })));
+  }
+  const { s, len } = windows.find((x) => clean(x.s, x.len)) ?? windows[0];
+  const brAt = len >= 4 ? Math.ceil(len / 2) - 1 : -1;
+  return words.slice(s, s + len).map((w, i) => ({ w: w.w, t: w.t, ...(s + i === key ? { key: true } : {}), ...(i === brAt ? { br: true } : {}) }));
+}
+
+// ---- recipes ----
+const CTA_RE = /\b[Cc]omment\s+(?:mein\s+|me\s+)?([A-Z][A-Z0-9]{1,15})\b/;
+const HOST_RE = /\b([a-z0-9-]+\.(?:com|ai|io|dev|in|app|org|net|co))\b/i;
+const latest = (contract, rid) => `${rid}@${contract.recipes[rid] ? Math.max(...Object.keys(contract.recipes[rid].versions).map(Number)) : 1}`;
+const side = (c) => ({ value: c.n, unit: c.u, sourceId: c.sourceId });
+
+function chooseRecipe(c) {
+  const { contract, allowed, text, chips, headline, key, names, prev, index } = c;
+  const use = (rid, params) => (allowed.includes(rid) ? { recipe: latest(contract, rid), params } : null);
+  const host = HOST_RE.exec(text)?.[1];
+  const code = /`([^`]{1,80})`/.exec(text)?.[1];
+  const headlineText = clip(headline.map((w) => w.w).join(' '), 120);
+  const name = names.find((s) => s.names.some((nm) => ` ${c.heard} `.includes(` ${nm.toLowerCase()} `)));
+  const items = c.unitTexts.slice(0, 6).map((t) => clip(t.replace(/[`*]/g, '').split(/\s+/).slice(0, 5).join(' '), 40));
+  const hero = { subject: clip(bare(key.w).replace(/[^\p{L}]/gu, '') || 'scene', 40), camera: ['push', 'orbit', 'rise'][index % 3] };
+  const repeat = prev.length >= 2 && prev.slice(-2).every((p) => p === 'hero3d');
+  return (c.hint && { recipe: latest(contract, c.hint.recipe), params: c.hint.params })
+    || (c.ctaKeyword && use('keywordCTA', { keyword: c.ctaKeyword, disclosure: true }))
+    || (host && use('browserCursor', { host: host.toLowerCase(), action: /\b(click|dabao|press|tap)\b/i.test(text) ? 'click' : 'type' }))
+    || (code && use('terminal', { command: code }))
+    || (c.type === 'hack' && c.unitTexts.length >= 3 && use('checklist', { items, active: Math.min(c.unitPos, 5) }))
+    || (chips.length >= 2 && use('compare', { left: side(chips[0]), right: side(chips[1]) }))
+    || (chips.length === 1 && use('bigNumber', { value: chips[0].n, unit: chips[0].u, sourceId: chips[0].sourceId }))
+    || (name && use('quoteCard', { text: headlineText, attribution: clip(name.label, 60), sourceId: name.id }))
+    || (repeat && use('quoteCard', { text: headlineText }))
+    || use('hero3d', hero);
+}
+
+// ---- rhythm: light/dark by error diffusion toward the dark target, with a crossfade on every change ----
+const DARK_PREFERRED = new Set(['bigNumber', 'compare', 'hero3d', 'terminal']);
+function assignThemes(beats, contract) {
+  const { bar } = contract;
+  const themesOf = (b) => contract.recipes[b.recipe.split('@')[0]].themes;
+  const forced = beats.filter((b) => themesOf(b).length === 1);
+  const forcedDark = forced.filter((b) => themesOf(b)[0] === 'dark').reduce((sum, b) => sum + (b.to - b.from), 0);
+  const total = beats.at(-1).to;
+  const optional = total - forced.reduce((sum, b) => sum + (b.to - b.from), 0);
+  // Diffuse the dark time that is left after the beats that must be dark (a drawn terminal) over the free beats.
+  const ratio = optional > 0 ? Math.max(0, bar.darkTargetShare * total - forcedDark) / optional : 0;
+  const dwell = Math.min(bar.minThemeDwellSec, 0.12 * total); // a very short reel gets shorter runs
+  const state = beats.reduce((s, b, i) => {
+    const rid = b.recipe.split('@')[0];
+    const themes = themesOf(b);
+    const dur = b.to - b.from;
+    const free = themes.length > 1;
+    const deficit = ratio * (s.opt + dur) - s.optDark;
+    const wantDark = i > 0 && deficit >= dur * (DARK_PREFERRED.has(rid) ? 0.4 : 0.5) && s.dark + dur <= bar.darkCeilingShare * b.to;
+    const prev = s.out.at(-1)?.theme ?? 'paper';
+    // A free beat that follows a free beat keeps the theme until it has lasted minThemeDwellSec: runs, not flicker (and so at most 3 changes in 12 s).
+    const held = i > 0 && s.prevFree && b.from - s.since < dwell && themes.includes(prev);
+    const want = !free ? themes[0] : held ? prev : wantDark ? 'dark' : 'paper';
+    // Never a 4th change inside flipWindowSec when staying is allowed (a drawn terminal can force a change; the rules report it if it still crowds).
+    const crowded = s.flips.filter((t) => t > b.from - bar.flipWindowSec).length >= bar.maxFlipsInWindow;
+    const theme = free && want !== prev && crowded && themes.includes(prev) ? prev : want;
+    const changes = i > 0 && theme !== prev;
+    return {
+      since: changes ? b.from : s.since, prevFree: free, flips: changes ? [...s.flips, b.from] : s.flips,
+      dark: s.dark + (theme === 'dark' ? dur : 0), opt: s.opt + (free ? dur : 0), optDark: s.optDark + (free && theme === 'dark' ? dur : 0),
+      out: [...s.out, { theme, ...(changes ? { in: { type: 'crossfade', dur: bar.crossfadeSec } } : {}) }],
+    };
+  }, { dark: 0, opt: 0, optDark: 0, since: 0, prevFree: false, flips: [], out: [] });
+  return state.out;
+}
+
+// ---- events: a visible change at least every eventStepSec, on key words where possible ----
+function eventsFor(b, bar) {
+  const marks = [b.anchor.t, ...b.chips.map((c) => c.at)].filter((t) => t > b.from + 0.45 && t < b.to - 0.45).sort((a, c) => a - c);
+  const pts = marks.reduce((acc, t) => (t - acc.at(-1) >= 0.45 ? [...acc, t] : acc), [b.from]);
+  const edges = [...pts, b.to];
+  const filled = pts.flatMap((p, i) => {
+    const gap = edges[i + 1] - p;
+    const n = Math.ceil(gap / bar.eventStepSec - 1e-9);
+    return [p, ...Array.from({ length: n - 1 }, (_, k) => p + ((k + 1) * gap) / n)];
+  });
+  return filled.slice(1).map(r3);
+}
+
+function chapterOf(chapters, b) {
+  const m = (b.from + b.to) / 2;
+  return (chapters.find((c) => m >= c.a && m < c.b) ?? chapters.at(-1)).id;
+}
+
+function buildTracker(beats, data, type) {
+  const chips = beats.flatMap((b) => b.chips.map((c) => ({ ...c, beat: b.id })));
+  const wanted = data.tracker.slots;
+  const picked = wanted ? wanted.map((n) => chips.find((c) => normNumber(c.n) === normNumber(n))).filter(Boolean) : chips.filter((c, i) => chips.findIndex((x) => x.n === c.n) === i).slice(0, 5);
+  return {
+    title: data.tracker.title ?? `// ${type} meter`, ...(data.tracker.icon ? { icon: data.tracker.icon } : {}),
+    slots: picked.map((c) => ({ beat: c.beat, at: c.at, n: c.n, u: c.u, sourceId: c.sourceId })),
+  };
+}
+
+export function planReel(raw) {
+  const { input, script } = readInput(raw);
+  const contract = loadContract();
+  const { bar } = contract;
+  const { type, timeline, sources, data } = input;
+  const allowed = contract.reelTypes[type].recipes;
+  const chapters = Object.entries(timeline.segs).sort((a, b) => a[1][0] - b[1][0]).map(([sid, [a, b]], i) => ({ id: sid, a, b, label: `// ${pad2(i + 1)} - ${sid}` }));
+  const derived = new Set(data.derived.map(normNumber));
+  const unitTexts = script.units.map((_, u) => script.lines.filter((l) => l.unit === u + 1).map((l) => l.text));
+
+  const raws = timeline.caps.flatMap((cap, i) => {
+    const line = i + 1;
+    const end = i + 1 < timeline.caps.length ? timeline.caps[i + 1].a : timeline.dur;
+    const sourced = new Set([...derived, ...sources.filter((s) => s.origin === 'real' && s.lines.includes(line)).flatMap((s) => s.numbers.map((n) => normNumber(n.n)))]);
+    const chips = lineChips(line, cap, sources);
+    const names = sources.filter((s) => s.origin === 'real' && s.lines.includes(line));
+    const cta = CTA_RE.exec(script.lines[i].text)?.[1];
+    const parts = splitCap(cap, end, bar).map((p, k) => (i === 0 && k === 0 ? { ...p, from: 0 } : p));
+    return parts.map((p, k) => ({ ...p, line, cap, chips: chips.filter((c) => c.at >= p.from && (c.at < p.to || (k === parts.length - 1 && c.at <= p.to))).slice(0, bar.maxChipsPerBeat), sourced, names, cta, first: k === 0 }));
+  });
+
+  const built = raws.reduce((acc, r, index) => {
+    const lineInfo = script.lines[r.line - 1];
+    const keyIdx = pickKey(r.words, r.chips, r.sourced, r.names.flatMap((s) => s.names.map((n) => n.toLowerCase())));
+    const headline = pickHeadline(r.words, keyIdx, r.sourced, bar);
+    const key = r.words[keyIdx];
+    const ctaWord = r.cta && r.cap.words.find((w) => bare(w.w) === r.cta.toLowerCase());
+    const unitPos = unitTexts[lineInfo.unit - 1].indexOf(lineInfo.text);
+    const choice = chooseRecipe({
+      contract, allowed, type, text: lineInfo.text, chips: r.chips, headline, key, names: r.names, index, prev: acc.map((b) => b.recipe.split('@')[0]),
+      heard: r.words.map((w) => bare(w.w)).join(' '), unitTexts: unitTexts[lineInfo.unit - 1], unitPos,
+      hint: r.first ? data.hints[String(r.line)] : undefined, ctaKeyword: ctaWord ? r.cta : null,
+    });
+    const beat = { id: `b${pad2(index + 1)}`, from: r.from, to: r.to, line: r.line, recipe: choice.recipe, params: choice.params, anchor: { w: key.w, t: key.t }, headline: { words: headline }, chips: r.chips };
+    return [...acc, { ...beat, ctaAt: ctaWord && ctaWord.t >= r.from && ctaWord.t < r.to ? { keyword: r.cta, at: ctaWord.t } : null }];
+  }, []);
+
+  const themes = assignThemes(built, contract);
+  const beats = built.map(({ ctaAt, ...b }, i) => ({ id: b.id, from: b.from, to: b.to, chapter: chapterOf(chapters, b), line: b.line, recipe: b.recipe, params: b.params, anchor: b.anchor, headline: b.headline, chips: b.chips, ...themes[i], events: eventsFor(b, bar) }));
+  const ctaHit = built.find((b) => b.ctaAt);
+  const plan = {
+    version: 1, contract: contract.contract, type, title: script.title, inputSha: sha256(canonicalJson(input)), duration: timeline.dur,
+    chapters, derived: data.derived, namedSources: [...new Set(sources.flatMap((s) => s.names))].sort(), beats,
+    tracker: buildTracker(beats, data, type),
+    cta: ctaHit ? { keyword: ctaHit.ctaAt.keyword, at: ctaHit.ctaAt.at, beat: ctaHit.id, disclosure: true } : null,
+  };
+  return { ...plan, lint: checkPlan(plan, { timeline, sources, contract }) };
+}
+
+export function requireCleanPlan(raw) {
+  const plan = planReel(raw);
+  if (!plan.lint.ok) {
+    const errors = plan.lint.issues.filter((i) => i.severity === 'error');
+    throw invalid(`The reel plan breaks ${errors.length} rule(s): ${errors.slice(0, 3).map((e) => e.message).join('; ')}`, errors);
+  }
+  return plan;
+}
