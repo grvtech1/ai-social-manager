@@ -24,7 +24,7 @@ class FakeMedia extends EventTarget {
   tick(t) { this.currentTime = t; this.dispatchEvent(new Event('timeupdate')); }
   finish() { this.currentTime = this.duration; this.paused = true; this.ended = true; this.dispatchEvent(new Event('ended')); }
 }
-const LABELS = { play: 'Play', pause: 'Pause', seek: 'Video position', chapters: 'Steps', warnings: 'Checks', accepted: 'Accepted' };
+const LABELS = { play: 'Play', pause: 'Pause', seek: 'Video position', of: 'of', chapters: 'Steps', warnings: 'Checks', accepted: 'Accepted' };
 const CHAPTERS = [{ at: 0, label: 'Step 1' }, { at: 20, label: 'Step 2' }, { at: 50, label: 'Step 3' }];
 const WARNINGS = [{ id: 'w1', at: 31, label: 'Face is small', state: 'open' }, { id: 'w2', at: 62, label: 'Audio is quiet', state: 'open' }];
 function playerPage(extra = {}) {
@@ -61,7 +61,7 @@ test('player: a play button named by its label, a position slider in half second
   assert.equal(p.playBtn.getAttribute('aria-label'), 'Play');
   assert.deepEqual(['min', 'max', 'step', 'aria-label'].map((a) => p.range.getAttribute(a)), ['0', '80', '0.5', 'Video position']);
   assert.equal(p.range.value, '0');
-  assert.equal(p.range.getAttribute('aria-valuetext'), '0:00, Step 1');
+  assert.equal(p.range.getAttribute('aria-valuetext'), '0:00 of 1:20, Step 1', 'time, the total, then the step');
   assert.equal(p.q('.pp-player__chapters').getAttribute('aria-label'), 'Steps');
   assert.equal(p.q('.pp-player__warnings').getAttribute('aria-label'), 'Checks');
   assert.deepEqual(Array.from(p.pl.el.querySelectorAll('.pp-player__chapter')).map((b) => b.textContent), ['Step 1 0:00', 'Step 2 0:20', 'Step 3 0:50']);
@@ -101,7 +101,7 @@ test('player: seek by a check sets the slider to its second and stays on the sam
   p.pl.el.querySelectorAll('.pp-player__warning')[0].click();
   assert.equal(p.media.currentTime, 31);
   assert.equal(p.range.value, '31');
-  assert.equal(p.range.getAttribute('aria-valuetext'), '0:31, Step 2');
+  assert.equal(p.range.getAttribute('aria-valuetext'), '0:31 of 1:20, Step 2');
   assert.equal(p.q('.pp-player__time').textContent, '0:31 / 1:20');
 });
 
@@ -119,7 +119,7 @@ test('player: the slider follows the video, and moving the slider moves the vide
   const p = playerPage();
   p.media.tick(33.5);
   assert.equal(p.range.value, '33.5');
-  assert.equal(p.range.getAttribute('aria-valuetext'), '0:33, Step 2');
+  assert.equal(p.range.getAttribute('aria-valuetext'), '0:33 of 1:20, Step 2');
   p.range.value = '45';
   p.range.dispatchEvent(new FakeEvent('input'));
   assert.equal(p.media.currentTime, 45);
@@ -221,7 +221,7 @@ test('player: the slider shows the time asked for at once, even when the media c
   const range = pl.el.querySelector('input');
   pl.el.querySelectorAll('.pp-player__warning')[0].click();
   assert.equal(range.value, '31', 'the slider moved to the check');
-  assert.equal(range.getAttribute('aria-valuetext'), '0:31, Step 2');
+  assert.equal(range.getAttribute('aria-valuetext'), '0:31 of 1:20, Step 2');
   assert.equal(pl.el.querySelector('.pp-player__time').textContent, '0:31 / 1:20');
   real = 31;
   media.dispatchEvent(new Event('timeupdate'));
@@ -231,10 +231,57 @@ test('player: the slider shows the time asked for at once, even when the media c
   assert.equal(range.value, '33', 'and from then on it leads');
 });
 
+test('player: the spoken value has no total while the length is unknown, and gets it when the length arrives', () => {
+  const s = shellDocument();
+  const media = new FakeMedia(Number.NaN);
+  const pl = createPlayer({ doc: s.doc, media, chapters: CHAPTERS, labels: LABELS });
+  const range = pl.el.querySelector('input');
+  assert.equal(range.getAttribute('aria-valuetext'), '0:00, Step 1');
+  media.duration = 94;
+  media.dispatchEvent(new Event('durationchange'));
+  assert.equal(range.getAttribute('aria-valuetext'), '0:00 of 1:34, Step 1');
+});
+
+test('player: while it plays with the slider focused, the spoken value is not rewritten every second; it is written when the step changes, on a seek, and on pause', () => {
+  const p = playerPage();
+  p.playBtn.click();
+  p.range.focus();
+  const spoken = () => p.range.getAttribute('aria-valuetext');
+  p.media.tick(5);
+  p.media.tick(6);
+  assert.equal(spoken(), '0:00 of 1:20, Step 1', 'playing and focused: no rewrite (a screen reader would read it every second)');
+  assert.equal(p.range.value, '6', 'the thumb still moves');
+  assert.equal(p.q('.pp-player__time').textContent, '0:06 / 1:20', 'and so does the time read-out');
+  p.media.tick(21);
+  assert.equal(spoken(), '0:21 of 1:20, Step 2', 'a new step is worth saying');
+  p.media.tick(22);
+  assert.equal(spoken(), '0:21 of 1:20, Step 2');
+  p.range.value = '45';
+  p.range.dispatchEvent(new FakeEvent('input'));
+  assert.equal(spoken(), '0:45 of 1:20, Step 2', 'the user moved the slider: say where it is');
+  p.media.tick(46);
+  assert.equal(spoken(), '0:45 of 1:20, Step 2');
+  p.playBtn.focus();
+  p.range.focus();
+  p.media.pause();
+  assert.equal(spoken(), '0:46 of 1:20, Step 2', 'on pause the current time is written');
+});
+
+test('player: playing with the slider NOT focused keeps the value current (nobody is listening to it, and AT users may read it any time)', () => {
+  const p = playerPage();
+  p.playBtn.click();
+  p.playBtn.focus();
+  p.media.tick(5);
+  assert.equal(p.range.getAttribute('aria-valuetext'), '0:05 of 1:20, Step 1');
+  p.media.tick(6);
+  assert.equal(p.range.getAttribute('aria-valuetext'), '0:06 of 1:20, Step 1');
+});
+
 test('player: refuses to start without the words it needs, or without a video', () => {
   const s = shellDocument();
   assert.throws(() => createPlayer({ doc: s.doc, media: new FakeMedia(), labels: { play: 'Play', pause: 'Pause' } }), TypeError, 'the slider needs a name');
-  assert.throws(() => createPlayer({ doc: s.doc, media: new FakeMedia(), labels: { play: 'P', pause: 'Q', seek: 'S' }, warnings: WARNINGS }), TypeError, 'checks need their labels');
-  assert.throws(() => createPlayer({ doc: s.doc, media: new FakeMedia(), labels: { play: 'P', pause: 'Q', seek: 'S' }, chapters: CHAPTERS }), TypeError, 'steps need their label');
+  assert.throws(() => createPlayer({ doc: s.doc, media: new FakeMedia(), labels: { play: 'P', pause: 'Q', seek: 'S' } }), TypeError, 'the spoken value needs its "of"');
+  assert.throws(() => createPlayer({ doc: s.doc, media: new FakeMedia(), labels: { play: 'P', pause: 'Q', seek: 'S', of: 'of' }, warnings: WARNINGS }), TypeError, 'checks need their labels');
+  assert.throws(() => createPlayer({ doc: s.doc, media: new FakeMedia(), labels: { play: 'P', pause: 'Q', seek: 'S', of: 'of' }, chapters: CHAPTERS }), TypeError, 'steps need their label');
   assert.throws(() => createPlayer({ doc: s.doc, labels: LABELS }), TypeError, 'a video or a media element is needed');
 });

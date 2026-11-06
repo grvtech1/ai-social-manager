@@ -295,6 +295,46 @@ test('two dialogs: Esc closes the top one only, and focus goes back to the contr
   assert.equal(p.doc.activeElement, p.opener);
 });
 
+// ---------------------------------------------------------------- a body that overflows (Opus review 7b, WCAG 2.1.1)
+const overflowing = (scrollHeight, clientHeight) => (body) => { body.scrollHeight = scrollHeight; body.clientHeight = clientHeight; };
+const regionAttrs = (h) => ['tabindex', 'role', 'aria-labelledby'].map((a) => h.bodyEl.getAttribute(a));
+
+test('a body that overflows (long text, 400 percent zoom) is a keyboard-scrollable region named by the title; one that fits is plain', () => {
+  const p = page();
+  const long = openDialog({ doc: p.doc, title: 'Long', content: overflowing(900, 300) });
+  assert.deepEqual(regionAttrs(long), ['0', 'region', long.titleEl.id]);
+  long.close();
+  const fits = openDialog({ doc: p.doc, title: 'Short', content: overflowing(100, 300) });
+  assert.deepEqual(regionAttrs(fits), [null, null, null]);
+});
+
+test('the check runs again when the window is resized or zoomed, in both directions, and stops listening when the dialog closes', () => {
+  const p = page();
+  const h = openDialog({ doc: p.doc, title: 'Zoom', content: overflowing(100, 300) });
+  assert.deepEqual(regionAttrs(h), [null, null, null]);
+  h.bodyEl.scrollHeight = 900; // zoomed in: the same text is now taller than the box
+  p.doc.defaultView.dispatchEvent(new FakeEvent('resize'));
+  assert.deepEqual(regionAttrs(h), ['0', 'region', h.titleEl.id]);
+  h.bodyEl.scrollHeight = 100; // zoomed out
+  p.doc.defaultView.dispatchEvent(new FakeEvent('resize'));
+  assert.deepEqual(regionAttrs(h), [null, null, null]);
+  h.close();
+  assert.equal(p.doc.defaultView.listenerCount('resize'), 0);
+});
+
+test('the Tab wrap includes a scrollable body: Close, the body, then its controls, and back to Close', () => {
+  const p = page();
+  const h = openDialog({
+    doc: p.doc, title: 'Long', closeLabel: 'Close',
+    content: (body) => { overflowing(900, 300)(body); body.append(button(p.doc, 'One'), button(p.doc, 'Two')); },
+  });
+  const seen = [];
+  for (let i = 0; i < 5; i += 1) { press(p.doc, 'Tab'); seen.push(p.doc.activeElement === h.bodyEl ? 'body' : p.doc.activeElement.getAttribute('aria-label') ?? p.doc.activeElement.textContent); }
+  assert.deepEqual(seen, ['Close', 'body', 'One', 'Two', 'Close']);
+  press(p.doc, 'Tab', { shiftKey: true });
+  assert.equal(p.doc.activeElement.textContent, 'Two', 'and backwards from the first');
+});
+
 // ---------------------------------------------------------------- confirmDialog
 const labels = { title: 'Delete this video?', body: 'It cannot be brought back.', confirmLabel: 'Delete video', cancelLabel: 'Cancel' };
 const footerButtons = (p) => p.doc.querySelector('dialog').querySelectorAll('.pp-dialog__foot button');

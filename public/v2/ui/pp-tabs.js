@@ -90,7 +90,12 @@ export function createTabs({
     const changed = id !== current;
     current = id;
     paint();
-    if (focus) tabEls[i].focus({ preventScroll: true });
+    if (focus) {
+      // preventScroll keeps the PAGE still, but the tablist scrolls sideways: bring the tab itself into view (WCAG 2.4.7 / 2.4.11);
+      // "nearest" moves nothing when it is already visible
+      tabEls[i].focus({ preventScroll: true });
+      tabEls[i].scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
     if (!changed) return;
     if (param) write(id);
     onSelect?.(id);

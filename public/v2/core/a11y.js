@@ -3,15 +3,31 @@
 
 const REGION = Object.freeze({ polite: 'announce-polite', assertive: 'alert-region' });
 
+// R4-V2 B2 (a11y review item 13): emptying and refilling a live region in the same task is one change to a screen reader, so a repeated
+// sentence was not spoken again. The region is emptied now and the sentence is written ANNOUNCE_DELAY_MS later. A caller needs no change:
+// announce() still returns at once (true when there is a region); only the moment the text appears moved. A newer sentence replaces one still waiting.
+const ANNOUNCE_DELAY_MS = 50;
+const waiting = new WeakMap(); // region -> { id, timers } of the sentence not written yet
+
 /**
- * Says `text` to a screen reader: 'polite' waits for a pause, 'assertive' interrupts (errors). Emptying the region
- * first makes a repeated sentence announce again. Returns false when there is no page or no such region.
+ * Says `text` to a screen reader: 'polite' waits for a pause, 'assertive' interrupts (errors). The region is emptied at once and the
+ * text follows after a short pause, so a repeated sentence announces again. Returns false when there is no page or no such region.
+ * `timers` ({ setTimeout, clearTimeout }) is for tests.
  */
-export function announce(kind, text, doc = globalThis.document) {
+export function announce(kind, text, doc = globalThis.document, timers = globalThis) {
   const region = doc?.getElementById?.(REGION[kind]);
   if (!region) return false;
+  const earlier = waiting.get(region);
+  if (earlier) earlier.timers.clearTimeout(earlier.id);
+  waiting.delete(region);
   region.textContent = '';
-  region.textContent = String(text ?? '');
+  const said = String(text ?? '');
+  if (said === '') return true;
+  const id = timers.setTimeout(() => {
+    waiting.delete(region);
+    region.textContent = said;
+  }, ANNOUNCE_DELAY_MS);
+  waiting.set(region, { id, timers });
   return true;
 }
 

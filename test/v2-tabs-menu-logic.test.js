@@ -92,6 +92,18 @@ test('tabs: ← → Home End move focus AND selection, and write ?tab=', () => {
   assert.deepEqual(p.writes, ['checks', 'schedule', 'details', 'schedule', 'details']);
 });
 
+test('tabs: a tab reached by the keyboard is scrolled into view (the tablist scrolls sideways), "nearest" so nothing jumps when it is visible', () => {
+  const p = tabsPage();
+  p.tabs()[0].focus();
+  press(p.doc, 'ArrowRight');
+  assert.deepEqual(p.tabs()[1].scrolls, [{ block: 'nearest', inline: 'nearest' }]);
+  press(p.doc, 'End');
+  assert.equal(p.tabs()[2].scrolls.length, 1);
+  assert.equal(p.tabs()[0].scrolls.length, 0, 'tabs not moved to are left alone');
+  p.tabs()[0].click();
+  assert.equal(p.tabs()[0].scrolls.length, 0, 'a click needs no scroll: the pointer is already on it');
+});
+
 test('tabs: arrows typed inside a panel (a text field) do not switch tabs; nor do Alt, Ctrl or Meta + arrow', () => {
   const s = tabsPage({ url: 'checks' }); // not the first tab: a stray ArrowRight that wrapped to the start would show
   const input = s.doc.createElement('input');
