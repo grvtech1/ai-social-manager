@@ -1,6 +1,7 @@
 /* R4-V2 F3 — layout.css (layer layout): the page frame every look shares. Widths are the four of plan 2.2 (47.99rem, 63.99rem,
    64-79.99rem, 79.99rem) and two container queries (vwrap and vd). The tab bar's own arrangement (>= 48rem) is the look's job
-   (looks/reelpop.css); this file decides WHICH chrome exists at which width.
+   (looks/reelpop.css); this file decides WHICH chrome exists at which width. The look's top bar alone adds two more widths
+   (83.99rem and 89.99rem, see test/v2-media-widths.test.js for the measured reason); no page or feature may use them.
    The v2 shell reuses a few v1 class names (.topbar, .brand, .btn, .pill, .toasts). v1 sheets load in a lower layer, so this file sets
    every property v1 sets on those at EVERY width: nothing from v1 leaks through. */
 
