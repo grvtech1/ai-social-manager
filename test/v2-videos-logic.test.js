@@ -341,6 +341,43 @@ test('statusModel: one sentence and at most one button per stage; the Approve bu
   assert.equal(model.line, 'The app is writing the script.');
 });
 
+const heldPosts = () => [
+  { id: 'ig', platform: 'instagram', state: 'failed', version_id: 'v1', approval_id: 'old',
+    last_error: 'The approval for this post was revoked or replaced' },
+  { id: 'yt', platform: 'youtube', state: 'held_for_review', version_id: 'v1', approval_id: 'old',
+    last_error: 'Held: 3 sources were unverifiable' },
+];
+
+test('statusModel: old publish attempts leave the current review and its approval checks accessible', () => {
+  const d = detailFixture({ posts: heldPosts() });
+  const video = core.toVideo(d.item, { posts: d.posts });
+  const ticked = new Set(d.qc.checks.filter((c) => c.status === 'manual').map((c) => c.id));
+  const reviewing = api.statusModel(d, video, { ticked });
+  assert.equal(reviewing.overlay, null);
+  assert.equal(reviewing.primary.action, 'approve');
+  assert.equal(reviewing.primary.disabledReason, undefined);
+  assert.ok(api.statusModel(d, video).primary.disabledReason, 'the creator must still tick the checks');
+
+  const blocked = { ...d, qc: { ...d.qc, result: 'fail', checks: [
+    ...d.qc.checks, { id: 'sources.fresh', status: 'fail' },
+  ] } };
+  assert.equal(api.statusModel(blocked, video, { ticked }).primary.locked, true);
+});
+
+test('statusModel: after reapproval the video can be published again and current failures can still be retried', () => {
+  const d = detailFixture({ posts: heldPosts() });
+  d.item = { ...d.item, state: 'approved' };
+  d.approvals = [{ id: 'new', decision: 'approved', version_id: 'v1', render_id: d.render.id }];
+  const model = () => api.statusModel(d, core.toVideo(d.item, { posts: d.posts }));
+  assert.equal(model().overlay, null);
+  assert.equal(model().primary.action, 'publish');
+
+  d.posts.push({ id: 'fb', platform: 'facebook', state: 'failed', version_id: 'v1',
+    approval_id: 'new', last_error: 'upload went wrong' });
+  assert.equal(model().primary.action, 'retry-post');
+  assert.equal(model().primary.postId, 'fb');
+});
+
 test('statusModel: a failed upload is "Needs a fix" with a Try again button for that post; a paused worker is said, not hidden', () => {
   const d = detailFixture({ item: { ...detailFixture().item, state: 'published' }, qc: null });
   const video = core.toVideo(d.item, { posts: [
