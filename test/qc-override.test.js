@@ -13,7 +13,13 @@ import { parseJson } from '../src/core/util.js';
 
 // ── 1. Pure unit tests: override.js helpers ──────────────────────────────────
 
-const { OVERRIDABLE, validateOverrides, blockingFails, qcCleared } = await import('../src/qc/override.js');
+const { OVERRIDABLE, validateOverrides, blockingFails, qcCleared, findingOf } = await import('../src/qc/override.js');
+
+// A typed reason says what it was written for (required since 9 Nov): the render, and the finding of its check.
+function typedFor(db, versionId, id, reason) {
+  const qc = latestQc(db, versionId);
+  return { renderId: qc.render_id, overrides: [{ id, reason, finding: findingOf(qc.checks.find((c) => c.id === id)) }] };
+}
 
 test('OVERRIDABLE keeps the 10 permitted check ids and is read from the one table (demo.present is honesty, not taste)', async () => {
   // 9 Nov 2026 (QC single tick): OVERRIDABLE is the taste rows of src/qc/check-classes.js, which classifies every check
@@ -194,7 +200,7 @@ test('approve() succeeds when all failing checks are overridable and have valid 
   const approval = await approve(db, item.id, { reviewer: 'owner',
     versionId: ver.id,
     acknowledged: ['disclosure.ai'],
-    overrides: [{ id: 'hook.matches', reason: 'Best-performing hook in our last 5 videos' }],
+    ...typedFor(db, ver.id, 'hook.matches', 'Best-performing hook in our last 5 videos'),
   });
   assert.ok(approval.id, 'approval row created');
   assert.equal(approval.decision, 'approved');
@@ -249,7 +255,7 @@ test('approve() stores overrides_json in the approvals row', async () => {
   const approval = await approve(db, item.id, { reviewer: 'owner',
     versionId: ver.id,
     acknowledged: ['disclosure.ai'],
-    overrides: [{ id: 'hook.matches', reason: 'Works for this audience' }],
+    ...typedFor(db, ver.id, 'hook.matches', 'Works for this audience'),
   });
   const row = db.get('SELECT overrides_json FROM approvals WHERE id = ?', approval.id);
   const stored = parseJson(row.overrides_json, []);
@@ -273,7 +279,7 @@ test('approve() emits qc.override audit event when overrides are used', async ()
   await approve(db, item.id, { reviewer: 'owner',
     versionId: ver.id,
     acknowledged: ['disclosure.ai'],
-    overrides: [{ id: 'critic.broll', reason: 'B-roll complements the narration here' }],
+    ...typedFor(db, ver.id, 'critic.broll', 'B-roll complements the narration here'),
   });
   const auditRow = db.get("SELECT * FROM audit_log WHERE action = 'qc.override' AND target = ? ORDER BY at DESC LIMIT 1", item.id);
   assert.ok(auditRow, 'qc.override audit event must be written');
@@ -311,7 +317,7 @@ test('contentDetail decodes overrides from approval rows', async () => {
   await approve(db, item.id, { reviewer: 'owner',
     versionId: ver.id,
     acknowledged: ['disclosure.ai'],
-    overrides: [{ id: 'hook.matches', reason: 'Good from analytics' }],
+    ...typedFor(db, ver.id, 'hook.matches', 'Good from analytics'),
   });
   const detail = contentDetail(db, item.id);
   const approvalRow = detail.approvals.find((a) => a.decision === 'approved' && !a.revoked_at);

@@ -109,7 +109,10 @@ test('POST approve: malicious and broken bodies are refused and nothing is appro
     [{ versionId: ver.id, acknowledged: ['disclosure.ai'], accept: { ...good, checks: [{ ...good.checks[0], id: { toString: 'x' } }] } }, 422],
     [{ versionId: ver.id, acknowledged: ['disclosure.ai'], overrides: [{ id: 'series.length', reason: 'ok', accepted: true }] }, 422],
     // security review M1: a typed body is held to the render and the finding it names, and to the original checks
-    [{ versionId: ver.id, renderId: 'rnd_old', acknowledged: ['disclosure.ai'], overrides: [{ id: 'series.length', reason: 'Two seconds over is fine' }] }, 409],
+    [{ versionId: ver.id, renderId: 'rnd_old', acknowledged: ['disclosure.ai'], overrides: [{ id: 'series.length', reason: 'Two seconds over is fine', finding: good.checks[0].finding }] }, 409],
+    // round 3: the binding is required; a bare typed reason is refused
+    [{ versionId: ver.id, acknowledged: ['disclosure.ai'], overrides: [{ id: 'series.length', reason: 'Two seconds over is fine' }] }, 422],
+    [{ versionId: ver.id, renderId: good.renderId, acknowledged: ['disclosure.ai'], overrides: [{ id: 'series.length', reason: 'Two seconds over is fine' }] }, 422],
     [{ versionId: ver.id, renderId: good.renderId, acknowledged: ['disclosure.ai'], overrides: [{ id: 'series.length', reason: 'Two seconds over is fine', finding: '0000000000000000' }] }, 409],
     [{ versionId: ver.id, acknowledged: ['disclosure.ai'], overrides: Array.from({ length: 11 }, () => ({ id: 'series.length', reason: 'Two seconds over is fine' })) }, 422],
   ];
@@ -132,9 +135,10 @@ test('POST approve: a hard blocker cannot be ticked away; the 409 says what to f
   assert.equal(db.get("SELECT COUNT(*) AS n FROM approvals WHERE decision = 'approved'").n, 0);
 });
 
-test('the typed-reason body (old clients) still approves', async (t) => {
+test('a typed-reason body that names its render and finding still approves', async (t) => {
   const { item, ver, call } = await video(t, [TASTE]);
-  const r = await call('POST', `/api/content/${item.id}/approve`, { versionId: ver.id, acknowledged: [], overrides: [{ id: 'series.length', reason: 'Two seconds over is fine' }] });
+  const d = (await call('GET', `/api/content/${item.id}`)).data;
+  const r = await call('POST', `/api/content/${item.id}/approve`, { versionId: ver.id, renderId: d.qcAccept.renderId, acknowledged: [], overrides: [{ id: 'series.length', reason: 'Two seconds over is fine', finding: d.qcAccept.acceptable[0].finding }] });
   assert.equal(r.status, 200, JSON.stringify(r.error));
 });
 

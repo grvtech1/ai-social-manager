@@ -176,8 +176,12 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
   // learned rule or any job, whatever they pass.
   if (accept && reviewer !== 'owner') throw invalid('Only you can accept the checks, on the video page');
   if (privacy && reviewer !== 'owner') throw invalid('Only you can confirm the screens, on the video page');
-  // Typed reasons: at most one per check a reason may name (TYPED_OVERRIDABLE).
+  // Typed reasons: at most one per check a reason may name (TYPED_OVERRIDABLE), and each says what it was written for: the
+  // render (top-level renderId) and the finding of its check. A bare reason could clear a re-rendered video's new findings.
   if (Array.isArray(overrides) && overrides.length > TYPED_OVERRIDABLE.size) throw invalid(`At most ${TYPED_OVERRIDABLE.size} reasons, one per check a reason may name`);
+  if (Array.isArray(overrides) && overrides.length && (typeof renderId !== 'string' || !renderId || overrides.some((o) => typeof o?.finding !== 'string' || !o.finding))) {
+    throw invalid('A reason must name the render and the finding it was written for (renderId and each finding)');
+  }
   const item = getItem(db, contentId);
   if (item.state !== 'review_required') throw conflict(`Only items in review can be approved (this one is "${item.state}")`);
   if (item.current_version_id !== versionId) throw conflict('A newer version exists. Review the current version.');

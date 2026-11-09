@@ -180,10 +180,10 @@ test('only his own approval may carry the tick: Telegram, auto-publish rules or 
   }
 });
 
-test('no tick, no override: a taste fail still blocks (the old rule), and typed reasons still work', async () => {
-  const { db, item, ver } = await reviewItem([TASTE_A]);
+test('no tick, no override: a taste fail still blocks (the old rule), and a typed reason bound to the render and finding still works', async () => {
+  const { db, item, ver, qc } = await reviewItem([TASTE_A]);
   await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [] }), (err) => err.code === 'conflict' && /hook\.matches/.test(err.message));
-  const typed = await approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], overrides: [{ id: 'hook.matches', reason: 'My own opener tested better' }] });
+  const typed = await approve(db, item.id, { reviewer: 'owner', versionId: ver.id, renderId: qc.render_id, acknowledged: [], overrides: [{ id: 'hook.matches', reason: 'My own opener tested better', finding: findingOf(TASTE_A) }] });
   const stored = parseJson(typed.overrides_json, []);
   assert.equal(stored[0].accepted, undefined, 'a typed reason is not a tick');
   assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'qc.override'").n, 1);
@@ -191,7 +191,7 @@ test('no tick, no override: a taste fail still blocks (the old rule), and typed 
 
 test('a typed override cannot pretend to be a tick: accepted from the body is dropped, a finding from the body is checked', async () => {
   const { db, item, ver, qc } = await reviewItem([TASTE_A]);
-  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], overrides: [{ id: 'hook.matches', reason: 'Fine by me really', accepted: true, finding: 'deadbeefdeadbeef' }] }), (err) => err.code === 'conflict' && err.message.startsWith(STALE_ACCEPT), 'a finding he did not see');
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, renderId: qc.render_id, acknowledged: [], overrides: [{ id: 'hook.matches', reason: 'Fine by me really', accepted: true, finding: 'deadbeefdeadbeef' }] }), (err) => err.code === 'conflict' && err.message.startsWith(STALE_ACCEPT), 'a finding he did not see');
   const a = await approve(db, item.id, { reviewer: 'owner', versionId: ver.id, renderId: qc.render_id, acknowledged: [], overrides: [{ id: 'hook.matches', reason: 'Fine by me really', accepted: true, finding: findingOf(TASTE_A) }] });
   const [o] = parseJson(a.overrides_json, []);
   assert.equal(o.accepted, undefined);
@@ -199,19 +199,36 @@ test('a typed override cannot pretend to be a tick: accepted from the body is dr
   assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'qc.accept'").n, 0);
 });
 
-// Security review M1: the typed-reason body is bound like the tick when it says what it saw, and may name only the original ten.
+// Security review M1 (binding REQUIRED since the coordinator's round 3): a typed reason names the render (top-level renderId)
+// and the finding it was written for; missing => 422, different => 409. It may name only the original ten (nine now).
 test('typed reasons: a renderId of another render is stale (409), whatever the reason', async () => {
   const { db, item, ver } = await reviewItem([TASTE_A]);
-  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, renderId: 'rnd_old', acknowledged: [], overrides: [{ id: 'hook.matches', reason: 'My own opener tested better' }] }), (err) => err.code === 'conflict' && err.message.startsWith(STALE_ACCEPT));
-  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, renderId: 7, acknowledged: [], overrides: [{ id: 'hook.matches', reason: 'My own opener tested better' }] }), (err) => err.code === 'validation_failed');
+  const bound = { id: 'hook.matches', reason: 'My own opener tested better', finding: findingOf(TASTE_A) };
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, renderId: 'rnd_old', acknowledged: [], overrides: [bound] }), (err) => err.code === 'conflict' && err.message.startsWith(STALE_ACCEPT));
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, renderId: 7, acknowledged: [], overrides: [bound] }), (err) => err.code === 'validation_failed');
+  assert.equal(activeApproval(db, item.id) ?? null, null);
+});
+
+test('typed reasons: without the renderId or without the finding they are refused (422), even for one of the nine', async () => {
+  const { db, item, ver, qc } = await reviewItem([TASTE_A]);
+  const reason = 'My own opener tested better';
+  for (const body of [
+    { overrides: [{ id: 'hook.matches', reason }] },
+    { renderId: qc.render_id, overrides: [{ id: 'hook.matches', reason }] },
+    { overrides: [{ id: 'hook.matches', reason, finding: findingOf(TASTE_A) }] },
+    { renderId: qc.render_id, overrides: [{ id: 'hook.matches', reason, finding: '' }] },
+    { renderId: '', overrides: [{ id: 'hook.matches', reason, finding: findingOf(TASTE_A) }] },
+  ]) {
+    await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], ...body }), (err) => err.code === 'validation_failed', JSON.stringify(body).slice(0, 120));
+  }
   assert.equal(activeApproval(db, item.id) ?? null, null);
 });
 
 test('typed reasons: a new taste id (not one of the original ten) is refused, bound or not; only the tick accepts it', async () => {
   const FACE = { id: 'captions.face_clearance', status: 'fail', label: 'Captions stay clear of the face', group: 'Captions', detail: '2 caption(s) overlapped the face.' };
   const { db, item, ver, qc } = await reviewItem([FACE]);
-  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], overrides: [{ id: FACE.id, reason: 'Looks fine to me' }] }), (err) => err.code === 'validation_failed' && /captions\.face_clearance/.test(err.message));
-  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, renderId: qc.render_id, acknowledged: [], overrides: [{ id: FACE.id, reason: 'Looks fine to me', finding: findingOf(FACE) }] }), (err) => err.code === 'validation_failed');
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], overrides: [{ id: FACE.id, reason: 'Looks fine to me' }] }), (err) => err.code === 'validation_failed');
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, renderId: qc.render_id, acknowledged: [], overrides: [{ id: FACE.id, reason: 'Looks fine to me', finding: findingOf(FACE) }] }), (err) => err.code === 'validation_failed' && /captions\.face_clearance/.test(err.message));
   const a = await approve(db, item.id, { versionId: ver.id, acknowledged: [], accept: tickFor(qc), reviewer: 'owner' });
   assert.equal(parseJson(a.overrides_json, [])[0].accepted, true);
 });
