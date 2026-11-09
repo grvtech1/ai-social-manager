@@ -73,7 +73,7 @@ test('acceptAll: wrong shapes are refused with 422 (string, array, number, missi
 
 test('acceptAll: every taste check failing at once can still be accepted with the one tick (review: the cap follows the table)', () => {
   // sources.fresh is taste only for its age finding, so it fails that way here
-  const all = [...OVERRIDABLE].map((id) => ({ id, status: 'fail', label: `Check ${id}`, group: 'g', detail: id === 'sources.fresh' ? 'Source(s) s1 are older than 7 days.' : `measured ${id}` }));
+  const all = [...OVERRIDABLE].map((id) => ({ id, status: 'fail', label: `Check ${id}`, group: 'g', detail: id === 'sources.fresh' ? 'Source(s) s1 are older than 7 days. Every source was re-checked in the last 24h.' : `measured ${id}` }));
   const qc = qcOf(all);
   const norm = validateOverrides(qc, acceptAll(qc, tickFor(qc), { at: AT, timeZone: 'Asia/Kolkata' }));
   assert.equal(norm.length, OVERRIDABLE.size);
@@ -307,7 +307,7 @@ test('tickState: accepted while it holds; stale after a new render or version; n
 });
 
 // ── 5. Owner's answer (9 Nov): sources.fresh by finding ──────────────────────
-const AGE = { id: 'sources.fresh', status: 'fail', label: 'Time-sensitive sources still hold', group: 'Accuracy', detail: 'Source(s) s1 are older than 7 days.', fix: 'This news has expired; reframe as an explainer or reject.' };
+const AGE = { id: 'sources.fresh', status: 'fail', label: 'Time-sensitive sources still hold', group: 'Accuracy', detail: 'Source(s) s1 are older than 7 days. Every source was re-checked in the last 24h.', fix: 'This news has expired; reframe as an explainer or reject.' };
 const GONE = { id: 'sources.fresh', status: 'fail', label: 'Time-sensitive sources still hold', group: 'Accuracy', detail: 'Source(s) s1 (changed) changed or were removed.', fix: 'Open each one.' };
 
 test('sources.fresh "older than N days" (his own limit) is accepted with the one tick; the page lists it as acceptable', async () => {
@@ -335,4 +335,23 @@ test('sources.fresh: an age finding cannot be overridden with a typed reason (on
   const ageQc = qcOf([AGE]);
   const norm = validateOverrides(ageQc, acceptAll(ageQc, tickFor(ageQc), { at: AT }));
   assert.deepEqual(blockingFails(qcOf([GONE]), norm), ['sources.fresh'], 'the same check failing the hard way is not covered');
+});
+
+test('final review L1: contentChecks says in the age finding whether every source was re-checked; only then may it be ticked', async () => {
+  const { contentChecks } = await import('../src/qc/checks.js');
+  const { classOf } = await import('../src/qc/check-classes.js');
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const base = packageFromIdea(getIdea('token-basics'), settings);
+  const now = new Date('2026-11-09T12:00:00Z');
+  const pkg = { ...base, timeSensitive: true, sources: [{ id: 's1', url: 'https://example.com/news', publisher: 'Example', title: 'News', evidenceId: 'ev1', publishedAt: '2026-10-01T00:00:00Z' }] };
+  const fresh = (lastChecked) => contentChecks(pkg, { settings, evidence: [{ id: 'ev1', status: 'ok', last_checked_at: lastChecked, check_note: null }], now }).find((c) => c.id === 'sources.fresh');
+  const checked = fresh('2026-11-09T11:00:00Z');
+  assert.equal(checked.status, 'fail');
+  assert.match(checked.detail, /^Source\(s\) s1 are older than \d+ days\. Every source was re-checked in the last \d+h\.$/);
+  assert.equal(classOf(checked).kind, 'taste', 'old news, but re-checked: his own limit, his call');
+  const unchecked = fresh('2026-10-20T00:00:00Z');
+  assert.equal(unchecked.status, 'fail');
+  assert.match(unchecked.detail, /Not re-checked in the last \d+h: s1\.$/);
+  assert.equal(classOf(unchecked).kind, 'hard', 'not re-checked: the tick must not hide that');
 });

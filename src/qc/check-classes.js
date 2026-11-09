@@ -23,9 +23,11 @@ const byFinding = (decide) => Object.freeze({ kind: 'finding', decide });
 // "I looked at the flagged moments and nothing private is shown", src/qc/privacy-confirm.js). No other check has one.
 const ownerReview = (why) => Object.freeze({ kind: 'owner_review', why });
 
-// sources.fresh: ONLY "Source(s) s1, s3 are older than 7 days." is his own limit (Setup → research), so his eyes decide;
-// a missing, unverifiable, changed, removed or disputed source, or a finding of any other shape, is hard.
-const SOURCE_AGE = /^Source\(s\) [\w-]+(?:, [\w-]+)* are older than \d{1,4} days\.$/;
+// sources.fresh: ONLY "Source(s) s1, s3 are older than 7 days. Every source was re-checked in the last 24h." is his own limit
+// (Setup → research), so his eyes decide. Old news that was NOT re-checked (the age fail hides that warning, src/qc/checks.js),
+// a missing, unverifiable, changed, removed or disputed source, a report written before the re-check sentence, or a finding of
+// any other shape, is hard.
+const SOURCE_AGE = /^Source\(s\) [\w-]+(?:, [\w-]+)* are older than \d{1,4} days\. Every source was re-checked in the last \d{1,5}h\.$/;
 const AGE_LIMIT = taste('The news is older than your own limit in Setup; you may decide it still holds.');
 
 const PRIVACY = 'Privacy: a person must check it, a tick cannot.';

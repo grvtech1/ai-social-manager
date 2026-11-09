@@ -90,7 +90,12 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
     const stale = linked.filter((s) => s.publishedAt && hoursBetween(s.publishedAt, now) > maxAge);
     const unchecked = linked.filter((s) => !evById[s.evidenceId].last_checked_at || hoursBetween(evById[s.evidenceId].last_checked_at, now) > settings.publishing.freshnessRecheckHours);
     if (bad.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${bad.map((s) => `${s.id} (${evById[s.evidenceId].status})`).join(', ')} changed or were removed.`, 'Open each one (Studio → Sources & claims): if the page still says what the video cites, press "Page still says this"; otherwise update the script, or reject.'));
-    else if (stale.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${stale.map((s) => s.id).join(', ')} are older than ${pkg.recap ? 35 : settings.research.newsMaxAgeDays} days.`, 'This news has expired; reframe as an explainer or reject.'));
+    // The age fail hides the "not re-checked" warning below, so its words say whether every source was re-checked: only then may
+    // he accept old news with the one tick (src/qc/check-classes.js reads this sentence; a report without it is hard).
+    else if (stale.length) {
+      const recheck = unchecked.length ? `Not re-checked in the last ${settings.publishing.freshnessRecheckHours}h: ${unchecked.map((s) => s.id).join(', ')}.` : `Every source was re-checked in the last ${settings.publishing.freshnessRecheckHours}h.`;
+      out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${stale.map((s) => s.id).join(', ')} are older than ${pkg.recap ? 35 : settings.research.newsMaxAgeDays} days. ${recheck}`, 'This news has expired; reframe as an explainer or reject.'));
+    }
     else if (unchecked.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'warn', `Source(s) ${unchecked.map((s) => s.id).join(', ')} not re-checked in the last ${settings.publishing.freshnessRecheckHours}h.`, 'Run QC again shortly before publishing.'));
     else out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'pass', 'All sources re-checked recently and unchanged.'));
   } else if (bad.length) {

@@ -66,12 +66,18 @@ test('OVERRIDABLE is read from the table: its taste rows and the rows that are t
 
 // Owner's answer (9 Nov): sources.fresh is taste ONLY for the "older than N days" finding (his own limit in Setup); a missing,
 // unverifiable, changed, removed or disputed source stays hard; a finding of any other shape is hard.
-test('sources.fresh: the age finding is taste; every other finding, and an unknown shape, is hard', () => {
+// Final review L1: the age finding is taste ONLY when the same report proves every source was re-checked in the window (the
+// "not re-checked" warning is hidden behind the age fail, so ticking it must not hide it); an older report without that proof is hard.
+test('sources.fresh: the age finding with every source re-checked is taste; every other finding, and an unknown shape, is hard', () => {
   const fresh = (detail, label = 'Time-sensitive sources still hold') => ({ id: 'sources.fresh', status: 'fail', label, detail });
-  assert.equal(classOf(fresh('Source(s) s1 are older than 7 days.')).kind, 'taste');
-  assert.equal(classOf(fresh('Source(s) s1, s3 are older than 35 days.')).kind, 'taste');
-  assert.match(classOf(fresh('Source(s) s1 are older than 7 days.')).why, /your own/i);
+  const OK = ' Every source was re-checked in the last 24h.';
+  assert.equal(classOf(fresh(`Source(s) s1 are older than 7 days.${OK}`)).kind, 'taste');
+  assert.equal(classOf(fresh(`Source(s) s1, s3 are older than 35 days.${OK}`)).kind, 'taste');
+  assert.match(classOf(fresh(`Source(s) s1 are older than 7 days.${OK}`)).why, /your own/i);
   for (const detail of [
+    'Source(s) s1 are older than 7 days.',
+    'Source(s) s1 are older than 7 days. Not re-checked in the last 24h: s1.',
+    `Source(s) s1 are older than 7 days.${OK} Also s2 (changed) changed or were removed.`,
     'Missing evidence: s2.',
     'Some sources are uncaptured or their latest check failed. Freshness has not been verified.',
     'Source(s) s1 (changed) changed or were removed.',

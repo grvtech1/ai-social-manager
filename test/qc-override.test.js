@@ -56,7 +56,7 @@ test('OVERRIDABLE does not include any safety, privacy, rights or platform-rule 
   // every other sources.fresh finding stays hard (test/qc-check-classes.test.js tests both branches).
   const fresh = (detail) => ({ id: 'sources.fresh', status: 'fail', detail });
   assert.throws(() => validateOverrides({ render_id: 'r', checks: [fresh('Source(s) s1 (changed) changed or were removed.')] }, [{ id: 'sources.fresh', reason: 'it is fine', accepted: true }]), (err) => err.code === 'validation_failed', 'a changed source is never accepted');
-  assert.equal(validateOverrides({ render_id: 'r', checks: [fresh('Source(s) s1 are older than 7 days.')] }, [{ id: 'sources.fresh', reason: 'it is fine', accepted: true }]).length, 1, 'the age finding with the tick');
+  assert.equal(validateOverrides({ render_id: 'r', checks: [fresh('Source(s) s1 are older than 7 days. Every source was re-checked in the last 24h.')] }, [{ id: 'sources.fresh', reason: 'it is fine', accepted: true }]).length, 1, 'the age finding with the tick');
 });
 
 test('validateOverrides: empty array returns empty array', () => {
