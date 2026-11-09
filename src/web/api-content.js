@@ -40,7 +40,8 @@ import { parseTranscript } from '../media/transcript.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { takeFramesDir } from '../media/take-frames.js';
 import { syncLedger } from '../learning/ledger.js';
-import { isTasteCheck, qcCleared, acceptView, tickState } from '../qc/override.js';
+import { isTasteCheck, qcCleared, acceptView, tickState, privacyState, findingOf } from '../qc/override.js';
+import { PRIVACY_CHECK, privacyGroups } from '../qc/privacy-confirm.js';
 import { keywordDmView } from '../community/keyword-dm.js';
 import { LINES_ENGINE, undecided } from '../content/story-plan.js';
 
@@ -279,7 +280,15 @@ export function registerContent(router, ctx) {
       .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
     // His one tick: the failing checks it may accept (with their findings) and the hard ones it may not, bound to this
     // render; the tick his approval holds, or the one a change made stale (src/qc/override.js).
-    const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, { versionId: detail.version.id, renderId: detail.render?.id, qc: detail.qc }) } : null;
+    // privacy.media (owner_review): the flagged screens as evidence (where each plays, what the scan found, a picture for a
+    // still) for his own confirmation, one box per screen, bound to this render and finding; screens = his confirmation's state.
+    const here = { versionId: detail.version?.id, renderId: detail.render?.id, qc: detail.qc };
+    const screenFail = detail.qc?.checks.find((c) => c.id === PRIVACY_CHECK && c.status === 'fail');
+    const privacy = screenFail && detail.render ? {
+      finding: findingOf(screenFail),
+      groups: privacyGroups(db, detail.render, detail.version.package).map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
+    } : null;
+    const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
     ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
   });
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
@@ -322,10 +331,11 @@ export function registerContent(router, ctx) {
     // Telegram: they are stored in overrides_json and read back only by the gates (export.js, publisher.js), this file
     // and src/qc/override.js. See src/qc/check-classes.js for which checks may be accepted at all.
     const rawOverrides = Array.isArray(b.overrides) ? b.overrides : [];
-    // accept: his one tick on the video page ({ renderId, checks: [{ id, finding }] }), checked in approve() on the same
-    // path as the reasons. This route is the only way in: a browser with his laptop session or his paired phone, the
-    // Origin and the CSRF token (createGuard). The paired phone may approve, so it may tick; the device is recorded.
-    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], overrides: rawOverrides, renderId: b.renderId, accept: b.accept ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
+    // accept: his one tick on the video page ({ renderId, checks: [{ id, finding }] }); privacy: his screen confirmation
+    // ({ renderId, finding, groups: [screen keys] }). Both are checked in approve() on the same path as the reasons. This
+    // route is the only way in: a browser with his laptop session or his paired phone, the Origin and the CSRF token
+    // (createGuard). The paired phone may approve, so it may tick and confirm; the device is recorded.
+    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], overrides: rawOverrides, renderId: b.renderId, accept: b.accept ?? null, privacy: b.privacy ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
     // Standing decisions: the owner chose not to be asked again for this voice / standard AI label.
     const remember = Array.isArray(b.remember) ? b.remember : [];
     if (remember.length) {

@@ -238,7 +238,7 @@ test('approve() needs to be told who approves (security review L2): no default r
 
 test('a hard blocker stays hard with the tick: 409 names it, nothing approved', async () => {
   const { db, item, ver, qc } = await reviewItem([TASTE_A, HARD]);
-  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], accept: tickFor(qc) }), (err) => err.code === 'conflict' && /privacy\.media/.test(err.message) && /Fix first/.test(err.hint ?? ''));
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], accept: tickFor(qc) }), (err) => err.code === 'conflict' && /privacy\.media/.test(err.message) && /Look at each flagged screen/.test(err.hint ?? ''));
   assert.equal(activeApproval(db, item.id) ?? null, null);
 });
 

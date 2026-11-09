@@ -7,7 +7,8 @@ import { transition } from './states.js';
 import { validatePackage } from './package-schema.js';
 import { withCreatorReview } from '../qc/creator-review.js';
 import { withCurrentHumanPolicy } from '../qc/human-policy.js';
-import { TYPED_OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails, acceptAll, isTasteCheck } from '../qc/override.js';
+import { TYPED_OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails, acceptAll, isTasteCheck, isOwnerReviewCheck } from '../qc/override.js';
+import { privacyGroups, confirmPrivacy } from '../qc/privacy-confirm.js';
 import { getSettings } from '../core/settings.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
 
@@ -167,12 +168,14 @@ export async function verifyIntegrity(db, versionId, render) {
   return version;
 }
 
-export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], renderId, accept = null, timeZone = 'UTC', reviewer, note = null, minutesSpent = null, device = 'laptop' }) {
+export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], renderId, accept = null, privacy = null, timeZone = 'UTC', reviewer, note = null, minutesSpent = null, device = 'laptop' }) {
   // Every caller says who approves: the owner's routes, Telegram, the auto-publish rules. No default.
   if (typeof reviewer !== 'string' || !reviewer.trim()) throw invalid('approve() needs the reviewer: who approves this video');
-  // His tick ("I watched this version and it is fine as it is") is his own tap on the video page: never Telegram,
-  // auto-publish rules, a learned rule or any job, whatever they pass.
+  // His tick ("I watched this version and it is fine as it is") and his screen confirmation ("I looked at the flagged
+  // moments and nothing private is shown") are his own taps on the video page: never Telegram, auto-publish rules, a
+  // learned rule or any job, whatever they pass.
   if (accept && reviewer !== 'owner') throw invalid('Only you can accept the checks, on the video page');
+  if (privacy && reviewer !== 'owner') throw invalid('Only you can confirm the screens, on the video page');
   // Typed reasons: at most one per check a reason may name (TYPED_OVERRIDABLE).
   if (Array.isArray(overrides) && overrides.length > TYPED_OVERRIDABLE.size) throw invalid(`At most ${TYPED_OVERRIDABLE.size} reasons, one per check a reason may name`);
   const item = getItem(db, contentId);
@@ -180,23 +183,30 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
   if (item.current_version_id !== versionId) throw conflict('A newer version exists. Review the current version.');
   const render = latestRender(db, versionId);
   if (!render) throw conflict('This version has no successful render');
-  await verifyIntegrity(db, versionId, render);
+  const checked = await verifyIntegrity(db, versionId, render);
   const qc = latestQc(db, versionId);
   if (!qc || qc.render_id !== render.id) throw conflict('Quality checks have not run on the latest render', 'Run QC first.');
+  // His screen confirmation (privacy.media, the owner_review check): the same entries, bound to this render, this finding
+  // and the screens flagged now (src/qc/privacy-confirm.js).
+  const screens = privacy ? privacyGroups(db, render, checked.package) : [];
+  const confirmed = confirmPrivacy(qc, privacy, { groups: screens, timeZone });
   // Validate overrides first (throws 422 if any override entry is malformed or non-overridable). His tick becomes the
   // same entries (acceptAll), checked on the same path; a typed entry is read as { id, reason, finding } only, so a body
   // cannot claim to be a tick. A typed body that says what it saw (renderId, each finding) is held to it: 409 when stale.
   const typed = Array.isArray(overrides) ? overrides.map((o) => ({ id: o?.id, reason: o?.reason, ...(o?.finding !== undefined ? { finding: o.finding } : {}) })) : [];
-  const normOverrides = validateOverrides(qc, [...acceptAll(qc, accept, { timeZone }), ...typed], { renderId });
+  const normOverrides = validateOverrides(qc, [...acceptAll(qc, accept, { timeZone }), ...confirmed, ...typed], { renderId });
   // Any fail not covered by a named override is still blocking.
   const blocking = blockingFails(qc, normOverrides);
   if (blocking.length) {
     // Both kinds named at once, so one round of fixes is enough.
     const tasteIds = new Set(qc.checks.filter((c) => c.status === 'fail' && isTasteCheck(c)).map((c) => c.id));
-    const mustFix = blocking.filter((id) => !tasteIds.has(id));
+    const reviewIds = new Set(qc.checks.filter((c) => c.status === 'fail' && isOwnerReviewCheck(c)).map((c) => c.id));
+    const mustFix = blocking.filter((id) => !tasteIds.has(id) && !reviewIds.has(id));
+    const needLook = blocking.filter((id) => reviewIds.has(id));
     const needReason = blocking.filter((id) => tasteIds.has(id));
     const hint = [
       mustFix.length ? `Fix first (cannot be overridden): ${mustFix.map((id) => (id === UNEXPLAINED_FAIL ? 'the report is marked failed with no failing check, so run Quality checks again' : id)).join(', ')}.` : null,
+      needLook.length ? `Look at each flagged screen and confirm nothing private is shown: ${needLook.join(', ')}.` : null,
       needReason.length ? `${mustFix.length ? 'Then watch' : 'Watch'} the video and tick "I watched this version and it is fine as it is" for: ${needReason.join(', ')}.` : null,
     ].filter(Boolean).join(' ');
     throw conflict(`Quality checks have blocking failures: ${blocking.join(', ')}`, hint);
@@ -230,7 +240,11 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
     // never in logs, AI prompts, the learning ledger, cloud bundles or Telegram). His tick has its own event: the
     // checks with the findings he accepted, the version, the render and its video file, the device.
     const byTick = normOverrides.filter((o) => o.accepted);
-    const byReason = normOverrides.filter((o) => !o.accepted);
+    const byReason = normOverrides.filter((o) => !o.accepted && !o.confirmed);
+    const byScreen = normOverrides.filter((o) => o.confirmed);
+    if (byScreen.length) {
+      db.audit(reviewer, 'qc.privacy_confirm', contentId, { versionId, renderId: render.id, video: render.video_sha256, finding: byScreen[0].finding, screens: screens.map((s) => s.key), device });
+    }
     if (byReason.length) {
       db.audit(reviewer, 'qc.override', contentId, { versionId, renderId: render.id, checks: byReason.map((o) => o.id), device });
     }

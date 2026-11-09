@@ -7,6 +7,9 @@
 //           misleading (privacy, rights, honesty, AI disclosure, his Human-only rule, a broken or unreadable file); and
 //           every check that only warns or asks for his own tick today, so that one which starts failing one day blocks
 //           until someone classifies it here, with a review.
+//   owner_review - privacy.media only: never covered by the tick, cleared only by his explicit look at each flagged
+//           screen (src/qc/privacy-confirm.js), bound to the render and the finding like the tick.
+//   finding - decided per finding (sources.fresh: only his own "older than N days" limit is taste).
 //
 // Every check id a QC report can carry is listed (test/qc-check-classes.test.js scans src/qc, src/critic and the
 // fact checks, fails when one is missing, and checks every taste row has a real fail path). An id that is NOT here is
@@ -16,6 +19,9 @@ const taste = (why) => Object.freeze({ kind: 'taste', why });
 const hard = (why) => Object.freeze({ kind: 'hard', why });
 // A row decided by what the check found: decide(check) returns taste or hard. Without a finding to read, it is hard.
 const byFinding = (decide) => Object.freeze({ kind: 'finding', decide });
+// owner_review: hard for the tick, and satisfiable ONLY by its own explicit confirmation on the video page (privacy.media:
+// "I looked at the flagged moments and nothing private is shown", src/qc/privacy-confirm.js). No other check has one.
+const ownerReview = (why) => Object.freeze({ kind: 'owner_review', why });
 
 // sources.fresh: ONLY "Source(s) s1, s3 are older than 7 days." is his own limit (Setup → research), so his eyes decide;
 // a missing, unverifiable, changed, removed or disputed source, or a finding of any other shape, is hard.
@@ -57,7 +63,7 @@ export const CHECK_CLASSES = Object.freeze({
   'instagram.caption_hashtags': hard(PLATFORM),
   'youtube.chapters': hard(PLATFORM),
   // ---- hard: privacy, rights, AI labels and his own rules ----
-  'privacy.media': hard(PRIVACY),
+  'privacy.media': ownerReview('Privacy: look at each flagged screen yourself and confirm nothing private is shown.'),
   'privacy.screen_scan': hard(PRIVACY),
   'privacy.text': hard(PRIVACY),
   'content.links': hard(PRIVACY),
@@ -145,7 +151,7 @@ const UNKNOWN = hard('This check is new and not classified yet, so it must be fi
 
 const rowOf = (id) => (typeof id === 'string' && Object.hasOwn(CHECK_CLASSES, id) ? CHECK_CLASSES[id] : UNKNOWN);
 
-/** { kind: 'taste' | 'hard', why } of one check as it was found (a finding row reads check.detail); unknown ids are hard. */
+/** { kind: 'taste' | 'hard' | 'owner_review', why } of one check as it was found (a finding row reads check.detail); unknown ids are hard. */
 export const classOf = (check) => {
   const row = rowOf(check?.id);
   return row.kind === 'finding' ? row.decide(check) : row;

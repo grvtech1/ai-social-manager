@@ -28,6 +28,8 @@ export const TYPED_OVERRIDABLE = Object.freeze(new Set(ORIGINAL_TYPED.filter((id
 
 /** True when this failing check may be accepted: its class in the one table, for what it found, is taste. */
 export const isTasteCheck = (c) => classOf(c).kind === 'taste';
+/** True when this failing check is cleared only by its own explicit confirmation (privacy.media: src/qc/privacy-confirm.js). */
+export const isOwnerReviewCheck = (c) => classOf(c).kind === 'owner_review';
 
 // A report marked failed with no failing check in it (an older, restored or edited row; a creator check rewritten to
 // manual): there is nothing he could name his way past, so it always blocks.
@@ -78,8 +80,11 @@ export function validateOverrides(qc, overrides, { renderId } = {}) {
     if (seen.has(id)) continue; // silently de-duplicate
     const check = fails.get(id);
     if (!check) throw invalid(`"${id}" is not a currently failing check on this QC report and cannot be overridden`);
-    const allowed = isTasteCheck(check) && (o.accepted === true || TYPED_OVERRIDABLE.has(id));
-    if (!allowed) throw invalid(`"${id}" cannot be overridden with a reason — ${isTasteCheck(check) ? 'watch the video and use the one tick' : 'it must be fixed (privacy, rights, honesty, platform rule or file integrity)'}`);
+    // A screen confirmation (confirmed: true, made only by confirmPrivacy) clears only an owner_review check; the tick and a
+    // typed reason clear only a taste check. A hard check: nothing.
+    const review = o.confirmed === true;
+    const allowed = review ? isOwnerReviewCheck(check) : isTasteCheck(check) && (o.accepted === true || TYPED_OVERRIDABLE.has(id));
+    if (!allowed) throw invalid(`"${id}" cannot be overridden this way — ${isTasteCheck(check) ? 'watch the video and use the one tick' : isOwnerReviewCheck(check) ? 'look at each flagged screen and confirm it' : 'it must be fixed (privacy, rights, honesty, platform rule or file integrity)'}`);
     const finding = findingOf(check);
     if (o.finding !== undefined && o.finding !== finding) throw conflict(`${STALE_ACCEPT}: "${check.label ?? id}" now says something else.`, WATCH_AGAIN);
     const reason = cleanReason(o.reason);
@@ -87,7 +92,7 @@ export function validateOverrides(qc, overrides, { renderId } = {}) {
       throw invalid(`The reason for "${id}" needs at least 3 letters or digits, and 300 characters at most`);
     }
     seen.add(id);
-    out.push({ id, reason, finding, ...(o.accepted === true ? { accepted: true } : {}) });
+    out.push({ id, reason, finding, ...(review ? { confirmed: true } : o.accepted === true ? { accepted: true } : {}) });
   }
   return out;
 }
@@ -111,7 +116,7 @@ export function acceptView(qc) {
 }
 
 // "9 Nov 2026, 18:40" in his time zone (UTC, said, if the zone is not one the clock knows).
-function whenText(at, timeZone) {
+export function whenText(at, timeZone) {
   const opts = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
   try {
     return new Intl.DateTimeFormat('en-GB', { ...opts, timeZone }).format(at);
@@ -120,16 +125,15 @@ function whenText(at, timeZone) {
   }
 }
 
-// "Owner watched this version and accepted: A, B and 3 more (9 Nov 2026, 18:40)", never over MAX_REASON characters.
-function acceptReason(labels, when) {
-  const head = 'Owner watched this version and accepted: ';
+// "<head>A, B and 3 more (9 Nov 2026, 18:40)", never over MAX_REASON characters: the reason written for him.
+export function writtenReason(head, labels, when, unit = 'checks') {
   const tail = ` (${when})`;
   for (let n = labels.length; n > 0; n -= 1) {
     const more = labels.length - n;
     const text = `${head}${labels.slice(0, n).join(', ')}${more ? ` and ${more} more` : ''}${tail}`;
     if (text.length <= MAX_REASON) return text;
   }
-  return `${head}${labels.length} checks${tail}`.slice(0, MAX_REASON);
+  return `${head}${labels.length} ${unit}${tail}`.slice(0, MAX_REASON);
 }
 
 /**
@@ -143,10 +147,25 @@ export function tickState(approvals, { versionId, renderId, qc }) {
   const ticked = (last?.overrides ?? []).filter((o) => o?.accepted === true);
   if (!ticked.length) return { accepted: null, stale: null };
   const labelOf = new Map((qc?.checks ?? []).map((c) => [c.id, c.label ?? c.id]));
-  const holds = !last.revoked_at && last.version_id === versionId && last.render_id === renderId && qc?.render_id === renderId && blockingFails(qc, last.overrides).length === 0;
+  const holds = approvalHolds(last, { versionId, renderId, qc });
   if (holds) return { accepted: { at: last.created_at, checks: ticked.map((o) => ({ id: o.id, label: labelOf.get(o.id) ?? o.id })) }, stale: null };
   if (last.revoked_at && !/^superseded/.test(last.revoked_reason ?? '')) return { accepted: null, stale: null };
   return { accepted: null, stale: { at: last.created_at, count: ticked.length } };
+}
+
+// His approval still holds for this version, render and report (the gates would let it through).
+const approvalHolds = (a, { versionId, renderId, qc }) => !a.revoked_at && a.version_id === versionId && a.render_id === renderId && qc?.render_id === renderId && blockingFails(qc, a.overrides).length === 0;
+
+/**
+ * The same for his screen confirmation: checked { at } ("Screen checked by you on 9 Nov 18:40") while the approval that
+ * carries it holds; stale { at } when a change made it stale; neither otherwise.
+ */
+export function privacyState(approvals, { versionId, renderId, qc }) {
+  const last = (approvals ?? []).find((a) => a.decision === 'approved');
+  if (!(last?.overrides ?? []).some((o) => o?.confirmed === true)) return { checked: null, stale: null };
+  if (approvalHolds(last, { versionId, renderId, qc })) return { checked: { at: last.created_at }, stale: null };
+  if (last.revoked_at && !/^superseded/.test(last.revoked_reason ?? '')) return { checked: null, stale: null };
+  return { checked: null, stale: { at: last.created_at } };
 }
 
 /**
@@ -170,18 +189,25 @@ export function acceptAll(qc, accept, { at = new Date(), timeZone = 'UTC' } = {}
   const gone = [...given.keys()].filter((id) => !fails.some((c) => c.id === id));
   if (gone.length) throw conflict(`${STALE_ACCEPT}: ${gone.join(', ')} no longer failed.`, WATCH_AGAIN);
   const labelOf = new Map(fails.map((c) => [c.id, c.label ?? c.id]));
-  const reason = acceptReason([...given.keys()].map((id) => labelOf.get(id)), whenText(at, timeZone));
+  const reason = writtenReason('Owner watched this version and accepted: ', [...given.keys()].map((id) => labelOf.get(id)), whenText(at, timeZone));
   return [...given].map(([id, finding]) => ({ id, reason, finding, accepted: true }));
 }
 
 /**
  * The ids of failing checks that no override covers, plus UNEXPLAINED_FAIL for a report failed with no failing check.
- * An override covers a fail only when the failing check's class is taste and it was given for this very finding (even
- * one read back from a stored approval, whatever wrote it).
+ * An override covers a fail only when it was given for this very finding (even one read back from a stored approval,
+ * whatever wrote it) and its kind fits the check's class: a tick or a reason for a taste check, a screen confirmation for
+ * the owner_review check. A hard check is never covered.
  */
 export function blockingFails(qc, overrides) {
-  const covered = new Set((overrides ?? []).filter((o) => typeof o?.id === 'string' && typeof o.finding === 'string').map((o) => `${o.id}:${o.finding}`));
-  const fails = qc.checks.filter((c) => c.status === 'fail' && !(isTasteCheck(c) && covered.has(`${c.id}:${findingOf(c)}`))).map((c) => c.id);
+  const given = (overrides ?? []).filter((o) => typeof o?.id === 'string' && typeof o.finding === 'string');
+  const byTaste = new Set(given.filter((o) => o.confirmed !== true).map((o) => `${o.id}:${o.finding}`));
+  const byReview = new Set(given.filter((o) => o.confirmed === true).map((o) => `${o.id}:${o.finding}`));
+  const covered = (c) => {
+    const key = `${c.id}:${findingOf(c)}`;
+    return isTasteCheck(c) ? byTaste.has(key) : isOwnerReviewCheck(c) ? byReview.has(key) : false;
+  };
+  const fails = qc.checks.filter((c) => c.status === 'fail' && !covered(c)).map((c) => c.id);
   return unexplained(qc) ? [...fails, UNEXPLAINED_FAIL] : fails;
 }
 

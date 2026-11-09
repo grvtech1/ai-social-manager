@@ -50,10 +50,10 @@ test('a new, unclassified check is hard: never accepted with the tick, never ove
 
 test('every row is taste or hard with a plain-English reason (no Hinglish, no empty why); a finding row decides per finding', () => {
   for (const [id, c] of Object.entries(CHECK_CLASSES)) {
-    assert.ok(['taste', 'hard', 'finding'].includes(c.kind), `${id}: kind`);
+    assert.ok(['taste', 'hard', 'finding', 'owner_review'].includes(c.kind), `${id}: kind`);
     assert.ok(Object.isFrozen(c), `${id}: frozen`);
     const shown = c.kind === 'finding' ? checkClass(id) : c;
-    assert.ok(['taste', 'hard'].includes(shown.kind), `${id}: resolved kind`);
+    assert.ok(['taste', 'hard', 'owner_review'].includes(shown.kind), `${id}: resolved kind`);
     assert.ok(typeof shown.why === 'string' && shown.why.length >= 10 && shown.why.length <= 160, `${id}: why`);
   }
   assert.ok(Object.isFrozen(CHECK_CLASSES));
@@ -103,7 +103,7 @@ test('the checks he could already override stay taste (but critic.story); the pl
   assert.equal(checkClass('critic.story').kind, 'hard');
   const hardIds = [
     'video.present', 'video.format', 'video.faststart', 'video.size', 'video.duration', 'audio.intelligible', // the platform refuses / broken file
-    'privacy.media', 'privacy.text', 'privacy.screen_scan', 'presenter.review', 'content.links', // privacy
+    'privacy.text', 'privacy.screen_scan', 'presenter.review', 'content.links', // privacy
     'assets.rights', 'assets.voice', 'disclosure.stock', // rights
     'disclosure.ai', 'disclosure.voice_match', 'human.only', // AI labels and his Human-only rule
     'claims.sourced', 'claims.rumor', 'sources.fresh', 'sources.verified', 'facts.pack', 'motion.quotes', 'content.no_fake_experience', 'demo.present', 'language.hype', // honesty
