@@ -40,7 +40,7 @@ import { parseTranscript } from '../media/transcript.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { takeFramesDir } from '../media/take-frames.js';
 import { syncLedger } from '../learning/ledger.js';
-import { OVERRIDABLE, qcCleared } from '../qc/override.js';
+import { OVERRIDABLE, qcCleared, acceptView, tickState } from '../qc/override.js';
 import { keywordDmView } from '../community/keyword-dm.js';
 import { LINES_ENGINE, undecided } from '../content/story-plan.js';
 
@@ -277,7 +277,10 @@ export function registerContent(router, ctx) {
     const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording', 'page_still'].includes(a.kind) && a.assetId)
       .map((a) => db.get('SELECT id, original_name, path, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !a.privacy_checked)
       .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
-    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
+    // His one tick: the failing checks it may accept (with their findings) and the hard ones it may not, bound to this
+    // render; the tick his approval holds, or the one a change made stale (src/qc/override.js).
+    const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, { versionId: detail.version.id, renderId: detail.render?.id, qc: detail.qc }) } : null;
+    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
   });
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
     `SELECT j.id, j.type, j.status, j.attempts, j.max_attempts, j.last_error, j.created_at, j.updated_at,
@@ -318,7 +321,10 @@ export function registerContent(router, ctx) {
     // cloud bundles or Telegram — they are stored in overrides_json and read back only by the gates
     // (export.js, publisher.js) and the UI (studio.js). See src/qc/override.js for the allowlist.
     const rawOverrides = Array.isArray(b.overrides) ? b.overrides.slice(0, 20) : [];
-    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], overrides: rawOverrides, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
+    // accept: his one tick on the video page ({ renderId, checks: [{ id, finding }] }), checked in approve() on the same
+    // path as the reasons. This route is the only way in: a browser with his laptop session or his paired phone, the
+    // Origin and the CSRF token (createGuard). The paired phone may approve, so it may tick; the device is recorded.
+    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], overrides: rawOverrides, accept: b.accept ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
     // Standing decisions: the owner chose not to be asked again for this voice / standard AI label.
     const remember = Array.isArray(b.remember) ? b.remember : [];
     if (remember.length) {

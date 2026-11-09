@@ -222,3 +222,21 @@ test('a new version after the approval revokes it; the stored ticks do not cover
   assert.notEqual(qc2.render_id, qc.render_id);
   await assert.rejects(approve(db, item.id, { versionId: v2.id, acknowledged: [], accept: tickFor(qc) }), (err) => err.code === 'conflict');
 });
+
+// ── 4. tickState: what the page says about his last tick ─────────────────────
+test('tickState: accepted while it holds; stale after a new render or version; nothing after a reject, a cancel or a typed approval', async () => {
+  const { tickState } = await import('../src/qc/override.js');
+  const qc = qcOf([TASTE_A], 'rnd_1');
+  const [o] = validateOverrides(qc, acceptAll(qc, tickFor(qc), { at: AT }));
+  const appr = (extra) => ({ decision: 'approved', version_id: 'ver_1', render_id: 'rnd_1', created_at: '2026-11-09T13:10:00Z', revoked_at: null, revoked_reason: null, overrides: [o], ...extra });
+  const here = { versionId: 'ver_1', renderId: 'rnd_1', qc };
+  assert.deepEqual(tickState([appr()], here).accepted, { at: '2026-11-09T13:10:00Z', checks: [{ id: 'hook.matches', label: 'Hook opens the video' }] });
+  assert.deepEqual(tickState([appr()], { ...here, renderId: 'rnd_2', qc: qcOf([TASTE_A], 'rnd_2') }), { accepted: null, stale: { at: '2026-11-09T13:10:00Z', count: 1 } }, 're-rendered');
+  assert.equal(tickState([appr({ revoked_at: 'x', revoked_reason: 'superseded by v2' })], { ...here, versionId: 'ver_2' }).stale.count, 1, 'a new version');
+  assert.equal(tickState([appr()], { ...here, qc: qcOf([{ ...TASTE_A, detail: 'changed' }], 'rnd_1') }).stale.count, 1, 'a changed finding');
+  assert.deepEqual(tickState([appr({ revoked_at: 'x', revoked_reason: 'rejected' })], here), { accepted: null, stale: null });
+  assert.deepEqual(tickState([appr({ revoked_at: 'x', revoked_reason: 'cancelled by owner' })], here), { accepted: null, stale: null });
+  assert.deepEqual(tickState([appr({ overrides: [{ ...o, accepted: undefined }] })], here), { accepted: null, stale: null }, 'a typed reason is not a tick');
+  assert.deepEqual(tickState([{ decision: 'rejected' }, appr()], here).accepted.checks.length, 1, 'the newest APPROVAL counts');
+  assert.deepEqual(tickState([], here), { accepted: null, stale: null });
+});

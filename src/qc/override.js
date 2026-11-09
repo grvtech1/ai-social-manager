@@ -116,6 +116,23 @@ function acceptReason(labels, when) {
 }
 
 /**
+ * What the video page says about his last tick, from the approvals (newest first, overrides decoded) and what is
+ * current: accepted { at, checks: [{ id, label }] } while the approval it made still holds for this version, render and
+ * report; stale { at, count } when that approval no longer covers what is there (a new version, a re-render, a changed
+ * finding); neither when his latest approval had no tick or he rejected or cancelled since.
+ */
+export function tickState(approvals, { versionId, renderId, qc }) {
+  const last = (approvals ?? []).find((a) => a.decision === 'approved');
+  const ticked = (last?.overrides ?? []).filter((o) => o?.accepted === true);
+  if (!ticked.length) return { accepted: null, stale: null };
+  const labelOf = new Map((qc?.checks ?? []).map((c) => [c.id, c.label ?? c.id]));
+  const holds = !last.revoked_at && last.version_id === versionId && last.render_id === renderId && qc?.render_id === renderId && blockingFails(qc, last.overrides).length === 0;
+  if (holds) return { accepted: { at: last.created_at, checks: ticked.map((o) => ({ id: o.id, label: labelOf.get(o.id) ?? o.id })) }, stale: null };
+  if (last.revoked_at && !/^superseded/.test(last.revoked_reason ?? '')) return { accepted: null, stale: null };
+  return { accepted: null, stale: { at: last.created_at, count: ticked.length } };
+}
+
+/**
  * His one tick, "I watched this version and it is fine as it is": accept = { renderId, checks: [{ id, finding }] }, the
  * render and the failing taste checks exactly as the page showed them. Returns the override entries for
  * validateOverrides (which checks each id and finding again): { id, reason, finding, accepted: true }, the reason
