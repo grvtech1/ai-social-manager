@@ -1,16 +1,17 @@
 // Which failing quality checks he may accept with his one tick ("I watched this version and it is fine as it is") and
 // which must be fixed. ONE table, the single source of truth: OVERRIDABLE (src/qc/override.js) is read from it.
 //
-//   taste - a measurement of how the video looks or sounds, or a craft rule. His eyes and ears decide: a failing one may
-//           be accepted, for this exact version only.
-//   hard  - a platform would refuse the file or the post, or publishing it would be unsafe, illegal or misleading:
-//           privacy, rights, honesty, AI disclosure, his Human-only rule, a broken or unreadable file. Never accepted.
+//   taste - a check that CAN fail today and measures how the video looks or sounds, or a craft rule. His eyes and ears
+//           decide: a failing one may be accepted, for this exact version only.
+//   hard  - everything else: a platform would refuse the file or the post, or publishing it would be unsafe, illegal or
+//           misleading (privacy, rights, honesty, AI disclosure, his Human-only rule, a broken or unreadable file); and
+//           every check that only warns or asks for his own tick today, so that one which starts failing one day blocks
+//           until someone classifies it here, with a review.
 //
 // Every check id a QC report can carry is listed (test/qc-check-classes.test.js scans src/qc, src/critic and the
-// fact checks and fails when one is missing). An id that is NOT here is hard: a new check blocks until someone
-// classifies it here, with a review. The tick only ever covers checks whose status is 'fail': warnings and manual
-// checks keep their own ticks, whatever their class. `why` is plain English: for a hard check the video page shows it
-// as the reason no tick is offered.
+// fact checks, fails when one is missing, and checks every taste row has a real fail path). An id that is NOT here is
+// hard. The tick only ever covers checks whose status is 'fail': warnings and manual checks keep their own ticks,
+// whatever their class. `why` is plain English: for a hard check the video page shows it as the reason no tick is offered.
 const taste = (why) => Object.freeze({ kind: 'taste', why });
 const hard = (why) => Object.freeze({ kind: 'hard', why });
 
@@ -20,49 +21,49 @@ const PLATFORM = 'The platforms refuse this, so the post would fail.';
 const BROKEN = 'The video file itself is broken or missing.';
 const LOOK = 'How it looks or sounds: your eyes and ears decide.';
 const CRAFT = 'A craft rule: you may decide it works as it is.';
+// A check that never blocks today (a warning, or a check you tick yourself): if it ever fails, it is fixed, not ticked.
+const WARN_ONLY = 'This check only warns or asks you to look today; if it ever blocks, it must be fixed.';
 
 export const CHECK_CLASSES = Object.freeze({
-  // ---- the file and the platforms' limits (src/qc/checks.js renderChecks) ----
+  // ---- taste: can fail today, and only his eyes and ears can say whether it matters ----
+  'audio.clipping': taste(LOOK),
+  'captions.fit': taste(LOOK),
+  'captions.face_clearance': taste(LOOK),
+  'slides.fit': taste(LOOK),
+  'critic.loudness': taste(LOOK),
+  'critic.broll': taste(LOOK),
+  'hook.matches': taste(CRAFT),
+  'content.takeaway': taste(CRAFT),
+  'content.cta': taste(CRAFT),
+  'series.length': taste(CRAFT),
+  // ---- hard: the file and the platforms' limits (src/qc/checks.js renderChecks) ----
   'video.present': hard(BROKEN),
   'video.format': hard('The file is not the 1080 x 1920 H.264 video with AAC sound that the platforms are sent.'),
   'video.faststart': hard('Instagram refuses an MP4 whose index sits at the end of the file.'),
   'video.size': hard('Instagram refuses a file over 300 MB.'),
   'video.duration': hard('Outside 3 seconds to 3 minutes the platforms refuse the video.'),
-  'video.stream_durations': taste(LOOK),
+  'video.stream_durations': hard('Sound and picture must end together, or the last frame freezes on the platforms.'),
   'audio.intelligible': hard('The sound is almost silent: the narration is missing or broken.'),
-  'audio.clipping': taste(LOOK),
-  'audio.loudness': taste(LOOK),
-  'audio.silence': taste(LOOK),
-  'captions.fit': taste(LOOK),
-  'captions.match': taste(LOOK),
-  'captions.face_clearance': taste(LOOK),
-  'slides.fit': taste(LOOK),
-  'cuts.frames': taste(LOOK),
-  'motion.fit': taste(LOOK),
-  'pages.highlights': taste(LOOK),
-  'demo.recording_fit': taste(LOOK),
-  'moves.warnings': taste(LOOK),
-  'edit.ai_skipped': taste(LOOK),
-  'recording.quality': taste(LOOK),
-  'look.applied': taste(LOOK),
-  'facebook.version': taste('The Facebook cut is your call (YouTube and Instagram get the whole video).'),
-  'instagram.safe': taste(LOOK),
-  'youtube.chapters': taste(CRAFT),
-  'assets.rights': hard('Rights: every picture, clip and music track needs recorded usage rights for each platform.'),
-  'assets.voice': hard('Rights: the voice licence (and consent for a cloned voice) must be confirmed.'),
-  'privacy.media': hard(PRIVACY),
-  'privacy.screen_scan': hard(PRIVACY),
-  // ---- the script and its metadata (src/qc/checks.js contentChecks) ----
-  'package.valid': hard('The script is incomplete, so the titles and captions cannot be sent.'),
-  'content.placeholders': hard('The script still has [EDIT] placeholders that would be published.'),
+  'instagram.safe': hard(PLATFORM),
+  'facebook.version': hard('Facebook takes 90 seconds at most: the Facebook version is confirmed with its own button.'),
   'metadata.limits': hard(PLATFORM),
   'instagram.caption_hashtags': hard(PLATFORM),
+  'youtube.chapters': hard(PLATFORM),
+  // ---- hard: privacy, rights, AI labels and his own rules ----
+  'privacy.media': hard(PRIVACY),
+  'privacy.screen_scan': hard(PRIVACY),
   'privacy.text': hard(PRIVACY),
   'content.links': hard(PRIVACY),
-  'disclosure.ai': hard('The platforms require the AI label to be on when AI made the presenter or the clips.'),
-  'disclosure.stock': hard('Rights: stock clips must be credited.'),
-  'disclosure.voice_match': hard('The descriptions must say truthfully whether the voice is synthetic.'),
   'presenter.review': hard(PRIVACY),
+  'assets.rights': hard('Rights: every picture, clip and music track needs recorded usage rights for each platform.'),
+  'assets.voice': hard('Rights: the voice licence (and consent for a cloned voice) must be confirmed.'),
+  'disclosure.stock': hard('Rights: stock clips must be credited.'),
+  'disclosure.ai': hard('The platforms require the AI label to be on when AI made the presenter or the clips.'),
+  'disclosure.voice_match': hard('The descriptions must say truthfully whether the voice is synthetic.'),
+  'human.only': hard('Your Human-only rule is on: the narration and presenter must be your own recording.'),
+  'creator.voice': hard('A person must confirm the voice is really yours.'),
+  'creator.avatar_identity': hard('A person must confirm the avatar is really you.'),
+  // ---- hard: honesty, and what the video says matching the script ----
   'claims.sourced': hard(HONEST),
   'claims.rumor': hard(HONEST),
   'claims.attribution': hard(HONEST),
@@ -81,52 +82,55 @@ export const CHECK_CLASSES = Object.freeze({
   'demo.present': hard(HONEST),
   'demo.real': hard(HONEST),
   'language.hype': hard('Exaggerated promises ("guaranteed", "get rich") mislead viewers and break platform rules.'),
-  'human.only': hard('Your Human-only rule is on: the narration and presenter must be your own recording.'),
-  'hook.matches': taste(CRAFT),
-  'content.takeaway': taste(CRAFT),
-  'content.cta': taste(CRAFT),
-  'content.language': taste(CRAFT),
-  'content.original_value': taste(CRAFT),
-  'content.repeat_story': taste(CRAFT),
-  'series.length': taste(CRAFT),
-  // ---- the hook, the writing and his delivery (src/qc/hook*.js, spoken.js, run.js, creator-review.js) ----
-  'hook.formula': taste(CRAFT),
-  'hook.length': taste(CRAFT),
-  'hook.opener_style': taste(CRAFT),
-  'hook.rehook': taste(CRAFT),
-  'hook.title_words': taste(CRAFT),
-  'hook.first_frame': taste(CRAFT),
-  'hook.first_change': taste(LOOK),
-  'title.keyword': taste(CRAFT),
-  'writing.human': taste(CRAFT),
-  'writing.rhythm': taste(CRAFT),
-  'writing.spoken': taste(CRAFT),
-  'cta.spoken': taste(CRAFT),
-  'narration.matches_script': taste(CRAFT),
-  'creator.delivery': taste(LOOK),
-  'creator.visuals': taste(LOOK),
-  'creator.payoff': taste(CRAFT),
-  'creator.voice': taste(LOOK),
-  'creator.avatar_identity': hard('A person must confirm the avatar is really you.'),
-  // ---- the critic: the finished video measured (src/critic) ----
-  'critic.loudness': taste(LOOK),
-  'critic.broll': taste(LOOK),
-  'critic.story': taste('Script lines missing from the video: you may decide it works without them.'),
-  'critic.cover': taste(LOOK),
-  'critic.transitions': taste(LOOK),
-  'critic.word_ends': taste(LOOK),
-  'critic.first_word': taste(CRAFT),
-  'critic.first_frame_motion': taste(LOOK),
-  'critic.static_stretch': taste(LOOK),
-  // ---- motion and change numbers, hints only (src/qc/media-metrics.js) ----
-  'audio.true_peak': taste(LOOK),
-  'cuts.per_min': taste(LOOK),
-  'motion.mean': taste(LOOK),
-  'motion.still_run': taste(LOOK),
-  'quality.numbers': taste(LOOK),
-  'video.black_frames': taste(LOOK),
-  // ---- bookkeeping ----
-  'cost.summary': taste(CRAFT),
+  'content.original_value': hard('A person must confirm the video adds something of its own, not a restated announcement.'),
+  'cta.spoken': hard('The call to action in the script must be said or shown.'),
+  'narration.matches_script': hard('What is said must match the script it was checked against.'),
+  'captions.match': hard('The captions must show the words that are spoken.'),
+  // Script lines missing from the video: a missing line may carry a claim, a hedge, an attribution or a disclosure, and
+  // the finding does not say which scene each line came from, so it is never ticked away.
+  'critic.story': hard('A missing script line may carry a claim, a source or a label, so put it back or leave it out on purpose.'),
+  // ---- hard: a broken script, and every check that never blocks today (warnings and checks he ticks himself) ----
+  'package.valid': hard('The script is incomplete, so the titles and captions cannot be sent.'),
+  'content.placeholders': hard('The script still has [EDIT] placeholders that would be published.'),
+  'audio.loudness': hard(WARN_ONLY),
+  'audio.silence': hard(WARN_ONLY),
+  'cuts.frames': hard(WARN_ONLY),
+  'motion.fit': hard(WARN_ONLY),
+  'pages.highlights': hard(WARN_ONLY),
+  'demo.recording_fit': hard(WARN_ONLY),
+  'moves.warnings': hard(WARN_ONLY),
+  'edit.ai_skipped': hard(WARN_ONLY),
+  'recording.quality': hard(WARN_ONLY),
+  'look.applied': hard(WARN_ONLY),
+  'content.language': hard(WARN_ONLY),
+  'content.repeat_story': hard(WARN_ONLY),
+  'hook.formula': hard(WARN_ONLY),
+  'hook.length': hard(WARN_ONLY),
+  'hook.opener_style': hard(WARN_ONLY),
+  'hook.rehook': hard(WARN_ONLY),
+  'hook.title_words': hard(WARN_ONLY),
+  'hook.first_frame': hard(WARN_ONLY),
+  'hook.first_change': hard(WARN_ONLY),
+  'title.keyword': hard(WARN_ONLY),
+  'writing.human': hard(WARN_ONLY),
+  'writing.rhythm': hard(WARN_ONLY),
+  'writing.spoken': hard(WARN_ONLY),
+  'creator.delivery': hard(WARN_ONLY),
+  'creator.visuals': hard(WARN_ONLY),
+  'creator.payoff': hard(WARN_ONLY),
+  'critic.cover': hard(WARN_ONLY),
+  'critic.transitions': hard(WARN_ONLY),
+  'critic.word_ends': hard(WARN_ONLY),
+  'critic.first_word': hard(WARN_ONLY),
+  'critic.first_frame_motion': hard(WARN_ONLY),
+  'critic.static_stretch': hard(WARN_ONLY),
+  'audio.true_peak': hard(WARN_ONLY),
+  'cuts.per_min': hard(WARN_ONLY),
+  'motion.mean': hard(WARN_ONLY),
+  'motion.still_run': hard(WARN_ONLY),
+  'quality.numbers': hard(WARN_ONLY),
+  'video.black_frames': hard(WARN_ONLY),
+  'cost.summary': hard(WARN_ONLY),
   'qc.unexplained_fail': hard('The report says failed but names no check: run the quality checks again.'),
 });
 

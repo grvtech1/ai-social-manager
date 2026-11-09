@@ -62,10 +62,13 @@ test('OVERRIDABLE is read from the table: exactly its taste rows', () => {
   assert.deepEqual([...OVERRIDABLE].sort(), taste);
 });
 
-test('the checks he could already override stay taste; the platform, privacy, rights, honesty and file rules stay hard', () => {
-  for (const id of ['hook.matches', 'content.takeaway', 'content.cta', 'series.length', 'captions.fit', 'slides.fit', 'audio.clipping', 'critic.loudness', 'critic.broll', 'critic.story']) {
+test('the checks he could already override stay taste (but critic.story); the platform, privacy, rights, honesty and file rules stay hard', () => {
+  for (const id of ['hook.matches', 'content.takeaway', 'content.cta', 'series.length', 'captions.fit', 'slides.fit', 'audio.clipping', 'critic.loudness', 'critic.broll']) {
     assert.equal(checkClass(id).kind, 'taste', id);
   }
+  // Security review L1: a missing script line may carry a claim, a hedge, an attribution or a disclosure, and the finding does
+  // not say which scene it came from, so it is hard.
+  assert.equal(checkClass('critic.story').kind, 'hard');
   const hardIds = [
     'video.present', 'video.format', 'video.faststart', 'video.size', 'video.duration', 'audio.intelligible', // the platform refuses / broken file
     'privacy.media', 'privacy.text', 'privacy.screen_scan', 'presenter.review', 'content.links', // privacy
@@ -77,10 +80,29 @@ test('the checks he could already override stay taste; the platform, privacy, ri
   for (const id of hardIds) assert.equal(checkClass(id).kind, 'hard', id);
 });
 
-test('the one new taste id is captions.face_clearance (a caption over the face is a look, like captions.fit)', () => {
-  const before = new Set(['hook.matches', 'content.takeaway', 'content.cta', 'series.length', 'captions.fit', 'slides.fit', 'audio.clipping', 'critic.loudness', 'critic.broll', 'critic.story']);
-  // The checks that can FAIL today (the only ones the tick ever covers) and are taste:
-  const canFail = ['package.valid', 'content.placeholders', 'claims.sourced', 'claims.rumor', 'sources.fresh', 'hook.matches', 'content.takeaway', 'content.cta', 'language.hype', 'content.no_fake_experience', 'demo.present', 'metadata.limits', 'privacy.text', 'disclosure.ai', 'video.present', 'video.format', 'video.faststart', 'video.size', 'video.duration', 'audio.clipping', 'audio.intelligible', 'captions.fit', 'slides.fit', 'assets.rights', 'privacy.media', 'series.length', 'captions.face_clearance', 'human.only', 'facts.pack', 'motion.quotes', 'critic.loudness', 'critic.broll', 'critic.story', 'qc.unexplained_fail'];
-  const tasteFails = canFail.filter(isTaste).sort();
-  assert.deepEqual(tasteFails, [...before, 'captions.face_clearance'].sort());
+// Security review M2: taste is ONLY a look or craft check with a real fail path today. These ten, exactly.
+const TASTE = ['audio.clipping', 'captions.fit', 'captions.face_clearance', 'slides.fit', 'critic.loudness', 'critic.broll', 'hook.matches', 'content.takeaway', 'content.cta', 'series.length'];
+
+test('the taste rows are exactly the ten look and craft checks that can fail today (captions.face_clearance is the one new id)', () => {
+  const taste = Object.keys(CHECK_CLASSES).filter(isTaste).sort();
+  assert.deepEqual(taste, [...TASTE].sort());
+});
+
+test('every taste row has a real fail path in the QC code (a "fail" status written with that id)', () => {
+  const lines = SOURCES.flatMap((rel) => fs.readFileSync(path.join(root, rel), 'utf8').split('\n'));
+  for (const id of TASTE) {
+    const at = lines.flatMap((l, i) => (l.includes(`'${id}'`) ? [i] : []));
+    const fails = at.some((i) => lines.slice(i, i + 4).join(' ').includes("'fail'"));
+    assert.ok(fails, `${id}: no 'fail' status is written with it, so it must be hard`);
+  }
+});
+
+test('no check protected from muting is taste, except the three that could already be overridden and can fail (audio.clipping, critic.loudness, critic.broll)', async () => {
+  const { PROTECTED_CHECKS } = await import('../src/learning/registry.js');
+  const allowed = new Set(['audio.clipping', 'critic.loudness', 'critic.broll']);
+  const taste = [...PROTECTED_CHECKS].filter((id) => isTaste(id) && !allowed.has(id));
+  assert.deepEqual(taste, [], 'protected from muting means it stays in front of him: hard');
+  for (const id of ['instagram.safe', 'facebook.version', 'creator.voice', 'cta.spoken', 'narration.matches_script', 'captions.match', 'video.stream_durations', 'content.original_value', 'critic.story']) {
+    assert.equal(checkClass(id).kind, 'hard', id);
+  }
 });
