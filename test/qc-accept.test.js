@@ -72,7 +72,8 @@ test('acceptAll: wrong shapes are refused with 422 (string, array, number, missi
 });
 
 test('acceptAll: every taste check failing at once can still be accepted with the one tick (review: the cap follows the table)', () => {
-  const all = [...OVERRIDABLE].map((id) => ({ id, status: 'fail', label: `Check ${id}`, group: 'g', detail: `measured ${id}` }));
+  // sources.fresh is taste only for its age finding, so it fails that way here
+  const all = [...OVERRIDABLE].map((id) => ({ id, status: 'fail', label: `Check ${id}`, group: 'g', detail: id === 'sources.fresh' ? 'Source(s) s1 are older than 7 days.' : `measured ${id}` }));
   const qc = qcOf(all);
   const norm = validateOverrides(qc, acceptAll(qc, tickFor(qc), { at: AT, timeZone: 'Asia/Kolkata' }));
   assert.equal(norm.length, OVERRIDABLE.size);
@@ -286,4 +287,35 @@ test('tickState: accepted while it holds; stale after a new render or version; n
   assert.deepEqual(tickState([appr({ overrides: [{ ...o, accepted: undefined }] })], here), { accepted: null, stale: null }, 'a typed reason is not a tick');
   assert.deepEqual(tickState([{ decision: 'rejected' }, appr()], here).accepted.checks.length, 1, 'the newest APPROVAL counts');
   assert.deepEqual(tickState([], here), { accepted: null, stale: null });
+});
+
+// ── 5. Owner's answer (9 Nov): sources.fresh by finding ──────────────────────
+const AGE = { id: 'sources.fresh', status: 'fail', label: 'Time-sensitive sources still hold', group: 'Accuracy', detail: 'Source(s) s1 are older than 7 days.', fix: 'This news has expired; reframe as an explainer or reject.' };
+const GONE = { id: 'sources.fresh', status: 'fail', label: 'Time-sensitive sources still hold', group: 'Accuracy', detail: 'Source(s) s1 (changed) changed or were removed.', fix: 'Open each one.' };
+
+test('sources.fresh "older than N days" (his own limit) is accepted with the one tick; the page lists it as acceptable', async () => {
+  const { db, item, ver, qc } = await reviewItem([AGE]);
+  assert.deepEqual(acceptView(qc).acceptable.map((c) => c.id), ['sources.fresh']);
+  assert.deepEqual(acceptView(qc).hard, []);
+  const a = await approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], accept: tickFor(qc) });
+  assert.equal(parseJson(a.overrides_json, [])[0].id, 'sources.fresh');
+  assert.equal(parseJson(a.overrides_json, [])[0].accepted, true);
+});
+
+test('sources.fresh changed or removed stays hard: no tick, the page says why, a smuggled tick is refused', async () => {
+  const { db, item, ver, qc } = await reviewItem([GONE]);
+  assert.deepEqual(acceptView(qc).acceptable, []);
+  assert.deepEqual(acceptView(qc).hard.map((c) => c.id), ['sources.fresh']);
+  assert.match(acceptView(qc).hard[0].why, /Honesty/);
+  const smuggled = { renderId: qc.render_id, checks: [{ id: 'sources.fresh', finding: findingOf(GONE) }] };
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], accept: smuggled }), (err) => err.code === 'validation_failed');
+  assert.equal(activeApproval(db, item.id) ?? null, null);
+});
+
+test('sources.fresh: an age finding cannot be overridden with a typed reason (only the tick), and an accepted age finding that turns into "changed" blocks again', async () => {
+  const { db, item, ver } = await reviewItem([AGE]);
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], overrides: [{ id: 'sources.fresh', reason: 'Still true today' }] }), (err) => err.code === 'validation_failed');
+  const ageQc = qcOf([AGE]);
+  const norm = validateOverrides(ageQc, acceptAll(ageQc, tickFor(ageQc), { at: AT }));
+  assert.deepEqual(blockingFails(qcOf([GONE]), norm), ['sources.fresh'], 'the same check failing the hard way is not covered');
 });

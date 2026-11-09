@@ -14,6 +14,13 @@
 // whatever their class. `why` is plain English: for a hard check the video page shows it as the reason no tick is offered.
 const taste = (why) => Object.freeze({ kind: 'taste', why });
 const hard = (why) => Object.freeze({ kind: 'hard', why });
+// A row decided by what the check found: decide(check) returns taste or hard. Without a finding to read, it is hard.
+const byFinding = (decide) => Object.freeze({ kind: 'finding', decide });
+
+// sources.fresh: ONLY "Source(s) s1, s3 are older than 7 days." is his own limit (Setup → research), so his eyes decide;
+// a missing, unverifiable, changed, removed or disputed source, or a finding of any other shape, is hard.
+const SOURCE_AGE = /^Source\(s\) [\w-]+(?:, [\w-]+)* are older than \d{1,4} days\.$/;
+const AGE_LIMIT = taste('The news is older than your own limit in Setup; you may decide it still holds.');
 
 const PRIVACY = 'Privacy: a person must check it, a tick cannot.';
 const HONEST = 'Honesty: the video would state something that is not true or not backed.';
@@ -60,7 +67,7 @@ export const CHECK_CLASSES = Object.freeze({
   'disclosure.stock': hard('Rights: stock clips must be credited.'),
   'disclosure.ai': hard('The platforms require the AI label to be on when AI made the presenter or the clips.'),
   'disclosure.voice_match': hard('The descriptions must say truthfully whether the voice is synthetic.'),
-  'human.only': hard('Your Human-only rule is on: the narration and presenter must be your own recording.'),
+  'human.only': hard('Your Human-only rule is on: record the narration yourself, or switch the rule off in Settings (only you can).'),
   'creator.voice': hard('A person must confirm the voice is really yours.'),
   'creator.avatar_identity': hard('A person must confirm the avatar is really you.'),
   // ---- hard: honesty, and what the video says matching the script ----
@@ -71,7 +78,7 @@ export const CHECK_CLASSES = Object.freeze({
   'claims.numbers': hard(HONEST),
   'claims.quoted': hard(HONEST),
   'claims.dates': hard(HONEST),
-  'sources.fresh': hard(HONEST),
+  'sources.fresh': byFinding((c) => (SOURCE_AGE.test(String(c?.detail ?? '')) ? AGE_LIMIT : hard(HONEST))),
   'sources.verified': hard(HONEST),
   'facts.onscreen': hard(HONEST),
   'facts.spoken': hard(HONEST),
@@ -136,8 +143,16 @@ export const CHECK_CLASSES = Object.freeze({
 
 const UNKNOWN = hard('This check is new and not classified yet, so it must be fixed.');
 
-/** { kind, why } of a check id; an id that is not in the table is hard. */
-export const checkClass = (id) => (Object.hasOwn(CHECK_CLASSES, id) ? CHECK_CLASSES[id] : UNKNOWN);
+const rowOf = (id) => (typeof id === 'string' && Object.hasOwn(CHECK_CLASSES, id) ? CHECK_CLASSES[id] : UNKNOWN);
 
-/** True when a failing check with this id may be accepted with the tick (taste); false for hard and unknown ids. */
+/** { kind: 'taste' | 'hard', why } of one check as it was found (a finding row reads check.detail); unknown ids are hard. */
+export const classOf = (check) => {
+  const row = rowOf(check?.id);
+  return row.kind === 'finding' ? row.decide(check) : row;
+};
+
+/** { kind, why } of a check id with no finding to read: a finding row is hard here. An id not in the table is hard. */
+export const checkClass = (id) => classOf({ id, detail: '' });
+
+/** True when a failing check with this id is taste whatever it found; false for hard, finding-dependent and unknown ids. */
 export const isTaste = (id) => checkClass(id).kind === 'taste';

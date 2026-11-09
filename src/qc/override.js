@@ -12,21 +12,22 @@
 // turns into the same override entries with a reason written for him, bound to the render and to each finding.
 import crypto from 'node:crypto';
 import { conflict, invalid } from '../core/errors.js';
-import { CHECK_CLASSES, checkClass } from './check-classes.js';
+import { CHECK_CLASSES, checkClass, classOf } from './check-classes.js';
 
 /**
- * Taste-based checks he may override (the one tick): the taste rows of CHECK_CLASSES.
+ * The checks he may accept (the one tick): the taste rows of CHECK_CLASSES, and the rows that are taste for one kind of
+ * finding (sources.fresh "older than N days"); whether THIS failing check may be accepted is isTasteCheck(check).
  * Anything not in this set is a safety, honesty, platform, rights or file-integrity rule and must be fixed.
  */
-export const OVERRIDABLE = Object.freeze(new Set(Object.entries(CHECK_CLASSES).filter(([, c]) => c.kind === 'taste').map(([id]) => id)));
+export const OVERRIDABLE = Object.freeze(new Set(Object.entries(CHECK_CLASSES).filter(([, c]) => c.kind === 'taste' || c.kind === 'finding').map(([id]) => id)));
 
 // The checks a TYPED reason may name: the ten the reason box covered before the one tick, less any that is hard now
 // (critic.story). A newer taste check is accepted only with the tick, which says what it saw (render and finding).
 const ORIGINAL_TYPED = ['hook.matches', 'content.takeaway', 'content.cta', 'series.length', 'captions.fit', 'slides.fit', 'audio.clipping', 'critic.loudness', 'critic.broll', 'critic.story'];
 export const TYPED_OVERRIDABLE = Object.freeze(new Set(ORIGINAL_TYPED.filter((id) => OVERRIDABLE.has(id))));
 
-/** True when this failing check may be accepted (its class in the one table is taste). */
-export const isTasteCheck = (c) => checkClass(c?.id).kind === 'taste';
+/** True when this failing check may be accepted: its class in the one table, for what it found, is taste. */
+export const isTasteCheck = (c) => classOf(c).kind === 'taste';
 
 // A report marked failed with no failing check in it (an older, restored or edited row; a creator check rewritten to
 // manual): there is nothing he could name his way past, so it always blocks.
@@ -101,7 +102,7 @@ const isFailingTaste = (c) => c.status === 'fail' && isTasteCheck(c);
 export function acceptView(qc) {
   if (!qc) return null;
   const fails = qc.checks.filter((c) => c.status === 'fail');
-  const hardFails = fails.filter((c) => !isTasteCheck(c)).map((c) => ({ id: c.id, why: checkClass(c.id).why }));
+  const hardFails = fails.filter((c) => !isTasteCheck(c)).map((c) => ({ id: c.id, why: classOf(c).why }));
   return {
     renderId: qc.render_id,
     acceptable: fails.filter(isFailingTaste).map((c) => ({ id: c.id, finding: findingOf(c) })),

@@ -26,7 +26,7 @@ test('OVERRIDABLE keeps the 10 permitted check ids and is read from the one tabl
     'series.length', 'captions.fit', 'slides.fit', 'audio.clipping',
     'critic.loudness', 'critic.broll',
   ]);
-  assert.deepEqual([...OVERRIDABLE].sort(), Object.keys(CHECK_CLASSES).filter((id) => CHECK_CLASSES[id].kind === 'taste').sort());
+  assert.deepEqual([...OVERRIDABLE].sort(), Object.keys(CHECK_CLASSES).filter((id) => ['taste', 'finding'].includes(CHECK_CLASSES[id].kind)).sort());
   assert.deepEqual([...TYPED_OVERRIDABLE].sort(), [...expected].sort(), 'typed reasons: the original ten, less critic.story');
   assert.equal(OVERRIDABLE.has('demo.present'), false, 'a claimed live test with no recording of it is never overridden');
   assert.equal(OVERRIDABLE.has('critic.story'), false, 'a missing script line may carry a claim: hard');
@@ -37,7 +37,7 @@ test('OVERRIDABLE does not include any safety, privacy, rights or platform-rule 
   const mustNeverOverride = [
     'privacy.screen_scan', 'privacy.text', 'assets.rights', 'assets.privacy',
     'claims.sourced', 'claims.rumor', 'claims.conflict',
-    'sources.verified', 'sources.fresh',
+    'sources.verified',
     'content.no_fake_experience', 'language.hype', 'disclosure.ai',
     'content.placeholders', 'package.valid', 'metadata.limits',
     'video.duration', 'video.present', 'video.format', 'video.faststart', 'video.size',
@@ -46,6 +46,11 @@ test('OVERRIDABLE does not include any safety, privacy, rights or platform-rule 
   for (const id of mustNeverOverride) {
     assert.ok(!OVERRIDABLE.has(id), `${id} must NEVER be overridable`);
   }
+  // 9 Nov 2026, the owner's answer: sources.fresh may be accepted ONLY for its "older than N days" finding (his own limit);
+  // every other sources.fresh finding stays hard (test/qc-check-classes.test.js tests both branches).
+  const fresh = (detail) => ({ id: 'sources.fresh', status: 'fail', detail });
+  assert.throws(() => validateOverrides({ render_id: 'r', checks: [fresh('Source(s) s1 (changed) changed or were removed.')] }, [{ id: 'sources.fresh', reason: 'it is fine', accepted: true }]), (err) => err.code === 'validation_failed', 'a changed source is never accepted');
+  assert.equal(validateOverrides({ render_id: 'r', checks: [fresh('Source(s) s1 are older than 7 days.')] }, [{ id: 'sources.fresh', reason: 'it is fine', accepted: true }]).length, 1, 'the age finding with the tick');
 });
 
 test('validateOverrides: empty array returns empty array', () => {

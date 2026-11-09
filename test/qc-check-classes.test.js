@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CHECK_CLASSES, checkClass, isTaste } from '../src/qc/check-classes.js';
+import { CHECK_CLASSES, checkClass, classOf, isTaste } from '../src/qc/check-classes.js';
 import { OVERRIDABLE } from '../src/qc/override.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,18 +48,50 @@ test('a new, unclassified check is hard: never accepted with the tick, never ove
   assert.match(checkClass('brand.new_check').why, /not classified/);
 });
 
-test('every row is taste or hard with a plain-English reason (no Hinglish, no empty why)', () => {
+test('every row is taste or hard with a plain-English reason (no Hinglish, no empty why); a finding row decides per finding', () => {
   for (const [id, c] of Object.entries(CHECK_CLASSES)) {
-    assert.ok(['taste', 'hard'].includes(c.kind), `${id}: kind`);
-    assert.ok(typeof c.why === 'string' && c.why.length >= 10 && c.why.length <= 160, `${id}: why`);
+    assert.ok(['taste', 'hard', 'finding'].includes(c.kind), `${id}: kind`);
     assert.ok(Object.isFrozen(c), `${id}: frozen`);
+    const shown = c.kind === 'finding' ? checkClass(id) : c;
+    assert.ok(['taste', 'hard'].includes(shown.kind), `${id}: resolved kind`);
+    assert.ok(typeof shown.why === 'string' && shown.why.length >= 10 && shown.why.length <= 160, `${id}: why`);
   }
   assert.ok(Object.isFrozen(CHECK_CLASSES));
 });
 
-test('OVERRIDABLE is read from the table: exactly its taste rows', () => {
-  const taste = Object.entries(CHECK_CLASSES).filter(([, c]) => c.kind === 'taste').map(([id]) => id).sort();
-  assert.deepEqual([...OVERRIDABLE].sort(), taste);
+test('OVERRIDABLE is read from the table: its taste rows and the rows that are taste for one kind of finding', () => {
+  const may = Object.entries(CHECK_CLASSES).filter(([, c]) => c.kind === 'taste' || c.kind === 'finding').map(([id]) => id).sort();
+  assert.deepEqual([...OVERRIDABLE].sort(), may);
+});
+
+// Owner's answer (9 Nov): sources.fresh is taste ONLY for the "older than N days" finding (his own limit in Setup); a missing,
+// unverifiable, changed, removed or disputed source stays hard; a finding of any other shape is hard.
+test('sources.fresh: the age finding is taste; every other finding, and an unknown shape, is hard', () => {
+  const fresh = (detail, label = 'Time-sensitive sources still hold') => ({ id: 'sources.fresh', status: 'fail', label, detail });
+  assert.equal(classOf(fresh('Source(s) s1 are older than 7 days.')).kind, 'taste');
+  assert.equal(classOf(fresh('Source(s) s1, s3 are older than 35 days.')).kind, 'taste');
+  assert.match(classOf(fresh('Source(s) s1 are older than 7 days.')).why, /your own/i);
+  for (const detail of [
+    'Missing evidence: s2.',
+    'Some sources are uncaptured or their latest check failed. Freshness has not been verified.',
+    'Source(s) s1 (changed) changed or were removed.',
+    'Source(s) s2 (disputed), s3 (retracted) changed or were removed.',
+    'Source(s) s1 are older than 7 days. Also s2 (changed) changed or were removed.',
+    'Source(s) s1 are older than many days.',
+    'source(s) s1 are older than 7 days.',
+    '',
+  ]) assert.equal(classOf(fresh(detail)).kind, 'hard', detail || '(empty)');
+  assert.equal(classOf({ id: 'sources.fresh', status: 'fail' }).kind, 'hard', 'no finding');
+  assert.equal(checkClass('sources.fresh').kind, 'hard', 'by id alone (no finding to read) it is hard');
+  assert.equal(isTaste('sources.fresh'), false);
+});
+
+test('human.only stays hard and says in plain words what to change: record yourself, or switch the rule off yourself in Settings', () => {
+  const why = checkClass('human.only').why;
+  assert.equal(checkClass('human.only').kind, 'hard');
+  assert.match(why, /record/i);
+  assert.match(why, /Settings/);
+  assert.match(why, /only you/i);
 });
 
 test('the checks he could already override stay taste (but critic.story); the platform, privacy, rights, honesty and file rules stay hard', () => {
