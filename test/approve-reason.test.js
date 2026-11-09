@@ -23,6 +23,23 @@ test('approveReason: a check that must be fixed comes first, then reasons, then 
   assert.equal(approveReason({ needReason: 2, unticked: 3 }), 'Write a reason for 2 checks to approve');
 });
 
+test('approveReason: the one "I watched this version" tick comes after a fix and before the manual ticks (QC single tick)', () => {
+  assert.equal(approveReason({ needTick: 1 }), "Tick 'I watched this version' to approve");
+  assert.equal(approveReason({ mustFix: 1, needTick: 1, unticked: 2 }), 'Fix 1 check to approve');
+  assert.equal(approveReason({ needTick: 1, unticked: 2 }), "Tick 'I watched this version' to approve");
+  assert.match(approveReason({ needTick: 1 }), /^[A-Za-z0-9 ,.']+$/, 'plain English');
+});
+
+test('studio.js: the approve window has ONE tick for the failing checks he may accept, no reason boxes, and sends accept', () => {
+  const start = studio.indexOf('function openApprove');
+  const modal = studio.slice(start, studio.indexOf('async function refresh', start));
+  assert.match(modal, /data-accept/, 'one box');
+  assert.match(modal, /I watched this version and it is fine as it is/);
+  assert.match(modal, /accept: /, 'the body carries the tick');
+  assert.ok(!/data-override-id|overrides:/.test(modal), 'no typed reasons from this window any more');
+  assert.ok(!studio.includes('I like it — publish anyway'), 'the old per-check button is gone');
+});
+
 test('approveCardState: hidden once approved, with a reason when grey, plain when allowed', () => {
   for (const state of ['approved', 'scheduled', 'uploading', 'published', 'failed']) {
     assert.deepEqual(approveCardState({ state, allowed: false, mustFix: 0, qcFresh: true }), { hidden: true, reason: '' }, state);

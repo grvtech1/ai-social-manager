@@ -279,13 +279,15 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
 
   function openApprove(d) {
     const needs = d.qc.checks.filter((c) => c.status === 'warn' || c.status === 'manual');
-    // Failing checks split by whether they can be overridden (taste) or must be fixed (safety/rights/file).
+    // Failing checks split by whether they can be accepted (taste) or must be fixed (safety/rights/file): src/qc/check-classes.js.
     const overridable = d.qcOverridable ?? [];
     const failsCanOverride = d.qc.checks.filter((c) => c.status === 'fail' && overridable.includes(c.id));
     const failsMustFix = d.qc.checks.filter((c) => c.status === 'fail' && !overridable.includes(c.id));
+    // QC single tick: ONE box accepts every failing taste check of this render, bound to each finding (d.qcAccept from the server).
+    const tick = d.qcAccept && d.qcAccept.renderId === d.render?.id && d.qcAccept.acceptable.length && !failsMustFix.length
+      ? { renderId: d.qcAccept.renderId, checks: d.qcAccept.acceptable.map(({ id, finding }) => ({ id, finding })) } : null;
     // Decisions that are the same for every video can be remembered so QC stops asking.
     const rememberable = { 'assets.voice': 'Accept this voice for future videos', 'disclosure.ai': 'Always accept the standard AI-voice disclosure' };
-    const pastCount = (id) => (d.overrideCounts ?? {})[id] ?? 0;
     const close = modal(`Approve v${d.version.version_no}`, html`
       <p>Watch the complete final video with sound before approving. Your ticks record your review; automatic checks do not grade natural expressions or engagement. Approval is tied to this exact version (hash <code>${d.version.content_hash.slice(0, 12)}…</code>) and video file. Any later edit needs a new review.</p>
       ${d.urls?.video ? html`<div class="phone approval-preview"><video controls preload="metadata" src="${d.urls.video}"></video></div>` : ''}
@@ -293,7 +295,9 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         ? html`<div class="approve-cover"><img src="${d.urls.cover}" alt="The cover you chose"><p class="small"><strong>Your cover is approved with the video.</strong> It goes to YouTube and Instagram as it is; changing it later holds publishing until you approve again.</p></div>`
         : html`<p class="small muted">No cover chosen (Editor → Cover): YouTube and Instagram show a frame of the video.</p>`}
       ${failsMustFix.length ? html`<div class="alert danger"><strong>${failsMustFix.length} check${failsMustFix.length === 1 ? '' : 's'} must be fixed — not overridable (privacy, rights, platform rule or broken file)</strong><ul>${failsMustFix.map((c) => html`<li>${c.label}: ${c.fix ?? c.detail}</li>`)}</ul></div>` : ''}
-      ${failsCanOverride.length ? html`<p><strong>Publishing anyway — give a one-line reason for each flagged check:</strong></p><p class="small muted">These are your notes, stored with the approval, never sent to any AI.</p>${failsCanOverride.map((c) => { const n = pastCount(c.id); const pre = pendingOverrides.get(`${d.qc?.id}:${c.id}`) ?? ''; return html`<div class="override-summary-item"><strong>${c.label}</strong>${n > 0 ? html` <span class="override-past-count">You overrode this ${n} time${n === 1 ? '' : 's'} before</span>` : ''}<input type="text" data-override-id="${c.id}" maxlength="300" placeholder="One-line reason (required, 3–300 chars)" value="${pre}"></div>`; })}` : ''}
+      ${failsCanOverride.length ? html`<p><strong>${failsCanOverride.length} check${failsCanOverride.length === 1 ? '' : 's'} did not pass. Your eyes decide:</strong></p>${failsCanOverride.map((c) => html`<div class="override-summary-item"><strong>${c.label}</strong><div class="small">${c.detail}</div></div>`)}${tick
+        ? html`<label class="check field"><input type="checkbox" data-accept="1"><span><strong>I watched this version and it is fine as it is</strong><div class="small muted">This accepts ${failsCanOverride.length === 1 ? 'the check' : `these ${failsCanOverride.length} checks`} for version ${d.version.version_no} only. A new render or a changed check asks you again.</div></span></label>`
+        : html`<p class="small muted">${failsMustFix.length ? 'Fix the checks above first. Then one tick can accept these.' : 'Run the quality checks again, then tick.'}</p>`}` : ''}
       ${needs.length ? html`<p><strong>Acknowledge each item:</strong></p>${needs.map((c) => html`<label class="check field"><input type="checkbox" data-ack="${c.id}"><span><strong>${c.label}</strong> ${badge(c.status)}<div class="small">${c.detail}</div>${c.fix ? html`<div class="help">${c.fix}</div>` : ''}</span></label>${rememberable[c.id] ? html`<label class="check field small indent"><input type="checkbox" data-remember="${c.id}"><span>${rememberable[c.id]} <span class="muted">(change later in Setup → Publishing)</span></span></label>` : ''}`)}` : html`<div class="alert good">All checks passed or overridden.</div>`}
       ${field({ label: 'Note (optional)', name: 'note', type: 'textarea' })}
       ${field({ label: 'Minutes you spent on this video (optional)', name: 'minutes', type: 'number', help: 'Recording, reviewing, fixing. Used for the time-per-video and cost-per-result numbers in Analytics.' })}
@@ -302,25 +306,22 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       onMount: (body) => {
         const go = body.querySelector('[data-go]');
         const boxes = [...body.querySelectorAll('[data-ack]')];
-        const overrideInputs = [...body.querySelectorAll('[data-override-id]')];
+        const acceptBox = body.querySelector('[data-accept]');
         const sync = () => {
           // R4-W1 Q4: failsMustFix are blocking; Approve stays disabled while anything is missing, and the line under it says what.
-          const why = approveReason({ mustFix: failsMustFix.length, needReason: overrideInputs.filter((inp) => inp.value.trim().length < 3).length, unticked: boxes.filter((b) => !b.checked).length });
+          const why = approveReason({ mustFix: failsMustFix.length, needTick: failsCanOverride.length && !acceptBox?.checked ? 1 : 0, unticked: boxes.filter((b) => !b.checked).length });
           go.disabled = Boolean(why);
           body.querySelector('[data-why]').textContent = why;
         };
         boxes.forEach((b) => b.addEventListener('change', sync));
-        overrideInputs.forEach((inp) => inp.addEventListener('input', sync));
+        acceptBox?.addEventListener('change', sync);
         sync();
         go.onclick = () => act(go, async () => {
           const remember = [...body.querySelectorAll('[data-remember]:checked')].map((b) => b.dataset.remember);
           const minutes = Number(body.querySelector('[name=minutes]').value);
-          // Collect override reasons from the dialog inputs (data-override-id → camelCase overrideId).
-          const overrides = overrideInputs.map((inp) => ({ id: inp.dataset.overrideId, reason: inp.value.trim() }));
-          await api('POST', `/api/content/${d.item.id}/approve`, { versionId: d.version.id, acknowledged: boxes.map((b) => b.dataset.ack), overrides, note: body.querySelector('[name=note]').value || null, remember, ...(minutes > 0 ? { minutesSpent: minutes } : {}) });
+          // His one tick goes as accept: the server checks it again against this render and each finding.
+          await api('POST', `/api/content/${d.item.id}/approve`, { versionId: d.version.id, acknowledged: boxes.map((b) => b.dataset.ack), ...(tick && acceptBox?.checked ? { accept: tick } : {}), note: body.querySelector('[name=note]').value || null, remember, ...(minutes > 0 ? { minutesSpent: minutes } : {}) });
           if (remember.length) window.dispatchEvent(new Event('app:settings-changed'));
-          // Approval done — clear the pending override reasons for this item.
-          for (const c of failsCanOverride) pendingOverrides.delete(`${d.qc?.id}:${c.id}`);
           close();
           await refresh();
         }, 'Approved');
@@ -349,11 +350,6 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
 
 // The tab he was on, per item: the auto-refresh while a job runs redraws the detail without jumping back to QC.
 const activeTab = new Map();
-// Override reasons he typed in the QC tab, keyed by "contentId:checkId".
-// Persisted across tab switches so reasons survive a tab change and come back.
-// Reasons are private feedback — never sent to any AI or logged beyond the approval row.
-// Reasons he typed, per QC report and check (`<qc id>:<check id>`): a QC that ran again starts clean.
-const pendingOverrides = new Map();
 // Each tab shown gets a new number per item, across redraws: the Cover tab loads its covers first, and a load
 // started by an earlier redraw or tab never paints over a newer one.
 const tabEpoch = new Map();
@@ -361,7 +357,7 @@ const tabEpoch = new Map();
 // call so only ever one document-level handler is alive, even during fast auto-refresh cycles.
 let aurClickController = null;
 
-// Red checks he may override (d.qcOverridable) open the approve dialog, where each needs its reason; any other red
+// Red checks he may accept (d.qcOverridable) open the approve dialog, where one tick accepts them all; any other red
 // check, or a report marked failed with no failing check in it, keeps it shut. Shared by the page header and the
 // Checks tab's decision card (drawTabs has no access to render()'s locals).
 function approveAllowed(d) {
@@ -379,11 +375,11 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   const timings = d.render?.timings?.scenes ?? [];
   // A check as a row: its colour dot, what it checks, what it found and how to fix it.
   const qcRow = (c) => html`<div class="qc-item"><span class="dot ${c.status}" title="${c.status}"></span><div><strong>${c.label}</strong> <span class="muted small">${c.group}</span><div class="small">${c.detail}</div>${c.fix && c.status !== 'pass' ? html`<div class="help">Fix: ${c.fix}</div>` : ''}</div></div>`;
-  // A failing check row — taste-based ones show "I like it — publish anyway" + a reason input;
-  // safety/rights/platform checks show a must-fix note with no button.
+  // A failing check row — taste-based ones say one tick in the Approve window accepts them (QC single tick);
+  // hard ones (src/qc/check-classes.js) say why no tick is offered.
   const qcFailRow = (c) => {
     const overridable = (d.qcOverridable ?? []).includes(c.id);
-    const n = (d.overrideCounts ?? {})[c.id] ?? 0;
+    const why = (d.qcAccept?.hard ?? []).find((h) => h.id === c.id)?.why ?? 'Privacy, rights, honesty, a platform rule or a broken file.';
     return html`<div class="qc-item qc-override-row">
       <span class="dot fail" title="fail"></span>
       <div>
@@ -391,13 +387,8 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
         <div class="small">${c.detail}</div>
         ${c.fix ? html`<div class="help">Fix: ${c.fix}</div>` : ''}
         ${overridable
-          ? html`<button class="btn-override-trigger" type="button" data-toggle-override="${c.id}">I like it — publish anyway</button>
-              <div class="override-reason-panel" data-override-panel="${c.id}">
-                <label for="override-inp-${c.id}">One-line reason (required, 3–300 chars):</label>
-                ${n > 0 ? html`<span class="override-past-count">You overrode this ${n} time${n === 1 ? '' : 's'} before</span>` : ''}
-                <input type="text" id="override-inp-${c.id}" data-override-id="${c.id}" maxlength="300" placeholder="e.g. Hook tested well in the last 3 videos">
-              </div>`
-          : html`<p class="qc-must-fix-note small">Must be fixed — not overridable (privacy, rights, platform rule or broken file).</p>`}
+          ? html`<p class="small muted">If it is fine as it is: press Approve, watch the video and tick "I watched this version and it is fine as it is".</p>`
+          : html`<p class="qc-must-fix-note small">Must be fixed, no tick for this one. ${why}</p>`}
       </div>
     </div>`;
   };
@@ -415,7 +406,9 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       return html`
       <div class="qc-decision">
         <div class="qc-head-row">${badge(d.qc.result)} <span class="muted small">${fmtDate(d.qc.created_at)}</span></div>
-        ${failCount > 0 ? html`<p class="qc-summary-line text-bad">${failCount} issue${failCount === 1 ? '' : 's'} needs fixing before you can approve.</p>` : ''}
+        ${failCount > 0 && !d.qcAccept?.accepted ? html`<p class="qc-summary-line text-bad">${failCount} issue${failCount === 1 ? '' : 's'} needs fixing before you can approve.</p>` : ''}
+        ${d.qcAccept?.accepted ? html`<p class="qc-summary-line text-good">Accepted by you on ${fmtDate(d.qcAccept.accepted.at)}: ${d.qcAccept.accepted.checks.length} check${d.qcAccept.accepted.checks.length === 1 ? '' : 's'} (${d.qcAccept.accepted.checks.map((c) => c.label).join(', ')}).</p>` : ''}
+        ${d.qcAccept?.stale ? html`<p class="qc-summary-line text-bad">This version changed after you accepted the checks (${fmtDate(d.qcAccept.stale.at)}). Watch it again, then tick if it is still fine.</p>` : ''}
         ${warnCount > 0 ? html`<p class="qc-summary-line">${warnCount} warning${warnCount === 1 ? '' : 's'} — you can override each with a reason.</p>` : ''}
         ${manualCount > 0 ? html`<p class="qc-summary-line">${manualCount} manual check${manualCount === 1 ? '' : 's'} need your acknowledgement.</p>` : ''}
         ${!failCount && !warnCount && !manualCount ? html`<p class="qc-summary-line text-good">Every check passed.</p>` : ''}
@@ -542,24 +535,6 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       }
       if (k === 'dm-offer') mountDmOfferForm(body, d.item.id, refresh);
       if (k === 'qc') {
-        // Wire override toggle buttons: "I like it — publish anyway" reveals the reason panel.
-        // Reasons persist in pendingOverrides across tab switches so he can fill them, check the
-        // script, and come back — the reasons are still there when he opens the approve dialog.
-        body.querySelectorAll('[data-toggle-override]').forEach((btn) => {
-          const checkId = btn.dataset.toggleOverride;
-          const panel = body.querySelector(`[data-override-panel="${checkId}"]`);
-          const inp = body.querySelector(`[data-override-id="${checkId}"]`);
-          if (!panel || !inp) return;
-          // Restore any reason saved before this redraw.
-          const saved = pendingOverrides.get(`${d.qc?.id}:${checkId}`);
-          if (saved) { inp.value = saved; panel.classList.add('open'); }
-          btn.addEventListener('click', () => { panel.classList.toggle('open'); if (panel.classList.contains('open')) inp.focus(); });
-          inp.addEventListener('input', () => {
-            const v = inp.value.trim();
-            if (v) pendingOverrides.set(`${d.qc?.id}:${checkId}`, v);
-            else pendingOverrides.delete(`${d.qc?.id}:${checkId}`);
-          });
-        });
         if (d.render?.timings) {
           // Place the seek-chip player in the media panel next to the video when QC tab is shown.
           const aside = box.closest('.review')?.querySelector('.review-media');

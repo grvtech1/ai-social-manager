@@ -153,8 +153,10 @@ export function facebookBlock({ durationS, fbReady, fbNeedsReview }) {
 
 const checks = (n) => `${n} ${n === 1 ? 'check' : 'checks'}`;
 /** Why the Approve button is grey, in the order he can act on it; '' when it may be pressed. */
-export function approveReason({ mustFix = 0, needReason = 0, unticked = 0 } = {}) {
+export function approveReason({ mustFix = 0, needReason = 0, needTick = 0, unticked = 0 } = {}) {
   if (mustFix > 0) return `Fix ${checks(mustFix)} to approve`;
+  // QC single tick: the failing checks he may accept wait for his one "I watched this version" box (needReason: older callers).
+  if (needTick > 0) return "Tick 'I watched this version' to approve";
   if (needReason > 0) return `Write a reason for ${checks(needReason)} to approve`;
   if (unticked > 0) return `Tick ${checks(unticked)} to approve`;
   return '';
