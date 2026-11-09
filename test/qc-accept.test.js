@@ -8,7 +8,7 @@ import { createContentItem, addVersion, approve, latestQc, activeApproval } from
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { parseJson } from '../src/core/util.js';
-import { acceptAll, acceptView, findingOf, validateOverrides, blockingFails, qcCleared, STALE_ACCEPT } from '../src/qc/override.js';
+import { acceptAll, acceptView, findingOf, validateOverrides, blockingFails, qcCleared, STALE_ACCEPT, OVERRIDABLE } from '../src/qc/override.js';
 
 const TASTE_A = { id: 'hook.matches', status: 'fail', label: 'Hook opens the video', group: 'Craft', detail: 'Scene 1 narration does not start with the recommended hook.' };
 const TASTE_B = { id: 'series.length', status: 'fail', label: 'Length keeps the series promise', group: 'Craft', detail: '32.2s for "AI in 30 Seconds" (≤ 30s).' };
@@ -66,9 +66,18 @@ test('acceptAll: wrong shapes are refused with 422 (string, array, number, missi
     { renderId: 'rnd_1', checks: 'hook.matches' }, { renderId: 'rnd_1', checks: [] },
     { renderId: 'rnd_1', checks: [null] }, { renderId: 'rnd_1', checks: [{ id: 1, finding: 'x' }] },
     { renderId: 'rnd_1', checks: [{ id: 'hook.matches', finding: { $gt: '' } }] },
-    { renderId: 'rnd_1', checks: Array.from({ length: 51 }, () => ({ id: 'hook.matches', finding: findingOf(TASTE_A) })) },
+    { renderId: 'rnd_1', checks: Array.from({ length: OVERRIDABLE.size + 1 }, () => ({ id: 'hook.matches', finding: findingOf(TASTE_A) })) },
   ];
   for (const b of bad) assert.throws(() => acceptAll(qc, b), (err) => err.code === 'validation_failed', JSON.stringify(b)?.slice(0, 80));
+});
+
+test('acceptAll: every taste check failing at once can still be accepted with the one tick (review: the cap follows the table)', () => {
+  const all = [...OVERRIDABLE].map((id) => ({ id, status: 'fail', label: `Check ${id}`, group: 'g', detail: `measured ${id}` }));
+  const qc = qcOf(all);
+  const norm = validateOverrides(qc, acceptAll(qc, tickFor(qc), { at: AT, timeZone: 'Asia/Kolkata' }));
+  assert.equal(norm.length, OVERRIDABLE.size);
+  assert.deepEqual(blockingFails(qc, norm), []);
+  assert.ok(norm[0].reason.length <= 300);
 });
 
 test('acceptAll: a tick given for another render (a re-render, or another video) is stale: 409', () => {

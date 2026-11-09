@@ -32,7 +32,8 @@ export const findingOf = (c) => crypto.createHash('sha256').update(`${c.id}\n${c
 // His tick was given for another render or for findings that changed: what he accepted is not what is there now.
 export const STALE_ACCEPT = 'This version changed after you accepted the checks';
 const WATCH_AGAIN = 'Watch this version again, then tick again if it is still fine.';
-const MAX_ACCEPTED = 50;
+// A tick lists distinct failing taste checks, so it can never need more entries than there are taste checks.
+const MAX_ACCEPTED = OVERRIDABLE.size;
 const MAX_REASON = 300;
 
 // A reason is his words: control and invisible format characters do not count, and it needs three letters or digits.
