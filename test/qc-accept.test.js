@@ -1,0 +1,224 @@
+// QC single tick: "I watched this version and it is fine as it is" accepts every failing TASTE check of this exact render
+// at once, through the same validation path as the typed reasons (validateOverrides), bound to the render and to each
+// finding; hard checks never; only his own approval (reviewer 'owner') may carry it; audited; stale after a change.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { freshDb, settingsFor, fakeRenderAndQc } from './helpers.js';
+import { createContentItem, addVersion, approve, latestQc, activeApproval } from '../src/content/store.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { parseJson } from '../src/core/util.js';
+import { acceptAll, acceptView, findingOf, validateOverrides, blockingFails, qcCleared, STALE_ACCEPT } from '../src/qc/override.js';
+
+const TASTE_A = { id: 'hook.matches', status: 'fail', label: 'Hook opens the video', group: 'Craft', detail: 'Scene 1 narration does not start with the recommended hook.' };
+const TASTE_B = { id: 'series.length', status: 'fail', label: 'Length keeps the series promise', group: 'Craft', detail: '32.2s for "AI in 30 Seconds" (≤ 30s).' };
+const HARD = { id: 'privacy.media', status: 'fail', label: 'Screens show no private information', group: 'Privacy', detail: 'Not yet privacy-checked: scene2-screen.mp4.', fix: 'Press "I checked it".' };
+const MANUAL = { id: 'disclosure.ai', status: 'manual', label: 'AI disclosure', group: 'Platform', detail: 'Check settings' };
+const WARN = { id: 'audio.loudness', status: 'warn', label: 'Loudness', group: 'Audio', detail: '-17 LUFS' };
+const qcOf = (checks, renderId = 'rnd_1') => ({ id: 'qc_1', render_id: renderId, result: checks.some((c) => c.status === 'fail') ? 'fail' : 'warn', checks });
+const tickFor = (qc) => ({ renderId: qc.render_id, checks: acceptView(qc).acceptable.map(({ id, finding }) => ({ id, finding })) });
+const AT = new Date('2026-11-09T13:10:00Z'); // 18:40 in Kolkata
+
+// ── 1. acceptView: what the page shows ────────────────────────────────────────
+test('acceptView: failing taste checks with their findings, failing hard checks with the plain reason, the render', () => {
+  const qc = qcOf([TASTE_A, HARD, TASTE_B, MANUAL, WARN]);
+  const v = acceptView(qc);
+  assert.equal(v.renderId, 'rnd_1');
+  assert.deepEqual(v.acceptable.map((c) => c.id), ['hook.matches', 'series.length']);
+  assert.equal(v.acceptable[0].finding, findingOf(TASTE_A));
+  assert.deepEqual(v.hard.map((c) => c.id), ['privacy.media']);
+  assert.match(v.hard[0].why, /Privacy/);
+  assert.deepEqual(acceptView(null), null);
+});
+
+test('acceptView: a report marked failed with no failing check is one hard blocker (run the checks again)', () => {
+  const v = acceptView({ id: 'q', render_id: 'r', result: 'fail', checks: [MANUAL] });
+  assert.deepEqual(v.hard.map((c) => c.id), ['qc.unexplained_fail']);
+  assert.deepEqual(v.acceptable, []);
+});
+
+// ── 2. acceptAll + validateOverrides: one path ───────────────────────────────
+test('acceptAll: the tick becomes one override per taste fail, bound to its finding, with a reason written for him', () => {
+  const qc = qcOf([TASTE_A, TASTE_B, MANUAL]);
+  const entries = acceptAll(qc, tickFor(qc), { at: AT, timeZone: 'Asia/Kolkata' });
+  assert.deepEqual(entries.map((e) => e.id), ['hook.matches', 'series.length']);
+  for (const e of entries) {
+    assert.equal(e.accepted, true);
+    assert.match(e.reason, /^Owner watched this version and accepted: Hook opens the video, Length keeps the series promise \(9 Nov 2026, 18:40\)$/);
+  }
+  const norm = validateOverrides(qc, entries);
+  assert.deepEqual(norm.map((o) => [o.id, o.accepted, o.finding]), [['hook.matches', true, findingOf(TASTE_A)], ['series.length', true, findingOf(TASTE_B)]]);
+  assert.deepEqual(blockingFails(qc, norm), []);
+  assert.equal(qcCleared(qc, { acknowledged: ['disclosure.ai'], overrides: norm }).ok, true, 'manual checks keep their own tick');
+  assert.equal(qcCleared(qc, { acknowledged: [], overrides: norm }).ok, false, 'the tick never ticks a manual check');
+});
+
+test('acceptAll: nothing given, nothing accepted (null, undefined, false)', () => {
+  const qc = qcOf([TASTE_A]);
+  for (const v of [null, undefined, false]) assert.deepEqual(acceptAll(qc, v), []);
+});
+
+test('acceptAll: wrong shapes are refused with 422 (string, array, number, missing parts, wrong types, too many)', () => {
+  const qc = qcOf([TASTE_A]);
+  const bad = [
+    'yes', 1, true, [], [{ id: 'hook.matches' }], {},
+    { renderId: 'rnd_1' }, { checks: [] }, { renderId: 7, checks: [{ id: 'hook.matches', finding: 'x' }] },
+    { renderId: 'rnd_1', checks: 'hook.matches' }, { renderId: 'rnd_1', checks: [] },
+    { renderId: 'rnd_1', checks: [null] }, { renderId: 'rnd_1', checks: [{ id: 1, finding: 'x' }] },
+    { renderId: 'rnd_1', checks: [{ id: 'hook.matches', finding: { $gt: '' } }] },
+    { renderId: 'rnd_1', checks: Array.from({ length: 51 }, () => ({ id: 'hook.matches', finding: findingOf(TASTE_A) })) },
+  ];
+  for (const b of bad) assert.throws(() => acceptAll(qc, b), (err) => err.code === 'validation_failed', JSON.stringify(b)?.slice(0, 80));
+});
+
+test('acceptAll: a tick given for another render (a re-render, or another video) is stale: 409', () => {
+  const qc = qcOf([TASTE_A]);
+  const tick = { ...tickFor(qc), renderId: 'rnd_other' };
+  assert.throws(() => acceptAll(qc, tick), (err) => err.code === 'conflict' && err.message.startsWith(STALE_ACCEPT));
+});
+
+test('acceptAll: a taste check that failed after he ticked is not covered: 409 stale, it names the check', () => {
+  const seen = qcOf([TASTE_A]);
+  const now = qcOf([TASTE_A, TASTE_B]);
+  assert.throws(() => acceptAll(now, tickFor(seen)), (err) => err.code === 'conflict' && /Length keeps the series promise/.test(err.message));
+});
+
+test('acceptAll: an accepted check that no longer fails means the report changed: 409 stale', () => {
+  const seen = qcOf([TASTE_A, TASTE_B]);
+  const now = qcOf([TASTE_A]);
+  assert.throws(() => acceptAll(now, tickFor(seen)), (err) => err.code === 'conflict' && err.message.startsWith(STALE_ACCEPT));
+});
+
+test('validateOverrides: a finding that changed since the tick is stale: 409 (the same check failing another way)', () => {
+  const seen = qcOf([TASTE_B]);
+  const now = qcOf([{ ...TASTE_B, detail: '41.0s for "AI in 30 Seconds" (≤ 30s).' }]);
+  assert.throws(() => validateOverrides(now, acceptAll(now, tickFor(seen))), (err) => err.code === 'conflict' && err.message.startsWith(STALE_ACCEPT));
+  assert.throws(() => validateOverrides(now, [{ id: 'series.length', reason: 'fine', finding: 7 }]), (err) => err.code === 'validation_failed', 'a finding must be text');
+});
+
+test('acceptAll + validateOverrides: a HARD check in the tick is refused (422), whatever the finding', () => {
+  const qc = qcOf([TASTE_A, HARD]);
+  const tick = { renderId: 'rnd_1', checks: [{ id: 'hook.matches', finding: findingOf(TASTE_A) }, { id: 'privacy.media', finding: findingOf(HARD) }] };
+  assert.throws(() => validateOverrides(qc, acceptAll(qc, tick)), (err) => err.code === 'validation_failed' && /privacy\.media/.test(err.message));
+});
+
+test('acceptAll: with a hard fail present the taste ones may be listed, but the hard one still blocks', () => {
+  const qc = qcOf([TASTE_A, HARD]);
+  const norm = validateOverrides(qc, acceptAll(qc, tickFor(qc), { at: AT }));
+  assert.deepEqual(blockingFails(qc, norm), ['privacy.media']);
+});
+
+test('the reason stays within 300 characters however many checks are accepted', () => {
+  const many = Array.from({ length: 9 }, (_, i) => ({ ...TASTE_A, id: ['hook.matches', 'content.takeaway', 'content.cta', 'series.length', 'captions.fit', 'slides.fit', 'audio.clipping', 'critic.loudness', 'critic.broll'][i], label: `A rather long check label number ${i} that goes on` }));
+  const qc = qcOf(many);
+  const entries = acceptAll(qc, tickFor(qc), { at: AT, timeZone: 'Asia/Kolkata' });
+  assert.ok(entries[0].reason.length <= 300, String(entries[0].reason.length));
+  assert.match(entries[0].reason, /and \d+ more \(9 Nov 2026, 18:40\)$/);
+  assert.equal(validateOverrides(qc, entries).length, 9);
+});
+
+test('an unknown time zone falls back to UTC rather than failing his approval', () => {
+  const qc = qcOf([TASTE_A]);
+  const [e] = acceptAll(qc, tickFor(qc), { at: AT, timeZone: 'Mars/Olympus' });
+  assert.match(e.reason, /\(9 Nov 2026, 13:10 UTC\)$/);
+});
+
+// ── 3. approve(): the stored approval, the audit, who may tick ───────────────
+async function reviewItem(checks, title = 'Tick test') {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const item = createContentItem(db, { title, series: 'ai-in-30', pillar: 'tutorial' });
+  const ver = addVersion(db, item.id, packageFromIdea(getIdea('token-basics'), settings), { createdBy: 'template' });
+  const { renderId } = await fakeRenderAndQc(db, item.id, ver.id, { qcResult: checks.some((c) => c.status === 'fail') ? 'fail' : 'warn', checks });
+  return { db, settings, item, ver, renderId, qc: latestQc(db, ver.id) };
+}
+
+test('approve() with his tick: approved, overrides stored as accepted and bound, one qc.accept audit row with checks, findings, version, render, video, device', async () => {
+  const { db, item, ver, renderId, qc } = await reviewItem([TASTE_A, TASTE_B, MANUAL]);
+  const approval = await approve(db, item.id, { versionId: ver.id, acknowledged: ['disclosure.ai'], accept: tickFor(qc), device: 'laptop', timeZone: 'Asia/Kolkata' });
+  assert.equal(approval.decision, 'approved');
+  const stored = parseJson(approval.overrides_json, []);
+  assert.deepEqual(stored.map((o) => [o.id, o.accepted]), [['hook.matches', true], ['series.length', true]]);
+  assert.match(stored[0].reason, /^Owner watched this version and accepted: /);
+  assert.equal(qcCleared(qc, { acknowledged: parseJson(approval.acknowledged_json, []), overrides: stored }).ok, true, 'the gates (export, publisher) read the same rows');
+  const audits = db.all("SELECT actor, action, target, details_json FROM audit_log WHERE action IN ('qc.accept', 'qc.override') ORDER BY id");
+  assert.equal(audits.length, 1, 'one audit row for the tick, no typed-override row');
+  const a = audits[0];
+  assert.equal(a.action, 'qc.accept');
+  assert.equal(a.actor, 'owner');
+  assert.equal(a.target, item.id);
+  const d = JSON.parse(a.details_json);
+  assert.equal(d.versionId, ver.id);
+  assert.equal(d.renderId, renderId);
+  assert.match(d.video, /^[0-9a-f]{64}$/);
+  assert.equal(d.device, 'laptop');
+  assert.deepEqual(d.checks, [{ id: 'hook.matches', finding: findingOf(TASTE_A) }, { id: 'series.length', finding: findingOf(TASTE_B) }]);
+  assert.ok(!a.details_json.includes('Owner watched'), 'the reason text stays in the approval row only');
+});
+
+test('approve() from the phone browser records the phone (the phone may approve, so it may tick)', async () => {
+  const { db, item, ver, qc } = await reviewItem([TASTE_A]);
+  await approve(db, item.id, { versionId: ver.id, acknowledged: [], accept: tickFor(qc), device: 'phone' });
+  assert.equal(JSON.parse(db.get("SELECT details_json FROM audit_log WHERE action = 'qc.accept'").details_json).device, 'phone');
+});
+
+test('only his own approval may carry the tick: Telegram, auto-publish rules or any other reviewer are refused', async () => {
+  for (const reviewer of ['telegram', 'auto-rules', 'worker', 'system', 'learned-rule']) {
+    const { db, item, ver, qc } = await reviewItem([TASTE_A]);
+    await assert.rejects(approve(db, item.id, { versionId: ver.id, acknowledged: [], accept: tickFor(qc), reviewer }), (err) => err.code === 'validation_failed', reviewer);
+    assert.equal(activeApproval(db, item.id) ?? null, null, `${reviewer}: nothing approved`);
+  }
+});
+
+test('no tick, no override: a taste fail still blocks (the old rule), and typed reasons still work', async () => {
+  const { db, item, ver } = await reviewItem([TASTE_A]);
+  await assert.rejects(approve(db, item.id, { versionId: ver.id, acknowledged: [] }), (err) => err.code === 'conflict' && /hook\.matches/.test(err.message));
+  const typed = await approve(db, item.id, { versionId: ver.id, acknowledged: [], overrides: [{ id: 'hook.matches', reason: 'My own opener tested better' }] });
+  const stored = parseJson(typed.overrides_json, []);
+  assert.equal(stored[0].accepted, undefined, 'a typed reason is not a tick');
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'qc.override'").n, 1);
+});
+
+test('a typed override cannot pretend to be a tick (accepted / finding from the body are not trusted)', async () => {
+  const { db, item, ver } = await reviewItem([TASTE_A]);
+  const a = await approve(db, item.id, { versionId: ver.id, acknowledged: [], overrides: [{ id: 'hook.matches', reason: 'Fine by me really', accepted: true, finding: 'deadbeefdeadbeef' }] });
+  const [o] = parseJson(a.overrides_json, []);
+  assert.equal(o.accepted, undefined);
+  assert.equal(o.finding, findingOf(TASTE_A), 'bound to the real finding');
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'qc.accept'").n, 0);
+});
+
+test('a hard blocker stays hard with the tick: 409 names it, nothing approved', async () => {
+  const { db, item, ver, qc } = await reviewItem([TASTE_A, HARD]);
+  await assert.rejects(approve(db, item.id, { versionId: ver.id, acknowledged: [], accept: tickFor(qc) }), (err) => err.code === 'conflict' && /privacy\.media/.test(err.message) && /Fix first/.test(err.hint ?? ''));
+  assert.equal(activeApproval(db, item.id) ?? null, null);
+});
+
+test('a tick for another video (its render id) is refused as stale', async () => {
+  const one = await reviewItem([TASTE_A], 'One');
+  const other = await reviewItem([TASTE_A], 'Other');
+  const tick = { renderId: other.renderId, checks: [{ id: 'hook.matches', finding: findingOf(TASTE_A) }] };
+  await assert.rejects(approve(one.db, one.item.id, { versionId: one.ver.id, acknowledged: [], accept: tick }), (err) => err.code === 'conflict' && err.message.startsWith(STALE_ACCEPT));
+});
+
+test('a re-render after the tick: the old tick is stale (409), the video is blocked until he ticks again', async () => {
+  const { db, item, ver, qc } = await reviewItem([TASTE_A]);
+  const old = tickFor(qc);
+  await fakeRenderAndQc(db, item.id, ver.id, { qcResult: 'fail', checks: [TASTE_A] }); // a new render and its report
+  await assert.rejects(approve(db, item.id, { versionId: ver.id, acknowledged: [], accept: old }), (err) => err.code === 'conflict' && err.message.startsWith(STALE_ACCEPT));
+  const fresh = tickFor(latestQc(db, ver.id));
+  const a = await approve(db, item.id, { versionId: ver.id, acknowledged: [], accept: fresh });
+  assert.equal(a.decision, 'approved');
+});
+
+test('a new version after the approval revokes it; the stored ticks do not cover the new render', async () => {
+  const { db, settings, item, ver, qc } = await reviewItem([TASTE_A]);
+  const a = await approve(db, item.id, { versionId: ver.id, acknowledged: [], accept: tickFor(qc) });
+  const pkg = packageFromIdea(getIdea('token-basics'), settings);
+  const v2 = addVersion(db, item.id, { ...pkg, topic: { ...pkg.topic, title: `${pkg.topic.title} again` } }, { createdBy: 'user', actor: 'owner' });
+  assert.ok(db.get('SELECT revoked_at FROM approvals WHERE id = ?', a.id).revoked_at, 'revoked');
+  await fakeRenderAndQc(db, item.id, v2.id, { qcResult: 'fail', checks: [TASTE_A] });
+  const qc2 = latestQc(db, v2.id);
+  assert.notEqual(qc2.render_id, qc.render_id);
+  await assert.rejects(approve(db, item.id, { versionId: v2.id, acknowledged: [], accept: tickFor(qc) }), (err) => err.code === 'conflict');
+});

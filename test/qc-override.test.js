@@ -15,13 +15,16 @@ import { parseJson } from '../src/core/util.js';
 
 const { OVERRIDABLE, validateOverrides, blockingFails, qcCleared } = await import('../src/qc/override.js');
 
-test('OVERRIDABLE contains exactly the 10 permitted check ids (demo.present is honesty, not taste)', () => {
+test('OVERRIDABLE keeps the 10 permitted check ids and is read from the one table (demo.present is honesty, not taste)', async () => {
+  // 9 Nov 2026 (QC single tick): OVERRIDABLE is the taste rows of src/qc/check-classes.js, which classifies every check
+  // (test/qc-check-classes.test.js); of the checks that can fail, captions.face_clearance is the one new taste id.
+  const { CHECK_CLASSES } = await import('../src/qc/check-classes.js');
   const expected = new Set([
     'hook.matches', 'content.takeaway', 'content.cta',
     'series.length', 'captions.fit', 'slides.fit', 'audio.clipping',
     'critic.loudness', 'critic.broll', 'critic.story',
   ]);
-  assert.equal(OVERRIDABLE.size, 10, 'exactly 10 ids');
+  assert.deepEqual([...OVERRIDABLE].sort(), Object.keys(CHECK_CLASSES).filter((id) => CHECK_CLASSES[id].kind === 'taste').sort());
   assert.equal(OVERRIDABLE.has('demo.present'), false, 'a claimed live test with no recording of it is never overridden');
   for (const id of expected) assert.ok(OVERRIDABLE.has(id), `${id} must be overridable`);
 });

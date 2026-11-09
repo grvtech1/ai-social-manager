@@ -1,29 +1,24 @@
 // QC override: which taste-based checks he can name his way past, and the helpers every gate uses.
 //
-// OVERRIDABLE is a closed allowlist. Every check NOT in it is blocking by default — including every
-// check added in future. That default-deny rule means privacy.*, assets.rights, claims.*, sources.*,
-// content.no_fake_experience, language.hype, disclosure.ai, demo.present (a claimed live test with no recording of it:
-// honesty, not taste), content.placeholders, package.valid, metadata.limits, video.duration/present/format/faststart/
-// size, audio.intelligible and human.only are never overridable without an explicit code change and review.
+// OVERRIDABLE is a closed allowlist, read from the one classification table (src/qc/check-classes.js). Every check NOT
+// in it is blocking by default, including every check added in future. That default-deny rule means privacy.*,
+// assets.rights, claims.*, sources.*, content.no_fake_experience, language.hype, disclosure.ai, demo.present (a claimed
+// live test with no recording of it: honesty, not taste), content.placeholders, package.valid, metadata.limits,
+// video.duration/present/format/faststart/size, audio.intelligible and human.only are never overridable without an
+// explicit code change and review.
+//
+// Two ways past a taste fail, one validation path: a typed reason per check (overrides: [{ id, reason }], the older
+// clients), or his one tick on the video page (accept: { renderId, checks: [{ id, finding }] }), which acceptAll()
+// turns into the same override entries with a reason written for him, bound to the render and to each finding.
 import crypto from 'node:crypto';
-import { invalid } from '../core/errors.js';
+import { conflict, invalid } from '../core/errors.js';
+import { CHECK_CLASSES, checkClass } from './check-classes.js';
 
 /**
- * Taste-based checks he may override with a named reason.
+ * Taste-based checks he may override (a named reason or the one tick): the taste rows of CHECK_CLASSES.
  * Anything not in this set is a safety, honesty, platform, rights or file-integrity rule and must be fixed.
  */
-export const OVERRIDABLE = Object.freeze(new Set([
-  'hook.matches',     // scene 1 does not open with the recommended hook (his own opener may be better)
-  'content.takeaway', // no scene marked "takeaway" (the lesson may sit elsewhere)
-  'content.cta',      // not exactly one CTA scene
-  'series.length',    // the length breaks the series' usual promise
-  'captions.fit',     // captions past the caption area: his eyes decide whether they still read
-  'slides.fit',       // on-screen text past the safe area: the same
-  'audio.clipping',   // a sample peak at 0 dB (a loud moment he may accept)
-  'critic.loudness',  // the finished sound off the -14 LUFS target, a peak or a dropout he may accept
-  'critic.broll',     // a white band beside a captured page
-  'critic.story',     // script lines missing from the video that he had not left out: overriding = fine without them
-]));
+export const OVERRIDABLE = Object.freeze(new Set(Object.entries(CHECK_CLASSES).filter(([, c]) => c.kind === 'taste').map(([id]) => id)));
 
 // A report marked failed with no failing check in it (an older, restored or edited row; a creator check rewritten to
 // manual): there is nothing he could name his way past, so it always blocks.
@@ -32,7 +27,13 @@ const unexplained = (qc) => qc.result === 'fail' && !qc.checks.some((c) => c.sta
 
 // What an override was given for: the check and the words of its finding. The same check failing another way (six
 // missing lines where he accepted one) is a finding he has not seen, so the override does not cover it.
-const findingOf = (c) => crypto.createHash('sha256').update(`${c.id}\n${c.detail ?? ''}`).digest('hex').slice(0, 16);
+export const findingOf = (c) => crypto.createHash('sha256').update(`${c.id}\n${c.detail ?? ''}`).digest('hex').slice(0, 16);
+
+// His tick was given for another render or for findings that changed: what he accepted is not what is there now.
+export const STALE_ACCEPT = 'This version changed after you accepted the checks';
+const WATCH_AGAIN = 'Watch this version again, then tick again if it is still fine.';
+const MAX_ACCEPTED = 50;
+const MAX_REASON = 300;
 
 // A reason is his words: control and invisible format characters do not count, and it needs three letters or digits.
 const cleanReason = (r) => r.replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
@@ -40,11 +41,14 @@ const LETTERS_OR_DIGITS = /[\p{L}\p{N}]/gu;
 
 /**
  * Validate override entries against the current QC report.
- * Returns a normalised, de-duplicated `[{ id, reason, finding }]`.
+ * Returns a normalised, de-duplicated `[{ id, reason, finding, accepted? }]` (`accepted: true` marks an entry made from
+ * his tick by acceptAll(); callers pass only { id, reason } for typed entries, so a body cannot claim to be a tick).
  * Throws `invalid()` (422) when:
- *   – an entry's id or reason is not text,
+ *   – an entry's id or reason is not text, or its finding is given and is not text,
  *   – an id is not a currently failing check on this QC, or is not in OVERRIDABLE,
  *   – the reason has fewer than 3 letters or digits, or is over 300 characters (after cleaning).
+ * Throws `conflict()` (409, STALE_ACCEPT) when an entry names the finding it was given for and the check now says
+ * something else.
  */
 export function validateOverrides(qc, overrides) {
   if (!Array.isArray(overrides) || overrides.length === 0) return [];
@@ -53,19 +57,87 @@ export function validateOverrides(qc, overrides) {
   const out = [];
   for (const o of overrides) {
     if (typeof o?.id !== 'string' || typeof o?.reason !== 'string') throw invalid('Each override needs a check id and a reason, both as text');
+    if (o.finding !== undefined && typeof o.finding !== 'string') throw invalid('The finding an override was given for must be text');
     const id = o.id.trim();
     if (seen.has(id)) continue; // silently de-duplicate
     const check = fails.get(id);
     if (!check) throw invalid(`"${id}" is not a currently failing check on this QC report and cannot be overridden`);
     if (!OVERRIDABLE.has(id)) throw invalid(`"${id}" cannot be overridden — it must be fixed (privacy, rights, honesty, platform rule or file integrity)`);
+    const finding = findingOf(check);
+    if (o.finding !== undefined && o.finding !== finding) throw conflict(`${STALE_ACCEPT}: "${check.label ?? id}" now says something else.`, WATCH_AGAIN);
     const reason = cleanReason(o.reason);
-    if (reason.length > 300 || (reason.match(LETTERS_OR_DIGITS) ?? []).length < 3) {
+    if (reason.length > MAX_REASON || (reason.match(LETTERS_OR_DIGITS) ?? []).length < 3) {
       throw invalid(`The reason for "${id}" needs at least 3 letters or digits, and 300 characters at most`);
     }
     seen.add(id);
-    out.push({ id, reason, finding: findingOf(check) });
+    out.push({ id, reason, finding, ...(o.accepted === true ? { accepted: true } : {}) });
   }
   return out;
+}
+
+const isFailingTaste = (c) => c.status === 'fail' && OVERRIDABLE.has(c.id);
+
+/**
+ * What the video page needs for the tick, from the current QC report: the render it is bound to, the failing taste
+ * checks with their findings (the tick covers exactly these), and the failing hard checks with the plain reason no
+ * tick is offered for them (UNEXPLAINED_FAIL for a report failed with no failing check). null without a report.
+ */
+export function acceptView(qc) {
+  if (!qc) return null;
+  const fails = qc.checks.filter((c) => c.status === 'fail');
+  const hardFails = fails.filter((c) => !OVERRIDABLE.has(c.id)).map((c) => ({ id: c.id, why: checkClass(c.id).why }));
+  return {
+    renderId: qc.render_id,
+    acceptable: fails.filter(isFailingTaste).map((c) => ({ id: c.id, finding: findingOf(c) })),
+    hard: unexplained(qc) ? [...hardFails, { id: UNEXPLAINED_FAIL, why: checkClass(UNEXPLAINED_FAIL).why }] : hardFails,
+  };
+}
+
+// "9 Nov 2026, 18:40" in his time zone (UTC, said, if the zone is not one the clock knows).
+function whenText(at, timeZone) {
+  const opts = { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+  try {
+    return new Intl.DateTimeFormat('en-GB', { ...opts, timeZone }).format(at);
+  } catch {
+    return `${new Intl.DateTimeFormat('en-GB', { ...opts, timeZone: 'UTC' }).format(at)} UTC`;
+  }
+}
+
+// "Owner watched this version and accepted: A, B and 3 more (9 Nov 2026, 18:40)", never over MAX_REASON characters.
+function acceptReason(labels, when) {
+  const head = 'Owner watched this version and accepted: ';
+  const tail = ` (${when})`;
+  for (let n = labels.length; n > 0; n -= 1) {
+    const more = labels.length - n;
+    const text = `${head}${labels.slice(0, n).join(', ')}${more ? ` and ${more} more` : ''}${tail}`;
+    if (text.length <= MAX_REASON) return text;
+  }
+  return `${head}${labels.length} checks${tail}`.slice(0, MAX_REASON);
+}
+
+/**
+ * His one tick, "I watched this version and it is fine as it is": accept = { renderId, checks: [{ id, finding }] }, the
+ * render and the failing taste checks exactly as the page showed them. Returns the override entries for
+ * validateOverrides (which checks each id and finding again): { id, reason, finding, accepted: true }, the reason
+ * written for him with the date and time. null/undefined/false: no tick, [].
+ * 422 for a malformed tick; 409 (STALE_ACCEPT) when it was given for another render, a taste check fails now that he
+ * did not see, or a check he accepted no longer fails. A hard check in it is refused by validateOverrides (422).
+ */
+export function acceptAll(qc, accept, { at = new Date(), timeZone = 'UTC' } = {}) {
+  if (accept === undefined || accept === null || accept === false) return [];
+  const shape = accept && typeof accept === 'object' && !Array.isArray(accept) && typeof accept.renderId === 'string' && Array.isArray(accept.checks);
+  if (!shape || accept.checks.length === 0 || accept.checks.length > MAX_ACCEPTED) throw invalid('The tick needs the render it was given for and the failing checks it covers');
+  if (accept.checks.some((c) => typeof c?.id !== 'string' || typeof c?.finding !== 'string')) throw invalid('Each accepted check needs its id and its finding, both as text');
+  if (accept.renderId !== qc.render_id) throw conflict(`${STALE_ACCEPT}: it was rendered again.`, WATCH_AGAIN);
+  const fails = qc.checks.filter((c) => c.status === 'fail');
+  const given = new Map(accept.checks.map((c) => [c.id.trim(), c.finding]));
+  const unseen = fails.filter((c) => isFailingTaste(c) && !given.has(c.id));
+  if (unseen.length) throw conflict(`${STALE_ACCEPT}: ${unseen.map((c) => `"${c.label ?? c.id}"`).join(', ')} failed after you ticked.`, WATCH_AGAIN);
+  const gone = [...given.keys()].filter((id) => !fails.some((c) => c.id === id));
+  if (gone.length) throw conflict(`${STALE_ACCEPT}: ${gone.join(', ')} no longer failed.`, WATCH_AGAIN);
+  const labelOf = new Map(fails.map((c) => [c.id, c.label ?? c.id]));
+  const reason = acceptReason([...given.keys()].map((id) => labelOf.get(id)), whenText(at, timeZone));
+  return [...given].map(([id, finding]) => ({ id, reason, finding, accepted: true }));
 }
 
 /**

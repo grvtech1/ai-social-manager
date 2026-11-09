@@ -7,7 +7,7 @@ import { transition } from './states.js';
 import { validatePackage } from './package-schema.js';
 import { withCreatorReview } from '../qc/creator-review.js';
 import { withCurrentHumanPolicy } from '../qc/human-policy.js';
-import { OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails } from '../qc/override.js';
+import { OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails, acceptAll } from '../qc/override.js';
 import { getSettings } from '../core/settings.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
 
@@ -167,7 +167,10 @@ export async function verifyIntegrity(db, versionId, render) {
   return version;
 }
 
-export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], reviewer = 'owner', note = null, minutesSpent = null, device = 'laptop' }) {
+export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], accept = null, timeZone = 'UTC', reviewer = 'owner', note = null, minutesSpent = null, device = 'laptop' }) {
+  // His tick ("I watched this version and it is fine as it is") is his own tap on the video page: never Telegram,
+  // auto-publish rules, a learned rule or any job, whatever they pass.
+  if (accept && reviewer !== 'owner') throw invalid('Only you can accept the checks, on the video page');
   const item = getItem(db, contentId);
   if (item.state !== 'review_required') throw conflict(`Only items in review can be approved (this one is "${item.state}")`);
   if (item.current_version_id !== versionId) throw conflict('A newer version exists. Review the current version.');
@@ -176,8 +179,11 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
   await verifyIntegrity(db, versionId, render);
   const qc = latestQc(db, versionId);
   if (!qc || qc.render_id !== render.id) throw conflict('Quality checks have not run on the latest render', 'Run QC first.');
-  // Validate overrides first (throws 422 if any override entry is malformed or non-overridable).
-  const normOverrides = validateOverrides(qc, overrides);
+  // Validate overrides first (throws 422 if any override entry is malformed or non-overridable). His tick becomes the
+  // same entries (acceptAll), checked on the same path; a typed entry is read as { id, reason } only, so a body cannot
+  // claim to be a tick or name a finding of its choice.
+  const typed = Array.isArray(overrides) ? overrides.map((o) => ({ id: o?.id, reason: o?.reason })) : [];
+  const normOverrides = validateOverrides(qc, [...acceptAll(qc, accept, { timeZone }), ...typed]);
   // Any fail not covered by a named override is still blocking.
   const blocking = blockingFails(qc, normOverrides);
   if (blocking.length) {
@@ -186,7 +192,7 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
     const needReason = blocking.filter((id) => OVERRIDABLE.has(id));
     const hint = [
       mustFix.length ? `Fix first (cannot be overridden): ${mustFix.map((id) => (id === UNEXPLAINED_FAIL ? 'the report is marked failed with no failing check, so run Quality checks again' : id)).join(', ')}.` : null,
-      needReason.length ? `${mustFix.length ? 'Also give' : 'Give'} a reason for each with "I like it — publish anyway": ${needReason.join(', ')}.` : null,
+      needReason.length ? `${mustFix.length ? 'Then watch' : 'Watch'} the video and tick "I watched this version and it is fine as it is" for: ${needReason.join(', ')}.` : null,
     ].filter(Boolean).join(' ');
     throw conflict(`Quality checks have blocking failures: ${blocking.join(', ')}`, hint);
   }
@@ -216,9 +222,15 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
     transition(db, contentId, 'approved', { reason: `Approved v${version.version_no}`, actor: reviewer });
     db.audit(reviewer, 'content.approve', contentId, { versionId, hash: version.content_hash, video: render.video_sha256, cover: coverSha });
     // A separate audit event lists which check ids were overridden (reasons are in the approval row only,
-    // never in logs, AI prompts, the learning ledger, cloud bundles or Telegram).
-    if (normOverrides.length) {
-      db.audit(reviewer, 'qc.override', contentId, { versionId, renderId: render.id, checks: normOverrides.map((o) => o.id), device });
+    // never in logs, AI prompts, the learning ledger, cloud bundles or Telegram). His tick has its own event: the
+    // checks with the findings he accepted, the version, the render and its video file, the device.
+    const byTick = normOverrides.filter((o) => o.accepted);
+    const byReason = normOverrides.filter((o) => !o.accepted);
+    if (byReason.length) {
+      db.audit(reviewer, 'qc.override', contentId, { versionId, renderId: render.id, checks: byReason.map((o) => o.id), device });
+    }
+    if (byTick.length) {
+      db.audit(reviewer, 'qc.accept', contentId, { versionId, renderId: render.id, video: render.video_sha256, checks: byTick.map((o) => ({ id: o.id, finding: o.finding })), device });
     }
     return db.get('SELECT * FROM approvals WHERE id = ?', id);
   });

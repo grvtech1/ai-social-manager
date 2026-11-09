@@ -56,8 +56,8 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
         const f = mustFix[0];
         return { who: 'you', text: `Fix this first: ${f.label}. ${f.detail} ${f.fix ?? ''}`.trim(), action: 'fix' };
       }
-      // Every fail is overridable — he can fix them or approve with "Publish anyway" and a reason.
-      return { who: 'you', text: `${plural(fails.length, 'check')} failed. Fix them, or choose "I like it — publish anyway" in Quality checks with a reason.`, action: 'approve' };
+      // Every fail is taste (src/qc/check-classes.js): he can fix them, or watch the video and accept them with one tick.
+      return { who: 'you', text: `${plural(fails.length, 'check')} did not pass. Fix them, or watch the video and tick "I watched this version and it is fine as it is" in Quality checks.`, action: 'approve' };
     }
     if (qc.result === 'fail') return { who: 'you', text: 'Quality report failed. Open QC to see the findings and re-run.', action: 'qc' };
     const open = qc.checks.filter(c => c.status === 'warn' || c.status === 'manual').length;
