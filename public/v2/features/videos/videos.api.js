@@ -6,7 +6,7 @@ import { FRAMES, stage as stageOf, frameOf, partition, overlay as overlayOf } fr
 import { getAppData } from '../../core/store.js';
 import { query as ask, invalidate } from '../../core/query.js';
 import { slotText, zonedMs, approveCardState } from '../../../js/publish-spacing.js';
-import { acceptModel, acceptPayload } from './qc-accept.model.js';
+import { acceptModel, acceptPayload, privacyPayload, PRIVACY_CHECK } from './qc-accept.model.js';
 
 const T = STRINGS.videos;
 const DEFAULT_TZ = 'Asia/Kolkata';
@@ -216,23 +216,29 @@ export function canApprove(d) {
   return qc.result !== 'fail' || (fails.length > 0 && fails.every((c) => allowed.has(c.id)));
 }
 
-function gateFor(d, ticked, tickedKey) {
+// privacy.media waits for his screen boxes, not for a fix, when the page has its evidence: it leaves the must-fix count once
+// every screen is confirmed (qc-accept.model.js privacyPayload).
+const mustFixOf = (d, q, screens) => q.mustFix.filter((c) => !(c.id === PRIVACY_CHECK && privacyPayload(d, screens))).length;
+
+function gateFor(d, ticked, tickedKey, screens) {
   const q = qcView(d);
   if (!q) return approveGate();
   const ids = new Set(q.manual.map((c) => c.id));
   // The failing taste checks need his one tick, for exactly what is shown now (a re-render or a changed finding asks again).
-  const needTick = q.overridable.length > 0 && !acceptPayload(d, tickedKey) ? 1 : 0;
-  return approveGate({ manual: ids.size, ticked: [...ticked].filter((id) => ids.has(id)).length, mustFix: q.mustFix.length, needTick });
+  const needTick = q.overridable.length > 0 && !acceptPayload(d, tickedKey, screens) ? 1 : 0;
+  return approveGate({ manual: ids.size, ticked: [...ticked].filter((id) => ids.has(id)).length, mustFix: mustFixOf(d, q, screens), needTick });
 }
 
 /**
  * The body of POST /api/content/:id/approve. Approving acknowledges every warning (the Checks tab says so) and the ticked manual
- * checks; his one tick goes as `accept` (the server checks it again against this render and each finding).
+ * checks; his one tick goes as `accept` and his screen boxes as `privacy` (the server checks both again against this render and
+ * each finding).
  */
-export function approvePayload(d, tickedKey = '') {
+export function approvePayload(d, tickedKey = '', screens = undefined) {
   const q = qcView(d);
-  const accept = acceptPayload(d, tickedKey);
-  return { versionId: d.version.id, acknowledged: [...q.warns, ...q.manual].map((c) => c.id), ...(accept ? { accept } : {}) };
+  const accept = acceptPayload(d, tickedKey, screens);
+  const privacy = privacyPayload(d, screens);
+  return { versionId: d.version.id, acknowledged: [...q.warns, ...q.manual].map((c) => c.id), ...(accept ? { accept } : {}), ...(privacy ? { privacy } : {}) };
 }
 
 const list = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
@@ -249,11 +255,15 @@ function fixStatus(video, over) {
 
 function reviewStatus(d, gate, am) {
   const q = qcView(d);
-  const card = approveCardState({ state: d.item.state, allowed: canApprove(d), mustFix: q?.mustFix.length ?? 0, qcFresh: Boolean(d.qc) && d.qc.render_id === d.render?.id });
+  // The screens he can confirm himself do not lock Approve: the gate waits for his boxes (canApprove is the v1 rule).
+  const screensOnly = Boolean(am?.privacy) && (q?.mustFix ?? []).every((c) => c.id === PRIVACY_CHECK);
+  const card = approveCardState({ state: d.item.state, allowed: canApprove(d) || screensOnly, mustFix: q?.mustFix.length ?? 0, qcFresh: Boolean(d.qc) && d.qc.render_id === d.render?.id });
   const reason = card.reason || gate.reason;
   const fresh = Boolean(d.qc) && d.qc.render_id === d.render?.id;
   // A hard check: exactly that blocker and how to fix it, and the checks to read it in (no Approve, no tick).
   if (fresh && am?.hard.length) return { line: fmt(T.status.hard, { label: am.hard[0].label }), sub: am.hard[0].fix ?? am.hard[0].why, primary: { label: T.actions.checkAgain, action: 'open-checks' } };
+  // The screens wait for his own look: the same sentence, and what to do on this page (the boxes are in Checks).
+  if (fresh && am?.screenRow) return { line: fmt(T.status.hard, { label: am.screenRow.label }), sub: T.status.privacySub, primary: { label: T.actions.checkAgain, action: 'open-checks' } };
   const sub = fmt(T.status.reviewSub, { passed: plural(q?.passed.length ?? 0, T.status.checksPassed), warns: plural(q?.warns.length ?? 0, T.status.warnsToAccept), manual: q?.manual.length ?? 0 });
   const taste = fresh ? am?.taste.length ?? 0 : 0;
   const line = !taste ? T.status.review : am.ticked ? plural(taste, T.status.accepted) : plural(taste, T.status.taste);
@@ -269,7 +279,8 @@ const changedStatus = (d, am) => ({ line: am?.stale ? T.status.changed : T.statu
 function readyStatus(d, q, am) {
   if (d.reviewRequired) return changedStatus(d, am);
   const sub = q ? fmt(T.status.readySub, { passed: plural(q.passed.length, T.status.checksPassed), warns: plural(q.warns.length, T.status.warnsAccepted) }) : T.status.readySubNone;
-  return { line: T.status.ready, sub: am?.accepted ? `${sub} · ${plural(am.accepted.n, T.status.acceptedN)}` : sub, primary: { label: T.actions.publish, action: 'publish' } };
+  const parts = [sub, am?.accepted ? plural(am.accepted.n, T.status.acceptedN) : null, am?.screenChecked ? T.status.screenChecked : null].filter(Boolean);
+  return { line: T.status.ready, sub: parts.join(' · '), primary: { label: T.actions.publish, action: 'publish' } };
 }
 
 function stageStatus(stage, d, video, gate, { now, tz, am }) {
@@ -293,11 +304,11 @@ function stageStatus(stage, d, video, gate, { now, tz, am }) {
 const WAIT = Object.freeze({ paused: 'waitPaused', worker: 'waitPaused', quota: 'waitQuota', retry: 'waitRetry' });
 
 /** The status box of a video page: { stage, overlay, line, sub, primary } with one sentence and at most one button. */
-export function statusModel(d, video, { now = Date.now(), tz = DEFAULT_TZ, ticked = new Set(), tickedKey = '', workerPaused = false } = {}) {
+export function statusModel(d, video, { now = Date.now(), tz = DEFAULT_TZ, ticked = new Set(), tickedKey = '', screens = undefined, workerPaused = false } = {}) {
   const stage = stageOf(video);
   const over = overlayOf(video, { workerPaused });
-  const am = acceptModel(d, { tickedKey, tz, chips: timeChips });
-  const body = over?.kind === 'fix' ? fixStatus(video, over) : stageStatus(stage, d, video, gateFor(d, ticked, tickedKey), { now, tz, am });
+  const am = acceptModel(d, { tickedKey, screens, tz, chips: timeChips });
+  const body = over?.kind === 'fix' ? fixStatus(video, over) : stageStatus(stage, d, video, gateFor(d, ticked, tickedKey, screens), { now, tz, am });
   const sub = over?.kind === 'wait' ? T.status[WAIT[over.why] ?? 'waitRetry'] : body.sub;
   return Object.freeze({ stage, overlay: over?.kind ?? null, line: body.line, sub, primary: body.primary ?? null });
 }
@@ -329,7 +340,7 @@ function detailRows(d, video) {
 
 /** Everything the video page draws, from one GET /api/content/:id answer plus the core's Video. The view escapes; nothing here is markup. */
 export function buildDetailModel(d, video, ctx = {}) {
-  const { ticked = new Set(), tickedKey = '', now = Date.now(), tz = DEFAULT_TZ } = ctx;
+  const { ticked = new Set(), tickedKey = '', screens = undefined, now = Date.now(), tz = DEFAULT_TZ } = ctx;
   const q = qcView(d);
   const status = statusModel(d, video, ctx);
   const lang = langOf(d, video);
@@ -337,8 +348,8 @@ export function buildDetailModel(d, video, ctx = {}) {
   return Object.freeze({
     id: d.item.id, title: d.item.title ?? video.title, lang, stage: status.stage, overlay: status.overlay, status,
     eyebrow: seconds ? fmt(T.detail.eyebrow, { seconds }) : '', editHref: d.urls?.video ? `#/videos/${encodeURIComponent(d.item.id)}/edit` : null,
-    player: playerModel(d, q), gate: gateFor(d, ticked, tickedKey), approved: APPROVED.has(d.item.state), versionNo: d.version?.version_no ?? null,
-    accept: acceptModel(d, { tickedKey, tz, chips: timeChips }),
+    player: playerModel(d, q), gate: gateFor(d, ticked, tickedKey, screens), approved: APPROVED.has(d.item.state), versionNo: d.version?.version_no ?? null,
+    accept: acceptModel(d, { tickedKey, screens, tz, chips: timeChips }),
     checks: q && Object.freeze({
       ...q, manual: q.manual.map((c) => Object.freeze({ ...c, checked: ticked.has(c.id) })), warns: q.warns.map((c) => Object.freeze({ ...c, chips: timeChips(c.detail) })),
     }),
@@ -371,7 +382,7 @@ async function change(id, send) {
   await loadVideos({ force: true });
   return done;
 }
-export const approveVideo = (d, tickedKey) => change(d.item.id, () => http('POST', `/api/content/${enc(d.item.id)}/approve`, approvePayload(d, tickedKey)));
+export const approveVideo = (d, tickedKey, screens) => change(d.item.id, () => http('POST', `/api/content/${enc(d.item.id)}/approve`, approvePayload(d, tickedKey, screens)));
 export const retryPost = (id, postId) => change(id, () => http('POST', `/api/posts/${enc(postId)}/retry`));
 export const regenerate = (id, stage) => change(id, () => http('POST', `/api/content/${enc(id)}/regenerate`, { stage }));
 export const makeFacebookVersion = (id) => change(id, () => http('POST', `/api/content/${enc(id)}/fb-version`));

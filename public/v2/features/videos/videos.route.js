@@ -14,7 +14,7 @@ import { loading, error as errorBox, announceError } from '../../ui/state.js';
 import * as data from './videos.api.js';
 import { renderList, filterChipHtml, toolbarHtml } from './list.view.js';
 import { scheduleHtml } from './schedule.view.js';
-import { tickKey } from './qc-accept.model.js';
+import { tickKey, screensKey } from './qc-accept.model.js';
 
 const T = STRINGS.videos;
 const SEARCH_MS = 200;
@@ -37,13 +37,15 @@ function createPage(pageEl, addr) {
     const rem = parseFloat(globalThis.getComputedStyle(globalThis.document.documentElement).fontSize) || 16;
     return ($('.vwrap')?.clientWidth ?? 0) >= TWO_PANES_REM * rem;
   };
-  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), accepts: new Map() };
+  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), accepts: new Map(), screens: new Map() };
   const patch = (part) => { st = { ...st, ...part }; };
   let searchTimer = null;
 
   const ticksOf = (id) => st.ticks.get(id) ?? new Set();
   // His one "I watched this version" tick per video, kept as the key of what it was given for (qc-accept.model.js tickKey).
   const acceptOf = (id) => st.accepts.get(id) ?? '';
+  // His boxes for the flagged screens per video: { key: what they were ticked for (qc-accept.model.js screensKey), groups }.
+  const screensOf = (id) => st.screens.get(id) ?? { key: '', groups: [] };
   function writeAddress({ rest, params = {} } = {}) {
     const here = parseHash(globalThis.location.hash);
     if (!here) return;
@@ -83,7 +85,7 @@ function createPage(pageEl, addr) {
 
   function paintDetail(d, video, view) {
     const id = d.item.id;
-    const model = data.buildDetailModel(d, video, { now: Date.now(), tz: v1.tz, ticked: ticksOf(id), tickedKey: acceptOf(id), workerPaused: data.isWorkerPaused(st.snap.snapshot) });
+    const model = data.buildDetailModel(d, video, { now: Date.now(), tz: v1.tz, ticked: ticksOf(id), tickedKey: acceptOf(id), screens: screensOf(id), workerPaused: data.isWorkerPaused(st.snap.snapshot) });
     const key = data.mediaKey(d);
     if (st.ctl && st.shownId === id && st.mediaKey === key) { // the same video file: the status and the words change, the player and the tab strip stay
       st.ctl.update(model, d);
@@ -100,7 +102,16 @@ function createPage(pageEl, addr) {
       paintDetail(st.detail, videos().find((v) => v.id === id) ?? video, view);
       announce('polite', on ? T.accept.said : T.accept.unsaid);
     };
-    patch({ detail: d, model, shownId: id, mediaKey: key, sig: sigOf(video), ctl: view.mountDetail(el, model, { tab: st.addr.tab, detail: d, refresh: () => drawDetail(true), onTick, onAccept }) });
+    const onScreen = (screen, on) => {
+      if (st.shownId !== id || !st.detail) return;
+      const now = screensKey(st.detail);
+      const was = screensOf(id);
+      const kept = was.key === now ? was.groups.filter((g) => g !== screen) : [];
+      patch({ screens: new Map(st.screens).set(id, { key: now, groups: on ? [...kept, screen] : kept }) });
+      paintDetail(st.detail, videos().find((v) => v.id === id) ?? video, view);
+      announce('polite', on ? T.privacy.said : T.privacy.unsaid);
+    };
+    patch({ detail: d, model, shownId: id, mediaKey: key, sig: sigOf(video), ctl: view.mountDetail(el, model, { tab: st.addr.tab, detail: d, refresh: () => drawDetail(true), onTick, onAccept, onScreen }) });
   }
 
   async function drawDetail(fresh = false) {
@@ -223,7 +234,7 @@ function createPage(pageEl, addr) {
     'clear-search': () => { const input = $('#vsearch'); input.value = ''; patch({ query: '' }); drawList(); input.focus(); },
     'retry-load': () => start({ force: true }),
     'open-checks': () => st.ctl?.tabs.select('checks', { focus: true }),
-    approve: (b) => busy(b, async () => { await data.approveVideo(st.detail, acceptOf(st.detail.item.id)); await toast(T.approved.toast, { announce: T.approved.said }); }, T.errors.approve),
+    approve: (b) => busy(b, async () => { await data.approveVideo(st.detail, acceptOf(st.detail.item.id), screensOf(st.detail.item.id)); await toast(T.approved.toast, { announce: T.approved.said }); }, T.errors.approve),
     publish: (b) => busy(b, publish, T.publish.failed),
     reschedule: (b) => busy(b, reschedule, T.reschedule.openFailed),
     record: (b) => busy(b, record),

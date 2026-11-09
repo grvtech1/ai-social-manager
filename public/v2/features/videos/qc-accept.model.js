@@ -26,41 +26,82 @@ export function whenText(iso, tz) {
   }
 }
 
+// ---------- the screens (privacy.media): his own look, one box per flagged screen, not the tick ----------
+export const PRIVACY_CHECK = 'privacy.media';
+const NO_SCREENS = freeze({ key: '', groups: [] });
+const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/** What his screen boxes were ticked for: the render, the finding and every flagged screen. '' when no screen waits. */
+export function screensKey(d) {
+  const p = d?.qcAccept?.privacy;
+  if (!d?.qcAccept?.renderId || !Array.isArray(p?.groups) || !p.groups.length) return '';
+  return [d.qcAccept.renderId, p.finding, ...p.groups.map((g) => g.key)].join('|');
+}
+
+/** The screen confirmation for POST approve ({ renderId, finding, groups }) once every screen is ticked for what is shown, else null. */
+export function privacyPayload(d, screens = NO_SCREENS) {
+  const key = screensKey(d);
+  if (!key || screens?.key !== key) return null;
+  const keys = d.qcAccept.privacy.groups.map((g) => g.key);
+  return keys.every((k) => screens.groups.includes(k)) ? { renderId: d.qcAccept.renderId, finding: d.qcAccept.privacy.finding, groups: keys } : null;
+}
+
+// The screens model: each screen with its seek chips and whether its box is ticked; done when all are.
+function screensModel(d, screens) {
+  const p = d?.qcAccept?.privacy;
+  if (!Array.isArray(p?.groups) || !p.groups.length) return null;
+  const key = screensKey(d);
+  const mine = new Set(screens?.key === key ? screens.groups : []);
+  const groups = p.groups.map((g, index) => freeze({ ...g, index, checked: mine.has(g.key), chips: freeze((g.moments ?? []).filter((m) => Number.isFinite(m.start)).map((m) => freeze({ t: m.start, label: clock(m.start) }))) }));
+  return freeze({ groups: freeze(groups), done: groups.every((g) => g.checked), stale: Boolean(screens?.key) && screens.key !== key });
+}
+
+/** The hard checks still blocking: privacy.media leaves the list once every flagged screen is confirmed. */
+const remainingHard = (d, screens) => (d?.qcAccept?.hard ?? []).filter((h) => !(h.id === PRIVACY_CHECK && privacyPayload(d, screens)));
+
 /**
- * The model of the failing checks and the tick, or null when there is nothing to say. chips(text) turns the moments a
- * finding names into seek chips (videos.api.js timeChips). tickedKey is the key he ticked under ('' = not ticked).
- * { hard, taste, canTick, ticked, staleTick, stale, accepted, versionNo }:
+ * The model of the failing checks, the tick and the screens, or null when there is nothing to say. chips(text) turns the
+ * moments a finding names into seek chips (videos.api.js timeChips). tickedKey is the key he ticked under ('' = not
+ * ticked); screens = { key, groups } the screen boxes he ticked.
+ * { hard, taste, canTick, ticked, staleTick, stale, accepted, privacy, screenChecked, screenStale, versionNo }:
  *   hard     - [{ id, label, detail, fix, why, chips }] must be fixed; no tick is offered while one is there
  *   taste    - [{ id, label, detail, fix, chips }] his eyes decide; one tick covers all of them
  *   ticked   - he ticked for exactly what is shown now; staleTick - he ticked for something that changed since
  *   stale    - { when, count } his approval's tick no longer covers this version; accepted - { when, n, names } it does
+ *   privacy  - { groups, done, stale } the flagged screens with their evidence and boxes (privacy.media is not in hard
+ *              while it has evidence: it has its own section, and leaves the blockers once every screen is confirmed)
  */
-export function acceptModel(d, { tickedKey = '', tz, chips = () => [] } = {}) {
+export function acceptModel(d, { tickedKey = '', screens = NO_SCREENS, tz, chips = () => [] } = {}) {
   const a = d?.qcAccept;
   if (!a) return null;
   const accepted = a.accepted ? freeze({ when: whenText(a.accepted.at, tz), n: a.accepted.checks.length, names: a.accepted.checks.map((c) => c.label).join(', ') }) : null;
   const stale = a.stale ? freeze({ when: whenText(a.stale.at, tz), count: a.stale.count }) : null;
+  const screenChecked = a.screens?.checked ? freeze({ when: whenText(a.screens.checked.at, tz) }) : null;
+  const screenStale = a.screens?.stale ? freeze({ when: whenText(a.screens.stale.at, tz) }) : null;
+  const privacy = screensModel(d, screens);
   const byId = new Map((d.qc?.checks ?? []).map((c) => [c.id, c]));
   const row = (id, extra = {}) => {
     const c = byId.get(id);
     return freeze({ id, label: c?.label ?? extra.why ?? id, detail: c?.detail ?? '', fix: c?.fix ?? null, chips: chips(c?.detail ?? ''), ...extra });
   };
-  const hard = (a.hard ?? []).map((h) => row(h.id, { why: h.why }));
+  const blocking = remainingHard(d, screens).map((h) => row(h.id, { why: h.why }));
+  const screenRow = privacy ? blocking.find((h) => h.id === PRIVACY_CHECK) ?? null : null;
+  const hard = blocking.filter((h) => h !== screenRow);
   const taste = (a.acceptable ?? []).map((c) => row(c.id));
-  if (!hard.length && !taste.length && !accepted && !stale) return null;
+  if (!blocking.length && !taste.length && !accepted && !stale && !privacy && !screenChecked && !screenStale) return null;
   const key = tickKey(d);
-  const canTick = hard.length === 0 && taste.length > 0;
+  const canTick = blocking.length === 0 && taste.length > 0;
   return freeze({
-    hard: freeze(hard), taste: freeze(taste), canTick,
+    hard: freeze(hard), taste: freeze(taste), canTick, screenRow,
     ticked: canTick && tickedKey !== '' && tickedKey === key,
     staleTick: tickedKey !== '' && tickedKey !== key,
-    stale, accepted, versionNo: d.version?.version_no ?? 1,
+    stale, accepted, privacy, screenChecked, screenStale, versionNo: d.version?.version_no ?? 1,
   });
 }
 
 /** The tick for POST /api/content/:id/approve ({ renderId, checks: [{ id, finding }] }) while it matches what is shown, else null. */
-export function acceptPayload(d, tickedKey) {
+export function acceptPayload(d, tickedKey, screens = NO_SCREENS) {
   const key = tickKey(d);
-  if (!key || tickedKey !== key || (d.qcAccept.hard ?? []).length) return null;
+  if (!key || tickedKey !== key || remainingHard(d, screens).length) return null;
   return { renderId: d.qcAccept.renderId, checks: d.qcAccept.acceptable.map(({ id, finding }) => ({ id, finding })) };
 }

@@ -166,6 +166,7 @@ export const STRINGS = deepFreeze({
       accepted: { one: 'Ready to approve: you accepted {n} check.', other: 'Ready to approve: you accepted {n} checks.' },
       changed: 'This version changed after you accepted the checks.', changedApproved: 'The checks changed after you approved this version.',
       acceptedN: { one: '{n} accepted by you', other: '{n} accepted by you' },
+      privacySub: 'Look at each flagged screen in Checks, then confirm nothing private is shown.', screenChecked: 'screen checked by you',
       waitPaused: 'Waiting: background work is paused.', waitQuota: 'Waiting: the daily limit must reset first.', waitRetry: 'The app tries again by itself.',
     },
     actions: {
@@ -196,6 +197,16 @@ export const STRINGS = deepFreeze({
       staleTick: 'This version changed after you ticked. Watch it again, then tick if it is still fine.',
       accepted: { one: 'Accepted by you on {when}: {n} check ({names})', other: 'Accepted by you on {when}: {n} checks ({names})' },
       said: 'Checks accepted for this version.', unsaid: 'Checks not accepted. Approve is blocked again.',
+    },
+    // The screens nobody has checked for private details (privacy.media): his own look, one box per screen, not the tick.
+    privacy: {
+      head: { one: '{n} screen to look at', other: '{n} screens to look at' },
+      look: 'Play each flagged moment (or open the picture) and look for names, emails, tokens, tabs and notifications.',
+      none: 'Not found on the timeline.', picture: 'Picture of {name}',
+      box: 'I looked at the flagged moments of {name} and nothing private is shown',
+      stale: 'This version changed after you checked the screens. Look again, then confirm again.',
+      checked: 'Screen checked by you on {when}',
+      said: 'Screen confirmed for this version.', unsaid: 'Screen not confirmed. Approve is blocked again.',
     },
     script: { empty: 'The script is not written yet.', recordLink: 'Start recording' },
     takes: { loading: 'Loading takes…', failed: 'Takes could not be shown: {why}' },

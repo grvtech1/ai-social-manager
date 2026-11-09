@@ -94,7 +94,8 @@ function watchOnScreen(el, cb) {
 }
 
 /**
- * root = the element holding detailHtml(m). deps = { tab, detail, refresh, onTick(id, on), onAccept(on) } (onAccept: his one "I watched this version" tick).
+ * root = the element holding detailHtml(m). deps = { tab, detail, refresh, onTick(id, on), onAccept(on), onScreen(key, on) } (onAccept: his one
+ * "I watched this version" tick; onScreen: his box for one flagged screen).
  * deps.observe(el, cb) -> stop() is for tests. Returns { tabs, player, update(model, detail), destroy }. The Takes tab loads the v1 AI Edit panel the first time it is shown, through the legacy module.
  * The page draws every video into the SAME root, so destroy() must take the root's listeners off: a paint that stayed listening would
  * answer the next video's ticks. update() puts a newer model of the same video (its state or jobs changed) into the status box, the
@@ -143,7 +144,8 @@ export function mountDetail(root, m, deps) {
     const boxes = [...root.querySelectorAll('[data-manual]')];
     const left = boxes.filter((b) => !b.checked).length;
     const accept = root.querySelector('[data-accept]');
-    const gate = approveGate({ manual: boxes.length, ticked: boxes.length - left, mustFix: model.checks.mustFix.length, needTick: accept && !accept.checked ? 1 : 0 });
+    const screensDone = model.accept?.privacy?.done && !model.accept.screenRow ? 1 : 0; // every flagged screen confirmed: not a fix any more
+    const gate = approveGate({ manual: boxes.length, ticked: boxes.length - left, mustFix: model.checks.mustFix.length - screensDone, needTick: accept && !accept.checked ? 1 : 0 });
     let why = root.querySelector('#vd-primary-why');
     if (!gate.enabled && !why) {
       why = btn.ownerDocument.createElement('span');
@@ -163,6 +165,8 @@ export function mountDetail(root, m, deps) {
   const onChange = (ev) => {
     const accept = ev.target.closest?.('[data-accept]');
     if (accept) { deps.onAccept(accept.checked); return; } // the page draws the new model (status line, gate) through update()
+    const screen = ev.target.closest?.('[data-privacy]');
+    if (screen) { deps.onScreen(screen.dataset.privacy, screen.checked); return; } // his own look at one flagged screen, the same way
     const box = ev.target.closest?.('[data-manual]');
     if (!box) return;
     deps.onTick(box.dataset.manual, box.checked);
