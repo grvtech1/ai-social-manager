@@ -131,7 +131,10 @@ test('every taste row has a real fail path in the QC code (a "fail" status writt
 
 test('no check protected from muting is taste, except the three that could already be overridden and can fail (audio.clipping, critic.loudness, critic.broll)', async () => {
   const { PROTECTED_CHECKS } = await import('../src/learning/registry.js');
+  // Coordinator's ruling (9 Nov): these three stay taste. They measure his own look and sound choices; the muting-protected
+  // list is about LEARNED rules (no rule may mute them), not about him deciding on his own video.
   const allowed = new Set(['audio.clipping', 'critic.loudness', 'critic.broll']);
+  for (const id of allowed) assert.equal(isTaste(id), true, `${id} stays taste (ruling)`);
   const taste = [...PROTECTED_CHECKS].filter((id) => isTaste(id) && !allowed.has(id));
   assert.deepEqual(taste, [], 'protected from muting means it stays in front of him: hard');
   for (const id of ['instagram.safe', 'facebook.version', 'creator.voice', 'cta.spoken', 'narration.matches_script', 'captions.match', 'video.stream_durations', 'content.original_value', 'critic.story']) {
