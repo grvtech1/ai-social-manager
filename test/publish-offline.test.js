@@ -21,7 +21,7 @@ async function scheduledPost(db, settings, platform = 'youtube') {
   const item = createContentItem(db, { title: 'Agents', series: 'ai-in-30', pillar: 'tutorial' });
   const v = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   const [postId] = schedulePublishing(db, settings, item.id, { platforms: [platform] });
   return { item, postId };
 }

@@ -57,7 +57,7 @@ test('publishPost: saves trialReelIneligible on trialRefused error, does not on 
   const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar, platforms: ['instagram'] });
   const v = addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'template' });
   const { renderId } = await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   schedulePublishing(db, settings, item.id, { platforms: ['instagram'], at: null, mode: 'now', actor: 'owner' });
   const post = db.get("SELECT * FROM posts WHERE content_id = ?", item.id);
 
@@ -95,7 +95,7 @@ test('publishPost: does NOT set trialReelIneligible on a rate-limit error', asyn
   const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar, platforms: ['instagram'] });
   const v = addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   schedulePublishing(db, settings, item.id, { platforms: ['instagram'], at: null, mode: 'now', actor: 'owner' });
   const post = db.get("SELECT * FROM posts WHERE content_id = ?", item.id);
 

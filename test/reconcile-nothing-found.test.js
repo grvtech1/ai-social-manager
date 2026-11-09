@@ -59,7 +59,7 @@ async function waitingPost(m, db, settings, platform) {
   const item = m.createContentItem(db, { title: 'Agents', series: 'ai-in-30', pillar: 'tutorial' });
   const v = m.addVersion(db, item.id, m.packageFromIdea(m.getIdea('agents-explained'), settings), { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await m.approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await m.approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   const [postId] = m.schedulePublishing(db, settings, item.id, { platforms: [platform] });
   db.run("UPDATE posts SET state = 'needs_reconciliation', upload_session_json = '{}' WHERE id = ?", postId);
   return postId;

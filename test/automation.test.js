@@ -141,7 +141,7 @@ test('native imports: YouTube Studio and Meta exports map to defined metrics; un
   const db = freshDb();
   const settings = settingsFor(db);
   const { item, v } = await reviewItem(db, settings);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   const published = new Date(Date.now() - 3 * 86_400_000).toISOString();
   recordManualPost(db, item.id, { platform: 'youtube', url: 'https://www.youtube.com/shorts/abcDEF12345' });
   recordManualPost(db, item.id, { platform: 'instagram', url: 'https://www.instagram.com/reel/C9xYz123AbC/' });
@@ -179,7 +179,7 @@ test('weekly bundle: approved videos get dated folders, a plan and a links sheet
   const db = freshDb();
   const settings = settingsFor(db);
   const { item, v } = await reviewItem(db, settings);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   const r = await buildWeeklyBundle({ db, settings, actor: 'test' });
   assert.equal(r.videos, 1);
   assert.deepEqual(r.problems, []);
@@ -240,7 +240,7 @@ test('approval records production minutes', async () => {
   const db = freshDb();
   const settings = settingsFor(db);
   const { item, v } = await reviewItem(db, settings);
-  const a = await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'], minutesSpent: 17.4 });
+  const a = await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'], minutesSpent: 17.4 });
   assert.equal(a.minutes_spent, 17);
 });
 

@@ -28,8 +28,8 @@ test('faceless generated delivery cannot inherit a passing technical QC or priva
     const report = latestQc(db, version.id);
     const required = report.checks.filter(c => c.status === 'manual').map(c => c.id);
     assert.deepEqual(required, ['creator.voice', 'creator.delivery', 'creator.visuals', 'creator.payoff']);
-    await assert.rejects(approve(db, item.id, { versionId: version.id, acknowledged: ['creator.visuals'] }), /acknowledged/);
-    assert.ok(await approve(db, item.id, { versionId: version.id, acknowledged: required }));
+    await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: version.id, acknowledged: ['creator.visuals'] }), /acknowledged/);
+    assert.ok(await approve(db, item.id, { reviewer: 'owner', versionId: version.id, acknowledged: required }));
   } finally { db.close(); }
 });
 
@@ -50,7 +50,7 @@ test('render-time TTS stays pending until the current version really has a succe
     assert.equal(step('voice').status, 'done');
     assert.equal(step('review').status, 'needs-review', 'technical output is not creator approval');
     assert.equal(step('ai_clips').status, 'skipped', 'unused optional step is explicit');
-    await approve(db, item.id, { versionId: version.id, acknowledged: latestQc(db, version.id).checks.filter(c => c.status === 'manual').map(c => c.id) });
+    await approve(db, item.id, { reviewer: 'owner', versionId: version.id, acknowledged: latestQc(db, version.id).checks.filter(c => c.status === 'manual').map(c => c.id) });
     assert.equal(step('review').status, 'done');
     addVersion(db, item.id, currentVersion(db, item.id).package, { createdBy: 'test', note: 'New version' });
     assert.equal(step('voice').status, 'pending', 'old render never completes the edited version');

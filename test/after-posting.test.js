@@ -17,7 +17,7 @@ async function approvedItem(db, settings) {
   const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
   const v = addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'], minutesSpent: 20 });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'], minutesSpent: 20 });
   return item;
 }
 const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString();

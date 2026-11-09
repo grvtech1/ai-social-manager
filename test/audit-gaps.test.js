@@ -41,7 +41,7 @@ test('rescheduling to a late-evening UTC time puts the calendar slot on the next
   const item = createContentItem(db, { title: 'Reschedule fixture', series: 'ai-in-30', pillar: 'tutorial' });
   const v = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   // A date safely in the future, at 19:30 UTC = 01:00 the next day in India.
   const day = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
   const next = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);

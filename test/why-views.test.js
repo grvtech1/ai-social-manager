@@ -73,7 +73,7 @@ async function published(db, settings, { title, mode, tts, duration, at, posts }
   const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
   db.run('UPDATE content_items SET title = ? WHERE id = ?', title, item.id);
   const { renderId } = await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   // Who spoke, as the published version and render say it (set after approval: approving is not what is tested here).
   db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, presenter: { ...(pkg.presenter ?? {}), mode } }), v.id);
   db.run('UPDATE renders SET tts_provider = ?, duration_s = ? WHERE id = ?', tts, duration, renderId);
@@ -122,7 +122,7 @@ test('who spoke is read from the version its latest post sent: republished in hi
     // A newer version, his recorded narration, sent to Instagram a day later.
     const v2 = addVersion(db, id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
     const { renderId } = await fakeRenderAndQc(db, id, v2.id);
-    await approve(db, id, { versionId: v2.id, acknowledged: ['disclosure.ai'] });
+    await approve(db, id, { reviewer: 'owner', versionId: v2.id, acknowledged: ['disclosure.ai'] });
     db.run("UPDATE renders SET tts_provider = 'upload', duration_s = 54 WHERE id = ?", renderId);
     const approval = db.get('SELECT id FROM approvals WHERE content_id = ? AND version_id = ?', id, v2.id);
     db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, remote_url, published_at, created_at, updated_at)

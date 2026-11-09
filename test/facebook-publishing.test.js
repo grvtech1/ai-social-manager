@@ -65,7 +65,7 @@ async function approvedItem(m, db, settings, targets = null) {
   const item = m.createContentItem(db, { title: 'Agents', series: 'ai-in-30', pillar: 'tutorial' });
   const v = m.addVersion(db, item.id, m.packageFromIdea(m.getIdea('agents-explained'), settings), { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await m.approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await m.approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   if (targets) db.run('UPDATE content_items SET target_platforms_json = ? WHERE id = ?', JSON.stringify(targets), item.id);
   return item;
 }

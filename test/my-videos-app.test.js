@@ -29,7 +29,7 @@ async function appVideo(db, settings, { title, posts }) {
   fs.mkdirSync(path.dirname(cover), { recursive: true });
   fs.writeFileSync(cover, svgToPng('<svg xmlns="http://www.w3.org/2000/svg" width="54" height="96"><rect width="54" height="96" fill="#d33"/></svg>'));
   db.run('UPDATE renders SET cover_path = ? WHERE id = ?', cover, renderId);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   const approval = db.get('SELECT id, version_id FROM approvals WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', item.id);
   const ids = {};
   for (const p of posts) {

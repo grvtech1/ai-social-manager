@@ -34,9 +34,9 @@ test('legacy or forged passing camera QC cannot bypass the current creator revie
   const report = latestQc(db, v.id);
   const required = report.checks.filter(c => c.status === 'manual').map(c => c.id);
   assert.equal(required.length, 3);
-  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: [] }), /acknowledged/);
-  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: required.slice(1) }), /acknowledged/);
-  const approval = await approve(db, item.id, { versionId: v.id, acknowledged: required });
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: [] }), /acknowledged/);
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: required.slice(1) }), /acknowledged/);
+  const approval = await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: required });
   assert.ok(approval.video_sha256);
   db.close();
 });
@@ -68,9 +68,9 @@ test('an AI twin cannot be approved on a privacy tick alone, and a replaced rend
   const manual = report.checks.filter(c => c.status === 'manual').map(c => c.id);
   for (const id of ['creator.avatar_identity', 'creator.voice', 'creator.delivery', 'creator.visuals', 'creator.payoff']) assert.ok(manual.includes(id), `${id} required`);
   assert.equal(report.checks.find(c => c.id === 'creator.avatar_identity').status, 'manual', 'a stored "pass" cannot stand in for the creator');
-  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: ['presenter.review'] }), /acknowledged/);
-  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: manual.filter(id => id !== 'creator.voice') }), /acknowledged/, 'voice not listened to = not approved');
-  const first = await approve(db, item.id, { versionId: v.id, acknowledged: manual });
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['presenter.review'] }), /acknowledged/);
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: manual.filter(id => id !== 'creator.voice') }), /acknowledged/, 'voice not listened to = not approved');
+  const first = await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: manual });
   assert.ok(first.video_sha256);
   // The twin is re-rendered (new video): the earlier approval no longer covers it.
   const again = await fakeRenderAndQc(db, item.id, v.id, { qcResult: 'pass', checks: [] });
@@ -80,8 +80,8 @@ test('an AI twin cannot be approved on a privacy tick alone, and a replaced rend
   db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", item.id);
   await assert.rejects(exportPackage({ db, settings, contentId: item.id }), /changed on disk|no longer matches what was reviewed|Current quality requirements/);
   db.run("UPDATE content_items SET state = 'review_required' WHERE id = ?", item.id);
-  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: [] }), /acknowledged/, 'the new render needs the judgments again');
-  assert.ok(await approve(db, item.id, { versionId: v.id, acknowledged: latestQc(db, v.id).checks.filter(c => c.status === 'manual').map(c => c.id) }));
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: [] }), /acknowledged/, 'the new render needs the judgments again');
+  assert.ok(await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: latestQc(db, v.id).checks.filter(c => c.status === 'manual').map(c => c.id) }));
   db.close();
 });
 
@@ -95,7 +95,7 @@ test('Human-only still blocks an AI twin even with every creator judgment acknow
   db.run("UPDATE renders SET tts_provider = 'avatar' WHERE id = ?", renderId);
   const report = latestQc(db, v.id);
   assert.equal(report.checks.find(c => c.id === 'human.only')?.status, 'fail');
-  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: report.checks.filter(c => c.status === 'manual').map(c => c.id) }), /blocking failures/);
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: report.checks.filter(c => c.status === 'manual').map(c => c.id) }), /blocking failures/);
   db.close();
 });
 
@@ -107,7 +107,7 @@ test('current Human-only preference blocks legacy synthetic approval, export and
   const { renderId } = await fakeRenderAndQc(db, item.id, v.id, { qcResult: 'pass', checks: [] });
   db.run("UPDATE renders SET tts_provider = 'kokoro' WHERE id = ?", renderId);
   assert.equal(latestQc(db, v.id).result, 'warn', 'synthetic narration still needs creator judgments with Human-only off');
-  await approve(db, item.id, { versionId: v.id, acknowledged: latestQc(db, v.id).checks.filter(c => c.status === 'manual').map(c => c.id) });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: latestQc(db, v.id).checks.filter(c => c.status === 'manual').map(c => c.id) });
   updateSettings(db, { review: { humanOnly: true } }, 'test');
   assert.equal(latestQc(db, v.id).checks.find(c => c.id === 'human.only').status, 'fail');
   await assert.rejects(exportPackage({ db, settings, contentId: item.id }), /Current quality requirements/);
@@ -117,7 +117,7 @@ test('current Human-only preference blocks legacy synthetic approval, export and
   const result = await publishPost({ db, settings, secrets: null, postId });
   assert.equal(result.held, true, 'held before any platform/token call');
   assert.equal(db.get('SELECT state FROM posts WHERE id = ?', postId).state, 'held_for_review');
-  await assert.rejects(approve(db, item.id, { versionId: v.id }), /blocking failures/);
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: v.id }), /blocking failures/);
   updateSettings(db, { review: { humanOnly: false } }, 'test');
   assert.equal(latestQc(db, v.id).result, 'warn', 'changing the preference back removes only the policy block, not creator review');
   db.close();
