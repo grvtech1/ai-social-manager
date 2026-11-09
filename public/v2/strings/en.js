@@ -119,7 +119,8 @@ export const STRINGS = deepFreeze({
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
     strip: { one: 'Videos · {n} video', other: 'Videos · {n} videos' },
     stripIdeas: { one: ', {n} more is an idea', other: ', {n} more are ideas' },
-    toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search', viewLabel: 'View', byStage: 'By stage', schedule: 'Schedule' },
+    toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search', viewLabel: 'View', newest: 'Newest', byStage: 'By stage', schedule: 'Schedule' },
+    chips: { label: 'Show', all: 'All', needs: 'Needs you', working: 'App is working', scheduled: 'Scheduled', live: 'Live', none: 'No videos in {chip} right now.' },
     found: { one: '{n} video found', other: '{n} videos found' },
     noMatch: 'No video matches "{q}".', clearSearch: 'Clear search',
     groups: { needs: 'Needs you', working: 'App is working', scheduled: 'Scheduled', live: 'Live, newest first', ideas: 'Ideas' },
@@ -128,6 +129,7 @@ export const STRINGS = deepFreeze({
       live: { one: '{n} more live video', other: '{n} more live videos' }, showAllLive: 'Show all {total}',
       liveNeedYou: { one: '{n} more live video needs you and is listed above.', other: '{n} more live videos need you and are listed above.' },
       record: { one: '{n} more waits for your recording', other: '{n} more wait for your recording' }, showThem: 'Show them',
+      older: { one: '{n} older video', other: '{n} older videos' },
     },
     empty: { title: 'Your first video starts here', body: 'Type a topic or paste a link. The app writes the script and tells you what to record.', action: 'New video' },
     errors: {
@@ -137,15 +139,17 @@ export const STRINGS = deepFreeze({
     row: {
       approved: 'Approved {ago}', review: 'Ready for review {ago}', record: 'Script ready {ago}', writing: 'Script is being written', editing: 'Editing',
       publishing: 'Uploading now', live: 'Live {ago}', uploadFailed: '{platform} upload failed', renderFailed: 'The video could not be made',
+      posted: 'Posted {date}', created: 'Created {date}', goesOut: 'Goes out {when}', on: 'On {platforms}',
     },
+    platformShort: { youtube: 'YT', instagram: 'IG', facebook: 'FB' },
     ago: { today: 'today', yesterday: 'yesterday', days: '{n} days ago' },
     platforms: { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' },
     schedule: {
       next: 'Next 3 slots', later: 'Later', free: 'Free slot', none: 'Nothing is scheduled yet. Approve a video, then press Publish or schedule.',
     },
     detail: {
-      back: 'All videos', edit: 'Edit video', editHint: 'Captions, scenes, voice, music and moves in one place', moreTools: 'More tools', moreHint: 'Reject, regenerate, cancel and the other tools', tabsLabel: 'Video sections', details: 'Video details',
-      eyebrow: '{seconds} s · 9:16 video', scene: 'Scene {n}', roles: { hook: 'Hook', context: 'Context', explanation: 'Explanation', takeaway: 'Takeaway', cta: 'Call to action' }, noVideo: 'No video yet. The cover and stills are drafts from the script.',
+      back: 'All videos', edit: 'Edit video', editHint: 'Captions, scenes, voice, music and moves in one place', tabsLabel: 'Video sections', details: 'Video details',
+      eyebrow: '{seconds} s · 9:16 video', scene: 'Scene {n}', roles: { hook: 'Hook', context: 'Context', explanation: 'Explanation', takeaway: 'Takeaway', cta: 'Call to action' }, noVideo: 'No video yet. The cover and stills are drafts from the script.', noFile: 'The video file is not on this computer. This is its cover.',
       tabs: { checks: 'Checks', script: 'Script', takes: 'Takes', details: 'Details' },
     },
     status: {
@@ -184,6 +188,43 @@ export const STRINGS = deepFreeze({
     details: { version: 'Version', madeWith: 'Made with', cost: 'Cost so far', platforms: 'Platforms' },
     player: { play: 'Play preview', pause: 'Pause preview', seek: 'Position in the video', of: 'of', chapters: 'Steps', warnings: 'Warnings in the video', accepted: 'accepted' },
     publish: { failed: 'Publishing could not start: {why}' },
+    // The actions next to Edit video (9 Nov fix: they were on the old page behind "More tools"). One dialog each, one plain question.
+    acts: {
+      label: 'Actions for this video', more: 'More', moreLabel: 'More actions for this video', undo: 'Undo', row: { regenerate: 'Regenerate…', reject: 'Reject…' },
+      failed: 'That did not work: {why}', undoSaid: '{text} Undo is available.',
+      menu: {
+        upload: 'Add narration or media…', aiclips: 'AI clips (free)…', aiclipsPhone: 'AI clips: only on the laptop', image: 'AI image…', compare: 'Compare AI scripts…',
+        variant: 'Make a Hinglish version…', export: 'Export for a manual upload', manual: 'I posted it myself…', regenerate: 'Regenerate…', feedback: 'Write a note about this video…',
+        moreTools: 'Other tools (old page)', cancel: 'Cancel video…',
+      },
+      regen: {
+        title: 'Regenerate', question: 'What should the app make again?', start: 'Start', keep: 'Keep it',
+        qc: 'Check it again', qcSay: 'The checks run again. The video stays as it is.',
+        render: 'Make the video again', renderSay: 'Same script. The new video replaces this one; this one stays in History.',
+        script: 'Write a new script', scriptSay: 'A new script, then a new video. This one stays in History.',
+        ask: 'What should change? (optional)', askHint: 'For example: make the hook a question.',
+        toast: { qc: 'Checking it again.', render: 'Making the video again.', script: 'Writing a new script.' },
+        undone: 'Stopped. Nothing was changed.', tooLate: 'Too late to undo: the app has already started.',
+      },
+      reject: {
+        title: 'Reject this video?', say: 'It goes back to Record. Posts that were planned for it are cancelled.', ask: 'Why? The next script learns from it.',
+        need: 'Write a few words: why is it rejected?', confirm: 'Reject video', keep: 'Keep it', toast: 'Rejected. It is back in Record.',
+      },
+      cancel: {
+        title: 'Cancel this video?', say: 'It leaves your list, and posts planned for it are cancelled. This cannot be undone here.',
+        confirm: 'Cancel video', keep: 'Keep it', toast: 'Video cancelled.', stillOn: 'Cancelled here, but it is still on {platforms}. Remove it there yourself if you want it gone.',
+      },
+      variant: {
+        title: 'Make a Hinglish version?', say: 'The app writes a Hinglish script from the same sources, as a new video. You then record it in your own voice. This video stays as it is.',
+        confirm: 'Make Hinglish version', keep: 'Not now', toast: 'The Hinglish version is being written.',
+      },
+      export: {
+        title: 'Ready for a manual upload', say: 'Nothing was posted. The video, the cover, the captions and the text for each platform are in this folder:',
+        video: 'Download the video', after: 'After you upload it yourself, choose "I posted it myself" in More, so Stats can follow it.', close: 'Close',
+      },
+      phone: { title: 'Only on the laptop', aiclips: 'AI clips send your shots to Kaggle, so they start on the laptop. Open this video there.', ok: 'OK' },
+      moved: { back: 'Moved back to {when}.' },
+    },
     // Change time (a scheduled video): the dialog of the video page. {when} is a day and time such as "tomorrow, 6:30 PM".
     reschedule: {
       title: 'Change time', openFailed: 'The time could not be changed: {why}', now: 'Now set for {when}.', day: 'Day', time: 'Time ({tz})', cancel: 'Cancel', button: 'Move to {when}', buttonNone: 'Move video',

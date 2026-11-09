@@ -14,6 +14,7 @@ import { error as errorBox, announceError } from '../../ui/state.js';
 import { createTabs } from '../../ui/pp-tabs.js';
 import { createPlayer } from '../../ui/pp-player.js';
 import { approveGate, reasonOk } from './videos.api.js';
+import { actionsHtml } from './actions.view.js'; // the actions next to Edit video (Regenerate, Reject, More): actions.view.js
 
 const T = STRINGS.videos;
 const lines = (text) => html`<ul class="cg-list">${text}</ul>`;
@@ -22,10 +23,6 @@ function editLink(m) {
   return m.editHref ? html`<p class="vd-edit"><a class="btn" href="${m.editHref}">${icon('pen')}${T.detail.edit}</a><span class="vd-hint">${T.detail.editHint}</span></p>` : '';
 }
 
-/** A quiet link to the older tools of this video (reject with a reason, regenerate, cancel, ...): the "More tools" page. */
-function moreToolsLink(m) {
-  return m.id ? html`<p class="vd-more"><a class="btn btn-quiet" href="#/videos/${encodeURIComponent(m.id)}/tools">${T.detail.moreTools}</a><span class="vd-hint">${T.detail.moreHint}</span></p>` : '';
-}
 
 /** The status box: one tag, one sentence, one button. */
 export function statusHtml(m) {
@@ -35,8 +32,12 @@ export function statusHtml(m) {
 
 /** The whole page of one video except the player, the tabs and their panels (mountDetail adds those into the slots). */
 export function detailHtml(m) {
-  const noVideo = m.player ? '' : html`<div class="vd-draft"><div class="stage">${poster({ video: { title: m.title, short: m.title }, size: 'lg' })}</div><p class="vd-note">${T.detail.noVideo}</p></div>`;
-  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${m.eyebrow ? html`<p class="mono vd-eyebrow">${m.eyebrow}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div>${editLink(m)}${moreToolsLink(m)}</header><div data-slot="error"></div><div class="vd-grid"><div class="vd-player" data-slot="player">${noVideo}</div><div class="vd-status" data-slot="status">${statusHtml(m)}</div><div class="vd-tabs" data-slot="tabs"></div></div><div class="vd-bar" data-slot="bar" hidden></div>`;
+  // no file to play: the real cover when the video has one (the list's picture), the drawn poster only when it has none
+  const still = m.coverUrl
+    ? html`<span class="vthumb vd-cover"><img src="${m.coverUrl}" alt="${m.title}" width="1080" height="1920" decoding="async"></span>`
+    : poster({ video: { title: m.title, short: m.title }, size: 'lg' });
+  const noVideo = m.player ? '' : html`<div class="vd-draft"><div class="stage">${still}</div><p class="vd-note">${m.coverUrl ? T.detail.noFile : T.detail.noVideo}</p></div>`;
+  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${m.eyebrow ? html`<p class="mono vd-eyebrow">${m.eyebrow}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div>${editLink(m)}${actionsHtml(m)}</header><div data-slot="error"></div><div class="vd-grid"><div class="vd-player" data-slot="player">${noVideo}</div><div class="vd-status" data-slot="status">${statusHtml(m)}</div><div class="vd-tabs" data-slot="tabs"></div></div><div class="vd-bar" data-slot="bar" hidden></div>`;
 }
 
 // ---------- the Checks tab ----------

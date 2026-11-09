@@ -6,6 +6,7 @@ import { stopCursorTrack, cursorEvents } from '../media/cursor-track.js';
 import { removeScreenDerivatives } from '../media/screen-analyze.js';
 import { paths } from '../config.js';
 import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './http.js';
+import { listExtras } from './content-list.js';
 import { checkScriptQuality } from '../qc/script-quality.js';
 import { scriptHookVerdicts } from '../qc/hook-gate.js';
 import { buildShotSheet } from '../content/shot-sheet.js';
@@ -229,7 +230,8 @@ export function registerContent(router, ctx) {
 
   // ---- content / studio ----
   router.get('/api/content', (req, res, p, url) => {
-    const items = listContent(db, { state: url.searchParams.get('state') || null });
+    // Each row with its picture, render time and topic (the v2 Videos list shows the real cover): src/web/content-list.js.
+    const items = listExtras(db, listContent(db, { state: url.searchParams.get('state') || null }), paths.data);
     // AI Edit at work on a video right now: its row says "AI Edit: transcribing". One query for the whole list; a
     // running step wins over a queued one.
     const steps = new Map();

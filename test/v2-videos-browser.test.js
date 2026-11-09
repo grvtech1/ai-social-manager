@@ -148,9 +148,9 @@ const liveRows = 'document.querySelectorAll("#vlist .vgroup[aria-label=\\"Live, 
 const pageHeight = 'Math.round(document.getElementById("view").getBoundingClientRect().height)';
 const REVIEW = '#/videos/c31';
 
-test('group numbers on the page are the core numbers (needs, working, scheduled, live) and the strip says the total', { skip }, async () => {
+test('By stage: group numbers on the page are the core numbers (needs, working, scheduled, live) and the strip says the total', { skip }, async () => {
   const { evalJs, open } = await boot();
-  await open({});
+  await open({ hash: '#/videos?view=stage' }); // 9 Nov fix: Newest is the default view; the groups are one tap away
   const facts = await evalJs('window.__facts');
   assert.deepEqual(await evalJs(groupNumbers), [facts.needs, facts.working, facts.scheduled, facts.live]);
   assert.equal(facts.needs, 12, 'v4 and v5 measured 12 on this fixture');
@@ -161,9 +161,12 @@ test('group numbers on the page are the core numbers (needs, working, scheduled,
   assert.equal(await evalJs('document.querySelectorAll("h1").length'), 1);
 });
 
-test('the strip links its Idea frame here: #/videos?stage=idea lists the 20 ideas under an Ideas header', { skip }, async () => {
+test('the strip links its Idea frame here: #/videos?stage=idea lists the 20 ideas (Newest), and under an Ideas header (By stage)', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ hash: '#/videos?stage=idea' });
+  assert.equal(await evalJs('document.querySelectorAll("#vlist .vrow").length'), 20);
+  assert.match(await evalJs('document.querySelector("#vfilter .filterchip").textContent'), /Showing Idea · 20/);
+  await open({ hash: '#/videos?stage=idea&view=stage' });
   assert.equal(await evalJs('document.querySelectorAll("#vlist .vrow").length'), 20);
   assert.deepEqual(await evalJs(groupNumbers), [20]);
   assert.equal(await evalJs('document.querySelector("#vlist .vgroup-h span").textContent'), 'Ideas');
@@ -222,14 +225,14 @@ test('heights at 390 on the v5 fixture: the list is at most 2,000 px and the vid
   assert.ok(video <= MAX_VIDEO_PHONE, `the video page is ${video} px at 390 (limit ${MAX_VIDEO_PHONE}, v5 measured 2,467)`);
 });
 
-test('Live shelf: 6 rows on a wide screen, 3 on the phone, "Show all 26" opens the whole shelf', { skip }, async () => {
+test('By stage, Live shelf: 6 rows on a wide screen, 3 on the phone, "Show all 26" opens the whole shelf', { skip }, async () => {
   const { evalJs, open } = await boot();
-  await open({});
+  await open({ hash: '#/videos?view=stage' });
   assert.equal(await evalJs(liveRows), 6);
   assert.equal(await evalJs('document.querySelector("#vlist [data-action=\\"all-live\\"]").textContent.trim()'), 'Show all 26');
   await evalJs('document.querySelector("#vlist [data-action=\\"all-live\\"]").click()');
   assert.equal(await evalJs(liveRows), 26);
-  await open({ width: 390 });
+  await open({ hash: '#/videos?view=stage', width: 390 });
   assert.equal(await evalJs(liveRows), 3);
 });
 
@@ -318,19 +321,19 @@ test('Change time: a scheduled video has the button; the dialog starts at its da
   assert.equal(await waitFor(evalJs, 'document.activeElement.id === "vd-primary"'), true, 'focus is back on the Change time button');
 });
 
-test('phone 390: the search placeholder fits its field and the By stage / Schedule radios are 44 px targets', { skip }, async () => {
+test('phone 390: the search placeholder fits its field and the Newest / By stage / Schedule radios are 44 px targets', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ width: 390 });
   const fit = await evalJs('(() => { const i = document.getElementById("vsearch"); const st = getComputedStyle(i); const c = document.createElement("canvas").getContext("2d"); c.font = st.font; return { text: c.measureText(i.placeholder).width, room: i.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight) }; })()');
   assert.ok(fit.text <= fit.room, 'the placeholder is ' + Math.round(fit.text) + ' px wide and the field has ' + Math.round(fit.room) + ' px');
   const radios = await evalJs('[...document.querySelectorAll(".vtools .seg input")].map((r) => { const b = r.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; })');
-  assert.equal(radios.length, 2);
+  assert.equal(radios.length, 3);
   for (const [w, h] of radios) assert.ok(w >= 44 && h >= 44, 'a view switch target is ' + w + ' x ' + h);
   // Real-data preview of wave 4: the view switch measured 36 px tall on a phone. It measures 44 px here, also with the compact density (the 36 px is the look's --pp-ctl-sm token
   // when nothing raises it on a phone), so the switch now asks for the touch target itself (videos.css, phone block) and no longer depends on that token.
   await evalJs('document.documentElement.dataset.density = "compact"');
   const labels = await evalJs('[...document.querySelectorAll(".vtools .seg label")].map((l) => Math.round(l.getBoundingClientRect().height))');
-  assert.equal(labels.length, 2);
+  assert.equal(labels.length, 3);
   for (const h of labels) assert.ok(h >= 44, `a view switch label is ${h} px tall with the compact density`);
   assert.match(fs.readFileSync(path.join(root, 'public/v2/css/features/videos.css'), 'utf8'), /@media \(max-width: 47\.99rem\) \{[^@]*\.vtools \.seg label \{ min-height: var\(--pp-target\); \}/, 'the rule that does not lean on --pp-ctl-sm');
 });

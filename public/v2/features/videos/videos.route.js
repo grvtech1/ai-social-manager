@@ -8,12 +8,14 @@ import { announce } from '../../core/a11y.js';
 import { parseHash, formatHash } from '../../core/route-parse.js';
 import { isTyping } from '../../core/keys.js';
 import { STRINGS } from '../../strings/en.js';
-import { fmt, plural, bindDisabledGuard } from '../../ui/button.js';
+import { fmt, plural, icon, bindDisabledGuard } from '../../ui/button.js';
 import { pageHeader } from '../../ui/page-header.js';
 import { loading, error as errorBox, announceError } from '../../ui/state.js';
 import * as data from './videos.api.js';
-import { renderList, filterChipHtml, toolbarHtml } from './list.view.js';
+import { renderList, renderRecent, chipsHtml, filterChipHtml, toolbarHtml } from './list.view.js';
 import { scheduleHtml } from './schedule.view.js';
+import { actionInput, videoActions } from './actions.model.js';
+import { isLaptopHost } from '../../shared/laptop-host.js';
 
 const T = STRINGS.videos;
 const SEARCH_MS = 200;
@@ -36,7 +38,7 @@ function createPage(pageEl, addr) {
     const rem = parseFloat(globalThis.getComputedStyle(globalThis.document.documentElement).fontSize) || 16;
     return ($('.vwrap')?.clientWidth ?? 0) >= TWO_PANES_REM * rem;
   };
-  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), reasons: new Map() };
+  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, showAllRecent: false, filterHtml: null, actsHtml: null, menu: null, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), reasons: new Map() };
   const patch = (part) => { st = { ...st, ...part }; };
   let searchTimer = null;
 
@@ -50,24 +52,39 @@ function createPage(pageEl, addr) {
   }
 
   // ---------- the list ----------
+  function listOut(now) {
+    const { snapshot } = st.snap;
+    const common = { videos: videos(), selectedId: st.selected, query: st.query, stage: st.addr.stage, phone: phone(), now, tz: v1.tz };
+    if (st.view === 'schedule') return { html: scheduleHtml(data.scheduleSlots(videos(), { now, tz: v1.tz, time: v1.settings?.publishing?.postTimes?.youtube ?? '18:30' })), total: 0, ids: [] };
+    if (st.view === 'stage') return renderList({ ...common, showAllLive: st.showAllLive, showAllRecord: st.showAllRecord, live: data.liveHeader({ snapshot, query: st.query, stage: st.addr.stage }) });
+    return renderRecent({ ...common, show: st.addr.show, showAll: st.showAllRecent });
+  }
+  // Only the chosen row changed (J, K, a click): the rows and their pictures stay, only aria-current moves. Rebuilding every row here
+  // made each key press load and decode the pictures again. A list that is not on the page yet is drawn in full.
+  const sameRows = (a, b) => a.replace(/ aria-current="true"/g, '') === b.replace(/ aria-current="true"/g, '');
+  function markSelected(el) {
+    const rows = [...el.querySelectorAll('[data-jk]')];
+    if (!rows.length) return false;
+    rows.forEach((r) => { if (r.dataset.jk === st.selected) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
+    return true;
+  }
   function drawList({ say = false } = {}) {
     if (!st.snap?.snapshot) return;
     const el = $('#vlist');
     const schedule = st.view === 'schedule';
-    const now = Date.now();
-    const out = schedule
-      ? { html: scheduleHtml(data.scheduleSlots(videos(), { now, tz: v1.tz, time: v1.settings?.publishing?.postTimes?.youtube ?? '18:30' })), total: 0, ids: [] }
-      : renderList({ videos: videos(), selectedId: st.selected, query: st.query, stage: st.addr.stage, phone: phone(), showAllLive: st.showAllLive, showAllRecord: st.showAllRecord, live: data.liveHeader({ snapshot: st.snap.snapshot, query: st.query, stage: st.addr.stage }), now, tz: v1.tz });
+    const out = listOut(Date.now());
     el.setAttribute('aria-busy', 'false');
     const text = String(out.html);
-    if (text !== st.listHtml) {
+    if (text !== st.listHtml && !(st.listHtml && sameRows(text, st.listHtml) && markSelected(el))) {
       const kept = pageEl.contains(globalThis.document.activeElement) ? globalThis.document.activeElement.closest?.('[data-jk]')?.dataset.jk : null;
       mount(el, out.html);
       if (kept) rowEl(kept)?.focus({ preventScroll: true });
     }
     const stage = schedule ? null : st.addr.stage;
-    mount($('#vfilter'), filterChipHtml({ stage, n: stage ? st.snap.snapshot.counts[stage] : 0 }));
-    patch({ listHtml: text, ids: out.ids });
+    const chips = st.view === 'recent' ? chipsHtml(data.chipCounts(st.snap.snapshot), { show: st.addr.show, stage }) : '';
+    const filter = String(html`${chips}${filterChipHtml({ stage, n: stage ? st.snap.snapshot.counts[stage] : 0 })}`);
+    if (filter !== st.filterHtml) mount($('#vfilter'), filter); // a focused chip keeps its focus when nothing on it changed
+    patch({ listHtml: text, filterHtml: filter, ids: out.ids });
     if (say && !schedule) announce('polite', data.searchSummary(out.total));
   }
 
@@ -79,12 +96,15 @@ function createPage(pageEl, addr) {
   // ---------- one video ----------
   const dropCtl = () => { st.ctl?.destroy(); patch({ ctl: null, shownId: null }); };
 
-  function paintDetail(d, video, view) {
+  const laptop = () => isLaptopHost(globalThis.location?.hostname);
+  function paintDetail(d, video, view, acts) {
     const id = d.item.id;
-    const model = data.buildDetailModel(d, video, { now: Date.now(), tz: v1.tz, ticked: ticksOf(id), reasons: reasonsOf(id), workerPaused: data.isWorkerPaused(st.snap.snapshot) });
+    const base = data.buildDetailModel(d, video, { now: Date.now(), tz: v1.tz, ticked: ticksOf(id), reasons: reasonsOf(id), workerPaused: data.isWorkerPaused(st.snap.snapshot) });
+    const model = Object.freeze({ ...base, actions: videoActions(actionInput(d, video, { laptop: laptop() })) });
     const key = data.mediaKey(d);
     if (st.ctl && st.shownId === id && st.mediaKey === key) { // the same video file: the status and the words change, the player and the tab strip stay
       st.ctl.update(model, d);
+      repaintActions(acts, model);
       patch({ detail: d, model, sig: sigOf(video) });
       return;
     }
@@ -94,6 +114,22 @@ function createPage(pageEl, addr) {
     const onTick = (check, on) => { const next = new Set(ticksOf(id)); if (on) next.add(check); else next.delete(check); patch({ ticks: new Map(st.ticks).set(id, next) }); };
     const onReason = (check, text) => patch({ reasons: new Map(st.reasons).set(id, { ...reasonsOf(id), [check]: text }) });
     patch({ detail: d, model, shownId: id, mediaKey: key, sig: sigOf(video), ctl: view.mountDetail(el, model, { tab: st.addr.tab, detail: d, refresh: () => drawDetail(true), onTick, onReason }) });
+    patch({ actsHtml: String(acts.actionsHtml(model)), menu: acts.mountMenu(el, model, onMenu) });
+  }
+  // A change of state on the same video (it was rejected, it went live) changes which actions apply: the row is drawn again, focus kept.
+  function repaintActions(acts, model) {
+    const next = String(acts.actionsHtml(model));
+    if (next === st.actsHtml) return;
+    const doc = globalThis.document;
+    const old = $('#vdetail .vd-acts');
+    const had = old?.contains(doc.activeElement) ? (doc.activeElement.dataset.action ?? 'menu') : null;
+    const holder = doc.createElement('div');
+    mount(holder, next);
+    const fresh = holder.firstElementChild;
+    if (old && fresh) old.replaceWith(fresh); else if (old) old.remove(); else if (fresh) $('#vdetail .vd-head')?.append(fresh);
+    const menu = acts.mountMenu($('#vdetail'), model, onMenu);
+    patch({ actsHtml: next, menu });
+    if (had) (fresh?.querySelector(`[data-action="${had}"]`) ?? menu?.button ?? $('#vdetail .vd-title'))?.focus?.();
   }
 
   async function drawDetail(fresh = false) {
@@ -108,8 +144,8 @@ function createPage(pageEl, addr) {
     if (st.shownId !== id) { dropCtl(); mount(el, loading({ shape: 'page' })); }
     if (fresh) data.dropDetail(id);
     try {
-      const [d, view] = await Promise.all([data.loadDetail(id), import('./detail.view.js')]);
-      if (st.alive && st.gen === gen) paintDetail(d, video, view);
+      const [d, view, acts] = await Promise.all([data.loadDetail(id), import('./detail.view.js'), import('./actions.view.js')]);
+      if (st.alive && st.gen === gen) paintDetail(d, video, view, acts);
     } catch (err) {
       if (err?.name === 'AbortError' || !st.alive || st.gen !== gen) return;
       console.error('The video page did not draw', err);
@@ -133,7 +169,7 @@ function createPage(pageEl, addr) {
     patch({ snap: first });
     drawStrip();
     drawList();
-    if (!st.selected && st.view === 'stage' && twoPane() && st.ids.length) { patch({ selected: st.ids[0] }); drawList(); }
+    if (!st.selected && st.view !== 'schedule' && twoPane() && st.ids.length) { patch({ selected: st.ids[0] }); drawList(); }
     await drawDetail(force);
     if (!st.off) patch({ off: data.onVideosChange(onStore) });
   }
@@ -181,18 +217,35 @@ function createPage(pageEl, addr) {
       btn.removeAttribute('aria-busy');
     }
   }
-  /** Change time: the dialog moves every scheduled post of this video; the page reads the video again after a change. */
-  async function reschedule() {
+  /** Change time: the dialog moves every scheduled post of this video; the page reads the video again after a change. Undo moves them back. */
+  async function reschedule(btn) {
     if (!v1.settings?.publishing) throw new Error(STRINGS.errors.settings);
     const { detail: d } = st;
     const at = data.scheduledMs(videos().find((v) => v.id === d.item.id));
+    const tz = v1.settings.publishing.timezone;
+    const before = at === null ? null : data.localParts(at, tz);
+    const back = () => busy(btn, async () => { await (await import('./actions.api.js')).moveBack(d.item.id, before); await toast(T.acts.moved.back); });
+    const said = (text) => toast(text, before ? { undo: { label: T.acts.undo, onUndo: back }, announce: fmt(T.acts.undoSaid, { text }) } : {});
     const { openReschedule } = await import('./reschedule.dialog.js');
     const sheet = openReschedule({
       video: { id: d.item.id, title: d.item.title }, scheduledAt: d.item.scheduled_at ?? (at === null ? null : new Date(at).toISOString()),
-      tz: v1.settings.publishing.timezone, defaultTime: v1.settings.publishing.postTimes?.youtube ?? '18:30',
-    });
+      tz, defaultTime: v1.settings.publishing.postTimes?.youtube ?? '18:30',
+    }, { toast: said });
     if (await sheet.closed) await data.reloadVideo(d.item.id);
   }
+  /** One action of the video page (actions.view.js): the row's buttons and the More menu. */
+  async function runAct(id, opener) {
+    const acts = await import('./actions.view.js');
+    const d = st.detail;
+    const video = videos().find((v) => v.id === d?.item.id);
+    if (!d || !video) return;
+    const input = actionInput(d, video, { laptop: laptop() });
+    await acts.runAction(id, {
+      id: d.item.id, item: d.item, input, actions: videoActions(input), doc: globalThis.document, opener, toast,
+      reload: () => data.reloadVideo(d.item.id), go: (hash) => { globalThis.location.hash = hash; }, guard: (work) => busy(opener, work),
+    });
+  }
+  const onMenu = (id) => { const btn = st.menu?.button ?? $('#vdetail'); return busy(btn, () => runAct(id, btn)); };
   async function publish() {
     if (!v1.settings?.publishing) throw new Error(STRINGS.errors.settings); // the sheet needs the publishing settings the shell loads
     const { detail: d } = st;
@@ -213,12 +266,15 @@ function createPage(pageEl, addr) {
   const actions = {
     'all-live': showMore('showAllLive'),
     'all-record': showMore('showAllRecord'),
+    'all-recent': showMore('showAllRecent'),
     'clear-search': () => { const input = $('#vsearch'); input.value = ''; patch({ query: '' }); drawList(); input.focus(); },
     'retry-load': () => start({ force: true }),
     'open-checks': () => st.ctl?.tabs.select('checks', { focus: true }),
     approve: (b) => busy(b, async () => { await data.approveVideo(st.detail, reasonsOf(st.detail.item.id)); await toast(T.approved.toast, { announce: T.approved.said }); }, T.errors.approve),
     publish: (b) => busy(b, publish, T.publish.failed),
-    reschedule: (b) => busy(b, reschedule, T.reschedule.openFailed),
+    reschedule: (b) => busy(b, () => reschedule(b), T.reschedule.openFailed),
+    'act-regenerate': (b) => busy(b, () => runAct('regenerate', b)),
+    'act-reject': (b) => busy(b, () => runAct('reject', b)),
     record: (b) => busy(b, record),
     'retry-post': (b) => busy(b, fix(() => data.retryPost(st.selected, st.model.status.primary.postId), T.done.retry)),
     'retry-render': (b) => busy(b, fix(() => data.regenerate(st.selected, 'render'), T.done.render)),
@@ -228,6 +284,10 @@ function createPage(pageEl, addr) {
   function wire() {
     bindDisabledGuard(pageEl);
     pageEl.addEventListener('click', (ev) => {
+      // A plain click on a row beside the open video works like J and K: the address changes without a route change. As a link it went
+      // through the router, which built the whole page again (the list blinked and lost its place). A new tab (Ctrl, middle) stays a link.
+      const row = ev.target.closest?.('a.vrow[data-jk]');
+      if (row && twoPane() && ev.button === 0 && !(ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey)) { ev.preventDefault(); pick(row.dataset.jk); return; }
       const btn = ev.target.closest?.('[data-action]');
       const mine = btn && !btn.closest('.pp-tabs__panel[data-tab="takes"]'); // the v1 Takes panel keeps its own buttons
       const run = mine && btn.getAttribute('aria-busy') !== 'true' ? actions[btn.dataset.action] : null;
@@ -242,10 +302,20 @@ function createPage(pageEl, addr) {
     });
     pageEl.addEventListener('change', (ev) => {
       if (ev.target.name !== 'vview') return;
-      patch({ view: ev.target.value, listHtml: '' });
-      writeAddress({ params: { view: ev.target.value === 'schedule' ? 'schedule' : null } });
+      const view = ['stage', 'schedule'].includes(ev.target.value) ? ev.target.value : 'recent';
+      patch({ view, listHtml: '' });
+      writeAddress({ params: { view: view === 'recent' ? null : view } });
       drawList();
     });
+    // A picture that cannot be loaded (moved or deleted since the list was read) becomes the calm placeholder, never a broken image.
+    pageEl.addEventListener('error', (ev) => {
+      const img = ev.target;
+      const box = img?.tagName === 'IMG' ? img.closest?.('.vthumb') : null;
+      if (!box) return;
+      box.classList.add('vthumb-none');
+      box.setAttribute('aria-hidden', 'true');
+      mount(box, icon('film'));
+    }, true);
     globalThis.document.addEventListener('keydown', onKey);
   }
 

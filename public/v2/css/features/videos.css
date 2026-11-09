@@ -23,6 +23,22 @@
 [data-kind="v2"] .dotk { display: inline-block; width: .5rem; height: .5rem; margin-right: var(--pp-space-2); border-radius: var(--pp-radius-round); background: var(--pp-highlight); box-shadow: 0 0 0 1px var(--pp-on-highlight); }
 [data-kind="v2"] .vlist { display: grid; gap: var(--pp-space-1-5); }
 [data-kind="v2"] .vrow .row-t { font-size: .9375rem; line-height: 1.375rem; }
+/* The picture of a video (9:16): the cover of its latest render, or a calm placeholder. The box has its size before the file arrives. */
+[data-kind="v2"] .vrow:has(> .vthumb) { grid-template-columns: 3rem minmax(0, 1fr); align-items: start; }
+[data-kind="v2"] .vthumb { display: grid; place-items: center; width: 100%; aspect-ratio: 9 / 16; overflow: hidden; border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-tag); background: var(--pp-surface-sunken); color: var(--pp-text-muted); }
+[data-kind="v2"] .vthumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+[data-kind="v2"] .vthumb > .i { width: 1.125rem; height: 1.125rem; }
+[data-kind="v2"] .row-topic { overflow: hidden; color: var(--pp-text-2); font-size: .8125rem; line-height: 1.125rem; text-overflow: ellipsis; white-space: nowrap; }
+[data-kind="v2"] .vplats { display: inline-flex; flex: none; gap: var(--pp-space-1); }
+[data-kind="v2"] .vplat { padding: 0 var(--pp-space-1); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-tag); color: var(--pp-text-2); font-family: var(--pp-font-mono); font-size: .6875rem; line-height: 1rem; }
+/* The chips over the Newest list: links (the address keeps the filter), the current one marked by aria-current. */
+[data-kind="v2"] .vchips { display: flex; flex-wrap: wrap; gap: var(--pp-space-2); margin: 0 0 var(--pp-space-4); }
+[data-kind="v2"] .vchip { display: inline-flex; align-items: center; gap: var(--pp-space-1-5); min-height: 2.25rem; padding: 0 var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-round); background: var(--pp-surface); color: var(--pp-text); font-size: .875rem; line-height: 1.25rem; font-weight: 700; text-decoration: none; }
+[data-kind="v2"] .vchip:hover { border-color: var(--pp-border-strong); }
+[data-kind="v2"] .vchip[aria-current="true"] { border-color: var(--pp-ink-line); background: var(--pp-surface-selected); }
+[data-kind="v2"] .vchip .mono { color: var(--pp-text-muted); }
+[data-kind="v2"] .vchip .dotk { margin-right: 0; }
+[data-kind="v2"] .stage .vd-cover { border-radius: var(--pp-radius-card); }
 [data-kind="v2"] .row-ico { display: grid; place-items: center; width: 2.5rem; color: var(--pp-text-muted); }
 [data-kind="v2"] .more-row { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-2); margin: 0; padding: var(--pp-space-1-5) var(--pp-space-3); color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
 [data-kind="v2"] .vnote { margin: 0 0 var(--pp-space-4); color: var(--pp-text-2); }
@@ -32,9 +48,12 @@
 [data-kind="v2"] .vd-head { display: grid; gap: var(--pp-space-2); }
 [data-kind="v2"] .vd-eyebrow { margin: 0; color: var(--pp-text-muted); }
 [data-kind="v2"] .vd-title { margin: 0; font-size: 1.75rem; line-height: 2.25rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
-[data-kind="v2"] .vd-edit,
-[data-kind="v2"] .vd-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); margin: 0; }
+[data-kind="v2"] .vd-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); margin: 0; }
 [data-kind="v2"] .vd-hint { color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
+/* The actions next to Edit video (9 Nov fix): the everyday buttons and one More menu that opens under its own button. */
+[data-kind="v2"] .vd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-2); margin: 0; }
+[data-kind="v2"] .vd-menu__t { display: inline-flex; align-items: center; gap: var(--pp-space-1-5); }
+[data-kind="v2"] .vd-acts .pp-menu__list { inset-inline-start: 0; inset-inline-end: auto; min-inline-size: 18rem; }
 [data-kind="v2"] .vd-note { margin: 0; color: var(--pp-text-2); }
 [data-kind="v2"] .vd-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); grid-template-areas: "player status" "player tabs"; grid-template-rows: auto 1fr; gap: var(--pp-space-6) var(--pp-space-8); align-items: start; }
 [data-kind="v2"] .vd-grid > .vd-player { grid-area: player; display: grid; gap: var(--pp-space-3); min-width: 0; }
@@ -65,7 +84,7 @@
 [data-kind="v2"] .cg-body { margin: 0; padding: 0 var(--pp-space-4) var(--pp-space-3-5); color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; }
 [data-kind="v2"] .checkgroup .field-box { padding: 0 var(--pp-space-4) var(--pp-space-3); }
 [data-kind="v2"] .warnlist { display: grid; margin: 0; padding: 0; list-style: none; border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
-[data-kind="v2"] .warnlist li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--pp-space-3); align-items: center; padding: var(--pp-space-2) var(--pp-space-4); border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
+[data-kind="v2"] .warnlist li { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: var(--pp-space-3); align-items: center; padding: var(--pp-space-2) var(--pp-space-4); border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
 [data-kind="v2"] .warnlist li:first-child { border-top: 0; }
 [data-kind="v2"] .warnlist li:has(.warn-at:empty) { grid-template-columns: minmax(0, 1fr); }
 [data-kind="v2"] .warn-at { display: flex; flex-wrap: wrap; gap: var(--pp-space-1); }
@@ -97,15 +116,17 @@
   [data-kind="v2"] .vd-bar { position: fixed; z-index: 15; left: 0; right: 0; bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom)); display: grid; gap: var(--pp-space-1); padding: var(--pp-space-2) var(--pp-page-pad); background: var(--pp-bg); border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
   [data-kind="v2"] .vd-bar__btn { width: 100%; }
   [data-kind="v2"] .vdetail:has(.vd-bar:not([hidden])) { padding-bottom: calc(var(--pp-target) + var(--pp-space-12)); }
-  /* Compact rows (the v5 list measured 1,903 px at 390): a 28 px poster, a one-line title, the sticker and its words on one line.
-     A row is about 64 px and never under the 44 px target; the full title is on the video page. */
+  /* Compact rows: a 44 x 78 px picture, a one-line title, the topic, the sticker and its date on one line (a row is about 92 px, never
+     under the 44 px target; the full title is on the video page). The phone shows the 15 newest, so the list stays under 2,000 px. */
   [data-kind="v2"] .vtools { margin-bottom: var(--pp-space-3); }
   [data-kind="v2"] .vgroup + .vgroup { margin-top: var(--pp-space-4); }
   [data-kind="v2"] .vlist { gap: var(--pp-space-1); }
   [data-kind="v2"] .vrow { grid-template-columns: 1.75rem minmax(0, 1fr); gap: var(--pp-space-2-5); min-height: var(--pp-target); padding: var(--pp-space-1-5) var(--pp-space-3); }
+  [data-kind="v2"] .vrow:has(> .vthumb) { grid-template-columns: 2.75rem minmax(0, 1fr); }
   [data-kind="v2"] .vrow-body { gap: 0; }
-  [data-kind="v2"] .vrow .poster { width: 1.75rem; }
   [data-kind="v2"] .vrow .row-ico { width: 1.75rem; }
+  [data-kind="v2"] .vchips { margin-bottom: var(--pp-space-3); }
+  [data-kind="v2"] .vchip { min-height: var(--pp-target); }
   [data-kind="v2"] .vrow .row-t { -webkit-line-clamp: 1; }
   [data-kind="v2"] .vrow .row-s { flex-wrap: nowrap; margin-top: var(--pp-space-0-5); }
   [data-kind="v2"] .vrow .row-s > .tag { flex: none; }
@@ -118,7 +139,26 @@
   [data-kind="v2"] .vd-draft .stage { flex: none; width: 3.375rem; margin: 0; }
   [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "player" "tabs"; grid-template-rows: auto; }
   [data-kind="v2"] .stage { width: min(15rem, 100%); margin: 0 auto; }
+  /* the More list opens under the whole row (never off the side of a phone) and every action is a 44 px target */
+  [data-kind="v2"] .vd-acts { position: relative; }
+  [data-kind="v2"] .vd-acts .pp-menu { position: static; }
+  [data-kind="v2"] .vd-acts .pp-menu__list { inset-inline: 0 auto; max-inline-size: 100%; }
+  [data-kind="v2"] .vd-acts :is(.btn, .pp-menu__btn, .pp-menu__item) { min-height: var(--pp-target); }
 }
+
+/* ===== The action dialogs (Regenerate, Reject, Export, Only on the laptop): drawn in a native <dialog>, outside #view, like Change time. */
+.vd-dlg { display: grid; gap: var(--pp-space-3); }
+.vd-dlg__say { margin: 0; color: var(--pp-text-2); }
+.vd-dlg__pick { display: grid; gap: var(--pp-space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.vd-dlg__q { margin: 0 0 var(--pp-space-1); padding: 0; font-weight: 700; }
+.vd-dlg__opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--pp-space-3); align-items: start; min-height: var(--pp-target); padding: var(--pp-space-2) var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-ctl); cursor: pointer; }
+.vd-dlg__opt:has(input:checked) { border-color: var(--pp-ink-line); background: var(--pp-surface-selected); }
+.vd-dlg__opt input { margin: var(--pp-space-1) 0 0; }
+.vd-dlg__name { display: block; font-weight: 700; }
+.vd-dlg__opt .vd-dlg__say { display: block; font-size: .875rem; line-height: 1.25rem; }
+.vd-dlg__err { margin: 0; color: var(--pp-danger); font-size: .875rem; line-height: 1.25rem; font-weight: 700; }
+.vd-dlg__path { display: block; padding: var(--pp-space-2); border-radius: var(--pp-radius-tag); background: var(--pp-surface-sunken); font-family: var(--pp-font-mono); font-size: .8125rem; overflow-wrap: anywhere; }
+.vd-dlg__hint { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
 
 /* ===== Change time: the dialog is drawn inside a native <dialog>, outside #view, so these are own pp-resched classes (the fields and the
    footer buttons are the primitives' and pp-dialog's own markup). Same look as the publish sheet's messages. ===== */

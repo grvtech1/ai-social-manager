@@ -57,12 +57,18 @@ function targetsOf(item) {
   return Array.isArray(list) ? list.filter((p) => PLATFORMS[p]) : [];
 }
 
+// The picture of a video (GET /api/content coverUrl, src/web/content-list.js): only a same-origin /files/ path is ever drawn.
+const COVER_PATH = /^\/files\/[^\s"'<>\\?#]+$/;
+const coverOf = (url) => (typeof url === 'string' && COVER_PATH.test(url) && !url.split('/').includes('..') ? url : null);
+
 /** One content item (+ its posts and jobs, already picked for it) as a frozen Video. */
 export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
   const versionId = item.current_version_id ?? null;
   return Object.freeze({
     id: item.id, title: item.title ?? '', lang: item.language === 'hinglish' ? 'hi-Latn' : '', // lang: the lang attribute of the title (P4-B2-NEEDS)
     state: item.state, reason: item.state_reason ?? '', updatedAt: item.updated_at ?? '', sample: Boolean(item.sample), versionId, targets: Object.freeze(targetsOf(item)),
+    // the Videos list (newest first, with the picture and the topic): none of these changes a stage or a number
+    createdAt: item.created_at ?? '', renderedAt: item.renderedAt ?? null, coverUrl: coverOf(item.coverUrl), topic: String(item.topic ?? ''),
     posts: freezeAll(currentPosts(posts, versionId)),
     jobs: freezeAll(jobs.map(toJob).filter((j) => ACTIVE_JOB.has(j.status))),
     learned: Boolean(learned),

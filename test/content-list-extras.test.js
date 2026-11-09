@@ -1,0 +1,98 @@
+// v2 Videos fix (9 Nov): GET /api/content gives each video its picture, so the Videos list can show the real cover (the owner could not
+// see his videos). listExtras(db, items, dataDir) adds: coverUrl = the /files/ address of the cover of the LATEST finished render of the
+// CURRENT version (the same render the video page shows), only when that file is on disk inside the data folder; renderedAt = when that
+// render was made; topic = the title of the topic the video came from. Two queries for the whole list, whatever its length.
+// Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/content-list-extras.test.js
+import { freshDb } from './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { paths } from '../src/config.js';
+import { listContent } from '../src/content/store.js';
+import { listExtras } from '../src/web/content-list.js';
+
+const T0 = Date.parse('2026-11-01T10:00:00.000Z');
+const at = (h) => new Date(T0 + h * 3_600_000).toISOString();
+
+function seed() {
+  const db = freshDb('list-extras');
+  db.run("INSERT INTO topics (id, title, pillar, kind, origin, created_at, updated_at) VALUES ('tp1', 'Hackers disrupt refrigeration systems', 'news', 'news', 'manual', ?, ?)", at(0), at(0));
+  const item = (id, version, { topic = null, h = 0 } = {}) => {
+    db.run("INSERT INTO content_items (id, topic_id, title, language, state, current_version_id, created_at, updated_at) VALUES (?, ?, ?, 'en', 'approved', NULL, ?, ?)", id, topic, `Title ${id}`, at(h), at(h));
+    if (version) {
+      db.run("INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, ?, '{}', ?, 'ai', ?)", version, id, Number(version.slice(-1)) || 1, `h-${version}`, at(h));
+      db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', version, id);
+    }
+  };
+  const file = (rel) => { const f = path.join(paths.media, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'png'); return f; };
+  const render = (id, content, version, status, cover, h) => db.run('INSERT INTO renders (id, content_id, version_id, status, cover_path, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, content, version, status, cover, at(h));
+  item('c1', 'v1-1'); render('r1a', 'c1', 'v1-1', 'succeeded', file('c1/r1a/cover.png'), 1); render('r1b', 'c1', 'v1-1', 'succeeded', file('c1/r1b/covers/run 1/cover-1A.png'), 2);
+  item('c2', 'v2-1'); render('r2a', 'c2', 'v2-1', 'succeeded', file('c2/r2a/cover.png'), 1); render('r2p', 'c2', 'v2-1', 'preview', file('c2/r2p/cover.png'), 5);
+  item('c3', 'v3-1'); render('r3', 'c3', 'v3-1', 'succeeded', path.join(paths.media, 'c3', 'gone', 'cover.png'), 3);
+  item('c4', 'v4-1'); item('c4b', null); render('r4', 'c4', 'v4-0', 'succeeded', file('c4/old/cover.png'), 1); // a render of an older version
+  const outside = path.join(os.tmpdir(), `asm-outside-${process.pid}.png`);
+  fs.writeFileSync(outside, 'png');
+  item('c5', 'v5-1'); render('r5', 'c5', 'v5-1', 'succeeded', outside, 1);
+  item('c6', null, { topic: 'tp1' });
+  item('c7', 'v7-1'); render('r7', 'c7', 'v7-1', 'succeeded', null, 4); // finished, but no cover was made
+  return { db, cleanup: () => fs.rmSync(outside, { force: true }) };
+}
+
+test('listExtras: the cover of the latest finished render of the current version, as a /files/ address, and when it was made', (t) => {
+  const { db, cleanup } = seed();
+  t.after(cleanup);
+  const byId = Object.fromEntries(listExtras(db, listContent(db), paths.data).map((i) => [i.id, i]));
+  assert.equal(byId.c1.coverUrl, '/files/media/c1/r1b/covers/run%201/cover-1A.png', 'the newer render wins; every part of the path is encoded');
+  assert.equal(byId.c1.renderedAt, at(2));
+  assert.equal(byId.c2.coverUrl, '/files/media/c2/r2a/cover.png', 'a preview render is never the picture of the video');
+  assert.equal(byId.c2.renderedAt, at(1));
+});
+
+test('listExtras: no picture when the file is gone, outside the data folder, of another version, or never made (the row shows a placeholder)', (t) => {
+  const { db, cleanup } = seed();
+  t.after(cleanup);
+  const byId = Object.fromEntries(listExtras(db, listContent(db), paths.data).map((i) => [i.id, i]));
+  assert.equal(byId.c3.coverUrl, null, 'the file is not on disk');
+  assert.equal(byId.c3.renderedAt, at(3), 'the render still says when the video was made');
+  assert.deepEqual([byId.c4.coverUrl, byId.c4.renderedAt], [null, null], 'a render of an older version is not this video');
+  assert.equal(byId.c5.coverUrl, null, 'a file outside the data folder is never served');
+  assert.deepEqual([byId.c7.coverUrl, byId.c7.renderedAt], [null, at(4)]);
+  assert.deepEqual([byId.c4b.coverUrl, byId.c4b.renderedAt], [null, null], 'no version yet');
+});
+
+test('listExtras: the topic title when the video came from a topic, and every field of the row is kept', (t) => {
+  const { db, cleanup } = seed();
+  t.after(cleanup);
+  const items = listContent(db);
+  const out = listExtras(db, items, paths.data);
+  const c6 = out.find((i) => i.id === 'c6');
+  assert.equal(c6.topic, 'Hackers disrupt refrigeration systems');
+  assert.equal(out.find((i) => i.id === 'c1').topic, null);
+  for (const [i, row] of out.entries()) {
+    const { coverUrl, renderedAt, topic, ...rest } = row;
+    assert.deepEqual(rest, items[i], 'the original row, unchanged, in the same order');
+  }
+  assert.notEqual(out, items, 'a new array; the rows given are not edited');
+  assert.equal(Object.hasOwn(items[0], 'coverUrl'), false);
+});
+
+test('listExtras: two queries for the whole list, and none for an empty one', (t) => {
+  const { db, cleanup } = seed();
+  t.after(cleanup);
+  const items = listContent(db);
+  let calls = 0;
+  const counting = { ...db, all: (...args) => { calls += 1; return db.all(...args); }, get: (...args) => { calls += 1; return db.get(...args); } };
+  listExtras(counting, items, paths.data);
+  assert.ok(calls <= 2, `${calls} queries`);
+  calls = 0;
+  assert.deepEqual(listExtras(counting, [], paths.data), []);
+  assert.equal(calls, 0);
+});
+
+test('GET /api/content sends the rows through listExtras (the one change to the route)', () => {
+  const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'web', 'api-content.js'), 'utf8');
+  const route = src.slice(src.indexOf("router.get('/api/content',"), src.indexOf("router.get('/api/content/:id',"));
+  assert.match(route, /listExtras\(db, listContent\(db, \{ state: url\.searchParams\.get\('state'\) \|\| null \}\), paths\.data\)/);
+});

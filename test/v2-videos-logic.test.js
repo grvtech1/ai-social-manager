@@ -62,11 +62,13 @@ const fixtureVideos = () => { const f = v5Fixture(); return core.buildVideos({ i
 
 // ---------- the address ----------
 test('parseAddress: id, a valid stage, the view and a valid tab; anything else is ignored', () => {
-  assert.deepEqual({ ...api.parseAddress([], {}) }, { id: null, stage: null, view: 'stage', tab: null });
-  assert.deepEqual({ ...api.parseAddress(['c7'], { tab: 'script', stage: 'review', view: 'schedule' }) }, { id: 'c7', stage: 'review', view: 'schedule', tab: 'script' });
+  // 9 Nov fix: Newest ('recent') is the default view; By stage is named (?view=stage); show is the chip (v2-videos-recent.test.js)
+  assert.deepEqual({ ...api.parseAddress([], {}) }, { id: null, stage: null, view: 'recent', show: null, tab: null });
+  assert.deepEqual({ ...api.parseAddress(['c7'], { tab: 'script', stage: 'review', view: 'schedule' }) }, { id: 'c7', stage: 'review', view: 'schedule', show: null, tab: 'script' });
   assert.equal(api.parseAddress([], { stage: 'publishing' }).stage, null, 'publishing is not a strip frame');
   assert.equal(api.parseAddress([], { stage: 'nope', view: 'x' }).stage, null);
-  assert.equal(api.parseAddress([], { view: 'x' }).view, 'stage');
+  assert.equal(api.parseAddress([], { view: 'x' }).view, 'recent');
+  assert.equal(api.parseAddress([], { view: 'stage' }).view, 'stage');
   assert.equal(api.parseAddress(['c1'], { tab: 'qc' }).tab, null, 'a v1 tab name is not a v2 tab');
 });
 
@@ -447,14 +449,20 @@ test('list view: a stage filter, an idea stage and an empty search each say what
   assert.match(S(listView.renderList({ ...base, videos: [] }).html), /Your first video starts here/);
 });
 
-test('detail view: a quiet More tools link goes to #/videos/<id>/tools, with the id encoded and a plain hint', () => {
+test('detail view: the actions sit next to Edit video (Regenerate, Reject, More); the old page is the "Other tools" entry of More, id encoded', async () => {
+  // 9 Nov fix (group 2): the quiet "More tools" link to the old page is gone; the everyday actions are on the page (v2-videos-actions.test.js)
   const d = detailFixture();
-  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set() });
+  const video = reviewVideo(d);
+  const actsModel = await import('../public/v2/features/videos/actions.model.js');
+  const actsView = await import('../public/v2/features/videos/actions.view.js');
+  const m = { ...api.buildDetailModel(d, video, { now: NOW, tz: TZ, ticked: new Set() }), actions: actsModel.videoActions(actsModel.actionInput(d, video)) };
   const text = S(detailView.detailHtml(m));
-  assert.match(text, /<a class="btn btn-quiet" href="#\/videos\/c9\/tools">[^]*?More tools<\/a>/);
-  assert.match(text, /Reject, regenerate, cancel and the other tools/);
-  const odd = S(detailView.detailHtml({ ...m, id: 'a b/c' }));
-  assert.ok(odd.includes('href="#/videos/a%20b%2Fc/tools"'));
+  assert.doesNotMatch(text, /More tools<\/a>|\/tools"/, 'no link to the old page on the video page');
+  assert.match(text, /data-action="act-regenerate">Regenerate…<\/button>/);
+  assert.match(text, /data-action="act-reject">Reject…<\/button>/);
+  let went = null;
+  await actsView.runAction('moreTools', { id: 'a b/c', actions: m.actions, go: (h) => { went = h; } });
+  assert.equal(went, '#/videos/a%20b%2Fc/tools');
 });
 
 test('detail view: one primary button, a visible gate reason, the Edit video link, the back link and escaped text', () => {
@@ -664,14 +672,26 @@ test('route: when the videos cannot be loaded the list says so, offers Try again
   server.fail = false;
 });
 
-test('route: the list and the first video draw on a wide screen, with the numbers of the core', async () => {
-  const p = openPage();
+test('route: By stage - the groups and the first video draw on a wide screen, with the numbers of the core', async () => {
+  const p = openPage('#/videos?view=stage');
   await ready(p);
   assert.equal(rowsIn(p.list()), 12 + 5 + 3 + 6);
   assert.equal(p.spots['.page-head .strip'].textContent, 'Videos · 46 videos, 20 more are ideas', 'the list shows 46; the 20 ideas are said, as Today counts them');
   assert.equal(selectedId(p.list()), api.visibleIds(api.shelfPlan(api.groupVideos(fixtureVideos()), {}))[0], 'the first row is selected');
   assert.match(p.detail(), /<h2 class="vd-title"/);
   assert.equal(p.spots['.vids'].classList.contains('show-detail'), false, 'no id in the address: the phone shows the list');
+  p.close();
+});
+
+test('route: Newest (the default) - the 40 newest rows, the newest one selected, the chips with the core numbers', async () => {
+  const p = openPage();
+  await ready(p);
+  assert.equal(rowsIn(p.list()), 40, '46 listed: the 40 newest, then "Show 6 older"');
+  assert.match(p.list(), /6 older videos/);
+  assert.equal(selectedId(p.list()), api.recentVideos(fixtureVideos())[0].id, 'the newest video is selected');
+  assert.match(p.spots['#vfilter'].innerHTML, /Needs you <span class="mono">12<\/span>/, 'the chips sit above the list, with the core number');
+  assert.doesNotMatch(p.list(), /vchip/);
+  assert.match(p.detail(), /<h2 class="vd-title"/);
   p.close();
 });
 
@@ -827,16 +847,17 @@ test('mountDetail: a second paint of the same root does not leave the first one 
 });
 
 test('route: a tick made on one video does not land on the video that was open before it', async () => {
-  const p = openPage('#/videos/c31?tab=checks');
+  // By stage: Review is newest first since the 9 Nov fix (c31, c32, c33), so c32 is the row after c31
+  const p = openPage('#/videos/c31?tab=checks&view=stage');
   await ready(p);
   const checkedOn = () => (p.slots[1].querySelector('.pp-tabs__panel[data-tab="checks"]')?.innerHTML.match(/type="checkbox"[^>]* checked/g) ?? []).length;
   const shows = (id) => until(() => selectedId(p.list()) === id && titleOf(p.detail()) === 'Video ' + id.slice(1) && p.slots[1].children.length > 0);
-  press(fdoc, 'k'); await shows('c32');
+  press(fdoc, 'j'); await shows('c32');
   p.boxes[0].checked = true;
   p.boxes[0].dispatchEvent(new FakeEvent('change'));
-  press(fdoc, 'j'); await shows('c31');
+  press(fdoc, 'k'); await shows('c31');
   assert.equal(checkedOn(), 0, 'nothing was ticked on c31');
-  press(fdoc, 'k'); await shows('c32');
+  press(fdoc, 'j'); await shows('c32');
   assert.equal(checkedOn(), 1, 'the tick is on c32');
   p.close();
 });
@@ -897,15 +918,16 @@ test('route: Publish with no settings loaded says so in plain words, never a raw
 });
 
 // ---------- the phone list is compact: the v5 list measured 1,903 px at 390, the first build 2,600 ----------
-test('videos.css: in a narrow list a row is about 64 px - a small poster, a one-line title, the sticker and its words on one line, never under the 44 px target', () => {
+test('videos.css: in a narrow list a row is compact - a 44 px picture, a one-line title, the sticker and its words on one line, never under the 44 px target', () => {
   const css = fs.readFileSync(path.join(ROOT, 'public', 'v2', 'css', 'features', 'videos.css'), 'utf8');
   const narrow = parseRules(css).filter((r) => r.at === '@container vwrap (max-width: 47.99rem)');
   const rule = (sel) => Object.fromEntries(declarations(narrow.find((r) => r.sel === sel)?.body ?? '').map((d) => [d.prop, d.value]));
   const row = rule('[data-kind="v2"] .vrow');
-  assert.match(row['grid-template-columns'] ?? '', /^1\.75rem /, 'a poster 28 px wide (50 px tall) instead of 40 px (71 px tall)');
+  assert.match(row['grid-template-columns'] ?? '', /^1\.75rem /, 'an icon row (Schedule) keeps its 28 px column');
+  assert.match(rule('[data-kind="v2"] .vrow:has(> .vthumb)')['grid-template-columns'] ?? '', /^2\.75rem /, '9 Nov fix: the real picture, 44 px wide (78 px tall), replaces the 28 px drawn poster');
   assert.equal(row['min-height'], 'var(--pp-target)', 'a row is never a target under 44 px');
   assert.match(row.padding ?? '', /^var\(--pp-space-1-5\) /, 'the row padding is 6 px, not 10');
-  assert.equal(rule('[data-kind="v2"] .vrow .poster').width, '1.75rem');
+  assert.equal(rule('[data-kind="v2"] .vchip')['min-height'], 'var(--pp-target)', 'a chip is a 44 px target on the phone');
   assert.equal(rule('[data-kind="v2"] .vrow .row-t')['-webkit-line-clamp'], '1', 'the title is one line');
   assert.equal(rule('[data-kind="v2"] .vrow .row-s')['flex-wrap'], 'nowrap', 'the sticker and its words stay on one line');
   assert.equal(rule('[data-kind="v2"] .vrow .row-s > :not(.tag)')['text-overflow'], 'ellipsis', 'a long sentence is cut, the sticker is not');
@@ -915,6 +937,14 @@ test('videos.css: in a narrow list a row is about 64 px - a small poster, a one-
   assert.equal(rule('[data-kind="v2"] .more-row').padding, '0 var(--pp-space-3)');
   assert.equal(rule('[data-kind="v2"] .vtools')['margin-bottom'], 'var(--pp-space-3)');
   assert.match(css, /\.searchfield \{ position: relative; flex: 1 1 8rem; \}/, 'the search field and the view switch fit on one line at 390');
+});
+
+test('videos.css: a warning with many time chips keeps room for its words (the chips column is capped and wraps)', () => {
+  // 9 Nov real-data preview: the Ray-Ban video's warning "Clean changes between pictures" had 8 chips; with an `auto` column they took the
+  // whole row and the words got 0 px (cut off at the right of the video page at 820, 1280 and 1440)
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'v2', 'css', 'features', 'videos.css'), 'utf8');
+  const rule = Object.fromEntries(declarations(parseRules(css).find((r) => !r.at && r.sel === '[data-kind="v2"] .warnlist li')?.body ?? '').map((d) => [d.prop, d.value]));
+  assert.equal(rule['grid-template-columns'], 'fit-content(40%) minmax(0, 1fr)');
 });
 
 // ---------- after a redraw of the status box the keyboard is not lost ----------
