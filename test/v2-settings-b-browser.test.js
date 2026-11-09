@@ -198,6 +198,16 @@ test('browser 1440: the theme changes at once and is kept', { skip }, async (t) 
   assert.equal(await s.evalJs('document.documentElement.getAttribute("data-theme")'), null);
 });
 
+test('browser 1440: the Reel engine tab asks the real status route: a fresh app has the switch off, and says so without a path of this PC', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/voice?tab=reel');
+  await s.wait('document.querySelector("#pps-reel-status .pp-set-chip") !== null');
+  assert.equal(await s.evalJs('document.getElementById("pps-engineReels-enabled").getAttribute("aria-checked")'), 'false');
+  assert.equal(await s.evalJs('document.querySelector("#pps-reel-status .pp-set-chip").textContent.trim()'), 'Switch is off');
+  assert.doesNotMatch(await s.evalJs('document.querySelector("#view").innerText'), /[A-Za-z]:\\/);
+});
+
 test('browser 390: each tab of each section stays under 2,500 px, has no sideways scroll, and every control is at least 44 px', { skip }, async (t) => {
   const s = await need(t);
   if (!s) return;
