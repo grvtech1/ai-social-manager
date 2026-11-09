@@ -53,7 +53,7 @@
 /* The actions next to Edit video (9 Nov fix): the everyday buttons and one More menu that opens under its own button. */
 [data-kind="v2"] .vd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-2); margin: 0; }
 [data-kind="v2"] .vd-menu__t { display: inline-flex; align-items: center; gap: var(--pp-space-1-5); }
-[data-kind="v2"] .vd-acts .pp-menu__list { inset-inline-start: 0; inset-inline-end: auto; min-inline-size: 15rem; }
+[data-kind="v2"] .vd-acts .pp-menu__list { inset-inline-start: 0; inset-inline-end: auto; min-inline-size: 18rem; }
 [data-kind="v2"] .vd-note { margin: 0; color: var(--pp-text-2); }
 [data-kind="v2"] .vd-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); grid-template-areas: "player status" "player tabs"; grid-template-rows: auto 1fr; gap: var(--pp-space-6) var(--pp-space-8); align-items: start; }
 [data-kind="v2"] .vd-grid > .vd-player { grid-area: player; display: grid; gap: var(--pp-space-3); min-width: 0; }
@@ -84,7 +84,7 @@
 [data-kind="v2"] .cg-body { margin: 0; padding: 0 var(--pp-space-4) var(--pp-space-3-5); color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; }
 [data-kind="v2"] .checkgroup .field-box { padding: 0 var(--pp-space-4) var(--pp-space-3); }
 [data-kind="v2"] .warnlist { display: grid; margin: 0; padding: 0; list-style: none; border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
-[data-kind="v2"] .warnlist li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--pp-space-3); align-items: center; padding: var(--pp-space-2) var(--pp-space-4); border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
+[data-kind="v2"] .warnlist li { display: grid; grid-template-columns: fit-content(40%) minmax(0, 1fr); gap: var(--pp-space-3); align-items: center; padding: var(--pp-space-2) var(--pp-space-4); border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
 [data-kind="v2"] .warnlist li:first-child { border-top: 0; }
 [data-kind="v2"] .warnlist li:has(.warn-at:empty) { grid-template-columns: minmax(0, 1fr); }
 [data-kind="v2"] .warn-at { display: flex; flex-wrap: wrap; gap: var(--pp-space-1); }

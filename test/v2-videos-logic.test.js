@@ -902,6 +902,14 @@ test('videos.css: in a narrow list a row is compact - a 44 px picture, a one-lin
   assert.match(css, /\.searchfield \{ position: relative; flex: 1 1 8rem; \}/, 'the search field and the view switch fit on one line at 390');
 });
 
+test('videos.css: a warning with many time chips keeps room for its words (the chips column is capped and wraps)', () => {
+  // 9 Nov real-data preview: the Ray-Ban video's warning "Clean changes between pictures" had 8 chips; with an `auto` column they took the
+  // whole row and the words got 0 px (cut off at the right of the video page at 820, 1280 and 1440)
+  const css = fs.readFileSync(path.join(ROOT, 'public', 'v2', 'css', 'features', 'videos.css'), 'utf8');
+  const rule = Object.fromEntries(declarations(parseRules(css).find((r) => !r.at && r.sel === '[data-kind="v2"] .warnlist li')?.body ?? '').map((d) => [d.prop, d.value]));
+  assert.equal(rule['grid-template-columns'], 'fit-content(40%) minmax(0, 1fr)');
+});
+
 // ---------- after a redraw of the status box the keyboard is not lost ----------
 test('mountDetail.update: focus on the button of the status box moves to the new button; with no button it moves to the sentence; focus elsewhere stays', () => {
   const root = fdoc.createElement('div');
