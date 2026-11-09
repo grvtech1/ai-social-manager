@@ -43,8 +43,10 @@ export function privacyGroups(db, render, pkg) {
     const row = a.assetId ? db.get('SELECT privacy_checked, path FROM assets WHERE id = ?', a.assetId) : null;
     if (row ? row.privacy_checked : a.privacy_checked) continue;
     const key = String(a.assetId ?? a.name ?? '');
-    if (!key || seen.has(key)) continue;
+    if (seen.has(key)) continue;
     seen.add(key);
+    // A flagged screen with no asset id and no name cannot be shown here, so it can never be confirmed (confirmPrivacy refuses).
+    if (!key) { out.push({ key: '', assetId: null, name: '', kind: SCREEN_KINDS[a.kind], moments: [], scan: BY_EYE, path: null, unusable: true }); continue; }
     const sceneIds = new Set((pkg?.scenes ?? []).filter((s) => a.assetId && sceneAsset(s) === a.assetId).map((s) => s.id));
     const moments = scenes.filter((t) => sceneIds.has(t.sceneId) && Number.isFinite(t.start) && Number.isFinite(t.end)).map((t) => ({ start: round2(t.start), end: round2(t.end) }));
     out.push({ key, assetId: a.assetId ?? null, name: String(a.name ?? key), kind: SCREEN_KINDS[a.kind], moments, scan: a.kind === 'screen_recording' ? scanWords(scans.find((s) => s?.assetId === a.assetId)) : BY_EYE, path: row?.path ?? null });
@@ -60,7 +62,7 @@ const KEYS = new Set(['renderId', 'finding', 'groups']);
  * (null/undefined/false: none). groups = privacyGroups() of this render now.
  * 422 for a malformed body (any other key, such as another check's id, is refused) or a flagged screen left out;
  * 409 (STALE_PRIVACY) for another render, a privacy.media finding that changed, a screen that is not flagged now, or no
- * privacy.media fail at all.
+ * privacy.media fail at all; 409 (plain words) when a flagged screen has no usable key: it cannot be shown, so not confirmed.
  */
 export function confirmPrivacy(qc, privacy, { groups = [], at = new Date(), timeZone = 'UTC' } = {}) {
   if (privacy === undefined || privacy === null || privacy === false) return [];
@@ -75,6 +77,7 @@ export function confirmPrivacy(qc, privacy, { groups = [], at = new Date(), time
   if (!check) throw conflict(`${STALE_PRIVACY}: no screen is waiting for your look now.`, LOOK_AGAIN);
   const finding = findingOf(check);
   if (privacy.finding !== finding) throw conflict(`${STALE_PRIVACY}: the list of screens changed.`, LOOK_AGAIN);
+  if (groups.some((g) => g.unusable)) throw conflict('A flagged screen has no name or file here, so it cannot be shown and cannot be confirmed.', 'Open the video in Studio and check that screen there, or remove it.');
   const flagged = new Map(groups.map((g) => [g.key, g]));
   const unknown = privacy.groups.filter((k) => !flagged.has(k));
   if (unknown.length || !flagged.size) throw conflict(`${STALE_PRIVACY}: a screen you confirmed is not flagged now.`, LOOK_AGAIN);

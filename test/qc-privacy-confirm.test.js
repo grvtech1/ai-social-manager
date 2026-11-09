@@ -175,3 +175,17 @@ test('a confirmation given for another video is refused (its render is not this 
   const theirs = confirmFor(other.db, other.qc, other.render, other.ver.package);
   await assert.rejects(approve(one.db, one.item.id, { reviewer: 'owner', versionId: one.ver.id, acknowledged: ['disclosure.ai'], privacy: theirs }), (err) => err.code === 'conflict');
 });
+
+// ── 5. final review L3: a flagged screen that cannot be shown cannot be confirmed ──
+test('a flagged screen with no asset id and no name is kept as unusable, and the confirmation is refused (409, plain words)', async () => {
+  const { db, ver, render, qc } = await videoWithScreens();
+  const assets = [...parseJson(render.assets_json, []), { kind: 'screenshot', privacy_checked: false }];
+  const broken = { ...render, assets_json: JSON.stringify(assets) };
+  const groups = privacyGroups(db, broken, ver.package);
+  assert.equal(groups.length, 3);
+  assert.deepEqual(groups.filter((g) => g.unusable).map((g) => g.key), ['']);
+  const p = qc.checks.find((c) => c.id === 'privacy.media');
+  const body = { renderId: qc.render_id, finding: findingOf(p), groups: groups.filter((g) => !g.unusable).map((g) => g.key) };
+  assert.throws(() => confirmPrivacy(qc, body, { groups }), (err) => err.code === 'conflict' && /cannot be shown/.test(err.message) && !err.message.startsWith(STALE_PRIVACY));
+  assert.throws(() => confirmPrivacy(qc, { ...body, groups: [...body.groups, ''] }, { groups }), (err) => ['conflict', 'validation_failed'].includes(err.code), 'naming the unusable screen does not help');
+});

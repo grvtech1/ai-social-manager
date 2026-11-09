@@ -286,9 +286,11 @@ export function registerContent(router, ctx) {
     // still) for his own confirmation, one box per screen, bound to this render and finding; screens = his confirmation's state.
     const here = { versionId: detail.version?.id, renderId: detail.render?.id, qc: detail.qc };
     const screenFail = detail.qc?.checks.find((c) => c.id === PRIVACY_CHECK && c.status === 'fail');
-    const privacy = screenFail && detail.render ? {
+    // A flagged screen that cannot be shown (no asset id, no name) cannot be confirmed: no boxes, the check stays a plain blocker.
+    const screens = screenFail && detail.render ? privacyGroups(db, detail.render, detail.version.package) : [];
+    const privacy = screens.length && !screens.some((g) => g.unusable) ? {
       finding: findingOf(screenFail),
-      groups: privacyGroups(db, detail.render, detail.version.package).map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
+      groups: screens.map(({ path: file, ...g }) => ({ ...g, url: file && g.kind !== 'screen recording' ? mediaUrl(paths.data, file) : null })),
     } : null;
     const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
     ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
