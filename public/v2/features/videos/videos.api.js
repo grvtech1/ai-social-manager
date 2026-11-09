@@ -367,7 +367,7 @@ async function change(id, send) {
   await loadVideos({ force: true });
   return done;
 }
-export const approveVideo = (d, tickedKey, screens) => change(d.item.id, () => http('POST', `/api/content/${enc(d.item.id)}/approve`, approvePayload(d, tickedKey, screens)));
+export const approveVideo = (d, tickedKey, screens, ticked) => change(d.item.id, () => http('POST', `/api/content/${enc(d.item.id)}/approve`, approvePayload(d, tickedKey, screens, ticked)));
 export const retryPost = (id, postId) => change(id, () => http('POST', `/api/posts/${enc(postId)}/retry`));
 export const regenerate = (id, stage) => change(id, () => http('POST', `/api/content/${enc(id)}/regenerate`, { stage }));
 export const makeFacebookVersion = (id) => change(id, () => http('POST', `/api/content/${enc(id)}/fb-version`));

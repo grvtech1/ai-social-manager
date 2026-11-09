@@ -172,3 +172,11 @@ test('the guard in front of the approve route: no session 401, bad CSRF 403, bad
   assert.equal(guard(phoneReq({ cookie: 'asm_phone=good-phone-key' }), path).viaPhone, true);
   assert.equal(code(() => guard(phoneReq({ cookie: 'asm_phone=good-phone-key', 'tailscale-funnel-request': '1' }), path)), '403 bad_host', 'the public internet never');
 });
+
+test('final review L2: a body that leaves out a manual check he did not tick is refused (422), nothing approved', async (t) => {
+  const { db, item, ver, call } = await video(t, [MANUAL]);
+  const r = await call('POST', `/api/content/${item.id}/approve`, { versionId: ver.id, acknowledged: [] });
+  assert.equal(r.status, 422, JSON.stringify(r.error));
+  assert.match(r.error.message, /acknowledged/);
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM approvals WHERE decision = 'approved'").n, 0);
+});

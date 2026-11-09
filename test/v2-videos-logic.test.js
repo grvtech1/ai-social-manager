@@ -288,14 +288,17 @@ test('canApprove: only a video in review whose checks ran on its latest render, 
   assert.equal(api.canApprove(bad), true, 'a failure he may override with a reason');
 });
 
-test('approvePayload: the version, every warning and manual check acknowledged, and his one tick as accept (no typed reasons)', () => {
+test('approvePayload: the version, every warning and the manual checks he TICKED acknowledged, and his one tick as accept (no typed reasons)', () => {
   const d = detailFixture();
   d.qc.checks.push({ id: 'f2', label: 'Hook', group: 'g', status: 'fail', detail: 'y' });
   d.qcOverridable = ['f2'];
   d.qcAccept = { renderId: 'r1', versionId: 'v1', acceptable: [{ id: 'f2', finding: 'abcd' }], hard: [], accepted: null, stale: null };
-  const body = api.approvePayload(d, 'r1|f2:abcd');
+  const body = api.approvePayload(d, 'r1|f2:abcd', undefined, new Set(['m1', 'm2', 'm3', 'm4', 'm5', 'm6']));
   assert.equal(body.versionId, 'v1');
   assert.deepEqual([...body.acknowledged].sort(), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'w1', 'w2']);
+  // final review L2: a manual check he did not tick is never sent (the server then refuses the approval)
+  assert.deepEqual([...api.approvePayload(d, '', undefined, new Set(['m2', 'nope'])).acknowledged].sort(), ['m2', 'w1', 'w2']);
+  assert.deepEqual([...api.approvePayload(d, '').acknowledged].sort(), ['w1', 'w2'], 'nothing ticked: only the warnings');
   assert.deepEqual(body.accept, { renderId: 'r1', checks: [{ id: 'f2', finding: 'abcd' }] });
   assert.equal(body.overrides, undefined);
   assert.equal(api.approvePayload(d, '').accept, undefined, 'no tick, no accept');

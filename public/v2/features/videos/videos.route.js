@@ -289,7 +289,7 @@ function createPage(pageEl, addr) {
     'clear-search': () => { const input = $('#vsearch'); input.value = ''; patch({ query: '' }); drawList(); input.focus(); },
     'retry-load': () => start({ force: true }),
     'open-checks': () => st.ctl?.tabs.select('checks', { focus: true }),
-    approve: (b) => busy(b, async () => { await data.approveVideo(st.detail, acceptOf(st.detail.item.id), screensOf(st.detail.item.id)); await toast(T.approved.toast, { announce: T.approved.said }); }, T.errors.approve),
+    approve: (b) => busy(b, async () => { await data.approveVideo(st.detail, acceptOf(st.detail.item.id), screensOf(st.detail.item.id), ticksOf(st.detail.item.id)); await toast(T.approved.toast, { announce: T.approved.said }); }, T.errors.approve),
     publish: (b) => busy(b, publish, T.publish.failed),
     reschedule: (b) => busy(b, () => reschedule(b), T.reschedule.openFailed),
     'act-regenerate': (b) => busy(b, () => runAct('regenerate', b)),

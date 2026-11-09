@@ -51,13 +51,14 @@ export function gateFor(d, ticked, tickedKey, screens) {
 }
 
 /**
- * The body of POST /api/content/:id/approve. Approving acknowledges every warning (the Checks tab says so) and the ticked manual
- * checks; his one tick goes as `accept` and his screen boxes as `privacy` (the server checks both again against this render and
- * each finding).
+ * The body of POST /api/content/:id/approve. Approving acknowledges every warning (the Checks tab says so) and ONLY the manual
+ * checks he ticked (ticked: the ids of his boxes; one he did not tick is never sent, so the server refuses); his one tick goes
+ * as `accept` and his screen boxes as `privacy` (the server checks both again against this render and each finding).
  */
-export function approvePayload(d, tickedKey = '', screens = undefined) {
+export function approvePayload(d, tickedKey = '', screens = undefined, ticked = new Set()) {
   const q = qcView(d);
   const accept = acceptPayload(d, tickedKey, screens);
   const privacy = privacyPayload(d, screens);
-  return { versionId: d.version.id, acknowledged: [...q.warns, ...q.manual].map((c) => c.id), ...(accept ? { accept } : {}), ...(privacy ? { privacy } : {}) };
+  const acknowledged = [...q.warns, ...q.manual.filter((c) => ticked.has(c.id))].map((c) => c.id);
+  return { versionId: d.version.id, acknowledged, ...(accept ? { accept } : {}), ...(privacy ? { privacy } : {}) };
 }
