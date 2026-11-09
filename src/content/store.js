@@ -7,7 +7,7 @@ import { transition } from './states.js';
 import { validatePackage } from './package-schema.js';
 import { withCreatorReview } from '../qc/creator-review.js';
 import { withCurrentHumanPolicy } from '../qc/human-policy.js';
-import { OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails, acceptAll } from '../qc/override.js';
+import { TYPED_OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails, acceptAll, isTasteCheck } from '../qc/override.js';
 import { getSettings } from '../core/settings.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
 
@@ -167,10 +167,14 @@ export async function verifyIntegrity(db, versionId, render) {
   return version;
 }
 
-export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], accept = null, timeZone = 'UTC', reviewer = 'owner', note = null, minutesSpent = null, device = 'laptop' }) {
+export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], renderId, accept = null, timeZone = 'UTC', reviewer, note = null, minutesSpent = null, device = 'laptop' }) {
+  // Every caller says who approves: the owner's routes, Telegram, the auto-publish rules. No default.
+  if (typeof reviewer !== 'string' || !reviewer.trim()) throw invalid('approve() needs the reviewer: who approves this video');
   // His tick ("I watched this version and it is fine as it is") is his own tap on the video page: never Telegram,
   // auto-publish rules, a learned rule or any job, whatever they pass.
   if (accept && reviewer !== 'owner') throw invalid('Only you can accept the checks, on the video page');
+  // Typed reasons: at most one per check a reason may name (TYPED_OVERRIDABLE).
+  if (Array.isArray(overrides) && overrides.length > TYPED_OVERRIDABLE.size) throw invalid(`At most ${TYPED_OVERRIDABLE.size} reasons, one per check a reason may name`);
   const item = getItem(db, contentId);
   if (item.state !== 'review_required') throw conflict(`Only items in review can be approved (this one is "${item.state}")`);
   if (item.current_version_id !== versionId) throw conflict('A newer version exists. Review the current version.');
@@ -180,16 +184,17 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
   const qc = latestQc(db, versionId);
   if (!qc || qc.render_id !== render.id) throw conflict('Quality checks have not run on the latest render', 'Run QC first.');
   // Validate overrides first (throws 422 if any override entry is malformed or non-overridable). His tick becomes the
-  // same entries (acceptAll), checked on the same path; a typed entry is read as { id, reason } only, so a body cannot
-  // claim to be a tick or name a finding of its choice.
-  const typed = Array.isArray(overrides) ? overrides.map((o) => ({ id: o?.id, reason: o?.reason })) : [];
-  const normOverrides = validateOverrides(qc, [...acceptAll(qc, accept, { timeZone }), ...typed]);
+  // same entries (acceptAll), checked on the same path; a typed entry is read as { id, reason, finding } only, so a body
+  // cannot claim to be a tick. A typed body that says what it saw (renderId, each finding) is held to it: 409 when stale.
+  const typed = Array.isArray(overrides) ? overrides.map((o) => ({ id: o?.id, reason: o?.reason, ...(o?.finding !== undefined ? { finding: o.finding } : {}) })) : [];
+  const normOverrides = validateOverrides(qc, [...acceptAll(qc, accept, { timeZone }), ...typed], { renderId });
   // Any fail not covered by a named override is still blocking.
   const blocking = blockingFails(qc, normOverrides);
   if (blocking.length) {
     // Both kinds named at once, so one round of fixes is enough.
-    const mustFix = blocking.filter((id) => !OVERRIDABLE.has(id));
-    const needReason = blocking.filter((id) => OVERRIDABLE.has(id));
+    const tasteIds = new Set(qc.checks.filter((c) => c.status === 'fail' && isTasteCheck(c)).map((c) => c.id));
+    const mustFix = blocking.filter((id) => !tasteIds.has(id));
+    const needReason = blocking.filter((id) => tasteIds.has(id));
     const hint = [
       mustFix.length ? `Fix first (cannot be overridden): ${mustFix.map((id) => (id === UNEXPLAINED_FAIL ? 'the report is marked failed with no failing check, so run Quality checks again' : id)).join(', ')}.` : null,
       needReason.length ? `${mustFix.length ? 'Then watch' : 'Watch'} the video and tick "I watched this version and it is fine as it is" for: ${needReason.join(', ')}.` : null,

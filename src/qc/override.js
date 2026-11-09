@@ -15,10 +15,18 @@ import { conflict, invalid } from '../core/errors.js';
 import { CHECK_CLASSES, checkClass } from './check-classes.js';
 
 /**
- * Taste-based checks he may override (a named reason or the one tick): the taste rows of CHECK_CLASSES.
+ * Taste-based checks he may override (the one tick): the taste rows of CHECK_CLASSES.
  * Anything not in this set is a safety, honesty, platform, rights or file-integrity rule and must be fixed.
  */
 export const OVERRIDABLE = Object.freeze(new Set(Object.entries(CHECK_CLASSES).filter(([, c]) => c.kind === 'taste').map(([id]) => id)));
+
+// The checks a TYPED reason may name: the ten the reason box covered before the one tick, less any that is hard now
+// (critic.story). A newer taste check is accepted only with the tick, which says what it saw (render and finding).
+const ORIGINAL_TYPED = ['hook.matches', 'content.takeaway', 'content.cta', 'series.length', 'captions.fit', 'slides.fit', 'audio.clipping', 'critic.loudness', 'critic.broll', 'critic.story'];
+export const TYPED_OVERRIDABLE = Object.freeze(new Set(ORIGINAL_TYPED.filter((id) => OVERRIDABLE.has(id))));
+
+/** True when this failing check may be accepted (its class in the one table is taste). */
+export const isTasteCheck = (c) => checkClass(c?.id).kind === 'taste';
 
 // A report marked failed with no failing check in it (an older, restored or edited row; a creator check rewritten to
 // manual): there is nothing he could name his way past, so it always blocks.
@@ -43,16 +51,22 @@ const LETTERS_OR_DIGITS = /[\p{L}\p{N}]/gu;
 /**
  * Validate override entries against the current QC report.
  * Returns a normalised, de-duplicated `[{ id, reason, finding, accepted? }]` (`accepted: true` marks an entry made from
- * his tick by acceptAll(); callers pass only { id, reason } for typed entries, so a body cannot claim to be a tick).
+ * his tick by acceptAll(); callers pass only { id, reason, finding? } for typed entries, so a body cannot claim to be a tick).
+ * renderId: the render a typed body says it was written for (optional for the older clients; when given it must be this one).
  * Throws `invalid()` (422) when:
- *   – an entry's id or reason is not text, or its finding is given and is not text,
- *   – an id is not a currently failing check on this QC, or is not in OVERRIDABLE,
+ *   – an entry's id or reason is not text, its finding is given and is not text, or renderId is given and is not text,
+ *   – an id is not a currently failing check on this QC, or its class is not taste, or a typed entry names a check
+ *     outside TYPED_OVERRIDABLE,
  *   – the reason has fewer than 3 letters or digits, or is over 300 characters (after cleaning).
- * Throws `conflict()` (409, STALE_ACCEPT) when an entry names the finding it was given for and the check now says
- * something else.
+ * Throws `conflict()` (409, STALE_ACCEPT) when renderId is another render, or an entry names the finding it was given
+ * for and the check now says something else.
  */
-export function validateOverrides(qc, overrides) {
+export function validateOverrides(qc, overrides, { renderId } = {}) {
   if (!Array.isArray(overrides) || overrides.length === 0) return [];
+  if (renderId !== undefined && renderId !== null) {
+    if (typeof renderId !== 'string') throw invalid('renderId must be text');
+    if (renderId !== qc.render_id) throw conflict(`${STALE_ACCEPT}: it was rendered again.`, WATCH_AGAIN);
+  }
   const fails = new Map(qc.checks.filter((c) => c.status === 'fail').map((c) => [c.id, c]));
   const seen = new Set();
   const out = [];
@@ -63,7 +77,8 @@ export function validateOverrides(qc, overrides) {
     if (seen.has(id)) continue; // silently de-duplicate
     const check = fails.get(id);
     if (!check) throw invalid(`"${id}" is not a currently failing check on this QC report and cannot be overridden`);
-    if (!OVERRIDABLE.has(id)) throw invalid(`"${id}" cannot be overridden — it must be fixed (privacy, rights, honesty, platform rule or file integrity)`);
+    const allowed = isTasteCheck(check) && (o.accepted === true || TYPED_OVERRIDABLE.has(id));
+    if (!allowed) throw invalid(`"${id}" cannot be overridden with a reason — ${isTasteCheck(check) ? 'watch the video and use the one tick' : 'it must be fixed (privacy, rights, honesty, platform rule or file integrity)'}`);
     const finding = findingOf(check);
     if (o.finding !== undefined && o.finding !== finding) throw conflict(`${STALE_ACCEPT}: "${check.label ?? id}" now says something else.`, WATCH_AGAIN);
     const reason = cleanReason(o.reason);
@@ -76,7 +91,7 @@ export function validateOverrides(qc, overrides) {
   return out;
 }
 
-const isFailingTaste = (c) => c.status === 'fail' && OVERRIDABLE.has(c.id);
+const isFailingTaste = (c) => c.status === 'fail' && isTasteCheck(c);
 
 /**
  * What the video page needs for the tick, from the current QC report: the render it is bound to, the failing taste
@@ -86,7 +101,7 @@ const isFailingTaste = (c) => c.status === 'fail' && OVERRIDABLE.has(c.id);
 export function acceptView(qc) {
   if (!qc) return null;
   const fails = qc.checks.filter((c) => c.status === 'fail');
-  const hardFails = fails.filter((c) => !OVERRIDABLE.has(c.id)).map((c) => ({ id: c.id, why: checkClass(c.id).why }));
+  const hardFails = fails.filter((c) => !isTasteCheck(c)).map((c) => ({ id: c.id, why: checkClass(c.id).why }));
   return {
     renderId: qc.render_id,
     acceptable: fails.filter(isFailingTaste).map((c) => ({ id: c.id, finding: findingOf(c) })),
@@ -160,12 +175,12 @@ export function acceptAll(qc, accept, { at = new Date(), timeZone = 'UTC' } = {}
 
 /**
  * The ids of failing checks that no override covers, plus UNEXPLAINED_FAIL for a report failed with no failing check.
- * An override covers a fail only when its id is allowlisted and it was given for this very finding (even one read back
- * from a stored approval, whatever wrote it).
+ * An override covers a fail only when the failing check's class is taste and it was given for this very finding (even
+ * one read back from a stored approval, whatever wrote it).
  */
 export function blockingFails(qc, overrides) {
-  const covered = new Set((overrides ?? []).filter((o) => OVERRIDABLE.has(o?.id) && typeof o.finding === 'string').map((o) => `${o.id}:${o.finding}`));
-  const fails = qc.checks.filter((c) => c.status === 'fail' && !covered.has(`${c.id}:${findingOf(c)}`)).map((c) => c.id);
+  const covered = new Set((overrides ?? []).filter((o) => typeof o?.id === 'string' && typeof o.finding === 'string').map((o) => `${o.id}:${o.finding}`));
+  const fails = qc.checks.filter((c) => c.status === 'fail' && !(isTasteCheck(c) && covered.has(`${c.id}:${findingOf(c)}`))).map((c) => c.id);
   return unexplained(qc) ? [...fails, UNEXPLAINED_FAIL] : fails;
 }
 

@@ -108,6 +108,10 @@ test('POST approve: malicious and broken bodies are refused and nothing is appro
     [{ versionId: 'ver_other', acknowledged: ['disclosure.ai'], accept: good }, 409],
     [{ versionId: ver.id, acknowledged: ['disclosure.ai'], accept: { ...good, checks: [{ ...good.checks[0], id: { toString: 'x' } }] } }, 422],
     [{ versionId: ver.id, acknowledged: ['disclosure.ai'], overrides: [{ id: 'series.length', reason: 'ok', accepted: true }] }, 422],
+    // security review M1: a typed body is held to the render and the finding it names, and to the original checks
+    [{ versionId: ver.id, renderId: 'rnd_old', acknowledged: ['disclosure.ai'], overrides: [{ id: 'series.length', reason: 'Two seconds over is fine' }] }, 409],
+    [{ versionId: ver.id, renderId: good.renderId, acknowledged: ['disclosure.ai'], overrides: [{ id: 'series.length', reason: 'Two seconds over is fine', finding: '0000000000000000' }] }, 409],
+    [{ versionId: ver.id, acknowledged: ['disclosure.ai'], overrides: Array.from({ length: 11 }, () => ({ id: 'series.length', reason: 'Two seconds over is fine' })) }, 422],
   ];
   for (const [body, want] of bodies) {
     const r = await call('POST', `/api/content/${item.id}/approve`, body);

@@ -18,14 +18,18 @@ const { OVERRIDABLE, validateOverrides, blockingFails, qcCleared } = await impor
 test('OVERRIDABLE keeps the 10 permitted check ids and is read from the one table (demo.present is honesty, not taste)', async () => {
   // 9 Nov 2026 (QC single tick): OVERRIDABLE is the taste rows of src/qc/check-classes.js, which classifies every check
   // (test/qc-check-classes.test.js); of the checks that can fail, captions.face_clearance is the one new taste id.
+  // Security review: a typed reason may name only the ORIGINAL ten that are still taste (critic.story is now hard: L1).
   const { CHECK_CLASSES } = await import('../src/qc/check-classes.js');
+  const { TYPED_OVERRIDABLE } = await import('../src/qc/override.js');
   const expected = new Set([
     'hook.matches', 'content.takeaway', 'content.cta',
     'series.length', 'captions.fit', 'slides.fit', 'audio.clipping',
-    'critic.loudness', 'critic.broll', 'critic.story',
+    'critic.loudness', 'critic.broll',
   ]);
   assert.deepEqual([...OVERRIDABLE].sort(), Object.keys(CHECK_CLASSES).filter((id) => CHECK_CLASSES[id].kind === 'taste').sort());
+  assert.deepEqual([...TYPED_OVERRIDABLE].sort(), [...expected].sort(), 'typed reasons: the original ten, less critic.story');
   assert.equal(OVERRIDABLE.has('demo.present'), false, 'a claimed live test with no recording of it is never overridden');
+  assert.equal(OVERRIDABLE.has('critic.story'), false, 'a missing script line may carry a claim: hard');
   for (const id of expected) assert.ok(OVERRIDABLE.has(id), `${id} must be overridable`);
 });
 
@@ -182,7 +186,7 @@ test('approve() succeeds when all failing checks are overridable and have valid 
       { id: 'disclosure.ai', status: 'manual', label: 'AI disclosure', group: 'Platform', detail: 'Check settings' },
     ],
   });
-  const approval = await approve(db, item.id, {
+  const approval = await approve(db, item.id, { reviewer: 'owner',
     versionId: ver.id,
     acknowledged: ['disclosure.ai'],
     overrides: [{ id: 'hook.matches', reason: 'Best-performing hook in our last 5 videos' }],
@@ -203,7 +207,7 @@ test('approve() throws conflict when a non-overridable check fails (no override 
     ],
   });
   await assert.rejects(
-    approve(db, item.id, { versionId: ver.id, acknowledged: [] }),
+    approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [] }),
     (err) => err.code === 'conflict' && /claims\.sourced/.test(err.message),
     'must throw conflict naming the blocking check',
   );
@@ -219,7 +223,7 @@ test('approve() throws conflict when overridable fail has no override provided',
     checks: [{ id: 'hook.matches', status: 'fail', label: 'Hook matches', group: 'Style', detail: 'x' }],
   });
   await assert.rejects(
-    approve(db, item.id, { versionId: ver.id, acknowledged: [], overrides: [] }),
+    approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: [], overrides: [] }),
     (err) => err.code === 'conflict',
     'must reject when overridable fail is not covered',
   );
@@ -237,7 +241,7 @@ test('approve() stores overrides_json in the approvals row', async () => {
       { id: 'disclosure.ai', status: 'manual', label: 'y', group: 'g', detail: 'y' },
     ],
   });
-  const approval = await approve(db, item.id, {
+  const approval = await approve(db, item.id, { reviewer: 'owner',
     versionId: ver.id,
     acknowledged: ['disclosure.ai'],
     overrides: [{ id: 'hook.matches', reason: 'Works for this audience' }],
@@ -261,7 +265,7 @@ test('approve() emits qc.override audit event when overrides are used', async ()
       { id: 'disclosure.ai', status: 'manual', label: 'y', group: 'g', detail: 'y' },
     ],
   });
-  await approve(db, item.id, {
+  await approve(db, item.id, { reviewer: 'owner',
     versionId: ver.id,
     acknowledged: ['disclosure.ai'],
     overrides: [{ id: 'critic.broll', reason: 'B-roll complements the narration here' }],
@@ -281,7 +285,7 @@ test('approve() backward-compatible: no overrides param still works for a clean 
     qcResult: 'warn',
     checks: [{ id: 'disclosure.ai', status: 'manual', label: 'x', group: 'g', detail: 'x' }],
   });
-  const a = await approve(db, item.id, { versionId: ver.id, acknowledged: ['disclosure.ai'] });
+  const a = await approve(db, item.id, { reviewer: 'owner', versionId: ver.id, acknowledged: ['disclosure.ai'] });
   assert.equal(a.decision, 'approved');
   const row = db.get('SELECT overrides_json FROM approvals WHERE id = ?', a.id);
   assert.deepEqual(parseJson(row.overrides_json, []), [], 'overrides_json is empty array when no overrides');
@@ -299,7 +303,7 @@ test('contentDetail decodes overrides from approval rows', async () => {
       { id: 'disclosure.ai', status: 'manual', label: 'y', group: 'g', detail: 'y' },
     ],
   });
-  await approve(db, item.id, {
+  await approve(db, item.id, { reviewer: 'owner',
     versionId: ver.id,
     acknowledged: ['disclosure.ai'],
     overrides: [{ id: 'hook.matches', reason: 'Good from analytics' }],

@@ -1,5 +1,5 @@
 // One concrete action, based on current inputs, jobs and target-platform results.
-import { OVERRIDABLE } from '../qc/override.js';
+import { isTasteCheck } from '../qc/override.js';
 const STATE_LABELS = Object.freeze({ idea: 'idea', researched: 'idea researched', scripted: 'script ready', rendered: 'rendered', review_required: 'ready for your review', approved: 'approved', scheduled: 'scheduled', uploading: 'uploading', published: 'published', rejected: 'rejected', failed: 'failed', cancelled: 'cancelled', expired: 'expired' });
 export const stateLabel = state => STATE_LABELS[state] ?? String(state ?? '').replace(/_/g, ' ');
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
@@ -51,7 +51,7 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
     if (fails.length) {
       // Fails split into two groups: those that must be fixed (safety / platform / file-integrity rules)
       // and those that are taste-based and can be published anyway with a named reason.
-      const mustFix = fails.filter(f => !OVERRIDABLE.has(f.id));
+      const mustFix = fails.filter(f => !isTasteCheck(f));
       if (mustFix.length) {
         const f = mustFix[0];
         return { who: 'you', text: `Fix this first: ${f.label}. ${f.detail} ${f.fix ?? ''}`.trim(), action: 'fix' };
