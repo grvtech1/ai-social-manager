@@ -8,11 +8,11 @@ import { announce } from '../../core/a11y.js';
 import { parseHash, formatHash } from '../../core/route-parse.js';
 import { isTyping } from '../../core/keys.js';
 import { STRINGS } from '../../strings/en.js';
-import { fmt, plural, bindDisabledGuard } from '../../ui/button.js';
+import { fmt, plural, icon, bindDisabledGuard } from '../../ui/button.js';
 import { pageHeader } from '../../ui/page-header.js';
 import { loading, error as errorBox, announceError } from '../../ui/state.js';
 import * as data from './videos.api.js';
-import { renderList, filterChipHtml, toolbarHtml } from './list.view.js';
+import { renderList, renderRecent, chipsHtml, filterChipHtml, toolbarHtml } from './list.view.js';
 import { scheduleHtml } from './schedule.view.js';
 
 const T = STRINGS.videos;
@@ -36,7 +36,7 @@ function createPage(pageEl, addr) {
     const rem = parseFloat(globalThis.getComputedStyle(globalThis.document.documentElement).fontSize) || 16;
     return ($('.vwrap')?.clientWidth ?? 0) >= TWO_PANES_REM * rem;
   };
-  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), reasons: new Map() };
+  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, showAllRecent: false, filterHtml: null, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), reasons: new Map() };
   const patch = (part) => { st = { ...st, ...part }; };
   let searchTimer = null;
 
@@ -50,24 +50,39 @@ function createPage(pageEl, addr) {
   }
 
   // ---------- the list ----------
+  function listOut(now) {
+    const { snapshot } = st.snap;
+    const common = { videos: videos(), selectedId: st.selected, query: st.query, stage: st.addr.stage, phone: phone(), now, tz: v1.tz };
+    if (st.view === 'schedule') return { html: scheduleHtml(data.scheduleSlots(videos(), { now, tz: v1.tz, time: v1.settings?.publishing?.postTimes?.youtube ?? '18:30' })), total: 0, ids: [] };
+    if (st.view === 'stage') return renderList({ ...common, showAllLive: st.showAllLive, showAllRecord: st.showAllRecord, live: data.liveHeader({ snapshot, query: st.query, stage: st.addr.stage }) });
+    return renderRecent({ ...common, show: st.addr.show, showAll: st.showAllRecent });
+  }
+  // Only the chosen row changed (J, K, a click): the rows and their pictures stay, only aria-current moves. Rebuilding every row here
+  // made each key press load and decode the pictures again. A list that is not on the page yet is drawn in full.
+  const sameRows = (a, b) => a.replace(/ aria-current="true"/g, '') === b.replace(/ aria-current="true"/g, '');
+  function markSelected(el) {
+    const rows = [...el.querySelectorAll('[data-jk]')];
+    if (!rows.length) return false;
+    rows.forEach((r) => { if (r.dataset.jk === st.selected) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
+    return true;
+  }
   function drawList({ say = false } = {}) {
     if (!st.snap?.snapshot) return;
     const el = $('#vlist');
     const schedule = st.view === 'schedule';
-    const now = Date.now();
-    const out = schedule
-      ? { html: scheduleHtml(data.scheduleSlots(videos(), { now, tz: v1.tz, time: v1.settings?.publishing?.postTimes?.youtube ?? '18:30' })), total: 0, ids: [] }
-      : renderList({ videos: videos(), selectedId: st.selected, query: st.query, stage: st.addr.stage, phone: phone(), showAllLive: st.showAllLive, showAllRecord: st.showAllRecord, live: data.liveHeader({ snapshot: st.snap.snapshot, query: st.query, stage: st.addr.stage }), now, tz: v1.tz });
+    const out = listOut(Date.now());
     el.setAttribute('aria-busy', 'false');
     const text = String(out.html);
-    if (text !== st.listHtml) {
+    if (text !== st.listHtml && !(st.listHtml && sameRows(text, st.listHtml) && markSelected(el))) {
       const kept = pageEl.contains(globalThis.document.activeElement) ? globalThis.document.activeElement.closest?.('[data-jk]')?.dataset.jk : null;
       mount(el, out.html);
       if (kept) rowEl(kept)?.focus({ preventScroll: true });
     }
     const stage = schedule ? null : st.addr.stage;
-    mount($('#vfilter'), filterChipHtml({ stage, n: stage ? st.snap.snapshot.counts[stage] : 0 }));
-    patch({ listHtml: text, ids: out.ids });
+    const chips = st.view === 'recent' ? chipsHtml(data.chipCounts(st.snap.snapshot), { show: st.addr.show, stage }) : '';
+    const filter = String(html`${chips}${filterChipHtml({ stage, n: stage ? st.snap.snapshot.counts[stage] : 0 })}`);
+    if (filter !== st.filterHtml) mount($('#vfilter'), filter); // a focused chip keeps its focus when nothing on it changed
+    patch({ listHtml: text, filterHtml: filter, ids: out.ids });
     if (say && !schedule) announce('polite', data.searchSummary(out.total));
   }
 
@@ -133,7 +148,7 @@ function createPage(pageEl, addr) {
     patch({ snap: first });
     drawStrip();
     drawList();
-    if (!st.selected && st.view === 'stage' && twoPane() && st.ids.length) { patch({ selected: st.ids[0] }); drawList(); }
+    if (!st.selected && st.view !== 'schedule' && twoPane() && st.ids.length) { patch({ selected: st.ids[0] }); drawList(); }
     await drawDetail(force);
     if (!st.off) patch({ off: data.onVideosChange(onStore) });
   }
@@ -213,6 +228,7 @@ function createPage(pageEl, addr) {
   const actions = {
     'all-live': showMore('showAllLive'),
     'all-record': showMore('showAllRecord'),
+    'all-recent': showMore('showAllRecent'),
     'clear-search': () => { const input = $('#vsearch'); input.value = ''; patch({ query: '' }); drawList(); input.focus(); },
     'retry-load': () => start({ force: true }),
     'open-checks': () => st.ctl?.tabs.select('checks', { focus: true }),
@@ -242,10 +258,20 @@ function createPage(pageEl, addr) {
     });
     pageEl.addEventListener('change', (ev) => {
       if (ev.target.name !== 'vview') return;
-      patch({ view: ev.target.value, listHtml: '' });
-      writeAddress({ params: { view: ev.target.value === 'schedule' ? 'schedule' : null } });
+      const view = ['stage', 'schedule'].includes(ev.target.value) ? ev.target.value : 'recent';
+      patch({ view, listHtml: '' });
+      writeAddress({ params: { view: view === 'recent' ? null : view } });
       drawList();
     });
+    // A picture that cannot be loaded (moved or deleted since the list was read) becomes the calm placeholder, never a broken image.
+    pageEl.addEventListener('error', (ev) => {
+      const img = ev.target;
+      const box = img?.tagName === 'IMG' ? img.closest?.('.vthumb') : null;
+      if (!box) return;
+      box.classList.add('vthumb-none');
+      box.setAttribute('aria-hidden', 'true');
+      mount(box, icon('film'));
+    }, true);
     globalThis.document.addEventListener('keydown', onKey);
   }
 

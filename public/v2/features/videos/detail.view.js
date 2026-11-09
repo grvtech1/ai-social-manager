@@ -35,7 +35,11 @@ export function statusHtml(m) {
 
 /** The whole page of one video except the player, the tabs and their panels (mountDetail adds those into the slots). */
 export function detailHtml(m) {
-  const noVideo = m.player ? '' : html`<div class="vd-draft"><div class="stage">${poster({ video: { title: m.title, short: m.title }, size: 'lg' })}</div><p class="vd-note">${T.detail.noVideo}</p></div>`;
+  // no file to play: the real cover when the video has one (the list's picture), the drawn poster only when it has none
+  const still = m.coverUrl
+    ? html`<span class="vthumb vd-cover"><img src="${m.coverUrl}" alt="${m.title}" width="1080" height="1920" decoding="async"></span>`
+    : poster({ video: { title: m.title, short: m.title }, size: 'lg' });
+  const noVideo = m.player ? '' : html`<div class="vd-draft"><div class="stage">${still}</div><p class="vd-note">${m.coverUrl ? T.detail.noFile : T.detail.noVideo}</p></div>`;
   return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${m.eyebrow ? html`<p class="mono vd-eyebrow">${m.eyebrow}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div>${editLink(m)}${moreToolsLink(m)}</header><div data-slot="error"></div><div class="vd-grid"><div class="vd-player" data-slot="player">${noVideo}</div><div class="vd-status" data-slot="status">${statusHtml(m)}</div><div class="vd-tabs" data-slot="tabs"></div></div><div class="vd-bar" data-slot="bar" hidden></div>`;
 }
 

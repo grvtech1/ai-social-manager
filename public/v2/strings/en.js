@@ -119,7 +119,8 @@ export const STRINGS = deepFreeze({
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
     strip: { one: 'Videos · {n} video', other: 'Videos · {n} videos' },
     stripIdeas: { one: ', {n} more is an idea', other: ', {n} more are ideas' },
-    toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search', viewLabel: 'View', byStage: 'By stage', schedule: 'Schedule' },
+    toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search', viewLabel: 'View', newest: 'Newest', byStage: 'By stage', schedule: 'Schedule' },
+    chips: { label: 'Show', all: 'All', needs: 'Needs you', working: 'App is working', scheduled: 'Scheduled', live: 'Live', none: 'No videos in {chip} right now.' },
     found: { one: '{n} video found', other: '{n} videos found' },
     noMatch: 'No video matches "{q}".', clearSearch: 'Clear search',
     groups: { needs: 'Needs you', working: 'App is working', scheduled: 'Scheduled', live: 'Live, newest first', ideas: 'Ideas' },
@@ -128,6 +129,7 @@ export const STRINGS = deepFreeze({
       live: { one: '{n} more live video', other: '{n} more live videos' }, showAllLive: 'Show all {total}',
       liveNeedYou: { one: '{n} more live video needs you and is listed above.', other: '{n} more live videos need you and are listed above.' },
       record: { one: '{n} more waits for your recording', other: '{n} more wait for your recording' }, showThem: 'Show them',
+      older: { one: '{n} older video', other: '{n} older videos' },
     },
     empty: { title: 'Your first video starts here', body: 'Type a topic or paste a link. The app writes the script and tells you what to record.', action: 'New video' },
     errors: {
@@ -137,7 +139,9 @@ export const STRINGS = deepFreeze({
     row: {
       approved: 'Approved {ago}', review: 'Ready for review {ago}', record: 'Script ready {ago}', writing: 'Script is being written', editing: 'Editing',
       publishing: 'Uploading now', live: 'Live {ago}', uploadFailed: '{platform} upload failed', renderFailed: 'The video could not be made',
+      posted: 'Posted {date}', created: 'Created {date}', goesOut: 'Goes out {when}', on: 'On {platforms}',
     },
+    platformShort: { youtube: 'YT', instagram: 'IG', facebook: 'FB' },
     ago: { today: 'today', yesterday: 'yesterday', days: '{n} days ago' },
     platforms: { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' },
     schedule: {
@@ -145,7 +149,7 @@ export const STRINGS = deepFreeze({
     },
     detail: {
       back: 'All videos', edit: 'Edit video', editHint: 'Captions, scenes, voice, music and moves in one place', moreTools: 'More tools', moreHint: 'Reject, regenerate, cancel and the other tools', tabsLabel: 'Video sections', details: 'Video details',
-      eyebrow: '{seconds} s · 9:16 video', scene: 'Scene {n}', roles: { hook: 'Hook', context: 'Context', explanation: 'Explanation', takeaway: 'Takeaway', cta: 'Call to action' }, noVideo: 'No video yet. The cover and stills are drafts from the script.',
+      eyebrow: '{seconds} s · 9:16 video', scene: 'Scene {n}', roles: { hook: 'Hook', context: 'Context', explanation: 'Explanation', takeaway: 'Takeaway', cta: 'Call to action' }, noVideo: 'No video yet. The cover and stills are drafts from the script.', noFile: 'The video file is not on this computer. This is its cover.',
       tabs: { checks: 'Checks', script: 'Script', takes: 'Takes', details: 'Details' },
     },
     status: {

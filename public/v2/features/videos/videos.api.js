@@ -3,6 +3,7 @@
 // core's own needsYou() / counts(), so the page, the strip on Today and the shell badge cannot disagree (plan X5, X6).
 import { STRINGS } from '../../strings/en.js';
 import { FRAMES, stage as stageOf, frameOf, partition, overlay as overlayOf } from '../../shared/status-model.js';
+import { SHOW_KEYS, postedMs, recentAt, newestFirst, filterVideos } from './videos.recent.js';
 import { getAppData } from '../../core/store.js';
 import { query as ask, invalidate } from '../../core/query.js';
 import { slotText, zonedMs, approveCardState } from '../../../js/publish-spacing.js';
@@ -19,34 +20,32 @@ export const TABS = Object.freeze(['checks', 'script', 'takes', 'details']);
 export const GROUP_KEYS = Object.freeze(['needs', 'working', 'scheduled', 'live', 'ideas']);
 export const LIVE_CAP = Object.freeze({ wide: 6, phone: 3 });
 export const RECORD_CAP_PHONE = 2;
+// the Newest view (the default): videos.recent.js, re-exported so the page has one door to its data
+export { RECENT_CAP, SHOW_KEYS, recentAt, newestFirst, filterVideos, chipCounts, recentVideos, recentPlan, topicLine, livePlatforms } from './videos.recent.js';
+const VIEWS = Object.freeze(['recent', 'stage', 'schedule']);
 const FRAME_KEYS = FRAMES.map((f) => f.key);
 export const frameLabel = (key) => FRAMES.find((f) => f.key === key)?.label ?? key;
 
-/** The address: #/videos[/<id>][?stage=<strip frame>&view=schedule&tab=checks]. Anything not valid is dropped. */
+/** The address: #/videos[/<id>][?view=stage|schedule&show=<chip>&stage=<strip frame>&tab=checks]. Newest is the default view; anything not valid is dropped. */
 export function parseAddress(rest = [], params = {}) {
   return Object.freeze({
     id: rest[0] ?? null,
     stage: FRAME_KEYS.includes(params.stage) ? params.stage : null,
-    view: params.view === 'schedule' ? 'schedule' : 'stage',
+    view: VIEWS.includes(params.view) ? params.view : 'recent',
+    show: SHOW_KEYS.includes(params.show) ? params.show : null,
     tab: TABS.includes(params.tab) ? params.tab : null,
   });
 }
 
-// ---------- the list: groups, shelves, J / K ----------
+// ---------- the list: newest first, groups, shelves, J / K ----------
 const isFix = (video) => overlayOf(video)?.kind === 'fix';
 const isRecordOnly = (video) => stageOf(video) === 'record' && !isFix(video);
 const NEED_RANK = Object.freeze({ ready: 0, review: 1, record: 3 });
 const needRank = (video) => (isFix(video) ? 2 : NEED_RANK[stageOf(video)] ?? 4);
-const waitingLongest = (a, b) => ms(a.updatedAt) - ms(b.updatedAt);
 const liveAt = (video) => {
   const out = video.posts.map((p) => ms(p.publishedAt)).filter(Boolean);
   return out.length ? Math.max(...out) : ms(video.updatedAt);
 };
-
-export function filterVideos(videos, { query: text = '', stage = null } = {}) {
-  const q = String(text).trim().toLowerCase();
-  return videos.filter((v) => (!q || String(v.title).toLowerCase().includes(q)) && (!stage || frameOf(v) === stage));
-}
 
 /**
  * The groups of the list are the core's partition(): every video in exactly one of needs (the core needsYou()), working, scheduled, live
@@ -56,10 +55,11 @@ export function filterVideos(videos, { query: text = '', stage = null } = {}) {
 export function groupVideos(videos, { query: text = '', stage = null } = {}) {
   const parts = partition(videos);
   const pick = (list) => filterVideos(list, { query: text, stage });
+  const soonest = (v) => scheduledMs(v) ?? Number.MAX_SAFE_INTEGER;
   const lists = {
-    needs: pick(parts.needs).sort((a, b) => needRank(a) - needRank(b) || waitingLongest(a, b)),
-    working: pick(parts.working),
-    scheduled: pick(parts.scheduled),
+    needs: pick(parts.needs).sort((a, b) => needRank(a) - needRank(b) || recentAt(b) - recentAt(a)),
+    working: newestFirst(pick(parts.working)),
+    scheduled: pick(parts.scheduled).sort((a, b) => soonest(a) - soonest(b)),
     live: pick(parts.live).sort((a, b) => liveAt(b) - liveAt(a)),
     ideas: stage === 'idea' ? pick(parts.ideas).sort((a, b) => ms(b.updatedAt) - ms(a.updatedAt)) : [],
   };
@@ -146,6 +146,35 @@ export function rowMeta(video, { now = Date.now(), tz = DEFAULT_TZ } = {}) {
   };
   return Object.freeze({ stage: s, text: text[s === 'learned' ? 'live' : s] ?? '' });
 }
+
+/** "today", "yesterday", "3 Nov", or "3 Oct 2025" when it is not this year (in the publishing time zone). */
+function dayText(at, now, tz) {
+  const day = localParts(at, tz).date;
+  const today = localParts(now, tz).date;
+  if (day === today) return T.ago.today;
+  if (day === addDays(today, -1)) return T.ago.yesterday;
+  const year = day.slice(0, 4) === today.slice(0, 4) ? {} : { year: 'numeric' };
+  return new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short', ...year }).format(new Date(at));
+}
+
+/**
+ * The date line of a row: "Posted 8 Nov" (the last post), "Created 7 Nov" (not posted yet), "Goes out tomorrow, 6:30 PM" (scheduled);
+ * a failure says what failed and the app's own work says what it does (the tag next to it says the stage).
+ */
+export function rowDate(video, { now = Date.now(), tz = DEFAULT_TZ } = {}) {
+  const fix = overlayOf(video);
+  if (fix?.kind === 'fix') return failureText(fix.failures[0]);
+  const s = stageOf(video);
+  if (s === 'scheduled') { const at = scheduledMs(video); return at === null ? '' : fmt(T.row.goesOut, { when: whenText(at, now, tz) }); }
+  if (s === 'writing' || s === 'editing' || s === 'publishing') return T.row[s];
+  const posted = postedMs(video);
+  if (posted) return fmt(T.row.posted, { date: dayText(posted, now, tz) });
+  const made = ms(video.createdAt) || ms(video.updatedAt);
+  return made ? fmt(T.row.created, { date: dayText(made, now, tz) }) : '';
+}
+
+/** "YouTube and Instagram". */
+export const platformWords = (keys) => list(keys.map(platformName));
 
 /** The next `count` usual-time slots, the video in each (or a free slot), and the other scheduled videos after them. */
 export function scheduleSlots(videos, { now = Date.now(), tz = DEFAULT_TZ, time = '18:30', count = 3 } = {}) {
@@ -320,7 +349,7 @@ export function buildDetailModel(d, video, ctx = {}) {
   return Object.freeze({
     id: d.item.id, title: d.item.title ?? video.title, lang, stage: status.stage, overlay: status.overlay, status,
     eyebrow: seconds ? fmt(T.detail.eyebrow, { seconds }) : '', editHref: d.urls?.video ? `#/videos/${encodeURIComponent(d.item.id)}/edit` : null,
-    player: playerModel(d, q), gate: gateFor(d, ticked, reasons), approved: APPROVED.has(d.item.state), versionNo: d.version?.version_no ?? null,
+    player: playerModel(d, q), coverUrl: video?.coverUrl ?? null, gate: gateFor(d, ticked, reasons), approved: APPROVED.has(d.item.state), versionNo: d.version?.version_no ?? null,
     checks: q && Object.freeze({
       ...q, manual: q.manual.map((c) => Object.freeze({ ...c, checked: ticked.has(c.id) })), warns: q.warns.map((c) => Object.freeze({ ...c, chips: timeChips(c.detail) })),
       overridable: q.overridable.map((c) => Object.freeze({ ...c, reason: reasons[c.id] ?? '' })),
