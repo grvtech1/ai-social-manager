@@ -6,6 +6,7 @@ import { FRAMES, stage as stageOf, frameOf, partition, overlay as overlayOf } fr
 import { getAppData } from '../../core/store.js';
 import { query as ask, invalidate } from '../../core/query.js';
 import { slotText, zonedMs, approveCardState } from '../../../js/publish-spacing.js';
+import { acceptModel, acceptPayload } from './qc-accept.model.js';
 
 const T = STRINGS.videos;
 const DEFAULT_TZ = 'Asia/Kolkata';
@@ -196,12 +197,12 @@ export function chaptersFrom(d) {
   });
 }
 
-/** Why Approve is grey, in the order he can act on it: a check to fix, a reason to write, then the ticks. */
-export function approveGate({ manual = 0, ticked = 0, mustFix = 0, needReason = 0 } = {}) {
+/** Why Approve is grey, in the order he can act on it: a check to fix, the one "I watched this version" box, then the ticks. */
+export function approveGate({ manual = 0, ticked = 0, mustFix = 0, needTick = 0 } = {}) {
   const left = Math.max(0, manual - ticked);
   let reason = '';
   if (mustFix > 0) reason = plural(mustFix, T.gate.mustFix);
-  else if (needReason > 0) reason = plural(needReason, T.gate.needReason);
+  else if (needTick > 0) reason = plural(needTick, T.gate.needTick);
   else if (left > 0) reason = plural(left, ticked > 0 ? T.gate.tickMore : T.gate.tick);
   return Object.freeze({ enabled: reason === '', reason, left });
 }
@@ -215,23 +216,23 @@ export function canApprove(d) {
   return qc.result !== 'fail' || (fails.length > 0 && fails.every((c) => allowed.has(c.id)));
 }
 
-export const reasonOk = (text) => (String(text ?? '').match(/[\p{L}\p{N}]/gu) ?? []).length >= 3 && String(text).trim().length <= 300;
-
-function gateFor(d, ticked, reasons) {
+function gateFor(d, ticked, tickedKey) {
   const q = qcView(d);
   if (!q) return approveGate();
   const ids = new Set(q.manual.map((c) => c.id));
-  return approveGate({ manual: ids.size, ticked: [...ticked].filter((id) => ids.has(id)).length, mustFix: q.mustFix.length, needReason: q.overridable.filter((c) => !reasonOk(reasons[c.id])).length });
+  // The failing taste checks need his one tick, for exactly what is shown now (a re-render or a changed finding asks again).
+  const needTick = q.overridable.length > 0 && !acceptPayload(d, tickedKey) ? 1 : 0;
+  return approveGate({ manual: ids.size, ticked: [...ticked].filter((id) => ids.has(id)).length, mustFix: q.mustFix.length, needTick });
 }
 
-/** The body of POST /api/content/:id/approve. Approving acknowledges every warning (the Checks tab says so) and the ticked manual checks. */
-export function approvePayload(d, reasons = {}) {
+/**
+ * The body of POST /api/content/:id/approve. Approving acknowledges every warning (the Checks tab says so) and the ticked manual
+ * checks; his one tick goes as `accept` (the server checks it again against this render and each finding).
+ */
+export function approvePayload(d, tickedKey = '') {
   const q = qcView(d);
-  return {
-    versionId: d.version.id,
-    acknowledged: [...q.warns, ...q.manual].map((c) => c.id),
-    overrides: q.overridable.map((c) => ({ id: c.id, reason: String(reasons[c.id] ?? '').trim() })).filter((o) => o.reason),
-  };
+  const accept = acceptPayload(d, tickedKey);
+  return { versionId: d.version.id, acknowledged: [...q.warns, ...q.manual].map((c) => c.id), ...(accept ? { accept } : {}) };
 }
 
 const list = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
@@ -246,17 +247,32 @@ function fixStatus(video, over) {
   return { line: fmt(T.status.fix, { why: f.why }), sub: others ? T.status.fixSub : T.status.fixSubAll, primary: { label: T.actions[label], action, ...(post && action === 'retry-post' ? { postId: post.id } : {}) } };
 }
 
-function reviewStatus(d, gate) {
+function reviewStatus(d, gate, am) {
   const q = qcView(d);
   const card = approveCardState({ state: d.item.state, allowed: canApprove(d), mustFix: q?.mustFix.length ?? 0, qcFresh: Boolean(d.qc) && d.qc.render_id === d.render?.id });
   const reason = card.reason || gate.reason;
+  const fresh = Boolean(d.qc) && d.qc.render_id === d.render?.id;
+  // A hard check: exactly that blocker and how to fix it, and the checks to read it in (no Approve, no tick).
+  if (fresh && am?.hard.length) return { line: fmt(T.status.hard, { label: am.hard[0].label }), sub: am.hard[0].fix ?? am.hard[0].why, primary: { label: T.actions.checkAgain, action: 'open-checks' } };
+  const sub = fmt(T.status.reviewSub, { passed: plural(q?.passed.length ?? 0, T.status.checksPassed), warns: plural(q?.warns.length ?? 0, T.status.warnsToAccept), manual: q?.manual.length ?? 0 });
+  const taste = fresh ? am?.taste.length ?? 0 : 0;
+  const line = !taste ? T.status.review : am.ticked ? plural(taste, T.status.accepted) : plural(taste, T.status.taste);
   return {
-    line: T.status.review, sub: fmt(T.status.reviewSub, { passed: plural(q?.passed.length ?? 0, T.status.checksPassed), warns: plural(q?.warns.length ?? 0, T.status.warnsToAccept), manual: q?.manual.length ?? 0 }),
+    line, sub: taste && !am.ticked ? T.status.tasteSub : sub,
     primary: { label: T.actions.approve, action: 'approve', ...(reason ? { disabledReason: reason } : {}), ...(card.reason ? { locked: true } : {}) },
   };
 }
 
-function stageStatus(stage, d, video, gate, { now, tz }) {
+/** Approved, then the render or its checks changed (the server says reviewRequired): the publish gates refuse it, so no Publish button. */
+const changedStatus = (d, am) => ({ line: am?.stale ? T.status.changed : T.status.changedApproved, sub: d.next?.text ?? '', primary: { label: T.actions.checkAgain, action: 'open-checks' } });
+
+function readyStatus(d, q, am) {
+  if (d.reviewRequired) return changedStatus(d, am);
+  const sub = q ? fmt(T.status.readySub, { passed: plural(q.passed.length, T.status.checksPassed), warns: plural(q.warns.length, T.status.warnsAccepted) }) : T.status.readySubNone;
+  return { line: T.status.ready, sub: am?.accepted ? `${sub} · ${plural(am.accepted.n, T.status.acceptedN)}` : sub, primary: { label: T.actions.publish, action: 'publish' } };
+}
+
+function stageStatus(stage, d, video, gate, { now, tz, am }) {
   const q = qcView(d);
   const at = scheduledMs(video);
   const due = d.next?.action === 'numbers';
@@ -265,8 +281,8 @@ function stageStatus(stage, d, video, gate, { now, tz }) {
     writing: () => ({ line: T.status.writing, sub: T.status.writingSub, primary: null }),
     record: () => ({ line: T.status.record, sub: d.next?.text || T.status.recordSub, primary: { label: T.actions.record, action: 'record' } }),
     editing: () => ({ line: T.status.editing, sub: T.status.editingSub, primary: null }),
-    review: () => reviewStatus(d, gate),
-    ready: () => ({ line: T.status.ready, sub: q ? fmt(T.status.readySub, { passed: plural(q.passed.length, T.status.checksPassed), warns: plural(q.warns.length, T.status.warnsAccepted) }) : T.status.readySubNone, primary: { label: T.actions.publish, action: 'publish' } }),
+    review: () => reviewStatus(d, gate, am),
+    ready: () => readyStatus(d, q, am),
     scheduled: () => ({ line: fmt(T.status.scheduled, { when: at === null ? T.status.whenUnknown : whenText(at, now, tz) }), sub: fmt(T.status.scheduledSub, { platforms: platformsOf(video, (p) => OPEN_POST.has(p.state)) }), primary: { label: T.actions.changeTime, action: 'reschedule' } }),
     publishing: () => ({ line: T.status.publishing, sub: T.status.publishingSub, primary: null }),
     live: () => ({ line: fmt(T.status.live, { platforms: platformsOf(video, (p) => p.state === 'published') }), sub: due ? T.status.liveDue : T.status.liveDone, primary: due ? { label: T.actions.addNumbers, href: '#/stats' } : null }),
@@ -277,10 +293,11 @@ function stageStatus(stage, d, video, gate, { now, tz }) {
 const WAIT = Object.freeze({ paused: 'waitPaused', worker: 'waitPaused', quota: 'waitQuota', retry: 'waitRetry' });
 
 /** The status box of a video page: { stage, overlay, line, sub, primary } with one sentence and at most one button. */
-export function statusModel(d, video, { now = Date.now(), tz = DEFAULT_TZ, ticked = new Set(), reasons = {}, workerPaused = false } = {}) {
+export function statusModel(d, video, { now = Date.now(), tz = DEFAULT_TZ, ticked = new Set(), tickedKey = '', workerPaused = false } = {}) {
   const stage = stageOf(video);
   const over = overlayOf(video, { workerPaused });
-  const body = over?.kind === 'fix' ? fixStatus(video, over) : stageStatus(stage, d, video, gateFor(d, ticked, reasons), { now, tz });
+  const am = acceptModel(d, { tickedKey, tz, chips: timeChips });
+  const body = over?.kind === 'fix' ? fixStatus(video, over) : stageStatus(stage, d, video, gateFor(d, ticked, tickedKey), { now, tz, am });
   const sub = over?.kind === 'wait' ? T.status[WAIT[over.why] ?? 'waitRetry'] : body.sub;
   return Object.freeze({ stage, overlay: over?.kind ?? null, line: body.line, sub, primary: body.primary ?? null });
 }
@@ -312,7 +329,7 @@ function detailRows(d, video) {
 
 /** Everything the video page draws, from one GET /api/content/:id answer plus the core's Video. The view escapes; nothing here is markup. */
 export function buildDetailModel(d, video, ctx = {}) {
-  const { ticked = new Set(), reasons = {}, now = Date.now() } = ctx;
+  const { ticked = new Set(), tickedKey = '', now = Date.now(), tz = DEFAULT_TZ } = ctx;
   const q = qcView(d);
   const status = statusModel(d, video, ctx);
   const lang = langOf(d, video);
@@ -320,10 +337,10 @@ export function buildDetailModel(d, video, ctx = {}) {
   return Object.freeze({
     id: d.item.id, title: d.item.title ?? video.title, lang, stage: status.stage, overlay: status.overlay, status,
     eyebrow: seconds ? fmt(T.detail.eyebrow, { seconds }) : '', editHref: d.urls?.video ? `#/videos/${encodeURIComponent(d.item.id)}/edit` : null,
-    player: playerModel(d, q), gate: gateFor(d, ticked, reasons), approved: APPROVED.has(d.item.state), versionNo: d.version?.version_no ?? null,
+    player: playerModel(d, q), gate: gateFor(d, ticked, tickedKey), approved: APPROVED.has(d.item.state), versionNo: d.version?.version_no ?? null,
+    accept: acceptModel(d, { tickedKey, tz, chips: timeChips }),
     checks: q && Object.freeze({
       ...q, manual: q.manual.map((c) => Object.freeze({ ...c, checked: ticked.has(c.id) })), warns: q.warns.map((c) => Object.freeze({ ...c, chips: timeChips(c.detail) })),
-      overridable: q.overridable.map((c) => Object.freeze({ ...c, reason: reasons[c.id] ?? '' })),
     }),
     script: Object.freeze({ lines: (d.version?.package?.scenes ?? []).map((s) => s.narration), lang, canRecord: status.stage === 'record' }),
     details: detailRows(d, video), defaultTab: ['record', 'writing'].includes(status.stage) ? 'script' : 'checks', at: now,
@@ -354,7 +371,7 @@ async function change(id, send) {
   await loadVideos({ force: true });
   return done;
 }
-export const approveVideo = (d, reasons) => change(d.item.id, () => http('POST', `/api/content/${enc(d.item.id)}/approve`, approvePayload(d, reasons)));
+export const approveVideo = (d, tickedKey) => change(d.item.id, () => http('POST', `/api/content/${enc(d.item.id)}/approve`, approvePayload(d, tickedKey)));
 export const retryPost = (id, postId) => change(id, () => http('POST', `/api/posts/${enc(postId)}/retry`));
 export const regenerate = (id, stage) => change(id, () => http('POST', `/api/content/${enc(id)}/regenerate`, { stage }));
 export const makeFacebookVersion = (id) => change(id, () => http('POST', `/api/content/${enc(id)}/fb-version`));

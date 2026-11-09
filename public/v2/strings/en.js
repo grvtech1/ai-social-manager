@@ -160,6 +160,12 @@ export const STRINGS = deepFreeze({
       whenUnknown: 'its planned time', scheduled: 'Scheduled for {when}.', scheduledSub: '{platforms}. Keep the PC on then.',
       live: 'Live on {platforms}.', liveDue: 'Add the 24 hour numbers now. It takes about 1 minute.', liveDone: 'Numbers are in. See Stats.',
       idea: 'This is an idea, not a video yet.', ideaSub: 'Open Ideas to start it.',
+      // QC single tick: a failing check on the video page. hard = must be fixed (no tick); taste = his eyes decide (one tick).
+      hard: 'Needs a fix: {label}.', taste: { one: 'Needs a fix or your OK: {n} check did not pass.', other: 'Needs a fix or your OK: {n} checks did not pass.' },
+      tasteSub: 'Watch this version. If it is fine as it is, tick the box in Checks.',
+      accepted: { one: 'Ready to approve: you accepted {n} check.', other: 'Ready to approve: you accepted {n} checks.' },
+      changed: 'This version changed after you accepted the checks.', changedApproved: 'The checks changed after you approved this version.',
+      acceptedN: { one: '{n} accepted by you', other: '{n} accepted by you' },
       waitPaused: 'Waiting: background work is paused.', waitQuota: 'Waiting: the daily limit must reset first.', waitRetry: 'The app tries again by itself.',
     },
     actions: {
@@ -169,7 +175,7 @@ export const STRINGS = deepFreeze({
     gate: {
       ready: 'Approve is ready.',
       tick: { one: 'Tick {n} check to approve', other: 'Tick {n} checks to approve' }, tickMore: { one: 'Tick {n} more check to approve', other: 'Tick {n} more checks to approve' },
-      mustFix: { one: 'Fix {n} check to approve', other: 'Fix {n} checks to approve' }, needReason: { one: 'Write a reason for {n} check to approve', other: 'Write a reason for {n} checks to approve' },
+      mustFix: { one: 'Fix {n} check to approve', other: 'Fix {n} checks to approve' }, needTick: { one: 'Tick "I watched this version" to approve', other: 'Tick "I watched this version" to approve' },
     },
     done: { retry: 'Trying again.', render: 'Making the video again.', fb: 'Making the Facebook version.' },
     approved: { toast: 'Approved. It is ready to publish.', said: 'Approved. The video is ready to publish.' },
@@ -177,7 +183,19 @@ export const STRINGS = deepFreeze({
       none: 'Checks run after the edit. Nothing to check yet.', approved: 'Approved, version {n}', passed: { one: '{n} check passed', other: '{n} checks passed' },
       warns: { one: '{n} warning', other: '{n} warnings' }, warnsNote: 'Approving accepts these warnings.', warnsDone: 'Accepted when you approved.',
       seekFrom: 'Play from {time}', manual: 'Check these yourself', manualLeft: { one: '{n} to check yourself', other: '{n} to check yourself' }, manualDone: 'All {n} checked by you',
-      fails: { one: '{n} check failed', other: '{n} checks failed' }, mustFix: 'Must be fixed first. It cannot be overridden.', reasonLabel: 'Why is it fine to publish anyway? (3 to 300 characters)',
+      fails: { one: '{n} check failed', other: '{n} checks failed' },
+    },
+    // QC single tick: the failing checks in the Checks tab and his one tick. {when} is a day and time such as "9 Nov, 18:40".
+    accept: {
+      hardHead: { one: '{n} check must be fixed first', other: '{n} checks must be fixed first' }, noTick: 'No tick for this one. {why}', how: 'How to fix: {fix}',
+      tasteHead: { one: '{n} check did not pass', other: '{n} checks did not pass' }, suggest: 'To change it: {fix}',
+      box: 'I watched this version and it is fine as it is',
+      boxHint: { one: 'This accepts the check above for version {v} only. A new render or a changed check asks you again.', other: 'This accepts the {n} checks above for version {v} only. A new render or a changed check asks you again.' },
+      afterHard: 'Fix the checks above first. Then one tick can accept these.',
+      stale: 'This version changed after you accepted the checks ({when}). Watch it again, then tick if it is still fine.',
+      staleTick: 'This version changed after you ticked. Watch it again, then tick if it is still fine.',
+      accepted: { one: 'Accepted by you on {when}: {n} check ({names})', other: 'Accepted by you on {when}: {n} checks ({names})' },
+      said: 'Checks accepted for this version.', unsaid: 'Checks not accepted. Approve is blocked again.',
     },
     script: { empty: 'The script is not written yet.', recordLink: 'Start recording' },
     takes: { loading: 'Loading takes…', failed: 'Takes could not be shown: {why}' },
