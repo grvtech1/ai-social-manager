@@ -191,7 +191,7 @@ for (const [name, set, want] of [
   ['on, the Chrome program missing: Not set up yet (amber) and where it is set', { enabled: true, missing: ['chrome'] }, { word: 'Not set up yet', tone: 'warn', note: 'The Chrome program was not found.', where: true }],
   ['on, two programs missing: both named in one sentence', { enabled: true, missing: ['chrome', 'rhubarb'] }, { word: 'Not set up yet', tone: 'warn', note: 'The Chrome program and the lip-sync tool were not found.', where: true }],
   ['on, only the reels folder missing: no "where programs are named" line', { enabled: true, root: false }, { word: 'Not set up yet', tone: 'warn', note: 'The reels folder was not found.', where: false }],
-  ['on, a program name that is not valid (the server sent null)', { enabled: true, missing: null },{ word: 'Not set up yet', tone: 'warn', note: 'A program name in the local-tools file is not valid.', where: true }],
+  ['on, a program name that is not valid (the server sent null)', { enabled: true, missing: null },{ word: 'Not set up yet', tone: 'warn', note: 'A reel engine setting or a program name is not valid.', where: true }],
   ['the status call fails with 500: Could not check, no scary text', { enabled: true, mode: '500' }, { word: 'Could not check', tone: 'off', note: 'Reload the page to check again.', where: false }],
   ['the status call is refused with 401: Could not check', { enabled: true, mode: '401' }, { word: 'Could not check', tone: 'off', where: false }],
   ['the status call is refused with 403: Could not check', { enabled: true, mode: '403' }, { word: 'Could not check', tone: 'off', where: false }],
@@ -231,8 +231,20 @@ test('the switch saves through the page: it counts as one change, Save sends onl
   assert.deepEqual(puts.map((c) => [c.path, c.body]), [['/api/settings', { engineReels: { enabled: true } }]]);
   assert.equal(await s.text('#pps-status'), 'Saved 1 change.');
   assert.equal((await statusOf(s)).word, 'Ready', 'the status was read again after the save');
-  assert.equal(await s.text('#announce-polite'), 'Reel engine: Ready.');
+  assert.equal(await s.text('#announce-polite'), 'Saved 1 change.', 'the page says Saved first and the status sentence does not cancel it');
+  await s.evalJs('new Promise((r) => setTimeout(r, 1300))');
+  assert.equal(await s.text('#announce-polite'), 'Reel engine: Ready.', 'then the new state is said, because it changed');
   assert.equal(await s.evalJs('document.querySelectorAll("#view .savebar").length'), 0);
+});
+
+test('saving a change to another field of Voice and video says Saved and nothing about the reel engine (the card did not change)', { skip }, async () => {
+  const s = await boot();
+  await s.open({ set: { enabled: true } });
+  await s.evalJs('(() => { const e = document.getElementById("pps-production-voice-kokoroSpeed"); e.value = "1.2"; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true })); })()');
+  await s.evalJs('new Promise((r) => setTimeout(r, 1900))');
+  assert.deepEqual((await s.writes()).filter((c) => c.method === 'PUT').map((c) => c.body), [{ production: { voice: { kokoroSpeed: 1.2 } } }]);
+  assert.equal(await s.text('#announce-polite'), 'Saved 1 change.');
+  assert.equal((await statusOf(s)).word, 'Ready');
 });
 
 test('Ctrl+S saves the switch too, and switching it off again is one more change and one more save', { skip }, async () => {

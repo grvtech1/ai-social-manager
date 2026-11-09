@@ -79,7 +79,7 @@ export const settingsB = {
     notes: {
       off: 'Turn the switch on and save to use it.', unchecked: 'Reload the page to check again.',
       laptopOnly: 'The reel engine runs on the laptop, so the switch and this check are there only.',
-      invalid: 'A program name in the local-tools file is not valid.',
+      invalid: 'A reel engine setting or a program name is not valid.',
     },
     names: { reels: 'the reels folder', chrome: 'the Chrome program', puppeteer: 'the helper that drives Chrome', python: 'Python', rhubarb: 'the lip-sync tool', rig: 'the presenter rig folder' },
     notFound: { one: '{what} was not found.', other: '{what} were not found.' }, and: 'and',

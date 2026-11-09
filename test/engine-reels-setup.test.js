@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ENGINE_NEEDS, missingEngineTools } from '../src/reels/engine-setup.js';
 
-const named = Object.freeze({ chromeExe: 'D:\\t\\chrome.exe', puppeteerDir: 'D:\\t\\pup', py: 'D:\\t\\python.exe', rhubarb: 'D:\\t\\rhubarb.exe', museDir: 'D:\\t\\rig' });
+const named = Object.freeze({ chromeExe: 'D:\\t\\chrome.exe', puppeteerDir: 'D:\\t\\pup', py: 'D:\\t\\python.exe', rhubarb: 'D:\\t\\rhubarb.exe', museDir: 'D:\\t\\rig', museRig: 'D:\\t\\muse-rig.js' });
 const everything = () => true;
 const nothing = () => false;
 
@@ -19,9 +19,15 @@ test('a program that is named but not on this PC is missing, in the fixed order,
 });
 
 test('Chrome and puppeteer that are not named are found by the engine itself, so they are not flagged; the others must be named', () => {
-  const bare = { chromeExe: '', puppeteerDir: '', py: '', rhubarb: '', museDir: '' };
+  const bare = { chromeExe: '', puppeteerDir: '', py: '', rhubarb: '', museDir: '', museRig: '' };
   assert.deepEqual(missingEngineTools(bare, everything), ['python', 'rhubarb', 'rig']);
   assert.deepEqual(missingEngineTools({}, everything), ['python', 'rhubarb', 'rig'], 'a config with no fields behaves as nothing named');
+});
+
+test('the presenter rig needs its folder AND its script (muse-rig.js): a folder without the script is missing', () => {
+  assert.deepEqual(missingEngineTools(named, (p) => !p.endsWith('muse-rig.js')), ['rig']);
+  assert.deepEqual(missingEngineTools(named, (p) => !p.endsWith('\\rig')), ['rig']);
+  assert.deepEqual(missingEngineTools({ ...named, museRig: '' }, everything), ['rig'], 'the app derives the script from the folder; none derived means not set up');
 });
 
 test('the answer is ids only (never a path of this PC), is a new array every time and leaves the config alone', () => {
@@ -34,10 +40,10 @@ test('the answer is ids only (never a path of this PC), is a new array every tim
   assert.deepEqual(config, named);
 });
 
-test('the list of needs is frozen and every id has a config field', () => {
+test('the list of needs is frozen and every id has its config fields', () => {
   assert.ok(Object.isFrozen(ENGINE_NEEDS));
   assert.deepEqual(ENGINE_NEEDS.map((n) => n.id), ['chrome', 'puppeteer', 'python', 'rhubarb', 'rig']);
-  assert.ok(ENGINE_NEEDS.every((n) => typeof n.field === 'string' && n.field.length > 0));
+  assert.ok(ENGINE_NEEDS.every((n) => Array.isArray(n.fields) && n.fields.length > 0 && n.fields.every((f) => typeof f === 'string')));
 });
 
 test('a test that throws counts as "not there" (a drive that is gone must not break the status)', () => {

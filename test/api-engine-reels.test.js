@@ -68,6 +68,9 @@ test('status: missingTools names what is not set up on this PC by plain id (neve
   const file = (name) => { const p = path.join(dir, name); fs.writeFileSync(p, 'x'); return p; };
   const folder = (name) => { const p = path.join(dir, name); fs.mkdirSync(p); return p; };
   const tools = { reelChromeExe: file('chrome.exe'), reelPuppeteerDir: folder('pup'), pythonExe: file('python.exe'), animatedRhubarbPath: file('rhubarb.exe'), animatedRigDir: folder('rig') };
+  const noScript = world(t, { extraOpts: { _tools: tools } });
+  assert.deepEqual((await noScript.call('GET', `${API}/status`)).json.data.missingTools, ['rig'], 'the rig folder is there but muse-rig.js beside it is not');
+  file('muse-rig.js');
   const ready = world(t, { extraOpts: { _tools: tools } });
   const ok = (await ready.call('GET', `${API}/status`)).json.data;
   assert.deepEqual(ok.missingTools, []);

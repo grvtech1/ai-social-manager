@@ -4,13 +4,15 @@
 // flagged only when it IS named and the named place does not exist; the app cannot see the engine's own search, so it does not guess.
 import fs from 'node:fs';
 
-/** What the engine needs on this PC: a plain id, the config field that names it, and whether the engine finds it itself when it is not named. */
+const need = (id, fields, findsItself) => Object.freeze({ id, fields: Object.freeze(fields), findsItself });
+
+/** What the engine needs on this PC: a plain id, the config fields that name it (all must be there), and whether the engine finds it itself when it is not named. */
 export const ENGINE_NEEDS = Object.freeze([
-  Object.freeze({ id: 'chrome', field: 'chromeExe', findsItself: true }),
-  Object.freeze({ id: 'puppeteer', field: 'puppeteerDir', findsItself: true }),
-  Object.freeze({ id: 'python', field: 'py', findsItself: false }),
-  Object.freeze({ id: 'rhubarb', field: 'rhubarb', findsItself: false }),
-  Object.freeze({ id: 'rig', field: 'museDir', findsItself: false }),
+  need('chrome', ['chromeExe'], true),
+  need('puppeteer', ['puppeteerDir'], true),
+  need('python', ['py'], false),
+  need('rhubarb', ['rhubarb'], false),
+  need('rig', ['museDir', 'museRig'], false), // the rig folder and its script (muse-rig.js, which the app looks for beside the folder)
 ]);
 
 function there(exists, target) {
@@ -24,9 +26,9 @@ function there(exists, target) {
 /** The ids (a new array, in the order of ENGINE_NEEDS) of what is missing. `config` is resolveEngineConfig(); `exists` is a file test (a parameter for tests). */
 export function missingEngineTools(config, exists = fs.existsSync) {
   return ENGINE_NEEDS
-    .filter(({ field, findsItself }) => {
+    .filter(({ fields, findsItself }) => fields.some((field) => {
       const target = config?.[field];
       return target ? !there(exists, target) : !findsItself;
-    })
+    }))
     .map(({ id }) => id);
 }
