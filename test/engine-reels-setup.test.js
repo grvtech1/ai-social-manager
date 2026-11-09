@@ -1,0 +1,46 @@
+// The "is the reel engine set up on this PC" check behind GET /api/engine-reels/status (src/reels/engine-setup.js).
+// Pure and dependency-free: the file test is a parameter, so nothing here touches the disk. Run:
+// node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test test/engine-reels-setup.test.js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ENGINE_NEEDS, missingEngineTools } from '../src/reels/engine-setup.js';
+
+const named = Object.freeze({ chromeExe: 'D:\\t\\chrome.exe', puppeteerDir: 'D:\\t\\pup', py: 'D:\\t\\python.exe', rhubarb: 'D:\\t\\rhubarb.exe', museDir: 'D:\\t\\rig' });
+const everything = () => true;
+const nothing = () => false;
+
+test('everything named and present: nothing is missing', () => {
+  assert.deepEqual(missingEngineTools(named, everything), []);
+});
+
+test('a program that is named but not on this PC is missing, in the fixed order, by plain id', () => {
+  assert.deepEqual(missingEngineTools(named, nothing), ['chrome', 'puppeteer', 'python', 'rhubarb', 'rig']);
+  assert.deepEqual(missingEngineTools(named, (p) => !p.endsWith('rhubarb.exe') && !p.endsWith('chrome.exe')), ['chrome', 'rhubarb']);
+});
+
+test('Chrome and puppeteer that are not named are found by the engine itself, so they are not flagged; the others must be named', () => {
+  const bare = { chromeExe: '', puppeteerDir: '', py: '', rhubarb: '', museDir: '' };
+  assert.deepEqual(missingEngineTools(bare, everything), ['python', 'rhubarb', 'rig']);
+  assert.deepEqual(missingEngineTools({}, everything), ['python', 'rhubarb', 'rig'], 'a config with no fields behaves as nothing named');
+});
+
+test('the answer is ids only (never a path of this PC), is a new array every time and leaves the config alone', () => {
+  const config = Object.freeze({ ...named });
+  const a = missingEngineTools(config, nothing);
+  const b = missingEngineTools(config, nothing);
+  assert.notEqual(a, b);
+  assert.ok(a.every((id) => /^[a-z]+$/.test(id)), a.join(','));
+  assert.doesNotMatch(JSON.stringify(a), /[A-Za-z]:[\\/]/);
+  assert.deepEqual(config, named);
+});
+
+test('the list of needs is frozen and every id has a config field', () => {
+  assert.ok(Object.isFrozen(ENGINE_NEEDS));
+  assert.deepEqual(ENGINE_NEEDS.map((n) => n.id), ['chrome', 'puppeteer', 'python', 'rhubarb', 'rig']);
+  assert.ok(ENGINE_NEEDS.every((n) => typeof n.field === 'string' && n.field.length > 0));
+});
+
+test('a test that throws counts as "not there" (a drive that is gone must not break the status)', () => {
+  const boom = () => { throw new Error('EACCES'); };
+  assert.deepEqual(missingEngineTools(named, boom), ['chrome', 'puppeteer', 'python', 'rhubarb', 'rig']);
+});

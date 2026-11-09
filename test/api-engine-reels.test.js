@@ -58,6 +58,36 @@ test('status and projects: a reels folder that is not there (or not set) is "not
   }
 });
 
+// The Settings page (Voice and video > Reel engine) draws "Ready / Not set up yet" from missingTools: plain ids, never a path.
+test('status: missingTools names what is not set up on this PC by plain id (never a path), and leaves out what is named and present', async (t) => {
+  const w = world(t);
+  const bare = (await w.call('GET', `${API}/status`)).json.data;
+  assert.deepEqual(bare.missingTools, ['python', 'rhubarb', 'rig'], 'Chrome and puppeteer are found by the engine itself; the other three must be named');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-reel-tools-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = (name) => { const p = path.join(dir, name); fs.writeFileSync(p, 'x'); return p; };
+  const folder = (name) => { const p = path.join(dir, name); fs.mkdirSync(p); return p; };
+  const tools = { reelChromeExe: file('chrome.exe'), reelPuppeteerDir: folder('pup'), pythonExe: file('python.exe'), animatedRhubarbPath: file('rhubarb.exe'), animatedRigDir: folder('rig') };
+  const ready = world(t, { extraOpts: { _tools: tools } });
+  const ok = (await ready.call('GET', `${API}/status`)).json.data;
+  assert.deepEqual(ok.missingTools, []);
+  assert.doesNotMatch(JSON.stringify(ok), NO_PATH);
+  const gone = world(t, { extraOpts: { _tools: { ...tools, reelChromeExe: path.join(dir, 'no-such-chrome.exe') } } });
+  const lost = (await gone.call('GET', `${API}/status`)).json.data;
+  assert.deepEqual(lost.missingTools, ['chrome']);
+  assert.doesNotMatch(JSON.stringify(lost), NO_PATH);
+});
+
+test('status: a program name that is not valid does not break the status: missingTools is null and the rest is still answered', async (t) => {
+  const w = world(t, { extraOpts: { _tools: { reelChromeExe: 'chrome.exe' } } });
+  const r = await w.call('GET', `${API}/status`);
+  assert.equal(r.status, 200);
+  assert.equal(r.json.data.missingTools, null);
+  assert.equal(typeof r.json.data.enabled, 'boolean');
+  assert.equal(r.json.data.rootReady, true);
+  assert.doesNotMatch(JSON.stringify(r.json.data), NO_PATH);
+});
+
 test('status: lists the recent engine jobs by reel folder name, never a full path', async (t) => {
   const w = world(t);
   const made = (await press(w, 'preview')).json.data.job;
