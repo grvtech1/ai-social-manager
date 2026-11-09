@@ -677,7 +677,7 @@ function openRewrite(d, sceneId, refresh) {
   });
 }
 
-async function openImageGen(item, refresh) {
+export async function openImageGen(item, refresh) {
   const c = await api('GET', '/api/images/config');
   const ready = c.priced && c.keyConfigured;
   const close = modal('Generate an AI image (optional, paid)', html`
@@ -899,7 +899,7 @@ export function openPublish(item, refresh, media = {}) {
   });
 }
 
-function openManual(item, refresh) {
+export function openManual(item, refresh) {
   const targets = publishTargets(item);
   const close = modal('Record a manual post', html`<p class="small">For the exact approved video you uploaded from the export. YouTube visibility is verified only when the Data API confirms it; an embed alone does not establish public status. Instagram and Facebook links are recorded from your attestation.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: targets.map(value => ({ value, label: { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook (Reel link)' }[value] ?? value })) })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
     onMount: (body) => {

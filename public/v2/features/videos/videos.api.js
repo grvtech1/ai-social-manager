@@ -114,7 +114,7 @@ export function agoText(iso, now = Date.now()) {
   return days === 1 ? T.ago.yesterday : fmt(T.ago.days, { n: days });
 }
 
-function localParts(at, tz) {
+export function localParts(at, tz) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(at)).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
 }

@@ -412,14 +412,20 @@ test('list view: a stage filter, an idea stage and an empty search each say what
   assert.match(S(listView.renderList({ ...base, videos: [] }).html), /Your first video starts here/);
 });
 
-test('detail view: a quiet More tools link goes to #/videos/<id>/tools, with the id encoded and a plain hint', () => {
+test('detail view: the actions sit next to Edit video (Regenerate, Reject, More); the old page is the "Other tools" entry of More, id encoded', async () => {
+  // 9 Nov fix (group 2): the quiet "More tools" link to the old page is gone; the everyday actions are on the page (v2-videos-actions.test.js)
   const d = detailFixture();
-  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set() });
+  const video = reviewVideo(d);
+  const actsModel = await import('../public/v2/features/videos/actions.model.js');
+  const actsView = await import('../public/v2/features/videos/actions.view.js');
+  const m = { ...api.buildDetailModel(d, video, { now: NOW, tz: TZ, ticked: new Set() }), actions: actsModel.videoActions(actsModel.actionInput(d, video)) };
   const text = S(detailView.detailHtml(m));
-  assert.match(text, /<a class="btn btn-quiet" href="#\/videos\/c9\/tools">[^]*?More tools<\/a>/);
-  assert.match(text, /Reject, regenerate, cancel and the other tools/);
-  const odd = S(detailView.detailHtml({ ...m, id: 'a b/c' }));
-  assert.ok(odd.includes('href="#/videos/a%20b%2Fc/tools"'));
+  assert.doesNotMatch(text, /More tools<\/a>|\/tools"/, 'no link to the old page on the video page');
+  assert.match(text, /data-action="act-regenerate">Regenerate…<\/button>/);
+  assert.match(text, /data-action="act-reject">Reject…<\/button>/);
+  let went = null;
+  await actsView.runAction('moreTools', { id: 'a b/c', actions: m.actions, go: (h) => { went = h; } });
+  assert.equal(went, '#/videos/a%20b%2Fc/tools');
 });
 
 test('detail view: one primary button, a visible gate reason, the Edit video link, the back link and escaped text', () => {
