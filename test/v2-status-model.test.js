@@ -319,3 +319,36 @@ test('the model never mutates what it is given', () => {
   const videos = M.buildVideos({ items: [item('approved')] });
   assert.doesNotThrow(() => { M.problems(overview, { videos }); M.nextAction({ videos, overview }); M.snapshot({ videos, overview }); });
 });
+
+// ---------- a video back in review, or re-approved: the failures of the OLD approval are not this video's problem (9 Nov) ----------
+// publisher.js: a post is retried only with the approval it was made with; a new approval re-binds the post on publish. So the Try again of
+// an old post can only fail, and the list, Today and the counts must say what the video page says.
+const old = (platform, state) => post(platform, state, { approval_id: 'old', last_error: 'Held: 3 sources were unverifiable' });
+
+test('failures: a video that is back in review has no upload failures to fix (its approval is the next step); a failed render still counts', () => {
+  const back = one('review_required', { posts: [old('youtube', 'held_for_review'), old('instagram', 'failed')] });
+  assert.deepEqual(M.failures(back), []);
+  assert.equal(M.overlay(back), null);
+  assert.equal(M.stage(back), 'review');
+  assert.equal(M.needsYou([back]).length, 1, 'still waiting for him, as a review');
+  const failedRender = one('failed', { extra: { current_version_id: 'ver1' } });
+  assert.equal(M.failures(failedRender)[0].source, 'render');
+});
+
+test('failures: after a new approval, a one-tap post made with an older approval is stale and not a failure; a current or unknown one stays', () => {
+  const posts = [old('youtube', 'held_for_review'), post('instagram', 'failed', { approval_id: 'new' }), post('facebook', 'failed', { approval_id: null })];
+  const v = one('approved', { posts, extra: { approvalId: 'new', targetPlatforms: ['youtube', 'instagram', 'facebook'] } });
+  assert.deepEqual(M.failures(v).map((f) => f.platform).sort(), ['facebook', 'instagram'], 'youtube is stale; instagram is a real failure of this approval; facebook has no approval to compare');
+  const unknown = one('approved', { posts: [old('youtube', 'held_for_review')] });
+  assert.deepEqual(M.failures(unknown).map((f) => f.platform), ['youtube'], 'no approval known for the video: nothing is hidden');
+  const onlyStale = one('approved', { posts: [old('youtube', 'held_for_review')], extra: { approvalId: 'new' } });
+  assert.equal(M.overlay(onlyStale), null);
+  assert.equal(M.stage(onlyStale), 'ready');
+});
+
+test('failures: the counts do not move when a stale failure is dropped (the video is still in Review or Ready, so still Needs you)', () => {
+  const stale = one('approved', { posts: [old('youtube', 'held_for_review')], extra: { approvalId: 'new' } });
+  const real = one('approved', { posts: [post('youtube', 'failed', { approval_id: 'new' })], extra: { approvalId: 'new', id: 'v_real' } });
+  assert.equal(M.needsYou([stale, real]).length, 2);
+  assert.equal(M.counts([stale, real]).ready, 2);
+});

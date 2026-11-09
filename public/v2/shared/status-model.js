@@ -37,7 +37,7 @@ function payloadOf(job) {
   try { return JSON.parse(job.payload_json ?? '{}') ?? {}; } catch { return {}; }
 }
 
-const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null });
+const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, approvalId: p.approval_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null });
 const toJob = (j) => ({ id: j.id, type: j.type, status: j.status, contentId: payloadOf(j).contentId ?? null, runAfter: j.run_after ?? null, quota: String(j.idempotency_key ?? '').startsWith('quota:'), error: j.last_error ?? '' });
 
 /** The posts that count for this version of the video: current version only, and only the newest row of each platform. */
@@ -66,7 +66,7 @@ export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
   const versionId = item.current_version_id ?? null;
   return Object.freeze({
     id: item.id, title: item.title ?? '', lang: item.language === 'hinglish' ? 'hi-Latn' : '', // lang: the lang attribute of the title (P4-B2-NEEDS)
-    state: item.state, reason: item.state_reason ?? '', updatedAt: item.updated_at ?? '', sample: Boolean(item.sample), versionId, targets: Object.freeze(targetsOf(item)),
+    state: item.state, reason: item.state_reason ?? '', updatedAt: item.updated_at ?? '', sample: Boolean(item.sample), versionId, approvalId: item.approvalId ?? null, targets: Object.freeze(targetsOf(item)),
     // the Videos list (newest first, with the picture and the topic): none of these changes a stage or a number
     createdAt: item.created_at ?? '', renderedAt: item.renderedAt ?? null, coverUrl: coverOf(item.coverUrl), topic: String(item.topic ?? ''),
     posts: freezeAll(currentPosts(posts, versionId)),
@@ -129,7 +129,10 @@ function postFailure(video, post) {
 
 /** Failed uploads (and a failed render) of one video, each marked one tap (he must act) or not (the app tries again by itself). */
 export function failures(video) {
-  const list = video.posts.map((p) => postFailure(video, p)).filter(Boolean);
+  // A post is retried only with the approval it was made with, and a new approval re-binds it on publish (publisher.js). So back in review,
+  // or after a newer approval, the failure of an OLD approval is not a fix to tap: its Try again could only be refused.
+  const stale = (p) => ONE_TAP_POST.has(p.state) && Boolean(video.approvalId && p.approvalId && p.approvalId !== video.approvalId);
+  const list = video.state === 'review_required' ? [] : video.posts.filter((p) => !stale(p)).map((p) => postFailure(video, p)).filter(Boolean);
   if (video.state === 'failed' && !list.some((f) => f.oneTap)) {
     list.push({ videoId: video.id, platform: null, source: video.posts.length ? 'post' : 'render', oneTap: true, fix: 'retry', why: video.reason || 'The video could not be made.' });
   }

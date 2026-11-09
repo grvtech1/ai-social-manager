@@ -305,25 +305,18 @@ function stageStatus(stage, d, video, gate, { now, tz }) {
 
 const WAIT = Object.freeze({ paused: 'waitPaused', worker: 'waitPaused', quota: 'waitQuota', retry: 'waitRetry' });
 
-function detailOverlay(d, video, { workerPaused }) {
-  // While the video is back in review, the approval gate is the next action.
-  if (video.state === 'review_required') return overlayOf({ ...video, posts: [] }, { workerPaused });
-
-  if (video.state !== 'approved' || d.reviewRequired) return overlayOf(video, { workerPaused });
-  const approval = d.approvals?.find((a) => a.decision === 'approved' && !a.revoked_at
-    && a.version_id === d.item.current_version_id && a.render_id === d.render?.id);
-  if (!approval) return overlayOf(video, { workerPaused });
-
-  // Retry requires the post's original approval. Publish or schedule binds a new attempt to the fresh approval.
-  const stale = new Set((d.posts ?? []).filter((p) => ONE_TAP_POST.has(p.state)
-    && p.approval_id && p.approval_id !== approval.id).map((p) => p.id));
-  return overlayOf({ ...video, posts: video.posts.filter((p) => !stale.has(p.id)) }, { workerPaused });
+// The video page knows the approval of this very render (d.approvals): hand it to the shared rule (status-model.js failures), so the status
+// box and the list say the same: an upload made with an older approval is not a failure to fix, and a new publish re-binds it.
+function withApproval(d, video) {
+  if (video.state !== 'approved' || d.reviewRequired) return video;
+  const found = d.approvals?.find((a) => a.decision === 'approved' && !a.revoked_at && a.version_id === d.item.current_version_id && a.render_id === d.render?.id);
+  return found ? { ...video, approvalId: found.id } : video;
 }
 
 /** The status box of a video page: { stage, overlay, line, sub, primary } with one sentence and at most one button. */
 export function statusModel(d, video, { now = Date.now(), tz = DEFAULT_TZ, ticked = new Set(), reasons = {}, workerPaused = false } = {}) {
   const stage = stageOf(video);
-  const over = detailOverlay(d, video, { workerPaused });
+  const over = overlayOf(withApproval(d, video), { workerPaused });
   const body = over?.kind === 'fix' ? fixStatus(video, over) : stageStatus(stage, d, video, gateFor(d, ticked, reasons), { now, tz });
   const sub = over?.kind === 'wait' ? T.status[WAIT[over.why] ?? 'waitRetry'] : body.sub;
   return Object.freeze({ stage, overlay: over?.kind ?? null, line: body.line, sub, primary: body.primary ?? null });

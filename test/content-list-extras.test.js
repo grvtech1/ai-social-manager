@@ -71,24 +71,39 @@ test('listExtras: the topic title when the video came from a topic, and every fi
   assert.equal(c6.topic, 'Hackers disrupt refrigeration systems');
   assert.equal(out.find((i) => i.id === 'c1').topic, null);
   for (const [i, row] of out.entries()) {
-    const { coverUrl, renderedAt, topic, ...rest } = row;
+    const { coverUrl, renderedAt, topic, approvalId, ...rest } = row;
     assert.deepEqual(rest, items[i], 'the original row, unchanged, in the same order');
   }
   assert.notEqual(out, items, 'a new array; the rows given are not edited');
   assert.equal(Object.hasOwn(items[0], 'coverUrl'), false);
 });
 
-test('listExtras: two queries for the whole list, and none for an empty one', (t) => {
+test('listExtras: three queries for the whole list, and none for an empty one', (t) => {
   const { db, cleanup } = seed();
   t.after(cleanup);
   const items = listContent(db);
   let calls = 0;
   const counting = { ...db, all: (...args) => { calls += 1; return db.all(...args); }, get: (...args) => { calls += 1; return db.get(...args); } };
   listExtras(counting, items, paths.data);
-  assert.ok(calls <= 2, `${calls} queries`);
+  assert.ok(calls <= 3, `${calls} queries`);
   calls = 0;
   assert.deepEqual(listExtras(counting, [], paths.data), []);
   assert.equal(calls, 0);
+});
+
+test('listExtras: approvalId is the newest approval of the video that is not revoked (the one a publish or retry is bound to), else null', (t) => {
+  const { db, cleanup } = seed();
+  t.after(cleanup);
+  const approve = (id, content, version, h, { revoked = false, decision = 'approved' } = {}) => db.run(
+    "INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at, revoked_at) VALUES (?, ?, ?, 'h', ?, 'owner', ?, ?)", id, content, version, decision, at(h), revoked ? at(h + 1) : null);
+  approve('a-old', 'c1', 'v1-1', 1, { revoked: true });
+  approve('a-new', 'c1', 'v1-1', 3);
+  approve('a-rej', 'c1', 'v1-1', 5, { decision: 'rejected' });
+  approve('a-gone', 'c2', 'v2-1', 2, { revoked: true });
+  const byId = Object.fromEntries(listExtras(db, listContent(db), paths.data).map((i) => [i.id, i]));
+  assert.equal(byId.c1.approvalId, 'a-new', 'a revoked or rejected row is never the approval');
+  assert.equal(byId.c2.approvalId, null, 'only a revoked approval: none');
+  assert.equal(byId.c3.approvalId, null, 'never approved');
 });
 
 test('GET /api/content sends the rows through listExtras (the one change to the route)', () => {
