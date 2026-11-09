@@ -21,7 +21,7 @@ export const settingsB = {
   },
   tabsLabel: { voice: 'Voice and video parts', brand: 'Brand and look parts', rules: 'Publishing rules parts' },
   tabs: {
-    voice: { voice: 'Voice', captions: 'Captions', video: 'Video', sound: 'Sound and cuts', recordings: 'Recordings' },
+    voice: { voice: 'Voice', captions: 'Captions', video: 'Video', sound: 'Sound and cuts', recordings: 'Recordings', reel: 'Reel engine' },
     brand: { creator: 'Brand', look: 'Colours and cards', presenter: 'Presenter', memory: 'Brand memory', theme: 'Theme' },
     rules: { publishing: 'When and where', platforms: 'Platform options', auto: 'Automatic publishing', automation: 'Approval and alerts', 'comment-dm': 'Comments and DMs' },
   },
@@ -71,6 +71,21 @@ export const settingsB = {
   rigCard: {
     title: 'Animated presenter', body: 'The rig folder and the lip-sync tool are set up on this PC, outside this page. They cannot be changed here.',
     rig: 'Rig folder', tool: 'Lip-sync tool', notSet: 'Not set', ready: 'The animated presenter is ready to use.',
+  },
+  // The Reel engine tab (3D reels): the switch is a field (f['engineReels.enabled']); this block is the status card under it.
+  reel: {
+    title: 'Is it ready?', checking: 'Checking…',
+    states: { ready: 'Ready', off: 'Switch is off', notSetUp: 'Not set up yet', unchecked: 'Could not check', laptopOnly: 'Only on the laptop' },
+    notes: {
+      off: 'Turn the switch on and save to use it.', unchecked: 'Reload the page to check again.',
+      laptopOnly: 'The reel engine runs on the laptop, so the switch and this check are there only.',
+      invalid: 'A program name in the local-tools file is not valid.',
+    },
+    names: { reels: 'the reels folder', chrome: 'the Chrome program', puppeteer: 'the helper that drives Chrome', python: 'Python', rhubarb: 'the lip-sync tool', rig: 'the presenter rig folder' },
+    notFound: { one: '{what} was not found.', other: '{what} were not found.' }, and: 'and',
+    where: 'These programs are named in the local-tools file in the data folder on this PC. Claude can set them up.',
+    classic: 'The 3D reel card is on the earlier pages: open {address}, then Studio, a video, and its Poori AI video tab.', address: '/?ui=1',
+    said: 'Reel engine: {state}.',
   },
   themeCard: { title: 'Theme', body: 'Auto follows your device. The choice is kept in this browser and applies at once.', label: 'Theme', said: 'Theme: {name}' },
   emergency: 'The emergency stop and background work are in System.', openSystem: 'Open System',
@@ -130,6 +145,7 @@ export const settingsB = {
     'production.timing.method': { label: 'Timing for your recordings', hint: 'Faster-whisper and Whisper work offline on this PC. Deepgram is in the cloud and needs a key. Estimate counts words and needs a manual check.' },
     'stock.orientation': { label: 'Stock clip shape' },
     'stock.maxClipMB': { label: 'Largest stock clip to download (MB)' },
+    'engineReels.enabled': { label: 'Reel engine (3D reels)', hint: 'Lets this app make 3D reels from a reel folder on this PC. It opens Chrome and needs free memory and disk space while it works. It is off until you turn it on, and it never publishes anything.' },
     'production.screenTutorial.privacyBlur': { label: 'Blur private details on screen recordings', hint: 'Finds emails, phone numbers, one-time codes, cards, ID numbers, bank numbers, secrets and chat lists. The text found is never stored or sent.' },
     'production.screenTutorial.alwaysBlur': { label: 'Always blur these words', hint: 'One per line, 2 to 60 characters each. Your name, email, number or company. They stay on this PC.' },
     'production.screenTutorial.idleSpeedUp': { label: 'Speed through loading and waiting', hint: 'Still stretches and spinners play fast. The action stays at normal speed.' },
