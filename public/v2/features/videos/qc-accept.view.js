@@ -21,7 +21,7 @@ export function acceptHtml(a, { chip }) {
   if (!a || (!a.hard.length && !a.taste.length)) return a ? staleNote(a) : '';
   const hard = a.hard.length ? html`<section class="checkgroup"><p class="cg-h"><span class="cg-bad">${icon('x')}</span>${plural(a.hard.length, T.hardHead)}</p><ul class="warnlist">${a.hard.map(hardItem(chip))}</ul></section>` : '';
   const box = a.canTick
-    ? html`<div class="checklist"><label><input type="checkbox" id="qc-accept" data-accept="1"${attr('checked', a.ticked ? true : null)}><span>${T.box} <span class="vd-hint">${plural(a.taste.length, T.boxHint, { v: a.versionNo })}</span></span></label></div>`
+    ? html`<div class="checklist vd-accept"><label><input type="checkbox" id="qc-accept" data-accept="1"${attr('checked', a.ticked ? true : null)}><span>${T.box} <span class="vd-hint">${plural(a.taste.length, T.boxHint, { v: a.versionNo })}</span></span></label></div>`
     : html`<p class="cg-body">${T.afterHard}</p>`;
   const taste = a.taste.length ? html`<section class="checkgroup"><p class="cg-h"><span class="cg-warn">${icon('alert')}</span>${plural(a.taste.length, T.tasteHead)}</p><ul class="warnlist">${a.taste.map(tasteItem(chip))}</ul>${staleNote(a)}${box}</section>` : staleNote(a);
   return html`${hard}${taste}`;
