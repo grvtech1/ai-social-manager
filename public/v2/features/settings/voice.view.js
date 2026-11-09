@@ -1,5 +1,6 @@
-// R4-V2 P7-S2: Settings > Voice and video. Five tabs of fields (voice, captions, video, sound and cuts, recordings) drawn by settings-b.form.js,
+// R4-V2 P7-S2: Settings > Voice and video. Six tabs of fields (voice, captions, video, sound and cuts, recordings, reel engine) drawn by settings-b.form.js,
 // plus the voice cards that act at once and do not use the save bar: hear a sample, your cloned-voice clip, and the Windows voices on this PC.
+// The Reel engine tab is one switch (a field, saved with the bar) and its status card (reel.view.js).
 // Section contract (the route calls it): render(host, rest, params, ctx) -> { destroy }. ctx: { edits, laptop, api, say, refresh }.
 import { html, mount } from '../../core/dom.js';
 import { button } from '../../ui/button.js';
@@ -8,6 +9,7 @@ import { STRINGS } from '../../strings/en.js';
 import { appendCards, mountForm, setBusy, showCardError } from './settings-b.form.js';
 import { FIELDS, TAB_ORDER } from './settings-b.fields.js';
 import { parseControl, uploadErrorKey } from './settings-b.logic.js';
+import { reelCards } from './reel.view.js';
 
 const T = STRINGS.settingsB;
 const C = T.voiceCard;
@@ -142,7 +144,8 @@ export function voiceCards(panel, ctx) {
 export async function render(host, _rest, _params, ctx) {
   const kokoro = ctx.laptop ? await soft(ctx.api('GET', '/api/voices/kokoro')) : null;
   const serverOptions = kokoro?.voices?.length ? { [KOKORO_PATH]: kokoro.voices.map((v) => ({ value: v.id, label: v.label ?? v.id })) } : {};
-  const tabs = TAB_ORDER.voice.map((id) => ({ id, defs: FIELDS.voice[id], extra: id === 'voice' ? voiceCards : undefined }));
+  const extras = { voice: voiceCards, reel: reelCards }; // the cards that go under a tab's fields
+  const tabs = TAB_ORDER.voice.map((id) => ({ id, defs: FIELDS.voice[id], extra: extras[id] }));
   const form = mountForm(host, { section: 'voice', tabs, ctx: { ...ctx, serverOptions }, label: T.tabsLabel.voice });
   return form;
 }

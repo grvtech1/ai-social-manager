@@ -88,6 +88,9 @@ const RECORDINGS = [
   sw('production.screenTutorial.followCursor'),
 ];
 
+// The 3D reel engine's switch (R3-PORT; the classic Settings page had it in Production). Its status card is drawn by reel.view.js.
+const REEL = [sw('engineReels.enabled')];
+
 const CREATOR = [
   f('brand.name', 'text'),
   f('brand.positioning', 'textarea'),
@@ -190,7 +193,7 @@ const COMMENTS = [
 
 /** section -> tab -> fields. A tab with no fields (Theme) is drawn by its view. Tab ids that v1 had (creator, memory, theme, publishing, comment-dm) are kept. */
 export const FIELDS = Object.freeze({
-  voice: freezeAll({ voice: VOICE, captions: CAPTIONS, video: VIDEO, sound: SOUND, recordings: RECORDINGS }),
+  voice: freezeAll({ voice: VOICE, captions: CAPTIONS, video: VIDEO, sound: SOUND, recordings: RECORDINGS, reel: REEL }),
   brand: freezeAll({ creator: CREATOR, look: LOOK, presenter: PRESENTER, memory: MEMORY, theme: [] }),
   rules: freezeAll({ publishing: PUBLISHING, platforms: PLATFORMS, auto: AUTO, automation: AUTOMATION, 'comment-dm': COMMENTS }),
 });

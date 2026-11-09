@@ -16,7 +16,7 @@ const routed = /key:\s*'settings'[\s\S]{0,400}kind:\s*'v2'/.test(read('public/v2
 const styled = read('public/v2/css/v2.css').includes('features/settings-rules.css');
 const skip = shellSkip ?? (!routed ? 'needs the settings row of core/routes.js to be kind: v2 (P7-S2 report)' : !styled ? 'needs the settings-rules.css import in v2.css (P7-S2 report)' : undefined);
 
-const SECTIONS = { brand: ['creator', 'look', 'presenter', 'memory', 'theme'], voice: ['voice', 'captions', 'video', 'sound', 'recordings'], rules: ['publishing', 'platforms', 'auto', 'automation', 'comment-dm'] };
+const SECTIONS = { brand: ['creator', 'look', 'presenter', 'memory', 'theme'], voice: ['voice', 'captions', 'video', 'sound', 'recordings', 'reel'], rules: ['publishing', 'platforms', 'auto', 'automation', 'comment-dm'] };
 const MAX_PHONE_HEIGHT = 2500;
 const MIN_TARGET = 44;
 
@@ -38,7 +38,7 @@ test('browser 1440: the frame (header, six-link menu, tabs) and exactly one prim
   assert.equal(await s.evalJs('document.querySelector("#view h1").textContent'), 'Voice and video');
   assert.equal(await s.evalJs('document.querySelectorAll(".pps-nav-link").length'), 6);
   assert.equal(await s.evalJs('document.querySelector(".pps-nav-link[aria-current=page]").textContent'), 'Voice and video');
-  assert.equal(await s.evalJs('document.querySelectorAll("#view [role=tab]").length'), 5);
+  assert.equal(await s.evalJs('document.querySelectorAll("#view [role=tab]").length'), 6);
   assert.equal(await s.evalJs('document.querySelectorAll("#view .savebar").length'), 0, 'no change yet: no save bar');
   assert.equal(await s.evalJs(countPrimary), 0, 'nothing is primary before a change');
   // PC layout: the menu sits beside the form, not above it
@@ -196,6 +196,16 @@ test('browser 1440: the theme changes at once and is kept', { skip }, async (t) 
   assert.equal(await s.evalJs('document.documentElement.getAttribute("data-theme")'), 'dark');
   await s.evalJs('document.querySelector("[name=pps-theme][value=auto]").click()');
   assert.equal(await s.evalJs('document.documentElement.getAttribute("data-theme")'), null);
+});
+
+test('browser 1440: the Reel engine tab asks the real status route: a fresh app has the switch off, and says so without a path of this PC', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/voice?tab=reel');
+  await s.wait('document.querySelector("#pps-reel-status .pp-set-chip") !== null');
+  assert.equal(await s.evalJs('document.getElementById("pps-engineReels-enabled").getAttribute("aria-checked")'), 'false');
+  assert.equal(await s.evalJs('document.querySelector("#pps-reel-status .pp-set-chip").textContent.trim()'), 'Switch is off');
+  assert.doesNotMatch(await s.evalJs('document.querySelector("#view").innerText'), /[A-Za-z]:\\/);
 });
 
 test('browser 390: each tab of each section stays under 2,500 px, has no sideways scroll, and every control is at least 44 px', { skip }, async (t) => {

@@ -264,14 +264,14 @@ test('the tabs of each section: legacy tab names that F2 maps into a section ope
 
 // Nothing the v1 Settings page could change is lost: every field v1 draws for these tabs is in our tables, with the same kind and the same options.
 const setupSrc = fs.existsSync(path.join(ROOT, 'public', 'js', 'views', 'setup.js')) ? fs.readFileSync(path.join(ROOT, 'public', 'js', 'views', 'setup.js'), 'utf8') : null;
-test('coverage: every v1 field of the brand, presenter, production, screen, publishing, automation and comment tabs exists here (kind and options match)', { skip: !setupSrc }, () => {
+test('coverage: every v1 field of the brand, presenter, production, screen, reel engine, publishing, automation and comment tabs exists here (kind and options match)', { skip: !setupSrc }, () => {
   const body = setupSrc.slice(setupSrc.indexOf('const SECTIONS = {'), setupSrc.indexOf('\n};\n', setupSrc.indexOf('const SECTIONS = {')) + 3);
   const legacy = new Function(`const CARD_STYLES = [{ value: 'blue' }, { value: 'pink' }, { value: 'neo' }]; const AI_PROVIDER_FIELDS = []; ${body}; return SECTIONS;`)();
   const mine = new Map(Object.values(F.FIELDS).flatMap((tabs) => Object.values(tabs).flat()).map((d) => [d.path, d]));
   const KIND = { number: ['number'], checkbox: ['switch'], select: ['select', 'seg'], lines: ['lines', 'multi'], time: ['time'], color: ['color'], textarea: ['textarea'], text: ['text'] };
   const missing = [];
   const wrong = [];
-  for (const group of ['brand', 'presenter', 'production', 'screenTutorial', 'publishing', 'automation', 'community']) {
+  for (const group of ['brand', 'presenter', 'production', 'screenTutorial', 'reelEngine', 'publishing', 'automation', 'community']) {
     for (const [p, , type = 'text', , options] of legacy[group]) {
       if (group === 'community' && !p.startsWith('community.')) continue; // analytics and backup belong to System (S1)
       const d = mine.get(p);

@@ -55,6 +55,7 @@
 [data-kind="v2"] .pps-check { display: flex; align-items: center; gap: var(--pp-space-3); min-height: var(--pp-target); }
 [data-kind="v2"] .pps-check input { inline-size: 1.25rem; block-size: 1.25rem; }
 [data-kind="v2"] .pps-status-line { margin: 0; font-weight: 700; }
+[data-kind="v2"] .pps-nowrap { font-family: var(--pp-font-mono); white-space: nowrap; }
 [data-kind="v2"] .pps-list { margin: 0; padding-inline-start: var(--pp-space-5); }
 [data-kind="v2"] .pps-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--pp-space-1) var(--pp-space-4); margin: 0; }
 [data-kind="v2"] .pps-facts dt { font-weight: 700; }
