@@ -21,7 +21,7 @@ import path from 'node:path';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { resolveEngineConfig } from '../reels/engine-config.js';
-import { missingEngineTools } from '../reels/engine-setup.js';
+import { engineDiscover, missingEngineTools } from '../reels/engine-setup.js';
 import { FILING_EVENT, PREVIEW_PARTS, insideText, prepare, stableReelId } from '../jobs/engine-reels.js';
 import { estimateEngineReel } from '../jobs/engine-reels-estimate.js';
 import { addEvent, cancelJob, enqueue } from '../jobs/queue.js';
@@ -86,19 +86,19 @@ export function registerEngineReels(router, ctx, opts = {}) {
   const config = () => resolveEngineConfig({ settings: getSettings().engineReels, tools: opts._tools, env: opts._env });
   // For the Settings page: plain ids of what is not set up on this PC. A name in local-tools.json that is not valid makes the check itself
   // impossible: null ("could not check"), so the status still answers.
-  const missingTools = () => {
+  const missingTools = async () => {
     try {
-      return missingEngineTools(config());
+      return missingEngineTools(config(), undefined, opts._discover === undefined ? await engineDiscover() : opts._discover);
     } catch {
       return null;
     }
   };
 
-  router.get(`${API_BASE}/status`, (req, res) => {
+  router.get(`${API_BASE}/status`, async (req, res) => {
     laptopOnly(req);
     const block = getSettings().engineReels ?? {};
     const jobs = db.all("SELECT * FROM jobs WHERE type = 'engine.reels' ORDER BY created_at DESC, id DESC LIMIT 5").map(jobSummary);
-    ok(res, { enabled: Boolean(block.enabled), settings: Object.fromEntries(NUMBERS.map((k) => [k, block[k] ?? null])), rootReady: Boolean(root()) && isDirectory(root()), missingTools: missingTools(), jobs });
+    ok(res, { enabled: Boolean(block.enabled), settings: Object.fromEntries(NUMBERS.map((k) => [k, block[k] ?? null])), rootReady: Boolean(root()) && isDirectory(root()), missingTools: await missingTools(), jobs });
   });
 
   router.get(`${API_BASE}/projects`, (req, res) => {

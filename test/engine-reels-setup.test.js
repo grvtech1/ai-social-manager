@@ -3,7 +3,7 @@
 // node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test test/engine-reels-setup.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ENGINE_NEEDS, missingEngineTools } from '../src/reels/engine-setup.js';
+import { ENGINE_NEEDS, engineDiscover, missingEngineTools } from '../src/reels/engine-setup.js';
 
 const named = Object.freeze({ chromeExe: 'D:\\t\\chrome.exe', puppeteerDir: 'D:\\t\\pup', py: 'D:\\t\\python.exe', rhubarb: 'D:\\t\\rhubarb.exe', museDir: 'D:\\t\\rig', museRig: 'D:\\t\\muse-rig.js' });
 const everything = () => true;
@@ -49,4 +49,28 @@ test('the list of needs is frozen and every id has its config fields', () => {
 test('a test that throws counts as "not there" (a drive that is gone must not break the status)', () => {
   const boom = () => { throw new Error('EACCES'); };
   assert.deepEqual(missingEngineTools(named, boom), ['chrome', 'puppeteer', 'python', 'rhubarb', 'rig']);
+});
+
+test('Chrome and puppeteer that are not named are asked of the engine search: not found means missing, found means fine, no search means not guessed', () => {
+  const bare = { chromeExe: '', puppeteerDir: '', py: 'D:\t\python.exe', rhubarb: 'D:\t\rhubarb.exe', museDir: 'D:\t\rig', museRig: 'D:\t\muse-rig.js' };
+  assert.deepEqual(missingEngineTools(bare, everything, { chrome: () => null, puppeteer: () => ({ modules: 'x' }) }), ['chrome']);
+  assert.deepEqual(missingEngineTools(bare, everything, { chrome: () => null, puppeteer: () => null }), ['chrome', 'puppeteer']);
+  assert.deepEqual(missingEngineTools(bare, everything, { chrome: () => ({ exe: 'x' }), puppeteer: () => ({ modules: 'x' }) }), []);
+  assert.deepEqual(missingEngineTools(bare, everything, null), []);
+  assert.deepEqual(missingEngineTools(bare, everything, { chrome: () => { throw new Error('boom'); }, puppeteer: () => ({ modules: 'x' }) }), ['chrome'], 'a search that throws is "not found", never an error of the status');
+});
+
+test('a named program wins over the search: the search is not asked', () => {
+  let asked = 0;
+  const spy = { chrome: () => { asked += 1; return null; }, puppeteer: () => { asked += 1; return null; } };
+  assert.deepEqual(missingEngineTools(named, everything, spy), []);
+  assert.equal(asked, 0);
+});
+
+test('the engine search loads once, and a load that fails gives null (the app never stops over it)', async () => {
+  let loads = 0;
+  const a = await engineDiscover(() => { loads += 1; return Promise.reject(new Error('settings file broken')); });
+  assert.equal(a, null);
+  assert.equal(await engineDiscover(() => { loads += 1; return Promise.resolve({}); }), null, 'the first answer is kept');
+  assert.equal(loads, 1);
 });
