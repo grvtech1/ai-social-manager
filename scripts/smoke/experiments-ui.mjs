@@ -47,7 +47,7 @@ async function published(db, settings, { mode, tts, skip }) {
   db.run("INSERT INTO renders (id, content_id, version_id, status, dir, video_path, video_sha256, duration_s, tts_provider, created_at, finished_at) VALUES (?, ?, ?, 'succeeded', ?, ?, ?, 60, 'upload', ?, ?)", renderId, item.id, v.id, dir, video, await sha256File(video), nowIso(), nowIso());
   db.run('INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId('qc'), item.id, v.id, renderId, 'warn', JSON.stringify([{ id: 'claims.sourced', status: 'pass', label: 'x', group: 'g', detail: '' }, { id: 'disclosure.ai', status: 'manual', label: 'x', group: 'g', detail: '' }]), nowIso());
   db.run("UPDATE content_items SET state = 'review_required' WHERE id = ?", item.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, presenter: { ...(pkg.presenter ?? {}), mode } }), v.id);
   db.run('UPDATE renders SET tts_provider = ? WHERE id = ?', tts, renderId);
   const approval = db.get('SELECT id FROM approvals WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', item.id);

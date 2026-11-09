@@ -91,7 +91,7 @@ test('partial selections keep one default for every other unit in script order a
   const f=await fixture();
   try{
     await fakeRenderAndQc(f.db,f.item.id,f.version.id,{qcResult:'pass',checks:[]});
-    await approve(f.db,f.item.id,{versionId:f.version.id,acknowledged:latestQc(f.db,f.version.id).checks.filter(c=>c.status==='manual').map(c=>c.id)});
+    await approve(f.db,f.item.id,{ reviewer: 'owner',versionId:f.version.id,acknowledged:latestQc(f.db,f.version.id).checks.filter(c=>c.status==='manual').map(c=>c.id)});
     const chosen=f.candidateSet.units[1].candidates[1];
     const result=await selectVoiceCandidates({db:f.db,contentId:f.item.id,versionId:f.version.id,selections:[{unitId:f.run.units[1].id,candidateId:chosen.id}]});
     const version=currentVersion(f.db,f.item.id);

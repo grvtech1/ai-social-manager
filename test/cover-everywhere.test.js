@@ -84,7 +84,7 @@ async function approvedWithCover({ choose = true } = {}) {
   });
   fs.writeFileSync(path.join(dir, 'covers.json'), JSON.stringify({ line: 'AI *fix*', take: 'take.mp4', candidates }));
   if (choose) chooseCover(db, renderId, { run: RUN, id: '1A' });
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   return { db, settings, item, renderId };
 }
 

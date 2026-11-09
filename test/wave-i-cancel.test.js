@@ -19,7 +19,7 @@ test('stoppedBeforeUpload returns true and marks post cancelled when content is 
   const item = createContentItem(db, { title: 'Cancel regression', series: 'ai-in-30', pillar: 'tutorial' });
   const v = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
 
   schedulePublishing(db, settings, item.id, {
     platforms: ['youtube'],
@@ -56,7 +56,7 @@ test('stoppedBeforeUpload returns false when content is approved (not cancelled)
   const item = createContentItem(db, { title: 'Not cancelled', series: 'ai-in-30', pillar: 'tutorial' });
   const v = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
 
   schedulePublishing(db, settings, item.id, {
     platforms: ['youtube'],

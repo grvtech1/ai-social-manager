@@ -11,7 +11,7 @@ export function humanOnlyCheck(settings, pkg, render, recorded = ownRecordedVoic
   const broll = [pkg.disclosures.syntheticVideo ? 'AI clips' : null, pkg.disclosures.aiGeneratedVisuals ? 'AI images' : null].filter(Boolean);
   const base = { id: 'human.only', group: 'Human', label: 'Human-only: own recorded narration and no AI presenter (labelled AI B-roll allowed)' };
   return ai.length
-    ? { ...base, status: 'fail', detail: `This video uses ${ai.join('; ')}.`, fix: 'Replace the narration/presenter with your real recording and render again. Review → Human-only controls this current preference.' }
+    ? { ...base, status: 'fail', detail: `This video uses ${ai.join('; ')}.`, fix: 'Record the narration yourself (or use your camera clip) and make the video again. Or, if this video may use your AI voice or avatar, switch Human-only off in Settings → Publishing rules: only you can, on the laptop.' }
     : { ...base, status: 'pass', detail: broll.length ? `Your recorded voice; ${broll.join(' and ')} as labelled B-roll.` : 'Recorded narration; no AI presenter. Natural delivery still needs playback review.', fix: null };
 }
 

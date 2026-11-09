@@ -30,7 +30,7 @@ async function seedApprovedItem(db, settings) {
   const pkg = packageFromIdea(getIdea('agents-explained'), settings);
   const v = addVersion(db, item.id, pkg, { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   return { item, version: v };
 }
 

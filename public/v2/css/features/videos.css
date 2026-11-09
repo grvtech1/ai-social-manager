@@ -96,6 +96,13 @@
 [data-kind="v2"] .checklist label:first-child { border-top: 0; }
 [data-kind="v2"] .checklist label:has(input:checked) span { color: var(--pp-text-muted); text-decoration: line-through; text-decoration-color: var(--pp-border-strong); }
 [data-kind="v2"] .checklist input { flex: none; margin: 0; }
+/* QC single tick: his "I watched this version" box is a decision, not a chore done: ticked, it is not struck through. */
+[data-kind="v2"] .checklist.vd-accept label { font-weight: 700; }
+[data-kind="v2"] .checklist.vd-accept label:has(input:checked) span { color: var(--pp-text); text-decoration: none; }
+[data-kind="v2"] .checklist.vd-accept .vd-hint { font-weight: 400; }
+[data-kind="v2"] .checklist.vd-accept label:has(input:checked) .vd-hint { color: var(--pp-text-muted); }
+/* A flagged screenshot shown as evidence next to its finding (privacy.media): small, framed, never wider than its column. */
+[data-kind="v2"] .vd-shot { display: block; inline-size: 7.5rem; max-inline-size: 100%; block-size: auto; margin-block-end: var(--pp-space-1-5); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-tag); }
 
 /* ===== Script and Details tabs ===== */
 [data-kind="v2"] .script-lines { display: grid; gap: var(--pp-space-2-5); margin: 0 0 var(--pp-space-3); padding: 0; list-style: none; counter-reset: ln; }

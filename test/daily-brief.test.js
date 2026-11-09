@@ -23,7 +23,7 @@ async function publishedVideo(db, settings, { title, ageH, numbers = null }) {
   const pkg = packageFromIdea(getIdea('agents-explained'), settings);
   const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   db.run('UPDATE content_items SET title = ? WHERE id = ?', title, item.id);
   const approval = db.get('SELECT id FROM approvals WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', item.id);
   const post = newId('post');

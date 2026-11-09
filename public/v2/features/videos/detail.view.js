@@ -1,7 +1,7 @@
 // R4-V2 P4-B2: the video page: head (title, stage tracker, Edit video), the 9:16 player with the warning ticks, the status box (one
 // sentence, one button) and four tabs (pp-tabs): Checks, Script, Takes (the v1 AI Edit panel, mounted through the legacy modules) and
 // Details. detailHtml() and the panel builders return escaped markup from a model (videos.api.js buildDetailModel); mountDetail() adds
-// the player, the tabs and the events. The approve gate is paintGate(): ticks and reasons move the button and its visible reason.
+// the player, the tabs and the events. The approve gate is paintGate(): the ticks move the button and its visible reason.
 import { html, mount } from '../../core/dom.js';
 import { announce } from '../../core/a11y.js';
 import { STRINGS } from '../../strings/en.js';
@@ -9,12 +9,12 @@ import { icon, attr, safeLang, fmt, plural, button } from '../../ui/button.js';
 import { poster } from '../../ui/poster.js';
 import { stageTracker } from '../../ui/stage-tracker.js';
 import { statusBox } from '../../ui/status-box.js';
-import { field } from '../../ui/field.js';
 import { error as errorBox, announceError } from '../../ui/state.js';
 import { createTabs } from '../../ui/pp-tabs.js';
 import { createPlayer } from '../../ui/pp-player.js';
-import { approveGate, reasonOk } from './videos.api.js';
+import { approveGate } from './videos.api.js';
 import { actionsHtml } from './actions.view.js'; // the actions next to Edit video (Regenerate, Reject, More): actions.view.js
+import { acceptHtml, acceptedHtml } from './qc-accept.view.js';
 
 const T = STRINGS.videos;
 const lines = (text) => html`<ul class="cg-list">${text}</ul>`;
@@ -45,12 +45,11 @@ const manualText = (total, left) => (left ? plural(left, T.checks.manualLeft) : 
 const chip = (c) => html`<button class="tcbtn" type="button" data-seek="${c.t}" aria-label="${fmt(T.checks.seekFrom, { time: c.label })}">${c.label}</button>`;
 const warnItem = (w) => html`<li><span class="warn-at">${w.chips.map(chip)}</span><span><strong>${w.label}</strong> ${w.detail}</span></li>`;
 const manualItem = (x) => html`<label><input type="checkbox" data-manual="${x.id}"${attr('checked', x.checked ? true : null)}><span>${x.label}${x.detail ? html` <span class="vd-hint">${x.detail}</span>` : ''}</span></label>`;
-const mustFixItem = (x) => html`<li><strong>${x.label}</strong> ${x.fix ?? x.detail}<br>${T.checks.mustFix}</li>`;
-const reasonField = (x, i) => field({ id: `reason-${i}`, label: `${x.label}: ${T.checks.reasonLabel}`, value: x.reason, max: 300, attrs: { 'data-reason': x.id } });
 
 const passedGroup = (c) => html`<details class="checkgroup"><summary><span class="cg-good">${icon('check')}</span>${plural(c.passed.length, T.checks.passed)}${icon('chev-r', 'chev')}</summary>${lines(c.passed.map((x) => html`<li>${x.label}</li>`))}</details>`;
 const warnsGroup = (c, approved) => (c.warns.length ? html`<details class="checkgroup" open><summary><span class="cg-warn">${icon('alert')}</span>${plural(c.warns.length, T.checks.warns)}${icon('chev-r', 'chev')}</summary><ul class="warnlist">${c.warns.map(warnItem)}</ul><p class="cg-body">${approved ? T.checks.warnsDone : T.checks.warnsNote}</p></details>` : '');
-const failsGroup = (c) => (c.fails.length ? html`<section class="checkgroup"><p class="cg-h"><span class="cg-bad">${icon('x')}</span>${plural(c.fails.length, T.checks.fails)}</p>${lines(c.mustFix.map(mustFixItem))}${c.overridable.map(reasonField)}</section>` : '');
+// The failing checks and his one tick (qc-accept.view.js): hard ones say how to fix; the taste ones share one box.
+const failsGroup = (m) => acceptHtml(m.accept, { chip });
 const manualGroup = (c) => (c.manual.length ? html`<fieldset class="checkgroup"><legend class="u-sr-only">${T.checks.manual}</legend><p class="cg-h"><span class="cg-you">${icon('hand')}</span><span id="manual-h">${manualText(c.manual.length, c.manual.filter((x) => !x.checked).length)}</span></p><div class="checklist">${c.manual.map(manualItem)}</div></fieldset>` : '');
 
 /** The Checks tab: before approval the warnings (with a seek chip for every moment named), failures and the checks to tick; after it a short summary. */
@@ -59,9 +58,9 @@ export function checksPanelHtml(m) {
   if (!c) return html`<p class="vd-note">${T.checks.none}</p>`;
   if (m.stage !== 'review') {
     const head = m.approved ? html`<p class="cg-h"><span class="cg-good">${icon('check')}</span>${fmt(T.checks.approved, { n: m.versionNo ?? 1 })}</p>` : '';
-    return html`${head}${passedGroup(c)}${warnsGroup(c, m.approved)}`;
+    return html`${head}${acceptedHtml(m.accept)}${passedGroup(c)}${warnsGroup(c, m.approved)}`;
   }
-  return html`${passedGroup(c)}${warnsGroup(c, false)}${failsGroup(c)}${manualGroup(c)}`;
+  return html`${passedGroup(c)}${warnsGroup(c, false)}${failsGroup(m)}${manualGroup(c)}`;
 }
 
 const scriptPanelHtml = (m) => (m.script.lines.length
@@ -96,7 +95,8 @@ function watchOnScreen(el, cb) {
 }
 
 /**
- * root = the element holding detailHtml(m). deps = { tab, detail, refresh, onTick(id, on), onReason(id, text) }.
+ * root = the element holding detailHtml(m). deps = { tab, detail, refresh, onTick(id, on), onAccept(on), onScreen(key, on) } (onAccept: his one
+ * "I watched this version" tick; onScreen: his box for one flagged screen).
  * deps.observe(el, cb) -> stop() is for tests. Returns { tabs, player, update(model, detail), destroy }. The Takes tab loads the v1 AI Edit panel the first time it is shown, through the legacy module.
  * The page draws every video into the SAME root, so destroy() must take the root's listeners off: a paint that stayed listening would
  * answer the next video's ticks. update() puts a newer model of the same video (its state or jobs changed) into the status box, the
@@ -144,7 +144,9 @@ export function mountDetail(root, m, deps) {
     if (!btn || model.stage !== 'review' || !model.checks || locked) return;
     const boxes = [...root.querySelectorAll('[data-manual]')];
     const left = boxes.filter((b) => !b.checked).length;
-    const gate = approveGate({ manual: boxes.length, ticked: boxes.length - left, mustFix: model.checks.mustFix.length, needReason: [...root.querySelectorAll('[data-reason]')].filter((f) => !reasonOk(f.value)).length });
+    const accept = root.querySelector('[data-accept]');
+    const screensDone = model.accept?.privacy?.done && !model.accept.screenRow ? 1 : 0; // every flagged screen confirmed: not a fix any more
+    const gate = approveGate({ manual: boxes.length, ticked: boxes.length - left, mustFix: model.checks.mustFix.length - screensDone, needTick: accept && !accept.checked ? 1 : 0 });
     let why = root.querySelector('#vd-primary-why');
     if (!gate.enabled && !why) {
       why = btn.ownerDocument.createElement('span');
@@ -162,15 +164,13 @@ export function mountDetail(root, m, deps) {
   }
 
   const onChange = (ev) => {
+    const accept = ev.target.closest?.('[data-accept]');
+    if (accept) { deps.onAccept(accept.checked); return; } // the page draws the new model (status line, gate) through update()
+    const screen = ev.target.closest?.('[data-privacy]');
+    if (screen) { deps.onScreen(screen.dataset.privacy, screen.checked); return; } // his own look at one flagged screen, the same way
     const box = ev.target.closest?.('[data-manual]');
     if (!box) return;
     deps.onTick(box.dataset.manual, box.checked);
-    paintGate();
-  };
-  const onInput = (ev) => {
-    const input = ev.target.closest?.('[data-reason]');
-    if (!input) return;
-    deps.onReason(input.dataset.reason, input.value);
     paintGate();
   };
   const onClick = (ev) => {
@@ -180,7 +180,6 @@ export function mountDetail(root, m, deps) {
     root.querySelector('.pp-player__range')?.focus();
   };
   root.addEventListener('change', onChange);
-  root.addEventListener('input', onInput);
   root.addEventListener('click', onClick);
 
   // The button he just pressed (Approve, Publish, Try again) is replaced by the redraw, and focus would fall to the page. When focus was in
@@ -253,9 +252,16 @@ export function mountDetail(root, m, deps) {
     mount(root.querySelector('[data-slot="tracker"]'), stageTracker({ stage: next.stage }));
     for (const id of Object.keys(PANELS)) {
       const panel = root.querySelector('.pp-tabs__panel[data-tab="' + id + '"]');
-      if (panel && String(PANELS[id](next)) !== drawn[id]) paintPanel(id, panel);
+      if (panel && String(PANELS[id](next)) !== drawn[id]) repaintKeepingFocus(id, panel);
     }
     paintGate();
+  }
+  // A redrawn panel puts focus back on the control he was on (the "I watched this version" box has an id), not on the page.
+  function repaintKeepingFocus(id, panel) {
+    const was = root.ownerDocument.activeElement;
+    const focusId = was && panel.contains(was) ? was.id : '';
+    paintPanel(id, panel);
+    if (focusId) panel.querySelector(`#${focusId}`)?.focus();
   }
   watchPrimary();
   return Object.freeze({
@@ -265,7 +271,6 @@ export function mountDetail(root, m, deps) {
       stopWatching();
       player?.destroy();
       root.removeEventListener('change', onChange);
-      root.removeEventListener('input', onInput);
       root.removeEventListener('click', onClick);
     },
   });

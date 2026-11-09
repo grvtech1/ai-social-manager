@@ -24,7 +24,7 @@ async function video(db, settings, { mode, tts, pillar = 'news', skip, views = 3
   const pkg = packageFromIdea(getIdea('agents-explained'), settings);
   const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
   const { renderId } = await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, presenter: { ...(pkg.presenter ?? {}), mode } }), v.id);
   db.run('UPDATE renders SET tts_provider = ?, duration_s = 60 WHERE id = ?', tts, renderId);
   db.run('UPDATE content_items SET pillar = ? WHERE id = ?', pillar, item.id);

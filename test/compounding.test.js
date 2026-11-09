@@ -23,7 +23,7 @@ async function publishedPost(db, settings, ideaId, { views, pct, shares, platfor
   const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
   const v = addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'], minutesSpent: 20 });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'], minutesSpent: 20 });
   const post = recordManualPost(db, item.id, { platform, url: `https://www.youtube.com/shorts/${ideaId.replace(/[^a-z]/g, '').slice(0, 8)}abc` });
   db.run('UPDATE posts SET published_at = ? WHERE id = ?', new Date(Date.now() - 4 * 86_400_000).toISOString(), post.id);
   for (const [metric, value] of [['views', views], ['averageViewPercentage', pct], ['shares', shares]]) {
@@ -170,7 +170,7 @@ test('revisits: a changed source suggests an update once; Hinglish needs AI and 
   pkg.sources[0].evidenceId = evId;
   const v = addVersion(db, item.id, pkg, { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   recordManualPost(db, item.id, { platform: 'youtube', url: 'https://youtu.be/abcdefghijk' });
   assert.deepEqual(findRevisits(db, settings).suggested, [`Update: ${idea.title}`]);
   assert.deepEqual(findRevisits(db, settings).suggested, [], 'never suggested twice');

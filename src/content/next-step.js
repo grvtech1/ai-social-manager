@@ -1,5 +1,5 @@
 // One concrete action, based on current inputs, jobs and target-platform results.
-import { OVERRIDABLE } from '../qc/override.js';
+import { isTasteCheck } from '../qc/override.js';
 const STATE_LABELS = Object.freeze({ idea: 'idea', researched: 'idea researched', scripted: 'script ready', rendered: 'rendered', review_required: 'ready for your review', approved: 'approved', scheduled: 'scheduled', uploading: 'uploading', published: 'published', rejected: 'rejected', failed: 'failed', cancelled: 'cancelled', expired: 'expired' });
 export const stateLabel = state => STATE_LABELS[state] ?? String(state ?? '').replace(/_/g, ' ');
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
@@ -51,13 +51,13 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
     if (fails.length) {
       // Fails split into two groups: those that must be fixed (safety / platform / file-integrity rules)
       // and those that are taste-based and can be published anyway with a named reason.
-      const mustFix = fails.filter(f => !OVERRIDABLE.has(f.id));
+      const mustFix = fails.filter(f => !isTasteCheck(f));
       if (mustFix.length) {
         const f = mustFix[0];
         return { who: 'you', text: `Fix this first: ${f.label}. ${f.detail} ${f.fix ?? ''}`.trim(), action: 'fix' };
       }
-      // Every fail is overridable — he can fix them or approve with "Publish anyway" and a reason.
-      return { who: 'you', text: `${plural(fails.length, 'check')} failed. Fix them, or choose "I like it — publish anyway" in Quality checks with a reason.`, action: 'approve' };
+      // Every fail is taste (src/qc/check-classes.js): he can fix them, or watch the video and accept them with one tick.
+      return { who: 'you', text: `${plural(fails.length, 'check')} did not pass. Fix them, or watch the video and tick "I watched this version and it is fine as it is" in Quality checks.`, action: 'approve' };
     }
     if (qc.result === 'fail') return { who: 'you', text: 'Quality report failed. Open QC to see the findings and re-run.', action: 'qc' };
     const open = qc.checks.filter(c => c.status === 'warn' || c.status === 'manual').length;

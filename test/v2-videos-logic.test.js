@@ -264,14 +264,14 @@ test('chaptersFrom: one step per scene at its start time, named by its role; a r
   assert.deepEqual(api.chaptersFrom(detailFixture({ render: { id: 'r1', duration_s: 42 } })), []);
 });
 
-test('approveGate: "Tick 6 checks" -> "Tick 1 more check" -> enabled; a failure or a missing reason comes first', () => {
-  const gate = (o) => api.approveGate({ manual: 6, ticked: 0, mustFix: 0, needReason: 0, ...o });
+test('approveGate: "Tick 6 checks" -> "Tick 1 more check" -> enabled; a failure or the missing "I watched this version" tick comes first', () => {
+  const gate = (o) => api.approveGate({ manual: 6, ticked: 0, mustFix: 0, needTick: 0, ...o });
   assert.deepEqual({ ...gate({}) }, { enabled: false, reason: 'Tick 6 checks to approve', left: 6 });
   assert.equal(gate({ ticked: 2 }).reason, 'Tick 4 more checks to approve');
   assert.equal(gate({ ticked: 5 }).reason, 'Tick 1 more check to approve');
   assert.deepEqual({ ...gate({ ticked: 6 }) }, { enabled: true, reason: '', left: 0 });
-  assert.equal(gate({ ticked: 6, needReason: 1 }).reason, 'Write a reason for 1 check to approve');
-  assert.equal(gate({ ticked: 6, needReason: 2, mustFix: 1 }).reason, 'Fix 1 check to approve', 'a check that must be fixed comes before a missing reason');
+  assert.equal(gate({ ticked: 6, needTick: 1 }).reason, 'Tick "I watched this version" to approve');
+  assert.equal(gate({ ticked: 6, needTick: 1, mustFix: 1 }).reason, 'Fix 1 check to approve', 'a check that must be fixed comes before the tick');
   assert.equal(gate({ manual: 0, ticked: 0 }).enabled, true, 'nothing to tick: nothing to wait for');
   assert.equal(gate({ ticked: 9 }).left, 0, 'never negative');
 });
@@ -288,14 +288,18 @@ test('canApprove: only a video in review whose checks ran on its latest render, 
   assert.equal(api.canApprove(bad), true, 'a failure he may override with a reason');
 });
 
-test('approvePayload: the version, every warning and manual check acknowledged, and a reason for each overridden failure', () => {
+test('approvePayload: the version, every warning and manual check acknowledged, and his one tick as accept (no typed reasons)', () => {
   const d = detailFixture();
   d.qc.checks.push({ id: 'f2', label: 'Hook', group: 'g', status: 'fail', detail: 'y' });
   d.qcOverridable = ['f2'];
-  const body = api.approvePayload(d, { f2: '  Tested well last week  ' });
+  d.qcAccept = { renderId: 'r1', versionId: 'v1', acceptable: [{ id: 'f2', finding: 'abcd' }], hard: [], accepted: null, stale: null };
+  const body = api.approvePayload(d, 'r1|f2:abcd');
   assert.equal(body.versionId, 'v1');
   assert.deepEqual([...body.acknowledged].sort(), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'w1', 'w2']);
-  assert.deepEqual(body.overrides, [{ id: 'f2', reason: 'Tested well last week' }]);
+  assert.deepEqual(body.accept, { renderId: 'r1', checks: [{ id: 'f2', finding: 'abcd' }] });
+  assert.equal(body.overrides, undefined);
+  assert.equal(api.approvePayload(d, '').accept, undefined, 'no tick, no accept');
+  assert.equal(api.approvePayload(d, 'r0|f2:abcd').accept, undefined, 'a tick for an older render is not sent');
 });
 
 // Real-data preview of wave 4: "1 warnings accepted". One check, one warning, one to check yourself are singular; two or more are plural; none is "0 ... " in plural.
@@ -535,17 +539,20 @@ test('checks panel after approval says so, and keeps the passed checks and the a
   assert.equal(S(detailView.checksPanelHtml(api.buildDetailModel(detailFixture({ qc: null }), reviewVideo(), { now: NOW, tz: TZ }))).includes('Nothing to check yet'), true);
 });
 
-test('checks panel: a failure that must be fixed says so; one he may override asks for a reason in a labelled field', () => {
+test('checks panel: a failure that must be fixed says how and why there is no tick; the one he may accept has no reason field and waits for the fix', () => {
   const d = detailFixture();
   d.qc.checks.push({ id: 'rights.x', label: 'Rights', group: 'g', status: 'fail', detail: 'x', fix: 'Replace the clip' }, { id: 'hook.y', label: 'Hook strength', group: 'g', status: 'fail', detail: 'y' });
   d.qcOverridable = ['hook.y'];
-  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ, reasons: { 'hook.y': 'Tested well' } });
+  d.qcAccept = { renderId: 'r1', versionId: 'v1', acceptable: [{ id: 'hook.y', finding: 'f0' }], hard: [{ id: 'rights.x', why: 'Rights: every clip needs recorded usage rights.' }], accepted: null, stale: null };
+  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ });
   const panel = S(detailView.checksPanelHtml(m));
-  assert.match(panel, /2 checks failed/);
-  assert.match(panel, /Replace the clip/);
-  assert.match(panel, /Must be fixed first\./);
-  assert.match(panel, /<textarea|<input class="input"[^>]*data-reason="hook\.y"/, 'the field carries the check id');
-  assert.match(panel, /value="Tested well"|>Tested well</, 'a reason he typed stays');
+  assert.match(panel, /1 check must be fixed first/);
+  assert.match(panel, /How to fix: Replace the clip/);
+  assert.match(panel, /No tick for this one\. Rights: every clip needs recorded usage rights\./);
+  assert.match(panel, /1 check did not pass/);
+  assert.doesNotMatch(panel, /data-reason|<textarea/, 'no reason box');
+  assert.doesNotMatch(panel, /data-accept/, 'no tick while a hard check is there');
+  assert.match(panel, /Fix the checks above first\. Then one tick can accept these\./);
   assert.equal(m.gate.reason, 'Fix 1 check to approve', 'the must-fix failure comes first');
 });
 

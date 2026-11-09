@@ -35,8 +35,8 @@ test('approval is bound to the exact version and video; edits revoke it', async 
   const item = createContentItem(db, { title: 'Token basics', series: 'ai-in-30', pillar: 'tutorial' });
   const v1 = addVersion(db, item.id, packageFromIdea(getIdea('token-basics'), settings), { createdBy: 'template' });
   const { video } = await fakeRenderAndQc(db, item.id, v1.id);
-  await assert.rejects(approve(db, item.id, { versionId: v1.id, acknowledged: [] }), /acknowledged/);
-  const a = await approve(db, item.id, { versionId: v1.id, acknowledged: ['disclosure.ai'] });
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: v1.id, acknowledged: [] }), /acknowledged/);
+  const a = await approve(db, item.id, { reviewer: 'owner', versionId: v1.id, acknowledged: ['disclosure.ai'] });
   assert.equal(a.content_hash, v1.content_hash);
   assert.equal(getItem(db, item.id).state, 'approved');
   db.run("INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, scheduled_at, created_at, updated_at) VALUES ('p1', ?, 'youtube', ?, ?, 'scheduled', 'publish', ?, ?, ?)", item.id, v1.id, a.id, new Date().toISOString(), new Date().toISOString(), new Date().toISOString());
@@ -62,7 +62,7 @@ test('approval is refused when QC has failures or a newer version exists', async
   const item = createContentItem(db, { title: 'x', series: 'ai-in-30', pillar: 'tutorial' });
   const v1 = addVersion(db, item.id, packageFromIdea(getIdea('rag-explained'), settings), { createdBy: 'template' });
   await fakeRenderAndQc(db, item.id, v1.id, { qcResult: 'fail', checks: [{ id: 'claims.sourced', status: 'fail', label: 'x', group: 'g', detail: '' }] });
-  await assert.rejects(approve(db, item.id, { versionId: v1.id, acknowledged: [] }), /blocking failures/);
+  await assert.rejects(approve(db, item.id, { reviewer: 'owner', versionId: v1.id, acknowledged: [] }), /blocking failures/);
   reject(db, item.id, { reason: 'Needs a clearer example' });
   assert.equal(getItem(db, item.id).state, 'rejected');
   assert.throws(() => reject(db, item.id, { reason: '' }), /reason/);

@@ -23,7 +23,7 @@ async function videoFixture() {
   const item = createContentItem(db, { title: 'Retry fixture', series: 'ai-in-30', pillar: 'tutorial' });
   const version = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
   await fakeRenderAndQc(db, item.id, version.id);
-  await approve(db, item.id, { versionId: version.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: version.id, acknowledged: ['disclosure.ai'] });
   const [postId] = schedulePublishing(db, settings, item.id, { platforms: ['instagram'] });
   const job = claimNext(db, 'fixture-worker', 60000);
   assert.equal(job.type, 'publish.post');

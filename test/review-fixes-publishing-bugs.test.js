@@ -60,7 +60,7 @@ async function approvedItem(db, settings) {
   const item = createContentItem(db, { title: 'Test video', series: 'ai-in-30', pillar: 'tutorial' });
   const v = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'template' });
   const { renderId } = await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   return { item, v, renderId };
 }
 
@@ -341,7 +341,7 @@ test('Bug8: exportPackage refuses when the chosen cover was changed after approv
 
   // Approve with cover 1A chosen.
   chooseCover(db, renderId, { run: COVER_RUN, id: '1A' });
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   const appr = activeApproval(db, item.id);
   assert.ok(appr.cover_sha256, 'approval must carry cover 1A sha256');
 
@@ -373,7 +373,7 @@ test('Bug8: exportPackage includes coverSha256 in the manifest when the cover ma
 
   // Approve with cover 1A — and keep it chosen (no change afterwards).
   chooseCover(db, renderId, { run: COVER_RUN, id: '1A' });
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   const appr = activeApproval(db, item.id);
 
   const exportDir = path.join(paths.tmp, `bug8-export-match-${Date.now()}`);
@@ -398,7 +398,7 @@ test('Bug8: exportPackage succeeds when no cover was chosen at approval (both nu
     const it = createContentItem(db, { title: 'Export no cover', series: 'ai-in-30', pillar: 'tutorial' });
     const ver = addVersion(db, it.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'template' });
     const { renderId: rid } = await fakeRenderAndQc(db, it.id, ver.id);
-    await approve(db, it.id, { versionId: ver.id, acknowledged: ['disclosure.ai'] });
+    await approve(db, it.id, { reviewer: 'owner', versionId: ver.id, acknowledged: ['disclosure.ai'] });
     return { item: it, renderId: rid };
   })();
 

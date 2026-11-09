@@ -28,7 +28,7 @@ async function fixture(change = () => {}) {
   change(pkg, db);
   const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
   await fakeRenderAndQc(db, item.id, v.id);
-  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
   return { db, settings, item, v, pkg };
 }
 
@@ -175,7 +175,7 @@ test('a private auto-upload consumes the daily automation limit even without a p
   const next = createContentItem(db, { title: 'Second auto post', series: 'ai-in-30', pillar: 'tutorial' });
   const version = addVersion(db, next.id, pkg, { createdBy: 'test' });
   await fakeRenderAndQc(db, next.id, version.id);
-  await approve(db, next.id, { versionId: version.id, acknowledged: ['disclosure.ai'] });
+  await approve(db, next.id, { reviewer: 'owner', versionId: version.id, acknowledged: ['disclosure.ai'] });
   const [second] = schedulePublishing(db, settings, next.id, { platforms: ['youtube'], mode: 'auto' });
   await assert.rejects(publishPost({ db, settings, secrets, postId: second }), /Auto-publish limit reached/);
   assert.equal(calls.length, 1, 'the second job must pause before contacting YouTube');
@@ -198,7 +198,7 @@ test('approval refuses an old version if a newer review arrives during asynchron
   const { db, item, pkg } = await fixture();
   const first = addVersion(db, item.id, pkg, { createdBy: 'test' });
   await fakeRenderAndQc(db, item.id, first.id);
-  const pending = approve(db, item.id, { versionId: first.id, acknowledged: ['disclosure.ai'] });
+  const pending = approve(db, item.id, { reviewer: 'owner', versionId: first.id, acknowledged: ['disclosure.ai'] });
   const next = addVersion(db, item.id, { ...pkg, language: 'hinglish' }, { createdBy: 'test' });
   db.run("UPDATE content_items SET state = 'review_required' WHERE id = ?", item.id);
   await assert.rejects(pending, /changed while approval/);
