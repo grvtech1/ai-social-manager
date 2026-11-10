@@ -20,6 +20,7 @@ export function actionInput(d, video, { laptop = true } = {}) {
   return Object.freeze({
     state: d?.item?.state ?? video.state, stage, live: stage === 'live' || stage === 'learned',
     busy: video.jobs.length > 0 || video.state === 'uploading', // the app is at work on it (writing, editing, uploading)
+    postFailed: video.posts.some((p) => ['failed', 'missed', 'held_for_review'].includes(p.state)), // live on one platform, another did not take it
     hasScript: Boolean(d?.version), hasRender: Boolean(d?.render), approved: Boolean(d?.item?.approved_version_id),
     language: d?.item?.language ?? 'en', laptop: laptop !== false,
   });
@@ -47,7 +48,7 @@ export function videoActions(x) {
     upload: media, aiclips: media, image: media, compare: media,
     variant: !x.busy && x.hasScript && x.language !== 'hinglish',
     export: !x.busy && x.approved && x.hasRender,
-    manual: open && x.approved && x.hasRender,
+    manual: !x.busy && (!x.live || x.postFailed) && x.approved && x.hasRender, // live on YouTube but Instagram refused it: he posts it by hand and says so here
     regenerate: remake && !row.includes('regenerate'),
     feedback: !x.busy && x.hasScript,
     moreTools: true, // the old page, for the few tools not rebuilt here (covers, layout, shot sheet, hook check)

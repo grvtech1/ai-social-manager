@@ -41,7 +41,7 @@ const TABLE = [
   ['ready (approved)', shape('approved', { render: true, approved: true }), ['regenerate'], ['variant', 'export', 'manual', 'feedback', 'moreTools', 'cancel'], ['qc', 'render', 'script']],
   ['scheduled', shape('scheduled', { render: true, approved: true, posts: [{ platform: 'youtube', state: 'scheduled', scheduled_at: iso(NOW + 86_400_000) }] }), [], ['variant', 'export', 'manual', 'regenerate', 'feedback', 'moreTools', 'cancel'], ['qc', 'render', 'script']],
   ['published (live)', shape('published', { render: true, approved: true, posts: [published] }), [], ['variant', 'export', 'feedback', 'moreTools'], []],
-  ['live with a failed upload', shape('failed', { render: true, approved: true, posts: [published, { platform: 'instagram', state: 'failed', last_error: 'x' }] }), [], ['variant', 'export', 'feedback', 'moreTools'], []],
+  ['live with a failed upload', shape('failed', { render: true, approved: true, posts: [published, { platform: 'instagram', state: 'failed', last_error: 'x' }] }), [], ['variant', 'export', 'manual', 'feedback', 'moreTools'], []],
   ['failed render (fix)', shape('failed'), [], [...MEDIA, 'variant', 'regenerate', 'feedback', 'moreTools', 'cancel'], ['render', 'script']],
   ['uploading (publishing)', shape('uploading', { render: true, approved: true, posts: [{ platform: 'youtube', state: 'uploading' }] }), [], ['moreTools'], []],
   ['writing (the app is at work)', shape('scripted', { jobs: ['content.script'] }), [], ['moreTools', 'cancel'], []],
