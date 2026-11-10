@@ -248,6 +248,32 @@ describe('with a second shell', () => {
     assert.ok(isV1((await s.laptop('/', s.withUi(1))).text));
   });
 
+  // 10 Nov: the desktop shortcut (scripts/start.ps1) signs the browser in through /launch?k=KEY and now says which interface it wants,
+  // so the shortcut always opens the new one even when this browser's ui cookie is gone or was never set (the cookie of another browser does not count).
+  it('GET /launch?k=KEY&ui=2 signs in AND sets the ui cookie; ui=1 sets 1; a bad value or none sets only the sign-in; a wrong key sets nothing', async () => {
+    const key = s.cookie.slice('asm_session='.length);
+    const cookies = (res) => (res.headers['set-cookie'] ?? []).map((c) => c.split(';')[0]);
+    const two = await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=2` });
+    assert.equal(two.status, 302);
+    assert.equal(two.headers.location, '/');
+    assert.deepEqual(cookies(two), [s.cookie, 'ui=2']);
+    assert.ok(two.headers['set-cookie'].every((c) => c.includes('HttpOnly') && c.includes('SameSite=Strict')));
+    assert.equal(two.headers['cache-control'], 'no-store');
+    assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=1` })), [s.cookie, 'ui=1']);
+    for (const bad of ['', '3', '2x', '../x', '%00']) {
+      assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=${bad}` })), [s.cookie], `ui=${bad}`);
+    }
+    assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}` })), [s.cookie], 'no ui: the old behaviour');
+    const wrong = await s.call({ path: '/launch?k=not-the-key&ui=2' });
+    assert.equal(wrong.status, 403);
+    assert.equal(wrong.headers['set-cookie'], undefined);
+    const crossSite = await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=2`, headers: { 'Sec-Fetch-Site': 'cross-site' } });
+    assert.deepEqual(cookies(crossSite), [s.cookie], 'a link from another site signs in but never switches');
+    // and the next page really is the second shell with just those two cookies
+    const next = await s.call({ path: '/', headers: { Cookie: `${s.cookie}; ui=2` } });
+    assert.ok(isV2(next.text));
+  });
+
   it('a bad value is ignored: the shell is served, no cookie is set', async () => {
     for (const value of ['3', '2x', '', '0', '../x', '%32', '2;3', 'true', ' 2']) {
       const res = await s.laptop(`/?ui=${encodeURIComponent(value)}`);

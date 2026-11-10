@@ -270,9 +270,14 @@ async function main() {
         return res.end();
       }
       if (url.pathname === '/launch' && req.method === 'GET') {
-        guard(req, url.pathname);
+        const launchAccess = guard(req, url.pathname);
         if (!safeEqual(url.searchParams.get('k'), sessionKey)) return send(res, 403, page('Invalid launch link', 'Start the app with scripts\\start.ps1 to open the dashboard.'), { 'Content-Type': 'text/html; charset=utf-8' });
-        res.writeHead(302, { ...SECURITY_HEADERS, 'Set-Cookie': sessionCookie(sessionKey), Location: '/', 'Cache-Control': 'no-store' });
+        // The desktop shortcut says which interface it wants (&ui=1|2), so it opens the same one every time, with or without a ui cookie in
+        // this browser. Only after the key was checked, only 1 or 2 (2 only while there is a second shell), and never from a link on another site.
+        const cookies = [sessionCookie(sessionKey)];
+        const wanted = parseUi(url.searchParams.get('ui'));
+        if (switchAllowed(req) && (wanted === 1 || (wanted === 2 && indexV2Html))) cookies.push(uiCookie(wanted, { secure: Boolean(launchAccess?.viaPhone) }));
+        res.writeHead(302, { ...SECURITY_HEADERS, 'Set-Cookie': cookies, Location: '/', 'Cache-Control': 'no-store' });
         return res.end();
       }
       let access = null;

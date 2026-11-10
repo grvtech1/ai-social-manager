@@ -2,8 +2,10 @@
 .SYNOPSIS  Start the app in the background (dashboard + worker + scheduler) and open the dashboard.
 .PARAMETER NoBrowser  Do not open the browser (used by the logon task).
 .PARAMETER AppWindow  Open the dashboard in its own window (Edge app mode: no tabs or address bar), like a desktop app.
+.PARAMETER Ui  Which interface the opened browser gets: 2 = the new one (default), 1 = the classic pages. It is set with the sign-in link, so the
+               shortcut opens the same interface every time, even in a browser that has no choice stored yet.
 #>
-param([switch]$NoBrowser, [switch]$AppWindow)
+param([switch]$NoBrowser, [switch]$AppWindow, [ValidateSet(1, 2)][int]$Ui = 2)
 . "$PSScriptRoot\common.ps1"
 Set-Location $Root
 # The "AI PopUp" shortcut runs this script hidden (no console): a failure shows a message box instead of nothing.
@@ -40,7 +42,7 @@ if (Test-AppRunning) {
 }
 # The launch link signs this browser in (HttpOnly cookie); the key never leaves this PC.
 if (-not $NoBrowser) {
-  $launch = "$BaseUrl/launch?k=$(Get-SessionKey)"
+  $launch = "$BaseUrl/launch?k=$(Get-SessionKey)&ui=$Ui"
   $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
   if ($AppWindow -and $edge) { Start-Process -FilePath $edge -ArgumentList "--app=$launch" } else { Start-Process $launch }
 }
