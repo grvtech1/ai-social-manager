@@ -192,6 +192,8 @@ function cachedAnswer({ db, settings, schema, task, jobId, contentId }, leg, mod
 // A leg's own timeout is its whole budget, across its backup models too (25 Oct: three busy OpenRouter models at 150 s
 // each held the ideas job for 7+ minutes). A model is not started with less than this left.
 export const LEG_MIN_MODEL_MS = 15_000;
+/** The most time one call spends on the free fallback legs in turn (settings.ai.callDeadlineMs overrides). */
+export const DEFAULT_CALL_DEADLINE_MS = 300_000;
 
 /** What is left of a leg's time budget (its timeoutMs) at `at`, for a leg started at `startedAt`. */
 export function legTimeLeft(leg, startedAt, at) {
@@ -345,10 +347,18 @@ async function tryFreeFallbacks({ originalError, primaryPaused = false, first = 
   let pickMs = null;
   let transientErr = null; // groq-cf leg: the last leg error that is not a spent day (a busy or failing leg may answer in minutes)
   const spentTimes = []; // groq-cf leg: each tried leg's "day spent until" (null = it failed for another reason, or was skipped)
+  const loopStartedAt = (call.now ?? Date.now)();
+  const deadlineMs = settings.ai.callDeadlineMs ?? DEFAULT_CALL_DEADLINE_MS;
   for (const leg of fallbacks) {
     const clock = call.now ?? Date.now;
     const startedAt = clock();
-    const tried = await tryLeg(leg, call);
+    // One slow hour must not become 10+ minutes of legs timing out one after another: the whole fallback round has a limit.
+    const remaining = deadlineMs - (startedAt - loopStartedAt);
+    if (remaining < LEG_MIN_MODEL_MS) {
+      notes.push(`ai: the ${Math.round(deadlineMs / 1000)} s time limit for this call was reached before ${leg.name}`);
+      break;
+    }
+    const tried = await tryLeg(remaining < leg.timeoutMs ? { ...leg, timeoutMs: remaining } : leg, call);
     if (leg === pickLeg) {
       pickTry = tried;
       pickMs = clock() - startedAt;

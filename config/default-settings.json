@@ -292,6 +292,7 @@
       "outputPerMTok": 0
     },
     "cacheResponses": true,
+    "callDeadlineMs": 300000,
     "freeFallbacks": true,
     "fallbackModels": {
       "gemini": "gemini-3.8-flash",

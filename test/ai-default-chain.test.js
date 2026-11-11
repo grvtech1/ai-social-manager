@@ -49,6 +49,23 @@ test('private call: Groq and Cloudflare are never contacted', async (t) => {
   assert.ok(!hosts.has('api.groq.com') && !hosts.has('api.cloudflare.com'), 'a private call never reaches a public-only leg');
 });
 
+test('call time limit: legs that keep timing out stop at settings.ai.callDeadlineMs instead of trying every leg for 10+ minutes', async (t) => {
+  const db = freshDb();
+  let clockMs = 1_000_000;
+  const slowBusy = () => { clockMs += 40_000; return busy(); }; // every request "takes" 40 s
+  const fetch = routedFetch([['generativelanguage.googleapis.com', slowBusy], ['openrouter.ai', slowBusy], ['api.groq.com', ok('openai/gpt-oss-120b')]]);
+  t.mock.method(globalThis, 'fetch', fetch);
+  const base = settingsFor(db, { ai: { cacheResponses: false, fallbackChain: ORDER, callDeadlineMs: 60_000 } });
+  const settings = { ...base, ai: { ...base.ai, taskProviders: {} } };
+  await assert.rejects(
+    structuredCall({ db, secrets: fakeSecrets(KEYS_SET), settings, task: 'script', privacyClass: 'public', system: 'sys', user: 'usr', schema, schemaName: 'deadline.test.v1', now: () => clockMs }),
+    (err) => /time limit/i.test(err.message) && err.retryable !== false,
+  );
+  const hosts = fetch.requests.map((r) => r.host);
+  assert.ok(hosts.includes('generativelanguage.googleapis.com'), 'the first leg is tried');
+  assert.ok(!hosts.includes('api.groq.com'), 'the deadline stopped the call before Groq');
+});
+
 test('a leg whose key is missing is skipped without contacting it', async (t) => {
   const db = freshDb();
   const fetch = routedFetch([['generativelanguage.googleapis.com', busy], ['openrouter.ai', busy]]);

@@ -275,6 +275,8 @@ export const settingsSchema = z.object({
       outputPerMTok: z.number().min(0).max(1000),
     }),
     cacheResponses: z.boolean(),
+    // The most time one AI call may spend trying the free fallback legs in turn (each leg also keeps its own timeout).
+    callDeadlineMs: z.number().int().min(30_000).max(900_000),
     // When the primary provider has no credit / is rate-limited, try the free providers in order.
     freeFallbacks: z.boolean(),
     // Override the default model for each free fallback provider.
