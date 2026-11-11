@@ -278,7 +278,7 @@ export const AI_CHOOSER = Object.freeze({
   providerKeyMissing: 'API key not saved for this provider: add it in Settings → Secrets, then click "Refresh list".',
   localAiNote: 'Local AI is used for scripts, ideas, research and AI Edit storyboard planning only — those prompts stay on this PC. AI for image posts, AI Edit model choice, and AI compare each have their own settings and are not affected by this. Small quantized models work better on a laptop. Downloads need separate approval. Disable Ollama cloud features for an entirely offline setup.',
   openAiRatesNote: 'Enter your OpenAI rates in "Input/Output $ / million tokens" below (openai.com/api/pricing). Rates set to 0 prevent paid calls.',
-  fallbackBusy: (models) => `If busy or down, the app tries ${models.join(', ')} in order.`,
+  fallbackBusy: (models) => `If this model is retired or busy, the app uses ${models.join(', ')} (never a weaker Gemini), then the next free AI in your order.`,
   geminiKeySaved: 'Gemini API key not saved: add it in Settings → Secrets (aistudio.google.com — free).',
   apiNoteHeading: 'Note',
   apiNote: 'ChatGPT Plus/Pro, Google AI Pro and Claude Pro/Max subscriptions do not include API credit. API billing is separate (platform.openai.com, console.anthropic.com, Google AI Studio). The model list comes from your API key.',

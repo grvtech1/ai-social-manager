@@ -90,7 +90,7 @@ export async function mountAiChooser(slot, settings, onSaved) {
       <div class="ai-sub">
         <h4>Free fallback: Gemini model</h4>
         ${fallbacks ? html`<div class="grid g2"><label class="field"><span>Model</span><select id="ai-fb-model">${[...(fallbacks.models.some((m) => m.id === fbCurrent) ? [] : [{ id: fbCurrent }]), ...fallbacks.models].map((m) => html`<option value="${m.id}" ${m.id === fbCurrent ? 'selected' : ''}>${prettyModel(m.id)} (${m.id})</option>`)}</select>
-          <div class="help">${AI_CHOOSER.fallbackBusy(['gemini-3.7-flash', 'gemini-flash-latest', 'gemini-3.5-flash'])}</div></label>
+          <div class="help">${AI_CHOOSER.fallbackBusy(['gemini-3.8-flash'])}</div></label>
           <div><button class="btn" type="button" data-fb-save>Save fallback</button></div></div>`
         : html`<p class="small">${AI_CHOOSER.geminiKeySaved}</p>`}
       </div>
