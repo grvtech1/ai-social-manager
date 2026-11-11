@@ -134,7 +134,7 @@ const retired = (model) => json(404, [{ error: { code: 404, message: `This model
 
 const busy = () => json(503, [{ error: { code: 503, message: 'This model is currently experiencing high demand.', status: 'UNAVAILABLE' } }]);
 
-test('a retired Gemini model (404) → the call steps down to the next Gemini model', async (t) => {
+test('a retired Gemini model (404) → the call steps to Gemini 3.8 Flash, never to a weaker one', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, { ai: { ...OPENAI_PRIMARY.ai, fallbackModels: { gemini: 'gemini-2.5-flash', github: 'openai/gpt-4.1-mini' } } });
   const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
@@ -147,10 +147,10 @@ test('a retired Gemini model (404) → the call steps down to the next Gemini mo
   });
   const res = await structuredCall(callArgs(db, settings, secrets));
   assert.equal(res.provider, 'gemini');
-  assert.deepEqual(models, ['gemini-2.5-flash', 'gemini-3.7-flash']);
+  assert.deepEqual(models, ['gemini-2.5-flash', 'gemini-3.8-flash']);
 });
 
-test('Gemini 3.8 Flash busy (503) → 3.7 Flash answers', async (t) => {
+test('Gemini 3.8 Flash busy (503) → no weaker Gemini model is tried (owner: quality must not drop)', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, OPENAI_PRIMARY);
   const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
@@ -161,9 +161,8 @@ test('Gemini 3.8 Flash busy (503) → 3.7 Flash answers', async (t) => {
     models.push(model);
     return model === 'gemini-3.8-flash' ? busy() : goodResp();
   });
-  const res = await structuredCall(callArgs(db, settings, secrets));
-  assert.equal(res.provider, 'gemini');
-  assert.deepEqual(models, ['gemini-3.8-flash', 'gemini-3.7-flash']);
+  await assert.rejects(structuredCall(callArgs(db, settings, secrets)));
+  assert.deepEqual(models.filter((m) => m.startsWith('gemini')), ['gemini-3.8-flash']);
 });
 
 test("primary model missing or not allowed for the key (404) → Gemini answers", async (t) => {
@@ -388,7 +387,7 @@ test('Gemini as the main AI with billing on: no call until its rates are set, th
   assert.ok(res.usd > 0, 'the cost is counted against the budget');
 });
 
-test('the newest Gemini models all busy (12 Oct evening) → Gemini 3.5 Flash answers', async (t) => {
+test('Gemini 3.8 Flash busy → the Gemini leg spends its whole time on that one model (3.7 is routed to 3.8 by Google)', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, OPENAI_PRIMARY);
   const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
@@ -399,9 +398,10 @@ test('the newest Gemini models all busy (12 Oct evening) → Gemini 3.5 Flash an
     models.push(model);
     return model === 'gemini-3.5-flash' ? goodResp() : busy();
   });
-  const res = await structuredCall(callArgs(db, settings, secrets));
-  assert.equal(res.provider, 'gemini');
-  assert.deepEqual(models, ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-flash-latest', 'gemini-3.5-flash']);
+  await assert.rejects(structuredCall(callArgs(db, settings, secrets)));
+  const gemini = models.filter((m) => m.startsWith('gemini'));
+  assert.deepEqual(gemini, ['gemini-3.8-flash']);
+  assert.ok(!models.includes('gemini-3.7-flash') && !models.includes('gemini-flash-latest') && !models.includes('gemini-3.5-flash'));
 });
 
 // Fix 3: when every fallback fails, the original error object must NOT be mutated.
