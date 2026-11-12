@@ -21,3 +21,6 @@ session.key
 *.tar.gz
 __pycache__/
 *.pyc
+
+# node --test --test-rerun-failures state (npm run test:failed)
+.test-rerun-state.json
