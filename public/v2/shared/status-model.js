@@ -38,7 +38,7 @@ function payloadOf(job) {
 }
 
 const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, approvalId: p.approval_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null });
-const toJob = (j) => ({ id: j.id, type: j.type, status: j.status, contentId: payloadOf(j).contentId ?? null, runAfter: j.run_after ?? null, quota: String(j.idempotency_key ?? '').startsWith('quota:'), error: j.last_error ?? '' });
+const toJob = (j) => ({ id: j.id, type: j.type, status: j.status, contentId: payloadOf(j).contentId ?? null, runAfter: j.run_after ?? null, quota: String(j.idempotency_key ?? '').startsWith('quota:'), network: String(j.idempotency_key ?? '').startsWith('net:'), error: j.last_error ?? '' });
 
 /** The posts that count for this version of the video: current version only, and only the newest row of each platform. */
 function currentPosts(rows, versionId) {
@@ -149,6 +149,8 @@ export function overlay(video, { workerPaused = false, now = Date.now() } = {}) 
   if (video.jobs.some((j) => j.status === 'paused')) return { kind: 'wait', why: 'paused', until: null };
   const quota = video.jobs.find((j) => j.quota && j.status === 'queued' && Date.parse(j.runAfter ?? '') > now);
   if (quota) return { kind: 'wait', why: 'quota', until: quota.runAfter };
+  const net = video.jobs.find((j) => j.network && j.status === 'queued' && Date.parse(j.runAfter ?? '') > now); // no internet: the script waits a few minutes
+  if (net) return { kind: 'wait', why: 'network', until: net.runAfter };
   if (workerPaused && video.jobs.length) return { kind: 'wait', why: 'worker', until: null };
   if (all.length) return { kind: 'wait', why: 'retry', until: null };
   return null;

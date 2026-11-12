@@ -278,7 +278,7 @@ function stageStatus(stage, d, video, gate, { now, tz, am }) {
   return (table[stage === 'learned' ? 'live' : stage] ?? table.idea)();
 }
 
-const WAIT = Object.freeze({ paused: 'waitPaused', worker: 'waitPaused', quota: 'waitQuota', retry: 'waitRetry' });
+const WAIT = Object.freeze({ paused: 'waitPaused', worker: 'waitPaused', quota: 'waitQuota', network: 'waitNetwork', retry: 'waitRetry' });
 
 // The video page knows the approval of this very render (d.approvals): hand it to the shared rule (status-model.js failures), so the status
 // box and the list say the same: an upload made with an older approval is not a failure to fix, and a new publish re-binds it.

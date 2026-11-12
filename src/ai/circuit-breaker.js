@@ -55,6 +55,7 @@ export function resetAllCircuits() {
  */
 export function isProviderFault(err) {
   if (!err) return false;
+  if (err.details?.network === true) return false; // this PC is offline (DNS / no route): it says nothing about the provider
   if (err.code === 'ai_rate_limited') return true;
   return err.code === 'integration_error' && (Boolean(err.retryable) || Number(err.status) >= 500);
 }

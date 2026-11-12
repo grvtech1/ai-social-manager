@@ -5,6 +5,11 @@ import { AppError, IntegrationError, MissingRequirementError } from '../core/err
 import { extractJsonObject } from './json-repair.js';
 import { legDailyQuota } from './leg-quota.js'; // groq-cf leg
 
+// Node's fetch dies with a TypeError("fetch failed") whose `cause.code` names the system error: no DNS, no route, connection refused.
+// That is THIS PC being offline (just woke up, wifi not back), not a provider fault. A timeout (AbortError) stays a provider fault.
+const LOCAL_NETWORK_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENETDOWN', 'UND_ERR_CONNECT_TIMEOUT', 'ETIMEDOUT']);
+export const isLocalNetworkFailure = (err) => err?.name !== 'AbortError' && LOCAL_NETWORK_CODES.has(err?.cause?.code ?? err?.code);
+
 /** True when the whole answer is one JSON object as sent (no fence, prose or trailing comma to repair). */
 function isCleanJsonObject(text) {
   try {
@@ -201,7 +206,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
     if (redirect === 'error' && /redirect/i.test(`${err?.message ?? ''} ${err?.cause?.message ?? ''}`)) {
       throw new IntegrationError(`The AI provider (${new URL(baseUrl).host}) answered with a redirect, so the request was stopped: the key is never sent to another address`, { retryable: false, hint: 'Nothing was sent anywhere else. Check that the provider address has not changed.' });
     }
-    throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true });
+    throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true, ...(isLocalNetworkFailure(err) ? { details: { network: true } } : {}) });
   }
   // Timer remains active — it will fire and abort any stalled body read below.
   try {
@@ -217,7 +222,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
         try {
           res = await fetch(fetchUrl, { method: 'POST', ...(redirect ? { redirect } : {}), signal: controller.signal, headers: fetchHeaders, body: fetchBody });
         } catch (err) {
-          throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true });
+          throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true, ...(isLocalNetworkFailure(err) ? { details: { network: true } } : {}) });
         }
         if (res.status === 429) {
           // Still throttled after the inline retry: throw normally (job queue handles backoff).

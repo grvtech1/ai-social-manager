@@ -1269,3 +1269,14 @@ test('the route module imports and exports render()', async () => {
   const route = await load('videos.route');
   assert.equal(typeof route.render, 'function');
 });
+
+test('statusModel: a script waiting for the internet shows the "No internet" sentence, not "about 1 minute"', () => {
+  const later = new Date(Date.now() + 120_000).toISOString(); // the overlay compares with the real clock
+  const d = detailFixture({ item: { id: 'c9', title: 'T', state: 'researched', current_version_id: null, language: 'hinglish', target_platforms_json: '[]' } });
+  const video = core.toVideo(d.item, { posts: [], jobs: [{ id: 'j1', type: 'content.script', status: 'queued', run_after: later, idempotency_key: 'net:c9:1', payload_json: '{"contentId":"c9"}' }] });
+  const m = api.statusModel(d, video, { now: NOW, tz: TZ });
+  assert.equal(m.overlay, 'wait');
+  assert.match(m.sub, /No internet/);
+  const plain = api.statusModel(d, core.toVideo(d.item, { posts: [], jobs: [] }), { now: NOW, tz: TZ });
+  assert.ok(!/No internet/.test(plain.sub ?? ''), 'without the waiting job the sentence is the usual one');
+});

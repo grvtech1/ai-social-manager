@@ -117,6 +117,10 @@ test('wait overlay: a paused job, a quota wait, a paused worker; nothing when th
   const later = new Date(Date.now() + 3_600_000).toISOString();
   const quota = one('scripted', { jobs: [job('content.script', 'queued', { idempotency_key: 'quota:abc', run_after: later })] });
   assert.deepEqual(M.overlay(quota), { kind: 'wait', why: 'quota', until: later });
+  const net = one('researched', { jobs: [job('content.script', 'queued', { idempotency_key: 'net:abc:2', run_after: later })] });
+  assert.deepEqual(M.overlay(net), { kind: 'wait', why: 'network', until: later }, 'no internet: the script waits and says so, not "writing, about 1 minute"');
+  const netDue = one('researched', { jobs: [job('content.script', 'queued', { idempotency_key: 'net:abc:2', run_after: new Date(Date.now() - 1000).toISOString() })] });
+  assert.equal(M.overlay(netDue), null, 'when the retry is due it is just writing again');
   const running = one('scripted', { jobs: [job('takes.join', 'queued')] });
   assert.equal(M.overlay(running), null);
   assert.deepEqual(M.overlay(running, { workerPaused: true }), { kind: 'wait', why: 'worker', until: null });
@@ -351,4 +355,11 @@ test('failures: the counts do not move when a stale failure is dropped (the vide
   const real = one('approved', { posts: [post('youtube', 'failed', { approval_id: 'new' })], extra: { approvalId: 'new', id: 'v_real' } });
   assert.equal(M.needsYou([stale, real]).length, 2);
   assert.equal(M.counts([stale, real]).ready, 2);
+});
+
+test('status box: a script waiting for the internet says so (no "writing, about 1 minute")', () => {
+  const later = new Date(Date.now() + 120_000).toISOString();
+  const video = one('researched', { jobs: [job('content.script', 'queued', { idempotency_key: 'net:abc:1', run_after: later })] });
+  const over = M.overlay(video);
+  assert.equal(over.why, 'network');
 });

@@ -171,7 +171,7 @@ export const STRINGS = deepFreeze({
       changed: 'This version changed after you accepted the checks.', changedApproved: 'The checks changed after you approved this version.',
       acceptedN: { one: '{n} accepted by you', other: '{n} accepted by you' },
       privacySub: 'Look at each flagged screen in Checks, then confirm nothing private is shown.', screenChecked: 'screen checked by you',
-      waitPaused: 'Waiting: background work is paused.', waitQuota: 'Waiting: the daily limit must reset first.', waitRetry: 'The app tries again by itself.',
+      waitPaused: 'Waiting: background work is paused.', waitQuota: 'Waiting: the daily limit must reset first.', waitNetwork: 'No internet right now. The script is written when it is back.', waitRetry: 'The app tries again by itself.',
     },
     actions: {
       approve: 'Approve', publish: 'Publish or schedule…', record: 'Record', retry: 'Try again', retryRender: 'Make it again', makeFb: 'Make the 90 second Facebook version',

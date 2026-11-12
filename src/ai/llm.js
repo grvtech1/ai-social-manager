@@ -349,6 +349,7 @@ async function tryFreeFallbacks({ originalError, primaryPaused = false, first = 
   const spentTimes = []; // groq-cf leg: each tried leg's "day spent until" (null = it failed for another reason, or was skipped)
   const loopStartedAt = (call.now ?? Date.now)();
   const deadlineMs = settings.ai.callDeadlineMs ?? DEFAULT_CALL_DEADLINE_MS;
+  const triedErrs = []; // each tried leg's last request error (a skipped leg adds none)
   for (const leg of fallbacks) {
     const clock = call.now ?? Date.now;
     const startedAt = clock();
@@ -370,6 +371,7 @@ async function tryFreeFallbacks({ originalError, primaryPaused = false, first = 
     failures.push(...tried.failures);
     notes.push(...tried.notes);
     lastErr = tried.lastErr ?? lastErr;
+    if (tried.lastErr) triedErrs.push(tried.lastErr);
     spentTimes.push(tried.quotaUntil ?? null);
     // A leg that was not spent (busy, failing, skipped by its circuit, refused with only notes, or spent on some models only) may answer in minutes.
     if (!tried.quotaUntil) {
@@ -380,7 +382,19 @@ async function tryFreeFallbacks({ originalError, primaryPaused = false, first = 
   // The wall (the job waits for the reset) only when EVERY tried leg is spent: the earliest reset is when one can answer again.
   const spentUntil = spentTimes.length && spentTimes.every(Boolean) ? spentTimes.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)) : null;
   if (first) notePick(call, { first, pickLeg, pickTry, answer: null, ms: pickMs });
-  return throwAllFailed({ originalError, primaryPaused, lastErr, spentUntil, transientErr, failures: [...notes, ...failures], appMadeNotes: notes.length > 0, picked: Boolean(first) });
+  // Every request that was sent died on DNS / no route (and the main AI did too): this PC is offline, not "every AI is down".
+  // The error is marked so the script job waits for the connection instead of burning its attempts.
+  const networkDown = triedErrs.length > 0 && triedErrs.every((e) => e?.details?.network === true) && (!originalError || originalError.details?.network === true);
+  try {
+    return throwAllFailed({ originalError, primaryPaused, lastErr, spentUntil, transientErr, failures: [...notes, ...failures], appMadeNotes: notes.length > 0, picked: Boolean(first) });
+  } catch (err) {
+    // The flag on the thrown error must say what happened overall, not what the last leg's request did: set it when the whole round
+    // was offline, remove it when another leg got a real answer (a 503, a 429) so the job does not wait for a connection that is up.
+    if (!(err instanceof AppError) || (err.details?.network === true) === networkDown) throw err;
+    const details = { ...(err.details ?? {}) };
+    if (networkDown) details.network = true; else delete details.network;
+    throw new AppError(err.code, err.message, { status: err.status, hint: err.hint, retryable: err.retryable, details: Object.keys(details).length ? details : null });
+  }
 }
 
 /**

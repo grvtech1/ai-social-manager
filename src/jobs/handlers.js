@@ -122,6 +122,30 @@ export function deferForQuota(db, contentId, { retryAfter, quotaWaits, instructi
 }
 
 /**
+ * This PC has no internet (every AI request died on DNS / no route; the AI layer marks that as details.network): wait about 3
+ * minutes and write the script again, up to 20 waits (about an hour), instead of failing after 2 quick attempts. The item says
+ * so, in simple English, instead of "writing, about 1 minute". Nothing is approved or published here.
+ */
+export const NETWORK_WAIT_MS = 3 * 60_000;
+export const MAX_NETWORK_WAITS = 20;
+export function deferForNetwork(db, contentId, { networkWaits = 0, instructions = null, chain = true, now = Date.now } = {}) {
+  if (networkWaits >= MAX_NETWORK_WAITS) {
+    throw new AppError('ai_network_down', 'There was no internet for about an hour, so the script could not be written. Check the connection, then press Write script again.', { retryable: false });
+  }
+  const retryAt = new Date(now() + NETWORK_WAIT_MS).toISOString();
+  db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `No internet right now: the script is written when it is back (next try ${toISTHHMM(retryAt)} IST)`, contentId);
+  enqueue(db, {
+    type: 'content.script',
+    payload: { contentId, instructions, chain, networkWaits: networkWaits + 1 },
+    runAfter: retryAt,
+    idempotencyKey: `net:${contentId}:${networkWaits + 1}`,
+    allowRepeat: true,
+    maxAttempts: 1, // one attempt per wait; the handler waits again while the internet is still down
+  });
+  return { networkDeferred: true, retryAt };
+}
+
+/**
  * Re-enqueue a job after a retryable error (503, timeout, transient AI failure) with a 10-minute
  * delay. At most 3 retries — after that, throws with a Hinglish message so the job fails.
  * Idempotency: each attempt uses `${idempotencyBase}:retry:${retryCount + 1}`.
@@ -325,11 +349,16 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'research.revisit': () => findRevisits(db, getSettings()),
     'research.recap': ({ force = false } = {}) => createMonthlyRecap(db, getSettings(), { force }),
 
-    'content.script': async ({ contentId, instructions = null, chain = true, quotaWaits = 0 }, ctx) => {
+    'content.script': async ({ contentId, instructions = null, chain = true, quotaWaits = 0, networkWaits = 0 }, ctx) => {
       let r;
       try {
         r = await scriptContent({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log, instructions });
       } catch (err) {
+        // No internet on this PC (DNS / no route on every AI request): wait a few minutes and try again, do not fail.
+        if (err.details?.network === true) {
+          ctx.log(`no internet: waiting 3 minutes, then the script is written again (wait ${networkWaits + 1} of ${MAX_NETWORK_WAITS})`, null, 'warn');
+          return deferForNetwork(db, contentId, { networkWaits, instructions, chain });
+        }
         // Daily free-tier quota spent: schedule a retry after the quota resets instead of failing.
         // Never approve or publish here — only reschedule and update the item's state reason.
         if (err.code === 'ai_quota' && err.details?.retryAfter) {
