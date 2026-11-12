@@ -417,9 +417,12 @@ test('many problems are collected (at most 20 listed) and the message shows the 
 
 // ---- real data (read only; skipped when the reel is not on this PC) ----
 
-test('the real Bijli spec: refused as it stands (mouth.schedule), accepted once that one path is inside the reel', { skip: fs.existsSync(path.join(REAL_REEL, 'reel.spec.json')) ? false : 'the Bijli reel is not on this PC' }, () => {
+test('the real Bijli spec: a mouth.schedule outside the reel is refused, one inside the reel is accepted', { skip: fs.existsSync(path.join(REAL_REEL, 'reel.spec.json')) ? false : 'the Bijli reel is not on this PC' }, () => {
   const raw = JSON.parse(fs.readFileSync(path.join(REAL_REEL, 'reel.spec.json'), 'utf8'));
-  assert.throws(() => validateEngineSpec(raw, { projectDir: REAL_REEL }), (err) => {
+  // The spec on disk was first written with "../_kit3d/runner/out/mouth.json" (refused) and was fixed on 12 Nov 2026 (the file now sits in the reel
+  // folder). This test must not depend on which of the two states the file is in: it builds the old state itself, then checks the real file.
+  const outside = { ...raw, mouth: { ...raw.mouth, schedule: '../_kit3d/runner/out/mouth.json' } };
+  assert.throws(() => validateEngineSpec(outside, { projectDir: REAL_REEL }), (err) => {
     refusal('engine_spec_path_outside', 'mouth.schedule')(err);
     assert.deepEqual(fieldsOf(err), ['mouth.schedule'], 'nothing else in the real spec is wrong: scratch is dropped, not refused');
     return true;
