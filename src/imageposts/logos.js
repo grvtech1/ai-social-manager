@@ -14,6 +14,7 @@ export const LOGOS = Object.freeze({
   google: { name: 'Google', owner: 'Google LLC', file: 'google.svg', accent: '#4285F4', commons: 'File:Google 2015 logo.svg' },
   gemini: { name: 'Gemini', owner: 'Google LLC', file: 'gemini.svg', accent: '#5B9BFF', commons: 'File:Google Gemini logo 2025.svg' },
   openai: { name: 'OpenAI', owner: 'OpenAI', file: 'openai.svg', accent: '#10A37F', commons: 'File:OpenAI logo 2025 (wordmark).svg' },
+  claude: { name: 'Claude', owner: 'Anthropic PBC', file: 'claude.svg', accent: '#D97757', commons: 'File:Claude AI logo.svg' },
   anthropic: { name: 'Anthropic', owner: 'Anthropic PBC', file: 'anthropic.svg', accent: '#D97757', commons: 'File:Anthropic logo.svg' },
   meta: { name: 'Meta', owner: 'Meta Platforms, Inc.', file: 'meta.svg', accent: '#0866FF', commons: 'File:Meta Platforms Inc. logo.svg' },
   microsoft: { name: 'Microsoft', owner: 'Microsoft Corporation', file: 'microsoft.svg', accent: '#00A4EF', commons: 'File:Microsoft logo (2012).svg' },
@@ -40,7 +41,8 @@ const NAMES = Object.freeze({
   gemini: /\bgemini\b/gi,
   nvidia: /\bnvidia\b/gi,
   openai: /\bopenai\b|\bchatgpt\b|\bgpt-\d/gi,
-  anthropic: /\banthropic\b|\bclaude\b/gi,
+  claude: /\bclaude\b|\bfable\b|\bmythos\b/gi,
+  anthropic: /\banthropic\b/gi,
   meta: /\bmeta (?:ai|platforms|connect)\b|\bllama\b|\bzuckerberg\b/gi,
   microsoft: /\bmicrosoft\b|\bcopilot\b|\bazure\b/gi,
   amazon: /\bamazon\b|\baws\b|\balexa\b/gi,
@@ -61,6 +63,8 @@ export function brandFor({ title = '', texts = [] } = {}) {
   // Gemini news always mentions Google: when Gemini is named at all and Google is the top, the product logo is the better one
   const [top, second] = ranked;
   if (score.gemini && (top[0] === 'google' || top[0] === 'gemini')) return 'gemini';
+  // the same for Claude news and Anthropic: the product logo is the better one
+  if (score.claude && (top[0] === 'anthropic' || top[0] === 'claude')) return 'claude';
   if (second && top[1] === second[1]) return null;
   return top[0];
 }

@@ -61,7 +61,9 @@ test('the brand is found by plain word matching: the title counts triple, Gemini
   assert.equal(brandFor({ title: 'Google launches Gemini 4 Hydrogen', texts: ['Google says Google Search will use it', 'Google DeepMind blog'] }), 'gemini');
   assert.equal(brandFor({ title: 'Google opens a new data center', texts: ['Google said'] }), 'google');
   assert.equal(brandFor({ title: 'ChatGPT adds a feature', texts: [] }), 'openai');
-  assert.equal(brandFor({ title: 'Claude gets longer memory', texts: ['Anthropic announced'] }), 'anthropic');
+  assert.equal(brandFor({ title: 'Claude gets longer memory', texts: ['Anthropic announced'] }), 'claude');
+  assert.equal(brandFor({ title: 'Anthropic launches Claude Fable 5.2', texts: ['Anthropic said'] }), 'claude', 'Anthropic and Claude together: the product logo');
+  assert.equal(brandFor({ title: 'Anthropic raises new funding', texts: ['Anthropic said'] }), 'anthropic');
   assert.equal(brandFor({ title: 'OpenAI and Microsoft sign a deal', texts: [] }), null, 'two companies tied: no logo');
   assert.equal(brandFor({ title: 'A new open model beats the rest', texts: ['nothing named'] }), null);
   assert.equal(brandFor({}), null);
