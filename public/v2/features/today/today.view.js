@@ -60,6 +60,8 @@ function recordCard(rec) {
 /** Ready and coming up: every approved video waiting for his publish tap (newest first) and every scheduled one (soonest first). */
 function queueCard(queue) {
   if (!queue || (!queue.ready.count && !queue.upcoming.count)) return '';
+  // One ready video and nothing scheduled: the lead card above already shows exactly that video, so this card would only repeat it
+  if (queue.ready.count === 1 && !queue.upcoming.count) return '';
   const href = (id) => `#/videos/${encodeURIComponent(id)}`;
   const readyRows = queue.ready.items.map((v) => html`<li>${listRow({
     thumbHtml: poster({ video: { short: shortTitle(v.title) }, size: 'sm' }), title: v.title,
