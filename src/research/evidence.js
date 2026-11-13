@@ -125,14 +125,31 @@ export async function addEvidenceFromUrl(db, input) {
   return getEvidence(db, ev.id);
 }
 
-/** Fetch full article text for evidence behind a selected topic, then extract (AI if configured). */
-export async function deepenEvidence({ db, secrets, settings, evidenceIds, log, jobId }) {
+/**
+ * How many sources one script draft may ask the AI to summarise. A topic can hold 20+ sources and a free Gemini key allows
+ * about 20 requests a day per model: on 13 Nov 2026 one draft spent 23 of them on summaries and the script itself (1 request)
+ * waited a day for the quota. The most valuable sources get the AI summary; the rest keep the plain one.
+ */
+export const AI_EXTRACT_PER_DRAFT = 4;
+const TIER_RANK = { primary: 0, reputable: 1, community: 2 };
+const bySourceValue = (a, b) => (TIER_RANK[a.trust_tier] ?? 3) - (TIER_RANK[b.trust_tier] ?? 3) || String(b.published_at ?? '').localeCompare(String(a.published_at ?? ''));
+
+/**
+ * Fetch full article text for evidence behind a selected topic, then extract. The AI summarises at most `aiBudget` sources that
+ * have none yet (primary sources first, then the newest); a source that already has an AI summary keeps it; one AI failure stops
+ * further AI calls in this run. deps = { fetch, extract } lets a test stand in for the network and the AI.
+ */
+export async function deepenEvidence({ db, secrets, settings, evidenceIds, log, jobId, aiBudget = AI_EXTRACT_PER_DRAFT, deps = {} }) {
+  const { fetch: fetchOne = fetchPage, extract = aiExtract } = deps;
   const results = [];
   const ops = getOps(db);
-  for (const ev of evidenceByIds(db, evidenceIds)) {
+  let budget = aiBudget;
+  let aiAvailable = aiConfigured(settings) && !ops.paused.paidGeneration;
+  let leftPlain = 0;
+  for (const ev of [...evidenceByIds(db, evidenceIds)].sort(bySourceValue)) {
     let page = null;
     try {
-      page = await fetchPage(ev.url);
+      page = await fetchOne(ev.url);
     } catch (err) {
       log?.(`could not fetch ${ev.url}: ${err.message}`, null, 'warn');
     }
@@ -142,17 +159,27 @@ export async function deepenEvidence({ db, secrets, settings, evidenceIds, log, 
       db.run('UPDATE evidence SET check_note = ? WHERE id = ?', 'Publisher blocks automated reading — open the link to verify.', ev.id);
     }
     const fresh = getEvidence(db, ev.id);
+    // already summarised by an AI: keep it (no request, and a plain summary never replaces a better one)
+    if (String(fresh.extraction_method ?? '').startsWith('ai:')) {
+      results.push({ id: ev.id, method: fresh.extraction_method, fetched: Boolean(page?.ok), kept: true });
+      continue;
+    }
     let extraction = heuristicExtract(fresh);
-    if (aiConfigured(settings) && !ops.paused.paidGeneration) {
+    if (aiAvailable && budget > 0) {
+      budget -= 1;
       try {
-        extraction = await aiExtract({ db, secrets, settings, item: fresh, jobId });
+        extraction = await extract({ db, secrets, settings, item: fresh, jobId });
       } catch (err) {
-        log?.(`AI extraction skipped for ${ev.publisher}: ${err.message}`, null, 'warn');
+        log?.(`AI extraction skipped for ${ev.publisher}: ${err.message}; the other sources keep the plain summary`, null, 'warn');
+        aiAvailable = false;
       }
+    } else if (aiAvailable) {
+      leftPlain += 1;
     }
     applyExtraction(db, ev.id, extraction);
     results.push({ id: ev.id, method: extraction.extraction_method, fetched: Boolean(page?.ok) });
   }
+  if (leftPlain) log?.(`AI summary for the ${aiBudget} most valuable sources only; ${leftPlain} more keep the plain summary (the free AI allows few requests a day)`);
   return results;
 }
 
