@@ -33,7 +33,7 @@ export function checkAddPhoto(db, id, use) {
   const slides = post.spec.slides;
   if (use === 'cover') {
     const template = post.template ?? 'classic';
-    if (!TEMPLATE_RULES[template]?.cover.includes('photo')) throw conflict(`The ${template} cover has no place for a photo`, 'Add it as a slide instead (or use the Breaking News look).');
+    if (!TEMPLATE_RULES[template]?.cover.includes('photo')) throw conflict(`The ${template} cover has no place for a photo`, 'Add it as a slide instead (or use the Newsroom or Breaking News look).');
   } else if (use === 'slide') {
     if (slides.length < 2) throw conflict('This post has no slides to put a photo between yet');
     if (slides.length >= MAX_SLIDES) throw conflict(`This post already has ${MAX_SLIDES} slides, the most it can have`, 'Remove a slide (Edit slide text) first, or put the photo on the cover.');

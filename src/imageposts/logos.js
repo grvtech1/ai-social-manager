@@ -41,13 +41,15 @@ const NAMES = Object.freeze({
   gemini: /\bgemini\b/gi,
   nvidia: /\bnvidia\b/gi,
   openai: /\bopenai\b|\bchatgpt\b|\bgpt-\d/gi,
-  claude: /\bclaude\b|\bfable\b|\bmythos\b/gi,
+  claude: /\bclaude\b|\b(?:fable|mythos) \d(?:\.\d+)?\b/gi, // "Fable 5.2" counts, the plain word "fable" does not
   anthropic: /\banthropic\b/gi,
   meta: /\bmeta (?:ai|platforms|connect)\b|\bllama\b|\bzuckerberg\b/gi,
   microsoft: /\bmicrosoft\b|\bcopilot\b|\bazure\b/gi,
   amazon: /\bamazon\b|\baws\b|\balexa\b/gi,
   google: /\bgoogle\b|\bdeepmind\b/gi,
 });
+
+const FAMILIES = Object.freeze([['gemini', 'google'], ['claude', 'anthropic']]);
 
 /** The logo id for a news post (title + the texts of its sources), or null when no company stands out. */
 export function brandFor({ title = '', texts = [] } = {}) {
@@ -58,14 +60,17 @@ export function brandFor({ title = '', texts = [] } = {}) {
     const total = inTitle * 3 + inTexts;
     if (total > 0) score[id] = total;
   }
-  const ranked = Object.entries(score).sort((a, b) => b[1] - a[1]);
-  if (!ranked.length) return null;
-  // Gemini news always mentions Google: when Gemini is named at all and Google is the top, the product logo is the better one
-  const [top, second] = ranked;
-  if (score.gemini && (top[0] === 'google' || top[0] === 'gemini')) return 'gemini';
-  // the same for Claude news and Anthropic: the product logo is the better one
-  if (score.claude && (top[0] === 'anthropic' || top[0] === 'claude')) return 'claude';
-  if (second && top[1] === second[1]) return null;
+  // Gemini news always mentions Google, Claude news Anthropic: when the product is named at all, the company's mentions count for the product
+  for (const [product, company] of FAMILIES) {
+    if (score[product]) {
+      score[product] += score[company] ?? 0;
+      delete score[company];
+    }
+  }
+  const [top, second] = Object.entries(score).sort((a, b) => b[1] - a[1]);
+  if (!top) return null;
+  // a logo says who the news is about: it needs a clear leader (1.5x the runner-up), otherwise no logo
+  if (second && top[1] < second[1] * 1.5) return null;
   return top[0];
 }
 

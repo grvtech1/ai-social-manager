@@ -19,7 +19,7 @@ const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : nu
 const stateBadge = (s) => html`<span class="badge ${STATE[s]?.[1] ?? ''}">${STATE[s]?.[0] ?? s}</span>`;
 const kindBadge = (k) => html`<span class="badge">${KINDS[k]?.label ?? k}</span>`;
 // The look a post is made in (src/imageposts/templates); classic posts carry no badge.
-const TEMPLATE_NAMES = Object.freeze({ breaking: 'Breaking News', chat: 'Chat Screenshot', quiz: 'Quiz', mistake: 'Mistake vs right', top3: 'Top 3 Countdown', classic: 'Classic' });
+const TEMPLATE_NAMES = Object.freeze({ newsroom: 'Newsroom', breaking: 'Breaking News', chat: 'Chat Screenshot', quiz: 'Quiz', mistake: 'Mistake vs right', top3: 'Top 3 Countdown', classic: 'Classic' });
 const templateBadge = (t) => (t && t !== 'classic' ? html`<span class="badge info">${TEMPLATE_NAMES[t] ?? t}</span>` : '');
 const templated = (p) => Boolean(p.template && p.template !== 'classic');
 
@@ -90,7 +90,7 @@ function dailyForm(daily, creator, options) {
       <form class="daily-form">
         ${field({ label: 'Drafts made every morning', name: 'perDay', type: 'select', value: String(daily.perDay), options: perDay, help: `Nothing is ever posted by itself. No new draft while ${daily.maxWaiting} already wait.` })}
         ${field({ label: 'Posts are written by', name: 'ai', type: 'select', value: daily.ai, options: ai, help: 'Daily drafts run only with a free AI.' })}
-        ${field({ label: 'Template for new posts and daily drafts', name: 'template', type: 'select', value: options.template ?? 'auto', options: templates, help: 'A template that does not suit a draft (Breaking News is only for news) falls back to Auto.' })}
+        ${field({ label: 'Template for new posts and daily drafts', name: 'template', type: 'select', value: options.template ?? 'auto', options: templates, help: 'A template that does not suit a draft (Newsroom and Breaking News are only for news) falls back to Auto.' })}
         ${field({ label: 'Show "AI ki madad se banaya" (and "AI photo") on the slides', name: 'aiNote', type: 'checkbox', value: daily.aiNote })} // hinglish-ok: the on-slide disclosure text (post content)
         ${creator?.set ? html`
           <div class="row creator-row"><img class="creator-thumb" src="${creator.photo}" alt="Your photo for posts">

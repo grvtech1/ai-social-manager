@@ -64,6 +64,12 @@ test('the brand is found by plain word matching: the title counts triple, Gemini
   assert.equal(brandFor({ title: 'Claude gets longer memory', texts: ['Anthropic announced'] }), 'claude');
   assert.equal(brandFor({ title: 'Anthropic launches Claude Fable 5.2', texts: ['Anthropic said'] }), 'claude', 'Anthropic and Claude together: the product logo');
   assert.equal(brandFor({ title: 'Anthropic raises new funding', texts: ['Anthropic said'] }), 'anthropic');
+  assert.equal(brandFor({ title: 'Fable 5.2 is out', texts: [] }), 'claude');
+  // a logo says who the news is about: two products or companies of similar weight get none, and plain words are not product names
+  assert.equal(brandFor({ title: 'Claude vs Gemini showdown', texts: [] }), null, 'Claude and Gemini tied');
+  assert.equal(brandFor({ title: 'Amazon invests in Anthropic', texts: ['Claude'] }), null, 'Amazon and Anthropic about equal');
+  assert.equal(brandFor({ title: 'Fable of the day', texts: ['a mythos of old'] }), null, 'the plain words fable and mythos');
+  assert.equal(brandFor({ title: 'NVIDIA beats Google on chips', texts: [] }), null, 'tied');
   assert.equal(brandFor({ title: 'OpenAI and Microsoft sign a deal', texts: [] }), null, 'two companies tied: no logo');
   assert.equal(brandFor({ title: 'A new open model beats the rest', texts: ['nothing named'] }), null);
   assert.equal(brandFor({}), null);
