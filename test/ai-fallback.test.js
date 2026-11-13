@@ -150,7 +150,7 @@ test('a retired Gemini model (404) → the call steps to Gemini 3.8 Flash, never
   assert.deepEqual(models, ['gemini-2.5-flash', 'gemini-3.8-flash']);
 });
 
-test('Gemini 3.8 Flash busy (503) → no weaker Gemini model is tried (owner: quality must not drop)', async (t) => {
+test('Gemini 4 Hydrogen and 3.8 Flash both busy (503) → no weaker Gemini model is tried (owner: quality must not drop)', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, OPENAI_PRIMARY);
   const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
@@ -159,10 +159,26 @@ test('Gemini 3.8 Flash busy (503) → no weaker Gemini model is tried (owner: qu
     if (url.includes('127.0.0.1:9977')) return noCredit();
     const model = JSON.parse(opts.body).model;
     models.push(model);
-    return model === 'gemini-3.8-flash' ? busy() : goodResp();
+    return model === 'gemini-3.8-flash' || model === 'gemini-4-hydrogen' ? busy() : goodResp();
   });
   await assert.rejects(structuredCall(callArgs(db, settings, secrets)));
-  assert.deepEqual(models.filter((m) => m.startsWith('gemini')), ['gemini-3.8-flash']);
+  assert.deepEqual(models.filter((m) => m.startsWith('gemini')), ['gemini-4-hydrogen', 'gemini-3.8-flash']);
+});
+
+test('Gemini 4 Hydrogen busy (503) → 3.8 Flash answers as the backup', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  const models = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (url.includes('127.0.0.1:9977')) return noCredit();
+    const model = JSON.parse(opts.body).model;
+    models.push(model);
+    return model === 'gemini-4-hydrogen' ? busy() : goodResp();
+  });
+  const res = await structuredCall(callArgs(db, settings, secrets));
+  assert.equal(res.provider, 'gemini');
+  assert.deepEqual(models.filter((m) => m.startsWith('gemini')), ['gemini-4-hydrogen', 'gemini-3.8-flash']);
 });
 
 test("primary model missing or not allowed for the key (404) → Gemini answers", async (t) => {
@@ -177,9 +193,26 @@ test("primary model missing or not allowed for the key (404) → Gemini answers"
   assert.equal(res.provider, 'gemini');
 });
 
-test('the default Gemini fallback model is gemini-3.8-flash', () => {
+test('a free model that writes an explanation a few characters too long still answers (cut at a word); a too-long spoken field would not', async (t) => {
   const db = freshDb();
-  assert.equal(settingsFor(db).ai.fallbackModels.gemini, 'gemini-3.8-flash');
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  const long = json(200, { model: 'gemini-4-hydrogen', choices: [{ message: { content: JSON.stringify({ title: 'ok', hookRationale: 'This explains why the hook works in too many words', narration: 'fine' }) } }], usage: { prompt_tokens: 5, completion_tokens: 3 } });
+  t.mock.method(globalThis, 'fetch', async (url) => (url.includes('127.0.0.1:9977') ? noCredit() : long.clone()));
+  const wide = z.object({ title: z.string(), hookRationale: z.string().max(20), narration: z.string().max(10) });
+  const res = await structuredCall({ ...callArgs(db, settings, secrets), schema: wide, schemaName: 'trim.test.v1' });
+  assert.equal(res.provider, 'gemini');
+  assert.ok(res.data.hookRationale.length <= 20, res.data.hookRationale);
+  assert.equal(res.data.narration, 'fine');
+  // the same answer with a spoken field over its limit is refused, not cut
+  const spoken = json(200, { model: 'gemini-4-hydrogen', choices: [{ message: { content: JSON.stringify({ title: 'ok', hookRationale: 'short', narration: 'This narration is far too long for the limit' }) } }], usage: { prompt_tokens: 5, completion_tokens: 3 } });
+  t.mock.method(globalThis, 'fetch', async (url) => (url.includes('127.0.0.1:9977') ? noCredit() : spoken.clone()));
+  await assert.rejects(structuredCall({ ...callArgs(db, settings, secrets), schema: wide, schemaName: 'trim.test.v2' }), /did not match the expected structure|free fallback/i);
+});
+
+test('the default Gemini fallback model is gemini-4-hydrogen', () => {
+  const db = freshDb();
+  assert.equal(settingsFor(db).ai.fallbackModels.gemini, 'gemini-4-hydrogen');
 });
 
 test('every fallback fails → the error keeps the primary code but names why the fallback failed', async (t) => {
@@ -387,7 +420,7 @@ test('Gemini as the main AI with billing on: no call until its rates are set, th
   assert.ok(res.usd > 0, 'the cost is counted against the budget');
 });
 
-test('Gemini 3.8 Flash busy → the Gemini leg spends its whole time on that one model (3.7 is routed to 3.8 by Google)', async (t) => {
+test('Gemini 4 Hydrogen and 3.8 Flash busy → the Gemini leg tries only those two models (3.7 is routed to 3.8 by Google, 3.5 is weaker)', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, OPENAI_PRIMARY);
   const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
@@ -400,7 +433,7 @@ test('Gemini 3.8 Flash busy → the Gemini leg spends its whole time on that one
   });
   await assert.rejects(structuredCall(callArgs(db, settings, secrets)));
   const gemini = models.filter((m) => m.startsWith('gemini'));
-  assert.deepEqual(gemini, ['gemini-3.8-flash']);
+  assert.deepEqual(gemini, ['gemini-4-hydrogen', 'gemini-3.8-flash']);
   assert.ok(!models.includes('gemini-3.7-flash') && !models.includes('gemini-flash-latest') && !models.includes('gemini-3.5-flash'));
 });
 

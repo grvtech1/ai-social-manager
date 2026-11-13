@@ -2,7 +2,7 @@
 // (OpenAI, OpenRouter, Groq, or a local Ollama/LM Studio server).
 import { z } from 'zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
-import { extractJsonObject } from './json-repair.js';
+import { extractJsonObject, trimOverlongStrings } from './json-repair.js';
 import { legDailyQuota } from './leg-quota.js'; // groq-cf leg
 
 // Node's fetch dies with a TypeError("fetch failed") whose `cause.code` names the system error: no DNS, no route, connection refused.
@@ -287,7 +287,14 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       parseErr.responseModel = body.model ?? model;
       throw parseErr;
     }
-    const parsed = schema.safeParse(json);
+    let parsed = schema.safeParse(json);
+    let trimmed = false;
+    if (!parsed.success) {
+      // An over-long explanatory field (rationale, whatChanged...) is cut to its limit instead of failing the whole job; spoken text never is.
+      const cut = trimOverlongStrings(json, parsed.error.issues);
+      const again = cut.changed.length ? schema.safeParse(cut.value) : null;
+      if (again?.success) { parsed = again; trimmed = true; }
+    }
     if (!parsed.success) {
       const first = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
       const schemaErr = new AppError('ai_bad_output', `The AI response did not match the expected structure (${first})`, { retryable: true });
@@ -300,7 +307,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       model: body.model ?? model,
       usage,
       // false = the answer was one clean JSON object; true = it parsed only after the repair step (AI muqabla shows it).
-      repaired: !isCleanJsonObject(text),
+      repaired: trimmed || !isCleanJsonObject(text),
     };
   } finally {
     clearTimeout(timer);

@@ -65,10 +65,11 @@ export const PROVIDERS = Object.freeze([
     secretName: 'gemini_api_key',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
     host: 'generativelanguage.googleapis.com',
-    defaultModel: 'gemini-3.8-flash',
-    // Quality rule (owner, 11 Nov): never step below Gemini 3.8 Flash. 3.7 is deprecated and Google routes it to 3.8
-    // (ai.google.dev/gemini-api/docs/changelog), flash-latest is unpredictable, 3.5 is weaker. The only backup is 3.8 itself:
-    // it matters when the saved model is retired or not allowed (404), and it is a no-op when 3.8 is already the model.
+    defaultModel: 'gemini-4-hydrogen',
+    // Owner decision (13 Nov): Gemini 4 Hydrogen replaces Gemini 3.8 Flash as the Gemini model (Google's own recommended upgrade; it works on the
+    // free key). Quality rule from 11 Nov stays: never step below 3.8 Flash. 3.7 is deprecated and Google routes it to 3.8
+    // (ai.google.dev/gemini-api/docs/changelog), flash-latest is unpredictable, 3.5 is weaker. The only backup is 3.8 Flash: it matters when the
+    // saved model is retired, not allowed (404) or busy, and it is a no-op when 3.8 is already the model.
     backupModels: ['gemini-3.8-flash'],
     modelKey: 'gemini',
     jsonMode: true,

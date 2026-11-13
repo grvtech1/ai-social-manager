@@ -303,7 +303,7 @@ flowchart TD
     C -->|no credit · rate limit · model missing| P["Main AI paused for a while"]
     O -->|no credit · rate limit · model missing| P
     P --> F{"Free fallbacks on<br/>and a free key stored?"}
-    F -->|yes| G["Gemini 3.8 Flash → 3.7 Flash<br/>→ flash-latest → 3.5 Flash<br/>then GitHub Models gpt-4.1-mini"]
+    F -->|yes| G["Gemini 4 Hydrogen → 3.8 Flash<br/>then GitHub Models gpt-4.1-mini"]
     F -->|no| E["Clear error:<br/>no credit vs rate limit"]
     G -->|all fail| E
     G -->|"main AI has no credit and<br/>Gemini's free day is spent"| W["Script waits for the reset<br/>(midnight Pacific, at most 3 days)"]
