@@ -244,16 +244,18 @@ function accountBlock(video, accounts, settings) {
 }
 
 const oldestFirst = (list) => list.map((v, i) => ({ v, i })).sort((a, b) => (a.v.updatedAt < b.v.updatedAt ? -1 : a.v.updatedAt > b.v.updatedAt ? 1 : a.i - b.i)).map((x) => x.v);
+/** Newest first: an approved video that has waited for weeks must not hide the one approved today (news loses its value within hours). */
+export const newestFirst = (list) => list.map((v, i) => ({ v, i })).sort((a, b) => (a.v.updatedAt > b.v.updatedAt ? -1 : a.v.updatedAt < b.v.updatedAt ? 1 : a.i - b.i)).map((x) => x.v);
 
-/** X5: publishing stopped -> an account blocks the ready video -> Ready -> Review -> Record -> nothing. */
+/** X5: publishing stopped -> an account blocks the ready video -> Ready -> Review -> Record -> nothing. The ready lead is the NEWEST ready video. */
 export function nextAction({ videos = [], overview = null, accounts = null, settings = null } = {}) {
-  const answer = (kind, list = [], platforms = []) => Object.freeze({ kind, video: list.length ? oldestFirst(list)[0] : null, count: list.length, platforms: Object.freeze(platforms) });
+  const answer = (kind, list = [], platforms = [], pick = oldestFirst) => Object.freeze({ kind, video: list.length ? pick(list)[0] : null, count: list.length, platforms: Object.freeze(platforms) });
   if (isStopped(overview)) return answer('stopped');
   const at = (s) => videos.filter((v) => stage(v) === s);
   const ready = at('ready');
   if (ready.length) {
-    const blocked = accountBlock(oldestFirst(ready)[0], accounts, settings);
-    return blocked ? answer('account', ready, blocked) : answer('ready', ready);
+    const blocked = accountBlock(newestFirst(ready)[0], accounts, settings);
+    return blocked ? answer('account', ready, blocked, newestFirst) : answer('ready', ready, [], newestFirst);
   }
   for (const kind of ['review', 'record']) if (at(kind).length) return answer(kind, at(kind));
   return answer('none');
