@@ -5,7 +5,7 @@
 import { query } from '../../core/query.js';
 import { getAppData } from '../../core/store.js';
 import { lazyApi } from '../../core/jobs.js';
-import { stage as stageOf, nextAction, daySummary, appCountsDetail } from '../../shared/status-model.js';
+import { stage as stageOf, nextAction, daySummary, appCountsDetail, newestFirst } from '../../shared/status-model.js';
 import { STRINGS } from '../../strings/en.js';
 
 const T = STRINGS.today;
@@ -17,6 +17,7 @@ const JOBS_TTL_MS = 3_000;
 const RECORD_ROWS = 5;
 const WORKING_ROWS = 6;
 const MINE_ROWS = 4;
+const QUEUE_ROWS = 5;
 const PLAN_SECTIONS = 5;
 const PLAN_LINES = 2;
 const PLATFORM_NAME = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
@@ -138,6 +139,38 @@ function mineOf(data, tz) {
   }));
 }
 
+const HOUR_MS = 3_600_000;
+/** "just now", "5 hours ago", "3 days ago": how long ago an ISO time was. */
+function agoOf(iso, now) {
+  const t = Date.parse(iso ?? '');
+  if (!Number.isFinite(t)) return '';
+  const hours = Math.max(0, Math.floor((now - t) / HOUR_MS));
+  if (hours < 1) return T.queue.justNow;
+  if (hours < 48) return plural(hours, T.queue.hoursAgo);
+  return plural(Math.floor(hours / 24), T.queue.daysAgo);
+}
+
+/** The time a scheduled video goes out: the earliest planned post that is still open. null when no post has a time. */
+function goesOutAt(video) {
+  const times = video.posts.filter((p) => p.state === 'scheduled' || p.state === 'scheduled_remote' || p.state === 'pending').map((p) => Date.parse(p.scheduledAt ?? '')).filter(Number.isFinite);
+  return times.length ? Math.min(...times) : null;
+}
+
+/**
+ * Ready and coming up: EVERY approved video waiting for his publish tap (newest first, so a video approved weeks ago cannot hide today's)
+ * and every scheduled one (soonest first, those without a time last). The first ready row is the lead card's video.
+ */
+function queueOf(videos, { now, tz }) {
+  const when = (ms) => new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: tz }).format(new Date(ms));
+  const ready = newestFirst(videos.filter((v) => stageOf(v) === 'ready'));
+  const upcoming = videos.filter((v) => stageOf(v) === 'scheduled').map((v) => ({ v, at: goesOutAt(v) }))
+    .sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
+  return {
+    ready: { count: ready.length, items: ready.slice(0, QUEUE_ROWS).map((v, i) => ({ ...brief(v), next: i === 0, since: agoOf(v.updatedAt, now) })), more: Math.max(0, ready.length - QUEUE_ROWS) },
+    upcoming: { count: upcoming.length, items: upcoming.slice(0, QUEUE_ROWS).map(({ v, at }) => ({ ...brief(v), when: at == null ? T.queue.noTime : when(at) })), more: Math.max(0, upcoming.length - QUEUE_ROWS) },
+  };
+}
+
 function jobsLineOf(running, pulse) {
   const failed = (pulse?.types24h ?? []).reduce((sum, t) => sum + (Number(t.failed) || 0), 0);
   return [running.length ? plural(running.length, T.jobs.running) : '', failed ? plural(failed, T.jobs.failed) : ''].filter(Boolean).join(' ');
@@ -166,6 +199,7 @@ export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata', lapt
     jobsLine: jobsLineOf(running, pulse),
     hero: heroOf(next, { detail, problemCount: snap.problemCount, laptop }),
     film: { counts: snap.counts, needsYou: snap.needsYou },
+    queue: queueOf(snap.videos, { now, tz }),
     record: recordOf(snap.videos),
     working: workingOf(snap.videos),
     plan: planOf(inputs.brief),

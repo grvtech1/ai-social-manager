@@ -134,11 +134,50 @@ test('primary action by kind: stopped -> release, ready -> publish, review and r
   assert.equal(account.hero.primary.href, '#/settings/accounts');
 });
 
-test('the primary video is the one waiting longest, and "more" says how many else are ready', () => {
+test('the primary video is the NEWEST approved one (an old stuck video must not hide today\'s), and "more" says how many else are ready', () => {
   const older = item('approved', { updated_at: '2026-10-01T10:00:00.000Z' });
-  const t = build(inputs({ items: [item('approved'), older, item('approved')] }));
-  assert.equal(t.hero.video.id, older.id);
+  const newest = item('approved', { updated_at: '2026-11-09T10:00:00.000Z' });
+  const t = build(inputs({ items: [item('approved'), older, newest] }));
+  assert.equal(t.hero.video.id, newest.id);
   assert.match(t.hero.context, /2 more are ready too\./);
+});
+
+test('Ready and coming up: every ready video newest first (5 rows), then the scheduled ones soonest first, none hidden behind the lead', () => {
+  const stuck = item('approved', { updated_at: '2026-10-01T10:00:00.000Z' });
+  const fresh = item('approved', { updated_at: '2026-11-05T10:00:00.000Z' });
+  const mid = item('approved', { updated_at: '2026-11-03T10:00:00.000Z' });
+  const later = item('scheduled', { updated_at: '2026-11-04T10:00:00.000Z' });
+  const sooner = item('scheduled', { updated_at: '2026-11-04T11:00:00.000Z' });
+  const untimed = item('scheduled', { updated_at: '2026-11-04T12:00:00.000Z' });
+  const posts = [
+    { ...post(later.id, 'youtube', 'scheduled'), scheduled_at: '2026-11-12T13:00:00.000Z' },
+    { ...post(sooner.id, 'youtube', 'scheduled'), scheduled_at: '2026-11-07T13:00:00.000Z' },
+    post(untimed.id, 'youtube', 'scheduled'),
+  ];
+  const t = build(inputs({ items: [stuck, fresh, mid, later, sooner, untimed], posts }));
+  assert.deepEqual(t.queue.ready.items.map((r) => r.id), [fresh.id, mid.id, stuck.id]);
+  assert.equal(t.queue.ready.items[0].next, true);
+  assert.equal(t.queue.ready.items[1].next, false);
+  assert.equal(t.queue.ready.count, 3);
+  assert.deepEqual(t.queue.upcoming.items.map((r) => r.id), [sooner.id, later.id, untimed.id]);
+  assert.match(t.queue.upcoming.items[0].when, /Sat 7 Nov/);
+  assert.equal(t.queue.upcoming.items[2].when, 'time not set');
+  const markup = String(todayHtml(t));
+  assert.match(markup, /Ready and coming up/);
+  assert.match(markup, /Ready to publish/);
+  assert.match(markup, /Coming up/);
+  assert.match(markup, new RegExp(`href="#/videos/${stuck.id}"`)); // the stuck one is still listed with its own button
+});
+
+test('Ready and coming up shows at most 5 rows per group and says how many more; it is absent when nothing is ready or scheduled', () => {
+  const ready = Array.from({ length: 8 }, (_, i) => item('approved', { updated_at: `2026-11-0${i + 1}T10:00:00.000Z` }));
+  const t = build(inputs({ items: ready }));
+  assert.equal(t.queue.ready.items.length, 5);
+  assert.equal(t.queue.ready.more, 3);
+  assert.equal(t.queue.ready.items[0].id, ready[7].id);
+  const none = build(inputs({ items: [item('scripted')] }));
+  assert.equal(none.queue.ready.count + none.queue.upcoming.count, 0);
+  assert.doesNotMatch(String(todayHtml(none)), /Ready and coming up/);
 });
 
 // ---------- the counts truth ----------

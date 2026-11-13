@@ -105,6 +105,12 @@ export const STRINGS = deepFreeze({
     day: { problems: { one: '{n} problem', other: '{n} problems' } },
     jobs: { running: { one: '{n} job is running.', other: '{n} jobs are running.' }, failed: { one: '{n} job failed in the last 24 hours.', other: '{n} jobs failed in the last 24 hours.' } },
     record: { title: 'Ready to record', waiting: 'Waiting for your recording', open: 'Open', more: 'and {n} more', all: 'See all' },
+    // Ready and coming up: every approved video waiting for his publish tap (newest first) and every scheduled one (soonest first).
+    queue: {
+      title: 'Ready and coming up', readyHeading: 'Ready to publish', upcomingHeading: 'Coming up', next: 'Up next', approved: 'Approved {ago}',
+      publish: 'Publish or schedule', open: 'Open', goesOut: 'Goes out {when}', noTime: 'time not set', more: 'and {n} more', allReady: 'See all ready', allUpcoming: 'See schedule',
+      justNow: 'just now', hoursAgo: { one: '{n} hour ago', other: '{n} hours ago' }, daysAgo: { one: '{n} day ago', other: '{n} days ago' },
+    },
     working: { title: 'Videos in progress', all: 'All videos', empty: 'The app is not making a video right now.' },
     plan: { title: 'Today’s plan', open: 'Open' },
     mine: { title: 'My videos', numbers: 'Numbers', empty: 'Videos you posted show up here.', posted: 'Posted {date}', added: 'Added {date}', noViews: 'no numbers yet' },

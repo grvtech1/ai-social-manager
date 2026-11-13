@@ -57,6 +57,25 @@ function recordCard(rec) {
   return card('h-rec', T.record.title, rec.count, { href: '#/videos?stage=record', label: T.record.all }, html`<ul class="tday-rows">${rows}</ul>${more}`);
 }
 
+/** Ready and coming up: every approved video waiting for his publish tap (newest first) and every scheduled one (soonest first). */
+function queueCard(queue) {
+  if (!queue || (!queue.ready.count && !queue.upcoming.count)) return '';
+  const href = (id) => `#/videos/${encodeURIComponent(id)}`;
+  const readyRows = queue.ready.items.map((v) => html`<li>${listRow({
+    thumbHtml: poster({ video: { short: shortTitle(v.title) }, size: 'sm' }), title: v.title,
+    metaHtml: html`${tag({ stage: 'ready' })} <span>${v.next ? `${T.queue.next} · ` : ''}${fmt(T.queue.approved, { ago: v.since })}</span>`,
+    button: { label: T.queue.publish, href: href(v.id) },
+  })}</li>`);
+  const upcomingRows = queue.upcoming.items.map((v) => html`<li>${listRow({
+    thumbHtml: poster({ video: { short: shortTitle(v.title) }, size: 'sm' }), title: v.title,
+    metaHtml: html`${tag({ stage: 'scheduled' })} <span>${fmt(T.queue.goesOut, { when: v.when })}</span>`,
+    button: { label: T.queue.open, href: href(v.id) },
+  })}</li>`);
+  const group = (title, rows, more) => (rows.length ? html`<p class="tday-plan-t">${title}</p><ul class="tday-rows">${rows}</ul>${more ? html`<p class="tday-more small">${fmt(T.queue.more, { n: more })}</p>` : ''}` : '');
+  return card('h-queue', T.queue.title, queue.ready.count + queue.upcoming.count, { href: '#/videos?stage=ready', label: T.queue.allReady },
+    html`${group(T.queue.readyHeading, readyRows, queue.ready.more)}${group(T.queue.upcomingHeading, upcomingRows, queue.upcoming.more)}`);
+}
+
 function workingCard(list) {
   if (!list.length) return '';
   const rows = list.map((v) => html`<li>${videoRow({ video: { id: v.id, title: v.title, short: shortTitle(v.title), stage: v.stage } })}</li>`);
@@ -84,7 +103,7 @@ function statusLine(status) {
 
 /** The whole page body. `ui` = { published: { title, platforms, next } | null, flash: { <stage>: true }, status: { tone: 'ok' | 'error', text } | null }. */
 export function todayHtml(model, ui = {}) {
-  return html`${head(model.strip, dayLine(model))}${statusLine(ui.status)}<div class="tday-stack">${problemsBand({ rows: model.problems, jobsLine: model.jobsLine })}${lead(model, ui.published)}${filmStrip({ counts: model.film.counts, needsYou: model.film.needsYou, flash: ui.flash ?? {} })}<div class="tday-grid"><div class="tday-col">${recordCard(model.record)}${workingCard(model.working)}</div><div class="tday-col">${planCard(model.plan)}${mineCard(model.mine)}</div></div></div>`;
+  return html`${head(model.strip, dayLine(model))}${statusLine(ui.status)}<div class="tday-stack">${problemsBand({ rows: model.problems, jobsLine: model.jobsLine })}${lead(model, ui.published)}${filmStrip({ counts: model.film.counts, needsYou: model.film.needsYou, flash: ui.flash ?? {} })}${queueCard(model.queue)}<div class="tday-grid"><div class="tday-col">${recordCard(model.record)}${workingCard(model.working)}</div><div class="tday-col">${planCard(model.plan)}${mineCard(model.mine)}</div></div></div>`;
 }
 
 export function errorHtml(what) {
