@@ -6,7 +6,7 @@ import { measuredPace } from '../content/pace.js';
 import { addVersion, getItem, getVersion } from '../content/store.js';
 import { applyPresenter } from '../content/presenter.js';
 import { getIdea } from '../research/ideas.js';
-import { deepenEvidence, evidenceByIds, titleIsOwners } from '../research/evidence.js';
+import { bySourceValue, deepenEvidence, evidenceByIds, titleIsOwners } from '../research/evidence.js';
 import { packageFromIdea, packageFromNews, packageFromRecap, skeletonPackage } from './template.js';
 import { computeDisclosures, instagramMeta, youtubeMeta } from './platform.js';
 import { getBrandMemory } from '../core/settings.js';
@@ -264,7 +264,8 @@ export function draftContext(db, settings, contentId) {
 export async function prepareAiDraft({ db, secrets, settings, ctx, jobId = null, log = () => {}, instructions = null }) {
   const { item, topic, idea, evidenceIds, experiment, seriesId, series, preferredHookAngle, language } = ctx;
   if (evidenceIds.length) await deepenEvidence({ db, secrets, settings, evidenceIds, log, jobId });
-  const found = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
+  // most valuable first: the prompt shows the first 8 sources (buildSources) and the AI summaries went to the same sources (deepenEvidence)
+  const found = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted').sort(bySourceValue);
   // A news story's script states only fact-pack facts, and a link that did not load (or is not the article) is never
   // one of its sources (25 Oct 2026: a research agent made up 5 of 7 links for one story).
   // If the pack cannot be built at all, no link of the story is checked, so none is used.

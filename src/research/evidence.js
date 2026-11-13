@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { fetchPage } from './fetch.js';
 import { figuresIn, sameFigure } from './figures.js';
-import { heuristicExtract, aiExtract } from './extract.js';
+import { heuristicExtract, aiExtract, readHash } from './extract.js';
 import { aiConfigured } from '../ai/llm.js';
 import { getOps } from '../core/settings.js';
 import { invalid, notFound } from '../core/errors.js';
@@ -132,12 +132,26 @@ export async function addEvidenceFromUrl(db, input) {
  */
 export const AI_EXTRACT_PER_DRAFT = 4;
 const TIER_RANK = { primary: 0, reputable: 1, community: 2 };
-const bySourceValue = (a, b) => (TIER_RANK[a.trust_tier] ?? 3) - (TIER_RANK[b.trust_tier] ?? 3) || String(b.published_at ?? '').localeCompare(String(a.published_at ?? ''));
+/** Most valuable source first: primary tier, then reputable, then community; within a tier the newest. A draft shows its first 8 sources, so the AI summaries go to those. */
+export const bySourceValue = (a, b) => (TIER_RANK[a.trust_tier] ?? 3) - (TIER_RANK[b.trust_tier] ?? 3) || String(b.published_at ?? '').localeCompare(String(a.published_at ?? ''));
+
+// Whether a stored AI summary still matches the text the AI would read now. A summary made by this version carries the fingerprint of its text;
+// an older one has none, so it is kept only when the page text did not change in this run and there was page text when it was made.
+function aiSummaryHolds(before, fresh, pageChanged) {
+  const method = String(fresh.extraction_method ?? '');
+  if (!method.startsWith('ai:')) return false;
+  const stamped = /#([0-9a-f]{10})$/.exec(method)?.[1];
+  if (stamped) return stamped === readHash(fresh);
+  return Boolean(before.excerpt) && !pageChanged;
+}
+// A spent quota, a busy provider or no internet: asking again for the next source only wastes requests. A bad answer for one source is not.
+const stopsAi = (err) => err?.code === 'ai_quota' || err?.code === 'ai_rate_limited' || err?.retryable === true || err?.details?.network === true;
 
 /**
  * Fetch full article text for evidence behind a selected topic, then extract. The AI summarises at most `aiBudget` sources that
- * have none yet (primary sources first, then the newest); a source that already has an AI summary keeps it; one AI failure stops
- * further AI calls in this run. deps = { fetch, extract } lets a test stand in for the network and the AI.
+ * have no up-to-date AI summary (primary sources first, then the newest; never a retracted one); a source whose AI summary still
+ * matches its text keeps it; a spent quota or a busy provider stops further AI calls in this run. deps = { fetch, extract } lets a
+ * test stand in for the network and the AI.
  */
 export async function deepenEvidence({ db, secrets, settings, evidenceIds, log, jobId, aiBudget = AI_EXTRACT_PER_DRAFT, deps = {} }) {
   const { fetch: fetchOne = fetchPage, extract = aiExtract } = deps;
@@ -159,21 +173,25 @@ export async function deepenEvidence({ db, secrets, settings, evidenceIds, log, 
       db.run('UPDATE evidence SET check_note = ? WHERE id = ?', 'Publisher blocks automated reading — open the link to verify.', ev.id);
     }
     const fresh = getEvidence(db, ev.id);
-    // already summarised by an AI: keep it (no request, and a plain summary never replaces a better one)
-    if (String(fresh.extraction_method ?? '').startsWith('ai:')) {
+    // an AI summary that still matches its text: keep it (no request, and a plain summary never replaces a better one)
+    if (aiSummaryHolds(ev, fresh, Boolean(page?.ok) && page.excerpt !== ev.excerpt)) {
       results.push({ id: ev.id, method: fresh.extraction_method, fetched: Boolean(page?.ok), kept: true });
       continue;
     }
     let extraction = heuristicExtract(fresh);
-    if (aiAvailable && budget > 0) {
+    if (aiAvailable && fresh.status !== 'retracted' && budget > 0) {
       budget -= 1;
       try {
         extraction = await extract({ db, secrets, settings, item: fresh, jobId });
       } catch (err) {
-        log?.(`AI extraction skipped for ${ev.publisher}: ${err.message}; the other sources keep the plain summary`, null, 'warn');
-        aiAvailable = false;
+        if (stopsAi(err)) {
+          aiAvailable = false;
+          log?.(`AI extraction stopped at ${ev.publisher}: ${err.message}; the other sources keep the plain summary`, null, 'warn');
+        } else {
+          log?.(`AI extraction skipped for ${ev.publisher}: ${err.message}`, null, 'warn');
+        }
       }
-    } else if (aiAvailable) {
+    } else if (aiAvailable && fresh.status !== 'retracted') {
       leftPlain += 1;
     }
     applyExtraction(db, ev.id, extraction);

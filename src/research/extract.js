@@ -1,8 +1,12 @@
 // Claim extraction from untrusted source text. Heuristic by default; AI-assisted when a
 // provider is configured. Either way the output is labelled and its method recorded.
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
 import { truncate } from '../core/util.js';
+
+/** A short fingerprint of what the AI reads of a source (title, summary, the first 5,000 characters of the page): a summary is stale once this changes. */
+export const readHash = (item) => createHash('sha256').update(`${item.title}\n${item.summary ?? ''}\n${truncate(item.excerpt ?? '', 5000)}`).digest('hex').slice(0, 10);
 
 const RUMOR = /\b(reportedly|rumou?r|leak(ed)?|sources say|according to people familiar|may be planning|is said to)\b/i;
 const PREDICTION = /\b(will|could|might|expected to|plans? to|aims? to|forecast|by 20\d\d)\b/i;
@@ -97,6 +101,6 @@ export async function aiExtract({ db, secrets, settings, item, jobId }) {
     limitations: d.limitations,
     open_questions: d.openQuestions,
     confidence: d.confidence,
-    extraction_method: `ai:${res.provider}/${res.model}`,
+    extraction_method: `ai:${res.provider}/${res.model}#${readHash(item)}`, // the #hash says which text this summary was made from
   };
 }

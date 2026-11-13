@@ -11,6 +11,7 @@ import { holdIfWaiting } from '../content/presenter-actions.js';
 import { measuredPace } from '../content/pace.js';
 import { enqueue } from '../jobs/queue.js';
 import { nowIso, parseJson } from '../core/util.js';
+import { AI_EXTRACT_PER_DRAFT } from '../research/evidence.js';
 
 const wordsPerSecondOf = (db, settings) => measuredPace(db)?.wordsPerSecond ?? settings.production.wordsPerSecond;
 
@@ -18,8 +19,8 @@ const wordsPerSecondOf = (db, settings) => measuredPace(db)?.wordsPerSecond ?? s
 export function scriptPlanInputs({ db, settings, contentId }) {
   const item = getItem(db, contentId);
   const topic = item.topic_id ? db.get('SELECT evidence_ids_json, origin FROM topics WHERE id = ?', item.topic_id) : null;
-  // deepenEvidence asks the AI for a summary per source only when a main AI is set (as for a new script).
-  const extraCalls = aiConfigured(settings) ? parseJson(topic?.evidence_ids_json, []).length : 0;
+  // deepenEvidence asks the AI for a summary of at most AI_EXTRACT_PER_DRAFT sources, and only when a main AI is set (as for a new script).
+  const extraCalls = aiConfigured(settings) ? Math.min(parseJson(topic?.evidence_ids_json, []).length, AI_EXTRACT_PER_DRAFT) : 0;
   // groq-cf leg: a topic made from a viewer's comment is private work (the real prompt gets the same class in src/ai/egress-guard.js).
   return { privacyClass: topic?.origin === 'audience_question' ? 'private' : 'public', extraCalls };
 }
