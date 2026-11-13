@@ -84,12 +84,16 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   if (missingEvidence.length) {
     out.push(check('sources.fresh', 'Accuracy', 'Referenced evidence exists', 'fail', `Missing evidence: ${missingEvidence.map((s) => s.id).join(', ')}.`, 'Capture the sources again and update this version.'));
   } else if (pkg.timeSensitive && (!pkg.sources.length || pkg.sources.some((s) => !s.evidenceId) || unverifiable.length)) {
-    out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources can be checked', 'fail', 'Some sources are uncaptured or their latest check failed. Freshness has not been verified.', 'Capture accessible primary sources and run QC again.'));
+    out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources can be checked', 'fail', 'Some sources are uncaptured or their latest check failed. Freshness has not been verified.',
+      // a flagged page is cleared by him on the video itself: say where the button is (it sits under More → Sources, easy to miss)
+      unverifiable.length && pkg.sources.every((s) => s.evidenceId)
+        ? `Open this video's More → Sources, read ${unverifiable.map((s) => s.id).join(', ')} and press "Page still says this" if it still holds (or replace the source). The checks then run again.`
+        : 'Capture accessible primary sources and run QC again.'));
   } else if (pkg.timeSensitive) {
     const maxAge = (pkg.recap ? 35 : settings.research.newsMaxAgeDays) * 24;
     const stale = linked.filter((s) => s.publishedAt && hoursBetween(s.publishedAt, now) > maxAge);
     const unchecked = linked.filter((s) => !evById[s.evidenceId].last_checked_at || hoursBetween(evById[s.evidenceId].last_checked_at, now) > settings.publishing.freshnessRecheckHours);
-    if (bad.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${bad.map((s) => `${s.id} (${evById[s.evidenceId].status})`).join(', ')} changed or were removed.`, 'Open each one (Studio → Sources & claims): if the page still says what the video cites, press "Page still says this"; otherwise update the script, or reject.'));
+    if (bad.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${bad.map((s) => `${s.id} (${evById[s.evidenceId].status})`).join(', ')} changed or were removed.`, 'Open each one (More → Sources): if the page still says what the video cites, press "Page still says this"; otherwise update the script, or reject.'));
     // The age fail hides the "not re-checked" warning below, so its words say whether every source was re-checked: only then may
     // he accept old news with the one tick (src/qc/check-classes.js reads this sentence; a report without it is hard).
     else if (stale.length) {
@@ -99,7 +103,7 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
     else if (unchecked.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'warn', `Source(s) ${unchecked.map((s) => s.id).join(', ')} not re-checked in the last ${settings.publishing.freshnessRecheckHours}h.`, 'Run QC again shortly before publishing.'));
     else out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'pass', 'All sources re-checked recently and unchanged.'));
   } else if (bad.length) {
-    out.push(check('sources.fresh', 'Accuracy', 'Sources still hold', 'fail', `Source(s) ${bad.map((s) => s.id).join(', ')} changed or were removed.`, 'Open each one (Studio → Sources & claims): if the page still says what the video cites, press "Page still says this"; otherwise update the script.'));
+    out.push(check('sources.fresh', 'Accuracy', 'Sources still hold', 'fail', `Source(s) ${bad.map((s) => s.id).join(', ')} changed or were removed.`, 'Open each one (More → Sources): if the page still says what the video cites, press "Page still says this"; otherwise update the script.'));
   } else {
     out.push(check('sources.fresh', 'Accuracy', 'Sources still hold', 'pass', 'Evergreen topic; no source flagged.'));
   }
