@@ -262,7 +262,9 @@ test('Videos > More tools on a phone: the open tab is never under the right-edge
   assert.ok(count >= 4, `the studio has its tabs (${count})`);
   const shortest = await page.evalJs('Math.min(...[...document.querySelectorAll("#detail-tabs button")].map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h > 0))');
   assert.ok(shortest >= 44, `every tab of an older page in the bridge is a 44 px target on a phone (the shortest is ${shortest} px)`);
-  assert.equal(await page.evalJs('getComputedStyle(document.querySelector("#detail-tabs"), "::after").display'), 'none', 'the second fade (a bar painted over the row) is off');
+  // No bar painted over the row: either the rule hides it (a row that scrolls has the has-more class) or there is no ::after at all (13 Nov: the
+  // video's tabs now wrap instead of scrolling, so the row has no has-more class and no pseudo-element, whose computed display reads 'block').
+  assert.equal(await page.evalJs('(() => { const s = getComputedStyle(document.querySelector("#detail-tabs"), "::after"); return s.display === "none" || ["none", "normal", ""].includes(s.content); })()'), true, 'the second fade (a bar painted over the row) is off');
   const clear = [];
   for (let i = 0; i < count; i += 1) {
     await page.evalJs(`(() => { const b = document.querySelectorAll('#detail-tabs button')[${i}]; b.focus(); b.click(); })()`);

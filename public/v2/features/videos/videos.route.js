@@ -298,6 +298,7 @@ function createPage(pageEl, addr) {
     'retry-post': (b) => busy(b, fix(() => data.retryPost(st.selected, st.model.status.primary.postId), T.done.retry)),
     'retry-render': (b) => busy(b, fix(() => data.regenerate(st.selected, 'render'), T.done.render)),
     'make-fb': (b) => busy(b, fix(() => data.makeFacebookVersion(st.selected), T.done.fb)),
+    'confirm-source': (b) => busy(b, fix(() => data.confirmSource(st.selected, b.dataset.source), T.accept.sourceDone)),
   };
 
   function wire() {

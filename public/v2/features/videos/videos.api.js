@@ -371,4 +371,6 @@ export const approveVideo = (d, tickedKey, screens, ticked) => change(d.item.id,
 export const retryPost = (id, postId) => change(id, () => http('POST', `/api/posts/${enc(postId)}/retry`));
 export const regenerate = (id, stage) => change(id, () => http('POST', `/api/content/${enc(id)}/regenerate`, { stage }));
 export const makeFacebookVersion = (id) => change(id, () => http('POST', `/api/content/${enc(id)}/fb-version`));
+/** He read a flagged page and it still says what the video cites: the source counts again and the quality checks run again. */
+export const confirmSource = (id, sourceId) => change(id, () => http('POST', `/api/content/${enc(id)}/sources/${enc(sourceId)}/confirm`));
 export const reloadVideo = (id) => change(id, async () => null);

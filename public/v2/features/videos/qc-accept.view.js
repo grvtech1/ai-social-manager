@@ -30,15 +30,19 @@ function screensHtml(a, chip) {
   return html`<section class="checkgroup"><p class="cg-h"><span class="cg-you">${icon('hand')}</span>${plural(p.groups.length, P.head)}</p><p class="cg-body">${P.look}</p><ul class="warnlist">${p.groups.map(screenItem(chip))}</ul>${p.stale || a.screenStale ? note(P.stale) : ''}<div class="checklist vd-accept">${p.groups.map(screenBox)}</div></section>`;
 }
 
+// A page the video quotes that changed: its link, what the check found, and his "Page still says this" (data-action confirm-source).
+const sourceItem = (s) => html`<li><span><strong>${s.url ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title}</a>` : s.title}</strong>${s.note ? html`<br><span class="vd-hint">${fmt(T.sourceNote, { note: s.note })}</span>` : ''}<br><button class="btn btn-sm" type="button" data-action="confirm-source" data-source="${s.id}">${T.sourceBtn}</button></span></li>`;
+const sourcesHtml = (a) => (a.sources?.length ? html`<section class="checkgroup"><p class="cg-h"><span class="cg-you">${icon('hand')}</span>${plural(a.sources.length, T.sourcesHead)}</p><p class="cg-body">${T.sourcesBody}</p><ul class="warnlist">${a.sources.map(sourceItem)}</ul></section>` : '');
+
 /** The failing checks before approval: hard ones first, then the screens, then the taste ones and the one box (or why there is no box yet). */
 export function acceptHtml(a, { chip }) {
-  if (!a || (!a.hard.length && !a.taste.length && !a.privacy)) return a ? staleNote(a) : '';
+  if (!a || (!a.hard.length && !a.taste.length && !a.privacy && !a.sources?.length)) return a ? staleNote(a) : '';
   const hard = a.hard.length ? html`<section class="checkgroup"><p class="cg-h"><span class="cg-bad">${icon('x')}</span>${plural(a.hard.length, T.hardHead)}</p><ul class="warnlist">${a.hard.map(hardItem(chip))}</ul></section>` : '';
   const box = a.canTick
     ? html`<div class="checklist vd-accept"><label><input type="checkbox" id="qc-accept" data-accept="1"${attr('checked', a.ticked ? true : null)}><span>${T.box} <span class="vd-hint">${plural(a.taste.length, T.boxHint, { v: a.versionNo })}</span></span></label></div>`
     : html`<p class="cg-body">${T.afterHard}</p>`;
   const taste = a.taste.length ? html`<section class="checkgroup"><p class="cg-h"><span class="cg-warn">${icon('alert')}</span>${plural(a.taste.length, T.tasteHead)}</p><ul class="warnlist">${a.taste.map(tasteItem(chip))}</ul>${staleNote(a)}${box}</section>` : staleNote(a);
-  return html`${hard}${screensHtml(a, chip)}${taste}`;
+  return html`${sourcesHtml(a)}${hard}${screensHtml(a, chip)}${taste}`;
 }
 
 /** After approval: "Accepted by you on 9 Nov, 18:40: 2 checks (...)", "Screen checked by you on ...", or that a change made them stale. */

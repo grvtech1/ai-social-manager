@@ -56,6 +56,22 @@ function screensModel(d, screens) {
   return freeze({ groups: freeze(groups), done: groups.every((g) => g.checked), stale: Boolean(screens?.key) && screens.key !== key });
 }
 
+const CLOSED = new Set(['uploading', 'published']);
+const webLink = (u) => (/^https?:\/\//i.test(String(u ?? '')) ? String(u) : null);
+
+/**
+ * The pages this video quotes that the re-check flagged and only he may clear ("Page still says this", POST /api/content/:id/sources/:sid/confirm):
+ * [{ id, title, url, note }]. Nothing once the video is going out or out. A removed page is not here: its source has to be replaced.
+ */
+export function sourcesToConfirm(d) {
+  if (!Array.isArray(d?.sourceChecks) || CLOSED.has(d?.item?.state)) return freeze([]);
+  const pkgSources = d.version?.package?.sources ?? [];
+  return freeze(d.sourceChecks.filter((c) => c.confirmable).map((c) => {
+    const s = pkgSources.find((x) => x.id === c.sourceId);
+    return freeze({ id: c.sourceId, title: s?.title ?? s?.publisher ?? c.sourceId, url: webLink(s?.url), note: c.note ?? '' });
+  }));
+}
+
 /** The hard checks still blocking: privacy.media leaves the list once every flagged screen is confirmed. */
 const remainingHard = (d, screens) => (d?.qcAccept?.hard ?? []).filter((h) => !(h.id === PRIVACY_CHECK && privacyPayload(d, screens)));
 
@@ -88,11 +104,12 @@ export function acceptModel(d, { tickedKey = '', screens = NO_SCREENS, tz, chips
   const screenRow = privacy ? blocking.find((h) => h.id === PRIVACY_CHECK) ?? null : null;
   const hard = blocking.filter((h) => h !== screenRow);
   const taste = (a.acceptable ?? []).map((c) => row(c.id));
-  if (!blocking.length && !taste.length && !accepted && !stale && !privacy && !screenChecked && !screenStale) return null;
+  const sources = sourcesToConfirm(d);
+  if (!blocking.length && !taste.length && !accepted && !stale && !privacy && !screenChecked && !screenStale && !sources.length) return null;
   const key = tickKey(d);
   const canTick = blocking.length === 0 && taste.length > 0;
   return freeze({
-    hard: freeze(hard), taste: freeze(taste), canTick, screenRow,
+    hard: freeze(hard), taste: freeze(taste), canTick, screenRow, sources,
     ticked: canTick && tickedKey !== '' && tickedKey === key,
     staleTick: tickedKey !== '' && tickedKey !== key,
     stale, accepted, privacy, screenChecked, screenStale, versionNo: d.version?.version_no ?? 1,
