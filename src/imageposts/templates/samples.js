@@ -43,6 +43,19 @@ export const TEMPLATE_SAMPLES = Object.freeze({
     hashtags: ['#AI', '#Claude', '#AINews'],
     sources: [anthropic, register],
   },
+  newsroom: {
+    kind: 'news', template: 'newsroom', language: 'en', brand: 'gemini', title: 'Google launches Gemini 4 Hydrogen',
+    slides: [
+      { type: 'cover', badge: 'NEW MODEL', hook: 'Google launches *Gemini 4 Hydrogen*', sub: 'A faster, cheaper Gemini 4 model, announced on Nov 12, 2026' },
+      { type: 'stat', value: '$1.50', label: 'per 1M input tokens ($7.50 per 1M output), flat across the 1M-token context', sourceIds: ['s1'], teaser: 'How fast?' },
+      { type: 'list', heading: 'Where you can *use* it', items: ['Google AI Studio: and the Gemini API', 'Gemini app: and Google Search', 'Gemini for business: and Antigravity'], sourceIds: ['s1'], teaser: 'Fact check' },
+      { type: 'lesson', heading: 'Confirmed vs *not stated*', statement: 'The numbers come from Google itself', items: ['Confirmed: price and launch date', 'Confirmed: where it is available', 'Not stated: independent test results'], tone: 'info', sourceIds: ['s1'] },
+      { type: 'cta', headline: 'Save this for your next model pick', sub: null },
+    ],
+    caption: 'Google launched Gemini 4 Hydrogen on Nov 12, 2026: a fast, efficient model for everyday coding and agent workflows.\n\nSource: Google.',
+    hashtags: ['#Gemini', '#GoogleAI', '#AINews'],
+    sources: [{ id: 's1', url: 'https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/', publisher: 'Google', title: 'Introducing Gemini 4 Hydrogen for Agentic Workflows', publishedAt: '2026-11-12T00:00:00Z' }],
+  },
   chat: {
     kind: 'daily', template: 'chat', language: 'hinglish', title: 'Family message ka polite reply',
     slides: [

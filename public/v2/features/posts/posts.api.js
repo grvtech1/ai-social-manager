@@ -245,7 +245,7 @@ export function unsavedChanges(m, ui = {}) {
 export const afterEdit = (state) => (state === 'approved' ? 'review' : state);
 
 // ---------- templates ----------
-const TEMPLATE_IDS = Object.freeze(['auto', 'breaking', 'chat', 'quiz', 'mistake', 'top3', 'classic']);
+const TEMPLATE_IDS = Object.freeze(['auto', 'newsroom', 'breaking', 'chat', 'quiz', 'mistake', 'top3', 'classic']);
 
 /** The picker: Auto + the 6 templates with English names. `info` = options.templates ([{ id, kinds }]); a template that does not suit the kind is off with the reason. */
 export function templateChoices({ kind, current, info }) {

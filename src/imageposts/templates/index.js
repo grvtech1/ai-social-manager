@@ -2,6 +2,7 @@
 // (background, header colours) and one drawing function per slide type; this file adds the brand header, the footer
 // row (source chip + teaser) and, where the template says so, the call to action as a bar on the last slide.
 import * as breaking from './breaking.js';
+import * as newsroom from './newsroom.js';
 import * as chat from './chat.js';
 import * as quiz from './quiz.js';
 import * as mistake from './mistake.js';
@@ -9,10 +10,11 @@ import * as top3 from './top3.js';
 import { TEMPLATE_RULES } from './rules.js';
 import { W, H, FOOT, FOOT_ROOM, header, footerRow, templateDefs } from './frame.js';
 
-const MODULES = Object.freeze({ breaking, chat, quiz, mistake, top3 });
+const MODULES = Object.freeze({ breaking, newsroom, chat, quiz, mistake, top3 });
 
 /** What the template picker shows: name, when to use it, and the post kinds it suits. */
 export const TEMPLATE_INFO = Object.freeze([
+  { id: 'newsroom', name: 'Newsroom', help: 'A dark news look in the brand colour: company logo, big headline over a photo, big numbers, people cards and a fact check.' },
   { id: 'breaking', name: 'Breaking News', help: 'A newspaper page with a red BREAKING band: what happened, how, and the lesson. For big AI news.' },
   { id: 'chat', name: 'Chat Screenshot', help: 'A phone chat: a wrong reply, then the prompt, then the right AI reply. For everyday messages.' },
   { id: 'quiz', name: 'Quiz', help: 'A yellow and black game show: a question, A or B, then the answer. It draws comments.' },

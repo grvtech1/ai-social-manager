@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { ICON_NAMES } from './icons.js';
 import { TEMPLATE_IDS, TEMPLATE_RULES } from './templates/rules.js';
+import { isLogoId } from './logos.js';
 
 export { TEMPLATE_IDS };
 export const IMAGE_POST_KINDS = Object.freeze(['news', 'daily', 'work']);
@@ -104,6 +105,8 @@ export const imagePostSchema = z.object({
   kind: z.enum(IMAGE_POST_KINDS),
   // The look (templates/rules.js); posts made before templates are classic.
   template: z.enum(TEMPLATE_IDS).default('classic'),
+  // The company the news is about: one logo of the library (src/imageposts/logos.js), drawn by the Newsroom template. Never a free-form picture.
+  brand: z.string().refine(isLogoId, 'must be a logo of the library').nullish(),
   language: z.enum(['hinglish', 'en', 'hi']).default('hinglish'),
   title: slideLine(90),
   slides: z.array(slideSchema).min(MIN_SLIDES).max(MAX_SLIDES),

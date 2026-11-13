@@ -107,7 +107,7 @@ test.after(async () => {
 test('the picker lists every template with a real preview picture of its cover', async () => {
   const opts = await json(await get('/api/image-posts/options'));
   assert.equal(opts.template, 'auto');
-  assert.deepEqual(opts.templates.map((t) => t.id), ['breaking', 'chat', 'quiz', 'mistake', 'top3', 'classic']);
+  assert.deepEqual(opts.templates.map((t) => t.id), ['newsroom', 'breaking', 'chat', 'quiz', 'mistake', 'top3', 'classic']);
   for (const t of opts.templates) {
     assert.ok(t.name && t.help && t.kinds.length, t.id);
     const pic = await get(t.preview);

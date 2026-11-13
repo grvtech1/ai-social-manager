@@ -31,6 +31,7 @@ const AI_SLIDES = {
 // The slide types the AI may write per template (photos and screenshots are added by him, never by the AI).
 const WRITES = {
   breaking: ['cover', 'quote', 'timeline', 'point', 'stat', 'lesson', 'cta'],
+  newsroom: ['cover', 'point', 'list', 'stat', 'timeline', 'lesson', 'cta'],
   chat: ['cover', 'chat', 'prompt', 'cta'],
   quiz: ['cover', 'answer', 'list', 'point', 'cta'],
   mistake: ['cover', 'example', 'prompt', 'cta'],
@@ -66,6 +67,20 @@ const PLANS = {
     '5. lesson: heading "AAPKE LIYE SABAK"; statement at most 80 characters with *stars* on its key word; 2-3 items, at most 40 characters each; tone "dont" for things to avoid, "do" for things to do, "info" for plain facts.',
     '6. cta: headline = one line for the black bar at the bottom of the lesson slide, at most 48 characters ("Save karo · AI agent wale dost ko bhejo"); sub null.',
   ],
+  newsroom: (kind, language) => {
+    const en = language === 'en';
+    const say = (english, hinglish) => (en ? english : hinglish);
+    return [
+      `TEMPLATE: Newsroom (a dark, brand-coloured news look; the app adds the company logo and colour by itself, never write a logo or a colour). 5-6 slides, in this order. Language: ${en ? 'plain English' : 'natural Hinglish'}.`,
+      '1. cover: badge = "BREAKING", "NEW MODEL" or "AI NEWS" (one of them, at most 12 characters); hook = the headline, at most 8 words, ONE key word in *stars*; sub = what changed and when, at most 14 words.',
+      `2. point: heading "${say('What *happened*', 'Kya *hua*')}"; body at most 200 characters: the plain facts, in order; sourceIds.`,
+      `3. list: heading "${say('Who and *what*', 'Kaun aur *kya*')}" (or what changed); 3 items written "Name: role" for people (the app draws their initials) or "Title: one short line" for things, each at most 70 characters; sourceIds.`,
+      '4. stat: value = the one number from the sources that matters most, at most 8 characters ("$1.50", "2.5x", "11%+"); label = what it measures and who says so, at most 90 characters; sourceIds.',
+      `5. lesson (the fact check): heading "${say('Confirmed vs *not stated*', 'Pakka vs *pata nahi*')}"; statement at most 70 characters; 2-3 items, each starting "${say('Confirmed:', 'Pakka:')}" for what the sources state or "${say('Not stated:', 'Pata nahi:')}" for what they do not, at most 46 characters each; tone "info"; sourceIds.`,
+      '6. cta: headline = one line for the bar at the bottom of the last slide, at most 44 characters; sub null.',
+      'Facts only from the SOURCES; a number, a name or a date that the sources do not give is never written. A claim made by a company or a report is written as theirs ("per NBC News", "Google says").',
+    ];
+  },
   chat: (kind) => [
     'TEMPLATE: Chat Screenshot (a phone chat: bubbles, ticks, a stamp). Story: a message the reader really gets → the wrong reply and what it costs → the prompt → the good reply the AI writes. 5 slides, in this order:',
     `1. cover: badge "${BADGE[kind]}"; context = { type "chat", from: who sends it, a person the audience knows (Chacha ji, Boss, Landlord, Client, Mummy), at most 24 characters; text: their message, at most 120 characters, the way they really write it }; hook = the question, at most 7 words, one *key* word; sub at most 10 words.`,
@@ -101,5 +116,5 @@ const PLANS = {
 
 /** The SLIDES part of the AI's instructions for a template post. */
 export function templatePromptLines(post) {
-  return [...PLANS[post.template](post.kind), 'RULES', ...COMMON(post.kind)];
+  return [...PLANS[post.template](post.kind, post.language), 'RULES', ...COMMON(post.kind)];
 }

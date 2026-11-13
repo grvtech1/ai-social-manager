@@ -11,6 +11,7 @@ import { nowIso, parseJson, truncate } from '../core/util.js';
 import { IMAGE_POST_KINDS, MAX_SLIDES, MIN_SLIDES, TEMPLATE_IDS, slideLineOk, validateImagePost } from './spec.js';
 import { AUTO_ORDER, TEMPLATE_RULES } from './templates/rules.js';
 import { aiSchemaFor, templatePromptLines } from './templates/prompts.js';
+import { brandFor } from './logos.js';
 import { createImagePost } from './store.js';
 import { ICON_NAMES } from './icons.js';
 import { HOOK_WORDS, pickHook, scoreHook } from './hooks.js';
@@ -269,11 +270,14 @@ function assemble(post, data, sources, settings) {
   const drawn = (data.slides ?? []).map((s) => withIcons(tidy(CITES.has(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s)));
   const { slides, options } = withBestHook(drawn, data.hooks, { kind: post.kind, template });
   // a search the slide rules would refuse (a hidden character, a bare web address) is left out, never the whole post
+  // the logo of a Newsroom post: the company named in the title and the sources (plain word matching, never an AI's claim)
+  const brand = template === 'newsroom' ? brandFor({ title: data.title ?? post.title, texts: sources.map((s) => `${s.publisher} ${s.title} ${s._ev?.summary ?? ''} ${s._ev?.what_changed ?? ''}`) }) : null;
   const query = post.kind === 'news' ? clean(data.photoQuery, 60) : '';
   const photoQuery = query.length >= 2 && slideLineOk(query, 60) ? query : '';
   return {
     kind: post.kind,
     template,
+    ...(brand ? { brand } : {}),
     language: settings.audience.language ?? 'hinglish',
     title: data.title,
     slides,

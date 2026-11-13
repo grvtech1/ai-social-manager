@@ -277,6 +277,7 @@ export const STRINGS = deepFreeze({
     kinds: { news: 'AI and tech news', daily: 'AI trick', work: 'Office hack' },
     templates: {
       auto: { name: 'Auto', help: 'The app picks the look that fits the post.' },
+      newsroom: { name: 'Newsroom', help: 'A dark news look with the company logo, a big headline over a real photo, big numbers and a Confirmed vs Not stated check.' },
       breaking: { name: 'Breaking news', help: 'A news look with a red BREAKING bar: what happened, how, what to learn.' },
       chat: { name: 'Chat screenshot', help: 'A phone chat: a wrong reply, the prompt, then the right reply.' },
       quiz: { name: 'Quiz', help: 'A game show: a question, A or B, then the answer.' },

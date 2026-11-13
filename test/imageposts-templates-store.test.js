@@ -39,20 +39,20 @@ test('a post remembers its template; posts made before templates read as classic
 test('Auto picks a template that suits the kind and that the last two posts did not use', () => {
   const db = freshDb('templates-store-2');
   assert.equal(chooseTemplate(db, 'work', 'auto'), 'mistake');
-  assert.equal(chooseTemplate(db, 'news', 'auto'), 'breaking');
+  assert.equal(chooseTemplate(db, 'news', 'auto'), 'newsroom');
   assert.equal(chooseTemplate(db, 'daily', 'auto'), 'chat');
   createImagePost(db, { kind: 'work', title: 'a', theme: 'x', template: 'mistake' });
   assert.equal(chooseTemplate(db, 'work', 'auto'), 'chat');
   createImagePost(db, { kind: 'daily', title: 'b', theme: 'y', template: 'chat' });
   assert.equal(chooseTemplate(db, 'work', 'auto'), 'top3');
-  assert.equal(chooseTemplate(db, 'news', 'auto'), 'breaking');
+  assert.equal(chooseTemplate(db, 'news', 'auto'), 'newsroom');
   // a rejected or failed post does not count
   const r = createImagePost(db, { kind: 'daily', title: 'c', theme: 'z', template: 'top3' });
   db.run("UPDATE image_posts SET state = 'rejected' WHERE id = ?", r.id);
   assert.equal(chooseTemplate(db, 'work', 'auto'), 'top3');
   // a named template is used as it is when it suits the kind
   assert.equal(chooseTemplate(db, 'news', 'quiz'), 'quiz');
-  assert.equal(chooseTemplate(db, 'news', null), 'breaking');
+  assert.equal(chooseTemplate(db, 'news', null), 'newsroom');
 });
 
 test('a template that does not suit the kind is refused when the post is made', () => {

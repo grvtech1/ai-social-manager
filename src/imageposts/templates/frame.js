@@ -231,12 +231,12 @@ export function footerRow({ slide, post, theme }) {
  * A picture in a rounded frame, its credit on a dark chip at the bottom right. fit 'slice' fills the frame (a real
  * photo, cropped at the edges); 'meet' shows all of it on a white card (a screenshot must never lose its edges).
  */
-export function photoPanel(img, { x, y, w, h, rx = 26, credit = null, id = 'ph', shadow = true, fit = 'slice' }) {
+export function photoPanel(img, { x, y, w, h, rx = 26, credit = null, id = 'ph', shadow = true, fit = 'slice', align = 'xMidYMid' }) {
   const uri = img.uri ?? dataUri(img.file, img.mime);
   const inset = fit === 'meet' ? 16 : 0;
   const frame = `<clipPath id="${id}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}"/></clipPath>` +
     (shadow ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${rx}" fill="#FFFFFF" filter="url(#tplShadow)"/>` : '') +
-    `<image href="${uri}" x="${x + inset}" y="${y + inset}" width="${w - 2 * inset}" height="${h - 2 * inset}" preserveAspectRatio="xMidYMid ${fit}" clip-path="url(#${id})"/>`;
+    `<image href="${uri}" x="${x + inset}" y="${y + inset}" width="${w - 2 * inset}" height="${h - 2 * inset}" preserveAspectRatio="${align} ${fit}" clip-path="url(#${id})"/>`;
   return frame + (credit ? creditChip(credit, { right: x + w - 16, bottom: y + h - 14 }) : '');
 }
 

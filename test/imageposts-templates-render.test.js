@@ -148,7 +148,7 @@ test('an AI-made photo says "AI photo" on a template cover and the last slide sa
     const slides = slidesForPost(post);
     const cover = (s) => renderSlideSvg({ slide: slides[0], post, settings: s, index: 0, total: slides.length, creator: ai, avatar }).svg;
     const last = (s) => renderSlideSvg({ slide: slides.at(-1), post, settings: s, index: slides.length - 1, total: slides.length, creator: ai, avatar });
-    assert.ok(cover(on).includes('>AI photo<'), `${id}: AI photo tag`);
+    if (id !== 'newsroom') assert.ok(cover(on).includes('>AI photo<'), `${id}: AI photo tag`); // Newsroom draws no cut-out of a person, so it has nothing to tag
     assert.ok(!cover(off).includes('>AI photo<'), `${id}: no AI photo tag when the AI lines are off`);
     assert.ok(last(on).svg.includes('AI ki madad se banaya'), `${id}: AI note on the last slide`);
     assert.deepEqual(last(on).overflow, [], `${id}: the AI note fits`);

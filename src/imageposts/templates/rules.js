@@ -18,6 +18,11 @@ export const TEMPLATE_RULES = Object.freeze({
     kinds: ['news'], ctaInline: true, cover: ['photo', 'person'],
     types: ['cover', 'quote', 'timeline', 'point', 'stat', 'lesson', 'list', 'shot', 'cta'],
   },
+  // Newsroom: the dark, brand-coloured news look (design v4): a company logo plate, a big headline over a real photo, stat tiles, fact-check rows.
+  newsroom: {
+    kinds: ['news'], ctaInline: true, cover: ['photo'],
+    types: ['cover', 'quote', 'timeline', 'point', 'stat', 'lesson', 'list', 'shot', 'cta'],
+  },
   chat: {
     kinds: ['daily', 'work'], ctaInline: true, cover: ['context'],
     types: ['cover', 'chat', 'prompt', 'steps', 'point', 'list', 'shot', 'cta'],
@@ -41,7 +46,7 @@ export const TEMPLATE_IDS = Object.freeze(Object.keys(TEMPLATE_RULES));
 // "Auto": the templates that tell each kind of post best, best first. The first one the last two posts did not use
 // wins, so the feed keeps changing its look (his 17 Oct complaint: "posts ek jaise dikhte hain").
 export const AUTO_ORDER = Object.freeze({
-  news: ['breaking', 'quiz', 'classic'],
+  news: ['newsroom', 'breaking', 'quiz', 'classic'],
   daily: ['chat', 'quiz', 'top3', 'classic'],
   work: ['mistake', 'chat', 'top3', 'classic'],
 });

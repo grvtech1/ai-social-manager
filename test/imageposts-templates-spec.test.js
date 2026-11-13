@@ -13,7 +13,7 @@ const issuesOf = (post) => {
 };
 
 test('templates: every sample post is valid as written, and posts without a template stay classic', () => {
-  assert.deepEqual(TEMPLATE_IDS, ['classic', 'breaking', 'chat', 'quiz', 'mistake', 'top3']);
+  assert.deepEqual(TEMPLATE_IDS, ['classic', 'breaking', 'newsroom', 'chat', 'quiz', 'mistake', 'top3']);
   for (const [id, post] of Object.entries(TEMPLATE_SAMPLES)) {
     const r = validateImagePost(clone(post));
     assert.equal(r.ok, true, `${id}: ${JSON.stringify(r.issues)}`);
@@ -164,11 +164,11 @@ test('templates: a real photo slide carries its credit', () => {
 const HINGLISH = /\b(akhbaar|jaisa|laal|patti|kya|hua|kaise|sabak|badi|ke liye|phone ki|galat|galti|galtiyan|sahi|ka sahi|roz|peela|kaala|sawaal|jawab|phir|badhate|har slide|naya|rang|kaunsa|lein|pehle|wala|safed|karo|guess karo)\b/i;
 
 test('templates: the name and the help of every template are plain English (no Hinglish), and each help is one short sentence or two', () => {
-  assert.equal(TEMPLATE_INFO.length, 6);
+  assert.equal(TEMPLATE_INFO.length, 7);
   for (const t of TEMPLATE_INFO) {
     assert.doesNotMatch(t.name, HINGLISH, `${t.id}: the name "${t.name}"`);
     assert.doesNotMatch(t.help, HINGLISH, `${t.id}: the help "${t.help}"`);
     assert.ok(t.help.length >= 20 && t.help.length <= 140, `${t.id}: the help is ${t.help.length} characters`);
   }
-  assert.deepEqual(TEMPLATE_INFO.map((t) => t.name), ['Breaking News', 'Chat Screenshot', 'Quiz', 'Mistake vs right', 'Top 3 Countdown', 'Classic']);
+  assert.deepEqual(TEMPLATE_INFO.map((t) => t.name), ['Newsroom', 'Breaking News', 'Chat Screenshot', 'Quiz', 'Mistake vs right', 'Top 3 Countdown', 'Classic']);
 });

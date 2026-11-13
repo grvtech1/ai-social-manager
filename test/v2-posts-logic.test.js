@@ -250,10 +250,10 @@ test('slides in the detail: the real picture, the written label, the locked cove
 });
 
 // ---------- templates ----------
-test('the template picker: 6 + Auto, English names, a template that does not suit the kind is off with the reason', () => {
+test('the template picker: 7 + Auto, English names, a template that does not suit the kind is off with the reason', () => {
   const news = A.templateChoices({ kind: 'news', current: 'breaking', info: OPTIONS.templates });
-  assert.deepEqual(news.map((t) => t.id), ['auto', 'breaking', 'chat', 'quiz', 'mistake', 'top3', 'classic']);
-  assert.deepEqual(news.map((t) => t.name), ['Auto', 'Breaking news', 'Chat screenshot', 'Quiz', 'Mistake vs right', 'Top 3 countdown', 'Classic']);
+  assert.deepEqual(news.map((t) => t.id), ['auto', 'newsroom', 'breaking', 'chat', 'quiz', 'mistake', 'top3', 'classic']);
+  assert.deepEqual(news.map((t) => t.name), ['Auto', 'Newsroom', 'Breaking news', 'Chat screenshot', 'Quiz', 'Mistake vs right', 'Top 3 countdown', 'Classic']);
   assert.equal(news.find((t) => t.id === 'chat').disabled, true);
   assert.equal(news.find((t) => t.id === 'chat').reason, 'Not for AI and tech news');
   assert.equal(news.find((t) => t.id === 'breaking').checked, true);
@@ -277,9 +277,9 @@ test('J and K move through the posts and stop at the ends; the first J starts at
 });
 
 // ---------- the words ----------
-test('the strings block is complete: 6 templates + Auto, 5 filters, every state', () => {
+test('the strings block is complete: 7 templates + Auto, 5 filters, every state', () => {
   const T = S.posts;
-  assert.deepEqual(Object.keys(T.templates).sort(), ['auto', 'breaking', 'chat', 'classic', 'mistake', 'quiz', 'top3']);
+  assert.deepEqual(Object.keys(T.templates).sort(), ['auto', 'breaking', 'chat', 'classic', 'mistake', 'newsroom', 'quiz', 'top3']);
   assert.deepEqual(Object.keys(T.filters).sort(), ['all', 'approved', 'failed', 'label', 'published', 'review']);
   for (const k of ['making', 'review', 'approved', 'publishing', 'published', 'failed', 'rejected']) assert.ok(T.states[k], `state ${k}`);
   assert.deepEqual(T.kinds, { news: 'AI and tech news', daily: 'AI trick', work: 'Office hack' });
@@ -352,7 +352,7 @@ test('detail markup: one primary, Approve then Publish to Instagram, the locked 
   assert.match(text(review), /5 hashtags|of 5/);
   assert.match(text(review), /Value check 4 of 6/);
   assert.match(text(review), /name="ptpl"/);
-  assert.equal(count(review, /name="ptpl"/g), 7, '6 templates + Auto');
+  assert.equal(count(review, /name="ptpl"/g), 8, '7 templates + Auto');
   const approved = detailHtml(A.buildDetail(detail('approved'), { options: OPTIONS }), { selected: 0 });
   assert.equal(count(approved, /btn-neo|btn-primary/g), 1);
   assert.match(text(approved), /data-action="publish"/);
