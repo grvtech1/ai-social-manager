@@ -62,7 +62,7 @@ test('a link that is not http(s) is shown as text, never as a link', () => {
 
 test('the Checks tab shows the page, its link, what was found and a "Page still says this" button wired to confirm-source', () => {
   const panel = panelOf(fixture());
-  assert.match(panel, /1 page this video quotes has changed/);
+  assert.match(panel, /1 page this video quotes needs your check/);
   assert.match(panel, /href="https:\/\/www\.anthropic\.com\/claude-fable-and-mythos-5-2" target="_blank" rel="noopener noreferrer"/);
   assert.match(panel, /314 pts no longer on the page/);
   assert.match(panel, /data-action="confirm-source" data-source="s1"/);
@@ -71,7 +71,18 @@ test('the Checks tab shows the page, its link, what was found and a "Page still 
 
 test('no flagged page: no such section (the panel is unchanged)', () => {
   const panel = panelOf(fixture({ checks: [{ id: 's1', status: 'active', confirmable: false }] }));
-  assert.doesNotMatch(panel, /confirm-source|has changed|have changed/);
+  assert.doesNotMatch(panel, /confirm-source|needs your check|need your check/);
+});
+
+test('a title, note or link with quotes or tags is escaped; a link with a space, quote or tag is no link', () => {
+  const d = fixture();
+  d.version.package.sources[0] = { id: 's1', title: '<img src=x onerror=alert(1)> "quoted"', publisher: 'A', url: 'https://example.com/a" onmouseover="alert(1)' };
+  d.sourceChecks[0].note = '<script>alert(1)</script>';
+  assert.equal(model.sourcesToConfirm(d)[0].url, null, 'a quote in the link: not a link');
+  const panel = panelOf(d);
+  assert.doesNotMatch(panel, /<img src=x|<script>alert|onmouseover=/);
+  d.version.package.sources[0].url = 'https://example.com/a b';
+  assert.equal(model.sourcesToConfirm(d)[0].url, null, 'a space in the link: not a link');
 });
 
 test('the click is wired: the route has the confirm-source action, the api posts to the confirm route, the strings exist', () => {

@@ -199,7 +199,7 @@ export const STRINGS = deepFreeze({
     // QC single tick: the failing checks in the Checks tab and his one tick. {when} is a day and time such as "9 Nov, 18:40".
     accept: {
       hardHead: { one: '{n} check must be fixed first', other: '{n} checks must be fixed first' }, noTick: 'No tick for this one. {why}', how: 'How to fix: {fix}',
-      sourcesHead: { one: '{n} page this video quotes has changed', other: '{n} pages this video quotes have changed' },
+      sourcesHead: { one: '{n} page this video quotes needs your check', other: '{n} pages this video quotes need your check' },
       sourcesBody: 'Open the page and read it. If it still says what the video says, press the button: the page counts as checked and the quality checks run again.',
       sourceNote: 'What the last check found: {note}', sourceBtn: 'Page still says this', sourceDone: 'Marked as checked. The quality checks are running again.',
       tasteHead: { one: '{n} check did not pass', other: '{n} checks did not pass' }, suggest: 'To change it: {fix}',

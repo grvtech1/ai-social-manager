@@ -57,7 +57,7 @@ function screensModel(d, screens) {
 }
 
 const CLOSED = new Set(['uploading', 'published']);
-const webLink = (u) => (/^https?:\/\//i.test(String(u ?? '')) ? String(u) : null);
+const webLink = (u) => (/^https?:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? String(u) : null);
 
 /**
  * The pages this video quotes that the re-check flagged and only he may clear ("Page still says this", POST /api/content/:id/sources/:sid/confirm):

@@ -84,10 +84,12 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   if (missingEvidence.length) {
     out.push(check('sources.fresh', 'Accuracy', 'Referenced evidence exists', 'fail', `Missing evidence: ${missingEvidence.map((s) => s.id).join(', ')}.`, 'Capture the sources again and update this version.'));
   } else if (pkg.timeSensitive && (!pkg.sources.length || pkg.sources.some((s) => !s.evidenceId) || unverifiable.length)) {
+    const flaggedIds = unverifiable.filter((s) => ['changed', 'disputed'].includes(evById[s.evidenceId].status)).map((s) => s.id);
     out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources can be checked', 'fail', 'Some sources are uncaptured or their latest check failed. Freshness has not been verified.',
       // a flagged page is cleared by him on the video itself: say where the button is (it sits under More → Sources, easy to miss)
-      unverifiable.length && pkg.sources.every((s) => s.evidenceId)
-        ? `Read ${unverifiable.map((s) => s.id).join(', ')} and press "Page still says this" if it still holds (in Checks; in the old Studio: More → Sources), or replace the source. The checks then run again.`
+      // only a page marked changed or disputed has the button (src/content/source-confirm.js CONFIRMABLE); a page whose re-check was blocked has none
+      flaggedIds.length && pkg.sources.every((s) => s.evidenceId)
+        ? `Read ${flaggedIds.join(', ')} and press "Page still says this" if it still holds (in Checks; in the old Studio: More → Sources), or replace the source. The checks then run again.${unverifiable.length > flaggedIds.length ? ' Another source could not be re-checked: open its link, then replace or capture it again.' : ''}`
         : 'Capture accessible primary sources and run QC again.'));
   } else if (pkg.timeSensitive) {
     const maxAge = (pkg.recap ? 35 : settings.research.newsMaxAgeDays) * 24;

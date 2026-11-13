@@ -33,6 +33,20 @@ test('a flagged source: the fix names the source and says to press "Page still s
   db.close();
 });
 
+test('a source whose re-check was only blocked (still active) has no button: the hint never names it as one to press', () => {
+  const { pkg, settings, evidence, db } = setup();
+  const blocked = pkg.sources[1];
+  const withBlocked = evidence.map((e) => (e.id === blocked.evidenceId ? { ...e, status: 'active', check_note: 'Blocked automated re-check' } : e));
+  const c = freshCheck(contentChecks(pkg, { settings, evidence: withBlocked }));
+  assert.ok(c.fix.includes(pkg.sources[0].id), 'the changed one is named');
+  assert.ok(!new RegExp(`Read [^.]*\\b${blocked.id}\\b`).test(c.fix), 'the blocked one is not named as one to press');
+  assert.match(c.fix, /could not be re-checked/);
+  // only a blocked one: nothing to press at all, so the capture advice
+  const onlyBlocked = evidence.map((e) => ({ ...e, status: 'active', check_note: e.id === blocked.evidenceId ? 'Blocked automated re-check' : null }));
+  assert.match(freshCheck(contentChecks(pkg, { settings, evidence: onlyBlocked })).fix, /Capture accessible primary sources/);
+  db.close();
+});
+
 test('a source that was never captured still gets the capture advice, and no hint points at a button that is not there', () => {
   const { pkg, settings, evidence, db } = setup({ uncaptured: true });
   const c = freshCheck(contentChecks(pkg, { settings, evidence }));
