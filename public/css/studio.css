@@ -17,6 +17,9 @@
   pointer-events: none;
   background: linear-gradient(to right, transparent, var(--bg));
 }
+/* The video's tabs: .tabs scrolls sideways (overflow-x: auto), and that also clips the "More" menu that opens below the row, so Sources,
+   History and the other tabs behind it could not be reached (found 13 Nov). The video's tabs are 4 + the More button: they wrap, never scroll. */
+#detail-tabs { overflow: visible; flex-wrap: wrap; }
 /* The Aur dropdown panel: sits below the tab row, z-indexed above content. */
 .aur-dropdown {
   position: absolute;
