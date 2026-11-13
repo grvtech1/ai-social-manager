@@ -31,13 +31,13 @@ test('public call: Gemini busy and OpenRouter busy -> Groq answers, Gemini is tr
   assert.ok(hosts.indexOf('generativelanguage.googleapis.com') < hosts.indexOf('api.groq.com'), 'Gemini is tried before Groq');
 });
 
-test('the Gemini leg tries exactly one model (3.8 Flash) before the next provider', async (t) => {
+test('the Gemini leg tries Gemini 4 Hydrogen, then 3.8 Flash as its only backup, before the next provider', async (t) => {
   const db = freshDb();
   const fetch = routedFetch([['generativelanguage.googleapis.com', busy], ['openrouter.ai', busy], ['api.groq.com', ok('openai/gpt-oss-120b')]]);
   t.mock.method(globalThis, 'fetch', fetch);
   await call(db, fakeSecrets(KEYS_SET));
   const geminiModels = fetch.requests.filter((r) => r.host === 'generativelanguage.googleapis.com').map((r) => r.body.model);
-  assert.deepEqual(geminiModels, ['gemini-3.8-flash']);
+  assert.deepEqual(geminiModels, ['gemini-4-hydrogen', 'gemini-3.8-flash']);
 });
 
 test('private call: Groq and Cloudflare are never contacted', async (t) => {

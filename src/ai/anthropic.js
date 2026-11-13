@@ -2,6 +2,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
+import { trimOverlongStrings } from './json-repair.js';
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
@@ -70,7 +71,13 @@ export async function anthropicStructured({ apiKey, model, effort, maxTokens, sy
   } catch {
     throw new AppError('ai_bad_output', 'The AI response was not valid JSON', { retryable: true });
   }
-  const parsed = schema.safeParse(json);
+  let parsed = schema.safeParse(json);
+  if (!parsed.success) {
+    // An over-long explanatory field is cut to its limit instead of failing the whole job; spoken text never is (src/ai/json-repair.js).
+    const cut = trimOverlongStrings(json, parsed.error.issues);
+    const again = cut.changed.length ? schema.safeParse(cut.value) : null;
+    if (again?.success) parsed = again;
+  }
   if (!parsed.success) {
     const first = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
     throw new AppError('ai_bad_output', `The AI response did not match the expected structure (${first})`, { retryable: true });

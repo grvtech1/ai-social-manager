@@ -105,3 +105,45 @@ export function extractJsonObject(text) {
   }
   return null;
 }
+
+// ---------- over-long explanatory fields ----------
+// A free model often writes a "rationale" or "whatChanged" a few characters over the schema's limit. That alone must not fail the whole
+// script job (44 minutes of retries have been spent on exactly this). Only fields that EXPLAIN may be cut, at a word boundary; spoken or
+// shown text (narration, hooks, headlines, captions, steps) is never touched: those stay an error and the next leg is tried.
+// Only fields that are explanations for the owner, never text that is published or shown on a slide (captions, descriptions, notes, context).
+const EXPLANATORY = /(rationale|whatChanged|whyItMatters|explanation|limitations)s?$/i;
+const isLongString = (i) => i?.code === 'too_big' && (i.origin === 'string' || i.type === 'string') && Number.isFinite(Number(i.maximum));
+
+/** Cut `text` to at most `max` characters at the last word boundary (a hard cut when one word is longer than the limit). */
+function cutAtWord(text, max) {
+  if (text.length <= max) return text;
+  const room = Math.max(1, max - 1); // one character for the ellipsis
+  const head = text.slice(0, room + 1);
+  const space = head.lastIndexOf(' ');
+  const base = (space >= Math.floor(room / 2) ? head.slice(0, space) : text.slice(0, room)).replace(/[\s,;:.\-–—]+$/, '');
+  return `${base}…`;
+}
+
+/**
+ * issues: zod issues of a failed parse. Returns { value, changed } where `value` is a copy of `json` with every over-long EXPLANATORY string
+ * cut to its limit and `changed` lists their paths. The input is never mutated; nothing else is touched.
+ */
+export function trimOverlongStrings(json, issues = []) {
+  const changed = [];
+  const copy = structuredClone(json);
+  for (const issue of issues) {
+    if (!isLongString(issue)) continue;
+    const path = issue.path ?? [];
+    const last = String(path.at(-1) ?? '');
+    if (!EXPLANATORY.test(last)) continue;
+    let holder = copy;
+    for (const key of path.slice(0, -1)) holder = holder?.[key];
+    const value = holder?.[path.at(-1)];
+    if (typeof value !== 'string') continue;
+    const cut = cutAtWord(value, Number(issue.maximum));
+    if (cut === value) continue;
+    holder[path.at(-1)] = cut;
+    changed.push(path.join('.'));
+  }
+  return { value: copy, changed };
+}

@@ -16,7 +16,7 @@ const TIMEOUT_MS = 20_000;
 // Shown when the key is missing or the list cannot be fetched (names seen on 12 Oct 2026).
 const BUILT_IN = Object.freeze({
   openai: ['gpt-5.5', 'gpt-5.5-pro', 'gpt-5.4', 'gpt-5.4-mini', 'gpt-5.2', 'gpt-5', 'gpt-4.1-mini'],
-  gemini: ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-pro-latest', 'gemini-2.5-pro'],
+  gemini: ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-pro-latest', 'gemini-2.5-pro'],
   anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-1', 'claude-haiku-4-5'],
 });
 const SECRET = { openai: 'openai_api_key', gemini: 'gemini_api_key', anthropic: 'anthropic_api_key' };

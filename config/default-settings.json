@@ -286,7 +286,7 @@
       "outputPerMTok": 0
     },
     "gemini": {
-      "model": "gemini-3.8-flash",
+      "model": "gemini-4-hydrogen",
       "freeTier": true,
       "inputPerMTok": 0,
       "outputPerMTok": 0
@@ -295,7 +295,7 @@
     "callDeadlineMs": 300000,
     "freeFallbacks": true,
     "fallbackModels": {
-      "gemini": "gemini-3.8-flash",
+      "gemini": "gemini-4-hydrogen",
       "github": "openai/gpt-4.1-mini",
       "openrouter": "nvidia/nemotron-3-ultra-550b-a55b:free",
       "agentrouter": "gpt-6.1-sol",

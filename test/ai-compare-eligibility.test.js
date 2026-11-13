@@ -20,7 +20,7 @@ test('the contestants are Gemini and OpenRouter, each with its model; never Agen
   assert.deepEqual(list.map((c) => c.id), ['gemini', 'openrouter']);
   const c = byId(list);
   assert.equal(c.gemini.eligible && c.openrouter.eligible, true);
-  assert.equal(c.gemini.model, 'gemini-3.8-flash');
+  assert.equal(c.gemini.model, 'gemini-4-hydrogen');
   assert.match(c.openrouter.model, /:free$/);
   assert.equal(c.gemini.name, 'Gemini');
 });
