@@ -98,7 +98,7 @@ export async function render(el, rest = [], params = {}) {
         <div class="card"><h2>Posts at ~72 h</h2>
           ${s.posts.length ? html`<div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th>Series</th><th class="num">Duration</th><th class="num">Views*</th><th class="num">Views now</th><th class="num">Avg % viewed</th><th class="num">Shares / 1k</th><th class="num">Saves / 1k reach</th><th class="num">Follows / subs</th><th>Unavailable</th><th></th></tr></thead><tbody>
             ${s.posts.map((p) => html`<tr><td>${p.title}${p.sample ? html` <span class="badge info">sample</span>` : ''}<div class="help">${fmtDate(p.publishedAt)} · ${p.mode}</div></td><td>${p.platform}</td><td class="small">${p.series}</td><td class="num">${num(p.durationSeconds, 0)}s</td>
-              <td class="num">${num(p.raw.views)}</td><td class="num">${p.latest ? html`${num(p.latest.value)}<div class="small muted">${ago(p.latest.at)}</div>` : '—'}</td><td class="num">${p.platform === 'facebook' ? 'not available' : pct(p.calc.avg_view_pct)}</td><td class="num">${num(p.calc.shares_per_1k_views ?? p.calc.shares_per_1k_reach, 1)}</td><td class="num">${num(p.calc.saved_per_1k_reach, 1)}</td>
+              <td class="num">${num(p.raw.views)}</td><td class="num">${p.latest ? html`${num(p.latest.value)}<div class="small muted">${ago(p.latest.at)}</div>` : '—'}</td><td class="num">${pct(p.calc.avg_view_pct)}</td><td class="num">${num(p.calc.shares_per_1k_views ?? p.calc.shares_per_1k_reach, 1)}</td><td class="num">${num(p.calc.saved_per_1k_reach, 1)}</td>
               <td class="num">${num(p.platform === 'youtube' ? p.calc.net_subscribers : p.raw.follows)}</td><td class="small">${p.unavailableCount ? html`<span class="badge warn">${p.unavailableCount}</span>` : '—'}</td><td><button class="btn sm ghost" data-post="${p.id}">Details</button></td></tr>`)}
           </tbody></table></div><p class="help">*Views use each platform's own definition (see Metric definitions).</p>` : html`<div class="empty">No published posts yet.</div>`}
         </div>
@@ -330,16 +330,17 @@ function retentionHtml(r) {
 function viewsNowCard(s) {
   const LABELS = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
   const tiles = ['youtube', 'instagram', 'facebook'].map((pl) => {
-    const vp = s.viewsByPlatform?.[pl] ?? { posts: 0, withViews: 0, median: null, lastCollectedAt: null, newest: null, n: 0 };
+    const vp = s.viewsByPlatform?.[pl] ?? { posts: 0, withViews: 0, median: null, lastCollectedAt: null, top: null, n: 0 };
     const label = LABELS[pl];
     if (!vp.posts) return html`<div class="card stat"><div class="label">${label}</div><div class="value">—</div><div class="small muted">No posts</div></div>`;
     if (!vp.withViews) return html`<div class="card stat"><div class="label">${label}</div><div class="value">—</div><div class="small muted">${vp.posts} post${vp.posts !== 1 ? 's' : ''} · no view data yet — connect the account in Publishing → Accounts</div></div>`;
-    return html`<div class="card stat"><div class="label">${label}</div><div class="value">${num(vp.median)}</div><div class="small muted">${vp.withViews} of ${vp.posts} post${vp.posts !== 1 ? 's' : ''} · last ${ago(vp.lastCollectedAt)}</div>${vp.newest ? html`<div class="small">Top: ${vp.newest.title} (${num(vp.newest.views)})</div>` : ''}</div>`;
+    return html`<div class="card stat"><div class="label">${label}</div><div class="value">${num(vp.median)}</div><div class="small muted">${vp.withViews} of ${vp.posts} post${vp.posts !== 1 ? 's' : ''} · last ${ago(vp.lastCollectedAt)}</div>${vp.top ? html`<div class="small">Top: ${vp.top.title} (${num(vp.top.views)})</div>` : ''}</div>`;
   });
   const byContent = new Map();
   for (const p of s.posts) {
     if (!byContent.has(p.contentId)) byContent.set(p.contentId, { title: p.title, posts: {} });
-    byContent.get(p.contentId).posts[p.platform] = p;
+    const bucket = byContent.get(p.contentId).posts;
+    if (!bucket[p.platform]) bucket[p.platform] = p;   // s.posts is newest published first: a video published again shows its newest version
   }
   const rows = [...byContent.values()].slice(0, 30);
   return html`<div class="card"><h2>Views now</h2>

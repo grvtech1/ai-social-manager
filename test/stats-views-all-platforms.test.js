@@ -93,7 +93,7 @@ test('viewsByPlatform exists for all three platforms when the database is empty'
       assert.equal(viewsByPlatform[pl].withViews, 0);
       assert.equal(viewsByPlatform[pl].median, null);
       assert.equal(viewsByPlatform[pl].lastCollectedAt, null);
-      assert.equal(viewsByPlatform[pl].newest, null);
+      assert.equal(viewsByPlatform[pl].top, null);
       assert.equal(viewsByPlatform[pl].n, 0);
     }
   } finally { db.close(); }
@@ -146,7 +146,7 @@ test('viewsByPlatform.lastCollectedAt is the most recent collection time across 
   } finally { db.close(); }
 });
 
-test('viewsByPlatform.newest is the post with the highest latest views', () => {
+test('viewsByPlatform.top is the post with the highest latest views', () => {
   const db = freshDb();
   try {
     const yt1 = pubPost(db, 'youtube', 'low views video');
@@ -154,8 +154,8 @@ test('viewsByPlatform.newest is the post with the highest latest views', () => {
     obs(db, yt1, 'youtube', 'views', 100);
     obs(db, yt2, 'youtube', 'views', 500);
     const { viewsByPlatform } = dashboardSummary(db, settingsFor(db));
-    assert.equal(viewsByPlatform.youtube.newest.views, 500);
-    assert.equal(viewsByPlatform.youtube.newest.title, 'high views video');
+    assert.equal(viewsByPlatform.youtube.top.views, 500);
+    assert.equal(viewsByPlatform.youtube.top.title, 'high views video');
   } finally { db.close(); }
 });
 
@@ -167,5 +167,53 @@ test('viewsByPlatform.facebook counts plays-only posts in withViews (plays is th
     const { viewsByPlatform } = dashboardSummary(db, settingsFor(db));
     assert.equal(viewsByPlatform.facebook.withViews, 1, 'plays fallback counts as a views observation');
     assert.equal(viewsByPlatform.facebook.median, 1000);
+  } finally { db.close(); }
+});
+
+// ---- review fixes (14 Nov) ----
+
+/** The same video published again as a new version on one platform: a second published post for the same content. */
+function republish(db, contentId, platform, publishedAt) {
+  const versionId = newId('ver');
+  const postId = newId('pst');
+  const now = nowIso();
+  db.run('INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, 2, ?, ?, ?, ?)', versionId, contentId, '{}', 'h2', 'test', now);
+  db.run('INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, published_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', postId, contentId, platform, versionId, 'apr_fake', 'published', 'api', publishedAt, now, now);
+  return postId;
+}
+
+test('a video published again as a new version counts once per platform, with the views of its newest version', () => {
+  const db = freshDb();
+  try {
+    const first = pubPost(db, 'youtube', 'Re-published video');
+    db.run("UPDATE posts SET published_at = '2026-11-01T10:00:00.000Z' WHERE id = ?", first);
+    const contentId = db.get('SELECT content_id FROM posts WHERE id = ?', first).content_id;
+    const second = republish(db, contentId, 'youtube', '2026-11-10T10:00:00.000Z');
+    obs(db, first, 'youtube', 'views', 100, '2026-11-12T10:00:00.000Z');
+    obs(db, second, 'youtube', 'views', 500, '2026-11-12T10:00:00.000Z');
+    const { viewsByPlatform, posts } = dashboardSummary(db, settingsFor(db));
+    assert.equal(viewsByPlatform.youtube.posts, 1, 'one video, not two');
+    assert.equal(viewsByPlatform.youtube.withViews, 1);
+    assert.equal(viewsByPlatform.youtube.median, 500, 'the newest version');
+    assert.equal(posts.length, 2, 'the Posts at ~72 h table still lists each version');
+    assert.equal(posts[0].id, second, 'newest published first (the Views now table relies on this order)');
+  } finally { db.close(); }
+});
+
+test('Facebook keeps its own average watch share in the per-platform medians (it is a real number, not "not available")', () => {
+  const db = freshDb();
+  try {
+    const id = pubPost(db, 'facebook', 'FB with watch time');
+    const approval = newId('apr');
+    const render = newId('rnd');
+    const row = db.get('SELECT content_id, version_id FROM posts WHERE id = ?', id);
+    db.run("INSERT INTO renders (id, content_id, version_id, status, duration_s, timings_json, created_at) VALUES (?, ?, ?, 'succeeded', 30, '{}', ?)", render, row.content_id, row.version_id, nowIso());
+    db.run("INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, decision, reviewer, acknowledged_json, created_at) VALUES (?, ?, ?, ?, 'h', 'approved', 'owner', '[]', ?)", approval, row.content_id, row.version_id, render, nowIso());
+    db.run('UPDATE posts SET approval_id = ? WHERE id = ?', approval, id);
+    obs(db, id, 'facebook', 'fb_reels_avg_watch_time', 12000);
+    const { byPlatform } = dashboardSummary(db, settingsFor(db));
+    const fb = byPlatform.find((g) => g.group.startsWith('facebook'));
+    assert.ok(fb, 'Facebook is in byPlatform');
+    assert.equal(fb.median, 40, '12 s of a 30 s video');
   } finally { db.close(); }
 });

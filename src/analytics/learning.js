@@ -186,7 +186,9 @@ export function dashboardSummary(db, settings) {
   // Per-platform latest-views summary: counts, median, last collected and the highest-views post.
   // Platforms are never compared directly (each defines "views" differently).
   const viewsByPlatform = Object.fromEntries(PLATFORMS.map((pl) => {
-    const plPosts = postsWithLatest.filter((p) => p.platform === pl);
+    // One entry per video: a video published again as a new version counts once, by its newest version (publishedPosts is newest first).
+    const seen = new Set();
+    const plPosts = postsWithLatest.filter((p) => p.platform === pl && !seen.has(p.contentId) && seen.add(p.contentId));
     const withViews = plPosts.filter((p) => p.latest !== null && Number.isFinite(p.latest.value));
     const values = withViews.map((p) => p.latest.value);
     const sorted = [...withViews].sort((a, b) => b.latest.value - a.latest.value);
@@ -196,7 +198,7 @@ export function dashboardSummary(db, settings) {
       withViews: withViews.length,
       median: median(values),
       lastCollectedAt,
-      newest: sorted[0] ? { title: sorted[0].title, views: sorted[0].latest.value } : null,
+      top: sorted[0] ? { title: sorted[0].title, views: sorted[0].latest.value } : null,
       n: withViews.length,
     }];
   }));
@@ -207,9 +209,7 @@ export function dashboardSummary(db, settings) {
     note: 'Metrics are compared only within a platform at ~72 h after publishing. YouTube, Instagram and Facebook define "views" differently and are never summed.',
     posts: postsWithLatest.map(({ unavailable, ...p }) => ({ ...p, unavailableCount: unavailable.length, unavailable: unavailable.slice(0, 20) })),
     viewsByPlatform,
-    // avg_view_pct breakdown: Facebook excluded — it has no native avg % viewed API field, and old data
-    // may carry a fake 0 from before analytics-fixes corrected the field name.
-    byPlatform: groupMedians(withData.filter((p) => p.platform !== 'facebook'), 'platform', metric),
+    byPlatform: groupMedians(withData, 'platform', metric),
     bySeries: groupMedians(withData, 'series', metric),
     byPillar: groupMedians(withData, 'pillar', metric),
     byDuration: groupMedians(withData, 'durationBucket', metric),
