@@ -15,6 +15,25 @@ const shareOf = (x) => (finite(x) === null ? null : `${Math.round(x * 100)}%`);
 const seconds = (x) => (finite(x) !== null && Math.round(x) > 0 ? `${Math.round(x)} s` : null);
 const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
 
+/** A small count for a small chip: 999, 1.3K, 12K, 1.2M. null when there is no number (never a made-up 0). */
+export function compactCount(x) {
+  if (!Number.isFinite(x) || x < 0) return null;
+  if (x < 1000) return String(Math.round(x));
+  const k = x < 10_000 ? Math.round(x / 100) / 10 : Math.round(x / 1000);
+  if (k < 1000) return `${k}K`;
+  return `${x < 10_000_000 ? Math.round(x / 100_000) / 10 : Math.round(x / 1_000_000)}M`;
+}
+
+/** The newest views of every platform for every video: { contentId: { youtube: 1337, instagram: null, ... } } (null = no reading yet). */
+export function viewsByVideo(why) {
+  const out = {};
+  for (const v of Array.isArray(why?.videos) ? why.videos : []) {
+    if (!v?.contentId) continue;
+    out[v.contentId] = Object.fromEntries(Object.entries(v.platforms ?? {}).map(([platform, s]) => [platform, finite(s?.views)]));
+  }
+  return out;
+}
+
 /** "just now", "16 minutes ago", "2 hours ago", "3 days ago": whole units that have passed; from 48 hours on it is counted in days. null when the time is not known. */
 export function readingAgo(iso, now = Date.now()) {
   const t = Date.parse(iso ?? '');

@@ -12,6 +12,7 @@ import { fmt, plural, icon, bindDisabledGuard } from '../../ui/button.js';
 import { pageHeader } from '../../ui/page-header.js';
 import { loading, error as errorBox, announceError } from '../../ui/state.js';
 import * as data from './videos.api.js';
+import { viewsByVideo } from './numbers.model.js';
 import { renderList, renderRecent, chipsHtml, filterChipHtml, toolbarHtml } from './list.view.js';
 import { scheduleHtml } from './schedule.view.js';
 import { actionInput, videoActions } from './actions.model.js';
@@ -39,7 +40,7 @@ function createPage(pageEl, addr) {
     const rem = parseFloat(globalThis.getComputedStyle(globalThis.document.documentElement).fontSize) || 16;
     return ($('.vwrap')?.clientWidth ?? 0) >= TWO_PANES_REM * rem;
   };
-  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, showAllRecent: false, filterHtml: null, actsHtml: null, menu: null, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), accepts: new Map(), screens: new Map() };
+  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, views: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, showAllRecent: false, filterHtml: null, actsHtml: null, menu: null, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), accepts: new Map(), screens: new Map() };
   const patch = (part) => { st = { ...st, ...part }; };
   let searchTimer = null;
 
@@ -58,7 +59,7 @@ function createPage(pageEl, addr) {
   // ---------- the list ----------
   function listOut(now) {
     const { snapshot } = st.snap;
-    const common = { videos: videos(), selectedId: st.selected, query: st.query, stage: st.addr.stage, phone: phone(), now, tz: v1.tz };
+    const common = { videos: videos(), views: st.views, selectedId: st.selected, query: st.query, stage: st.addr.stage, phone: phone(), now, tz: v1.tz };
     if (st.view === 'schedule') return { html: scheduleHtml(data.scheduleSlots(videos(), { now, tz: v1.tz, time: v1.settings?.publishing?.postTimes?.youtube ?? '18:30' })), total: 0, ids: [] };
     if (st.view === 'stage') return renderList({ ...common, showAllLive: st.showAllLive, showAllRecord: st.showAllRecord, live: data.liveHeader({ snapshot, query: st.query, stage: st.addr.stage }) });
     return renderRecent({ ...common, show: st.addr.show, showAll: st.showAllRecent });
@@ -187,6 +188,18 @@ function createPage(pageEl, addr) {
   }
 
   // ---------- loading and live updates ----------
+  // The view counts beside the platform chips ("YT 1.3K"). Extra to the list: if the numbers cannot be read the chips stay plain.
+  async function loadListViews() {
+    try {
+      const why = await data.loadNumbers().catch(() => null);
+      if (!st.alive || !why) return;
+      patch({ views: viewsByVideo(why) });
+      drawList();
+    } catch (err) {
+      console.error('The view counts did not draw', err);
+    }
+  }
+
   async function start({ force = false } = {}) {
     const first = await data.loadVideos({ force });
     // the router attaches this page just after render() returns: layout is measured only once it is on the page (a bounded wait)
@@ -200,6 +213,7 @@ function createPage(pageEl, addr) {
     patch({ snap: first });
     drawStrip();
     drawList();
+    loadListViews();
     if (!st.selected && st.view !== 'schedule' && twoPane() && st.ids.length) { patch({ selected: st.ids[0] }); drawList(); }
     await drawDetail(force);
     if (!st.off) patch({ off: data.onVideosChange(onStore) });

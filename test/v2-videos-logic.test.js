@@ -941,6 +941,7 @@ test('videos.css: in a narrow list a row is compact - a 44 px picture, a one-lin
   assert.equal(rule('[data-kind="v2"] .vrow .row-t')['-webkit-line-clamp'], '1', 'the title is one line');
   assert.equal(rule('[data-kind="v2"] .vrow .row-s')['flex-wrap'], 'nowrap', 'the sticker and its words stay on one line');
   assert.equal(rule('[data-kind="v2"] .vrow .row-s > :not(.tag)')['text-overflow'], 'ellipsis', 'a long sentence is cut, the sticker is not');
+  assert.equal(rule('[data-kind="v2"] .vrow .row-s:has(.vplat-n)')['flex-wrap'], 'wrap', '14 Nov: chips that carry view counts do not fit beside the sticker and date on a phone: they take the next line, never clipped');
   assert.equal(rule('[data-kind="v2"] .vrow-body').gap, '0', 'title and sticker line sit 2 px apart, not 4 + 4');
   assert.equal(rule('[data-kind="v2"] .vlist').gap, 'var(--pp-space-1)');
   assert.equal(rule('[data-kind="v2"] .vgroup + .vgroup')['margin-top'], 'var(--pp-space-4)');

@@ -8,9 +8,11 @@ import { icon, attr, safeLang, fmt, plural, button } from '../../ui/button.js';
 import { tag } from '../../ui/tag.js';
 import { empty } from '../../ui/state.js';
 import { segmented } from '../../ui/segmented.js';
+import { compactCount } from './numbers.model.js';
 import { groupVideos, groupTotals, shelfPlan, visibleIds, rowMeta, rowDate, topicLine, livePlatforms, platformWords, recentVideos, recentPlan, frameLabel } from './videos.api.js';
 
 const T = STRINGS.videos;
+const N = T.numbers;
 // the picture's own size (9:16): the browser keeps its box before the file arrives, so nothing moves when it does
 const THUMB = Object.freeze({ w: 54, h: 96 });
 
@@ -32,10 +34,14 @@ function thumbHtml(video) {
   return html`<span class="vthumb"><img src="${video.coverUrl}" alt="${video.title}" width="${THUMB.w}" height="${THUMB.h}" loading="lazy" decoding="async"></span>`;
 }
 
-function platformsHtml(video) {
+// One chip per live platform; with the numbers loaded, the chip also carries that platform's views ("YT 1.3K"), the spoken line the full count.
+function platformsHtml(video, views) {
   const keys = livePlatforms(video);
   if (!keys.length) return '';
-  return html`<span class="vplats"><span class="u-sr-only">${fmt(T.row.on, { platforms: platformWords(keys) })}</span>${keys.map((k) => html`<span class="vplat" aria-hidden="true">${T.platformShort[k] ?? k}</span>`)}</span>`;
+  const mine = views?.[video.id] ?? {};
+  const said = keys.filter((k) => Number.isFinite(mine[k])).map((k) => fmt(mine[k] === 1 ? N.viewsLine.one : N.viewsLine.other, { platform: T.platforms[k] ?? k, n: mine[k].toLocaleString('en-IN') }));
+  const chip = (k) => html`<span class="vplat" aria-hidden="true">${T.platformShort[k] ?? k}${Number.isFinite(mine[k]) ? html` <span class="vplat-n">${compactCount(mine[k])}</span>` : ''}</span>`;
+  return html`<span class="vplats"><span class="u-sr-only">${fmt(T.row.on, { platforms: platformWords(keys) })}${said.length ? `. ${said.join(', ')}` : ''}</span>${keys.map(chip)}</span>`;
 }
 
 function rowHtml(video, selectedId, opts) {
@@ -43,7 +49,7 @@ function rowHtml(video, selectedId, opts) {
   const date = rowDate(video, opts);
   const topic = topicLine(video);
   const current = video.id === selectedId ? 'true' : null;
-  return html`<a class="vrow" data-jk="${video.id}" href="#/videos/${encodeURIComponent(video.id)}"${attr('aria-current', current)}>${thumbHtml(video)}<span class="vrow-body"><span class="row-t"${attr('lang', safeLang(video.lang))}>${video.title}</span>${topic ? html`<span class="row-topic">${topic}</span>` : ''}<span class="row-s">${meta.stage ? tag({ stage: meta.stage }) : ''}${date ? html`<span>${date}</span>` : ''}${platformsHtml(video)}</span></span></a>`;
+  return html`<a class="vrow" data-jk="${video.id}" href="#/videos/${encodeURIComponent(video.id)}"${attr('aria-current', current)}>${thumbHtml(video)}<span class="vrow-body"><span class="row-t"${attr('lang', safeLang(video.lang))}>${video.title}</span>${topic ? html`<span class="row-topic">${topic}</span>` : ''}<span class="row-s">${meta.stage ? tag({ stage: meta.stage }) : ''}${date ? html`<span>${date}</span>` : ''}${platformsHtml(video, opts.views)}</span></span></a>`;
 }
 
 function moreRow(group) {
@@ -71,7 +77,7 @@ const clearSearch = (query) => empty({ title: fmt(T.noMatch, { q: String(query).
  * The By stage view. Returns { html, total, ids }: `total` is the number of videos the groups hold (what a search announces) and
  * `ids` the rows on screen in order (what J and K walk). Ideas are in none of the groups: they are in Ideas.
  */
-export function renderList({ videos, selectedId = null, query = '', stage = null, phone = false, showAllLive = false, showAllRecord = false, live = null, now = Date.now(), tz } = {}) {
+export function renderList({ videos, selectedId = null, query = '', stage = null, phone = false, showAllLive = false, showAllRecord = false, live = null, now = Date.now(), tz, views = null } = {}) {
   const searching = String(query).trim() !== '';
   const groups = groupVideos(videos, { query, stage });
   const total = sum(groupTotals(groups));
@@ -80,7 +86,7 @@ export function renderList({ videos, selectedId = null, query = '', stage = null
     return done(searching ? clearSearch(query) : empty({ title: fmt(T.filter.none, { stage: frameLabel(stage) }), body: '', action: { label: T.filter.showAll, href: '#/videos', size: 'sm' } }));
   }
   const plan = shelfPlan(groups, { phone, showAllLive, showAllRecord, filtered: searching || Boolean(stage) });
-  return done(html`${plan.map((g) => groupHtml(g, selectedId, { now, tz }, live))}`, total, visibleIds(plan));
+  return done(html`${plan.map((g) => groupHtml(g, selectedId, { now, tz, views }, live))}`, total, visibleIds(plan));
 }
 
 const CHIPS = Object.freeze(['needs', 'working', 'scheduled', 'live']);
@@ -103,7 +109,7 @@ function moreRecent(hidden) {
  * The Newest view (the default): every listed video newest first (videos.api.js recentVideos). The phone shows the 15 newest and a wide
  * screen 40, then "Show N older"; a search, a chip or a strip frame shows every match. Returns { html, total, ids }.
  */
-export function renderRecent({ videos, selectedId = null, query = '', stage = null, show = null, phone = false, showAll = false, now = Date.now(), tz } = {}) {
+export function renderRecent({ videos, selectedId = null, query = '', stage = null, show = null, phone = false, showAll = false, now = Date.now(), tz, views = null } = {}) {
   const searching = String(query).trim() !== '';
   const list = recentVideos(videos, { query, stage, show });
   if (list.length === 0 && !searching && !stage && !show) return firstVideo();
@@ -112,6 +118,6 @@ export function renderRecent({ videos, selectedId = null, query = '', stage = nu
     return done(searching ? clearSearch(query) : empty({ title: none, body: '', action: { label: T.filter.showAll, href: '#/videos', size: 'sm' } }));
   }
   const plan = recentPlan(list, { phone, showAll, filtered: searching || Boolean(stage) || Boolean(show) });
-  const opts = { now, tz };
+  const opts = { now, tz, views };
   return done(html`<div class="vlist">${plan.rows.map((v) => rowHtml(v, selectedId, opts))}${moreRecent(plan.hidden)}</div>`, list.length, plan.rows.map((v) => v.id));
 }

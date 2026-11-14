@@ -93,3 +93,23 @@ test('the markup: platform names, views, facts, the age, the never-added note an
   assert.doesNotMatch(String(numbersHtml(numbersModel(evil, 'x', { now: NOW }))), /<script>/);
   assert.equal(String(numbersHtml(null)), '', 'no model, nothing drawn');
 });
+
+// ---------- the list cards: a view count next to each platform chip ----------
+const { compactCount, viewsByVideo } = await import('../public/v2/features/videos/numbers.model.js');
+
+test('compact counts for a small chip: 0-999 as they are, 1.3K, 12K, 1.2M; nothing for a missing number', () => {
+  assert.deepEqual([0, 1, 999, 1000, 1337, 9950, 10_000, 12_499, 999_999, 1_250_000].map(compactCount), ['0', '1', '999', '1K', '1.3K', '10K', '10K', '12K', '1M', '1.3M']);
+  assert.equal(compactCount(null), null);
+  assert.equal(compactCount(undefined), null);
+  assert.equal(compactCount(Number.NaN), null);
+  assert.equal(compactCount(-3), null);
+});
+
+test('views by video: the newest views of each platform for every video; no reading stays null, never 0', () => {
+  const map = viewsByVideo(why);
+  assert.deepEqual(map.cnt_a, { youtube: 1337, instagram: 164, facebook: 1 });
+  assert.deepEqual(map.cnt_b, { youtube: null }, 'a fresh video: no reading yet');
+  assert.deepEqual(map.cnt_c, { facebook: 0 }, 'a real 0 stays 0');
+  assert.deepEqual(viewsByVideo(null), {});
+  assert.deepEqual(viewsByVideo({ videos: 'x' }), {});
+});

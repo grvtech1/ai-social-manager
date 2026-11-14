@@ -31,6 +31,7 @@
 [data-kind="v2"] .row-topic { overflow: hidden; color: var(--pp-text-2); font-size: .8125rem; line-height: 1.125rem; text-overflow: ellipsis; white-space: nowrap; }
 [data-kind="v2"] .vplats { display: inline-flex; flex: none; gap: var(--pp-space-1); }
 [data-kind="v2"] .vplat { padding: 0 var(--pp-space-1); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-tag); color: var(--pp-text-2); font-family: var(--pp-font-mono); font-size: .6875rem; line-height: 1rem; }
+[data-kind="v2"] .vplat-n { color: var(--pp-text); font-weight: 600; }
 /* The chips over the Newest list: links (the address keeps the filter), the current one marked by aria-current. */
 [data-kind="v2"] .vchips { display: flex; flex-wrap: wrap; gap: var(--pp-space-2); margin: 0 0 var(--pp-space-4); }
 [data-kind="v2"] .vchip { display: inline-flex; align-items: center; gap: var(--pp-space-1-5); min-height: 2.25rem; padding: 0 var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-round); background: var(--pp-surface); color: var(--pp-text); font-size: .875rem; line-height: 1.25rem; font-weight: 700; text-decoration: none; }
@@ -149,6 +150,7 @@
   [data-kind="v2"] .vchip { min-height: var(--pp-target); }
   [data-kind="v2"] .vrow .row-t { -webkit-line-clamp: 1; }
   [data-kind="v2"] .vrow .row-s { flex-wrap: nowrap; margin-top: var(--pp-space-0-5); }
+  [data-kind="v2"] .vrow .row-s:has(.vplat-n) { flex-wrap: wrap; } /* 14 Nov: with view counts the chips take the next line when they do not fit */
   [data-kind="v2"] .vrow .row-s > .tag { flex: none; }
   [data-kind="v2"] .vrow .row-s > :not(.tag) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   [data-kind="v2"] .more-row { padding: 0 var(--pp-space-3); }

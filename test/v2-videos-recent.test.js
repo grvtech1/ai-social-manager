@@ -253,3 +253,19 @@ test('toolbarHtml: Newest, By stage, Schedule in that order, the current one che
   assert.deepEqual(order, ['recent', 'stage', 'schedule']);
   assert.match(out, /value="recent" checked/);
 });
+
+test('renderRecent: a platform chip carries that platform\'s views ("YT 1.3K"); no number yet leaves the plain chip; a spoken line has the full numbers', () => {
+  const f = fixture();
+  const videos = build(f);
+  const views = { [f.oldButJustPosted]: { youtube: 1337 } };
+  const rows = rowsOf(listView.renderRecent({ videos, views, phone: false, now: NOW, tz: TZ }).html);
+  const row = rows.find((r) => r.id === f.oldButJustPosted);
+  assert.match(row.html, /<span class="vplat" aria-hidden="true">YT <span class="vplat-n">1\.3K<\/span><\/span>/);
+  assert.match(row.html, /YouTube 1,337 views/, 'the screen-reader line says the full number');
+  const plain = rows.find((r) => r.id !== f.oldButJustPosted && /class="vplat"/.test(r.html));
+  assert.ok(plain, 'a published video without numbers is in the list');
+  assert.doesNotMatch(plain.html, /vplat-n/);
+  assert.doesNotMatch(String(listView.renderRecent({ videos, phone: false, now: NOW, tz: TZ }).html), /vplat-n/, 'without the views map the list is as before');
+  const zero = rowsOf(listView.renderRecent({ videos, views: { [f.oldButJustPosted]: { youtube: 0 } }, phone: false, now: NOW, tz: TZ }).html).find((r) => r.id === f.oldButJustPosted);
+  assert.match(zero.html, /vplat-n">0</, 'a real 0 is shown');
+});
