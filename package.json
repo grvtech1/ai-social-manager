@@ -14,7 +14,8 @@
     "test:shuffle": "node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 --test-randomize test/*.test.js",
     "test:engine": "node --disable-warning=ExperimentalWarning test/engine/run.mjs",
     "samples": "node --disable-warning=ExperimentalWarning scripts/seed-samples.mjs",
-    "selftest": "node --disable-warning=ExperimentalWarning scripts/selftest.mjs"
+    "selftest": "node --disable-warning=ExperimentalWarning scripts/selftest.mjs",
+    "security:osv": "node scripts/osv-scan.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
