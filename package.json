@@ -15,7 +15,8 @@
     "test:engine": "node --disable-warning=ExperimentalWarning test/engine/run.mjs",
     "samples": "node --disable-warning=ExperimentalWarning scripts/seed-samples.mjs",
     "selftest": "node --disable-warning=ExperimentalWarning scripts/selftest.mjs",
-    "security:osv": "node scripts/osv-scan.mjs"
+    "security:osv": "node scripts/osv-scan.mjs",
+    "install:safe": "npm install --min-release-age=7"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
