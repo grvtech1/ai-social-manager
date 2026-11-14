@@ -176,8 +176,10 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
  */
 async function holdIfSourcesChanged(db, post, platformName, recheck) {
   const ids = (post.spec?.sources ?? []).map((s) => s.evidenceId).filter(Boolean);
+  // Nothing saved to check against (a hand-made post): say so, instead of "0 removed, 0 changed" and a bounce to review.
+  if (!ids.length) throw conflict(`Not sent to ${platformName}: this news post has no source saved as evidence, so the app cannot check it before posting`, 'Add the pages the slides cite under Research → Add evidence, then make the post from that topic.');
   const r = await recheck(db, ids);
-  if (ids.length && !r.removed.length && !r.changed.length && !r.unverifiable.length) return;
+  if (!r.removed.length && !r.changed.length && !r.unverifiable.length) return;
   const what = `${r.removed.length} source(s) removed, ${r.changed.length} changed, ${r.unverifiable.length} could not be checked`;
   if (sendBackToReview(db, post.id, `Held: ${what}. Read the sources again before approving.`)) {
     throw conflict(`Held: ${what}. Read the sources again before approving.`, 'Check the sources on the post page, fix the slides if needed, approve again.');

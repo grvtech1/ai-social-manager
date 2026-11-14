@@ -258,6 +258,36 @@ test('a news post whose source changed goes back to his review instead of out', 
   assert.equal(res.url, 'https://www.instagram.com/p/NEWS/');
 });
 
+// 14 Nov 2026: a hand-made news post (sources typed in, no evidence record) was approved, then held 3 times at publish with
+// "0 source(s) removed, 0 changed" (nothing to check), and the chained Facebook job failed on the bounce. It is now refused
+// where he can still act: at Approve, and at publish for a post that was approved before this rule, with the real reason.
+const NO_EVIDENCE = [{ id: 's1', url: 'https://example.com/a', publisher: 'Example', title: 'A page' }];
+
+test('a news post whose sources are not saved as evidence cannot be approved, and says why', async () => {
+  const { db, post } = await approvedPost('ip-jobs-noev-approve');
+  const p = getImagePost(db, post.id);
+  db.run("UPDATE image_posts SET kind = 'news', state = 'review', approved_hash = NULL, approved_at = NULL, spec_json = ? WHERE id = ?", JSON.stringify({ ...p.spec, kind: 'news', sources: NO_EVIDENCE }), post.id);
+  await assert.rejects(approveImagePost(db, post.id), /no source saved as evidence/);
+  assert.equal(getImagePost(db, post.id).state, 'review');
+  // one linked source is enough to approve
+  db.run('UPDATE image_posts SET spec_json = ? WHERE id = ?', JSON.stringify({ ...p.spec, kind: 'news', sources: [{ ...NO_EVIDENCE[0], evidenceId: 'ev_1' }] }), post.id);
+  assert.equal((await approveImagePost(db, post.id)).state, 'approved');
+});
+
+test('an already approved news post with no saved evidence is refused at publish with the real reason, and stays approved (no bounce to review)', async () => {
+  const { db, post, base } = await approvedPost('ip-jobs-noev-publish');
+  const p = getImagePost(db, post.id);
+  db.run('UPDATE image_posts SET kind = ?, spec_json = ? WHERE id = ?', 'news', JSON.stringify({ ...p.spec, kind: 'news', sources: NO_EVIDENCE }), post.id);
+  let sent = false;
+  const publish = async () => { sent = true; return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/X/' }; };
+  let asked = false;
+  const recheck = async () => { asked = true; return { ok: [], removed: [], changed: [], unverifiable: [] }; };
+  await assert.rejects(publishImagePostInstagram({ ...base, publish, recheck }), /no source saved as evidence/);
+  assert.equal(sent, false);
+  assert.equal(asked, false, 'nothing to re-check: no fetch is made');
+  assert.equal(getImagePost(db, post.id).state, 'approved', 'nothing changed, so it is not sent back to review');
+});
+
 test('with no tunnel named, Publish opens the temporary link for the step, sends .jpg links through it, and always closes it', async () => {
   const { db, post, base } = await approvedPost('ip-jobs-quick');
   const settings = base.settings;
