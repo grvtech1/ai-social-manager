@@ -59,10 +59,9 @@ export async function render(el, rest = [], params = {}) {
       mount(body, html`
         <div class="card"><h2>Why did views drop?</h2>
           <p class="small muted">Each new Short or Reel is shown to about ${w.rules.testBatch} people first. If they stay past 3 seconds and watch enough, the platform shows it to more people. Below is the breakdown for each video, using only the numbers the platform provided.</p>
-          ${w.videos.some((v) => v.platforms.youtube?.viewDefOld) ? html`<p class="small muted">⚠ One or more videos were published before 27 Aug 2026 (marked *). YouTube changed how views are counted on that date: views now count from the first frame of play. For a fair comparison across that date, use Engaged Views (not Views).</p>` : ''}
           <div class="table-wrap"><table><thead><tr><th>Video</th><th>Who speaks</th><th class="num">IG: 3-sec skip</th><th class="num">IG: avg watched</th><th class="num">YT: stayed</th><th class="num">Views YT / IG / FB</th><th>Signal</th></tr></thead><tbody>
             ${w.videos.map((v) => html`<tr>
-              <td>${v.title}${v.platforms.youtube?.viewDefOld ? ' *' : ''}<div class="small muted">${v.publishedAt ? fmtDate(v.publishedAt, false) : ''}${v.durationS ? ` · ${Math.round(v.durationS)} s` : ''}</div>${fmtTraffic(v.platforms.youtube) ? html`<div class="small muted">YT traffic: ${fmtTraffic(v.platforms.youtube)}</div>` : ''}</td>
+              <td>${v.title}<div class="small muted">${v.publishedAt ? fmtDate(v.publishedAt, false) : ''}${v.durationS ? ` · ${Math.round(v.durationS)} s` : ''}</div>${fmtTraffic(v.platforms.youtube) ? html`<div class="small muted">YT traffic: ${fmtTraffic(v.platforms.youtube)}</div>` : ''}</td>
               <td>${w.speakers[v.speaker] ?? v.speaker}</td>
               <td class="num">${pctOr(v.platforms.instagram?.skip)}</td>
               <td class="num">${secondsOr(v.platforms.instagram?.avgS)}${Number.isFinite(v.platforms.instagram?.share) ? html`<div class="small muted">${pctOr(v.platforms.instagram.share * 100)} video</div>` : ''}</td>

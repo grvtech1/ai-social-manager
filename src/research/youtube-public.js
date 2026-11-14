@@ -95,7 +95,7 @@ export function createYoutubePublic({ db, apiKey, timeZone = 'Asia/Kolkata', fet
     return (body.items ?? []).map((v) => ({
       videoId: v.id,
       // batchGetStats does not return title or channel — use videoStats when you need those.
-      views: Number(v.statistics?.viewCount ?? 0),
+      views: v.statistics?.viewCount === undefined ? null : Number(v.statistics.viewCount),
       likes: v.statistics?.likeCount === undefined ? null : Number(v.statistics.likeCount),
       comments: v.statistics?.commentCount === undefined ? null : Number(v.statistics.commentCount),
     }));

@@ -22,13 +22,34 @@ function insertObservation(db, { postId, platform, metric, value, ageHours, labe
 }
 
 /** Public counts of your own YouTube videos with the Data API key (no channel connection needed), or null without a key. */
-async function keyedPublicStats({ db, secrets, settings }) {
+/**
+ * The public-counts lookup: videos.batchGetStats first (its own quota bucket), the old videos.list call when the batch
+ * call fails or answers with nothing. The batch call is new (Jun 2026) and unproven on his channel, so it must never
+ * cost him the counts; the first fallback of a run is logged so a wrong endpoint does not stay invisible.
+ */
+export function withBatchFallback(yt, log = () => {}) {
+  let said = false;
+  return async (ids) => {
+    try {
+      const got = await yt.batchVideoStats(ids);
+      if (got.length) return got;
+    } catch (err) {
+      if (!said) {
+        said = true;
+        log(`YouTube batch stats failed, using the normal call (${String(err?.message ?? err).slice(0, 120)})`, null, 'warn');
+      }
+    }
+    return yt.videoStats(ids);
+  };
+}
+
+async function keyedPublicStats({ db, secrets, settings, log = () => {} }) {
   if (!secrets?.has('youtube_api_key')) return null;
   const yt = createYoutubePublic({ db, apiKey: await secrets.get('youtube_api_key'), timeZone: settings.publishing.timezone });
   // batchVideoStats uses its own quota bucket (10k/day, separate from the main pool) so it does not
   // compete with search, trending and competitor tracking calls. It returns views/likes/comments only
   // (no title) which is all that storePublicCounts needs.
-  return (ids) => yt.batchVideoStats(ids);
+  return withBatchFallback(yt, log);
 }
 
 /**
@@ -66,7 +87,7 @@ export async function collectSnapshot({ db, secrets, settings, postId, label = '
   const age = hoursBetween(post.published_at, new Date());
   const account = getAccount(db, post.platform);
   if (account.status !== 'connected') {
-    const lookup = post.platform === 'youtube' ? publicStats ?? (await keyedPublicStats({ db, secrets, settings })) : null;
+    const lookup = post.platform === 'youtube' ? publicStats ?? (await keyedPublicStats({ db, secrets, settings, log })) : null;
     const { got, failed } = await storePublicCounts(db, { post, lookup, age, label, log });
     if (got.length) {
       log(`YouTube ${label}: public counts (${got.join(', ')}) at ${age.toFixed(0)}h; watch time is entered in Analytics → Numbers due`);
@@ -83,7 +104,7 @@ export async function collectSnapshot({ db, secrets, settings, postId, label = '
     const values = await youtubeVideoMetrics({ accessToken, videoId: post.remote_id, startDate, endDate });
     if (!Object.keys(values).length) {
       // YouTube Analytics lags by a day or more: until it has rows, the public counts say how the video is doing.
-      const { got, failed } = await storePublicCounts(db, { post, lookup: publicStats ?? (await keyedPublicStats({ db, secrets, settings })), age, label, log });
+      const { got, failed } = await storePublicCounts(db, { post, lookup: publicStats ?? (await keyedPublicStats({ db, secrets, settings, log })), age, label, log });
       if (got.length) {
         log(`YouTube ${label}: Analytics has no rows yet; public counts (${got.join(', ')}) at ${age.toFixed(0)}h`);
         return { metrics: got.length, public: true };
