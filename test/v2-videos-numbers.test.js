@@ -99,6 +99,7 @@ const { compactCount, viewsByVideo } = await import('../public/v2/features/video
 
 test('compact counts for a small chip: 0-999 as they are, 1.3K, 12K, 1.2M; nothing for a missing number', () => {
   assert.deepEqual([0, 1, 999, 1000, 1337, 9950, 10_000, 12_499, 999_999, 1_250_000].map(compactCount), ['0', '1', '999', '1K', '1.3K', '10K', '10K', '12K', '1M', '1.3M']);
+  assert.equal(compactCount(999.6), '1K', 'a fractional count never reads "1000"');
   assert.equal(compactCount(null), null);
   assert.equal(compactCount(undefined), null);
   assert.equal(compactCount(Number.NaN), null);

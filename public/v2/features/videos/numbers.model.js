@@ -18,7 +18,7 @@ const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
 /** A small count for a small chip: 999, 1.3K, 12K, 1.2M. null when there is no number (never a made-up 0). */
 export function compactCount(x) {
   if (!Number.isFinite(x) || x < 0) return null;
-  if (x < 1000) return String(Math.round(x));
+  if (x < 999.5) return String(Math.round(x));
   const k = x < 10_000 ? Math.round(x / 100) / 10 : Math.round(x / 1000);
   if (k < 1000) return `${k}K`;
   return `${x < 10_000_000 ? Math.round(x / 100_000) / 10 : Math.round(x / 1_000_000)}M`;

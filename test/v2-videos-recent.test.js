@@ -268,4 +268,7 @@ test('renderRecent: a platform chip carries that platform\'s views ("YT 1.3K"); 
   assert.doesNotMatch(String(listView.renderRecent({ videos, phone: false, now: NOW, tz: TZ }).html), /vplat-n/, 'without the views map the list is as before');
   const zero = rowsOf(listView.renderRecent({ videos, views: { [f.oldButJustPosted]: { youtube: 0 } }, phone: false, now: NOW, tz: TZ }).html).find((r) => r.id === f.oldButJustPosted);
   assert.match(zero.html, /vplat-n">0</, 'a real 0 is shown');
+  // the By stage view draws the same rows: its chips carry the counts too
+  const stage = S(listView.renderList({ videos, views, phone: false, now: NOW, tz: TZ }).html);
+  assert.match(stage, /<span class="vplat-n">1\.3K<\/span>/, 'By stage shows the counts as well');
 });
