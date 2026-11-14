@@ -28,7 +28,15 @@ async function keyedPublicStats({ db, secrets, settings }) {
   // batchVideoStats uses its own quota bucket (10k/day, separate from the main pool) so it does not
   // compete with search, trending and competitor tracking calls. It returns views/likes/comments only
   // (no title) which is all that storePublicCounts needs.
-  return (ids) => yt.batchVideoStats(ids);
+  // The batch call is new (Jun 2026) and unproven on his channel: any error or an empty answer falls back to the old call,
+  // so the public counts are never lost to it.
+  return async (ids) => {
+    try {
+      const got = await yt.batchVideoStats(ids);
+      if (got.length) return got;
+    } catch { /* fall through to the old call */ }
+    return yt.videoStats(ids);
+  };
 }
 
 /**
