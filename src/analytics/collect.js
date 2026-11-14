@@ -1,7 +1,7 @@
 // Snapshot collection and manual import. Never invents numbers: anything the API does not
 // return is recorded as unavailable with the reason.
 import { z } from 'zod';
-import { youtubeAccessToken, youtubeRetention, youtubeVideoMetrics } from '../publishing/youtube.js';
+import { youtubeAccessToken, youtubePlaybackLocationSplit, youtubeRetention, youtubeVideoMetrics } from '../publishing/youtube.js';
 import { instagramInsights, instagramResolveShortcode, instagramToken } from '../publishing/instagram.js';
 import { facebookReelInsights, facebookToken } from '../publishing/facebook.js';
 import { getAccount } from '../publishing/oauth.js';
@@ -25,7 +25,10 @@ function insertObservation(db, { postId, platform, metric, value, ageHours, labe
 async function keyedPublicStats({ db, secrets, settings }) {
   if (!secrets?.has('youtube_api_key')) return null;
   const yt = createYoutubePublic({ db, apiKey: await secrets.get('youtube_api_key'), timeZone: settings.publishing.timezone });
-  return (ids) => yt.videoStats(ids);
+  // batchVideoStats uses its own quota bucket (10k/day, separate from the main pool) so it does not
+  // compete with search, trending and competitor tracking calls. It returns views/likes/comments only
+  // (no title) which is all that storePublicCounts needs.
+  return (ids) => yt.batchVideoStats(ids);
 }
 
 /**
@@ -89,6 +92,19 @@ export async function collectSnapshot({ db, secrets, settings, postId, label = '
       return { empty: true };
     }
     for (const [metric, value] of Object.entries(values)) insertObservation(db, { postId, platform: 'youtube', metric, value, ageHours: age, label, source: 'api' });
+    // Traffic split by playback location (insightPlaybackLocationType).
+    // Stored as individual traffic_LOCATION metrics so whyViews() can read them without a migration.
+    // A null result (data not ready yet) is not an error — the split arrives when Analytics has rows.
+    try {
+      const split = await youtubePlaybackLocationSplit({ accessToken, videoId: post.remote_id, startDate, endDate });
+      if (split) {
+        for (const [loc, viewCount] of Object.entries(split)) {
+          insertObservation(db, { postId, platform: 'youtube', metric: `traffic_${loc}`, value: viewCount, ageHours: age, label, source: 'api' });
+        }
+      }
+    } catch (err) {
+      log(`YouTube ${label}: playback location split unavailable (${String(err?.message ?? err).slice(0, 120)})`, null, 'warn');
+    }
     try {
       const curve = await youtubeRetention({ accessToken, videoId: post.remote_id, startDate, endDate });
       if (curve.length) insertObservation(db, { postId, platform: 'youtube', metric: 'retention_curve', value: curve.length, ageHours: age, label, source: 'api', raw: curve });

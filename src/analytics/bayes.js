@@ -78,3 +78,54 @@ export function pBetter(a, b, metric, { draws = DRAWS, seed = 7 } = {}) {
   }
   return { pBetter: Math.round((ahead / draws) * 1000) / 1000, draws };
 }
+
+// Draws for the nNeeded simulation: fewer than DRAWS (which is for the final pBetter answer) since
+// nNeeded averages K resamples and only needs to know when it crossed a threshold, not the exact value.
+const N_NEEDED_DRAWS = 800;
+
+/** Raw Bayesian bootstrap on plain value arrays (no empirical Bayes shrinkage). Used by nNeeded. */
+function rawPBetter(aVals, bVals, sign, seed) {
+  const rnd = mulberry32(seed >>> 0);
+  let ahead = 0;
+  for (let i = 0; i < N_NEEDED_DRAWS; i += 1) {
+    const d = sign * (drawMean(bVals, rnd) - drawMean(aVals, rnd));
+    if (d > 0) ahead += 1;
+    else if (d === 0) ahead += 0.5;
+  }
+  return ahead / N_NEEDED_DRAWS;
+}
+
+/**
+ * How many more videos per side are needed before pBetter can reach `target` (default 0.9)?
+ *
+ * Takes the same plain-number arrays that pBetter takes (i.e. the `.map(x => x.value)` output of
+ * videoValues, same as the caller in learning.js uses). Simulates by bootstrapping: draws N
+ * additional values per side from each side's empirical distribution and averages pBetter over K
+ * resamples.
+ *
+ * Returns 0 when already at target, a positive integer (the minimum N that reached the target),
+ * or null when the input is too small (< 2 per side) or the target was not reached within maxN.
+ *
+ * "Simulate with the same model" — uses the same Bayesian bootstrap as pBetter; no stats library.
+ */
+export function nNeeded(aVals, bVals, metric, { target = 0.9, maxN = 100, seed = 11 } = {}) {
+  if (aVals.length < 2 || bVals.length < 2) return null;
+  const sign = lowerIsBetter(metric) ? -1 : 1;
+  // Check current confidence using the raw bootstrap (same model, same plain-value convention).
+  if (rawPBetter(aVals, bVals, sign, 7) >= target) return 0;
+
+  const rnd = mulberry32(seed);
+  const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+  const K = 12; // resamples per N — enough for a stable average without being expensive
+
+  for (let n = 1; n <= maxN; n += 1) {
+    let pSum = 0;
+    for (let k = 0; k < K; k += 1) {
+      const extA = [...aVals, ...Array.from({ length: n }, () => pick(aVals))];
+      const extB = [...bVals, ...Array.from({ length: n }, () => pick(bVals))];
+      pSum += rawPBetter(extA, extB, sign, seed + k);
+    }
+    if (pSum / K >= target) return n;
+  }
+  return null; // could not reach target within maxN additional videos per side
+}

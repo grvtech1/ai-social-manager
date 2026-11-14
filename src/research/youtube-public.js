@@ -62,9 +62,56 @@ export function createYoutubePublic({ db, apiKey, timeZone = 'Asia/Kolkata', fet
     }));
   }
 
+  // videos.batchGetStats (Data API, 3 Jun 2026): quota cost of 1 unit in its own granular quota
+  // bucket (10,000 units/day, separate from the main pool). Use this for the regular stats pull
+  // in collect.js so it does not compete with search, trending and competitor tracking calls.
+  // Response: { items: [{ id, statistics: { viewCount, likeCount, commentCount } }], summary }
+  // Authorization: not required for public videos (API key is enough).
+  // Source: https://developers.google.com/youtube/v3/docs/videos/batchGetStats (Jun 2026)
+  async function batchStats(ids) {
+    if (!ids.length) return [];
+    const qs = new URLSearchParams({ part: 'statistics', id: ids.slice(0, 50).join(','), key: apiKey });
+    let res;
+    try {
+      res = await fetchImpl(`${API}/videos/batchGetStats?${qs}`, {
+        signal: AbortSignal.timeout(15_000),
+        headers: { Accept: 'application/json' },
+      });
+    } catch (err) {
+      throw new IntegrationError(`YouTube batchGetStats failed: ${String(err.message).split(apiKey).join('[key]')}`, { retryable: true });
+    }
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const reason = body?.error?.errors?.[0]?.reason ?? res.status;
+      throw new IntegrationError(`YouTube batchGetStats: ${String(body?.error?.message ?? reason).split(apiKey).join('[key]').slice(0, 200)}`, {
+        retryable: res.status >= 500,
+        hint: reason === 'quotaExceeded'
+          ? 'Daily batchGetStats quota used up; it resets at midnight Pacific time.'
+          : (res.status === 400 || res.status === 403)
+            ? 'Check the YouTube Data API key in Setup → Secrets.'
+            : null,
+      });
+    }
+    return (body.items ?? []).map((v) => ({
+      videoId: v.id,
+      // batchGetStats does not return title or channel — use videoStats when you need those.
+      views: Number(v.statistics?.viewCount ?? 0),
+      likes: v.statistics?.likeCount === undefined ? null : Number(v.statistics.likeCount),
+      comments: v.statistics?.commentCount === undefined ? null : Number(v.statistics.commentCount),
+    }));
+  }
+
   return {
     /** Public counts (views, likes, comments) of up to 50 videos, e.g. your own posts. */
     videoStats: stats,
+
+    /**
+     * Public counts (views, likes, comments) via videos.batchGetStats — uses its own quota
+     * bucket (separate from the main 10 k/day pool), so it does not compete with search and
+     * trending calls. Use this for the regular stats pull; use videoStats when you also need
+     * the video title or channel name.
+     */
+    batchVideoStats: batchStats,
 
     /** Privacy and upload state of a video returned by YouTube; absent/private videos may not be returned. */
     async videoStatus(id) {

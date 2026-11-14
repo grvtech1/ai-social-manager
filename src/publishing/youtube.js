@@ -296,3 +296,40 @@ export async function youtubeReply({ accessToken, parentId, text }) {
   if (!r.ok) throw apiError(r, 'reply');
   return r.json?.id;
 }
+
+// ─── Analytics: playback location split ─────────────────────────────────────
+// insightPlaybackLocationType dimension — documented values (Nov 6 2026 revision):
+//   SHORTS_FEED   views from the YouTube Shorts feed (new Nov 6 2026)
+//   SEARCH        views on the YouTube search results page
+//   WATCH         views on the YouTube watch page (suggested / end-screen)
+//   BROWSE        views from YouTube home / subscription feed
+//   EMBEDDED      views from embedded players on external sites
+//   NOTIFICATION  views from push notifications
+//   PROMOTED      views from paid promotions
+//   DIRECT        views from direct URL entry / unknown
+//   YT_OTHER, NO_LINK_EMBEDDED, NO_LINK_OTHER, IMMERSIVE_LIVE_FEED (also Nov 6 2026)
+// Source: https://developers.google.com/youtube/analytics/revision_history (6 Nov 2026)
+//         https://developers.google.com/youtube/analytics/dimensions#insightPlaybackLocationType
+//
+// Returns { LOCATION: views, ... } or null when the API has no rows yet (data lags by ≥ 1 day).
+export async function youtubePlaybackLocationSplit({ accessToken, videoId, startDate, endDate }) {
+  const q = new URLSearchParams({
+    ids: 'channel==MINE',
+    startDate,
+    endDate,
+    dimensions: 'insightPlaybackLocationType',
+    metrics: 'views',
+    filters: `video==${videoId}`,
+  });
+  const r = await request(`${ANALYTICS}?${q}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!r.ok) throw apiError(r, 'playback location split');
+  const rows = r.json?.rows ?? [];
+  const headers = (r.json?.columnHeaders ?? []).map((h) => h.name);
+  if (!rows.length) return null;
+  const locIdx = headers.indexOf('insightPlaybackLocationType');
+  const viewsIdx = headers.indexOf('views');
+  if (locIdx < 0 || viewsIdx < 0) return null;
+  const out = {};
+  for (const row of rows) out[String(row[locIdx])] = Number(row[viewsIdx]);
+  return out;
+}
