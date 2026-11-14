@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Pick 8 (14 Nov 2026): weekly OSV-Scanner vulnerability check.
-// Scans package-lock.json (npm) and requirements.txt (Python creator tools)
-// against the OSV.dev advisory database.
+// Scans package-lock.json (npm) against the OSV.dev advisory database. (There is no root Python requirements
+// file in this repo: the Python tools run in per-tool venvs and on Kaggle, which pin their own packages.)
 //
 // Run:  node scripts/osv-scan.mjs
 //       npm run security:osv
@@ -57,13 +57,6 @@ if (existsSync(lockfile)) {
   targets.push('--lockfile', lockfile);
 } else {
   process.stderr.write('Warning: package-lock.json not found — npm scan skipped.\n');
-}
-
-const reqsTxt = resolve(ROOT, 'requirements.txt');
-if (existsSync(reqsTxt)) {
-  targets.push('--lockfile', reqsTxt);
-} else {
-  process.stderr.write('Warning: requirements.txt not found — Python scan skipped.\n');
 }
 
 if (targets.length === 0) {
