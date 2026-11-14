@@ -123,6 +123,13 @@ export const STRINGS = deepFreeze({
   // R4-V2 P4-B2: the Videos pages (list, one video, schedule). {n}, {stage}, {title} and the like are filled in by code.
   videos: {
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
+    numbers: {
+      title: 'Numbers', latest: 'Latest reading {ago}', notIn: 'Not in yet', views: 'views',
+      none: 'No numbers yet. The first reading comes within a day of posting.',
+      note: 'Each platform counts views its own way, so these numbers are never added together.', seeStats: 'See all in Stats',
+      ago: { now: 'just now', min: '{n} min ago', hour: '{n} h ago', day: '{n} d ago' },
+      facts: { stayed: 'Stayed to watch', avg: 'Watched on average', likes: 'Likes', comments: 'Comments', reach: 'Reach', skip: 'Skipped in 3 s', shares: 'Shares', saves: 'Saves', avgWatch: 'Average watch' },
+    },
     strip: { one: 'Videos · {n} video', other: 'Videos · {n} videos' },
     stripIdeas: { one: ', {n} more is an idea', other: ', {n} more are ideas' },
     toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search', viewLabel: 'View', newest: 'Newest', byStage: 'By stage', schedule: 'Schedule' },

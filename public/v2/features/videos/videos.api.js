@@ -356,7 +356,9 @@ export async function loadVideos({ force = false } = {}) {
 }
 export const onVideosChange = (fn) => getAppData().store.subscribe(fn);
 export const loadDetail = (id, { signal } = {}) => ask(['videos:detail', id], () => http('GET', `/api/content/${enc(id)}`), { signal });
-export const dropDetail = (id) => invalidate(['videos:detail', id]);
+export const dropDetail = (id) => { invalidate(['videos:detail', id]); invalidate(['videos:numbers']); };
+/** The newest reading of every platform for every published video (the Numbers block of a video's page). */
+export const loadNumbers = () => ask(['videos:numbers'], () => http('GET', '/api/analytics/why-views'));
 /** Accounts and posts for the Publish dialog. Posts that cannot be read are null: the sheet reads them itself and tolerates a failure. */
 export const loadPublishInputs = () => Promise.all([http('GET', '/api/accounts'), http('GET', '/api/posts').catch(() => null)]).then(([accounts, posts]) => ({ accounts, posts }));
 

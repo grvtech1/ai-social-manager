@@ -127,6 +127,15 @@ function latestOf(db, postIds) {
   return out;
 }
 
+/** When each post's newest reading was taken: Map(post id → ISO time), missing for a post with no reading yet. */
+function latestReadingAt(db, postIds) {
+  const out = new Map();
+  if (!postIds.length) return out;
+  const rows = db.all(`SELECT post_id, MAX(collected_at) AS at FROM metric_observations WHERE post_id IN (${postIds.map(() => '?').join(',')}) AND metric != 'retention_curve' GROUP BY post_id`, ...postIds);
+  for (const r of rows) out.set(r.post_id, r.at);
+  return out;
+}
+
 /** The middle values of a list of videos: Instagram swipe and share watched, views on each platform. */
 function middles(videos) {
   const of = (platform, key) => median(videos.map((v) => v.platforms[platform]?.[key]).filter((x) => x !== null && x !== undefined));
@@ -143,6 +152,7 @@ export function whyViews(db, { rules = WHY } = {}) {
     FROM posts p JOIN content_items c ON c.id = p.content_id LEFT JOIN approvals a ON a.id = p.approval_id
     WHERE p.state = 'published' ORDER BY p.published_at`);
   const latest = latestOf(db, posts.map((p) => p.id));
+  const readAt = latestReadingAt(db, posts.map((p) => p.id));
   const byContent = new Map();
   for (const p of posts) byContent.set(p.content_id, [...(byContent.get(p.content_id) ?? []), p]);
   const videos = [...byContent.values()].map((list) => {
@@ -153,7 +163,7 @@ export function whyViews(db, { rules = WHY } = {}) {
       || db.get("SELECT duration_s, tts_provider FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", latestPost.version_id) || null;
     const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', latestPost.version_id)?.package_json, {});
     const durationS = Number.isFinite(render?.duration_s) ? round(render.duration_s, 1) : null;
-    const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, ...platformStats(p.platform, latest.get(p.id) ?? {}, durationS) }]));
+    const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, at: readAt.get(p.id) ?? null, ...platformStats(p.platform, latest.get(p.id) ?? {}, durationS) }]));
     const video = { contentId: first.content_id, title: first.title, publishedAt: first.published_at, durationS, speaker: speakerOf(pkg, render), platforms };
     return { ...video, verdict: verdictOf(video, rules) };
   }).reverse();

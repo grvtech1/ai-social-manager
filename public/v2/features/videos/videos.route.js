@@ -151,6 +151,18 @@ function createPage(pageEl, addr) {
     if (had) (fresh?.querySelector(`[data-action="${had}"]`) ?? menu?.button ?? $('#vdetail .vd-title'))?.focus?.();
   }
 
+  // The Numbers block (what each platform says about this video). Extra to the page: if the numbers cannot be read the page is as it was.
+  async function paintNumbers(id, gen) {
+    try {
+      const [why, { numbersModel }, { numbersHtml }] = await Promise.all([data.loadNumbers().catch(() => null), import('./numbers.model.js'), import('./numbers.view.js')]);
+      const slot = $('#vdetail [data-slot="numbers"]');
+      if (!slot || !st.alive || st.gen !== gen || st.selected !== id) return;
+      mount(slot, numbersHtml(numbersModel(why, id)));
+    } catch (err) {
+      console.error('The numbers did not draw', err);
+    }
+  }
+
   async function drawDetail(fresh = false) {
     const id = st.selected;
     const el = $('#vdetail');
@@ -164,7 +176,7 @@ function createPage(pageEl, addr) {
     if (fresh) data.dropDetail(id);
     try {
       const [d, view, acts] = await Promise.all([data.loadDetail(id), import('./detail.view.js'), import('./actions.view.js')]);
-      if (st.alive && st.gen === gen) paintDetail(d, video, view, acts);
+      if (st.alive && st.gen === gen) { paintDetail(d, video, view, acts); paintNumbers(id, gen); }
     } catch (err) {
       if (err?.name === 'AbortError' || !st.alive || st.gen !== gen) return;
       console.error('The video page did not draw', err);
