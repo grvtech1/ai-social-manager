@@ -1,88 +1,68 @@
 #!/usr/bin/env node
-// Pick 8 (14 Nov 2026): weekly OSV-Scanner vulnerability check.
-// Scans package-lock.json (npm) against the OSV.dev advisory database. (There is no root Python requirements
-// file in this repo: the Python tools run in per-tool venvs and on Kaggle, which pin their own packages.)
+// Weekly OSV-Scanner check of package-lock.json against the OSV.dev advisory database (Pick 8 of the 11 Nov R&D report).
+// There is no root Python requirements file in this repo: the Python tools run in per-tool venvs and on Kaggle, which pin
+// their own packages.
 //
-// Run:  node scripts/osv-scan.mjs
-//       npm run security:osv
+// Run:  npm run security:osv      (or: node scripts/osv-scan.mjs)
+// Exit: 0 = no known vulnerabilities, 1 = vulnerabilities found (osv-scanner's own code), 2 = osv-scanner is not
+//       installed, 3 = it could not run (spawn error or timeout), any other code = osv-scanner's own (127 error,
+//       128 no packages found: https://google.github.io/osv-scanner/output/#return-codes).
 //
-// REQUIRES: osv-scanner binary on PATH.
-// Install (one-time, Windows — Rs 0, open-source):
-//   winget install Google.OSVScanner
-//   -- or download the binary from https://github.com/google/osv-scanner/releases
-//      (pick osv-scanner_windows_amd64.exe, rename to osv-scanner.exe, put on PATH)
-//   -- or via Go: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest
-//
-// Offline mode: osv-scanner can work without network if the database is downloaded.
-// See: https://google.github.io/osv-scanner/
+// Needs the free, open-source osv-scanner (Google) on PATH, once:  winget install Google.OSVScanner
+// (or the binary from https://github.com/google/osv-scanner/releases, or: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest)
+// The scan flag form `osv-scanner scan -L <lockfile>` is the one in https://google.github.io/osv-scanner/usage/ (V2).
 
-import { execFileSync, execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const MAX_BYTES = 512 * 1024; // cap output to 512 KB to avoid runaway scan output
+const MAX_BYTES = 512 * 1024; // output cap: a runaway scan cannot flood the console
+const TIMEOUT_MS = 180_000; // osv.dev unreachable must not hang the weekly check
 
-/** Returns true if the named executable is on PATH. */
-function onPath(cmd) {
+const INSTALL_HELP = `osv-scanner is not installed (or not on PATH).
+
+Install it once, free and open-source (Google):
+  winget install Google.OSVScanner
+  or download from https://github.com/google/osv-scanner/releases (rename the file to osv-scanner.exe, add its folder to PATH)
+  or: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest
+
+Then run this again: npm run security:osv
+`;
+
+function installed() {
   try {
-    execSync(`where "${cmd}" 2>nul`, { stdio: 'pipe', encoding: 'utf8' });
+    execFileSync('osv-scanner', ['--version'], { stdio: 'ignore', timeout: 15_000 });
     return true;
-  } catch {
-    return false;
+  } catch (err) {
+    if (err?.code === 'ENOENT') return false;
+    return true; // it ran but returned an error for --version: it is there
   }
 }
 
-if (!onPath('osv-scanner')) {
-  process.stderr.write(`
-osv-scanner is not installed (or not on PATH).
-
-Install it once — it is free and open-source (Google):
-  winget install Google.OSVScanner
-  -- or download from https://github.com/google/osv-scanner/releases
-     (osv-scanner_windows_amd64.exe → rename to osv-scanner.exe → add folder to PATH)
-  -- or via Go: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest
-
-Then run this script again: node scripts/osv-scan.mjs
-`.trimStart());
-  process.exit(1);
+if (!installed()) {
+  process.stderr.write(INSTALL_HELP);
+  process.exit(2);
 }
-
-// Build the list of targets to scan.
-const targets = [];
 
 const lockfile = resolve(ROOT, 'package-lock.json');
-if (existsSync(lockfile)) {
-  targets.push('--lockfile', lockfile);
-} else {
-  process.stderr.write('Warning: package-lock.json not found — npm scan skipped.\n');
-}
-
-if (targets.length === 0) {
-  process.stderr.write('No lock files found to scan.\n');
+if (!existsSync(lockfile)) {
+  process.stderr.write('package-lock.json not found: nothing to scan.\n');
   process.exit(1);
 }
 
-process.stdout.write('osv-scanner: scanning\n');
-for (let i = 0; i < targets.length; i += 2) {
-  process.stdout.write(`  ${targets[i + 1]}\n`);
-}
-
+process.stdout.write(`osv-scanner: scanning ${lockfile}\n`);
 try {
-  const out = execFileSync('osv-scanner', ['scan', '--format=table', ...targets], {
-    encoding: 'utf8',
-    maxBuffer: MAX_BYTES,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const out = execFileSync('osv-scanner', ['scan', '-L', lockfile], { encoding: 'utf8', maxBuffer: MAX_BYTES, timeout: TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'] });
   process.stdout.write(out);
   process.stdout.write('\nosv-scanner: no known vulnerabilities found.\n');
 } catch (err) {
-  // osv-scanner exits non-zero when vulnerabilities are found (exit 1) or on
-  // internal error (exit 127+). Both cases print their own output.
-  const stdout = (err.stdout ?? '').slice(0, MAX_BYTES);
-  const stderr = (err.stderr ?? '').slice(0, MAX_BYTES);
+  const stdout = String(err.stdout ?? '').slice(0, MAX_BYTES);
+  const stderr = String(err.stderr ?? '').slice(0, MAX_BYTES);
   if (stdout) process.stdout.write(stdout);
   if (stderr) process.stderr.write(stderr);
-  process.exit(typeof err.status === 'number' ? err.status : 1);
+  if (typeof err.status === 'number') process.exit(err.status); // osv-scanner's own code (1 = vulnerabilities found)
+  process.stderr.write(`osv-scanner could not run (${err.code ?? 'error'}): ${String(err.message ?? err).slice(0, 200)}\n`);
+  process.exit(3);
 }

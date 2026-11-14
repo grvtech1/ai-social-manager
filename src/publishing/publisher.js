@@ -248,13 +248,12 @@ function abortCheck(db) {
 
 /**
  * His chosen cover as the YouTube thumbnail: tried once per upload (session.thumbnail remembers it). A refusal
- * is a note, never a failed publish; the automatic cover is never uploaded. Only called when `ready` (processing
- * complete): YouTube Shorts custom thumbnails must be uploaded after processingStatus=succeeded (Nov 3, 2026 doc).
+ * is a note, never a failed publish; the automatic cover is never uploaded. It is tried once, right after the upload: a
+ * refusal is retried only by the Apply cover button in Publishing → Posts (applyPostCover).
  * `cover`: the chosen cover the publish step checked against the approval (null: none).
  * Returns { session (a new object when something changed), note }.
  */
-export async function youtubeCoverStep({ cover, session, setThumbnail, ready = true, prepare = uploadableCover, log = () => {} }) {
-  if (!ready) return { session, note: null };
+export async function youtubeCoverStep({ cover, session, setThumbnail, prepare = uploadableCover, log = () => {} }) {
   let next = session;
   if (cover && !session.thumbnail) {
     try {
@@ -268,8 +267,8 @@ export async function youtubeCoverStep({ cover, session, setThumbnail, ready = t
       log(`YouTube did not take the cover (${said})`, null, 'warn');
     }
   }
-  const note = next.thumbnail?.startsWith('refused') ? `YouTube did not take the cover (${next.thumbnail.slice(8)}): set it in YouTube Studio.`
-    : next.thumbnail?.startsWith('failed') ? `Your chosen cover could not be sent to YouTube (${next.thumbnail.slice(8)}): set it in YouTube Studio if it offers that.` : null;
+  const note = next.thumbnail?.startsWith('refused') ? `YouTube did not take the cover (${next.thumbnail.replace(/^refused: ?/, '')}): press Apply cover in Publishing → Posts to try again, or set it in YouTube Studio.`
+    : next.thumbnail?.startsWith('failed') ? `Your chosen cover could not be sent to YouTube (${next.thumbnail.replace(/^failed: ?/, '')}): press Apply cover in Publishing → Posts to try again, or set it in YouTube Studio.` : null;
   return { session: next, note };
 }
 
@@ -459,9 +458,8 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, cover,
   }
   const videoId = session.videoId;
   // The cover is set right after the upload, as before. YouTube's thumbnails.set page (Nov 2026) asks to wait for
-  // processingStatus=succeeded, but nothing here would set the cover later (the verify job only reads the status), so
-  // gating on it would silently drop his chosen cover on most Shorts. A deferred apply in the verify job is the proper
-  // fix: until it exists the cover is tried at upload time and a refusal is a note (youtubeCoverStep `ready` is for that).
+  // processingStatus=succeeded, but only the manual Apply cover button would set it later (the verify job only reads the
+  // status), so gating on it would drop his chosen cover on most Shorts. A refusal is a note that names that button.
   const thumb = await youtubeCoverStep({ cover, session, setThumbnail: (file) => youtubeSetThumbnail({ accessToken, videoId, file }), log });
   if (thumb.session !== session) {
     session = thumb.session;

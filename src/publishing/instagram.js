@@ -51,7 +51,7 @@ function graphError(r, what) {
   const captionTooLong = /too long/i.test(message) && /caption/i.test(message);
   const tooManyHashtags = /too many hashtags/i.test(message);
   const hint = captionTooLong ? 'The caption is too long for Instagram: shorten it in the script editor.'
-    : tooManyHashtags ? 'Too many hashtags in the caption: use 20 or fewer.'
+    : tooManyHashtags ? 'Too many hashtags in the caption: use fewer hashtags.'
     : null;
   // Include the raw Graph API error code in details so callers can detect permission errors (10, 200).
   return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } });

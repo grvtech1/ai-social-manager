@@ -118,30 +118,15 @@ test('1b: too-many-hashtags error from Instagram carries a plain-English hint', 
 
 // ── 1c: YouTube Shorts thumbnail timing ──────────────────────────────────────
 
-test('1c: youtubeCoverStep skips thumbnail when processing is not complete (ready=false)', async () => {
+test('1c: youtubeCoverStep sets the thumbnail at upload time (no processing gate)', async () => {
   let called = false;
   const result = await youtubeCoverStep({
     cover: FAKE_COVER,
     session: { videoId: 'vid1' },
     setThumbnail: async () => { called = true; },
     prepare: passthroughPrepare,
-    ready: false,
   });
-  assert.equal(called, false, 'setThumbnail must NOT be called when processing is not done');
-  assert.equal(result.note, null, 'note must be null when skipped for processing');
-  assert.equal(result.session.videoId, 'vid1', 'session is returned unchanged');
-});
-
-test('1c: youtubeCoverStep sends thumbnail when processing is complete (ready=true, the default)', async () => {
-  let called = false;
-  const result = await youtubeCoverStep({
-    cover: FAKE_COVER,
-    session: { videoId: 'vid1' },
-    setThumbnail: async () => { called = true; },
-    prepare: passthroughPrepare,
-    // ready defaults to true — processing complete
-  });
-  assert.equal(called, true, 'setThumbnail must be called when processing is done');
+  assert.equal(called, true, 'setThumbnail is called at upload time');
   assert.equal(result.session.thumbnail, 'set');
   assert.equal(result.note, null);
 });

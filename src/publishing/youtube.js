@@ -106,8 +106,8 @@ function apiError(r, what) {
   const message = r.json?.error?.message ?? r.text?.slice(0, 200);
   // Jun 1, 2026: videos.insert and search.list each have their own quota bucket.
   const hints = {
-    quotaExceeded: what === 'upload'
-      ? 'Upload quota (videos.insert bucket) used up — uploads have their own daily limit. Resume tomorrow (Pacific time).'
+    quotaExceeded: what.startsWith('upload')
+      ? 'The upload limit for today is used up (uploads have their own daily limit). Try again tomorrow: it resets at midnight Pacific time.'
       : 'Daily API quota used up. Uploads resume tomorrow (Pacific time reset).',
     uploadLimitExceeded: 'The channel hit its daily upload limit.',
     forbidden: 'The account lacks permission for this action.',
@@ -147,9 +147,8 @@ async function queryOffset(uri, size) {
  * interrupted upload continue instead of creating a duplicate video.
  */
 /**
- * His chosen cover as the video's thumbnail (thumbnails.set, covered by the youtube.upload scope). On Shorts YouTube
- * takes custom thumbnails only from YouTube Partner Program channels (since 24 Jul 2026): callers treat a refusal
- * as a note, never as a failed publish.
+ * His chosen cover as the video's thumbnail (thumbnails.set, covered by the youtube.upload scope). YouTube may refuse it
+ * (for example while the video is still processing): callers treat a refusal as a note, never as a failed publish.
  */
 export async function youtubeSetThumbnail({ accessToken, videoId, file }) {
   const body = fs.readFileSync(file);
