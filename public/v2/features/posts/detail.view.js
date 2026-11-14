@@ -124,11 +124,15 @@ function destination(m, platform, name, ui) {
   const missing = (w.missing ?? []).length ? html`<details class="small pp-missing"><summary>${T.where.missingTitle}</summary><ul>${w.missing.map((x) => html`<li>${x}</li>`)}</ul></details>` : '';
   let body;
   if (w.posted) body = html`<p class="small">${fmt(T.where.postedAt, { name })}${w.url ? html` · <a class="pp-link" href="${w.url}" target="_blank" rel="noopener noreferrer">${T.where.openPost}</a>` : ''}</p>`;
-  else if (platform === 'facebook' && m.state === 'approved' && w.ready) {
+  else if (platform === 'instagram' && MARKABLE.has(m.state) && w.ready) {
+    // Its own place to publish: after a run that put Facebook out first (state 'published'), this is the only way back for Instagram.
+    body = html`<div class="pp-prow">${button({ size: 'sm', label: T.where.publishInstagram, action: 'publish', busy: m.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>`;
+  } else if (platform === 'facebook' && MARKABLE.has(m.state) && w.ready) {
     body = html`${w.halfSent ? html`<p class="small pp-warn">${T.where.facebookAgain}</p>` : ''}<div class="pp-prow">${button({ size: 'sm', label: w.page ? fmt(T.where.publishFacebookPage, { page: w.page }) : T.where.publishFacebook, action: "publish-facebook", busy: m.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>`;
   } else if (platform === 'youtube') body = html`<p class="small">${T.where.youtubeHow}</p>`;
   else body = missing;
-  return html`<li class="pp-pdest"><p class="pp-pdest-name"><strong>${name}</strong> <span class="small">${destLine(m, platform)}</span></p>${body}${!w.posted && MARKABLE.has(m.state) ? markForm(platform, name) : ''}</li>`;
+  const check = platform === 'instagram' && w.halfSent && !w.posted ? html`<p class="small pp-warn">${T.where.instagramAgain}</p>` : '';   // Instagram has it but the app could not confirm: look first, whatever the post's state
+  return html`<li class="pp-pdest"><p class="pp-pdest-name"><strong>${name}</strong> <span class="small">${destLine(m, platform)}</span></p>${check}${body}${!w.posted && MARKABLE.has(m.state) ? markForm(platform, name) : ''}</li>`;
 }
 
 function destLine(m, platform) {

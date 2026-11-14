@@ -392,11 +392,23 @@ function detailView(d) {
     ${editable && d.spec && !d.job ? shotForm(d) : ''}
 
     ${['approved', 'publishing', 'published'].includes(d.state) ? html`
+      ${/* Combined "Publish everywhere" card: shown when both IG and FB are ready and neither has been posted yet */
+        (!d.igPostedAt && !d.fbPostedAt && d.instagram?.ready && d.facebook?.ready) ? html`
+      <div class="card">
+        <h3>Publish everywhere</h3>
+        <p class="small muted">Post to all 3 platforms: Instagram and Facebook through the app now, YouTube by hand (see below).</p>
+        <div class="row">
+          <button class="btn primary" type="button" data-publish-all ${d.job ? 'disabled' : ''}>
+            ${(publishing('imagepost.publish') || publishing('imagepost.publish_facebook')) ? 'Publishing…' : 'Publish to Instagram and Facebook'}
+          </button>
+        </div>
+        <p class="small muted"><strong>YouTube</strong> — YouTube has no API for image posts. Post it by hand: <a href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">YouTube Studio</a> → <strong>Create post</strong> → add the slides → paste the caption → Post. Then mark it here.</p>
+      </div>` : ''}
       <div class="card">
         <h3>Instagram</h3>
-        ${d.state === 'publishing' && !d.job ? html`<div class="alert warn"><span>Publishing stopped midway. Open Instagram (or your Facebook Page) first: if the post is there, paste its link below and mark it posted. If not, press Publish again: it carries on where it stopped and never posts twice.</span></div>` : ''}
+        ${(d.state === 'publishing' || (d.igState?.published && !d.igPostedAt && !d.igUrl)) && !d.job ? html`<div class="alert warn"><span>Publishing stopped midway. Open Instagram (or your Facebook Page) first: if the post is there, paste its link below and mark it posted. If not, press Publish again: it carries on where it stopped and never posts twice.</span></div>` : ''}
         ${d.igPostedAt || d.igUrl ? html`<div class="alert good"><span>Posted${safeUrl(d.igUrl) ? html`: <a href="${d.igUrl}" target="_blank" rel="noopener noreferrer">${d.igUrl}</a>` : ''}</span></div>` : html`
-          ${d.instagram.ready ? html`<button class="btn primary" type="button" data-publish ${d.job ? 'disabled' : ''}>${publishing('imagepost.publish') ? 'Publishing…' : 'Publish carousel to Instagram'}</button>
+          ${d.instagram.ready ? html`<button class="btn ${!d.igPostedAt && !d.fbPostedAt && d.facebook?.ready ? 'ghost' : 'primary'} sm" type="button" data-publish ${d.job ? 'disabled' : ''}>${publishing('imagepost.publish') ? 'Publishing…' : 'Publish carousel to Instagram'}</button>
             ${d.instagram.via === 'quick' ? html`<p class="small muted">Instagram fetches the ${d.slideFiles.length} approved pictures through a free temporary Cloudflare link that the app opens for this post and closes right after (about 20–40 s extra).</p>` : ''}` : html`
             <p class="small"><strong>Post it from your phone:</strong> download the slides (or open this page on your phone and save them), Instagram app → + → Post → select the slides in order 1 → ${d.slideFiles.length} → paste the caption → Share. Then mark it here.</p>
             <details class="small"><summary>Publish from the app instead (needs)</summary><ul>${igMissing.map((m) => html`<li>${m}</li>`)}</ul></details>`}
@@ -405,7 +417,7 @@ function detailView(d) {
       <div class="card">
         <h3>Facebook Page</h3>
         ${d.fbPostedAt || d.fbUrl ? html`<div class="alert good"><span>Posted on Facebook${safeUrl(d.fbUrl) ? html`: <a href="${d.fbUrl}" target="_blank" rel="noopener noreferrer">${d.fbUrl}</a>` : ''}</span></div>` : html`
-          ${d.facebook?.ready ? html`<button class="btn primary" type="button" data-publish-fb ${d.job ? 'disabled' : ''}>${publishing('imagepost.publish_facebook') ? 'Publishing…' : `Publish to Facebook${d.facebook.page ? ` (${d.facebook.page})` : ''}`}</button>
+          ${d.facebook?.ready ? html`<button class="btn ${!d.igPostedAt && !d.fbPostedAt && d.instagram?.ready ? 'ghost' : 'primary'} sm" type="button" data-publish-fb ${d.job ? 'disabled' : ''}>${publishing('imagepost.publish_facebook') ? 'Publishing…' : `Publish to Facebook${d.facebook.page ? ` (${d.facebook.page})` : ''}`}</button>
             <p class="small muted">One post on your Page with all ${d.slideFiles.length} pictures in order and this caption. The pictures go up as files: no link or tunnel is needed.</p>
             ${d.fbState?.sent && !d.fbState?.published ? html`<div class="alert warn"><span>The post request already reached Facebook once. Press Publish again: it first looks for that post on your Page and never posts twice.</span></div>` : ''}` : html`
             <p class="small"><strong>Post it by hand:</strong> your Facebook Page → Create post → Photo/video → add the slides in order 1 → ${d.slideFiles.length} → paste the caption → Post. Then mark it here.</p>
@@ -468,6 +480,25 @@ async function drawDetail(el, id, refresh) {
   el.querySelector('[data-approve]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/approve`), 'Approved').then((r) => r && drawDetail(el, id, refresh)));
   el.querySelector('[data-publish]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/publish`), 'Publishing to Instagram…').then((r) => r && drawDetail(el, id, refresh)));
   el.querySelector('[data-publish-fb]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/publish-facebook`), 'Publishing to Facebook…').then((r) => r && drawDetail(el, id, refresh)));
+  el.querySelector('[data-publish-all]')?.addEventListener('click', () => {
+    const platforms = [];
+    if (!d.igPostedAt && d.instagram?.ready) platforms.push('Instagram');
+    if (!d.fbPostedAt && d.facebook?.ready) platforms.push('Facebook');
+    const platformList = platforms.join(' and ');
+    modal('Publish this post?', html`
+      <p class="small">The app will now post to <strong>${platformList}</strong>. YouTube is by hand (see below).</p>
+      <ul class="small">
+        ${platforms.includes('Instagram') ? html`<li><strong>Instagram</strong>: carousel with ${d.slideFiles?.length ?? 0} pictures + caption</li>` : ''}
+        ${platforms.includes('Facebook') ? html`<li><strong>Facebook</strong>: same pictures + caption</li>` : ''}
+        <li><strong>YouTube</strong>: YouTube Studio → Create → Create post → add pictures → paste caption → Post. Mark it here after.</li>
+      </ul>
+      <form><button class="btn primary" type="submit">Publish now</button></form>`.toString(), {
+      onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        act(e.submitter, () => api('POST', `/api/image-posts/${id}/publish-all`), 'Publishing…').then((r) => { if (r) { close(); drawDetail(el, id, refresh); } });
+      }),
+    });
+  });
   el.querySelector('[data-reject]')?.addEventListener('click', () => modal('Reject this post', html`<form>${field({ label: 'Why? (optional, helps the next one)', name: 'reason', value: '' })}<button class="btn" type="submit">Reject</button></form>`.toString(), {
     onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {
       e.preventDefault();

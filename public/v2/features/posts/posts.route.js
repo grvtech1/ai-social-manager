@@ -242,6 +242,19 @@ async function detailPage(ctx, pageEl, id) {
     approve: saved(write('approve', undefined, T.actions.approved, { focusPrimary: true })),
     publish: saved(write('publish', undefined, T.actions.publishStarted, { focusPrimary: true })),
     'publish-facebook': saved(write('publishFacebook', undefined, T.actions.facebookStarted)),
+    'publish-all': saved(async () => {
+      const where = model.where;
+      const platforms = [where.instagram.ready && !where.instagram.posted && 'Instagram', where.facebook.ready && !where.facebook.posted && 'Facebook'].filter(Boolean);
+      const yes = await ctx.sure({
+        title: T.actions.publishAllConfirmTitle,
+        body: T.actions.publishAllConfirmBody.replace('{names}', platforms.join(' and ')),
+        confirmLabel: T.actions.publishAllConfirmLabel,
+        cancelLabel: T.make.cancel,
+        doc: ctx.doc,
+      });
+      if (!yes) return;
+      await write('publishAll', undefined, T.actions.publishAllStarted, { focusPrimary: true })();
+    }),
     rewrite: () => fresh({}),
     'look-apply': async () => {
       const template = pageEl.querySelector('input[name="ptpl"]:checked')?.value ?? 'auto';

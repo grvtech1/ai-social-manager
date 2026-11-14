@@ -35,6 +35,7 @@ export const ENDPOINTS = Object.freeze({
   reject: ['POST', (id) => `/api/image-posts/${id}/reject`],
   publish: ['POST', (id) => `/api/image-posts/${id}/publish`],
   publishFacebook: ['POST', (id) => `/api/image-posts/${id}/publish-facebook`],
+  publishAll: ['POST', (id) => `/api/image-posts/${id}/publish-all`],
   posted: ['POST', (id) => `/api/image-posts/${id}/posted`],
 });
 
@@ -285,7 +286,7 @@ function whereOf(d) {
   const pictures = plural(Array.isArray(d.slideFiles) ? d.slideFiles.length : 0, T.pictures);
   return Object.freeze({
     pictures,
-    instagram: { ready: Boolean(ig.ready), missing: ig.missing ?? [], via: ig.via ?? null, posted: Boolean(d.igPostedAt || d.igUrl), url: safeLink(d.igUrl) },
+    instagram: { ready: Boolean(ig.ready), missing: ig.missing ?? [], via: ig.via ?? null, posted: Boolean(d.igPostedAt || d.igUrl), url: safeLink(d.igUrl), halfSent: Boolean(d.igState?.published && !(d.igPostedAt || d.igUrl)) },
     facebook: { ready: Boolean(fb.ready), missing: fb.missing ?? [], page: fb.page ?? null, posted: Boolean(d.fbPostedAt || d.fbUrl), url: safeLink(d.fbUrl), halfSent: Boolean(d.fbState?.sent && !d.fbState?.published) },
     youtube: { posted: Boolean(d.ytPostedAt || d.ytUrl), url: safeLink(d.ytUrl) },
   });
@@ -308,7 +309,8 @@ function statusOf(d, where) {
     case 'review': return pick('review', { tone: 'wait', primary: { label: T.status.review.button, action: 'approve', busy: Boolean(job) }, error });
     case 'approved': {
       if (!where.instagram.ready) return pick('approvedNoInstagram', { error });
-      return pick('approved', { sub: fmt(T.status.approved.sub, { pictures: where.pictures }), primary: { label: T.status.approved.button, action: 'publish', busy: Boolean(job) }, error });
+      const bothReady = where.instagram.ready && where.facebook.ready && !where.facebook.posted;
+      return pick('approved', { sub: fmt(T.status.approved.sub, { pictures: where.pictures }), primary: { label: bothReady ? T.status.approved.buttonAll : T.status.approved.button, action: bothReady ? 'publish-all' : 'publish', busy: Boolean(job) }, error });
     }
     case 'publishing': return job ? pick('publishing', { tone: 'app' }) : pick('publishingStopped', { tone: 'fix', primary: { label: T.status.publishingStopped.button, action: 'publish', busy: false }, error });
     case 'published': {

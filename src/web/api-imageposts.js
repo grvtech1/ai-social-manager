@@ -11,7 +11,7 @@ import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imagepos
 import { TEMPLATE_INFO } from '../imageposts/templates/index.js';
 import { templatePreview } from '../imageposts/templates/previews.js';
 import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
-import { facebookReadiness, instagramReadiness } from '../imageposts/jobs.js';
+import { facebookReadiness, instagramReadiness, publishImagePostAll } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../imageposts/edits.js';
@@ -39,6 +39,8 @@ const shotBody = z.object({
 }).strict();
 const postedBody = z.object({ platform: z.enum(['youtube', 'instagram', 'facebook']), url: z.string().trim().max(500).nullish() }).strict();
 const moveBody = z.object({ index: z.number().int().min(0).max(20), to: z.number().int().min(0).max(20) }).strict();
+// Publish everywhere takes no body: image posts cannot be scheduled, so a date or time is refused, never read as "now".
+const publishAllBody = z.object({}).strict();
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
 const removeCopyBody = z.object({ index: z.number().int().min(1).max(20) }).strict();
 const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
@@ -314,5 +316,13 @@ export function registerImagePosts(router, ctx) {
     const fb = facebookReadiness(db, settings);
     if (!fb.ready) throw conflict(`Facebook publishing is not ready: ${fb.missing.join('; ')}`, fb.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId: id }, idempotencyKey: `imagepost-publish-facebook:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+  });
+
+  // Publish to Instagram and Facebook together from one press. Only platforms that are ready and not yet posted
+  // are included; already-posted platforms are silently skipped so a re-press is always safe.
+  // YouTube has no API for image posts: its hand-steps stay in the UI alongside this action.
+  router.post('/api/image-posts/:id/publish-all', async (req, res, { id }) => {
+    parse(publishAllBody, await readJson(req, 1_000));
+    ok(res, publishImagePostAll(db, getSettings(), id, { tunnel: ctx.quickTunnel }), 202);
   });
 }
