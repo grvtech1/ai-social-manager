@@ -40,6 +40,12 @@ const shotBody = z.object({
 }).strict();
 const postedBody = z.object({ platform: z.enum(['youtube', 'instagram', 'facebook']), url: z.string().trim().max(500).nullish() }).strict();
 const moveBody = z.object({ index: z.number().int().min(0).max(20), to: z.number().int().min(0).max(20) }).strict();
+// Publish everywhere: no schedule (publish now) or BOTH a real calendar date and a clock time; one alone is refused, never read as "now".
+const realDate = (s) => { const [y, m, d] = s.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d)); return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d; };
+const publishAllBody = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(realDate, 'not a real date').optional(),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'use HH:MM').optional(),
+}).strict().refine((b) => (b.date === undefined) === (b.time === undefined), { message: 'give both date and time, or neither', path: ['date'] });
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
 const removeCopyBody = z.object({ index: z.number().int().min(1).max(20) }).strict();
 const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
@@ -322,10 +328,10 @@ export function registerImagePosts(router, ctx) {
   // Optional body { date, time } schedules the jobs (his timezone from settings.publishing.timezone).
   // YouTube has no API for image posts: its hand-steps stay in the UI alongside this action.
   router.post('/api/image-posts/:id/publish-all', async (req, res, { id }) => {
-    const b = await readJson(req, 1_000);
+    const b = parse(publishAllBody, await readJson(req, 1_000));
     const settings = getSettings();
     let runAfter = null;
-    if (b.date && b.time) {
+    if (b.date) {
       const when = zonedTimeToUtc(b.date, b.time, settings.publishing.timezone);
       if (Number.isNaN(when.getTime())) throw invalid('Invalid date or time');
       if (when.getTime() < Date.now() - 5 * 60_000) throw invalid('That time is in the past');
