@@ -124,7 +124,7 @@ function destination(m, platform, name, ui) {
   const missing = (w.missing ?? []).length ? html`<details class="small pp-missing"><summary>${T.where.missingTitle}</summary><ul>${w.missing.map((x) => html`<li>${x}</li>`)}</ul></details>` : '';
   let body;
   if (w.posted) body = html`<p class="small">${fmt(T.where.postedAt, { name })}${w.url ? html` · <a class="pp-link" href="${w.url}" target="_blank" rel="noopener noreferrer">${T.where.openPost}</a>` : ''}</p>`;
-  else if (platform === 'facebook' && m.state === 'approved' && w.ready) {
+  else if (platform === 'facebook' && MARKABLE.has(m.state) && w.ready) {
     body = html`${w.halfSent ? html`<p class="small pp-warn">${T.where.facebookAgain}</p>` : ''}<div class="pp-prow">${button({ size: 'sm', label: w.page ? fmt(T.where.publishFacebookPage, { page: w.page }) : T.where.publishFacebook, action: "publish-facebook", busy: m.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>`;
   } else if (platform === 'youtube') body = html`<p class="small">${T.where.youtubeHow}</p>`;
   else body = missing;

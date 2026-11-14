@@ -317,7 +317,7 @@ export const STRINGS = deepFreeze({
       making: { line: 'The app is writing and drawing the slides.', sub: 'About a minute. This page refreshes by itself. Nothing to do.' },
       interrupted: { line: 'This post was interrupted before it finished.', sub: 'Nothing was posted. Ask the app to make it again.', button: 'Try again' },
       review: { line: 'Your turn: read every slide, then approve.', sub: 'Approving locks these exact pictures and this caption. Any edit sends it back to Your turn.', button: 'Approve' },
-      approved: { line: 'Ready: publish the carousel.', sub: '{pictures} · locked when you approved · any edit sends it back to Your turn', button: 'Publish to Instagram' },
+      approved: { line: 'Ready: publish the carousel.', sub: '{pictures} · locked when you approved · any edit sends it back to Your turn', button: 'Publish to Instagram', buttonAll: 'Publish to Instagram and Facebook' },
       approvedNoInstagram: { line: 'Approved. The app cannot publish to Instagram yet.', sub: 'Post it by hand and mark it posted, or fix what is missing under Where it goes.' },
       publishing: { line: 'Publishing now.', sub: 'The app is sending the pictures. This page refreshes by itself.' },
       publishingStopped: { line: 'Publishing stopped halfway.', sub: 'Check Instagram first. If the post is there, mark it posted. If not, press Publish again: it carries on and never posts twice.', button: 'Publish to Instagram' },
@@ -369,7 +369,8 @@ export const STRINGS = deepFreeze({
     },
     actions: {
       reject: 'Reject', rejectTitle: 'Reject this post?', rejectBody: 'It will not be posted. You can make a new one.', rejectReason: 'Why? (optional, helps the next one)', rejected: 'Post rejected.',
-      rewrite: 'Ask the app to rewrite', approved: 'Approved. It is locked and ready to publish.', publishStarted: 'Publishing to Instagram. This page refreshes by itself.', facebookStarted: 'Publishing to Facebook. This page refreshes by itself.',
+      rewrite: 'Ask the app to rewrite', approved: 'Approved. It is locked and ready to publish.', publishStarted: 'Publishing to Instagram. This page refreshes by itself.', facebookStarted: 'Publishing to Facebook. This page refreshes by itself.', publishAllStarted: 'Publishing to Instagram and Facebook. This page refreshes by itself.',
+      publishAllConfirmTitle: 'Publish this post?', publishAllConfirmBody: 'The app will post to {names}. YouTube is by hand.', publishAllConfirmLabel: 'Publish now',
       failed: 'That did not work: {why}', unsaved: 'You have unsaved changes. Save them first with the Save buttons in the forms.', busy: 'Wait for the app to finish this post.', unknown: 'Something went wrong. Try again.',
     },
     sources: 'Sources',

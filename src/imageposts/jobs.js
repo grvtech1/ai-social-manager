@@ -246,6 +246,48 @@ async function publishFacebookOnce({ db, secrets, settings, postId, log = () => 
   }
 }
 
+/**
+ * Enqueue Instagram and/or Facebook publishing jobs together from one Publish action.
+ * Only platforms that are ready AND not yet posted are included; already-posted platforms are silently
+ * skipped (pressing "Publish everywhere" again is safe). The two jobs use separate idempotency keys and
+ * run independently: a failure of one never cancels the other, and re-pressing never posts twice.
+ *
+ * @param {object} db
+ * @param {object} settings
+ * @param {string} postId
+ * @param {{ origin?: string|null, tunnel?: object|null, runAfter?: string|null }} [opts]
+ * @returns {{ platforms: string[], ig?: object, fb?: object }}
+ */
+export function publishImagePostAll(db, settings, postId, { origin = tunnelOrigin(), tunnel = null, runAfter = null } = {}) {
+  const post = getImagePost(db, postId);
+  if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
+
+  const ig = instagramReadiness(db, settings, { origin, tunnel });
+  const fb = facebookReadiness(db, settings);
+
+  const platforms = [];
+  if (!post.igPostedAt && ig.ready) platforms.push('instagram');
+  if (!post.fbPostedAt && fb.ready) platforms.push('facebook');
+
+  if (!platforms.length) {
+    if (post.igPostedAt && post.fbPostedAt) throw conflict('The post is already published everywhere');
+    const reasons = [];
+    if (!post.igPostedAt && !ig.ready) reasons.push(ig.missing[0] ?? 'Instagram not ready');
+    if (!post.fbPostedAt && !fb.ready) reasons.push(fb.missing[0] ?? 'Facebook not ready');
+    throw new MissingRequirementError(reasons.join('; ') || 'No platform is ready to publish', reasons[0] ?? null);
+  }
+
+  const extra = runAfter ? { runAfter } : {};
+  const result = { platforms };
+  if (platforms.includes('instagram')) {
+    result.ig = enqueue(db, { type: 'imagepost.publish', payload: { postId }, idempotencyKey: `imagepost-publish:${postId}`, allowRepeat: true, maxAttempts: 1, ...extra });
+  }
+  if (platforms.includes('facebook')) {
+    result.fb = enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId }, idempotencyKey: `imagepost-publish-facebook:${postId}`, allowRepeat: true, maxAttempts: 1, ...extra });
+  }
+  return result;
+}
+
 /** Auto drafts only with an AI that costs nothing (the ₹0 rule): a paid main AI never runs unattended. */
 function freeAi(settings) {
   return estimateCallUsd(postAiSettings(settings), { system: 'x'.repeat(6000), user: 'x'.repeat(6000), task: 'imagepost', effort: 'medium' }) === 0;

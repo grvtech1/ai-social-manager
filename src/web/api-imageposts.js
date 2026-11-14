@@ -11,7 +11,8 @@ import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imagepos
 import { TEMPLATE_INFO } from '../imageposts/templates/index.js';
 import { templatePreview } from '../imageposts/templates/previews.js';
 import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
-import { facebookReadiness, instagramReadiness } from '../imageposts/jobs.js';
+import { facebookReadiness, instagramReadiness, publishImagePostAll } from '../imageposts/jobs.js';
+import { zonedTimeToUtc } from '../core/util.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../imageposts/edits.js';
@@ -314,5 +315,22 @@ export function registerImagePosts(router, ctx) {
     const fb = facebookReadiness(db, settings);
     if (!fb.ready) throw conflict(`Facebook publishing is not ready: ${fb.missing.join('; ')}`, fb.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId: id }, idempotencyKey: `imagepost-publish-facebook:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+  });
+
+  // Publish to Instagram and Facebook together from one press. Only platforms that are ready and not yet posted
+  // are included; already-posted platforms are silently skipped so a re-press is always safe.
+  // Optional body { date, time } schedules the jobs (his timezone from settings.publishing.timezone).
+  // YouTube has no API for image posts: its hand-steps stay in the UI alongside this action.
+  router.post('/api/image-posts/:id/publish-all', async (req, res, { id }) => {
+    const b = await readJson(req, 1_000);
+    const settings = getSettings();
+    let runAfter = null;
+    if (b.date && b.time) {
+      const when = zonedTimeToUtc(b.date, b.time, settings.publishing.timezone);
+      if (Number.isNaN(when.getTime())) throw invalid('Invalid date or time');
+      if (when.getTime() < Date.now() - 5 * 60_000) throw invalid('That time is in the past');
+      runAfter = when.toISOString();
+    }
+    ok(res, publishImagePostAll(db, settings, id, { tunnel: ctx.quickTunnel, runAfter }), 202);
   });
 }
