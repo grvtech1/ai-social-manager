@@ -141,21 +141,75 @@ function groupMedians(posts, key, metric) {
   return Object.entries(groups).map(([group, xs]) => ({ group, n: xs.length, median: median(xs) })).sort((a, b) => b.median - a.median);
 }
 
+/**
+ * Latest views observation per post, in one query. For Facebook, `views` (fb_reels_total_plays) is
+ * preferred; `plays` (blue_reels_play_count) is used as a fallback when `views` is absent.
+ * Returns Map(postId → { value, at, source }), null entry omitted when no observation exists.
+ */
+function latestViewsMany(db, posts) {
+  if (!posts.length) return new Map();
+  const ids = posts.map((p) => p.id);
+  const rows = db.all(
+    `SELECT post_id, metric, value, collected_at, source FROM metric_observations
+     WHERE post_id IN (${ids.map(() => '?').join(',')}) AND metric IN ('views', 'plays')
+     ORDER BY collected_at DESC, id DESC`,
+    ...ids
+  );
+  // Per post: prefer newest 'views'; keep newest 'plays' only as a fallback when no 'views' exists.
+  const best = new Map();
+  for (const r of rows) {
+    const cur = best.get(r.post_id);
+    if (!cur) {
+      best.set(r.post_id, { value: r.value, at: r.collected_at, source: r.source, _hasViews: r.metric === 'views' });
+    } else if (!cur._hasViews && r.metric === 'views') {
+      // Upgrade from plays fallback to views even if the views row is older (views is preferred).
+      best.set(r.post_id, { value: r.value, at: r.collected_at, source: r.source, _hasViews: true });
+    }
+  }
+  return new Map([...best].map(([id, { _hasViews: _, ...rest }]) => [id, rest]));
+}
+
 export function dashboardSummary(db, settings) {
   const posts = publishedPosts(db, 72);
-  const withData = posts.filter((p) => Object.keys(p.raw).length);
+  const latestViews = latestViewsMany(db, posts);
+  // Attach the newest views observation to every post (null when none exists).
+  const postsWithLatest = posts.map((p) => ({ ...p, latest: latestViews.get(p.id) ?? null }));
+
+  const withData = postsWithLatest.filter((p) => Object.keys(p.raw).length);
   const metric = 'avg_view_pct';
   const rankable = (platform) => withData.filter((p) => p.platform === platform && Number.isFinite(p.calc[metric])).sort((a, b) => b.calc[metric] - a.calc[metric]);
   const ranks = Object.fromEntries(PLATFORMS.map((pl) => {
     const r = rankable(pl);
     return [pl, r.length >= 4 ? { top: r.slice(0, 3), bottom: r.slice(-3).reverse() } : { top: [], bottom: [], note: `Need at least 4 ${pl} posts with 72h data to rank (have ${r.length}).` }];
   }));
+
+  // Per-platform latest-views summary: counts, median, last collected and the highest-views post.
+  // Platforms are never compared directly (each defines "views" differently).
+  const viewsByPlatform = Object.fromEntries(PLATFORMS.map((pl) => {
+    const plPosts = postsWithLatest.filter((p) => p.platform === pl);
+    const withViews = plPosts.filter((p) => p.latest !== null && Number.isFinite(p.latest.value));
+    const values = withViews.map((p) => p.latest.value);
+    const sorted = [...withViews].sort((a, b) => b.latest.value - a.latest.value);
+    const lastCollectedAt = withViews.length ? withViews.map((p) => p.latest.at).sort().at(-1) : null;
+    return [pl, {
+      posts: plPosts.length,
+      withViews: withViews.length,
+      median: median(values),
+      lastCollectedAt,
+      newest: sorted[0] ? { title: sorted[0].title, views: sorted[0].latest.value } : null,
+      n: withViews.length,
+    }];
+  }));
+
   const attempts = db.get("SELECT COUNT(*) AS total, SUM(CASE WHEN outcome IN ('published', 'uploaded_private', 'scheduled_remote') THEN 1 ELSE 0 END) AS ok, SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed FROM publish_attempts WHERE started_at >= ?", new Date(Date.now() - 30 * 86400_000).toISOString());
   return {
     generatedAt: nowIso(),
     note: 'Metrics are compared only within a platform at ~72 h after publishing. YouTube, Instagram and Facebook define "views" differently and are never summed.',
-    posts: posts.map(({ unavailable, ...p }) => ({ ...p, unavailableCount: unavailable.length, unavailable: unavailable.slice(0, 20) })),
-    byPlatform: groupMedians(withData, 'platform', metric),
+    posts: postsWithLatest.map(({ unavailable, ...p }) => ({ ...p, unavailableCount: unavailable.length, unavailable: unavailable.slice(0, 20) })),
+    viewsByPlatform,
+    // avg_view_pct breakdown: Facebook excluded — it has no native avg % viewed API field, and old data
+    // may carry a fake 0 from before analytics-fixes corrected the field name.
+    byPlatform: groupMedians(withData.filter((p) => p.platform !== 'facebook'), 'platform', metric),
     bySeries: groupMedians(withData, 'series', metric),
     byPillar: groupMedians(withData, 'pillar', metric),
     byDuration: groupMedians(withData, 'durationBucket', metric),
