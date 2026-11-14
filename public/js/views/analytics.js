@@ -45,12 +45,24 @@ export async function render(el, rest = [], params = {}) {
         mount(body, html`<div class="alert info"><span>No videos posted from the app yet. Each video's numbers will appear here after it is posted.</span></div>`);
         return;
       }
+      // Format traffic split for one video's YouTube platform data.
+      // Returns the top two sources with percentages, e.g. "Search 72% · Shorts 15%" (n=180)
+      const fmtTraffic = (yt) => {
+        const s = yt?.trafficSplit;
+        if (!s || !s.total) return null;
+        const labels = { SEARCH: 'Search', SHORTS_FEED: 'Shorts feed', WATCH: 'Watch page', BROWSE: 'Home/Feed', EMBEDDED: 'Embedded', NOTIFICATION: 'Notification', PROMOTED: 'Promoted', DIRECT: 'Direct' };
+        const entries = Object.entries(s).filter(([k]) => k !== 'total').sort(([, a], [, b]) => b - a);
+        const top = entries.slice(0, 2).map(([k, v]) => `${labels[k] ?? k} ${Math.round((v / s.total) * 100)}%`).join(' · ');
+        return `${top} (n=${num(s.total)})`;
+      };
+
       mount(body, html`
         <div class="card"><h2>Why did views drop?</h2>
           <p class="small muted">Each new Short or Reel is shown to about ${w.rules.testBatch} people first. If they stay past 3 seconds and watch enough, the platform shows it to more people. Below is the breakdown for each video, using only the numbers the platform provided.</p>
+          ${w.videos.some((v) => v.platforms.youtube?.viewDefOld) ? html`<p class="small muted">⚠ One or more videos were published before 27 Aug 2026 (marked *). YouTube changed how views are counted on that date: views now count from the first frame of play. For a fair comparison across that date, use Engaged Views (not Views).</p>` : ''}
           <div class="table-wrap"><table><thead><tr><th>Video</th><th>Who speaks</th><th class="num">IG: 3-sec skip</th><th class="num">IG: avg watched</th><th class="num">YT: stayed</th><th class="num">Views YT / IG / FB</th><th>Signal</th></tr></thead><tbody>
             ${w.videos.map((v) => html`<tr>
-              <td>${v.title}<div class="small muted">${v.publishedAt ? fmtDate(v.publishedAt, false) : ''}${v.durationS ? ` · ${Math.round(v.durationS)} s` : ''}</div></td>
+              <td>${v.title}${v.platforms.youtube?.viewDefOld ? ' *' : ''}<div class="small muted">${v.publishedAt ? fmtDate(v.publishedAt, false) : ''}${v.durationS ? ` · ${Math.round(v.durationS)} s` : ''}</div>${fmtTraffic(v.platforms.youtube) ? html`<div class="small muted">YT traffic: ${fmtTraffic(v.platforms.youtube)}</div>` : ''}</td>
               <td>${w.speakers[v.speaker] ?? v.speaker}</td>
               <td class="num">${pctOr(v.platforms.instagram?.skip)}</td>
               <td class="num">${secondsOr(v.platforms.instagram?.avgS)}${Number.isFinite(v.platforms.instagram?.share) ? html`<div class="small muted">${pctOr(v.platforms.instagram.share * 100)} video</div>` : ''}</td>
