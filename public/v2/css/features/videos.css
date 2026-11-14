@@ -61,7 +61,7 @@
 [data-kind="v2"] .vd-status > .statusbox { grid-template-columns: minmax(0, 1fr); }
 [data-kind="v2"] .vd-grid > .vd-tabs { grid-area: tabs; min-width: 0; }
 [data-kind="v2"] .vd-grid > .vd-numbers { grid-area: numbers; min-width: 0; }
-[data-kind="v2"] .vd-numbers:empty { display: none; }
+[data-kind="v2"] .vd-numbers:empty { height: 0; margin-block-end: calc(-1 * var(--pp-space-6)); } /* no numbers (a draft): no row, no extra gap */
 [data-kind="v2"] .vnum { display: grid; gap: var(--pp-space-3); padding: var(--pp-space-5); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-lg, 12px); background: var(--pp-surface); }
 [data-kind="v2"] .vnum-h { margin: 0; font-size: 1rem; line-height: 1.5rem; }
 [data-kind="v2"] .vnum-asof { margin-left: var(--pp-space-2); font-weight: 400; font-size: .875rem; color: var(--pp-text-muted); }
@@ -161,7 +161,7 @@
   /* a video with no video yet: a 54 x 96 px cover beside its note, not a 250 x 425 px poster (the tabs were 1,170 px down) */
   [data-kind="v2"] .vd-draft { display: flex; align-items: center; gap: var(--pp-space-3); }
   [data-kind="v2"] .vd-draft .stage { flex: none; width: 3.375rem; margin: 0; }
-  [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "numbers" "player" "tabs"; grid-template-rows: auto; }
+  [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "player" "numbers" "tabs"; grid-template-rows: auto; }
   [data-kind="v2"] .stage { width: min(15rem, 100%); margin: 0 auto; }
   /* the More list opens under the whole row (never off the side of a phone) and every action is a 44 px target */
   [data-kind="v2"] .vd-acts { position: relative; }

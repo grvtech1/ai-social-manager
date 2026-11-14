@@ -7,7 +7,7 @@ const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (who
 
 const rowHtml = (r) => html`<li class="vnum-row" data-platform="${r.platform}"><span class="vnum-name">${r.name}</span>${r.viewsText === null
   ? html`<span class="vnum-views vnum-none">${T.notIn}</span>`
-  : html`<span class="vnum-views"><strong>${r.viewsText}</strong> ${T.views}</span>`}${r.facts.length
+  : html`<span class="vnum-views"><strong>${r.viewsText}</strong> ${r.views === 1 ? T.views.one : T.views.other}</span>`}${r.facts.length
   ? html`<span class="vnum-facts">${r.facts.map((f, i) => html`${i ? ' · ' : ''}<span class="vnum-fact">${f.label} <strong>${f.text}</strong></span>`)}</span>`
   : ''}${r.ago ? html`<span class="vnum-ago">${r.ago}</span>` : ''}</li>`;
 

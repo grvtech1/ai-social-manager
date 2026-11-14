@@ -124,10 +124,10 @@ export const STRINGS = deepFreeze({
   videos: {
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
     numbers: {
-      title: 'Numbers', latest: 'Latest reading {ago}', notIn: 'Not in yet', views: 'views',
+      title: 'Numbers', latest: 'Views updated {ago}', notIn: 'Not in yet', views: { one: 'view', other: 'views' },
       none: 'No numbers yet. The first reading comes within a day of posting.',
       note: 'Each platform counts views its own way, so these numbers are never added together.', seeStats: 'See all in Stats',
-      ago: { now: 'just now', min: '{n} min ago', hour: '{n} h ago', day: '{n} d ago' },
+      ago: { now: 'just now', minute: { one: '{n} minute ago', other: '{n} minutes ago' }, hour: { one: '{n} hour ago', other: '{n} hours ago' }, day: { one: '{n} day ago', other: '{n} days ago' } },
       facts: { stayed: 'Stayed to watch', avg: 'Watched on average', likes: 'Likes', comments: 'Comments', reach: 'Reach', skip: 'Skipped in 3 s', shares: 'Shares', saves: 'Saves', avgWatch: 'Average watch' },
     },
     strip: { one: 'Videos · {n} video', other: 'Videos · {n} videos' },

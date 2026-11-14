@@ -193,7 +193,7 @@ export async function approveImagePost(db, id, { actor = 'owner' } = {}) {
   if (shots.some(({ a }) => a.kind !== 'image' && a.privacy_checked !== 1)) throw conflict('A screenshot in this post is not checked for personal details', 'Make sure no email, phone number, name or private chat shows in it, then tick it as checked.');
   if (shots.some(({ s, a }) => a?.kind === 'image' && !s.credit)) throw conflict('A photo in this post has no credit line', 'Edit slide text: add who took it and the licence (e.g. "Photo: Jane Doe, CC BY 2.0").');
   // News goes out only while its sources still say what it says; that check needs the sources saved as evidence.
-  if (post.kind === 'news' && !(post.spec?.sources ?? []).some((s) => s.evidenceId)) throw conflict('This news post has no source saved as evidence', 'The app checks each source page just before posting. Add the pages under Research → Add evidence, then make the post from that topic.');
+  if (post.kind === 'news' && !(post.spec?.sources ?? []).some((s) => s.evidenceId)) throw conflict('This news post has no saved source, so the app cannot check it before posting', 'Add the news pages with Add URL (Research page, or Ideas → More tools), then make the post from that topic.');
   const hash = await currentHash(post);
   const now = nowIso();
   db.tx(() => {

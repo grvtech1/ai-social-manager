@@ -134,7 +134,7 @@ test('who spoke is read from the version its latest post sent: republished in hi
   }
 });
 
-test('each platform says when its newest reading was taken (the video page shows "2 h ago"); no reading means null', async () => {
+test('each platform says when its newest VIEWS reading was taken (the video page shows "updated 2 hours ago"); no reading means null', async () => {
   const db = freshDb('why-views-at');
   try {
     const settings = settingsFor(db, {});
@@ -142,8 +142,10 @@ test('each platform says when its newest reading was taken (the video page shows
     // a newer reading on YouTube only
     const yt = db.get("SELECT id FROM posts WHERE content_id = ? AND platform = 'youtube'", id).id;
     db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, 'youtube', 'views', 12, '2026-11-14T05:34:00Z', 30, 'test', 'api')", yt);
+    // a NEWER reading of another number (likes) must not make the views look fresher than they are
+    db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, 'youtube', 'likes', 4, '2026-11-14T07:59:00Z', 30, 'test', 'api')", yt);
     const v = whyViews(db).videos.find((x) => x.contentId === id);
-    assert.equal(v.platforms.youtube.at, '2026-11-14T05:34:00Z', 'the newest observation of that post');
+    assert.equal(v.platforms.youtube.at, '2026-11-14T05:34:00Z', 'the newest views observation of that post, not a later likes reading');
     assert.equal(v.platforms.youtube.views, 12);
     assert.equal(v.platforms.instagram.at, '2026-11-13T08:00:00Z');
     assert.equal(v.platforms.facebook.at, null, 'a post with no reading yet');

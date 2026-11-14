@@ -42,12 +42,17 @@ test('one row per platform the video is on, in a fixed order, with views and onl
 
 test('each row says how old its reading is, and the block says the newest one', () => {
   const m = numbersModel(why, 'cnt_a', { now: NOW });
-  assert.equal(m.rows[0].ago, '2 h ago');
-  assert.equal(m.rows[1].ago, '17 h ago');
-  assert.equal(m.asOf, '2 h ago');
-  assert.equal(numbersModel(why, 'cnt_a', { now: Date.parse('2026-11-14T05:34:20Z') }).rows[0].ago, 'just now');
-  assert.equal(numbersModel(why, 'cnt_a', { now: Date.parse('2026-11-14T05:50:00Z') }).rows[0].ago, '16 min ago');
-  assert.equal(numbersModel(why, 'cnt_a', { now: Date.parse('2026-11-17T05:34:00Z') }).rows[0].ago, '3 d ago');
+  assert.equal(m.rows[0].ago, '2 hours ago');
+  assert.equal(m.rows[1].ago, '16 hours ago', 'whole hours that have passed, never rounded up');
+  assert.equal(m.asOf, '2 hours ago');
+  const at = (t) => numbersModel(why, 'cnt_a', { now: Date.parse(t) }).rows[0].ago;
+  assert.equal(at('2026-11-14T05:34:20Z'), 'just now');
+  assert.equal(at('2026-11-14T05:35:10Z'), '1 minute ago');
+  assert.equal(at('2026-11-14T05:50:00Z'), '16 minutes ago');
+  assert.equal(at('2026-11-14T06:40:00Z'), '1 hour ago');
+  assert.equal(at('2026-11-16T05:03:00Z'), '47 hours ago', '47 h 29 min is still hours');
+  assert.equal(at('2026-11-16T05:34:00Z'), '2 days ago', 'exactly 48 h is 2 days');
+  assert.equal(at('2026-11-17T05:34:00Z'), '3 days ago');
 });
 
 test('no reading yet is "not in yet", never a made-up 0; a real 0 is shown as 0', () => {
@@ -60,6 +65,8 @@ test('no reading yet is "not in yet", never a made-up 0; a real 0 is shown as 0'
   assert.equal(zero.rows[0].viewsText, '0');
   assert.equal(zero.any, true);
   assert.deepEqual(zero.rows[0].facts, [], 'an average of 0 s on 0 views says nothing');
+  const tiny = { videos: [{ contentId: 't', platforms: { facebook: { at: '2026-11-14T07:00:00Z', views: 3, avgS: 0.4 } } }] };
+  assert.deepEqual(numbersModel(tiny, 't', { now: NOW }).rows[0].facts, [], 'an average that rounds to 0 s is not shown');
 });
 
 test('a video that is not in the numbers (not published anywhere yet), or no numbers at all, gives null', () => {
@@ -73,12 +80,14 @@ test('the markup: platform names, views, facts, the age, the never-added note an
   assert.match(page, /YouTube/);
   assert.match(page, /1,337/);
   assert.match(page, /Stayed to watch/);
-  assert.match(page, /Latest reading 2 h ago/);
+  assert.match(page, /Views updated 2 hours ago/);
+  assert.match(page, /1 view</, 'one view, not "1 views"');
+  assert.doesNotMatch(page, /1 views/);
   assert.match(page, /never added together/);
   assert.match(page, /href="#\/stats"/);
   const fresh = String(numbersHtml(numbersModel(why, 'cnt_b', { now: NOW })));
   assert.match(fresh, /Not in yet/);
-  assert.doesNotMatch(fresh, /Latest reading/);
+  assert.doesNotMatch(fresh, /Views updated/);
   const evil = { ...why, videos: [{ contentId: 'x', title: '<script>', platforms: { youtube: { at: '2026-11-14T05:34:00Z', views: 5, likes: null } } }] };
   assert.doesNotMatch(String(numbersHtml(numbersModel(evil, 'x', { now: NOW }))), /<script>/);
   assert.equal(String(numbersHtml(null)), '', 'no model, nothing drawn');

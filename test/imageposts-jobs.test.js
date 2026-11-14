@@ -267,7 +267,7 @@ test('a news post whose sources are not saved as evidence cannot be approved, an
   const { db, post } = await approvedPost('ip-jobs-noev-approve');
   const p = getImagePost(db, post.id);
   db.run("UPDATE image_posts SET kind = 'news', state = 'review', approved_hash = NULL, approved_at = NULL, spec_json = ? WHERE id = ?", JSON.stringify({ ...p.spec, kind: 'news', sources: NO_EVIDENCE }), post.id);
-  await assert.rejects(approveImagePost(db, post.id), /no source saved as evidence/);
+  await assert.rejects(approveImagePost(db, post.id), /no saved source/);
   assert.equal(getImagePost(db, post.id).state, 'review');
   // one linked source is enough to approve
   db.run('UPDATE image_posts SET spec_json = ? WHERE id = ?', JSON.stringify({ ...p.spec, kind: 'news', sources: [{ ...NO_EVIDENCE[0], evidenceId: 'ev_1' }] }), post.id);
@@ -282,7 +282,7 @@ test('an already approved news post with no saved evidence is refused at publish
   const publish = async () => { sent = true; return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/X/' }; };
   let asked = false;
   const recheck = async () => { asked = true; return { ok: [], removed: [], changed: [], unverifiable: [] }; };
-  await assert.rejects(publishImagePostInstagram({ ...base, publish, recheck }), /no source saved as evidence/);
+  await assert.rejects(publishImagePostInstagram({ ...base, publish, recheck }), /no saved source/);
   assert.equal(sent, false);
   assert.equal(asked, false, 'nothing to re-check: no fetch is made');
   assert.equal(getImagePost(db, post.id).state, 'approved', 'nothing changed, so it is not sent back to review');

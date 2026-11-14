@@ -21,11 +21,11 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
     "@expo-google-fonts/inter": "^0.4.2",
-    "@expo-google-fonts/noto-sans-devanagari": "^0.4.1",
+    "@expo-google-fonts/noto-sans-devanagari": "^0.4.2",
     "@resvg/resvg-js": "^2.6.2",
-    "fast-xml-parser": "^5.11.2",
+    "fast-xml-parser": "^5.12.0",
     "kokoro-js": "^1.2.1",
     "opentype.js": "^2.0.0",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   }
 }

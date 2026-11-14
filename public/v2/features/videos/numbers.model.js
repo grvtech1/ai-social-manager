@@ -12,17 +12,17 @@ const finite = (x) => (Number.isFinite(x) ? x : null);
 const count = (x) => (finite(x) === null ? null : NUMBER.format(x));
 const percent = (x) => (finite(x) === null ? null : `${Math.round(x)}%`);
 const shareOf = (x) => (finite(x) === null ? null : `${Math.round(x * 100)}%`);
-const seconds = (x) => (finite(x) !== null && x > 0 ? `${Math.round(x)} s` : null);
+const seconds = (x) => (finite(x) !== null && Math.round(x) > 0 ? `${Math.round(x)} s` : null);
+const plural = (n, forms) => fmt(forms[n === 1 ? 'one' : 'other'], { n });
 
-/** "just now", "16 min ago", "2 h ago", "3 d ago" (two days or more is counted in days). Empty when the time is not known. */
+/** "just now", "16 minutes ago", "2 hours ago", "3 days ago": whole units that have passed; from 48 hours on it is counted in days. null when the time is not known. */
 export function readingAgo(iso, now = Date.now()) {
   const t = Date.parse(iso ?? '');
   if (!Number.isFinite(t)) return null;
   const minutes = Math.max(0, Math.floor((now - t) / 60_000));
   if (minutes < 1) return T.ago.now;
-  if (minutes < 60) return fmt(T.ago.min, { n: minutes });
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? fmt(T.ago.hour, { n: hours }) : fmt(T.ago.day, { n: Math.floor(minutes / 1440) });
+  if (minutes < 60) return plural(minutes, T.ago.minute);
+  return minutes < 2880 ? plural(Math.floor(minutes / 60), T.ago.hour) : plural(Math.floor(minutes / 1440), T.ago.day);
 }
 
 // What each platform tells besides views (only the ones that have a number are shown).
@@ -41,6 +41,7 @@ export function numbersModel(why, contentId, { now = Date.now() } = {}) {
     return Object.freeze({
       platform,
       name: STRINGS.videos.platforms[platform] ?? platform,
+      views: finite(s.views),
       viewsText: count(s.views),
       facts: Object.freeze(FACTS[platform](s).filter(([, text]) => text !== null).map(([label, text]) => Object.freeze({ label, text }))),
       ago: readingAgo(s.at, now),

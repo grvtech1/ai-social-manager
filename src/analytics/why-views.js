@@ -127,11 +127,11 @@ function latestOf(db, postIds) {
   return out;
 }
 
-/** When each post's newest reading was taken: Map(post id → ISO time), missing for a post with no reading yet. */
+/** When each post's newest VIEWS reading was taken (the other numbers on a video page come from other, often older, readings): Map(post id → ISO time), missing for a post with no views reading yet. */
 function latestReadingAt(db, postIds) {
   const out = new Map();
   if (!postIds.length) return out;
-  const rows = db.all(`SELECT post_id, MAX(collected_at) AS at FROM metric_observations WHERE post_id IN (${postIds.map(() => '?').join(',')}) AND metric != 'retention_curve' GROUP BY post_id`, ...postIds);
+  const rows = db.all(`SELECT post_id, MAX(collected_at) AS at FROM metric_observations WHERE post_id IN (${postIds.map(() => '?').join(',')}) AND metric IN ('views', 'plays') GROUP BY post_id`, ...postIds);
   for (const r of rows) out.set(r.post_id, r.at);
   return out;
 }
