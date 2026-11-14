@@ -28,6 +28,7 @@
 @import url('./features/settings-rules.css') layer(features);
 @import url('./features/bridges.css') layer(features);
 @import url('./features/record.css') layer(features);
+@import url('./features/editor.css') layer(features); /* R4-V2 E1 */
 @import url('./features/calendar.css') layer(features);
 @import url('./features/automations.css') layer(features);
 @import url('./looks/reelpop.css') layer(looks);
