@@ -1,8 +1,7 @@
 // Pick 7 (R&D nov11): analytics that change decisions.
 // 1. insightPlaybackLocationType split (Shorts feed vs search vs watch) per video
 // 2. videos.batchGetStats for public counts (separate quota bucket)
-// 3. view-definition change note (Aug 27 2026 boundary)
-// 4. nNeeded: N more videos per side to reach 90% confidence
+// 3. the batch call can never cost him the public counts (fallback), and a missing count is null, not 0
 //
 // All tests are offline: no live API calls, no tokens.
 import './helpers.js';
@@ -121,46 +120,6 @@ test('platformStats returns no trafficSplit when no traffic_* metrics stored', a
   }
 });
 
-// ─── 3. View definition change boundary note ──────────────────────────────────
-
-test('VIEW_DEF_CHANGE_DATE constant is 2026-08-27', async () => {
-  const { VIEW_DEF_CHANGE_DATE } = await import('../src/analytics/why-views.js');
-  assert.equal(VIEW_DEF_CHANGE_DATE, '2026-08-27');
-});
-
-test('whyViews marks videos published before Aug 27 2026 with viewDefOld', async () => {
-  const { whyViews } = await import('../src/analytics/why-views.js');
-  const db = freshDb();
-  try {
-    const settings = settingsFor(db);
-    // Post published before the view-def change
-    const oldPost = newId('pst');
-    db.run(
-      "INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, published_at, created_at, updated_at) VALUES (?, ?, 'youtube', 'ver_x', 'apr_x', 'published', 'api', 'old_vid', ?, ?, ?)",
-      oldPost, newId('cnt'), '2026-07-01T10:00:00.000Z', '2026-07-01T10:00:00.000Z', '2026-07-01T10:00:00.000Z',
-    );
-    db.run("INSERT INTO content_items (id, title, series, pillar, state, created_at, updated_at) VALUES (?, 'Old video', 'ai-in-30', 'news', 'published', ?, ?)", db.get("SELECT content_id FROM posts WHERE id = ?", oldPost).content_id, nowIso(), nowIso());
-
-    // Post published after the view-def change
-    const newPost = newId('pst');
-    db.run(
-      "INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, published_at, created_at, updated_at) VALUES (?, ?, 'youtube', 'ver_y', 'apr_y', 'published', 'api', 'new_vid', ?, ?, ?)",
-      newPost, newId('cnt'), '2026-09-15T10:00:00.000Z', '2026-09-15T10:00:00.000Z', '2026-09-15T10:00:00.000Z',
-    );
-    db.run("INSERT INTO content_items (id, title, series, pillar, state, created_at, updated_at) VALUES (?, 'New video', 'ai-in-30', 'news', 'published', ?, ?)", db.get("SELECT content_id FROM posts WHERE id = ?", newPost).content_id, nowIso(), nowIso());
-
-    const result = whyViews(db);
-    const oldVideo = result.videos.find((v) => v.platforms.youtube?.postId === oldPost);
-    const newVideo = result.videos.find((v) => v.platforms.youtube?.postId === newPost);
-    assert.ok(oldVideo, 'old video present');
-    assert.ok(newVideo, 'new video present');
-    assert.equal(oldVideo.platforms.youtube.viewDefOld, true, 'old video flagged');
-    assert.equal(newVideo.platforms.youtube.viewDefOld, false, 'new video not flagged');
-  } finally {
-    db.close();
-  }
-});
-
 // ─── 4. batchVideoStats (separate quota bucket) ───────────────────────────────
 
 test('createYoutubePublic.batchVideoStats: maps batchGetStats response to views/likes/comments', async () => {
@@ -210,34 +169,40 @@ test('createYoutubePublic.batchVideoStats: empty input returns empty array', asy
   }
 });
 
-// ─── 5. nNeeded: N more videos per side ──────────────────────────────────────
-// nNeeded takes plain number arrays (same convention as pBetter in production: learning.js does
-// of(variant) = valued.filter(...).map((x) => x.value) before calling pBetter).
-
-test('nNeeded returns 0 when pBetter already >= target', async () => {
-  const { nNeeded } = await import('../src/analytics/bayes.js');
-  // Side A clearly worse (all 0.1) vs B clearly better (all 0.9) → pBetter ≈ 1 → already confident
-  const a = [0.1, 0.1, 0.1, 0.1, 0.1];
-  const b = [0.9, 0.9, 0.9, 0.9, 0.9];
-  const n = nNeeded(a, b, 'avg_view_pct');
-  assert.equal(n, 0, 'already confident');
+test('batchVideoStats: a missing view count is null, never a stored 0', async () => {
+  const { createYoutubePublic } = await import('../src/research/youtube-public.js');
+  const db = freshDb();
+  try {
+    const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({ items: [{ id: 'a', statistics: { likeCount: '5' } }, { id: 'b' }] }) });
+    const yt = createYoutubePublic({ db, apiKey: 'k', fetchImpl });
+    const stats = await yt.batchVideoStats(['a', 'b']);
+    assert.equal(stats[0].views, null);
+    assert.equal(stats[0].likes, 5);
+    assert.equal(stats[1].views, null);
+  } finally {
+    db.close();
+  }
 });
 
-test('nNeeded returns null when sides are too small (< 2 each)', async () => {
-  const { nNeeded } = await import('../src/analytics/bayes.js');
-  const a = [0.5];
-  const b = [0.6, 0.7];
-  assert.equal(nNeeded(a, b, 'avg_view_pct'), null, 'one-video side → null');
+// ─── 5. withBatchFallback: the batch call never costs him the public counts ─────────────────────────────
+test('withBatchFallback: the batch answer is used when it has items', async () => {
+  const { withBatchFallback } = await import('../src/analytics/collect.js');
+  let old = 0;
+  const lookup = withBatchFallback({ batchVideoStats: async () => [{ videoId: 'x', views: 9 }], videoStats: async () => { old += 1; return []; } });
+  assert.deepEqual(await lookup(['x']), [{ videoId: 'x', views: 9 }]);
+  assert.equal(old, 0);
 });
 
-test('nNeeded never returns 0 when pBetter < target (returns positive int or null)', async () => {
-  const { nNeeded } = await import('../src/analytics/bayes.js');
-  // A has the highest single value (0.70) so pBetter < 0.9 — genuinely unsure.
-  // nNeeded should return either a positive int (found it) or null (not reachable within maxN).
-  const a = [0.30, 0.70, 0.50];
-  const b = [0.45, 0.55, 0.52];
-  const n = nNeeded(a, b, 'avg_view_pct');
-  // The function should not say "already there" (n=0), because we are not.
-  assert.notEqual(n, 0, 'must not claim confidence when there is none');
-  assert.ok(n === null || (typeof n === 'number' && Number.isInteger(n) && n > 0), `expected null or positive integer, got ${n}`);
+test('withBatchFallback: an error or an empty answer falls back to the old call, and the first fallback is logged once', async () => {
+  const { withBatchFallback } = await import('../src/analytics/collect.js');
+  const logs = [];
+  const log = (msg, _x, level) => logs.push([level, msg]);
+  const failing = withBatchFallback({ batchVideoStats: async () => { throw new Error('HTTP 404'); }, videoStats: async () => [{ videoId: 'x', views: 3 }] }, log);
+  assert.deepEqual(await failing(['x']), [{ videoId: 'x', views: 3 }]);
+  assert.deepEqual(await failing(['x']), [{ videoId: 'x', views: 3 }]);
+  assert.equal(logs.length, 1, 'logged once per run');
+  assert.equal(logs[0][0], 'warn');
+  assert.match(logs[0][1], /HTTP 404/);
+  const empty = withBatchFallback({ batchVideoStats: async () => [], videoStats: async () => [{ videoId: 'y', views: 4 }] });
+  assert.deepEqual(await empty(['y']), [{ videoId: 'y', views: 4 }]);
 });

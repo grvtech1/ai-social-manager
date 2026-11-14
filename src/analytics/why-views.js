@@ -6,12 +6,6 @@
 // gave: one that is missing is left out, and a kind with fewer than WHY.minGroup videos says it is too early.
 import { parseJson } from '../core/util.js';
 
-// YouTube view definition changed on 2026-08-27: views now count from the first frame of play
-// (auto-play, hover, or click/tap), not from engagement. For before/after comparisons that cross
-// this date, use engagedViews (unchanged) rather than views.
-// Source: https://developers.google.com/youtube/analytics/revision_history (27 Aug 2026)
-export const VIEW_DEF_CHANGE_DATE = '2026-08-27';
-
 export const WHY = Object.freeze({
   hookSkip: 60, // Instagram: this many in 100 or more swiped away within 3 s = the opening lost them
   goodSkip: 45, // ...this many or fewer = the opening held
@@ -48,11 +42,8 @@ export function speakerOf(pkg, render) {
  * YouTube also includes:
  *   trafficSplit  — { LOCATION: views, total: sum } when traffic_* metrics were collected, else null.
  *                   SHORTS_FEED, SEARCH, WATCH, BROWSE, EMBEDDED, … (insightPlaybackLocationType).
- *   viewDefOld    — true when the video was published before VIEW_DEF_CHANGE_DATE (27 Aug 2026);
- *                   the platform now counts views from the first frame, so cross-date comparisons
- *                   should use engagedViews instead of views.
  */
-export function platformStats(platform, latest, durationS, { publishedAt = null } = {}) {
+export function platformStats(platform, latest, durationS) {
   const v = (m) => (Number.isFinite(latest[m]) ? latest[m] : null);
   const ofLength = (s) => (s !== null && durationS > 0 ? Math.min(1, s / durationS) : null);
   if (platform === 'instagram') {
@@ -72,8 +63,6 @@ export function platformStats(platform, latest, durationS, { publishedAt = null 
           total: locationEntries.reduce((s, [, val]) => s + val, 0),
         }
       : null;
-    // View definition change flag (27 Aug 2026).
-    const viewDefOld = publishedAt ? publishedAt.slice(0, 10) < VIEW_DEF_CHANGE_DATE : false;
     return {
       views: v('views'),
       stayed: v('stayedToWatchPct'),
@@ -83,7 +72,6 @@ export function platformStats(platform, latest, durationS, { publishedAt = null 
       comments: v('comments'),
       subs: v('subscribersGained'),
       trafficSplit,
-      viewDefOld,
     };
   }
   const avgMs = v('fb_reels_avg_watch_time');
@@ -165,7 +153,7 @@ export function whyViews(db, { rules = WHY } = {}) {
       || db.get("SELECT duration_s, tts_provider FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", latestPost.version_id) || null;
     const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', latestPost.version_id)?.package_json, {});
     const durationS = Number.isFinite(render?.duration_s) ? round(render.duration_s, 1) : null;
-    const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, ...platformStats(p.platform, latest.get(p.id) ?? {}, durationS, { publishedAt: p.published_at }) }]));
+    const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, ...platformStats(p.platform, latest.get(p.id) ?? {}, durationS) }]));
     const video = { contentId: first.content_id, title: first.title, publishedAt: first.published_at, durationS, speaker: speakerOf(pkg, render), platforms };
     return { ...video, verdict: verdictOf(video, rules) };
   }).reverse();
