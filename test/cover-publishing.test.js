@@ -48,14 +48,14 @@ test('YouTube: the chosen cover is sent once; no choice, nothing is sent', async
   assert.equal(again.session, first.session);
 });
 
-test('YouTube: a refusal (Shorts outside the Partner Program) or a local failure is a note, never an error', async () => {
+test('YouTube: a refusal (403) or a local failure is a note, never an error; Partner Program restriction removed (Nov 3, 2026)', async () => {
   const refused = await youtubeCoverStep({ cover: chosenCover(renderWithCover()), session: { videoId: 'v1' }, setThumbnail: async () => { throw Object.assign(new Error('YouTube thumbnail failed: forbidden'), { status: 403 }); }, prepare: asJpeg });
   assert.match(refused.session.thumbnail, /^refused:/);
-  assert.match(refused.note, /Partner Program/);
+  assert.match(refused.note, /YouTube did not take the cover/);
+  assert.doesNotMatch(refused.note, /Partner Program/, 'Partner Program restriction removed in Nov 3 2026 doc update');
   const broken = await youtubeCoverStep({ cover: chosenCover(renderWithCover()), session: { videoId: 'v1' }, setThumbnail: async () => {}, prepare: async () => { throw new Error('ffmpeg exited with code 1'); } });
   assert.match(broken.session.thumbnail, /^failed:/);
   assert.match(broken.note, /could not be sent to YouTube \(ffmpeg exited/);
-  assert.doesNotMatch(broken.note, /Partner Program/);
 });
 
 test('Instagram: with a tunnel the chosen cover goes as a short-lived share link; without one, a note', async () => {

@@ -1,6 +1,8 @@
 // YouTube Data API v3 + YouTube Analytics API v2 (official). Verified against Google docs
-// on 2026-10-01: resumable upload protocol, unverified-project private lock, Testing-mode
-// 7-day refresh tokens, status.containsSyntheticMedia, Shorts ≤ 3 min vertical.
+// on 2026-11-14: resumable upload protocol, Testing-mode 7-day refresh tokens,
+// status.containsSyntheticMedia, Shorts ≤ 3 min vertical.
+// Nov 2, 2026: unverified-project private lock removed (videos.insert no longer defaults to private).
+// Nov 3, 2026: thumbnails.set now works for Shorts — call only after processingStatus=succeeded.
 import fs from 'node:fs';
 import { request, form, retryableStatus, madeSince } from './http.js';
 import { getAccount, saveAccount } from './oauth.js';
@@ -102,8 +104,11 @@ export async function youtubeDisconnect({ db, secrets }) {
 function apiError(r, what) {
   const reason = r.json?.error?.errors?.[0]?.reason ?? r.json?.error?.status ?? `HTTP ${r.status}`;
   const message = r.json?.error?.message ?? r.text?.slice(0, 200);
+  // Jun 1, 2026: videos.insert and search.list each have their own quota bucket.
   const hints = {
-    quotaExceeded: 'Daily API quota used up. Uploads resume tomorrow (Pacific time reset).',
+    quotaExceeded: what === 'upload'
+      ? 'Upload quota (videos.insert bucket) used up — uploads have their own daily limit. Resume tomorrow (Pacific time).'
+      : 'Daily API quota used up. Uploads resume tomorrow (Pacific time reset).',
     uploadLimitExceeded: 'The channel hit its daily upload limit.',
     forbidden: 'The account lacks permission for this action.',
     insufficientPermissions: 'Reconnect YouTube and grant the requested permissions.',

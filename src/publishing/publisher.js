@@ -247,12 +247,14 @@ function abortCheck(db) {
 }
 
 /**
- * His chosen cover as the YouTube thumbnail: tried once per upload (session.thumbnail remembers it). A refusal (Shorts
- * outside the YouTube Partner Program, since 24 Jul 2026) is a note, never a failed publish; the automatic cover is
- * never uploaded. `cover`: the chosen cover the publish step checked against the approval (null: none).
+ * His chosen cover as the YouTube thumbnail: tried once per upload (session.thumbnail remembers it). A refusal
+ * is a note, never a failed publish; the automatic cover is never uploaded. Only called when `ready` (processing
+ * complete): YouTube Shorts custom thumbnails must be uploaded after processingStatus=succeeded (Nov 3, 2026 doc).
+ * `cover`: the chosen cover the publish step checked against the approval (null: none).
  * Returns { session (a new object when something changed), note }.
  */
-export async function youtubeCoverStep({ cover, session, setThumbnail, prepare = uploadableCover, log = () => {} }) {
+export async function youtubeCoverStep({ cover, session, setThumbnail, ready = true, prepare = uploadableCover, log = () => {} }) {
+  if (!ready) return { session, note: null };
   let next = session;
   if (cover && !session.thumbnail) {
     try {
@@ -260,13 +262,13 @@ export async function youtubeCoverStep({ cover, session, setThumbnail, prepare =
       next = { ...session, thumbnail: 'set', coverId: cover.id };
       log('YouTube: your chosen cover is the thumbnail');
     } catch (err) {
-      // 403 = YouTube said no (custom Shorts thumbnails: Partner Program channels only); anything else is ours to fix.
+      // 403 = YouTube declined the thumbnail; anything else is a local failure.
       const said = String(err?.message ?? err).slice(0, 160);
       next = { ...session, thumbnail: err?.status === 403 ? `refused: ${said}` : `failed: ${said}` };
       log(`YouTube did not take the cover (${said})`, null, 'warn');
     }
   }
-  const note = next.thumbnail?.startsWith('refused') ? 'YouTube kept its own thumbnail: custom thumbnails on Shorts need the YouTube Partner Program.'
+  const note = next.thumbnail?.startsWith('refused') ? `YouTube did not take the cover (${next.thumbnail.slice(8)}): set it in YouTube Studio.`
     : next.thumbnail?.startsWith('failed') ? `Your chosen cover could not be sent to YouTube (${next.thumbnail.slice(8)}): set it in YouTube Studio if it offers that.` : null;
   return { session: next, note };
 }
@@ -380,7 +382,7 @@ export async function applyPostCover({ db, secrets, settings, postId, expected, 
       try {
         await youtubeSetThumbnail({ accessToken: await youtubeAccessToken({ db, secrets }), videoId: post.remote_id, file });
       } catch (err) {
-        if (err?.status === 403) throw conflict(`YouTube kept its own thumbnail (${String(err.message).slice(0, 120)})`, 'Custom thumbnails on Shorts need the YouTube Partner Program.');
+        if (err?.status === 403) throw conflict(`YouTube did not take the cover (${String(err.message).slice(0, 120)})`, 'Check YouTube Studio to set the cover manually.');
         throw err;
       }
     } else {
@@ -456,14 +458,16 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, cover,
     saveSession(session);
   }
   const videoId = session.videoId;
-  const thumb = await youtubeCoverStep({ cover, session, setThumbnail: (file) => youtubeSetThumbnail({ accessToken, videoId, file }), log });
+  // Processing can outlive this job. A durable verify job handles it without a second upload.
+  const status = await youtubeVideoStatus({ accessToken, videoId: session.videoId });
+  // YouTube Shorts custom thumbnails must be uploaded only after processing completes (Nov 3, 2026 doc update).
+  const ready = status.uploadStatus === 'processed' || status.processingStatus === 'succeeded';
+  const thumb = await youtubeCoverStep({ cover, session, setThumbnail: (file) => youtubeSetThumbnail({ accessToken, videoId, file }), ready, log });
   if (thumb.session !== session) {
     session = thumb.session;
     saveSession(session);
   }
   const coverNote = thumb.note;
-  // Processing can outlive this job. A durable verify job handles it without a second upload.
-  const status = await youtubeVideoStatus({ accessToken, videoId: session.videoId });
   const url = `https://www.youtube.com/shorts/${session.videoId}`;
   const outcome = youtubeOutcome(status, { requestedPublishAt: session.publishAt });
   return {
