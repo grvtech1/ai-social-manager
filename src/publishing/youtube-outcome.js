@@ -12,7 +12,7 @@ export function youtubeOutcome(status, { requestedPublishAt = null, now = Date.n
   if (status.privacyStatus === 'unlisted') return { state: 'uploaded_unlisted', note: 'YouTube confirms this video is unlisted. It is available by link, but is not a public post.' };
   if (status.privacyStatus === 'private') return {
     state: 'uploaded_private',
-    note: `${requestedPublishAt ? 'The requested public schedule is not confirmed. ' : ''}YouTube confirms this video is private. If an API-project restriction applies, complete the YouTube API audit or export the original file for a separate native Studio upload. Check for duplicates first.`,
+    note: `${requestedPublishAt ? 'The requested public schedule is not confirmed. ' : ''}YouTube confirms this video is private. Check your channel settings or change the privacy in YouTube Studio. Check for duplicates before retrying.`,
   };
   return { state: 'needs_reconciliation', note: 'YouTube returned an unknown visibility status. Check the platform before retrying.' };
 }

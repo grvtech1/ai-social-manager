@@ -47,8 +47,14 @@ function graphError(r, what) {
   // Some accounts take a Reel only from a public link, never as an upload (his, 17 Oct): the publish step then
   // sends the video through the temporary link (publisher.js instagramWithVideoLink).
   const needsVideoUrl = /video_url is required/i.test(message);
+  // Plain-English hints for new error messages added in the Instagram changelog (28 Sep 2026).
+  const captionTooLong = /too long/i.test(message) && /caption/i.test(message);
+  const tooManyHashtags = /too many hashtags/i.test(message);
+  const hint = captionTooLong ? 'The caption is too long for Instagram: shorten it in the script editor.'
+    : tooManyHashtags ? 'Too many hashtags in the caption: use 20 or fewer.'
+    : null;
   // Include the raw Graph API error code in details so callers can detect permission errors (10, 200).
-  return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } });
+  return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } });
 }
 
 /**
