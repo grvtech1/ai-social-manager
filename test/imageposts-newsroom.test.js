@@ -142,6 +142,18 @@ test('a cover without a photo draws the logo large in the empty area; with a pho
   assert.equal((noPhoto.match(/data:image\/svg\+xml/g) ?? []).length, 2, 'the plate in the top row and the big one in the middle');
 });
 
+test('content slides are shifted down so they use more of the canvas; covers and cta slides are never shifted', () => {
+  // A point slide with a short body sits at ~y=550 without centering; centering shifts it down into the canvas.
+  const post = check(base({ brand: 'nvidia' }));
+  const drawn = drawAll(post);
+  // slides[1] = point, slides[3] = stat, slides[4] = timeline, slides[5] = lesson (last, with inline cta)
+  for (const i of [1, 3, 4]) {
+    assert.match(drawn[i].svg, /transform="translate\(0 \d+\)"/, `slide ${i + 1} (${base().slides[i].type}) gets a vertical shift`);
+  }
+  // The cover (slide 0) is never shifted.
+  assert.doesNotMatch(drawn[0].svg, /transform="translate\(0 \d+\)"/, 'cover is never shifted');
+});
+
 // ---------- the AI's part ----------
 test('the AI writes a Newsroom post with the Breaking slide types plus lists; it never writes a logo or a colour', () => {
   const schema = aiSchemaFor('newsroom');

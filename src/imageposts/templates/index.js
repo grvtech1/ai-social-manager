@@ -49,6 +49,14 @@ export function renderTemplateSlideSvg({ slide, post, settings, index, total, cr
     if (!fn) throw new Error(`The ${post.template} template cannot draw a ${slide.type} slide`);
     res = fn(slide, ctx);
   }
+  // Vertically centre the content block when it leaves more than 60 px of room below the floor. The header, footer
+  // row and CTA bar sit at fixed SVG positions and are unaffected; only the content group moves. Matches the same
+  // 0.45-factor shift used in the classic renderer for CENTRED slide types.
+  const TEMPLATE_CENTRED = new Set(['point', 'stat', 'list', 'lesson', 'timeline', 'quote']);
+  if (TEMPLATE_CENTRED.has(slide.type) && res.bottom != null && floor - res.bottom > 60) {
+    const dy = Math.round((floor - res.bottom) * 0.45);
+    if (dy > 0) res = { ...res, svg: `<g transform="translate(0 ${dy})">${res.svg}</g>` };
+  }
   const overflow = [...res.overflow, ...(bar?.overflow ?? [])].filter(Boolean);
   if (res.bottom != null && res.bottom > floor + 2) overflow.push('content taller than the slide');
   const foot = res.footer === false || bar || slide.type === 'cta' ? '' : footerRow({ slide, post, theme: teaser });
