@@ -81,8 +81,9 @@ test('the markup: platform names, views, facts, the age, the never-added note an
   assert.match(page, /1,337/);
   assert.match(page, /Stayed to watch/);
   assert.match(page, /Views updated 2 hours ago/);
-  assert.match(page, /1 view</, 'one view, not "1 views"');
-  assert.doesNotMatch(page, /1 views/);
+  assert.match(page, /<strong>1<\/strong> view</, 'one view, not "1 views"');
+  assert.doesNotMatch(page, /<strong>1<\/strong> views/);
+  assert.match(page, /<strong>1,337<\/strong> views/, 'more than one view is plural');
   assert.match(page, /never added together/);
   assert.match(page, /href="#\/stats"/);
   const fresh = String(numbersHtml(numbersModel(why, 'cnt_b', { now: NOW })));
