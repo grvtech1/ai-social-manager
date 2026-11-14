@@ -49,8 +49,12 @@ export const ENGINES = Object.freeze({
   }),
 });
 
-/** The WanGP version the spike ran (fdc63bd, 19 Oct 2026; it lists both models): the notebook fetches exactly this commit and checks it. */
-export const WANGP_COMMIT = 'fdc63bdf89358fb13c93cf6b38693fd89a859f00';
+/**
+ * The WanGP version the spike measured (38758d3, 12 Nov 2026; it lists both models): the notebook fetches exactly this commit and checks it.
+ * 14 Nov spike on the free T4: a 5 s LTX-2.5 clip at 480p took 301 s (382 s at the October commit fdc63bd), peak VRAM 4.3 GB (5.4), install 262 s (410 s).
+ * The INT8 checkpoint is WanGP's own default. `--attention sage` fails to compile on the T4 with this Triton, so the flag stays sdpa.
+ */
+export const WANGP_COMMIT = '38758d3c73366422efcf609abb63cab8385f3552';
 
 /** What the notebook may report about a clip it did not make (a code), in the app's own words: its own text is never shown. */
 export const NOTEBOOK_SAYS = Object.freeze({

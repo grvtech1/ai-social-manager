@@ -506,6 +506,10 @@ test('the Kaggle notebook only touches names it was given and passes prompts as 
   assert.match(code, /json\.dump\(/, 'each task is written as a JSON file');
   assert.doesNotMatch(code, /shell=True/, 'no command goes through a shell');
   assert.match(WANGP_COMMIT, /^[0-9a-f]{40}$/, 'the full commit id, not a prefix');
+  // 14 Nov 2026 Kaggle spike (T4, LTX-2.5 distilled INT8, 5 s at 480p): this commit made the clip in 301 s with 4.3 GB VRAM, against 382 s and 5.4 GB at the
+  // October commit fdc63bd, and install took 262 s instead of 410 s. Both models the app offers (LTX-2.5, MiniMax H3 pruned) are in its defaults folder.
+  // A different pin needs a new spike first (the picture of the same prompt and seed was compared: same shot, same quality).
+  assert.equal(WANGP_COMMIT, '38758d3c73366422efcf609abb63cab8385f3552', 'the commit the 14 Nov spike measured');
   assert.match(code, /'fetch', '--quiet', '--depth', '1', 'origin', COMMIT/, 'WanGP is fetched by its full commit id');
   assert.match(code, /'rev-parse', 'HEAD'[\s\S]*head\.strip\(\) != COMMIT/, '...and checked after the checkout');
   assert.doesNotMatch(code, /--upgrade/, 'no unpinned torch fallback');
