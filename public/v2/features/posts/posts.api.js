@@ -286,7 +286,7 @@ function whereOf(d) {
   const pictures = plural(Array.isArray(d.slideFiles) ? d.slideFiles.length : 0, T.pictures);
   return Object.freeze({
     pictures,
-    instagram: { ready: Boolean(ig.ready), missing: ig.missing ?? [], via: ig.via ?? null, posted: Boolean(d.igPostedAt || d.igUrl), url: safeLink(d.igUrl) },
+    instagram: { ready: Boolean(ig.ready), missing: ig.missing ?? [], via: ig.via ?? null, posted: Boolean(d.igPostedAt || d.igUrl), url: safeLink(d.igUrl), halfSent: Boolean(d.igState?.published && !(d.igPostedAt || d.igUrl)) },
     facebook: { ready: Boolean(fb.ready), missing: fb.missing ?? [], page: fb.page ?? null, posted: Boolean(d.fbPostedAt || d.fbUrl), url: safeLink(d.fbUrl), halfSent: Boolean(d.fbState?.sent && !d.fbState?.published) },
     youtube: { posted: Boolean(d.ytPostedAt || d.ytUrl), url: safeLink(d.ytUrl) },
   });

@@ -406,7 +406,7 @@ function detailView(d) {
       </div>` : ''}
       <div class="card">
         <h3>Instagram</h3>
-        ${d.state === 'publishing' && !d.job ? html`<div class="alert warn"><span>Publishing stopped midway. Open Instagram (or your Facebook Page) first: if the post is there, paste its link below and mark it posted. If not, press Publish again: it carries on where it stopped and never posts twice.</span></div>` : ''}
+        ${(d.state === 'publishing' || (d.igState?.published && !d.igPostedAt && !d.igUrl)) && !d.job ? html`<div class="alert warn"><span>Publishing stopped midway. Open Instagram (or your Facebook Page) first: if the post is there, paste its link below and mark it posted. If not, press Publish again: it carries on where it stopped and never posts twice.</span></div>` : ''}
         ${d.igPostedAt || d.igUrl ? html`<div class="alert good"><span>Posted${safeUrl(d.igUrl) ? html`: <a href="${d.igUrl}" target="_blank" rel="noopener noreferrer">${d.igUrl}</a>` : ''}</span></div>` : html`
           ${d.instagram.ready ? html`<button class="btn ${!d.igPostedAt && !d.fbPostedAt && d.facebook?.ready ? 'ghost' : 'primary'} sm" type="button" data-publish ${d.job ? 'disabled' : ''}>${publishing('imagepost.publish') ? 'Publishing…' : 'Publish carousel to Instagram'}</button>
             ${d.instagram.via === 'quick' ? html`<p class="small muted">Instagram fetches the ${d.slideFiles.length} approved pictures through a free temporary Cloudflare link that the app opens for this post and closes right after (about 20–40 s extra).</p>` : ''}` : html`

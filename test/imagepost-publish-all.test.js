@@ -144,17 +144,6 @@ test('throws if post is not approved', async () => {
   db.close();
 });
 
-test('passes runAfter to both jobs for scheduled publish', async () => {
-  const { db, settings, post } = await approvedPost('pa-schedule');
-  saveAccount(db, 'instagram', IG);
-  saveAccount(db, 'facebook', FB);
-  const future = new Date(Date.now() + 3_600_000).toISOString();
-  const result = publishImagePostAll(db, settings, post.id, { origin: ORIGIN, runAfter: future });
-  assert.equal(result.ig.run_after, future);
-  assert.equal(result.fb.run_after, future);
-  db.close();
-});
-
 test('IG and FB failures are independent: job types match the platform', async () => {
   // Verifies the jobs are for the right platform so a failure of one cannot cancel the other.
   const { db, settings, post } = await approvedPost('pa-independent');

@@ -548,3 +548,32 @@ test('controller: the list opens a filter from the address and Make a post asks,
   assert.deepEqual(log.sent[0].slice(0, 3), ['create', '', { kind: 'daily', instructions: null }]);
   assert.deepEqual(log.went, ['#/posts/p10']);
 });
+
+// ---------- Publish everywhere: one press for both, and the retry paths a chained run makes common ----------
+const FB_READY = { ready: true, missing: [], connected: true, page: null };
+test('approved and both platforms ready: the one primary action publishes to both; Facebook not ready keeps Instagram only', () => {
+  const both = text(detailHtml(A.buildDetail(detail('approved', { facebook: FB_READY }), { options: OPTIONS }), { selected: 0 }));
+  assert.match(both, /data-action="publish-all"/);
+  assert.match(both, />Publish to Instagram and Facebook</);
+  const igOnly = text(detailHtml(A.buildDetail(detail('approved'), { options: OPTIONS }), { selected: 0 }));
+  assert.doesNotMatch(igOnly, /data-action="publish-all"/);
+  assert.match(igOnly, /data-action="publish"/);
+});
+
+test('Facebook went out and Instagram did not: Instagram can be published again from its own place (no way back otherwise)', () => {
+  const m = A.buildDetail(detail('published', { fbPostedAt: '2026-11-14T08:00:00Z', fbUrl: 'https://www.facebook.com/x/posts/1', facebook: FB_READY }), { options: OPTIONS });
+  const page = text(detailHtml(m, { selected: 0 }));
+  assert.match(page, /data-action="publish"/);
+  assert.match(page, />Publish to Instagram</);
+  const done = text(detailHtml(A.buildDetail(detail('published', { igPostedAt: '2026-11-14T08:00:00Z', igUrl: 'https://www.instagram.com/p/abc/', fbPostedAt: '2026-11-14T08:00:00Z', facebook: FB_READY }), { options: OPTIONS }), { selected: 0 }));
+  assert.doesNotMatch(done, /data-action="publish"/, 'nothing to publish once both are posted');
+});
+
+test('Instagram may already show the post (it took it, but the app could not confirm): the check-first warning stays even after Facebook made the post "published"', () => {
+  const halfSent = { pictures: 7, carousel: true, published: true };
+  const m = A.buildDetail(detail('published', { fbPostedAt: '2026-11-14T08:00:00Z', facebook: FB_READY, igState: halfSent }), { options: OPTIONS });
+  assert.equal(m.where.instagram.halfSent, true);
+  assert.match(text(detailHtml(m, { selected: 0 })), /Instagram may already show this post/);
+  assert.equal(A.buildDetail(detail('published', { igPostedAt: '2026-11-14T08:00:00Z', igState: halfSent }), { options: OPTIONS }).where.instagram.halfSent, false, 'posted: no warning');
+  assert.equal(A.buildDetail(detail('approved', { igState: { pictures: 3, carousel: false, published: false } }), { options: OPTIONS }).where.instagram.halfSent, false, 'only pictures sent: nothing live yet');
+});

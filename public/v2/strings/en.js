@@ -361,10 +361,10 @@ export const STRINGS = deepFreeze({
     look: { label: 'Look', dialogTitle: 'Make a new post with this look', title: 'Look: {name}', note: 'Pick another look and the app makes a new post about the same thing. This post is set aside.', apply: 'Make it with this look', instructions: 'What should change? (optional)', rewriting: 'Making a new post with this look.' },
     where: {
       title: 'Where it goes', instagram: 'Instagram carousel, {pictures} (2 to 10 allowed)', facebook: 'Facebook Page, the same pictures', youtube: 'YouTube: post it by hand, then mark it posted',
-      schedule: 'Image posts cannot be scheduled. Publish when you are ready.', publishFacebook: 'Publish to Facebook', publishFacebookPage: 'Publish to Facebook ({page})', publishing: 'Publishing…',
+      schedule: 'Image posts cannot be scheduled. Publish when you are ready.', publishInstagram: 'Publish to Instagram', publishFacebook: 'Publish to Facebook', publishFacebookPage: 'Publish to Facebook ({page})', publishing: 'Publishing…',
       missingTitle: 'What the app is missing', markTitle: 'Posted it by hand?', markUrl: 'Link to the post (optional)', mark: 'Mark posted on {name}', marked: 'Marked as posted on {name}.',
       postedAt: 'Posted on {name}', openPost: 'Open the post', youtubeHow: 'In YouTube Studio choose Create, then Create post. Add the pictures in order, paste the caption and post.',
-      facebookAgain: 'The request already reached Facebook once. Press Publish again: it looks for that post first and never posts twice.', download: 'Download slide {n}',
+      instagramAgain: 'Instagram may already show this post. Open Instagram first: if it is there, paste its link below and mark it posted. If not, press Publish again: it never posts twice.', facebookAgain: 'The request already reached Facebook once. Press Publish again: it looks for that post first and never posts twice.', download: 'Download slide {n}',
       igFor: 'Instagram', fbFor: 'Facebook', ytFor: 'YouTube',
     },
     actions: {

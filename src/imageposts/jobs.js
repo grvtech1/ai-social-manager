@@ -255,10 +255,10 @@ async function publishFacebookOnce({ db, secrets, settings, postId, log = () => 
  * @param {object} db
  * @param {object} settings
  * @param {string} postId
- * @param {{ origin?: string|null, tunnel?: object|null, runAfter?: string|null }} [opts]
+ * @param {{ origin?: string|null, tunnel?: object|null }} [opts]
  * @returns {{ platforms: string[], ig?: object, fb?: object }}
  */
-export function publishImagePostAll(db, settings, postId, { origin = tunnelOrigin(), tunnel = null, runAfter = null } = {}) {
+export function publishImagePostAll(db, settings, postId, { origin = tunnelOrigin(), tunnel = null } = {}) {
   const post = getImagePost(db, postId);
   if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
 
@@ -277,13 +277,12 @@ export function publishImagePostAll(db, settings, postId, { origin = tunnelOrigi
     throw new MissingRequirementError(reasons.join('; ') || 'No platform is ready to publish', reasons[0] ?? null);
   }
 
-  const extra = runAfter ? { runAfter } : {};
   const result = { platforms };
   if (platforms.includes('instagram')) {
-    result.ig = enqueue(db, { type: 'imagepost.publish', payload: { postId }, idempotencyKey: `imagepost-publish:${postId}`, allowRepeat: true, maxAttempts: 1, ...extra });
+    result.ig = enqueue(db, { type: 'imagepost.publish', payload: { postId }, idempotencyKey: `imagepost-publish:${postId}`, allowRepeat: true, maxAttempts: 1 });
   }
   if (platforms.includes('facebook')) {
-    result.fb = enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId }, idempotencyKey: `imagepost-publish-facebook:${postId}`, allowRepeat: true, maxAttempts: 1, ...extra });
+    result.fb = enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId }, idempotencyKey: `imagepost-publish-facebook:${postId}`, allowRepeat: true, maxAttempts: 1 });
   }
   return result;
 }
