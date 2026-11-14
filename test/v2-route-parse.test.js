@@ -127,7 +127,7 @@ const ROUTE_TABLE = [
   ['#/videos/abc', 'videos', 'videos', 'v2', null, ['abc'], {}],
   ['#/videos/abc?tab=checks', 'videos', 'videos', 'v2', null, ['abc'], { tab: 'checks' }],
   ['#/videos?view=schedule', 'videos', 'videos', 'v2', null, [], { view: 'schedule' }], // the Videos page has a schedule view of its own
-  ['#/videos/abc/edit?step=cut', 'edit', 'videos', 'legacy', 'editor', ['abc'], { step: 'cut' }], // the editor stays v1 until E1
+  ['#/videos/abc/edit?step=cut', 'edit', 'videos', 'v2', null, ['abc', 'edit'], { step: 'cut' }], // E1-A: the editor is now a v2 page
   ['#/videos/abc/tools', 'videos-tools', 'videos', 'v2', null, ['abc', 'tools'], {}], // More tools for one video (the older studio detail)
   ['#/videos/a%2Fb/tools', 'videos', 'videos', 'v2', null, ['a%2Fb', 'tools'], {}], // an id that is not one safe path part never reaches the bridge
   ['#/calendar', 'calendar', 'calendar', 'v2', null, [], {}],
@@ -164,15 +164,18 @@ test('an unknown Settings section falls back to #/settings', () => {
   assert.deepEqual(resolveHash('#/settings/bogus'), { type: 'redirect', hash: '#/settings' });
 });
 
-test('wave 2: the v2 rows are exactly Today, Videos, Ideas, Inbox, Stats, Posts and Settings; the editor and Media stay legacy', () => {
-  assert.deepEqual(ROUTES.filter((r) => r.kind === 'v2').map((r) => r.key).sort(), ['automations', 'calendar', 'ideas', 'ideas-tools', 'inbox', 'inbox-tools', 'posts', 'posts-tools', 'record', 'settings', 'stats', 'today', 'videos', 'videos-tools']);
-  assert.deepEqual(ROUTES.filter((r) => r.kind === 'legacy').map((r) => r.key).sort(), ['edit', 'media']);
+test('E1-A: edit is now a v2 page; Media stays legacy', () => {
+  assert.deepEqual(ROUTES.filter((r) => r.kind === 'v2').map((r) => r.key).sort(), ['automations', 'calendar', 'edit', 'ideas', 'ideas-tools', 'inbox', 'inbox-tools', 'posts', 'posts-tools', 'record', 'settings', 'stats', 'today', 'videos', 'videos-tools']);
+  assert.deepEqual(ROUTES.filter((r) => r.kind === 'legacy').map((r) => r.key).sort(), ['media']);
 });
 
-test('every v2 row loads features/<key>/<key>.route.js, which exists and exports render(); a ROUTE_ROW in it names the same key and nav (read as text: the pages import the DOM)', () => {
+test('every v2 row loads features/<dir>/<file>.route.js, which exists and exports render()', () => {
+  // Most routes use features/<key>/<key>.route.js. The editor is an exception: key='edit', dir='editor'.
+  const FILE_OVERRIDE = { edit: 'editor/editor.route.js' };
   for (const row of ROUTES.filter((r) => r.kind === 'v2' && !r.key.endsWith('-tools'))) {
     const file = /import\('\.\.\/features\/([\w-]+\/[\w.-]+\.js)'\)/.exec(String(row.load))?.[1];
-    assert.equal(file, `${row.key}/${row.key}.route.js`, `${row.key}: load() is a literal import of its own route file`);
+    const expected = FILE_OVERRIDE[row.key] ?? `${row.key}/${row.key}.route.js`;
+    assert.equal(file, expected, `${row.key}: load() is a literal import of its route file`);
     const src = fs.readFileSync(path.join(PUBLIC, 'v2', 'features', file), 'utf8');
     assert.match(src, /export (async )?function render\(/, `${file} exports render`);
     const own = /ROUTE_ROW = Object\.freeze\(\{ key: '(\w+)', nav: '(\w+)'/.exec(src);

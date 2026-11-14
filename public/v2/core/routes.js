@@ -63,10 +63,11 @@ export const ROUTES = Object.freeze([
   ...BRIDGE_ROWS,
   // Wave 2 (6 Nov): Today, Videos, Ideas, Inbox, Stats, Image posts and Settings are v2 pages. Each row loads its route file on first use.
   { key: 'today', nav: 'today', title: S.titles.today, match: named('today'), kind: 'v2', load: () => import('../features/today/today.route.js') },
+  // R4-V2 E1: the editor workspace is now a v2 page (#/videos/<id>/edit).
   {
-    key: 'edit', nav: 'videos', title: S.titles.edit, kind: 'legacy',
+    key: 'edit', nav: 'videos', title: S.titles.edit, kind: 'v2',
     match: (p) => p.name === 'videos' && p.rest.length > 0 && p.rest[1] === 'edit',
-    legacy: (p) => ({ view: 'editor', rest: p.rest.slice(0, 1), params: p.params }),
+    load: () => import('../features/editor/editor.route.js'),
   },
   { key: 'videos', nav: 'videos', title: S.titles.videos, match: named('videos'), kind: 'v2', load: () => import('../features/videos/videos.route.js') },
   { key: 'record', nav: 'videos', title: S.record.title, match: (p) => p.name === 'record' && p.rest.length === 1, kind: 'v2', load: () => import('../features/record/record.route.js') },
