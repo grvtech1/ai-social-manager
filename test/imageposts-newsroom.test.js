@@ -142,7 +142,7 @@ test('a cover without a photo draws the logo large in the empty area; with a pho
   assert.equal((noPhoto.match(/data:image\/svg\+xml/g) ?? []).length, 2, 'the plate in the top row and the big one in the middle');
 });
 
-test('content slides are shifted down so they use more of the canvas; covers and cta slides are never shifted', () => {
+test('content slides are shifted down so they use more of the canvas; the cover is never shifted', () => {
   // A point slide with a short body sits at ~y=550 without centering; centering shifts it down into the canvas.
   const post = check(base({ brand: 'nvidia' }));
   const drawn = drawAll(post);
