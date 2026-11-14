@@ -22,6 +22,11 @@ export const SECURITY_HEADERS = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob: https://images.pexels.com; media-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  // Pick 9 (14 Nov 2026): Trusted Types REPORT-ONLY starter. Browsers report (never block) any
+  // innerHTML / outerHTML / insertAdjacentHTML / document.write that is not wrapped in a TT policy.
+  // 58 such sinks in public/v2 as of 14 Nov. No report-uri yet — violations surface in DevTools.
+  // When ready to enforce: move to Content-Security-Policy and add trusted-types directive.
+  'Content-Security-Policy-Report-Only': "require-trusted-types-for 'script'",
 };
 
 export function createRouter() {
