@@ -458,16 +458,18 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, cover,
     saveSession(session);
   }
   const videoId = session.videoId;
-  // Processing can outlive this job. A durable verify job handles it without a second upload.
-  const status = await youtubeVideoStatus({ accessToken, videoId: session.videoId });
-  // YouTube Shorts custom thumbnails must be uploaded only after processing completes (Nov 3, 2026 doc update).
-  const ready = status.uploadStatus === 'processed' || status.processingStatus === 'succeeded';
-  const thumb = await youtubeCoverStep({ cover, session, setThumbnail: (file) => youtubeSetThumbnail({ accessToken, videoId, file }), ready, log });
+  // The cover is set right after the upload, as before. YouTube's thumbnails.set page (Nov 2026) asks to wait for
+  // processingStatus=succeeded, but nothing here would set the cover later (the verify job only reads the status), so
+  // gating on it would silently drop his chosen cover on most Shorts. A deferred apply in the verify job is the proper
+  // fix: until it exists the cover is tried at upload time and a refusal is a note (youtubeCoverStep `ready` is for that).
+  const thumb = await youtubeCoverStep({ cover, session, setThumbnail: (file) => youtubeSetThumbnail({ accessToken, videoId, file }), log });
   if (thumb.session !== session) {
     session = thumb.session;
     saveSession(session);
   }
   const coverNote = thumb.note;
+  // Processing can outlive this job. A durable verify job handles it without a second upload.
+  const status = await youtubeVideoStatus({ accessToken, videoId: session.videoId });
   const url = `https://www.youtube.com/shorts/${session.videoId}`;
   const outcome = youtubeOutcome(status, { requestedPublishAt: session.publishAt });
   return {
