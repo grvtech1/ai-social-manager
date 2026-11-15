@@ -116,9 +116,15 @@ function apiError(r, what) {
   return new IntegrationError(`YouTube ${what} failed: ${reason}${message ? ` — ${message}` : ''}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, hint: hints[reason] ?? null });
 }
 
+// Hinglish speech is Hindi audio: until 15 Nov every Hinglish upload said 'en', so YouTube first tested the Shorts
+// on English-speaking viewers.
+export function youtubeLanguage(language) {
+  return language === 'hi' || language === 'hinglish' ? 'hi' : 'en';
+}
+
 export function youtubeResource(pkg, settings, { publishAt = null } = {}) {
   const yt = pkg.platforms.youtube;
-  const lang = pkg.language === 'hi' ? 'hi' : 'en';
+  const lang = youtubeLanguage(pkg.language);
   return {
     snippet: { title: yt.title, description: yt.description, tags: yt.tags, categoryId: settings.publishing.youtube.categoryId, defaultLanguage: lang, defaultAudioLanguage: lang },
     status: {

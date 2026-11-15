@@ -20,6 +20,7 @@ import { tunnelOrigin } from './share-listener.js';
 import { publicBaseOrigin } from '../core/local-tools.js';
 import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
+import { youtubeDuplicate } from './youtube-duplicate.js';
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
@@ -441,6 +442,11 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, cover,
   const accessToken = await youtubeAccessToken({ db, secrets });
   let session = parseJson(post.upload_session_json, {});
   if (!session.videoId) {
+    const dup = youtubeDuplicate(db, { postId: post.id, title: pkg.platforms.youtube.title, sha256: render.video_sha256 });
+    if (dup) {
+      throw new MissingRequirementError(`This video is already on YouTube (${dup.url ?? 'published'} on ${String(dup.publishedAt).slice(0, 10)})`,
+        'A second upload of the same video gets almost no views and can look like spam. Keep the first one. If it was deleted on YouTube, or this really is a new video, change the YouTube title and publish again.');
+    }
     const publishAt = settings.publishing.youtube.uploadEarlyWithPublishAt && new Date(post.scheduled_at).getTime() > Date.now() + 15 * 60_000 ? post.scheduled_at : null;
     let lastPct = -1;
     const video = await youtubeUpload({
