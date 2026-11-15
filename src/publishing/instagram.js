@@ -207,6 +207,22 @@ export async function instagramFindRecent({ token, version, userId, caption, sin
 }
 
 /**
+ * Instagram's changelog (Sep 28 2026, "Non-blocking issues in the content publish response"): a publish can succeed while
+ * part of it is dropped, most often the caption failing an integrity check; media_publish then returns config_issue
+ * (CAPTION_NOT_ATTACHED or USER_TAGGING_FAILURE). Kept with the saved steps and returned, so he is told.
+ */
+const issueOf = (json) => (json?.config_issue ? { configIssue: String(json.config_issue).replace(/[^A-Z0-9_]/gi, '').slice(0, 60) } : {});
+
+/** What he reads when Instagram reports a config_issue (simple English, what to do); null when there is none. */
+export function configIssueNote(code) {
+  const c = String(code ?? '').replace(/[^A-Z0-9_]/gi, '').slice(0, 60);
+  if (!c) return null;
+  if (c === 'CAPTION_NOT_ATTACHED') return 'Instagram published this without its caption (the caption failed an Instagram check). Add the caption in the Instagram app: without it the comment-to-DM keyword is not seen.';
+  if (c === 'USER_TAGGING_FAILURE') return 'Instagram published this without its user tags. Add the tags in the Instagram app.';
+  return `Instagram published this but reported "${c}". Check the post in the Instagram app.`;
+}
+
+/**
  * Publish a Reel step by step. `state` is persisted by the caller after each step so a crash
  * resumes (never a second container or a second publish).
  */
@@ -270,11 +286,11 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
     if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped just before the final publish step');
     const r = await request(`${GRAPH}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.containerId }) });
     if (!r.ok || !r.json?.id) throw graphError(r, 'publish');
-    s = { ...s, mediaId: r.json.id };
+    s = { ...s, mediaId: r.json.id, ...issueOf(r.json) };
     await onState(s);
   }
   const media = await instagramMedia({ token, version, mediaId: s.mediaId });
-  return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s };
+  return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s, configIssue: s.configIssue ?? null };
 }
 
 /** Wait until a container is ready to use (images are usually ready at once). */
@@ -334,11 +350,11 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
     if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped just before the final publish step');
     const r = await request(`${GRAPH}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.carouselId }) });
     if (!r.ok || !r.json?.id) throw graphError(r, 'carousel publish');
-    s = { ...s, mediaId: r.json.id };
+    s = { ...s, mediaId: r.json.id, ...issueOf(r.json) };
     await onState(s);
   }
   const media = await instagramMedia({ token, version, mediaId: s.mediaId });
-  return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s };
+  return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s, configIssue: s.configIssue ?? null };
 }
 
 export async function instagramInsights({ token, version, mediaId }) {

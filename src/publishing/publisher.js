@@ -11,7 +11,7 @@ import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../co
 import { recheckEvidence } from '../research/evidence.js';
 import { getAccount, saveAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
-import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
+import { configIssueNote, instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
 import { FACEBOOK_PUBLISH_SCOPE, REEL_MAX_SECONDS, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookSetReelCover, facebookToken } from './facebook.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { publishablePlatforms } from '../content/next-step.js';
@@ -543,7 +543,7 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     // a link named on this PC goes as it is; otherwise the upload, and the temporary link if Instagram asks for one
     const result = publicUrl ? await reel(publicUrl)
       : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, publish: (url) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url); } });
-    return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: coverNote };
+    return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: instagramPublishNote({ configIssue: result.configIssue, coverNote }) };
   } finally {
     try {
       revokeShares(db, post.id); // every link made for this post (video, cover) ends with the publish step
@@ -552,6 +552,12 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     }
   }
 }
+
+/**
+ * The note kept on a published Instagram post (shown with it): Instagram's config_issue first (a reel published without its
+ * caption has no comment-to-DM keyword), then the cover note. null when there is nothing to say.
+ */
+export const instagramPublishNote = ({ configIssue = null, coverNote = null } = {}) => [configIssueNote(configIssue), coverNote].filter(Boolean).join(' ') || null;
 
 /**
  * A Facebook Reel on the Page: the approved video with the approved Instagram caption (it carries the hook, the

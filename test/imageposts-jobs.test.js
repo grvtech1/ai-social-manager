@@ -367,3 +367,24 @@ test('publishImagePostInstagram: #5 if the post is re-approved with a new hash b
   assert.notEqual(after.state, 'published', 'post is not marked published');
   db.close();
 });
+
+test('a carousel Instagram published WITHOUT its caption (config_issue): it stays published and its page says so', async () => {
+  const db = freshDb('ip-jobs-config-issue');
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+  saveAccount(db, 'instagram', { status: 'connected', account_id: '17840000', account_name: 'aipop_up', scopes: ['instagram_business_basic', 'instagram_business_content_publish'], token_expires_at: null, last_error: null });
+  const origin = 'https://laptop.tail1234.ts.net';
+  const post = createImagePost(db, { kind: 'work', title: 'Excel', theme: 'Excel' });
+  await makeImagePost({ db, secrets, settings, postId: post.id, callAi: workAi, aiReady: true });
+  await approveImagePost(db, post.id);
+  const fakeToken = async () => ({ access_token: 'tok', user_id: '17840000' });
+  const fakePublish = async (args) => {
+    await args.onState({ items: ['i1', 'i2', 'i3', 'i4'], carouselId: 'c1', mediaId: 'm1', configIssue: 'CAPTION_NOT_ATTACHED' });
+    return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/XYZ/', configIssue: 'CAPTION_NOT_ATTACHED' };
+  };
+  const res = await publishImagePostInstagram({ db, secrets, settings, postId: post.id, origin, publish: fakePublish, getToken: fakeToken });
+  assert.equal(res.configIssue, 'CAPTION_NOT_ATTACHED');
+  const after = getImagePost(db, post.id);
+  assert.equal(after.state, 'published', 'the post is live: never marked failed');
+  assert.match(after.lastError, /without its caption/);
+  assert.match(after.lastError, /Instagram app/);
+});

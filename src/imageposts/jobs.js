@@ -8,7 +8,7 @@ import { getOps } from '../core/settings.js';
 import { localDate, nowIso } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
 import { getAccount } from '../publishing/oauth.js';
-import { instagramPublishCarousel, instagramToken } from '../publishing/instagram.js';
+import { configIssueNote, instagramPublishCarousel, instagramToken } from '../publishing/instagram.js';
 import { createShare, revokeShares, shareUrl } from '../publishing/shares.js';
 import { tunnelOrigin } from '../publishing/share-listener.js';
 import { CLOUDFLARED_SETUP_HINT } from '../publishing/quick-tunnel.js';
@@ -154,7 +154,13 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
     markPosted(db, postId, { platform: 'instagram', url: res.permalink ?? null, actor: 'publisher' });
     posted = true;
     log(`Instagram carousel published: ${res.permalink ?? res.mediaId}`);
-    return { mediaId: res.mediaId, url: res.permalink };
+    // Live, but Instagram dropped part of it (most often the caption): the post page must say so (it stays published).
+    const issue = configIssueNote(res.configIssue);
+    if (issue) {
+      db.run('UPDATE image_posts SET last_error = ?, updated_at = ? WHERE id = ?', issue, nowIso(), postId);
+      log(issue);
+    }
+    return { mediaId: res.mediaId, url: res.permalink, configIssue: res.configIssue ?? null };
   } catch (err) {
     // Instagram may already show it (published, not found yet): it stays locked until he checks and marks it.
     if (locks && !err.details?.alreadyPublished) endPublishing(db, postId);
