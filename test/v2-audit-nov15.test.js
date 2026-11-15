@@ -27,3 +27,17 @@ test('a button shows it is pressed (:active), and not when it is disabled', () =
   const look = css('looks/reelpop.css');
   assert.match(look, /\.btn:active:not\(\[aria-disabled="true"\]\):not\(:disabled\)\s*\{[^}]*transform:\s*translateY\(1px\)/);
 });
+
+test('labels are not spaced-out capitals (easier to read, Hallmark floor 67): no uppercase transform left in the v2 CSS', () => {
+  const dir = path.join(import.meta.dirname, '..', 'public', 'v2', 'css');
+  const files = fs.readdirSync(dir, { recursive: true }).filter((f) => String(f).endsWith('.css'));
+  const left = files.filter((f) => /text-transform:\s*uppercase/.test(fs.readFileSync(path.join(dir, String(f)), 'utf8')));
+  assert.deepEqual(left, [], `still uppercase in: ${left.join(', ')}`);
+});
+
+test('Settings no longer says "Accounts" three times: the sub-tab is "Platforms"', async () => {
+  const { STRINGS } = await import('../public/v2/strings/en.js');
+  const S = STRINGS.settingsA.accounts;
+  assert.equal(S.tabs.accounts, 'Platforms');
+  assert.equal(S.title, 'Accounts', 'the page keeps its name');
+});

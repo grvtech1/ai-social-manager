@@ -35,10 +35,10 @@ function rig(params = {}) {
   return { page, log, done, tabs };
 }
 
-test('Accounts has three tabs: Accounts, Phone access, More tools', async () => {
+test('Accounts has three tabs: Platforms, Phone access, More tools (15 Nov: not "Accounts" a third time)', async () => {
   const r = rig();
   const handle = await r.done;
-  assert.deepEqual(r.tabs().map((t) => t.textContent), ['Accounts', 'Phone access', 'More tools']);
+  assert.deepEqual(r.tabs().map((t) => t.textContent), ['Platforms', 'Phone access', 'More tools']);
   assert.equal(STRINGS.settingsA.accounts.tabs.tools, 'More tools');
   assert.equal(r.log.length, 0, 'nothing is mounted until the tab is opened');
   handle.destroy();

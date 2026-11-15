@@ -11,7 +11,7 @@
 [data-kind="v2"] .pp-rec__head .strip { margin: 0; }
 [data-kind="v2"] .pp-rec__title { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
 [data-kind="v2"] .pp-rec__main { display: grid; align-content: start; gap: var(--pp-space-5); flex: 1 1 auto; min-width: 0; }
-[data-kind="v2"] .pp-rec__count { margin: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .875rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+[data-kind="v2"] .pp-rec__count { margin: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .875rem; font-weight: 700; letter-spacing: normal; text-transform: none; }
 [data-kind="v2"] .pp-rec__film { display: flex; align-items: flex-end; gap: var(--pp-space-1-5); margin: 0; padding: 0; list-style: none; }
 [data-kind="v2"] .pp-rec__frame { flex: 1 1 0; min-width: var(--pp-space-1-5); height: var(--pp-space-3); border: var(--pp-stroke-ui) solid var(--pp-border-strong); border-radius: var(--pp-radius-tag); background: transparent; }
 [data-kind="v2"] .pp-rec__frame.is-done { background: var(--pp-accent); border-color: var(--pp-accent); }

@@ -20,7 +20,7 @@
 .pp-cmd-input { box-sizing: border-box; flex: 1; min-width: 0; min-height: var(--pp-ctl-h); margin: 0; padding: 0 var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-radius-ctl); background: var(--pp-surface); color: var(--pp-text); font: 400 1rem/1.5rem var(--pp-font-ui); }
 .pp-cmd-input:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
 .pp-cmd-list { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
-.pp-cmd-group { padding: var(--pp-space-3) var(--pp-space-3) var(--pp-space-1); color: var(--pp-text-muted); font: 700 .75rem/1rem var(--pp-font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.pp-cmd-group { padding: var(--pp-space-3) var(--pp-space-3) var(--pp-space-1); color: var(--pp-text-muted); font: 700 .75rem/1rem var(--pp-font-mono); letter-spacing: normal; text-transform: none; }
 .pp-cmd-opt { display: flex; align-items: center; min-height: var(--pp-target); margin: 0; padding: 0 var(--pp-space-3); border: var(--pp-stroke-ui) solid transparent; border-radius: var(--pp-radius-ctl); color: var(--pp-text); cursor: pointer; }
 .pp-cmd-opt:hover { background: var(--pp-surface-sunken); }
 /* the active option has a border as well as a fill, so it still shows when the system forces its own colours */

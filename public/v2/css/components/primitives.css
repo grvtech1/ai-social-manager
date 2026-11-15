@@ -47,7 +47,7 @@
 :where([data-kind="v2"], dialog) .switch .track::after { content: ""; position: absolute; inset: var(--pp-space-0-5) auto auto var(--pp-space-0-5); width: 1.125rem; height: 1.125rem; border-radius: var(--pp-radius-round); background: var(--pp-text-muted); transition: transform var(--pp-dur-fast) var(--pp-ease-out); }
 :where([data-kind="v2"], dialog) .switch[aria-checked="true"] .track { background: var(--pp-accent); border-color: var(--pp-accent); }
 :where([data-kind="v2"], dialog) .switch[aria-checked="true"] .track::after { transform: translateX(1.25rem); background: var(--pp-surface); }
-:where([data-kind="v2"], dialog) .switch .sw-word { min-width: 2.2em; font-family: var(--pp-font-mono); font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--pp-text-2); text-align: left; }
+:where([data-kind="v2"], dialog) .switch .sw-word { min-width: 2.2em; font-family: var(--pp-font-mono); font-size: .75rem; letter-spacing: normal; text-transform: none; color: var(--pp-text-2); text-align: left; }
 
 :where([data-kind="v2"], dialog) .progress { display: grid; gap: var(--pp-space-1-5); }
 :where([data-kind="v2"], dialog) .progress-label { margin: 0; color: var(--pp-text-2); }

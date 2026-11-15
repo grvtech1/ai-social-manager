@@ -42,7 +42,7 @@
 [data-kind="v2"] .id-title { margin: 0; font-size: 1.5rem; line-height: 2rem; font-weight: 700; overflow-wrap: anywhere; }
 [data-kind="v2"] .id-why, [data-kind="v2"] .id-take, [data-kind="v2"] .id-note { margin: 0; color: var(--pp-text-2); overflow-wrap: anywhere; }
 [data-kind="v2"] .id-nudge { margin: 0; padding: var(--pp-space-2-5) var(--pp-space-3); border-left: var(--pp-stroke-loud) solid var(--pp-warning); border-radius: var(--pp-radius-ctl); background: var(--pp-warning-bg); color: var(--pp-text); }
-[data-kind="v2"] .id-eyebrow { margin: 0 0 var(--pp-space-1); color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+[data-kind="v2"] .id-eyebrow { margin: 0 0 var(--pp-space-1); color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; font-weight: 700; letter-spacing: normal; text-transform: none; }
 [data-kind="v2"] .id-links, [data-kind="v2"] .id-facts-list { display: grid; gap: var(--pp-space-1-5); margin: 0; padding: 0; list-style: none; }
 [data-kind="v2"] .id-links a { overflow-wrap: anywhere; }
 [data-kind="v2"] .id-pub { color: var(--pp-text-muted); font-size: .875rem; }

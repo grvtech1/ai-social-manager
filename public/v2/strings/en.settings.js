@@ -304,7 +304,7 @@ export const settingsA = {
   },
   accounts: {
     title: 'Accounts', summary: 'Connect YouTube, Instagram and Facebook, and your phone. The app uses the official sign-in of each one.', tabsLabel: 'Accounts sections',
-    tabs: { accounts: 'Accounts', phone: 'Phone access', tools: 'More tools' },
+    tabs: { accounts: 'Platforms', phone: 'Phone access', tools: 'More tools' }, // 15 Nov: not 'Accounts' a third time
     status: { connected: 'Connected', off: 'Not connected', needs: 'Sign in again' },
     names: { youtube: 'YouTube Shorts', instagram: 'Instagram Reels', facebook: 'Facebook Page' },
     expiry: { ended: 'The sign-in ended on {day}.', soon: 'Signed in until {day}. Reconnect soon.', until: 'Signed in until {day}' },

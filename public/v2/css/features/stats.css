@@ -8,7 +8,7 @@
 [data-kind="v2"] .st-week { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; gap: var(--pp-section-gap); min-width: 0; }
 
 [data-kind="v2"] .st-card { display: grid; gap: var(--pp-space-3); min-width: 0; padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
-[data-kind="v2"] .st-eyebrow { margin: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+[data-kind="v2"] .st-eyebrow { margin: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; font-weight: 700; letter-spacing: normal; text-transform: none; }
 [data-kind="v2"] .st-h { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
 [data-kind="v2"] .st-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--pp-space-2) var(--pp-space-4); }
 [data-kind="v2"] .st-lesson { margin: 0; font-size: 1.125rem; line-height: 1.75rem; font-weight: 600; overflow-wrap: anywhere; }
