@@ -119,9 +119,13 @@ test('estimate (round 2 L5): the free space is checked BEFORE the copy; a drive 
 
 // ---- the preview video ----
 
+// Strictly later finished_at per job: two jobs made in the same millisecond tied, and the random id then decided
+// which one was "newest" (the route orders by finished_at, id), so the M5 sha256-null case failed about half the time.
+let lastJobMs = 0;
 function previewJob(w, { result = {}, status = 'succeeded' } = {}) {
   const id = `job_prev${Math.random().toString(36).slice(2, 12)}`;
-  const now = new Date().toISOString();
+  lastJobMs = Math.max(Date.now(), lastJobMs + 1);
+  const now = new Date(lastJobMs).toISOString();
   w.db.run(
     "INSERT INTO jobs (id, type, payload_json, status, priority, attempts, max_attempts, run_after, result_json, created_at, updated_at, finished_at) VALUES (?, 'engine.reels', ?, ?, 1, 1, 6, ?, ?, ?, ?, ?)",
     id, JSON.stringify({ projectDir: w.realProject, specFile: w.realSpec, mode: 'preview' }), status, now,
