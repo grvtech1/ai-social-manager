@@ -52,7 +52,7 @@ html { scroll-padding-top: calc(var(--pp-tabbar-h) + var(--pp-space-4)); }
 }
 
 /* Toasts: v1 draws into .toasts and positions it at 720 px; set it here at every width so the phone offset matches the 5-item bottom bar. */
-.toasts { position: fixed; z-index: 60; right: var(--pp-space-6); bottom: var(--pp-space-6); display: grid; gap: var(--pp-space-2); width: min(440px, calc(100vw - 2 * var(--pp-space-4))); }
+.toasts { position: fixed; z-index: 60; right: var(--pp-space-6); bottom: var(--pp-space-6); display: grid; gap: var(--pp-space-2); width: min(440px, calc(100% - 2 * var(--pp-space-4))); }
 
 /* Editor (#/videos/<id>/edit) and recording (#/record/<id>) hide every bar at every width and use the whole window. */
 :root[data-route="edit"] :is(.tabbar, .topbar, .bottomnav),

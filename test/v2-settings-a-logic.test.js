@@ -127,7 +127,13 @@ test('accountCard: connected YouTube offers Disconnect, never Connect, and says 
   assert.equal(c.statusWord, T.accounts.status.connected);
   assert.match(c.line, /Gaurav Pal/);
   assert.deepEqual(c.actions.map((a) => a.action), ['disconnect']);
-  assert.equal(c.expiry.soon, true);
+  // 15 Nov 2026: for YouTube token_expires_at is the one-hour access pass the app renews by itself, not the end of his
+  // sign-in; showing it said "The sign-in ended on 15 Nov" in orange on a healthy account. A failed renewal shows an error.
+  assert.equal(c.expiry, null, 'no expiry line for YouTube');
+  const past = accountCard('youtube', { ...youtube, token_expires_at: '2026-11-01T00:00:00Z' }, { now: NOW });
+  assert.equal(past.expiry, null, 'an hour-old access pass is not "sign-in ended"');
+  const ig = accountCard('instagram', { status: 'connected', account_name: 'aipop_up', token_expires_at: '2026-12-21T12:00:00Z', appConfigured: true, tunnelHelper: true }, { now: NOW });
+  assert.match(ig.expiry.text, /21 Dec/, 'Instagram keeps its real sign-in end');
 });
 
 test('accountCard: not connected YouTube offers Connect, and says why when the Google client is missing', () => {

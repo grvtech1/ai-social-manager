@@ -17,7 +17,7 @@ dialog.pp-dialog {
 }
 dialog.pp-dialog[open] { animation: pp-dialog-in var(--pp-dur-base) var(--pp-ease-out); }
 dialog.pp-dialog::backdrop { background: var(--pp-scrim); }
-html:has(dialog.pp-dialog[open]) { overflow: hidden; }
+html:has(dialog.pp-dialog[open]) { overflow: clip; } /* clip, not hidden: no scroll box, so sticky bars keep working */
 
 .pp-dialog__panel {
   box-sizing: border-box;

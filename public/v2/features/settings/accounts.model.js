@@ -98,7 +98,9 @@ export function accountCard(platform, acct, { now = new Date(), readOnly = false
     statusWord: T.accounts.status[status],
     line: lineOf(platform, acct, status),
     link: platform === 'facebook' ? safeHttps(acct?.details?.link) : null,
-    expiry: status === 'connected' ? expiryText(acct?.token_expires_at, now, timeZone) : null,
+    // YouTube's token_expires_at is the one-hour access pass the app renews by itself (not the end of his sign-in): no line.
+    // A renewal that fails shows as an error. Instagram's is the real 60-day sign-in end, so it stays.
+    expiry: status === 'connected' && platform !== 'youtube' ? expiryText(acct?.token_expires_at, now, timeZone) : null,
     error: errorOf(acct, platform, status),
     needs: needsOf(platform, acct),
     actions,

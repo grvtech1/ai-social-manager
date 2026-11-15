@@ -4,7 +4,7 @@
    Every class here starts with pp- so it can never meet a v1 name. A [hidden] element stays hidden (reset.css, important). */
 
 /* ===== a modal sheet: native <dialog> (the browser traps Tab and keeps the page behind it inert) ===== */
-.pp-sheet { box-sizing: border-box; width: min(40rem, calc(100vw - 2 * var(--pp-space-4))); max-width: none; max-height: min(36rem, calc(100dvh - 2 * var(--pp-space-8))); padding: 0; overflow: hidden; border: var(--pp-stroke-ui) solid var(--pp-ink-line); border-radius: var(--pp-radius-sheet); background: var(--pp-surface); color: var(--pp-text); box-shadow: var(--pp-shadow-2); }
+.pp-sheet { box-sizing: border-box; width: min(40rem, calc(100% - 2 * var(--pp-space-4))); max-width: none; max-height: min(36rem, calc(100dvh - 2 * var(--pp-space-8))); padding: 0; overflow: hidden; border: var(--pp-stroke-ui) solid var(--pp-ink-line); border-radius: var(--pp-radius-sheet); background: var(--pp-surface); color: var(--pp-text); box-shadow: var(--pp-shadow-2); }
 .pp-sheet::backdrop { background: var(--pp-scrim); }
 .pp-sheet[open] { display: grid; }
 .pp-sheet-box { display: grid; gap: var(--pp-space-3); min-height: 0; max-height: inherit; padding: var(--pp-space-5); grid-template-rows: auto; }
