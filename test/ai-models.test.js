@@ -103,3 +103,13 @@ test('a dated snapshot is not newer than its family: GPT-6 first, gpt-5.5 above 
   const r = await listModels({ provider: 'openai', secrets: secretsWith({ openai_api_key: 'sk' }), settings, fetchImpl });
   assert.deepEqual(r.models.map((m) => m.id), ['gpt-6.1-sol', 'gpt-6-sol', 'gpt-5.5', 'gpt-5.5-2026-04-23', 'gpt-5-pro', 'gpt-5-pro-2025-10-06']);
 });
+
+test('the Gemini offline list (no key or no network): only free models that are not retired, none below 3.8 Flash (his 11 Nov quality rule)', async () => {
+  // ai.google.dev/gemini-api/docs/deprecations, read 15 Nov 2026: 2.5 Pro and 2.5 Flash change on 1 Dec 2026, 3.7 Flash routes to 3.8 Flash,
+  // 3.5 Flash routes to 3.6 Flash; the pricing page lists no free tier for 3.1 Pro Preview.
+  clearModelCache();
+  const settings = settingsFor(freshDb());
+  const r = await listModels({ provider: 'gemini', secrets: secretsWith({}), settings, fetchImpl: () => assert.fail('no call without a key') });
+  assert.equal(r.source, 'built-in');
+  assert.deepEqual(r.models.map((m) => m.id), ['gemini-4-hydrogen', 'gemini-3.8-flash']);
+});
