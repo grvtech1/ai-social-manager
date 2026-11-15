@@ -220,7 +220,10 @@ test('a stored clip path is never handed to a program as it is: URL-like, relati
   const real = db.get('SELECT path FROM assets WHERE id = ?', assetId).path;
   const notes = path.join(paths.uploads, 'notes.txt');
   fs.writeFileSync(notes, 'not a video');
-  for (const bad of [`http://127.0.0.1:9/../../${real}`, path.relative(process.cwd(), real), notes, path.join(paths.data, 'app.db')]) {
+  // A truly relative path: path.relative(cwd, real) is ABSOLUTE when the checkout and the temp folder sit on two
+  // drives (suite run from D:\ai-wt, temp on C:), and an absolute real path is rightly accepted (15 Nov: 3/3 fails).
+  const relative = path.join('uploads', path.basename(real));
+  for (const bad of [`http://127.0.0.1:9/../../${real}`, relative, notes, path.join(paths.data, 'app.db')]) {
     db.run('UPDATE assets SET path = ? WHERE id = ?', bad, assetId);
     await assert.rejects(job({ db, renderId, request: { line: 'ok line' }, run: fakeRunners() }), /missing/, bad);
   }
