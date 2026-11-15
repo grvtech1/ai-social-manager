@@ -22,6 +22,12 @@ const DEFAULT_MAX_RUN_MS = 45 * MIN;
 export const maxRunFor = (type) => MAX_RUN_MS[type] ?? DEFAULT_MAX_RUN_MS;
 // The idle loop moves every few seconds: this long without a move means it has stopped.
 const LOOP_STALL_MS = 3 * MIN;
+// A laptop that sleeps: an idle wait of a few seconds that comes back more than a minute late spanned a sleep. Right after a wake,
+// USB drives (the reel tools on D:) and the network need some seconds. On 15 Nov a job started 2 s into a 9-second wake, touched D:
+// before it was back (disk errors, NTFS journal failures) and froze until the next wake 7 h later. So after a wake the next job waits.
+const WAKE_GAP_MS = MIN;
+export const WAKE_GRACE_MS = 45_000;
+const WAKE_STEP_MS = 1000; // the hold is waited in short steps: stop() is not kept waiting, and a sleep during the hold is seen
 
 /** { ok, problem? } for the dashboard: a worker loop that stopped moving, or a job far past its limit. */
 export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
@@ -36,7 +42,7 @@ export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
   return { ok: true };
 }
 
-export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
+export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = Date.now, wait = sleep }) {
   const workerId = `${os.hostname()}:${process.pid}`;
   let running = false;
   let loopActive = false;
@@ -132,12 +138,30 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
   /** The jobs this worker is running right now (their leases are alive even when they look expired after a sleep). */
   const liveJobIds = () => (current ? [current.id] : []);
 
+  /**
+   * Wait `ms` while idle. When that wait spanned a sleep of the PC, hold the next job for WAKE_GRACE_MS of awake time, and start
+   * the hold again when the PC sleeps during it. The loop time moves during the hold, so the health check does not call it stopped.
+   */
+  async function idle(ms) {
+    const started = clock();
+    await wait(ms);
+    if (clock() - started <= ms + WAKE_GAP_MS) return;
+    log.info('The PC woke up: the next job waits a little, so drives and the network are ready', { holdMs: WAKE_GRACE_MS });
+    let holdUntil = clock() + WAKE_GRACE_MS;
+    while (running && clock() < holdUntil) {
+      lastLoopAt = clock();
+      const step = clock();
+      await wait(WAKE_STEP_MS);
+      if (clock() - step > WAKE_STEP_MS + WAKE_GAP_MS) holdUntil = clock() + WAKE_GRACE_MS; // it slept again during the hold
+    }
+  }
+
   async function loop() {
     while (running) {
-      lastLoopAt = Date.now();
+      lastLoopAt = clock();
       const ops = getOps(db);
       if (ops.paused.worker) {
-        await sleep(IDLE_POLL_MS * 2);
+        await idle(IDLE_POLL_MS * 2);
         continue;
       }
       let job = null;
@@ -147,11 +171,11 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
         log.error('claim failed', { error: err.message });
       }
       if (!job) {
-        await sleep(IDLE_POLL_MS);
+        await idle(IDLE_POLL_MS);
         continue;
       }
       current = job;
-      currentSince = Date.now();
+      currentSince = clock();
       await runJob(job);
       current = null;
       currentSince = null;

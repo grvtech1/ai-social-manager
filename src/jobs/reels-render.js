@@ -8,7 +8,7 @@
 // The job runs heavy (one at a time on the laptop worker) and is never scheduled automatically.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { paths } from '../config.js';
 import { canonicalJson, newId, nowIso, sha256, sha256File } from '../core/util.js';
 import { AppError, MissingRequirementError, conflict } from '../core/errors.js';
@@ -260,7 +260,19 @@ export function snapshotProject(resolvedProjectDir, destBase, { _lstat = fs.lsta
  *   _spawn is injectable for unit tests (default = node:child_process spawn).
  * @returns {Promise<{ outFile: string }>}
  */
-export function runHyperFrames(projectDir, { signal, log = () => {}, _spawn = spawn } = {}) {
+/**
+ * Where npm keeps its cache: his user .npmrc puts it on the USB drive D:. Asked only after a render could not find HyperFrames,
+ * so a normal render pays nothing. null when npm cannot say.
+ */
+function npmCacheDir() {
+  try {
+    return execFileSync(process.execPath, [npmCliPath, 'config', 'get', 'cache'], { encoding: 'utf8', windowsHide: true, timeout: 15_000 }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+export function runHyperFrames(projectDir, { signal, log = () => {}, _spawn = spawn, _npmCacheDir = npmCacheDir } = {}) {
   const outFile = path.join(projectDir, HF_OUT_SUBPATH);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   signal?.throwIfAborted();
@@ -319,6 +331,16 @@ export function runHyperFrames(projectDir, { signal, log = () => {}, _spawn = sp
       if (code !== 0) {
         // Package not in the local npm cache (--offline mode prevents download).
         if (isRendererMissing(stderr)) {
+          // The cache lives on a drive that is not connected (the USB drive D:): say that, not "warm the cache".
+          const cacheDir = _npmCacheDir();
+          const drive = cacheDir ? path.parse(cacheDir).root.replace(/[\\/]+$/, '') : '';
+          if (drive && !fs.existsSync(`${drive}${path.sep}`)) {
+            reject(new AppError('renderer_missing',
+              `HyperFrames is kept in the npm cache on drive ${drive}, which is not connected`,
+              { retryable: true, hint: `Plug in the drive ${drive} (the USB drive with the npm cache), wait a few seconds, then press Retry.` }
+            ));
+            return;
+          }
           reject(new AppError('renderer_missing',
             `hyperframes@0.8.210 is not in the local npm cache. Run once on the laptop: npm exec -- hyperframes@0.8.210 --version`,
             // M5: hint must say to warm npx cache, never install globally.

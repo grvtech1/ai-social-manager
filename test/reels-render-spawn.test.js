@@ -72,7 +72,8 @@ test('M4 win32 smoke: process.execPath + npm-cli.js runs hyperframes --version w
     try {
       out = execFileSync(process.execPath,
         [npmCliPath, 'exec', '--offline', '--yes', '--', 'hyperframes@0.8.210', '--version'],
-        { timeout: 15_000, encoding: 'utf8' }
+        // 60 s: his npm cache is on a USB drive; on 15 Nov npm needed 12-20 s just to say ENOTCACHED (which skips this test)
+        { timeout: 60_000, encoding: 'utf8' }
       );
     } catch (e) {
       const stderr = e.stderr ?? '';
@@ -386,6 +387,45 @@ test('runHyperFrames: non-cache failure (real render error) → AppError code hf
         return true;
       }
     );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// 15 Nov 2026: his npm cache (where hyperframes@0.8.210 lives for --offline renders) is on the USB drive D: (user .npmrc).
+// When that drive is missing the old message said "warm the cache", which sends him the wrong way.
+const ENOTCACHED = "npm error code ENOTCACHED\nnpm error request to https://registry.npmjs.org/hyperframes failed: cache mode is 'only-if-cached'";
+
+test('ENOTCACHED while the drive of the npm cache is not connected: the message names the drive, says to plug it in, and may be retried', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-drive-'));
+  try {
+    await assert.rejects(() => runHyperFrames(dir, { _spawn: fakeSpawnFactory({ exitCode: 1, stderr: ENOTCACHED }), _npmCacheDir: () => 'Q:\npm-cache' }), (err) => {
+      assert.equal(err.code, 'renderer_missing');
+      assert.match(err.message, /\bQ:/, 'the drive is named');
+      assert.match(err.message, /not connected/i);
+      assert.match(err.hint, /plug in/i);
+      assert.doesNotMatch(err.hint, /warm/i, 'not the warm-the-cache advice');
+      assert.equal(err.retryable, true, 'a drive that comes back makes the same job work');
+      return true;
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ENOTCACHED with the npm cache folder present (or unknown): the warm-the-cache advice stays', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-warm-'));
+  try {
+    for (const cacheDir of [() => os.tmpdir(), () => null]) {
+      await assert.rejects(() => runHyperFrames(dir, { _spawn: fakeSpawnFactory({ exitCode: 1, stderr: ENOTCACHED }), _npmCacheDir: cacheDir }), (err) => {
+        assert.equal(err.code, 'renderer_missing');
+        assert.match(err.message, /not in the local npm cache/);
+        assert.equal(err.retryable, false);
+        return true;
+      });
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
