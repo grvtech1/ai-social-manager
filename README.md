@@ -9,7 +9,7 @@ browser dashboard and a phone view. Nothing goes public without your approval, a
 
 <img alt="Node.js 24" src="https://img.shields.io/badge/Node.js-24-339933?logo=nodedotjs&logoColor=white">
 <img alt="SQLite" src="https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?logo=sqlite&logoColor=white">
-<img alt="Tests" src="https://img.shields.io/badge/tests-997%20%C2%B7%200%20failing-2ea44f">
+<img alt="Tests" src="https://img.shields.io/badge/tests-run%20npm%20test-2ea44f">
 <img alt="Default cost" src="https://img.shields.io/badge/default%20cost-%E2%82%B90-f5c400">
 <img alt="Windows" src="https://img.shields.io/badge/runs%20on-Windows-0078D6">
 <img alt="Your data" src="https://img.shields.io/badge/data-stays%20on%20your%20PC-6c47ff">
@@ -24,27 +24,30 @@ Instagram aur Facebook par publish, aapke chune hue cover ke saath → Results a
 Videos ke beech mein image posts (carousels): 5 templates, 3 hooks, value check aur asli photos. Sab kuch aapke laptop
 par, data sirf aapka; default kharcha ₹0.
 
-**Contents:** [What's new](#whats-new-17-oct-2026) · [Features](#features) · [Screenshot tour](#screenshot-tour) ·
+**Contents:** [What's new](#whats-new-18-nov-2026) · [Features](#features) · [Screenshot tour](#screenshot-tour) ·
 [Post templates](#post-templates) · [How it works](#how-it-works) · [Safety and trust](#safety-and-trust) ·
 [Quick start](#quick-start-windows-powershell) · [Configuration](#configuration) · [Folders](#folders) ·
 [Tests](#tests) · [Docs](#docs) · [Changelog](CHANGELOG.md)
 
 ---
 
-## What's new (17 Oct 2026)
+## What's new (18 Nov 2026)
 
 | | Change | What you notice |
 |---|---|---|
-| 🎨 | **Post templates** | Five carousel looks to choose from (Breaking News, Chat Screenshot, Guess Karo quiz, Galti vs Sahi, Top 3 Countdown), plus Classic and Auto. The AI writes each post for its own look. |
-| 🪝 | **Three hooks per post** | The AI writes three cover hooks; the app scores them (number, "aap", a question, stakes, length) and puts the best on the cover. The others are one click away under "Aur hooks". |
-| ✅ | **Value check** | An 8-point check on every post: does the hook stop the scroll, does the cover promise something, is there a number with a source, a comment question, a teaser on each slide. A critical miss gets one automatic rewrite. |
-| 🖼️ | **Real photos** | "Asli photo dhoondo" searches Wikimedia Commons. Only free licences (CC0, public domain, CC BY, CC BY-SA) are offered, and the credit goes on the slide. |
-| 🚀 | **Publishing with no manual step** | The cover you choose goes out with the video: YouTube thumbnail, Instagram Reel cover, Facebook Reel cover. When Instagram cannot take the upload, it gets a video link for 30 minutes, closed after the try. |
-| 🔁 | **Apply cover** | Change the cover of a video that is already live on YouTube or Facebook, from Publishing, with the picture shown before you confirm. |
-| 📲 | **Instagram after Facebook** | A post already live on Facebook goes on to Instagram. When Instagram asks to wait, its own reason and code are shown. |
-| 🎬 | **Meri videos** | Home also lists every video the app published, with YT / IG / FB numbers on each card. |
-| 📈 | **Same-day YouTube views** | YouTube Analytics lags a day or two; until it has rows, a snapshot stores the public counts (views, likes, comments). |
-| 📥 | **Imported videos** | A video imported from outside can be approved and published like any other. |
+| 💬 | **Comment → DM** | A published second Meta app sends the DM as a tappable link button; every-comment mode added; a rule can target an image post as well as a video (20–23 Oct) |
+| 🎬 | **Retention editing** | The first second opens on a result clip (cold open); captions grow on the spoken word; the hook is checked before you record (23 Oct) |
+| 🔒 | **Screen tutorial: private details blurred** | Windows OCR covers emails, phone numbers, API keys and your own words with a frosted blur in every screen recording; a Screen check panel shows what was blurred (24 Oct) |
+| 🎙️ | **Poori AI video** | One button runs the full pipeline: voice on Kaggle (IndicF5), ElevenLabs or Kokoro, then storyboard, optional AI clips and render — approval at every step (24 Oct) |
+| 🎨 | **Three card styles** | Blue & White, Pink Vivid and Neo-Pop; the topic's kind picks the style automatically; captions now use Inter ExtraBold with a 7 px outline (24 Oct) |
+| ✅ | **QC: taste override, AI Edit first, dark mode** | A taste check that blocks a video you like can be overridden with a one-line reason; AI Edit is now the first Studio tab; dark mode follows the device; Home shows how many videos are waiting to be recorded (24 Oct) |
+| ✨ | **Motion effects** | Word-anchored on-screen effects (kinetic word, dot-grid, code card, huge strike, countdown flip); SVG with optional 3D via three.js; approved per video in Studio → Effects |
+| 🏭 | **R3 reel engine** | A 3D reel engine for authored spec reels (three.js, Chrome, Rhubarb mouth-sync, per-window content keys); off by default; switch on in Settings → Reel engine (7 Nov) |
+| 🤖 | **AI compare** | The same script, storyboard or comment task sent to 2–3 free AIs at once; results shown blind (A / B / C); your pick trains the per-task AI choice shown in Settings → AI → scoreboard |
+| 📰 | **Newsroom template** | A dark, brand-coloured layout with a company logo plate, photo headline and Confirmed vs Not-stated fact-check slides; the AI writes it like Breaking News |
+| 📢 | **Publish everywhere** | One button queues an approved image post to Instagram and Facebook together; already-posted platforms are skipped so a re-press is always safe |
+| 🧠 | **Gemini 4 Hydrogen default + new fallbacks** | Gemini 4 Hydrogen is now the default free AI; the default fallback is openrouter, and Groq and Cloudflare are available as optional free fallbacks |
+| 🖥️ | **v2 UI (opt-in)** | A new "Reel Pop" design system; try it at `/?ui=2` or set `ui.version: 2` in Settings |
 
 Everything since 4 Oct is in [CHANGELOG.md](CHANGELOG.md).
 
@@ -82,13 +85,15 @@ Everything since 4 Oct is in [CHANGELOG.md](CHANGELOG.md).
 | Studio look | Your own studio photo behind you, matched to the light of your room | ✅ |
 | Render | Local FFmpeg, 1080×1920; a free Kaggle T4 GPU with the laptop as fallback; AI voice clean-up on the GPU | ✅ (Kaggle token for the GPU) |
 | Covers | Real-frame Shorts / Reels covers (classic and pro looks), approved together with the video and sent when publishing | ✅ |
+| Motion effects | Word-anchored on-screen effects (kinetic word, dot-grid, code card, huge strike, countdown flip); SVG with optional 3D via three.js; approved per video in Studio → Effects | ✅ |
+| R3 reel engine | 3D authored reels (spec → gated 1080×1920 mp4): Chrome + three.js rendering, Rhubarb mouth-sync, per-window content keys; off by default; switch on in Settings → Reel engine | ✅ (Chrome, Rhubarb, Python; `engineReels.enabled: false` by default) |
 
 ### Posts (image carousels)
 
 | Feature | What it does | Needs |
 |---|---|---|
 | Posts | AI News, AI Trick and Office Hack carousels between videos; one draft a day by itself (at most 3 waiting); up to 10 sources per post; comparison tables; your photo on the cover | ✅ free Gemini |
-| Templates | Auto, Classic, Breaking News, Chat Screenshot, Guess Karo (Quiz), Galti vs Sahi, Top 3 Countdown, each with a live preview in the picker | ✅ |
+| Templates | Auto, Classic, Breaking News, Chat Screenshot, Guess Karo (Quiz), Galti vs Sahi, Top 3 Countdown, Newsroom, each with a live preview in the picker | ✅ |
 | Hooks + value check | Three hooks scored, best on the cover; an 8-point value check with one automatic rewrite for a critical miss | ✅ |
 | Real photos | Wikimedia Commons search with free licences only and the credit on the slide | ✅ |
 
@@ -101,6 +106,7 @@ Everything since 4 Oct is in [CHANGELOG.md](CHANGELOG.md).
 | Instagram | Reels with your cover and carousels; a 30-minute video link when Instagram cannot take the upload | ⚠ Meta app |
 | Facebook Page | Reels with your cover, image posts, a longer Facebook version of videos past Reel length, Reel numbers | ⚠ Facebook app + Page token |
 | Apply cover | New cover for a video already live on YouTube / Facebook; one press at a time, 60 s cooldown per post | ⚠ as above |
+| Publish everywhere | One button publishes an approved image post to Instagram and Facebook together; already-posted platforms are skipped | ⚠ Meta app |
 | Export | Package with video, captions, cover, platform text, sources and checklist; a weekly bundle every Sunday at 19:00 | ✅ |
 | Modes | **Export only** (default), **Publish approved**, or **Auto** (off by default, strict limits) | ✅ |
 
@@ -176,6 +182,7 @@ More pages: `#/overview`, `#/calendar`, `#/publishing`, `#/community`, `#/learni
 | **Guess Karo (Quiz)** | all | A yellow-black game show: a question with A / B options on the cover, the answer next. Comments grow | answer |
 | **Galti vs Sahi** | AI Trick, Office Hack | Three mistakes in a wrong reply, then the right reply and the prompt | example, prompt, steps |
 | **Top 3 Countdown** | all | A new colour on each slide: #3 → #2 → #1, for comparisons and "kaunsa lein" | rank |
+| **Newsroom** | AI News | Dark brand-coloured layout: a company logo plate, a big photo headline, stats, people cards and a Confirmed vs Not-stated fact-check in the brand's accent colour | timeline, quote, stat, fact |
 | **Classic** | all | The first look: gradient cover, white cards | point, list, steps, prompt, stat, compare, table |
 | **Auto** | all | Picks a look that suits the post's kind | |
 
@@ -205,6 +212,7 @@ flowchart LR
     Q --> PUB["Publish<br/>src/publishing/"]
     Q --> AN["Numbers<br/>src/analytics/"]
     Q --> N["Telegram<br/>src/notify/"]
+    Q --> RE["Reel engine<br/>src/reels/"]
     PUB --> YT["YouTube"]
     PUB --> IG["Instagram"]
     PUB --> FB["Facebook Page"]
@@ -222,7 +230,7 @@ flowchart TD
     E -->|your recording| F["Takes transcribed<br/>best words chosen, joined between words"]
     E -->|voice| G["Kokoro or a chosen voice"]
     E -->|AI twin| H["Twin tooling<br/>always labelled as AI"]
-    F --> I["Render 1080×1920<br/>captions, pop-ups, B-roll, cover"]
+    F --> I["Render 1080×1920<br/>captions, pop-ups, B-roll, motion effects, cover"]
     G --> I
     H --> I
     I --> J["Automatic QC checks"]
@@ -303,7 +311,7 @@ flowchart TD
     C -->|no credit · rate limit · model missing| P["Main AI paused for a while"]
     O -->|no credit · rate limit · model missing| P
     P --> F{"Free fallbacks on<br/>and a free key stored?"}
-    F -->|yes| G["Gemini 4 Hydrogen → 3.8 Flash<br/>then GitHub Models gpt-4.1-mini"]
+    F -->|yes| G["Gemini 4 Hydrogen<br/>then openrouter (Nemotron 3 Ultra free)<br/>then GitHub Models gpt-4.1-mini"]
     F -->|no| E["Clear error:<br/>no credit vs rate limit"]
     G -->|all fail| E
     G -->|"main AI has no credit and<br/>Gemini's free day is spent"| W["Script waits for the reset<br/>(midnight Pacific, at most 3 days)"]
@@ -373,9 +381,10 @@ npm run samples          # optional: render sample videos into the review queue
 
 **Settings** defaults live in `config/default-settings.json`: brand, audience, production, contentMix, series,
 publishing, research, ai, budget, hardware, community, analytics, backup, onboarding, review, notifications, export,
-imagePosts, aiEdit, presenter, stock, cloud. Notable defaults: AI provider `template`, free fallbacks on, posts and
-AI Edit on the free AI, post template `auto`, budget $1/day and $15/month, publishing `export_only`,
-`review.humanOnly` true, snapshots at 24 / 72 / 168 hours.
+imagePosts, aiEdit, presenter, stock, cloud, moves, engineReels, ui. Notable defaults: AI provider `template`,
+free fallback chain leads with Gemini 4 Hydrogen, posts and AI Edit on the free AI, post template `auto`,
+budget $1/day and $15/month, publishing `export_only`, `review.humanOnly` true, snapshots at 24 / 72 / 168 hours,
+`engineReels.enabled` false (switch on in Settings → Reel engine), `ui.version` 1 (v2 opt-in via `/?ui=2`).
 
 **Policy** (`CLAUDE.md`): a ₹0 budget by default; ask first before new downloads, dependencies, models, cloud runs or
 any upload of the creator's media; AI-made media always carries labels; the creator's face and lips are never
@@ -387,33 +396,36 @@ covered by graphics.
 
 ```
 src/
-  ai/          Main AI (Claude, OpenAI-compatible, Gemini), model list, free fallback chain, AI Edit prompts
+  ai/          Main AI (Claude, OpenAI-compatible, Gemini), model list, free fallback chain, AI compare, AI Edit prompts
   analytics/   Snapshots, public counts, manual numbers, published links, Meri videos, learning loop
   cloud/       Kaggle runner, bundles, imports
-  community/   Comments and replies
+  community/   Comments and replies, keyword DM rules
   content/     Packages, produce, AI Edit jobs (storyboard, takes, Facebook version, edit in words),
                presenter, delivery steps, next step, Veo prompts
   core/        Config, errors, costs, logger, secrets, settings, safe paths
   db/          SQLite and migrations
-  imageposts/  Carousels: spec, templates (breaking, chat, quiz, mistake, top3), hooks, value check,
+  imageposts/  Carousels: spec, templates (breaking, chat, quiz, mistake, top3, newsroom), hooks, value check,
                edits, Wikimedia photos, drawing
   jobs/        Queue, worker, scheduler, handlers
   media/       FFmpeg render, takes, TTS (Kokoro), captions (Deepgram, Whisper), covers, page B-roll,
                motion cards, studio backdrop, voice clean-up
+  moves/       Word-anchored on-screen motion effects: SVG and 3D (three.js) engines, move library, director rules
   notify/      Telegram
   ops/         Backup, restore, prune
   planning/    Calendar and series
   publishing/  Export, weekly bundle, YouTube, Instagram, Facebook, OAuth, share links + quick tunnel
   qc/          Checks, hooks, script quality, human-writing and recording policy
+  reels/       R3 reel engine runner: job queue integration, engine config, spec runner, 3D engine (three.js + Rhubarb)
   research/    Feeds, evidence, scoring, demand, ideas
   scripting/   Script generation, hooks, templates
   web/         HTTP server, session, phone pairing, API routes
-public/        Dashboard (plain JS, no build step): index.html, js/app.js, js/views/*, css/*, fonts/
+public/        Current dashboard (plain JS, no build step): index.html, js/app.js, js/views/*, css/*, fonts/
+  v2/          Opt-in v2 dashboard (Reel Pop design system): index.html, app.js, features/, ui/, css/, fonts/
 config/        default-settings.json, idea-bank.json, pricing.json, sources.default.json
 scripts/       start/stop/status/setup/backup/restore/recover/autostart/shortcut (PowerShell)
   creator/     Creator tools: twin (avatar), transcribe, words, cut-take, inspect, review, script-check, motion-band
   smoke/       screens.mjs: screenshots of every page from a throwaway copy (no secrets, no worker)
-test/          142 test files (node:test)
+test/          Test files (node:test); run npm test to get the current count
 docs/          Guides (below), reviews/, design/, readme/ (the pictures on this page)
 data/          Your data, git-ignored: app.db, media, uploads, exports, backups, logs, secrets, tmp, models
 ```
@@ -426,9 +438,7 @@ data/          Your data, git-ignored: app.db, media, uploads, exports, backups,
 npm test
 ```
 
-Runs all 142 test files one at a time with a fake-provider test environment (`test/env.mjs`): **997 tests on
-17 Oct 2026, 996 pass, 0 fail, 1 skipped**, about 17 minutes (the render tests are the slow part). To run single
-files, keep the same environment:
+Runs all test files one at a time with a fake-provider test environment (`test/env.mjs`). The suite has grown since October with new files for the reel engine, motion effects, production editor and AI compare; run `npm test` to get the current count. The render tests are the slow part. To run a single file, keep the same environment:
 
 ```powershell
 node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/imageposts-hooks-value.test.js
