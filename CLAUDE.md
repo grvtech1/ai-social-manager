@@ -5,6 +5,19 @@ This is a local YouTube Shorts / Instagram Reels app for the channel @aipop_up (
 - The goal is finishing real videos, not building platform features.
 - Background on the editing references: `knowledge/reference-analysis.md`. Read it only when it matters; do not re-analyse the videos.
 
+## New laptop, and how this app connects to the other repos
+This repo is one of three systems that git does not link. Before restoring anything, read
+`Documents/AI-PopUp-review/126-NAYA-LAPTOP-backup-aur-restore.md` (section 0 is the map; the same guide is the README of the private
+GitHub repo `grvtech1/aipop-backup`) and `Documents/AI-PopUp-work/README.md`.
+- **This app** (`grvtech1/ai-social-manager`): clone, `scripts\setup.ps1 -InstallFfmpeg`, restore the data from the Drive vault, re-enter keys.
+- **Stage engine** (`grvtech1/aipop-stage-engine`, in place at `Documents/AI-PopUp-work/reels/_stage`) makes paper + presenter reels. The app never
+  runs it: a finished reel arrives as a file through `AI-PopUp-work/tools/app/import-finished.mjs` and is filed as a **draft**. The app holds a
+  read-only snapshot of 11 Stage files in `src/reels/engine/vendor-stage/` (`node reels/_stage/render/app-drift.mjs` shows how old it is).
+- **3D reel engine**: source `AI-PopUp-work/reels/_kit3d/runner`; `src/reels/engine` is a copy made by `test/engine/sync-from-upstream.mjs`.
+  Never edit the copy; fix the runner and re-sync.
+- Most of `AI-PopUp-work` (tools, import scripts, skills, reel folders) is in no git repo, only the nightly backup (`grvtech1/aipop-backup`, Drive).
+- Windows user must be `Gaurav`: engine scripts and Claude's memory use `C:/Users/Gaurav/...` paths.
+
 ## Run and test
 - Start the app: `scripts\start.ps1`. Stop it: `scripts\stop.ps1`. The dashboard is at http://127.0.0.1:8787.
   - After changing app code, stop and start it again: the worker keeps running old code until then.
