@@ -11,11 +11,13 @@ This repo is one of three systems that git does not link. Before restoring anyth
 GitHub repo `grvtech1/aipop-backup`) and `Documents/AI-PopUp-work/README.md`.
 - **This app** (`grvtech1/ai-social-manager`): clone, `scripts\setup.ps1 -InstallFfmpeg`, restore the data from the Drive vault, re-enter keys.
 - **Stage engine** (`grvtech1/aipop-stage-engine`, in place at `Documents/AI-PopUp-work/reels/_stage`) makes paper + presenter reels. The app never
-  runs it: a finished reel arrives as a file through `AI-PopUp-work/tools/app/import-finished.mjs` and is filed as a **draft**. The app holds a
+  runs it: a finished reel arrives as a file through `AI-PopUp-work/tools/app/import-finished.mjs` (repo `grvtech1/aipop-tools`, with
+  `reels/engine/make_import.py` from `grvtech1/aipop-reel-engine`) and is filed as a **draft**. The app holds a
   read-only snapshot of 11 Stage files in `src/reels/engine/vendor-stage/` (`node reels/_stage/render/app-drift.mjs` shows how old it is).
-- **3D reel engine**: source `AI-PopUp-work/reels/_kit3d/runner`; `src/reels/engine` is a copy made by `test/engine/sync-from-upstream.mjs`.
-  Never edit the copy; fix the runner and re-sync.
-- Most of `AI-PopUp-work` (tools, import scripts, skills, reel folders) is in no git repo, only the nightly backup (`grvtech1/aipop-backup`, Drive).
+- **3D reel engine** (repo `grvtech1/aipop-3d-kit`, in place at `AI-PopUp-work/reels/_kit3d`): source `runner/`; `src/reels/engine` is a copy made by
+  `test/engine/sync-from-upstream.mjs`. Never edit the copy; fix the runner and re-sync.
+- The work folder's code is in four small private repos (stage-engine, 3d-kit, reel-engine, tools), each re-attached after a restore (guide section 5).
+  Its content and data (one folder per reel, carousels, avatar data, notes) are in no repo, only the nightly backup (`grvtech1/aipop-backup`, Drive).
 - Windows user must be `Gaurav`: engine scripts and Claude's memory use `C:/Users/Gaurav/...` paths.
 
 ## Run and test
