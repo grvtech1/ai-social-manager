@@ -97,6 +97,9 @@ export function pageSpec(S) {
     beats, poses, scenes, events: S.timeline?.ev || {},
     blinks: raw.presenter?.blinks || autoBlinks(duration, poses),
     poseFade: raw.presenter?.fade ?? 0,          // seconds the new pose dissolves in over the old one; 0 = hard swap (no double exposure)
+    // v1.3b opt-ins (page/reactprops.js, the idle scale of the served rig): undefined when unused, so JSON.stringify leaves the page spec and every key as before
+    props: raw.presenter?.props === true ? (raw.presenter.propEvents || []) : undefined,
+    idle: raw.presenter?.idle,
   };
 }
 

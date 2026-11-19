@@ -1,10 +1,12 @@
-// lint-spec.mjs <spec> [--range a:b] [--json] [--no-scan] [--strict] [--probe]   (pre-render, a few seconds; --probe opens the browser once, no screenshots)
+// lint-spec.mjs <spec> [--range a:b] [--json] [--no-scan] [--strict] [--probe] [--v2]   (pre-render, a few seconds; --probe opens the browser once, no screenshots)
+// v1.3: --v2 (or spec lint.profile "v2") adds the lint-v2 block (hook, retention, spec pace: lib/lint-v2.mjs) AFTER the v1 summary line.
 // Fails (exit 1) on: changes/min < 40, a beat span > 3.2 s without a sub-event, light share outside 55-75 %, gaps/overlaps/order, headline words
 // not matching timeline.json caps, a number on screen that is not in the sources file, unknown scene/pose/mouth, chapter strip off the chapter times.
 import path from 'node:path';
 import { loadSpec } from './lib/spec.mjs';
 import { lintSpec } from './lib/lint.mjs';
 import { probeSpec } from './lib/probe.mjs';
+import { lintV2, formatV2 } from './lib/lint-v2.mjs';
 import { runMain, EngineError, asEngineError, specWarnings } from './lib/result.mjs';
 
 export function printLint(res, { json = false } = {}) {
@@ -28,7 +30,13 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
       const strict = a.includes('--strict');
       const res = lintSpec(S, { range, scanScenes: !a.includes('--no-scan'), strict });
       if (a.includes('--probe')) { const p = await probeSpec(S, { range, strict: strict || S.raw.lint?.strict }); res.errors.push(...p.errors); res.warnings.push(...p.warnings); }
+      // v1.3: the v2 block runs only when asked (spec lint.profile "v2" = hook rules fail; --v2 = warnings only). Without either the output is byte-identical to v1.2.
+      const v2mode = S.raw.lint?.profile === 'v2' ? 'v2' : a.includes('--v2') ? 'warn' : null;
+      const v2 = v2mode ? lintV2(S, { mode: v2mode }) : null;
+      if (v2) res.v2 = v2;
       printLint(res, { json: a.includes('--json') });
+      if (v2 && !a.includes('--json')) console.log(formatV2(v2));
+      if (v2) { res.errors.push(...v2.errors); res.warnings.push(...v2.warnings); }
       const lint = { errors: res.errors.length, warnings: res.warnings.length };
       if (lint.errors) throw new EngineError('lint_failed', `LINT FAIL: ${lint.errors} error(s)`, { lint });
       return { lint, message: 'LINT OK' };

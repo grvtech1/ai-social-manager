@@ -1,5 +1,5 @@
 // Drift test for the vendored reel engine (R3-PORT-1).
-// src/reels/engine/** is a byte-exact copy of the outside runner (AI-PopUp-work/reels/_kit3d/runner, v1.2-p0).
+// src/reels/engine/** is a byte-exact copy of the outside runner (AI-PopUp-work/reels/_kit3d/runner, v1.3b).
 // The rule: fix upstream, then re-copy (node test/engine/sync-from-upstream.mjs). This test fails when
 //   1. a vendored file is changed, added or removed here without updating the sha256 manifest in VENDOR.md, or
 //   2. the outside runner folder exists and one of its files no longer matches the manifest (the two copies differ).
@@ -42,7 +42,7 @@ const load = () => {
 
 test('VENDOR.md names the source folder and the version, and states the rule', () => {
   const v = load();
-  assert.equal(v.version, 'v1.2-p0');
+  assert.equal(v.version, 'v1.3b');
   assert.ok(v.source && /_kit3d[\\/]runner$/.test(v.source), `Source line must end with _kit3d/runner, got ${v.source}`);
   assert.match(v.md, /fix upstream in AI-PopUp-work\\reels\\_kit3d\\runner, then re-copy/i);
 });
@@ -58,9 +58,9 @@ test('every manifest entry is a well-formed sha256 and a relative path with no e
   }
 });
 
-test('the docs the app keeps are present: README, CHANGELOG-v1.2-p0, AUTHORING, BAR', () => {
+test('the docs the app keeps are present: README, CHANGELOG-v1.2-p0, CHANGELOG-v1.3b, AUTHORING, BAR', () => {
   const rels = new Set(load().engine.map((e) => e.rel));
-  for (const f of ['README.md', 'CHANGELOG-v1.2-p0.md', 'AUTHORING.md', 'BAR.md']) assert.ok(rels.has(f), `${f} not in the manifest`);
+  for (const f of ['README.md', 'CHANGELOG-v1.2-p0.md', 'CHANGELOG-v1.3b.md', 'AUTHORING.md', 'BAR.md']) assert.ok(rels.has(f), `${f} not in the manifest`);
 });
 
 test('the third-party licence files are present (three MIT, helvetiker, Poly Haven note)', () => {

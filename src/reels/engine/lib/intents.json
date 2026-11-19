@@ -1,0 +1,23 @@
+{
+  "_about": "Pose and prop intent word lists (Hinglish + English), copied 18 Nov 2026 from reels/_stage/presenter/scheduler.js (snapshot vendor-stage/presenter/scheduler.js, sha in vendor-stage/SNAPSHOT.txt). Shared DATA for pose-plan.mjs; the plan wants one file for both engines later.",
+  "intents": {
+    "count1": { "poses": ["count_1"], "prop": null, "words": ["one", "1", "first", "ek", "pehla", "pehli", "single"] },
+    "count2": { "poses": ["count_2"], "prop": null, "words": ["two", "2", "second", "do", "doosra", "dusra", "both"] },
+    "count3": { "poses": ["count_3"], "prop": null, "words": ["three", "3", "third", "teen", "teesra", "tisra"] },
+    "shock": { "poses": ["hands_on_head", "both_hands_up"], "prop": "spark", "words": ["wow", "huge", "crazy", "insane", "bawaal", "gajab", "whoa", "shocking", "unbelievable", "massive", "bada", "bhayankar"] },
+    "think": { "poses": ["hand_on_chin"], "prop": "question", "words": ["think", "soch", "socho", "why", "kyun", "kyu", "how", "kaise", "maybe", "shayad", "question", "sawaal", "wonder", "kya"] },
+    "phone": { "poses": ["holding_phone"], "prop": null, "words": ["phone", "comment", "dm", "message", "reel", "reels", "instagram", "app", "link", "notification", "inbox"] },
+    "laptop": { "poses": ["laptop"], "prop": null, "words": ["code", "terminal", "type", "typing", "laptop", "computer", "script", "render", "build", "command"] },
+    "point": { "poses": ["point_up_left", "point_up_right"], "prop": "arrow", "words": ["this", "here", "yeh", "ye", "dekho", "look", "see", "watch", "above", "upar", "screen"] },
+    "you": { "poses": ["point_viewer"], "prop": null, "words": ["you", "your", "aap", "aapka", "aapko", "tum", "tumhara", "apna", "apni"] },
+    "stop": { "poses": ["stop"], "prop": "cross", "words": ["stop", "wait", "ruko", "dont", "mat", "never", "no", "nahi", "hold"] },
+    "good": { "poses": ["thumbs_up"], "prop": "check", "words": ["done", "easy", "good", "great", "perfect", "ready", "works", "badhiya", "free", "smooth", "sorted", "pass"] },
+    "hello": { "poses": ["wave"], "prop": null, "words": ["hi", "hello", "namaste", "bye", "follow", "welcome", "hey"] },
+    "oops": { "poses": ["facepalm", "hands_on_head"], "prop": "cross", "words": ["mistake", "wrong", "galat", "fail", "failed", "broken", "bug", "oops", "slow", "dead"] },
+    "quiet": { "poses": ["finger_lips", "arms_crossed"], "prop": null, "words": ["secret", "quiet", "shh", "chupke", "hidden", "private"] },
+    "open": { "poses": ["open_palms", "arms_wide"], "prop": null, "words": ["so", "matlab", "basically", "because", "kyunki", "all", "every", "sab", "everything", "whole", "poora"] },
+    "sure": { "poses": ["arms_crossed"], "prop": "bulb", "words": ["actually", "real", "truth", "honestly", "sach", "fact", "proof", "measured"] }
+  },
+  "priority": ["count1", "count2", "count3", "shock", "oops", "phone", "laptop", "stop", "good", "hello", "quiet", "you", "think", "point", "sure", "open"],
+  "fillers": ["open_palms", "point_up_left", "hand_on_chin", "arms_crossed", "point_viewer", "thumbs_up", "rest", "point_up_right", "wave", "both_hands_up"]
+}

@@ -81,7 +81,7 @@ export async function startServer({ S, pageSpec, cache, mouthFile, rigFile = MUS
       let src;
       try { src = await fs.readFile(rigFile, 'utf8'); } catch (e) { console.error(`WARNING: presenter rig unreadable (${rigFile}): ${e.code || e.message}`); return send(500, 'presenter rig missing'); }
       const patched = patchRig(src);
-      if (!patched) console.error('WARNING: presenter rig no longer matches the pose-fade patch (lib/rigpatch.mjs); serving it unchanged (2-frame dissolve on pose changes)');
+      if (!patched) console.error('WARNING: presenter rig no longer matches the pose-fade / idle patch (lib/rigpatch.mjs); serving it unchanged (2-frame dissolve on pose changes, presenter.idle ignored)');
       return send(200, patched || src, 'text/javascript');
     }
     if (u === '/assets/pose-bbox.json') return file(send, cache.bbox);

@@ -26,6 +26,7 @@ export const CODES = Object.freeze({
   assemble_failed:       { exit: { assemble: 1, make: 30 }, retryable: false },
   mux_failed:            { exit: { make: 40 }, retryable: false },
   review_flags:          { exit: { make: 50 }, retryable: false },
+  qc2_flags:             { exit: { make: 60, 'pace-check': 1 }, retryable: false },     // v1.3: a v2 gate failed or a measuring tool crashed (make reports it only with --strict-qc)
   disk_low:              { exit: { render: 3, assemble: 3, make: 3 }, retryable: true },
   engine_busy:           { exit: same(75), retryable: true },          // lock or fx-lock wait timed out ("75 everywhere" in F5; the table shows - for lint / assemble)
   file_locked:           { exit: { render: 1, assemble: 1, make: 20 }, retryable: true },

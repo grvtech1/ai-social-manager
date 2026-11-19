@@ -7,6 +7,7 @@ import { MUSE_DIR, CACHE_DIR } from './paths.mjs';
 import { presenterPlan, POSE_BBOX } from '../page/presenter-plan.js';
 import { specFps, specDuration, resolveSlots } from './spec.mjs';
 import { lintV11 } from './lint-v11.mjs';
+import { checkV13 } from './sanitize-v13.mjs';
 
 const BEAT_ID = /^[A-Za-z0-9_-]{1,64}$/;           // beat ids end up in file names (review.mjs strips/ and crops/): fix round 1, Opus M1
 
@@ -81,6 +82,7 @@ export function lintSpec(S, { range = null, poses = null, scanScenes = true, str
   const fps = specFps(S), dur = specDuration(S), tol = 0.5 / fps + 1e-6;
   const stats = { beats: 0 };
   for (const k of ['scenes', 'assets', 'audio', 'mouth']) if (raw[k] != null && (typeof raw[k] !== 'object' || Array.isArray(raw[k]))) E('SPEC', `spec.${k} must be a JSON object ({"name": "path"}), not a list or a single value`);
+  checkV13(raw).forEach((i) => E('V13', `${i.field}: ${i.msg}`));      // v1.3 agent-written strings (closed enums / plain names); a spec without v1.3 options gives nothing
   if (!(fps > 0) || !(dur > 0)) { E('SPEC', 'fps and duration must be positive (spec.fps / spec.duration or timeline.dur)'); return { errors, warnings, stats }; }
   if (timeline && timeline.fps && timeline.fps !== fps) E('SPEC', `spec fps ${fps} != timeline fps ${timeline.fps}`);
   if (timeline && timeline.dur && Math.abs(timeline.dur - dur) > tol) E('SPEC', `spec duration ${dur} != timeline dur ${timeline.dur}`);

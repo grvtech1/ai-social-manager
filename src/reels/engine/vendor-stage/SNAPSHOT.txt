@@ -1,0 +1,13 @@
+Snapshot of reels/_stage files copied 2026-11-18T20:27:05+05:30 for runner-next (R3 v1.3a). Read-only reference; never imported from _stage at runtime.
+sha256 at copy time:
+5acb784d1aad92783b79de8c0623fa85f3f875b33dab7ef9b614d70bc72eaee7 *qc/hook.py
+2f282b88c0acf9e87a831c2b97e3beb077b7c847b029031a46fb2ac2c86d0330 *qc/loop.py
+6b83a0e250e2130c54f9b23e5394f190073489ccff25201c788f09e656513fea *qc/scoreboard.mjs
+e18be4be9db55de3f201ce00ffddb5a7991e78c5f499f6a7e13d5463a97e6cb4 *core/beats.js
+addcd4ad440945a6471dba7f94668d618f4b68c1b8bf844d3cc86c715f313cee *core/hook.js
+dafdf52ffa40cdc109f62f1a2267c06d1039509e10954a916a0d5ce4df37d1c1 *core/meta.js
+54c4dddd37fa848024d171fb459cca14990a0c53324bdf291db8f4de0fed6807 *core/safezone.js
+7ffcab9278f4fe84cba6c31389e36dfb667d631a0a30f58976cf049bc324e65d *presenter/mouth-from-voice.mjs
+0c01960132abe3bd33bea8237d7f3a13aede427fac9306cba00e8e6283597045 *presenter/props.js
+8dab8ffc4fa8a63d719d75598f8a8723f2ccc09381308c836009a0c7b977b4ef *presenter/scheduler.js
+dbb4f9a67f06a83d4075f9ea22ecc0fcdccb353b332fdb516874c28314675ef1 *audio/sfx.js

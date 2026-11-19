@@ -2,11 +2,12 @@
 //   window.__seek(t)    async; puts the whole page in the state of time t (a pure function of t and the spec, any call order)
 //   window.__report()   boxes / headline lines / presenter plan / tracker of the front beat at the last seek (gate input)
 // Scene module contract (see README): export default { id, theme?, async build(stage, ctx) -> { update(tLocal, f), report?(), layers?, dispose? } }.
-import { el, clamp } from './util.js';
+import { el, clamp, popIn } from './util.js';
 import { roughFilter, factChip } from './props.js';
 import { buildStrip, buildHeadline, chapterAt, counterAt } from './overlay.js';
 import { buildTracker } from './tracker.js';
 import { mountPresenter } from './presenter.js';
+import { mountReactProps } from './reactprops.js';
 import { attachFloor, applyFloor, grainFrames, grainIndex } from './motion.js';
 import { loadFont, gl, disposeRenderers } from './kit3d.js';
 import placeholder from './placeholder.js';
@@ -57,7 +58,10 @@ async function boot() {
   const mouth = mouthJson ? expandMouth(mouthJson) : new Array(Math.ceil(spec.duration * fps) + 30).fill(0);
   spec.beats.forEach((b) => { if (b.mouth !== 'schedule') mouth.fill(b.mouth === 'small' ? 2 : 0, Math.floor(b.a * fps), Math.ceil(b.b * fps)); });
   window.__poseFade = spec.poseFade ?? 0;                                  // read by the served rig (lib/rigpatch.mjs)
+  if (spec.idle != null) window.__idle = spec.idle;                         // v1.3b opt-in presenter.idle: breathing + sway scale, read by the served rig
   const pres = await mountPresenter({ poses: spec.poses, mouth, blinks: spec.blinks, fps });
+  const rprops = spec.props ? mountReactProps(root, spec.props) : null;    // v1.3b opt-in presenter.props: reaction props (page/reactprops.js)
+  const springPop = !!spec.motion && spec.motion.chipPop === 'spring';     // v1.3b opt-in motion.chipPop: "spring" (at-chips pop on popIn)
 
   const sceneCache = new Map();
   const sceneModule = async (id) => {
@@ -70,7 +74,7 @@ async function boot() {
   };
   const motionCfg = (b) => {
     if (q.get('motion') === 'off' || spec.motion === false) return null;
-    const m = { ...spec.motion, ...(b.motion || {}) };
+    const { chipPop, ...m } = { ...spec.motion, ...(b.motion || {}) };      // chipPop is not a floor part (v1.3b): it must not switch the floor on
     return Object.values(m).some(Boolean) ? { drift: !!m.drift, parallax: !!m.parallax, float: !!m.float, glint: !!m.glint, bloom: !!m.bloom, grain: !!m.grain } : null;
   };
 
@@ -125,7 +129,9 @@ async function boot() {
       const o = built.get(k), dur = o.b.b - o.b.a, tl = t - o.b.a;
       gl.floor = o.floor ? applyFloor(o.floor, tl, dur, t) : null;
       o.head(t);
-      o.chipEls.forEach((c) => { if (c.at === null) return; const u = clamp((t - c.at) / 0.18); c.e.style.opacity = u.toFixed(3); c.e.style.transform = `scale(${(0.9 + 0.1 * u).toFixed(3)})`; c.e.style.transformOrigin = '0 50%'; });
+      o.chipEls.forEach((c) => { if (c.at === null) return;
+        if (springPop) { const s = t - c.at; c.e.style.opacity = clamp(s / 0.1).toFixed(3); c.e.style.transform = `scale(${popIn(s).toFixed(3)})`; c.e.style.transformOrigin = '0 50%'; return; }
+        const u = clamp((t - c.at) / 0.18); c.e.style.opacity = u.toFixed(3); c.e.style.transform = `scale(${(0.9 + 0.1 * u).toFixed(3)})`; c.e.style.transformOrigin = '0 50%'; });
       if (o.upd) o.upd(tl, { t, dur, a: o.b.a, b: o.b.b, u: clamp(tl / dur), ev: spec.events });
       const gi = grainIndex(t, o.cfg && o.cfg.grain);
       if (gi !== o.gi) { o.grainCtx.putImageData(grainFrames(o.b.theme === 'dark')[gi], 0, 0); o.gi = gi; }
@@ -133,6 +139,7 @@ async function boot() {
     gl.floor = null;
     if (trk) { trk(t); trkHost.style.display = b.tracker === false ? 'none' : ''; }
     pres.render(t);
+    if (rprops) rprops.render(t);
     lastT = t; front = i;
     return b.id;
   }

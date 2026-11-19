@@ -105,6 +105,25 @@ test('a good spec comes back as a NEW frozen object; the input is never changed;
   assert.deepEqual(out.spec.size, [1080, 1920]);
 });
 
+test('engine v1.3 options pass the sanitizer unchanged and name no new file (they sit under presenter, motion, lint and beats)', (t) => {
+  const dir = project(t);
+  const plain = validateEngineSpec({ ...goodSpec(), fps: 60 }, { projectDir: dir });
+  const raw = { ...goodSpec(), fps: 60 };
+  raw.presenter = { props: true, propEvents: [[1.6, 'bulb'], [3.1, 'check']], idle: 0.5, mouthSource: 'voice' };
+  raw.motion = { drift: 1, chipPop: 'spring' };
+  raw.lint = { profile: 'v2' };
+  raw.beats = raw.beats.map((b, i) => ({ ...b, ...(i === 0 ? { hero: true } : { reveal: true }) }));
+  const out = validateEngineSpec(raw, { projectDir: dir });
+  assert.deepEqual(out.spec.presenter, raw.presenter);
+  assert.deepEqual(out.spec.motion, raw.motion);
+  assert.deepEqual(out.spec.lint, raw.lint);
+  assert.equal(out.spec.beats[0].hero, true);
+  assert.equal(out.spec.beats[1].reveal, true);
+  assert.equal(out.spec.fps, 60);
+  assert.deepEqual(out.dropped, plain.dropped, 'nothing extra is dropped');
+  assert.deepEqual(out.files, plain.files, 'the options add no file to the snapshot list');
+});
+
 test('files lists every named file once per field: kind, where it is read from, where it goes in the snapshot', (t) => {
   const dir = project(t);
   const { files } = validateEngineSpec(goodSpec(), { projectDir: dir });

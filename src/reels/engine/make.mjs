@@ -7,6 +7,8 @@
 // --reel-id and --allow-outside-paths are passed to the children that need them (render, assemble; lint also loads the spec strictly).
 // The LAST stdout line is `RESULT {json}` (lib/result.mjs): code and exit come from the failing child's own RESULT when it has one.
 // Exit codes: 0 ok | 2 usage / spec | 3 disk low | 10 lint | 20 render | 21 gate failed | 30 assemble | 40 mux | 50 review flags (only with --strict-review) | 75 engine busy (lock wait timed out).
+// v1.3: [--qc v2] [--strict-qc]: a qc2 stage (pace-check.mjs -> <name>-qc-v2.json + <name>-reel-meta.json) after mux; 60 qc2 flags (only with --strict-qc).
+// The stage also runs when the spec says lint.profile "v2". Without either the plan (--print-plan) is the v1.2 one, line for line.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -19,11 +21,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2), opt = makeOpt(args);
 
 /** what a failed stage means when its tool left no RESULT (an older tool, or a child that was killed) */
-const STAGE_CODE = { lint: 'lint_failed', render: 'render_failed', assemble: 'assemble_failed', mux: 'mux_failed', review: 'review_flags' };
+const STAGE_CODE = { lint: 'lint_failed', render: 'render_failed', assemble: 'assemble_failed', mux: 'mux_failed', review: 'review_flags', qc2: 'qc2_flags' };
 const STAGE_MSG = {
   lint_failed: 'the spec breaks the bar (see lint output); nothing was rendered', render_failed: 'render failed', gate_failed: 'a window failed its gate; finished windows stay cached, fix and re-run to redo only that window',
   assemble_failed: 'assemble failed (a window is missing or stale)', mux_failed: 'mux failed or loudness is off the bar', review_flags: 'review.mjs flagged tiles (see report)',
   engine_busy: 'the render lock (or the effects lock) was not free in time; nothing was rendered, try again later', disk_low: 'not enough free disk space',
+  qc2_flags: 'a v2 pace / hook / loop gate failed or could not be measured (see qc-v2.json)',
 };
 function failureCode(stage, code, result) {
   let c = result && CODES[result.code] && result.code !== 'ok' ? result.code : null;
@@ -51,11 +54,16 @@ await runMain('make', async (ctx) => {
   const rangeFlags = partial ? ['--from', String(from), '--to', String(to)] : [];
   const outside = args.includes('--allow-outside-paths') ? ['--allow-outside-paths'] : [];            // every child that loads the spec strictly gets it
   const withMux = !skip.has('mux') && !!S.raw.audio?.mix, reviewScript = path.join(HERE, 'review.mjs'), withReview = !skip.has('review') && fs.existsSync(reviewScript);
+  // v1.3: --qc v2 (or spec lint.profile "v2") adds the qc2 stage (pace-check.mjs) after mux; without either the plan is exactly the v1.2 one
+  if (opt('qc') !== null && opt('qc') !== 'v2') throw new EngineError('usage', `--qc must be "v2" (got ${opt('qc')})`);
+  const withQc2 = !skip.has('qc2') && (opt('qc') === 'v2' || S.raw.lint?.profile === 'v2');
+  const qcFile = path.join(outDir, `${name}-qc-v2.json`), metaFile = path.join(outDir, `${name}-reel-meta.json`);
   const plan = [
     { stage: 'lint', script: 'lint-spec.mjs', args: [SPEC, ...(partial ? ['--range', `${from}:${to}`] : []), ...outside] },
     { stage: 'render', script: 'render.mjs', args: [SPEC, '--windows-only', '--no-lint', ...(dry ? ['--dry-run'] : []), ...rangeFlags, ...passFlags, ...(args.includes('--prune') ? ['--prune'] : []), ...outside] },
     ...(dry ? [] : [{ stage: 'assemble', script: 'assemble.mjs', args: [SPEC, '--out', video, ...rangeFlags, ...keyFlags, ...(partial ? ['--exact'] : []), ...outside] }]),
     ...(!dry && withMux ? [{ stage: 'mux', script: 'mux.mjs', args: [video, SPEC, '--out', final, '--from', String(from), ...(args.includes('--no-finalize') ? [] : ['--finalize']), ...(cfg.preview ? ['--no-eval'] : [])] }] : []),
+    ...(!dry && withQc2 ? [{ stage: 'qc2', script: 'pace-check.mjs', args: [withMux ? final : video, SPEC, '--out', qcFile, '--meta', metaFile, '--reel-id', opt('reel-id', name), ...outside] }] : []),
     ...(!dry && withReview ? [{ stage: 'review', script: 'review.mjs', args: [withMux ? final : video, SPEC, '--out', path.join(outDir, `${name}-review`)] }] : []),
   ];
   const cmd = (p) => `node ${p.script} ${p.args.join(' ')}`;
@@ -85,6 +93,7 @@ await runMain('make', async (ctx) => {
       '## render plan and speed', ...lines(/^render |^  to render|^w\d\d \[|^DONE|^windows ready|^gpu:/).map((l) => '    ' + l), '',
       '## gates (per window)', ...lines(/^gate w|GATE OK|GATE FAIL|^  FAIL /).map((l) => '    ' + l), '',
       '## audio + muse-eval', ...lines(/^muxed |^loudness |^file |^audio |^motion |^cuts |^finalize/).map((l) => '    ' + l), '',
+      ...(withQc2 ? ['## qc v2 (pace-check)', ...lines(/^(PASS|FAIL|WARN)  (pace|hook|loop|ig)/).map((l) => '    ' + l), ''] : []),
       '## flags', ...lines(/WARNING|FAIL|STOP|note:|review:|flag/i).map((l) => '    ' + l), '',
       '## files', `- video only: ${video}`, `- final: ${withMux && fs.existsSync(final) ? final : '(not produced)'}`, ''].join('\n');
     const file = path.join(outDir, `${name}-report.md`);
@@ -107,7 +116,8 @@ await runMain('make', async (ctx) => {
 
   for (const p of plan) {
     const c = await run(p);
-    if (c.code !== 0 && !(p.stage === 'review' && !args.includes('--strict-review'))) stop(p.stage, c);
+    if (c.code !== 0 && !(p.stage === 'review' && !args.includes('--strict-review')) && !(p.stage === 'qc2' && !args.includes('--strict-qc'))) stop(p.stage, c);
+    if (c.code !== 0 && p.stage === 'qc2') ctx.warn('qc2_flags', results.qc2?.message || STAGE_MSG.qc2_flags);       // not strict: reported, the make goes on
   }
   if (!withReview && !dry && !skip.has('review')) console.log('\nreview: skipped (review.mjs is not built yet)');
   ctx.set(fromChildren());
@@ -115,5 +125,6 @@ await runMain('make', async (ctx) => {
   // bytes + sha256 were already measured by the tools that wrote the files: assemble's RESULT and mux's "mux output:" line
   const measured = results.assemble?.outputs?.find((o) => o.kind === 'video'), mux = parseMuxOutput(blocks.mux);
   const outputs = dry ? [] : [fileOutput('video', video, measured), ...(withMux && fs.existsSync(final) ? [fileOutput('final', final, mux)] : [])];            // only when mux ran: a stale file of an earlier run is not an output of this one
+  if (!dry && withQc2 && results.qc2) outputs.push(...(results.qc2.outputs || []));
   return { stage: 'done', outputs: [...outputs, fileOutput('report', file)], message: dry ? 'dry run: nothing rendered' : 'MAKE OK' };
 });

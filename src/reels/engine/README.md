@@ -19,6 +19,9 @@ Run these from this folder, in this order. Each of them ends with a `RESULT` lin
 4. `node make.mjs <spec> --reel-id <id> --dry-run` - lint plus the render plan (windows cached / to render, the gpu path, the minutes), no rendering. See "Reel id".
 5. The first browser run on a machine, and the first one after this folder was renamed, also rebuilds the asset cache (cleaned poses + typeface, about 10 MB; ESTIMATED 15-45 s) before the first window. See "Crash safety and caches".
 
+## v1.3b in one paragraph (19 Nov 2026, runner-next only; not in the app)
+The page-side batch, every option OFF by default: reaction props (`presenter.props` + `presenter.propEvents`, `page/reactprops.js`), an idle scale for the rig's breathing and sway (`presenter.idle`, 0-1), a spring pop for `at` chips (`motion.chipPop: "spring"`, `popIn` in `page/util.js`), `cam()` exported from `page/motion.js` (and used by `templates/loopend.js`), the mouth slice of the window key spanning 1 s at any fps (60 fps), a mouth schedule made at another fps rebuilt or refused, and the voice mouth capped at 10 changes/s (was 8). With no option set the pictures are byte-identical to v1.2-p0 on SwiftShader (`CHANGELOG-v1.3b.md` has the regression numbers). Because page files changed, **every window key changes once, so each reel renders once more** (as in v1.2-p0); `barHash()` is unchanged. `lint-spec` refuses bad values of the new keys [V13].
+
 ## v1.2-p0 in one paragraph (5 Nov 2026)
 Same pictures as v1.1 (second pixel gate, `AI-PopUp-review/R3-P0-GATE-AFTER2/README.md`: SwiftShader output is byte-identical to v1.1; d3d11 output is not byte-deterministic, see "GPU verdict"), hardened for agent use: every tool ends with a machine-readable `RESULT` line; spec paths are sanitized and the local server and Chrome are contained; locks notice a reused pid and a reboot; a window or video counts only when its size and sha256 match; window keys come from file CONTENT (a `touch`, a copy or a restored backup keeps them); the GPU choice is a per-machine verdict; every machine path is a setting. The list of changes is `CHANGELOG-v1.2-p0.md`. Two things happen once: **every window key changed, so each reel renders once more**, and the first browser run rebuilds the asset cache.
 
@@ -206,8 +209,11 @@ Otherwise an unknown start time counts as alive; a live owner whose identity is 
   "tracker": { "title": "// meter", "icon": "bulb|dot",                               // 1-5 slots, bottom-left; a spark flies from slot.from into the slot
                "slots": [ { "ev": "reveal", "n": "7", "u": "pts", "from": [540, 676] } ] },   // time = timeline.ev[ev] (or "t")
   "motion": { "drift": 1, "parallax": 1, "float": 1, "glint": 1, "bloom": 1, "grain": 1 },   // the floor; 0 switches a part off (also per beat); false = all off
+                                                                                        // v1.3b opt-in: "chipPop": "spring" (at-chips pop on popIn; default "linear" = the 0.18 s pop)
   "transition": { "type": "cut", "dur": 0 },                                            // default for beats: cut | wipe | crossfade, dur 0-0.6 s
   "presenter": { "blinks": [ ... ], "fade": 0 },                                       // optional; blinks default = every 2.4-4.2 s; fade = pose dissolve s (0 = hard swap)
+             // v1.3b opt-ins: "props": true + "propEvents": [[t, "bulb"]] (reaction props, page/reactprops.js); "idle": 0-1 (breathing + sway scale);
+             // v1.3a: "mouthSource": "voice" (mouth from the voice level, <= 10 changes/s since v1.3b). Unset = the v1.2 picture and window keys.
   "beats": [ {
     "id": "b1", "a": 0, "b": 3.1, "theme": "paper|dark", "scene": "A", "params": { },  // params reach the scene as ctx.params
     "headline": { "words": [ { "w": "alpha", "t": 1.522 }, { "w": "beta", "t": 2.626, "key": true, "br": true }, ... ] },

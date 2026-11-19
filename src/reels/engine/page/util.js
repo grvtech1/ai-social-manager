@@ -53,6 +53,17 @@ export const springDamped = (t, k = 12, c = 0.55) => {
 };
 /** decaying oscillation around 0 (a settle wobble): amp * e^(-decay t) * sin(2 pi freq t), 0 before t0 */
 export const dampedSine = (t, t0 = 0, amp = 1, freq = 3, decay = 4) => (t < t0 ? 0 : amp * Math.exp(-decay * (t - t0)) * Math.sin(2 * Math.PI * freq * (t - t0)));
+/** v1.3b: the measured UI pop, ported from reels/_stage/core/ease.js popIn on 2026-11-19 (test/reactprops.test.mjs compares both while both folders exist).
+ *  u = seconds since start -> 0 at u <= 0, ease-out to 1.0 at 150 ms, +7 % at 260 ms, smooth settle to 1 by 500 ms, no wobble. Used by motion.chipPop "spring" and reaction props. */
+export const POP_IN = Object.freeze({ full: 0.15, peakT: 0.26, peak: 0.07, settle: 0.5 });
+export function popIn(u) {
+  if (u <= 0) return 0;
+  if (u >= POP_IN.settle) return 1;
+  if (u < POP_IN.full) { const k = u / POP_IN.full; return 1 - (1 - k) * (1 - k); }
+  if (u < POP_IN.peakT) { const k = (u - POP_IN.full) / (POP_IN.peakT - POP_IN.full); return 1 + POP_IN.peak * Math.sin((Math.PI / 2) * k); }
+  const k = (u - POP_IN.peakT) / (POP_IN.settle - POP_IN.peakT);
+  return 1 + POP_IN.peak * (1 - k * k * (3 - 2 * k));
+}
 /**
  * eased progress that REACHES 1 exactly when a spoken word is said: followVoice(headline.words, 'terah') -> (t) => 0..1.
  * words = [{w, t}] (absolute times), key = the word text or its index; the ramp starts at the first word. Falls back to the last word.

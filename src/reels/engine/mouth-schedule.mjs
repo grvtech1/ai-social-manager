@@ -1,4 +1,5 @@
-// mouth-schedule.mjs <spec> [--out file] [--cues cues.json] [--rerun] [--allow-outside-paths]
+// mouth-schedule.mjs <spec> [--out file] [--cues cues.json] [--rerun] [--guard] [--allow-outside-paths]
+// v1.3: --guard (or spec lint.profile "v2") adds the mouth guard of lib/mouth.mjs (empty / wrong cue file, closed mouth while he talks) to the gate.
 // Rhubarb cues of the spec's voice file -> 3-state mouth schedule (runner/out/mouth.json by default) -> gate. Exit 1 if the gate fails.
 // The cues of a voice are kept in <out folder>/rhubarb-cues-<first 12 hex of the voice's sha256>.json: a cue list is never used for another voice (fix round 1, Opus M2). The spec is
 // loaded STRICTLY and the schedule is written only inside the spec folder or the runner out folder (unless --allow-outside-paths). An explicit --cues file is used as given, but then
@@ -14,12 +15,13 @@ import { EngineError } from './lib/result.mjs';
 import { envelope, toolMissing } from './lib/ff.mjs';
 import { buildRuns, runsToFrames, runsToJson, gateFrames, makeStressed } from './lib/mouth.mjs';
 
-export function buildMouthJson(S, { cues, vo, stamp = true }) {
+export function buildMouthJson(S, { cues, vo, stamp = true, guard = false }) {
   const fps = specFps(S), nFrames = Math.ceil(specDuration(S) * fps) + 30;
-  const stressed = makeStressed(S.timeline?.caps, envelope(vo));
+  const env = envelope(vo);
+  const stressed = makeStressed(S.timeline?.caps, env);
   const runs = buildRuns(cues, { fps, nFrames, stressed });
   const frames = runsToFrames(runs);
-  const gate = gateFrames(frames, { fps, cues });
+  const gate = gateFrames(frames, { fps, cues, ...(guard ? { guard: { env } } : {}) });     // v1.3 guard: only with --guard or lint.profile "v2"
   const json = { version: 1, fps, frames: nFrames, policy: 'MOUTH-POLICY-r7: closed/small/wide + oo on a real F cue; hold >= 4 frames; <= 6 changes/s',
     voSha: stamp ? sha256File(vo) : undefined,      // R3 phase 0 (F7): the voice CONTENT this schedule was made from; render re-runs Rhubarb only when it changes (not set for cues nobody matched to the voice)
     source: { vo: path.basename(vo), cues: cues.length }, runs: runsToJson(runs), gate };
@@ -57,7 +59,7 @@ export function runMouthSchedule(a, { run, outDir = OUT_DIR, log = console.log }
   if (!S.allowOutside && ![S.dir, outDir].some((root) => !outsideReason(root, out))) throw new EngineError('spec_path_outside', `the mouth schedule would be written outside the spec folder and the runner out folder: ${out} (--allow-outside-paths overrides)`);
   const given = opt('cues');
   const cues = rhubarbCues(vo, given ? path.resolve(given) : cuesFileFor(outDir, vo), a.includes('--rerun'), run);
-  const { json, gate } = buildMouthJson(S, { cues, vo, stamp: !given });
+  const { json, gate } = buildMouthJson(S, { cues, vo, stamp: !given, guard: a.includes('--guard') || S.raw.lint?.profile === 'v2' });
   fs.mkdirSync(path.dirname(out), { recursive: true });
   writeFileAtomic(out, JSON.stringify(json));
   log(`mouth schedule -> ${out}`);

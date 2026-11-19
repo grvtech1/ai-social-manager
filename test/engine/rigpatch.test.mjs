@@ -26,6 +26,18 @@ test('the patched expression: no pose fade -> u is exactly 1 (also on the very f
   assert.equal(u({ __poseFade: 0.1 }, 6, 5), 1);
 });
 
+test('v1.3b idle: unset -> breathing and sway are bit-for-bit the unpatched values; presenter.idle scales both; 0 = still', () => {
+  const orig = fs.readFileSync(MUSE_RIG_JS, 'utf8'), src = patchRig(orig);
+  const pick = (s, re) => re.exec(s)[0];
+  const oldB = pick(orig, /const breath = [^;]+;/), oldS = pick(orig, /const sway = [^;]+;/);
+  const newBS = pick(src, /const IA = [^;]+; const breath = [^;]+;/) + pick(src, /const sway = [^;]+;/);
+  const run = (code, win, t) => [...vm.runInNewContext(`${code}; [breath, sway]`, { window: win, Math, t })];   // copy: an array of another realm never deep-equals
+  for (const t of [0, 0.4, 1.7, 3.3, 12.345, 80.9]) assert.deepEqual(run(newBS, {}, t), run(oldB + oldS, {}, t), `t ${t}`);
+  const [b0, s0] = run(newBS, { __idle: 0 }, 1.7), [bh, sh] = run(newBS, { __idle: 0.5 }, 1.7), [b1, s1] = run(oldB + oldS, {}, 1.7);
+  assert.equal(b0, 1); assert.equal(s0, 0);
+  assert.ok(Math.abs((bh - 1) - (b1 - 1) / 2) < 1e-12 && Math.abs(sh - s1 / 2) < 1e-12);
+});
+
 test('patchRig refuses a rig it does not recognise (the server then warns and serves it unchanged)', () => {
   assert.equal(patchRig('// some other rig'), null);
 });

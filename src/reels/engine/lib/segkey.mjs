@@ -80,7 +80,8 @@ const relKey = (S, f) => {
   return slash(f);
 };
 
-/** the mouth schedule runs ([startFrame, len, state]) that touch frames [f0, f1) - a retimed mouth elsewhere does not touch this window */
+/** the mouth schedule runs ([startFrame, len, state]) that touch frames [f0, f1) - a retimed mouth elsewhere does not touch this window.
+ *  The caller widens the window by 1 s of frames each side (v1.3b: `fps`, was a fixed 30 = 1 s only at 30 fps; at 30 fps the key is unchanged) */
 function mouthSlice(mouthFile, f0, f1) {
   if (!mouthFile || !fs.existsSync(mouthFile)) return 'no-mouth';
   const runs = JSON.parse(fs.readFileSync(mouthFile, 'utf8')).runs || [];
@@ -102,7 +103,8 @@ export function windowKeys(S, { segS = 8, enc = {}, shot = 'png', motion = 'on',
   const ps = pageSpec(S), fps = specFps(S), dur = specDuration(S);
   if (!(segS > 0)) throw new Error(`--seg must be > 0 (got ${segS})`);
   const total = Math.round(dur * fps), segF = Math.round(segS * fps);
-  const shared = sha(JSON.stringify({ ENGINE_KEY, size: ps.size, fps, dur, chapters: ps.chapters, tracker: ps.tracker, motion: ps.motion, events: ps.events, poseFade: ps.poseFade, enc, shot, motionFlag: motion, dsf, shared: sharedInputs() }));
+  // v1.3b: props / idle (presenter opt-ins) are undefined unless used, and JSON.stringify drops them, so an old spec keeps this string (motion.chipPop rides in motion)
+  const shared = sha(JSON.stringify({ ENGINE_KEY, size: ps.size, fps, dur, chapters: ps.chapters, tracker: ps.tracker, motion: ps.motion, events: ps.events, poseFade: ps.poseFade, props: ps.props, idle: ps.idle, enc, shot, motionFlag: motion, dsf, shared: sharedInputs() }));
   const sceneFiles = Object.fromEntries(Object.entries(S.raw.scenes || {}).map(([id, p]) => [id, S.rel(p)]));
   const closureCache = new Map();
   const closureOf = (id) => {
@@ -126,7 +128,7 @@ export function windowKeys(S, { segS = 8, enc = {}, shot = 'png', motion = 'on',
     const poses = ps.poses.filter(([t]) => t >= a - 1 && t < b), prevPose = ps.poses.filter(([t]) => t < a - 1).slice(-1);
     const blinks = ps.blinks.filter((t) => t >= a - 1 && t < b);
     const parts = [shared, JSON.stringify(beats), JSON.stringify([prevPose, poses, blinks]), JSON.stringify(counterSlice(ps.counter, a, b)),
-      mouthSlice(mouthFile, f0 - 30, f1 + 30), ...[...files, ...beatAssets].map((f) => `${relKey(S, f)}=${fileDigest(f)}`)];
+      mouthSlice(mouthFile, f0 - fps, f1 + fps), ...[...files, ...beatAssets].map((f) => `${relKey(S, f)}=${fileDigest(f)}`)];
     out.push({ k, a, b, f0, f1, key: sha(parts.join('\n')).slice(0, 12), beats: beats.map((x) => x.id), scenes: sceneIds, files: files.length });
   }
   return out;

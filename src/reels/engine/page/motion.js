@@ -10,7 +10,7 @@ import { clamp, hash01, mulberry32 } from './util.js';
 
 export const DEPTH = { far: 0.15, mid: 0.4, near: 1.0 };
 const PAR_PX = 9, SWAY_X = 4, SWAY_Y = 3, PUSH = 0.012, PIVOT = '540px 780px';
-const cam = (t) => ({ x: Math.sin((2 * Math.PI * t) / 7.3 + 0.6), y: Math.sin((2 * Math.PI * t) / 9.7 + 2.1) });
+export const cam = (t) => ({ x: Math.sin((2 * Math.PI * t) / 7.3 + 0.6), y: Math.sin((2 * Math.PI * t) / 9.7 + 2.1) });   // exported (v1.3b) for templates/loopend.js
 
 const grainCache = {};
 /** 3 pre-drawn noise frames per theme; frame 0 is the r9 still's grain (seed 1234) */

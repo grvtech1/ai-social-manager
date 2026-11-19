@@ -1,0 +1,8 @@
+lint-spec: 8 beats, 15 changes (75/min), light 75%, 8 poses
+  warn  LIGHT: range is 12.0 s: light/dark share (75%) is only checked on >= 20 s
+  warn  THEMEFLIP [b3]: beat b3: paper -> dark on a hard cut flips the whole frame's luma in one frame: use in {type:"crossfade", dur:0.2} or declare hard:true
+  warn  THEMEFLIP [b4]: beat b4: dark -> paper on a hard cut flips the whole frame's luma in one frame: use in {type:"crossfade", dur:0.2} or declare hard:true
+  warn  THEMEFLIP [b7]: beat b7: dark -> paper on a hard cut flips the whole frame's luma in one frame: use in {type:"crossfade", dur:0.2} or declare hard:true
+  warn  FLIPDENSITY: 4 paper/dark flips within 6.0 s from 3.0 s: merge or lengthen beats
+LINT OK
+RESULT {"v":1,"tool":"lint-spec","ok":true,"code":"ok","exit":0,"retryable":false,"message":"LINT OK","lint":{"errors":0,"warnings":5},"warnings":[]}

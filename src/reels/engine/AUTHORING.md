@@ -24,10 +24,11 @@ rendering by `lint-spec.mjs` (rule id in brackets), or both. Start from `templat
 - **The hero band (y 330-1200) is never empty at a beat start**: >= 35 % covered 0.1 s and 0.3 s in [HEROEMPTY, probe]. Something must have arrived before the cut.
 - **Follow the voice.** `followVoice(headline.words, 'terah')` returns an eased 0..1 that reaches 1 exactly when that word is said: tie a bar, a needle or a count to it instead of a fixed duration.
 - **Pose changes are a single-frame swap** (the engine default; `presenter.fade` > 0 brings a dissolve back but it double-exposes two torsos for 1-2 frames).
+- **Opt-in extras (v1.3b; nothing changes unless the spec sets them):** `presenter.props: true` draws `presenter.propEvents` (`[[t, kind]]`, kinds `bulb|question|check|cross|spark|arrow|clock|heart`; `pose-plan.mjs --props` writes them) as small SVG reaction props above-left of the head, one at a time, 0.95 s each. `presenter.idle` (0-1) scales the breathing and sway (leave it out for the normal motion; it never goes above 1). `motion.chipPop: "spring"` pops `at` chips in on the Stage spring (100 % at 150 ms, +7 % at 260 ms, settled by 500 ms) instead of the linear 0.18 s pop. `lint-spec` refuses other values [V13].
 
 ## 4. The kit (page/util.js, pure in t)
 `easeInOut(x)` slow-in slow-out, `settle(t, t0, dur)` arrive and stay, `springDamped(t, k, c)` one soft overshoot, `dampedSine(t, t0, amp, freq, decay)` a settle wobble,
-`followVoice(words, key)`, `softPunch(t, t0, opts)`; plus `pop`, `lerp`, `smooth`, `outCubic`, `outBack`, `clamp`. Props: `engine/props.js` (windowCard, label, stamp, chip, cursor, factChip, ...), 3D: `engine/kit3d.js`, `engine/digits.js`, `engine/bars.js`.
+`followVoice(words, key)`, `softPunch(t, t0, opts)`, `popIn(u)` the Stage spring pop (v1.3b); plus `pop`, `lerp`, `smooth`, `outCubic`, `outBack`, `clamp`. Props: `engine/props.js` (windowCard, label, stamp, chip, cursor, factChip, ...), 3D: `engine/kit3d.js`, `engine/digits.js`, `engine/bars.js`.
 
 ## 5. Hard rules (tests fail otherwise)
 Pure in `t` (no `Date`, `Math.random`, `performance.now`, timers, CSS animation: `test/purity.test.mjs`); text >= 22 px; `mark(el, name, kind)` every box the gate should see; style props with `transform` (the motion floor owns `translate` / `rotate`); no project words in the engine folder.

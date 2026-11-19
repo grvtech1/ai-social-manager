@@ -14,14 +14,23 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUT_DIR, STATE_DIR } from './paths.mjs';
-import { mouthPath } from './spec.mjs';
+import { mouthPath, specFps } from './spec.mjs';
 import { buildMouthJson, rhubarbCues, cuesFileFor } from '../mouth-schedule.mjs';
+import { buildVoiceMouthJson } from '../mouth-voice.mjs';
+import { VOICE_POLICY } from './mouthvoice.mjs';
 import { sha256File, writeFileAtomic } from './fsx.mjs';
 
+/** v1.3 opt-in: spec presenter.mouthSource "voice" builds the mouth from the voice level (mouth-voice.mjs) instead of Rhubarb */
+export const voiceMouth = (S) => S.raw.presenter?.mouthSource === 'voice';
+const isVoicePolicy = (m) => String(m.policy || '').startsWith('voice-');
+
 /** null when the existing mouth file is current for the voice, else why it is not */
-function staleReason(file, voFile, stateDir, log) {
+function staleReason(file, voFile, stateDir, log, voice = false) {
   let m; try { m = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return 'unreadable mouth schedule'; }
   if (String(m.policy || '').startsWith('scaffold')) return 'the schedule is the closed-mouth placeholder of new-reel and the voice now exists';
+  if (voice && !isVoicePolicy(m)) return 'the spec asks for the voice-driven mouth (presenter.mouthSource "voice")';
+  if (!voice && isVoicePolicy(m)) return 'the schedule is a voice-driven mouth but the spec no longer asks for it';
+  if (voice && m.policy !== VOICE_POLICY) return `the voice mouth policy changed (${String(m.policy).split(':')[0]} -> ${VOICE_POLICY.split(':')[0]})`;
   const voSha = sha256File(voFile);
   if (m.voSha) return m.voSha === voSha ? null : 'the voice content changed since the mouth schedule was made';
   const abs = path.resolve(file), mouthSha = sha256File(file);
@@ -39,7 +48,19 @@ export function mouthReason(S, { outDir = OUT_DIR, stateDir = STATE_DIR, log = c
   const file = mouthPath(S, path.join(outDir, 'mouth.json'));
   const voPath = S.raw.mouth?.vo || S.raw.audio?.voice, voFile = voPath ? S.rel(voPath) : null;
   if (!fs.existsSync(file)) return 'no mouth schedule yet';
-  return voFile && fs.existsSync(voFile) ? staleReason(file, voFile, stateDir, log) : null;
+  const hasVoice = !!voFile && fs.existsSync(voFile);
+  return fpsReason(file, specFps(S), hasVoice) ?? (hasVoice ? staleReason(file, voFile, stateDir, log, voiceMouth(S)) : null);
+}
+
+/** v1.3b (60 fps): the page reads the schedule by frame index at the SPEC fps, so a schedule made at another fps would play too fast or too slow.
+ *  An engine-made schedule (voSha) or the new-reel placeholder is rebuilt; anything else (a legacy file other specs may share, or no voice) is refused with the fix. */
+function fpsReason(file, fps, hasVoice) {
+  let m; try { m = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }        // unreadable: staleReason reports it
+  if (typeof m.fps !== 'number' || m.fps === fps) return null;
+  const why = `the mouth schedule was made at ${m.fps} fps, the spec renders at ${fps} fps`;
+  if (hasVoice && (m.voSha || String(m.policy || '').startsWith('scaffold'))) return why;
+  throw new Error(`${why}: ${file} is not rebuilt automatically (${hasVoice ? 'a legacy schedule that other specs may share' : 'the spec names no voice file'}). `
+    + 'Fix: point mouth.schedule at a new file name (and mouth.vo at the voice), then run node mouth-schedule.mjs <spec>');
 }
 
 export function ensureMouth(S, { outDir = OUT_DIR, stateDir = STATE_DIR, log = console.log, rhubarb } = {}) {
@@ -48,7 +69,7 @@ export function ensureMouth(S, { outDir = OUT_DIR, stateDir = STATE_DIR, log = c
   if (why) {
     log(`${why}: running rhubarb + collapse ->`, file);
     const vo = S.rel(S.raw.mouth?.vo || S.raw.audio?.voice);
-    const { json, gate } = buildMouthJson(S, { cues: rhubarbCues(vo, cuesFileFor(outDir, vo), false, rhubarb), vo });
+    const { json, gate } = voiceMouth(S) ? buildVoiceMouthJson(S, vo) : buildMouthJson(S, { cues: rhubarbCues(vo, cuesFileFor(outDir, vo), false, rhubarb), vo });
     if (!gate.ok) throw new Error('mouth gate failed: ' + gate.errors.join('; '));
     fs.mkdirSync(path.dirname(file), { recursive: true }); writeFileAtomic(file, JSON.stringify(json));
   }

@@ -3,6 +3,7 @@
 //   wide   (D)  Rhubarb C/D on a stressed word or a number, never next to closed without a small frame between
 //   oo     (F)  Rhubarb F that lasts >= 0.12 s     E, G, H are never drawn.
 // Every state is held >= 4 frames (0.133 s at 30 fps) and no 1-second window holds more than 6 state changes.
+import { BAR_V2 } from '../bar-v2.mjs';
 export const SHAPE_INDEX = { X: 0, A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8 };
 export const STATE_IDX = { closed: 0, small: 2, wide: 4, oo: 6 };
 export const STATE_OF_IDX = { 0: 'closed', 2: 'small', 4: 'wide', 6: 'oo' };
@@ -111,8 +112,39 @@ export function buildRuns(cues, { fps, nFrames, stressed = () => false }) {
 
 export const runsToFrames = (runs) => runs.flatMap((r) => Array(r.n).fill(STATE_IDX[r.s]));
 
-/** Measured gate on a frame-index array (0 closed, 2 small, 4 wide, 6 oo). Returns numbers + a list of errors. */
-export function gateFrames(frames, { fps, cues = null }) {
+/**
+ * v1.3 mouth guard (P1.4, opt-in): catches a mouth that does not follow the voice. frames: state indices per video frame; env: voice RMS per `hop` s
+ * (lib/ff.mjs envelope); cues: the Rhubarb cues (null for a voice-built mouth). A frame is voiced when its level is within voicedDb of the loudest frame.
+ * FAIL: silent voice (loudest frame < -60 dBFS), no voiced audio, fewer than cuesPerVoicedS non-rest cues per voiced second (Rhubarb mouths only),
+ * open share of the voiced frames < voicedOpenMin. WARN: correlation of mouth opening and voice level at lag 0 < corrWarn.
+ */
+export function mouthGuard(frames, { fps, env, cues = null, hop = 0.01, bar = BAR_V2.mouthGuard }) {
+  const errors = [], warnings = [];
+  if (!env || !env.length) return { ok: false, errors: ['no voice level (empty or unreadable voice file)'], warnings };
+  const per = 1 / fps / hop, n = Math.min(frames.length, Math.floor(env.length / per));
+  const lvl = new Float64Array(n);
+  for (let f = 0; f < n; f++) { const a = Math.floor(f * per), b = Math.max(a + 1, Math.floor((f + 1) * per)); let s = 0; for (let k = a; k < b; k++) s += env[k] * env[k]; lvl[f] = Math.sqrt(s / (b - a)); }
+  const db = Array.from(lvl, (v) => 20 * Math.log10(v + 1e-9)), top = Math.max(...db, -Infinity);
+  if (!(top >= -60)) return { ok: false, errors: [`silent voice: loudest frame ${Number.isFinite(top) ? top.toFixed(1) : '-inf'} dBFS (< -60)`], warnings, voicedS: 0 };
+  const voiced = db.map((v) => v - top >= bar.voicedDb), nv = voiced.filter(Boolean).length, voicedS = nv / fps;
+  if (!nv) errors.push('no voiced frames');
+  const open = voiced.reduce((a, v, f) => a + (v && frames[f] > 0 ? 1 : 0), 0) / Math.max(1, nv);
+  if (nv && open < bar.voicedOpenMin) errors.push(`only ${(100 * open).toFixed(1)}% of voiced frames have an open mouth (< ${100 * bar.voicedOpenMin}%)`);
+  let cueRate = null;
+  if (cues) {
+    const talk = cues.filter((c) => c.value !== 'X').length;
+    cueRate = voicedS > 0 ? talk / voicedS : 0;
+    if (cueRate < bar.cuesPerVoicedS) errors.push(`${talk} mouth cue(s) for ${voicedS.toFixed(1)} s of voiced audio (< 1 per ${(1 / bar.cuesPerVoicedS).toFixed(0)} s): wrong or empty cue file`);
+  }
+  const x = frames.slice(0, n), mx = x.reduce((a, v) => a + v, 0) / Math.max(1, n), my = lvl.reduce((a, v) => a + v, 0) / Math.max(1, n);
+  let sxy = 0, sxx = 0, syy = 0; for (let f = 0; f < n; f++) { const dx = x[f] - mx, dy = lvl[f] - my; sxy += dx * dy; sxx += dx * dx; syy += dy * dy; }
+  const corr = sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : 0;
+  if (corr < bar.corrWarn) warnings.push(`mouth opening and voice level correlate ${corr.toFixed(2)} at lag 0 (< ${bar.corrWarn})`);
+  return { ok: errors.length === 0, errors, warnings, voicedS: +voicedS.toFixed(2), voicedOpen: +open.toFixed(3), cuesPerVoicedS: cueRate === null ? null : +cueRate.toFixed(2), corr: +corr.toFixed(3) };
+}
+
+/** Measured gate on a frame-index array (0 closed, 2 small, 4 wide, 6 oo). Returns numbers + a list of errors. opts.guard = {env, bar?} adds the v1.3 mouth guard (field `guard`). */
+export function gateFrames(frames, { fps, cues = null, guard = null }) {
   const errors = [];
   const runs = toRuns(frames.map((v) => STATE_OF_IDX[v] || `bad${v}`));
   const bad = runs.filter((r) => r.s.startsWith('bad'));
@@ -137,6 +169,11 @@ export function gateFrames(frames, { fps, cues = null }) {
     res.pauseClosedPct = pauseFrames ? +(100 * pauseClosed / pauseFrames).toFixed(1) : 100;
     if (ooBad) errors.push(`${ooBad} oo run(s) without a Rhubarb F cue >= ${MIN_HOLD_S} s`);
     if (res.pauseClosedPct < 90) errors.push(`only ${res.pauseClosedPct}% of pause frames (>= ${PAUSE_S} s) are closed`);
+  }
+  if (guard) {                                   // v1.3 opt-in: absent = the gate above, unchanged
+    const g = mouthGuard(frames, { fps, env: guard.env, cues, ...(guard.bar ? { bar: guard.bar } : {}) });
+    res.guard = g;
+    g.errors.forEach((e) => errors.push(`guard: ${e}`));
   }
   return { ok: errors.length === 0, errors, ...res };
 }

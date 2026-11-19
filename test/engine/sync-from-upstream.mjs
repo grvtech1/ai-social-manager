@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const DEFAULT_UPSTREAM = 'C:/Users/Gaurav/Documents/AI-PopUp-work/reels/_kit3d/runner';
-const VERSION = 'v1.2-p0';
+const VERSION = 'v1.3b';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ENGINE = path.join(ROOT, 'src', 'reels', 'engine');
 const THREE = path.join(ENGINE, 'vendor', 'three-r186');
@@ -33,9 +33,11 @@ export function adaptTest(rel, text) {
   const toEngine = (ups) => `${'../'.repeat(ups + 1)}src/reels/engine/`;
   return text
     // R1: an import/string that reaches the runner root through lib/, page/ or a tool: one level more, then into the engine folder
-    .replace(/(['"`])((?:\.\.\/)+)((?:lib|page)\/|[a-z-]+\.mjs\b)/g, (all, q, ups, rest) => (ups.length / 3 === depth + 1 ? `${q}${toEngine(depth + 1)}${rest}` : all))
-    // R2: the runner folder derived from the test folder
-    .replace(/(HERE|path\.dirname\(fileURLToPath\(import\.meta\.url\)\)), '\.\.'(?!, '\.\.', '\.\.', tool)/g, "$1, '..', '..', 'src', 'reels', 'engine'")
+    .replace(/(['"`])((?:\.\.\/)+)((?:lib|page|vendor-stage)\/|[a-z][a-z0-9-]*\.mjs\b)/g, (all, q, ups, rest) => (ups.length / 3 === depth + 1 ? `${q}${toEngine(depth + 1)}${rest}` : all))
+    // R2: the runner folder derived from the test folder. HERE is always the test folder; the file's own folder is the test
+    // folder only for a test directly in test/ (in test/helpers, one '..' from its own folder IS the test folder: unchanged)
+    .replace(/(HERE|path\.dirname\(fileURLToPath\(import\.meta\.url\)\)), '\.\.'(?!, '\.\.', '\.\.', tool)/g,
+      (all, base) => (base !== 'HERE' && depth > 0 ? all : `${base}, '..', '..', 'src', 'reels', 'engine'`))
     // R3: queue.test finds lock-status.mjs from its child fixture
     .replace(/path\.dirname\(CHILD\), '\.\.', '\.\.', /g, "path.dirname(CHILD), '..', '..', '..', 'src', 'reels', 'engine', ")
     // R4: lowdisk-tool.mjs finds a tool three folders up
@@ -45,11 +47,16 @@ export function adaptTest(rel, text) {
 const isCode = (rel) => /\.(mjs|js)$/.test(rel);
 const copyBytes = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); };
 
-function checkAgainstSwapList(upstream, files) {                   // .p0-swap.txt = the sha list written when v1.2-p0 was swapped in
-  const list = path.join(upstream, '.p0-swap.txt');
+function checkAgainstSwapList(upstream, files) {                   // .v13-swap.txt = the sha list written when v1.3b was swapped in (v1.2-p0 had .p0-swap.txt)
+  const list = path.join(upstream, '.v13-swap.txt');
   if (!fs.existsSync(list)) return [];
   const want = new Map(fs.readFileSync(list, 'utf8').split(/\r?\n/).filter(Boolean).map((l) => { const m = /^([0-9a-f]{64})\s+\*?(.+)$/.exec(l); return [m[2], m[1]]; }));
-  return files.filter((rel) => want.has(rel) && want.get(rel) !== sha256(fs.readFileSync(path.join(upstream, rel)))).map((rel) => `${rel} differs from .p0-swap.txt`);
+  const have = new Set(files);
+  return [
+    ...files.filter((rel) => !want.has(rel)).map((rel) => `${rel} is not in .v13-swap.txt`),
+    ...[...want.keys()].filter((rel) => !have.has(rel)).map((rel) => `${rel} is in .v13-swap.txt but not upstream`),
+    ...files.filter((rel) => want.has(rel) && want.get(rel) !== sha256(fs.readFileSync(path.join(upstream, rel)))).map((rel) => `${rel} differs from .v13-swap.txt`),
+  ];
 }
 
 function manifestBlock(name, lines) { return `<!-- manifest:${name} -->\n${lines.join('\n')}\n<!-- /manifest:${name} -->`; }
@@ -105,7 +112,7 @@ with \`node test/engine/sync-from-upstream.mjs\`. \`test/engine-vendor-drift.tes
 
 ## What is here
 - Size added to the repository by this copy (measured when it was made): \`vendor/three-r186/\` ${megabytes(v.sizes.three)}, the engine code ${megabytes(v.sizes.engine)}, \`test/engine/\` ${megabytes(v.sizes.tests)}.
-- ${v.engineFiles.length} engine files (\`lib/\`, \`page/\`, the tools, \`templates/\`, \`tools/\`, README, CHANGELOG-v1.2-p0, AUTHORING, BAR). Their sha256 list is the \`engine\` block.
+- ${v.engineFiles.length} engine files (\`lib/\`, \`page/\`, the tools, \`templates/\`, \`tools/\`, README, CHANGELOG-v1.2-p0, CHANGELOG-v1.3b, AUTHORING, BAR). Their sha256 list is the \`engine\` block.
 - \`vendor/three-r186/\` (${v.threeFiles.length} files): three.js r186 (MIT, \`three/LICENSE\`), two Poly Haven HDRIs (CC0, see \`SOURCE.txt\`) and the helvetiker font (\`fonts/LICENSE\`). Copied from the sibling folder \`_kit3d/vendor-r186\`. The \`three\` block lists it.
   The engine finds it through the setting \`vendor\` / env \`REEL_VENDOR\` (the default in \`lib/paths.mjs\` points at the outside folder), so the app sets it to this folder.
 - \`test/engine/\` (${v.tests.length} files): the runner's own tests. ${changed} of them have path rules applied (below); the \`tests\` block gives the sha256 after the rules and the upstream sha256.
@@ -118,8 +125,8 @@ with \`node test/engine/sync-from-upstream.mjs\`. \`test/engine-vendor-drift.tes
 
 ## Path rules applied to the copied tests (nothing else changes)
 Upstream the tests sit in \`runner/test/\` and find the runner at \`..\`. Here they sit in \`test/engine/\` and the engine is in \`src/reels/engine/\`.
-- R1: a string or import that reaches the runner root through \`lib/\`, \`page/\` or a \`*.mjs\` tool gets one more \`../\` and the prefix \`src/reels/engine/\`.
-- R2: \`<test folder>, '..'\` (the runner folder) becomes \`<test folder>, '..', '..', 'src', 'reels', 'engine'\`.
+- R1: a string or import that reaches the runner root through \`lib/\`, \`page/\`, \`vendor-stage/\` or a \`*.mjs\` tool (letters, digits, "-") gets one more \`../\` and the prefix \`src/reels/engine/\`.
+- R2: \`<test folder>, '..'\` (the runner folder) becomes \`<test folder>, '..', '..', 'src', 'reels', 'engine'\`. \`HERE\` is the test folder at every depth; the file's own folder is the test folder only for a file directly in \`test/\` (in \`test/helpers/\` its own folder + \`'..'\` IS the test folder, left unchanged).
 - R3 and R4: the same for \`queue.test.mjs\` (lock-status) and \`fixtures/result/lowdisk-tool.mjs\`.
 - Facts that follow from the layout: \`mouth.test.mjs\` skips its "schedule on disk" test (there is no \`out/\` here), and the default font folder is derived from the app folder.
 
