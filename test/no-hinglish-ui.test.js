@@ -203,6 +203,12 @@ test('No Hinglish user-facing strings in server code (src/)', () => {
     // src/cloud/voice-runs.js — cleaned; failRun reason text is now English
     // DB migrations: schema-only DDL and seed rows, no Hinglish UI text
     'src/db/migrations.js',
+    // Vendored reel engine (byte-exact copy, never edited here): word lists that match what is SPOKEN in a Hinglish reel
+    // (re-hook phrases, pose cue words) and the default on-screen text of the save-card template. Reel content, not app UI.
+    'src/reels/engine/templates/savecard.js',
+    'src/reels/engine/vendor-stage/core/beats.js',
+    'src/reels/engine/vendor-stage/presenter/props.js',
+    'src/reels/engine/vendor-stage/presenter/scheduler.js',
   ]);
 
   function collectSrcJs(dir, out = []) {
