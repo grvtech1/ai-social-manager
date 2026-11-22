@@ -154,9 +154,9 @@ test('approved but the render or its checks changed since (reviewRequired): no P
   assert.equal(plain.status.line, 'The checks changed after you approved this version.');
 });
 
-test('no failing check: the review sentence is the one it always was', () => {
+test('no failing check: the review sentence asks the creator to watch with sound', () => {
   const m = build(fixture({ fails: [] }), '', new Set());
-  assert.equal(m.status.line, 'Your turn: watch it once with sound, then tick what you checked.');
+  assert.equal(m.status.line, 'Watch once with sound.');
   assert.equal(m.accept, null);
 });
 
@@ -212,7 +212,7 @@ test('every screen confirmed: no blocker left, Approve opens after the manual ch
   const d = screenFixture();
   const screens = { key: model.screensKey(d), groups: ['ast_a', 'ast_b'] };
   const m = build(d, '', new Set(['m1']), screens);
-  assert.equal(m.status.line, 'Your turn: watch it once with sound, then tick what you checked.');
+  assert.equal(m.status.line, 'Watch once with sound.');
   assert.equal(m.gate.enabled, true);
   assert.equal(m.status.primary.disabledReason, undefined);
   assert.match(S(detailView.checksPanelHtml(m)), /id="qc-privacy-0" data-privacy="ast_a" checked/);
