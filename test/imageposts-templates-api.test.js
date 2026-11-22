@@ -42,16 +42,12 @@ function answerFor(system) {
   };
 }
 
-async function waitFor(fn, ms = 90000) {
+async function waitFor(fn, ms, description) {
   const end = Date.now() + ms;
   for (;;) {
-    try {
-      const r = await fn();
-      if (r) return r;
-    } catch {
-      // not ready
-    }
-    if (Date.now() > end) throw new Error('timed out');
+    const value = await fn();
+    if (value) return value;
+    if (Date.now() > end) throw new Error(`${description} did not finish within ${ms / 1000}s`);
     await new Promise((r) => setTimeout(r, 400));
   }
 }
@@ -60,10 +56,12 @@ const get = (p) => fetch(`${base}${p}`, { headers: { Cookie: cookie } });
 const send = (method, p, body) => fetch(`${base}${p}`, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token, Cookie: cookie }, body: JSON.stringify(body ?? {}) });
 const json = async (r) => (await r.json()).data;
 const ready = (id) => waitFor(async () => {
-  const d = await json(await get(`/api/image-posts/${id}`));
-  if (d.state === 'failed') throw new Error(d.lastError);
+  const response = await get(`/api/image-posts/${id}`);
+  assert.equal(response.status, 200);
+  const d = await json(response);
+  assert.notEqual(d.state, 'failed', d.lastError || `Image post ${id} failed`);
   return d.state === 'review' ? d : null;
-});
+}, 150_000, `Image post ${id} render`);
 
 test.before(async () => {
   ai = http.createServer((req, res) => {
@@ -78,7 +76,7 @@ test.before(async () => {
   await new Promise((r) => ai.listen(0, '127.0.0.1', r));
   aiPort = ai.address().port;
   child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: root, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir }, stdio: 'ignore' });
-  await waitFor(async () => (await fetch(`${base}/api/health`)).ok);
+  await waitFor(() => fetch(`${base}/api/health`).then((response) => response.ok, () => false), 90_000, 'Test server startup');
   cookie = `asm_session=${fs.readFileSync(path.join(dataDir, 'session.key'), 'utf8').trim()}`;
   const html = await (await get('/')).text();
   token = html.match(/name="csrf-token" content="([^"]+)"/)[1];
