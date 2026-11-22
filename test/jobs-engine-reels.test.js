@@ -232,7 +232,12 @@ test('preview: sanitized spec in a snapshot, a dry run first, then the render; t
   assert.equal(dry.timeoutMs, ENGINE_TIMEOUTS.dryRun);
   assert.equal(render.timeoutMs, ENGINE_TIMEOUTS.preview + 5 * 60_000 + LOCK_GRACE_MS, 'the render budget + the 5 minute lock wait + a minute to answer "busy" (L4)');
   const previewFile = path.join(w.scratch, w.reelId, 'make', 'preview.mp4');
-  assert.deepEqual({ ...render.options }, { out: path.join(path.dirname(render.specFile), '.preview-picture.mp4'), preview: true, prune: true, gate: 'warn', lockWaitMin: 5 });
+  // the picture goes into a NEW random folder inside the snapshot (mkdtemp), never a fixed name a spec could also name
+  const { out: pictureOut, ...renderRest } = render.options;
+  assert.deepEqual(renderRest, { preview: true, prune: true, gate: 'warn', lockWaitMin: 5 });
+  assert.equal(path.basename(pictureOut), 'picture.mp4');
+  assert.match(path.basename(path.dirname(pictureOut)), /^\.app-preview-\w{6}$/);
+  assert.equal(path.dirname(path.dirname(pictureOut)), path.dirname(render.specFile), 'inside this job\'s snapshot');
   assert.equal(render.reelId, w.reelId);
   assert.equal(render.tool, 'render');
   assert.equal(render.config.scratchDir, w.scratch);

@@ -214,7 +214,9 @@ async function renderPreview(job, snap, ctx) {
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.rmSync(out, { force: true }); // a failed render must never show the old preview
   const sound = previewWav(job.loaded);
-  const picture = sound ? path.join(snap.dir, '.preview-picture.mp4') : out;
+  // a NEW random folder (mkdtemp) for the picture: a fixed name in snap.dir could be a file the spec named and copied in
+  // (security review, 22 Nov); same pattern as the full mode's audio work folder
+  const picture = sound ? path.join(fs.mkdtempSync(path.join(snap.dir, '.app-preview-')), 'picture.mp4') : out;
   const { result, video } = await renderReel(job, snap, picture, ctx);
   if (!sound) return previewResult(job, result, video, 'none');
 
@@ -252,9 +254,10 @@ function previewResult(job, result, video, previewAudio) {
 
 async function muxPreview(picture, wav, out, signal) {
   try {
-    // The engine's picture starts at t=0. A short WAV must not cut off the picture. Force the
-    // WAV demuxer so the named audio cannot be interpreted as a playlist.
-    await ffmpeg(['-nostdin', '-v', 'error', '-i', picture, '-f', 'wav', '-i', wav,
+    // The engine's picture starts at t=0. A short WAV must not cut off the picture. Both inputs are forced to their real
+    // format and to local files only, so neither can be read as a playlist / concat list that pulls in other files or the network.
+    await ffmpeg(['-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mp4', '-i', picture,
+      '-protocol_whitelist', 'file', '-f', 'wav', '-i', wav,
       '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
       '-af', 'apad', '-shortest', '-movflags', '+faststart', out], { timeoutMs: 90_000, signal });
   } catch (err) {
