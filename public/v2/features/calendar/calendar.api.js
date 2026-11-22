@@ -7,6 +7,7 @@ import { getAppData } from '../../core/store.js';
 import { lazyApi } from '../../core/jobs.js';
 import { STRINGS } from '../../strings/en.js';
 import { addDays, DEFAULT_TZ, DEFAULT_TIME } from './calendar.model.js';
+import { publishContext } from '../videos/publishing.model.js';
 
 const PLAN_TTL_MS = 2_000;
 const PLAN_DAYS = 30;
@@ -51,7 +52,7 @@ export const loadPublishData = (send, id) => Promise.all([send('GET', `/api/cont
 export function publishInput(video, { detail = null, accounts = null, settings = null, posts = null } = {}) {
   const seconds = Number(detail?.render?.duration_s);
   return {
-    video: { id: video.id, title: video.title, targetPlatforms: [...video.targets], plannedAt: null, durationS: seconds > 0 ? seconds : null, fbReady: Boolean(detail?.urls?.fb), fbNeedsReview: Boolean(detail?.urls?.fbNeedsReview) },
+    video: { id: video.id, title: video.title, targetPlatforms: [...video.targets], ...publishContext(detail, video), plannedAt: null, durationS: seconds > 0 ? seconds : null, fbReady: Boolean(detail?.urls?.fb), fbNeedsReview: Boolean(detail?.urls?.fbNeedsReview) },
     accounts, settings, posts,
   };
 }

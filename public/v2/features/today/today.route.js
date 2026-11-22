@@ -111,9 +111,10 @@ export async function render(pageEl, rest, params, deps = {}) {
 
   async function publish() {
     const video = model.hero.video;
-    if (!inputs.settings?.publishing) throw new Error('Settings are not loaded');
+    const { accounts, settings, detail } = inputs;
+    if (!settings?.publishing) throw new Error('Settings are not loaded');
     const { openPublish } = await importSheet();
-    const { closed } = openPublish(publishInput(video, { accounts: inputs.accounts, settings: inputs.settings, detail: inputs.detail }));
+    const { closed } = openPublish({ ...publishInput(video, { accounts, settings, detail }), requireApproval: true });
     const result = await closed;
     if (!result) return;
     const went = result.mode === 'now';

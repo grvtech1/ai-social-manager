@@ -19,6 +19,7 @@ import { actionInput, videoActions } from './actions.model.js';
 import { isLaptopHost } from '../../shared/laptop-host.js';
 import { tickKey, screensKey } from './qc-accept.model.js';
 import { manualKey } from './approve.model.js';
+import { publishContext } from './publishing.model.js';
 
 const T = STRINGS.videos;
 const SEARCH_MS = 200;
@@ -302,15 +303,14 @@ function createPage(pageEl, addr) {
     });
   }
   const onMenu = (id) => { const btn = st.menu?.button ?? $('#vdetail'); return busy(btn, () => runAct(id, btn)); };
-  async function publish() {
+  async function publish({ remaining = false } = {}) {
     if (!v1.settings?.publishing) throw new Error(STRINGS.errors.settings); // the sheet needs the publishing settings the shell loads
     const { detail: d, model } = st;
     const video = videos().find((v) => v.id === d.item.id);
     const [{ openPublish }, inputs] = await Promise.all([import('../../shared/publish-sheet.js'), data.loadPublishInputs()]);
-    const lockedPlatforms = Object.fromEntries(model.destinations.filter((destination) => destination.locked).map((destination) => [destination.platform, destination.locked]));
     const sheet = openPublish({
-      video: { id: d.item.id, title: d.item.title, targetPlatforms: video.targets, lockedPlatforms, plannedAt: d.item.scheduled_at ?? null, durationS: d.render?.duration_s ?? null, fbReady: Boolean(d.urls?.fb), fbNeedsReview: Boolean(d.urls?.fbNeedsReview) },
-      accounts: inputs.accounts, settings: v1.settings, posts: inputs.posts,
+      video: { id: d.item.id, title: d.item.title, targetPlatforms: video.targets, ...publishContext(d, video, model.destinations), onlyPlatforms: remaining ? model.remainingPlatforms : null, plannedAt: d.item.scheduled_at ?? null, durationS: d.render?.duration_s ?? null, fbReady: Boolean(d.urls?.fb), fbNeedsReview: Boolean(d.urls?.fbNeedsReview) },
+      accounts: inputs.accounts, settings: v1.settings, posts: inputs.posts, requireApproval: true,
     });
     if (await sheet.closed) await data.reloadVideo(d.item.id);
   }
@@ -329,6 +329,7 @@ function createPage(pageEl, addr) {
     'open-checks': () => st.ctl?.openChecks(),
     approve: (b) => busy(b, async () => { await data.approveVideo(st.detail, acceptOf(st.detail.item.id), screensOf(st.detail.item.id), ticksOf(st.detail)); await toast(T.approved.toast, { announce: T.approved.said }); }, T.errors.approve),
     publish: (b) => busy(b, publish, T.publish.failed),
+    'publish-remaining': (b) => busy(b, () => publish({ remaining: true }), T.publish.failed),
     reschedule: (b) => busy(b, () => reschedule(b), T.reschedule.openFailed),
     'act-regenerate': (b) => busy(b, () => runAct('regenerate', b)),
     'act-reject': (b) => busy(b, () => runAct('reject', b)),

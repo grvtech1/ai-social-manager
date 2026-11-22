@@ -47,8 +47,9 @@ const detail = (id) => {
   const s = state[id];
   const checks = [...base, ...s.fails, ...s.hard];
   return { item: { ...item, language: 'en' }, version: { id: item.current_version_id, version_no: 3, package: { language: 'en', scenes: [] } },
-    render: { id: s.render, duration_s: 32, timings: { scenes: [] } }, qc: { id: 'q' + s.render, render_id: s.render, result: 'fail', checks },
+    render: { id: s.render, duration_s: 32, timings: { scenes: [] } }, qc: { id: 'q' + s.render + (s.recheck ?? ''), render_id: s.render, result: 'fail', checks },
     urls: { video: '/media/none.mp4' }, next: { action: 'approve', text: 'Next.' }, qcOverridable: s.fails.map((c) => c.id), reviewRequired: false, costs: 0, posts: [],
+    approvals: item.state === 'approved' ? [{ id: 'approval-' + id, version_id: item.current_version_id, render_id: s.render, decision: 'approved' }] : [],
     qcAccept: { renderId: s.render, versionId: item.current_version_id, acceptable: s.fails.map((c) => ({ id: c.id, finding: finding(c, s.render) })), hard: s.hard.map((c) => ({ id: c.id, why: c.id === 'privacy.media' ? 'Privacy: look at each flagged screen yourself and confirm nothing private is shown.' : 'Honesty: the video would state something that is not true or not backed.' })),
       accepted: s.approved, stale: null, privacy: s.privacy ?? null, screens: { checked: s.screens, stale: null } } };
 };
@@ -81,6 +82,7 @@ window.fetch = async (url, opts = {}) => {
 };
 const { getAppData } = await import('/v2/core/store.js');
 window.__rerender = async (id) => { state[id].render = state[id].render + 'b'; const item = items.find((c) => c.id === id); item.updated_at = new Date().toISOString(); await getAppData().load({ force: true }); };
+window.__recheck = async (id) => { state[id].recheck = 'b'; const item = items.find((c) => c.id === id); item.updated_at = new Date().toISOString(); await getAppData().load({ force: true }); };
 const query = new URLSearchParams(location.search);
 location.hash = query.get('hash') || '#/videos';
 const { render } = await import('/v2/features/videos/videos.route.js');
@@ -156,6 +158,18 @@ test.after(async () => { if (booting) await (await booting).close(); });
 const text = (sel) => `document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`;
 const primaryAction = 'document.getElementById("vd-primary")?.dataset.action';
 const overflow = 'document.documentElement.scrollWidth - document.documentElement.clientWidth';
+
+test('a second QC report for the same render clears a manual tick even if the report looks identical', { skip }, async () => {
+  const { evalJs, open, waitFor } = await boot();
+  await open({ hash: '#/videos/c1?tab=checks', width: 390 });
+  const checked = 'document.querySelector("[data-manual]").checked';
+  await evalJs('document.querySelector("[data-manual]").click()');
+  assert.equal(await evalJs(checked), true);
+  await evalJs('window.__recheck("c1")');
+  await waitFor(`${checked} === false`, 'manual tick cleared after QC');
+  assert.equal(await evalJs(primaryAction), 'open-checks');
+  assert.equal(await evalJs('window.__sent?.length ?? 0'), 0);
+});
 
 for (const width of [390, 1280]) {
   test(`${width}: tick -> Approve -> Publish sheet reachable; untick blocks again; the body carries accept`, { skip }, async () => {

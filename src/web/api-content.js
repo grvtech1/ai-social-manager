@@ -339,7 +339,7 @@ export function registerContent(router, ctx) {
     // ({ renderId, finding, groups: [screen keys] }). Both are checked in approve() on the same path as the reasons. This
     // route is the only way in: a browser with his laptop session or his paired phone, the Origin and the CSRF token
     // (createGuard). The paired phone may approve, so it may tick and confirm; the device is recorded.
-    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], overrides: rawOverrides, renderId: b.renderId, accept: b.accept ?? null, privacy: b.privacy ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
+    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], overrides: rawOverrides, renderId: b.renderId, qcId: b.qcId, accept: b.accept ?? null, privacy: b.privacy ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
     // Standing decisions: the owner chose not to be asked again for this voice / standard AI label.
     const remember = Array.isArray(b.remember) ? b.remember : [];
     if (remember.length) {

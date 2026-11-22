@@ -124,7 +124,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     let sheet;
     try {
       const [{ openPublish }, pub] = await Promise.all([importSheet(), loadPublishData(call, videoId)]);
-      sheet = openPublish(publishInput(video, { ...pub, settings: data.settings }));
+      sheet = openPublish({ ...publishInput(video, { ...pub, settings: data.settings }), requireApproval: true });
     } catch (err) { showError(fmt(T.toasts.sheetFailed, { why: err.message })); return; }
     const result = await sheet.closed;
     if (!result || !alive) return;

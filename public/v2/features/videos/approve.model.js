@@ -65,5 +65,5 @@ export function approvePayload(d, tickedKey = '', screens = undefined, ticked = 
   const accept = acceptPayload(d, tickedKey, screens);
   const privacy = privacyPayload(d, screens);
   const acknowledged = [...q.warns, ...q.manual.filter((c) => ticked.has(c.id))].map((c) => c.id);
-  return { versionId: d.version.id, acknowledged, ...(accept ? { accept } : {}), ...(privacy ? { privacy } : {}) };
+  return { versionId: d.version.id, renderId: d.render?.id, qcId: q.id, acknowledged, ...(accept ? { accept } : {}), ...(privacy ? { privacy } : {}) };
 }

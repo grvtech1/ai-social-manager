@@ -168,7 +168,7 @@ export async function verifyIntegrity(db, versionId, render) {
   return version;
 }
 
-export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], renderId, accept = null, privacy = null, timeZone = 'UTC', reviewer, note = null, minutesSpent = null, device = 'laptop' }) {
+export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], renderId, qcId, accept = null, privacy = null, timeZone = 'UTC', reviewer, note = null, minutesSpent = null, device = 'laptop' }) {
   // Every caller says who approves: the owner's routes, Telegram, the auto-publish rules. No default.
   if (typeof reviewer !== 'string' || !reviewer.trim()) throw invalid('approve() needs the reviewer: who approves this video');
   // His tick ("I watched this version and it is fine as it is") and his screen confirmation ("I looked at the flagged
@@ -187,9 +187,14 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
   if (item.current_version_id !== versionId) throw conflict('A newer version exists. Review the current version.');
   const render = latestRender(db, versionId);
   if (!render) throw conflict('This version has no successful render');
+  if (qcId !== undefined) {
+    if (typeof qcId !== 'string' || !qcId || typeof renderId !== 'string' || !renderId) throw invalid('Review must name the render and quality report you checked');
+    if (renderId !== render.id) throw conflict('A newer render exists. Review the current render.');
+  }
   const checked = await verifyIntegrity(db, versionId, render);
   const qc = latestQc(db, versionId);
   if (!qc || qc.render_id !== render.id) throw conflict('Quality checks have not run on the latest render', 'Run QC first.');
+  if (qcId !== undefined && qcId !== qc.id) throw conflict('Quality checks ran again. Review the new checks.');
   // His screen confirmation (privacy.media, the owner_review check): the same entries, bound to this render, this finding
   // and the screens flagged now (src/qc/privacy-confirm.js).
   const screens = privacy ? privacyGroups(db, render, checked.package) : [];

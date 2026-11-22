@@ -39,7 +39,7 @@ add(3, 'review_required'); add(2, 'approved');
 add(3, 'scheduled', (c, i) => posts.push({ id: 'p' + posts.length, content_id: c.id, platform: 'youtube', state: 'scheduled', version_id: c.current_version_id, scheduled_at: new Date(NOW + (i + 1) * 86400000).toISOString(), updated_at: day(1) }));
 add(28, 'published', (c, i) => {
   posts.push({ id: 'p' + posts.length, content_id: c.id, platform: 'youtube', state: 'published', version_id: c.current_version_id, published_at: day(3 + i), updated_at: day(3 + i) });
-  if (i < 2) posts.push({ id: 'p' + posts.length, content_id: c.id, platform: 'instagram', state: 'failed', last_error: 'upload went wrong', version_id: c.current_version_id, updated_at: day(1) });
+  if (i < 2) posts.push({ id: 'p' + posts.length, content_id: c.id, platform: 'instagram', state: 'failed', last_error: 'upload went wrong', version_id: c.current_version_id, approval_id: 'approved-' + c.id, updated_at: day(1) });
 });
 const check = (id, status, extra = {}) => ({ id, label: 'Check ' + id, group: 'g', status, detail: 'detail ' + id, ...extra });
 const checks = [...['p1', 'p2', 'p3', 'p4', 'p5'].map((id) => check(id, 'pass')), check('w1', 'warn', { label: 'Loudness', detail: 'Peak is high at 18.20 s and again at 22.70 s' }), check('w2', 'warn', { label: 'Captions', detail: 'One caption is long' }), ...['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id) => check(id, 'manual'))];
@@ -47,8 +47,10 @@ const scenes = ['hook', 'context', 'explanation', 'explanation', 'takeaway', 'ct
 const detail = (id) => {
   const item = items.find((c) => c.id === id);
   const review = item.state === 'review_required';
+  const published = item.state === 'published';
   return { item: { ...item, language: 'en' }, version: { id: item.current_version_id, version_no: 1, created_by: 'ai', package: { language: 'en', scenes, generation: { method: 'ai', model: 'gemini' } } },
-    render: review ? { id: 'r1', duration_s: 42, timings: { scenes: [0, 7, 12, 20, 30, 36].map((start) => ({ start, end: start + 5, words: [] })) } } : null,
+    render: review || published ? { id: 'r1', duration_s: 42, timings: { scenes: [0, 7, 12, 20, 30, 36].map((start) => ({ start, end: start + 5, words: [] })) } } : null,
+    approvals: published ? [{ id: 'approved-' + id, version_id: item.current_version_id, render_id: 'r1', decision: 'approved' }] : [],
     qc: review ? { id: 'q1', render_id: 'r1', result: 'warn', checks } : null, urls: review ? { video: '/media/none.mp4' } : {}, next: { action: review ? 'approve' : 'none', text: 'Next.' }, qcOverridable: [], costs: 0.14, posts: posts.filter((p) => p.content_id === id) };
 };
 const answer = (data) => new Response(JSON.stringify({ ok: true, data }), { headers: { 'content-type': 'application/json' } });
@@ -59,7 +61,7 @@ window.fetch = async (url, opts = {}) => {
   if (p === '/api/content') return answer(items);
   if (p === '/api/posts') return answer(posts);
   if (p.startsWith('/api/jobs')) return answer(jobs);
-  if (p === '/api/accounts') return answer({});
+  if (p === '/api/accounts') return answer({ youtube: { status: 'connected' }, instagram: { status: 'connected' } });
   const m = /^\\/api\\/content\\/([^/]+)$/.exec(p);
   return m ? answer(detail(m[1])) : answer({});
 };
@@ -69,7 +71,7 @@ const { render } = await import('/v2/features/videos/videos.route.js');
 const { parseHash } = await import('/v2/core/route-parse.js');
 const { getAppData } = await import('/v2/core/store.js');
 const { state: shell } = await import('/v2/core/dom.js');
-shell.settings = { publishing: { timezone: 'Asia/Kolkata', postTimes: { youtube: '18:30' } } };
+shell.settings = { publishing: { timezone: 'Asia/Kolkata', platforms: ['youtube', 'instagram'], postTimes: { youtube: '18:30' } } };
 const here = parseHash(location.hash);
 window.__page = render(document.getElementById('view'), here.rest, here.params);
 await getAppData().load();
@@ -390,4 +392,19 @@ test('phone 390: Publishing shows the live and failed destinations before the pr
   assert.match(p.text, /YouTubePublished/);
   assert.match(p.text, /InstagramNeeds attention/);
   assert.ok(p.bottom > 0 && p.bottom < p.preview, 'status appears before the preview on a phone');
+});
+
+test('a partially published video can send only its remaining platforms from the Publishing tab', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ hash: '#/videos/c41', width: 390 });
+  await evalJs('document.querySelector("[data-action=publish-remaining]").click()');
+  assert.equal(await waitFor(evalJs, 'Boolean(document.querySelector("#pub-pf-instagram"))'), true);
+  assert.equal(await evalJs('document.querySelector("#pub-pf-youtube")'), null);
+  assert.equal(await evalJs('document.querySelector("#pub-pf-instagram").checked'), true);
+  await evalJs('document.querySelector("dialog [data-dialog-role=primary]").click()');
+  assert.equal(await waitFor(evalJs, 'Boolean(window.__sent?.length)'), true);
+  const request = await evalJs('window.__sent[0]');
+  assert.equal(request.path, '/api/content/c41/publish');
+  assert.equal(request.body.expectedApprovalId, 'approved-c41');
+  assert.deepEqual(request.body.platforms, ['instagram']);
 });
