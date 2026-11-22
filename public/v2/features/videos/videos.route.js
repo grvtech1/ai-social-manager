@@ -304,10 +304,10 @@ function createPage(pageEl, addr) {
   const onMenu = (id) => { const btn = st.menu?.button ?? $('#vdetail'); return busy(btn, () => runAct(id, btn)); };
   async function publish() {
     if (!v1.settings?.publishing) throw new Error(STRINGS.errors.settings); // the sheet needs the publishing settings the shell loads
-    const { detail: d } = st;
+    const { detail: d, model } = st;
     const video = videos().find((v) => v.id === d.item.id);
     const [{ openPublish }, inputs] = await Promise.all([import('../../shared/publish-sheet.js'), data.loadPublishInputs()]);
-    const lockedPlatforms = Object.fromEntries(st.model.destinations.filter((destination) => destination.locked).map((destination) => [destination.platform, destination.locked]));
+    const lockedPlatforms = Object.fromEntries(model.destinations.filter((destination) => destination.locked).map((destination) => [destination.platform, destination.locked]));
     const sheet = openPublish({
       video: { id: d.item.id, title: d.item.title, targetPlatforms: video.targets, lockedPlatforms, plannedAt: d.item.scheduled_at ?? null, durationS: d.render?.duration_s ?? null, fbReady: Boolean(d.urls?.fb), fbNeedsReview: Boolean(d.urls?.fbNeedsReview) },
       accounts: inputs.accounts, settings: v1.settings, posts: inputs.posts,
