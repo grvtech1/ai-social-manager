@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
 import { svgToPng } from '../src/media/slides.js';
+import { pauseFixtureScheduler } from './helpers.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 21000 + Math.floor(Math.random() * 400) * 2;
@@ -64,6 +65,7 @@ const ready = (id) => waitFor(async () => {
 }, 150_000, `Image post ${id} render`);
 
 test.before(async () => {
+  pauseFixtureScheduler(dataDir);
   ai = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => { body += c; });

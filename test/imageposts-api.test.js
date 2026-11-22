@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pauseFixtureScheduler } from './helpers.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 19000 + Math.floor(Math.random() * 400) * 2;
@@ -36,12 +37,8 @@ const AI_POST = {
 async function waitFor(fn, ms = 60000) {
   const end = Date.now() + ms;
   for (;;) {
-    try {
-      const r = await fn();
-      if (r) return r;
-    } catch {
-      // not ready
-    }
+    const result = await fn();
+    if (result) return result;
     if (Date.now() > end) throw new Error('timed out');
     await new Promise((r) => setTimeout(r, 400));
   }
@@ -52,6 +49,7 @@ const send = (method, p, body) => fetch(`${base}${p}`, { method, headers: { 'Con
 const json = async (r) => (await r.json()).data;
 
 test.before(async () => {
+  pauseFixtureScheduler(dataDir);
   ai = http.createServer((req, res) => {
     req.resume();
     req.on('end', () => {
@@ -63,7 +61,7 @@ test.before(async () => {
   await new Promise((r) => ai.listen(0, '127.0.0.1', r));
   aiPort = ai.address().port;
   child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: root, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir }, stdio: 'ignore' });
-  await waitFor(async () => (await fetch(`${base}/api/health`)).ok);
+  await waitFor(() => fetch(`${base}/api/health`).then((response) => response.ok, () => false));
   cookie = `asm_session=${fs.readFileSync(path.join(dataDir, 'session.key'), 'utf8').trim()}`;
   const html = await (await get('/')).text();
   token = html.match(/name="csrf-token" content="([^"]+)"/)[1];
@@ -169,6 +167,7 @@ test('his cut-out needs his "this is me" and a face position; a checked screensh
   const made = await json(await send('POST', '/api/image-posts', { kind: 'work', theme: 'Excel formula likhwana', template: 'classic' }));
   const settled = async () => {
     const d = await json(await get(`/api/image-posts/${made.post.id}`));
+    assert.notEqual(d.state, 'failed', d.lastError || 'Image post render failed');
     return d.state === 'review' && !d.job ? d : null;
   };
   const ready = await waitFor(settled);
