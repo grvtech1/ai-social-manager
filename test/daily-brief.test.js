@@ -59,7 +59,7 @@ test('the brief: the last video and why, a trend first, the prayog side, stale n
     assert.deepEqual(b.sections.map((s) => s.key), ['last', 'make', 'learn', 'waiting', 'when', 'comments']);
     assert.equal(part('last').title, "Yesterday's video");
     assert.equal(part('last').lines[0], '"LTX-2.5: free AI video": IG 129');
-    assert.match(part('last').lines[1], /Opening lost people: 78% swiped in the first 3 s/);
+    assert.match(part('last').lines[1], /Early viewing signal: 78% swiped in the first 3 s on Instagram/);
     assert.equal(part('make').lines[0], 'iPhone 17 Pro price cut in India (Google India: 20K+ searches)', 'a trend comes first');
     assert.equal(part('learn').lines[0], 'Next new script: Hook: your gain (experiment "Hook: aapka fayda vs hairani").');
     assert.match(part('waiting').lines[0], /^iPhone 18 Pro: 45 ghante wali battery \(approved 3 days ago: news is getting old/);
