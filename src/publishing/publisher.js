@@ -129,7 +129,7 @@ function moveContent(db, contentId, to, reason) {
   if (item.state !== to && canTransition(item.state, to)) transition(db, contentId, to, { reason, actor: 'publisher' });
 }
 
-export function schedulePublishing(db, settings, contentId, { platforms, at = null, mode = 'publish', actor = 'owner', options = {} }) {
+export function schedulePublishing(db, settings, contentId, { platforms, at = null, mode = 'publish', actor = 'owner', options = {}, expectedApprovalId }) {
   if (settings.publishing.mode === 'export_only') {
     throw new MissingRequirementError('Publishing mode is "Export only"', 'Switch to "Publish approved posts" in Setup → Publishing, or use Export for a manual upload.');
   }
@@ -137,6 +137,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   if (trial !== null && !TRIAL_STRATEGIES.includes(trial)) throw invalid('Choose how the Trial Reel reaches your followers: MANUAL (you share it) or SS_PERFORMANCE (Instagram does, if it does well)');
   const item = getItem(db, contentId);
   const approval = activeApproval(db, contentId);
+  if (expectedApprovalId !== undefined && approval?.id !== expectedApprovalId) throw conflict('The approval changed while publishing was open', 'Open Publish again and check the current version.');
   if (!approval || !item.approved_version_id) throw conflict('Only approved content can be published', 'Approve the current version first.');
   const when = at ? new Date(at) : new Date();
   if (Number.isNaN(when.getTime())) throw invalid('Invalid publish time');

@@ -65,7 +65,11 @@ const api = async (method, path, body) => {
   }
   if (path === '/api/calendar/generate') return { created: 4, start: '2026-11-05', end: '2026-12-04' };
   if (path.endsWith('/produce')) return { item: { id: 'v-new' } };
-  if (path.startsWith('/api/content/')) return { render: { duration_s: 38 }, urls: {} };
+  if (path.startsWith('/api/content/')) {
+    const id = path.split('/').at(-1);
+    return { item: { id, current_version_id: 'version-' + id }, render: { id: 'render-' + id, duration_s: 38 }, urls: {},
+      approvals: [{ id: 'approval-' + id, render_id: 'render-' + id, version_id: 'version-' + id, decision: 'approved' }], posts: [] };
+  }
   return [];
 };
 const page = document.createElement('div');

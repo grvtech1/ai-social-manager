@@ -9,7 +9,7 @@ import { query as ask, invalidate } from '../../core/query.js';
 import { slotText, zonedMs, approveCardState } from '../../../js/publish-spacing.js';
 import { acceptModel, PRIVACY_CHECK } from './qc-accept.model.js';
 import { qcView, approveGate, canApprove, gateFor, approvePayload } from './approve.model.js'; // the approve gate and its body
-import { destinationsFor } from './publishing.model.js';
+import { currentApproval, destinationsFor } from './publishing.model.js';
 export { qcView, approveGate, canApprove, approvePayload };
 
 const T = STRINGS.videos;
@@ -285,7 +285,7 @@ const WAIT = Object.freeze({ paused: 'waitPaused', worker: 'waitPaused', quota: 
 // box and the list say the same: an upload made with an older approval is not a failure to fix, and a new publish re-binds it.
 function withApproval(d, video) {
   if (video.state !== 'approved' || d.reviewRequired) return video;
-  const found = d.approvals?.find((a) => a.decision === 'approved' && !a.revoked_at && a.version_id === d.item.current_version_id && a.render_id === d.render?.id);
+  const found = currentApproval(d);
   return found ? { ...video, approvalId: found.id } : video;
 }
 
@@ -335,13 +335,16 @@ export function buildDetailModel(d, video, ctx = {}) {
   const seconds = Math.round(d.render?.duration_s ?? 0);
   const review = status.stage === 'review';
   const publishStage = PUBLISH_STAGES.has(status.stage);
+  const destinations = destinationsFor(d, video, status.stage, { tz, enabledPlatforms: ctx.enabledPlatforms });
+  const remainingPlatforms = publishStage && !d.reviewRequired && currentApproval(d)
+    ? destinations.filter((p) => p.enabled && ['notSent', 'ready', 'cancelled'].includes(p.key)).map((p) => p.platform) : [];
   return Object.freeze({
     id: d.item.id, title: d.item.title ?? video.title, lang, stage: status.stage, overlay: status.overlay, status,
     eyebrow: seconds ? fmt(T.detail.eyebrow, { seconds }) : '', editHref: d.urls?.video ? `#/videos/${encodeURIComponent(d.item.id)}/edit` : null,
     player: playerModel(d, q), coverUrl: video?.coverUrl ?? null, gate: gateFor(d, ticked, tickedKey, screens), approved: APPROVED.has(d.item.state), versionNo: d.version?.version_no ?? null,
     accept: acceptModel(d, { tickedKey, screens, tz, chips: timeChips }),
     reviewCounts: review && q && d.qc.render_id === d.render?.id ? reviewCounts(q) : '',
-    destinations: destinationsFor(d, video, status.stage, { tz, enabledPlatforms: ctx.enabledPlatforms }),
+    destinations, remainingPlatforms,
     checks: q && Object.freeze({
       ...q, manual: q.manual.map((c) => Object.freeze({ ...c, checked: ticked.has(c.id) })), warns: q.warns.map((c) => Object.freeze({ ...c, chips: timeChips(c.detail) })),
     }),

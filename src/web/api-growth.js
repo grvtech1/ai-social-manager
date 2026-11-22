@@ -120,7 +120,7 @@ export function registerGrowth(router, ctx) {
     if (b.date && b.time) at = zonedTimeToUtc(b.date, b.time, s.publishing.timezone).toISOString();
     // An Instagram Trial Reel (non-followers first): MANUAL or SS_PERFORMANCE, checked by schedulePublishing.
     const options = b.instagramTrial ? { instagram: { trial: String(b.instagramTrial) } } : {};
-    ok(res, { postIds: schedulePublishing(db, s, id, { platforms: b.platforms ?? getItem(db, id).targetPlatforms, at, mode: 'publish', actor: 'owner', options }) }, 201);
+    ok(res, { postIds: schedulePublishing(db, s, id, { platforms: b.platforms ?? getItem(db, id).targetPlatforms, at, mode: 'publish', actor: 'owner', options, expectedApprovalId: b.expectedApprovalId }) }, 201);
   });
   router.post('/api/content/:id/manual-post', async (req, res, { id }) => {
     const settings = getSettings();

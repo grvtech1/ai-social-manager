@@ -10,7 +10,7 @@ import { statusBox } from '../../ui/status-box.js';
 import { error as errorBox, announceError } from '../../ui/state.js';
 import { createTabs } from '../../ui/pp-tabs.js';
 import { createPlayer } from '../../ui/pp-player.js';
-import { approveGate } from './videos.api.js';
+import { approveGate, manualKey } from './approve.model.js';
 import { actionsHtml } from './actions.view.js'; // the actions next to Edit video (Regenerate, Reject, More): actions.view.js
 import { acceptHtml, acceptedHtml } from './qc-accept.view.js';
 
@@ -85,7 +85,9 @@ const scriptPanelHtml = (m) => (m.script.lines.length
 const detailsPanelHtml = (m) => html`<dl class="kv">${m.details.map((r) => html`<div><dt>${r.k}</dt><dd>${r.v}</dd></div>`)}</dl>`;
 const publishingPanelHtml = (m) => html`<h3 class="vd-publish-title">${T.destinations.heading}</h3>${m.destinations?.length
   ? html`<dl class="vd-destinations">${m.destinations.map((p) => html`<div><dt>${p.label}</dt><dd><strong>${p.status}</strong><span>${[p.earlier ? T.destinations.earlier : '', p.when, p.previous].filter(Boolean).join(' · ')}</span></dd></div>`)}</dl>`
-  : html`<p class="vd-note">${T.destinations.none}</p>`}`;
+  : html`<p class="vd-note">${T.destinations.none}</p>`}${m.remainingPlatforms?.length && m.status.primary?.action !== 'publish'
+  ? html`<p class="vd-publish-action">${button({ label: T.actions.publishRemaining, action: 'publish-remaining' })}</p>` : ''}${m.destinations?.some((p) => p.key === 'reconcile')
+  ? html`<p class="vd-publish-action">${button({ label: T.destinations.recovery, href: '#/settings/accounts?tab=tools' })}</p>` : ''}`;
 
 // ---------- mounting ----------
 function mountPlayer(slotEl, p) {
@@ -289,6 +291,7 @@ export function mountDetail(root, m, deps) {
   function update(next, nextAnswer) {
     const wasReview = model.stage === 'review';
     const wasPublishing = model.defaultTab === 'publishing';
+    const checksChanged = manualKey(answer) !== manualKey(nextAnswer);
     model = next;
     answer = nextAnswer;
     const publishing = next.defaultTab === 'publishing';
@@ -309,7 +312,7 @@ export function mountDetail(root, m, deps) {
     mount(root.querySelector('[data-slot="tracker"]'), stageTracker({ stage: next.stage }));
     for (const id of Object.keys(PANELS)) {
       const panel = root.querySelector('.pp-tabs__panel[data-tab="' + id + '"]');
-      if (panel && String(PANELS[id](next)) !== drawn[id]) repaintKeepingFocus(id, panel);
+      if (panel && ((id === 'checks' && checksChanged) || String(PANELS[id](next)) !== drawn[id])) repaintKeepingFocus(id, panel);
     }
     if (wasReview && next.defaultTab === 'publishing') tabs.select('publishing');
     paintGate();

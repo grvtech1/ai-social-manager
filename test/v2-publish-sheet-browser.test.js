@@ -154,10 +154,10 @@ test('Facebook over 90 s: off, unticked, the reason is visible and linked, and a
   assert.deepEqual(h.sent[0].body.platforms, ['youtube', 'instagram']);
 });
 
-test('published and in-flight destinations stay out of a new publish request', async () => {
-  const h = open({ video: { durationS: 136, lockedPlatforms: { youtube: 'Published', facebook: 'Processing on the platform' } } });
+test('published and queued destinations stay out of a new request bound to the shown approval', async () => {
+  const h = open({ video: { durationS: 136, approvalId: 'shown-approval', lockedPlatforms: { youtube: 'Published', facebook: 'Queued' } } });
   await tick();
-  for (const [key, reason] of [['youtube', 'Published'], ['facebook', 'Processing on the platform']]) {
+  for (const [key, reason] of [['youtube', 'Published'], ['facebook', 'Queued']]) {
     const box = h.box(key);
     assert.equal(box.disabled, true);
     assert.equal(box.checked, false);
@@ -167,6 +167,7 @@ test('published and in-flight destinations stay out of a new publish request', a
   h.primary().click();
   await tick();
   assert.deepEqual(h.sent[0].body.platforms, ['instagram']);
+  assert.equal(h.sent[0].body.expectedApprovalId, 'shown-approval');
 });
 
 test('no platform ticked: nothing is sent, the reason is shown and said (assertive), and focus goes to the first platform box', async () => {
@@ -522,6 +523,16 @@ test('a video with no platform to offer says so instead of an empty form', async
   assert.match(page.doc.querySelector('.pp-publish__none').textContent, /No platform is switched on for this video/);
   assert.equal(page.doc.querySelector('[data-dialog-role="primary"]').getAttribute('aria-disabled'), 'true');
   none.dialog.close();
+});
+
+test('a V2 entry without a current approval cannot send a publish request', () => {
+  const { doc } = shellDocument();
+  const sheet = S.openPublish({ video: VIDEO, settings: SETTINGS, requireApproval: true }, { doc, send: () => assert.fail('must not send') });
+  assert.match(doc.querySelector('.pp-publish__none').textContent, /current approval could not be loaded/);
+  const primary = doc.querySelector('[data-dialog-role="primary"]');
+  assert.equal(primary.getAttribute('aria-disabled'), 'true');
+  primary.click();
+  sheet.dialog.close();
 });
 
 // ---------- B: the real sheet in Chrome (integration worktree only) ----------

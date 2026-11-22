@@ -23,6 +23,7 @@ const TEXT = Object.freeze({
   sendingStatus: 'Publishing… Keep this window open until it is done.',
   postsFailed: 'Could not check your other videos, so the one-a-day check is off.', notConnected: 'Not connected. Connect it in Settings, under Accounts.',
   none: 'No platform is switched on for this video. Turn one on in Settings, under Publishing rules.', failed: 'Could not start publishing.',
+  review: 'The current approval could not be loaded. Open the video and check its review status before publishing.',
   nudge: (title, published, when) => `Within ${SPACING_HOURS} h: "${title}" (${published ? 'posted' : 'scheduled'} ${when}). One video a day works best. Move this one later?`,
 });
 const DEFAULT_TARGETS = Object.freeze(['youtube', 'instagram']);
@@ -32,7 +33,7 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 /** The platform cards: the video's targets, plus the Facebook Page when Instagram is a target (same rule as the server), only the enabled ones. */
 export function platformChoices({ video, enabled = [], accounts = null }) {
   const targets = video.targetPlatforms?.length ? video.targetPlatforms : DEFAULT_TARGETS;
-  const offered = targets.includes('instagram') && !targets.includes('facebook') ? [...targets, 'facebook'] : targets;
+  const offered = video.onlyPlatforms ?? (targets.includes('instagram') && !targets.includes('facebook') ? [...targets, 'facebook'] : targets);
   const block = facebookBlock({ durationS: video.durationS, fbReady: video.fbReady, fbNeedsReview: video.fbNeedsReview });
   return offered.filter((key) => PLATFORM_LABEL[key] && enabled.includes(key)).map((key) => {
     const base = { key, label: PLATFORM_LABEL[key], checked: false, disabled: true, reason: '', fix: null };
@@ -142,12 +143,13 @@ const defaults = (deps) => {
 };
 
 /** `laptop` (optional): the page's own answer to "is this the laptop?"; without it the host decides (an unknown host is a test page: the laptop). */
-export function openPublish({ video, accounts = null, settings, posts = null, laptop }, deps = {}) {
+export function openPublish({ video, accounts = null, settings, posts = null, laptop, requireApproval = false }, deps = {}) {
   const d = defaults(deps);
   const { doc } = d;
   const onLaptop = laptop ?? (d.hostname === undefined || isLaptopHost(d.hostname));
   const tz = settings.publishing.timezone;
-  const choices = platformChoices({ video, enabled: settings.publishing.platforms ?? [], accounts });
+  const approvalMissing = requireApproval && !video.approvalId;
+  const choices = approvalMissing ? [] : platformChoices({ video, enabled: settings.publishing.platforms ?? [], accounts });
   const st = { posts: posts ?? [], slot: null, touched: false, sending: false, done: false, result: null, said: '', choices, media: { durationS: video.durationS, fbReady: video.fbReady, fbNeedsReview: video.fbNeedsReview } };
   const live = { off: null }; // what must be let go when the sheet closes: the keyboard listener (the cut's job listener is in `cut`)
   // Says a state through the sheet's one status, once per change (the same words twice in a row are not written again).
@@ -172,7 +174,7 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
   const release = () => { cut?.stop(); live.off?.(); live.off = null; };
   const dialog = createDialog({
     title: TEXT.title, sheet: true, closeLabel: '', doc, footer: [cancel, primary], onClose: () => { release(); if (!st.sending) settle(); },
-    content: (body) => body.append(...(form ? form.root : [h(doc, 'p', { class: 'pp-publish__none' }, TEXT.none)])),
+    content: (body) => body.append(...(form ? form.root : [h(doc, 'p', { class: 'pp-publish__none' }, approvalMissing ? TEXT.review : TEXT.none)])),
   });
   dialog.bodyEl.classList.add('pp-publish__body'); // the phone: room for the safe area and above the footer
   if (!form) {
@@ -320,7 +322,8 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
     setSending(true);
     let res = null;
     let failure = null;
-    try { res = await d.send(video.id, decision.body); } catch (err) { failure = err; }
+    const body = video.approvalId ? { ...decision.body, expectedApprovalId: video.approvalId } : decision.body;
+    try { res = await d.send(video.id, body); } catch (err) { failure = err; }
     setSending(false);
     if (failure) {
       if (dialog.isOpen()) showSendError(failure);

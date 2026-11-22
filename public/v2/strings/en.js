@@ -188,7 +188,7 @@ export const STRINGS = deepFreeze({
       waitPaused: 'Waiting: background work is paused.', waitQuota: 'Waiting: the daily limit must reset first.', waitNetwork: 'No internet right now. The script is written when it is back.', waitRetry: 'The app tries again by itself.',
     },
     actions: {
-      approve: 'Approve', publish: 'Publish or schedule…', record: 'Record', retry: 'Try again', retryRender: 'Make it again', makeFb: 'Make the 90 second Facebook version',
+      approve: 'Approve', publish: 'Publish or schedule…', publishRemaining: 'Publish remaining platforms…', record: 'Record', retry: 'Try again', retryRender: 'Make it again', makeFb: 'Make the 90 second Facebook version',
       checkAgain: 'Open the checks', addNumbers: 'Add numbers', openIdeas: 'Open Ideas', changeTime: 'Change time',
     },
     gate: {
@@ -207,7 +207,7 @@ export const STRINGS = deepFreeze({
     destinations: {
       heading: 'Platform status', none: 'No publishing destinations are selected.', review: 'Needs approval', ready: 'Ready to schedule',
       notSent: 'Not sent', cancelled: 'Cancelled', published: 'Published', pending: 'Queued', scheduled: 'Scheduled',
-      publishing: 'Sending', processing: 'Processing on the platform', reconcile: 'Check the platform',
+      publishing: 'Sending', processing: 'Processing on the platform', reconcile: 'Check the platform', recovery: 'Open publishing tools',
       action: 'Needs attention', private: 'Uploaded privately', unlisted: 'Uploaded unlisted',
       earlier: 'Earlier version', previousCancelled: 'Previous attempt cancelled',
     },

@@ -82,6 +82,7 @@
 [data-kind="v2"] .vd-tabs .pp-tabs__panel { padding-top: var(--pp-space-4); }
 [data-kind="v2"] .vdetail .status-note { margin: var(--pp-space-2) 0; font-weight: 700; }
 [data-kind="v2"] .vd-publish-title { margin: 0 0 var(--pp-space-3); font-size: 1rem; }
+[data-kind="v2"] .vd-publish-action { margin: var(--pp-space-3) 0 0; }
 [data-kind="v2"] .vd-destinations { margin: 0; border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); }
 [data-kind="v2"] .vd-destinations > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--pp-space-3); padding: var(--pp-space-3); }
 [data-kind="v2"] .vd-destinations > div + div { border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
@@ -229,6 +230,7 @@
     position: fixed; z-index: 15; inset-inline: var(--pp-page-pad); width: auto; min-height: var(--pp-target);
     bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom) + var(--pp-space-2));
   }
+  html:has(.vdetail[data-review-compact] #vd-primary[data-action]) { scroll-padding-bottom: calc(var(--pp-bottomnav-h) + var(--pp-target) + var(--pp-space-4) + env(safe-area-inset-bottom)); }
   /* the view switch asks for the touch target itself: its height must not depend on the look's control-size token (36 px when a look or a density does not raise it) */
   [data-kind="v2"] .vtools .seg label { min-height: var(--pp-target); }
   .pp-resched__pick { grid-template-columns: minmax(0, 1fr); }

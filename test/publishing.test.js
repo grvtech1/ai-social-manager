@@ -37,6 +37,21 @@ test('a connected platform outside the approved item targets cannot be scheduled
   db.close();
 });
 
+test('a publish sheet tied to an older approval cannot create posts or jobs', async () => {
+  const db = freshDb();
+  try {
+    const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+    const item = await approvedItem(db, settings);
+    saveAccount(db, 'youtube', { status: 'connected' });
+    const options = { platforms: ['youtube'], expectedApprovalId: 'replaced-approval' };
+    assert.throws(() => schedulePublishing(db, settings, item.id, options), /approval changed/);
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM posts WHERE content_id = ?', item.id).n, 0);
+    assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'publish.post'").n, 0);
+    const active = db.get("SELECT id FROM approvals WHERE content_id = ? AND decision = 'approved' AND revoked_at IS NULL", item.id);
+    assert.equal(schedulePublishing(db, settings, item.id, { ...options, expectedApprovalId: active.id }).length, 1);
+  } finally { db.close(); }
+});
+
 test('the manual export checklist and manifest include only the chosen upload destinations', async () => {
   const db = freshDb();
   const settings = settingsFor(db, { export: { carousel: true } });

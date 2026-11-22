@@ -93,6 +93,29 @@ test('POST approve with the tick from the paired phone: allowed, recorded as the
   assert.equal(JSON.parse(db.get("SELECT details_json FROM audit_log WHERE action = 'qc.accept'").details_json).device, 'phone');
 });
 
+test('POST approve binds manual checks to the render and QC report the browser showed', async (t) => {
+  const { db, item, ver, call } = await video(t, [MANUAL]);
+  const url = `/api/content/${item.id}`;
+  const shown = (await call('GET', url)).data;
+  const reviewed = { versionId: ver.id, renderId: shown.render.id, qcId: shown.qc.id, acknowledged: [MANUAL.id] };
+  db.run(`INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at)
+    SELECT 'qc_again', content_id, version_id, render_id, result, checks_json, created_at FROM qc_reports WHERE id = ?`, shown.qc.id);
+  const staleChecks = await call('POST', `${url}/approve`, reviewed);
+  assert.equal(staleChecks.status, 409);
+  assert.match(staleChecks.error.message, /Quality checks ran again/);
+
+  await fakeRenderAndQc(db, item.id, ver.id, { qcResult: 'warn', checks: [MANUAL] });
+  const staleRender = await call('POST', `${url}/approve`, { ...reviewed, qcId: 'qc_again' });
+  assert.equal(staleRender.status, 409);
+  assert.match(staleRender.error.message, /newer render/);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM approvals').n, 0);
+
+  const fresh = (await call('GET', url)).data;
+  const approved = await call('POST', `${url}/approve`, { ...reviewed, renderId: fresh.render.id, qcId: fresh.qc.id });
+  assert.equal(approved.status, 200, JSON.stringify(approved.error));
+  assert.equal(approved.data.render_id, fresh.render.id);
+});
+
 test('POST approve: malicious and broken bodies are refused and nothing is approved', async (t) => {
   const { db, item, ver, call } = await video(t, [TASTE, MANUAL]);
   const d = (await call('GET', `/api/content/${item.id}`)).data;

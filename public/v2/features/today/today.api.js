@@ -7,6 +7,7 @@ import { getAppData } from '../../core/store.js';
 import { lazyApi } from '../../core/jobs.js';
 import { stage as stageOf, nextAction, daySummary, appCountsDetail, newestFirst } from '../../shared/status-model.js';
 import { STRINGS } from '../../strings/en.js';
+import { publishContext } from '../videos/publishing.model.js';
 
 const T = STRINGS.today;
 export const TODAY_QUERIES = Object.freeze(['today:pulse', 'today:jobs', 'today:accounts', 'today:brief', 'today:mine']);
@@ -49,6 +50,7 @@ function detailOf(d) {
     urlsFb: Boolean(d?.urls?.fb),
     fbNeedsReview: Boolean(d?.urls?.fbNeedsReview),
     plannedAt: d?.item?.scheduled_at ?? null, // the time he planned for it: the publish sheet starts from it (as v1 does)
+    ...publishContext(d),
   };
 }
 
@@ -209,8 +211,9 @@ export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata', lapt
 
 /** What the publish sheet (shared/publish-sheet.js) takes for the lead video. `posts` null = the sheet loads the posts itself (for the one-a-day check); [] would switch that check off. */
 export function publishInput(video, { accounts = null, settings = null, detail = null, posts = null } = {}) {
+  const { approvalId, lockedPlatforms } = detail ?? {};
   return {
-    video: { id: video.id, title: video.title, targetPlatforms: [...video.targets], plannedAt: detail?.plannedAt ?? null, durationS: detail?.durationS ?? null, fbReady: Boolean(detail?.urlsFb), fbNeedsReview: Boolean(detail?.fbNeedsReview) },
+    video: { id: video.id, title: video.title, targetPlatforms: [...video.targets], ...(approvalId ? { approvalId } : {}), ...(lockedPlatforms ? { lockedPlatforms } : {}), plannedAt: detail?.plannedAt ?? null, durationS: detail?.durationS ?? null, fbReady: Boolean(detail?.urlsFb), fbNeedsReview: Boolean(detail?.fbNeedsReview) },
     accounts, settings, posts,
   };
 }
