@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after } from 'node:test';
 import { ensureDataDirs, paths } from '../src/config.js';
 import { openDatabase } from '../src/db/database.js';
-import { defaultSettings, updateSettings, getSettings } from '../src/core/settings.js';
+import { defaultSettings, updateSettings, getSettings, updateOps } from '../src/core/settings.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
 import { resetAllCircuits } from '../src/ai/circuit-breaker.js';
 
@@ -34,6 +34,13 @@ export function freshDb(name = 'app') {
 export function settingsFor(db, patch = {}) {
   if (Object.keys(patch).length) updateSettings(db, patch, 'test');
   return getSettings(db);
+}
+
+/** Keep timed jobs out of fixtures that boot a real worker to exercise explicitly queued work. */
+export function pauseFixtureScheduler(dataDir) {
+  const db = openDatabase(path.join(dataDir, 'app.db'));
+  try { updateOps(db, { paused: { scheduler: true } }, 'test'); }
+  finally { db.close(); }
 }
 
 export { defaultSettings };
