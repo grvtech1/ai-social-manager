@@ -39,6 +39,7 @@ const smallestText = (roots) => `(() => {
 })()`;
 
 const overflow = '({ scroll: document.documentElement.scrollWidth, width: window.innerWidth })';
+const settleDialog = (page) => page.evalJs('Promise.allSettled(document.querySelector("dialog.pp-dialog[open]").getAnimations().map((animation) => animation.finished))');
 
 test('phone shell: top bar and bottom bar have 0 targets under 44 px and no text under 12 px', { skip: shellSkip, timeout: 120_000 }, async () => {
   const page = await boot();
@@ -66,6 +67,7 @@ test('phone shell: the More sheet, the command bar and the keys sheet meet the s
 
   await page.evalJs('document.querySelector("#bottom-nav [data-shell=more]").click()');
   await page.wait('Boolean(document.querySelector("[data-more-sheet]"))');
+  await settleDialog(page);
   assert.deepEqual(JSON.parse(await page.evalJs(smallTargets('dialog.pp-dialog'))), [], 'More sheet targets (links, theme, keyboard help, close)');
   assert.ok(JSON.parse(await page.evalJs(smallestText('dialog.pp-dialog'))).min >= MIN_TEXT_PX, 'More sheet text');
   await page.press('Escape');
@@ -73,6 +75,7 @@ test('phone shell: the More sheet, the command bar and the keys sheet meet the s
 
   await page.evalJs('document.querySelector(".topbar [data-action=cmd]").click()');
   await page.wait('Boolean(document.querySelector("dialog.pp-cmd[open]"))');
+  await settleDialog(page);
   assert.deepEqual(JSON.parse(await page.evalJs(smallTargets('dialog.pp-cmd'))), [], 'command bar targets');
   assert.ok(JSON.parse(await page.evalJs(smallestText('dialog.pp-cmd'))).min >= MIN_TEXT_PX, 'command bar text');
   const o1 = JSON.parse(await page.evalJs(`JSON.stringify(${overflow})`));
@@ -84,6 +87,7 @@ test('phone shell: the More sheet, the command bar and the keys sheet meet the s
   await page.wait('Boolean(document.querySelector("[data-more-sheet]"))');
   await page.evalJs('document.querySelector("[data-more-sheet] [data-action=keys]").click()');
   await page.wait('Boolean(document.querySelector("dialog.pp-keys[open]"))');
+  await settleDialog(page);
   assert.deepEqual(JSON.parse(await page.evalJs(smallTargets('dialog.pp-keys'))), [], 'keys sheet targets');
   assert.ok(JSON.parse(await page.evalJs(smallestText('dialog.pp-keys'))).min >= MIN_TEXT_PX, 'keys sheet text');
   const o2 = JSON.parse(await page.evalJs(`JSON.stringify(${overflow})`));
