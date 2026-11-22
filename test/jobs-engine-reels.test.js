@@ -277,6 +277,25 @@ test('preview: the mix is attached from frame zero and a short mix keeps the ful
   assert.equal(result.sha256, crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
 });
 
+test('preview: a sound step that fails keeps the rendered picture as a picture-only preview (marked failed), never a lost preview', async (t) => {
+  const w = world(t);
+  const result = await w.job({}, { _muxPreview: async () => { throw new Error('ffmpeg: Invalid data found when processing input'); } });
+  const logs = w.logs.map(({ m, l }) => ({ m, lvl: l }));
+  const file = path.join(w.scratch, w.reelId, result.previewFile);
+  assert.equal(result.previewAudio, 'failed');
+  assert.ok(fs.existsSync(file), 'the picture is in the preview place');
+  assert.equal(result.bytes, fs.statSync(file).size);
+  assert.equal(result.sha256, crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), 'the route can still verify the file');
+  assert.ok(logs.some((l) => l.lvl === 'warn' && /picture-only preview/.test(l.m) && /Invalid data/.test(l.m)), 'the log says why');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((f) => f.startsWith('.preview-')), [], 'no temporary file is left');
+});
+
+test('preview: a cancel during the sound step still stops the job (no picture-only fallback)', async (t) => {
+  const w = world(t);
+  const ac = new AbortController();
+  await assert.rejects(w.job({}, { signal: ac.signal, _muxPreview: async () => { ac.abort(); throw new Error('aborted'); } }));
+});
+
 test('preview: an old preview file is removed before the render, so a failed render never shows the old one', async (t) => {
   const w = world(t);
   const previewFile = path.join(w.scratch, w.reelId, 'make', 'preview.mp4');

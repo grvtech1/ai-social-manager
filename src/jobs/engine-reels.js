@@ -226,9 +226,22 @@ async function renderPreview(job, snap, ctx) {
     ctx.signal?.throwIfAborted();
     fs.renameSync(temp, out);
     return previewResult(job, result, final, sound.mode);
+  } catch (err) {
+    // A cancel stops the job. Any other sound failure keeps the picture the engine already rendered (minutes of work) as a
+    // picture-only preview and says why, instead of failing the whole preview over its WAV.
+    if (ctx.signal?.aborted) throw err;
+    ctx.log(`${err?.message || 'The sound could not be added.'} Showing the picture-only preview.`, null, 'warn');
+    keepPicture(picture, out);
+    // measured from the file now in place (as the sound path does), not the runner's reported numbers
+    return previewResult(job, result, { bytes: fs.statSync(out).size, sha256: await sha256File(out) }, 'failed');
   } finally {
     quietly(ctx.log, 'Could not remove the temporary preview', () => fs.rmSync(temp, { force: true }));
   }
+}
+
+// Move the rendered picture into the preview's place (same drive: a rename; else a copy).
+function keepPicture(picture, out) {
+  try { fs.renameSync(picture, out); } catch { fs.copyFileSync(picture, out); }
 }
 
 // The preview route checks these bytes and the SHA-256 against the file in the reel cache.

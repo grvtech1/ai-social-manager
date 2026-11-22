@@ -205,7 +205,7 @@ function resultView(db, row, mode, r) {
   const out = { windows: windowsOf(r.windows), minutes: numberOr(r.minutes, 100_000), gpu: typeof r.gpu === 'string' ? cleanText(r.gpu, 40) : null };
   if (mode === 'preview') return previewResultOk(r) ? {
     ...out, previewUrl: `${API_BASE}/preview/${row.id}`,
-    ...(['mix', 'voice', 'none'].includes(r.previewAudio) && { previewAudio: r.previewAudio }),
+    ...(['mix', 'voice', 'none', 'failed'].includes(r.previewAudio) && { previewAudio: r.previewAudio }),
   } : out;
   const contentId = idOr(r.contentId, /^[A-Za-z0-9_-]{3,80}$/);
   const renderId = idOr(r.renderId, /^[A-Za-z0-9_-]{3,80}$/);

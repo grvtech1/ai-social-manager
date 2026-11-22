@@ -14,6 +14,7 @@ const PREVIEW_AUDIO = Object.freeze({
   mix: 'Preview with the reel’s sound mix.',
   voice: 'Preview with narration. Add a WAV mix to hear music and effects.',
   none: 'Picture-only preview. Add a narration or mix WAV to hear sound.',
+  failed: 'Picture-only preview: the sound could not be added. Check the WAV in the reel spec (the job log says why).',
 });
 const PREVIEW_URL = /^\/api\/engine-reels\/preview\/job_[0-9a-z]{6,40}$/;
 const VIDEO_URL = /^\/files\/media\/[\w.%-]+(\/[\w.%-]+)+\.mp4$/;

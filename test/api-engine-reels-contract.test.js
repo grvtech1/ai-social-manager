@@ -47,6 +47,17 @@ function runJob(w, row, extra = {}) {
 
 const finish = (w, id, result) => w.db.run("UPDATE jobs SET status = 'succeeded', result_json = ?, finished_at = ? WHERE id = ?", JSON.stringify(result), new Date().toISOString(), id);
 
+test('contract: previewAudio passes only known values (a failed sound step shows; anything else is dropped)', async (t) => {
+  const w = world(t);
+  const made = (await w.call('POST', `${API}/preview`, w.body)).json.data.job;
+  const { result } = await runJob(w, w.jobs()[0]);
+  for (const [value, want] of [['failed', 'failed'], ['<img src=x>', undefined]]) {
+    finish(w, made.id, { ...result, previewAudio: value });
+    const view = (await w.call('GET', `${API}/jobs/${made.id}`)).json.data.job;
+    assert.equal(view.result.previewAudio, want, String(value));
+  }
+});
+
 test('contract: a preview job made by the route runs in the real job, and the route then shows and streams what the job made', async (t) => {
   const w = world(t);
   const made = (await w.call('POST', `${API}/preview`, w.body)).json.data.job;
