@@ -9,6 +9,7 @@ import { query as ask, invalidate } from '../../core/query.js';
 import { slotText, zonedMs, approveCardState } from '../../../js/publish-spacing.js';
 import { acceptModel, PRIVACY_CHECK } from './qc-accept.model.js';
 import { qcView, approveGate, canApprove, gateFor, approvePayload } from './approve.model.js'; // the approve gate and its body
+import { destinationsFor } from './publishing.model.js';
 export { qcView, approveGate, canApprove, approvePayload };
 
 const T = STRINGS.videos;
@@ -19,7 +20,7 @@ const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (who
 const plural = (n, forms, vars = {}) => fmt(forms[n === 1 ? 'one' : 'other'], { n, ...vars });
 const ms = (iso) => { const t = Date.parse(iso ?? ''); return Number.isFinite(t) ? t : 0; };
 
-export const TABS = Object.freeze(['checks', 'script', 'takes', 'details']);
+export const TABS = Object.freeze(['checks', 'publishing', 'script', 'takes', 'details']);
 export const GROUP_KEYS = Object.freeze(['needs', 'working', 'scheduled', 'live', 'ideas']);
 export const LIVE_CAP = Object.freeze({ wide: 6, phone: 3 });
 export const RECORD_CAP_PHONE = 2;
@@ -241,7 +242,7 @@ function reviewStatus(d, gate, am) {
   if (fresh && am?.hard.length) return { line: fmt(T.status.hard, { label: am.hard[0].label }), sub: am.hard[0].fix ?? am.hard[0].why, primary: { label: T.actions.checkAgain, action: 'open-checks' } };
   // The screens wait for his own look: the same sentence, and what to do on this page (the boxes are in Checks).
   if (fresh && am?.screenRow) return { line: fmt(T.status.hard, { label: am.screenRow.label }), sub: T.status.privacySub, primary: { label: T.actions.checkAgain, action: 'open-checks' } };
-  const sub = fmt(T.status.reviewSub, { passed: plural(q?.passed.length ?? 0, T.status.checksPassed), warns: plural(q?.warns.length ?? 0, T.status.warnsToAccept), manual: q?.manual.length ?? 0 });
+  const sub = fresh ? reviewCounts(q) : '';
   const taste = fresh ? am?.taste.length ?? 0 : 0;
   const line = !taste ? T.status.review : am.ticked ? plural(taste, T.status.accepted) : plural(taste, T.status.taste);
   return {
@@ -304,6 +305,8 @@ export const mediaKey = (d) => [d.item?.id, d.version?.id, d.render?.id, d.urls?
 const APPROVED = new Set(['approved', 'scheduled', 'uploading', 'published', 'failed']);
 const money = (n) => `$${Number(n ?? 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
 const langOf = (d, video) => (d.item?.language === 'hinglish' || d.version?.package?.language === 'hinglish' || video?.lang === 'hi-Latn' ? 'hi-Latn' : '');
+const PUBLISH_STAGES = new Set(['ready', 'scheduled', 'publishing', 'live', 'learned']);
+const reviewCounts = (q) => fmt(T.status.reviewSub, { passed: plural(q.passed.length, T.status.checksPassed), warns: plural(q.warns.length, T.status.warnsToAccept), manual: q.manual.length });
 
 function playerModel(d, q) {
   if (!d.urls?.video) return null;
@@ -330,16 +333,20 @@ export function buildDetailModel(d, video, ctx = {}) {
   const status = statusModel(d, video, ctx);
   const lang = langOf(d, video);
   const seconds = Math.round(d.render?.duration_s ?? 0);
+  const review = status.stage === 'review';
+  const publishStage = PUBLISH_STAGES.has(status.stage);
   return Object.freeze({
     id: d.item.id, title: d.item.title ?? video.title, lang, stage: status.stage, overlay: status.overlay, status,
     eyebrow: seconds ? fmt(T.detail.eyebrow, { seconds }) : '', editHref: d.urls?.video ? `#/videos/${encodeURIComponent(d.item.id)}/edit` : null,
     player: playerModel(d, q), coverUrl: video?.coverUrl ?? null, gate: gateFor(d, ticked, tickedKey, screens), approved: APPROVED.has(d.item.state), versionNo: d.version?.version_no ?? null,
     accept: acceptModel(d, { tickedKey, screens, tz, chips: timeChips }),
+    reviewCounts: review && q && d.qc.render_id === d.render?.id ? reviewCounts(q) : '',
+    destinations: destinationsFor(d, video, status.stage, { tz, enabledPlatforms: ctx.enabledPlatforms }),
     checks: q && Object.freeze({
       ...q, manual: q.manual.map((c) => Object.freeze({ ...c, checked: ticked.has(c.id) })), warns: q.warns.map((c) => Object.freeze({ ...c, chips: timeChips(c.detail) })),
     }),
     script: Object.freeze({ lines: (d.version?.package?.scenes ?? []).map((s) => s.narration), lang, canRecord: status.stage === 'record' }),
-    details: detailRows(d, video), defaultTab: ['record', 'writing'].includes(status.stage) ? 'script' : 'checks', at: now,
+    details: detailRows(d, video), defaultTab: publishStage && !d.reviewRequired ? 'publishing' : ['record', 'writing'].includes(status.stage) ? 'script' : 'checks', at: now,
   });
 }
 

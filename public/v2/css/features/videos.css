@@ -47,6 +47,8 @@
 
 /* ===== One video: head, player | status box | tabs ===== */
 [data-kind="v2"] .vd-head { display: grid; gap: var(--pp-space-2); }
+[data-kind="v2"] .vd-tools { display: grid; gap: var(--pp-space-2); }
+[data-kind="v2"] .vdetail > [data-slot="error"]:empty { display: none; }
 [data-kind="v2"] .vd-eyebrow { margin: 0; color: var(--pp-text-muted); }
 [data-kind="v2"] .vd-title { margin: 0; font-size: 1.75rem; line-height: 2.25rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
 [data-kind="v2"] .vd-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); margin: 0; }
@@ -56,7 +58,7 @@
 [data-kind="v2"] .vd-menu__t { display: inline-flex; align-items: center; gap: var(--pp-space-1-5); }
 [data-kind="v2"] .vd-acts .pp-menu__list { inset-inline-start: 0; inset-inline-end: auto; min-inline-size: 18rem; }
 [data-kind="v2"] .vd-note { margin: 0; color: var(--pp-text-2); }
-[data-kind="v2"] .vd-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); grid-template-areas: "player status" "player numbers" "player tabs"; grid-template-rows: auto auto 1fr; gap: var(--pp-space-6) var(--pp-space-8); align-items: start; }
+[data-kind="v2"] .vd-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); grid-template-areas: "player status" "player tabs" "player numbers"; grid-template-rows: auto auto 1fr; gap: var(--pp-space-6) var(--pp-space-8); align-items: start; }
 [data-kind="v2"] .vd-grid > .vd-player { grid-area: player; display: grid; gap: var(--pp-space-3); min-width: 0; }
 [data-kind="v2"] .vd-grid > .vd-status { grid-area: status; min-width: 0; }
 [data-kind="v2"] .vd-status > .statusbox { grid-template-columns: minmax(0, 1fr); }
@@ -78,6 +80,14 @@
 [data-kind="v2"] .stage .poster { width: 100%; }
 [data-kind="v2"] .stage .pp-player__video { aspect-ratio: 9 / 16; }
 [data-kind="v2"] .vd-tabs .pp-tabs__panel { padding-top: var(--pp-space-4); }
+[data-kind="v2"] .vdetail .status-note { margin: var(--pp-space-2) 0; font-weight: 700; }
+[data-kind="v2"] .vd-publish-title { margin: 0 0 var(--pp-space-3); font-size: 1rem; }
+[data-kind="v2"] .vd-destinations { margin: 0; border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); }
+[data-kind="v2"] .vd-destinations > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: var(--pp-space-3); padding: var(--pp-space-3); }
+[data-kind="v2"] .vd-destinations > div + div { border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
+[data-kind="v2"] .vd-destinations dd { display: grid; gap: var(--pp-space-1); margin: 0; }
+[data-kind="v2"] .vd-destinations dd > span { color: var(--pp-text-muted); font-size: .875rem; }
+[data-kind="v2"] .vd-destinations dd > span:empty { display: none; }
 /* the main button repeated at the bottom of a phone screen while the real one is scrolled away (shown in the narrow block below) */
 [data-kind="v2"] .vd-bar { display: none; }
 [data-kind="v2"] .vd-bar__why { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
@@ -108,6 +118,8 @@
 [data-kind="v2"] .checklist { display: grid; border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
 [data-kind="v2"] .checklist label { display: flex; align-items: center; gap: var(--pp-space-3); min-height: 3rem; padding: var(--pp-space-1-5) var(--pp-space-4); border-top: var(--pp-stroke-quiet) solid var(--pp-border); cursor: pointer; }
 [data-kind="v2"] .checklist label:first-child { border-top: 0; }
+[data-kind="v2"] .checklist label:focus-within { background: var(--pp-surface-selected); }
+[data-kind="v2"] .checklist label > span { min-width: 0; overflow-wrap: anywhere; }
 [data-kind="v2"] .checklist label:has(input:checked) span { color: var(--pp-text-muted); text-decoration: line-through; text-decoration-color: var(--pp-border-strong); }
 [data-kind="v2"] .checklist input { flex: none; margin: 0; }
 /* QC single tick: his "I watched this version" box is a decision, not a chore done: ticked, it is not struck through. */
@@ -163,7 +175,7 @@
   /* a video with no video yet: a 54 x 96 px cover beside its note, not a 250 x 425 px poster (the tabs were 1,170 px down) */
   [data-kind="v2"] .vd-draft { display: flex; align-items: center; gap: var(--pp-space-3); }
   [data-kind="v2"] .vd-draft .stage { flex: none; width: 3.375rem; margin: 0; }
-  [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "player" "numbers" "tabs"; grid-template-rows: auto; }
+  [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "player" "tabs" "numbers"; grid-template-rows: auto; }
   [data-kind="v2"] .stage { width: min(15rem, 100%); margin: 0 auto; }
   /* the More list opens under the whole row (never off the side of a phone) and every action is a 44 px target */
   [data-kind="v2"] .vd-acts { position: relative; }
@@ -201,8 +213,23 @@
 .pp-resched__btn.pp-dialog__btn[aria-busy="true"] { cursor: progress; }
 
 @media (max-width: 47.99rem) {
+  [data-kind="v2"] .page-head:has(+ .vwrap .vdetail[data-review-compact]) { display: none; }
+  [data-kind="v2"] .vdetail[data-review-compact] { gap: var(--pp-space-3); }
+  [data-kind="v2"] .vdetail[data-review-compact] .vd-title { font-size: 1.375rem; line-height: 1.625rem; }
+  [data-kind="v2"] .vdetail[data-review-compact] [data-slot="tracker"] { display: none; }
+  [data-kind="v2"] .vdetail[data-review-compact] .vd-status .statusbox { padding: var(--pp-space-3); gap: var(--pp-space-2); }
+  [data-kind="v2"] .vdetail[data-review-compact] .vd-grid { gap: var(--pp-space-3); }
+  [data-kind="v2"] .vdetail[data-review-compact] .pp-player { position: relative; }
+  [data-kind="v2"] .vdetail[data-review-compact] .pp-player__play { position: absolute; inset-block-start: var(--pp-space-3); inset-inline-end: var(--pp-space-3); }
+  [data-kind="v2"] .vdetail[data-review-compact] .checklist label { align-items: start; }
+  [data-kind="v2"] .vdetail[data-review-compact] .checklist input { margin-block-start: var(--pp-space-1); }
+  [data-kind="v2"] .vdetail[data-review-compact]:has(#vd-primary[data-action]) { padding-bottom: calc(var(--pp-target) + var(--pp-space-4)); }
+  [data-kind="v2"] .vdetail[data-review-compact] #vd-primary[data-action] {
+    position: fixed; z-index: 15; inset-inline: var(--pp-page-pad); width: auto; min-height: var(--pp-target);
+    bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom) + var(--pp-space-2));
+  }
   /* the view switch asks for the touch target itself: its height must not depend on the look's control-size token (36 px when a look or a density does not raise it) */
   [data-kind="v2"] .vtools .seg label { min-height: var(--pp-target); }
   .pp-resched__pick { grid-template-columns: minmax(0, 1fr); }
-  :root:has(.vd-bar:not([hidden])) .pp-toasts { inset-block-end: calc(var(--pp-bottomnav-h) + var(--pp-space-16) + var(--pp-space-8)); }
+  :root:has(.vd-bar:not([hidden]), .vdetail[data-review-compact] #vd-primary[data-action]) .pp-toasts { inset-block-end: calc(var(--pp-bottomnav-h) + var(--pp-space-16) + var(--pp-space-8)); }
 }
