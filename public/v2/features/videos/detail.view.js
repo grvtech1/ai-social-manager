@@ -24,7 +24,8 @@ function editLink(m) {
 const reviewPrimary = (m, gate = m.gate) => {
   const p = m.status.primary;
   if (m.stage !== 'review' || p?.action !== 'approve' || p.locked || gate.enabled) return p;
-  return { action: 'open-checks', label: gate.left ? plural(gate.left, T.gate.goTo) : T.actions.checkAgain };
+  // the reason ("Tick 6 checks to approve") is read with the button, not only seen next to it (code review, 22 Nov)
+  return { action: 'open-checks', label: gate.left ? plural(gate.left, T.gate.goTo) : T.actions.checkAgain, describedBy: 'vd-primary-why' };
 };
 
 /** The status box: one tag, one sentence, one button. */
@@ -170,7 +171,11 @@ export function mountDetail(root, m, deps) {
     const firstAccept = panel.querySelector('[data-accept]:not(:checked)');
     const target = model.status.primary?.action === 'approve'
       ? firstManual ?? firstAccept ?? panel : firstPrivacy ?? firstFix ?? firstManual ?? panel;
-    if (!target.matches('input, button, [tabindex]')) target.setAttribute('tabindex', '-1');
+    if (!target.matches('input, button, [tabindex]')) {
+      // focusable only while it holds focus: a lasting tabindex left the panel in the focus graph after a redraw (code review, 22 Nov)
+      target.setAttribute('tabindex', '-1');
+      target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+    }
     target.focus({ preventScroll: true });
     target.scrollIntoView?.({ block: 'center', inline: 'nearest' });
   }
@@ -191,6 +196,7 @@ export function mountDetail(root, m, deps) {
     const next = reviewPrimary(model, gate);
     btn.textContent = next.label;
     btn.setAttribute('data-action', next.action);
+    if (next.describedBy) btn.setAttribute('aria-describedby', next.describedBy); else btn.removeAttribute('aria-describedby');
     const why = root.querySelector('#vd-primary-why');
     if (why) { why.textContent = gate.reason; why.hidden = gate.enabled; }
     if (gate.enabled && !gateOpen) announce('polite', T.gate.ready);
@@ -200,9 +206,9 @@ export function mountDetail(root, m, deps) {
 
   const onChange = (ev) => {
     const accept = ev.target.closest?.('[data-accept]');
-    if (accept) { deps.onAccept(accept.checked); return; } // the page draws the new model (status line, gate) through update()
+    if (accept) { deps.onAccept?.(accept.checked); return; } // the page draws the new model (status line, gate) through update()
     const screen = ev.target.closest?.('[data-privacy]');
-    if (screen) { deps.onScreen(screen.dataset.privacy, screen.checked); return; } // his own look at one flagged screen, the same way
+    if (screen) { deps.onScreen?.(screen.dataset.privacy, screen.checked); return; } // his own look at one flagged screen, the same way
     const box = ev.target.closest?.('[data-manual]');
     if (!box) return;
     deps.onTick(box.dataset.manual, box.checked);

@@ -72,7 +72,7 @@ export function button(props = {}) {
   const text = busy && p.busyLabel ? p.busyLabel : p.label;
   const whyId = reason ? `${p.id ? safeId(p.id) : `why-${slug(p.action ?? p.label)}`}${p.id ? '-why' : ''}` : '';
   const asLink = p.href != null && !reason;
-  const common = html`${attr('id', p.id ? safeId(p.id) : null)}${attr('data-action', p.action)}${attr('aria-label', p.ariaLabel)}${attr('aria-keyshortcuts', p.keyshortcuts)}${attr('aria-pressed', p.pressed === undefined ? null : String(Boolean(p.pressed)))}${attr('aria-busy', busy ? 'true' : null)}${attr('aria-disabled', reason || busy ? 'true' : null)}${attr('aria-describedby', whyId || null)}`;
+  const common = html`${attr('id', p.id ? safeId(p.id) : null)}${attr('data-action', p.action)}${attr('aria-label', p.ariaLabel)}${attr('aria-keyshortcuts', p.keyshortcuts)}${attr('aria-pressed', p.pressed === undefined ? null : String(Boolean(p.pressed)))}${attr('aria-busy', busy ? 'true' : null)}${attr('aria-disabled', reason || busy ? 'true' : null)}${attr('aria-describedby', whyId || (p.describedBy ? safeId(p.describedBy) : null))}`;
   const inner = html`${icon(p.icon)}${variant === 'icon' ? '' : text}`;
   const el = asLink ? html`<a class="${cls}" href="${p.href}"${common}>${inner}</a>` : html`<button class="${cls}" type="button"${common}>${inner}</button>`;
   return reason ? html`${el}<span class="btn-why" id="${whyId}">${reason}</span>` : el;

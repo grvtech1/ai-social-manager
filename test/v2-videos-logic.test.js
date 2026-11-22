@@ -502,7 +502,7 @@ test('detail view: one primary button, a visible gate reason, the Edit video lin
   assert.ok(!text.includes('<b>memory'), 'the title is escaped');
   assert.ok(text.includes('Claude &lt;b&gt;memory&lt;/b&gt;'));
   assert.equal((text.match(/class="btn btn-neo/g) ?? []).length, 1, 'one primary button');
-  assert.match(text, /data-action="open-checks">Go to 6 checks/);
+  assert.match(text, /data-action="open-checks"[^>]*aria-describedby="vd-primary-why">Go to 6 checks/, 'the reason is read with the button');
   assert.doesNotMatch(text, /data-action="approve"/);
   assert.match(text, /Tick 6 checks to approve/);
   assert.match(text, /href="#\/videos\/c9\/edit"/);
@@ -1211,8 +1211,10 @@ test('review uses one main button and skips the duplicate action bar', () => {
   root.querySelector('[data-manual]').checked = true;
   root.querySelector('[data-manual]').dispatchEvent(new FakeEvent('change'));
   assert.equal(primary.textContent, 'Go to 5 checks');
+  assert.equal(primary.getAttribute('aria-describedby'), 'vd-primary-why', 'the reason is still read after a tick');
   for (const box of [...root.querySelectorAll('[data-manual]')]) { box.checked = true; box.dispatchEvent(new FakeEvent('change')); }
   assert.equal(primary.getAttribute('data-action'), 'approve');
+  assert.equal(primary.getAttribute('aria-describedby'), null, 'Approve has no hidden reason to read');
   assert.equal(bar.hidden, true);
   assert.equal(bar.children.length, 0);
   ctl.destroy();
