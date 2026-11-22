@@ -51,9 +51,10 @@ test('the writer prompt names every template and the measured hook rules, with n
   assert.match(hint, /advice or a warning/i);
   assert.match(hint, /version number/i);
   assert.match(hint, /at most 2 numbers/i);
-  assert.match(hint, /8 and 12 seconds/i);
+  assert.match(hint, /8–12 seconds.*advance the demo/i);
+  assert.match(hint, /five seconds.*show the result/i);
   assert.match(hint, /3–5 words/);
-  assert.match(hint, /different template/i);
+  assert.match(hint, /three different approaches/i);
   assert.doesNotMatch(hint, /please don'?t|mat karna/i, 'no advice-first example left');
 });
 

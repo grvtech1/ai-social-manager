@@ -402,7 +402,7 @@ export function registerContent(router, ctx) {
     if (!ver) return ok(res, { verdicts: [] });
     const pkg = JSON.parse(ver.package_json);
     const settings = getSettings();
-    ok(res, { verdicts: scriptHookVerdicts(pkg, settings) });
+    ok(res, { verdicts: scriptHookVerdicts(pkg, settings, measuredPace(db)?.wordsPerSecond) });
   });
 
   // Shot sheet: printable recording guide from the current package (hook → scenes → CTA).

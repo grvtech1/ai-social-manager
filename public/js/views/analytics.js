@@ -58,7 +58,7 @@ export async function render(el, rest = [], params = {}) {
 
       mount(body, html`
         <div class="card"><h2>Why did views drop?</h2>
-          <p class="small muted">Each new Short or Reel is shown to about ${w.rules.testBatch} people first. If they stay past 3 seconds and watch enough, the platform shows it to more people. Below is the breakdown for each video, using only the numbers the platform provided.</p>
+          <p class="small muted">Compare posts on the same platform at similar ages. Use the opening signals and watch time alongside views and reach to decide what to test next.</p>
           <div class="table-wrap"><table><thead><tr><th>Video</th><th>Who speaks</th><th class="num">IG: 3-sec skip</th><th class="num">IG: avg watched</th><th class="num">YT: stayed</th><th class="num">Views YT / IG / FB</th><th>Signal</th></tr></thead><tbody>
             ${w.videos.map((v) => html`<tr>
               <td>${v.title}<div class="small muted">${v.publishedAt ? fmtDate(v.publishedAt, false) : ''}${v.durationS ? ` · ${Math.round(v.durationS)} s` : ''}</div>${fmtTraffic(v.platforms.youtube) ? html`<div class="small muted">YT traffic: ${fmtTraffic(v.platforms.youtube)}</div>` : ''}</td>

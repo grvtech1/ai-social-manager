@@ -2,7 +2,7 @@
 // Called at the Script stage so he can fix the hook before recording.
 // The three checks are the same ones that run in QC after render; running
 // them earlier gives him a chance to fix issues at the cheapest point.
-import { hookCheck } from './hook.js';
+import { hookCheck, hookLengthCheck, hookOpenerStyleCheck, openingValueCheck } from './hook.js';
 import { firstFrameCheck } from './first-frame.js';
 import { titleKeywordCheck } from './title.js';
 
@@ -11,7 +11,10 @@ const VERDICTS = [
   {
     id: 'hook.formula',
     question: 'Pehli line: problem + payoff 5 s mein?',
-    run: (pkg, _settings) => hookCheck(pkg),
+    run: (pkg, settings, pace) => {
+      const checks = [openingValueCheck(pkg, { wordsPerSecond: pace ?? settings.production?.wordsPerSecond }), hookLengthCheck(pkg), hookOpenerStyleCheck(pkg), hookCheck(pkg)];
+      return checks.find((check) => check.status !== 'pass') ?? checks[0];
+    },
   },
   {
     id: 'hook.first_frame',
@@ -34,13 +37,14 @@ const VERDICTS = [
  * @param {object} settings App settings (read-only; needs `settings.production.motion`)
  * @returns {Array<{id: string, question: string, status: 'pass'|'warn', hint: string|null}>}
  */
-export function scriptHookVerdicts(pkg, settings) {
+export function scriptHookVerdicts(pkg, settings, wordsPerSecond) {
   return VERDICTS.map(({ id, question, run }) => {
-    const result = run(pkg, settings);
+    const result = run(pkg, settings, wordsPerSecond);
     return Object.freeze({
       id,
       question,
       status: result?.status === 'pass' ? 'pass' : 'warn',
+      detail: result?.detail ?? null,
       hint:   result?.fix ?? null,
     });
   });

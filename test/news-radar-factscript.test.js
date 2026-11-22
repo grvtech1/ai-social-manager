@@ -67,8 +67,8 @@ test('a claim that is not a confirmed fact-pack quote is refused (paraphrase, on
   assert.equal(checkScriptFacts(pkgOf(advice), pack).ok, true, 'advice needs no source');
 });
 
-test('his rules: the PHP2Shell script passes every one', () => {
-  assert.deepEqual(scriptRules(pkgOf(SCRIPT)), []);
+test('his rules: the old delayed-payoff script is flagged independently of fact checks', () => {
+  assert.deepEqual(scriptRules(pkgOf(SCRIPT)).map((f) => f.rule), ['payoff']);
 });
 
 test('his rules: line 1 must name the viewer\'s own situation and problem', () => {

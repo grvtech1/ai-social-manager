@@ -88,9 +88,10 @@ function applyDurationVariant(scenes, experiment) {
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : 'date not stated');
 
 export function packageFromNews(topic, evidence, settings, { experiment = null } = {}) {
-  const primary = [...evidence].sort((a, b) => (a.trust_tier === 'primary' ? -1 : 0) - (b.trust_tier === 'primary' ? -1 : 0))[0];
+  const orderedEvidence = [...evidence].sort((a, b) => (a.trust_tier === 'primary' ? -1 : 0) - (b.trust_tier === 'primary' ? -1 : 0));
+  const [primary] = orderedEvidence;
   const short = truncate(primary.title.replace(/\s*[|—–-]\s*[^|—–-]*$/, ''), 70);
-  const sources = evidence.slice(0, 6).map((e, i) => ({ id: `s${i + 1}`, url: e.url, publisher: e.publisher, title: truncate(e.title, 200), publishedAt: e.published_at, retrievedAt: e.retrieved_at, evidenceId: e.id, verifiedAt: null, linkTrusted: e.linkTrusted !== false }));
+  const sources = orderedEvidence.slice(0, 6).map((e, i) => ({ id: `s${i + 1}`, url: e.url, publisher: e.publisher, title: truncate(e.title, 200), publishedAt: e.published_at, retrievedAt: e.retrieved_at, evidenceId: e.id, verifiedAt: null, linkTrusted: e.linkTrusted !== false }));
   const mainClaim = primary.claims?.[0] ?? { text: primary.title, type: primary.is_vendor ? 'vendor_claim' : 'confirmed_fact' };
   const claims = [{ id: 'c1', text: truncate(mainClaim.text, 300), type: mainClaim.type === 'rumor' ? 'rumor' : mainClaim.type, sourceIds: ['s1'] }];
   const attribution = primary.is_vendor ? `${primary.publisher} says` : `According to ${primary.publisher}`;
@@ -105,7 +106,7 @@ export function packageFromNews(topic, evidence, settings, { experiment = null }
   ];
   const scenes = [
     { id: 'hook', role: 'hook', narration: hooks[0].text, visual: { type: 'title', kicker: ai ? 'AI News' : 'Tech News', headline: short }, claimIds: [] },
-    { id: 's1', role: 'context', narration: truncate(`${attribution}: ${mainClaim.text}`, 400), visual: { type: 'title', kicker: `${truncate(primary.publisher, 24)} · ${fmtDate(primary.published_at)}`, headline: short, sub: primary.is_vendor ? 'Company announcement' : 'News report' }, claimIds: ['c1'] },
+    { id: 's1', role: 'explanation', narration: truncate(`${attribution}: ${mainClaim.text}`, 400), visual: { type: 'title', kicker: `${truncate(primary.publisher, 24)} · ${fmtDate(primary.published_at)}`, headline: short, sub: primary.is_vendor ? 'Company announcement' : 'News report' }, claimIds: ['c1'] },
     {
       id: 's2', role: 'explanation',
       narration: unknowns.length ? `What isn't clear yet: ${unknowns.join(' ')}` : 'The announcement gives the key details; check the official post for anything specific to your region.',

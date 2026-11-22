@@ -27,18 +27,16 @@ test('a platform\'s numbers: Instagram watch time in ms read as seconds and as a
   assert.equal(platformStats('facebook', { plays: 3, fb_reels_avg_watch_time: 1615 }, 60).views, 3);
 });
 
-test('what the numbers say: the opening, the middle, held but not shown further, shown further, or too early', () => {
+test('what the numbers say: early viewing and watch time without a fixed distribution threshold', () => {
   const v = (platforms) => verdictOf({ platforms });
   assert.equal(v({ instagram: { skip: 78, share: 0.09, views: 129 } }).key, 'opening', 'LTX-2.5: 78% swiped');
   assert.match(v({ instagram: { skip: 78, share: 0.09, views: 129 } }).text, /78% swiped in the first 3 s/);
   assert.equal(v({ youtube: { stayed: 20, share: 0.11, views: 23 } }).key, 'opening', 'research paper: 20% stayed');
   assert.equal(v({ instagram: { skip: 55, share: 0.09, views: 129 } }).key, 'middle', 'Argon: they stayed, then left by second 8');
-  assert.equal(v({ instagram: { skip: 40, share: 0.5, views: 150 } }).key, 'held');
-  assert.equal(v({ instagram: { skip: 40, share: 0.5, views: 350 } }).key, 'good');
+  assert.deepEqual(v({ instagram: { skip: 40, share: 0.5, views: 150 } }), v({ instagram: { skip: 40, share: 0.5, views: 350 } }));
   assert.equal(v({ instagram: { skip: 54, share: 0.7, views: 37 } }).key, 'mixed', 'murder tip: best, not yet good');
   assert.equal(v({ youtube: { views: 135, share: null } }).key, 'early');
   assert.equal(v({ youtube: { views: null } }).key, 'none');
-  assert.equal(WHY.testBatch, 200);
 });
 
 // Item 22: the opening verdict must cite the platform whose number actually triggered.

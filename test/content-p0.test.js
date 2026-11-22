@@ -18,19 +18,10 @@ const makePkg = (first, second, line = 'AI hook') => ({
 
 // ── P0.4  Structure rule: show-first hook → demo next, not context ────────────
 
-test('structure rule names the show-first exception and is conditional', () => {
-  // Must reference "show-first" or "show-result" style
-  assert.match(CRAFT_STRUCTURE_RULE, /show.first|show.result/i,
-    'rule names the show-first case');
-  // Must say scene 2 goes to demo, not context
-  assert.match(CRAFT_STRUCTURE_RULE, /scene 2.*demo|demo.*not context|continue.*demo|straight.*demo/i,
-    'rule routes show-first to demo at scene 2');
-  // Must still have the original structure for other hooks
-  assert.match(CRAFT_STRUCTURE_RULE, /problem\/context|context.*explanation|hook.*context/i,
-    'original structure preserved for non-show-first hooks');
-  // Must be conditional, not an unconditional rewrite
-  assert.match(CRAFT_STRUCTURE_RULE, /exception|when the hook|only when/i,
-    'rule is conditional — applies only to show-first');
+test('structure rule delivers a useful detail before background', () => {
+  assert.match(CRAFT_STRUCTURE_RULE, /hook.*first useful result, action or sourced example/i);
+  assert.match(CRAFT_STRUCTURE_RULE, /scene 2 starts with proof/i);
+  assert.match(CRAFT_STRUCTURE_RULE, /background to scene 3 or later/i);
 });
 
 // ── P0.2  Hook length QC names "over 8 spoken words" clearly ─────────────────
@@ -83,7 +74,7 @@ test('HUMAN_STYLE_RULES instructs India availability or ₹ price from sources, 
 
 // ── P0.3  ADDRESS false-positive: show-result openers skip the ADDRESS warn ──
 
-test('hookCheck: show-result opener skips ADDRESS warn; loop miss still fires', () => {
+test('hookCheck: a result-first opener does not need a second promise or direct address', () => {
   // Best skip-rate opener from review-136 data (54.5 % skip, best among real-reach items).
   // No "aap"/"you" — validated show-result style; ADDRESS warn must be suppressed.
   const withLoop = hookCheck(makePkg(
@@ -96,16 +87,13 @@ test('hookCheck: show-result opener skips ADDRESS warn; loop miss still fires', 
   assert.doesNotMatch(String(withLoop.detail ?? ''), /does not talk to the viewer/,
     'no false ADDRESS warn on show-result opener');
 
-  // Same show-result opener WITHOUT an open loop — must still warn, but only about the loop.
+  // The completed result carries the opening by itself.
   const noLoop = hookCheck(makePkg(
     'Ye racing game, ye mandir, ye 3D chess — teeno kisi studio ne nahi banaye.',
     'Ye sab ek AI ne banaye hain.',
     'Ye AI kya banata hai',
   ));
-  assert.equal(noLoop.status, 'warn',
-    'missing loop warns even for a show-result opener');
-  assert.match(noLoop.detail, /open loop/,
-    'warn is about the missing open loop');
+  assert.equal(noLoop.status, 'pass');
   assert.doesNotMatch(noLoop.detail, /does not talk to the viewer/,
     'no false ADDRESS warn on show-result even without loop');
 

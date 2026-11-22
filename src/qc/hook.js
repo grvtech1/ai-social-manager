@@ -1,7 +1,7 @@
 // The first three seconds decide whether a Short/Reel is watched. What the strongest reels in
 // this niche share (and the weak ones miss): the opening talks to the viewer ("you / aap"),
-// says what they gain or lose, never opens on a company or a person's name, and opens a loop
-// that the end of the video pays off ("end mein 3 checks bataunga"). Advice, never a blocker.
+// names the stakes or shows something the viewer can immediately understand. Advice, never a blocker.
+import { chooseHook, opensWithChosenHook } from '../content/hook-choice.js';
 
 // Hinglish often leaves "tum" out and says it in the verb at the end of the clause: "intro dete
 // ho?", "kya karti ho?" (not a passive that goes on: "job create ho jata hai").
@@ -37,23 +37,18 @@ export function hookLengthCheck(pkg) {
 
 /**
  * Run the hook checks (length, formula, opener style) for hook at `index`, without mutating the input.
- * Returns [hookLengthCheck, hookCheck, hookOpenerStyleCheck] results for that hook option, so the
- * Hooks tab warns before he records.
+ * Check the actual opening and the continuation used by the hook picker.
  */
 export function hookChecksFor(pkg, index) {
-  // Clone the package with this hook selected — never mutate the caller's object.
-  const candidate = { ...pkg, recommendedHook: index };
-  // hookCheck reads scenes[0].narration for the formula check, but the hook's text itself is
-  // what the length check measures.  For the formula check we need the scenes to match the hook
-  // text, so we swap narration in a shallow clone of scene 0.
-  const withNarration = {
-    ...candidate,
+  const candidate = index === (pkg.recommendedHook ?? 0) ? pkg : opensWithChosenHook(pkg) ? chooseHook(pkg, index).pkg : {
+    ...pkg,
+    recommendedHook: index,
     scenes: [
-      { ...(pkg.scenes[0] ?? {}), narration: pkg.hooks[index]?.text ?? '' },
+      { ...(pkg.scenes[0] ?? {}), narration: pkg.hooks?.[index]?.text ?? '' },
       ...(pkg.scenes.slice(1) ?? []),
     ],
   };
-  return [hookLengthCheck(candidate), hookCheck(withNarration), hookOpenerStyleCheck(withNarration)];
+  return [hookLengthCheck(candidate), hookCheck(candidate), hookOpenerStyleCheck(candidate), openingValueCheck(candidate)];
 }
 
 // ---------------------------------------------------------------------------
@@ -65,6 +60,7 @@ export function hookChecksFor(pkg, index) {
 // skip — the best skip rate among real-reach items.  These openers do not need the ADDRESS
 // pattern ("aap/you") because showing a result IS talking to the viewer about what they gain.
 const SHOW_RESULT = /^(ye |yeh |in |ek |teen |teeno |is |dekho )/i; // hinglish-ok: Hinglish "show result" opener detection pattern
+const RESULT_VERB = /\b(?:banay[aei]|bana(?:ya|yi|ye)|ban g(?:aya|ayi|aye)|mil g(?:aya|ayi|aye)|nikl[aei]|nikal g(?:aya|ayi|aye)|bachay[aei]|pakad li(?:ya|yi|ye))\b/i; // hinglish-ok: completed-result cues
 
 // Advice or a warning first lost the most viewers (82 % skipped "Apna server aur wallet hack hone
 // se bachaao."): English imperatives at the start, Hinglish warning verbs anywhere in the first
@@ -92,6 +88,29 @@ const OPENER_FIX =
   'Try one of the four openers that kept viewers: (1) show the result in the first frame; ' +
   '(2) open with a story and a twist; (3) say the money or time benefit in ≤ 5 words; ' +
   '(4) "aap galat kar rahe ho".';
+
+const DEFER_VALUE = /\b(?:end (?:mein|me|tak)|last (?:mein|me|tak)|aakhir (?:mein|me|tak)|baad mein (?:dikhaunga|bataunga)|(?:at|by) the end|watch till the end|stay till the end|keep watching|stick around)\b|आखिर में|अंत में/i; // hinglish-ok: hard-coded spoken delay phrases
+const REAL_DEMO = new Set(['recording', 'page']);
+const earlyNarration = (pkg) => (pkg.scenes ?? []).map((s) => String(s.narration ?? '')).join(' ').trim();
+
+/** An advisory check for early evidence and obvious delays. Scene plans cannot verify the actual payoff. */
+export function openingValueCheck(pkg, { wordsPerSecond = WORDS_PER_SECOND } = {}) {
+  const [first, second] = pkg.scenes ?? [];
+  const pace = Number.isFinite(wordsPerSecond) && wordsPerSecond > 0 ? wordsPerSecond : WORDS_PER_SECOND;
+  const base = { id: 'hook.early_value', group: 'Hook', label: 'Early value in the script' };
+  const fix = 'Put a specific result, first useful step or sourced example in the opening. Show it on screen by about 5 seconds. Save the backstory for after it.';
+  const hasDemo = (scene) => scene?.role === 'demo' || REAL_DEMO.has(scene?.broll?.kind);
+  const firstLength = wordCount(first?.narration ?? '') / pace;
+  const demoAt = hasDemo(first) ? 0 : hasDemo(second) ? firstLength : null;
+  if (demoAt !== null && demoAt <= 5) {
+    return { ...base, status: 'pass', detail: `The script schedules a demo or source visual at about ${demoAt.toFixed(1)} s. Check that the first visible action pays off the hook.`, fix: null };
+  }
+  const opening = earlyNarration(pkg).split(/\s+/).slice(0, Math.ceil(7 * pace)).join(' ');
+  if (DEFER_VALUE.test(opening) || DEFER_VALUE.test(first?.narration ?? '')) return { ...base, status: 'warn', detail: 'The opening asks viewers to wait for the payoff. There is no demo or source visual scheduled in the first 5 seconds.', fix };
+  if (demoAt !== null) return { ...base, status: 'warn', detail: `The first planned demo or source visual starts at about ${demoAt.toFixed(1)} s. Check whether the viewer gets an earlier useful detail.`, fix };
+  if (second?.role === 'context') return { ...base, status: 'warn', detail: 'The next scene goes to background or context. Check that the opening already gives the viewer a useful result or example.', fix };
+  return { ...base, status: 'pass', detail: 'No obvious hold-until-the-end phrase or immediate context scene detected. Check that the opening shows or says one useful thing.', fix: null };
+}
 
 /**
  * hook.title_words: the on-screen hook line should be 3–5 words (readable in a glance).
@@ -124,7 +143,7 @@ export function hookOpenerStyleCheck(pkg) {
   const firstSentence = (narration.match(/^(?:[^.?!।]|(?<=\d)\.(?=\d))+[.?!।]?/) ?? [narration])[0].trim();
   const first4 = firstSentence.split(/\s+/).slice(0, 4).join(' ');
   const onScreen = String(hookLineOf(pkg) ?? '');
-  const opening = narration.split(/\s+/).filter(Boolean).slice(0, OPENING_WORDS).join(' ');
+  const opening = earlyNarration(pkg).split(/\s+/).slice(0, OPENING_WORDS).join(' ');
   const warns = [];
   if (ADVICE_START.test(firstSentence) || WARNING_VERB.test(firstSentence)) warns.push('advice or a warning first');
   if (VERSION.test(first4)) warns.push('a tool or version number in the first 4 words');
@@ -169,8 +188,8 @@ export function hookRehookCheck(pkg) {
   }
   return {
     id: 'hook.rehook', group: 'Hook', label: 'Re-hook at 6–14 s', status: 'warn',
-    detail: 'No open loop or question between 6 s and 14 s, where most of your viewers leave.',
-    fix: 'At about 8–12 s, add one line that opens the next part: a question ("Par ye free kaise?") or a promise ("Ab asli kaam ki cheez dikhata hoon.").', // hinglish-ok: Hinglish example rehook phrases in QC fix guidance
+    detail: 'No transition cue detected between 6 s and 14 s. A demo or a new piece of evidence can move the story forward without a spoken cue.',
+    fix: 'At about 8–12 seconds, advance the example, show a second result or ask a question the next shot answers.',
   };
 }
 
@@ -178,19 +197,20 @@ export function hookRehookCheck(pkg) {
 export function hookCheck(pkg) {
   const opening = pkg.scenes[0]?.narration ?? '';
   const early = pkg.scenes.slice(0, 2).map((s) => s.narration).join(' ');
+  const resultFirst = SHOW_RESULT.test(opening) && RESULT_VERB.test(opening.split(/(?<=[.?!।])\s+/)[0]);
   const line = hookLineOf(pkg) ?? '';
   const misses = [];
   // Show-result openers ("Ye racing game, ye mandir…") are validated by channel data as the best
   // opening style: they do not use "aap"/"you" but they show the viewer a result immediately.
-  // Suppress the ADDRESS warn for them — the loop miss (below) still fires when it is missing.
+  // The early-value check separately examines whether there is a clear detour or delay.
   if (!ADDRESS.test(`${opening} ${line}`) && !SHOW_RESULT.test(opening)) {
     misses.push('the opening does not talk to the viewer (use "you"/"aap" and what they gain or lose)');
   }
   // A name first reads like news, unless that first sentence is a question to the viewer about it.
   const newsy = (t) => NAME_FIRST.test(t.trim()) && !ADDRESS.test(t.trim().split(/(?<=[?.!।])\s/)[0]);
   if (newsy(opening) || newsy(line)) misses.push('it opens with a company or person\'s name, which reads like news; start with what it means for the viewer');
-  if (!LOOP.test(early)) misses.push('no open loop in the first two points (e.g. "end mein 3 checks bataunga"), so nothing keeps them watching');
+  if (!LOOP.test(early) && !resultFirst && !REAL_DEMO.has(pkg.scenes[0]?.broll?.kind) && pkg.scenes[1]?.role !== 'demo') misses.push('no open loop or obvious result-first cue in the first two points');
   return misses.length
-    ? { id: 'hook.formula', group: 'Hook', label: 'Hook: talks to the viewer, has stakes, opens a loop', status: 'warn', detail: misses.join('; '), fix: 'Edit the first point: ask the viewer a question with something at stake, promise the payoff for the end, and keep the white-box line short.' }
-    : { id: 'hook.formula', group: 'Hook', label: 'Hook: talks to the viewer, has stakes, opens a loop', status: 'pass', detail: `Opens on the viewer, with a loop the video pays off. On screen: "${line}".`, fix: null };
+    ? { id: 'hook.formula', group: 'Hook', label: 'Hook phrasing', status: 'warn', detail: misses.join('; '), fix: 'Start with a concrete result, surprising event or a question about a real viewer problem. Keep the on-screen line short.' }
+    : { id: 'hook.formula', group: 'Hook', label: 'Hook phrasing', status: 'pass', detail: `No opening phrasing warnings. On screen: "${line}".`, fix: null };
 }

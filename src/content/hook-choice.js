@@ -12,11 +12,17 @@ const hookSceneIndex = (scenes) => {
   return at >= 0 ? at : 0;
 };
 
+function hookRemainder(narration, text) {
+  if (!text || !narration.startsWith(text)) return null;
+  const rest = narration.slice(text.length);
+  return rest === '' || /^[\s.!?।]/.test(rest) || /[.!?।]$/.test(text) ? rest : null;
+}
+
 /** True while the hook scene still opens with the chosen hook (so another hook can take its place). */
 export function opensWithChosenHook(pkg) {
   const text = String(pkg.hooks?.[pkg.recommendedHook ?? 0]?.text ?? '');
   const scenes = pkg.scenes ?? [];
-  return Boolean(text) && String(scenes[hookSceneIndex(scenes)]?.narration ?? '').startsWith(text);
+  return hookRemainder(String(scenes[hookSceneIndex(scenes)]?.narration ?? ''), text) !== null;
 }
 
 /**
@@ -39,6 +45,9 @@ export function chooseHook(pkg, index) {
   const newText = String(hooks[index].text);
   const scenes = pkg.scenes ?? [];
   const at = hookSceneIndex(scenes);
+  const remainder = hookRemainder(String(scenes[at]?.narration ?? ''), oldText);
+  const body = remainder.replace(/^[\s.?!।]+/, '');
+  const narration = body ? `${/[.?!।]$/.test(newText) ? newText : `${newText}.`} ${body}` : newText;
   const ig = pkg.platforms?.instagram;
   const [first, ...rest] = String(ig?.caption ?? '').split('\n');
   const captionChanged = Boolean(ig?.caption) && first === captionLine(oldText);
@@ -47,7 +56,7 @@ export function chooseHook(pkg, index) {
       ...pkg,
       recommendedHook: index,
       hookRationale: hooks[index].rationale ?? pkg.hookRationale,
-      scenes: scenes.map((s, i) => (i === at ? { ...s, narration: newText + String(s.narration).slice(oldText.length) } : s)),
+      scenes: scenes.map((s, i) => (i === at ? { ...s, narration } : s)),
       ...(captionChanged ? { platforms: { ...pkg.platforms, instagram: { ...ig, caption: [captionLine(newText), ...rest].join('\n') } } } : {}),
     },
     captionChanged,

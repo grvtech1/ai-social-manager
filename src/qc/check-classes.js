@@ -121,6 +121,7 @@ export const CHECK_CLASSES = Object.freeze({
   'content.repeat_story': hard(WARN_ONLY),
   'hook.formula': hard(WARN_ONLY),
   'hook.length': hard(WARN_ONLY),
+  'hook.early_value': hard(WARN_ONLY),
   'hook.opener_style': hard(WARN_ONLY),
   'hook.rehook': hard(WARN_ONLY),
   'hook.title_words': hard(WARN_ONLY),

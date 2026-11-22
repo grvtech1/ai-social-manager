@@ -27,10 +27,9 @@ const LANGUAGE_LABEL = { en: 'clear, simple English', hi: 'simple Hindi in Devan
 // Exported for testing. The structure rule is conditional on hook style so it can be
 // verified without running the full AI pipeline.
 export const CRAFT_STRUCTURE_RULE =
-  'Structure: hook → problem/context → demonstration or explanation → takeaway → CTA.' +
-  ' Exception: when the hook shows a result first (show-first style — "Ye X ne banaya hai",' +
-  ' "Ye racing game…"), scene 2 must continue straight into the demo or result — not context.' +
-  ' Context or background, when needed, moves to scene 3 or later.';
+  'Structure: hook → first useful result, action or sourced example → explanation → takeaway → CTA.' +
+  ' Scene 2 starts with proof, the first instruction or the next consequence of the opener.' +
+  ' Move background to scene 3 or later unless the first scene already delivers a complete example.';
 
 // Exported for testing: the hook scene's on-screen line is read in one glance (hook.title_words wants 3–5 words).
 export const ON_SCREEN_RULE =
@@ -96,9 +95,9 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     ...(factPack ? [factPack.rules] : []),
     'CRAFT RULES',
     `- One audience question, one clear takeaway, exactly one call to action. ${CRAFT_STRUCTURE_RULE}`,
-    `- Scene 1 has role "hook" and its narration starts with the recommended hook text, then (optionally) one short open-loop sentence the ending pays off. The last scene has role "cta". Total narration ≈ ${words} words (${target}s at ${effectivePace} words/second).`,
-    '- The hook text field is the spoken hook only — at most 8 words (about 3 seconds). The open-loop sentence ("end mein X bataunga") belongs in the narration, not the hook text field.',
+    `- Scene 1 has role "hook" and starts with the recommended hook text. The hook text field contains only the first spoken sentence, at most 8 words. Aim to deliver the first useful detail within ${Math.floor(effectivePace * 5)} spoken words across the opening (about 5 seconds). The last scene has role "cta". Total narration ≈ ${words} words (${target}s at ${effectivePace} words/second).`,
     '- Explain jargon in a short phrase. No filler intros. No hype words (insane, crazy, game-changer, secret, guaranteed), no fake urgency, no hook the video does not pay off.',
+    '- Treat the duration target as a planning budget. End as soon as the example and takeaway are clear. Skip extra background, repeated claims and setup for a second topic.',
     ON_SCREEN_RULE,
     '- Terminal commands, error messages or code go in a "code" visual (one line each, up to 8; command lines start with "$ ", comments with "# "), never in bullets or a headline.',
     '- Three hooks, each from a different template below (its id in "template"); recommend one and say why.',
@@ -235,7 +234,7 @@ async function newsFactPack(topic, evidence, log) {
 /** The quality report of a news script, with what the fact check and his script rules found (advice; QC enforces facts). */
 function withNewsChecks(report, pkg, wordsPerSecond) {
   const facts = (pkg.factCheck?.problems ?? []).map((p) => ({ line: p, phrase: 'fact pack', fix: 'Say it without that number (use the fact pack\'s wording), or cut the line: a news script states only confirmed facts.' }));
-  const rules = pkg.language === 'hinglish' ? scriptRules(pkg, { wordsPerSecond }).map((f) => ({ line: f.detail, phrase: f.rule, fix: 'His script rules: line 1 his situation + problem, payoff in ~5 s, chapters on screen, verb endings, varied lines, aap, no set formulas.' })) : [];
+  const rules = pkg.language === 'hinglish' ? scriptRules(pkg, { wordsPerSecond }).map((f) => ({ line: f.detail, phrase: f.rule, fix: 'Show the first useful detail by about 5 seconds. Use short chapter labels, complete spoken sentences, varied lines and your own phrasing.' })) : [];
   return { ...report, warnings: [...(report.warnings ?? []), ...facts, ...rules], factCheck: pkg.factCheck ?? null };
 }
 

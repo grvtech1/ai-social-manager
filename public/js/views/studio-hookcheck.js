@@ -24,7 +24,7 @@ export async function mountHookCheck(el, contentId) {
         <summary class="hookcheck-summary">
           Hook check — before recording
           ${allPass
-            ? html`<span class="badge good">all clear</span>`
+            ? html`<span class="badge good">No automatic flags</span>`
             : html`<span class="badge warn">${verdicts.filter((v) => v.status === 'warn').length} to check</span>`}
         </summary>
         <ul class="hookcheck-list">
@@ -32,6 +32,7 @@ export async function mountHookCheck(el, contentId) {
             <li class="hookcheck-item hookcheck-${v.status}">
               <span class="hookcheck-icon" aria-hidden="true">${STATUS_ICON[v.status] ?? '?'}</span>
               <span class="hookcheck-question">${v.question}</span>
+              ${v.id === 'hook.formula' && v.detail ? html`<div class="hookcheck-hint">${v.detail}</div>` : ''}
               ${v.hint ? html`<div class="hookcheck-hint">${v.hint}</div>` : ''}
             </li>
           `)}

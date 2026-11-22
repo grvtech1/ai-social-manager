@@ -1,10 +1,11 @@
 // Hook templates for the AI script writer, and the step that files a hook the app's own QC passes.
 // Every template's example passes src/qc/hook.js and src/qc/human-writing.js (test/hook-writer.test.js), so the writer is
 // never shown an opener that QC then warns about. The rules below are the ones QC measures, from his 17–21 Oct reels
-// (review 136): show the result or talk to the viewer, no name first, no advice first, ≤ 8 spoken words, a loop by ~5 s,
-// a re-hook at 8–12 s, a 3–5 word on-screen line. Same templates as AI-PopUp-work/hooks/HOOK-SWIPE-FILE.md.
+// (review 136): show the result or talk to the viewer, no name first, no advice first, ≤ 8 spoken words,
+// and a short on-screen line. The writer uses the angle and then gives a useful detail rather than copying a formula.
 import { truncate } from '../core/util.js';
 import { hookCheck, hookLengthCheck, hookOpenerStyleCheck } from '../qc/hook.js';
+import { chooseHook, opensWithChosenHook } from '../content/hook-choice.js';
 
 /**
  * Hook templates. Each entry has:
@@ -34,40 +35,19 @@ const HOOK_RULES = [
   '- Never open with a company, product or person\'s name; say what it means for the viewer first, the name after.',
   '- Never open with advice or a warning ("don\'t", "stop", "never", a "mat …" line, "…se bachao", "dhyan rakho").', // hinglish-ok: Hinglish warning words the writer must avoid
   '- No tool version number (like "GPT-6" or "Gemini 3.8") in the first 4 words or on screen; at most 2 numbers in the first 10 seconds.',
-  '- Right after the hook, scene 1 states the payoff and opens a loop by about 5 seconds ("end mein …", "… dikhaunga", "teesra …").', // hinglish-ok: Hinglish open-loop phrases in the AI writer prompt
-  '- Between 8 and 12 seconds one line re-hooks: a question, or "Ab asli kaam ki cheez…", "Lekin ek problem…", "Ruko…".', // hinglish-ok: Hinglish re-hook phrases in the AI writer prompt
+  '- By about five seconds, show the result, reveal the first meaningful fact or start the first step. Keep any open question specific to what the next shot actually shows. Do not make the main payoff conditional on staying to the end.',
+  '- Around 8–12 seconds, advance the demo, show a relevant contrast or add a sourced consequence. Skip filler transitions.',
   '- The hook scene\'s headline and the cover text are 3–5 words: no name first, no version number, at most 2 numbers.',
 ].join('\n');
 
 /** The hook rules and templates for the AI script writer's system prompt. */
 export function hookTemplateHint() {
-  const lines = HOOK_TEMPLATES.map((t) => `- ${t.id} (${t.angle}): ${t.structure} — e.g. "${t.example.hook} ${t.example.loop}" | on screen "${t.example.onScreen}"`).join('\n');
-  return `${HOOK_RULES}\nHOOK TEMPLATES (write each of the three hooks from a different template and put its id in "template"; adapt the words to the topic, keep the shape):\n${lines}`;
+  const lines = HOOK_TEMPLATES.map((t) => `- ${t.id} (${t.angle})`).join('\n');
+  return `${HOOK_RULES}\nHOOK TEMPLATES (pick three different approaches. Give each a distinct first sentence and keep the same topic, supported claims and immediate continuation):\n${lines}\nA tutorial can open with the failed result, then show the first action. News can open with a confirmed event and its immediate consequence. A comparison can open with the specific difference the available evidence shows. Use first-person results only when the creator actually supplied them.`;
 }
 
 // The checks that depend on the hook itself (the on-screen line and the re-hook are the same for every hook option).
 const warnedChecks = (pkg) => [hookLengthCheck(pkg), hookCheck(pkg), hookOpenerStyleCheck(pkg)].filter((c) => c.status !== 'pass').map((c) => c.id);
-
-const SENTENCE_END = /[.?!।]$/;
-
-/** Scene 1 narration after the recommended hook, or null when the hook text stops mid-word there. */
-function afterHook(data) {
-  const narration = String(data.scenes[0].narration ?? '').trim();
-  const hook = data.hooks[data.recommendedHook].text.trim();
-  if (!narration.startsWith(hook)) return null;
-  const rest = narration.slice(hook.length);
-  return rest === '' || /^[\s.?!।]/.test(rest) ? rest : null;
-}
-
-/** The draft with hook `index` recommended and scene 1 opening with it (the rest of scene 1 kept as written). */
-function withHook(data, index, rest) {
-  const first = data.scenes[0];
-  const hook = data.hooks[index].text.trim();
-  // One sentence end between the new hook and the rest, whichever of the two had it.
-  const body = rest.replace(/^[\s.?!।]+/, '');
-  const narration = body ? `${SENTENCE_END.test(hook) ? hook : `${hook}.`} ${body}` : hook;
-  return { ...data, recommendedHook: index, scenes: [{ ...first, narration }, ...data.scenes.slice(1)] };
-}
 
 /**
  * When the AI's recommended hook warns in the hook checks QC runs on scene 1, recommend a sibling hook that passes them
@@ -80,8 +60,7 @@ function withHook(data, index, rest) {
 export function pickPassingHook(data, { experiment = null } = {}) {
   const current = data.hooks?.[data.recommendedHook];
   if (!current || !data.scenes?.[0] || experiment?.variable === 'hook_style') return { data, swap: null };
-  const rest = afterHook(data);
-  if (rest === null) return { data, swap: null };
+  if (!opensWithChosenHook(data)) return { data, swap: null };
   const warned = warnedChecks(data);
   if (!warned.length) return { data, swap: null };
   const sameAngle = (i) => data.hooks[i].angle === current.angle;
@@ -90,7 +69,7 @@ export function pickPassingHook(data, { experiment = null } = {}) {
     .filter((i) => i !== data.recommendedHook && (experiment?.variable !== 'hook_angle' || sameAngle(i)))
     .sort((a, b) => Number(sameAngle(b)) - Number(sameAngle(a)));
   for (const i of candidates) {
-    const candidate = withHook(data, i, rest);
+    const candidate = chooseHook(data, i).pkg;
     if (warnedChecks(candidate).length) continue;
     const note = `App picked hook ${i + 1}: in scene 1 it passes the QC hook checks (hook ${data.recommendedHook + 1} warned on ${warned.join(', ')}). ${data.hookRationale ?? ''}`;
     return { data: { ...candidate, hookRationale: truncate(note.trim(), 300) }, swap: { from: data.recommendedHook, to: i, warned } };

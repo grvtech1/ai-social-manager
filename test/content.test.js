@@ -120,9 +120,11 @@ test('news template attributes claims and labels rumours from untrusted feed tex
   const rumor = heuristicExtract({ ...vendor, is_vendor: false, trust_tier: 'reputable', title: 'OpenAI reportedly planning a phone', summary: 'Sources say…' });
   assert.equal(rumor.claims[0].type, 'rumor');
   const ev = [{ id: 'e1', ...vendor, claims: x.claims, open_questions: x.open_questions, published_at: new Date().toISOString(), retrieved_at: new Date().toISOString(), status: 'active' }];
-  const pkg = packageFromNews({ title: vendor.title }, ev, settings);
+  const general = { ...ev[0], id: 'e2', publisher: 'Reporting outlet', url: 'https://example.com/story', trust_tier: 'reputable' };
+  const pkg = packageFromNews({ title: vendor.title }, [general, ...ev], settings);
   assert.ok(validatePackage(pkg).ok);
   assert.match(pkg.scenes[1].narration, /^OpenAI says/);
+  assert.equal(pkg.sources.find((s) => s.id === pkg.claims[0].sourceIds[0]).url, vendor.url);
   assert.equal(pkg.timeSensitive, true);
   const checks = contentChecks(pkg, { settings });
   assert.equal(checks.find((c) => c.id === 'content.original_value').status, 'warn', 'template news needs original value');

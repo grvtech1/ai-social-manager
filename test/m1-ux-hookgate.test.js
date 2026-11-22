@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scriptHookVerdicts } from '../src/qc/hook-gate.js';
+import { hookChecksFor, openingValueCheck } from '../src/qc/hook.js';
 
 // ── Minimal package builders ───────────────────────────────────────────────────
 
@@ -151,6 +152,26 @@ test('scriptHookVerdicts: a bad hook package gets warn status for hook.formula',
 
 test('scriptHookVerdicts: a good package passes or warns but never throws', () => {
   assert.doesNotThrow(() => scriptHookVerdicts(goodPkg(), minSettings()));
+});
+
+test('the pre-recording hook and alternative keep the shared continuation in view', () => {
+  const pkg = goodPkg();
+  const text = 'Aap PDF se sawaal poochhte ho?';
+  pkg.recommendedHook = 0;
+  pkg.hooks = [{ text }, { text: 'Aapke PDF mein galat page mila?' }];
+  pkg.scenes[0].narration = `${text} Fix end mein bataunga.`;
+  const before = scriptHookVerdicts(pkg, minSettings())[0];
+  assert.equal(before.status, 'warn');
+  assert.match(before.detail, /wait for the payoff/);
+  assert.match(hookChecksFor(pkg, 1).find((r) => r.id === 'hook.early_value').detail, /wait for the payoff/);
+  assert.equal(pkg.scenes[0].narration, `${text} Fix end mein bataunga.`);
+});
+
+test('an early planned demo is recognised at the supplied pace and a late demo is flagged', () => {
+  const pkg = { scenes: [{ role: 'hook', narration: 'Aap PDF se sawaal poochhte ho aur galat page milta hai?' }, { role: 'demo', narration: 'Page PDF mein kholo.' }] };
+  assert.match(openingValueCheck(pkg, { wordsPerSecond: 3 }).detail, /3\.7 s/);
+  assert.equal(openingValueCheck(pkg, { wordsPerSecond: 3 }).status, 'pass');
+  assert.equal(openingValueCheck(pkg, { wordsPerSecond: 2 }).status, 'warn');
 });
 
 test('scriptHookVerdicts: is pure — calling twice gives the same result', () => {

@@ -12,7 +12,6 @@ export const WHY = Object.freeze({
   hookStayed: 50, // YouTube Shorts: this many in 100 or fewer stayed to watch = the opening lost them
   lowWatch: 0.25, // watched less than a quarter of the video on average = the middle lost them
   goodWatch: 0.4,
-  testBatch: 200, // views a new Short or Reel is first tried on; more = the platform showed it further
   minGroup: 3, // fewer videos of a kind than this: too early to compare kinds
 });
 
@@ -88,7 +87,7 @@ export function verdictOf(video, rules = WHY) {
   const most = Math.max(0, ...Object.values(video.platforms).map((p) => p.views ?? 0));
   if (skip === null && stayed === null && share === null) {
     return most
-      ? { key: 'early', text: 'Only views so far. Watch time and skip rate (3-second hold, how much watched) arrive in 24–72 h.' }
+      ? { key: 'early', text: 'Only views are available. Check the platform’s opening and watch-time metrics before judging the script.' }
       : { key: 'none', text: 'Numbers not in yet.' };
   }
   const skipTriggered = skip !== null && skip >= rules.hookSkip;
@@ -96,21 +95,19 @@ export function verdictOf(video, rules = WHY) {
   if (skipTriggered || stayedTriggered) {
     let what;
     if (skipTriggered && stayedTriggered) {
-      what = `${round(skip)}% swiped in the first 3 s and only ${round(stayed)}% stayed`;
+      what = `${round(skip)}% swiped in the first 3 s on Instagram and ${round(stayed)}% stayed to watch on YouTube`;
     } else if (skipTriggered) {
-      what = `${round(skip)}% swiped in the first 3 s`;
+      what = `${round(skip)}% swiped in the first 3 s on Instagram`;
     } else {
-      what = `only ${round(stayed)}% stayed`;
+      what = `${round(stayed)}% stayed to watch on YouTube`;
     }
-    return { key: 'opening', text: `Opening lost people: ${what}. First frame and first line are the biggest factor.` };
+    return { key: 'opening', text: `Early viewing signal: ${what}. Review the first frame, the first line and the first useful detail together.` };
   }
   if (share !== null && share < rules.lowWatch) {
-    return { key: 'middle', text: `People stayed but left early: average ${pctText(share)} watched. The middle felt slow or less useful.` };
+    return { key: 'middle', text: `Average viewing was ${pctText(share)} of the video. Use the retention graph to find where viewers left.` };
   }
   if ((skip === null || skip <= rules.goodSkip) && share !== null && share >= rules.goodWatch) {
-    return most > rules.testBatch
-      ? { key: 'good', text: `People stayed and watched (${pctText(share)}), and the platform pushed it further (${most} views). Make more with this opening and topic style.` }
-      : { key: 'held', text: `People stayed and watched (${pctText(share)}), but it only reached ~${rules.testBatch} people so far. Give people a reason to share or comment, and give it a couple more days.` };
+    return { key: 'good', text: `Average viewing was ${pctText(share)} of the video. Compare with similar posts on the same platform and at the same age.` };
   }
   return { key: 'mixed', text: 'Mixed results. Sharpen the opening: put the viewer\'s gain or a surprise in the first line.' };
 }

@@ -367,9 +367,9 @@ test('hook.opener_style: his best openers pass (show the result first; a story w
   assert.equal(hookOpenerStyleCheck(police).status, 'pass', hookOpenerStyleCheck(police).detail);
 });
 
-test('hookChecksFor: each hook option also gets the opener-style check, on its own text', async () => {
+test('hookChecksFor: opener style checks the selected narration and the alternative', async () => {
   const { hookChecksFor } = await import('../src/qc/hook.js');
-  const p = pkg({ hooks: [{ text: 'Apna wallet hack hone se bachaao.' }, { text: 'Ye sab ek AI ne banaya.' }] });
+  const p = pkg({ hooks: [{ text: 'Apna wallet hack hone se bachaao.' }, { text: 'Ye sab ek AI ne banaya.' }], scenes: [{ narration: 'Apna wallet hack hone se bachaao.' }] });
   assert.equal(hookChecksFor(p, 0).find((c) => c.id === 'hook.opener_style')?.status, 'warn');
   assert.equal(hookChecksFor(p, 1).find((c) => c.id === 'hook.opener_style')?.status, 'pass');
 });

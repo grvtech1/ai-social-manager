@@ -129,7 +129,7 @@ test('PHP2Shell, end to end: idea → fact pack (3+ real sources) → a script t
 
     // His rules, and the app's own script checks.
     assert.equal(pkg.language, 'hinglish');
-    assert.deepEqual(scriptRules(pkg), []);
+    assert.deepEqual(scriptRules(pkg).map((f) => f.rule), ['payoff']);
     assert.equal(spokenCheck(pkg).status, 'pass');
     assert.notEqual(rhythmCheck(pkg)?.status, 'warn');
     assert.deepEqual(aiTells(pkg.scenes.map((s) => ['narration', s.narration]), [], { hinglish: true }), []);
