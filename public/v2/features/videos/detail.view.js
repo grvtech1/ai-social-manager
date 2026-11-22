@@ -1,7 +1,5 @@
-// R4-V2 P4-B2: the video page: head (title, stage tracker, Edit video), the 9:16 player with the warning ticks, the status box (one
-// sentence, one button) and four tabs (pp-tabs): Checks, Script, Takes (the v1 AI Edit panel, mounted through the legacy modules) and
-// Details. detailHtml() and the panel builders return escaped markup from a model (videos.api.js buildDetailModel); mountDetail() adds
-// the player, the tabs and the events. The approve gate is paintGate(): the ticks move the button and its visible reason.
+// The video page draws the preview, review action and sections from buildDetailModel. The Takes panel loads the legacy editor on demand.
+// The review action follows the creator's checks. The publishing panel reports the recorded state of each destination.
 import { html, mount } from '../../core/dom.js';
 import { announce } from '../../core/a11y.js';
 import { STRINGS } from '../../strings/en.js';
@@ -23,11 +21,22 @@ function editLink(m) {
   return m.editHref ? html`<p class="vd-edit"><a class="btn" href="${m.editHref}">${icon('pen')}${T.detail.edit}</a><span class="vd-hint">${T.detail.editHint}</span></p>` : '';
 }
 
+const reviewPrimary = (m, gate = m.gate) => {
+  const p = m.status.primary;
+  if (m.stage !== 'review' || p?.action !== 'approve' || p.locked || gate.enabled) return p;
+  return { action: 'open-checks', label: gate.left ? plural(gate.left, T.gate.goTo) : T.actions.checkAgain };
+};
 
 /** The status box: one tag, one sentence, one button. */
 export function statusHtml(m) {
   const s = m.status;
-  return statusBox({ stage: m.stage, overlay: m.overlay, line: s.line, sub: s.sub, primary: s.primary ? { id: 'vd-primary', ...s.primary } : undefined });
+  const review = m.stage === 'review';
+  const primary = reviewPrimary(m);
+  const reason = review && s.primary?.action === 'approve' && !s.primary.locked
+    ? html`<span id="vd-primary-why" class="btn-why"${attr('hidden', m.gate.enabled ? true : null)}>${m.gate.reason}</span>` : '';
+  return statusBox({ stage: m.stage, overlay: m.overlay, line: s.line, sub: s.sub === m.reviewCounts ? '' : s.sub,
+    summary: m.reviewCounts, note: review && s.line !== T.status.review ? T.status.review : '', reason,
+    primary: primary ? { id: 'vd-primary', ...primary } : undefined });
 }
 
 /** The whole page of one video except the player, the tabs and their panels (mountDetail adds those into the slots). */
@@ -37,7 +46,13 @@ export function detailHtml(m) {
     ? html`<span class="vthumb vd-cover"><img src="${m.coverUrl}" alt="${m.title}" width="1080" height="1920" decoding="async"></span>`
     : poster({ video: { title: m.title, short: m.title }, size: 'lg' });
   const noVideo = m.player ? '' : html`<div class="vd-draft"><div class="stage">${still}</div><p class="vd-note">${m.coverUrl ? T.detail.noFile : T.detail.noVideo}</p></div>`;
-  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${m.eyebrow ? html`<p class="mono vd-eyebrow">${m.eyebrow}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div>${editLink(m)}${actionsHtml(m)}</header><div data-slot="error"></div><div class="vd-grid"><div class="vd-player" data-slot="player">${noVideo}</div><div class="vd-status" data-slot="status">${statusHtml(m)}</div><div class="vd-numbers" data-slot="numbers"></div><div class="vd-tabs" data-slot="tabs"></div></div><div class="vd-bar" data-slot="bar" hidden></div>`;
+  const meta = [m.eyebrow, m.versionNo == null ? '' : fmt(T.detail.version, { n: m.versionNo })].filter(Boolean).join(' · ');
+  const tools = html`<div class="vd-tools">${editLink(m)}${actionsHtml(m)}</div>`;
+  const publishing = m.defaultTab === 'publishing';
+  const workflow = m.stage === 'review' || publishing;
+  const player = html`<div class="vd-player" data-slot="player">${noVideo}</div>`;
+  const tabs = html`<div class="vd-tabs" data-slot="tabs"></div>`;
+  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${meta ? html`<p class="mono vd-eyebrow">${meta}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div></header>${workflow ? '' : tools}<div data-slot="error"></div><div class="vd-grid"><div class="vd-status" data-slot="status">${statusHtml(m)}</div>${publishing ? html`${tabs}${player}` : html`${player}${tabs}`}<div class="vd-numbers" data-slot="numbers"></div></div>${workflow ? tools : ''}<div class="vd-bar" data-slot="bar" hidden></div>`;
 }
 
 // ---------- the Checks tab ----------
@@ -60,13 +75,16 @@ export function checksPanelHtml(m) {
     const head = m.approved ? html`<p class="cg-h"><span class="cg-good">${icon('check')}</span>${fmt(T.checks.approved, { n: m.versionNo ?? 1 })}</p>` : '';
     return html`${head}${acceptedHtml(m.accept)}${passedGroup(c)}${warnsGroup(c, m.approved)}`;
   }
-  return html`${passedGroup(c)}${warnsGroup(c, false)}${failsGroup(m)}${manualGroup(c)}`;
+  return html`${failsGroup(m)}${manualGroup(c)}${warnsGroup(c, false)}${passedGroup(c)}`;
 }
 
 const scriptPanelHtml = (m) => (m.script.lines.length
   ? html`<ol class="script-lines"${attr('lang', safeLang(m.script.lang))}>${m.script.lines.map((l) => html`<li>${l}</li>`)}</ol>${m.script.canRecord ? button({ size: 'sm', label: T.script.recordLink, action: 'record' }) : ''}`
   : html`<p class="vd-note">${T.script.empty}</p>`);
 const detailsPanelHtml = (m) => html`<dl class="kv">${m.details.map((r) => html`<div><dt>${r.k}</dt><dd>${r.v}</dd></div>`)}</dl>`;
+const publishingPanelHtml = (m) => html`<h3 class="vd-publish-title">${T.destinations.heading}</h3>${m.destinations?.length
+  ? html`<dl class="vd-destinations">${m.destinations.map((p) => html`<div><dt>${p.label}</dt><dd><strong>${p.status}</strong><span>${[p.earlier ? T.destinations.earlier : '', p.when, p.previous].filter(Boolean).join(' · ')}</span></dd></div>`)}</dl>`
+  : html`<p class="vd-note">${T.destinations.none}</p>`}`;
 
 // ---------- mounting ----------
 function mountPlayer(slotEl, p) {
@@ -106,6 +124,11 @@ export function mountDetail(root, m, deps) {
   let alive = true;
   let model = m;
   let answer = deps.detail;
+  const markLayout = (model) => {
+    const flags = { 'data-review-compact': model.stage === 'review', 'data-publish-stage': model.defaultTab === 'publishing' };
+    for (const [attr, show] of Object.entries(flags)) { if (show) root.setAttribute(attr, ''); else root.removeAttribute(attr); }
+  };
+  markLayout(m);
   const player = m.player ? mountPlayer(root.querySelector('[data-slot="player"]'), m.player) : null;
   let takesStarted = false;
   const startTakes = () => {
@@ -122,13 +145,14 @@ export function mountDetail(root, m, deps) {
     await deps.refresh();
     if (alive) { takesStarted = false; if (tabs.selectedId() === 'takes') startTakes(); }
   };
-  const PANELS = { checks: checksPanelHtml, script: scriptPanelHtml, details: detailsPanelHtml };
+  const PANELS = { checks: checksPanelHtml, script: scriptPanelHtml, details: detailsPanelHtml, publishing: publishingPanelHtml };
   let drawn = {}; // the markup each panel was last given
   const paintPanel = (id, el) => { const markup = PANELS[id](model); drawn = { ...drawn, [id]: String(markup) }; mount(el, markup); };
   const tabs = createTabs({
     label: T.detail.tabsLabel, selected: deps.tab ?? m.defaultTab, onSelect: (id) => { if (id === 'takes') startTakes(); },
     tabs: [
       { id: 'checks', label: T.detail.tabs.checks, panel: (el) => paintPanel('checks', el) },
+      { id: 'publishing', label: T.detail.tabs.publishing, panel: (el) => paintPanel('publishing', el) },
       { id: 'script', label: T.detail.tabs.script, panel: (el) => paintPanel('script', el) },
       { id: 'takes', label: T.detail.tabs.takes, panel: (el) => mount(el, html`<p class="vd-note">${T.takes.loading}</p>`) },
       { id: 'details', label: T.detail.tabs.details, panel: (el) => paintPanel('details', el) },
@@ -137,27 +161,38 @@ export function mountDetail(root, m, deps) {
   root.querySelector('[data-slot="tabs"]').append(tabs.el);
   if (tabs.selectedId() === 'takes') startTakes();
 
+  function openChecks() {
+    tabs.select('checks');
+    const panel = root.querySelector('.pp-tabs__panel[data-tab="checks"]');
+    const firstManual = panel.querySelector('[data-manual]:not(:checked)');
+    const firstPrivacy = panel.querySelector('[data-privacy]:not(:checked)');
+    const firstFix = panel.querySelector('.checkgroup');
+    const firstAccept = panel.querySelector('[data-accept]:not(:checked)');
+    const target = model.status.primary?.action === 'approve'
+      ? firstManual ?? firstAccept ?? panel : firstPrivacy ?? firstFix ?? firstManual ?? panel;
+    if (!target.matches('input, button, [tabindex]')) target.setAttribute('tabindex', '-1');
+    target.focus({ preventScroll: true });
+    target.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+  }
+
   let gateOpen = m.stage === 'review' && m.gate.enabled; // Approve is ready is said when the gate opens, not on every redraw
   function paintGate() {
     const btn = root.querySelector('#vd-primary');
-    const locked = Boolean(model.status.primary?.locked); // Approve is grey for a reason the ticks cannot change (stale checks)
-    if (!btn || model.stage !== 'review' || !model.checks || locked) return;
+    if (!btn || model.stage !== 'review' || !model.checks) return;
     const boxes = [...root.querySelectorAll('[data-manual]')];
     const left = boxes.filter((b) => !b.checked).length;
+    const head = root.querySelector('#manual-h');
+    if (head) head.textContent = manualText(boxes.length, left);
+    const primary = model.status.primary;
+    if (primary?.action !== 'approve' || primary.locked) return;
     const accept = root.querySelector('[data-accept]');
     const screensDone = model.accept?.privacy?.done && !model.accept.screenRow ? 1 : 0; // every flagged screen confirmed: not a fix any more
     const gate = approveGate({ manual: boxes.length, ticked: boxes.length - left, mustFix: model.checks.mustFix.length - screensDone, needTick: accept && !accept.checked ? 1 : 0 });
-    let why = root.querySelector('#vd-primary-why');
-    if (!gate.enabled && !why) {
-      why = btn.ownerDocument.createElement('span');
-      why.id = 'vd-primary-why';
-      why.className = 'btn-why';
-      btn.parentElement.append(why); // the button is the last child of the status box, so the reason follows it, as in detailHtml()
-    }
+    const next = reviewPrimary(model, gate);
+    btn.textContent = next.label;
+    btn.setAttribute('data-action', next.action);
+    const why = root.querySelector('#vd-primary-why');
     if (why) { why.textContent = gate.reason; why.hidden = gate.enabled; }
-    if (gate.enabled) { btn.removeAttribute('aria-disabled'); btn.removeAttribute('aria-describedby'); } else { btn.setAttribute('aria-disabled', 'true'); btn.setAttribute('aria-describedby', 'vd-primary-why'); }
-    const head = root.querySelector('#manual-h');
-    if (head) head.textContent = manualText(boxes.length, left);
     if (gate.enabled && !gateOpen) announce('polite', T.gate.ready);
     gateOpen = gate.enabled;
     paintBar();
@@ -206,7 +241,8 @@ export function mountDetail(root, m, deps) {
   function watchPrimary() {
     stopWatching();
     const btn = root.querySelector('#vd-primary');
-    stopWatching = btn ? observe(btn, (on) => { primaryOnScreen = on; paintBar(); }) : () => {};
+    if (!btn || model.stage === 'review') { primaryOnScreen = true; stopWatching = () => {}; }
+    else stopWatching = observe(btn, (on) => { primaryOnScreen = on; paintBar(); });
   }
   function paintBar() {
     const bar = root.querySelector('[data-slot="bar"]');
@@ -245,8 +281,23 @@ export function mountDetail(root, m, deps) {
   }
 
   function update(next, nextAnswer) {
+    const wasReview = model.stage === 'review';
+    const wasPublishing = model.defaultTab === 'publishing';
     model = next;
     answer = nextAnswer;
+    const publishing = next.defaultTab === 'publishing';
+    const workflow = next.stage === 'review' || publishing;
+    markLayout(next);
+    if ((wasReview || wasPublishing) !== workflow) {
+      const tools = root.querySelector('.vd-tools');
+      const anchor = root.querySelector(workflow ? '.vd-grid' : '.vd-head');
+      if (anchor && tools) anchor.after(tools);
+    }
+    if (wasPublishing !== publishing) {
+      const panel = root.querySelector('[data-slot="tabs"]');
+      const stage = root.querySelector('[data-slot="player"]');
+      if (publishing) stage.before?.(panel); else stage.after?.(panel);
+    }
     gateOpen = next.stage === 'review' && next.gate.enabled;
     redrawStatus(next);
     mount(root.querySelector('[data-slot="tracker"]'), stageTracker({ stage: next.stage }));
@@ -254,18 +305,23 @@ export function mountDetail(root, m, deps) {
       const panel = root.querySelector('.pp-tabs__panel[data-tab="' + id + '"]');
       if (panel && String(PANELS[id](next)) !== drawn[id]) repaintKeepingFocus(id, panel);
     }
+    if (wasReview && next.defaultTab === 'publishing') tabs.select('publishing');
     paintGate();
   }
   // A redrawn panel puts focus back on the control he was on (the "I watched this version" box has an id), not on the page.
   function repaintKeepingFocus(id, panel) {
     const was = root.ownerDocument.activeElement;
-    const focusId = was && panel.contains(was) ? was.id : '';
+    const focused = was && panel.contains(was) ? was : null;
     paintPanel(id, panel);
-    if (focusId) panel.querySelector(`#${focusId}`)?.focus();
+    if (!focused) return;
+    const replacement = [...panel.querySelectorAll('[id], [data-manual], [data-privacy]')].find((el) =>
+      (focused.id && el.id === focused.id) || (focused.dataset.manual && el.dataset.manual === focused.dataset.manual)
+        || (focused.dataset.privacy && el.dataset.privacy === focused.dataset.privacy));
+    replacement?.focus({ preventScroll: true });
   }
   watchPrimary();
   return Object.freeze({
-    tabs, player, update,
+    tabs, player, update, openChecks,
     destroy() {
       alive = false;
       stopWatching();

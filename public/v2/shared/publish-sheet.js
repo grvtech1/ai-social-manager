@@ -36,6 +36,7 @@ export function platformChoices({ video, enabled = [], accounts = null }) {
   const block = facebookBlock({ durationS: video.durationS, fbReady: video.fbReady, fbNeedsReview: video.fbNeedsReview });
   return offered.filter((key) => PLATFORM_LABEL[key] && enabled.includes(key)).map((key) => {
     const base = { key, label: PLATFORM_LABEL[key], checked: false, disabled: true, reason: '', fix: null };
+    if (video.lockedPlatforms?.[key]) return { ...base, reason: video.lockedPlatforms[key] };
     if (key === 'facebook' && block.blocked) return { ...base, reason: block.reason, fix: block.fix };
     if (accounts && accounts[key]?.status !== 'connected') return { ...base, reason: TEXT.notConnected };
     return { ...base, checked: true, disabled: false };
@@ -159,8 +160,8 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
   const settle = () => { if (!settled) { settled = true; resolveClosed(st.result); } };
   // The Trial Reel choice (while Instagram is ticked) and the 90 s cut button (with the Facebook card), built before the form so it can place them.
   const dom = { h, optionNode };
-  const trial = choices.some((c) => c.key === 'instagram') ? buildTrial(doc, dom, { accounts }) : null;
-  const cut = choices.some((c) => c.key === 'facebook') ? buildCut(doc, dom, {
+  const trial = choices.some((c) => c.key === 'instagram') && !video.lockedPlatforms?.instagram ? buildTrial(doc, dom, { accounts }) : null;
+  const cut = choices.some((c) => c.key === 'facebook') && !video.lockedPlatforms?.facebook ? buildCut(doc, dom, {
     videoId: video.id, makeCut: d.makeCut, subscribeJobs: d.subscribeJobs, lookupJob: d.lookupJob, pollNow: d.pollNow, say, laptop: onLaptop,
     onState: () => paintLabels(), onDone: () => reloadMedia(),
   }) : null;
@@ -182,7 +183,7 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
 
   const choice = () => ['slot', 'now', 'pick'].find((v) => form.when[v].input.checked) ?? 'slot';
   const picked = () => ({ date: form.date.value, time: form.time.value });
-  const ticked = () => form.boxes.filter((b) => b.input.checked).map((b) => b.input.getAttribute('value')); // the platform key never changes: read it from the attribute
+  const ticked = () => form.boxes.filter((b) => !b.input.disabled && b.input.checked).map((b) => b.key);
   const findSlot = (at = d.now()) => nextFreeSlot(st.posts, { contentId: video.id, now: at, time: settings.publishing.postTimes?.youtube ?? '18:30', tz, plannedAt: video.plannedAt });
 
   function clearErrors() {

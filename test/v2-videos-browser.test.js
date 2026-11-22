@@ -49,7 +49,7 @@ const detail = (id) => {
   const review = item.state === 'review_required';
   return { item: { ...item, language: 'en' }, version: { id: item.current_version_id, version_no: 1, created_by: 'ai', package: { language: 'en', scenes, generation: { method: 'ai', model: 'gemini' } } },
     render: review ? { id: 'r1', duration_s: 42, timings: { scenes: [0, 7, 12, 20, 30, 36].map((start) => ({ start, end: start + 5, words: [] })) } } : null,
-    qc: review ? { id: 'q1', render_id: 'r1', result: 'warn', checks } : null, urls: review ? { video: '/media/none.mp4' } : {}, next: { action: review ? 'approve' : 'none', text: 'Next.' }, qcOverridable: [], costs: 0.14, posts: [] };
+    qc: review ? { id: 'q1', render_id: 'r1', result: 'warn', checks } : null, urls: review ? { video: '/media/none.mp4' } : {}, next: { action: review ? 'approve' : 'none', text: 'Next.' }, qcOverridable: [], costs: 0.14, posts: posts.filter((p) => p.content_id === id) };
 };
 const answer = (data) => new Response(JSON.stringify({ ok: true, data }), { headers: { 'content-type': 'application/json' } });
 window.fetch = async (url, opts = {}) => {
@@ -236,19 +236,28 @@ test('By stage, Live shelf: 6 rows on a wide screen, 3 on the phone, "Show all 2
   assert.equal(await evalJs(liveRows), 3);
 });
 
-test('approve gate: "Tick 6 checks to approve" -> "Tick 1 more check to approve" -> Approve is enabled; one primary button on the page', { skip }, async () => {
+test('review: the action focuses the first unchecked manual item and approval still needs every tick', { skip }, async () => {
   const { evalJs, open } = await boot();
-  await open({ hash: `${REVIEW}?tab=checks` });
+  await open({ hash: `${REVIEW}?tab=details` });
   const why = 'document.getElementById("vd-primary-why").textContent';
-  const disabled = 'document.getElementById("vd-primary").getAttribute("aria-disabled")';
-  assert.equal(await evalJs(disabled), 'true');
+  const action = 'document.getElementById("vd-primary").dataset.action';
+  assert.equal(await evalJs(action), 'open-checks');
   assert.equal(await evalJs(why), 'Tick 6 checks to approve');
-  assert.equal(await evalJs('document.getElementById("vd-primary").getAttribute("aria-describedby")'), 'vd-primary-why');
+  assert.match(await evalJs('document.querySelector(".vd-status").textContent'), /Watch once with sound\.5 checks passed · 2 warnings to accept · 6 to check yourself/);
+  await evalJs('document.getElementById("vd-primary").click()');
+  assert.equal(await evalJs('document.activeElement.dataset.manual'), 'm1');
+  assert.equal(await evalJs('document.querySelector("[role=tab][aria-selected=true]").dataset.tab'), 'checks');
+  assert.equal(await evalJs('document.querySelectorAll("[data-manual]:checked").length'), 0);
+  assert.equal(await evalJs('window.__sent?.length ?? 0'), 0);
   for (let i = 0; i < 5; i += 1) await evalJs(`document.querySelectorAll("[data-manual]")[${i}].click()`);
   assert.equal(await evalJs(why), 'Tick 1 more check to approve');
   assert.equal(await evalJs('document.getElementById("manual-h").textContent'), '1 to check yourself');
+  await evalJs('document.getElementById("vd-primary").click()');
+  assert.equal(await evalJs('document.activeElement.dataset.manual'), 'm6');
+  assert.equal(await evalJs('document.querySelectorAll("[data-manual]:checked").length'), 5);
   await evalJs('document.querySelectorAll("[data-manual]")[5].click()');
-  assert.equal(await evalJs(disabled), null, 'all six ticked: enabled');
+  assert.equal(await evalJs(action), 'approve', 'all six ticked: enabled');
+  assert.equal(await evalJs('window.__sent?.length ?? 0'), 0);
   assert.equal(await evalJs('document.querySelectorAll("#view .btn-neo, #view .btn-primary").length'), 1);
 });
 
@@ -262,11 +271,14 @@ test('warning seek chips move the player to the moment named in the check', { sk
   assert.equal(await evalJs('document.activeElement.className'), 'pp-player__range', 'focus moves to the slider');
 });
 
-test('tabs: arrow keys, Home and End move between Checks, Script, Takes and Details and write ?tab= without a route change', { skip }, async () => {
+test('tabs: arrow keys, Home and End reach Publishing and keep ?tab= in sync', { skip }, async () => {
   const { evalJs, open, press } = await boot();
   await open({ hash: `${REVIEW}?tab=checks` });
   await evalJs('document.querySelector("[role=tab][aria-selected=true]").focus()');
   const selected = 'document.querySelector("[role=tab][aria-selected=true]").dataset.tab';
+  await press('ArrowRight');
+  assert.equal(await evalJs(selected), 'publishing');
+  assert.match(await evalJs('location.hash'), /tab=publishing/);
   await press('ArrowRight');
   assert.equal(await evalJs(selected), 'script');
   assert.match(await evalJs('location.hash'), /tab=script/);
@@ -347,19 +359,35 @@ test('phone 390: a video with no video yet shows a cover strip of at most 100 px
   assert.ok(tabsTop <= 1000, 'the tabs start ' + tabsTop + ' px down (they were 1,170)');
 });
 
-test('phone 390: the main button is repeated in a bar above the bottom while the real one is scrolled away, and the bar follows the ticks', { skip }, async () => {
+test('phone 390: preview is above 450px and one 44px review button stays above the nav', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ hash: REVIEW + '?tab=checks', width: 390 });
-  assert.equal(await evalJs('document.querySelector(".vd-bar").hidden'), true, 'the real button is on the screen: no bar');
+  assert.ok(await evalJs('document.querySelector(".vd-player video").getBoundingClientRect().top') <= 450);
+  assert.ok(await evalJs('document.querySelector(".pp-player__play").getBoundingClientRect().bottom < document.getElementById("vd-primary").getBoundingClientRect().top'), 'Play is available without scrolling');
+  assert.equal(await evalJs('document.querySelector(".vd-bar").hidden'), true);
   await evalJs('window.scrollTo(0, document.documentElement.scrollHeight)');
-  assert.equal(await waitFor(evalJs, 'document.querySelector(".vd-bar").hidden === false'), true, 'scrolled away: the bar shows');
-  const box = await evalJs('(() => { const r = document.querySelector(".vd-bar").getBoundingClientRect(); const b = document.querySelector(".vd-bar button").getBoundingClientRect(); return { gap: Math.round(window.innerHeight - r.bottom), button: Math.round(b.height), text: document.querySelector(".vd-bar button").textContent, off: document.querySelector(".vd-bar button").getAttribute("aria-disabled") }; })()');
-  assert.ok(Math.abs(box.gap - 64) <= 2, 'the bar sits on the bottom nav (4 rem), not under it: gap ' + box.gap);
-  assert.ok(box.button >= 44, 'the bar button is a 44 px target');
-  assert.equal(box.text, 'Approve');
-  assert.equal(box.off, 'true');
+  const box = await evalJs('(() => { const b = document.getElementById("vd-primary"); const r = b.getBoundingClientRect(); return { gap: window.innerHeight - r.bottom, height: r.height, text: b.textContent }; })()');
+  assert.ok(box.gap >= 64, 'the button clears the bottom nav');
+  assert.ok(box.height >= 44, '44px touch target');
+  assert.equal(box.text, 'Go to 6 checks');
+  await evalJs('document.getElementById("vd-primary").click()');
+  assert.equal(await evalJs('document.activeElement.dataset.manual'), 'm1');
   for (let i = 0; i < 6; i += 1) await evalJs('document.querySelectorAll("[data-manual]")[' + i + '].click()');
-  assert.equal(await waitFor(evalJs, 'document.querySelector(".vd-bar button").getAttribute("aria-disabled") === null'), true, 'all six ticked: the bar button is on');
-  await evalJs('document.querySelector(".vd-bar button").click()');
-  assert.equal(await waitFor(evalJs, '(window.__sent ?? []).some((x) => x.path === "/api/content/c31/approve")'), true, 'the bar button approves');
+  assert.equal(await evalJs('document.getElementById("vd-primary").dataset.action'), 'approve');
+  await evalJs('document.getElementById("vd-primary").click()');
+  assert.equal(await waitFor(evalJs, '(window.__sent ?? []).some((x) => x.path === "/api/content/c31/approve")'), true, 'Approve sends the request only after the ticks');
+});
+
+test('phone 390: Publishing shows the live and failed destinations before the preview', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ hash: '#/videos/c39', width: 390 });
+  const p = await evalJs(`(() => {
+    const destinations = document.querySelector('.vd-destinations');
+    return { text: destinations.textContent, bottom: destinations.getBoundingClientRect().bottom,
+      preview: document.querySelector('.vd-player').getBoundingClientRect().top, active: document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab };
+  })()`);
+  assert.equal(p.active, 'publishing');
+  assert.match(p.text, /YouTubePublished/);
+  assert.match(p.text, /InstagramNeeds attention/);
+  assert.ok(p.bottom > 0 && p.bottom < p.preview, 'status appears before the preview on a phone');
 });

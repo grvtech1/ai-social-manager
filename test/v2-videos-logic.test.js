@@ -325,7 +325,7 @@ test('statusModel: one sentence and at most one button per stage; the Approve bu
   const d = detailFixture();
   const review = api.statusModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set() });
   assert.equal(review.stage, 'review');
-  assert.equal(review.line, 'Your turn: watch it once with sound, then tick what you checked.');
+  assert.equal(review.line, 'Watch once with sound.');
   assert.equal(review.sub, '5 checks passed · 2 warnings to accept · 6 to check yourself');
   assert.equal(review.primary.action, 'approve');
   assert.equal(review.primary.label, 'Approve');
@@ -348,6 +348,29 @@ test('statusModel: one sentence and at most one button per stage; the Approve bu
   assert.equal(model.stage, 'writing');
   assert.equal(model.primary, null, 'the app is working: nothing to press');
   assert.equal(model.line, 'The app is writing the script.');
+});
+
+test('publishing separates an earlier live post from a cancelled attempt and the new approval', () => {
+  const d = detailFixture({ posts: [
+    { platform: 'instagram', version_id: 'v1', approval_id: 'old', state: 'cancelled' },
+    { platform: 'youtube', version_id: 'v0', state: 'published', published_at: '2026-11-08T05:30:00Z' },
+    { platform: 'facebook', version_id: 'v1', state: 'needs_reconciliation' },
+  ] });
+  const video = { ...reviewVideo(d), targets: ['youtube', 'instagram'] };
+  const review = api.buildDetailModel(d, video, { tz: TZ });
+  const read = ({ destinations }) => destinations.map((p) => [p.platform, p.key, p.locked]);
+  assert.deepEqual(read(review), [
+    ['youtube', 'published', 'Published'], ['instagram', 'review', ''], ['facebook', 'reconcile', 'Check the platform'],
+  ]);
+  assert.equal(review.destinations[0].earlier, true);
+  assert.equal(review.destinations[1].previous, 'Previous attempt cancelled');
+
+  const approved = { ...d, item: { ...d.item, state: 'approved' }, approvals: [{ version_id: 'v1', render_id: d.render.id, id: 'new', decision: 'approved' }] };
+  const ready = api.buildDetailModel(approved, { ...video, state: 'approved' }, { tz: TZ });
+  assert.equal(ready.defaultTab, 'publishing');
+  assert.deepEqual(read(ready), [
+    ['youtube', 'published', 'Published'], ['instagram', 'ready', ''], ['facebook', 'reconcile', 'Check the platform'],
+  ]);
 });
 
 const heldPosts = () => [
@@ -479,7 +502,8 @@ test('detail view: one primary button, a visible gate reason, the Edit video lin
   assert.ok(!text.includes('<b>memory'), 'the title is escaped');
   assert.ok(text.includes('Claude &lt;b&gt;memory&lt;/b&gt;'));
   assert.equal((text.match(/class="btn btn-neo/g) ?? []).length, 1, 'one primary button');
-  assert.match(text, /aria-disabled="true"/);
+  assert.match(text, /data-action="open-checks">Go to 6 checks/);
+  assert.doesNotMatch(text, /data-action="approve"/);
   assert.match(text, /Tick 6 checks to approve/);
   assert.match(text, /href="#\/videos\/c9\/edit"/);
   assert.match(text, /class="btn btn-quiet back" href="#\/videos"/);
@@ -626,14 +650,20 @@ globalThis.fetch = async (url, opts = {}) => {
 function paintParts(detail) {
   const make = (tag, attrs = {}) => { const el = fdoc.createElement(tag); Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v)); return el; };
   const status = make('div', { 'data-slot': 'status' });
-  const fillStatus = (withButton) => {
+  const fillStatus = (markup) => {
     const box = make('div', { class: 'statusbox' });
-    if (withButton) { const b = make('button', { id: 'vd-primary', class: 'btn btn-neo', 'data-action': 'approve', 'aria-disabled': 'true' }); b.textContent = 'Approve'; box.append(b); }
+    const primary = markup.match(/<button[^>]*id="vd-primary"[^>]*data-action="([^"]+)"[^>]*>([^<]*)<\/button>/);
+    if (primary) {
+      const b = make('button', { id: 'vd-primary', class: 'btn btn-neo', 'data-action': primary[1] });
+      b.textContent = primary[2];
+      box.append(b);
+    }
+    if (markup.includes('id="vd-primary-why"')) box.append(make('span', { id: 'vd-primary-why' }));
     box.append(make('p', { class: 'status-line' }));
     status.replaceChildren(box);
   };
-  fillStatus(true);
-  Object.defineProperty(status, 'innerHTML', { configurable: true, get() { return this.html ?? ''; }, set(v) { this.html = String(v); fillStatus(this.html.includes('id="vd-primary"')); } });
+  fillStatus('<button id="vd-primary" data-action="open-checks">Go to 6 checks</button><span id="vd-primary-why"></span>');
+  Object.defineProperty(status, 'innerHTML', { configurable: true, get() { return this.html ?? ''; }, set(v) { this.html = String(v); fillStatus(this.html); } });
   const boxes = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id) => { const b = make('input', { 'data-manual': id }); b.checked = false; return b; });
   detail.replaceChildren(make('div', { 'data-slot': 'player' }), make('div', { 'data-slot': 'tabs' }), make('div', { 'data-slot': 'error' }), make('div', { 'data-slot': 'tracker' }), status, make('div', { 'data-slot': 'bar', hidden: '' }), make('span', { id: 'manual-h' }), ...boxes);
 }
@@ -753,15 +783,15 @@ test('route: a video in review - the gate follows the ticks, and Approve sends t
   const p = openPage('#/videos/c31?tab=checks');
   await ready(p);
   assert.match(p.detail(), /<h2 class="vd-title"/);
-  assert.equal(p.slots[1].querySelectorAll('[role="tab"]').length, 4, 'pp-tabs drew the four tabs');
+  assert.equal(p.slots[1].querySelectorAll('[role="tab"]').length, 5, 'pp-tabs drew the five tabs');
   p.boxes.slice(0, 5).forEach((b) => { b.checked = true; b.dispatchEvent(new FakeEvent('change')); });
   const why = () => fdoc.getElementById('vd-primary-why')?.textContent;
   assert.equal(why(), 'Tick 1 more check to approve');
-  assert.equal(p.primary.getAttribute('aria-disabled'), 'true');
-  assert.equal(p.primary.getAttribute('aria-describedby'), 'vd-primary-why');
+  assert.equal(p.primary.getAttribute('data-action'), 'open-checks');
+  assert.equal(p.primary.textContent, 'Go to 1 check');
   assert.equal(p.spots['#vdetail'].querySelector('#manual-h').textContent, '1 to check yourself');
   p.boxes[5].checked = true; p.boxes[5].dispatchEvent(new FakeEvent('change'));
-  assert.equal(p.primary.getAttribute('aria-disabled'), null, 'all six ticked: enabled');
+  assert.equal(p.primary.getAttribute('data-action'), 'approve', 'all six ticked: enabled');
   assert.equal(fdoc.getElementById('vd-primary-why').hidden, true);
   p.primary.click();
   await sleep(300);
@@ -1168,41 +1198,29 @@ function barRoot(model, detail, extra = {}) {
   return { root, watchers, ctl, bar: root.querySelector('[data-slot="bar"]') };
 }
 
-test('D2: the main button is repeated in a bar at the bottom while the real one is off the screen, and follows its state', () => {
+test('review uses one main button and skips the duplicate action bar', () => {
   const d = detailFixture();
   const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ });
   const { root, watchers, bar, ctl } = barRoot(m, d);
   assert.equal(bar.hidden, true);
   assert.equal(bar.children.length, 0, 'while the real button is on the screen the bar holds nothing (one main button on the page)');
-  assert.equal(watchers.at(-1).el, root.querySelector('#vd-primary'), 'the real button is the one watched');
-
-  watchers.at(-1).cb(false); // scrolled away
-  assert.equal(bar.hidden, false);
-  const copy = bar.querySelector('button');
-  assert.equal(copy.textContent, 'Approve');
-  assert.equal(copy.getAttribute('data-action'), 'approve');
-  assert.match(copy.className, /btn btn-neo vd-bar__btn/);
-  assert.equal(copy.getAttribute('id'), null, 'no second id on the page');
-  assert.equal(copy.getAttribute('aria-disabled'), 'true', 'Approve is still off: the checks are not ticked');
+  assert.equal(watchers.length, 0, 'the original button is fixed in the phone layout');
+  const primary = root.querySelector('#vd-primary');
+  assert.equal(primary.getAttribute('data-action'), 'open-checks');
 
   root.querySelector('[data-manual]').checked = true;
   root.querySelector('[data-manual]').dispatchEvent(new FakeEvent('change'));
-  const why = bar.querySelector('#vd-bar-why');
-  assert.equal(why.textContent, 'Tick 5 more checks to approve', 'the bar says why, as the real button does');
-  assert.equal(bar.querySelector('button').getAttribute('aria-describedby'), 'vd-bar-why');
+  assert.equal(primary.textContent, 'Go to 5 checks');
   for (const box of [...root.querySelectorAll('[data-manual]')]) { box.checked = true; box.dispatchEvent(new FakeEvent('change')); }
-  assert.equal(bar.querySelector('button').getAttribute('aria-disabled'), null, 'all ticked: the bar button is on');
-  assert.equal(bar.querySelector('#vd-bar-why'), null);
-
-  watchers.at(-1).cb(true); // back on the screen
+  assert.equal(primary.getAttribute('data-action'), 'approve');
   assert.equal(bar.hidden, true);
   assert.equal(bar.children.length, 0);
   ctl.destroy();
-  assert.equal(watchers.at(-1).stopped, true, 'destroy stops watching');
 });
 
 test('D2: a redraw of the status box watches the new button, and focus on the bar button stays on the bar', () => {
-  const d = detailFixture();
+  const base = detailFixture();
+  const d = detailFixture({ item: { ...base.item, state: 'approved' } });
   const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ });
   const { root, watchers, bar, ctl } = barRoot(m, d);
   watchers.at(-1).cb(false);
@@ -1214,7 +1232,7 @@ test('D2: a redraw of the status box watches the new button, and focus on the ba
   assert.equal(watchers.at(-2).stopped, true, 'the old button is no longer watched');
   assert.equal(watchers.at(-1).el, root.querySelector('#vd-primary'), 'the new one is');
   watchers.at(-1).cb(false);
-  assert.equal(bar.querySelector('button').getAttribute('data-action'), 'approve', 'the fake status box keeps its button; the label comes from the real one');
+  assert.equal(bar.querySelector('button').getAttribute('data-action'), 'publish');
   const now = bar.querySelector('button');
   assert.equal(fdoc.activeElement, now, 'the keyboard is still on the bar button');
   assert.notEqual(now, first, 'it is the redrawn one');
@@ -1229,7 +1247,7 @@ test('D2: the bar is a bottom bar on a phone only, above the bottom nav, with ro
   assert.equal(ruleOf('', '[data-kind="v2"] .vd-bar').display, 'none', 'outside a narrow list the bar does not exist');
   assert.equal(ruleOf(VWRAP_NARROW, '[data-kind="v2"] .vd-bar__btn').width, '100%');
   assert.match(ruleOf(VWRAP_NARROW, '[data-kind="v2"] .vdetail:has(.vd-bar:not([hidden]))')['padding-bottom'] ?? '', /--pp-space-12/, 'the last lines are not hidden under the bar');
-  assert.match(VIDEOS_CSS, /:root:has\(\.vd-bar:not\(\[hidden\]\)\) \.pp-toasts \{ inset-block-end:/, 'a toast shows above the bar');
+  assert.match(VIDEOS_CSS, /:root:has\(\.vd-bar:not\(\[hidden\]\), [^)]+\) \.pp-toasts \{ inset-block-end:/, 'a toast shows above either mobile action');
 });
 
 // ---------- hygiene of the package ----------

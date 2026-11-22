@@ -18,6 +18,7 @@ import { scheduleHtml } from './schedule.view.js';
 import { actionInput, videoActions } from './actions.model.js';
 import { isLaptopHost } from '../../shared/laptop-host.js';
 import { tickKey, screensKey } from './qc-accept.model.js';
+import { manualKey } from './approve.model.js';
 
 const T = STRINGS.videos;
 const SEARCH_MS = 200;
@@ -44,7 +45,10 @@ function createPage(pageEl, addr) {
   const patch = (part) => { st = { ...st, ...part }; };
   let searchTimer = null;
 
-  const ticksOf = (id) => st.ticks.get(id) ?? new Set();
+  const ticksOf = (d) => {
+    const entry = st.ticks.get(d.item.id);
+    return entry?.key === manualKey(d) ? entry.checks : new Set();
+  };
   // His one "I watched this version" tick per video, kept as the key of what it was given for (qc-accept.model.js tickKey).
   const acceptOf = (id) => st.accepts.get(id) ?? '';
   // His boxes for the flagged screens per video: { key: what they were ticked for (qc-accept.model.js screensKey), groups }.
@@ -104,7 +108,7 @@ function createPage(pageEl, addr) {
   const laptop = () => isLaptopHost(globalThis.location?.hostname);
   function paintDetail(d, video, view, acts) {
     const id = d.item.id;
-    const base = data.buildDetailModel(d, video, { now: Date.now(), tz: v1.tz, ticked: ticksOf(id), tickedKey: acceptOf(id), screens: screensOf(id), workerPaused: data.isWorkerPaused(st.snap.snapshot) });
+    const base = data.buildDetailModel(d, video, { now: Date.now(), tz: v1.tz, ticked: ticksOf(d), tickedKey: acceptOf(id), screens: screensOf(id), workerPaused: data.isWorkerPaused(st.snap.snapshot), enabledPlatforms: v1.settings?.publishing?.platforms });
     const model = Object.freeze({ ...base, actions: videoActions(actionInput(d, video, { laptop: laptop() })) });
     const key = data.mediaKey(d);
     if (st.ctl && st.shownId === id && st.mediaKey === key) { // the same video file: the status and the words change, the player and the tab strip stay
@@ -116,7 +120,14 @@ function createPage(pageEl, addr) {
     const el = $('#vdetail');
     dropCtl();
     mount(el, view.detailHtml(model));
-    const onTick = (check, on) => { const next = new Set(ticksOf(id)); if (on) next.add(check); else next.delete(check); patch({ ticks: new Map(st.ticks).set(id, next) }); };
+    const onTick = (check, on) => {
+      if (st.shownId !== id || !st.detail) return;
+      const key = manualKey(st.detail);
+      if (!key) return;
+      const checks = new Set(ticksOf(st.detail));
+      if (on) checks.add(check); else checks.delete(check);
+      patch({ ticks: new Map(st.ticks).set(id, { key, checks }) });
+    };
     // His one tick and his screen boxes (qc-accept.model.js): kept under the key of what they were given for, then the page is drawn again.
     const onAccept = (on) => {
       if (st.shownId !== id || !st.detail) return;
@@ -146,7 +157,7 @@ function createPage(pageEl, addr) {
     const holder = doc.createElement('div');
     mount(holder, next);
     const fresh = holder.firstElementChild;
-    if (old && fresh) old.replaceWith(fresh); else if (old) old.remove(); else if (fresh) $('#vdetail .vd-head')?.append(fresh);
+    if (old && fresh) old.replaceWith(fresh); else if (old) old.remove(); else if (fresh) $('#vdetail .vd-tools')?.append(fresh);
     const menu = acts.mountMenu($('#vdetail'), model, onMenu);
     patch({ actsHtml: next, menu });
     if (had) (fresh?.querySelector(`[data-action="${had}"]`) ?? menu?.button ?? $('#vdetail .vd-title'))?.focus?.();
@@ -293,11 +304,12 @@ function createPage(pageEl, addr) {
   const onMenu = (id) => { const btn = st.menu?.button ?? $('#vdetail'); return busy(btn, () => runAct(id, btn)); };
   async function publish() {
     if (!v1.settings?.publishing) throw new Error(STRINGS.errors.settings); // the sheet needs the publishing settings the shell loads
-    const { detail: d } = st;
+    const { detail: d, model } = st;
     const video = videos().find((v) => v.id === d.item.id);
     const [{ openPublish }, inputs] = await Promise.all([import('../../shared/publish-sheet.js'), data.loadPublishInputs()]);
+    const lockedPlatforms = Object.fromEntries(model.destinations.filter((destination) => destination.locked).map((destination) => [destination.platform, destination.locked]));
     const sheet = openPublish({
-      video: { id: d.item.id, title: d.item.title, targetPlatforms: video.targets, plannedAt: d.item.scheduled_at ?? null, durationS: d.render?.duration_s ?? null, fbReady: Boolean(d.urls?.fb), fbNeedsReview: Boolean(d.urls?.fbNeedsReview) },
+      video: { id: d.item.id, title: d.item.title, targetPlatforms: video.targets, lockedPlatforms, plannedAt: d.item.scheduled_at ?? null, durationS: d.render?.duration_s ?? null, fbReady: Boolean(d.urls?.fb), fbNeedsReview: Boolean(d.urls?.fbNeedsReview) },
       accounts: inputs.accounts, settings: v1.settings, posts: inputs.posts,
     });
     if (await sheet.closed) await data.reloadVideo(d.item.id);
@@ -314,8 +326,8 @@ function createPage(pageEl, addr) {
     'all-recent': showMore('showAllRecent'),
     'clear-search': () => { const input = $('#vsearch'); input.value = ''; patch({ query: '' }); drawList(); input.focus(); },
     'retry-load': () => start({ force: true }),
-    'open-checks': () => st.ctl?.tabs.select('checks', { focus: true }),
-    approve: (b) => busy(b, async () => { await data.approveVideo(st.detail, acceptOf(st.detail.item.id), screensOf(st.detail.item.id), ticksOf(st.detail.item.id)); await toast(T.approved.toast, { announce: T.approved.said }); }, T.errors.approve),
+    'open-checks': () => st.ctl?.openChecks(),
+    approve: (b) => busy(b, async () => { await data.approveVideo(st.detail, acceptOf(st.detail.item.id), screensOf(st.detail.item.id), ticksOf(st.detail)); await toast(T.approved.toast, { announce: T.approved.said }); }, T.errors.approve),
     publish: (b) => busy(b, publish, T.publish.failed),
     reschedule: (b) => busy(b, () => reschedule(b), T.reschedule.openFailed),
     'act-regenerate': (b) => busy(b, () => runAct('regenerate', b)),
