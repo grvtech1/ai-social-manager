@@ -4,7 +4,7 @@
 // (review 136): show the result or talk to the viewer, no name first, no advice first, ≤ 8 spoken words,
 // and a short on-screen line. The writer uses the angle and then gives a useful detail rather than copying a formula.
 import { truncate } from '../core/util.js';
-import { hookCheck, hookLengthCheck, hookOpenerStyleCheck } from '../qc/hook.js';
+import { hookCheck, hookLengthCheck, hookOpenerStyleCheck, DEFER_VALUE } from '../qc/hook.js';
 import { chooseHook, opensWithChosenHook } from '../content/hook-choice.js';
 
 /**
@@ -36,13 +36,24 @@ const HOOK_RULES = [
   '- Never open with advice or a warning ("don\'t", "stop", "never", a "mat …" line, "…se bachao", "dhyan rakho").', // hinglish-ok: Hinglish warning words the writer must avoid
   '- No tool version number (like "GPT-6" or "Gemini 3.8") in the first 4 words or on screen; at most 2 numbers in the first 10 seconds.',
   '- By about five seconds, show the result, reveal the first meaningful fact or start the first step. Keep any open question specific to what the next shot actually shows. Do not make the main payoff conditional on staying to the end.',
+  '- An open loop (a promise that a later part pays off) is allowed only AFTER the viewer already got one useful detail in the first five seconds; never as the opening\'s only value.',
   '- Around 8–12 seconds, advance the demo, show a relevant contrast or add a sourced consequence. Skip filler transitions.',
   '- The hook scene\'s headline and the cover text are 3–5 words: no name first, no version number, at most 2 numbers.',
 ].join('\n');
 
+/** One template for the writer: its hook shape, a filled example hook, the on-screen line, and the loop only when it does not defer to the end. */
+export function templateLine(t) {
+  const shape = String(t.structure ?? '').split('→')[0].trim();
+  const ex = t.example ?? {};
+  const loop = ex.loop && !DEFER_VALUE.test(ex.loop) ? ` ${ex.loop}` : '';
+  return `- ${t.id} (${t.angle}): ${shape}${ex.hook ? ` | e.g. "${ex.hook}${loop}"` : ''}${ex.onScreen ? ` | on screen "${ex.onScreen}"` : ''}`;
+}
+
 /** The hook rules and templates for the AI script writer's system prompt. */
 export function hookTemplateHint() {
-  const lines = HOOK_TEMPLATES.map((t) => `- ${t.id} (${t.angle})`).join('\n');
+  // The swipe-file shapes and example hooks stay (they are curated from the reference reels); a loop line that only defers
+  // the payoff to the end ("end mein fix dunga") is left out, a specific one ("teesra wala sabse kaam ka hai") is kept (22 Nov).
+  const lines = HOOK_TEMPLATES.map((t) => templateLine(t)).join('\n');
   return `${HOOK_RULES}\nHOOK TEMPLATES (pick three different approaches. Give each a distinct first sentence and keep the same topic, supported claims and immediate continuation):\n${lines}\nA tutorial can open with the failed result, then show the first action. News can open with a confirmed event and its immediate consequence. A comparison can open with the specific difference the available evidence shows. Use first-person results only when the creator actually supplied them.`;
 }
 

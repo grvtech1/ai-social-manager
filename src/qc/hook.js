@@ -89,9 +89,20 @@ const OPENER_FIX =
   '(2) open with a story and a twist; (3) say the money or time benefit in ≤ 5 words; ' +
   '(4) "aap galat kar rahe ho".';
 
-const DEFER_VALUE = /\b(?:end (?:mein|me|tak)|last (?:mein|me|tak)|aakhir (?:mein|me|tak)|baad mein (?:dikhaunga|bataunga)|(?:at|by) the end|watch till the end|stay till the end|keep watching|stick around)\b|आखिर में|अंत में/i; // hinglish-ok: hard-coded spoken delay phrases
+export const DEFER_VALUE = /\b(?:end (?:mein|me|tak)|last (?:mein|me|tak)|aakhir (?:mein|me|tak)|baad mein (?:dikhaunga|bataunga)|(?:at|by) the end|watch till the end|stay till the end|keep watching|stick around)\b|आखिर में|अंत में/i; // hinglish-ok: hard-coded spoken delay phrases
 const REAL_DEMO = new Set(['recording', 'page']);
 const earlyNarration = (pkg) => (pkg.scenes ?? []).map((s) => String(s.narration ?? '')).join(' ').trim();
+
+const EARLY_NUMBER = /(?:₹\s?\d[\d,]*|\d+(?:[.,]\d+)?\s?(?:%|din|ghante|minute|second|sec|rupaye|rs|lakh|crore|gb|mb|x)?)/i; // hinglish-ok: Hinglish units in a detail detector
+
+/** The first concrete detail in a stretch of narration (a number / amount, or a shown result), or null. */
+export function earlyValueIn(text) {
+  const t = String(text ?? '');
+  const first = t.split(/(?<=[.?!।])\s+/)[0] ?? '';
+  if (SHOW_RESULT.test(first) && RESULT_VERB.test(first)) return first.trim().slice(0, 60);
+  const m = t.match(EARLY_NUMBER);
+  return m && /\d/.test(m[0]) ? m[0].trim() : null;
+}
 
 /** An advisory check for early evidence and obvious delays. Scene plans cannot verify the actual payoff. */
 export function openingValueCheck(pkg, { wordsPerSecond = WORDS_PER_SECOND } = {}) {
@@ -106,7 +117,13 @@ export function openingValueCheck(pkg, { wordsPerSecond = WORDS_PER_SECOND } = {
     return { ...base, status: 'pass', detail: `The script schedules a demo or source visual at about ${demoAt.toFixed(1)} s. Check that the first visible action pays off the hook.`, fix: null };
   }
   const opening = earlyNarration(pkg).split(/\s+/).slice(0, Math.ceil(7 * pace)).join(' ');
-  if (DEFER_VALUE.test(opening) || DEFER_VALUE.test(first?.narration ?? '')) return { ...base, status: 'warn', detail: 'The opening asks viewers to wait for the payoff. There is no demo or source visual scheduled in the first 5 seconds.', fix };
+  if (DEFER_VALUE.test(opening) || DEFER_VALUE.test(first?.narration ?? '')) {
+    // An open loop is fine AFTER a concrete detail lands in the first 5 s (his choice, 22 Nov: "useful detail by 5 s, a loop
+    // only on top of it"): a number or amount said, or a shown result ("Ye website maine 2 minute mein banayi").
+    const early = earlyValueIn(earlyNarration(pkg).split(/\s+/).slice(0, Math.ceil(5 * pace)).join(' '));
+    if (early) return { ...base, status: 'pass', detail: `A concrete detail comes first ("${early}"), so the later open loop is on top of real value. Check it is on screen by about 5 seconds.`, fix: null };
+    return { ...base, status: 'warn', detail: 'The opening asks viewers to wait for the payoff. There is no demo, source visual or concrete detail in the first 5 seconds.', fix };
+  }
   if (demoAt !== null) return { ...base, status: 'warn', detail: `The first planned demo or source visual starts at about ${demoAt.toFixed(1)} s. Check whether the viewer gets an earlier useful detail.`, fix };
   if (second?.role === 'context') return { ...base, status: 'warn', detail: 'The next scene goes to background or context. Check that the opening already gives the viewer a useful result or example.', fix };
   return { ...base, status: 'pass', detail: 'No obvious hold-until-the-end phrase or immediate context scene detected. Check that the opening shows or says one useful thing.', fix: null };

@@ -1,10 +1,11 @@
-// M1 Lane C — A2: Hook gate before recording.
+﻿// M1 Lane C — A2: Hook gate before recording.
 // Tests the pure server-side function scriptHookVerdicts(pkg, settings).
 // No network, no AI, no DB.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scriptHookVerdicts } from '../src/qc/hook-gate.js';
-import { hookChecksFor, openingValueCheck } from '../src/qc/hook.js';
+import { hookChecksFor, openingValueCheck, earlyValueIn } from '../src/qc/hook.js';
+import { hookTemplateHint, HOOK_TEMPLATES } from '../src/scripting/hooks.js';
 
 // ── Minimal package builders ───────────────────────────────────────────────────
 
@@ -187,4 +188,29 @@ test('scriptHookVerdicts: does not mutate the package', () => {
   const before = JSON.stringify(pkg);
   scriptHookVerdicts(pkg, minSettings());
   assert.equal(JSON.stringify(pkg), before, 'scriptHookVerdicts must not mutate the package');
+});
+
+// 22 Nov (his choice "Combined"): a loop is fine on top of an early concrete detail; the swipe-file examples stay in the writer prompt
+test('an open loop after an early concrete detail passes; a loop as the only early value still warns', () => {
+  const withDetail = { scenes: [{ role: 'hook', narration: 'AI ne 30 din bataye. PDF mein 7 din likhe the. Fix end mein bataunga.' }, { role: 'context', narration: 'Pehle samjho.' }] };
+  const r = openingValueCheck(withDetail, { wordsPerSecond: 3 });
+  assert.equal(r.status, 'pass');
+  assert.match(r.detail, /concrete detail comes first \("30 din"\)/);
+  const result = { scenes: [{ role: 'hook', narration: 'Ye poori website maine 2 minute mein banayi. Kaise, end mein dikhaunga.' }] };
+  assert.equal(openingValueCheck(result, { wordsPerSecond: 3 }).status, 'pass');
+  const only = { scenes: [{ role: 'hook', narration: 'Aap PDF se sawaal poochhte ho? Fix end mein bataunga.' }] };
+  assert.equal(openingValueCheck(only, { wordsPerSecond: 3 }).status, 'warn', 'the loop alone is not value');
+  assert.equal(earlyValueIn('Kya aap jaante ho ek baat'), null, 'no number, no result: no detail');
+});
+
+test('the writer prompt keeps every swipe-file example hook but never an end-deferring loop line', () => {
+  const hint = hookTemplateHint();
+  for (const t of HOOK_TEMPLATES) {
+    assert.ok(hint.includes(`- ${t.id} (`), t.id);
+    if (t.example?.hook) assert.ok(hint.includes(t.example.hook), `example hook of ${t.id} kept`);
+  }
+  assert.doesNotMatch(hint.split('HOOK TEMPLATES')[1], /end (mein|me|tak)\b/i, 'no "end mein" loop in the template lines');
+  const list = HOOK_TEMPLATES.find((t) => t.id === 'list');
+  if (list?.example?.loop && !/end (mein|me|tak)/i.test(list.example.loop)) assert.ok(hint.includes(list.example.loop), 'a specific loop line is kept');
+  assert.match(hint, /open loop .* allowed only AFTER/i);
 });
