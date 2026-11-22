@@ -10,6 +10,11 @@ const POLL_RUNNING_MS = 4000;
 const POLL_WAITING_MS = 15000;
 const ACTIVE = ['queued', 'running', 'paused'];
 const EVENTS_SHOWN = 5;
+const PREVIEW_AUDIO = Object.freeze({
+  mix: 'Preview with the reel’s sound mix.',
+  voice: 'Preview with narration. Add a WAV mix to hear music and effects.',
+  none: 'Picture-only preview. Add a narration or mix WAV to hear sound.',
+});
 const PREVIEW_URL = /^\/api\/engine-reels\/preview\/job_[0-9a-z]{6,40}$/;
 const VIDEO_URL = /^\/files\/media\/[\w.%-]+(\/[\w.%-]+)+\.mp4$/;
 const ID = /^[A-Za-z0-9_-]{3,80}$/;
@@ -65,7 +70,7 @@ function resultHtml(job) {
   const summary = parts.length ? html`<p class="small muted">${parts.join(' · ')}</p>` : '';
   if (job.mode === 'preview') {
     return PREVIEW_URL.test(r.previewUrl ?? '')
-      ? html`${summary}<div class="phone reel-engine-phone"><video controls preload="metadata" src="${r.previewUrl}"></video></div>`
+      ? html`${summary}${Object.hasOwn(PREVIEW_AUDIO, r.previewAudio) ? html`<p class="small muted">${PREVIEW_AUDIO[r.previewAudio]}</p>` : ''}<div class="phone reel-engine-phone"><video controls preload="metadata" src="${r.previewUrl}"></video></div>`
       : summary;
   }
   const item = ID.test(r.contentId ?? '') ? html`<a class="btn sm" href="#/studio/${r.contentId}">${T.openItem}</a>` : '';
