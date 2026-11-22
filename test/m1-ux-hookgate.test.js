@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scriptHookVerdicts } from '../src/qc/hook-gate.js';
-import { hookChecksFor, openingValueCheck, earlyValueIn } from '../src/qc/hook.js';
+import { hookChecksFor, openingValueCheck, earlyValueIn, DEFER_VALUE } from '../src/qc/hook.js';
 import { hookTemplateHint, HOOK_TEMPLATES } from '../src/scripting/hooks.js';
 
 // ── Minimal package builders ───────────────────────────────────────────────────
@@ -201,6 +201,13 @@ test('an open loop after an early concrete detail passes; a loop as the only ear
   const only = { scenes: [{ role: 'hook', narration: 'Aap PDF se sawaal poochhte ho? Fix end mein bataunga.' }] };
   assert.equal(openingValueCheck(only, { wordsPerSecond: 3 }).status, 'warn', 'the loop alone is not value');
   assert.equal(earlyValueIn('Kya aap jaante ho ek baat'), null, 'no number, no result: no detail');
+  // every spelling of "at the end" defers, so the writer never sees it as a loop line (code review, 22 Nov)
+  for (const phrase of ['end mein fix dunga', 'end tak dikhaunga', 'aakhir mein bataunga', 'aakhri mein bataunga', 'aakhiri tak dekho']) { // hinglish-ok: spoken delay phrases under test
+    assert.ok(DEFER_VALUE.test(phrase), `"${phrase}" defers the payoff`);
+  }
+  for (const phrase of ['frontend mein ek button', 'spend kam karo', 'aakhri step simple hai']) { // hinglish-ok: spoken phrases under test
+    assert.ok(!DEFER_VALUE.test(phrase), `"${phrase}" is not a delay`);
+  }
 });
 
 test('the writer prompt keeps every swipe-file example hook but never an end-deferring loop line', () => {

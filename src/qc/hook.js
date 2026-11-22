@@ -89,7 +89,7 @@ const OPENER_FIX =
   '(2) open with a story and a twist; (3) say the money or time benefit in ≤ 5 words; ' +
   '(4) "aap galat kar rahe ho".';
 
-export const DEFER_VALUE = /\b(?:end (?:mein|me|tak)|last (?:mein|me|tak)|aakhir (?:mein|me|tak)|baad mein (?:dikhaunga|bataunga)|(?:at|by) the end|watch till the end|stay till the end|keep watching|stick around)\b|आखिर में|अंत में/i; // hinglish-ok: hard-coded spoken delay phrases
+export const DEFER_VALUE = /\b(?:end (?:mein|me|tak)|last (?:mein|me|tak)|aakhi?ri? (?:mein|me|tak)|baad mein (?:dikhaunga|bataunga)|(?:at|by) the end|watch till the end|stay till the end|keep watching|stick around)\b|आखिर में|अंत में/i; // hinglish-ok: hard-coded spoken delay phrases
 const REAL_DEMO = new Set(['recording', 'page']);
 const earlyNarration = (pkg) => (pkg.scenes ?? []).map((s) => String(s.narration ?? '')).join(' ').trim();
 
