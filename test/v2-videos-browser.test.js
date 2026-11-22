@@ -49,7 +49,7 @@ const detail = (id) => {
   const review = item.state === 'review_required';
   return { item: { ...item, language: 'en' }, version: { id: item.current_version_id, version_no: 1, created_by: 'ai', package: { language: 'en', scenes, generation: { method: 'ai', model: 'gemini' } } },
     render: review ? { id: 'r1', duration_s: 42, timings: { scenes: [0, 7, 12, 20, 30, 36].map((start) => ({ start, end: start + 5, words: [] })) } } : null,
-    qc: review ? { id: 'q1', render_id: 'r1', result: 'warn', checks } : null, urls: review ? { video: '/media/none.mp4' } : {}, next: { action: review ? 'approve' : 'none', text: 'Next.' }, qcOverridable: [], costs: 0.14, posts: [] };
+    qc: review ? { id: 'q1', render_id: 'r1', result: 'warn', checks } : null, urls: review ? { video: '/media/none.mp4' } : {}, next: { action: review ? 'approve' : 'none', text: 'Next.' }, qcOverridable: [], costs: 0.14, posts: posts.filter((p) => p.content_id === id) };
 };
 const answer = (data) => new Response(JSON.stringify({ ok: true, data }), { headers: { 'content-type': 'application/json' } });
 window.fetch = async (url, opts = {}) => {
@@ -376,4 +376,18 @@ test('phone 390: preview is above 450px and one 44px review button stays above t
   assert.equal(await evalJs('document.getElementById("vd-primary").dataset.action'), 'approve');
   await evalJs('document.getElementById("vd-primary").click()');
   assert.equal(await waitFor(evalJs, '(window.__sent ?? []).some((x) => x.path === "/api/content/c31/approve")'), true, 'Approve sends the request only after the ticks');
+});
+
+test('phone 390: Publishing shows the live and failed destinations before the preview', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ hash: '#/videos/c39', width: 390 });
+  const p = await evalJs(`(() => {
+    const destinations = document.querySelector('.vd-destinations');
+    return { text: destinations.textContent, bottom: destinations.getBoundingClientRect().bottom,
+      preview: document.querySelector('.vd-player').getBoundingClientRect().top, active: document.querySelector('[role="tab"][aria-selected="true"]').dataset.tab };
+  })()`);
+  assert.equal(p.active, 'publishing');
+  assert.match(p.text, /YouTubePublished/);
+  assert.match(p.text, /InstagramNeeds attention/);
+  assert.ok(p.bottom > 0 && p.bottom < p.preview, 'status appears before the preview on a phone');
 });
