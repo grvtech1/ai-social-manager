@@ -48,8 +48,11 @@ export function detailHtml(m) {
   const noVideo = m.player ? '' : html`<div class="vd-draft"><div class="stage">${still}</div><p class="vd-note">${m.coverUrl ? T.detail.noFile : T.detail.noVideo}</p></div>`;
   const meta = [m.eyebrow, m.versionNo == null ? '' : fmt(T.detail.version, { n: m.versionNo })].filter(Boolean).join(' · ');
   const tools = html`<div class="vd-tools">${editLink(m)}${actionsHtml(m)}</div>`;
-  const review = m.stage === 'review';
-  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${meta ? html`<p class="mono vd-eyebrow">${meta}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div></header>${review ? '' : tools}<div data-slot="error"></div><div class="vd-grid"><div class="vd-status" data-slot="status">${statusHtml(m)}</div><div class="vd-player" data-slot="player">${noVideo}</div><div class="vd-tabs" data-slot="tabs"></div><div class="vd-numbers" data-slot="numbers"></div></div>${review ? tools : ''}<div class="vd-bar" data-slot="bar" hidden></div>`;
+  const publishing = m.defaultTab === 'publishing';
+  const workflow = m.stage === 'review' || publishing;
+  const player = html`<div class="vd-player" data-slot="player">${noVideo}</div>`;
+  const tabs = html`<div class="vd-tabs" data-slot="tabs"></div>`;
+  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${meta ? html`<p class="mono vd-eyebrow">${meta}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div></header>${workflow ? '' : tools}<div data-slot="error"></div><div class="vd-grid"><div class="vd-status" data-slot="status">${statusHtml(m)}</div>${publishing ? html`${tabs}${player}` : html`${player}${tabs}`}<div class="vd-numbers" data-slot="numbers"></div></div>${workflow ? tools : ''}<div class="vd-bar" data-slot="bar" hidden></div>`;
 }
 
 // ---------- the Checks tab ----------
@@ -121,8 +124,11 @@ export function mountDetail(root, m, deps) {
   let alive = true;
   let model = m;
   let answer = deps.detail;
-  const markReview = (review) => { if (review) root.setAttribute('data-review-compact', ''); else root.removeAttribute('data-review-compact'); };
-  markReview(m.stage === 'review');
+  const markLayout = (model) => {
+    const flags = { 'data-review-compact': model.stage === 'review', 'data-publish-stage': model.defaultTab === 'publishing' };
+    for (const [attr, show] of Object.entries(flags)) { if (show) root.setAttribute(attr, ''); else root.removeAttribute(attr); }
+  };
+  markLayout(m);
   const player = m.player ? mountPlayer(root.querySelector('[data-slot="player"]'), m.player) : null;
   let takesStarted = false;
   const startTakes = () => {
@@ -276,14 +282,21 @@ export function mountDetail(root, m, deps) {
 
   function update(next, nextAnswer) {
     const wasReview = model.stage === 'review';
+    const wasPublishing = model.defaultTab === 'publishing';
     model = next;
     answer = nextAnswer;
-    const review = next.stage === 'review';
-    markReview(review);
-    if (wasReview !== review) {
+    const publishing = next.defaultTab === 'publishing';
+    const workflow = next.stage === 'review' || publishing;
+    markLayout(next);
+    if ((wasReview || wasPublishing) !== workflow) {
       const tools = root.querySelector('.vd-tools');
-      const anchor = root.querySelector(review ? '.vd-grid' : '.vd-head');
+      const anchor = root.querySelector(workflow ? '.vd-grid' : '.vd-head');
       if (anchor && tools) anchor.after(tools);
+    }
+    if (wasPublishing !== publishing) {
+      const panel = root.querySelector('[data-slot="tabs"]');
+      const stage = root.querySelector('[data-slot="player"]');
+      if (publishing) stage.before?.(panel); else stage.after?.(panel);
     }
     gateOpen = next.stage === 'review' && next.gate.enabled;
     redrawStatus(next);
