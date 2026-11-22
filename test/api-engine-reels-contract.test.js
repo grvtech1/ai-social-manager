@@ -35,12 +35,28 @@ function runJob(w, row, extra = {}) {
   return engineReelsJob({
     db: w.db, settings: getSettings(w.db), payload: row.payload, reelsRoot: w.reelsRoot, log: (m, d, l) => events.push({ m, d, l }),
     // The mix here is a fake wav: the audio check is a pass-through (its own test is reels-engine-audio.test.js, real ffmpeg).
-    _run: fakeRun, _import: fakeImport, _prepareAudio: async ({ wav }) => ({ file: wav, mastered: null }), _freeCommitMb: async () => 16_000, _freeMB: () => 100_000,
+    _run: fakeRun, _import: fakeImport, _prepareAudio: async ({ wav }) => ({ file: wav, mastered: null }),
+    _muxPreview: async (picture, wav, out) => {
+      assert.equal(fs.readFileSync(wav, 'utf8'), 'RIFF-mix', 'use the mix from the render snapshot');
+      fs.copyFileSync(picture, out);
+    },
+    _freeCommitMb: async () => 16_000, _freeMB: () => 100_000,
     _dirs: { mediaDir: path.join(w.base, 'media'), systemDir: w.base }, _tools: { reelEngineScratchDir: w.scratch }, _env: {}, ...extra,
   }).then((result) => ({ result, filed, events }));
 }
 
 const finish = (w, id, result) => w.db.run("UPDATE jobs SET status = 'succeeded', result_json = ?, finished_at = ? WHERE id = ?", JSON.stringify(result), new Date().toISOString(), id);
+
+test('contract: previewAudio passes only known values (a failed sound step shows; anything else is dropped)', async (t) => {
+  const w = world(t);
+  const made = (await w.call('POST', `${API}/preview`, w.body)).json.data.job;
+  const { result } = await runJob(w, w.jobs()[0]);
+  for (const [value, want] of [['failed', 'failed'], ['<img src=x>', undefined]]) {
+    finish(w, made.id, { ...result, previewAudio: value });
+    const view = (await w.call('GET', `${API}/jobs/${made.id}`)).json.data.job;
+    assert.equal(view.result.previewAudio, want, String(value));
+  }
+});
 
 test('contract: a preview job made by the route runs in the real job, and the route then shows and streams what the job made', async (t) => {
   const w = world(t);
@@ -52,6 +68,7 @@ test('contract: a preview job made by the route runs in the real job, and the ro
   const view = (await w.call('GET', `${API}/jobs/${made.id}`)).json.data.job;
   assert.equal(view.status, 'succeeded');
   assert.equal(view.result.previewUrl, `${API}/preview/${made.id}`);
+  assert.equal(view.result.previewAudio, 'mix');
   assert.deepEqual(view.result.windows, { total: 3, cached: 1, rendered: 2 });
   assert.equal(view.result.gpu, 'd3d11');
   const video = await w.call('GET', view.result.previewUrl);

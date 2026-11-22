@@ -5,17 +5,19 @@
 // SANITIZED spec in a snapshot; the reel id is stable; the disk and memory guards run before anything heavy; a preview is kept
 // outside the snapshot; a full run goes through the existing filing path with the engine's own mix as the sound; and the
 // snapshot folder is gone on EVERY path (success, engine error, cancel, low disk, low memory, importer error).
-// No real render, no browser, no ffmpeg.
+// No browser. A short FFmpeg fixture checks the real preview mux.
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/jobs-engine-reels.test.js
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
 import { enqueue } from '../src/jobs/queue.js';
 import { AppError } from '../src/core/errors.js';
+import { ffmpeg, probe } from '../src/media/ffmpeg.js';
 import { isReelId } from '../src/reels/engine-disk.js';
 import { ENGINE_TIMEOUTS, FILING_EVENT, LOCK_GRACE_MS, SNAPSHOT_FOLDER, engineReelsJob, stableReelId } from '../src/jobs/engine-reels.js';
 import { createHandlers } from '../src/jobs/handlers.js';
@@ -82,7 +84,9 @@ function world(t, { spec = SPEC, files = FILES, project = 'bijli' } = {}) {
   w.job = (payload = {}, extra = {}) => engineReelsJob({
     db: null, settings, payload: { projectDir, specFile: w.specFile, mode: 'preview', ...payload }, log: (m, d, l = 'info') => w.logs.push({ m, d, l }), reelsRoot,
     // The mix here is a fake wav: the audio check is a pass-through (its own test is reels-engine-audio.test.js, real ffmpeg).
-    _run: w.run, _import: w.import, _prepareAudio: async ({ wav }) => ({ file: wav, mastered: null }), _freeCommitMb: async () => 16_000, _freeMB: () => 100_000, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base },
+    _run: w.run, _import: w.import, _prepareAudio: async ({ wav }) => ({ file: wav, mastered: null }),
+    _muxPreview: async (picture, _wav, out) => fs.copyFileSync(picture, out),
+    _freeCommitMb: async () => 16_000, _freeMB: () => 100_000, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base },
     _tools: { reelEngineScratchDir: scratch }, _env: {}, ...extra,
   });
   w.full = (payload = {}, extra = {}) => w.job({ mode: 'full', importFile: path.join(projectDir, 'app-import.json'), contentId: 'cnt_1', ...payload }, extra);
@@ -228,7 +232,12 @@ test('preview: sanitized spec in a snapshot, a dry run first, then the render; t
   assert.equal(dry.timeoutMs, ENGINE_TIMEOUTS.dryRun);
   assert.equal(render.timeoutMs, ENGINE_TIMEOUTS.preview + 5 * 60_000 + LOCK_GRACE_MS, 'the render budget + the 5 minute lock wait + a minute to answer "busy" (L4)');
   const previewFile = path.join(w.scratch, w.reelId, 'make', 'preview.mp4');
-  assert.deepEqual({ ...render.options }, { out: previewFile, preview: true, prune: true, gate: 'warn', lockWaitMin: 5 });
+  // the picture goes into a NEW random folder inside the snapshot (mkdtemp), never a fixed name a spec could also name
+  const { out: pictureOut, ...renderRest } = render.options;
+  assert.deepEqual(renderRest, { preview: true, prune: true, gate: 'warn', lockWaitMin: 5 });
+  assert.equal(path.basename(pictureOut), 'picture.mp4');
+  assert.match(path.basename(path.dirname(pictureOut)), /^\.app-preview-\w{6}$/);
+  assert.equal(path.dirname(path.dirname(pictureOut)), path.dirname(render.specFile), 'inside this job\'s snapshot');
   assert.equal(render.reelId, w.reelId);
   assert.equal(render.tool, 'render');
   assert.equal(render.config.scratchDir, w.scratch);
@@ -239,13 +248,78 @@ test('preview: sanitized spec in a snapshot, a dry run first, then the render; t
   assert.ok(path.dirname(render.specFile).startsWith(path.join(w.scratch, SNAPSHOT_FOLDER)), 'the engine reads the snapshot, never the reel folder');
   assert.notEqual(path.dirname(render.specFile), w.realProject);
 
-  assert.deepEqual({ ...out }, { mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', bytes: 2048, sha256: 'a'.repeat(64), windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11' });
+  assert.deepEqual({ ...out }, { mode: 'preview', reelId: w.reelId, previewFile: 'make/preview.mp4', bytes: 2048, sha256: crypto.createHash('sha256').update(Buffer.alloc(2048, 7)).digest('hex'), previewAudio: 'mix', windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11' });
   assert.ok(Object.isFrozen(out));
   assert.equal(fs.statSync(previewFile).size, 2048);
   assert.deepEqual(w.leftovers(), [], 'the snapshot folder is gone');
   assert.ok(fs.statSync(path.join(w.scratch, w.reelId)).mtimeMs > oldTime.getTime() + 86_400_000, 'the reel folder was marked as used');
   assert.equal(fs.readFileSync(w.specFile, 'utf8'), JSON.stringify(SPEC), 'the original spec is untouched');
   assert.equal(fs.existsSync(path.join(w.projectDir, 'out')), false, 'nothing was written into the reel folder');
+});
+
+test('preview: the mix is attached from frame zero and a short mix keeps the full picture', async (t) => {
+  const w = world(t);
+  const picture = path.join(w.projectDir, 'preview-fixture.mp4');
+  const wav = path.join(w.projectDir, 'audio', 'mix.wav');
+  await ffmpeg(['-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=64x64:r=30:d=1',
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', picture]);
+  await ffmpeg(['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=0.25', wav]);
+  w.behave.render = async ({ options }) => {
+    fs.copyFileSync(picture, options.out);
+    return { result: { ...GOOD, windows: { total: 1, cached: 0, rendered: 1 },
+      outputs: [{ kind: 'video', path: options.out, bytes: fs.statSync(options.out).size }] } };
+  };
+  const result = await w.job({}, { _muxPreview: undefined });
+  const file = path.join(w.scratch, w.reelId, result.previewFile);
+  const { streams } = await probe(file);
+  const video = streams.find((s) => s.codec_type === 'video');
+  const audio = streams.find((s) => s.codec_type === 'audio');
+  assert.equal(video.nb_frames, '30');
+  assert.equal(audio.codec_name, 'aac');
+  assert.equal(Number(audio.start_time), 0);
+  assert.ok(Math.abs(Number(audio.duration) - Number(video.duration)) < 0.05);
+  assert.equal(result.previewAudio, 'mix');
+  assert.equal(result.sha256, crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
+});
+
+test('preview: a sound step that fails keeps the rendered picture as a picture-only preview (marked failed), never a lost preview', async (t) => {
+  const w = world(t);
+  const result = await w.job({}, { _muxPreview: async () => { throw new Error('ffmpeg: Invalid data found when processing input'); } });
+  const logs = w.logs.map(({ m, l }) => ({ m, lvl: l }));
+  const file = path.join(w.scratch, w.reelId, result.previewFile);
+  assert.equal(result.previewAudio, 'failed');
+  assert.ok(fs.existsSync(file), 'the picture is in the preview place');
+  assert.equal(result.bytes, fs.statSync(file).size);
+  assert.equal(result.sha256, crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), 'the route can still verify the file');
+  assert.ok(logs.some((l) => l.lvl === 'warn' && /picture-only preview/.test(l.m) && /Invalid data/.test(l.m)), 'the log says why');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).filter((f) => f.startsWith('.preview-')), [], 'no temporary file is left');
+});
+
+test('preview: a cancel during the sound step still stops the job (no picture-only fallback)', async (t) => {
+  const w = world(t);
+  const ac = new AbortController();
+  await assert.rejects(w.job({}, { signal: ac.signal, _muxPreview: async (_p, _w, out) => { fs.writeFileSync(out, 'partial'); ac.abort(); throw new Error('aborted'); } }));
+  const dir = path.join(w.scratch, w.reelId, 'make');
+  assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith('.preview-')) : [], [], 'a cancel leaves no temporary preview file');
+});
+
+test('preview: the REAL mux with a broken WAV falls back to the picture and the log carries ffmpeg\'s own reason', async (t) => {
+  const w = world(t);
+  const picture = path.join(w.projectDir, 'preview-fixture.mp4');
+  await ffmpeg(['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x64:r=30:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', picture]);
+  fs.writeFileSync(path.join(w.projectDir, 'audio', 'mix.wav'), 'this is not a wav file at all');
+  w.behave.render = async ({ options }) => {
+    fs.copyFileSync(picture, options.out);
+    return { result: { ...GOOD, windows: { total: 1, cached: 0, rendered: 1 }, outputs: [{ kind: 'video', path: options.out, bytes: fs.statSync(options.out).size }] } };
+  };
+  const result = await w.job({}, { _muxPreview: undefined });
+  assert.equal(result.previewAudio, 'failed');
+  const file = path.join(w.scratch, w.reelId, result.previewFile);
+  assert.equal(result.sha256, crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
+  const warn = w.logs.find((l) => l.l === 'warn' && /picture-only preview/.test(l.m));
+  assert.ok(warn, 'the fallback is logged');
+  assert.match(warn.m, /could not be added \(.+\)/, 'with ffmpeg\'s reason in brackets');
+  assert.doesNotMatch(warn.m, /[A-Za-z]:\\|\/Users\//, 'no absolute paths');
 });
 
 test('preview: an old preview file is removed before the render, so a failed render never shows the old one', async (t) => {

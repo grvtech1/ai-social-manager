@@ -33,6 +33,8 @@ import { z } from 'zod';
 import { AppError, invalid } from '../core/errors.js';
 import { jobSignal } from '../core/job-context.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
+import { sha256File } from '../core/util.js';
+import { ffmpeg } from '../media/ffmpeg.js';
 import { freeCommitMb } from '../media/memory.js';
 import { resolveEngineConfig } from '../reels/engine-config.js';
 import { cleanText } from '../reels/engine-progress.js';
@@ -180,11 +182,20 @@ async function measure(job, snap, { run, signal }) {
   return Object.freeze({ total: w.total, toRender: scheduleThere ? Math.max(0, w.total - w.cached) : w.total });
 }
 
+function previewWav(loaded) {
+  for (const field of ['audio.mix', 'audio.voice', 'mouth.vo']) {
+    const file = loaded.files.find((f) => f.field === field && /\.wav$/i.test(f.to));
+    if (file) return { rel: file.to, mode: field === 'audio.mix' ? 'mix' : 'voice' };
+  }
+  return null;
+}
+
 function makeRoom(job, plan, snap, { _freeMB, _dirs }, log) {
   const perWindowMB = DISK.windowMB[job.mode === 'full' ? 'full' : 'preview'];
+  const assemblies = job.mode === 'preview' && previewWav(job.loaded) ? 2 : 1;
   const { pruned } = ensureDiskBudget({
     keepReelId: job.reelId, scratchDir: job.config.scratchDir, ..._dirs, freeMB: _freeMB, minFreeDiskMB: job.config.minFreeDiskMB,
-    windowsToRender: plan.toRender, perWindowMB, videoMB: Math.ceil(plan.total * perWindowMB), keepFinal: job.mode === 'full', snapshotMB: snap.totalBytes / MB,
+    windowsToRender: plan.toRender, perWindowMB, videoMB: Math.ceil(assemblies * plan.total * perWindowMB), keepFinal: job.mode === 'full', snapshotMB: snap.totalBytes / MB,
   });
   if (pruned.length) log(`Freed disk space by removing the cache of ${pruned.length} other ${pruned.length === 1 ? 'reel' : 'reels'}`, null, 'info');
 }
@@ -202,10 +213,59 @@ async function renderPreview(job, snap, ctx) {
   const out = path.join(job.config.scratchDir, job.reelId, ...PREVIEW_PARTS);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.rmSync(out, { force: true }); // a failed render must never show the old preview
-  const { result, video } = await renderReel(job, snap, out, ctx);
-  // The size and the sha256 of the file tie this result to THIS render: the file name is shared by every preview of the reel, and
-  // the preview route serves the file only while it still has these bytes (a later render of the same reel replaces it).
-  return Object.freeze({ mode: 'preview', reelId: job.reelId, previewFile: PREVIEW_PARTS.join('/'), bytes: video.bytes, sha256: video.sha256, ...summary(result) });
+  const sound = previewWav(job.loaded);
+  // a NEW random folder (mkdtemp) for the picture: a fixed name in snap.dir could be a file the spec named and copied in
+  // (security review, 22 Nov); same pattern as the full mode's audio work folder
+  const picture = sound ? path.join(fs.mkdtempSync(path.join(snap.dir, '.app-preview-')), 'picture.mp4') : out;
+  const { result, video } = await renderReel(job, snap, picture, ctx);
+  if (!sound) return previewResult(job, result, video, 'none');
+
+  const temp = path.join(path.dirname(out), `.preview-${crypto.randomBytes(8).toString('hex')}.mp4`);
+  try {
+    ctx.log('Adding sound to the preview');
+    await ctx.muxPreview(picture, path.join(snap.dir, ...sound.rel.split('/')), temp, ctx.signal);
+    const final = { bytes: fs.statSync(temp).size, sha256: await sha256File(temp) };
+    ctx.signal?.throwIfAborted();
+    fs.renameSync(temp, out);
+    return previewResult(job, result, final, sound.mode);
+  } catch (err) {
+    // A cancel stops the job. Any other sound failure keeps the picture the engine already rendered (minutes of work) as a
+    // picture-only preview and says why, instead of failing the whole preview over its WAV.
+    if (ctx.signal?.aborted) throw err;
+    ctx.log(`${err?.message || 'The sound could not be added.'} Showing the picture-only preview.`, null, 'warn');
+    keepPicture(picture, out);
+    // measured from the file now in place (as the sound path does), not the runner's reported numbers
+    return previewResult(job, result, { bytes: fs.statSync(out).size, sha256: await sha256File(out) }, 'failed');
+  } finally {
+    quietly(ctx.log, 'Could not remove the temporary preview', () => fs.rmSync(temp, { force: true }));
+  }
+}
+
+// Move the rendered picture into the preview's place (same drive: a rename; else a copy).
+function keepPicture(picture, out) {
+  try { fs.renameSync(picture, out); } catch { fs.copyFileSync(picture, out); }
+}
+
+// The preview route checks these bytes and the SHA-256 against the file in the reel cache.
+function previewResult(job, result, video, previewAudio) {
+  return Object.freeze({ mode: 'preview', reelId: job.reelId, previewFile: PREVIEW_PARTS.join('/'),
+    bytes: video.bytes, sha256: video.sha256, previewAudio, ...summary(result) });
+}
+
+async function muxPreview(picture, wav, out, signal) {
+  try {
+    // The engine's picture starts at t=0. A short WAV must not cut off the picture. Both inputs are forced to their real
+    // format and to local files only, so neither can be read as a playlist / concat list that pulls in other files or the network.
+    await ffmpeg(['-nostdin', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mp4', '-i', picture,
+      '-protocol_whitelist', 'file', '-f', 'wav', '-i', wav,
+      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
+      '-af', 'apad', '-shortest', '-movflags', '+faststart', out], { timeoutMs: 90_000, signal });
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    // keep ffmpeg's own reason (its last line, no absolute paths, short): "the job log says why" must be true (code review, 22 Nov)
+    const why = cleanText(stripAbsPaths(String(err?.message ?? '').trim().split(/\r?\n/).pop() || 'unknown error'), 160);
+    throw new AppError('engine_assemble_failed', `The preview picture rendered, but its WAV could not be added (${why}). Check the audio file in the reel spec and make the preview again.`, { retryable: false });
+  }
 }
 
 /**
@@ -328,7 +388,7 @@ function plainError(err, signal) {
 
 /**
  * Run one engine.reels job. opts: { db, settings, payload, log, signal, reelsRoot, jobId }. The `_` options are for tests:
- * _run (the runner), _import (the importer), _prepareAudio (the audio check), _freeCommitMb, _freeMB, _dirs ({ mediaDir, systemDir }), _tools, _env.
+ * _run, _import, _prepareAudio, _muxPreview, _freeCommitMb, _freeMB, _dirs ({ mediaDir, systemDir }), _tools, _env.
  */
 export async function engineReelsJob(opts) {
   try {
@@ -340,7 +400,7 @@ export async function engineReelsJob(opts) {
 
 async function runJob(opts) {
   const { db, settings, log = () => {}, signal = jobSignal(), reelsRoot = reelsProjectsRoot(), jobId = null } = opts;
-  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio };
+  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio, muxPreview: opts._muxPreview ?? muxPreview };
   signal?.throwIfAborted();
   const job = prepare({ ...opts, reelsRoot });
   for (const reason of Object.values(job.config.reasons)) log(stripAbsPaths(reason), null, 'warn'); // a value that fell back to its default, and why
