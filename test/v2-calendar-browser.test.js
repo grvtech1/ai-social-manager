@@ -111,6 +111,13 @@ function boot() {
       if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.text}: ${r.exceptionDetails.exception?.description ?? ''}`);
       return r.result.value;
     };
+    const waitFor = async (expression) => {
+      for (let i = 0; i < 60; i += 1) {
+        if (await evalJs(expression)) return;
+        await sleep(100);
+      }
+      assert.fail(`Timed out waiting for ${expression}`);
+    };
     const open = async ({ width = 1440 } = {}) => {
       await send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 600 });
       await send('Page.navigate', { url: `${base}/fixture.html?n=${Math.random()}` });
@@ -121,7 +128,7 @@ function boot() {
       assert.equal(await evalJs('window.__ready === true'), true, 'the fixture page drew');
       await sleep(300);
     };
-    return { evalJs, open, close: async () => { await browser.close().catch(() => {}); server.close(); } };
+    return { evalJs, waitFor, open, close: async () => { await browser.close().catch(() => {}); server.close(); } };
   })();
   return booting;
 }
@@ -359,10 +366,10 @@ test('Pick topic: when the server says no, the sheet stays open and a line says 
 });
 
 test('Edit slot: the sheet starts from the slot, a missing title is refused under the field, Save sends the five fields, the sheet closes and focus returns', { skip }, async () => {
-  const { evalJs, open } = await boot();
+  const { evalJs, open, waitFor } = await boot();
   await open({ width: 1440 });
   await evalJs('document.querySelector("[data-action=edit][data-slot=s1]").click()');
-  await sleep(500);
+  await waitFor('Boolean(document.getElementById("slot-title"))');
   assert.equal(await evalJs('document.querySelector("dialog[open] h2").textContent'), 'Edit slot for Fri 6 Nov');
   assert.equal(await evalJs('document.getElementById("slot-title").value'), 'Explain AI glasses');
   assert.equal(await evalJs('document.getElementById("slot-hook").value'), 'A hook for glasses');
@@ -371,13 +378,13 @@ test('Edit slot: the sheet starts from the slot, a missing title is refused unde
   assert.equal(await evalJs('document.getElementById("slot-notes").value'), 'Use the demo clip');
   await evalJs('document.getElementById("slot-title").value = "  "');
   await evalJs('document.querySelector("[data-dialog-role=submit]").click()');
-  await sleep(200);
+  await waitFor('document.activeElement.id === "slot-title" && Boolean(document.getElementById("slot-title-err")?.textContent)');
   assert.match(await evalJs('document.getElementById("slot-title-err").textContent'), /Write a title\./);
   assert.equal(await evalJs('document.activeElement.id'), 'slot-title', 'focus goes to the field that needs a fix');
   assert.deepEqual(await evalJs(calls()), [], 'nothing was sent');
   await evalJs('(() => { document.getElementById("slot-title").value = "Glasses, simply"; document.getElementById("slot-status").value = "in_production"; document.getElementById("slot-date").value = "2026-11-08"; })()');
   await evalJs('document.querySelector("[data-dialog-role=submit]").click()');
-  await sleep(600);
+  await waitFor(`!document.querySelector("dialog[open]") && ${TOASTS}.includes("The slot is saved.")`);
   assert.deepEqual(await evalJs(calls()), ['PUT /api/calendar/s1 {"title":"Glasses, simply","hook":"A hook for glasses","date":"2026-11-08","status":"in_production","notes":"Use the demo clip"}']);
   assert.equal(await evalJs('document.querySelector("dialog[open]")'), null);
   assert.deepEqual(await evalJs(TOASTS), ['The slot is saved.']);
