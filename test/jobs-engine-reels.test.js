@@ -298,7 +298,28 @@ test('preview: a sound step that fails keeps the rendered picture as a picture-o
 test('preview: a cancel during the sound step still stops the job (no picture-only fallback)', async (t) => {
   const w = world(t);
   const ac = new AbortController();
-  await assert.rejects(w.job({}, { signal: ac.signal, _muxPreview: async () => { ac.abort(); throw new Error('aborted'); } }));
+  await assert.rejects(w.job({}, { signal: ac.signal, _muxPreview: async (_p, _w, out) => { fs.writeFileSync(out, 'partial'); ac.abort(); throw new Error('aborted'); } }));
+  const dir = path.join(w.scratch, w.reelId, 'make');
+  assert.deepEqual(fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.startsWith('.preview-')) : [], [], 'a cancel leaves no temporary preview file');
+});
+
+test('preview: the REAL mux with a broken WAV falls back to the picture and the log carries ffmpeg\'s own reason', async (t) => {
+  const w = world(t);
+  const picture = path.join(w.projectDir, 'preview-fixture.mp4');
+  await ffmpeg(['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x64:r=30:d=1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', picture]);
+  fs.writeFileSync(path.join(w.projectDir, 'audio', 'mix.wav'), 'this is not a wav file at all');
+  w.behave.render = async ({ options }) => {
+    fs.copyFileSync(picture, options.out);
+    return { result: { ...GOOD, windows: { total: 1, cached: 0, rendered: 1 }, outputs: [{ kind: 'video', path: options.out, bytes: fs.statSync(options.out).size }] } };
+  };
+  const result = await w.job({}, { _muxPreview: undefined });
+  assert.equal(result.previewAudio, 'failed');
+  const file = path.join(w.scratch, w.reelId, result.previewFile);
+  assert.equal(result.sha256, crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
+  const warn = w.logs.find((l) => l.l === 'warn' && /picture-only preview/.test(l.m));
+  assert.ok(warn, 'the fallback is logged');
+  assert.match(warn.m, /could not be added \(.+\)/, 'with ffmpeg\'s reason in brackets');
+  assert.doesNotMatch(warn.m, /[A-Za-z]:\\|\/Users\//, 'no absolute paths');
 });
 
 test('preview: an old preview file is removed before the render, so a failed render never shows the old one', async (t) => {

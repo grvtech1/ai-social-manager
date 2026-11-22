@@ -262,7 +262,9 @@ async function muxPreview(picture, wav, out, signal) {
       '-af', 'apad', '-shortest', '-movflags', '+faststart', out], { timeoutMs: 90_000, signal });
   } catch (err) {
     if (signal?.aborted) throw err;
-    throw new AppError('engine_assemble_failed', 'The preview picture rendered, but its WAV could not be added. Check the audio file in the reel spec and make the preview again.', { retryable: false });
+    // keep ffmpeg's own reason (its last line, no absolute paths, short): "the job log says why" must be true (code review, 22 Nov)
+    const why = cleanText(stripAbsPaths(String(err?.message ?? '').trim().split(/\r?\n/).pop() || 'unknown error'), 160);
+    throw new AppError('engine_assemble_failed', `The preview picture rendered, but its WAV could not be added (${why}). Check the audio file in the reel spec and make the preview again.`, { retryable: false });
   }
 }
 
