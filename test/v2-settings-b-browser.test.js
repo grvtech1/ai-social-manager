@@ -30,6 +30,24 @@ test.after(async () => { if (shell) await shell.close(); });
 
 const countPrimary = '[...document.querySelectorAll("#view .btn-primary, #view .btn-neo")].filter((b) => b.getClientRects().length).length';
 
+async function visitSettingsTabs(page, width, verify) {
+  await page.open('#/settings/brand', { width });
+  await page.wait('location.hash.startsWith("#/settings/brand") && Boolean(document.querySelector("#view .pp-tabs"))');
+  for (const [section, tabs] of Object.entries(SECTIONS)) {
+    const sectionLink = `.pps-nav-link[href="#/settings/${section}"]`;
+    await page.wait(`Boolean(document.querySelector(${JSON.stringify(sectionLink)}))`);
+    await page.evalJs(`document.querySelector(${JSON.stringify(sectionLink)}).click()`);
+    await page.wait(`Boolean(document.querySelector(${JSON.stringify(`${sectionLink}[aria-current="page"]`)})) && !document.getElementById('view').hasAttribute('aria-busy')`);
+    for (const tab of tabs) {
+      const tabButton = `#view [role="tab"][data-tab="${tab}"]`;
+      await page.wait(`Boolean(document.querySelector(${JSON.stringify(tabButton)}))`);
+      await page.evalJs(`document.querySelector(${JSON.stringify(tabButton)}).click()`);
+      await page.wait(`Boolean(document.querySelector(${JSON.stringify(`#view [role="tabpanel"][data-tab="${tab}"]:not([hidden])`)}))`);
+      await verify(section, tab);
+    }
+  }
+}
+
 test('browser 1440: the frame (header, six-link menu, tabs) and exactly one primary button once something changed', { skip }, async (t) => {
   const s = await need(t);
   if (!s) return;
@@ -49,19 +67,15 @@ test('browser 1440: the frame (header, six-link menu, tabs) and exactly one prim
 test('browser 1440: every control has a label that points at it, and every aria-describedby points at something that exists', { skip }, async (t) => {
   const s = await need(t);
   if (!s) return;
-  for (const [section, tabs] of Object.entries(SECTIONS)) {
-    for (const tab of tabs) {
-      await s.open(`#/settings/${section}?tab=${tab}`);
-      await s.wait('document.querySelector("#view .pp-tabs") !== null');
-      const bad = await s.evalJs(`JSON.stringify([...document.querySelectorAll('#view .pp-tabs__panel:not([hidden]) :is(input:not([type=radio]):not([type=checkbox]):not([type=file]), select, textarea)')].flatMap((el) => {
-        const out = [];
-        if (!el.labels || el.labels.length === 0) out.push(el.id + ': no label');
-        for (const id of (el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean)) if (!document.getElementById(id)) out.push(el.id + ': missing ' + id);
-        return out;
-      }))`);
-      assert.deepEqual(JSON.parse(bad), [], `${section}/${tab}`);
-    }
-  }
+  await visitSettingsTabs(s, 1440, async (section, tab) => {
+    const bad = await s.evalJs(`JSON.stringify([...document.querySelectorAll('#view .pp-tabs__panel:not([hidden]) :is(input:not([type=radio]):not([type=checkbox]):not([type=file]), select, textarea)')].flatMap((el) => {
+      const out = [];
+      if (!el.labels || el.labels.length === 0) out.push(el.id + ': no label');
+      for (const id of (el.getAttribute('aria-describedby') || '').split(' ').filter(Boolean)) if (!document.getElementById(id)) out.push(el.id + ': missing ' + id);
+      return out;
+    }))`);
+    assert.deepEqual(JSON.parse(bad), [], `${section}/${tab}`);
+  });
 });
 
 test('browser 1440: the save bar appears after a change, says the count, and goes when the old value is typed back', { skip }, async (t) => {
@@ -213,21 +227,17 @@ test('browser 390: each tab of each section stays under 2,500 px, has no sideway
   if (!s) return;
   const tall = [];
   const small = [];
-  for (const [section, tabs] of Object.entries(SECTIONS)) {
-    for (const tab of tabs) {
-      await s.open(`#/settings/${section}?tab=${tab}`, { width: 390 });
-      await s.wait('document.querySelector("#view .pp-tabs") !== null');
-      await s.sleep(250);
-      const m = JSON.parse(await s.evalJs(`JSON.stringify({
+  await visitSettingsTabs(s, 390, async (section, tab) => {
+    await s.sleep(250);
+    const m = JSON.parse(await s.evalJs(`JSON.stringify({
         h: document.getElementById('view').scrollHeight,
         wide: document.documentElement.scrollWidth > window.innerWidth,
         small: [...document.querySelectorAll('#view .pp-tabs__panel:not([hidden]) :is(.input, select, button, summary, .switch, .opt), #view .pps-nav-link, #view [role=tab]')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().height < ${MIN_TARGET} - 0.5).map((e) => (e.id || e.className || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().height)),
-      })`));
-      if (m.h > MAX_PHONE_HEIGHT) tall.push(`${section}/${tab}: ${m.h} px`);
-      assert.equal(m.wide, false, `${section}/${tab}: sideways scroll at 390`);
-      small.push(...m.small.map((x) => `${section}/${tab}: ${x}`));
-    }
-  }
+    })`));
+    if (m.h > MAX_PHONE_HEIGHT) tall.push(`${section}/${tab}: ${m.h} px`);
+    assert.equal(m.wide, false, `${section}/${tab}: sideways scroll at 390`);
+    small.push(...m.small.map((x) => `${section}/${tab}: ${x}`));
+  });
   assert.deepEqual(tall, [], 'sections taller than the plan allows (report the numbers)');
   assert.deepEqual(small, [], 'targets under 44 px');
 });
