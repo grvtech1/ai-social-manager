@@ -154,7 +154,7 @@ function boot() {
 test.after(async () => { if (booting) await (await booting).close(); });
 
 const text = (sel) => `document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`;
-const primaryDisabled = 'document.getElementById("vd-primary")?.getAttribute("aria-disabled")';
+const primaryAction = 'document.getElementById("vd-primary")?.dataset.action';
 const overflow = 'document.documentElement.scrollWidth - document.documentElement.clientWidth';
 
 for (const width of [390, 1280]) {
@@ -165,7 +165,7 @@ for (const width of [390, 1280]) {
     assert.equal(await evalJs('document.querySelectorAll("#vdetail [data-accept]").length'), 1, 'one box');
     assert.match(await evalJs(text('#vdetail .pp-tabs__panel[data-tab="checks"]')), /32\.2s for "AI in 30 Seconds" \(≤ 30s\)\./);
     assert.equal(await evalJs('document.querySelectorAll("#vdetail .warnlist [data-seek=\\"12.4\\"]").length'), 1, 'a chip for the moment named');
-    assert.equal(await evalJs(primaryDisabled), 'true');
+    assert.equal(await evalJs(primaryAction), 'open-checks');
     assert.equal(await evalJs(text('#vd-primary-why')), 'Tick "I watched this version" to approve');
     assert.equal(await evalJs(overflow), 0, 'no sideways scroll');
     await shot(`fixture-${width}-1-before`);
@@ -184,7 +184,7 @@ for (const width of [390, 1280]) {
     await evalJs('(() => { const b = document.getElementById("qc-accept"); b.focus(); b.click(); })()');
     await waitFor('document.getElementById("qc-accept")?.checked === true', 'ticked again');
     await evalJs('document.querySelector("[data-manual]").click()');
-    await waitFor(`document.getElementById("vd-primary")?.getAttribute("aria-disabled") === null`, 'Approve enabled');
+    await waitFor(`${primaryAction} === 'approve'`, 'Approve enabled');
     await shot(`fixture-${width}-2-ticked`);
     await evalJs('document.getElementById("vd-primary").click()');
     await waitFor(`document.querySelector("#vdetail #vd-primary")?.getAttribute("data-action") === "publish"`, 'the Publish button after approving');
@@ -208,9 +208,11 @@ for (const width of [390, 1280]) {
     // c1 may be approved by the test above (the stub keeps state per page load: a fresh load starts clean)
     await evalJs('(() => { const b = document.getElementById("qc-accept"); b.focus(); b.click(); })()');
     await waitFor('document.getElementById("qc-accept")?.checked === true', 'ticked');
+    await evalJs('document.querySelector("[data-manual]").click()');
     await evalJs('window.__rerender("c1")');
     await waitFor(`/This version changed after you ticked/.test(document.querySelector('#vdetail .pp-tabs__panel[data-tab="checks"]')?.textContent ?? '')`, 'the stale sentence');
     assert.equal(await evalJs('document.getElementById("qc-accept").checked'), false, 'the box is clear again');
+    assert.equal(await evalJs('document.querySelector("[data-manual]").checked'), false, 'manual checks reset for the new render');
     assert.equal(await evalJs(text('#vd-primary-why')), 'Tick "I watched this version" to approve');
     await shot(`fixture-${width}-5-stale`);
   });
@@ -248,10 +250,10 @@ for (const width of [390, 1280]) {
     assert.equal(await evalJs('document.activeElement?.id'), 'qc-privacy-0', 'focus stays on the box');
     assert.equal(await evalJs(text('#vdetail .status-line')), 'Needs a fix: Screens show no private information.', 'one screen is not enough');
     await evalJs('(() => { const b = document.getElementById("qc-privacy-1"); b.focus(); b.click(); })()');
-    await waitFor(`document.querySelector("#vdetail .status-line")?.textContent === "Your turn: watch it once with sound, then tick what you checked."`, 'no blocker left');
+    await waitFor(`document.querySelector("#vdetail .status-line")?.textContent === "Watch once with sound."`, 'no blocker left');
     await waitFor(`/Screen confirmed/.test(document.getElementById("announce-polite").textContent)`, 'the polite announcement');
     await evalJs('document.querySelector("[data-manual]").click()');
-    await waitFor(`document.getElementById("vd-primary")?.getAttribute("aria-disabled") === null`, 'Approve enabled');
+    await waitFor(`${primaryAction} === 'approve'`, 'Approve enabled');
     await shot(`fixture-${width}-8-screens-confirmed`);
     await evalJs('document.getElementById("vd-primary").click()');
     await waitFor(`document.querySelector("#vdetail #vd-primary")?.getAttribute("data-action") === "publish"`, 'Publish after approving');

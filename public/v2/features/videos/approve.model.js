@@ -8,6 +8,11 @@ const T = STRINGS.videos;
 const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 const plural = (n, forms, vars = {}) => fmt(forms[n === 1 ? 'one' : 'other'], { n, ...vars });
 
+export function manualKey(d) {
+  if (!d?.item?.id || !d.version?.id || !d.render?.id || !d.qc?.id || d.qc.render_id !== d.render.id) return '';
+  return JSON.stringify([d.item.id, d.version.id, d.render.id, d.qc.id]);
+}
+
 export function qcView(d) {
   const qc = d?.qc;
   if (!qc) return null;

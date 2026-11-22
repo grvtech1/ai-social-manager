@@ -162,13 +162,14 @@ export const STRINGS = deepFreeze({
     },
     detail: {
       back: 'All videos', edit: 'Edit video', editHint: 'Captions, scenes, voice, music and moves in one place', tabsLabel: 'Video sections', details: 'Video details',
+      version: 'Version {n}',
       eyebrow: '{seconds} s · 9:16 video', scene: 'Scene {n}', roles: { hook: 'Hook', context: 'Context', explanation: 'Explanation', takeaway: 'Takeaway', cta: 'Call to action' }, noVideo: 'No video yet. The cover and stills are drafts from the script.', noFile: 'The video file is not on this computer. This is its cover.',
-      tabs: { checks: 'Checks', script: 'Script', takes: 'Takes', details: 'Details' },
+      tabs: { checks: 'Checks', script: 'Script', takes: 'Takes', details: 'Details', publishing: 'Publishing' },
     },
     status: {
       fix: 'Needs a fix: {why}', fixSub: 'The other platforms are not affected.', fixSubAll: 'Press the button to try again.',
       ready: 'Your turn: publish it.', readySub: '{passed} · {warns}', readySubNone: 'Approved. Nothing is waiting except publishing.',
-      review: 'Your turn: watch it once with sound, then tick what you checked.', reviewSub: '{passed} · {warns} · {manual} to check yourself',
+      review: 'Watch once with sound.', reviewSub: '{passed} · {warns} · {manual} to check yourself',
       checksPassed: { one: '{n} check passed', other: '{n} checks passed' }, warnsAccepted: { one: '{n} warning accepted', other: '{n} warnings accepted' }, warnsToAccept: { one: '{n} warning to accept', other: '{n} warnings to accept' },
       record: 'Your turn: record your lines.', recordSub: 'Recording shows one line at a time.',
       writing: 'The app is writing the script.', writingSub: 'About 1 minute. Nothing to do.',
@@ -191,7 +192,7 @@ export const STRINGS = deepFreeze({
       checkAgain: 'Open the checks', addNumbers: 'Add numbers', openIdeas: 'Open Ideas', changeTime: 'Change time',
     },
     gate: {
-      ready: 'Approve is ready.',
+      ready: 'Approve is ready.', goTo: { one: 'Go to {n} check', other: 'Go to {n} checks' },
       tick: { one: 'Tick {n} check to approve', other: 'Tick {n} checks to approve' }, tickMore: { one: 'Tick {n} more check to approve', other: 'Tick {n} more checks to approve' },
       mustFix: { one: 'Fix {n} check to approve', other: 'Fix {n} checks to approve' }, needTick: { one: 'Tick "I watched this version" to approve', other: 'Tick "I watched this version" to approve' },
     },
@@ -202,6 +203,13 @@ export const STRINGS = deepFreeze({
       warns: { one: '{n} warning', other: '{n} warnings' }, warnsNote: 'Approving accepts these warnings.', warnsDone: 'Accepted when you approved.',
       seekFrom: 'Play from {time}', manual: 'Check these yourself', manualLeft: { one: '{n} to check yourself', other: '{n} to check yourself' }, manualDone: 'All {n} checked by you',
       fails: { one: '{n} check failed', other: '{n} checks failed' },
+    },
+    destinations: {
+      heading: 'Platform status', none: 'No publishing destinations are selected.', review: 'Needs approval', ready: 'Ready to schedule',
+      notSent: 'Not sent', cancelled: 'Cancelled', published: 'Published', pending: 'Queued', scheduled: 'Scheduled',
+      publishing: 'Sending', processing: 'Processing on the platform', reconcile: 'Check the platform',
+      action: 'Needs attention', private: 'Uploaded privately', unlisted: 'Uploaded unlisted',
+      earlier: 'Earlier version', previousCancelled: 'Previous attempt cancelled',
     },
     // QC single tick: the failing checks in the Checks tab and his one tick. {when} is a day and time such as "9 Nov, 18:40".
     accept: {

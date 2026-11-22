@@ -154,6 +154,21 @@ test('Facebook over 90 s: off, unticked, the reason is visible and linked, and a
   assert.deepEqual(h.sent[0].body.platforms, ['youtube', 'instagram']);
 });
 
+test('published and in-flight destinations stay out of a new publish request', async () => {
+  const h = open({ video: { durationS: 136, lockedPlatforms: { youtube: 'Published', facebook: 'Processing on the platform' } } });
+  await tick();
+  for (const [key, reason] of [['youtube', 'Published'], ['facebook', 'Processing on the platform']]) {
+    const box = h.box(key);
+    assert.equal(box.disabled, true);
+    assert.equal(box.checked, false);
+    assert.equal(h.doc.getElementById(box.getAttribute('aria-describedby')).textContent, reason);
+  }
+  h.box('youtube').checked = true; // a restored form value still cannot submit a disabled destination
+  h.primary().click();
+  await tick();
+  assert.deepEqual(h.sent[0].body.platforms, ['instagram']);
+});
+
 test('no platform ticked: nothing is sent, the reason is shown and said (assertive), and focus goes to the first platform box', async () => {
   const h = open();
   await tick();
