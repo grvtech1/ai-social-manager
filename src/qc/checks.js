@@ -272,6 +272,11 @@ function markerCaptionCheck(timings) {
 
 /** Do the captions agree with what was said? Decided from how the recording was timed. */
 export function captionMatchCheck(timings) {
+  if (timings.timingMethod === 'external_edit_timeline') {
+    return check(...CAPTION_MATCH, 'Narration and captions agree', 'manual',
+      'Scene and caption times came from the finished edit. The app has the cut timings and captions for seeking and export.',
+      'Watch once with sound and check the burned-in captions against the words you hear.');
+  }
   // A transcript saved with the clip: only a recogniser's or a person's word times count as heard.
   // Script words spread over a sentence (or a transcript that does not say how it was made) have
   // valid timestamps but nobody has confirmed them against the voice.
