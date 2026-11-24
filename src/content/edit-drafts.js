@@ -10,15 +10,14 @@ import { savedTranscript } from '../media/transcript.js';
 import { getSettings } from '../core/settings.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { enqueue } from '../jobs/queue.js';
-import { canonicalJson, nowIso, parseJson, sha256File } from '../core/util.js';
+import { canonicalJson, newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { paths } from '../config.js';
 import { insideDir } from '../core/safe-paths.js';
 import { clipSource } from './edit-timeline.js';
 import { probe } from '../media/ffmpeg.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
+import { MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntries, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor } from './edit-history.js';
 
-const MAX_HISTORY = 60;
-const MAX_DRAFT_BYTES = 8 * 1024 * 1024;
 const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
 function json(value) { return JSON.stringify(value); }
 function readRow(db, id) { return db.get('SELECT * FROM edit_drafts WHERE content_id = ?', id); }
@@ -30,10 +29,7 @@ function decode(row, version) {
     base = JSON.parse(row.base_json);
     commands = JSON.parse(row.commands_json);
     if (!project?.package || !base?.package || !Array.isArray(commands) || !Number.isSafeInteger(row.rev) || !Number.isSafeInteger(row.cursor) || row.cursor < 0 || row.cursor > commands.length || commands.length > MAX_HISTORY) throw new Error('invalid draft');
-    for (const entry of commands) {
-      if (!entry?.before?.package || !entry?.after?.package || typeof entry.at !== 'string') throw new Error('invalid history');
-      parseEditorCommand(entry.command);
-    }
+    checkEntries(commands);
   } catch {
     const error=conflict('This saved draft cannot be read', 'Reset the draft to the current saved version. Your saved versions and original media are unchanged.');
     error.details={rev:row.rev,resettable:Number.isSafeInteger(row.rev)};
@@ -44,7 +40,7 @@ function decode(row, version) {
     canUndo: row.cursor > 0, canRedo: row.cursor < commands.length,
     dirty: !sameProject(project, base), stale: row.base_version_id !== version?.id,
     updatedAt: row.updated_at,
-    history: commands.map((c,i) => ({ type: c.command.type, at: c.at, applied: i < row.cursor })),
+    history: historyItems(commands, row.cursor),
   };
 }
 
@@ -156,19 +152,22 @@ function assertMovableRecording(db, id, pkg) {
   }
 }
 
+/** One command on a project, with the checks every command gets (a recording's fixed order, music from this video or the library). */
+function applyChecked(db, id, project, command, prepared) {
+  if (['point.move','point.remove','point.split','point.duplicate'].includes(command.type)) assertMovableRecording(db, id, project.package);
+  if (command.type === 'music.set') assertMusic(db, id, command);
+  if (command.type === 'preset.apply') assertMusic(db,id,command.editSettings.music);
+  return applyEditorCommand(project, command, commandContext(db, id, command, prepared,project));
+}
+
 export function commandEditorDraft(db, id, rev, input, prepared = {}) {
   const command = parseEditorCommand(input);
   return db.tx(() => {
     const { row } = checkedRow(db, id, rev);
     const project = JSON.parse(row.project_json);
-    if (['point.move','point.remove','point.split','point.duplicate'].includes(command.type)) assertMovableRecording(db, id, project.package);
-    if (command.type === 'music.set') assertMusic(db, id, command);
-    if (command.type === 'preset.apply') assertMusic(db,id,command.editSettings.music);
-    const result = applyEditorCommand(project, command, commandContext(db, id, command, prepared,project));
+    const result = applyChecked(db, id, project, command, prepared);
     if (sameProject(project, result.project)) return decode(row, requireVersion(db, id));
-    let commands = JSON.parse(row.commands_json).slice(0, row.cursor);
-    commands.push({ command: result.command, before: project, after: result.project, at: nowIso() });
-    if (commands.length > MAX_HISTORY) commands = commands.slice(-MAX_HISTORY);
+    const commands = appendEntries(JSON.parse(row.commands_json), row.cursor, [{ command: result.command, before: project, after: result.project, at: nowIso() }]);
     const draft = persist(db, id, row, result.project, commands, commands.length);
     // [slice3-relink] For asset.relink: include both asset ids and sha256 hashes in the audit
     // log so every replacement is traceable without inspecting raw package JSON.
@@ -186,6 +185,40 @@ export function commandEditorDraft(db, id, rev, input, prepared = {}) {
     } else {
       db.audit('owner', 'editor.command', id, { type: command.type, rev: draft.rev });
     }
+    return draft;
+  });
+}
+
+/** The effective steps of a batch: a command that changes nothing leaves no step; the first failure names its place in the list. */
+function applyBatch(db, id, project, commands) {
+  let current = project;
+  const steps = [];
+  commands.forEach((command, i) => {
+    try {
+      const result = applyChecked(db, id, current, command, {}); // no server-made file marker: scene.clip and asset.relink cannot ride in a batch
+      if (!sameProject(current, result.project)) steps.push({ command: result.command, before: current, after: result.project });
+      current = result.project;
+    } catch (error) { throw failedAt(i, commands.length, error); }
+  });
+  return steps;
+}
+
+/**
+ * N commands as ONE history step, all or nothing: `{ commands, by: 'owner' | 'rules' | 'ai', why?, expectedRev }`.
+ * Same compare-and-swap, stale-version and size rules as one command. If any command fails nothing is written and the
+ * error names it ("Command 3 of 4 failed"). Undo and redo move over the whole batch; the oldest whole steps make room.
+ */
+export function commandsEditorDraft(db, id, input) {
+  const { commands, by, why } = checkBatch(input);
+  return db.tx(() => {
+    const { row } = checkedRow(db, id, input.expectedRev);
+    const steps = applyBatch(db, id, JSON.parse(row.project_json), commands);
+    if (!steps.length) return decode(row, requireVersion(db, id));
+    const project = steps.at(-1).after;
+    const entries = batchEntries(steps, { by, why, at: nowIso(), batchId: newId('bat') });
+    const history = fitBytes(appendEntries(JSON.parse(row.commands_json), row.cursor, entries), Buffer.byteLength(json(project)));
+    const draft = persist(db, id, row, project, history, history.length);
+    db.audit('owner', 'editor.batch', id, { types: steps.map((s) => s.command.type), by, rev: draft.rev });
     return draft;
   });
 }
@@ -247,10 +280,9 @@ function travel(db, id, rev, direction) {
   return db.tx(() => {
     const { row, version } = checkedRow(db, id, rev);
     const commands = JSON.parse(row.commands_json);
-    const cursor = row.cursor + direction;
-    if (cursor < 0 || cursor > commands.length) return decode(row, version);
-    const project = direction < 0 ? commands[cursor].before : commands[cursor - 1].after;
-    const draft = persist(db, id, row, project, commands, cursor);
+    const move = moveCursor(commands, row.cursor, direction);
+    if (!move) return decode(row, version);
+    const draft = persist(db, id, row, move.project, commands, move.cursor);
     db.audit('owner', direction < 0 ? 'editor.undo' : 'editor.redo', id, { rev: draft.rev });
     return draft;
   });
