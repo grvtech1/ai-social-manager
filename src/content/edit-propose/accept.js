@@ -11,6 +11,7 @@ import { commandsEditorDraft, getEditorDraft } from '../edit-drafts.js';
 import { proposalContext } from './context.js';
 import { JOB_TYPE, assertEnabled, noLongerFits, notReady, parseBody, refused, stale, unreadable, used } from './job.js';
 import { MAX_ITEMS, REASON_MAX, REPLY_MAX, REQUEST_MAX, refusalFor } from './policy.js';
+import { plainText } from './text.js';
 import { validateProposal } from './validate.js';
 
 const PICK = 'Choose the changes to use from this suggestion';
@@ -129,7 +130,8 @@ function stateOf(db, contentId, id, stored) {
 export function proposalView(db, contentId) {
   const job = db.get("SELECT * FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1", JOB_TYPE, contentId);
   if (!job) return { status: 'none' };
-  const head = { id: job.id, status: job.status, request: String(parseJson(job.payload_json, {}).request ?? ''), at: job.finished_at ?? job.created_at };
+  // The request is shown as plain text (markup, links, paths and keys removed); the stored one stays as it was typed.
+  const head = { id: job.id, status: job.status, request: plainText(String(parseJson(job.payload_json, {}).request ?? ''), REQUEST_MAX), at: job.finished_at ?? job.created_at };
   if (job.status !== 'succeeded') return job.last_error ? { ...head, error: job.last_error } : head;
   const parsed = storedProposal.safeParse(parseJson(job.result_json, null));
   if (!parsed.success) return { ...head, status: 'failed', error: unreadable().message };

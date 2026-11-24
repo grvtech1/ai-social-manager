@@ -40,6 +40,11 @@ async function ask(aiCall, args, log) {
   }
 }
 
+const MODEL_MAX = 60; // characters of a model id kept in a stored proposal (accept.js allows 120 for `by`)
+const PROVIDER_MAX = 30;
+/** A provider or model id as safe characters only, cut to `max`; 'unknown' when nothing is left. */
+const safeName = (value, max) => String(value ?? '').replace(/[^\w.:/@+-]/g, '').slice(0, max) || 'unknown';
+
 /** The proposal as stored: what was accepted (with the model's own form, so accepting can check it again) and what was skipped. */
 function resultOf({ draft, inputs, raw, verdict, res }) {
   return {
@@ -49,8 +54,8 @@ function resultOf({ draft, inputs, raw, verdict, res }) {
     items: verdict.accepted.map((a) => ({ index: a.index, command: a.command, ask: raw.items[a.index].cmd, why: a.why, flags: a.flags })),
     skipped: verdict.rejected,
     reply: verdict.reply,
-    by: `ai:${res.provider ?? 'unknown'}/${res.model ?? 'unknown'}`,
-    model: String(res.model ?? 'unknown'),
+    by: `ai:${safeName(res.provider, PROVIDER_MAX)}/${safeName(res.model, MODEL_MAX)}`,
+    model: safeName(res.model, MODEL_MAX),
     truncated: inputs.truncated,
   };
 }
