@@ -18,6 +18,7 @@ import { probe } from '../media/ffmpeg.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntry, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor, stepDetail } from './edit-history.js';
 import { historyContext } from './edit-history-context.js';
+import { bakedNotice } from './baked.js';
 
 const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
 function json(value) { return JSON.stringify(value); }
@@ -42,6 +43,7 @@ function decode(row, version) {
     dirty: !sameProject(project, base), stale: row.base_version_id !== version?.id,
     updatedAt: row.updated_at,
     history: historyItems(commands, row.cursor),
+    ...bakedNotice(version),
   };
 }
 
