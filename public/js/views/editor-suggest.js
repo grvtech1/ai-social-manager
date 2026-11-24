@@ -1,0 +1,299 @@
+// R5 P5a: the "Suggest edits" panel of the editor workspace (plan 2.2). The creator asks in plain words, the server (a laptop job
+// that uses free Gemini) answers with a list of changes, and he ticks the ones he wants. Only "Use selected" puts anything in the
+// draft; this panel never renders, saves a version, approves or publishes, and calls only the four proposal routes:
+//   GET .../editor/proposal      the latest suggestion (it also says whether the feature is on: 404 = off, the panel stays hidden)
+//   POST .../editor/propose      ask
+//   POST .../editor/proposal/accept { proposalId, pick }     POST .../editor/proposal/skip { proposalId }
+// All text from the server is shown as text (the html helper escapes it). Polls every 2 s while asking, not while the tab is hidden.
+import { api, html, mount, scrollBehavior } from '../lib.js';
+import { EDITOR_SUGGEST as S } from '../strings.js';
+import { SUGGEST_LIMITS, checkRequest, errorMessage, suggestionModel } from '../editor-suggest-model.js';
+import { cardHtml } from './editor-diff-card.js';
+
+const NONE = suggestionModel(null);
+const fill = (template, n) => template.replace('{n}', () => String(n));
+const FRESH = { model: NONE, proposalId: null, picked: [], misfits: {}, general: [], notice: '', error: '', retry: null, busy: false, slow: false, watching: false, attempt: 1 };
+
+class Panel {
+  constructor(el, { id, onApplied, video, pollMs, slowMs }) {
+    Object.assign(this, { el, base: `/api/content/${encodeURIComponent(id)}/editor`, onApplied, video, pollMs, slowMs });
+    this.st = FRESH;
+    this.timer = null;
+    this.slowTimer = null;
+    this.stopPlay = null;
+    this.paused = false;
+    this.disposed = false;
+    this.handlers = {
+      click: (e) => this.click(e),
+      change: (e) => { if (e.target.matches?.('[data-sg-pick]')) this.picks(); },
+      submit: (e) => { if (e.target.matches?.('[data-sg-form]')) { e.preventDefault(); this.submitAsk(); } },
+    };
+    this.onVisible = () => { if (!document.hidden && this.paused && !this.disposed) { this.paused = false; this.tick(); } };
+  }
+
+  q(selector) { return this.el.querySelector(selector); }
+  url(action) { return `${this.base}/${action}`; }
+
+  start() {
+    for (const [name, fn] of Object.entries(this.handlers)) this.el.addEventListener(name, fn);
+    document.addEventListener('visibilitychange', this.onVisible);
+    return this.probe();
+  }
+
+  destroy() {
+    this.disposed = true;
+    this.stopPolling();
+    this.stopPlay?.();
+    for (const [name, fn] of Object.entries(this.handlers)) this.el.removeEventListener(name, fn);
+    document.removeEventListener('visibilitychange', this.onVisible);
+  }
+
+  /** The new state, then redraw what changed: the lines always; the body (cards, buttons) only when asked to. */
+  set(patch, body = false) {
+    this.st = { ...this.st, ...patch };
+    this.paintStatus();
+    this.syncControls();
+    if (body) this.paintBody();
+  }
+
+  shell() {
+    this.el.setAttribute('aria-labelledby', 'sg-title');
+    mount(this.el, html`
+      <h2 id="sg-title" class="sg-title" tabindex="-1">${S.heading}</h2>
+      <form class="sg-form" data-sg-form novalidate>
+        <label class="sg-label" for="sg-request">${S.requestLabel}</label>
+        <textarea id="sg-request" data-sg-request maxlength="${SUGGEST_LIMITS.ASK_MAX}" rows="2" placeholder="${S.requestPlaceholder}" aria-describedby="sg-hint"></textarea>
+        <p class="help sg-hint" id="sg-hint"><strong>${S.freeLabel}.</strong> ${S.askHint}</p>
+        <button class="btn primary" type="submit" data-sg-ask>${S.askBtn}</button>
+      </form>
+      <p class="sg-statusline"><span class="spin" aria-hidden="true" data-sg-spin hidden></span><span class="sg-status" role="status" aria-live="polite" data-sg-status></span></p>
+      <div class="alert danger sg-alert" role="alert" data-sg-alert></div>
+      <div class="sg-body" data-sg-body></div>`);
+    this.el.hidden = false;
+  }
+
+  // ---- the server ------------------------------------------------------------------------------------------------------
+  async probe() {
+    try {
+      const view = await api('GET', this.url('proposal'));
+      if (this.disposed) return;
+      if (!this.q('[data-sg-form]')) this.shell();
+      this.take(view, false);
+    } catch (err) {
+      if (this.disposed || err?.status === 404) return; // 404: the feature is off (or not here): draw nothing, ask nothing more
+      if (!this.q('[data-sg-form]')) this.shell();
+      this.fail(err?.code ? errorMessage(err).text : S.errors.loadFailed, 'probe');
+    }
+  }
+
+  /** A proposal view arrived (probe, poll or re-read): still asking, or settled. */
+  take(view, watchedBefore = this.st.watching) {
+    const model = suggestionModel(view);
+    if (model.phase === 'asking') { this.asking(model); return; }
+    this.stopPolling();
+    const lost = model.phase === 'none' && watchedBefore;
+    const settled = lost ? { ...model, phase: 'failed', detail: S.failedLost } : model;
+    this.set({ ...FRESH, attempt: this.st.attempt, notice: this.st.notice, error: this.st.error, model: settled, proposalId: view?.id ?? null, retry: settled.phase === 'failed' ? 'ask' : null }, true);
+    const box = this.q('[data-sg-request]');
+    if (box && !box.value && ['stale', 'failed'].includes(settled.phase)) box.value = settled.request;
+    if (settled.phase === 'ready' && watchedBefore) this.focusFirst();
+  }
+
+  asking(model) {
+    this.set({ model, watching: true, notice: '', error: '', retry: null }, true);
+    this.slowTimer ??= setTimeout(() => { this.slowTimer = null; if (!this.disposed) this.set({ slow: true }); }, this.slowMs);
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.tick(), this.pollMs);
+  }
+
+  stopPolling() {
+    clearTimeout(this.timer);
+    clearTimeout(this.slowTimer);
+    this.timer = null;
+    this.slowTimer = null;
+  }
+
+  async tick() {
+    this.timer = null;
+    if (this.disposed) return;
+    if (document.hidden) { this.paused = true; return; } // no polling in a hidden tab; it picks up again when the tab is back
+    try {
+      const view = await api('GET', this.url('proposal'));
+      if (!this.disposed) this.take(view);
+    } catch (err) {
+      if (this.disposed) return;
+      this.stopPolling();
+      this.fail(err?.code ? errorMessage(err).text : S.errors.loadFailed, 'probe');
+    }
+  }
+
+  fail(text, retry) { this.set({ error: text, retry, busy: false, watching: false }, true); }
+
+  // ---- what he does ----------------------------------------------------------------------------------------------------
+  submitAsk() {
+    const box = this.q('[data-sg-request]');
+    const checked = checkRequest(box.value);
+    if (checked.ok) box.removeAttribute('aria-invalid');
+    else { box.setAttribute('aria-invalid', 'true'); this.set({ error: checked.message }); box.focus(); return; }
+    this.ask(checked.text, 1);
+  }
+
+  /** "Ask again" / "Try again": the same words, a new attempt number (so a cached answer is not handed back). */
+  again() {
+    const checked = checkRequest(this.st.model.request);
+    if (!checked.ok) { this.q('[data-sg-request]')?.focus(); return; }
+    this.ask(checked.text, Math.min(20, this.st.attempt + 1));
+  }
+
+  async ask(request, attempt) {
+    if (this.st.busy) return;
+    this.set({ busy: true, error: '', notice: '', retry: null, attempt }, true);
+    try {
+      await api('POST', this.url('propose'), { request, attempt });
+      if (this.disposed) return;
+      this.set({ busy: false });
+      this.asking({ ...NONE, phase: 'asking', request });
+    } catch (err) {
+      this.actionError(err, '[data-sg-ask]');
+    }
+  }
+
+  async use() {
+    const { picked, proposalId, busy } = this.st;
+    if (busy || picked.length === 0) return;
+    this.set({ busy: true, error: '', misfits: {}, general: [] }, true);
+    try {
+      await api('POST', this.url('proposal/accept'), { proposalId, pick: picked });
+      this.done(S.appliedMessage, true);
+    } catch (err) {
+      this.actionError(err, '[data-sg-use]');
+    }
+  }
+
+  async skip() {
+    if (this.st.busy) return;
+    this.set({ busy: true, error: '' }, true);
+    try {
+      await api('POST', this.url('proposal/skip'), { proposalId: this.st.proposalId });
+      this.done(S.skippedMessage, false);
+    } catch (err) {
+      this.actionError(err, '[data-sg-skip]');
+    }
+  }
+
+  /** Applied or skipped: the suggestion is gone, the message stays, and the focus goes back to the box. */
+  done(notice, applied) {
+    if (this.disposed) return;
+    this.stopPolling();
+    this.set({ ...FRESH, attempt: this.st.attempt, notice }, true);
+    const box = this.q('[data-sg-request]');
+    if (box) { box.value = ''; box.focus(); }
+    if (applied) this.onApplied();
+  }
+
+  actionError(err, focus) {
+    if (this.disposed) return;
+    const m = errorMessage(err);
+    const misfits = Object.fromEntries(m.items.filter((i) => i.index !== null).map((i) => [i.index, i.reason]));
+    this.set({ busy: false, error: m.text, misfits, general: m.items.filter((i) => i.index === null).map((i) => i.reason) }, true);
+    this.q(focus)?.focus();
+    if (m.next === 'ask' && this.st.model.phase === 'ready') this.reread();
+  }
+
+  /** After "stale", "used" or "unreadable" the server's own view says what is true now. */
+  async reread() {
+    try {
+      const view = await api('GET', this.url('proposal'));
+      if (!this.disposed) this.take(view, false);
+    } catch { /* the message is already shown; he can ask again */ }
+  }
+
+  click(event) {
+    const button = event.target.closest?.('button');
+    if (!button || !this.el.contains(button)) return;
+    if (button.matches('[data-sg-use]')) this.use();
+    else if (button.matches('[data-sg-skip]')) this.skip();
+    else if (button.matches('[data-sg-play]')) this.playOld(Number(button.dataset.sgPlay));
+    else if (button.matches('[data-sg-again]')) this.again();
+    else if (button.matches('[data-sg-retry]')) { if (this.st.retry === 'probe') this.probe(); else this.again(); }
+  }
+
+  picks() { this.set({ picked: [...this.el.querySelectorAll('[data-sg-pick]:checked')].map((box) => Number(box.value)) }); }
+
+  /** Play old: the render that is playing now, from the change's old start; it pauses by itself at the old end. */
+  playOld(index) {
+    const range = this.st.model.cards.find((c) => c.index === index)?.oldRange;
+    const player = this.video();
+    if (!range || !player) return;
+    this.stopPlay?.();
+    const stop = () => { if (player.currentTime >= range.to) this.stopPlay?.(true); };
+    this.stopPlay = (pause = false) => { if (pause) player.pause(); player.removeEventListener('timeupdate', stop); this.stopPlay = null; };
+    player.addEventListener('timeupdate', stop);
+    player.currentTime = range.from;
+    player.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
+    player.play?.()?.catch?.(() => {});
+  }
+
+  // ---- drawing ---------------------------------------------------------------------------------------------------------
+  statusText() {
+    const { model, notice, slow, watching } = this.st;
+    if (watching) return slow ? S.slow : S.asking;
+    if (model.phase === 'ready') return model.summary;
+    if (model.phase === 'stale') return S.staleMessage;
+    if (model.phase === 'accepted' || model.phase === 'skipped') return S.usedMessage;
+    return notice;
+  }
+
+  paintStatus() {
+    const { error, model, watching } = this.st;
+    const alertText = error || (model.phase === 'failed' ? `${S.failedMessage} ${model.detail}`.trim() : '');
+    for (const [selector, text] of [['[data-sg-status]', this.statusText()], ['[data-sg-alert]', alertText]]) {
+      const node = this.q(selector);
+      if (node && node.textContent !== text) node.textContent = text;
+    }
+    const spin = this.q('[data-sg-spin]');
+    if (spin) spin.hidden = !watching;
+  }
+
+  syncControls() {
+    const { busy, picked } = this.st;
+    const set = (selector, fn) => { const node = this.q(selector); if (node) fn(node); };
+    set('[data-sg-ask]', (n) => { n.disabled = busy; });
+    set('[data-sg-skip]', (n) => { n.disabled = busy; });
+    set('[data-sg-use]', (n) => { n.disabled = busy || picked.length === 0; n.textContent = picked.length ? fill(S.pickCount, picked.length) : S.useBtn; });
+  }
+
+  readyHtml() {
+    const { model, picked, misfits, general } = this.st;
+    const playable = Boolean(this.video());
+    return html`
+      ${model.cards.length ? html`<ul class="sg-list" aria-label="${S.listLabel}">${model.cards.map((card) => cardHtml(card, { checked: picked.includes(card.index), fit: misfits[card.index] ?? '', canPlay: playable }))}</ul>` : ''}
+      ${model.reply ? html`<p class="sg-reply">${model.reply}</p>` : ''}
+      ${model.notes.map((note) => html`<p class="help">${note}</p>`)}
+      ${general.map((reason) => html`<p class="sg-fit" data-sg-fit><strong>${S.noLongerFits}</strong> ${reason}</p>`)}
+      ${model.cards.length ? html`<div class="sg-bar"><button type="button" class="btn primary" data-sg-use>${S.useBtn}</button><button type="button" class="btn" data-sg-skip>${S.skipBtn}</button></div>` : ''}
+      ${model.skipped.length ? html`<section class="sg-skipped" data-sg-skipped aria-labelledby="sg-skipped-h"><h3 id="sg-skipped-h">${S.skippedHeading}</h3><ul>${model.skipped.map((s) => html`<li>${s.label ? html`<strong>${s.label}:</strong> ` : ''}${s.reason}</li>`)}</ul></section>` : ''}`;
+  }
+
+  paintBody() {
+    const { model, retry } = this.st;
+    mount(this.q('[data-sg-body]'), html`
+      ${model.phase === 'ready' ? this.readyHtml() : ''}
+      ${model.phase === 'stale' ? html`<div class="sg-bar"><button type="button" class="btn primary" data-sg-again>${S.askAgainBtn}</button></div>` : ''}
+      ${retry ? html`<div class="sg-bar"><button type="button" class="btn primary" data-sg-retry>${S.retryBtn}</button></div>` : ''}`);
+    this.syncControls();
+  }
+
+  /** A suggestion arrived: the focus goes to its first card (or the heading when it has none), unless he is working elsewhere. */
+  focusFirst() {
+    const active = document.activeElement;
+    if (active && active !== document.body && !this.el.contains(active)) return;
+    (this.q('[data-sg-pick]') ?? this.q('.sg-title'))?.focus();
+  }
+}
+
+/** Mount the panel on `el` (a section that stays empty and hidden unless the server says the feature is on). */
+export function mountSuggest(el, { id, onApplied = () => {}, video = () => null, pollMs = SUGGEST_LIMITS.POLL_MS, slowMs = SUGGEST_LIMITS.SLOW_MS } = {}) {
+  const panel = new Panel(el, { id, onApplied, video, pollMs, slowMs });
+  return { ready: panel.start(), destroy: () => panel.destroy() };
+}
