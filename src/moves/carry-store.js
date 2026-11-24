@@ -11,6 +11,7 @@ import { isBakedCreator } from '../content/baked.js';
 import { carryTimeline, countChanges } from './carry.js';
 
 export const RECHECK_NOTE = 'Effects need a re-check';
+export const PICTURES_NOTE = 'Effects need a re-check: the pictures changed';
 
 const noTable = (error) => /no such table/i.test(String(error?.message));
 
@@ -32,8 +33,8 @@ function carried(db, { row, fromVersionId, restore }, nextPackage) {
   const recheck = row.status === 'approved' && status === 'draft';
   const counts = countChanges(result.changes);
   return {
-    fromVersionId, status, recheck, counts, failure: null, director: row.director, movesJson: JSON.stringify(result.timeline.moves),
-    checksJson: JSON.stringify([{ check: 'carry', fromVersionId, ...counts, changes: result.changes.filter((c) => c.kind !== 'kept') }]),
+    fromVersionId, status, recheck, counts, failure: null, director: row.director, movesJson: JSON.stringify(result.timeline.moves), pictures: result.picturesChanged,
+    checksJson: JSON.stringify([{ check: 'carry', fromVersionId, ...(result.picturesChanged ? { reason: 'pictures_changed' } : {}), ...counts, changes: result.changes.filter((c) => c.kind !== 'kept') }]),
     effects: { changes: result.changes, recheck },
   };
 }
@@ -74,7 +75,8 @@ export function previewEffectsCarry(db, contentId, nextPackage) {
 /** The version's change note with the re-check line when the effects need one. */
 export function noteWithCarry(note, plan) {
   if (!plan?.recheck) return note;
-  return note ? `${note} — ${RECHECK_NOTE.toLowerCase()}` : RECHECK_NOTE;
+  const line = plan.pictures ? PICTURES_NOTE : RECHECK_NOTE;
+  return note ? `${note} — ${line.toLowerCase()}` : line;
 }
 
 function insertOnce(db, plan, { contentId, versionId }) {
