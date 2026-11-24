@@ -98,7 +98,10 @@ export function openTeleprompter(pkg, { shots = null } = {}) {
   const root = document.createElement('div');
   root.className = 'prompter';
   root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-modal', 'true');
   root.setAttribute('aria-label', 'Teleprompter');
+  root.tabIndex = -1;
+  const opener = document.activeElement;
   root.innerHTML = '<div class="prompter-band"><p class="prompter-cue" data-cue></p><p class="prompter-line" data-line></p><p class="prompter-next" data-next></p></div>'
     + '<div class="prompter-foot"><span data-where></span><span class="prompter-keys">Yellow = stress · ⏸ = pause · Space / → next · ← back · + / − size · Esc close</span>'
     + '<span class="prompter-tools"><button type="button" data-act="back" aria-label="Previous line">◀</button><button type="button" data-act="smaller" aria-label="Smaller text">A−</button>'
@@ -146,13 +149,26 @@ export function openTeleprompter(pkg, { shots = null } = {}) {
     document.removeEventListener('keydown', onKey);
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     root.remove();
+    if (opener?.isConnected) opener.focus?.();
+  };
+  // Tab stays on the visible tool buttons (on a laptop there are none: focus stays on the dialog itself).
+  const trapTab = (e) => {
+    e.preventDefault();
+    const tools = [...root.querySelectorAll('button')].filter((b) => b.offsetParent !== null);
+    if (!tools.length) return root.focus();
+    const at = tools.indexOf(document.activeElement);
+    const to = at < 0 ? (e.shiftKey ? tools.length - 1 : 0) : (at + (e.shiftKey ? -1 : 1) + tools.length) % tools.length;
+    tools[to].focus();
+    return undefined;
   };
   const step = (d) => {
     at = Math.min(lines.length - 1, Math.max(0, at + d));
     draw();
   };
   const onKey = (e) => {
-    if (['Space', 'ArrowRight', 'PageDown'].includes(e.code)) step(1);
+    if (e.code === 'Tab') return trapTab(e);
+    if (e.code === 'Space' && e.target.closest?.('button')) return undefined; // Space presses the focused tool button
+    if (['Space','ArrowRight', 'PageDown'].includes(e.code)) step(1);
     else if (['ArrowLeft', 'PageUp'].includes(e.code)) step(-1);
     else if (e.key === '+' || e.key === '=') size = Math.min(sizes.length - 1, size + 1);
     else if (e.key === '-') size = Math.max(0, size - 1);
@@ -181,5 +197,6 @@ export function openTeleprompter(pkg, { shots = null } = {}) {
   // Full screen when the browser allows it (it needs the click that opened the prompter).
   root.requestFullscreen?.().catch(() => {});
   draw();
+  root.focus();
   return close;
 }

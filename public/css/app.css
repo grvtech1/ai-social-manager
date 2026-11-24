@@ -111,7 +111,7 @@ h1, h2, .hero-text h1, .home-section-title { letter-spacing: -0.03em; }
   --prompter-calm:      #6fd3c6;
   --prompter-st:        #ffd84d;
   --prompter-pz:        #5fb8ff;
-  --prompter-foot:      #6b7080;
+  --prompter-foot:      #7a7f8e;
   --prompter-tool-bg:   #22252d;
   --prompter-tool-bd:   #3a3f4b;
   /* Type scale */
@@ -872,6 +872,7 @@ li.bad { color: var(--bad); }
 
 /* ---------- 19. Prompter ---------- */
 .prompter { position: fixed; inset: 0; z-index: 1000; background: var(--prompter-bg); color: var(--prompter-text); cursor: pointer; display: flex; flex-direction: column; justify-content: space-between; }
+.prompter:focus-visible { outline: none; } /* the whole screen takes focus when it opens: no ring round the screen */
 .prompter-band { width: min(70vw, 1100px); margin: 0 auto; padding-top: 1.2vh; text-align: center; }
 .prompter-line { margin: 0; font-weight: 700; line-height: 1.18; }
 .prompter-next { margin: 1.4vh 0 0; color: var(--prompter-secondary); line-height: 1.2; }
