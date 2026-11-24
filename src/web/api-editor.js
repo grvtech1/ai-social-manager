@@ -2,6 +2,7 @@
 import { ok, readJson } from './http.js';
 import { applyEditorDraft, commandEditorDraft, editorTakeWords, getEditorDraft, getEditorHistoryItem, prepareEditorCommand, redoEditorDraft, resetEditorDraft, restoreEditorVersion, undoEditorDraft } from '../content/edit-drafts.js';
 import { invalid } from '../core/errors.js';
+import { assertEnabled } from '../content/edit-propose/job.js';
 
 function bodyShape(body, keys) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(k => !keys.includes(k))) throw invalid('The editor request has unknown fields');
@@ -10,7 +11,10 @@ function bodyShape(body, keys) {
 export function registerEditor(router,ctx) {
   const {db,getSettings} = ctx;
   router.get('/api/content/:id/editor',(req,res,{id}) => ok(res,{...getEditorDraft(db,id),takes:editorTakeWords(db,id)}));
-  router.get('/api/content/:id/editor/history/:index',(req,res,{id,index},url) => ok(res,getEditorHistoryItem(db,id,index,url.searchParams.get('rev'))));
+  router.get('/api/content/:id/editor/history/:index',(req,res,{id,index},url) => {
+    assertEnabled(getSettings()); // the Changes log belongs to Suggest edits: off = the same plain 404 as its routes
+    ok(res,getEditorHistoryItem(db,id,index,url.searchParams.get('rev')));
+  });
   router.post('/api/content/:id/editor/command',async(req,res,{id}) => {
     const b=bodyShape(await readJson(req,256*1024),['rev','command']);
     const prepared=await prepareEditorCommand(db,id,b.command);

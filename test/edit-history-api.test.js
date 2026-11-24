@@ -16,7 +16,7 @@ import { batchOf, countRows, fixture, nthCommand, rawRow } from './edit-history-
 
 function client({ db, item, settings }) {
   const router = createRouter();
-  registerEditor(router, { db, getSettings: () => settings });
+  registerEditor(router, { db, getSettings: () => ({ ...settings, aiEdit: { ...settings.aiEdit, proposals: true } }) }); // the step route is behind Suggest edits
   return async (method, suffix, body) => {
     const url = new URL(`http://127.0.0.1/api/content/${item.id}/editor${suffix}`);
     const route = router.match(method, url.pathname);
