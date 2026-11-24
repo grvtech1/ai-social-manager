@@ -107,6 +107,7 @@ test('every pattern stays linear on a 100,000-character text (under 100 ms each)
     token: 'A1b2'.repeat(N / 4), plusRun: 'a+'.repeat(N / 2), dashes: '-'.repeat(N), jwt: 'abcdefgh.'.repeat(N / 9), jwtRun: `${'a'.repeat(N)}.`,
     bearer: `Bearer${' '.repeat(N)}`, bearers: 'Bearer '.repeat(N / 7), files: 'a.mp4'.repeat(N / 5), fileRun: `${'a.'.repeat(N / 2)}`, phone: '1 '.repeat(N / 2), phone2: '(1)'.repeat(N / 3),
     labels: 'a-'.repeat(N / 2), ipv4: '1.1.1.'.repeat(N / 6), file: `file:${'x'.repeat(N)}`, files2: 'file:'.repeat(N / 5), www: 'www.'.repeat(N / 4),
+    joiners: `${String.fromCharCode(0x915)}${String.fromCharCode(0x200D)}`.repeat(N / 2), hidden: String.fromCharCode(0x200B).repeat(N), tags: String.fromCodePoint(0xE0041).repeat(N / 2),
   };
   const slow = [];
   for (const [kind, re] of text.PATTERNS) {
@@ -115,6 +116,28 @@ test('every pattern stays linear on a 100,000-character text (under 100 ms each)
       input.replace(new RegExp(re.source, `${re.flags.replace('g', '')}g`), '');
       const ms = Number(process.hrtime.bigint() - started) / 1e6;
       if (ms > 100) slow.push(`${kind} on ${name}: ${ms.toFixed(0)} ms`);
+    }
+  }
+  assert.deepEqual(slow, []);
+});
+
+test('every public text function answers a 100,000-character text in under 100 ms', () => {
+  const N = 100000;
+  const texts = {
+    dots: 'a.'.repeat(N / 2), runAt: `${'1'.repeat(N)}@`, drive: `C:\\${'x '.repeat(N / 2)}`, scheme: `${'a'.repeat(N)}://`, jwt: 'abcdefgh.'.repeat(N / 9),
+    hidden: String.fromCharCode(0x200B).repeat(N), joiners: `${String.fromCharCode(0x915)}${String.fromCharCode(0x200D)}`.repeat(N / 2), words: 'word '.repeat(N / 5), file: `file:${'x'.repeat(N)}`,
+  };
+  const functions = {
+    unsafeKind: (t) => text.unsafeKind(t), scrub: (t) => text.scrub(t, 400), plainText: (t) => text.plainText(t, 160), withoutAddresses: (t) => text.withoutAddresses(t),
+    isPlainCaption: (t) => text.isPlainCaption(t), isSpellingOnly: (t) => text.isSpellingOnly(t, `${t}x`), isSpellingOnlyShort: (t) => text.isSpellingOnly(t.slice(0, 900), t.slice(1, 901)),
+  };
+  const slow = [];
+  for (const [fn, call] of Object.entries(functions)) {
+    for (const [name, input] of Object.entries(texts)) {
+      const started = process.hrtime.bigint();
+      call(input);
+      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      if (ms > 100) slow.push(`${fn} on ${name}: ${ms.toFixed(0)} ms`);
     }
   }
   assert.deepEqual(slow, []);

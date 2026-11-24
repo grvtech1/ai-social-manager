@@ -10,7 +10,7 @@ import { aliasOf, aliasesFor, realId, resolveCommand } from '../src/content/edit
 import { buildInputs } from '../src/content/edit-propose/inputs.js';
 import { buildPrompt } from '../src/content/edit-propose/prompt.js';
 import { AI_KINDS } from '../src/content/edit-propose/schema.js';
-import { isPlainCaption, isSpellingOnly, plainText, scrub, unsafeKind } from '../src/content/edit-propose/text.js';
+import { isPlainCaption, isSpellingOnly, plainText, scrub, unsafeKind, withoutAddresses } from '../src/content/edit-propose/text.js';
 import { validateProposal } from '../src/content/edit-propose/validate.js';
 import { deepFreeze, item, makeCtx, makeProject, proposal, seeded } from './edit-propose-fixture.js';
 
@@ -77,8 +77,9 @@ test('frozen arguments go through every step, and the same arguments give the sa
 });
 
 // Property-style garbage with a fixed seed: the same cases on every run.
-const KEYS = ['type', 'cmd', 'why', 'items', 'reply', 'sceneId', 'lineId', 'takeId', 'toIndex', 'speed', 'text', 'cueIndex', 'firstWord', 'lastWord', 'side', 'decision', 'layout', 'volumeDb', 'face', 'broll', 'enabled', 'sceneIndex', 'wordIndex', '__proto__', 'constructor', 'prototype', 'publish', 'assetId', 'startMs'];
-const STRINGS = ['', ' ', 'p1', 'p9', 'l3', 't1', 'drop', 'face', 'start', 'pace.set', 'publish', 'asset.relink', '__proto__', '<script>alert(1)</script>', 'https://evil.example/x', 'C:\\Users\\x\\y.mp4', 'a@b.org', '\u0000\u202E', 'x'.repeat(5000), 'word '.repeat(300), '{\\an8}', '\uD83D\uDE00', 'Gemini is the free AI'];
+const KEYS = ['type', 'cmd', 'why', 'items', 'reply', 'sceneId', 'lineId', 'takeId', 'toIndex', 'speed', 'text', 'cueIndex', 'firstWord', 'lastWord', 'side', 'decision', 'layout', 'volumeDb', 'face', 'broll', 'enabled', 'sceneIndex', 'wordIndex', '__proto__', 'constructor', 'prototype', 'publish', 'assetId', 'startMs', 'pointOrderFixed', 'moveAllowed'];
+const ZW = String.fromCharCode(0x200b);
+const STRINGS = [`sk-${ZW}abcd1234EFGH5678`, `h${ZW}ttps:${ZW}//a`, `C${ZW}:\\Users\\x`, 'evil.ru', 'file:///C:/Users/a b/c.mp4', 'Bearer x.y.z', '+91 98765 43210', 'Gemni -> Gemini 5k','', ' ', 'p1', 'p9', 'l3', 't1', 'drop', 'face', 'start', 'pace.set', 'publish', 'asset.relink', '__proto__', '<script>alert(1)</script>', 'https://evil.example/x', 'C:\\Users\\x\\y.mp4', 'a@b.org', '\u0000\u202E', 'x'.repeat(5000), 'word '.repeat(300), '{\\an8}', '\uD83D\uDE00', 'Gemini is the free AI'];
 const NUMBERS = [0, -0, 1, 1.03, -1, 0.5, 9, 10, 25, 26, 119, 120, 12000, 12001, 1e308, -1e308, Number.MIN_VALUE, NaN, Infinity, -Infinity, 2 ** 53];
 
 function garbage(rand, depth = 0) {
@@ -128,8 +129,11 @@ test('garbage answers never throw and nothing unsafe is ever accepted (2,400 see
       continue;
     }
     if (!Array.isArray(result.accepted) || !Array.isArray(result.rejected) || typeof result.reply !== 'string') failures.push(`${i}: bad shape`);
+    let moved = false;
     for (const a of result.accepted) {
       accepted += 1;
+      moved = moved || a.command.type === 'point.move';
+      if (moved && a.command.type === 'trim.atWord') failures.push(`${i}: a trim accepted after a move`);
       const ok = AI_KINDS.includes(a.command.type) && typeof a.index === 'number' && a.why.length > 0 && a.why.length <= 160 && unsafeKind(a.why) === null && !/[<>]/.test(a.why);
       if (!ok) failures.push(`${i}: unsafe accepted ${JSON.stringify(a)}`);
       try { parseEditorCommand(a.command); } catch { failures.push(`${i}: accepted command the editor refuses`); }
@@ -153,7 +157,12 @@ test('garbage project and context never throw (800 seeded cases)', () => {
     try {
       const result = validateProposal(raw, project, ctx);
       if (!Array.isArray(result.accepted)) failures.push(`${i}: shape`);
-      try { buildInputs(project, ctx, REQUEST); } catch (err) { if (err?.code !== 'validation_failed') failures.push(`${i}: buildInputs threw ${err?.message}`); }
+      const free = ctx !== null && typeof ctx === 'object' && ctx.pointOrderFixed === false;
+      if (!free && result.accepted.some((a) => a.command.type === 'point.move')) failures.push(`${i}: a point moved though the order was not known to be free`);
+      try {
+        const inputs = buildInputs(project, ctx, REQUEST);
+        if (inputs.moveAllowed !== free || (!free && /point\.move/.test(buildPrompt(inputs).system))) failures.push(`${i}: move offered though the order was not known to be free`);
+      } catch (err) { if (err?.code !== 'validation_failed') failures.push(`${i}: buildInputs threw ${err?.message}`); }
     } catch (err) {
       failures.push(`${i}: threw ${err?.message}`);
     }
@@ -169,7 +178,7 @@ test('the text and alias helpers never throw on anything', () => {
     const value = garbage(rand);
     const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
     try {
-      unsafeKind(value); unsafeKind(text); scrub(value, 400); scrub(text, 40); plainText(value, 160); plainText(text, 160);
+      unsafeKind(value); unsafeKind(text); scrub(value, 400); scrub(text, 40); plainText(value, 160); plainText(text, 160); withoutAddresses(value); withoutAddresses(text);
       isSpellingOnly(value, text); isSpellingOnly(text, value); isPlainCaption(value); isPlainCaption(text);
       realId(aliases, 'scene', value); aliasOf(aliases, 'take', value); aliasOf(aliases, value, 'x'); realId(aliases, value, 'p1');
       if (value !== null && typeof value === 'object') resolveCommand(value, aliases);
