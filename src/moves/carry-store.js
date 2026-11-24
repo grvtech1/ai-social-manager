@@ -32,19 +32,21 @@ function carried(db, { row, fromVersionId, restore }, nextPackage) {
   const status = restore ? 'draft' : result.status; // going back to an older version is never approved on its own
   const recheck = row.status === 'approved' && status === 'draft';
   const counts = countChanges(result.changes);
+  const estimated = result.estimated ? { estimated: true } : {}; // after a cut the counts come from the script, not from a render
   return {
     fromVersionId, status, recheck, counts, failure: null, director: row.director, movesJson: JSON.stringify(result.timeline.moves), pictures: result.picturesChanged,
-    checksJson: JSON.stringify([{ check: 'carry', fromVersionId, ...(result.picturesChanged ? { reason: 'pictures_changed' } : {}), ...counts, changes: result.changes.filter((c) => c.kind !== 'kept') }]),
-    effects: { changes: result.changes, recheck },
+    checksJson: JSON.stringify([{ check: 'carry', fromVersionId, ...(result.picturesChanged ? { reason: 'pictures_changed' } : {}), ...estimated, ...counts, changes: result.changes.filter((c) => c.kind !== 'kept') }]),
+    effects: { changes: result.changes, recheck, ...estimated },
   };
 }
 
 function failed(source, error) {
   const fromVersionId = source?.fromVersionId ?? null;
+  const recheck = source ? source.row.status === 'approved' : true; // a draft was never approved: nothing is lost (a row nobody could read: say so)
   return {
-    fromVersionId, status: 'draft', recheck: true, counts: null, failure: String(error?.message ?? error).slice(0, 300), director: source?.row.director ?? 'baseline',
+    fromVersionId, status: 'draft', recheck, counts: null, failure: String(error?.message ?? error).slice(0, 300), director: source?.row.director ?? 'baseline',
     movesJson: source?.row.moves_json ?? null, checksJson: JSON.stringify([{ check: 'carry', fromVersionId, failed: true, note: RECHECK_NOTE }]),
-    effects: { changes: [], recheck: true },
+    effects: { changes: [], recheck },
   };
 }
 
@@ -103,6 +105,7 @@ export function saveEffectsCarry(db, plan, { contentId, versionId, actor = 'syst
       saved = insertOnce(db, plan, { contentId, versionId });
       if (!saved) return false;
     } catch (error) {
+      if (db.raw?.isTransaction === false) throw error; // SQLite gave up the whole transaction (a full disk): nothing after it may write on its own
       failure = String(error?.message ?? error).slice(0, 300);
       if (!plan.recheck) noteRecheck(db, versionId);
     }
