@@ -21,8 +21,15 @@ const SCRUB_ONLY = Object.freeze([
   ['file', /(?<![^\s\\/:*?"<>|])[^\s\\/:*?"<>|]+\.(?:mp4|m4v|mov|avi|mkv|webm|wmv|flv|mpe?g|3gp|mp3|wav|m4a|aac|flac|ogg|opus|wma|aiff?|jpe?g|png|gif|webp|heic|heif|bmp|tiff?|svg|psd|raw|cr2|dng|zip|rar|7z|tar|gz|tgz|bz2|xz|iso)(?![\p{L}\p{N}])/iu],
   ['phone', /\+\(?\d[\d ().-]{6,16}\d(?!\d)|(?<![\w.,+-])\(?\d{3,5}\)?[ .-]\d{3,5}[ .-]\d{3,5}(?![\w-])|(?<![\w.,+-])\d{10,13}(?![\w.-])|(?<![\w.,-])\d{5}[ -]\d{5}(?![\w.-])/],
 ]);
+// ZWJ and ZWNJ are how Indic scripts, Persian and emoji sequences are written, so a caption may keep one: only between two
+// characters of one such script, or two emoji. Any other invisible character, and a joiner anywhere else, is refused.
+const JOINER_SCRIPTS = Object.freeze(['Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Arabic']);
+const JOINERS = Object.freeze([
+  ...JOINER_SCRIPTS.map((s) => new RegExp(`(?<=\\p{Script_Extensions=${s}})[\\u{200C}\\u{200D}](?=\\p{Script_Extensions=${s}})`, 'gu')),
+  /(?<=[\p{Extended_Pictographic}\u{FE0F}])\u{200D}(?=\p{Extended_Pictographic})/gu,
+]);
 /** Every pattern as [kind, RegExp]: exported so a test can run each on a 100,000-character text. */
-export const PATTERNS = Object.freeze([...SHAPES, ...SCRUB_ONLY]);
+export const PATTERNS = Object.freeze([...SHAPES, ...SCRUB_ONLY, ...JOINERS.map((re) => ['joiner', re])]);
 const REMOVED = '[removed]';
 
 const textOf = (value) => (typeof value === 'string' ? value : '');
@@ -56,10 +63,11 @@ export function plainText(text, max) {
 
 /**
  * May this text be burned into a video as a caption? Plain text only: nothing `unsafeKind` finds, no subtitle override
- * tag or escape (`{...}`, backslash), no angle bracket or bar, no invisible character, and not the removed marker.
+ * tag or escape (`{...}`, backslash), no angle bracket or bar, no invisible character (a ZWJ or ZWNJ between letters of one
+ * Indic or Arabic script, or between emoji, is writing and stays), and not the removed marker.
  */
 export function isPlainCaption(text) {
-  return typeof text === 'string' && unsafeKind(text) === null && !/[<>{}\\|]|\[removed\]|[\p{Cc}\p{Cf}]/u.test(text);
+  return typeof text === 'string' && unsafeKind(text) === null && !/[<>{}\\|]|\[removed\]|[\p{Cc}\p{Cf}]/u.test(JOINERS.reduce((out, re) => out.replace(re, ''), text));
 }
 
 export { isSpellingOnly } from './text-spelling.js'; // D4, the spelling-only rule, lives in its own file

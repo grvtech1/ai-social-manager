@@ -81,6 +81,22 @@ test('a bearer token and a whole JWT-shaped token are secrets, in a reason and i
   }
 });
 
+test('a caption may hold a joiner (ZWJ, ZWNJ) between letters of one Indic or Arabic script, or between emoji: nothing else invisible', () => {
+  const ok = {
+    'Devanagari conjunct (kssa)': 'क्‍ष', 'Devanagari with ZWNJ': 'क्‌ष है', 'Persian ZWNJ': 'می‌خواهم',
+    'Bengali ZWNJ': 'র‌য', 'emoji family': '\u{1F468}‍\u{1F469}‍\u{1F467}', 'emoji with selector': '❤️‍\u{1F525}',
+    'a whole sentence': 'Say क्‍ष now',
+  };
+  for (const [name, caption] of Object.entries(ok)) assert.equal(text.isPlainCaption(caption), true, name);
+  const bad = {
+    'joiner between Latin letters': 'a‍b', 'ZWNJ between Latin letters': 'Gem‌ini', 'zero-width space in Devanagari': 'क्​ष',
+    'joiner at the start': '‍ष', 'joiner at the end': 'क‍', 'two joiners': 'क्‍‍ष', 'joiner between two scripts': 'क‍a',
+    'bidi override in Devanagari': 'क्‮ष', 'soft hyphen': 'Gem­ini', 'tag character': `Gemini${String.fromCodePoint(0xE0041)}`, 'a key split by a joiner': 'sk-‍abcd1234EFGH5678',
+    'joiner between a letter and an emoji': 'a‍\u{1F468}', 'null': 'ab\u0000c',
+  };
+  for (const [name, caption] of Object.entries(bad)) assert.equal(text.isPlainCaption(caption), false, name);
+});
+
 test('every pattern stays linear on a 100,000-character text (under 100 ms each)', () => {
   assert.ok(Array.isArray(text.PATTERNS) && text.PATTERNS.length >= 8, 'PATTERNS is exported for this check');
   const N = 100000;
