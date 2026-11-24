@@ -381,7 +381,7 @@ export function restoreEditorVersion(db,settings,id,rev,versionId) {
     if (source.content_id !== id) throw notFound('A saved version of this video');
     const sourceNeedsJoin=Boolean(db.get("SELECT id FROM jobs WHERE type='takes.join' AND json_extract(payload_json,'$.editorVersionId')=? LIMIT 1",source.id));
     const forceJoin=sourceNeedsJoin&&!editorSource(db,id,source.id);
-    const version = addVersion(db,id,forceJoin?source.package:editorSourcePackage(db,source),{createdBy:'owner',note:`Restored version ${source.version_no}`,actor:'owner'});
+    const version = addVersion(db,id,forceJoin?source.package:editorSourcePackage(db,source),{createdBy:'owner',note:`Restored version ${source.version_no}`,actor:'owner',restoredFrom:source.id});
     const queued = enqueueApplied(db,settings,id,previous.package,version,{forceJoin});
     const project = createEditProject(version.package);
     const draft = persist(db,id,row,project,[],0,{baseVersionId:version.id,baseJson:json(project)});
