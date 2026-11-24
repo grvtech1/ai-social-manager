@@ -159,7 +159,7 @@ test('Space moves to the next line and says where it is; Left comes back; the hi
   assert.equal(space.defaultPrevented, true, 'Space does not scroll the page');
   assert.equal(lineText(r.pageEl.markup), 'Doosri line');
   assert.match(r.pageEl.markup, /Line 2 of 6/);
-  assert.deepEqual(r.said.at(-1), ['polite', 'Line 2 of 6.']);
+  assert.deepEqual(r.said.at(-1), ['polite', 'Line 2 of 6. Doosri line']);
   assert.match(r.pageEl.markup, /data-action="back"/);
   r.key('ArrowLeft');
   assert.equal(lineText(r.pageEl.markup), 'Pehli line');

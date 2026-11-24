@@ -23,7 +23,19 @@ function where(st) {
   return html`${count}<ol class="pp-rec__film" aria-label="${T.filmLabel}">${frames(st).map((f) => html`<li class="pp-rec__frame is-${f}"></li>`)}</ol>`;
 }
 
-const lineMain = (model, st) => html`${where(st)}<p class="pp-rec__line"${attr('lang', model.lang || null)}>${model.lines[st.index]}</p>`;
+/** How to say the line: its energy, pace (when not normal) and tone as one plain sentence; null when the line has no style. */
+const how = (cue) => [cue.energy && T.energy[cue.energy], cue.pace && cue.pace !== 'normal' && T.pace[cue.pace], cue.tone].filter(Boolean).join(', ');
+const cueLine = (cue) => (cue && how(cue) ? html`<p class="pp-rec__cue">${fmt(T.cue, { how: how(cue) })}</p>` : '');
+/** Stressed words are bold and underlined, a pause is the word "pause" in a box: no meaning is carried by colour. */
+const mark = (part) => (part.pause
+  ? html`<span class="pp-rec__pause" data-pause="${part.pause}">${part.pause === 'long' ? T.longPause : T.pause}</span>`
+  : part.stress ? html`<strong class="pp-rec__stress">${part.word}</strong>` : part.word);
+const marked = (parts) => parts.map((part, i) => html`${i ? ' ' : ''}${mark(part)}`);
+
+const lineMain = (model, st) => {
+  const cue = model.cues?.[st.index] ?? null;
+  return html`${where(st)}${cueLine(cue)}<p class="pp-rec__line"${attr('lang', model.lang || null)}>${cue?.parts ? marked(cue.parts) : model.lines[st.index]}</p>${model.hasMarks ? html`<p class="pp-rec__legend">${T.legend}</p>` : ''}`;
+};
 const lineBar = (st) => bar(html`${st.index > 0 ? button({ size: 'lg', label: T.back, action: 'back', keyshortcuts: 'ArrowLeft' }) : ''}${button({ variant: 'primary', size: 'lg', label: T.next, action: 'next', keyshortcuts: 'Space' })}`);
 
 const doneMain = (st) => html`${where(st)}<h2 class="pp-rec__done">${T.doneTitle}</h2><p class="pp-rec__sub">${T.doneBody}</p>`;

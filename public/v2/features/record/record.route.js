@@ -75,7 +75,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     st = moved;
     draw();
     hold(); // a key press or a tap is a user gesture: a refused request is tried again here (a held lock is left alone)
-    say('polite', isDone(st) ? T.doneTitle : fmt(T.said, { n: st.index + 1, total: st.total }));
+    say('polite', isDone(st) ? T.doneTitle : `${fmt(T.said, { n: st.index + 1, total: st.total })} ${model.lines[st.index]}`);
   }
   const onVisible = () => { if (doc.visibilityState === 'visible') hold(); }; // coming back to the tab: the lock was released while it was hidden
 

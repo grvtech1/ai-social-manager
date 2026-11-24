@@ -25,6 +25,11 @@
 [data-kind="v2"] .pp-rec__wake { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.375rem; }
 [data-kind="v2"] .pp-rec__wake[data-wake="off"] { color: var(--pp-text-2); font-weight: 700; }
 [data-kind="v2"] .pp-rec__hint { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.375rem; }
+[data-kind="v2"] .pp-rec__cue { margin: 0; color: var(--pp-text-2); font-size: 1rem; line-height: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
+/* How a line is said never rests on colour: a stressed word is bold AND underlined, a pause is the word "pause" in a box. */
+[data-kind="v2"] .pp-rec__stress { font-weight: 800; text-decoration: underline; text-decoration-thickness: var(--pp-stroke-loud); text-underline-offset: .15em; }
+[data-kind="v2"] .pp-rec__pause { display: inline-block; vertical-align: middle; margin-inline: var(--pp-space-1); padding-inline: var(--pp-space-1-5); border: var(--pp-stroke-ui) solid var(--pp-border-strong); border-radius: var(--pp-radius-tag); color: var(--pp-text-2); font-family: var(--pp-font-mono); font-size: .875rem; line-height: 1.375rem; font-weight: 700; }
+[data-kind="v2"] .pp-rec__legend { margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.375rem; }
 [data-kind="v2"] .pp-rec__leave { margin: 0; }
 [data-kind="v2"] .pp-rec__leave .btn { min-height: var(--pp-target); }
 
