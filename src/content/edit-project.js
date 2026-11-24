@@ -28,6 +28,8 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pace.set'), speed: number.min(1).max(1.05) }).strict(),
   meaningful(z.object({ type: z.literal('pauses.set'), face: number.min(0.6).max(1.4).optional(), broll: number.min(0.6).max(1.4).optional() }).strict()),
   z.object({ type: z.literal('scene.layout'), sceneId: sid, layout: z.enum(['face', 'split', 'cutaway']) }).strict(),
+  // R5 P4: only his face on a point (the chat's "face"): its page or card comes off. Switched on by settings.aiEdit.proposals (edit-drafts.js); never an AI kind.
+  z.object({ type: z.literal('scene.look'), sceneId: sid, show: z.literal('face') }).strict(),
   z.object({ type: z.literal('style.set'), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']) }).strict(),
   meaningful(captions.extend({ type: z.literal('captions.set') }).strict()),
   z.object({type:z.literal('caption.position'),x:number.min(0).max(1),y:number.min(0).max(1),scale:number.min(0.5).max(1.5).optional()}).strict(),
@@ -204,6 +206,18 @@ export function applyEditorCommand(project, input, context = {}) {
       scene.layout = command.layout === 'split' ? 'split' : 'face';
       scene.shot = command.layout === 'cutaway' ? 'cutaway' : 'face';
       if (pkg.storyboard) pkg.storyboard.approvedAt = null;
+      break;
+    }
+    case 'scene.look': {
+      // As the storyboard's face choice leaves a point (applyChoice): no clip, layout face, no shot; his pick is kept for "make it again".
+      const { scene } = point(pkg, command.sceneId);
+      delete scene.broll;
+      delete scene.shot;
+      scene.layout = 'face';
+      if (pkg.storyboard) {
+        pkg.storyboard.scenes = pkg.storyboard.scenes.map(s => s.sceneId === scene.id ? { ...s, kind: 'face', by: 'owner', why: 'Your face, as you asked.', notes: [] } : s);
+        pkg.storyboard.approvedAt = null;
+      }
       break;
     }
     case 'style.set': pkg.cardStyle = command.cardStyle; break;
