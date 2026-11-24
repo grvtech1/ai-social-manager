@@ -15,7 +15,9 @@ import { validateProposal } from '../src/content/edit-propose/validate.js';
 import { deepFreeze, item, makeCtx, makeProject, proposal, seeded } from './edit-propose-fixture.js';
 
 const DIR = path.join(import.meta.dirname, '..', 'src', 'content', 'edit-propose');
-const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.js'));
+// The job side (R5 P3b) reaches the database, the queue and the AI on purpose; its own allow-lists are in edit-propose-job-static.test.js.
+const JOB_SIDE = new Set(['propose.js', 'accept.js', 'context.js', 'job.js']);
+const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.js') && !JOB_SIDE.has(f));
 const REQUEST = 'cut the slips in point 2 and fix caption spelling';
 
 test('the propose core imports only the editor schemas, errors, util, the zero-import prompt wrapper and itself', () => {

@@ -1,0 +1,83 @@
+// R5 P3b: what the propose job and its routes share. The job type, the limits, the switch, the plain errors, the checked
+// request body, and the ONE place where a propose job is queued (one per video at a time, at most 20 an hour per video).
+// This file queues the propose job type and nothing else.
+import { z } from 'zod';
+import { AppError, invalid } from '../../core/errors.js';
+import { enqueue } from '../../jobs/queue.js';
+import { baseFacts } from './context.js';
+import { REQUEST_MAX, REQUEST_MIN, refusalFor } from './policy.js';
+
+export const JOB_TYPE = 'content.edit_propose';
+export const MAX_PER_HOUR = 20; // requests per video per hour
+export const MAX_RESULT_BYTES = 64 * 1024; // a stored proposal
+const HOUR_MS = 60 * 60 * 1000;
+
+export const jobKey = (contentId) => `edit-propose:${contentId}`;
+
+const error = (code, message, status, hint, extra = {}) => new AppError(code, message, { status, hint, ...extra });
+export const notEnabled = () => error('suggest_not_enabled', 'AI suggestions are not switched on', 404, 'Nothing was changed. You can still edit by hand.');
+export const refused = (reason) => error('suggest_refused', reason, 409, 'Nothing was changed. You can still edit by hand.');
+export const rateLimited = () => error('suggest_rate_limited', `You have asked for suggestions ${MAX_PER_HOUR} times in the last hour for this video`, 429, 'Wait a little, or edit by hand.');
+export const stale = () => error('suggest_stale', 'The video changed since this suggestion: ask again', 409, 'Nothing was changed. Press Suggest edits again.');
+export const used = () => error('suggest_used', 'This suggestion was already used or skipped', 409, 'Nothing was changed. Press Suggest edits again for new ones.');
+export const unreadable = () => error('suggest_unreadable', 'This suggestion cannot be read: ask again', 409, 'Nothing was changed. Press Suggest edits again.');
+export const notReady = () => error('suggest_not_ready', 'This suggestion is not ready yet', 409, 'Wait for it to finish.');
+export const noKey = () => error('suggest_no_ai', 'Suggestions need the free Gemini key', 412, 'Add it in Setup → Secrets (a key with billing on is not used for free suggestions). You can still edit by hand.');
+export const aiFailed = (message) => error('suggest_ai_failed', message, 502, 'Nothing was changed. Try again later, or edit by hand.', { retryable: false });
+export const noLongerFits = (items) => error('suggest_no_longer_fits', 'Some of the changes you ticked no longer fit the video', 409, 'Nothing was changed. Untick them, or ask again.', { details: { items } });
+
+/** The switch settings.aiEdit.proposals: anything but true means off. */
+export function assertEnabled(settings) {
+  if (settings?.aiEdit?.proposals !== true) throw notEnabled();
+}
+
+const LENGTH = `Write what to change in ${REQUEST_MIN}-${REQUEST_MAX} letters`;
+const ATTEMPT = 'Try again must be a whole number from 1 to 20';
+const requestText = z.string(LENGTH).transform((t) => t.replace(/\s+/g, ' ').trim()).pipe(z.string().min(REQUEST_MIN, LENGTH).max(REQUEST_MAX, LENGTH));
+/** What the client may send to ask: his request and the "try again" count, nothing else. */
+export const proposeBody = z.object({
+  request: requestText,
+  attempt: z.number(ATTEMPT).int(ATTEMPT).min(1, ATTEMPT).max(20, ATTEMPT).default(1),
+}).strict();
+
+/** `body` checked by `schema`; a plain 422 message, never zod's own wording. */
+export function parseBody(schema, body) {
+  const parsed = schema.safeParse(body);
+  if (parsed.success) return parsed.data;
+  const issue = parsed.error.issues[0];
+  throw invalid(issue.code === 'unrecognized_keys' ? 'The request has fields that are not allowed' : issue.path.length === 0 ? 'The request is not in the expected shape' : issue.message);
+}
+
+/**
+ * A stored proposal that fits MAX_RESULT_BYTES: the last skipped reasons go first, then the last items, and it says so
+ * (truncated.proposal). The argument is not changed.
+ */
+export function fitResult(result, max = MAX_RESULT_BYTES) {
+  const bytes = (r) => Buffer.byteLength(JSON.stringify(r));
+  let fitted = result;
+  while (bytes(fitted) > max && (fitted.skipped.length > 0 || fitted.items.length > 0)) {
+    const cut = fitted.skipped.length > 0 ? { skipped: fitted.skipped.slice(0, -1) } : { items: fitted.items.slice(0, -1) };
+    fitted = { ...fitted, ...cut, truncated: { ...fitted.truncated, proposal: true } };
+  }
+  return fitted;
+}
+
+/**
+ * Queue a propose job for the video: refused when the switch is off, the version is a baked reel or the route is billed, a
+ * running one is handed back as it is, and at most MAX_PER_HOUR requests an hour. { jobId, status, alreadyRunning }.
+ */
+export function requestProposal(db, settings, contentId, { request, attempt }) {
+  assertEnabled(settings);
+  const why = refusalFor(baseFacts(db, settings, contentId));
+  if (why) throw refused(why);
+  return db.tx(() => {
+    const key = jobKey(contentId);
+    const running = db.get("SELECT id, status FROM jobs WHERE idempotency_key = ? AND status IN ('queued', 'running', 'paused')", key);
+    if (running) return { jobId: running.id, status: running.status, alreadyRunning: true };
+    const since = new Date(Date.now() - HOUR_MS).toISOString();
+    const { n } = db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? AND created_at > ?", JOB_TYPE, contentId, since);
+    if (n >= MAX_PER_HOUR) throw rateLimited();
+    const job = enqueue(db, { type: JOB_TYPE, payload: { contentId, request, attempt }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
+    return { jobId: job.id, status: job.status, alreadyRunning: false };
+  });
+}

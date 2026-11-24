@@ -413,6 +413,8 @@ export const settingsSchema = z.object({
     // A recording made in the Studio's recorder goes through AI Edit by itself (src/content/recording-route.js): made a
     // take, transcribed on Kaggle, planned line by line and joined; off = it renders as recorded.
     fromRecorder: z.boolean(),
+    // R5: "Suggest edits" in the editor (src/content/edit-propose). Off = every suggestion route answers "not enabled".
+    proposals: z.boolean().default(false),
   }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({

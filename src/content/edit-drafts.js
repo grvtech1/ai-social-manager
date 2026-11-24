@@ -143,7 +143,7 @@ function assertMusic(db, id, music) {
   const asset = db.get("SELECT id FROM assets WHERE id = ? AND kind = 'music' AND (content_id = ? OR content_id IS NULL)", music.assetId, id);
   if (!asset) throw invalid('Choose a music asset from this video or your shared library');
 }
-function assertMovableRecording(db, id, pkg) {
+export function assertMovableRecording(db, id, pkg) {
   const mode = pkg.presenter?.mode ?? 'none';
   if (['camera','avatar'].includes(mode) && pkg.presenter?.assetId) {
     const asset = db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId);
