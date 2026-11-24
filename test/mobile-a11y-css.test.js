@@ -62,7 +62,8 @@ test('.btn.sm is at least 44 px high on phone / touch, and that rule comes after
 });
 
 // Programmatic-focus targets that are not in the tab order (tabindex="-1"): the ring would frame the whole page.
-const OUTLINE_NONE_OK = new Set(['.view']);
+// '.prompter:focus-visible' is the full-screen teleprompter dialog: it takes focus when it opens (its buttons keep their own visible rings).
+const OUTLINE_NONE_OK = new Set(['.view', '.prompter:focus-visible']);
 
 test('no `outline: none` without a visible focus replacement', () => {
   const all = CSS_FILES.flatMap((f) => rulesOf(f).map((r) => ({ ...r, file: f })));
