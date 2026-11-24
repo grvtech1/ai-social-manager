@@ -1,18 +1,19 @@
 # Vendored reel engine (v1.3b)
 
 Source: C:/Users/Gaurav/Documents/AI-PopUp-work/reels/_kit3d/runner
+Source commit: aipop-3d-kit fef0a6a (main, Slice 1A B1 exact range preview merged)
 Version: v1.3b
-Copied: 2026-11-19
+Copied: 2026-11-24
 
 This folder is a byte-exact copy of the outside reel engine runner. **Never edit a file here.** The rule: fix upstream in AI-PopUp-work\reels\_kit3d\runner, then re-copy
 with `node test/engine/sync-from-upstream.mjs`. `test/engine-vendor-drift.test.js` hashes every file against the manifest below, and against the outside folder when it exists.
 
 ## What is here
-- Size added to the repository by this copy (measured when it was made): `vendor/three-r186/` 6.5 MB (6,528,620 bytes), the engine code 0.7 MB (658,547 bytes), `test/engine/` 0.4 MB (400,819 bytes).
-- 100 engine files (`lib/`, `page/`, the tools, `templates/`, `tools/`, README, CHANGELOG-v1.2-p0, CHANGELOG-v1.3b, AUTHORING, BAR). Their sha256 list is the `engine` block.
+- Size added to the repository by this copy (measured when it was made): `vendor/three-r186/` 6.5 MB (6,528,620 bytes), the engine code 0.7 MB (683,749 bytes), `test/engine/` 0.4 MB (442,483 bytes).
+- 104 engine files (`lib/`, `page/`, the tools, `templates/`, `tools/`, README, CHANGELOG-v1.2-p0, CHANGELOG-v1.3b, AUTHORING, BAR). Their sha256 list is the `engine` block.
 - `vendor/three-r186/` (141 files): three.js r186 (MIT, `three/LICENSE`), two Poly Haven HDRIs (CC0, see `SOURCE.txt`) and the helvetiker font (`fonts/LICENSE`). Copied from the sibling folder `_kit3d/vendor-r186`. The `three` block lists it.
   The engine finds it through the setting `vendor` / env `REEL_VENDOR` (the default in `lib/paths.mjs` points at the outside folder), so the app sets it to this folder.
-- `test/engine/` (74 files): the runner's own tests. 60 of them have path rules applied (below); the `tests` block gives the sha256 after the rules and the upstream sha256.
+- `test/engine/` (79 files): the runner's own tests. 64 of them have path rules applied (below); the `tests` block gives the sha256 after the rules and the upstream sha256.
 
 ## Not copied
 - `out/` (machine state: GPU verdict, mouth schedule), the runner's `test/` folder (it goes to `test/engine/`), `RUNBOOK-4h.md`, `run-tests.mjs` (the app has `test/engine/run.mjs`), and the review tools `sheet.mjs`, `regress.mjs`, `parity.mjs`, `still.mjs`.
@@ -37,16 +38,17 @@ Upstream the tests sit in `runner/test/` and find the runner at `..`. Here they 
 59dfabd6d7a2777400edba2ab65d98872da9bf2f2cc436250c99744e647fc712  AUTHORING.md
 4cc4818b48786c67746fdc69bd991b43aa716d0fa26d952c8ae31134b2ccfe93  BAR.md
 31b266c897b4c2a5b5b4fcfbff40264c8023fe28c35147e81b02f659f741e70b  BASELINE-v1.2.md
+31c3233fc758c62933d3f0b35b4a633ef585fb001c64c554265fb4b264471896  CHANGELOG-slice1a-b1.md
 62dd16f27c9002b23fcc038f6c0c3b9bb16ad2dbf4792ba09997c639d4e73c6e  CHANGELOG-v1.2-p0.md
 7d7055cb1ae16bdb5210aaaf2c3b7f38cfe595723ff51fd1a8508b2c2da1c530  CHANGELOG-v1.3b.md
-1cbbd179478c4f2bce36f439c64c30336e346bd4cf744de7bb1203d95725e785  README.md
+65fd8c4019d2ac378c2cdb7304e12b1f27e728983dcd5d23163b8ba60ca81af6  README.md
 7ed786e9cbd74a5ef3aa9d02bacb729d9e56a84467c41fc4babb7fe0f9f2c4b3  assemble.mjs
 29c2b379ea7262c6a4ec47525c7c01f2a6961b8f22c34fae1b1eb6edfacfd57e  bar-v2.mjs
 2186c93fc4e68c084e511c8226bdd5806f5c0367ad57fa4b19b3dcb1790e5263  bar.mjs
 1cc1cf346bb46fd2f4cc2e934ec3f3b5253464904c7c0d0133280d3b9a10d998  doctor.mjs
 137d8fc8c5cc723a7a24395df29fd29099c26cd6bc05e3adc1ec7942a7ada54f  gate-segment.mjs
 66a623889e116820cc7e6a89abbfe9e7e752ea6bfc1a163a07404d22d38e4d6a  gpu-test.mjs
-fffc8d5a0bf5efe1c4d2138c465c7f66e76fcb13a2cf34539dcc1aba233bc2bf  lib/assemble.mjs
+ecde501ca041f33557dfde9859c3d35cd1c77bfec191bb341620991fb4804c3c  lib/assemble.mjs
 89fc9d36eb939f1d2601d507a89cb645de5db47f65184afb114de378f1e07c92  lib/assets.mjs
 45ed8181d78c762a8e3ef635b3d64a5f5d84e6c493d3f530053ec7637f834607  lib/browserflags.mjs
 fb5f1b53ebb091b0ffc9a415f825ab14bbf55f5cf0f156473849cb26da150f3f  lib/ff.mjs
@@ -66,10 +68,12 @@ d5d4aa1498b1ca0063ce6d2f4ef4691c1b676882f60ddfc13087451c06fed5b3  lib/lock.mjs
 500c8662b6477e88ce9a137f0b04622c1d49e18370e24db0958f8bbcddba5435  lib/mouthvoice.mjs
 0c93d8a6d1a9b43d36262d3e64282869692e68966f7742c1fd84e22224d9813c  lib/paths.mjs
 910d198c893fc7312f86f92246885f413399cece875663684f7fee20c322ce23  lib/poseplan.mjs
+b48e63da92234201f0158706db5bc963e1795e3b76dc58d471b41f023616626c  lib/preview.mjs
 f038721b71951505f77308fe4ae27597f9b2a2aa09d31fc1ca9799c82e17778b  lib/probe.mjs
 55286fa20d0b4525f8ba526828f94d578c057e3b8b769fb3e13dcdec8c7d9bbd  lib/qcv2.mjs
 f2bf7b549a74f6aff5b10128a9880de913849519ec37af0004789a6b0ce469c8  lib/queue.mjs
-88b23a1d9ea7007637437d8aea7504dbb247fde4cbb27b6c86f8bc934e154408  lib/result.mjs
+6d4e055c43238cf0255215a8f149e576e191f3041c72e83e024e0fdb048374d5  lib/range.mjs
+5ceb670f9a1f8555c047de61be6ac89451248910c68085f6212c3d62eb8d9805  lib/result.mjs
 8835a90415a576c847f3f2ae92b0ba447935d95e3a2084f7a80dae87e5af19f6  lib/reviewflags.mjs
 bbd9fa87fdb9c79fe4cd00fc7bf1068b8bb53c1aecba980e00a930bbb6963d62  lib/rigpatch.mjs
 be0b523c98fcdd6e79b9d0b4d6ce47629a63025bcdaa6cc58eedf2a03144fda1  lib/sanitize-v13.mjs
@@ -110,6 +114,7 @@ c2888953ddc16766a0074724b5bcd4b90d17a258430a63fee39029a1efee2463  page/props.js
 1268f5dc00833d2a5ba66ef577e6be0f3a8e098e163c468e28aa104b79887c0a  page/tracker.js
 d06f82da228299e327ee521bca2f4556e57678927a37cb7951207d384afcdc92  page/util.js
 c98fab3ec3c370fc229c90ff1122d84ad3e7f07064c4077f5ab4937672414ed7  pose-plan.mjs
+f1c582542f143e38522d52aa0193933fdcd2ce4e6605e1405894e6dc160b4f8a  preview.mjs
 b82950735954a5853e009fb4505a583c7be284af4439a2cd0acd1d07e9965afc  render.mjs
 3b61c339714dd1a593724763004bec77d850e1e2b2cf090975efa6b71f67caba  review.mjs
 ead778b01f9dd0b1e94ffbce453cdb3a6f1cfd0690f9701ad206b32cdd8cc000  sfx-cues.mjs
@@ -285,12 +290,13 @@ ab4ff6950aab522dfe6980f19914a5eb2cadb689a36c6c44f4d3869c5e46dc89  three/package.
 `tests`: sha256 of the file here, sha256 of the upstream file, path relative to `test/engine/` (upstream: `runner/test/`).
 
 <!-- manifest:tests -->
-e321bec5f80bcc9718046e2c491c32f81ce568a82cae8964ed915da696c69bd5  10c1017be4cd8d1047ac65e1ce53c2fe6bffea3cc9d124d6cce7c9cbfe8f2337  assemble.test.mjs
+1c2ca7c8b05566721620fd7bd2fdd875018c24d23ff23317d0f57bc4d3985717  4a753d4c06d89ae4dbbd909f0c55e34cc5c5024687e3c604d25a0e01709f8e6a  assemble.test.mjs
 6b0392d5f437b3d01a783290c716adeba8d847da089df1fcd38dbd440b616ec0  0df19f742c64f4505a65f77b3c9cb50a00adcfbdaf63e19f29343075901ed324  barv2.test.mjs
 c77c582eb2ffe4109b33818787c3fd6b341afdb43234ffccbf7923b417dcd692  25e849416ce4ddc2d2568c9b974587f4a5f79b5dbba2f3be19a5090b4a0b5971  browser.chipat.test.mjs
 b85f5f3d1c67ac097c19b5a46b292cc2795ffb24cb43d449f0b138b26800e921  7aa7561b4f918336b30fce5c8d1cb726df8f915cd36db1041940ebcfa790939a  browser.gate.test.mjs
 cc544a832ef68925648cd2fada51c2ec49e2fb1d18ca5985d04d46b0bbeb5016  f19bee81df97640e89ed898a51cc15b32d92afb4c6cce34e6dca17289ec7805d  browser.gpucheck.test.mjs
 d7a9e73891228261cfc9be0bf96ddead3babbe205899de15db6b3361760a272c  a541e5f50dcef8dbda42bee09a468501f7cbad6852bb2426a8e1cc131657c64d  browser.netblock.test.mjs
+85aba469cda06b798a48d6095a394961ea2f5a950c6f6f6e1e2522c02915504d  4e3781e98977abf2ed21e79eb88ab7e7b681f59bcf25d570367fcfd5fcf399b5  browser.preview.test.mjs
 a558b9c511184367236c93238b82d9a2acdb119dd936b620a289e2897896f1a7  faf97d756ca121ac7f63410dba99bed84d38f22e2ce8bc5ccaf1de650380d8fe  browser.probe.test.mjs
 a702a55e3ce59855208ed59c1f6c46346d366ff74882d736a72c387bf1ab5093  3602539c122646166afb00a32216a79c5609ea5ad1b6de345a0786054059fb3e  browser.test.mjs
 d0c9aaced29b767feb693a25a86c99537a722889fccd700c6281000ff989c8d2  9e038396fbde174c938db9ce7abb8db2396116af5b81455f69dc90b240db5523  cache.test.mjs
@@ -312,6 +318,7 @@ d1481ce304f5c5f302ea400726863c81f77afa220086b6117a5cffb247da6508  d1481ce304f5c5
 2cee7515eab852f6449de6767c38e64c0fe4dda7b70e27304396819f949c6e9c  2cee7515eab852f6449de6767c38e64c0fe4dda7b70e27304396819f949c6e9c  fixtures/netblock/egress.spec.json
 b013cc8605bace54f1276fada11bdf24f3246c604b1b3368cfa29ceb0eef75b4  b013cc8605bace54f1276fada11bdf24f3246c604b1b3368cfa29ceb0eef75b4  fixtures/netblock/scenes/egress-nav.js
 a90dc8364bd354ef8dcc4a491207cad04fd3a378dccba763aa4479fdbd91cc74  a90dc8364bd354ef8dcc4a491207cad04fd3a378dccba763aa4479fdbd91cc74  fixtures/netblock/scenes/egress.js
+946e3206f9c7635ac744d75d188d45630705628bf287790dabc28db8de52ed8b  946e3206f9c7635ac744d75d188d45630705628bf287790dabc28db8de52ed8b  fixtures/range.spec.json
 6bcb232dc505396106eaee4ce9aaef0f5ab3136fc6cac3804908fd62ef0a1949  9d1323382b6cc4625fe0fa76ec0263c61d5d4852d18e79b8682b9bd0737ea483  fixtures/result/big.mjs
 82affaafdb24e8779ebcdc4ff3c3e74bc5e19003e02e4accb147202a9e7a6335  e0ddc4bc92253ba35b73569aeee3fab913ab3ab4ec097138b72483e6c22005c6  fixtures/result/code.mjs
 19ec6bd3f9f7212bb21714510bb461e071c82c3b7e38b690612257a941927910  8b752c38e901136e8b5722361024992f7a41f6e7ca210d78eb28a70e8403a0de  fixtures/result/exit3.mjs
@@ -327,6 +334,7 @@ d86432092a75c749448faf1424c22dea63f3e665f907c6e0b820ace25965af83  d86432092a75c7
 07ef52f997a5d623c0e8ef6e5c9137ddc9a8d5b848aa137a4fc7e0426ef484eb  cd346b4570489f7cac97e8713f79edf3454d5229f89c35da312e75cca059cf67  gate.test.mjs
 0306a26cf9ba86c7057f04f9ef1b8134bdd19e5025d6a986df314c7d8370cc6b  336b314f56ad814eb6e7d35e305de72544ad41f4b56f79f9271a9424c28cf7d3  gpuid.test.mjs
 0c2f2492aafa517d1020270a859d80a1822cbae4f5546b3af9c9b4612f4e813c  3ad4527b23d635b1e4a0e49d14d4b1f67c353c07d627322de7df60dd8883c745  helpers.mjs
+dcd038ec7bb89e43db37d733ad039f3548d7b3def3b1f1d43739c17af485cee1  6212be05ff577ee914064fac45e6ad7297a94f28720fe119561dc57f8a3e5173  helpers/range-fixture.mjs
 23659af706f6cf1c4ef8a5616d49a4ba6c304f5673fa83ac33836447c1949537  23659af706f6cf1c4ef8a5616d49a4ba6c304f5673fa83ac33836447c1949537  helpers/tmpdir.mjs
 0dbcfd61c4bb936a7d79cd0af4d17303be821777df124cf012bba97dc104ee18  57ff6fd5096a8f98a998759caf7531da2dc45139662b23259a952731cc8f0976  helpers/v13.mjs
 bafdbe2763b48ef637b034d0bdb1da0d3163a968efb33bec0cd3e6b7c0d9bcef  db501d970e075fb98cac39cd275d2f781ff36afc95b2df6c69d4810c7eed8d29  keys-v13b.test.mjs
@@ -343,8 +351,10 @@ c3a21ecb6eecaf90a4a0431eea1764bba96ca2cae20d9f2e026c3497787893fe  00672104f9717c
 279cba3689d0c13dea07a6ec649de850a222587f55a55d7444c4a991a4b266e2  4bfc9ced26c08046c70580cc806f4d01ece359f4c2124289c29858365bd3b151  pacecheck.test.mjs
 40011f0013bd97b4d0f238695353af53013d76ece19a7245f5946628a835cbbb  f7f240edbc23f7b52b89db4c4663a1412d8ef3ab1b404a7c8ba83aceba28825d  paths.test.mjs
 47364d7b240d2bf6e0a5d17b42ecfb80305ba6bec22c3ffcecebb6d15d4b7597  31d8fdd35e1bae22a0c2c58766cacbb708351f6904b03ac574decd49a15575b6  poseplan.test.mjs
+32dca5ffa2c7e26144953085cac314e919ecf9fefbb42b913b604097ab8b1b29  92510e2e8d8909c96659fde08e2afc754473f7641c919facad5ca4253c3afb76  preview.test.mjs
 6d675b74ce90953960feb070af92a9a2f61a564fa46e69c23cf0680efe477df2  b354258bed87b73cce6d7f87b6187bbe4fb7d3c0db6ee4cdc6ba26ae329c58b9  purity.test.mjs
 b81370d49c830ba4ef5ac937e6136e1c39f622c9804331aa17f273e64a9b6b3b  ca35b5d8f9c2af718de034e9154362823e872e348a0cbf7dbd14844827916a3a  queue.test.mjs
+2659bed2f15c66390bcceef3cb9ba44debd57135ff48d7a329f1755164f1a323  6254edc1a1692dd55294037cf1cab93bf570175566f81fd91c4380e169710574  range.test.mjs
 4b9d0340d58d735ad5b8878a4397c5ecda88bf1dd7f209812ba823ca395d1895  df54195f17a093036f34c8e79874a91c459448429ca4f8ae0b6847b5c025d4c9  reactprops.test.mjs
 6c20f3861b9f0aed232c41731f8416b7172c361b48090a467f6cab718ac854cb  3edcf46baaac8fd6e9f3073cf3bcb7aaaf7788e22900abd36ac3d3e78ca538c5  reelid.test.mjs
 651d394f24dbcb63e23f184f7cee852daa2d7fc50eee5c0aa65850c1260c2401  7a64f0ac6874683fe527f4f74da95f0d311b37a31a016b7fe80cc45c6e0b7d79  result.test.mjs

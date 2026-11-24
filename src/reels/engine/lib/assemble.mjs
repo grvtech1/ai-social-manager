@@ -60,7 +60,8 @@ export function assembleWindows({ scratch, wins, f0, f1, fps, out, exact = false
     const c = spawnSync(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-f', 'mp4', '-movflags', '+faststart', target], { encoding: 'utf8' });
     if (c.status !== 0) throw new EngineError('assemble_failed', 'concat failed: ' + c.stderr);
     if (needTrim) {
-      const t = spawnSync(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-i', target, '-ss', ((lo - start - 0.5) / fps).toFixed(5), '-frames:v', String(hi - lo), '-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-pix_fmt', 'yuv420p', '-an', '-f', 'mp4', '-movflags', '+faststart', part], { encoding: 'utf8' });
+      // frame-exact cut with the clock reset (Slice 1A): the old output seek (-ss half a frame early) left the first frame at pts 0 or 1/fps depending on rounding
+      const t = spawnSync(FFMPEG, ['-y', '-hide_banner', '-loglevel', 'error', '-i', target, '-vf', `trim=start_frame=${lo - start}:end_frame=${hi - start},setpts=PTS-STARTPTS`, '-frames:v', String(hi - lo), '-c:v', 'libx264', '-preset', 'fast', '-crf', '17', '-pix_fmt', 'yuv420p', '-an', '-f', 'mp4', '-movflags', '+faststart', part], { encoding: 'utf8' });
       if (t.status !== 0) throw new EngineError('assemble_failed', 'trim failed: ' + t.stderr);
     }
     const info = probeVideo(part);

@@ -1,0 +1,12 @@
+{
+  "version": 1, "title": "range preview fixture", "fps": 30, "duration": 3, "size": [1080, 1920],
+  "mouth": { "schedule": "mouth.json" },
+  "scenes": { "card": "scenes/card.js", "num": "scenes/num.js" },
+  "chapters": [ {"id":"one","a":0,"b":1.5,"label":"// 01 - card"}, {"id":"two","a":1.5,"b":3,"label":"// 02 - num"} ],
+  "counter": [ {"t":0,"text":"RANGE 1"}, {"t":1.5,"text":"RANGE 2"} ],
+  "transition": { "type": "cut", "dur": 0 },
+  "beats": [
+    {"id":"r1","a":0,"b":1.5,"theme":"paper","scene":"card","headline":{"words":[{"w":"first","t":0.1,"key":true},{"w":"scene","t":0.6}]},"pose":"point_viewer","events":[0.9],"poseEvents":[[0.5,"thumbs_up"],[1.0,"count_1"]]},
+    {"id":"r2","a":1.5,"b":3,"theme":"dark","scene":"num","params":{"value":"7"},"headline":{"words":[{"w":"second","t":1.6,"key":true},{"w":"scene","t":2.1}]},"pose":"open_palms","events":[2.2],"poseEvents":[[1.8,"wave"],[2.1,"stop"],[2.4,"hand_on_chin"],[2.7,"count_2"]]}
+  ]
+}

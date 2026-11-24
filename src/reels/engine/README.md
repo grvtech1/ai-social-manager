@@ -52,12 +52,49 @@ Tools that open Chrome and take the render lock: `render.mjs` (and so `make.mjs`
 | `mouth-schedule.mjs <spec> [--out file] [--cues cues.json] [--rerun] [--allow-outside-paths]` | Rhubarb (`-r phonetic`) cues of `mouth.vo` -> 3-state schedule -> gate -> `spec.mouth.schedule` (default `out/mouth.json`). Strict spec load; the schedule may only be written inside the spec folder or the runner `out/` folder. The cues are kept per voice in `out/rhubarb-cues-<first 12 hex of the voice sha256>.json`; `--rerun` forces Rhubarb. The schedule carries `voSha` (the voice content it was made from) unless you pass your own `--cues` file. No RESULT line; exit 0 / 1. |
 | `sheet.mjs <spec> --out dir [--every 0.5]` | Contact sheet of the whole timeline: 540x960 tiles, beat name + measured numbers on each. |
 | `gate-segment.mjs <seg.mp4> --spec <spec> --from s` | The per-window gate on any mp4 (also what `render.mjs` calls). |
+| (R) `preview.mjs <spec> [--range a:b] [--audio f.wav [--audio-mode full\|pretrimmed]] [--run-dir d] [--preview] [--seg s] [--gate on\|warn\|off] [--gpu ...] [--no-lint] [--lock-wait min] [--no-fx-lock] [--scratch dir] [--reel-id id] [--allow-outside-paths]` | Exact range preview (Slice 1A, see "Exact range preview"): picture, audio and clock all start at the range start. Renders only the missing windows, cuts to the exact frames, cuts the audio to the same frames; writes only `<scratch>/<reel id>/runs/range/preview.mp4` (+ `preview-video.mp4`). Exit 0, 1 (usage / spec / render / assemble / mux codes, render column of the RESULT table), 3 `disk_low`, 4 `lint_failed` (render's lint, unless `--no-lint`), 5 gate, 75 `engine_busy` (render lock, or another preview writing the same run folder). |
 | `mux.mjs <video> <spec> --out f.mp4 [--finalize]` | Adds `spec.audio.mix` (trimmed, never remixed), prints LUFS / true peak, runs `tools/qc/muse-eval.py`. |
 | `still.mjs <spec> --at 2.9,17.7 --out dir` | Single frames + frame reports (what the gate reads). |
 | `regress.mjs <spec> --ref dir` | Pixel diff against approved stills (floor off = pure look, floor on = what ships). |
 | (R) `gpu-test.mjs <spec> [--frames 20] [--seq 60] [--lock-wait min] [--allow-outside-paths]` / `gpu-test.mjs --check [--lock-wait min]` | Full: SwiftShader vs d3d11, frames/s + per-frame pixel diff; writes the verdict for this machine to `<SHARED_DIR>/reel-engine-gpu.json` and the report to `out/gpu-test.json`. The 20 test frames sit at fixed times between 1 s and 66.5 s (the reference reel is 81 s); how a spec shorter than that behaves is UNVERIFIED. `--check`: launches d3d11 once with no frames (takes the lock) and compares identity, renderer and Chrome version with the stored verdict; exit 0 verified, 1 `gpu_unverified`. See "GPU verdict". |
 | (R) `doctor.mjs` | The first command on a new machine (see "Start here"). Exit 0 / 1; RESULT code `ok`, `tool_missing` (lists `missing`) or `usage` (bad settings file). |
 | `run-tests.mjs [--no-browser]` | All tests in `test/` (node:test). Browser tests take the render lock. See "Tests". |
+
+## Exact range preview (Slice 1A, B1, 24 Nov 2026)
+
+`node preview.mjs <spec> --range 20.5:27.3 --reel-id <id> --preview` makes a preview of exactly that part of the reel. Same contract as the Stage engine's
+`render/range.mjs` (Slice 0), so the app can treat both engines alike:
+
+1. **Range** (`lib/range.mjs`, pure): `resolveRange(text, { dur, fps })` -> frozen `{ f0, f1, frames, start, end }`. `text` is `"a:b"` in seconds (`undefined`/`null` =
+   the whole reel); `dur` is the reel length on its frame grid, `snapDur(dur, fps)` = `round(dur*fps)/fps` (as Stage's `core/timeline.js`; `preview.mjs` passes
+   `snapDur(specDuration, fps)`, so 63.82 s at 30 fps accepts an end of 63.8333 and refuses 63.84); frames are whole: `f0 = round(a*fps)`, `f1 = round(b*fps)`, end-exclusive, `start = f0/fps`, `end = f1/fps`. Refused (an `Error` whose
+   message starts `--range`): not `a:b`, a part that is not a plain number >= 0 (`-1`, `1e1`, `NaN`), end <= start, end beyond the reel, shorter than one frame.
+   `fps` is the spec's (`specFps`; there is no `--fps` flag, so Stage's `resolveFps` has no counterpart). Also exported: `frameTime(range, i, fps)` =
+   `(f0 + i)/fps`, `frameCountProblem(n, total)` (null or `"frame count n != total"`), `AUDIO_MODES` = `['full', 'pretrimmed']`, `audioMode(mode, audio)`
+   (default `full`; a mode without an audio file or an unknown mode throws), `audioFilter(range, mode)` (`full`: `atrim=start=<start>:end=<end>,asetpts=PTS-STARTPTS,apad`;
+   `pretrimmed`: `apad`).
+2. **Checks first**: the range, the audio (`--audio`, else spec `audio.mix`, else spec `audio.voice`, else none; a named file must exist) and the run folder
+   are checked before the render lock, a browser or an encoder; a bad request is RESULT `usage` (exit 1) and writes nothing. `--range`, `--audio`, `--audio-mode`
+   and `--run-dir` without a value (last token, or followed by another `--flag`) are `usage`, never a default. Then the run folder is created and locked
+   (`lockRunDir`: `<dir>/.lock` written exclusively with the pid; a live holder = `engine_busy`, a dead or garbage one is taken over; a folder that cannot be
+   created or written = `usage`), still before any render.
+3. **Windows**: `render.mjs --windows-only --from <start> --to <end>` with the same key flags as `make.mjs`, so the window cache is shared: cached windows are
+   reused, only missing or changed ones render (RESULT `windows` = `{ total, cached, rendered }` of that child).
+4. **Picture**: the windows are stitched and cut to exactly `frames` frames, first frame = reel frame `f0`, frame times `i/fps` from 0 (`lib/assemble.mjs` exact).
+5. **Audio**: mode `full` cuts the audio to `start..end` (the SAME snapped frames), mode `pretrimmed` takes the file as it is (it must already start at the
+   range start); both are padded and the mux ends on the last video frame (`-shortest`); the picture is stream-copied. No audio = a picture-only file.
+   An older `preview.mp4` is removed before the mux, so a failed preview never leaves the previous range under that name.
+   No loudness finalize, muse-eval, qc2 or review (that is `make.mjs`).
+6. **Isolation**: writes only `<scratch>/<reel id>/runs/range/preview.mp4` and `preview-video.mp4` (or `--run-dir d`; `make/`, `win/`, inside `win/` and the reel
+   scratch itself are refused, links resolved through the nearest existing parent). The last make output and the cached windows are never rewritten (a missing window is added to the cache like any render).
+
+RESULT (tool `preview`) adds `range` = `{ f0, f1, frames, start, end, fps }`, `audio` = `{ mode: 'full' | 'pretrimmed' | 'none', file }`, `windows`, `gpu`, `lock`,
+and `outputs: [{ kind: 'preview', path, bytes, sha256 }]`; a render failure carries the child's code and its RESULT as `child`. Library pieces for a caller
+that does its own orchestration: `lib/preview.mjs` `previewPaths({ scratch, runDir })`, `previewAudio(S, { audio, mode })`, `lockRunDir(dir)` -> `release()`,
+`muxArgs(...)`, `muxPreview({ video, audio, range, out })` (`mux_failed`; `tool_missing` when ffmpeg / ffprobe are not there).
+Measured on the test fixture (`test/browser.preview.test.mjs`, 30 fps): sound origin error 0.02-0.04 ms, frame count, pts and container duration exact. The audio
+stream can end up to one AAC frame (1024 samples = 21.3 ms at 48 kHz) before the picture because of `-shortest` (measured 5.3 and 20 ms); at 30 fps that is less
+than a frame, at 60 fps (16.7 ms frames) it can be more than one frame.
 
 ## The RESULT line
 
@@ -304,7 +341,7 @@ The scene code of a spec is trusted no further than a web page.
 
 - `page/` the browser side: `engine.js` scheduler (`window.__seek(t)` async, `window.__report()`), `motion.js` floor, `overlay.js` strip + headline,
   `tracker.js`, `presenter.js` + `presenter-plan.js`, `props.js` / `util.js` / `kit3d.js` / `digits.js` / `bars.js` shared library, `placeholder.js`, `engine.css`.
-- `lib/` node side: `result.mjs` (RESULT line, `CODES`, `EngineError`) `paths.mjs` `settings.mjs` `spec.mjs` `specpaths.mjs` `lint.mjs` `lint-v11.mjs` `probe.mjs` `mouth.mjs` `mouthfile.mjs` `gate.mjs` `series.mjs` `segkey.mjs` `importgraph.mjs` `windows.mjs` `assemble.mjs` `assets.mjs` `fsx.mjs` (atomic writes, sha256, `renameRetry`, test hooks) `queue.mjs` `lock.mjs` `session.mjs` `gpu.mjs` (verdict + identity) `browserflags.mjs` `server.mjs` `ff.mjs` `img.mjs` `scaffold.mjs` `reviewflags.mjs` `rigpatch.mjs`.
+- `lib/` node side: `result.mjs` (RESULT line, `CODES`, `EngineError`) `paths.mjs` `settings.mjs` `spec.mjs` `specpaths.mjs` `lint.mjs` `lint-v11.mjs` `probe.mjs` `mouth.mjs` `mouthfile.mjs` `gate.mjs` `series.mjs` `segkey.mjs` `importgraph.mjs` `windows.mjs` `assemble.mjs` `range.mjs` `preview.mjs` `assets.mjs` `fsx.mjs` (atomic writes, sha256, `renameRetry`, test hooks) `queue.mjs` `lock.mjs` `session.mjs` `gpu.mjs` (verdict + identity) `browserflags.mjs` `server.mjs` `ff.mjs` `img.mjs` `scaffold.mjs` `reviewflags.mjs` `rigpatch.mjs`.
 - `templates/` `scene.js` (the scene a new reel starts from) and `chapter-brief.md`. Docs: `AUTHORING.md` (what good looks like, the lint rule ids, how an agent reads RESULT), `RUNBOOK-4h.md` (a reel in about 4 h, the retry loop, moving laptops), `BAR.md` (the numbers), `CHANGELOG-v1.2-p0.md`.
 - `tools/` python helpers (pose cleanup + bbox, unioned typeface). Cache of cleaned assets: `<STATE_DIR>/cache` (about 10 MB, see "Crash safety and caches").
 - `out/` `mouth.json` and `rhubarb-cues-<voSha12>.json` (the default mouth schedule and cues), `gpu-test.json` (last gpu-test report), `gpu-choice.json` (the legacy verdict, read only).
@@ -317,6 +354,9 @@ The scene code of a spec is trusted no further than a web page.
 - Browser tests (they start Chrome and take the render lock): `test/browser.test.mjs`, `browser.chipat`, `browser.probe`, `browser.netblock`, `browser.gpucheck`, `browser.gate`. Round-2 results, one file at a time with the lock free before and after: chipat 1/1, probe 1/1, browser.test 4/4, netblock 10/10, gpucheck 1/1, gate 1/1 (`R3-P0-GATE-AFTER2/suites/browser-files-seconds.txt`). Run them ONE AT A TIME, for example `node --test test/browser.netblock.test.mjs`, with `node lock-status.mjs` free before and after, and never while a render is running. `node run-tests.mjs` without the flag runs everything.
 - **Flake rule:** the v1.1 `queue.test.mjs` ('three waiters get the lock in arrival order') polls every 60 ms and can fail when the machine is busy. If a test fails, run that file alone (`node --test test/queue.test.mjs`); if it passes alone, count it as a flake. Any other failure is real.
 - New in v1.2-p0: `result`, `lockid`, `gpuid`, `paths`, `specpaths`, `server`, `reelid`, `crash`, `contentkey`, `mouthrule`, `freeze` (the frozen function names in `test/freeze-names.txt`), `fix1-spec`, `fix1-locks`, `fix1-mouth-keys`, `fix1-tools`, `browser.netblock`, `browser.gpucheck`, `browser.gate` (a real `--gate on` render must pass; a failing fixture, `test/fixtures/gatefail.spec.json`, must end `gate_failed` exit 5), and `test/helpers/tmpdir.mjs` (`makeTmp(t, prefix)`: every test that needs a temp folder uses it so nothing is left in `%TEMP%`; older test runs left about 1100 folders / 75 MB behind, safe to delete).
+- New in Slice 1A (B1): `range` (the range contract), `preview` (run folder, audio choice, mux, CLI refusals before anything starts) and `browser.preview` (the exact
+  preview end to end on `test/fixtures/range.spec.json`: 3 s, two mapped scenes, one beep per scene at 0.9 s and 2.2 s generated by `test/helpers/range-fixture.mjs`;
+  about 1 min, SwiftShader, takes the render lock). `assemble` gained the `--exact` clock check.
 - `REEL_TEST=1` is for tests only (it makes `REEL_TEST_BOOT_MS` and `REEL_TEST_CRASH_AT` count). Do not set it for a real render.
 - Pixel gates: the p0 build passed (`AI-PopUp-review/R3-P0-GATE-AFTER/README.md`). The second gate (`AI-PopUp-review/R3-P0-GATE-AFTER2/README.md`, after fix round 1 and the network / driver changes) passed on SwiftShader (both windows byte-identical, `regress` max 0, mouth sha unchanged, 0 CSP messages, manifest sha = file sha) and is a strict FAIL only on d3d11 (see "Known behaviour: d3d11 is not byte-deterministic"). The `--gate on` path was run end to end: a real window ended `GATE OK` with a full manifest (gate result, bytes, sha256, `engine v1.2-p0`, `chromeVersion`, timing); the failing fixture ended `gate_failed`, exit 5, the window became `.failed.mp4` with no manifest, was not cached on the next run, and rendered with `--gate off` (`gate-on/`). No idle speed comparison was possible (the CPU was never idle).
 

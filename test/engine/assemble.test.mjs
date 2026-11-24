@@ -9,6 +9,7 @@ import { FFMPEG } from '../../src/reels/engine/lib/paths.mjs';
 import { probeVideo } from '../../src/reels/engine/lib/ff.mjs';
 import { winFile, writeWindow, readWindow, reusable, prune, newestWindow, estimateMinutes } from '../../src/reels/engine/lib/windows.mjs';
 import { assembleWindows, pickWindows } from '../../src/reels/engine/lib/assemble.mjs';
+import { videoClock, frameRgb, mad } from './helpers/range-fixture.mjs';
 
 const FPS = 30;
 const W = (k, key = 'aaaaaaaaaaaa') => ({ k, a: k, b: k + 1, f0: k * FPS, f1: (k + 1) * FPS, key, beats: ['x'], scenes: ['s'] });
@@ -54,7 +55,22 @@ test('--exact trims a range that is not on window boundaries to exactly its fram
   const s = scratch(), wins = [W(0), W(1), W(2)]; wins.forEach((w) => mk(s, w));
   const r = assembleWindows({ scratch: s, wins, f0: 10, f1: 75, fps: FPS, out: path.join(s, 'o.mp4'), exact: true });
   assert.equal(r.frames, 65); assert.equal(r.trimmed, true);
-  assert.ok(!fs.existsSync(path.join(s, 'o.untrimmed.mp4')));
+  assert.ok(!fs.existsSync(path.join(s, '.o.mp4.untrimmed.mp4')));
+});
+
+test('--exact: the trimmed picture starts at pts 0 on the 1/fps grid (display clock) and its first frame is source frame f0', () => {
+  const s = scratch(), wins = [W(0), W(1), W(2)]; wins.forEach((w) => mk(s, w));
+  const full = path.join(s, 'full.mp4'), out = path.join(s, 'o.mp4');
+  assembleWindows({ scratch: s, wins, f0: 0, f1: 3 * FPS, fps: FPS, out: full });
+  for (const f0 of [10, 15, 44]) {                     // the old -ss seek put the first frame half a frame late: some starts (15) rounded to pts 1/fps
+    assembleWindows({ scratch: s, wins, f0, f1: 75, fps: FPS, out, exact: true });
+    const c = videoClock(out);
+    assert.equal(c.frames, 75 - f0); assert.equal(c.fps, FPS);
+    assert.equal(c.pts[0], 0, `f0 ${f0}: first frame shown at ${c.pts[0]} s, not 0`);
+    c.pts.forEach((p, i) => assert.ok(Math.abs(p - i / FPS) < 1e-3, `f0 ${f0}: frame ${i} at ${p} s, expected ${(i / FPS).toFixed(4)}`));
+    const first = frameRgb(out, 0), d = [f0 - 1, f0, f0 + 1].map((i) => mad(first, frameRgb(full, i)));
+    assert.ok(d[1] < 2 && d[1] < d[0] && d[1] < d[2], `f0 ${f0}: first frame vs source frames ${f0 - 1}/${f0}/${f0 + 1}: ${d.map((x) => x.toFixed(2)).join(' / ')}`);
+  }
 });
 
 test('pickWindows reports missing windows without throwing; prune removes only stale files', () => {

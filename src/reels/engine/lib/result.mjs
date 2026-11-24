@@ -130,7 +130,7 @@ const flushStderr = () => new Promise((resolve) => { try { process.stderr.write(
 // Every tool imports lib/paths.mjs (and through it the settings file and the REEL_* variables) before it can call runMain, so a bad settings file used to end with a stack trace
 // and no RESULT line - which breaks "a missing RESULT means the process was killed". This module is imported before paths.mjs runs, so for the tools that own a RESULT line it
 // registers a handler that turns an import-time throw into `RESULT {code}` (an EngineError keeps its code, e.g. usage; anything else is internal). runMain removes it again.
-const BOOT_TOOLS = { 'render.mjs': 'render', 'make.mjs': 'make', 'lint-spec.mjs': 'lint-spec', 'assemble.mjs': 'assemble', 'lock-status.mjs': 'lock-status', 'gpu-test.mjs': 'gpu-test' };
+const BOOT_TOOLS = { 'render.mjs': 'render', 'make.mjs': 'make', 'lint-spec.mjs': 'lint-spec', 'assemble.mjs': 'assemble', 'lock-status.mjs': 'lock-status', 'gpu-test.mjs': 'gpu-test', 'preview.mjs': 'preview' };
 const bootTool = BOOT_TOOLS[path.basename(process.argv[1] ?? '')];
 function onBootFailure(e) {
   const ee = e instanceof EngineError ? e : new EngineError('internal', e?.message ?? String(e));
