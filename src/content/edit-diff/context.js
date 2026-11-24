@@ -22,8 +22,8 @@ const contextSchema = z.object({
   cues: z.array(cue).max(2000).optional(),
   // The pace used when a video has none of its own (Setup's).
   defaultSpeed: z.number().min(1).max(1.05).optional(),
-  // What Apply would do to the approved effects: `changes` and `recheck` of carryTimeline (src/moves/carry.js).
-  effects: z.object({ changes: z.array(effectChange).max(60), recheck: z.boolean() }).strict().optional(),
+  // What Apply would do to the approved effects: `changes`, `recheck` and `estimated` (counts from the script, not a render) of carryTimeline (src/moves/carry.js).
+  effects: z.object({ changes: z.array(effectChange).max(60), recheck: z.boolean(), estimated: z.boolean().optional() }).strict().optional(),
 }).strict();
 
 const OVERLAP_EPS = 1e-6;

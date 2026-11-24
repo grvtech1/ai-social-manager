@@ -97,4 +97,4 @@ export function isPlainCaption(text) {
   return !/[<>{}\\|]|\[removed\]|[\p{Cc}\p{Cf}]/u.test(bare) && reveal(bare) === bare;
 }
 
-export { isSpellingOnly } from './text-spelling.js'; // D4, the spelling-only rule, lives in its own file
+export { changesAllCapitals, isSpellingOnly } from './text-spelling.js'; // D4, the spelling-only rule, lives in its own file

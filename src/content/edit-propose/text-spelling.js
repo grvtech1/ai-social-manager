@@ -3,9 +3,12 @@
 // 'not'/'now', 'Musk'/'Mask' are one or two letters apart. So these are protected and must come out exactly as they went in:
 //   - numbers as values (1,000 = 1000), with the unit letters stuck to them (5k, 10cr), and the symbols $ EUR RS GBP % + and a sign minus;
 //   - number words, English and Hinglish (forty, million, paanch, lakh, crore), and negations (not, never, nahi, mat, don't, without);
-//   - names: a capitalised word that does not start a sentence (the rule is off for a caption written all in capitals);
-//   - a word of 4 letters or fewer may change only by case, or by one letter added or dropped when the other word is longer than 4
-//     (yaha -> yahan), or by a listed typing slip (teh -> the): no dictionary exists here, so when unsure the change is refused;
+//   - names: a capitalised word, also at the start of a sentence, may change only by case or into a listed correct spelling (Gemni -> Gemini);
+//   - a caption written all in capitals changes no word at all (only case or punctuation): its names cannot be told from its words;
+//   - an apostrophe added or dropped is a change: its/it's and were/we're are refused, a bare negation may get its apostrophe (dont -> don't);
+//   - a word of 4-5 letters that grows or shrinks by one letter changes only into a listed spelling (wich -> which, yaha -> yahan,
+//     nahi -> nahin, teh -> the): user/users and Bing/Bring are refused; so is a one-letter change of the first letter (right/light).
+//     No dictionary exists here, so when unsure the change is refused;
 //   - a prefix that negates (legal -> illegal, possible -> impossible) is never added or dropped.
 //   - a pair of different words that look alike (confusables.js: hiring/firing, accept/except, kabhi/sabhi) is refused in both directions.
 // Whatever remains must be the same number of words (or one word joined or split), no word changed by more than ONE edit
@@ -27,8 +30,11 @@ const wordSet = (text) => new Set(text.split(' '));
 const NUMBER_WORDS = wordSet('zero two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion dozen ek do teen char paanch chhe saat aath nau das gyarah barah terah chaudah pandrah solah satrah atharah unnis bees tees chalis pachas saath sattar assi nabbe sau hazaar lakh crore arab dedh dhai');
 const NEGATIONS = wordSet('not no never nahi mat na without none nothing nobody nowhere neither nor cannot cant dont wont isnt arent wasnt werent doesnt didnt couldnt shouldnt wouldnt havent hasnt hadnt aint mustnt neednt mightnt shant'); // hinglish-ok: spelling-check matching data, not UI text
 const OPPOSITES = wordSet('increase increased increases decrease decreased decreases');
-const SPELLINGS = new Map(Object.entries({ nahin: 'nahi', nhi: 'nahi', nahee: 'nahi', naa: 'na', hazar: 'hazaar', lac: 'lakh', lakhs: 'lakh', karod: 'crore', panch: 'paanch', chaar: 'char', chhah: 'chhe', che: 'chhe' })); // hinglish-ok: spelling-check matching data, not UI text
+const SPELLINGS = new Map(Object.entries({ nahin: 'nahi', nhi: 'nahi', nahee: 'nahi', naa: 'na', hazar: 'hazaar', lac: 'lakh', lakhs: 'lakh', karod: 'crore', panch: 'paanch', chaar: 'char', chhah: 'chhe', che: 'chhe', khatm: 'khatam', yaha: 'yahan', jyada: 'zyada' })); // hinglish-ok: spelling-check matching data, not UI text
 const TYPING_SLIPS = wordSet('teh>the hte>the adn>and nad>and taht>that wiht>with yuo>you jsut>just thsi>this');
+// The correct spellings that a missing letter most often turns into a typo (and the Gemini this app is about): a word of 4-5 letters may grow into these.
+const TYPO_TARGETS = wordSet('which would could should where there their about other again being people gemini wahan jahan');
+const GROW_MAX = 5; // letters: a word this short, one letter longer or shorter, is another word unless it is listed
 const NEGATING_PREFIXES = Object.freeze(['un', 'in', 'im', 'il', 'ir', 'dis', 'non', 'anti', 'mis', 'de']);
 
 /** The protected word this is (spelling variants counted as one), or null. */
@@ -49,14 +55,16 @@ const itemsOf = (text) => (text.match(ITEM) ?? []).map((s) => s.toLowerCase().re
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const capitalised = (raw) => /^\p{Lu}/u.test(raw) && !/^I(?:['\u{2019}]|$)/u.test(raw); // not the pronoun I, I'm
 
-/** [{ low, name }] for each word: lower case without apostrophes, and whether it is a name (capitalised, not starting a sentence). */
+/** [{ low, bare, name, lead }] for each word: lower case (an apostrophe is part of it), the same without apostrophes, and whether it is a name (capitalised, not starting a sentence) or a capitalised first word of a sentence. */
 function tokensOf(text) {
   const cased = /\p{Ll}/u.test(text);
   const out = [];
   let end = 0;
   for (const m of text.matchAll(WORD)) {
     const starts = out.length === 0 || SENTENCE_END.test(text.slice(end, m.index));
-    out.push({ low: m[0].replace(/['\u{2019}]/gu, '').toLowerCase(), name: cased && !starts && capitalised(m[0]) });
+    const low = m[0].replace(/\u{2019}/gu, "'").toLowerCase();
+    const capital = cased && capitalised(m[0]);
+    out.push({ low, bare: low.replaceAll("'", ''), name: capital && !starts, lead: capital && starts });
     end = m.index + m[0].length;
   }
   return out;
@@ -78,22 +86,29 @@ function distance(a, b, swaps = false) {
 
 const negates = (x, y) => NEGATING_PREFIXES.some((p) => (x === p + y && y.length >= 3) || (y === p + x && x.length >= 3));
 
+const canon = (word) => SPELLINGS.get(word) ?? word;
+/** A change the rule knows is a spelling fix: a listed variant (nahi/nahin), a typing slip (teh/the) or a common typo target (wich/which). */
+const listed = (x, y) => canon(x.bare) === canon(y.bare) || TYPING_SLIPS.has(`${x.bare}>${y.bare}`) || TYPO_TARGETS.has(y.bare);
+
 /** Letters changed between two words, or REFUSED when the change is not a plain spelling fix. */
 function wordCost(x, y) {
   if (x.low === y.low) return 0;
-  if (x.name || protectedWord(x.low) !== protectedWord(y.low) || negates(x.low, y.low) || CONFUSABLE.has(`${x.low}>${y.low}`)) return REFUSED;
-  const [shorter, longer] = [Math.min(x.low.length, y.low.length), Math.max(x.low.length, y.low.length)];
-  const d = distance(x.low, y.low);
-  if (longer <= SHORT) return TYPING_SLIPS.has(`${x.low}>${y.low}`) ? d : REFUSED;
+  if (x.bare === y.bare) return NEGATIONS.has(x.bare) ? 1 : REFUSED; // only an apostrophe differs: dont/don't are one word, its/it's two
+  if (x.name || (x.lead && !listed(x, y)) || protectedWord(x.bare) !== protectedWord(y.bare) || negates(x.bare, y.bare) || CONFUSABLE.has(`${x.bare}>${y.bare}`)) return REFUSED;
+  const [shorter, longer] = [Math.min(x.bare.length, y.bare.length), Math.max(x.bare.length, y.bare.length)];
+  const d = distance(x.bare, y.bare);
+  if (longer <= SHORT) return TYPING_SLIPS.has(`${x.bare}>${y.bare}`) ? d : REFUSED;
+  if (shorter <= GROW_MAX && longer - shorter === 1 && d === 1 && !listed(x, y)) return REFUSED;
+  if (shorter === longer && d === 1 && x.bare[0] !== y.bare[0] && !listed(x, y)) return REFUSED; // a typo seldom hits the first letter: right/light, weather/feather
   if (shorter <= SHORT) return d === 1 && longer - shorter === 1 ? 1 : REFUSED;
-  const edits = distance(x.low, y.low, true);
+  const edits = distance(x.bare, y.bare, true);
   return edits <= (shorter >= LONG ? MAX_LONG_EDITS : MAX_WORD_EDITS) ? edits : REFUSED;
 }
 
 // Two words written as one (or one as two) keep the letters, so a protected word is never joined or split: with out, no body.
-const joinedProtected = (t) => t.parts !== undefined && [t.low, ...t.parts].some((w) => protectedWord(w) !== null);
+const joinedProtected = (t) => t.parts !== undefined && [t.bare, ...t.parts].some((w) => protectedWord(w) !== null);
 const costOf = ([x, y]) => (joinedProtected(x) || joinedProtected(y) ? REFUSED : wordCost(x, y));
-const merge = (a, b) => ({ low: a.low + b.low, name: a.name || b.name, parts: [a.low, b.low] });
+const merge = (a, b) => ({ low: a.low + b.low, bare: a.bare + b.bare, name: a.name || b.name, lead: a.lead || b.lead, parts: [a.bare, b.bare] });
 
 /** Every way the longer text is the shorter one with two neighbouring words written as one: a list of [before, after] word pairs. */
 function joinings(before, after) {
@@ -109,13 +124,22 @@ const wordsFit = (ta, tb) => (ta.length === tb.length
   ? ta.every((t, i) => Number.isFinite(costOf([t, tb[i]])))
   : joinings(ta, tb).some((pairs) => pairs.reduce((sum, pair) => sum + costOf(pair), 0) <= 1));
 
+const inCapitals = (text) => /\p{Lu}/u.test(text) && !/\p{Ll}/u.test(text);
+
+/** A caption written in capitals (before or after) whose words change by more than case: its names cannot be told from its other words. */
+export function changesAllCapitals(before, after) {
+  if (typeof before !== 'string' || typeof after !== 'string' || before.length > MAX_RAW || after.length > MAX_RAW) return false;
+  const [sa, sb] = [shown(before), shown(after)];
+  return (inCapitals(sa) || inCapitals(sb)) && !sameList(tokensOf(sa).map((t) => t.low), tokensOf(sb).map((t) => t.low));
+}
+
 /** D4: may `after` replace the caption text `before`? See the top of this file for what is protected. */
 export function isSpellingOnly(before, after) {
-  if (typeof before !== 'string' || typeof after !== 'string' || before.length > MAX_RAW || after.length > MAX_RAW) return false;
+  if (typeof before !== 'string' || typeof after !== 'string' || before.length > MAX_RAW || after.length > MAX_RAW || changesAllCapitals(before, after)) return false;
   const [sa, sb] = [shown(before), shown(after)];
   const [ta, tb] = [tokensOf(sa), tokensOf(sb)];
   if (ta.length === 0 || tb.length === 0 || Math.abs(ta.length - tb.length) > 1 || !sameList(itemsOf(sa), itemsOf(sb))) return false;
-  const [a, b] = [ta.map((t) => t.low).join(' '), tb.map((t) => t.low).join(' ')];
+  const [a, b] = [ta.map((t) => t.bare).join(' '), tb.map((t) => t.bare).join(' ')];
   if (a.length > MAX_COMPARED || b.length > MAX_COMPARED || distance(a, b) / Math.max(a.length, b.length) > MAX_SHARE) return false;
   return wordsFit(ta, tb);
 }
