@@ -64,7 +64,7 @@ function world(t, { spec = SPEC, files = FILES } = {}) {
   w.job = (payload = {}) => engineReelsJob({
     db: null, settings, payload: { projectDir, specFile: path.join(projectDir, 'reel.spec.json'), mode: 'preview', ...payload }, log: (m, d, l = 'info') => w.logs.push({ m, l }), reelsRoot,
     _run: w.run, _import: w.import, _prepareAudio: async ({ wav }) => ({ file: wav, mastered: null }), _muxPreview: async (p, _w, out) => fs.copyFileSync(p, out),
-    _freeCommitMb: async () => 16_000, _freeMB: () => w.freeMB, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base }, _tools: { reelEngineScratchDir: scratch }, _env: {},
+    _freeCommitMb: async () => 16_000, _freeMB: () => w.freeMB, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base }, _tools: { reelEngineScratchDir: scratch }, _env: {}, ...(w.rmRun ? { _rmRun: w.rmRun } : {}),
   });
   return w;
 }
@@ -225,4 +225,28 @@ test('review fix (LOW 10): a tiny or odd number reaches the engine as plain deci
   assert.equal(err?.code, 'validation_failed');
   assert.doesNotMatch(err.message, /\de-\d/);
   assert.match(err.message, /0\.00000025/);
+});
+
+test('re-review fix: one older range folder that cannot be removed (EBUSY) does not stop the others; each failure is a warning and the preview succeeds', async (t) => {
+  const w = world(t);
+  const runs = path.join(w.reelDir, 'runs');
+  const old = ['range-0-30', 'range-30-60', 'range-60-90', 'range-90-120', 'range-120-150'];
+  old.forEach((name, i) => {
+    fs.mkdirSync(path.join(runs, name), { recursive: true });
+    const at = new Date(Date.now() - (10 - i) * 60_000);
+    fs.utimesSync(path.join(runs, name), at, at);
+  });
+  // the three oldest go (two newest older ones + the new one stay); the middle one of them is held by another program
+  w.rmRun = (p, o) => {
+    if (path.basename(p) === 'range-30-60') throw Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+    return fs.rmSync(p, o);
+  };
+  const out = await w.job({ range: { start: 20.5, end: 23.3 } });
+  assert.equal(out.previewFile, 'runs/range-615-699/preview.mp4');
+  const left = fs.readdirSync(runs).sort();
+  assert.ok(!left.includes('range-0-30'), 'the oldest was removed although the next one failed');
+  assert.ok(left.includes('range-30-60'), 'the busy one stays');
+  assert.ok(!left.includes('range-60-90'), 'the one after the failure was still removed');
+  assert.ok(left.includes('range-90-120') && left.includes('range-120-150') && left.includes('range-615-699'));
+  assert.equal(w.logs.filter((l) => l.l === 'warn' && /range-30-60|older range preview/i.test(l.m)).length, 1, JSON.stringify(w.logs));
 });

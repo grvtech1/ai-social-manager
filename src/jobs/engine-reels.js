@@ -244,19 +244,20 @@ const RANGE_DIR = /^range-\d{1,7}-\d{1,7}$/;
  * range folders of the reel stay (the new one always). Only real folders named range-<f0>-<f1> directly in <reel>/runs are removed:
  * never a link (not followed, not removed), never make/ (the last final output) or win/ (the window cache). Never throws.
  */
-function tidyRangeRuns(runsDir, keepName, log) {
-  quietly(log, 'Could not remove the picture-only work file of the preview', () => fs.rmSync(path.join(runsDir, keepName, 'preview-video.mp4'), { force: true }));
-  quietly(log, 'Could not remove older range previews', () => {
-    const dirs = fs.readdirSync(runsDir, { withFileTypes: true })
-      .filter((e) => e.isDirectory() && !e.isSymbolicLink() && RANGE_DIR.test(e.name) && e.name !== keepName)
-      .map((e) => ({ name: e.name, at: fs.lstatSync(path.join(runsDir, e.name)).mtimeMs }))
-      .sort((a, b) => b.at - a.at);
-    for (const old of dirs.slice(RANGE_RUNS_KEPT - 1)) {
+function tidyRangeRuns(runsDir, keepName, log, rm = fs.rmSync) {
+  quietly(log, 'Could not remove the picture-only work file of the preview', () => rm(path.join(runsDir, keepName, 'preview-video.mp4'), { force: true }));
+  const dirs = quietly(log, 'Could not list older range previews', () => fs.readdirSync(runsDir, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && !e.isSymbolicLink() && RANGE_DIR.test(e.name) && e.name !== keepName)
+    .map((e) => ({ name: e.name, at: fs.lstatSync(path.join(runsDir, e.name)).mtimeMs }))
+    .sort((a, b) => b.at - a.at)) ?? [];
+  // one try per folder: a folder another program holds (EBUSY, EPERM) is a warning, and the others are still removed
+  for (const old of dirs.slice(RANGE_RUNS_KEPT - 1)) {
+    quietly(log, `Could not remove the older range preview ${old.name}`, () => {
       const dir = path.join(runsDir, old.name);
       const st = fs.lstatSync(dir);
-      if (st.isDirectory() && !st.isSymbolicLink()) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
-    }
-  });
+      if (st.isDirectory() && !st.isSymbolicLink()) rm(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    });
+  }
 }
 
 /**
@@ -275,7 +276,7 @@ async function renderRangePreview(job, snap, ctx) {
   const r = result.range;
   if (!r || r.f0 !== job.range.f0 || r.f1 !== job.range.f1 || r.fps !== job.range.fps) throw bad('The reel engine made another part of the reel than the one asked for.');
   const video = verifyVideoOutput(result, out, { kind: 'preview' });
-  tidyRangeRuns(path.dirname(runDir), path.basename(runDir), ctx.log);
+  tidyRangeRuns(path.dirname(runDir), path.basename(runDir), ctx.log, ctx.rmRun);
   const audioMode = result.audio?.mode ?? 'none';
   const field = job.loaded.files.find((f) => f.field === 'audio.mix') ? 'mix' : job.loaded.files.find((f) => f.field === 'audio.voice') ? 'voice' : 'none';
   return Object.freeze({
@@ -469,7 +470,7 @@ function plainError(err, signal) {
 
 /**
  * Run one engine.reels job. opts: { db, settings, payload, log, signal, reelsRoot, jobId }. The `_` options are for tests:
- * _run, _import, _prepareAudio, _muxPreview, _freeCommitMb, _freeMB, _dirs ({ mediaDir, systemDir }), _tools, _env.
+ * _run, _import, _prepareAudio, _muxPreview, _rmRun (removing old range folders), _freeCommitMb, _freeMB, _dirs ({ mediaDir, systemDir }), _tools, _env.
  */
 export async function engineReelsJob(opts) {
   try {
@@ -481,7 +482,7 @@ export async function engineReelsJob(opts) {
 
 async function runJob(opts) {
   const { db, settings, log = () => {}, signal = jobSignal(), reelsRoot = reelsProjectsRoot(), jobId = null } = opts;
-  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio, muxPreview: opts._muxPreview ?? muxPreview };
+  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio, muxPreview: opts._muxPreview ?? muxPreview, rmRun: opts._rmRun ?? fs.rmSync };
   signal?.throwIfAborted();
   const job = prepare({ ...opts, reelsRoot });
   for (const reason of Object.values(job.config.reasons)) log(stripAbsPaths(reason), null, 'warn'); // a value that fell back to its default, and why
