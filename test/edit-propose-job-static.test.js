@@ -82,7 +82,8 @@ test('the handler, the server and nothing else import the job-side files', () =>
     else if (entry.name.endsWith('.js') && /edit-propose\/(propose|accept|context|job)\.js|api-editor-propose\.js/.test(read(full).replace(/\\/g, '/'))) importers.push(path.relative(SRC, full).replace(/\\/g, '/'));
   });
   walk(SRC);
-  assert.deepEqual(importers.sort(), ['jobs/handlers.js', 'server.js', 'web/api-editor-propose.js']);
+  // content/edit-chat-draft.js (R5 P4): the AI Edit chat asks for suggestions through requestProposal and checks the version with baseFacts.
+  assert.deepEqual(importers.sort(), ['content/edit-chat-draft.js', 'jobs/handlers.js', 'server.js', 'web/api-editor-propose.js']);
 });
 
 test('the AI Edit chat, the learning ledger and the UI are as before: the new job is not read by the ledger', () => {

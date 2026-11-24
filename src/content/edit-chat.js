@@ -20,6 +20,7 @@ import { currentVersion } from './store.js';
 import { opValue, parseTakesRequest, takesReply, withTakesOps } from './edit-chat-takes.js';
 import { pauseScalesOf } from './story-plan.js';
 import { saveJoinedChange } from './point-order.js';
+import { chatToDraft } from './edit-chat-draft.js';
 
 export const CHAT_MAX = 400;
 const sceneId = z.string().max(40);
@@ -168,6 +169,8 @@ function takesChange({ db, settings, contentId, pkg, startVersion, request, take
 export async function chatChange({ db, secrets, settings, contentId, text, jobId = null, log = () => {}, call = structuredCall, capture = capturePageAsset, listModels }) {
   const request = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (request.length < 3 || request.length > CHAT_MAX) throw invalid(`Write what to change in 3–${CHAT_MAX} letters`);
+  // R5 P4: with the switch on, the request goes into the editor draft or becomes a proposal: no version, no render (edit-chat-draft.js).
+  if (settings.aiEdit?.proposals === true) return chatToDraft({ db, settings, contentId, request, parseRequest });
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
   // His joined takes first (pace, pauses, his lines): understood here, without any AI (edit-chat-takes.js).
