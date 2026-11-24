@@ -27,9 +27,34 @@ render he is watching, mapped to the right scene, or say plainly that it is not 
 **Fixed**
 - A RESULT whose `gpu.renderer` is null (no GPU verdict yet, e.g. a dry run with a new Chrome) was refused as "the wrong shape".
 
+**Review fixes (same day)**
+- A native 3D render's parts become `timings.scenes` (the render's own scene times, read by the Facebook cut, retention, privacy moments and the
+  critic) ONLY when the table mapped them by id. Position-matched rows stay in `sceneMap` (Review still names them as parts of the table); the
+  FB cut of such a render is marked for review, as before. The filing logs "scenes were matched by position only".
+- The critic's still-stretch check does not judge a native 3D render (its picture moves on every frame).
+- A range preview's disk plan is a dry run of only the windows its part touches (`render.mjs --dry-run --from --to`), so a short part of a cold
+  long reel neither refuses with low disk nor prunes other reels.
+- Export prints a native render's scene times from its hashed engine timeline (via the id table), so "verified" covers what is printed.
+- An unmapped native reel whose parts are its beats keeps the old Review look (no step per beat).
+- The card shows the preview's clock against the reel's ("Preview clock: 0:00 (20.500 s in the reel) to 0:02 (23.300 s in the reel)."); its
+  words are in `public/js/strings.js`.
+- After a good range preview only its `preview.mp4` and the newest 3 `runs/range-*` folders of the reel stay (never `make/`, the window cache or a
+  link); a reel folder with only `runs/` counts toward the cache limit.
+- Range seconds go to the engine as plain decimals (a start of 0.0000001 s is frame 0); errors quote plain numbers, never `1e-7`.
+- The receipt cross-check test reads the tools folder from `AIPOP_TOOLS_DIR` (skipped when unset); the pinned vector test always runs.
+
+**Note on the receipt's render id**: `timingReceipt.renderId` names the render that made the receipt; it is identity only, not a binding. The media
+reuse path copies `timings_json` to a new render row, and that copy still verifies (by the MP4 hash and the timeline hash) under the new row.
+
+**Intended changes for older renders**
+- Export: legacy rows without a `sceneId` whose count differs from the package's scenes now print no times ("—") instead of times shifted onto
+  other scenes. Rows with scene ids are matched by id (same output as before for app renders).
+- Review: steps of such rows, a render of another version, or a scene id the package no longer has show "Part n" at their play time (and the source
+  file) instead of a shifted scene name; a QC check made on another render is no longer offered as a seek point.
+
 **Unchanged**: caption agreement stays a manual check; legacy renders without a receipt file, show and export as before; no migration.
 Tests: `timing-receipt`, `engine-timeline`, `reels-render-receipt`, `engine-runner-preview`, `jobs-engine-reels-range`, `api-engine-reels-range`,
-`v2-videos-review-binding`, `export-receipt`, `engine-reels-panel-range(-wiring)`, `engine-reels-filing-review`, and the heavy
+`v2-videos-review-binding`, `export-receipt`, `engine-reels-panel-range(-wiring)`, `engine-reels-filing-review`, `native-timings-consumers`, `critic-native`, and the heavy
 `engine-reels-range-browser` (ASM_HEAVY_TESTS=1; the PC's Chrome, puppeteer, rig, Python and Rhubarb can be named with ASM_TEST_* env).
 
 ## 24 Oct: Poori AI video (wave H): one button turns a scripted item into a finished video — voice, storyboard, AI clips, render, review, all automatic
