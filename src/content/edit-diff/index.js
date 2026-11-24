@@ -5,7 +5,7 @@
 // kind's own fields. Kinds in order: cut, order, captions_text, captions_style, layout, audio, timing.
 import { validatePackage } from '../package-schema.js';
 import { invalid } from '../../core/errors.js';
-import { parseContext } from './context.js';
+import { checkContextFits, parseContext } from './context.js';
 import { collectEdits, createNewClock, createOldClock, placeItem } from './clock.js';
 import { analyzeScenes, diffOrder } from './order.js';
 import { diffCuts } from './cut.js';
@@ -24,6 +24,7 @@ export function diffProjects(beforeProject, afterProject, contextInput) {
   const before = checkedPackage(beforeProject, 'first');
   const after = checkedPackage(afterProject, 'second');
   const ctx = parseContext(contextInput);
+  checkContextFits(ctx, before.scenes);
   const oldSpeed = paceOf(before, ctx);
   const structure = analyzeScenes(before.scenes, after.scenes);
   const oldClock = createOldClock(before, ctx);
