@@ -1,6 +1,6 @@
 // Cuts: lines left out or put back, source ranges excluded or restored, points removed.
 // Times in `takeRange` and `words` are on the take's own clock; oldRange/newRange (added later) are the video clock.
-import { makeItem, round3 } from './shared.js';
+import { makeItem, mergeRanges, round3 } from './shared.js';
 
 const EPS = 1e-9;
 const linesOf = (pkg) => pkg.takePlan?.lines ?? [];
@@ -12,7 +12,7 @@ function lineAction(was, now) {
   return null;
 }
 
-const wordsIn = (ctx, takeId, from, to) => (ctx.takeWords?.[takeId] ?? [])
+const wordsIn = (ctx, takeId, from, to) => (Object.hasOwn(ctx.takeWords ?? {}, takeId) ? ctx.takeWords[takeId] : [])
   .filter((w) => w.start >= from - EPS && w.start < to - EPS)
   .map(({ text, start, end }) => ({ text, start, end }));
 
@@ -45,21 +45,16 @@ function diffLines(before, after, ctx, speed) {
   });
 }
 
-function merged(ranges) {
-  const out = [];
-  for (const r of [...ranges].sort((a, b) => a.from - b.from)) {
-    const last = out.at(-1);
-    if (last && r.from <= last.to) out[out.length - 1] = { from: last.from, to: Math.max(last.to, r.to) };
-    else out.push({ from: r.from, to: r.to });
-  }
-  return out;
-}
+/** What is left of one range after a hole is cut out of it: 0, 1 or 2 pieces. */
+const without = (piece, hole) => {
+  if (hole.to <= piece.from || hole.from >= piece.to) return [piece];
+  return [...(hole.from > piece.from ? [{ from: piece.from, to: hole.from }] : []), ...(hole.to < piece.to ? [{ from: hole.to, to: piece.to }] : [])];
+};
 
 /** The parts of `ranges` that no range of `holes` covers. */
-const subtract = (ranges, holes) => ranges.flatMap((r) => holes.reduce((pieces, h) => pieces.flatMap((p) => (h.to <= p.from || h.from >= p.to ? [p]
-  : [...(h.from > p.from ? [{ from: p.from, to: h.from }] : []), ...(h.to < p.to ? [{ from: h.to, to: p.to }] : [])])), [r]));
+const subtract = (ranges, holes) => holes.reduce((pieces, hole) => pieces.flatMap((piece) => without(piece, hole)), ranges);
 
-const excludesOf = (pkg) => new Map((pkg.takePlan?.takeExcludes ?? []).map((x) => [x.takeId, merged(x.ranges)]));
+const excludesOf = (pkg) => new Map((pkg.takePlan?.takeExcludes ?? []).map((x) => [x.takeId, mergeRanges(x.ranges)]));
 
 /** The point of the old plan that holds most of a take range. */
 function sceneOf(before, takeId, range) {

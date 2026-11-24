@@ -12,8 +12,7 @@ function clipOf(scene) {
 function motionOf(pkg, sceneId) {
   const control = (pkg.editSettings?.transforms ?? []).find((t) => t.sceneId === sceneId);
   if (!control) return null;
-  const { sceneId: _id, ...rest } = control;
-  return rest;
+  return structuredClone(Object.fromEntries(Object.entries(control).filter(([key]) => key !== 'sceneId')));
 }
 
 const sceneItem = (scene, field, labelKey, command, before, after) => makeItem({

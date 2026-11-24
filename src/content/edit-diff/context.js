@@ -21,6 +21,29 @@ const contextSchema = z.object({
   defaultSpeed: z.number().min(1).max(1.05).optional(),
 }).strict();
 
+const OVERLAP_EPS = 1e-6;
+
+/** The reasons ctx.scenes cannot be the latest render of `before`: unknown or repeated ids, not in video order, overlapping, cut short. */
+function sceneProblems(rows, duration, beforeIds) {
+  const problems = [];
+  const seen = new Set();
+  rows.forEach((row, i) => {
+    if (!beforeIds.has(row.sceneId)) problems.push(`point "${row.sceneId}" is not in the first project`);
+    if (seen.has(row.sceneId)) problems.push(`point "${row.sceneId}" is listed twice`);
+    seen.add(row.sceneId);
+    if (i > 0 && row.start < rows[i - 1].end - OVERLAP_EPS) problems.push(`point "${row.sceneId}" starts before the point above it ends`);
+  });
+  const last = Math.max(0, ...rows.map((r) => r.end));
+  if (duration != null && duration < last - OVERLAP_EPS) problems.push(`the duration ${duration} s is shorter than the last point's end ${last} s`);
+  return problems;
+}
+
+/** Throws unless ctx.scenes is the render of the 'before' project: its ids exist there, in video order, no overlap, within the duration. */
+export function checkContextFits(ctx, beforeScenes) {
+  const problems = sceneProblems(ctx.scenes ?? [], ctx.duration, new Set(beforeScenes.map((s) => s.id)));
+  if (problems.length) throw invalid("The diff context does not belong to the 'before' project (it looks like a render of another version)", problems.map((message) => ({ path: 'scenes', message })));
+}
+
 /** The context checked and copied; a malformed one throws a typed error. */
 export function parseContext(input = {}) {
   const parsed = contextSchema.safeParse(input);

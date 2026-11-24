@@ -24,15 +24,18 @@ export function diffWords(oldText, newText) {
   return [...out, ...a.slice(i).map((text) => ({ op: 'removed', text })), ...b.slice(j).map((text) => ({ op: 'added', text }))];
 }
 
+const NOWHERE = { type: 'none' };
+const cueAt = (cue) => (cue ? { type: 'cue', startMs: cue.startMs, endMs: cue.endMs } : NOWHERE);
+
 function cueItem({ id, index, before, after, command }) {
   const textChanged = before?.text !== after?.text;
-  const place = before ?? after;
   return makeItem({
     id, kind: 'captions_text', labelKey: textChanged ? 'diff.captions.text' : 'diff.captions.time', cueIndex: index, command, before, after,
     words: before && after && textChanged ? diffWords(before.text, after.text) : [],
     // Every caption wording change is checked against what he says (owner decision D4).
     checkAgainstVoice: textChanged && after != null,
-    at: { type: 'cue', startMs: place.startMs, endMs: place.endMs },
+    // The old place on the old clock; the new place (the cue may have moved) on the new clock.
+    at: cueAt(before), atNew: cueAt(after),
   });
 }
 
@@ -52,6 +55,29 @@ function overrideItems(before, after, ctx) {
   });
 }
 
+/**
+ * Cues of the old and new list that are the same cue: by id when both have one, else same start and text, then same start
+ * (the text was edited), then same text (it moved). So one cue inserted at the start is one addition, not 400 changes.
+ */
+function matchCues(was, now) {
+  const pairs = [];
+  const [usedOld, usedNew] = [new Set(), new Set()];
+  const pass = (keyOf) => {
+    const open = new Map();
+    was.forEach((cue, i) => { const key = keyOf(cue); if (!usedOld.has(i) && key != null) open.set(key, [...(open.get(key) ?? []), i]); });
+    now.forEach((cue, j) => {
+      const i = usedNew.has(j) || keyOf(cue) == null ? undefined : open.get(keyOf(cue))?.shift();
+      if (i !== undefined) { usedOld.add(i); usedNew.add(j); pairs.push([i, j]); }
+    });
+  };
+  [(c) => c.id ?? null, (c) => `${c.start}|${c.text}`, (c) => String(c.start), (c) => c.text].forEach(pass);
+  return {
+    pairs,
+    removed: was.flatMap((_, i) => (usedOld.has(i) ? [] : [i])),
+    added: now.flatMap((_, j) => (usedNew.has(j) ? [] : [j])),
+  };
+}
+
 function cueListItems(before, after) {
   const was = before.editSettings?.captions?.cues ?? [];
   const now = after.editSettings?.captions?.cues ?? [];
@@ -62,13 +88,14 @@ function cueListItems(before, after) {
       words: [], checkAgainstVoice: now.length > 0, at: { type: 'whole' },
     })];
   }
-  const items = [];
-  for (let i = 0; i < Math.max(was.length, now.length); i += 1) {
-    const old = timed(was[i]);
-    const next = timed(now[i]);
-    if (!sameValue(old, next)) items.push(cueItem({ id: `captions:cue:${i}`, index: i, before: old, after: next, command: 'captions.set' }));
-  }
-  return items;
+  const { pairs, removed, added } = matchCues(was, now);
+  const changed = pairs.flatMap(([i, j]) => {
+    const [old, next] = [timed(was[i]), timed(now[j])];
+    return sameValue(old, next) ? [] : [cueItem({ id: `captions:cue:${j}`, index: j, before: old, after: next, command: 'captions.set' })];
+  });
+  const gone = removed.map((i) => cueItem({ id: `captions:cue:removed:${i}`, index: i, before: timed(was[i]), after: null, command: 'captions.set' }));
+  const fresh = added.map((j) => cueItem({ id: `captions:cue:added:${j}`, index: j, before: null, after: timed(now[j]), command: 'captions.set' }));
+  return [...changed, ...gone, ...fresh].sort((a, b) => a.cueIndex - b.cueIndex);
 }
 
 export const diffCaptionsText = (before, after, ctx) => [...overrideItems(before, after, ctx), ...cueListItems(before, after)];

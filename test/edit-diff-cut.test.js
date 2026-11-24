@@ -9,7 +9,7 @@ test('dropping a line is a cut: take clock, struck words, seconds, and the old a
   const before = baseProject();
   const after = afterCommands(before, drop('s2:1'));
   const [cut, ...rest] = diffProjects(before, after, baseContext());
-  assert.equal(rest.length, 0);
+  assert.deepEqual(rest.map((i) => i.kind), ['length']);
   assert.equal(cut.kind, 'cut');
   assert.equal(cut.labelKey, 'diff.cut.drop_line');
   assert.equal(cut.command, 'line.decision');
@@ -65,7 +65,7 @@ test('widening an exclusion reports only the new part; removing one is a restore
   const ctx = { takeWords: takeWords(48), takeLimit: 24 };
   const one = afterCommands(baseProject(), [{ type: 'take.exclude', takeId: 'tk_b', firstWord: 4, lastWord: 7 }, ctx]);
   const wider = afterCommands(one, [{ type: 'take.exclude', takeId: 'tk_b', firstWord: 10, lastWord: 12 }, ctx]);
-  const items = diffProjects(one, wider, baseContext());
+  const items = only(diffProjects(one, wider, baseContext()), 'cut');
   assert.equal(items.length, 1);
   assert.deepEqual(items[0].takeRange, { takeId: 'tk_b', from: 5, to: 6.4, clock: 'take' });
   const back = diffProjects(wider, one, baseContext());
