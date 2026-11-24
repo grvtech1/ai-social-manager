@@ -72,10 +72,12 @@ export function requestProposal(db, settings, contentId, { request, attempt }) {
   if (why) throw refused(why);
   return db.tx(() => {
     const key = jobKey(contentId);
-    const running = db.get("SELECT id, status FROM jobs WHERE idempotency_key = ? AND status IN ('queued', 'running', 'paused')", key);
+    // By job type and video from the payload, not by the key alone: a job that lost its key (a newer job took it) still counts.
+    const running = db.get("SELECT id, status FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running', 'paused') ORDER BY created_at, rowid LIMIT 1", JOB_TYPE, contentId);
     if (running) return { jobId: running.id, status: running.status, alreadyRunning: true };
     const since = new Date(Date.now() - HOUR_MS).toISOString();
-    const { n } = db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? AND created_at > ?", JOB_TYPE, contentId, since);
+    // Created OR started in the last hour: a job that was run again later keeps its old created_at.
+    const { n } = db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? AND (created_at > ? OR started_at > ?)", JOB_TYPE, contentId, since, since);
     if (n >= MAX_PER_HOUR) throw rateLimited();
     const job = enqueue(db, { type: JOB_TYPE, payload: { contentId, request, attempt }, idempotencyKey: key, allowRepeat: true, maxAttempts: 1 });
     return { jobId: job.id, status: job.status, alreadyRunning: false };

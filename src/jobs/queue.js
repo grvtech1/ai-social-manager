@@ -6,6 +6,9 @@ import { notFound, conflict } from '../core/errors.js';
 /** Job types whose side effects are external and must never be blindly retried after a crash. */
 export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply', 'imagepost.publish', 'imagepost.publish_facebook','veo.submit']);
 
+/** Job types that are asked for again, never re-run from the job list (a retry would skip the checks made when asking): { type: plain message }. */
+export const ASK_AGAIN_ONLY = Object.freeze({ 'content.edit_propose': 'Press Ask for suggestions again' });
+
 const BACKOFF_BASE_MS = 30_000;
 const BACKOFF_CAP_MS = 60 * 60_000;
 // A reconciliation asks the platform what happened to an upload; while the network is down it keeps asking for about
@@ -201,6 +204,7 @@ export function retryJob(db, jobId) {
   if (NON_IDEMPOTENT.has(job.type)) {
     throw conflict('Publishing jobs are retried from the post (Publishing → Retry) so remote state is checked first');
   }
+  if (Object.hasOwn(ASK_AGAIN_ONLY, job.type)) throw conflict(ASK_AGAIN_ONLY[job.type]);
   db.run(
     "UPDATE jobs SET status = 'queued', run_after = ?, max_attempts = MAX(max_attempts, attempts + 1), finished_at = NULL, updated_at = ? WHERE id = ?",
     nowIso(), nowIso(), jobId

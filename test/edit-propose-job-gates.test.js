@@ -35,7 +35,7 @@ test('the phone can neither ask for suggestions nor use or skip them; looking at
   assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/editor'), 'the editor read is as before');
 });
 
-test('the job type is laptop-only: a phone cannot start a failed one again, the laptop can', () => {
+test('the job type is laptop-only: a phone cannot start a failed one again, and the laptop is told to ask again (a retry skipped the limits)', () => {
   assert.ok(LAPTOP_ONLY_JOBS.has(JOB_TYPE));
   const db = freshDb();
   const routes = {};
@@ -44,11 +44,10 @@ test('the job type is laptop-only: a phone cannot start a failed one again, the 
   registerCore(router, { db, secrets: null, getSettings: () => settingsFor(db), worker: { status: () => ({}) }, log: quiet });
   const job = enqueue(db, { type: JOB_TYPE, payload: { contentId: 'cnt_1' } });
   db.run("UPDATE jobs SET status = 'failed' WHERE id = ?", job.id);
-  let body = null;
-  const res = { writeHead: () => {}, end: (b) => { body = JSON.parse(b); } };
+  const res = { writeHead: () => {}, end: () => {} };
   assert.throws(() => routes['post /api/jobs/:id/retry']({ viaPhone: true }, res, { id: job.id }), (err) => err.code === 'laptop_only' && err.status === 403);
-  routes['post /api/jobs/:id/retry']({ viaPhone: false }, res, { id: job.id });
-  assert.equal(body.data.status, 'queued');
+  assert.throws(() => routes['post /api/jobs/:id/retry']({ viaPhone: false }, res, { id: job.id }), (err) => err.status === 409 && err.message === 'Press Ask for suggestions again');
+  assert.equal(db.get('SELECT status FROM jobs WHERE id = ?', job.id).status, 'failed');
 });
 
 test('the job handler is registered; with the flag off it stops before any AI or database write, with no key it says so plainly', async () => {
