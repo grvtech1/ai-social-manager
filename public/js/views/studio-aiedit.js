@@ -3,7 +3,7 @@
 // his key lists it) or by the rules, each point changeable with the usual pickers — its approval
 // after the captured pages' privacy look, and the recording card with the shot-by-shot teleprompter.
 // Six numbered sections under one row that shows where each stands and jumps to it.
-import { api, act, html, raw, remount, mount, toast, badge, fmtDate, modal, edgeFade } from '../lib.js';
+import { api, act, html, raw, remount, mount, toast, badge, fmtDate, modal, edgeFade, scrollBehavior } from '../lib.js';
 import { icon } from '../icons.js';
 import { openPagePicker } from './page-broll.js';
 import { openMotionPicker } from './motion-card.js';
@@ -288,12 +288,12 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true, pre
   edgeFade($('.ae-steps'));
   // "See the lines below" button in the waiting banner: scroll straight to the Takes section.
   $('[data-goto-story]')?.addEventListener('click', () => {
-    document.getElementById('ae-takes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById('ae-takes')?.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   });
   $('.ae-steps').addEventListener('click', (e) => {
     const b = e.target.closest('[data-jump]');
     const section = b && document.getElementById(b.dataset.jump);
-    if (section && body.contains(section)) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (section && body.contains(section)) section.scrollIntoView({ behavior: scrollBehavior(), block: 'start' });
   });
   const showError = (sel, what, err) => mount($(sel), html`<div class="alert danger small"><span>${what} could not be shown: ${err.message}</span></div>`);
   if (prev.error) showError('[data-preview]', 'The preview', prev.error);

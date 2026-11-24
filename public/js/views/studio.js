@@ -1,4 +1,4 @@
-import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl, edgeFade } from '../lib.js';
+import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl, edgeFade, scrollBehavior } from '../lib.js';
 import { NEXT_BUTTON, NEXT_WHO, STUDIO_FILTERS, STUDIO, EXPERIMENT_SIDES, PATH_DESCS, createdByLabel } from '../strings.js';
 import { canAnimatedPresenter, canEditVideo, canPublish, canTrialReel } from '../can-do.js';
 import { describeStatus } from '../status.js';
@@ -193,7 +193,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       }, 'Animated render queued'),
       aivoice: () => {
         box.querySelector('#detail-tabs [data-tab="fullai"]')?.click();
-        box.querySelector('#detail-body')?.scrollIntoView({ behavior: 'smooth' });
+        box.querySelector('#detail-body')?.scrollIntoView({ behavior: scrollBehavior() });
       },
       record: () => openRecorder(item, pkg, refresh),
       prompter: () => openTeleprompter(pkg),
@@ -255,7 +255,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       if (['script', 'render', 'qc'].includes(action)) {
         return act(b, async () => { await api('POST', `/api/content/${item.id}/regenerate`, { stage: action }); await refresh(); }, 'Stage queued');
       }
-      if (action === 'fix') { box.querySelector('#detail-tabs [data-tab="qc"]')?.click(); box.querySelector('#detail-body')?.scrollIntoView({ behavior: 'smooth' }); return; }
+      if (action === 'fix') { box.querySelector('#detail-tabs [data-tab="qc"]')?.click(); box.querySelector('#detail-body')?.scrollIntoView({ behavior: scrollBehavior() }); return; }
       // Open the AI Edit tab — the waits banner there has a button to scroll to the story section.
       if (action === 'aiedit_waiting') { box.querySelector('#detail-tabs [data-tab="aiedit"]')?.click(); return; }
       if (action === 'approve' && !canApprove) { toast('Run the latest quality checks first.', 'bad'); return; }

@@ -1,4 +1,4 @@
-import { api, act, html, mount, field, tabs, readForm, badge, fmtDate, toast } from '../lib.js';
+import { api, act, html, mount, field, tabs, readForm, badge, fmtDate, toast, scrollBehavior } from '../lib.js';
 import { SETTINGS } from '../strings.js';
 import { renderPhone } from './phone-setup.js';
 import { mountAiChooser } from './ai-chooser.js';
@@ -597,7 +597,7 @@ export async function render(el, _rest, params = {}) {
         if (params.section) {
           const sec = params.section.toLowerCase();
           const target = [...body.querySelectorAll('label')].find((l) => l.textContent.trim().toLowerCase().startsWith(sec));
-          target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          target?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' });
         }
       }).catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
     };

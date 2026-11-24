@@ -294,6 +294,9 @@ export function edgeFade(row) {
   edge();
 }
 
+/** The scroll behavior for a JS scroll: 'auto' (a jump) when the person asked for less motion, else 'smooth'. */
+export const scrollBehavior = () => (globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true ? 'auto' : 'smooth');
+
 /** The width of the fade at the right end of a row that scrolls sideways (app.css: .tabs.has-more mask, 40 px). */
 export const EDGE_FADE_PX = 40;
 
