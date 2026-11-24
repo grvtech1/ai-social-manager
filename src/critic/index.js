@@ -65,7 +65,8 @@ export async function criticChecks({ render, timings = {}, story = null, config 
   if (firstWord) out.push(firstWord);
   const firstMotion = await guard('critic.first_frame_motion', () => firstFrameMotionCheck(file, config, t));
   if (firstMotion) out.push(firstMotion);
-  const total = timings.scenes?.at(-1)?.end ?? 0;
+  // A native 3D render (Slice 1A: timings.engineTimeline) moves on every frame and its parts are not cuts: not judged here (null).
+  const total = timings.engineTimeline ? 0 : timings.scenes?.at(-1)?.end ?? 0;
   // Guarded like the others: a broken timings record makes this one check manual, not the whole critic fail.
   const stretch = await guard('critic.static_stretch', () => staticStretchCheck(timings, config, total));
   if (stretch) out.push(stretch);
