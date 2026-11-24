@@ -186,6 +186,8 @@ function judge(item, state, world) {
   if (forbidden) return { reason: forbidden };
   const parsed = proposalItemSchema.safeParse(item);
   if (!parsed.success) return { reason: schemaReason(parsed.error) };
+  const why = plainText(parsed.data.why, REASON_MAX);
+  if (why === '') return { reason: 'The reason must say something in plain text' };
   const resolved = resolveCommand(parsed.data.cmd, world.aliases);
   if (resolved.reason) return resolved;
   const prepared = prepare(resolved.command, world);
@@ -195,7 +197,7 @@ function judge(item, state, world) {
   if (state.cutS + prepared.cutS > world.cutLimitS + 1e-9) return { reason: 'Too much cut: suggestions may remove at most a quarter of the spoken time' };
   const ran = dryRun(state.project, prepared);
   if (ran.reason) return ran;
-  return { project: ran.next, command: ran.command, why: plainText(parsed.data.why, REASON_MAX), flags: prepared.flags, cutS: prepared.cutS };
+  return { project: ran.next, command: ran.command, why, flags: prepared.flags, cutS: prepared.cutS };
 }
 
 function step(state, item, index, world) {

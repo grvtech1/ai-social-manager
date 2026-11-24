@@ -82,6 +82,13 @@ test('isSpellingOnly refuses a change of meaning', () => {
   assert.equal(isSpellingOnly('x', null), false);
 });
 
+test('isSpellingOnly gives up on a text far longer than any caption, quickly', () => {
+  const long = 'word '.repeat(2000);
+  const started = process.hrtime.bigint();
+  assert.equal(isSpellingOnly(long, `${long}x`), false);
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 200);
+});
+
 test('isSpellingOnly works on non-latin letters and combining marks', () => {
   assert.equal(isSpellingOnly('\u0928\u092E\u0938\u094D\u0924\u0947 \u0926\u0941\u0928\u093F\u092F\u093E', '\u0928\u092E\u0938\u094D\u0924\u0947 \u0926\u0941\u0928\u093F\u092F\u093E!'), true);
   assert.equal(isSpellingOnly('\u0928\u092E\u0938\u094D\u0924\u0947 \u0926\u0941\u0928\u093F\u092F\u093E', '\u0905\u0932\u0935\u093F\u0926\u093E \u0926\u094B\u0938\u094D\u0924'), false);

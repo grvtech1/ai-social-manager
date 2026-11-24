@@ -279,6 +279,13 @@ test('reasons and the reply are plain text, tidied, however the model wrote them
   assert.equal(run({ items: [], reply: { a: 1 } }).reply, '');
 });
 
+test('a reason that is only invisible characters is no reason (found by the seeded garbage test)', () => {
+  const hidden = `${String.fromCharCode(0)}${String.fromCharCode(0x200b)}${String.fromCharCode(0x202e)}`;
+  const result = one({ type: 'pace.set', speed: 1.03 }, hidden);
+  assert.deepEqual(result.accepted, []);
+  assert.match(reasonAt(result), /reason must say something in plain text/);
+});
+
 test('the arguments are not changed: frozen inputs work and look the same afterwards', () => {
   const project = deepFreeze(makeProject());
   const ctx = deepFreeze(makeCtx());
@@ -288,4 +295,19 @@ test('the arguments are not changed: frozen inputs work and look the same afterw
   assert.equal(result.accepted.length, 2);
   assert.equal(JSON.stringify([project, ctx, raw]), before);
   assert.deepEqual(validateProposal(raw, project, ctx), result, 'the same arguments give the same answer');
+});
+
+test('a cue too short to have its own milliseconds is refused by the editor\'s own schema, with a reason', () => {
+  const ctx = makeCtx({ cues: [{ start: 1, end: 1.0004, text: 'Gemni is the free AI' }] });
+  const result = run(proposal(item({ type: 'caption.override', cueIndex: 0, text: 'Gemini is the free AI' })), { ctx });
+  assert.deepEqual(result.accepted, []);
+  assert.match(reasonAt(result), /editor command is invalid/);
+});
+
+test('an answer that throws when it is read is a rejection, not a throw', () => {
+  const hostile = { get items() { throw new Error('boom'); } };
+  assert.deepEqual(validateProposal(hostile, makeProject(), makeCtx()), { accepted: [], rejected: [{ index: null, reason: 'The suggestions could not be read' }], reply: '' });
+  const trap = new Proxy({}, { ownKeys() { throw new Error('boom'); }, get() { throw new Error('boom'); } });
+  assert.equal(validateProposal(proposal(item({ type: 'pace.set', speed: 1.03 })), trap, makeCtx()).accepted.length, 0);
+  assert.equal(validateProposal(trap, makeProject(), makeCtx()).accepted.length, 0);
 });

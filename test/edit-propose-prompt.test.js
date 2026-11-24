@@ -113,3 +113,17 @@ test('the prompt holds no image, link, address or path', () => {
   assert.ok(!/data:|base64|https?:|@|\b[a-z]:[\\/]/i.test(text));
   assert.ok(text.length < 200000, `${text.length} characters`);
 });
+
+test('the current state says what is not known, and what was cut from the lists', () => {
+  const project = structuredClone(makeProject());
+  delete project.package.editSettings;
+  project.package.takePlan.lines = Array.from({ length: 300 }, (_, i) => ({ id: `x${i}`, sceneId: 'hook', text: 'a line', status: 'kept', why: 'x' }));
+  const cues = Array.from({ length: 500 }, (_, i) => ({ start: i * 2, end: i * 2 + 1.5, text: `cue ${i}` }));
+  const { user } = buildPrompt(buildInputs(project, makeCtx({ cues }), REQUEST));
+  assert.match(user, /music unknown; sound effects unknown/);
+  assert.match(user, /NOTE: only the first captions are listed/);
+  assert.match(user, /NOTE: only the first script lines are listed/);
+  const off = structuredClone(makeProject());
+  off.package.editSettings = { sfx: { enabled: false } };
+  assert.match(buildPrompt(buildInputs(off, makeCtx(), REQUEST)).user, /sound effects off\./);
+});

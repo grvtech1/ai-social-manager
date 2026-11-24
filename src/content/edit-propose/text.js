@@ -58,6 +58,7 @@ function distance(a, b) {
   return prev[b.length];
 }
 
+const MAX_COMPARED = 1000; // letters: a caption is at most 400, and the comparison is quadratic
 const MAX_SHARE = 0.3; // of the letters, over the whole caption
 const MAX_WORD_EDITS = 2; // letters, in any one word
 
@@ -69,7 +70,7 @@ const MAX_WORD_EDITS = 2; // letters, in any one word
 export function isSpellingOnly(before, after) {
   const a = normal(before);
   const b = normal(after);
-  if (!a || !b || digitsOf(before) !== digitsOf(after)) return false;
+  if (!a || !b || a.length > MAX_COMPARED || b.length > MAX_COMPARED || digitsOf(before) !== digitsOf(after)) return false;
   const wa = a.split(' ');
   const wb = b.split(' ');
   if (Math.abs(wa.length - wb.length) > 1) return false;
