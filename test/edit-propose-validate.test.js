@@ -184,6 +184,13 @@ test('all the cuts of one proposal together stay within a quarter of the spoken 
   assert.match(reasonAt(words, 1), /Too much cut/);
 });
 
+test('the quarter is of the time the take plan speaks, even when no word list was passed in', () => {
+  const noWords = makeCtx({ takes: {} });
+  const result = run(proposal(item({ type: 'line.decision', lineId: 'l3', decision: 'drop' }), item({ type: 'line.decision', lineId: 'l5', decision: 'drop' }), item({ type: 'line.decision', lineId: 'l7', decision: 'drop' }), item({ type: 'line.decision', lineId: 'l9', decision: 'drop' })), { ctx: noWords });
+  assert.deepEqual(result.accepted.map((a) => a.index), [0, 1, 2]);
+  assert.match(reasonAt(result, 3), /Too much cut/);
+});
+
 test('a cut outside the take or a take with no measured words is refused', () => {
   const short = makeCtx({ takes: { [TAKE_ID]: { words: makeWords(), limitS: 20 } } });
   assert.match(reasonAt(run(proposal(item(exclude(60, 62))), { ctx: short })), /outside the take/);

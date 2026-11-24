@@ -74,7 +74,7 @@ function worldOf(project, ctx) {
   const windows = (Array.isArray(plan?.points) ? plan.points : []).filter((w) => typeof w?.sceneId === 'string' && finite(w.start) && finite(w.end) && w.end > w.start).map((w) => ({ sceneId: w.sceneId, takeId: w.takeId, start: w.start, end: w.end }));
   const lines = (Array.isArray(plan?.lines) ? plan.lines.slice(0, MAX_LINES) : []).filter((l) => typeof l?.id === 'string');
   const guarded = scenes.flatMap((s, i) => (i === 0 || s?.role === 'hook' ? [[s.id, 'the hook']] : s?.role === 'cta' ? [[s.id, 'the call to action']] : []));
-  const spokenS = windows.filter((w) => takes.some((t) => t.id === w.takeId)).reduce((sum, w) => sum + (w.end - w.start), 0);
+  const spokenS = windows.filter((w) => typeof w.takeId === 'string').reduce((sum, w) => sum + (w.end - w.start), 0);
   return {
     aliases: aliasesFor(project, takes.map((t) => t.id)),
     takes: new Map(takes.map((t) => [t.id, t])),
