@@ -1,0 +1,71 @@
+// Changes the other modules do not describe: which take a point or line uses, a pinned line take, a visual or b-roll
+// swap, a narration edit, the voice. They have no editor command here (the AI may not apply them), so each is a plain
+// "other" item: the field name and small before/after values. Points the structure analysis already explains (split
+// left halves, merged points) are skipped: their narration, b-roll and take legitimately change with the structure.
+import { makeItem, sameValue } from './shared.js';
+
+const CLIP_FIELDS = new Set(['clipStart', 'clipEnd']);
+const MAX_TEXT = 80;
+
+/** Scalar fields only, long strings cut, clip in/out left out (layout.js reports those). */
+function summary(source) {
+  if (!source) return null;
+  return Object.fromEntries(Object.entries(source)
+    .filter(([key, value]) => !CLIP_FIELDS.has(key) && ['string', 'number', 'boolean'].includes(typeof value))
+    .map(([key, value]) => [key, typeof value === 'string' ? value.slice(0, MAX_TEXT) : value]));
+}
+const withoutClip = (source) => (source ? Object.fromEntries(Object.entries(source).filter(([key]) => !CLIP_FIELDS.has(key))) : null);
+
+const takeOf = (entry) => (entry ? { takeId: entry.takeId ?? null, start: entry.start ?? null, end: entry.end ?? null } : null);
+
+const otherItem = (scene, field, id, before, after, extra = {}) => makeItem({
+  id: `other:${field}:${id}`, kind: 'other', field, labelKey: `diff.other.${field}`, sceneId: scene?.id ?? null, before, after,
+  at: scene ? { type: 'scene', sceneId: scene.id } : { type: 'whole' }, ...extra,
+});
+
+function diffScenes(before, after, skip) {
+  const was = new Map(before.scenes.map((s) => [s.id, s]));
+  return after.scenes.flatMap((scene) => {
+    const old = was.get(scene.id);
+    if (!old || skip.has(scene.id)) return [];
+    const items = [];
+    if (old.narration !== scene.narration) items.push(otherItem(scene, 'narration', scene.id, { text: old.narration }, { text: scene.narration }));
+    if (!sameValue(withoutClip(old.visual), withoutClip(scene.visual))) items.push(otherItem(scene, 'visual', scene.id, summary(old.visual), summary(scene.visual)));
+    if (!sameValue(withoutClip(old.broll), withoutClip(scene.broll))) items.push(otherItem(scene, 'broll', scene.id, summary(old.broll), summary(scene.broll)));
+    return items;
+  });
+}
+
+/** A line's own take and its pinned choice, for lines in both projects whose status did not change (cut.js reports those). */
+function diffLineTakes(before, after, skip) {
+  const was = new Map((before.takePlan?.lines ?? []).map((l) => [l.id, l]));
+  const pins = (pkg) => new Map((pkg.takePlan?.lineChoices ?? []).map((c) => [c.lineId, takeOf(c)]));
+  const [oldPins, newPins] = [pins(before), pins(after)];
+  const view = (line, pinned) => ({ ...takeOf(line), pinned: pinned.has(line.id) });
+  return (after.takePlan?.lines ?? []).flatMap((line) => {
+    const old = was.get(line.id);
+    if (!old || old.status !== line.status || skip.has(line.sceneId)) return [];
+    const [a, b] = [view(old, oldPins), view(line, newPins)];
+    const pinMoved = !sameValue(oldPins.get(line.id), newPins.get(line.id));
+    return sameValue(a, b) && !pinMoved ? [] : [otherItem({ id: line.sceneId }, 'line_take', line.id, a, b)];
+  });
+}
+
+function diffPointTakes(before, after, skip, lineItems) {
+  const was = new Map((before.takePlan?.points ?? []).map((p) => [p.sceneId, p]));
+  const lined = new Set(lineItems.map((i) => i.sceneId));
+  return (after.takePlan?.points ?? []).flatMap((point) => {
+    const old = was.get(point.sceneId);
+    if (!old || skip.has(point.sceneId) || lined.has(point.sceneId) || sameValue(takeOf(old), takeOf(point))) return [];
+    return [otherItem({ id: point.sceneId }, 'take', point.sceneId, takeOf(old), takeOf(point))];
+  });
+}
+
+const voiceOf = (pkg) => ({ narrationAssetId: pkg.voice?.narrationAssetId ?? null, pickedSeeds: pkg.voice?.pickedSeeds ?? null });
+
+export function diffOther(before, after, structure) {
+  const skip = new Set([...structure.splits.map((s) => s.left.id), ...structure.merges.map((m) => m.keep.id)]);
+  const lineItems = diffLineTakes(before, after, skip);
+  const voice = sameValue(voiceOf(before), voiceOf(after)) ? [] : [otherItem(null, 'voice', 'voice', voiceOf(before), voiceOf(after))];
+  return [...diffScenes(before, after, skip), ...lineItems, ...diffPointTakes(before, after, skip, lineItems), ...voice];
+}

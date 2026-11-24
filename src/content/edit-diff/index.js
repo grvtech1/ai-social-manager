@@ -2,7 +2,7 @@
 // proposal card and the change log. Pure: no I/O, no clock, no randomness; neither project nor ctx is changed.
 // Every item: id, kind, labelKey, sceneId, before, after, oldRange / newRange (video seconds on the old render and the
 // estimated new cut; null without a render), command (the editor command kind that applies it, or null) and the
-// kind's own fields. Kinds in order: cut, order, captions_text, captions_style, layout, audio, timing.
+// kind's own fields. Kinds in order: cut, order, captions_text, captions_style, layout, audio, timing, other.
 import { validatePackage } from '../package-schema.js';
 import { invalid } from '../../core/errors.js';
 import { checkContextFits, parseContext } from './context.js';
@@ -12,6 +12,7 @@ import { diffCuts } from './cut.js';
 import { diffCaptionsStyle, diffCaptionsText } from './captions.js';
 import { diffLayout } from './layout.js';
 import { diffAudio } from './audio.js';
+import { diffOther } from './other.js';
 import { diffTiming, paceOf } from './timing.js';
 
 function checkedPackage(project, which) {
@@ -40,5 +41,6 @@ export function diffProjects(beforeProject, afterProject, contextInput) {
     ...diffLayout(before, after),
     ...diffAudio(before, after),
     ...diffTiming(before, after, ctx, lengths),
+    ...diffOther(before, after, structure),
   ].map((item) => placeItem(item, oldClock, newClock));
 }
