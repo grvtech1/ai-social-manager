@@ -64,14 +64,13 @@ const suggestCalls = (t) => t.evalJs('window.__calls.filter((c) => c.url.include
 const text = (sel) => `(document.querySelector('${sel}')?.textContent ?? '').replace(/\\s+/g, ' ').trim()`;
 const quiet = (c) => ({ versions: c.versions, renders: c.renders, otherJobs: c.otherJobs, approvals: c.approvals, state: c.state, current: c.current, approved: c.approved });
 
-test('flag off: the workspace opens with no suggestions panel and asks the server once', { skip }, async () => {
+test('flag off: the workspace opens with no suggestions panel at all and asks the server nothing about suggestions', { skip }, async () => {
   const f = jobFixture({ proposals: false });
   const t = await openWorkspace(f);
   await t.waitFor('document.querySelector(".ew-panel")');
   await new Promise((r) => setTimeout(r, 600));
-  assert.equal(await t.evalJs('document.querySelector("[data-ew-suggest]").hidden'), true);
-  assert.equal(await t.evalJs('document.querySelector("[data-ew-suggest]").innerHTML.trim()'), '');
-  assert.deepEqual(await suggestCalls(t), ['GET proposal']);
+  assert.equal(await t.evalJs('document.querySelectorAll("[data-ew-suggest], .ew-suggest, #sg-title, [data-sg-request]").length'), 0);
+  assert.deepEqual(await suggestCalls(t), [], 'no probe, so no 404 in the console');
 });
 
 test('flag on, a stored suggestion: three cards, tick two, Use selected writes one AI batch into the draft and nothing else', { skip }, async () => {

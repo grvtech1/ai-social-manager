@@ -2,7 +2,7 @@
 // a step rail (Cut → Captions → Hook → Sounds → Cover → Export), the step in the centre, the 9:16 preview on the
 // right, Back/Next below. Steps reuse the video page's own panels (editor-workspace-step.js); the non-editing tabs
 // (Checks, Script, Sources, Platforms, History, DM setup) stay on the video page. Only Apply queues a render.
-import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView, scrollBehavior } from '../lib.js';
+import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView, scrollBehavior, state } from '../lib.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
 import { mountSuggest } from './editor-suggest.js';
 import { mountChanges } from './editor-changes.js';
@@ -129,6 +129,8 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
   let suggest = null;                  // R5 P5a: the Suggest edits panel (it stays hidden unless the server says the feature is on)
   let suggestEl = null;                // its section: kept across redraws of the shell, so a refresh does not lose his ticks
   let changes = null;                  // R5 P5b: the Changes log (hidden until the server answers with a draft)
+  // R5: Suggestions and the Changes log exist only with the switch on (Settings > AI): off, nothing is drawn and nothing is asked
+  const proposalsOn = () => state.settings?.aiEdit?.proposals === true;
   const step = () => activeStep.get(id) ?? STEPS[0].key;
   const index = () => STEPS.findIndex((s) => s.key === step());
 
@@ -168,9 +170,9 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
           ${STEPS.map((s, i) => html`<button type="button" role="tab" id="ew-tab-${s.key}" data-step="${s.key}" aria-controls="ew-panel"><span class="ew-num" aria-hidden="true">${i + 1}</span><span class="ew-step-text"><strong>${s.label}</strong><small>${s.hint}</small></span></button>`)}
         </nav>
         <div class="ew-main">
-          <section class="ew-suggest" data-ew-suggest hidden></section>
+          ${proposalsOn() ? html`<section class="ew-suggest" data-ew-suggest hidden></section>` : ''}
           <section class="ew-panel" id="ew-panel" role="tabpanel" tabindex="-1"></section>
-          <section class="ew-changes" data-ew-changes hidden></section>
+          ${proposalsOn() ? html`<section class="ew-changes" data-ew-changes hidden></section>` : ''}
         </div>
         <aside class="ew-preview" aria-label="Video preview"></aside>
       </div>
@@ -237,6 +239,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
   // R5 P5a: the first draw mounts the panel; a later redraw of the shell puts the same section (and its state) back.
   function keepSuggest() {
     const slot = el.querySelector('[data-ew-suggest]');
+    if (!slot) { suggest?.destroy(); suggest = null; suggestEl = null; return; }
     if (suggestEl) { slot.replaceWith(suggestEl); return; }
     suggestEl = slot;
     suggest = mountSuggest(slot, {
@@ -271,7 +274,9 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
   // the log is drawn again with each redraw of the shell; Go back and Redo moved the draft, so the step on screen reads it again
   function keepChanges() {
     changes?.destroy();
-    changes = mountChanges(el.querySelector('[data-ew-changes]'), { id, preview: previewPart, onChanged: () => { draftState = null; showStep(); } });
+    const slot = el.querySelector('[data-ew-changes]');
+    if (!slot) { changes = null; return; }
+    changes = mountChanges(slot, { id, preview: previewPart, onChanged: () => { draftState = null; showStep(); } });
   }
 
   function preview() {

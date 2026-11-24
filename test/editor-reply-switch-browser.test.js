@@ -120,6 +120,26 @@ test('keyboard only: Space on the focused box turns it on and saves', { skip }, 
   assert.equal(await t.evalJs('document.activeElement === document.querySelector("#suggest-switch")'), true, 'focus stays on the switch');
 });
 
+test('keyboard only: after the save finishes the focus is still on the switch (it is disabled only while saving); a refused save keeps it there too', { skip }, async () => {
+  const t = await openSwitch();
+  await t.evalJs('document.querySelector("#suggest-switch").focus()');
+  await t.press(' ');
+  await t.waitFor('window.__calls.length === 1 && !document.querySelector("#suggest-switch").disabled');
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await t.evalJs('document.activeElement === document.querySelector("#suggest-switch")'), true, 'focus is back after a good save');
+  await t.press(' '); // the keyboard still reaches the box: a second Space is a second save
+  await t.waitFor('window.__calls.length === 2 && !document.querySelector("#suggest-switch").disabled');
+  assert.equal(await t.evalJs('document.querySelector("#suggest-switch").checked'), false);
+  await t.press(' ');
+  await t.waitFor('window.__calls.length === 3 && !document.querySelector("#suggest-switch").disabled');
+  await new Promise((r) => setTimeout(r, 100));
+  await t.evalJs('window.__S.fail = true');
+  await t.press(' ');
+  await t.waitFor('document.querySelector("#alert-region").textContent.length > 0 && !document.querySelector("#suggest-switch").disabled');
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(await t.evalJs('document.activeElement === document.querySelector("#suggest-switch")'), true, 'focus is back after a refused save');
+});
+
 test('AI Edit on the Main AI: disabled, the reason is on screen and tied to the box, a click saves nothing', { skip }, async () => {
   const t = await openSwitch({ settings: { aiEdit: { ai: 'main', proposals: false } } });
   assert.equal(await t.evalJs('document.querySelector("#suggest-switch").disabled'), true);

@@ -10,6 +10,8 @@ import { EDITOR_SUGGEST as S } from '../public/js/strings.js';
 import {
   SUGGEST_LIMITS, checkRequest, commandSummary, diffSummary, errorMessage, formatClock, formatDelta, formatRange, suggestionModel,
 } from '../public/js/editor-suggest-model.js';
+import * as model from '../public/js/editor-suggest-model.js';
+const { POLL_LIMITS, pollDelay } = model; // the polling rule is read from the namespace so a missing export fails this test only
 import { afterCommands, baseContext, baseProject, takeWords } from './edit-diff-helpers.js';
 
 const drop = (lineId) => ({ type: 'line.decision', lineId, decision: 'drop' });
@@ -81,7 +83,7 @@ test('errorMessage: a refusal keeps the server sentence (it names the reason), o
   assert.equal(errorMessage({ code: 'weird', message: 'Choose the changes to use' }).text, 'Choose the changes to use');
   assert.equal(errorMessage({ code: 'weird' }).text, S.errors.fallback);
   assert.equal(errorMessage(null).text, S.errors.fallback);
-  assert.equal(errorMessage(new Error('boom')).text, 'boom');
+  assert.equal(errorMessage({ status: 500, message: 'boom' }).text, 'boom'); // an API error with a message (a plain Error has none to trust: see the review test below)
 });
 
 test('errorMessage: what to do next per code', () => {
@@ -306,4 +308,50 @@ test('a caption edit with no old wording from the server says so and keeps the v
   assert.ok(m.cards[0].lines.includes(S.captionNoOld));
   assert.match(m.cards[0].title, /Caption 1 reads: "We are firing now"/);
   assert.deepEqual(m.cards[0].flags, [S.checkVoice]);
+});
+
+// ---- review fixes: only the API's own errors speak, server strings are looked up safely, long word lists say so -----------
+test('errorMessage: only an API error (it has a status or a code) may use its own message; a network error gets the plain sentence', () => {
+  assert.equal(errorMessage(new TypeError('Failed to fetch')).text, S.errors.fallback);
+  assert.equal(errorMessage(new Error('boom')).text, S.errors.fallback);
+  assert.equal(errorMessage({ message: 'x' }).text, S.errors.fallback);
+  assert.equal(errorMessage({ status: 500, message: 'The server said no' }).text, 'The server said no');
+  assert.equal(errorMessage({ status: 0, message: 'Upload failed' }).text, 'Upload failed');
+});
+
+test('server strings that are names of Object.prototype members print the fallback, never a function or "[object Object]"', () => {
+  for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const s = diffSummary({ kind: key, labelKey: key, field: 'x' });
+    assert.equal(s.kind, 'other', key);
+    assert.equal(s.title, S.diffTitles.other, key);
+    assert.ok(s.lines.every((l) => typeof l === 'string' && !/function|\[object/.test(l)), `${key}: ${s.lines}`);
+    assert.equal(commandSummary({ type: key }), S.changeFallback, key);
+    const card = suggestionModel(readyView([itemOf(0, { kind: key, command: { type: key }, diff: undefined })])).cards[0];
+    assert.equal(card.kindLabel, S.kinds.other, key);
+    assert.equal(card.title, S.changeFallback, key);
+    const skipped = suggestionModel(readyView([itemOf(0)], { skipped: [{ index: 1, reason: 'r', kind: key }] })).skipped[0];
+    assert.equal(skipped.label, '', key);
+  }
+  assert.equal(diffSummary({ kind: 'layout', labelKey: 'diff.layout.scene', field: 'layout', before: { layout: 'constructor' }, after: { layout: 'face' } }).lines.join(' ').includes('function'), false);
+});
+
+test('more than 40 words: the summary counts the rest (moreWords), exactly 40 shows none', () => {
+  const words = (n) => Array.from({ length: n }, (_, i) => ({ text: `w${i}`, op: 'same' }));
+  const item = (n) => ({ kind: 'captions_text', labelKey: 'diff.captions.text', cueIndex: 0, words: words(n) });
+  assert.equal(diffSummary(item(45)).words.length, 40);
+  assert.equal(diffSummary(item(45)).moreWords, 5);
+  assert.equal(diffSummary(item(40)).moreWords, 0);
+  assert.equal(diffSummary({}).moreWords, 0);
+  assert.equal(suggestionModel(readyView([itemOf(0, { diff: [item(45)] })])).cards[0].moreWords, 5);
+  assert.equal(S.moreWords.replace('{n}', 5), '+5 more words');
+});
+
+test('pollDelay: every 2 s, then every 5 s once 30 s have passed; the cap is 5 minutes', () => {
+  assert.deepEqual({ ...POLL_LIMITS }, { CAP_MS: 300000, BACKOFF_AFTER_MS: 30000, SLOW_POLL_MS: 5000 });
+  assert.equal(pollDelay(0), 2000);
+  assert.equal(pollDelay(29999), 2000);
+  assert.equal(pollDelay(30000), 5000);
+  assert.equal(pollDelay(200000), 5000);
+  assert.equal(pollDelay(10, { pollMs: 50, backoffAfterMs: 100, slowPollMs: 400 }), 50);
+  assert.equal(pollDelay(100, { pollMs: 50, backoffAfterMs: 100, slowPollMs: 400 }), 400);
 });

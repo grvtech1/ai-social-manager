@@ -225,7 +225,8 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
 .sg-form .btn { justify-self: start; }
 .sg-hint { margin: 0; }
 .sg-statusline { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--text-2); font-weight: 600; }
-.sg-statusline:has(.sg-status:empty) { display: none; }
+/* empty, the live region stays in the layout (a polite region that starts hidden is often not announced): it only takes no room */
+.sg-statusline:has(.sg-status:empty) { height: 0; margin: 0; overflow: hidden; position: absolute; clip-path: inset(50%); white-space: nowrap; }
 .sg-alert { margin: 12px 0 0; }
 .sg-alert:empty { display: none; }
 .sg-body { margin-top: 12px; display: flex; flex-direction: column; gap: 12px; }
@@ -264,7 +265,7 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
 .chg-title span { color: var(--text-2); font-weight: 600; }
 .chg-hint { margin: 8px 0 0; }
 .chg-statusline { margin: 12px 0 0; color: var(--text-2); font-weight: 600; }
-.chg-statusline:has(.chg-status:empty) { display: none; }
+.chg-statusline:has(.chg-status:empty) { height: 0; margin: 0; overflow: hidden; position: absolute; clip-path: inset(50%); white-space: nowrap; }
 .chg-alert { margin: 12px 0 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--bad-bg); color: var(--bad); font-weight: 600; overflow-wrap: anywhere; }
 .chg-alert:empty { display: none; }
 .chg-empty { margin: 12px 0 0; color: var(--text-2); }

@@ -2,7 +2,7 @@
 // It turns the draft's history list (GET /editor) and one step's diff (GET /editor/history/:i) into plain rows for the view, and runs
 // the "Go back before this" loop. Every text that came from the server is returned as it is: the views set it as text.
 import { EDITOR_CHANGES as C, EDITOR_SUGGEST as S } from './strings.js';
-import { diffSummary } from './editor-diff-lines.js';
+import { diffSummary, own } from './editor-diff-lines.js';
 
 export const CHANGES_LIMITS = Object.freeze({ WHY_MAX: 200, ITEMS_MAX: 20, ERROR_MAX: 300, LABELS_MAX: 3 });
 
@@ -13,7 +13,7 @@ const fill = (template, a = '', b = '', c = '') => template.replace('{a}', () =>
 
 /** "Change caption words"; several commands: "3 changes: Cut or keep a line, Change the music" (three names at most). */
 export function actionLabel(kinds) {
-  const known = (Array.isArray(kinds) ? kinds : []).map((k) => C.actions[k]).filter(Boolean);
+  const known = (Array.isArray(kinds) ? kinds : []).map((k) => own(C.actions, k)).filter(Boolean);
   if (known.length === 0) return S.changeFallback;
   const names = [...new Set(known)];
   if (kinds.length === 1) return names[0];
@@ -86,6 +86,7 @@ function itemOf(raw) {
     title: summary.title,
     lines: summary.kind === 'length' && !lengthKnown ? [C.lengthUnknown] : summary.lines,
     words: summary.words,
+    moreWords: summary.moreWords,
     estimated: summary.estimated,
     previewSceneId: typeof item.sceneId === 'string' && item.sceneId && validRange(item.newRange) ? item.sceneId : null,
   };
@@ -105,7 +106,8 @@ export const isStale = (err) => err?.status === 409;
 /** An editor error in plain words: the conflict in our own sentence, anything else as the server said it (cut short). */
 export function errorText(err) {
   if (isStale(err)) return C.conflict;
-  const server = typeof err?.message === 'string' ? err.message.trim().slice(0, CHANGES_LIMITS.ERROR_MAX) : '';
+  const fromApi = typeof err?.status === 'number' || typeof err?.code === 'string'; // a network error's own text is the browser's, not ours
+  const server = fromApi && typeof err?.message === 'string' ? err.message.trim().slice(0, CHANGES_LIMITS.ERROR_MAX) : '';
   return server || C.failed;
 }
 

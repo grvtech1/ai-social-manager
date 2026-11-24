@@ -1,11 +1,16 @@
 // R5 P5a: the model behind the Suggest edits panel. Pure: it turns what the server sends (GET /proposal, error answers) into
 // plain view-models, so the views only draw them. No DOM, no network; nothing it is given is changed.
 import { EDITOR_SUGGEST as S } from './strings.js';
-import { commandSummary, diffSummary } from './editor-diff-lines.js';
+import { commandSummary, diffSummary, own } from './editor-diff-lines.js';
 
 export { commandSummary, diffSummary, formatClock, formatDelta, formatRange } from './editor-diff-lines.js';
 
 export const SUGGEST_LIMITS = Object.freeze({ ASK_MIN: 3, ASK_MAX: 400, POLL_MS: 2000, SLOW_MS: 15000 });
+// A job is watched for 5 minutes at most; after 30 s it is read every 5 s instead of every 2 s.
+export const POLL_LIMITS = Object.freeze({ CAP_MS: 300000, BACKOFF_AFTER_MS: 30000, SLOW_POLL_MS: 5000 });
+
+/** The wait before the next read of a job that has been watched for `elapsedMs`. */
+export const pollDelay = (elapsedMs, { pollMs = SUGGEST_LIMITS.POLL_MS, backoffAfterMs = POLL_LIMITS.BACKOFF_AFTER_MS, slowPollMs = POLL_LIMITS.SLOW_POLL_MS } = {}) => (elapsedMs >= backoffAfterMs ? slowPollMs : pollMs);
 const WHY_MAX = 200;
 const TEXT_MAX = 300;
 const VOICE_FLAG = 'check against voice';
@@ -41,7 +46,9 @@ function misfits(details) {
 /** An error from the API as { text, next, items }: plain English by code, the server's own words only where they name the reason. */
 export function errorMessage(err) {
   const code = typeof err?.code === 'string' ? err.code : '';
-  const server = typeof err?.message === 'string' ? err.message.trim().slice(0, TEXT_MAX) : '';
+  // only the API's own errors (they carry a status or a code) have words worth showing; a network error's text is the browser's
+  const fromApi = typeof err?.status === 'number' || code !== '';
+  const server = fromApi && typeof err?.message === 'string' ? err.message.trim().slice(0, TEXT_MAX) : '';
   const own = code.startsWith('suggest_') ? S.errors[code] : undefined;
   const text = SERVER_SENTENCE.has(code) ? server || own || S.errors.fallback : own ?? (server || S.errors.fallback);
   return { text, next: NEXT[code] ?? 'retry', items: code === 'suggest_no_longer_fits' ? misfits(err?.details) : [] };
@@ -59,11 +66,12 @@ function cardOf(item) {
   const kind = lead?.kind ?? (typeof item.kind === 'string' ? item.kind : command?.type);
   return {
     index: item.index,
-    kindLabel: S.kinds[kind] ?? S.kinds.other,
+    kindLabel: own(S.kinds, kind) ?? S.kinds.other,
     title: lead ? lead.title : commandSummary(command),
     // a caption wording edit with no diff cannot show the old words: say so, never leave it looking complete
     lines: diffs.length || command?.type !== 'caption.override' ? diffs.flatMap((d) => d.lines) : [S.captionNoOld],
     words: lead?.words ?? [],
+    moreWords: lead?.moreWords ?? 0,
     oldRange: diffs.find((d) => d.oldRange)?.oldRange ?? null,
     estimated: diffs.some((d) => d.estimated),
     flags: flagsOf(item, command, diffs),
@@ -77,7 +85,7 @@ function summaryOf(shown, skipped) {
 }
 
 const skippedOf = (list) => (Array.isArray(list) ? list : []).filter((s) => isObj(s) && typeof s.reason === 'string' && s.reason.trim())
-  .map((s) => ({ label: S.kinds[s.kind] ?? '', reason: cut(s.reason, TEXT_MAX) }));
+  .map((s) => ({ label: own(S.kinds, s.kind) ?? '', reason: cut(s.reason, TEXT_MAX) }));
 
 const empty = (phase, view) => ({ phase, request: cut(view?.request, 400), detail: '', cards: [], skipped: [], notes: [], reply: '', summary: '' });
 

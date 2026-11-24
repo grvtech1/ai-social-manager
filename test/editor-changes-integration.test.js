@@ -151,12 +151,46 @@ test('the step ticks read the whole batch: a batch that holds captions.set ticks
   assert.equal(await t.evalJs('document.querySelector("#ew-tab-hook").classList.contains("done")'), false);
 });
 
-test('a fresh draft with no steps: the empty log shows, and nothing in the page asks for anything but reads', { skip }, async () => {
-  const f = jobFixture({ proposals: false });
+const editorReads = (t) => t.evalJs('window.__calls.filter((c) => c.method === "GET" && /\\/editor$/.test(c.url)).length');
+
+test('flag on, a fresh draft with no steps: the empty log shows, and nothing in the page asks for anything but reads', { skip }, async () => {
+  const f = jobFixture({ proposals: true });
   const t = await openWorkspace(f);
   await t.waitFor('!document.querySelector("[data-ew-changes]").hidden');
   assert.equal(await t.evalJs(text('.chg-empty')), C.empty);
   // an empty error line must not look like an error to other code (studio-word-trim waits for ".alert.danger")
-  assert.equal(await t.evalJs('document.querySelectorAll(".alert.danger").length'), 0);
+  assert.equal(await t.evalJs('document.querySelectorAll(".chg-alert.alert, .chg-alert.danger").length'), 0);
   assert.equal(await t.evalJs('window.__calls.filter((c) => c.method !== "GET").length'), 0);
+});
+
+test('flag off: the editor draws no Changes log and no suggestions, and makes no request for them (the page is as before R5)', { skip }, async () => {
+  const off = await openWorkspace(jobFixture({ proposals: false }));
+  await off.waitFor('document.querySelector(".ew-panel")');
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal(await off.evalJs('document.querySelectorAll("[data-ew-changes], [data-ew-suggest], .ew-changes, .ew-suggest, #chg-title, #sg-title").length'), 0, 'nothing new in the DOM');
+  assert.equal(await off.evalJs('document.querySelectorAll("[data-chg-redo], [data-chg-back], [data-sg-request]").length'), 0, 'no Redo, no Go back, no box');
+  assert.equal(await off.evalJs('document.querySelector(".ew-main").children.length'), 1, 'the step panel is the only block in the main column');
+  assert.equal(await off.evalJs('window.__calls.filter((c) => /\\/editor\\/(proposal|propose|history)/.test(c.url)).length'), 0, 'no suggestion or history request');
+  const readsOff = await editorReads(off);
+  const on = await openWorkspace(jobFixture({ proposals: true }));
+  await on.waitFor('document.querySelector("[data-chg-body]")');
+  assert.equal(await editorReads(on), readsOff + 1, 'flag on adds exactly the log\'s own read of the draft; flag off adds none');
+});
+
+test('flag off: the owner\'s own Undo and Redo of the editor still work', { skip }, async () => {
+  const f = jobFixture({ proposals: false });
+  const original = projectOf(f);
+  commandEditorDraft(f.db, f.contentId, getEditorDraft(f.db, f.contentId).rev, { type: 'captions.set', fontSize: 70 });
+  const afterA = projectOf(f);
+  const rev = getEditorDraft(f.db, f.contentId).rev;
+  const t = await openWorkspace(f);
+  await t.waitFor(`${text('.edit-toolbar')}.includes("revision ${rev}")`);
+  await t.waitFor('document.querySelector("[data-undo]") && !document.querySelector("[data-undo]").disabled');
+  await t.evalJs('document.querySelector("[data-undo]").click()');
+  await t.waitFor(`${text('.edit-toolbar')}.includes("revision ${rev + 1}")`);
+  assert.deepEqual(projectOf(f), original);
+  await t.waitFor('document.querySelector("[data-redo]") && !document.querySelector("[data-redo]").disabled');
+  await t.evalJs('document.querySelector("[data-redo]").click()');
+  await t.waitFor(`${text('.edit-toolbar')}.includes("revision ${rev + 2}")`);
+  assert.deepEqual(projectOf(f), afterA);
 });

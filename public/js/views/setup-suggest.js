@@ -23,6 +23,7 @@ export function wireSuggestSwitch(target) {
   if (!input) return;
   input.addEventListener('change', async () => {
     const want = input.checked;
+    const hadFocus = document.activeElement === input;
     input.disabled = true;
     try {
       await api('PUT', '/api/settings', suggestPayload(want));
@@ -33,6 +34,8 @@ export function wireSuggestSwitch(target) {
       toast(`${W.failed} ${err?.message ?? ''}`.trim(), 'bad');
     } finally {
       input.disabled = false;
+      // disabling a focused box can drop the keyboard focus: give it back, unless he has moved on to something else
+      if (hadFocus && (!document.activeElement || document.activeElement === document.body)) input.focus();
     }
   });
 }
