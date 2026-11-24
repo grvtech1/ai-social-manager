@@ -1,0 +1,165 @@
+// Hallmark A5: the screens tool (scripts/smoke/screens.mjs) can picture the v2 Record page, the single post page in each state and the old
+// teleprompter, in the light and the dark theme. No server, no browser, no real data: the route table and the two id pickers run on a throw-away
+// database, and the command line is read with --check-args (it stops before anything starts).
+import './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { freshDb, settingsFor } from './helpers.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { createContentItem, addVersion } from '../src/content/store.js';
+import { nowIso } from '../src/core/util.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId } = await import(pathToFileURL(path.join(root, 'scripts', 'smoke', 'screens-routes.mjs')).href);
+
+const IDS = { contentId: 'c1', reviewId: 'r1', postId: 'p1', recordId: 'rec1', recordEmptyId: 'rec0', prompterId: 'pq1', postIds: { review: 'pr', approved: 'pa', published: 'pp', failed: 'pf' } };
+const names = (routes) => routes.map((r) => r[0]);
+const byName = (routes) => Object.fromEntries(routes.map((r) => [r[0], r]));
+
+test('the v2 run has the Record routes: a line, the next line, a video with no script, a bad address', () => {
+  const r = byName(screenRoutes({ ...IDS, ui: '2' }));
+  assert.deepEqual(r.record.slice(0, 2), ['record', '#/record/rec1']);
+  assert.equal(r.record[3], '.pp-rec__line');
+  assert.deepEqual(r['record-next'].slice(1, 3), ['#/record/rec1', 'click:[data-action="next"]']);
+  assert.deepEqual(r['record-empty'].slice(0, 2), ['record-empty', '#/record/rec0']);
+  assert.equal(r['record-empty'][3], '.pp-rec__sub');
+  assert.deepEqual(r['record-bad'].slice(0, 2), ['record-bad', '#/record/']);
+});
+
+test('the v1 run has the teleprompter and no Record routes (v1 has no such page)', () => {
+  const v1 = byName(screenRoutes({ ...IDS, ui: null }));
+  assert.deepEqual(v1.teleprompter, ['teleprompter', '#/studio/pq1', 'click:[data-act="prompter"]', '.prompter']); // the open video, not the newest one (which may be published)
+  assert.equal(Object.keys(v1).some((n) => n.startsWith('record')), false);
+  assert.equal(names(screenRoutes({ ...IDS, ui: '2' })).includes('teleprompter'), false, 'the v2 shell has its own Record page instead');
+});
+
+test('the single post page has one route per state, in both runs; v2 also has the page with its Look section open', () => {
+  for (const ui of [null, '2']) {
+    const r = byName(screenRoutes({ ...IDS, ui }));
+    assert.equal(r['post-review'][1], '#/posts/pr');
+    assert.equal(r['post-approved'][1], '#/posts/pa');
+    assert.equal(r['post-published'][1], '#/posts/pp');
+    assert.equal(r['post-failed'][1], '#/posts/pf');
+    assert.equal(r['post-item'][1], '#/posts/p1', 'the old route stays');
+  }
+  assert.deepEqual(byName(screenRoutes({ ...IDS, ui: '2' }))['post-item-look'].slice(1, 3), ['#/posts/p1', 'click:#pp-sec-look > summary']);
+  assert.equal('post-item-look' in byName(screenRoutes({ ...IDS, ui: null })), false);
+});
+
+test('a route that needs data the copy does not have is left out, never drawn with "null" in its address', () => {
+  const routes = screenRoutes({ ui: '2', contentId: null, reviewId: null, postId: null, recordId: null, recordEmptyId: null, postIds: {} });
+  assert.deepEqual(names(routes).filter((n) => /^(record|post-)/.test(n)), ['record-bad']);
+  for (const [, hash] of routes) assert.doesNotMatch(hash, /null|undefined/);
+  const none = screenRoutes({ ui: null, contentId: null, reviewId: null, postId: null, recordId: null, recordEmptyId: null });
+  assert.equal(names(none).includes('teleprompter'), false);
+});
+
+test('every route the tool had before is still there, in the same order, in both runs', () => {
+  const OLD = ['home', 'overview', 'studio', 'studio-item', 'studio-aiedit', 'studio-review', 'editor', 'editor-captions', 'editor-hook', 'editor-sounds', 'editor-cover', 'editor-export', 'editor-effects', 'posts', 'post-item', 'calendar', 'research', 'publishing', 'analytics', 'community', 'learning', 'operations', 'setup', 'setup-production', 'setup-ai', 'more-menu'];
+  for (const ui of [null, '2']) {
+    const got = names(screenRoutes({ ...IDS, ui }));
+    assert.deepEqual(got.filter((n) => OLD.includes(n)), OLD, `ui ${ui}`);
+    assert.equal(new Set(got).size, got.length, 'no name twice (a file would be overwritten)');
+  }
+  assert.equal(byName(screenRoutes({ ...IDS, ui: '2' }))['more-menu'][2], 'click:[data-shell="more"]');
+  assert.equal(byName(screenRoutes({ ...IDS, ui: null }))['more-menu'][2], 'click:[data-view="more"]');
+});
+
+// ---------- the id pickers ----------
+test('pickRecordIds: the newest video with a script, and the newest one without', () => {
+  const db = freshDb('screens-routes');
+  const withScript = createContentItem(db, { title: 'Has script', series: 'ai-in-30', pillar: 'tutorial' });
+  const noScript = createContentItem(db, { title: 'No script', series: 'ai-in-30', pillar: 'tutorial' });
+  const cancelled = createContentItem(db, { title: 'Cancelled', series: 'ai-in-30', pillar: 'tutorial' });
+  addVersion(db, withScript.id, packageFromIdea(getIdea('token-basics'), settingsFor(db)), { createdBy: 'test' });
+  db.run("UPDATE content_items SET state = 'cancelled' WHERE id = ?", cancelled.id);
+  const ids = pickRecordIds((sql) => db.all(sql));
+  assert.equal(ids.recordId, withScript.id);
+  assert.equal(ids.recordEmptyId, noScript.id);
+});
+
+test('pickRecordIds: odd data never throws and gives nulls', () => {
+  const db = freshDb('screens-routes');
+  assert.deepEqual(pickRecordIds((sql) => db.all(sql)), { recordId: null, recordEmptyId: null });
+  const item = createContentItem(db, { title: 'Broken', series: 'ai-in-30', pillar: 'tutorial' });
+  const vid = 'v-broken';
+  db.run('INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)', vid, item.id, '{not json', 'h', 'test', nowIso());
+  db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', vid, item.id);
+  assert.deepEqual(pickRecordIds((sql) => db.all(sql)), { recordId: null, recordEmptyId: item.id });
+});
+
+test('pickPostIds: the newest post with slides in each state', () => {
+  const rows = [
+    { id: 'a1', state: 'review' }, { id: 'a0', state: 'review' }, { id: 'b1', state: 'approved' }, { id: 'c1', state: 'published' }, { id: 'd1', state: 'failed' }, { id: 'e1', state: 'rejected' },
+  ];
+  assert.deepEqual(pickPostIds(() => rows), { review: 'a1', approved: 'b1', published: 'c1', failed: 'd1' });
+  assert.deepEqual(pickPostIds(() => []), {});
+});
+
+// ---------- the command line ----------
+const check = (...args) => {
+  const run = spawnSync(process.execPath, [path.join(root, 'scripts', 'smoke', 'screens.mjs'), path.join(root, '.tmp-h', 'screens-out'), ...args, '--check-args'], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+};
+
+test('--check-args reads the new route names, with --ui 2 and a colour scheme', () => {
+  const dark = check('--routes', 'record,record-next,record-empty,record-bad,post-review,post-item-look', '--ui', '2', '--dark');
+  assert.deepEqual(dark.routes, ['record', 'record-next', 'record-empty', 'record-bad', 'post-review', 'post-item-look']);
+  assert.equal(dark.ui, '2');
+  assert.equal(dark.scheme, 'dark');
+  const light = check('--routes', 'teleprompter', '--light');
+  assert.deepEqual([light.routes, light.ui, light.scheme], [['teleprompter'], '1', 'light']);
+});
+
+test('--check-args lists the route names the tool knows, so a typo can be seen before a run', () => {
+  const known = check('--ui', '2').known;
+  for (const n of ['record', 'record-next', 'record-empty', 'record-bad', 'post-review', 'post-approved', 'post-published', 'post-failed', 'post-item-look']) assert.ok(known.includes(n), n);
+  assert.ok(check().known.includes('teleprompter'));
+});
+
+test('the teleprompter route needs an open video: with none it is left out (never a picture of the wrong page)', () => {
+  const routes = screenRoutes({ ...IDS, prompterId: null, ui: null });
+  assert.equal(names(routes).includes('teleprompter'), false);
+  assert.ok(names(routes).includes('studio-item'), 'the other Studio routes still use the newest video');
+});
+
+test('pickPrompterId: skips published/approved videos, cancelled ones and ones without a script', () => {
+  const db = freshDb('screens-routes');
+  const open = createContentItem(db, { title: 'Open', series: 'ai-in-30', pillar: 'tutorial' });
+  const published = createContentItem(db, { title: 'Published', series: 'ai-in-30', pillar: 'tutorial' });
+  const noScript = createContentItem(db, { title: 'No script', series: 'ai-in-30', pillar: 'tutorial' });
+  for (const it of [open, published]) addVersion(db, it.id, packageFromIdea(getIdea('token-basics'), settingsFor(db)), { createdBy: 'test' });
+  db.run("UPDATE content_items SET state = 'published', updated_at = ? WHERE id = ?", '2030-01-02T00:00:00.000Z', published.id);
+  db.run('UPDATE content_items SET updated_at = ? WHERE id = ?', '2030-01-01T00:00:00.000Z', open.id);
+  db.run('UPDATE content_items SET updated_at = ? WHERE id = ?', '2030-01-03T00:00:00.000Z', noScript.id);
+  assert.equal(pickPrompterId((sql) => db.all(sql)), open.id, 'newer published and newer no-script videos are skipped');
+  db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", open.id);
+  assert.equal(pickPrompterId((sql) => db.all(sql)), null, 'an approved video is locked too: no teleprompter button');
+});
+
+test('pickPrompterId: odd data never throws and gives null', () => {
+  const db = freshDb('screens-routes');
+  assert.equal(pickPrompterId((sql) => db.all(sql)), null);
+  const item = createContentItem(db, { title: 'Broken', series: 'ai-in-30', pillar: 'tutorial' });
+  db.run('INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)', 'v-b2', item.id, '{not json', 'h', 'test', nowIso());
+  db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', 'v-b2', item.id);
+  assert.equal(pickPrompterId((sql) => db.all(sql)), null);
+});
+
+test('the locked states used to pick the video are the ones the Studio page hides its buttons for', () => {
+  const studio = fs.readFileSync(path.join(root, 'public', 'js', 'views', 'studio.js'), 'utf8');
+  const m = studio.match(/const LOCKED_UI = new Set\(\[([^\]]*)\]\)/);
+  assert.ok(m, 'LOCKED_UI not found in studio.js');
+  const inStudio = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort();
+  assert.deepEqual(inStudio, ['approved', 'published', 'scheduled', 'uploading']);
+  const routes = fs.readFileSync(path.join(root, 'scripts', 'smoke', 'screens-routes.mjs'), 'utf8');
+  const r = routes.match(/const LOCKED_STATES = \[([^\]]*)\]/);
+  assert.ok(r, 'LOCKED_STATES not found');
+  assert.deepEqual([...r[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort(), inStudio);
+});

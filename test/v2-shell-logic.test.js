@@ -53,7 +53,7 @@ test('moreSheetNode: the pages behind More, the open page marked, theme, keyboar
   assert.equal(node.getAttribute('aria-label'), 'More pages');
   const links = Array.from(node.querySelectorAll('a'));
   assert.deepEqual(links.map((a) => a.getAttribute('href')), MORE.map((n) => n.hash));
-  assert.deepEqual(links.map((a) => a.textContent), ['Calendar', 'Image posts', 'Stats', 'Automations', 'Media library', 'Settings']);
+  assert.deepEqual(links.map((a) => a.textContent), ['Calendar', 'Image posts', 'Stats', 'Automations', 'Settings']);
   assert.deepEqual(links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.getAttribute('href')), ['#/settings']);
   assert.equal(node.querySelector('a svg').getAttribute('aria-hidden'), 'true', 'icons are hidden from the screen reader');
   const theme = node.querySelector('[data-shell="theme"]');
@@ -99,7 +99,7 @@ test('the More sheet opens in pp-dialog: titled, with its links, and the page be
   assert.ok(dialog.open);
   assert.equal(dialog.getAttribute('data-sheet'), '');
   assert.equal(dialog.querySelector('.pp-dialog__title').textContent, 'More pages');
-  assert.equal(dialog.querySelectorAll('[data-more-sheet] a').length, 6);
+  assert.equal(dialog.querySelectorAll('[data-more-sheet] a').length, 5);
   t.behind.focus();
   assert.notEqual(t.doc.activeElement, t.behind, 'the page behind cannot take focus');
 });
@@ -109,7 +109,7 @@ test('Tab from the last control wraps to the first; Shift+Tab from the first wra
   await t.more.open();
   const dialog = t.doc.querySelector('dialog');
   const tabbables = Array.from(dialog.querySelectorAll('a[href], button')).filter((e) => e.tabIndex >= 0);
-  assert.ok(tabbables.length >= 9, `X, 6 links, theme, keyboard help: ${tabbables.length}`);
+  assert.ok(tabbables.length >= 8, `X, 5 links, theme, keyboard help: ${tabbables.length}`);
   tabbables.at(-1).focus();
   press(t.doc, 'Tab');
   assert.equal(t.doc.activeElement, tabbables[0]);

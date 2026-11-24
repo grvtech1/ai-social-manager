@@ -39,9 +39,9 @@
 
 /* ---- the table view ---- */
 [data-kind="v2"] .st-table .tblwrap { overflow-x: auto; min-width: 0; }
-[data-kind="v2"] .st-table .tbl { width: 100%; border-collapse: collapse; font-size: .9375rem; }
+[data-kind="v2"] .st-table .tbl { width: 100%; border-collapse: collapse; font-size: .9375rem; font-variant-numeric: tabular-nums; }
 [data-kind="v2"] .st-table .tbl th, [data-kind="v2"] .st-table .tbl td { padding: var(--pp-space-2-5) var(--pp-space-3); border-bottom: var(--pp-stroke-quiet) solid var(--pp-border); text-align: left; vertical-align: top; }
-[data-kind="v2"] .st-table .tbl thead th { color: var(--pp-text-muted); font-size: .875rem; font-weight: 700; white-space: nowrap; }
+[data-kind="v2"] .st-table .tbl thead th { color: var(--pp-text-muted); font-size: .875rem; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 [data-kind="v2"] .st-table .tbl tbody th { font-weight: 700; overflow-wrap: anywhere; text-transform: none; letter-spacing: normal; } /* the title is the creator's own text: its own case */
 [data-kind="v2"] .st-table .tbl .num { text-align: right; font-variant-numeric: tabular-nums; }
 [data-kind="v2"] .st-table .tbl .st-miss { color: var(--pp-text-muted); font-style: italic; }
@@ -61,7 +61,7 @@
   [data-kind="v2"] .st-table .tbl, [data-kind="v2"] .st-table .tbl tbody { display: block; }
   [data-kind="v2"] .st-table .tbl tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--pp-space-3); padding: var(--pp-space-2) 0; border-bottom: var(--pp-stroke-quiet) solid var(--pp-border); }
   [data-kind="v2"] .st-table .tbl tbody th { flex: 0 0 100%; min-width: 0; padding: 0; border: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  [data-kind="v2"] .st-table .tbl td { display: inline; padding: 0; border: 0; color: var(--pp-text-2); font-size: .875rem; text-align: left; }
+  [data-kind="v2"] .st-table .tbl td { display: inline; padding: 0; border: 0; color: var(--pp-text-2); font-size: .875rem; text-align: left; font-variant-numeric: tabular-nums; }
   [data-kind="v2"] .st-table .tbl td:nth-child(2) { display: none; }
   [data-kind="v2"] .st-table .tbl td[data-label]::before { content: attr(data-label) " "; color: var(--pp-text-muted); }
   [data-kind="v2"] .st-best { grid-template-columns: 5rem minmax(0, 1fr); }

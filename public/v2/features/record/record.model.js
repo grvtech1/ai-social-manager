@@ -5,12 +5,64 @@ const TITLE_MAX = 200;
 
 const position = (index, total) => Object.freeze({ index, total });
 
-/** { title, lines, lang } from one GET /api/content/:id answer. Lines = the narration of each scene, blank ones dropped. Never throws. */
+const ENERGY = ['intense', 'high', 'normal', 'calm'];
+const PACE = ['fast', 'normal', 'slow'];
+const TONE_MAX = 40;
+const PAUSES = Object.freeze({ '/': 'short', '//': 'long' });
+const PAUSE_MARK = /(^|\s)\/\/?(?=\s|$)/g;
+
+/** A narration as it is shown and read aloud: the stand-alone / and // pause marks of an old script are not text. */
+export const stripPauses = (text) => String(text ?? '').replace(PAUSE_MARK, ' ').replace(/\s+/g, ' ').trim();
+
+// The same comparison as cueWords in src/content/package-schema.js (the server checks it on save).
+const wordsOf = (text) => String(text).replace(PAUSE_MARK, ' ').replace(/\*/g, '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).join(' ');
+
+/** A delivery cue as parts, in the order said: { word, stress } and { pause: 'short' | 'long' } (/ = short, // = long, *words* = stressed). */
+export function cueParts(cue) {
+  const parts = [];
+  let stress = false;
+  for (const token of String(cue ?? '').trim().split(/\s+/).filter(Boolean)) {
+    if (PAUSES[token]) {
+      parts.push(Object.freeze({ pause: PAUSES[token] }));
+      continue;
+    }
+    if (token.startsWith('*')) stress = true;
+    const closes = /[^*]\*/.test(token); // a star after a letter ends the stressed words
+    const word = token.replace(/\*/g, '');
+    if (word) parts.push(Object.freeze({ word, stress }));
+    if (closes) stress = false;
+  }
+  return parts;
+}
+
+const oneOf = (value, allowed) => (allowed.includes(value) ? value : null);
+
+/** How a scene is said: null, or frozen { parts, energy, pace, tone }. parts = null unless the cue says exactly the narration AND has a stress or a pause. */
+function cueOf(scene) {
+  const d = scene?.delivery;
+  if (!d || typeof d !== 'object') return null;
+  const marked = typeof d.cue === 'string' && wordsOf(d.cue) === wordsOf(scene.narration) ? cueParts(d.cue) : [];
+  const parts = marked.some((p) => p.pause || p.stress) ? Object.freeze(marked) : null;
+  const tone = typeof d.tone === 'string' && d.tone.trim() ? d.tone.trim().slice(0, TONE_MAX) : null;
+  const cue = { parts, energy: oneOf(d.energy, ENERGY), pace: oneOf(d.pace, PACE), tone };
+  return parts || cue.energy || cue.pace || cue.tone ? Object.freeze(cue) : null;
+}
+
+/**
+ * { title, lines, cues, hasMarks, lang } from one GET /api/content/:id answer. Lines = the narration of each scene (pause marks removed), blank ones dropped.
+ * cues[i] = how line i is said (see cueOf) or null; hasMarks = some line has stressed words or pauses. Never throws.
+ */
 export function linesFrom(detail) {
   const scenes = detail?.version?.package?.scenes;
-  const lines = Array.isArray(scenes) ? scenes.map((s) => (typeof s?.narration === 'string' ? s.narration.trim() : '')).filter(Boolean) : [];
+  const kept = Array.isArray(scenes) ? scenes.map((s) => ({ text: stripPauses(typeof s?.narration === 'string' ? s.narration : ''), cue: typeof s?.narration === 'string' ? cueOf(s) : null })).filter((e) => e.text) : [];
   const hinglish = detail?.item?.language === 'hinglish' || detail?.version?.package?.language === 'hinglish';
-  return Object.freeze({ title: String(detail?.item?.title ?? '').slice(0, TITLE_MAX), lines: Object.freeze(lines), lang: hinglish ? 'hi-Latn' : '' });
+  return Object.freeze({
+    title: String(detail?.item?.title ?? '').slice(0, TITLE_MAX),
+    lines: Object.freeze(kept.map((e) => e.text)),
+    cues: Object.freeze(kept.map((e) => e.cue)),
+    hasMarks: kept.some((e) => e.cue?.parts),
+    lang: hinglish ? 'hi-Latn' : '',
+  });
 }
 
 export const start = (total) => position(0, total);

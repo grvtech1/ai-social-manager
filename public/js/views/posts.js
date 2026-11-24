@@ -1,7 +1,7 @@
 // Posts: image posts (Instagram carousel / YouTube image post) about AI and tech news and practical AI use-cases. The app
 // writes and draws them; he looks, edits, approves; Instagram can be published from here when it is ready, YouTube
 // is posted by hand (YouTube has no API for image posts) and marked here.
-import { api, act, html, raw, mount, toast, fmtDate, ago, modal, field, readForm, showError } from '../lib.js';
+import { api, act, html, raw, mount, toast, fmtDate, ago, modal, field, readForm, showError, scrollBehavior } from '../lib.js';
 import { eventLines, messageLines, parseEvents, parseMessages } from './slide-lines.js';
 import { dmCard, dmWhyOff, wireDmCards } from './dm-rule.js';
 
@@ -132,7 +132,7 @@ function wireCarousels(root, onChange = () => {}) {
     const count = box.querySelector('.ig-count');
     const dots = box.querySelectorAll('.ig-dots span');
     let shown = 0;
-    const go = (i) => track.scrollTo({ left: Math.max(0, Math.min(slides.length - 1, i)) * track.clientWidth, behavior: 'smooth' });
+    const go = (i) => track.scrollTo({ left: Math.max(0, Math.min(slides.length - 1, i)) * track.clientWidth, behavior: scrollBehavior() });
     const update = () => {
       const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
       if (i === shown) return;

@@ -26,6 +26,8 @@ body {
 /* A route change moves focus to #view or the page h1 (X8): that is for screen readers, so it shows no ring. Roving-tabindex items and
    everything else with tabindex="-1" keep theirs. */
 #view:focus, #view:focus-visible, h1[tabindex="-1"]:focus, h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus, h2[tabindex="-1"]:focus-visible { outline: none; }
+/* Headings wrap in balanced lines (no one-word last line). */
+h1, h2, h3 { text-wrap: balance; }
 @media (forced-colors: active) {
   :focus-visible { outline-color: Highlight; }
 }

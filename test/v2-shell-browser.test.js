@@ -113,7 +113,7 @@ test('More sheet on the phone: pages, current page marked, theme and keyboard he
   await page.evalJs('document.querySelector("#bottom-nav [data-shell=more]").focus()');
   await page.evalJs('document.querySelector("#bottom-nav [data-shell=more]").click()');
   await page.wait('Boolean(document.querySelector("[data-more-sheet]"))');
-  assert.equal(await page.evalJs('document.querySelectorAll("[data-more-sheet] a").length'), 6);
+  assert.equal(await page.evalJs('document.querySelectorAll("[data-more-sheet] a").length'), 5);
   assert.equal(await page.evalJs('document.querySelector("[data-more-sheet] a[aria-current=page]").getAttribute("href")'), '#/stats');
   assert.ok(await page.evalJs('Boolean(document.querySelector("[data-more-sheet] [data-action=keys]"))'));
   await page.press('Escape');

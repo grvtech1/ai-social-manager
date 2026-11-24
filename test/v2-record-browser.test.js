@@ -31,11 +31,15 @@ const count = Number(qs.get('lines') || 0); // ?lines=40: a long script
 const script = count ? Array.from({ length: count }, (_, i) => 'Line number ' + (i + 1) + ' of the script, said your own way.') : lines;
 const long = qs.get('long') === '1'; // ?long=1: every line is about 8 lines of big type
 const said = long ? script.map((l) => (l + ' ').repeat(6)) : script;
+// ?cues=1: every scene carries a delivery cue (one stressed word, one long pause) and a style; ?marks=1: the narration itself has an old '//' pause mark
+const cueOf = (l) => { const w = l.split(' '); return [w[0], '*' + w[1] + '*', w[2], '//', ...w.slice(3)].join(' '); };
+const withPause = (l) => l.split(' ').flatMap((x, i) => (i === 2 ? [x, '//'] : [x])).join(' ');
+const sceneOf = (narration) => (qs.get('cues') === '1' ? { narration, delivery: { cue: cueOf(narration), energy: 'high', pace: 'fast', tone: 'curious' } } : { narration: qs.get('marks') === '1' ? withPause(narration) : narration });
 window.__went = [];
 history.replaceState(null, '', '#/record/v1');
 const page = document.createElement('div');
 await render(page, ['v1'], {}, {
-  load: async () => ({ item: { id: 'v1', title: 'Claude memory check', language: 'hinglish' }, version: { package: { scenes: said.map((narration) => ({ narration })) } } }),
+  load: async () => ({ item: { id: 'v1', title: 'Claude memory check', language: 'hinglish' }, version: { package: { scenes: said.map(sceneOf) } } }),
   wake: qs.get('wake') === 'off' ? async () => undefined : async () => ({ release: async () => {} }), go: (h) => { window.__went.push(h); },
 });
 document.getElementById('view').append(page);
@@ -231,4 +235,56 @@ test('the last step on a phone: the bar holds "Read the last line again" and the
   assert.equal(await evalJs('[...document.querySelectorAll(".pp-rec__bar .btn")].every((b) => b.getBoundingClientRect().height >= 56)'), true);
   const [bottom, inner] = await evalJs(BAR_EDGE);
   assert.ok(Math.abs(bottom - inner) <= 1, 'the bar is still at the bottom on the last step');
+});
+
+const SAYS = 'document.getElementById("announce-polite")?.textContent ?? ""';
+const MARKS_OK = '({ stress: document.querySelectorAll(".pp-rec__line .pp-rec__stress").length, pause: [...document.querySelectorAll(".pp-rec__line .pp-rec__pause")].map((e) => e.textContent), cue: document.querySelector(".pp-rec__cue")?.textContent ?? "", legend: !!document.querySelector(".pp-rec__legend") && getComputedStyle(document.querySelector(".pp-rec__legend")).display !== "none" })';
+
+test('delivery cues at 1440: one stressed word is bold AND underlined, the pause is the word "pause" in a box, the style is a sentence, the legend shows', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440, query: 'cues=1' });
+  assert.deepEqual(await evalJs(MARKS_OK), { stress: 1, pause: ['long pause'], cue: 'Say it: high energy, fast, curious', legend: true });
+  const stress = await evalJs('(() => { const c = getComputedStyle(document.querySelector(".pp-rec__stress")); return [c.textDecorationLine, c.fontWeight]; })()');
+  assert.match(stress[0], /underline/, 'underlined: not colour alone');
+  assert.equal(stress[1], '800');
+  const box = await evalJs('(() => { const c = getComputedStyle(document.querySelector(".pp-rec__pause")); return [parseFloat(c.borderTopWidth) > 0, c.borderTopStyle]; })()');
+  assert.deepEqual(box, [true, 'solid'], 'the pause has a visible box');
+  assert.equal(await evalJs(PRIMARY), 1);
+  assert.match(await evalJs(LINE), /^Claude ko kya long pause yaad hai/, 'the marks are in the line, in the order said');
+});
+
+test('delivery cues at 390: nothing scrolls sideways, the page stays <= 1,000 px, buttons are 44 px, the legend stays visible (the keys hint does not), a very long marked line scrolls above the pinned bar', { skip }, async () => {
+  const { evalJs, open, press } = await boot();
+  for (const query of ['cues=1', 'cues=1&long=1']) {
+    await open({ width: 390, query });
+    for (let step = 0; step < 3; step += 1) {
+      assert.equal((await evalJs(MARKS_OK)).legend, true, `${query} step ${step}: the legend shows on a phone`);
+      assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, `${query} step ${step}: no sideways overflow`);
+      assert.equal(await evalJs(`[...document.querySelectorAll("#view .btn")].filter((el) => el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < ${LIMIT.target}).length`), 0, `${query} step ${step}: every button is 44 px`);
+      if (!query.includes('long')) assert.ok(await evalJs('document.documentElement.scrollHeight') <= LIMIT.pagePhone, `${query} step ${step}: the page is short enough`);
+      const [bottom, inner] = await evalJs(BAR_EDGE);
+      assert.ok(Math.abs(bottom - inner) <= 1, `${query} step ${step}: the bar is still pinned to the bottom`);
+      await press(' ');
+    }
+  }
+  assert.equal(await evalJs('getComputedStyle(document.querySelector(".pp-rec__hint")).display'), 'none');
+});
+
+test('a script without delivery cues shows no cue strip, no marks and no legend', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  assert.deepEqual(await evalJs(MARKS_OK), { stress: 0, pause: [], cue: '', legend: false });
+});
+
+test('old // pause marks in the narration are not shown, and the live region says the line (without them) on next and previous', { skip }, async () => {
+  const { evalJs, open, press } = await boot();
+  await open({ width: 390, query: 'marks=1' });
+  assert.doesNotMatch(await evalJs(LINE), /\/\//);
+  await press(' ');
+  assert.equal(await evalJs(SAYS), 'Line 2 of 6. Settings kholo, phir Memory par jao.');
+  await press(' ');
+  assert.equal(await evalJs(SAYS), 'Line 3 of 6. Wahan jo likha hai wo sab tumhare baare mein hai.');
+  await press('ArrowLeft');
+  assert.equal(await evalJs(SAYS), 'Line 2 of 6. Settings kholo, phir Memory par jao.');
+  assert.doesNotMatch(await evalJs(SAYS), /\/\//);
 });

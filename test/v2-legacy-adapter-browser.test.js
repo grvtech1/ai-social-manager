@@ -232,7 +232,7 @@ test('the tab bar, the gear and the system pill come from the table; on the phon
   await page.wait(page.drawn);
   await page.evalJs(`document.querySelector('#bottom-nav [data-shell=more]').click()`);
   await page.wait(`document.querySelectorAll('[data-more-sheet] a').length > 0`);
-  assert.deepEqual(await page.evalJs(`[...document.querySelectorAll('[data-more-sheet] a')].map((a) => a.getAttribute('href'))`), ['#/calendar', '#/posts', '#/stats', '#/automations', '#/media', '#/settings']);
+  assert.deepEqual(await page.evalJs(`[...document.querySelectorAll('[data-more-sheet] a')].map((a) => a.getAttribute('href'))`), ['#/calendar', '#/posts', '#/stats', '#/automations', '#/settings']);
   await page.evalJs(`document.querySelector('[data-more-sheet] a[href="#/stats"]').click()`);
   await page.wait(`location.hash === '#/stats' && document.querySelector('[data-more-sheet]') === null`);
 });

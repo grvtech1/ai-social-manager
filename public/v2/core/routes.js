@@ -104,7 +104,6 @@ export const NAV = Object.freeze([
   { key: 'posts', hash: '#/posts', icon: 'image', tab: 't-x', phone: 'more' },
   { key: 'stats', hash: '#/stats', icon: 'chart', tab: 't-x', phone: 'more' },
   { key: 'automations', hash: '#/automations', icon: 'bolt', tab: 't-x', phone: 'more' },
-  { key: 'media', hash: '#/media', icon: 'film', tab: null, phone: 'more' },
   { key: 'settings', hash: '#/settings', icon: 'gear', tab: null, phone: 'more', gear: true },
 ]);
 
