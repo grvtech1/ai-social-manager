@@ -28,14 +28,14 @@ test('inputs are never mutated: deep-frozen projects and context are accepted an
   assert.deepEqual(diffProjects(before, after, ctx), items);
 });
 
-test('items come in the plan order (cut, order, captions, layout, audio, timing) and carry the fields the UI needs', () => {
+test('items come in the plan order (cut, order, captions, layout, audio, timing, length) and carry the fields the UI needs', () => {
   const before = baseProject();
   const after = afterCommands(before,
     { type: 'pace.set', speed: 1.02 }, { type: 'music.set', volumeDb: -26 }, style,
     { type: 'point.move', sceneId: 's4', toIndex: 2 }, { type: 'line.decision', lineId: 's2:1', decision: 'drop' });
   const items = diffProjects(before, after, baseContext());
   const kinds = items.map((i) => i.kind);
-  assert.deepEqual([...new Set(kinds)], ['cut', 'order', 'layout', 'audio', 'timing']);
+  assert.deepEqual([...new Set(kinds)], ['cut', 'order', 'layout', 'audio', 'timing', 'length']);
   assert.equal(new Set(items.map((i) => i.id)).size, items.length, 'ids are unique');
   for (const item of items) {
     for (const key of ['id', 'kind', 'labelKey', 'sceneId', 'before', 'after', 'oldRange', 'newRange', 'command']) assert.ok(key in item, `${item.kind} item has ${key}`);

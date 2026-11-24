@@ -7,6 +7,17 @@ export const sameValue = (a, b) => canonicalJson(a) === canonicalJson(b);
 /** Seconds are kept to the millisecond so float noise never shows up in a diff. */
 export const round3 = (n) => Math.round(n * 1000) / 1000;
 
+/** Ranges {from, to} sorted and joined where they touch or overlap (new objects). */
+export function mergeRanges(ranges) {
+  const out = [];
+  for (const r of [...ranges].sort((a, b) => a.from - b.from)) {
+    const last = out.at(-1);
+    if (last && r.from <= last.to) out[out.length - 1] = { from: last.from, to: Math.max(last.to, r.to) };
+    else out.push({ from: r.from, to: r.to });
+  }
+  return out;
+}
+
 /** undefined becomes null so every value in an item is plain JSON. */
 export const orNull = (value) => (value === undefined ? null : value);
 

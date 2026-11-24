@@ -56,7 +56,7 @@ test('a pinned choice alone (without a moved line) is still reported', () => {
 test('dropping a line is still only a cut (no extra "other" item)', () => {
   const before = baseProject();
   const items = diff(before, afterCommands(before, { type: 'line.decision', lineId: 's2:1', decision: 'drop' }));
-  assert.deepEqual(items.map((i) => i.kind), ['cut']);
+  assert.deepEqual(items.map((i) => i.kind), ['cut', 'length']);
 });
 
 test('voice.pick and a new narration asset are "other" items', () => {

@@ -1,11 +1,16 @@
 // Two video clocks. The OLD clock is the latest render of the base version (given in the context). The NEW clock is an
 // estimate of the edited video: the same points in the new order, shortened by cuts, lengthened by put-back lines and
-// scaled by the pace. Both are in seconds and marked "about" by the UI: pauses and sound are not modelled.
+// scaled by the pace. Both are in seconds and marked "about" by the UI. The old clock is exact (it is the render);
+// the new clock is modelled, so every item that carries new-clock numbers says `estimated: true`. Pauses between lines
+// and the sound are NOT modelled: a cut removes its take seconds only, and the pause around it stays in the estimate.
 //
 // A place ("at") says where a change sits:
 //   { type: 'whole' } | { type: 'none' } | { type: 'scene', sceneId } | { type: 'scenes', sceneIds }
 //   { type: 'take', sceneId, takeId, from, to } (seconds on the take's clock) | { type: 'cue', startMs, endMs }
-import { round3 } from './shared.js';
+import { mergeRanges, round3 } from './shared.js';
+
+// A caption cue ends exclusively: look just before its end to find the point it finishes in.
+const CUE_END_EPS = 0.001;
 
 const span = (from, to) => ({ from: round3(from), to: round3(to) });
 const union = (ranges) => {
@@ -45,12 +50,15 @@ export function createOldClock(pkg, ctx) {
 /** What the cuts and structure changes did to the points: spans removed, seconds put back, shares of split points. */
 export function collectEdits({ cuts, structure, oldClock, ratio }) {
   const spans = [];
-  const restored = {};
+  const restored = new Map();
   for (const cut of cuts) {
-    const range = oldClock.range(cut.at);
-    if (!range || !cut.sceneId) continue;
-    if (cut.action === 'drop_line' || cut.action === 'cut_range') spans.push({ sceneId: cut.sceneId, ...range });
-    else if (cut.action === 'restore_line' || cut.action === 'restore_range') restored[cut.sceneId] = (restored[cut.sceneId] ?? 0) + length(range);
+    if (!cut.sceneId) continue;
+    // A put-back part is not in the old render, so its length is the take seconds (already / old pace), not an old-clock range.
+    if (cut.action === 'restore_line' || cut.action === 'restore_range') restored.set(cut.sceneId, (restored.get(cut.sceneId) ?? 0) + cut.deltaSeconds);
+    else if (cut.action === 'drop_line' || cut.action === 'cut_range') {
+      const range = oldClock.range(cut.at);
+      if (range) spans.push({ sceneId: cut.sceneId, ...range });
+    }
   }
   return { spans, restored, ratio, split: structure.splitShares, derived: structure.derived, merged: structure.merged };
 }
@@ -58,12 +66,14 @@ export function collectEdits({ cuts, structure, oldClock, ratio }) {
 export function createNewClock(old, afterIds, edits) {
   const { spans, restored, ratio, split, derived, merged } = edits;
   const oldLength = (id) => length(old.scene(id));
-  const removedIn = (id) => spans.filter((s) => s.sceneId === id).reduce((n, s) => n + length(s), 0);
+  // Overlapping removals (a dropped line and a cut range inside it) count once.
+  const removedFrom = (id) => mergeRanges(spans.filter((s) => s.sceneId === id));
+  const removedIn = (id) => removedFrom(id).reduce((n, s) => n + length(s), 0);
   const newLength = (id) => {
     const from = derived.get(id);
     if (from) return oldLength(from.sourceId) * from.factor * ratio;
     const joined = (merged.get(id) ?? []).reduce((n, gone) => n + oldLength(gone), 0);
-    return Math.max(0, oldLength(id) + joined - removedIn(id) + (restored[id] ?? 0)) * (split.get(id) ?? 1) * ratio;
+    return Math.max(0, oldLength(id) + joined - removedIn(id) + (restored.get(id) ?? 0)) * (split.get(id) ?? 1) * ratio;
   };
   const rows = new Map();
   let cursor = 0;
@@ -73,11 +83,13 @@ export function createNewClock(old, afterIds, edits) {
     cursor += size;
   }
   const total = old.duration == null ? null : round3(old.hasScenes ? cursor + old.tail * ratio : old.duration * ratio);
+  // Without the render's points there is nothing to place a point on: no new range, not a zero-length one.
+  const row = (id) => (old.hasScenes ? rows.get(id) ?? null : null);
   const mapTime = (id, t) => {
     const row = rows.get(id);
     const base = old.scene(id);
     if (!row || !base) return null;
-    const cut = spans.filter((s) => s.sceneId === id).reduce((n, s) => n + Math.max(0, Math.min(s.to, t) - s.from), 0);
+    const cut = removedFrom(id).reduce((n, s) => n + Math.max(0, Math.min(s.to, t) - s.from), 0);
     return Math.min(row.to, Math.max(row.from, row.from + (t - base.from - cut) * ratio));
   };
   const mapped = (fromId, toId, r) => {
@@ -88,13 +100,13 @@ export function createNewClock(old, afterIds, edits) {
   const range = (at) => {
     switch (at.type) {
       case 'whole': return total == null ? null : span(0, total);
-      case 'scene': return rows.get(at.sceneId) ?? null;
-      case 'scenes': return union(at.sceneIds.map((id) => rows.get(id) ?? null));
+      case 'scene': return row(at.sceneId);
+      case 'scenes': return union(at.sceneIds.map(row));
       case 'take': { const o = old.range(at); return o && mapped(at.sceneId, at.sceneId, o); }
       case 'cue': {
         const o = old.range(at);
         const first = o && old.sceneAt(o.from);
-        const last = o && old.sceneAt(Math.max(o.from, o.to - 0.001));
+        const last = o && old.sceneAt(Math.max(o.from, o.to - CUE_END_EPS));
         return first && last ? mapped(first, last, o) : null;
       }
       default: return null;
@@ -103,5 +115,11 @@ export function createNewClock(old, afterIds, edits) {
   return { total, range };
 }
 
-/** An item without its place, with its old and new video range. */
-export const placeItem = ({ at, ...item }, oldClock, newClock) => ({ ...item, oldRange: oldClock.range(at), newRange: newClock.range(at) });
+/**
+ * An item without its place, with its old and new video range. `atNew` is the new place when it differs from `at` (a caption
+ * that moved). `estimated` is true when the item carries a modelled number: a new range, or a changed length in seconds.
+ */
+export function placeItem({ at, atNew = at, ...item }, oldClock, newClock) {
+  const newRange = newClock.range(atNew);
+  return { ...item, oldRange: oldClock.range(at), newRange, estimated: newRange !== null || (typeof item.deltaSeconds === 'number' && item.deltaSeconds !== 0) };
+}

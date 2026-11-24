@@ -41,7 +41,8 @@ test('the large diff finds exactly the three cue edits, two cuts, the pace and t
   assert.equal(count('cut'), 2);
   assert.equal(count('timing'), 1);
   assert.equal(count('audio'), 1);
-  assert.equal(items.length, 7);
+  assert.equal(count('length'), 1);
+  assert.equal(items.length, 8);
   const cut = items.find((i) => i.kind === 'cut');
   assert.equal(cut.words.length, 60);
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { diffProjects } from '../src/content/edit-diff/index.js';
-import { baseProject, baseContext, afterCommands, withPackage, SCENE_CLOCK } from './edit-diff-helpers.js';
+import { baseProject, baseContext, afterCommands, only, withPackage, SCENE_CLOCK } from './edit-diff-helpers.js';
 
 const drop = { type: 'line.decision', lineId: 's2:1', decision: 'drop' };
 const rejects = (ctx, pattern = /does not belong to the 'before' project/) => {
@@ -31,7 +31,5 @@ test('a context that fits the before project still works, with gaps between poin
   const before = baseProject();
   const after = afterCommands(before, drop);
   const ctx = { scenes: [{ sceneId: 'hook', start: 0, end: 7 }, { sceneId: 's2', start: 8, end: 16 }], duration: 16 };
-  assert.equal(diffProjects(before, after, ctx).length, 1);
-  assert.equal(diffProjects(before, after, { scenes: SCENE_CLOCK, duration: 48 }).length, 1);
-  assert.equal(diffProjects(before, after, { scenes: SCENE_CLOCK }).length, 1);
+  for (const fit of [ctx, { scenes: SCENE_CLOCK, duration: 48 }, { scenes: SCENE_CLOCK }]) assert.equal(only(diffProjects(before, after, fit), 'cut').length, 1);
 });
