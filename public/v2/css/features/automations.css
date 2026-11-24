@@ -28,15 +28,15 @@
 [data-kind="v2"] .au-gline { display: inline; }
 [data-kind="v2"] .au-gname { font-weight: 700; }
 [data-kind="v2"] .au-gcount { margin-inline-start: var(--pp-space-3); color: var(--pp-text-2); font-size: .875rem; }
-[data-kind="v2"] .au-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .875rem; line-height: 1.25rem; }
+[data-kind="v2"] .au-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: .875rem; line-height: 1.25rem; font-variant-numeric: tabular-nums; }
 [data-kind="v2"] .au-table th, [data-kind="v2"] .au-table td { padding: var(--pp-space-3) var(--pp-space-3); text-align: left; vertical-align: top; border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
-[data-kind="v2"] .au-table thead th { border-top: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; line-height: 1rem; font-weight: 400; }
+[data-kind="v2"] .au-table thead th { border-top: 0; color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; line-height: 1rem; font-weight: 400; font-variant-numeric: tabular-nums; }
 [data-kind="v2"] .au-table thead th:nth-child(1) { width: 32%; }
 [data-kind="v2"] .au-table thead th:nth-child(2) { width: 15%; }
 [data-kind="v2"] .au-table thead th:nth-child(3) { width: 20%; }
 [data-kind="v2"] .au-table thead th:nth-child(4) { width: 13%; }
 [data-kind="v2"] .au-table thead th:nth-child(5) { width: 9%; }
-[data-kind="v2"] .au-table tbody th { max-width: 34ch; font-weight: 400; color: var(--pp-text); font-size: .875rem; letter-spacing: normal; text-transform: none; }
+[data-kind="v2"] .au-table tbody th { max-width: 34ch; font-weight: 400; color: var(--pp-text); font-size: .875rem; letter-spacing: normal; text-transform: none; font-variant-numeric: tabular-nums; }
 [data-kind="v2"] .au-row:focus-within { background: var(--pp-surface-selected); }
 [data-kind="v2"] .au-table tbody th:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: calc(var(--pp-focus-offset) * -1); }
 [data-kind="v2"] .au-name { display: block; font-weight: 700; }

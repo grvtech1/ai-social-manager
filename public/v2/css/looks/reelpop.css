@@ -88,7 +88,7 @@
 }
 
 /* ===== 3. Counts, buttons ===== */
-:root[data-look="reelpop"] .count { display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; height: 1.5rem; margin: 0; padding: 0 var(--pp-space-2); border-radius: var(--pp-radius-round); background: var(--pp-surface-sunken); color: var(--pp-text-2); font-size: .75rem; line-height: 1rem; font-weight: 700; }
+:root[data-look="reelpop"] .count { display: inline-flex; align-items: center; justify-content: center; min-width: 1.5rem; height: 1.5rem; margin: 0; padding: 0 var(--pp-space-2); border-radius: var(--pp-radius-round); background: var(--pp-surface-sunken); color: var(--pp-text-2); font-size: .75rem; line-height: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 :root[data-look="reelpop"] .nav .count { min-width: 1.375rem; height: 1.375rem; padding: 0 var(--pp-space-1-5); }
 :root[data-look="reelpop"] .nav .count:not(.c-you):not(.c-bad) { min-width: 0; padding: 0 var(--pp-space-0-5); background: none; color: var(--pp-text-muted); font-weight: 400; }
 :root[data-look="reelpop"] .tabbar .nav a[aria-current="page"] .count:not(.c-you):not(.c-bad) { color: var(--pp-on-highlight); }

@@ -6,6 +6,7 @@
 [data-kind="v2"] .pp-bridge__note { margin: 0; color: var(--pp-text-muted); }
 [data-kind="v2"] .pp-bridge__state { padding-block: var(--pp-space-4); }
 [data-kind="v2"] .pp-bridge h1 { display: none; }
+[data-kind="v2"] .pp-bridge :is(h2, h3) { text-wrap: balance; }
 [data-kind="v2"] .pp-bridge-top { display: grid; gap: var(--pp-space-2); margin-bottom: var(--pp-section-gap); }
 [data-kind="v2"] .pp-bridge-back { margin: 0; }
 [data-kind="v2"] .pp-bridge-host { min-width: 0; }

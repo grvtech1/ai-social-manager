@@ -257,7 +257,7 @@ html:has(dialog.pp-dialog[open]) { overflow: clip; } /* clip, not hidden: no scr
 .pp-player__play:hover { background: var(--pp-primary-bg-hover); }
 .pp-player__play::before { content: "\25B6"; }
 .pp-player[data-state="playing"] .pp-player__play::before { content: "\275A\275A"; font-size: .75rem; letter-spacing: .1em; }
-.pp-player__time { flex: none; min-inline-size: 6.5rem; font-family: var(--pp-font-mono); font-size: .875rem; color: var(--pp-text-muted); }
+.pp-player__time { flex: none; min-inline-size: 6.5rem; font-family: var(--pp-font-mono); font-size: .875rem; color: var(--pp-text-muted); font-variant-numeric: tabular-nums; }
 .pp-player__track { position: relative; flex: 1; min-inline-size: 0; block-size: calc(var(--pp-target) + var(--pp-space-3)); }
 .pp-player__range {
   position: absolute;
