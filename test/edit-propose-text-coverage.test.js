@@ -129,7 +129,7 @@ test('every public text function answers a 100,000-character text in under 100 m
   };
   const functions = {
     unsafeKind: (t) => text.unsafeKind(t), scrub: (t) => text.scrub(t, 400), plainText: (t) => text.plainText(t, 160), withoutAddresses: (t) => text.withoutAddresses(t),
-    isPlainCaption: (t) => text.isPlainCaption(t), isSpellingOnly: (t) => text.isSpellingOnly(t, `${t}x`), isSpellingOnlyShort: (t) => text.isSpellingOnly(t.slice(0, 900), t.slice(1, 901)),
+    isPlainCaption: (t) => text.isPlainCaption(t), isSpellingOnly: (t) => text.isSpellingOnly(t, `${t}x`), isSpellingOnlyShort: (t) => text.isSpellingOnly(t.slice(0, 400), t.slice(1, 401)), // 400 letters: the longest caption the editor takes
   };
   const slow = [];
   for (const [fn, call] of Object.entries(functions)) {
