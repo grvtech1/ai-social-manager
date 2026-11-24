@@ -28,6 +28,20 @@ test('Apply of a draft that changes no words: the new version has the approved t
   assert.equal(timelineOf(f.db, f.version.id).status, 'approved', 'the old version keeps its own row');
 });
 
+test('Apply twice: the second Apply has nothing to apply, so it makes no version and no second timeline row', () => {
+  const f = fixture();
+  putTimeline(f.db, f.item.id, f.version.id, { status: 'approved', moves: [POINT_3] });
+  const first = applyStyle(f);
+  const again = applyEditorDraft(f.db, f.settings, f.item.id, first.draft.rev);
+  assert.equal(again.unchanged, true);
+  assert.equal(f.db.get('SELECT COUNT(*) AS n FROM content_versions').n, 2);
+  assert.equal(f.db.get('SELECT COUNT(*) AS n FROM move_timelines').n, 2, 'v1 and v2, one row each');
+  assert.equal(f.db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'moves.carry'").n, 1);
+  f.db.run("UPDATE jobs SET status = 'succeeded'"); // the preview of v2 is done
+  const third = applyStyle(f, 'pink'); // a real second change carries again, from v2 to v3
+  assert.equal(timelineOf(f.db, third.version.id).status, 'approved');
+});
+
 test('the approval of the VERSION is still revoked; only the effects approval is carried', () => {
   const f = fixture();
   f.db.run("UPDATE content_items SET approved_version_id = ?, state = 'approved' WHERE id = ?", f.version.id, f.item.id);
