@@ -54,12 +54,7 @@ const without = (piece, hole) => {
 /** The parts of `ranges` that no range of `holes` covers. */
 const subtract = (ranges, holes) => holes.reduce((pieces, hole) => pieces.flatMap((piece) => without(piece, hole)), ranges);
 
-/** Excluded source time per take; two entries for the same take are joined, not the last one wins. */
-function excludesOf(pkg) {
-  const byTake = new Map();
-  for (const x of pkg.takePlan?.takeExcludes ?? []) byTake.set(x.takeId, [...(byTake.get(x.takeId) ?? []), ...x.ranges]);
-  return new Map([...byTake].map(([takeId, ranges]) => [takeId, mergeRanges(ranges)]));
-}
+const excludesOf = (pkg) => new Map((pkg.takePlan?.takeExcludes ?? []).map((x) => [x.takeId, mergeRanges(x.ranges)]));
 
 /** The point of the old plan that holds most of a take range. */
 function sceneOf(before, takeId, range) {
