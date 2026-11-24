@@ -131,3 +131,55 @@ test('a news post whose source changed is not sent to Facebook; one already on I
   assert.equal(getImagePost(db, post.id).state, 'published', 'the Instagram post is not pulled back to review');
   db.close();
 });
+
+// 24 Nov 2026, the Jensen carousel: one slow source sent the approved post back to review and this job failed with
+// "This post is not approved (review)". Facebook uses the same check: a source that could not be checked is tried again.
+async function approvedNews(name) {
+  const ctx = await approved(name);
+  const p = getImagePost(ctx.db, ctx.post.id);
+  ctx.db.run('UPDATE image_posts SET kind = ?, spec_json = ? WHERE id = ?', 'news', JSON.stringify({ ...p.spec, kind: 'news', sources: [{ id: 's1', url: 'https://blog.google/x/', publisher: 'Google', title: 'x', evidenceId: 'ev_1' }] }), ctx.post.id);
+  const waits = [];
+  const publish = async (args) => {
+    await args.onState({ photoIds: ['P1'], postSent: true, postId: '111_11' });
+    return { postId: '111_11', permalink: 'https://www.facebook.com/aipopup/posts/11' };
+  };
+  return { ...ctx, waits, base: { ...ctx.base, publish, wait: async (ms) => { waits.push(ms); } } };
+}
+const answers = (reports) => {
+  let n = 0;
+  const recheck = async () => ({ ok: [], removed: [], changed: [], unverifiable: [], ...reports[n++] });
+  return { recheck, count: () => n };
+};
+const DOWN = { unverifiable: [{ id: 'ev_1', reason: 'fetch failed' }] };
+
+test('Facebook: a source that could not be checked once is tried again and the post goes out; a stale "Held:" note is cleared', async () => {
+  const { db, post, base, waits } = await approvedNews('ip-fb-recheck-transient');
+  db.run('UPDATE image_posts SET last_error = ? WHERE id = ?', 'Held: 0 source(s) removed, 0 changed, 1 could not be checked. Read the sources again before approving.', post.id);
+  const { recheck, count } = answers([DOWN, { ok: [{ id: 'ev_1' }] }]);
+  const res = await publishImagePostFacebook({ ...base, recheck });
+  assert.equal(res.url, 'https://www.facebook.com/aipopup/posts/11');
+  assert.equal(count(), 2);
+  assert.deepEqual(waits, [2000]);
+  const after = getImagePost(db, post.id);
+  assert.equal(after.state, 'published');
+  assert.equal(after.lastError, null);
+  db.close();
+});
+
+test('Facebook: a source that cannot be checked three times holds the post; a changed one holds at once', async () => {
+  const { db, post, base, waits } = await approvedNews('ip-fb-recheck-3x');
+  const down = answers([DOWN, DOWN, DOWN]);
+  await assert.rejects(publishImagePostFacebook({ ...base, recheck: down.recheck }),
+    (err) => err.message === 'Held: 0 source(s) removed, 0 changed, 1 could not be checked. Read the sources again before approving.');
+  assert.equal(down.count(), 3);
+  assert.deepEqual(waits, [2000, 5000]);
+  assert.equal(getImagePost(db, post.id).state, 'review');
+
+  const other = await approvedNews('ip-fb-recheck-changed');
+  const changed = answers([{ changed: [{ id: 'ev_1' }] }, { ok: [{ id: 'ev_1' }] }]);
+  await assert.rejects(publishImagePostFacebook({ ...other.base, recheck: changed.recheck }), /Held: 0 source\(s\) removed, 1 changed/);
+  assert.equal(changed.count(), 1);
+  assert.deepEqual(other.waits, []);
+  db.close();
+  other.db.close();
+});

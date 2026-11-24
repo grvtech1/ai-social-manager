@@ -72,6 +72,26 @@ test('an empty or cut-short answer is unverifiable: nothing about the source cha
   assert.match(r.check_note, /empty or cut short/);
 });
 
+test('a failed fetch leaves the source as captured, so asking again for just that source compares with what was approved', async (t) => {
+  // Publishing asks again for a source that could not be checked (24 Nov 2026): the retry must not read as a change.
+  const db = freshDb();
+  const id = storeEvidence(db);
+  const before = db.get('SELECT status, excerpt, content_hash FROM evidence WHERE id = ?', id);
+  let calls = 0;
+  t.mock.method(transport, 'get', async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('fetch failed');
+    return new Response(page(STORE), { status: 200 });
+  });
+  const first = await recheckEvidence(db, [id]);
+  assert.equal(first.unverifiable.length, 1);
+  assert.deepEqual(db.get('SELECT status, excerpt, content_hash FROM evidence WHERE id = ?', id), before, 'nothing saved from a failed fetch');
+  const again = await recheckEvidence(db, first.unverifiable.map((u) => u.id));
+  assert.equal(again.ok.length, 1, JSON.stringify(again));
+  assert.equal(again.changed.length, 0);
+  assert.equal(row(db, id).status, 'active');
+});
+
 test('his unresolved flag is never cleared by a fetch, even when the page still holds', async (t) => {
   const db = freshDb();
   const id = storeEvidence(db, { status: 'changed' });

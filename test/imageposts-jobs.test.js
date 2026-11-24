@@ -258,6 +258,107 @@ test('a news post whose source changed goes back to his review instead of out', 
   assert.equal(res.url, 'https://www.instagram.com/p/NEWS/');
 });
 
+// 24 Nov 2026, the Jensen carousel: one source timed out for a few seconds at publish, the approved post went back to
+// review and the chained Facebook job failed; a second approve passed all three sources. A source that only could not be
+// checked is now tried again (2 s, then 5 s) before the post is held; a removed or changed source still holds at once.
+async function approvedNewsPost(name, evidenceIds) {
+  const { db, post, base } = await approvedPost(name);
+  const p = getImagePost(db, post.id);
+  const sources = evidenceIds.map((evidenceId, i) => ({ id: `s${i + 1}`, url: `https://example.com/${i + 1}`, publisher: 'Example', title: `Page ${i + 1}`, evidenceId }));
+  db.run('UPDATE image_posts SET kind = ?, spec_json = ? WHERE id = ?', 'news', JSON.stringify({ ...p.spec, kind: 'news', sources }), post.id);
+  const waits = [];
+  const lines = [];
+  const publish = async (args) => {
+    await args.onState({ items: ['i1'], carouselId: 'c1', mediaId: 'm1' });
+    return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/NEWS/' };
+  };
+  return { db, post, waits, lines, base: { ...base, publish, wait: async (ms) => { waits.push(ms); }, log: (l) => lines.push(l) } };
+}
+
+/** A recheck fake that answers each call with the next report and remembers the ids and the post state it saw. */
+function scriptedRecheck(db, postId, reports) {
+  const calls = [];
+  const recheck = async (_db, ids) => {
+    calls.push({ ids, state: getImagePost(db, postId).state });
+    return { ok: [], removed: [], changed: [], unverifiable: [], ...reports[calls.length - 1] };
+  };
+  return { recheck, calls };
+}
+
+const HELD_ONE_UNCHECKED = 'Held: 0 source(s) removed, 0 changed, 1 could not be checked. Read the sources again before approving.';
+
+test('a source that could not be checked once is tried again, and the post goes out when it answers', async () => {
+  const { db, post, base, waits, lines } = await approvedNewsPost('ip-jobs-recheck-transient', ['ev_1', 'ev_2']);
+  const { recheck, calls } = scriptedRecheck(db, post.id, [
+    { ok: [{ id: 'ev_1' }], unverifiable: [{ id: 'ev_2', reason: 'fetch failed' }] },
+    { ok: [{ id: 'ev_2' }] },
+  ]);
+  const res = await publishImagePostInstagram({ ...base, recheck });
+  assert.equal(res.url, 'https://www.instagram.com/p/NEWS/');
+  assert.deepEqual(calls.map((c) => c.ids), [['ev_1', 'ev_2'], ['ev_2']], 'only the source that could not be checked is asked again');
+  assert.deepEqual(waits, [2000]);
+  assert.equal(lines.filter((l) => /could not be checked.*trying again/i.test(l)).length, 1);
+  assert.equal(getImagePost(db, post.id).state, 'published');
+});
+
+test('a source that cannot be checked three times holds the post with the same message, sent back to review once', async () => {
+  const { db, post, base, waits, lines } = await approvedNewsPost('ip-jobs-recheck-3x', ['ev_1', 'ev_2']);
+  const down = { unverifiable: [{ id: 'ev_2', reason: 'fetch failed' }] };
+  const { recheck, calls } = scriptedRecheck(db, post.id, [{ ok: [{ id: 'ev_1' }], ...down }, down, down]);
+  let sent = false;
+  await assert.rejects(publishImagePostInstagram({ ...base, recheck, publish: async () => { sent = true; } }),
+    (err) => err.message === HELD_ONE_UNCHECKED);
+  assert.equal(sent, false);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls.map((c) => c.state), ['approved', 'approved', 'approved'], 'not sent back before the last try');
+  assert.deepEqual(waits, [2000, 5000]);
+  assert.equal(lines.filter((l) => /trying again/i.test(l)).length, 2);
+  const back = getImagePost(db, post.id);
+  assert.equal(back.state, 'review');
+  assert.equal(back.lastError, HELD_ONE_UNCHECKED);
+});
+
+test('a changed source on the first check holds at once, with no retry', async () => {
+  const { db, post, base, waits } = await approvedNewsPost('ip-jobs-recheck-changed-first', ['ev_1', 'ev_2']);
+  const { recheck, calls } = scriptedRecheck(db, post.id, [
+    { changed: [{ id: 'ev_1' }], unverifiable: [{ id: 'ev_2', reason: 'fetch failed' }] },
+    { ok: [{ id: 'ev_2' }] },
+  ]);
+  await assert.rejects(publishImagePostInstagram({ ...base, recheck }),
+    (err) => err.message === 'Held: 0 source(s) removed, 1 changed, 1 could not be checked. Read the sources again before approving.');
+  assert.equal(calls.length, 1);
+  assert.deepEqual(waits, []);
+  assert.equal(getImagePost(db, post.id).state, 'review');
+});
+
+test('a source found removed on the second try holds the post', async () => {
+  const { db, post, base, waits } = await approvedNewsPost('ip-jobs-recheck-removed-second', ['ev_1', 'ev_2']);
+  const { recheck, calls } = scriptedRecheck(db, post.id, [
+    { ok: [{ id: 'ev_1' }], unverifiable: [{ id: 'ev_2', reason: 'fetch failed' }] },
+    { removed: [{ id: 'ev_2', status: 404 }] },
+    { ok: [{ id: 'ev_2' }] },
+  ]);
+  await assert.rejects(publishImagePostInstagram({ ...base, recheck }),
+    (err) => err.message === 'Held: 1 source(s) removed, 0 changed, 0 could not be checked. Read the sources again before approving.');
+  assert.equal(calls.length, 2, 'no third try once a source is gone');
+  assert.deepEqual(waits, [2000]);
+  assert.equal(getImagePost(db, post.id).state, 'review');
+});
+
+test('after a successful publish a stale "Held:" note is cleared; any other note is kept', async () => {
+  const { db, post, base } = await approvedNewsPost('ip-jobs-held-note', ['ev_1']);
+  const ok = async () => ({ ok: [{ id: 'ev_1' }], removed: [], changed: [], unverifiable: [] });
+  db.run('UPDATE image_posts SET last_error = ? WHERE id = ?', HELD_ONE_UNCHECKED, post.id);
+  await publishImagePostInstagram({ ...base, recheck: ok });
+  assert.equal(getImagePost(db, post.id).lastError, null);
+
+  const other = await approvedNewsPost('ip-jobs-other-note', ['ev_1']);
+  const note = 'Instagram asked to wait (rate limit). Automatic retry is off. Wait, then press Publish to resume the saved progress.';
+  other.db.run('UPDATE image_posts SET last_error = ? WHERE id = ?', note, other.post.id);
+  await publishImagePostInstagram({ ...other.base, recheck: ok });
+  assert.equal(getImagePost(other.db, other.post.id).lastError, note);
+});
+
 // 14 Nov 2026: a hand-made news post (sources typed in, no evidence record) was approved, then held 3 times at publish with
 // "0 source(s) removed, 0 changed" (nothing to check), and the chained Facebook job failed on the bounce. It is now refused
 // where he can still act: at Approve, and at publish for a post that was approved before this rule, with the real reason.
