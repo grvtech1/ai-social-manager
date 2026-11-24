@@ -175,7 +175,24 @@ test('isStale is true only for a 409; errorText is plain English by status', () 
   assert.equal(errorText({ status: 400, message: ' Send the revision of the draft you opened ' }), 'Send the revision of the draft you opened');
   assert.equal(errorText({}), C.failed);
   assert.equal(errorText(null), C.failed);
-  assert.equal(errorText({ message: 'x'.repeat(500) }).length, 300);
+  assert.equal(errorText({ status: 500, message: 'x'.repeat(500) }).length, 300);
+});
+
+test('errorText: only an API error (a status or a code) may use its own message; a network error gets the plain sentence', () => {
+  assert.equal(errorText(new TypeError('Failed to fetch')), C.failed);
+  assert.equal(errorText(new Error('Load failed')), C.failed);
+  assert.equal(errorText({ message: 'x' }), C.failed);
+  assert.equal(errorText({ code: 'bad_rev', message: 'Send the revision' }), 'Send the revision');
+});
+
+test('actionLabel: a server string that is a name of Object.prototype ("constructor", "toString") is unknown, not a label', () => {
+  for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.equal(actionLabel([key]), S.changeFallback, key);
+    assert.equal(actionLabel(['music.set', key]), `2 changes: ${C.actions['music.set']}`, key);
+  }
+  const row = changesModel({ rev: 1, history: [step({ type: 'toString', commandKinds: undefined })] }, { now: NOW }).rows[0];
+  assert.equal(row.label, S.changeFallback);
+  assert.equal(whoOf('constructor').key, 'owner');
 });
 
 /** A stand-in for POST /undo: the draft moves one step back each call; `failAt` (1-based call number) throws that error. */

@@ -47,7 +47,8 @@ const moved = (wrap, was, now, text = show) => {
 };
 const percentText = (v) => (isNum(v) ? fill(S.lines.percent, v) : show(v));
 const bothNumbers = (a, b) => isNum(a) && isNum(b);
-const layoutName = (v) => S.layouts[v] ?? show(v);
+export const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined); // a server string like "constructor" is never a table entry
+const layoutName = (v) => own(S.layouts, v) ?? show(v);
 
 const tidy = (lines) => lines.filter((l) => typeof l === 'string' && l.trim() !== '');
 const speedText = (v) => (isNum(v) ? fill(S.lines.speed, v.toFixed(2)) : S.lines.notSet);
@@ -139,24 +140,26 @@ function placeLines(item, estimated) {
 function wordsOf(item) {
   if (!Array.isArray(item.words)) return [];
   const op = /^diff\.cut\.restore/.test(String(item.labelKey)) ? 'added' : 'removed';
-  return item.words.filter(isObj).map((w) => (typeof w.op === 'string' ? { op: w.op, text: String(w.text ?? '') } : { op: item.kind === 'cut' ? op : 'same', text: String(w.text ?? '') })).filter((w) => w.text).slice(0, MAX_WORDS);
+  return item.words.filter(isObj).map((w) => (typeof w.op === 'string' ? { op: w.op, text: String(w.text ?? '') } : { op: item.kind === 'cut' ? op : 'same', text: String(w.text ?? '') })).filter((w) => w.text);
 }
 
 /**
- * One diff item as { kind, title, lines, words, oldRange, estimated, checkAgainstVoice }. `oldRange` is the place on the
+ * One diff item as { kind, title, lines, words, moreWords, oldRange, estimated, checkAgainstVoice }. `oldRange` is the place on the
  * render now playing (for "Play old"), or null when there is none or it is not a forward range.
  */
 export function diffSummary(item) {
   const it = isObj(item) ? item : {};
-  const kind = typeof it.kind === 'string' && S.kinds[it.kind] ? it.kind : 'other';
+  const kind = typeof it.kind === 'string' && own(S.kinds, it.kind) ? it.kind : 'other';
   const estimated = it.estimated === true;
   let lines = [];
   try { lines = tidy([...(BY_KIND[kind] ?? BY_KIND.other)(it), ...placeLines({ ...it, kind }, estimated)]); } catch { lines = []; }
+  const words = wordsOf(it);
   return {
     kind,
-    title: S.diffTitles[it.labelKey] ?? S.diffTitles.other,
+    title: own(S.diffTitles, it.labelKey) ?? S.diffTitles.other,
     lines: lines.length ? lines : [S.changeFallback],
-    words: wordsOf(it),
+    words: words.slice(0, MAX_WORDS),
+    moreWords: Math.max(0, words.length - MAX_WORDS),
     oldRange: !WHOLE.has(kind) && validRange(it.oldRange) ? { from: it.oldRange.from, to: it.oldRange.to } : null,
     estimated,
     checkAgainstVoice: it.checkAgainstVoice === true,
@@ -181,7 +184,7 @@ const COMMANDS = {
 
 /** The change a suggestion makes, from its editor command alone, as one plain sentence. */
 export function commandSummary(command) {
-  const make = isObj(command) ? COMMANDS[command.type] : null;
+  const make = isObj(command) && Object.hasOwn(COMMANDS, command.type) ? COMMANDS[command.type] : null;
   if (!make) return S.changeFallback;
   try {
     const text = make(command);

@@ -1,6 +1,7 @@
 // R5 P3b: the propose job body (proposeEdits) with a fake AI call, on a fresh database.
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/edit-propose-job-run.test.js
 import './helpers.js';
+import { billedWithSuggestions, settingsFor } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -150,9 +151,9 @@ test('a failing AI call with no job log given still ends in the plain error (the
 });
 
 test('the billed ("main") route is refused before any AI call, with the plain sentence', async () => {
-  const f = jobFixture({ aiPatch: { ai: 'main' } });
+  const f = jobFixture();
   const ai = mockAi(answer(GOOD.pace));
-  await assert.rejects(proposeEdits(runArgs(f, ai)), (e) => e.message === PAID && e.status === 409);
+  await assert.rejects(proposeEdits(runArgs(f, ai, { settings: billedWithSuggestions(settingsFor(f.db)) })), (e) => e.message === PAID && e.status === 409);
   assert.equal(ai.calls.length, 0);
 });
 

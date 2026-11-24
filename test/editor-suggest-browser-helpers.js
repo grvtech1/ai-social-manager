@@ -57,6 +57,7 @@ window.fetch = async (url, o = {}) => {
   const body = o.body ? JSON.parse(o.body) : null;
   window.__calls.push({ method, url, body });
   const route = String(url).split('/editor/')[1] ?? '';
+  if (S.drop?.includes(method + ' ' + route)) throw new TypeError('Failed to fetch'); // a dropped connection: the browser's own words
   if (!S.enabled) return reply(404, false, { code: 'suggest_not_enabled', message: 'AI suggestions are not switched on' });
   if (method === 'GET' && route === 'proposal') {
     S.polls = (S.polls ?? 0) + 1;

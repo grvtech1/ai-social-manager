@@ -3,7 +3,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { settingsFor } from './helpers.js';
+import { billedWithSuggestions, settingsFor } from './helpers.js';
 import { createRouter } from '../src/web/http.js';
 import { registerEditorPropose } from '../src/web/api-editor-propose.js';
 import { getEditorDraft } from '../src/content/edit-drafts.js';
@@ -18,7 +18,7 @@ const REQUEST = 'cut the slips in point 2 and fix caption spelling';
 function setup(options) {
   const f = jobFixture(options);
   const router = createRouter();
-  registerEditorPropose(router, { db: f.db, secrets: f.secrets, getSettings: () => settingsFor(f.db) });
+  registerEditorPropose(router, { db: f.db, secrets: f.secrets, getSettings: () => (options?.billed ? billedWithSuggestions(settingsFor(f.db)) : settingsFor(f.db)) });
   const base = `/api/content/${f.contentId}/editor`;
   const call = (method, suffix, body) => callRoute(router, method, `${base}${suffix}`, body);
   const jobs = () => f.db.all("SELECT * FROM jobs WHERE type = 'content.edit_propose' ORDER BY created_at, rowid");
@@ -92,7 +92,7 @@ test('request and attempt are checked at the boundary: 3-400 letters, attempt 1-
 });
 
 test('the billed "main" route and baked reels are refused before a job is queued, with their plain sentences', async () => {
-  const main = setup({ aiPatch: { ai: 'main' } });
+  const main = setup({ billed: true });
   const a = await main.call('POST', '/propose', { request: REQUEST });
   assert.equal(a.status, 409);
   assert.equal(a.error.message, PAID);

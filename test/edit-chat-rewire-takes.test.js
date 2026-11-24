@@ -3,6 +3,7 @@
 // same effective pace, pauses and lines as the version path of test/edit-chat-takes.test.js gives. Asked-back and refused requests are as before.
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/edit-chat-rewire-takes.test.js
 import './helpers.js';
+import { billedWithSuggestions } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { currentVersion } from '../src/content/store.js';
@@ -92,7 +93,8 @@ test('"1x" at the pace he already has asks for nothing: said, no step', async ()
 });
 
 test('the billed route (aiEdit.ai "main") does not stop his pace: the rules cost no AI', async () => {
-  const f = joinedVideo({ aiPatch: { ai: 'main' } });
+  const video = joinedVideo();
+  const f = { ...video, settings: billedWithSuggestions(video.settings) }; // the settings no longer save this pair; the pace still goes in
   assert.match((await say(f, 'thoda tez karo')).reply, /^Pace 1\.02x: added to your draft/);
   assert.equal(planOf(f).speed, 1.02);
 });

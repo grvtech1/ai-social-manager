@@ -5,7 +5,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { settingsFor } from './helpers.js';
+import { billedWithSuggestions, settingsFor } from './helpers.js';
 import { sameProject } from '../src/content/edit-project.js';
 import { acceptProposal, proposalView } from '../src/content/edit-propose/accept.js';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
@@ -76,7 +76,8 @@ test('baked reels (import, reels.render, or a render marked imported) are refuse
 
 test('the billed route (aiEdit.ai "main") refuses only what would ask the AI: a request the rules read still goes into the draft, a proposal is refused with the P3 reason', async () => {
   const PAID = 'Suggestions use only free AI. Switch AI Edit to Free in Settings.';
-  const paid = storyboardVideo({ aiPatch: { ai: 'main' } });
+  const video = storyboardVideo();
+  const paid = { ...video, settings: billedWithSuggestions(video.settings) }; // the settings no longer save this pair; the refusal still stands behind them
   const rules = await say(paid, 'point 2 full screen');
   assert.deepEqual([rules.by, rules.changed], ['rules', [2]]);
   assert.equal(draftOf(paid).history[0].by, 'rules');

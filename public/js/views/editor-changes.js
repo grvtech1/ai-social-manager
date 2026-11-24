@@ -121,7 +121,7 @@ class Changes {
     return html`<li class="chg-item">
       <span class="sg-kind">${S.kinds[item.kind] ?? S.kinds.other}</span> <strong class="chg-item-title">${item.title}</strong>
       <ul class="chg-lines">${item.lines.map((line) => html`<li>${line}</li>`)}</ul>
-      ${item.words.length ? html`<p class="chg-words">${wordRuns(item.words)}</p>` : ''}
+      ${item.words.length ? html`<p class="chg-words">${wordRuns(item.words, item.moreWords)}</p>` : ''}
       ${canPreview ? html`<div class="chg-actions"><button type="button" class="btn sm" data-chg-preview="${scene}" aria-label="${C.previewNew}: ${item.title}">${C.previewNew}</button></div>` : ''}
     </li>`;
   }

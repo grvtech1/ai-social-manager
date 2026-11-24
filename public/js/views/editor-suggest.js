@@ -7,16 +7,17 @@
 // All text from the server is shown as text (the html helper escapes it). Polls every 2 s while asking, not while the tab is hidden.
 import { api, html, mount, scrollBehavior } from '../lib.js';
 import { EDITOR_SUGGEST as S } from '../strings.js';
-import { SUGGEST_LIMITS, checkRequest, errorMessage, suggestionModel } from '../editor-suggest-model.js';
+import { POLL_LIMITS, SUGGEST_LIMITS, checkRequest, errorMessage, pollDelay, suggestionModel } from '../editor-suggest-model.js';
 import { cardHtml } from './editor-diff-card.js';
 
 const NONE = suggestionModel(null);
 const fill = (template, n) => template.replace('{n}', () => String(n));
-const FRESH = { model: NONE, proposalId: null, picked: [], misfits: {}, general: [], notice: '', error: '', retry: null, busy: false, slow: false, watching: false, attempt: 1 };
+const FRESH = { model: NONE, proposalId: null, picked: [], misfits: {}, general: [], notice: '', error: '', retry: null, busy: false, slow: false, timedOut: false, watching: false, attempt: 1 };
 
 class Panel {
-  constructor(el, { id, onApplied, video, pollMs, slowMs }) {
-    Object.assign(this, { el, base: `/api/content/${encodeURIComponent(id)}/editor`, onApplied, video, pollMs, slowMs });
+  constructor(el, { id, onApplied, video, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs }) {
+    Object.assign(this, { el, base: `/api/content/${encodeURIComponent(id)}/editor`, onApplied, video, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
+    this.startedAt = null;                 // when the job being watched was first seen: the 5-minute cap counts from here
     this.st = FRESH;
     this.timer = null;
     this.slowTimer = null;
@@ -73,6 +74,21 @@ class Panel {
   }
 
   // ---- the server ------------------------------------------------------------------------------------------------------
+  /** 404: the feature is off (or not here, or was switched off while the page was open): nothing is drawn, nothing is asked any more. */
+  hide() {
+    this.stopPolling();
+    this.el.hidden = true;
+  }
+
+  /** The first read failed (not a 404): one plain line, never the Ask form (a user who has it switched off must not get a form that cannot work). */
+  unavailable() {
+    this.el.setAttribute('aria-labelledby', 'sg-title');
+    mount(this.el, html`
+      <h2 id="sg-title" class="sg-title" tabindex="-1">${S.heading}</h2>
+      <p class="help" data-sg-unavailable>${S.unavailable}</p>`);
+    this.el.hidden = false;
+  }
+
   async probe() {
     try {
       const view = await api('GET', this.url('proposal'));
@@ -80,8 +96,9 @@ class Panel {
       if (!this.q('[data-sg-form]')) this.shell();
       this.take(view, false);
     } catch (err) {
-      if (this.disposed || err?.status === 404) return; // 404: the feature is off (or not here): draw nothing, ask nothing more
-      if (!this.q('[data-sg-form]')) this.shell();
+      if (this.disposed) return;
+      if (err?.status === 404) { this.hide(); return; }
+      if (!this.q('[data-sg-form]')) { this.unavailable(); return; }
       this.fail(err?.code ? errorMessage(err).text : S.errors.loadFailed, 'probe');
     }
   }
@@ -100,10 +117,19 @@ class Panel {
   }
 
   asking(model) {
-    this.set({ model, watching: true, notice: '', error: '', retry: null }, true);
+    this.startedAt ??= Date.now();
+    const elapsed = Date.now() - this.startedAt;
+    if (elapsed >= this.capMs) { this.timeOut(model); return; }
+    this.set({ model, watching: true, timedOut: false, notice: '', error: '', retry: null }, true);
     this.slowTimer ??= setTimeout(() => { this.slowTimer = null; if (!this.disposed) this.set({ slow: true }); }, this.slowMs);
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.tick(), this.pollMs);
+    this.timer = setTimeout(() => this.tick(), pollDelay(elapsed, { pollMs: this.pollMs, backoffAfterMs: this.backoffAfterMs, slowPollMs: this.slowPollMs }));
+  }
+
+  /** The job has run for the cap and is still not done: stop reading, say so, and leave "Check again" to him. */
+  timeOut(model) {
+    this.stopPolling();
+    this.set({ model, watching: false, slow: false, timedOut: true, busy: false, notice: '', error: '', retry: null }, true);
   }
 
   stopPolling() {
@@ -111,6 +137,7 @@ class Panel {
     clearTimeout(this.slowTimer);
     this.timer = null;
     this.slowTimer = null;
+    this.startedAt = null;
   }
 
   async tick() {
@@ -123,6 +150,7 @@ class Panel {
     } catch (err) {
       if (this.disposed) return;
       this.stopPolling();
+      if (err?.status === 404) { this.hide(); return; }
       this.fail(err?.code ? errorMessage(err).text : S.errors.loadFailed, 'probe');
     }
   }
@@ -146,7 +174,7 @@ class Panel {
   }
 
   async ask(request, attempt) {
-    if (this.st.busy) return;
+    if (this.st.busy || this.st.watching) return; // a job is running: a second click would only hand back the same job
     this.set({ busy: true, error: '', notice: '', retry: null, attempt }, true);
     try {
       await api('POST', this.url('propose'), { request, attempt });
@@ -216,6 +244,13 @@ class Panel {
     else if (button.matches('[data-sg-play]')) this.playOld(Number(button.dataset.sgPlay));
     else if (button.matches('[data-sg-again]')) this.again();
     else if (button.matches('[data-sg-retry]')) { if (this.st.retry === 'probe') this.probe(); else this.again(); }
+    else if (button.matches('[data-sg-check]')) this.check();
+  }
+
+  /** "Check again" after the cap: read the job once more; if it still runs, the 5 minutes start again. */
+  check() {
+    this.set({ timedOut: false }, true);
+    this.probe();
   }
 
   picks() { this.set({ picked: [...this.el.querySelectorAll('[data-sg-pick]:checked')].map((box) => Number(box.value)) }); }
@@ -236,7 +271,8 @@ class Panel {
 
   // ---- drawing ---------------------------------------------------------------------------------------------------------
   statusText() {
-    const { model, notice, slow, watching } = this.st;
+    const { model, notice, slow, timedOut, watching } = this.st;
+    if (timedOut) return S.timedOut;
     if (watching) return slow ? S.slow : S.asking;
     if (model.phase === 'ready') return model.summary;
     if (model.phase === 'stale') return S.staleMessage;
@@ -256,9 +292,9 @@ class Panel {
   }
 
   syncControls() {
-    const { busy, picked } = this.st;
+    const { busy, picked, watching } = this.st;
     const set = (selector, fn) => { const node = this.q(selector); if (node) fn(node); };
-    set('[data-sg-ask]', (n) => { n.disabled = busy; });
+    set('[data-sg-ask]', (n) => { n.disabled = busy || watching; });
     set('[data-sg-skip]', (n) => { n.disabled = busy; });
     set('[data-sg-use]', (n) => { n.disabled = busy || picked.length === 0; n.textContent = picked.length ? fill(S.pickCount, picked.length) : S.useBtn; });
   }
@@ -276,11 +312,12 @@ class Panel {
   }
 
   paintBody() {
-    const { model, retry } = this.st;
+    const { model, retry, timedOut } = this.st;
     mount(this.q('[data-sg-body]'), html`
       ${model.phase === 'ready' ? this.readyHtml() : ''}
       ${model.phase === 'stale' ? html`<div class="sg-bar"><button type="button" class="btn primary" data-sg-again>${S.askAgainBtn}</button></div>` : ''}
-      ${retry ? html`<div class="sg-bar"><button type="button" class="btn primary" data-sg-retry>${S.retryBtn}</button></div>` : ''}`);
+      ${retry ? html`<div class="sg-bar"><button type="button" class="btn primary" data-sg-retry>${S.retryBtn}</button></div>` : ''}
+      ${timedOut ? html`<div class="sg-bar"><button type="button" class="btn primary" data-sg-check>${S.checkAgainBtn}</button></div>` : ''}`);
     this.syncControls();
   }
 
@@ -293,7 +330,7 @@ class Panel {
 }
 
 /** Mount the panel on `el` (a section that stays empty and hidden unless the server says the feature is on). */
-export function mountSuggest(el, { id, onApplied = () => {}, video = () => null, pollMs = SUGGEST_LIMITS.POLL_MS, slowMs = SUGGEST_LIMITS.SLOW_MS } = {}) {
-  const panel = new Panel(el, { id, onApplied, video, pollMs, slowMs });
+export function mountSuggest(el, { id, onApplied = () => {}, video = () => null, pollMs = SUGGEST_LIMITS.POLL_MS, slowMs = SUGGEST_LIMITS.SLOW_MS, capMs = POLL_LIMITS.CAP_MS, backoffAfterMs = POLL_LIMITS.BACKOFF_AFTER_MS, slowPollMs = POLL_LIMITS.SLOW_POLL_MS } = {}) {
+  const panel = new Panel(el, { id, onApplied, video, pollMs, slowMs, capMs, backoffAfterMs, slowPollMs });
   return { ready: panel.start(), destroy: () => panel.destroy() };
 }
