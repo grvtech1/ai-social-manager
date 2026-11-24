@@ -1,0 +1,162 @@
+// The command log of an editor draft (the commands_json column) as pure helpers: no database, clock or randomness.
+// One entry = one command with the whole project before and after it. A BATCH (several commands applied together, such as
+// the items he accepts from one AI proposal) is ONE entry too: `command` is its first command, `before` the first command's
+// before, `after` the last command's after, plus `batch: { id, commands, kinds }` (the plan's shape, R5 2.4). So a batch
+// costs one of the 60 slots and two snapshots, and undo/redo move one entry. Code from before this phase reads such an
+// entry as a plain one (its decode checks only command, before, after and at and ignores other keys), so rolling the code
+// back never strands an unapplied draft: its undo and redo go to the project before and after the whole batch. Entries may
+// also carry `by` ('owner' | 'rules' | 'ai') and a short plain-text `why`; older entries have neither and read as the
+// owner's. Nothing here changes the schema.
+import { diffProjects } from './edit-diff/index.js';
+import { checkContextFits } from './edit-diff/context.js';
+import { parseEditorCommand } from './edit-project.js';
+import { AppError, invalid } from '../core/errors.js';
+
+export const MAX_HISTORY = 60;
+export const MAX_DRAFT_BYTES = 8 * 1024 * 1024;
+/** The plan's most items in one AI proposal (and so in one batch). */
+export const MAX_BATCH = 12;
+export const MAX_WHY = 160;
+export const AUTHORS = Object.freeze(['owner', 'rules', 'ai']);
+
+const sum = (numbers) => numbers.reduce((total, n) => total + n, 0);
+const entryBytes = (entry) => Buffer.byteLength(JSON.stringify(entry)) + 1; // + the comma between entries
+// A draft from an earlier build of this phase stored a batch as N plain entries that share `batch.id` and have no
+// `batch.commands`. None exist in production (nothing called commandsEditorDraft yet): this tolerant read keeps such a run
+// one undo step, and is the only reason the log is still read as steps.
+const legacyBatchId = (entry) => (typeof entry?.batch?.id === 'string' && entry.batch.id && !Array.isArray(entry.batch.commands) ? entry.batch.id : null);
+
+/** The check decode() always made of every saved entry. A plain Error: decode turns it into the resettable conflict. */
+export function checkEntries(entries) {
+  for (const entry of entries) {
+    if (!entry?.before?.package || !entry?.after?.package || typeof entry.at !== 'string') throw new Error('invalid history');
+    parseEditorCommand(entry.command);
+  }
+}
+
+/** A reason as plain one-line text of at most MAX_WHY characters: tags, angle brackets and control characters are removed. */
+export function cleanWhy(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw invalid('The reason must be plain text');
+  const text = value.replace(/<\/?[a-zA-Z!][^>]*>/g, ' ').replace(/[<>]/g, ' ').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? [...text].slice(0, MAX_WHY).join('').trim() : null;
+}
+
+/** The same error with the failing command's place in the list: "Command 3 of 4 failed: ..." (details.commandIndex is zero-based). */
+export function failedAt(index, total, error) {
+  if (!(error instanceof AppError)) return error;
+  return new AppError(error.code, `Command ${index + 1} of ${total} failed: ${error.message}`, {
+    status: error.status, hint: error.hint, retryable: error.retryable, details: { commandIndex: index, cause: error.details },
+  });
+}
+
+// These two commands carry a file check made by the server (prepareEditorCommand), which a batch cannot hold.
+const SINGLE_ONLY = new Set(['scene.clip', 'asset.relink']);
+
+/** A batch request checked at the boundary: 1 to MAX_BATCH commands, each parsed by the editor schema, a known author, a clean reason. */
+export function checkBatch(input) {
+  const { commands, by, why } = input ?? {};
+  if (!Array.isArray(commands) || commands.length < 1 || commands.length > MAX_BATCH) throw invalid(`Send between 1 and ${MAX_BATCH} editor commands`);
+  if (!AUTHORS.includes(by)) throw invalid('Say who made this change: owner, rules or ai');
+  const parsed = commands.map((command, i) => {
+    try {
+      const checked = parseEditorCommand(command);
+      if (SINGLE_ONLY.has(checked.type)) throw invalid('A change that needs its file checked (trim a clip or relink a file) cannot be part of a batch. Send it on its own.');
+      return checked;
+    } catch (error) { throw failedAt(i, commands.length, error); }
+  });
+  return { commands: parsed, by, why: cleanWhy(why) };
+}
+
+/** The ONE log entry of a batch whose effective steps are [{ command, before, after }]: the first command with the first before and the last after. */
+export function batchEntry(steps, { by, why, at, batchId }) {
+  const commands = steps.map((step) => step.command);
+  return { command: commands[0], before: steps[0].before, after: steps.at(-1).after, at, by, ...(why ? { why } : {}), batch: { id: batchId, commands, kinds: commands.map((c) => c.type) } };
+}
+
+/** The undo steps of a log as [{ id, start, end }]: every entry is a step (a batch is one entry); only a legacy run sharing a batch id is one. */
+export function groupSteps(entries) {
+  return entries.reduce((steps, entry, i) => {
+    const id = legacyBatchId(entry);
+    const last = steps.at(-1);
+    return id && last?.id === id ? [...steps.slice(0, -1), { ...last, end: i + 1 }] : [...steps, { id, start: i, end: i + 1 }];
+  }, []);
+}
+
+/** Where undo (-1) or redo (+1) goes from `cursor`: { cursor, project } over a whole step, or null at either end. */
+export function moveCursor(entries, cursor, direction) {
+  const steps = groupSteps(entries);
+  if (direction < 0) {
+    const step = steps.find((s) => cursor > s.start && cursor <= s.end); // the step holding entry cursor - 1
+    return step ? { cursor: step.start, project: entries[step.start].before } : null;
+  }
+  const step = steps.find((s) => cursor >= s.start && cursor < s.end); // the step holding entry cursor
+  return step ? { cursor: step.end, project: entries[step.end - 1].after } : null;
+}
+
+/** Drops the oldest whole steps until the weights fit `limit`; the newest step always stays, even when it alone is too heavy. */
+function trimOldest(entries, weigh, limit) {
+  const weights = entries.map(weigh);
+  const dropped = groupSteps(entries).slice(0, -1).reduce(
+    (acc, step) => (acc.total > limit ? { total: acc.total - sum(weights.slice(step.start, step.end)), end: step.end } : acc),
+    { total: sum(weights), end: 0 },
+  );
+  return dropped.end ? entries.slice(dropped.end) : entries;
+}
+
+/** The log after a new step: the redo branch (everything after the cursor) is gone, the oldest whole steps beyond MAX_HISTORY entries are gone. */
+export function appendEntries(entries, cursor, added) {
+  return trimOldest([...entries.slice(0, cursor), ...added], () => 1, MAX_HISTORY);
+}
+
+/** The log with the oldest whole steps dropped until the draft (project + log) fits MAX_DRAFT_BYTES; never the newest step. */
+export function fitBytes(entries, projectBytes) {
+  return trimOldest(entries, entryBytes, MAX_DRAFT_BYTES - projectBytes - 1); // 1 = the log's brackets
+}
+
+const authorOf = (entry) => (AUTHORS.includes(entry.by) ? entry.by : 'owner');
+const whyOf = (entry) => (typeof entry.why === 'string' ? cleanWhy(entry.why) : null);
+
+/** The kinds of a step's commands: the batch's stored kinds, else the types of its entries (a plain entry, or a legacy run). */
+function kindsOf(entries, { start, end }) {
+  const stored = entries[start].batch?.kinds;
+  return Array.isArray(stored) && stored.length && stored.every((kind) => typeof kind === 'string') ? stored.slice(0, MAX_BATCH) : entries.slice(start, end).map((entry) => entry.command.type);
+}
+
+function stepItem(entries, step, cursor) {
+  const first = entries[step.start];
+  return { type: first.command.type, at: first.at, applied: step.end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kindsOf(entries, step) };
+}
+
+/** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds. Never reads a snapshot. */
+export function historyItems(entries, cursor) {
+  return groupSteps(entries).map((step) => stepItem(entries, step, cursor));
+}
+
+function summarize(items) {
+  return { total: items.length, kinds: items.reduce((kinds, item) => ({ ...kinds, [item.kind]: (kinds[item.kind] ?? 0) + 1 }), {}), items };
+}
+
+/**
+ * The diff context as far as it fits this step's `before`. The context is the render of the draft's BASE version, but a
+ * later step's `before` may have lost points since (point.remove): then the render's points and length are left out and
+ * the diff shows the take clock only. The history never refuses a step for that.
+ */
+function fitContext(ctx, before) {
+  try {
+    checkContextFits(ctx, before.package.scenes);
+    return ctx;
+  } catch {
+    const { scenes, duration, ...rest } = ctx;
+    return rest;
+  }
+}
+
+/** One step with its P1 diff (first before -> last after), or null when there is no such step. `ctx` is the diff context. */
+export function stepDetail(entries, index, cursor, ctx) {
+  const step = Number.isInteger(index) ? groupSteps(entries)[index] : undefined;
+  if (!step) return null;
+  const before = entries[step.start].before;
+  const items = diffProjects(before, entries[step.end - 1].after, fitContext(ctx, before));
+  return { index, ...stepItem(entries, step, cursor), summary: summarize(items) };
+}
