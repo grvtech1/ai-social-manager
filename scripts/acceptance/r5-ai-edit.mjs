@@ -22,6 +22,7 @@ import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { fileFacts, fingerprintTree, guardLog, installGuards, netLog, rawFs, sha256Of } from './r5-ai-edit-guard.mjs';
 import { badOutputs, tamperCases } from './r5-ai-edit-bad-outputs.mjs';
+import { unsafeFolders, withKeyRecordRemoved } from './r5-ai-edit-paths.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const flag = (name) => process.argv.includes(`--${name}`);
@@ -31,6 +32,12 @@ const LIVE_APP = path.dirname(LIVE_DATA);
 const SCRATCH = path.resolve(opt('scratch', 'D:/reel-engine-scratch/app-b2-scratch/p7'));
 const DATA = path.join(SCRATCH, 'data');
 const OUT = path.resolve(opt('out', path.join(SCRATCH, 'r5-ai-edit-results.json')));
+// The copy step empties DATA: with the live app folder as the scratch folder that would be the LIVE data. Refuse before anything else is touched.
+const unsafe = unsafeFolders({ liveData: LIVE_DATA, scratch: SCRATCH });
+if (unsafe) {
+  console.error(`r5-ai-edit refused: ${unsafe}`);
+  process.exit(2);
+}
 const VIDEO = opt('video', 'cnt_0mvg9bzwt88ac2cfd77');
 const REQUEST = 'cut the slips in point 2 and fix caption spelling';
 const MAX_REAL_CALLS = 3;
@@ -142,7 +149,7 @@ const kindsOf = (items) => items.map((i) => ({ kind: i.command?.type ?? i.kind, 
 
 // ---------------------------------------------------------------- the run
 
-async function main() {
+async function runAcceptance() {
   const t0 = performance.now();
   const before = await liveFacts();
   R.live = { beforeFiles: before.files, beforeTree: before.tree };
@@ -584,6 +591,9 @@ function mediaFilesIn(dir) {
 }
 
 // ---------------------------------------------------------------- run
+
+// The copied encrypted key record never outlives the run, whatever happened (a normal run deletes the whole copy at its end).
+const main = () => withKeyRecordRemoved(path.join(DATA, 'secrets', 'gemini_api_key.secret.json'), runAcceptance, rawFs.rmSync);
 
 main().then(() => {
   const s = R.steps;
