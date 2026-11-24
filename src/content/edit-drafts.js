@@ -16,7 +16,8 @@ import { insideDir } from '../core/safe-paths.js';
 import { clipSource } from './edit-timeline.js';
 import { probe } from '../media/ffmpeg.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
-import { MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntries, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor } from './edit-history.js';
+import { MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntries, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor, stepDetail } from './edit-history.js';
+import { historyContext } from './edit-history-context.js';
 
 const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
 function json(value) { return JSON.stringify(value); }
@@ -220,6 +221,19 @@ export function commandsEditorDraft(db, id, input) {
     const draft = persist(db, id, row, project, history, history.length);
     db.audit('owner', 'editor.batch', id, { types: steps.map((s) => s.command.type), by, rev: draft.rev });
     return draft;
+  });
+}
+
+/** One step of the draft's history with its diff (computed here, on demand, never for the whole list). Read-only. */
+export function getEditorHistoryItem(db, id, index) {
+  return db.tx(() => {
+    const version = requireVersion(db, id);
+    const row = readRow(db, id);
+    if (!row || !/^(0|[1-9]\d{0,5})$/.test(String(index))) throw notFound('A change in this draft');
+    decode(row, version); // an unreadable draft is refused with the same message as the editor read
+    const detail = stepDetail(JSON.parse(row.commands_json), Number(index), row.cursor, historyContext(db, id, row.base_version_id));
+    if (!detail) throw notFound('A change in this draft');
+    return detail;
   });
 }
 
