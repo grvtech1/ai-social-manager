@@ -103,7 +103,8 @@ test('two mapped picture scenes with distinct sound cues: job -> filing -> Revie
   assert.deepEqual(timings.timingReceipt.sceneIds, ['one', 'two', 'three']);
   assert.equal(verifyRenderReceipt(timings, render.video_sha256).ok, true);
   assert.equal(timings.sceneMap.by, 'position');
-  assert.deepEqual(timings.scenes.map((s) => [s.segmentId, s.sceneId, s.start, s.end]), [['one', 'hook', 0, 1.5], ['two', 's1', 1.5, 2.5], ['three', 'cta', 2.5, 3]]);
+  assert.deepEqual(timings.sceneMap.rows.map((s) => [s.segmentId, s.sceneId, s.start, s.end]), [['one', 'hook', 0, 1.5], ['two', 's1', 1.5, 2.5], ['three', 'cta', 2.5, 3]]);
+  assert.deepEqual(timings.scenes, [], 'review fix HIGH 1: a position table is not the render\'s scene times');
 
   // Review: steps named by their mapped scene at the exact starts; the finding bound to this render and to the scene at 2.20 s
   const { m } = await review(w, filed.contentId, filed.renderId);

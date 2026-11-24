@@ -34,6 +34,7 @@ function nativeTimingsOrNone({ engineTimeline, pkg, videoSha, probed, renderId, 
   const videoDurationS = Number(video?.duration ?? probed?.format?.duration);
   const { timings, problem } = nativeTimings({ timeline: engineTimeline, pkgScenes: pkg.scenes, videoSha256: videoSha, videoDurationS, renderId });
   if (problem) log(`reels.render: no timing receipt: ${problem}. The render is filed without scene times.`, null, 'warn');
+  else if (timings.sceneMap.by === 'position') log('reels.render: scenes were matched by position only (the part ids are not the package scene ids); Review shows them as parts, the render keeps no scene times.', null, 'warn');
   else if (!timings.sceneMap.by) log(`reels.render: the reel's parts could not be matched to the package scenes (${timings.sceneMap.reason}); Review shows play times only.`, null, 'warn');
   return timings ?? {};
 }

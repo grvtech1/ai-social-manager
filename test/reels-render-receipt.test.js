@@ -71,8 +71,9 @@ async function file(t, { engineTimeline, color, logs = [] } = {}) {
   return { db, filed, render, timings: parseJson(render.timings_json), logs };
 }
 
-test('native 3D: the filed render carries a receipt for its own MP4, its exact engine timeline and its render id; three segments map by position', { skip }, async (t) => {
-  const { render, timings, filed } = await file(t, { engineTimeline: timeline() });
+test('native 3D: the filed render carries a receipt for its own MP4, its exact engine timeline and its render id; three segments map by position (table only, no scene times)', { skip }, async (t) => {
+  const logs = [];
+  const { render, timings, filed } = await file(t, { engineTimeline: timeline(), logs });
   const r = timings.timingReceipt;
   assert.equal(r.receiptVersion, 1);
   assert.equal(r.videoSha256, render.video_sha256);
@@ -82,8 +83,11 @@ test('native 3D: the filed render carries a receipt for its own MP4, its exact e
   assert.equal(r.range, null);
   assert.deepEqual(r.sceneIds, ['one', 'two', 'three']);
   assert.deepEqual(timings.sceneMap.by, 'position');
-  assert.deepEqual(timings.scenes, [
-    { sceneId: 'hook', segmentId: 'one', start: 0, end: 1 }, { sceneId: 's1', segmentId: 'two', start: 1, end: 2 }, { sceneId: 'cta', segmentId: 'three', start: 2, end: 3 }]);
+  // review fix (HIGH 1): position rows are a table for Review, not the render's scene times (the FB cut, retention, privacy and critic read timings.scenes)
+  assert.deepEqual(timings.sceneMap.rows, [
+    { segmentId: 'one', sceneId: 'hook', start: 0, end: 1 }, { segmentId: 'two', sceneId: 's1', start: 1, end: 2 }, { segmentId: 'three', sceneId: 'cta', start: 2, end: 3 }]);
+  assert.deepEqual(timings.scenes, []);
+  assert.ok(logs.some(([level, m]) => level === 'warn' && /matched by position only/.test(m)), JSON.stringify(logs));
   assert.deepEqual(timings.engineTimeline, timeline());
   assert.equal(verifyRenderReceipt(timings, render.video_sha256).ok, true);
 });

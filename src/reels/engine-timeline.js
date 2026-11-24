@@ -77,8 +77,13 @@ export function mapSegments(segments, pkgScenes) {
 /**
  * At a successful native 3D render, before the result is filed: the timing receipt (the final MP4's sha256, the sha256 of the exact
  * engine timeline in the canonical timing form, the render id) and the segment -> scene table. -> { timings, problem: null } where
- * timings = { scenes (only when every segment is mapped), sceneMap, engineTimeline, timingReceipt }, or { timings: null, problem } when
- * the timeline is not as long as the picture (then nothing about scenes can be trusted: the render is filed the old way).
+ * timings = { scenes, sceneMap, engineTimeline, timingReceipt }, or { timings: null, problem } when the timeline is not as long as the
+ * picture (then nothing about scenes can be trusted: the render is filed the old way).
+ * timings.scenes gets the parts ONLY when the table mapped them by id: its readers (the Facebook cut, the retention report, privacy
+ * moments, the critic) take it as the render's own scene times. Rows matched by position (ids unrelated, counts merely equal) stay in
+ * sceneMap only (Review shows them as parts), so those readers keep their pre-B2 behaviour (no scene times; the FB cut needs review).
+ * timingReceipt.renderId is the identity of the render that made it, not a binding: reusing a filed render's media copies timings_json
+ * to a new render row, and the receipt still verifies by the MP4 hash and the timeline hash.
  */
 export function nativeTimings({ timeline, pkgScenes, videoSha256, videoDurationS, renderId }) {
   if (!(Math.abs(timeline.durationS - videoDurationS) <= 1 / timeline.fps + 0.001)) {
@@ -88,6 +93,6 @@ export function nativeTimings({ timeline, pkgScenes, videoSha256, videoDurationS
   const timingReceipt = { receiptVersion: 1, videoSha256, timelineSha256: timingSha256(timeline, sceneIds), renderId, fps: timeline.fps, range: null, sceneIds };
   verifyReceipt({ ...timeline, receipt: timingReceipt }, videoSha256);
   const sceneMap = mapSegments(timeline.scenes, pkgScenes);
-  const scenes = sceneMap.by ? sceneMap.rows.map((r) => ({ sceneId: r.sceneId, segmentId: r.segmentId, start: r.start, end: r.end })) : [];
+  const scenes = sceneMap.by === 'id' ? sceneMap.rows.map((r) => ({ sceneId: r.sceneId, segmentId: r.segmentId, start: r.start, end: r.end })) : [];
   return { timings: { scenes, sceneMap, engineTimeline: timeline, timingReceipt }, problem: null };
 }
