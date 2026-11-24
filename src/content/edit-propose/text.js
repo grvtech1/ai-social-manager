@@ -14,24 +14,27 @@ const REMOVED = '[removed]';
 
 const textOf = (value) => (typeof value === 'string' ? value : '');
 const tidy = (text) => text.replace(INVISIBLE, (c) => (/\s/.test(c) ? ' ' : '')).replace(/\s+/g, ' ').trim();
-const globally = (re) => new RegExp(re.source, `${re.flags.replace('g', '')}g`);
+const EVERYWHERE = SHAPES.map(([, re]) => new RegExp(re.source, `${re.flags}g`));
+// A text is cut to a few times its allowed length before any pattern runs: a huge answer cannot make a pattern slow.
+const DETECT_MAX = 2000;
+const head = (text, max) => textOf(text).slice(0, max * 4 + 64).normalize('NFKC');
 
 /** 'markup' | 'link' | 'email' | 'path' | 'token' for the first kind of unsafe content in a text, else null. */
 export function unsafeKind(text) {
-  const t = textOf(text).normalize('NFKC');
+  const t = textOf(text).slice(0, DETECT_MAX).normalize('NFKC');
   return SHAPES.find(([, re]) => re.test(t))?.[0] ?? null;
 }
 
-const replaceUnsafe = (text, replacement) => SHAPES.reduce((out, [, re]) => out.replace(globally(re), replacement), text);
+const replaceUnsafe = (text, replacement) => EVERYWHERE.reduce((out, re) => out.replace(re, replacement), text);
 
 /** A text for a model: emails, links, paths, tokens and markup removed, invisible characters dropped, spaces tidied, capped. */
 export function scrub(text, max) {
-  return tidy(replaceUnsafe(textOf(text).normalize('NFKC'), REMOVED)).slice(0, max);
+  return tidy(replaceUnsafe(head(text, max), REMOVED)).slice(0, max);
 }
 
 /** A text for the screen: the same removed, without a marker, and no `<` left. */
 export function plainText(text, max) {
-  return tidy(replaceUnsafe(textOf(text).normalize('NFKC'), '').replace(/</g, '')).slice(0, max);
+  return tidy(replaceUnsafe(head(text, max), '').replace(/</g, '')).slice(0, max);
 }
 
 const normal = (t) => textOf(t).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
