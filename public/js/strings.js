@@ -441,7 +441,7 @@ export const REEL_ENGINE = Object.freeze({
 // Suggest edits panel  (editor-suggest.js, editor-suggest-model.js) — R5 P5a
 // ---------------------------------------------------------------------------
 export const EDITOR_SUGGEST = Object.freeze({
-  heading: 'Suggest edits',
+  heading: 'Suggestions',
   requestLabel: 'What should change?',
   requestPlaceholder: 'For example: cut the slips in point 2',
   freeLabel: 'Uses free Gemini',
@@ -459,6 +459,7 @@ export const EDITOR_SUGGEST = Object.freeze({
   playOld: 'Play old',
   whyLabel: 'Why:',
   checkVoice: 'Check against voice',
+  captionNoOld: 'The old wording is not shown here. Play the video and compare it with what you say.',
   skippedHeading: 'Skipped',
   removedWord: 'removed:',
   addedWord: 'added:',
@@ -505,7 +506,7 @@ export const EDITOR_SUGGEST = Object.freeze({
   // small pieces of the diff lines; {a} and {b} are filled in by the model
   lines: Object.freeze({
     take: 'Take time {a} (the take\'s own clock)', now: 'In the video now: {a}', after: 'In the video after: {a}', delta: 'Length: {a}',
-    line: 'Line: "{a}"', caption: 'Caption {a}', captionMoves: 'Caption {a} moves: {b}', captionList: 'Caption list: {a} cues to {b} cues',
+    line: 'Line: "{a}"', textBefore: 'Before: "{a}"', textAfter: 'After: "{a}"', caption: 'Caption {a}', captionMoves: 'Caption {a} moves: {b}', captionList: 'Caption list: {a} cues to {b} cues',
     change: '{a}: {b}', beforeAfter: '{a} to {b}', notSet: 'not set', normal: 'normal',
     layout: 'Point layout: {a}', cardStyle: 'Card style: {a}', clip: 'Clip start and end: {a}', motion: 'The card changes place or size',
     level: '{a} level: {b}', setting: '{a} {b}', music: 'Music', sfx: 'Sound effects',

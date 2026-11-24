@@ -61,7 +61,8 @@ function cardOf(item) {
     index: item.index,
     kindLabel: S.kinds[kind] ?? S.kinds.other,
     title: lead ? lead.title : commandSummary(command),
-    lines: diffs.flatMap((d) => d.lines),
+    // a caption wording edit with no diff cannot show the old words: say so, never leave it looking complete
+    lines: diffs.length || command?.type !== 'caption.override' ? diffs.flatMap((d) => d.lines) : [S.captionNoOld],
     words: lead?.words ?? [],
     oldRange: diffs.find((d) => d.oldRange)?.oldRange ?? null,
     estimated: diffs.some((d) => d.estimated),

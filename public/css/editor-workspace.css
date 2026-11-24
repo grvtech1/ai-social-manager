@@ -240,8 +240,8 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
 .sg-lines { margin: 4px 0 0 36px; padding: 0; list-style: none; display: grid; gap: 4px; font-size: var(--text-sm); color: var(--text-2); overflow-wrap: anywhere; }
 .sg-words { margin: 8px 0 0 36px; line-height: 1.6; overflow-wrap: anywhere; }
 .sg-tag { font-size: var(--text-xs); font-weight: 700; color: var(--text-2); }
-.sg-del { color: var(--bad); text-decoration: line-through; }
-.sg-ins { color: var(--good); text-decoration: underline; text-decoration-style: double; }
+.sg-del { color: var(--bad); font-weight: 800; text-decoration: line-through; }
+.sg-ins { color: var(--good); font-weight: 800; text-decoration: underline; text-decoration-style: double; }
 .sg-why, .sg-fit, .sg-actions, .sg-flag { margin: 8px 0 0 36px; overflow-wrap: anywhere; }
 .sg-flag { width: fit-content; padding: 4px 8px; border-radius: var(--radius-pill); background: var(--warn-bg); color: var(--warn); font-size: var(--text-sm); font-weight: 700; }
 .sg-fit { padding: 8px 12px; border-radius: var(--radius-sm); background: var(--bad-bg); color: var(--bad); }

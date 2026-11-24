@@ -272,3 +272,38 @@ test('strings: plain English only (ASCII, no Hinglish words)', () => {
   assert.equal(S.appliedMessage, 'Applied to your draft. Nothing is rendered or published.');
   assert.equal(S.freeLabel, 'Uses free Gemini');
 });
+
+// ---- the panel can only reach the four proposal routes (read from its source) ----------------------------------------
+test('the panel source calls only the four proposal routes and never apply, render, approve or publish', async () => {
+  const { readFileSync } = await import('node:fs');
+  const files = ['../public/js/views/editor-suggest.js', '../public/js/views/editor-diff-card.js', '../public/js/editor-suggest-model.js', '../public/js/editor-diff-lines.js'];
+  const sources = files.map((f) => readFileSync(new URL(f, import.meta.url), 'utf8'));
+  const routes = [...sources[0].matchAll(/api\('(GET|POST)', this\.url\('([^']+)'\)/g)].map((m) => `${m[1]} ${m[2]}`).sort();
+  assert.deepEqual(routes, ['GET proposal', 'GET proposal', 'GET proposal', 'POST proposal/accept', 'POST proposal/skip', 'POST propose']);
+  assert.equal([...sources[0].matchAll(/\bapi\(/g)].length, routes.length, 'every api() call is one of those');
+  for (const source of sources) assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /fetch\(|regenerate|\/apply|approv|publish|addVersion|XMLHttpRequest|innerHTML\s*=|insertAdjacentHTML|document\.write/);
+});
+
+// ---- lead's review requirements: word-level caption edits, the heading word ------------------------------------------
+test('the panel heading says "Suggestions", the word the chat reply uses', () => {
+  assert.equal(S.heading, 'Suggestions');
+});
+
+test('a caption text edit shows the whole old and new wording as well as the changed words', () => {
+  const item = {
+    id: 'c', kind: 'captions_text', labelKey: 'diff.captions.text', cueIndex: 4, command: 'caption.override', before: { text: 'We are hiring now', startMs: 21000, endMs: 22000 }, after: { text: 'We are firing now', startMs: 21000, endMs: 22000 },
+    words: [{ op: 'same', text: 'We' }, { op: 'same', text: 'are' }, { op: 'removed', text: 'hiring' }, { op: 'added', text: 'firing' }, { op: 'same', text: 'now' }], checkAgainstVoice: true, oldRange: null, newRange: null, estimated: false,
+  };
+  const s = diffSummary(item);
+  assert.ok(s.lines.includes('Before: "We are hiring now"'), s.lines.join(' | '));
+  assert.ok(s.lines.includes('After: "We are firing now"'), s.lines.join(' | '));
+  assert.deepEqual(s.words.filter((w) => w.op !== 'same').map((w) => `${w.op}:${w.text}`), ['removed:hiring', 'added:firing']);
+  assert.equal(s.checkAgainstVoice, true);
+});
+
+test('a caption edit with no old wording from the server says so and keeps the voice flag', () => {
+  const m = suggestionModel(readyView([itemOf(0, { kind: 'caption.override', command: { type: 'caption.override', cueIndex: 0, text: 'We are firing now' }, flags: ['check against voice'] })]));
+  assert.ok(m.cards[0].lines.includes(S.captionNoOld));
+  assert.match(m.cards[0].title, /Caption 1 reads: "We are firing now"/);
+  assert.deepEqual(m.cards[0].flags, [S.checkVoice]);
+});

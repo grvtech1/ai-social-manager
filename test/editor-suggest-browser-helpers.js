@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
+import { fail } from '../src/web/http.js';
 
 const PUBLIC = path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), 'public');
 export const skip = !locateBrowser() ? 'no browser installed' : false;
@@ -92,14 +93,15 @@ window.__ready = true;
 `;
 
 let booting = null;
-export const hooks = { router: null };
+/** hooks.router: real routes (a test database) tried before the public files; hooks.pages: extra generated pages, path -> [type, body]. */
+export const hooks = { router: null, pages: {} };
 
 function startServer() {
   const generated = { '/fixture.html': ['text/html', PAGE], '/fixture.js': ['text/javascript', FIXTURE_JS] };
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x');
-      const gen = generated[url.pathname];
+      const gen = generated[url.pathname] ?? hooks.pages[url.pathname];
       if (gen) { res.writeHead(200, { 'content-type': gen[0] }); res.end(gen[1]); return; }
       const match = hooks.router?.match(req.method, url.pathname);
       if (match) { await match.handler(req, res, match.params, url); return; }
@@ -107,7 +109,7 @@ function startServer() {
       if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end('not found'); return; }
       res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
       res.end(fs.readFileSync(file));
-    } catch (err) { res.writeHead(500); res.end(String(err?.message ?? err)); }
+    } catch (err) { fail(res, err); }
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve({ server, base: `http://127.0.0.1:${server.address().port}` })));
 }
@@ -135,11 +137,15 @@ export function boot() {
       while (Date.now() < end) { if (await evalJs(expression).catch(() => false)) return; await sleep(60); }
       assert.fail(`timed out waiting for: ${expression}\\npage says: ${(await evalJs('document.body.innerText').catch(() => '')).slice(0, 400)}`);
     };
-    /** Open the fixture page at `width`, set what the stand-in server answers (`scenario`), and mount the panel. */
-    const open = async ({ width = 1440, scenario = {}, mountOptions = {}, reduced = false } = {}) => {
+    /** Go to a page of the local server at `width` (a phone below 600). */
+    const goto = async (pathname, { width = 1440, reduced = false } = {}) => {
       await send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 600 });
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
-      await send('Page.navigate', { url: `${base}/fixture.html?n=${Math.random()}` });
+      await send('Page.navigate', { url: `${base}${pathname}?n=${Math.random()}` });
+    };
+    /** Open the fixture page at `width`, set what the stand-in server answers (`scenario`), and mount the panel. */
+    const open = async ({ width = 1440, scenario = {}, mountOptions = {}, reduced = false } = {}) => {
+      await goto('/fixture.html', { width, reduced });
       await waitFor('window.__ready === true', 15000);
       await evalJs(`window.__S = { enabled: true, view: { status: 'none' }, ...${JSON.stringify(scenario)} }`);
       await evalJs(`window.__mount(${JSON.stringify(mountOptions)})`);
@@ -154,7 +160,7 @@ export function boot() {
     };
     const type = async (text) => { await send('Input.insertText', { text }); await sleep(40); };
     const close = async () => { await browser.close().catch(() => {}); server.close(); };
-    return { evalJs, waitFor, open, press, type, close, base, send };
+    return { evalJs, waitFor, open, goto, press, type, close, base, send };
   })();
   return booting;
 }

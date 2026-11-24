@@ -292,3 +292,41 @@ test('reduced motion: nothing in the panel animates or transitions', { skip }, a
   await t.waitFor('document.querySelectorAll("[data-sg-card]").length === 3');
   assert.equal(await t.evalJs('[...document.querySelectorAll("#host *")].every((e) => { const s = getComputedStyle(e); return s.animationName === "none" || e.classList.contains("spin") || s.animationDuration === "0s"; }) && [...document.querySelectorAll("#host .sg-card, #host .btn")].every((e) => parseFloat(getComputedStyle(e).transitionDuration) === 0)'), true);
 });
+
+test('caption text edit: whole old and new wording, changed words bold and marked (not colour alone), voice flag visible', { skip }, async () => {
+  const words = [{ op: 'same', text: 'We' }, { op: 'same', text: 'are' }, { op: 'removed', text: 'hiring' }, { op: 'added', text: 'firing' }, { op: 'same', text: 'now' }];
+  const diff = { ...capDiff, before: { text: 'We are hiring now', startMs: 21000, endMs: 22000 }, after: { text: 'We are firing now', startMs: 21000, endMs: 22000 }, words };
+  const item = { index: 0, kind: 'caption.override', why: 'Spelling', flags: ['check against voice'], command: { type: 'caption.override', cueIndex: 4, text: 'We are firing now' }, diff: [diff] };
+  const t = await boot1({ width: 390, scenario: { view: ready({}, { items: [item], skipped: [] }) } });
+  await t.waitFor('document.querySelectorAll("[data-sg-card]").length === 1');
+  const card = await t.evalJs(text('[data-sg-card="0"]'));
+  assert.match(card, /Before: "We are hiring now"/);
+  assert.match(card, /After: "We are firing now"/);
+  assert.match(card, /removed:\s*hiring\s*added:\s*firing/);
+  const style = await t.evalJs(`(() => { const s = (q) => getComputedStyle(document.querySelector(q)); return { del: [s('.sg-del').textDecorationLine, Number(s('.sg-del').fontWeight)], ins: [s('.sg-ins').textDecorationLine, Number(s('.sg-ins').fontWeight)], flag: document.querySelector('.sg-flag').getBoundingClientRect().height }; })()`);
+  assert.match(style.del[0], /line-through/);
+  assert.ok(style.del[1] >= 700, 'removed word is bold');
+  assert.match(style.ins[0], /underline/);
+  assert.ok(style.ins[1] >= 700, 'added word is bold');
+  assert.ok(style.flag > 0, 'the voice flag is on screen');
+});
+
+test('a caption edit with no old wording from the server says so, and still shows the flag', { skip }, async () => {
+  const item = { index: 0, kind: 'caption.override', why: 'Spelling', flags: ['check against voice'], command: { type: 'caption.override', cueIndex: 0, text: 'We are firing now' } };
+  const t = await boot1({ width: 1440, scenario: { view: ready({}, { items: [item], skipped: [] }) } });
+  await t.waitFor('document.querySelectorAll("[data-sg-card]").length === 1');
+  const card = await t.evalJs(text('[data-sg-card="0"]'));
+  assert.ok(card.includes(S.captionNoOld));
+  assert.ok(card.includes(S.checkVoice));
+});
+
+test('no attribute anywhere holds markup from the server (why, reply, request, words, reasons)', { skip }, async () => {
+  const evil = '<img src=x onerror="window.__xss=9">';
+  const item = { index: 0, kind: 'caption.override', why: evil, flags: [], command: { type: 'caption.override', cueIndex: 0, text: evil } };
+  const view = ready({ request: evil }, { items: [item], skipped: [{ index: 1, reason: evil, kind: null, target: null }], reply: evil });
+  const t = await boot1({ width: 1440, scenario: { view } });
+  await t.waitFor('document.querySelectorAll("[data-sg-card]").length === 1');
+  assert.equal(await t.evalJs('[...document.querySelectorAll("#host *")].some((el) => [...el.attributes].some((a) => a.value.includes("<") || a.value.includes("onerror")))'), false);
+  assert.equal(await t.evalJs('document.querySelector("[data-sg-request]").value'), '', 'the stored request is never pasted into the page as markup');
+  assert.ok((await t.evalJs('document.getElementById("host").textContent')).includes(evil), 'but it is shown as text');
+});

@@ -4,6 +4,7 @@
 // (Checks, Script, Sources, Platforms, History, DM setup) stay on the video page. Only Apply queues a render.
 import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView } from '../lib.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
+import { mountSuggest } from './editor-suggest.js';
 import { canPreviewPart } from '../can-do.js';
 import { EDITOR_WS } from '../strings.js';
 
@@ -123,6 +124,8 @@ export async function mountWorkspace(el, { id, load }) {
   let epoch = 0;
   let draftState = null;               // { dirty, rev } from the last draft a step saw
   let recoveryShown = false;           // Slice 6 (M2): show crash-recovery banner at most once per workspace open
+  let suggest = null;                  // R5 P5a: the Suggest edits panel (it stays hidden unless the server says the feature is on)
+  let suggestEl = null;                // its section: kept across redraws of the shell, so a refresh does not lose his ticks
   const step = () => activeStep.get(id) ?? STEPS[0].key;
   const index = () => STEPS.findIndex((s) => s.key === step());
 
@@ -161,7 +164,10 @@ export async function mountWorkspace(el, { id, load }) {
         <nav class="ew-steps" role="tablist" aria-label="Editor steps" aria-orientation="vertical">
           ${STEPS.map((s, i) => html`<button type="button" role="tab" id="ew-tab-${s.key}" data-step="${s.key}" aria-controls="ew-panel"><span class="ew-num" aria-hidden="true">${i + 1}</span><span class="ew-step-text"><strong>${s.label}</strong><small>${s.hint}</small></span></button>`)}
         </nav>
-        <section class="ew-panel" id="ew-panel" role="tabpanel" tabindex="-1"></section>
+        <div class="ew-main">
+          <section class="ew-suggest" data-ew-suggest hidden></section>
+          <section class="ew-panel" id="ew-panel" role="tabpanel" tabindex="-1"></section>
+        </div>
         <aside class="ew-preview" aria-label="Video preview"></aside>
       </div>
       <footer class="ew-foot"><button class="btn" type="button" data-ew-prev></button><button class="btn primary" type="button" data-ew-next></button></footer>
@@ -222,6 +228,18 @@ export async function mountWorkspace(el, { id, load }) {
     recoveryShown = true;
     const banner = el.querySelector('[data-ew-recovery]');
     if (banner) banner.removeAttribute('hidden');
+  }
+
+  // R5 P5a: the first draw mounts the panel; a later redraw of the shell puts the same section (and its state) back.
+  function keepSuggest() {
+    const slot = el.querySelector('[data-ew-suggest]');
+    if (suggestEl) { slot.replaceWith(suggestEl); return; }
+    suggestEl = slot;
+    suggest = mountSuggest(slot, {
+      id,
+      onApplied: () => { draftState = null; showStep(); },   // the draft changed: the step reads it again
+      video: () => el.querySelector('.ew-panel video') ?? el.querySelector('.ew-preview video'),
+    });
   }
 
   function preview() {
@@ -372,14 +390,16 @@ export async function mountWorkspace(el, { id, load }) {
     cleanupStep = null;
     // the state may have changed (approval revoked, new version): redraw the header too; bail if now no-render
     if (!shell()) return;
+    keepSuggest();
     preview();
     chrome();
     await showStep();
   }
 
   if (!shell()) return { destroy() {} };   // no-render guard; nothing to clean up
+  keepSuggest();
   preview();
   chrome();
   await showStep();
-  return { destroy() { disposed = true; epoch++; cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
+  return { destroy() { disposed = true; epoch++; suggest?.destroy(); cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
 }

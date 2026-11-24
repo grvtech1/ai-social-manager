@@ -62,7 +62,8 @@ function cueLines(item) {
   const was = isObj(item.before) && isNum(item.before.startMs) ? formatClock(item.before.startMs / 1000) : '';
   const now = isObj(item.after) && isNum(item.after.startMs) ? formatClock(item.after.startMs / 1000) : '';
   if (item.labelKey === 'diff.captions.time') return [fill(S.lines.captionMoves, no, move(was, now))];
-  return [fill(S.lines.caption, no) + (was ? `, ${was}` : '')];
+  const whole = (cue, template) => (isObj(cue) && typeof cue.text === 'string' && cue.text ? fill(template, cue.text.slice(0, 400)) : '');
+  return [fill(S.lines.caption, no) + (was ? `, ${was}` : ''), whole(item.before, S.lines.textBefore), whole(item.after, S.lines.textAfter)];
 }
 
 function audioLines(item) {
