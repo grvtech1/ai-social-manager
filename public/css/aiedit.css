@@ -86,3 +86,13 @@
   max-width: 22ch;
   line-height: 1.3;
 }
+
+/* R5 P5b: the chat reply card (studio-chat-reply.js) */
+.chat-card { margin: 8px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); overflow-wrap: anywhere; }
+.chat-card p, .chat-card ul { margin: 0 0 8px; }
+.chat-card-quote { color: var(--text-2); }
+.chat-card-errors { padding-left: 20px; color: var(--bad); }
+.chat-card-links { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 760px), (pointer: coarse) { .chat-card .btn { min-height: 44px; } }
+@media (max-width: 480px) { .chat-card-links .btn { flex: 1 1 140px; } }
+@media (prefers-reduced-motion: reduce) { .chat-card .btn { transition: none; } }

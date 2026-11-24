@@ -10,6 +10,7 @@ import { openMotionPicker } from './motion-card.js';
 import { openTeleprompter } from './teleprompter.js';
 import { mountTakes } from './studio-takes.js';
 import { storyView } from './studio-story.js';
+import { chatReplyHtml } from './studio-chat-reply.js';
 
 const KIND = { face: 'Your face', page: 'Real page', quote: 'Quote card', big: 'Big value', rules: 'Rules list', timeline: 'Timeline', access: 'Access map', end: 'Closing question', own: 'Your recording', stock: 'Stock clip', ai: 'AI clip' };
 const SHOW = { half: 'half screen', full: 'full screen', face: 'your face' };
@@ -268,7 +269,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true, pre
       <div class="ae-chat"><h4>Change it in words</h4>
         <p class=”small muted”>”point 3 full screen”, “point 2 face only”, “point 4 redo” work without any AI; for a video joined from your takes, so do “speed up a bit” / “slow it down”, “make pauses longer” / “make them shorter” (or “face on …” / “b-roll on …” for one of them), “remove line 2 of point 5” / “remove the last line of point 5” / “remove this line: its words” and “restore point 5 line”. Anything else uses the AI selected above. Only the storyboard and the join change, never what you say.</p>
         <div class="ae-chat-row"><input data-chat data-typed="chat" maxlength="400" placeholder="point 3 full screen" aria-label="What to change in the storyboard" ${chatRunning ? 'disabled' : ''}><button class="btn" data-chat-send type="button" ${chatRunning || running ? 'disabled' : ''}>${chatRunning ? 'Changing…' : 'Change'}</button></div>
-        ${sb.chat ? html`<p class="small ae-chat-reply"><span class="muted">"${sb.chat.text}" →</span> ${sb.chat.status === 'failed' ? html`<span class="text-bad">${sb.chat.error}</span>` : sb.chat.result ? `${sb.chat.result.reply}${sb.chat.result.errors?.length ? ` (${sb.chat.result.errors.join('; ')})` : ''}` : 'working…'}</p>` : ''}</div>
+        ${chatReplyHtml(sb.chat, id)}</div>
     </section>
     <section class="ae-sec" id="ae-recording">${head('recording', 'Recording')}
       <p class="ae-lead">The shots in order with how to say each one, and a teleprompter that shows one line at a time right under the phone.</p>

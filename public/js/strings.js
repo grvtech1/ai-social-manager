@@ -436,3 +436,152 @@ export const REEL_ENGINE = Object.freeze({
   rangeClock: 'Preview clock: {first} to {end}.',
   rangeSound: Object.freeze({ mix: 'Sound: the reel’s sound mix, cut to the same frames.', voice: 'Sound: the narration, cut to the same frames.', none: 'Picture only: this reel has no sound file.' }),
 });
+
+// ---------------------------------------------------------------------------
+// Suggest edits panel  (editor-suggest.js, editor-suggest-model.js) — R5 P5a
+// ---------------------------------------------------------------------------
+export const EDITOR_SUGGEST = Object.freeze({
+  heading: 'Suggestions',
+  requestLabel: 'What should change?',
+  requestPlaceholder: 'For example: cut the slips in point 2',
+  freeLabel: 'Uses free Gemini',
+  askHint: 'Suggestions go into your draft only when you tick them and press Use selected. Nothing is rendered or published.',
+  askBtn: 'Ask for suggestions',
+  askAgainBtn: 'Ask again',
+  retryBtn: 'Try again',
+  requestShort: 'Write at least 3 characters about what you want changed.',
+  requestLong: 'Keep it to 400 characters or fewer.',
+  asking: 'Asking for suggestions. This usually takes a few seconds.',
+  slow: 'This is taking longer than usual. You can keep waiting, or edit by hand and come back.',
+  listLabel: 'Suggested changes',
+  useBtn: 'Use selected',
+  skipBtn: 'Skip all',
+  playOld: 'Play old',
+  whyLabel: 'Why:',
+  checkVoice: 'Check against voice',
+  captionNoOld: 'The old wording is not shown here. Play the video and compare it with what you say.',
+  skippedHeading: 'Skipped',
+  removedWord: 'removed:',
+  addedWord: 'added:',
+  noLongerFits: 'No longer fits:',
+  truncatedNote: 'The video is long, so the AI saw only part of it. Some changes may be missing.',
+  appliedMessage: 'Applied to your draft. Nothing is rendered or published.',
+  skippedMessage: 'Skipped. Nothing was changed.',
+  staleMessage: 'The video changed since this suggestion: ask again.',
+  usedMessage: 'You already used or skipped this suggestion. Ask again for new ones.',
+  failedMessage: 'The suggestion could not be made.',
+  failedLost: 'The suggestion went missing. Ask again.',
+  changeFallback: 'A change to your draft',
+  pickCount: 'Use selected ({n})',
+  summary: Object.freeze({ one: '1 change suggested', many: '{n} changes suggested', none: 'No changes suggested', skipped: ', {n} skipped' }),
+  errors: Object.freeze({
+    suggest_stale: 'The video changed since this suggestion: ask again.',
+    suggest_used: 'This suggestion was already used or skipped. Ask again for new ones.',
+    suggest_unreadable: 'This suggestion could not be read. Ask again.',
+    suggest_not_ready: 'This suggestion is not ready yet. Wait a moment.',
+    suggest_no_longer_fits: 'Some of the ticked changes no longer fit the video. Nothing was applied. Untick them, or ask again.',
+    suggest_rate_limited: 'You asked for suggestions too many times in the last hour. Wait a little, or edit by hand.',
+    suggest_no_ai: 'Suggestions need the free Gemini key. Add it in Setup, then try again.',
+    suggest_ai_failed: 'The AI could not answer just now. Try again in a minute, or edit by hand.',
+    suggest_refused: 'Suggestions are not available for this video.',
+    suggest_not_enabled: 'Suggestions are not switched on.',
+    loadFailed: 'Suggestions could not be loaded. Check the connection and try again.',
+    fallback: 'Something went wrong. Nothing was changed. Try again.',
+  }),
+  kinds: Object.freeze({
+    cut: 'Cut', order: 'Order', captions_text: 'Captions', captions_style: 'Captions', layout: 'Layout', audio: 'Sound', timing: 'Timing', length: 'Length', other: 'Other',
+    'line.decision': 'Cut', 'take.exclude': 'Cut', 'trim.atWord': 'Cut', 'caption.override': 'Captions', 'scene.layout': 'Layout', 'pace.set': 'Timing', 'pauses.set': 'Timing', 'music.set': 'Sound', 'sfx.set': 'Sound', 'point.move': 'Order',
+  }),
+  layouts: Object.freeze({ face: 'Face', split: 'Half screen', cutaway: 'Cutaway' }),
+  // titles of the typed diff items (the server sends a label key, never text)
+  diffTitles: Object.freeze({
+    'diff.cut.drop_line': 'Leave out a line', 'diff.cut.restore_line': 'Put a line back', 'diff.cut.leave_line': 'Go on without a line', 'diff.cut.wait_line': 'Wait for a take of a line',
+    'diff.cut.cut_range': 'Cut part of a take', 'diff.cut.restore_range': 'Put part of a take back', 'diff.cut.remove_point': 'Remove a point',
+    'diff.captions.text': 'Change caption words', 'diff.captions.time': 'Move a caption', 'diff.captions.cues_set': 'Replace the caption list', 'diff.captions.style': 'Change caption style', 'diff.captions.position': 'Move the captions',
+    'diff.layout.scene': 'Change point layout', 'diff.layout.clip': 'Change where a clip starts or ends', 'diff.layout.motion': 'Move or resize a card', 'diff.layout.card_style': 'Change card style',
+    'diff.audio.music': 'Change the music', 'diff.audio.sfx': 'Change sound effects', 'diff.timing.speed': 'Change the pace', 'diff.timing.pauses': 'Change the pauses', 'diff.timing.pause_scale': 'Change the pauses',
+    'diff.length.total': 'The video gets a different length', 'diff.order.move': 'Move a point', 'diff.order.split': 'Split a point', 'diff.order.merge': 'Join two points', 'diff.order.duplicate': 'Copy a point', 'diff.order.add': 'Add a point',
+    other: 'Another change',
+  }),
+  // small pieces of the diff lines; {a} and {b} are filled in by the model
+  lines: Object.freeze({
+    take: 'Take time {a} (the take\'s own clock)', now: 'In the video now: {a}', after: 'In the video after: {a}', delta: 'Length: {a}',
+    line: 'Line: "{a}"', textBefore: 'Before: "{a}"', textAfter: 'After: "{a}"', caption: 'Caption {a}', captionMoves: 'Caption {a} moves: {b}', captionList: 'Caption list: {a} cues to {b} cues',
+    change: '{a}: {b}', beforeAfter: '{a} to {b}', notSet: 'not set', normal: 'normal',
+    layout: 'Point layout: {a}', cardStyle: 'Card style: {a}', clip: 'Clip start and end: {a}', motion: 'The card changes place or size',
+    level: '{a} level: {b}', setting: '{a} {b}', music: 'Music', sfx: 'Sound effects',
+    pace: 'Pace: {a}', paceLength: 'Video: {a}', pauses: 'Pauses: {a}', speed: '{a}x', seconds: '{a} s', percent: '{a}%',
+    videoLength: 'Video length: {a}', lengthPartial: 'Points that are added are not counted.',
+    moveTo: 'Point moves from position {a} to position {b}', split: 'One point becomes two', merge: 'Two points become one', duplicate: 'A copy of a point is added', add: 'A new point is added', remove: 'The point is taken out',
+  }),
+  commands: Object.freeze({
+    drop: 'Leave this line out of the video', leave: 'Go on without this line (no take for it)', clear: 'Clear the choice for this line', excludeWords: 'Cut words {a} to {b} of a take', trim: 'Trim point {a}: the {b}', captionReads: 'Caption {a} reads: "{b}"',
+    layout: 'Point layout becomes {a}', pace: 'Pace becomes {a}x', pauses: 'Pauses: {a}', music: 'Music level becomes {a}%', sfxOn: 'Sound effects turn on', sfxOff: 'Sound effects turn off', sfxLevel: 'Sound effects level becomes {a}%', move: 'Move a point to position {a}',
+    face: 'face {a}x', broll: 'b-roll {a}x', start: 'start moves to word {a}', end: 'end moves to word {a}',
+  }),
+});
+
+// ---------------------------------------------------------------------------
+// Changes log  (editor-changes.js, editor-changes-model.js) — R5 P5b
+// ---------------------------------------------------------------------------
+export const EDITOR_CHANGES = Object.freeze({
+  heading: 'Changes',
+  listLabel: 'Steps in your draft, newest first',
+  hint: 'Every step made in this draft, by you, by the rules or from an AI suggestion. Nothing here is rendered or published until you apply the draft.',
+  empty: 'No changes yet. Changes you make by hand, with the chat or from suggestions will be listed here.',
+  who: Object.freeze({ owner: 'You', rules: 'Rules', ai: 'AI suggestion' }),
+  whyLabel: 'Why:',
+  undone: 'Undone',
+  goBack: 'Go back before this',
+  goBackOne: 'Undoes this step.',
+  goBackMany: 'Undoes this step and {a} later ones.',
+  redo: 'Redo',
+  redoLabel: 'Redo the next undone step',
+  previewNew: 'Preview new part',
+  loadingDetail: 'Loading what changed.',
+  noDiff: 'There is no visible difference to show for this step.',
+  moreItems: 'And {a} more changes in this step.',
+  estimateNote: 'Times marked "about" are estimates. Check them in a preview.',
+  lengthUnknown: 'The video length cannot be worked out for this step.',
+  progress: 'Going back: step {a} of {b}.',
+  wentBack: 'Went back before this change. Redo brings the undone steps back until you make a new change.',
+  redone: 'Redone: one step is back in your draft.',
+  stopped: 'Stopped after {a} of {b} steps. {c} The list shows what is true now.',
+  conflict: 'Your draft changed in another window.',
+  listChanged: 'Your draft changed in another window. The list was reloaded: open the step again.',
+  failed: 'Something went wrong. Nothing else was changed. Try again.',
+  detailFailed: 'This step could not be opened.',
+  actionMany: '{a} changes: {b}',
+  actions: Object.freeze({
+    'line.decision': 'Cut or keep a line', 'line.take': 'Pick another take for a line', 'take.exclude': 'Cut part of a take', 'take.switch': 'Switch to another take', 'trim.atWord': 'Trim at a word',
+    'point.move': 'Move a point', 'point.remove': 'Remove a point', 'point.split': 'Split a point', 'point.duplicate': 'Copy a point',
+    'scene.layout': 'Change a point layout', 'scene.look': 'Show only your face on a point', 'scene.clip': 'Change where a clip starts or ends',
+    'caption.override': 'Change caption words', 'caption.position': 'Move the captions', 'captions.set': 'Change caption style', 'style.set': 'Change card style',
+    'music.set': 'Change the music', 'sfx.set': 'Change sound effects', 'pace.set': 'Change the pace', 'pauses.set': 'Change the pauses',
+    'preset.apply': 'Use a preset', 'voice.pick': 'Choose a voice', 'asset.relink': 'Reconnect a missing file', 'motion.control': 'Move or resize a card',
+  }),
+  time: Object.freeze({ now: 'just now', minutes: '{a} min ago', hours: '{a} h ago' }),
+});
+
+// ---------------------------------------------------------------------------
+// Chat reply card  (studio-chat-reply.js, editor-chat-reply-model.js) — R5 P5b
+// ---------------------------------------------------------------------------
+export const EDITOR_CHAT = Object.freeze({
+  cardLabel: 'What happened to your request',
+  notDone: 'Not done:',
+  seeChanges: 'See changes',
+  seeSuggestions: 'See suggestions',
+  storyboardNote: 'The Storyboard above shows your last saved version, so it will not show this change until you apply the draft in the editor.',
+});
+
+// ---------------------------------------------------------------------------
+// Settings switch "Suggest edits (beta)"  (setup-suggest.js) — R5 P5b
+// ---------------------------------------------------------------------------
+export const SUGGEST_SWITCH = Object.freeze({
+  label: 'Suggest edits (beta)',
+  help: 'Lets AI Edit suggest changes you tick and apply, and puts your simple chat requests straight into your draft (you can undo them). Nothing is rendered or published until you apply. Needs AI Edit set to Free.',
+  needsFree: 'It cannot be turned on while AI Edit uses the Main AI, because that can cost money. In Studio, open AI Edit and set "AI for the storyboard" to Free Gemini first.',
+  savedOn: 'Suggest edits is on.',
+  savedOff: 'Suggest edits is off.',
+  failed: 'Could not save. Suggest edits was left as it was.',
+});
