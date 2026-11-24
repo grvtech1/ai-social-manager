@@ -14,18 +14,17 @@ const PAIRS = `hiring/firing hired/fired trust/truth accept/except access/excess
   later/latter learn/lean lessen/lesson loath/loathe martial/marital model/modal models/modals moral/morale naval/navel patience/patients
   peace/piece personal/personnel plain/plane price/prize prices/prizes principal/principle profit/prophet public/pubic quiet/quite quit/quite
   raise/rise praise/raise sight/site sold/solid speed/spend stake/steak stationary/stationery suit/suite their/there though/through
-  thought/though though/tough viral/vital wander/wonder weather/whether where/were whole/hole whose/whos your/youre scene/scent know/now knew/new
-  kabhi/kahin kahan/kahin yahin/wahin sahi/sabhi sabse/sabhi ho/hai kam/kaam kal/kaal baad/bad paas/pass dena/lena`;
+  thought/though though/tough viral/vital wander/wonder weather/whether where/were whole/hole whose/whos your/youre scene/scent know/now knew/new`;
 
-// "a b c": every two words of the group are confusable (the Hinglish words for where, when and here/there, one letter apart).
-const GROUPS = `kahan jahan yahan wahan
-  kabhi jabhi tabhi sabhi abhi`;
+// The Roman-Hinglish pairs and groups. Matching data for the spelling check (words people say), not text anyone reads in the app.
+const HINGLISH_PAIRS = 'kabhi/kahin kahan/kahin yahin/wahin sahi/sabhi sabse/sabhi ho/hai kam/kaam kal/kaal baad/bad paas/pass dena/lena'; // hinglish-ok: spelling-check matching data, not UI text
+// "a b c": every two words of a group are confusable (where, when, here/there: one letter apart, different meaning).
+const HINGLISH_GROUPS = ['kahan jahan yahan wahan', 'kabhi jabhi tabhi sabhi abhi']; // hinglish-ok: spelling-check matching data, not UI text
 
 const split = (text) => text.split(/\s+/).filter(Boolean);
 const both = (a, b) => [`${a}>${b}`, `${b}>${a}`];
+const pairsOf = (words) => split(words).flatMap((pair) => both(...pair.split('/')));
+const groupPairs = (group) => split(group).flatMap((a, i, words) => words.slice(i + 1).flatMap((b) => both(a, b)));
 
 /** Every confusable pair as "a>b", in both directions. */
-export const CONFUSABLE = new Set([
-  ...split(PAIRS).flatMap((pair) => both(...pair.split('/'))),
-  ...GROUPS.split('\n').flatMap((line) => split(line).flatMap((a, i, words) => words.slice(i + 1).flatMap((b) => both(a, b)))),
-]);
+export const CONFUSABLE = new Set([...pairsOf(PAIRS), ...pairsOf(HINGLISH_PAIRS), ...HINGLISH_GROUPS.flatMap(groupPairs)]);

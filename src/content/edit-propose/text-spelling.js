@@ -25,9 +25,9 @@ const REFUSED = Infinity;
 
 const wordSet = (text) => new Set(text.split(' '));
 const NUMBER_WORDS = wordSet('zero two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion dozen ek do teen char paanch chhe saat aath nau das gyarah barah terah chaudah pandrah solah satrah atharah unnis bees tees chalis pachas saath sattar assi nabbe sau hazaar lakh crore arab dedh dhai');
-const NEGATIONS = wordSet('not no never nahi mat na without none nothing nobody nowhere neither nor cannot cant dont wont isnt arent wasnt werent doesnt didnt couldnt shouldnt wouldnt havent hasnt hadnt aint mustnt neednt mightnt shant');
+const NEGATIONS = wordSet('not no never nahi mat na without none nothing nobody nowhere neither nor cannot cant dont wont isnt arent wasnt werent doesnt didnt couldnt shouldnt wouldnt havent hasnt hadnt aint mustnt neednt mightnt shant'); // hinglish-ok: spelling-check matching data, not UI text
 const OPPOSITES = wordSet('increase increased increases decrease decreased decreases');
-const SPELLINGS = new Map(Object.entries({ nahin: 'nahi', nhi: 'nahi', nahee: 'nahi', naa: 'na', hazar: 'hazaar', lac: 'lakh', lakhs: 'lakh', karod: 'crore', panch: 'paanch', chaar: 'char', chhah: 'chhe', che: 'chhe' }));
+const SPELLINGS = new Map(Object.entries({ nahin: 'nahi', nhi: 'nahi', nahee: 'nahi', naa: 'na', hazar: 'hazaar', lac: 'lakh', lakhs: 'lakh', karod: 'crore', panch: 'paanch', chaar: 'char', chhah: 'chhe', che: 'chhe' })); // hinglish-ok: spelling-check matching data, not UI text
 const TYPING_SLIPS = wordSet('teh>the hte>the adn>and nad>and taht>that wiht>with yuo>you jsut>just thsi>this');
 const NEGATING_PREFIXES = Object.freeze(['un', 'in', 'im', 'il', 'ir', 'dis', 'non', 'anti', 'mis', 'de']);
 
