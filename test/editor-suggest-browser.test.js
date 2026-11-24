@@ -5,6 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EDITOR_SUGGEST as S } from '../public/js/strings.js';
+import { diffProjects } from '../src/content/edit-diff/index.js';
+import { afterCommands, baseContext, baseProject } from './edit-diff-helpers.js';
 import { boot, closeAfter, skip, cutDiff, capDiff, ready, error } from './editor-suggest-browser-helpers.js';
 
 closeAfter(test.after);
@@ -329,4 +331,29 @@ test('no attribute anywhere holds markup from the server (why, reply, request, w
   assert.equal(await t.evalJs('[...document.querySelectorAll("#host *")].some((el) => [...el.attributes].some((a) => a.value.includes("<") || a.value.includes("onerror")))'), false);
   assert.equal(await t.evalJs('document.querySelector("[data-sg-request]").value'), '', 'the stored request is never pasted into the page as markup');
   assert.ok((await t.evalJs('document.getElementById("host").textContent')).includes(evil), 'but it is shown as text');
+});
+
+// ---- no "not set to not set": cards built from the real diffProjects output of a project that was never rendered ----------
+const cuesFixture = [{ start: 0.2, end: 1.0, text: 'Seeds need water' }, { start: 1.0, end: 2.4, text: 'Gemni is a name' }];
+const realDiff = (...commands) => { const b = baseProject(); return diffProjects(b, afterCommands(b, ...commands), { cues: cuesFixture }); };
+const REAL_CARDS = [
+  ['pace', { type: 'pace.set', speed: 1.03 }],
+  ['cut', { type: 'line.decision', lineId: 's2:1', decision: 'drop' }],
+  ['layout', { type: 'scene.layout', sceneId: 's4', layout: 'split' }],
+  ['audio', { type: 'music.set', volumeDb: -26 }],
+  ['caption', [{ type: 'caption.override', cueIndex: 1, startMs: 1000, endMs: 2400, text: 'Gemini is a name' }, { cues: cuesFixture, duration: 48, captionSource: 'srt' }]],
+].map(([name, command], index) => ({ index, kind: name, why: `why ${name}`, flags: [], command: { type: 'pace.set', speed: 1.03 }, diff: realDiff(command) }));
+
+test('cards from real diff items with no render clock: no "not set" and no Video line, the words and the pace still show', { skip }, async () => {
+  const t = await boot1({ width: 1440, scenario: { view: ready({}, { items: REAL_CARDS, skipped: [] }) } });
+  await t.waitFor('document.querySelectorAll("[data-sg-card]").length === 5');
+  for (let i = 0; i < 5; i += 1) {
+    const card = await t.evalJs(text(`[data-sg-card="${i}"]`));
+    assert.doesNotMatch(card, /not set|undefined|NaN|null/, `card ${i}: ${card}`);
+  }
+  assert.match(await t.evalJs(text('[data-sg-card="0"]')), /Pace: 1\.00x to 1\.03x/);
+  assert.doesNotMatch(await t.evalJs(text('[data-sg-card="0"]')), /Video:/);
+  assert.match(await t.evalJs(text('[data-sg-card="4"]')), /removed:\s*Gemni.*added:\s*Gemini/, 'the caption words are still before and after');
+  assert.match(await t.evalJs(text('[data-sg-card="2"]')), /Half screen|split/i);
+  assert.match(await t.evalJs(text('[data-sg-card="3"]')), /Music level.*%.*to.*%/);
 });
