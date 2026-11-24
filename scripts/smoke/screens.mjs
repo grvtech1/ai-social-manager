@@ -22,7 +22,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { screenRoutes, pickRecordIds, pickPostIds } from './screens-routes.mjs';
+import { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId } from './screens-routes.mjs';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'asm-screens'));
@@ -47,7 +47,7 @@ if (uiArg !== null && !['1', '2'].includes(uiArg)) {
 const ui = uiArg === '2' ? '2' : null;
 // --check-args: print what was understood and stop (no server, no browser): the flag parsing can be tested without a run.
 if (process.argv.includes('--check-args')) {
-  const known = screenRoutes({ ui, contentId: 'c', reviewId: 'r', postId: 'p', recordId: 'a', recordEmptyId: 'b', postIds: { review: 'x', approved: 'x', published: 'x', failed: 'x' } }).map((r) => r[0]);
+  const known = screenRoutes({ ui, contentId: 'c', reviewId: 'r', postId: 'p', recordId: 'a', recordEmptyId: 'b', prompterId: 'q', postIds: { review: 'x', approved: 'x', published: 'x', failed: 'x' } }).map((r) => r[0]);
   console.log(JSON.stringify({ out, ui: ui ?? '1', scheme, routes: only, known }));
   process.exit(0);
 }
@@ -113,6 +113,7 @@ function snapshot(dataDir) {
       postId: db.prepare("SELECT id FROM image_posts WHERE slides_json != '[]' ORDER BY created_at DESC LIMIT 1").get()?.id ?? null,
       // Hallmark A5: a video with a script and one without (the Record page), and one post for each state (the post page)
       ...pickRecordIds((sql) => db.prepare(sql).all()),
+      prompterId: pickPrompterId((sql) => db.prepare(sql).all()), // an open Studio page: a published video has no teleprompter button
       postIds: pickPostIds((sql) => db.prepare(sql).all()),
     };
   } finally {
@@ -162,6 +163,7 @@ try {
   }
   await send('Page.navigate', { url: `${base}/launch?k=${key}` });
   await sleep(1500);
+  const missed = []; // a route that could not show what it is named for: reported and exit 1, never a quiet picture of the wrong page
   for (const [name, hash, tab, waitFor] of ROUTES.filter(([n]) => !only || only.includes(n))) {
     for (const [w, h] of [[1440, 900], [390, 844]]) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
@@ -169,7 +171,8 @@ try {
       await sleep(1800);
       if (tab) {
         const target = tab.startsWith('click:') ? tab.slice(6) : `[role=tablist] [data-tab="${tab}"], #detail-tabs [data-tab="${tab}"]`;
-        await send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(target)})?.click()` });
+        const { result: clicked } = await send('Runtime.evaluate', { expression: `(() => { const el = document.querySelector(${JSON.stringify(target)}); if (!el) return false; el.click(); return true; })()`, returnByValue: true });
+        if (!clicked.value) missed.push(`${name} @${w}: nothing to click for ${target}`);
         await sleep(1800);
       }
       // A view that fills in after its first paint (a Setup tab): wait until its own content exists, not for a fixed time.
@@ -177,7 +180,8 @@ try {
         const deadline = Date.now() + 8000;
         for (;;) {
           const { result } = await send('Runtime.evaluate', { expression: `Boolean(document.querySelector(${JSON.stringify(waitFor)}))`, returnByValue: true });
-          if (result.value || Date.now() > deadline) break;
+          if (result.value) break;
+          if (Date.now() > deadline) { missed.push(`${name} @${w}: ${waitFor} never appeared`); break; }
           await sleep(250);
         }
         await sleep(400);
@@ -200,8 +204,8 @@ try {
       made.push(path.basename(file));
     }
   }
-  console.log(JSON.stringify({ out, ui: ui ?? '1', made, overflow, heights, phoneOver2500: tallOnPhone, errors: errors.slice(0, 30) }, null, 1));
-  if (overflow.length) process.exitCode = 1; // phoneOver2500 is report-only: it never sets the exit code
+  console.log(JSON.stringify({ out, ui: ui ?? '1', made, overflow, heights, phoneOver2500: tallOnPhone, missed, errors: errors.slice(0, 30) }, null, 1));
+  if (overflow.length || missed.length) process.exitCode = 1; // phoneOver2500 is report-only: it never sets the exit code
 } catch (err) {
   console.log(JSON.stringify({ failed: String(err.message), out, ui: ui ?? '1', made, overflow, heights, phoneOver2500: tallOnPhone, errors: errors.slice(0, 30) }, null, 1));
   process.exitCode = 1;

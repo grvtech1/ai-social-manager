@@ -5,6 +5,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { freshDb, settingsFor } from './helpers.js';
@@ -14,9 +15,9 @@ import { createContentItem, addVersion } from '../src/content/store.js';
 import { nowIso } from '../src/core/util.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { screenRoutes, pickRecordIds, pickPostIds } = await import(pathToFileURL(path.join(root, 'scripts', 'smoke', 'screens-routes.mjs')).href);
+const { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId } = await import(pathToFileURL(path.join(root, 'scripts', 'smoke', 'screens-routes.mjs')).href);
 
-const IDS = { contentId: 'c1', reviewId: 'r1', postId: 'p1', recordId: 'rec1', recordEmptyId: 'rec0', postIds: { review: 'pr', approved: 'pa', published: 'pp', failed: 'pf' } };
+const IDS = { contentId: 'c1', reviewId: 'r1', postId: 'p1', recordId: 'rec1', recordEmptyId: 'rec0', prompterId: 'pq1', postIds: { review: 'pr', approved: 'pa', published: 'pp', failed: 'pf' } };
 const names = (routes) => routes.map((r) => r[0]);
 const byName = (routes) => Object.fromEntries(routes.map((r) => [r[0], r]));
 
@@ -32,7 +33,7 @@ test('the v2 run has the Record routes: a line, the next line, a video with no s
 
 test('the v1 run has the teleprompter and no Record routes (v1 has no such page)', () => {
   const v1 = byName(screenRoutes({ ...IDS, ui: null }));
-  assert.deepEqual(v1.teleprompter, ['teleprompter', '#/studio/c1', 'click:[data-act="prompter"]', '.prompter']);
+  assert.deepEqual(v1.teleprompter, ['teleprompter', '#/studio/pq1', 'click:[data-act="prompter"]', '.prompter']); // the open video, not the newest one (which may be published)
   assert.equal(Object.keys(v1).some((n) => n.startsWith('record')), false);
   assert.equal(names(screenRoutes({ ...IDS, ui: '2' })).includes('teleprompter'), false, 'the v2 shell has its own Record page instead');
 });
@@ -120,4 +121,45 @@ test('--check-args lists the route names the tool knows, so a typo can be seen b
   const known = check('--ui', '2').known;
   for (const n of ['record', 'record-next', 'record-empty', 'record-bad', 'post-review', 'post-approved', 'post-published', 'post-failed', 'post-item-look']) assert.ok(known.includes(n), n);
   assert.ok(check().known.includes('teleprompter'));
+});
+
+test('the teleprompter route needs an open video: with none it is left out (never a picture of the wrong page)', () => {
+  const routes = screenRoutes({ ...IDS, prompterId: null, ui: null });
+  assert.equal(names(routes).includes('teleprompter'), false);
+  assert.ok(names(routes).includes('studio-item'), 'the other Studio routes still use the newest video');
+});
+
+test('pickPrompterId: skips published/approved videos, cancelled ones and ones without a script', () => {
+  const db = freshDb('screens-routes');
+  const open = createContentItem(db, { title: 'Open', series: 'ai-in-30', pillar: 'tutorial' });
+  const published = createContentItem(db, { title: 'Published', series: 'ai-in-30', pillar: 'tutorial' });
+  const noScript = createContentItem(db, { title: 'No script', series: 'ai-in-30', pillar: 'tutorial' });
+  for (const it of [open, published]) addVersion(db, it.id, packageFromIdea(getIdea('token-basics'), settingsFor(db)), { createdBy: 'test' });
+  db.run("UPDATE content_items SET state = 'published', updated_at = ? WHERE id = ?", '2030-01-02T00:00:00.000Z', published.id);
+  db.run('UPDATE content_items SET updated_at = ? WHERE id = ?', '2030-01-01T00:00:00.000Z', open.id);
+  db.run('UPDATE content_items SET updated_at = ? WHERE id = ?', '2030-01-03T00:00:00.000Z', noScript.id);
+  assert.equal(pickPrompterId((sql) => db.all(sql)), open.id, 'newer published and newer no-script videos are skipped');
+  db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", open.id);
+  assert.equal(pickPrompterId((sql) => db.all(sql)), null, 'an approved video is locked too: no teleprompter button');
+});
+
+test('pickPrompterId: odd data never throws and gives null', () => {
+  const db = freshDb('screens-routes');
+  assert.equal(pickPrompterId((sql) => db.all(sql)), null);
+  const item = createContentItem(db, { title: 'Broken', series: 'ai-in-30', pillar: 'tutorial' });
+  db.run('INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, 1, ?, ?, ?, ?)', 'v-b2', item.id, '{not json', 'h', 'test', nowIso());
+  db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', 'v-b2', item.id);
+  assert.equal(pickPrompterId((sql) => db.all(sql)), null);
+});
+
+test('the locked states used to pick the video are the ones the Studio page hides its buttons for', () => {
+  const studio = fs.readFileSync(path.join(root, 'public', 'js', 'views', 'studio.js'), 'utf8');
+  const m = studio.match(/const LOCKED_UI = new Set\(\[([^\]]*)\]\)/);
+  assert.ok(m, 'LOCKED_UI not found in studio.js');
+  const inStudio = [...m[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort();
+  assert.deepEqual(inStudio, ['approved', 'published', 'scheduled', 'uploading']);
+  const routes = fs.readFileSync(path.join(root, 'scripts', 'smoke', 'screens-routes.mjs'), 'utf8');
+  const r = routes.match(/const LOCKED_STATES = \[([^\]]*)\]/);
+  assert.ok(r, 'LOCKED_STATES not found');
+  assert.deepEqual([...r[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort(), inStudio);
 });

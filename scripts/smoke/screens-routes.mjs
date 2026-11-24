@@ -1,6 +1,8 @@
 // The routes of scripts/smoke/screens.mjs and the two small queries that pick which video / post each one shows. No server, no browser, no file
 // access: the tool (and its test) pass in what the throw-away database answers. A route that needs data the copy does not have is left out.
 const POST_STATES = ['review', 'approved', 'published', 'failed'];
+// public/js/views/studio.js LOCKED_UI: a video in one of these states has no teleprompter or record button on its Studio page (a test keeps the two lists equal)
+const LOCKED_STATES = ['approved', 'scheduled', 'uploading', 'published'];
 const TAKE_FIRST = 60; // newest videos looked at when picking one with and one without a script
 
 const hasLines = (packageJson) => {
@@ -19,6 +21,14 @@ export function pickRecordIds(all) {
   return { recordId: rows.find((r) => hasLines(r.package_json))?.id ?? null, recordEmptyId: rows.find((r) => !hasLines(r.package_json))?.id ?? null };
 }
 
+/** The newest video that has a script AND an open Studio page (the teleprompter button exists only then); null when there is none. `all(sql)` returns rows. */
+export function pickPrompterId(all) {
+  const locked = LOCKED_STATES.map((st) => `'${st}'`).join(', ');
+  const rows = all(`SELECT c.id AS id, v.package_json AS package_json FROM content_items c LEFT JOIN content_versions v ON v.id = c.current_version_id
+    WHERE c.state NOT IN ('cancelled', ${locked}) ORDER BY c.updated_at DESC LIMIT ${TAKE_FIRST}`);
+  return rows.find((r) => hasLines(r.package_json))?.id ?? null;
+}
+
 /** { review, approved, published, failed }: the newest image post with slides in each state (a state with none is left out). */
 export function pickPostIds(all) {
   const rows = all(`SELECT id, state FROM image_posts WHERE slides_json != '[]' ORDER BY created_at DESC`);
@@ -29,11 +39,11 @@ export function pickPostIds(all) {
  * [name, route, tab to open first (a [role=tablist] button) or 'click:<selector>' to press first, selector to wait for] for every screen.
  * ui = '2' for the v2 shell, null for v1: the Record page and the post's open Look section exist only in v2, the old teleprompter only in v1.
  */
-export function screenRoutes({ ui = null, contentId = null, reviewId = null, postId = null, recordId = null, recordEmptyId = null, postIds = {} }) {
+export function screenRoutes({ ui = null, contentId = null, reviewId = null, postId = null, recordId = null, recordEmptyId = null, prompterId = null, postIds = {} }) {
   const v2 = ui === '2';
   return [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
-    ...(!v2 && contentId ? [['teleprompter', `#/studio/${contentId}`, 'click:[data-act="prompter"]', '.prompter']] : []),
+    ...(!v2 && prompterId ? [['teleprompter', `#/studio/${prompterId}`, 'click:[data-act="prompter"]', '.prompter']] : []),
     ...(reviewId ? [['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
     // the full-screen editor (28 Oct): every step, opened the way the video page's step chips open it (?step=)
     ...(contentId ? ['cut', 'captions', 'hook', 'sounds', 'cover', 'export', 'effects'].map((s) => [s === 'cut' ? 'editor' : `editor-${s}`, `#/editor/${contentId}?step=${s}`]) : []),
