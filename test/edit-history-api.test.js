@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { fakeRenderAndQc } from './helpers.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
-import { commandEditorDraft, commandsEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
+import { commandEditorDraft, commandsEditorDraft, getEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
+import { openDatabase } from '../src/db/database.js';
 import { diffProjects } from '../src/content/edit-diff/index.js';
 import { migrations } from '../src/db/migrations.js';
 import { nowIso } from '../src/core/util.js';
@@ -17,12 +18,13 @@ function client({ db, item, settings }) {
   const router = createRouter();
   registerEditor(router, { db, getSettings: () => settings });
   return async (method, suffix, body) => {
-    const route = router.match(method, `/api/content/${item.id}/editor${suffix}`);
+    const url = new URL(`http://127.0.0.1/api/content/${item.id}/editor${suffix}`);
+    const route = router.match(method, url.pathname);
     assert.ok(route, `no route for ${method} ${suffix}`);
     let status; let result;
     const res = { writeHead(code) { status = code; }, end(value) { result = JSON.parse(value); } };
     const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
-    await route.handler(req, res, route.params, new URL('http://127.0.0.1'));
+    await route.handler(req, res, route.params, url);
     assert.equal(status, 200);
     return result.data;
   };
@@ -62,7 +64,8 @@ test('GET /editor/history/0 returns the step\'s fields and the P1 diff between i
   const d1 = add(f.db, f.item, d0, [{ type: 'pace.set', speed: 1.03 }, { type: 'music.set', volumeDb: -30 }]);
   const detail = await call('GET', '/history/0');
   assert.equal(detail.index, 0);
-  assert.deepEqual(Object.keys(detail), ['index', ...CHEAP_KEYS, 'summary']);
+  assert.deepEqual(Object.keys(detail), ['index', ...CHEAP_KEYS, 'summary', 'rev']);
+  assert.equal(detail.rev, d1.rev, 'the revision of the draft the step was read from');
   assert.deepEqual(detail.commandKinds, ['pace.set', 'music.set']);
   assert.equal(detail.by, 'ai');
   assert.equal(detail.why, 'because');
@@ -83,7 +86,7 @@ test('the index is the step, not the entry: a plain command, a 3-command batch a
   const details = await Promise.all([0, 1, 2].map((i) => call('GET', `/history/${i}`)));
   assert.deepEqual(details.map((x) => x.commandKinds.length), [1, 3, 1]);
   assert.deepEqual(details.map((x) => x.by), ['owner', 'rules', 'owner']);
-  assert.deepEqual(details.map(({ summary, index, ...rest }) => rest), list);
+  assert.deepEqual(details.map(({ summary, index, rev, ...rest }) => rest), list);
   assert.ok(details[1].summary.total >= 3);
 });
 
@@ -99,6 +102,48 @@ test('GET /editor/history/:i is 404 for anything that is not a step of this draf
   for (const bad of ['1', '2', '99', '-1', 'abc', '1.5', '0x0', '00', '1e0', '99999999999999999999', '%20']) {
     await assert.rejects(call('GET', `/history/${bad}`), (e) => e.status === 404, `index ${bad}`);
   }
+});
+
+test('the step detail names its revision, and ?rev= refuses a list that went stale with a plain 409', async () => {
+  const f = fixture();
+  const call = client(f);
+  let d = add(f.db, f.item, await call('GET', ''), batchOf(2));
+  d = commandEditorDraft(f.db, f.item.id, d.rev, nthCommand(2));
+  const listed = (await call('GET', '')).rev;
+  assert.equal((await call('GET', `/history/1?rev=${listed}`)).type, 'captions.set');
+  const other = commandEditorDraft(f.db, f.item.id, undoEditorDraft(f.db, f.item.id, listed).rev, nthCommand(3)); // another window: undo, then a different command
+  assert.equal((await call('GET', '/history/1')).type, 'sfx.set', 'without ?rev= the route answers as before');
+  await assert.rejects(call('GET', `/history/1?rev=${listed}`), (e) => e.status === 409 && e.message === 'This draft changed in another window' && /Reload/.test(e.hint));
+  const current = await call('GET', `/history/1?rev=${other.rev}`);
+  assert.deepEqual([current.type, current.rev], ['sfx.set', other.rev]);
+  await assert.rejects(call('GET', '/history/9?rev=0'), (e) => e.status === 409, 'a wrong revision is told before a missing step');
+});
+
+test('?rev= must be a whole number: anything else is a plain 422 and reads nothing', async () => {
+  const f = fixture();
+  const call = client(f);
+  add(f.db, f.item, await call('GET', ''), batchOf(2));
+  for (const bad of ['', 'abc', '-1', '1.5', '1e1', '0x1', '12345678901', '%20', '1,2']) {
+    await assert.rejects(call('GET', `/history/0?rev=${bad}`), (e) => e.status === 422 && /revision/.test(e.message), `rev=${JSON.stringify(bad)}`);
+  }
+});
+
+test('reading a step is a plain read: it opens no write transaction and works while another connection holds the write lock', async () => {
+  const f = fixture();
+  const call = client(f);
+  add(f.db, f.item, await call('GET', ''), batchOf(2));
+  const tx = f.db.tx;
+  let opened = 0;
+  f.db.tx = (fn) => { opened += 1; return tx(fn); };
+  try { await call('GET', '/history/0'); } finally { f.db.tx = tx; }
+  assert.equal(opened, 0);
+  const second = openDatabase(f.db.get('PRAGMA database_list').file);
+  try {
+    second.raw.exec('BEGIN IMMEDIATE');
+    const t0 = Date.now();
+    assert.equal((await call('GET', '/history/0')).summary.total, 2);
+    assert.ok(Date.now() - t0 < 2000, 'it did not wait for the lock');
+  } finally { second.raw.exec('ROLLBACK'); second.close(); }
 });
 
 test('the step detail is read-only and works on a stale draft (a newer saved version exists)', async () => {
