@@ -3,7 +3,7 @@
 // travel. Free text (script, words, captions, request) goes through `scrub`. There is no image input of any kind.
 import { invalid } from '../../core/errors.js';
 import { aliasOf, aliasesFor } from './aliases.js';
-import { MAX_CUES, MAX_LINES, MAX_POINTS, MAX_WORDS, REQUEST_MAX, REQUEST_MIN, refusalFor } from './policy.js';
+import { MAX_CUES, MAX_LINES, MAX_POINTS, MAX_WORDS, REQUEST_MAX, REQUEST_MIN, movesAllowed, refusalFor } from './policy.js';
 import { scrub } from './text.js';
 
 const NARRATION_MAX = 400;
@@ -95,7 +95,7 @@ function requestText(request) {
 }
 
 /**
- * What the model is told for one request: { request, points, lines, takes, cues, state, truncated }, frozen, JSON-safe.
+ * What the model is told for one request: { request, points, lines, takes, cues, state, moveAllowed, truncated }, frozen, JSON-safe.
  * Throws a validation error for a request outside 3-400 letters, a project that cannot be read, and any version or route
  * `refusalFor` refuses (nothing is assembled for a baked version or the main AI).
  */
@@ -115,6 +115,7 @@ export function buildInputs(project, ctx, request) {
     takes: takes.map((t) => ({ alias: aliasOf(aliases, 'take', t.id), total: t.total, shown: t.shown, words: t.words.map((w, i) => ({ i, text: scrub(w.text, WORD_MAX), start: round2(w.start), end: round2(w.end) })) })),
     cues: cues.map((c, i) => ({ i, startMs: Math.round(c.start * 1000), endMs: Math.round(c.end * 1000), text: scrub(c.text, NARRATION_MAX) })),
     state: stateOf(pkg),
+    moveAllowed: movesAllowed(ctx),
     truncated: { words: takes.some((t) => t.shown < t.total), cues: Array.isArray(ctx?.cues) && ctx.cues.length > cues.length, lines: Array.isArray(pkg.takePlan?.lines) && pkg.takePlan.lines.length > MAX_LINES },
   });
 }

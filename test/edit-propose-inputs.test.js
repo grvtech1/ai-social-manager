@@ -31,7 +31,7 @@ test('no real id, file, source or setting reaches the inputs', () => {
   const text = JSON.stringify(build({ project }));
   const forbidden = [TAKE_ID, ...project.package.takePlan.lines.map((l) => l.id), ...project.package.sources.map((s) => s.url), 'ast_', project.package.topic.title, project.package.platforms.youtube.description.slice(0, 40), project.package.hooks[0].text];
   for (const bad of forbidden) assert.ok(!text.includes(bad), `leaked: ${bad}`);
-  assert.deepEqual(Object.keys(build()).sort(), ['cues', 'lines', 'points', 'request', 'state', 'takes', 'truncated']);
+  assert.deepEqual(Object.keys(build()).sort(), ['cues', 'lines', 'moveAllowed', 'points', 'request', 'state', 'takes', 'truncated']);
 });
 
 test('a take the project does not use is never read, whatever the caller passed', () => {

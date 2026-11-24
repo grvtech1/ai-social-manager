@@ -7,7 +7,9 @@ import { MAX_ITEMS, MAX_WORDS } from './policy.js';
 
 const MAX_ATTEMPT = 20;
 
-const SYSTEM = [
+// Moving a point is offered only when the caller says the recording's order is free (policy.js movesAllowed): a recording
+// whose picture and voice must stay in order never even hears that a point can move.
+const systemText = (moves) => [
   'You suggest edits to a short talking-head video, on the creator\'s request. You only suggest: nothing you write is applied until he accepts it.',
   `Answer with JSON only: {"items":[{"cmd":{...},"why":"..."}],"reply":"..."}. At most ${MAX_ITEMS} items. "why" is one short plain sentence, no links, markup or file names. "reply" is one short sentence for him.`,
   'Each "cmd" is exactly one of these, and nothing else exists:',
@@ -19,11 +21,11 @@ const SYSTEM = [
   '- {"type":"pace.set","speed":1.03} - from 1 to 1.05;',
   '- {"type":"pauses.set","face":0.9,"broll":1} - from 0.6 to 1.4, at least one of the two;',
   '- {"type":"music.set","volumeDb":-24} - from -60 to 0;',
-  '- {"type":"sfx.set","enabled":true,"volumeDb":-18} - at least one of the two;',
-  '- {"type":"point.move","sceneId":"p3","toIndex":2} - toIndex counts from 0.',
+  `- {"type":"sfx.set","enabled":true,"volumeDb":-18} - at least one of the two${moves ? ';' : '.'}`,
+  ...(moves ? ['- {"type":"point.move","sceneId":"p3","toIndex":2} - toIndex counts from 0.'] : []),
   'Rules:',
   '- Use only the short names shown (p1, l2, t1) and the numbers listed (W, C, sceneIndex). Never invent a name or a number.',
-  '- Never cut, trim or move the hook (the first point) or the closing call to action. Cut at most a quarter of the spoken time in all.',
+  `- Never ${moves ? 'cut, trim or move' : 'cut or trim'} the hook (the first point) or the closing call to action. Cut at most a quarter of the spoken time in all.`,
   '- Never change what he says. Keep every number and every meaning.',
   '- Never publish, approve, schedule, delete, change settings, or touch files, music tracks or accounts.',
   '- If the request cannot be done with the changes above, answer {"items":[],"reply":"..."} and say why in the reply.',
@@ -61,5 +63,5 @@ export function buildPrompt(inputs, { attempt = 1 } = {}) {
     nowText(inputs),
     ...(n > 1 ? [`ATTEMPT ${n}`] : []),
   ].join('\n\n');
-  return { system: SYSTEM, user };
+  return { system: systemText(inputs.moveAllowed === true), user };
 }

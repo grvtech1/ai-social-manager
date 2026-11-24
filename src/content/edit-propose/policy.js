@@ -27,6 +27,12 @@ export const REFUSAL = Object.freeze({
 });
 
 /**
+ * May a suggestion move a point? Only when the caller states it: `ctx.pointOrderFixed === false` (the recording's order is
+ * free). A missing, non-boolean or true value means fixed or unknown, and unknown fails closed.
+ */
+export const movesAllowed = (ctx) => ctx !== null && typeof ctx === 'object' && ctx.pointOrderFixed === false;
+
+/**
  * Why suggestions must not be made for this version and route, or null. `ctx.createdBy` is the version's created_by
  * and `ctx.imported` the render's imported flag (a baked reel keeps it even when a later version is not marked);
  * `ctx.aiMode` is aiEdit.ai (absent = the app's default, 'free'). Unknown origin fails closed.

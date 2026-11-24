@@ -39,7 +39,7 @@ export function makeProject(patch = {}) {
 
 /** What a caller (the P3b job) supplies next to the project. */
 export function makeCtx(patch = {}) {
-  return { createdBy: 'owner', aiMode: 'free', imported: false, durationS: 60, captionSource: 'render', cues: makeCues(), takes: { [TAKE_ID]: { words: makeWords(), limitS: 60 } }, ...patch };
+  return { createdBy: 'owner', aiMode: 'free', imported: false, pointOrderFixed: false, durationS: 60, captionSource: 'render', cues: makeCues(), takes: { [TAKE_ID]: { words: makeWords(), limitS: 60 } }, ...patch };
 }
 
 export function deepFreeze(value) {

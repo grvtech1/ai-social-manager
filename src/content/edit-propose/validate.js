@@ -5,12 +5,19 @@
 // words and cues (hook and call to action untouched, at most a quarter of the spoken time cut, captions spelling only)
 // -> duplicates and contradictions -> a dry run of the editor's own `applyEditorCommand` on a clone. Index null is a
 // reason about the whole answer. A reason with markup, a link or a path is refused, and every reason shown is plain text.
+//
+// MOVING A POINT. The editor refuses point.move (and remove, split, duplicate) on a recording whose picture and voice must
+// stay in order: `assertMovableRecording(db, id, pkg)` in edit-drafts.js, which needs the database. This module is pure and
+// cannot call it, so it fails closed: a point.move is accepted only when ctx.pointOrderFixed === false (policy.js
+// movesAllowed); missing, true, or anything else refuses every point.move, and inputs.js / prompt.js then do not offer it.
+// P3b MUST call assertMovableRecording for every accepted point.move at accept time, as commandEditorDraft does, and set
+// ctx.pointOrderFixed from its answer before it validates. Nothing here replaces that check.
 import { AppError } from '../../core/errors.js';
 import { canonicalJson } from '../../core/util.js';
 import { applyEditorCommand, parseEditorCommand, sameProject } from '../edit-project.js';
 import { aliasesFor, resolveCommand } from './aliases.js';
 import { shownCues, visibleTakes } from './inputs.js';
-import { CHECK_AGAINST_VOICE, MAX_CUT_SHARE, MAX_ITEMS, MAX_LINES, MAX_NEST, MAX_NODES, MAX_POINTS, REASON_MAX, REPLY_MAX, refusalFor } from './policy.js';
+import { CHECK_AGAINST_VOICE, MAX_CUT_SHARE, MAX_ITEMS, MAX_LINES, MAX_NEST, MAX_NODES, MAX_POINTS, REASON_MAX, REPLY_MAX, movesAllowed, refusalFor } from './policy.js';
 import { proposalItemSchema } from './schema.js';
 import { isPlainCaption, isSpellingOnly, plainText } from './text.js';
 
@@ -19,6 +26,8 @@ const TOO_BIG = 'This suggestion is too large or too deeply nested';
 const FORBIDDEN = 'Suggestions can never publish, approve, schedule, change settings or touch files, accounts or other versions';
 const BAD_NAME = 'This suggestion uses a name that is not allowed';
 const ESTIMATED = 'Those words have estimated timing, not measured: a cut there could land in the wrong place';
+const FIXED_ORDER = 'The points of this recording stay in their recorded order: change the order with takes, not with a suggestion';
+const AFTER_MOVE = 'A trim counts points by their number, and an earlier move in this answer changed the order: ask for the trim on its own';
 const POLLUTION = new Set(['__proto__', 'constructor', 'prototype']);
 const FORBIDDEN_NAME = /publish|approv|schedul|setting|upload|delet|secret|token|passw|api_?key|account|login|branch|identity|provider|asset|file|path|url|version|render|job|\bmain\b/i;
 const EPSILON = 0.001;
@@ -83,6 +92,7 @@ function worldOf(project, ctx) {
     guarded: new Map(guarded),
     cutLimitS: MAX_CUT_SHARE * spokenS,
     durationS: finite(ctx.durationS) ? ctx.durationS : null,
+    moveAllowed: movesAllowed(ctx),
     captionSource: typeof ctx.captionSource === 'string' ? ctx.captionSource : null,
   };
 }
@@ -180,6 +190,10 @@ function dryRun(project, prepared) {
   }
 }
 
+// A trim names its point by number. The number was checked against the order the model was shown, and it will land on the
+// order after the earlier changes of this answer: when a move changed it, the two can differ, so the trim is refused.
+const orderChanged = (project, world) => world.scenes.some((s, i) => project.package.scenes[i]?.id !== s.id);
+
 /** One item: { reason } or { project, command, why, flags, cutS, keys, canonical }. */
 function judge(item, state, world) {
   const forbidden = nameProblem(item);
@@ -188,8 +202,10 @@ function judge(item, state, world) {
   if (!parsed.success) return { reason: schemaReason(parsed.error) };
   const why = plainText(parsed.data.why, REASON_MAX);
   if (why === '') return { reason: 'The reason must say something in plain text' };
+  if (parsed.data.cmd.type === 'point.move' && !world.moveAllowed) return { reason: FIXED_ORDER };
   const resolved = resolveCommand(parsed.data.cmd, world.aliases);
   if (resolved.reason) return resolved;
+  if (resolved.command.type === 'trim.atWord' && orderChanged(state.project, world)) return { reason: AFTER_MOVE };
   const prepared = prepare(resolved.command, world);
   if (prepared.reason) return prepared;
   const conflict = conflictReason(prepared.command, state.seen);
