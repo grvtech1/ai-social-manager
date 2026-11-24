@@ -5,6 +5,33 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 24 Nov: Exact 3D range preview, render-bound findings and the native 3D timing receipt (Slice 1A, B2)
+
+Why: a preview of one part of a 3D reel must show exactly that part (picture, sound and clock), and what Review points at must be the
+render he is watching, mapped to the right scene, or say plainly that it is not mapped.
+
+**Added**
+- **Exact range preview**: Studio's 3D reel engine card has From / To (seconds). The `engine.reels` preview job checks them with the engine's
+  own `lib/range.mjs` (vendored, aipop-3d-kit fef0a6a), runs `preview.mjs` into `<scratch>/<reel>/runs/range-<f0>-<f1>/` (never `make/`, never
+  another range's folder) and stores the range, sound mode, file hash and run folder in the job result. The card says the exact part
+  ("Part of the reel: 20.500 s to 23.300 s (frames 615 to 698, 84 frames at 30 fps). 0:00 in this preview is 20.500 s of the reel.") and the sound.
+  `previewClock(range)` is the player model: the first frame is 0:00 = frame f0. The whole-reel preview is unchanged.
+- **Native 3D timing receipt**: a full 3D render files `timings.timingReceipt` (final MP4 sha256, exact engine timeline sha256 in the shared
+  canonical timing form, render id), `timings.engineTimeline` and `timings.sceneMap` (engine segment -> package scene, by id or by position,
+  written at render time; wrong order, partial ids or other counts map nothing). Verified at filing and again at export
+  (`src/content/timing-receipt.js`, a copy of tools/app/timing-receipt.mjs; the shared known-answer vector is pinned in the app's test).
+- **Render-bound findings in Review**: steps name a scene only through an explicit mapping; an unmapped, stale or older file shows "Part n"
+  at its play time and its source file. A finding carries the render id, MP4 hash, timeline hash and the mapped scene at its time; a check made
+  on another render is not offered as a seek point.
+
+**Fixed**
+- A RESULT whose `gpu.renderer` is null (no GPU verdict yet, e.g. a dry run with a new Chrome) was refused as "the wrong shape".
+
+**Unchanged**: caption agreement stays a manual check; legacy renders without a receipt file, show and export as before; no migration.
+Tests: `timing-receipt`, `engine-timeline`, `reels-render-receipt`, `engine-runner-preview`, `jobs-engine-reels-range`, `api-engine-reels-range`,
+`v2-videos-review-binding`, `export-receipt`, `engine-reels-panel-range(-wiring)`, `engine-reels-filing-review`, and the heavy
+`engine-reels-range-browser` (ASM_HEAVY_TESTS=1; the PC's Chrome, puppeteer, rig, Python and Rhubarb can be named with ASM_TEST_* env).
+
 ## 24 Oct: Poori AI video (wave H): one button turns a scripted item into a finished video — voice, storyboard, AI clips, render, review, all automatic
 
 Why: he has no time to record every video. He picks the voice model (his own cloned voice via ElevenLabs or IndicF5 on Kaggle, or a free Kokoro AI voice) and optional AI B-roll clips, presses Start, and the pipeline runs by itself through each step. Every approved step needs his eye; nothing publishes by itself.
