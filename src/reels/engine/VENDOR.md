@@ -1,7 +1,7 @@
 # Vendored reel engine (v1.3b)
 
 Source: C:/Users/Gaurav/Documents/AI-PopUp-work/reels/_kit3d/runner
-Source commit: aipop-3d-kit fef0a6a (main, Slice 1A B1 exact range preview merged)
+Source commit: aipop-3d-kit cb56de6
 Version: v1.3b
 Copied: 2026-11-24
 
@@ -9,11 +9,11 @@ This folder is a byte-exact copy of the outside reel engine runner. **Never edit
 with `node test/engine/sync-from-upstream.mjs`. `test/engine-vendor-drift.test.js` hashes every file against the manifest below, and against the outside folder when it exists.
 
 ## What is here
-- Size added to the repository by this copy (measured when it was made): `vendor/three-r186/` 6.5 MB (6,528,620 bytes), the engine code 0.7 MB (683,749 bytes), `test/engine/` 0.4 MB (442,483 bytes).
-- 104 engine files (`lib/`, `page/`, the tools, `templates/`, `tools/`, README, CHANGELOG-v1.2-p0, CHANGELOG-v1.3b, AUTHORING, BAR). Their sha256 list is the `engine` block.
+- Size added to the repository by this copy (measured when it was made): `vendor/three-r186/` 6.5 MB (6,528,620 bytes), the engine code 0.7 MB (687,611 bytes), `test/engine/` 0.4 MB (444,836 bytes).
+- 105 engine files (`lib/`, `page/`, the tools, `templates/`, `tools/`, README, CHANGELOG-v1.2-p0, CHANGELOG-v1.3b, AUTHORING, BAR). Their sha256 list is the `engine` block.
 - `vendor/three-r186/` (141 files): three.js r186 (MIT, `three/LICENSE`), two Poly Haven HDRIs (CC0, see `SOURCE.txt`) and the helvetiker font (`fonts/LICENSE`). Copied from the sibling folder `_kit3d/vendor-r186`. The `three` block lists it.
   The engine finds it through the setting `vendor` / env `REEL_VENDOR` (the default in `lib/paths.mjs` points at the outside folder), so the app sets it to this folder.
-- `test/engine/` (79 files): the runner's own tests. 64 of them have path rules applied (below); the `tests` block gives the sha256 after the rules and the upstream sha256.
+- `test/engine/` (80 files): the runner's own tests. 65 of them have path rules applied (below); the `tests` block gives the sha256 after the rules and the upstream sha256.
 
 ## Not copied
 - `out/` (machine state: GPU verdict, mouth schedule), the runner's `test/` folder (it goes to `test/engine/`), `RUNBOOK-4h.md`, `run-tests.mjs` (the app has `test/engine/run.mjs`), and the review tools `sheet.mjs`, `regress.mjs`, `parity.mjs`, `still.mjs`.
@@ -86,6 +86,7 @@ c3cab1740d33af105ce3e12ed496a78b20bbfe34b46f8700c8c1ac69280d0811  lib/settings.m
 f6f99e8248f4f4deb52b0f1d9853a22f37d55098ed2fdf22234562ac9d7904fc  lib/sfxcues.mjs
 698b82581f494cd1431fe7e30a8ecbcc07e4c75100d3b87f9b38c841fd8bee51  lib/spec.mjs
 1c00e03234d9e8bb6ccbae8e11f14ec5810a74bfc1308575925559b10cc77493  lib/specpaths.mjs
+8de3dee6f7c971dacc5a3e5a16fab01459bc26683c3b7e3f91f1cabad2abf61c  lib/swaplist.mjs
 52192119f9c8028325b5bb52cf0920dbcfe45106d30f7fe3c84858e073c27a30  lib/templates.mjs
 f45220f5924f904ad00af40ecf8dfce2e526b4809b0c75a7ed54b574c600f63f  lib/windows.mjs
 03c52b5595b15a04f1c91b5964d93b623dce327215b5259a78cf55b366265e0c  lint-spec.mjs
@@ -368,5 +369,6 @@ b9224d2ac8cebd319b0f7b4c8187882ce19040f0e3035ca8995d4ba28959054e  363ff0b19c3c82
 35993d08e35dc76dee53f67b4bbc13a8ac3fdd3596eec7273c20534b7ef62284  bafbae0bac1ad2355dccc15432fbbe49396a0d6373df1fd92ae7168e6be30822  smooth.test.mjs
 b5badc7cd06278dcdcb95661b55851588c27030c2023007ad3e85207173a6db8  1d94013814d733985c2204a434960a987f2079c870c359ee64ab9337321c71fe  spec.test.mjs
 c4368f2274668cf1b48fe70ffa7b15e524b789e33a497b389dc738b5eac8427f  ccbee55a5a594cbfcfdd8e1cf218efbd4f28db584a7fa15d0bebacb1cc7efdb7  specpaths.test.mjs
+2efa0516069e65472680cfbe30b2a8d1ff9d8288b3ed1bf47036d19547ee223e  8a0bc48b93d9bb687f9c28b483b7952fc6dabec19b53aaa75199cf621001793c  swaplist.test.mjs
 f2eb6f677d67d0e2c422f7dea5a122eb9c10a55c8d2b5f4c868fb3d82bbb70a7  161dfb05f86f43bbd9056a7f41cd0701cbe4162b18e2240eae1124d8a65cb80c  templates-v13.test.mjs
 <!-- /manifest:tests -->
