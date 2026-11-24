@@ -35,9 +35,10 @@ function world(t, { spec = SPEC, files = FILES } = {}) {
   const w = { base, scratch, projectDir, runs: [], imports: [], logs: [], behave: {} };
   w.reelId = stableReelId(fs.realpathSync.native(projectDir), 'reel.spec.json');
   w.reelDir = path.join(scratch, w.reelId);
+  w.freeMB = 100_000;
   w.run = async (o) => {
     w.runs.push({ tool: o.tool, options: o.options });
-    if (o.options.dryRun) return { result: { ...GOOD, tool: 'render', windows: { total: 3, cached: 1, rendered: 0 } }, exitCode: 0 };
+    if (o.options.dryRun) return w.behave.dry ? w.behave.dry(o) : { result: { ...GOOD, tool: 'render', windows: { total: 3, cached: 1, rendered: 0 } }, exitCode: 0 };
     if (w.behave[o.tool]) return w.behave[o.tool](o);
     if (o.tool === 'render') {
       fs.mkdirSync(path.dirname(o.options.out), { recursive: true });
@@ -62,7 +63,7 @@ function world(t, { spec = SPEC, files = FILES } = {}) {
   w.job = (payload = {}) => engineReelsJob({
     db: null, settings, payload: { projectDir, specFile: path.join(projectDir, 'reel.spec.json'), mode: 'preview', ...payload }, log: (m, d, l = 'info') => w.logs.push({ m, l }), reelsRoot,
     _run: w.run, _import: w.import, _prepareAudio: async ({ wav }) => ({ file: wav, mastered: null }), _muxPreview: async (p, _w, out) => fs.copyFileSync(p, out),
-    _freeCommitMb: async () => 16_000, _freeMB: () => 100_000, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base }, _tools: { reelEngineScratchDir: scratch }, _env: {},
+    _freeCommitMb: async () => 16_000, _freeMB: () => w.freeMB, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base }, _tools: { reelEngineScratchDir: scratch }, _env: {},
   });
   return w;
 }
@@ -161,4 +162,28 @@ test('full render: a spec whose parts do not cover the reel files without a time
   await w.job({ mode: 'full', importFile: path.join(w.projectDir, 'app-import.json') });
   assert.equal(w.imports[0].engineTimeline, undefined);
   assert.ok(w.logs.some((l) => l.l === 'warn' && /scene times/i.test(l.m)), JSON.stringify(w.logs));
+});
+
+test('range preview, review fix (MEDIUM 3): the disk plan counts only the windows the range touches; a cold long reel neither refuses nor prunes other reels', async (t) => {
+  const w = world(t);
+  // the engine's dry run: the whole cold reel is 30 windows; --from/--to of a 2 s part touches one
+  w.behave.dry = async (o) => ({ result: { ...GOOD, tool: 'render', windows: o.options.from === undefined ? { total: 30, cached: 0, rendered: 0 } : { total: 1, cached: 0, rendered: 0 } }, exitCode: 0 });
+  w.freeMB = 800; // enough for one preview window over the 600 MB floor, not for thirty
+  const other = path.join(w.scratch, 'other-reel-abcdef', 'win');
+  fs.mkdirSync(other, { recursive: true });
+  fs.writeFileSync(path.join(other, 'w00.mp4'), Buffer.alloc(1024));
+  await w.job({ range: { start: 20.5, end: 22.5 } });
+  const dry = w.runs.find((r) => r.options.dryRun);
+  assert.equal(dry.tool, 'render');
+  assert.equal(dry.options.from, 20.5);
+  assert.equal(dry.options.to, 22.5);
+  assert.ok(fs.existsSync(path.join(other, 'w00.mp4')), 'another reel\'s cache was not pruned');
+  assert.ok(!w.logs.some((l) => /Freed disk space/.test(l.m)), JSON.stringify(w.logs));
+});
+
+test('whole-reel preview: the dry run is the whole reel, as before (no from/to)', async (t) => {
+  const w = world(t);
+  await w.job();
+  const dry = w.runs.find((r) => r.options.dryRun);
+  assert.deepEqual(Object.keys(dry.options).sort(), ['dryRun', 'preview']);
 });

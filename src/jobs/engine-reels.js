@@ -196,7 +196,9 @@ const summary = (r) => ({ windows: { ...r.windows }, minutes: Math.round(((r.sec
 
 /** A dry run: how many windows the reel has and how many are already in the cache. */
 async function measure(job, snap, { run, signal }) {
-  const { result } = await run({ tool: 'render', specFile: snap.specFile, reelId: job.reelId, options: { dryRun: true, preview: job.mode === 'preview' }, config: job.config, timeoutMs: ENGINE_TIMEOUTS.dryRun, signal, log: () => {} });
+  // a range preview plans only the windows its part touches (Slice 1A review fix): a 2 s part of a cold long reel must not ask for the whole reel's disk
+  const part = job.range ? { from: job.range.start, to: job.range.end } : {};
+  const { result } = await run({ tool: 'render', specFile: snap.specFile, reelId: job.reelId, options: { dryRun: true, preview: job.mode === 'preview', ...part }, config: job.config, timeoutMs: ENGINE_TIMEOUTS.dryRun, signal, log: () => {} });
   const w = result.windows;
   if (!w) throw bad('The reel engine did not say how many windows the reel has.');
   // Without a mouth schedule file the engine builds one first, and then every window key changes: plan for all windows.

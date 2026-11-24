@@ -40,7 +40,8 @@ export const RUNNER_LIMITS = Object.freeze({
 
 // ---- the argument list ----
 
-const OPTION_KEYS = new Set(['out', 'dryRun', 'preview', 'prune', 'gate', 'lockWaitMin', 'range', 'runDir']);
+const OPTION_KEYS = new Set(['out', 'dryRun', 'preview', 'prune', 'gate', 'lockWaitMin', 'range', 'runDir', 'from', 'to']);
+const seconds = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100_000;
 const RANGE_TEXT = /^\d+(\.\d+)?:\d+(\.\d+)?$/; // the shape lib/range.mjs reads (seconds a:b); the job resolved and checked it already
 const GATES = new Set(['on', 'warn']); // "off" is not allowed: the gate is the quality check
 const MAX_ARG_PATH = 500;
@@ -69,10 +70,13 @@ export function buildEngineArgs({ tool, specFile, reelId, options } = {}) {
   if (options.range !== undefined || options.runDir !== undefined) throw invalid('Only the preview tool takes a range and a run folder');
   if ((out !== undefined) === dryRun) throw invalid('Give an output file or ask for a dry run (not both, not neither)');
   if (out !== undefined && tool !== 'render') throw invalid('Only the render tool takes an output file');
+  // Slice 1A review fix: a dry run may plan only the windows one part touches (render.mjs --from/--to), so a range preview's disk plan is that part's
+  const part = options.from !== undefined || options.to !== undefined;
+  if (part && !(dryRun && seconds(options.from) && seconds(options.to) && options.to > options.from)) throw invalid('Only a dry run takes a part, as from < to in seconds');
   return [
     fullPath(specFile, 'The reel spec', '.spec.json'), '--reel-id', reelId, '--gate', gate,
     ...(lockWaitMin === undefined ? [] : ['--lock-wait', String(lockWaitMin)]),
-    ...(dryRun ? ['--dry-run'] : ['--out', fullPath(out, 'The output file', '.mp4')]),
+    ...(dryRun ? ['--dry-run', ...(part ? ['--from', String(options.from), '--to', String(options.to)] : [])] : ['--out', fullPath(out, 'The output file', '.mp4')]),
     ...(preview ? ['--preview'] : []), ...(prune ? ['--prune'] : []),
   ];
 }
@@ -80,7 +84,7 @@ export function buildEngineArgs({ tool, specFile, reelId, options } = {}) {
 /** The exact range preview (preview.mjs): spec, --reel-id, --gate, [--lock-wait], --range a:b, --run-dir <full path>, [--preview]. No output file, no dry run, no prune. */
 function previewArgs({ specFile, reelId, gate, lockWaitMin, preview, options }) {
   const { range, runDir } = options;
-  if (options.out !== undefined || options.dryRun !== undefined || options.prune !== undefined) throw invalid('The preview tool takes no output file, dry run or prune');
+  if (['out', 'dryRun', 'prune', 'from', 'to'].some((k) => options[k] !== undefined)) throw invalid('The preview tool takes no output file, dry run, prune or from/to');
   if (typeof range !== 'string' || !RANGE_TEXT.test(range)) throw invalid('The preview range must be start:end in seconds');
   const dirOk = typeof runDir === 'string' && runDir.length > 0 && runDir.length <= MAX_ARG_PATH && !/[\u0000-\u001f\u007f]/.test(runDir) && FULL_PATH.test(runDir);
   if (!dirOk) throw invalid('The preview run folder must be a full path');

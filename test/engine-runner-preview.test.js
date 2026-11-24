@@ -63,3 +63,14 @@ test('the preview file in a RESULT is checked like the video: kind "preview", th
   assert.throws(() => verifyVideoOutput(result, file, { lstat }), /did not report a video/);
   assert.throws(() => verifyVideoOutput(result, path.join(runDir, 'other.mp4'), { lstat, kind: 'preview' }), /unexpected place/);
 });
+
+test('review fix (MEDIUM 3): a dry run of the render tool may plan one part (--from/--to, seconds); nothing else takes them', () => {
+  const r = { tool: 'render', specFile: spec, reelId: 'bijli-abc123' };
+  assert.deepEqual(buildEngineArgs({ ...r, options: { dryRun: true, preview: true, from: 20.5, to: 22.5 } }).slice(3), ['--gate', 'on', '--dry-run', '--from', '20.5', '--to', '22.5', '--preview']);
+  refused(() => buildEngineArgs({ ...r, options: { dryRun: true, from: 1 } }));
+  refused(() => buildEngineArgs({ ...r, options: { dryRun: true, from: 3, to: 2 } }));
+  refused(() => buildEngineArgs({ ...r, options: { dryRun: true, from: -1, to: 2 } }));
+  refused(() => buildEngineArgs({ ...r, options: { dryRun: true, from: '1', to: 2 } }));
+  refused(() => buildEngineArgs({ ...r, options: { out: path.resolve('C:\\x\\a.mp4'), from: 1, to: 2 } }));
+  refused(() => buildEngineArgs({ ...base, options: { range: '1:2', runDir, from: 1, to: 2 } }));
+});
