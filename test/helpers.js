@@ -36,6 +36,12 @@ export function settingsFor(db, patch = {}) {
   return getSettings(db);
 }
 
+/**
+ * The pair the server no longer saves (the Main AI with "Suggest edits" on), built by hand: for the tests of what the code does
+ * if it ever meets it (those refusals stand as a second line behind the settings validation).
+ */
+export const billedWithSuggestions = (settings) => ({ ...settings, aiEdit: { ...settings.aiEdit, ai: 'main', proposals: true } });
+
 /** Keep timed jobs out of fixtures that boot a real worker to exercise explicitly queued work. */
 export function pauseFixtureScheduler(dataDir) {
   const db = openDatabase(path.join(dataDir, 'app.db'));

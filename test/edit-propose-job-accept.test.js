@@ -3,7 +3,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { settingsFor } from './helpers.js';
+import { billedWithSuggestions, settingsFor } from './helpers.js';
 import { addVersion } from '../src/content/store.js';
 import { commandEditorDraft, commandsEditorDraft, getEditorDraft, resetEditorDraft, undoEditorDraft } from '../src/content/edit-drafts.js';
 import { sameProject } from '../src/content/edit-project.js';
@@ -182,8 +182,8 @@ test('with the switch off, accept and skip answer "not enabled" before reading a
 
 test('if AI Edit was switched to the billed "main" route meanwhile, accepting is refused with the plain sentence', async () => {
   const { f, jobId } = await ready([GOOD.pace]);
-  settingsFor(f.db, { aiEdit: { ai: 'main' } });
-  await rejectsWith(() => accept(f, jobId, [0]), (e) => e.status === 409 && /only free AI/.test(e.message));
+  const billed = billedWithSuggestions(settingsFor(f.db)); // the settings no longer save this pair; the refusal still stands behind them
+  await rejectsWith(() => acceptProposal({ db: f.db, settings: billed, contentId: f.contentId, proposalId: jobId, pick: [0] }), (e) => e.status === 409 && /only free AI/.test(e.message));
   assert.equal(draftOf(f).history.length, 0);
 });
 

@@ -26,6 +26,9 @@ const seriesSchema = z.object({
   needsDemo: z.boolean(),
 });
 
+// Suggestions are free-AI only (src/content/edit-propose refuses the Main AI), so the switch cannot be on while AI Edit uses it.
+export const SUGGEST_NEEDS_FREE = 'Suggest edits needs AI Edit set to Free';
+
 export const settingsSchema = z.object({
   brand: z.object({
     name: z.string().min(1).max(60),
@@ -415,7 +418,7 @@ export const settingsSchema = z.object({
     fromRecorder: z.boolean(),
     // R5: "Suggest edits" in the editor (src/content/edit-propose). Off = every suggestion route answers "not enabled".
     proposals: z.boolean().default(false),
-  }),
+  }).refine((a) => !(a.proposals && a.ai === 'main'), { message: SUGGEST_NEEDS_FREE, path: ['proposals'] }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({
     defaultMode: z.enum(['none', 'photo', 'camera', 'avatar', 'animated']),
@@ -513,7 +516,8 @@ export function deepMerge(base, patch) {
 export function validateSettings(candidate) {
   const parsed = settingsSchema.safeParse(candidate);
   if (!parsed.success) {
-    throw invalid('Settings are invalid', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+    const details = parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
+    throw invalid(details.some((d) => d.message === SUGGEST_NEEDS_FREE) ? SUGGEST_NEEDS_FREE : 'Settings are invalid', details);
   }
   const s = parsed.data;
   if (s.production.durationMinSeconds >= s.production.durationMaxSeconds) {

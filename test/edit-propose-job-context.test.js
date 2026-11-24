@@ -41,7 +41,7 @@ test('the duration is the latest render of the current version', () => {
 test('who made the version and the AI route are read from the version row and the settings, not passed in', () => {
   const f = jobFixture({ createdBy: 'import' });
   assert.equal(ctxOf(f).createdBy, 'import');
-  withSettings(f, { aiEdit: { ai: 'main' } });
+  withSettings(f, { aiEdit: { proposals: false, ai: 'main' } }); // Main AI cannot be saved with the switch on
   assert.equal(ctxOf(f).aiMode, 'main');
   withSettings(f, { aiEdit: { ai: 'local' } });
   assert.equal(ctxOf(f).aiMode, 'local');
