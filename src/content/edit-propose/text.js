@@ -62,36 +62,4 @@ export function isPlainCaption(text) {
   return typeof text === 'string' && unsafeKind(text) === null && !/[<>{}\\|]|\[removed\]|[\p{Cc}\p{Cf}]/u.test(text);
 }
 
-const normal = (t) => textOf(t).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
-const digitsOf = (t) => (textOf(t).normalize('NFKC').match(/\p{N}+/gu) ?? []).join(',');
-
-function distance(a, b) {
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i += 1) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j += 1) row.push(Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
-    prev = row;
-  }
-  return prev[b.length];
-}
-
-const MAX_COMPARED = 1000; // letters: a caption is at most 400, and the comparison is quadratic
-const MAX_SHARE = 0.3; // of the letters, over the whole caption
-const MAX_WORD_EDITS = 2; // letters, in any one word
-
-/**
- * D4: may this caption text replace that one? Spelling only: the same numbers; at most 30% of the letters changed; and either
- * the same number of words with no word changed by more than two letters (so "love" never becomes "hate"), or one word
- * joined or split ("every one" / "everyone") with the letters otherwise within one (so a word is never dropped or added).
- */
-export function isSpellingOnly(before, after) {
-  const a = normal(before);
-  const b = normal(after);
-  if (!a || !b || a.length > MAX_COMPARED || b.length > MAX_COMPARED || digitsOf(before) !== digitsOf(after)) return false;
-  const wa = a.split(' ');
-  const wb = b.split(' ');
-  if (Math.abs(wa.length - wb.length) > 1) return false;
-  if (distance(a, b) / Math.max(a.length, b.length) > MAX_SHARE) return false;
-  if (wa.length !== wb.length) return distance(a.replaceAll(' ', ''), b.replaceAll(' ', '')) <= 1;
-  return wa.every((w, i) => distance(w, wb[i]) <= MAX_WORD_EDITS);
-}
+export { isSpellingOnly } from './text-spelling.js'; // D4, the spelling-only rule, lives in its own file
