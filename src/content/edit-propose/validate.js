@@ -20,7 +20,7 @@ import { aliasOf, aliasesFor, resolveCommand } from './aliases.js';
 import { shownCues, visibleTakes } from './inputs.js';
 import { CHECK_AGAINST_VOICE, MAX_CUES, MAX_CUT_SHARE, MAX_ITEMS, MAX_LINES, MAX_NEST, MAX_NODES, MAX_POINTS, REASON_MAX, REPLY_MAX, movesAllowed, refusalFor } from './policy.js';
 import { AI_KINDS, proposalItemSchema } from './schema.js';
-import { isPlainCaption, isSpellingOnly, plainText, withoutAddresses } from './text.js';
+import { changesAllCapitals, isPlainCaption, isSpellingOnly, plainText, withoutAddresses } from './text.js';
 
 const SHAPE_REASON = 'The answer was not in the expected shape';
 const TOO_BIG = 'This suggestion is too large or too deeply nested';
@@ -164,6 +164,7 @@ function captionCheck(command, world) {
   if (!cue) return { reason: `Caption ${command.cueIndex} does not exist` };
   if (command.text === cue.text.trim()) return { reason: 'Already so: the caption says this' };
   if (!isPlainCaption(command.text)) return { reason: 'Caption text must stay plain text: no markup, tags, links or hidden characters' };
+  if (changesAllCapitals(cue.text, command.text)) return { reason: 'All-capital captions are not changed by suggestions: edit them yourself' };
   if (!isSpellingOnly(cue.text, command.text)) return { reason: 'AI changed what you said: suggestions may only fix spelling' };
   const timed = { ...command, startMs: Math.round(cue.start * 1000), endMs: Math.round(cue.end * 1000) };
   return { ...plainCheck(timed), context: { cues: world.cues, duration: world.durationS, captionSource: world.captionSource }, flags: [CHECK_AGAINST_VOICE] };

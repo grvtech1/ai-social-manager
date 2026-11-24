@@ -122,7 +122,8 @@ test('the handler, the server and nothing else import the job-side files', () =>
   });
   walk(SRC);
   // content/edit-chat-draft.js (R5 P4): the AI Edit chat asks for suggestions through requestProposal and checks the version with baseFacts.
-  assert.deepEqual(importers.sort(), ['content/edit-chat-draft.js', 'jobs/handlers.js', 'server.js', 'web/api-editor-propose.js']);
+  // web/api-editor.js (R5 final review): the history step route asks assertEnabled, the same switch as the propose routes.
+  assert.deepEqual(importers.sort(), ['content/edit-chat-draft.js', 'jobs/handlers.js', 'server.js', 'web/api-editor-propose.js', 'web/api-editor.js']);
 });
 
 test('the AI Edit chat, the learning ledger and the UI are as before: the new job is not read by the ledger', () => {

@@ -65,7 +65,10 @@ test('judgement calls, on purpose: when unsure the fix is refused (the owner typ
   assert.equal(isSpellingOnly('teh', 'the'), false, 'a three-letter caption: two letters of three are more than 30%');
 });
 
-test('capital letters of an all-capitals caption are style, not names', () => {
+// R5 final review (finding 2a): the old rule said "capitals of an all-capitals caption are style, not names" and let SEPERATE -> SEPARATE
+// through, but it also let OPENAI -> OPENAL through. Nothing tells the two apart without a dictionary, so such a caption changes no word.
+test('a caption in capitals keeps every word: only case and punctuation may change', () => {
   assert.equal(isSpellingOnly('TOKENS ARE EXPENSIVE', 'TOKENS ARE EXPENSIVE.'), true);
-  assert.equal(isSpellingOnly('SEPERATE THE CLIPS', 'SEPARATE THE CLIPS'), true);
+  assert.equal(isSpellingOnly('SEPERATE THE CLIPS', 'SEPARATE THE CLIPS'), false);
+  assert.equal(isSpellingOnly('OPENAI SHIPS TODAY', 'OPENAL SHIPS TODAY'), false);
 });
