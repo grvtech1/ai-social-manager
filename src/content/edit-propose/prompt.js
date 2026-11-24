@@ -2,7 +2,7 @@
 // recording (request, script, words, captions) sits inside an untrusted wrapper, the same style as the AI Edit chat, so
 // it is data and never an instruction, and so the call counts as private for the egress guard. No feedback, setting,
 // secret, address, path or image is ever added here: the text is made from the inputs of inputs.js only.
-import { UNTRUSTED_RULE, untrusted } from '../../ai/llm.js';
+import { UNTRUSTED_RULE, untrusted } from '../../ai/untrusted.js';
 import { MAX_ITEMS, MAX_WORDS } from './policy.js';
 
 const MAX_ATTEMPT = 20;

@@ -18,8 +18,8 @@ const DIR = path.join(import.meta.dirname, '..', 'src', 'content', 'edit-propose
 const FILES = fs.readdirSync(DIR).filter((f) => f.endsWith('.js'));
 const REQUEST = 'cut the slips in point 2 and fix caption spelling';
 
-test('the propose core imports only the editor schemas, errors, util, the prompt wrapper and itself', () => {
-  const allowed = new Set(['zod', '../edit-project.js', '../../core/errors.js', '../../core/util.js', '../../ai/llm.js']);
+test('the propose core imports only the editor schemas, errors, util, the zero-import prompt wrapper and itself', () => {
+  const allowed = new Set(['zod', '../edit-project.js', '../../core/errors.js', '../../core/util.js', '../../ai/untrusted.js']);
   assert.ok(FILES.length >= 7, FILES.join());
   for (const file of FILES) {
     const source = fs.readFileSync(path.join(DIR, file), 'utf8');
@@ -27,6 +27,19 @@ test('the propose core imports only the editor schemas, errors, util, the prompt
       assert.ok(allowed.has(spec) || /^\.\/[a-z-]+\.js$/.test(spec), `${file} imports ${spec}`);
     }
   }
+});
+
+const importsOf = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)].map((m) => m[1]);
+const UNTRUSTED_FILE = path.join(DIR, '..', '..', 'ai', 'untrusted.js');
+
+test('prompt.js imports only its policy limits and the zero-import untrusted wrapper, not the 25-module llm.js', async () => {
+  assert.deepEqual(importsOf(path.join(DIR, 'prompt.js')).sort(), ['../../ai/untrusted.js', './policy.js']);
+  assert.deepEqual(importsOf(UNTRUSTED_FILE), [], 'untrusted.js imports nothing');
+  assert.ok(!FILES.some((f) => importsOf(path.join(DIR, f)).includes('../../ai/llm.js')), 'no propose file reaches llm.js');
+  const wrapper = await import('../src/ai/untrusted.js');
+  const llm = await import('../src/ai/llm.js');
+  assert.equal(llm.untrusted, wrapper.untrusted, 'llm.js re-exports the same function');
+  assert.equal(llm.UNTRUSTED_RULE, wrapper.UNTRUSTED_RULE, 'llm.js re-exports the same rule text');
 });
 
 test('the propose core has no clock, randomness, disk, network, process, console or dynamic code', () => {
