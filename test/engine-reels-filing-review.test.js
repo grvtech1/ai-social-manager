@@ -106,13 +106,14 @@ test('two mapped picture scenes with distinct sound cues: job -> filing -> Revie
   assert.deepEqual(timings.sceneMap.rows.map((s) => [s.segmentId, s.sceneId, s.start, s.end]), [['one', 'hook', 0, 1.5], ['two', 's1', 1.5, 2.5], ['three', 'cta', 2.5, 3]]);
   assert.deepEqual(timings.scenes, [], 'review fix HIGH 1: a position table is not the render\'s scene times');
 
-  // Review: steps named by their mapped scene at the exact starts; the finding bound to this render and to the scene at 2.20 s
+  // Review: steps at the exact starts; matched BY POSITION (the fixture's ids one/two/three are not package ids), so each is
+  // "Part n (likely <role>)" and the finding at 2.20 s keeps its seek and the likely label but claims no scene (re-review fix)
   const { m } = await review(w, filed.contentId, filed.renderId);
-  assert.deepEqual(m.player.chapters.map((c) => [c.at, c.label, c.sceneId]), [[0, 'Hook', 'hook'], [1.5, 'Explanation', 's1'], [2.5, 'Call to action', 'cta']]);
-  assert.equal(m.player.source, null);
+  assert.deepEqual(m.player.chapters.map((c) => [c.at, c.label, c.sceneId]), [[0, 'Part 1 (likely Hook)', null], [1.5, 'Part 2 (likely Explanation)', null], [2.5, 'Part 3 (likely Call to action)', null]]);
+  assert.equal(m.player.source, 'render.mp4');
   const [f] = m.player.warnings;
-  assert.deepEqual({ at: f.at, renderId: f.renderId, videoSha256: f.videoSha256, timelineSha256: f.timelineSha256, sceneId: f.sceneId },
-    { at: 2.2, renderId: filed.renderId, videoSha256: render.video_sha256, timelineSha256: timings.timingReceipt.timelineSha256, sceneId: 's1' });
+  assert.deepEqual({ at: f.at, renderId: f.renderId, videoSha256: f.videoSha256, timelineSha256: f.timelineSha256, sceneId: f.sceneId, sceneLabel: f.sceneLabel },
+    { at: 2.2, renderId: filed.renderId, videoSha256: render.video_sha256, timelineSha256: timings.timingReceipt.timelineSha256, sceneId: null, sceneLabel: 'Part 2 (likely Explanation)' });
   // caption agreement stays manual: QC reads the same timings
   const { captionMatchCheck } = await import('../src/qc/checks.js');
   assert.equal(captionMatchCheck(timings).status, 'manual');

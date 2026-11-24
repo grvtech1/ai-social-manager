@@ -18,16 +18,16 @@ const TL = 'e'.repeat(64);
 const pkgScenes = [{ id: 'hook', role: 'hook', narration: 'a' }, { id: 's1', role: 'explanation', narration: 'b' }, { id: 'cta', role: 'cta', narration: 'c' }];
 const warn = (detail) => ({ id: 'audio.silence', label: 'No dead air', group: 'Audio', status: 'warn', detail });
 
-/** a native 3D render filed by B2: three segments mapped by position, a receipt */
+/** a native 3D render filed by B2: three segments mapped BY ID (the only case that fills timings.scenes), a receipt */
 function nativeDetail(over = {}, timingsOver = {}) {
-  const scenes = [{ sceneId: 'hook', segmentId: 'one', start: 0, end: 1 }, { sceneId: 's1', segmentId: 'two', start: 1, end: 2 }, { sceneId: 'cta', segmentId: 'three', start: 2, end: 3 }];
+  const scenes = [{ sceneId: 'hook', segmentId: 'hook', start: 0, end: 1 }, { sceneId: 's1', segmentId: 's1', start: 1, end: 2 }, { sceneId: 'cta', segmentId: 'cta', start: 2, end: 3 }];
   return {
     item: { id: 'c1', title: 'T', state: 'review_required', current_version_id: 'v1', target_platforms_json: '["youtube"]' },
     version: { id: 'v1', version_no: 1, package: { scenes: pkgScenes } },
     render: { id: 'r1', version_id: 'v1', duration_s: 3, video_sha256: SHA, timings: {
       imported: { from: 'render.mp4' }, scenes,
-      sceneMap: { v: 1, by: 'position', reason: null, rows: scenes.map(({ sceneId, segmentId, start, end }) => ({ segmentId, sceneId, start, end })) },
-      timingReceipt: { receiptVersion: 1, videoSha256: SHA, timelineSha256: TL, renderId: 'r1', fps: 30, range: null, sceneIds: ['one', 'two', 'three'] },
+      sceneMap: { v: 1, by: 'id', reason: null, rows: scenes.map(({ sceneId, segmentId, start, end }) => ({ segmentId, sceneId, start, end })) },
+      timingReceipt: { receiptVersion: 1, videoSha256: SHA, timelineSha256: TL, renderId: 'r1', fps: 30, range: null, sceneIds: ['hook', 's1', 'cta'] },
       ...timingsOver } },
     qc: { id: 'q1', render_id: 'r1', result: 'warn', checks: [warn('1 silence(s) at 1.50 s')] },
     urls: { video: '/media/v.mp4' }, next: { action: 'approve' }, qcOverridable: [], costs: 0,
@@ -119,4 +119,24 @@ test('legacy rows without scene ids: equal counts keep the old step names; other
   const rows = (n) => Array.from({ length: n }, (_, i) => ({ start: i, end: i + 1 }));
   assert.deepEqual(model(nativeDetail({}, { scenes: rows(3), sceneMap: undefined, timingReceipt: undefined })).player.chapters.map((c) => c.label), ['Hook', 'Explanation', 'Call to action']);
   assert.deepEqual(model(nativeDetail({}, { scenes: rows(2), sceneMap: undefined, timingReceipt: undefined })).player.chapters.map((c) => c.label), ['Part 1', 'Part 2']);
+});
+
+test('re-review fix: parts matched BY POSITION are "Part n (likely <role>)", never a certain scene; a finding keeps its seek and says "likely" too', () => {
+  const rows = [{ segmentId: 'one', sceneId: 'hook', start: 0, end: 1 }, { segmentId: 'two', sceneId: 's1', start: 1, end: 2 }, { segmentId: 'three', sceneId: 'cta', start: 2, end: 3 }];
+  const p = model(nativeDetail({}, { scenes: [], sceneMap: { v: 1, by: 'position', reason: null, rows } })).player;
+  assert.deepEqual(p.chapters.map((c) => [c.at, c.label, c.sceneId]), [[0, 'Part 1 (likely Hook)', null], [1, 'Part 2 (likely Explanation)', null], [2, 'Part 3 (likely Call to action)', null]]);
+  const [f] = p.warnings;
+  assert.equal(f.at, 1.5, 'the seek point is the video time, as before');
+  assert.equal(f.sceneId, null, 'the scene is not claimed as certain');
+  assert.equal(f.sceneLabel, 'Part 2 (likely Explanation)');
+  // a stale position table (another version) has no "likely" either: plain parts
+  const other = model(nativeDetail({ render: { ...nativeDetail({}, { scenes: [], sceneMap: { v: 1, by: 'position', reason: null, rows } }).render, version_id: 'v0' } })).player;
+  assert.deepEqual(other.chapters.map((c) => c.label), ['Part 1', 'Part 2', 'Part 3']);
+});
+
+test('re-review fix: parts mapped BY ID keep the plain scene name and the finding names the scene', () => {
+  const p = model(nativeDetail()).player;
+  assert.deepEqual(p.chapters.map((c) => c.label), ['Hook', 'Explanation', 'Call to action']);
+  assert.equal(p.warnings[0].sceneId, 's1');
+  assert.equal(p.warnings[0].sceneLabel, 'Explanation');
 });

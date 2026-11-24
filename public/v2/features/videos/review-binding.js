@@ -21,9 +21,12 @@ function partsOf(d) {
   const rows = (t.scenes ?? []).length ? t.scenes : beatFlood ? [] : (t.sceneMap?.rows ?? []);
   const sameVersion = !d?.render?.version_id || !d?.version?.id || d.render.version_id === d.version.id;
   const byId = new Map(scenes.map((s) => [s.id, s]));
+  // a table that matched by POSITION (ids unrelated, counts equal) only suggests the scene: "likely", never a certain scene
+  const byPosition = t.sceneMap?.by === 'position';
   return rows.map((r, i) => {
     const start = Number.isFinite(r?.start) ? r.start : 0;
     if (!sameVersion) return { start, scene: null };
+    if (byPosition) return { start, scene: null, likely: byId.get(r?.sceneId) ?? null };
     if (r && Object.hasOwn(r, 'sceneId')) return { start, scene: byId.get(r.sceneId) ?? null };
     return { start, scene: rows.length === scenes.length ? scenes[i] ?? null : null };
   });
@@ -32,11 +35,16 @@ function partsOf(d) {
 /** One step per part at its start time, named by its mapped scene's role ("Explanation 1" when a role repeats), else "Part n". */
 export function chaptersFrom(d) {
   const parts = partsOf(d);
-  const words = parts.map((p, i) => (p.scene ? roleWord(p.scene.role) || fmt(T.detail.scene, { n: i + 1 }) : fmt(T.detail.part, { n: i + 1 })));
+  const words = parts.map((p, i) => {
+    if (p.scene) return roleWord(p.scene.role) || fmt(T.detail.scene, { n: i + 1 });
+    if (p.likely) return fmt(T.detail.likely, { n: i + 1, role: roleWord(p.likely.role) || fmt(T.detail.scene, { n: i + 1 }) });
+    return fmt(T.detail.part, { n: i + 1 });
+  });
   const seen = new Map();
   return parts.map((p, i) => {
     seen.set(words[i], (seen.get(words[i]) ?? 0) + 1);
-    return Object.freeze({ at: p.start, label: p.scene && words.filter((w) => w === words[i]).length > 1 ? `${words[i]} ${seen.get(words[i])}` : words[i], sceneId: p.scene?.id ?? null });
+    const label = p.scene && words.filter((w) => w === words[i]).length > 1 ? `${words[i]} ${seen.get(words[i])}` : words[i];
+    return Object.freeze({ at: p.start, label, sceneId: p.scene?.id ?? null, ...(p.likely ? { likely: true } : {}) });
   });
 }
 
@@ -47,7 +55,7 @@ export function boundFindings(d, chapters, warns, state) {
   const sceneAt = (t) => [...chapters].reverse().find((c) => c.at <= t) ?? null;
   return warns.flatMap((c) => c.chips.map((chip) => {
     const step = sceneAt(chip.t);
-    return Object.freeze({ id: `${c.id}@${chip.t}`, at: chip.t, label: c.label, state, ...identity, sceneId: step?.sceneId ?? null, sceneLabel: step?.sceneId ? step.label : null });
+    return Object.freeze({ id: `${c.id}@${chip.t}`, at: chip.t, label: c.label, state, ...identity, sceneId: step?.sceneId ?? null, sceneLabel: step?.sceneId || step?.likely ? step.label : null });
   }));
 }
 
