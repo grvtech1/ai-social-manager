@@ -1,0 +1,393 @@
+{
+ "schemaVersion": 1,
+ "topic": {
+  "title": "Watering seeds",
+  "pillar": "tutorial",
+  "series": "AI in Under a Minute",
+  "audience": "students and professionals new to AI chat tools",
+  "problem": "People hit 'message too long' limits and don't understand why",
+  "question": "How much water does a seed need?",
+  "takeaway": "Water only when the soil is dry."
+ },
+ "language": "en",
+ "hooks": [
+  {
+   "text": "Why does your AI chat say your message is too long, when it doesn't look that long?",
+   "angle": "question",
+   "rationale": "Starts from a frustration beginners actually hit."
+  },
+  {
+   "text": "AI doesn't read words. It reads tokens.",
+   "angle": "contrast",
+   "rationale": "Short, surprising reframe; strong opening frame."
+  },
+  {
+   "text": "One idea that makes AI message limits finally make sense.",
+   "angle": "outcome",
+   "rationale": "Promises a clear payoff without hype."
+  }
+ ],
+ "recommendedHook": 1,
+ "hookRationale": "Short, surprising reframe; strong opening frame.",
+ "scenes": [
+  {
+   "id": "hook",
+   "role": "hook",
+   "narration": "Seeds need water to grow. Most people give them too much.",
+   "visual": {
+    "type": "title",
+    "kicker": "Garden basics",
+    "headline": "hook"
+   },
+   "claimIds": []
+  },
+  {
+   "id": "s2",
+   "role": "context",
+   "narration": "A seed holds a tiny plant inside. Water wakes it up.",
+   "visual": {
+    "type": "title",
+    "kicker": "Garden basics",
+    "headline": "s2"
+   },
+   "claimIds": []
+  },
+  {
+   "id": "s3",
+   "role": "explanation",
+   "narration": "Roots go down first. Leaves come up later.",
+   "visual": {
+    "type": "title",
+    "kicker": "Garden basics",
+    "headline": "s3"
+   },
+   "claimIds": []
+  },
+  {
+   "id": "s4",
+   "role": "demo",
+   "narration": "Press soil down gently. Do not pack it hard.",
+   "visual": {
+    "type": "title",
+    "kicker": "Garden basics",
+    "headline": "s4"
+   },
+   "claimIds": [],
+   "broll": {
+    "kind": "stock",
+    "assetId": "ast_stock"
+   }
+  },
+  {
+   "id": "s5",
+   "role": "takeaway",
+   "narration": "Check the soil with a finger. Water only when dry.",
+   "visual": {
+    "type": "title",
+    "kicker": "Garden basics",
+    "headline": "s5"
+   },
+   "claimIds": []
+  },
+  {
+   "id": "cta",
+   "role": "cta",
+   "narration": "Follow for one small garden tip every day. See you tomorrow.",
+   "visual": {
+    "type": "title",
+    "kicker": "Garden basics",
+    "headline": "cta"
+   },
+   "claimIds": []
+  }
+ ],
+ "demo": {
+  "required": false,
+  "instructions": []
+ },
+ "cta": {
+  "text": "Follow for one useful AI idea every day.",
+  "action": "follow"
+ },
+ "cover": {
+  "text": "AI doesn't read words"
+ },
+ "sources": [],
+ "claims": [],
+ "disclosures": {
+  "syntheticVoice": true,
+  "aiGeneratedVisuals": false,
+  "illustrativeVisuals": true,
+  "sponsorship": null,
+  "notes": []
+ },
+ "platforms": {
+  "youtube": {
+   "title": "What is a token? | AI in Under a Minute",
+   "description": "Why do AI tools count tokens instead of words?\n\nTakeaway: AI reads text as tokens, so long pastes use up limits fast — trim or split them.\n\nSources:\n• Anthropic, \"Glossary — Claude Platform Docs\": https://platform.claude.com/docs/en/about-claude/glossary\n• Anthropic, \"Context windows — Claude Platform Docs\": https://platform.claude.com/docs/en/build-with-claude/context-windows\n\nNarration uses a synthetic (text-to-speech) voice.\nDiagrams are illustrations, not real product screens, unless labelled \"Real screen recording\".\n\nAI, Made Practical: One useful AI idea in under a minute — verified, demonstrated, no hype.",
+   "tags": [
+    "AI tokens",
+    "how AI works",
+    "ChatGPT limits",
+    "learn AI",
+    "AI",
+    "AI in Under a Minute"
+   ],
+   "containsSyntheticMedia": false
+  },
+  "instagram": {
+   "caption": "AI doesn't read words. It reads tokens.\n\nAI reads text as tokens, so long pastes use up limits fast — trim or split them.\n\nFollow for one useful AI idea every day.\n\nSources: Anthropic (platform.claude.com)\n\nNarration uses a synthetic (text-to-speech) voice.\nDiagrams are illustrations, not real product screens, unless labelled \"Real screen recording\".\n\n#AI #LearnAI #AItips",
+   "hashtags": [
+    "#AI",
+    "#LearnAI",
+    "#AItips"
+   ],
+   "isAiGenerated": true
+  }
+ },
+ "timeSensitive": false,
+ "experiment": null,
+ "generation": {
+  "method": "template",
+  "provider": "template",
+  "model": null,
+  "at": "2026-11-24T15:57:23.147Z"
+ },
+ "presenter": {
+  "mode": "camera",
+  "assetId": "ast_joined",
+  "focusY": 0.4,
+  "look": "polish"
+ },
+ "takePlan": {
+  "madeAt": "2026-11-24T10:00:00.000Z",
+  "by": "lines: the best telling of each line, cut on his voice",
+  "engine": "lines",
+  "points": [
+   {
+    "sceneId": "hook",
+    "takeId": "tk_a",
+    "start": 0,
+    "end": 8,
+    "score": 1,
+    "why": "2 of 2 lines found",
+    "added": [],
+    "drop": [],
+    "alternatives": []
+   },
+   {
+    "sceneId": "s2",
+    "takeId": "tk_a",
+    "start": 8,
+    "end": 16,
+    "score": 1,
+    "why": "2 of 2 lines found",
+    "added": [],
+    "drop": [],
+    "alternatives": []
+   },
+   {
+    "sceneId": "s3",
+    "takeId": "tk_a",
+    "start": 16,
+    "end": 24,
+    "score": 1,
+    "why": "2 of 2 lines found",
+    "added": [],
+    "drop": [],
+    "alternatives": []
+   },
+   {
+    "sceneId": "s4",
+    "takeId": "tk_b",
+    "start": 0,
+    "end": 8,
+    "score": 1,
+    "why": "2 of 2 lines found",
+    "added": [],
+    "drop": [],
+    "alternatives": []
+   },
+   {
+    "sceneId": "s5",
+    "takeId": "tk_b",
+    "start": 8,
+    "end": 16,
+    "score": 1,
+    "why": "2 of 2 lines found",
+    "added": [],
+    "drop": [],
+    "alternatives": []
+   },
+   {
+    "sceneId": "cta",
+    "takeId": "tk_b",
+    "start": 16,
+    "end": 24,
+    "score": 1,
+    "why": "2 of 2 lines found",
+    "added": [],
+    "drop": [],
+    "alternatives": []
+   }
+  ],
+  "lines": [
+   {
+    "id": "hook:1",
+    "sceneId": "hook",
+    "text": "Seeds need water to grow.",
+    "status": "kept",
+    "takeId": "tk_a",
+    "start": 0,
+    "end": 4,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "hook:2",
+    "sceneId": "hook",
+    "text": "Most people give them too much.",
+    "status": "kept",
+    "takeId": "tk_a",
+    "start": 4,
+    "end": 8,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "s2:1",
+    "sceneId": "s2",
+    "text": "A seed holds a tiny plant inside.",
+    "status": "kept",
+    "takeId": "tk_a",
+    "start": 8,
+    "end": 12,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "s2:2",
+    "sceneId": "s2",
+    "text": "Water wakes it up.",
+    "status": "kept",
+    "takeId": "tk_a",
+    "start": 12,
+    "end": 16,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "s3:1",
+    "sceneId": "s3",
+    "text": "Roots go down first.",
+    "status": "kept",
+    "takeId": "tk_a",
+    "start": 16,
+    "end": 20,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "s3:2",
+    "sceneId": "s3",
+    "text": "Leaves come up later.",
+    "status": "kept",
+    "takeId": "tk_a",
+    "start": 20,
+    "end": 24,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "s4:1",
+    "sceneId": "s4",
+    "text": "Press soil down gently.",
+    "status": "kept",
+    "takeId": "tk_b",
+    "start": 0,
+    "end": 4,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "s4:2",
+    "sceneId": "s4",
+    "text": "Do not pack it hard.",
+    "status": "kept",
+    "takeId": "tk_b",
+    "start": 4,
+    "end": 8,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "s5:1",
+    "sceneId": "s5",
+    "text": "Check the soil with a finger.",
+    "status": "kept",
+    "takeId": "tk_b",
+    "start": 8,
+    "end": 12,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "s5:2",
+    "sceneId": "s5",
+    "text": "Water only when dry.",
+    "status": "kept",
+    "takeId": "tk_b",
+    "start": 12,
+    "end": 16,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "cta:1",
+    "sceneId": "cta",
+    "text": "Follow for one small garden tip every day.",
+    "status": "kept",
+    "takeId": "tk_b",
+    "start": 16,
+    "end": 20,
+    "coverage": 1,
+    "why": "best telling"
+   },
+   {
+    "id": "cta:2",
+    "sceneId": "cta",
+    "text": "See you tomorrow.",
+    "status": "kept",
+    "takeId": "tk_b",
+    "start": 20,
+    "end": 24,
+    "coverage": 1,
+    "why": "best telling"
+   }
+  ],
+  "pieces": [],
+  "leftOut": [],
+  "lineChoices": []
+ },
+ "editSettings": {
+  "captions": {
+   "style": "chunk",
+   "fontSize": 56,
+   "maxWordsPerChunk": 4,
+   "maxLines": 2,
+   "highlightStyle": "colour"
+  },
+  "music": {
+   "enabled": true,
+   "assetId": "ast_music",
+   "volumeDb": -20,
+   "fadeIn": 1,
+   "fadeOut": 2
+  },
+  "sfx": {
+   "enabled": true,
+   "volumeDb": -14
+  }
+ },
+ "cardStyle": "auto"
+}
