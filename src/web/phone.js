@@ -170,6 +170,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/takes\/transcribe$/, 'write'],
   // A chat change may capture a page for the point it changes.
   [/^\/api\/content\/[^/]+\/chat$/, 'write'],
+  // R5: asking for edit suggestions sends the script and his request to the free AI, and using one changes the draft: the laptop's job.
+  [/^\/api\/content\/[^/]+\/editor\/(propose|proposal\/(accept|skip))$/, 'write'],
   // Asking for AI clips sends the shots to Kaggle (stopping a run is fine from the phone).
   [/^\/api\/content\/[^/]+\/ai-clips$/, 'write'],
   // Starting "Poori AI video" opens browser pages on the laptop and may send to Kaggle.
@@ -237,7 +239,7 @@ export function createRefusalAudit(db, { now = Date.now, windowMs = 60_000, maxK
 // voice.* are here because retrying them from the phone would attempt to upload the creator's
 // reference clip (which lives on the laptop's disk only) or run the IndicF5 kernel against it.
 // reels.render: accesses local project folder + voice files; runs HyperFrames locally.
-export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'aiclips.dispatch', 'screen.analyze', 'voice.transliterate', 'voice.dispatch', 'voice.poll', 'fullai.next', 'reels.render', 'engine.reels' /* R3-PORT */]);
+export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'content.edit_propose', 'aiclips.dispatch', 'screen.analyze', 'voice.transliterate', 'voice.dispatch', 'voice.poll', 'fullai.next', 'reels.render', 'engine.reels' /* R3-PORT */]);
 export function phoneBlocked(method, pathname) {
   const write = !['GET', 'HEAD'].includes(method);
   return PHONE_BLOCKED.some(([re, kind]) => re.test(pathname) && (kind === 'any' || (kind === 'write' && write) || (kind === 'delete' && method === 'DELETE')));

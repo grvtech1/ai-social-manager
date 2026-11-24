@@ -1,0 +1,92 @@
+// R5 P3b: what the new files import directly, and what their code must never name. A static test cannot follow imports to
+// the bottom (the editor module reaches the version store anyway), so it checks (a) the direct imports against an
+// allow-list per file and (b) that the propose path has no way to write a version, queue a render, apply or publish.
+// The runtime side of the same promise (0 versions, 0 jobs, no audit row of kind apply) is in the run and accept tests.
+// Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/edit-propose-job-static.test.js
+import './helpers.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const SRC = path.join(import.meta.dirname, '..', 'src');
+const DIR = path.join(SRC, 'content', 'edit-propose');
+const file = (...parts) => path.join(SRC, ...parts);
+const read = (f) => fs.readFileSync(f, 'utf8');
+const importsOf = (f) => [...read(f).matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)].map((m) => m[1]).sort();
+/** The code without // lines and block comments. */
+const codeOf = (f) => read(f).replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+
+const JOB_SIDE = { 'propose.js': file('content', 'edit-propose', 'propose.js'), 'context.js': file('content', 'edit-propose', 'context.js'), 'job.js': file('content', 'edit-propose', 'job.js'), 'accept.js': file('content', 'edit-propose', 'accept.js') };
+const ROUTE = file('web', 'api-editor-propose.js');
+
+const ALLOWED = {
+  'propose.js': ['../../ai/edit-ai.js', '../../ai/llm.js', '../../core/errors.js', '../edit-drafts.js', './context.js', './inputs.js', './job.js', './policy.js', './prompt.js', './validate.js', 'zod'],
+  'context.js': ['../../core/errors.js', '../../core/util.js', '../../media/transcript.js', '../edit-drafts.js', '../editor-preview.js', '../store.js'],
+  'job.js': ['../../core/errors.js', '../../jobs/queue.js', './context.js', './policy.js', 'zod'],
+  'accept.js': ['../../core/errors.js', '../../core/util.js', '../../jobs/queue.js', '../edit-drafts.js', './context.js', './job.js', './policy.js', './validate.js', 'zod'],
+};
+
+test('(a) the direct imports of the job-side files are exactly their allow-lists', () => {
+  for (const [name, f] of Object.entries(JOB_SIDE)) assert.deepEqual(importsOf(f), ALLOWED[name], name);
+  assert.deepEqual(importsOf(ROUTE), ['../content/edit-propose/accept.js', '../content/edit-propose/job.js', './http.js']);
+});
+
+test('(a) no file of the pure core imports the database, the queue or the editor store (the P3a promise stands next to the job files)', () => {
+  const pure = fs.readdirSync(DIR).filter((n) => n.endsWith('.js') && !(n in JOB_SIDE));
+  assert.ok(pure.length >= 9);
+  for (const name of pure) {
+    for (const spec of importsOf(path.join(DIR, name))) assert.ok(!/queue|store|edit-drafts|llm|presenter|publish|db\//.test(spec), `${name} imports ${spec}`);
+  }
+});
+
+test('(b) the propose path (job body, context, job file) cannot apply, version, approve, publish, queue a render or write a row', () => {
+  const banned = /addVersion|commandEditorDraft|commandsEditorDraft|applyEditorDraft|restoreEditorVersion|undoEditorDraft|redoEditorDraft|resetEditorDraft|prepareEditorCommand|publish|approv|schedul|content_versions|db\.run|db\.exec|db\.audit|\.run\(|INSERT|UPDATE|DELETE/;
+  for (const name of ['propose.js', 'context.js', 'job.js']) {
+    const code = codeOf(JOB_SIDE[name]);
+    assert.ok(!banned.test(code), `${name}: ${code.match(banned)?.[0]}`);
+  }
+});
+
+test('(b) enqueue is called in one place only (job.js), and only for the propose job type', () => {
+  const all = [...Object.values(JOB_SIDE), ROUTE];
+  for (const f of all) {
+    const calls = [...codeOf(f).matchAll(/\benqueue\(([^)]*)/g)].map((m) => m[1]);
+    if (path.basename(f) === 'job.js') {
+      assert.equal(calls.length, 1);
+      assert.match(calls[0], /^db, \{ type: JOB_TYPE,/);
+    } else assert.equal(calls.length, 0, path.basename(f));
+  }
+  assert.ok(!/content\.(render|preview)|takes\.join|voice\.candidates\.join/.test(codeOf(JOB_SIDE['job.js'])), 'no render, preview or join job is named in job.js');
+});
+
+test('(b) accept.js has ONE way to change the draft, the editor\'s atomic batch, as the AI; it cannot version, apply, publish, queue or undo', () => {
+  const code = codeOf(JOB_SIDE['accept.js']);
+  assert.equal([...code.matchAll(/\bcommandsEditorDraft\(/g)].length, 1);
+  assert.match(code, /by: 'ai'/);
+  assert.ok(!/addVersion|applyEditorDraft|restoreEditorVersion|commandEditorDraft|undoEditorDraft|redoEditorDraft|resetEditorDraft|prepareEditorCommand|publish|approv|enqueue|db\.exec|content_versions|INSERT|UPDATE|DELETE/.test(code), code.match(/addVersion|applyEditorDraft|restoreEditorVersion|commandEditorDraft|publish|approv|enqueue|INSERT|UPDATE|DELETE/)?.[0]);
+  assert.deepEqual([...code.matchAll(/db\.(run|audit)\(/g)].map((m) => m[0]).sort(), ['db.audit(', 'db.audit('], 'its only writes are the two audit rows (accept, skip)');
+});
+
+test('(b) the route file only reads the body and calls the job-side functions: no database write, no queue, no editor change', () => {
+  const code = codeOf(ROUTE);
+  assert.ok(!/addVersion|commandEditorDraft|commandsEditorDraft|applyEditorDraft|restoreEditorVersion|publish|approv|enqueue|db\.run|db\.exec|db\.audit|INSERT|UPDATE|DELETE/.test(code), code.match(/addVersion|commandsEditorDraft|applyEditorDraft|publish|approv|enqueue|db\.run|INSERT|UPDATE|DELETE/)?.[0]);
+  assert.equal([...code.matchAll(/router\.(get|post)\(/g)].length, 4);
+});
+
+test('the handler, the server and nothing else import the job-side files', () => {
+  const importers = [];
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walk(full);
+    else if (entry.name.endsWith('.js') && /edit-propose\/(propose|accept|context|job)\.js|api-editor-propose\.js/.test(read(full).replace(/\\/g, '/'))) importers.push(path.relative(SRC, full).replace(/\\/g, '/'));
+  });
+  walk(SRC);
+  assert.deepEqual(importers.sort(), ['jobs/handlers.js', 'server.js', 'web/api-editor-propose.js']);
+});
+
+test('the AI Edit chat, the learning ledger and the UI are as before: the new job is not read by the ledger', () => {
+  assert.ok(!/edit_propose|edit-propose/.test(read(file('content', 'edit-chat.js'))));
+  assert.ok(!/edit_propose|edit-propose/.test(read(file('learning', 'ledger.js'))));
+  assert.ok(!/edit_propose|edit-propose/.test(read(file('web', 'api-storyboard.js'))));
+});

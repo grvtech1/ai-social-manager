@@ -46,6 +46,7 @@ import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRec
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
+import { proposeEdits } from '../content/edit-propose/propose.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
 import { makePreview } from '../content/preview-job.js';
@@ -449,6 +450,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
 
     // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
     'content.edit_chat': ({ contentId, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, text, jobId: ctx.job.id, log: ctx.log }),
+    // R5: suggested edits for the editor draft: asks the free AI, checks the answer, stores the proposal. Changes nothing else.
+    'content.edit_propose': ({ contentId, request, attempt }, ctx) => proposeEdits({ db, secrets, settings: getSettings(), contentId, request, attempt, jobId: ctx.job.id, log: ctx.log }),
     'content.fb_version': ({ renderId, manual }, ctx) => fbVersionJob({ db, settings: getSettings(), renderId, manual: Boolean(manual), log: ctx.log }),
 
     'cloud.dispatch': ({ batchId }, ctx) => dispatchBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),

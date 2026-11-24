@@ -22,7 +22,7 @@ test('the routes: making a storyboard or transcribing takes is blocked on the ph
   assert.ok(phoneBlocked('POST', '/api/content/cnt_1/takes/transcribe'));
   assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/storyboard'));
   assert.ok(!phoneBlocked('POST', '/api/content/cnt_1/storyboard/approve'));
-  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['aiclips.dispatch', 'content.edit_chat', 'content.storyboard', 'engine.reels' /* R3-PORT */, 'fullai.next',
+  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['aiclips.dispatch', 'content.edit_chat', 'content.edit_propose', 'content.storyboard', 'engine.reels' /* R3-PORT */, 'fullai.next',
     // reels.render added 29 Oct 2026: accesses local project + voice files, runs HyperFrames locally.
     'reels.render', 'screen.analyze', 'takes.from_recording', 'takes.transcribe', 'voice.dispatch', 'voice.poll', 'voice.transliterate']);
   // Poori AI video sends his voice clip to Kaggle and chains laptop work; looking at it and stopping a voice run are fine.

@@ -51,6 +51,7 @@ import { registerVoiceRef } from './web/api-voice-ref.js';
 import { registerFullAi } from './web/api-full-ai.js';
 import { registerEditor } from './web/api-editor.js';
 import { registerEditorResources } from './web/api-editor-resources.js';
+import { registerEditorPropose } from './web/api-editor-propose.js';
 import { registerVeo } from './web/api-veo.js';
 import { createVeoRuntime } from './cloud/veo/runtime.js';
 import { registerVoiceCandidates } from './web/api-voice-candidates.js';
@@ -212,6 +213,7 @@ async function main() {
   registerFullAi(router, ctx);
   registerEditor(router, ctx);
   registerEditorResources(router, ctx);
+  registerEditorPropose(router, ctx); // R5: suggested edits (behind settings.aiEdit.proposals)
   registerVeo(router, ctx);
   registerVoiceCandidates(router,ctx);
   registerShotProject(router,ctx);
