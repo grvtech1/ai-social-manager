@@ -39,6 +39,14 @@ function show(value) {
   return String(value).slice(0, 120);
 }
 const move = (a, b) => fill(S.lines.beforeAfter, a, b);
+// "before to after" put into `wrap` (a template or a function); nothing when neither side has a value (never "not set to not set")
+const moved = (wrap, was, now, text = show) => {
+  const [a, b] = [text(was), text(now)];
+  if (a === S.lines.notSet && b === S.lines.notSet) return '';
+  return typeof wrap === 'function' ? wrap(move(a, b)) : fill(wrap, move(a, b));
+};
+const percentText = (v) => (isNum(v) ? fill(S.lines.percent, v) : show(v));
+const bothNumbers = (a, b) => isNum(a) && isNum(b);
 const layoutName = (v) => S.layouts[v] ?? show(v);
 
 const tidy = (lines) => lines.filter((l) => typeof l === 'string' && l.trim() !== '');
@@ -71,8 +79,8 @@ function audioLines(item) {
   const was = isObj(item.before) ? item.before : {};
   const now = isObj(item.after) ? item.after : {};
   return Object.keys(now).filter((k) => k !== 'volumePercent').map((field) => {
-    if (field === 'volumeDb') return fill(S.lines.level, label, move(fill(S.lines.percent, show(was.volumePercent)), fill(S.lines.percent, show(now.volumePercent))));
-    return fill(S.lines.setting, label, `${field}: ${move(show(was[field]), show(now[field]))}`);
+    if (field === 'volumeDb') return moved((m) => fill(S.lines.level, label, m), was.volumePercent, now.volumePercent, percentText);
+    return moved((m) => fill(S.lines.setting, label, `${field}: ${m}`), was[field], now[field]);
   });
 }
 
@@ -80,19 +88,20 @@ function timingLines(item) {
   const was = isObj(item.before) ? item.before : {};
   const now = isObj(item.after) ? item.after : {};
   if (item.labelKey === 'diff.timing.speed') {
-    return [fill(S.lines.pace, move(speedText(was.speed), speedText(now.speed))), fill(S.lines.paceLength, move(secondsText(was.durationSeconds), secondsText(now.durationSeconds, now.durationEstimated === true)))];
+    const length = bothNumbers(was.durationSeconds, now.durationSeconds) ? fill(S.lines.paceLength, move(secondsText(was.durationSeconds), secondsText(now.durationSeconds, now.durationEstimated === true))) : '';
+    return [moved(S.lines.pace, was.speed, now.speed, speedText), length];
   }
   if (item.labelKey === 'diff.timing.pauses') {
     const sides = Object.keys(now).map((side) => `${side === 'broll' ? 'b-roll' : side} ${move(isNum(was[side]) ? speedText(was[side]) : S.lines.normal, isNum(now[side]) ? speedText(now[side]) : S.lines.normal)}`);
     return [fill(S.lines.pauses, sides.join(', '))];
   }
-  return [fill(S.lines.pauses, move(show(was.pauseScale), show(now.pauseScale)))];
+  return [moved(S.lines.pauses, was.pauseScale, now.pauseScale)];
 }
 
 const layoutLines = (item) => {
-  if (item.field === 'layout') return [fill(S.lines.layout, move(layoutName(item.before?.layout), layoutName(item.after?.layout)))];
-  if (item.field === 'cardStyle') return [fill(S.lines.cardStyle, move(show(item.before?.cardStyle), show(item.after?.cardStyle)))];
-  if (item.field === 'clip') return [fill(S.lines.clip, move(show(item.before), show(item.after)))];
+  if (item.field === 'layout') return [moved(S.lines.layout, item.before?.layout, item.after?.layout, layoutName)];
+  if (item.field === 'cardStyle') return [moved(S.lines.cardStyle, item.before?.cardStyle, item.after?.cardStyle)];
+  if (item.field === 'clip') return [moved(S.lines.clip, item.before, item.after)];
   return [S.lines.motion];
 };
 
@@ -105,13 +114,15 @@ const orderLines = (item) => {
 const BY_KIND = {
   cut: cutLines,
   captions_text: cueLines,
-  captions_style: (item) => [fill(S.lines.change, `${S.kinds.captions_style} ${show(item.field)}`, move(show(item.before), show(item.after)))],
+  captions_style: (item) => [moved((m) => fill(S.lines.change, `${S.kinds.captions_style} ${show(item.field)}`, m), item.before, item.after)],
   layout: layoutLines,
   audio: audioLines,
   timing: timingLines,
-  length: (item) => [fill(S.lines.videoLength, move(secondsText(item.lengthBefore), secondsText(item.lengthAfter, true))), item.lengthComplete === false ? S.lines.lengthPartial : ''],
+  length: (item) => (bothNumbers(item.lengthBefore, item.lengthAfter)
+    ? [fill(S.lines.videoLength, move(secondsText(item.lengthBefore), secondsText(item.lengthAfter, true))), item.lengthComplete === false ? S.lines.lengthPartial : '']
+    : []),
   order: orderLines,
-  other: (item) => [fill(S.lines.change, String(item.field ?? S.kinds.other).replace(/_/g, ' '), move(show(item.before), show(item.after)))],
+  other: (item) => [moved((m) => fill(S.lines.change, String(item.field ?? S.kinds.other).replace(/_/g, ' '), m), item.before, item.after)],
 };
 const MAX_WORDS = 40;
 const WHOLE = new Set(['timing', 'length', 'audio', 'captions_style']);

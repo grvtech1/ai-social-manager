@@ -80,7 +80,10 @@ test('flag on, a stored suggestion: three cards, tick two, Use selected writes o
   const t = await openWorkspace(f);
   await t.waitFor('document.querySelectorAll("[data-sg-card]").length === 3');
   assert.equal(await t.evalJs('[...document.querySelectorAll("[data-sg-pick]")].some((c) => c.checked)'), false);
-  assert.match(await t.evalJs(text('[data-sg-card="0"]')), /Pace becomes 1\.03x/);
+  const paceCard = await t.evalJs(text('[data-sg-card="0"]'));
+  // with the server diff (GET /proposal after feat/r5-p3-harden) the card shows the pace before and after; without it, the command sentence
+  assert.match(paceCard, /Pace(: 1\.00x to 1\.03x| becomes 1\.03x)/, 'the card says what the pace change is');
+  assert.doesNotMatch(paceCard, /not set|Video:/, 'no render means no video length line, and never "not set to not set"');
   const before = counts(f.db, f.contentId);
   await t.evalJs('document.querySelector("[data-sg-card=\\"0\\"] [data-sg-pick]").click(); document.querySelector("[data-sg-card=\\"1\\"] [data-sg-pick]").click(); document.querySelector("[data-sg-use]").click()');
   await t.waitFor(`${text('[data-sg-status]')} === ${JSON.stringify(S.appliedMessage)}`);
@@ -95,6 +98,8 @@ test('flag on, a stored suggestion: three cards, tick two, Use selected writes o
   assert.equal(await t.evalJs('document.activeElement === document.querySelector("[data-sg-request]")'), true);
   const calls = await suggestCalls(t);
   assert.ok(calls.includes('POST proposal/accept'));
+  const posted = await t.evalJs('window.__calls.filter((c) => c.method === "POST" && c.url.includes("/editor/proposal/accept")).map((c) => c.body.pick)');
+  assert.deepEqual(posted, [[0, 1]], 'exactly the two ticked cards were sent, once');
   assert.equal(await t.evalJs('window.__calls.filter((c) => /regenerate|render|apply|approve|publish/.test(c.url)).length'), 0, 'the panel never reaches render, apply, approval or publish');
 });
 
