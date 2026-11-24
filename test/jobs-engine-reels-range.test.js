@@ -108,7 +108,7 @@ test('range preview: a range the engine would refuse is refused before anything 
     [{ start: 5, end: 5 }, /must come after the start/],
     [{ start: 5, end: 4 }, /must come after the start/],
     [{ start: 1, end: 1.01 }, /shorter than one frame/],
-    [{ start: 1e-7, end: 2 }, /not a number of seconds/],
+    [{ start: 1e-7, end: 30 }, /ends at 30 s, beyond the reel/], // review fix LOW 10: the words quote plain numbers, never "1e-7"
   ];
   for (const [range, re] of cases) await rejects(w.job({ range }), 'validation_failed', re);
   for (const range of [{ start: -1, end: 2 }, { start: '1', end: 2 }, { start: 1 }, { start: 1, end: 2, file: 'x' }]) await rejects(w.job({ range }), 'validation_failed');
@@ -213,4 +213,16 @@ test('review fix (LOW 9 / security L1): a good range preview keeps only its prev
   assert.deepEqual(fs.readdirSync(path.join(runs, 'range-615-699')), ['preview.mp4'], 'the picture-only work file is gone');
   for (const keep of ['make/preview.mp4', 'make/final.mp4', 'win/w00.mp4']) assert.equal(fs.readFileSync(path.join(w.reelDir, keep), 'utf8'), 'KEEP', keep);
   assert.equal(fs.readFileSync(path.join(outside, 'precious.txt'), 'utf8'), 'KEEP', 'a link in runs/ is never followed');
+});
+
+test('review fix (LOW 10): a tiny or odd number reaches the engine as plain decimal seconds (never "1e-7"); an error never quotes a float in e-notation', async (t) => {
+  const w = world(t);
+  const out = await w.job({ range: { start: 1e-7, end: 2 } });
+  const run = w.runs.find((r) => r.tool === 'preview');
+  assert.equal(run.options.range, '0.0000001:2');
+  assert.equal(out.range.f0, 0, 'a start of 0.0000001 s is frame 0');
+  const err = await w.job({ range: { start: 3e-7, end: 2.5e-7 } }).then(() => null, (e) => e);
+  assert.equal(err?.code, 'validation_failed');
+  assert.doesNotMatch(err.message, /\de-\d/);
+  assert.match(err.message, /0\.00000025/);
 });

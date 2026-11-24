@@ -158,11 +158,14 @@ export function prepare({ payload, settings, reelsRoot, _tools, _env }) {
 function previewRange(p, spec) {
   if (p.mode !== 'preview') throw invalid('Only a preview can show a part of the reel (a start and an end)');
   const fps = spec.fps ?? 30;
-  const text = `${p.range.start}:${p.range.end}`;
+  // plain decimal seconds (review fix LOW 10): String(1e-7) is "1e-7", which the engine's a:b reader refuses and an error would quote
+  const plain = (n) => n.toFixed(9).replace(/\.?0+$/, '');
+  const text = `${plain(p.range.start)}:${plain(p.range.end)}`;
   try {
     return Object.freeze({ ...resolveRange(text, { dur: snapDur(spec.duration, fps), fps }), fps, text });
   } catch (err) {
-    throw invalid(`The part of the reel to preview is not valid: ${String(err.message).replace(/^--range [^ ]+: /, '')}`);
+    const why = String(err.message).replace(/^--range [^ ]+: /, '').replace(/\d+(\.\d+)?e[-+]?\d+/gi, (x) => plain(Number(x)));
+    throw invalid(`The part of the reel to preview (from ${plain(p.range.start)} s to ${plain(p.range.end)} s) is not valid: ${why}`);
   }
 }
 
