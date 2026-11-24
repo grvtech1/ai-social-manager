@@ -217,7 +217,7 @@ test('the view: none, ready with items and reasons (no raw model text), accepted
   assert.equal(view.status, 'succeeded');
   assert.equal(view.state, 'ready');
   assert.deepEqual(view.proposal.items.map((i) => [i.index, i.kind, i.flags]), [[0, 'take.exclude', []], [1, 'caption.override', ['check against voice']]]);
-  assert.deepEqual(Object.keys(view.proposal.items[0]).sort(), ['command', 'flags', 'index', 'kind', 'why']);
+  assert.deepEqual(Object.keys(view.proposal.items[0]).sort(), ['command', 'diff', 'flags', 'index', 'kind', 'why'], 'a ready item also carries its own diff (read time only); `ask`, the model\'s own form, is never shown');
   assert.deepEqual(view.proposal.skipped.map((s) => s.index), [2]);
   assert.equal(view.proposal.baseVersionId, f.version.id);
   assert.equal(view.proposal.draftRev, 0);

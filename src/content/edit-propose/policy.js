@@ -12,6 +12,7 @@ export const MAX_POINTS = 10; // points a package may hold
 export const MAX_CUT_SHARE = 0.25; // of the spoken time, per proposal
 export const MAX_NEST = 8; // how deep an answer is looked into
 export const MAX_NODES = 2000; // how many values of one change are looked at
+export const DIFF_MAX_RESULT_BYTES = 32 * 1024; // a stored proposal bigger than this gets no per-item diffs when it is read (the stored cap is 64 KB)
 
 export const CHECK_AGAINST_VOICE = 'check against voice';
 

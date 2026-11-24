@@ -293,3 +293,17 @@ export function validateProposal(raw, project, ctx) {
     return outcome([], [no(null, 'The suggestions could not be read')], '');
   }
 }
+
+/**
+ * The project after ONE item alone: its change `ask` (the model's alias form) judged with the same checks as a new answer and
+ * applied to `project`, so that a diff can be shown next to it. null when it does not apply. Never throws, changes nothing.
+ */
+export function projectAfter(ask, why, project, ctx) {
+  try {
+    const world = worldOf(project, ctx);
+    const done = world ? judge({ cmd: ask, why }, { accepted: [], rejected: [], project, seen: [], cutS: 0 }, world) : null;
+    return done && !done.reason ? done.project : null;
+  } catch {
+    return null;
+  }
+}

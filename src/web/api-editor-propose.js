@@ -21,7 +21,7 @@ export function registerEditorPropose(router, { db, getSettings }) {
   // Read the latest proposal of the video (see proposalView for its shape).
   router.get(`${base}/proposal`, (req, res, { id }) => {
     assertEnabled(getSettings());
-    ok(res, proposalView(db, id));
+    ok(res, proposalView(db, id, getSettings()));
   });
 
   // Use the ticked items: { proposalId, pick: [item numbers] }. Answers the new draft plus { proposal: { id, picked } }.

@@ -7,12 +7,16 @@ import { z } from 'zod';
 import { invalid, notFound } from '../../core/errors.js';
 import { canonicalJson, parseJson } from '../../core/util.js';
 import { getJob } from '../../jobs/queue.js';
+import { diffProjects } from '../edit-diff/index.js';
 import { commandsEditorDraft, getEditorDraft } from '../edit-drafts.js';
+import { historyContext } from '../edit-history-context.js';
+import { fitContext } from '../edit-history.js';
 import { proposalContext } from './context.js';
+import { shownCues } from './inputs.js';
 import { JOB_TYPE, assertEnabled, noLongerFits, notReady, parseBody, refused, stale, unreadable, used } from './job.js';
-import { MAX_ITEMS, REASON_MAX, REPLY_MAX, REQUEST_MAX, refusalFor } from './policy.js';
-import { plainText } from './text.js';
-import { validateProposal } from './validate.js';
+import { DIFF_MAX_RESULT_BYTES, MAX_ITEMS, REASON_MAX, REPLY_MAX, REQUEST_MAX, refusalFor } from './policy.js';
+import { plainStrings, plainText } from './text.js';
+import { projectAfter, validateProposal } from './validate.js';
 
 const PICK = 'Choose the changes to use from this suggestion';
 const proposalId = z.string(PICK).min(1, PICK).max(60, PICK);
@@ -110,24 +114,52 @@ export function skipProposal({ db, settings, contentId, proposalId: id }) {
   });
 }
 
-/** 'accepted' / 'skipped' when used, 'stale' when the draft or the version moved on, else 'ready'. */
+/** { state, draft }: 'accepted' / 'skipped' when used, 'stale' when the draft or the version moved on, else 'ready' (with the draft that was read). */
 function stateOf(db, contentId, id, stored) {
   const done = usedAs(db, contentId, id);
-  if (done) return done;
+  if (done) return { state: done };
   try {
     const draft = getEditorDraft(db, contentId);
-    return !draft.stale && stored.baseVersionId === draft.baseVersionId && stored.draftRev === draft.rev ? 'ready' : 'stale';
+    return { state: !draft.stale && stored.baseVersionId === draft.baseVersionId && stored.draftRev === draft.rev ? 'ready' : 'stale', draft };
   } catch {
-    return 'stale';
+    return { state: 'stale' };
+  }
+}
+
+/** The P1 diff of ONE stored item alone on the draft (its change applied to the draft's project), as plain text; null when it cannot be made. */
+function itemDiff(item, draft, ctx, diffCtx) {
+  try {
+    const after = projectAfter(item.ask, item.why, draft.project, ctx);
+    return after ? plainStrings(diffProjects(draft.project, after, fitContext(diffCtx, draft.project))) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One diff (or null) per stored item of a READY proposal under the size bound, made at read time and never stored. The context is
+ * the one a new request gets and the one the history detail uses; any failure gives no diffs, never an error.
+ */
+function itemDiffs(db, settings, contentId, stored, draft, resultBytes) {
+  if (!draft || resultBytes > DIFF_MAX_RESULT_BYTES) return [];
+  try {
+    const ctx = proposalContext(db, settings, contentId, draft.project);
+    // The history context has no caption cues, so a caption change would have no old wording: the cues the checks ran on are added.
+    const cues = shownCues(ctx).map(({ start, end, text }) => ({ start, end, text: text.slice(0, 400) }));
+    const diffCtx = { ...historyContext(db, contentId, draft.baseVersionId), cues };
+    return stored.items.slice(0, MAX_ITEMS).map((item) => itemDiff(item, draft, ctx, diffCtx));
+  } catch {
+    return [];
   }
 }
 
 /**
  * The latest proposal of the video for the screen: { status: 'none' }, or { id, status, request, at } plus `error` for a failed
  * job, or `state` ('ready' | 'stale' | 'accepted' | 'skipped') and `proposal` { baseVersionId, draftRev, items: [{ index, kind,
- * why, flags, command }], skipped, reply, by, model, truncated } for a finished one. Read-only.
+ * why, flags, command, diff? }], skipped, reply, by, model, truncated } for a finished one. `diff` is the P1 diff items of that
+ * one change alone, only for a ready proposal, left out of an item whose diff cannot be made. Read-only.
  */
-export function proposalView(db, contentId) {
+export function proposalView(db, contentId, settings = {}) {
   const job = db.get("SELECT * FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC, rowid DESC LIMIT 1", JOB_TYPE, contentId);
   if (!job) return { status: 'none' };
   // The request is shown as plain text (markup, links, paths and keys removed); the stored one stays as it was typed.
@@ -136,5 +168,7 @@ export function proposalView(db, contentId) {
   const parsed = storedProposal.safeParse(parseJson(job.result_json, null));
   if (!parsed.success) return { ...head, status: 'failed', error: unreadable().message };
   const { items, ...rest } = parsed.data;
-  return { ...head, state: stateOf(db, contentId, job.id, parsed.data), proposal: { ...rest, items: items.map(({ index, command, why, flags }) => ({ index, kind: command?.type ?? null, why, flags, command })) } };
+  const { state, draft } = stateOf(db, contentId, job.id, parsed.data);
+  const diffs = state === 'ready' ? itemDiffs(db, settings, contentId, parsed.data, draft, Buffer.byteLength(job.result_json ?? '')) : [];
+  return { ...head, state, proposal: { ...rest, items: items.map(({ index, command, why, flags }, i) => ({ index, kind: command?.type ?? null, why, flags, command, ...(diffs[i] ? { diff: diffs[i] } : {}) })) } };
 }

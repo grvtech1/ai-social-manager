@@ -145,7 +145,7 @@ function summarize(items) {
  * later step's `before` may have lost points since (point.remove): then the render's points and length are left out and
  * the diff shows the take clock only. The history never refuses a step for that.
  */
-function fitContext(ctx, before) {
+export function fitContext(ctx, before) {
   try {
     checkContextFits(ctx, before.package.scenes);
     return ctx;

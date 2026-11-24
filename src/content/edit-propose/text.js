@@ -66,6 +66,19 @@ export function withoutAddresses(text) {
   return tidy(replaceUnsafe(reveal(textOf(text).slice(0, DETECT_RAW)), '', ADDRESSES));
 }
 
+const MAX_PLAIN_DEPTH = 8; // plain data only; anything deeper is dropped
+
+/**
+ * A copy of plain data (a diff, say) in which every string that holds markup, or is longer than a caption may be, has been
+ * through plainText. Every other string stays as it is: the owner's own words, a link in them included, are not scrubbed away.
+ */
+export function plainStrings(value, depth = 0) {
+  if (typeof value === 'string') return value.length > DETECT_MAX || unsafeKind(value) === 'markup' ? plainText(value, DETECT_MAX) : value;
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= MAX_PLAIN_DEPTH) return null;
+  return Array.isArray(value) ? value.map((v) => plainStrings(v, depth + 1)) : Object.fromEntries(Object.entries(value).map(([k, v]) => [k, plainStrings(v, depth + 1)]));
+}
+
 /** A text for the screen: the same removed, without a marker, and no angle bracket left. */
 export function plainText(text, max) {
   return tidy(replaceUnsafe(head(text, max), '').replace(/[<>]/g, '')).slice(0, max);
