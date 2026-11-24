@@ -167,6 +167,28 @@ test('fitBytes: nothing changes when the log fits; otherwise the oldest whole st
   assert.deepEqual(fitBytes([], 10), []);
 });
 
+test('fitBytes is pinned to the real saved size: project + commands_json of exactly 8 MB fits, one byte more drops the oldest whole batch (multi-byte text)', () => {
+  // The oracle is not entryBytes: it is what is really written, project_json + JSON.stringify(log), compared by persist() with MAX_DRAFT_BYTES.
+  const saved = (entries) => Buffer.byteLength(JSON.stringify(entries));
+  const heavy = (id, n, text) => ({ ...oneBatch(id, n, 3), before: { package: { text } }, after: { package: { text: `${text}!` } }, why: `${text.slice(0, 5)} é日😀` });
+  const [a, b, c] = [heavy('a', 0, 'é日😀'.repeat(2000)), heavy('b', 10, 'ü€x'.repeat(1500)), heavy('c', 20, '😀😀ab'.repeat(900))];
+  assert.notEqual(saved([a]), JSON.stringify([a]).length, 'the text really is multi-byte');
+  const room = (entries) => MAX_DRAFT_BYTES - saved(entries); // the largest project that still fits next to this log
+  const log = [a, b, c];
+  assert.deepEqual(fitBytes(log, room(log)), log, 'exactly 8 MB: nothing goes');
+  assert.deepEqual(fitBytes(log, room(log) + 1).map((e) => e.batch.id), ['b', 'c'], 'one byte more: the oldest whole batch goes, and only it');
+  assert.deepEqual(fitBytes([b, c], room([b, c])), [b, c]);
+  assert.deepEqual(fitBytes(log, room([b, c])).map((e) => e.batch.id), ['b', 'c']);
+  assert.deepEqual(fitBytes(log, room([b, c]) + 1).map((e) => e.batch.id), ['c']);
+  for (const extra of [0, 1, 2, 50000]) {
+    const kept = fitBytes(log, room(log) + extra);
+    assert.ok(room(log) + extra + saved(kept) <= MAX_DRAFT_BYTES || kept.length === 1, `+${extra}: the kept log really fits`);
+  }
+  assert.deepEqual(fitBytes([c], room([c]) + 10).map((e) => e.batch.id), ['c'], 'the newest stays even when it does not fit');
+  assert.deepEqual(fitBytes([], room([])), [], 'the empty log is "[]": two bytes');
+  assert.equal(saved([]), 2);
+});
+
 test('historyItems: old entries read as the owner, with no reason, and keep type, at, applied', () => {
   const log = [plain(0, 'captions.set'), plain(1, 'style.set'), plain(2, 'music.set')];
   assert.deepEqual(historyItems(log, 2), [

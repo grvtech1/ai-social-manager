@@ -373,6 +373,33 @@ test('8 MB cap (big project, batches): the oldest whole batches drop, the newest
   assert.ok(sameProject(undoEditorDraft(db, item.id, d.rev).project, beforeLast.project), 'one undo gives back the project before the newest batch');
 });
 
+test('8 MB cap, exact: a draft whose project + log is exactly 8 MB keeps every batch; one byte more drops the oldest whole batch (multi-byte text)', () => {
+  const { db, item } = fixture({ cues: 600, cueChars: 300 });
+  let d = open(db, item);
+  d = batch(db, item, d, batchOf(3, 0), { why: 'A' });
+  d = batch(db, item, d, batchOf(3, 3), { why: 'B' });
+  const row = rawRow(db, item.id);
+  const entries = JSON.parse(row.commands_json);
+  // A probe that can be repeated: put the row back (revision included), then write the same third batch over a log padded by n bytes.
+  const filler = (n) => 'é日\u{1F600}'.repeat(Math.floor(n / 9)) + 'x'.repeat(n % 9); // 2 + 3 + 4 bytes per unit
+  const probe = (n) => {
+    const log = n === null ? entries : entries.map((e, i) => (i ? e : { ...e, pad: filler(n) }));
+    db.run('UPDATE edit_drafts SET rev = ?, project_json = ?, commands_json = ?, cursor = ?, updated_at = ?, base_version_id = ?, base_json = ? WHERE content_id = ?', row.rev, row.project_json, JSON.stringify(log), row.cursor, row.updated_at, row.base_version_id, row.base_json, item.id);
+    return batch(db, item, { rev: row.rev }, batchOf(3, 6), { why: 'C' });
+  };
+  probe(null);
+  const room = MAX_DRAFT_BYTES - bytes(db, item); // bytes still free after the third batch
+  const KEY = 9; // ,"pad":"" costs 9 bytes the first time the key appears
+  assert.ok(room > 1000);
+  const fits = probe(room - KEY);
+  assert.equal(bytes(db, item), MAX_DRAFT_BYTES, 'the saved draft is exactly 8 MB');
+  assert.deepEqual(fits.history.map((h) => h.why), ['A', 'B', 'C'], 'at exactly the limit nothing is dropped');
+  const over = probe(room - KEY + 1);
+  assert.deepEqual(over.history.map((h) => h.why), ['B', 'C'], 'one byte more: the oldest whole batch goes, and only it');
+  assert.ok(bytes(db, item) <= MAX_DRAFT_BYTES);
+  assert.ok(sameProject(over.project, fits.project));
+});
+
 test('old rows: a log written before this phase (8 captions.set entries, 4-key entries) reads, undoes, redoes and takes new commands', () => {
   const { db, item } = fixture();
   const d0 = open(db, item);
