@@ -265,7 +265,7 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
 .chg-hint { margin: 8px 0 0; }
 .chg-statusline { margin: 12px 0 0; color: var(--text-2); font-weight: 600; }
 .chg-statusline:has(.chg-status:empty) { display: none; }
-.chg-alert { margin: 12px 0 0; }
+.chg-alert { margin: 12px 0 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--bad-bg); color: var(--bad); font-weight: 600; overflow-wrap: anywhere; }
 .chg-alert:empty { display: none; }
 .chg-empty { margin: 12px 0 0; color: var(--text-2); }
 .chg-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

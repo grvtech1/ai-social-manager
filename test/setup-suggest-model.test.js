@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SUGGEST_SWITCH as W } from '../public/js/strings.js';
 import { suggestPayload, suggestSwitchState } from '../public/js/setup-suggest-model.js';
+import { loadSettings, updateSettings } from '../src/core/settings.js';
+import { freshDb } from './helpers.js';
 
 const read = (file) => fs.readFileSync(path.join(import.meta.dirname, '..', file), 'utf8');
 
@@ -38,6 +40,20 @@ test('the save sends only that one field', () => {
   assert.deepEqual(suggestPayload(false), { aiEdit: { proposals: false } });
   assert.deepEqual(suggestPayload('yes'), { aiEdit: { proposals: true } }, 'always a real boolean');
   assert.deepEqual(suggestPayload(undefined), { aiEdit: { proposals: false } });
+});
+
+test('the one-field save goes through the real settings store: only proposals changes, a non-boolean is refused, the default is off', () => {
+  const db = freshDb('setup-suggest');
+  const before = loadSettings(db).settings;
+  assert.equal(before.aiEdit.proposals, false, 'default OFF on the server too');
+  const saved = updateSettings(db, suggestPayload(true));
+  assert.equal(saved.aiEdit.proposals, true);
+  assert.deepEqual({ ...saved.aiEdit, proposals: false }, { ...before.aiEdit, proposals: false }, 'no other AI Edit field moved');
+  assert.deepEqual({ ...saved, aiEdit: null }, { ...before, aiEdit: null }, 'no other setting moved');
+  assert.equal(loadSettings(db).settings.aiEdit.proposals, true, 'it was stored');
+  assert.equal(updateSettings(db, suggestPayload(false)).aiEdit.proposals, false);
+  assert.throws(() => updateSettings(db, { aiEdit: { proposals: 'yes' } }), 'the usual validation refuses a text');
+  assert.equal(loadSettings(db).settings.aiEdit.proposals, false, 'a refused save changed nothing');
 });
 
 test('the switch is wired into Settings > AI and saves through the usual PUT /api/settings (read from the source)', () => {

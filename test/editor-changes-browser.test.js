@@ -273,6 +273,31 @@ test('reduced motion: nothing in the log animates or transitions', { skip }, asy
   assert.equal(await t.evalJs('[...document.querySelectorAll("#host *")].every((e) => getComputedStyle(e).animationName === "none") && [...document.querySelectorAll("#host .btn")].every((e) => parseFloat(getComputedStyle(e).transitionDuration) === 0)'), true);
 });
 
+test('contrast: every text colour in an open row is at least 4.5:1 on its background, in the light and the dark theme', { skip }, async () => {
+  const t = await openChanges({ scenario: { ...threeSteps(), cursor: 2 } });
+  await t.waitFor('document.querySelectorAll("[data-chg-row]").length === 3');
+  await t.evalJs('document.querySelector("[data-chg-toggle=\\"0\\"]").click()');
+  await t.waitFor('document.querySelector("#chg-detail-0 .chg-item")');
+  await t.evalJs('document.querySelector("[data-chg-alert]").textContent = "Stopped after 1 of 3 steps."');
+  const ratios = (theme) => t.evalJs(`(() => {
+    document.documentElement.dataset.theme = ${JSON.stringify(theme)};
+    const rgb = (c) => c.match(/[\\d.]+/g).slice(0, 3).map(Number);
+    const lum = ([r, g, b]) => { const f = (v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+    const backOf = (el) => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (!/rgba\\(.*, 0\\)$|transparent/.test(c)) return rgb(c); } return [255, 255, 255]; };
+    const ratio = (el) => { const a = lum(rgb(getComputedStyle(el).color)); const b = lum(backOf(el)); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+    const pick = ['.chg-title', '.chg-title span', '.chg-hint', '.chg-label', '.chg-meta', '.chg-who', '.chg-undone', '[data-chg-row="2"] .chg-why', '.chg-lines li', '.chg-words .sg-tag', '.sg-del', '.sg-ins', '.chg-actions .help', '.chg-alert'];
+    return pick.map((s) => [s, document.querySelector(s) ? Math.round(ratio(document.querySelector(s)) * 100) / 100 : null]);
+  })()`);
+  for (const theme of ['light', 'dark']) {
+    for (const [selector, ratio] of await ratios(theme)) {
+      if (ratio === null) continue;
+      assert.ok(ratio >= 4.5, `${theme}: ${selector} is ${ratio}:1`);
+    }
+  }
+  const measured = (await ratios('light')).filter(([, r]) => r !== null).length;
+  assert.ok(measured >= 9, `enough of the text was measured (${measured})`);
+});
+
 test('hostile why, step detail and error text: shown as text, never markup, no attribute holds it', { skip }, async () => {
   const evil = '<img src=x onerror="window.__xss=9">';
   const hostileDiff = { ...capDiff, before: { text: evil, startMs: 1 }, after: { text: evil, startMs: 1 }, words: [{ op: 'added', text: evil }, { op: 'removed', text: '<script>window.__xss=8</script>' }] };

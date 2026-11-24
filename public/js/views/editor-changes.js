@@ -67,7 +67,7 @@ class Changes {
       </div>
       <p class="help chg-hint">${C.hint}</p>
       <p class="chg-statusline"><span class="chg-status" role="status" aria-live="polite" data-chg-status></span></p>
-      <div class="alert danger chg-alert" role="alert" data-chg-alert></div>
+      <div class="chg-alert" role="alert" data-chg-alert></div>
       <div data-chg-body></div>`);
   }
 

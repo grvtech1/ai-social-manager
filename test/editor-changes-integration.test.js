@@ -156,5 +156,7 @@ test('a fresh draft with no steps: the empty log shows, and nothing in the page 
   const t = await openWorkspace(f);
   await t.waitFor('!document.querySelector("[data-ew-changes]").hidden');
   assert.equal(await t.evalJs(text('.chg-empty')), C.empty);
+  // an empty error line must not look like an error to other code (studio-word-trim waits for ".alert.danger")
+  assert.equal(await t.evalJs('document.querySelectorAll(".alert.danger").length'), 0);
   assert.equal(await t.evalJs('window.__calls.filter((c) => c.method !== "GET").length'), 0);
 });
