@@ -2,9 +2,11 @@
 // a step rail (Cut → Captions → Hook → Sounds → Cover → Export), the step in the centre, the 9:16 preview on the
 // right, Back/Next below. Steps reuse the video page's own panels (editor-workspace-step.js); the non-editing tabs
 // (Checks, Script, Sources, Platforms, History, DM setup) stay on the video page. Only Apply queues a render.
-import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView } from '../lib.js';
+import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView, scrollBehavior } from '../lib.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
 import { mountSuggest } from './editor-suggest.js';
+import { mountChanges } from './editor-changes.js';
+import { stepDone } from '../editor-changes-model.js';
 import { canPreviewPart } from '../can-do.js';
 import { EDITOR_WS } from '../strings.js';
 
@@ -112,11 +114,11 @@ export async function render(el, [id], params = {}) {
     ]);
     return { d, jobs, draft };
   };
-  return mountWorkspace(el, { id, load });
+  return mountWorkspace(el, { id, load, focus: params.changes ? 'changes' : params.suggest ? 'suggest' : null });
 }
 
-/** The workspace itself; `load` returns { d, jobs } (the video page's detail), so tests can mount it on a fixture. */
-export async function mountWorkspace(el, { id, load }) {
+/** The workspace itself; `load` returns { d, jobs } (the video page's detail), so tests can mount it on a fixture. `focus`: 'changes' | 'suggest' moves the focus to that section once it is up (the chat reply's links). */
+export async function mountWorkspace(el, { id, load, focus = null }) {
   let data = await load();
   let disposed = false;
   let cleanupStep = null;
@@ -126,6 +128,7 @@ export async function mountWorkspace(el, { id, load }) {
   let recoveryShown = false;           // Slice 6 (M2): show crash-recovery banner at most once per workspace open
   let suggest = null;                  // R5 P5a: the Suggest edits panel (it stays hidden unless the server says the feature is on)
   let suggestEl = null;                // its section: kept across redraws of the shell, so a refresh does not lose his ticks
+  let changes = null;                  // R5 P5b: the Changes log (hidden until the server answers with a draft)
   const step = () => activeStep.get(id) ?? STEPS[0].key;
   const index = () => STEPS.findIndex((s) => s.key === step());
 
@@ -167,6 +170,7 @@ export async function mountWorkspace(el, { id, load }) {
         <div class="ew-main">
           <section class="ew-suggest" data-ew-suggest hidden></section>
           <section class="ew-panel" id="ew-panel" role="tabpanel" tabindex="-1"></section>
+          <section class="ew-changes" data-ew-changes hidden></section>
         </div>
         <aside class="ew-preview" aria-label="Video preview"></aside>
       </div>
@@ -242,6 +246,34 @@ export async function mountWorkspace(el, { id, load }) {
     });
   }
 
+  // R5 P5b: "Preview new part" in the Changes log uses the range preview of the preview pane, and only while that pane shows and can run.
+  const previewPart = {
+    can: () => el.querySelector('[data-range-go]:not([aria-disabled="true"])') !== null && getComputedStyle(el.querySelector('.ew-preview')).display !== 'none',
+    run: (sceneIndex) => {
+      const [from, to] = ['[data-range-from]', '[data-range-to]'].map((sel) => el.querySelector(sel));
+      if (!from || !to || !from.querySelector(`option[value="${sceneIndex}"]`)) return;
+      from.value = String(sceneIndex);
+      to.value = String(sceneIndex);
+      el.querySelector('[data-range-go]').click();
+      el.querySelector('[data-range-status]')?.scrollIntoView?.({ block: 'nearest', behavior: scrollBehavior() });
+    },
+  };
+
+  // the chat reply's links (#/editor/<id>?changes=1 or ?suggest=1): the focus goes to that section's heading once it is drawn
+  async function focusSection(which) {
+    await (which === 'changes' ? changes : suggest)?.ready;
+    const heading = el.querySelector(which === 'changes' ? '#chg-title' : '#sg-title');
+    if (disposed || !heading || heading.closest('[hidden]')) return;
+    heading.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+    heading.focus({ preventScroll: true });
+  }
+
+  // the log is drawn again with each redraw of the shell; Go back and Redo moved the draft, so the step on screen reads it again
+  function keepChanges() {
+    changes?.destroy();
+    changes = mountChanges(el.querySelector('[data-ew-changes]'), { id, preview: previewPart, onChanged: () => { draftState = null; showStep(); } });
+  }
+
   function preview() {
     const { urls, version } = data.d;
     const box = el.querySelector('.ew-preview');
@@ -290,7 +322,7 @@ export async function mountWorkspace(el, { id, load }) {
     const history = data.draft?.history ?? [];
     el.querySelectorAll('.ew-steps [data-step]').forEach((b) => {
       const sk = b.dataset.step;
-      const isDone = !data.draft?.stale && history.some((h) => h.applied && h.type.startsWith(sk + '.'));
+      const isDone = !data.draft?.stale && stepDone(history, sk);
       b.classList.toggle('done', isDone && b.dataset.step !== s.key);
       const numEl = b.querySelector('.ew-num');
       if (numEl) numEl.textContent = isDone && b.dataset.step !== s.key ? '✓' : STEPS.findIndex((st) => st.key === sk) + 1;
@@ -332,7 +364,7 @@ export async function mountWorkspace(el, { id, load }) {
       const cleanup = await mountStep(step(), panel, {
         d: data.d, jobs: data.jobs, refresh, current,
         previewVideo: () => el.querySelector('.ew-preview video'),
-        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; if (current()) { showRecoveryBannerOnce(draft); draftChip(); } },
+        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; changes?.sync(draft); if (current()) { showRecoveryBannerOnce(draft); draftChip(); } },
       });
       if (current()) cleanupStep = cleanup; else cleanup?.();
     } catch (err) {
@@ -391,6 +423,7 @@ export async function mountWorkspace(el, { id, load }) {
     // the state may have changed (approval revoked, new version): redraw the header too; bail if now no-render
     if (!shell()) return;
     keepSuggest();
+    keepChanges();
     preview();
     chrome();
     await showStep();
@@ -398,8 +431,10 @@ export async function mountWorkspace(el, { id, load }) {
 
   if (!shell()) return { destroy() {} };   // no-render guard; nothing to clean up
   keepSuggest();
+  keepChanges();
   preview();
   chrome();
   await showStep();
-  return { destroy() { disposed = true; epoch++; suggest?.destroy(); cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
+  if (focus) focusSection(focus);
+  return { destroy() { disposed = true; epoch++; suggest?.destroy(); changes?.destroy(); cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
 }

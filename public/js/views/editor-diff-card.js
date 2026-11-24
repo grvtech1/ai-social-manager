@@ -5,7 +5,7 @@ import { html, raw } from '../lib.js';
 import { EDITOR_SUGGEST as S } from '../strings.js';
 
 /** Words as plain text, with a run of removed words and a run of added words each named ("removed:", "added:") as well as styled. */
-function wordRuns(words) {
+export function wordRuns(words) {
   const runs = words.reduce((all, w) => {
     const last = all.at(-1);
     return last && last.op === w.op ? [...all.slice(0, -1), { op: w.op, words: [...last.words, w.text] }] : [...all, { op: w.op, words: [w.text] }];
