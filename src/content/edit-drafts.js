@@ -16,7 +16,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { clipSource } from './edit-timeline.js';
 import { probe } from '../media/ffmpeg.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
-import { MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntries, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor, stepDetail } from './edit-history.js';
+import { MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntry, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor, stepDetail } from './edit-history.js';
 import { historyContext } from './edit-history-context.js';
 
 const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
@@ -196,7 +196,7 @@ function applyBatch(db, id, project, commands) {
   const steps = [];
   commands.forEach((command, i) => {
     try {
-      const result = applyChecked(db, id, current, command, {}); // no server-made file marker: scene.clip and asset.relink cannot ride in a batch
+      const result = applyChecked(db, id, current, command, {}); // checkBatch already refused the two kinds that need a server-made file marker
       if (!sameProject(current, result.project)) steps.push({ command: result.command, before: current, after: result.project });
       current = result.project;
     } catch (error) { throw failedAt(i, commands.length, error); }
@@ -205,9 +205,9 @@ function applyBatch(db, id, project, commands) {
 }
 
 /**
- * N commands as ONE history step, all or nothing: `{ commands, by: 'owner' | 'rules' | 'ai', why?, expectedRev }`.
+ * N commands as ONE history entry, all or nothing: `{ commands, by: 'owner' | 'rules' | 'ai', why?, expectedRev }`.
  * Same compare-and-swap, stale-version and size rules as one command. If any command fails nothing is written and the
- * error names it ("Command 3 of 4 failed"). Undo and redo move over the whole batch; the oldest whole steps make room.
+ * error names it ("Command 3 of 4 failed"). Undo and redo move over the whole batch; the oldest entries make room.
  */
 export function commandsEditorDraft(db, id, input) {
   const { commands, by, why } = checkBatch(input);
@@ -216,10 +216,10 @@ export function commandsEditorDraft(db, id, input) {
     const steps = applyBatch(db, id, JSON.parse(row.project_json), commands);
     if (!steps.length) return decode(row, requireVersion(db, id));
     const project = steps.at(-1).after;
-    const entries = batchEntries(steps, { by, why, at: nowIso(), batchId: newId('bat') });
-    const history = fitBytes(appendEntries(JSON.parse(row.commands_json), row.cursor, entries), Buffer.byteLength(json(project)));
+    const entry = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat') });
+    const history = fitBytes(appendEntries(JSON.parse(row.commands_json), row.cursor, [entry]), Buffer.byteLength(json(project)));
     const draft = persist(db, id, row, project, history, history.length);
-    db.audit('owner', 'editor.batch', id, { types: steps.map((s) => s.command.type), by, rev: draft.rev });
+    db.audit(by, 'editor.batch', id, { types: entry.batch.kinds, by, rev: draft.rev });
     return draft;
   });
 }

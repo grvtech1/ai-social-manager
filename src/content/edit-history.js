@@ -1,10 +1,12 @@
 // The command log of an editor draft (the commands_json column) as pure helpers: no database, clock or randomness.
 // One entry = one command with the whole project before and after it. A BATCH (several commands applied together, such as
-// the items he accepts from one AI proposal) is stored as ordinary entries that share one `batch.id`, and undo/redo move
-// over the whole run in one step. Why ordinary entries and not one big one: code from before this phase reads each of
-// them as a plain entry (its own decode refuses any entry whose command is not one of today's kinds, and a refused draft
-// is lost work), so rolling the code back never strands an unapplied draft. Entries may also carry `by` ('owner' | 'rules' |
-// 'ai') and a short plain-text `why`; older entries have neither and read as the owner's. Nothing here changes the schema.
+// the items he accepts from one AI proposal) is ONE entry too: `command` is its first command, `before` the first command's
+// before, `after` the last command's after, plus `batch: { id, commands, kinds }` (the plan's shape, R5 2.4). So a batch
+// costs one of the 60 slots and two snapshots, and undo/redo move one entry. Code from before this phase reads such an
+// entry as a plain one (its decode checks only command, before, after and at and ignores other keys), so rolling the code
+// back never strands an unapplied draft: its undo and redo go to the project before and after the whole batch. Entries may
+// also carry `by` ('owner' | 'rules' | 'ai') and a short plain-text `why`; older entries have neither and read as the
+// owner's. Nothing here changes the schema.
 import { diffProjects } from './edit-diff/index.js';
 import { checkContextFits } from './edit-diff/context.js';
 import { parseEditorCommand } from './edit-project.js';
@@ -19,7 +21,10 @@ export const AUTHORS = Object.freeze(['owner', 'rules', 'ai']);
 
 const sum = (numbers) => numbers.reduce((total, n) => total + n, 0);
 const entryBytes = (entry) => Buffer.byteLength(JSON.stringify(entry)) + 1; // + the comma between entries
-const batchIdOf = (entry) => (typeof entry?.batch?.id === 'string' && entry.batch.id ? entry.batch.id : null);
+// A draft from an earlier build of this phase stored a batch as N plain entries that share `batch.id` and have no
+// `batch.commands`. None exist in production (nothing called commandsEditorDraft yet): this tolerant read keeps such a run
+// one undo step, and is the only reason the log is still read as steps.
+const legacyBatchId = (entry) => (typeof entry?.batch?.id === 'string' && entry.batch.id && !Array.isArray(entry.batch.commands) ? entry.batch.id : null);
 
 /** The check decode() always made of every saved entry. A plain Error: decode turns it into the resettable conflict. */
 export function checkEntries(entries) {
@@ -45,26 +50,34 @@ export function failedAt(index, total, error) {
   });
 }
 
+// These two commands carry a file check made by the server (prepareEditorCommand), which a batch cannot hold.
+const SINGLE_ONLY = new Set(['scene.clip', 'asset.relink']);
+
 /** A batch request checked at the boundary: 1 to MAX_BATCH commands, each parsed by the editor schema, a known author, a clean reason. */
 export function checkBatch(input) {
   const { commands, by, why } = input ?? {};
   if (!Array.isArray(commands) || commands.length < 1 || commands.length > MAX_BATCH) throw invalid(`Send between 1 and ${MAX_BATCH} editor commands`);
   if (!AUTHORS.includes(by)) throw invalid('Say who made this change: owner, rules or ai');
   const parsed = commands.map((command, i) => {
-    try { return parseEditorCommand(command); } catch (error) { throw failedAt(i, commands.length, error); }
+    try {
+      const checked = parseEditorCommand(command);
+      if (SINGLE_ONLY.has(checked.type)) throw invalid('A change that needs its file checked (trim a clip or relink a file) cannot be part of a batch. Send it on its own.');
+      return checked;
+    } catch (error) { throw failedAt(i, commands.length, error); }
   });
   return { commands: parsed, by, why: cleanWhy(why) };
 }
 
-/** Log entries for the steps of one batch: ordinary entries with the same time, author, reason and batch id. */
-export function batchEntries(steps, { by, why, at, batchId }) {
-  return steps.map(({ command, before, after }) => ({ command, before, after, at, by, ...(why ? { why } : {}), batch: { id: batchId } }));
+/** The ONE log entry of a batch whose effective steps are [{ command, before, after }]: the first command with the first before and the last after. */
+export function batchEntry(steps, { by, why, at, batchId }) {
+  const commands = steps.map((step) => step.command);
+  return { command: commands[0], before: steps[0].before, after: steps.at(-1).after, at, by, ...(why ? { why } : {}), batch: { id: batchId, commands, kinds: commands.map((c) => c.type) } };
 }
 
-/** The undo steps of a log as [{ id, start, end }]: a plain entry is a step, so is each run of neighbours sharing a batch id. */
+/** The undo steps of a log as [{ id, start, end }]: every entry is a step (a batch is one entry); only a legacy run sharing a batch id is one. */
 export function groupSteps(entries) {
   return entries.reduce((steps, entry, i) => {
-    const id = batchIdOf(entry);
+    const id = legacyBatchId(entry);
     const last = steps.at(-1);
     return id && last?.id === id ? [...steps.slice(0, -1), { ...last, end: i + 1 }] : [...steps, { id, start: i, end: i + 1 }];
   }, []);
@@ -104,10 +117,15 @@ export function fitBytes(entries, projectBytes) {
 const authorOf = (entry) => (AUTHORS.includes(entry.by) ? entry.by : 'owner');
 const whyOf = (entry) => (typeof entry.why === 'string' ? cleanWhy(entry.why) : null);
 
-function stepItem(entries, { start, end }, cursor) {
-  const first = entries[start];
-  const kinds = entries.slice(start, end).map((entry) => entry.command.type);
-  return { type: kinds[0], at: first.at, applied: end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kinds };
+/** The kinds of a step's commands: the batch's stored kinds, else the types of its entries (a plain entry, or a legacy run). */
+function kindsOf(entries, { start, end }) {
+  const stored = entries[start].batch?.kinds;
+  return Array.isArray(stored) && stored.length && stored.every((kind) => typeof kind === 'string') ? stored.slice(0, MAX_BATCH) : entries.slice(start, end).map((entry) => entry.command.type);
+}
+
+function stepItem(entries, step, cursor) {
+  const first = entries[step.start];
+  return { type: first.command.type, at: first.at, applied: step.end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kindsOf(entries, step) };
 }
 
 /** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds. Never reads a snapshot. */

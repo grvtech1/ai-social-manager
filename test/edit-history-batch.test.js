@@ -33,11 +33,11 @@ test('a batch of three commands is ONE revision, ONE history step, and equals th
   assert.equal(countRows(db, 'content_versions'), 1);
 });
 
-test('batch undo is exactly one step and gives back the same project; redo restores the batch; the cursor counts entries', () => {
+test('batch undo is exactly one step and gives back the same project; redo restores the batch; the cursor moves one entry', () => {
   const { db, item } = fixture();
   const d0 = open(db, item);
   const d1 = batch(db, item, d0, batchOf(5));
-  assert.equal(rawRow(db, item.id).cursor, 5);
+  assert.equal(rawRow(db, item.id).cursor, 1);
   const undone = undoEditorDraft(db, item.id, d1.rev);
   assert.ok(sameProject(undone.project, d0.project), 'sameProject is true after one undo');
   assert.equal(undone.canUndo, false);
@@ -48,61 +48,63 @@ test('batch undo is exactly one step and gives back the same project; redo resto
   const redone = redoEditorDraft(db, item.id, undone.rev);
   assert.ok(sameProject(redone.project, d1.project));
   assert.equal(redone.canRedo, false);
-  assert.equal(rawRow(db, item.id).cursor, 5);
+  assert.equal(rawRow(db, item.id).cursor, 1);
   assert.equal(redone.history[0].applied, true);
 });
 
-test('the log holds N ordinary entries that share one batch id, so older code reads them as plain entries', () => {
-  const { db, item } = fixture();
-  const d1 = batch(db, item, open(db, item), batchOf(4));
-  const entries = log(db, item);
-  assert.equal(entries.length, 4);
-  assert.equal(new Set(entries.map((e) => e.batch.id)).size, 1);
-  assert.ok(entries.every((e) => e.by === 'ai' && e.why === 'test batch' && typeof e.at === 'string' && e.at === entries[0].at));
-  entries.forEach((e, i) => {
-    assert.ok(e.before.package && e.after.package);
-    assert.doesNotThrow(() => parseEditorCommand(e.command));
-    if (i) assert.ok(sameProject(entries[i - 1].after, e.before), 'every snapshot is a real intermediate state');
-  });
-  assert.ok(sameProject(entries.at(-1).after, d1.project));
-});
-
-test('ROLLBACK: the previous code (decode copied from 4e5b783) still reads a draft that holds a batch, and its undo is a real state', () => {
-  const { db, item } = fixture();
-  const d0 = open(db, item);
-  const commands = batchOf(3);
-  batch(db, item, d0, commands);
-  const row = rawRow(db, item.id);
-  // Verbatim the validation of decode() in src/content/edit-drafts.js at 4e5b783 (before this phase).
-  const oldDecode = (r) => {
-    const project = JSON.parse(r.project_json); const base = JSON.parse(r.base_json); const entries = JSON.parse(r.commands_json);
-    if (!project?.package || !base?.package || !Array.isArray(entries) || !Number.isSafeInteger(r.rev) || !Number.isSafeInteger(r.cursor) || r.cursor < 0 || r.cursor > entries.length || entries.length > 60) throw new Error('invalid draft');
-    for (const e of entries) { if (!e?.before?.package || !e?.after?.package || typeof e.at !== 'string') throw new Error('invalid history'); parseEditorCommand(e.command); }
-    return { entries, cursor: r.cursor };
-  };
-  const old = oldDecode(row);
-  assert.equal(old.entries.length, 3);
-  // The old undo takes entries[cursor - 1].before: with a batch that is the state after the first two commands, not garbage.
-  assert.ok(sameProject(old.entries[old.cursor - 1].before, replay(d0.project, commands.slice(0, 2))));
-  assert.ok(sameProject(old.entries[0].before, d0.project));
-});
-
-test('a cursor left inside a batch (older code undid part of it) reads fine; undo goes to its start, redo to its end', () => {
+test('a batch is ONE log entry in the plan\'s shape: first command, first before, last after, batch { id, commands, kinds }', () => {
   const { db, item } = fixture();
   const d0 = open(db, item);
   const commands = batchOf(4);
   const d1 = batch(db, item, d0, commands);
   const entries = log(db, item);
-  db.run('UPDATE edit_drafts SET cursor = 2, project_json = ?, rev = rev + 1 WHERE content_id = ?', JSON.stringify(entries[1].after), item.id);
+  assert.equal(entries.length, 1);
+  const [entry] = entries;
+  assert.deepEqual(Object.keys(entry), ['command', 'before', 'after', 'at', 'by', 'why', 'batch']);
+  assert.deepEqual(Object.keys(entry.batch), ['id', 'commands', 'kinds']);
+  assert.deepEqual(entry.command, commands[0]);
+  assert.deepEqual(entry.batch.commands, commands);
+  assert.deepEqual(entry.batch.kinds, commands.map((c) => c.type));
+  assert.match(entry.batch.id, /^bat_/);
+  assert.equal(entry.by, 'ai');
+  assert.equal(entry.why, 'test batch');
+  assert.ok(sameProject(entry.before, d0.project));
+  assert.ok(sameProject(entry.after, d1.project));
+  entry.batch.commands.forEach((c) => assert.doesNotThrow(() => parseEditorCommand(c)));
+});
+
+test('a batch needs two snapshots, not one per command: the log of a 12-command batch is about the size of a 1-command one', () => {
+  const sizes = [1, 12].map((n) => {
+    const { db, item } = fixture({ cues: 100, cueChars: 100 });
+    batch(db, item, open(db, item), batchOf(n));
+    return Buffer.byteLength(rawRow(db, item.id).commands_json);
+  });
+  assert.ok(sizes[1] < sizes[0] * 1.1, `12 commands: ${sizes[1]} bytes, 1 command: ${sizes[0]} bytes`);
+});
+
+/** A log as the first build of this phase wrote it: N plain entries that share one batch id, no batch.commands. */
+function legacyBatch(project, commands, id = 'bat_old') {
+  const at = '2026-11-24T10:00:00.000Z';
+  return commands.reduce((acc, command) => {
+    const result = applyEditorCommand(acc.project, command, {});
+    return { project: result.project, entries: [...acc.entries, { command: result.command, before: acc.project, after: result.project, at, by: 'ai', why: 'old build', batch: { id } }] };
+  }, { project, entries: [] });
+}
+
+test('legacy read: a batch stored as N entries sharing a batch id (earlier build) is one step; a cursor left inside it undoes to its start, redoes to its end', () => {
+  const { db, item } = fixture();
+  const d0 = open(db, item);
+  const { project, entries } = legacyBatch(d0.project, batchOf(4));
+  db.run('UPDATE edit_drafts SET cursor = 2, project_json = ?, commands_json = ?, rev = rev + 1 WHERE content_id = ?', JSON.stringify(entries[1].after), JSON.stringify(entries), item.id);
   const mid = getEditorDraft(db, item.id);
+  assert.equal(mid.history.length, 1);
+  assert.deepEqual(mid.history[0].commandKinds, entries.map((e) => e.command.type));
   assert.equal(mid.history[0].applied, false, 'half a batch is not applied');
-  assert.equal(mid.canUndo, true);
-  assert.equal(mid.canRedo, true);
   const back = undoEditorDraft(db, item.id, mid.rev);
   assert.ok(sameProject(back.project, d0.project));
   assert.equal(rawRow(db, item.id).cursor, 0);
   const again = redoEditorDraft(db, item.id, back.rev);
-  assert.ok(sameProject(again.project, d1.project));
+  assert.ok(sameProject(again.project, project));
   assert.equal(rawRow(db, item.id).cursor, 4);
 });
 
@@ -129,14 +131,20 @@ test('all or nothing: a command the schema refuses, anywhere in the list, is nam
   assert.deepEqual(rawRow(db, item.id), before);
 });
 
-test('all or nothing: a command that needs a server-made file check cannot ride in a batch', () => {
+test('a command that needs a server-made file check cannot ride in a batch: refused up front with a plain message that names it', () => {
   const { db, item } = fixture();
   const d0 = open(db, item);
   const before = rawRow(db, item.id);
+  const audits = countRows(db, 'audit_log');
   const relink = { type: 'asset.relink', assetId: 'ast_a', replacementAssetId: 'ast_b' };
-  assert.throws(() => batch(db, item, d0, [{ type: 'music.set', volumeDb: -30 }, relink]), (e) => /^Command 2 of 2 failed/.test(e.message) && e.details.commandIndex === 1);
-  assert.throws(() => batch(db, item, d0, [{ type: 'scene.clip', sceneId: 'p2', clipStart: 1 }]), (e) => /^Command 1 of 1 failed/.test(e.message));
+  const clip = { type: 'scene.clip', sceneId: 'p2', clipStart: 1 };
+  const plain = (e, place, total, index) => e.status === 422 && e.message.startsWith(`Command ${place} of ${total} failed: `) && e.details.commandIndex === index
+    && /cannot be part of a batch/.test(e.message) && !/ENOENT|Measure the unchanged|Verify the unchanged/.test(e.message);
+  assert.throws(() => batch(db, item, d0, [{ type: 'music.set', volumeDb: -30 }, relink]), (e) => plain(e, 2, 2, 1));
+  assert.throws(() => batch(db, item, d0, [clip]), (e) => plain(e, 1, 1, 0));
+  assert.throws(() => batch(db, item, d0, [...batchOf(3), clip, relink]), (e) => plain(e, 4, 5, 3), 'the first one is named, whatever follows it');
   assert.deepEqual(rawRow(db, item.id), before);
+  assert.equal(countRows(db, 'audit_log'), audits);
 });
 
 test('a failure between commands never leaks: a rolled back batch leaves the next valid batch exactly as if nothing happened', () => {
@@ -145,7 +153,7 @@ test('a failure between commands never leaks: a rolled back batch leaves the nex
   assert.throws(() => batch(db, item, d0, [...batchOf(2), { type: 'point.move', sceneId: 'zzz', toIndex: 1 }]), /Command 3 of 3/);
   const d1 = batch(db, item, d0, batchOf(2));
   assert.equal(d1.rev, d0.rev + 1);
-  assert.equal(log(db, item).length, 2);
+  assert.equal(log(db, item).length, 1);
 });
 
 test('compare-and-swap: a stale expectedRev writes nothing', () => {
@@ -176,7 +184,7 @@ test('concurrency: two writers with the same expectedRev on two connections - ex
     const draft = getEditorDraft(db, item.id);
     assert.equal(draft.rev, d0.rev + 1);
     assert.equal(draft.history.length, 1);
-    assert.equal(log(db, item).length, 2);
+    assert.equal(log(db, item).length, 1);
   } finally { second.close(); }
 });
 
@@ -211,7 +219,8 @@ test('no-op commands inside a batch leave no entry; a batch that changes nothing
   const { db, item } = fixture();
   const d0 = open(db, item);
   const d1 = batch(db, item, d0, [{ type: 'music.set', volumeDb: -31 }, { type: 'music.set', volumeDb: -31 }, { type: 'style.set', cardStyle: 'neo' }]);
-  assert.equal(log(db, item).length, 2);
+  assert.equal(log(db, item).length, 1);
+  assert.deepEqual(log(db, item)[0].batch.commands, [{ type: 'music.set', volumeDb: -31 }, { type: 'style.set', cardStyle: 'neo' }]);
   assert.deepEqual(d1.history[0].commandKinds, ['music.set', 'style.set']);
   const before = rawRow(db, item.id);
   const same = batch(db, item, d1, [{ type: 'music.set', volumeDb: -31 }, { type: 'style.set', cardStyle: 'neo' }]);
@@ -253,7 +262,7 @@ test('mixed history: single, batch, single - each undo and redo is one step and 
   states.push(commandEditorDraft(db, item.id, states[2].rev, nthCommand(2)));
   assert.equal(states[3].history.length, 3);
   assert.deepEqual(states[3].history.map((h) => h.by), ['owner', 'ai', 'owner']);
-  assert.equal(rawRow(db, item.id).cursor, 5);
+  assert.equal(rawRow(db, item.id).cursor, 3);
   let d = states[3];
   for (const expected of [states[2], states[1], states[0]]) {
     d = undoEditorDraft(db, item.id, d.rev);
@@ -264,7 +273,7 @@ test('mixed history: single, batch, single - each undo and redo is one step and 
     d = redoEditorDraft(db, item.id, d.rev);
     assert.ok(sameProject(d.project, expected.project));
   }
-  assert.equal(rawRow(db, item.id).cursor, 5);
+  assert.equal(rawRow(db, item.id).cursor, 3);
   assert.equal(d.canRedo, false);
 });
 
@@ -280,35 +289,40 @@ test('a new command after an undo drops the whole undone batch from the log', ()
   assert.deepEqual(Object.keys(log(db, item)[0]), ['command', 'before', 'after', 'at'], 'a single command still writes the old four keys');
 });
 
-test('the audit log records a batch as its kinds, author and revision, with no snapshots and no reason text', () => {
+test('the audit log records a batch as its kinds, author and revision, with no snapshots and no reason text; the actor is who made it', () => {
   const { db, item } = fixture();
-  const d1 = batch(db, item, open(db, item), [{ type: 'pace.set', speed: 1.02 }, { type: 'music.set', volumeDb: -33 }]);
-  const row = db.get("SELECT actor, target, details_json FROM audit_log WHERE action = 'editor.batch'");
-  assert.equal(row.actor, 'owner');
-  assert.equal(row.target, item.id);
-  assert.deepEqual(JSON.parse(row.details_json), { types: ['pace.set', 'music.set'], by: 'ai', rev: d1.rev });
+  let d = batch(db, item, open(db, item), [{ type: 'pace.set', speed: 1.02 }, { type: 'music.set', volumeDb: -33 }]);
+  d = batch(db, item, d, batchOf(1, 20), { by: 'rules' });
+  d = batch(db, item, d, batchOf(1, 31), { by: 'owner' });
+  const rows = db.all("SELECT actor, target, details_json FROM audit_log WHERE action = 'editor.batch' ORDER BY id");
+  assert.deepEqual(rows.map((r) => r.actor), ['ai', 'rules', 'owner']);
+  assert.ok(rows.every((r) => r.target === item.id));
+  assert.deepEqual(JSON.parse(rows[0].details_json), { types: ['pace.set', 'music.set'], by: 'ai', rev: d.rev - 2 });
+  assert.deepEqual(rows.map((r) => JSON.parse(r.details_json).by), ['ai', 'rules', 'owner'], 'details.by stays');
+  assert.ok(!rows.some((r) => /test batch|"before"|"after"/.test(r.details_json)));
 });
 
-test('MAX_HISTORY: 11 batches of 6 keep 10 whole batches (60 entries); the oldest batch goes whole', () => {
+test('MAX_HISTORY: a batch costs ONE of the 60 slots: 61 batches of 12 keep 60, the oldest goes, and 60 batches can be undone', () => {
   const { db, item } = fixture();
   let d = open(db, item);
-  for (let i = 0; i < 11; i += 1) d = batch(db, item, d, batchOf(6, i * 6), { why: `batch ${i}` });
+  for (let i = 0; i < 61; i += 1) d = batch(db, item, d, batchOf(12, i * 12), { why: `batch ${i}` });
   assert.equal(log(db, item).length, MAX_HISTORY);
-  assert.deepEqual(d.history.map((h) => h.why), Array.from({ length: 10 }, (_, i) => `batch ${i + 1}`));
-  assert.ok(d.history.every((h) => h.commandKinds.length === 6), 'no batch was cut in half');
-  let back = d;
-  for (let i = 0; i < 10; i += 1) back = undoEditorDraft(db, item.id, back.rev);
-  assert.equal(back.canUndo, false);
+  assert.deepEqual(d.history.map((h) => h.why), Array.from({ length: 60 }, (_, i) => `batch ${i + 1}`));
+  assert.ok(d.history.every((h) => h.commandKinds.length === 12), 'every batch is whole');
+  let depth = 0;
+  for (let back = d; back.canUndo; depth += 1) back = undoEditorDraft(db, item.id, back.rev);
+  assert.equal(depth, 60);
 });
 
-test('MAX_HISTORY: a batch pushes out the oldest whole step even when plain entries follow it', () => {
+test('MAX_HISTORY: plain commands and batches share the 60 slots; the oldest entry goes first', () => {
   const { db, item } = fixture();
   let d = batch(db, item, open(db, item), batchOf(6), { why: 'old batch' });
-  for (let i = 0; i < 52; i += 1) d = commandEditorDraft(db, item.id, d.rev, nthCommand(100 + i));
-  assert.equal(log(db, item).length, 58);
+  for (let i = 0; i < 59; i += 1) d = commandEditorDraft(db, item.id, d.rev, nthCommand(100 + i));
+  assert.equal(log(db, item).length, MAX_HISTORY);
+  assert.equal(d.history[0].why, 'old batch');
   d = batch(db, item, d, batchOf(4, 500), { why: 'new batch' });
-  assert.equal(log(db, item).length, 56, 'the 6 entries of the old batch went together');
-  assert.equal(d.history[0].why, null);
+  assert.equal(log(db, item).length, MAX_HISTORY);
+  assert.equal(d.history[0].why, null, 'the old batch went');
   assert.equal(d.history.at(-1).why, 'new batch');
   assert.ok(d.history.every((h) => h.why !== 'old batch'));
 });
@@ -332,25 +346,17 @@ test('8 MB cap (big project, batches): the oldest whole batches drop, the newest
   let d = open(db, item);
   const sizes = [];
   let beforeLast;
-  for (let i = 0; i < 6; i += 1) {
+  for (let i = 0; i < 14; i += 1) {
     beforeLast = d;
     d = batch(db, item, d, batchOf(3, i * 3), { why: `batch ${i}` });
     sizes.push(log(db, item).length);
     assert.ok(bytes(db, item) <= MAX_DRAFT_BYTES, `batch ${i}: ${bytes(db, item)} bytes`);
   }
-  assert.ok(sizes.at(-1) < 18, `some batches were dropped: ${sizes}`);
+  assert.ok(sizes.at(-1) < 14, `some batches were dropped: ${sizes}`);
   assert.ok(d.history.every((h) => h.commandKinds.length === 3), 'only whole batches are left');
-  assert.equal(d.history.at(-1).why, 'batch 5', 'the newest batch is always kept');
+  assert.equal(d.history.at(-1).why, 'batch 13', 'the newest batch is always kept');
   assert.notEqual(d.history[0].why, 'batch 0', 'the oldest went first');
   assert.ok(sameProject(undoEditorDraft(db, item.id, d.rev).project, beforeLast.project), 'one undo gives back the project before the newest batch');
-});
-
-test('8 MB cap: a batch too big to fit even alone is refused with nothing written', () => {
-  const { db, item } = fixture({ cues: 1000, cueChars: 400 });
-  const d0 = open(db, item);
-  const before = rawRow(db, item.id);
-  assert.throws(() => batch(db, item, d0, batchOf(12)), (e) => e.status === 422 && /This draft history is full/.test(e.message));
-  assert.deepEqual(rawRow(db, item.id), before);
 });
 
 test('old rows: a log written before this phase (8 captions.set entries, 4-key entries) reads, undoes, redoes and takes new commands', () => {

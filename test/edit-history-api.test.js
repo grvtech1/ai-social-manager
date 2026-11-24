@@ -188,13 +188,14 @@ test('one editor read with a full 60-entry history stays cheap (the list does no
   const f = fixture();
   const call = client(f);
   let d = await call('GET', '');
-  for (let i = 0; i < 10; i += 1) d = add(f.db, f.item, d, batchOf(6, i * 6));
+  for (let i = 0; i < 60; i += 1) d = add(f.db, f.item, d, batchOf(6, i * 6));
   assert.equal(JSON.parse(rawRow(f.db, f.item.id).commands_json).length, 60);
   await call('GET', '');
   const t0 = process.hrtime.bigint();
   const read = await call('GET', '');
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-  console.log(`edit-history: GET /editor with 60 entries (10 batches of 6) took ${ms.toFixed(1)} ms; commands_json ${rawRow(f.db, f.item.id).commands_json.length} bytes`);
-  assert.equal(read.history.length, 10);
+  console.log(`edit-history: GET /editor with 60 entries (60 batches of 6) took ${ms.toFixed(1)} ms; commands_json ${rawRow(f.db, f.item.id).commands_json.length} bytes`);
+  assert.equal(read.history.length, 60);
+  assert.ok(read.history.every((h) => h.commandKinds.length === 6));
   assert.ok(ms < 250, `${ms} ms`);
 });

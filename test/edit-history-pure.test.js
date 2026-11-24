@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AppError } from '../src/core/errors.js';
 import {
-  AUTHORS, MAX_BATCH, MAX_DRAFT_BYTES, MAX_HISTORY, MAX_WHY, appendEntries, batchEntries, checkBatch, checkEntries, cleanWhy,
+  AUTHORS, MAX_BATCH, MAX_DRAFT_BYTES, MAX_HISTORY, MAX_WHY, appendEntries, batchEntry, checkBatch, checkEntries, cleanWhy,
   failedAt, fitBytes, groupSteps, historyItems, moveCursor, stepDetail,
 } from '../src/content/edit-history.js';
 import { diffProjects } from '../src/content/edit-diff/index.js';
@@ -13,7 +13,13 @@ const AT = '2026-11-24T10:00:00.000Z';
 const proj = (tag) => ({ package: { tag } });
 // A plain (old-format) entry whose snapshots are labelled so a test can tell which one it got.
 const plain = (n, type = 'style.set') => ({ command: { type, cardStyle: 'blue' }, before: proj(`s${n}`), after: proj(`s${n + 1}`), at: AT });
-const batch = (id, n, size, by = 'ai') => Array.from({ length: size }, (_, i) => ({ ...plain(n + i), by, batch: { id } }));
+// A batch as the plan stores it: ONE entry, first command, first before, last after, batch { id, commands, kinds }.
+const oneBatch = (id, n, size, by = 'ai') => {
+  const commands = Array.from({ length: size }, (_, i) => ({ type: 'style.set', cardStyle: ['blue', 'pink', 'neo'][i % 3] }));
+  return { command: commands[0], before: proj(`s${n}`), after: proj(`s${n + size}`), at: AT, by, batch: { id, commands, kinds: commands.map((c) => c.type) } };
+};
+// A batch as the first build of this phase stored it: N plain entries sharing a batch id (no batch.commands).
+const legacyRun = (id, n, size, by = 'ai') => Array.from({ length: size }, (_, i) => ({ ...plain(n + i), by, batch: { id } }));
 const entryCommand = (e) => e.command.type;
 
 test('constants: today\'s limits are kept and a batch is at most the plan\'s 12 items', () => {
@@ -40,10 +46,15 @@ test('cleanWhy: no markup, no control characters, one line, at most 160 characte
   for (const bad of [42, {}, ['a'], true]) assert.throws(() => cleanWhy(bad), (e) => e.status === 422 && /plain text/.test(e.message));
 });
 
-test('groupSteps: one step per plain entry, one per run of the same batch id', () => {
+test('groupSteps: every entry is a step, and a batch is one entry', () => {
   assert.deepEqual(groupSteps([]), []);
   assert.deepEqual(groupSteps([plain(0), plain(1)]), [{ id: null, start: 0, end: 1 }, { id: null, start: 1, end: 2 }]);
-  const log = [plain(0), ...batch('b1', 1, 3), ...batch('b2', 4, 2), plain(6), ...batch('b1', 7, 1)];
+  const log = [plain(0), oneBatch('b1', 1, 3), oneBatch('b1', 4, 2), plain(6)];
+  assert.deepEqual(groupSteps(log).map(({ start, end }) => [start, end]), [[0, 1], [1, 2], [2, 3], [3, 4]], 'even the same id twice never merges entries that carry their commands');
+});
+
+test('groupSteps (legacy read): a run of neighbours sharing a batch id and having no batch.commands is one step', () => {
+  const log = [plain(0), ...legacyRun('b1', 1, 3), ...legacyRun('b2', 4, 2), plain(6), ...legacyRun('b1', 7, 1)];
   assert.deepEqual(groupSteps(log).map(({ start, end }) => [start, end]), [[0, 1], [1, 4], [4, 6], [6, 7], [7, 8]]);
   assert.equal(groupSteps(log).length, 5, 'the same id again after another entry is a new step: only neighbours group');
 });
@@ -65,29 +76,36 @@ test('moveCursor on plain entries is exactly the old one-step undo and redo', ()
   assert.equal(moveCursor([], 0, 1), null);
 });
 
-test('moveCursor: a batch is one step in both directions', () => {
-  const log = [plain(0), ...batch('b', 1, 4), plain(5)];
-  assert.deepEqual(moveCursor(log, 6, -1), { cursor: 5, project: log[5].before });
-  assert.deepEqual(moveCursor(log, 5, -1), { cursor: 1, project: log[1].before }, 'undo jumps over all four entries');
-  assert.deepEqual(moveCursor(log, 1, 1), { cursor: 5, project: log[4].after }, 'redo lands after the last entry of the batch');
+test('moveCursor: a batch is one entry, so undo and redo move over it like over any entry', () => {
+  const log = [plain(0), oneBatch('b', 1, 4), plain(5)];
+  assert.deepEqual(moveCursor(log, 3, -1), { cursor: 2, project: log[2].before });
+  assert.deepEqual(moveCursor(log, 2, -1), { cursor: 1, project: log[1].before }, 'undo gives the project before the whole batch');
+  assert.deepEqual(moveCursor(log, 1, 1), { cursor: 2, project: log[1].after }, 'redo gives the project after the whole batch');
   assert.deepEqual(moveCursor(log, 1, -1), { cursor: 0, project: log[0].before });
 });
 
-test('moveCursor: a cursor inside a batch (left there by older code) undoes to its start and redoes to its end', () => {
-  const log = [plain(0), ...batch('b', 1, 4), plain(5)];
+test('moveCursor (legacy read): a run of entries sharing a batch id is one step in both directions', () => {
+  const log = [plain(0), ...legacyRun('b', 1, 4), plain(5)];
+  assert.deepEqual(moveCursor(log, 6, -1), { cursor: 5, project: log[5].before });
+  assert.deepEqual(moveCursor(log, 5, -1), { cursor: 1, project: log[1].before }, 'undo jumps over all four entries');
+  assert.deepEqual(moveCursor(log, 1, 1), { cursor: 5, project: log[4].after }, 'redo lands after the last entry of the batch');
+});
+
+test('moveCursor (legacy read): a cursor inside a run undoes to its start and redoes to its end', () => {
+  const log = [plain(0), ...legacyRun('b', 1, 4), plain(5)];
   assert.deepEqual(moveCursor(log, 3, -1), { cursor: 1, project: log[1].before });
   assert.deepEqual(moveCursor(log, 3, 1), { cursor: 5, project: log[4].after });
 });
 
 test('appendEntries: a new step drops the redo branch, never mutates, and keeps the old entries before it', () => {
-  const log = [plain(0), ...batch('b', 1, 3), plain(4)];
+  const log = [plain(0), oneBatch('b', 1, 3), plain(4)];
   const frozen = Object.freeze([...log]);
-  const added = batch('c', 5, 2);
-  const next = appendEntries(frozen, 4, added);
-  assert.equal(next.length, 6);
-  assert.deepEqual(next.slice(0, 4), log.slice(0, 4));
-  assert.deepEqual(next.slice(4), added);
-  assert.equal(frozen.length, 5);
+  const added = [oneBatch('c', 5, 2)];
+  const next = appendEntries(frozen, 2, added);
+  assert.equal(next.length, 3);
+  assert.deepEqual(next.slice(0, 2), log.slice(0, 2), 'the entry after the cursor (the redo branch) is gone');
+  assert.deepEqual(next.slice(2), added);
+  assert.equal(frozen.length, 3);
   assert.deepEqual(appendEntries([], 0, [plain(0)]).map(entryCommand), ['style.set']);
 });
 
@@ -98,17 +116,27 @@ test('appendEntries: over 60 entries the oldest whole steps go; one plain entry 
   assert.deepEqual(next, [...sixty.slice(1), plain(60)]);
 });
 
-test('appendEntries: a batch is never cut in half by the 60-entry limit', () => {
-  const old = [...batch('old', 0, 6), ...Array.from({ length: 52 }, (_, i) => plain(10 + i))];
+test('appendEntries: a batch takes one slot of the 60: the oldest entry goes, whatever it is', () => {
+  const old = [oneBatch('old', 0, 12), ...Array.from({ length: 59 }, (_, i) => plain(20 + i))];
+  assert.equal(old.length, 60);
+  const next = appendEntries(old, 60, [oneBatch('new', 100, 12)]);
+  assert.equal(next.length, 60);
+  assert.ok(next.every((e) => e.batch?.id !== 'old'));
+  assert.equal(next.at(-1).batch.id, 'new');
+  assert.equal(appendEntries(old.slice(0, 59), 59, [oneBatch('new', 100, 12)]).length, 60, 'under the limit nothing goes');
+});
+
+test('appendEntries (legacy read): a run of entries sharing a batch id is never cut in half by the 60-entry limit', () => {
+  const old = [...legacyRun('old', 0, 6), ...Array.from({ length: 52 }, (_, i) => plain(10 + i))];
   assert.equal(old.length, 58);
-  const next = appendEntries(old, 58, batch('new', 100, 4));
-  assert.equal(next.length, 56, 'the whole 6-entry batch went, not 2 entries of it');
+  const next = appendEntries(old, 58, legacyRun('new', 100, 4));
+  assert.equal(next.length, 56, 'the whole 6-entry run went, not 2 entries of it');
   assert.ok(next.every((e) => e.batch?.id !== 'old'));
   assert.deepEqual(next.slice(-4).map((e) => e.batch.id), ['new', 'new', 'new', 'new']);
 });
 
 test('appendEntries: the newest step always stays', () => {
-  const huge = batch('big', 0, MAX_HISTORY + 5);
+  const huge = legacyRun('big', 0, MAX_HISTORY + 5);
   assert.equal(appendEntries([], 0, huge).length, MAX_HISTORY + 5, 'one step cannot be dropped to make room for itself');
 });
 
@@ -139,11 +167,27 @@ test('historyItems: old entries read as the owner, with no reason, and keep type
 });
 
 test('historyItems: a batch is one item whose type is its first command and whose commandKinds list every command', () => {
+  const kinds = ['pace.set', 'music.set', 'captions.set'];
+  const entry = { ...plain(0, 'pace.set'), by: 'ai', why: 'tidy up', batch: { id: 'b', commands: kinds.map((type) => ({ type })), kinds } };
+  const items = historyItems([plain(9, 'style.set'), entry], 2);
+  assert.equal(items.length, 2);
+  assert.deepEqual(items[1], { type: 'pace.set', at: AT, applied: true, by: 'ai', why: 'tidy up', commandKinds: kinds });
+  assert.equal(historyItems([entry], 0)[0].applied, false);
+  assert.equal(historyItems([entry], 1)[0].applied, true);
+});
+
+test('historyItems: stored kinds that are not a list of strings fall back to the entry\'s own command; at most 12 are shown', () => {
+  const withKinds = (kinds) => ({ ...plain(0, 'pace.set'), batch: { id: 'b', commands: [], kinds } });
+  for (const bad of [null, 'pace.set', [], [1, 2], ['a', 5], { 0: 'a' }]) assert.deepEqual(historyItems([withKinds(bad)], 1)[0].commandKinds, ['pace.set'], JSON.stringify(bad));
+  assert.equal(historyItems([withKinds(Array.from({ length: 40 }, () => 'style.set'))], 1)[0].commandKinds.length, MAX_BATCH);
+});
+
+test('historyItems (legacy read): a run of entries sharing a batch id is one item listing each command', () => {
   const entries = ['pace.set', 'music.set', 'captions.set'].map((type, i) => ({ ...plain(i, type), by: 'ai', why: 'tidy up', batch: { id: 'b' } }));
   const items = historyItems([plain(9, 'style.set'), ...entries], 4);
   assert.equal(items.length, 2);
   assert.deepEqual(items[1], { type: 'pace.set', at: AT, applied: true, by: 'ai', why: 'tidy up', commandKinds: ['pace.set', 'music.set', 'captions.set'] });
-  assert.equal(historyItems(entries, 2)[0].applied, false, 'a batch counts as applied only when all of it is');
+  assert.equal(historyItems(entries, 2)[0].applied, false, 'a run counts as applied only when all of it is');
   assert.equal(historyItems(entries, 3)[0].applied, true);
 });
 
@@ -195,6 +239,18 @@ test('checkBatch names the failing command: number, of how many, and the zero-ba
   assert.throws(() => checkBatch({ commands, by: 'ai' }), (e) => e instanceof AppError && e.status === 422 && /^Command 3 of 3 failed: /.test(e.message) && e.details.commandIndex === 2 && Array.isArray(e.details.cause));
 });
 
+test('checkBatch refuses scene.clip and asset.relink up front: they need a file check made by the server, one command at a time', () => {
+  const neo = { type: 'style.set', cardStyle: 'neo' };
+  const clip = { type: 'scene.clip', sceneId: 'p2', clipStart: 1 };
+  const relink = { type: 'asset.relink', assetId: 'ast_a', replacementAssetId: 'ast_b' };
+  const refused = (e, place, total) => e instanceof AppError && e.status === 422 && e.details.commandIndex === place - 1
+    && e.message === `Command ${place} of ${total} failed: A change that needs its file checked (trim a clip or relink a file) cannot be part of a batch. Send it on its own.`;
+  assert.throws(() => checkBatch({ commands: [neo, relink], by: 'ai' }), (e) => refused(e, 2, 2));
+  assert.throws(() => checkBatch({ commands: [clip], by: 'ai' }), (e) => refused(e, 1, 1));
+  assert.throws(() => checkBatch({ commands: [neo, neo, clip, relink], by: 'rules' }), (e) => refused(e, 3, 4), 'the first one is named');
+  assert.throws(() => checkBatch({ commands: [neo, { ...clip, extra: 1 }], by: 'ai' }), (e) => /^Command 2 of 2 failed/.test(e.message) && !/cannot be part of a batch/.test(e.message), 'a malformed one is reported by the schema first');
+});
+
 test('failedAt keeps the error\'s code, status and hint and adds the position; other errors pass through', () => {
   const original = new AppError('not_found', 'Point not found', { status: 404, hint: 'try again' });
   const wrapped = failedAt(1, 4, original);
@@ -208,29 +264,37 @@ test('failedAt keeps the error\'s code, status and hint and adds the position; o
   assert.equal(failedAt(0, 1, internal), internal);
 });
 
-test('batchEntries: one ordinary entry per step, sharing one batch id, one time and one author', () => {
+test('batchEntry: ONE entry: the first command, the first before, the last after, and the batch with every command and kind', () => {
   const steps = [
     { command: { type: 'style.set', cardStyle: 'neo' }, before: proj('a'), after: proj('b') },
     { command: { type: 'music.set', volumeDb: -20 }, before: proj('b'), after: proj('c') },
+    { command: { type: 'pace.set', speed: 1.02 }, before: proj('c'), after: proj('d') },
   ];
-  const entries = batchEntries(steps, { by: 'ai', why: 'because', at: AT, batchId: 'bat_1' });
-  assert.deepEqual(entries, [
-    { command: steps[0].command, before: proj('a'), after: proj('b'), at: AT, by: 'ai', why: 'because', batch: { id: 'bat_1' } },
-    { command: steps[1].command, before: proj('b'), after: proj('c'), at: AT, by: 'ai', why: 'because', batch: { id: 'bat_1' } },
-  ]);
-  assert.equal('why' in batchEntries(steps, { by: 'rules', why: null, at: AT, batchId: 'b' })[0], false, 'no reason, no key');
-  for (const e of entries) assert.doesNotThrow(() => checkEntries([e]), 'the old decode check accepts every entry of a batch');
+  const entry = batchEntry(steps, { by: 'ai', why: 'because', at: AT, batchId: 'bat_1' });
+  assert.deepEqual(entry, {
+    command: steps[0].command, before: proj('a'), after: proj('d'), at: AT, by: 'ai', why: 'because',
+    batch: { id: 'bat_1', commands: steps.map((s) => s.command), kinds: ['style.set', 'music.set', 'pace.set'] },
+  });
+  assert.equal('why' in batchEntry(steps, { by: 'rules', why: null, at: AT, batchId: 'b' }), false, 'no reason, no key');
+  assert.doesNotThrow(() => checkEntries([entry]), 'the old decode check accepts the entry: it reads command, before, after and at only');
+  assert.equal(batchEntry(steps.slice(0, 1), { by: 'owner', why: null, at: AT, batchId: 'b' }).batch.kinds.length, 1, 'a batch of one is still a batch');
+});
+
+test('batchEntry never changes its input', () => {
+  const steps = Object.freeze([Object.freeze({ command: Object.freeze({ type: 'style.set', cardStyle: 'neo' }), before: proj('a'), after: proj('b') })]);
+  const entry = batchEntry(steps, { by: 'ai', why: null, at: AT, batchId: 'b' });
+  assert.deepEqual(entry.batch.commands, [steps[0].command], 'frozen inputs: any write would have thrown');
 });
 
 test('stepDetail: the summary is the P1 diff between the first before and the last after of the step', () => {
   const start = baseProject();
   const mid = afterCommands(start, { type: 'pace.set', speed: 1.03 });
   const end = afterCommands(mid, { type: 'music.set', volumeDb: -30 });
-  const entries = batchEntries([
+  const entries = [batchEntry([
     { command: { type: 'pace.set', speed: 1.03 }, before: start, after: mid },
     { command: { type: 'music.set', volumeDb: -30 }, before: mid, after: end },
-  ], { by: 'ai', why: 'calmer', at: AT, batchId: 'b' });
-  const detail = stepDetail([plain(0), ...entries], 1, 3, {});
+  ], { by: 'ai', why: 'calmer', at: AT, batchId: 'b' })];
+  const detail = stepDetail([plain(0), ...entries], 1, 2, {});
   assert.equal(detail.index, 1);
   assert.deepEqual({ ...detail, summary: undefined }, { index: 1, type: 'pace.set', at: AT, applied: true, by: 'ai', why: 'calmer', commandKinds: ['pace.set', 'music.set'], summary: undefined });
   assert.deepEqual(detail.summary.items, diffProjects(start, end, {}));
@@ -241,12 +305,12 @@ test('stepDetail: the summary is the P1 diff between the first before and the la
 test('stepDetail: a step that changed nothing in the end has an empty summary; a bad index is null', () => {
   const start = baseProject();
   const up = afterCommands(start, { type: 'music.set', volumeDb: -30 });
-  const entries = batchEntries([
+  const entries = [batchEntry([
     { command: { type: 'music.set', volumeDb: -30 }, before: start, after: up },
     { command: { type: 'music.set', volumeDb: -20 }, before: up, after: start },
-  ], { by: 'owner', why: null, at: AT, batchId: 'b' });
-  assert.deepEqual(stepDetail(entries, 0, 2, {}).summary, { total: 0, kinds: {}, items: [] });
-  for (const i of [-1, 1, 99, 0.5, NaN]) assert.equal(stepDetail(entries, i, 2, {}), null);
+  ], { by: 'owner', why: null, at: AT, batchId: 'b' })];
+  assert.deepEqual(stepDetail(entries, 0, 1, {}).summary, { total: 0, kinds: {}, items: [] });
+  for (const i of [-1, 1, 99, 0.5, NaN]) assert.equal(stepDetail(entries, i, 1, {}), null);
 });
 
 test('stepDetail: a render context with a point the step\'s before no longer has is left out instead of refused', () => {
@@ -266,7 +330,7 @@ test('stepDetail: a render context with a point the step\'s before no longer has
 test('stepDetail never changes its input', () => {
   const start = baseProject();
   const end = afterCommands(start, { type: 'music.set', volumeDb: -30 });
-  const entries = Object.freeze(batchEntries([{ command: { type: 'music.set', volumeDb: -30 }, before: start, after: end }], { by: 'ai', why: null, at: AT, batchId: 'b' }));
+  const entries = Object.freeze([batchEntry([{ command: { type: 'music.set', volumeDb: -30 }, before: start, after: end }], { by: 'ai', why: null, at: AT, batchId: 'b' })]);
   const copy = structuredClone(entries);
   stepDetail(entries, 0, 1, {});
   assert.deepEqual(entries, copy);
