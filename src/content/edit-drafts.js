@@ -129,14 +129,16 @@ function commandContext(db, id, command, prepared, project) {
     const pt = project.package.takePlan?.points?.find(p => p.sceneId === scene.id);
     if (!pt) return {};
     const take = ownedTake(db, id, pt.takeId);
-    const transcript = savedTranscript(take);
-    const rawWords = transcript?.words ?? [];
-    const useAligned = Boolean(getSettings(db).production?.captions?.alignedTimes);
-    const aligned = useAligned ? (take.meta.transcriptAligned ?? null) : null;
-    const trimWords = aligned ? applyTranscriptAligned(rawWords, aligned) : rawWords;
-    return { trimTakeId: pt.takeId, trimWords, trimPointStart: pt.start, trimPointEnd: pt.end };
+    return { trimTakeId: pt.takeId, trimWords: trimTakeWords(db, take), trimPointStart: pt.start, trimPointEnd: pt.end };
   }
   return {};
+}
+/** The words a trim at a word boundary reads: the take's measured words, on the aligned clock when production.captions.alignedTimes is on. `take` has `.meta`. */
+export function trimTakeWords(db, take) {
+  const rawWords = savedTranscript(take)?.words ?? [];
+  const useAligned = Boolean(getSettings(db).production?.captions?.alignedTimes);
+  const aligned = useAligned ? (take.meta.transcriptAligned ?? null) : null;
+  return aligned ? applyTranscriptAligned(rawWords, aligned) : rawWords;
 }
 function assertMusic(db, id, music) {
   if (!music?.assetId) return;

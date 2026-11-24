@@ -150,12 +150,12 @@ function trimCheck(command, world) {
   const win = world.windows.find((w) => w.sceneId === scene.id);
   const take = win ? world.takes.get(win.takeId) : null;
   if (!take) return { reason: 'This point has no take words to trim at' };
-  const word = take.words[command.wordIndex];
+  const word = take.trimWords[command.wordIndex]; // the words the editor's trim reads: aligned times when that setting is on
   if (!word) return { reason: `Word ${command.wordIndex} is not in the words listed` };
   if (word.est) return { reason: ESTIMATED };
   const cutS = command.side === 'end' ? span(word.end, win.end) : span(win.start, word.start);
   if (cutS <= 0) return { reason: 'The trim would cut nothing' };
-  return { ...plainCheck(command), context: { trimTakeId: win.takeId, trimWords: take.words, trimPointStart: win.start, trimPointEnd: win.end }, cutS };
+  return { ...plainCheck(command), context: { trimTakeId: win.takeId, trimWords: take.trimWords, trimPointStart: win.start, trimPointEnd: win.end }, cutS };
 }
 
 function captionCheck(command, world) {

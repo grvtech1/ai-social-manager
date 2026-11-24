@@ -34,7 +34,7 @@ function takeIdsOf(project) {
 
 /**
  * The takes the model sees: only those the project's take plan uses, each with its measured words (file clock) as far as
- * the 3,000-word budget lasts. [{ id, words, total, shown, limitS }]. A take whose words are malformed is left out.
+ * the 3,000-word budget lasts. [{ id, words, trimWords, total, shown, limitS }]. A take whose words are malformed is left out.
  */
 export function visibleTakes(project, ctx) {
   const given = isObject(ctx?.takes) ? ctx.takes : {};
@@ -43,8 +43,10 @@ export function visibleTakes(project, ctx) {
     if (!words || !words.slice(0, MAX_WORDS).every(isWord)) return out;
     const room = Math.max(0, MAX_WORDS - out.reduce((sum, t) => sum + t.shown, 0));
     const shown = words.slice(0, room);
+    const aligned = given[id].trimWords; // the words a trim reads (aligned times when that setting is on); the same words when it is not given or does not fit
+    const trimWords = Array.isArray(aligned) && aligned.length === words.length && aligned.slice(0, room).every(isWord) ? aligned.slice(0, room) : shown;
     const limit = given[id].limitS;
-    return [...out, { id, words: shown, total: words.length, shown: shown.length, limitS: finite(limit) && limit > 0 ? limit : (words.at(-1)?.end ?? 0) }];
+    return [...out, { id, words: shown, trimWords, total: words.length, shown: shown.length, limitS: finite(limit) && limit > 0 ? limit : (words.at(-1)?.end ?? 0) }];
   }, []);
 }
 

@@ -4,7 +4,7 @@
 import { conflict } from '../../core/errors.js';
 import { parseJson } from '../../core/util.js';
 import { savedTranscript } from '../../media/transcript.js';
-import { assertMovableRecording } from '../edit-drafts.js';
+import { assertMovableRecording, trimTakeWords } from '../edit-drafts.js';
 import { editorCaptions } from '../editor-preview.js';
 import { currentVersion, latestRender } from '../store.js';
 
@@ -21,13 +21,17 @@ export function baseFacts(db, settings, contentId) {
   return { createdBy: version.created_by, aiMode: settings.aiEdit?.ai, imported };
 }
 
-/** Takes of this video with a saved transcript: { [assetId]: { words (file clock), limitS } }, the way the editor reads them. */
+/**
+ * Takes of this video with a saved transcript: { [assetId]: { words (file clock), trimWords, limitS } }, the way the editor reads
+ * them. `trimWords` are the words a trim reads (aligned times when production.captions.alignedTimes is on), from the editor's own function.
+ */
 function takesOf(db, contentId) {
   const rows = db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'take_video' ORDER BY created_at, id LIMIT ?", contentId, MAX_TAKES);
   return Object.fromEntries(rows.flatMap((row) => {
     const words = savedTranscript(row)?.words;
     if (!words) return [];
-    return [[row.id, { words, limitS: parseJson(row.meta_json, {}).takeLook?.seconds ?? words.at(-1)?.end ?? 0 }]];
+    const meta = parseJson(row.meta_json, {});
+    return [[row.id, { words, trimWords: trimTakeWords(db, { ...row, meta }), limitS: meta.takeLook?.seconds ?? words.at(-1)?.end ?? 0 }]];
   }));
 }
 
