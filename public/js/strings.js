@@ -432,5 +432,7 @@ export const REEL_ENGINE = Object.freeze({
   rangeTo: 'To (seconds)',
   rangeHint: 'Leave both empty to preview the whole reel.',
   rangeBad: 'Give both From and To as seconds (0 or more), or leave both empty.',
+  rangePart: 'Part of the reel: {start} to {end} (frames {f0} to {last}, {frames} frames at {fps} fps). 0:00 in this preview is {start} of the reel.',
+  rangeClock: 'Preview clock: {first} to {end}.',
   rangeSound: Object.freeze({ mix: 'Sound: the reel’s sound mix, cut to the same frames.', voice: 'Sound: the narration, cut to the same frames.', none: 'Picture only: this reel has no sound file.' }),
 });

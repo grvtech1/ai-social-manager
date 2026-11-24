@@ -84,11 +84,15 @@ export function rangeBody(from, to) {
   return { range: { start, end } };
 }
 
+const fill = (template, vars) => String(template).replace(/\{(\w+)\}/g, (whole, k) => (k in vars ? String(vars[k]) : whole));
+
 function rangeHtml(r) {
   const g = r.range;
-  const part = `Part of the reel: ${secs3(g.start)} to ${secs3(g.end)} (frames ${g.f0} to ${g.f1 - 1}, ${g.frames} frames at ${g.fps} fps). 0:00 in this preview is ${secs3(g.start)} of the reel.`;
+  const clock = previewClock(g); // the preview's own clock (first frame 0:00) against the reel's
+  const part = fill(T.rangePart, { start: secs3(g.start), end: secs3(g.end), f0: g.f0, last: g.f1 - 1, frames: g.frames, fps: g.fps });
+  const times = fill(T.rangeClock, { first: clock.label(0), end: clock.label(clock.durationS) });
   const sound = r.audioMode === 'none' ? T.rangeSound.none : T.rangeSound[r.previewAudio] ?? '';
-  return html`<p class="small" data-re-range>${part}</p>${sound ? html`<p class="small muted">${sound}</p>` : ''}`;
+  return html`<p class="small" data-re-range>${part}</p><p class="small muted" data-re-clock>${times}</p>${sound ? html`<p class="small muted">${sound}</p>` : ''}`;
 }
 
 /** Milliseconds until the job should be asked about again, or null when it is over (or there is none). */

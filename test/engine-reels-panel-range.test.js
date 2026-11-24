@@ -25,9 +25,16 @@ test('the card offers From and To (seconds) for a part of the reel, labelled in 
   assert.match(text, /Leave both empty to preview the whole reel\./);
 });
 
-test('a range preview says the exact part, its frames, where 0:00 is, and the sound', () => {
+test('a range preview says the exact part, its frames, where 0:00 is, and the sound', async () => {
   const text = S(reelEngineView({ status: ENABLED, projects: PROJECTS, picked: { project: 0, spec: 0 }, job: job({ range: RANGE, previewAudio: 'mix', audioMode: 'full' }), estimate: null }));
   assert.match(text, /Part of the reel: 20\.500 s to 23\.300 s \(frames 615 to 698, 84 frames at 30 fps\)\. 0:00 in this preview is 20\.500 s of the reel\./);
+  // review fix (LOW 8): the player clock of the preview against the reel's, from previewClock, and the words live in strings.js
+  assert.match(text, /Preview clock: 0:00 \(20\.500 s in the reel\) to 0:02 \(23\.300 s in the reel\)\./);
+  const strings = (await import('../public/js/strings.js')).REEL_ENGINE;
+  assert.equal(typeof strings.rangePart, 'string');
+  assert.equal(typeof strings.rangeClock, 'string');
+  const src = (await import('node:fs')).readFileSync(new URL('../public/js/views/studio-reelengine.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /Part of the reel:/, 'no hard-coded sentence in the view');
   assert.match(text, /Sound: the reel’s sound mix, cut to the same frames\./);
   assert.match(text, /<video controls preload="metadata" src="\/api\/engine-reels\/preview\/job_abc1234">/);
   const voice = S(reelEngineView({ status: ENABLED, projects: PROJECTS, picked: { project: 0, spec: 0 }, job: job({ range: RANGE, previewAudio: 'voice', audioMode: 'full' }), estimate: null }));
