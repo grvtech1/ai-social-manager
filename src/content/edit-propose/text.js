@@ -32,9 +32,17 @@ export function scrub(text, max) {
   return tidy(replaceUnsafe(head(text, max), REMOVED)).slice(0, max);
 }
 
-/** A text for the screen: the same removed, without a marker, and no `<` left. */
+/** A text for the screen: the same removed, without a marker, and no angle bracket left. */
 export function plainText(text, max) {
-  return tidy(replaceUnsafe(head(text, max), '').replace(/</g, '')).slice(0, max);
+  return tidy(replaceUnsafe(head(text, max), '').replace(/[<>]/g, '')).slice(0, max);
+}
+
+/**
+ * May this text be burned into a video as a caption? Plain text only: nothing `unsafeKind` finds, no subtitle override
+ * tag or escape (`{...}`, backslash), no angle bracket or bar, no invisible character, and not the removed marker.
+ */
+export function isPlainCaption(text) {
+  return typeof text === 'string' && unsafeKind(text) === null && !/[<>{}\\|]|\[removed\]|[\p{Cc}\p{Cf}]/u.test(text);
 }
 
 const normal = (t) => textOf(t).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();

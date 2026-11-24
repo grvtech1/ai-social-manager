@@ -3,7 +3,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSpellingOnly, plainText, scrub, unsafeKind } from '../src/content/edit-propose/text.js';
+import { isPlainCaption, isSpellingOnly, plainText, scrub, unsafeKind } from '../src/content/edit-propose/text.js';
 
 test('unsafeKind names markup, links, emails, paths and tokens', () => {
   const cases = [
@@ -85,4 +85,24 @@ test('isSpellingOnly refuses a change of meaning', () => {
 test('isSpellingOnly works on non-latin letters and combining marks', () => {
   assert.equal(isSpellingOnly('\u0928\u092E\u0938\u094D\u0924\u0947 \u0926\u0941\u0928\u093F\u092F\u093E', '\u0928\u092E\u0938\u094D\u0924\u0947 \u0926\u0941\u0928\u093F\u092F\u093E!'), true);
   assert.equal(isSpellingOnly('\u0928\u092E\u0938\u094D\u0924\u0947 \u0926\u0941\u0928\u093F\u092F\u093E', '\u0905\u0932\u0935\u093F\u0926\u093E \u0926\u094B\u0938\u094D\u0924'), false);
+});
+
+test('isPlainCaption refuses markup, subtitle override tags, invisible characters and the removed marker', () => {
+  assert.equal(isPlainCaption('Gemini is the free AI.'), true);
+  assert.equal(isPlainCaption("it's 20% off, ok? (yes) - really: \"fine\""), true);
+  for (const bad of ['Gemini <b>', 'Gemini {\\an8}', 'a \\N b', 'a | b', 'visit www.x.example', 'mail a@b.org', 'C:\\x\\y',`zero${String.fromCharCode(0x200b)}width`, `bidi${String.fromCharCode(0x202e)}x`, 'say [removed] now', 'tab\there']) {
+    assert.equal(isPlainCaption(bad), false, JSON.stringify(bad));
+  }
+  assert.equal(isPlainCaption(7), false);
+});
+
+test('a very long or hostile text cannot make the patterns slow', () => {
+  const started = process.hrtime.bigint();
+  const hostile = ['a.'.repeat(60000), `${'a'.repeat(60000)}!`, `<${'a '.repeat(30000)}`, `C:\\${'x\\'.repeat(30000)}`, 'a@'.repeat(30000), `${'1'.repeat(60000)}@`];
+  for (const text of hostile) {
+    unsafeKind(text);
+    scrub(text, 400);
+    plainText(text, 160);
+  }
+  assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 2000);
 });
