@@ -203,11 +203,17 @@ test('titles: every route has a plain English title; the editor keeps its own', 
 
 // ── navigation (plan 2.1) ─────────────────────────────────────────────────────
 
+test('NAV: there is no "Media library" item (it only showed the Videos page); the address #/media still opens that page', () => {
+  assert.equal(NAV.some((n) => n.key === 'media' || n.hash === '#/media'), false);
+  assert.deepEqual(NAV.filter((n) => n.phone === 'more').map((n) => S.nav[n.key]), ['Calendar', 'Image posts', 'Stats', 'Automations', 'Settings']);
+  assert.equal(resolveHash('#/media').type, 'route', 'an old bookmark still works');
+});
+
 test('NAV: the tab bar, the phone bar and the More sheet of the v6 design', () => {
   assert.deepEqual(NAV.map((n) => [n.key, n.hash, n.tab, n.phone]), [
     ['today', '#/today', '', 'bar'], ['videos', '#/videos', '', 'bar'], ['ideas', '#/ideas', '', 'bar'], ['inbox', '#/inbox', '', 'bar'],
     ['calendar', '#/calendar', 't-cal', 'more'], ['posts', '#/posts', 't-x', 'more'], ['stats', '#/stats', 't-x', 'more'], ['automations', '#/automations', 't-x', 'more'],
-    ['media', '#/media', null, 'more'], ['settings', '#/settings', null, 'more'],
+    ['settings', '#/settings', null, 'more'],
   ]);
   assert.deepEqual(NAV.filter((n) => n.gear).map((n) => n.key), ['settings'], 'Settings is the gear, not a tab');
   assert.deepEqual(NAV.filter((n) => n.tab !== null).map((n) => n.key), ['today', 'videos', 'ideas', 'inbox', 'calendar', 'posts', 'stats', 'automations'], 'the 8 tabs of the tab bar');
