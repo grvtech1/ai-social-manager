@@ -318,6 +318,27 @@ test('a source that cannot be checked three times holds the post with the same m
   assert.equal(back.lastError, HELD_ONE_UNCHECKED);
 });
 
+test('a source whose evidence record is missing holds at once with the same message: one check, no wait, no retry line', async () => {
+  const { db, post, base, waits, lines } = await approvedNewsPost('ip-jobs-recheck-missing', ['ev_1', 'ev_gone']);
+  const { recheck, calls } = scriptedRecheck(db, post.id, [{ ok: [{ id: 'ev_1' }], unverifiable: [{ id: 'ev_gone', reason: 'Evidence record is missing' }] }]);
+  await assert.rejects(publishImagePostInstagram({ ...base, recheck }), (err) => err.message === HELD_ONE_UNCHECKED);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(waits, []);
+  assert.equal(lines.filter((l) => /trying again/i.test(l)).length, 0);
+  assert.equal(getImagePost(db, post.id).state, 'review');
+});
+
+test('a missing record next to a page that could not be fetched: only the fetch is tried again, and the missing record still holds the post', async () => {
+  const { db, post, base, waits } = await approvedNewsPost('ip-jobs-recheck-mixed', ['ev_gone', 'ev_2']);
+  const { recheck, calls } = scriptedRecheck(db, post.id, [
+    { unverifiable: [{ id: 'ev_gone', reason: 'Evidence record is missing' }, { id: 'ev_2', reason: 'fetch failed' }] },
+    { ok: [{ id: 'ev_2' }] },
+  ]);
+  await assert.rejects(publishImagePostInstagram({ ...base, recheck }), (err) => err.message === HELD_ONE_UNCHECKED);
+  assert.deepEqual(calls.map((c) => c.ids), [['ev_gone', 'ev_2'], ['ev_2']]);
+  assert.deepEqual(waits, [2000]);
+});
+
 test('a changed source on the first check holds at once, with no retry', async () => {
   const { db, post, base, waits } = await approvedNewsPost('ip-jobs-recheck-changed-first', ['ev_1', 'ev_2']);
   const { recheck, calls } = scriptedRecheck(db, post.id, [

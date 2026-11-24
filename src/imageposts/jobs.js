@@ -25,6 +25,7 @@ import { estimateCallUsd } from '../ai/llm.js';
 
 const IG_PUBLISH_SCOPE = 'instagram_business_content_publish';
 const RECHECK_RETRY_WAITS_MS = [2000, 5000];   // before the 2nd and 3rd look at a source that could not be checked
+const MISSING_RECORD = 'Evidence record is missing'; // src/research/evidence.js recheckEvidence: no page to fetch again
 
 /** Older renders of one post: replaced pictures are deleted (they are the app's own derived files). */
 function pruneOldRenders(postId, keepDir) {
@@ -189,6 +190,9 @@ async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log
   let r = await recheck(db, ids);
   // A page that only could not be checked (slow site, Cloudflare, rate limit) is asked again before the post is held;
   // a failed fetch leaves its saved text as it was, so a retry still compares against what was approved.
+  // A missing evidence record never comes back by waiting: it is not asked again and holds the post with the rest.
+  const missing = r.unverifiable.filter((u) => u.reason === MISSING_RECORD);
+  r = { ...r, unverifiable: r.unverifiable.filter((u) => u.reason !== MISSING_RECORD) };
   for (const ms of RECHECK_RETRY_WAITS_MS) {
     if (r.removed.length || r.changed.length || !r.unverifiable.length) break;
     log(`${r.unverifiable.length} source(s) could not be checked; trying again in ${ms / 1000} s`);
@@ -196,6 +200,7 @@ async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log
     const again = await recheck(db, r.unverifiable.map((u) => u.id));
     r = { ...again, ok: [...(r.ok ?? []), ...(again.ok ?? [])] };
   }
+  r = { ...r, unverifiable: [...missing, ...r.unverifiable] };
   if (!r.removed.length && !r.changed.length && !r.unverifiable.length) return;
   const what = `${r.removed.length} source(s) removed, ${r.changed.length} changed, ${r.unverifiable.length} could not be checked`;
   if (sendBackToReview(db, post.id, `Held: ${what}. Read the sources again before approving.`)) {
