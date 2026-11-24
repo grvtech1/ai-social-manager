@@ -8,7 +8,7 @@ const timingItem = (fields) => makeItem({ kind: 'timing', at: { type: 'whole' },
 
 /**
  * `lengths` = { before, after }: the video seconds before (the render, exact) and after (modelled, all changes together); null
- * without a render. The pace item shows the pace alone (before x old pace / new pace); the length item shows the total.
+ * without a render; `complete` is false when added points of unknown length are not in `after`. The pace item shows the pace alone (before x old pace / new pace); the length item shows the total.
  */
 export function diffTiming(before, after, ctx, lengths) {
   const items = [];
@@ -36,7 +36,7 @@ export function diffTiming(before, after, ctx, lengths) {
   }
   if (lengths.before != null && lengths.after != null && round3(lengths.before) !== lengths.after) {
     items.push(timingItem({
-      id: 'length:total', kind: 'length', labelKey: 'diff.length.total', lengthBefore: round3(lengths.before), lengthAfter: lengths.after,
+      id: 'length:total', kind: 'length', labelKey: 'diff.length.total', lengthBefore: round3(lengths.before), lengthAfter: lengths.after, lengthComplete: lengths.complete,
     }));
   }
   return items;

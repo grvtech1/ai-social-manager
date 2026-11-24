@@ -5,12 +5,9 @@ import { applyEditorCommand } from '../src/content/edit-project.js';
 import { baseProject, baseContext, afterCommands, only, withPackage } from './edit-diff-helpers.js';
 
 const ids = (project) => project.package.scenes.map((s) => s.id);
-const splitS3 = (project) => withPackage(project, (p) => {
-  const at = p.scenes.findIndex((s) => s.id === 's3');
-  const right = { ...structuredClone(p.scenes[at]), id: 's3b', narration: 'Leaves come up later.' };
-  p.scenes[at].narration = 'Roots go down first.';
-  p.scenes.splice(at + 1, 0, right);
-});
+// The editor's own split and duplicate (src/content/edit-timeline.js), so the diff meets what the app really writes.
+const splitS3 = (project) => afterCommands(project, { type: 'point.split', sceneId: 's3', wordIndex: 4 });
+const duplicateS2 = (project) => afterCommands(project, { type: 'point.duplicate', sceneId: 's2' });
 
 test('moving a point is one order item whose command, applied to the old project, gives the new order', () => {
   const before = baseProject();
@@ -55,7 +52,7 @@ test('splitting a point is one split item that knows both halves and the word co
   assert.equal(split.command, 'point.split');
   assert.equal(split.sceneId, 's3');
   assert.equal(split.wordIndex, 4);
-  assert.deepEqual(split.after.sceneIds, ['s3', 's3b']);
+  assert.deepEqual(split.after.sceneIds, ['s3', 's3-2']);
   assert.deepEqual(split.before.narrations, ['Roots go down first. Leaves come up later.']);
   assert.deepEqual(split.after.narrations, ['Roots go down first.', 'Leaves come up later.']);
   assert.deepEqual(split.oldRange, { from: 16, to: 24 });
@@ -77,19 +74,16 @@ test('merging two points (the undo of a split) is one merge item without a comma
   assert.equal(merge.labelKey, 'diff.order.merge');
   assert.equal(merge.command, null);
   assert.equal(merge.sceneId, 's3');
-  assert.deepEqual(merge.before.sceneIds, ['s3', 's3b']);
+  assert.deepEqual(merge.before.sceneIds, ['s3', 's3-2']);
 });
 
 test('duplicating a point is a duplicate item pointing at its source', () => {
   const before = baseProject();
-  const after = withPackage(before, (p) => {
-    const at = p.scenes.findIndex((s) => s.id === 's2');
-    p.scenes.splice(at + 1, 0, { ...structuredClone(p.scenes[at]), id: 's2b', role: 'context' });
-  });
+  const after = duplicateS2(before);
   const [dup] = diffProjects(before, after, baseContext());
   assert.equal(dup.labelKey, 'diff.order.duplicate');
   assert.equal(dup.command, 'point.duplicate');
-  assert.equal(dup.sceneId, 's2b');
+  assert.equal(dup.sceneId, 's2-2');
   assert.equal(dup.sourceSceneId, 's2');
   assert.equal(dup.oldRange, null);
   assert.deepEqual(dup.newRange, { from: 16, to: 24 });

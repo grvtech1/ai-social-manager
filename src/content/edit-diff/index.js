@@ -33,10 +33,11 @@ export function diffProjects(beforeProject, afterProject, contextInput) {
   const cuts = diffCuts({ before, after, ctx, structure, oldClock, speed: oldSpeed });
   const edits = collectEdits({ cuts, structure, oldClock, ratio: oldSpeed / paceOf(after, ctx) });
   const newClock = createNewClock(oldClock, after.scenes.map((s) => s.id), edits);
-  const lengths = { before: oldClock.duration, after: newClock.total };
+  const lengths = { before: oldClock.duration, after: newClock.total, complete: structure.adds.length === 0 };
+  const captionsLocked = Boolean(before.editSettings?.captions?.cues?.length || after.editSettings?.captions?.cues?.length);
   return [
     ...cuts,
-    ...diffOrder(structure, before.scenes, after.scenes),
+    ...diffOrder(structure, before.scenes, after.scenes, captionsLocked),
     ...diffCaptionsText(before, after, ctx),
     ...diffCaptionsStyle(before, after),
     ...diffLayout(before, after),
