@@ -30,7 +30,9 @@ test('the system text lists the ten allowed changes, the rules and the untrusted
   assert.match(system, /at most 12/i);
   assert.match(system, /hook/i);
   assert.match(system, /spelling/i);
-  assert.equal(unsafeKind(system), null, 'the system text itself holds no markup, link, path or token');
+  // The command names (line.decision, pace.set, ...) look like name.tld to the link rule, and the rule text names its own tag: both are fixed text.
+  const bare = system.replaceAll(UNTRUSTED_RULE, '').replace(/\b(?:line|take|trim|caption|scene|pace|pauses|music|sfx|point)\.[a-z]+/gi, 'kind');
+  assert.equal(unsafeKind(bare), null, 'the system text itself holds no markup, link, path or token');
 });
 
 test('his request, the script, the words and the captions are each wrapped as untrusted', () => {

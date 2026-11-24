@@ -2,18 +2,34 @@
 // spelling-only rule for caption text (D4). Pure: strings in, strings out.
 import { reveal } from './invisible.js';
 
+// What is unsafe in a reason, a caption or a prompt, in the order it is looked for. Every pattern is linear in the text
+// (starts are anchored at the start of a word, run or token, so a long text cannot make one quadratic).
+// A path ends at the end of the path: a space belongs to it only when the next word still holds a slash ("My Documents\a.mp4").
 const SHAPES = Object.freeze([
   ['markup', /<\/?[a-z!?][^>]*>?|&(?:#\d+|#x[\da-f]+|[a-z]{2,8});/i],
-  ['email', /[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/],
-  ['link', /\b(?:https?|ftp|file|data|javascript|vbscript):\S*|\bwww\.\S*|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|io|dev|app|ai|xyz|info|ly)\b\S*|\b[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*/i],
-  ['path', /(?<=^|[\s("'`=])(?:[a-z]:[\\/][^\r\n]*|\\\\[^\r\n]*|\.{1,2}[\\/]\S*|~[\\/]\S*|\/[\w.-]+\/\S*|\/(?:etc|usr|var|home|tmp|bin|root|mnt)\b\S*)/i],
+  ['email', /(?<![^\s@<>])[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+/],
+  ['path', /[a-z]:(?:\\|\/(?!\/))(?:\S|[ \t](?=[^\s\\/]*[\\/]))*|(?<=^|[\s("'`=])(?:\\\\(?:\S|[ \t](?=[^\s\\/]*[\\/]))*|\.{1,2}[\\/]\S*|~[\\/]\S*|\/[\w.-]+\/\S*|\/(?:etc|usr|var|home|tmp|bin|root|mnt)\b\S*)/iu],
+  // A link is the whole word it sits in: any scheme://, www., a named scheme, an IP address, file: to the end of the line,
+  // or name.tld with a letters-only ending of 2+ ("evil.ru"); .js and .ts (Node.js, config.ts) are tech names, not addresses.
+  ['link', /(?<!\S)\S*?(?:\bfile:[^\n]+|\bwww\.\S*|\b(?:https?|ftp|data|javascript|vbscript|mailto|tel|sms):\S+|:\/\/\S*|[\p{L}\p{M}\p{N}-]\.(?!(?:js|ts)(?!\p{L}))\p{L}{2,}(?!\p{L})\S*|\b\d{1,3}(?:\.\d{1,3}){3}\b\S*)/iu],
   ['token', /\b(?:sk|pk|rk|ghp|gho|ghu|ghs|xox[abprs]|AIza|ya29|AKIA)[-_.A-Za-z0-9]{8,}|\b[A-Za-z0-9+/_=-]{40,}/],
+  ['token', /\bBearer\s{1,20}[\w.~+/=-]+/i],
+  ['token', /(?<![\w-])[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}/], // three base64url parts: a JWT
 ]);
+// Removed from what the model is told, but not a reason to refuse a text: file names with a media or archive ending, phone numbers.
+const SCRUB_ONLY = Object.freeze([
+  ['file', /(?<![^\s\\/:*?"<>|])[^\s\\/:*?"<>|]+\.(?:mp4|m4v|mov|avi|mkv|webm|wmv|flv|mpe?g|3gp|mp3|wav|m4a|aac|flac|ogg|opus|wma|aiff?|jpe?g|png|gif|webp|heic|heif|bmp|tiff?|svg|psd|raw|cr2|dng|zip|rar|7z|tar|gz|tgz|bz2|xz|iso)(?![\p{L}\p{N}])/iu],
+  ['phone', /\+\(?\d[\d ().-]{6,16}\d(?!\d)|(?<![\w.,+-])\(?\d{3,5}\)?[ .-]\d{3,5}[ .-]\d{3,5}(?![\w-])|(?<![\w.,+-])\d{10,13}(?![\w.-])|(?<![\w.,-])\d{5}[ -]\d{5}(?![\w.-])/],
+]);
+/** Every pattern as [kind, RegExp]: exported so a test can run each on a 100,000-character text. */
+export const PATTERNS = Object.freeze([...SHAPES, ...SCRUB_ONLY]);
 const REMOVED = '[removed]';
 
 const textOf = (value) => (typeof value === 'string' ? value : '');
 const tidy = (text) => text.replace(/\s+/g, ' ').trim();
-const EVERYWHERE = SHAPES.map(([, re]) => new RegExp(re.source, `${re.flags}g`));
+const everywhere = (list) => list.map(([, re]) => new RegExp(re.source, `${re.flags}g`));
+const EVERYWHERE = everywhere(SHAPES);
+const MODEL_ONLY = everywhere(SCRUB_ONLY);
 // A text is cut to a few times its allowed length before any pattern runs: a huge answer cannot make a pattern slow.
 // Invisible characters are removed first (invisible.js), so none can split a pattern or push a link out of the checked part.
 const DETECT_MAX = 2000;
@@ -26,11 +42,11 @@ export function unsafeKind(text) {
   return SHAPES.find(([, re]) => re.test(t))?.[0] ?? null;
 }
 
-const replaceUnsafe = (text, replacement) => EVERYWHERE.reduce((out, re) => out.replace(re, replacement), text);
+const replaceUnsafe = (text, replacement, patterns = EVERYWHERE) => patterns.reduce((out, re) => out.replace(re, replacement), text);
 
-/** A text for a model: emails, links, paths, tokens and markup removed, invisible characters dropped, spaces tidied, capped. */
+/** A text for a model: emails, links, paths, tokens, markup, media file names and phone numbers removed, invisible characters dropped, spaces tidied, capped. */
 export function scrub(text, max) {
-  return tidy(replaceUnsafe(head(text, max), REMOVED)).slice(0, max);
+  return tidy(replaceUnsafe(replaceUnsafe(head(text, max), REMOVED), REMOVED, MODEL_ONLY)).slice(0, max);
 }
 
 /** A text for the screen: the same removed, without a marker, and no angle bracket left. */
