@@ -16,7 +16,9 @@ const roleWord = (role) => T.detail.roles[role] ?? (String(role ?? '') ? String(
 function partsOf(d) {
   const t = d?.render?.timings ?? {};
   const scenes = d?.version?.package?.scenes ?? [];
-  const rows = (t.scenes ?? []).length ? t.scenes : (t.sceneMap?.rows ?? []);
+  // an unmapped native reel whose parts are its beats: the old look (no steps), not a "Part n" per beat
+  const beatFlood = !t.sceneMap?.by && t.engineTimeline?.segmentsFrom === 'beats';
+  const rows = (t.scenes ?? []).length ? t.scenes : beatFlood ? [] : (t.sceneMap?.rows ?? []);
   const sameVersion = !d?.render?.version_id || !d?.version?.id || d.render.version_id === d.version.id;
   const byId = new Map(scenes.map((s) => [s.id, s]));
   return rows.map((r, i) => {

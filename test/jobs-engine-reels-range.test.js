@@ -152,7 +152,7 @@ test('full render: the engine timeline of the sanitised spec goes to the filing 
   const w = world(t);
   await w.job({ mode: 'full', importFile: path.join(w.projectDir, 'app-import.json') });
   assert.deepEqual(w.imports[0].engineTimeline, {
-    fps: 30, durationS: 24, scenes: [{ segmentId: 'c1', start: 0, end: 12 }, { segmentId: 'c2', start: 12, end: 24 }],
+    fps: 30, durationS: 24, segmentsFrom: 'chapters', scenes: [{ segmentId: 'c1', start: 0, end: 12 }, { segmentId: 'c2', start: 12, end: 24 }],
     captions: [{ start: 0, end: 12, words: [{ start: 1, text: 'hello' }] }],
   });
 });

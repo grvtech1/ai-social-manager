@@ -17,7 +17,7 @@ test('engineTimeline: the B1 fixture gives two segments (its chapters) on the fr
   const { timeline, problem } = engineTimeline(FIXTURE);
   assert.equal(problem, null);
   assert.deepEqual(timeline, {
-    fps: 30, durationS: 3,
+    fps: 30, durationS: 3, segmentsFrom: 'chapters',
     scenes: [{ segmentId: 'one', start: 0, end: 1.5 }, { segmentId: 'two', start: 1.5, end: 3 }],
     captions: [
       { start: 0, end: 1.5, words: [{ start: 0.1, text: 'first' }, { start: 0.6, text: 'scene' }] },
@@ -32,6 +32,7 @@ test('engineTimeline: without chapters the beats are the segments; times snap to
   assert.deepEqual(timeline.scenes, [{ segmentId: 'b1', start: 0, end: 1 }, { segmentId: 'b2', start: 1, end: 2 }]);
   assert.equal(timeline.durationS, 2);
   assert.deepEqual(timeline.captions, []);
+  assert.equal(timeline.segmentsFrom, 'beats', 'review fix LOW 7: Review keeps the old look for an unmapped beats reel');
 });
 
 test('engineTimeline: segments with a gap, an overlap, a late start, a short end, duplicate or missing ids give no timeline (and say why)', () => {

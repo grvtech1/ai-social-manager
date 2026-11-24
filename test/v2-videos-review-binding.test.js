@@ -88,6 +88,16 @@ test('an older file with no mapping at all (a legacy import: no scenes, no table
   assert.equal(p.warnings[0].sceneId, null);
 });
 
+test('review fix (LOW 7): an unmapped native reel whose parts are its BEATS keeps the old Review (no steps, no "Part n" per beat); its chapters would show as parts', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ segmentId: `b${i + 1}`, sceneId: null, start: i * 0.25, end: (i + 1) * 0.25 }));
+  const beats = model(nativeDetail({}, { scenes: [], sceneMap: { v: 1, by: null, reason: 'count_mismatch', rows }, engineTimeline: { fps: 30, durationS: 3, segmentsFrom: 'beats', scenes: [], captions: [] } })).player;
+  assert.deepEqual(beats.chapters, []);
+  assert.equal(beats.source, 'render.mp4');
+  assert.equal(beats.warnings[0].at, 1.5, 'the finding keeps its valid seek');
+  const chapters = model(nativeDetail({}, { scenes: [], sceneMap: { v: 1, by: null, reason: 'count_mismatch', rows: rows.slice(0, 2) }, engineTimeline: { fps: 30, durationS: 3, segmentsFrom: 'chapters', scenes: [], captions: [] } })).player;
+  assert.deepEqual(chapters.chapters.map((c) => c.label), ['Part 1', 'Part 2']);
+});
+
 test('the page draws the source file under the player only when the steps are not scenes (simple English)', async () => {
   const view = await import('../public/v2/features/videos/detail.view.js');
   const draw = (d) => {

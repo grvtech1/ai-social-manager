@@ -55,7 +55,9 @@ export function engineTimeline(spec) {
   if (!(frames > 0)) return { timeline: null, problem: 'the spec has no duration' };
   const snapped = snapSegments(segmentsOf(spec), fps, frames);
   if (snapped.problem) return { timeline: null, problem: snapped.problem };
-  return { timeline: { fps, durationS: frames / fps, scenes: snapped.scenes, captions: captionsOf(spec, fps, frames) }, problem: null };
+  // segmentsFrom (not part of the receipt hash): an unmapped reel whose parts are its beats keeps the old Review look (no per-beat parts)
+  const segmentsFrom = Array.isArray(spec.chapters) && spec.chapters.length ? 'chapters' : 'beats';
+  return { timeline: { fps, durationS: frames / fps, segmentsFrom, scenes: snapped.scenes, captions: captionsOf(spec, fps, frames) }, problem: null };
 }
 
 /** segments: timeline.scenes; pkgScenes: the package's scenes -> { v: 1, by: 'id' | 'position' | null, reason, rows: [{ segmentId, sceneId | null, start, end }] } */
