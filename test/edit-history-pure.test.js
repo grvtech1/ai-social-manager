@@ -47,14 +47,14 @@ test('cleanWhy: no markup, no control characters, one line, at most 160 characte
 });
 
 test('cleanWhy: bidi overrides and zero-width characters are removed, and a reason with nothing left is null', () => {
-  assert.equal(cleanWhy('‮gnp.exe‬'), 'gnp.exe', 'the right-to-left override cannot reverse what he reads');
-  for (const mark of ['‪', '‫', '‬', '‭', '‮', '⁦', '⁧', '⁨', '⁩', '‎', '‏', '؜']) assert.equal(cleanWhy(`a${mark}b`), 'ab', `U+${mark.codePointAt(0).toString(16)}`);
-  for (const zero of ['​', '‌', '‍', '⁠', '﻿', '᠎']) assert.equal(cleanWhy(`ig${zero}nore`), 'ignore', `U+${zero.codePointAt(0).toString(16)}`);
-  assert.equal(cleanWhy('‮​⁦ ﻿‬'), null, 'nothing visible is left');
-  assert.equal(cleanWhy('‮ <b></b> ​'), null);
-  assert.equal(cleanWhy('cut  ​  slip'), 'cut slip', 'invisible characters do not leave a double space');
-  assert.equal([...cleanWhy(`${'x'.repeat(100)}${'​'.repeat(100)}${'y'.repeat(100)}`)].length, MAX_WHY, 'the cap counts what is left');
-  assert.equal(cleanWhy('x'.repeat(100) + '‮'.repeat(500)), 'x'.repeat(100));
+  assert.equal(cleanWhy('\u202egnp.exe\u202c'), 'gnp.exe', 'the right-to-left override cannot reverse what he reads');
+  for (const mark of ['\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069', '\u200e', '\u200f', '\u061c']) assert.equal(cleanWhy(`a${mark}b`), 'ab', `U+${mark.codePointAt(0).toString(16)}`);
+  for (const zero of ['\u200b', '\u200c', '\u200d', '\u2060', '\ufeff', '\u180e']) assert.equal(cleanWhy(`ig${zero}nore`), 'ignore', `U+${zero.codePointAt(0).toString(16)}`);
+  assert.equal(cleanWhy('\u202e\u200b\u2066 \ufeff\u202c'), null, 'nothing visible is left');
+  assert.equal(cleanWhy('\u202e <b></b> \u200b'), null);
+  assert.equal(cleanWhy('cut  \u200b  slip'), 'cut slip', 'invisible characters do not leave a double space');
+  assert.equal([...cleanWhy(`${'x'.repeat(100)}${'\u200b'.repeat(100)}${'y'.repeat(100)}`)].length, MAX_WHY, 'the cap counts what is left');
+  assert.equal(cleanWhy('x'.repeat(100) + '\u202e'.repeat(500)), 'x'.repeat(100));
 });
 
 test('groupSteps: every entry is a step, and a batch is one entry', () => {

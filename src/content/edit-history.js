@@ -35,7 +35,7 @@ export function checkEntries(entries) {
 }
 
 // Characters with no width or that turn the text around: bidi marks and overrides, zero-width spaces and joiners, the BOM.
-const INVISIBLE = /[؜᠎​-‏‪-‮⁠⁦-⁩﻿]/g;
+const INVISIBLE = /[\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g;
 
 /** A reason as plain one-line text of at most MAX_WHY characters: tags, angle brackets, control and invisible characters are removed; null when nothing is left. */
 export function cleanWhy(value) {
