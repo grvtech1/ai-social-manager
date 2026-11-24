@@ -32,11 +32,16 @@ test('canonical timing form: the shared known-answer vector holds in the app cop
   assert.equal(timingSha256(cut(SHA_A), ['c1', 'c2']), sha(GOLDEN));
 });
 
-test('the tools copy (when this PC has it) gives the same canonical string and the same verdicts', async (t) => {
-  const file = 'C:/Users/Gaurav/Documents/AI-PopUp-work/tools/app/timing-receipt.mjs';
+test('the tools copy (AIPOP_TOOLS_DIR = the tools repo folder, optional) gives the same canonical string and the same verdicts', async (t) => {
+  // no personal path in the repo (security review L2): the folder comes from the environment; without it only this cross-check skips
+  const dir = process.env.AIPOP_TOOLS_DIR;
+  if (!dir) return t.skip('set AIPOP_TOOLS_DIR to the tools repo folder to compare with tools/app/timing-receipt.mjs');
   const fs = await import('node:fs');
-  if (!fs.existsSync(file)) return t.skip('tools/app/timing-receipt.mjs not on this PC');
-  const tools = await import(new URL(`file:///${file}`).href);
+  const path = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const file = path.join(dir, 'app', 'timing-receipt.mjs');
+  if (!fs.existsSync(file)) return t.skip(`${file} is not there`);
+  const tools = await import(pathToFileURL(file).href);
   const odd = { fps: 30, durationS: 2.0333333, scenes: [{ start: 0, end: 0.9666667 }, { start: 0.9666667, end: 2.0333333 }], captions: [{ start: 0.1, end: 0.7, words: [{ start: 0.1000005, text: 'ünï' }] }] };
   assert.equal(timingCanonical(odd, ['x', 'y']), tools.timingCanonical(odd, ['x', 'y']));
   const good = withReceipt(cut(SHA_A));
