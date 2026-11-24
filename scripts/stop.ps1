@@ -9,13 +9,15 @@ if (Test-AppRunning) {
     while ((Test-AppRunning) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
   } catch { Write-Warning "Graceful stop failed: $($_.Exception.Message)" }
 }
-if (Test-Path $PidFile) {
+# A graceful exit makes the app delete its own PID file: it can vanish between the check and the read (deploy 25 Nov: this threw, the deploy stopped with the app already down), so read it once and tolerate a missing file.
+$pidItem = Get-Item $PidFile -ErrorAction SilentlyContinue
+if ($pidItem) {
   $procId = 0
-  [void][int]::TryParse(((Get-Content $PidFile -Raw) -as [string]).Trim(), [ref]$procId)
+  [void][int]::TryParse(((Get-Content $PidFile -Raw -ErrorAction SilentlyContinue) -as [string]).Trim(), [ref]$procId)
   $proc = if ($procId -gt 0) { Get-CimInstance Win32_Process -Filter "ProcessId=$procId" -ErrorAction SilentlyContinue } else { $null }
   # The app writes its PID file after it starts, so its process is never younger than the file: a node server.js that
   # started later (a recycled PID, another app, another worktree) is left alone.
-  $pidWritten = (Get-Item $PidFile).LastWriteTime.AddSeconds(5)
+  $pidWritten = $pidItem.LastWriteTime.AddSeconds(5)
   $ours = $proc -and $proc.Name -eq 'node.exe' -and ($proc.CommandLine -like '*server.js*') -and $proc.CreationDate -and ($proc.CreationDate -le $pidWritten)
   if ($ours) {
     Write-Warning "Process $procId still running; ending it. Interrupted jobs are recovered (and publishing reconciled) on the next start."
