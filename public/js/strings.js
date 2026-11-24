@@ -520,3 +520,68 @@ export const EDITOR_SUGGEST = Object.freeze({
     face: 'face {a}x', broll: 'b-roll {a}x', start: 'start moves to word {a}', end: 'end moves to word {a}',
   }),
 });
+
+// ---------------------------------------------------------------------------
+// Changes log  (editor-changes.js, editor-changes-model.js) — R5 P5b
+// ---------------------------------------------------------------------------
+export const EDITOR_CHANGES = Object.freeze({
+  heading: 'Changes',
+  listLabel: 'Steps in your draft, newest first',
+  hint: 'Every step made in this draft, by you, by the rules or from an AI suggestion. Nothing here is rendered or published until you apply the draft.',
+  empty: 'No changes yet. Changes you make by hand, with the chat or from suggestions will be listed here.',
+  who: Object.freeze({ owner: 'You', rules: 'Rules', ai: 'AI suggestion' }),
+  whyLabel: 'Why:',
+  undone: 'Undone',
+  goBack: 'Go back before this',
+  goBackOne: 'Undoes this step.',
+  goBackMany: 'Undoes this step and {a} later ones.',
+  redo: 'Redo',
+  redoLabel: 'Redo the next undone step',
+  previewNew: 'Preview new part',
+  loadingDetail: 'Loading what changed.',
+  noDiff: 'There is no visible difference to show for this step.',
+  moreItems: 'And {a} more changes in this step.',
+  estimateNote: 'Times marked "about" are estimates. Check them in a preview.',
+  lengthUnknown: 'The video length cannot be worked out for this step.',
+  progress: 'Going back: step {a} of {b}.',
+  wentBack: 'Went back before this change. Redo brings the undone steps back until you make a new change.',
+  redone: 'Redone: one step is back in your draft.',
+  stopped: 'Stopped after {a} of {b} steps. {c} The list shows what is true now.',
+  conflict: 'Your draft changed in another window.',
+  listChanged: 'Your draft changed in another window. The list was reloaded: open the step again.',
+  failed: 'Something went wrong. Nothing else was changed. Try again.',
+  detailFailed: 'This step could not be opened.',
+  actionMany: '{a} changes: {b}',
+  actions: Object.freeze({
+    'line.decision': 'Cut or keep a line', 'line.take': 'Pick another take for a line', 'take.exclude': 'Cut part of a take', 'take.switch': 'Switch to another take', 'trim.atWord': 'Trim at a word',
+    'point.move': 'Move a point', 'point.remove': 'Remove a point', 'point.split': 'Split a point', 'point.duplicate': 'Copy a point',
+    'scene.layout': 'Change a point layout', 'scene.look': 'Show only your face on a point', 'scene.clip': 'Change where a clip starts or ends',
+    'caption.override': 'Change caption words', 'caption.position': 'Move the captions', 'captions.set': 'Change caption style', 'style.set': 'Change card style',
+    'music.set': 'Change the music', 'sfx.set': 'Change sound effects', 'pace.set': 'Change the pace', 'pauses.set': 'Change the pauses',
+    'preset.apply': 'Use a preset', 'voice.pick': 'Choose a voice', 'asset.relink': 'Reconnect a missing file', 'motion.control': 'Move or resize a card',
+  }),
+  time: Object.freeze({ now: 'just now', minutes: '{a} min ago', hours: '{a} h ago' }),
+});
+
+// ---------------------------------------------------------------------------
+// Chat reply card  (studio-chat-reply.js, editor-chat-reply-model.js) — R5 P5b
+// ---------------------------------------------------------------------------
+export const EDITOR_CHAT = Object.freeze({
+  cardLabel: 'What happened to your request',
+  notDone: 'Not done:',
+  seeChanges: 'See changes',
+  seeSuggestions: 'See suggestions',
+  storyboardNote: 'The Storyboard above shows your last saved version, so it will not show this change until you apply the draft in the editor.',
+});
+
+// ---------------------------------------------------------------------------
+// Settings switch "Suggest edits (beta)"  (setup-suggest.js) — R5 P5b
+// ---------------------------------------------------------------------------
+export const SUGGEST_SWITCH = Object.freeze({
+  label: 'Suggest edits (beta)',
+  help: 'Lets AI Edit suggest changes you tick and apply, and puts your simple chat requests straight into your draft (you can undo them). Nothing is rendered or published until you apply. Needs AI Edit set to Free.',
+  needsFree: 'It cannot be turned on while AI Edit uses the Main AI, because that can cost money. In Studio, open AI Edit and set "AI for the storyboard" to Free Gemini first.',
+  savedOn: 'Suggest edits is on.',
+  savedOff: 'Suggest edits is off.',
+  failed: 'Could not save. Suggest edits was left as it was.',
+});

@@ -7,6 +7,7 @@ import { AGENTROUTER_OFF, AI_PROVIDER_FIELDS } from './ai-provider-fields.js';
 import { freeKeyWarning, legRowsHtml, mainAiGroqNote } from './ai-leg-status.js'; // groq-cf leg
 import { scoreboardCard } from './ai-compare.js';
 import { helpWithValue } from './setup-help.js';
+import { suggestSwitchCard, wireSuggestSwitch } from './setup-suggest.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
@@ -394,7 +395,7 @@ export async function render(el, _rest, params = {}) {
         ${tools ? html`<p><strong>Local AI:</strong> ${tools.localAi.ready ? 'available' : 'setup needed'} — ${tools.localAi.note}</p><p><strong>Offline speech timing:</strong> ${tools.speech.ready ? 'available' : 'setup needed'} — ${tools.speech.note}</p><p><strong>FFmpeg:</strong> ${tools.ffmpeg.ready ? 'available' : 'setup needed'} — ${tools.ffmpeg.note}</p>` : html`<p class="muted">Readiness check unavailable.</p>`}
         <p class="help">Setup and model licences: docs/FREE-PRODUCTION.md in this project. AI Edit → Local AI uses the local model saved above; it does not change your publishing review settings.</p></div><p class="muted small compare-off">${AGENTROUTER_OFF}</p>${await scoreboardCard()}`;
     }
-    mount(target, html`${key === 'ai' ? html`<div id="ai-chooser-slot"></div>` : ''}<form id="settings-form" class="card"><div class="grid g2">${controlsFor(fresh, SECTIONS[key])}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
+    mount(target, html`${key === 'ai' ? html`<div id="ai-chooser-slot"></div>${suggestSwitchCard(fresh)}` : ''}<form id="settings-form" class="card"><div class="grid g2">${controlsFor(fresh, SECTIONS[key])}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
     target.querySelectorAll('.colour-field input').forEach((input) => {
       input.oninput = () => { input.parentElement.querySelector('code').textContent = input.value; };
     });
@@ -402,6 +403,7 @@ export async function render(el, _rest, params = {}) {
     const photo = target.querySelector('.face-pick img');
     photo?.addEventListener('error', () => mount(photo.closest('.face-pick'), html`<p class="muted small">The saved photo's file is missing: upload it again.</p>`));
     if (key === 'ai') await mountAiChooser(target.querySelector('#ai-chooser-slot'), fresh, () => sectionView('ai', target));
+    if (key === 'ai') wireSuggestSwitch(target);
     target.querySelector('#settings-form').onsubmit = (e) => {
       e.preventDefault();
       act(e.submitter, async () => {
