@@ -7,14 +7,19 @@
 //   - a word of 4 letters or fewer may change only by case, or by one letter added or dropped when the other word is longer than 4
 //     (yaha -> yahan), or by a listed typing slip (teh -> the): no dictionary exists here, so when unsure the change is refused;
 //   - a prefix that negates (legal -> illegal, possible -> impossible) is never added or dropped.
-// Whatever remains must be the same number of words (or one word joined or split), no word changed by more than two letters,
-// and at most 30% of all the letters changed. Pure: strings in, a boolean out; it never throws.
+//   - a pair of different words that look alike (confusables.js: hiring/firing, accept/except, kabhi/sabhi) is refused in both directions.
+// Whatever remains must be the same number of words (or one word joined or split), no word changed by more than ONE edit
+// (insert, delete, substitute or an adjacent swap; two for a word of 9 letters or more), and at most 30% of all the letters changed.
+// Pure: strings in, a boolean out; it never throws.
+import { CONFUSABLE } from './confusables.js';
 import { reveal } from './invisible.js';
 
 const MAX_COMPARED = 1000; // letters: a caption is at most 400, and the comparison is quadratic
 const MAX_RAW = MAX_COMPARED * 4;
 const MAX_SHARE = 0.3; // of the letters, over the whole caption
-const MAX_WORD_EDITS = 2; // letters, in any one word
+const MAX_WORD_EDITS = 1; // edits, in any one word of 5-8 letters
+const MAX_LONG_EDITS = 2; // edits, in a word of LONG letters or more
+const LONG = 9; // letters
 const SHORT = 4; // letters: a word this short may hardly change
 const REFUSED = Infinity;
 
@@ -57,12 +62,16 @@ function tokensOf(text) {
   return out;
 }
 
-function distance(a, b) {
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+/** Edits between two strings: insert, delete, substitute; with `swaps`, an adjacent swap is one edit too (Damerau). */
+function distance(a, b, swaps = false) {
+  let [older, prev] = [null, Array.from({ length: b.length + 1 }, (_, j) => j)];
   for (let i = 1; i <= a.length; i += 1) {
     const row = [i];
-    for (let j = 1; j <= b.length; j += 1) row.push(Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
-    prev = row;
+    for (let j = 1; j <= b.length; j += 1) {
+      const swapped = swaps && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1];
+      row.push(Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1), swapped ? older[j - 2] + 1 : Infinity));
+    }
+    [older, prev] = [prev, row];
   }
   return prev[b.length];
 }
@@ -72,12 +81,13 @@ const negates = (x, y) => NEGATING_PREFIXES.some((p) => (x === p + y && y.length
 /** Letters changed between two words, or REFUSED when the change is not a plain spelling fix. */
 function wordCost(x, y) {
   if (x.low === y.low) return 0;
-  if (x.name || protectedWord(x.low) !== protectedWord(y.low) || negates(x.low, y.low)) return REFUSED;
+  if (x.name || protectedWord(x.low) !== protectedWord(y.low) || negates(x.low, y.low) || CONFUSABLE.has(`${x.low}>${y.low}`)) return REFUSED;
   const [shorter, longer] = [Math.min(x.low.length, y.low.length), Math.max(x.low.length, y.low.length)];
   const d = distance(x.low, y.low);
   if (longer <= SHORT) return TYPING_SLIPS.has(`${x.low}>${y.low}`) ? d : REFUSED;
   if (shorter <= SHORT) return d === 1 && longer - shorter === 1 ? 1 : REFUSED;
-  return d <= MAX_WORD_EDITS ? d : REFUSED;
+  const edits = distance(x.low, y.low, true);
+  return edits <= (shorter >= LONG ? MAX_LONG_EDITS : MAX_WORD_EDITS) ? edits : REFUSED;
 }
 
 // Two words written as one (or one as two) keep the letters, so a protected word is never joined or split: with out, no body.
