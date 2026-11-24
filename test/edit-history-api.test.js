@@ -129,6 +129,25 @@ test('the diff gets the saved render\'s length and the take\'s words, so cuts sh
   assert.ok(timing.after.durationSeconds < 30);
 });
 
+test('a step after a point.remove still reads: the base version\'s render has a point the step no longer has, so its clock is left out', async () => {
+  const f = fixture();
+  const { renderId } = await fakeRenderAndQc(f.db, f.item.id, f.version.id);
+  f.db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ scenes: ['p1', 'p2', 'p3', 'p4', 'p5'].map((sceneId, i) => ({ sceneId, start: i * 6, end: i * 6 + 6 })) }), renderId);
+  const call = client(f);
+  let d = await call('GET', '');
+  d = commandEditorDraft(f.db, f.item.id, d.rev, { type: 'point.remove', sceneId: 'p3' });
+  d = commandEditorDraft(f.db, f.item.id, d.rev, { type: 'pace.set', speed: 1.03 });
+  d = add(f.db, f.item, d, [{ type: 'music.set', volumeDb: -30 }, { type: 'pace.set', speed: 1.04 }]);
+  const first = await call('GET', '/history/0');
+  assert.ok(first.summary.items.some((i) => i.oldRange), 'step 0 is made on the base project: its render still gives video time');
+  for (const i of [1, 2]) {
+    const detail = await call('GET', `/history/${i}`);
+    assert.equal(detail.index, i);
+    assert.ok(detail.summary.total >= 1, `step ${i} reads`);
+    assert.ok(detail.summary.items.every((x) => x.oldRange == null), `step ${i}: no video time without a render that fits`);
+  }
+});
+
 test('a damaged render record gives a smaller diff context, never an error', async () => {
   const f = fixture();
   const { renderId } = await fakeRenderAndQc(f.db, f.item.id, f.version.id);

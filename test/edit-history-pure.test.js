@@ -7,7 +7,7 @@ import {
   failedAt, fitBytes, groupSteps, historyItems, moveCursor, stepDetail,
 } from '../src/content/edit-history.js';
 import { diffProjects } from '../src/content/edit-diff/index.js';
-import { afterCommands, baseProject } from './edit-diff-helpers.js';
+import { afterCommands, baseContext, baseProject } from './edit-diff-helpers.js';
 
 const AT = '2026-11-24T10:00:00.000Z';
 const proj = (tag) => ({ package: { tag } });
@@ -247,6 +247,20 @@ test('stepDetail: a step that changed nothing in the end has an empty summary; a
   ], { by: 'owner', why: null, at: AT, batchId: 'b' });
   assert.deepEqual(stepDetail(entries, 0, 2, {}).summary, { total: 0, kinds: {}, items: [] });
   for (const i of [-1, 1, 99, 0.5, NaN]) assert.equal(stepDetail(entries, i, 2, {}), null);
+});
+
+test('stepDetail: a render context with a point the step\'s before no longer has is left out instead of refused', () => {
+  const base = baseProject();
+  const removed = afterCommands(base, { type: 'point.remove', sceneId: 's3' });
+  const slower = afterCommands(removed, { type: 'pace.set', speed: 1.03 });
+  const late = [{ command: { type: 'pace.set', speed: 1.03 }, before: removed, after: slower, at: AT }];
+  const detail = stepDetail(late, 0, 1, baseContext());
+  assert.ok(detail.summary.total >= 1);
+  assert.ok(detail.summary.items.every((i) => i.oldRange == null && i.newRange == null), 'no render clock for this step');
+  assert.deepEqual(detail.summary.items, diffProjects(removed, slower, {}), 'the same as a diff without the render points');
+  const early = [{ command: { type: 'point.remove', sceneId: 's3' }, before: base, after: removed, at: AT }];
+  assert.ok(stepDetail(early, 0, 1, baseContext()).summary.items.some((i) => i.oldRange), 'a step made on the base project keeps the render clock');
+  assert.throws(() => stepDetail([{ ...late[0], before: { package: {} } }], 0, 1, baseContext()), (e) => e.status === 422 && /not a valid editor project/.test(e.message), 'a damaged snapshot still gets its own clear error');
 });
 
 test('stepDetail never changes its input', () => {

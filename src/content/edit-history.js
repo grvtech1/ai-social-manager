@@ -6,6 +6,7 @@
 // is lost work), so rolling the code back never strands an unapplied draft. Entries may also carry `by` ('owner' | 'rules' |
 // 'ai') and a short plain-text `why`; older entries have neither and read as the owner's. Nothing here changes the schema.
 import { diffProjects } from './edit-diff/index.js';
+import { checkContextFits } from './edit-diff/context.js';
 import { parseEditorCommand } from './edit-project.js';
 import { AppError, invalid } from '../core/errors.js';
 
@@ -118,10 +119,26 @@ function summarize(items) {
   return { total: items.length, kinds: items.reduce((kinds, item) => ({ ...kinds, [item.kind]: (kinds[item.kind] ?? 0) + 1 }), {}), items };
 }
 
+/**
+ * The diff context as far as it fits this step's `before`. The context is the render of the draft's BASE version, but a
+ * later step's `before` may have lost points since (point.remove): then the render's points and length are left out and
+ * the diff shows the take clock only. The history never refuses a step for that.
+ */
+function fitContext(ctx, before) {
+  try {
+    checkContextFits(ctx, before.package.scenes);
+    return ctx;
+  } catch {
+    const { scenes, duration, ...rest } = ctx;
+    return rest;
+  }
+}
+
 /** One step with its P1 diff (first before -> last after), or null when there is no such step. `ctx` is the diff context. */
 export function stepDetail(entries, index, cursor, ctx) {
   const step = Number.isInteger(index) ? groupSteps(entries)[index] : undefined;
   if (!step) return null;
-  const items = diffProjects(entries[step.start].before, entries[step.end - 1].after, ctx);
+  const before = entries[step.start].before;
+  const items = diffProjects(before, entries[step.end - 1].after, fitContext(ctx, before));
   return { index, ...stepItem(entries, step, cursor), summary: summarize(items) };
 }
