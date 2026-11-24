@@ -17,6 +17,21 @@ const importsOf = (f) => [...read(f).matchAll(/^import[^'"]*['"]([^'"]+)['"]/gm)
 /** The code without // lines and block comments. */
 const codeOf = (f) => read(f).replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
 
+/** The names an import clause brings in: '*' for a namespace, 'default' for a default import, '' for a bare `import 'x'`, else each imported name (the left of `as`). */
+function namesOf(clause) {
+  const braces = clause.match(/\{([^}]*)\}/);
+  const named = braces ? braces[1].split(',').map((s) => s.trim().split(/\s+as\s+/)[0]).filter(Boolean) : [];
+  const rest = clause.replace(/\{[^}]*\}/, '').replace(/,/g, ' ').trim();
+  return [...(clause === '' ? [''] : []), ...(rest.startsWith('*') ? ['*'] : rest ? ['default'] : []), ...named];
+}
+/** { 'module path': [names] } for every import statement of a source text (comments already removed), names sorted. */
+function importedNames(code) {
+  return Object.fromEntries([...code.matchAll(/^import\s*(?:([^'";]*?)\s*from\s*)?['"]([^'"]+)['"]/gm)].map((m) => [m[2], namesOf((m[1] ?? '').trim()).sort()]));
+}
+const BANNED = ['addVersion', 'commandEditorDraft', 'commandsEditorDraft', 'applyEditorDraft', 'restoreEditorVersion', 'undoEditorDraft', 'redoEditorDraft', 'resetEditorDraft', 'prepareEditorCommand', 'publish', 'approv', 'schedul', 'content_versions', 'db\\.run', 'db\\.exec', 'db\\.audit', '\\.run\\(', 'INSERT', 'UPDATE', 'DELETE'];
+/** The first banned name in a code text (the names in `except` are allowed for that file), or undefined. */
+const bannedIn = (code, except = []) => code.match(new RegExp(BANNED.filter((b) => !except.includes(b)).join('|')))?.[0];
+
 const JOB_SIDE = { 'propose.js': file('content', 'edit-propose', 'propose.js'), 'context.js': file('content', 'edit-propose', 'context.js'), 'job.js': file('content', 'edit-propose', 'job.js'), 'accept.js': file('content', 'edit-propose', 'accept.js') };
 const ROUTE = file('web', 'api-editor-propose.js');
 
@@ -32,6 +47,28 @@ test('(a) the direct imports of the job-side files are exactly their allow-lists
   assert.deepEqual(importsOf(ROUTE), ['../content/edit-propose/accept.js', '../content/edit-propose/job.js', './http.js']);
 });
 
+// The names, not only the paths: a path list cannot see that `commandsEditorDraft` became `commandsEditorDraft, recoverDrafts`.
+const ALLOWED_NAMES = {
+  'propose.js': { 'zod': ['z'], '../../ai/edit-ai.js': ['editAiSettings'], '../../ai/llm.js': ['structuredCall'], '../../core/errors.js': ['conflict'], '../edit-drafts.js': ['getEditorDraft'], './context.js': ['proposalContext'], './inputs.js': ['buildInputs'], './job.js': ['aiFailed', 'assertEnabled', 'fitResult', 'noKey', 'refused'], './policy.js': ['refusalFor'], './prompt.js': ['buildPrompt'], './validate.js': ['validateProposal'] },
+  'context.js': { '../../core/errors.js': ['conflict'], '../../core/util.js': ['parseJson'], '../../media/transcript.js': ['savedTranscript'], '../edit-drafts.js': ['assertMovableRecording', 'trimTakeWords'], '../editor-preview.js': ['editorCaptions'], '../store.js': ['currentVersion', 'latestRender'] },
+  'job.js': { 'zod': ['z'], '../../core/errors.js': ['AppError', 'invalid'], '../../jobs/queue.js': ['enqueue'], './context.js': ['baseFacts'], './policy.js': ['REQUEST_MAX', 'REQUEST_MIN', 'refusalFor'] },
+  'accept.js': { 'zod': ['z'], '../../core/errors.js': ['invalid', 'notFound'], '../../core/util.js': ['canonicalJson', 'parseJson'], '../../jobs/queue.js': ['getJob'], '../edit-drafts.js': ['commandsEditorDraft', 'getEditorDraft'], './context.js': ['proposalContext'], './job.js': ['JOB_TYPE', 'assertEnabled', 'noLongerFits', 'notReady', 'parseBody', 'refused', 'stale', 'unreadable', 'used'], './policy.js': ['MAX_ITEMS', 'REASON_MAX', 'REPLY_MAX', 'REQUEST_MAX', 'refusalFor'], './validate.js': ['validateProposal'] },
+  'api-editor-propose.js': { './http.js': ['ok', 'readJson'], '../content/edit-propose/accept.js': ['acceptBody', 'acceptProposal', 'proposalView', 'skipBody', 'skipProposal'], '../content/edit-propose/job.js': ['assertEnabled', 'parseBody', 'proposeBody', 'requestProposal'] },
+};
+
+test('(a) the NAMES each job-side file imports are exactly its allow-list: no extra name from an allowed module, no namespace, default, bare, dynamic or require import', () => {
+  for (const [name, f] of [...Object.entries(JOB_SIDE), ['api-editor-propose.js', ROUTE]]) {
+    const code = codeOf(f);
+    assert.deepEqual(importedNames(code), Object.fromEntries(Object.entries(ALLOWED_NAMES[name]).map(([spec, names]) => [spec, [...names].sort()])), name);
+    assert.ok(!/\bimport\s*\(|\brequire\s*\(/.test(code), `${name}: dynamic import or require`);
+  }
+});
+
+test('(a) the import scanner sees what it should (so the test above cannot go quiet)', () => {
+  const sample = ["import { a, b as c } from './x.js';", "import * as ns from './y.js';", "import def, { d } from './z.js';", "import './side.js';", 'import {', '  m,', '  n,', "} from './multi.js';"].join('\n');
+  assert.deepEqual(importedNames(sample), { './x.js': ['a', 'b'], './y.js': ['*'], './z.js': ['d', 'default'], './side.js': [''], './multi.js': ['m', 'n'] });
+});
+
 test('(a) no file of the pure core imports the database, the queue or the editor store (the P3a promise stands next to the job files)', () => {
   const pure = fs.readdirSync(DIR).filter((n) => n.endsWith('.js') && !(n in JOB_SIDE));
   assert.ok(pure.length >= 9);
@@ -41,11 +78,13 @@ test('(a) no file of the pure core imports the database, the queue or the editor
 });
 
 test('(b) the propose path (job body, context, job file) cannot apply, version, approve, publish, queue a render or write a row', () => {
-  const banned = /addVersion|commandEditorDraft|commandsEditorDraft|applyEditorDraft|restoreEditorVersion|undoEditorDraft|redoEditorDraft|resetEditorDraft|prepareEditorCommand|publish|approv|schedul|content_versions|db\.run|db\.exec|db\.audit|\.run\(|INSERT|UPDATE|DELETE/;
-  for (const name of ['propose.js', 'context.js', 'job.js']) {
-    const code = codeOf(JOB_SIDE[name]);
-    assert.ok(!banned.test(code), `${name}: ${code.match(banned)?.[0]}`);
-  }
+  for (const name of ['propose.js', 'context.js', 'job.js']) assert.equal(bannedIn(codeOf(JOB_SIDE[name])), undefined, name);
+});
+
+test('(b) accept.js is scanned with the same banned names, except the two things it exists to do: the atomic batch and its two audit rows', () => {
+  assert.equal(bannedIn(codeOf(JOB_SIDE['accept.js']), ['commandsEditorDraft', 'db\\.audit']), undefined);
+  assert.equal(bannedIn("import { applyEditorDraft } from '../edit-drafts.js';", ['commandsEditorDraft', 'db\\.audit']), 'applyEditorDraft', 'the scan would see it');
+  assert.equal(bannedIn('db.audit(x); commandsEditorDraft(db)', ['commandsEditorDraft', 'db\\.audit']), undefined, 'and lets its own two things through');
 });
 
 test('(b) enqueue is called in one place only (job.js), and only for the propose job type', () => {
