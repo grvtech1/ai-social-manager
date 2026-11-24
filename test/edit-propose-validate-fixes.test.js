@@ -97,3 +97,59 @@ test('a point whose role is hook is guarded wherever it stands, not only the fir
   assert.match(reasonAt(run(proposal(item({ type: 'trim.atWord', sceneIndex: 2, wordIndex: 45, side: 'start' })), { project })), /touches the hook/);
   assert.equal(run(proposal(item(exclude))).accepted.length, 1, 'with the real roles the same cut is fine');
 });
+
+// LOW: a reason with a link or path is cleaned, not the end of the whole change; zod's messages are plain English;
+// a skipped change says what it was.
+const pace = (why) => run(proposal(item({ type: 'pace.set', speed: 1.03 }, why)));
+
+test('a reason with a link, a path, an address or a number like 0.7/1.0 keeps the change and loses only the address', () => {
+  const cases = [
+    ['Slows by 0.7/1.0 of a second', 'Slows by 0.7/1.0 of a second'], ['read https://evil.example/x first', 'read first'], ['copied from C:\Users\Gaurav\secret.txt', 'copied from'],
+    ['ask boss@example.org', 'ask'], ['see evil.ru now', 'see now'], ['see h\u200Bttps:\u200B//a now', 'see now'], ['key sk-abcdef1234567890ABCD used', 'key used'],
+  ];
+  for (const [why, shown] of cases) {
+    const result = pace(why);
+    assert.equal(result.accepted.length, 1, `${why}: ${JSON.stringify(result.rejected)}`);
+    assert.equal(result.accepted[0].why, shown, why);
+  }
+});
+
+test('a reason that is only an address, or that holds markup, is still refused', () => {
+  assert.match(reasonAt(pace('https://evil.example/x')), /reason must say something in plain text/);
+  for (const why of ['faster <b>now</b>', '<script>alert(1)</script>', 'see <img src=x onerror=alert(1)>', '&lt;b&gt;']) assert.match(reasonAt(pace(why)), /plain text/, why);
+});
+
+test('zod\'s own wording never reaches the owner: each problem is said in plain English', () => {
+  const cases = [
+    [{ type: 'music.set', volumeDb: -70 }, 'volumeDb: must be at least -60'], [{ type: 'music.set', volumeDb: 12 }, 'volumeDb: must be at most 0'], [{ type: 'pace.set', speed: 2 }, 'speed: must be at most 1.05'],
+    [{ type: 'pace.set', speed: 'fast' }, 'speed: expected a number'], [{ type: 'pace.set' }, 'speed: is missing'], [{ type: 'scene.layout', sceneId: 'p2', layout: 'huge' }, 'layout: must be one of face, split, cutaway'],
+    [{ type: 'take.exclude', takeId: 't1', firstWord: 1.5, lastWord: 2 }, 'firstWord: expected a whole number'], [{ type: 'take.exclude', takeId: 't1', firstWord: -3, lastWord: 4 }, 'firstWord: must be at least 0'],
+    [{ type: 'caption.override', cueIndex: 0, text: '' }, 'text: must not be empty'], [{ type: 'caption.override', cueIndex: 0, text: 'x'.repeat(401) }, 'text: must be at most 400 letters'],
+    [{ type: 'pauses.set' }, 'Name a control to change'],
+  ];
+  for (const [cmd, said] of cases) assert.equal(reasonAt(one(cmd)), said, JSON.stringify(cmd));
+  assert.equal(reasonAt(pace('word '.repeat(40))), 'why: must be at most 160 letters');
+  assert.equal(reasonAt(run(proposal({ cmd: { type: 'pace.set', speed: 1.02 } }))), 'why: is missing');
+  assert.equal(reasonAt(run(proposal({ why: 'because' }))), 'cmd: is missing');
+  assert.equal(reasonAt(run(proposal('pace.set 1.02'))), 'expected an object');
+  for (const [cmd] of cases) assert.ok(!/Too small|Too big|Invalid|>=|<=|received/.test(reasonAt(one(cmd))), JSON.stringify(cmd));
+});
+function one(cmd) { return run(proposal(item(cmd))); }
+
+test('a skipped change says what it was: the kind of change and its target, never the model\'s own text', () => {
+  const kindAndTarget = (raw, index = 0) => { const r = reasonOf(run(raw), index); return [r.kind, r.target]; };
+  const reasonOf = (result, index) => result.rejected.find((r) => r.index === index);
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'trim.atWord', sceneIndex: 9, wordIndex: 3, side: 'start' }))), ['trim.atWord', null]);
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'trim.atWord', sceneIndex: 1, wordIndex: 999, side: 'start' }))), ['trim.atWord', 'p2']);
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'take.exclude', takeId: 't1', firstWord: 130, lastWord: 135 }))), ['take.exclude', 't1']);
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'caption.override', cueIndex: 2, text: 'I hate cats and tokens' }))), ['caption.override', 'C2']);
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'point.move', sceneId: 'p9', toIndex: 1 }))), ['point.move', 'p9']);
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'line.decision', lineId: 'l99', decision: 'drop' }))), ['line.decision', 'l99']);
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'pace.set', speed: 1.5 }))), ['pace.set', null]);
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'publish', platform: 'youtube' }))), [null, null], 'a kind that is not allowed is not repeated');
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'pace.set', speed: 1.02, sceneId: '<script>' }))), ['pace.set', null], 'a target that is not a short name is not repeated');
+  assert.deepEqual(kindAndTarget(proposal('pace.set 1.02')), [null, null]);
+  assert.deepEqual(kindAndTarget(proposal(item({ type: 'take.exclude', takeId: 'ast_take_real_1', firstWord: 1, lastWord: 2 }))), ['take.exclude', null], 'a real id is not echoed');
+  const refused = run({ items: [], reply: '' }, { ctx: makeCtx({ aiMode: 'main' }) });
+  assert.deepEqual(refused.rejected, [{ index: null, reason: 'Suggestions use only free AI. Switch AI Edit to Free in Settings.' }], 'a whole-answer reason has no item to describe');
+});

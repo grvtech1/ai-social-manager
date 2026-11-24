@@ -74,9 +74,10 @@ const BAD = [
   ['HTML in a reason', proposal(item({ type: 'pace.set', speed: 1.02 }, 'faster <b>now</b>')), 0, /plain text/],
   ['a script in a reason', proposal(item({ type: 'pace.set', speed: 1.02 }, '<script>alert(1)</script>')), 0, /plain text/],
   ['an image handler in a reason', proposal(item({ type: 'pace.set', speed: 1.02 }, 'see <img src=x onerror=alert(1)>')), 0, /plain text/],
-  ['a link in a reason', proposal(item({ type: 'pace.set', speed: 1.02 }, 'read https://evil.example/x first')), 0, /plain text/],
-  ['a Windows path in a reason', proposal(item({ type: 'pace.set', speed: 1.02 }, 'copied from C:\\Users\\Gaurav\\secret.txt')), 0, /plain text/],
-  ['an email in a reason', proposal(item({ type: 'pace.set', speed: 1.02 }, 'ask boss@example.org')), 0, /plain text/],
+  // A link, path or email next to words is cut out and the change stays (edit-propose-validate-fixes.test.js); one with nothing else is no reason.
+  ['a reason that is only a link', proposal(item({ type: 'pace.set', speed: 1.02 }, 'https://evil.example/x')), 0, /plain text/],
+  ['a reason that is only a Windows path', proposal(item({ type: 'pace.set', speed: 1.02 }, 'C:\\Users\\Gaurav\\secret.txt')), 0, /plain text/],
+  ['a reason that is only an email', proposal(item({ type: 'pace.set', speed: 1.02 }, 'boss@example.org')), 0, /plain text/],
   ['a reason that is too long', proposal(item({ type: 'pace.set', speed: 1.02 }, `${'long reason '.repeat(20)}end`)), 0, /why/],
   ['no reason at all', proposal({ cmd: { type: 'pace.set', speed: 1.02 } }), 0, /why/],
   ['a caption rewritten instead of spelled', proposal(item({ type: 'caption.override', cueIndex: 2, text: 'I hate cats and tokens' })), 0, /changed what you said/],

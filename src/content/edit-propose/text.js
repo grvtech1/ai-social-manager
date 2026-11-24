@@ -56,6 +56,13 @@ export function scrub(text, max) {
   return tidy(replaceUnsafe(replaceUnsafe(head(text, max), REMOVED), REMOVED, MODEL_ONLY)).slice(0, max);
 }
 
+const ADDRESSES = everywhere(SHAPES.filter(([kind]) => kind !== 'markup'));
+
+/** The text without its emails, links, paths and keys, tidied. Markup stays, so that the caller can refuse it. */
+export function withoutAddresses(text) {
+  return tidy(replaceUnsafe(reveal(textOf(text).slice(0, DETECT_RAW)), '', ADDRESSES));
+}
+
 /** A text for the screen: the same removed, without a marker, and no angle bracket left. */
 export function plainText(text, max) {
   return tidy(replaceUnsafe(head(text, max), '').replace(/[<>]/g, '')).slice(0, max);

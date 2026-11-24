@@ -1,10 +1,11 @@
 // R5 P3a (plan 3, "Validation layers"): what the model answered is checked here, and only what passes is ever a command.
-// validateProposal(raw, project, ctx) -> { accepted: [{ index, command, why, flags }], rejected: [{ index, reason }], reply }.
+// validateProposal(raw, project, ctx) -> { accepted: [{ index, command, why, flags }], rejected: [{ index, reason[, kind, target] }], reply }.
 // It never throws and changes nothing it is given. Layers, per item, in this order: forbidden names (publish, approve,
 // settings, files, prototype keys, size) -> the strict schema -> aliases back to real ids -> bounds against the real take
 // words and cues (hook and call to action untouched, at most a quarter of the spoken time cut, captions spelling only)
 // -> duplicates and contradictions -> a dry run of the editor's own `applyEditorCommand` on a clone. Index null is a
-// reason about the whole answer. A reason with markup, a link or a path is refused, and every reason shown is plain text.
+// reason about the whole answer. A reason with markup is refused; links, paths, addresses and keys in it are cut out, and
+// every reason shown is plain text. A skipped change also carries { kind, target }: what it was, never the model's words.
 //
 // MOVING A POINT. The editor refuses point.move (and remove, split, duplicate) on a recording whose picture and voice must
 // stay in order: `assertMovableRecording(db, id, pkg)` in edit-drafts.js, which needs the database. This module is pure and
@@ -15,18 +16,19 @@
 import { AppError } from '../../core/errors.js';
 import { canonicalJson } from '../../core/util.js';
 import { applyEditorCommand, parseEditorCommand, sameProject } from '../edit-project.js';
-import { aliasesFor, resolveCommand } from './aliases.js';
+import { aliasOf, aliasesFor, resolveCommand } from './aliases.js';
 import { shownCues, visibleTakes } from './inputs.js';
-import { CHECK_AGAINST_VOICE, MAX_CUT_SHARE, MAX_ITEMS, MAX_LINES, MAX_NEST, MAX_NODES, MAX_POINTS, REASON_MAX, REPLY_MAX, movesAllowed, refusalFor } from './policy.js';
-import { proposalItemSchema } from './schema.js';
-import { isPlainCaption, isSpellingOnly, plainText } from './text.js';
+import { CHECK_AGAINST_VOICE, MAX_CUES, MAX_CUT_SHARE, MAX_ITEMS, MAX_LINES, MAX_NEST, MAX_NODES, MAX_POINTS, REASON_MAX, REPLY_MAX, movesAllowed, refusalFor } from './policy.js';
+import { AI_KINDS, proposalItemSchema } from './schema.js';
+import { isPlainCaption, isSpellingOnly, plainText, withoutAddresses } from './text.js';
 
 const SHAPE_REASON = 'The answer was not in the expected shape';
 const TOO_BIG = 'This suggestion is too large or too deeply nested';
 const FORBIDDEN = 'Suggestions can never publish, approve, schedule, change settings or touch files, accounts or other versions';
 const BAD_NAME = 'This suggestion uses a name that is not allowed';
 const ESTIMATED = 'Those words have estimated timing, not measured: a cut there could land in the wrong place';
-const FIXED_ORDER = 'The points of this recording stay in their recorded order: change the order with takes, not with a suggestion';
+const NO_REASON = 'The reason must say something in plain text';
+const FIXED_ORDER ='The points of this recording stay in their recorded order: change the order with takes, not with a suggestion';
 const AFTER_MOVE = 'A trim counts points by their number, and an earlier move in this answer changed the order: ask for the trim on its own';
 const POLLUTION = new Set(['__proto__', 'constructor', 'prototype']);
 const FORBIDDEN_NAME = /publish|approv|schedul|setting|upload|delet|secret|token|passw|api_?key|account|login|branch|identity|provider|asset|file|path|url|version|render|job|\bmain\b/i;
@@ -34,7 +36,7 @@ const EPSILON = 0.001;
 
 const isObject = (v) => v !== null && typeof v === 'object';
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
-const no = (index, reason) => ({ index, reason: plainText(reason, 200) });
+const no = (index, reason, what) => ({ index, reason: plainText(reason, 200), ...what });
 const outcome = (accepted, rejected, reply) => ({ accepted, rejected, reply });
 const reasonOf = (err) => (err instanceof AppError ? err.message : 'This change does not fit the project');
 
@@ -64,13 +66,30 @@ function envelopeProblem(raw) {
   return nameProblem({ [other]: 1 }) ?? 'The answer had fields that suggestions do not use';
 }
 
+const TYPES = { number: 'a number', int: 'a whole number', string: 'text', boolean: 'true or false', object: 'an object' };
+
+function sizeText({ code, origin, minimum, maximum, inclusive }) {
+  const small = code === 'too_small';
+  const limit = small ? minimum : maximum;
+  if (origin === 'string') return small && limit <= 1 ? 'must not be empty' : `must be ${small ? 'at least' : 'at most'} ${limit} letters`;
+  if (origin !== 'number' && origin !== 'int') return 'is not valid';
+  return `must be ${inclusive === false ? (small ? 'more than' : 'less than') : (small ? 'at least' : 'at most')} ${limit}`;
+}
+
+/** What zod found wrong, in plain English (its own wording is "Too small: expected number to be >=-60"). */
+function issueText(issue) {
+  if (issue.code === 'invalid_type') return /received undefined/.test(issue.message) ? 'is missing' : `expected ${TYPES[issue.expected] ?? 'another kind of value'}`;
+  if (issue.code === 'invalid_value') return `must be one of ${issue.values.join(', ')}`;
+  if (issue.code === 'too_small' || issue.code === 'too_big') return sizeText(issue);
+  return issue.code === 'custom' ? issue.message : 'is not valid';
+}
+
 function schemaReason(error) {
   const issue = error.issues[0];
   if (issue.code === 'invalid_union') return 'That kind of change is not allowed in suggestions';
   if (issue.code === 'unrecognized_keys') return `This change has fields it cannot have: ${plainText(issue.keys.join(', '), 60)}`;
   const where = issue.path.join('.').replace(/^cmd\./, '');
-  const message = issue.message.replace(/>=\s*/g, 'at least ').replace(/<=\s*/g, 'at most ').replace(/>\s*/g, 'more than ').replace(/<\s*/g, 'less than ');
-  return where ? `${where}: ${message}` : message;
+  return where && issue.code !== 'custom' ? `${where}: ${issueText(issue)}` : issueText(issue);
 }
 
 /** The facts the checks need, from the project and the context: the same takes, cues and aliases the model was shown. */
@@ -198,10 +217,14 @@ const orderChanged = (project, world) => world.scenes.some((s, i) => project.pac
 function judge(item, state, world) {
   const forbidden = nameProblem(item);
   if (forbidden) return { reason: forbidden };
-  const parsed = proposalItemSchema.safeParse(item);
+  // A link, path, address or key in the reason is cut out and the change is judged on its own merits; markup still refuses it.
+  const hasWhy = isObject(item) && !Array.isArray(item) && typeof item.why === 'string';
+  const cleaned = hasWhy ? { ...item, why: withoutAddresses(item.why) } : item;
+  if (hasWhy && cleaned.why === '' && item.why.trim() !== '') return { reason: NO_REASON };
+  const parsed = proposalItemSchema.safeParse(cleaned);
   if (!parsed.success) return { reason: schemaReason(parsed.error) };
   const why = plainText(parsed.data.why, REASON_MAX);
-  if (why === '') return { reason: 'The reason must say something in plain text' };
+  if (why === '') return { reason: NO_REASON };
   if (parsed.data.cmd.type === 'point.move' && !world.moveAllowed) return { reason: FIXED_ORDER };
   const resolved = resolveCommand(parsed.data.cmd, world.aliases);
   if (resolved.reason) return resolved;
@@ -216,9 +239,22 @@ function judge(item, state, world) {
   return { project: ran.next, command: ran.command, why, flags: prepared.flags, cutS: prepared.cutS };
 }
 
+const ALIAS = /^[plt][1-9]\d{0,3}$/;
+
+/** What a skipped change was, without repeating the model's words: its kind when it is an allowed one, and its short name or number. */
+function summaryOf(item, world) {
+  const cmd = isObject(item) && isObject(item.cmd) ? item.cmd : {};
+  const kind = typeof cmd.type === 'string' && AI_KINDS.includes(cmd.type) ? cmd.type : null;
+  if (kind === null) return { kind, target: null };
+  const name = [cmd.sceneId, cmd.lineId, cmd.takeId].find((v) => typeof v === 'string' && ALIAS.test(v));
+  const cue = Number.isInteger(cmd.cueIndex) && cmd.cueIndex >= 0 && cmd.cueIndex < MAX_CUES ? `C${cmd.cueIndex}` : null;
+  const point = Number.isInteger(cmd.sceneIndex) ? aliasOf(world.aliases, 'scene', world.scenes[cmd.sceneIndex]?.id) : null;
+  return { kind, target: name ?? cue ?? point };
+}
+
 function step(state, item, index, world) {
   const done = judge(item, state, world);
-  if (done.reason) return { ...state, rejected: [...state.rejected, no(index, done.reason)] };
+  if (done.reason) return { ...state, rejected: [...state.rejected, no(index, done.reason, summaryOf(item, world))] };
   const seen = [...state.seen, { index, canonical: canonicalJson(done.command), keys: targetsOf(done.command) }];
   const accepted = [...state.accepted, { index, command: done.command, why: done.why, flags: done.flags }];
   return { accepted, rejected: state.rejected, project: done.project, seen, cutS: state.cutS + done.cutS };
