@@ -23,11 +23,14 @@ const SCRUB_ONLY = Object.freeze([
 ]);
 // ZWJ and ZWNJ are how Indic scripts, Persian and emoji sequences are written, so a caption may keep one: only between two
 // characters of one such script, or two emoji. Any other invisible character, and a joiner anywhere else, is refused.
+// The same goes for the emoji selector (U+FE0E, U+FE0F): it is writing right after an emoji, and nothing anywhere else.
 const JOINER_SCRIPTS = Object.freeze(['Devanagari', 'Bengali', 'Gurmukhi', 'Gujarati', 'Oriya', 'Tamil', 'Telugu', 'Kannada', 'Malayalam', 'Sinhala', 'Arabic']);
 const JOINERS = Object.freeze([
   ...JOINER_SCRIPTS.map((s) => new RegExp(`(?<=\\p{Script_Extensions=${s}})[\\u{200C}\\u{200D}](?=\\p{Script_Extensions=${s}})`, 'gu')),
   /(?<=[\p{Extended_Pictographic}\u{FE0F}])\u{200D}(?=\p{Extended_Pictographic})/gu,
+  /(?<=\p{Extended_Pictographic})[\u{FE0E}\u{FE0F}]/gu,
 ]);
+const ELLIPSIS = /\u{2026}/gu; // plain writing that NFKC would turn into three dots
 /** Every pattern as [kind, RegExp]: exported so a test can run each on a 100,000-character text. */
 export const PATTERNS = Object.freeze([...SHAPES, ...SCRUB_ONLY, ...JOINERS.map((re) => ['joiner', re])]);
 const REMOVED = '[removed]';
@@ -71,10 +74,14 @@ export function plainText(text, max) {
 /**
  * May this text be burned into a video as a caption? Plain text only: nothing `unsafeKind` finds, no subtitle override
  * tag or escape (`{...}`, backslash), no angle bracket or bar, no invisible character (a ZWJ or ZWNJ between letters of one
- * Indic or Arabic script, or between emoji, is writing and stays), and not the removed marker.
+ * Indic or Arabic script, or between emoji, is writing and stays), and not the removed marker. Nor may the text change when
+ * its invisible characters are stripped (U+2028, U+3164, U+034F ...) or when it is NFKC-normalised (full-width letters,
+ * ligatures, no-break spaces): what is burned in must be what was checked. The ellipsis is the one NFKC change that stays.
  */
 export function isPlainCaption(text) {
-  return typeof text === 'string' && unsafeKind(text) === null && !/[<>{}\\|]|\[removed\]|[\p{Cc}\p{Cf}]/u.test(JOINERS.reduce((out, re) => out.replace(re, ''), text));
+  if (typeof text !== 'string' || unsafeKind(text) !== null) return false;
+  const bare = JOINERS.reduce((out, re) => out.replace(re, ''), text).replace(ELLIPSIS, '');
+  return !/[<>{}\\|]|\[removed\]|[\p{Cc}\p{Cf}]/u.test(bare) && reveal(bare) === bare;
 }
 
 export { isSpellingOnly } from './text-spelling.js'; // D4, the spelling-only rule, lives in its own file
