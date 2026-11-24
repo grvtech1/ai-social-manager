@@ -245,6 +245,20 @@ test('by and why: stored clean, author required, markup and length removed, bad 
   assert.equal('why' in log(db, item).at(-1), false);
 });
 
+test('why: invisible and direction-changing characters never reach the log; a reason with nothing left is stored as no reason', () => {
+  const { db, item } = fixture();
+  const d0 = open(db, item);
+  const d1 = batch(db, item, d0, batchOf(1), { why: '‮fix​ the⁦ slip‬' });
+  assert.equal(d1.history[0].why, 'fix the slip');
+  assert.equal(log(db, item)[0].why, 'fix the slip');
+  const d2 = batch(db, item, d1, batchOf(1, 5), { why: '‮​ ⁩﻿' });
+  assert.equal(d2.history[1].why, null);
+  assert.equal('why' in log(db, item)[1], false, 'no key at all');
+  const raw = log(db, item).map((e, i) => (i ? e : { ...e, why: '‮old​ text' }));
+  db.run('UPDATE edit_drafts SET commands_json = ? WHERE content_id = ?', JSON.stringify(raw), item.id);
+  assert.equal(getEditorDraft(db, item.id).history[0].why, 'old text', 'a reason saved before this fix is cleaned when it is read');
+});
+
 test('a batch is 1 to 12 commands', () => {
   const { db, item } = fixture();
   const d0 = open(db, item);

@@ -34,11 +34,14 @@ export function checkEntries(entries) {
   }
 }
 
-/** A reason as plain one-line text of at most MAX_WHY characters: tags, angle brackets and control characters are removed. */
+// Characters with no width or that turn the text around: bidi marks and overrides, zero-width spaces and joiners, the BOM.
+const INVISIBLE = /[؜᠎​-‏‪-‮⁠⁦-⁩﻿]/g;
+
+/** A reason as plain one-line text of at most MAX_WHY characters: tags, angle brackets, control and invisible characters are removed; null when nothing is left. */
 export function cleanWhy(value) {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') throw invalid('The reason must be plain text');
-  const text = value.replace(/<\/?[a-zA-Z!][^>]*>/g, ' ').replace(/[<>]/g, ' ').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
+  const text = value.replace(INVISIBLE, '').replace(/<\/?[a-zA-Z!][^>]*>/g, ' ').replace(/[<>]/g, ' ').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   return text ? [...text].slice(0, MAX_WHY).join('').trim() : null;
 }
 

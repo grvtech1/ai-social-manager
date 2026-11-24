@@ -46,6 +46,17 @@ test('cleanWhy: no markup, no control characters, one line, at most 160 characte
   for (const bad of [42, {}, ['a'], true]) assert.throws(() => cleanWhy(bad), (e) => e.status === 422 && /plain text/.test(e.message));
 });
 
+test('cleanWhy: bidi overrides and zero-width characters are removed, and a reason with nothing left is null', () => {
+  assert.equal(cleanWhy('‮gnp.exe‬'), 'gnp.exe', 'the right-to-left override cannot reverse what he reads');
+  for (const mark of ['‪', '‫', '‬', '‭', '‮', '⁦', '⁧', '⁨', '⁩', '‎', '‏', '؜']) assert.equal(cleanWhy(`a${mark}b`), 'ab', `U+${mark.codePointAt(0).toString(16)}`);
+  for (const zero of ['​', '‌', '‍', '⁠', '﻿', '᠎']) assert.equal(cleanWhy(`ig${zero}nore`), 'ignore', `U+${zero.codePointAt(0).toString(16)}`);
+  assert.equal(cleanWhy('‮​⁦ ﻿‬'), null, 'nothing visible is left');
+  assert.equal(cleanWhy('‮ <b></b> ​'), null);
+  assert.equal(cleanWhy('cut  ​  slip'), 'cut slip', 'invisible characters do not leave a double space');
+  assert.equal([...cleanWhy(`${'x'.repeat(100)}${'​'.repeat(100)}${'y'.repeat(100)}`)].length, MAX_WHY, 'the cap counts what is left');
+  assert.equal(cleanWhy('x'.repeat(100) + '‮'.repeat(500)), 'x'.repeat(100));
+});
+
 test('groupSteps: every entry is a step, and a batch is one entry', () => {
   assert.deepEqual(groupSteps([]), []);
   assert.deepEqual(groupSteps([plain(0), plain(1)]), [{ id: null, start: 0, end: 1 }, { id: null, start: 1, end: 2 }]);
