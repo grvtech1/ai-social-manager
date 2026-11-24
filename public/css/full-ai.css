@@ -160,3 +160,4 @@
 .reel-engine-job { margin-top: 0.75rem; }
 .reel-engine-events { margin: 0.25rem 0; padding-left: 1.25rem; }
 .reel-engine-phone { max-width: 15rem; margin: 0.5rem 0; }
+.reel-engine-range { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px 4px; margin: 0.75rem 0; min-width: 0; } /* Slice 1A: From / To of a range preview */
