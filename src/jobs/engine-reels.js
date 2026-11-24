@@ -43,6 +43,8 @@ import { masteredText, prepareEngineAudio } from '../reels/engine-audio.js';
 import { runEngine, verifyVideoOutput } from '../reels/engine-runner.js';
 import { snapshotSpecClosure } from '../reels/engine-snapshot.js';
 import { MOUTH_SCHEDULE_TARGET, loadEngineSpec, specPathProblem } from '../reels/engine-spec.js';
+import { engineTimeline } from '../reels/engine-timeline.js';
+import { resolveRange, snapDur } from '../reels/engine/lib/range.mjs';
 import { reelsProjectsRoot, validateReelsPaths } from '../web/reels-paths.js';
 import { reelsRenderJob } from './reels-render.js';
 import { maxRunFor } from './worker.js';
@@ -71,6 +73,7 @@ const PAYLOAD = z.object({
   importFile: text(500).optional(),
   contentId: text(80).nullish(),
   disclosureProfile: z.object({ syntheticPresenter: flag, aiTwin: flag, syntheticVoice: flag, animated: flag }).strict().nullish(),
+  range: z.object({ start: z.number().finite().min(0), end: z.number().finite().min(0) }).strict().optional(), // Slice 1A: an exact range preview (seconds of the reel)
 }).strict();
 
 function parsePayload(payload) {
@@ -144,8 +147,27 @@ export function prepare({ payload, settings, reelsRoot, _tools, _env }) {
   const project = checkProject(p.projectDir, reelsRoot);
   const loaded = loadEngineSpec({ projectDir: project, specFile: p.specFile });
   const full = p.mode === 'full' ? fullPaths(p, loaded, project, reelsRoot) : null;
-  return Object.freeze({ p, mode: p.mode, config, project, loaded, full, reelId: stableReelId(project, loaded.specName) });
+  const range = p.range ? previewRange(p, loaded.spec) : null;
+  return Object.freeze({ p, mode: p.mode, config, project, loaded, full, range, reelId: stableReelId(project, loaded.specName) });
 }
+
+/**
+ * Slice 1A: the start and end of a range preview resolved to whole frames by the engine's own rule (vendored lib/range.mjs: frames
+ * round(a * fps) .. round(b * fps) - 1, on the reel's frame-grid length), so the app refuses exactly what the engine would refuse.
+ */
+function previewRange(p, spec) {
+  if (p.mode !== 'preview') throw invalid('Only a preview can show a part of the reel (a start and an end)');
+  const fps = spec.fps ?? 30;
+  const text = `${p.range.start}:${p.range.end}`;
+  try {
+    return Object.freeze({ ...resolveRange(text, { dur: snapDur(spec.duration, fps), fps }), fps, text });
+  } catch (err) {
+    throw invalid(`The part of the reel to preview is not valid: ${String(err.message).replace(/^--range [^ ]+: /, '')}`);
+  }
+}
+
+/** Where a range preview lives: <scratch>/<reel id>/runs/range-<f0>-<f1>/preview.mp4 (never make/, never the window cache; one folder per range). */
+export const rangePreviewParts = (r) => Object.freeze(['runs', `range-${r.f0}-${r.f1}`, 'preview.mp4']);
 
 async function checkMemory(config, freeMemory) {
   const free = await freeMemory();
@@ -209,7 +231,33 @@ async function renderReel(job, snap, outFile, { run, log, signal }) {
   return { result, video: verifyVideoOutput(result, outFile) };
 }
 
+/**
+ * Slice 1A: the exact range preview (the engine's preview.mjs): cached windows reused, the picture cut to frames [f0, f1) with its
+ * first frame at 0, the spec's mix (else voice) cut to the same frames. Written into the range's own run folder.
+ */
+async function renderRangePreview(job, snap, ctx) {
+  const parts = rangePreviewParts(job.range);
+  const runDir = path.join(job.config.scratchDir, job.reelId, ...parts.slice(0, -1));
+  const out = path.join(runDir, parts.at(-1));
+  fs.rmSync(out, { force: true }); // a failed render must never show the old preview of this range
+  const limits = renderLimits('preview', job.config.lockWaitMinutes);
+  if (limits.shortened) ctx.log(`The wait for the render lock was shortened to ${limits.lockWaitMin} minutes so the render can finish inside the time limit of the job`, null, 'warn');
+  const options = { range: job.range.text, runDir, preview: true, gate: 'warn', lockWaitMin: limits.lockWaitMin };
+  const { result } = await ctx.run({ tool: 'preview', specFile: snap.specFile, reelId: job.reelId, options, config: job.config, timeoutMs: limits.timeoutMs, signal: ctx.signal, log: ctx.log });
+  const r = result.range;
+  if (!r || r.f0 !== job.range.f0 || r.f1 !== job.range.f1 || r.fps !== job.range.fps) throw bad('The reel engine made another part of the reel than the one asked for.');
+  const video = verifyVideoOutput(result, out, { kind: 'preview' });
+  const audioMode = result.audio?.mode ?? 'none';
+  const field = job.loaded.files.find((f) => f.field === 'audio.mix') ? 'mix' : job.loaded.files.find((f) => f.field === 'audio.voice') ? 'voice' : 'none';
+  return Object.freeze({
+    mode: 'preview', reelId: job.reelId, previewFile: parts.join('/'), runFolder: parts.slice(0, -1).join('/'),
+    range: { f0: r.f0, f1: r.f1, frames: r.frames, start: r.start, end: r.end, fps: r.fps }, previewAudio: audioMode === 'none' ? 'none' : field, audioMode,
+    bytes: video.bytes, sha256: video.sha256, ...summary(result),
+  });
+}
+
 async function renderPreview(job, snap, ctx) {
+  if (job.range) return renderRangePreview(job, snap, ctx);
   const out = path.join(job.config.scratchDir, job.reelId, ...PREVIEW_PARTS);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.rmSync(out, { force: true }); // a failed render must never show the old preview
@@ -284,7 +332,11 @@ async function renderFull(job, snap, ctx, audio) {
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   let rendered = null;
   const { validated } = job.full;
+  // Slice 1A: the exact timeline of this cut (the sanitised spec's segments and words): the filing step binds it to the MP4 in a receipt
+  const { timeline, problem } = engineTimeline(job.loaded.spec);
+  if (problem) ctx.log(`The reel's parts could not be read as one timeline (${problem}): the video is filed without scene times.`, null, 'warn');
   const filed = await ctx.importer({
+    ...(timeline ? { engineTimeline: timeline } : {}),
     db: ctx.db, settings: ctx.settings, projectDir: job.project, voiceFile: validated.voiceFile, specFile: validated.specFile,
     contentId: job.p.contentId ?? undefined, disclosureProfile: job.p.disclosureProfile ?? null,
     premixedAudio: true, ...(audio.mastered ? { premixedAudioFile: audio.file } : {}), jobId: ctx.jobId, log: ctx.log, signal: ctx.signal,

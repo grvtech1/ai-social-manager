@@ -35,7 +35,8 @@ const plainFullPath = (p) => !/[\u0000-\u001f\u007f]/.test(p) && !/^[\\/]{2}/.te
 const pathText = z.string().min(1).max(500).refine(plainFullPath, 'must be a full path that starts with a drive letter');
 const reelFields = { projectDir: pathText, specFile: pathText };
 export const BODIES = Object.freeze({
-  preview: z.object(reelFields).strict(),
+  // Slice 1A: an optional part of the reel (seconds); the job's own rules (engine lib/range.mjs) check it before a job exists
+  preview: z.object({ ...reelFields, range: z.object({ start: z.number().finite().min(0).max(900), end: z.number().finite().min(0).max(900) }).strict().optional() }).strict(),
   estimate: z.object({ ...reelFields, mode: z.enum(['preview', 'full']).optional() }).strict(),
   render: z.object({ ...reelFields, importFile: pathText.optional(), contentId: z.string().regex(/^[A-Za-z0-9_-]{3,80}$/).optional() }).strict(),
 });
@@ -197,8 +198,22 @@ const SHA256 = /^[0-9a-f]{64}$/;
  * the size and sha256 of the file the job made are there (the sha256 is null when the engine gave none). The file name is shared by
  * every preview of the reel, so the route compares these with the file before it serves it.
  */
-export const previewResultOk = (r) => Boolean(r) && r.mode === 'preview' && r.previewFile === PREVIEW_PARTS.join('/') && isReelId(r.reelId)
+export const previewResultOk = (r) => Boolean(r) && r.mode === 'preview' && isReelId(r.reelId) && (r.previewFile === PREVIEW_PARTS.join('/') ? r.range === undefined : rangeFileOk(r))
   && Number.isSafeInteger(r.bytes) && r.bytes >= 0 && (r.sha256 === null || (typeof r.sha256 === 'string' && SHA256.test(r.sha256)));
+
+// Slice 1A: a range preview is runs/range-<f0>-<f1>/preview.mp4 and its stored range must be exactly those frames (the name is rebuilt from the numbers)
+const RANGE_FILE = /^runs\/range-(\d{1,7})-(\d{1,7})\/preview\.mp4$/;
+export const rangeOf = (r) => {
+  const g = r?.range;
+  const ok = g && typeof g === 'object' && wholeIn(g.f0, 1e7) && wholeIn(g.f1, 1e7) && g.f1 > g.f0 && g.frames === g.f1 - g.f0 && wholeIn(g.fps, 120) && g.fps > 0
+    && g.start === g.f0 / g.fps && g.end === g.f1 / g.fps;
+  return ok ? { f0: g.f0, f1: g.f1, frames: g.frames, start: g.start, end: g.end, fps: g.fps } : null;
+};
+function rangeFileOk(r) {
+  const m = RANGE_FILE.exec(typeof r.previewFile === 'string' ? r.previewFile : '');
+  const g = rangeOf(r);
+  return Boolean(m && g) && r.previewFile === `runs/range-${g.f0}-${g.f1}/preview.mp4` && Number(m[1]) === g.f0 && Number(m[2]) === g.f1;
+}
 
 function resultView(db, row, mode, r) {
   if (!r || typeof r !== 'object') return null;
@@ -206,6 +221,7 @@ function resultView(db, row, mode, r) {
   if (mode === 'preview') return previewResultOk(r) ? {
     ...out, previewUrl: `${API_BASE}/preview/${row.id}`,
     ...(['mix', 'voice', 'none', 'failed'].includes(r.previewAudio) && { previewAudio: r.previewAudio }),
+    ...(rangeOf(r) && { range: rangeOf(r) }), ...(['full', 'pretrimmed', 'none'].includes(r.audioMode) && { audioMode: r.audioMode }),
   } : out;
   const contentId = idOr(r.contentId, /^[A-Za-z0-9_-]{3,80}$/);
   const renderId = idOr(r.renderId, /^[A-Za-z0-9_-]{3,80}$/);

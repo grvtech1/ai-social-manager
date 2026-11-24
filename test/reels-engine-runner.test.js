@@ -125,8 +125,8 @@ test('args: preview, prune, a warn gate and the dry run', () => {
   assert.deepEqual(buildEngineArgs({ ...base, options: { dryRun: true, preview: true } }).slice(-2), ['--dry-run', '--preview']);
 });
 
-test('args: render is the only tool the app can start (make is not on the list until something uses it)', () => {
-  assert.deepEqual({ ...ENGINE_TOOLS }, { render: 'render.mjs' });
+test('args: render and the exact range preview are the only tools the app can start (make is not on the list until something uses it)', () => {
+  assert.deepEqual({ ...ENGINE_TOOLS }, { render: 'render.mjs', preview: 'preview.mjs' }); // Slice 1A B2 added preview.mjs (test/engine-runner-preview.test.js)
   assert.ok(Object.isFrozen(ENGINE_TOOLS));
   assert.throws(() => buildEngineArgs({ ...base, tool: 'make', options: { dryRun: true } }), (e) => e instanceof AppError && e.code === 'validation_failed');
 });

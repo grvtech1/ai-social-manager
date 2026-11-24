@@ -54,6 +54,43 @@ export function jobHeadline(job) {
   }
 }
 
+// ---- the exact range preview (Slice 1A) ----
+
+const secs3 = (s) => `${s.toFixed(3)} s`;
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+/**
+ * The player model of an exact range preview (the engine's rule, B1): the preview's first frame is 0:00 and is frame f0 of the reel;
+ * it ends before frame f1. reelAt / frameAt: from the preview's clock; playerAt: a reel time to the preview's clock (null outside the part).
+ */
+export function previewClock(range) {
+  const { f0, f1, fps, start } = range;
+  return Object.freeze({
+    durationS: (f1 - f0) / fps,
+    reelAt: (t) => start + t,
+    frameAt: (t) => Math.min(f1 - 1, f0 + Math.floor(t * fps + 1e-9)),
+    playerAt: (reelT) => (reelT >= start - 1e-9 && Math.round(reelT * fps * 1e6) / 1e6 < f1 ? Math.max(0, reelT - start) : null),
+    label: (t) => `${mmss(t)} (${secs3(start + t)} in the reel)`,
+  });
+}
+
+/** The From / To fields -> { range: { start, end } | null } or { error } (the server checks the rest with the engine's own rules). */
+export function rangeBody(from, to) {
+  const a = String(from ?? '').trim();
+  const b = String(to ?? '').trim();
+  if (!a && !b) return { range: null };
+  const [start, end] = [Number(a), Number(b)];
+  if (!a || !b || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < 0) return { error: T.rangeBad };
+  return { range: { start, end } };
+}
+
+function rangeHtml(r) {
+  const g = r.range;
+  const part = `Part of the reel: ${secs3(g.start)} to ${secs3(g.end)} (frames ${g.f0} to ${g.f1 - 1}, ${g.frames} frames at ${g.fps} fps). 0:00 in this preview is ${secs3(g.start)} of the reel.`;
+  const sound = r.audioMode === 'none' ? T.rangeSound.none : T.rangeSound[r.previewAudio] ?? '';
+  return html`<p class="small" data-re-range>${part}</p>${sound ? html`<p class="small muted">${sound}</p>` : ''}`;
+}
+
 /** Milliseconds until the job should be asked about again, or null when it is over (or there is none). */
 export function pollDelay(job) {
   if (!job || !ACTIVE.includes(job.status)) return null;
@@ -70,9 +107,9 @@ function resultHtml(job) {
   if (typeof r.minutes === 'number') parts.push(`${r.minutes} min`);
   const summary = parts.length ? html`<p class="small muted">${parts.join(' · ')}</p>` : '';
   if (job.mode === 'preview') {
-    return PREVIEW_URL.test(r.previewUrl ?? '')
-      ? html`${summary}${Object.hasOwn(PREVIEW_AUDIO, r.previewAudio) ? html`<p class="small muted">${PREVIEW_AUDIO[r.previewAudio]}</p>` : ''}<div class="phone reel-engine-phone"><video controls preload="metadata" src="${r.previewUrl}"></video></div>`
-      : summary;
+    if (!PREVIEW_URL.test(r.previewUrl ?? '')) return summary;
+    const sound = r.range ? rangeHtml(r) : Object.hasOwn(PREVIEW_AUDIO, r.previewAudio) ? html`<p class="small muted">${PREVIEW_AUDIO[r.previewAudio]}</p>` : '';
+    return html`${summary}${sound}<div class="phone reel-engine-phone"><video controls preload="metadata" src="${r.previewUrl}"></video></div>`;
   }
   const item = ID.test(r.contentId ?? '') ? html`<a class="btn sm" href="#/studio/${r.contentId}">${T.openItem}</a>` : '';
   const video = VIDEO_URL.test(r.videoUrl ?? '') ? html` <a class="btn sm" href="${r.videoUrl}" target="_blank" rel="noopener noreferrer">${T.openVideo}</a>` : '';
@@ -121,6 +158,13 @@ export function reelEngineView({ status, projects, picked, job, estimate, itemId
     </div>
     ${itemId ? html`<label class="check field small"><input type="checkbox" data-re-onitem${picked.onItem ? ' checked' : ''}><span>${T.onItem}</span></label>` : ''}
     ${canRender ? '' : html`<p class="small muted">${T.noImport}</p>`}
+    <fieldset class="reel-engine-range"><legend class="small">${T.rangeLegend}</legend>
+      <div class="grid g2">
+        <label class="field"><span>${T.rangeFrom}</span><input type="number" min="0" step="0.001" inputmode="decimal" data-re-from value="${picked.from ?? ''}"></label>
+        <label class="field"><span>${T.rangeTo}</span><input type="number" min="0" step="0.001" inputmode="decimal" data-re-to value="${picked.to ?? ''}"></label>
+      </div>
+      <p class="small muted">${T.rangeHint}</p>
+    </fieldset>
     <div class="row">
       <button class="btn" type="button" data-re-estimate ${busy ? 'disabled' : ''}>${T.estimate}</button>
       <button class="btn" type="button" data-re-preview ${busy ? 'disabled' : ''}>${T.preview}</button>
@@ -134,7 +178,7 @@ export function reelEngineView({ status, projects, picked, job, estimate, itemId
 
 /** Mount the card in `slot`. `item` is the Studio item (its id is offered as the place to file a render). Returns a clean-up. */
 export function mountReelEngine(slot, item, stillShown = () => true) {
-  const picked = { project: 0, spec: 0, onItem: false };
+  const picked = { project: 0, spec: 0, onItem: false, from: '', to: '' };
   let status = null;
   let projects = [];
   let job = null;
@@ -175,7 +219,13 @@ export function mountReelEngine(slot, item, stillShown = () => true) {
     schedule();
   }
   async function start(kind) {
-    const made = await api('POST', `${API}/${kind}`, body(kind === 'render'));
+    let send = body(kind === 'render');
+    if (kind === 'preview') { // Slice 1A: a part of the reel when From and To are given
+      const part = rangeBody(picked.from, picked.to);
+      if (part.error) throw new Error(part.error);
+      if (part.range) send = { ...send, range: part.range };
+    }
+    const made = await api('POST', `${API}/${kind}`, send);
     estimate = null;
     job = (await api('GET', `${API}/jobs/${made.job.id}`)).job;
     draw();
@@ -185,6 +235,8 @@ export function mountReelEngine(slot, item, stillShown = () => true) {
     slot.querySelector('[data-re-reel]')?.addEventListener('change', (e) => { picked.project = Number(e.target.value); picked.spec = 0; estimate = null; draw(); });
     slot.querySelector('[data-re-spec]')?.addEventListener('change', (e) => { picked.spec = Number(e.target.value); estimate = null; draw(); });
     slot.querySelector('[data-re-onitem]')?.addEventListener('change', (e) => { picked.onItem = e.target.checked; });
+    slot.querySelector('[data-re-from]')?.addEventListener('input', (e) => { picked.from = e.target.value; });
+    slot.querySelector('[data-re-to]')?.addEventListener('input', (e) => { picked.to = e.target.value; });
     slot.querySelector('[data-re-estimate]')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
       estimate = await api('POST', `${API}/estimate`, { ...body(false), mode: 'full' });
       draw();

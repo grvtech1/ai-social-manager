@@ -1,0 +1,164 @@
+// Slice 1A B2: the engine.reels job makes an EXACT range preview through the engine's preview.mjs (B1) when the payload has a start
+// and an end, checked with the engine's own lib/range.mjs before anything runs. The full preview and the full render are unchanged,
+// except that a full render hands the engine timeline of its sanitised spec to the filing step (the receipt). Fake runner + importer.
+import './env.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { AppError } from '../src/core/errors.js';
+import { engineReelsJob, stableReelId } from '../src/jobs/engine-reels.js';
+
+const SPEC = {
+  version: 1, title: 'T', fps: 30, duration: 24, size: [1080, 1920],
+  audio: { voice: 'voice/vo.wav', mix: 'audio/mix.wav' }, mouth: { schedule: 'audio/mouth-sched.json' },
+  scenes: { A: 'scenes/a.js', B: 'scenes/b.js' },
+  chapters: [{ id: 'c1', a: 0, b: 12 }, { id: 'c2', a: 12, b: 24 }],
+  beats: [{ id: 'b1', a: 0, b: 12, scene: 'A', headline: { words: [{ w: 'hello', t: 1 }] } }, { id: 'b2', a: 12, b: 24, scene: 'B' }],
+};
+const FILES = { 'voice/vo.wav': 'RIFF-voice', 'audio/mix.wav': 'RIFF-mix', 'audio/mouth-sched.json': '{"cues":[1]}', 'scenes/a.js': 'export default {};\n', 'scenes/b.js': 'export default {};\n', 'app-import.json': '{"package":{}}' };
+const GOOD = { v: 1, ok: true, code: 'ok', exit: 0, retryable: false, message: '' };
+
+function world(t, { spec = SPEC, files = FILES } = {}) {
+  const base = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'eng-range-'));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
+  const reelsRoot = path.join(base, 'reels');
+  const projectDir = path.join(reelsRoot, 'bijli');
+  const scratch = path.join(base, 'scratch');
+  fs.mkdirSync(scratch, { recursive: true });
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(projectDir, name)), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, name), text);
+  }
+  fs.writeFileSync(path.join(projectDir, 'reel.spec.json'), JSON.stringify(spec));
+  const w = { base, scratch, projectDir, runs: [], imports: [], logs: [], behave: {} };
+  w.reelId = stableReelId(fs.realpathSync.native(projectDir), 'reel.spec.json');
+  w.reelDir = path.join(scratch, w.reelId);
+  w.run = async (o) => {
+    w.runs.push({ tool: o.tool, options: o.options });
+    if (o.options.dryRun) return { result: { ...GOOD, tool: 'render', windows: { total: 3, cached: 1, rendered: 0 } }, exitCode: 0 };
+    if (w.behave[o.tool]) return w.behave[o.tool](o);
+    if (o.tool === 'render') {
+      fs.mkdirSync(path.dirname(o.options.out), { recursive: true });
+      fs.writeFileSync(o.options.out, Buffer.alloc(2048, 7));
+      return { result: { ...GOOD, tool: 'render', windows: { total: 3, cached: 1, rendered: 2 }, outputs: [{ kind: 'video', path: o.options.out, bytes: 2048, sha256: 'a'.repeat(64) }] }, exitCode: 0 };
+    }
+    // preview.mjs: writes <run dir>/preview.mp4 and says which frames and which audio it used
+    const [a, b] = o.options.range.split(':').map(Number);
+    const out = path.join(o.options.runDir, 'preview.mp4');
+    fs.mkdirSync(o.options.runDir, { recursive: true });
+    fs.writeFileSync(out, Buffer.alloc(1000, 3));
+    const f0 = Math.round(a * 30), f1 = Math.round(b * 30);
+    return { result: { ...GOOD, tool: 'preview', windows: { total: 2, cached: 1, rendered: 1 }, range: { f0, f1, frames: f1 - f0, start: f0 / 30, end: f1 / 30, fps: 30 },
+      audio: { mode: 'full', file: 'X:\\snap\\audio\\mix.wav' }, outputs: [{ kind: 'preview', path: out, bytes: 1000, sha256: 'c'.repeat(64) }] }, exitCode: 0 };
+  };
+  w.import = async (opts) => {
+    w.imports.push(opts);
+    const { outFile } = await opts.renderer(opts._snapshotProject(opts.projectDir), { signal: opts.signal, log: opts.log });
+    return { contentId: 'cnt_1', versionId: 'ver_1', renderId: 'rnd_1', outFile };
+  };
+  const settings = { engineReels: { enabled: true, minFreeDiskMB: 600, minFreeMemoryMB: 3000, cacheMaxMB: 400, lockWaitMinutes: 5 } };
+  w.job = (payload = {}) => engineReelsJob({
+    db: null, settings, payload: { projectDir, specFile: path.join(projectDir, 'reel.spec.json'), mode: 'preview', ...payload }, log: (m, d, l = 'info') => w.logs.push({ m, l }), reelsRoot,
+    _run: w.run, _import: w.import, _prepareAudio: async ({ wav }) => ({ file: wav, mastered: null }), _muxPreview: async (p, _w, out) => fs.copyFileSync(p, out),
+    _freeCommitMb: async () => 16_000, _freeMB: () => 100_000, _dirs: { mediaDir: path.join(base, 'media'), systemDir: base }, _tools: { reelEngineScratchDir: scratch }, _env: {},
+  });
+  return w;
+}
+
+const rejects = async (promise, code, re) => {
+  const err = await promise.then(() => null, (e) => e);
+  assert.ok(err instanceof AppError, `expected an AppError, got ${err}`);
+  assert.equal(err.code, code, err.message);
+  if (re) assert.match(err.message, re);
+  return err;
+};
+
+test('range preview: preview.mjs makes frames 615..698 into its own run folder; the result says the exact range, the audio and the file', async (t) => {
+  const w = world(t);
+  const out = await w.job({ range: { start: 20.5, end: 23.3 } });
+  const run = w.runs.find((r) => !r.options.dryRun);
+  assert.equal(run.tool, 'preview');
+  const runDir = path.join(w.reelDir, 'runs', 'range-615-699');
+  assert.deepEqual(run.options, { range: '20.5:23.3', runDir, preview: true, gate: 'warn', lockWaitMin: 5 });
+  assert.deepEqual(out, {
+    mode: 'preview', reelId: w.reelId, previewFile: 'runs/range-615-699/preview.mp4', runFolder: 'runs/range-615-699',
+    range: { f0: 615, f1: 699, frames: 84, start: 20.5, end: 23.3, fps: 30 }, previewAudio: 'mix', audioMode: 'full',
+    bytes: 1000, sha256: 'c'.repeat(64), windows: { total: 2, cached: 1, rendered: 1 }, minutes: 0, gpu: null,
+  });
+  assert.ok(fs.existsSync(path.join(runDir, 'preview.mp4')));
+});
+
+test('range preview: the last full render, the full preview and the preview of another range are never touched', async (t) => {
+  const w = world(t);
+  const keep = { make: path.join(w.reelDir, 'make', 'preview.mp4'), final: path.join(w.reelDir, 'make', 'final.mp4'), other: path.join(w.reelDir, 'runs', 'range-0-60', 'preview.mp4') };
+  for (const f of Object.values(keep)) { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `KEEP ${f}`); }
+  await w.job({ range: { start: 3, end: 5 } });
+  for (const f of Object.values(keep)) assert.equal(fs.readFileSync(f, 'utf8'), `KEEP ${f}`, f);
+  assert.ok(fs.existsSync(path.join(w.reelDir, 'runs', 'range-90-150', 'preview.mp4')));
+});
+
+test('range preview: a range the engine would refuse is refused before anything runs, in plain words', async (t) => {
+  const w = world(t);
+  const cases = [
+    [{ start: 20, end: 30 }, /beyond the reel/],
+    [{ start: 5, end: 5 }, /must come after the start/],
+    [{ start: 5, end: 4 }, /must come after the start/],
+    [{ start: 1, end: 1.01 }, /shorter than one frame/],
+    [{ start: 1e-7, end: 2 }, /not a number of seconds/],
+  ];
+  for (const [range, re] of cases) await rejects(w.job({ range }), 'validation_failed', re);
+  for (const range of [{ start: -1, end: 2 }, { start: '1', end: 2 }, { start: 1 }, { start: 1, end: 2, file: 'x' }]) await rejects(w.job({ range }), 'validation_failed');
+  await rejects(w.job({ mode: 'full', importFile: path.join(w.projectDir, 'app-import.json'), range: { start: 1, end: 2 } }), 'validation_failed', /preview/);
+  assert.equal(w.runs.length, 0, 'nothing ran');
+});
+
+test('range preview: an engine that made other frames, or no preview file, is not trusted; the old file of this range is gone first', async (t) => {
+  const w = world(t);
+  const old = path.join(w.reelDir, 'runs', 'range-90-150', 'preview.mp4');
+  fs.mkdirSync(path.dirname(old), { recursive: true });
+  fs.writeFileSync(old, 'OLD');
+  w.behave.preview = async (o) => ({ result: { ...GOOD, tool: 'preview', range: { f0: 0, f1: 60, frames: 60, start: 0, end: 2, fps: 30 }, audio: { mode: 'none', file: null },
+    outputs: [{ kind: 'preview', path: path.join(o.options.runDir, 'preview.mp4'), bytes: 4, sha256: 'd'.repeat(64) }] }, exitCode: 0 });
+  await rejects(w.job({ range: { start: 3, end: 5 } }), 'engine_bad_result');
+  assert.equal(fs.existsSync(old), false, 'a failed preview never shows the old one of the same range');
+});
+
+test('range preview: a silent reel says picture only', async (t) => {
+  const w = world(t, { spec: { ...SPEC, audio: undefined }, files: FILES });
+  w.behave.preview = async (o) => {
+    fs.mkdirSync(o.options.runDir, { recursive: true });
+    fs.writeFileSync(path.join(o.options.runDir, 'preview.mp4'), 'abcd');
+    return { result: { ...GOOD, tool: 'preview', range: { f0: 90, f1: 150, frames: 60, start: 3, end: 5, fps: 30 }, audio: { mode: 'none', file: null },
+      outputs: [{ kind: 'preview', path: path.join(o.options.runDir, 'preview.mp4'), bytes: 4, sha256: 'd'.repeat(64) }] }, exitCode: 0 };
+  };
+  const out = await w.job({ range: { start: 3, end: 5 } });
+  assert.equal(out.previewAudio, 'none');
+  assert.equal(out.audioMode, 'none');
+});
+
+test('no range: the full preview is the old one (render.mjs into make/preview.mp4, no range in the result)', async (t) => {
+  const w = world(t);
+  const out = await w.job();
+  assert.equal(w.runs.find((r) => !r.options.dryRun).tool, 'render');
+  assert.equal(out.previewFile, 'make/preview.mp4');
+  assert.equal(out.range, undefined);
+  assert.equal(out.audioMode, undefined);
+});
+
+test('full render: the engine timeline of the sanitised spec goes to the filing step (two chapters, the headline words)', async (t) => {
+  const w = world(t);
+  await w.job({ mode: 'full', importFile: path.join(w.projectDir, 'app-import.json') });
+  assert.deepEqual(w.imports[0].engineTimeline, {
+    fps: 30, durationS: 24, scenes: [{ segmentId: 'c1', start: 0, end: 12 }, { segmentId: 'c2', start: 12, end: 24 }],
+    captions: [{ start: 0, end: 12, words: [{ start: 1, text: 'hello' }] }],
+  });
+});
+
+test('full render: a spec whose parts do not cover the reel files without a timeline (and says why)', async (t) => {
+  const w = world(t, { spec: { ...SPEC, chapters: [{ id: 'c1', a: 0, b: 10 }, { id: 'c2', a: 12, b: 24 }] } });
+  await w.job({ mode: 'full', importFile: path.join(w.projectDir, 'app-import.json') });
+  assert.equal(w.imports[0].engineTimeline, undefined);
+  assert.ok(w.logs.some((l) => l.l === 'warn' && /scene times/i.test(l.m)), JSON.stringify(w.logs));
+});

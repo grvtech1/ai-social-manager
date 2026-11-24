@@ -60,6 +60,12 @@ async function sha256Of(file, st) {
   return hex;
 }
 
+/** Would a queued preview with payload range `asked` write the file of a finished preview with `made` range? (no range = the full preview file) */
+function sameFile(asked, made) {
+  if (!asked || !made) return !asked && !made;
+  return Math.round(asked.start * made.fps) === made.f0 && Math.round(asked.end * made.fps) === made.f1;
+}
+
 /** opts are for tests: _reelsRoot, _tools (local-tools.json), _env, _run (the engine runner used by the estimate), _freeMB and _dirs (the disk check of the estimate). */
 export function registerEngineReels(router, ctx, opts = {}) {
   const { db, getSettings } = ctx;
@@ -134,7 +140,7 @@ export function registerEngineReels(router, ctx, opts = {}) {
     let checked;
     try {
       checked = prepare({
-        payload: { projectDir: body.projectDir, specFile: body.specFile, mode, ...(importFile && { importFile }), ...(body.contentId && { contentId: body.contentId }) },
+        payload: { projectDir: body.projectDir, specFile: body.specFile, mode, ...(importFile && { importFile }), ...(body.contentId && { contentId: body.contentId }), ...(body.range && { range: body.range }) },
         settings: getSettings(), reelsRoot: root(), _tools: opts._tools, _env: opts._env,
       });
     } catch (err) {
@@ -145,6 +151,7 @@ export function registerEngineReels(router, ctx, opts = {}) {
     const payload = {
       projectDir: checked.project, specFile: path.join(checked.project, checked.loaded.specName), mode,
       ...(checked.full && { importFile: checked.full.validated.specFile }), ...(body.contentId && { contentId: body.contentId }), disclosureProfile: DISCLOSURE,
+      ...(checked.range && { range: { start: body.range.start, end: body.range.end } }),
     };
     const job = db.tx(() => {
       const dupe = db.get(`SELECT id FROM jobs WHERE type = 'engine.reels' AND status IN ${ACTIVE} AND json_extract(payload_json, '$.projectDir')${NOCASE} = ? AND json_extract(payload_json, '$.specFile')${NOCASE} = ? LIMIT 1`, payload.projectDir, payload.specFile);
@@ -203,18 +210,20 @@ export function registerEngineReels(router, ctx, opts = {}) {
     const job = engineJob(id);
     const result = parseJson(job.result_json, null);
     if (job.status !== 'succeeded' || !previewResultOk(result)) throw notFound('Preview');
-    const latest = db.get("SELECT id FROM jobs WHERE type = 'engine.reels' AND status = 'succeeded' AND CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.mode') END = 'preview' AND CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.reelId') END = ? ORDER BY finished_at DESC, id DESC LIMIT 1", result.reelId);
+    // The newest finished preview of this reel that wrote the SAME file (Slice 1A: each range has its own file; the full preview is make/preview.mp4).
+    const latest = db.get("SELECT id FROM jobs WHERE type = 'engine.reels' AND status = 'succeeded' AND CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.mode') END = 'preview' AND CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.reelId') END = ? AND CASE WHEN json_valid(result_json) THEN json_extract(result_json, '$.previewFile') END = ? ORDER BY finished_at DESC, id DESC LIMIT 1", result.reelId, result.previewFile);
     if (latest?.id !== job.id) throw new AppError('engine_preview_replaced', 'A newer preview of this reel replaced this one. Open the newer one.', { status: 410, hint: 'Open the newer preview.' });
-    // A preview job of the same reel that waits, runs or is paused removes and rewrites this very file: say so now, whatever the file holds.
+    // A preview job of the same reel that waits, runs or is paused and writes this very file removes and rewrites it: say so now, whatever the file holds.
     const making = db.all(`SELECT payload_json FROM jobs WHERE type = 'engine.reels' AND status IN ${ACTIVE} AND id != ? AND json_extract(payload_json, '$.mode') = 'preview'`, job.id)
       .some((row) => {
         const p = parseJson(row.payload_json, {});
-        return typeof p.projectDir === 'string' && typeof p.specFile === 'string' && stableReelId(p.projectDir, path.basename(p.specFile)) === result.reelId;
+        return typeof p.projectDir === 'string' && typeof p.specFile === 'string' && stableReelId(p.projectDir, path.basename(p.specFile)) === result.reelId && sameFile(p.range, result.range);
       });
     if (making) throw new AppError('engine_preview_replaced', 'A newer preview of this reel is being made. Open it when it is ready.', { status: 410, hint: 'Wait for the newer preview.' });
-    // The file is chosen here, never by the browser: <scratch>/<reel id>/make/preview.mp4, and it must really be inside that folder.
+    // The file is chosen here, never by the browser: <scratch>/<reel id>/make/preview.mp4 or runs/range-<f0>-<f1>/preview.mp4 (previewResultOk
+    // accepts exactly these two shapes), and it must really be inside the reel's folder.
     const reelRoot = path.join(config().scratchDir, result.reelId);
-    const file = path.join(reelRoot, ...PREVIEW_PARTS);
+    const file = path.join(reelRoot, ...result.previewFile.split('/'));
     const gone = () => new AppError('engine_preview_gone', 'The preview file is gone. Make a new preview.', { status: 404, hint: 'Make a new preview.' });
     let real;
     let realRoot;

@@ -200,10 +200,13 @@ const RESULT_SCHEMA = z.object({
   spec: text(1024).optional(),
   reelId: text(64).optional(),
   windows: z.object({ total: int(100_000), cached: int(100_000), rendered: int(100_000) }).optional(),
-  gpu: z.object({ requested: text(20).optional(), used: text(40).optional(), verified: z.boolean().optional(), slowPath: z.boolean().optional(), renderer: cutText(300).optional(), reason: text(40).optional() }).optional(),
+  gpu: z.object({ requested: text(20).optional(), used: text(40).optional(), verified: z.boolean().optional(), slowPath: z.boolean().optional(), renderer: cutText(300).nullable().optional(), reason: text(40).optional() }).optional(),
   lock: z.object({ waitedS: num(1e7) }).optional(),
   outputs: z.array(z.object({ kind: text(20), path: text(1024), bytes: int(2 ** 40), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() })).max(50).optional(),
   secs: num(1e8).optional(),
+  // the exact range preview (preview.mjs, Slice 1A): the frames [f0, f1) it made and the audio it took (mode none = a silent preview)
+  range: z.object({ f0: int(1e7), f1: int(1e7), frames: int(1e7), start: num(1e5), end: num(1e5), fps: int(120) }).optional(),
+  audio: z.object({ mode: z.enum(['full', 'pretrimmed', 'none']), file: text(1024).nullable() }).optional(),
   warnings: cutList(z.object({ code: text(60), msg: cutText(1000) }), 100).optional(),
   truncated: z.boolean().optional(),
   // what a failure adds (README, "The RESULT line"); only what the app turns into a message

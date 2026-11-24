@@ -24,6 +24,19 @@ import { withDelivery } from '../content/delivery.js';
 import { validatePackage } from '../content/package-schema.js';
 import { jobSignal } from '../core/job-context.js';
 import { withDisclosures } from '../content/presenter.js';
+import { verifyRenderReceipt } from '../content/timing-receipt.js';
+import { nativeTimings } from '../reels/engine-timeline.js';
+
+/** Slice 1A B2: the receipt + scene table fields of a native 3D render ({} without an engine timeline, or when it is not the picture's length). */
+function nativeTimingsOrNone({ engineTimeline, pkg, videoSha, probed, renderId, log }) {
+  if (!engineTimeline) return {};
+  const video = probed?.streams?.find((s) => s.codec_type === 'video');
+  const videoDurationS = Number(video?.duration ?? probed?.format?.duration);
+  const { timings, problem } = nativeTimings({ timeline: engineTimeline, pkgScenes: pkg.scenes, videoSha256: videoSha, videoDurationS, renderId });
+  if (problem) log(`reels.render: no timing receipt: ${problem}. The render is filed without scene times.`, null, 'warn');
+  else if (!timings.sceneMap.by) log(`reels.render: the reel's parts could not be matched to the package scenes (${timings.sceneMap.reason}); Review shows play times only.`, null, 'warn');
+  return timings ?? {};
+}
 
 // States from which a new version cannot be imported (the item is mid-publish or already approved).
 // 'approved' and 'scheduled' are refused because addVersion revokes approval.
@@ -440,6 +453,11 @@ export async function reelsRenderJob({
   premixedAudio = false,
   /** R3 fix: with premixedAudio, the copy of the mix the engine job mastered in its own snapshot (engine-audio.js). Never from a payload. */
   premixedAudioFile = null,
+  /**
+   * Slice 1A B2: the exact timeline of a native 3D render (src/reels/engine-timeline.js engineTimeline, from the engine job's own
+   * sanitised spec). Never from a payload. Given: the render is filed with a timing receipt and the segment -> scene table. Absent: as before.
+   */
+  engineTimeline = null,
 } = {}) {
   signal?.throwIfAborted();
   // R3-PORT: the voice is already in the mix, so a second mix (audioMix) would add it twice.
@@ -629,7 +647,11 @@ export async function reelsRenderJob({
       unheardScenes: [],
       unspokenScenes: [],
       captionSource: 'script',
+      ...nativeTimingsOrNone({ engineTimeline, pkg: disclosedPkg, videoSha, probed, renderId, log }),
     };
+    // Verified at filing: the receipt must bind THIS file and this timeline (a legacy render has none and files as before).
+    const receiptCheck = verifyRenderReceipt(timings, videoSha);
+    if (!receiptCheck.ok) throw new AppError('reels_receipt_failed', `The timing receipt does not match the finished video (${receiptCheck.why})`, { retryable: false });
     const fingerprint = sha256(canonicalJson({ imported: true, video: videoSha }));
 
     let filedContentId;

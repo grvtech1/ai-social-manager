@@ -426,4 +426,11 @@ export const REEL_ENGINE = Object.freeze({
   openItem: 'Open the item',
   openVideo: 'Open the video',
   started: 'Started',
+  // Slice 1A: the exact range preview
+  rangeLegend: 'Preview only part of the reel',
+  rangeFrom: 'From (seconds)',
+  rangeTo: 'To (seconds)',
+  rangeHint: 'Leave both empty to preview the whole reel.',
+  rangeBad: 'Give both From and To as seconds (0 or more), or leave both empty.',
+  rangeSound: Object.freeze({ mix: 'Sound: the reel’s sound mix, cut to the same frames.', voice: 'Sound: the narration, cut to the same frames.', none: 'Picture only: this reel has no sound file.' }),
 });

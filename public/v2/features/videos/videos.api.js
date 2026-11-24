@@ -10,6 +10,7 @@ import { slotText, zonedMs, approveCardState } from '../../../js/publish-spacing
 import { acceptModel, PRIVACY_CHECK } from './qc-accept.model.js';
 import { qcView, approveGate, canApprove, gateFor, approvePayload } from './approve.model.js'; // the approve gate and its body
 import { currentApproval, destinationsFor } from './publishing.model.js';
+import { boundFindings, chaptersFrom, sourceName } from './review-binding.js';
 export { qcView, approveGate, canApprove, approvePayload };
 
 const T = STRINGS.videos;
@@ -206,18 +207,7 @@ export function timeChips(text) {
   return [...seen.values()].sort((a, b) => a.t - b.t);
 }
 
-const roleWord = (role) => T.detail.roles[role] ?? (String(role ?? '') ? String(role)[0].toUpperCase() + String(role).slice(1) : '');
-/** One step per scene at its start time; a role used twice is numbered ("Explanation 1"). No timings, no steps. */
-export function chaptersFrom(d) {
-  const timings = d?.render?.timings?.scenes ?? [];
-  const scenes = d?.version?.package?.scenes ?? [];
-  const words = timings.map((t, i) => roleWord(scenes[i]?.role) || fmt(T.detail.scene, { n: i + 1 }));
-  const seen = new Map();
-  return timings.map((t, i) => {
-    seen.set(words[i], (seen.get(words[i]) ?? 0) + 1);
-    return Object.freeze({ at: Number.isFinite(t.start) ? t.start : 0, label: words.filter((w) => w === words[i]).length > 1 ? `${words[i]} ${seen.get(words[i])}` : words[i] });
-  });
-}
+export { chaptersFrom }; // the steps of the player: review-binding.js (Slice 1A B2: explicit scene mapping only)
 
 const list = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 const platformsOf = (video, pick) => list([...new Set(video.posts.filter(pick).map((p) => platformName(p.platform)))]) || list(video.targets.map(platformName));
@@ -311,8 +301,11 @@ const reviewCounts = (q) => fmt(T.status.reviewSub, { passed: plural(q.passed.le
 function playerModel(d, q) {
   if (!d.urls?.video) return null;
   const state = APPROVED.has(d.item.state) ? 'ok' : 'open';
-  const warnings = (q?.warns ?? []).flatMap((c) => timeChips(c.detail).map((chip) => Object.freeze({ id: `${c.id}@${chip.t}`, at: chip.t, label: c.label, state })));
-  return Object.freeze({ src: d.urls.video, poster: d.urls.cover ?? undefined, duration: d.render?.duration_s ?? 0, chapters: chaptersFrom(d), warnings });
+  const chapters = chaptersFrom(d);
+  // Slice 1A B2: findings bound to the watched render and its mapped scenes; the source file when the steps are not scenes
+  const warnings = boundFindings(d, chapters, (q?.warns ?? []).map((c) => ({ id: c.id, label: c.label, chips: timeChips(c.detail) })), state);
+  const source = sourceName(d, chapters);
+  return Object.freeze({ src: d.urls.video, poster: d.urls.cover ?? undefined, duration: d.render?.duration_s ?? 0, chapters, warnings, source });
 }
 
 function detailRows(d, video) {

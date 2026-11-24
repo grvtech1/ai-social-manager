@@ -96,6 +96,13 @@ function mountPlayer(slotEl, p) {
   stage.className = 'stage';
   stage.append(player.el);
   slotEl.append(stage);
+  if (p.source) { // Slice 1A B2: the steps are not matched to scenes; the file it came from helps find the part
+    const note = slotEl.ownerDocument.createElement('p');
+    note.className = 'vd-note';
+    note.setAttribute('data-source', '');
+    note.textContent = fmt(T.detail.source, { name: p.source });
+    slotEl.append(note);
+  }
   return player;
 }
 

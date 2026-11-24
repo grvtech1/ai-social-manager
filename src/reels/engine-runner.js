@@ -29,7 +29,7 @@ import { isReelId } from './engine-disk.js';
 import { cleanText, createLineSplitter, createProgressTracker, parseResultLine } from './engine-progress.js';
 
 export const ENGINE_DIR = path.resolve(fileURLToPath(new URL('./engine/', import.meta.url)));
-export const ENGINE_TOOLS = Object.freeze({ render: 'render.mjs' }); // make.mjs is not allowed until something uses it
+export const ENGINE_TOOLS = Object.freeze({ render: 'render.mjs', preview: 'preview.mjs' }); // make.mjs is not allowed until something uses it; preview.mjs = the exact range preview (Slice 1A)
 export const RUNNER_LIMITS = Object.freeze({
   maxOutputBytes: 16 * 1024 * 1024, // stdout + stderr together (a real render prints well under 1 MB); more means a runaway or hostile child
   killGraceMs: 10_000, // after the kill, how long we wait for the process to be reaped
@@ -40,7 +40,8 @@ export const RUNNER_LIMITS = Object.freeze({
 
 // ---- the argument list ----
 
-const OPTION_KEYS = new Set(['out', 'dryRun', 'preview', 'prune', 'gate', 'lockWaitMin']);
+const OPTION_KEYS = new Set(['out', 'dryRun', 'preview', 'prune', 'gate', 'lockWaitMin', 'range', 'runDir']);
+const RANGE_TEXT = /^\d+(\.\d+)?:\d+(\.\d+)?$/; // the shape lib/range.mjs reads (seconds a:b); the job resolved and checked it already
 const GATES = new Set(['on', 'warn']); // "off" is not allowed: the gate is the quality check
 const MAX_ARG_PATH = 500;
 const FULL_PATH = process.platform === 'win32' ? /^[A-Za-z]:[\\/]/ : /^\//;
@@ -64,6 +65,8 @@ export function buildEngineArgs({ tool, specFile, reelId, options } = {}) {
   if (!GATES.has(gate)) throw invalid('The gate must be "on" or "warn"');
   if (lockWaitMin !== undefined && !(Number.isInteger(lockWaitMin) && lockWaitMin >= 0 && lockWaitMin <= 40)) throw invalid('The lock wait must be a whole number of minutes, 0 to 40');
   if (!isReelId(reelId)) throw invalid('That is not a valid reel id');
+  if (tool === 'preview') return previewArgs({ specFile, reelId, gate, lockWaitMin, preview, options });
+  if (options.range !== undefined || options.runDir !== undefined) throw invalid('Only the preview tool takes a range and a run folder');
   if ((out !== undefined) === dryRun) throw invalid('Give an output file or ask for a dry run (not both, not neither)');
   if (out !== undefined && tool !== 'render') throw invalid('Only the render tool takes an output file');
   return [
@@ -71,6 +74,20 @@ export function buildEngineArgs({ tool, specFile, reelId, options } = {}) {
     ...(lockWaitMin === undefined ? [] : ['--lock-wait', String(lockWaitMin)]),
     ...(dryRun ? ['--dry-run'] : ['--out', fullPath(out, 'The output file', '.mp4')]),
     ...(preview ? ['--preview'] : []), ...(prune ? ['--prune'] : []),
+  ];
+}
+
+/** The exact range preview (preview.mjs): spec, --reel-id, --gate, [--lock-wait], --range a:b, --run-dir <full path>, [--preview]. No output file, no dry run, no prune. */
+function previewArgs({ specFile, reelId, gate, lockWaitMin, preview, options }) {
+  const { range, runDir } = options;
+  if (options.out !== undefined || options.dryRun !== undefined || options.prune !== undefined) throw invalid('The preview tool takes no output file, dry run or prune');
+  if (typeof range !== 'string' || !RANGE_TEXT.test(range)) throw invalid('The preview range must be start:end in seconds');
+  const dirOk = typeof runDir === 'string' && runDir.length > 0 && runDir.length <= MAX_ARG_PATH && !/[\u0000-\u001f\u007f]/.test(runDir) && FULL_PATH.test(runDir);
+  if (!dirOk) throw invalid('The preview run folder must be a full path');
+  return [
+    fullPath(specFile, 'The reel spec', '.spec.json'), '--reel-id', reelId, '--gate', gate,
+    ...(lockWaitMin === undefined ? [] : ['--lock-wait', String(lockWaitMin)]),
+    '--range', range, '--run-dir', runDir, ...(preview ? ['--preview'] : []),
   ];
 }
 
@@ -158,8 +175,8 @@ const sameId = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.t
 const samePath = (a, b) => (process.platform === 'win32' ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
 
 /** The video listed in a RESULT must be the file we asked for, a plain file, of the size reported. Returns { file, bytes, sha256 }. */
-export function verifyVideoOutput(result, expectedFile, { lstat = fs.lstatSync } = {}) {
-  const o = result?.outputs?.find((x) => x.kind === 'video');
+export function verifyVideoOutput(result, expectedFile, { lstat = fs.lstatSync, kind = 'video' } = {}) {
+  const o = result?.outputs?.find((x) => x.kind === kind);
   if (!o) throw bad('The reel engine did not report a video file.');
   if (!samePath(o.path, expectedFile)) throw bad('The reel engine reported a video in an unexpected place.');
   let st;

@@ -163,7 +163,7 @@ export const STRINGS = deepFreeze({
     detail: {
       back: 'All videos', edit: 'Edit video', editHint: 'Captions, scenes, voice, music and moves in one place', tabsLabel: 'Video sections', details: 'Video details',
       version: 'Version {n}',
-      eyebrow: '{seconds} s · 9:16 video', scene: 'Scene {n}', roles: { hook: 'Hook', context: 'Context', explanation: 'Explanation', takeaway: 'Takeaway', cta: 'Call to action' }, noVideo: 'No video yet. The cover and stills are drafts from the script.', noFile: 'The video file is not on this computer. This is its cover.',
+      eyebrow: '{seconds} s · 9:16 video', scene: 'Scene {n}', part: 'Part {n}', source: 'Source file: {name}. The parts are not matched to scenes, so use the play times.', roles: { hook: 'Hook', context: 'Context', explanation: 'Explanation', takeaway: 'Takeaway', cta: 'Call to action' }, noVideo: 'No video yet. The cover and stills are drafts from the script.', noFile: 'The video file is not on this computer. This is its cover.',
       tabs: { checks: 'Checks', script: 'Script', takes: 'Takes', details: 'Details', publishing: 'Publishing' },
     },
     status: {

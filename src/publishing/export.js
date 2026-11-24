@@ -10,13 +10,31 @@ import { formatLocal, localDate, newId, nowIso, parseJson, slugify } from '../co
 import { writeCarousel } from '../media/carousel.js';
 import { targetPlatforms } from '../content/next-step.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
+import { verifyRenderReceipt } from '../content/timing-receipt.js';
 
-function scriptMarkdown(pkg, timings) {
+/**
+ * Slice 1A B2: the time of each package scene for the script, verified at export: a timing receipt that does not verify against the
+ * file's hash gives no times at all (receipt 'failed'). Rows name their scene by id (explicit); legacy rows without ids by position only
+ * when the counts agree. -> { times: [{ start, end } | null per package scene], receipt: 'verified' | 'failed' | 'none' }
+ */
+export function scriptTimes(pkg, timings, videoSha256) {
+  const none = pkg.scenes.map(() => null);
+  const check = verifyRenderReceipt(timings, videoSha256);
+  if (!check.ok) return { times: none, receipt: 'failed' };
+  const receipt = check.receipt ? 'verified' : 'none';
+  const rows = (timings?.scenes ?? []).filter((r) => Number.isFinite(r?.start) && Number.isFinite(r?.end));
+  const span = (r) => (r ? { start: r.start, end: r.end } : null);
+  if (rows.some((r) => Object.hasOwn(r, 'sceneId'))) return { times: pkg.scenes.map((s) => span(rows.find((r) => r.sceneId === s.id))), receipt };
+  return { times: rows.length === pkg.scenes.length ? rows.map(span) : none, receipt };
+}
+
+function scriptMarkdown(pkg, timings, videoSha256) {
   const lines = [`# ${pkg.topic.title}`, '', `Series: ${pkg.topic.series} · Pillar: ${pkg.topic.pillar} · Audience: ${pkg.topic.audience}`, '', `**Audience question:** ${pkg.topic.question}`, `**Takeaway:** ${pkg.topic.takeaway}`, '', '## Hook options'];
   pkg.hooks.forEach((h, i) => lines.push(`${i === pkg.recommendedHook ? '**→**' : '-'} (${h.angle}) ${h.text} — _${h.rationale}_`));
   lines.push('', `Recommended: #${pkg.recommendedHook + 1} — ${pkg.hookRationale}`, '', '## Storyboard and narration', '', '| # | Time | Role | Narration | On screen |', '|---|---|---|---|---|');
+  const { times } = scriptTimes(pkg, timings, videoSha256);
   pkg.scenes.forEach((s, i) => {
-    const t = timings?.scenes?.[i];
+    const t = times[i];
     const time = t ? `${t.start.toFixed(1)}–${t.end.toFixed(1)}s` : '—';
     const onScreen = s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? '';
     lines.push(`| ${i + 1} | ${time} | ${s.role} | ${s.narration.replace(/\|/g, '/')} | ${s.visual.type}: ${String(onScreen).replace(/\|/g, '/')} |`);
@@ -133,7 +151,8 @@ export async function exportPackage({ db, settings, contentId, actor = 'owner', 
   fs.writeFileSync(path.join(dir, 'youtube', 'upload-settings.json'), JSON.stringify({ privacyStatus: settings.publishing.youtube.privacyStatus, categoryId: settings.publishing.youtube.categoryId, selfDeclaredMadeForKids: settings.publishing.youtube.selfDeclaredMadeForKids, containsSyntheticMedia: yt.containsSyntheticMedia }, null, 2));
   fs.writeFileSync(path.join(dir, 'instagram', 'caption.txt'), ig.caption, 'utf8');
   fs.writeFileSync(path.join(dir, 'instagram', 'settings.json'), JSON.stringify({ media_type: 'REELS', share_to_feed: settings.publishing.instagram.shareToFeed, is_ai_generated: ig.isAiGenerated, thumb_offset_ms: settings.publishing.instagram.thumbOffsetMs }, null, 2));
-  fs.writeFileSync(path.join(dir, 'script.md'), scriptMarkdown(pkg, parseJson(render.timings_json)), 'utf8');
+  const timings = parseJson(render.timings_json);
+  fs.writeFileSync(path.join(dir, 'script.md'), scriptMarkdown(pkg, timings, render.video_sha256), 'utf8');
   fs.writeFileSync(path.join(dir, 'sources.md'), sourcesMarkdown(pkg, evidence), 'utf8');
   const targets = targetPlatforms(item);
   if (targets.includes('facebook')) {
@@ -163,6 +182,7 @@ export async function exportPackage({ db, settings, contentId, actor = 'owner', 
     approvalId: approval.id,
     approvedAt: approval.created_at,
     renderId: render.id,
+    ...(timings?.timingReceipt && { timingReceipt: scriptTimes(pkg, timings, render.video_sha256).receipt }), // Slice 1A: verified | failed (a legacy render: no field)
     durationSeconds: render.duration_s,
     generation: pkg.generation,
     exportedAt: nowIso(),
