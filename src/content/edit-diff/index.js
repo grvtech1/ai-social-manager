@@ -3,7 +3,8 @@
 // Every item: id, kind, labelKey, sceneId, before, after, oldRange / newRange (video seconds on the old render and the
 // estimated new cut; null without a render), estimated (true when a number on the new clock is modelled), command (the
 // editor command kind that applies it, or null) and the kind's own fields.
-// Kinds in order: cut, order, captions_text, captions_style, layout, audio, timing, length (the video total), other.
+// Kinds in order: cut, order, captions_text, captions_style, layout, audio, timing, length (the video total), other, effects
+// (only when ctx.effects, the carry result for the approved effects, is given).
 import { validatePackage } from '../package-schema.js';
 import { invalid } from '../../core/errors.js';
 import { checkContextFits, parseContext } from './context.js';
@@ -14,6 +15,7 @@ import { diffCaptionsStyle, diffCaptionsText } from './captions.js';
 import { diffLayout } from './layout.js';
 import { diffAudio } from './audio.js';
 import { diffOther } from './other.js';
+import { diffEffects } from './effects.js';
 import { diffTiming, paceOf } from './timing.js';
 
 function checkedPackage(project, which) {
@@ -44,5 +46,6 @@ export function diffProjects(beforeProject, afterProject, contextInput) {
     ...diffAudio(before, after),
     ...diffTiming(before, after, ctx, lengths),
     ...diffOther(before, after, structure),
+    ...diffEffects(ctx),
   ].map((item) => structuredClone(placeItem(item, oldClock, newClock)));
 }

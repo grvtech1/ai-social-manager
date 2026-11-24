@@ -8,6 +8,9 @@ const word = z.object({ text: z.string().max(40), start: seconds, end: seconds }
 const scene = z.object({ sceneId: z.string().min(1).max(60), start: seconds, end: seconds }).strict().refine((s) => s.end > s.start, 'A scene ends after it starts');
 const cue = z.object({ start: seconds, end: seconds, text: z.string().max(400) }).strict().refine((c) => c.end > c.start, 'A cue ends after it starts');
 
+const anchorPlace = z.object({ wordIdx: z.number().int().nullable(), phrase: z.string().max(2000).nullable() }).strict().nullable();
+const effectChange = z.object({ moveUid: z.string().max(60).nullable(), kind: z.enum(['kept', 'moved', 'dropped', 'ambiguous']), old: anchorPlace, new: anchorPlace }).strict();
+
 const contextSchema = z.object({
   // Old video clock: the points of the latest render of the BASE version (a render of another version must not be passed).
   scenes: z.array(scene).max(12).optional(),
@@ -19,6 +22,8 @@ const contextSchema = z.object({
   cues: z.array(cue).max(2000).optional(),
   // The pace used when a video has none of its own (Setup's).
   defaultSpeed: z.number().min(1).max(1.05).optional(),
+  // What Apply would do to the approved effects: `changes` and `recheck` of carryTimeline (src/moves/carry.js).
+  effects: z.object({ changes: z.array(effectChange).max(60), recheck: z.boolean() }).strict().optional(),
 }).strict();
 
 const OVERLAP_EPS = 1e-6;

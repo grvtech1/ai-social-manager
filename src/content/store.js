@@ -11,6 +11,7 @@ import { TYPED_OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails, 
 import { privacyGroups, confirmPrivacy } from '../qc/privacy-confirm.js';
 import { getSettings } from '../core/settings.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
+import { noteWithCarry, planEffectsCarry, saveEffectsCarry } from '../moves/carry-store.js';
 
 export function packageHash(pkg) {
   return sha256(canonicalJson(pkg));
@@ -55,7 +56,7 @@ export function currentVersion(db, contentId) {
  * versions are cancelled and the item returns to 'scripted' so it must be rendered, checked
  * and reviewed again — material edits after approval always need a new review.
  */
-export function addVersion(db, contentId, pkg, { createdBy, note = null, actor = 'system' }) {
+export function addVersion(db, contentId, pkg, { createdBy, note = null, actor = 'system', restoredFrom = null }) {
   // Every version carries how to say each line (teleprompter): yours where it still fits, else a first version.
   const check = validatePackage(Array.isArray(pkg?.scenes) ? withDelivery(pkg) : pkg);
   if (!check.ok) throw invalid('The content package is invalid', check.issues);
@@ -74,9 +75,11 @@ export function addVersion(db, contentId, pkg, { createdBy, note = null, actor =
     const id = newId('ver');
     const hash = packageHash(value);
     const now = nowIso();
+    // The effects of the version it follows (or of the one it restores) go with it: see moves/carry-store.js.
+    const carry = planEffectsCarry(db, { contentId, previousId: item.current_version_id, restoredFromId: restoredFrom, nextPackage: value, createdBy });
     db.run(
       'INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, change_note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      id, contentId, versionNo, JSON.stringify(value), hash, createdBy, note, now
+      id, contentId, versionNo, JSON.stringify(value), hash, createdBy, noteWithCarry(note, carry), now
     );
     db.run('UPDATE content_items SET current_version_id = ?, title = ?, updated_at = ? WHERE id = ?', id, value.topic.title, now, contentId);
 
@@ -90,6 +93,7 @@ export function addVersion(db, contentId, pkg, { createdBy, note = null, actor =
       const reason = hadApproval ? `Edited after approval (v${versionNo}) — new review required` : note ?? `Version ${versionNo} created`;
       transition(db, contentId, 'scripted', { reason, actor });
     }
+    saveEffectsCarry(db, carry, { contentId, versionId: id, actor });
     db.audit(actor, 'content.version', contentId, { versionNo, createdBy, hash });
     return getVersion(db, id);
   });
