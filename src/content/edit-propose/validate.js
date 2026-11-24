@@ -169,7 +169,15 @@ function captionCheck(command, world) {
   return { ...plainCheck(timed), context: { cues: world.cues, duration: world.durationS, captionSource: world.captionSource }, flags: [CHECK_AGAINST_VOICE] };
 }
 
-const CHECKS = { 'line.decision': lineCheck, 'take.exclude': excludeCheck, 'trim.atWord': trimCheck, 'caption.override': captionCheck };
+// The hook and the call to action are never moved, and nothing is moved into the first or the last slot (the editor only looks at positions).
+function moveCheck(command, world) {
+  if (world.guarded.has(command.sceneId)) return touches(world.guarded.get(command.sceneId));
+  if (command.toIndex === 0) return { reason: 'The hook stays first' };
+  if (command.toIndex === world.scenes.length - 1) return { reason: 'The call to action stays last' };
+  return plainCheck(command);
+}
+
+const CHECKS = { 'line.decision': lineCheck, 'take.exclude': excludeCheck, 'trim.atWord': trimCheck, 'caption.override': captionCheck, 'point.move': moveCheck };
 
 /** Bounds against the real timeline, then the editor's own schema on the finished command: { command, context, cutS, flags } or { reason }. */
 function prepare(command, world) {
