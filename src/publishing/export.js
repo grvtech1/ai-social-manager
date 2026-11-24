@@ -17,13 +17,21 @@ import { verifyRenderReceipt } from '../content/timing-receipt.js';
  * file's hash gives no times at all (receipt 'failed'). Rows name their scene by id (explicit); legacy rows without ids by position only
  * when the counts agree. -> { times: [{ start, end } | null per package scene], receipt: 'verified' | 'failed' | 'none' }
  */
+const span = (r) => (r ? { start: r.start, end: r.end } : null);
+
 export function scriptTimes(pkg, timings, videoSha256) {
   const none = pkg.scenes.map(() => null);
   const check = verifyRenderReceipt(timings, videoSha256);
   if (!check.ok) return { times: none, receipt: 'failed' };
   const receipt = check.receipt ? 'verified' : 'none';
+  // A native 3D render: the printed times come from the HASHED engine timeline through the id table, so "verified" covers what is
+  // printed (timings.scenes is not part of its receipt); a position table or no table prints none (not the render's scene times).
+  if (check.receipt && timings.engineTimeline) {
+    const bySegment = new Map(timings.engineTimeline.scenes.map((s) => [s.segmentId, s]));
+    const rowsById = timings.sceneMap?.by === 'id' ? timings.sceneMap.rows : [];
+    return { times: pkg.scenes.map((s) => span(bySegment.get(rowsById.find((r) => r.sceneId === s.id)?.segmentId))), receipt };
+  }
   const rows = (timings?.scenes ?? []).filter((r) => Number.isFinite(r?.start) && Number.isFinite(r?.end));
-  const span = (r) => (r ? { start: r.start, end: r.end } : null);
   if (rows.some((r) => Object.hasOwn(r, 'sceneId'))) return { times: pkg.scenes.map((s) => span(rows.find((r) => r.sceneId === s.id))), receipt };
   return { times: rows.length === pkg.scenes.length ? rows.map(span) : none, receipt };
 }
