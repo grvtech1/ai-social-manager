@@ -128,7 +128,7 @@ export function assertDiskBudget(opts) {
 
 const REEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-const MARKERS = ['win', 'project', 'make'];
+const MARKERS = ['win', 'project', 'make', 'runs']; // runs/: the exact range previews (Slice 1A) count toward the cache limit too
 const MAX_ENTRIES = 100_000;
 
 /** The engine's rule for a reel id (= the name of its folder under the scratch folder). */

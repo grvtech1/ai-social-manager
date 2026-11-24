@@ -233,6 +233,29 @@ async function renderReel(job, snap, outFile, { run, log, signal }) {
   return { result, video: verifyVideoOutput(result, outFile) };
 }
 
+export const RANGE_RUNS_KEPT = 3;
+const RANGE_DIR = /^range-\d{1,7}-\d{1,7}$/;
+
+/**
+ * Slice 1A review fix (disk): after a good range preview, its picture-only work file goes, and only the newest RANGE_RUNS_KEPT
+ * range folders of the reel stay (the new one always). Only real folders named range-<f0>-<f1> directly in <reel>/runs are removed:
+ * never a link (not followed, not removed), never make/ (the last final output) or win/ (the window cache). Never throws.
+ */
+function tidyRangeRuns(runsDir, keepName, log) {
+  quietly(log, 'Could not remove the picture-only work file of the preview', () => fs.rmSync(path.join(runsDir, keepName, 'preview-video.mp4'), { force: true }));
+  quietly(log, 'Could not remove older range previews', () => {
+    const dirs = fs.readdirSync(runsDir, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !e.isSymbolicLink() && RANGE_DIR.test(e.name) && e.name !== keepName)
+      .map((e) => ({ name: e.name, at: fs.lstatSync(path.join(runsDir, e.name)).mtimeMs }))
+      .sort((a, b) => b.at - a.at);
+    for (const old of dirs.slice(RANGE_RUNS_KEPT - 1)) {
+      const dir = path.join(runsDir, old.name);
+      const st = fs.lstatSync(dir);
+      if (st.isDirectory() && !st.isSymbolicLink()) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    }
+  });
+}
+
 /**
  * Slice 1A: the exact range preview (the engine's preview.mjs): cached windows reused, the picture cut to frames [f0, f1) with its
  * first frame at 0, the spec's mix (else voice) cut to the same frames. Written into the range's own run folder.
@@ -249,6 +272,7 @@ async function renderRangePreview(job, snap, ctx) {
   const r = result.range;
   if (!r || r.f0 !== job.range.f0 || r.f1 !== job.range.f1 || r.fps !== job.range.fps) throw bad('The reel engine made another part of the reel than the one asked for.');
   const video = verifyVideoOutput(result, out, { kind: 'preview' });
+  tidyRangeRuns(path.dirname(runDir), path.basename(runDir), ctx.log);
   const audioMode = result.audio?.mode ?? 'none';
   const field = job.loaded.files.find((f) => f.field === 'audio.mix') ? 'mix' : job.loaded.files.find((f) => f.field === 'audio.voice') ? 'voice' : 'none';
   return Object.freeze({

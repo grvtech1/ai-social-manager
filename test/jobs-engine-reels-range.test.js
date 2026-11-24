@@ -50,6 +50,7 @@ function world(t, { spec = SPEC, files = FILES } = {}) {
     const out = path.join(o.options.runDir, 'preview.mp4');
     fs.mkdirSync(o.options.runDir, { recursive: true });
     fs.writeFileSync(out, Buffer.alloc(1000, 3));
+    fs.writeFileSync(path.join(o.options.runDir, 'preview-video.mp4'), Buffer.alloc(900, 4)); // the picture-only file preview.mjs leaves
     const f0 = Math.round(a * 30), f1 = Math.round(b * 30);
     return { result: { ...GOOD, tool: 'preview', windows: { total: 2, cached: 1, rendered: 1 }, range: { f0, f1, frames: f1 - f0, start: f0 / 30, end: f1 / 30, fps: 30 },
       audio: { mode: 'full', file: 'X:\\snap\\audio\\mix.wav' }, outputs: [{ kind: 'preview', path: out, bytes: 1000, sha256: 'c'.repeat(64) }] }, exitCode: 0 };
@@ -186,4 +187,30 @@ test('whole-reel preview: the dry run is the whole reel, as before (no from/to)'
   await w.job();
   const dry = w.runs.find((r) => r.options.dryRun);
   assert.deepEqual(Object.keys(dry.options).sort(), ['dryRun', 'preview']);
+});
+
+test('review fix (LOW 9 / security L1): a good range preview keeps only its preview.mp4 and the newest 3 range folders; make/, the window cache and links are never touched', async (t) => {
+  const w = world(t);
+  const runs = path.join(w.reelDir, 'runs');
+  const old = ['range-0-30', 'range-30-60', 'range-60-90', 'range-90-120'];
+  old.forEach((name, i) => {
+    fs.mkdirSync(path.join(runs, name), { recursive: true });
+    fs.writeFileSync(path.join(runs, name, 'preview.mp4'), 'old');
+    const at = new Date(Date.now() - (10 - i) * 60_000);
+    fs.utimesSync(path.join(runs, name), at, at);
+  });
+  for (const keep of ['make/preview.mp4', 'make/final.mp4', 'win/w00.mp4']) { fs.mkdirSync(path.dirname(path.join(w.reelDir, keep)), { recursive: true }); fs.writeFileSync(path.join(w.reelDir, keep), 'KEEP'); }
+  const outside = path.join(w.base, 'outside');
+  fs.mkdirSync(outside);
+  fs.writeFileSync(path.join(outside, 'precious.txt'), 'KEEP');
+  fs.symlinkSync(outside, path.join(runs, 'range-1-2'), 'junction');
+  const at = new Date(Date.now() - 3_600_000);
+  fs.lutimesSync?.(path.join(runs, 'range-1-2'), at, at);
+  await w.job({ range: { start: 20.5, end: 23.3 } });
+  const left = fs.readdirSync(runs).sort();
+  assert.ok(left.includes('range-615-699'), 'the new range stays');
+  assert.deepEqual(left.filter((n) => old.includes(n)), ['range-60-90', 'range-90-120'], 'with the two newest older ones (3 in all)');
+  assert.deepEqual(fs.readdirSync(path.join(runs, 'range-615-699')), ['preview.mp4'], 'the picture-only work file is gone');
+  for (const keep of ['make/preview.mp4', 'make/final.mp4', 'win/w00.mp4']) assert.equal(fs.readFileSync(path.join(w.reelDir, keep), 'utf8'), 'KEEP', keep);
+  assert.equal(fs.readFileSync(path.join(outside, 'precious.txt'), 'utf8'), 'KEEP', 'a link in runs/ is never followed');
 });

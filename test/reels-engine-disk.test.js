@@ -358,3 +358,15 @@ test('ensureDiskBudget moves on past a folder that cannot be removed', win, (t) 
   assert.deepEqual(r.pruned, ['r-fine']);
   assert.equal(r.report.ok, true);
 });
+
+test('review fix (LOW 9): a reel folder that holds only range previews (runs/) counts toward the cache limit and can be pruned like any other', (t) => {
+  const scratch = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'eng-disk-runs-'));
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const runs = path.join(scratch, 'reel-old', 'runs', 'range-0-30');
+  fs.mkdirSync(runs, { recursive: true });
+  fs.writeFileSync(path.join(runs, 'preview.mp4'), Buffer.alloc(3 * 1024 * 1024));
+  fs.mkdirSync(path.join(scratch, 'reel-cur', 'win'), { recursive: true });
+  const r = pruneOtherReels({ scratchDir: scratch, keepReelId: 'reel-cur', cacheMaxMB: 1, now: Date.now() + 3_600_000 }); // not used in the last 30 min
+  assert.deepEqual(r.removed, ['reel-old']);
+  assert.equal(fs.existsSync(path.join(scratch, 'reel-old')), false);
+});
