@@ -1,5 +1,6 @@
 // R5 P3a: the text rules. What may reach a model (scrub), what a reason may hold (unsafeKind, plainText), and the
 // spelling-only rule for caption text (D4). Pure: strings in, strings out.
+import { reveal } from './invisible.js';
 
 const SHAPES = Object.freeze([
   ['markup', /<\/?[a-z!?][^>]*>?|&(?:#\d+|#x[\da-f]+|[a-z]{2,8});/i],
@@ -8,20 +9,20 @@ const SHAPES = Object.freeze([
   ['path', /(?<=^|[\s("'`=])(?:[a-z]:[\\/][^\r\n]*|\\\\[^\r\n]*|\.{1,2}[\\/]\S*|~[\\/]\S*|\/[\w.-]+\/\S*|\/(?:etc|usr|var|home|tmp|bin|root|mnt)\b\S*)/i],
   ['token', /\b(?:sk|pk|rk|ghp|gho|ghu|ghs|xox[abprs]|AIza|ya29|AKIA)[-_.A-Za-z0-9]{8,}|\b[A-Za-z0-9+/_=-]{40,}/],
 ]);
-// Control and format characters (zero-width, bidi, BOM) are invisible in a line and never useful in a caption or a reason; tabs and line breaks become a space.
-const INVISIBLE = /[\p{Cc}\p{Cf}]/gu;
 const REMOVED = '[removed]';
 
 const textOf = (value) => (typeof value === 'string' ? value : '');
-const tidy = (text) => text.replace(INVISIBLE, (c) => (/\s/.test(c) ? ' ' : '')).replace(/\s+/g, ' ').trim();
+const tidy = (text) => text.replace(/\s+/g, ' ').trim();
 const EVERYWHERE = SHAPES.map(([, re]) => new RegExp(re.source, `${re.flags}g`));
 // A text is cut to a few times its allowed length before any pattern runs: a huge answer cannot make a pattern slow.
+// Invisible characters are removed first (invisible.js), so none can split a pattern or push a link out of the checked part.
 const DETECT_MAX = 2000;
-const head = (text, max) => textOf(text).slice(0, max * 4 + 64).normalize('NFKC');
+const DETECT_RAW = DETECT_MAX * 8;
+const head = (text, max) => reveal(textOf(text).slice(0, max * 4 + 64));
 
 /** 'markup' | 'link' | 'email' | 'path' | 'token' for the first kind of unsafe content in a text, else null. */
 export function unsafeKind(text) {
-  const t = textOf(text).slice(0, DETECT_MAX).normalize('NFKC');
+  const t = reveal(textOf(text).slice(0, DETECT_RAW)).slice(0, DETECT_MAX);
   return SHAPES.find(([, re]) => re.test(t))?.[0] ?? null;
 }
 
