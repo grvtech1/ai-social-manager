@@ -158,6 +158,7 @@ export function assertMovableRecording(db, id, pkg) {
 /** One command on a project, with the checks every command gets (a recording's fixed order, music from this video or the library). */
 function applyChecked(db, id, project, command, prepared) {
   if (['point.move','point.remove','point.split','point.duplicate'].includes(command.type)) assertMovableRecording(db, id, project.package);
+  if (command.type === 'scene.look' && getSettings(db).aiEdit?.proposals !== true) throw invalid('This change is not switched on');
   if (command.type === 'music.set') assertMusic(db, id, command);
   if (command.type === 'preset.apply') assertMusic(db,id,command.editSettings.music);
   return applyEditorCommand(project, command, commandContext(db, id, command, prepared,project));
