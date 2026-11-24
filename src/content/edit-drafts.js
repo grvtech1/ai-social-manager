@@ -224,17 +224,21 @@ export function commandsEditorDraft(db, id, input) {
   });
 }
 
-/** One step of the draft's history with its diff (computed here, on demand, never for the whole list). Read-only. */
-export function getEditorHistoryItem(db, id, index) {
-  return db.tx(() => {
-    const version = requireVersion(db, id);
-    const row = readRow(db, id);
-    if (!row || !/^(0|[1-9]\d{0,5})$/.test(String(index))) throw notFound('A change in this draft');
-    decode(row, version); // an unreadable draft is refused with the same message as the editor read
-    const detail = stepDetail(JSON.parse(row.commands_json), Number(index), row.cursor, historyContext(db, id, row.base_version_id));
-    if (!detail) throw notFound('A change in this draft');
-    return detail;
-  });
+/**
+ * One step of the draft's history with its diff (computed here, on demand, never for the whole list) and the draft's `rev`.
+ * A plain read, no write transaction. With `rev` (the revision the list was read at) a draft that moved on is a 409, so a
+ * stale list never opens a different step.
+ */
+export function getEditorHistoryItem(db, id, index, rev = null) {
+  if (rev !== null && !/^(0|[1-9]\d{0,9})$/.test(String(rev))) throw invalid('Send the revision of the draft you opened');
+  const version = requireVersion(db, id);
+  const row = readRow(db, id);
+  if (!row || !/^(0|[1-9]\d{0,5})$/.test(String(index))) throw notFound('A change in this draft');
+  decode(row, version); // an unreadable draft is refused with the same message as the editor read
+  if (rev !== null && Number(rev) !== row.rev) throw conflict('This draft changed in another window', 'Reload the draft before opening this change. Your saved work has not been overwritten.');
+  const detail = stepDetail(JSON.parse(row.commands_json), Number(index), row.cursor, historyContext(db, id, row.base_version_id));
+  if (!detail) throw notFound('A change in this draft');
+  return { ...detail, rev: row.rev };
 }
 
 function relinkAssets(db,id,command) {

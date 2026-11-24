@@ -10,7 +10,7 @@ function bodyShape(body, keys) {
 export function registerEditor(router,ctx) {
   const {db,getSettings} = ctx;
   router.get('/api/content/:id/editor',(req,res,{id}) => ok(res,{...getEditorDraft(db,id),takes:editorTakeWords(db,id)}));
-  router.get('/api/content/:id/editor/history/:index',(req,res,{id,index}) => ok(res,getEditorHistoryItem(db,id,index)));
+  router.get('/api/content/:id/editor/history/:index',(req,res,{id,index},url) => ok(res,getEditorHistoryItem(db,id,index,url.searchParams.get('rev'))));
   router.post('/api/content/:id/editor/command',async(req,res,{id}) => {
     const b=bodyShape(await readJson(req,256*1024),['rev','command']);
     const prepared=await prepareEditorCommand(db,id,b.command);

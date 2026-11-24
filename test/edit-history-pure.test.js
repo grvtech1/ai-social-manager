@@ -46,6 +46,17 @@ test('cleanWhy: no markup, no control characters, one line, at most 160 characte
   for (const bad of [42, {}, ['a'], true]) assert.throws(() => cleanWhy(bad), (e) => e.status === 422 && /plain text/.test(e.message));
 });
 
+test('cleanWhy: bidi overrides and zero-width characters are removed, and a reason with nothing left is null', () => {
+  assert.equal(cleanWhy('\u202egnp.exe\u202c'), 'gnp.exe', 'the right-to-left override cannot reverse what he reads');
+  for (const mark of ['\u202a', '\u202b', '\u202c', '\u202d', '\u202e', '\u2066', '\u2067', '\u2068', '\u2069', '\u200e', '\u200f', '\u061c']) assert.equal(cleanWhy(`a${mark}b`), 'ab', `U+${mark.codePointAt(0).toString(16)}`);
+  for (const zero of ['\u200b', '\u200c', '\u200d', '\u2060', '\ufeff', '\u180e']) assert.equal(cleanWhy(`ig${zero}nore`), 'ignore', `U+${zero.codePointAt(0).toString(16)}`);
+  assert.equal(cleanWhy('\u202e\u200b\u2066 \ufeff\u202c'), null, 'nothing visible is left');
+  assert.equal(cleanWhy('\u202e <b></b> \u200b'), null);
+  assert.equal(cleanWhy('cut  \u200b  slip'), 'cut slip', 'invisible characters do not leave a double space');
+  assert.equal([...cleanWhy(`${'x'.repeat(100)}${'\u200b'.repeat(100)}${'y'.repeat(100)}`)].length, MAX_WHY, 'the cap counts what is left');
+  assert.equal(cleanWhy('x'.repeat(100) + '\u202e'.repeat(500)), 'x'.repeat(100));
+});
+
 test('groupSteps: every entry is a step, and a batch is one entry', () => {
   assert.deepEqual(groupSteps([]), []);
   assert.deepEqual(groupSteps([plain(0), plain(1)]), [{ id: null, start: 0, end: 1 }, { id: null, start: 1, end: 2 }]);
@@ -154,6 +165,28 @@ test('fitBytes: nothing changes when the log fits; otherwise the oldest whole st
   const alone = fitBytes(log, MAX_DRAFT_BYTES - 1);
   assert.deepEqual(alone.map((e) => e.batch.id), ['c'], 'only the newest step is left, even if it still does not fit');
   assert.deepEqual(fitBytes([], 10), []);
+});
+
+test('fitBytes is pinned to the real saved size: project + commands_json of exactly 8 MB fits, one byte more drops the oldest whole batch (multi-byte text)', () => {
+  // The oracle is not entryBytes: it is what is really written, project_json + JSON.stringify(log), compared by persist() with MAX_DRAFT_BYTES.
+  const saved = (entries) => Buffer.byteLength(JSON.stringify(entries));
+  const heavy = (id, n, text) => ({ ...oneBatch(id, n, 3), before: { package: { text } }, after: { package: { text: `${text}!` } }, why: `${text.slice(0, 5)} é日😀` });
+  const [a, b, c] = [heavy('a', 0, 'é日😀'.repeat(2000)), heavy('b', 10, 'ü€x'.repeat(1500)), heavy('c', 20, '😀😀ab'.repeat(900))];
+  assert.notEqual(saved([a]), JSON.stringify([a]).length, 'the text really is multi-byte');
+  const room = (entries) => MAX_DRAFT_BYTES - saved(entries); // the largest project that still fits next to this log
+  const log = [a, b, c];
+  assert.deepEqual(fitBytes(log, room(log)), log, 'exactly 8 MB: nothing goes');
+  assert.deepEqual(fitBytes(log, room(log) + 1).map((e) => e.batch.id), ['b', 'c'], 'one byte more: the oldest whole batch goes, and only it');
+  assert.deepEqual(fitBytes([b, c], room([b, c])), [b, c]);
+  assert.deepEqual(fitBytes(log, room([b, c])).map((e) => e.batch.id), ['b', 'c']);
+  assert.deepEqual(fitBytes(log, room([b, c]) + 1).map((e) => e.batch.id), ['c']);
+  for (const extra of [0, 1, 2, 50000]) {
+    const kept = fitBytes(log, room(log) + extra);
+    assert.ok(room(log) + extra + saved(kept) <= MAX_DRAFT_BYTES || kept.length === 1, `+${extra}: the kept log really fits`);
+  }
+  assert.deepEqual(fitBytes([c], room([c]) + 10).map((e) => e.batch.id), ['c'], 'the newest stays even when it does not fit');
+  assert.deepEqual(fitBytes([], room([])), [], 'the empty log is "[]": two bytes');
+  assert.equal(saved([]), 2);
 });
 
 test('historyItems: old entries read as the owner, with no reason, and keep type, at, applied', () => {
