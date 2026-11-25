@@ -213,7 +213,9 @@ for (const platform of ['instagram', 'facebook']) {
       assert.equal(fail(f.db, job.id, error, { retryable: true }).status, 'failed', 'even spare attempts do not authorize automatic image replay');
       const waiting = getImagePost(f.db, f.post.id);
       assert.equal(waiting.state, 'approved');
-      assert.deepEqual(platform === 'instagram' ? waiting.igState : waiting.fbState, progress);
+      const { failure, ...saved } = platform === 'instagram' ? waiting.igState : waiting.fbState;
+      assert.deepEqual(saved, progress);                             // the saved progress is untouched beside the failure record
+      assert.equal(failure.note, waiting.lastError);
       assert.match(waiting.lastError, /Automatic retry is off.*press Publish/);
       assert.equal(claimNext(f.db, 'worker', 1000, new Date(Date.now() + 3600000)), null);
       // The creator presses Publish later. The wrapper resumes the exact saved pictures.
