@@ -38,6 +38,9 @@ export async function editAiSettings({ settings, secrets, listModels = liveModel
     argon = null; // offline or a refused key: the configured free model answers
   }
   const model = argon ?? settings.ai.fallbackModels?.gemini ?? null;
-  const free = { ...settings, ai: { ...settings.ai, provider: 'template', freeFallbacks: true, fallbackOnly: ['gemini'], fallbackModels: { ...settings.ai.fallbackModels, ...(argon ? { gemini: argon } : {}) } } };
+  // Argon is asked first; when it is limited or busy, the free model saved in Setup → AI is asked next (it is not dropped).
+  const saved = settings.ai.fallbackModels?.gemini ?? null;
+  const backups = argon && saved && saved !== argon ? { fallbackBackups: { ...settings.ai.fallbackBackups, gemini: [saved] } } : {};
+  const free = { ...settings, ai: { ...settings.ai, provider: 'template', freeFallbacks: true, fallbackOnly: ['gemini'], ...backups, fallbackModels: { ...settings.ai.fallbackModels, ...(argon ? { gemini: argon } : {}) } } };
   return { settings: free, model, argon: Boolean(argon), source: argon ? 'Gemini Argon (free key)' : 'free Gemini' };
 }
