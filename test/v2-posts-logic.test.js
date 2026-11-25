@@ -431,7 +431,7 @@ test('the route row matches #/posts and nothing else; core/routes.js has the v2 
 });
 
 test('the files follow the v2 rules: no inline style, no handler attribute, no confirm(, no variable named style, no console, no rotation, each under 400 lines', () => {
-  const files = ['posts.route.js', 'posts.page.js', 'posts.api.js', 'list.view.js', 'detail.view.js'].map((f) => `public/v2/features/posts/${f}`).concat('public/v2/css/features/posts.css');
+  const files = ['posts.route.js', 'posts.page.js', 'posts.api.js', 'publish-words.js', 'plain-reason.js', 'list.view.js', 'detail.view.js'].map((f) => `public/v2/features/posts/${f}`).concat('public/v2/css/features/posts.css');
   for (const rel of files) {
     const src = read(rel);
     assert.ok(src.split('\n').length <= 400, `${rel} is at most 400 lines`);

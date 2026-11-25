@@ -6,6 +6,10 @@
 import { query, invalidate } from '../../core/query.js';
 import { lazyApi } from '../../core/jobs.js';
 import { STRINGS } from '../../strings/en.js';
+import { TECHNICAL_MAX, plainReason } from './plain-reason.js';
+import { NAME, notConfirmedLine, publishWords } from './publish-words.js';
+
+export { plainReason };
 
 const T = STRINGS.posts;
 const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
@@ -14,7 +18,7 @@ const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 
 export const LIMITS = Object.freeze({
   slidesMin: 4, slidesMax: 9, hashtagsMax: 5, captionMax: 2100, captionWithTagsMax: 2200, instagramPicturesMin: 2, instagramPicturesMax: 10,
-  technicalMax: 300, // characters of raw error text kept behind Technical details
+  technicalMax: TECHNICAL_MAX,
   listCap: 60, // GET /api/image-posts returns at most this many (api-imageposts.js: limit 60)
 });
 
@@ -75,46 +79,13 @@ function postedOn(r) {
   return [r.igPostedAt && 'instagram', r.fbPostedAt && 'facebook', r.ytPostedAt && 'youtube'].filter(Boolean);
 }
 
-const NAME = Object.freeze({ instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' });
-/** 'Partly published: Facebook is live, Instagram is not yet' for a published post the server says is missing a platform; else null. */
-function partialOf(r) {
-  const [live, missing] = [r.publishLive, r.publishMissing].map((list) => (Array.isArray(list) ? list : []).map((k) => NAME[k]).filter(Boolean));
-  const partial = r.state === 'published' && r.publishStatus === 'partial' && live.length && missing.length;
-  return partial ? fmt(T.partial, { live: LIST.format(live), liveIs: live.length > 1 ? 'are' : 'is', missing: LIST.format(missing), missingIs: missing.length > 1 ? 'are' : 'is' }) : null;
-}
-
 function cardOf(r) {
-  const partial = partialOf(r);
+  const words = publishWords(r);
   return Object.freeze({
     id: String(r.id), href: `#/posts/${encodeURIComponent(r.id)}`, title: String(r.title ?? ''), lang: langOf(r.title), kind: r.kind, template: r.template ?? 'classic',
-    state: r.state, key: stateKey(r.state), tag: partial ? 'partial' : stateKey(r.state), partial, slideCount: Number(r.slides) || 0, images: (Array.isArray(r.slideImages) ? r.slideImages : []).filter(ownFile).slice(0, 2),
+    state: r.state, key: stateKey(r.state), tag: words.tag ?? stateKey(r.state), partial: words.partial, line: words.line, slideCount: Number(r.slides) || 0, images: (Array.isArray(r.slideImages) ? r.slideImages : []).filter(ownFile).slice(0, 2),
     postedOn: postedOn(r), reason: r.state === 'failed' ? plainReason(r.lastError) : null,
   });
-}
-
-const URL_RE = /https?:\/\/\S+/gi;
-const READABLE = /^.{1,100}$/;
-const TECHNICAL = /HTTP|Error:|[A-Z_]{4,}|\d{3}\b|https?:/;
-
-/**
- * A raw error (a provider's own words) as { plain, technical }: ONE plain sentence for the known causes (limit or quota, busy, too slow), a short
- * readable message as it is, a generic sentence otherwise. technical = the raw text with every link taken out, cut at a word (null when the plain
- * sentence IS the text). null for an empty error.
- */
-export function plainReason(raw) {
-  const text = String(raw ?? '').replace(URL_RE, '[link]').replace(/\s+/g, ' ').trim();
-  if (!text) return null;
-  const R = T.reasons;
-  const known = /\b429\b|quota|rate.?limit|too many requests/i.test(text) ? R.limit
-    : /time[ds]?[ -]?out|ETIMEDOUT|took too long/i.test(text) ? R.slow
-      : /\b5\d\d\b|unavailable|overloaded|high demand|bad gateway/i.test(text) ? R.busy : null;
-  if (!known && READABLE.test(text) && !TECHNICAL.test(text)) return { plain: text, technical: null };
-  let technical = text;
-  if (text.length > LIMITS.technicalMax) {
-    const cut = text.slice(0, LIMITS.technicalMax);
-    technical = `${cut.slice(0, cut.lastIndexOf(' ')).trimEnd()}…`;
-  }
-  return { plain: known ?? R.other, technical };
 }
 
 export const postsNeedYou = (rows) => (Array.isArray(rows) ? rows.filter((r) => r.state === 'review').length : 0);
@@ -293,24 +264,36 @@ function whereOf(d) {
   const ig = d.instagram ?? {};
   const fb = d.facebook ?? {};
   const pictures = plural(Array.isArray(d.slideFiles) ? d.slideFiles.length : 0, T.pictures);
+  const { unconfirmed } = publishWords(d);
+  const look = (k, halfSent) => (unconfirmed.includes(k) ? { warning: notConfirmedLine([k]), halfSent: false } : { warning: null, halfSent });
   return Object.freeze({
     pictures,
-    instagram: { ready: Boolean(ig.ready), missing: ig.missing ?? [], via: ig.via ?? null, posted: Boolean(d.igPostedAt || d.igUrl), url: safeLink(d.igUrl), halfSent: Boolean(d.igState?.published && !(d.igPostedAt || d.igUrl)) },
-    facebook: { ready: Boolean(fb.ready), missing: fb.missing ?? [], page: fb.page ?? null, posted: Boolean(d.fbPostedAt || d.fbUrl), url: safeLink(d.fbUrl), halfSent: Boolean(d.fbState?.sent && !d.fbState?.published) },
+    instagram: { ready: Boolean(ig.ready), missing: ig.missing ?? [], via: ig.via ?? null, posted: Boolean(d.igPostedAt || d.igUrl), url: safeLink(d.igUrl), ...look('instagram', Boolean(d.igState?.published && !(d.igPostedAt || d.igUrl))) },
+    facebook: { ready: Boolean(fb.ready), missing: fb.missing ?? [], page: fb.page ?? null, posted: Boolean(d.fbPostedAt || d.fbUrl), url: safeLink(d.fbUrl), ...look('facebook', Boolean(d.fbState?.sent && !d.fbState?.published)) },
     youtube: { posted: Boolean(d.ytPostedAt || d.ytUrl), url: safeLink(d.ytUrl) },
   });
 }
 
 /** What the status box says and which ONE button it has. key picks the words in strings.posts.status. */
 function statusOf(d, where) {
+  const words = publishWords(d);
+  const status = stateStatus(d, where, words);
+  // Unconfirmed wins over every state's own words: look at the profile first, with the saved note as it is.
+  return words.warning ? Object.freeze({ ...status, tag: words.tag, tone: 'fix', line: `${words.warning}.`, sub: words.checkNotes.join(' '), technical: null }) : status;
+}
+
+function stateStatus(d, where, words) {
   const job = d.job ?? null;
   const reason = plainReason(d.lastError);
   const pick = (key, extra = {}) => {
     const s = T.status[key];
     const out = { key, tag: stateKey(d.state), tone: 'accent', line: s.line, sub: s.sub, primary: null, error: null, ...extra };
-    return Object.freeze({ ...out, technical: out.error || key === 'failed' ? reason?.technical ?? null : null }); // raw text only behind Technical details
+    return Object.freeze({ ...out, technical: (out.error && !saved) || key === 'failed' ? reason?.technical ?? null : null }); // raw text only behind Technical details
   };
-  const error = reason ? fmt(T.status.lastError, { why: reason.plain }) : null;
+  // A publish attempt's saved note is shown as it is, never in the AI-job wording; other errors in plain words.
+  const saved = words.otherNotes.join(' ');
+  const why = saved || (words.warning ? '' : reason?.plain);
+  const error = why ? fmt(T.status.lastError, { why }) : null;
   switch (d.state) {
     case 'generating': return job ? pick('making', { tone: 'app' }) : pick('interrupted', { tone: 'fix', primary: { label: T.status.interrupted.button, action: 'rewrite' } });
     case 'review': return pick('review', { tone: 'wait', primary: { label: T.status.review.button, action: 'approve', busy: Boolean(job) }, error });
@@ -321,7 +304,7 @@ function statusOf(d, where) {
     }
     case 'publishing': return job ? pick('publishing', { tone: 'app' }) : pick('publishingStopped', { tone: 'fix', primary: { label: T.status.publishingStopped.button, action: 'publish', busy: false }, error });
     case 'published': {
-      if (partialOf(d)) return pick('published', { tag: 'partial', tone: 'done', line: `${partialOf(d)}.`, error });
+      if (words.partial) return pick('published', { tag: 'partial', tone: 'done', line: `${words.partial}.`, error });
       const names = ['instagram', 'facebook', 'youtube'].filter((k) => where[k].posted).map((k) => NAME[k]);
       return pick('published', { tone: 'done', line: names.length ? fmt(T.status.published.line, { names: LIST.format(names) }) : T.status.publishedNone });
     }

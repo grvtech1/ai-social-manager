@@ -304,9 +304,11 @@ export const STRINGS = deepFreeze({
       classic: { name: 'Classic', help: 'The first look: a gradient cover and white cards.' },
     },
     templateNotFor: 'Not for {kind}',
-    states: { making: 'Being made', review: 'Your turn', approved: 'Ready', publishing: 'Publishing', published: 'Published', partial: 'Partly published', failed: 'Needs fix', rejected: 'Rejected' },
+    states: { making: 'Being made', review: 'Your turn', approved: 'Ready', publishing: 'Publishing', published: 'Published', partial: 'Partly published', unconfirmed: 'Not confirmed', failed: 'Needs fix', rejected: 'Rejected' },
     // A post that reads Published but is missing a platform it was tried on (api: publishStatus 'partial').
     partial: 'Partly published: {live} {liveIs} live, {missing} {missingIs} not yet',
+    // A platform that may already show the post (publishUnconfirmed): never worded as "not yet" or "try again".
+    notConfirmed: { one: 'Not confirmed: open your {names} profile before you publish again', other: 'Not confirmed: open your {names} profiles before you publish again' },
     filters: { label: 'Show', all: 'All', review: 'Your turn', approved: 'Ready', published: 'Published', failed: 'Needs fix' },
     summary: { needs: { one: '{n} post needs you', other: '{n} posts need you' }, total: { one: '{n} post in total', other: '{n} posts in total' }, none: 'Nothing needs you right now', totalCapped: '{n} or more posts in total', capNote: 'Only the newest 60 posts are shown, so the numbers can be higher.' },
     list: {

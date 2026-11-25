@@ -131,7 +131,9 @@ function destination(m, platform, name, ui) {
     body = html`${w.halfSent ? html`<p class="small pp-warn">${T.where.facebookAgain}</p>` : ''}<div class="pp-prow">${button({ size: 'sm', label: w.page ? fmt(T.where.publishFacebookPage, { page: w.page }) : T.where.publishFacebook, action: "publish-facebook", busy: m.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>`;
   } else if (platform === 'youtube') body = html`<p class="small">${T.where.youtubeHow}</p>`;
   else body = missing;
-  const check = platform === 'instagram' && w.halfSent && !w.posted ? html`<p class="small pp-warn">${T.where.instagramAgain}</p>` : '';   // Instagram has it but the app could not confirm: look first, whatever the post's state
+  // The app could not confirm the platform has the post (or Instagram has it without a link yet): look first, whatever the post's state.
+  const look = w.warning ?? (platform === 'instagram' && w.halfSent ? T.where.instagramAgain : null);
+  const check = look && !w.posted ? html`<p class="small pp-warn">${look}</p>` : '';
   return html`<li class="pp-pdest"><p class="pp-pdest-name"><strong>${name}</strong> <span class="small">${destLine(m, platform)}</span></p>${check}${body}${!w.posted && MARKABLE.has(m.state) ? markForm(platform, name) : ''}</li>`;
 }
 

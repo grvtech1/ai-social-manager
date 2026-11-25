@@ -4,6 +4,7 @@
 import { api, act, html, raw, mount, toast, fmtDate, ago, modal, field, readForm, showError, scrollBehavior } from '../lib.js';
 import { eventLines, messageLines, parseEvents, parseMessages } from './slide-lines.js';
 import { dmCard, dmWhyOff, wireDmCards } from './dm-rule.js';
+import { publishBadge, publishNotices, unconfirmedPlatforms } from './post-publish.js';
 
 const KINDS = Object.freeze({
   news: { label: 'AI & Tech News', help: 'Fresh, trusted AI and tech news from your research, with sources' },
@@ -16,17 +17,8 @@ const STATE = Object.freeze({
 });
 // Only plain https links become clickable (a stored javascript: link would run on click).
 const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : null);
-// A post that reads Posted but is missing a platform it was tried on (api: publishStatus 'partial') says which one is not live.
-const PLATFORM_NAMES = Object.freeze({ instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' });
-const listNames = (keys) => new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(keys.map((k) => PLATFORM_NAMES[k]));
-export function stateLabel(p) {
-  const live = (p.publishLive ?? []).filter((k) => PLATFORM_NAMES[k]);
-  const missing = (p.publishMissing ?? []).filter((k) => PLATFORM_NAMES[k]);
-  if (p.state === 'published' && p.publishStatus === 'partial' && live.length && missing.length) {
-    return [`Partly published: ${listNames(live)} ${live.length > 1 ? 'are' : 'is'} live, ${listNames(missing)} ${missing.length > 1 ? 'are' : 'is'} not yet`, 'warn'];
-  }
-  return STATE[p.state] ?? [p.state, ''];
-}
+/** [badge text, tone] of a list row or a post: a missing or unconfirmed platform (post-publish.js) before the state's own word. */
+export const stateLabel = (p) => publishBadge(p) ?? STATE[p.state] ?? [p.state, ''];
 const stateBadge = (p) => { const [text, tone] = stateLabel(p); return html`<span class="badge ${tone}">${text}</span>`; };
 const kindBadge = (k) => html`<span class="badge">${KINDS[k]?.label ?? k}</span>`;
 // The look a post is made in (src/imageposts/templates); classic posts carry no badge.
@@ -347,7 +339,7 @@ function photoResults(d, data) {
     </figure>`)}</div>`;
 }
 
-function detailView(d) {
+export function detailView(d) {
   const editable = ['review', 'approved'].includes(d.state);
   const issues = d.renderIssues ?? [];
   const igMissing = d.instagram?.missing ?? [];
@@ -360,6 +352,7 @@ function detailView(d) {
       ${d.state === 'generating' && d.job ? html`<div class="alert info"><span>Writing and drawing the slides… this page refreshes by itself (about a minute).</span></div>` : ''}
       ${d.state === 'generating' && !d.job ? html`<div class="alert warn"><span>This post was interrupted before it finished.</span><button class="btn sm" type="button" data-rewrite>Try again</button></div>` : ''}
       ${d.state === 'failed' ? html`<div class="alert danger"><span>${d.lastError ?? 'Failed'}</span><button class="btn sm" type="button" data-rewrite>Try again</button></div>` : ''}
+      ${publishNotices(d)}
       ${issues.length ? html`<div class="alert warn"><span>Some text was shrunk to fit; check: ${issues.join(' · ')}</span></div>` : ''}
       ${d.slideFiles.length ? html`
         ${carousel(d.slideFiles.map((s) => s.png), { big: true, title: d.title, count: !templated(d) })}
@@ -417,7 +410,7 @@ function detailView(d) {
       </div>` : ''}
       <div class="card">
         <h3>Instagram</h3>
-        ${(d.state === 'publishing' || (d.igState?.published && !d.igPostedAt && !d.igUrl)) && !d.job ? html`<div class="alert warn"><span>Publishing stopped midway. Open Instagram (or your Facebook Page) first: if the post is there, paste its link below and mark it posted. If not, press Publish again: it carries on where it stopped and never posts twice.</span></div>` : ''}
+        ${(d.state === 'publishing' || (d.igState?.published && !d.igPostedAt && !d.igUrl)) && !d.job && !unconfirmedPlatforms(d).length ? html`<div class="alert warn"><span>Publishing stopped midway. Open Instagram (or your Facebook Page) first: if the post is there, paste its link below and mark it posted. If not, press Publish again: it carries on where it stopped and never posts twice.</span></div>` : ''}
         ${d.igPostedAt || d.igUrl ? html`<div class="alert good"><span>Posted${safeUrl(d.igUrl) ? html`: <a href="${d.igUrl}" target="_blank" rel="noopener noreferrer">${d.igUrl}</a>` : ''}</span></div>` : html`
           ${d.instagram.ready ? html`<button class="btn ${!d.igPostedAt && !d.fbPostedAt && d.facebook?.ready ? 'ghost' : 'primary'} sm" type="button" data-publish ${d.job ? 'disabled' : ''}>${publishing('imagepost.publish') ? 'Publishing…' : 'Publish carousel to Instagram'}</button>
             ${d.instagram.via === 'quick' ? html`<p class="small muted">Instagram fetches the ${d.slideFiles.length} approved pictures through a free temporary Cloudflare link that the app opens for this post and closes right after (about 20–40 s extra).</p>` : ''}` : html`
@@ -430,7 +423,7 @@ function detailView(d) {
         ${d.fbPostedAt || d.fbUrl ? html`<div class="alert good"><span>Posted on Facebook${safeUrl(d.fbUrl) ? html`: <a href="${d.fbUrl}" target="_blank" rel="noopener noreferrer">${d.fbUrl}</a>` : ''}</span></div>` : html`
           ${d.facebook?.ready ? html`<button class="btn ${!d.igPostedAt && !d.fbPostedAt && d.instagram?.ready ? 'ghost' : 'primary'} sm" type="button" data-publish-fb ${d.job ? 'disabled' : ''}>${publishing('imagepost.publish_facebook') ? 'Publishing…' : `Publish to Facebook${d.facebook.page ? ` (${d.facebook.page})` : ''}`}</button>
             <p class="small muted">One post on your Page with all ${d.slideFiles.length} pictures in order and this caption. The pictures go up as files: no link or tunnel is needed.</p>
-            ${d.fbState?.sent && !d.fbState?.published ? html`<div class="alert warn"><span>The post request already reached Facebook once. Press Publish again: it first looks for that post on your Page and never posts twice.</span></div>` : ''}` : html`
+            ${d.fbState?.sent && !d.fbState?.published && !unconfirmedPlatforms(d).includes('facebook') ? html`<div class="alert warn"><span>The post request already reached Facebook once. Press Publish again: it first looks for that post on your Page and never posts twice.</span></div>` : ''}` : html`
             <p class="small"><strong>Post it by hand:</strong> your Facebook Page → Create post → Photo/video → add the slides in order 1 → ${d.slideFiles.length} → paste the caption → Post. Then mark it here.</p>
             <details class="small"><summary>Publish from the app instead (needs)</summary><ul>${fbMissing.map((m) => html`<li>${m}</li>`)}</ul></details>`}
           <form class="row posted-form" data-platform="facebook">${field({ label: 'Facebook post link (optional)', name: 'url', value: '' })}<button class="btn" type="submit">Mark posted on Facebook</button></form>`}
