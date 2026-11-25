@@ -554,7 +554,7 @@ export const STRINGS = deepFreeze({
   // R4-V2 P6-BRIDGES: the older pages mounted inside the new ones until they are rebuilt ("More tools").
   bridges: {
     loading: 'Loading…',
-    failed: 'This part did not load: {why}',
+    failed: 'This part did not load. Check that the app is running, then try again.',
     empty: { title: 'Nothing to show here', body: 'This tool opened but drew nothing. Try again, or go back and open it again.', action: 'Try again' },
     badView: 'This tool is not available.',
     badPost: 'This post address is not valid.',

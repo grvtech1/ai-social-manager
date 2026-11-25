@@ -25,12 +25,47 @@ export const isStarted = (post, platform) => Boolean(platform === 'instagram'
 
 export const asksToCheck = (note) => ASKS_TO_CHECK.test(String(note ?? ''));
 
+// How a refusal's note starts: nothing was sent (publish-notes.js savingRefusal).
+const REFUSAL = /^(?:Held:|Not sent to )/;
+
+/** A fresh approval answers a refusal, unless it asks him to check or its platform may already show the post. */
+const isAnswered = (post, platform, note) => REFUSAL.test(String(note ?? '')) && !asksToCheck(note) && !(platform && isStarted(post, platform));
+
+/**
+ * What a fresh approval makes out of date.
+ * @returns {{ note: boolean, platforms: string[] }} the post's one note, and the platforms whose saved failure it is
+ */
+export function answeredByApproval(post) {
+  const named = TRACKED.find((p) => !isLive(post, p) && STARTS_WITH[p].test(String(post.lastError ?? '')));
+  return {
+    note: isAnswered(post, named, post.lastError),
+    platforms: TRACKED.filter((p) => { const failure = saved(post, p)?.failure; return failure && !failure.check && isAnswered(post, p, failure.note); }),
+  };
+}
+
 /** @returns {{ status: 'live'|'partial'|'none', live: string[], missing: string[] }} */
 export function publishStatus(post) {
   const live = [...TRACKED, 'youtube'].filter((p) => isLive(post, p));
   const missing = TRACKED.filter((p) => !isLive(post, p) && Boolean(saved(post, p) || ownNote(post, p)));
   const status = live.length === 0 ? 'none' : missing.length ? 'partial' : 'live';
   return { status, live, missing };
+}
+
+// A note written after Instagram took the post, about how it took it (publishing/instagram.js configIssueNote).
+const ABOUT_THE_LIVE_POST = /^Instagram published this\b/;
+
+/**
+ * The post's note as the pages show it: null once a finished publish made it out of date. A platform's own note is old
+ * once that platform has the post; a "Held:" note once Instagram or Facebook has it and nothing is missing. Every other
+ * note stays. Nothing stored changes.
+ */
+export function currentNote(post) {
+  const note = post.lastError ?? null;
+  if (!note || ABOUT_THE_LIVE_POST.test(note)) return note;
+  const posted = TRACKED.filter((p) => isLive(post, p));
+  const answered = posted.some((p) => STARTS_WITH[p].test(note))
+    || (note.startsWith('Held:') && posted.length > 0 && publishStatus(post).missing.length === 0);
+  return answered ? null : note;
 }
 
 /**

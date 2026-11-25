@@ -5,6 +5,7 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
+import { answeredByApproval } from './publish-status.js';
 import { TEMPLATE_IDS, validateImagePost } from './spec.js';
 
 const PUBLIC_LINK = /^https:\/\/[^\s"'<>]+$/i;
@@ -200,9 +201,21 @@ export async function approveImagePost(db, id, { actor = 'owner' } = {}) {
     const again = getImagePost(db, id);
     if (again.state !== 'review' || again.specHash !== post.specHash) throw conflict('The post changed while it was being approved', 'Look at it again.');
     db.run(`UPDATE image_posts SET state = 'approved', approved_hash = ?, approved_at = ?, updated_at = ? WHERE id = ?`, hash, now, now, id);
+    dropAnsweredRefusals(db, again);
   });
   db.audit(actor, 'imagepost.approve', id, { hash });
   return getImagePost(db, id);
+}
+
+/** Only the words of an answered refusal go (publish-status.js): saved publish progress and warnings stay. */
+function dropAnsweredRefusals(db, post) {
+  const answered = answeredByApproval(post);
+  if (answered.note) db.run('UPDATE image_posts SET last_error = NULL WHERE id = ?', post.id);
+  for (const platform of answered.platforms) {
+    const [state, save] = platform === 'instagram' ? [post.igState, setIgState] : [post.fbState, setFbState];
+    const { failure: _answered, ...progress } = state;
+    save(db, post.id, progress);
+  }
 }
 
 const POSTED = Object.freeze({ youtube: ['yt_posted_at', 'yt_url'], instagram: ['ig_posted_at', 'ig_url'], facebook: ['fb_posted_at', 'fb_url'] });
