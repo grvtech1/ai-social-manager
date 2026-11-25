@@ -51,6 +51,50 @@ test('the single post page has one route per state, in both runs; v2 also has th
   assert.equal('post-item-look' in byName(screenRoutes({ ...IDS, ui: null })), false);
 });
 
+const MOVED = ['studio-review', 'setup-production', 'setup-ai']; // v1 selectors find nothing on the v2 pages
+
+test('the v1 run keeps its Review, Setup production and Setup AI routes as they were', () => {
+  for (const ui of [null, '1']) {
+    const r = byName(screenRoutes({ ...IDS, ui }));
+    assert.deepEqual(MOVED.map((n) => r[n]), [
+      ['studio-review', '#/studio/r1', 'qc'],
+      ['setup-production', '#/setup', 'production'],
+      ['setup-ai', '#/setup?tab=ai', null, '.ai-leg'],
+    ]);
+  }
+});
+
+test('the v2 run opens the matching v2 view for each of them, under the same name and in the same place', () => {
+  const v2 = screenRoutes({ ...IDS, ui: '2' });
+  const r = byName(v2);
+  assert.deepEqual(MOVED.map((n) => r[n]), [
+    ['studio-review', '#/videos/r1', 'checks'],
+    ['setup-production', '#/settings/voice', null, '#pps-sample-btn'],
+    ['setup-ai', '#/settings/ai', null, '.pp-set-legs'],
+  ]);
+  const shared = (routes) => names(routes).filter((n) => !/^(record|teleprompter|post-item-look)/.test(n));
+  assert.deepEqual(shared(v2), shared(screenRoutes({ ...IDS, ui: null })), 'scripts/smoke/visual-diff.mjs pairs the two runs by name');
+  assert.equal('studio-review' in byName(screenRoutes({ ...IDS, ui: '2', reviewId: null })), false);
+});
+
+// What those routes look for, held to the v2 source (no browser): the addresses are real v2 pages and the selectors are in their markup.
+test('the v2 addresses are v2 pages and the tab and selectors they wait for are in the v2 markup', async () => {
+  globalThis.document ??= { querySelector: () => null, addEventListener() {}, documentElement: { dataset: {} }, getElementById: () => null };
+  const { resolveHash } = await import('../public/v2/core/routes.js');
+  const { TABS } = await import('../public/v2/features/videos/videos.api.js');
+  const { aiHtml } = await import('../public/v2/features/settings/ai.view.js');
+  const r = byName(screenRoutes({ ...IDS, ui: '2' }));
+  for (const name of MOVED) {
+    const found = resolveHash(r[name][1]);
+    assert.deepEqual([found.type, found.kind], ['route', 'v2'], `${name}: a v2 page at its final address, not an old one that is redirected`);
+  }
+  assert.ok(TABS.includes(r['studio-review'][2]));
+  const settings = settingsFor(freshDb('screens-v2-selectors'));
+  assert.match(String(aiHtml({ settings, secrets: { groups: [] }, legBudgets: [], tools: null, problems: [] })), new RegExp(`class="[^"]*\\b${r['setup-ai'][3].slice(1)}\\b`));
+  const voice = fs.readFileSync(path.join(root, 'public', 'v2', 'features', 'settings', 'voice.view.js'), 'utf8');
+  assert.ok(voice.includes(`id: '${r['setup-production'][3].slice(1)}'`));
+});
+
 test('a route that needs data the copy does not have is left out, never drawn with "null" in its address', () => {
   const routes = screenRoutes({ ui: '2', contentId: null, reviewId: null, postId: null, recordId: null, recordEmptyId: null, postIds: {} });
   assert.deepEqual(names(routes).filter((n) => /^(record|post-)/.test(n)), ['record-bad']);

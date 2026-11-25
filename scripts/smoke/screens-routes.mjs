@@ -44,14 +44,16 @@ export function screenRoutes({ ui = null, contentId = null, reviewId = null, pos
   return [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
     ...(!v2 && prompterId ? [['teleprompter', `#/studio/${prompterId}`, 'click:[data-act="prompter"]', '.prompter']] : []),
-    ...(reviewId ? [['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
+    ...(reviewId ? [v2 ? ['studio-review', `#/videos/${reviewId}`, 'checks'] : ['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
     // the full-screen editor (28 Oct): every step, opened the way the video page's step chips open it (?step=)
     ...(contentId ? ['cut', 'captions', 'hook', 'sounds', 'cover', 'export', 'effects'].map((s) => [s === 'cut' ? 'editor' : `editor-${s}`, `#/editor/${contentId}?step=${s}`]) : []),
     ['posts', '#/posts'], ...(postId ? [['post-item', `#/posts/${postId}`]] : []),
     ...POST_STATES.filter((state) => postIds[state]).map((state) => [`post-${state}`, `#/posts/${postIds[state]}`]),
     ...(v2 && postId ? [['post-item-look', `#/posts/${postId}`, 'click:#pp-sec-look > summary', '.pp-psec']] : []),
     ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
-    ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'], ['setup-ai', '#/setup?tab=ai', null, '.ai-leg'],
+    ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'],
+    ...(v2 ? [['setup-production', '#/settings/voice', null, '#pps-sample-btn'], ['setup-ai', '#/settings/ai', null, '.pp-set-legs']]
+      : [['setup-production', '#/setup', 'production'], ['setup-ai', '#/setup?tab=ai', null, '.ai-leg']]),
     ['more-menu', '#/home', v2 ? 'click:[data-shell="more"]' : 'click:[data-view="more"]'], // R4-V2 F2: the v2 shell's More button
     // Record (v2 only: #/record/<id> has no v1 page): a line, the line after "Next line", a video with no script, an address with no id
     ...(v2 && recordId ? [['record', `#/record/${recordId}`, null, '.pp-rec__line'], ['record-next', `#/record/${recordId}`, 'click:[data-action="next"]', '.pp-rec__line']] : []),
