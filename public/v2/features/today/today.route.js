@@ -14,6 +14,7 @@ import { STRINGS as S } from '../../strings/en.js';
 import { isLaptopHost } from '../../shared/laptop-host.js';
 import { loadToday, buildToday, publishInput } from './today.api.js';
 import { todayHtml, errorHtml, paint, changedStages, bindToday } from './today.view.js';
+import { failText } from '../../core/request.js';
 
 const T = S.today;
 const PLATFORM_NAME = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
@@ -74,10 +75,11 @@ export async function render(pageEl, rest, params, deps = {}) {
 
   function fail(err) {
     if (!alive || err?.name === 'AbortError') return;
-    if (model) { report('error', T.loadFailed); return; } // the last good page stays, with the reason written on it
+    const what = failText(err, T.loadFailed);
+    if (model) { report('error', what); return; } // the last good page stays, with the reason written on it
     signature = '';
-    paint(pageEl, errorHtml(T.loadFailed));
-    say('assertive', T.loadFailed);
+    paint(pageEl, errorHtml(what));
+    say('assertive', what);
   }
 
   /** One load at a time: a change that arrives meanwhile shares it. */

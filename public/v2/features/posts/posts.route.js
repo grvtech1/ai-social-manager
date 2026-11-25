@@ -20,6 +20,7 @@ import {
 import { listHtml, errorHtml as listError, makeFormHtml } from './list.view.js';
 import { context, draw, bindClicks, hideBrokenPictures, onJobs } from './posts.page.js';
 import { detailHtml, errorHtml as detailError } from './detail.view.js';
+import { failText } from '../../core/request.js';
 
 const T = S.posts;
 const POLL_MS = 6_000;
@@ -60,8 +61,8 @@ async function listPage(ctx, pageEl, params) {
       } catch (err) {
         if (!alive || err?.name === 'AbortError') return;
         error = T.list.loadFailed;
-        if (data.rows.length) paint(); else pageEl.innerHTML = String(listError(T.list.loadFailed));
-        ctx.say('assertive', T.list.loadFailed);
+        if (data.rows.length) paint(); else pageEl.innerHTML = String(listError(failText(err, T.list.loadFailed)));
+        ctx.say('assertive', failText(err, T.list.loadFailed));
       }
     })().finally(() => { inflight = null; });
     return inflight;
@@ -156,8 +157,8 @@ async function detailPage(ctx, pageEl, id) {
         if (alive) { paint(focus ?? (focusPrimary ? '.statusbox .btn-neo' : '.pp-pdetail h1')); schedule(); }
       } catch (err) {
         if (!alive || err?.name === 'AbortError') return;
-        if (model) { patch({ error: T.detail.loadFailed }); paint(); } else pageEl.innerHTML = String(detailError(T.detail.loadFailed));
-        ctx.say('assertive', T.detail.loadFailed);
+        if (model) { patch({ error: T.detail.loadFailed }); paint(); } else pageEl.innerHTML = String(detailError(failText(err, T.detail.loadFailed)));
+        ctx.say('assertive', failText(err, T.detail.loadFailed));
       }
     })().finally(() => { inflight = null; runPendingUndo(); });
     return inflight;

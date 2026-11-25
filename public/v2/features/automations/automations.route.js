@@ -18,6 +18,7 @@ import { isLaptopHost } from '../../shared/laptop-host.js';
 import * as M from './automations.model.js';
 import { loadAutomations, forgetAutomations, applyToggle, resume, setStop, runNow } from './automations.api.js';
 import { automationsHtml, loadingHtml, loadFailedHtml } from './automations.view.js';
+import { failText } from '../../core/request.js';
 
 const T = S.automations;
 const DIALOG_OPEN = 'dialog[open], [role="dialog"][aria-modal="true"]';
@@ -81,8 +82,9 @@ export async function render(pageEl, rest, params, deps = {}) {
       paint();
     } catch (err) {
       if (!alive || err?.name === 'AbortError' || mine !== inflight) return;
-      if (!model) pageEl.innerHTML = String(loadFailedHtml(T.loadFailed));
-      say('assertive', T.loadFailed);
+      const what = failText(err, T.loadFailed);
+      if (!model) pageEl.innerHTML = String(loadFailedHtml(what));
+      say('assertive', what);
     }
   }
 

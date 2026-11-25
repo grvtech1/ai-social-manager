@@ -15,6 +15,7 @@ import { STRINGS as S } from '../../strings/en.js';
 import { loadStats } from './stats.api.js';
 import { resolveTab } from './stats.model.js';
 import { headerHtml, weekHtml, videosHtml, viewHtml, drawCharts, watchCharts, dropDuplicateHeading, loadFailedHtml, VIEW_MODES } from './stats.view.js';
+import { failText } from '../../core/request.js';
 
 const T = S.stats;
 const LEGACY = Object.freeze({ learning: () => import('../../../js/views/learning.js'), more: () => import('../../../js/views/analytics.js') });
@@ -93,8 +94,9 @@ export async function render(pageEl, rest, params, deps = {}) {
       if (alive) show(next);
     } catch (err) {
       if (!alive || err?.name === 'AbortError') return;
-      pageEl.innerHTML = String(loadFailedHtml(T.loadFailed));
-      say('assertive', T.loadFailed);
+      const what = failText(err, T.loadFailed);
+      pageEl.innerHTML = String(loadFailedHtml(what));
+      say('assertive', what);
     }
   }
 

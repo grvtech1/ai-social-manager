@@ -24,6 +24,7 @@ import { confirmDialog } from '../../ui/confirm-dialog.js';
 import { STRINGS as S } from '../../strings/en.js';
 import { SECTIONS, createEditStore, isLaptopHost, isOwn, legacyTabFor, sectionOf } from './settings-b.logic.js';
 import { createSaveController, guardLeaving } from './settings-b.save.js';
+import { failText } from '../../core/request.js';
 
 const T = S.settingsB;
 const NAMES = S.command.settingsNames;
@@ -117,8 +118,8 @@ export async function render(pageEl, rest, params, deps = {}) {
     data = await ask(SETTINGS_KEY, () => api('GET', '/api/settings'), { ttl: 0 });
   } catch (err) {
     if (err?.name === 'AbortError') return { destroy() {} };
-    paint(bodyEl, errorBox({ what: T.page.loadFailed, retryAction: 'retry' }));
-    say('assertive', T.page.loadFailed);
+    paint(bodyEl, errorBox({ what: failText(err, T.page.loadFailed), retryAction: 'retry' }));
+    say('assertive', failText(err, T.page.loadFailed));
     // Try again draws the page again; what that returns (its leave guard, its listeners) is kept and destroyed with this page.
     let retried = null;
     let retrying = false;

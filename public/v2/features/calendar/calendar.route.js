@@ -19,6 +19,7 @@ import { STRINGS as S } from '../../strings/en.js';
 import * as M from './calendar.model.js';
 import { loadCalendar, readSettings, fillPlan, makeFromSlot, loadPublishData, publishInput, loadTopics, pickTopic as setTopic, saveSlot } from './calendar.api.js';
 import { calendarHtml, loadingHtml, loadFailedHtml } from './calendar.view.js';
+import { failText } from '../../core/request.js';
 
 const T = S.calendar;
 const DIALOG_OPEN = 'dialog[open], [role="dialog"][aria-modal="true"]';
@@ -87,8 +88,9 @@ export async function render(pageEl, rest, params, deps = {}) {
       if (sayWeek) say('polite', fmt(T.announce.week, { range: M.rangeText(weekStart) }));
     } catch (err) {
       if (!alive || err?.name === 'AbortError' || mine !== inflight) return;
-      if (!data) pageEl.innerHTML = String(loadFailedHtml(T.loadFailed, uiState()));
-      say('assertive', T.loadFailed);
+      const what = failText(err, T.loadFailed);
+      if (!data) pageEl.innerHTML = String(loadFailedHtml(what, uiState()));
+      say('assertive', what);
     }
   }
 

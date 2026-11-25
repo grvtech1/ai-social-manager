@@ -22,6 +22,7 @@ import { loadIdeas, startTopic, dropTopic, startOwn, runResearch, loadFactPack, 
 import { pageHtml, writingHtml, reasonHtml, headerHtml, loadFailedHtml, factsHtml } from './ideas.view.js';
 import { applyLater, rememberLater, forgetLater, pruneLater, readLater, writeLater } from './ideas.later.js';
 import { openOwnSheet } from './ideas.own-sheet.js';
+import { failText } from '../../core/request.js';
 
 const T = S.ideas;
 const DIALOG_OPEN = 'dialog[open], [role="dialog"][aria-modal="true"]';
@@ -210,8 +211,9 @@ export async function render(pageEl, rest, params, deps = {}) {
       paint();
     } catch (err) {
       if (!alive || err?.name === 'AbortError') return;
-      pageEl.innerHTML = String(loadFailedHtml(T.loadFailed));
-      say('assertive', T.loadFailed);
+      const what = failText(err, T.loadFailed);
+      pageEl.innerHTML = String(loadFailedHtml(what));
+      say('assertive', what);
     }
   }
 
