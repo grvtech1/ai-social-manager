@@ -389,7 +389,7 @@ export const STRINGS = deepFreeze({
       reject: 'Reject', rejectTitle: 'Reject this post?', rejectBody: 'It will not be posted. You can make a new one.', rejectReason: 'Why? (optional, helps the next one)', rejected: 'Post rejected.',
       rewrite: 'Ask the app to rewrite', approved: 'Approved. It is locked and ready to publish.', publishStarted: 'Publishing to Instagram. This page refreshes by itself.', facebookStarted: 'Publishing to Facebook. This page refreshes by itself.', publishAllStarted: 'Publishing to Instagram and Facebook. This page refreshes by itself.',
       publishAllConfirmTitle: 'Publish this post?', publishAllConfirmBody: 'The app will post to {names}. YouTube is by hand.', publishAllConfirmLabel: 'Publish now',
-      failed: 'That did not work: {why}', unsaved: 'You have unsaved changes. Save them first with the Save buttons in the forms.', busy: 'Wait for the app to finish this post.', unknown: 'Something went wrong. Try again.',
+      failed: 'That did not work: {why}', unsaved: 'You have unsaved changes. Save them first with the Save buttons in the forms.', busy: 'Wait for the app to finish this post.', unknown: 'This did not work. The reason is not clear. Try again.',
     },
     sources: 'Sources',
   },
