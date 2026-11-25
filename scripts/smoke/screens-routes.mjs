@@ -42,7 +42,7 @@ export function pickPostIds(all) {
 export function screenRoutes({ ui = null, contentId = null, reviewId = null, postId = null, recordId = null, recordEmptyId = null, prompterId = null, postIds = {} }) {
   const v2 = ui === '2';
   return [
-    ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
+    ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', v2 ? `#/videos/${contentId}/tools` : `#/studio/${contentId}`, 'aiedit']] : []),
     ...(!v2 && prompterId ? [['teleprompter', `#/studio/${prompterId}`, 'click:[data-act="prompter"]', '.prompter']] : []),
     ...(reviewId ? [v2 ? ['studio-review', `#/videos/${reviewId}`, 'checks'] : ['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
     // the full-screen editor (28 Oct): every step, opened the way the video page's step chips open it (?step=)

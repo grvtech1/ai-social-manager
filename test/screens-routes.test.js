@@ -95,6 +95,11 @@ test('the v2 addresses are v2 pages and the tab and selectors they wait for are 
   assert.ok(voice.includes(`id: '${r['setup-production'][3].slice(1)}'`));
 });
 
+test('AI Edit is shot on More tools in v2, where the v1 page with that tab is mounted', () => {
+  assert.deepEqual(byName(screenRoutes({ ...IDS, ui: null }))['studio-aiedit'], ['studio-aiedit', '#/studio/c1', 'aiedit']);
+  assert.deepEqual(byName(screenRoutes({ ...IDS, ui: '2' }))['studio-aiedit'], ['studio-aiedit', '#/videos/c1/tools', 'aiedit']);
+});
+
 test('a route that needs data the copy does not have is left out, never drawn with "null" in its address', () => {
   const routes = screenRoutes({ ui: '2', contentId: null, reviewId: null, postId: null, recordId: null, recordEmptyId: null, postIds: {} });
   assert.deepEqual(names(routes).filter((n) => /^(record|post-)/.test(n)), ['record-bad']);
