@@ -327,10 +327,29 @@ async function sendFeedPost({ token, version, page, caption, state, onState }) {
   return made;
 }
 
+const CHECK_PAGE = 'Check your Facebook Page: open it and look for the post. If it is there, mark it as posted. If it is not there, use "Send to Facebook again".';
+const unconfirmed = (what, hint = null) => new IntegrationError(`${what} ${CHECK_PAGE}`, { hint, details: { uncertain: true } });
+
+/**
+ * For a post request that went out with no post id coming back: the id of that post, when the Page shows it. A search
+ * that fails proves nothing, and neither does one that finds nothing (a post can be missed): both end here, unsent.
+ */
+async function findSentPost({ token, version, pageId, caption, sentAt }) {
+  let found;
+  try {
+    // A state saved before `sentAt` was kept: the last day, as before.
+    found = await facebookFindRecentPost({ token, version, pageId, message: caption, sinceIso: sentAt ?? new Date(Date.now() - 24 * 3600_000).toISOString() });
+  } catch (err) {
+    throw unconfirmed(`Facebook may already have this post, and the app could not search your Page (${err.message}), so it was not sent again.`, err.hint);
+  }
+  if (found && POST_ID.test(String(found.id))) return String(found.id);
+  throw unconfirmed('Facebook may already have this post, so the app did not send it again.');
+}
+
 /**
  * Publish pictures as one Page post: each picture uploaded unpublished from the file itself, then the post with all
- * of them. `state` ({ photoIds, postSent, postId }) is saved after each step; a post sent just before a crash is found
- * by its text instead of being made twice.
+ * of them. `state` ({ photoIds, postSent, sentAt, postId }) is saved after each step. A post already sent is looked for
+ * by its text and never sent a second time.
  */
 export async function facebookPublishPhotos({ token, pageId, version, files, caption, state = {}, onState, shouldAbort }) {
   if (!Array.isArray(files) || files.length < 1 || files.length > 10) throw new AppError('invalid', 'A Facebook post takes 1 to 10 pictures');
@@ -350,12 +369,8 @@ export async function facebookPublishPhotos({ token, pageId, version, files, cap
       await onState(s);
     }
     if (s.postSent) {
-      // A state saved before `sentAt` was kept: the last day, as before.
-      const found = await facebookFindRecentPost({ token, version, pageId, message: caption, sinceIso: s.sentAt ?? new Date(Date.now() - 24 * 3600_000).toISOString() });
-      if (found && POST_ID.test(String(found.id))) {
-        s = { ...s, postId: String(found.id) };
-        await onState(s);
-      }
+      s = { ...s, postId: await findSentPost({ token, version, pageId, caption, sentAt: s.sentAt }) };
+      await onState(s);
     }
     if (!s.postId) {
       if (shouldAbort?.()) throw stopped('just before the post was made');
