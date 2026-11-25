@@ -15,7 +15,7 @@ import { FILTERS, LIMITS } from './posts.api.js';
 const T = STRINGS.posts;
 const TAG = Object.freeze({
   making: ['t-writing', 'pen'], review: ['t-review', 'eye'], approved: ['t-ready', 'send'], publishing: ['t-scheduled', 'send'],
-  published: ['t-live', 'check'], failed: ['t-fix', 'x'], rejected: ['t-idea', 'x'], other: ['t-idea', 'alert'],
+  published: ['t-live', 'check'], partial: ['t-live', 'check'], unconfirmed: ['t-review', 'eye'], failed: ['t-fix', 'x'], rejected: ['t-idea', 'x'], other: ['t-idea', 'alert'],
 });
 const PLATFORM = Object.freeze({ instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' });
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -40,7 +40,7 @@ export function technicalHtml(text) {
 function card(c) {
   const meta = [T.kinds[c.kind] ?? c.kind, STRINGS.posts.templates[c.template]?.name ?? c.template, c.slideCount ? '' : T.list.aboutMinute].filter(Boolean).join(' · ');
   const posted = c.postedOn.length ? fmt(T.list.postedOn, { names: LIST.format(c.postedOn.map((p) => PLATFORM[p])) }) : T.list.notPosted;
-  return html`<li class="pp-pcard" data-state="${c.key}"><a class="pp-pcard-link" href="${c.href}">${stack(c)}<span class="pp-pcard-top">${postTag(c.key, c.state)}</span><span class="pp-pcard-title"${attr('lang', safeLang(c.lang))}>${c.title}</span><span class="pp-pcard-meta small">${meta}</span></a><p class="pp-pcard-posted small">${c.reason ? c.reason.plain : posted}</p>${c.reason?.technical ? technicalHtml(c.reason.technical) : ''}</li>`;
+  return html`<li class="pp-pcard" data-state="${c.key}"><a class="pp-pcard-link" href="${c.href}">${stack(c)}<span class="pp-pcard-top">${postTag(c.tag, c.state)}</span><span class="pp-pcard-title"${attr('lang', safeLang(c.lang))}>${c.title}</span><span class="pp-pcard-meta small">${meta}</span></a><p class="pp-pcard-posted small">${c.reason ? c.reason.plain : c.line ?? posted}</p>${c.reason?.technical ? technicalHtml(c.reason.technical) : ''}</li>`;
 }
 
 function filterBar(model) {

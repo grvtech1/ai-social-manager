@@ -53,8 +53,10 @@ function graphError(r, what) {
   const hint = captionTooLong ? 'The caption is too long for Instagram: shorten it in the script editor.'
     : tooManyHashtags ? 'Too many hashtags in the caption: use fewer hashtags.'
     : null;
+  // Meta's code and subcode end the message (inside the 400 characters), so the next failure says which one it was.
+  const meta = code === undefined ? '' : ` (Meta code ${code}${e.error_subcode ? `/${e.error_subcode}` : ''})`;
   // Include the raw Graph API error code in details so callers can detect permission errors (10, 200).
-  return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } });
+  return new IntegrationError(`${`Instagram ${what} failed: ${message}`.slice(0, 400 - meta.length)}${meta}`, { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } });
 }
 
 /**
@@ -307,20 +309,50 @@ async function waitContainer({ token, version, containerId, what, shouldAbort })
   }
 }
 
+// Meta's "It takes too long to download the media" (error code -2, subcode 2207003): Meta could not fetch the picture
+// from our temporary link in time. Classified by code and subcode, never by the message (it comes back in the account's
+// language). https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes
+const MEDIA_TIMEOUT = Object.freeze({ code: -2, subcode: 2207003 });
+const ITEM_RETRY_WAITS_MS = Object.freeze([15_000, 30_000]);
+const isMediaTimeout = (r) => !r.ok && r.json?.error?.code === MEDIA_TIMEOUT.code && r.json?.error?.error_subcode === MEDIA_TIMEOUT.subcode;
+
+/**
+ * One picture's container (image_url): only when Meta could not download the picture in time it is asked again, at most
+ * twice more after a short wait (nothing public exists yet at this step, so a repeat can never make a second post).
+ * Any other failure, and the carousel and media_publish steps, are never repeated here.
+ */
+async function createCarouselItem({ url, body, n, shouldAbort, wait }) {
+  const stopIfAsked = () => {
+    if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before every picture was sent; it can resume later');
+  };
+  let r = await request(url, { method: 'POST', body });
+  for (const ms of ITEM_RETRY_WAITS_MS) {
+    if (!isMediaTimeout(r)) return r;
+    stopIfAsked();
+    await wait(ms);
+    stopIfAsked();                                          // a stop pressed during the wait sends nothing more
+    r = await request(url, { method: 'POST', body });
+  }
+  if (isMediaTimeout(r)) {
+    throw new IntegrationError(`Instagram could not download picture ${n} in time, even after 3 tries. The pictures that were sent are saved.`, { retryable: true, status: r.status, hint: `Press Publish again in a few minutes: it goes on from picture ${n}.`, details: { mediaDownloadTimeout: true, graphCode: r.json.error.code } });
+  }
+  return r;
+}
+
 /**
  * Publish an image carousel step by step: one container per picture (image_url, is_carousel_item), one CAROUSEL
  * container with the children and caption, then media_publish. `state` ({ items, carouselId, mediaId }) is saved by
  * the caller after each step, so a crash resumes without a second carousel or a second publish. Instagram fetches each
  * picture from its public link (JPEG) when the item container is made.
  */
-export async function instagramPublishCarousel({ token, userId, version, imageUrls, caption, state = {}, onState, shouldAbort }) {
+export async function instagramPublishCarousel({ token, userId, version, imageUrls, caption, state = {}, onState, shouldAbort, wait = sleep }) {
   if (!Array.isArray(imageUrls) || imageUrls.length < 2 || imageUrls.length > 10) throw new AppError('invalid', 'An Instagram carousel needs 2 to 10 pictures');
   const qs = (p) => form({ ...p, access_token: token });
   let s = { items: [], ...state };
   if (!s.carouselId) {
     for (let i = s.items.length; i < imageUrls.length; i += 1) {
       if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before every picture was sent; it can resume later');
-      const r = await request(`${GRAPH}/${version}/${userId}/media`, { method: 'POST', body: qs({ image_url: imageUrls[i], is_carousel_item: 'true' }) });
+      const r = await createCarouselItem({ url: `${GRAPH}/${version}/${userId}/media`, body: qs({ image_url: imageUrls[i], is_carousel_item: 'true' }), n: i + 1, shouldAbort, wait });
       if (!r.ok || !r.json?.id) throw graphError(r, `carousel picture ${i + 1}`);
       s = { ...s, items: [...s.items, r.json.id] };
       await onState(s);

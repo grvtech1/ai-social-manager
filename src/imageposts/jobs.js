@@ -15,6 +15,7 @@ import { CLOUDFLARED_SETUP_HINT } from '../publishing/quick-tunnel.js';
 import { FACEBOOK_PUBLISH_SCOPE, facebookPublishPhotos, facebookToken } from '../publishing/facebook.js';
 import { PausedError } from '../publishing/publisher.js';
 import { captionWithTags } from './spec.js';
+import { clearResolvedNote, rememberPublishFailure, resumeState, savingRefusal } from './publish-notes.js';
 import { renderImagePost } from './render.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
@@ -93,17 +94,6 @@ export function instagramReadiness(db, settings, { origin = tunnelOrigin(), tunn
 // because a second run would start from the same saved progress and could publish a second carousel.
 const inFlight = new Set();
 
-// One Publish press makes one attempt. Rate limits retain progress for his explicit resume;
-// transport uncertainty is never enough evidence to start another external publish by itself.
-function rememberPublishFailure(db, postId, platform, err) {
-  const resume = err.retryable
-    ? err.details?.uncertain || err.details?.alreadyPublished
-      ? ` Automatic retry is off. Check ${platform} before resuming this post.`
-      : ' Automatic retry is off. Wait, then press Publish to resume the saved progress.'
-    : '';
-  db.run('UPDATE image_posts SET last_error = ?, updated_at = ? WHERE id = ?', `${err.message}${resume}`.slice(0, 2000), nowIso(), postId);
-}
-
 /** Publish an approved post to Instagram as a carousel, resuming any earlier attempt. */
 export async function publishImagePostInstagram(args) {
   if (inFlight.has(args.postId)) throw conflict('This post is already being published', 'Wait for it to finish.');
@@ -116,24 +106,29 @@ export async function publishImagePostInstagram(args) {
 }
 
 async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigin(), tunnel = null, log = () => {}, publish = instagramPublishCarousel, getToken = instagramToken, recheck = recheckEvidence, wait = sleep }) {
-  const ops = getOps(db);
-  if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
-  if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
-  const readiness = instagramReadiness(db, settings, { origin, tunnel });
-  if (!readiness.ready) throw new MissingRequirementError(`Instagram publishing is not ready: ${readiness.missing.join('; ')}`, readiness.missing[0]);
-  const before = getImagePost(db, postId);
-  if (before.igPostedAt) return { already: true, url: before.igUrl };      // a second press never posts twice
-  const post = await assertStillApproved(db, postId);
-  if (post.slides.length < 2) throw conflict('An Instagram carousel needs at least 2 slides');
-  // News goes out only while its sources still say what the post says (as for time-sensitive videos).
-  if (post.kind === 'news' && !post.igState?.carouselId) await holdIfSourcesChanged(db, post, 'Instagram', recheck, { wait, log });
-  const token = await getToken({ db, secrets });
-  // An approved post is locked while Instagram takes it (no edit or reject); one already live elsewhere (Facebook, or
-  // marked posted on YouTube) is locked against edits anyway and goes on as it is (as Facebook publishing does).
-  // Pass the hash so beginPublishing stops if the post was re-approved (new hash) between our read and the lock:
-  // we must not publish an older snapshot under a newer caption or with different slides.
-  const locks = post.state !== 'published';
-  if (locks) beginPublishing(db, postId, post.approvedHash);
+  // Everything checked before anything is sent: a refusal here is saved for this platform too (publish-notes.js).
+  const { already, readiness, post, token, locks } = await savingRefusal(db, postId, 'Instagram', async () => {
+    const ops = getOps(db);
+    if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
+    if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
+    const ready = instagramReadiness(db, settings, { origin, tunnel });
+    if (!ready.ready) throw new MissingRequirementError(`Instagram publishing is not ready: ${ready.missing.join('; ')}`, ready.missing[0]);
+    const before = getImagePost(db, postId);
+    if (before.igPostedAt) return { already: { already: true, url: before.igUrl } };   // a second press never posts twice
+    const approved = await assertStillApproved(db, postId);
+    if (approved.slides.length < 2) throw conflict('An Instagram carousel needs at least 2 slides');
+    // News goes out only while its sources still say what the post says (as for time-sensitive videos).
+    if (approved.kind === 'news' && !approved.igState?.carouselId) await holdIfSourcesChanged(db, approved, 'Instagram', recheck, { wait, log });
+    const access = await getToken({ db, secrets });
+    // An approved post is locked while Instagram takes it (no edit or reject); one already live elsewhere (Facebook, or
+    // marked posted on YouTube) is locked against edits anyway and goes on as it is (as Facebook publishing does).
+    // Pass the hash so beginPublishing stops if the post was re-approved (new hash) between our read and the lock:
+    // we must not publish an older snapshot under a newer caption or with different slides.
+    const lock = approved.state !== 'published';
+    if (lock) beginPublishing(db, postId, approved.approvedHash);
+    return { readiness: ready, post: approved, token: access, locks: lock };
+  });
+  if (already) return already;
   const shareKey = `imagepost:${postId}`;
   let posted = false;
   let lease = null;                                         // the temporary link, when no tunnel is named on this PC
@@ -150,11 +145,11 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
     });
     const res = await publish({
       token: token.access_token, userId: token.user_id, version: settings.publishing.instagram.graphVersion, imageUrls, caption: captionWithTags(post.spec),
-      state: post.igState ?? {}, onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
+      state: resumeState(post.igState), onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
       shouldAbort: abortCheck(db),
     });
     markPosted(db, postId, { platform: 'instagram', url: res.permalink ?? null, actor: 'publisher' });
-    clearHeldNote(db, postId);
+    clearResolvedNote(db, postId, 'Instagram');
     posted = true;
     log(`Instagram carousel published: ${res.permalink ?? res.mediaId}`);
     // Live, but Instagram dropped part of it (most often the caption): the post page must say so (it stays published).
@@ -209,11 +204,6 @@ async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log
   throw conflict(`Not sent to ${platformName}: ${what} since it was approved. It is already live elsewhere, so it stays as it is.`, 'Make a new post with the current facts if it still matters.');
 }
 
-/** Once a platform took the post, an earlier "Held: ..." note is out of date; any other note stays. */
-function clearHeldNote(db, postId) {
-  db.run("UPDATE image_posts SET last_error = NULL, updated_at = ? WHERE id = ? AND substr(last_error, 1, 5) = 'Held:'", nowIso(), postId);
-}
-
 /** Everything Facebook publishing needs (no public link: the pictures go up as files). */
 export function facebookReadiness(db, settings) {
   const account = getAccount(db, 'facebook');
@@ -238,31 +228,35 @@ export async function publishImagePostFacebook(args) {
 }
 
 async function publishFacebookOnce({ db, secrets, settings, postId, log = () => {}, publish = facebookPublishPhotos, getToken = facebookToken, recheck = recheckEvidence, wait = sleep }) {
-  const ops = getOps(db);
-  if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
-  if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
-  const readiness = facebookReadiness(db, settings);
-  if (!readiness.ready) throw new MissingRequirementError(`Facebook publishing is not ready: ${readiness.missing.join('; ')}`, readiness.missing[0]);
-  const before = getImagePost(db, postId);
-  if (before.fbPostedAt) return { already: true, url: before.fbUrl };     // a second press never posts twice
-  const post = await assertStillApproved(db, postId, { platform: 'facebook' });
-  if (!post.slides.length) throw conflict('This post has no pictures');
-  if (post.kind === 'news' && !post.fbState?.postSent && !post.fbState?.postId) await holdIfSourcesChanged(db, post, 'Facebook', recheck, { wait, log });
-  const token = await getToken({ db, secrets });
-  // A post already live elsewhere is locked against edits anyway; an approved one is locked while Facebook takes it.
-  // Pass the hash so beginPublishing stops if the post was re-approved between our read and the lock.
-  const locks = post.state !== 'published';
-  if (locks) beginPublishing(db, postId, post.approvedHash);
+  const { already, post, token, locks } = await savingRefusal(db, postId, 'Facebook', async () => {
+    const ops = getOps(db);
+    if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
+    if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
+    const readiness = facebookReadiness(db, settings);
+    if (!readiness.ready) throw new MissingRequirementError(`Facebook publishing is not ready: ${readiness.missing.join('; ')}`, readiness.missing[0]);
+    const before = getImagePost(db, postId);
+    if (before.fbPostedAt) return { already: { already: true, url: before.fbUrl } };   // a second press never posts twice
+    const approved = await assertStillApproved(db, postId, { platform: 'facebook' });
+    if (!approved.slides.length) throw conflict('This post has no pictures');
+    if (approved.kind === 'news' && !approved.fbState?.postSent && !approved.fbState?.postId) await holdIfSourcesChanged(db, approved, 'Facebook', recheck, { wait, log });
+    const access = await getToken({ db, secrets });
+    // A post already live elsewhere is locked against edits anyway; an approved one is locked while Facebook takes it.
+    // Pass the hash so beginPublishing stops if the post was re-approved between our read and the lock.
+    const lock = approved.state !== 'published';
+    if (lock) beginPublishing(db, postId, approved.approvedHash);
+    return { post: approved, token: access, locks: lock };
+  });
+  if (already) return already;
   let posted = false;
   try {
     const res = await publish({
       token: token.page_token, pageId: token.page_id, version: settings.publishing.facebook.graphVersion,
-      files: post.slides.map((s) => absInMedia(s.jpg)), caption: captionWithTags(post.spec), state: post.fbState ?? {},
+      files: post.slides.map((s) => absInMedia(s.jpg)), caption: captionWithTags(post.spec), state: resumeState(post.fbState),
       onState: async (s) => { setFbState(db, postId, s); log(`Facebook: ${s.postId ? 'posted' : s.postSent ? 'post sent' : `${s.photoIds.length}/${post.slides.length} pictures sent`}`); },
       shouldAbort: abortCheck(db),
     });
     markPosted(db, postId, { platform: 'facebook', url: res.permalink ?? null, actor: 'publisher' });
-    clearHeldNote(db, postId);
+    clearResolvedNote(db, postId, 'Facebook');
     posted = true;
     log(`Facebook post published: ${res.permalink ?? res.postId}`);
     return { postId: res.postId, url: res.permalink };

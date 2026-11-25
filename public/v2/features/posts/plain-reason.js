@@ -1,0 +1,31 @@
+// Image posts: a raw error in plain words (used by posts.api.js for AI and app errors; a publish attempt's saved note is
+// shown as it is instead, publish-words.js). Pure: no DOM, no network.
+import { STRINGS } from '../../strings/en.js';
+import { withoutMetaCode } from '../../../js/plain-errors.js';
+
+export const TECHNICAL_MAX = 300; // characters of raw error text kept behind Technical details
+const URL_RE = /https?:\/\/\S+/gi;
+const READABLE = /^.{1,100}$/;
+const TECHNICAL = /HTTP|Error:|[A-Z_]{4,}|\d{3}\b|https?:/;
+
+/**
+ * A raw error (a provider's own words) as { plain, technical }: ONE plain sentence for the known causes (limit or quota, busy, too slow), a short
+ * readable message as it is, a generic sentence otherwise. technical = the raw text with every link taken out, cut at a word (null when the plain
+ * sentence IS the text). A Meta code at the end is left out of the plain words and kept in technical. null for an empty error.
+ */
+export function plainReason(raw) {
+  const full = String(raw ?? '').replace(URL_RE, '[link]').replace(/\s+/g, ' ').trim();
+  const text = withoutMetaCode(full);
+  if (!text) return null;
+  const R = STRINGS.posts.reasons;
+  const known = /\b429\b|quota|rate.?limit|too many requests/i.test(text) ? R.limit
+    : /time[ds]?[ -]?out|ETIMEDOUT|took too long/i.test(text) ? R.slow
+      : /\b5\d\d\b|unavailable|overloaded|high demand|bad gateway/i.test(text) ? R.busy : null;
+  if (!known && READABLE.test(text) && !TECHNICAL.test(text)) return { plain: text, technical: text === full ? null : full };
+  let technical = full;
+  if (full.length > TECHNICAL_MAX) {
+    const cut = full.slice(0, TECHNICAL_MAX);
+    technical = `${cut.slice(0, cut.lastIndexOf(' ')).trimEnd()}…`;
+  }
+  return { plain: known ?? R.other, technical };
+}
