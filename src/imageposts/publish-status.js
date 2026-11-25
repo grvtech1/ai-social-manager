@@ -25,6 +25,24 @@ export const isStarted = (post, platform) => Boolean(platform === 'instagram'
 
 export const asksToCheck = (note) => ASKS_TO_CHECK.test(String(note ?? ''));
 
+// How a refusal's note starts: nothing was sent (publish-notes.js savingRefusal).
+const REFUSAL = /^(?:Held:|Not sent to )/;
+
+/** A fresh approval answers a refusal, unless it asks him to check or its platform may already show the post. */
+const isAnswered = (post, platform, note) => REFUSAL.test(String(note ?? '')) && !asksToCheck(note) && !(platform && isStarted(post, platform));
+
+/**
+ * What a fresh approval makes out of date.
+ * @returns {{ note: boolean, platforms: string[] }} the post's one note, and the platforms whose saved failure it is
+ */
+export function answeredByApproval(post) {
+  const named = TRACKED.find((p) => !isLive(post, p) && STARTS_WITH[p].test(String(post.lastError ?? '')));
+  return {
+    note: isAnswered(post, named, post.lastError),
+    platforms: TRACKED.filter((p) => { const failure = saved(post, p)?.failure; return failure && !failure.check && isAnswered(post, p, failure.note); }),
+  };
+}
+
 /** @returns {{ status: 'live'|'partial'|'none', live: string[], missing: string[] }} */
 export function publishStatus(post) {
   const live = [...TRACKED, 'youtube'].filter((p) => isLive(post, p));
