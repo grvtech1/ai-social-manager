@@ -81,7 +81,7 @@
   </div>
 
   <!-- Exactly two live regions of v2's own: polite and assertive. The assertive one keeps the id alert-region because the v1 helpers write errors there. -->
-  <div id="announce-polite" class="u-sr-only" aria-live="polite" aria-atomic="true"></div>
+  <div id="announce-polite" class="u-sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="alert-region" class="u-sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
   <!-- v1 toast() and modal() draw into these two (class toasts is the v1 hook), so every v1 page works in the shell. -->
   <div id="toasts" class="toasts"></div>

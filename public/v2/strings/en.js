@@ -51,6 +51,7 @@ export const STRINGS = deepFreeze({
     search: 'Search', searchLabel: 'Search or do anything', topSearch: 'Search and actions', newVideo: 'New video',
     keysLabel: 'Keyboard shortcuts', keysHelp: 'Keyboard help', themeLabel: 'Change theme', themeSaid: 'Theme: {name}',
     loadFailed: 'This did not load. Reload the page to try again.',
+    loading: 'Loading…',
   },
   backup: { ok: 'Backup OK at {time}', okNoTime: 'Backup OK', failed: 'Last backup failed', none: 'No backup yet' },
   counts: {
