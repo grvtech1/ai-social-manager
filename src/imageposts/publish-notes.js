@@ -2,7 +2,7 @@
 // keeps its own record, `failure: { note, check }`, beside its saved progress (ig_state_json / fb_state_json), so one
 // platform's failure can never hide the other's. Only that key is added: carouselId, mediaId, postSent and postId, which
 // the edit locks and a resume read, are never touched here. image_posts.last_error holds the one note the post shows.
-import { nowIso } from '../core/util.js';
+import { nowIso, parseJson } from '../core/util.js';
 import { asksToCheck, isStarted } from './publish-status.js';
 import { setFbState, setIgState } from './store.js';
 
@@ -11,7 +11,9 @@ const PLATFORMS = Object.freeze({
   Facebook: { key: 'facebook', other: 'Instagram', state: 'fb_state_json', posted: 'fb_posted_at', save: setFbState },
 });
 
-const parsed = (json) => (json ? JSON.parse(json) : {});
+// A saved column as it is read here: {} when empty, null when it cannot be read. An unreadable one is left exactly as
+// it is (it may hold progress) and counts as an attempt that may have reached the platform.
+const parsed = (json) => (json ? parseJson(json) : {});
 
 /** The saved progress to resume from: everything but the old failure record. */
 export function resumeState(state) {
@@ -26,12 +28,14 @@ function save(db, postId, platform, note, { check = false, beforeSend = false } 
   const post = { igState: parsed(row.ig_state_json), fbState: parsed(row.fb_state_json) };
   const before = parsed(row[of.state]);
   // "Nothing was sent this time" never replaces the record of an attempt that may have reached the platform.
-  const keepOwn = beforeSend && before.failure && (before.failure.check || isStarted(post, of.key));
-  of.save(db, postId, { ...before, failure: keepOwn ? before.failure : { note, check: check || Boolean(before.failure?.check) } });
+  if (before) {
+    const keepOwn = beforeSend && before.failure && (before.failure.check || isStarted(post, of.key));
+    of.save(db, postId, { ...before, failure: keepOwn ? before.failure : { note, check: check || Boolean(before.failure?.check) } });
+  }
   // The one note on the post: a "check your profile" warning stays, and so does a "Held:" note when nothing was sent.
   const current = String(row.last_error ?? '');
   const warns = (name) => !row[PLATFORMS[name].posted] && (current.startsWith(name) || current.startsWith(`Not sent to ${name}`))
-    && (asksToCheck(current) || isStarted(post, PLATFORMS[name].key));
+    && (asksToCheck(current) || !parsed(row[PLATFORMS[name].state]) || isStarted(post, PLATFORMS[name].key));
   if (warns(of.other) || (beforeSend && (current.startsWith('Held:') || warns(platform)))) return;
   db.run('UPDATE image_posts SET last_error = ?, updated_at = ? WHERE id = ?', note, nowIso(), postId);
 }
