@@ -76,14 +76,11 @@ function postedOn(r) {
 }
 
 const NAME = Object.freeze({ instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' });
-const verb = (list) => (list.length > 1 ? 'are' : 'is');
-
 /** 'Partly published: Facebook is live, Instagram is not yet' for a published post the server says is missing a platform; else null. */
 function partialOf(r) {
-  const live = (Array.isArray(r.publishLive) ? r.publishLive : []).filter((k) => NAME[k]);
-  const missing = (Array.isArray(r.publishMissing) ? r.publishMissing : []).filter((k) => NAME[k]);
-  if (r.state !== 'published' || r.publishStatus !== 'partial' || !live.length || !missing.length) return null;
-  return fmt(T.partial, { live: LIST.format(live.map((k) => NAME[k])), liveIs: verb(live), missing: LIST.format(missing.map((k) => NAME[k])), missingIs: verb(missing) });
+  const [live, missing] = [r.publishLive, r.publishMissing].map((list) => (Array.isArray(list) ? list : []).map((k) => NAME[k]).filter(Boolean));
+  const partial = r.state === 'published' && r.publishStatus === 'partial' && live.length && missing.length;
+  return partial ? fmt(T.partial, { live: LIST.format(live), liveIs: live.length > 1 ? 'are' : 'is', missing: LIST.format(missing), missingIs: missing.length > 1 ? 'are' : 'is' }) : null;
 }
 
 function cardOf(r) {
@@ -324,8 +321,7 @@ function statusOf(d, where) {
     }
     case 'publishing': return job ? pick('publishing', { tone: 'app' }) : pick('publishingStopped', { tone: 'fix', primary: { label: T.status.publishingStopped.button, action: 'publish', busy: false }, error });
     case 'published': {
-      const partial = partialOf(d);
-      if (partial) return pick('published', { tag: 'partial', tone: 'done', line: `${partial}.`, error });
+      if (partialOf(d)) return pick('published', { tag: 'partial', tone: 'done', line: `${partialOf(d)}.`, error });
       const names = ['instagram', 'facebook', 'youtube'].filter((k) => where[k].posted).map((k) => NAME[k]);
       return pick('published', { tone: 'done', line: names.length ? fmt(T.status.published.line, { names: LIST.format(names) }) : T.status.publishedNone });
     }
