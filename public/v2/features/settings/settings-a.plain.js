@@ -5,7 +5,7 @@
 // `technical` is the raw text with every link and path replaced ([link], [path]) and cut at a word: it goes behind a closed "Technical details".
 // Pure: no DOM, no network. Same idea as plainReason in features/posts/posts.api.js (P6-B1).
 import { STRINGS } from '../../strings/en.js';
-import { plainError } from '../../../js/plain-errors.js';
+import { plainError, withoutMetaCode } from '../../../js/plain-errors.js';
 
 const P = STRINGS.settingsA.plain;
 const URL_RE = /\b(?:https?|ftp|wss?):\/\/[^\s"'<>)]+/gi;
@@ -50,11 +50,12 @@ export function plainServerText(raw, { max = TECHNICAL_MAX } = {}) {
   const text = scrub(raw);
   if (!text) return null;
   const technical = cutAtWord(text, max);
-  const cause = CAUSES.find(([re]) => re.test(text));
+  const bare = withoutMetaCode(text);
+  const cause = CAUSES.find(([re]) => re.test(bare));
   if (cause) return { plain: P[cause[1]], technical };
   const old = plainError(String(raw)); // the older rules (a post that failed, a full disk) for what is left
   if (old) return { plain: `${old.what} ${old.tryThis}`.trim(), technical };
-  if (text.length <= INFO_SHORT && !TECHNICAL.test(text)) return { plain: text, technical: null };
+  if (bare.length <= INFO_SHORT && !TECHNICAL.test(bare)) return { plain: bare, technical: bare === text ? null : technical };
   return { plain: P.other, technical };
 }
 

@@ -55,3 +55,6 @@ export function plainError(message, { contentId = null } = {}) {
   const rule = text ? RULES.find((r) => r.test.test(text)) : null;
   return rule ? { code: rule.code, what: rule.what, tryThis: rule.tryThis, button: rule.button ? rule.button({ contentId }) : null } : null;
 }
+
+/** The " (Meta code -2/2207003)" an Instagram refusal ends with: kept in the technical details, left out when judging whether the words are readable. */
+export const withoutMetaCode = (text) => String(text ?? '').replace(/ \(Meta code -?\d+(?:\/\d+)?\)/g, '');
