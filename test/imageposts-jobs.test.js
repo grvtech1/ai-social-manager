@@ -374,7 +374,7 @@ test('after a successful publish a stale "Held:" note is cleared; any other note
   assert.equal(getImagePost(db, post.id).lastError, null);
 
   const other = await approvedNewsPost('ip-jobs-other-note', ['ev_1']);
-  const note = 'Instagram asked to wait (rate limit). Automatic retry is off. Wait, then press Publish to resume the saved progress.';
+  const note = 'Render issue: slide 3 text is too long for the cover';   // not a publish failure of Instagram (those are cleared: imageposts-clear-error.test.js)
   other.db.run('UPDATE image_posts SET last_error = ? WHERE id = ?', note, other.post.id);
   await publishImagePostInstagram({ ...other.base, recheck: ok });
   assert.equal(getImagePost(other.db, other.post.id).lastError, note);

@@ -7,6 +7,8 @@ import { freshDb, settingsFor } from './helpers.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../src/imageposts/jobs.js';
 import { approveImagePost, createImagePost, getImagePost } from '../src/imageposts/store.js';
+import { publishStatus } from '../src/imageposts/publish-status.js';
+import { IntegrationError } from '../src/core/errors.js';
 
 const secrets = { has: () => false, get: async () => null };
 const workAi = async () => ({
@@ -80,4 +82,24 @@ test('a failure that is not this platform\'s stays: a render issue, and the othe
   setError(c.db, c.post.id, 'Facebook photo upload failed: nope');
   await publishImagePostInstagram({ db: c.db, secrets, settings: c.settings, postId: c.post.id, origin: ORIGIN, ...igOk });
   assert.match(errorOf(c.db, c.post.id), /^Facebook photo upload failed/);
+});
+
+// A network error or a stop does not name the platform: the saved note must, or the page would read "Posted" with
+// Instagram missing (nothing was sent, so there is no saved progress either) and a later success could not clear it.
+test('a failure whose words do not name the platform is saved with the name: it counts as missing, and success clears it', async () => {
+  for (const [platform, publish, other, ok] of [
+    ['Instagram', publishImagePostInstagram, publishImagePostFacebook, igOk],
+    ['Facebook', publishImagePostFacebook, publishImagePostInstagram, fbOk],
+  ]) {
+    const { db, settings, post } = await approvedPost(`ip-clear-network-${platform}`);
+    const base = { db, secrets, settings, postId: post.id, origin: ORIGIN };
+    const fails = { ...ok, publish: async () => { throw new IntegrationError('Network error calling graph.example: timeout', { retryable: true, details: { uncertain: true } }); } };
+    await other({ ...base, ...(platform === 'Instagram' ? fbOk : igOk) });          // the other platform is already live
+    await assert.rejects(publish({ ...base, ...fails }), /^IntegrationError: Network error/);
+    assert.match(errorOf(db, post.id), new RegExp(`^${platform} publishing failed: Network error calling graph\.example: timeout Automatic retry is off`));
+    assert.deepEqual(publishStatus(getImagePost(db, post.id)).missing, [platform.toLowerCase()]);
+    await publish({ ...base, ...ok });
+    assert.equal(errorOf(db, post.id), null);
+    assert.equal(publishStatus(getImagePost(db, post.id)).status, 'live');
+  }
 });

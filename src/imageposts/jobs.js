@@ -101,7 +101,10 @@ function rememberPublishFailure(db, postId, platform, err) {
       ? ` Automatic retry is off. Check ${platform} before resuming this post.`
       : ' Automatic retry is off. Wait, then press Publish to resume the saved progress.'
     : '';
-  db.run('UPDATE image_posts SET last_error = ?, updated_at = ? WHERE id = ?', `${err.message}${resume}`.slice(0, 2000), nowIso(), postId);
+  // The note starts with the platform's name (a network error or a stop does not say it): the page tells from it which
+  // platform is missing, and a later success on that platform clears it.
+  const what = err.message.startsWith(platform) ? err.message : `${platform} publishing failed: ${err.message}`;
+  db.run('UPDATE image_posts SET last_error = ?, updated_at = ? WHERE id = ?', `${what}${resume}`.slice(0, 2000), nowIso(), postId);
 }
 
 /** Publish an approved post to Instagram as a carousel, resuming any earlier attempt. */
