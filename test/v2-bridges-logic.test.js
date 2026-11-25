@@ -136,16 +136,34 @@ test('mount: a view that returns nothing is fine (v1 views often return undefine
   assert.doesNotThrow(() => h.destroy());
 });
 
-test('mount failure: a plain sentence with the reason, a Try again button, and it is said once, assertively', async () => {
+const PLAIN = 'This part did not load. Check that the app is running, then try again.';
+// The technical detail goes to the console: collected here, so a test run stays quiet and the test can look at it.
+async function withConsole(run) {
+  const seen = console.error;
+  const logged = [];
+  console.error = (...args) => logged.push(args);
+  try { await run(); } finally { console.error = seen; }
+  return logged;
+}
+
+test('mount failure: a plain sentence that says what to do, a Try again button, said once, and the detail only in the console', async () => {
   const r = rig();
-  const h = mountLegacyView(r.host, spec({ load: async () => legacy([], { fail: 'offline' }) }), r.deps);
-  await h.ready;
+  const logged = await withConsole(() => mountLegacyView(r.host, spec({ load: async () => legacy([], { fail: 'Cannot read properties of undefined' }) }), r.deps).ready);
   const state = root(r.host).querySelector('.pp-bridge__state').markup;
-  assert.match(state, /This part did not load: offline/);
+  assert.ok(state.includes(PLAIN), state);
   assert.match(state, /data-action="retry"/);
   assert.match(state, /Try again/);
-  assert.doesNotMatch(state, /at .*\.js|Error:/, 'no stack text on the screen');
-  assert.deepEqual(r.said, [['assertive', 'This part did not load: offline']]);
+  assert.doesNotMatch(state, /Cannot read properties|at .*\.js|Error:/, 'no raw error text on the screen');
+  assert.deepEqual(r.said, [['assertive', PLAIN]]);
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].at(-1).message, 'Cannot read properties of undefined', 'the error itself, with its stack');
+});
+
+test('mount failure: a timeout keeps its own sentence', async () => {
+  const r = rig();
+  const slow = Object.assign(new Error(STRINGS.errors.timeout), { code: 'timeout' });
+  await withConsole(() => mountLegacyView(r.host, spec({ load: async () => { throw slow; } }), r.deps).ready);
+  assert.deepEqual(r.said, [['assertive', STRINGS.errors.timeout]]);
 });
 
 test('mount failure: the import itself failing is the same plain error; Try again loads again and then draws', async () => {
@@ -153,8 +171,8 @@ test('mount failure: the import itself failing is the same plain error; Try agai
   let calls = 0;
   const log = [];
   const h = mountLegacyView(r.host, spec({ load: async () => { calls++; if (calls === 1) throw new Error('file missing'); return legacy(log); } }), r.deps);
-  await h.ready;
-  assert.match(root(r.host).querySelector('.pp-bridge__state').markup, /file missing/);
+  await withConsole(() => h.ready);
+  assert.ok(root(r.host).querySelector('.pp-bridge__state').markup.includes(PLAIN));
   clickRetry(r.host);
   await tick();
   await tick();
@@ -163,14 +181,11 @@ test('mount failure: the import itself failing is the same plain error; Try agai
   assert.equal(root(r.host).querySelector('.pp-bridge__state'), null);
 });
 
-test('mount failure: the reason is cut to a sensible length and is escaped by the painter (text, not markup)', async () => {
+test('mount failure: nothing of a long or markup-carrying error text reaches the page', async () => {
   const r = rig();
   const long = `<img src=x onerror=alert(1)>${'x'.repeat(900)}`;
-  const h = mountLegacyView(r.host, spec({ load: async () => legacy([], { fail: long }) }), r.deps);
-  await h.ready;
-  const state = root(r.host).querySelector('.pp-bridge__state').markup;
-  assert.doesNotMatch(state, /<img/, 'escaped');
-  assert.ok(state.length < 900, `cut (${state.length})`);
+  await withConsole(() => mountLegacyView(r.host, spec({ load: async () => legacy([], { fail: long }) }), r.deps).ready);
+  assert.doesNotMatch(root(r.host).querySelector('.pp-bridge__state').markup, /<img|xxxx/);
 });
 
 test('mount: the after() step runs once the legacy view has drawn; if it fails the plain error shows', async () => {
@@ -181,8 +196,8 @@ test('mount: the after() step runs once the legacy view has drawn; if it fails t
   assert.deepEqual(order, ['render', 'after']);
   const r2 = rig();
   const bad = mountLegacyView(r2.host, spec({ after: async () => { throw new Error('no tab'); } }), r2.deps);
-  await bad.ready;
-  assert.match(root(r2.host).querySelector('.pp-bridge__state').markup, /no tab/);
+  await withConsole(() => bad.ready);
+  assert.ok(root(r2.host).querySelector('.pp-bridge__state').markup.includes(PLAIN));
 });
 
 test('mount: Try again pressed twice quickly does not draw two pages (the older attempt is ignored)', async () => {

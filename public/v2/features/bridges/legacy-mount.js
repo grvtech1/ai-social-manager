@@ -10,12 +10,12 @@
 import { html } from '../../core/dom.js';
 import { announce } from '../../core/a11y.js';
 import { error as errorBox, empty } from '../../ui/state.js';
-import { fmt } from '../../ui/button.js';
 import { STRINGS as S } from '../../strings/en.js';
 import { failText } from '../../core/request.js';
 
 const T = S.bridges;
-const WHY_MAX = 200;
+// The bridges' own refusals are already plain sentences; any other error text is technical and goes to the console only.
+const OWN_SENTENCES = new Set([T.badView, T.badPost, T.badVideo, T.noAssets]);
 const RETRY = '.pp-bridge__state [data-action="retry"]';
 
 const defaultPaint = (el, markup) => { el.innerHTML = String(markup); };
@@ -134,7 +134,8 @@ export function mountLegacyView(hostEl, spec, deps = {}) {
   }
 
   function fail(err) {
-    const what = failText(err, fmt(T.failed, { why: String(err?.message ?? err).slice(0, WHY_MAX) }));
+    console.error('A More tools page did not load', err);
+    const what = failText(err, OWN_SENTENCES.has(err?.message) ? err.message : T.failed);
     state(errorBox({ what, retryAction: 'retry' }));
     say('assertive', what);
   }
