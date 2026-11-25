@@ -22,6 +22,7 @@ import { loadIdeas, startTopic, dropTopic, startOwn, runResearch, loadFactPack, 
 import { pageHtml, writingHtml, reasonHtml, headerHtml, loadFailedHtml, factsHtml } from './ideas.view.js';
 import { applyLater, rememberLater, forgetLater, pruneLater, readLater, writeLater } from './ideas.later.js';
 import { openOwnSheet } from './ideas.own-sheet.js';
+import { failText } from '../../core/request.js';
 
 const T = S.ideas;
 const DIALOG_OPEN = 'dialog[open], [role="dialog"][aria-modal="true"]';
@@ -103,7 +104,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       if (!alive) return;
       q = M.restore(q, p.item, p.index);
       paint(p.item.id);
-      showError(fmt(T.toasts.dropFailed, { why: err.message }));
+      showError(failText(err, fmt(T.toasts.dropFailed, { why: err.message })));
     },
   });
 
@@ -123,7 +124,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       if (!alive) return;
       q = M.restore(q, item, index);
       paint(item.id);
-      showError(fmt(T.toasts.startFailed, { why: err.message }));
+      showError(failText(err, fmt(T.toasts.startFailed, { why: err.message })));
     }
   }
 
@@ -170,7 +171,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     reasonState = { state: 'saved', id, label: T.reason.labels[choice.key] }; // the id stays, so Undo (which clears the box for its own drop) clears this too
     showReason();
     focusRow(q.cur);
-    if (!held) dropTopic(call, id, value).catch((err) => { if (alive) showError(fmt(T.toasts.dropFailed, { why: err.message })); });
+    if (!held) dropTopic(call, id, value).catch((err) => { if (alive) showError(failText(err, fmt(T.toasts.dropFailed, { why: err.message }))); });
   }
   function skipReason() {
     reasonState = null;
@@ -194,7 +195,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       await runResearch(call);
       toast(T.actions.researchQueued);
     } catch (err) {
-      showError(fmt(T.actions.researchFailed, { why: err.message }));
+      showError(failText(err, fmt(T.actions.researchFailed, { why: err.message })));
     }
   }
 
@@ -210,8 +211,9 @@ export async function render(pageEl, rest, params, deps = {}) {
       paint();
     } catch (err) {
       if (!alive || err?.name === 'AbortError') return;
-      pageEl.innerHTML = String(loadFailedHtml(T.loadFailed));
-      say('assertive', T.loadFailed);
+      const what = failText(err, T.loadFailed);
+      pageEl.innerHTML = String(loadFailedHtml(what));
+      say('assertive', what);
     }
   }
 

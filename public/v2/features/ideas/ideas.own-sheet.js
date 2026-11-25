@@ -7,6 +7,7 @@ import { fmt } from '../../ui/button.js';
 import { announce } from '../../core/a11y.js';
 import { STRINGS } from '../../strings/en.js';
 import { titleProblem, TITLE_MAX } from './ideas.model.js';
+import { failText } from '../../core/request.js';
 
 const T = STRINGS.ideas.own;
 const FIELD_ID = 'own-title';
@@ -37,7 +38,7 @@ export function openOwnSheet({ start, say = announce, doc = globalThis.document 
       await start(value.trim());
       handle.close({ ok: true, title: value.trim() });
     } catch (err) {
-      showError(body, value, fmt(T.failed, { why: err.message }));
+      showError(body, value, failText(err, fmt(T.failed, { why: err.message })));
     } finally {
       busy = false;
       submitBtn.removeAttribute('aria-busy');

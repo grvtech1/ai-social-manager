@@ -20,6 +20,7 @@ import { isLaptopHost } from '../../shared/laptop-host.js';
 import { tickKey, screensKey } from './qc-accept.model.js';
 import { manualKey } from './approve.model.js';
 import { publishContext } from './publishing.model.js';
+import { failText } from '../../core/request.js';
 
 const T = STRINGS.videos;
 const SEARCH_MS = 200;
@@ -194,8 +195,8 @@ function createPage(pageEl, addr) {
       if (err?.name === 'AbortError' || !st.alive || st.gen !== gen) return;
       console.error('The video page did not draw', err);
       dropCtl();
-      mount(el, errorBox({ what: T.errors.detail, retryAction: 'retry-load' }));
-      announceError(T.errors.detail);
+      mount(el, errorBox({ what: failText(err, T.errors.detail), retryAction: 'retry-load' }));
+      announceError(failText(err, T.errors.detail));
     }
   }
 
@@ -269,7 +270,7 @@ function createPage(pageEl, addr) {
     try {
       await work();
     } catch (err) {
-      (await import('./detail.view.js')).showActionError($('#vdetail'), fmt(failed, { why: whyOf(err) }));
+      (await import('./detail.view.js')).showActionError($('#vdetail'), failText(err, fmt(failed, { why: whyOf(err) })));
     } finally {
       btn.removeAttribute('aria-busy');
     }

@@ -5,7 +5,7 @@ import { html } from '../../core/dom.js';
 import { pageHeader } from '../../ui/page-header.js';
 import { button, icon, attr } from '../../ui/button.js';
 import { switchControl } from '../../ui/switch.js';
-import { loading, error } from '../../ui/state.js';
+import { loading, error, empty } from '../../ui/state.js';
 import { STRINGS } from '../../strings/en.js';
 import { summaryText, groupText } from './automations.model.js';
 
@@ -91,7 +91,9 @@ function barHtml(model, laptop) {
 /** The whole page. model = buildAutomations(); openGroups = the ids of the folds to open (null: all); laptop false = the phone address (Release, Resume and a paused switch unavailable). */
 export function automationsHtml(model, { jobsFailed = false, openGroups = null, laptop = true } = {}) {
   const byId = new Map(model.routines.map((r) => [r.id, r]));
-  const groups = model.groups.map((g) => groupHtml(g, byId, openGroups === null || openGroups.includes(g.id), laptop));
+  const groups = model.groups.length
+    ? model.groups.map((g) => groupHtml(g, byId, openGroups === null || openGroups.includes(g.id), laptop))
+    : empty({ title: T.empty.title, body: T.empty.body, action: { label: T.empty.action, href: '#/settings' } });
   return html`${headerHtml(model)}${barHtml(model, laptop)}${bannerHtml(model, laptop)}<p class="au-error" id="au-error" hidden></p>${jobsFailed ? html`<p class="au-note">${T.last.unavailable}</p>` : ''}<div id="au-body">${groups}${pausesHtml(model, laptop)}</div><p class="au-foot">${T.foot} <a href="#/settings/system">${T.footLink}</a></p>`;
 }
 

@@ -257,7 +257,8 @@ test('index.html: exactly two live regions of its own, and <main> is not one', (
   assert.match(indexHtml, /id="alert-region"[^>]*role="alert"[^>]*aria-live="assertive"/);
   const main = indexHtml.match(/<main[^>]*>/)[0];
   assert.doesNotMatch(main, /aria-live|role=/);
-  assert.equal([...indexHtml.matchAll(/\brole="(status|alert|log)"/g)].length, 1, 'only the assertive region has a live role; the toast region gets role=status from the router on legacy pages');
+  assert.equal([...indexHtml.matchAll(/\brole="(status|alert|log)"/g)].length, 2, 'the polite region is the role=status and the assertive region the role=alert; the toast region gets role=status from the router on legacy pages');
+  assert.match(indexHtml, /id="announce-polite"[^>]*role="status"/);
 });
 
 test('v2 files: no inline style, script or handler, no colour or px literal, no confirm()', () => {

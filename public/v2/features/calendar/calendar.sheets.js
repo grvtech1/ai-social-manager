@@ -9,6 +9,7 @@ import { attr, icon, fmt } from '../../ui/button.js';
 import { announce } from '../../core/a11y.js';
 import { STRINGS } from '../../strings/en.js';
 import { STATUSES, slotForm, slotProblems, slotPatch, topicOptions } from './calendar.slot.js';
+import { failText } from '../../core/request.js';
 
 const T = STRINGS.calendar.sheets;
 const FAILED_ID = 'slot-failed';
@@ -28,7 +29,7 @@ function submitter({ handle, save, say, button, failed, result }) {
       await save();
       handle.close(result);
     } catch (err) {
-      const text = fmt(failed, { why: err.message });
+      const text = failText(err, fmt(failed, { why: err.message }));
       handle.bodyEl.querySelector(`#${FAILED_ID}`)?.remove();
       handle.bodyEl.insertAdjacentHTML('afterbegin', String(failedLine(text)));
       say('assertive', text);

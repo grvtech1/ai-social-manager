@@ -20,6 +20,7 @@ import { commentsApi, loadInbox, publishInboxCount } from './inbox.api.js';
 import { createInboxActions } from './inbox.actions.js';
 import { hashFor, parseView, planOf } from './inbox.model.js';
 import { errorHtml, inboxHtml } from './inbox.view.js';
+import { failText } from '../../core/request.js';
 
 const T = STRINGS.inbox;
 const LEAVE_MS = 180; // plan 3.4: the card leaves in 180 ms (the next one enters in 200 ms, CSS)
@@ -186,7 +187,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   }
 
   async function lookForNew() {
-    try { await server.fetchNow(); } catch (err) { report('assertive', fmt(T.fetchFailed, { reason: why(err) })); return; }
+    try { await server.fetchNow(); } catch (err) { report('assertive', failText(err, fmt(T.fetchFailed, { reason: why(err) }))); return; }
     report('polite', T.fetching);
     for (const ms of [FETCH_WAIT_MS, FETCH_WAIT_MS * 2]) { // bounded: two looks, then stop
       await wait(ms);
@@ -225,8 +226,9 @@ export async function render(pageEl, rest, params, deps = {}) {
       publishInboxCount(queue.items.length, { appData, win });
     } catch (err) {
       if (err?.name === 'AbortError') return;
-      pageEl.innerHTML = String(errorHtml(T.loadFailed));
-      say('assertive', T.loadFailed);
+      const what = failText(err, T.loadFailed);
+      pageEl.innerHTML = String(errorHtml(what));
+      say('assertive', what);
     }
   }
 

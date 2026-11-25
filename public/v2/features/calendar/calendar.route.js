@@ -19,6 +19,7 @@ import { STRINGS as S } from '../../strings/en.js';
 import * as M from './calendar.model.js';
 import { loadCalendar, readSettings, fillPlan, makeFromSlot, loadPublishData, publishInput, loadTopics, pickTopic as setTopic, saveSlot } from './calendar.api.js';
 import { calendarHtml, loadingHtml, loadFailedHtml } from './calendar.view.js';
+import { failText } from '../../core/request.js';
 
 const T = S.calendar;
 const DIALOG_OPEN = 'dialog[open], [role="dialog"][aria-modal="true"]';
@@ -87,8 +88,9 @@ export async function render(pageEl, rest, params, deps = {}) {
       if (sayWeek) say('polite', fmt(T.announce.week, { range: M.rangeText(weekStart) }));
     } catch (err) {
       if (!alive || err?.name === 'AbortError' || mine !== inflight) return;
-      if (!data) pageEl.innerHTML = String(loadFailedHtml(T.loadFailed, uiState()));
-      say('assertive', T.loadFailed);
+      const what = failText(err, T.loadFailed);
+      if (!data) pageEl.innerHTML = String(loadFailedHtml(what, uiState()));
+      say('assertive', what);
     }
   }
 
@@ -139,7 +141,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       const made = await makeFromSlot(call, slotId);
       toast(T.toasts.made);
       go(`#/videos/${encodeURIComponent(made.item.id)}`);
-    } catch (err) { showError(fmt(T.toasts.makeFailed, { why: err.message })); }
+    } catch (err) { showError(failText(err, fmt(T.toasts.makeFailed, { why: err.message }))); }
   }
 
   async function plan(overwrite) {
@@ -150,7 +152,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       invalidate(['calendar:plan', weekStart]);
       toast(fmt(T.toasts.planned, { n: r.created, start: r.start, end: r.end }));
       await refresh({ focus: false });
-    } catch (err) { showError(fmt(T.toasts.planFailed, { why: err.message })); }
+    } catch (err) { showError(failText(err, fmt(T.toasts.planFailed, { why: err.message }))); }
   }
 
   // ---------- the rest of the week, Pick topic, Edit slot ----------

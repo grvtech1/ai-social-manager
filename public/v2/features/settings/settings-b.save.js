@@ -5,6 +5,7 @@ import { fmt, plural } from '../../ui/button.js';
 import { STRINGS } from '../../strings/en.js';
 import { buildPatch } from './settings-b.logic.js';
 import { setLeaveGuard } from '../../core/leave-guard.js';
+import { failText } from '../../core/request.js';
 
 const B = STRINGS.settingsB.bar;
 const F = STRINGS.settingsB.f;
@@ -60,7 +61,7 @@ export function createSaveController({ store, api, say, paint, onSaved = () => {
     } catch (err) {
       if (savedSettings) store.rebase({ settings: savedSettings, memory: store.memory() }); // what did go through is saved: only the rest is still a change
       const template = step === 'settings' ? B.saveFailed : savedSettings ? B.savedPartly : B.memoryFailed;
-      const text = fmt(template, { why: whyOf(err) }).replace(/\s{2,}/g, ' ');
+      const text = failText(err, fmt(template, { why: whyOf(err) }).replace(/\s{2,}/g, ' '));
       showStatus(text, 'error');
       say('assertive', text);
       if (savedSettings) onSaved(count - store.count()); // the settings did change: the shell must hear it

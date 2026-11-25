@@ -10,6 +10,7 @@ import { secretCheck } from './secrets.model.js';
 import { saveSecret, removeSecret } from './ai.api.js';
 import { dayText } from './accounts.model.js';
 import { card, chip, done, problem, focusAfter, uid } from './settings-a.parts.js';
+import { failText } from '../../core/request.js';
 
 const T = STRINGS.settingsA;
 const S = T.secrets;
@@ -60,7 +61,7 @@ export function secretActions(ctx, deps = {}) {
         if (!yes) { input.value = ''; return; }
       }
       try { await save(name, check.value); } catch (err) {
-        throw Object.assign(new Error(fill(row.getAttribute('data-secret-set') === 'true' ? S.notSaved : S.notSavedNew, { name: label })), { cause: err }); // the server's words may be technical: the row says what happened to the key
+        throw Object.assign(new Error(failText(err, fill(row.getAttribute('data-secret-set') === 'true' ? S.notSaved : S.notSavedNew, { name: label }))), { cause: err }); // the server's words may be technical: the row says what happened to the key
       } finally { input.value = ''; }
       ctx.changed();
       await ctx.redraw();

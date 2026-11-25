@@ -5,6 +5,7 @@
 import { api, state, toast, raw, mount } from './core/dom.js';
 import { createRouter } from './core/router.js';
 import { createToastForwarder } from './core/toast-forward.js';
+import { createLoadingSayer } from './core/loading-say.js';
 import { NAV } from './core/routes.js';
 import { STRINGS as S } from './strings/en.js';
 import { railNav, fill } from './ui/shell/rail.js';
@@ -111,6 +112,8 @@ function setLegacyToasts(on) {
 
 // A v1 view embedded in a v2 page still calls toast(); #toasts is not live there, so its success toasts are said through the polite region (core/toast-forward.js).
 const toastForward = createToastForwarder({ doc: document });
+// A v2 page still loading after a moment says "Loading…" once, through the same polite region (core/loading-say.js).
+const loadingSayer = createLoadingSayer({ doc: document });
 
 function onRoute(r) {
   document.documentElement.dataset.route = r.key; // 'edit' hides the tab bar and the bottom bar (plan 2.2)
@@ -119,7 +122,7 @@ function onRoute(r) {
   currentNav = r.nav;
   markNav(r.nav);
   setLegacyToasts(r.kind === 'legacy');
-  if (r.kind === 'v2') toastForward.start(); else toastForward.stop();
+  if (r.kind === 'v2') { toastForward.start(); loadingSayer.start(); } else { toastForward.stop(); loadingSayer.stop(); }
 }
 
 document.addEventListener('click', (e) => {

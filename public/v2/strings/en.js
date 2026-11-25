@@ -51,6 +51,7 @@ export const STRINGS = deepFreeze({
     search: 'Search', searchLabel: 'Search or do anything', topSearch: 'Search and actions', newVideo: 'New video',
     keysLabel: 'Keyboard shortcuts', keysHelp: 'Keyboard help', themeLabel: 'Change theme', themeSaid: 'Theme: {name}',
     loadFailed: 'This did not load. Reload the page to try again.',
+    loading: 'Loading…',
   },
   backup: { ok: 'Backup OK at {time}', okNoTime: 'Backup OK', failed: 'Last backup failed', none: 'No backup yet' },
   counts: {
@@ -83,6 +84,9 @@ export const STRINGS = deepFreeze({
     pageNext: 'Reload the page to try again. If it keeps happening, open Today.',
     settings: 'Settings did not load. Reload the page to try again.',
     viewName: 'That is not a plain view name',
+    timeout: 'The app did not answer in time. The laptop may be busy, or the connection is slow. Wait a moment, then try again.',
+    offline: 'The app could not reach the laptop. The Wi-Fi or the Tailscale link may be down. Check it, then try again.',
+    offlineWrite: 'The app could not reach the laptop. Your change may not have been saved. Check the connection, reload and look before you try again.',
   },
   // R4-V2 P4-B1: the Today page (public/v2/features/today). {placeholders} are filled in by code; the video title is passed as data, never glued in.
   today: {
@@ -386,7 +390,7 @@ export const STRINGS = deepFreeze({
       reject: 'Reject', rejectTitle: 'Reject this post?', rejectBody: 'It will not be posted. You can make a new one.', rejectReason: 'Why? (optional, helps the next one)', rejected: 'Post rejected.',
       rewrite: 'Ask the app to rewrite', approved: 'Approved. It is locked and ready to publish.', publishStarted: 'Publishing to Instagram. This page refreshes by itself.', facebookStarted: 'Publishing to Facebook. This page refreshes by itself.', publishAllStarted: 'Publishing to Instagram and Facebook. This page refreshes by itself.',
       publishAllConfirmTitle: 'Publish this post?', publishAllConfirmBody: 'The app will post to {names}. YouTube is by hand.', publishAllConfirmLabel: 'Publish now',
-      failed: 'That did not work: {why}', unsaved: 'You have unsaved changes. Save them first with the Save buttons in the forms.', busy: 'Wait for the app to finish this post.', unknown: 'Something went wrong. Try again.',
+      failed: 'That did not work: {why}', unsaved: 'You have unsaved changes. Save them first with the Save buttons in the forms.', busy: 'Wait for the app to finish this post.', unknown: 'This did not work. The reason is not clear. Try again.',
     },
     sources: 'Sources',
   },
@@ -547,6 +551,7 @@ export const STRINGS = deepFreeze({
   bridges: {
     loading: 'Loading…',
     failed: 'This part did not load: {why}',
+    empty: { title: 'Nothing to show here', body: 'This tool opened but drew nothing. Try again, or go back and open it again.', action: 'Try again' },
     badView: 'This tool is not available.',
     badPost: 'This post address is not valid.',
     badVideo: 'This video address is not valid.',
@@ -630,6 +635,7 @@ export const STRINGS = deepFreeze({
   // R4-V2 P6-CAL: the Automations page (public/v2/features/automations).
   automations: {
     title: 'Automations', strip: 'Automations · the routines the app runs for you', loadFailed: 'Automations did not load. Try again.', retry: 'Try again',
+    empty: { title: 'No routines to show', body: 'The list of routines is empty, so nothing is scheduled. Open Settings to check the app, then come back.', action: 'Open Settings' },
     onlyLaptop: 'Only on the laptop', // the reason Release, Resume and a switch that resumes a paused part are unavailable on a phone (a stop and a pause are allowed there)
     summary: {
       counts: '{on} of {total} routines on', failed: '{n} failed on their last run', running: 'background work is running',

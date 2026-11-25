@@ -407,7 +407,7 @@ test('send uses the right verb and path, then drops the kept list; a failure dro
   await assert.rejects(A.send('publish', 'p1', undefined, { api: bad, drop: (k) => dropped.push(k) }), /Approve the post first/);
   assert.equal(dropped.length, 1, 'nothing was dropped after the failure');
   assert.equal(A.whyText(Object.assign(new Error('Approve the post first'), { hint: 'Open the post.' })), 'Approve the post first Open the post.');
-  assert.equal(A.whyText(null), 'Something went wrong. Try again.');
+  assert.equal(A.whyText(null), 'This did not work. The reason is not clear. Try again.');
 });
 
 test('unsaved text of several slides is applied together; the input is not changed', () => {

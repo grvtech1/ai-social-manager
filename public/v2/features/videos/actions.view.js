@@ -11,6 +11,7 @@ import { createDialog, dialogButton } from '../../ui/pp-dialog.js';
 import { confirmDialog } from '../../ui/confirm-dialog.js';
 import { remakeOptions } from './actions.model.js';
 import * as api from './actions.api.js';
+import { failText } from '../../core/request.js';
 
 const A = STRINGS.videos.acts;
 const PLATFORM = STRINGS.videos.platforms;
@@ -70,7 +71,7 @@ function formDialog({ doc, title, body, confirmLabel, keepLabel, danger = false,
       try {
         dialog.close(await onConfirm(content) ?? true);
       } catch (e) {
-        err.textContent = e.field ? e.message : fmt(A.failed, { why: e.message });
+        err.textContent = e.field ? e.message : failText(e, fmt(A.failed, { why: e.message }));
         err.hidden = false;
         const target = (e.field ? content.querySelector(e.field) : null) ?? go;
         describe(target);
@@ -103,7 +104,7 @@ async function regenerate(ctx) {
   });
   if (!result) return;
   const text = R.toast[result.stage];
-  const undo = result.job?.id ? { label: A.undo, onUndo: () => ctx.guard(async () => { try { await api.stopJob(ctx.id, result.job.id); } catch { throw new Error(R.tooLate); } await ctx.toast(R.undone); }) } : null;
+  const undo = result.job?.id ? { label: A.undo, onUndo: () => ctx.guard(async () => { try { await api.stopJob(ctx.id, result.job.id); } catch (e) { throw new Error(failText(e, R.tooLate)); } await ctx.toast(R.undone); }) } : null;
   await ctx.toast(text, undo ? { undo, announce: fmt(A.undoSaid, { text }) } : {});
 }
 

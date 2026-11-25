@@ -15,6 +15,7 @@ import { STRINGS as S } from '../../strings/en.js';
 import { loadDetail } from '../videos/videos.api.js';
 import { linesFrom, start, next, back, isDone, keyAction } from './record.model.js';
 import { recordHtml, loadingHtml, problemHtml } from './record.view.js';
+import { failText } from '../../core/request.js';
 
 const T = S.record;
 const ID = /^[A-Za-z0-9][\w-]{0,79}$/;
@@ -88,10 +89,11 @@ export async function render(pageEl, rest, params, deps = {}) {
       st = start(model.lines.length);
       draw();
       hold();
-    } catch {
+    } catch (err) {
       if (!alive) return;
-      paint(pageEl, problemHtml(T.loadFailed, true));
-      say('assertive', T.loadFailed);
+      const what = failText(err, T.loadFailed);
+      paint(pageEl, problemHtml(what, true));
+      say('assertive', what);
     }
   }
 

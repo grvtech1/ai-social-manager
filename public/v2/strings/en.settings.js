@@ -296,7 +296,7 @@ export const settingsA = {
     memory: 'The PC ran out of memory for this job.',
     permission: 'The app was not allowed to use a file or folder.',
     interrupted: 'The app was closed or restarted while this was running.',
-    other: 'Something went wrong. The details are below.',
+    other: 'The app could not finish this. The reason is not clear. Try again, or read the technical details below.',
   },
   values: {
     needNumber: 'Enter a number.', range: 'Use a number from {min} to {max}.', atLeast: 'Use a number that is {min} or more.', atMost: 'Use a number that is {max} or less.',
@@ -308,7 +308,7 @@ export const settingsA = {
     status: { connected: 'Connected', off: 'Not connected', needs: 'Sign in again' },
     names: { youtube: 'YouTube Shorts', instagram: 'Instagram Reels', facebook: 'Facebook Page' },
     expiry: { ended: 'The sign-in ended on {day}.', soon: 'Signed in until {day}. Reconnect soon.', until: 'Signed in until {day}' },
-    errorGeneric: 'Something went wrong with this account.',
+    errorGeneric: 'The app could not use this account. The reason is not clear. Try again, then sign in again if it keeps failing.',
     technical: 'Technical detail',
     needsTitle: 'What this needs', needsNone: 'Nothing is missing', needsMissing: { one: '{n} thing is missing', other: '{n} things are missing' },
     needs: {

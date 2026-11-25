@@ -18,6 +18,7 @@ import { isLaptopHost } from '../../shared/laptop-host.js';
 import * as M from './automations.model.js';
 import { loadAutomations, forgetAutomations, applyToggle, resume, setStop, runNow } from './automations.api.js';
 import { automationsHtml, loadingHtml, loadFailedHtml } from './automations.view.js';
+import { failText } from '../../core/request.js';
 
 const T = S.automations;
 const DIALOG_OPEN = 'dialog[open], [role="dialog"][aria-modal="true"]';
@@ -81,8 +82,9 @@ export async function render(pageEl, rest, params, deps = {}) {
       paint();
     } catch (err) {
       if (!alive || err?.name === 'AbortError' || mine !== inflight) return;
-      if (!model) pageEl.innerHTML = String(loadFailedHtml(T.loadFailed));
-      say('assertive', T.loadFailed);
+      const what = failText(err, T.loadFailed);
+      if (!model) pageEl.innerHTML = String(loadFailedHtml(what));
+      say('assertive', what);
     }
   }
 
@@ -111,7 +113,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     } catch (err) {
       toggleSwitch(sw);
       sw.removeAttribute('aria-busy');
-      showError(fmt(T.toasts.toggleFailed, { name, why: err.message }));
+      showError(failText(err, fmt(T.toasts.toggleFailed, { name, why: err.message })));
     }
   }
 
@@ -125,18 +127,18 @@ export async function render(pageEl, rest, params, deps = {}) {
       toast(fmt(T.toasts.started, { name: routine.name }));
       forgetAutomations();
       await refresh();
-    } catch (err) { showError(fmt(T.toasts.startFailed, { name: routine.name, why: err.message })); }
+    } catch (err) { showError(failText(err, fmt(T.toasts.startFailed, { name: routine.name, why: err.message }))); }
   }
 
   async function doResume(component) {
     clearError();
-    try { await resume(call, component); say('polite', T.toasts.resumed); await changed(); } catch (err) { showError(fmt(T.toasts.resumeFailed, { why: err.message })); }
+    try { await resume(call, component); say('polite', T.toasts.resumed); await changed(); } catch (err) { showError(failText(err, fmt(T.toasts.resumeFailed, { why: err.message }))); }
   }
 
   async function stop(on) {
     clearError();
     if (on && !(await confirmDialog({ title: T.stop.confirmTitle, body: T.stop.confirmBody, confirmLabel: T.stop.confirm, cancelLabel: T.stop.cancel, danger: true }))) return;
-    try { await setStop(call, on); say('polite', on ? T.toasts.stopped : T.toasts.released); await changed(); } catch (err) { showError(fmt(T.toasts.stopFailed, { why: err.message })); }
+    try { await setStop(call, on); say('polite', on ? T.toasts.stopped : T.toasts.released); await changed(); } catch (err) { showError(failText(err, fmt(T.toasts.stopFailed, { why: err.message }))); }
   }
 
   const actions = { run, 'resume-worker': () => doResume('worker'), 'resume-scheduler': () => doResume('scheduler'), stop: () => stop(true), release: () => stop(false), retry: () => refresh() };
