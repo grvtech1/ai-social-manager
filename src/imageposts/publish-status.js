@@ -51,6 +51,23 @@ export function publishStatus(post) {
   return { status, live, missing };
 }
 
+// A note written after Instagram took the post, about how it took it (publishing/instagram.js configIssueNote).
+const ABOUT_THE_LIVE_POST = /^Instagram published this\b/;
+
+/**
+ * The post's note as the pages show it: null once a finished publish made it out of date. A platform's own note is old
+ * once that platform has the post; a "Held:" note once Instagram or Facebook has it and nothing is missing. Every other
+ * note stays. Nothing stored changes.
+ */
+export function currentNote(post) {
+  const note = post.lastError ?? null;
+  if (!note || ABOUT_THE_LIVE_POST.test(note)) return note;
+  const posted = TRACKED.filter((p) => isLive(post, p));
+  const answered = posted.some((p) => STARTS_WITH[p].test(note))
+    || (note.startsWith('Held:') && posted.length > 0 && publishStatus(post).missing.length === 0);
+  return answered ? null : note;
+}
+
 /**
  * What to tell him about the missing platforms: `unconfirmed` ones may already show the post (he looks at the profile
  * before publishing again); `notes` is each one's latest saved words. `running`: platforms a publish job is on now.
