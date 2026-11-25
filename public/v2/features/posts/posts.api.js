@@ -75,10 +75,22 @@ function postedOn(r) {
   return [r.igPostedAt && 'instagram', r.fbPostedAt && 'facebook', r.ytPostedAt && 'youtube'].filter(Boolean);
 }
 
+const NAME = Object.freeze({ instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' });
+const verb = (list) => (list.length > 1 ? 'are' : 'is');
+
+/** 'Partly published: Facebook is live, Instagram is not yet' for a published post the server says is missing a platform; else null. */
+function partialOf(r) {
+  const live = (Array.isArray(r.publishLive) ? r.publishLive : []).filter((k) => NAME[k]);
+  const missing = (Array.isArray(r.publishMissing) ? r.publishMissing : []).filter((k) => NAME[k]);
+  if (r.state !== 'published' || r.publishStatus !== 'partial' || !live.length || !missing.length) return null;
+  return fmt(T.partial, { live: LIST.format(live.map((k) => NAME[k])), liveIs: verb(live), missing: LIST.format(missing.map((k) => NAME[k])), missingIs: verb(missing) });
+}
+
 function cardOf(r) {
+  const partial = partialOf(r);
   return Object.freeze({
     id: String(r.id), href: `#/posts/${encodeURIComponent(r.id)}`, title: String(r.title ?? ''), lang: langOf(r.title), kind: r.kind, template: r.template ?? 'classic',
-    state: r.state, key: stateKey(r.state), slideCount: Number(r.slides) || 0, images: (Array.isArray(r.slideImages) ? r.slideImages : []).filter(ownFile).slice(0, 2),
+    state: r.state, key: stateKey(r.state), tag: partial ? 'partial' : stateKey(r.state), partial, slideCount: Number(r.slides) || 0, images: (Array.isArray(r.slideImages) ? r.slideImages : []).filter(ownFile).slice(0, 2),
     postedOn: postedOn(r), reason: r.state === 'failed' ? plainReason(r.lastError) : null,
   });
 }
@@ -292,8 +304,6 @@ function whereOf(d) {
   });
 }
 
-const NAME = Object.freeze({ instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' });
-
 /** What the status box says and which ONE button it has. key picks the words in strings.posts.status. */
 function statusOf(d, where) {
   const job = d.job ?? null;
@@ -314,6 +324,8 @@ function statusOf(d, where) {
     }
     case 'publishing': return job ? pick('publishing', { tone: 'app' }) : pick('publishingStopped', { tone: 'fix', primary: { label: T.status.publishingStopped.button, action: 'publish', busy: false }, error });
     case 'published': {
+      const partial = partialOf(d);
+      if (partial) return pick('published', { tag: 'partial', tone: 'done', line: `${partial}.`, error });
       const names = ['instagram', 'facebook', 'youtube'].filter((k) => where[k].posted).map((k) => NAME[k]);
       return pick('published', { tone: 'done', line: names.length ? fmt(T.status.published.line, { names: LIST.format(names) }) : T.status.publishedNone });
     }

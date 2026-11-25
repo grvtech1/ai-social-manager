@@ -16,7 +16,18 @@ const STATE = Object.freeze({
 });
 // Only plain https links become clickable (a stored javascript: link would run on click).
 const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : null);
-const stateBadge = (s) => html`<span class="badge ${STATE[s]?.[1] ?? ''}">${STATE[s]?.[0] ?? s}</span>`;
+// A post that reads Posted but is missing a platform it was tried on (api: publishStatus 'partial') says which one is not live.
+const PLATFORM_NAMES = Object.freeze({ instagram: 'Instagram', facebook: 'Facebook', youtube: 'YouTube' });
+const listNames = (keys) => new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(keys.map((k) => PLATFORM_NAMES[k]));
+export function stateLabel(p) {
+  const live = (p.publishLive ?? []).filter((k) => PLATFORM_NAMES[k]);
+  const missing = (p.publishMissing ?? []).filter((k) => PLATFORM_NAMES[k]);
+  if (p.state === 'published' && p.publishStatus === 'partial' && live.length && missing.length) {
+    return [`Partly published: ${listNames(live)} ${live.length > 1 ? 'are' : 'is'} live, ${listNames(missing)} ${missing.length > 1 ? 'are' : 'is'} not yet`, 'warn'];
+  }
+  return STATE[p.state] ?? [p.state, ''];
+}
+const stateBadge = (p) => { const [text, tone] = stateLabel(p); return html`<span class="badge ${tone}">${text}</span>`; };
 const kindBadge = (k) => html`<span class="badge">${KINDS[k]?.label ?? k}</span>`;
 // The look a post is made in (src/imageposts/templates); classic posts carry no badge.
 const TEMPLATE_NAMES = Object.freeze({ newsroom: 'Newsroom', breaking: 'Breaking News', chat: 'Chat Screenshot', quiz: 'Quiz', mistake: 'Mistake vs right', top3: 'Top 3 Countdown', classic: 'Classic' });
@@ -165,7 +176,7 @@ function listView(posts) {
     <div class="post-card">
       ${p.slideImages?.length ? carousel(p.slideImages, { title: p.title, count: !templated(p) }) : html`<a href="#/posts/${p.id}"><div class="post-thumb-empty">${p.state === 'generating' ? 'Making…' : 'No slides'}</div></a>`}
       <a class="post-card-link small" href="#/posts/${p.id}"><strong>${p.title}</strong></a>
-      <div class="row small">${kindBadge(p.kind)} ${templateBadge(p.template)} ${stateBadge(p.state)}${p.origin === 'auto' ? html` <span class="muted">daily draft</span>` : ''}${p.slides ? html` <span class="muted">${p.slides} slides</span>` : ''}</div>
+      <div class="row small">${kindBadge(p.kind)} ${templateBadge(p.template)} ${stateBadge(p)}${p.origin === 'auto' ? html` <span class="muted">daily draft</span>` : ''}${p.slides ? html` <span class="muted">${p.slides} slides</span>` : ''}</div>
       <div class="help">${ago(p.createdAt)} · <a href="#/posts/${p.id}">Open</a></div>
     </div>`)}</div>`;
 }
@@ -345,7 +356,7 @@ function detailView(d) {
   return html`
     <div class="card">
       <div class="spread"><h2>${d.title}</h2><a class="btn ghost sm" href="#/posts">All posts</a></div>
-      <div class="row small">${kindBadge(d.kind)} ${templateBadge(d.template)} ${stateBadge(d.state)} <span class="muted">${fmtDate(d.createdAt)}${d.origin === 'auto' ? ' · daily draft' : ''}${d.generation?.model ? ` · written by ${d.generation.model}` : d.generation?.method === 'template' ? ' · from the news template (no AI)' : ''}</span></div>
+      <div class="row small">${kindBadge(d.kind)} ${templateBadge(d.template)} ${stateBadge(d)} <span class="muted">${fmtDate(d.createdAt)}${d.origin === 'auto' ? ' · daily draft' : ''}${d.generation?.model ? ` · written by ${d.generation.model}` : d.generation?.method === 'template' ? ' · from the news template (no AI)' : ''}</span></div>
       ${d.state === 'generating' && d.job ? html`<div class="alert info"><span>Writing and drawing the slides… this page refreshes by itself (about a minute).</span></div>` : ''}
       ${d.state === 'generating' && !d.job ? html`<div class="alert warn"><span>This post was interrupted before it finished.</span><button class="btn sm" type="button" data-rewrite>Try again</button></div>` : ''}
       ${d.state === 'failed' ? html`<div class="alert danger"><span>${d.lastError ?? 'Failed'}</span><button class="btn sm" type="button" data-rewrite>Try again</button></div>` : ''}
