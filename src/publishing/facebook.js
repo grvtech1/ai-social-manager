@@ -294,13 +294,46 @@ export async function facebookFindRecentReel({ token, version, pageId, descripti
 }
 
 /**
+ * Whether an answer to the post request proves Facebook made no post: an HTTP 4xx (never 408) with a Graph error that
+ * is not transient and not one of the "unknown" codes 1 and 2. Any other answer may follow a post that was made.
+ */
+function surelyRefused({ status, json }) {
+  const e = json?.error;
+  return status >= 400 && status < 500 && status !== 408 && Number.isInteger(e?.code) && e.code !== 1 && e.code !== 2 && !e.is_transient;
+}
+
+/**
+ * The one request that makes the post. The send is saved first; only a certain "no" (the request never left, or it was
+ * refused) puts the record back as it was before the error goes on. Every other end keeps it.
+ */
+async function sendFeedPost({ token, version, page, caption, state, onState }) {
+  const sent = { ...state, postSent: true, sentAt: new Date().toISOString() };
+  await onState(sent);
+  const media = Object.fromEntries(state.photoIds.map((id, i) => [`attached_media[${i}]`, JSON.stringify({ media_fbid: id })]));
+  let r;
+  try {
+    r = await request(`${GRAPH}/${version}/${page}/feed`, { method: 'POST', body: form({ message: caption, ...media, access_token: token }) });
+  } catch (err) {
+    if (err.details?.notSent) await onState(state);
+    throw err;
+  }
+  if (!r.ok || !r.json?.id) {
+    if (surelyRefused(r)) await onState(state);
+    throw graphError(r, 'post');
+  }
+  pathId(r.json.id, POST_ID, 'post');
+  const made = { ...sent, postId: String(r.json.id) };
+  await onState(made);
+  return made;
+}
+
+/**
  * Publish pictures as one Page post: each picture uploaded unpublished from the file itself, then the post with all
  * of them. `state` ({ photoIds, postSent, postId }) is saved after each step; a post sent just before a crash is found
  * by its text instead of being made twice.
  */
 export async function facebookPublishPhotos({ token, pageId, version, files, caption, state = {}, onState, shouldAbort }) {
   if (!Array.isArray(files) || files.length < 1 || files.length > 10) throw new AppError('invalid', 'A Facebook post takes 1 to 10 pictures');
-  const qs = (p) => form({ ...p, access_token: token });
   const page = pathId(pageId, NUMERIC_ID, 'Page');
   let s = { photoIds: [], ...state };
   if (!s.postId) {
@@ -326,14 +359,7 @@ export async function facebookPublishPhotos({ token, pageId, version, files, cap
     }
     if (!s.postId) {
       if (shouldAbort?.()) throw stopped('just before the post was made');
-      s = { ...s, postSent: true, sentAt: new Date().toISOString() };
-      await onState(s);
-      const media = Object.fromEntries(s.photoIds.map((id, i) => [`attached_media[${i}]`, JSON.stringify({ media_fbid: id })]));
-      const r = await request(`${GRAPH}/${version}/${page}/feed`, { method: 'POST', body: qs({ message: caption, ...media }) });
-      if (!r.ok || !r.json?.id) throw graphError(r, 'post');
-      pathId(r.json.id, POST_ID, 'post');
-      s = { ...s, postId: String(r.json.id) };
-      await onState(s);
+      s = await sendFeedPost({ token, version, page, caption, state: s, onState });
     }
   }
   const p = await request(`${GRAPH}/${version}/${pathId(s.postId, POST_ID, 'post')}?fields=permalink_url&access_token=${encodeURIComponent(token)}`);
