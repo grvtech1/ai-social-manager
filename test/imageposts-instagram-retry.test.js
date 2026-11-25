@@ -134,6 +134,50 @@ test('shouldAbort stops the retrying: no wait is spent and no further request is
   }
 });
 
+test('a stop pressed during the wait: no second item request is sent', async () => {
+  const { server, calls, base } = await mockGraph({ fail: { [`${urls[0]}:1`]: TIMEOUT_ERR } });
+  try {
+    const { instagramPublishCarousel } = await load(base);
+    let stop = false;
+    const waits = [];
+    await assert.rejects(run(instagramPublishCarousel, { wait: async (ms) => { waits.push(ms); stop = true; }, shouldAbort: () => stop }), /stopped/);
+    assert.deepEqual(waits, [15_000]);
+    assert.equal(count(calls, '/17840000/media'), 1);
+    assert.equal(count(calls, '/media_publish'), 0);
+  } finally {
+    server.close();
+  }
+});
+
+test('a refusal names the Meta code and subcode at the end, inside the 400 characters; a wait message is unchanged', async () => {
+  for (const [err, tail] of [
+    [{ message: 'The media could not be fetched from this uri', code: 9004, error_subcode: 2207052 }, ' (Meta code 9004/2207052)'],
+    [{ message: 'Invalid parameter', code: 100 }, ' (Meta code 100)'],
+    [{ message: 'x'.repeat(900), code: -2, error_subcode: 2207001 }, ' (Meta code -2/2207001)'],
+    [{ message: 'no code at all' }, 'no code at all'],
+  ]) {
+    const { server, base } = await mockGraph({ fail: { [`${urls[0]}:1`]: err } });
+    try {
+      const { instagramPublishCarousel } = await load(base);
+      await assert.rejects(run(instagramPublishCarousel), (e) => {
+        assert.ok(e.message.endsWith(tail), e.message);
+        assert.ok(e.message.length <= 400);
+        assert.match(e.message, /^Instagram carousel picture 1 failed: /);
+        return true;
+      });
+    } finally {
+      server.close();
+    }
+  }
+  const { server, base } = await mockGraph({ fail: { [`${urls[0]}:1`]: { message: 'slow down', code: 4 } } });
+  try {
+    const { instagramPublishCarousel } = await load(base);
+    await assert.rejects(run(instagramPublishCarousel), (e) => !e.message.includes('Meta code'));
+  } finally {
+    server.close();
+  }
+});
+
 test('a timeout while making the carousel or at media_publish is never tried again', async () => {
   for (const [what, fail, publishes] of [['carousel', { carousel: TIMEOUT_ERR, 'carousel:1': TIMEOUT_ERR }, 0], ['publish', { publish: TIMEOUT_ERR }, 1]]) {
     const { server, calls, base } = await mockGraph({ fail });

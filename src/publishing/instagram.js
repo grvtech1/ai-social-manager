@@ -53,8 +53,10 @@ function graphError(r, what) {
   const hint = captionTooLong ? 'The caption is too long for Instagram: shorten it in the script editor.'
     : tooManyHashtags ? 'Too many hashtags in the caption: use fewer hashtags.'
     : null;
+  // Meta's code and subcode end the message (inside the 400 characters), so the next failure says which one it was.
+  const meta = code === undefined ? '' : ` (Meta code ${code}${e.error_subcode ? `/${e.error_subcode}` : ''})`;
   // Include the raw Graph API error code in details so callers can detect permission errors (10, 200).
-  return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } });
+  return new IntegrationError(`${`Instagram ${what} failed: ${message}`.slice(0, 400 - meta.length)}${meta}`, { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } });
 }
 
 /**
@@ -320,11 +322,15 @@ const isMediaTimeout = (r) => !r.ok && r.json?.error?.code === MEDIA_TIMEOUT.cod
  * Any other failure, and the carousel and media_publish steps, are never repeated here.
  */
 async function createCarouselItem({ url, body, n, shouldAbort, wait }) {
+  const stopIfAsked = () => {
+    if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before every picture was sent; it can resume later');
+  };
   let r = await request(url, { method: 'POST', body });
   for (const ms of ITEM_RETRY_WAITS_MS) {
     if (!isMediaTimeout(r)) return r;
-    if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before every picture was sent; it can resume later');
+    stopIfAsked();
     await wait(ms);
+    stopIfAsked();                                          // a stop pressed during the wait sends nothing more
     r = await request(url, { method: 'POST', body });
   }
   if (isMediaTimeout(r)) {
