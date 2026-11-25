@@ -3,6 +3,7 @@
 // right, Back/Next below. Steps reuse the video page's own panels (editor-workspace-step.js); the non-editing tabs
 // (Checks, Script, Sources, Platforms, History, DM setup) stay on the video page. Only Apply queues a render.
 import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView, scrollBehavior, state } from '../lib.js';
+import { videoHref, videosListHref } from '../app-links.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
 import { mountSuggest } from './editor-suggest.js';
 import { mountChanges } from './editor-changes.js';
@@ -101,7 +102,7 @@ const endpoint = (id, action = '') => `/api/content/${encodeURIComponent(id)}/ed
 
 export async function render(el, [id], params = {}) {
   if (!id) {
-    mount(el, html`<div class="empty">Choose a video first: <a href="#/studio">Videos</a></div>`);
+    mount(el, html`<div class="empty">Choose a video first: <a href="${videosListHref()}">Videos</a></div>`);
     return null;
   }
   // #/editor/<id>?step=captions opens that step (the video page's step chips link here)
@@ -140,19 +141,19 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     if (!urls?.video) {
       mount(el, html`<div class="ew ew-no-render">
         <header class="ew-top">
-          <a class="ew-back" href="#/studio/${item.id}" aria-label="Back to the video page">← Video</a>
+          <a class="ew-back" href="${videoHref(item.id)}" aria-label="Back to the video page">← Video</a>
           <div class="ew-title"><strong>${item.title}</strong></div>
         </header>
         <div class="ew-no-render-block">
           <p>Make the full video first.</p>
-          <a class="btn primary" href="#/studio/${item.id}">Go to video page</a>
+          <a class="btn primary" href="${videoHref(item.id)}">Go to video page</a>
         </div>
       </div>`);
       return false;   // no-render block; callers must skip preview/chrome/showStep
     }
     mount(el, html`<div class="ew" data-ew-step="${step()}">
       <header class="ew-top">
-        <a class="ew-back" href="#/studio/${item.id}" aria-label="Back to the video page">← Video</a>
+        <a class="ew-back" href="${videoHref(item.id)}" aria-label="Back to the video page">← Video</a>
         <div class="ew-title"><strong>${item.title}</strong><span class="row small">${badge(item.state)}${version ? html`<span class="muted">v${version.version_no}</span>` : ''}</span></div>
         <span class="ew-count" aria-live="polite"></span>
         <span class="ew-draft small" aria-live="polite"></span>
@@ -176,7 +177,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
         </div>
         <aside class="ew-preview" aria-label="Video preview"></aside>
       </div>
-      <footer class="ew-foot"><button class="btn" type="button" data-ew-prev></button><button class="btn primary" type="button" data-ew-next></button></footer>
+      <footer class="ew-foot"><button class="btn" type="button" data-ew-prev></button><span class="ew-keys small muted" aria-hidden="true">Space play/pause · [ / ] seek · Ctrl+S apply</span><button class="btn primary" type="button" data-ew-next></button></footer>
     </div>`);
     const tabs = el.querySelector('.ew-steps');
     tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) go(b.dataset.step); });
@@ -434,12 +435,51 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     await showStep();
   }
 
-  if (!shell()) return { destroy() {} };   // no-render guard; nothing to clean up
+  const onKey = (e) => {
+    if (e.defaultPrevented || e.isComposing || e.altKey || disposed) return;
+    const t = e.target;
+    if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable || t.closest?.('[contenteditable=""], [contenteditable="true"]'))) return;
+    if (el.ownerDocument.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const lower = String(e.key).toLowerCase();
+    if (mod && lower === 's') {
+      e.preventDefault();
+      const btn = el.querySelector('[data-ew-apply]');
+      if (btn && !btn.disabled) btn.click();
+      return;
+    }
+    if (mod && !e.shiftKey && lower === 'z') {
+      const undo = el.querySelector('[data-undo]');
+      if (undo && !undo.disabled) { e.preventDefault(); undo.click(); }
+      return;
+    }
+    if (mod && ((e.shiftKey && lower === 'z') || (!e.shiftKey && lower === 'y'))) {
+      const redo = el.querySelector('[data-redo]');
+      if (redo && !redo.disabled) { e.preventDefault(); redo.click(); }
+      return;
+    }
+    if (mod) return;
+    const vid = el.querySelector('.ew-preview video') ?? el.querySelector('.ew-panel video');
+    if (!vid || !el.isConnected) return;
+    if (e.key === ' ') {
+      if (t?.closest?.('button, a[href], summary, [role="tab"], [role="button"]')) return;
+      e.preventDefault();
+      if (vid.paused) vid.play?.().catch(() => {}); else vid.pause?.();
+    } else if ((e.key === '[' || e.key === ']') && Number.isFinite(vid.duration)) {
+      e.preventDefault();
+      const delta = (e.shiftKey ? 1 : 0.25) * (e.key === '[' ? -1 : 1);
+      vid.pause?.();
+      vid.currentTime = Math.min(vid.duration, Math.max(0, vid.currentTime + delta));
+    }
+  };
+  el.ownerDocument.addEventListener('keydown', onKey);
+
+  if (!shell()) { el.ownerDocument.removeEventListener('keydown', onKey); return { destroy() {} }; }   // no-render guard; nothing to clean up
   keepSuggest();
   keepChanges();
   preview();
   chrome();
   await showStep();
   if (focus) focusSection(focus);
-  return { destroy() { disposed = true; epoch++; suggest?.destroy(); changes?.destroy(); cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
+  return { destroy() { disposed = true; epoch++; el.ownerDocument.removeEventListener('keydown', onKey); suggest?.destroy(); changes?.destroy(); cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
 }

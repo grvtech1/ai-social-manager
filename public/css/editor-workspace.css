@@ -135,10 +135,12 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
 .ew-preview video { width: 100%; border-radius: var(--radius); background: #000; }
 .ew-preview .help { margin: 0; text-align: center; }
 
-.ew-foot { display: flex; justify-content: space-between; gap: 12px; position: sticky; bottom: 0; z-index: 10; padding: 12px 0;
+.ew-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; position: sticky; bottom: 0; z-index: 10; padding: 12px 0;
   background: var(--bg); border-top: 1px solid var(--border); }
 .ew-foot [hidden] { display: none; }
 .ew-foot [data-ew-next] { margin-left: auto; }
+.ew-keys { margin-inline: auto; white-space: nowrap; }
+@media (max-width: 760px) { .ew-keys { display: none; } }
 
 @media (max-width: 1100px) {
   .ew-body { grid-template-columns: 200px minmax(0, 1fr); }

@@ -16,22 +16,33 @@ const BRIDGES = Object.freeze({
 });
 const VIEW = Object.freeze({ inbox: 'community', ideas: 'research' });
 
-/** What the page shows for `area` and the address parts before "tools": { view, params, back, backLabel, intro }. */
-function describe(area, rest) {
-  if (area === 'videos') return { view: 'detail', params: { id: rest[0] }, back: `#/videos/${encodeURIComponent(rest[0])}`, backLabel: T.back.video, intro: T.intro.video };
-  if (area !== 'posts') return { view: VIEW[area], params: {}, back: `#/${area}`, backLabel: T.back[area], intro: T.intro[area] };
+/** What the page shows for `area` and the address parts before "tools": { view, params, back, backLabel, intro, quick }. */
+function describe(area, rest, params = {}) {
+  if (area === 'videos') {
+    const id = rest[0];
+    const enc = encodeURIComponent(id);
+    const out = { id };
+    if (params?.tab) out.tab = String(params.tab);
+    const quick = [
+      { label: T.videoQuick.fullai, href: `#/videos/${enc}/tools?tab=fullai`, key: 'fullai' },
+      { label: T.videoQuick.shots, href: `#/videos/${enc}/tools?tab=shots`, key: 'shots' },
+      { label: T.videoQuick.qc, href: `#/videos/${enc}/tools?tab=qc`, key: 'qc' },
+    ];
+    return { view: 'detail', params: out, back: `#/videos/${enc}`, backLabel: T.back.video, intro: T.intro.video, quick };
+  }
+  if (area !== 'posts') return { view: VIEW[area], params: {}, back: `#/${area}`, backLabel: T.back[area], intro: T.intro[area], quick: [] };
   const id = rest.length === 2 ? rest[0] : null;
-  if (id === null) return { view: 'list', params: {}, back: '#/posts', backLabel: T.back.posts, intro: T.intro.posts };
-  return { view: 'detail', params: { id }, back: `#/posts/${encodeURIComponent(id)}`, backLabel: T.back.post, intro: T.intro.post };
+  if (id === null) return { view: 'list', params: {}, back: '#/posts', backLabel: T.back.posts, intro: T.intro.posts, quick: [] };
+  return { view: 'detail', params: { id }, back: `#/posts/${encodeURIComponent(id)}`, backLabel: T.back.post, intro: T.intro.post, quick: [] };
 }
 
 async function renderTools(area, pageEl, rest, params, deps = {}) {
   const paint = deps.paint ?? defaultPaint;
-  const info = describe(area, rest);
+  const info = describe(area, rest, params);
   const doc = pageEl.ownerDocument;
   const top = doc.createElement('div');
   top.className = 'pp-bridge-top';
-  paint(top, html`${pageHeader({ strip: T.strip, title: T.titles[area], summaryHtml: info.intro })}<p class="pp-bridge-back">${button({ variant: 'quiet', size: 'sm', label: info.backLabel, href: info.back })}</p>`);
+  paint(top, html`${pageHeader({ strip: T.strip, title: T.titles[area], summaryHtml: info.intro })}<p class="pp-bridge-back">${button({ variant: 'quiet', size: 'sm', label: info.backLabel, href: info.back })}${info.quick.map((q) => button({ variant: params?.tab === q.key ? 'secondary' : 'quiet', size: 'sm', label: q.label, href: q.href }))}</p>`);
   const host = doc.createElement('div');
   host.className = 'pp-bridge-host';
   pageEl.replaceChildren(top, host);

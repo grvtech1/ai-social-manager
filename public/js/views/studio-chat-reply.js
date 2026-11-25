@@ -3,10 +3,11 @@
 // one line this tab has always shown (it is moved here word for word, so the switch off looks exactly as before).
 // All text from the job is shown as text: the html helper escapes it.
 import { html } from '../lib.js';
+import { editorHref } from '../app-links.js';
 import { EDITOR_CHAT as T } from '../strings.js';
 import { chatReplyModel } from '../editor-chat-reply-model.js';
 
-const editorLink = (id, section) => `#/editor/${encodeURIComponent(id)}?${section}=1`;
+const editorLink = (id, section) => editorHref(id, `${section}=1`);
 
 function cardHtml(chat, card, id) {
   return html`<section class="chat-card" aria-label="${T.cardLabel}">

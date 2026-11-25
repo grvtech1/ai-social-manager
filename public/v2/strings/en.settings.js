@@ -459,6 +459,16 @@ export const settingsA = {
     spend: { title: 'Spending limits', sub: 'Paid calls above these limits are refused.' },
     advanced: { title: 'Advanced', sub: 'Most people never change these.' },
     tools: { title: 'Free tools on this PC', unavailable: 'The check could not run.', ready: 'Ready', setup: 'Setup needed', localAi: 'AI on this PC', speech: 'Speech timing', ffmpeg: 'Video tools (FFmpeg)', notes: { localAi: { ready: 'The AI on this PC is running.', setup: 'Start Ollama on this PC and install a small model. Nothing is sent to the cloud.' }, speech: { ready: 'Speech timing works on this PC.', setup: 'Offline speech timing is not set up yet. It needs a one-time setup on this PC.' }, ffmpeg: { ready: 'The video tools work on this PC.', setup: 'The video tools are not available on this PC.' } }, note: 'This only checks. It does not install, download or send anything.' },
+    suggest: {
+      title: 'Suggest edits in the editor',
+      sub: 'Draft suggestions and direct chat edits saved only until you apply them.',
+      label: 'Suggest edits (beta)',
+      help: 'Lets AI Edit suggest changes you tick and apply, and puts simple chat requests straight into your draft (you can undo them). Nothing renders or publishes until you apply.',
+      needsFree: 'Requires AI Edit set to Free or Local (turn it off here at any time).',
+      savedOn: 'Suggest edits is on.',
+      savedOff: 'Suggest edits is off.',
+      failed: 'Could not save the Suggest edits setting.',
+    },
     fields: {
       dailyUsd: { label: 'Daily limit (USD)', hint: 'The most the app may spend in one day.' }, monthlyUsd: { label: 'Monthly limit (USD)' }, perJobMaxUsd: { label: 'Limit for one job (USD)', hint: 'A job with a bigger estimate is refused.' },
       freeFallbacks: { label: 'Use the free AIs', hint: 'Off means the main AI only, and AI compare is off.' },
