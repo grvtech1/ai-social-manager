@@ -476,3 +476,7 @@
   .shotsheet-narration { font-size: 0.95rem; }
   body:has(.shotsheet) { background: white; color: black; } /* paper, not the theme: keywords keep theme tokens for screens */
 }
+
+/* Versions list: short columns never break letter by letter; on a phone the hash column is dropped so the note gets the width */
+.ver-table td:nth-child(1), .ver-table td:nth-child(2), .ver-table td:nth-child(4) { white-space: nowrap; }
+@media (max-width: 600px) { .ver-table td:nth-child(5) { display: none; } }

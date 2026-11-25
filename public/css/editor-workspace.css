@@ -217,6 +217,8 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
 /* ---------- R5 P5a: Suggest edits panel (editor-suggest.js, editor-diff-card.js). Tokens only, no new colours or fonts. ---------- */
 .ew-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .ew-main > * { min-width: 0; }
+/* the chat reply links scroll a heading to the top: keep it clear of the top bar and the sticky .ew-top header */
+.ew-suggest, .ew-changes, #sg-title, #chg-title { scroll-margin-top: calc(var(--ew-sticky) + 90px); }
 .ew-suggest { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; }
 .ew-suggest[hidden] { display: none; }
 .sg-title { margin: 0 0 8px; font-size: 1.1rem; letter-spacing: -0.01em; text-wrap: balance; }
