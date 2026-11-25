@@ -8,6 +8,7 @@ import { segmented } from '../../ui/segmented.js';
 import { STRINGS } from '../../strings/en.js';
 import { appendCards, mountForm, setBusy, showCardError } from './settings-b.form.js';
 import { FIELDS, TAB_ORDER } from './settings-b.fields.js';
+import { failText } from '../../core/request.js';
 
 const T = STRINGS.settingsB;
 const P = T.photoCard;
@@ -80,8 +81,8 @@ export function presenterCards(panel, ctx) {
         }
         uploaded = true;
         await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: assetId } });
-      } catch {
-        err(uploaded ? P.notInUse : P.failed);
+      } catch (e) {
+        err(failText(e, uploaded ? P.notInUse : P.failed));
         return;
       }
       sent = null;
@@ -107,8 +108,8 @@ export function presenterCards(panel, ctx) {
     try {
       try {
         await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: '' } });
-      } catch {
-        err(P.removeFailed);
+      } catch (e) {
+        err(failText(e, P.removeFailed));
         return;
       }
       ctx.say('polite', P.removed);

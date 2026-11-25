@@ -136,7 +136,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   };
 
   pageEl.setAttribute('data-screen', 'today');
-  bindToday(pageEl, actions, () => report('error', T.done.failed));
+  bindToday(pageEl, actions, (err) => report('error', failText(err, T.done.failed)));
   await refresh();
   const off = appData.store.subscribe((next, prev) => { if (next.snapshot !== prev.snapshot) refresh(); });
   return { destroy: () => { alive = false; off(); } };

@@ -13,6 +13,7 @@
 import { STRINGS } from '../../strings/en.js';
 import { current, take, untake, defer, patchItem } from '../../ui/pp-triage.js';
 import { planOf, commentLang } from './inbox.model.js';
+import { failText } from '../../core/request.js';
 
 const T = STRINGS.inbox;
 export const UNDO_MS = 8000; // the same time a plain toast stays (pp-toast-region TOAST_MS)
@@ -61,7 +62,7 @@ export function createInboxActions(d) {
       changed();
       d.say('polite', T.said.drafted);
     } catch (err) {
-      d.say('assertive', fmt(T.said.draftFailed, { reason: why(err) }));
+      d.say('assertive', failText(err, fmt(T.said.draftFailed, { reason: why(err) })));
     } finally {
       drafting.delete(item.id);
     }
@@ -105,7 +106,7 @@ export function createInboxActions(d) {
       watchJob(entry, job);
     } catch (err) {
       if (err?.status === 409) { refused(entry, err); return; }
-      restore(entry, approved ? { draft: entry.reply, status: 'approved' } : {}, fmt(T.said.sendFailed, { name: entry.item.author, reason: why(err) }));
+      restore(entry, approved ? { draft: entry.reply, status: 'approved' } : {}, failText(err, fmt(T.said.sendFailed, { name: entry.item.author, reason: why(err) })));
     }
   }
 
@@ -170,7 +171,7 @@ export function createInboxActions(d) {
       if (!stack.includes(entry)) return; // already undone: nothing to put back
       remove(entry);
       entry.handle?.dismiss();
-      restore(entry, {}, fmt(how.failed, { reason: why(err) }));
+      restore(entry, {}, failText(err, fmt(how.failed, { reason: why(err) })));
     });
   }
 
@@ -248,7 +249,7 @@ export function createInboxActions(d) {
       const again = take(d.getQueue(), entry.item.id); // the server still has it dropped: do not pretend otherwise
       if (again) d.setQueue(again.queue);
       changed();
-      d.say('assertive', fmt(T.said.undoFailed, { reason: why(err) }));
+      d.say('assertive', failText(err, fmt(T.said.undoFailed, { reason: why(err) })));
     });
   }
 

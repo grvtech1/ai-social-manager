@@ -86,6 +86,7 @@ export const STRINGS = deepFreeze({
     viewName: 'That is not a plain view name',
     timeout: 'The app did not answer in time. The laptop may be busy, or the connection is slow. Wait a moment, then try again.',
     offline: 'The app could not reach the laptop. The Wi-Fi or the Tailscale link may be down. Check it, then try again.',
+    offlineWrite: 'The app could not reach the laptop. Your change may not have been saved. Check the connection, reload and look before you try again.',
   },
   // R4-V2 P4-B1: the Today page (public/v2/features/today). {placeholders} are filled in by code; the video title is passed as data, never glued in.
   today: {

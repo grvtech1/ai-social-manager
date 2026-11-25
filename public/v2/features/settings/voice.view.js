@@ -10,6 +10,7 @@ import { appendCards, mountForm, setBusy, showCardError } from './settings-b.for
 import { FIELDS, TAB_ORDER } from './settings-b.fields.js';
 import { parseControl, uploadErrorKey } from './settings-b.logic.js';
 import { reelCards } from './reel.view.js';
+import { failText } from '../../core/request.js';
 
 const T = STRINGS.settingsB;
 const C = T.voiceCard;
@@ -102,7 +103,7 @@ export function voiceCards(panel, ctx) {
         await ctx.api('POST', `/api/settings/voice-ref?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'audio/wav' } });
       } catch (e) {
         const key = uploadErrorKey(e?.message);
-        err(C.err[key], ERR_CONTROL[key]);
+        err(failText(e, C.err[key]), ERR_CONTROL[key]);
         return;
       }
       ctx.say('polite', C.refSaved); // the clip is saved; a page that cannot refresh afterwards does not make that untrue
@@ -120,8 +121,8 @@ export function voiceCards(panel, ctx) {
     try {
       try {
         await ctx.api('DELETE', '/api/settings/voice-ref');
-      } catch {
-        err(C.refRemoveFailed);
+      } catch (e) {
+        err(failText(e, C.refRemoveFailed));
         return;
       }
       ctx.say('polite', C.refCleared);

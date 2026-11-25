@@ -1,8 +1,9 @@
 // v2 state coverage in a real browser (Edge/Chrome through v2-shell-browser-util.mjs, the real server on a throw-away data folder):
 //  - a save the server refuses: the typed value stays, the Save bar stays, the reason is next to the Save button and is said through the
 //    role=alert region; Save pressed again works;
-//  - a save that never answers: the shared 30 s limit fires (the page's clock is sped up here, not the code), the specific sentence is shown and
-//    said through role=alert, the typed value and the Save bar stay, and Save pressed again works (the retry);
+//  - a save whose connection drops keeps the typed value and the Save bar and says through role=alert that it may not have been saved; a slow save is
+//    not cut off by the app (the page's clock is sped up here, not the code);
+//  - a page whose load never answers shows the timeout sentence with Try again, and Try again loads it;
 //  - a failed "Start your own video": the sheet stays open with the typed title, and the reason is said through role=alert;
 //  - a page still loading says "Loading…" once through the polite role=status region.
 // The page's fetch is wrapped from the test (the app code is the real one); every test puts the page back before it ends.
@@ -20,7 +21,8 @@ const need = async (t) => {
 };
 test.after(async () => { if (shell) await shell.close(); });
 
-// Wraps window.fetch: __mode 'refuse' answers the matching write with a refusal, 'hang' never answers (but honours the abort signal), 'pass' is the real thing.
+// Wraps window.fetch for the matching request: __mode 'refuse' answers with a refusal, 'hang' never answers (but honours the abort signal), 'drop' fails as a
+// lost connection does, 'slow' answers when __release() is called, 'pass' is the real thing.
 const FETCH_WRAP = (matchSource) => `(() => {
   window.__realFetch ??= window.fetch.bind(window);
   window.__mode = 'refuse';
@@ -31,6 +33,11 @@ const FETCH_WRAP = (matchSource) => `(() => {
     window.__hits += 1;
     if (window.__mode === 'refuse') return Promise.resolve(new Response(JSON.stringify({ ok: false, error: { code: 'invalid', message: 'The server said no.' } }), { status: 400, headers: { 'Content-Type': 'application/json' } }));
     if (window.__mode === 'hang') return new Promise((_, reject) => opts.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    if (window.__mode === 'drop') return Promise.reject(new TypeError('Failed to fetch'));
+    if (window.__mode === 'slow') return new Promise((resolve, reject) => {
+      opts.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      window.__release = () => resolve(window.__realFetch(url, { ...opts, signal: undefined }));
+    });
     return window.__realFetch(url, opts);
   };
 })()`;
@@ -90,27 +97,27 @@ test('browser: a refused save keeps the typed value and the Save bar, shows the 
   }
 });
 
-test('browser: a save that never answers hits the shared limit, says it plainly with role=alert, keeps the typed value, and Save again works', { skip }, async (t) => {
+test('browser: a save whose connection drops keeps the typed value and says it may not have been saved; a slow save is not cut off', { skip }, async (t) => {
   const s = await need(t);
   if (!s) return;
   const { original, typed } = await typeIntoBrandName(s, ' 3');
   await s.evalJs(FETCH_WRAP(SETTINGS_PUT));
   await s.evalJs(FAST_CLOCK);
   try {
-    await s.evalJs('window.__mode = "hang"');
+    await s.evalJs('window.__mode = "drop"');
     await s.press('s', { ctrl: true });
     await s.wait('document.getElementById("pps-status").textContent.length > 0', 10_000);
-    const status = await s.evalJs('document.getElementById("pps-status").textContent');
-    assert.match(status, FAILED);
-    assert.ok(status.includes(STRINGS.errors.timeout), `the specific timeout sentence is shown: ${status}`);
-    assert.doesNotMatch(status, /abort|fetch|exception/i, 'no raw browser text');
-    await s.wait(`${alertText}.includes(${JSON.stringify(STRINGS.errors.timeout)})`);
+    assert.equal(await s.evalJs('document.getElementById("pps-status").textContent'), STRINGS.errors.offlineWrite);
+    await s.wait(`${alertText} === ${JSON.stringify(STRINGS.errors.offlineWrite)}`);
     assert.equal(await s.evalJs('document.getElementById("pps-brand-name").value'), typed);
-    assert.equal(await s.evalJs('document.querySelector("#view .savebar [data-action=save]") !== null'), true);
     assert.match(await s.evalJs('document.querySelector("#view .savebar").textContent'), /1 unsaved change/);
-    // retry: nothing hangs now
-    await s.evalJs('window.__mode = "pass"');
+    // a slow answer: 600 ms on a clock where a 15 s or a 30 s limit would fire after 120 ms
+    await s.evalJs('window.__mode = "slow"');
     await s.press('s', { ctrl: true });
+    await s.wait('typeof window.__release === "function"');
+    await s.sleep(600);
+    assert.equal(await s.evalJs('document.querySelector("#view .savebar") !== null'), true, 'still saving: nothing gave up');
+    await s.evalJs('window.__release()');
     await s.wait('document.querySelector("#view .savebar") === null');
     assert.equal(await s.evalJs('document.getElementById("pps-status").textContent'), 'Saved 1 change.');
   } finally {

@@ -1,6 +1,6 @@
 // v2 request timeouts (state coverage, point 2): every v2 request goes through ONE wrapper (public/v2/core/request.js, installed by core/dom.js as
-// the `api` of v2), which gives a read ~15 s and a write ~30 s through an AbortController, leaves uploads and long jobs without the short limit,
-// and turns a timeout or a dropped connection into a plain three-part sentence (what happened, why, what to do) instead of raw exception text.
+// the `api` of v2), which gives a read (GET, HEAD) 15 s through an AbortController and a write NO limit (aborting in the browser does not stop the
+// laptop, so a cut-off save may still go through), and turns a timeout or a dropped connection into a plain sentence instead of raw exception text.
 // Pure Node: fake timers and a fake api that honours the abort signal.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { fakeTimers } from './v2-fake-dom.mjs';
 import { STRINGS } from '../public/v2/strings/en.js';
 
 const {
-  READ_TIMEOUT_MS, WRITE_TIMEOUT_MS, timeoutFor, createTransport, withTimeout, failText, isTimeout,
+  READ_TIMEOUT_MS, timeoutFor, createTransport, withTimeout, failText,
 } = await import('../public/v2/core/request.js');
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -34,48 +34,34 @@ function recordingTimers() {
   return { ...t, delays, setTimeout(fn, ms) { delays.push(ms); return t.setTimeout(fn, ms); } };
 }
 
-test('the defaults: a read waits 15 s, any other call 30 s', () => {
+test('a read waits 15 s', () => {
   assert.equal(READ_TIMEOUT_MS, 15_000);
-  assert.equal(WRITE_TIMEOUT_MS, 30_000);
   assert.equal(timeoutFor('GET', '/api/posts'), READ_TIMEOUT_MS);
   assert.equal(timeoutFor('get', '/api/jobs?status=running'), READ_TIMEOUT_MS);
-  assert.equal(timeoutFor('PUT', '/api/settings'), WRITE_TIMEOUT_MS);
-  assert.equal(timeoutFor('POST', '/api/ops/pause'), WRITE_TIMEOUT_MS);
-  assert.equal(timeoutFor('DELETE', '/api/secrets/x'), WRITE_TIMEOUT_MS);
+  assert.equal(timeoutFor('HEAD', '/api/posts'), READ_TIMEOUT_MS);
 });
 
-test('uploads and long jobs get NO short limit', () => {
-  const none = [
-    ['POST', '/api/assets?kind=presenter_photo', { raw: true }],
-    ['POST', '/api/settings/voice-ref?x=1', { raw: true }],
-    ['POST', '/api/voices/kokoro/preview'],
-    ['POST', '/api/comments/c1/draft'],
-    ['POST', '/api/content/c1/approve'],
-    ['POST', '/api/content/c1/publish'],
-    ['POST', '/api/content/c1/export'],
-    ['POST', '/api/content/c1/regenerate'],
-    ['POST', '/api/content/c1/variant'],
-    ['POST', '/api/content/c1/fb-version'],
-    ['POST', '/api/calendar/generate'],
-    ['POST', '/api/calendar/s1/produce'],
-    ['POST', '/api/image-posts/p1/rewrite'],
-    ['POST', '/api/image-posts/p1/photos/search'],
-    ['POST', '/api/ops/restore'],
-    ['POST', '/api/ops/backup/verify'],
-    ['POST', '/api/ops/backup/vault/restore'],
-    ['POST', '/api/cloud/check'],
-    ['POST', '/api/cloud/accounts/check'],
-    ['GET', '/api/topics/t1/factpack'],
-    ['GET', '/api/production/tools'],
-    ['GET', '/api/ai/models?provider=gemini'],
+test('a POST, PUT, PATCH or DELETE has no limit, whatever its path', () => {
+  const writes = [
+    ['POST', '/api/ops/pause'], ['POST', '/api/topics'], ['POST', '/api/comments/c1/send'], ['POST', '/api/comments/c1/draft'],
+    ['POST', '/api/content/c1/publish'], ['POST', '/api/accounts/instagram/token'], ['post', '/api/jobs/run/ops.prune'],
+    ['PUT', '/api/settings'], ['PUT', '/api/calendar/s1'], ['PATCH', '/api/anything'],
+    ['DELETE', '/api/settings/voice-ref'], ['DELETE', '/api/secrets/x'],
   ];
-  for (const [method, p, opts] of none) assert.equal(timeoutFor(method, p, opts), null, `${method} ${p}`);
+  for (const [method, p] of writes) assert.equal(timeoutFor(method, p), null, `${method} ${p}`);
+  assert.equal(timeoutFor('POST', '/api/assets?kind=presenter_photo', { raw: true }), null);
 });
 
-test('a call may name its own limit; 0 means none', () => {
+test('a read that visits other sites or runs checks has no limit either', () => {
+  for (const p of ['/api/topics/t1/factpack', '/api/production/tools', '/api/ai/models?provider=gemini']) assert.equal(timeoutFor('GET', p), null, p);
+});
+
+test('an explicit timeoutMs still works, on a read or a write; 0 means none', () => {
   assert.equal(timeoutFor('GET', '/api/posts', { timeoutMs: 5_000 }), 5_000);
   assert.equal(timeoutFor('GET', '/api/posts', { timeoutMs: 0 }), null);
   assert.equal(timeoutFor('POST', '/api/content/c1/publish', { timeoutMs: 60_000 }), 60_000);
+  assert.equal(timeoutFor('PUT', '/api/settings', { timeoutMs: 1_000 }), 1_000);
+  assert.equal(timeoutFor('GET', '/api/production/tools', { timeoutMs: 2_000 }), 2_000);
 });
 
 test('a slow read is aborted at 15 s with the specific sentence, a code and no status', async () => {
@@ -86,7 +72,6 @@ test('a slow read is aborted at 15 s with the specific sentence, a code and no s
   const settled = assert.rejects(pending, (err) => {
     assert.equal(err.code, 'timeout');
     assert.equal(err.message, E.timeout);
-    assert.equal(isTimeout(err), true);
     assert.notEqual(err.name, 'AbortError', 'a timeout is not a cancelled page');
     return true;
   });
@@ -99,14 +84,29 @@ test('a slow read is aborted at 15 s with the specific sentence, a code and no s
   await settled;
 });
 
-test('a write is aborted at 30 s', async () => {
+test('a write is never cut off: no timer, no signal, and it still answers long after 15 s and 30 s', async () => {
+  const timers = recordingTimers();
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    let answer;
+    const calls = [];
+    const api = withTimeout((m, p, b, o) => { calls.push(o); return new Promise((resolve) => { answer = resolve; }); }, { timers });
+    const pending = api(method, '/api/settings', { a: 1 });
+    timers.advance(10 * 60_000);
+    answer('saved');
+    assert.equal(await pending, 'saved', method);
+    assert.equal(calls[0]?.signal, undefined, method);
+  }
+  assert.deepEqual(timers.delays, []);
+});
+
+test('a write with its own limit is aborted at it, and says the change may not have been saved', async () => {
   const calls = [];
   const timers = recordingTimers();
   const api = withTimeout(hangingApi(calls), { timers });
-  const settled = assert.rejects(api('PUT', '/api/settings', { a: 1 }), (err) => err.code === 'timeout');
-  assert.deepEqual(timers.delays, [WRITE_TIMEOUT_MS]);
+  const settled = assert.rejects(api('PUT', '/api/settings', { a: 1 }, { timeoutMs: 2_000 }), (err) => err.code === 'timeout' && err.message === E.offlineWrite);
+  assert.deepEqual(timers.delays, [2_000]);
   assert.deepEqual(calls[0].body, { a: 1 }, 'the body goes through as it was');
-  timers.advance(WRITE_TIMEOUT_MS);
+  timers.advance(2_000);
   await settled;
 });
 
@@ -155,16 +155,34 @@ test('a dropped connection says it plainly; the raw browser text is never shown'
   });
 });
 
-test('failText: a timeout or a dropped connection shows its own sentence on a failed load; anything else keeps the page sentence', () => {
+test('a dropped write says it may have been saved, for every method, with and without its own limit', async () => {
+  assert.equal(E.offlineWrite, 'The app could not reach the laptop. Your change may not have been saved. Check the connection, reload and look before you try again.');
+  assert.notEqual(E.offlineWrite, E.offline);
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    for (const opts of [undefined, { timeoutMs: 5_000 }]) {
+      const api = withTimeout(() => Promise.reject(new TypeError('Failed to fetch')), { timers: recordingTimers() });
+      await assert.rejects(api(method, '/api/settings', {}, opts), (err) => err.code === 'offline' && err.message === E.offlineWrite);
+    }
+  }
+});
+
+test('a connection that drops while the answer is arriving is a dropped connection, not "Unexpected response"', async () => {
+  const send = async () => ({ status: 200, json: async () => { throw new TypeError('network error'); } });
+  const api = withTimeout(createTransport({ ApiError: Error, send }), { timers: recordingTimers() });
+  await assert.rejects(api('PUT', '/api/settings', {}), (err) => err.code === 'offline' && err.message === E.offlineWrite);
+  await assert.rejects(api('GET', '/api/settings'), (err) => err.code === 'offline' && err.message === E.offline);
+});
+
+test('failText: a timeout or a dropped connection brings its own sentence; anything else keeps the page sentence', () => {
   const page = 'Automations did not load. Try again.';
   assert.equal(failText(Object.assign(new Error('x'), { code: 'timeout', message: E.timeout }), page), E.timeout);
-  assert.equal(failText(Object.assign(new Error('x'), { code: 'offline', message: E.offline }), page), E.offline);
+  assert.equal(failText(Object.assign(new Error('x'), { code: 'offline', message: E.offlineWrite }), page), E.offlineWrite);
   assert.equal(failText(new Error('boom'), page), page);
   assert.equal(failText(undefined, page), page);
 });
 
 test('the timeout and offline sentences have three parts, in plain words', () => {
-  for (const key of ['timeout', 'offline']) {
+  for (const key of ['timeout', 'offline', 'offlineWrite']) {
     const text = E[key];
     assert.ok((text.match(/[.!?](\s|$)/g) ?? []).length >= 3, `${key}: what happened, why, what to do`);
     assert.match(text, /try again|check/i, `${key}: says what to do`);

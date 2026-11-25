@@ -141,7 +141,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       const made = await makeFromSlot(call, slotId);
       toast(T.toasts.made);
       go(`#/videos/${encodeURIComponent(made.item.id)}`);
-    } catch (err) { showError(fmt(T.toasts.makeFailed, { why: err.message })); }
+    } catch (err) { showError(failText(err, fmt(T.toasts.makeFailed, { why: err.message }))); }
   }
 
   async function plan(overwrite) {
@@ -152,7 +152,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       invalidate(['calendar:plan', weekStart]);
       toast(fmt(T.toasts.planned, { n: r.created, start: r.start, end: r.end }));
       await refresh({ focus: false });
-    } catch (err) { showError(fmt(T.toasts.planFailed, { why: err.message })); }
+    } catch (err) { showError(failText(err, fmt(T.toasts.planFailed, { why: err.message }))); }
   }
 
   // ---------- the rest of the week, Pick topic, Edit slot ----------

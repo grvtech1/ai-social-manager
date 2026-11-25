@@ -79,7 +79,7 @@ async function listPage(ctx, pageEl, params) {
       ctx.note(T.make.started);
       ctx.go(`#/posts/${encodeURIComponent(made.post.id)}`);
     } catch (err) {
-      error = fmt(T.make.failed, { why: whyText(err) });
+      error = failText(err, fmt(T.make.failed, { why: whyText(err) }));
       paint();
       ctx.say('assertive', error);
     }
@@ -169,7 +169,7 @@ async function detailPage(ctx, pageEl, id) {
     pendingUndo = null;
     run();
   }
-  const fail = (err) => { patch({ error: fmt(T.actions.failed, { why: whyText(err) }) }); paint('#pp-perr'); ctx.say('assertive', ui.error); };
+  const fail = (err) => { patch({ error: failText(err, fmt(T.actions.failed, { why: whyText(err) })) }); paint('#pp-perr'); ctx.say('assertive', ui.error); };
   /** A write: clear the old error, send, tell him, read the post again. `undo` (a copy only) puts an Undo on the toast. */
   const write = (name, body, said, { after, undo, ...opts } = {}) => async () => {
     patch({ error: null, result: null });

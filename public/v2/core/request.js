@@ -1,53 +1,38 @@
-// The ONE place a v2 request is sent and given a time limit. core/dom.js builds `api` from createTransport() and withTimeout(), so every
+// The ONE place a v2 request is sent, and where a read gets its time limit. core/dom.js builds `api` from createTransport() and withTimeout(), so every
 // `ctx.api`, `lazyApi` and `api` of a v2 page has it; no other v2 file calls fetch (test/v2-request.test.js checks that).
-// - A read (GET) waits READ_TIMEOUT_MS, any other call WRITE_TIMEOUT_MS, through an AbortController the wrapper makes; the transport hands its signal to fetch.
-// - NO short limit (timeoutFor() gives null) for: an upload (`raw` body: a photo or a voice sample, as slow as the Wi-Fi), a job the laptop does before it
-//   answers (a voice preview, an AI reply draft, approve / publish / export / regenerate, planning and making from a slot, image-post work, a backup check
-//   or restore, a connection check) and a read that visits other sites or runs checks (the fact pack, the tools list, the live model list).
-//   A client timeout there would only invite a second press of something that already runs. A call may still name its own limit: { timeoutMs }, 0 = none.
-// - A timeout and a dropped connection become an Error with a plain three-part sentence (what happened, why, what to do) and code 'timeout' / 'offline';
-//   a page that leaves (the caller's own signal) stays an AbortError. Nothing else is touched: a server answer (ApiError) passes through as it came.
+// - A read (GET, HEAD) waits READ_TIMEOUT_MS, through an AbortController the wrapper makes; the transport hands its signal to fetch.
+// - A read that visits other sites or runs checks (the fact pack, the tools list, the live model list) has no limit: timeoutFor() gives null.
+// - A write (any other method) has NO limit: aborting in the browser does not stop the laptop, so a cut-off save, reply or upload may still go through
+//   while the page says it did not, and a second press can make it twice. A call may still name its own limit: { timeoutMs }, 0 = none.
+// - A timeout and a dropped connection become an Error with a plain sentence and code 'timeout' / 'offline'. For a write the sentence says the change may
+//   not have been saved. A page that leaves (the caller's own signal) stays an AbortError; a server answer (ApiError) passes through as it came.
 // Pure at import: no window, no timer is started; the clock is looked up when a request is made.
 import { STRINGS } from '../strings/en.js';
 
 export const READ_TIMEOUT_MS = 15_000;
-export const WRITE_TIMEOUT_MS = 30_000;
 
 const E = STRINGS.errors;
 
-// [method or null for any, path pattern]: the requests above that must not get the short limit. Paths are matched without the query string.
-const NO_SHORT_LIMIT = Object.freeze([
-  ['POST', /^\/api\/voices\/kokoro\/preview$/],
-  ['POST', /^\/api\/comments\/[^/]+\/draft$/],
-  ['POST', /^\/api\/content\/[^/]+\/(?:approve|publish|export|regenerate|variant|fb-version)$/],
-  ['POST', /^\/api\/calendar\/(?:generate|[^/]+\/produce)$/],
-  ['POST', /^\/api\/image-posts(?:\/|$)/],
-  ['POST', /^\/api\/ops\/(?:restore|backup\/(?:verify|vault\/.+))$/],
-  ['POST', /^\/api\/cloud\/(?:check|accounts\/check)$/],
-  ['GET', /^\/api\/topics\/[^/]+\/factpack$/],
-  ['GET', /^\/api\/production\/tools$/],
-  ['GET', /^\/api\/ai\/models$/],
-]);
+// The reads that must not get the limit. Paths are matched without the query string.
+const SLOW_READS = Object.freeze([/^\/api\/topics\/[^/]+\/factpack$/, /^\/api\/production\/tools$/, /^\/api\/ai\/models$/]);
 
 const pathOf = (path) => String(path ?? '').split('?')[0];
+const isRead = (method) => ['GET', 'HEAD'].includes(String(method ?? 'GET').toUpperCase());
 
 /** Milliseconds this request may take, or null for no limit. `opts` = the 4th argument of api(): { raw, headers, timeoutMs, signal }. */
 export function timeoutFor(method, path, opts = {}) {
   if (typeof opts?.timeoutMs === 'number') return opts.timeoutMs > 0 ? opts.timeoutMs : null;
-  if (opts?.raw) return null;
-  const verb = String(method ?? 'GET').toUpperCase();
-  const p = pathOf(path);
-  if (NO_SHORT_LIMIT.some(([m, re]) => (m === null || m === verb) && re.test(p))) return null;
-  return verb === 'GET' || verb === 'HEAD' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS;
+  if (!isRead(method) || SLOW_READS.some((re) => re.test(pathOf(path)))) return null;
+  return READ_TIMEOUT_MS;
 }
 
 const failure = (code, message) => Object.assign(new Error(message), { code, status: 0 });
-const NETWORK_DOWN = /failed to fetch|networkerror|load failed|fetch failed/i; // what Chrome, Firefox and Safari say when fetch cannot reach the app
-const plainNetwork = (err) => (err instanceof TypeError && NETWORK_DOWN.test(err.message) ? failure('offline', E.offline) : err);
+// what Chrome, Firefox and Safari say when fetch cannot reach the app, or loses it while the answer arrives
+const NETWORK_DOWN = /failed to fetch|networkerror|network error|load failed|fetch failed/i;
+/** What a failed request throws: a lost connection becomes the plain sentence (for a write: it may not have been saved), anything else stays. */
+const plainNetwork = (err, method) => (err instanceof TypeError && NETWORK_DOWN.test(err.message) ? failure('offline', isRead(method) ? E.offline : E.offlineWrite) : err);
 
-export const isTimeout = (err) => err?.code === 'timeout';
-
-/** The sentence for a failed load: the specific one for a timeout or a dropped connection, else the page's own sentence. */
+/** The sentence for a failed load or save: a timeout or a dropped connection brings its own, else the page's own sentence. */
 export function failText(err, pageSentence) {
   return err?.code === 'timeout' || err?.code === 'offline' ? err.message : pageSentence;
 }
@@ -73,7 +58,7 @@ export function createTransport({ ApiError, csrf = '', send = (path, opts) => gl
     try {
       json = await res.json();
     } catch (err) {
-      if (signal?.aborted) throw err; // cut off while the answer was still arriving: that is the abort, not a bad answer
+      if (signal?.aborted || err instanceof TypeError) throw err; // cut off while the answer was still arriving (a limit, a lost line): not a bad answer
       throw new ApiError({ message: `Unexpected response (${res.status})` }, res.status);
     }
     if (!json.ok) throw new ApiError(json.error, res.status);
@@ -89,7 +74,7 @@ export function withTimeout(call, { timers = globalThis, Controller = globalThis
   return async function api(method, path, body, opts) {
     const limit = timeoutFor(method, path, opts);
     if (limit === null) {
-      try { return await call(method, path, body, opts); } catch (err) { throw plainNetwork(err); }
+      try { return await call(method, path, body, opts); } catch (err) { throw plainNetwork(err, method); }
     }
     const controller = new Controller();
     const callerSignal = opts?.signal;
@@ -100,8 +85,8 @@ export function withTimeout(call, { timers = globalThis, Controller = globalThis
     try {
       return await call(method, path, body, { ...opts, signal: controller.signal });
     } catch (err) {
-      if (timedOut && err?.name === 'AbortError') throw failure('timeout', E.timeout);
-      throw plainNetwork(err);
+      if (timedOut && err?.name === 'AbortError') throw failure('timeout', isRead(method) ? E.timeout : E.offlineWrite);
+      throw plainNetwork(err, method);
     } finally {
       timers.clearTimeout(timer);
       callerSignal?.removeEventListener('abort', onCallerAbort);

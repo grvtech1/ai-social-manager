@@ -187,7 +187,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   }
 
   async function lookForNew() {
-    try { await server.fetchNow(); } catch (err) { report('assertive', fmt(T.fetchFailed, { reason: why(err) })); return; }
+    try { await server.fetchNow(); } catch (err) { report('assertive', failText(err, fmt(T.fetchFailed, { reason: why(err) }))); return; }
     report('polite', T.fetching);
     for (const ms of [FETCH_WAIT_MS, FETCH_WAIT_MS * 2]) { // bounded: two looks, then stop
       await wait(ms);

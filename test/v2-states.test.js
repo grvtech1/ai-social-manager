@@ -230,3 +230,75 @@ test('copy: the replaced sentences say what happened, why (if known) and what to
     assert.doesNotMatch(text, /something went wrong|oops|exception|stack/i, name);
   }
 });
+
+// ---------- 4. a write that lost its connection may have gone through: no page may call it "not saved" ----------
+const dropped = () => Object.assign(new Error(STRINGS.errors.offlineWrite), { code: 'offline', status: 0 });
+
+test('dropped write: the Settings save bar says only that it may not have been saved, and keeps the change', async () => {
+  const logic = await import('../public/v2/features/settings/settings-b.logic.js');
+  const { createSaveController } = await import('../public/v2/features/settings/settings-b.save.js');
+  for (const failOn of ['/api/settings', '/api/brand-memory']) {
+    const store = logic.createEditStore({ settings: { brand: { name: 'AI PopUp' } }, memory: { doList: [], avoidList: [], vocabulary: [], notes: '' } });
+    const shown = [];
+    const said = [];
+    const ctl = createSaveController({
+      store, api: async (m, p, body) => { if (p === failOn) throw dropped(); return body; },
+      say: (kind, text) => said.push([kind, text]), paint: () => {}, showStatus: (text) => shown.push(text),
+    });
+    if (failOn === '/api/settings') store.apply('brand.name', 'N'); else store.apply('memory.notes', 'x');
+    assert.equal(await ctl.save(), 'failed');
+    assert.equal(shown.at(-1), STRINGS.errors.offlineWrite, failOn);
+    assert.deepEqual(said.at(-1), ['assertive', STRINGS.errors.offlineWrite]);
+    assert.equal(store.count(), 1, 'the change is still there');
+  }
+});
+
+test('dropped write: saving a key does not claim the old key is still in use', async () => {
+  const secrets = await import('../public/v2/features/settings/ai.secrets.js');
+  const doc = createDocument();
+  const panel = doc.createElement('div');
+  const row = doc.createElement('li');
+  row.setAttribute('data-secret-row', 'groq_api_key');
+  row.setAttribute('data-problem-host', '');
+  row.setAttribute('data-secret-set', 'true');
+  const input = doc.createElement('input');
+  input.setAttribute('data-secret', 'groq_api_key');
+  input.value = 'sk-NEW';
+  const button = doc.createElement('button');
+  row.append(input, button);
+  panel.append(row);
+  const deps = { save: async () => { throw dropped(); }, confirm: async () => true, done: () => {}, problem: () => {} };
+  const act = secrets.secretActions({ panel, redraw: async () => {}, changed: () => {} }, deps)['secret-save'];
+  await assert.rejects(act(button), (e) => e.message === STRINGS.errors.offlineWrite);
+});
+
+// Every place that puts its own "it failed / was not saved" words around a write goes through failText(), so a dropped write shows only its own sentence.
+const WRITE_FAILURES = {
+  'automations/automations.route.js': ['T.toasts.toggleFailed', 'T.toasts.startFailed', 'T.toasts.resumeFailed', 'T.toasts.stopFailed'],
+  'calendar/calendar.route.js': ['T.toasts.makeFailed', 'T.toasts.planFailed'],
+  'calendar/calendar.sheets.js': ['fmt(failed,'],
+  'ideas/ideas.own-sheet.js': ['T.failed'],
+  'ideas/ideas.route.js': ['T.toasts.dropFailed', 'T.toasts.startFailed', 'T.actions.researchFailed'],
+  'inbox/inbox.actions.js': ['T.said.draftFailed', 'T.said.sendFailed', 'how.failed,', 'T.said.undoFailed'],
+  'inbox/inbox.route.js': ['T.fetchFailed'],
+  'posts/posts.route.js': ['T.make.failed', 'T.actions.failed'],
+  'settings/ai.secrets.js': ['S.notSaved'],
+  'settings/brand.view.js': ['P.failed', 'P.removeFailed'],
+  'settings/voice.view.js': ['C.err[key]', 'C.refRemoveFailed'],
+  'today/today.route.js': ['T.done.failed'],
+  'videos/actions.view.js': ['A.failed', 'R.tooLate'],
+  'videos/videos.route.js': ['fmt(failed,'],
+};
+
+test('dropped write: every "it failed" sentence around a write gives way to the connection sentence', () => {
+  const bare = [];
+  for (const [file, keys] of Object.entries(WRITE_FAILURES)) {
+    const lines = read(`public/v2/features/${file}`).split('\n');
+    for (const key of keys) {
+      const uses = lines.filter((l) => l.includes(key));
+      assert.ok(uses.length > 0, `${file}: ${key} is still used`);
+      if (uses.some((l) => !l.includes('failText('))) bare.push(`${file}: ${key}`);
+    }
+  }
+  assert.deepEqual(bare, []);
+});

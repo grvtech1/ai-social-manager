@@ -270,7 +270,7 @@ function createPage(pageEl, addr) {
     try {
       await work();
     } catch (err) {
-      (await import('./detail.view.js')).showActionError($('#vdetail'), fmt(failed, { why: whyOf(err) }));
+      (await import('./detail.view.js')).showActionError($('#vdetail'), failText(err, fmt(failed, { why: whyOf(err) })));
     } finally {
       btn.removeAttribute('aria-busy');
     }
