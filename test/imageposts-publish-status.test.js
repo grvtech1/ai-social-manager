@@ -4,9 +4,9 @@
 // posted by hand and is never "missing".
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { freshDb, settingsFor } from './helpers.js';           // first: a throw-away data folder, also when run directly
 import { publishStatus } from '../src/imageposts/publish-status.js';
 import { summary } from '../src/web/api-imageposts.js';
-import { freshDb, settingsFor } from './helpers.js';
 import { makeImagePost } from '../src/imageposts/jobs.js';
 import { approveImagePost, createImagePost, getImagePost, markPosted, setIgState } from '../src/imageposts/store.js';
 
