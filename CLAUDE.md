@@ -145,8 +145,11 @@ These are from the creator's own words; add only confirmed ones.
   - `take-cleanup` (camera route)
   - `screen-demo-prep`
   - `broll-shots`
+  - `video-editor`: 7-step full-screen editor (`#/videos/<id>/edit`), keyboard shortcuts, Edit Room, 16 Motion Effects (`src/moves/`), Suggest edits + Changes log, Shots assembly
+  - `full-ai-and-reels`: headless AI voice (`kokoro` / `indicf5` / `voxcpm2`) + R3 3D Reel Engine (`engineReels`)
   - `video-review`
   - `ai-twin-video` (avatar route, parked)
+  - `repo-architecture`: worktree isolation, v1/v2 UI boundaries, hot files, domain test scripts (`test:editor`, `test:v2`, `test:qc`, `check:skills`)
 - Shared skills in `Documents\AI-PopUp-work\skills\`:
   - `aipop-reel`: full-AI reels, from the voice takes to the finished file
   - `gaurav-avatar`
@@ -166,9 +169,10 @@ These are from the creator's own words; add only confirmed ones.
 
 ## Editing defaults
 Implemented in `src/media/`.
-- **Edit room** (Studio, since 28 Oct, migration 27):
-  - Every edit is a draft command (autosave, undo/redo that survive a reopen).
-  - Apply = one new version + one preview render; restore = a new version from an old one.
+- **Full-screen editor & Edit room** (`#/videos/<id>/edit`, since 28 Oct, migration 27; Nov R5 updates):
+  - Seven steps: `Cut`, `Captions`, `Hook`, `Sounds`, `Cover`, `Export`, `Effects` (`src/moves/` 16 motion modules).
+  - Every edit is a draft command (autosave, undo/redo, Changes log + optional Suggest edits when enabled in Settings → AI).
+  - Apply = one new version + render (or use section Range preview first); restore = a new version from an old one.
   - Gestures never render. `docs/EDITOR-155-IMPLEMENTATION.md`.
 - **Pop-ups.** Word-timed (`beats.js`), placed above the head as measured from the matte (`silhouette.js`).
 - **Opening title.** Set behind the head for at most 5 s, so the last line must stay readable.
