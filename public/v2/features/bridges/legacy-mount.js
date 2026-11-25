@@ -9,9 +9,10 @@
 // repaints (a MutationObserver on the view's element, stopped on destroy and when the view is replaced).
 import { html } from '../../core/dom.js';
 import { announce } from '../../core/a11y.js';
-import { error as errorBox } from '../../ui/state.js';
+import { error as errorBox, empty } from '../../ui/state.js';
 import { fmt } from '../../ui/button.js';
 import { STRINGS as S } from '../../strings/en.js';
+import { failText } from '../../core/request.js';
 
 const T = S.bridges;
 const WHY_MAX = 200;
@@ -97,16 +98,31 @@ export function mountLegacyView(hostEl, spec, deps = {}) {
   let attempt = 0;
   let current = null; // what the v1 view returned from render()
   let watcher = null; // the observer that keeps the embedded view free of h1
+  let settled = false; // the older view has finished drawing: only then can a blank page be called empty
+  let emptyEl = null; // the note under a page that drew nothing
 
   function stopWatching() {
     watcher?.disconnect();
     watcher = null;
   }
 
+  const drewNothing = (page) => page.children.length === 0 && String(page.textContent ?? '').trim() === '';
+
+  /** An older view that drew nothing gets a plain note with Try again; if it draws later the note goes. */
+  function syncEmpty(page) {
+    if (!settled) return;
+    if (!drewNothing(page)) { emptyEl?.remove(); emptyEl = null; return; }
+    if (emptyEl) return;
+    emptyEl = doc.createElement('div');
+    emptyEl.className = 'pp-bridge__state';
+    paint(emptyEl, empty({ title: T.empty.title, body: T.empty.body, action: { label: T.empty.action, action: 'retry' } }));
+    rootEl.append(emptyEl);
+  }
+
   function watchHeadings(page) {
     stopWatching();
     if (typeof Observer !== 'function') return;
-    watcher = new Observer(() => { demoteHeadings(page); scrubLocalPaths(page); });
+    watcher = new Observer(() => { demoteHeadings(page); scrubLocalPaths(page); syncEmpty(page); });
     watcher.observe(page, { childList: true, subtree: true });
   }
 
@@ -118,7 +134,7 @@ export function mountLegacyView(hostEl, spec, deps = {}) {
   }
 
   function fail(err) {
-    const what = fmt(T.failed, { why: String(err?.message ?? err).slice(0, WHY_MAX) });
+    const what = failText(err, fmt(T.failed, { why: String(err?.message ?? err).slice(0, WHY_MAX) }));
     state(errorBox({ what, retryAction: 'retry' }));
     say('assertive', what);
   }
@@ -128,6 +144,8 @@ export function mountLegacyView(hostEl, spec, deps = {}) {
     destroyQuietly(current);
     current = null;
     stopWatching();
+    settled = false;
+    emptyEl = null;
     state(html`<p class="pp-bridge__note">${T.loading}</p>`);
     try {
       const mod = await spec.load();
@@ -147,6 +165,8 @@ export function mountLegacyView(hostEl, spec, deps = {}) {
       await spec.after?.(page);
       demoteHeadings(page);
       scrubLocalPaths(page);
+      settled = true;
+      syncEmpty(page);
     } catch (err) {
       if (alive && mine === attempt) {
         stopWatching();

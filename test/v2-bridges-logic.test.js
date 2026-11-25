@@ -46,6 +46,9 @@ function legacy(log, { fail = null } = {}) {
       log.push({ rest, params });
       if (fail) throw new Error(fail);
       el.setAttribute('data-drawn', 'yes');
+      const drawn = el.ownerDocument.createElement('p'); // a real older page paints content; a page with none gets the empty note
+      drawn.textContent = 'Drawn';
+      el.append(drawn);
       return { destroy() { log.push('destroyed'); } };
     },
   };

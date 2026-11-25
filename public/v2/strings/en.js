@@ -549,6 +549,7 @@ export const STRINGS = deepFreeze({
   bridges: {
     loading: 'Loading…',
     failed: 'This part did not load: {why}',
+    empty: { title: 'Nothing to show here', body: 'This tool opened but drew nothing. Try again, or go back and open it again.', action: 'Try again' },
     badView: 'This tool is not available.',
     badPost: 'This post address is not valid.',
     badVideo: 'This video address is not valid.',
@@ -632,6 +633,7 @@ export const STRINGS = deepFreeze({
   // R4-V2 P6-CAL: the Automations page (public/v2/features/automations).
   automations: {
     title: 'Automations', strip: 'Automations · the routines the app runs for you', loadFailed: 'Automations did not load. Try again.', retry: 'Try again',
+    empty: { title: 'No routines to show', body: 'The list of routines is empty, so nothing is scheduled. Open Settings to check the app, then come back.', action: 'Open Settings' },
     onlyLaptop: 'Only on the laptop', // the reason Release, Resume and a switch that resumes a paused part are unavailable on a phone (a stop and a pause are allowed there)
     summary: {
       counts: '{on} of {total} routines on', failed: '{n} failed on their last run', running: 'background work is running',
