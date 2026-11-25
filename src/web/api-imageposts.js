@@ -14,6 +14,7 @@ import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted,
 import { facebookReadiness, instagramReadiness, publishImagePostAll } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
+import { publishStatus } from '../imageposts/publish-status.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../imageposts/edits.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
@@ -62,11 +63,15 @@ function parse(schema, body) {
 
 const fileUrl = (rel) => (rel ? mediaUrl(paths.data, absInMedia(rel)) : null);
 
-function summary(p) {
+/** Exported for unit testing only. */
+export function summary(p) {
+  const where = publishStatus(p);
   return {
     id: p.id, kind: p.kind, template: p.template, title: p.title, state: p.state, origin: p.origin, createdAt: p.createdAt, updatedAt: p.updatedAt,
     cover: fileUrl(p.slides[0]?.png), slides: p.slides.length, slideImages: p.slides.map((s) => fileUrl(s.jpg)),
     igPostedAt: p.igPostedAt, ytPostedAt: p.ytPostedAt, fbPostedAt: p.fbPostedAt, lastError: p.lastError,
+    // Derived only (the stored state is unchanged): 'published' can still be missing a platform that was tried.
+    publishStatus: where.status, publishLive: where.live, publishMissing: where.missing,
   };
 }
 

@@ -139,6 +139,7 @@ test('make → review → caption edit → approve → posted by hand; publish i
   const list = await json(await get('/api/image-posts'));
   const mine = list.find((p) => p.id === post.id);   // the daily draft may have made another post meanwhile
   assert.equal(mine.state, 'published');
+  assert.deepEqual([mine.publishStatus, mine.publishLive, mine.publishMissing], ['live', ['youtube'], []], 'YouTube by hand is live and never missing');
   assert.ok(mine.cover.startsWith('/files/media/image-posts/'));
   // every slide, first to last, for the swipeable preview in the list
   assert.equal(mine.slideImages.length, mine.slides);
