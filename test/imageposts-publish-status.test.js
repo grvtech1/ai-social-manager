@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';           // first: a throw-away data folder, also when run directly
-import { publishStatus } from '../src/imageposts/publish-status.js';
+import { publishAttention, publishStatus } from '../src/imageposts/publish-status.js';
 import { summary } from '../src/web/api-imageposts.js';
 import { makeImagePost } from '../src/imageposts/jobs.js';
 import { approveImagePost, createImagePost, getImagePost, markPosted, setIgState } from '../src/imageposts/store.js';
@@ -92,4 +92,16 @@ test('summary() carries publishStatus, publishLive and publishMissing for a post
   const done = summary(getImagePost(db, p.id));
   assert.equal(done.publishStatus, 'live');
   assert.deepEqual(done.publishMissing, []);
+});
+
+test('publishAttention: saved progress that may be live, or a note asking to look, is unconfirmed; a running platform is left out', () => {
+  const interrupted = post({ lastError: 'Facebook publishing was interrupted; inspect the remote post before resuming. Jobs will not replay it automatically.' });
+  assert.deepEqual(publishAttention(interrupted).unconfirmed, ['facebook']);
+  const already = post({ lastError: 'Instagram says this carousel is already published, but the post was not found yet. Check your Instagram profile and mark it posted.' });
+  assert.deepEqual(publishAttention(already), { unconfirmed: ['instagram'], notes: { instagram: already.lastError } });
+  assert.deepEqual(publishAttention(post({ igState: { items: ['a'], carouselId: 'c' } })).unconfirmed, ['instagram']);
+  assert.deepEqual(publishAttention(post({ igState: { items: ['a'] } })).unconfirmed, [], 'pictures sent, nothing public yet');
+  assert.deepEqual(publishAttention(post({ fbState: { photoIds: ['1'], postSent: true } })).unconfirmed, ['facebook']);
+  assert.deepEqual(publishAttention(post({ fbState: { postSent: true }, fbPostedAt: T })), { unconfirmed: [], notes: {} }, 'live');
+  assert.deepEqual(publishAttention(post({ igState: { carouselId: 'c' } }), ['instagram']), { unconfirmed: [], notes: {} });
 });

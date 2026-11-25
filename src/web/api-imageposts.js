@@ -14,7 +14,7 @@ import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted,
 import { facebookReadiness, instagramReadiness, publishImagePostAll } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
-import { publishStatus } from '../imageposts/publish-status.js';
+import { publishAttention, publishStatus } from '../imageposts/publish-status.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../imageposts/edits.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
@@ -63,15 +63,23 @@ function parse(schema, body) {
 
 const fileUrl = (rel) => (rel ? mediaUrl(paths.data, absInMedia(rel)) : null);
 
+/** postId → the platforms a publish job is queued or running for right now (nothing is "unconfirmed" while it works). */
+function publishingNow(db) {
+  const rows = db.all("SELECT type, json_extract(payload_json, '$.postId') AS postId FROM jobs WHERE status IN ('queued', 'running') AND type IN ('imagepost.publish', 'imagepost.publish_facebook')");
+  return rows.reduce((now, r) => now.set(r.postId, [...(now.get(r.postId) ?? []), r.type === 'imagepost.publish' ? 'instagram' : 'facebook']), new Map());
+}
+
 /** Exported for unit testing only. */
-export function summary(p) {
+export function summary(p, running = []) {
   const where = publishStatus(p);
+  const attention = publishAttention(p, running);
   return {
     id: p.id, kind: p.kind, template: p.template, title: p.title, state: p.state, origin: p.origin, createdAt: p.createdAt, updatedAt: p.updatedAt,
     cover: fileUrl(p.slides[0]?.png), slides: p.slides.length, slideImages: p.slides.map((s) => fileUrl(s.jpg)),
     igPostedAt: p.igPostedAt, ytPostedAt: p.ytPostedAt, fbPostedAt: p.fbPostedAt, lastError: p.lastError,
     // Derived only (the stored state is unchanged): 'published' can still be missing a platform that was tried.
     publishStatus: where.status, publishLive: where.live, publishMissing: where.missing,
+    publishUnconfirmed: attention.unconfirmed, publishNotes: attention.notes,
   };
 }
 
@@ -101,7 +109,8 @@ export function registerImagePosts(router, ctx) {
 
   router.get('/api/image-posts', (req, res, params, url) => {
     const state = url.searchParams.get('state');
-    ok(res, listImagePosts(db, { state: state && /^[a-z]{3,20}$/.test(state) ? state : null, limit: 60 }).map(summary));
+    const now = publishingNow(db);
+    ok(res, listImagePosts(db, { state: state && /^[a-z]{3,20}$/.test(state) ? state : null, limit: 60 }).map((p) => summary(p, now.get(p.id))));
   });
 
   // What a new post could be about: fresh trusted AI news, and the use-case themes (next one first).
@@ -143,7 +152,7 @@ export function registerImagePosts(router, ctx) {
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     const fb = facebookReadiness(db, settings);
     ok(res, {
-      ...summary(p),
+      ...summary(p, publishingNow(db).get(id)),
       theme: p.theme,
       spec: p.spec,
       slideFiles: p.slides.map((s, i) => ({ n: i + 1, type: s.type, png: fileUrl(s.png), jpg: fileUrl(s.jpg) })),
