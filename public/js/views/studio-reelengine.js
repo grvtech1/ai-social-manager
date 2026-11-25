@@ -3,6 +3,7 @@
 // CSP: no inline styles, no inline handlers. html`` escapes all data; a link from the server is drawn only in the exact shape the
 // app writes. The drawing is pure (reelEngineView) so tests can check it without a browser; the wiring below it is thin.
 import { api, act, html, mount, remount, fmtDate, badge } from '../lib.js';
+import { videoHref, settingsHref } from '../app-links.js';
 import { REEL_ENGINE as T } from '../strings.js';
 
 const API = '/api/engine-reels';
@@ -115,7 +116,7 @@ function resultHtml(job) {
     const sound = r.range ? rangeHtml(r) : Object.hasOwn(PREVIEW_AUDIO, r.previewAudio) ? html`<p class="small muted">${PREVIEW_AUDIO[r.previewAudio]}</p>` : '';
     return html`${summary}${sound}<div class="phone reel-engine-phone"><video controls preload="metadata" src="${r.previewUrl}"></video></div>`;
   }
-  const item = ID.test(r.contentId ?? '') ? html`<a class="btn sm" href="#/studio/${r.contentId}">${T.openItem}</a>` : '';
+  const item = ID.test(r.contentId ?? '') ? html`<a class="btn sm" href="${videoHref(r.contentId)}">${T.openItem}</a>` : '';
   const video = VIDEO_URL.test(r.videoUrl ?? '') ? html` <a class="btn sm" href="${r.videoUrl}" target="_blank" rel="noopener noreferrer">${T.openVideo}</a>` : '';
   return html`${summary}<p>${item}${video}</p>`;
 }
@@ -146,7 +147,7 @@ export function reelEngineView({ status, projects, picked, job, estimate, itemId
   const wrap = (inner) => html`<section class="card reel-engine" aria-labelledby="reel-engine-heading">${head}${inner}</section>`;
   if (!status) return wrap(html`<p class="muted small">${T.loading}</p>`);
   if (!status.enabled) {
-    return wrap(html`<div class="alert info"><span><strong>${T.offTitle}</strong> ${T.offBody} <a href="#/setup?tab=production">${T.openSettings}</a></span></div>`);
+    return wrap(html`<div class="alert info"><span><strong>${T.offTitle}</strong> ${T.offBody} <a href="${settingsHref('production')}">${T.openSettings}</a></span></div>`);
   }
   if (!status.rootReady) return wrap(html`<div class="alert warn"><span>${T.noRoot}</span></div>`);
   if (!projects.length) return wrap(html`<div class="alert warn"><span>${T.noProjects}</span></div>`);

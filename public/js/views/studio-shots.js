@@ -1,5 +1,6 @@
 // Voice-first shot cards: saved manual selections, native clip splits and a clearly marked needs-review assembly.
 import { api, act, html, mount, modal, toast } from '../lib.js';
+import { opsHref } from '../app-links.js';
 import { openAssetUpload } from './studio-editor.js';
 
 const seconds = (n) => Number(n).toFixed(2);
@@ -101,7 +102,7 @@ export async function mountShots(el, detail, refresh, current = () => true) {
     }
     el.querySelector('[data-assemble]')?.addEventListener('click', (event) => act(event.currentTarget, async () => {
       const result = await api('POST', `${endpoint}/assemble`, { rev: data.rev });
-      mount(el.querySelector('[data-assembly-result]'), html`<p>Queued · ${result.job.id}. Track this local assembly in <a href="#/operations">Operations</a>. Its result is a needs-review derivative.</p>`);
+      mount(el.querySelector('[data-assembly-result]'), html`<p>Queued · ${result.job.id}. Track this local assembly in <a href="${opsHref()}">Operations</a>. Its result is a needs-review derivative.</p>`);
       toast('Assembly queued. No generation started.');
       if (typeof refresh === 'function') await refresh();
     }));

@@ -22,7 +22,7 @@ import { editorEntryCard, wireEditorEntry } from './studio-editor-entry.js';
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 const FILTERS = STUDIO_FILTERS;
 
-export async function render(el, [selectedId]) {
+export async function render(el, [selectedId], params = {}) {
   let filter = '';
   let timer = null;
   // The list keeps where it was scrolled across refreshes; the first time it shows the chosen video.
@@ -274,7 +274,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
     box.querySelectorAll('[data-sp]').forEach((placeholder) => {
       screenPanel(placeholder, placeholder.dataset.sp, { onChange: refresh });
     });
-    if (pkg) drawTabs(box, d, jobs, refresh, prefetchedTakesOnce);
+    if (pkg) drawTabs(box, d, jobs, refresh, prefetchedTakesOnce, params?.tab);
     clearTimeout(timer);
     if (busy) timer = setTimeout(() => refresh().catch(() => {}), 5000);
   }
@@ -370,7 +370,7 @@ function approveAllowed(d) {
   return qc.result !== 'fail' || (qcFails.length > 0 && qcFails.every((c) => overridable.has(c.id)));
 }
 
-function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
+function drawTabs(box, d, jobs, refresh, prefetchedTakes = null, requestedTab = null) {
   let preloadUsed = false; // the takes fetched with the page serve the first AI Edit paint only; later ones fetch fresh
   const body = box.querySelector('#detail-body');
   const pkg = d.version.package;
@@ -625,7 +625,8 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   const aiEditDefault = !d.qc || prefetchedTakes?.aiEdit?.ran === false || aiEditWaiting;
   // A tab remembered from before 28 Oct (Cover, Hooks, …) now lives in the editor: fall back to the default.
   const saved = activeTab.get(d.item.id);
-  show(names.some(([k]) => k === saved) ? saved : (aiEditDefault ? 'aiedit' : 'qc'));
+  const initialTab = names.some(([k]) => k === requestedTab) ? requestedTab : (names.some(([k]) => k === saved) ? saved : (aiEditDefault ? 'aiedit' : 'qc'));
+  show(initialTab);
 }
 
 const TEXT_SAVED = { full: 'the whole page text is saved', cut: 'only the first part of the page text is saved', none: 'no page text is saved: open the link to check it' };
