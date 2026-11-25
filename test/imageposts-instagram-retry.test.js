@@ -71,19 +71,6 @@ test('picture 2 times out twice, then goes through: one item per picture, waits 
   }
 });
 
-test('the same timeout with code 9004 is also tried again', async () => {
-  const { server, calls, base } = await mockGraph({ fail: { [`${urls[0]}:1`]: { ...TIMEOUT_ERR, code: 9004 } } });
-  try {
-    const { instagramPublishCarousel } = await load(base);
-    const waits = [];
-    await run(instagramPublishCarousel, { wait: async (ms) => { waits.push(ms); } });
-    assert.deepEqual(waits, [15_000]);
-    assert.equal(count(calls, '/media_publish'), 1);
-  } finally {
-    server.close();
-  }
-});
-
 test('three timeouts in a row: plain message, earlier good items stay saved, a later press resumes with one publish in total', async () => {
   const { server, calls, base } = await mockGraph({ fail: { [`${urls[1]}:1`]: TIMEOUT_ERR, [`${urls[1]}:2`]: TIMEOUT_ERR, [`${urls[1]}:3`]: TIMEOUT_ERR } });
   try {

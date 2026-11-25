@@ -307,13 +307,12 @@ async function waitContainer({ token, version, containerId, what, shouldAbort })
   }
 }
 
-// Meta's "It takes too long to download the media" (error code -2, subcode 2207003; some responses carry code 9004):
-// Meta could not fetch the picture from our temporary link in time. Classified by code and subcode, never by the
-// message (it comes back in the account's language). https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes
-const MEDIA_TIMEOUT_CODES = Object.freeze([-2, 9004]);
-const MEDIA_TIMEOUT_SUBCODE = 2207003;
+// Meta's "It takes too long to download the media" (error code -2, subcode 2207003): Meta could not fetch the picture
+// from our temporary link in time. Classified by code and subcode, never by the message (it comes back in the account's
+// language). https://developers.facebook.com/docs/instagram-platform/instagram-graph-api/reference/error-codes
+const MEDIA_TIMEOUT = Object.freeze({ code: -2, subcode: 2207003 });
 const ITEM_RETRY_WAITS_MS = Object.freeze([15_000, 30_000]);
-const isMediaTimeout = (r) => !r.ok && MEDIA_TIMEOUT_CODES.includes(r.json?.error?.code) && r.json?.error?.error_subcode === MEDIA_TIMEOUT_SUBCODE;
+const isMediaTimeout = (r) => !r.ok && r.json?.error?.code === MEDIA_TIMEOUT.code && r.json?.error?.error_subcode === MEDIA_TIMEOUT.subcode;
 
 /**
  * One picture's container (image_url): only when Meta could not download the picture in time it is asked again, at most
