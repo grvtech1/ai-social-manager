@@ -54,11 +54,11 @@ test('the AI\'s operations are checked: a card with a date no source gives is re
   const { db, settings, item } = setup();
   const keyed = { has: (n) => n === 'gemini_api_key', get: async () => 'k' };
   const answer = (ops) => async ({ schema }) => ({ provider: 'gemini', model: 'gemini-3.8-flash', usd: 0, data: schema.parse({ ops, reply: 'Done.' }) });
-  const bad = await chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'make the date point a timeline please', listModels: async () => ({ source: 'built-in', models: [] }),
+  const bad = await chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'make the date point a timeline please',
     call: answer([{ op: 'scene', sceneId: 'when', choice: { kind: 'big', motion: { value: '9 October' } } }]) });
   assert.deepEqual(bad.changed, []);
   assert.match(bad.errors.join(), /9 October/);
-  const good = await chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'opinion point pe access map, agent ka', listModels: async () => ({ source: 'built-in', models: [] }),
+  const good = await chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'opinion point pe access map, agent ka',
     call: answer([{ op: 'scene', sceneId: 'opinion', choice: { kind: 'access', show: 'half', motion: { title: 'Agent ko kya mila', items: [{ label: 'Email', icon: 'mail', word: 'agent' }, { label: 'Browser', icon: 'globe' }] } } }]) });
   assert.equal(good.by, 'ai:gemini/gemini-3.8-flash');
   assert.deepEqual(good.changed, [3]);
@@ -73,7 +73,7 @@ test('a script he changed while the AI answered is never saved over: the chat as
     addVersion(db, item.id, { ...pkg, scenes: pkg.scenes.map((s) => (s.id === 'hook' ? { ...s, narration: `${s.narration} Sach mein.` } : s)) }, { createdBy: 'owner' });
     return { provider: 'gemini', model: 'gemini-3.8-flash', usd: 0, data: schema.parse({ ops: [{ op: 'show', sceneId: 'when', show: 'full' }], reply: 'Done.' }) };
   };
-  await assert.rejects(chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'date wala point bada dikhao please', call, listModels: async () => ({ source: 'built-in', models: [] }) }), /changed while your change was being made/);
+  await assert.rejects(chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'date wala point bada dikhao please', call }), /changed while your change was being made/);
   const pkg = currentVersion(db, item.id).package;
   assert.match(pkg.scenes.find((s) => s.id === 'hook').narration, /Sach mein\.$/, 'his edit stands');
   assert.equal(pkg.scenes.find((s) => s.id === 'when').layout, 'split', 'the chat change was not saved');
@@ -93,7 +93,7 @@ test('two operations on one point: the second sees what the first did (a new car
     { op: 'scene', sceneId: 'opinion', choice: { kind: 'access', motion: { title: 'Agent ko kya mila', items: [{ label: 'Email', icon: 'mail' }, { label: 'Browser', icon: 'globe' }] } } },
     { op: 'show', sceneId: 'opinion', show: 'full' },
   ];
-  const r = await chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'opinion pe access map, poori screen pe', listModels: async () => ({ source: 'built-in', models: [] }),
+  const r = await chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'opinion pe access map, poori screen pe',
     call: async ({ schema }) => ({ provider: 'gemini', model: 'gemini-3.8-flash', usd: 0, data: schema.parse({ ops, reply: 'Done.' }) }) });
   assert.deepEqual(r.errors, []);
   const opinion = currentVersion(db, item.id).package.scenes.find((s) => s.id === 'opinion');

@@ -1,6 +1,6 @@
 // Studio → AI Edit (the AI Edit plan's stages 1–3, before recording): the script's facts against the
-// sources' own words, the Facebook cut, the storyboard — made by the AI (the free Gemini; Argon once
-// his key lists it) or by the rules, each point changeable with the usual pickers — its approval
+// sources' own words, the Facebook cut, the storyboard — made by the AI (the free Gemini model saved in
+// Setup → AI) or by the rules, each point changeable with the usual pickers — its approval
 // after the captured pages' privacy look, and the recording card with the shot-by-shot teleprompter.
 // Six numbered sections under one row that shows where each stands and jumps to it.
 import { api, act, html, raw, remount, mount, toast, badge, fmtDate, modal, edgeFade, scrollBehavior } from '../lib.js';

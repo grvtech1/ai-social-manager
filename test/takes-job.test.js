@@ -104,7 +104,7 @@ test('planJoins and joinPlannedTakes: the AI review is checked, the plan saved; 
   // The AI keeps the machine's pick on two points and points out of range on the third (ignored).
   const call = async ({ schema }) => ({ provider: 'gemini', model: 'gemini-3.8-flash', usd: 0, data: schema.parse({ points: [{ sceneId: 'hook', pick: 0, why: 'Clean.' }, { sceneId: 'ctx', pick: 2, why: 'x' }, { sceneId: 'cta', pick: 0 }] }) });
   // A free Gemini key is in Secrets, so the (fake) AI reviews the takes.
-  const planned = await planJoins({ db, secrets: { has: (n) => n === 'gemini_api_key', get: async () => 'k' }, settings, contentId: item.id, call, listModels: async () => ({ source: 'built-in', models: [] }) });
+  const planned = await planJoins({ db, secrets: { has: (n) => n === 'gemini_api_key', get: async () => 'k' }, settings, contentId: item.id, call });
   assert.equal(planned.by, 'ai:gemini/gemini-3.8-flash');
   assert.deepEqual(planned.missing, []);
   const plan = currentVersion(db, item.id).package.takePlan;
@@ -244,7 +244,7 @@ test('planJoins: more words than the planner reads is refused with what to do; a
     addVersion(two.db, two.item.id, { ...pkg, scenes: pkg.scenes.map((s, i) => (i === 0 ? { ...s, narration: `${s.narration} aaj` } : s)) }, { createdBy: 'owner' });
     return { provider: 'gemini', model: 'gemini-3.8-flash', usd: 0, data: schema.parse({ points: [] }) };
   };
-  await assert.rejects(planJoins({ db: two.db, secrets: keyed, settings: two.settings, contentId: two.item.id, call, listModels: async () => ({ source: 'built-in', models: [] }) }), /changed while the takes were being chosen/);
+  await assert.rejects(planJoins({ db: two.db, secrets: keyed, settings: two.settings, contentId: two.item.id, call }), /changed while the takes were being chosen/);
   const pkg = currentVersion(two.db, two.item.id).package;
   assert.equal(pkg.takePlan, undefined, 'no plan saved over his edit');
   assert.match(pkg.scenes[0].narration, / aaj$/, 'his edit stands');

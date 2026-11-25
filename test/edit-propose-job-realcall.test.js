@@ -5,7 +5,7 @@ import './helpers.js';
 import test, { after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { proposeEdits } from '../src/content/edit-propose/propose.js';
-import { GOOD, answer, counts, jobFixture, noModels, runArgs, SECRET_KEY } from './edit-propose-job-helpers.js';
+import { GOOD, answer, counts, jobFixture, runArgs, SECRET_KEY } from './edit-propose-job-helpers.js';
 
 const realFetch = globalThis.fetch;
 const requests = [];
@@ -51,6 +51,6 @@ test('the real call path: a rate-limit answer from the provider is "reached its 
   fakeNetwork(() => new Response(JSON.stringify({ error: { message: 'Quota exceeded for key sk-LEAK-888' } }), { status: 429, headers: { 'Content-Type': 'application/json' } }));
   const f = jobFixture();
   const before = counts(f.db, f.contentId);
-  await assert.rejects(proposeEdits(runArgs(f, { call: undefined }, { aiCall: undefined, listModels: noModels })), (e) => e.code === 'suggest_ai_failed' && /reached its limit/.test(e.message) && !/sk-LEAK/.test(`${e.message} ${e.hint}`));
+  await assert.rejects(proposeEdits(runArgs(f, { call: undefined }, { aiCall: undefined })), (e) => e.code === 'suggest_ai_failed' && /reached its limit/.test(e.message) && !/sk-LEAK/.test(`${e.message} ${e.hint}`));
   assert.deepEqual(counts(f.db, f.contentId), before);
 });

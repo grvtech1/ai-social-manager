@@ -80,7 +80,6 @@ function fakeCapture(db, wordsText, { fields = [], buttons = [] } = {}) {
   return { capture, calls };
 }
 
-const NO_MODELS = async () => ({ source: 'built-in', models: [] });
 // A free Gemini key is in Secrets here (the AI answers through the fake call).
 const KEYED = { has: (n) => n === 'gemini_api_key', get: async () => 'test-key' };
 
@@ -185,7 +184,7 @@ test('typingField and applyChoice: the biggest text box; half is split, full is 
 test('makeStoryboard: pages captured and checked, saved as a version with its reasons, nothing rendered', async () => {
   const { db, settings, item } = setup();
   const { capture, calls } = fakeCapture(db, REPORT);
-  const r = await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture, call: answer(AI_SCENES), listModels: NO_MODELS });
+  const r = await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture, call: answer(AI_SCENES) });
   assert.equal(r.by, 'ai:gemini/gemini-4-argon');
   assert.equal(calls.length, 1, 'one capture for the one page source');
   assert.match(calls[0].top, /^during an automated test/, 'the capture starts at the line');
@@ -200,21 +199,21 @@ test('makeStoryboard: pages captured and checked, saved as a version with its re
   assert.deepEqual(r.pagesToCheck.length, 2, 'both page points need his look (one capture, shown twice)');
   assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.render'").n, 0, 'nothing renders before he approves');
   // A second storyboard uses the same capture again (its lines are on it).
-  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture, call: answer(AI_SCENES), listModels: NO_MODELS });
+  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture, call: answer(AI_SCENES) });
   assert.equal(calls.length, 1, 'no second capture');
 });
 
 test('makeStoryboard: a page that cannot be captured, or whose line is not on it, becomes a quote card of the same line', async () => {
   const { db, settings, item } = setup();
   const failing = async () => { throw new AppError('capture_failed', 'the site blocked the capture'); };
-  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture: failing, call: answer(AI_SCENES), listModels: NO_MODELS });
+  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture: failing, call: answer(AI_SCENES) });
   let pkg = currentVersion(db, item.id).package;
   const ctx = pkg.scenes.find((s) => s.id === 'ctx');
   assert.deepEqual([ctx.broll.kind, ctx.broll.motion.type, ctx.broll.motion.text, ctx.broll.motion.sourceId], ['motion', 'quote', 'during an automated test, Claude submitted a tip to a police website', 's1']);
   assert.match(pkg.storyboard.scenes[1].notes.join(), /could not be captured \(the site did not let the capture through\): a quote card/);
   assert.ok(!pkg.storyboard.scenes[1].notes.join().includes('blocked the capture'), 'the raw error stays in the log');
   const other = fakeCapture(db, 'A page about something else entirely with none of the words');
-  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture: other.capture, call: answer(AI_SCENES), listModels: NO_MODELS });
+  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture: other.capture, call: answer(AI_SCENES) });
   pkg = currentVersion(db, item.id).package;
   assert.equal(pkg.scenes.find((s) => s.id === 'ctx').broll.motion.type, 'quote');
   assert.match(pkg.storyboard.scenes[1].notes.join(), /not on the captured page/);
@@ -224,7 +223,7 @@ test('approveStoryboard: only after the captured pages\' privacy look; then appr
   const { db, settings, item } = setup();
   assert.throws(() => approveStoryboard(db, settings, item.id), /no storyboard yet/);
   const { capture } = fakeCapture(db, REPORT);
-  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture, call: answer(AI_SCENES), listModels: NO_MODELS });
+  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture, call: answer(AI_SCENES) });
   assert.throws(() => approveStoryboard(db, settings, item.id), /Look over the captured page first/);
   db.run("UPDATE assets SET privacy_checked = 1 WHERE kind = 'page_still'");
   const r = approveStoryboard(db, settings, item.id);
@@ -273,7 +272,7 @@ test('review fixes: a storyboard made while he changed the script is not saved o
     addVersion(db, item.id, { ...pkg, cover: { text: 'His new cover' } }, { createdBy: 'owner' });
     return fakeCapture(db, REPORT).capture(args);
   };
-  await assert.rejects(makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture, call: answer(AI_SCENES), listModels: NO_MODELS }), /script changed while the storyboard was being made/);
+  await assert.rejects(makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture, call: answer(AI_SCENES) }), /script changed while the storyboard was being made/);
   assert.equal(currentVersion(db, item.id).package.cover.text, 'His new cover');
   const fields = Array.from({ length: 251 }, (_, i) => [0, i, 10, 10, 'input', false]);
   fields[250] = [0, 0, 500, 300, 'textarea', false];
@@ -364,7 +363,7 @@ test('makeStoryboard: the video\'s own half-screen order reaches the prompt', as
   addVersion(db, item.id, { ...pkg, presenter: { mode: 'none', assetId: null, focusY: 0.4, ...pkg.presenter, splitOrder: 'clipTop' } }, { createdBy: 'test' });
   const systems = [];
   const call = async (args) => { systems.push(args.system); return answer(AI_SCENES.map((s) => (s.sceneId === 'when' ? { ...s, motion: { value: '8 October' } } : s)))(args); };
-  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture: fakeCapture(db, REPORT).capture, call, listModels: NO_MODELS });
+  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture: fakeCapture(db, REPORT).capture, call });
   assert.equal(systems.length, 1);
   assert.match(systems[0], /LAYOUT: on a half screen the scene plays on the TOP half/);
 });

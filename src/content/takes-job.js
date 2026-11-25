@@ -290,7 +290,7 @@ const plannable = (db, contentId) => takesOf(db, contentId).map((t) => ({ t, tr:
  * Job 'takes.plan': plan the joins and save the plan with the script (a new version, no render).
  * Returns { versionNo, by, missing: [point numbers no take has] }.
  */
-export async function planJoins({ db, secrets, settings, contentId, jobId = null, log = () => {}, call = structuredCall, listModels }) {
+export async function planJoins({ db, secrets, settings, contentId, jobId = null, log = () => {}, call = structuredCall }) {
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
   const takes = plannable(db, contentId);
@@ -298,7 +298,7 @@ export async function planJoins({ db, secrets, settings, contentId, jobId = null
   const words = takes.reduce((n, t) => n + t.words.length, 0);
   if (words > MAX_WORDS) throw invalid(`The takes hold ${words} words; the app reads at most ${MAX_WORDS}: leave out takes you will not use`);
   if ((settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE) return planLines({ db, contentId, pkg, startVersion, log });
-  const ai = await editAiSettings({ settings, secrets, ...(listModels ? { listModels } : {}) });
+  const ai = await editAiSettings({ settings, secrets });
   const exclude = Object.fromEntries(takes.map((t) => [t.id, t.exclude]));
   const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
   // He may have changed the script meanwhile (the AI review takes a while): never save over that.

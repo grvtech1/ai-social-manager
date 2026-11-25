@@ -18,7 +18,6 @@ import { TAKE_ID, item, makeCues, makeProject, makeWords } from './edit-propose-
 export const SECRET_KEY = 'gm-SECRET-CANARY-9f3a';
 export const fakeSecrets = { has: (name) => name === 'gemini_api_key', get: async () => SECRET_KEY };
 export const noGeminiKey = { has: () => false, get: async () => null };
-export const noModels = async () => ({ source: 'static', models: [] });
 
 /** Valid suggestions on the fixture video (alias form, as the model writes them). */
 export const GOOD = {
@@ -67,7 +66,7 @@ export function failingAi(error) {
 }
 
 /** The arguments of a propose job for fixture `f`. */
-export const runArgs = (f, ai, extra = {}) => ({ db: f.db, secrets: f.secrets, settings: settingsFor(f.db), contentId: f.contentId, request: 'cut the slips in point 2 and fix caption spelling', jobId: 'job_test', aiCall: ai.call, listModels: noModels, ...extra });
+export const runArgs = (f, ai, extra = {}) => ({ db: f.db, secrets: f.secrets, settings: settingsFor(f.db), contentId: f.contentId, request: 'cut the slips in point 2 and fix caption spelling', jobId: 'job_test', aiCall: ai.call, ...extra });
 
 /**
  * A finished propose job for fixture `f`, made the way the worker makes one: queued, claimed, run with a fake AI that answers

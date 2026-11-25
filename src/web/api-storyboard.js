@@ -73,7 +73,7 @@ export function registerStoryboard(router, ctx) {
       claims: pkg.claims.map((c) => ({ id: c.id, text: c.text, type: c.type })),
       fbCut: planFbCut(pkg),
       production: productionNotes(pkg, { wordsPerSecond: settings.production.wordsPerSecond }),
-      // Which model answers is decided when a storyboard is made (Argon when his key lists it): no call here.
+      // Which model answers is decided when a storyboard is made (src/ai/edit-ai.js): no call here.
       ai: { mode: settings.aiEdit.ai, localModel: settings.ai.local.model || null, gemini: secrets.has('gemini_api_key'), billed: settings.ai.gemini?.freeTier === false, lastModel: parseJson(job?.result_json, null)?.model ?? null },
       job: job ? { id: job.id, status: job.status, error: job.last_error, result: parseJson(job.result_json, null), at: job.finished_at ?? job.created_at } : null,
       chat: chat ? { status: chat.status, error: chat.last_error, text: parseJson(chat.payload_json, {}).text ?? '', result: parseJson(chat.result_json, null), at: chat.finished_at ?? chat.created_at } : null,

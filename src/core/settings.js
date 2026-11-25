@@ -398,8 +398,8 @@ export const settingsSchema = z.object({
     // the last posts; daily drafts use it too (Auto when the chosen one does not suit the draft's kind).
     template: z.enum(['auto', ...TEMPLATE_IDS]),
   }),
-  // AI Edit (storyboard, chat changes, caption spelling): 'free' = the free Gemini only (Gemini 4 Argon
-  // once his key's live model list shows it, src/ai/edit-ai.js); 'main' = the main AI of Setup → AI (may be paid).
+  // AI Edit (storyboard, chat changes, caption spelling): 'free' = the free Gemini only (the model saved in
+  // Setup → AI first, src/ai/edit-ai.js); 'main' = the main AI of Setup → AI (may be paid).
   aiEdit: z.object({
     ai: z.enum(['free', 'main', 'local']),
     // How his takes become one clip: "lines" = each script line's best telling, cut on his voice (review 104's

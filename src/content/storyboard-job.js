@@ -23,7 +23,6 @@ import { keptChoices } from './storyboard-keep.js';
 import { coldOpenOptions } from './cold-open.js';
 import { getBrandMemory } from '../core/settings.js';
 import { structuredCall } from '../ai/llm.js';
-import { listModels as liveModels } from '../ai/models.js';
 import { figureChoice, planStoryboard, QUOTE_MAX, QUOTE_SHARE } from '../scripting/storyboard.js';
 import { conflict, invalid } from '../core/errors.js';
 import { nowIso, parseJson, truncate } from '../core/util.js';
@@ -138,15 +137,15 @@ const countKinds = (choices) => Object.entries(choices.reduce((acc, c) => ({ ...
 
 /**
  * Make the storyboard of a video (job 'content.storyboard'): plan, capture, check, save a version.
- * `capture`, `call` and `listModels` are the page capture, the AI call and the model list (tests
- * pass their own). Returns { versionNo, by, model, kinds, pagesToCheck, aiError }.
+ * `capture` and `call` are the page capture and the AI call (tests pass their own).
+ * Returns { versionNo, by, model, kinds, pagesToCheck, aiError }.
  */
-export async function makeStoryboard({ db, secrets, settings, contentId, jobId = null, log = () => {}, capture = capturePageAsset, call = structuredCall, listModels = liveModels, preferences = null }) {
+export async function makeStoryboard({ db, secrets, settings, contentId, jobId = null, log = () => {}, capture = capturePageAsset, call = structuredCall, preferences = null }) {
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
   const evidence = evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean));
   const evidenceById = Object.fromEntries(evidence.map((e) => [e.id, e]));
-  const ai = await editAiSettings({ settings, secrets, listModels });
+  const ai = await editAiSettings({ settings, secrets });
   log(`storyboard by ${ai.source}${ai.model ? ` (${ai.model})` : ''}`);
   const learned = preferences ?? editPreferences(db, getBrandMemory(db));
   if (learned.length) log(`storyboard follows ${learned.length} standing preference(s) from his decisions and numbers`);

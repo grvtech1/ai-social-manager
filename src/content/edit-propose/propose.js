@@ -66,7 +66,7 @@ function resultOf({ draft, inputs, raw, verdict, res }) {
  * Throws plain errors: switch off, a baked reel, the billed route, no key, a draft older than the saved version, a request
  * outside 3-400 letters, a failed or unclear AI answer.
  */
-export async function proposeEdits({ db, secrets, settings, contentId, request, attempt = 1, jobId = null, log = () => {}, aiCall = structuredCall, listModels }) {
+export async function proposeEdits({ db, secrets, settings, contentId, request, attempt = 1, jobId = null, log = () => {}, aiCall = structuredCall }) {
   assertEnabled(settings);
   const draft = getEditorDraft(db, contentId);
   if (draft.stale) throw conflict('A newer saved version is available', 'Reset the draft to the newest version, then ask again.');
@@ -74,7 +74,7 @@ export async function proposeEdits({ db, secrets, settings, contentId, request, 
   const why = refusalFor(ctx);
   if (why) throw refused(why);
   const inputs = buildInputs(draft.project, ctx, request);
-  const ai = await editAiSettings({ settings, secrets, ...(listModels ? { listModels } : {}) });
+  const ai = await editAiSettings({ settings, secrets });
   if (ai.none) throw noKey();
   const { system, user } = buildPrompt(inputs, { attempt });
   const res = await ask(aiCall, { db, secrets, settings: ai.settings, task: 'edit_propose', system, user, schema: envelope, schemaName: 'edit-propose.v1', jobId, contentId }, log);

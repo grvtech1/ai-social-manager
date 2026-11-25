@@ -82,13 +82,14 @@ changed yourself (it says how many) and gives only the others a new choice.
 
 ### Which AI
 
-**Free Gemini (the default, ₹0).** Your choice of 15 Oct is Gemini 4 Argon: it is used as soon as
-the live model list of your Gemini key shows an Argon model (Google had published no API id for it
-on 1 Oct); until then the free Gemini model of Setup → AI answers. The model is never guessed; the
-tab shows which one answered last time. Free means ₹0: only Gemini answers (not the other free
-fallbacks), and when your Gemini key has billing on (Setup → AI: not a free-tier key) the AI is not
-called at all — the rules make the storyboard. **Main AI from Setup** is used only when you pick it
-there (it may cost money).
+**Free Gemini (the default, ₹0).** The free Gemini model saved in Setup → AI answers; when it is
+limited or busy, the app's backup Gemini model is asked next. The tab shows which one answered last
+time. Gemini 4 Argon is no longer picked on its own (your choice of 25 Nov): your free key's limit for
+it was 0, so it only wasted the first request. To use it, save it as the free Gemini model in Setup →
+AI (every other free Gemini call uses that setting too). Free means ₹0: only Gemini answers (not the
+other free fallbacks), and when your Gemini key has billing on (Setup → AI: not a free-tier key) the
+AI is not called at all — the rules make the storyboard. **Main AI from Setup** is used only when you
+pick it there (it may cost money).
 
 The AI sees the script and the sources' text only — never your face, voice or video.
 
@@ -287,7 +288,7 @@ Operations → Data flows lists every one (and says which are on):
 |---|---|---|
 | Facts vs sources, date conflicts, quote cards | `src/scripting/fact-proof.js`, `src/research/source-words.js` | `test/fact-proof.test.js` |
 | Facebook cut | `src/scripting/fb-cut.js` | `test/fb-cut.test.js` |
-| AI for AI Edit (Argon only when listed) | `src/ai/edit-ai.js`, setting `aiEdit.ai` | `test/edit-ai.test.js` |
+| AI for AI Edit (free Gemini, saved model first) | `src/ai/edit-ai.js`, setting `aiEdit.ai` | `test/edit-ai.test.js` |
 | Storyboard: catalog, prompt, checks, rules | `src/scripting/storyboard.js` | `test/storyboard.test.js` |
 | Storyboard job: captures, fallbacks, version, approval | `src/content/storyboard-job.js` (job `content.storyboard`) | `test/storyboard.test.js` |
 | Recording card | `src/scripting/recording-card.js` | `test/recording-card.test.js` |

@@ -1,8 +1,8 @@
 // The storyboard (AI Edit plan, stage 2): before he records, every point of the script gets what
 // the screen shows while he says it, from a fixed catalog — his face, the real source page with
 // the proving lines highlighted, a quote card, or a motion card (a big value, the rules, a
-// timeline, an access map, the closing question). The AI chooses (the free Gemini; Argon when his
-// key lists it, see src/ai/edit-ai.js); every choice is checked here against the script and the
+// timeline, an access map, the closing question). The AI chooses (the free Gemini, see
+// src/ai/edit-ai.js); every choice is checked here against the script and the
 // sources, and a point whose choice fails a check gets the rule-based one instead. Nothing on screen
 // may be a fact that his narration or the sources' saved text do not already hold, nor a private
 // person's details. Pixels are the engine's job; src/content/storyboard-job.js applies this.

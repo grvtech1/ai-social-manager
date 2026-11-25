@@ -328,8 +328,7 @@ async function mockPropose(A, { db, secrets, settings, claimed, attempt, log, ta
   const answer = mockAnswer(A, db, settings, draft);
   const mockSecrets = { has: (name) => name === 'gemini_api_key', get: async () => 'mock-not-a-key' };
   const aiCall = async (args) => { sentPrompts.push({ tag, text: `${args.system}\n${args.user}` }); return { data: answer, provider: 'gemini', model: 'mock-recorded-answer', cached: false, usd: 0 }; };
-  const noModels = async () => ({ source: 'static', models: [] });
-  return A.propose.proposeEdits({ db, secrets: mockSecrets, settings, contentId: VIDEO, request: REQUEST, attempt, jobId: claimed.id, log, aiCall, listModels: noModels });
+  return A.propose.proposeEdits({ db, secrets: mockSecrets, settings, contentId: VIDEO, request: REQUEST, attempt, jobId: claimed.id, log, aiCall });
 }
 const sentPrompts = []; // what each MOCK aiCall received (memory only)
 
@@ -490,7 +489,6 @@ async function badStep(A, { db, settings, secrets, J, snap }) {
   const draft = A.drafts.getEditorDraft(db, VIDEO);
   const facts = factsOf(A, db, live, draft);
   const mockSecrets = { has: (n) => n === 'gemini_api_key', get: async () => 'mock-not-a-key' };
-  const noModels = async () => ({ source: 'static', models: [] });
   const before = snap(J);
   const rows = [];
   for (const fixture of badOutputs(facts)) {
@@ -501,7 +499,7 @@ async function badStep(A, { db, settings, secrets, J, snap }) {
     let stored = null;
     let error = null;
     try {
-      stored = await A.propose.proposeEdits({ db, secrets: mockSecrets, settings: live, contentId: VIDEO, request: REQUEST, attempt: 1, jobId: job.id, aiCall, listModels: noModels });
+      stored = await A.propose.proposeEdits({ db, secrets: mockSecrets, settings: live, contentId: VIDEO, request: REQUEST, attempt: 1, jobId: job.id, aiCall });
       A.queue.complete(db, job.id, stored);
     } catch (e) { A.queue.fail(db, job.id, e, { retryable: false }); error = e?.code ?? 'error'; }
     const view = A.accept.proposalView(db, VIDEO, live);

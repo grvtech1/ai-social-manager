@@ -131,7 +131,6 @@ function fakeCapture(db, wordsText) {
 }
 
 const answer = (scenes) => async ({ schema }) => ({ data: schema.parse({ scenes }), provider: 'gemini', model: 'gemini-4-argon', usd: 0 });
-const NO_MODELS = async () => ({ source: 'built-in', models: [] });
 const KEYED = { has: (n) => n === 'gemini_api_key', get: async () => 'test-key' };
 
 // AI_SCENES: the first storyboard answer (ctx → page).
@@ -155,7 +154,7 @@ test('makeStoryboard: a point he changed (by:owner) stays unchanged when making 
   // First run: AI gives AI_SCENES_V1 (ctx → page).
   const r1 = await makeStoryboard({
     db, secrets: KEYED, settings, contentId: item.id,
-    capture, call: answer(AI_SCENES_V1), listModels: NO_MODELS,
+    capture, call: answer(AI_SCENES_V1),
   });
   assert.equal(r1.kept, 0, 'no owner scenes on the first run');
 
@@ -172,7 +171,7 @@ test('makeStoryboard: a point he changed (by:owner) stays unchanged when making 
   // Second run: AI now wants ctx → face (AI_SCENES_V2), but ctx is owner-kept.
   const r2 = await makeStoryboard({
     db, secrets: KEYED, settings, contentId: item.id,
-    capture, call: answer(AI_SCENES_V2), listModels: NO_MODELS,
+    capture, call: answer(AI_SCENES_V2),
   });
   assert.equal(r2.kept, 1, 'one point was kept from his change');
 

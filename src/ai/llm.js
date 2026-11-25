@@ -111,7 +111,6 @@ function legOrder(settings, first) {
 function availableFallbacks(settings, secrets, { privacyClass = PRIVACY.PRIVATE, first = null } = {}) {
   if (!settings.ai.freeFallbacks) return [];
   // `fallbackOnly` (set by a task's own settings, e.g. AI Edit: Gemini only) narrows the list.
-  // `fallbackBackups` (also task-set) names extra models of a leg, asked after its model and before the registry backups.
   const only = settings.ai.fallbackOnly ?? null;
   return legOrder(settings, first)
     .map(providerById)
@@ -123,7 +122,7 @@ function availableFallbacks(settings, secrets, { privacyClass = PRIVACY.PRIVATE,
     // record ₹0 while charging real money. Leave it out; the main Gemini path handles billing.
     .filter((p) => p.id !== 'gemini' || settings.ai.gemini?.freeTier !== false)
     .filter((p) => providerAllows(p, privacyClass))
-    .map((p) => ({ ...p, model: settings.ai.fallbackModels?.[p.modelKey] ?? p.defaultModel, backupModels: [...(settings.ai.fallbackBackups?.[p.modelKey] ?? []), ...p.backupModels] }));
+    .map((p) => ({ ...p, model: settings.ai.fallbackModels?.[p.modelKey] ?? p.defaultModel }));
 }
 
 /** Stored-key legs that were left out only because this call is private (for a clear refusal). */
