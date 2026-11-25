@@ -154,7 +154,7 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
       shouldAbort: abortCheck(db),
     });
     markPosted(db, postId, { platform: 'instagram', url: res.permalink ?? null, actor: 'publisher' });
-    clearHeldNote(db, postId);
+    clearResolvedNote(db, postId, 'Instagram');
     posted = true;
     log(`Instagram carousel published: ${res.permalink ?? res.mediaId}`);
     // Live, but Instagram dropped part of it (most often the caption): the post page must say so (it stays published).
@@ -209,9 +209,13 @@ async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log
   throw conflict(`Not sent to ${platformName}: ${what} since it was approved. It is already live elsewhere, so it stays as it is.`, 'Make a new post with the current facts if it still matters.');
 }
 
-/** Once a platform took the post, an earlier "Held: ..." note is out of date; any other note stays. */
-function clearHeldNote(db, postId) {
-  db.run("UPDATE image_posts SET last_error = NULL, updated_at = ? WHERE id = ? AND substr(last_error, 1, 5) = 'Held:'", nowIso(), postId);
+/**
+ * Once a platform took the post, an earlier "Held: ..." note and that platform's own earlier failure ("Instagram ...",
+ * "Not sent to Instagram: ...") are out of date; any other note stays (a render issue, the other platform's failure).
+ */
+function clearResolvedNote(db, postId, platformName) {
+  db.run("UPDATE image_posts SET last_error = NULL, updated_at = ? WHERE id = ? AND (substr(last_error, 1, 5) = 'Held:' OR substr(last_error, 1, ?) = ? OR substr(last_error, 1, ?) = ?)",
+    nowIso(), postId, platformName.length, platformName, platformName.length + 12, `Not sent to ${platformName}`);
 }
 
 /** Everything Facebook publishing needs (no public link: the pictures go up as files). */
@@ -262,7 +266,7 @@ async function publishFacebookOnce({ db, secrets, settings, postId, log = () => 
       shouldAbort: abortCheck(db),
     });
     markPosted(db, postId, { platform: 'facebook', url: res.permalink ?? null, actor: 'publisher' });
-    clearHeldNote(db, postId);
+    clearResolvedNote(db, postId, 'Facebook');
     posted = true;
     log(`Facebook post published: ${res.permalink ?? res.postId}`);
     return { postId: res.postId, url: res.permalink };
