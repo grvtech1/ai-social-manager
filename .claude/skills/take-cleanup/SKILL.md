@@ -1,78 +1,29 @@
 ---
 name: take-cleanup
-description: Turn the creator's raw camera takes into a clean take with exact captions — transcribe Hinglish with Whisper large-v3 on Kaggle, pick the best take, cut "hello guys"/retakes/wrong lines/stumbles, and save the romanised transcript so the app's captions match what he said. Use whenever a new recording arrives.
+description: Turn the creator's raw camera takes into a clean cut with accurate romanised Hinglish captions and preserved room tone. Covers automatic in-app AI Edit (Takes tab) plus standalone Kaggle/local inspection and cutting tools. Use when a new camera take arrives.
 ---
 
-# Take clean-up: what he said, cut clean, captioned exactly
+# Clean Up Raw Camera Takes
 
-The PC's Whisper (base) cannot follow Hinglish: it heard "aftn mlega", and the captions drifted by 30 s. Always use the large model on Kaggle (free T4, about 30 GPU h a week). P1 Hindi forced aligner (30 Oct) is now available during transcription to lock Hinglish timing to every word (setting: `production.captions.alignedTimes`, using `indicwav2vec-hindi-weights` from grvpal1 notebook).
+Goal: keep only the best natural telling of each script line, remove false starts/"hello guys"/dead air cleanly, and keep exact source-clock timestamps (`CLAUDE.md` policy). Originals are **never** modified or deleted.
 
-## 0. Local look first, then the cloud first look (needs his go)
-- First do step 1 locally (ffprobe, contact sheet). Trim anything that should never leave the laptop (children, private screens) before any upload.
-- Then, with his go for this upload (frames as a private Kaggle dataset; dataset and notebook deleted and checked afterwards; about 12 min of free GPU):
-```
-node scripts/creator/inspect.mjs --out <work>/inspect --take take1.mp4 --take take2.mp4 --screen screen.mp4
-```
-- **Per file, one verdict:**
-  - FLAGGED: someone else in frame, the camera off him, or a private screen, with the seconds
-  - NEEDS-REVIEW: unanswered or unparsed seconds, missing frames, or a result from another run
-  - NO-FLAGS-IN-SAMPLED-FRAMES: never "safe". Only 1 frame a second was checked, so watch the take once at normal speed.
-- The private text it read is kept in `inspect-<run>.json`, not printed.
-- It is reliable for those things only. It cannot judge eye contact, hands or glare: look yourself.
-- It can run in parallel with `transcribe.mjs` (Kaggle allows 2 GPU sessions).
+## 1. Preferred Workflow: Automatic In-App AI Edit
+For standard episodes where takes map to the video script (`src/edit/`, `src/content/takes-job.js`, `src/content/story-plan.js`):
+1. Open the video in `#/videos/<id>` → **Takes** tab (or `#/videos/<id>/tools?tab=shots` for multi-clip placement).
+2. Upload the raw phone recording (document transfer, 1080p portrait 30 fps) — never alter the original file.
+3. With `aiEdit.fromRecorder` and `aiEdit.engine: 'lines'` configured (`#/settings/voice?tab=recordings`), AI Edit automatically:
+   - Transcribes using local `faster-whisper` (`src/media/asr-faster-whisper.js`) or Kaggle Whisper `large-v3` (`scripts/creator/transcribe.mjs`).
+   - Compares takes line by line (`src/edit/choose.js`, `src/edit/lines.js`), strips retakes/hesitations/long silences (over 0.8 s kept 0.3 s on face; over 0.36 s kept 0.22 s on B-roll), preserves trailing word decay, and respects phone audio-start offset (`0.12–0.15 s`).
+   - Holds any line missing from every take for explicit user confirmation (`src/edit/unheard.js`) instead of silently dropping lines.
+4. Fine-tune individual line choices, word trims (`trim.atWord`), and pause scales (`pauses.set`) inside `#/videos/<id>/edit` (`Cut` step).
 
-## 1. Look before you listen (1 min)
-- Run `ffprobe` on every file (duration, rotation) and make a 1-frame-every-2 s contact sheet.
-- Flag:
-  - other people in frame (children's faces never go out)
-  - black bars (Phone Link)
-  - hands reaching for the phone at the start or end
-  - glare on his glasses
-- A voice-only file (e.g. a WhatsApp audio) cannot go under the face video, because the lips would not match. Use it only for an audio-only video.
+## 2. Standalone CLI Tools (Custom Inspection or Recovery)
+When manual pre-flight screening or bespoke cutting is needed (always ask first before uploading creator media to Kaggle per `CLAUDE.md`):
+- **Privacy & framing triage (`scripts/creator/inspect.mjs`):** Samples 1 fps on Kaggle (`FLAGGED` / `NEEDS-REVIEW` / `NO-FLAGS-IN-SAMPLED-FRAMES`). Run summary check via `scripts/creator/inspect-summary.mjs`.
+- **Transcribe on Kaggle (`scripts/creator/transcribe.mjs`):** Whisper `large-v3`, `clock: 'file'`.
+- **Inspect words (`scripts/creator/words.mjs`):** Romanised cut-clock inspection (`src/media/romanise.js`).
+- **Slice clean take (`scripts/creator/cut-take.mjs`):** Builds derivative output in a new run folder; verify no mixed glasses vs no-glasses footage in one continuous take.
+- **Clean Kaggle artifacts (`scripts/creator/kaggle-cleanup.mjs`):** Always delete temporary private Kaggle datasets/notebooks right after importing outputs and keep cleanup receipts.
 
-## 2. Transcribe (5–8 min, background; uploads the audio, so it needs his go)
-- The audio goes up as a private dataset. The dataset and the notebook (its output holds the transcript) are deleted and checked: `cleanup-<run>.json`. A pending cleanup is reported, never hidden.
-```
-node scripts/creator/transcribe.mjs --out <work>/asr take1.mp4 take2.mp4
-node scripts/creator/words.mjs --whisper <work>/asr/take2.json --list
-```
-- The list shows each word with its number, its times and the long gaps. The gaps are the cut points.
-- Whisper writes Hindi script; you read it and romanise it.
-
-## 3. Choose the take and the cuts
-- Pick the take closest to the script, with nobody in the background and the cleanest start.
-- Cut:
-  - "Hello guys" and any greeting
-  - repeated words ("usmein usmein", "main… main")
-  - lines that are wrong about the product (check the real screen recording)
-  - the reach for the phone at the end
-- Keep what he added in his own words if it is correct ("Main India se hoon"). It is his voice.
-- Put every join inside a pause, with at least 0.4 s of quiet on the two sides together. The app then cuts there too and punches in, which hides the join.
-  - Find quiet ranges with the loudness of the sound (FFmpeg `silencedetect` misses room noise), not with Whisper's word times: Whisper stretches words over pauses.
-```
-node scripts/creator/cut-take.mjs --src take2.mp4 --keep 4.0-25.14,29.9-37.12,37.66-58.45 --out take2-cut.mp4
-```
-- Check a 1-fps sheet of the cut: no hand, no jump in the middle of a word.
-
-## 4. The script becomes what he said
-- Set each scene's `narration` to his actual words, romanised. Keep the scene split.
-- Validate (`hookCheck`, `unfinishedLines`) and save with `PUT /api/content/<id>/package`.
-- Fix on-screen steps that the cut removed. Example: no "Customization ON" step when that line was cut.
-
-## 5. The transcript for the captions
-- Write `roman.json`: Whisper word number → romanised word.
-  - `"5-6": "ChatGPT"` merges two words.
-  - `"69": "BCom student"` splits one into two.
-  - Leave out the words you cut and fillers like "ए".
-```
-node scripts/creator/words.mjs --whisper <work>/asr/take2.json --roman roman.json --keep <same as the cut> --out transcript.json
-```
-- Upload the cut take: Studio → Record / upload your take, or `POST /api/assets?kind=presenter_video&voice_consent=1&…`.
-- Then save the transcript with it: `POST /api/assets/<asset id>/transcript` (body = transcript.json). That starts a render.
-  - Add `"method"`: `"asr"` when every word time is Whisper's; `"mixed"` or `"estimated"` when some were spread by hand (mark those words `"est": true`); `"manual"` only after he checked them.
-  - Anything but asr/manual keeps the captions check manual.
-- Words you were not sure of (Whisper heard "par", you wrote "bhi"): list them for him to check by ear.
-
-## Batch changes
-- Several changes each start a render.
-- Read the worker state first (`GET /api/ops` → `ops.paused.worker`). Pause it only if it was running (`POST /api/ops/pause {component:'worker', paused:true}`), apply the changes, then restore the earlier state: one run, not five.
+## 3. Recording Advice to Share When Needed
+If audio/framing needs re-shooting: use the native phone camera app (portrait, 1080p, fixed 30 fps), front lighting, verify clip-on mic plug-in before rolling, and transfer as a document file rather than compressed WhatsApp video.

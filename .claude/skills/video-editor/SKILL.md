@@ -1,0 +1,39 @@
+---
+name: video-editor
+description: Use the 7-step full-screen AI Video Editor (#/videos/<id>/edit) effectively — timeline editing, word-boundary trim, per-cue caption timing & preview, voice candidate audition, Suggest edits (beta) AI proposals & Changes undo/restore log, 16 Motion Effects, and multi-clip Shots assembly.
+---
+
+# Interactive AI Video Editor Guide
+
+Open the full-screen editor from any rendered video via **Edit video** (`#/videos/<id>/edit` in v2, or deep-linked to a step with `?step=<key>`). Every edit saves immediately to the revision-checked **editor draft** (`src/content/edit-drafts.js`, `src/content/edit-project.js`) **without queuing any render** until you click **Apply** (`editor-workspace.js`).
+
+## 1. The 7 Steps (`public/js/views/editor-workspace-step.js`)
+1. **Cut (`?step=cut`):**
+   - **Pauses slider** (over your face `x0.6–x1.4`, over B-roll `x0.6–x1.4`) when a `takePlan` exists (`pauses.set`).
+   - **Edit Room (`public/js/views/studio-editroom.js`):** 3-pane storyboard + 9:16 preview player + scene inspector + multi-track interactive timeline (`Voice`, `Captions`, `Music`, `Visuals`, `Events`) with active playback highlighting, reference source waveform (`src/media/waveform-peaks.js`), scene drag-reorder (`point.move`), split (`point.split`), duplicate/remove, line keep/leave decisions (`line.decision`), **Word-Trim** (`trim.atWord`), canvas overlay handles (`studio-editroom-canvas.js`), and version history restore.
+2. **Captions (`?step=captions`):**
+   - Switch **Layout** (`chunk` vs `kinetic-word` / `kinetic-phrase`), **Highlight style** (5 styles), font size, and drag **On-Canvas Position Handle** (`public/js/views/editor-canvas-overlay.js`).
+   - Tune individual caption cues (`±0.1 s` nudges and text edits via `caption.override`), using the per-cue **Play** button (`data-cue-seek`) to jump the preview video directly to that cue's start time before applying.
+3. **Hook (`?step=hook`):** Pick or switch opening 3-second hook variants (`public/js/views/studio-hooks.js`, `src/content/hook-choice.js`).
+4. **Sounds (`?step=sounds`):**
+   - Configure background music track, mute toggle, level (dB), fade-in/out (`0–5 s`), auto-ducking, and SFX on cuts (`public/js/views/studio-editroom.js` / `editor-workspace-step.js`).
+   - **Voice Audition (`src/content/voice-candidates.js`, `src/content/voice-pick.js`):** Play and compare candidate TTS takes per narration unit and click **Use this** (`voice.pick`).
+5. **Cover (`?step=cover`):** Generate or pick portrait-cropped cover frames (`public/js/views/studio-covers.js`, `src/media/covers.js`, `src/media/cover-choice.js`).
+6. **Export (`?step=export`):** Export the final approved upload folder and generate platform aspect variants / before-after delivery previews (`src/content/delivery.js`, `src/content/editor-delivery.js`).
+7. **Effects (`?step=effects`):** Add/edit timed **Motion Effects** (`src/moves/index.js`, `src/media/editor-motion.js`) across **16 built-in vector/canvas move modules** (`src/moves/lib/`: `progress-chip`, `checklist`, `step-card`, `count-up`, `workflow-card`, `chapter-dots`, `comment-cta`, `info-card`, `type-reveal`, `code-card`, `dot-grid`, `kinetic-word`, `count-up-3d`, `apple-toggles`, `countdown-flip`, `huge-strike`), synced to spoken word anchors.
+
+## 2. Fast Keyboard Ergonomics & Range Preview
+- **Workspace shortcuts (when not typing in a field):**
+  - `Space` — Play / Pause active preview video
+  - `[` / `]` — Step backward / forward `0.25 s` (`Shift+[` / `Shift+]` = `1 s`)
+  - `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`) — Undo / Redo inside the Cut room
+  - `Ctrl+S` — Apply draft changes cleanly
+- **Preview a section (`src/content/editor-range-preview.js`):** Use the right-hand preview pane (`From` / `To` scene selectors) to render only a small scene slice before committing a full Apply.
+
+## 3. Suggest Edits (beta) & Changes Log (`R5`)
+- Turn **Suggest edits (beta)** on in **Settings → AI** (`#/settings/ai`, requires `AI Edit` set to **Free** or **Local**; persisted as `settings.aiEdit.proposals`).
+- Inside `#/videos/<id>/edit`, ask for structured edit proposals (`src/content/edit-propose/job.js`, `public/js/views/editor-suggest.js`), tick only the exact changes you want (`tick to apply`), or undo/restore any AI/manual step via the **Changes** drawer (`public/js/views/editor-changes.js`, `src/content/edit-history.js`).
+- Guarded states (`approved`, `scheduled`) require double-click confirmation on **Apply** because applying creates a new unapproved version cleanly.
+
+## 4. Multi-Clip Shots Assembly (`#/videos/<id>/tools?tab=shots`)
+Use **Recordings / Shots** (`public/js/views/studio-shots.js`, `src/content/shot-project.js`, `src/web/api-shot-project.js`) to bind uploaded real footage or labelled Veo Flow MP4s per scene/shot, trim `sourceIn`, split shots, and queue a local needs-review assembly.
