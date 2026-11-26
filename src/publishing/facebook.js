@@ -294,13 +294,17 @@ export async function facebookFindRecentReel({ token, version, pageId, descripti
   return found ? { id: String(found.id), permalink: absolute(found.permalink_url) ?? `https://www.facebook.com/reel/${found.id}/` } : null;
 }
 
+// 506: Facebook calls the post a duplicate, so one with this text may already be on the Page.
+const DUPLICATE_POST = 506;
+
 /**
  * Whether an answer to the post request proves Facebook made no post: an HTTP 4xx (never 408) with a Graph error that
- * is not transient and not one of the "unknown" codes 1 and 2. Any other answer may follow a post that was made.
+ * is not transient, not one of the "unknown" codes (-1, 1, 2) and not the duplicate-post code. Any other answer may
+ * follow a post that was made.
  */
 function surelyRefused({ status, json }) {
   const e = json?.error;
-  return status >= 400 && status < 500 && status !== 408 && Number.isInteger(e?.code) && e.code !== 1 && e.code !== 2 && !e.is_transient;
+  return status >= 400 && status < 500 && status !== 408 && Number.isInteger(e?.code) && e.code > 2 && e.code !== DUPLICATE_POST && !e.is_transient;
 }
 
 /**

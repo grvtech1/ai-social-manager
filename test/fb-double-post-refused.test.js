@@ -64,6 +64,8 @@ const UNKNOWN = [
   ['400 marked transient', graphRefusal(400, { code: 100, is_transient: true })],
   ['400 code 1 (unknown error)', graphRefusal(400, { code: 1 })],
   ['400 code 2 (service error)', graphRefusal(400, { code: 2 })],
+  ['400 code -1 (unexpected error)', graphRefusal(400, { code: -1 })],
+  ['400 code 506 (duplicate post: one with this text exists)', graphRefusal(400, { code: 506 })],
   ['408 request timeout', graphRefusal(408, { code: 100 })],
   ['200 with a Graph error', graphRefusal(200, { code: 100 })],
   ['200 without an id', reply(200, {})],
