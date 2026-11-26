@@ -944,14 +944,15 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   if (session.containerId) {
     const st = await instagramContainerStatus({ token: t.access_token, version, containerId: session.containerId });
     if (st.code === 'PUBLISHED') {
-      const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup });
-      if (found) return markPublished(found.id, found.permalink);
-      // The container reports PUBLISHED — the Reel is on Instagram — but caption search found nothing.
-      // This is proof the Reel is live, not proof it is missing. Clearing the session and re-uploading
-      // would create a duplicate public post. Leave the post for manual resolution instead.
+      // The container reports PUBLISHED — the Reel is on Instagram. A caption search that finds nothing, or fails, is not
+      // proof it is missing: clearing the session and re-uploading would create a duplicate public post.
       // needsManualCheck opens his two ways out: paste the Reel's link (Studio → posted by hand) or Retry here.
       const hint = 'Instagram says this Reel was published, but the app could not find it on your account. Open Instagram: if the Reel is there, paste its link in Studio → "I posted it by hand" to mark it published; if it is not there, press Retry to upload it again.';
-      setPost(db, postId, { state: 'needs_reconciliation', recovery_hint: hint, upload_session_json: JSON.stringify({ ...session, needsManualCheck: true }) });
+      const waitForOwner = () => setPost(db, postId, { state: 'needs_reconciliation', recovery_hint: hint, upload_session_json: JSON.stringify({ ...session, needsManualCheck: true }) });
+      const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup })
+        .catch((err) => { waitForOwner(); throw err; }); // the job still fails (and retries): a later search can settle it
+      if (found) return markPublished(found.id, found.permalink);
+      waitForOwner();
       log('Instagram: container PUBLISHED but Reel not found by caption — needs manual check', null, 'warn');
       return { state: 'needs_reconciliation', needsManualCheck: true };
     }

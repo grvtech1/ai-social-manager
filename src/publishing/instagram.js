@@ -225,6 +225,15 @@ export function configIssueNote(code) {
 }
 
 /**
+ * The Reel is live but cannot be named (`cause`: the search for it failed). "uncertain" sends the post to the
+ * publisher's platform check, which ends in the owner's manual check: media_publish is never sent for it again.
+ */
+const publishedNotFound = (cause = null) => new IntegrationError(
+  `Instagram says this Reel is already published, but ${cause ? `the search for it failed (${cause.message})` : 'the app has not found it yet'}. Nothing more is sent.`.slice(0, 400),
+  { details: { uncertain: true, alreadyPublished: true } },
+);
+
+/**
  * Publish a Reel step by step. `state` is persisted by the caller after each step so a crash
  * resumes (never a second container or a second publish).
  */
@@ -268,14 +277,14 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
       if (st.code === 'FINISHED') break;
       if (st.code === 'PUBLISHED') {
         // A state saved without createdAt (an older run): the last two hours, never yesterday's post.
-        const found = await instagramFindRecent({ token, version, userId, caption: meta.caption, sinceIso: s.createdAt ?? new Date(Date.now() - 2 * 3600_000).toISOString() });
-        if (found) {
-          s = { ...s, mediaId: found.id };
-          await onState(s);
-        }
+        const found = await instagramFindRecent({ token, version, userId, caption: meta.caption, sinceIso: s.createdAt ?? new Date(Date.now() - 2 * 3600_000).toISOString() })
+          .catch((err) => { throw publishedNotFound(err); });
+        if (!found) throw publishedNotFound();
+        s = { ...s, mediaId: found.id };
+        await onState(s);
         break;
       }
-      if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not process the video: ${st.detail ?? 'unknown error'}`, { details: { containerFailed: true } });
+      if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not process the video:${st.detail ?? 'unknown error'}`, { details: { containerFailed: true } });
       if (st.code === 'EXPIRED') throw new IntegrationError('The Instagram container expired (24 h) before publishing', { details: { containerFailed: true } });
       if (Date.now() > deadline) throw new IntegrationError('Instagram is still processing the video after 10 minutes', { retryable: true, details: { stillProcessing: true } });
       if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped while Instagram processed the video; it can resume later');
