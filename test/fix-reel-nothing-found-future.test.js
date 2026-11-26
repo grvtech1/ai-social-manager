@@ -72,3 +72,11 @@ test('a time just passed is still published straight away, as the slot would hav
   assert.ok(Date.parse(job.run_after) <= Date.now(), job.run_after);
   assert.match(postRow(ctx.db, ctx.postId).recovery_hint, /published again now/);
 });
+
+test('a post whose approval was replaced never makes the video read "scheduled"', async (t) => {
+  fakePlatforms(t);
+  const ctx = await planned('future-replaced', 'instagram', 6 * HOUR, 'approved');
+  ctx.db.run("UPDATE posts SET approval_id = 'apr_earlier' WHERE id = ?", ctx.postId);
+  await check(ctx);
+  assert.equal(itemState(ctx), 'approved');
+});

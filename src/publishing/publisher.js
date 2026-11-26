@@ -943,7 +943,8 @@ export function nothingOnPlatform({ db, settings, post, why, log = () => {}, now
     db.tx(() => {
       setPost(db, post.id, { state: 'scheduled', upload_session_json: null, last_error: null, recovery_hint: msg });
       enqueue(db, { type: 'publish.post', payload: { postId: post.id }, runAfter: ahead ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${post.id}:nothing-found:${post.attempts}`, allowRepeat: true });
-      if (!ahead) return;
+      // The video follows only a post of its active approval: the job of any other is refused when its time comes.
+      if (!ahead || activeApproval(db, post.content_id)?.id !== post.approval_id) return;
       const live = db.get("SELECT 1 AS live FROM posts WHERE content_id = ? AND state = 'published' LIMIT 1", post.content_id);
       moveContent(db, post.content_id, live ? 'published' : 'scheduled', msg);
     });
