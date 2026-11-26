@@ -929,18 +929,23 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
 }
 
 /**
- * Reconciliation found nothing on the platform, so publishing again cannot make a duplicate. Within the slot's grace
- * (or the late window under "publish_if_within_window") it is published again straight away, as the slot would have;
- * later it is missed and waits for him (Reschedule / Publish now), like any missed slot.
+ * Reconciliation found nothing on the platform, so publishing again cannot make a duplicate. A post whose time is still
+ * ahead is queued for that time. Within the slot's grace (or the late window under "publish_if_within_window") it is
+ * published again straight away, as the slot would have; later it is missed and waits for him (Reschedule / Publish
+ * now), like any missed slot.
  */
 export function nothingOnPlatform({ db, settings, post, why, log = () => {}, now = Date.now() }) {
   const late = lateDecision(settings, post.scheduled_at, now);
   if (late.publish) {
-    const msg = `${why} Nothing is on the platform, so it is published again now (no duplicate possible).`;
+    const ahead = new Date(post.scheduled_at).getTime() > now;
+    const msg = `${why} Nothing is on the platform, so it is published ${ahead ? 'at its planned time' : 'again now'} (no duplicate possible).`;
     // One transaction, and one job per publish attempt: a reconciliation run again after a crash finds the same job.
     db.tx(() => {
       setPost(db, post.id, { state: 'scheduled', upload_session_json: null, last_error: null, recovery_hint: msg });
-      enqueue(db, { type: 'publish.post', payload: { postId: post.id }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${post.id}:nothing-found:${post.attempts}`, allowRepeat: true });
+      enqueue(db, { type: 'publish.post', payload: { postId: post.id }, runAfter: ahead ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${post.id}:nothing-found:${post.attempts}`, allowRepeat: true });
+      if (!ahead) return;
+      const live = db.get("SELECT 1 AS live FROM posts WHERE content_id = ? AND state = 'published' LIMIT 1", post.content_id);
+      moveContent(db, post.content_id, live ? 'published' : 'scheduled', msg);
     });
     log(msg);
     return { state: 'scheduled', resumed: true };
