@@ -1,53 +1,44 @@
 ---
 name: screen-demo-prep
-description: Prepare the creator's phone or laptop screen recording for a demo point — check what it really shows, cut out private parts (home screen, chat history, account/plan, notifications), trim to the useful action, and attach it to the right point. Use when a screen recording arrives or a demo point needs one.
+description: Prepare phone or laptop screen recordings cleanly for tutorial points — configure in-app OCR privacy blur and idle speedup, pre-screen and cut sensitive UI (home screen, chat history, account/plan badges, notifications), frame cleanly without black bars, and attach demos to the right scenes. Use when a screen recording arrives or a demo point needs real UI proof.
 ---
 
-# Screen recording for a demo point
+# Prepare Screen Recordings for Demo Points
 
-A demo point always shows the real screen (QC `demo.real`). A phone recording plays in the clip half under his face.
-- It is width-filled automatically (`autozoom.js`), and while typing it follows the text, not the keyboard.
-- It should only contain what the point says.
+Every tutorial or proof point shows the real screen (`demo.real` QC) cleanly — never fake slides repeating narration, and never unblurred personal handles, emails, chat history, plans, keys, or notifications (`CLAUDE.md`, `src/qc/privacy-confirm.js`).
 
-## 0. Machine first look (uploads frames, so it needs his go)
-- Look at the contact sheet locally first (step 1). Cut the clearly private parts before any upload.
-- Then, with his go (private Kaggle dataset; dataset and notebook deleted and checked; about 5 min + 2 s a frame):
-```
-node scripts/creator/inspect.mjs --out <work>/inspect --screen screen.mp4
-```
-- Nemotron names the screen at every sampled second and marks the private stretches.
-  - Unanswered or unparsed seconds show as UNKNOWN, and the file stays NEEDS-REVIEW.
-  - It samples 1 frame a second, so a notification shorter than that can be missed: watch the clip once.
-- The private text it read stays in `inspect-<run>.json`, not printed. In its trial it found his name, his plan and his work email in a notification.
-- It misses chat titles inside a list, which is why a chat list is always cut whole.
+## 1. Machine Pre-Screen & Manual 1-fps Watch (Before Cloud Upload)
+1. **Watch at 1 fps locally first:** Generate a 1-fps contact sheet and cut clearly private stretches **before any cloud upload**. Always flag and cut:
+   - Phone home screen & app icons
+   - Chat history list (always cut chat lists whole — automated OCR/Nemotron misses chat titles inside lists)
+   - Profile/account screen showing name or paid plan (*"Plus"* contradicts *"free plan mein bhi"*)
+   - Notification shade & other switched apps
+2. **Cloud privacy pre-screen (`scripts/creator/inspect.mjs`, asks permission once before Kaggle upload):**
+   ```powershell
+   node scripts/creator/inspect.mjs --out <work>/inspect --screen screen.mp4
+   ```
+   - Keeps recognized private text in `inspect-<run>.json` only (never printed). Anything unparsed stays `UNKNOWN` / `NEEDS-REVIEW`. Because it samples at 1 fps (~5 min + ~2 s/frame), brief notifications (< 1 s) can slip past — still watch the clip once.
+3. **Facts follow real UI:** Verify every toggle/menu named in the script exists in the real app recording; fix the script or cut if the UI differs.
 
-## 1. Watch it at 1 fps (contact sheet) and write down the seconds of:
-- **Private, cut it:**
-  - the home screen and app icons
-  - the chat history list
-  - the profile with his name and plan ("Plus" contradicts "free plan mein bhi")
-  - the notification shade
-  - other apps
-- **Useful, keep it:**
-  - the menu path (e.g. Settings → Personalization → Custom instructions)
-  - the typing
-  - the result
-- **Facts:** the real UI decides the script. Once the script said "Customization on karo" and no such toggle existed. Fix the script or the cut, never show something different from what is said.
+## 2. Automatic In-App Pipeline (First Choice)
+The app processes uploaded recordings directly (`src/media/screen-privacy.js`, `src/media/screen-analyze.js`, `src/media/screen-render.js`, `src/media/autozoom.js`, `src/media/cursor-track.js`, `src/media/screen-stabilize.js`):
+1. Check **Settings → Voice & video → Recordings** (`#/settings/voice?tab=recordings`):
+   - `production.screenTutorial.privacyBlur` + `alwaysBlur` — OCR text blur + custom terms (`src/media/screen-ocr.js`).
+   - `production.screenTutorial.idleSpeedUp` + `idleMaxSpeed` — compacts static pauses (`src/media/screen-activity.js`).
+   - `production.screenTutorial.stabilize` + `followCursor` — smooths camera jitter and width-fills/auto-zooms onto active typed text (`autozoom.js` follows text, not keyboard).
+2. Upload to `#/videos/<id>` (**Takes** / **Other tools → Recordings**) to produce blurred/cropped derivatives with blurred backdrop fill (`src/media/active-area.js`, zero black bars).
+3. Refine edge cases in `public/js/views/screen-panel.js` (custom time ranges, crop boxes, extra blur boxes), then let the **creator personally watch and tick the manual privacy sign-off** before QC unlocks approval.
 
-## 2. Cut one clip per demo point (no sound needed)
-```
+## 3. Manual Per-Point Demo Cuts & Live Web Cards
+When cutting bespoke clips manually (no audio track needed):
+```powershell
 ffmpeg -ss <start> -to <end> -i screen.mp4 -an -c:v libx264 -crf 16 -pix_fmt yuv420p -r 30 point3.mp4
 ```
-- **Typing:**
-  - End the clip when the text is complete. A shorter clip holds its last frame (the typed text stays readable).
-  - Cut before the keyboard is closed and re-opened: the text box jumps and the view loses it.
-- **Scrolling:** keep only the scroll that lands on the target.
+- **Typing shots:** End once the typed text is complete (shorter clips hold their final readable frame); cut before the keyboard closes and re-opens so the input box does not jump.
+- **Scrolling shots:** Keep only the scroll segment landing squarely on the target.
+- **Attach via API:** Upload `POST /api/assets?kind=screen_recording&usage_rights=owned&content_id=<id>` and link `POST /api/content/<id>/clips { sceneId, kind: 'recording', assetId }`.
+- **Live web cards (`scripts/creator/page-bands.cjs`):** For web announcements, docs, or pricing sections without raw screen recordings, capture full-bleed card clips (`src/media/page-capture.js`, `src/media/page-motion.js`) formatted to card shape (`isFramedFor`).
 
-## 3. Attach it
-- Upload with `POST /api/assets?kind=screen_recording&usage_rights=owned&content_id=<id>`.
-- Then attach it with `POST /api/content/<id>/clips {sceneId, kind:'recording', assetId}`.
-- One recording per demo point. The point's visual becomes "Real screen recording", with the source line from the package.
-
-## 4. Check in the review
-- Full-size frames: the UI text must be readable on a phone. A tall recording shown whole in the wide box is unreadable.
-- The view must sit on the action: the box being typed in, the toggle being switched.
+## 4. Placement & Phone Readability Rules
+- **Verify full-size split frames (`video-review`):** UI text must stay legible on a phone (a tall vertical phone screen shrunk uncropped inside a horizontal half-box becomes unreadable — use `split` + `autozoom.js` tap zoom or `cutaway` full-screen view cleanly clear of the bottom-quarter platform overlay).
+- **Show don't replace:** Never swap a real product demo point with Veo/AI synthetic B-roll (`broll-shots`).

@@ -5,7 +5,7 @@
 import { instagramCommentCount, instagramCommentsPage, instagramPrivateReply, instagramReply, instagramToken } from '../publishing/instagram.js';
 import { getAccount } from '../publishing/oauth.js';
 import { getOps, getSettings } from '../core/settings.js';
-import { classifyComment } from './comments.js';
+import { classifyComment } from './classify.js';
 import { AppError, invalid, notFound, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, truncate } from '../core/util.js';
 import { currentVersion, addVersion, getItem } from '../content/store.js';

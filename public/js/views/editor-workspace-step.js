@@ -3,6 +3,7 @@
 // send the Edit room's own commands to the same draft: nothing renders until Apply.
 // Slice 8 (M2): a 7th step "Effects" (Hinglish: "Effects") manages move_timelines and shows the live preview overlay.
 import { api, html, raw, mount, remount, toast, state } from '../lib.js';
+import { settingsHref, videoHref } from '../app-links.js';
 import { STEP_DESCS } from '../strings.js';
 import { timelineOf } from '../editor-model.js';
 import { timelineTracks, wireTimelineTracks } from './studio-editroom-tracks.js';
@@ -155,6 +156,7 @@ async function captionsStep(el, ctx) {
                   </label>
                 </span>
                 <input class="ew-cue-txt" type="text" maxlength="400" data-cue-t="${i}" aria-label="Caption text">
+                <button class="btn small ew-cue-seek" type="button" data-cue-seek="${i}" aria-label="Preview cue ${i + 1}">Play</button>
                 <button class="btn" type="button" data-cue-save="${i}">Apply</button>
               </div>`)}
           </div>`
@@ -202,6 +204,21 @@ async function captionsStep(el, ctx) {
         const code = btn.dataset.nudge;       // 's-', 's+', 'e-', 'e+'
         const inp = el.querySelector(code.startsWith('s') ? `[data-cue-s="${i}"]` : `[data-cue-e="${i}"]`);
         if (inp) inp.value = Math.max(0, Number(inp.value) + (code.endsWith('+') ? 0.1 : -0.1)).toFixed(1);
+      }));
+      // Jump preview player to cue start so timing nudges can be checked right away
+      el.querySelectorAll('[data-cue-seek]').forEach((btn) => btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.cueSeek);
+        const sEl = el.querySelector(`[data-cue-s="${i}"]`);
+        const vid = ctx.previewVideo?.();
+        if (!sEl || !vid) return;
+        const t = Math.max(0, Number(sEl.value) - 0.05);
+        if (!Number.isFinite(t)) return;
+        const seekAndPlay = () => {
+          vid.currentTime = Number.isFinite(vid.duration) ? Math.min(vid.duration, t) : t;
+          vid.play?.().catch(() => {});
+        };
+        if (vid.readyState >= 1 || Number.isFinite(vid.duration)) seekAndPlay();
+        else { vid.addEventListener('loadedmetadata', seekAndPlay, { once: true }); vid.load?.(); }
       }));
       // Save buttons: send caption.override command through the draft API
       el.querySelectorAll('[data-cue-save]').forEach((btn) => btn.addEventListener('click', () => {
@@ -295,7 +312,7 @@ async function soundsStep(el, ctx) {
   return mountDraftPanel(el, ctx, {
     title: 'Sounds',
     help: html`Music dips by itself whenever you speak (ducking is always on); sound effects mark the cuts. Levels are in dB (0 = full).
-      Voice clean-up: ${state.settings?.production?.cleanup?.enabled ? 'on' : 'off'} · AI noise removal: ${state.settings?.cloud?.voiceEnhance ? 'on' : 'off'} (<a href="#/setup">Settings</a>).`,
+      Voice clean-up: ${state.settings?.production?.cleanup?.enabled ? 'on' : 'off'} · AI noise removal: ${state.settings?.cloud?.voiceEnhance ? 'on' : 'off'} (<a href="${settingsHref('sound', { v1: '' })}">Settings</a>).`,
     body: (draft) => {
       const edits = draft.project.package.editSettings ?? {};
       const music = { ...state.settings?.production?.music, ...edits.music };
@@ -346,7 +363,7 @@ async function cutStep(el, ctx) {
     const tighten = state.settings?.production?.tighten;
     cleanupTools = await mountDraftPanel(el.querySelector('.ew-cut-tools'), ctx, {
       title: 'Pauses',
-      help: html`Gaps between your sentences, longer or shorter. Your voice is never sped up. Jump cuts in Settings: ${tighten?.enabled ? `on, longest pause ${tighten.maxPause} s` : 'off'} (<a href="#/setup">change</a>).`,
+      help: html`Gaps between your sentences, longer or shorter. Your voice is never sped up. Jump cuts in Settings: ${tighten?.enabled ? `on, longest pause ${tighten.maxPause} s` : 'off'} (<a href="${settingsHref('sound', { v1: '' })}">change</a>).`,
       withTrack: false,
       afterSave: ctx.refresh,
       body: (d) => {
@@ -381,7 +398,7 @@ async function exportStep(el, { d, refresh, current }) {
   const approved = ['approved', 'scheduled', 'published', 'failed'].includes(d.item.state) && d.item.approved_version_id && !d.reviewRequired;
   remount(el, html`<div class="ew-step-card"><h2>Export</h2>
     <p class="help">${approved ? 'Make the upload package, or other sizes below.' : 'Approve the video on its page first; the package is made from the approved version.'}</p>
-    ${approved ? html`<button class="btn primary" type="button" data-ew-export>Export package</button><pre class="ew-export-dir" hidden></pre>` : html`<a class="btn" href="#/studio/${d.item.id}">Go to approval</a>`}
+    ${approved ? html`<button class="btn primary" type="button" data-ew-export>Export package</button><pre class="ew-export-dir" hidden></pre>` : html`<a class="btn" href="${videoHref(d.item.id)}">Go to approval</a>`}
     <div class="ew-delivery"></div></div>`);
   el.querySelector('[data-ew-export]')?.addEventListener('click', async (e) => {
     e.currentTarget.disabled = true;
@@ -556,8 +573,8 @@ async function effectsStep(el, ctx) {
       });
     });
 
-    // Param change (number / text / list textarea / select): update localMoves, refresh the dirty
-    // indicator, and signal the preview overlay — all within < 100 ms.
+    // Param change (number / text / list textarea / select): update localMoves, toggle dirty state and
+    // refresh the preview overlay in place — never call paint() here, or typing loses focus on every keystroke.
     root.querySelectorAll('[data-param-key]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const uid = inp.dataset.paramMove;
@@ -570,9 +587,11 @@ async function effectsStep(el, ctx) {
           if (m.uid !== uid) return m;
           return { ...m, params: { ...m.params, [key]: rawVal } };
         });
-        // Re-render to show the dirty indicator and the updated params.
-        paint();
-        // Also signal the preview overlay to redraw immediately.
+        const dirtyNow = JSON.stringify(localMoves) !== JSON.stringify(timeline?.moves ?? []);
+        const dirtyEl = root.querySelector('.ew-effects-dirty');
+        if (dirtyEl) dirtyEl.hidden = !dirtyNow;
+        const saveBtn = root.querySelector('[data-effects-save]');
+        if (saveBtn) saveBtn.disabled = busy || !dirtyNow;
         previewCleanup?.refresh?.();
       });
     });
@@ -630,13 +649,25 @@ async function effectsStep(el, ctx) {
       }
     });
 
-    // Approve.
+    // Approve: save any unsaved local param/word edits first so server approval reflects what is shown.
     root.querySelector('[data-effects-approve]')?.addEventListener('click', async () => {
       if (busy) return;
+      // The server stores only kept moves and refuses an empty list, so saving first would lose the moves for nothing.
+      if (!localMoves.some((m) => m.status !== 'drop')) {
+        errorMsg = 'Keep at least one move before approving. Nothing was saved.';
+        paint();
+        return;
+      }
       busy = true;
       errorMsg = '';
       paint();
       try {
+        if (JSON.stringify(localMoves) !== JSON.stringify(timeline?.moves ?? [])) {
+          const saved = await api('POST', ep('save'), { versionId: ctx.d.version?.id, moves: localMoves });
+          timeline = saved;
+          timelineTokens = saved.styleTokens ?? timelineTokens;
+          localMoves = JSON.parse(JSON.stringify(saved.moves ?? []));
+        }
         const result = await api('POST', ep('approve'), { versionId: ctx.d.version?.id });
         timeline = result;
         toast('Effects approved. They will appear in the render after applying.');
@@ -658,7 +689,7 @@ async function effectsStep(el, ctx) {
 
   return () => {
     alive = false;
-    previewCleanup?.();
+    previewCleanup?.cleanup?.();
   };
 }
 

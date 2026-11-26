@@ -2,6 +2,7 @@
 // and topic picture are designed), shown about the size people see them, and the one he chooses. Only a cover he
 // chooses is ever sent to YouTube or Instagram.
 import { api, act, html, mount, toast, field, fmtDate } from '../lib.js';
+import { inboxHref } from '../app-links.js';
 import { canCoverFromFace } from '../can-do.js';
 
 const LOOKS = Object.freeze({ pro: 'Pro (clean, topic colour)', blast: 'Blast (rays, yellow word, red ring)', depth: 'Depth (big word behind you)' });
@@ -68,7 +69,7 @@ export async function mountCovers(body, d, jobs, refresh, stillShown = () => tru
       <div class="row small">${Object.entries(LOOKS).map(([k, label]) => html`<label class="check"><input type="checkbox" name="look" value="${k}" checked> <span>${label}</span></label>`)}</div>
       ${reusable ? html`<label class="check small"><input type="checkbox" name="same" checked> <span>Same frames as the latest covers: only the words, badge or picture change (a few seconds)</span></label>` : ''}
       <button class="btn primary" type="button" data-make ${running ? 'disabled' : ''}>${running ? 'Making covers…' : 'Make covers'}</button>
-      <span class="help">New frames from your clip take a few minutes on this PC (about 4 for a long clip) and need the Python with MediaPipe named as pythonExe in data\\local-tools.json. Cover ke baare mein sawaal? <a href="#/community">Community → DM</a></span>
+      <span class="help">New frames from your clip take a few minutes on this PC (about 4 for a long clip) and need the Python with MediaPipe named as pythonExe in data\\local-tools.json. Cover ke baare mein sawaal? <a href="${inboxHref()}">Community → DM</a></span>
     </form>
     ${failed ? html`<div class="alert danger"><span>Last try failed: ${failed.last_error}</span></div>` : ''}
     ${latest ? html`

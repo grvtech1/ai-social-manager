@@ -8,6 +8,7 @@ import { FREE_LEGS, legStatus, freeKeyWarning, AI_FIELDS, ALL_AI_FIELDS } from '
 import { getPath } from './settings-a.values.js';
 import { loadAi, loadSecrets } from './ai.api.js';
 import { mountChooser } from './ai.chooser.js';
+import { suggestHtml, wireSuggest } from './ai.suggest.js';
 import { secretsHtml, secretActions } from './ai.secrets.js';
 import { control, bindSettingsForm } from './settings-a.form.js';
 import { button } from '../../ui/button.js';
@@ -53,12 +54,12 @@ function toolsHtml(tools) {
 }
 
 /** The AI tab's markup. data = { settings (saved), aiPause, problems, secrets, legBudgets, tools }. The chooser mounts into [data-slot="chooser"]. */
-export function aiHtml(data, { open = true } = {}) {
+export function aiHtml(data, { open = true, readOnly = false } = {}) {
   const has = hasKey(data.secrets);
   const A = T.ai;
   const toolsReady = data.tools && ['localAi', 'speech', 'ffmpeg'].every((k) => data.tools[k]?.ready);
   const spend = data.settings.budget?.dailyUsd;
-  return html`<div data-slot="notes">${notesHtml(data, has)}</div><div data-slot="chooser"></div>
+  return html`<div data-slot="notes">${notesHtml(data, has)}</div><div data-slot="chooser"></div><div data-slot="suggest">${suggestHtml(data.settings, { readOnly })}</div>
 <div data-slot="form" class="pp-set-formroot">
 ${fold({ open, id: 'ai-free', title: A.free.title, state: data.settings.ai.freeFallbacks ? T.common.on : T.common.off, sub: A.free.sub, body: html`${group(AI_FIELDS.free.slice(0, 1), data.settings)}<div data-slot="legs">${legsHtml(data.settings, data.legBudgets, has)}</div>${group(AI_FIELDS.free.slice(1), data.settings)}` })}
 ${fold({ open, id: 'ai-tasks', title: A.tasks.title, sub: A.tasks.sub, body: group(AI_FIELDS.tasks, data.settings) })}
@@ -74,6 +75,7 @@ export async function render(bodyEl, rest, params = {}, ctx = {}, deps = {}) {
   const saved = () => ctx.edits.settings();
   let data = null;
   let chooser = null;
+  let stopSuggest = () => {};
   let keysChanged = false;
   let formBinding = null;
   let tabs = null;
@@ -83,13 +85,21 @@ export async function render(bodyEl, rest, params = {}, ctx = {}, deps = {}) {
   bodyEl.append(host);
 
   const has = () => hasKey(data.secrets);
-  const chooserCtx = () => ({ settings: saved, has: (name) => has()(name), readOnly, onKeys: () => tabs.tabs.select('secrets', { focus: true }), onSaved: async () => { await ctx.refresh(); } });
+  const drawSuggest = () => {
+    const slot = host.querySelector('[data-slot="suggest"]');
+    if (!slot) return;
+    stopSuggest();
+    slot.innerHTML = String(suggestHtml(saved(), { readOnly }));
+    stopSuggest = wireSuggest(slot, { onSaved: async () => { await ctx.refresh(); drawSuggest(); }, readOnly }, deps);
+  };
+  const chooserCtx = () => ({ settings: saved, has: (name) => has()(name), readOnly, onKeys: () => tabs.tabs.select('secrets', { focus: true }), onSaved: async () => { await ctx.refresh(); drawSuggest(); } });
 
   async function drawAi(panel) {
     data = { ...(await loadAi(deps)), settings: saved() };
-    panel.innerHTML = String(aiHtml(data, { open: isWide() }));
+    panel.innerHTML = String(aiHtml(data, { open: isWide(), readOnly }));
     chooser = mountChooser(panel.querySelector('[data-slot="chooser"]'), chooserCtx(), deps);
     chooser.catch((err) => problem(errorText(err), host)); // not awaited: the model list is a live call and the rest of the tab must not wait for it
+    drawSuggest();
     const formRoot = panel.querySelector('[data-slot="form"]');
     if (readOnly) lockControls(formRoot);
     formBinding?.destroy();
@@ -121,5 +131,5 @@ export async function render(bodyEl, rest, params = {}, ctx = {}, deps = {}) {
     onShow: (id) => { if (id === 'ai') refreshStatus().catch((err) => problem(errorText(err), host)); },
   });
   const stop = bindActions(bodyEl, { 'to-keys': () => { tabs.tabs.select('secrets', { focus: true }); } }, (err, el) => problem(errorText(err), el));
-  return { destroy() { stop(); tabs.destroy(); formBinding?.destroy(); } };
+  return { destroy() { stopSuggest(); stop(); tabs.destroy(); formBinding?.destroy(); } };
 }

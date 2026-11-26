@@ -35,6 +35,7 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
   let disposed = false;
   let dragId = null;
   let lastTime = 0;
+  let canvasMode = 'off';
   let tab = 'story';
   let error = '';
   let cleanupCanvas=null;
@@ -108,7 +109,7 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
       ${error ? html`<div class="alert danger" role="alert">${error}</div>` : ''}
       <div class="edit-workspace">
         <aside class="edit-story" aria-label="Story and media"><div class="row"><button class="btn sm" data-view="story" aria-pressed="${tab === 'story'}">Story</button><button class="btn sm" data-view="media" aria-pressed="${tab === 'media'}">Media</button></div>
-          ${tab === 'story' ? html`<ol class="edit-scenes">${pkg.scenes.map((s, i) => html`<li draggable="${!busy}" data-drag-scene="${s.id}"><button type="button" class="edit-scene ${chosen === s.id ? 'active' : ''}" data-scene="${s.id}" aria-pressed="${chosen === s.id}"><span class="small muted">${i + 1} · ${s.role}</span><span>${s.narration}</span></button></li>`)}</ol><p class="help">Drag points to reorder, or use the arrow buttons.</p>` : html`<label>Find media<input type="search" data-media-search placeholder="Name, kind or licence"></label><div class="edit-media-results">${media.map((a) => mediaCard(a,media))}</div><button class="btn sm" data-upload type="button">Import media</button>`}
+          ${tab === 'story' ? html`<ol class="edit-scenes">${pkg.scenes.map((s, i) => { const seg = segments.find((x) => x.id === s.id); return html`<li draggable="${!busy}" data-drag-scene="${s.id}"><button type="button" class="edit-scene ${chosen === s.id ? 'active' : ''}" data-scene="${s.id}" aria-pressed="${chosen === s.id}"><span class="small muted">${i + 1} · ${s.role}${seg ? ` · ${(seg.end - seg.start).toFixed(1)} s` : ''}</span><span>${s.narration}</span></button></li>`; })}</ol><p class="help">Drag points to reorder, or use the arrow buttons.</p>` : html`<label>Find media<input type="search" data-media-search placeholder="Name, kind or licence"></label><div class="edit-media-results">${media.map((a) => mediaCard(a,media))}</div><button class="btn sm" data-upload type="button">Import media</button>`}
         </aside>
         <div class="edit-preview"><div class="edit-screen">${source ? html`<video controls playsinline preload="metadata" src="${source}" aria-label="Latest applied video"></video>` : html`<p class="empty">Apply your draft to make a preview.</p>`}</div>
           <div class="edit-transport"><button class="btn sm" data-frame="-1" type="button" aria-label="Previous frame">← Frame</button><output data-clock>0.00 s</output><button class="btn sm" data-frame="1" type="button" aria-label="Next frame">Frame →</button></div>
@@ -155,11 +156,11 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
           <details><summary>Versions &amp; recovery</summary><p class="help">Restore makes a new version and requires review again.</p>${detail.versions.map((v) => html`<div class="row small">v${v.version_no} · ${v.change_note ?? createdByLabel(v.created_by)}<button class="btn sm" data-restore="${v.id}" type="button" ${busy || draft.dirty || v.id === draft.baseVersionId ? 'disabled' : ''}>Restore</button></div>`)}<button class="btn sm" data-reset type="button" ${busy ? 'disabled' : ''}>Reset draft to applied version</button></details>
         </aside>
       </div>
-      <section class="edit-timeline" aria-label="Story timeline"><div class="spread"><strong>Story timeline</strong><span class="help">${measured ? 'Measured timing' : 'Estimated timing'} · ${duration.toFixed(1)} s</span></div><div class="edit-track">${segments.map((s) => html`<button draggable="${!busy}" data-drag-scene="${s.id}" class="edit-clip ${chosen === s.id ? 'active' : ''}" data-seek-scene="${s.id}" type="button"><strong>${s.role}</strong><small>${s.start.toFixed(1)}–${s.end.toFixed(1)} s</small></button>`)}</div><label class="sr-only" for="edit-playhead-${id}">Playhead</label><input id="edit-playhead-${id}" data-playhead type="range" min="0" max="${duration}" step="0.01" value="0">${timelineTracks({segments,cues,music,sfx,timings:detail.render?.timings,measured,waveformAssetId})}<p class="help">Drag scene blocks to reorder. Split and source trim are in the selected point controls. Only Apply queues work.</p></section>
+      <section class="edit-timeline" aria-label="Story timeline"><div class="spread"><strong>Story timeline</strong><span class="help">${measured ? 'Measured timing' : 'Estimated timing'} · ${duration.toFixed(1)} s</span></div><div class="edit-track">${segments.map((s) => html`<button draggable="${!busy}" data-drag-scene="${s.id}" class="edit-clip ${chosen === s.id ? 'active' : ''}" data-seek-scene="${s.id}" data-clip-start="${s.start}" data-clip-end="${s.end}" type="button"><strong>${s.role}</strong><small>${s.start.toFixed(1)}–${s.end.toFixed(1)} s</small></button>`)}</div><label class="sr-only" for="edit-playhead-${id}">Playhead</label><input id="edit-playhead-${id}" data-playhead type="range" min="0" max="${duration}" step="0.01" value="0">${timelineTracks({segments,cues,music,sfx,timings:detail.render?.timings,measured,waveformAssetId})}<p class="help">Drag scene blocks to reorder. Split and source trim are in the selected point controls. Only Apply queues work.</p></section>
     </section>`);
     const bind = (selector, event, fn) => el.querySelectorAll(selector).forEach((node) => node.addEventListener(event, fn));
     wireExtraControls(el,{id,draft,scene,cues,presets,takes,voiceData,command,mutate,refresh,refreshPresets:async()=>{presets=await api('GET','/api/editor/presets');paint();}});
-    cleanupCanvas=wireCanvasControls(el,{draft,scene,command});
+    cleanupCanvas=wireCanvasControls(el,{draft,scene,command,mode:canvasMode,onMode:(m)=>{canvasMode=m;}});
     const motionHost=el.querySelector('[data-motion-canvas]');
     if(motionHost&&!busy)mountMotionCanvas(motionHost,{contentId:id,sceneId:scene.id,draft,onCommand:command,current:()=>alive()&&motionEpoch===thisMotion}).then(cleanup=>{if(alive()&&motionEpoch===thisMotion)cleanupMotion=cleanup;else cleanup?.();}).catch(err=>{if(alive()&&motionEpoch===thisMotion)mount(motionHost,html`<p class="help">Motion preview: ${err.message}</p>`);});
     bind('[data-undo]', 'click', () => mutate('undo'));
@@ -208,11 +209,23 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
     bind('[data-drag-scene]', 'drop', (e) => { e.preventDefault(); const target = e.currentTarget.dataset.dragScene; if (dragId && target !== dragId) command({ type:'point.move',sceneId:dragId,toIndex:pkg.scenes.findIndex((s) => s.id === target) }); dragId = null; });
     const video = el.querySelector('video');
     cleanupTracks=wireTimelineTracks(el,video,{measured,current:alive});
+    const syncPlaying = (t) => {
+      const lastSeg = segments.at(-1);
+      const playingId = (segments.find((s) => t >= s.start && t < s.end) ?? (lastSeg && t >= lastSeg.start ? lastSeg : null))?.id ?? null;
+      el.querySelectorAll('.edit-clip[data-seek-scene]').forEach((n) => n.classList.toggle('is-playing', n.dataset.seekScene === playingId));
+      el.querySelectorAll('.edit-scene[data-scene]').forEach((n) => n.classList.toggle('is-playing', n.dataset.scene === playingId));
+      el.querySelectorAll('.edit-track-event[data-event-start]').forEach((n) => {
+        const a = Number(n.dataset.eventStart);
+        const b = Number(n.dataset.eventEnd);
+        n.classList.toggle('is-playing', Number.isFinite(a) && Number.isFinite(b) && t >= a && t < b);
+      });
+    };
     const seek = (time) => { if (video && Number.isFinite(video.duration)) video.currentTime = Math.min(video.duration, Math.max(0,time)); };
     if (video) {
-      video.addEventListener('loadedmetadata', () => seek(lastTime), { once: true });
-      video.addEventListener('timeupdate', () => { lastTime = video.currentTime; el.querySelector('[data-clock]').textContent = `${lastTime.toFixed(2)} s`; el.querySelector('[data-playhead]').value = lastTime; });
+      video.addEventListener('loadedmetadata', () => { seek(lastTime); syncPlaying(lastTime); }, { once: true });
+      video.addEventListener('timeupdate', () => { lastTime = video.currentTime; el.querySelector('[data-clock]').textContent = `${lastTime.toFixed(2)} s`; el.querySelector('[data-playhead]').value = lastTime; syncPlaying(lastTime); });
     }
+    syncPlaying(lastTime);
     bind('[data-playhead]', 'input', (e) => seek(Number(e.currentTarget.value)));
     bind('[data-frame]', 'click', (e) => { video?.pause(); if (video&&Number.isFinite(video.duration)) seek(frameTime(video.currentTime, Number(e.currentTarget.dataset.frame), fpsOf(detail.render?.probe?.streams?.find((s) => s.codec_type === 'video')?.r_frame_rate), video.duration)); });
     bind('[data-seek-scene]', 'click', (e) => { chosen = e.currentTarget.dataset.seekScene; const target = segments.find((s) => s.id === chosen); lastTime = target?.start ?? 0; paint(); });

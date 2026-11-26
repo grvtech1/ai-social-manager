@@ -3,12 +3,21 @@
 // right, Back/Next below. Steps reuse the video page's own panels (editor-workspace-step.js); the non-editing tabs
 // (Checks, Script, Sources, Platforms, History, DM setup) stay on the video page. Only Apply queues a render.
 import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView, scrollBehavior, state } from '../lib.js';
+import { videoHref, videosListHref } from '../app-links.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
 import { mountSuggest } from './editor-suggest.js';
 import { mountChanges } from './editor-changes.js';
 import { stepDone } from '../editor-changes-model.js';
 import { canPreviewPart } from '../can-do.js';
 import { EDITOR_WS } from '../strings.js';
+
+// Only a dialog that is really open owns the keyboard: the classic page always holds its closed "More" menu (hidden).
+const DIALOGS = 'dialog[open], [role="dialog"][aria-modal="true"]';
+const dialogOpen = (doc) => [...doc.querySelectorAll(DIALOGS)].some((d) => !d.closest('[hidden]'));
+
+// -1 back, 1 forward, 0 not a bracket. The physical key comes first (Shift types "{" and "}"); the typed character
+// covers a keyboard that has its bracket on another key.
+const bracketDirection = (e) => ({ BracketLeft: -1, BracketRight: 1 }[e.code] ?? { '[': -1, ']': 1 }[e.key] ?? 0);
 
 // ── Range preview helpers (F4: moved from studio-editor modal to the workspace) ──────────────
 
@@ -101,7 +110,7 @@ const endpoint = (id, action = '') => `/api/content/${encodeURIComponent(id)}/ed
 
 export async function render(el, [id], params = {}) {
   if (!id) {
-    mount(el, html`<div class="empty">Choose a video first: <a href="#/studio">Videos</a></div>`);
+    mount(el, html`<div class="empty">Choose a video first: <a href="${videosListHref()}">Videos</a></div>`);
     return null;
   }
   // #/editor/<id>?step=captions opens that step (the video page's step chips link here)
@@ -140,19 +149,19 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     if (!urls?.video) {
       mount(el, html`<div class="ew ew-no-render">
         <header class="ew-top">
-          <a class="ew-back" href="#/studio/${item.id}" aria-label="Back to the video page">← Video</a>
+          <a class="ew-back" href="${videoHref(item.id)}" aria-label="Back to the video page">← Video</a>
           <div class="ew-title"><strong>${item.title}</strong></div>
         </header>
         <div class="ew-no-render-block">
           <p>Make the full video first.</p>
-          <a class="btn primary" href="#/studio/${item.id}">Go to video page</a>
+          <a class="btn primary" href="${videoHref(item.id)}">Go to video page</a>
         </div>
       </div>`);
       return false;   // no-render block; callers must skip preview/chrome/showStep
     }
     mount(el, html`<div class="ew" data-ew-step="${step()}">
       <header class="ew-top">
-        <a class="ew-back" href="#/studio/${item.id}" aria-label="Back to the video page">← Video</a>
+        <a class="ew-back" href="${videoHref(item.id)}" aria-label="Back to the video page">← Video</a>
         <div class="ew-title"><strong>${item.title}</strong><span class="row small">${badge(item.state)}${version ? html`<span class="muted">v${version.version_no}</span>` : ''}</span></div>
         <span class="ew-count" aria-live="polite"></span>
         <span class="ew-draft small" aria-live="polite"></span>
@@ -176,7 +185,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
         </div>
         <aside class="ew-preview" aria-label="Video preview"></aside>
       </div>
-      <footer class="ew-foot"><button class="btn" type="button" data-ew-prev></button><button class="btn primary" type="button" data-ew-next></button></footer>
+      <footer class="ew-foot"><button class="btn" type="button" data-ew-prev></button><span class="ew-keys small muted" aria-hidden="true">Space play/pause · [ / ] seek</span><button class="btn primary" type="button" data-ew-next></button></footer>
     </div>`);
     const tabs = el.querySelector('.ew-steps');
     tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) go(b.dataset.step); });
@@ -310,6 +319,18 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     cancelRangePoll = wireRangePreview(box, { id, versionId: version?.id });
   }
 
+  function syncStepDone() {
+    const s = STEPS[index()];
+    const history = data.draft?.history ?? [];
+    el.querySelectorAll('.ew-steps [data-step]').forEach((b) => {
+      const sk = b.dataset.step;
+      const isDone = !data.draft?.stale && stepDone(history, sk);
+      b.classList.toggle('done', isDone && sk !== s.key);
+      const numEl = b.querySelector('.ew-num');
+      if (numEl) numEl.textContent = isDone && sk !== s.key ? '✓' : STEPS.findIndex((st) => st.key === sk) + 1;
+    });
+  }
+
   function chrome() {
     const i = index();
     const s = STEPS[i];
@@ -323,15 +344,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     el.querySelector('.ew-panel').setAttribute('aria-labelledby', `ew-tab-${s.key}`);
     // C2 Slice 3: "Step N of 7: Label" — no middle-dot meta string
     el.querySelector('.ew-count').textContent = `Step ${i + 1} of ${STEPS.length}: ${s.label}`;
-    // Update done state on step buttons from draft history
-    const history = data.draft?.history ?? [];
-    el.querySelectorAll('.ew-steps [data-step]').forEach((b) => {
-      const sk = b.dataset.step;
-      const isDone = !data.draft?.stale && stepDone(history, sk);
-      b.classList.toggle('done', isDone && b.dataset.step !== s.key);
-      const numEl = b.querySelector('.ew-num');
-      if (numEl) numEl.textContent = isDone && b.dataset.step !== s.key ? '✓' : STEPS.findIndex((st) => st.key === sk) + 1;
-    });
+    syncStepDone();
     const prev = el.querySelector('[data-ew-prev]');
     const next = el.querySelector('[data-ew-next]');
     prev.hidden = i === 0;
@@ -369,7 +382,12 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
       const cleanup = await mountStep(step(), panel, {
         d: data.d, jobs: data.jobs, refresh, current,
         previewVideo: () => el.querySelector('.ew-preview video'),
-        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; changes?.sync(draft); if (current()) { showRecoveryBannerOnce(draft); draftChip(); } },
+        onDraft: (draft) => {
+          draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev };
+          if (Array.isArray(draft.history)) { data.draft = draft; if (current()) syncStepDone(); }
+          changes?.sync(draft);
+          if (current()) { showRecoveryBannerOnce(draft); draftChip(); }
+        },
       });
       if (current()) cleanupStep = cleanup; else cleanup?.();
     } catch (err) {
@@ -434,12 +452,45 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     await showStep();
   }
 
-  if (!shell()) return { destroy() {} };   // no-render guard; nothing to clean up
+  const onKey = (e) => {
+    if (e.defaultPrevented || e.isComposing || e.altKey || disposed) return;
+    const t = e.target;
+    if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable || t.closest?.('[contenteditable=""], [contenteditable="true"]'))) return;
+    if (dialogOpen(el.ownerDocument)) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const lower = String(e.key).toLowerCase();
+    if (mod && !e.shiftKey && lower === 'z') {
+      const undo = el.querySelector('[data-undo]');
+      if (undo && !undo.disabled) { e.preventDefault(); undo.click(); }
+      return;
+    }
+    if (mod && ((e.shiftKey && lower === 'z') || (!e.shiftKey && lower === 'y'))) {
+      const redo = el.querySelector('[data-redo]');
+      if (redo && !redo.disabled) { e.preventDefault(); redo.click(); }
+      return;
+    }
+    if (mod) return;
+    const vid = el.querySelector('.ew-preview video') ?? el.querySelector('.ew-panel video');
+    if (!vid || !el.isConnected) return;
+    if (e.key === ' ') {
+      if (t?.tagName === 'VIDEO' || t?.closest?.('button, a[href], summary, [role="tab"], [role="button"]')) return;
+      e.preventDefault();
+      if (vid.paused) vid.play?.().catch(() => {}); else vid.pause?.();
+    } else if (bracketDirection(e) && Number.isFinite(vid.duration)) {
+      e.preventDefault();
+      const delta = (e.shiftKey ? 1 : 0.25) * bracketDirection(e);
+      vid.pause?.();
+      vid.currentTime = Math.min(vid.duration, Math.max(0, vid.currentTime + delta));
+    }
+  };
+  el.ownerDocument.addEventListener('keydown', onKey);
+
+  if (!shell()) { el.ownerDocument.removeEventListener('keydown', onKey); return { destroy() {} }; }   // no-render guard; nothing to clean up
   keepSuggest();
   keepChanges();
   preview();
   chrome();
   await showStep();
   if (focus) focusSection(focus);
-  return { destroy() { disposed = true; epoch++; suggest?.destroy(); changes?.destroy(); cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
+  return { destroy() { disposed = true; epoch++; el.ownerDocument.removeEventListener('keydown', onKey); suggest?.destroy(); changes?.destroy(); cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
 }

@@ -1,37 +1,33 @@
 ---
 name: broll-shots
-description: Decide whether a talking point gets B-roll and, if it does, write a literal Veo 3.1 shot brief (16:9 for the clip half) that shows exactly what is being said. Use before suggesting AI clips, stock clips or any visual under the creator's face.
+description: Plan visual cutaways and half-screen visuals for talking points — apply the 1-second silent literal test, choose Motion Effects / real web cards / Pexels stock / Flow Veo 3.1 16:9 or Kaggle LTX-2.x clips, preserve watermarks and honest AI disclosures. Use before adding visuals under or beside the presenter's face.
 ---
 
-# B-roll that viewers connect to the words
+# Plan Visuals & Literal B-Roll Shots
 
-He rejected the first AI clips (a toggle switch, a chai stall, dominoes): "not related". A viewer has about one second to link a picture to the sentence.
+He rejected early unrelated AI clips (*toggle switch*, *chai stall*, *dominoes*): viewers have ~1 second to link picture to spoken sentence.
 
-## The test, for each point
-> If the sound were off, would the viewer say "that's exactly what he's talking about"?
+> **Silent 1-second test for every point:** *If the sound were off, would the viewer say "that's exactly what he's talking about"?*
 
-- **Yes** → B-roll, in this order of preference:
-  1. A real screen recording of the thing.
-  2. A real moment he can film himself (his phone, his notes, his desk).
-  3. A stock clip (Pexels, free) that shows the same action literally (picture only; credit "Footage: Pexels" in the
-     caption).
-  4. An AI clip of the literal action:
-     - made in Flow (Veo, below);
-     - or the app's own AI clips: LTX-2.x through WanGP on a free Kaggle T4 (Studio → AI clips). The LTX-2.x
-       Community Licence is free below $10 M annual revenue.
-- **A reel about an AI model or product:** show only the maker's **official demo** footage (short excerpt, credited)
-  or the real product on his screen. Never an illustration that pretends to be the product. Self-made audio only.
-- **No, or it would be a metaphor** → no B-roll: his face full frame, with word pop-ups (keyword, number, checklist). That is the default, and it is fine.
-- Never on a demo point (the real screen is shown there). Never on the hook or the CTA (his face connects).
-- At most about half the points get B-roll; his face carries the video.
+If the answer is no — or would rely on a visual metaphor — use **no B-roll**: stay full-frame on the creator's face (`face` layout) with clean captions and subtle word pop-ups (`src/moves/`). Never put AI/B-roll on a demo point (show real screen), never on the hook or CTA (his face connects), and use B-roll on **at most half** of the points.
 
-## An AI clip brief (made by him in Flow, 20 credits a clip with his Google AI Pro, about 100 clips a month on his 2 accounts)
-- Set `scene.aiPrompt` to the SHOT line only. The app adds TIMING, CAMERA, LIGHT, CONTINUITY, KEEP OUT and SOUND (`src/content/veo-prompt.js`).
-- **SHOT:** the literal action from start to end, in an Indian everyday setting, with who is in frame ("only hands"). No screens with readable UI (a fake app screen must never pass for real), no text, no brands.
-  - Bad: "dominoes falling" for "ek baar likho, har chat mein kaam aayega".
-  - Better: no B-roll; or his real phone showing a new ChatGPT chat already answering in his style (a screen recording).
-- Pro clips carry a visible "Veo" mark. The app shows AI clips whole, never cropped. Never remove it.
-- He checks every clip with sound. You check a 1-fps sheet: no extra hands, no objects that duplicate, and the action lands inside the point's seconds.
+## 1. Visual Order of Preference
+1. **Real screen recording (`screen-demo-prep`):** Real app/product walkthrough or chat reply on his device.
+2. **Real moment he films himself:** His phone, notebook, or desk.
+3. **Concept / number / checklist / code → Motion Effects (`src/moves/`):** Zero-cost crisp animated vector cards (`checklist`, `count-up`, `count-up-3d`, `apple-toggles`, `code-card`, `step-card`, `info-card`, `kinetic-word`, etc. in `src/moves/lib/`) scheduled in `#/videos/<id>/edit?step=effects`.
+4. **Live web page / docs / changelog → `scripts/creator/page-bands.cjs`:** Highlighted web sections captured cleanly at card aspect (`isFramedFor`).
+5. **Creator/company official demo (for AI model/product reels):** Short credited official product demo or his real screen — never an AI illustration pretending to be the product, self-made audio only.
+6. **Free stock clip (Pexels, literal action):** Picture only; credit `"Footage: Pexels"` in caption.
+7. **Literal AI clip (last resort):**
+   - **Flow / Veo 3.1** (~20 credits/clip, ~100 clips/month across his 2 existing Google AI Pro accounts)
+   - OR local/app **LTX-2.x via WanGP** on free Kaggle T4 (Community Licence free under `$10M` annual revenue — ask once before any Kaggle run).
 
-## Disclosure
-The app labels AI clips on screen and turns on both platforms' AI labels (`syntheticVideo`). Removing all AI clips turns them off again.
+## 2. Writing Literal Veo 3.1 / Flow Prompts
+- **Set `scene.aiPrompt` to the `SHOT:` line only:** `src/content/veo-prompt.js` automatically appends `TIMING`, `CAMERA`, `LIGHT`, `CONTINUITY`, `KEEP OUT`, and `SOUND`.
+- **16:9 literal action (`1280×720`):** Describe exact observable action from start to end in an everyday Indian desk/environment (`"only hands"` if people appear). Zero readable fake app screens/UI, zero text, zero brand/trademark logos (`"dominoes"` is bad; showing real phone chat or static desk action is good).
+- **Preserve Veo watermark & disclosure (`CLAUDE.md`):** Show Pro/Veo clips whole (never crop or remove the visible Veo mark). Tag imported AI clips as `ai_video` (`public/js/views/studio-shots.js`) — the app adds on-screen `"AI-generated"` labels and sets `syntheticVideo` flags on both platforms (`src/qc/checks.js`; removing all AI clips turns the flags off again).
+- **Inspect before approving:** Creator checks with sound; inspect a 1-fps contact sheet yourself (no extra fingers/hands, no duplicating objects, action lands within the point's exact seconds).
+
+## 3. Split Framing & Multi-Clip Assembly
+- Follow per-video split layout (`faceTop` vs `clipTop` set on video / Setup), keeping headings clear of Instagram/YouTube's bottom-quarter overlay zone and captions below the creator's lower lip (`src/media/face-caption-zone.js`, `src/media/silhouette.js`).
+- Assemble multi-clip sequences in `#/videos/<id>/tools?tab=shots` (`src/content/shot-project.js`, `src/media/assemble.js`).

@@ -2,6 +2,7 @@
 // tabs moved out of the page into the full-screen editor (#/editor/<id>), and this card is the way in. Each step chip
 // opens that step directly (?step=<key>); the card says when a saved draft is still waiting for Apply.
 import { api, html } from '../lib.js';
+import { editorHref as baseEditorHref } from '../app-links.js';
 import { icon } from '../icons.js';
 import { STEPS } from './editor-workspace-step.js';
 import { EDITOR_ENTRY } from '../strings.js';
@@ -10,7 +11,7 @@ import { canEditVideo } from '../can-do.js';
 // A published or uploading video is never edited in place: the card stays, so he sees why, but nothing links.
 const LOCKED = new Set(['uploading', 'published']);
 const GUARDED = new Set(['approved', 'scheduled']);
-const editorHref = (id, step) => `#/editor/${encodeURIComponent(id)}${step ? `?step=${step}` : ''}`;
+const editorHref = (id, step) => baseEditorHref(id, step ? `step=${step}` : '');
 
 // urls = the detail payload's urls (urls.video is set only when a full render exists). The content_items row itself
 // has no urls, so callers must pass them; a missing urls means "no render yet".

@@ -584,6 +584,7 @@ export const STRINGS = deepFreeze({
       video: 'Reject with a reason, regenerate a part with your own instructions, cancel the video, AI compare, feedback, covers, clips and your own files.',
     },
     back: { inbox: 'Back to Inbox', ideas: 'Back to Ideas', posts: 'Back to Image posts', post: 'Back to this post', video: 'Back to this video' },
+    videoQuick: { fullai: 'AI voice & 3D reel', shots: 'Clips & takes', qc: 'Checks & QC' },
     titles: { inbox: 'Inbox: more tools', ideas: 'Ideas: more tools', posts: 'Image posts: more tools', videos: 'Video: more tools' },
     accounts: { posts: 'Posts and the weekly bundle', assets: 'Assets and rights' },
   },

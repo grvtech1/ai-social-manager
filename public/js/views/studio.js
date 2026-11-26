@@ -1,4 +1,5 @@
 import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl, edgeFade, scrollBehavior } from '../lib.js';
+import { videoHref, videosListHref, editorHref, opsHref, settingsHref, inboxHref, analyticsHref } from '../app-links.js';
 import { NEXT_BUTTON, NEXT_WHO, STUDIO_FILTERS, STUDIO, EXPERIMENT_SIDES, PATH_DESCS, createdByLabel } from '../strings.js';
 import { canAnimatedPresenter, canEditVideo, canPublish, canTrialReel } from '../can-do.js';
 import { describeStatus } from '../status.js';
@@ -22,9 +23,10 @@ import { editorEntryCard, wireEditorEntry } from './studio-editor-entry.js';
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 const FILTERS = STUDIO_FILTERS;
 
-export async function render(el, [selectedId]) {
+export async function render(el, [selectedId], params = {}) {
   let filter = '';
   let timer = null;
+  let pendingTab = params?.tab ?? null;
   // The list keeps where it was scrolled across refreshes; the first time it shows the chosen video.
   let listShown = false;
   if (selectedId) window.scrollTo({ top: 0 });
@@ -36,7 +38,7 @@ export async function render(el, [selectedId]) {
     const scrolled = listEl.scrollTop;
     // c.aie_step is a server-side field that the content list API will add (Wave E server work):
     // 'transcribing' | 'choosing' | 'joining' when a takes job is queued/running for this video.
-    mount(listEl, items.length ? html`${items.map((c) => html`<a class="list-item ${c.id === selectedId ? 'active' : ''}" href="#/studio/${c.id}" data-id="${c.id}" ${c.id === selectedId ? raw('aria-current="page"') : ''}><strong>${c.title}</strong><div class="row small">${badge(c.state)}${c.sample ? html`<span class="badge info">sample</span>` : ''}${c.aie_step ? html`<span class="badge info aie-progress">AI Edit: ${c.aie_step}</span>` : ''}<span class="muted">${ago(c.updated_at)}</span></div></a>`)}` : html`<div class="empty">Nothing here yet. Start from the <a href="#/calendar">Calendar</a> or <a href="#/research">Ideas</a>.</div>`);
+    mount(listEl, items.length ? html`${items.map((c) => html`<a class="list-item ${c.id === selectedId ? 'active' : ''}" href="${videoHref(c.id)}" data-id="${c.id}" ${c.id === selectedId ? raw('aria-current="page"') : ''}><strong>${c.title}</strong><div class="row small">${badge(c.state)}${c.sample ? html`<span class="badge info">sample</span>` : ''}${c.aie_step ? html`<span class="badge info aie-progress">AI Edit: ${c.aie_step}</span>` : ''}<span class="muted">${ago(c.updated_at)}</span></div></a>`)}` : html`<div class="empty">Nothing here yet. Start from the <a href="#/calendar">Calendar</a> or <a href="#/research">Ideas</a>.</div>`);
     if (listShown) {
       listEl.scrollTop = scrolled;
       return;
@@ -94,7 +96,7 @@ export async function render(el, [selectedId]) {
     const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
     remount(box, html`
       <div class="card detail-head">
-        <a class="back-link" href="#/studio">${icon('back')} All videos</a>
+        <a class="back-link" href="${videosListHref()}">${icon('back')} All videos</a>
         <h2 class="detail-h">${item.title}</h2>
         <div class="row small detail-meta">${badge(item.state)}${version ? html`<span class="badge">v${version.version_no} · ${createdByLabel(version.created_by)}</span>` : ''}${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''}<span class="muted">cost so far ${money(d.costs)}</span>${item.scheduled_at ? html`<span class="muted">· planned ${fmtDate(item.scheduled_at)} (${state.tz})</span>` : ''}${pkg && !urls?.video && r?.status !== 'failed' ? html`<span class="muted">· not rendered yet</span>` : ''}</div>
 ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${label}</span><p>${d.next.text}</p></div>${d.next.action ? html`<button class="btn-cta" data-next="${d.next.action}" type="button">${NEXT_BUTTON[d.next.action] ?? 'Continue'}</button>` : ''}</div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
@@ -102,10 +104,10 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         ${d.privacyPending?.length ? html`<div class="alert warn small"><div><strong>${STUDIO.privacyCheckHeading}</strong> ${STUDIO.privacyCheckPrompt}${d.privacyPending.map((a) => html`<div class="screen-pending-item"><a href="${a.url}" target="_blank" rel="noopener">${a.name}</a><div data-sp="${a.id}"></div><button class="btn sm" data-priv="${a.id}" type="button">${STUDIO.privacyCheckedBtn}</button></div>`)}</div></div>` : ''}
         ${r?.status === 'failed' && !urls?.video ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
         ${busy ? (() => { const ds = describeStatus(item, jobs, new Date()); return html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>${ds.line1}</span></span>${ds.line2 ? html`<span class="muted small">${ds.line2}</span>` : ''}</div>`; })() : ''}
-        ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
+        ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="${opsHref()}">Jobs</a></div>`)}
         ${pkg ? (() => {
           const editGuard = canEditVideo({ urls });
-          const edHref = `#/editor/${encodeURIComponent(item.id)}`;
+          const edHref = editorHref(item.id);
           const editBtn = editGuard.ok
             ? html`<a class="btn" href="${edHref}">${STUDIO.editVideoBtn}</a>`
             : html`<span class="can-do-wrap"><button class="btn" type="button" aria-disabled="true">${STUDIO.editVideoBtn}</button><span class="can-do-reason" role="note">${editGuard.reason} <button class="btn sm" type="button" data-next="render">${editGuard.fix}</button></span></span>`;
@@ -204,7 +206,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         if (confirm('Create a Hinglish version of this video? The AI drafts it from the same sources; you then record the narration (the built-in voices speak English only).')) {
           act(b, async () => {
             const r = await api('POST', `/api/content/${item.id}/variant`, { language: 'hinglish' });
-            location.hash = `#/studio/${r.contentId}`;
+            location.hash = videoHref(r.contentId);
           }, 'Hinglish draft queued');
         }
       },
@@ -250,10 +252,10 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
     box.querySelectorAll('[data-next]').forEach((b) => b.addEventListener('click', e => {
       const b = e.currentTarget;
       const action = b.dataset.next;
-      if (action === 'numbers') { location.hash = '#/analytics'; return; }
-      if (action === 'operations') { location.hash = '#/operations'; return; }
-      if (action === 'setup') { location.hash = '#/setup'; return; }
-      if (['connections', 'posts'].includes(action)) { location.hash = '#/publishing'; return; }
+      if (action === 'numbers') { location.hash = analyticsHref(); return; }
+      if (action === 'operations') { location.hash = opsHref(); return; }
+      if (action === 'setup') { location.hash = settingsHref(); return; }
+      if (['connections', 'posts'].includes(action)) { location.hash = settingsHref('connections', { v1Hash: '#/publishing' }); return; }
       if (['script', 'render', 'qc'].includes(action)) {
         return act(b, async () => { await api('POST', `/api/content/${item.id}/regenerate`, { stage: action }); await refresh(); }, 'Stage queued');
       }
@@ -274,7 +276,11 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
     box.querySelectorAll('[data-sp]').forEach((placeholder) => {
       screenPanel(placeholder, placeholder.dataset.sp, { onChange: refresh });
     });
-    if (pkg) drawTabs(box, d, jobs, refresh, prefetchedTakesOnce);
+    if (pkg) {
+      const requestedTab = pendingTab;
+      pendingTab = null;
+      drawTabs(box, d, jobs, refresh, prefetchedTakesOnce, requestedTab);
+    }
     clearTimeout(timer);
     if (busy) timer = setTimeout(() => refresh().catch(() => {}), 5000);
   }
@@ -370,7 +376,7 @@ function approveAllowed(d) {
   return qc.result !== 'fail' || (qcFails.length > 0 && qcFails.every((c) => overridable.has(c.id)));
 }
 
-function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
+function drawTabs(box, d, jobs, refresh, prefetchedTakes = null, requestedTab = null) {
   let preloadUsed = false; // the takes fetched with the page serve the first AI Edit paint only; later ones fetch fresh
   const body = box.querySelector('#detail-body');
   const pkg = d.version.package;
@@ -625,7 +631,8 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   const aiEditDefault = !d.qc || prefetchedTakes?.aiEdit?.ran === false || aiEditWaiting;
   // A tab remembered from before 28 Oct (Cover, Hooks, …) now lives in the editor: fall back to the default.
   const saved = activeTab.get(d.item.id);
-  show(names.some(([k]) => k === saved) ? saved : (aiEditDefault ? 'aiedit' : 'qc'));
+  const initialTab = names.some(([k]) => k === requestedTab) ? requestedTab : (names.some(([k]) => k === saved) ? saved : (aiEditDefault ? 'aiedit' : 'qc'));
+  show(initialTab);
 }
 
 const TEXT_SAVED = { full: 'the whole page text is saved', cut: 'only the first part of the page text is saved', none: 'no page text is saved: open the link to check it' };
@@ -930,7 +937,7 @@ function dmOfferCard(item, dmOffer) {
       <form class="dm-offer-form" id="dm-offer-form" data-id="${item.id}">
         <label class="field"><span>Offer link (https://…)</span><input name="link" type="url" value="${offerLink}" placeholder="https://example.com/offer" required></label>
         <label class="field"><span>Custom message (leave empty to use the default template from Setup)</span><textarea name="message" rows="4" placeholder="Leave empty to use the default (Setup → Advanced → Comment → DM)"></textarea></label>
-        <div class="row"><button class="btn primary" type="submit" id="dm-offer-save">Save offer</button><a class="btn sm ghost" href="#/community" title="${STUDIO.dmRulesLinkTitle}">${STUDIO.dmRulesLink}</a></div>
+        <div class="row"><button class="btn primary" type="submit" id="dm-offer-save">Save offer</button><a class="btn sm ghost" href="${inboxHref()}" title="${STUDIO.dmRulesLinkTitle}">${STUDIO.dmRulesLink}</a></div>
       </form>
     </div>`;
 }

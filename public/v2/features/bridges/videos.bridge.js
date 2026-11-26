@@ -10,6 +10,9 @@ const IMPORTS = Object.freeze({ studio: () => import('../../../js/views/studio.j
 
 export function mountLegacy(hostEl, { view = 'detail', params = {} } = {}, deps = {}) {
   const base = { name: 'studio', load: loaderFor(IMPORTS, 'studio', deps) };
-  if (view === 'detail' && VIDEO_ID.test(String(params?.id ?? ''))) return mountLegacyView(hostEl, { ...base, rest: [String(params.id)] }, deps);
+  if (view === 'detail' && VIDEO_ID.test(String(params?.id ?? ''))) {
+    const pass = params?.tab ? { tab: String(params.tab) } : undefined;
+    return mountLegacyView(hostEl, { ...base, rest: [String(params.id)], ...(pass ? { params: pass } : {}) }, deps);
+  }
   return mountLegacyView(hostEl, { ...base, load: refuse(view === 'detail' ? S.bridges.badVideo : S.bridges.badView) }, deps);
 }
