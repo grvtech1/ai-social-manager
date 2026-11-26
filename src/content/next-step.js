@@ -43,7 +43,7 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
     ?? selected.find(p => ['needs_reconciliation', 'processing_remote', 'uploading', 'scheduled_remote', 'pending', 'scheduled', 'missed', 'held_for_review', 'failed'].includes(p.state));
   if (pending && ['approved', 'scheduled', 'uploading', 'published', 'failed'].includes(item.state)) {
     const platform = PLATFORMS[pending.platform];
-    if (pending.needsManualCheck) return { who: 'you', text: `${platform}: ${pending.recovery_hint}`, action: 'posts' };
+    if (pending.needsManualCheck && pending.recovery_hint) return { who: 'you', text: `${platform}: ${pending.recovery_hint}`, action: 'posts' };
     if (['needs_reconciliation', 'processing_remote', 'uploading'].includes(pending.state)) return { who: 'you', text: `${platform}: ${stateLabel(pending.state)}. Check the platform via Publishing, then retry — publish not confirmed.`, action: 'posts' };
     if (['pending', 'scheduled', 'scheduled_remote'].includes(pending.state)) return { who: 'app', text: `${platform} is scheduled; publish not confirmed yet. Check Publishing for the time.`, action: 'posts' };
     return { who: 'you', text: `${platform} has an issue: ${stateLabel(pending.state)}. ${pending.recovery_hint ?? 'Open Publishing to inspect the post, then retry.'}`, action: 'posts' };
