@@ -220,6 +220,26 @@ test('editor workspace, captions cue seek, effects focus retention, and no Ctrl+
   })()`);
   assert.deepEqual(dialogCases, { menuOpen: false, menuClosedAgain: true, nativeClosed: true, nativeOpen: false, sheetOpen: false, sheetInHiddenParent: true });
 
+  // 1c. With Shift the bracket keys type "{" and "}": the physical key (e.code) still steps, by 1 s
+  const bracketSteps = await evalJs(`(() => {
+    const v = document.querySelector(".ew-preview video");
+    const step = (init) => {
+      v.currentTime = 10;
+      document.querySelector(".ew-panel").dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true }));
+      return v.currentTime - 10;
+    };
+    return {
+      shiftBack: step({ key: "{", code: "BracketLeft", shiftKey: true }),
+      shiftForward: step({ key: "}", code: "BracketRight", shiftKey: true }),
+      back: step({ key: "[", code: "BracketLeft" }),
+      forward: step({ key: "]", code: "BracketRight" }),
+      otherLayout: step({ key: "\\u00fc", code: "BracketLeft" }),
+      characterOnly: step({ key: "[" }),
+      otherKey: step({ key: "a", code: "KeyA" }),
+    };
+  })()`);
+  assert.deepEqual(bracketSteps, { shiftBack: -1, shiftForward: 1, back: -0.25, forward: 0.25, otherLayout: -0.25, characterOnly: -0.25, otherKey: 0 });
+
   // 2. Effects step: typing into param input keeps DOM element + focus intact & Approve saves first
   await evalJs('document.querySelector("#ew-tab-effects").click()');
   await wait('Boolean(document.querySelector("[data-param-key=\\"text\\"]"))');

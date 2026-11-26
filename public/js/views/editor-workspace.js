@@ -15,6 +15,10 @@ import { EDITOR_WS } from '../strings.js';
 const DIALOGS = 'dialog[open], [role="dialog"][aria-modal="true"]';
 const dialogOpen = (doc) => [...doc.querySelectorAll(DIALOGS)].some((d) => !d.closest('[hidden]'));
 
+// -1 back, 1 forward, 0 not a bracket. The physical key comes first (Shift types "{" and "}"); the typed character
+// covers a keyboard that has its bracket on another key.
+const bracketDirection = (e) => ({ BracketLeft: -1, BracketRight: 1 }[e.code] ?? { '[': -1, ']': 1 }[e.key] ?? 0);
+
 // ── Range preview helpers (F4: moved from studio-editor modal to the workspace) ──────────────
 
 function rangeStatus(box, text, isError = false) {
@@ -472,9 +476,9 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
       if (t?.tagName === 'VIDEO' || t?.closest?.('button, a[href], summary, [role="tab"], [role="button"]')) return;
       e.preventDefault();
       if (vid.paused) vid.play?.().catch(() => {}); else vid.pause?.();
-    } else if ((e.key === '[' || e.key === ']') && Number.isFinite(vid.duration)) {
+    } else if (bracketDirection(e) && Number.isFinite(vid.duration)) {
       e.preventDefault();
-      const delta = (e.shiftKey ? 1 : 0.25) * (e.key === '[' ? -1 : 1);
+      const delta = (e.shiftKey ? 1 : 0.25) * bracketDirection(e);
       vid.pause?.();
       vid.currentTime = Math.min(vid.duration, Math.max(0, vid.currentTime + delta));
     }
