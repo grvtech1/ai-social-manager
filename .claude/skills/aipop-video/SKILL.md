@@ -9,7 +9,7 @@ He judges by eye on his phone. Finish real videos; do not build unrequested plat
 
 ## 1. Choose the Right Production Route (Ask Only If Unclear)
 1. **Camera route (default when recording):** Real face & real voice (`take-cleanup`, `screen-demo-prep`, `video-editor`, `video-review`).
-2. **Full-AI / 3D Reel route (headless when recording time is limited):** Cloned/synthetic voice (`IndicF5` / `Kokoro` / `VoxCPM2` via `full-ai-and-reels`) or R3 3D Reel Engine (`#/videos/<id>/tools?tab=fullai`). Always carries AI voice labels on screen and platforms; Human-only remains his toggle.
+2. **Full-AI / 3D Reel route (headless when recording time is limited):** his cloned voice (IndicF5 on free Kaggle) with drawn/animated visuals and no face, through the shared skill `aipop-reel` (`AI-PopUp-work/skills/aipop-reel`); `full-ai-and-reels` covers the in-app tools and the R3 3D Reel Engine (`#/videos/<id>/tools?tab=fullai`). Zero extra spend: ElevenLabs or any paid engine only when he asks for it. A Kaggle or other cloud run needs his go each time, and the launch step is his. AI voice labels on screen and on both platforms; for that video, Human-only is his switch.
 3. **Avatar route (`ai-twin-video`):** **PARKED as of 28 Oct 2026** (HOM Stage 2 rejected; InfiniteTalk costs ~$7–8/video, violating ₹0). Only touch if he explicitly asks for it by name.
 - When any route fails, name the exact failing step/line and let the creator choose the next step.
 
@@ -23,7 +23,7 @@ He judges by eye on his phone. Finish real videos; do not build unrequested plat
 | 1 | Topic + sourced facts | `#/ideas` & research sources | Picks topic |
 | 2 | Connect-first Hinglish script (`~5 s` payoff, chapters) | `hinglish-script`, `script-check.mjs` | Reads aloud once; flags unnatural lines |
 | 3a | Camera: recording brief + AI Edit clean-up | Brief below, `take-cleanup` | Records take(s) |
-| 3b | Full-AI / 3D reel: Kaggle voice / stage render | `full-ai-and-reels` | Launches bounded cloud run & audits voice |
+| 3b | Full-AI reel: voice takes on Kaggle, pick, build, stage, render | `aipop-reel` (in-app tools: `full-ai-and-reels`) | Gives his go, runs the Kaggle launch command, listens to the voice |
 | 4 | Screen recordings or live webpage cards | `screen-demo-prep`, `page-bands.cjs` | Records phone/desktop demos |
 | 5 | Literal B-roll / Motion Effects (only where helpful) | `broll-shots`, `src/moves/` | Optional Flow clips |
 | 6 | Polish in 7-step AI Video Editor (`#/videos/<id>/edit`) | `video-editor` (drafts, undo/redo, preview range) | Adjusts cuts/captions/effects if wanted |
@@ -34,4 +34,4 @@ He judges by eye on his phone. Finish real videos; do not build unrequested plat
 ## 4. Camera Recording Brief & Confirmed Defaults (Do Not Re-Ask)
 - **Brief to share (short Hinglish):** Native phone camera app (portrait, 1080p, fixed 30 fps — not Phone Link/webcam); front lighting, plain wall, nobody/children in background; tilt glasses slightly to avoid screen reflections; check clip-on mic plug-in; one top-to-bottom take (on mistake: pause 2 s, repeat whole line; never start with *"Hello guys"*); separate slow screen recording with 1 s pause per tap and zero private chats/notifications; send via WhatsApp *document* or share path.
 - **Confirmed defaults:** Real room (`presenter.background: 'original'`, light polish or depth blur — studio cutout is a candidate edit with strict edge checks and original room fallback); face full-frame for talking, split (`faceTop` / `clipTop`) or full-screen cutaway for demos; literal B-roll only; `CAPTION_LAYOUT_VERSION` 3 placement order (below face -> above head -> header band; estimated captions stay manual until confirmed; kinetic one-word captions OFF until approved on a real take); no fixed duration cap (~3–16 s steep drop); voice never sped up or pitch-shifted.
-- **Waiting & hand-off discipline:** Cloud renders take minutes to ~1 h (ranges, not promises) — start and wait in background, never poll in loops. Fix clearly broken technical defects before sending a clearly labeled `needs-review` preview packet; never tick `creator.*` or upload creator media externally without explicit permission per bounded operation.
+- **Waiting & hand-off discipline:** Cloud runs take minutes to ~1 h (ranges, not promises) — each needs his go first (the full-AI Kaggle launch is his step); then wait in background, never poll in loops. Fix clearly broken technical defects before sending a clearly labeled `needs-review` preview packet; never tick `creator.*` or upload creator media externally without explicit permission per bounded operation.
