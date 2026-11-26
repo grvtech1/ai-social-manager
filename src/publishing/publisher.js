@@ -122,8 +122,36 @@ export function stoppedBeforeUpload(db, post, approvalId, { finishAttempt = () =
   return true;
 }
 
-/** A post reconciliation could not settle on its own (Instagram says published, the app cannot find the Reel): his call. */
-export const needsManualCheck = (post) => post?.state === 'needs_reconciliation' && parseJson(post.upload_session_json, {})?.needsManualCheck === true;
+/**
+ * A post's saved upload progress (posts.upload_session_json): {} when nothing is saved, null when something is saved
+ * that cannot be read as an object. An unreadable one may name a video that is already on the platform: nothing is
+ * sent for it and nothing is written over it, except by his own Retry.
+ */
+function readSession(raw) {
+  if (raw === null || raw === undefined || raw === '') return {};
+  const value = parseJson(raw, null);
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
+
+// A YouTube video the app has the id of is asked about by that id ("Check platform"), whatever the record says.
+const knownOnYoutube = (post) => post.platform === 'youtube' && Boolean(post.remote_id);
+
+/** A post reconciliation could not settle on its own (the platform may have the video, the app cannot tell): his call. */
+export const needsManualCheck = (post) => {
+  if (post?.state !== 'needs_reconciliation') return false;
+  const session = readSession(post.upload_session_json);
+  return session ? session.needsManualCheck === true : !knownOnYoutube(post);
+};
+
+/** Stops a post whose saved progress cannot be read, leaving that text as it is. Returns { hint, needsManualCheck }. */
+function holdUnreadable(db, post) {
+  const name = PLATFORM_NAMES[post.platform];
+  const next = knownOnYoutube(post) ? 'Press Check platform: YouTube is asked about the video it already has.'
+    : `Open ${name}: if the video is there, paste its link in Studio → "I posted it by hand" to mark it published; if it is not there, press Retry to upload it again.`;
+  const hint = `The saved upload record of this post cannot be read, so nothing was sent. ${next}`;
+  setPost(db, post.id, { state: 'needs_reconciliation', last_error: null, recovery_hint: hint });
+  return { hint, needsManualCheck: !knownOnYoutube(post) };
+}
 
 function moveContent(db, contentId, to, reason) {
   const item = getItem(db, contentId);
@@ -170,8 +198,10 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
       const coverChanged = (oldApproval?.cover_sha256 ?? null) !== (approval.cover_sha256 ?? null);
       const changed = trialOf(existing) !== postTrial || coverChanged;
       // An upload already made on Instagram or Facebook may be live: it is kept, and checked before anything new is sent.
-      const kept = changed ? keptForCheck(platform, parseJson(existing.upload_session_json, null)) : null;
-      const fresh = changed ? { upload_session_json: kept ? JSON.stringify(kept) : null } : {};
+      // An unreadable record is left as it is: the publish step refuses it.
+      const saved = readSession(existing.upload_session_json);
+      const kept = saved ? keptForCheck(platform, saved) : null;
+      const fresh = changed && saved ? { upload_session_json: kept ? JSON.stringify(kept) : null } : {};
       setPost(db, postId, { state: 'scheduled', scheduled_at: when.toISOString(), approval_id: approval.id, mode, last_error: null, recovery_hint: null, options_json: optionsJson, ...fresh });
     } else {
       postId = newId('post');
@@ -321,11 +351,11 @@ const coverChoice = (cover) => `${cover.run}/${cover.id}`;
  */
 export function postCoverInfo(db, post) {
   const key = COVER_KEY[post.platform];
-  const session = key ? parseJson(post.upload_session_json, {}) : {};
-  const chosen = key && post.state === 'published' && post.mode !== 'manual' && post.remote_id ? postCover(db, post) : null;
+  const session = readSession(post.upload_session_json);
+  const chosen = key && session && post.state === 'published' && post.mode !== 'manual' && post.remote_id ? postCover(db, post) : null;
   return {
-    cover: key ? session[key] ?? null : null,
-    coverId: key ? session.coverId ?? null : null,
+    cover: key ? session?.[key] ?? null : null,
+    coverId: key ? session?.coverId ?? null : null,
     canApplyCover: Boolean(chosen),
     chosenCover: chosen ? { choice: coverChoice(chosen), id: chosen.id, file: chosen.file } : null,
   };
@@ -373,7 +403,8 @@ export async function applyPostCover({ db, secrets, settings, postId, expected, 
   if (!cover) throw conflict('No cover is chosen for this video', 'Choose one in Studio → Cover, then press Apply cover.');
   if (typeof expected !== 'string' || !expected) throw new AppError('validation_failed', 'Say which cover to apply', { status: 422, hint: 'Press Apply cover in Publishing → Posts: it shows the cover that will go.' });
   if (expected !== coverChoice(cover)) throw conflict('The chosen cover changed after this page was opened', 'Open Publishing again: the button shows the cover that will go.');
-  const session = parseJson(post.upload_session_json, {});
+  const session = readSession(post.upload_session_json);
+  if (!session) throw conflict('The saved upload record of this post cannot be read, so the cover was not sent', 'Set the cover on the platform itself.');
   if (session.coverAt && Date.now() - Date.parse(session.coverAt) < COVER_COOLDOWN_MS) throw conflict('This cover went on less than a minute ago', 'Wait a minute before applying it again.');
   if (applyingCover.has(postId)) throw conflict('The cover is being applied to this post right now', 'Wait for it to finish.');
   assertCoverPermission(db, post.platform);
@@ -634,16 +665,17 @@ export function applyOutcome(db, settings, post, pkg, state, { note = null, publ
 export async function verifyScheduledPost({ db, secrets, settings, postId, log = () => {} }) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post || !['scheduled_remote', 'processing_remote', 'uploaded_private', 'uploaded_unlisted', 'needs_reconciliation'].includes(post.state) || post.platform !== 'youtube') return { skipped: post?.state ?? 'missing' };
-  const session = parseJson(post.upload_session_json, {});
+  const session = readSession(post.upload_session_json);
   const pkg = getVersion(db, post.version_id).package;
   const st = await youtubeVideoStatus({ accessToken: await youtubeAccessToken({ db, secrets }), videoId: post.remote_id });
-  const result = youtubeOutcome(st, { requestedPublishAt: session.publishAt });
-  const checks = (session.processingChecks ?? 0) + 1;
+  const result = youtubeOutcome(st, { requestedPublishAt: session?.publishAt });
+  // With an unreadable record (left as it is) the checks cannot be counted: one unconfirmed answer already waits for him.
+  const checks = session ? (session.processingChecks ?? 0) + 1 : 12;
   if (result.state === 'processing_remote' && checks >= 12) {
     result.state = 'needs_reconciliation';
     result.note = 'YouTube processing is still unconfirmed after repeated checks. Use Check platform later; do not upload another copy.';
   }
-  db.run('UPDATE posts SET upload_session_json = ? WHERE id = ?', JSON.stringify({ ...session, processingChecks: result.state === 'processing_remote' ? checks : 0 }), postId);
+  if (session) db.run('UPDATE posts SET upload_session_json = ? WHERE id = ?', JSON.stringify({ ...session, processingChecks: result.state === 'processing_remote' ? checks : 0 }), postId);
   applyOutcome(db, settings, { ...post, published_at: result.state === 'published' ? st.publishedAt ?? nowIso() : null }, pkg, result.state, result);
   log(`YouTube confirmed ${result.state}: ${post.remote_url}`);
   return { state: result.state };
@@ -700,6 +732,12 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     db.run('UPDATE publish_attempts SET finished_at = ?, outcome = ?, error = ?, details_json = ? WHERE post_id = ? AND attempt_no = ?', nowIso(), outcome, error, details ? JSON.stringify(details) : null, postId, attemptNo);
 
   try {
+    if (!readSession(post.upload_session_json)) {
+      const { hint, needsManualCheck: manual } = holdUnreadable(db, post);
+      finishAttempt('held', hint);
+      log(hint, null, 'warn');
+      return { reconciling: true, needsManualCheck: manual };
+    }
     const late = lateDecision(settings, post.scheduled_at);
     if (!late.publish) {
       const msg = `Missed its slot by ${Math.round(late.lateMinutes)} min (computer asleep, off or offline). Policy "${late.policy}": not published automatically.`;
@@ -905,7 +943,12 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   // An upload in progress is its own job's to finish: a reconciliation never resets it.
   if (['published', 'cancelled', 'uploading'].includes(post.state)) return { state: post.state };
   if (post.platform === 'youtube' && post.remote_id && ['uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation'].includes(post.state)) return verifyScheduledPost({ db, secrets, settings, postId, log });
-  const session = parseJson(post.upload_session_json, {});
+  const session = readSession(post.upload_session_json);
+  if (!session) {
+    const { hint, needsManualCheck: manual } = holdUnreadable(db, post);
+    log(hint, null, 'warn');
+    return { state: 'needs_reconciliation', needsManualCheck: manual };
+  }
   const pkg = getVersion(db, post.version_id).package;
   const lookup = lookupFor(db, post);
   const markPublished = (remoteId, url, outcome = { state: 'published' }) => {
@@ -1027,8 +1070,8 @@ export function recordManualPost(db, contentId, { platform, url }, settings = nu
   const approval = activeApproval(db, contentId);
   if (!approval) throw conflict('Only approved content can be recorded as posted');
   const { remoteId, url: postUrl } = parsePostUrl(platform, url);
-  const live = db.get("SELECT id, state, version_id, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
-  // The one exception: a Reel Instagram calls published that the app could not find. His link settles that same post
+  const live = db.get("SELECT id, platform, state, version_id, remote_id, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
+  // The one exception: a post waiting in the manual check (see needsManualCheck). His link settles that same post
   // (the insert below updates it in place: same item, platform and version).
   const settles = needsManualCheck(live) && live.version_id === approval.version_id;
   if (live && !settles) throw conflict(`A ${platform} post is already recorded for this item`);

@@ -22,6 +22,7 @@ export const secrets = {
   getJson: async (k) => ({
     instagram_tokens: { access_token: 'ig-token', user_id: IG_USER, expires_at: Date.now() + 3600_000 },
     facebook_tokens: { page_token: 'fb-token', page_id: FB_PAGE, page_name: 'Page' },
+    youtube_tokens: { refresh_token: 'r', access_token: 'yt-token', expires_at: Date.now() + 3600_000 },
   })[k] ?? null,
 };
 
@@ -42,6 +43,7 @@ function routeOf(method, url) {
     if (second === 'video_reels') return method === 'POST' ? 'fb.phase' : 'fb.search';
     return second === 'thumbnails' ? 'fb.cover' : 'fb.status';
   }
+  if (hostname === 'www.googleapis.com') return pathname.endsWith('/videos') ? 'yt.status' : 'yt.other';
   return 'unknown';
 }
 
@@ -75,6 +77,7 @@ export function fakePlatforms(t) {
     // A Reel started during the test (9002) is published as soon as asked; `fbStatus` / `status` describe an earlier one.
     if (route === 'fb.status') return last === '9002' ? Response.json({ status: FB_PUBLISHED, permalink_url: '/reel/9002/' }) : answer(world.status, { status: world.fbStatus, permalink_url: `/reel/${last}/` });
     if (route === 'fb.search') return answer(world.search, { data: world.fbReels });
+    if (route === 'yt.status') return Response.json({ items: world.ytVideo ? [world.ytVideo] : [] });
     throw new Error(`Unexpected request in a test: ${u}`);
   });
   world.count = (route) => world.calls.filter((c) => c === route).length;
