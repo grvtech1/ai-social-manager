@@ -133,6 +133,45 @@ for (const [platform, what, arrange, remoteId, earlier] of ADOPTS) {
   });
 }
 
+// The record of an adopted post names it, so a failure right after can never send anything of that upload again.
+const LATER = [
+  ['instagram', (w, ctx) => { w.containers['ctr-old'] = 'FINISHED'; w.media = found(ctx); }, OLD.instagram, { containerId: 'ctr-old', uploaded: true, mediaId: 'media-old' }],
+  // (published on Facebook although this record never sent a finish: by hand, from the draft)
+  ['facebook', () => {}, { videoId: '9001', uploaded: true }, { videoId: '9001', uploaded: true, finishSent: true, finished: true }],
+];
+const failAfterRecording = (db) => db.exec("CREATE TRIGGER later_failure BEFORE INSERT ON topic_history BEGIN SELECT RAISE(ABORT, 'the disk failed'); END");
+
+for (const [platform, arrange, earlier, record] of LATER) {
+  test(`${platform}: a failure after the earlier upload was adopted: Retry sends nothing of it again`, async (t) => {
+    const ctx = await rescheduled(t, platform, { earlier, name: 'later' });
+    arrange(ctx.platforms, ctx);
+    failAfterRecording(ctx.db);
+
+    const { error } = await runPublishJob(ctx);
+
+    assert.match(error?.message ?? '', /the disk failed/);
+    assert.equal(postRow(ctx.db, ctx.postId).state, 'failed');
+    assert.deepEqual(session(ctx.db, ctx.postId), record);
+    ctx.db.exec('DROP TRIGGER later_failure');
+    retryPost(ctx.db, ctx.postId);
+    const result = await publishPost({ db: ctx.db, secrets, settings: ctx.settings, postId: ctx.postId, job: null });
+    assert.equal(result.state, 'published', JSON.stringify(result));
+    assert.deepEqual(ctx.platforms.sent(), []);
+  });
+
+  test(`${platform}: "Check platform" writes the same record for an earlier upload it finds`, async (t) => {
+    const ctx = await failedUnchecked(t, platform, 'later-recon');
+    ctx.db.run('UPDATE posts SET upload_session_json = ? WHERE id = ?', JSON.stringify({ earlier }), ctx.postId);
+    arrange(ctx.platforms, ctx);
+    failAfterRecording(ctx.db);
+
+    await assert.rejects(check(ctx), /the disk failed/);
+
+    assert.deepEqual(session(ctx.db, ctx.postId), record);
+    assert.deepEqual(ctx.platforms.sent(), []);
+  });
+}
+
 // ── what allows a new upload ─────────────────────────────────────────────────
 
 const CLEAR = [

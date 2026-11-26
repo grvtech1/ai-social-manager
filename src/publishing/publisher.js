@@ -21,7 +21,7 @@ import { publicBaseOrigin } from '../core/local-tools.js';
 import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { youtubeDuplicate } from './youtube-duplicate.js';
-import { checkEarlierUpload, keptForCheck } from './earlier-upload.js';
+import { adoptedProgress, checkEarlierUpload, keptForCheck } from './earlier-upload.js';
 import { knownOnYoutube, needsManualCheck, publishJobRunning, publishJobWaiting, readSession, stopChecks } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
@@ -695,7 +695,7 @@ async function settleEarlierUpload({ db, secrets, settings, post, pkg, log }) {
   const verdict = await checkEarlierUpload({ platform: post.platform, db, secrets, settings, earlier, caption: pkg.platforms.instagram?.caption, lookup: lookupFor(db, post) })
     .catch((err) => { throw doubt(`the earlier upload could not be checked (${err.message})`); });
   if (verdict.found) {
-    setPost(db, post.id, { upload_session_json: JSON.stringify(earlier) });
+    setPost(db, post.id, { upload_session_json: JSON.stringify(adoptedProgress(post.platform, earlier, verdict.found.remoteId)) });
     return { ...verdict.found, containerId: earlier.containerId, state: 'published', note: adoptedNote(post.platform) };
   }
   if (!verdict.notPublished) throw doubt(verdict.unsure);
@@ -974,7 +974,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     const verdict = await checkEarlierUpload({ platform: post.platform, db, secrets, settings, earlier: session.earlier, caption: pkg.platforms.instagram?.caption, lookup })
       .catch((err) => { waitForOwner(hint); throw err; }); // the job still fails (and retries): a later check can settle it
     if (verdict.found) {
-      setPost(db, postId, { upload_session_json: JSON.stringify(session.earlier) });
+      setPost(db, postId, { upload_session_json: JSON.stringify(adoptedProgress(post.platform, session.earlier, verdict.found.remoteId)) });
       return markPublished(verdict.found.remoteId, verdict.found.url, { state: 'published', note: adoptedNote(post.platform) });
     }
     if (verdict.notPublished) return safeToRetry('Reconciliation: the earlier upload was not published.');

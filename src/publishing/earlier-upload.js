@@ -40,6 +40,15 @@ async function checkFacebook({ secrets, settings, earlier }) {
   return { unsure: 'Facebook did not say whether the earlier upload was published' };
 }
 
+/**
+ * The saved progress of an earlier upload the platform has: it names the post that is there (Instagram's media id; a
+ * finished Facebook Reel), so a publish step run again after a later failure sends nothing of that upload.
+ */
+export const adoptedProgress = (platform, earlier, remoteId) => ({
+  ...earlier,
+  ...(platform === 'instagram' ? { mediaId: remoteId } : { videoId: remoteId, uploaded: true, finishSent: true, finished: true }),
+});
+
 const CHECKS = Object.freeze({ instagram: checkInstagram, facebook: checkFacebook });
 
 /**
