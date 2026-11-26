@@ -49,8 +49,9 @@ export function videoActions(x) {
     upload: media, aiclips: media, image: media, compare: media,
     variant: !x.busy && x.hasScript && x.language !== 'hinglish',
     export: !x.busy && x.approved && x.hasRender,
-    // live on YouTube but Instagram refused it: he posts it by hand and says so here; a manual check opens it even while "uploading"
-    manual: (x.manualCheck || (!x.busy && (!x.live || x.postFailed))) && x.approved && x.hasRender,
+    // live on YouTube but Instagram refused it: he posts it by hand and says so here. A post waiting for his check is
+    // always open to it (while "uploading", or with the approval gone: the server settles that post).
+    manual: x.manualCheck || (!x.busy && (!x.live || x.postFailed) && x.approved && x.hasRender),
     regenerate: remake && !row.includes('regenerate'),
     feedback: !x.busy && x.hasScript,
     moreTools: true, // the old page, for the few tools not rebuilt here (covers, layout, shot sheet, hook check)

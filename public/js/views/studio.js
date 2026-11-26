@@ -78,6 +78,8 @@ export async function render(el, [selectedId]) {
     const busy = jobs.some((j) => ['queued', 'running'].includes(j.status));
     const canApprove = approveAllowed(d);
     const approved = ['approved', 'scheduled', 'published', 'failed'].includes(item.state) && item.approved_version_id && !d.reviewRequired;
+    // A post waiting for his check: pasting its link is open whatever the video's state (the server settles that post).
+    const waiting = d.posts.find((p) => p.needsManualCheck);
     const mode = state.settings?.publishing.mode;
     const hasMedia = Boolean(urls?.video || urls?.scenes?.length);
     const [tone, label] = NEXT_WHO[d.next?.who] ?? ['done', 'Done'];
@@ -125,7 +127,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
                 <button type="button" role="menuitem" data-act="image">AI image…</button>
                 ${(item.language ?? 'en') === 'en' ? html`<button type="button" role="menuitem" data-act="variant">Hinglish version</button>` : ''}
                 ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? (() => { const g = canPublish({ render: r, urls }); return g.ok ? html`<button type="button" role="menuitem" data-act="publish">Publish…</button>` : html`<span class="can-do-wrap"><button type="button" role="menuitem" data-act="publish" aria-disabled="true">Publish…</button><span class="can-do-reason" role="note">${g.reason}</span></span>`; })() : ''}
-                ${approved && d.next?.action !== 'manual' ? html`<button type="button" role="menuitem" data-act="manual">Record manual post</button>` : ''}
+                ${(approved || waiting) && d.next?.action !== 'manual' ? html`<button type="button" role="menuitem" data-act="manual">Record manual post</button>` : ''}
                 <button type="button" role="menuitem" data-act="reschedule">Reschedule</button>
                 ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button type="button" role="menuitem" data-act="reject">Reject</button>` : ''}
                 ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button type="button" role="menuitem" class="ghost" data-act="cancel">Cancel item</button>` : ''}
@@ -182,7 +184,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         modal('Export ready', html`<p>Everything you need for a manual upload is in:</p><pre>${x.dir}</pre><p class="small">Contents: video.mp4, cover.png, captions.srt/.vtt, youtube/, instagram/, script.md, sources.md, checklist.md and manifest.json (status: <strong>EXPORTED — NOT PUBLISHED</strong>).</p><p class="small">After you upload, use “Record manual post” so analytics can follow it.</p>`.toString());
       }),
       publish: () => openPublish(item, refresh, { durationS: r?.duration_s ?? null, fbReady: Boolean(urls?.fb), fbNeedsReview: Boolean(urls?.fbNeedsReview) }), // R4-W1 Q3
-      manual: () => openManual(item, refresh),
+      manual: () => openManual(item, refresh, { platform: waiting?.platform }),
       upload: () => openAssetUpload(item, refresh),
       presenter: () => openPresenter(item, refresh),
       aiclips: () => openAiClips(item, refresh),

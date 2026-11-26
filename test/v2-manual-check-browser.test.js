@@ -21,7 +21,8 @@ const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
 const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="x"><link rel="stylesheet" href="/v2/css/fixture.css"></head><body><div class="app"><main id="view" data-kind="v2" tabindex="-1"></main></div><div id="announce-polite"></div><div id="alert-region"></div><div id="modal-root"></div><div id="toasts" class="toasts"></div><script type="module" src="/fixture.js"></script></body></html>';
 
 // c1: a video left "uploading" whose Instagram post waits for him. ?manual=0: the app is still checking it by itself.
-// ?checking=1: a job checks it right now. ?view=old: the old publishing view instead of the new video page.
+// ?checking=1: a job checks it right now. ?approval=0: he rejected the video meanwhile. ?view=old: the old publishing
+// view, ?view=studio: the old Studio page, instead of the new video page.
 const FIXTURE_JS = `
 const query = new URLSearchParams(location.search);
 const NOW = Date.now(); const iso = (ms) => new Date(ms).toISOString(); const AT = iso(NOW - 600000);
@@ -30,6 +31,7 @@ const item = { id: 'c1', title: 'Video c1', state: 'uploading', created_at: AT, 
 const post = { id: 'p1', content_id: 'c1', title: 'Video c1', platform: 'instagram', state: 'needs_reconciliation', mode: 'publish', needsManualCheck: query.get('manual') !== '0', checking: query.get('checking') === '1',
   recovery_hint: HINT, version_id: 'v1', approval_id: 'a1', scheduled_at: AT, updated_at: AT, attemptsLog: [] };
 window.__post = post;
+if (query.get('approval') === '0') Object.assign(item, { state: 'rejected', approved_version_id: null, approvalId: null });
 const answer = (data) => new Response(JSON.stringify({ ok: true, data }), { headers: { 'content-type': 'application/json' } });
 window.fetch = async (url, opts = {}) => {
   const p = new URL(url, location.href).pathname;
@@ -44,7 +46,7 @@ window.fetch = async (url, opts = {}) => {
   if (p === '/api/posts') return answer([{ ...post }]);
   if (p === '/api/accounts') return answer({ mode: 'publish_approved', youtube: { status: 'disconnected', requestedScopes: [] }, instagram: { status: 'disconnected', details: {} }, facebook: { status: 'disconnected', requestedScopes: [], details: {} } });
   if (p === '/api/bundles') return answer([]);
-  if (p.startsWith('/api/jobs')) return answer([]);
+  if (p.startsWith('/api/jobs') || p.endsWith('/jobs')) return answer([]);
   if (p !== '/api/content/c1') return answer({});
   return answer({ item: { ...item, language: 'en', targetPlatforms: ['instagram'] }, version: { id: 'v1', version_no: 1, package: { scenes: [] } }, versions: [], render: { id: 'r1', duration_s: 30 }, qc: null,
     approvals: [{ id: 'a1', version_id: 'v1', render_id: 'r1', decision: 'approved', revoked_at: null }], posts: [{ ...post }], urls: {}, next: { text: '' }, costs: 0 });
@@ -52,6 +54,9 @@ window.fetch = async (url, opts = {}) => {
 if (query.get('view') === 'old') {
   const { render } = await import('/js/views/publishing.js');
   await render(document.getElementById('view'));
+} else if (query.get('view') === 'studio') {
+  const { render } = await import('/js/views/studio.js');
+  await render(document.getElementById('view'), ['c1']);
 } else {
   location.hash = '#/videos/c1';
   const { render } = await import('/v2/features/videos/videos.route.js');
@@ -210,6 +215,40 @@ test('the old publishing view (inside "Open publishing tools"): Retry on a manua
   assert.deepEqual(await evalJs(SENT), []);
   await evalJs('(() => { window.confirm = () => true; document.querySelector("[data-retry=p1]").click(); })()');
   assert.equal(await until(`${SENT}.length === 1`), true);
+});
+
+const RECORD = 'document.querySelector("#view [data-act=manual]")';
+const studio = (query = '') => ({ query: `&view=studio${query}`, ready: 'Boolean(document.querySelector("#view .detail-head"))' });
+
+for (const [what, query] of [['while the video is uploading', ''], ['after he rejected the video', '&approval=0']]) {
+  test(`the old Studio offers "Record manual post" for a manual-check post ${what}`, { skip }, async () => {
+    const { evalJs, until, open, errors } = await boot();
+    await open(studio(query));
+    assert.equal(await until(`Boolean(${RECORD})`), true, errors.join(' | '));
+    assert.equal(await evalJs(`${RECORD}.textContent.trim()`), 'Record manual post');
+    await evalJs(`${RECORD}.click()`);
+    assert.equal(await until('Boolean(document.querySelector("#modal-root [name=url]"))'), true, 'the dialog opened');
+    assert.equal(await evalJs('document.querySelector("#modal-root [name=platform]").value'), 'instagram');
+    await evalJs('(() => { document.querySelector("#modal-root [name=url]").value = "https://www.instagram.com/reel/ABC123xyz/"; document.querySelector("#modal-root [data-go]").click(); })()');
+    assert.equal(await until(`${SENT}.length === 1`), true);
+    assert.equal((await evalJs(SENT))[0].path, '/api/content/c1/manual-post');
+  });
+}
+
+test('the old Studio does not offer it for a video the app is simply uploading', { skip }, async () => {
+  const { evalJs, until, open } = await boot();
+  await open(studio('&manual=0'));
+  assert.equal(await until('Boolean(document.querySelector("#view [data-act=upload]"))'), true);
+  assert.equal(await evalJs(RECORD), null);
+});
+
+test('the new video page still offers the link after he rejected the video', { skip }, async () => {
+  const { evalJs, until, open } = await boot();
+  await open({ query: '&approval=0' });
+  await evalJs('document.querySelector("#vdetail .vd-acts .pp-menu__btn").click()');
+  assert.ok((await evalJs('[...document.querySelectorAll("#vdetail .pp-menu__item")].map((b) => b.textContent.trim())')).includes('I posted it myself…'));
+  await evalJs(`${button('manual-check-link')}.click()`);
+  assert.equal(await until('Boolean(document.querySelector("#modal-root [name=url]"))'), true);
 });
 
 test('the old publishing view offers no Retry while a job checks the post', { skip }, async () => {

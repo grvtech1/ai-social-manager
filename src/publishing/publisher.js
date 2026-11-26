@@ -1058,23 +1058,24 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
 export function recordManualPost(db, contentId, { platform, url }, settings = null) {
   if (!publishablePlatforms(getItem(db, contentId)).includes(platform)) throw invalid(`${platform} is not selected for this video`);
   const approval = activeApproval(db, contentId);
-  if (!approval) throw conflict('Only approved content can be recorded as posted');
+  const live = db.get("SELECT id, platform, state, version_id, approval_id, remote_id, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
+  // The one exception: a post waiting in the manual check (see needsManualCheck). His link settles that same post, also
+  // when its approval is gone since (recording a link sends nothing); the insert below updates it in place.
+  const waiting = needsManualCheck(live) ? live : null;
+  if (!approval && !waiting) throw conflict('Only approved content can be recorded as posted');
   const { remoteId, url: postUrl } = parsePostUrl(platform, url);
-  const live = db.get("SELECT id, platform, state, version_id, remote_id, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
-  // The one exception: a post waiting in the manual check (see needsManualCheck). His link settles that same post
-  // (the insert below updates it in place: same item, platform and version).
-  const settles = needsManualCheck(live) && live.version_id === approval.version_id;
-  if (live && !settles) throw conflict(`A ${platform} post is already recorded for this item`);
+  if (live && !waiting) throw conflict(`A ${platform} post is already recorded for this item`);
+  const { version_id: versionId, approval_id: approvalId } = waiting ?? { version_id: approval.version_id, approval_id: approval.id };
   const id = newId('post');
   const now = nowIso();
   db.run(
     `INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, remote_url, published_at, recovery_hint, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, 'published', 'manual', ?, ?, ?, 'Uploaded manually and reported by you; not verified by the app.', ?, ?)
      ON CONFLICT(content_id, platform, version_id) DO UPDATE SET state = 'published', mode = 'manual', remote_id = excluded.remote_id, remote_url = excluded.remote_url, published_at = excluded.published_at, recovery_hint = excluded.recovery_hint, updated_at = excluded.updated_at`,
-    id, contentId, platform, approval.version_id, approval.id, remoteId, postUrl, now, now, now
+    id, contentId, platform, versionId, approvalId, remoteId, postUrl, now, now, now
   );
   moveContent(db, contentId, 'published', `Manual ${platform} post recorded`);
-  const post = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
+  const post = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, versionId);
   stopChecks(db, post.id);
   if (settings) scheduleSnapshots(db, settings, post.id, post.published_at);
   // A Reel he posted by hand is live too: its Comment → DM rule starts like after an app publish (never fails this).

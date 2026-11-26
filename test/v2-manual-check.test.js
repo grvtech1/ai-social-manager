@@ -108,10 +108,11 @@ test('"I posted it myself" is in More while the video is uploading, on the lapto
   assert.equal(videoActions(actionInput(detail('uploading', plain), video('uploading', plain))).menu.includes('manual'), false);
 });
 
-test('without an approval there is nothing to record against, so the More entry stays hidden', () => {
-  const d = detail();
-  const input = actionInput({ ...d, item: { ...d.item, approved_version_id: null } }, video());
-  assert.equal(videoActions(input).menu.includes('manual'), false);
+test('a post in the manual check can be recorded even when the approval is gone; another video cannot', () => {
+  const gone = (d) => ({ ...d, item: { ...d.item, approved_version_id: null } });
+  assert.equal(videoActions(actionInput(gone(detail('rejected')), video('rejected'))).menu.includes('manual'), true);
+  const plain = [post({ state: 'failed', needsManualCheck: false })];
+  assert.equal(videoActions(actionInput(gone(detail('rejected', plain)), video('rejected', plain))).menu.includes('manual'), false);
 });
 
 test('Today does not call it a failed upload and does not offer the video to publish', () => {

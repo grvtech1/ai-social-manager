@@ -3,9 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { fakePlatforms, secrets, reelPost, postRow, saveRaw } from './reel-publish-world.js';
-import { reconcilePost, retryPost } from '../src/publishing/publisher.js';
-import { contentDetail } from '../src/content/store.js';
+import { fakePlatforms, secrets, reelPost, runPublishJob, postRow, saveRaw } from './reel-publish-world.js';
+import { reconcilePost, recordManualPost, retryPost } from '../src/publishing/publisher.js';
+import { contentDetail, reject } from '../src/content/store.js';
 import { nextStep } from '../src/content/next-step.js';
 import { enqueue, claimNext, complete } from '../src/jobs/queue.js';
 import { createRouter } from '../src/web/http.js';
@@ -96,6 +96,45 @@ test('the next step of the video gives the saved words of the manual check, also
   const other = { ...detail.posts[0], id: 'post_other', platform: 'youtube', state: 'scheduled', needsManualCheck: false };
   const next = nextStep({ item: { ...detail.item, state: 'uploading' }, posts: [other, ...detail.posts] });
   assert.deepEqual(next, { who: 'you', text: 'Instagram: Open Instagram and look.', action: 'posts' });
+});
+
+const REEL_URL = 'https://www.instagram.com/reel/ABC123xyz/';
+const itemState = (ctx) => ctx.db.get('SELECT state FROM content_items WHERE id = ?', ctx.item.id).state;
+
+test('his link is accepted from the state the publish-time stop leaves: video uploading, post in the manual check', async (t) => {
+  const platforms = fakePlatforms(t);
+  platforms.containers['ctr-old'] = 'PUBLISHED';
+  const ctx = await reelPost('server-link-uploading');
+  saveRaw(ctx.db, ctx.postId, JSON.stringify({ containerId: 'ctr-old', uploaded: true }));
+  await runPublishJob(ctx);
+  await reconcilePost({ db: ctx.db, secrets, settings: ctx.settings, postId: ctx.postId });
+  assert.equal(itemState(ctx), 'uploading');
+
+  const settled = recordManualPost(ctx.db, ctx.item.id, { platform: 'instagram', url: REEL_URL }, ctx.settings);
+
+  assert.deepEqual([settled.id, settled.state, itemState(ctx)], [ctx.postId, 'published', 'published']);
+});
+
+test('his link settles a manual-check post even after the approval is gone (he rejected the video)', async () => {
+  const ctx = await waiting('server-link-rejected');
+  // Back in review (another platform's post was held, for example), then rejected: the approval is revoked.
+  ctx.db.run("UPDATE content_items SET state = 'review_required' WHERE id = ?", ctx.item.id);
+  reject(ctx.db, ctx.item.id, { reason: 'wrong take' });
+  assert.throws(() => retryPost(ctx.db, ctx.postId), /approval/, 'nothing can be uploaded without an approval');
+
+  const settled = recordManualPost(ctx.db, ctx.item.id, { platform: 'instagram', url: REEL_URL }, ctx.settings);
+
+  assert.deepEqual([settled.id, settled.state, settled.mode], [ctx.postId, 'published', 'manual']);
+  assert.match(settled.remote_url, /ABC123xyz/);
+  assert.equal(ctx.db.get('SELECT COUNT(*) AS n FROM posts WHERE content_id = ?', ctx.item.id).n, 1);
+});
+
+test('without an approval nothing else can be recorded: no waiting post, or another platform', async () => {
+  const ctx = await waiting('server-link-other');
+  ctx.db.run('UPDATE approvals SET revoked_at = ?', new Date().toISOString());
+  assert.throws(() => recordManualPost(ctx.db, ctx.item.id, { platform: 'youtube', url: 'https://www.youtube.com/shorts/abcdefghijk' }, ctx.settings), /Only approved content/);
+  ctx.db.run("UPDATE posts SET state = 'failed' WHERE id = ?", ctx.postId);
+  assert.throws(() => recordManualPost(ctx.db, ctx.item.id, { platform: 'instagram', url: REEL_URL }, ctx.settings), /Only approved content/);
 });
 
 // The buttons as each page writes them: the new pages (public/v2) and the old ones (public/js).
