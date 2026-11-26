@@ -147,7 +147,7 @@ export const needsManualCheck = (post) => {
 function holdUnreadable(db, post) {
   const name = PLATFORM_NAMES[post.platform];
   const next = knownOnYoutube(post) ? 'Press Check platform: YouTube is asked about the video it already has.'
-    : `Open ${name}: if the video is there, paste its link in Studio → "I posted it by hand" to mark it published; if it is not there, press Retry to upload it again.`;
+    : `Open ${name}: if the video is there, paste its link in Studio → "Record manual post" to mark it published; if it is not there, press Retry to upload it again.`;
   const hint = `The saved upload record of this post cannot be read, so nothing was sent. ${next}`;
   setPost(db, post.id, { state: 'needs_reconciliation', last_error: null, recovery_hint: hint });
   return { hint, needsManualCheck: !knownOnYoutube(post) };
@@ -980,7 +980,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     // A post waiting in the schedule is looked up by its own publish step, at its own time.
     if (['scheduled', 'pending'].includes(post.state)) return { state: post.state };
     const name = PLATFORM_NAMES[post.platform];
-    const hint = `The app did not upload this video again, because the earlier upload could not be confirmed on ${name}. Open ${name}: if the video is there, paste its link in Studio → "I posted it by hand" to mark it published; if it is not there, press Retry to upload it again.`;
+    const hint = `The app did not upload this video again, because the earlier upload could not be confirmed on ${name}. Open ${name}: if the video is there, paste its link in Studio → "Record manual post" to mark it published; if it is not there, press Retry to upload it again.`;
     const verdict = await checkEarlierUpload({ platform: post.platform, db, secrets, settings, earlier: session.earlier, caption: pkg.platforms.instagram?.caption, lookup })
       .catch((err) => { waitForOwner(hint); throw err; }); // the job still fails (and retries): a later check can settle it
     if (verdict.found) {

@@ -89,6 +89,7 @@ for (const [platform, what, arrange, earlier] of STOPS) {
     assert.equal(post.state, 'needs_reconciliation');
     assert.equal(needsManualCheck(post), true, 'link or Retry are open');
     assert.match(post.recovery_hint, /paste its link/);
+    assert.match(post.recovery_hint, /"Record manual post"/, 'the button as the Studio names it');
     assert.equal(post.last_error, null, 'only the check\'s own words show (an old error would add its own advice)');
     assert.deepEqual(session(ctx.db, ctx.postId).earlier, earlier ?? OLD[platform], 'the earlier upload is not forgotten');
     assert.deepEqual(ctx.platforms.sent(), []);

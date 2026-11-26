@@ -36,6 +36,7 @@ function assertWaitsForHim(ctx, raw = BROKEN) {
   assert.equal(post.upload_session_json, raw, 'the saved text is left as it is');
   assert.equal(needsManualCheck(post), true);
   assert.match(post.recovery_hint, /saved upload record of this post cannot be read.*paste its link/s);
+  assert.match(post.recovery_hint, /"Record manual post"/, 'the button as the Studio names it');
   assert.equal(post.last_error, null);
   assert.deepEqual(ctx.reached, [], 'the publish step was never reached');
   assert.deepEqual(ctx.platforms.calls, [], 'no platform was called');
