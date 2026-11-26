@@ -956,6 +956,16 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
 }
 
 /**
+ * After a check queues a post for a time still ahead: the video reads scheduled (published while another post of it is
+ * live). Only a post of its active approval counts: the job of any other is refused when its time comes.
+ */
+function followPlannedPost(db, post, reason) {
+  if (activeApproval(db, post.content_id)?.id !== post.approval_id) return;
+  const live = db.get("SELECT 1 AS live FROM posts WHERE content_id = ? AND state = 'published' LIMIT 1", post.content_id);
+  moveContent(db, post.content_id, live ? 'published' : 'scheduled', reason);
+}
+
+/**
  * Reconciliation found nothing on the platform, so publishing again cannot make a duplicate. A post whose time is still
  * ahead is queued for that time. Within the slot's grace (or the late window under "publish_if_within_window") it is
  * published again straight away, as the slot would have; later it is missed and waits for him (Reschedule / Publish
@@ -970,10 +980,7 @@ export function nothingOnPlatform({ db, settings, post, why, log = () => {}, now
     db.tx(() => {
       setPost(db, post.id, { state: 'scheduled', upload_session_json: null, last_error: null, recovery_hint: msg });
       enqueue(db, { type: 'publish.post', payload: { postId: post.id }, runAfter: ahead ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${post.id}:nothing-found:${post.attempts}`, allowRepeat: true });
-      // The video follows only a post of its active approval: the job of any other is refused when its time comes.
-      if (!ahead || activeApproval(db, post.content_id)?.id !== post.approval_id) return;
-      const live = db.get("SELECT 1 AS live FROM posts WHERE content_id = ? AND state = 'published' LIMIT 1", post.content_id);
-      moveContent(db, post.content_id, live ? 'published' : 'scheduled', msg);
+      if (ahead) followPlannedPost(db, post, msg);
     });
     log(msg);
     return { state: 'scheduled', resumed: true };
@@ -1012,12 +1019,16 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   };
   const youtubeState = (st) => youtubeOutcome(st, { requestedPublishAt: session.publishAt });
   const resume = (why) => {
+    // A time still ahead is kept: the upload goes on then, not now.
+    const ahead = new Date(post.scheduled_at).getTime() > Date.now();
+    const hint = ahead ? `${why} It goes on at its planned time.` : why;
     // One transaction, and one job per publish attempt (a reconciliation run again after a crash finds the same job).
     db.tx(() => {
-      setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: why });
-      enqueue(db, { type: 'publish.post', payload: { postId }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:resume:${post.attempts}`, allowRepeat: true });
+      setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint });
+      enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:resume:${post.attempts}`, allowRepeat: true });
+      if (ahead) followPlannedPost(db, post, hint);
     });
-    log(why);
+    log(hint);
     return { resumed: true };
   };
   const safeToRetry = (why) => nothingOnPlatform({ db, settings, post, why, log });
