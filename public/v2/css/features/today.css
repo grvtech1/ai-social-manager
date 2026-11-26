@@ -17,10 +17,10 @@
 [data-kind="v2"] .tday-col:empty { display: none; }
 
 [data-kind="v2"] .tday-card { display: grid; gap: var(--pp-space-3); min-width: 0; padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
-[data-kind="v2"] .tday-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--pp-space-3); }
+[data-kind="v2"] .tday-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--pp-space-3); }
 [data-kind="v2"] .tday-h { display: flex; align-items: baseline; gap: var(--pp-space-2); margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
 [data-kind="v2"] .tday-n { color: var(--pp-text-muted); font-weight: 400; font-size: .875rem; }
-[data-kind="v2"] .tday-link { display: inline-flex; align-items: center; min-height: var(--pp-target); font-size: .875rem; }
+[data-kind="v2"] .tday-link { display: inline-flex; align-items: center; min-height: var(--pp-target); font-size: .875rem; white-space: nowrap; } /* Hallmark 26 Nov (49b): it broke onto two lines at 320 px */
 
 [data-kind="v2"] .tday-rows { display: grid; gap: var(--pp-space-2-5); margin: 0; padding: 0; list-style: none; }
 [data-kind="v2"] .tday-rows > li { min-width: 0; }

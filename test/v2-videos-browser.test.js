@@ -139,7 +139,8 @@ function boot() {
       }
       await sleep(300);
     };
-    return { evalJs, open, press, close: async () => { await browser.close().catch(() => {}); server.close(); } };
+    const resize = (width) => send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 600 });
+    return { evalJs, open, press, resize, close: async () => { await browser.close().catch(() => {}); server.close(); } };
   })();
   return booting;
 }
@@ -407,4 +408,17 @@ test('a partially published video can send only its remaining platforms from the
   assert.equal(request.path, '/api/content/c41/publish');
   assert.equal(request.body.expectedApprovalId, 'approved-c41');
   assert.deepEqual(request.body.platforms, ['instagram']);
+});
+
+// Hallmark 26 Nov: the page opened in a narrow window and the window made wide afterwards left the right pane empty
+test('a window made wide after the page opened narrow shows the newest video in the right pane', { skip }, async () => {
+  const { evalJs, open, resize } = await boot();
+  await open({ hash: '#/videos', width: 390 });
+  assert.equal(await evalJs('Boolean(document.querySelector("#vdetail .vd-title"))'), false, 'a phone shows only the list');
+  await resize(1440);
+  let shown = false;
+  for (let i = 0; i < 40 && !shown; i += 1) { await sleep(150); shown = await evalJs('Boolean(document.querySelector("#vdetail .vd-title"))'); }
+  assert.equal(shown, true, 'the right pane shows a video');
+  assert.equal(await evalJs('document.querySelector("#vlist .vrow[aria-current=\\"true\\"]")?.dataset.jk === document.querySelector("#vlist .vrow")?.dataset.jk'), true, 'the newest row is the chosen one');
+  assert.doesNotMatch(await evalJs('location.hash'), /videos\/c\d/, 'the address still names no video');
 });

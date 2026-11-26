@@ -15,6 +15,7 @@
 :where([data-kind="v2"], dialog) .field-label { font-size: .875rem; line-height: 1.25rem; font-weight: 700; color: var(--pp-text); }
 :where([data-kind="v2"], dialog) .field-req { font-weight: 400; color: var(--pp-text-muted); }
 :where([data-kind="v2"], dialog) .hint { margin: 0; font-size: .875rem; line-height: 1.25rem; color: var(--pp-text-muted); }
+:where([data-kind="v2"], dialog) p.hint { max-inline-size: 72ch; } /* Hallmark 26 Nov (25): about 120 characters a line on a wide Settings page */
 :where([data-kind="v2"], dialog) .input { box-sizing: border-box; width: 100%; min-height: var(--pp-ctl-h); padding: var(--pp-space-2) var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-radius-ctl); background: var(--pp-surface); color: var(--pp-text); font: inherit; }
 :where([data-kind="v2"], dialog) textarea.input { min-height: calc(var(--pp-ctl-h) * 2); resize: vertical; }
 :where([data-kind="v2"], dialog) .input::placeholder { color: var(--pp-placeholder); opacity: 1; }

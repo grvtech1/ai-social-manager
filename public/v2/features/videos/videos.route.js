@@ -212,7 +212,7 @@ function createPage(pageEl, addr) {
       console.error('The view counts did not draw', err);
     }
   }
-
+  const openFirstIfWide = () => { if (!st.alive || st.selected || st.view === 'schedule' || !st.snap || !twoPane() || !st.ids.length) return false; patch({ selected: st.ids[0] }); drawList(); return true; };
   async function start({ force = false } = {}) {
     const first = await data.loadVideos({ force });
     // the router attaches this page just after render() returns: layout is measured only once it is on the page (a bounded wait)
@@ -227,7 +227,7 @@ function createPage(pageEl, addr) {
     drawStrip();
     drawList();
     loadListViews();
-    if (!st.selected && st.view !== 'schedule' && twoPane() && st.ids.length) { patch({ selected: st.ids[0] }); drawList(); }
+    openFirstIfWide(); // two panes, nothing chosen (also a window made wide later, Hallmark 26 Nov): the newest fills the right pane, no id in the address
     await drawDetail(force);
     if (!st.off) patch({ off: data.onVideosChange(onStore) });
   }
@@ -376,14 +376,14 @@ function createPage(pageEl, addr) {
       box.setAttribute('aria-hidden', 'true');
       mount(box, icon('film'));
     }, true);
-    globalThis.document.addEventListener('keydown', onKey);
+    globalThis.document.addEventListener('keydown', onKey); if (globalThis.ResizeObserver) { patch({ widthWatch: new globalThis.ResizeObserver(() => { if (openFirstIfWide()) drawDetail(); }) }); st.widthWatch.observe($('.vwrap')); }
   }
 
   function destroy() {
     patch({ alive: false });
     globalThis.clearTimeout(searchTimer);
     globalThis.document.removeEventListener('keydown', onKey);
-    st.off?.();
+    st.off?.(); st.widthWatch?.disconnect();
     st.ctl?.destroy();
   }
   mount(pageEl, frame(addr.view));
