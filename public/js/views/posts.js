@@ -423,7 +423,8 @@ export function detailView(d) {
         ${d.fbPostedAt || d.fbUrl ? html`<div class="alert good"><span>Posted on Facebook${safeUrl(d.fbUrl) ? html`: <a href="${d.fbUrl}" target="_blank" rel="noopener noreferrer">${d.fbUrl}</a>` : ''}</span></div>` : html`
           ${d.facebook?.ready ? html`<button class="btn ${!d.igPostedAt && !d.fbPostedAt && d.instagram?.ready ? 'ghost' : 'primary'} sm" type="button" data-publish-fb ${d.job ? 'disabled' : ''}>${publishing('imagepost.publish_facebook') ? 'Publishing…' : `Publish to Facebook${d.facebook.page ? ` (${d.facebook.page})` : ''}`}</button>
             <p class="small muted">One post on your Page with all ${d.slideFiles.length} pictures in order and this caption. The pictures go up as files: no link or tunnel is needed.</p>
-            ${d.fbState?.sent && !d.fbState?.published && !unconfirmedPlatforms(d).includes('facebook') ? html`<div class="alert warn"><span>The post request already reached Facebook once. Press Publish again: it first looks for that post on your Page and never posts twice.</span></div>` : ''}` : html`
+            ${d.facebookSendAgain ? html`<button class="btn sm" type="button" data-send-fb-again>Send to Facebook again</button>` : ''}
+            ${d.fbState?.sent && !d.fbState?.published && !unconfirmedPlatforms(d).includes('facebook') ? html`<div class="alert warn"><span>The post request already went to Facebook once. The app looks for that post on your Page first. It sends it again only if you confirm Send to Facebook again.</span></div>` : ''}` : html`
             <p class="small"><strong>Post it by hand:</strong> your Facebook Page → Create post → Photo/video → add the slides in order 1 → ${d.slideFiles.length} → paste the caption → Post. Then mark it here.</p>
             <details class="small"><summary>Publish from the app instead (needs)</summary><ul>${fbMissing.map((m) => html`<li>${m}</li>`)}</ul></details>`}
           <form class="row posted-form" data-platform="facebook">${field({ label: 'Facebook post link (optional)', name: 'url', value: '' })}<button class="btn" type="submit">Mark posted on Facebook</button></form>`}
@@ -484,6 +485,15 @@ async function drawDetail(el, id, refresh) {
   el.querySelector('[data-approve]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/approve`), 'Approved').then((r) => r && drawDetail(el, id, refresh)));
   el.querySelector('[data-publish]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/publish`), 'Publishing to Instagram…').then((r) => r && drawDetail(el, id, refresh)));
   el.querySelector('[data-publish-fb]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/publish-facebook`), 'Publishing to Facebook…').then((r) => r && drawDetail(el, id, refresh)));
+  // The one way to send an unconfirmed post again: he is asked first, and the request names the send he was asked about.
+  el.querySelector('[data-send-fb-again]')?.addEventListener('click', () => modal('Send to Facebook again?', html`
+      <p class="small"><strong>Check your Facebook Page first.</strong> If the post is already there, close this and mark it as posted. Sending again can create a second post.</p>
+      <form><button class="btn primary" type="submit">Send to Facebook again</button></form>`.toString(), {
+    onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      act(e.submitter, () => api('POST', `/api/image-posts/${id}/send-facebook-again`, { confirm: true, sentAt: d.facebookSendAgain.sentAt }), 'Sending to Facebook again…').then((r) => { if (r) { close(); drawDetail(el, id, refresh); } });
+    }),
+  }));
   el.querySelector('[data-publish-all]')?.addEventListener('click', () => {
     const platforms = [];
     if (!d.igPostedAt && d.instagram?.ready) platforms.push('Instagram');

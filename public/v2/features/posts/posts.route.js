@@ -243,6 +243,14 @@ async function detailPage(ctx, pageEl, id) {
     approve: saved(write('approve', undefined, T.actions.approved, { focusPrimary: true })),
     publish: saved(write('publish', undefined, T.actions.publishStarted, { focusPrimary: true })),
     'publish-facebook': saved(write('publishFacebook', undefined, T.actions.facebookStarted)),
+    // The one way to send an unconfirmed post again: he is asked first, and the request names the send he was asked about.
+    'send-facebook-again': saved(async () => {
+      const seen = model.where.facebook.sendAgain;
+      if (!seen) return;
+      const yes = await ctx.sure({ title: T.where.sendAgainTitle, body: T.where.sendAgainBody, confirmLabel: T.where.sendAgain, cancelLabel: T.make.cancel, danger: true, doc: ctx.doc });
+      if (!yes) return;
+      await write('sendFacebookAgain', { confirm: true, sentAt: seen.sentAt }, T.actions.facebookAgainStarted)();
+    }),
     'publish-all': saved(async () => {
       const where = model.where;
       const platforms = [where.instagram.ready && !where.instagram.posted && 'Instagram', where.facebook.ready && !where.facebook.posted && 'Facebook'].filter(Boolean);

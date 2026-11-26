@@ -128,7 +128,9 @@ function destination(m, platform, name, ui) {
     // Its own place to publish: after a run that put Facebook out first (state 'published'), this is the only way back for Instagram.
     body = html`<div class="pp-prow">${button({ size: 'sm', label: T.where.publishInstagram, action: 'publish', busy: m.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>`;
   } else if (platform === 'facebook' && MARKABLE.has(m.state) && w.ready) {
-    body = html`${w.halfSent ? html`<p class="small pp-warn">${T.where.facebookAgain}</p>` : ''}<div class="pp-prow">${button({ size: 'sm', label: w.page ? fmt(T.where.publishFacebookPage, { page: w.page }) : T.where.publishFacebook, action: "publish-facebook", busy: m.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>`;
+    // Offered only for a send Facebook never confirmed, with no publish job running (the API says so): it asks first.
+    const again = w.sendAgain ? button({ size: 'sm', variant: 'quiet', label: T.where.sendAgain, action: 'send-facebook-again', disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null }) : '';
+    body = html`${w.halfSent ? html`<p class="small pp-warn">${T.where.facebookAgain}</p>` : ''}<div class="pp-prow">${button({ size: 'sm', label: w.page ? fmt(T.where.publishFacebookPage, { page: w.page }) : T.where.publishFacebook, action: "publish-facebook", busy: m.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}${again}</div>`;
   } else if (platform === 'youtube') body = html`<p class="small">${T.where.youtubeHow}</p>`;
   else body = missing;
   // The app could not confirm the platform has the post (or Instagram has it without a link yet): look first, whatever the post's state.

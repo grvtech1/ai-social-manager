@@ -39,6 +39,7 @@ export const ENDPOINTS = Object.freeze({
   reject: ['POST', (id) => `/api/image-posts/${id}/reject`],
   publish: ['POST', (id) => `/api/image-posts/${id}/publish`],
   publishFacebook: ['POST', (id) => `/api/image-posts/${id}/publish-facebook`],
+  sendFacebookAgain: ['POST', (id) => `/api/image-posts/${id}/send-facebook-again`], // only after his confirm step: { confirm: true, sentAt }
   publishAll: ['POST', (id) => `/api/image-posts/${id}/publish-all`],
   posted: ['POST', (id) => `/api/image-posts/${id}/posted`],
 });
@@ -269,7 +270,7 @@ function whereOf(d) {
   return Object.freeze({
     pictures,
     instagram: { ready: Boolean(ig.ready), missing: ig.missing ?? [], via: ig.via ?? null, posted: Boolean(d.igPostedAt || d.igUrl), url: safeLink(d.igUrl), ...look('instagram', Boolean(d.igState?.published && !(d.igPostedAt || d.igUrl))) },
-    facebook: { ready: Boolean(fb.ready), missing: fb.missing ?? [], page: fb.page ?? null, posted: Boolean(d.fbPostedAt || d.fbUrl), url: safeLink(d.fbUrl), ...look('facebook', Boolean(d.fbState?.sent && !d.fbState?.published)) },
+    facebook: { ready: Boolean(fb.ready), missing: fb.missing ?? [], page: fb.page ?? null, posted: Boolean(d.fbPostedAt || d.fbUrl), url: safeLink(d.fbUrl), sendAgain: d.facebookSendAgain ?? null, ...look('facebook', Boolean(d.fbState?.sent && !d.fbState?.published)) },
     youtube: { posted: Boolean(d.ytPostedAt || d.ytUrl), url: safeLink(d.ytUrl) },
   });
 }
