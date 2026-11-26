@@ -312,7 +312,7 @@ async function soundsStep(el, ctx) {
   return mountDraftPanel(el, ctx, {
     title: 'Sounds',
     help: html`Music dips by itself whenever you speak (ducking is always on); sound effects mark the cuts. Levels are in dB (0 = full).
-      Voice clean-up: ${state.settings?.production?.cleanup?.enabled ? 'on' : 'off'} · AI noise removal: ${state.settings?.cloud?.voiceEnhance ? 'on' : 'off'} (<a href="${settingsHref('production')}">Settings</a>).`,
+      Voice clean-up: ${state.settings?.production?.cleanup?.enabled ? 'on' : 'off'} · AI noise removal: ${state.settings?.cloud?.voiceEnhance ? 'on' : 'off'} (<a href="${settingsHref('sound', { v1: '' })}">Settings</a>).`,
     body: (draft) => {
       const edits = draft.project.package.editSettings ?? {};
       const music = { ...state.settings?.production?.music, ...edits.music };
@@ -363,7 +363,7 @@ async function cutStep(el, ctx) {
     const tighten = state.settings?.production?.tighten;
     cleanupTools = await mountDraftPanel(el.querySelector('.ew-cut-tools'), ctx, {
       title: 'Pauses',
-      help: html`Gaps between your sentences, longer or shorter. Your voice is never sped up. Jump cuts in Settings: ${tighten?.enabled ? `on, longest pause ${tighten.maxPause} s` : 'off'} (<a href="${settingsHref('recordings')}">change</a>).`,
+      help: html`Gaps between your sentences, longer or shorter. Your voice is never sped up. Jump cuts in Settings: ${tighten?.enabled ? `on, longest pause ${tighten.maxPause} s` : 'off'} (<a href="${settingsHref('sound', { v1: '' })}">change</a>).`,
       withTrack: false,
       afterSave: ctx.refresh,
       body: (d) => {
@@ -683,7 +683,7 @@ async function effectsStep(el, ctx) {
 
   return () => {
     alive = false;
-    previewCleanup?.();
+    previewCleanup?.cleanup?.();
   };
 }
 

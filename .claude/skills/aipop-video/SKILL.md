@@ -1,34 +1,37 @@
 ---
 name: aipop-video
-description: End-to-end guide for making one @aipop_up YouTube Short / Instagram Reel from topic to approval and export — covering Camera route, Full-AI / 3D Reel Engine route, interactive 7-step Editor polish, QC review, and CLAUDE.md policy gates. Use whenever creating, finishing, or checking "what next" on a video.
+description: End-to-end guide for making one @aipop_up YouTube Short / Instagram Reel from topic to approval and export — covering Camera route, Full-AI / 3D Reel Engine route (Avatar parked), interactive 7-step Editor polish, recording brief, QC review, and CLAUDE.md policy gates. Use whenever creating, finishing, or checking "what next" on a video.
 ---
 
 # Make an @aipop_up Video End to End
 
-One source of policy truth governs every step: `CLAUDE.md` (budget **₹0**, free Kaggle/local tools only, human-only final approval, originals in `Downloads\Mobile Devices`, `Documents\AI-PopUp-review`, and `Documents\AI-PopUp-twin-kit` never overwritten).
+He judges by eye on his phone. Finish real videos; do not build unrequested platform features. One policy source governs every step: `CLAUDE.md` (budget **₹0**, free Kaggle/local tools only, human-only final approval, originals in `Downloads\Mobile Devices`, `Documents\AI-PopUp-review`, and `Documents\AI-PopUp-twin-kit` never overwritten). See `knowledge/reference-analysis.md` when visual editing references matter.
 
-## 1. Choose the Right Production Route
-Pick the route in the local v2 app (`http://127.0.0.1:8787`, started via `scripts\start.ps1`):
-1. **Camera route (default for presenter videos):** Creator's real recording and real voice (`take-cleanup` + optional `screen-demo-prep` + `video-editor` + `video-review`).
-2. **Full-AI / 3D Reel route (headless when recording time is unavailable):** AI narration (`kokoro` / `indicf5` / `voxcpm2` via `full-ai-and-reels`) or the R3 3D Reel Engine card in `#/videos/<id>/tools?tab=fullai`, always tagged with AI voice/visual disclosures.
-3. **Avatar route (`ai-twin-video`):** **PARKED as of 28 Oct 2026** per `CLAUDE.md`. Do not propose or trigger avatar runs unless the creator explicitly asks to un-park that workflow.
+## 1. Choose the Right Production Route (Ask Only If Unclear)
+1. **Camera route (default when recording):** Real face & real voice (`take-cleanup`, `screen-demo-prep`, `video-editor`, `video-review`).
+2. **Full-AI / 3D Reel route (headless when recording time is limited):** Cloned/synthetic voice (`IndicF5` / `Kokoro` / `VoxCPM2` via `full-ai-and-reels`) or R3 3D Reel Engine (`#/videos/<id>/tools?tab=fullai`). Always carries AI voice labels on screen and platforms; Human-only remains his toggle.
+3. **Avatar route (`ai-twin-video`):** **PARKED as of 28 Oct 2026** (HOM Stage 2 rejected; InfiniteTalk costs ~$7–8/video, violating ₹0). Only touch if he explicitly asks for it by name.
+- When any route fails, name the exact failing step/line and let the creator choose the next step.
 
 ## 2. Check State First Before Acting
-- Open **Today** (`#/today`) or **Videos** (`#/videos/<id>`) — or call the local app API through `scripts/creator/app-api.mjs` — to inspect `item.state`, `next.action`, active `jobs`, and `qc`.
-- Never re-run or duplicate work while `jobs` contains a `queued` or `running` task for the video.
-- Use `Settings` (`#/settings/ai`, `#/settings/voice`, `#/settings/system`) to verify the voice provider, free AI fallbacks, and Kaggle quota.
+- Open **Today** (`#/today`) or **Videos** (`#/videos/<id>`), or inspect via `scripts/creator/app-api.mjs`, to verify `item.state`, `next.action`, active `jobs`, and `qc`. Never duplicate a `queued` or `running` job.
+- Verify provider/quota settings in `#/settings/ai`, `#/settings/voice`, and `#/settings/system`.
 
-## 3. Core Workflow Order
-1. **Topic & verified script (`hinglish-script`):** Pick an idea (`#/ideas`), attach real sources/claims (never invent facts/stats), write natural spoken Hinglish (`"aap"` address, closing verbs, varied sentence rhythm), and run `node scripts/creator/script-check.mjs <file.md>`.
-2. **Capture or generate assets:**
-   - Camera takes (`#/record/<id>` teleprompter or mobile upload): run `take-cleanup` via **Takes / AI Edit** (`src/content/takes-job.js`).
-   - Product demos: run `screen-demo-prep` OCR privacy blur + idle trim and verify the manual privacy tick (`#/videos/<id>`).
-   - Visuals / cutaways (`broll-shots`): literal Veo 16:9 clips (keep watermark), `scripts/creator/page-bands.cjs` web cards, multi-clip `studio-shots.js`, or Motion Effects (`src/moves/`).
-   - Full-AI / 3D reels: see `full-ai-and-reels`.
-3. **Render & polish (`video-editor`):** Once rendered (`urls.video`), open **Edit video** (`#/videos/<id>/edit`) to tune timeline cuts (`Cut` & Pauses), caption style/kinetic timing/per-cue seek (`Captions`), opening 3s hook (`Hook`), music/SFX/voice candidate audition (`Sounds`), Cover (`Cover`), platform crop/exports (`Export`), and Motion Effects (`Effects`). Apply draft changes to create the new version cleanly.
-4. **QC & creator approval (`video-review`):** Inspect automated checks (`src/qc/`, `scripts/creator/review.mjs`), hand the creator the concise needs-review packet (`#/videos/<id>`), and stop — only the creator toggles human-only checks (`creator.delivery`, `creator.visuals`, `creator.payoff`) and approves/schedules/exports (`src/content/after-render.js`, `src/publishing/publisher.js`).
+## 3. Core End-to-End Flow
+| # | Step | Skill / Tool | Creator's Role |
+|---|---|---|---|
+| 1 | Topic + sourced facts | `#/ideas` & research sources | Picks topic |
+| 2 | Connect-first Hinglish script (`~5 s` payoff, chapters) | `hinglish-script`, `script-check.mjs` | Reads aloud once; flags unnatural lines |
+| 3a | Camera: recording brief + AI Edit clean-up | Brief below, `take-cleanup` | Records take(s) |
+| 3b | Full-AI / 3D reel: Kaggle voice / stage render | `full-ai-and-reels` | Launches bounded cloud run & audits voice |
+| 4 | Screen recordings or live webpage cards | `screen-demo-prep`, `page-bands.cjs` | Records phone/desktop demos |
+| 5 | Literal B-roll / Motion Effects (only where helpful) | `broll-shots`, `src/moves/` | Optional Flow clips |
+| 6 | Polish in 7-step AI Video Editor (`#/videos/<id>/edit`) | `video-editor` (drafts, undo/redo, preview range) | Adjusts cuts/captions/effects if wanted |
+| 7 | Automated QC, visual QA & objective fixes | `video-review` (incl. technical gate & mouth check) | — |
+| 8 | Needs-review preview packet -> manual approval -> export | `#/videos/<id>` (`creator.*`) | Watches with sound, ticks checks, approves |
+| 9 | Release when approved | `.\scripts\deploy.ps1 -Branch <branch>` | Explicit go |
 
-## 4. Non-Negotiable Rules
-- Never upload creator media or start a Kaggle cloud run without asking once per bounded operation (`CLAUDE.md`).
-- Never mark human-only review ticks (`creator.*`, `review.humanOnly`) or publish/delete assets on the creator's behalf.
-- AI-generated visuals/voices must keep accurate disclosure tags and uncropped watermarks.
+## 4. Camera Recording Brief & Confirmed Defaults (Do Not Re-Ask)
+- **Brief to share (short Hinglish):** Native phone camera app (portrait, 1080p, fixed 30 fps — not Phone Link/webcam); front lighting, plain wall, nobody/children in background; tilt glasses slightly to avoid screen reflections; check clip-on mic plug-in; one top-to-bottom take (on mistake: pause 2 s, repeat whole line; never start with *"Hello guys"*); separate slow screen recording with 1 s pause per tap and zero private chats/notifications; send via WhatsApp *document* or share path.
+- **Confirmed defaults:** Real room (`presenter.background: 'original'`, light polish or depth blur — studio cutout is a candidate edit with strict edge checks and original room fallback); face full-frame for talking, split (`faceTop` / `clipTop`) or full-screen cutaway for demos; literal B-roll only; `CAPTION_LAYOUT_VERSION` 3 placement order (below face -> above head -> header band; estimated captions stay manual until confirmed; kinetic one-word captions OFF until approved on a real take); no fixed duration cap (~3–16 s steep drop); voice never sped up or pitch-shifted.
+- **Waiting & hand-off discipline:** Cloud renders take minutes to ~1 h (ranges, not promises) — start and wait in background, never poll in loops. Fix clearly broken technical defects before sending a clearly labeled `needs-review` preview packet; never tick `creator.*` or upload creator media externally without explicit permission per bounded operation.

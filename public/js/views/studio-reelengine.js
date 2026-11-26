@@ -147,7 +147,7 @@ export function reelEngineView({ status, projects, picked, job, estimate, itemId
   const wrap = (inner) => html`<section class="card reel-engine" aria-labelledby="reel-engine-heading">${head}${inner}</section>`;
   if (!status) return wrap(html`<p class="muted small">${T.loading}</p>`);
   if (!status.enabled) {
-    return wrap(html`<div class="alert info"><span><strong>${T.offTitle}</strong> ${T.offBody} <a href="${settingsHref('production')}">${T.openSettings}</a></span></div>`);
+    return wrap(html`<div class="alert info"><span><strong>${T.offTitle}</strong> ${T.offBody} <a href="${settingsHref('reel', { v1: 'production' })}">${T.openSettings}</a></span></div>`);
   }
   if (!status.rootReady) return wrap(html`<div class="alert warn"><span>${T.noRoot}</span></div>`);
   if (!projects.length) return wrap(html`<div class="alert warn"><span>${T.noProjects}</span></div>`);

@@ -177,7 +177,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
         </div>
         <aside class="ew-preview" aria-label="Video preview"></aside>
       </div>
-      <footer class="ew-foot"><button class="btn" type="button" data-ew-prev></button><span class="ew-keys small muted" aria-hidden="true">Space play/pause · [ / ] seek · Ctrl+S apply</span><button class="btn primary" type="button" data-ew-next></button></footer>
+      <footer class="ew-foot"><button class="btn" type="button" data-ew-prev></button><span class="ew-keys small muted" aria-hidden="true">Space play/pause · [ / ] seek</span><button class="btn primary" type="button" data-ew-next></button></footer>
     </div>`);
     const tabs = el.querySelector('.ew-steps');
     tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) go(b.dataset.step); });
@@ -451,12 +451,6 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     if (el.ownerDocument.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
     const mod = e.ctrlKey || e.metaKey;
     const lower = String(e.key).toLowerCase();
-    if (mod && lower === 's') {
-      e.preventDefault();
-      const btn = el.querySelector('[data-ew-apply]');
-      if (btn && !btn.disabled) btn.click();
-      return;
-    }
     if (mod && !e.shiftKey && lower === 'z') {
       const undo = el.querySelector('[data-undo]');
       if (undo && !undo.disabled) { e.preventDefault(); undo.click(); }

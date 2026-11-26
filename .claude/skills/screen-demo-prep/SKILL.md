@@ -1,27 +1,44 @@
 ---
 name: screen-demo-prep
-description: Prepare phone or laptop screen recordings cleanly for tutorial points — configure in-app OCR privacy blur and idle speedup, check sensitive UI manually, frame cleanly without black bars, and attach demos to the right scenes. Use when a screen recording arrives or a demo point needs real UI proof.
+description: Prepare phone or laptop screen recordings cleanly for tutorial points — configure in-app OCR privacy blur and idle speedup, pre-screen and cut sensitive UI (home screen, chat history, account/plan badges, notifications), frame cleanly without black bars, and attach demos to the right scenes. Use when a screen recording arrives or a demo point needs real UI proof.
 ---
 
 # Prepare Screen Recordings for Demo Points
 
-Every tutorial or proof point shows the real interface cleanly — never fake slides repeating narration, and never unblurred accounts, keys, chats, emails, or notifications (`CLAUDE.md` & `src/qc/privacy-confirm.js`).
+Every tutorial or proof point shows the real screen (`demo.real` QC) cleanly — never fake slides repeating narration, and never unblurred personal handles, emails, chat history, plans, keys, or notifications (`CLAUDE.md`, `src/qc/privacy-confirm.js`).
 
-## 1. Automatic In-App Pipeline (First Choice)
-The app processes screen recordings directly (`src/media/screen-privacy.js`, `src/media/screen-analyze.js`, `src/media/screen-render.js`, `src/media/autozoom.js`, `src/media/cursor-track.js`, `src/media/screen-stabilize.js`):
-1. Verify preferences in **Settings → Voice & video → Recordings** (`#/settings/voice?tab=recordings`):
-   - `production.screenTutorial.privacyBlur` — OCR text blur for personal identifiers (`src/media/screen-ocr.js`).
-   - `production.screenTutorial.alwaysBlur` — extra custom terms (handle, phone number, email, domain).
-   - `production.screenTutorial.idleSpeedUp` + `idleMaxSpeed` — tightens static pauses automatically (`src/media/screen-activity.js`).
-   - `production.screenTutorial.stabilize` + `followCursor` — smooths jitter and zooms taps cleanly.
-2. Upload the original screen clip to the video on `#/videos/<id>` (**Takes** / **Other tools → Recordings**) and let the pipeline generate blurred/cropped derivatives with blurred backdrop fill (`src/media/active-area.js`, no black bars).
-3. Inspect the pending screen preview card (`public/js/views/screen-panel.js`) to add custom time ranges, crop boxes, or blur boxes where OCR missed a corner.
-4. **Human Privacy Sign-Off:** The creator must personally watch the processed clip and tick the manual privacy check on the video page before QC lets approval unlock.
+## 1. Machine Pre-Screen & Manual 1-fps Watch (Before Cloud Upload)
+1. **Watch at 1 fps locally first:** Generate a 1-fps contact sheet and cut clearly private stretches **before any cloud upload**. Always flag and cut:
+   - Phone home screen & app icons
+   - Chat history list (always cut chat lists whole — automated OCR/Nemotron misses chat titles inside lists)
+   - Profile/account screen showing name or paid plan (*"Plus"* contradicts *"free plan mein bhi"*)
+   - Notification shade & other switched apps
+2. **Cloud privacy pre-screen (`scripts/creator/inspect.mjs`, asks permission once before Kaggle upload):**
+   ```powershell
+   node scripts/creator/inspect.mjs --out <work>/inspect --screen screen.mp4
+   ```
+   - Keeps recognized private text in `inspect-<run>.json` only (never printed). Anything unparsed stays `UNKNOWN` / `NEEDS-REVIEW`. Because it samples at 1 fps (~5 min + ~2 s/frame), brief notifications (< 1 s) can slip past — still watch the clip once.
+3. **Facts follow real UI:** Verify every toggle/menu named in the script exists in the real app recording; fix the script or cut if the UI differs.
 
-## 2. Live Webpage Cards Without Raw Screen Recording
-For quoting docs, changelogs, dashboards, or pricing pages cleanly in the split clip half without recording a cluttered browser window, generate crisp animated page cards via `scripts/creator/page-bands.cjs` (`src/media/page-capture.js`, `src/media/page-motion.js`) and set `isFramedFor` so the render displays them full-bleed inside the card viewport.
+## 2. Automatic In-App Pipeline (First Choice)
+The app processes uploaded recordings directly (`src/media/screen-privacy.js`, `src/media/screen-analyze.js`, `src/media/screen-render.js`, `src/media/autozoom.js`, `src/media/cursor-track.js`, `src/media/screen-stabilize.js`):
+1. Check **Settings → Voice & video → Recordings** (`#/settings/voice?tab=recordings`):
+   - `production.screenTutorial.privacyBlur` + `alwaysBlur` — OCR text blur + custom terms (`src/media/screen-ocr.js`).
+   - `production.screenTutorial.idleSpeedUp` + `idleMaxSpeed` — compacts static pauses (`src/media/screen-activity.js`).
+   - `production.screenTutorial.stabilize` + `followCursor` — smooths camera jitter and width-fills/auto-zooms onto active typed text (`autozoom.js` follows text, not keyboard).
+2. Upload to `#/videos/<id>` (**Takes** / **Other tools → Recordings**) to produce blurred/cropped derivatives with blurred backdrop fill (`src/media/active-area.js`, zero black bars).
+3. Refine edge cases in `public/js/views/screen-panel.js` (custom time ranges, crop boxes, extra blur boxes), then let the **creator personally watch and tick the manual privacy sign-off** before QC unlocks approval.
 
-## 3. Demo Placement Rules
-- **Show don't duplicate:** Match the exact demo clip segment to the scene's spoken action (`src/content/shot-plan.js` / `#/videos/<id>/tools?tab=shots`).
-- **Layout safety:** Use `split` (clip + face) for quick context or `cutaway` (full-screen visual) whenever small UI text would become illegible on a phone screen. Keep important buttons clear of the bottom-quarter platform UI overlay.
-- **No AI B-roll on demos:** Never swap a real product walkthrough with Veo/AI synthetic video.
+## 3. Manual Per-Point Demo Cuts & Live Web Cards
+When cutting bespoke clips manually (no audio track needed):
+```powershell
+ffmpeg -ss <start> -to <end> -i screen.mp4 -an -c:v libx264 -crf 16 -pix_fmt yuv420p -r 30 point3.mp4
+```
+- **Typing shots:** End once the typed text is complete (shorter clips hold their final readable frame); cut before the keyboard closes and re-opens so the input box does not jump.
+- **Scrolling shots:** Keep only the scroll segment landing squarely on the target.
+- **Attach via API:** Upload `POST /api/assets?kind=screen_recording&usage_rights=owned&content_id=<id>` and link `POST /api/content/<id>/clips { sceneId, kind: 'recording', assetId }`.
+- **Live web cards (`scripts/creator/page-bands.cjs`):** For web announcements, docs, or pricing sections without raw screen recordings, capture full-bleed card clips (`src/media/page-capture.js`, `src/media/page-motion.js`) formatted to card shape (`isFramedFor`).
+
+## 4. Placement & Phone Readability Rules
+- **Verify full-size split frames (`video-review`):** UI text must stay legible on a phone (a tall vertical phone screen shrunk uncropped inside a horizontal half-box becomes unreadable — use `split` + `autozoom.js` tap zoom or `cutaway` full-screen view cleanly clear of the bottom-quarter platform overlay).
+- **Show don't replace:** Never swap a real product demo point with Veo/AI synthetic B-roll (`broll-shots`).

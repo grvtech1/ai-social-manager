@@ -41,10 +41,11 @@ export function editorHref(id, query = '', { doc } = {}) {
   return isV2Shell(doc) ? `#/videos/${enc}/edit${q}` : `#/editor/${enc}${q}`;
 }
 
-/** Link to a settings area (`#/settings/...` in v2, `#/setup...` in v1). */
-export function settingsHref(tab = '', { doc } = {}) {
+/** Link to a settings area (`#/settings/...` in v2, `#/setup...` or `v1Hash` in v1). */
+export function settingsHref(tab = '', { doc, v1 = tab, v1Hash } = {}) {
   if (isV2Shell(doc)) return SETTINGS_V2[tab] ?? '#/settings';
-  return tab ? `#/setup?tab=${encodeURIComponent(tab)}` : '#/setup';
+  if (v1Hash) return v1Hash;
+  return v1 ? `#/setup?tab=${encodeURIComponent(v1)}` : '#/setup';
 }
 
 /** Link to system jobs / operations (`#/settings/system` in v2, `#/operations` in v1). */

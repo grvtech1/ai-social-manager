@@ -1,33 +1,55 @@
 ---
 name: hinglish-script
-description: Write or revise an @aipop_up script in natural spoken Hinglish (Roman script) — varied line lengths, closing verbs, "aap" address, one idea per scene, and verified source claims. Use when drafting scripts, fixing AI-sounding lines, or validating before recording.
+description: Write or revise an @aipop_up script in natural spoken Hinglish (Roman script) — varied line lengths, closing verbs, "aap" address, delivery.cue pause marks, one idea per scene, and verified source claims. Use when drafting scripts, fixing AI-sounding lines, or validating before recording.
 ---
 
 # Spoken Hinglish Script Guide (@aipop_up)
 
-Write lines that sound like one real Indian tech creator explaining something clearly to a friend — never an essay or translated template.
+Write lines that sound like one real Indian tech creator explaining something clearly to a friend — never an essay or translated template (`writing.spoken` & `writing.rhythm` in `src/qc/spoken.js`, `writing.human` in `src/qc/human-writing.js`, `hook.formula` in `src/qc/hook.js`).
 
-## 1. Voice, Address & Spoken Grammar
-- **Roman script Hinglish:** Natural everyday mix of Hindi structure and plain tech English terms (`setting`, `prompt`, `bill`, `battery`, `button`).
-- **One viewer, "aap" address:** Always address the viewer respectfully as **"aap"** (e.g., *"Aap yeh setting off kar do"*). Never use casual/plural greetings like `"dosto"`, `"hello guys"`, or channel intros.
-- **End every spoken line on the verb:** Natural Hindi speech finishes on the verb (`...hai`, `...karo`, `...milega`, `...jaata hai`, `...lagta hai`). Never reorder clauses to mimic English syntax.
-- **Vary sentence cadence:** Alternate short punchy beats with clear explanatory lines (avoid robotic uniform lengths; script QC checks sentence-length spread in `src/scripting/human-style.js` and `src/qc/human-writing.js`). Trim ideas, never cut words awkwardly mid-grammar.
+## 1. Voice, Address & Line Rules
+1. **End every sentence on the verb:** Natural Hindi finishes on the verb (`...milta hai`, `...likh do`, `...dikhaunga`, `...karo`). A line ending on a noun sounds cut off / translated.
+2. **Vary sentence length (cadence):** Alternate two-word check-ins (*"Theek hai?"*, *"Aapko Flash chahiye?"*), 6–12 word lines, and one longer explanation per point joined with *to*, *matlab*, *jaise*, *kyunki*. Target sentence-length spread **≥ 0.35** (`src/scripting/human-style.js`; creator's natural 8 Oct takes spread 0.48–1.09 vs scripted 0.11–0.19). Trim ideas cleanly rather than breaking grammar.
+3. **One fact per sentence:** Put names, numbers, and conditions on separate lines so delivery never stumbles.
+4. **One viewer, `"aap"` address:** Always talk to one person as **"aap"** (never `tum`, `"dosto"`, `"hello guys"`, or channel intros).
+5. **Creator connectors, sparingly:** *Actually*, *Because*, *But*, *So*, sentences starting with *"To"*. Keep English strictly for everyday tech terms (`setting`, `prompt`, `bill`, `battery`, `button`).
+6. **Ban AI set formulas & hype:**
+   - No `"X nahi hai, ye Y hai"`, `"sirf X nahi, Y bhi"`, `"twist ye hai"`, `"sabse badi baat ye hai"`.
+   - No colon headings (`"Fix simple hai: …"`, `"Pehla check: …"`) — speak *"Sabse pehle…"*, *"Doosra…"*, *"Aur teesra…"* instead.
+   - No `"… ko … kehte hain"` (say *"Isko … bolte hain"*).
+   - No slogans/hype (`"game badal dega"`, `"next level"`, `"game changer"`, `"secret"`, `"100%"`, `"Wait till the end"`).
+7. **Everyday examples over definitions:** e.g. *"Matlab AI ek baar mein bas itna hi padh sakta hai."*
+8. **Honest opinions marked for confirmation:** If proposing a personal takeaway line (*"Main to pehle ek hafta Flash-Lite pe chala ke dekhunga."*), flag it so he confirms or rewrites; never invent his experiences.
 
-## 2. Story Structure (5 Core Beats)
-1. **Hook (0–3 s):** Open an honest loop from the viewer's real problem or a verified surprise (*"Aap bhi har mahine AI limit par ruk jaate ho?"*). No clickbait lies.
-2. **Context (1–2 lines):** Why this matters in India / daily workflow right now.
-3. **Proof / How-to:** One concrete step or number per scene. Prefer showing real settings/screens over reading text bullets (`src/scripting/fact-script.js`).
-4. **Takeaway:** The clear condition, limit, or gotcha the viewer remembers.
-5. **CTA:** Low-friction next action tied to the payoff (*"Yeh save karo, agle video mein iska setup dikhaunga."*).
+## 2. Connect-First Story Structure
+- **Length:** Follow content depth — no arbitrary cap, but every extra line must earn its place. Steep viewer drop sits at **~3–16 s**, so the first 15 s carry the video.
+- **Connect first (`≤ 9 s` hook):**
+  1. Name the viewer's own situation + problem immediately (*"ChatGPT ya kisi bhi AI ko PDF deke sawaal poochhte ho? Toh ye galti aapke saath bhi ho sakti hai."*).
+  2. Land the **payoff within ~5 s** (*"Aapko kya karna hai, wo teen kaam end mein bataunga"*) — keep every promise accurately.
+  3. Open an honest loop (*"Aur ye chhed AI ne dhoondha."*), then move into demo/story.
+- **Points & visible thread:**
+  - One concrete idea per scene (1–3 sentences). Show **3–4 chapters** with concise on-screen thread labels and a **re-hook** at each chapter transition (*"Phir AI aaya."*).
+  - **Understanding before news:** Explain what the thing is with one everyday analogy before recounting news events.
+  - **Real UI reality:** Check the actual app before naming buttons/toggles (never repeat an unverified toggle name); do not read on-screen card bullets verbatim.
+  - **Verified facts (`src/scripting/fact-script.js`, `src/scripting/fact-proof.js`):** Every number, price, or benchmark traces to a fetched source quote in `claims` / `sources`. Re-check fast-moving news on recording day.
+- **Specific CTA:** Ask one sharp question answerable in one word/number or state the comment DM keyword (do not recycle generic *"comment mein batao"*).
 
-## 3. Factual Integrity & AI-Tell Avoidance
-- Every number, benchmark, price, or launch claim must trace directly to a verified entry in `claims` / `sources` (`src/scripting/fact-proof.js`). Unverified claims stay advice-only or get cut.
-- Strip English filler transitions (`"Here's the twist"`, `"In today's fast-paced world"`, `"Game changer"`, `"Wait till the end"`).
-- Avoid repeating the on-screen card verbatim; narration talks **about** what the viewer sees (`broll-shots`).
+## 3. Delivery Cues (`delivery.cue`) & Route Markers
+- **Pause & stress syntax in `delivery.cue`:**
+  - `/` marks a short pause
+  - `//` marks a long pause
+  - `*word*` marks vocal stress (keep 1–2 stresses per sentence)
+  - The teleprompter (`#/record/<id>`) displays these cues. Read the script aloud in your head; if a line needs a breath in the middle, split it.
+- **Camera route markers:** Prefix `★` on exact word-for-word lines (hook, fact lines, closing CTA); leave conversational bridges open for his natural phrasing.
+- **Cloned-voice / Full-AI route (`IndicF5`, `full-ai-and-reels`):**
+  - Group 1–3 connected sentences into one thought unit; convert to Devanagari **≤ 300 UTF-8 bytes** per unit, splitting only at sentence boundaries.
+  - Spell English words phonetically in Devanagari (`"PHP"` -> `"पी एच पी"`, `"2FA"` -> `"टू एफ़ ए"`, numbers as words) and keep `ref_plus_dev.txt` strictly Devanagari (mixed script skews F5 duration estimates by ~28%).
+  - Use **≥ 3 words** for check-in questions (*"Samajh aaya na?"*), mark hooks, keep genuine turn pauses, and **never speed up or pitch-shift his voice (`tempo 1.0`)**.
 
-## 4. Check Before Saving or Recording
-Run the local script checker on markdown packages (`## <scene title>` followed by `1. <line>`):
-```powershell
-node scripts/creator/script-check.mjs path/to/script.md
-```
-Inside the app, script quality checks (`src/qc/spoken.js`, `src/qc/script-quality.js`, `src/qc/human-writing.js`) also flag warnings automatically on **Videos → Script** (`#/videos/<id>` or `#/videos/<id>/tools?tab=script`).
+## 4. Validate Before Saving or Recording
+- For plain script files, ensure Markdown scenes use `## <scene title>` headings + numbered lines (`1. <line>`) — plain `.txt` without both skips checks silently and falsely reports `"No findings"` — then run:
+  ```powershell
+  node scripts/creator/script-check.mjs path/to/script.md
+  ```
+  - **Known checker false alarms:** Verb heuristics can miss `"…dunga"`, `"…kar di"`, `"…pakad liye"` — phrase naturally (`"bhejunga"`, `"kar daali"`, `"pakad liye the"`) without twisting meaning.
+- Verify package checks (`validatePackage`, `hookCheck` pass, `unfinishedLines` none, `rhythmCheck` pass, `aiTells(…, { hinglish: true })` none — surfaced on `#/videos/<id>` / `src/qc/script-quality.js`), save with `PUT /api/content/<id>/package` via `scripts/creator/app-api.mjs`, and ask the creator to read it aloud once before rolling.

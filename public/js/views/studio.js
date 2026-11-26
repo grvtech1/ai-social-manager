@@ -26,6 +26,7 @@ const FILTERS = STUDIO_FILTERS;
 export async function render(el, [selectedId], params = {}) {
   let filter = '';
   let timer = null;
+  let pendingTab = params?.tab ?? null;
   // The list keeps where it was scrolled across refreshes; the first time it shows the chosen video.
   let listShown = false;
   if (selectedId) window.scrollTo({ top: 0 });
@@ -254,7 +255,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       if (action === 'numbers') { location.hash = analyticsHref(); return; }
       if (action === 'operations') { location.hash = opsHref(); return; }
       if (action === 'setup') { location.hash = settingsHref(); return; }
-      if (['connections', 'posts'].includes(action)) { location.hash = settingsHref('connections'); return; }
+      if (['connections', 'posts'].includes(action)) { location.hash = settingsHref('connections', { v1Hash: '#/publishing' }); return; }
       if (['script', 'render', 'qc'].includes(action)) {
         return act(b, async () => { await api('POST', `/api/content/${item.id}/regenerate`, { stage: action }); await refresh(); }, 'Stage queued');
       }
@@ -275,7 +276,11 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
     box.querySelectorAll('[data-sp]').forEach((placeholder) => {
       screenPanel(placeholder, placeholder.dataset.sp, { onChange: refresh });
     });
-    if (pkg) drawTabs(box, d, jobs, refresh, prefetchedTakesOnce, params?.tab);
+    if (pkg) {
+      const requestedTab = pendingTab;
+      pendingTab = null;
+      drawTabs(box, d, jobs, refresh, prefetchedTakesOnce, requestedTab);
+    }
     clearTimeout(timer);
     if (busy) timer = setTimeout(() => refresh().catch(() => {}), 5000);
   }

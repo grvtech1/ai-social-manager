@@ -82,7 +82,7 @@ test('community & publishing module graph is acyclic (no circular imports)', () 
   assert.ok(seen.size === files.length);
 });
 
-test('editor workspace, captions cue seek, effects focus retention, and keyboard shortcuts in browser', { skip: !locateBrowser(), timeout: 120000 }, async (t) => {
+test('editor workspace, captions cue seek, effects focus retention, and no Ctrl+S apply shortcut in browser', { skip: !locateBrowser(), timeout: 120000 }, async (t) => {
   const db = freshDb('editor-ux-browser');
   const settings = settingsFor(db, { presenter: { layout: 'face', mode: 'camera' }, production: { voice: { provider: 'sapi' } } });
   const item = createContentItem(db, { title: 'UX Shortcuts & Effects Fixture', series: 'ai-in-30', pillar: 'tutorial' });
@@ -133,11 +133,13 @@ test('editor workspace, captions cue seek, effects focus retention, and keyboard
   router.get('/api/content/:id/hooks', (req, res) => ok(res, []));
 
   const PAGE = '<!doctype html><html><head><meta name="csrf-token" content="fixture"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/editor.css"><link rel="stylesheet" href="/css/editor-workspace.css"></head><body><main id="view"></main><div id="toasts"></div><script type="module" src="/fixture.js"></script></body></html>';
-  const FIXTURE = "import {api,state} from '/js/lib.js';import {mountWorkspace} from '/js/views/editor-workspace.js';const f=await api('GET','/api/fixture');state.settings=f.settings;window.__ws=await mountWorkspace(document.getElementById('view'),{id:f.detail.item.id,load:async()=>({d:(await api('GET','/api/fixture')).detail,jobs:[]})});window.editorReady=true;";
+  const FIXTURE = "import {api,state} from '/js/lib.js';import {mountWorkspace} from '/js/views/editor-workspace.js';const f=await api('GET','/api/fixture');state.settings=f.settings;window.mountWs=async()=>{const latest=await api('GET','/api/fixture');window.__ws?.destroy?.();window.__ws=await mountWorkspace(document.getElementById('view'),{id:latest.detail.item.id,load:async()=>({d:(await api('GET','/api/fixture')).detail,jobs:[]})});};await window.mountWs();window.editorReady=true;";
 
+  let applyCalls = 0;
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
+      if (req.method === 'POST' && url.pathname.endsWith('/editor/apply')) applyCalls++;
       if (url.pathname === '/moves/lib/fixture-chip.js') return serveFile(req, res, path.join(fixtureDir, 'fixture-chip.js'), fixtureDir);
       const match = router.match(req.method, url.pathname);
       if (match) return await match.handler(req, res, match.params, url);
@@ -161,7 +163,7 @@ test('editor workspace, captions cue seek, effects focus retention, and keyboard
   };
   const wait = async (expr) => {
     for (let i = 0; i < 80; i++) { if (await evalJs(expr)) return; await new Promise((r) => setTimeout(r, 100)); }
-    const info = await evalJs('document.querySelector(".alert.danger")?.textContent ?? document.body.innerText.slice(0, 300)');
+    const info = await evalJs('(window.__studioErr || "") + " | " + (document.querySelector(".alert.danger")?.textContent ?? document.body.innerText.slice(0, 300))');
     throw new Error(`Timed out waiting for: ${expr}\nPage: ${info}`);
   };
 
@@ -202,4 +204,147 @@ test('editor workspace, captions cue seek, effects focus retention, and keyboard
   await wait('document.querySelector(".ew-effects-status")?.textContent?.includes("Approved")');
   const savedMoves = JSON.parse(db.get("SELECT moves_json FROM move_timelines WHERE id='mt_ux1'").moves_json);
   assert.equal(savedMoves[0].params.text, 'Updated label', 'Approve auto-saves pending local edits before approving');
+
+  // 3. Ctrl+S / Cmd+S must NEVER invoke Apply, create a version, or confirm dropping a schedule
+  const keysText = await evalJs('document.querySelector(".ew-keys")?.textContent ?? ""');
+  assert.doesNotMatch(keysText, /Ctrl\+S/i, 'footer shortcut hint must not advertise Ctrl+S');
+  await evalJs('document.querySelector("#ew-tab-captions").click()');
+  await wait('Boolean(document.querySelector("[data-cue-t=\\"0\\"]"))');
+  await evalJs(`(() => {
+    document.querySelector('[data-cue-t="0"]').value = 'Dirty caption edit';
+    document.querySelector('[data-cue-save="0"]').click();
+  })()`);
+  await wait('document.querySelector("[data-ew-apply]")?.disabled === false');
+  await evalJs(`(() => {
+    const target = document.querySelector('.ew-panel');
+    for (const ev of [
+      { key: 's', ctrlKey: true },
+      { key: 'S', ctrlKey: true },
+      { key: 's', metaKey: true },
+      { key: 's', ctrlKey: true, repeat: true },
+    ]) target.dispatchEvent(new KeyboardEvent('keydown', { ...ev, bubbles: true, cancelable: true }));
+  })()`);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(applyCalls, 0, 'Ctrl+S / Cmd+S must never call Apply endpoint');
+  assert.equal(db.all('SELECT id FROM content_versions WHERE content_id=?', item.id).length, 1, 'no new version created on Ctrl+S');
+  assert.equal(await evalJs('document.querySelector("[data-ew-apply]").disabled'), false, 'dirty draft remains unapplied');
+
+  db.run("UPDATE content_items SET state='scheduled' WHERE id=?", item.id);
+  await evalJs('window.mountWs()');
+  await wait('document.querySelector("[data-ew-apply]")?.disabled === false');
+  await evalJs(`(() => {
+    const target = document.querySelector('.ew-panel');
+    for (let i = 0; i < 5; i++) {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key: 's', ctrlKey: true, repeat: i > 0, bubbles: true, cancelable: true }));
+    }
+  })()`);
+  await new Promise((r) => setTimeout(r, 150));
+  const scheduledApply = await evalJs('({ disabled: document.querySelector("[data-ew-apply]").disabled, confirm: document.querySelector("[data-ew-apply]").dataset.confirm ?? null, text: document.querySelector("[data-ew-apply]").textContent })');
+  assert.equal(applyCalls, 0, 'Ctrl+S key repeat on scheduled video must not apply');
+  assert.equal(scheduledApply.confirm, null, 'Ctrl+S must never enter schedule-drop confirm step');
+  assert.doesNotMatch(scheduledApply.text, /hatega/i);
+  assert.equal(db.all('SELECT id FROM content_versions WHERE content_id=?', item.id).length, 1);
+});
+
+test('studio renders ?tab= only on first paint and preserves user-clicked tab across refresh', { skip: !locateBrowser(), timeout: 120000 }, async (t) => {
+  const db = freshDb('studio-tab-refresh-browser');
+  const settings = settingsFor(db, { presenter: { layout: 'face', mode: 'camera' }, production: { voice: { provider: 'sapi' } } });
+  const item = createContentItem(db, { title: 'Studio Tab Refresh Fixture', series: 'ai-in-30', pillar: 'tutorial' });
+  const source = packageFromIdea(getIdea('token-basics'), settings);
+  const scenes = ['hook', 'context', 'explanation', 'takeaway', 'cta'].map((role, i) => ({ ...source.scenes[0], id: `p${i + 1}`, role, narration: `Scene ${i + 1} stays clear.`, claimIds: [], delivery: undefined, layout: 'face', visual: { type: 'title', headline: `Scene ${i + 1}` } }));
+  addVersion(db, item.id, { ...source, scenes, claims: [], presenter: { mode: 'camera', assetId: null, focusY: 0.4 } }, { createdBy: 'test' });
+  db.run("UPDATE content_items SET state='review_required' WHERE id=?", item.id);
+
+  let detailCalls = 0;
+  let regenCalls = 0;
+  const router = createRouter();
+  registerEditor(router, { db, getSettings: () => settings });
+  registerEditorResources(router, { db });
+  const detail = () => ({
+    item: db.get('SELECT * FROM content_items WHERE id=?', item.id),
+    version: currentVersion(db, item.id),
+    versions: db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC', item.id),
+    approvals: [],
+    posts: [],
+    exports: [],
+    transitions: [],
+    render: { id: 'rnd_1', status: 'succeeded', duration_s: 18.4, tts_provider: 'sapi', finished_at: new Date().toISOString(), timings: { scenes: [] } },
+    qc: { result: 'pass', render_id: 'rnd_1', created_at: new Date().toISOString(), checks: [] },
+    urls: { video: '/v.mp4' },
+    next: { who: 'you', text: 'Run QC again before approving.', action: 'qc' },
+    costs: 0,
+  });
+  router.get('/api/fixture', (req, res) => ok(res, { id: item.id, settings }));
+  router.get('/api/content', (req, res) => ok(res, [db.get('SELECT * FROM content_items WHERE id=?', item.id)]));
+  router.get('/api/content/:id', (req, res) => { detailCalls++; return ok(res, detail()); });
+  router.get('/api/content/:id/jobs', (req, res) => ok(res, []));
+  router.get('/api/content/:id/takes', (req, res) => ok(res, {}));
+  router.get('/api/content/:id/script-quality', (req, res) => ok(res, { warnings: [] }));
+  router.get('/api/content/:id/preview', (req, res) => ok(res, { preview: null, job: null }));
+  router.get('/api/content/:id/hooks', (req, res) => ok(res, []));
+  router.post('/api/content/:id/regenerate', (req, res) => { regenCalls++; return ok(res, { queued: true }); });
+
+  const PAGE = '<!doctype html><html><head><meta name="csrf-token" content="fixture"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css"></head><body><main id="view"></main><div id="toasts"></div><script type="module" src="/fixture.js"></script></body></html>';
+  const FIXTURE = "window.__studioErr='';window.addEventListener('error',e=>{window.__studioErr+=e.message+'\\n';});window.addEventListener('unhandledrejection',e=>{window.__studioErr+=String(e.reason?.stack??e.reason)+'\\n';});try{const {api,state}=await import('/js/lib.js');const {render}=await import('/js/views/studio.js');const f=await api('GET','/api/fixture');state.settings=f.settings;window.__studio=await render(document.getElementById('view'),[f.id],{tab:'metadata'});window.studioReady=true;}catch(e){window.__studioErr+=String(e?.stack??e);}";
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const match = router.match(req.method, url.pathname);
+      if (match) return await match.handler(req, res, match.params, url);
+      if (url.pathname === '/') return send(res, 200, PAGE, { 'content-type': 'text/html; charset=utf-8' });
+      if (url.pathname === '/fixture.js') return send(res, 200, FIXTURE, { 'content-type': 'text/javascript; charset=utf-8' });
+      const file = path.resolve(paths.public, `.${url.pathname}`);
+      if (!file.startsWith(paths.public + path.sep)) return send(res, 404, 'not found');
+      return serveFile(req, res, file, paths.public);
+    } catch (err) { fail(res, err); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections(); server.close(resolve); }));
+  const browser = await launchBrowser({ width: 1440, height: 1000 });
+  t.after(() => browser.close());
+  const { targetId } = await browser.cdp.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await browser.cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const evalJs = async (expression) => {
+    const r = await browser.cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
+    if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.text}: ${r.exceptionDetails.exception?.description}`);
+    return r.result.value;
+  };
+  const wait = async (expr) => {
+    for (let i = 0; i < 80; i++) { if (await evalJs(expr)) return; await new Promise((r) => setTimeout(r, 100)); }
+    const info = await evalJs('(window.__studioErr || "") + " | " + (document.querySelector(".alert.danger")?.textContent ?? document.body.innerText.slice(0, 300))');
+    throw new Error(`Timed out waiting for: ${expr}\nPage: ${info}`);
+  };
+
+  await browser.cdp.send('Page.enable', {}, sessionId);
+  await browser.cdp.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` }, sessionId);
+  await wait('window.studioReady && Boolean(document.querySelector("#detail-tabs [data-tab=\\"metadata\\"]"))');
+
+  // 1. First paint opens ?tab=metadata instead of default qc
+  const firstPaint = await evalJs(`({
+    metadata: document.querySelector('#detail-tabs [data-tab="metadata"]')?.getAttribute('aria-selected'),
+    script: document.querySelector('#detail-tabs [data-tab="script"]')?.getAttribute('aria-selected'),
+    qc: document.querySelector('#detail-tabs [data-tab="qc"]')?.getAttribute('aria-selected'),
+  })`);
+  assert.equal(firstPaint.metadata, 'true', 'initial paint must honor ?tab=metadata');
+  assert.equal(firstPaint.script, 'false');
+  assert.equal(firstPaint.qc, 'false');
+
+  // 2. User clicks Script tab, then an in-page refresh() runs: Script must stay selected
+  await evalJs('document.querySelector("#detail-tabs [data-tab=\\"script\\"]").click()');
+  await wait('document.querySelector("#detail-tabs [data-tab=\\"script\\"]")?.getAttribute("aria-selected") === "true"');
+  const callsBeforeRefresh = detailCalls;
+  await evalJs('document.querySelector("[data-next=\\"qc\\"]").click()');
+  await wait('document.querySelector("#toasts")?.textContent?.includes("Stage queued") && Boolean(document.querySelector("#detail-tabs [data-tab=\\"script\\"]"))');
+  const afterRefresh = await evalJs(`({
+    metadata: document.querySelector('#detail-tabs [data-tab="metadata"]')?.getAttribute('aria-selected'),
+    script: document.querySelector('#detail-tabs [data-tab="script"]')?.getAttribute('aria-selected'),
+    qc: document.querySelector('#detail-tabs [data-tab="qc"]')?.getAttribute('aria-selected'),
+    heading: document.querySelector('#detail-body h3')?.textContent ?? '',
+  })`);
+  assert.equal(regenCalls, 1, 'refresh action should have completed once');
+  assert.ok(detailCalls > callsBeforeRefresh, 'refresh() must have re-fetched detail and redrawn tabs');
+  assert.equal(afterRefresh.script, 'true', 'refresh must keep user-clicked Script tab instead of snapping back to ?tab=metadata');
+  assert.equal(afterRefresh.metadata, 'false');
+  assert.equal(afterRefresh.heading, 'Hook options');
 });
