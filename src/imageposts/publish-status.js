@@ -18,8 +18,19 @@ const saved = (post, platform) => ({ instagram: post.igState, facebook: post.fbS
 /** The post's one note, when it is about this platform. */
 const ownNote = (post, platform) => (STARTS_WITH[platform].test(String(post.lastError ?? '')) ? post.lastError : null);
 
-/** The platform may already show the post: the carousel was made, or the Page post request went out. */
-export const isStarted = (post, platform) => Boolean(platform === 'instagram'
+export const PLATFORM_NAME = Object.freeze({ instagram: 'Instagram', facebook: 'Facebook' });
+const PROFILE = Object.freeze({ instagram: 'Instagram profile', facebook: 'Facebook Page' });
+
+/** Saved publish progress that cannot be read (store.js `unreadable`): it may hold a post that went out. */
+const isUnreadable = (post, platform) => Boolean(post.unreadable?.includes(platform));
+export const unreadableAdvice = (platform) => `Check your ${PROFILE[platform]}: if the post is there, mark it as posted. If it is not there, make a new post.`;
+export const unreadableNote = (platform) => `The saved ${PLATFORM_NAME[platform]} publishing progress of this post cannot be read, so nothing was sent. ${unreadableAdvice(platform)}`;
+
+/**
+ * The platform may already show the post: the carousel was made, the Page post request went out, or the saved progress
+ * cannot be read.
+ */
+export const isStarted = (post, platform) => isUnreadable(post, platform) || Boolean(platform === 'instagram'
   ? post.igState?.carouselId || post.igState?.mediaId
   : post.fbState?.postSent || post.fbState?.postId);
 
@@ -59,7 +70,7 @@ export function answeredByApproval(post) {
 /** @returns {{ status: 'live'|'partial'|'none', live: string[], missing: string[] }} */
 export function publishStatus(post) {
   const live = [...TRACKED, 'youtube'].filter((p) => isLive(post, p));
-  const missing = TRACKED.filter((p) => !isLive(post, p) && Boolean(saved(post, p) || ownNote(post, p)));
+  const missing = TRACKED.filter((p) => !isLive(post, p) && Boolean(saved(post, p) || ownNote(post, p) || isUnreadable(post, p)));
   const status = live.length === 0 ? 'none' : missing.length ? 'partial' : 'live';
   return { status, live, missing };
 }
@@ -88,7 +99,8 @@ export function currentNote(post) {
  */
 export function publishAttention(post, running = []) {
   const open = publishStatus(post).missing.filter((p) => !running.includes(p));
-  const noteOf = (p) => ownNote(post, p) ?? saved(post, p)?.failure?.note ?? null;
+  // Unreadable progress always says what to do, also when the post's one note is about the other platform.
+  const noteOf = (p) => (isUnreadable(post, p) ? unreadableNote(p) : ownNote(post, p) ?? saved(post, p)?.failure?.note ?? null);
   return {
     unconfirmed: open.filter((p) => isStarted(post, p) || Boolean(saved(post, p)?.failure?.check) || asksToCheck(noteOf(p))),
     notes: Object.fromEntries(open.map((p) => [p, noteOf(p)]).filter(([, note]) => note)),

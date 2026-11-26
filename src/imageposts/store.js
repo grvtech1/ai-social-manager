@@ -5,10 +5,17 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
-import { answeredByApproval } from './publish-status.js';
+import { answeredByApproval, PLATFORM_NAME, unreadableAdvice } from './publish-status.js';
 import { TEMPLATE_IDS, validateImagePost } from './spec.js';
 
 const PUBLIC_LINK = /^https:\/\/[^\s"'<>]+$/i;
+
+/** A saved publish record: {} when nothing is saved, null when what is saved cannot be read as one. */
+export function readState(json) {
+  if (!json) return {};
+  const value = parseJson(json);
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
+}
 
 function decode(row) {
   return {
@@ -28,12 +35,14 @@ function decode(row) {
     renderIssues: parseJson(row.render_issues_json, []),
     approvedHash: row.approved_hash,
     approvedAt: row.approved_at,
-    igState: parseJson(row.ig_state_json, null),
+    igState: row.ig_state_json ? readState(row.ig_state_json) : null,
     igPostedAt: row.ig_posted_at,
     igUrl: row.ig_url,
     ytPostedAt: row.yt_posted_at,
     ytUrl: row.yt_url,
-    fbState: parseJson(row.fb_state_json, null),
+    fbState: row.fb_state_json ? readState(row.fb_state_json) : null,
+    // Platforms whose saved progress cannot be read: it may hold a post that went out, so it never means "nothing sent".
+    unreadable: [['instagram', row.ig_state_json], ['facebook', row.fb_state_json]].filter(([, json]) => readState(json) === null).map(([platform]) => platform),
     fbPostedAt: row.fb_posted_at,
     fbUrl: row.fb_url,
     generation: parseJson(row.generation_json, null),
@@ -107,6 +116,8 @@ const facebookStarted = (post) => Boolean(post.fbState?.postSent || post.fbState
 
 function assertEditable(post) {
   if (post.state === 'published' || post.igState?.mediaId || post.fbState?.postId) throw conflict('This post is already published', 'Make a new post instead.');
+  const [lost] = post.unreadable;
+  if (lost) throw conflict(`The saved ${PLATFORM_NAME[lost]} publishing progress of this post cannot be read, so it cannot be changed`, unreadableAdvice(lost));
   if (post.state === 'publishing' || post.igState?.carouselId) throw conflict('Instagram publishing has started for this post', 'Wait for it to finish (Posts → this post).');
   if (facebookStarted(post)) throw conflict('Facebook publishing has started for this post', 'Check your Facebook Page, then mark it as posted or use Send to Facebook again (Posts → this post).');
 }
