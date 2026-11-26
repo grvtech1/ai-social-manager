@@ -311,6 +311,18 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     cancelRangePoll = wireRangePreview(box, { id, versionId: version?.id });
   }
 
+  function syncStepDone() {
+    const s = STEPS[index()];
+    const history = data.draft?.history ?? [];
+    el.querySelectorAll('.ew-steps [data-step]').forEach((b) => {
+      const sk = b.dataset.step;
+      const isDone = !data.draft?.stale && stepDone(history, sk);
+      b.classList.toggle('done', isDone && sk !== s.key);
+      const numEl = b.querySelector('.ew-num');
+      if (numEl) numEl.textContent = isDone && sk !== s.key ? '✓' : STEPS.findIndex((st) => st.key === sk) + 1;
+    });
+  }
+
   function chrome() {
     const i = index();
     const s = STEPS[i];
@@ -324,15 +336,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     el.querySelector('.ew-panel').setAttribute('aria-labelledby', `ew-tab-${s.key}`);
     // C2 Slice 3: "Step N of 7: Label" — no middle-dot meta string
     el.querySelector('.ew-count').textContent = `Step ${i + 1} of ${STEPS.length}: ${s.label}`;
-    // Update done state on step buttons from draft history
-    const history = data.draft?.history ?? [];
-    el.querySelectorAll('.ew-steps [data-step]').forEach((b) => {
-      const sk = b.dataset.step;
-      const isDone = !data.draft?.stale && stepDone(history, sk);
-      b.classList.toggle('done', isDone && b.dataset.step !== s.key);
-      const numEl = b.querySelector('.ew-num');
-      if (numEl) numEl.textContent = isDone && b.dataset.step !== s.key ? '✓' : STEPS.findIndex((st) => st.key === sk) + 1;
-    });
+    syncStepDone();
     const prev = el.querySelector('[data-ew-prev]');
     const next = el.querySelector('[data-ew-next]');
     prev.hidden = i === 0;
@@ -370,7 +374,12 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
       const cleanup = await mountStep(step(), panel, {
         d: data.d, jobs: data.jobs, refresh, current,
         previewVideo: () => el.querySelector('.ew-preview video'),
-        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; changes?.sync(draft); if (current()) { showRecoveryBannerOnce(draft); draftChip(); } },
+        onDraft: (draft) => {
+          draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev };
+          if (Array.isArray(draft.history)) { data.draft = draft; if (current()) syncStepDone(); }
+          changes?.sync(draft);
+          if (current()) { showRecoveryBannerOnce(draft); draftChip(); }
+        },
       });
       if (current()) cleanupStep = cleanup; else cleanup?.();
     } catch (err) {
@@ -462,7 +471,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     const vid = el.querySelector('.ew-preview video') ?? el.querySelector('.ew-panel video');
     if (!vid || !el.isConnected) return;
     if (e.key === ' ') {
-      if (t?.closest?.('button, a[href], summary, [role="tab"], [role="button"]')) return;
+      if (t?.tagName === 'VIDEO' || t?.closest?.('button, a[href], summary, [role="tab"], [role="button"]')) return;
       e.preventDefault();
       if (vid.paused) vid.play?.().catch(() => {}); else vid.pause?.();
     } else if ((e.key === '[' || e.key === ']') && Number.isFinite(vid.duration)) {

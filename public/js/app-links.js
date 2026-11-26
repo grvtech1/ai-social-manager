@@ -56,3 +56,8 @@ export function opsHref({ doc } = {}) {
 export function inboxHref({ doc } = {}) {
   return isV2Shell(doc) ? '#/inbox' : '#/community';
 }
+
+/** Link to analytics / stats (`#/stats` in v2, `#/analytics` in v1). */
+export function analyticsHref({ doc } = {}) {
+  return isV2Shell(doc) ? '#/stats' : '#/analytics';
+}

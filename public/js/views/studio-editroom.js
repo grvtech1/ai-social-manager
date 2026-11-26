@@ -35,6 +35,7 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
   let disposed = false;
   let dragId = null;
   let lastTime = 0;
+  let canvasMode = 'off';
   let tab = 'story';
   let error = '';
   let cleanupCanvas=null;
@@ -159,7 +160,7 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
     </section>`);
     const bind = (selector, event, fn) => el.querySelectorAll(selector).forEach((node) => node.addEventListener(event, fn));
     wireExtraControls(el,{id,draft,scene,cues,presets,takes,voiceData,command,mutate,refresh,refreshPresets:async()=>{presets=await api('GET','/api/editor/presets');paint();}});
-    cleanupCanvas=wireCanvasControls(el,{draft,scene,command});
+    cleanupCanvas=wireCanvasControls(el,{draft,scene,command,mode:canvasMode,onMode:(m)=>{canvasMode=m;}});
     const motionHost=el.querySelector('[data-motion-canvas]');
     if(motionHost&&!busy)mountMotionCanvas(motionHost,{contentId:id,sceneId:scene.id,draft,onCommand:command,current:()=>alive()&&motionEpoch===thisMotion}).then(cleanup=>{if(alive()&&motionEpoch===thisMotion)cleanupMotion=cleanup;else cleanup?.();}).catch(err=>{if(alive()&&motionEpoch===thisMotion)mount(motionHost,html`<p class="help">Motion preview: ${err.message}</p>`);});
     bind('[data-undo]', 'click', () => mutate('undo'));
@@ -209,7 +210,8 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
     const video = el.querySelector('video');
     cleanupTracks=wireTimelineTracks(el,video,{measured,current:alive});
     const syncPlaying = (t) => {
-      const playingId = segments.find((s) => t >= s.start && t < s.end)?.id ?? null;
+      const lastSeg = segments.at(-1);
+      const playingId = (segments.find((s) => t >= s.start && t < s.end) ?? (lastSeg && t >= lastSeg.start ? lastSeg : null))?.id ?? null;
       el.querySelectorAll('.edit-clip[data-seek-scene]').forEach((n) => n.classList.toggle('is-playing', n.dataset.seekScene === playingId));
       el.querySelectorAll('.edit-scene[data-scene]').forEach((n) => n.classList.toggle('is-playing', n.dataset.scene === playingId));
       el.querySelectorAll('.edit-track-event[data-event-start]').forEach((n) => {

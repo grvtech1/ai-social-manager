@@ -20,6 +20,7 @@ description: Engineering architecture and safe development rules for ai-social-m
 - **Content & Editor Core (`src/content/`, `src/edit/`, `src/scripting/`, `src/research/`, `src/community/`, `src/publishing/`):**
   - State machine & approvals (`src/content/states.js`, `src/content/store.js`, `src/content/next-step.js`).
   - CAS draft engine with undo/redo/apply & AI proposals (`src/content/edit-project.js`, `src/content/edit-drafts.js`, `src/content/edit-chat.js`, `src/content/edit-propose/job.js`).
+  - Acyclic community/publishing dependency split: `src/core/errors.js` holds `PausedError`, `src/community/classify.js` holds pure Hinglish/English comment triage so `comments.js`, `keyword-dm.js`, and `publisher.js` form a clean DAG.
 - **Media, Moves & QC Engines (`src/media/`, `src/moves/`, `src/qc/`, `src/critic/`):**
   - FFmpeg pipeline (`src/media/render.js`, `src/media/edit-settings.js`, `src/media/ffmpeg.js`).
   - 16 deterministic SVG/HTML overlays (`src/moves/index.js`, `src/moves/lib/`).

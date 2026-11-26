@@ -212,11 +212,13 @@ async function captionsStep(el, ctx) {
         const vid = ctx.previewVideo?.();
         if (!sEl || !vid) return;
         const t = Math.max(0, Number(sEl.value) - 0.05);
-        if (Number.isFinite(t)) {
-          if (Number.isFinite(vid.duration)) vid.currentTime = Math.min(vid.duration, t);
-          else vid.currentTime = t;
+        if (!Number.isFinite(t)) return;
+        const seekAndPlay = () => {
+          vid.currentTime = Number.isFinite(vid.duration) ? Math.min(vid.duration, t) : t;
           vid.play?.().catch(() => {});
-        }
+        };
+        if (vid.readyState >= 1 || Number.isFinite(vid.duration)) seekAndPlay();
+        else { vid.addEventListener('loadedmetadata', seekAndPlay, { once: true }); vid.load?.(); }
       }));
       // Save buttons: send caption.override command through the draft API
       el.querySelectorAll('[data-cue-save]').forEach((btn) => btn.addEventListener('click', () => {
@@ -571,8 +573,8 @@ async function effectsStep(el, ctx) {
       });
     });
 
-    // Param change (number / text / list textarea / select): update localMoves, refresh the dirty
-    // indicator, and signal the preview overlay — all within < 100 ms.
+    // Param change (number / text / list textarea / select): update localMoves, toggle dirty state and
+    // refresh the preview overlay in place — never call paint() here, or typing loses focus on every keystroke.
     root.querySelectorAll('[data-param-key]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const uid = inp.dataset.paramMove;
@@ -585,9 +587,11 @@ async function effectsStep(el, ctx) {
           if (m.uid !== uid) return m;
           return { ...m, params: { ...m.params, [key]: rawVal } };
         });
-        // Re-render to show the dirty indicator and the updated params.
-        paint();
-        // Also signal the preview overlay to redraw immediately.
+        const dirtyNow = JSON.stringify(localMoves) !== JSON.stringify(timeline?.moves ?? []);
+        const dirtyEl = root.querySelector('.ew-effects-dirty');
+        if (dirtyEl) dirtyEl.hidden = !dirtyNow;
+        const saveBtn = root.querySelector('[data-effects-save]');
+        if (saveBtn) saveBtn.disabled = busy || !dirtyNow;
         previewCleanup?.refresh?.();
       });
     });
@@ -645,13 +649,19 @@ async function effectsStep(el, ctx) {
       }
     });
 
-    // Approve.
+    // Approve: save any unsaved local param/word edits first so server approval reflects what is shown.
     root.querySelector('[data-effects-approve]')?.addEventListener('click', async () => {
       if (busy) return;
       busy = true;
       errorMsg = '';
       paint();
       try {
+        if (JSON.stringify(localMoves) !== JSON.stringify(timeline?.moves ?? [])) {
+          const saved = await api('POST', ep('save'), { versionId: ctx.d.version?.id, moves: localMoves });
+          timeline = saved;
+          timelineTokens = saved.styleTokens ?? timelineTokens;
+          localMoves = JSON.parse(JSON.stringify(saved.moves ?? []));
+        }
         const result = await api('POST', ep('approve'), { versionId: ctx.d.version?.id });
         timeline = result;
         toast('Effects approved. They will appear in the render after applying.');

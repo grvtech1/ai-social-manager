@@ -39,6 +39,13 @@ export class IntegrationError extends AppError {
   }
 }
 
+export class PausedError extends AppError {
+  constructor(message, hint) {
+    super('paused', message, { status: 423, hint });
+    this.paused = true;
+  }
+}
+
 export function toErrorPayload(err) {
   if (err instanceof AppError) {
     return { code: err.code, message: err.message, hint: err.hint, details: err.details };

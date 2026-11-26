@@ -6,7 +6,7 @@ import { qcCleared } from '../qc/override.js';
 import { transition, canTransition } from '../content/states.js';
 import { enqueue, backoffMs, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { getOps } from '../core/settings.js';
-import { AppError, IntegrationError, MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
+import { AppError, IntegrationError, MissingRequirementError, PausedError, conflict, invalid, notFound } from '../core/errors.js';
 import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { getAccount, saveAccount } from './oauth.js';
@@ -48,12 +48,7 @@ export function publishFacebookGuard({ fb, fileExists }) {
   }
 }
 
-export class PausedError extends AppError {
-  constructor(message, hint) {
-    super('paused', message, { status: 423, hint });
-    this.paused = true;
-  }
-}
+export { PausedError };
 
 const OPEN_POST_STATES = ['pending', 'scheduled', 'uploading', 'needs_reconciliation', 'processing_remote'];
 /**

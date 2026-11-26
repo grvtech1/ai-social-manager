@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isV2Shell, videoHref, videosListHref, editorHref, settingsHref, opsHref, inboxHref } from '../public/js/app-links.js';
+import { isV2Shell, videoHref, videosListHref, editorHref, settingsHref, opsHref, inboxHref, analyticsHref } from '../public/js/app-links.js';
 
 const v1Doc = { documentElement: { dataset: {} } };
 const v2Doc = { documentElement: { dataset: { route: 'edit' } } };
@@ -19,6 +19,7 @@ test('v1 context preserves classic hashes cleanly', () => {
   assert.equal(settingsHref('', { doc: v1Doc }), '#/setup');
   assert.equal(opsHref({ doc: v1Doc }), '#/operations');
   assert.equal(inboxHref({ doc: v1Doc }), '#/community');
+  assert.equal(analyticsHref({ doc: v1Doc }), '#/analytics');
 });
 
 test('v2 shell routes directly to native v2 paths without redirect hops', () => {
@@ -30,4 +31,5 @@ test('v2 shell routes directly to native v2 paths without redirect hops', () => 
   assert.equal(settingsHref('', { doc: v2Doc }), '#/settings');
   assert.equal(opsHref({ doc: v2Doc }), '#/settings/system');
   assert.equal(inboxHref({ doc: v2Doc }), '#/inbox');
+  assert.equal(analyticsHref({ doc: v2Doc }), '#/stats');
 });
