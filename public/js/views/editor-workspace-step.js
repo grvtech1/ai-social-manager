@@ -652,6 +652,12 @@ async function effectsStep(el, ctx) {
     // Approve: save any unsaved local param/word edits first so server approval reflects what is shown.
     root.querySelector('[data-effects-approve]')?.addEventListener('click', async () => {
       if (busy) return;
+      // The server stores only kept moves and refuses an empty list, so saving first would lose the moves for nothing.
+      if (!localMoves.some((m) => m.status !== 'drop')) {
+        errorMsg = 'Keep at least one move before approving. Nothing was saved.';
+        paint();
+        return;
+      }
       busy = true;
       errorMsg = '';
       paint();

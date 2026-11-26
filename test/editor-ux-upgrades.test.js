@@ -138,10 +138,12 @@ test('editor workspace, captions cue seek, effects focus retention, and no Ctrl+
   const FIXTURE = "import {api,state} from '/js/lib.js';import {mountWorkspace} from '/js/views/editor-workspace.js';const f=await api('GET','/api/fixture');state.settings=f.settings;window.mountWs=async()=>{const latest=await api('GET','/api/fixture');window.__ws?.destroy?.();window.__ws=await mountWorkspace(document.getElementById('view'),{id:latest.detail.item.id,load:async()=>({d:(await api('GET','/api/fixture')).detail,jobs:[]})});};await window.mountWs();window.editorReady=true;";
 
   let applyCalls = 0;
+  const movePosts = [];
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method === 'POST' && url.pathname.endsWith('/editor/apply')) applyCalls++;
+      if (req.method === 'POST' && /\/moves\/(save|approve)$/.test(url.pathname)) movePosts.push(url.pathname.split('/').pop());
       if (url.pathname === '/moves/lib/fixture-chip.js') return serveFile(req, res, path.join(fixtureDir, 'fixture-chip.js'), fixtureDir);
       const match = router.match(req.method, url.pathname);
       if (match) return await match.handler(req, res, match.params, url);
@@ -255,6 +257,27 @@ test('editor workspace, captions cue seek, effects focus retention, and no Ctrl+
   await wait('document.querySelector(".ew-effects-status")?.textContent?.includes("Approved")');
   const savedMoves = JSON.parse(db.get("SELECT moves_json FROM move_timelines WHERE id='mt_ux1'").moves_json);
   assert.equal(savedMoves[0].params.text, 'Updated label', 'Approve auto-saves pending local edits before approving');
+
+  // 2b. Approve with every move dropped saves nothing (the server would strip them all, then refuse) and says why
+  const storedTimeline = () => db.get("SELECT moves_json, status FROM move_timelines WHERE id='mt_ux1'");
+  const approveWithNothingKept = async () => {
+    const stored = storedTimeline();
+    const sent = movePosts.length;
+    await evalJs('document.querySelector("[data-effects-approve]").click()');
+    await wait('Boolean(document.querySelector(".ew-effects .alert.danger"))');
+    assert.deepEqual(movePosts.slice(sent), [], 'neither save nor approve may be sent');
+    assert.deepEqual(storedTimeline(), stored, 'the stored moves stay as they were');
+    assert.equal(await evalJs('document.querySelector(".ew-effects .alert.danger").textContent'), 'Keep at least one move before approving. Nothing was saved.');
+  };
+  await evalJs('document.querySelector("[data-toggle-keep]").click()');
+  await wait('Boolean(document.querySelector(".ew-move-row.drop"))');
+  await approveWithNothingKept();
+  assert.equal(await evalJs('document.querySelectorAll(".ew-move-row.drop").length'), 1, 'the dropped move is still on screen');
+  assert.equal(await evalJs('document.querySelector("[data-effects-approve]").disabled'), false, 'the step is not left busy');
+  db.run("UPDATE move_timelines SET moves_json='[]', status='draft' WHERE id='mt_ux1'");
+  await evalJs('window.mountWs()');
+  await wait('Boolean(document.querySelector(".ew-effects-empty"))');
+  await approveWithNothingKept();
 
   // 3. Ctrl+S / Cmd+S must NEVER invoke Apply, create a version, or confirm dropping a schedule
   const keysText = await evalJs('document.querySelector(".ew-keys")?.textContent ?? ""');
