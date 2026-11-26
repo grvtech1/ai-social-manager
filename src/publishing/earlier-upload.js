@@ -34,9 +34,9 @@ async function checkFacebook({ secrets, settings, earlier }) {
   const st = await facebookReelStatus({ token, version: settings.publishing.facebook.graphVersion, videoId });
   if (['published', 'scheduled'].includes(st.publishStatus)) return { found: { remoteId: videoId, url: st.permalink ?? `https://www.facebook.com/reel/${videoId}/` } };
   if (['in_progress', 'complete'].includes(st.publishingPhase)) return { unsure: 'Facebook is still publishing the earlier upload' };
-  // A video Facebook could not take is not live (reconciliation's rule). Otherwise only a publishing step that never
-  // started says so, and never when Facebook had accepted the finish.
-  if (st.error || (st.publishingPhase === 'not_started' && !earlier.finished)) return { notPublished: true };
+  // A finish that went out (finishSent) may still take effect, so no status then counts as "not published". Without
+  // one, a video Facebook could not take, or a publishing step that never started, was not published.
+  if (!earlier.finishSent && !earlier.finished && (st.error || st.publishingPhase === 'not_started')) return { notPublished: true };
   return { unsure: 'Facebook did not say whether the earlier upload was published' };
 }
 

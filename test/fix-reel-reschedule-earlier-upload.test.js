@@ -65,6 +65,9 @@ const STOPS = [
   ['facebook', 'a Reel still being published', (w) => { w.fbStatus = fbPhase({ status: 'in_progress' }); }],
   ['facebook', 'an answer that says nothing about publishing', (w) => { w.fbStatus = { video_status: 'processing' }; }],
   ['facebook', 'a finish Facebook accepted that its status does not show', (w) => { w.fbStatus = fbPhase({ status: 'not_started' }); }, { videoId: '9001', uploaded: true, finishSent: true, finished: true }],
+  // A finish that went out may still take effect: no status of that video counts as "not published".
+  ['facebook', 'a finish that was sent and the status does not show', (w) => { w.fbStatus = fbPhase({ status: 'not_started', publish_status: 'draft' }); }],
+  ['facebook', 'a finish that was sent, on a video Facebook now reports as failed', (w) => { w.fbStatus = { video_status: 'upload_failed' }; }],
   ['facebook', 'a status check that fails', (w) => { w.status = { http: 500 }; }],
   ['facebook', 'a status check that is refused', (w) => { w.status = { http: 400 }; }],
 ];
@@ -135,8 +138,7 @@ for (const [platform, what, arrange, remoteId, earlier] of ADOPTS) {
 const CLEAR = [
   ...['FINISHED', 'IN_PROGRESS', 'ERROR', 'EXPIRED'].map((code) => ['instagram', `a container that is ${code} and no Reel found`, (w) => { w.containers['ctr-old'] = code; }]),
   ['facebook', 'a Reel whose publishing never started', (w) => { w.fbStatus = fbPhase({ status: 'not_started' }); }, { videoId: '9001', uploaded: true }],
-  ['facebook', 'a finish that never took effect', (w) => { w.fbStatus = fbPhase({ status: 'not_started', publish_status: 'draft' }); }],
-  ['facebook', 'a Reel Facebook could not take', (w) => { w.fbStatus = { video_status: 'upload_failed' }; }],
+  ['facebook', 'a Reel Facebook could not take, its finish never sent', (w) => { w.fbStatus = { video_status: 'upload_failed' }; }, { videoId: '9001', uploaded: true }],
 ];
 
 for (const [platform, what, arrange, earlier] of CLEAR) {
