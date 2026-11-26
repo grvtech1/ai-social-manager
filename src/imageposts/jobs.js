@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
-import { conflict, MissingRequirementError } from '../core/errors.js';
+import { AppError, conflict, MissingRequirementError } from '../core/errors.js';
 import { getOps } from '../core/settings.js';
 import { localDate, nowIso, parseJson, sleep } from '../core/util.js';
 import { cancelJob, enqueue } from '../jobs/queue.js';
@@ -16,7 +16,7 @@ import { FACEBOOK_PUBLISH_SCOPE, facebookPublishPhotos, facebookToken } from '..
 import { PausedError } from '../publishing/publisher.js';
 import { captionWithTags } from './spec.js';
 import { clearResolvedNote, rememberPublishFailure, resumeState, savingRefusal } from './publish-notes.js';
-import { unconfirmedFacebookSend } from './publish-status.js';
+import { unconfirmedFacebookSend, unreadableNote } from './publish-status.js';
 import { renderImagePost } from './render.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
@@ -91,6 +91,11 @@ export function instagramReadiness(db, settings, { origin = tunnelOrigin(), tunn
   return { ready: missing.length === 0, missing, origin, via };
 }
 
+/** Unreadable saved progress may hold a post that went out: nothing is sent, and the column is not touched. */
+function refuseUnreadable(post, platform) {
+  if (post.unreadable.includes(platform)) throw new AppError('conflict', unreadableNote(platform), { status: 409, details: { uncertain: true } });
+}
+
 // Posts going to Instagram right now in this app. The queue already keeps one job per post; this is the backstop,
 // because a second run would start from the same saved progress and could publish a second carousel.
 const inFlight = new Set();
@@ -116,6 +121,7 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
     if (!ready.ready) throw new MissingRequirementError(`Instagram publishing is not ready: ${ready.missing.join('; ')}`, ready.missing[0]);
     const before = getImagePost(db, postId);
     if (before.igPostedAt) return { already: { already: true, url: before.igUrl } };   // a second press never posts twice
+    refuseUnreadable(before, 'instagram');
     const approved = await assertStillApproved(db, postId);
     if (approved.slides.length < 2) throw conflict('An Instagram carousel needs at least 2 slides');
     // News goes out only while its sources still say what the post says (as for time-sensitive videos).
@@ -271,6 +277,7 @@ async function publishFacebookOnce({ db, secrets, settings, postId, sendAgain = 
     if (!readiness.ready) throw new MissingRequirementError(`Facebook publishing is not ready: ${readiness.missing.join('; ')}`, readiness.missing[0]);
     const before = getImagePost(db, postId);
     if (before.fbPostedAt) return { already: { already: true, url: before.fbUrl } };   // a second press never posts twice
+    refuseUnreadable(before, 'facebook');
     const approved = await assertStillApproved(db, postId, { platform: 'facebook' });
     if (!approved.slides.length) throw conflict('This post has no pictures');
     // His "send again" counts only for the very send he confirmed; it may send, so news is checked like a first send.
