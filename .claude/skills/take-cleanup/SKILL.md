@@ -53,6 +53,7 @@ When running manual transcription, bespoke cuts, or transcript repair (always as
    node scripts/creator/words.mjs --whisper <work>/asr/take2.json --roman roman.json --keep <same ranges as cut> --out transcript.json
    ```
    - Upload via `POST /api/assets?kind=presenter_video&voice_consent=1&…` and save `POST /api/assets/<asset id>/transcript` (`"method"`: `"asr"` if all word timings came from Whisper; `"mixed"` / `"estimated"` with `"est": true` on estimated words — kept manual until creator confirms by ear — `"manual"` only after he confirms). List any doubtful words (*"par"* vs *"bhi"*) for him to verify.
+   - **Posting the transcript starts a render** when the video's current version uses that clip (the reply says `rendering: true`). With more changes to come, pause the worker first (section 4).
 
 ## 4. Batching Edits Without Duplicate Renders
 When uploading multiple changes (`package`, `take`, `transcript`, `clips`), check `GET /api/ops` (`ops.paused.worker`), pause the worker (`POST /api/ops/pause { component: 'worker', paused: true }`) **only if it was running**, apply the full batch, then restore its prior state so the app renders once instead of five times.
