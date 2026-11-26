@@ -80,7 +80,7 @@ function videoItems(videos, tz) {
   for (const v of videos) {
     for (const p of v.posts) {
       if (p.state === 'published') add('live', v, p, Date.parse(p.publishedAt ?? ''));
-      else if (ONE_TAP_POST.has(p.state)) add('fix', v, p, Date.parse(p.scheduledAt ?? ''));
+      else if (ONE_TAP_POST.has(p.state) || p.manualCheck) add('fix', v, p, Date.parse(p.scheduledAt ?? ''));
       else if (OPEN_POST.has(p.state)) add('scheduled', v, p, Date.parse(p.scheduledAt ?? ''));
     }
   }

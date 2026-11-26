@@ -28,6 +28,7 @@ export function jobText(job) {
 function lineOf(post) {
   const name = PLATFORMS[post.platform] ?? post.platform;
   if (DONE_POST.has(post.state)) return { text: `${name} done.`, final: true };
+  if (post.needsManualCheck) return { text: `${name} needs your check.`, final: true };
   if (FAILED_POST.has(post.state)) return { text: `${name} failed.`, final: true };
   if (post.state === 'held_for_review') return { text: `${name} is held for your review.`, final: true };
   return { text: `${name} uploading.`, final: false };

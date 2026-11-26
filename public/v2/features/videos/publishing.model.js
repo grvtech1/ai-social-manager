@@ -36,14 +36,16 @@ export function destinationsFor(d, video, stage, { tz, enabledPlatforms = [] } =
     const queued = rows.find((p) => p.version_id === versionId && (p.state === 'pending' || p.state === 'scheduled'));
     const current = rows.find((p) => p.version_id === versionId && (!approval || p.approval_id === approval.id));
     const attempt = remote ?? queued ?? (review ? null : current);
-    const active = remote ? REMOTE_STATES[remote.state] : ATTEMPT_STATES[attempt?.state];
+    // A post waiting for his own check is not just "being checked": it says so and shows the saved words.
+    const waits = Boolean(remote?.needsManualCheck);
+    const active = waits ? 'check' : remote ? REMOTE_STATES[remote.state] : ATTEMPT_STATES[attempt?.state];
     const key = active ?? (review ? 'review' : stage === 'ready' ? 'ready' : 'notSent');
     const at = key === 'published' ? attempt?.published_at : key === 'scheduled' ? attempt?.scheduled_at : attempt?.updated_at;
     return {
       platform, label: T.platforms[platform], status: T.destinations[key], key, enabled: selected.has(platform) && enabledPlatforms.includes(platform),
       when: whenText(at, tz), earlier: Boolean(remote?.version_id && versionId && remote.version_id !== versionId),
       previous: !attempt && rows[0]?.state === 'cancelled' ? T.destinations.previousCancelled : '',
-      locked: remote || queued ? T.destinations[key] : '',
+      locked: remote || queued ? T.destinations[key] : '', note: waits ? remote.recovery_hint ?? '' : '',
     };
   });
 }

@@ -1,6 +1,7 @@
 // v2 Videos fix (9 Nov), group 2: the calls behind the actions of a video page. The server routes are the ones the old page used (nothing
 // new on the server). After a change the video and the shared data are read again, so the status line, the list and the counts move at once.
 import { dropDetail, loadVideos } from './videos.api.js';
+export { retryPost } from './videos.api.js';
 
 const http = async (method, path, body) => (await import('../../core/dom.js')).api(method, path, body);
 const enc = encodeURIComponent;

@@ -37,7 +37,9 @@ function payloadOf(job) {
   try { return JSON.parse(job.payload_json ?? '{}') ?? {}; } catch { return {}; }
 }
 
-const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, approvalId: p.approval_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null });
+// manualCheck: the app cannot tell whether the platform has the video, so he looks (the server's needsManualCheck);
+// checking: a job works on that post right now.
+const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, approvalId: p.approval_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null, manualCheck: Boolean(p.needsManualCheck), checking: Boolean(p.checking) });
 const toJob = (j) => ({ id: j.id, type: j.type, status: j.status, contentId: payloadOf(j).contentId ?? null, runAfter: j.run_after ?? null, quota: String(j.idempotency_key ?? '').startsWith('quota:'), network: String(j.idempotency_key ?? '').startsWith('net:'), error: j.last_error ?? '' });
 
 /** The posts that count for this version of the video: current version only, and only the newest row of each platform. */
@@ -118,6 +120,7 @@ export function groupByFrame(videos) {
 // ---------- failures: one tap, or the app retries ----------
 function postFailure(video, post) {
   const name = PLATFORMS[post.platform] ?? post.platform;
+  if (post.manualCheck) return { videoId: video.id, platform: post.platform, source: 'post', oneTap: true, fix: 'check', why: `${name} needs your check.` };
   const oneTap = ONE_TAP_POST.has(post.state);
   if (!oneTap && !(OPEN_POST.has(post.state) && post.error)) return null;
   const plain = plainError(post.error, { contentId: video.id });
@@ -132,7 +135,9 @@ export function failures(video) {
   // A post is retried only with the approval it was made with, and a new approval re-binds it on publish (publisher.js). So back in review,
   // or after a newer approval, the failure of an OLD approval is not a fix to tap: its Try again could only be refused.
   const stale = (p) => ONE_TAP_POST.has(p.state) && Boolean(video.approvalId && p.approvalId && p.approvalId !== video.approvalId);
-  const list = video.state === 'review_required' ? [] : video.posts.filter((p) => !stale(p)).map((p) => postFailure(video, p)).filter(Boolean);
+  // A manual check may hide a post that is already public: it shows in every state, ahead of any other failure.
+  const posts = video.state === 'review_required' ? video.posts.filter((p) => p.manualCheck) : video.posts.filter((p) => !stale(p));
+  const list = [...posts.filter((p) => p.manualCheck), ...posts.filter((p) => !p.manualCheck)].map((p) => postFailure(video, p)).filter(Boolean);
   if (video.state === 'failed' && !list.some((f) => f.oneTap)) {
     list.push({ videoId: video.id, platform: null, source: video.posts.length ? 'post' : 'render', oneTap: true, fix: 'retry', why: video.reason || 'The video could not be made.' });
   }
@@ -216,7 +221,8 @@ export function problems(overview, { videos = null, workerPaused } = {}) {
   const rows = [];
   const claim = (re) => alerts.forEach((a, i) => { if (re.test(a.text)) taken.add(i); });
   if (isStopped(overview)) { claim(STOP_ALERT); rows.push({ id: 'stopped', severity: 'danger', icon: 'stop', short: 'Publishing is stopped', detail: 'Nothing goes out until you release it.', button: { label: 'Release', action: 'release' } }); }
-  const fails = videos ? videos.flatMap(failures).filter((f) => f.source === 'post') : [];
+  // A manual check is not a failed upload: the server's "Posts that need a check" alert is its row.
+  const fails = videos ? videos.flatMap(failures).filter((f) => f.source === 'post' && f.fix !== 'check') : [];
   if (fails.length) { claim(UPLOAD_ALERT); rows.push(uploadsRow(fails)); } else if (!videos) {
     const i = alerts.findIndex((a) => SERVER_FAILED.test(a.text));
     if (i >= 0) { taken.add(i); rows.push({ id: 'uploads', severity: 'danger', icon: 'x', short: `${plural(Number(SERVER_FAILED.exec(alerts[i].text)[1]), 'upload')} failed`, detail: 'Open the uploads to see which ones need you.', button: { label: 'See uploads', action: 'uploads' } }); }
@@ -251,7 +257,8 @@ export const newestFirst = (list) => list.map((v, i) => ({ v, i })).sort((a, b) 
 export function nextAction({ videos = [], overview = null, accounts = null, settings = null } = {}) {
   const answer = (kind, list = [], platforms = [], pick = oldestFirst) => Object.freeze({ kind, video: list.length ? pick(list)[0] : null, count: list.length, platforms: Object.freeze(platforms) });
   if (isStopped(overview)) return answer('stopped');
-  const at = (s) => videos.filter((v) => stage(v) === s);
+  // A video waiting for his check is never offered as the next one to publish or make.
+  const at = (s) => videos.filter((v) => stage(v) === s && !v.posts.some((p) => p.manualCheck));
   const ready = at('ready');
   if (ready.length) {
     const blocked = accountBlock(newestFirst(ready)[0], accounts, settings);

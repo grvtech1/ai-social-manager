@@ -6,7 +6,8 @@ import { consumeOAuthState, createOAuthState, getAccount, pkcePair } from '../pu
 import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes } from '../publishing/youtube.js';
 import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, instagramScopes } from '../publishing/instagram.js';
 import { facebookConnectWithToken, facebookDisconnect, facebookScopes } from '../publishing/facebook.js';
-import { applyPostCover, cancelPost, needsManualCheck, postCoverInfo, recordManualPost, resetTrialReelIneligible, retryPost, schedulePublishing } from '../publishing/publisher.js';
+import { applyPostCover, cancelPost, postCoverInfo, recordManualPost, resetTrialReelIneligible, retryPost, schedulePublishing } from '../publishing/publisher.js';
+import { manualCheckState } from '../publishing/post-check.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
@@ -111,7 +112,7 @@ export function registerGrowth(router, ctx) {
     const { chosenCover, ...cover } = postCoverInfo(db, row);
     const shown = chosenCover ? { choice: chosenCover.choice, id: chosenCover.id, url: mediaUrl(paths.data, chosenCover.file) } : null;
     // The session itself never leaves the server; only whether the post waits for his check.
-    return { ...p, ...cover, chosenCover: shown, needsManualCheck: needsManualCheck(row), attemptsLog: db.all('SELECT attempt_no, started_at, finished_at, outcome, error FROM publish_attempts WHERE post_id = ? ORDER BY attempt_no', p.id) };
+    return { ...p, ...cover, chosenCover: shown, ...manualCheckState(db, row), attemptsLog:db.all('SELECT attempt_no, started_at, finished_at, outcome, error FROM publish_attempts WHERE post_id = ? ORDER BY attempt_no', p.id) };
   })));
   router.post('/api/content/:id/publish', async (req, res, { id }) => {
     const b = await readJson(req);

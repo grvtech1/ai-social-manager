@@ -37,7 +37,7 @@ export function statusHtml(m) {
     ? html`<span id="vd-primary-why" class="btn-why"${attr('hidden', m.gate.enabled ? true : null)}>${m.gate.reason}</span>` : '';
   return statusBox({ stage: m.stage, overlay: m.overlay, line: s.line, sub: s.sub === m.reviewCounts ? '' : s.sub,
     summary: m.reviewCounts, note: review && s.line !== T.status.review ? T.status.review : '', reason,
-    primary: primary ? { id: 'vd-primary', ...primary } : undefined });
+    primary: primary ? { id: 'vd-primary', ...primary } : undefined, secondary: s.secondary ? { id: 'vd-secondary', ...s.secondary } : undefined });
 }
 
 /** The whole page of one video except the player, the tabs and their panels (mountDetail adds those into the slots). */
@@ -84,9 +84,9 @@ const scriptPanelHtml = (m) => (m.script.lines.length
   : html`<p class="vd-note">${T.script.empty}</p>`);
 const detailsPanelHtml = (m) => html`<dl class="kv">${m.details.map((r) => html`<div><dt>${r.k}</dt><dd>${r.v}</dd></div>`)}</dl>`;
 const publishingPanelHtml = (m) => html`<h3 class="vd-publish-title">${T.destinations.heading}</h3>${m.destinations?.length
-  ? html`<dl class="vd-destinations">${m.destinations.map((p) => html`<div><dt>${p.label}</dt><dd><strong>${p.status}</strong><span>${[p.earlier ? T.destinations.earlier : '', p.when, p.previous].filter(Boolean).join(' · ')}</span></dd></div>`)}</dl>`
+  ? html`<dl class="vd-destinations">${m.destinations.map((p) => html`<div><dt>${p.label}</dt><dd><strong>${p.status}</strong><span>${[p.earlier ? T.destinations.earlier : '', p.when, p.previous].filter(Boolean).join(' · ')}</span>${p.note ? html`<span>${p.note}</span>` : ''}</dd></div>`)}</dl>`
   : html`<p class="vd-note">${T.destinations.none}</p>`}${m.remainingPlatforms?.length && m.status.primary?.action !== 'publish'
-  ? html`<p class="vd-publish-action">${button({ label: T.actions.publishRemaining, action: 'publish-remaining' })}</p>` : ''}${m.destinations?.some((p) => p.key === 'reconcile')
+  ? html`<p class="vd-publish-action">${button({ label: T.actions.publishRemaining, action: 'publish-remaining' })}</p>` : ''}${m.destinations?.some((p) => p.key === 'reconcile' || p.key === 'check')
   ? html`<p class="vd-publish-action">${button({ label: T.destinations.recovery, href: '#/settings/accounts?tab=tools' })}</p>` : ''}`;
 
 // ---------- mounting ----------

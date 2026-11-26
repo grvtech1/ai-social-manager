@@ -22,6 +22,7 @@ import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { youtubeDuplicate } from './youtube-duplicate.js';
 import { checkEarlierUpload, keptForCheck } from './earlier-upload.js';
+import { knownOnYoutube, needsManualCheck, publishJobRunning, readSession } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
@@ -122,32 +123,15 @@ export function stoppedBeforeUpload(db, post, approvalId, { finishAttempt = () =
   return true;
 }
 
-/**
- * A post's saved upload progress (posts.upload_session_json): {} when nothing is saved, null when something is saved
- * that cannot be read as an object. An unreadable one may name a video that is already on the platform: nothing is
- * sent for it and nothing is written over it, except by his own Retry.
- */
-function readSession(raw) {
-  if (raw === null || raw === undefined || raw === '') return {};
-  const value = parseJson(raw, null);
-  return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
-}
+export { needsManualCheck };
 
-// A YouTube video the app has the id of is asked about by that id ("Check platform"), whatever the record says.
-const knownOnYoutube = (post) => post.platform === 'youtube' && Boolean(post.remote_id);
-
-/** A post reconciliation could not settle on its own (the platform may have the video, the app cannot tell): his call. */
-export const needsManualCheck = (post) => {
-  if (post?.state !== 'needs_reconciliation') return false;
-  const session = readSession(post.upload_session_json);
-  return session ? session.needsManualCheck === true : !knownOnYoutube(post);
-};
+/** His two ways out of the manual check, by the buttons' names on the new pages and on the old page. */
+const waysOut = (name, what = 'video') => `Open ${name}: if the ${what} is there, press "I posted it myself" (old page: "Record manual post") and paste its link; if it is not there, press Retry to upload it again.`;
 
 /** Stops a post whose saved progress cannot be read, leaving that text as it is. Returns { hint, needsManualCheck }. */
 function holdUnreadable(db, post) {
-  const name = PLATFORM_NAMES[post.platform];
-  const next = knownOnYoutube(post) ? 'Press Check platform: YouTube is asked about the video it already has.'
-    : `Open ${name}: if the video is there, paste its link in Studio → "Record manual post" to mark it published; if it is not there, press Retry to upload it again.`;
+  const next = knownOnYoutube(post) ? 'Press "Check platform" in the list of posts (new pages: "Open publishing tools"): YouTube is asked about the video it already has.'
+    : waysOut(PLATFORM_NAMES[post.platform]);
   const hint = `The saved upload record of this post cannot be read, so nothing was sent. ${next}`;
   setPost(db, post.id, { state: 'needs_reconciliation', last_error: null, recovery_hint: hint });
   return { hint, needsManualCheck: !knownOnYoutube(post) };
@@ -266,6 +250,7 @@ export function retryPost(db, postId) {
   // (a new container: the old one is the one Instagram calls published).
   const manual = needsManualCheck(post);
   if (post.state === 'needs_reconciliation' && !manual) throw conflict('This post is being reconciled with the platform first', 'Wait for reconciliation, or run it from the post.');
+  if (manual && publishJobRunning(db, postId)) throw conflict('The app is checking this post right now', 'Wait a moment, then press Retry.');
   if (!manual && !['failed', 'missed'].includes(post.state)) throw conflict(`A ${post.state} post cannot be retried`);
   const approval = activeApproval(db, post.content_id);
   if (!approval || approval.id !== post.approval_id) throw conflict('The approval for this post was revoked or replaced', 'Approve the current version and publish it.');
@@ -970,8 +955,8 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     return { resumed: true };
   };
   const safeToRetry = (why) => nothingOnPlatform({ db, settings, post, why, log });
-  // The manual check: needsManualCheck opens his two ways out (paste the link in Studio → posted by hand, or Retry
-  // here). The old error goes: the page would show its own advice for it (a network one says "press Retry").
+  // The manual check: needsManualCheck opens his two ways out (paste the link as a post he made himself, or Retry).
+  // The old error goes: the page would show its own advice for it (a network one says "press Retry").
   const waitForOwner = (hint) => setPost(db, postId, { state: 'needs_reconciliation', last_error: null, recovery_hint: hint, upload_session_json: JSON.stringify({ ...session, needsManualCheck: true }) });
 
   // An earlier upload not looked up yet: the saved progress has no ids of its own, so the rules below would take it
@@ -980,7 +965,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     // A post waiting in the schedule is looked up by its own publish step, at its own time.
     if (['scheduled', 'pending'].includes(post.state)) return { state: post.state };
     const name = PLATFORM_NAMES[post.platform];
-    const hint = `The app did not upload this video again, because the earlier upload could not be confirmed on ${name}. Open ${name}: if the video is there, paste its link in Studio → "Record manual post" to mark it published; if it is not there, press Retry to upload it again.`;
+    const hint = `The app did not upload this video again, because the earlier upload could not be confirmed on ${name}. ${waysOut(name)}`;
     const verdict = await checkEarlierUpload({ platform: post.platform, db, secrets, settings, earlier: session.earlier, caption: pkg.platforms.instagram?.caption, lookup })
       .catch((err) => { waitForOwner(hint); throw err; }); // the job still fails (and retries): a later check can settle it
     if (verdict.found) {
@@ -1045,7 +1030,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     if (st.code === 'PUBLISHED') {
       // The container reports PUBLISHED — the Reel is on Instagram. A caption search that finds nothing, or fails, is not
       // proof it is missing: clearing the session and re-uploading would create a duplicate public post.
-      const hint = 'Instagram says this Reel was published, but the app could not find it on your account. Open Instagram: if the Reel is there, paste its link in Studio → "I posted it by hand" to mark it published; if it is not there, press Retry to upload it again.';
+      const hint = `Instagram says this Reel was published, but the app could not find it on your account. ${waysOut('Instagram', 'Reel')}`;
       const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup })
         .catch((err) => { waitForOwner(hint); throw err; }); // the job still fails (and retries): a later search can settle it
       if (found) return markPublished(found.id, found.permalink);

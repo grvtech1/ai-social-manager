@@ -155,7 +155,7 @@ export const STRINGS = deepFreeze({
     },
     row: {
       approved: 'Approved {ago}', review: 'Ready for review {ago}', record: 'Script ready {ago}', writing: 'Script is being written', editing: 'Editing',
-      publishing: 'Uploading now', live: 'Live {ago}', uploadFailed: '{platform} upload failed', renderFailed: 'The video could not be made',
+      publishing: 'Uploading now', live: 'Live {ago}', uploadFailed: '{platform} upload failed', renderFailed: 'The video could not be made', needsCheck: '{platform} needs your check',
       posted: 'Posted {date}', created: 'Created {date}', goesOut: 'Goes out {when}', on: 'On {platforms}',
     },
     platformShort: { youtube: 'YT', instagram: 'IG', facebook: 'FB' },
@@ -172,6 +172,8 @@ export const STRINGS = deepFreeze({
     },
     status: {
       fix: 'Needs a fix: {why}', fixSub: 'The other platforms are not affected.', fixSubAll: 'Press the button to try again.',
+      // A post waiting for his own check (needsManualCheck): the saved words of the post are the line under this one.
+      check: '{platform} needs your check.', checking: 'The app is checking right now. Retry opens when that ends.',
       ready: 'Your turn: publish it.', readySub: '{passed} · {warns}', readySubNone: 'Approved. Nothing is waiting except publishing.',
       review: 'Watch once with sound.', reviewSub: '{passed} · {warns} · {manual} to check yourself',
       checksPassed: { one: '{n} check passed', other: '{n} checks passed' }, warnsAccepted: { one: '{n} warning accepted', other: '{n} warnings accepted' }, warnsToAccept: { one: '{n} warning to accept', other: '{n} warnings to accept' },
@@ -193,7 +195,7 @@ export const STRINGS = deepFreeze({
     },
     actions: {
       approve: 'Approve', publish: 'Publish or schedule…', publishRemaining: 'Publish remaining platforms…', record: 'Record', retry: 'Try again', retryRender: 'Make it again', makeFb: 'Make the 90 second Facebook version',
-      checkAgain: 'Open the checks', addNumbers: 'Add numbers', openIdeas: 'Open Ideas', changeTime: 'Change time',
+      checkAgain: 'Open the checks', addNumbers: 'Add numbers', openIdeas: 'Open Ideas', changeTime: 'Change time', postedMyself: 'I posted it myself…', retryUpload: 'Retry…',
     },
     gate: {
       ready: 'Approve is ready.', goTo: { one: 'Go to {n} check', other: 'Go to {n} checks' },
@@ -212,7 +214,7 @@ export const STRINGS = deepFreeze({
       heading: 'Platform status', none: 'No publishing destinations are selected.', review: 'Needs approval', ready: 'Ready to schedule',
       notSent: 'Not sent', cancelled: 'Cancelled', published: 'Published', pending: 'Queued', scheduled: 'Scheduled',
       publishing: 'Sending', processing: 'Processing on the platform', reconcile: 'Check the platform', recovery: 'Open publishing tools',
-      action: 'Needs attention', private: 'Uploaded privately', unlisted: 'Uploaded unlisted',
+      action: 'Needs attention', private: 'Uploaded privately', unlisted: 'Uploaded unlisted', check: 'Needs your check',
       earlier: 'Earlier version', previousCancelled: 'Previous attempt cancelled',
     },
     // QC single tick: the failing checks in the Checks tab and his one tick. {when} is a day and time such as "9 Nov, 18:40".
@@ -270,6 +272,11 @@ export const STRINGS = deepFreeze({
       cancel: {
         title: 'Cancel this video?', say: 'It leaves your list, and posts planned for it are cancelled. This cannot be undone here.',
         confirm: 'Cancel video', keep: 'Keep it', toast: 'Video cancelled.', stillOn: 'Cancelled here, but it is still on {platforms}. Remove it there yourself if you want it gone.',
+      },
+      // Retry on a post waiting for his check: it uploads again.
+      retry: {
+        title: 'Upload to {platform} again?', say: 'Open your {platform} account first and look. If the video is already there, Retry can create a second post.',
+        confirm: 'Retry upload', keep: 'Not now',
       },
       variant: {
         title: 'Make a Hinglish version?', say: 'The app writes a Hinglish script from the same sources, as a new video. You then record it in your own voice. This video stays as it is.',

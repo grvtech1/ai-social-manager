@@ -874,9 +874,10 @@ export function openPublish(item, refresh, media = {}) {
   });
 }
 
-export function openManual(item, refresh) {
+/** `platform`: the one chosen when the window opens (a post waiting for his check). */
+export function openManual(item, refresh, { platform = null } = {}) {
   const targets = publishTargets(item);
-  const close = modal('Record a manual post', html`<p class="small">For the exact approved video you uploaded from the export. YouTube visibility is verified only when the Data API confirms it; an embed alone does not establish public status. Instagram and Facebook links are recorded from your attestation.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: targets.map(value => ({ value, label: { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook (Reel link)' }[value] ?? value })) })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
+  const close = modal('Record a manual post', html`<p class="small">For the exact approved video you uploaded from the export. YouTube visibility is verified only when the Data API confirms it; an embed alone does not establish public status. Instagram and Facebook links are recorded from your attestation.</p>${field({ label: 'Platform', name: 'platform', type: 'select', value: platform ?? '', options: targets.map(value => ({ value, label: { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook (Reel link)' }[value] ?? value })) })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
     onMount: (body) => {
       body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
         const post = await api('POST', `/api/content/${item.id}/manual-post`, { platform: body.querySelector('[name=platform]').value, url: body.querySelector('[name=url]').value });

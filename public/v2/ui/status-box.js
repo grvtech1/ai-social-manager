@@ -14,8 +14,8 @@ function toneOf(stage, overlay) {
   return 'accent';
 }
 
-/** statusBox({ stage, overlay?: 'fix'|'wait', line, sub, primary?: button props }) */
-export function statusBox({ stage, overlay, line, sub, summary, note, reason, primary } = {}) {
+/** statusBox({ stage, overlay?: 'fix'|'wait', line, sub, primary?: button props, secondary?: button props (a second way out, under the first) }) */
+export function statusBox({ stage, overlay, line, sub, summary, note, reason, primary, secondary } = {}) {
   const shown = overlay === 'fix' || overlay === 'wait' ? overlay : stage;
-  return html`<div class="statusbox" data-tone="${toneOf(stage, overlay)}"><div>${tag({ stage: shown })}${note ? html`<p class="status-note">${note}</p>` : ''}<p class="status-line">${line}</p>${sub ? html`<p class="status-sub">${sub}</p>` : ''}${summary ? html`<p class="status-sub">${summary}</p>` : ''}</div>${primary ? button({ variant: 'neo', ...primary }) : ''}${reason}</div>`;
+  return html`<div class="statusbox" data-tone="${toneOf(stage, overlay)}"><div>${tag({ stage: shown })}${note ? html`<p class="status-note">${note}</p>` : ''}<p class="status-line">${line}</p>${sub ? html`<p class="status-sub">${sub}</p>` : ''}${summary ? html`<p class="status-sub">${summary}</p>` : ''}</div>${primary ? button({ variant: 'neo', ...primary }) : ''}${secondary ? button({ variant: 'quiet', ...secondary }) : ''}${reason}</div>`;
 }

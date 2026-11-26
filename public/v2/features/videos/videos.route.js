@@ -32,7 +32,7 @@ const OVERLAY = 'dialog[open], [role="dialog"][aria-modal="true"], .prompter, [d
 
 const frame = (view) => html`${pageHeader({ strip: T.stripLoading, title: T.title, accentWord: T.accent })}<div class="vwrap"><div class="vids"><div class="vpane">${toolbarHtml({ view })}<div id="vfilter"></div><div id="vlist" aria-busy="true">${loading({ shape: 'list' })}</div></div><article class="vdetail" id="vdetail" aria-label="${T.detail.details}"></article></div></div>`;
 const whyOf = (err) => [err?.message, err?.hint].filter(Boolean).join(' ');
-const sigOf = (video) => [video.state, video.updatedAt, video.jobs.map((j) => j.status).join(), video.posts.map((p) => p.state).join()].join('|');
+const sigOf = (video) => [video.state, video.updatedAt, video.jobs.map((j) => j.status).join(), video.posts.map((p) => `${p.state}${p.manualCheck ? '!' : ''}${p.checking ? '~' : ''}`).join()].join('|'); // a manual check opens or runs with no change of state
 
 function createPage(pageEl, addr) {
   const $ = (sel) => pageEl.querySelector(sel);
@@ -300,7 +300,7 @@ function createPage(pageEl, addr) {
     const input = actionInput(d, video, { laptop: laptop() });
     await acts.runAction(id, {
       id: d.item.id, item: d.item, input, actions: videoActions(input), doc: globalThis.document, opener, toast,
-      reload: () => data.reloadVideo(d.item.id), go: (hash) => { globalThis.location.hash = hash; }, guard: (work) => busy(opener, work),
+      reload: () => data.reloadVideo(d.item.id), go: (hash) => { globalThis.location.hash = hash; }, guard: (work) => busy(opener, work), status: st.model?.status,
     });
   }
   const onMenu = (id) => { const btn = st.menu?.button ?? $('#vdetail'); return busy(btn, () => runAct(id, btn)); };
@@ -332,8 +332,8 @@ function createPage(pageEl, addr) {
     publish: (b) => busy(b, publish, T.publish.failed),
     'publish-remaining': (b) => busy(b, () => publish({ remaining: true }), T.publish.failed),
     reschedule: (b) => busy(b, () => reschedule(b), T.reschedule.openFailed),
-    'act-regenerate': (b) => busy(b, () => runAct('regenerate', b)),
-    'act-reject': (b) => busy(b, () => runAct('reject', b)),
+    'act-regenerate': (b) => busy(b, () => runAct('regenerate', b)), 'act-reject': (b) => busy(b, () => runAct('reject', b)),
+    'manual-check-link': (b) => busy(b, () => runAct('manual-check-link', b)), 'manual-check-retry': (b) => busy(b, () => runAct('manual-check-retry', b)),
     record: (b) => busy(b, record),
     'retry-post': (b) => busy(b, fix(() => data.retryPost(st.selected, st.model.status.primary.postId), T.done.retry)),
     'retry-render': (b) => busy(b, fix(() => data.regenerate(st.selected, 'render'), T.done.render)),

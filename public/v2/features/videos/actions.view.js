@@ -159,22 +159,38 @@ function onlyLaptop(ctx, id) {
   return dialog.open().closed;
 }
 
+/** Retry on a post waiting for his check uploads again: he is told to look at the account first, and only his confirm sends it. */
+async function retryChecked(ctx) {
+  const R = A.retry;
+  const { postId, platform } = ctx.status.secondary;
+  const vars = { platform: PLATFORM[platform] ?? platform };
+  if (!(await confirmDialog({ title: fmt(R.title, vars), body: fmt(R.say, vars), confirmLabel: R.confirm, cancelLabel: R.keep, danger: true, opener: ctx.opener, doc: ctx.doc }))) return;
+  await api.retryPost(ctx.id, postId);
+  await ctx.toast(STRINGS.videos.done.retry);
+}
+
 // The older tools not rebuilt here open their own dialog directly (not the whole old page). They read d.item and call refresh when done.
 const OLD = Object.freeze({
   upload: async (ctx) => (await import('../../../js/views/studio-editor.js')).openAssetUpload(ctx.item, ctx.reload),
   aiclips: async (ctx) => (await import('../../../js/views/ai-clips.js')).openAiClips(ctx.item, ctx.reload),
   image: async (ctx) => (await import('../../../js/views/studio.js')).openImageGen(ctx.item, ctx.reload),
   compare: async (ctx) => (await import('../../../js/views/ai-compare.js')).openAiCompare({ task: 'script', contentId: ctx.id, onPicked: () => ctx.reload() }),
-  manual: async (ctx) => (await import('../../../js/views/studio.js')).openManual(ctx.item, ctx.reload),
+  manual: async (ctx) => (await import('../../../js/views/studio.js')).openManual(ctx.item, ctx.reload, { platform: ctx.platform }), // ctx.platform: the post waiting for his check
   feedback: async (ctx) => (await import('../../../js/views/feedback-box.js')).openFeedback(ctx.item),
 });
 const NATIVE = Object.freeze({ regenerate, reject, cancel, variant: hinglish, export: exportIt, moreTools: (ctx) => ctx.go(`#/videos/${enc(ctx.id)}/tools`) });
+// The status box's two buttons on a post waiting for his check (videos.api.js checkStatus): ctx.status holds the post.
+const CHECK = Object.freeze({
+  'manual-check-link': (ctx) => OLD.manual({ ...ctx, platform: ctx.status.primary.platform }),
+  'manual-check-retry': retryChecked,
+});
 
 /**
  * Runs one action. ctx = { id, item (d.item), input (actionInput), actions (videoActions), doc, opener, reload(), go(hash), toast(text, opts),
  * guard(work) (runs work and shows a failure in the page's error slot) }. A failure of a confirmed action throws (the caller shows it).
  */
 export async function runAction(id, ctx) {
+  if (Object.hasOwn(CHECK, id)) return CHECK[id](ctx); // offered by the status box, not by the row or the menu
   if (ctx.actions.locked.includes(id)) return onlyLaptop(ctx, id);
   if (![...ctx.actions.row, ...ctx.actions.menu].includes(id)) return undefined; // an action this video does not offer does nothing
   return (NATIVE[id] ?? OLD[id])(ctx);

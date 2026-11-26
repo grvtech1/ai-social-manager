@@ -126,5 +126,6 @@ test('the strings of the actions are plain English, and every destructive dialog
 test('v1 studio.js lends its AI image and manual post dialogs (exported, nothing else changed)', () => {
   const src = fs.readFileSync(path.join(ROOT, 'public', 'js', 'views', 'studio.js'), 'utf8');
   assert.match(src, /^export async function openImageGen\(item, refresh\)/m);
-  assert.match(src, /^export function openManual\(item, refresh\)/m);
+  // the optional third argument preselects the platform of a post waiting for his check
+  assert.match(src, /^export function openManual\(item, refresh, \{ platform = null \} = \{\}\)/m);
 });

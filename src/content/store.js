@@ -11,6 +11,7 @@ import { TYPED_OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails, 
 import { privacyGroups, confirmPrivacy } from '../qc/privacy-confirm.js';
 import { getSettings } from '../core/settings.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
+import { manualCheckState } from '../publishing/post-check.js';
 import { noteWithCarry, planEffectsCarry, saveEffectsCarry } from '../moves/carry-store.js';
 
 export function packageHash(pkg) {
@@ -151,7 +152,10 @@ export function contentDetail(db, id) {
     qc: version ? latestQc(db, version.id) : null,
     approvals: db.all('SELECT * FROM approvals WHERE content_id = ? ORDER BY created_at DESC', id).map((a) => ({ ...a, acknowledged: parseJson(a.acknowledged_json, []), overrides: parseJson(a.overrides_json, []) })),
     // upload_session_json holds resumable-upload URLs that accept bytes without auth: never expose.
-    posts: db.all('SELECT * FROM posts WHERE content_id = ? ORDER BY created_at DESC', id).map(({ upload_session_json: _s, ...p }) => p),
+    posts: db.all('SELECT * FROM posts WHERE content_id = ? ORDER BY created_at DESC', id).map((row) => {
+      const { upload_session_json: _s, ...p } = row;
+      return { ...p, ...manualCheckState(db, row) };
+    }),
     exports: db.all('SELECT id, version_id, dir_path, created_at FROM exports WHERE content_id = ? ORDER BY created_at DESC', id),
     transitions: db.all('SELECT from_state, to_state, reason, actor, at FROM state_transitions WHERE content_id = ? ORDER BY id DESC LIMIT 50', id),
     costs: db.get('SELECT ROUND(COALESCE(SUM(COALESCE(actual_usd, estimated_usd)), 0), 4) AS usd FROM cost_ledger WHERE content_id = ?', id).usd,

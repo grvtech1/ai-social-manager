@@ -21,7 +21,7 @@ async function soft(promise, fallback) {
 
 /** ['<content id>:<platform>'] for every upload that failed, from the shared video list. */
 export function failedUploads(videos) {
-  return (videos ?? []).flatMap((v) => failures(v)).filter((f) => f.source === 'post' && f.platform).map((f) => `${f.videoId}:${f.platform}`);
+  return (videos ?? []).flatMap((v) => failures(v)).filter((f) => f.source === 'post' && f.platform && f.fix !== 'check').map((f) => `${f.videoId}:${f.platform}`);
 }
 
 /**

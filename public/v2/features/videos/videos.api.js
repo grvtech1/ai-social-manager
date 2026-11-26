@@ -135,7 +135,7 @@ export function scheduledMs(video) {
 }
 
 const platformName = (key) => T.platforms[key] ?? key;
-const failureText = (f) => (f?.platform ? fmt(T.row.uploadFailed, { platform: platformName(f.platform) }) : T.row.renderFailed);
+const failureText = (f) => (f?.platform ? fmt(f.fix === 'check' ? T.row.needsCheck : T.row.uploadFailed, { platform: platformName(f.platform) }) : T.row.renderFailed);
 
 /** The sticker and the sentence of a list row: { stage, text }. A fix wins over the stage (the tag says Needs fix). */
 export function rowMeta(video, { now = Date.now(), tz = DEFAULT_TZ } = {}) {
@@ -213,8 +213,20 @@ const list = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -
 const platformsOf = (video, pick) => list([...new Set(video.posts.filter(pick).map((p) => platformName(p.platform)))]) || list(video.targets.map(platformName));
 const FIX_BUTTON = Object.freeze({ retry: ['retry', 'retry-post'], make90: ['makeFb', 'make-fb'], open: ['checkAgain', 'open-checks'] });
 
+/** A post waiting for his own check: the saved words and both ways out (Retry only while no job works on the post). */
+function checkStatus(video, failure) {
+  const post = video.posts.find((p) => p.manualCheck && p.platform === failure.platform);
+  return {
+    line: fmt(T.status.check, { platform: platformName(post.platform) }),
+    sub: [post.hint, post.checking ? T.status.checking : ''].filter(Boolean).join(' '),
+    primary: { label: T.actions.postedMyself, action: 'manual-check-link', platform: post.platform },
+    secondary: post.checking ? null : { label: T.actions.retryUpload, action: 'manual-check-retry', postId: post.id, platform: post.platform },
+  };
+}
+
 function fixStatus(video, over) {
   const f = over.failures[0];
+  if (f.fix === 'check') return checkStatus(video, f);
   const [label, action] = f.source === 'render' ? ['retryRender', 'retry-render'] : FIX_BUTTON[f.fix] ?? FIX_BUTTON.retry;
   const post = video.posts.find((p) => p.platform === f.platform && ONE_TAP_POST.has(p.state));
   const others = video.posts.some((p) => p !== post && p.state === 'published');
@@ -279,14 +291,14 @@ function withApproval(d, video) {
   return found ? { ...video, approvalId: found.id } : video;
 }
 
-/** The status box of a video page: { stage, overlay, line, sub, primary } with one sentence and at most one button. */
+/** The status box of a video page: { stage, overlay, line, sub, primary } with one sentence and at most one button (a manual check adds `secondary`, its second way out). */
 export function statusModel(d, video, { now = Date.now(), tz = DEFAULT_TZ, ticked = new Set(), tickedKey = '', screens = undefined, workerPaused = false } = {}) {
   const stage = stageOf(video);
   const over = overlayOf(withApproval(d, video), { workerPaused });
   const am = acceptModel(d, { tickedKey, screens, tz, chips: timeChips });
   const body = over?.kind === 'fix' ? fixStatus(video, over) : stageStatus(stage, d, video, gateFor(d, ticked, tickedKey, screens), { now, tz, am });
   const sub = over?.kind === 'wait' ? T.status[WAIT[over.why] ?? 'waitRetry'] : body.sub;
-  return Object.freeze({ stage, overlay: over?.kind ?? null, line: body.line, sub, primary: body.primary ?? null });
+  return Object.freeze({ stage, overlay: over?.kind ?? null, line: body.line, sub, primary: body.primary ?? null, ...(body.secondary !== undefined ? { secondary: body.secondary } : {}) });
 }
 
 /** What the player and the tabs are made of: they are rebuilt only when this changes (another video, version, render or video file). */
