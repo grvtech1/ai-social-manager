@@ -285,7 +285,7 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
         await onState(s);
         break;
       }
-      if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not process the video:${st.detail ?? 'unknown error'}`, { details: { containerFailed: true } });
+      if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not process the video: ${st.detail ?? 'unknown error'}`, { details: { containerFailed: true } });
       if (st.code === 'EXPIRED') throw new IntegrationError('The Instagram container expired (24 h) before publishing', { details: { containerFailed: true } });
       if (Date.now() > deadline) throw new IntegrationError('Instagram is still processing the video after 10 minutes', { retryable: true, details: { stillProcessing: true } });
       if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped while Instagram processed the video; it can resume later');

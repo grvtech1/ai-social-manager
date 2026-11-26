@@ -94,6 +94,16 @@ test('a check whose search failed can still settle the post by itself when it ru
   assert.deepEqual(ctx.platforms.sent(), []);
 });
 
+test('a container Instagram could not process fails with its reason, with no media_publish', async (t) => {
+  const ctx = await publishedContainer(t, 'ig-twice-error');
+  ctx.platforms.containers['ctr-old'] = 'ERROR';
+
+  const { error } = await runPublishJob(ctx);
+
+  assert.equal(error?.message, 'Instagram could not process the video: ERROR');
+  assert.deepEqual(ctx.platforms.sent(), []);
+});
+
 test('PUBLISHED container and the Reel is found: it is adopted, with no media_publish', async (t) => {
   const ctx = await publishedContainer(t, 'ig-twice-found');
   ctx.platforms.media = [{ id: 'media-5', caption: captionOf(ctx.db, ctx.postId), timestamp: new Date().toISOString() }];
