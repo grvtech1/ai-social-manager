@@ -202,10 +202,11 @@ export async function instagramResolveShortcode({ token, version, userId, shortc
  */
 export async function instagramFindRecent({ token, version, userId, caption, sinceIso = null, exclude = new Set() }) {
   const r = await request(`${GRAPH}/${version}/${userId}/media?fields=id,caption,permalink,timestamp&limit=15&access_token=${encodeURIComponent(token)}`);
-  if (!r.ok) throw graphError(r, 'recent media lookup');
+  // An answer without the list is a search that failed, never "the post is not there".
+  if (!r.ok || !Array.isArray(r.json?.data)) throw graphError(r, 'recent media lookup');
   const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const made = madeSince(sinceIso);
-  return (r.json?.data ?? []).find((m) => !exclude.has(String(m.id)) && made(m.timestamp) && norm(m.caption) === norm(caption)) ?? null;
+  return r.json.data.find((m) => !exclude.has(String(m.id)) && made(m.timestamp) && norm(m.caption) === norm(caption)) ?? null;
 }
 
 /**

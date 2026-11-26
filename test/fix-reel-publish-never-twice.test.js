@@ -51,6 +51,8 @@ test('PUBLISHED container, the queued check finds nothing: manual check, and his
 
   assert.equal(checked.needsManualCheck, true, JSON.stringify(checked));
   assert.equal(needsManualCheck(postRow(ctx.db, ctx.postId)), true);
+  // The page turns an old error into its own advice (a network one says "press Retry"): only the check's words show.
+  assert.equal(postRow(ctx.db, ctx.postId).last_error, null);
   assert.deepEqual(ctx.platforms.sent(), []);
   const settled = recordManualPost(ctx.db, ctx.item.id, { platform: 'instagram', url: REEL_URL }, ctx.settings);
   assert.equal(settled.id, ctx.postId);
@@ -69,6 +71,7 @@ for (const [what, search] of Object.entries(SEARCHES).filter(([, s]) => s)) {
     assert.equal(post.state, 'needs_reconciliation');
     assert.equal(needsManualCheck(post), true, 'he is not stuck: link or Retry');
     assert.match(post.recovery_hint, /paste its link/);
+    assert.equal(post.last_error, null);
     assert.equal(JSON.parse(post.upload_session_json).containerId, 'ctr-old');
     assert.deepEqual(ctx.platforms.sent(), []);
     assert.deepEqual(jobsOf(ctx.db, 'publish.post', ctx.postId).filter((j) => j.status === 'queued'), []);

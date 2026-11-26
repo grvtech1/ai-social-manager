@@ -21,6 +21,7 @@ import { publicBaseOrigin } from '../core/local-tools.js';
 import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { youtubeDuplicate } from './youtube-duplicate.js';
+import { checkEarlierUpload, keptForCheck } from './earlier-upload.js';
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
@@ -167,7 +168,10 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
         ? db.get('SELECT cover_sha256 FROM approvals WHERE id = ?', existing.approval_id)
         : null;
       const coverChanged = (oldApproval?.cover_sha256 ?? null) !== (approval.cover_sha256 ?? null);
-      const fresh = (trialOf(existing) !== postTrial || coverChanged) ? { upload_session_json: null } : {};
+      const changed = trialOf(existing) !== postTrial || coverChanged;
+      // An upload already made on Instagram or Facebook may be live: it is kept, and checked before anything new is sent.
+      const kept = changed ? keptForCheck(platform, parseJson(existing.upload_session_json, null)) : null;
+      const fresh = changed ? { upload_session_json: kept ? JSON.stringify(kept) : null } : {};
       setPost(db, postId, { state: 'scheduled', scheduled_at: when.toISOString(), approval_id: approval.id, mode, last_error: null, recovery_hint: null, options_json: optionsJson, ...fresh });
     } else {
       postId = newId('post');
@@ -645,6 +649,40 @@ export async function verifyScheduledPost({ db, secrets, settings, postId, log =
   return { state: result.state };
 }
 
+/**
+ * What a search by title or caption may take for this post: made after its first publish attempt began, and not
+ * already another post's (18 Oct 2026: 104 shared yesterday's caption and was linked to yesterday's Reels). The
+ * attempt row is written before any platform call, so a post without one never reached a platform; its own
+ * creation is the bound then, which still never takes an older post.
+ */
+const lookupFor = (db, post) => ({
+  sinceIso: db.get('SELECT MIN(started_at) AS at FROM publish_attempts WHERE post_id = ?', post.id)?.at ?? post.created_at ?? null,
+  exclude: new Set(db.all('SELECT remote_id FROM posts WHERE platform = ? AND id != ? AND remote_id IS NOT NULL', post.platform, post.id).map((r) => String(r.remote_id))),
+});
+
+const adoptedNote = (platform) => `This video was already on ${PLATFORM_NAMES[platform]} from the earlier try, so it was not uploaded again. A new cover or Trial Reel choice is not on that post: change it on ${PLATFORM_NAMES[platform]} if you need to.`;
+
+/**
+ * The publish step's look at session.earlier. Returns the result to record when the earlier upload is on the platform,
+ * or null when there is none or the platform says it was not published (it is forgotten: a new upload may start).
+ * Anything else, a failed check included, throws "uncertain": reconciliation asks again and ends in the manual check.
+ */
+async function settleEarlierUpload({ db, secrets, settings, post, pkg, log }) {
+  const earlier = parseJson(post.upload_session_json, null)?.earlier;
+  if (!earlier) return null;
+  const doubt = (why) => new IntegrationError(`Not uploaded again: ${why}.`.slice(0, 400), { details: { uncertain: true } });
+  const verdict = await checkEarlierUpload({ platform: post.platform, db, secrets, settings, earlier, caption: pkg.platforms.instagram?.caption, lookup: lookupFor(db, post) })
+    .catch((err) => { throw doubt(`the earlier upload could not be checked (${err.message})`); });
+  if (verdict.found) {
+    setPost(db, post.id, { upload_session_json: JSON.stringify(earlier) });
+    return { ...verdict.found, containerId: earlier.containerId, state: 'published', note: adoptedNote(post.platform) };
+  }
+  if (!verdict.notPublished) throw doubt(verdict.unsure);
+  setPost(db, post.id, { upload_session_json: null });
+  log(`${post.platform}: the earlier upload was not published, so a new upload starts`);
+  return null;
+}
+
 /** Main publish step (job handler). Every gate is re-checked here, at execution time. */
 /** `tunnel`: the temporary public link (src/publishing/quick-tunnel.js) for his chosen Instagram cover when no tunnel is named. */
 export async function publishPost({ db, secrets, settings, postId, job, log = () => {}, heartbeat = () => {}, tunnel = null, adapters = null }) {
@@ -740,9 +778,12 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       if (today >= auto.maxPerDay) throw new PausedError(`Auto-publish limit reached (${auto.maxPerDay} in 24 h)`, 'It will resume tomorrow, or publish it manually.');
     }
 
-    // The last moment before anything leaves this laptop: the source recheck above can take a while, and a Cancel (or a
+    // An upload kept from an earlier try is looked up first; one that is on the platform is recorded, nothing is sent.
+    const adopted = await settleEarlierUpload({ db, secrets, settings, post, pkg, log });
+
+    // The last moment before anything leaves this laptop: the checks above can take a while, and a Cancel (or a
     // revoked approval) pressed meanwhile must still stop it here. Nothing awaits between this check and the upload.
-    if (stoppedBeforeUpload(db, post, approval.id, { finishAttempt, log })) return { cancelled: true };
+    if (!adopted && stoppedBeforeUpload(db, post, approval.id, { finishAttempt, log })) return { cancelled: true };
     moveContent(db, post.content_id, 'uploading', `Publishing to ${post.platform}`);
     const saveSession = (s) => db.run('UPDATE posts SET upload_session_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), nowIso(), postId);
     const fresh = db.get('SELECT * FROM posts WHERE id = ?', postId);
@@ -750,7 +791,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     // `adapters`: the tests' stand-in for the platform clients.
     const publishOn = (adapters ?? { youtube: publishYoutube, instagram: publishInstagram, facebook: publishFacebook })[post.platform];
     if (!publishOn) throw invalid(`Unknown platform ${post.platform}`);
-    const result = await publishOn(args);
+    const result = adopted ?? await publishOn(args);
 
     setPost(db, postId, { remote_id: result.remoteId, remote_container_id: result.containerId ?? null, remote_url: result.url, last_error: null });
     finishAttempt(result.state, null, { url: result.url });
@@ -866,14 +907,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   if (post.platform === 'youtube' && post.remote_id && ['uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation'].includes(post.state)) return verifyScheduledPost({ db, secrets, settings, postId, log });
   const session = parseJson(post.upload_session_json, {});
   const pkg = getVersion(db, post.version_id).package;
-  // What a search by title or caption may take for this post: made after its first publish attempt began, and not
-  // already another post's (18 Oct 2026: 104 shared yesterday's caption and was linked to yesterday's Reels). The
-  // attempt row is written before any platform call, so a post without one never reached a platform; its own
-  // creation is the bound then, which still never takes an older post.
-  const lookup = {
-    sinceIso: db.get('SELECT MIN(started_at) AS at FROM publish_attempts WHERE post_id = ?', postId)?.at ?? post.created_at ?? null,
-    exclude: new Set(db.all('SELECT remote_id FROM posts WHERE platform = ? AND id != ? AND remote_id IS NOT NULL', post.platform, postId).map((r) => String(r.remote_id))),
-  };
+  const lookup = lookupFor(db, post);
   const markPublished = (remoteId, url, outcome = { state: 'published' }) => {
     const { state } = outcome;
     setPost(db, postId, { remote_id: remoteId, remote_url: url, last_error: null });
@@ -893,6 +927,28 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     return { resumed: true };
   };
   const safeToRetry = (why) => nothingOnPlatform({ db, settings, post, why, log });
+  // The manual check: needsManualCheck opens his two ways out (paste the link in Studio → posted by hand, or Retry
+  // here). The old error goes: the page would show its own advice for it (a network one says "press Retry").
+  const waitForOwner = (hint) => setPost(db, postId, { state: 'needs_reconciliation', last_error: null, recovery_hint: hint, upload_session_json: JSON.stringify({ ...session, needsManualCheck: true }) });
+
+  // An earlier upload not looked up yet: the saved progress has no ids of its own, so the rules below would take it
+  // for "nothing on the platform".
+  if (session.earlier) {
+    // A post waiting in the schedule is looked up by its own publish step, at its own time.
+    if (['scheduled', 'pending'].includes(post.state)) return { state: post.state };
+    const name = PLATFORM_NAMES[post.platform];
+    const hint = `The app did not upload this video again, because the earlier upload could not be confirmed on ${name}. Open ${name}: if the video is there, paste its link in Studio → "I posted it by hand" to mark it published; if it is not there, press Retry to upload it again.`;
+    const verdict = await checkEarlierUpload({ platform: post.platform, db, secrets, settings, earlier: session.earlier, caption: pkg.platforms.instagram?.caption, lookup })
+      .catch((err) => { waitForOwner(hint); throw err; }); // the job still fails (and retries): a later check can settle it
+    if (verdict.found) {
+      setPost(db, postId, { upload_session_json: JSON.stringify(session.earlier) });
+      return markPublished(verdict.found.remoteId, verdict.found.url, { state: 'published', note: adoptedNote(post.platform) });
+    }
+    if (verdict.notPublished) return safeToRetry('Reconciliation: the earlier upload was not published.');
+    waitForOwner(hint);
+    log(`${name}: ${verdict.unsure} — needs manual check`, null, 'warn');
+    return { state: 'needs_reconciliation', needsManualCheck: true };
+  }
 
   if (post.platform === 'youtube') {
     const accessToken = await youtubeAccessToken({ db, secrets });
@@ -946,13 +1002,11 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     if (st.code === 'PUBLISHED') {
       // The container reports PUBLISHED — the Reel is on Instagram. A caption search that finds nothing, or fails, is not
       // proof it is missing: clearing the session and re-uploading would create a duplicate public post.
-      // needsManualCheck opens his two ways out: paste the Reel's link (Studio → posted by hand) or Retry here.
       const hint = 'Instagram says this Reel was published, but the app could not find it on your account. Open Instagram: if the Reel is there, paste its link in Studio → "I posted it by hand" to mark it published; if it is not there, press Retry to upload it again.';
-      const waitForOwner = () => setPost(db, postId, { state: 'needs_reconciliation', recovery_hint: hint, upload_session_json: JSON.stringify({ ...session, needsManualCheck: true }) });
       const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup })
-        .catch((err) => { waitForOwner(); throw err; }); // the job still fails (and retries): a later search can settle it
+        .catch((err) => { waitForOwner(hint); throw err; }); // the job still fails (and retries): a later search can settle it
       if (found) return markPublished(found.id, found.permalink);
-      waitForOwner();
+      waitForOwner(hint);
       log('Instagram: container PUBLISHED but Reel not found by caption — needs manual check', null, 'warn');
       return { state: 'needs_reconciliation', needsManualCheck: true };
     }

@@ -126,7 +126,9 @@ test('Publish keeps the Trial Reel choice on the Instagram post; a change of min
     schedulePublishing(db, settings, item.id, { platforms: ['instagram'] });
     let row = db.get('SELECT options_json, upload_session_json FROM posts WHERE id = ?', ig);
     assert.equal(row.options_json, null);
-    assert.equal(row.upload_session_json, null, 'the trial container is never reused for a normal Reel');
+    const cleared = JSON.parse(row.upload_session_json);
+    assert.equal(cleared.containerId, undefined, 'the trial container is never reused for a normal Reel');
+    assert.equal(cleared.earlier.containerId, 'C9', 'it is kept only to be checked on Instagram before the new upload');
     // The same choice again resumes the container it made (never a second one).
     db.run("UPDATE posts SET state = 'failed', upload_session_json = ? WHERE id = ?", JSON.stringify({ containerId: 'C10', createdAt: new Date().toISOString() }), ig);
     schedulePublishing(db, settings, item.id, { platforms: ['instagram'] });

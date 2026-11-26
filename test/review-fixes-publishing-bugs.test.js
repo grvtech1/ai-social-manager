@@ -267,14 +267,14 @@ test('Bug3: schedulePublishing clears the upload session when the new approval h
     item.id,
   );
 
-  // Re-schedule with the new approval: the cover changed → session must be cleared.
+  // Re-schedule with the new approval: the cover changed → the old container is never resumed.
   schedulePublishing(db, settings, item.id, { platforms: ['instagram'] });
 
   const post = db.get('SELECT upload_session_json FROM posts WHERE id = ?', postId);
-  assert.equal(
-    post.upload_session_json,
-    null,
-    'old container session must be cleared when the new approval has a different cover',
+  assert.deepEqual(
+    JSON.parse(post.upload_session_json),
+    { earlier: oldSession },
+    'the old container is not resumed; it is kept only to be checked on Instagram before the new upload',
   );
 
   db.close();

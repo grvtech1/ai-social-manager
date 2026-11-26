@@ -1,7 +1,10 @@
 // Shared set-up for the "never post a Reel twice" tests: an approved video with a scheduled Instagram or Facebook post,
 // and the two platforms simulated by standing in for fetch. These tests never contact Instagram or Facebook.
+import fs from 'node:fs';
+import path from 'node:path';
 import { freshDb, settingsFor, fakeRenderAndQc } from './helpers.js';
 import { createContentItem, addVersion, approve, activeApproval, getVersion } from '../src/content/store.js';
+import { chooseCover } from '../src/media/cover-choice.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { publishPost, schedulePublishing } from '../src/publishing/publisher.js';
@@ -11,6 +14,7 @@ import { claimNext } from '../src/jobs/queue.js';
 const IG_USER = '42';
 const FB_PAGE = '111';
 const LATER = () => new Date(Date.now() + 3600_000 * 24);
+const FB_PUBLISHED = Object.freeze({ video_status: 'ready', publishing_phase: { status: 'complete', publish_status: 'published' } });
 
 export const secrets = {
   has: () => false,
@@ -36,7 +40,7 @@ function routeOf(method, url) {
   }
   if (hostname === 'graph.facebook.com') {
     if (second === 'video_reels') return method === 'POST' ? 'fb.phase' : 'fb.search';
-    return 'fb.status';
+    return second === 'thumbnails' ? 'fb.cover' : 'fb.status';
   }
   return 'unknown';
 }
@@ -49,7 +53,7 @@ function routeOf(method, url) {
 export function fakePlatforms(t) {
   const world = {
     calls: [], containers: { 'ctr-new': 'FINISHED' }, media: [], search: null, status: null, publishFails: null,
-    fbStatus: { video_status: 'ready', publishing_phase: { status: 'complete', publish_status: 'published' } }, fbReels: [],
+    fbStatus: FB_PUBLISHED, fbReels: [],
   };
   const answer = (o, fallback) => (o ? Response.json(o.body ?? { error: { message: 'simulated failure', code: 100 } }, { status: o.http ?? 200 }) : Response.json(fallback));
   t.mock.method(globalThis, 'fetch', async (url, init = {}) => {
@@ -58,16 +62,18 @@ export function fakePlatforms(t) {
     if (route === 'fb.phase') route = new URLSearchParams(String(init.body)).get('upload_phase') === 'start' ? 'fb.start' : 'fb.finish';
     init.body?.destroy?.();
     world.calls.push(route);
+    world.onCall?.(route);
     const last = new URL(u).pathname.split('/').at(-1);
     if (route === 'ig.create') return Response.json({ id: 'ctr-new' });
-    if (route === 'ig.upload' || route === 'fb.upload' || route === 'fb.finish') return Response.json({ success: true });
+    if (['ig.upload', 'fb.upload', 'fb.finish', 'fb.cover'].includes(route)) return Response.json({ success: true });
     if (route === 'ig.status') return answer(world.status, { status_code: world.containers[last], status: world.containers[last] });
     if (route === 'ig.search') return answer(world.search, { data: world.media });
     if (route === 'ig.quota') return Response.json({ data: [{ quota_usage: 0, config: { quota_total: 100 } }] });
     if (route === 'ig.publish') return world.publishFails ? Response.json({ error: { message: 'server error', code: 100 } }, { status: world.publishFails }) : Response.json({ id: 'media-new' });
     if (route.startsWith('ig.media:')) return Response.json({ id: last, permalink: `https://www.instagram.com/reel/${last}/` });
     if (route === 'fb.start') return Response.json({ video_id: '9002' });
-    if (route === 'fb.status') return answer(world.status, { status: world.fbStatus, permalink_url: `/reel/${last}/` });
+    // A Reel started during the test (9002) is published as soon as asked; `fbStatus` / `status` describe an earlier one.
+    if (route === 'fb.status') return last === '9002' ? Response.json({ status: FB_PUBLISHED, permalink_url: '/reel/9002/' }) : answer(world.status, { status: world.fbStatus, permalink_url: `/reel/${last}/` });
     if (route === 'fb.search') return answer(world.search, { data: world.fbReels });
     throw new Error(`Unexpected request in a test: ${u}`);
   });
@@ -94,6 +100,27 @@ export async function reelPost(name, platform = 'instagram') {
   await approve(db, item.id, { reviewer: 'owner', versionId: version.id, acknowledged: ['disclosure.ai'] });
   const [postId] = schedulePublishing(db, settings, item.id, { platforms: [platform] });
   return { db, settings, item, postId, approval: activeApproval(db, item.id) };
+}
+
+/** The post as a try that ran out of retries leaves it: failed, its saved progress kept, no job waiting. */
+export function failedTry(db, postId, session) {
+  db.run("UPDATE posts SET state = 'failed', attempts = 1, upload_session_json = ? WHERE id = ?", JSON.stringify(session), postId);
+  db.run("INSERT INTO publish_attempts (post_id, attempt_no, started_at, finished_at, outcome) VALUES (?, 1, ?, ?, 'failed')", postId, new Date().toISOString(), new Date().toISOString());
+  db.run("UPDATE jobs SET status = 'failed' WHERE type = 'publish.post' AND json_extract(payload_json, '$.postId') = ?", postId);
+}
+
+/** He chooses a cover in Studio and approves the same video again: the new approval carries that cover. */
+export async function approveWithNewCover({ db, item, approval }) {
+  const run = '20261022T010000Z';
+  const dir = path.join(db.get('SELECT dir FROM renders WHERE id = ?', approval.render_id).dir, 'covers', run);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'cover-1A-pro.png'), 'FAKE-COVER');
+  fs.writeFileSync(path.join(dir, 'cover-1A-pro.upload.jpg'), 'FAKE-COVER-JPEG'); // newer than the picture: no FFmpeg run
+  fs.writeFileSync(path.join(dir, 'covers.json'), JSON.stringify({ line: 'Line', take: 'take.mp4', candidates: [{ id: '1A', look: 'pro', file: 'cover-1A-pro.png', t: 5, issues: [] }] }));
+  db.run('UPDATE approvals SET revoked_at = ? WHERE id = ?', new Date().toISOString(), approval.id);
+  db.run("UPDATE content_items SET approved_version_id = NULL, state = 'review_required' WHERE id = ?", item.id);
+  chooseCover(db, approval.render_id, { run, id: '1A' });
+  await approve(db, item.id, { reviewer: 'owner', versionId: approval.version_id, acknowledged: ['disclosure.ai'] });
 }
 
 /** Run the post's next queued publish job the way the worker does (claimed, with its attempt count). */
