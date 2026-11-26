@@ -132,7 +132,9 @@ test('editor workspace, captions cue seek, effects focus retention, and no Ctrl+
   router.get('/api/content/:id/preview', (req, res) => ok(res, { preview: null, job: null }));
   router.get('/api/content/:id/hooks', (req, res) => ok(res, []));
 
-  const PAGE = '<!doctype html><html><head><meta name="csrf-token" content="fixture"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/editor.css"><link rel="stylesheet" href="/css/editor-workspace.css"></head><body><main id="view"></main><div id="toasts"></div><script type="module" src="/fixture.js"></script></body></html>';
+  // The classic page (public/index.html) always holds the closed "More" menu: a modal dialog that is hidden.
+  const MORE_MENU = '<div id="more-menu" class="more-menu" role="dialog" aria-label="More pages" aria-modal="true" hidden></div>';
+  const PAGE = `<!doctype html><html><head><meta name="csrf-token" content="fixture"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/css/app.css"><link rel="stylesheet" href="/css/editor.css"><link rel="stylesheet" href="/css/editor-workspace.css"></head><body><main id="view"></main>${MORE_MENU}<div id="toasts"></div><script type="module" src="/fixture.js"></script></body></html>`;
   const FIXTURE = "import {api,state} from '/js/lib.js';import {mountWorkspace} from '/js/views/editor-workspace.js';const f=await api('GET','/api/fixture');state.settings=f.settings;window.mountWs=async()=>{const latest=await api('GET','/api/fixture');window.__ws?.destroy?.();window.__ws=await mountWorkspace(document.getElementById('view'),{id:latest.detail.item.id,load:async()=>({d:(await api('GET','/api/fixture')).detail,jobs:[]})});};await window.mountWs();window.editorReady=true;";
 
   let applyCalls = 0;
@@ -188,6 +190,35 @@ test('editor workspace, captions cue seek, effects focus retention, and no Ctrl+
   })()`);
   assert.ok(Math.abs(seekedTime.afterCue - 1.45) < 0.05, `expected cue seek near 1.45s, got ${seekedTime.afterCue}`);
   assert.ok(Math.abs(seekedTime.afterStep - 1.70) < 0.05, `expected ] shortcut step +0.25s to 1.70s, got ${seekedTime.afterStep}`);
+
+  // 1b. Only a dialog that is really open blocks the shortcuts
+  const dialogCases = await evalJs(`(() => {
+    const v = document.querySelector(".ew-preview video");
+    const moved = () => {
+      const before = v.currentTime;
+      document.querySelector(".ew-panel").dispatchEvent(new KeyboardEvent("keydown", { key: "]", bubbles: true }));
+      return v.currentTime !== before;
+    };
+    const menu = document.getElementById("more-menu");
+    menu.hidden = false;
+    const menuOpen = moved();
+    menu.hidden = true;
+    const menuClosedAgain = moved();
+    const native = document.body.appendChild(document.createElement("dialog"));
+    const nativeClosed = moved();
+    native.showModal();
+    const nativeOpen = moved();
+    native.close();
+    native.remove();
+    const wrap = document.body.appendChild(document.createElement("div"));
+    wrap.innerHTML = '<div role="dialog" aria-modal="true">Sheet</div>';
+    const sheetOpen = moved();
+    wrap.hidden = true;
+    const sheetInHiddenParent = moved();
+    wrap.remove();
+    return { menuOpen, menuClosedAgain, nativeClosed, nativeOpen, sheetOpen, sheetInHiddenParent };
+  })()`);
+  assert.deepEqual(dialogCases, { menuOpen: false, menuClosedAgain: true, nativeClosed: true, nativeOpen: false, sheetOpen: false, sheetInHiddenParent: true });
 
   // 2. Effects step: typing into param input keeps DOM element + focus intact & Approve saves first
   await evalJs('document.querySelector("#ew-tab-effects").click()');

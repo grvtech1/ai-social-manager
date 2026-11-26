@@ -11,6 +11,10 @@ import { stepDone } from '../editor-changes-model.js';
 import { canPreviewPart } from '../can-do.js';
 import { EDITOR_WS } from '../strings.js';
 
+// Only a dialog that is really open owns the keyboard: the classic page always holds its closed "More" menu (hidden).
+const DIALOGS = 'dialog[open], [role="dialog"][aria-modal="true"]';
+const dialogOpen = (doc) => [...doc.querySelectorAll(DIALOGS)].some((d) => !d.closest('[hidden]'));
+
 // ── Range preview helpers (F4: moved from studio-editor modal to the workspace) ──────────────
 
 function rangeStatus(box, text, isError = false) {
@@ -448,7 +452,7 @@ export async function mountWorkspace(el, { id, load, focus = null }) {
     if (e.defaultPrevented || e.isComposing || e.altKey || disposed) return;
     const t = e.target;
     if (t && (['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable || t.closest?.('[contenteditable=""], [contenteditable="true"]'))) return;
-    if (el.ownerDocument.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    if (dialogOpen(el.ownerDocument)) return;
     const mod = e.ctrlKey || e.metaKey;
     const lower = String(e.key).toLowerCase();
     if (mod && !e.shiftKey && lower === 'z') {
