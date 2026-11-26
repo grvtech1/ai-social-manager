@@ -20,7 +20,7 @@ import { ensureLiveExperiments, liveSpec, liveSummary, ruleOf, suggestFromResult
 import { ruleDef } from '../learning/registry.js';
 import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
-import { getItem } from '../content/store.js';
+import { activeApproval, getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, listComments, queueReplySend, topicFromComment, updateComment } from '../community/comments.js';
 import { isRuleTarget, keywordDmList, keywordDmView, normalizeKeywords, runKeywordDms, saveDmOffer, saveKeywordRule } from '../community/keyword-dm.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
@@ -112,7 +112,7 @@ export function registerGrowth(router, ctx) {
     const { chosenCover, ...cover } = postCoverInfo(db, row);
     const shown = chosenCover ? { choice: chosenCover.choice, id: chosenCover.id, url: mediaUrl(paths.data, chosenCover.file) } : null;
     // The session itself never leaves the server; only whether the post waits for his check.
-    return { ...p, ...cover, chosenCover: shown, ...manualCheckState(db, row), attemptsLog:db.all('SELECT attempt_no, started_at, finished_at, outcome, error FROM publish_attempts WHERE post_id = ? ORDER BY attempt_no', p.id) };
+    return { ...p, ...cover, chosenCover: shown, ...manualCheckState(db, row, activeApproval(db, row.content_id)), attemptsLog:db.all('SELECT attempt_no, started_at, finished_at, outcome, error FROM publish_attempts WHERE post_id = ? ORDER BY attempt_no', p.id) };
   })));
   router.post('/api/content/:id/publish', async (req, res, { id }) => {
     const b = await readJson(req);
@@ -151,7 +151,11 @@ export function registerGrowth(router, ctx) {
   router.get('/api/analytics/due', (req, res) => ok(res, numbersDue(db, getSettings())));
   router.post('/api/posts/:id/numbers', async (req, res, { id }) => ok(res, recordNumbers(db, id, await readJson(req)), 201));
   router.post('/api/posts/:id/retry', (req, res, { id }) => ok(res, retryPost(db, id)));
-  router.post('/api/posts/:id/cancel', (req, res, { id }) => ok(res, cancelPost(db, id)));
+  router.post('/api/posts/:id/cancel', async (req, res, { id }) => {
+    // notOnAccount: his confirmed "it is not on my account" for a post waiting for his check (see cancelPost).
+    const body = await readJson(req, 10_000);
+    ok(res, cancelPost(db, id, { notOnAccount: body?.notOnAccount === true }));
+  });
   router.post('/api/posts/:id/cover', async (req, res, { id }) => {
     const { cover } = await readJson(req, 10_000);
     ok(res, await applyPostCover({ db, secrets, settings: getSettings(), postId: id, expected: cover, actor: req.viaPhone ? 'phone' : 'owner' }));

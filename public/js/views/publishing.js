@@ -91,7 +91,7 @@ export async function render(el) {
                 : html`${p.last_error ? html`<div>${p.last_error}</div>` : ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}`;
             })()}
               ${p.attemptsLog.length ? html`<details><summary>${p.attemptsLog.length} attempt(s)</summary>${p.attemptsLog.map((a) => html`<div class="help">#${a.attempt_no} ${fmtDate(a.started_at)} → ${a.outcome ?? 'running'} ${a.error ?? ''}</div>`)}</details>` : ''}</td>
-            <td class="nowrap">${['failed', 'missed'].includes(p.state) || (p.needsManualCheck && !p.checking) ? html`<button class="btn sm" data-retry="${p.id}">Retry</button>` : ''}${['scheduled', 'missed', 'failed', 'held_for_review'].includes(p.state) ? html`<button class="btn sm ghost" data-cancel="${p.id}">Cancel</button>` : ''}${(['needs_reconciliation', 'failed'].includes(p.state) || p.platform === 'youtube' && ['scheduled_remote', 'processing_remote', 'uploaded_private', 'uploaded_unlisted'].includes(p.state)) && p.mode !== 'manual' ? html`<button class="btn sm ghost" data-recon="${p.id}">Check platform</button>` : ''}${p.state === 'published' ? html`<button class="btn sm ghost" data-collect="${p.id}">Collect metrics</button>` : ''}${p.canApplyCover ? html`<button class="btn sm ghost" data-cover="${p.id}" title="Put the cover chosen in Studio on this posted video">Apply cover ${p.chosenCover.id}${p.cover === 'set' && p.coverId === p.chosenCover.id ? ' again' : ''}</button>` : ''}</td></tr>`)}
+            <td class="nowrap">${['failed', 'missed'].includes(p.state) || (p.needsManualCheck && !p.checking && !p.approvalGone) ? html`<button class="btn sm" data-retry="${p.id}">Retry</button>` : ''}${p.needsManualCheck && !p.checking && p.approvalGone ? html`<button class="btn sm" data-notmine="${p.id}">Not on my account</button>` : ''}${['scheduled', 'missed', 'failed', 'held_for_review'].includes(p.state) ? html`<button class="btn sm ghost" data-cancel="${p.id}">Cancel</button>` : ''}${(['needs_reconciliation', 'failed'].includes(p.state) || p.platform === 'youtube' && ['scheduled_remote', 'processing_remote', 'uploaded_private', 'uploaded_unlisted'].includes(p.state)) && p.mode !== 'manual' ? html`<button class="btn sm ghost" data-recon="${p.id}">Check platform</button>` : ''}${p.state === 'published' ? html`<button class="btn sm ghost" data-collect="${p.id}">Collect metrics</button>` : ''}${p.canApplyCover ? html`<button class="btn sm ghost" data-cover="${p.id}" title="Put the cover chosen in Studio on this posted video">Apply cover ${p.chosenCover.id}${p.cover === 'set' && p.coverId === p.chosenCover.id ? ' again' : ''}</button>` : ''}</td></tr>`)}
         </tbody></table></div>` : html`<div class="empty">No posts yet.</div>`}
       </div>`);
 
@@ -164,17 +164,21 @@ export async function render(el) {
         },
       });
     };
-    const post = (sel, path, msg, allowed = () => true) => el.querySelectorAll(`[${sel}]`).forEach((b) => {
+    const post = (sel, path, msg, allowed = () => true, body = undefined) => el.querySelectorAll(`[${sel}]`).forEach((b) => {
       b.onclick = () => allowed(b.getAttribute(sel)) && act(b, async () => {
-        await api('POST', path(encodeURIComponent(b.getAttribute(sel))));
+        await api('POST', path(encodeURIComponent(b.getAttribute(sel))), body);
         await load();
       }, msg);
     });
     // Retry on a post waiting for his check uploads again: he is told to look at the account first.
+    const platformName = (p) => ({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' })[p.platform];
     const retryAllowed = (id) => {
       const p = posts.find((x) => x.id === id);
-      return !p?.needsManualCheck || confirm(`Open your ${{ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' }[p.platform]} account first and look. If the video is already there, Retry can create a second post. Retry now?`);
+      return !p?.needsManualCheck || confirm(`Open your ${platformName(p)} account first and look. If the video is already there, Retry can create a second post. Retry now?`);
     };
+    // "Not on my account" closes a waiting post whose approval is gone. Nothing is uploaded, but a later Publish can duplicate.
+    const closeAllowed = (id) => confirm(`Open your ${platformName(posts.find((x) => x.id === id))} account first and look. If the video is already there and you publish again, a second post can be created. Close this post? Nothing is uploaded.`);
+    post('data-notmine', (id) => `/api/posts/${id}/cancel`, 'Closed. Nothing was uploaded.', closeAllowed, { notOnAccount: true });
     post('data-retry', (id) => `/api/posts/${id}/retry`, 'Retry queued', retryAllowed);
     post('data-cancel', (id) => `/api/posts/${id}/cancel`, 'Cancelled');
     post('data-recon', (id) => `/api/posts/${id}/reconcile`, 'Checking the platform…');

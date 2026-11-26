@@ -1,7 +1,8 @@
 // Browser test: a video whose post waits in the manual check. The real Videos route (public/v2) and the real old
 // publishing view; the app server is a fetch stub that records every change (window.__sent). At 390 and 1280: the saved
 // words and both ways out on the video page, Retry only after a confirm that warns of a second post, his own link
-// recorded for the right platform, nothing to retry while a job checks it, and the page following the check.
+// recorded for the right platform, nothing to retry while a job checks it, and the page following the check. When he
+// approved the video again since, "Not on my account" takes the place of Retry and closes the post only after a confirm.
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v2-manual-check-browser.test.js
 import './helpers.js';
 import test from 'node:test';
@@ -22,7 +23,8 @@ const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-th
 
 // c1: a video left "uploading" whose Instagram post waits for him. ?manual=0: the app is still checking it by itself.
 // ?checking=1: a job checks it right now. ?approval=0: he rejected the video meanwhile. ?view=old: the old publishing
-// view, ?view=studio: the old Studio page, instead of the new video page.
+// view, ?view=studio: the old Studio page, instead of the new video page. ?gone=1: the post is from an earlier version and
+// its approval is not the active one.
 const FIXTURE_JS = `
 const query = new URLSearchParams(location.search);
 const NOW = Date.now(); const iso = (ms) => new Date(ms).toISOString(); const AT = iso(NOW - 600000);
@@ -31,6 +33,12 @@ const item = { id: 'c1', title: 'Video c1', state: 'uploading', created_at: AT, 
 const post = { id: 'p1', content_id: 'c1', title: 'Video c1', platform: 'instagram', state: 'needs_reconciliation', mode: 'publish', needsManualCheck: query.get('manual') !== '0', checking: query.get('checking') === '1',
   recovery_hint: HINT, version_id: 'v1', approval_id: 'a1', scheduled_at: AT, updated_at: AT, attemptsLog: [] };
 window.__post = post;
+const gone = query.get('gone') === '1';
+const approvalId = gone ? 'a2' : 'a1';
+if (gone) {
+  Object.assign(post, { approvalGone: true, version_id: 'v0', recovery_hint: 'This post was made with an earlier approval. If the video is not there, press "Not on my account".' });
+  Object.assign(item, { state: 'approved', approvalId });
+}
 if (query.get('approval') === '0') Object.assign(item, { state: 'rejected', approved_version_id: null, approvalId: null });
 const answer = (data) => new Response(JSON.stringify({ ok: true, data }), { headers: { 'content-type': 'application/json' } });
 window.fetch = async (url, opts = {}) => {
@@ -39,6 +47,7 @@ window.fetch = async (url, opts = {}) => {
     (window.__sent ??= []).push({ path: p, body: JSON.parse(opts.body ?? 'null') });
     if (p === '/api/posts/p1/retry') { Object.assign(post, { state: 'scheduled', needsManualCheck: false, recovery_hint: null }); return answer(post); }
     if (p === '/api/content/c1/manual-post') { Object.assign(post, { state: 'published', needsManualCheck: false, mode: 'manual', published_at: iso(Date.now()) }); item.state = 'published'; return answer({ ...post, verification: { status: 'unknown' } }); }
+    if (p === '/api/posts/p1/cancel') { Object.assign(post, { state: 'cancelled', needsManualCheck: false, approvalGone: false, recovery_hint: null, last_error: 'Closed.' }); return answer(post); }
     return answer({});
   }
   if (p === '/api/overview') return answer({ alerts: [], worker: { running: true }, counts: {} });
@@ -49,7 +58,7 @@ window.fetch = async (url, opts = {}) => {
   if (p.startsWith('/api/jobs') || p.endsWith('/jobs')) return answer([]);
   if (p !== '/api/content/c1') return answer({});
   return answer({ item: { ...item, language: 'en', targetPlatforms: ['instagram'] }, version: { id: 'v1', version_no: 1, package: { scenes: [] } }, versions: [], render: { id: 'r1', duration_s: 30 }, qc: null,
-    approvals: [{ id: 'a1', version_id: 'v1', render_id: 'r1', decision: 'approved', revoked_at: null }], posts: [{ ...post }], urls: {}, next: { text: '' }, costs: 0 });
+    approvals: [{ id: approvalId, version_id: 'v1', render_id: 'r1', decision: 'approved', revoked_at: null }], posts: [{ ...post }], urls: {}, next: { text: '' }, costs: 0 });
 };
 if (query.get('view') === 'old') {
   const { render } = await import('/js/views/publishing.js');
@@ -255,4 +264,58 @@ test('the old publishing view offers no Retry while a job checks the post', { sk
   const { evalJs, open } = await boot();
   await open({ ...OLD, query: '&view=old&checking=1' });
   assert.equal(await evalJs('document.querySelector("[data-retry=p1]")'), null);
+});
+
+for (const width of [390, 1280]) {
+  test(`${width} px: with the approval gone, "Not on my account" asks first and closes the post only after the confirm`, { skip }, async () => {
+    const { evalJs, until, open, errors } = await boot();
+    await open({ width, query: '&gone=1' });
+    assert.equal(await evalJs(`${button('manual-check-retry')}`), null);
+    assert.equal(await evalJs(`${button('manual-check-close')}.textContent.trim()`), 'Not on my account…');
+    assert.ok(await evalJs(`Boolean(${button('manual-check-link')})`), 'the link is still offered');
+    if (width < 600) assert.ok(await evalJs(`Math.round(${button('manual-check-close')}.getBoundingClientRect().height) >= 44`), '44 px target');
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways overflow');
+
+    await evalJs(`${button('manual-check-close')}.click()`);
+    assert.equal(await until(`${dialogs} === 1`), true, 'one dialog');
+    const text = await evalJs('document.querySelector("dialog[open]").textContent');
+    assert.ok(text.includes('Open your Instagram account first') && text.includes('a second post can be created') && text.includes('uploads nothing'), text);
+    assert.equal(await until(`document.activeElement === ${inDialog('cancel')}`), true, 'the focus starts on Not now');
+    await evalJs(`${inDialog('cancel')}.click()`);
+    assert.equal(await until(`${dialogs} === 0`), true);
+    assert.deepEqual(await evalJs(SENT), [], 'Not now sends nothing');
+
+    assert.equal(await until(`!${button('manual-check-close')}.hasAttribute('aria-busy')`), true);
+    await evalJs(`${button('manual-check-close')}.click()`);
+    assert.equal(await until(`${dialogs} === 1`), true);
+    await evalJs(`${inDialog('confirm')}.click()`);
+    assert.equal(await until(`Boolean(${button('publish')})`), true, 'Publish is offered again, for him to press');
+    assert.deepEqual(await evalJs(SENT), [{ path: '/api/posts/p1/cancel', body: { notOnAccount: true } }], 'nothing else was sent');
+    assert.deepEqual(errors, []);
+  });
+}
+
+test('the old publishing view: with the approval gone there is no Retry, and "Not on my account" asks first', { skip }, async () => {
+  const { evalJs, until, open } = await boot();
+  await open({ ...OLD, query: '&view=old&gone=1' });
+  assert.equal(await evalJs('document.querySelector("[data-retry=p1]")'), null);
+  assert.equal(await evalJs('document.querySelector("[data-notmine=p1]").textContent.trim()'), 'Not on my account');
+  await evalJs('(() => { window.__asked = []; window.confirm = (m) => { window.__asked.push(m); return false; }; document.querySelector("[data-notmine=p1]").click(); })()');
+  await sleep(200);
+  const asked = await evalJs('window.__asked');
+  assert.equal(asked.length, 1);
+  assert.match(asked[0], /Open your Instagram account first.*a second post can be created.*Nothing is uploaded/);
+  assert.deepEqual(await evalJs(SENT), []);
+  await evalJs('(() => { window.confirm = () => true; document.querySelector("[data-notmine=p1]").click(); })()');
+  assert.equal(await until(`${SENT}.length === 1`), true);
+  assert.deepEqual(await evalJs(SENT), [{ path: '/api/posts/p1/cancel', body: { notOnAccount: true } }]);
+});
+
+test('the old publishing view offers neither while a job checks the post, and only Retry while the approval holds', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ ...OLD, query: '&view=old&gone=1&checking=1' });
+  assert.equal(await evalJs('document.querySelector("[data-notmine=p1]")'), null);
+  await open(OLD);
+  assert.equal(await evalJs('document.querySelector("[data-notmine=p1]")'), null);
+  assert.ok(await evalJs('Boolean(document.querySelector("[data-retry=p1]"))'));
 });

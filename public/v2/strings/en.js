@@ -174,6 +174,7 @@ export const STRINGS = deepFreeze({
       fix: 'Needs a fix: {why}', fixSub: 'The other platforms are not affected.', fixSubAll: 'Press the button to try again.',
       // A post waiting for his own check (needsManualCheck): the saved words of the post are the line under this one.
       check: '{platform} needs your check.', checking: 'The app is checking right now. Retry opens when that ends.',
+      checkingClose: 'The app is checking right now. "Not on my account" opens when that ends.',
       ready: 'Your turn: publish it.', readySub: '{passed} · {warns}', readySubNone: 'Approved. Nothing is waiting except publishing.',
       review: 'Watch once with sound.', reviewSub: '{passed} · {warns} · {manual} to check yourself',
       checksPassed: { one: '{n} check passed', other: '{n} checks passed' }, warnsAccepted: { one: '{n} warning accepted', other: '{n} warnings accepted' }, warnsToAccept: { one: '{n} warning to accept', other: '{n} warnings to accept' },
@@ -195,7 +196,7 @@ export const STRINGS = deepFreeze({
     },
     actions: {
       approve: 'Approve', publish: 'Publish or schedule…', publishRemaining: 'Publish remaining platforms…', record: 'Record', retry: 'Try again', retryRender: 'Make it again', makeFb: 'Make the 90 second Facebook version',
-      checkAgain: 'Open the checks', addNumbers: 'Add numbers', openIdeas: 'Open Ideas', changeTime: 'Change time', postedMyself: 'I posted it myself…', retryUpload: 'Retry…',
+      checkAgain: 'Open the checks', addNumbers: 'Add numbers', openIdeas: 'Open Ideas', changeTime: 'Change time', postedMyself: 'I posted it myself…', retryUpload: 'Retry…', notMine: 'Not on my account…',
     },
     gate: {
       ready: 'Approve is ready.', goTo: { one: 'Go to {n} check', other: 'Go to {n} checks' },
@@ -277,6 +278,11 @@ export const STRINGS = deepFreeze({
       retry: {
         title: 'Upload to {platform} again?', say: 'Open your {platform} account first and look. If the video is already there, Retry can create a second post.',
         confirm: 'Retry upload', keep: 'Not now',
+      },
+      // "Not on my account" on a post waiting for his check: the post is closed and nothing is uploaded.
+      notMine: {
+        title: 'Close the {platform} post?', say: 'Open your {platform} account first and look. If the video is already there and you publish again, a second post can be created. Closing uploads nothing: you publish the approved video yourself afterwards.',
+        confirm: 'It is not there: close it', keep: 'Not now', toast: 'Closed. Nothing was uploaded.',
       },
       variant: {
         title: 'Make a Hinglish version?', say: 'The app writes a Hinglish script from the same sources, as a new video. You then record it in your own voice. This video stays as it is.',

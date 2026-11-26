@@ -154,7 +154,7 @@ export function contentDetail(db, id) {
     // upload_session_json holds resumable-upload URLs that accept bytes without auth: never expose.
     posts: db.all('SELECT * FROM posts WHERE content_id = ? ORDER BY created_at DESC', id).map((row) => {
       const { upload_session_json: _s, ...p } = row;
-      return { ...p, ...manualCheckState(db, row) };
+      return { ...p, ...manualCheckState(db, row, activeApproval(db, id)) };
     }),
     exports: db.all('SELECT id, version_id, dir_path, created_at FROM exports WHERE content_id = ? ORDER BY created_at DESC', id),
     transitions: db.all('SELECT from_state, to_state, reason, actor, at FROM state_transitions WHERE content_id = ? ORDER BY id DESC LIMIT 50', id),

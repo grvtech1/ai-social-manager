@@ -26,3 +26,5 @@ export const makeHinglish = (id) => change(id, () => http('POST', `/api/content/
 export const exportPackage = (id) => http('POST', `/api/content/${enc(id)}/export`);
 /** Undo of Change time: the planned posts move back to the day and time they had. */
 export const moveBack = (id, { date, time }) => change(id, () => http('POST', `/api/content/${enc(id)}/reschedule`, { date, time }));
+/** "It is not on my account" on a post waiting for his check: the post is closed. Nothing is uploaded. */
+export const closePost = (id, postId) => change(id, () => http('POST', `/api/posts/${enc(postId)}/cancel`, { notOnAccount: true }));

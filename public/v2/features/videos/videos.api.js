@@ -213,14 +213,16 @@ const list = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -
 const platformsOf = (video, pick) => list([...new Set(video.posts.filter(pick).map((p) => platformName(p.platform)))]) || list(video.targets.map(platformName));
 const FIX_BUTTON = Object.freeze({ retry: ['retry', 'retry-post'], make90: ['makeFb', 'make-fb'], open: ['checkAgain', 'open-checks'] });
 
-/** A post waiting for his own check: the saved words and both ways out (Retry only while no job works on the post). */
+/** A post waiting for his own check: the saved words and both ways out (the second only while no job works on the post). */
 function checkStatus(video, failure) {
   const post = video.posts.find((p) => p.manualCheck && p.platform === failure.platform);
+  // With the post's approval gone a Retry would be refused: "Not on my account" closes the post instead.
+  const [label, action, checking] = post.approvalGone ? [T.actions.notMine, 'manual-check-close', T.status.checkingClose] : [T.actions.retryUpload, 'manual-check-retry', T.status.checking];
   return {
     line: fmt(T.status.check, { platform: platformName(post.platform) }),
-    sub: [post.hint, post.checking ? T.status.checking : ''].filter(Boolean).join(' '),
+    sub: [post.hint, post.checking ? checking : ''].filter(Boolean).join(' '),
     primary: { label: T.actions.postedMyself, action: 'manual-check-link', platform: post.platform },
-    secondary: post.checking ? null : { label: T.actions.retryUpload, action: 'manual-check-retry', postId: post.id, platform: post.platform },
+    secondary: post.checking ? null : { label, action, postId: post.id, platform: post.platform },
   };
 }
 

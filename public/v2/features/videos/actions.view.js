@@ -169,6 +169,16 @@ async function retryChecked(ctx) {
   await ctx.toast(STRINGS.videos.done.retry);
 }
 
+/** "Not on my account" on a post waiting for his check: he is warned of a second post, and only his confirm closes it. */
+async function closeChecked(ctx) {
+  const N = A.notMine;
+  const { postId, platform } = ctx.status.secondary;
+  const vars = { platform: PLATFORM[platform] ?? platform };
+  if (!(await confirmDialog({ title: fmt(N.title, vars), body: fmt(N.say, vars), confirmLabel: N.confirm, cancelLabel: N.keep, danger: true, opener: ctx.opener, doc: ctx.doc }))) return;
+  await api.closePost(ctx.id, postId);
+  await ctx.toast(N.toast);
+}
+
 // The older tools not rebuilt here open their own dialog directly (not the whole old page). They read d.item and call refresh when done.
 const OLD = Object.freeze({
   upload: async (ctx) => (await import('../../../js/views/studio-editor.js')).openAssetUpload(ctx.item, ctx.reload),
@@ -183,6 +193,7 @@ const NATIVE = Object.freeze({ regenerate, reject, cancel, variant: hinglish, ex
 const CHECK = Object.freeze({
   'manual-check-link': (ctx) => OLD.manual({ ...ctx, platform: ctx.status.primary.platform }),
   'manual-check-retry': retryChecked,
+  'manual-check-close': closeChecked,
 });
 
 /**

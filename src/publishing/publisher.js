@@ -22,7 +22,7 @@ import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { youtubeDuplicate } from './youtube-duplicate.js';
 import { adoptedProgress, checkEarlierUpload, keptForCheck } from './earlier-upload.js';
-import { knownOnYoutube, needsManualCheck, publishJobRunning, publishJobWaiting, readSession, stopChecks } from './post-check.js';
+import { PLATFORM_NAMES, knownOnYoutube, needsManualCheck, publishJobRunning, publishJobWaiting, readSession, replacedWaysOut, stopChecks } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
@@ -66,8 +66,6 @@ export const trialOf = (post) => {
   const t = parseJson(post?.options_json, {})?.trial;
   return TRIAL_STRATEGIES.includes(t) ? t : null;
 };
-const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
-
 /**
  * After Instagram refuses a Trial Reel (account does not yet meet the follower requirement),
  * persist the ineligibility on the account so the publish dialog stops offering Trial Reel.
@@ -165,7 +163,8 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     if (!publishablePlatforms(item).includes(platform)) throw invalid(`${platform} is not selected for this video`);
     const account = getAccount(db, platform);
     if (account.status !== 'connected') throw new MissingRequirementError(`${PLATFORM_NAMES[platform] ?? platform} is not connected (${account.status})`, 'Connect it in Publishing → Accounts, or use Export for a manual upload.');
-    const live = db.get("SELECT remote_url FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
+    const live = db.get("SELECT platform, state, approval_id, remote_id, remote_url, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
+    if (needsManualCheck(live)) throw conflict(`${PLATFORM_NAMES[platform]}: an earlier upload of this video waits for your check`, live.approval_id === approval.id ? waysOut(PLATFORM_NAMES[platform]) : replacedWaysOut(platform));
     if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
     const existing = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
     const postTrial = platform === 'instagram' ? trial : null;
@@ -234,15 +233,42 @@ export function reschedule(db, settings, contentId, at) {
   });
 }
 
-export function cancelPost(db, postId) {
+/** Only a post that waits for his check, with no job working on it, can be closed as "not on my account". */
+function assertCanClose(db, post) {
+  if (!needsManualCheck(post)) throw conflict('This post does not wait for your check', 'Open the video again to see where this post stands.');
+  if (publishJobRunning(db, post.id)) throw conflict('The app is checking this post right now', 'Wait a moment, then try again.');
+}
+
+/** Where the video stands once a waiting post is closed: left alone while another post is on its way, and never "approved" without an approval. */
+function moveAfterClose(db, contentId) {
+  const approval = activeApproval(db, contentId);
+  const open = db.get("SELECT 1 AS open FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending', 'uploading', 'processing_remote', 'scheduled_remote', 'needs_reconciliation') LIMIT 1", contentId);
+  if (!approval || open) return;
+  const live = db.get("SELECT 1 AS live FROM posts WHERE content_id = ? AND version_id = ? AND state = 'published' LIMIT 1", contentId, approval.version_id);
+  moveContent(db, contentId, live ? 'published' : 'approved', 'Waiting post closed: not on the account');
+}
+
+/**
+ * `notOnAccount`: his confirmed "it is not on my account" for a post waiting in the manual check, whatever he approved
+ * since. The post is closed and its saved upload forgotten, as his Retry forgets it. Nothing is sent or queued: only his
+ * next Publish press uploads again.
+ */
+export function cancelPost(db, postId, { notOnAccount = false } = {}) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
-  if (!['scheduled', 'pending', 'missed', 'failed', 'held_for_review'].includes(post.state)) throw conflict(`A ${post.state} post cannot be cancelled here`);
+  const close = notOnAccount === true;
+  if (close) assertCanClose(db, post);
+  else if (!['scheduled', 'pending', 'missed', 'failed', 'held_for_review'].includes(post.state)) throw conflict(`A ${post.state} post cannot be cancelled here`);
   db.run("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE type = 'publish.post' AND status IN ('queued', 'paused') AND json_extract(payload_json, '$.postId') = ?", nowIso(), postId);
   stopChecks(db, postId);
-  setPost(db, postId, { state: 'cancelled', last_error: 'Cancelled by user' });
-  const open = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending')", post.content_id).n;
-  if (!open) moveContent(db, post.content_id, 'approved', 'Scheduled post cancelled');
+  setPost(db, postId, close
+    ? { state: 'cancelled', upload_session_json: null, recovery_hint: null, last_error: `You confirmed it is not on ${PLATFORM_NAMES[post.platform]}, so this post is closed. Nothing was uploaded.` }
+    : { state: 'cancelled', last_error: 'Cancelled by user' });
+  if (close) moveAfterClose(db, post.content_id);
+  else {
+    const open = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending')", post.content_id).n;
+    if (!open) moveContent(db, post.content_id, 'approved', 'Scheduled post cancelled');
+  }
   return db.get('SELECT * FROM posts WHERE id = ?', postId);
 }
 
@@ -256,7 +282,7 @@ export function retryPost(db, postId) {
   if (manual && publishJobRunning(db, postId)) throw conflict('The app is checking this post right now', 'Wait a moment, then press Retry.');
   if (!manual && !['failed', 'missed'].includes(post.state)) throw conflict(`A ${post.state} post cannot be retried`);
   const approval = activeApproval(db, post.content_id);
-  if (!approval || approval.id !== post.approval_id) throw conflict('The approval for this post was revoked or replaced', 'Approve the current version and publish it.');
+  if (!approval || approval.id !== post.approval_id) throw conflict('The approval for this post was revoked or replaced', manual ? replacedWaysOut(post.platform) : 'Approve the current version and publish it.');
   stopChecks(db, postId);
   setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: null, ...(manual ? { upload_session_json: null } : {}) });
   const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
@@ -1058,10 +1084,12 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
 export function recordManualPost(db, contentId, { platform, url }, settings = null) {
   if (!publishablePlatforms(getItem(db, contentId)).includes(platform)) throw invalid(`${platform} is not selected for this video`);
   const approval = activeApproval(db, contentId);
-  const live = db.get("SELECT id, platform, state, version_id, approval_id, remote_id, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
+  const rows = db.all("SELECT id, platform, state, version_id, approval_id, remote_id, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading') ORDER BY created_at DESC", contentId, platform);
   // The one exception: a post waiting in the manual check (see needsManualCheck). His link settles that same post, also
-  // when its approval is gone since (recording a link sends nothing); the insert below updates it in place.
-  const waiting = needsManualCheck(live) ? live : null;
+  // when its approval is gone or another version is recorded since (recording a link sends nothing); the insert below
+  // updates it in place.
+  const waiting = rows.find(needsManualCheck) ?? null;
+  const live = waiting ?? rows[0];
   if (!approval && !waiting) throw conflict('Only approved content can be recorded as posted');
   const { remoteId, url: postUrl } = parsePostUrl(platform, url);
   if (live && !waiting) throw conflict(`A ${platform} post is already recorded for this item`);
@@ -1074,7 +1102,8 @@ export function recordManualPost(db, contentId, { platform, url }, settings = nu
      ON CONFLICT(content_id, platform, version_id) DO UPDATE SET state = 'published', mode = 'manual', remote_id = excluded.remote_id, remote_url = excluded.remote_url, published_at = excluded.published_at, recovery_hint = excluded.recovery_hint, updated_at = excluded.updated_at`,
     id, contentId, platform, versionId, approvalId, remoteId, postUrl, now, now, now
   );
-  moveContent(db, contentId, 'published', `Manual ${platform} post recorded`);
+  // An earlier version that went out does not make the current one published.
+  if (!waiting || versionId === getItem(db, contentId).current_version_id) moveContent(db, contentId, 'published', `Manual ${platform} post recorded`);
   const post = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, versionId);
   stopChecks(db, post.id);
   if (settings) scheduleSnapshots(db, settings, post.id, post.published_at);

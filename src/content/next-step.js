@@ -38,8 +38,8 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
     return { who: 'app', text: `${what}${working.status === 'queued' ? ' (queued)' : ''}. App will update the page.` };
   }
   const selected = currentPosts(item, posts);
-  // A post waiting for his own check goes first, with the saved words that name his two ways out.
-  const pending = selected.find(p => p.needsManualCheck)
+  // A post waiting for his own check goes first, whatever version it was made with, with the saved words that name his two ways out.
+  const pending = posts.find(p => p.needsManualCheck && publishablePlatforms(item).includes(p.platform))
     ?? selected.find(p => ['needs_reconciliation', 'processing_remote', 'uploading', 'scheduled_remote', 'pending', 'scheduled', 'missed', 'held_for_review', 'failed'].includes(p.state));
   if (pending && ['approved', 'scheduled', 'uploading', 'published', 'failed'].includes(item.state)) {
     const platform = PLATFORMS[pending.platform];

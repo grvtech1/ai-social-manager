@@ -44,8 +44,22 @@ export const stopChecks = (db, postId) => db.run(
   nowIso(), nowIso(), postId,
 );
 
-/** What a page needs to offer the manual check: { needsManualCheck, checking: a job works on that post right now }. */
-export function manualCheckState(db, row) {
+export const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
+
+/**
+ * His two ways out once the post's approval was replaced (Retry would be refused), by the buttons' names on the new pages
+ * and the old ones.
+ */
+export const replacedWaysOut = (platform) => `Open ${PLATFORM_NAMES[platform] ?? platform}: if the video is there, press "I posted it myself" (old page: "Record manual post") and paste its link; if it is not there, press "Not on my account" (old page: in Publishing → Posts), then publish the approved video yourself with "Publish or schedule…" or "Publish remaining platforms…" (old page: "Publish…").`;
+
+/**
+ * What a page needs to offer the manual check: { needsManualCheck, checking: a job works on that post right now,
+ * approvalGone: `approval` (the video's active one) is not the post's }. With the approval gone the saved words would name
+ * Retry, so the page gets words that name the ways out that work.
+ */
+export function manualCheckState(db, row, approval) {
   const open = needsManualCheck(row);
-  return { needsManualCheck: open, checking: open && publishJobRunning(db, row.id) };
+  const approvalGone = open && approval?.id !== row.approval_id;
+  const words = approvalGone ? { recovery_hint: `This post was made with an earlier approval, so it is not uploaded again from here. ${replacedWaysOut(row.platform)}` } : {};
+  return { needsManualCheck: open, checking: open && publishJobRunning(db, row.id), approvalGone, ...words };
 }

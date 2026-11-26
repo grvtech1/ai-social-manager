@@ -38,17 +38,22 @@ function payloadOf(job) {
 }
 
 // manualCheck: the app cannot tell whether the platform has the video, so he looks (the server's needsManualCheck);
-// checking: a job works on that post right now.
-const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, approvalId: p.approval_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null, manualCheck: Boolean(p.needsManualCheck), checking: Boolean(p.checking) });
+// checking: a job works on that post right now; approvalGone: its approval is not the active one, so Retry would be refused.
+const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, approvalId: p.approval_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null, manualCheck: Boolean(p.needsManualCheck), checking: Boolean(p.checking), approvalGone: Boolean(p.approvalGone) });
 const toJob = (j) => ({ id: j.id, type: j.type, status: j.status, contentId: payloadOf(j).contentId ?? null, runAfter: j.run_after ?? null, quota: String(j.idempotency_key ?? '').startsWith('quota:'), network: String(j.idempotency_key ?? '').startsWith('net:'), error: j.last_error ?? '' });
 
-/** The posts that count for this version of the video: current version only, and only the newest row of each platform. */
+/**
+ * The posts that count for this version of the video: current version only, and only the newest row of each platform. A
+ * post waiting for his check counts whatever version it was made with (only he can close it), beside this version's own.
+ */
 function currentPosts(rows, versionId) {
   const newest = new Map();
   rows.map(toPost).forEach((p, i) => {
-    if (versionId && p.versionId && p.versionId !== versionId) return;
-    const have = newest.get(p.platform);
-    if (!have || p.updatedAt >= have.p.updatedAt) newest.set(p.platform, { p, i });
+    const earlier = Boolean(versionId && p.versionId && p.versionId !== versionId);
+    if (earlier && !p.manualCheck) return;
+    const key = earlier ? `${p.platform} ${p.id}` : p.platform;
+    const have = newest.get(key);
+    if (!have || p.updatedAt >= have.p.updatedAt) newest.set(key, { p, i });
   });
   return [...newest.values()].sort((a, b) => a.i - b.i).map((x) => x.p);
 }

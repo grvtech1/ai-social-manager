@@ -333,7 +333,7 @@ function createPage(pageEl, addr) {
     'publish-remaining': (b) => busy(b, () => publish({ remaining: true }), T.publish.failed),
     reschedule: (b) => busy(b, () => reschedule(b), T.reschedule.openFailed),
     'act-regenerate': (b) => busy(b, () => runAct('regenerate', b)), 'act-reject': (b) => busy(b, () => runAct('reject', b)),
-    'manual-check-link': (b) => busy(b, () => runAct('manual-check-link', b)), 'manual-check-retry': (b) => busy(b, () => runAct('manual-check-retry', b)),
+    'manual-check-link': (b) => busy(b, () => runAct('manual-check-link', b)), 'manual-check-retry': (b) => busy(b, () => runAct('manual-check-retry', b)), 'manual-check-close': (b) => busy(b, () => runAct('manual-check-close', b)),
     record: (b) => busy(b, record),
     'retry-post': (b) => busy(b, fix(() => data.retryPost(st.selected, st.model.status.primary.postId), T.done.retry)),
     'retry-render': (b) => busy(b, fix(() => data.regenerate(st.selected, 'render'), T.done.render)),
