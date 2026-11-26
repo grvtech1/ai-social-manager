@@ -5,8 +5,8 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { conflict, MissingRequirementError } from '../core/errors.js';
 import { getOps } from '../core/settings.js';
-import { localDate, nowIso, sleep } from '../core/util.js';
-import { enqueue } from '../jobs/queue.js';
+import { localDate, nowIso, parseJson, sleep } from '../core/util.js';
+import { cancelJob, enqueue } from '../jobs/queue.js';
 import { getAccount } from '../publishing/oauth.js';
 import { configIssueNote, instagramPublishCarousel, instagramToken } from '../publishing/instagram.js';
 import { createShare, revokeShares, shareUrl } from '../publishing/shares.js';
@@ -16,6 +16,7 @@ import { FACEBOOK_PUBLISH_SCOPE, facebookPublishPhotos, facebookToken } from '..
 import { PausedError } from '../publishing/publisher.js';
 import { captionWithTags } from './spec.js';
 import { clearResolvedNote, rememberPublishFailure, resumeState, savingRefusal } from './publish-notes.js';
+import { unconfirmedFacebookSend } from './publish-status.js';
 import { renderImagePost } from './render.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
@@ -216,6 +217,40 @@ export function facebookReadiness(db, settings) {
 
 const fbInFlight = new Set();
 
+/**
+ * His "Send to Facebook again": the one way to send a post whose earlier send Facebook never confirmed. `sentAt` names
+ * the send he looked at, so an old page cannot confirm a newer one. The permission rides on one new job: a waiting or
+ * running job is refused out loud (enqueue would return it and drop the permission), a parked one is replaced.
+ */
+export function requestFacebookSendAgain(db, settings, postId, { sentAt }) {
+  return db.tx(() => {
+    const post = getImagePost(db, postId);
+    if (post.fbPostedAt) throw conflict('This post is already on Facebook');
+    if (!['approved', 'publishing', 'published'].includes(post.state)) throw conflict('Approve the post first');
+    const open = unconfirmedFacebookSend(post);
+    if (!open) throw conflict('Send to Facebook again is not needed for this post', 'Use Publish to Facebook.');
+    if (open.sentAt !== sentAt) throw conflict('This post was sent to Facebook again since you looked', 'Reload the page, then check your Facebook Page again.');
+    const readiness = facebookReadiness(db, settings);
+    if (!readiness.ready) throw conflict(`Facebook publishing is not ready: ${readiness.missing.join('; ')}`, readiness.missing[0]);
+    const active = db.all("SELECT id, status FROM jobs WHERE type = 'imagepost.publish_facebook' AND status IN ('queued', 'running', 'paused') AND json_extract(payload_json, '$.postId') = ?", postId);
+    if (active.some((j) => j.status !== 'paused')) throw conflict('Facebook publishing is already running for this post', 'Wait for it to finish.');
+    for (const parked of active) cancelJob(db, parked.id);
+    const job = enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId, sendAgain: { sentAt } }, idempotencyKey: `imagepost-publish-facebook:${postId}`, allowRepeat: true, maxAttempts: 1 });
+    db.audit('owner', 'imagepost.facebook_send_again', postId, { jobId: job.id, sentAt });
+    return job;
+  });
+}
+
+/** A job's "send again" permission, removed as it is read: one run has it; a resume or any later run does not. */
+export function takeSendAgain(db, jobId) {
+  return db.tx(() => {
+    const row = db.get("SELECT json_extract(payload_json, '$.sendAgain') AS permission FROM jobs WHERE id = ?", jobId);
+    if (!row?.permission) return null;
+    db.run("UPDATE jobs SET payload_json = json_remove(payload_json, '$.sendAgain') WHERE id = ?", jobId);
+    return parseJson(row.permission);
+  });
+}
+
 /** Publish an approved post to the Facebook Page as one post with all its pictures, resuming any earlier attempt. */
 export async function publishImagePostFacebook(args) {
   if (fbInFlight.has(args.postId)) throw conflict('This post is already being published to Facebook', 'Wait for it to finish.');
@@ -227,8 +262,8 @@ export async function publishImagePostFacebook(args) {
   }
 }
 
-async function publishFacebookOnce({ db, secrets, settings, postId, log = () => {}, publish = facebookPublishPhotos, getToken = facebookToken, recheck = recheckEvidence, wait = sleep }) {
-  const { already, post, token, locks } = await savingRefusal(db, postId, 'Facebook', async () => {
+async function publishFacebookOnce({ db, secrets, settings, postId, sendAgain = null, log = () => {}, publish = facebookPublishPhotos, getToken = facebookToken, recheck = recheckEvidence, wait = sleep }) {
+  const { already, post, token, locks, confirmed } = await savingRefusal(db, postId, 'Facebook', async () => {
     const ops = getOps(db);
     if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
     if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
@@ -238,13 +273,15 @@ async function publishFacebookOnce({ db, secrets, settings, postId, log = () => 
     if (before.fbPostedAt) return { already: { already: true, url: before.fbUrl } };   // a second press never posts twice
     const approved = await assertStillApproved(db, postId, { platform: 'facebook' });
     if (!approved.slides.length) throw conflict('This post has no pictures');
-    if (approved.kind === 'news' && !approved.fbState?.postSent && !approved.fbState?.postId) await holdIfSourcesChanged(db, approved, 'Facebook', recheck, { wait, log });
+    // His "send again" counts only for the very send he confirmed; it may send, so news is checked like a first send.
+    const again = Boolean(sendAgain) && unconfirmedFacebookSend(approved)?.sentAt === sendAgain.sentAt;
+    if (approved.kind === 'news' && (again || (!approved.fbState?.postSent && !approved.fbState?.postId))) await holdIfSourcesChanged(db, approved, 'Facebook', recheck, { wait, log });
     const access = await getToken({ db, secrets });
     // A post already live elsewhere is locked against edits anyway; an approved one is locked while Facebook takes it.
     // Pass the hash so beginPublishing stops if the post was re-approved between our read and the lock.
     const lock = approved.state !== 'published';
     if (lock) beginPublishing(db, postId, approved.approvedHash);
-    return { post: approved, token: access, locks: lock };
+    return { post: approved, token: access, locks: lock, confirmed: again };
   });
   if (already) return already;
   let posted = false;
@@ -253,7 +290,7 @@ async function publishFacebookOnce({ db, secrets, settings, postId, log = () => 
       token: token.page_token, pageId: token.page_id, version: settings.publishing.facebook.graphVersion,
       files: post.slides.map((s) => absInMedia(s.jpg)), caption: captionWithTags(post.spec), state: resumeState(post.fbState),
       onState: async (s) => { setFbState(db, postId, s); log(`Facebook: ${s.postId ? 'posted' : s.postSent ? 'post sent' : `${s.photoIds.length}/${post.slides.length} pictures sent`}`); },
-      shouldAbort: abortCheck(db),
+      shouldAbort: abortCheck(db), sendAgain: confirmed,
     });
     markPosted(db, postId, { platform: 'facebook', url: res.permalink ?? null, actor: 'publisher' });
     clearResolvedNote(db, postId, 'Facebook');

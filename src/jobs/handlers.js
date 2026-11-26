@@ -53,7 +53,7 @@ import { makePreview } from '../content/preview-job.js';
 import { renderEditorRange } from '../content/editor-preview.js';
 import { renderEditorRangeDraft } from '../content/editor-range-preview.js';
 import { renderEditorDelivery } from '../content/editor-delivery.js';
-import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
+import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram, takeSendAgain } from '../imageposts/jobs.js';
 import { AppError } from '../core/errors.js';
 import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } from '../media/screen-analyze.js';
 import { transliterateVoice, dispatchVoiceRun, pollVoiceRun } from '../cloud/voice-runs.js';
@@ -498,7 +498,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Image posts (src/imageposts): write + draw → his review; Instagram only after he presses Publish; the daily draft.
     'imagepost.make': ({ postId, rewrite = true, instructions = null }, ctx) => makeImagePost({ db, secrets, settings: getSettings(), postId, rewrite, instructions, jobId: ctx.job.id, log: ctx.log }),
     'imagepost.publish': ({ postId }, ctx) => publishImagePostInstagram({ db, secrets, settings: getSettings(), postId, log: ctx.log, tunnel: quickTunnel }),
-    'imagepost.publish_facebook': ({ postId }, ctx) => publishImagePostFacebook({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
+    'imagepost.publish_facebook': ({ postId }, ctx) => publishImagePostFacebook({ db, secrets, settings: getSettings(), postId, log: ctx.log, sendAgain: takeSendAgain(db, ctx.job.id) }),
     'imagepost.autodraft': (p, ctx) => autoDraftImagePosts({ db, settings: getSettings(), log: ctx.log }),
 
     'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat, tunnel: quickTunnel }),

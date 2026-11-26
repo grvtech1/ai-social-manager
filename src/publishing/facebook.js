@@ -274,10 +274,11 @@ export async function facebookSetReelCover({ token, version, videoId, file }) {
  */
 export async function facebookFindRecentPost({ token, version, pageId, message, sinceIso = null, exclude = new Set() }) {
   const r = await request(`${GRAPH}/${version}/${pathId(pageId, NUMERIC_ID, 'Page')}/posts?fields=id,message,created_time,permalink_url&limit=15&access_token=${encodeURIComponent(token)}`);
-  if (!r.ok) throw graphError(r, 'recent posts lookup');
+  // An answer without the list is a search that failed, never "the post is not there".
+  if (!r.ok || !Array.isArray(r.json?.data)) throw graphError(r, 'recent posts lookup');
   const norm = (x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
   const made = madeSince(sinceIso);
-  return (r.json?.data ?? []).find((p) => !exclude.has(String(p.id)) && made(p.created_time) && norm(p.message) === norm(message)) ?? null;
+  return r.json.data.find((p) => !exclude.has(String(p.id)) && made(p.created_time) && norm(p.message) === norm(message)) ?? null;
 }
 
 /**
@@ -307,7 +308,9 @@ function surelyRefused({ status, json }) {
  * refused) puts the record back as it was before the error goes on. Every other end keeps it.
  */
 async function sendFeedPost({ token, version, page, caption, state, onState }) {
-  const sent = { ...state, postSent: true, sentAt: new Date().toISOString() };
+  const now = new Date().toISOString();
+  // A second send keeps the first one's `sentAt`, so a later search still reaches back to the first post.
+  const sent = { ...state, postSent: true, sentAt: state.sentAt ?? now, ...(state.postSent ? { lastSentAt: now } : {}) };
   await onState(sent);
   const media = Object.fromEntries(state.photoIds.map((id, i) => [`attached_media[${i}]`, JSON.stringify({ media_fbid: id })]));
   let r;
@@ -332,9 +335,10 @@ const unconfirmed = (what, hint = null) => new IntegrationError(`${what} ${CHECK
 
 /**
  * For a post request that went out with no post id coming back: the id of that post, when the Page shows it. A search
- * that fails proves nothing, and neither does one that finds nothing (a post can be missed): both end here, unsent.
+ * that fails proves nothing, and ends here. One that finds nothing proves nothing either (a post can be missed): it
+ * answers null, "send", only with his "Send to Facebook again" (`sendAgain`). A match with an unusable id never does.
  */
-async function findSentPost({ token, version, pageId, caption, sentAt }) {
+async function findSentPost({ token, version, pageId, caption, sentAt, sendAgain }) {
   let found;
   try {
     // A state saved before `sentAt` was kept: the last day, as before.
@@ -343,15 +347,16 @@ async function findSentPost({ token, version, pageId, caption, sentAt }) {
     throw unconfirmed(`Facebook may already have this post, and the app could not search your Page (${err.message}), so it was not sent again.`, err.hint);
   }
   if (found && POST_ID.test(String(found.id))) return String(found.id);
+  if (!found && sendAgain) return null;
   throw unconfirmed('Facebook may already have this post, so the app did not send it again.');
 }
 
 /**
  * Publish pictures as one Page post: each picture uploaded unpublished from the file itself, then the post with all
- * of them. `state` ({ photoIds, postSent, sentAt, postId }) is saved after each step. A post already sent is looked for
- * by its text and never sent a second time.
+ * of them. `state` ({ photoIds, postSent, sentAt, lastSentAt, postId }) is saved after each step. A post already sent is
+ * looked for by its text, and sent a second time only with `sendAgain` (his own confirmation).
  */
-export async function facebookPublishPhotos({ token, pageId, version, files, caption, state = {}, onState, shouldAbort }) {
+export async function facebookPublishPhotos({ token, pageId, version, files, caption, state = {}, onState, shouldAbort, sendAgain = false }) {
   if (!Array.isArray(files) || files.length < 1 || files.length > 10) throw new AppError('invalid', 'A Facebook post takes 1 to 10 pictures');
   const page = pathId(pageId, NUMERIC_ID, 'Page');
   let s = { photoIds: [], ...state };
@@ -369,8 +374,11 @@ export async function facebookPublishPhotos({ token, pageId, version, files, cap
       await onState(s);
     }
     if (s.postSent) {
-      s = { ...s, postId: await findSentPost({ token, version, pageId, caption, sentAt: s.sentAt }) };
-      await onState(s);
+      const found = await findSentPost({ token, version, pageId, caption, sentAt: s.sentAt, sendAgain });
+      if (found) {
+        s = { ...s, postId: found };
+        await onState(s);
+      }
     }
     if (!s.postId) {
       if (shouldAbort?.()) throw stopped('just before the post was made');

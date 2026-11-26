@@ -25,6 +25,19 @@ export const isStarted = (post, platform) => Boolean(platform === 'instagram'
 
 export const asksToCheck = (note) => ASKS_TO_CHECK.test(String(note ?? ''));
 
+// The states in which a post may be published.
+const PUBLISHABLE = new Set(['approved', 'publishing', 'published']);
+
+/**
+ * A Facebook send that was never confirmed (the request went out, no post id, not marked posted) on a post that may be
+ * published: { sentAt } of the latest send, else null. Only then can he "Send to Facebook again".
+ */
+export function unconfirmedFacebookSend(post) {
+  const s = post.fbState;
+  if (!PUBLISHABLE.has(post.state) || isLive(post, 'facebook') || !s?.postSent || s.postId) return null;
+  return { sentAt: s.lastSentAt ?? s.sentAt ?? null };
+}
+
 // How a refusal's note starts: nothing was sent (publish-notes.js savingRefusal).
 const REFUSAL = /^(?:Held:|Not sent to )/;
 

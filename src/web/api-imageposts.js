@@ -11,10 +11,10 @@ import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imagepos
 import { TEMPLATE_INFO } from '../imageposts/templates/index.js';
 import { templatePreview } from '../imageposts/templates/previews.js';
 import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
-import { facebookReadiness, instagramReadiness, publishImagePostAll } from '../imageposts/jobs.js';
+import { facebookReadiness, instagramReadiness, publishImagePostAll, requestFacebookSendAgain } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
-import { currentNote, publishAttention, publishStatus } from '../imageposts/publish-status.js';
+import { currentNote, publishAttention, publishStatus, unconfirmedFacebookSend } from '../imageposts/publish-status.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../imageposts/edits.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
@@ -42,6 +42,8 @@ const postedBody = z.object({ platform: z.enum(['youtube', 'instagram', 'faceboo
 const moveBody = z.object({ index: z.number().int().min(0).max(20), to: z.number().int().min(0).max(20) }).strict();
 // Publish everywhere takes no body: image posts cannot be scheduled, so a date or time is refused, never read as "now".
 const publishAllBody = z.object({}).strict();
+// "Send to Facebook again" takes his explicit yes, and the send he looked at (publish-status.js unconfirmedFacebookSend).
+const sendAgainBody = z.object({ confirm: z.literal(true), sentAt: z.string().max(40).nullable() }).strict();
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
 const removeCopyBody = z.object({ index: z.number().int().min(1).max(20) }).strict();
 const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
@@ -80,6 +82,7 @@ export function summary(p, running = []) {
     // Derived only (the stored state is unchanged): 'published' can still be missing a platform that was tried.
     publishStatus: where.status, publishLive: where.live, publishMissing: where.missing,
     publishUnconfirmed: attention.unconfirmed, publishNotes: attention.notes,
+    facebookSendAgain: running.includes('facebook') ? null : unconfirmedFacebookSend(p),
   };
 }
 
@@ -330,6 +333,12 @@ export function registerImagePosts(router, ctx) {
     const fb = facebookReadiness(db, settings);
     if (!fb.ready) throw conflict(`Facebook publishing is not ready: ${fb.missing.join('; ')}`, fb.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId: id }, idempotencyKey: `imagepost-publish-facebook:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+  });
+
+  // The one way to send a post again after a send Facebook never confirmed: only this route queues the permission.
+  router.post('/api/image-posts/:id/send-facebook-again', async (req, res, { id }) => {
+    const body = parse(sendAgainBody, await readJson(req, 1_000));
+    ok(res, requestFacebookSendAgain(db, getSettings(), id, body), 202);
   });
 
   // Publish to Instagram and Facebook together from one press. Only platforms that are ready and not yet posted

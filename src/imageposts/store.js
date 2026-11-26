@@ -108,7 +108,7 @@ const facebookStarted = (post) => Boolean(post.fbState?.postSent || post.fbState
 function assertEditable(post) {
   if (post.state === 'published' || post.igState?.mediaId || post.fbState?.postId) throw conflict('This post is already published', 'Make a new post instead.');
   if (post.state === 'publishing' || post.igState?.carouselId) throw conflict('Instagram publishing has started for this post', 'Wait for it to finish (Posts → this post).');
-  if (facebookStarted(post)) throw conflict('Facebook publishing has started for this post', 'Press Publish to Facebook again to finish it (Posts → this post).');
+  if (facebookStarted(post)) throw conflict('Facebook publishing has started for this post', 'Check your Facebook Page, then mark it as posted or use Send to Facebook again (Posts → this post).');
 }
 
 // Pictures a platform already took before the post itself was made belong to the old version: any edit drops them,
