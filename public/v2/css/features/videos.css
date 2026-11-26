@@ -177,7 +177,9 @@
   [data-kind="v2"] .vd-draft { display: flex; align-items: center; gap: var(--pp-space-3); }
   [data-kind="v2"] .vd-draft .stage { flex: none; width: 3.375rem; margin: 0; }
   [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "player" "tabs" "numbers"; grid-template-rows: auto; }
-  [data-kind="v2"] .stage { width: min(15rem, 100%); margin: 0 auto; }
+  /* only the picture stays 240 px; its steps and checks use the full width (Hallmark 26 Nov: in 240 px every check broke onto 2-3 lines) */
+  [data-kind="v2"] .stage { width: 100%; margin: 0; } /* beats layout.css's 240 px stage (the features layer wins) */
+  [data-kind="v2"] .stage :is(.pp-player__stage, .poster) { width: min(15rem, 100%); margin-inline: auto; }
   /* the More list opens under the whole row (never off the side of a phone) and every action is a 44 px target */
   [data-kind="v2"] .vd-acts { position: relative; }
   [data-kind="v2"] .vd-acts .pp-menu { position: static; }

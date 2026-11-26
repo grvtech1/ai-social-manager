@@ -292,10 +292,10 @@ html:has(dialog.pp-dialog[open]) { overflow: clip; } /* clip, not hidden: no scr
 .pp-player__warning[data-state="ok"] { border-style: dashed; color: var(--pp-text-muted); }
 /* Hallmark 26 Nov (gate 49a): the warnings sit under the player, a column about 220 px wide beside the status box, and as pills
    "No long static stretch 0:06 accepted" broke in the middle. Now a list: one full-width row each, the check on the left,
-   its time on the right, "accepted" under it. */
+   its time and "accepted" on the right (they drop under the check only when the row is too narrow). */
 .pp-player__warnings { flex-direction: column; }
-.pp-player__warning { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--pp-space-2); align-items: baseline; inline-size: 100%; padding-block: var(--pp-space-1-5); text-align: start; font-size: .875rem; }
-.pp-player__warning .pp-player__accepted { grid-column: 1 / -1; }
+.pp-player__warning { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--pp-space-2); inline-size: 100%; padding-block: var(--pp-space-1-5); text-align: start; font-size: .875rem; }
+.pp-player__warning .pp-player__stamp { margin-inline-start: auto; }
 .pp-player__stamp { font-family: var(--pp-font-mono); font-size: .875rem; color: var(--pp-text-muted); }
 .pp-player__accepted { font-weight: 700; }
 
