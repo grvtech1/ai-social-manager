@@ -46,20 +46,51 @@ export const stopChecks = (db, postId) => db.run(
 
 export const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
 
+// A post on its platform, or one that may be (also being sent, or waiting for his check).
+const ON_PLATFORM = "'published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading'";
+
+/**
+ * A post of this video that is on that platform or may be (`except`: the post that asks). While there is one, nothing
+ * else of the video goes there: one rule for Publish, Retry and the publish job. A published one is answered first.
+ */
+export const livePost = (db, contentId, platform, except = '') => db.get(
+  `SELECT * FROM posts WHERE content_id = ? AND platform = ? AND id != ? AND state IN (${ON_PLATFORM}) ORDER BY state = 'published' DESC LIMIT 1`,
+  contentId, platform, except,
+);
+
 /**
  * His two ways out once the post's approval was replaced (Retry would be refused), by the buttons' names on the new pages
  * and the old ones.
  */
 export const replacedWaysOut = (platform) => `Open ${PLATFORM_NAMES[platform] ?? platform}: if the video is there, press "I posted it myself" (old page: "Record manual post") and paste its link; if it is not there, press "Not on my account" (old page: in Publishing → Posts), then publish the approved video yourself with "Publish or schedule…" or "Publish remaining platforms…" (old page: "Publish…").`;
 
+/** His two answers about a waiting post while another post of the video blocks any new upload. */
+const answers = (name) => `Open ${name}: if the video of this post is there, press "I posted it myself" (old page: "Record manual post") and paste its link; if it is not there, press "Not on my account" (old page: in Publishing → Posts).`;
+
+/** Why `post` is not sent while `other` (see livePost) is on the platform or may be: { message, hint: what to do }. */
+export function otherPostRefusal(post, other) {
+  const name = PLATFORM_NAMES[post.platform] ?? post.platform;
+  const waits = needsManualCheck(other);
+  const unfinished = ['uploading', 'processing_remote', 'needs_reconciliation'].includes(other.state);
+  const what = waits ? 'waits for your check' : unfinished ? 'is not finished yet' : 'is already there';
+  const message = `${name}: another post of this video ${what}, so nothing was sent.`;
+  if (needsManualCheck(post)) return { message, hint: answers(name) };
+  if (waits) return { message, hint: `Settle that check first: open the video and press "I posted it myself" (old page: "Record manual post") if that upload is on ${name}, or "Not on my account" or "Retry" if it is not (old page: Publishing → Posts). Press Retry on this post only if the video is still not on ${name}.` };
+  if (unfinished) return { message, hint: `Wait for that post to finish, or press "Check platform" on it in Publishing → Posts (new pages: "Open publishing tools"). Press Retry on this post only if the video is then not on ${name}.` };
+  return { message, hint: 'A second post is blocked. Press Cancel on this post in Publishing → Posts (new pages: "Open publishing tools"). For a genuinely new video, create a new content item.' };
+}
+
 /**
  * What a page needs to offer the manual check: { needsManualCheck, checking: a job works on that post right now,
- * approvalGone: `approval` (the video's active one) is not the post's }. With the approval gone the saved words would name
- * Retry, so the page gets words that name the ways out that work.
+ * retryBlocked: Retry would be refused, because `approval` (the video's active one) is not the post's, or another post of
+ * the video is on that platform or may be }. Then the saved words would name Retry, so the page gets words that name the
+ * ways out that work.
  */
 export function manualCheckState(db, row, approval) {
   const open = needsManualCheck(row);
-  const approvalGone = open && approval?.id !== row.approval_id;
-  const words = approvalGone ? { recovery_hint: `This post was made with an earlier approval, so it is not uploaded again from here. ${replacedWaysOut(row.platform)}` } : {};
-  return { needsManualCheck: open, checking: open && publishJobRunning(db, row.id), approvalGone, ...words };
+  const name = PLATFORM_NAMES[row.platform] ?? row.platform;
+  let words = null;
+  if (open && livePost(db, row.content_id, row.platform, row.id)) words = `Another post of this video is on ${name} or may be, so this one is not uploaded again. ${answers(name)}`;
+  else if (open && approval?.id !== row.approval_id) words = `This post was made with an earlier approval, so it is not uploaded again from here. ${replacedWaysOut(row.platform)}`;
+  return { needsManualCheck: open, checking: open && publishJobRunning(db, row.id), retryBlocked: Boolean(words), ...(words ? { recovery_hint: words } : {}) };
 }

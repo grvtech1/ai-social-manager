@@ -38,8 +38,8 @@ function payloadOf(job) {
 }
 
 // manualCheck: the app cannot tell whether the platform has the video, so he looks (the server's needsManualCheck);
-// checking: a job works on that post right now; approvalGone: its approval is not the active one, so Retry would be refused.
-const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, approvalId: p.approval_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null, manualCheck: Boolean(p.needsManualCheck), checking: Boolean(p.checking), approvalGone: Boolean(p.approvalGone) });
+// checking: a job works on that post right now; retryBlocked: the server would refuse its Retry.
+const toPost = (p) => ({ id: p.id, platform: p.platform, state: p.state, error: p.last_error ?? '', hint: p.recovery_hint ?? '', versionId: p.version_id ?? null, approvalId: p.approval_id ?? null, updatedAt: p.updated_at ?? '', scheduledAt: p.scheduled_at ?? null, publishedAt: p.published_at ?? null, manualCheck: Boolean(p.needsManualCheck), checking: Boolean(p.checking), retryBlocked: Boolean(p.retryBlocked) });
 const toJob = (j) => ({ id: j.id, type: j.type, status: j.status, contentId: payloadOf(j).contentId ?? null, runAfter: j.run_after ?? null, quota: String(j.idempotency_key ?? '').startsWith('quota:'), network: String(j.idempotency_key ?? '').startsWith('net:'), error: j.last_error ?? '' });
 
 /**
@@ -132,6 +132,7 @@ function postFailure(video, post) {
   let fix = 'retry';
   if (post.state === 'held_for_review' || OPEN_THE_VIDEO.has(plain?.code)) fix = 'open';
   else if (plain?.code === 'facebook_too_long') fix = 'make90';
+  else if (plain?.code === 'other_post') fix = 'tools'; // held for another post: Cancel and Retry are in the publishing tools
   return { videoId: video.id, platform: post.platform, source: 'post', oneTap, fix: oneTap ? fix : 'retry', why: plain?.what ?? `${name} ${WHY[oneTap ? post.state : 'retry']}` };
 }
 

@@ -11,6 +11,10 @@ const RULES = [
   { code: 'facebook_too_long', test: /longer than a Facebook Reel/i,
     what: 'Facebook takes Reels of 90 seconds at most, and this video is longer.',
     tryThis: 'Make the 90 second Facebook version on the video page, watch it and press "Facebook version looks good", then press Retry.', button: video }, // R4-W1 review fix (F5)
+  // One post of a video per platform: the words of otherPostRefusal in src/publishing/post-check.js.
+  { code: 'other_post', test: /another post of this video/i,
+    what: 'Nothing was sent: another post of this video is on this platform, or may be.',
+    tryThis: 'Settle that post first. If the video is already there, press Cancel on this post; if it is not, press Retry.', button: video },
   // R4-W1 review fix (F5): what Retry says next, thrown by publishFacebookGuard in src/publishing/publisher.js.
   { code: 'facebook_not_confirmed', test: /Facebook version is ready but creator has not confirmed/i,
     what: 'The Facebook version is made, but you have not confirmed it yet.',

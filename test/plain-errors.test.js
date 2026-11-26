@@ -11,6 +11,7 @@ const CASES = [
   ['facebook_too_long', 'This video is 94 s, longer than a Facebook Reel (90 s), and its Facebook version is not made yet'],
   ['facebook_not_confirmed', 'Facebook version is ready but creator has not confirmed yet'], // R4-W1 review fix (F5)
   ['approval_changed', 'The approval for this post was revoked or replaced'],
+  ['other_post', 'Instagram: another post of this video waits for your check, so nothing was sent.'],
   ['held_after_approval', 'Held: the cover was changed after approval.'],
   ['held_after_approval', 'Held: the latest quality checks are missing, failed or need a new acknowledgement.'],
   ['missed_slot', 'Missed its slot by 42 min (computer asleep, off or offline). Policy "skip": not published automatically.'],
@@ -26,9 +27,9 @@ const CASES = [
   ['secret_store', 'The Windows secret store (DPAPI) could not process the value'],
 ];
 
-test('the list has exactly eleven codes (ten, plus the Facebook confirm step: R4-W1 review fix F5)', () => {
-  assert.equal(PLAIN_ERROR_CODES.length, 11);
-  assert.equal(new Set(PLAIN_ERROR_CODES).size, 11);
+test('the list has exactly twelve codes (ten, plus the Facebook confirm step: R4-W1 review fix F5, plus a post held for another one)', () => {
+  assert.equal(PLAIN_ERROR_CODES.length, 12);
+  assert.equal(new Set(PLAIN_ERROR_CODES).size, 12);
 });
 
 for (const [code, message] of CASES) {

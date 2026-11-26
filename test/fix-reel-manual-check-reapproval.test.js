@@ -78,7 +78,7 @@ for (const [label, make] of CASES) {
     const ctx = await make(`re-words-${key}`, t);
     const listed = (await call(ctx, 'GET', '/api/posts')).data.find((p) => p.id === ctx.postId);
     for (const post of [contentDetail(ctx.db, ctx.item.id).posts.find((p) => p.id === ctx.postId), listed]) {
-      assert.deepEqual([post.needsManualCheck, post.approvalGone], [true, true]);
+      assert.deepEqual([post.needsManualCheck, post.retryBlocked], [true, true]);
       assert.match(post.recovery_hint, /earlier approval/);
       assert.match(post.recovery_hint, /"I posted it myself" \(old page: "Record manual post"\)/);
       assert.match(post.recovery_hint, /"Not on my account"/);
@@ -234,7 +234,7 @@ test('with the approval still current, Retry stays the way out and the saved wor
   const ctx = await waitingIn('re-current', 'uploading');
   ctx.db.run('UPDATE posts SET recovery_hint = ? WHERE id = ?', OLD_HINT, ctx.postId);
   const post = contentDetail(ctx.db, ctx.item.id).posts[0];
-  assert.deepEqual([post.approvalGone, post.recovery_hint], [false, OLD_HINT]);
+  assert.deepEqual([post.retryBlocked, post.recovery_hint], [false, OLD_HINT]);
   assert.throws(() => publishAgain(ctx), (err) => /waits for your check/.test(err.message) && /Retry/.test(err.hint) && /"I posted it myself"/.test(err.hint));
 });
 

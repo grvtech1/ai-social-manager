@@ -36,7 +36,7 @@ window.__post = post;
 const gone = query.get('gone') === '1';
 const approvalId = gone ? 'a2' : 'a1';
 if (gone) {
-  Object.assign(post, { approvalGone: true, version_id: 'v0', recovery_hint: 'This post was made with an earlier approval. If the video is not there, press "Not on my account".' });
+  Object.assign(post, { retryBlocked: true, version_id: 'v0', recovery_hint: 'This post was made with an earlier approval. If the video is not there, press "Not on my account".' });
   Object.assign(item, { state: 'approved', approvalId });
 }
 if (query.get('approval') === '0') Object.assign(item, { state: 'rejected', approved_version_id: null, approvalId: null });
@@ -47,7 +47,7 @@ window.fetch = async (url, opts = {}) => {
     (window.__sent ??= []).push({ path: p, body: JSON.parse(opts.body ?? 'null') });
     if (p === '/api/posts/p1/retry') { Object.assign(post, { state: 'scheduled', needsManualCheck: false, recovery_hint: null }); return answer(post); }
     if (p === '/api/content/c1/manual-post') { Object.assign(post, { state: 'published', needsManualCheck: false, mode: 'manual', published_at: iso(Date.now()) }); item.state = 'published'; return answer({ ...post, verification: { status: 'unknown' } }); }
-    if (p === '/api/posts/p1/cancel') { Object.assign(post, { state: 'cancelled', needsManualCheck: false, approvalGone: false, recovery_hint: null, last_error: 'Closed.' }); return answer(post); }
+    if (p === '/api/posts/p1/cancel') { Object.assign(post, { state: 'cancelled', needsManualCheck: false, retryBlocked: false, recovery_hint: null, last_error: 'Closed.' }); return answer(post); }
     return answer({});
   }
   if (p === '/api/overview') return answer({ alerts: [], worker: { running: true }, counts: {} });

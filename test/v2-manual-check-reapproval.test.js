@@ -23,7 +23,7 @@ const LATER = '2026-11-26T10:00:00.000Z';
 
 // The waiting post was made from version 1; the video is on version 2, approved with a2.
 const post = (extra = {}) => ({
-  id: 'p1', content_id: 'c1', platform: 'instagram', state: 'needs_reconciliation', needsManualCheck: true, checking: false, approvalGone: true,
+  id: 'p1', content_id: 'c1', platform: 'instagram', state: 'needs_reconciliation', needsManualCheck: true, checking: false, retryBlocked: true,
   recovery_hint: HINT, version_id: 'v1', approval_id: 'a1', scheduled_at: AT, updated_at: AT, ...extra,
 });
 const item = (state) => ({ id: 'c1', title: 'Agents', state, updated_at: AT, current_version_id: 'v2', approvalId: 'a2', target_platforms_json: '["youtube","instagram"]' });
@@ -46,12 +46,12 @@ test('a waiting post of an earlier version needs him whatever state the video is
 });
 
 test('an earlier version\'s post that does not wait for him still does not count', () => {
-  const v = video('approved', [post({ state: 'published', needsManualCheck: false, approvalGone: false })]);
+  const v = video('approved', [post({ state: 'published', needsManualCheck: false, retryBlocked: false })]);
   assert.deepEqual([...v.posts], []);
 });
 
 test('the waiting post is shown even beside a newer post of this version on the same platform', () => {
-  const failed = post({ id: 'p2', state: 'failed', needsManualCheck: false, approvalGone: false, version_id: 'v2', approval_id: 'a2', updated_at: LATER, last_error: 'broke' });
+  const failed = post({ id: 'p2', state: 'failed', needsManualCheck: false, retryBlocked: false, version_id: 'v2', approval_id: 'a2', updated_at: LATER, last_error: 'broke' });
   for (const posts of [[failed, post()], [post(), failed]]) {
     const v = video('approved', posts);
     assert.deepEqual(v.posts.map((p) => p.id).sort(), ['p1', 'p2']);
@@ -97,16 +97,28 @@ test('"I posted it myself" is in More for it while the video is back in review',
 });
 
 test('once the post is closed the video offers Publish again', () => {
-  const closed = [post({ state: 'cancelled', needsManualCheck: false, approvalGone: false, recovery_hint: null, last_error: 'closed' })];
+  const closed = [post({ state: 'cancelled', needsManualCheck: false, retryBlocked: false, recovery_hint: null, last_error: 'closed' })];
   const status = api.statusModel(detail('approved', closed), video('approved', closed), { now: NOW, tz: TZ });
   assert.equal(status.primary.action, 'publish');
 });
 
 test('once closed on a video that is live elsewhere, the platform is offered under "Publish remaining platforms"', () => {
   const posts = [
-    post({ state: 'cancelled', needsManualCheck: false, approvalGone: false, recovery_hint: null, version_id: 'v2' }),
-    post({ id: 'p3', platform: 'youtube', state: 'published', needsManualCheck: false, approvalGone: false, version_id: 'v2', approval_id: 'a2', published_at: LATER }),
+    post({ state: 'cancelled', needsManualCheck: false, retryBlocked: false, recovery_hint: null, version_id: 'v2' }),
+    post({ id: 'p3', platform: 'youtube', state: 'published', needsManualCheck: false, retryBlocked: false, version_id: 'v2', approval_id: 'a2', published_at: LATER }),
   ];
   const model = api.buildDetailModel(detail('published', posts), video('published', posts), { now: NOW, tz: TZ, enabledPlatforms: ['youtube', 'instagram'] });
   assert.deepEqual([...model.remainingPlatforms], ['instagram']);
+});
+
+test('a post held because another one is on the platform: the status box says so and opens the publishing tools', () => {
+  const held = [post({
+    id: 'p2', state: 'failed', needsManualCheck: false, retryBlocked: false, version_id: 'v2', approval_id: 'a2',
+    last_error: 'Instagram: another post of this video is already there, so nothing was sent.', recovery_hint: 'Press Cancel on this post.',
+  })];
+  const status = api.statusModel(detail('approved', held), video('approved', held), { now: NOW, tz: TZ });
+  assert.equal(status.line, 'Needs a fix: Nothing was sent: another post of this video is on this platform, or may be.');
+  assert.equal(status.sub, 'There, press Cancel on this post if the video is already on the platform, or Retry if it is not.');
+  assert.deepEqual(status.primary, { label: 'Open publishing tools', href: '#/settings/accounts?tab=tools' });
+  assert.match(String(detailView.statusHtml(api.buildDetailModel(detail('approved', held), video('approved', held), { now: NOW, tz: TZ }))), /href="#\/settings\/accounts\?tab=tools"/);
 });

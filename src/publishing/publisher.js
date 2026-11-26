@@ -22,7 +22,7 @@ import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { youtubeDuplicate } from './youtube-duplicate.js';
 import { adoptedProgress, checkEarlierUpload, keptForCheck } from './earlier-upload.js';
-import { PLATFORM_NAMES, knownOnYoutube, needsManualCheck, publishJobRunning, publishJobWaiting, readSession, replacedWaysOut, stopChecks } from './post-check.js';
+import { PLATFORM_NAMES, knownOnYoutube, livePost, needsManualCheck, otherPostRefusal, publishJobRunning, publishJobWaiting, readSession, replacedWaysOut, stopChecks } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
@@ -163,7 +163,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     if (!publishablePlatforms(item).includes(platform)) throw invalid(`${platform} is not selected for this video`);
     const account = getAccount(db, platform);
     if (account.status !== 'connected') throw new MissingRequirementError(`${PLATFORM_NAMES[platform] ?? platform} is not connected (${account.status})`, 'Connect it in Publishing → Accounts, or use Export for a manual upload.');
-    const live = db.get("SELECT platform, state, approval_id, remote_id, remote_url, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
+    const live = livePost(db, contentId, platform);
     if (needsManualCheck(live)) throw conflict(`${PLATFORM_NAMES[platform]}: an earlier upload of this video waits for your check`, live.approval_id === approval.id ? waysOut(PLATFORM_NAMES[platform]) : replacedWaysOut(platform));
     if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
     const existing = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
@@ -239,13 +239,30 @@ function assertCanClose(db, post) {
   if (publishJobRunning(db, post.id)) throw conflict('The app is checking this post right now', 'Wait a moment, then try again.');
 }
 
-/** Where the video stands once a waiting post is closed: left alone while another post is on its way, and never "approved" without an approval. */
-function moveAfterClose(db, contentId) {
+/** Where the video stands once a post of it is closed or held: left alone while another post is on its way, and never "approved" without an approval. */
+function settleVideoState(db, contentId, reason) {
   const approval = activeApproval(db, contentId);
-  const open = db.get("SELECT 1 AS open FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending', 'uploading', 'processing_remote', 'scheduled_remote', 'needs_reconciliation') LIMIT 1", contentId);
-  if (!approval || open) return;
+  const coming = db.get("SELECT 1 AS coming FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending', 'uploading', 'processing_remote', 'scheduled_remote') LIMIT 1", contentId);
+  if (!approval || coming) return;
   const live = db.get("SELECT 1 AS live FROM posts WHERE content_id = ? AND version_id = ? AND state = 'published' LIMIT 1", contentId, approval.version_id);
-  moveContent(db, contentId, live ? 'published' : 'approved', 'Waiting post closed: not on the account');
+  moveContent(db, contentId, live ? 'published' : 'approved', reason);
+}
+
+/**
+ * One post of a video per platform, where something would be sent: while another post of it is on that platform or may
+ * be, this one is held as failed with what to do (Cancel at once, Retry once the other is gone). Returns true when held.
+ */
+function heldForOtherPost(db, post, { finishAttempt = () => {}, log = () => {} } = {}) {
+  const other = livePost(db, post.content_id, post.platform, post.id);
+  if (!other) return false;
+  const { message, hint } = otherPostRefusal(post, other);
+  db.tx(() => {
+    setPost(db, post.id, { state: 'failed', last_error: message, recovery_hint: hint });
+    finishAttempt('held', message);
+    settleVideoState(db, post.content_id, message);
+  });
+  log(message, null, 'warn');
+  return true;
 }
 
 /**
@@ -264,7 +281,7 @@ export function cancelPost(db, postId, { notOnAccount = false } = {}) {
   setPost(db, postId, close
     ? { state: 'cancelled', upload_session_json: null, recovery_hint: null, last_error: `You confirmed it is not on ${PLATFORM_NAMES[post.platform]}, so this post is closed. Nothing was uploaded.` }
     : { state: 'cancelled', last_error: 'Cancelled by user' });
-  if (close) moveAfterClose(db, post.content_id);
+  if (close) settleVideoState(db, post.content_id, 'Waiting post closed: not on the account');
   else {
     const open = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending')", post.content_id).n;
     if (!open) moveContent(db, post.content_id, 'approved', 'Scheduled post cancelled');
@@ -281,6 +298,12 @@ export function retryPost(db, postId) {
   if (post.state === 'needs_reconciliation' && !manual) throw conflict('This post is being reconciled with the platform first', 'Wait for reconciliation, or run it from the post.');
   if (manual && publishJobRunning(db, postId)) throw conflict('The app is checking this post right now', 'Wait a moment, then press Retry.');
   if (!manual && !['failed', 'missed'].includes(post.state)) throw conflict(`A ${post.state} post cannot be retried`);
+  // Retry sends: refused, with nothing changed, while another post of the video is on that platform or may be.
+  const other = livePost(db, post.content_id, post.platform, post.id);
+  if (other) {
+    const { message, hint } = otherPostRefusal(post, other);
+    throw conflict(message, hint);
+  }
   const approval = activeApproval(db, post.content_id);
   if (!approval || approval.id !== post.approval_id) throw conflict('The approval for this post was revoked or replaced', manual ? replacedWaysOut(post.platform) : 'Approve the current version and publish it.');
   stopChecks(db, postId);
@@ -739,6 +762,9 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
   if (settings.publishing.mode === 'export_only') throw new MissingRequirementError('Publishing mode is "Export only"', 'Change the mode in Setup → Publishing.');
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
+  // Nothing of this video is sent while another post of it is on that platform or may be: asked before the claim and any
+  // platform call (nothing awaits in between), and again just before the upload.
+  if (['scheduled', 'pending'].includes(post.state) && heldForOtherPost(db, post, { log })) return { refused: true };
   const claimed = Number(db.run("UPDATE posts SET state = 'uploading', attempts = attempts + 1, updated_at = ? WHERE id = ? AND state IN ('scheduled', 'pending')", nowIso(), postId).changes ?? 0);
   if (!claimed) return { skipped: `post is already ${db.get('SELECT state FROM posts WHERE id = ?', postId).state}` };
   const attemptNo = post.attempts + 1;
@@ -837,6 +863,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     // The last moment before anything leaves this laptop: the checks above can take a while, and a Cancel (or a
     // revoked approval) pressed meanwhile must still stop it here. Nothing awaits between this check and the upload.
     if (!adopted && stoppedBeforeUpload(db, post, approval.id, { finishAttempt, log })) return { cancelled: true };
+    if (!adopted && heldForOtherPost(db, post, { finishAttempt, log })) return { refused: true };
     moveContent(db, post.content_id, 'uploading', `Publishing to ${post.platform}`);
     const saveSession = (s) => db.run('UPDATE posts SET upload_session_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), nowIso(), postId);
     const fresh = db.get('SELECT * FROM posts WHERE id = ?', postId);

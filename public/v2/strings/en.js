@@ -175,6 +175,7 @@ export const STRINGS = deepFreeze({
       // A post waiting for his own check (needsManualCheck): the saved words of the post are the line under this one.
       check: '{platform} needs your check.', checking: 'The app is checking right now. Retry opens when that ends.',
       checkingClose: 'The app is checking right now. "Not on my account" opens when that ends.',
+      otherPostSub: 'There, press Cancel on this post if the video is already on the platform, or Retry if it is not.',
       ready: 'Your turn: publish it.', readySub: '{passed} · {warns}', readySubNone: 'Approved. Nothing is waiting except publishing.',
       review: 'Watch once with sound.', reviewSub: '{passed} · {warns} · {manual} to check yourself',
       checksPassed: { one: '{n} check passed', other: '{n} checks passed' }, warnsAccepted: { one: '{n} warning accepted', other: '{n} warnings accepted' }, warnsToAccept: { one: '{n} warning to accept', other: '{n} warnings to accept' },

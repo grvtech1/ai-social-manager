@@ -216,8 +216,8 @@ const FIX_BUTTON = Object.freeze({ retry: ['retry', 'retry-post'], make90: ['mak
 /** A post waiting for his own check: the saved words and both ways out (the second only while no job works on the post). */
 function checkStatus(video, failure) {
   const post = video.posts.find((p) => p.manualCheck && p.platform === failure.platform);
-  // With the post's approval gone a Retry would be refused: "Not on my account" closes the post instead.
-  const [label, action, checking] = post.approvalGone ? [T.actions.notMine, 'manual-check-close', T.status.checkingClose] : [T.actions.retryUpload, 'manual-check-retry', T.status.checking];
+  // Where a Retry would be refused, "Not on my account" closes the post instead.
+  const [label, action, checking] = post.retryBlocked ? [T.actions.notMine, 'manual-check-close', T.status.checkingClose] : [T.actions.retryUpload, 'manual-check-retry', T.status.checking];
   return {
     line: fmt(T.status.check, { platform: platformName(post.platform) }),
     sub: [post.hint, post.checking ? checking : ''].filter(Boolean).join(' '),
@@ -229,6 +229,7 @@ function checkStatus(video, failure) {
 function fixStatus(video, over) {
   const f = over.failures[0];
   if (f.fix === 'check') return checkStatus(video, f);
+  if (f.fix === 'tools') return { line: fmt(T.status.fix, { why: f.why }), sub: T.status.otherPostSub, primary: { label: T.destinations.recovery, href: '#/settings/accounts?tab=tools' } };
   const [label, action] = f.source === 'render' ? ['retryRender', 'retry-render'] : FIX_BUTTON[f.fix] ?? FIX_BUTTON.retry;
   const post = video.posts.find((p) => p.platform === f.platform && ONE_TAP_POST.has(p.state));
   const others = video.posts.some((p) => p !== post && p.state === 'published');
