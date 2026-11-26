@@ -64,8 +64,9 @@ export function fakePlatforms(t) {
     if (route === 'fb.phase') route = new URLSearchParams(String(init.body)).get('upload_phase') === 'start' ? 'fb.start' : 'fb.finish';
     init.body?.destroy?.();
     world.calls.push(route);
-    world.onCall?.(route);
+    await world.onCall?.(route); // may hold the answer back, while the test does something in between
     const last = new URL(u).pathname.split('/').at(-1);
+    if (route === 'ig.create' && world.createFails) return Response.json({ error: { message: 'refused', code: 100 } }, { status: world.createFails });
     if (route === 'ig.create') return Response.json({ id: 'ctr-new' });
     if (['ig.upload', 'fb.upload', 'fb.finish', 'fb.cover'].includes(route)) return Response.json({ success: true });
     if (route === 'ig.status') return answer(world.status, { status_code: world.containers[last], status: world.containers[last] });

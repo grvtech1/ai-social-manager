@@ -22,7 +22,7 @@ import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { youtubeDuplicate } from './youtube-duplicate.js';
 import { checkEarlierUpload, keptForCheck } from './earlier-upload.js';
-import { knownOnYoutube, needsManualCheck, publishJobRunning, readSession } from './post-check.js';
+import { knownOnYoutube, needsManualCheck, publishJobRunning, publishJobWaiting, readSession, stopChecks } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
@@ -186,6 +186,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
       const saved = readSession(existing.upload_session_json);
       const kept = saved ? keptForCheck(platform, saved) : null;
       const fresh = changed && saved ? { upload_session_json: kept ? JSON.stringify(kept) : null } : {};
+      stopChecks(db, postId);
       setPost(db, postId, { state: 'scheduled', scheduled_at: when.toISOString(), approval_id: approval.id, mode, last_error: null, recovery_hint: null, options_json: optionsJson, ...fresh });
     } else {
       postId = newId('post');
@@ -220,6 +221,7 @@ export function reschedule(db, settings, contentId, at) {
   return db.tx(() => {
   for (const p of posts) {
     db.run("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE type = 'publish.post' AND status IN ('queued', 'paused') AND json_extract(payload_json, '$.postId') = ?", nowIso(), p.id);
+    stopChecks(db, p.id);
     setPost(db, p.id, { state: 'scheduled', scheduled_at: when.toISOString(), last_error: null });
     const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', p.id).n;
     enqueue(db, { type: 'publish.post', payload: { postId: p.id }, runAfter: when.toISOString(), maxAttempts: 4, priority: 10, idempotencyKey: `publish:${p.id}:${attempt}:r${Date.now()}` });
@@ -237,6 +239,7 @@ export function cancelPost(db, postId) {
   if (!post) throw notFound('Post');
   if (!['scheduled', 'pending', 'missed', 'failed', 'held_for_review'].includes(post.state)) throw conflict(`A ${post.state} post cannot be cancelled here`);
   db.run("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE type = 'publish.post' AND status IN ('queued', 'paused') AND json_extract(payload_json, '$.postId') = ?", nowIso(), postId);
+  stopChecks(db, postId);
   setPost(db, postId, { state: 'cancelled', last_error: 'Cancelled by user' });
   const open = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending')", post.content_id).n;
   if (!open) moveContent(db, post.content_id, 'approved', 'Scheduled post cancelled');
@@ -254,6 +257,7 @@ export function retryPost(db, postId) {
   if (!manual && !['failed', 'missed'].includes(post.state)) throw conflict(`A ${post.state} post cannot be retried`);
   const approval = activeApproval(db, post.content_id);
   if (!approval || approval.id !== post.approval_id) throw conflict('The approval for this post was revoked or replaced', 'Approve the current version and publish it.');
+  stopChecks(db, postId);
   setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: null, ...(manual ? { upload_session_json: null } : {}) });
   const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
   enqueue(db, { type: 'publish.post', payload: { postId }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}:retry` });
@@ -927,6 +931,9 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   if (!post) throw notFound('Post');
   // An upload in progress is its own job's to finish: a reconciliation never resets it.
   if (['published', 'cancelled', 'uploading'].includes(post.state)) return { state: post.state };
+  // Nor is one whose publish job waits (his Retry or new time, a try again after being offline): that job owns it. A
+  // scheduled post with no such job lost it in a crash, and is looked up here.
+  if (['scheduled', 'pending'].includes(post.state) && publishJobWaiting(db, postId)) return { state: post.state };
   if (post.platform === 'youtube' && post.remote_id && ['uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation'].includes(post.state)) return verifyScheduledPost({ db, secrets, settings, postId, log });
   const session = readSession(post.upload_session_json);
   if (!session) {
@@ -962,8 +969,6 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   // An earlier upload not looked up yet: the saved progress has no ids of its own, so the rules below would take it
   // for "nothing on the platform".
   if (session.earlier) {
-    // A post waiting in the schedule is looked up by its own publish step, at its own time.
-    if (['scheduled', 'pending'].includes(post.state)) return { state: post.state };
     const name = PLATFORM_NAMES[post.platform];
     const hint = `The app did not upload this video again, because the earlier upload could not be confirmed on ${name}. ${waysOut(name)}`;
     const verdict = await checkEarlierUpload({ platform: post.platform, db, secrets, settings, earlier: session.earlier, caption: pkg.platforms.instagram?.caption, lookup })
@@ -1070,6 +1075,7 @@ export function recordManualPost(db, contentId, { platform, url }, settings = nu
   );
   moveContent(db, contentId, 'published', `Manual ${platform} post recorded`);
   const post = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
+  stopChecks(db, post.id);
   if (settings) scheduleSnapshots(db, settings, post.id, post.published_at);
   // A Reel he posted by hand is live too: its Comment → DM rule starts like after an app publish (never fails this).
   if (settings && platform === 'instagram') {

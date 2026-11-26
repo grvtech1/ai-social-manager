@@ -1,5 +1,6 @@
-// What a post's saved upload progress says about the owner's manual check. Read by the publisher and by the pages.
-import { parseJson } from '../core/util.js';
+// What a post's saved upload progress says about the owner's manual check (read by the publisher and by the pages),
+// and the jobs that work on a post.
+import { nowIso, parseJson } from '../core/util.js';
 
 /**
  * A post's saved upload progress (posts.upload_session_json): {} when nothing is saved, null when something is saved
@@ -27,6 +28,21 @@ export const publishJobRunning = (db, postId) => Boolean(db.get(
   "SELECT 1 AS busy FROM jobs WHERE type IN ('publish.post', 'publish.reconcile') AND status = 'running' AND json_extract(payload_json, '$.postId') = ? LIMIT 1",
   postId,
 ));
+
+/** Whether a publish job for this post is waiting or running: that job owns what happens to the post next. */
+export const publishJobWaiting = (db, postId) => Boolean(db.get(
+  "SELECT 1 AS waiting FROM jobs WHERE type = 'publish.post' AND status IN ('queued', 'paused', 'running') AND json_extract(payload_json, '$.postId') = ? LIMIT 1",
+  postId,
+));
+
+/**
+ * His Retry, new time, Cancel or pasted link replaces every platform check of the post, waiting or running. A cancelled
+ * job can write and send nothing more (core/job-context.js), so it cannot publish, clear or override what he decided.
+ */
+export const stopChecks = (db, postId) => db.run(
+  "UPDATE jobs SET status = 'cancelled', lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE type = 'publish.reconcile' AND status IN ('queued', 'paused', 'running') AND json_extract(payload_json, '$.postId') = ?",
+  nowIso(), nowIso(), postId,
+);
 
 /** What a page needs to offer the manual check: { needsManualCheck, checking: a job works on that post right now }. */
 export function manualCheckState(db, row) {
