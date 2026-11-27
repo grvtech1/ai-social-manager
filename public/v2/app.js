@@ -12,7 +12,6 @@ import { railNav, fill } from './ui/shell/rail.js';
 import { bottomNav, createMoreSheet } from './ui/shell/bottom-nav.js';
 import { paintSystem } from './ui/shell/system-pill.js';
 import { pageBarHtml, topbarActionsHtml, startShell } from './ui/shell/page-bar.js';
-import { setupSystemThemeListener } from './core/system-theme.js';
 
 const viewEl = document.getElementById('view');
 
@@ -102,16 +101,6 @@ function applyTheme(theme) {
   } catch { /* storage blocked: the choice lasts until the page is closed */ }
   showTheme(theme);
 }
-
-// When the OS switches between dark and light while the user has chosen "auto", the CSS @media rule in tokens.css
-// already updates the colours live. This listener fires 'app:os-theme-change' so JS-driven components
-// (canvas, chart) can react without polling. It is a no-op for explicit Light or Dark choices.
-setupSystemThemeListener(
-  matchMedia('(prefers-color-scheme: dark)'),
-  (dark) => {
-    if (currentTheme === 'auto') window.dispatchEvent(new CustomEvent('app:os-theme-change', { detail: { dark } }));
-  },
-);
 
 // ── page chrome that follows the route ──
 // A legacy page's toast() relies on #toasts being a polite status region; a v2-owned page has exactly two live regions (X9).
