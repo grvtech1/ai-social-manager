@@ -52,5 +52,5 @@
   [data-kind="v2"] .tday-grid { grid-template-columns: minmax(0, 1fr); }
   [data-kind="v2"] .tday-rows > li:nth-child(n+4) { display: none; }
   [data-kind="v2"] .tday-card[aria-labelledby="h-queue"] .tday-rows > li:nth-child(n+3) { display: none; } /* two groups: the phone page stays within its height budget */
-  [data-kind="v2"] .tday-plan .small { display: none; }
+  [data-kind="v2"] .tday-plan p.small { display: none; } /* the description folds; the Open link (a.small) stays */
 }

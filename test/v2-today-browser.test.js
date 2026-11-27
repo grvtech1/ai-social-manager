@@ -125,6 +125,9 @@ test('phone 390: band <= 170 px, the lead card ends within 700 px of 844, the pa
   assert.ok(page <= LIMIT.pagePhone, `the page is ${page} px tall at 390 (limit ${LIMIT.pagePhone}, v5 2,393)`);
   assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways overflow');
   assert.equal(await evalJs('[...document.querySelectorAll(".tday-rows")].every((ul) => [...ul.children].filter((li) => li.getBoundingClientRect().height > 0).length <= 3)'), true, 'lists show 3 rows on a phone');
+  // the plan's description lines fold away on a phone, but each shown step keeps its Open link (an action, not decoration)
+  assert.equal(await evalJs('[...document.querySelectorAll(".tday-plan")].filter((li) => li.getBoundingClientRect().height > 0).every((li) => { const a = li.querySelector("a[href]"); return a && a.getBoundingClientRect().height > 0; })'), true, 'every shown plan step keeps its Open link on a phone');
+  assert.equal(await evalJs('[...document.querySelectorAll(".tday-plan p.small")].every((p) => p.getBoundingClientRect().height === 0)'), true, 'plan description lines stay folded on a phone');
 });
 
 test('the 6 failed uploads and the paused worker are both listed, and the page never says all clear', { skip }, async () => {
