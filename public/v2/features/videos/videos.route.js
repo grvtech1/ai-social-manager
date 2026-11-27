@@ -376,7 +376,7 @@ function createPage(pageEl, addr) {
       box.setAttribute('aria-hidden', 'true');
       mount(box, icon('film'));
     }, true);
-    globalThis.document.addEventListener('keydown', onKey); if (globalThis.ResizeObserver) { patch({ widthWatch: new globalThis.ResizeObserver(() => { if (openFirstIfWide()) drawDetail(); }) }); st.widthWatch.observe($('.vwrap')); }
+    globalThis.document.addEventListener('keydown', onKey); if (globalThis.ResizeObserver) { patch({ widthWatch: new globalThis.ResizeObserver(() => { if (openFirstIfWide()) drawDetail(); }) }); const wrap = $('.vwrap'); if (wrap) st.widthWatch.observe(wrap); }
   }
 
   function destroy() {

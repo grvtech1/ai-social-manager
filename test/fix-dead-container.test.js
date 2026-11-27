@@ -139,6 +139,19 @@ test('Facebook container failed: upload_session_json cleared on failure, retry s
   } finally { f.db.close(); }
 });
 
+test('Facebook error AFTER the publish (finish) step was sent: the session is kept, a retry never uploads a second Reel', async () => {
+  const f = await fbFixture('dead-fb-after-finish');
+  try {
+    await publishPost({ ...f, secrets: null, adapters: { facebook: async ({ saveSession }) => {
+      saveSession({ videoId: 'fb_video_after_finish', uploaded: true, finishSent: true, finished: true });
+      throw new IntegrationError('Facebook could not take the Reel: processing_error', { details: { containerFailed: true } });
+    } } }).catch((err) => err);
+    const row = f.db.get('SELECT state, upload_session_json FROM posts WHERE id = ?', f.postId);
+    assert.equal(row.state, 'failed');
+    assert.equal(readSession(row.upload_session_json)?.videoId, 'fb_video_after_finish', 'a Reel whose publish was sent may be live: its session must stay');
+  } finally { f.db.close(); }
+});
+
 test('stillProcessing (retryable) session is preserved for resume — fix must not break this', async () => {
   const f = await igFixture('still-processing-preserved');
   try {

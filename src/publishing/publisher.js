@@ -96,6 +96,14 @@ export function lateDecision(settings, scheduledAt, now = Date.now()) {
 /** When a post that reached nothing (offline) is tried again: 30 s, 1, 2, 4 min, then every 5 min. */
 export const offlineRetryMs = (attemptNo) => Math.min(5 * 60_000, 30_000 * 2 ** Math.max(0, attemptNo - 1));
 
+/** A container the platform refused before any publish request went out: it can never be live, so Retry may start fresh.
+ * Once a publish (Instagram media_publish -> mediaId, Facebook finish -> finishSent) was sent, the session stays. */
+function deadBeforePublish(db, postId, err) {
+  if (!err.details?.containerFailed) return false;
+  const s = readSession(db.get('SELECT upload_session_json FROM posts WHERE id = ?', postId)?.upload_session_json) ?? {};
+  return !s.mediaId && !s.finishSent && !s.finished;
+}
+
 function setPost(db, postId, fields) {
   const cols = Object.keys(fields);
   db.run(`UPDATE posts SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map((c) => fields[c]), nowIso(), postId);
@@ -941,7 +949,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       log(`${post.platform}: waiting to retry at ${retryAt}`, null, 'warn');
       return { retrying: true, retryAt, jobId: next.id };
     } else {
-      setPost(db, postId, { state: 'failed', last_error: err.message, recovery_hint: err.hint ?? 'See the job history; fix the cause and press Retry.', ...(err.details?.containerFailed ? { upload_session_json: null } : {}) });
+      setPost(db, postId, { state: 'failed', last_error: err.message, recovery_hint: err.hint ?? 'See the job history; fix the cause and press Retry.', ...(deadBeforePublish(db, postId, err) ? { upload_session_json: null } : {}) });
       finishAttempt('failed', err.message);
       const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
       moveContent(db, post.content_id, live ? 'published' : 'failed', `Publishing to ${post.platform} failed: ${err.message.slice(0, 120)}`);
