@@ -941,7 +941,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       log(`${post.platform}: waiting to retry at ${retryAt}`, null, 'warn');
       return { retrying: true, retryAt, jobId: next.id };
     } else {
-      setPost(db, postId, { state: 'failed', last_error: err.message, recovery_hint: err.hint ?? 'See the job history; fix the cause and press Retry.' });
+      setPost(db, postId, { state: 'failed', last_error: err.message, recovery_hint: err.hint ?? 'See the job history; fix the cause and press Retry.', ...(err.details?.containerFailed ? { upload_session_json: null } : {}) });
       finishAttempt('failed', err.message);
       const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
       moveContent(db, post.content_id, live ? 'published' : 'failed', `Publishing to ${post.platform} failed: ${err.message.slice(0, 120)}`);
