@@ -42,6 +42,10 @@ export function registerGrowth(router, ctx) {
       youtube: { ...getAccount(db, 'youtube'), redirectUri: redirect('youtube'), requestedScopes: requestedScopes(s), clientConfigured: secrets.has('google_client_id') && secrets.has('google_client_secret') },
       instagram: {
         ...getAccount(db, 'instagram'), redirectUri: redirect('instagram'), requestedScopes: instagramScopes(s), appConfigured: secrets.has('meta_app_id') && secrets.has('meta_app_secret'),
+        // signInPossible: Meta's Instagram API only accepts https redirect URIs. When the redirect is http
+        // (always, unless a future config adds an https base URL) the OAuth button leads to "Invalid redirect_uri".
+        // The UI reads this flag to promote the paste-token route and explain why sign-in cannot work here.
+        signInPossible: redirect('instagram').startsWith('https:'),
         // Image posts: Instagram fetches the pictures through the temporary link (cloudflared on this PC).
         tunnelHelper: Boolean(ctx.quickTunnel?.available()),
       },

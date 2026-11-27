@@ -70,7 +70,13 @@ function actionsOf(platform, acct, status) {
   }
   if (platform === 'instagram') {
     if (connected) return [act('disconnect', A.disconnect), ...(acct?.details?.trialReelIneligible ? [act('resetTrial', A.resetTrial)] : [])];
-    return [act('connect', status === 'needs' ? A.reconnect : A.connectInstagram, 'neo', acct?.appConfigured ? null : N.instagramKeys), act('token', A.pasteToken)];
+    // signInPossible=false means the redirect URI is http://localhost, which Meta rejects.
+    // In that case paste-token is the only working route: promote it to primary.
+    const signInOk = acct?.signInPossible !== false; // undefined or true → keep existing connect-first order
+    if (signInOk) {
+      return [act('connect', status === 'needs' ? A.reconnect : A.connectInstagram, 'neo', acct?.appConfigured ? null : N.instagramKeys), act('token', A.pasteToken)];
+    }
+    return [act('token', A.pasteToken, 'neo'), act('connect', status === 'needs' ? A.reconnect : A.connectInstagram, 'secondary', acct?.appConfigured ? null : N.instagramKeys)];
   }
   return connected ? [act('disconnect', A.disconnect), act('token', A.pasteNewToken)] : [act('token', A.pasteToken, 'neo', acct?.appConfigured ? null : N.facebookKeys)];
 }
@@ -86,11 +92,15 @@ function lineOf(platform, acct, status) {
 
 /**
  * The card for one platform. `readOnly` (a phone) keeps every action but makes each one unavailable with the laptop reason.
- * Returns { platform, name, status: 'connected'|'off'|'needs', statusWord, line, link, expiry, error, needs, actions }.
+ * Returns { platform, name, status: 'connected'|'off'|'needs', statusWord, line, link, expiry, error, needs, actions, signInNote }.
  */
 export function accountCard(platform, acct, { now = new Date(), readOnly = false, timeZone } = {}) {
   const status = statusOf(acct);
   const actions = actionsOf(platform, acct, status).map((a) => (readOnly ? { ...a, disabledReason: T.readOnly.short } : a));
+  // signInNote: shown when Instagram cannot use OAuth because the redirect URI is http.
+  const signInNote = platform === 'instagram' && acct?.signInPossible === false && status !== 'connected'
+    ? T.accounts.instagramHttpNote
+    : null;
   return Object.freeze({
     platform,
     name: T.accounts.names[platform],
@@ -103,6 +113,7 @@ export function accountCard(platform, acct, { now = new Date(), readOnly = false
     expiry: status === 'connected' && platform !== 'youtube' ? expiryText(acct?.token_expires_at, now, timeZone) : null,
     error: errorOf(acct, platform, status),
     needs: needsOf(platform, acct),
+    signInNote,
     actions,
   });
 }

@@ -40,9 +40,11 @@ function cardHtml(c, open) {
   const err = c.error
     ? html`<div class="pp-set-note" data-tone="warn"><div><p><strong>${c.error.what}</strong></p>${c.error.tryThis ? html`<p>${c.error.tryThis}</p>` : ''}<details class="pp-set-details"><summary>${A.technical}</summary><p class="pp-set-meta">${c.error.technical}</p></details></div></div>`
     : '';
+  // signInNote: explains why the Sign in button cannot work (http redirect rejected by Meta).
+  const signNote = c.signInNote ? html`<div class="pp-set-note"><p>${c.signInNote}</p></div>` : '';
   const acts = c.actions.map((a) => button({ label: a.label, variant: a.variant, id: uid(`acct-${c.platform}`, a.action), action: `acct-${a.action}`, disabledReason: a.disabledReason }));
   const who = c.link ? html`${c.line} <a href="${c.link}" target="_blank" rel="noopener noreferrer">${A.openPage}</a>` : c.line;
-  const body = html`<p class="pp-set-card__sub">${who}</p>${c.expiry ? html`<p class="pp-set-meta" data-tone="${c.expiry.soon || c.expiry.expired ? 'warn' : 'ok'}">${c.expiry.text}</p>` : ''}${err}${needsHtml(c, open)}<div class="pp-set-actions" data-platform="${c.platform}">${acts}</div>`;
+  const body = html`<p class="pp-set-card__sub">${who}</p>${c.expiry ? html`<p class="pp-set-meta" data-tone="${c.expiry.soon || c.expiry.expired ? 'warn' : 'ok'}">${c.expiry.text}</p>` : ''}${err}${signNote}${needsHtml(c, open)}<div class="pp-set-actions" data-platform="${c.platform}">${acts}</div>`;
   return html`<div id="acct-${c.platform}">${card({ id: `acct-${c.platform}-c`, title: c.name, head: chip({ tone: TONE[c.status], word: c.statusWord }), body })}</div>`;
 }
 
