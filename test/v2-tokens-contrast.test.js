@@ -76,3 +76,23 @@ test('token count', (t) => {
   t.diagnostic(`custom properties defined in tokens.css = ${names.size}`);
   assert.ok(names.size > 200);
 });
+
+// ── Auto dark: system-preference selector is correct and light choice overrides ─
+test('system-dark block lives inside the prefers-color-scheme media query', () => {
+  // find() throws if no rule matches — a missing block fails here
+  const block = find(AUTO_SEL, AUTO_AT);
+  assert.ok(Object.keys(block).length > 0, 'system-dark block must define at least one token');
+});
+
+test('system-dark selector contains :not([data-theme="light"]) so an explicit light choice is never overridden', () => {
+  assert.ok(AUTO_SEL.includes(':not([data-theme="light"])'),
+    `AUTO_SEL must exclude the light attribute; got: ${AUTO_SEL}`);
+  // Verify there is NO rule that APPLIES when data-theme=light inside the dark media query
+  // (:not([data-theme="light"]) is fine — it excludes light; a bare [data-theme="light"] would apply it)
+  const lightPositive = rules.find((r) =>
+    r.at === AUTO_AT &&
+    r.sel.includes('[data-theme="light"]') &&
+    !r.sel.includes(':not([data-theme="light"])'),
+  );
+  assert.equal(lightPositive, undefined, 'tokens.css must not contain a bare [data-theme="light"] rule inside the dark media query');
+});
