@@ -363,6 +363,7 @@ export const settingsA = {
       cannotPost: '(you cannot post here)', failed: 'The token was not accepted. Check it and try again.', said: '{name} is connected.',
     },
     trialReset: 'Trial Reel is ready to try again.',
+    instagramHttpNote: 'Instagram only accepts an https address for sign-in, and this app runs on http://localhost. Paste a token instead.',
   },
   phone: {
     title: 'Phone access', intro: 'Open this app on your phone through Tailscale, a free private network of only your own devices. Nothing is opened on your Wi-Fi, and it also works away from home.',
