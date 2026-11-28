@@ -23,7 +23,7 @@
 [data-kind="v2"] .pp-rec__frame.is-now { height: var(--pp-space-5); background: var(--pp-surface-selected); border-color: var(--pp-text); border-width: var(--pp-stroke-loud); }
 [data-kind="v2"] .pp-rec__progress { margin: 0; }
 /* font-size uses the custom property so a size step change only updates the data-size attribute on the container. */
-[data-kind="v2"] .pp-rec__line { margin: 0; font-size: var(--pp-rec-line-size); line-height: var(--pp-rec-line-height); font-weight: 700; overflow-wrap: anywhere; transition: font-size 0.15s ease; }
+[data-kind="v2"] .pp-rec__line { margin: 0; font-size: var(--pp-rec-line-size); line-height: var(--pp-rec-line-height); font-weight: 700; overflow-wrap: anywhere; }
 [data-kind="v2"] .pp-rec__next { margin: 0; color: var(--pp-text-muted); font-size: 1rem; line-height: 1.5rem; overflow-wrap: anywhere; }
 [data-kind="v2"] .pp-rec__next-label { font-weight: 700; }
 [data-kind="v2"] .pp-rec__done { margin: 0; font-size: 2rem; line-height: 2.5rem; font-weight: 700; }

@@ -364,6 +364,9 @@ test('clampStep clamps the step index to [0, SIZE_STEPS.length - 1]', () => {
   assert.equal(M.clampStep(max + 1), max, 'above the top becomes the top');
   assert.equal(M.clampStep(max + 99), max);
   assert.equal(M.clampStep(2), 2);
+  // A damaged saved value ("abc" -> NaN, 2.5, Infinity) is the default, so the size buttons keep working.
+  for (const bad of [Number('abc'), 2.5, Infinity, undefined]) assert.equal(M.clampStep(bad), M.DEFAULT_SIZE_STEP, `clampStep(${bad})`);
+  assert.equal(M.sizeUp(M.clampStep(Number('abc'))), M.DEFAULT_SIZE_STEP + 1);
 });
 
 test('sizeUp adds 1 and clamps; sizeDown subtracts 1 and clamps; both are pure (no mutation)', () => {

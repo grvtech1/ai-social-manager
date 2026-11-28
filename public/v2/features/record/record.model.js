@@ -102,8 +102,8 @@ export function keyAction(ev) {
 export const SIZE_STEPS = Object.freeze(['1.75rem', '2.25rem', '2.75rem', '3.5rem', '4.5rem']);
 export const DEFAULT_SIZE_STEP = 2;
 
-/** Clamps a step index to the valid range [0, SIZE_STEPS.length - 1]. */
-export const clampStep = (step) => Math.max(0, Math.min(SIZE_STEPS.length - 1, step));
+/** Clamps a step index to the valid range [0, SIZE_STEPS.length - 1]; anything not a whole number (a damaged saved value) is the default. */
+export const clampStep = (step) => (Number.isInteger(step) ? Math.max(0, Math.min(SIZE_STEPS.length - 1, step)) : DEFAULT_SIZE_STEP);
 /** Increases the size step by one, clamped at the top. */
 export const sizeUp = (step) => clampStep(step + 1);
 /** Decreases the size step by one, clamped at the bottom. */
