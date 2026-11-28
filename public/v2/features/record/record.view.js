@@ -41,11 +41,11 @@ const nextPreview = (model, st) => {
 
 const lineMain = (model, st) => {
   const cue = model.cues?.[st.index] ?? null;
-  return html`${where(st)}${cueLine(cue)}<p class="pp-rec__line"${attr('lang', model.lang || null)}>${cue?.parts ? marked(cue.parts) : model.lines[st.index]}</p>${nextPreview(model, st)}${model.hasMarks ? html`<p class="pp-rec__legend">${T.legend}</p>` : ''}`;
+  return html`${where(st)}${cueLine(cue)}<p class="pp-rec__line"${attr('lang', model.lang || null)}>${cue?.parts ? marked(cue.parts) : model.lines[st.index]}</p>${nextPreview(model, st)}${model.hasMarks ? html`<p class="pp-rec__legend">${T.legend}</p>` : ''}${sizeGroup()}`;
 };
-/** Size buttons: quiet, small, so a phone user can change the reading size without a keyboard. */
-const sizeButtons = () => html`${button({ variant: 'quiet', size: 'sm', label: T.smallerText, action: 'sizeDown' })}${button({ variant: 'quiet', size: 'sm', label: T.largerText, action: 'sizeUp' })}`;
-const lineBar = (st) => bar(html`${st.index > 0 ? button({ size: 'lg', label: T.back, action: 'back', keyshortcuts: 'ArrowLeft' }) : ''}${sizeButtons()}${button({ variant: 'primary', size: 'lg', label: T.next, action: 'next', keyshortcuts: 'Space' })}`);
+/** Text size: its own small group under the line (the pinned bar keeps Back and Next only); short visible labels, full names for screen readers. */
+const sizeGroup = () => html`<div class="pp-rec__size">${button({ variant: 'quiet', size: 'sm', label: T.smallerShort, ariaLabel: T.smallerText, action: 'sizeDown', keyshortcuts: '-' })}${button({ variant: 'quiet', size: 'sm', label: T.largerShort, ariaLabel: T.largerText, action: 'sizeUp', keyshortcuts: '+' })}</div>`;
+const lineBar = (st) => bar(html`${st.index > 0 ? button({ size: 'lg', label: T.back, action: 'back', keyshortcuts: 'ArrowLeft' }) : ''}${button({ variant: 'primary', size: 'lg', label: T.next, action: 'next', keyshortcuts: 'Space' })}`);
 
 const doneMain = (st) => html`${where(st)}<h2 class="pp-rec__done">${T.doneTitle}</h2><p class="pp-rec__sub">${T.doneBody}</p>`;
 const doneBar = (id) => bar(html`${button({ size: 'lg', label: T.readAgain, action: 'back', keyshortcuts: 'ArrowLeft' })}${button({ variant: 'primary', size: 'lg', label: T.addTakes, href: `${videoHref(id)}?tab=takes` })}`);
