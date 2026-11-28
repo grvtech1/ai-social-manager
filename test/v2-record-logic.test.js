@@ -345,3 +345,107 @@ test('the words are plain English: no Hinglish marker in the record strings, eve
   for (const k of ['title', 'line', 'said', 'next', 'back', 'leave', 'doneTitle', 'addTakes', 'readAgain', 'hint', 'empty', 'toVideo', 'loadFailed', 'badAddress']) assert.equal(typeof T[k], 'string', k);
   assert.doesNotMatch(JSON.stringify(T), /\b(karo|nahi|abhi|dekho|pehle)\b/i);
 });
+
+// ---------- text size steps ----------
+test('SIZE_STEPS has 4 or 5 entries; DEFAULT_SIZE_STEP is the middle index; sizeUp / sizeDown clamp to the edges', () => {
+  assert.ok(Array.isArray(M.SIZE_STEPS), 'SIZE_STEPS exported');
+  assert.ok(M.SIZE_STEPS.length >= 4 && M.SIZE_STEPS.length <= 5, `SIZE_STEPS.length = ${M.SIZE_STEPS.length}`);
+  assert.ok(typeof M.DEFAULT_SIZE_STEP === 'number', 'DEFAULT_SIZE_STEP exported');
+  const mid = Math.floor((M.SIZE_STEPS.length - 1) / 2);
+  assert.equal(M.DEFAULT_SIZE_STEP, mid, `default is the middle index (${mid} of ${M.SIZE_STEPS.length})`);
+  assert.ok(typeof M.SIZE_STEPS[M.DEFAULT_SIZE_STEP] === 'string', 'each step is a CSS length string');
+});
+
+test('clampStep clamps the step index to [0, SIZE_STEPS.length - 1]', () => {
+  const max = M.SIZE_STEPS.length - 1;
+  assert.equal(M.clampStep(0), 0);
+  assert.equal(M.clampStep(max), max);
+  assert.equal(M.clampStep(-1), 0, 'below 0 becomes 0');
+  assert.equal(M.clampStep(max + 1), max, 'above the top becomes the top');
+  assert.equal(M.clampStep(max + 99), max);
+  assert.equal(M.clampStep(2), 2);
+});
+
+test('sizeUp adds 1 and clamps; sizeDown subtracts 1 and clamps; both are pure (no mutation)', () => {
+  const max = M.SIZE_STEPS.length - 1;
+  assert.equal(M.sizeUp(0), 1);
+  assert.equal(M.sizeUp(max - 1), max);
+  assert.equal(M.sizeUp(max), max, 'stays at the top');
+  assert.equal(M.sizeDown(1), 0);
+  assert.equal(M.sizeDown(0), 0, 'stays at the bottom');
+  assert.equal(M.sizeDown(max), max - 1);
+  // the input is not modified (it is a plain number, immutability holds trivially)
+  const step = M.DEFAULT_SIZE_STEP;
+  assert.equal(M.sizeUp(step), step + 1);
+  assert.equal(step, M.DEFAULT_SIZE_STEP, 'original unchanged');
+});
+
+test('keyAction: + and = return sizeUp; - returns sizeDown; modifier keys leave them alone (Ctrl+Plus = browser zoom)', () => {
+  const k = (key, extra = {}) => M.keyAction({ key, defaultPrevented: false, ...extra });
+  assert.equal(k('+'), 'sizeUp');
+  assert.equal(k('='), 'sizeUp', '= is the unshifted Plus on most keyboards');
+  assert.equal(k('-'), 'sizeDown');
+  for (const mod of ['ctrlKey', 'metaKey', 'altKey']) {
+    assert.equal(k('+', { [mod]: true }), null, `${mod} + + not ours`);
+    assert.equal(k('=', { [mod]: true }), null, `${mod} + = not ours`);
+    assert.equal(k('-', { [mod]: true }), null, `${mod} + - not ours`);
+  }
+  assert.equal(k('+', { repeat: true }), null, 'key repeat not ours');
+  assert.equal(k('-', { defaultPrevented: true }), null, 'already handled');
+});
+
+// ---------- size remembered across redraws ----------
+test('the size step is applied as data-size on the .pp-rec element; the default step is 0 (no attribute) or equals DEFAULT_SIZE_STEP', async () => {
+  const r = rig();
+  await r.render();
+  // default: at DEFAULT_SIZE_STEP, the route should either omit data-size or set it to DEFAULT_SIZE_STEP
+  assert.match(r.pageEl.markup, /class="pp-rec"/);
+  // press sizeUp twice, then check data-size changes
+  r.key('+');
+  assert.match(r.pageEl.markup, /data-size="\d+"/);
+  r.key('+');
+  const after = /data-size="(\d+)"/.exec(r.pageEl.markup)?.[1];
+  assert.equal(Number(after), M.DEFAULT_SIZE_STEP + 2);
+  r.key('-');
+  r.key('-');
+  // back to default
+  const reset = /data-size="(\d+)"/.exec(r.pageEl.markup)?.[1];
+  assert.equal(Number(reset), M.DEFAULT_SIZE_STEP);
+});
+
+// ---------- next line preview ----------
+test('next line preview: shown under the current line, absent on the last line and on the done screen', async () => {
+  const r = rig({ lines: ['First line', 'Second line', 'Third line'] });
+  await r.render();
+  // line 1 of 3: preview shows next (line 2)
+  assert.match(r.pageEl.markup, /pp-rec__next/, 'preview present on line 1');
+  assert.match(r.pageEl.markup, /Second line/, 'preview text is the second line');
+  // move to line 2: preview shows line 3
+  r.key(' ');
+  assert.match(r.pageEl.markup, /pp-rec__next/);
+  assert.match(r.pageEl.markup, /Third line/);
+  // move to line 3 (last): no preview
+  r.key(' ');
+  assert.doesNotMatch(r.pageEl.markup, /pp-rec__next/, 'no preview on the last line');
+  // done screen: no preview
+  r.key(' ');
+  assert.doesNotMatch(r.pageEl.markup, /pp-rec__next/, 'no preview on done screen');
+});
+
+test('next line preview has aria-hidden="true" and the label string from STRINGS.record.nextLabel', async () => {
+  const r = rig({ lines: ['A', 'B', 'C'] });
+  await r.render();
+  assert.match(r.pageEl.markup, /aria-hidden="true"/);
+  assert.ok(typeof STRINGS.record.nextLabel === 'string', 'nextLabel string exported');
+  assert.match(r.pageEl.markup, new RegExp(STRINGS.record.nextLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+});
+
+test('the next line preview is not announced by the say() channel on step', async () => {
+  const r = rig({ lines: ['One', 'Two', 'Three'] });
+  await r.render();
+  r.key(' ');
+  // announced text is about line 2 ("One" was line 1, now on "Two")
+  const announced = r.said.at(-1)?.[1] ?? '';
+  assert.match(announced, /Two/, 'line 2 is announced');
+  assert.doesNotMatch(announced, /Three/, 'the preview (line 3) is not announced');
+});

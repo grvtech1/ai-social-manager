@@ -203,3 +203,66 @@ test('the new strings are plain English', () => {
   assert.equal(STRINGS.record.wakeOn, 'Screen stays on');
   assert.equal(STRINGS.record.wakeOff, 'Screen may turn off');
 });
+
+// ---------- text size buttons ----------
+test('Smaller text and Larger text buttons appear in the page when lines are shown (phone users need them)', async () => {
+  const r = rig();
+  await r.render();
+  assert.match(r.pageEl.markup, /Smaller text/, '"Smaller text" button present');
+  assert.match(r.pageEl.markup, /Larger text/, '"Larger text" button present');
+  assert.match(r.pageEl.markup, /data-action="sizeDown"/, 'sizeDown action on smaller button');
+  assert.match(r.pageEl.markup, /data-action="sizeUp"/, 'sizeUp action on larger button');
+});
+
+test('clicking Smaller text / Larger text updates the data-size attribute', async () => {
+  const r = rig();
+  await r.render();
+  r.click('sizeUp');
+  const after = Number(/data-size="(\d+)"/.exec(r.pageEl.markup)?.[1] ?? '-1');
+  assert.equal(after, M.DEFAULT_SIZE_STEP + 1);
+  r.click('sizeDown');
+  const reset = Number(/data-size="(\d+)"/.exec(r.pageEl.markup)?.[1] ?? '-1');
+  assert.equal(reset, M.DEFAULT_SIZE_STEP);
+});
+
+test('the size buttons are not shown on the done screen or the empty-script screen', async () => {
+  const done = rig({ lines: ['a', 'b'] });
+  await done.render();
+  done.key(' ');
+  done.key(' '); // done screen
+  assert.doesNotMatch(done.pageEl.markup, /data-action="sizeUp"/, 'no size buttons on done screen');
+  const empty = rig({ lines: [] });
+  await empty.render();
+  assert.doesNotMatch(empty.pageEl.markup, /data-action="sizeUp"/, 'no size buttons on empty-script screen');
+});
+
+// ---------- CSS: custom property for the line font size ----------
+test('CSS: .pp-rec__line uses var(--pp-rec-line-size) for font-size, not a literal value', () => {
+  const lineRule = find(BASE, '[data-kind="v2"] .pp-rec__line');
+  assert.ok(lineRule, '.pp-rec__line rule exists');
+  const fontSize = decl(lineRule, 'font-size');
+  assert.equal(fontSize, 'var(--pp-rec-line-size)', 'font-size is the size custom property');
+});
+
+test('CSS: the .pp-rec container defines --pp-rec-line-size as the default; data-size steps override it', () => {
+  const container = find(BASE, '[data-kind="v2"] .pp-rec');
+  assert.ok(container, '.pp-rec base rule exists');
+  const defaultProp = decl(container, '--pp-rec-line-size');
+  assert.ok(defaultProp, '--pp-rec-line-size defined on the container');
+  // at least two data-size rules exist (the steps on each side of the default)
+  const sizeRules = BASE.filter((rx) => /pp-rec\[data-size=/.test(rx.sel));
+  assert.ok(sizeRules.length >= 2, `at least 2 data-size rules; got ${sizeRules.length}`);
+});
+
+test('CSS: .pp-rec__next uses a muted text colour token (not a literal hex)', () => {
+  const nextRule = find(BASE, '[data-kind="v2"] .pp-rec__next');
+  assert.ok(nextRule, '.pp-rec__next rule exists');
+  const color = decl(nextRule, 'color');
+  assert.ok(color && color.startsWith('var(--pp-text'), `color uses a text token; got "${color}"`);
+});
+
+test('the transition property on .pp-rec__line does not include "all" (to prevent width/height animation)', () => {
+  const lineRule = find(BASE, '[data-kind="v2"] .pp-rec__line');
+  const transition = decl(lineRule, 'transition');
+  if (transition) assert.doesNotMatch(transition, /\ball\b/, 'transition: all is forbidden');
+});

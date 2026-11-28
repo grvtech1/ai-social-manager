@@ -5,7 +5,7 @@ import { html } from '../../core/dom.js';
 import { button, attr, fmt } from '../../ui/button.js';
 import { loading, error as errorBox } from '../../ui/state.js';
 import { STRINGS as S } from '../../strings/en.js';
-import { frames, filmMode, isDone } from './record.model.js';
+import { frames, filmMode, isDone, DEFAULT_SIZE_STEP } from './record.model.js';
 
 const T = S.record;
 
@@ -32,11 +32,20 @@ const mark = (part) => (part.pause
   : part.stress ? html`<strong class="pp-rec__stress">${part.word}</strong>` : part.word);
 const marked = (parts) => parts.map((part, i) => html`${i ? ' ' : ''}${mark(part)}`);
 
+/** The next-line preview: shown when there is a line after the current one; aria-hidden so the live region ignores it. */
+const nextPreview = (model, st) => {
+  const nextText = model.lines[st.index + 1];
+  if (!nextText) return '';
+  return html`<p class="pp-rec__next" aria-hidden="true"><span class="pp-rec__next-label">${T.nextLabel}</span> ${nextText}</p>`;
+};
+
 const lineMain = (model, st) => {
   const cue = model.cues?.[st.index] ?? null;
-  return html`${where(st)}${cueLine(cue)}<p class="pp-rec__line"${attr('lang', model.lang || null)}>${cue?.parts ? marked(cue.parts) : model.lines[st.index]}</p>${model.hasMarks ? html`<p class="pp-rec__legend">${T.legend}</p>` : ''}`;
+  return html`${where(st)}${cueLine(cue)}<p class="pp-rec__line"${attr('lang', model.lang || null)}>${cue?.parts ? marked(cue.parts) : model.lines[st.index]}</p>${nextPreview(model, st)}${model.hasMarks ? html`<p class="pp-rec__legend">${T.legend}</p>` : ''}`;
 };
-const lineBar = (st) => bar(html`${st.index > 0 ? button({ size: 'lg', label: T.back, action: 'back', keyshortcuts: 'ArrowLeft' }) : ''}${button({ variant: 'primary', size: 'lg', label: T.next, action: 'next', keyshortcuts: 'Space' })}`);
+/** Size buttons: quiet, small, so a phone user can change the reading size without a keyboard. */
+const sizeButtons = () => html`${button({ variant: 'quiet', size: 'sm', label: T.smallerText, action: 'sizeDown' })}${button({ variant: 'quiet', size: 'sm', label: T.largerText, action: 'sizeUp' })}`;
+const lineBar = (st) => bar(html`${st.index > 0 ? button({ size: 'lg', label: T.back, action: 'back', keyshortcuts: 'ArrowLeft' }) : ''}${sizeButtons()}${button({ variant: 'primary', size: 'lg', label: T.next, action: 'next', keyshortcuts: 'Space' })}`);
 
 const doneMain = (st) => html`${where(st)}<h2 class="pp-rec__done">${T.doneTitle}</h2><p class="pp-rec__sub">${T.doneBody}</p>`;
 const doneBar = (id) => bar(html`${button({ size: 'lg', label: T.readAgain, action: 'back', keyshortcuts: 'ArrowLeft' })}${button({ variant: 'primary', size: 'lg', label: T.addTakes, href: `${videoHref(id)}?tab=takes` })}`);
@@ -44,12 +53,15 @@ const doneBar = (id) => bar(html`${button({ size: 'lg', label: T.readAgain, acti
 const emptyMain = () => html`<p class="pp-rec__sub">${T.empty}</p>`;
 const emptyBar = (id) => bar(button({ variant: 'primary', size: 'lg', label: T.toVideo, href: videoHref(id) }));
 
-/** The page for a loaded video: model = linesFrom(detail), st = the position, ui.wake = 'on' | 'off' | null (null = not known yet, nothing is said). */
+/** The page for a loaded video: model = linesFrom(detail), st = the position,
+ *  ui.wake = 'on' | 'off' | null, ui.sizeStep = current size step index (default = DEFAULT_SIZE_STEP). */
 export function recordHtml(id, model, st, ui = {}) {
   const title = model.title || T.title;
+  const sizeStep = typeof ui.sizeStep === 'number' ? ui.sizeStep : DEFAULT_SIZE_STEP;
   if (!model.lines.length) return shell(title, html`<div class="pp-rec__main">${emptyMain()}</div>${emptyBar(id)}`, id);
   const done = isDone(st);
-  return shell(title, html`<div class="pp-rec__main">${done ? doneMain(st) : lineMain(model, st)}${wakeNote(ui.wake)}<p class="pp-rec__hint">${T.hint}</p></div>${done ? doneBar(id) : lineBar(st)}`, id);
+  // data-size is always set so the CSS custom property is always applied; the base CSS sets the default value.
+  return html`<div class="pp-rec" data-size="${sizeStep}">${head(title, id)}<div class="pp-rec__main">${done ? doneMain(st) : lineMain(model, st)}${wakeNote(ui.wake)}<p class="pp-rec__hint">${T.hint}</p></div>${done ? doneBar(id) : lineBar(st)}</div>`;
 }
 
 export const loadingHtml = () => shell(T.title, html`<div class="pp-rec__main">${loading({ shape: 'page' })}</div>`);

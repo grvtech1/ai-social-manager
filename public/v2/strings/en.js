@@ -615,6 +615,9 @@ export const STRINGS = deepFreeze({
     badAddress: 'This recording address is not valid.',
     wakeOn: 'Screen stays on',
     wakeOff: 'Screen may turn off',
+    smallerText: 'Smaller text',
+    largerText: 'Larger text',
+    nextLabel: 'Next:',
   },
   // R4-V2 P6-CAL: the Calendar page (public/v2/features/calendar).
   calendar: {

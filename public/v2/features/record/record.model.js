@@ -82,7 +82,10 @@ export const filmMode = (total) => (total > FILM_MAX ? 'bar' : 'frames');
 const TYPING = 'input, textarea, select, [contenteditable]';
 const NATIVE_SPACE = 'button, a[href], summary';
 
-/** What a key press means in recording mode: 'next' | 'back' | 'leave' | null. Typing, Ctrl/Alt/Meta, key repeat and a focused button (Space) are not ours. */
+/** What a key press means in recording mode: 'next' | 'back' | 'leave' | 'sizeUp' | 'sizeDown' | null.
+ * Typing, Ctrl/Alt/Meta, key repeat and a focused button (Space) are not ours.
+ * + and = both mean sizeUp (= is the unshifted Plus on most keyboards); - means sizeDown.
+ * Modifier + size key is left alone so Ctrl+Plus browser zoom is never intercepted. */
 export function keyAction(ev) {
   if (!ev || ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return null;
   const target = ev.target;
@@ -90,5 +93,18 @@ export function keyAction(ev) {
   if (ev.key === 'Escape') return 'leave';
   if (ev.key === 'ArrowLeft') return 'back';
   if (ev.key === ' ' || ev.key === 'Spacebar') return target?.closest?.(NATIVE_SPACE) ? null : 'next';
+  if (ev.key === '+' || ev.key === '=') return 'sizeUp';
+  if (ev.key === '-') return 'sizeDown';
   return null;
 }
+
+// Five size steps (CSS length strings); index 2 is the middle and matches the base CSS value.
+export const SIZE_STEPS = Object.freeze(['1.75rem', '2.25rem', '2.75rem', '3.5rem', '4.5rem']);
+export const DEFAULT_SIZE_STEP = 2;
+
+/** Clamps a step index to the valid range [0, SIZE_STEPS.length - 1]. */
+export const clampStep = (step) => Math.max(0, Math.min(SIZE_STEPS.length - 1, step));
+/** Increases the size step by one, clamped at the top. */
+export const sizeUp = (step) => clampStep(step + 1);
+/** Decreases the size step by one, clamped at the bottom. */
+export const sizeDown = (step) => clampStep(step - 1);
