@@ -268,31 +268,42 @@ function heldForOtherPost(db, post, { finishAttempt = () => {}, log = () => {} }
   return true;
 }
 
+/** His press on a post (Retry, Cancel, "Not on my account"), kept in the audit log with who pressed it (owner or phone). */
+const auditPress = (db, actor, action, post) => db.audit(actor, action, post.id, { contentId: post.content_id, platform: post.platform });
+
 /**
  * `notOnAccount`: his confirmed "it is not on my account" for a post waiting in the manual check, whatever he approved
  * since. The post is closed and its saved upload forgotten, as his Retry forgets it. Nothing is sent or queued: only his
- * next Publish press uploads again.
+ * next Publish press uploads again. One transaction: a failure part-way leaves the post as it was.
  */
-export function cancelPost(db, postId, { notOnAccount = false } = {}) {
+export function cancelPost(db, postId, { notOnAccount = false, actor = 'owner' } = {}) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
   const close = notOnAccount === true;
   if (close) assertCanClose(db, post);
   else if (!['scheduled', 'pending', 'missed', 'failed', 'held_for_review'].includes(post.state)) throw conflict(`A ${post.state} post cannot be cancelled here`);
-  db.run("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE type = 'publish.post' AND status IN ('queued', 'paused') AND json_extract(payload_json, '$.postId') = ?", nowIso(), postId);
-  stopChecks(db, postId);
-  setPost(db, postId, close
-    ? { state: 'cancelled', upload_session_json: null, recovery_hint: null, last_error: `You confirmed it is not on ${PLATFORM_NAMES[post.platform]}, so this post is closed. Nothing was uploaded.` }
-    : { state: 'cancelled', last_error: 'Cancelled by user' });
-  if (close) settleVideoState(db, post.content_id, 'Waiting post closed: not on the account');
-  else {
-    const open = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending')", post.content_id).n;
-    if (!open) moveContent(db, post.content_id, 'approved', 'Scheduled post cancelled');
-  }
-  return db.get('SELECT * FROM posts WHERE id = ?', postId);
+  return db.tx(() => {
+    db.run("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE type = 'publish.post' AND status IN ('queued', 'paused') AND json_extract(payload_json, '$.postId') = ?", nowIso(), postId);
+    stopChecks(db, postId);
+    setPost(db, postId, close
+      ? { state: 'cancelled', upload_session_json: null, recovery_hint: null, last_error: `You confirmed it is not on ${PLATFORM_NAMES[post.platform]}, so this post is closed. Nothing was uploaded.` }
+      : { state: 'cancelled', last_error: 'Cancelled by user' });
+    if (close) settleVideoState(db, post.content_id, 'Waiting post closed: not on the account');
+    else {
+      const open = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending')", post.content_id).n;
+      if (!open) moveContent(db, post.content_id, 'approved', 'Scheduled post cancelled');
+    }
+    auditPress(db, actor, close ? 'post.close_not_on_account' : 'post.cancel', post);
+    return db.get('SELECT * FROM posts WHERE id = ?', postId);
+  });
 }
 
-export function retryPost(db, postId) {
+/**
+ * His Retry. A planned time still ahead is kept (the post goes on then, not at once); a YouTube upload planned more than
+ * 15 minutes ahead with "upload early" on is sent now with that publish time, as Publish does. Without `settings` nothing
+ * is sent early. One transaction: a failure part-way queues nothing.
+ */
+export function retryPost(db, postId, { settings = null, actor = 'owner' } = {}) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
   // Instagram said "published" but the Reel was not found and he checked: it is not there. His Retry uploads afresh
@@ -309,11 +320,19 @@ export function retryPost(db, postId) {
   }
   const approval = activeApproval(db, post.content_id);
   if (!approval || approval.id !== post.approval_id) throw conflict('The approval for this post was revoked or replaced', manual ? replacedWaysOut(post.platform) : 'Approve the current version and publish it.');
-  stopChecks(db, postId);
-  setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: null, ...(manual ? { upload_session_json: null } : {}) });
-  const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
-  enqueue(db, { type: 'publish.post', payload: { postId }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}:retry` });
-  return db.get('SELECT * FROM posts WHERE id = ?', postId);
+  const planned = new Date(post.scheduled_at).getTime();
+  const ahead = planned > Date.now();
+  const early = ahead && post.platform === 'youtube' && settings?.publishing?.youtube?.uploadEarlyWithPublishAt === true && planned > Date.now() + 15 * 60_000;
+  const hint = ahead ? 'Retry pressed: it goes on at its planned time.' : null;
+  return db.tx(() => {
+    stopChecks(db, postId);
+    setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(manual ? { upload_session_json: null } : {}) });
+    const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
+    enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead && !early ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}:retry` });
+    if (ahead) followPlannedPost(db, post, hint);
+    auditPress(db, actor, 'post.retry', post);
+    return db.get('SELECT * FROM posts WHERE id = ?', postId);
+  });
 }
 
 function abortCheck(db) {

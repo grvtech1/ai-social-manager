@@ -154,11 +154,11 @@ export function registerGrowth(router, ctx) {
   // Check-ins (24 h, 72 h, 7 days) still waiting for numbers, and the numbers you type in.
   router.get('/api/analytics/due', (req, res) => ok(res, numbersDue(db, getSettings())));
   router.post('/api/posts/:id/numbers', async (req, res, { id }) => ok(res, recordNumbers(db, id, await readJson(req)), 201));
-  router.post('/api/posts/:id/retry', (req, res, { id }) => ok(res, retryPost(db, id)));
+  router.post('/api/posts/:id/retry', (req, res, { id }) => ok(res, retryPost(db, id, { settings: getSettings(), actor: req.viaPhone ? 'phone' : 'owner' })));
   router.post('/api/posts/:id/cancel', async (req, res, { id }) => {
     // notOnAccount: his confirmed "it is not on my account" for a post waiting for his check (see cancelPost).
     const body = await readJson(req, 10_000);
-    ok(res, cancelPost(db, id, { notOnAccount: body?.notOnAccount === true }));
+    ok(res, cancelPost(db, id, { notOnAccount: body?.notOnAccount === true, actor: req.viaPhone ? 'phone' : 'owner' }));
   });
   router.post('/api/posts/:id/cover', async (req, res, { id }) => {
     const { cover } = await readJson(req, 10_000);
