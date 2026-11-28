@@ -617,6 +617,8 @@ export const STRINGS = deepFreeze({
     wakeOff: 'Screen may turn off',
     smallerText: 'Smaller text',
     largerText: 'Larger text',
+    smallerShort: 'A−',
+    largerShort: 'A+',
     nextLabel: 'Next:',
   },
   // R4-V2 P6-CAL: the Calendar page (public/v2/features/calendar).

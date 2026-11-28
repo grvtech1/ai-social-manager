@@ -261,6 +261,29 @@ test('CSS: .pp-rec__next uses a muted text colour token (not a literal hex)', ()
   assert.ok(color && color.startsWith('var(--pp-text'), `color uses a text token; got "${color}"`);
 });
 
+// Review 29 Nov (HIGH): the phone block used to set .pp-rec__line { font-size: 2rem } and won the tie, so the size buttons did nothing on a phone.
+test('CSS phone: the line still takes its size from the custom property, the phone default is 2rem and every step is redefined for phones', () => {
+  assert.equal(decl(find(PHONE, '[data-kind="v2"] .pp-rec__line'), 'font-size'), 'var(--pp-rec-line-size)');
+  assert.equal(decl(find(PHONE, '[data-kind="v2"] .pp-rec'), '--pp-rec-line-size'), '2rem', 'phones keep the 2rem default they had');
+  const steps = [0, 1, 3, 4].map((n) => decl(find(PHONE, `[data-kind="v2"] .pp-rec[data-size="${n}"]`), '--pp-rec-line-size'));
+  assert.ok(steps.every(Boolean), `a phone value for every step: ${steps}`);
+  const rem = steps.map((v) => parseFloat(v));
+  assert.ok(rem[0] < rem[1] && rem[1] < 2 && 2 < rem[2] && rem[2] < rem[3], `phone steps grow around 2rem: ${steps}`);
+});
+
+// Review 29 Nov (MEDIUM): four buttons in the pinned bar left ~57 px each at 320 px. The bar keeps Back and Next only.
+test('the size buttons sit in their own small group, not in the pinned bar; short visible labels, full names for screen readers', async () => {
+  const r = rig();
+  await r.render();
+  r.key(' '); // line 2: Back is shown too
+  const bar = barOf(r.pageEl.markup);
+  assert.doesNotMatch(bar, /data-action="size(Up|Down)"/, 'no size button in the bar');
+  const group = /<div class="pp-rec__size"[^>]*>([\s\S]*?)<\/div>/.exec(r.pageEl.markup)?.[1] ?? '';
+  assert.match(group, /aria-label="Smaller text"[^>]*>A−</);
+  assert.match(group, /aria-label="Larger text"[^>]*>A\+</);
+  assert.equal(primaries(r.pageEl.markup), 1, 'still one primary button');
+});
+
 test('the transition property on .pp-rec__line does not include "all" (to prevent width/height animation)', () => {
   const lineRule = find(BASE, '[data-kind="v2"] .pp-rec__line');
   const transition = decl(lineRule, 'transition');
