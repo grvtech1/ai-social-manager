@@ -237,18 +237,18 @@ test('the size buttons are not shown on the done screen or the empty-script scre
 });
 
 // ---------- CSS: custom property for the line font size ----------
-test('CSS: .pp-rec__line uses var(--pp-rec-line-size) for font-size, not a literal value', () => {
+test('CSS: .pp-rec__line uses var(--_rec-line-size) for font-size, not a literal value', () => {
   const lineRule = find(BASE, '[data-kind="v2"] .pp-rec__line');
   assert.ok(lineRule, '.pp-rec__line rule exists');
   const fontSize = decl(lineRule, 'font-size');
-  assert.equal(fontSize, 'var(--pp-rec-line-size)', 'font-size is the size custom property');
+  assert.equal(fontSize, 'var(--_rec-line-size)', 'font-size is the size custom property');
 });
 
-test('CSS: the .pp-rec container defines --pp-rec-line-size as the default; data-size steps override it', () => {
+test('CSS: the .pp-rec container defines --_rec-line-size as the default; data-size steps override it', () => {
   const container = find(BASE, '[data-kind="v2"] .pp-rec');
   assert.ok(container, '.pp-rec base rule exists');
-  const defaultProp = decl(container, '--pp-rec-line-size');
-  assert.ok(defaultProp, '--pp-rec-line-size defined on the container');
+  const defaultProp = decl(container, '--_rec-line-size');
+  assert.ok(defaultProp, '--_rec-line-size defined on the container');
   // at least two data-size rules exist (the steps on each side of the default)
   const sizeRules = BASE.filter((rx) => /pp-rec\[data-size=/.test(rx.sel));
   assert.ok(sizeRules.length >= 2, `at least 2 data-size rules; got ${sizeRules.length}`);
@@ -263,9 +263,9 @@ test('CSS: .pp-rec__next uses a muted text colour token (not a literal hex)', ()
 
 // Review 29 Nov (HIGH): the phone block used to set .pp-rec__line { font-size: 2rem } and won the tie, so the size buttons did nothing on a phone.
 test('CSS phone: the line still takes its size from the custom property, the phone default is 2rem and every step is redefined for phones', () => {
-  assert.equal(decl(find(PHONE, '[data-kind="v2"] .pp-rec__line'), 'font-size'), 'var(--pp-rec-line-size)');
-  assert.equal(decl(find(PHONE, '[data-kind="v2"] .pp-rec'), '--pp-rec-line-size'), '2rem', 'phones keep the 2rem default they had');
-  const steps = [0, 1, 3, 4].map((n) => decl(find(PHONE, `[data-kind="v2"] .pp-rec[data-size="${n}"]`), '--pp-rec-line-size'));
+  assert.equal(decl(find(PHONE, '[data-kind="v2"] .pp-rec__line'), 'font-size'), 'var(--_rec-line-size)');
+  assert.equal(decl(find(PHONE, '[data-kind="v2"] .pp-rec'), '--_rec-line-size'), '2rem', 'phones keep the 2rem default they had');
+  const steps = [0, 1, 3, 4].map((n) => decl(find(PHONE, `[data-kind="v2"] .pp-rec[data-size="${n}"]`), '--_rec-line-size'));
   assert.ok(steps.every(Boolean), `a phone value for every step: ${steps}`);
   const rem = steps.map((v) => parseFloat(v));
   assert.ok(rem[0] < rem[1] && rem[1] < 2 && 2 < rem[2] && rem[2] < rem[3], `phone steps grow around 2rem: ${steps}`);
