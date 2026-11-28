@@ -13,7 +13,7 @@ import { announce } from '../../core/a11y.js';
 import { fmt } from '../../ui/button.js';
 import { STRINGS as S } from '../../strings/en.js';
 import { loadDetail } from '../videos/videos.api.js';
-import { linesFrom, start, next, back, isDone, keyAction } from './record.model.js';
+import { linesFrom, start, next, back, isDone, keyAction, DEFAULT_SIZE_STEP, clampStep, sizeUp, sizeDown } from './record.model.js';
 import { recordHtml, loadingHtml, problemHtml } from './record.view.js';
 import { failText } from '../../core/request.js';
 
@@ -48,8 +48,14 @@ export async function render(pageEl, rest, params, deps = {}) {
   let wakeState = null; // null = not asked yet (nothing is said), 'on' = the screen is held awake, 'off' = refused, unsupported or let go
   let asking = false;
 
+  // Persist the size step in localStorage so the choice survives a page refresh; always try/catch (storage can throw).
+  const LS_KEY = 'pp-rec-size-step';
+  const readStep = () => { try { const v = globalThis.localStorage?.getItem(LS_KEY); return v !== null ? clampStep(Number(v)) : DEFAULT_SIZE_STEP; } catch { return DEFAULT_SIZE_STEP; } };
+  const writeStep = (step) => { try { globalThis.localStorage?.setItem(LS_KEY, String(step)); } catch { /* ignore */ } };
+  let sizeStep = readStep();
+
   const draw = () => {
-    paint(pageEl, recordHtml(id, model, st, { wake: wakeState }));
+    paint(pageEl, recordHtml(id, model, st, { wake: wakeState, sizeStep }));
     pageEl.querySelector('[data-action="next"], .pp-rec__actions a')?.focus?.({ preventScroll: true });
   };
   async function hold() {
@@ -97,7 +103,8 @@ export async function render(pageEl, rest, params, deps = {}) {
     }
   }
 
-  const actions = { next: () => step(next), back: () => step(back), leave: () => go(id ? `#/videos/${encodeURIComponent(id)}` : '#/videos'), retry: () => open() };
+  const changeSize = (fn) => { sizeStep = fn(sizeStep); writeStep(sizeStep); if (model?.lines.length) draw(); };
+  const actions = { next: () => step(next), back: () => step(back), leave: () => go(id ? `#/videos/${encodeURIComponent(id)}` : '#/videos'), retry: () => open(), sizeUp: () => changeSize(sizeUp), sizeDown: () => changeSize(sizeDown) };
   const onKey = (ev) => {
     const action = keyAction(ev);
     if (!action) return;

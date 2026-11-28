@@ -5,7 +5,12 @@
    outline, and the counter says the same in words.
    Phone (wave 4): the page is a column that fills the screen; the line area (.pp-rec__main) takes the space and scrolls, the button bar
    (.pp-rec__bar) sticks to the bottom with a safe-area gap, so Next line is always in the same place under the thumb. */
-[data-kind="v2"] .pp-rec { display: flex; flex-direction: column; gap: var(--pp-space-5); box-sizing: border-box; min-height: 100dvh; max-width: 60rem; margin-inline: auto; padding: var(--pp-page-pad); }
+/* Default size (index 2 of SIZE_STEPS = 2.75rem/3.5rem); data-size overrides the custom property only for non-default steps. */
+[data-kind="v2"] .pp-rec { --pp-rec-line-size: 2.75rem; --pp-rec-line-height: 3.5rem; display: flex; flex-direction: column; gap: var(--pp-space-5); box-sizing: border-box; min-height: 100dvh; max-width: 60rem; margin-inline: auto; padding: var(--pp-page-pad); }
+[data-kind="v2"] .pp-rec[data-size="0"] { --pp-rec-line-size: 1.75rem; --pp-rec-line-height: 2.25rem; }
+[data-kind="v2"] .pp-rec[data-size="1"] { --pp-rec-line-size: 2.25rem; --pp-rec-line-height: 2.75rem; }
+[data-kind="v2"] .pp-rec[data-size="3"] { --pp-rec-line-size: 3.5rem; --pp-rec-line-height: 4.25rem; }
+[data-kind="v2"] .pp-rec[data-size="4"] { --pp-rec-line-size: 4.5rem; --pp-rec-line-height: 5.5rem; }
 [data-kind="v2"] .pp-rec__head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--pp-space-2) var(--pp-space-4); }
 [data-kind="v2"] .pp-rec__id { display: grid; gap: var(--pp-space-1); min-width: 0; }
 [data-kind="v2"] .pp-rec__head .strip { margin: 0; }
@@ -17,7 +22,10 @@
 [data-kind="v2"] .pp-rec__frame.is-done { background: var(--pp-accent); border-color: var(--pp-accent); }
 [data-kind="v2"] .pp-rec__frame.is-now { height: var(--pp-space-5); background: var(--pp-surface-selected); border-color: var(--pp-text); border-width: var(--pp-stroke-loud); }
 [data-kind="v2"] .pp-rec__progress { margin: 0; }
-[data-kind="v2"] .pp-rec__line { margin: 0; font-size: 2.75rem; line-height: 3.5rem; font-weight: 700; overflow-wrap: anywhere; }
+/* font-size uses the custom property so a size step change only updates the data-size attribute on the container. */
+[data-kind="v2"] .pp-rec__line { margin: 0; font-size: var(--pp-rec-line-size); line-height: var(--pp-rec-line-height); font-weight: 700; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-rec__next { margin: 0; color: var(--pp-text-muted); font-size: 1rem; line-height: 1.5rem; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-rec__next-label { font-weight: 700; }
 [data-kind="v2"] .pp-rec__done { margin: 0; font-size: 2rem; line-height: 2.5rem; font-weight: 700; }
 [data-kind="v2"] .pp-rec__sub { margin: 0; font-size: 1.25rem; line-height: 1.75rem; color: var(--pp-text-2); }
 [data-kind="v2"] .pp-rec__actions { display: flex; flex-wrap: wrap; gap: var(--pp-space-3); align-items: center; }
