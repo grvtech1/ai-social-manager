@@ -38,7 +38,9 @@ export function channelFit({ title, summary = '', publisher = '' }) {
 
   // Off-channel: items with no AI in the title that belong to other verticals
   if (!aiTitle) {
-    const off = DEALS_X.test(t) ? 'deal/price drop'
+    // A device's price in India (iPhone price cut in India) is buying news for his viewers, not a store deal.
+    const indiaDevicePrice = INDIA.test(t) && /\bprices?\b/i.test(t) && TECH_TERMS.test(t) && !US_PRICE.test(t);
+    const off = DEALS_X.test(t) && !indiaDevicePrice ? 'deal/price drop'
       : ENTERTAINMENT.test(t) ? 'entertainment'
       : ODDITY.test(t) ? 'science/nature oddity'
       : HOME.test(t) && !TECH_TERMS.test(t) ? 'home how-to'
