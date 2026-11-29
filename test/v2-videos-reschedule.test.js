@@ -173,6 +173,18 @@ test('when the other videos cannot be read, the dialog still works and says the 
   assert.equal(t.sent.length, 1);
 });
 
+test('a server error with a v1 page name in its hint renders the hint as a link (whereToFix wiring)', async () => {
+  const refuse = async () => { throw Object.assign(new Error('API key is invalid.'), { hint: 'Update the key in Setup → Secrets.' }); };
+  const t = setup({ send: refuse });
+  t.primary().click();
+  await until(() => t.q('#resched-send-err').hidden === false);
+  const errEl = t.q('#resched-send-err');
+  const link = errEl.querySelector('a');
+  assert.ok(link !== null, 'a link must be inside resched-send-err when hint names a v1 page');
+  assert.equal(link.getAttribute('href'), '#/settings/ai?tab=secrets');
+  assert.match(link.textContent, /Settings › AI and keys › Keys/);
+});
+
 test('the words are in the strings file, plain English, and the dialog has no markup string of its own', async () => {
   const R = STRINGS.videos.reschedule;
   assert.equal(R.title, 'Change time');
