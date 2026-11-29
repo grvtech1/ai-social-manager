@@ -286,7 +286,8 @@ test('every field in the tables has a kind the form can draw, a label in strings
 });
 
 test('the tabs of each section: legacy tab names that F2 maps into a section open the matching tab', () => {
-  assert.ok(F.TAB_ORDER.brand.includes('creator') && F.TAB_ORDER.brand.includes('memory') && F.TAB_ORDER.brand.includes('theme'), 'theme is a tab without save-bar fields');
+  assert.ok(F.TAB_ORDER.brand.includes('creator') && F.TAB_ORDER.brand.includes('memory'), 'brand has creator and memory');
+  assert.equal(F.TAB_ORDER.brand.includes('theme'), false, 'theme tab removed from brand; it moved to the page-bar button');
   assert.ok(F.TAB_ORDER.rules.includes('publishing') && F.TAB_ORDER.rules.includes('comment-dm'));
   assert.deepEqual(F.TAB_ORDER.voice.slice(0, 1), ['voice']);
 });

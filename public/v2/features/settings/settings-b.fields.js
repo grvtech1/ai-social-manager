@@ -190,10 +190,10 @@ const COMMENTS = [
   f('community.keywordDm.followAsk', 'switch', MORE),
 ];
 
-/** section -> tab -> fields. A tab with no fields (Theme) is drawn by its view. Tab ids that v1 had (creator, memory, theme, publishing, comment-dm) are kept. */
+/** section -> tab -> fields. Tab ids that v1 had (creator, memory, publishing, comment-dm) are kept. Theme moved to the page-bar button. */
 export const FIELDS = Object.freeze({
   voice: freezeAll({ voice: VOICE, captions: CAPTIONS, video: VIDEO, sound: SOUND, recordings: RECORDINGS, reel: REEL }),
-  brand: freezeAll({ creator: CREATOR, look: LOOK, presenter: PRESENTER, memory: MEMORY, theme: [] }),
+  brand: freezeAll({ creator: CREATOR, look: LOOK, presenter: PRESENTER, memory: MEMORY }),
   rules: freezeAll({ publishing: PUBLISHING, platforms: PLATFORMS, auto: AUTO, automation: AUTOMATION, 'comment-dm': COMMENTS }),
 });
 

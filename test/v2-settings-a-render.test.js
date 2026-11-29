@@ -93,8 +93,30 @@ test('Accounts: on a phone every button names the laptop reason and nothing is a
 
 test('Accounts: the account cards expose a disclosure for what each one needs, and a missing key says so with a reason on the button', () => {
   const out = str(accounts.accountsHtml({ accounts: ACCOUNTS, settings: SETTINGS, phone: null }, {}));
-  assert.equal(count(out, /<details class="pp-set-details"[^>]*><summary>What this needs/g), 3);
+  assert.equal(count(out, /<details class="pp-set-details"[^>]*><summary><span>What this needs<\/span>/g), 3);
   assert.match(out, new RegExp(T.accounts.needs.facebookKeys));
+});
+
+test('needsHtml: "What this needs" summary wraps title and state in spans so flex gap separates them (no space text node in flex)', () => {
+  const out = str(accounts.accountsHtml({ accounts: ACCOUNTS, settings: SETTINGS, phone: null }, {}));
+  assert.doesNotMatch(out, /What this needs <span/, 'bare text + space + span collapses in CSS flex');
+  assert.match(out, /<summary><span>What this needs<\/span><span class="pp-set-meta">/, 'title and state are in separate spans');
+});
+
+test('checklist: collapses to a Show button when all required steps are done; phone is optional', () => {
+  const allRequired = {
+    settings: { brand: { name: 'AI Pop', handles: { youtube: 'y' } }, production: { voice: { provider: 'kokoro' } } },
+    accounts: { youtube: { status: 'connected' }, instagram: { status: 'connected' }, facebook: { status: 'connected' } },
+    phone: null,
+  };
+  const out = str(accounts.accountsHtml(allRequired, {}));
+  assert.match(out, /data-action="show-setup"/, 'Show button present when all required steps done and phone optional');
+  // phone done too: still collapsed since all steps including phone are done
+  const withPhone = str(accounts.accountsHtml({ ...allRequired, phone: { serving: true, devices: [{ id: 'd1', name: 'Phone' }] } }, {}));
+  assert.match(withPhone, /data-action="show-setup"/, 'Show button present when all steps including phone are done');
+  // YT missing: not all required done, full checklist shown
+  const ytMissing = { ...allRequired, accounts: { youtube: { status: 'disconnected' }, instagram: { status: 'connected' }, facebook: { status: 'connected' } } };
+  assert.doesNotMatch(str(accounts.accountsHtml(ytMissing, {})), /data-action="show-setup"/, 'No Show button when a required step is not done');
 });
 
 test('Phone: steps, one primary button, devices with a remove button that names the phone, no key or token', () => {
@@ -682,7 +704,7 @@ test('"What this needs" is never a bare heading: it says how many things are mis
 });
 
 test('"What this needs" on a phone is closed by default (short page), keeps its "N things are missing" summary, and a tap opens it; wide screens still open it', () => {
-  const needs = (out) => (out.match(/<details class="pp-set-details"[^>]*><summary>What this needs[\s\S]*?<\/summary>/g) ?? []);
+  const needs = (out) => (out.match(/<details class="pp-set-details"[^>]*><summary><span>What this needs<\/span>[\s\S]*?<\/summary>/g) ?? []);
   const phoneOut = str(accounts.accountsHtml({ accounts: ACCOUNTS, settings: SETTINGS, phone: null }, { open: false }));
   assert.equal(needs(phoneOut).length, 3);
   assert.equal(needs(phoneOut).filter((b) => / open/.test(b.split('>')[0])).length, 0, 'closed on a phone');

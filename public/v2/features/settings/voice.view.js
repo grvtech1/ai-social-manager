@@ -23,6 +23,8 @@ const MAX_CLIP_BYTES = 30 * 1024 * 1024;
 
 const soft = (promise) => promise.catch(() => null);
 const value = (panel, path, input) => panel.querySelector(`[data-path="${path}"] ${input}`)?.value;
+const PROVIDER_PATH = 'production.voice.provider';
+const CLONE_ENGINES = new Set(['indicf5', 'voxcpm2']);
 
 function sampleCard() {
   return html`<section class="pps-card" aria-labelledby="pps-sample-h"><h3 class="pps-card-h" id="pps-sample-h">${C.previewTitle}</h3>
@@ -47,24 +49,59 @@ function windowsCard(list) {
   return html`<section class="pps-card" aria-labelledby="pps-win-h"><h3 class="pps-card-h" id="pps-win-h">${C.windowsTitle}</h3>${rows.length ? html`<ul class="pps-list">${rows}</ul>` : html`<p class="hint">${C.windowsNone}</p>`}<p class="hint">${C.windowsHelp}</p></section>`;
 }
 
-/** The three cards of the Voice tab. Returns the function that stops listening. */
+/** Update which cards are hidden based on the current engine and whether a voice clip is ready. */
+function syncEngineCards(root, engine, hasClip) {
+  const isClone = CLONE_ENGINES.has(engine);
+  const sampleSec = root.querySelector('[aria-labelledby="pps-sample-h"]');
+  const refSec = root.querySelector('[aria-labelledby="pps-ref-h"]');
+  const winSlot = root.querySelector('#pps-win-slot');
+  const readiness = root.querySelector('#pps-clone-readiness');
+  if (sampleSec) sampleSec.hidden = engine !== 'kokoro';
+  if (refSec) refSec.hidden = !isClone;
+  if (winSlot) winSlot.hidden = engine !== 'sapi';
+  if (readiness) readiness.hidden = !isClone || Boolean(hasClip);
+}
+
+/** The cards of the Voice tab. Returns the function that stops listening. */
 export function voiceCards(panel, ctx) {
   const paint = ctx.paint ?? mount;
-  const root = appendCards(panel, html`${sampleCard()}${referenceCard()}<div id="pps-win-slot"></div>`, { paint: ctx.paint });
+  const root = appendCards(panel, html`<p class="hint" id="pps-clone-readiness" hidden>${C.needsClip}</p>${sampleCard()}${referenceCard()}<div id="pps-win-slot"></div>`, { paint: ctx.paint });
   let alive = true; // the card is filled by answers that arrive later; the page may not be on screen yet, so "connected" is not the test
   const $ = (id) => root.querySelector(`#${id}`);
   let busy = false;
+  let clipReady = false;
   const err = (text, controlId = null) => { showCardError(root, 'pps-ref-err', text, controlId); if (text) ctx.say('assertive', text); };
 
+  const getEngine = () => panel.querySelector(`[data-path="${PROVIDER_PATH}"] select`)?.value ?? ctx.edits?.baselineValue?.(PROVIDER_PATH) ?? 'kokoro';
+
   const paintRef = (ref) => {
+    clipReady = Boolean(ref?.ready);
+    if (!$('pps-ref-status')) return; // ref card may be hidden; elements still in DOM so it's safe
     $('pps-ref-status').textContent = ref?.ready ? C.refNow.replace('{name}', ref.name ?? '') : C.refNone;
     $('pps-ref-clear').hidden = !ref?.ready;
     if (ref?.transcript && !$('pps-ref-text').value) $('pps-ref-text').value = ref.transcript;
+    syncEngineCards(root, getEngine(), clipReady);
   };
   const loadRef = async () => paintRef(await soft(ctx.api('GET', '/api/settings/voice-ref')));
-  loadRef();
-  soft(ctx.api('GET', '/api/voices/kokoro')).then((k) => { if (k) $('pps-model-status').textContent = k.modelReady ? C.modelReady : C.modelMissing; });
-  soft(ctx.api('GET', '/api/voices')).then((list) => { if (alive) paint($('pps-win-slot'), windowsCard(list)); });
+
+  const initialEngine = getEngine();
+  syncEngineCards(root, initialEngine, false);
+  if (CLONE_ENGINES.has(initialEngine)) loadRef();
+  if (initialEngine === 'kokoro') soft(ctx.api('GET', '/api/voices/kokoro')).then((k) => { if (k) $('pps-model-status').textContent = k.modelReady ? C.modelReady : C.modelMissing; });
+  if (initialEngine === 'sapi') soft(ctx.api('GET', '/api/voices')).then((list) => { if (alive) paint($('pps-win-slot'), windowsCard(list)); });
+
+  // React to engine changes: show/hide cards, lazy-load data for the new engine
+  let windowsLoaded = initialEngine === 'sapi';
+  const onProviderChange = (ev) => {
+    const ctl = ev.target.closest?.('.pps-ctl');
+    if (!ctl || ctl.dataset.path !== PROVIDER_PATH) return;
+    const eng = ctl.querySelector('select')?.value ?? getEngine();
+    syncEngineCards(root, eng, clipReady);
+    if (CLONE_ENGINES.has(eng) && !clipReady) loadRef();
+    if (eng === 'kokoro' && !$('pps-model-status').textContent) soft(ctx.api('GET', '/api/voices/kokoro')).then((k) => { if (alive && k) $('pps-model-status').textContent = k.modelReady ? C.modelReady : C.modelMissing; });
+    if (eng === 'sapi' && !windowsLoaded) { windowsLoaded = true; soft(ctx.api('GET', '/api/voices')).then((list) => { if (alive) paint($('pps-win-slot'), windowsCard(list)); }); }
+  };
+  panel.addEventListener('change', onProviderChange);
 
   async function sample(btn) {
     const speed = parseControl('number', value(panel, SPEED_PATH, 'input'), { min: 0.7, max: 1.4 });
@@ -139,7 +176,7 @@ export function voiceCards(panel, ctx) {
     else if (btn.dataset.action === 'ref-clear') clearRef(btn);
   };
   root.addEventListener('click', onClick);
-  return () => { alive = false; root.removeEventListener('click', onClick); };
+  return () => { alive = false; root.removeEventListener('click', onClick); panel.removeEventListener('change', onProviderChange); };
 }
 
 export async function render(host, _rest, _params, ctx) {

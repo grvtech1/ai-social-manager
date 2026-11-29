@@ -158,16 +158,18 @@ export function setBusy(root, ids, on) {
 }
 
 /**
- * mountForm(host, { section, tabs, ctx, label })
+ * mountForm(host, { section, tabs, ctx, label, selected? })
  *   tabs: [{ id, label, defs, extra?(panelEl, ctx) -> cleanup|void }]; ctx: { edits (the edit store), laptop, serverOptions? }
+ *   selected: fallback tab id when the ?tab= param is absent or not in the tab list (e.g. LEGACY_TAB alias).
  * Draws a pp-tabs set into `host` (the tab named in ?tab= opens first), reports every change to ctx.edits, and returns { tabs, destroy }.
  */
-export function mountForm(host, { section, tabs, ctx, label }) {
+export function mountForm(host, { section, tabs, ctx, label, selected }) {
   const defs = new Map(tabs.flatMap((t) => t.defs.map((d) => [d.path, d])));
   const cleanups = [];
   const set = createTabs({
     label,
     doc: host.ownerDocument,
+    selected,
     tabs: tabs.map((t) => ({
       id: t.id,
       label: T.tabs[section][t.id],

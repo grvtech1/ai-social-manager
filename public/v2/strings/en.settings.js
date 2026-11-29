@@ -59,6 +59,7 @@ export const settingsB = {
     refNeedFile: 'Choose a .wav or .mp3 file first.', refTooBig: 'The clip is larger than 30 MB.', refNeedConsent: 'Tick the box to confirm this is your own voice.', refNeedText: 'Write what you say in the clip.',
     immediate: 'The buttons on this card act at once. They do not use the save bar.',
     windowsTitle: 'Windows voices on this PC', windowsNone: 'None found.', windowsHelp: 'Add more under Windows Settings, Time and language, Speech.',
+    needsClip: 'This engine needs your voice clip to work. Upload it in the card below.',
   },
   photoCard: {
     title: 'Your presenter photo', body: 'Use a front-facing photo with even light and a plain background, head and shoulders, at least 1080 pixels wide. It is used in your videos with your photo and on covers, so it appears wherever those are posted. It is kept on this PC. It also goes to your Kaggle render account when cloud rendering is on, and to your backup folder if you set one. It is never sent to an AI.',
@@ -346,7 +347,7 @@ export const settingsA = {
       connectedNoName: 'Connected.',
     },
     setup: {
-      title: 'Get set up', count: '{done} of {total} done', allDone: 'Everything is set up.', done: 'Done', todo: 'To do', edit: 'Edit', connect: 'Connect', choose: 'Choose', setUp: 'Set up',
+      title: 'Get set up', count: '{done} of {total} done', allDone: 'Everything is set up.', done: 'Done', todo: 'To do', edit: 'Edit', connect: 'Connect', choose: 'Choose', setUp: 'Set up', show: 'Show steps',
       steps: { brand: 'Brand name and handles', youtube: 'YouTube connected', instagram: 'Instagram connected', facebook: 'Facebook Page connected', voice: 'How your videos are voiced', phone: 'Phone access with a paired phone' },
     },
     mode: 'Publishing mode: {mode}.', modes: { export_only: 'export only', publish_approved: 'publish approved videos', auto: 'automatic' }, changeMode: 'Change it in Publishing rules',

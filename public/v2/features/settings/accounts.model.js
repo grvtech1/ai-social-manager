@@ -122,7 +122,7 @@ const connected = (accounts, p) => accounts?.[p]?.status === 'connected';
 
 /**
  * The "Get set up" list: six real facts, each done or not, and the first one still to do. `phone` is GET /api/phone, or null when not known
- * (then the phone step stays "to do": nothing is marked done by guess).
+ * (then the phone step stays "to do": nothing is marked done by guess). The phone step is optional (the app works without it).
  */
 export function setupChecklist({ settings, accounts, phone }) {
   const S = T.accounts.setup.steps;
@@ -133,10 +133,11 @@ export function setupChecklist({ settings, accounts, phone }) {
     { id: 'instagram', label: S.instagram, done: connected(accounts, 'instagram'), target: 'instagram', cta: T.accounts.setup.connect },
     { id: 'facebook', label: S.facebook, done: connected(accounts, 'facebook'), target: 'facebook', cta: T.accounts.setup.connect },
     { id: 'voice', label: S.voice, done: Boolean(settings?.production?.voice?.provider), href: '#/settings/voice', cta: T.accounts.setup.choose },
-    { id: 'phone', label: S.phone, done: Boolean(phone?.serving && phone?.devices?.length > 0), href: '#/settings/accounts?tab=phone', cta: T.accounts.setup.setUp },
+    { id: 'phone', label: S.phone, done: Boolean(phone?.serving && phone?.devices?.length > 0), href: '#/settings/accounts?tab=phone', cta: T.accounts.setup.setUp, optional: true },
   ].map((s) => Object.freeze(s));
   const done = steps.filter((s) => s.done).length;
-  return Object.freeze({ steps, done, total: steps.length, next: steps.find((s) => !s.done) ?? null });
+  const requiredDone = steps.filter((s) => !s.optional).every((s) => s.done);
+  return Object.freeze({ steps, done, total: steps.length, next: steps.find((s) => !s.done) ?? null, requiredDone });
 }
 
 /** The Tailscale steps, each done or to do (GET /api/phone). null when unknown: all to do. */

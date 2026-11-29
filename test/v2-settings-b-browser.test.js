@@ -16,7 +16,7 @@ const routed = /key:\s*'settings'[\s\S]{0,400}kind:\s*'v2'/.test(read('public/v2
 const styled = read('public/v2/css/v2.css').includes('features/settings-rules.css');
 const skip = shellSkip ?? (!routed ? 'needs the settings row of core/routes.js to be kind: v2 (P7-S2 report)' : !styled ? 'needs the settings-rules.css import in v2.css (P7-S2 report)' : undefined);
 
-const SECTIONS = { brand: ['creator', 'look', 'presenter', 'memory', 'theme'], voice: ['voice', 'captions', 'video', 'sound', 'recordings', 'reel'], rules: ['publishing', 'platforms', 'auto', 'automation', 'comment-dm'] };
+const SECTIONS = { brand: ['creator', 'look', 'presenter', 'memory'], voice: ['voice', 'captions', 'video', 'sound', 'recordings', 'reel'], rules: ['publishing', 'platforms', 'auto', 'automation', 'comment-dm'] };
 const MAX_PHONE_HEIGHT = 2500;
 const MIN_TARGET = 44;
 
@@ -149,7 +149,7 @@ test('browser 1440: the tabs work by keyboard and keep ?tab= in the address; an 
   await s.open('#/setup?tab=theme');
   await s.wait('document.querySelector("#view [role=tab]") !== null');
   assert.equal(await s.evalJs('document.querySelector("#view h1").textContent'), 'Brand and look');
-  assert.equal(await s.evalJs('document.querySelector("#view [role=tab][aria-selected=true]").dataset.tab'), 'theme');
+  assert.equal(await s.evalJs('document.querySelector("#view [role=tab][aria-selected=true]").dataset.tab'), 'look', '?tab=theme legacy alias opens the look tab');
 });
 
 test('browser 1440: leaving with unsaved changes asks first; Esc stays and keeps the value', { skip }, async (t) => {
@@ -201,15 +201,46 @@ test('browser 1440: a section that S1 has not delivered yet still opens (the ear
   }
 });
 
-test('browser 1440: the theme changes at once and is kept', { skip }, async (t) => {
+test('browser 1440: the page-bar theme button cycles the theme at once', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/brand');
+  await s.wait('document.querySelector("[data-action=theme]") !== null');
+  const before = await s.evalJs('document.documentElement.getAttribute("data-theme")');
+  await s.evalJs('document.querySelector("[data-action=theme]").click()');
+  const after = await s.evalJs('document.documentElement.getAttribute("data-theme")');
+  assert.notEqual(after, before, 'theme changed after the page-bar button click');
+  // restore: click until we get back to the original value (auto → light → dark → auto)
+  for (let i = 0; i < 3; i++) {
+    if (await s.evalJs('document.documentElement.getAttribute("data-theme")') === before) break;
+    await s.evalJs('document.querySelector("[data-action=theme]").click()');
+  }
+});
+
+test('browser: ?tab=theme on the brand section opens the look tab (LEGACY_TAB alias)', { skip }, async (t) => {
   const s = await need(t);
   if (!s) return;
   await s.open('#/settings/brand?tab=theme');
-  await s.wait('document.querySelector("[name=pps-theme]") !== null');
-  await s.evalJs('document.querySelector("[name=pps-theme][value=dark]").click()');
-  assert.equal(await s.evalJs('document.documentElement.getAttribute("data-theme")'), 'dark');
-  await s.evalJs('document.querySelector("[name=pps-theme][value=auto]").click()');
-  assert.equal(await s.evalJs('document.documentElement.getAttribute("data-theme")'), null);
+  await s.wait('document.querySelector("#view [role=tab]") !== null');
+  assert.equal(await s.evalJs('document.querySelector("#view h1").textContent'), 'Brand and look');
+  assert.equal(await s.evalJs('document.querySelector("#view [role=tab][aria-selected=true]").dataset.tab'), 'look', '?tab=theme falls through to the look tab');
+});
+
+test('browser: switching voice engine from Kokoro to VoxCPM2 hides the sample card and shows the clip card', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/voice?tab=voice');
+  await s.wait('document.querySelector("#pps-production-voice-provider") !== null');
+  // initial state: kokoro is the saved engine — sample card visible, clip card hidden
+  assert.equal(await s.evalJs('document.querySelector("[aria-labelledby=pps-sample-h]")?.hidden ?? true'), false, 'sample card visible for kokoro');
+  assert.equal(await s.evalJs('document.querySelector("[aria-labelledby=pps-ref-h]")?.hidden ?? false'), true, 'clip card hidden for kokoro');
+  // switch to VoxCPM2
+  await s.evalJs('const sel = document.querySelector("#pps-production-voice-provider"); sel.value = "voxcpm2"; sel.dispatchEvent(new Event("change", { bubbles: true }))');
+  await s.sleep(60);
+  assert.equal(await s.evalJs('document.querySelector("[aria-labelledby=pps-sample-h]")?.hidden ?? false'), true, 'sample card hidden after switch to voxcpm2');
+  assert.equal(await s.evalJs('document.querySelector("[aria-labelledby=pps-ref-h]")?.hidden ?? true'), false, 'clip card shown after switch to voxcpm2');
+  await s.evalJs('document.querySelector("#view .savebar [data-action=discard]")?.click()');
+  await s.sleep(60);
 });
 
 test('browser 1440: the Reel engine tab asks the real status route: a fresh app has the switch off, and says so without a path of this PC', { skip }, async (t) => {
