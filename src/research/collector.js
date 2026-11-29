@@ -33,6 +33,13 @@ export const keepsItem = (source, item, scope) => {
   if (source.topics.includes('howto')) return true;
   // General (newspaper) feeds need full scope check.
   if (source.topics.includes('general')) return inScope(title, scope, item.summary);
+  // Community (Hacker News) items: keep only AI-lane stories, plus consumer-security (fit >= 0.6).
+  // Off-channel HN items (Lua tutorials, earthquakes, retro oddities) are dropped here so they
+  // never reach the DB. This mirrors the hnDrop flag computed by channelFit.
+  if (source.topics.includes('community')) {
+    const fitResult = channelFit({ title, summary: String(item.summary ?? ''), publisher: 'Hacker News' });
+    return !fitResult.hnDrop;
+  }
   // Dedicated AI/developer/security feeds: item passed the BUSINESS gate above, so keep it.
   // Security-topic feeds (topics: ["security"]) always reach here — they are not "general"
   // (which requires inScope) and not "howto". Every non-business item from Krebs, THN,
@@ -389,7 +396,8 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
     }
 
     // HN top stories: free discovery using the official Firebase API (no key required).
-    // Only AI/tech items pass keepsItem; deduped against existing evidence by URL.
+    // keepsItem(community) drops off-channel HN items (Lua tutorials, earthquakes, etc.);
+    // only AI-lane and consumer-security (tech_security fit >= 0.6) stories enter the DB.
     try {
       const hnStories = await fetchHnTopStories(safeFetch, { count: 20 });
       const hnSource = { topics: ['community'], trust_tier: 'community', is_vendor: false };
