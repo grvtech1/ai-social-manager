@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scoreTopic } from '../src/research/score.js';
-import { pickWeeklyTopics, tierOfUrl, whyChips } from '../public/js/picks.js';
+import { pickWeeklyTopics, tierOfUrl, whyChips, sameStory, words } from '../public/js/picks.js';
 
 // Minimal evidence fixture (one primary vendor source).
 const primaryEv = [{ trust_tier: 'primary', is_vendor: true, publisher: 'OpenAI', status: 'active', published_at: new Date().toISOString(), claims: [] }];
@@ -220,4 +220,16 @@ test('pickWeeklyTopics accepts a Date object or ISO string as "now"', () => {
   const r2 = pickWeeklyTopics([t], '2026-10-11T00:00:00Z');
   assert.equal(r1.length, 1);
   assert.equal(r2.length, 1);
+});
+
+// C6: sameStory and words are now exported for use by daily.js.
+test('sameStory and words are exported from picks.js (C6)', () => {
+  assert.equal(typeof sameStory, 'function', 'sameStory must be an exported function');
+  assert.equal(typeof words, 'function', 'words must be an exported function');
+  // Verify sameStory behaviour is unchanged: two titles sharing enough words are the same story.
+  const a = words('Gemini Tasks ab India mein free');
+  const b = words('Gemini Tasks is now free in India');
+  assert.ok(sameStory(a, b), 'two Gemini Tasks titles must be the same story');
+  const c = words('WhatsApp adds schedule messages feature');
+  assert.ok(!sameStory(a, c), 'Gemini Tasks and WhatsApp are different stories');
 });

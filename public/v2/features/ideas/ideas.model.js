@@ -57,18 +57,37 @@ export function toIdea(topic, now = Date.now()) {
     big: Boolean(topic.demand?.bigStory),
     timeSensitive: topic.kind === 'time_sensitive',
     expiresAt: topic.expires_at ?? null,
+    // daily: { rank, why } when this topic was ranked by GET /api/topics pickDaily; null otherwise
+    daily: topic.daily ? Object.freeze({ rank: topic.daily.rank, why: String(topic.daily.why ?? '') }) : null,
+    // insight: one-sentence plain-text from C7 (free AI, capped at 200 chars); null when unavailable
+    insight: text(topic.demand?.insight?.text).slice(0, 200) || null,
   });
 }
 
-/** The queue order: big stories, the week's picks, then everything else in the order the server sent (score, high first). */
+/**
+ * The queue order: daily picks first (topics with .daily.rank from GET /api/topics), then big
+ * stories from the remainder, then the week's picks, then everything else in score order.
+ * When no topic carries a daily rank (e.g. older API or offline fixture), behaviour falls back
+ * to the previous big-stories-first order so the page never goes blank.
+ */
 export function buildIdeas(topics, now = Date.now()) {
   const open = (Array.isArray(topics) ? topics : []).filter((t) => isTopic(t) && (!t.status || t.status === 'candidate'));
-  const lane = bigStoryLane(open);
+
+  // 1. Daily picks (annotated by GET /api/topics), sorted by rank asc
+  const daily = open
+    .filter((t) => t.daily?.rank)
+    .sort((a, b) => (a.daily.rank - b.daily.rank) || (b.score ?? 0) - (a.score ?? 0));
+  const dailyIds = new Set(daily.map((t) => t.id));
+
+  // 2. Remainder: big stories → weekly picks → rest (backward compat for topics without a daily rank)
+  const remainder = open.filter((t) => !dailyIds.has(t.id));
+  const lane = bigStoryLane(remainder);
   const taken = new Set(lane.map((t) => t.id));
-  const picks = pickWeeklyTopics(open.filter((t) => !taken.has(t.id)), now);
+  const picks = pickWeeklyTopics(remainder.filter((t) => !taken.has(t.id)), now);
   picks.forEach((t) => taken.add(t.id));
-  const rest = open.filter((t) => !taken.has(t.id));
-  return Object.freeze([...lane, ...picks, ...rest].map((t) => toIdea(t, now)));
+  const rest = remainder.filter((t) => !taken.has(t.id));
+
+  return Object.freeze([...daily, ...lane, ...picks, ...rest].map((t) => toIdea(t, now)));
 }
 
 // ---------- the queue (immutable) ----------

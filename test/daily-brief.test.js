@@ -136,6 +136,44 @@ test('a part that cannot be made is left out and named; the rest of the brief st
   }
 });
 
+// C6: when topics have lane data (demand.fit.lane set by rescoreTopic), makeToday uses pickDaily.
+// Three picks with why lines; no off-lane topics; tech cap applied.
+test('C6 makeToday: when topics have lane data, brief shows 3 picks with why lines', async () => {
+  const db = freshDb('brief-daily');
+  try {
+    const settings = settingsFor(db, {});
+    await publishedVideo(db, settings, { title: 'Gemini trick karo', ageH: 26, numbers: { views: 50 } });
+    // Insert topics with demand.fit.lane set (simulating post-rescoreTopic state)
+    const laned = (title, lane, score) => {
+      const id = newId('top');
+      db.run(`INSERT INTO topics (id, title, pillar, series, kind, status, score, label, demand_json, evidence_ids_json, origin, expires_at, created_at, updated_at)
+        VALUES (?, ?, 'tutorial', 'ai-in-30', 'time_sensitive', 'candidate', ?, 'editorial_recommendation', ?, '[]', 'research', ?, ?, ?)`,
+        id, title, score, JSON.stringify({ fit: { lane, fit: 0.8, why: [] } }), before(-72), before(5), before(5));
+      return id;
+    };
+    laned('Claude Duet India mein available', 'ai_use', 0.78);
+    laned('Gemini se aaj kya karein', 'ai_trick', 0.72);
+    laned('WhatsApp schedule messages', 'tech_fix', 0.65);
+    laned('AI safety news this week', 'ai_safety', 0.61);
+    // Off-lane: should not appear
+    laned('How to remove shower glass stains', 'off', 0.95);
+    const b = dailyBrief(db, settings, { now: NOW });
+    const make = b.sections.find((s) => s.key === 'make');
+    assert.ok(make, '"make" section present');
+    // Up to 3 picks (no tech cap exceeded since there is only 1 tech topic)
+    assert.ok(make.lines.length <= 3, `at most 3 lines, got ${make.lines.length}`);
+    assert.ok(make.lines.length >= 1, 'at least 1 line');
+    // Off-lane topic title must not appear
+    assert.ok(make.lines.every((l) => !l.includes('shower glass')), 'off-lane topics must not appear');
+    // Each line should include a why separator (the · from whyLine)
+    for (const line of make.lines) {
+      assert.ok(line.includes(' · '), `line should contain why text separator: "${line}"`);
+    }
+  } finally {
+    db.close();
+  }
+});
+
 test('09:00: the brief is kept as a report, and the phone message shows each part, escaped', async () => {
   const db = freshDb('brief-job');
   try {

@@ -178,6 +178,28 @@ test('storyOf: the story of a set of articles, with its label, sub-events, theme
   assert.equal(s.bigStory?.outlets, 3);
 });
 
+// P1 (C2): "black" is GENERIC — Black Friday titles must not share that story key,
+// and a deals-only cluster must never become bigStory.
+test('story key: black friday titles do not share the key "black"', () => {
+  const key1 = productOf('Black Friday deals: Pixel 11 discounts up to 40%')?.key ?? null;
+  const key2 = productOf('Walmart teams up with Meta to bring Black Friday deals to AI agent Muse')?.key ?? null;
+  assert.ok(key1 !== 'black', '"black" must not be a story key (it is now GENERIC)');
+  assert.ok(key2 !== 'black', '"black" must not be a story key for the Muse deal title');
+  if (key1 !== null && key2 !== null) {
+    assert.notEqual(key1, key2, 'different stories must not share a key');
+  }
+});
+
+test('storyOf: a deals-only cluster is never bigStory', () => {
+  const evidence = [
+    { id: 'ev1', title: "Samsung's Galaxy Watch 9 includes a free $50 Amazon gift card ahead of Black Friday", publisher: 'TechCrunch', trust_tier: 'primary', is_vendor: false, published_at: '2026-11-29T00:00:00Z', status: 'active' },
+    { id: 'ev2', title: 'Black Friday sale: Samsung Galaxy S27 hits lowest price', publisher: 'The Verge', trust_tier: 'primary', is_vendor: false, published_at: '2026-11-29T01:00:00Z', status: 'active' },
+    { id: 'ev3', title: 'Best Black Friday deals this weekend', publisher: 'Engadget', trust_tier: 'reputable', is_vendor: false, published_at: '2026-11-29T02:00:00Z', status: 'active' },
+  ];
+  const story = storyOf(evidence);
+  assert.equal(story.bigStory, null, 'a deals-only cluster should never be bigStory');
+});
+
 test('the Ideas page shows the big-story lane above the picks; a merged topic never raises a "missed story" alert', () => {
   const view = readFileSync(new URL('../public/js/views/research.js', import.meta.url), 'utf8');
   assert.ok(view.indexOf('bigStoryLane(') > 0 && view.indexOf('bigStoryLane(') < view.indexOf('pickWeeklyTopics(allTopics'), 'the lane is filled before the picks');

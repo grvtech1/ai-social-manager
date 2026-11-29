@@ -22,6 +22,13 @@ const REQUIRED_URLS = [
   'https://news.microsoft.com/feed/',             // Microsoft vendor (Copilot, Edge)
 ];
 
+// AI-depth feeds added 2026-11-29: deep-dive Gemini guides and XDA AI tag
+const AI_DEPTH_URLS = [
+  'https://9to5google.com/guides/gemini/feed/',             // 9to5Google Gemini how-to guides
+  'https://blog.google/products/gemini/rss/',               // Google blog — Gemini product page
+  'https://www.xda-developers.com/feed/tag/artificial-intelligence/', // XDA AI tag
+];
+
 test('sources.default.json includes all required new feeds', () => {
   const { sources } = readJsonConfig('sources.default.json');
   const urls = new Set(sources.map((s) => s.url));
@@ -161,4 +168,46 @@ test('Inc42 trust is community so business gate catches most items via score LOW
   const inc42 = sources.find((s) => s.url === 'https://inc42.com/feed/');
   assert.ok(inc42, 'Inc42 must still be present (not deleted, just narrowed)');
   assert.equal(inc42.trust_tier, 'community', 'Inc42 stays community trust');
+});
+
+// ── AI-depth feeds (added 2026-11-29) ─────────────────────────────────────────────────────
+test('sources.default.json includes all 3 AI-depth feeds with an "added" date', () => {
+  const { sources } = readJsonConfig('sources.default.json');
+  const urls = new Set(sources.map((s) => s.url));
+  for (const url of AI_DEPTH_URLS) {
+    assert.ok(urls.has(url), `Missing AI-depth feed: ${url}`);
+    const s = sources.find((s) => s.url === url);
+    assert.ok(s.added, `${url} must carry an "added" date for incremental seeding`);
+    assert.ok(s.topics.includes('ai'), `${url} must be tagged topics:["ai"]`);
+  }
+});
+
+test('seedSources inserts the 3 AI-depth feeds on an existing install exactly once and not again', () => {
+  const db = freshDb('feeds-ai-depth');
+  settingsFor(db);
+
+  // Simulate an existing install that has already seen all original sources but NOT the new AI-depth feeds.
+  const { sources } = readJsonConfig('sources.default.json');
+  const oldUrls = sources
+    .filter((s) => !AI_DEPTH_URLS.includes(s.url))
+    .map((s) => s.url);
+  db.run(
+    'INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
+    'default_sources_offered', JSON.stringify(oldUrls), new Date().toISOString()
+  );
+
+  // First seed: should insert the 3 new feeds
+  const first = seedSources(db);
+  assert.equal(first, 3, `expected 3 new AI-depth feeds inserted; got ${first}`);
+  const rows = db.all('SELECT url FROM sources').map((r) => r.url);
+  for (const url of AI_DEPTH_URLS) {
+    assert.ok(rows.includes(url), `${url} must be in the DB after first seed`);
+  }
+
+  // Second seed: idempotent — adds nothing
+  const second = seedSources(db);
+  assert.equal(second, 0, 'second seed must add nothing (idempotent)');
+  assert.equal(db.all('SELECT url FROM sources').length, rows.length, 'row count unchanged');
+
+  db.close();
 });

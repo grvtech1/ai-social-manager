@@ -12,6 +12,9 @@ import { invalid } from '../core/errors.js';
 import { inScope, BUSINESS, contentCategory, indiaSignal } from './scope.js';
 import { fetchHnTopStories, hnItemsToFeedItems, populateClusterSignals } from './radar.js';
 import { isStoryKey, productOf, storyOf } from './story.js';
+import { channelFit, laneToPillar } from './fit.js';
+import { loadSignals } from './signals.js';
+import { applyInsights } from './insight.js';
 
 const CLUSTER_SIMILARITY = 0.3;
 const DEMAND_LOOKUPS_PER_RUN = 12;
@@ -32,6 +35,13 @@ export const keepsItem = (source, item, scope) => {
   if (source.topics.includes('howto')) return true;
   // General (newspaper) feeds need full scope check.
   if (source.topics.includes('general')) return inScope(title, scope, item.summary);
+  // Community (Hacker News) items: keep only AI-lane stories, plus consumer-security (fit >= 0.6).
+  // Off-channel HN items (Lua tutorials, earthquakes, retro oddities) are dropped here so they
+  // never reach the DB. This mirrors the hnDrop flag computed by channelFit.
+  if (source.topics.includes('community')) {
+    const fitResult = channelFit({ title, summary: String(item.summary ?? ''), publisher: 'Hacker News' });
+    return !fitResult.hnDrop;
+  }
   // Dedicated AI/developer/security feeds: item passed the BUSINESS gate above, so keep it.
   // Security-topic feeds (topics: ["security"]) always reach here — they are not "general"
   // (which requires inScope) and not "howto". Every non-business item from Krebs, THN,
@@ -257,20 +267,38 @@ function readDismissCounts(db) {
   return counts;
 }
 
-export function rescoreTopic(db, topicId, settings, { demand = null, now = new Date() } = {}) {
+export function rescoreTopic(db, topicId, settings, { demand = null, now = new Date(), signals = null } = {}) {
   const t = db.get('SELECT * FROM topics WHERE id = ?', topicId);
   if (!t) return null;
   const evidence = evidenceByIds(db, parseJson(t.evidence_ids_json, []));
   // India (from the evidence's regions and prices) travels with the topic for its badge: "India: ₹X", "not stated".
   // A demand lookup replaces the demand it had; what research keeps there (the outlets, when he saw a big story) stays.
   const stored = parseJson(t.demand_json, {}) ?? {};
-  const kept = demand && stored.cluster && !demand.cluster ? { cluster: stored.cluster } : {};
+  // The day's insight (src/research/insight.js) stays too: losing it would make the next run pay for a second AI call.
+  const kept = demand ? {
+    ...(stored.cluster && !demand.cluster ? { cluster: stored.cluster } : {}),
+    ...(stored.insight && !demand.insight ? { insight: stored.insight } : {}),
+  } : {};
   // The story it is part of, worked out again from its articles every time (see src/research/story.js).
   const story = t.kind === 'time_sensitive' ? storyOf(evidence) : null;
+  // P1: compute fit from the topic title + first evidence's publisher and summary.
+  // The fit result gates the score multiplier (off-lane x0.25) but NOT bigStory directly:
+  // bigStory validity is controlled by story.js GENERIC (C2: "black" is GENERIC, so Black Friday
+  // clusters never form a shared story key and can't become bigStory that way).
+  const firstEv = evidence[0] ?? {};
+  const fitResult = channelFit({ title: t.title, publisher: firstEv.publisher ?? '', summary: firstEv.summary ?? '' });
   const bigStory = story?.bigStory ? { ...story.bigStory, seenAt: stored.bigStory?.seenAt ?? null } : null;
   // The story is always the one worked out now: a stale one ("github", "work" before 29 Oct) never stays behind.
   const { bigStory: _was, story: _old, ...rest } = { ...(demand ?? stored), ...kept };
-  const d = { ...rest, ...indiaSignal(evidence), ...(story?.key ? { story: { key: story.key, label: story.label, company: story.company, events: story.events, theme: story.theme, trustedOutlets: story.trustedOutlets, articles: story.articles } } : {}), ...(bigStory ? { bigStory } : {}) };
+  // P1 (C4): store fit and contentCategory in demand_json so the UI card and brief can use them.
+  const d = {
+    ...rest,
+    ...indiaSignal(evidence),
+    fit: { lane: fitResult.lane, fit: fitResult.fit, why: fitResult.why },
+    contentCategory: contentCategory(t.title, firstEv.summary ?? '', []),
+    ...(story?.key ? { story: { key: story.key, label: story.label, company: story.company, events: story.events, theme: story.theme, trustedOutlets: story.trustedOutlets, articles: story.articles } } : {}),
+    ...(bigStory ? { bigStory } : {}),
+  };
   const questions = db.get("SELECT COUNT(*) AS n FROM comments WHERE category = 'question' AND status != 'ignored' AND text LIKE ?", `%${keywords(t.title)[0] ?? '~~'}%`).n;
   // (Audience questions join what is stored, so a live trend kept there still counts.)
   const demandCtx = d?.available ? d : questions ? { ...d, audienceQuestions: questions } : d;
@@ -278,9 +306,18 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   const { score, breakdown } = scoreTopic(
     { title: t.title, kind: t.kind },
     evidence,
-    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false, dismissCounts: readDismissCounts(db), bigStory }
+    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false, dismissCounts: readDismissCounts(db), bigStory, fit: fitResult, signals: signals ?? null }
   );
-  db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, updated_at = ? WHERE id = ?', score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), nowIso(), topicId);
+  // P1 (C4): update pillar and series from the lane, but only for candidate topics.
+  // Selected/produced topics keep their pillar (the creator may have changed it).
+  if (t.status === 'candidate') {
+    const { pillar, series } = laneToPillar(fitResult.lane);
+    db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, pillar = ?, series = ?, updated_at = ? WHERE id = ?',
+      score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), pillar, series, nowIso(), topicId);
+  } else {
+    db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, updated_at = ? WHERE id = ?',
+      score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), nowIso(), topicId);
+  }
   return score;
 }
 
@@ -300,7 +337,7 @@ export function markStaleResearchRuns(db, { now = new Date() } = {}) {
   return Number(result.changes ?? 0);
 }
 
-export async function runResearch({ db, secrets = null, settings, log = () => {}, now = new Date() }) {
+export async function runResearch({ db, secrets = null, settings, log = () => {}, now = new Date(), call = null }) {
   const runId = newId('run');
   db.run("INSERT INTO research_runs (id, started_at, status) VALUES (?, ?, 'running')", runId, nowIso());
   const stats = { sources: 0, fetchedSources: 0, failedSources: [], items: 0, newEvidence: 0, skippedOld: 0, skippedUndated: 0, skippedIrrelevant: 0, known: 0, topicsCreated: 0, topicsUpdated: 0, demandChecks: 0, expired: 0 };
@@ -365,7 +402,8 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
     }
 
     // HN top stories: free discovery using the official Firebase API (no key required).
-    // Only AI/tech items pass keepsItem; deduped against existing evidence by URL.
+    // keepsItem(community) drops off-channel HN items (Lua tutorials, earthquakes, etc.);
+    // only AI-lane and consumer-security (tech_security fit >= 0.6) stories enter the DB.
     try {
       const hnStories = await fetchHnTopStories(safeFetch, { count: 20 });
       const hnSource = { topics: ['community'], trust_tier: 'community', is_vendor: false };
@@ -395,8 +433,10 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
     stats.expired = expireTopics(db, now);
 
     // Score everything once without demand, then spend the limited demand lookups on the best.
+    // Load signals once per run: selection/dismissal history used by every rescore below.
+    const signals = loadSignals(db, now);
     const open = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate'");
-    for (const t of open) rescoreTopic(db, t.id, settings, { now });
+    for (const t of open) rescoreTopic(db, t.id, settings, { now, signals });
     // YouTube search (when a key is set) is the closest signal to this audience; it goes first and
     // Hacker News fills in for the topics it did not cover.
     const ytChecked = new Set();
@@ -405,7 +445,7 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
       const top = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate' ORDER BY score DESC LIMIT ?", YOUTUBE_LOOKUPS_PER_RUN);
       for (const t of top) {
         try {
-          rescoreTopic(db, t.id, settings, { demand: await yt.searchDemand(t.title, { days: 7 }), now });
+          rescoreTopic(db, t.id, settings, { demand: await yt.searchDemand(t.title, { days: 7 }), now, signals });
           ytChecked.add(t.id);
           stats.demandChecks += 1;
         } catch (err) {
@@ -419,7 +459,7 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
       for (const t of top) {
         try {
           const demand = await hnDemand(t.title, { now });
-          rescoreTopic(db, t.id, settings, { demand, now });
+          rescoreTopic(db, t.id, settings, { demand, now, signals });
           // news-radar: merge HN points into cluster so detectBigStories can find this topic.
           if (demand.available && (demand.points ?? 0) > 0) {
             const row = db.get('SELECT demand_json FROM topics WHERE id = ?', t.id);
@@ -431,6 +471,15 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
           log(`demand lookup failed for "${t.title}": ${err.message}`, null, 'warn');
         }
       }
+    }
+
+    // C7: enrich daily top-10 with one-sentence insights (free providers only, once per day).
+    try {
+      const insightOpts = { now, log };
+      if (call !== null) insightOpts.structuredCall = call;
+      await applyInsights(db, settings, secrets, insightOpts);
+    } catch (err) {
+      log(`runResearch: applyInsights failed — ${err?.message ?? String(err)}`, null, 'warn');
     }
 
     db.run("UPDATE research_runs SET finished_at = ?, status = 'succeeded', stats_json = ? WHERE id = ?", nowIso(), JSON.stringify(stats), runId);

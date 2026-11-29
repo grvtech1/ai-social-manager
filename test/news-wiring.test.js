@@ -20,6 +20,17 @@ function topic(db, title, evIds, { status = 'candidate', demand = {} } = {}) {
   return id;
 }
 
+test('a demand lookup (YouTube/HN rescore) keeps the topic\'s insight, so the daily insight call is not repeated', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const ev = evidence(db, { publisher: 'TechCrunch', title: 'Gemini gets a new trick for long chats' });
+  const insight = { text: 'Long chats stay on topic.', at: '2026-11-29T03:00:00.000Z', day: '2026-11-29', provider: 'free' };
+  const id = topic(db, 'Gemini gets a new trick for long chats', [ev], { demand: { insight } });
+  rescoreTopic(db, id, settings, { demand: { youtube: { views: 1200, results: 8 } } });
+  const demand = parseJson(db.get('SELECT demand_json FROM topics WHERE id = ?', id).demand_json, {});
+  assert.deepEqual(demand.insight, insight);
+});
+
 test('a rescored topic keeps its India signal (with the ₹ price) for its badge', () => {
   const db = freshDb();
   const settings = settingsFor(db);

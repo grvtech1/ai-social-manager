@@ -7,12 +7,12 @@ export const TREND_FRESH_HOURS = 36;
 const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'about', 'into', 'this', 'that', 'your', 'you', 'are', 'was', 'will', 'new', 'now', 'how', 'what', 'why', 'its', 'has', 'have', 'ke', 'ki', 'ka', 'hai', 'mein', 'se', 'aur', 'par', 'ko']);
 
 /** A title's words that tell stories apart. */
-function words(title) {
+export function words(title) {
   return new Set(String(title ?? '').toLowerCase().split(/[^a-z0-9ऀ-ॿ]+/).filter((w) => w.length >= 3 && !STOP.has(w)));
 }
 
 /** Two titles telling one story: two shared words or more, making up most of the shorter title. */
-function sameStory(a, b) {
+export function sameStory(a, b) {
   let shared = 0;
   for (const w of a) if (b.has(w)) shared += 1;
   return shared >= 2 && shared / Math.min(a.size, b.size) >= 0.6;

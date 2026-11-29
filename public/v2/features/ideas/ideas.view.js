@@ -44,7 +44,10 @@ export function writingHtml(writing) {
 const kindLabel = (idea) => T.focus.kinds[idea.kind] ?? T.focus.kinds.other;
 
 function row(idea, current) {
-  return html`<button type="button" class="id-row" data-pick="${idea.id}"${attr('aria-current', idea.id === current ? 'true' : null)}>${poster({ video: { short: shortTitle(idea.title), style: POSTER_LOOK[idea.kind] }, size: 'sm' })}<span class="id-row-body"><span class="id-row-t"${attr('lang', safeLang(idea.lang))}>${idea.title}</span><span class="id-row-s">${kindLabel(idea)} · ${plural(idea.sources, T.focus.sources)}</span></span></button>`;
+  const whyHtml = idea.daily?.why ? html`<span class="id-row-why">${idea.daily.why}</span>` : '';
+  // Insight from C7 (free AI, plain text, escaped by html``): shown only under daily why lines
+  const insightHtml = idea.daily && idea.insight ? html`<span class="id-row-insight">${idea.insight}</span>` : '';
+  return html`<button type="button" class="id-row" data-pick="${idea.id}"${attr('aria-current', idea.id === current ? 'true' : null)}>${poster({ video: { short: shortTitle(idea.title), style: POSTER_LOOK[idea.kind] }, size: 'sm' })}<span class="id-row-body"><span class="id-row-t"${attr('lang', safeLang(idea.lang))}>${idea.title}</span><span class="id-row-s">${kindLabel(idea)} · ${plural(idea.sources, T.focus.sources)}</span>${whyHtml}${insightHtml}</span></button>`;
 }
 
 function queueHtml(view) {
@@ -52,7 +55,10 @@ function queueHtml(view) {
   const { start, end } = windowOf(order.map((i) => i.id), view.current?.id, LIST_ROWS);
   const hidden = order.length - (end - start);
   const label = fmt(view.capped ? T.queue.progressLabelCapped : T.queue.progressLabel, { done: view.done, left: view.left });
-  return html`<div class="id-queue"><div class="id-prog"><p class="id-prog-t"><span>${fmt(T.queue.progress, { done: view.done })}</span><span>${fmt(view.capped ? T.queue.leftCapped : T.queue.left, { left: view.left })}</span></p>${progressBar({ value: view.done, max: view.total, label })}</div><div class="id-list" role="group" aria-label="${T.queue.label}">${order.slice(start, end).map((i) => row(i, view.current?.id))}</div>${hidden > 0 ? html`<p class="id-more">${fmt(T.queue.more, { n: hidden })}</p>` : ''}</div>`;
+  const slice = order.slice(start, end);
+  // If the window starts at a daily pick, show a small heading for the daily section.
+  const dailyHead = start === 0 && slice[0]?.daily ? html`<p class="id-daily-h">${T.daily.heading}</p>` : '';
+  return html`<div class="id-queue"><div class="id-prog"><p class="id-prog-t"><span>${fmt(T.queue.progress, { done: view.done })}</span><span>${fmt(view.capped ? T.queue.leftCapped : T.queue.left, { left: view.left })}</span></p>${progressBar({ value: view.done, max: view.total, label })}</div><div class="id-list" role="group" aria-label="${T.queue.label}">${dailyHead}${slice.map((i) => row(i, view.current?.id))}</div>${hidden > 0 ? html`<p class="id-more">${fmt(T.queue.more, { n: hidden })}</p>` : ''}</div>`;
 }
 
 function sourcesNote(idea) {

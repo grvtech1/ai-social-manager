@@ -7,6 +7,7 @@ import { newId, nowIso, parseJson } from '../core/util.js';
 import { whyViews } from '../analytics/why-views.js';
 import { numbersMissing } from '../analytics/snapshots.js';
 import { trendIsFresh } from '../research/score.js';
+import { pickDaily, whyLine } from '../research/daily.js';
 import { nextAssignedSide } from '../learning/experiments-live.js';
 import { anyConfirmed } from '../learning/rules.js';
 // The one-a-day spacing the Publish pop-up uses (a pure module the browser and Node share).
@@ -45,7 +46,19 @@ function makeToday(db, now) {
   const evergreenFirst = anyConfirmed(db, ['topic.problem_fix']);
   const rows = db.all(`SELECT id, title, score, kind, demand_json FROM topics WHERE status = 'candidate' AND (expires_at IS NULL OR expires_at > ?)
     ORDER BY score DESC LIMIT 60`, now.toISOString());
-  const scored = rows.map((t) => ({ ...t, why: trendWhy(parseJson(t.demand_json, {}), now) }));
+  const decoded = rows.map((t) => ({ ...t, demand: parseJson(t.demand_json, {}), evidence: [] }));
+
+  // C6: if lane-aware topics exist (demand.fit.lane set by rescoreTopic), use pickDaily top-3.
+  const laneAware = decoded.filter((t) => t.demand?.fit?.lane);
+  if (laneAware.length > 0) {
+    const daily = pickDaily(laneAware, { n: 3, now });
+    if (daily.length > 0) {
+      return { key: 'make', icon: '🎬', title: 'What to make today', lines: daily.map((t) => `${t.title} · ${whyLine(t, now)}`), href: '#/research' };
+    }
+  }
+
+  // Fallback: existing trending-first logic (topics without lane data, or no lane-aware picks).
+  const scored = decoded.map((t) => ({ ...t, why: trendWhy(t.demand, now) }));
   const trending = scored.filter((t) => t.why);
   const pool = trending.length ? trending : evergreenFirst ? [...scored.filter((t) => t.kind === 'evergreen'), ...scored.filter((t) => t.kind !== 'evergreen')] : scored;
   const picks = pool.slice(0, 2);

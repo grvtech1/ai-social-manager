@@ -35,7 +35,9 @@ const rows = [['Google Messages adds scam protection', 'ai_tech_news', 4], ['Cha
   ['Gemini mein Gmail search: purana email 5 sec mein', 'workaround', 3], ['Airtel ka spam AI: kaise kaam karta hai', 'ai_tech_news', 3], ['Claude se PPT banao, design bhi', 'ai_tool', 2],
   ['Samsung Galaxy AI ab paid hoga?', 'tech_gadget', 1], ['Instagram ka AI translate: reels Hindi mein', 'ai_tool', 3], ['Photo se background hatao, free mein', 'workaround', 2],
   ['AI glasses India mein kab?', 'tech_gadget', 0], ['Gemini Live Hindi mein: real baat-cheet', 'ai_tool', 3], ['YouTube ka AI likeness check: creators ke liye', 'ai_tech_news', 2]];
+// First 5 topics carry daily: { rank, why } as GET /api/topics annotates them (C6 / daily.js).
 const topics = rows.map(([title, cat, sources], i) => ({ id: 't' + i, title, status: 'candidate', score: 0.9 - i / 100, kind: 'evergreen', created_at: now, updated_at: now, expires_at: null, demand: { contentCategory: cat }, breakdown: {}, idea: { takeaway: 'One useful thing for the viewer.' },
+  daily: i < 5 ? { rank: i + 1, why: 'AI trick viewers can use today' } : null,
   evidence: Array.from({ length: sources }, (_, k) => ({ publisher: 'Outlet ' + i + '-' + k, title: 'Story ' + k, url: 'https://example.com/' + i + '/' + k, published_at: now, trust_tier: 'reputable', is_vendor: 0, claims: [] })) }));
 window.__calls = [];
 window.__timers = [];
@@ -379,4 +381,18 @@ test('phone 390: the open idea and its Start button are in the first screen, and
   assert.ok(start <= 844, `Start ends at ${start} px of an 844 px screen`);
   assert.equal(await evalJs('document.querySelector("#id-focus").getBoundingClientRect().top < document.querySelector(".id-queue").getBoundingClientRect().top'), true);
   assert.equal(await evalJs('getComputedStyle(document.querySelector(".id-act")).position'), 'sticky');
+});
+
+test('daily picks: why lines appear in queue rows, the daily heading shows, and no sideways scroll at 390', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  // Desktop: why lines visible in the queue rows that have daily rank
+  await open({ width: 1440 });
+  const whyCount = await evalJs('document.querySelectorAll(".id-row-why").length');
+  assert.ok(whyCount >= 5, `expected at least 5 why lines (got ${whyCount})`);
+  assert.match(await evalJs('document.querySelector(".id-row-why")?.textContent ?? ""'), /AI trick viewers can use today/);
+  // The daily heading shows when window starts at a daily pick
+  assert.match(await evalJs('document.querySelector(".id-daily-h")?.textContent ?? ""'), /Today/);
+  // Phone 390: daily why lines do not cause sideways overflow
+  await open({ width: 390 });
+  assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways overflow at 390 with why lines');
 });
