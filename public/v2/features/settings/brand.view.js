@@ -1,10 +1,9 @@
-// R4-V2 P7-S2: Settings > Brand and look. Five tabs: Brand, Colours and cards, Presenter, Brand memory, Theme. The fields go through the save bar;
-// the presenter photo upload and the theme act at once (their cards say so). The animated rig is shown read-only: its paths live in data\local-tools.json.
-// Section contract: render(host, rest, params, ctx) -> { destroy }. ctx: { edits, laptop, api, say, refresh }.
+// R4-V2 P7-S2: Settings > Brand and look. Four tabs: Brand, Colours and cards, Presenter, Brand memory. The fields go through the save bar;
+// the presenter photo upload acts at once (the card says so). The animated rig is shown read-only. Theme lives in the page-bar button (not here).
+// A legacy ?tab=theme URL is mapped to the look tab so old links land cleanly. Section contract: render(host, rest, params, ctx) -> { destroy }.
 import { html, mount } from '../../core/dom.js';
 import { button } from '../../ui/button.js';
 import { confirmDialog } from '../../ui/confirm-dialog.js';
-import { segmented } from '../../ui/segmented.js';
 import { STRINGS } from '../../strings/en.js';
 import { appendCards, mountForm, setBusy, showCardError } from './settings-b.form.js';
 import { FIELDS, TAB_ORDER } from './settings-b.fields.js';
@@ -13,7 +12,6 @@ import { failText } from '../../core/request.js';
 const T = STRINGS.settingsB;
 const P = T.photoCard;
 const BUSY = Object.freeze({ buttons: ['pps-photo-save', 'pps-photo-remove'], inputs: ['pps-photo-file', 'pps-photo-consent'] });
-const THEMES = Object.freeze(['auto', 'light', 'dark']);
 const soft = (promise) => promise.catch(() => null);
 
 /** `hasId`: a photo is set in the settings (even when its file is missing), so there is something to remove. */
@@ -30,11 +28,6 @@ function rigCard(status) {
   const R = T.rigCard;
   return html`<details class="pps-card pps-fold"><summary>${R.title}</summary><p class="hint">${R.body}</p>
 <dl class="pps-facts"><dt>${R.rig}</dt><dd>${status?.rigDir ?? R.notSet}</dd><dt>${R.tool}</dt><dd>${status?.rhubarbPath ?? R.notSet}</dd></dl>${status?.configured ? html`<p class="hint">${R.ready}</p>` : ''}</details>`;
-}
-
-function themeCard(now) {
-  const options = THEMES.map((value) => ({ value, label: STRINGS.theme[value] }));
-  return html`<section class="pps-card" aria-labelledby="pps-theme-h"><h3 class="pps-card-h" id="pps-theme-h">${T.themeCard.title}</h3><p class="hint">${T.themeCard.body}</p>${segmented({ name: 'pps-theme', label: T.themeCard.label, options, value: now })}</section>`;
 }
 
 /** Presenter tab: the photo (upload acts at once) and the read-only rig. Returns the function that stops listening. */
@@ -125,24 +118,14 @@ export function presenterCards(panel, ctx) {
   return () => { alive = false; root.removeEventListener('click', onClick); };
 }
 
-/** Theme tab: the choice is the shell's own (kept in this browser); it applies at once. */
-function themeCards(panel, ctx) {
-  const doc = panel.ownerDocument;
-  const attr = doc.documentElement.getAttribute('data-theme');
-  const root = appendCards(panel, themeCard(THEMES.includes(attr) ? attr : 'auto'), { local: true, paint: ctx.paint });
-  const onChange = (ev) => {
-    const value = ev.target?.value;
-    if (!THEMES.includes(value)) return;
-    globalThis.dispatchEvent(new CustomEvent('app:theme', { detail: value }));
-    ctx.say('polite', T.themeCard.said.replace('{name}', STRINGS.theme[value]));
-  };
-  root.addEventListener('change', onChange);
-  return () => root.removeEventListener('change', onChange);
-}
+const EXTRA = Object.freeze({ presenter: presenterCards });
 
-const EXTRA = Object.freeze({ presenter: presenterCards, theme: themeCards });
+// LEGACY_TAB: ?tab=theme was the old Brand section theme tab; theme now lives in the page-bar button.
+// When that old URL arrives, fall through to the look tab so the page opens cleanly.
+const LEGACY_SELECTED = Object.freeze({ theme: 'look' });
 
-export async function render(host, _rest, _params, ctx) {
+export async function render(host, _rest, params, ctx) {
   const tabs = TAB_ORDER.brand.map((id) => ({ id, defs: FIELDS.brand[id], extra: EXTRA[id] }));
-  return mountForm(host, { section: 'brand', tabs, ctx, label: T.tabsLabel.brand });
+  const selected = LEGACY_SELECTED[params?.tab] ?? undefined;
+  return mountForm(host, { section: 'brand', tabs, ctx, label: T.tabsLabel.brand, selected });
 }

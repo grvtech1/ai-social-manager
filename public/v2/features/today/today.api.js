@@ -5,7 +5,7 @@
 import { query } from '../../core/query.js';
 import { getAppData } from '../../core/store.js';
 import { lazyApi } from '../../core/jobs.js';
-import { stage as stageOf, nextAction, daySummary, appCountsDetail, newestFirst } from '../../shared/status-model.js';
+import { stage as stageOf, nextAction, daySummary, appCountsDetail, newestFirst, problems as buildProblems } from '../../shared/status-model.js';
 import { STRINGS } from '../../strings/en.js';
 import { publishContext } from '../videos/publishing.model.js';
 
@@ -32,6 +32,7 @@ const videoHref = (id) => `#/videos/${encodeURIComponent(id)}`;
 
 // ---------- loading ----------
 const lazySettings = async () => (await import('../../core/dom.js')).state.settings ?? null;
+const lazyAiPause = async () => { try { const m = await import('../settings/settings-a.api.js'); return (await m.loadSettings().catch(() => null))?.aiPause ?? null; } catch { return null; } };
 
 /** An extra that may fail: its absence never blanks the page. A cancelled request (route change) is not an "extra failure". */
 async function soft(promise, fallback) {
@@ -65,19 +66,20 @@ export async function loadToday(deps = {}) {
   const [overview] = await Promise.all([get('app:overview', '/api/overview', { ttl: OVERVIEW_TTL_MS }), appData.load()]);
   const shared = appData.store.get();
   if (!shared.snapshot) throw new Error(shared.error || STRINGS.today.loadFailed);
-  const [pulse, running, accounts, brief, mine, settings] = await Promise.all([
+  const [pulse, running, accounts, brief, mine, settings, aiPause] = await Promise.all([
     soft(get('today:pulse', '/api/ops/pulse'), null),
     soft(get('today:jobs', '/api/jobs?status=running', { ttl: JOBS_TTL_MS }), []),
     soft(get('today:accounts', '/api/accounts'), null),
     soft(get('today:brief', '/api/brief'), null),
     soft(get('today:mine', '/api/my-videos'), null),
     soft(deps.settings === undefined ? lazySettings() : Promise.resolve(deps.settings), null),
+    soft(deps.aiPause === undefined ? lazyAiPause() : Promise.resolve(deps.aiPause), null),
   ]);
   const lead = nextAction({ videos: shared.snapshot.videos, overview, accounts, settings });
   const detail = lead.kind === 'ready' && lead.video
     ? await soft(get(`${DETAIL_KEY}${lead.video.id}`, `/api/content/${encodeURIComponent(lead.video.id)}`, { ttl: 0 }).then(detailOf), null)
     : null;
-  return { snapshot: shared.snapshot, overview, accounts, settings, pulse, running: Array.isArray(running) ? running : [], brief, mine, detail };
+  return { snapshot: shared.snapshot, overview, accounts, settings, aiPause, pulse, running: Array.isArray(running) ? running : [], brief, mine, detail };
 }
 
 // ---------- the lead card ----------
@@ -186,9 +188,11 @@ function stripOf(now, tz) {
 
 /** The page model. Every number in it comes from the one snapshot. `now` and `tz` are parameters (tests); `laptop` false = this is the phone. */
 export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata', laptop = true } = {}) {
-  const { snapshot: snap, overview, accounts = null, settings = null, pulse = null, running = [], detail = null } = inputs;
+  const { snapshot: snap, overview, accounts = null, settings = null, pulse = null, running = [], detail = null, aiPause = null } = inputs;
   const day = daySummary(snap);
   const next = nextAction({ videos: snap.videos, overview, accounts, settings });
+  const workerPaused = snap.problems.some((r) => r.id === 'worker-paused');
+  const rows = aiPause ? buildProblems(overview, { videos: snap.videos, workerPaused, aiPause, now }) : snap.problems;
   return Object.freeze({
     status: 'ready',
     strip: stripOf(now, tz),
@@ -197,7 +201,7 @@ export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata', lapt
     summary: day.text,
     empty: day.empty,
     badge: appCountsDetail(snap),
-    problems: laptop ? snap.problems : phoneProblems(snap.problems),
+    problems: laptop ? rows : phoneProblems(rows),
     jobsLine: jobsLineOf(running, pulse),
     hero: heroOf(next, { detail, problemCount: snap.problemCount, laptop }),
     film: { counts: snap.counts, needsYou: snap.needsYou },

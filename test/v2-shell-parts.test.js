@@ -308,6 +308,32 @@ test('my files: under 400 lines, no confirm( no style attribute, no console, no 
   }
 });
 
+test('commandItems: when settingsIndex is passed, one item per field appears (label = "field · section", hash = fieldHref)', () => {
+  const index = {
+    'publishing.postTimes.youtube': { section: 'rules', tab: 'publishing', label: 'Usual posting time' },
+    'system.kaggle.enabled': { section: 'system', tab: 'advanced', label: 'Render on a free Kaggle GPU' },
+  };
+  const items = commandItems({ settingsIndex: index });
+  const fieldItems = items.filter((i) => i.group === 'field');
+  assert.equal(fieldItems.length, 2, 'one item per field');
+  const posting = fieldItems.find((i) => i.id === 'field-publishing.postTimes.youtube');
+  assert.ok(posting, '"posting" field item exists');
+  assert.match(posting.label, /Usual posting time/);
+  assert.match(posting.label, /rules/i);
+  assert.ok(posting.hash.includes('publishing.postTimes.youtube'), 'hash is the deep link');
+  assert.equal(new Set(items.map((i) => i.id)).size, items.length, 'no duplicate ids');
+});
+
+test('commandItems: "posting" query finds "Usual posting time"; "kaggle" finds Kaggle GPU field', () => {
+  const index = {
+    'publishing.postTimes.youtube': { section: 'rules', tab: 'publishing', label: 'Usual posting time' },
+    'system.kaggle.enabled': { section: 'system', tab: 'advanced', label: 'Render on a free Kaggle GPU' },
+  };
+  const items = commandItems({ settingsIndex: index });
+  assert.ok(filterItems(items, 'posting').some((i) => i.label.includes('Usual posting time')));
+  assert.ok(filterItems(items, 'kaggle').some((i) => i.label.includes('Kaggle')));
+});
+
 test('boot budget: the boot modules never import the command bar or the keys sheet statically; the glue imports them lazily', () => {
   for (const f of ['ui/shell/rail.js', 'ui/shell/bottom-nav.js', 'ui/shell/system-pill.js', 'ui/shell/page-bar.js', 'core/keys.js']) {
     const code = stripJs(read(f));

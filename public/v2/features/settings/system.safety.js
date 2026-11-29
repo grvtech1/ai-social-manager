@@ -47,7 +47,10 @@ function workerCard(ops) {
   const gaps = ops.sleepGaps ?? [];
   const last = ops.lastSchedulerTick ? fmt(S.worker.lastTick, { when: whenText(ops.lastSchedulerTick) }) : S.worker.neverTick;
   const asleep = gaps.length ? html`<p class="pp-set-meta">${plural(gaps.length, S.worker.asleep)}</p>` : '';
-  return card({ id: 'sys-worker', title: S.worker.title, head: chip({ tone: ops.worker?.running === false ? 'off' : 'ok', word: ops.worker?.running === false ? S.worker.pausedWord : S.worker.runningWord }), body: html`<p class="pp-set-card__sub">${workerLine(ops)}</p><p class="pp-set-meta">${last}</p>${asleep}` });
+  const workerPausedFlag = Boolean(ops.ops?.paused?.worker);
+  const workerTone = workerPausedFlag ? 'warn' : ops.worker?.running === false ? 'off' : 'ok';
+  const workerWord = workerPausedFlag ? S.worker.pausedWord : ops.worker?.running === false ? S.worker.notRunningWord : S.worker.runningWord;
+  return card({ id: 'sys-worker', title: S.worker.title, head: chip({ tone: workerTone, word: workerWord }), body: html`<p class="pp-set-card__sub">${workerLine(ops)}</p><p class="pp-set-meta">${last}</p>${asleep}` });
 }
 
 function vaultHtml(v, readOnly) {

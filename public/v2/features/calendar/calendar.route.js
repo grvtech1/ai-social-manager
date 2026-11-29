@@ -55,7 +55,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   weekStart = M.weekStartOf(today());
   focusDate = today();
 
-  const uiState = () => ({ tz: data?.tz ?? zone, time: data?.time ?? usual, focusDate, isThisWeek: weekStart === M.weekStartOf(today()), planFailed: Boolean(data?.planFailed), showAll });
+  const uiState = () => ({ tz: data?.tz ?? zone, time: data?.time ?? usual, focusDate, isThisWeek: weekStart === M.weekStartOf(today()), planFailed: Boolean(data?.planFailed), showAll, settings: cfg });
   const week = () => M.buildWeek({ videos: data.videos, plan: data.plan, now: now(), tz: data.tz, time: data.time, weekStart, ready: M.oldestReady(data.videos) });
 
   function focusDay(date) {

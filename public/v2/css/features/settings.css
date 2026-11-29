@@ -40,7 +40,7 @@
 [data-kind="v2"] .pp-set-rows > li:last-child { border-block-end: 0; }
 [data-kind="v2"] .pp-set-rows > li > span:first-child { flex: 1 1 14rem; min-width: 0; display: grid; gap: var(--pp-space-0-5); overflow-wrap: anywhere; }
 [data-kind="v2"] .pp-set-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--pp-space-2) var(--pp-space-3); min-width: 0; }
-[data-kind="v2"] .pp-set-details > summary { display: flex; align-items: center; min-height: var(--pp-target); cursor: pointer; font-weight: 700; }
+[data-kind="v2"] .pp-set-details > summary { display: flex; align-items: center; gap: var(--pp-space-2); min-height: var(--pp-target); cursor: pointer; font-weight: 700; }
 [data-kind="v2"] .pp-set-details > summary:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
 [data-kind="v2"] .pp-set-details[open] > summary { margin-block-end: var(--pp-space-2); }
 

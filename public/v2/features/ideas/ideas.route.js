@@ -18,7 +18,7 @@ import { fmt } from '../../ui/button.js';
 import { STRINGS as S } from '../../strings/en.js';
 import { factPackRows } from '../../../js/factpack-view.js';
 import * as M from './ideas.model.js';
-import { loadIdeas, startTopic, dropTopic, startOwn, runResearch, loadFactPack, writingOf } from './ideas.api.js';
+import { loadIdeas, startTopic, dropTopic, startOwn, runResearch, loadFactPack, writingOf, readSettings } from './ideas.api.js';
 import { pageHtml, writingHtml, reasonHtml, headerHtml, loadFailedHtml, factsHtml } from './ideas.view.js';
 import { applyLater, rememberLater, forgetLater, pruneLater, readLater, writeLater } from './ideas.later.js';
 import { openOwnSheet } from './ideas.own-sheet.js';
@@ -45,6 +45,8 @@ export async function render(pageEl, rest, params, deps = {}) {
   const timers = deps.timers ?? globalThis;
   const storage = deps.storage !== undefined ? deps.storage : safeStorage(win);
 
+  const cfg = await (deps.settings === undefined ? readSettings() : Promise.resolve(deps.settings)).catch(() => null);
+
   let alive = true;
   let q = M.createQueue([]);
   let writing = null;
@@ -61,7 +63,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (row) { row.focus({ preventScroll: true }); row.scrollIntoView?.({ block: 'nearest' }); } else pageEl.querySelector('h1')?.focus({ preventScroll: true });
   }
   function paint(focusId) {
-    pageEl.innerHTML = String(pageHtml(view(), writing, { reason: reasonState }));
+    pageEl.innerHTML = String(pageHtml(view(), writing, { reason: reasonState, settings: cfg }));
     showText(errorText);
     if (focusId !== undefined) focusRow(focusId);
   }

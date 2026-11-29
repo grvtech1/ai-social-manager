@@ -7,6 +7,10 @@ import { plainError } from '../../../js/plain-errors.js';
 import { STRINGS } from '../../strings/en.js';
 import { localParts, addDays, weekdayOf, timeText, DEFAULT_TZ } from '../calendar/calendar.model.js';
 import { DEFS, GROUPS, RUNNABLE } from './automations.defs.js';
+import { fieldHref } from '../../features/settings/settings-index.js';
+
+// Routine IDs whose schedule is driven by a user-editable time field → "Change time" deep link.
+const TIME_FIELD = Object.freeze({ research: 'research.dailyTime', backup: 'backup.dailyTime', report: 'analytics.weeklyReportTime', bundle: 'export.weeklyBundleTime' });
 
 export { RUNNABLE };
 const T = STRINGS.automations;
@@ -114,7 +118,9 @@ export function buildAutomations({ settings, ops, jobs = [], videos = [], now = 
   const routines = DEFS.map((def) => {
     const control = controlOf(def, settings, ops);
     const words = T.routine[def.id];
-    return { id: def.id, name: words.name, what: words.what, when: whenOf(def.schedule(settings)), last: lastOf(def, jobs, ctx), next: nextOf(def, control, ops, ctx), control, run: runOf(def, ops) };
+    const timePath = TIME_FIELD[def.id] ?? null;
+    const timeHref = timePath ? fieldHref(timePath) : null;
+    return { id: def.id, name: words.name, what: words.what, when: whenOf(def.schedule(settings)), last: lastOf(def, jobs, ctx), next: nextOf(def, control, ops, ctx), control, run: runOf(def, ops), ...(timeHref ? { timeHref } : {}) };
   });
   const paused = ['worker', 'scheduler'].filter((k) => ops.paused[k]);
   const summary = { on: routines.filter((r) => r.control.on).length, total: routines.length, failed: routines.filter((r) => r.control.on && r.last.result === 'fail').length, paused };

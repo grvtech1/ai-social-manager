@@ -31,7 +31,7 @@ test('a text field: visible label tied to the input, hint tied by aria-described
 });
 
 test('a value from the data is escaped in every kind', () => {
-  for (const [path, kind] of [['brand.name', 'text'], ['brand.positioning', 'textarea'], ['audience.segments', 'lines']]) {
+  for (const [path, kind] of [['brand.name', 'text'], ['memory.notes', 'textarea'], ['audience.segments', 'lines']]) {
     const out = S(Form.controlHtml(def(path), kind === 'lines' ? [EVIL] : EVIL));
     assert.ok(!out.includes('<img'), `${path}: raw <img>`);
     assert.ok(out.includes('&lt;img'), `${path}: shown escaped`);
@@ -124,13 +124,23 @@ test('every field of every tab draws without throwing, whatever the saved value 
   }
 });
 
-test('panelHtml puts the "more" fields of a tab in a collapsed area with its own name', () => {
+test('panelHtml puts the "more" fields of a tab in a collapsed area; label shows the count; opens when a more field has an edit', () => {
+  const moreDefs = FIELDS.voice.voice.filter((d) => d.level === 'more');
   const out = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: () => undefined }));
-  assert.match(out, /<details class="pps-more"><summary>Other voice engines<\/summary>/);
+  assert.match(out, new RegExp(`<details class="pps-more"><summary>More options \\(${moreDefs.length}\\)<\\/summary>`));
   assert.ok(out.indexOf('pps-production-voice-provider') < out.indexOf('<details'), 'main fields first');
-  assert.ok(out.indexOf('<details') < out.indexOf('pps-production-voice-sapiVoice'), 'other engines inside');
+  assert.ok(out.indexOf('<details') < out.indexOf('pps-production-voice-sapiVoice'), 'more fields inside');
+
+  // No more fields → no details
   const none = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: () => undefined }));
   assert.ok(!none.includes('<details'));
+
+  // Opens when a 'more' field has a pending edit
+  const editedPath = moreDefs[0]?.path;
+  if (editedPath) {
+    const opened = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: () => undefined, hasEdit: (p) => p === editedPath }));
+    assert.match(opened, /<details[^>]*\bopen\b/);
+  }
 });
 
 test('ids are plain names, so a setting path can never break out of an attribute', () => {
@@ -183,7 +193,7 @@ test('voice, brand and rules import in Node and each exports render(host, rest, 
   }
 });
 
-test('every tab of every section has a name, and the theme tab is the only tab with no fields', () => {
+test('every tab of every section has a name; theme moved to the page-bar so no tab now has zero fields', () => {
   const empty = [];
   for (const [section, tabs] of Object.entries(FIELDS)) {
     for (const [tab, defs] of Object.entries(tabs)) {
@@ -191,7 +201,7 @@ test('every tab of every section has a name, and the theme tab is the only tab w
       if (defs.length === 0) empty.push(`${section}/${tab}`);
     }
   }
-  assert.deepEqual(empty, ['brand/theme']);
+  assert.deepEqual(empty, []);
 });
 
 // ---------- mountForm: the wiring, in the fake DOM ----------
@@ -403,15 +413,47 @@ const VOICE_ROUTES = () => ({
   'GET /api/voices': [{ name: 'Zira', culture: 'en-US' }],
 });
 
-test('voice cards: the model and clip status are read, the Windows voices are painted once they arrive', async () => {
+test('voice cards: kokoro engine loads model status; ref API not called, windows slot not painted', async () => {
   const r = cardRig({ routes: VOICE_ROUTES() });
   const stop = VoiceView.voiceCards(r.panel, r.ctx);
   const d = voiceDom(r);
   await flush();
   assert.match(d['pps-model-status'].textContent, /not downloaded yet/);
+  assert.equal(d['pps-ref-status'].textContent, '', 'ref not fetched for kokoro');
+  assert.ok(!r.painted.some(([id]) => id === 'pps-win-slot'), 'windows not loaded for kokoro');
+  stop();
+});
+
+test('voice cards: voxcpm2 (clone) engine loads clip status; model API not called', async () => {
+  const r = cardRig({ routes: VOICE_ROUTES() });
+  // Set provider select so getEngine() sees voxcpm2 at startup
+  const provDiv = r.doc.createElement('div');
+  provDiv.setAttribute('data-path', 'production.voice.provider');
+  const provSel = r.doc.createElement('select');
+  provSel.value = 'voxcpm2';
+  provDiv.append(provSel);
+  r.panel.append(provDiv);
+  const stop = VoiceView.voiceCards(r.panel, r.ctx);
+  const d = voiceDom(r);
+  await flush();
   assert.equal(d['pps-ref-status'].textContent, 'No reference clip yet.');
   assert.equal(d['pps-ref-clear'].hidden, true);
-  assert.ok(r.painted.some(([id]) => id === 'pps-win-slot'));
+  assert.equal(d['pps-model-status'].textContent, '', 'kokoro model not fetched for voxcpm2');
+  stop();
+});
+
+test('voice cards: sapi engine paints the Windows voices list once it arrives', async () => {
+  const r = cardRig({ routes: VOICE_ROUTES() });
+  const provDiv = r.doc.createElement('div');
+  provDiv.setAttribute('data-path', 'production.voice.provider');
+  const provSel = r.doc.createElement('select');
+  provSel.value = 'sapi';
+  provDiv.append(provSel);
+  r.panel.append(provDiv);
+  const stop = VoiceView.voiceCards(r.panel, r.ctx);
+  voiceDom(r);
+  await flush();
+  assert.ok(r.painted.some(([id]) => id === 'pps-win-slot'), 'windows list painted for sapi');
   stop();
 });
 

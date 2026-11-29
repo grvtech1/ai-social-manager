@@ -25,7 +25,13 @@ function checklistHtml(list) {
       : button({ label: s.cta, action: 'goto-card', variant: first ? 'neo' : 'quiet', size: 'sm', ariaLabel: `${s.cta}: ${s.label}` });
     return html`<li data-step="${s.id}"${s.target ? html` data-target="${s.target}"` : ''}>${chip({ tone: s.done ? 'ok' : 'off', word: s.done ? A.setup.done : A.setup.todo })}<span class="pp-set-steps__label">${s.label}</span>${cta}</li>`;
   });
-  return card({ id: 'setup', title: A.setup.title, sub: list.next ? html`${A.setup.count.replace('{done}', list.done).replace('{total}', list.total)}` : A.setup.allDone, body: html`<ol class="pp-set-steps">${rows}</ol>` });
+  const stepsList = html`<ol class="pp-set-steps">${rows}</ol>`;
+  // When all required steps are done the list collapses: a Show button reveals it for users who want to review it.
+  if (list.requiredDone) {
+    const sub = html`${A.setup.allDone} ${button({ label: A.setup.show, variant: 'quiet', size: 'sm', action: 'show-setup' })}`;
+    return card({ id: 'setup', title: A.setup.title, sub, body: html`<div id="pps-setup-steps" hidden>${stepsList}</div>` });
+  }
+  return card({ id: 'setup', title: A.setup.title, sub: list.next ? html`${A.setup.count.replace('{done}', list.done).replace('{total}', list.total)}` : A.setup.allDone, body: stepsList });
 }
 
 /** `open`: the screen is wide (isWide()). On a phone the disclosure stays closed, so the page stays short; its summary still says what is missing. */
@@ -33,7 +39,7 @@ function needsHtml(c, open) {
   const notes = A.notes[c.platform] ?? [];
   const missing = c.needs.filter((n) => !n.ok).length;
   const state = missing ? plural(missing, A.needsMissing) : A.needsNone; // never a bare heading: the summary says what is inside
-  return html`<details class="pp-set-details"${attr('open', missing && open ? true : null)}><summary>${A.needsTitle} <span class="pp-set-meta">${state}</span></summary><ul class="pp-set-list">${c.needs.map((n) => html`<li>${chip({ tone: n.ok ? 'ok' : 'warn', word: n.ok ? A.needs.have : A.needs.missing })}<span>${n.text}</span></li>`)}${notes.map((n) => html`<li><span>${n}</span></li>`)}</ul></details>`;
+  return html`<details class="pp-set-details"${attr('open', missing && open ? true : null)}><summary><span>${A.needsTitle}</span><span class="pp-set-meta">${state}</span></summary><ul class="pp-set-list">${c.needs.map((n) => html`<li>${chip({ tone: n.ok ? 'ok' : 'warn', word: n.ok ? A.needs.have : A.needs.missing })}<span>${n.text}</span></li>`)}${notes.map((n) => html`<li><span>${n}</span></li>`)}</ul></details>`;
 }
 
 function cardHtml(c, open) {
@@ -110,6 +116,10 @@ export async function render(pageEl, rest, params = {}, ctx = {}, deps = {}) {
   const platformOf = (el) => el.closest('[data-platform]')?.getAttribute('data-platform');
 
   const stopActions = bindActions(pageEl, {
+    'show-setup': () => {
+      const slot = pageEl.querySelector('#pps-setup-steps');
+      if (slot) { slot.hidden = false; slot.querySelector('li')?.querySelector('[data-action], a, button')?.focus?.(); }
+    },
     'goto-card': (el) => {
       const target = pageEl.querySelector(`#acct-${el.closest('[data-step]')?.getAttribute('data-target')}`);
       target?.scrollIntoView?.({ block: 'center' });

@@ -56,8 +56,9 @@ const api = async (method, path, body) => {
   return {};
 };
 const timers = { setTimeout: (fn) => { window.__timers.push(fn); return window.__timers.length; }, clearTimeout: (id) => { window.__timers[id - 1] = null; } };
+const settings = { research: { newsMaxAgeDays: 7, dailyTime: '03:00', scope: 'global' } };
 const page = document.createElement('div');
-await render(page, [], {}, { api, appData, load: async () => ({ ideas: buildIdeas(topics, Date.now()), writing, workerPaused: false }), say() {}, timers });
+await render(page, [], {}, { api, appData, load: async () => ({ ideas: buildIdeas(topics, Date.now()), writing, workerPaused: false }), say() {}, timers, settings });
 document.getElementById('view').append(page);
 window.__ready = true;
 `;
@@ -395,4 +396,14 @@ test('daily picks: why lines appear in queue rows, the daily heading shows, and 
   // Phone 390: daily why lines do not cause sideways overflow
   await open({ width: 390 });
   assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways overflow at 390 with why lines');
+});
+
+test('research-strip: a settings link appears in the actions row linking to the research setting; no sideways scroll at 390', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  assert.equal(await evalJs('document.querySelector("[data-strip=research]") !== null'), true, 'research strip element is on the page');
+  const href = await evalJs('document.querySelector("[data-strip=research]")?.getAttribute("href") ?? ""');
+  assert.match(href, /research\.newsMaxAgeDays/, 'href links to the research setting');
+  await open({ width: 390 });
+  assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways scroll at 390');
 });

@@ -221,7 +221,7 @@ function alertRow(alert, i) {
  * With `videos` the failed uploads are counted from the posts and split; without it the server's own count is kept.
  * Every alert that has no row of its own becomes one: a problem is never dropped.
  */
-export function problems(overview, { videos = null, workerPaused } = {}) {
+export function problems(overview, { videos = null, workerPaused, aiPause = null, now = Date.now() } = {}) {
   const alerts = Array.isArray(overview?.alerts) ? overview.alerts : [];
   const taken = new Set();
   const rows = [];
@@ -234,7 +234,12 @@ export function problems(overview, { videos = null, workerPaused } = {}) {
     if (i >= 0) { taken.add(i); rows.push({ id: 'uploads', severity: 'danger', icon: 'x', short: `${plural(Number(SERVER_FAILED.exec(alerts[i].text)[1]), 'upload')} failed`, detail: 'Open the uploads to see which ones need you.', button: { label: 'See uploads', action: 'uploads' } }); }
   }
   const pausedAlert = alerts.some((a) => PAUSED_ALERT.test(a.text));
-  if (pausedAlert || workerPaused === true || overview?.worker?.running === false) { claim(PAUSED_ALERT); rows.push({ id: 'worker-paused', severity: 'warning', icon: 'pause', short: 'Background work is paused', detail: 'No scripts, voices or renders are being made.', button: { label: 'Resume', action: 'resume' } }); }
+  if (pausedAlert || workerPaused === true) { claim(PAUSED_ALERT); rows.push({ id: 'worker-paused', severity: 'warning', icon: 'pause', short: 'Background work is paused', detail: 'No scripts, voices or renders are being made.', button: { label: 'Resume', action: 'resume' } }); }
+  else if (overview?.worker?.running === false) rows.push({ id: 'worker-not-running', severity: 'warning', icon: 'pause', short: 'Background work is not running', detail: 'Restart the app to bring it back.' });
+  if (aiPause?.until) {
+    const untilMs = new Date(aiPause.until).getTime();
+    if (!Number.isNaN(untilMs) && untilMs > now) rows.push({ id: 'ai-paused', severity: 'warning', icon: 'pause', short: 'Main AI is paused', detail: 'Scripts, voices and research are off until it resumes.', button: { label: 'Change AI', action: 'ai-settings', href: '#/settings/ai?tab=ai&field=ai.provider' } });
+  }
   alerts.forEach((a, i) => { if (!taken.has(i) && !isNews(a)) rows.push(alertRow(a, i)); });
   const rank = (r) => (r.severity === 'danger' ? 0 : 1);
   return Object.freeze(rows.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => Object.freeze(x.r)));
