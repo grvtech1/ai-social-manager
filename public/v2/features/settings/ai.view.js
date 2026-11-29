@@ -64,7 +64,7 @@ export function aiHtml(data, { open = true, readOnly = false } = {}) {
 ${fold({ open, id: 'ai-free', title: A.free.title, state: data.settings.ai.freeFallbacks ? T.common.on : T.common.off, sub: A.free.sub, body: html`${group(AI_FIELDS.free.slice(0, 1), data.settings)}<div data-slot="legs">${legsHtml(data.settings, data.legBudgets, has)}</div>${group(AI_FIELDS.free.slice(1), data.settings)}` })}
 ${fold({ open, id: 'ai-tasks', title: A.tasks.title, sub: A.tasks.sub, body: group(AI_FIELDS.tasks, data.settings) })}
 ${fold({ open, id: 'ai-spend', title: A.spend.title, state: spend === undefined ? undefined : fmt(A.fold.daily, { n: spend }), sub: A.spend.sub, body: group(AI_FIELDS.spending, data.settings) })}
-<details class="pp-set-details pp-set-adv"><summary>${A.advanced.title}</summary><p class="pp-set-card__sub">${A.advanced.sub}</p>${group(AI_FIELDS.advanced, data.settings)}</details>
+${data.settings.ai?.provider === 'anthropic' ? html`<details class="pp-set-details pp-set-adv"><summary>${A.advanced.title}</summary><p class="pp-set-card__sub">${A.advanced.sub}</p>${group(AI_FIELDS.advanced, data.settings)}</details>` : ''}
 </div>
 ${fold({ open, id: 'ai-tools', title: A.tools.title, state: data.tools ? (toolsReady ? A.tools.ready : A.tools.setup) : undefined, body: toolsHtml(data.tools) })}`;
 }

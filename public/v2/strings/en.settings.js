@@ -509,7 +509,7 @@ export const settingsA = {
       saidPaused: '{what} is paused.', saidResumed: '{what} is running again.',
     },
     worker: {
-      title: 'Background work', pausedWord: 'Paused', runningWord: 'Running', paused: 'Background work is paused. Nothing runs until you switch it back on.', problem: 'Background work has a problem.', busy: 'Working on {job}.', idle: 'Running. Nothing to do right now.',
+      title: 'Background work', pausedWord: 'Paused', runningWord: 'Running', notRunningWord: 'Not running', paused: 'Background work is paused. Nothing runs until you switch it back on.', problem: 'Background work has a problem.', busy: 'Working on {job}.', idle: 'Running. Nothing to do right now.',
       lastTick: 'Last check for scheduled work: {when}.', neverTick: 'Scheduled work has not run yet.', asleep: { one: 'Your PC was asleep or off {n} time. Missed daily work runs once when it wakes.', other: 'Your PC was asleep or off {n} times. Missed daily work runs once when it wakes.' },
     },
     backups: {

@@ -125,7 +125,8 @@ test('Keys on a phone: Save and Remove say why they cannot be used', () => {
 });
 
 test('AI tab: every control is labelled and sits in a data-path wrapper, every switch is named, the chooser has its own slot, no own save bar, no secret value', () => {
-  const data = { settings: SETTINGS, aiPause: { model: 'gemini-3.8-flash', reason: 'busy' }, problems: [], secrets: secretRows(SECRET_LIST), legBudgets: [{ id: 'groq', calls: 3, callCap: 100 }], tools: { localAi: { ready: false, note: 'n' }, speech: { ready: true, note: 'n' }, ffmpeg: { ready: true, note: 'n' } } };
+  const anthropicSettings = { ...SETTINGS, ai: { ...SETTINGS.ai, provider: 'anthropic' } };
+  const data = { settings: anthropicSettings, aiPause: { model: 'claude-3', reason: 'busy' }, problems: [], secrets: secretRows(SECRET_LIST), legBudgets: [{ id: 'groq', calls: 3, callCap: 100 }], tools: { localAi: { ready: false, note: 'n' }, speech: { ready: true, note: 'n' }, ffmpeg: { ready: true, note: 'n' } } };
   const out = str(ai.aiHtml(data));
   noBadMarkup(out, 'ai');
   assert.equal(out.includes(SECRET_VALUE), false);
@@ -138,6 +139,16 @@ test('AI tab: every control is labelled and sits in a data-path wrapper, every s
   assert.match(out, /Key saved/);
   assert.match(out, /No key/);
   assert.equal(count(out, /btn-neo/g), 0, 'no primary button here: it appears only with the save bar');
+});
+
+test('AI tab Advanced: shown only when provider is anthropic; hidden for other providers', () => {
+  const anthropicSettings = { ...SETTINGS, ai: { ...SETTINGS.ai, provider: 'anthropic' } };
+  const anthropicData = { settings: anthropicSettings, aiPause: null, problems: [], secrets: secretRows(SECRET_LIST), legBudgets: [], tools: null };
+  const withAnthropicOut = str(ai.aiHtml(anthropicData));
+  assert.match(withAnthropicOut, /pp-set-adv/, 'Advanced section shown for anthropic');
+  const geminiData = { settings: SETTINGS, aiPause: null, problems: [], secrets: secretRows(SECRET_LIST), legBudgets: [], tools: null };
+  const withGeminiOut = str(ai.aiHtml(geminiData));
+  assert.doesNotMatch(withGeminiOut, /pp-set-adv/, 'Advanced section hidden for gemini');
 });
 
 test('AI tab: free AIs are on but only a public-only key is saved -> the warning offers Add a key', () => {
@@ -224,6 +235,18 @@ test('System > Pause parts reads like Automations: a switch that is on means the
   assert.doesNotMatch(out, /switch that is on means that part is paused/i, 'the old, opposite sentence is gone');
   const all = str(safety.safetyHtml({ ...OPS, ops: { ...OPS.ops, paused: { worker: true, scheduler: true, paidGeneration: true, publishing: true } } }, { readOnly: false }));
   assert.equal(count(all, /aria-checked="false"/g), 4, 'everything paused: every switch is OFF');
+});
+
+test('workerCard chip: paused by ops flag shows "Paused" in warn tone; not-running (flag false) shows "Not running" in off tone; running shows "Running" in ok tone', () => {
+  const paused = str(safety.safetyHtml({ ...OPS, ops: { ...OPS.ops, paused: { ...OPS.ops.paused, worker: true } }, worker: { running: false } }, {}));
+  assert.match(paused, /data-tone="warn"/, 'warn tone when paused by flag');
+  assert.match(paused, /Paused/, 'word is Paused');
+  const notRunning = str(safety.safetyHtml({ ...OPS, ops: { ...OPS.ops, paused: { ...OPS.ops.paused, worker: false } }, worker: { running: false } }, {}));
+  assert.match(notRunning, /data-tone="off"/, 'off tone when not running without pause flag');
+  assert.match(notRunning, /Not running/, 'word is Not running');
+  const running = str(safety.safetyHtml({ ...OPS, ops: { ...OPS.ops, paused: { ...OPS.ops.paused, worker: false } }, worker: { running: true } }, {}));
+  assert.match(running, /data-tone="ok"/, 'ok tone when running');
+  assert.match(running, /Running/, 'word is Running');
 });
 
 test('lockControls (a phone): every switch is locked except the ones a phone may still use (marked data-phone-ok)', () => {
@@ -469,7 +492,7 @@ test('Keys tab: simple-English names, an Opus-safe field (new-password), the row
 });
 
 // ---------- a phone sees short pages: long groups are folded (closed) with a 44 px summary that still shows the state ----------
-const AI_DATA = { settings: SETTINGS, aiPause: null, problems: [], secrets: secretRows(SECRET_LIST), legBudgets: [], tools: { localAi: { ready: false, note: 'n' }, speech: { ready: true, note: 'n' }, ffmpeg: { ready: true, note: 'n' } } };
+const AI_DATA = { settings: { ...SETTINGS, ai: { ...SETTINGS.ai, provider: 'anthropic' } }, aiPause: null, problems: [], secrets: secretRows(SECRET_LIST), legBudgets: [], tools: { localAi: { ready: false, note: 'n' }, speech: { ready: true, note: 'n' }, ffmpeg: { ready: true, note: 'n' } } };
 const folds = (out) => out.match(/<details class="pp-set-fold"[^>]*>/g) ?? [];
 
 test('AI tab on a phone: free AIs, tasks, spending and tools are folded closed; the chooser stays open; every field is still on the page and labelled', () => {
