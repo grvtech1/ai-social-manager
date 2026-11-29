@@ -55,6 +55,15 @@ test('6 failed uploads and a paused worker are both in Problems, danger first', 
   assert.ok(t.problems.every((r) => r.button && (r.button.action || r.button.href)), 'every problem has one way to act');
 });
 
+test('aiPause in inputs adds an ai-paused warning row to problems; an expired pause does not', () => {
+  const future = new Date(NOW + 60_000).toISOString();
+  const past = new Date(NOW - 1).toISOString();
+  const withPause = build(inputs({ over: { aiPause: { model: 'claude-3', reason: 'cost', until: future } } }));
+  assert.ok(withPause.problems.some((r) => r.id === 'ai-paused'), 'ai-paused row present when pause is active');
+  const expired = build(inputs({ over: { aiPause: { model: 'claude-3', reason: 'cost', until: past } } }));
+  assert.equal(expired.problems.some((r) => r.id === 'ai-paused'), false, 'no row when pause has expired');
+});
+
 test('with problems the day line never says all clear and the hero never claims it either', () => {
   const t = build(sixFailedAndPaused());
   assert.equal(t.empty, false);
