@@ -13,6 +13,7 @@ import { inScope, BUSINESS, contentCategory, indiaSignal } from './scope.js';
 import { fetchHnTopStories, hnItemsToFeedItems, populateClusterSignals } from './radar.js';
 import { isStoryKey, productOf, storyOf } from './story.js';
 import { channelFit, laneToPillar } from './fit.js';
+import { loadSignals } from './signals.js';
 
 const CLUSTER_SIMILARITY = 0.3;
 const DEMAND_LOOKUPS_PER_RUN = 12;
@@ -265,7 +266,7 @@ function readDismissCounts(db) {
   return counts;
 }
 
-export function rescoreTopic(db, topicId, settings, { demand = null, now = new Date() } = {}) {
+export function rescoreTopic(db, topicId, settings, { demand = null, now = new Date(), signals = null } = {}) {
   const t = db.get('SELECT * FROM topics WHERE id = ?', topicId);
   if (!t) return null;
   const evidence = evidenceByIds(db, parseJson(t.evidence_ids_json, []));
@@ -300,7 +301,7 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   const { score, breakdown } = scoreTopic(
     { title: t.title, kind: t.kind },
     evidence,
-    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false, dismissCounts: readDismissCounts(db), bigStory, fit: fitResult }
+    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false, dismissCounts: readDismissCounts(db), bigStory, fit: fitResult, signals: signals ?? null }
   );
   // P1 (C4): update pillar and series from the lane, but only for candidate topics.
   // Selected/produced topics keep their pillar (the creator may have changed it).
@@ -427,8 +428,10 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
     stats.expired = expireTopics(db, now);
 
     // Score everything once without demand, then spend the limited demand lookups on the best.
+    // Load signals once per run: selection/dismissal history used by every rescore below.
+    const signals = loadSignals(db, now);
     const open = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate'");
-    for (const t of open) rescoreTopic(db, t.id, settings, { now });
+    for (const t of open) rescoreTopic(db, t.id, settings, { now, signals });
     // YouTube search (when a key is set) is the closest signal to this audience; it goes first and
     // Hacker News fills in for the topics it did not cover.
     const ytChecked = new Set();
@@ -437,7 +440,7 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
       const top = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate' ORDER BY score DESC LIMIT ?", YOUTUBE_LOOKUPS_PER_RUN);
       for (const t of top) {
         try {
-          rescoreTopic(db, t.id, settings, { demand: await yt.searchDemand(t.title, { days: 7 }), now });
+          rescoreTopic(db, t.id, settings, { demand: await yt.searchDemand(t.title, { days: 7 }), now, signals });
           ytChecked.add(t.id);
           stats.demandChecks += 1;
         } catch (err) {
@@ -451,7 +454,7 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
       for (const t of top) {
         try {
           const demand = await hnDemand(t.title, { now });
-          rescoreTopic(db, t.id, settings, { demand, now });
+          rescoreTopic(db, t.id, settings, { demand, now, signals });
           // news-radar: merge HN points into cluster so detectBigStories can find this topic.
           if (demand.available && (demand.points ?? 0) > 0) {
             const row = db.get('SELECT demand_json FROM topics WHERE id = ?', t.id);
