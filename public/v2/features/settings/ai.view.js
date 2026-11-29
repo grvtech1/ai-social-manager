@@ -18,6 +18,9 @@ const T = STRINGS.settingsA;
 const F = T.ai.fields;
 const meta = (spec) => ({ label: F[spec.key].label, hint: F[spec.key].hint, options: spec.type === 'select' ? (F[spec.key].options ?? T.ai.taskOptions) : undefined });
 const group = (specs, settings) => html`<div class="pp-set-fields">${specs.map((s) => control(s, settings, meta(s)))}</div>`;
+// The Claude-only fields (ai.anthropic.*) apply only while Claude is the main AI; the rest of Advanced (Gemini free tier,
+// prices, local AI, free AI models) applies to every main AI, so it always shows.
+const advancedFor = (settings) => AI_FIELDS.advanced.filter((s) => settings.ai?.provider === 'anthropic' || !s.path.startsWith('ai.anthropic.'));
 const fmt = (template, vars) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 const hasKey = (secrets) => (name) => Boolean(secrets.groups.flatMap((g) => g.rows).find((r) => r.name === name)?.set);
 
@@ -64,7 +67,7 @@ export function aiHtml(data, { open = true, readOnly = false } = {}) {
 ${fold({ open, id: 'ai-free', title: A.free.title, state: data.settings.ai.freeFallbacks ? T.common.on : T.common.off, sub: A.free.sub, body: html`${group(AI_FIELDS.free.slice(0, 1), data.settings)}<div data-slot="legs">${legsHtml(data.settings, data.legBudgets, has)}</div>${group(AI_FIELDS.free.slice(1), data.settings)}` })}
 ${fold({ open, id: 'ai-tasks', title: A.tasks.title, sub: A.tasks.sub, body: group(AI_FIELDS.tasks, data.settings) })}
 ${fold({ open, id: 'ai-spend', title: A.spend.title, state: spend === undefined ? undefined : fmt(A.fold.daily, { n: spend }), sub: A.spend.sub, body: group(AI_FIELDS.spending, data.settings) })}
-${data.settings.ai?.provider === 'anthropic' ? html`<details class="pp-set-details pp-set-adv"><summary>${A.advanced.title}</summary><p class="pp-set-card__sub">${A.advanced.sub}</p>${group(AI_FIELDS.advanced, data.settings)}</details>` : ''}
+<details class="pp-set-details pp-set-adv"><summary>${A.advanced.title}</summary><p class="pp-set-card__sub">${A.advanced.sub}</p>${group(advancedFor(data.settings), data.settings)}</details>
 </div>
 ${fold({ open, id: 'ai-tools', title: A.tools.title, state: data.tools ? (toolsReady ? A.tools.ready : A.tools.setup) : undefined, body: toolsHtml(data.tools) })}`;
 }

@@ -141,14 +141,19 @@ test('AI tab: every control is labelled and sits in a data-path wrapper, every s
   assert.equal(count(out, /btn-neo/g), 0, 'no primary button here: it appears only with the save bar');
 });
 
-test('AI tab Advanced: shown only when provider is anthropic; hidden for other providers', () => {
+test('AI tab Advanced: the Claude-only fields show only when Claude is the main AI; the rest of Advanced always shows', () => {
   const anthropicSettings = { ...SETTINGS, ai: { ...SETTINGS.ai, provider: 'anthropic' } };
   const anthropicData = { settings: anthropicSettings, aiPause: null, problems: [], secrets: secretRows(SECRET_LIST), legBudgets: [], tools: null };
   const withAnthropicOut = str(ai.aiHtml(anthropicData));
   assert.match(withAnthropicOut, /pp-set-adv/, 'Advanced section shown for anthropic');
-  const geminiData = { settings: SETTINGS, aiPause: null, problems: [], secrets: secretRows(SECRET_LIST), legBudgets: [], tools: null };
+  assert.match(withAnthropicOut, /data-path="ai\.anthropic\.effort"/, 'Claude effort shown for anthropic');
+  const geminiData = { settings: { ...SETTINGS, ai: { ...SETTINGS.ai, provider: 'gemini' } }, aiPause: null, problems: [], secrets: secretRows(SECRET_LIST), legBudgets: [], tools: null };
   const withGeminiOut = str(ai.aiHtml(geminiData));
-  assert.doesNotMatch(withGeminiOut, /pp-set-adv/, 'Advanced section hidden for gemini');
+  assert.match(withGeminiOut, /pp-set-adv/, 'Advanced section still shown for gemini');
+  assert.doesNotMatch(withGeminiOut, /data-path="ai\.anthropic\./, 'no Claude-only field for gemini');
+  // The Gemini free-tier switch is the guard that keeps a billed key out of the free list: it must never be hidden.
+  assert.match(withGeminiOut, /data-path="ai\.gemini\.freeTier"/, 'Gemini free-tier switch shown for gemini');
+  assert.match(withGeminiOut, /data-path="ai\.fallbackModels\.groq"/, 'free AI models shown for gemini');
 });
 
 test('AI tab: free AIs are on but only a public-only key is saved -> the warning offers Add a key', () => {
