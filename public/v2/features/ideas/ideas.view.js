@@ -9,6 +9,7 @@ import { progressBar } from '../../ui/progress.js';
 import { empty, error } from '../../ui/state.js';
 import { STRINGS } from '../../strings/en.js';
 import { windowOf, DROP_REASONS } from './ideas.model.js';
+import { researchStrip } from '../../shared/settings-strip.js';
 
 const T = STRINGS.ideas;
 const LIST_ROWS = 9;
@@ -30,9 +31,11 @@ export function summaryText(view) {
 
 export const headerHtml = (view) => pageHeader({ strip: T.strip, title: T.title, summaryHtml: view ? summaryText(view) : '' });
 
-export function actionsHtml({ hasIdeas }) {
+export function actionsHtml({ hasIdeas, settings = null }) {
   const own = hasIdeas ? html`<button class="btn" type="button" data-action="own">${icon('bulb')}${T.actions.own}</button>` : '';
-  return html`<div class="id-actions">${own}<button class="btn btn-quiet" type="button" data-action="research">${T.actions.research}</button>${button({ variant: 'quiet', label: T.actions.moreTools, href: '#/ideas/tools' })}</div>`;
+  const rs = researchStrip(settings);
+  const stripLink = rs ? html`<a class="id-strip" data-strip="research" href="${rs.href}" data-tone="${rs.tone}">${rs.text}</a>` : '';
+  return html`<div class="id-actions">${own}<button class="btn btn-quiet" type="button" data-action="research">${T.actions.research}</button>${button({ variant: 'quiet', label: T.actions.moreTools, href: '#/ideas/tools' })}${stripLink}</div>`;
 }
 
 /** The "N videos are being written" line; empty when it is 0 or unknown. */
@@ -92,8 +95,8 @@ export function triageHtml(view) {
   return html`<div class="id-triage">${focusHtml(view.current)}${queueHtml(view)}</div>`;
 }
 
-export function pageHtml(view, writing, { reason = null } = {}) {
-  return html`${headerHtml(view)}${actionsHtml({ hasIdeas: Boolean(view.current) })}${writingHtml(writing)}<p class="id-error" id="id-error" hidden></p>${reasonHtml(reason)}<div id="id-body" aria-busy="false">${triageHtml(view)}</div>`;
+export function pageHtml(view, writing, { reason = null, settings = null } = {}) {
+  return html`${headerHtml(view)}${actionsHtml({ hasIdeas: Boolean(view.current), settings })}${writingHtml(writing)}<p class="id-error" id="id-error" hidden></p>${reasonHtml(reason)}<div id="id-body" aria-busy="false">${triageHtml(view)}</div>`;
 }
 
 export function loadFailedHtml(what) {

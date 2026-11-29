@@ -9,6 +9,7 @@ import { tag } from '../../ui/tag.js';
 import { loading, error } from '../../ui/state.js';
 import { STRINGS } from '../../strings/en.js';
 import { summaryText } from './calendar.model.js';
+import { postingStrip, planStrip } from '../../shared/settings-strip.js';
 
 const T = STRINGS.calendar;
 const zoneName = (tz) => (tz === 'Asia/Kolkata' ? 'India' : String(tz).replace(/_/g, ' '));
@@ -54,7 +55,8 @@ function barHtml(week, ui) {
 }
 
 function planHtml(ui) {
-  return html`<details class="cal-plan"><summary>${T.plan.heading}</summary><div class="cal-plan-body"><p>${T.plan.body}</p>${ui.planFailed ? html`<p class="cal-why">${T.plan.unavailable}</p>` : ''}<div class="cal-plan-act">${button({ label: T.plan.fill, action: 'fill' })}${button({ label: T.plan.replan, variant: 'quiet', action: 'replan' })}</div></div></details>`;
+  const ps = planStrip(ui.settings);
+  return html`<details class="cal-plan"><summary>${T.plan.heading}</summary><div class="cal-plan-body"><p>${T.plan.body}</p>${ps ? html`<a class="cal-strip" data-strip="plan" href="${ps.href}" data-tone="${ps.tone}">${ps.text}</a>` : ''} ${ui.planFailed ? html`<p class="cal-why">${T.plan.unavailable}</p>` : ''}<div class="cal-plan-act">${button({ label: T.plan.fill, action: 'fill' })}${button({ label: T.plan.replan, variant: 'quiet', action: 'replan' })}</div></div></details>`;
 }
 
 /** Phone only (CSS hides it on a PC): the rest of the week is one tap away. */
@@ -64,9 +66,11 @@ function moreHtml(week, ui) {
   return html`<button class="btn btn-quiet cal-more" type="button" data-action="more" aria-expanded="${ui.showAll ? 'true' : 'false'}" aria-controls="cal-body">${text}</button>`;
 }
 
-/** The whole page. week = buildWeek(); ui = { tz, time, focusDate, isThisWeek, planFailed }. */
+/** The whole page. week = buildWeek(); ui = { tz, time, focusDate, isThisWeek, planFailed, settings? }. */
 export function calendarHtml(week, ui) {
-  return html`${headerHtml(week, ui)}${barHtml(week, ui)}<p class="cal-error" id="cal-error" hidden></p><ol class="cal-week" id="cal-body" data-collapsed="${ui.showAll ? 'false' : 'true'}" aria-label="${fmt(T.nav.gridLabel, { range: week.rangeText })}">${week.days.map((d) => dayHtml(d, ui.focusDate))}</ol>${moreHtml(week, ui)}<p class="cal-note">${icon('image')}${T.note}</p>${planHtml(ui)}`;
+  const ps = postingStrip(ui.settings);
+  const postingLink = ps ? html`<a class="cal-strip" data-strip="posting" href="${ps.href}" data-tone="${ps.tone}">${ps.text}</a>` : '';
+  return html`${headerHtml(week, ui)}${postingLink}${barHtml(week, ui)}<p class="cal-error" id="cal-error" hidden></p><ol class="cal-week" id="cal-body" data-collapsed="${ui.showAll ? 'false' : 'true'}" aria-label="${fmt(T.nav.gridLabel, { range: week.rangeText })}">${week.days.map((d) => dayHtml(d, ui.focusDate))}</ol>${moreHtml(week, ui)}<p class="cal-note">${icon('image')}${T.note}</p>${planHtml(ui)}`;
 }
 
 export const loadingHtml = (ui) => html`${headerHtml(null, ui)}${loading({ shape: 'page' })}`;

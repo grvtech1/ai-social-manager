@@ -676,6 +676,17 @@ test('browser: Esc, a click on the scrim and Cancel do nothing while the request
   assert.equal(await b.evalJs('document.querySelector("dialog.pp-dialog")'), null, 'and the sheet is gone');
 });
 
+test('browser: defaults-strip: a settings link appears in the sheet body linking to the publishing-mode setting; no sideways scroll at 390', async (t) => {
+  const b = await boot(t);
+  if (!b) return;
+  await b.load({ width: 1440 });
+  assert.equal(await b.evalJs('document.querySelector("[data-strip=defaults]") !== null'), true, 'defaults strip element is in the sheet');
+  const href = await b.evalJs('document.querySelector("[data-strip=defaults]")?.getAttribute("href") ?? ""');
+  assert.match(href, /publishing\.mode/, 'href links to the publishing-mode setting');
+  await b.load({ width: 390 });
+  assert.equal(await b.evalJs('document.documentElement.scrollWidth <= window.innerWidth'), true, 'no sideways scroll at 390');
+});
+
 test('browser: phone 390 (wave 4): every target in the sheet is 44 px, the Publish button is the wide one and in view, the 90 s button spans the card, the body has side padding', async (t) => {
   const b = await boot(t);
   if (!b) return;

@@ -421,3 +421,13 @@ test('phone 390: the sheets are bottom sheets and every field and button is 44 p
   assert.equal(await evalJs('[...document.querySelectorAll("dialog[open] input, dialog[open] select, dialog[open] button")].filter((el) => el.type !== "hidden" && el.getBoundingClientRect().height > 0 && el.getBoundingClientRect().height < 44).length'), 0);
   assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
 });
+
+test('posting-strip: a settings link appears after the header linking to the posting-time setting; no sideways scroll at 390', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  assert.equal(await evalJs('document.querySelector("[data-strip=posting]") !== null'), true, 'posting strip element is on the page');
+  const href = await evalJs('document.querySelector("[data-strip=posting]")?.getAttribute("href") ?? ""');
+  assert.match(href, /publishing\.postTimes\.youtube/, 'href links to the posting-time setting');
+  await open({ width: 390 });
+  assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways scroll at 390');
+});

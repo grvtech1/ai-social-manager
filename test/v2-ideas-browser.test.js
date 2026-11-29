@@ -54,8 +54,9 @@ const api = async (method, path, body) => {
   return {};
 };
 const timers = { setTimeout: (fn) => { window.__timers.push(fn); return window.__timers.length; }, clearTimeout: (id) => { window.__timers[id - 1] = null; } };
+const settings = { research: { newsMaxAgeDays: 7, dailyTime: '03:00', scope: 'global' } };
 const page = document.createElement('div');
-await render(page, [], {}, { api, appData, load: async () => ({ ideas: buildIdeas(topics, Date.now()), writing, workerPaused: false }), say() {}, timers });
+await render(page, [], {}, { api, appData, load: async () => ({ ideas: buildIdeas(topics, Date.now()), writing, workerPaused: false }), say() {}, timers, settings });
 document.getElementById('view').append(page);
 window.__ready = true;
 `;
@@ -379,4 +380,14 @@ test('phone 390: the open idea and its Start button are in the first screen, and
   assert.ok(start <= 844, `Start ends at ${start} px of an 844 px screen`);
   assert.equal(await evalJs('document.querySelector("#id-focus").getBoundingClientRect().top < document.querySelector(".id-queue").getBoundingClientRect().top'), true);
   assert.equal(await evalJs('getComputedStyle(document.querySelector(".id-act")).position'), 'sticky');
+});
+
+test('research-strip: a settings link appears in the actions row linking to the research setting; no sideways scroll at 390', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 1440 });
+  assert.equal(await evalJs('document.querySelector("[data-strip=research]") !== null'), true, 'research strip element is on the page');
+  const href = await evalJs('document.querySelector("[data-strip=research]")?.getAttribute("href") ?? ""');
+  assert.match(href, /research\.newsMaxAgeDays/, 'href links to the research setting');
+  await open({ width: 390 });
+  assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways scroll at 390');
 });

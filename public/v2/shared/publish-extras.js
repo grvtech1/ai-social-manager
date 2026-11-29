@@ -5,6 +5,7 @@
 //     with its job line inside the sheet, and the words for a Publish button that has nothing to send to yet.
 // Pure at import. The DOM helpers of the sheet come in as `dom` (no import cycle), the api and the jobs poller as deps.
 import { canTrialReel } from '../../js/can-do.js';
+import { publishDefaultsStrip } from './settings-strip.js';
 
 const ACCOUNTS_LINK = '#/settings/accounts';
 
@@ -43,6 +44,13 @@ export function buildTrial(doc, { h, optionNode }, { accounts }) {
     value: () => radios.find((r) => r.input.checked)?.input.getAttribute('value') || null,
     setVisible: (on) => { node.hidden = !on; },
   });
+}
+
+// ---------- Defaults strip ----------
+/** A one-line anchor linking to the Publishing rules setting. Returns a DOM node with data-strip="defaults". */
+export function defaultsLine(doc, h, settings) {
+  const strip = publishDefaultsStrip(settings);
+  return h(doc, 'a', { class: 'pp-publish__strip', 'data-strip': 'defaults', href: strip.href, 'data-tone': strip.tone }, strip.text);
 }
 
 // ---------- Make the 90 s version ----------

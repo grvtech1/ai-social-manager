@@ -6,6 +6,9 @@ import { getAppData } from '../../core/store.js';
 import { lazyApi } from '../../core/jobs.js';
 import { buildIdeas, DROP_REASONS } from './ideas.model.js';
 
+/** Read the shared in-memory settings (set by the app shell). Never throws. */
+export const readSettings = async () => { try { return (await import('../../core/dom.js')).state?.settings ?? null; } catch { return null; } };
+
 export const TOPICS_PATH = '/api/topics?status=candidate';
 const TOPICS_TTL_MS = 2_000;
 export const TOPICS_CAP = 200; // the server returns at most 200 topics (src/web/api-content.js): a list this long may be cut

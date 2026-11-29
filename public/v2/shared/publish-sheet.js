@@ -10,7 +10,7 @@ import '../ui/pp-job-status.js'; // defines <pp-job-status> where custom element
 import { announce as announceDefault } from '../core/a11y.js';
 import { query } from '../core/query.js';
 import { lazyApi, getJobs } from '../core/jobs.js';
-import { buildTrial, buildCut, publishWait, CUT_TEXT } from './publish-extras.js';
+import { buildTrial, buildCut, publishWait, CUT_TEXT, defaultsLine } from './publish-extras.js';
 import { isLaptopHost } from './laptop-host.js';
 import { SPACING_HOURS, zonedMs, nextFreeSlot, slotText, slotPassedText, nearbyVideos, buildPublishRequest, staleSlotAction, facebookBlock, publishButtonLabel, publishDoneText } from '../../js/publish-spacing.js';
 import { plainError } from '../../js/plain-errors.js';
@@ -174,7 +174,10 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
   const release = () => { cut?.stop(); live.off?.(); live.off = null; };
   const dialog = createDialog({
     title: TEXT.title, sheet: true, closeLabel: '', doc, footer: [cancel, primary], onClose: () => { release(); if (!st.sending) settle(); },
-    content: (body) => body.append(...(form ? form.root : [h(doc, 'p', { class: 'pp-publish__none' }, approvalMissing ? TEXT.review : TEXT.none)])),
+    content: (body) => {
+      if (settings) body.append(defaultsLine(doc, h, settings));
+      body.append(...(form ? form.root : [h(doc, 'p', { class: 'pp-publish__none' }, approvalMissing ? TEXT.review : TEXT.none)]));
+    },
   });
   dialog.bodyEl.classList.add('pp-publish__body'); // the phone: room for the safe area and above the footer
   if (!form) {
