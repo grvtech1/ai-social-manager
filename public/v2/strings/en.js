@@ -2,6 +2,7 @@
 // Hinglish belongs to scripts and captions, never to the interface: test/no-hinglish-ui.test.js walks this file with no allowlist.
 // Pure: no DOM. The only import is en.settings.js (the Settings sentences, kept in a second file for the 800-line guide).
 import { settingsA, settingsB } from './en.settings.js';
+import { context } from './en.context.js';
 
 const deepFreeze = (o) => {
   for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v);
@@ -713,4 +714,5 @@ export const STRINGS = deepFreeze({
       publish: { name: 'Publish at the slot', what: 'Uploads to YouTube, Instagram and Facebook at the time you chose for each video.' },
     },
   },
+  context,
 });

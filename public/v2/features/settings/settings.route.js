@@ -25,6 +25,7 @@ import { STRINGS as S } from '../../strings/en.js';
 import { SECTIONS, createEditStore, isLaptopHost, isOwn, legacyTabFor, sectionOf } from './settings-b.logic.js';
 import { createSaveController, guardLeaving } from './settings-b.save.js';
 import { failText } from '../../core/request.js';
+import { INDEX } from './settings-index.js';
 
 const T = S.settingsB;
 const NAMES = S.command.settingsNames;
@@ -171,17 +172,18 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (status) statusEl.setAttribute('data-tone', status.tone); else statusEl.removeAttribute('data-tone');
     paint(slotEl, saveBar({ count }));
   };
+  const focusPath = (path) => {
+    const target = bodyEl.querySelector(['input', 'textarea', 'select', 'button'].map((t) => `[data-path="${path}"] ${t}`).join(', '));
+    for (let fold = target?.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.setAttribute('open', '');
+    const panel = target?.closest('[role="tabpanel"]');
+    if (panel?.hidden) bodyEl.querySelector(`[role="tab"][aria-controls="${panel.id}"]`)?.click();
+    target?.focus();
+  };
   const controller = createSaveController({
     store: edits, api, say, laptop,
     paint: paintBar,
     showStatus: (text, tone) => { status = { text, tone }; paintBar(edits.count()); },
-    focusPath: (path) => {
-      const target = bodyEl.querySelector(['input', 'textarea', 'select', 'button'].map((t) => `[data-path="${path}"] ${t}`).join(', '));
-      for (let fold = target?.closest('details'); fold; fold = fold.parentElement?.closest('details')) fold.setAttribute('open', ''); // a wrong field inside a closed fold
-      const panel = target?.closest('[role="tabpanel"]');
-      if (panel?.hidden) bodyEl.querySelector(`[role="tab"][aria-controls="${panel.id}"]`)?.click(); // ... or on a tab that is not shown
-      target?.focus();
-    },
+    focusPath,
     onSaved: () => {
       win.dispatchEvent?.(new win.CustomEvent('app:settings-changed'));
       if (!pageEl.contains(doc.activeElement)) statusEl.focus({ preventScroll: true }); // the Save button just left the page
@@ -221,6 +223,13 @@ export async function render(pageEl, rest, params, deps = {}) {
     }
   }
   await drawSection();
+
+  // If a ?field= param names a known path, focus that field. Validate against INDEX so raw URL text never reaches a querySelector.
+  // Use a microtask (Promise) so it fires after drawSection() has settled but before setImmediate-based tick helpers in tests.
+  const reqField = params?.field;
+  if (typeof reqField === 'string' && Object.prototype.hasOwnProperty.call(INDEX, reqField)) {
+    Promise.resolve().then(() => { if (alive) focusPath(reqField); });
+  }
 
   return {
     destroy() {

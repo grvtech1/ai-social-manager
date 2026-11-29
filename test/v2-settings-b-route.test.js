@@ -383,3 +383,35 @@ test('the route asks the section menu to scroll the open section into view, once
   await R.render(r.pageEl, ['ai'], {}, r.deps);
   assert.deepEqual(asked, [['pps-nav', 'object']]);
 });
+
+test('?field= validates against the index; a known field focuses the control; an unknown or malicious field is ignored safely', async () => {
+  // Known field (brand.name lives in the index): input.focus should be called after draw
+  const focused = [];
+  const r = rig({
+    load: async () => ({
+      render: async (body) => {
+        const wrap = r.doc.createElement('div');
+        wrap.setAttribute('data-path', 'brand.name');
+        const inp = r.doc.createElement('input');
+        wrap.append(inp);
+        body.append(wrap);
+        inp.focus = () => focused.push('brand.name');
+        return { destroy() {} };
+      },
+    }),
+  });
+  await R.render(r.pageEl, ['brand'], { field: 'brand.name' }, r.deps);
+  await tick(); // allow the route's setTimeout(fn, 0) to fire
+  assert.ok(focused.includes('brand.name'), 'focusPath must be called for a known field in the index');
+
+  // Unknown path: section still draws, no crash, no prototype pollution
+  const r2 = rig();
+  await R.render(r2.pageEl, ['brand'], { field: '__proto__.polluted' }, r2.deps);
+  assert.equal(r2.drawn[0].name, 'brand');
+  assert.equal(({}).polluted, undefined, 'no prototype pollution from ?field=');
+
+  // Completely unknown field also safe and section still draws
+  const r3 = rig();
+  await R.render(r3.pageEl, ['brand'], { field: 'totally.made.up' }, r3.deps);
+  assert.equal(r3.drawn[0].name, 'brand');
+});

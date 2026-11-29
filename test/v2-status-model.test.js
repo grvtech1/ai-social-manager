@@ -363,3 +363,23 @@ test('status box: a script waiting for the internet says so (no "writing, about 
   const over = M.overlay(video);
   assert.equal(over.why, 'network');
 });
+
+test('problems: AI is paused — adds a warning row with an href to the AI settings field', () => {
+  const future = new Date(Date.now() + 3_600_000).toISOString(); // 1 h from now
+  const aiPause = { model: 'claude-3-5-sonnet', reason: 'daily limit reached', until: future };
+  const rows = M.problems(null, { aiPause });
+  const row = rows.find((r) => r.id === 'ai-paused');
+  assert.ok(row, 'an ai-paused row is present');
+  assert.equal(row.severity, 'warning');
+  assert.ok(row.button?.href?.includes('ai.provider'), 'button links to the AI provider field');
+});
+
+test('problems: AI pause has expired — no ai-paused row', () => {
+  const past = new Date(Date.now() - 1000).toISOString(); // 1 s ago
+  const aiPause = { model: 'claude-3-5-sonnet', reason: 'daily limit', until: past };
+  const rows = M.problems(null, { aiPause });
+  assert.ok(!rows.some((r) => r.id === 'ai-paused'), 'no ai-paused row when pause has expired');
+  // null until → no row
+  const rows2 = M.problems(null, { aiPause: { model: 'x', until: null } });
+  assert.ok(!rows2.some((r) => r.id === 'ai-paused'), 'no ai-paused row when until is null');
+});
