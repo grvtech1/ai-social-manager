@@ -74,7 +74,8 @@ test('a saved value that is not in the list is kept as a choice, so opening the 
 test('a segmented pick is a radio group with a visible label and the saved choice checked', () => {
   const out = S(Form.controlHtml(def('publishing.mode'), 'publish_approved'));
   assert.match(out, /<fieldset class="seg">/);
-  assert.match(out, /<span class="field-label" id="pps-publishing-mode-l">Mode<\/span>/);
+  assert.match(out, /<span class="field-label" id="pps-publishing-mode-l">How videos go out<\/span>/);
+  assert.match(out, /Post after I approve/, 'the choices are said in plain words');
   assert.match(out, /name="publishing\.mode" value="publish_approved" checked/);
   assert.equal((out.match(/type="radio"/g) ?? []).length, 3);
 });

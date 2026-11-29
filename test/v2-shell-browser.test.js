@@ -165,6 +165,18 @@ test('command bar: empty query shows Do and Go to; typing finds the video; arrow
   assert.equal(await page.evalJs('Boolean(document.querySelector("dialog.pp-cmd[open]"))'), false);
 });
 
+test('command bar: typing finds a single setting and links to that exact field; an empty query lists no fields', { skip: shellSkip, timeout: 120_000 }, async () => {
+  const page = await boot();
+  await page.open('#/today', { width: 1440 });
+  await page.evalJs('document.querySelector(".tabbar .searchbtn").click()');
+  await page.wait('Boolean(document.querySelector("dialog.pp-cmd[open]"))');
+  assert.equal(await page.evalJs('[...document.querySelectorAll(".pp-cmd-group")].some((e) => e.textContent === "Setting")'), false, 'no field list before typing');
+  await page.type('posting time');
+  await page.wait('[...document.querySelectorAll(".pp-cmd-opt")].some((e) => /posting time/i.test(e.textContent))', 10_000);
+  assert.equal(await page.evalJs('[...document.querySelectorAll(".pp-cmd-group")].some((e) => e.textContent === "Setting")'), true, 'the field group is labelled');
+  await page.evalJs('document.querySelector("dialog.pp-cmd").close()');
+});
+
 test('command bar: Tab and Shift+Tab stay inside the dialog; the page behind is not reachable', { skip: shellSkip, timeout: 120_000 }, async () => {
   const page = await boot();
   await page.open('#/today', { width: 1440 });

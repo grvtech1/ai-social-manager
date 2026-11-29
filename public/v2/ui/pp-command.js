@@ -7,6 +7,7 @@ import { NAV } from '../core/routes.js';
 import { restoreFocus } from '../core/a11y.js';
 import { STRINGS as S } from '../strings/en.js';
 import { esc, fill, createSayer } from './shell/rail.js';
+import { INDEX as SETTINGS_INDEX } from '../features/settings/settings-index.js';
 
 const C = S.command;
 const SETTINGS_SECTIONS = ['accounts', 'brand', 'voice', 'ai', 'rules', 'system'];
@@ -128,7 +129,7 @@ const shell = () => `<div class="pp-sheet-box"><h2 id="pp-cmd-title" class="u-sr
 export function openCommand({ doc = document, actions = {}, extraDo = [], fetchVideos = defaultFetchVideos } = {}) {
   const existing = doc.querySelector('dialog.pp-cmd[open]');
   if (existing) return existing;
-  const items = commandItems({ extraDo, singleKeysOn: actions.singleKeys?.isOn() ?? true });
+  const items = commandItems({ extraDo, singleKeysOn: actions.singleKeys?.isOn() ?? true, settingsIndex: SETTINGS_INDEX });
   let state = { query: '', active: 0, videos: [] };
   let timer = null;
   let sayer = null;
@@ -138,10 +139,12 @@ export function openCommand({ doc = document, actions = {}, extraDo = [], fetchV
   const list = dialog.querySelector('.pp-cmd-list');
   sayer = createSayer(dialog.querySelector('[data-status]'));
 
-  // Do, Go to, then videos, then Settings (plan 2.6); videos only once something is typed.
+  // Do, Go to, then videos, then Settings (plan 2.6), then single setting fields; videos and fields only once something is typed.
   const entries = () => {
     const found = filterItems(items, state.query);
-    return [...found.filter((i) => i.group !== 'settings'), ...videoItems(state.videos, state.query), ...found.filter((i) => i.group === 'settings')];
+    const typed = String(state.query ?? '').trim() !== '';
+    const later = (i) => i.group === 'settings' || i.group === 'field';
+    return [...found.filter((i) => !later(i)), ...videoItems(state.videos, state.query), ...found.filter((i) => i.group === 'settings'), ...(typed ? found.filter((i) => i.group === 'field') : [])];
   };
   const clamp = (all) => Math.min(state.active, Math.max(all.length - 1, 0));
 

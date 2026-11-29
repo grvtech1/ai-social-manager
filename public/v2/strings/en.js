@@ -64,7 +64,7 @@ export const STRINGS = deepFreeze({
   command: {
     title: 'Search or do anything', inputLabel: 'Search pages, videos and actions', singleKeysOff: 'Turn single-key shortcuts off', singleKeysOn: 'Turn single-key shortcuts on', placeholder: 'Type a page, a video or an action', list: 'Results', close: 'Close',
     hint: 'Use the up and down arrows, then press Enter.',
-    groups: { do: 'Do', go: 'Go to', settings: 'Settings', videos: 'Open video' },
+    groups: { do: 'Do', go: 'Go to', settings: 'Settings', videos: 'Open video', field: 'Setting' },
     results: { one: '{n} result', other: '{n} results', none: 'No results' },
     settingsNames: { accounts: 'Accounts', brand: 'Brand and look', voice: 'Voice and video', ai: 'AI and keys', rules: 'Publishing rules', system: 'System' },
     videosFailed: 'Videos could not be searched. Pages and actions still work.', untitled: 'Untitled video',
