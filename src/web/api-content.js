@@ -188,9 +188,17 @@ export function registerContent(router, ctx) {
     // C6: compute daily picks (top 10 by pickDaily rules) and annotate each with { rank, why }.
     const now = new Date();
     const withEvidence = rows.map((t) => ({ ...t, idea: t.idea_id ? getIdea(t.idea_id) : null, evidence: t.evidenceIds.slice(0, 6).map((id) => db.get('SELECT id, publisher, title, url, published_at, trust_tier, is_vendor, confidence, status, claims_json FROM evidence WHERE id = ?', id)).filter(Boolean).map((e) => ({ ...e, claims: parseJson(e.claims_json, []) })) }));
-    const dailyPicks = pickDaily(withEvidence, { n: 10, now });
+    // C6 / Item 2: for topics that have no demand.fit.lane stored (e.g. before first research run,
+    // or migrated rows), compute channelFit on read so the list and daily picks are correct immediately.
+    const withLane = withEvidence.map((t) => {
+      if (t.demand?.fit?.lane) return t;                            // already has a lane — keep as-is
+      const publisher = t.evidence?.[0]?.publisher ?? '';
+      const { lane } = channelFit({ title: t.title, summary: '', publisher });
+      return { ...t, demand: { ...t.demand, fit: { ...(t.demand?.fit ?? {}), lane } } };
+    });
+    const dailyPicks = pickDaily(withLane, { n: 10, now });
     const dailySet = new Map(dailyPicks.map((t, i) => [t.id, { rank: i + 1, why: whyLine(t, now) }]));
-    const annotated = withEvidence
+    const annotated = withLane
       .map((t) => ({ ...t, daily: dailySet.get(t.id) ?? null }))
       // Default view: hide off-lane topics. ?all=1 shows them.
       .filter((t) => showAll || (t.demand?.fit?.lane ?? '') !== 'off');

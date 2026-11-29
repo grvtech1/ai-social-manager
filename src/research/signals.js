@@ -8,7 +8,7 @@ const AI_ENTITIES = /\b(gemini|chatgpt|copilot|claude|openai|anthropic|perplexit
 
 /** Hinglish and generic words stripped before covered-by comparison. */
 const GENERIC_WORDS = new Set([
-  'aaj', 'kal', 'kaise', 'use', 'karein', 'karo', 'mein', 'hai', 'ab', 'bhi',
+  'aaj', 'kal', 'kaise', 'use', 'karein', 'karo', 'mein', 'hai', 'ab', 'bhi', // hinglish-ok: stopword list for title dedup, not UI text
   'sabse', 'free', 'india', 'indian', 'users', 'update', 'new', 'now', 'launches',
   'available', 'gets', 'adds', 'review', 'best', 'top', 'how', 'what',
 ]);

@@ -528,6 +528,7 @@ export const STRINGS = deepFreeze({
       droppedAnnounce: 'Idea dropped. Undo is available. Press R to say why.', undo: 'Undo', undone: 'Undone. The idea is back in the queue.', later: 'Moved to the back of the queue. It stays there next time too.',
       startFailed: 'Could not start this video: {why}', dropFailed: 'Could not drop this idea: {why}',
     },
+    daily: { heading: "Today's picks" },
     empty: { title: 'No more ideas today', body: 'Find new ideas, or start one of your own.' },
     own: {
       title: 'Start a video', label: 'What is the video about?', hint: 'One sentence, 5 to 120 characters.', submit: 'Start video', cancel: 'Cancel', close: 'Close',

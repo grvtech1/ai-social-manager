@@ -19,15 +19,27 @@ const topic = (over = {}) => ({
 const ideas = (count) => buildIdeas(Array.from({ length: count }, () => topic()), NOW);
 
 // ---------- the order of the queue ----------
-test('big stories come first, then the week picks, then the rest in score order; nobody is lost or doubled', () => {
-  const rows = Array.from({ length: 12 }, (_, i) => topic({ id: `r${i}`, title: `Row ${i}a ${i}b ${i}c ${i}d`, score: 0.9 - i / 100, evidence: [{ publisher: `P${i}`, title: 'x', url: 'https://example.com/x', trust_tier: 'reputable', claims: [] }] }));
+// Order changed (RED written first, 2026-11-29): daily picks (topics annotated with .daily.rank by
+// GET /api/topics) come before big stories. Big stories follow as before.
+test('daily picks come first (by rank); big stories and the rest follow; nobody is lost or doubled', () => {
+  // r0-r4 carry daily: { rank, why } as GET /api/topics annotates them; r5-r11 have no daily
+  const rows = Array.from({ length: 12 }, (_, i) => topic({
+    id: `r${i}`, title: `Row ${i}a ${i}b ${i}c ${i}d`, score: 0.9 - i / 100,
+    daily: i < 5 ? { rank: i + 1, why: 'AI trick · today' } : null,
+    evidence: [{ publisher: `P${i}`, title: 'x', url: 'https://example.com/x', trust_tier: 'reputable', claims: [] }],
+  }));
   const big = topic({ id: 'big', title: 'Big launch everyone covers', score: 0.1, demand: { bigStory: { lane: 'agent', outlets: 4 } } });
   const out = buildIdeas([...rows, big], NOW);
-  assert.equal(out[0].id, 'big');
-  assert.equal(out[0].big, true);
+  // daily picks first (r0-r4, sorted by rank)
+  assert.deepEqual(out.slice(0, 5).map((i) => i.id), ['r0', 'r1', 'r2', 'r3', 'r4']);
+  // daily picks carry their why text in the idea
+  assert.equal(out[0].daily?.why, 'AI trick · today');
+  // big story next (bigStoryLane of non-daily remainder)
+  assert.equal(out[5].id, 'big');
+  assert.equal(out[5].big, true);
   assert.equal(out.length, 13);
   assert.equal(new Set(out.map((i) => i.id)).size, 13);
-  assert.deepEqual(out.slice(1, 6).map((i) => i.id), ['r0', 'r1', 'r2', 'r3', 'r4']);
+  // non-daily rows last in score order
   assert.deepEqual(out.slice(6).map((i) => i.id), ['r5', 'r6', 'r7', 'r8', 'r9', 'r10', 'r11']);
 });
 
