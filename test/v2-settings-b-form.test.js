@@ -31,7 +31,7 @@ test('a text field: visible label tied to the input, hint tied by aria-described
 });
 
 test('a value from the data is escaped in every kind', () => {
-  for (const [path, kind] of [['brand.name', 'text'], ['brand.positioning', 'textarea'], ['audience.segments', 'lines']]) {
+  for (const [path, kind] of [['brand.name', 'text'], ['memory.notes', 'textarea'], ['audience.segments', 'lines']]) {
     const out = S(Form.controlHtml(def(path), kind === 'lines' ? [EVIL] : EVIL));
     assert.ok(!out.includes('<img'), `${path}: raw <img>`);
     assert.ok(out.includes('&lt;img'), `${path}: shown escaped`);
@@ -124,13 +124,23 @@ test('every field of every tab draws without throwing, whatever the saved value 
   }
 });
 
-test('panelHtml puts the "more" fields of a tab in a collapsed area with its own name', () => {
+test('panelHtml puts the "more" fields of a tab in a collapsed area; label shows the count; opens when a more field has an edit', () => {
+  const moreDefs = FIELDS.voice.voice.filter((d) => d.level === 'more');
   const out = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: () => undefined }));
-  assert.match(out, /<details class="pps-more"><summary>Other voice engines<\/summary>/);
+  assert.match(out, new RegExp(`<details class="pps-more"><summary>More options \\(${moreDefs.length}\\)<\\/summary>`));
   assert.ok(out.indexOf('pps-production-voice-provider') < out.indexOf('<details'), 'main fields first');
-  assert.ok(out.indexOf('<details') < out.indexOf('pps-production-voice-sapiVoice'), 'other engines inside');
+  assert.ok(out.indexOf('<details') < out.indexOf('pps-production-voice-sapiVoice'), 'more fields inside');
+
+  // No more fields → no details
   const none = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: () => undefined }));
   assert.ok(!none.includes('<details'));
+
+  // Opens when a 'more' field has a pending edit
+  const editedPath = moreDefs[0]?.path;
+  if (editedPath) {
+    const opened = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: () => undefined, hasEdit: (p) => p === editedPath }));
+    assert.match(opened, /<details[^>]*\bopen\b/);
+  }
 });
 
 test('ids are plain names, so a setting path can never break out of an attribute', () => {

@@ -7,7 +7,7 @@ const f = (path, kind, extra = {}) => Object.freeze({ path, kind, ...extra });
 const num = (path, extra) => f(path, 'number', { step: 'any', ...extra });
 const sw = (path) => f(path, 'switch');
 const sel = (path, options, extra) => f(path, 'select', { options: Object.freeze(options), ...extra });
-const seg = (path, options) => f(path, 'seg', { options: Object.freeze(options) });
+const seg = (path, options, extra = {}) => f(path, 'seg', { options: Object.freeze(options), ...extra });
 const freezeAll = (tabs) => Object.freeze(Object.fromEntries(Object.entries(tabs).map(([k, v]) => [k, Object.freeze(v)])));
 
 const CARD_STYLES = ['blue', 'pink', 'neo'];
@@ -18,48 +18,49 @@ const VOICE = [
   sel('production.voice.provider', ['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'indicf5', 'voxcpm2', 'upload']),
   sel('production.voice.kokoroVoice', KOKORO, { optionsFromServer: true }),
   num('production.voice.kokoroSpeed', { min: 0.7, max: 1.4 }),
-  f('production.voice.sapiVoice', 'text', { group: 'more' }),
-  num('production.voice.rate', { group: 'more' }),
-  f('production.voice.openaiModel', 'text', { group: 'more' }),
-  f('production.voice.openaiVoice', 'text', { group: 'more' }),
-  f('production.voice.elevenlabsVoiceId', 'text', { group: 'more' }),
-  f('production.voice.elevenlabsModel', 'text', { group: 'more' }),
+  f('production.voice.sapiVoice', 'text', { level: 'more' }),
+  num('production.voice.rate', { level: 'more' }),
+  f('production.voice.openaiModel', 'text', { level: 'more' }),
+  f('production.voice.openaiVoice', 'text', { level: 'more' }),
+  f('production.voice.elevenlabsVoiceId', 'text', { level: 'more' }),
+  f('production.voice.elevenlabsModel', 'text', { level: 'more' }),
 ];
 
+const MORE = { level: 'more' };
 const CAPTIONS = [
   seg('production.captions.source', ['spoken', 'script']),
   seg('production.captions.style', ['chunk', 'kinetic']),
-  sel('production.captions.kinetic.variant', ['phrase', 'word']),
-  f('production.captions.kinetic.accent', 'text'),
-  num('production.captions.kinetic.popMs'),
-  num('production.captions.kinetic.serifScale'),
-  sw('production.captions.highlightWord'),
-  sw('production.captions.popScale'),
-  sw('production.captions.keyTerms'),
   num('production.captions.fontSize'),
   num('production.captions.maxWordsPerChunk'),
-  num('production.captions.maxLines'),
-  num('production.captions.maxCharsPerLine'),
+  sel('production.captions.kinetic.variant', ['phrase', 'word'], MORE),
+  f('production.captions.kinetic.accent', 'text', MORE),
+  num('production.captions.kinetic.popMs', MORE),
+  num('production.captions.kinetic.serifScale', MORE),
+  f('production.captions.highlightWord', 'switch', MORE),
+  f('production.captions.popScale', 'switch', MORE),
+  f('production.captions.keyTerms', 'switch', MORE),
+  num('production.captions.maxLines', MORE),
+  num('production.captions.maxCharsPerLine', MORE),
 ];
 
 const VIDEO = [
   num('production.ideasPerDay'),
   num('production.durationTargetSeconds'),
-  num('production.durationMinSeconds'),
-  num('production.durationMaxSeconds'),
-  num('production.wordsPerSecond'),
   sel('production.motion', ['dynamic', 'subtle', 'none']),
   seg('production.coldOpen', ['auto', 'off']),
-  sw('production.autoPunchIn'),
-  sw('production.progressBar'),
-  num('production.scenePadSeconds'),
   num('production.autoDraftDaysAhead'),
   seg('production.finalQuality', ['best', 'fast']),
-  sel('hardware.x264Preset', ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']),
-  num('production.safeArea.top', { group: 'more' }),
-  num('production.safeArea.bottom', { group: 'more' }),
-  num('production.safeArea.left', { group: 'more' }),
-  num('production.safeArea.right', { group: 'more' }),
+  num('production.durationMinSeconds', MORE),
+  num('production.durationMaxSeconds', MORE),
+  num('production.wordsPerSecond', MORE),
+  f('production.autoPunchIn', 'switch', MORE),
+  f('production.progressBar', 'switch', MORE),
+  num('production.scenePadSeconds', MORE),
+  sel('hardware.x264Preset', ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium'], MORE),
+  num('production.safeArea.top', { level: 'more' }),
+  num('production.safeArea.bottom', { level: 'more' }),
+  num('production.safeArea.left', { level: 'more' }),
+  num('production.safeArea.right', { level: 'more' }),
 ];
 
 const SOUND = [
@@ -73,18 +74,18 @@ const RECORDINGS = [
   sw('aiEdit.fromRecorder'),
   seg('aiEdit.engine', ['lines', 'points']),
   num('aiEdit.speed'),
-  num('aiEdit.pauseScale'),
-  num('aiEdit.gapSeconds'),
-  num('aiEdit.pointGapSeconds'),
   sel('production.timing.method', ['faster-whisper', 'deepgram', 'whisper', 'estimate']),
   sel('stock.orientation', ['portrait', 'square', 'landscape']),
-  num('stock.maxClipMB'),
   sw('production.screenTutorial.privacyBlur'),
-  f('production.screenTutorial.alwaysBlur', 'lines', { lineMin: 2, lineMax: 60 }),
-  sw('production.screenTutorial.idleSpeedUp'),
-  num('production.screenTutorial.idleMaxSpeed', { min: 2, max: 8 }),
-  seg('production.screenTutorial.stabilize', ['auto', 'off']),
-  sw('production.screenTutorial.followCursor'),
+  num('aiEdit.pauseScale', MORE),
+  num('aiEdit.gapSeconds', MORE),
+  num('aiEdit.pointGapSeconds', MORE),
+  num('stock.maxClipMB', MORE),
+  f('production.screenTutorial.alwaysBlur', 'lines', { lineMin: 2, lineMax: 60, level: 'more' }),
+  f('production.screenTutorial.idleSpeedUp', 'switch', MORE),
+  num('production.screenTutorial.idleMaxSpeed', { min: 2, max: 8, level: 'more' }),
+  seg('production.screenTutorial.stabilize', ['auto', 'off'], MORE),
+  f('production.screenTutorial.followCursor', 'switch', MORE),
 ];
 
 // The 3D reel engine's switch (R3-PORT; the classic Settings page had it in Production). Its status card is drawn by reel.view.js.
@@ -96,27 +97,27 @@ const CREATOR = [
   f('brand.tone', 'text'),
   f('brand.handles.instagram', 'text'),
   f('brand.handles.youtube', 'text'),
-  f('audience.segments', 'lines'),
-  f('audience.skillLevel', 'text'),
-  f('audience.geography', 'text'),
   seg('audience.language', ['en', 'hi', 'hinglish']),
+  f('audience.segments', 'lines', MORE),
+  f('audience.skillLevel', 'text', MORE),
+  f('audience.geography', 'text', MORE),
 ];
 
 const LOOK = [
   ...['background', 'surface', 'primary', 'accent', 'text', 'muted'].map((k) => f(`brand.colors.${k}`, 'color')),
-  ...['ai_tech_news', 'tech_gadget', 'ai_tool', 'workaround', 'other'].map((k) => seg(`brand.cardStyles.${k}`, CARD_STYLES)),
+  ...['ai_tech_news', 'tech_gadget', 'ai_tool', 'workaround', 'other'].map((k) => seg(`brand.cardStyles.${k}`, CARD_STYLES, MORE)),
 ];
 
 const PRESENTER = [
   sel('presenter.defaultMode', ['none', 'photo', 'camera', 'avatar', 'animated']),
-  num('presenter.focusY', { min: 0, max: 1 }),
-  num('presenter.presenterHeight'),
-  sw('presenter.speakingIndicator'),
-  sw('presenter.jumpZoom'),
   seg('presenter.cameraLayout', ['face', 'split']),
   seg('presenter.splitOrder', ['faceTop', 'clipTop']),
+  sw('presenter.speakingIndicator'),
   seg('presenter.background', ['original', 'studio']),
-  sel('presenter.look', ['polish', 'depth', 'original']),
+  num('presenter.focusY', { min: 0, max: 1 }),
+  num('presenter.presenterHeight', MORE),
+  f('presenter.jumpZoom', 'switch', MORE),
+  sel('presenter.look', ['polish', 'depth', 'original'], MORE),
 ];
 
 const MEMORY = [
@@ -131,25 +132,25 @@ const PUBLISHING = [
   f('publishing.platforms', 'multi', { options: Object.freeze(['youtube', 'instagram', 'facebook']) }),
   f('publishing.timezone', 'text'),
   f('publishing.postTimes.youtube', 'time'),
-  f('publishing.postTimes.instagram', 'time', { group: 'more' }),
-  f('publishing.postTimes.facebook', 'time', { group: 'more' }),
   sel('publishing.missedPolicy', ['hold_for_review', 'publish_if_within_window', 'skip']),
   num('publishing.missedGraceMinutes'),
-  num('publishing.lateWindowHours'),
-  num('publishing.freshnessRecheckHours'),
+  f('publishing.postTimes.instagram', 'time', { level: 'more' }),
+  f('publishing.postTimes.facebook', 'time', { level: 'more' }),
+  num('publishing.lateWindowHours', MORE),
+  num('publishing.freshnessRecheckHours', MORE),
 ];
 
 const PLATFORMS = [
   sel('publishing.youtube.privacyStatus', ['public', 'unlisted', 'private']),
-  f('publishing.youtube.categoryId', 'text'),
-  sw('publishing.youtube.selfDeclaredMadeForKids'),
   sw('publishing.youtube.notifySubscribers'),
   sw('publishing.youtube.uploadEarlyWithPublishAt'),
-  f('publishing.instagram.graphVersion', 'text'),
   sw('publishing.instagram.shareToFeed'),
   num('publishing.instagram.maxHashtags'),
-  seg('publishing.instagram.uploadMethod', ['resumable', 'public_url']),
   f('publishing.facebook.graphVersion', 'text'),
+  f('publishing.youtube.categoryId', 'text', MORE),
+  f('publishing.youtube.selfDeclaredMadeForKids', 'switch', MORE),
+  f('publishing.instagram.graphVersion', 'text', MORE),
+  seg('publishing.instagram.uploadMethod', ['resumable', 'public_url'], MORE),
 ];
 
 const showWhenAuto = { showIf: { path: 'publishing.mode', in: ['auto'] } };
@@ -162,31 +163,31 @@ const AUTO = [
 
 const AUTOMATION = [
   sw('review.humanOnly'),
-  sw('review.acceptStandardAiDisclosure'),
-  f('review.acceptedVoices', 'lines'),
   sw('notifications.notifyOnReview'),
   sw('notifications.notifyOnFailure'),
   sw('notifications.notifyOnPublish'),
   sw('notifications.dailyBrief'),
-  sw('export.weeklyBundle'),
-  sel('export.weeklyBundleDay', DAYS),
-  f('export.weeklyBundleTime', 'time'),
   sw('export.carousel'),
+  f('review.acceptStandardAiDisclosure', 'switch', MORE),
+  f('review.acceptedVoices', 'lines', MORE),
+  f('export.weeklyBundle', 'switch', MORE),
+  sel('export.weeklyBundleDay', DAYS, MORE),
+  f('export.weeklyBundleTime', 'time', MORE),
 ];
 
 const COMMENTS = [
   sw('community.fetchComments'),
   sw('community.draftReplies'),
   sw('community.keywordDm.enabled'),
-  num('community.keywordDm.pollMinutes'),
-  num('community.keywordDm.maxPerHour'),
-  num('community.keywordDm.maxPerDay'),
-  sw('community.keywordDm.autoOnPublish'),
   f('community.keywordDm.defaultMessage', 'textarea'),
-  sw('community.keywordDm.defaultEveryComment'),
   f('community.keywordDm.captionCta', 'text', { max: 150 }),
-  sw('community.keywordDm.followAsk'),
   f('community.keywordDm.followLine', 'text', { max: 150 }),
+  num('community.keywordDm.pollMinutes', MORE),
+  num('community.keywordDm.maxPerHour', MORE),
+  num('community.keywordDm.maxPerDay', MORE),
+  f('community.keywordDm.autoOnPublish', 'switch', MORE),
+  f('community.keywordDm.defaultEveryComment', 'switch', MORE),
+  f('community.keywordDm.followAsk', 'switch', MORE),
 ];
 
 /** section -> tab -> fields. A tab with no fields (Theme) is drawn by its view. Tab ids that v1 had (creator, memory, theme, publishing, comment-dm) are kept. */

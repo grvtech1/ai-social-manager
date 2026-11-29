@@ -358,5 +358,15 @@ test('files stay small (400 lines), the route file exists and no file calls conf
     assert.ok(!/(?<![\w$])confirm\s*\(/.test(src), `${f}: confirm(`);
     assert.ok(!/\bstyle\s*=|\.style\s*[.=[]|\b(?:const|let|var) style\b/.test(src.replace(/\/\/.*$/gm, '')), `${f}: inline style`);
     assert.ok(!/innerHTML\s*=/.test(src), `${f}: innerHTML`);
+    assert.ok(!/\bgroup\s*:\s*'more'/.test(src), `${f}: must use level: 'more', not group: 'more'`);
+  }
+});
+
+test('phase 3: each tab has at most 6 basic (non-more) fields visible at first glance', () => {
+  for (const [section, tabs] of Object.entries(F.FIELDS)) {
+    for (const [tab, defs] of Object.entries(tabs)) {
+      const basicCount = defs.filter((d) => d.level !== 'more').length;
+      assert.ok(basicCount <= 6, `${section}/${tab} has ${basicCount} basic fields (max 6)`);
+    }
   }
 });
