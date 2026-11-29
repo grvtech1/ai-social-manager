@@ -124,6 +124,20 @@ test('every field of every tab draws without throwing, whatever the saved value 
   }
 });
 
+test('the automatic publishing rules show only when How videos go out is Post by itself; otherwise the tab says why it is empty', () => {
+  const autoPaths = FIELDS.rules.auto.filter((d) => d.showIf).map((d) => d.path);
+  assert.ok(autoPaths.length > 0, 'the auto tab has conditional fields');
+  const off = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: (p) => (p === 'publishing.mode' ? 'publish_approved' : undefined) }));
+  for (const p of autoPaths) assert.ok(!off.includes(`data-path="${p}"`), `${p} hidden when mode is not auto`);
+  assert.ok(off.includes(`<p class="pps-note">${T.autoOnly.replaceAll('"', '&quot;')}</p>`), 'the tab says why it is empty');
+  const on = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: (p) => (p === 'publishing.mode' ? 'auto' : undefined) }));
+  for (const p of autoPaths) assert.ok(on.includes(`data-path="${p}"`), `${p} shown when mode is auto`);
+  assert.ok(!on.includes('class="pps-note"'));
+  // An unsaved mode change on the other tab counts: showValue (pending edit, else saved) decides, not the saved value.
+  const pending = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: () => 'publish_approved', showValue: () => 'auto' }));
+  for (const p of autoPaths) assert.ok(pending.includes(`data-path="${p}"`), `${p} shown after an unsaved switch to auto`);
+});
+
 test('panelHtml puts the "more" fields of a tab in a collapsed area; label shows the count; opens when a more field has an edit', () => {
   const moreDefs = FIELDS.voice.voice.filter((d) => d.level === 'more');
   const out = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: () => undefined }));
@@ -132,7 +146,7 @@ test('panelHtml puts the "more" fields of a tab in a collapsed area; label shows
   assert.ok(out.indexOf('<details') < out.indexOf('pps-production-voice-sapiVoice'), 'more fields inside');
 
   // No more fields → no details
-  const none = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: () => undefined }));
+  const none = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: (p) => (p === 'publishing.mode' ? 'auto' : undefined) }));
   assert.ok(!none.includes('<details'));
 
   // Opens when a 'more' field has a pending edit

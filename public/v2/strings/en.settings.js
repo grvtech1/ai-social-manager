@@ -26,6 +26,7 @@ export const settingsB = {
     rules: { publishing: 'When and where', platforms: 'Platform options', auto: 'Automatic publishing', automation: 'Approval and alerts', 'comment-dm': 'Comments and DMs' },
   },
   groups: { more: { voice: 'Other voice engines', video: 'Safe area' } },
+  autoOnly: 'These rules apply only when "How videos go out" is set to "Post by itself" (on the When and where tab).',
   bar: {
     saved: { one: 'Saved {n} change.', other: 'Saved {n} changes.' },
     discarded: 'Changes discarded.', nothing: 'Nothing to save.', saving: 'Saving…', readonly: 'Settings can only be changed on the laptop.',

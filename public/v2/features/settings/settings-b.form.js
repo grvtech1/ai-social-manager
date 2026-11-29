@@ -10,7 +10,7 @@ import { segmented } from '../../ui/segmented.js';
 import { optionCard } from '../../ui/option-card.js';
 import { createTabs } from '../../ui/pp-tabs.js';
 import { STRINGS } from '../../strings/en.js';
-import { parseControl, formatControl } from './settings-b.logic.js';
+import { parseControl, formatControl, isShown, valueNow } from './settings-b.logic.js';
 
 const T = STRINGS.settingsB;
 const FIELD_TYPE = Object.freeze({ text: 'text', number: 'number', time: 'time', textarea: 'textarea', lines: 'textarea' });
@@ -81,15 +81,21 @@ export function controlHtml(def, value, { serverOptions = null } = {}) {
   return html`<div class="pps-ctl" data-path="${def.path}" data-kind="${def.kind}">${inner}${errorSlot(id)}</div>`;
 }
 
-/** The markup of one tab: its fields in order; the ones marked `level: 'more'` go into a collapsed area at the end. */
-export function panelHtml(section, tabId, defs, { value, serverOptions = {}, hasEdit = () => false }) {
+/**
+ * The markup of one tab: its fields in order; the ones marked `level: 'more'` go into a collapsed area at the end.
+ * A field with `showIf` is drawn only when it applies (showValue: the pending value, else the saved one); a tab whose
+ * fields all wait on another choice says so instead of standing empty. A hidden field keeps its saved value.
+ */
+export function panelHtml(section, tabId, defs, { value, showValue = value, serverOptions = {}, hasEdit = () => false }) {
   const draw = (d) => controlHtml(d, value(d.path), { serverOptions: serverOptions[d.path] });
-  const mainDefs = defs.filter((d) => d.level !== 'more');
-  const moreDefs = defs.filter((d) => d.level === 'more');
+  const shown = defs.filter((d) => isShown(d, showValue));
+  const mainDefs = shown.filter((d) => d.level !== 'more');
+  const moreDefs = shown.filter((d) => d.level === 'more');
   const main = mainDefs.map(draw);
   const more = moreDefs.map(draw);
   const moreOpen = moreDefs.some((d) => hasEdit(d.path));
-  return html`<div class="pps-fields">${main}</div>${more.length ? html`<details class="pps-more"${moreOpen ? ' open' : ''}><summary>More options (${more.length})</summary><div class="pps-fields">${more}</div></details>` : ''}`;
+  const note = defs.length && !shown.length ? html`<p class="pps-note">${T.autoOnly}</p>` : '';
+  return html`${note}<div class="pps-fields">${main}</div>${more.length ? html`<details class="pps-more"${moreOpen ? ' open' : ''}><summary>More options (${more.length})</summary><div class="pps-fields">${more}</div></details>` : ''}`;
 }
 
 /** Reads a control back: { value, error }. `ctl` is the .pps-ctl wrapper. */
@@ -174,7 +180,7 @@ export function mountForm(host, { section, tabs, ctx, label, selected }) {
       id: t.id,
       label: T.tabs[section][t.id],
       panel: (panel) => {
-        (ctx.paint ?? mount)(panel, panelHtml(section, t.id, t.defs, { value: ctx.edits.baselineValue, serverOptions: ctx.serverOptions }));
+        (ctx.paint ?? mount)(panel, panelHtml(section, t.id, t.defs, { value: ctx.edits.baselineValue, showValue: (p) => valueNow(ctx.edits, p), serverOptions: ctx.serverOptions }));
         const done = t.extra?.(panel, ctx);
         if (typeof done === 'function') cleanups.push(done);
         if (!ctx.laptop) lockForPhone(panel);

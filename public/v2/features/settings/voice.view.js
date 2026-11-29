@@ -53,6 +53,9 @@ function windowsCard(list) {
 function syncEngineCards(root, engine, hasClip) {
   const isClone = CLONE_ENGINES.has(engine);
   const sampleSec = root.querySelector('[aria-labelledby="pps-sample-h"]');
+  // Leaving Kokoro clears its model line, so coming back asks again instead of showing an old answer.
+  const modelStatus = root.querySelector('#pps-model-status');
+  if (engine !== 'kokoro' && modelStatus) modelStatus.textContent = '';
   const refSec = root.querySelector('[aria-labelledby="pps-ref-h"]');
   const winSlot = root.querySelector('#pps-win-slot');
   const readiness = root.querySelector('#pps-clone-readiness');
