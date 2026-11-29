@@ -31,15 +31,21 @@ const LANE_WHY = {
  * @param {{ n?: number, techShare?: number, now?: Date }} opts
  * @returns {Array}
  */
-export function pickDaily(topics, { n = 10, techShare = 0.25, now = new Date() } = {}) {
-  void now; // reserved for future time-based filtering
+export function pickDaily(topics, { n = 10, techShare = 0.25, now = new Date(), maxAgeDays = 7 } = {}) {
   const techCap = Math.max(1, Math.floor(n * techShare));
+  // News older than research.newsMaxAgeDays is not a pick for today, whatever its stored score; evergreen ideas are.
+  const oldestMs = (now instanceof Date ? now.getTime() : Date.parse(now)) - maxAgeDays * 86_400_000;
+  const tooOld = (t) => {
+    if (t.kind === 'evergreen') return false;
+    const at = Date.parse(t.evidence?.[0]?.published_at ?? t.created_at ?? '');
+    return Number.isFinite(at) && at < oldestMs;
+  };
 
-  // Sort by score descending; filter out off-lane and non-candidates.
+  // Sort by score descending; filter out off-lane and stale news.
   const eligible = [...topics]
     .filter((t) => {
       const lane = t.demand?.fit?.lane;
-      return lane && lane !== 'off';
+      return lane && lane !== 'off' && !tooOld(t);
     })
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
 
@@ -98,7 +104,8 @@ export function whyLine(topic, now = new Date()) {
   if (newestAt) {
     const nowMs = (now instanceof Date ? now : new Date(now)).getTime();
     const ageH = Math.round((nowMs - new Date(newestAt).getTime()) / 3_600_000);
-    if (ageH > 0) parts.push(`${ageH}h old`);
+    if (ageH > 48) parts.push(`${Math.round(ageH / 24)} days old`);
+    else if (ageH > 0) parts.push(`${ageH}h old`);
   }
 
   return parts.join(' · ');
