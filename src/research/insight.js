@@ -13,7 +13,9 @@ const MAX_INSIGHT_LEN = 200; // characters; model output is capped before return
 
 /** True when the configured primary provider charges per token (skip free-only calls). */
 function isPaidProvider(settings) {
-  return ['anthropic', 'openai_compatible'].includes(settings?.ai?.provider);
+  const provider = settings?.ai?.provider;
+  // A Gemini key with freeTier: false is billed (the same rule src/ai/llm.js uses for its free list).
+  return ['anthropic', 'openai_compatible'].includes(provider) || (provider === 'gemini' && settings?.ai?.gemini?.freeTier === false);
 }
 
 /** Today as YYYY-MM-DD in local time (used for the daily cache key). */

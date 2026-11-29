@@ -42,6 +42,23 @@ test('returns empty Map when settings.ai.provider is openai_compatible', async (
   assert.equal(result.size, 0);
 });
 
+test('a billed Gemini key (gemini.freeTier false) is a paid main AI: no call (the Rs 0 rule)', async () => {
+  const billed = { ai: { provider: 'gemini', freeFallbacks: true, gemini: { freeTier: false } } };
+  let called = false;
+  const result = await fetchInsights([topic('t1', 'AI tricks')], {
+    settings: billed,
+    structuredCall: async () => { called = true; return { data: ['some insight'] }; },
+  });
+  assert.equal(result.size, 0);
+  assert.equal(called, false, 'structuredCall must not be invoked with a billed Gemini key');
+});
+
+test('a free Gemini key (gemini.freeTier true) still gets its insight', async () => {
+  const free = { ai: { provider: 'gemini', freeFallbacks: true, gemini: { freeTier: true } } };
+  const result = await fetchInsights([topic('t1', 'AI tricks')], { settings: free, structuredCall: async () => ({ data: ['ok'] }) });
+  assert.equal(result.size, 1);
+});
+
 test('returns empty Map when freeFallbacks is disabled', async () => {
   const noFree = { ai: { provider: 'template', freeFallbacks: false } };
   const result = await fetchInsights([topic('t1', 'AI tricks')], {
