@@ -14,6 +14,7 @@ import { fetchHnTopStories, hnItemsToFeedItems, populateClusterSignals } from '.
 import { isStoryKey, productOf, storyOf } from './story.js';
 import { channelFit, laneToPillar } from './fit.js';
 import { loadSignals } from './signals.js';
+import { applyInsights } from './insight.js';
 
 const CLUSTER_SIMILARITY = 0.3;
 const DEMAND_LOOKUPS_PER_RUN = 12;
@@ -332,7 +333,7 @@ export function markStaleResearchRuns(db, { now = new Date() } = {}) {
   return Number(result.changes ?? 0);
 }
 
-export async function runResearch({ db, secrets = null, settings, log = () => {}, now = new Date() }) {
+export async function runResearch({ db, secrets = null, settings, log = () => {}, now = new Date(), call = null }) {
   const runId = newId('run');
   db.run("INSERT INTO research_runs (id, started_at, status) VALUES (?, ?, 'running')", runId, nowIso());
   const stats = { sources: 0, fetchedSources: 0, failedSources: [], items: 0, newEvidence: 0, skippedOld: 0, skippedUndated: 0, skippedIrrelevant: 0, known: 0, topicsCreated: 0, topicsUpdated: 0, demandChecks: 0, expired: 0 };
@@ -466,6 +467,15 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
           log(`demand lookup failed for "${t.title}": ${err.message}`, null, 'warn');
         }
       }
+    }
+
+    // C7: enrich daily top-10 with one-sentence insights (free providers only, once per day).
+    try {
+      const insightOpts = { now, log };
+      if (call !== null) insightOpts.structuredCall = call;
+      await applyInsights(db, settings, secrets, insightOpts);
+    } catch (err) {
+      log(`runResearch: applyInsights failed — ${err?.message ?? String(err)}`, null, 'warn');
     }
 
     db.run("UPDATE research_runs SET finished_at = ?, status = 'succeeded', stats_json = ? WHERE id = ?", nowIso(), JSON.stringify(stats), runId);
