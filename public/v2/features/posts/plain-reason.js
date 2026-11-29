@@ -2,6 +2,7 @@
 // shown as it is instead, publish-words.js). Pure: no DOM, no network.
 import { STRINGS } from '../../strings/en.js';
 import { withoutMetaCode } from '../../../js/plain-errors.js';
+import { whereToFix } from '../../shared/where-to-fix.js';
 
 export const TECHNICAL_MAX = 300; // characters of raw error text kept behind Technical details
 const URL_RE = /https?:\/\/\S+/gi;
@@ -14,7 +15,8 @@ const TECHNICAL = /HTTP|Error:|[A-Z_]{4,}|\d{3}\b|https?:/;
  * sentence IS the text). A Meta code at the end is left out of the plain words and kept in technical. null for an empty error.
  */
 export function plainReason(raw) {
-  const full = String(raw ?? '').replace(URL_RE, '[link]').replace(/\s+/g, ' ').trim();
+  // A v1 page name in the server's words ("Setup → Secrets") becomes the v2 place.
+  const full = whereToFix(String(raw ?? '')).text.replace(URL_RE, '[link]').replace(/\s+/g, ' ').trim();
   const text = withoutMetaCode(full);
   if (!text) return null;
   const R = STRINGS.posts.reasons;

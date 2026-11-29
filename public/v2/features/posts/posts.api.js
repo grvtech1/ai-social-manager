@@ -5,6 +5,7 @@
 // no DOM, no network; the real api is looked up on first use, so this file runs under node --test. Endpoints: src/web/api-imageposts.js.
 import { query, invalidate } from '../../core/query.js';
 import { lazyApi } from '../../core/jobs.js';
+import { whereToFix } from '../../shared/where-to-fix.js';
 import { STRINGS } from '../../strings/en.js';
 import { TECHNICAL_MAX, plainReason } from './plain-reason.js';
 import { NAME, notConfirmedLine, publishWords } from './publish-words.js';
@@ -377,7 +378,7 @@ export async function send(name, id, body, { api = lazyApi, drop = invalidate } 
 
 /** A sentence for an error from the server: its message, then its hint. */
 export function whyText(err) {
-  const message = String(err?.message ?? '').trim();
-  const hint = String(err?.hint ?? '').trim();
+  const message = whereToFix(String(err?.message ?? '')).text.trim();
+  const hint = whereToFix(String(err?.hint ?? '')).text.trim();
   return [message, hint].filter(Boolean).join(' ') || T.actions.unknown;
 }

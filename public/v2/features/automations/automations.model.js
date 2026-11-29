@@ -4,6 +4,7 @@
 // (a setting, or the publishing pause). A routine with no switch says "Always on"; the daily-routines pause below the table stops it.
 import { slotText } from '../../../js/publish-spacing.js';
 import { plainError } from '../../../js/plain-errors.js';
+import { whereToFix } from '../../shared/where-to-fix.js';
 import { STRINGS } from '../../strings/en.js';
 import { localParts, addDays, weekdayOf, timeText, DEFAULT_TZ } from '../calendar/calendar.model.js';
 import { DEFS, GROUPS, RUNNABLE } from './automations.defs.js';
@@ -75,7 +76,7 @@ function nextOf(def, control, ops, ctx) {
 }
 
 // ---------- last run ----------
-const whyOf = (error) => (plainError(error)?.what ?? String(error ?? '').trim().slice(0, WHY_MAX)) || T.result.fail;
+const whyOf = (error) => (plainError(error)?.what ?? whereToFix(String(error ?? '')).text.trim().slice(0, WHY_MAX)) || T.result.fail;
 
 function lastOf(def, jobs, { now, tz }) {
   const mine = jobs.filter((j) => def.types.includes(j.type)).sort((a, b) => ms(b.updated_at) - ms(a.updated_at));

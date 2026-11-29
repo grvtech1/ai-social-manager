@@ -5,6 +5,7 @@
 // The video page (player, tabs, fields), the toast and the publish sheet load on first use, so the list alone stays small on a phone.
 import { html, mount, state as v1 } from '../../core/dom.js';
 import { announce } from '../../core/a11y.js';
+import { whereToFix } from '../../shared/where-to-fix.js';
 import { parseHash, formatHash } from '../../core/route-parse.js';
 import { isTyping } from '../../core/keys.js';
 import { STRINGS } from '../../strings/en.js';
@@ -31,7 +32,7 @@ const PHONE = '(max-width: 47.99rem)';
 const OVERLAY = 'dialog[open], [role="dialog"][aria-modal="true"], .prompter, [data-keys="off"]';
 
 const frame = (view) => html`${pageHeader({ strip: T.stripLoading, title: T.title, accentWord: T.accent })}<div class="vwrap"><div class="vids"><div class="vpane">${toolbarHtml({ view })}<div id="vfilter"></div><div id="vlist" aria-busy="true">${loading({ shape: 'list' })}</div></div><article class="vdetail" id="vdetail" aria-label="${T.detail.details}"></article></div></div>`;
-const whyOf = (err) => [err?.message, err?.hint].filter(Boolean).join(' ');
+const whyOf = (err) => [err?.message, err?.hint].filter(Boolean).map((s) => whereToFix(s).text).join(' ');
 const sigOf = (video) => [video.state, video.updatedAt, video.jobs.map((j) => j.status).join(), video.posts.map((p) => `${p.state}${p.manualCheck ? '!' : ''}${p.checking ? '~' : ''}`).join()].join('|'); // a manual check opens or runs with no change of state
 
 function createPage(pageEl, addr) {

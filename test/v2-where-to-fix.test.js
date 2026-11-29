@@ -116,3 +116,13 @@ test('result is frozen', () => {
   const r = whereToFix('Any text');
   assert.ok(Object.isFrozen(r));
 });
+
+// Wiring: the other places v2 shows a server message say the v2 place too (text; the two sheets also link it).
+test('wired: a post failure reason, a server error sentence and an automation result name the v2 place', async () => {
+  const { plainReason } = await import('../public/v2/features/posts/plain-reason.js');
+  const { whyText } = await import('../public/v2/features/posts/posts.api.js');
+  const reason = plainReason('The Instagram token was refused. Add a new token in Setup → Secrets.');
+  assert.match(reason.plain, /Settings › AI and keys › Keys/);
+  assert.ok(!/Setup →/.test(reason.plain));
+  assert.match(whyText({ message: 'Telegram is not set up.', hint: 'Pair it in Setup → Phone.' }), /Settings › Accounts/);
+});
