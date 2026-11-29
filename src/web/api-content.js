@@ -13,6 +13,7 @@ import { buildShotSheet } from '../content/shot-sheet.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
 import { rescoreTopic, dismissTopic, markBigStoriesSeen } from '../research/collector.js';
+import { channelFit, laneToPillar } from '../research/fit.js';
 import { topicFactPack } from '../research/fact-pack.js';
 import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
@@ -164,8 +165,8 @@ export function registerContent(router, ctx) {
       const id = newId('top');
       db.run(
         `INSERT INTO topics (id, title, pillar, series, audience, problem, kind, status, evidence_ids_json, cluster_key, origin, expires_at, created_at, updated_at)
-         VALUES (?, ?, 'news', 'ai-news', ?, 'What changed, and does it matter to me?', 'time_sensitive', 'candidate', ?, ?, 'manual', ?, ?, ?)`,
-        id, ev.title, s.audience.segments.join(', '), JSON.stringify([ev.id]), `ev:${ev.id}`, new Date(Date.now() + s.research.newsMaxAgeDays * 86400_000).toISOString(), nowIso(), nowIso()
+         VALUES (?, ?, ?, ?, ?, 'What changed, and does it matter to me?', 'time_sensitive', 'candidate', ?, ?, 'manual', ?, ?, ?)`,
+        id, ev.title, ...(() => { const { pillar, series } = laneToPillar(channelFit({ title: ev.title, publisher: ev.publisher ?? '' }).lane); return [pillar, series]; })(), s.audience.segments.join(', '), JSON.stringify([ev.id]), `ev:${ev.id}`, new Date(Date.now() + s.research.newsMaxAgeDays * 86400_000).toISOString(), nowIso(), nowIso()
       );
       rescoreTopic(db, id, s);
     }

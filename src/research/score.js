@@ -3,16 +3,19 @@ import { clamp, hoursBetween, jaccard, keywords } from '../core/util.js';
 import { contentCategory } from './scope.js';
 import { clusterLabel } from './radar.js';
 
+// P1 (29 Nov 2026): channelFit added at 0.30; other weights rescaled to sum to 1.00.
+// Sum: 0.30+0.08+0.14+0.10+0.10+0.12+0.05+0.06+0.02+0.03 = 1.00
 export const WEIGHTS = Object.freeze({
-  audienceRelevance: 0.18,
-  evidenceStrength: 0.18,
-  practicalUsefulness: 0.14,
-  freshness: 0.12,
+  channelFit: 0.30,
+  audienceRelevance: 0.08,
+  evidenceStrength: 0.14,
+  practicalUsefulness: 0.10,
+  freshness: 0.10,
   demand: 0.12,
-  visualPotential: 0.08,
-  originalAngle: 0.08,
-  productionEffort: 0.05,
-  shelfLife: 0.05,
+  visualPotential: 0.05,
+  originalAngle: 0.06,
+  productionEffort: 0.02,
+  shelfLife: 0.03,
 });
 
 const LEARNER_TERMS = /\b(free|app|feature|available|learn|education|study|productivity|chatgpt|gemini|claude|copilot|assistant|voice|image|video|search|translate|writing|notebook|agent|mobile|phone|android|iphone|whatsapp|india|small business)\b/i;
@@ -44,6 +47,17 @@ export const NEWS_HALF_LIFE_HOURS = 72;
 export const NEWS_FLOOR = 0.3;
 /** How much of its score a news topic keeps at this age (hours since its newest source). */
 export const newsRecency = (ageH) => (ageH <= NEWS_FULL_HOURS ? 1 : clamp(0.5 ** ((ageH - NEWS_FULL_HOURS) / NEWS_HALF_LIFE_HOURS), NEWS_FLOOR, 1));
+
+// P1 (29 Nov 2026): ai_trick / ai_use / tech_fix topics age more slowly — tricks are evergreen-ish.
+// Full score for the first 72 h, then 7-day half-life, floor 0.6.
+export const TRICK_FULL_HOURS = 72;
+export const TRICK_HALF_LIFE_HOURS = 168; // 7 days
+export const TRICK_FLOOR = 0.6;
+/** How much of its score an ai_trick / ai_use / tech_fix topic keeps at this age. */
+export const trickRecency = (ageH) => (ageH <= TRICK_FULL_HOURS ? 1 : clamp(0.5 ** ((ageH - TRICK_FULL_HOURS) / TRICK_HALF_LIFE_HOURS), TRICK_FLOOR, 1));
+
+/** Lanes whose topics age slowly (like evergreen tricks). */
+const TRICK_LANES = new Set(['ai_trick', 'ai_use', 'tech_fix']);
 // A trend counts as demand this long after it was last seen (trending.js refreshes it four times a day).
 export const TREND_FRESH_HOURS = 36;
 
@@ -76,6 +90,19 @@ export function scoreTopic(topic, evidence, ctx) {
   const text = `${topic.title} ${evidence.map((e) => e.summary ?? '').join(' ')}`.slice(0, 4000);
   const f = {};
   const r = {};
+
+  // P1 (29 Nov): channelFit factor — how well the title fits the AI-first Hinglish channel.
+  // Computed by rescoreTopic and passed in as ctx.fit; 0.5 neutral when not provided.
+  const fitResult = ctx.fit ?? null;
+  const fitLane = fitResult?.lane ?? null;
+  const isTrickLane = TRICK_LANES.has(fitLane);
+  if (fitResult) {
+    f.channelFit = Math.max(0, Math.min(1, fitResult.fit * fitResult.mult));
+    r.channelFit = `${fitResult.laneLabel ?? fitLane} (fit ${fitResult.fit.toFixed(2)}, mult x${fitResult.mult.toFixed(2)})${fitResult.why?.length ? '; ' + fitResult.why.join(', ') : ''}`;
+  } else {
+    f.channelFit = 0.5;
+    r.channelFit = 'no fit info (using neutral 0.5)';
+  }
 
   const excluded = (ctx.excludeTopics ?? []).find((t) => t && text.toLowerCase().includes(t.toLowerCase()));
   if (excluded) {
@@ -133,8 +160,14 @@ export function scoreTopic(topic, evidence, ctx) {
   } else {
     const newest = active.map((e) => e.published_at).filter(Boolean).sort().pop();
     const ageH = newest ? hoursBetween(newest, now) : 999;
-    f.freshness = clamp(0.5 ** (ageH / 72), 0, 1);
-    r.freshness = newest ? `newest source ${Math.round(ageH)}h old (3-day half-life)` : 'no publication date';
+    if (isTrickLane) {
+      // Trick / use-case / fix: 72 h full, then 7-day half-life, floor 0.6 — these age slowly.
+      f.freshness = clamp(ageH <= TRICK_FULL_HOURS ? 1 : 0.5 ** ((ageH - TRICK_FULL_HOURS) / TRICK_HALF_LIFE_HOURS), TRICK_FLOOR, 1);
+      r.freshness = newest ? `newest source ${Math.round(ageH)}h old (7-day half-life for trick/use/fix lane)` : 'no publication date';
+    } else {
+      f.freshness = clamp(0.5 ** (ageH / 72), 0, 1);
+      r.freshness = newest ? `newest source ${Math.round(ageH)}h old (3-day half-life)` : 'no publication date';
+    }
   }
 
   if (ctx.demand?.available && ctx.demand.provider === 'youtube_search') {
@@ -200,19 +233,24 @@ export function scoreTopic(topic, evidence, ctx) {
   const coverage = clamp(COVERAGE_STEP * (trustedOutlets - 1), 0, COVERAGE_MAX);
   // News ages (see newsRecency); evergreen ideas do not.
   const newestNews = topic.kind === 'evergreen' ? null : active.map((e) => e.published_at).filter(Boolean).sort().pop() ?? null;
-  const ageH = newestNews ? hoursBetween(newestNews, now) : null;
-  const recency = ageH === null ? 1 : newsRecency(ageH);
+  const ageHRecency = newestNews ? hoursBetween(newestNews, now) : null;
+  // P1: lane-aware recency — tricks age slowly; news uses the original curve.
+  const recency = ageHRecency === null ? 1 : (isTrickLane ? trickRecency(ageHRecency) : newsRecency(ageHRecency));
+  // P1: off-lane topics get x0.25 on their final score (they stay discoverable under "All" but never win the daily list).
+  const offMult = fitLane === 'off' ? 0.25 : 1;
   // A big story is at least BIG_STORY_SCORE while it is news: up to three days after its busiest window ends.
+  // P1: deals clusters can't form bigStory (story.js GENERIC includes "black", "cyber", "prime", etc.)
+  // so this floor only fires for genuine AI-launch stories regardless of topic title lane.
   const big = ctx.bigStory ?? null;
   const bigFresh = big && (!big.to || hoursBetween(big.to, now) <= BIG_STORY_FRESH_HOURS);
-  const final = clamp(Math.max((penalizedTotal + coverage) * recency, bigFresh ? BIG_STORY_SCORE : 0), 0, 1);
+  const final = clamp(Math.max((penalizedTotal + coverage) * recency * offMult, bigFresh ? BIG_STORY_SCORE : 0), 0, 1);
   const breakdown = Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, { value: Math.round((f[k] ?? 0) * 100) / 100, weight: WEIGHTS[k], reason: r[k] }]));
   if (coverage > 0 || big) {
     const lane = big ? `; badi khabar lane (${big.lane}): ${big.outlets} trusted outlets within 48 h${bigFresh ? `, score at least ${BIG_STORY_SCORE}` : ''}` : '';
     breakdown.coverage = { value: Math.round(coverage * 100) / 100, weight: 1, reason: `${trustedOutlets} trusted outlets reported it (+${coverage.toFixed(2)})${lane}` };
   }
   if (recency < 1) {
-    breakdown.recency = { value: Math.round(recency * 100) / 100, weight: 1, reason: `newest source ${Math.round(ageH)}h old: news past its first day counts less (x${recency.toFixed(2)})` };
+    breakdown.recency = { value: Math.round(recency * 100) / 100, weight: 1, reason: `newest source ${Math.round(ageHRecency)}h old: news past its first day counts less (x${recency.toFixed(2)})` };
   }
   return { score: Math.round(final * 1000) / 1000, breakdown };
 }

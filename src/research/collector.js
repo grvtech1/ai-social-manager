@@ -12,6 +12,7 @@ import { invalid } from '../core/errors.js';
 import { inScope, BUSINESS, contentCategory, indiaSignal } from './scope.js';
 import { fetchHnTopStories, hnItemsToFeedItems, populateClusterSignals } from './radar.js';
 import { isStoryKey, productOf, storyOf } from './story.js';
+import { channelFit, laneToPillar } from './fit.js';
 
 const CLUSTER_SIMILARITY = 0.3;
 const DEMAND_LOOKUPS_PER_RUN = 12;
@@ -267,10 +268,24 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   const kept = demand && stored.cluster && !demand.cluster ? { cluster: stored.cluster } : {};
   // The story it is part of, worked out again from its articles every time (see src/research/story.js).
   const story = t.kind === 'time_sensitive' ? storyOf(evidence) : null;
+  // P1: compute fit from the topic title + first evidence's publisher and summary.
+  // The fit result gates the score multiplier (off-lane x0.25) but NOT bigStory directly:
+  // bigStory validity is controlled by story.js GENERIC (C2: "black" is GENERIC, so Black Friday
+  // clusters never form a shared story key and can't become bigStory that way).
+  const firstEv = evidence[0] ?? {};
+  const fitResult = channelFit({ title: t.title, publisher: firstEv.publisher ?? '', summary: firstEv.summary ?? '' });
   const bigStory = story?.bigStory ? { ...story.bigStory, seenAt: stored.bigStory?.seenAt ?? null } : null;
   // The story is always the one worked out now: a stale one ("github", "work" before 29 Oct) never stays behind.
   const { bigStory: _was, story: _old, ...rest } = { ...(demand ?? stored), ...kept };
-  const d = { ...rest, ...indiaSignal(evidence), ...(story?.key ? { story: { key: story.key, label: story.label, company: story.company, events: story.events, theme: story.theme, trustedOutlets: story.trustedOutlets, articles: story.articles } } : {}), ...(bigStory ? { bigStory } : {}) };
+  // P1 (C4): store fit and contentCategory in demand_json so the UI card and brief can use them.
+  const d = {
+    ...rest,
+    ...indiaSignal(evidence),
+    fit: { lane: fitResult.lane, fit: fitResult.fit, why: fitResult.why },
+    contentCategory: contentCategory(t.title, firstEv.summary ?? '', []),
+    ...(story?.key ? { story: { key: story.key, label: story.label, company: story.company, events: story.events, theme: story.theme, trustedOutlets: story.trustedOutlets, articles: story.articles } } : {}),
+    ...(bigStory ? { bigStory } : {}),
+  };
   const questions = db.get("SELECT COUNT(*) AS n FROM comments WHERE category = 'question' AND status != 'ignored' AND text LIKE ?", `%${keywords(t.title)[0] ?? '~~'}%`).n;
   // (Audience questions join what is stored, so a live trend kept there still counts.)
   const demandCtx = d?.available ? d : questions ? { ...d, audienceQuestions: questions } : d;
@@ -278,9 +293,18 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   const { score, breakdown } = scoreTopic(
     { title: t.title, kind: t.kind },
     evidence,
-    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false, dismissCounts: readDismissCounts(db), bigStory }
+    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false, dismissCounts: readDismissCounts(db), bigStory, fit: fitResult }
   );
-  db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, updated_at = ? WHERE id = ?', score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), nowIso(), topicId);
+  // P1 (C4): update pillar and series from the lane, but only for candidate topics.
+  // Selected/produced topics keep their pillar (the creator may have changed it).
+  if (t.status === 'candidate') {
+    const { pillar, series } = laneToPillar(fitResult.lane);
+    db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, pillar = ?, series = ?, updated_at = ? WHERE id = ?',
+      score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), pillar, series, nowIso(), topicId);
+  } else {
+    db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, updated_at = ? WHERE id = ?',
+      score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), nowIso(), topicId);
+  }
   return score;
 }
 

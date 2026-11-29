@@ -1,10 +1,11 @@
 // D-B: score tests — vendor-only penalty, reputable→medium confidence, category freshness,
 // dismiss-count penalty capped at half the score.
+// P1 (29 Nov): weights sum to 1; off-lane cap; trick-recency floor; big-story guard.
 // RED: confirm failures before implementation.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scoreTopic } from '../src/research/score.js';
+import { scoreTopic, WEIGHTS, trickRecency, BIG_STORY_SCORE } from '../src/research/score.js';
 import { heuristicExtract } from '../src/research/extract.js';
 
 const NOW = new Date('2026-10-24T10:00:00Z');
@@ -131,8 +132,10 @@ test('score: dismiss-count penalty is proportional and never exceeds halving', (
 
   assert.ok(oneOff < baseline, 'one dismissal reduces score');
   assert.ok(oneOff > baseline / 2, 'one dismissal does not halve score');
-  assert.ok(maxOff >= baseline / 2 - 1e-9, 'dismiss penalty floor is score/2');
-  assert.ok(maxOff <= baseline / 2 + 1e-9, '5 dismissals should reach the floor');
+  // Scores are rounded to 3 decimal places; Math.round(total*0.5*1000)/1000 may differ from
+  // Math.round(total*1000)/1000/2 by up to 0.001. Tolerance is 0.001, not 1e-9.
+  assert.ok(maxOff >= baseline / 2 - 0.001, 'dismiss penalty floor is score/2');
+  assert.ok(maxOff <= baseline / 2 + 0.001, '5 dismissals should reach the floor');
 });
 
 test('score: dismiss penalty does not apply when publisher does not match', () => {
@@ -144,4 +147,60 @@ test('score: dismiss penalty does not apply when publisher does not match', () =
   });
   assert.ok(Math.abs(unrelated - baseline) < 1e-9,
     'penalty for a different publisher must not affect this topic');
+});
+
+// ── P1: new score properties ─────────────────────────────────────────────────
+
+test('score: WEIGHTS sum to 1.00', () => {
+  const sum = Object.values(WEIGHTS).reduce((acc, w) => acc + w, 0);
+  assert.ok(Math.abs(sum - 1) < 1e-9, `WEIGHTS sum should be 1.00, got ${sum}`);
+});
+
+test('score: channelFit key present in WEIGHTS', () => {
+  assert.ok('channelFit' in WEIGHTS, 'WEIGHTS must include channelFit');
+  assert.ok(WEIGHTS.channelFit >= 0.25, `channelFit weight should be >= 0.25, got ${WEIGHTS.channelFit}`);
+});
+
+test('score: off-lane topic stays below 0.3 even with strong evidence', () => {
+  const offFit = { lane: 'off', fit: 0, mult: 1, why: ['home how-to'], offReason: 'home how-to', hnDrop: false, laneLabel: 'Off-channel' };
+  const { score } = scoreTopic(
+    { title: "How to remove stubborn shower glass stains that won't scrub off", kind: 'time_sensitive' },
+    TWO_SOURCES,
+    { ...BASE_CTX, fit: offFit }
+  );
+  assert.ok(score <= 0.3, `off-lane topic should be <= 0.3, got ${score}`);
+});
+
+test('score: 6-day-old ai_trick keeps at least 0.6 recency (trickRecency)', () => {
+  const ageH = 6 * 24; // 144 hours
+  const r = trickRecency(ageH);
+  assert.ok(r >= 0.6, `trickRecency(144h) should be >= 0.6, got ${r}`);
+});
+
+test('score: a topic with no bigStory context does not get the big-story floor', () => {
+  // No bigStory in ctx → bigFresh is false → floor not applied.
+  const { score } = scoreTopic(
+    { title: "Samsung's Galaxy Watch 9 includes a free $50 Amazon gift card ahead of Black Friday", kind: 'time_sensitive' },
+    INDEPENDENT,
+    { ...BASE_CTX } // no bigStory
+  );
+  assert.ok(score < BIG_STORY_SCORE, `topic without bigStory context must not get floor (${BIG_STORY_SCORE}), got ${score}`);
+});
+
+test('score: off-lane topic with bigStory still gets the floor (deals clusters filtered out by story.js GENERIC)', () => {
+  // The off-lane penalty (x0.25) reduces the weighted sum, but the bigStory floor wins via Math.max.
+  // Story.js GENERIC prevents deals clusters from forming bigStory, so this only fires for real AI stories
+  // that happen to have an ambiguous-looking topic title (e.g. "Introducing dots").
+  const offFit = { lane: 'off', fit: 0, mult: 1, why: [], offReason: 'other', hnDrop: false, laneLabel: 'Off-channel' };
+  const bigCtx = {
+    ...BASE_CTX,
+    fit: offFit,
+    bigStory: { lane: 'personal AI agents', outlets: 5, from: NOW.toISOString(), to: NOW.toISOString() },
+  };
+  const { score } = scoreTopic(
+    { title: 'Introducing dots', kind: 'time_sensitive' },
+    INDEPENDENT,
+    bigCtx
+  );
+  assert.ok(score >= BIG_STORY_SCORE, `bigStory floor must apply even when topic title looks off-channel, got ${score}`);
 });

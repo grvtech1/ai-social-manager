@@ -27,7 +27,8 @@ const GENERIC = new Set(`a an the all how why what when where who which this tha
   january february march april may june july august september october november december photos video videos image images
   now system systems settings feature features service services store deal deals sale sales offer offers discount discounts
   price prices plan plans version edition upgrade upgrades patch patches tool tools says said everything things day days
-  part chapter episode season step steps number level code work home life world time`.split(/\s+/));
+  part chapter episode season step steps number level code work home life world time
+  black cyber prime festive diwali holiday gift bundle clearance shopping weekend flash`.split(/\s+/));
 // 29 Oct 2026: "Now Google says…" made "now" a story and "Google System Updates" made "system" one; with the key known,
 // every lower-case "now"/"system" joined it (one topic swallowed 24 unrelated articles). The words above never name a
 // product, and a known key only counts when the title writes it as a name.
