@@ -230,4 +230,4 @@
 :where([data-kind="v2"], dialog) .pp-strip[data-tone="warn"] { color: var(--pp-text); font-weight: 600; }
 :where([data-kind="v2"], dialog) .pp-strip__link { margin-inline-start: var(--pp-space-1); white-space: nowrap; }
 :where([data-kind="v2"], dialog) .pp-strip__link:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
-@media (max-width: 40rem) { :where([data-kind="v2"], dialog) .pp-strip__link { display: inline-block; min-height: 2.75rem; line-height: 2.75rem; } }
+@media (max-width: 47.99rem) { :where([data-kind="v2"], dialog) .pp-strip__link { display: inline-block; min-height: 2.75rem; line-height: 2.75rem; } }
