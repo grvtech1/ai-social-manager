@@ -226,6 +226,20 @@ export function scoreTopic(topic, evidence, ctx) {
     }
   }
 
+  // C5: apply signals from his selection/dismissal history.
+  // pubPrior: trusted publisher history (0.8–1.2 × penalizedTotal).
+  // likeDismissed: similar to a dismissed title → x0.8.
+  // coveredBy: already covered recently → x0.5.
+  // interest: an AI entity he keeps covering → +0.03 (never when covered).
+  if (ctx.signals && active.length > 0) {
+    const { pubPrior, likeDismissed, coveredBy, interest } = ctx.signals;
+    const primaryPublisher = active[0].publisher ?? '';
+    penalizedTotal *= pubPrior(primaryPublisher);
+    if (likeDismissed(topic.title)) penalizedTotal *= 0.8;
+    if (coveredBy(topic.title)) penalizedTotal *= 0.5;
+    penalizedTotal = Math.min(1, penalizedTotal + interest(topic.title));
+  }
+
   // Coverage (25 Oct 2026): a story many trusted outlets report outranks any single article (Muse, with 25 articles,
   // sat under one-article topics). Each independent trusted outlet past the first adds 0.05, up to 0.25. A big story
   // (src/research/story.js: a personal-AI-agent launch, 3+ trusted outlets in 48 h) is at least BIG_STORY_SCORE.
