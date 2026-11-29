@@ -296,3 +296,18 @@ test('group names are in strings/en.js', () => {
   for (const id of ['ideas', 'community', 'numbers', 'keeping']) assert.ok(STRINGS.automations.groups[id], `automations.groups.${id}`);
   assert.ok(STRINGS.automations.group.count.one && STRINGS.automations.group.count.other && STRINGS.automations.group.failed && STRINGS.automations.group.off);
 });
+
+test('timeHref: research, backup, report, bundle rows have a Change-time deep link; others have none', () => {
+  const r = build({});
+  const withTime = ['research', 'backup', 'report', 'bundle'];
+  for (const id of withTime) {
+    const row = r.routines.find((x) => x.id === id);
+    assert.ok(row?.timeHref, `${id} must have a timeHref`);
+    assert.match(row.timeHref, /^#\/settings\//, `${id}.timeHref must be a deep link`);
+    assert.match(row.timeHref, /field=/, `${id}.timeHref must include a field param`);
+  }
+  const noTime = r.routines.filter((x) => !withTime.includes(x.id));
+  for (const row of noTime) {
+    assert.ok(!row.timeHref, `${row.id} should not have a timeHref`);
+  }
+});

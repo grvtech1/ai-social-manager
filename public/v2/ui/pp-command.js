@@ -14,14 +14,18 @@ const ANNOUNCE_AFTER_MS = 400;
 const MAX_VIDEOS = 5;
 const frozen = (o) => Object.freeze(o);
 
-/** Everything the bar can do or open without typing: Do (extra verbs first, then New video), Go to (every page), Settings. */
-export function commandItems({ extraDo = [], singleKeysOn = true } = {}) {
+/** Everything the bar can do or open without typing: Do (extra verbs first, then New video), Go to (every page), Settings, and (when the index is known) each setting field. */
+export function commandItems({ extraDo = [], singleKeysOn = true, settingsIndex = null } = {}) {
+  const fieldItems = settingsIndex
+    ? Object.entries(settingsIndex).map(([path, entry]) => frozen({ id: `field-${path}`, group: 'field', label: `${entry.label} · ${C.settingsNames[entry.section] ?? entry.section}`, hash: `#/settings/${entry.section}?tab=${entry.tab}&field=${path}` }))
+    : [];
   return frozen([
     ...extraDo.map((o) => frozen({ ...o, group: 'do' })),
     frozen({ id: 'do-new-video', group: 'do', label: S.shell.newVideo, action: 'newVideo' }),
     frozen({ id: 'do-single-keys', group: 'do', label: singleKeysOn ? C.singleKeysOff : C.singleKeysOn, action: 'toggleSingleKeys' }),
     ...NAV.map((n) => frozen({ id: `go-${n.key}`, group: 'go', label: S.nav[n.key], hash: n.hash })),
     ...SETTINGS_SECTIONS.map((s) => frozen({ id: `settings-${s}`, group: 'settings', label: C.settingsNames[s], hash: `#/settings/${s}` })),
+    ...fieldItems,
   ]);
 }
 
