@@ -193,7 +193,7 @@ test('voice, brand and rules import in Node and each exports render(host, rest, 
   }
 });
 
-test('every tab of every section has a name, and the theme tab is the only tab with no fields', () => {
+test('every tab of every section has a name; theme moved to the page-bar so no tab now has zero fields', () => {
   const empty = [];
   for (const [section, tabs] of Object.entries(FIELDS)) {
     for (const [tab, defs] of Object.entries(tabs)) {
@@ -201,7 +201,7 @@ test('every tab of every section has a name, and the theme tab is the only tab w
       if (defs.length === 0) empty.push(`${section}/${tab}`);
     }
   }
-  assert.deepEqual(empty, ['brand/theme']);
+  assert.deepEqual(empty, []);
 });
 
 // ---------- mountForm: the wiring, in the fake DOM ----------
@@ -413,15 +413,47 @@ const VOICE_ROUTES = () => ({
   'GET /api/voices': [{ name: 'Zira', culture: 'en-US' }],
 });
 
-test('voice cards: the model and clip status are read, the Windows voices are painted once they arrive', async () => {
+test('voice cards: kokoro engine loads model status; ref API not called, windows slot not painted', async () => {
   const r = cardRig({ routes: VOICE_ROUTES() });
   const stop = VoiceView.voiceCards(r.panel, r.ctx);
   const d = voiceDom(r);
   await flush();
   assert.match(d['pps-model-status'].textContent, /not downloaded yet/);
+  assert.equal(d['pps-ref-status'].textContent, '', 'ref not fetched for kokoro');
+  assert.ok(!r.painted.some(([id]) => id === 'pps-win-slot'), 'windows not loaded for kokoro');
+  stop();
+});
+
+test('voice cards: voxcpm2 (clone) engine loads clip status; model API not called', async () => {
+  const r = cardRig({ routes: VOICE_ROUTES() });
+  // Set provider select so getEngine() sees voxcpm2 at startup
+  const provDiv = r.doc.createElement('div');
+  provDiv.setAttribute('data-path', 'production.voice.provider');
+  const provSel = r.doc.createElement('select');
+  provSel.value = 'voxcpm2';
+  provDiv.append(provSel);
+  r.panel.append(provDiv);
+  const stop = VoiceView.voiceCards(r.panel, r.ctx);
+  const d = voiceDom(r);
+  await flush();
   assert.equal(d['pps-ref-status'].textContent, 'No reference clip yet.');
   assert.equal(d['pps-ref-clear'].hidden, true);
-  assert.ok(r.painted.some(([id]) => id === 'pps-win-slot'));
+  assert.equal(d['pps-model-status'].textContent, '', 'kokoro model not fetched for voxcpm2');
+  stop();
+});
+
+test('voice cards: sapi engine paints the Windows voices list once it arrives', async () => {
+  const r = cardRig({ routes: VOICE_ROUTES() });
+  const provDiv = r.doc.createElement('div');
+  provDiv.setAttribute('data-path', 'production.voice.provider');
+  const provSel = r.doc.createElement('select');
+  provSel.value = 'sapi';
+  provDiv.append(provSel);
+  r.panel.append(provDiv);
+  const stop = VoiceView.voiceCards(r.panel, r.ctx);
+  voiceDom(r);
+  await flush();
+  assert.ok(r.painted.some(([id]) => id === 'pps-win-slot'), 'windows list painted for sapi');
   stop();
 });
 
