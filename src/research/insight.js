@@ -1,11 +1,13 @@
 // C7: one batched AI call per day for the daily top 10.
 // Rules:
-//   - Free providers only: skip when settings.ai.provider is 'anthropic' or 'openai_compatible'
+//   - Free providers only: skip when the main AI is 'anthropic', 'openai_compatible' or a billed Gemini key (freeTier false)
+//   - At most one call per owner day (settings.publishing.timezone); a demand rescore keeps the stored insight
 //   - Quota / busy / any error → return empty Map, never throw
 //   - Model output is untrusted: length-capped, returned as plain text, never stored unescaped
 //   - structuredCall is injected so tests run with no network
 import { z } from 'zod';
-import { parseJson, nowIso } from '../core/util.js';
+import { parseJson } from '../core/util.js';
+import { structuredCall as llmCall } from '../ai/llm.js';
 import { channelFit } from './fit.js';
 import { pickDaily } from './daily.js';
 
@@ -18,13 +20,14 @@ function isPaidProvider(settings) {
   return ['anthropic', 'openai_compatible'].includes(provider) || (provider === 'gemini' && settings?.ai?.gemini?.freeTier === false);
 }
 
-/** Today as YYYY-MM-DD in local time (used for the daily cache key). */
-function localDate(date) {
+/** The owner's day as YYYY-MM-DD in his time zone (the daily cache key), like brief.js and calendar.js. */
+function ownerDay(date, timeZone) {
   const d = date instanceof Date ? date : new Date(date);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: timeZone || 'UTC' }).format(d);
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC' }).format(d);
+  }
 }
 
 /**
@@ -37,10 +40,11 @@ function localDate(date) {
  * @param {object}    opts.settings
  * @param {object}    [opts.db]
  * @param {object}    [opts.secrets]
- * @param {Function}  opts.structuredCall  Injected; default = llm.structuredCall
+ * @param {Function}  [opts.structuredCall]  Injected in tests; default = the app's real AI call (src/ai/llm.js)
+ * @param {Function}  [opts.log]
  * @returns {Promise<Map<string,string>>}
  */
-export async function fetchInsights(dailyTopics, { settings, db = null, secrets = null, structuredCall } = {}) {
+export async function fetchInsights(dailyTopics, { settings, db = null, secrets = null, structuredCall = llmCall, log = () => {} } = {}) {
   const result = new Map();
   if (!Array.isArray(dailyTopics) || dailyTopics.length === 0) return result;
 
@@ -61,8 +65,9 @@ export async function fetchInsights(dailyTopics, { settings, db = null, secrets 
   try {
     const res = await structuredCall({ db, secrets, settings, task: 'ideas', system, user, schema, schemaName: 'InsightList', privacyClass: 'public' });
     raw = res?.data;
-  } catch {
-    // quota / busy / any error → empty map, never throws
+  } catch (err) {
+    // quota / busy / any error → empty map, never throws; the reason is logged
+    log(`fetchInsights: AI call failed — ${err?.message ?? String(err)}`, null, 'warn');
     return result;
   }
 
@@ -102,7 +107,7 @@ export async function applyInsights(db, settings, secrets, { now = new Date(), s
     return;
   }
 
-  const today = localDate(now);
+  const today = ownerDay(now, settings?.publishing?.timezone);
 
   try {
     // Load candidate topics with lane-on-read (same logic as GET /api/topics)
@@ -122,9 +127,9 @@ export async function applyInsights(db, settings, secrets, { now = new Date(), s
 
     // Filter to topics that have not yet received today's insight
     const needInsight = daily.filter((t) => {
-      const insightAt = parseJson(t.demand_json ?? null, t.demand ?? {})?.insight?.at;
-      const storedAt = typeof insightAt === 'string' ? insightAt.slice(0, 10) : null;
-      return storedAt !== today;
+      const stored = parseJson(t.demand_json ?? null, t.demand ?? {})?.insight;
+      const storedDay = typeof stored?.day === 'string' ? stored.day : (typeof stored?.at === 'string' ? ownerDay(stored.at, settings?.publishing?.timezone) : null);
+      return storedDay !== today;
     });
 
     if (needInsight.length === 0) {
@@ -133,7 +138,7 @@ export async function applyInsights(db, settings, secrets, { now = new Date(), s
     }
 
     // One batched call for all topics that need an insight today
-    const insights = await fetchInsights(needInsight, { settings, db, secrets, structuredCall });
+    const insights = await fetchInsights(needInsight, { settings, db, secrets, structuredCall, log });
 
     if (insights.size === 0) {
       log('applyInsights: fetchInsights returned no results');
@@ -141,14 +146,14 @@ export async function applyInsights(db, settings, secrets, { now = new Date(), s
     }
 
     // Write results immutably — only demand_json.insight, nothing else
-    const at = nowIso();
+    const at = now.toISOString();
     for (const topic of needInsight) {
       const text = insights.get(topic.id);
       if (!text) continue;
       const row = db.get('SELECT demand_json FROM topics WHERE id = ?', topic.id);
       if (!row) continue;
       const d = parseJson(row.demand_json, {});
-      const updated = { ...d, insight: { text, at, provider: 'free' } };
+      const updated = { ...d, insight: { text, at, day: today, provider: 'free' } };
       db.run('UPDATE topics SET demand_json = ? WHERE id = ?', JSON.stringify(updated), topic.id);
     }
 

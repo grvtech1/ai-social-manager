@@ -59,6 +59,16 @@ test('a free Gemini key (gemini.freeTier true) still gets its insight', async ()
   assert.equal(result.size, 1);
 });
 
+test('without an injected call it uses the app\'s real AI call (never "structuredCall is not a function"), and a failure is logged', async () => {
+  const free = { ai: { provider: 'gemini', freeFallbacks: true, gemini: { freeTier: true } } };
+  const lines = [];
+  // db and secrets are absent, so the real call fails before any network request; what matters is which function ran.
+  const result = await fetchInsights([topic('t1', 'AI tricks')], { settings: free, log: (m) => lines.push(String(m)) });
+  assert.equal(result.size, 0);
+  assert.ok(lines.length > 0, 'the failure is logged, not swallowed');
+  assert.ok(!lines.some((l) => /is not a function/.test(l)), `the real AI call ran: ${lines.join(' | ')}`);
+});
+
 test('returns empty Map when freeFallbacks is disabled', async () => {
   const noFree = { ai: { provider: 'template', freeFallbacks: false } };
   const result = await fetchInsights([topic('t1', 'AI tricks')], {

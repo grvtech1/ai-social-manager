@@ -274,7 +274,11 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   // India (from the evidence's regions and prices) travels with the topic for its badge: "India: ₹X", "not stated".
   // A demand lookup replaces the demand it had; what research keeps there (the outlets, when he saw a big story) stays.
   const stored = parseJson(t.demand_json, {}) ?? {};
-  const kept = demand && stored.cluster && !demand.cluster ? { cluster: stored.cluster } : {};
+  // The day's insight (src/research/insight.js) stays too: losing it would make the next run pay for a second AI call.
+  const kept = demand ? {
+    ...(stored.cluster && !demand.cluster ? { cluster: stored.cluster } : {}),
+    ...(stored.insight && !demand.insight ? { insight: stored.insight } : {}),
+  } : {};
   // The story it is part of, worked out again from its articles every time (see src/research/story.js).
   const story = t.kind === 'time_sensitive' ? storyOf(evidence) : null;
   // P1: compute fit from the topic title + first evidence's publisher and summary.

@@ -37,6 +37,38 @@ function insertTopic(db, id, { title = `Topic ${id}`, status = 'candidate', lane
   );
 }
 
+/** Insert a candidate whose demand_json is given as is. */
+function insertRaw(db, id, demand, { title = `AI trick ${id} one two three`, score = 0.9 } = {}) {
+  db.run(
+    `INSERT INTO topics (id, title, pillar, kind, status, score, score_breakdown_json, demand_json, label, evidence_ids_json, origin, created_at, updated_at)
+     VALUES (?, ?, 'news', 'time_sensitive', 'candidate', ?, '{}', ?, 'editorial_recommendation', '[]', 'research', ?, ?)`,
+    id, title, score, JSON.stringify(demand), nowIso(), nowIso()
+  );
+}
+
+test('the insight day is the owner\'s day (settings.publishing.timezone), not the laptop clock', async () => {
+  const db = freshDb('insight-wiring-tz');
+  const settings = settingsFor(db, { ai: { provider: 'template', freeFallbacks: true }, publishing: { timezone: 'America/Los_Angeles' } });
+  // 05:00 UTC on 29 Nov is still 28 Nov (21:00) in Los Angeles: an insight written on 28 Nov there is today's.
+  insertRaw(db, 'la1', { fit: { lane: 'ai_trick' }, insight: { text: 'old', at: '2026-11-28T20:00:00.000Z', day: '2026-11-28', provider: 'free' } });
+  let calls = 0;
+  await applyInsights(db, settings, null, { now: new Date('2026-11-29T05:00:00Z'), structuredCall: async () => { calls += 1; return { data: ['x'] }; } });
+  assert.equal(calls, 0, 'same owner day -> no second call');
+  db.close();
+});
+
+test('a written insight records the owner\'s day and the run time', async () => {
+  const db = freshDb('insight-wiring-day');
+  const settings = settingsFor(db, { ai: { provider: 'template', freeFallbacks: true }, publishing: { timezone: 'Asia/Kolkata' } });
+  insertRaw(db, 'in1', { fit: { lane: 'ai_trick' } });
+  const now = new Date('2026-11-28T19:00:00Z'); // 00:30 on 29 Nov in India
+  await applyInsights(db, settings, null, { now, structuredCall: async () => ({ data: ['Plain insight.'] }) });
+  const d = parseJson(db.get('SELECT demand_json FROM topics WHERE id = ?', 'in1').demand_json, {});
+  assert.equal(d.insight.day, '2026-11-29');
+  assert.equal(d.insight.at, now.toISOString());
+  db.close();
+});
+
 test('applyInsights writes insight for AI-lane daily candidates, up to 10', async () => {
   const db = freshDb('insight-wiring-write');
   const settings = freeSettings(db);
