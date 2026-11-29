@@ -133,7 +133,22 @@ export function buildPatch(store) {
     if (isMemory(path)) memory = { ...(memory ?? store.memory()), [path.slice(MEMORY.length)]: value };
     else settings = setPath(settings ?? {}, path, value);
   }
+  // Coupling: publishing.mode drives publishing.auto.enabled so the server cannot show "auto mode but off"
+  if (settings?.publishing?.mode !== undefined) {
+    settings = setPath(settings, 'publishing.auto.enabled', settings.publishing.mode === 'auto');
+  }
   return { settings, memory };
+}
+
+/**
+ * Returns whether a field should be visible given the current values.
+ * `showIf: { path, in: [...] }` hides the field when valueOf(path) is not in the list.
+ * No showIf → always visible.
+ */
+export function isShown(def, valueOf) {
+  if (!def.showIf) return true;
+  const current = valueOf(def.showIf.path);
+  return Array.isArray(def.showIf.in) && def.showIf.in.includes(current);
 }
 
 // ---------- uploads ----------

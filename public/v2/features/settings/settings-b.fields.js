@@ -43,7 +43,6 @@ const CAPTIONS = [
 ];
 
 const VIDEO = [
-  seg('production.style', ['faceless', 'creator_led']),
   num('production.ideasPerDay'),
   num('production.durationTargetSeconds'),
   num('production.durationMinSeconds'),
@@ -93,7 +92,6 @@ const REEL = [sw('engineReels.enabled')];
 
 const CREATOR = [
   f('brand.name', 'text'),
-  f('brand.positioning', 'textarea'),
   f('brand.promise', 'text'),
   f('brand.tone', 'text'),
   f('brand.handles.instagram', 'text'),
@@ -133,8 +131,8 @@ const PUBLISHING = [
   f('publishing.platforms', 'multi', { options: Object.freeze(['youtube', 'instagram', 'facebook']) }),
   f('publishing.timezone', 'text'),
   f('publishing.postTimes.youtube', 'time'),
-  f('publishing.postTimes.instagram', 'time'),
-  f('publishing.postTimes.facebook', 'time'),
+  f('publishing.postTimes.instagram', 'time', { group: 'more' }),
+  f('publishing.postTimes.facebook', 'time', { group: 'more' }),
   sel('publishing.missedPolicy', ['hold_for_review', 'publish_if_within_window', 'skip']),
   num('publishing.missedGraceMinutes'),
   num('publishing.lateWindowHours'),
@@ -154,12 +152,12 @@ const PLATFORMS = [
   f('publishing.facebook.graphVersion', 'text'),
 ];
 
+const showWhenAuto = { showIf: { path: 'publishing.mode', in: ['auto'] } };
 const AUTO = [
-  sw('publishing.auto.enabled'),
-  f('publishing.auto.allowedSeries', 'lines'),
-  num('publishing.auto.maxPerDay'),
-  num('publishing.auto.minEvidenceScore'),
-  f('publishing.auto.preAcknowledged', 'lines'),
+  f('publishing.auto.allowedSeries', 'lines', showWhenAuto),
+  num('publishing.auto.maxPerDay', showWhenAuto),
+  num('publishing.auto.minEvidenceScore', showWhenAuto),
+  f('publishing.auto.preAcknowledged', 'lines', showWhenAuto),
 ];
 
 const AUTOMATION = [

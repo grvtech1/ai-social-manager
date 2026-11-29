@@ -216,6 +216,35 @@ test('buildPatch gives null for the part that did not change', () => {
   assert.equal(L.buildPatch(st).settings, null);
 });
 
+test('buildPatch: changing publishing.mode to auto sets auto.enabled=true; to export_only sets auto.enabled=false', () => {
+  const st = L.createEditStore(BASE());
+  st.apply('publishing.mode', 'auto');
+  const patch = L.buildPatch(st);
+  assert.deepEqual(patch.settings.publishing, { mode: 'auto', auto: { enabled: true } });
+
+  const st2 = L.createEditStore(BASE());
+  st2.apply('publishing.mode', 'export_only');
+  const patch2 = L.buildPatch(st2);
+  assert.deepEqual(patch2.settings.publishing, { mode: 'export_only', auto: { enabled: false } });
+});
+
+test('isShown: no showIf → always visible; showIf.in matches → visible; does not match → hidden', () => {
+  const plain = { path: 'brand.name', kind: 'text' };
+  const conditional = { path: 'publishing.auto.maxPerDay', kind: 'number', showIf: { path: 'publishing.mode', in: ['auto'] } };
+  assert.ok(L.isShown(plain, () => undefined), 'no showIf → always shown');
+  assert.ok(L.isShown(conditional, (p) => (p === 'publishing.mode' ? 'auto' : undefined)), 'mode=auto → shown');
+  assert.ok(!L.isShown(conditional, (p) => (p === 'publishing.mode' ? 'export_only' : undefined)), 'mode=export_only → hidden');
+  assert.ok(!L.isShown(conditional, () => undefined), 'mode undefined → hidden');
+});
+
+test('retired fields are not in FIELDS (production.style, brand.positioning, publishing.auto.enabled)', () => {
+  const all = new Map(Object.values(F.FIELDS).flatMap((tabs) => Object.values(tabs).flat()).map((d) => [d.path, d]));
+  const RETIRED = ['production.style', 'brand.positioning', 'publishing.auto.enabled'];
+  for (const p of RETIRED) {
+    assert.ok(!all.has(p), `${p} must be retired from FIELDS`);
+  }
+});
+
 // ---------- what the server says about an upload, in our words ----------
 test('uploadErrorKey maps the server messages of the clip and photo uploads to a plain-English key; anything else is "other"', () => {
   assert.equal(L.uploadErrorKey('Confirm that this is your own voice (voice_consent=1 is required)'), 'consent');
@@ -264,6 +293,12 @@ test('the tabs of each section: legacy tab names that F2 maps into a section ope
 
 // Nothing the v1 Settings page could change is lost: every field v1 draws for these tabs is in our tables, with the same kind and the same options.
 const setupSrc = fs.existsSync(path.join(ROOT, 'public', 'js', 'views', 'setup.js')) ? fs.readFileSync(path.join(ROOT, 'public', 'js', 'views', 'setup.js'), 'utf8') : null;
+// Fields intentionally removed from FIELDS: no server reader exists or the coupling is handled automatically.
+const RETIRED = Object.freeze({
+  'production.style': 'no server reader; presenter engine selection is the real control',
+  'brand.positioning': 'no server reader (generate.js only uses promise and tone); PENDING row for owner',
+  'publishing.auto.enabled': 'coupling: buildPatch sets it from publishing.mode automatically',
+});
 test('coverage: every v1 field of the brand, presenter, production, screen, reel engine, publishing, automation and comment tabs exists here (kind and options match)', { skip: !setupSrc }, () => {
   const body = setupSrc.slice(setupSrc.indexOf('const SECTIONS = {'), setupSrc.indexOf('\n};\n', setupSrc.indexOf('const SECTIONS = {')) + 3);
   const legacy = new Function(`const CARD_STYLES = [{ value: 'blue' }, { value: 'pink' }, { value: 'neo' }]; const AI_PROVIDER_FIELDS = []; ${body}; return SECTIONS;`)();
@@ -274,6 +309,7 @@ test('coverage: every v1 field of the brand, presenter, production, screen, reel
   for (const group of ['brand', 'presenter', 'production', 'screenTutorial', 'reelEngine', 'publishing', 'automation', 'community']) {
     for (const [p, , type = 'text', , options] of legacy[group]) {
       if (group === 'community' && !p.startsWith('community.')) continue; // analytics and backup belong to System (S1)
+      if (Object.prototype.hasOwnProperty.call(RETIRED, p)) continue; // explicitly retired
       const d = mine.get(p);
       if (!d) { missing.push(p); continue; }
       if (!KIND[type].includes(d.kind)) wrong.push(`${p}: ${type} -> ${d.kind}`);

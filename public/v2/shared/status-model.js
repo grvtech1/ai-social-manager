@@ -234,7 +234,8 @@ export function problems(overview, { videos = null, workerPaused, aiPause = null
     if (i >= 0) { taken.add(i); rows.push({ id: 'uploads', severity: 'danger', icon: 'x', short: `${plural(Number(SERVER_FAILED.exec(alerts[i].text)[1]), 'upload')} failed`, detail: 'Open the uploads to see which ones need you.', button: { label: 'See uploads', action: 'uploads' } }); }
   }
   const pausedAlert = alerts.some((a) => PAUSED_ALERT.test(a.text));
-  if (pausedAlert || workerPaused === true || overview?.worker?.running === false) { claim(PAUSED_ALERT); rows.push({ id: 'worker-paused', severity: 'warning', icon: 'pause', short: 'Background work is paused', detail: 'No scripts, voices or renders are being made.', button: { label: 'Resume', action: 'resume' } }); }
+  if (pausedAlert || workerPaused === true) { claim(PAUSED_ALERT); rows.push({ id: 'worker-paused', severity: 'warning', icon: 'pause', short: 'Background work is paused', detail: 'No scripts, voices or renders are being made.', button: { label: 'Resume', action: 'resume' } }); }
+  else if (overview?.worker?.running === false) rows.push({ id: 'worker-not-running', severity: 'warning', icon: 'pause', short: 'Background work is not running', detail: 'Restart the app to bring it back.' });
   if (aiPause?.until) {
     const untilMs = new Date(aiPause.until).getTime();
     if (!Number.isNaN(untilMs) && untilMs > now) rows.push({ id: 'ai-paused', severity: 'warning', icon: 'pause', short: 'Main AI is paused', detail: 'Scripts, voices and research are off until it resumes.', button: { label: 'Change AI', action: 'ai-settings', href: '#/settings/ai?tab=ai&field=ai.provider' } });

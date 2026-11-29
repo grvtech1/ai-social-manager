@@ -282,7 +282,10 @@ test('problems: an overview that only has the server count keeps that count; the
 });
 
 test('problems: a paused worker without an alert is still a problem; a running worker is not', () => {
-  assert.deepEqual(M.problems(ov({ worker: { running: false } })).map((r) => r.id), ['worker-paused']);
+  // workerPaused=true (ops flag) → Resume row, regardless of running state
+  assert.deepEqual(M.problems(ov(), { workerPaused: true }).map((r) => r.id), ['worker-paused']);
+  // worker.running=false but ops flag is false → "not running" row (crashed; Restart, not Resume)
+  assert.deepEqual(M.problems(ov({ worker: { running: false } })).map((r) => r.id), ['worker-not-running']);
   assert.deepEqual(M.problems(ov()), []);
   assert.deepEqual(M.problems(null), []);
 });
@@ -382,4 +385,20 @@ test('problems: AI pause has expired — no ai-paused row', () => {
   // null until → no row
   const rows2 = M.problems(null, { aiPause: { model: 'x', until: null } });
   assert.ok(!rows2.some((r) => r.id === 'ai-paused'), 'no ai-paused row when until is null');
+});
+
+test('problems: worker explicitly paused → "Paused" row with Resume; worker not running but not paused → "not running" row without Resume', () => {
+  // Worker paused via ops flag
+  const rows1 = M.problems(null, { workerPaused: true });
+  const paused = rows1.find((r) => r.id === 'worker-paused');
+  assert.ok(paused, 'paused row present when workerPaused=true');
+  assert.equal(paused.button?.action, 'resume', 'Resume action present');
+
+  // Worker not running but ops flag is false (crashed, never started)
+  const overview = { worker: { running: false }, alerts: [] };
+  const rows2 = M.problems(overview, { workerPaused: false });
+  assert.ok(!rows2.some((r) => r.id === 'worker-paused'), 'no "paused" row when worker is not running but flag is false');
+  const notRunning = rows2.find((r) => r.id === 'worker-not-running');
+  assert.ok(notRunning, '"not running" row present');
+  assert.ok(!notRunning.button || notRunning.button?.action !== 'resume', 'no Resume action when worker is not running');
 });
