@@ -310,7 +310,9 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   );
   // P1 (C4): update pillar and series from the lane, but only for candidate topics.
   // Selected/produced topics keep their pillar (the creator may have changed it).
-  if (t.status === 'candidate') {
+  // Only topics research made get their pillar/series from the fit lane: a series the owner chose (a manual topic) feeds
+  // the auto-publish allowlist (publishing.auto.allowedSeries) and must never be relabelled by title words.
+  if (t.status === 'candidate' && t.origin === 'research') {
     const { pillar, series } = laneToPillar(fitResult.lane);
     db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, pillar = ?, series = ?, updated_at = ? WHERE id = ?',
       score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), pillar, series, nowIso(), topicId);

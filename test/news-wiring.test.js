@@ -31,6 +31,18 @@ test('a demand lookup (YouTube/HN rescore) keeps the topic\'s insight, so the da
   assert.deepEqual(demand.insight, insight);
 });
 
+test('a topic the owner made keeps its series and pillar on rescore (only research topics get them from the fit lane)', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const id = newId('top');
+  db.run("INSERT INTO topics (id, title, pillar, series, kind, status, score, evidence_ids_json, demand_json, origin, created_at, updated_at) VALUES (?, ?, 'tutorial', 'my-own-series', 'evergreen', 'candidate', 0, '[]', '{}', 'manual', ?, ?)",
+    id, 'How to use ChatGPT for Excel formulas', nowIso(), nowIso());
+  rescoreTopic(db, id, settings);
+  const row = db.get('SELECT pillar, series FROM topics WHERE id = ?', id);
+  assert.equal(row.series, 'my-own-series');
+  assert.equal(row.pillar, 'tutorial');
+});
+
 test('a rescored topic keeps its India signal (with the ₹ price) for its badge', () => {
   const db = freshDb();
   const settings = settingsFor(db);

@@ -66,6 +66,13 @@ test('channelFit: AI only in summary → tech lane, not AI lane', () => {
   assert.equal(result.lane, 'tech', `AI-in-summary-only should be tech, got ${result.lane}`);
 });
 
+// A device's new price in India is buying news for his viewers (tech lane), not a shopping deal; US store deals stay off.
+test('channelFit: an India price change of a device is tech; a US store deal is still off', () => {
+  assert.equal(channelFit({ title: 'Apple iPhone 17 Pro price cut in India: new price and offers', publisher: 'Mint' }).lane, 'tech');
+  assert.equal(channelFit({ title: 'The Amazfit Active Max hits its lowest price ever at $118.99 on Amazon' }).lane, 'off');
+  assert.equal(channelFit({ title: "Save 15% on DJI's Osmo Pocket 3 Creator Combo and film steadier videos" }).lane, 'off');
+});
+
 // Brand-only: vendor name without real AI term must NOT be in any AI lane
 test('channelFit: nvidia alone must not trigger an AI lane', () => {
   const result = channelFit({ title: 'NVIDIA RTX Spark Compact Desktops Out Now' });
