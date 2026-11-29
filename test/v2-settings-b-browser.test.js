@@ -278,3 +278,73 @@ test('browser 390: each tab of each section stays under 2,500 px, has no sideway
   assert.deepEqual(tall, [], 'sections taller than the plan allows (report the numbers)');
   assert.deepEqual(small, [], 'targets under 44 px');
 });
+
+// ---------- Phase 5: phone selects (Section + Part) ----------
+
+test('browser 390 (Phase 5): a "Section" select and a "Part" select are present, labelled, 44 px and not sideways-scrolling', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/voice?tab=captions', { width: 390 });
+  await s.wait('document.querySelector("#view .pp-tabs") !== null && !document.getElementById("view").hasAttribute("aria-busy")');
+  const r = JSON.parse(await s.evalJs(`JSON.stringify((() => {
+    const sectionSel = document.querySelector('.pps-nav select, .pps-nav-select');
+    const partSel = document.querySelector('.pps-part-select, [data-phone-nav="part"]');
+    const h = (el) => el ? Math.round(el.getBoundingClientRect().height) : 0;
+    const label = (el) => {
+      if (!el) return null;
+      const id = el.id;
+      const ar = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby');
+      if (ar && !ar.includes(' ')) { const lel = document.getElementById(ar); return lel ? lel.textContent : ar; }
+      return ar || (id && document.querySelector('label[for="' + id + '"]')?.textContent) || null;
+    };
+    return {
+      sectionExists: sectionSel !== null,
+      partExists: partSel !== null,
+      sectionLabel: label(sectionSel),
+      partLabel: label(partSel),
+      sectionH: h(sectionSel),
+      partH: h(partSel),
+      sectionOptions: sectionSel ? sectionSel.options.length : 0,
+      over: document.documentElement.scrollWidth > window.innerWidth,
+    };
+  })())`));
+  assert.equal(r.sectionExists, true, 'Section select must exist at 390');
+  assert.equal(r.partExists, true, 'Part select must exist at 390');
+  assert.ok(r.sectionLabel && /section/i.test(r.sectionLabel), `Section select must be labelled "Section" (got: ${r.sectionLabel})`);
+  assert.ok(r.partLabel && /part/i.test(r.partLabel), `Part select must be labelled "Part" (got: ${r.partLabel})`);
+  assert.ok(r.sectionH >= 44, `Section select height must be >= 44 px (got ${r.sectionH})`);
+  assert.ok(r.partH >= 44, `Part select height must be >= 44 px (got ${r.partH})`);
+  assert.ok(r.sectionOptions >= 6, `Section select must have >= 6 options (got ${r.sectionOptions})`);
+  assert.equal(r.over, false, 'no sideways scroll at 390');
+});
+
+test('browser 390 (Phase 5): selecting a part navigates to that tab panel', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/voice?tab=voice', { width: 390 });
+  await s.wait('document.querySelector("#view .pp-tabs") !== null && !document.getElementById("view").hasAttribute("aria-busy")');
+  // Change the Part select to 'captions' and verify the captions tab panel becomes visible
+  await s.evalJs(`
+    const partSel = document.querySelector('.pps-part-select, [data-phone-nav="part"]');
+    if (partSel) { partSel.value = 'captions'; partSel.dispatchEvent(new Event('change', { bubbles: true })); }
+  `);
+  await s.wait('document.querySelector("#view [role=tabpanel][data-tab=captions]:not([hidden])") !== null');
+  assert.ok(true, 'captions tab panel became visible after Part select change');
+});
+
+test('browser 1440 (Phase 5): selects are hidden, section nav links and tab row are visible', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/voice?tab=voice', { width: 1440 });
+  await s.wait('document.querySelector("#view .pp-tabs") !== null && !document.getElementById("view").hasAttribute("aria-busy")');
+  const r = JSON.parse(await s.evalJs(`JSON.stringify({
+    sectionSelectHidden: !document.querySelector('.pps-nav select, .pps-nav-select')?.getClientRects().length,
+    partSelectHidden: !document.querySelector('.pps-part-select, [data-phone-nav="part"]')?.getClientRects().length,
+    navLinksVisible: document.querySelectorAll('.pps-nav-link').length > 0 && [...document.querySelectorAll('.pps-nav-link')].some(el => el.getClientRects().length > 0),
+    tabsVisible: document.querySelectorAll('#view [role=tab]').length > 0,
+  })`));
+  assert.equal(r.sectionSelectHidden, true, 'Section select must be hidden at 1440 (or not exist)');
+  assert.equal(r.partSelectHidden, true, 'Part select must be hidden at 1440 (or not exist)');
+  assert.equal(r.navLinksVisible, true, 'Nav links must be visible at 1440');
+  assert.equal(r.tabsVisible, true, 'Tab row must be visible at 1440');
+});

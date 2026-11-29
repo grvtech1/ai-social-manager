@@ -130,6 +130,29 @@ function lockForPhone(root) {
   root.querySelectorAll('input, textarea, select, button.switch, .pps-cards button').forEach(lock);
 }
 
+/** Display value for a phone read-only row: plain words, no form control. */
+function readOnlyValue(def, value) {
+  if (def.kind === 'switch') return value === true ? 'On' : 'Off';
+  if (def.kind === 'select' || def.kind === 'seg') return optionLabel(def.path, value);
+  if (def.kind === 'multi') return Array.isArray(value) && value.length ? value.map((v) => optionLabel(def.path, v)).join(', ') : '—';
+  if (def.kind === 'color') return typeof value === 'string' && value ? value : '—';
+  return formatControl(def.kind, value) || '—';
+}
+
+/**
+ * Phase 5: phone read-only panel. Returns the same markup interface as panelHtml but renders each visible field as a
+ * label + value text row (no form controls, no inputs, no buttons). Used by mountForm when ctx.laptop is false.
+ */
+export function phoneReadPanel(section, tabId, defs, { value, showValue = value }) {
+  const shownNow = (d) => isShown(d, showValue);
+  const rows = defs.filter(shownNow).map((d) => {
+    const w = words(d.path);
+    const v = readOnlyValue(d, value(d.path));
+    return html`<div class="pps-ro-row"><span class="pps-ro-label">${w.label}</span><span class="pps-ro-value">${v}</span></div>`;
+  });
+  return html`<div class="pps-ro-fields">${rows}</div>`;
+}
+
 /**
  * Adds a card area to the end of a tab panel and draws `markup` in it (the immediate actions: a sample, an upload, the theme).
  * `local: true` marks cards that only change this browser (the theme): a phone keeps those working. `paint` is mount unless a test passes its own.
@@ -181,22 +204,42 @@ export function mountForm(host, { section, tabs, ctx, label, selected }) {
   const defs = new Map(tabs.flatMap((t) => t.defs.map((d) => [d.path, d])));
   const conditional = [...defs.values()].filter((d) => d.showIf);
   const cleanups = [];
+  const doc = host.ownerDocument;
+
+  // Phase 5: build the Part select before createTabs (tab labels come from T.tabs[section]).
+  const partSel = doc.createElement('select');
+  partSel.className = 'pps-part-select';
+  partSel.setAttribute('aria-label', 'Part');
+  for (const t of tabs) {
+    const opt = doc.createElement('option');
+    opt.value = t.id;
+    opt.textContent = T.tabs[section][t.id];
+    partSel.append(opt);
+  }
+
   const set = createTabs({
     label,
-    doc: host.ownerDocument,
+    doc,
     selected,
+    onSelect: (id) => { partSel.value = id; },
     tabs: tabs.map((t) => ({
       id: t.id,
       label: T.tabs[section][t.id],
       panel: (panel) => {
-        (ctx.paint ?? mount)(panel, panelHtml(section, t.id, t.defs, { value: ctx.edits.baselineValue, showValue: (p) => valueNow(ctx.edits, p), serverOptions: ctx.serverOptions }));
+        // Phase 5: phone shows read-only text rows; laptop shows the editable form.
+        const panelMarkup = ctx.laptop
+          ? panelHtml(section, t.id, t.defs, { value: ctx.edits.baselineValue, showValue: (p) => valueNow(ctx.edits, p), serverOptions: ctx.serverOptions })
+          : phoneReadPanel(section, t.id, t.defs, { value: ctx.edits.baselineValue });
+        (ctx.paint ?? mount)(panel, panelMarkup);
         const done = t.extra?.(panel, ctx);
         if (typeof done === 'function') cleanups.push(done);
-        if (!ctx.laptop) lockForPhone(panel);
       },
     })),
   });
-  host.replaceChildren(set.el);
+  // Set initial value and wire the change → tab selection.
+  partSel.value = set.selectedId();
+  partSel.addEventListener('change', () => set.select(partSel.value));
+  host.replaceChildren(partSel, set.el);
 
   const changed = (ctl) => {
     const def = ctl && defs.get(ctl.dataset.path);

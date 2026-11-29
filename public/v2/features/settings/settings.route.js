@@ -114,6 +114,20 @@ export async function render(pageEl, rest, params, deps = {}) {
   paint(navEl, navHtml(section));
   (deps.scrollNav ?? scrollActiveIntoView)(navEl, { win });
 
+  // Phase 5: add a "Section" select for narrow screens (hidden at >= 64rem via CSS).
+  const sectionSel = doc.createElement('select');
+  sectionSel.className = 'pps-nav-select';
+  sectionSel.setAttribute('aria-label', 'Section');
+  for (const s of SECTIONS) {
+    const opt = doc.createElement('option');
+    opt.value = s;
+    opt.textContent = NAMES[s];
+    if (s === section) opt.selected = true;
+    sectionSel.append(opt);
+  }
+  sectionSel.addEventListener('change', () => { go(`#/settings/${sectionSel.value}`); });
+  navEl.append(sectionSel);
+
   let data;
   try {
     data = await ask(SETTINGS_KEY, () => api('GET', '/api/settings'), { ttl: 0 });

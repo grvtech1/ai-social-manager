@@ -278,7 +278,7 @@ for (const [section, tab] of [['accounts', ''], ['accounts', 'phone'], ['ai', ''
     const { evalJs, open, calls } = await boot();
     await open({ section, tab, width: 390, phone: true });
     assert.match(await evalJs('document.querySelector(".pps-note[data-tone=info]").innerText'), /only be changed on the laptop/);
-    assert.equal(await evalJs('[...document.querySelectorAll("#view input, #view select, #view textarea")].every((e) => e.disabled)'), true, 'every field is unavailable');
+    assert.equal(await evalJs('[...document.querySelectorAll("#view input, #view select:not(.pps-nav-select):not(.pps-part-select), #view textarea")].every((e) => e.disabled)'), true, 'every settings field is unavailable (Phase 5 navigation selects are excluded)');
     assert.equal(await evalJs('[...document.querySelectorAll("#view .btn[data-action]")].every((b) => b.getAttribute("aria-disabled") === "true" || b.tagName === "A" || ["tab-retry", "health-refresh", "phone-refresh", "job-log", "goto-card", "to-keys", "ai-keys", "estop"].includes(b.dataset.action))'), true, 'a button that changes something is unavailable (Stop all publishing is the one a phone may use: a stop is safe anywhere)');
     assert.equal(await evalJs('document.querySelector(".savebar")'), null);
     const h = await evalJs('document.getElementById("view").scrollHeight');
