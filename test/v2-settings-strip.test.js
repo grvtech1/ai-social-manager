@@ -9,6 +9,15 @@ globalThis.localStorage = globalThis.localStorage ?? { getItem: () => null, setI
 
 const S = await import('../public/v2/shared/settings-strip.js');
 
+test('no settings loaded: no strip states a rule (never a made-up default like "7 days" or a posting time)', () => {
+  for (const missing of [null, undefined, {}]) {
+    assert.equal(S.postingStrip(missing), null, 'posting');
+    assert.equal(S.planStrip(missing), null, 'plan');
+    assert.equal(S.researchStrip(missing), null, 'research');
+    assert.equal(S.publishDefaultsStrip(missing), null, 'publish defaults');
+  }
+});
+
 const defaults = () => ({
   publishing: {
     mode: 'publish_approved',

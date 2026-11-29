@@ -175,7 +175,7 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
   const dialog = createDialog({
     title: TEXT.title, sheet: true, closeLabel: '', doc, footer: [cancel, primary], onClose: () => { release(); if (!st.sending) settle(); },
     content: (body) => {
-      if (settings) body.append(defaultsLine(doc, h, settings));
+      const line = settings ? defaultsLine(doc, h, settings) : null; if (line) body.append(line);
       body.append(...(form ? form.root : [h(doc, 'p', { class: 'pp-publish__none' }, approvalMissing ? TEXT.review : TEXT.none)]));
     },
   });

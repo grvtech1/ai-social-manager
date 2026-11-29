@@ -47,10 +47,10 @@ export function buildTrial(doc, { h, optionNode }, { accounts }) {
 }
 
 // ---------- Defaults strip ----------
-/** A one-line anchor linking to the Publishing rules setting. Returns a DOM node with data-strip="defaults". */
+/** A one-line anchor linking to the Publishing rules setting (data-strip="defaults"); null when no publishing settings are known. */
 export function defaultsLine(doc, h, settings) {
   const strip = publishDefaultsStrip(settings);
-  return h(doc, 'a', { class: 'pp-publish__strip', 'data-strip': 'defaults', href: strip.href, 'data-tone': strip.tone }, strip.text);
+  return strip ? h(doc, 'a', { class: 'pp-publish__strip', 'data-strip': 'defaults', href: strip.href, 'data-tone': strip.tone }, strip.text) : null;
 }
 
 // ---------- Make the 90 s version ----------

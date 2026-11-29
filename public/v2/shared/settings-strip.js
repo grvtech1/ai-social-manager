@@ -33,7 +33,9 @@ function missedText(policy, strings) {
  * Returns { text, href, tone } describing when posts go out.
  */
 export function postingStrip(settings) {
-  const pub = settings?.publishing ?? {};
+  // No settings loaded: say nothing rather than a made-up time (the same rule for every strip below).
+  if (!settings?.publishing) return null;
+  const pub = settings.publishing;
   const time = pub.postTimes?.youtube ?? '';
   const tz = pub.timezone ?? '';
   const platforms = pub.platforms ?? [];
@@ -50,7 +52,8 @@ export function postingStrip(settings) {
  * Returns { text, href, tone } describing videos-per-day, content mix and draft lead.
  */
 export function planStrip(settings) {
-  const prod = settings?.production ?? {};
+  if (!settings?.production) return null;
+  const prod = settings.production;
   const mix = settings?.contentMix ?? {};
   const n = prod.ideasPerDay ?? 1;
   const ahead = prod.autoDraftDaysAhead ?? 0;
@@ -67,7 +70,8 @@ export function planStrip(settings) {
  * Returns { text, href, tone } describing research scope, news age and blocked topics.
  */
 export function researchStrip(settings) {
-  const research = settings?.research ?? {};
+  if (!settings?.research) return null;
+  const research = settings.research;
   const days = research.newsMaxAgeDays ?? 7;
   const time = research.dailyTime ?? '';
   const excluded = Array.isArray(research.excludeTopics) ? research.excludeTopics.filter(Boolean) : [];
@@ -87,7 +91,8 @@ export function researchStrip(settings) {
  * Returns { text, href, tone } — tone 'warn' when mode is export_only.
  */
 export function publishDefaultsStrip(settings) {
-  const pub = settings?.publishing ?? {};
+  if (!settings?.publishing) return null;
+  const pub = settings.publishing;
   const mode = pub.mode ?? 'publish_approved';
   const missed = missedText(pub.missedPolicy, C.publishDefaults);
   let text;
