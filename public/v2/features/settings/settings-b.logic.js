@@ -133,11 +133,21 @@ export function buildPatch(store) {
     if (isMemory(path)) memory = { ...(memory ?? store.memory()), [path.slice(MEMORY.length)]: value };
     else settings = setPath(settings ?? {}, path, value);
   }
-  // Coupling: publishing.mode drives publishing.auto.enabled so the server cannot show "auto mode but off"
-  if (settings?.publishing?.mode !== undefined) {
-    settings = setPath(settings, 'publishing.auto.enabled', settings.publishing.mode === 'auto');
+  // Coupling: the mode drives publishing.auto.enabled (no longer on the form), so the server cannot keep "auto mode but off".
+  // Any save that touches the mode or an automatic rule sends it, from the pending mode or else the saved one, which also
+  // repairs an old stored "auto but off" state.
+  const pub = settings?.publishing;
+  if (pub && (pub.mode !== undefined || pub.auto !== undefined)) {
+    const mode = pub.mode !== undefined ? pub.mode : store.baselineValue('publishing.mode');
+    settings = setPath(settings, 'publishing.auto.enabled', mode === 'auto');
   }
   return { settings, memory };
+}
+
+/** A field's value as the page has it now: the pending edit when there is a valid one, else the saved value. */
+export function valueNow(store, path) {
+  const edit = store.entries?.().get(path);
+  return edit && !edit.error ? edit.value : store.baselineValue(path);
 }
 
 /**

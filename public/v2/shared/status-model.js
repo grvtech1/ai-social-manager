@@ -238,7 +238,7 @@ export function problems(overview, { videos = null, workerPaused, aiPause = null
   else if (overview?.worker?.running === false) rows.push({ id: 'worker-not-running', severity: 'warning', icon: 'pause', short: 'Background work is not running', detail: 'Restart the app to bring it back.' });
   if (aiPause?.until) {
     const untilMs = new Date(aiPause.until).getTime();
-    if (!Number.isNaN(untilMs) && untilMs > now) rows.push({ id: 'ai-paused', severity: 'warning', icon: 'pause', short: 'Main AI is paused', detail: 'Scripts, voices and research are off until it resumes.', button: { label: 'Change AI', action: 'ai-settings', href: '#/settings/ai?tab=ai&field=ai.provider' } });
+    if (!Number.isNaN(untilMs) && untilMs > now) rows.push({ id: 'ai-paused', severity: 'warning', icon: 'pause', short: 'Main AI is paused', detail: 'Until it resumes, the free AIs do this work if they are on; otherwise it waits.', button: { label: 'Change AI', action: 'ai-settings', href: '#/settings/ai?tab=ai&field=ai.provider' } });
   }
   alerts.forEach((a, i) => { if (!taken.has(i) && !isNews(a)) rows.push(alertRow(a, i)); });
   const rank = (r) => (r.severity === 'danger' ? 0 : 1);

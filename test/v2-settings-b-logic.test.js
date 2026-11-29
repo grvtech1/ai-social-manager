@@ -237,6 +237,23 @@ test('isShown: no showIf → always visible; showIf.in matches → visible; does
   assert.ok(!L.isShown(conditional, () => undefined), 'mode undefined → hidden');
 });
 
+test('buildPatch: an old "auto mode but switched off" state is repaired by any automatic-rule save, not only a mode change', () => {
+  const base = BASE();
+  const stuck = { ...base, settings: { ...base.settings, publishing: { ...base.settings.publishing, mode: 'auto', auto: { ...(base.settings.publishing?.auto ?? {}), enabled: false, maxPerDay: 1 } } } };
+  const st = L.createEditStore(stuck);
+  st.apply('publishing.auto.maxPerDay', 2);
+  assert.equal(L.buildPatch(st).settings.publishing.auto.enabled, true, 'the switch follows the saved mode (auto)');
+  // Not auto: an automatic-rule edit keeps the switch off.
+  const manual = { ...base, settings: { ...base.settings, publishing: { ...base.settings.publishing, mode: 'publish_approved', auto: { ...(base.settings.publishing?.auto ?? {}), enabled: false, maxPerDay: 1 } } } };
+  const st2 = L.createEditStore(manual);
+  st2.apply('publishing.auto.maxPerDay', 3);
+  assert.equal(L.buildPatch(st2).settings.publishing.auto.enabled, false);
+  // An edit outside publishing leaves publishing out of the patch entirely.
+  const st3 = L.createEditStore(stuck);
+  st3.apply('production.ideasPerDay', 2);
+  assert.equal(L.buildPatch(st3).settings.publishing, undefined);
+});
+
 test('retired fields are not in FIELDS (production.style, brand.positioning, publishing.auto.enabled)', () => {
   const all = new Map(Object.values(F.FIELDS).flatMap((tabs) => Object.values(tabs).flat()).map((d) => [d.path, d]));
   const RETIRED = ['production.style', 'brand.positioning', 'publishing.auto.enabled'];
