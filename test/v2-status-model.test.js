@@ -375,6 +375,9 @@ test('problems: AI is paused — adds a warning row with an href to the AI setti
   assert.ok(row, 'an ai-paused row is present');
   assert.equal(row.severity, 'warning');
   assert.ok(row.button?.href?.includes('ai.provider'), 'button links to the AI provider field');
+  // The free AIs keep working during a pause (src/ai/llm.js), so the row must not claim that everything stops.
+  assert.ok(!/are off/.test(row.detail), `detail does not say the work is off: ${row.detail}`);
+  assert.match(row.detail, /free AIs/);
 });
 
 test('problems: AI pause has expired — no ai-paused row', () => {
