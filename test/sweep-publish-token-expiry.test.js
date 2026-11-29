@@ -24,7 +24,7 @@ const queuedPublishJobs = (db, postId) =>
 
 // --- YouTube ----------------------------------------------------------------
 
-test('I6 YouTube: token expiry (MissingRequirementError) → post failed with reconnect hint, NO retry queued', async () => {
+test('publishPost state-machine: non-retryable error from YouTube adapter → post failed, recovery_hint set, NO retry queued', async () => {
   const ctx = await reelPost('token-expiry-youtube', 'youtube');
   const job = claimPublishJob(ctx.db);
   const RECONNECT = 'Reconnect YouTube in Settings → Accounts to allow uploads.';
@@ -59,7 +59,7 @@ test('I6 YouTube: token expiry (MissingRequirementError) → post failed with re
 
 // --- Instagram Reel ---------------------------------------------------------
 
-test('I6 Instagram Reel: token expiry (code 190) → post failed with reconnect hint, NO retry queued', async () => {
+test('publishPost state-machine: non-retryable error from Instagram adapter → post failed, recovery_hint set, NO retry queued', async () => {
   const ctx = await reelPost('token-expiry-instagram', 'instagram');
   const job = claimPublishJob(ctx.db);
   const RECONNECT = 'Reconnect Instagram in Publishing → Accounts.';
@@ -89,7 +89,7 @@ test('I6 Instagram Reel: token expiry (code 190) → post failed with reconnect 
 
 // --- Facebook Reel ----------------------------------------------------------
 
-test('I6 Facebook Reel: token expiry (code 190) → post failed with reconnect hint, NO retry queued', async () => {
+test('publishPost state-machine: non-retryable error from Facebook adapter → post failed, recovery_hint set, NO retry queued', async () => {
   const ctx = await reelPost('token-expiry-facebook', 'facebook');
   const job = claimPublishJob(ctx.db);
   const RECONNECT = 'Connect the Facebook Page again in Publishing → Facebook.';
