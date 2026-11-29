@@ -236,3 +236,20 @@ test('pickDaily: topic with no score field still sorts (score ?? 0 fallback)', (
   // scored (0.5) should come before scoreless (0) after ?? 0 fallback
   assert.ok(picks.some((p) => p.title.includes('Claude trick')), 'scored topic included');
 });
+
+test('pickDaily: news older than maxAgeDays is not a pick for today (evergreen topics are)', () => {
+  const D10_AGO = new Date(NOW.getTime() - 10 * 86_400_000).toISOString();
+  const old = topic({ title: 'NVIDIA RTX Spark Compact Desktops Out Now', publisher: 'NVIDIA', lane: 'tech', score: 0.95, newestAt: D10_AGO });
+  const fresh = topic({ title: 'Gemini gets a new memory trick today', publisher: 'Mint', lane: 'ai_trick', score: 0.5 });
+  const evergreen = topic({ title: 'How to write better prompts for ChatGPT', publisher: 'Idea bank', lane: 'ai_trick', score: 0.4, kind: 'evergreen', newestAt: D10_AGO });
+  const picks = pickDaily([old, fresh, evergreen], { n: 10, now: NOW, maxAgeDays: 7 });
+  assert.deepEqual(picks.map((p) => p.title), [fresh.title, evergreen.title]);
+});
+
+test('whyLine: an age over two days is said in days', () => {
+  const D3_AGO = new Date(NOW.getTime() - 3 * 86_400_000 - 3 * 3600_000).toISOString();
+  const line = whyLine(topic({ title: 'Claude adds projects', publisher: 'TechCrunch', lane: 'ai_news', score: 0.6, newestAt: D3_AGO }), NOW);
+  assert.match(line, /3 days old/);
+  assert.ok(!/\d+h old/.test(line));
+  assert.match(whyLine(topic({ title: 'Claude adds projects', publisher: 'TechCrunch', lane: 'ai_news', score: 0.6, newestAt: H18_AGO }), NOW), /18h old/);
+});

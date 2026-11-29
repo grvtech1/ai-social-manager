@@ -122,12 +122,13 @@ export async function applyInsights(db, settings, secrets, { now = new Date(), s
     const candidates = rawRows.map((row) => {
       const demand = parseJson(row.demand_json, {});
       const firstId = parseJson(row.evidence_ids_json, [])[0];
-      const publisher = (firstId && db.get('SELECT publisher FROM evidence WHERE id = ?', firstId)?.publisher) || '';
+      const ev = firstId ? db.get('SELECT publisher, published_at FROM evidence WHERE id = ?', firstId) : null;
+      const publisher = ev?.publisher || '';
       const lane = demand?.fit?.lane ?? channelFit({ title: row.title, summary: '', publisher }).lane;
-      return { ...row, evidence: publisher ? [{ publisher }] : [], demand: { ...demand, fit: { ...(demand.fit ?? {}), lane } } };
+      return { ...row, evidence: ev ? [{ publisher, published_at: ev.published_at }] : [], demand: { ...demand, fit: { ...(demand.fit ?? {}), lane } } };
     });
 
-    const daily = pickDaily(candidates, { n: 10, now });
+    const daily = pickDaily(candidates, { n: 10, now, maxAgeDays: settings?.research?.newsMaxAgeDays ?? 7 });
     if (daily.length === 0) {
       log('applyInsights: no daily picks — nothing to enrich');
       return;

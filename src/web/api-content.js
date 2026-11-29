@@ -196,7 +196,7 @@ export function registerContent(router, ctx) {
       const { lane } = channelFit({ title: t.title, summary: '', publisher });
       return { ...t, demand: { ...t.demand, fit: { ...(t.demand?.fit ?? {}), lane } } };
     });
-    const dailyPicks = pickDaily(withLane, { n: 10, now });
+    const dailyPicks = pickDaily(withLane, { n: 10, now, maxAgeDays: getSettings().research?.newsMaxAgeDays ?? 7 });
     const dailySet = new Map(dailyPicks.map((t, i) => [t.id, { rank: i + 1, why: whyLine(t, now) }]));
     const annotated = withLane
       .map((t) => ({ ...t, daily: dailySet.get(t.id) ?? null }))

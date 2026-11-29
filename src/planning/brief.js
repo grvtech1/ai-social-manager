@@ -44,7 +44,7 @@ function lastVideo(db, now, tz) {
 /** What to make today: a researched topic trending now, else the best one (problem → fix first once he confirmed that). */
 function makeToday(db, now) {
   const evergreenFirst = anyConfirmed(db, ['topic.problem_fix']);
-  const rows = db.all(`SELECT id, title, score, kind, demand_json FROM topics WHERE status = 'candidate' AND (expires_at IS NULL OR expires_at > ?)
+  const rows = db.all(`SELECT id, title, score, kind, demand_json, created_at FROM topics WHERE status = 'candidate' AND (expires_at IS NULL OR expires_at > ?)
     ORDER BY score DESC LIMIT 60`, now.toISOString());
   const decoded = rows.map((t) => ({ ...t, demand: parseJson(t.demand_json, {}), evidence: [] }));
 
