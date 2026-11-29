@@ -50,7 +50,8 @@ export function buildTrial(doc, { h, optionNode }, { accounts }) {
 /** A one-line anchor linking to the Publishing rules setting (data-strip="defaults"); null when no publishing settings are known. */
 export function defaultsLine(doc, h, settings) {
   const strip = publishDefaultsStrip(settings);
-  return strip ? h(doc, 'a', { class: 'pp-publish__strip', 'data-strip': 'defaults', href: strip.href, 'data-tone': strip.tone }, strip.text) : null;
+  if (!strip) return null;
+  return h(doc, 'p', { class: 'pp-strip', 'data-tone': strip.tone }, `${strip.text} `, h(doc, 'a', { class: 'pp-strip__link', 'data-strip': 'defaults', href: strip.href }, strip.link));
 }
 
 // ---------- Make the 90 s version ----------

@@ -224,3 +224,10 @@
   :where([data-kind="v2"], dialog) :is(.marker.stamp, .frame.flash, .trk li.trk-now, .sk, .savebar) { animation: none; }
 }
 :root[data-motion="reduce"] :where([data-kind="v2"], dialog) :is(.marker.stamp, .frame.flash, .trk li.trk-now, .sk, .savebar) { animation: none; }
+
+/* Settings rule strips (shared/settings-strip.js): the rule in plain text and one short link to the exact setting. */
+:where([data-kind="v2"], dialog) .pp-strip { margin: var(--pp-space-2) 0 0; max-width: 72ch; font-size: .875rem; line-height: 1.5; color: var(--pp-text-2); }
+:where([data-kind="v2"], dialog) .pp-strip[data-tone="warn"] { color: var(--pp-text); font-weight: 600; }
+:where([data-kind="v2"], dialog) .pp-strip__link { margin-inline-start: var(--pp-space-1); white-space: nowrap; }
+:where([data-kind="v2"], dialog) .pp-strip__link:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+@media (max-width: 40rem) { :where([data-kind="v2"], dialog) .pp-strip__link { display: inline-block; min-height: 2.75rem; line-height: 2.75rem; } }

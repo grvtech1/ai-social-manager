@@ -34,8 +34,9 @@ export const headerHtml = (view) => pageHeader({ strip: T.strip, title: T.title,
 export function actionsHtml({ hasIdeas, settings = null }) {
   const own = hasIdeas ? html`<button class="btn" type="button" data-action="own">${icon('bulb')}${T.actions.own}</button>` : '';
   const rs = researchStrip(settings);
-  const stripLink = rs ? html`<a class="id-strip" data-strip="research" href="${rs.href}" data-tone="${rs.tone}">${rs.text}</a>` : '';
-  return html`<div class="id-actions">${own}<button class="btn btn-quiet" type="button" data-action="research">${T.actions.research}</button>${button({ variant: 'quiet', label: T.actions.moreTools, href: '#/ideas/tools' })}${stripLink}</div>`;
+  // The research rule sits under the buttons as plain text with one short link, so it never competes with them.
+  const strip = rs ? html`<p class="pp-strip" data-tone="${rs.tone}">${rs.text} <a class="pp-strip__link" data-strip="research" href="${rs.href}">${rs.link}</a></p>` : '';
+  return html`<div class="id-actions">${own}<button class="btn btn-quiet" type="button" data-action="research">${T.actions.research}</button>${button({ variant: 'quiet', label: T.actions.moreTools, href: '#/ideas/tools' })}</div>${strip}`;
 }
 
 /** The "N videos are being written" line; empty when it is 0 or unknown. */

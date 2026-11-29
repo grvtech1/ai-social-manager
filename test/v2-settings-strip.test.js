@@ -40,9 +40,25 @@ test('postingStrip returns a frozen { text, href, tone }', () => {
   assert.ok(typeof strip.tone === 'string', 'tone must be a string');
 });
 
-test('postingStrip: text includes the YouTube posting time', () => {
+test('postingStrip: the posting time in 12-hour words, India time for Asia/Kolkata, and a short link label', () => {
   const strip = S.postingStrip(defaults());
-  assert.match(strip.text, /18:00/, 'text must include the posting time');
+  assert.match(strip.text, /Posts go out at 6:00 PM India time/, strip.text);
+  assert.ok(!/Asia\/Kolkata|18:00/.test(strip.text));
+  assert.equal(strip.link, 'Change posting time');
+  const other = S.postingStrip({ ...defaults(), publishing: { ...defaults().publishing, timezone: 'Europe/London', postTimes: { youtube: '09:05' } } });
+  assert.match(other.text, /9:05 AM Europe\/London/);
+});
+
+test('clock: HH:MM to 12-hour words; anything else is kept', () => {
+  assert.deepEqual(['00:15', '07:30', '12:00', '18:30', '23:59', 'soon'].map(S.clock), ['12:15 AM', '7:30 AM', '12:00 PM', '6:30 PM', '11:59 PM', 'soon']);
+});
+
+test('every strip carries its link label; research time in 12-hour words', () => {
+  assert.equal(S.planStrip(defaults()).link, 'Change plan rules');
+  assert.equal(S.publishDefaultsStrip(defaults()).link, 'Change defaults');
+  const r = S.researchStrip(defaults());
+  assert.equal(r.link, 'Research settings');
+  assert.match(r.text, /checked daily at 7:30 AM/);
 });
 
 test('postingStrip: href links to posting time field in rules', () => {

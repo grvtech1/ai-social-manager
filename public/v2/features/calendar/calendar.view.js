@@ -56,7 +56,7 @@ function barHtml(week, ui) {
 
 function planHtml(ui) {
   const ps = planStrip(ui.settings);
-  return html`<details class="cal-plan"><summary>${T.plan.heading}</summary><div class="cal-plan-body"><p>${T.plan.body}</p>${ps ? html`<a class="cal-strip" data-strip="plan" href="${ps.href}" data-tone="${ps.tone}">${ps.text}</a>` : ''} ${ui.planFailed ? html`<p class="cal-why">${T.plan.unavailable}</p>` : ''}<div class="cal-plan-act">${button({ label: T.plan.fill, action: 'fill' })}${button({ label: T.plan.replan, variant: 'quiet', action: 'replan' })}</div></div></details>`;
+  return html`<details class="cal-plan"><summary>${T.plan.heading}</summary><div class="cal-plan-body"><p>${T.plan.body}</p>${ps ? html`<p class="pp-strip" data-tone="${ps.tone}">${ps.text} <a class="pp-strip__link" data-strip="plan" href="${ps.href}">${ps.link}</a></p>` : ''} ${ui.planFailed ? html`<p class="cal-why">${T.plan.unavailable}</p>` : ''}<div class="cal-plan-act">${button({ label: T.plan.fill, action: 'fill' })}${button({ label: T.plan.replan, variant: 'quiet', action: 'replan' })}</div></div></details>`;
 }
 
 /** Phone only (CSS hides it on a PC): the rest of the week is one tap away. */
@@ -69,7 +69,7 @@ function moreHtml(week, ui) {
 /** The whole page. week = buildWeek(); ui = { tz, time, focusDate, isThisWeek, planFailed, settings? }. */
 export function calendarHtml(week, ui) {
   const ps = postingStrip(ui.settings);
-  const postingLink = ps ? html`<a class="cal-strip" data-strip="posting" href="${ps.href}" data-tone="${ps.tone}">${ps.text}</a>` : '';
+  const postingLink = ps ? html`<p class="pp-strip" data-tone="${ps.tone}">${ps.text} <a class="pp-strip__link" data-strip="posting" href="${ps.href}">${ps.link}</a></p>` : '';
   return html`${headerHtml(week, ui)}${postingLink}${barHtml(week, ui)}<p class="cal-error" id="cal-error" hidden></p><ol class="cal-week" id="cal-body" data-collapsed="${ui.showAll ? 'false' : 'true'}" aria-label="${fmt(T.nav.gridLabel, { range: week.rangeText })}">${week.days.map((d) => dayHtml(d, ui.focusDate))}</ol>${moreHtml(week, ui)}<p class="cal-note">${icon('image')}${T.note}</p>${planHtml(ui)}`;
 }
 

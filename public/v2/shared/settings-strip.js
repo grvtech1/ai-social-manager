@@ -22,6 +22,15 @@ function platformPhrase(platforms) {
   return C.posting.platforms.youtubeInstagram;
 }
 
+/** "18:30" -> "6:30 PM" (a value that is not HH:MM is shown as it is). */
+export function clock(hhmm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm ?? '').trim());
+  if (!m) return String(hhmm ?? '');
+  const h = Number(m[1]);
+  return `${h % 12 || 12}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+}
+const zoneName = (tz) => (/^Asia\/(Kolkata|Calcutta)$/.test(tz) ? C.indiaTime : tz);
+
 function missedText(policy, strings) {
   if (policy === 'publish_if_within_window') return strings.missedWindow;
   if (policy === 'skip') return strings.missedSkip;
@@ -41,9 +50,9 @@ export function postingStrip(settings) {
   const platforms = pub.platforms ?? [];
   const missed = missedText(pub.missedPolicy, C.posting);
   const platPhrase = platformPhrase(platforms);
-  const timePart = time ? `${C.posting.prefix} ${time}${tz ? ` ${tz}` : ''}` : C.posting.prefix;
+  const timePart = time ? `${C.posting.prefix} ${clock(time)}${tz ? ` ${zoneName(tz)}` : ''}` : C.posting.prefix;
   const text = platPhrase ? `${timePart} ${platPhrase}. ${missed}` : `${timePart}. ${missed}`;
-  return Object.freeze({ text: text.trim(), href: fieldHref('publishing.postTimes.youtube'), tone: 'info' });
+  return Object.freeze({ text: text.trim(), href: fieldHref('publishing.postTimes.youtube'), tone: 'info', link: C.posting.changeText });
 }
 
 // ---------- planStrip ----------
@@ -61,7 +70,7 @@ export function planStrip(settings) {
   const mixLine = fill(C.plan.mix, { tutorial: mix.tutorial ?? 0, news: mix.news ?? 0, experiment: mix.experiment ?? 0 });
   const draftLine = ahead > 1 ? fill(C.plan.draft.other, { n: ahead }) : ahead === 1 ? C.plan.draft.one : C.plan.draft.off;
   const text = `${videoLine} ${mixLine} ${draftLine}`;
-  return Object.freeze({ text: text.trim(), href: fieldHref('production.ideasPerDay'), tone: 'info' });
+  return Object.freeze({ text: text.trim(), href: fieldHref('production.ideasPerDay'), tone: 'info', link: C.plan.changeText });
 }
 
 // ---------- researchStrip ----------
@@ -77,12 +86,12 @@ export function researchStrip(settings) {
   const excluded = Array.isArray(research.excludeTopics) ? research.excludeTopics.filter(Boolean) : [];
   const scope = C.research.scopes[research.scope ?? ''] ?? C.research.scopes.default;
   const textTpl = days === 1 ? C.research.text.one : C.research.text.other;
-  let text = fill(textTpl, { scope, days, time });
+  let text = fill(textTpl, { scope, days, time: clock(time) });
   if (excluded.length > 0) {
     const blockedTpl = excluded.length === 1 ? C.research.blocked.one : fill(C.research.blocked.other, { n: excluded.length });
     text = `${text} ${blockedTpl}`;
   }
-  return Object.freeze({ text: text.trim(), href: fieldHref('research.newsMaxAgeDays'), tone: 'info' });
+  return Object.freeze({ text: text.trim(), href: fieldHref('research.newsMaxAgeDays'), tone: 'info', link: C.research.changeText });
 }
 
 // ---------- publishDefaultsStrip ----------
@@ -104,7 +113,7 @@ export function publishDefaultsStrip(settings) {
     text = `${C.publishDefaults.approved} ${missed}`;
   }
   const tone = mode === 'export_only' ? 'warn' : 'info';
-  return Object.freeze({ text: text.trim(), href: fieldHref('publishing.mode'), tone });
+  return Object.freeze({ text: text.trim(), href: fieldHref('publishing.mode'), tone, link: C.publishDefaults.changeText });
 }
 
 // ---------- aiPauseRow ----------

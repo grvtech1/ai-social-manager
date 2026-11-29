@@ -3,6 +3,7 @@
 // Same rules as en.js: simple English, sentence case, no Hinglish. Pure: no DOM, no imports.
 export const context = {
   strip: {
+    indiaTime: 'India time',
     posting: {
       prefix: 'Posts go out at',
       platforms: {
@@ -33,7 +34,7 @@ export const context = {
       changeText: 'Research settings',
     },
     publishDefaults: {
-      exportOnly: 'The app will not post: mode is "Export only". You upload by hand.',
+      exportOnly: 'The app will not post: How videos go out is set to Make files only. You upload by hand.',
       approved: 'Posts when you approve each video.',
       auto: 'Posts by itself when the rules pass.',
       missedHold: 'If a time is missed, it waits for you.',
