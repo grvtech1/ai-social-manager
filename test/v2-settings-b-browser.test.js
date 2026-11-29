@@ -239,6 +239,12 @@ test('browser: switching voice engine from Kokoro to VoxCPM2 hides the sample ca
   await s.sleep(60);
   assert.equal(await s.evalJs('document.querySelector("[aria-labelledby=pps-sample-h]")?.hidden ?? false'), true, 'sample card hidden after switch to voxcpm2');
   assert.equal(await s.evalJs('document.querySelector("[aria-labelledby=pps-ref-h]")?.hidden ?? true'), false, 'clip card shown after switch to voxcpm2');
+  // The Kokoro-only fields hide at once too (they keep their saved values), and come back on Kokoro.
+  const kokoroHidden = 'document.querySelector(".pps-ctl[data-path=\\"production.voice.kokoroSpeed\\"]")?.hidden';
+  assert.equal(await s.evalJs(kokoroHidden), true, 'Kokoro speed hidden for voxcpm2');
+  await s.evalJs('{ const pick = document.querySelector("#pps-production-voice-provider"); pick.value = "kokoro"; pick.dispatchEvent(new Event("change", { bubbles: true })); }');
+  await s.sleep(60);
+  assert.equal(await s.evalJs(kokoroHidden), false, 'Kokoro speed back for kokoro');
   await s.evalJs('document.querySelector("#view .savebar [data-action=discard]")?.click()');
   await s.sleep(60);
 });

@@ -69,7 +69,7 @@ function multiControl(def, value, id) {
 }
 
 /** One setting as markup. `serverOptions` ([{ value, label }]) replaces the options of a select whose list the server knows. */
-export function controlHtml(def, value, { serverOptions = null } = {}) {
+export function controlHtml(def, value, { serverOptions = null, hidden = false } = {}) {
   const id = idFor(def.path);
   let inner;
   if (def.kind === 'select') inner = selectControl(def, value, id, def.optionsFromServer ? serverOptions : null);
@@ -78,24 +78,32 @@ export function controlHtml(def, value, { serverOptions = null } = {}) {
   else if (def.kind === 'color') inner = colourControl(def, value, id);
   else if (def.kind === 'multi') inner = multiControl(def, value, id);
   else inner = textLike(def, value, id);
-  return html`<div class="pps-ctl" data-path="${def.path}" data-kind="${def.kind}">${inner}${errorSlot(id)}</div>`;
+  return html`<div class="pps-ctl" data-path="${def.path}" data-kind="${def.kind}"${hidden ? ' hidden' : ''}>${inner}${errorSlot(id)}</div>`;
 }
 
 /**
  * The markup of one tab: its fields in order; the ones marked `level: 'more'` go into a collapsed area at the end.
- * A field with `showIf` is drawn only when it applies (showValue: the pending value, else the saved one); a tab whose
- * fields all wait on another choice says so instead of standing empty. A hidden field keeps its saved value.
+ * A field with `showIf` that does not apply (showValue: the pending value, else the saved one) is drawn hidden, so a
+ * change can bring it back at once (syncShown); it keeps its saved value. A tab whose fields all wait on another choice
+ * says so instead of standing empty.
  */
 export function panelHtml(section, tabId, defs, { value, showValue = value, serverOptions = {}, hasEdit = () => false }) {
-  const draw = (d) => controlHtml(d, value(d.path), { serverOptions: serverOptions[d.path] });
-  const shown = defs.filter((d) => isShown(d, showValue));
-  const mainDefs = shown.filter((d) => d.level !== 'more');
-  const moreDefs = shown.filter((d) => d.level === 'more');
-  const main = mainDefs.map(draw);
-  const more = moreDefs.map(draw);
-  const moreOpen = moreDefs.some((d) => hasEdit(d.path));
-  const note = defs.length && !shown.length ? html`<p class="pps-note">${T.autoOnly}</p>` : '';
-  return html`${note}<div class="pps-fields">${main}</div>${more.length ? html`<details class="pps-more"${moreOpen ? ' open' : ''}><summary>More options (${more.length})</summary><div class="pps-fields">${more}</div></details>` : ''}`;
+  const shownNow = (d) => isShown(d, showValue);
+  const draw = (d) => controlHtml(d, value(d.path), { serverOptions: serverOptions[d.path], hidden: !shownNow(d) });
+  const mainDefs = defs.filter((d) => d.level !== 'more');
+  const moreDefs = defs.filter((d) => d.level === 'more');
+  const moreShown = moreDefs.filter(shownNow);
+  const moreOpen = moreShown.some((d) => hasEdit(d.path));
+  const note = defs.length && defs.every((d) => d.showIf) ? html`<p class="pps-note" data-when-empty${defs.some(shownNow) ? ' hidden' : ''}>${T.autoOnly}</p>` : '';
+  return html`${note}<div class="pps-fields">${mainDefs.map(draw)}</div>${moreDefs.length ? html`<details class="pps-more"${moreOpen ? ' open' : ''}${moreShown.length ? '' : ' hidden'}><summary>More options (${moreShown.length})</summary><div class="pps-fields">${moreDefs.map(draw)}</div></details>` : ''}`;
+}
+
+/** After a change: a conditional field shows or hides at once, and a tab's "empty" note follows its fields. */
+export function syncShown(host, conditional, valueOf) {
+  for (const d of conditional) for (const el of host.querySelectorAll(`.pps-ctl[data-path="${d.path}"]`)) el.hidden = !isShown(d, valueOf);
+  for (const note of host.querySelectorAll('.pps-note[data-when-empty]')) {
+    note.hidden = [...(note.parentElement?.querySelectorAll('.pps-ctl') ?? [])].some((el) => !el.hidden);
+  }
 }
 
 /** Reads a control back: { value, error }. `ctl` is the .pps-ctl wrapper. */
@@ -171,6 +179,7 @@ export function setBusy(root, ids, on) {
  */
 export function mountForm(host, { section, tabs, ctx, label, selected }) {
   const defs = new Map(tabs.flatMap((t) => t.defs.map((d) => [d.path, d])));
+  const conditional = [...defs.values()].filter((d) => d.showIf);
   const cleanups = [];
   const set = createTabs({
     label,
@@ -195,6 +204,7 @@ export function mountForm(host, { section, tabs, ctx, label, selected }) {
     const { value, error } = readControl(ctl, def);
     showError(ctl, def, error);
     ctx.edits.apply(def.path, value, error);
+    if (conditional.length) syncShown(host, conditional, (p) => valueNow(ctx.edits, p));
     if (def.kind === 'color') { const code = ctl.querySelector('.pps-colour-code'); if (code) code.textContent = String(value); }
   };
   const onInput = (ev) => { if (ctx.laptop) changed(ev.target.closest?.('.pps-ctl')); };

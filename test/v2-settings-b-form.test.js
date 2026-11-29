@@ -128,21 +128,29 @@ test('every field of every tab draws without throwing, whatever the saved value 
 test('the automatic publishing rules show only when How videos go out is Post by itself; otherwise the tab says why it is empty', () => {
   const autoPaths = FIELDS.rules.auto.filter((d) => d.showIf).map((d) => d.path);
   assert.ok(autoPaths.length > 0, 'the auto tab has conditional fields');
+  // Hidden fields stay in the markup with the hidden attribute (so a change can bring them back at once) and keep their values.
+  const hiddenCtl = (out, p) => new RegExp(`<div class="pps-ctl" data-path="${p.replace(/\./g, '\\.')}" data-kind="[a-z]+" hidden>`).test(out);
   const off = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: (p) => (p === 'publishing.mode' ? 'publish_approved' : undefined) }));
-  for (const p of autoPaths) assert.ok(!off.includes(`data-path="${p}"`), `${p} hidden when mode is not auto`);
-  assert.ok(off.includes(`<p class="pps-note">${T.autoOnly.replaceAll('"', '&quot;')}</p>`), 'the tab says why it is empty');
+  for (const p of autoPaths) assert.ok(hiddenCtl(off, p), `${p} hidden when mode is not auto`);
+  assert.ok(off.includes(`<p class="pps-note" data-when-empty>${T.autoOnly.replaceAll('"', '&quot;')}</p>`), 'the tab says why it is empty');
   const on = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: (p) => (p === 'publishing.mode' ? 'auto' : undefined) }));
-  for (const p of autoPaths) assert.ok(on.includes(`data-path="${p}"`), `${p} shown when mode is auto`);
-  assert.ok(!on.includes('class="pps-note"'));
+  for (const p of autoPaths) assert.ok(on.includes(`data-path="${p}"`) && !hiddenCtl(on, p), `${p} shown when mode is auto`);
+  assert.ok(on.includes('<p class="pps-note" data-when-empty hidden>'), 'the note waits hidden');
   // An unsaved mode change on the other tab counts: showValue (pending edit, else saved) decides, not the saved value.
   const pending = S(Form.panelHtml('rules', 'auto', FIELDS.rules.auto, { value: () => 'publish_approved', showValue: () => 'auto' }));
-  for (const p of autoPaths) assert.ok(pending.includes(`data-path="${p}"`), `${p} shown after an unsaved switch to auto`);
+  for (const p of autoPaths) assert.ok(!hiddenCtl(pending, p), `${p} shown after an unsaved switch to auto`);
 });
 
 test('panelHtml puts the "more" fields of a tab in a collapsed area; label shows the count; opens when a more field has an edit', () => {
-  const moreDefs = FIELDS.voice.voice.filter((d) => d.level === 'more');
-  const out = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: () => undefined }));
+  // With the Windows engine picked, its two fields are the "more" fields that apply; the other engines' fields stay hidden.
+  const sapi = (p) => (p === 'production.voice.provider' ? 'sapi' : undefined);
+  const moreDefs = FIELDS.voice.voice.filter((d) => d.level === 'more' && L.isShown(d, sapi));
+  assert.equal(moreDefs.length, 2);
+  const out = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: sapi }));
   assert.match(out, new RegExp(`<details class="pps-more"><summary>More options \\(${moreDefs.length}\\)<\\/summary>`));
+  // VoxCPM2 picked: no engine-specific "more" field applies, so the whole fold hides.
+  const vox = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: (p) => (p === 'production.voice.provider' ? 'voxcpm2' : undefined) }));
+  assert.match(vox, /<details class="pps-more" hidden>/);
   assert.ok(out.indexOf('pps-production-voice-provider') < out.indexOf('<details'), 'main fields first');
   assert.ok(out.indexOf('<details') < out.indexOf('pps-production-voice-sapiVoice'), 'more fields inside');
 
@@ -153,7 +161,7 @@ test('panelHtml puts the "more" fields of a tab in a collapsed area; label shows
   // Opens when a 'more' field has a pending edit
   const editedPath = moreDefs[0]?.path;
   if (editedPath) {
-    const opened = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: () => undefined, hasEdit: (p) => p === editedPath }));
+    const opened = S(Form.panelHtml('voice', 'voice', FIELDS.voice.voice, { value: sapi, hasEdit: (p) => p === editedPath }));
     assert.match(opened, /<details[^>]*\bopen\b/);
   }
 });

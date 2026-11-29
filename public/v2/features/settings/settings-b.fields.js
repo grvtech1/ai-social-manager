@@ -14,16 +14,18 @@ const CARD_STYLES = ['blue', 'pink', 'neo'];
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const KOKORO = ['af_heart', 'af_bella', 'af_nicole', 'af_sarah', 'am_michael', 'am_fenrir', 'am_puck', 'bf_emma', 'bm_george', 'bm_fable'];
 
+// An engine's own fields show only while that engine is picked (they keep their values when hidden).
+const onlyFor = (...engines) => ({ showIf: { path: 'production.voice.provider', in: engines } });
 const VOICE = [
   sel('production.voice.provider', ['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'indicf5', 'voxcpm2', 'upload']),
-  sel('production.voice.kokoroVoice', KOKORO, { optionsFromServer: true }),
-  num('production.voice.kokoroSpeed', { min: 0.7, max: 1.4 }),
-  f('production.voice.sapiVoice', 'text', { level: 'more' }),
-  num('production.voice.rate', { level: 'more' }),
-  f('production.voice.openaiModel', 'text', { level: 'more' }),
-  f('production.voice.openaiVoice', 'text', { level: 'more' }),
-  f('production.voice.elevenlabsVoiceId', 'text', { level: 'more' }),
-  f('production.voice.elevenlabsModel', 'text', { level: 'more' }),
+  sel('production.voice.kokoroVoice', KOKORO, { optionsFromServer: true, ...onlyFor('kokoro') }),
+  num('production.voice.kokoroSpeed', { min: 0.7, max: 1.4, ...onlyFor('kokoro') }),
+  f('production.voice.sapiVoice', 'text', { level: 'more', ...onlyFor('sapi') }),
+  num('production.voice.rate', { level: 'more', ...onlyFor('sapi') }),
+  f('production.voice.openaiModel', 'text', { level: 'more', ...onlyFor('openai') }),
+  f('production.voice.openaiVoice', 'text', { level: 'more', ...onlyFor('openai') }),
+  f('production.voice.elevenlabsVoiceId', 'text', { level: 'more', ...onlyFor('elevenlabs') }),
+  f('production.voice.elevenlabsModel', 'text', { level: 'more', ...onlyFor('elevenlabs') }),
 ];
 
 const MORE = { level: 'more' };
