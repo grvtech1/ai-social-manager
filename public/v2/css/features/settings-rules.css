@@ -103,6 +103,9 @@
     margin-block-end: var(--pp-space-3);
   }
   [data-kind="v2"] .pps-part-select:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+  /* The selects replace the two sideways rows on a phone (they were cut off): one way to move, not two. */
+  [data-kind="v2"] .pps-nav-list { display: none; }
+  [data-kind="v2"] .pps-part-select ~ * .pp-tabs__list { display: none; }
 }
 
 /* Phase 5: phone read-only text rows */

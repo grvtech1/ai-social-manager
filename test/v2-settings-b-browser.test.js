@@ -318,6 +318,19 @@ test('browser 390 (Phase 5): a "Section" select and a "Part" select are present,
   assert.equal(r.over, false, 'no sideways scroll at 390');
 });
 
+test('browser 390 (Phase 5): the selects REPLACE the sideways rows: the section links and the tab row are not shown on a phone', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/voice?tab=voice', { width: 390 });
+  await s.wait('document.querySelector("#view .pp-tabs") !== null && !document.getElementById("view").hasAttribute("aria-busy")');
+  const r = JSON.parse(await s.evalJs(`JSON.stringify({
+    linksShown: [...document.querySelectorAll('.pps-nav-link')].some((el) => el.getClientRects().length > 0),
+    tabRowShown: [...document.querySelectorAll('#view .pp-tabs__list')].some((el) => el.getClientRects().length > 0),
+    selectsShown: ['.pps-nav-select', '.pps-part-select'].every((q) => document.querySelector(q)?.getClientRects().length > 0),
+  })`));
+  assert.deepEqual(r, { linksShown: false, tabRowShown: false, selectsShown: true }, 'one way to move on a phone: the two selects');
+});
+
 test('browser 390 (Phase 5): selecting a part navigates to that tab panel', { skip }, async (t) => {
   const s = await need(t);
   if (!s) return;
