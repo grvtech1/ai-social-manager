@@ -19,7 +19,7 @@ const paidSettings = { ai: { provider: 'anthropic', freeFallbacks: false } };
 const topic = (id, title) => ({ id, title, evidenceIds: ['ev1', 'ev2'], demand: {}, evidence: [] });
 
 test('returns empty Map when no topics are given', async () => {
-  const result = await fetchInsights([], { settings: freeSettings, structuredCall: async () => ({ data: [] }) });
+  const result = await fetchInsights([], { settings: freeSettings, structuredCall: async () => ({ data: { insights: [] } }) });
   assert.equal(result.size, 0);
 });
 
@@ -27,7 +27,7 @@ test('returns empty Map when settings.ai.provider is a paid provider (anthropic)
   let called = false;
   const result = await fetchInsights([topic('t1', 'AI tricks')], {
     settings: paidSettings,
-    structuredCall: async () => { called = true; return { data: ['some insight'] }; },
+    structuredCall: async () => { called = true; return { data: { insights: ['some insight'] } }; },
   });
   assert.equal(result.size, 0, 'paid provider → no AI call');
   assert.equal(called, false, 'structuredCall must not be invoked for paid provider');
@@ -47,7 +47,7 @@ test('a billed Gemini key (gemini.freeTier false) is a paid main AI: no call (th
   let called = false;
   const result = await fetchInsights([topic('t1', 'AI tricks')], {
     settings: billed,
-    structuredCall: async () => { called = true; return { data: ['some insight'] }; },
+    structuredCall: async () => { called = true; return { data: { insights: ['some insight'] } }; },
   });
   assert.equal(result.size, 0);
   assert.equal(called, false, 'structuredCall must not be invoked with a billed Gemini key');
@@ -55,7 +55,7 @@ test('a billed Gemini key (gemini.freeTier false) is a paid main AI: no call (th
 
 test('a free Gemini key (gemini.freeTier true) still gets its insight', async () => {
   const free = { ai: { provider: 'gemini', freeFallbacks: true, gemini: { freeTier: true } } };
-  const result = await fetchInsights([topic('t1', 'AI tricks')], { settings: free, structuredCall: async () => ({ data: ['ok'] }) });
+  const result = await fetchInsights([topic('t1', 'AI tricks')], { settings: free, structuredCall: async () => ({ data: { insights: ['ok'] } }) });
   assert.equal(result.size, 1);
 });
 
@@ -84,7 +84,7 @@ test('calls structuredCall and returns insights keyed by topic id', async () => 
     settings: freeSettings,
     structuredCall: async ({ user }) => {
       assert.ok(user.includes('Gemini tricks'), 'prompt includes topic title');
-      return { data: ['Gemini lets viewers save an hour a week.', 'ChatGPT reads documents so you skip the scroll.'] };
+      return { data: { insights: ['Gemini lets viewers save an hour a week.', 'ChatGPT reads documents so you skip the scroll.'] } };
     },
   });
   assert.equal(result.size, 2);
@@ -97,7 +97,7 @@ test('caps model output at 200 characters and trims it', async () => {
   const topics = [topic('t1', 'AI topic')];
   const result = await fetchInsights(topics, {
     settings: freeSettings,
-    structuredCall: async () => ({ data: [long] }),
+    structuredCall: async () => ({ data: { insights: [long] } }),
   });
   const text = result.get('t1');
   assert.ok(text, 'insight present');
@@ -124,7 +124,7 @@ test('malformed response (non-array) → empty Map', async () => {
   const topics = [topic('t1', 'AI topic')];
   const result = await fetchInsights(topics, {
     settings: freeSettings,
-    structuredCall: async () => ({ data: 'oops not an array' }),
+    structuredCall: async () => ({ data: { insights: 'oops not an array' } }),
   });
   assert.equal(result.size, 0);
 });
@@ -133,9 +133,21 @@ test('topics with no insight (null/missing in array) are silently skipped', asyn
   const topics = [topic('t1', 'AI 1'), topic('t2', 'AI 2'), topic('t3', 'AI 3')];
   const result = await fetchInsights(topics, {
     settings: freeSettings,
-    structuredCall: async () => ({ data: ['Good insight.', null, ''] }),
+    structuredCall: async () => ({ data: { insights: ['Good insight.', null, ''] } }),
   });
   assert.equal(result.has('t1'), true);
   assert.equal(result.has('t2'), false, 'null entry skipped');
   assert.equal(result.has('t3'), false, 'empty string skipped');
+});
+
+test('asks for a JSON object { insights: [...] } (providers in JSON mode return an object, never a bare array)', async () => {
+  const { z } = await import('zod');
+  let schema = null;
+  const result = await fetchInsights([topic('t1', 'AI 1'), topic('t2', 'AI 2')], {
+    settings: freeSettings,
+    structuredCall: async (args) => { schema = args.schema; return { data: { insights: ['One.', 'Two.'] } }; },
+  });
+  assert.equal(z.toJSONSchema(schema).type, 'object', 'the schema root is an object');
+  assert.equal(result.get('t1'), 'One.');
+  assert.equal(result.get('t2'), 'Two.');
 });
