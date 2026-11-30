@@ -619,7 +619,7 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
     let threw;
     let result;
     try {
-      result = await publish(shareUrl(lease.origin, token, filePath));
+      result = await publish(shareUrl(lease.origin, token, filePath), attempt);
     } catch (err) {
       threw = err;
     } finally {
@@ -669,17 +669,18 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.`, release: () => {} };
   });
   try {
-    const reel = (videoUrl) => instagramPublish({
+    const reel = (videoUrl, attempt = 1) => instagramPublish({
       token: t.access_token, userId: t.user_id, version, filePath: render.video_path, settings, publicUrl: videoUrl, coverUrl,
       meta: { caption: pkg.platforms.instagram.caption, isAiGenerated: pkg.platforms.instagram.isAiGenerated, trial: trialOf(post) },
-      // (the retry with a link happens only when container creation failed, so nothing was saved in between)
-      state: parseJson(post.upload_session_json, {}),
+      // The first link try follows a failed container creation, so nothing was saved in between. The automatic second
+      // try follows a container that ended in ERROR: it starts clean, never resuming that dead container.
+      state: attempt > 1 ? {} : parseJson(post.upload_session_json, {}),
       onState: async (s) => { heartbeat(); saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
       shouldAbort: abortCheck(db),
     });
     // a link named on this PC goes as it is; otherwise the upload, and the temporary link if Instagram asks for one
     const result = publicUrl ? await reel(publicUrl)
-      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, log, shouldAbort: abortCheck(db), publish: (url) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url); } });
+      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, log, shouldAbort: abortCheck(db), publish: (url, attempt) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url, attempt); } });
     return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: instagramPublishNote({ configIssue: result.configIssue, coverNote }) };
   } finally {
     try {

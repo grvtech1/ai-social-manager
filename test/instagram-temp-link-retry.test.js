@@ -40,10 +40,12 @@ test('temp-link auto-retry: first container ERROR → second container FINISHED 
   let attempt = 0;
   const logs = [];
 
-  const publish = async (url) => {
+  const linkAttempts = [];
+  const publish = async (url, linkAttempt) => {
     attempt += 1;
     publishCalls.push(url);
     if (!url) throw needsLink();
+    linkAttempts.push(linkAttempt);
     if (attempt === 2) throw containerError();   // first temp-link attempt → ERROR
     return { mediaId: 'M_ok' };                  // second temp-link attempt → success
   };
@@ -51,6 +53,8 @@ test('temp-link auto-retry: first container ERROR → second container FINISHED 
   const result = await instagramWithVideoLink({ db, postId: 'pst_retry_ok', filePath: file, tunnel, publish, log: (msg) => logs.push(msg) });
 
   assert.equal(result.mediaId, 'M_ok', 'second attempt must return the published mediaId');
+  // the caller starts attempt 2 from a clean session, so the dead ERROR container is never resumed
+  assert.deepEqual(linkAttempts, [1, 2], 'publish must be told which link attempt it is');
   assert.equal(publishCalls.filter((u) => u !== null).length, 2, 'publish must be called twice with a URL');
   assert.deepEqual(tunnelCalls, ['open', 'close', 'open', 'close'], 'tunnel must be acquired and released twice');
   assert.ok(logs.some((m) => /starting one more attempt automatically/i.test(m)), 'must log the auto-retry');
