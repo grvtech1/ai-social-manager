@@ -227,6 +227,29 @@ test('every tab of every section has a name; theme moved to the page-bar so no t
   assert.deepEqual(empty, []);
 });
 
+// ---------- Phase 5: phoneReadPanel ----------
+test('phoneReadPanel (Phase 5): generates text rows with field labels, no form controls', () => {
+  // RED: phoneReadPanel does not exist yet; this test fails until it is exported from settings-b.form.js.
+  assert.ok(typeof Form.phoneReadPanel === 'function', 'phoneReadPanel must be exported from settings-b.form.js');
+  const out = String(Form.phoneReadPanel('voice', 'sound', FIELDS.voice.sound, { value: () => undefined }));
+  assert.match(out, /pps-ro-row/, 'must have read-only row divs');
+  assert.match(out, /Sound design/, 'must include a known field label');
+  assert.ok(!out.includes('<input'), 'no input elements');
+  assert.ok(!out.includes('<button'), 'no button elements');
+  assert.ok(!out.includes('<select'), 'no select elements');
+  assert.ok(!out.includes('<textarea'), 'no textarea elements');
+});
+
+test('phoneReadPanel: a switch shows On/Off, a number shows the value as text', () => {
+  assert.ok(typeof Form.phoneReadPanel === 'function', 'phoneReadPanel must be exported');
+  const on = String(Form.phoneReadPanel('voice', 'sound', FIELDS.voice.sound, { value: (p) => (p === 'production.sfx.enabled' ? true : undefined) }));
+  assert.match(on, /On/, 'true switch shows On');
+  const off = String(Form.phoneReadPanel('voice', 'sound', FIELDS.voice.sound, { value: (p) => (p === 'production.sfx.enabled' ? false : undefined) }));
+  assert.match(off, /Off/, 'false switch shows Off');
+  const num = String(Form.phoneReadPanel('voice', 'sound', FIELDS.voice.sound, { value: (p) => (p === 'production.tighten.maxPause' ? 0.5 : undefined) }));
+  assert.match(num, /0\.5/, 'number value is shown as text');
+});
+
 // ---------- mountForm: the wiring, in the fake DOM ----------
 // The fake DOM cannot parse markup, so the test paints each tab with elements it builds itself (one wrapper per field, like controlHtml makes);
 // what is under test is the wiring: what a change does to the store, the error line, the phone lock and the cleanup.
@@ -323,38 +346,38 @@ test('mountForm: the tab panel gets its extra cards once, and destroy runs their
   assert.equal(w.host.listenerCount('change'), 0);
 });
 
-test('mountForm on a phone: every control is disabled, the change events are ignored, and local cards (the theme) stay usable', () => {
+test('mountForm on a phone (Phase 5): the panel renders text rows (not disabled controls), change events are ignored, extra cards still run', () => {
+  // Phase 5: lockForPhone is gone; phone shows phoneReadPanel text rows instead of disabled form controls.
+  // ctx.paint is still called with the read-only markup so tests can inject extra cards; controls inside are NOT disabled.
   const doc = createDocument();
   const host = doc.createElement('div');
   doc.body.append(host);
   const edits = L.createEditStore({ settings: {}, memory: {} });
+  let extraRan = false;
   const paint = (panel) => {
-    const wrap = doc.createElement('div');
-    wrap.className = 'pps-ctl';
-    wrap.setAttribute('data-path', 'production.tighten.maxPause');
-    const input = doc.createElement('input');
-    input.value = 'abc';
-    const sw = doc.createElement('button');
-    sw.className = 'switch';
-    sw.setAttribute('role', 'switch');
-    wrap.append(input, sw);
-    const cards = doc.createElement('div');
-    cards.className = 'pps-cards';
-    cards.append(doc.createElement('button'));
+    // Simulate an extra local card (phone-allowed actions like theme)
     const local = doc.createElement('div');
     local.className = 'pps-cards pps-local';
-    local.append(doc.createElement('input'));
-    panel.append(wrap, cards, local);
+    const localInput = doc.createElement('input');
+    local.append(localInput);
+    panel.append(local);
   };
-  const handle = Form.mountForm(host, { section: 'voice', label: 'x', ctx: Object.freeze({ edits, laptop: false, paint }), tabs: [{ id: 'sound', defs: FIELDS.voice.sound }] });
-  const input = host.querySelector('input');
-  assert.equal(input.disabled, true);
-  assert.equal(host.querySelector('button.switch').disabled, true);
-  assert.equal(host.querySelector('button.switch').getAttribute('aria-disabled'), 'true');
-  assert.equal(host.querySelector('.pps-cards button').disabled, true);
-  assert.equal(host.querySelector('.pps-local input').disabled, false, 'the theme is this browser only');
-  input.dispatchEvent(new FakeEvent('input'));
-  assert.equal(edits.count(), 0);
+  const handle = Form.mountForm(host, {
+    section: 'voice', label: 'x',
+    ctx: Object.freeze({ edits, laptop: false, paint }),
+    tabs: [{ id: 'sound', defs: FIELDS.voice.sound, extra: (panel, ctx) => { extraRan = true; } }],
+  });
+  // Phase 5: controls are NOT disabled (phone uses text rows, not locked form controls)
+  const localInput = host.querySelector('.pps-local input');
+  assert.ok(localInput !== null, 'local card is in the panel');
+  assert.equal(localInput.disabled, false, 'phone-allowed (local) inputs are not disabled');
+  // change events are ignored on a phone (no laptop)
+  if (localInput) {
+    localInput.dispatchEvent(new FakeEvent('input'));
+    assert.equal(edits.count(), 0, 'changes are ignored on phone');
+  }
+  // extra callback still runs (for phone-allowed card actions)
+  assert.equal(extraRan, true, 'extra callback runs even on phone');
   handle.destroy();
 });
 

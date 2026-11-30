@@ -79,3 +79,34 @@
 @media (forced-colors: active) {
   [data-kind="v2"] .pps-nav-link[aria-current="page"] { border: var(--pp-stroke-loud) solid Highlight; }
 }
+
+/* Phase 5: phone selects (Section + Part) — full-width at < 64rem, hidden on wider screens */
+[data-kind="v2"] .pps-nav-select { display: none; }
+[data-kind="v2"] .pps-part-select { display: none; }
+@media (max-width: 63.99rem) {
+  [data-kind="v2"] .pps-nav-select {
+    display: block;
+    inline-size: 100%;
+    min-block-size: var(--pp-target);
+    padding-block: var(--pp-space-2);
+    padding-inline: var(--pp-space-3);
+    appearance: auto;
+  }
+  [data-kind="v2"] .pps-nav-select:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+  [data-kind="v2"] .pps-part-select {
+    display: block;
+    inline-size: 100%;
+    min-block-size: var(--pp-target);
+    padding-block: var(--pp-space-2);
+    padding-inline: var(--pp-space-3);
+    appearance: auto;
+    margin-block-end: var(--pp-space-3);
+  }
+  [data-kind="v2"] .pps-part-select:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+}
+
+/* Phase 5: phone read-only text rows */
+[data-kind="v2"] .pps-ro-fields { display: grid; gap: var(--pp-space-2); }
+[data-kind="v2"] .pps-ro-row { display: flex; gap: var(--pp-space-3); padding-block: var(--pp-space-2); border-block-end: var(--pp-stroke-quiet) solid var(--pp-border); flex-wrap: wrap; }
+[data-kind="v2"] .pps-ro-label { font-weight: 700; min-inline-size: 10rem; flex-shrink: 0; }
+[data-kind="v2"] .pps-ro-value { color: var(--pp-text-2); }

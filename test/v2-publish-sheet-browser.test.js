@@ -435,6 +435,20 @@ test('a send that fails keeps the sheet open, says what to do in plain words, an
   assert.equal(h.sent.length, 2, 'he can try again');
 });
 
+test('a send error with a v1 page name in its hint renders the hint as a link (whereToFix wiring)', async () => {
+  const err = Object.assign(new Error('API key is invalid.'), { hint: 'Update the key in Setup → Secrets.' });
+  const h = open({ sendError: err });
+  await tick();
+  h.primary().click();
+  await tick();
+  const errEl = h.doc.getElementById('pub-send-err');
+  assert.equal(errEl.hidden, false, 'error element is visible');
+  const link = errEl.querySelector('a');
+  assert.ok(link !== null, 'a link must be inside pub-send-err when the hint names a v1 page');
+  assert.equal(link.getAttribute('href'), '#/settings/ai?tab=secrets');
+  assert.match(link.textContent, /Settings › AI and keys › Keys/);
+});
+
 test('a slot that passed while the sheet was open is refreshed and NOTHING is sent; the second press sends the new time', async () => {
   const h = open();
   await tick();
