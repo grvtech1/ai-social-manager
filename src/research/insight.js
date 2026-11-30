@@ -58,15 +58,17 @@ export async function fetchInsights(dailyTopics, { settings, db = null, secrets 
   // Titles come from public feeds: each is wrapped as untrusted data with its whitespace collapsed, so a newline in a
   // title cannot start a fake list item; the output is plain text capped at MAX_INSIGHT_LEN.
   const lines = dailyTopics.map((t, i) => untrusted('topic', { n: i + 1 }, String(t.title ?? '').replace(/\s+/g, ' ').trim())).join('\n');
-  const system = `${UNTRUSTED_RULE} You are a media researcher. Reply with ONLY a JSON array of short insights, one per topic, in the order of n. Each insight is 1 sentence, max 200 characters, plain text, no markdown. The array must have exactly ${dailyTopics.length} items.`;
+  const system = `${UNTRUSTED_RULE} You are a media researcher. Reply with ONLY a JSON object {"insights": [...]}: one short insight per topic, in the order of n. Each insight is 1 sentence, max 200 characters, plain text, no markdown. The insights array must have exactly ${dailyTopics.length} items.`;
   const user = `Give a one-sentence "why this matters to everyday users" insight for each topic:\n${lines}`;
 
-  const schema = z.array(z.string().max(MAX_INSIGHT_LEN + 20).nullable().optional());
+  // The root is an object: providers in JSON mode (response_format json_object, Gemini structured output) return an
+  // object, so a bare-array schema came back as "not valid JSON" on the live app (30 Nov research runs).
+  const schema = z.object({ insights: z.array(z.string().max(MAX_INSIGHT_LEN + 20).nullable().optional()) });
 
   let raw;
   try {
     const res = await structuredCall({ db, secrets, settings, task: 'ideas', system, user, schema, schemaName: 'InsightList', privacyClass: 'public' });
-    raw = res?.data;
+    raw = res?.data?.insights;
   } catch (err) {
     // quota / busy / any error → empty map, never throws; the reason is logged
     log(`fetchInsights: AI call failed — ${err?.message ?? String(err)}`, null, 'warn');
