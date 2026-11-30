@@ -2,6 +2,7 @@
 // The review action follows the creator's checks. The publishing panel reports the recorded state of each destination.
 import { html, mount } from '../../core/dom.js';
 import { announce } from '../../core/a11y.js';
+import { whereToFix } from '../../shared/where-to-fix.js';
 import { STRINGS } from '../../strings/en.js';
 import { icon, attr, safeLang, fmt, plural, button } from '../../ui/button.js';
 import { poster } from '../../ui/poster.js';
@@ -107,7 +108,8 @@ function mountPlayer(slotEl, p) {
 }
 
 /** Shows a failed action above the player (an error box and the assertive region; a toast is never used for an error). */
-export function showActionError(root, what) {
+export function showActionError(root, raw) {
+  const what = whereToFix(raw).text; // a v1 page name in the server's words becomes the v2 place
   const slot = root.querySelector('[data-slot="error"]');
   if (slot) mount(slot, errorBox({ what }));
   announceError(what);

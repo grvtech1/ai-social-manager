@@ -260,19 +260,17 @@ test('Ctrl+S saves the switch too, and switching it off again is one more change
   assert.equal((await statusOf(s)).word, 'Switch is off');
 });
 
-test('a phone: the switch cannot be changed, the status says Only on the laptop, the laptop-only route is never asked and nothing is sent', { skip }, async () => {
+test('a phone: the setting is shown as text (no switch to press), the status says Only on the laptop, the laptop-only route is never asked and nothing is sent', { skip }, async () => {
   const s = await boot();
   await s.open({ width: 390, phone: true, set: { enabled: true } });
-  assert.equal(await s.evalJs('document.getElementById("pps-engineReels-enabled").disabled'), true);
-  assert.equal(await s.evalJs('document.getElementById("pps-engineReels-enabled").getAttribute("aria-disabled")'), 'true');
+  // Phase 5: on the phone address settings are label: value rows, not disabled controls.
+  assert.equal(await s.evalJs('document.getElementById("pps-engineReels-enabled")'), null, 'no switch on the phone');
+  assert.ok(await s.evalJs('document.querySelectorAll("#view .pps-ro-row").length') > 0, 'read-only rows instead');
   const got = await statusOf(s);
   assert.deepEqual([got.word, got.tone], ['Only on the laptop', 'off']);
   assert.match(got.note, /reel engine runs on the laptop/);
   assert.equal(await s.evalJs('document.querySelector(".pps-note[data-tone=info]")?.innerText ?? ""'), 'Settings can only be changed on the laptop. A phone cannot change settings, secrets or accounts, so this page is read-only here.');
   assert.deepEqual((await s.reads()).filter((p) => p.startsWith('/api/engine-reels')), [], 'a phone does not ask the laptop-only route');
-  const before = await s.evalJs('document.getElementById("pps-engineReels-enabled").getAttribute("aria-checked")');
-  await s.click('#pps-engineReels-enabled');
-  assert.equal(await s.evalJs('document.getElementById("pps-engineReels-enabled").getAttribute("aria-checked")'), before, 'a click does not flip it');
   assert.equal(await s.evalJs('document.querySelectorAll("#view .savebar").length'), 0, 'no change, no save bar');
   assert.deepEqual(await s.writes(), []);
   assert.equal(await s.evalJs(overflowX), false);
