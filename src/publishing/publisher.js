@@ -606,6 +606,7 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
   for (let attempt = 1; attempt <= 2; attempt++) {
     if (attempt === 2) {
       if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before the second temporary-link attempt');
+      log('Temporary link container failed; starting one more attempt automatically');
     }
     let lease;
     try {
@@ -636,12 +637,11 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
     if (!canAutoRetry) {
       // Second attempt ended in ERROR: surface a clear message so the owner knows what happened.
       if (attempt === 2 && threw.details?.containerFailed) {
-        throw new IntegrationError('Instagram could not process the video after two temporary-link attempts', { details: { containerFailed: true } });
+        // keep Instagram's own reason so the job history still says what went wrong
+        throw new IntegrationError(`Instagram could not process the video after two temporary-link attempts (${threw.message})`.slice(0, 400), { details: { containerFailed: true } });
       }
       throw threw;
     }
-
-    log('Temporary link container failed; starting one more attempt automatically');
   }
 
   // Should not be reached (the loop returns or throws in every path).
