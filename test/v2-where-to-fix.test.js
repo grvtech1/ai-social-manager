@@ -126,3 +126,14 @@ test('wired: a post failure reason, a server error sentence and an automation re
   assert.ok(!/Setup →/.test(reason.plain));
   assert.match(whyText({ message: 'Telegram is not set up.', hint: 'Pair it in Setup → Phone.' }), /Settings › Accounts/);
 });
+
+test('the link label is exactly the v2 place, even mid-sentence (no trailing words in the link)', async () => {
+  const { hintParts } = await import('../public/v2/shared/where-to-fix.js');
+  const mapped = whereToFix('Update the key in Setup → Secrets now and press again');
+  assert.equal(mapped.place, 'Settings › AI and keys › Keys');
+  const parts = hintParts(mapped);
+  assert.deepEqual(parts, { before: 'Update the key in ', link: 'Settings › AI and keys › Keys', after: ' now and press again' });
+  assert.equal(hintParts(whereToFix('Nothing to map here.')), null);
+  const ops = hintParts(whereToFix('Open Operations to see it.'));
+  assert.equal(ops.link, 'open Automations');
+});

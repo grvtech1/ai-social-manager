@@ -125,11 +125,6 @@ function showError(ctl, def, code) {
   if (ids.size) input.setAttribute('aria-describedby', [...ids].join(' ')); else input.removeAttribute('aria-describedby');
 }
 
-function lockForPhone(root) {
-  const lock = (el) => { if (el.closest('.pps-local')) return; el.disabled = true; if (el.matches('button.switch')) el.setAttribute('aria-disabled', 'true'); };
-  root.querySelectorAll('input, textarea, select, button.switch, .pps-cards button').forEach(lock);
-}
-
 /** Display value for a phone read-only row: plain words, no form control. */
 function readOnlyValue(def, value) {
   if (def.kind === 'switch') return value === true ? 'On' : 'Off';

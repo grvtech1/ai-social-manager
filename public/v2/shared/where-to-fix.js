@@ -17,7 +17,7 @@ const MAPPINGS = Object.freeze([
   { re: /\bSetup\s*→\s*Secrets?\b/g, to: 'Settings › AI and keys › Keys', href: '#/settings/ai?tab=secrets' },
   // Setup → AI (keep after Secrets so "Setup → AI" does not match the beginning of "Setup → AI → ...")
   { re: /\bSetup\s*→\s*AI\b/g, to: 'Settings › AI and keys', href: '#/settings/ai' },
-  // Setup → Advanced or Adv (matches "Advanced")
+  // Setup → Advanced (also "Advance", the final d is optional)
   { re: /\bSetup\s*→\s*Advanced?\b/g, to: 'Settings › System', href: '#/settings/system' },
   // Setup → Cloud (Kaggle/cloud settings)
   { re: /\bSetup\s*→\s*Cloud\b/g, to: 'Settings › System', href: '#/settings/system' },
@@ -59,13 +59,22 @@ export function whereToFix(raw) {
   const text = typeof raw === 'string' ? raw : String(raw ?? '');
   let result = text;
   let href = null;
+  let place = null; // the exact v2 words written for the first mapping found: the link label
   for (const { re, to, href: h } of MAPPINGS) {
     re.lastIndex = 0; // reset stateful global regex before each use
     const replaced = result.replace(re, to);
     if (replaced !== result) {
-      if (href === null) href = h;
+      if (href === null) { href = h; place = to.trim(); }
       result = replaced;
     }
   }
-  return Object.freeze({ text: result, href });
+  return Object.freeze({ text: result, href, place });
+}
+
+/** Splits a mapped hint into the text before the v2 place, the place itself (the link label) and the rest; null when nothing was mapped. */
+export function hintParts(mapped) {
+  if (!mapped?.href || !mapped.place) return null;
+  const i = mapped.text.indexOf(mapped.place);
+  if (i < 0) return null;
+  return Object.freeze({ before: mapped.text.slice(0, i), link: mapped.place, after: mapped.text.slice(i + mapped.place.length) });
 }
