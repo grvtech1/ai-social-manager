@@ -586,31 +586,66 @@ const VIDEO_LINK_MINUTES = 30;
 /**
  * Some Instagram accounts take a Reel only from a public link, never as an upload: container creation answers "The
  * parameter video_url is required" (his account, 17 Oct). `publish(url)` is first tried as configured (url = null:
- * the upload); on that answer the video goes once more through the temporary link, as covers and carousels do, and
- * both the video's link and the temporary link end when the try ends. Any other error, or no temporary link to open,
- * goes on as it was; a temporary link that does not open keeps Instagram's own reason first.
+ * the upload); on that answer the video goes through the temporary link (at most two attempts: original + one automatic
+ * retry when the first container ends in ERROR, e.g. because the Cloudflare tunnel dropped while Instagram was
+ * downloading). Any other error, or no temporary link to open, goes on as it was; a temporary link that does not open
+ * keeps Instagram's own reason first. `log` receives plain-English job-history messages; `shouldAbort` is checked
+ * between the two attempts so a cancel stops the second container from being created.
  */
-export async function instagramWithVideoLink({ db, postId, filePath, tunnel, publish }) {
+export async function instagramWithVideoLink({ db, postId, filePath, tunnel, publish, log = () => {}, shouldAbort = null }) {
+  let needsLink;
   try {
     return await publish(null);
   } catch (err) {
     if (!err?.details?.needsVideoUrl || !tunnel?.available?.()) throw err;
+    needsLink = err;
+  }
+
+  // Try with the temporary link. If the container fails with ERROR (tunnel dropped, Cloudflare blip),
+  // make one more attempt automatically. The loop runs at most twice.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    if (attempt === 2) {
+      if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before the second temporary-link attempt');
+    }
     let lease;
     try {
       lease = await tunnel.acquire();
     } catch (linkErr) {
-      throw new IntegrationError(`${err.message}; the temporary link for the video did not open (${linkErr.message})`.slice(0, 400), {
-        hint: linkErr.hint ?? null, retryable: Boolean(linkErr.retryable), status: err.status, details: { ...err.details, linkFailed: true },
+      throw new IntegrationError(`${needsLink.message}; the temporary link for the video did not open (${linkErr.message})`.slice(0, 400), {
+        hint: linkErr.hint ?? null, retryable: Boolean(linkErr.retryable), status: needsLink.status, details: { ...needsLink.details, linkFailed: true },
       });
     }
     const token = createShare(db, { filePath, postId, ttlMinutes: VIDEO_LINK_MINUTES });
+    let threw;
+    let result;
     try {
-      return await publish(shareUrl(lease.origin, token, filePath));
+      result = await publish(shareUrl(lease.origin, token, filePath));
+    } catch (err) {
+      threw = err;
     } finally {
       revokeShare(db, token);
       lease.release();
     }
+    if (!threw) return result;
+
+    // A container that failed before publish (ERROR, not PUBLISHED/uncertain): auto-retry once.
+    const canAutoRetry = attempt === 1
+      && threw.details?.containerFailed === true
+      && !threw.details?.uncertain
+      && !threw.details?.alreadyPublished;
+    if (!canAutoRetry) {
+      // Second attempt ended in ERROR: surface a clear message so the owner knows what happened.
+      if (attempt === 2 && threw.details?.containerFailed) {
+        throw new IntegrationError('Instagram could not process the video after two temporary-link attempts', { details: { containerFailed: true } });
+      }
+      throw threw;
+    }
+
+    log('Temporary link container failed; starting one more attempt automatically');
   }
+
+  // Should not be reached (the loop returns or throws in every path).
+  throw new IntegrationError('Instagram could not process the video after two temporary-link attempts', { details: { containerFailed: true } });
 }
 
 async function publishInstagram({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat, tunnel = null }) {
@@ -644,7 +679,7 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     });
     // a link named on this PC goes as it is; otherwise the upload, and the temporary link if Instagram asks for one
     const result = publicUrl ? await reel(publicUrl)
-      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, publish: (url) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url); } });
+      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, log, shouldAbort: abortCheck(db), publish: (url) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url); } });
     return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: instagramPublishNote({ configIssue: result.configIssue, coverNote }) };
   } finally {
     try {
