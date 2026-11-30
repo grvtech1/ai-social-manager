@@ -14,7 +14,7 @@ import { buildTrial, buildCut, publishWait, CUT_TEXT, defaultsLine } from './pub
 import { isLaptopHost } from './laptop-host.js';
 import { SPACING_HOURS, zonedMs, nextFreeSlot, slotText, slotPassedText, nearbyVideos, buildPublishRequest, staleSlotAction, facebookBlock, publishButtonLabel, publishDoneText } from '../../js/publish-spacing.js';
 import { plainError } from '../../js/plain-errors.js';
-import { whereToFix } from './where-to-fix.js';
+import { whereToFix, hintParts } from './where-to-fix.js';
 
 const PLATFORM_LABEL = Object.freeze({ youtube: 'YouTube Shorts', instagram: 'Instagram Reels', facebook: 'Facebook Reels (your Page)' });
 const TEXT = Object.freeze({
@@ -285,22 +285,17 @@ export function openPublish({ video, accounts = null, settings, posts = null, la
     return err?.hint ? `${text} ${err.hint}` : text;
   };
 
-  // Pattern to find the mapped v2 path text inside the rewritten hint (e.g. "Settings › AI and keys › Keys").
-  const HINT_LINK_RE = /Settings(?:\s*›\s*[^.!?;,›]*)+|open Automations|Automations:/;
 
   /** The failure is shown INSIDE the open sheet as text (and said), the button is back, he can press again. */
   function showSendError(err) {
     paintLabels();
     const mapped = whereToFix(errorText(err));
-    const m = mapped.href ? HINT_LINK_RE.exec(mapped.text) : null;
-    if (m) {
-      const linkText = m[0].trimEnd();
-      const prefix = mapped.text.slice(0, m.index);
-      const suffix = mapped.text.slice(m.index + m[0].length);
+    const parts = hintParts(mapped);
+    if (parts) {
       form.sendErr.replaceChildren(
-        ...(prefix ? [doc.createTextNode(prefix)] : []),
-        h(doc, 'a', { href: mapped.href }, linkText),
-        ...(suffix ? [doc.createTextNode(suffix)] : []),
+        ...(parts.before ? [doc.createTextNode(parts.before)] : []),
+        h(doc, 'a', { href: mapped.href }, parts.link),
+        ...(parts.after ? [doc.createTextNode(parts.after)] : []),
       );
     } else {
       form.sendErr.textContent = mapped.text;
