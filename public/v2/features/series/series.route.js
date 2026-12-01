@@ -10,6 +10,7 @@ import { STRINGS } from '../../strings/en.js';
 import { isLaptopHost } from '../../shared/laptop-host.js';
 import { failText } from '../../core/request.js';
 import { lazyApi } from '../../core/jobs.js';
+import { announceError } from '../../ui/state.js';
 import { fetchEpisodes, fetchEpisode } from './series.api.js';
 import { stageLabel, episodeDetail } from './series.model.js';
 import { listHtml, loadingHtml as listLoading, loadFailedHtml as listFailed } from './list.view.js';
@@ -33,6 +34,14 @@ export async function render(pageEl, rest, params, deps = {}) {
   const laptop = host === undefined || isLaptopHost(host);
   let alive = true;
 
+  // The error box has no role of its own: the page says the same sentence once, in the one assertive region.
+  const sayFailed = (err) => {
+    const why = failText(err);
+    const what = why ? `${T.loadFailed} ${why}` : T.loadFailed;
+    if (deps.announceError) deps.announceError(what);
+    else announceError(what);
+  };
+
   const episodeId = rest?.[0] ?? null;
 
   if (episodeId) {
@@ -53,6 +62,7 @@ export async function render(pageEl, rest, params, deps = {}) {
         return;
       }
       pageEl.innerHTML = listFailed(failText(err));
+      sayFailed(err);
       const btn = pageEl.querySelector('[data-action="retry"]');
       if (btn) btn.addEventListener('click', () => renderList());
       return;
@@ -86,6 +96,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     } catch (err) {
       if (!alive) return;
       pageEl.innerHTML = epFailed(failText(err));
+      sayFailed(err);
       const btn = pageEl.querySelector('[data-action="retry"]');
       if (btn) btn.addEventListener('click', () => renderEpisode(id));
       return;

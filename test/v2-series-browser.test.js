@@ -56,6 +56,19 @@ document.getElementById('view').append(page);
 window.__ready = true;
 `;
 
+// Fixture: the list request fails (server error): the shared error box with Retry, and the same sentence said once
+// through the assertive region (v2-states: an error box has no role of its own).
+const FAIL_FIXTURE_JS = `
+import { render } from '/v2/features/series/series.route.js';
+window.__said = [];
+const err = Object.assign(new Error('The server did not answer.'), { status: 500 });
+const api = async () => { throw err; };
+const page = document.createElement('div');
+await render(page, [], {}, { api, say() {}, hostname: 'localhost', announceError: (what) => window.__said.push(what) });
+document.getElementById('view').append(page);
+window.__ready = true;
+`;
+
 const EPISODE_FIXTURE_JS = `
 import { render } from '/v2/features/series/series.route.js';
 const now = new Date().toISOString();
@@ -82,6 +95,8 @@ function startFixtureServer() {
     '/fixture-ep.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-ep.js')],
     '/fixture-off.js': ['text/javascript', FLAG_OFF_FIXTURE_JS],
     '/fixture-off.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-off.js')],
+    '/fixture-fail.js': ['text/javascript', FAIL_FIXTURE_JS],
+    '/fixture-fail.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-fail.js')],
     '/v2/css/fixture.css': ['text/css', cssText],
   };
   const server = http.createServer((req, res) => {
@@ -229,4 +244,24 @@ test('series list: 409 riso_disabled panel shows a helpful message', { skip }, a
   await open('fixture-off', { width: 1440 });
   const text = await evalJs(`document.querySelector('#view [data-riso-disabled]')?.textContent ?? ''`);
   assert.ok(text.length > 10, `disabled panel must have some text, got: "${text}"`);
+});
+
+test('series list: a failed load shows the error box with Retry and says it once (assertive)', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-fail', { width: 1440 });
+  assert.equal(await evalJs(`document.querySelector('#view .errbox') !== null`), true, 'the shared error box is drawn');
+  assert.equal(await evalJs(`document.querySelector('#view [data-action="retry"]') !== null`), true, 'it offers Retry');
+  const said = await evalJs('window.__said');
+  assert.equal(said.length, 1, 'said exactly once');
+  // failText keeps the server's own wording off the page (only timeout/offline say why), so both say the page sentence
+  const onScreen = await evalJs(`document.querySelector('#view .errbox-what')?.textContent.trim() ?? ''`);
+  assert.equal(said[0], onScreen, 'the same sentence as the box on screen');
+  assert.doesNotMatch(said[0], /did not answer/, 'the raw server message is not said');
+});
+
+test('series list: the flag-off panel says nothing in the assertive region', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-off', { width: 1440 });
+  await sleep(400);
+  assert.equal(await evalJs(`document.getElementById('alert-region').textContent`), '');
 });
