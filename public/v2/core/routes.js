@@ -85,6 +85,8 @@ export const ROUTES = Object.freeze([
     redirect: (p) => (p.rest.length && !SECTION_TAB.has(p.rest[0]) ? to('settings') : null),
     load: () => import('../features/settings/settings.route.js'),
   },
+  // Phase 1: AI-andar-se Series page (read-only). rest[0] = episode id for the detail view.
+  { key: 'series', nav: 'series', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
 ]);
 
 /**
@@ -104,6 +106,7 @@ export const NAV = Object.freeze([
   { key: 'posts', hash: '#/posts', icon: 'image', tab: 't-x', phone: 'more' },
   { key: 'stats', hash: '#/stats', icon: 'chart', tab: 't-x', phone: 'more' },
   { key: 'automations', hash: '#/automations', icon: 'bolt', tab: 't-x', phone: 'more' },
+  { key: 'series', hash: '#/series', icon: 'film', tab: 't-x', phone: 'more' },
   { key: 'settings', hash: '#/settings', icon: 'gear', tab: null, phone: 'more', gear: true },
 ]);
 

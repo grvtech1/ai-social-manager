@@ -1116,4 +1116,47 @@ CREATE UNIQUE INDEX idx_move_timelines_unique ON move_timelines(content_id, vers
 ALTER TABLE voice_runs ADD COLUMN engine TEXT NOT NULL DEFAULT 'indicf5';
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 31,
+    name: 'riso: episode registry and step history for the AI-andar-se series',
+    sql: `
+-- v31 riso: episode registry and immutable step history (Phase 1).
+-- riso_voice_runs (Phase 6) is NOT added here: its content_id NOT NULL constraint
+-- would clash with the existing voice_runs flow. It gets its own migration (v32).
+CREATE TABLE riso_episodes (
+  id TEXT PRIMARY KEY,                       -- ep_<base36time><rand>
+  reel_rel TEXT NOT NULL UNIQUE,             -- folder name under reelsProjectsRoot(), e.g. ai-moe-ep4
+  series TEXT NOT NULL,
+  number INTEGER,
+  title TEXT NOT NULL,
+  manifest_sha TEXT NOT NULL,               -- sha256(episode.json) for drift detection
+  content_id TEXT,                           -- set by the filing step (the draft); NULL until filed via the app
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_riso_episodes_series ON riso_episodes(series, number);
+
+CREATE TABLE riso_steps (
+  id TEXT PRIMARY KEY,                       -- rs_<base36time><rand>
+  episode_id TEXT NOT NULL REFERENCES riso_episodes(id),
+  kind TEXT NOT NULL CHECK (kind IN ('voice','pick','timeline','stills','render','gate','file')),
+  status TEXT NOT NULL CHECK (status IN ('queued','running','done','accepted','failed','cancelled','superseded')),
+  parent_id TEXT,                            -- pick->voice, timeline->pick, stills->timeline, etc.
+  input_key TEXT NOT NULL,                   -- sha256(parent_id + stage tree sha + engine sha + options)
+  engine_sha TEXT,                           -- the riso engine pack sha used for this step
+  job_id TEXT,                               -- the app job id when a worker job was queued
+  out_rel TEXT,                              -- relative path to the output (inside reel/app/ or scratch)
+  result_json TEXT,                          -- step result (immutable once set)
+  error TEXT,
+  decided_at TEXT,                           -- timestamp of "Use this narration" / "Stills look right"
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+-- Prevent two live steps of the same kind for the same episode (failed/cancelled/superseded are allowed duplicates).
+CREATE UNIQUE INDEX idx_riso_steps_live ON riso_steps(episode_id, kind, input_key)
+  WHERE status NOT IN ('failed','cancelled','superseded');
+CREATE INDEX idx_riso_steps_episode ON riso_steps(episode_id, kind, created_at);
+`,
+  },
 ];

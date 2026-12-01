@@ -1,0 +1,68 @@
+// Immutable row store for riso_episodes and riso_steps.
+// Every new step is a new row; a "supersede" operation adds a new row and marks old live rows superseded.
+// Returns frozen objects; never mutates inputs or existing rows.
+import { newId, nowIso } from '../core/util.js';
+
+/** Insert a new episode row. Returns a frozen episode object. */
+export function insertEpisode(db, { reelRel, series, number, title, manifestSha }) {
+  const id = newId('ep');
+  const now = nowIso();
+  db.run(
+    `INSERT INTO riso_episodes (id, reel_rel, series, number, title, manifest_sha, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, reelRel, series, number ?? null, title, manifestSha, now, now,
+  );
+  return Object.freeze({ id, reel_rel: reelRel, series, number: number ?? null, title, manifest_sha: manifestSha, content_id: null, created_at: now, updated_at: now });
+}
+
+/** Update the content_id on a filed episode. Returns the updated row. */
+export function setEpisodeContentId(db, id, contentId) {
+  const now = nowIso();
+  db.run('UPDATE riso_episodes SET content_id = ?, updated_at = ? WHERE id = ?', contentId, now, id);
+  return getEpisodeById(db, id);
+}
+
+/** Fetch one episode by id. Returns null if not found. */
+export function getEpisodeById(db, id) {
+  const row = db.get('SELECT * FROM riso_episodes WHERE id = ?', id);
+  return row ? Object.freeze(row) : null;
+}
+
+/** Fetch one episode by reel_rel (folder name). Returns null if not found. */
+export function getEpisodeByReelRel(db, reelRel) {
+  const row = db.get('SELECT * FROM riso_episodes WHERE reel_rel = ?', reelRel);
+  return row ? Object.freeze(row) : null;
+}
+
+/** List all registered episodes ordered by series + number. */
+export function listEpisodes(db) {
+  return db.all('SELECT * FROM riso_episodes ORDER BY series, number, created_at').map(Object.freeze);
+}
+
+/** Insert a new step row. Returns a frozen step object. */
+export function insertStep(db, { episodeId, kind, status, parentId, inputKey, engineSha, jobId } = {}) {
+  const id = newId('rs');
+  const now = nowIso();
+  db.run(
+    `INSERT INTO riso_steps (id, episode_id, kind, status, parent_id, input_key, engine_sha, job_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, episodeId, kind, status ?? 'queued', parentId ?? null, inputKey, engineSha ?? null, jobId ?? null, now, now,
+  );
+  return Object.freeze({ id, episode_id: episodeId, kind, status: status ?? 'queued', parent_id: parentId ?? null, input_key: inputKey, engine_sha: engineSha ?? null, job_id: jobId ?? null, out_rel: null, result_json: null, error: null, decided_at: null, created_at: now, updated_at: now });
+}
+
+/** List all steps for an episode, newest first. */
+export function listStepsForEpisode(db, episodeId) {
+  return db.all('SELECT * FROM riso_steps WHERE episode_id = ? ORDER BY created_at DESC, id DESC', episodeId).map(Object.freeze);
+}
+
+/** Get the latest live (not failed/cancelled/superseded) step of a given kind for an episode. */
+export function getLiveStep(db, episodeId, kind) {
+  const row = db.get(
+    `SELECT * FROM riso_steps WHERE episode_id = ? AND kind = ?
+     AND status NOT IN ('failed','cancelled','superseded')
+     ORDER BY created_at DESC LIMIT 1`,
+    episodeId, kind,
+  );
+  return row ? Object.freeze(row) : null;
+}

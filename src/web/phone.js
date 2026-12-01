@@ -200,6 +200,9 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/animated-render$/, 'any'],
   // R3-PORT: the 3D reel engine runs a browser and local programs on the laptop; its preview file is laptop only too.
   [/^\/api\/engine-reels(\/|$)/, 'any'],
+  // Phase 1: Riso (AI-andar-se) writes read local episode files and register episodes — laptop only.
+  // GET routes are fine from the phone (read-only) and are excluded by the 'write' kind here.
+  [/^\/api\/riso(\/|$)/, 'write'],
 ];
 
 // The emergency stop and the pauses (POST /api/ops/emergency-stop and /api/ops/pause): stopping and pausing are safe from anywhere, so the phone

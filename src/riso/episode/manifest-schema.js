@@ -1,0 +1,55 @@
+// Zod schema for the per-reel episode.json that Claude writes (PLAN §4.5).
+// All path fields are relative to the reel folder and may not escape it:
+//   - no absolute paths (no leading / or drive letter)
+//   - no backslash separators (this is a cross-platform JSON file)
+//   - no .. segments anywhere in the path
+// The schema validates on every read; nothing in it is executed by the app.
+import { z } from 'zod';
+
+/** A relative path that stays inside its parent folder. */
+const relPath = z.string()
+  .min(1)
+  .refine((v) => !v.startsWith('/'), 'Path must not be absolute')
+  .refine((v) => !/^[A-Za-z]:/.test(v), 'Path must not start with a drive letter')
+  .refine((v) => !v.includes('\\'), 'Path must use forward slashes only')
+  .refine((v) => {
+    // Reject any segment that is exactly ".." or starts with ".."
+    const parts = v.split('/');
+    return !parts.some((p) => p === '..' || p.startsWith('..'));
+  }, 'Path must not contain .. segments');
+
+/** The slug follows reel folder naming: lowercase letters, digits, and hyphens only. No leading/trailing hyphen. */
+const slug = z.string()
+  .min(2)
+  .max(80)
+  .regex(/^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/, 'Slug must be lowercase letters, digits and hyphens only');
+
+export const episodeSchema = z.object({
+  // Identity
+  series: z.string().min(1).max(120),
+  number: z.number().int().positive(),
+  title: z.string().min(1).max(200),
+  slug,
+
+  // Files Claude writes — relative paths only
+  script: relPath,     // research/script_v1.md  — numbered lines
+  units: relPath,      // voice/job-inputs/units_v1.json — Devanagari voice units
+  lineMap: relPath.optional(),   // voice/job-inputs/line_map.json (optional)
+  pick: relPath.optional(),      // voice/pick.json
+  stage: relPath,      // stage/episode.js — the scene code entry point
+  importDef: relPath,  // import/import_def.json — filing spec
+  clips: relPath,      // import/clips.json
+  sources: relPath.optional(),   // research/sources_v1.md
+  cover: relPath.optional(),     // COVER-*.png
+  credits: relPath.optional(),   // stage/CREDITS
+});
+
+/** Parse and validate episode.json content; throws a Zod error on failure. */
+export function parseEpisodeManifest(raw) {
+  return episodeSchema.parse(raw);
+}
+
+/** Safe-parse that returns {success, data, error} without throwing. */
+export function safeParseEpisodeManifest(raw) {
+  return episodeSchema.safeParse(raw);
+}

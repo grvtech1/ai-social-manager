@@ -1,0 +1,93 @@
+// Phase 1: Series route. render(pageEl, rest, params) -> { destroy }
+// rest[0] = episode id (episode detail) or absent (list).
+// Everything is read-only in Phase 1: no write actions, no buttons beyond Open.
+//
+// The ONE line the merge captain puts in ROUTES in public/v2/core/routes.js:
+//   { key: 'series', nav: 'series', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
+// and the NAV entry:
+//   { key: 'series', hash: '#/series', icon: 'film', tab: 't-x', phone: 'more' },
+import { STRINGS } from '../../strings/en.js';
+import { isLaptopHost } from '../../shared/laptop-host.js';
+import { failText } from '../../core/request.js';
+import { fetchEpisodes, fetchEpisode } from './series.api.js';
+import { stageLabel, episodeDetail } from './series.model.js';
+import { listHtml, loadingHtml as listLoading, loadFailedHtml as listFailed } from './list.view.js';
+import { episodeHtml, loadingHtml as epLoading, loadFailedHtml as epFailed } from './episode.view.js';
+
+const T = STRINGS.series;
+
+/** The row as data. */
+export const ROUTE_ROW = Object.freeze({ key: 'series', nav: 'series', title: T.title, match: (p) => p.name === 'series', kind: 'v2', load: () => import('./series.route.js') });
+
+/** deps (tests): api, say, win, hostname. */
+export async function render(pageEl, rest, params, deps = {}) {
+  const api = deps.api ?? (async (m, p, b) => { const r = await fetch(p, { method: m, body: b ? JSON.stringify(b) : undefined, headers: b ? { 'Content-Type': 'application/json' } : {} }); return r.json(); });
+  const win = deps.win ?? globalThis;
+  const doc = pageEl.ownerDocument;
+  const host = deps.hostname ?? win.location?.hostname;
+  const laptop = host === undefined || isLaptopHost(host);
+  let alive = true;
+
+  const episodeId = rest?.[0] ?? null;
+
+  if (episodeId) {
+    await renderEpisode(episodeId);
+  } else {
+    await renderList();
+  }
+
+  async function renderList() {
+    pageEl.innerHTML = listLoading();
+    let data;
+    try {
+      data = await fetchEpisodes(api);
+    } catch (err) {
+      if (!alive) return;
+      pageEl.innerHTML = listFailed(failText(err));
+      const btn = pageEl.querySelector('[data-action="retry"]');
+      if (btn) btn.addEventListener('click', () => renderList());
+      return;
+    }
+    if (!alive) return;
+
+    const episodes = (data?.episodes ?? []).map((ep) => ({
+      ...ep,
+      _stageLabel: stageLabel(ep._stage ?? null),
+    }));
+
+    pageEl.innerHTML = listHtml(episodes, data?.addable ?? [], laptop);
+
+    // Wire the Add episode button (Phase 1: not yet functional — Phase 2 adds the dialog)
+    const addBtn = pageEl.querySelector('[data-action="add-episode"]');
+    if (addBtn) {
+      addBtn.addEventListener('click', () => {
+        // Phase 1: register dialog is not implemented yet
+        addBtn.textContent = 'Coming soon';
+        addBtn.disabled = true;
+      });
+    }
+  }
+
+  async function renderEpisode(id) {
+    pageEl.innerHTML = epLoading();
+    let data;
+    try {
+      data = await fetchEpisode(api, id);
+    } catch (err) {
+      if (!alive) return;
+      pageEl.innerHTML = epFailed(failText(err));
+      const btn = pageEl.querySelector('[data-action="retry"]');
+      if (btn) btn.addEventListener('click', () => renderEpisode(id));
+      return;
+    }
+    if (!alive) return;
+    const detail = episodeDetail(data.episode, data.steps, data.readiness);
+    pageEl.innerHTML = episodeHtml(detail);
+  }
+
+  return {
+    destroy() {
+      alive = false;
+    },
+  };
+}
