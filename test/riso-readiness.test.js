@@ -157,3 +157,86 @@ test('ready check result is a plain frozen object (immutable)', async (t) => {
     assert.ok(['ok', 'missing', 'flagged', 'na'].includes(c.status), `unexpected status: ${c.status}`);
   }
 });
+
+// ---- Finding #7: checkReadiness must be synchronous ----
+
+test('checkReadiness is synchronous (does not return a Promise)', (t) => {
+  const root = tmpDir(t);
+  const reelDir = buildFiledFixture(root);
+  const result = checkReadiness(reelDir, EP4_MANIFEST);
+  assert.ok(!(result instanceof Promise), 'checkReadiness must not return a Promise');
+  assert.equal(typeof result, 'object');
+  assert.ok(result.stage, 'sync result must have a stage');
+});
+
+// ---- Finding #8: filed requires ordered prerequisites ----
+
+test('filed is NOT reached when only stage/episode.js and import_spec.json exist but no script/units', (t) => {
+  const root = tmpDir(t);
+  const reelDir = buildFiledFixture(root);
+  // Remove script and units so stage should be "waiting"
+  fs.rmSync(path.join(reelDir, 'research/script_v1.md'));
+  fs.rmSync(path.join(reelDir, 'voice/job-inputs/units_v1.json'));
+  const result = checkReadiness(reelDir, EP4_MANIFEST);
+  assert.notEqual(result.stage, 'filed', `stage should not be filed without script/units; got: ${result.stage}`);
+  assert.equal(result.stage, 'waiting', `expected waiting, got: ${result.stage}`);
+});
+
+test('filed is NOT reached without a picked narration even if all files present', (t) => {
+  const root = tmpDir(t);
+  const reelDir = buildFiledFixture(root);
+  fs.rmSync(path.join(reelDir, 'voice/vo_v1'), { recursive: true });
+  const result = checkReadiness(reelDir, EP4_MANIFEST);
+  assert.notEqual(result.stage, 'filed', `stage should not be filed without narration; got: ${result.stage}`);
+});
+
+// ---- Finding #2e: oversize script/units files ----
+
+test('oversize script file (>2 MB) causes scriptLines to be 0 and not crash', (t) => {
+  const root = tmpDir(t);
+  const reelDir = buildFiledFixture(root);
+  // Write a file larger than 2 MB
+  const big = Buffer.alloc(2 * 1024 * 1024 + 1, '1. '.padEnd(100, 'x') + '\n');
+  fs.writeFileSync(path.join(reelDir, 'research/script_v1.md'), big);
+  const result = checkReadiness(reelDir, EP4_MANIFEST);
+  assert.equal(result.scriptLines, 0, `oversize script should return scriptLines=0, got: ${result.scriptLines}`);
+});
+
+test('oversize units file (>2 MB) causes unitCount to be 0 and not crash', (t) => {
+  const root = tmpDir(t);
+  const reelDir = buildFiledFixture(root);
+  // Write a file larger than 2 MB
+  const big = Buffer.alloc(2 * 1024 * 1024 + 1, 'x');
+  fs.writeFileSync(path.join(reelDir, 'voice/job-inputs/units_v1.json'), big);
+  const result = checkReadiness(reelDir, EP4_MANIFEST);
+  assert.equal(result.unitCount, 0, `oversize units should return unitCount=0, got: ${result.unitCount}`);
+});
+
+// ---- Finding #2d: file inside reel that escapes via symlink is flagged/missing ----
+
+test('a symlink inside reel folder pointing outside is treated as missing (not followed)', (t) => {
+  const root = tmpDir(t);
+  const outside = tmpDir(t);
+  const reelDir = buildFiledFixture(root);
+  // Write a real file outside the reel folder
+  const outerScript = path.join(outside, 'outside_script.md');
+  fs.writeFileSync(outerScript, Array.from({ length: 5 }, (_, i) => `${i + 1}. Line.`).join('\n'));
+
+  let canSymlink = false;
+  try {
+    fs.symlinkSync(outerScript, path.join(reelDir, 'research/symlink_script.md'), 'file');
+    canSymlink = true;
+  } catch {
+    // OS refuses symlinks without privilege (Windows) — skip gracefully
+    t.skip('OS refused symlink creation — skipping symlink escape test');
+    return;
+  }
+
+  if (canSymlink) {
+    const escapingManifest = { ...EP4_MANIFEST, script: 'research/symlink_script.md' };
+    const result = checkReadiness(reelDir, escapingManifest);
+    const scriptCheck = result.checks.find((c) => c.key === 'script');
+    assert.ok(scriptCheck, 'script check must be present');
+    assert.notEqual(scriptCheck.status, 'ok', `symlink escaping reel dir must not be ok, got: ${scriptCheck.status}`);
+  }
+});

@@ -2,8 +2,8 @@
 // All /api/riso/* routes answer 409 when settings.risoReels.enabled is false.
 // Write routes (POST) are laptop-only: they check req.viaPhone and refuse with 403.
 //
-//   GET  /api/riso/status             setup check: enabled flag, risoWorkDir presence
-//   GET  /api/riso/episodes           registered episodes + addable folders
+//   GET  /api/riso/status             setup check: enabled flag, workDirSet/reelsRootReady booleans
+//   GET  /api/riso/episodes           registered episodes (with derived stage) + addable folders
 //   POST /api/riso/episodes           {reel} register an episode by folder name
 //   GET  /api/riso/episodes/:id       one episode: steps, ready check, next action
 //
@@ -18,9 +18,21 @@ import { ok, readJson } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
+import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
 import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode } from '../riso/steps-store.js';
 
 const DISABLED_MSG = 'Turn on Riso reels in Settings first.';
+
+/** Stage labels matching the STRINGS.series.stages keys on the front end. */
+const STAGE_LABELS = {
+  waiting: 'Waiting for Claude',
+  script_ready: 'Script ready',
+  pick_ready: 'Pick rules ready',
+  voice_ready: 'Voice done',
+  timeline_ready: 'Timeline built',
+  filed: 'Filed (draft)',
+  manifest_invalid: 'Manifest invalid',
+};
 
 /** opts are for tests: _reelsRoot overrides the default reels root. */
 export function registerRiso(router, ctx, opts = {}) {
@@ -39,18 +51,46 @@ export function registerRiso(router, ctx, opts = {}) {
     }
   };
 
+  /** Returns true when `child` is strictly inside `parent` after realpath resolution. */
+  const strictlyInside = (parent, child) => {
+    const fold = process.platform === 'win32' ? (s) => s.toLowerCase() : (s) => s;
+    const rel = path.relative(fold(parent), fold(child));
+    return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+  };
+
+  /**
+   * Derive the stage and stageLabel for a registered episode by running the readiness check.
+   * Returns { stage, stageLabel } or { stage: 'waiting', stageLabel } when readiness cannot run.
+   */
+  const deriveEpisodeStage = (episode) => {
+    const reelRoot = root();
+    if (!reelRoot) return { stage: 'waiting', stageLabel: STAGE_LABELS.waiting };
+    let realRoot;
+    try { realRoot = fs.realpathSync.native(reelRoot); } catch { return { stage: 'waiting', stageLabel: STAGE_LABELS.waiting }; }
+    const reelDir = path.join(realRoot, episode.reel_rel);
+    let realReel;
+    try { realReel = fs.realpathSync.native(reelDir); } catch { return { stage: 'waiting', stageLabel: STAGE_LABELS.waiting }; }
+    if (!strictlyInside(realRoot, realReel)) return { stage: 'waiting', stageLabel: STAGE_LABELS.waiting };
+    try {
+      const raw = JSON.parse(fs.readFileSync(path.join(realReel, 'episode.json'), 'utf8'));
+      const result = safeParseEpisodeManifest(raw);
+      if (!result.success) return { stage: 'manifest_invalid', stageLabel: STAGE_LABELS.manifest_invalid };
+      const readiness = checkReadiness(realReel, result.data);
+      return { stage: readiness.stage, stageLabel: STAGE_LABELS[readiness.stage] ?? readiness.stage };
+    } catch {
+      return { stage: 'waiting', stageLabel: STAGE_LABELS.waiting };
+    }
+  };
+
   // ---- GET /api/riso/status ----
   router.get('/api/riso/status', async (req, res) => {
     requireEnabled();
     const tools = localTools();
     const workDir = tools.risoWorkDir;
-    const workDirExists = workDir ? (() => { try { return fs.statSync(workDir).isDirectory(); } catch { return false; } })() : false;
-    ok(res, {
-      enabled: true,
-      risoWorkDir: workDir || null,
-      risoWorkDirExists: workDirExists,
-      reelsRoot: root() || null,
-    });
+    const workDirSet = Boolean(workDir && (() => { try { return fs.statSync(workDir).isDirectory(); } catch { return false; } })());
+    const reelRoot = root();
+    const reelsRootReady = Boolean(reelRoot && (() => { try { return fs.statSync(reelRoot).isDirectory(); } catch { return false; } })());
+    ok(res, { enabled: true, workDirSet, reelsRootReady });
   });
 
   // ---- GET /api/riso/episodes ----
@@ -58,13 +98,18 @@ export function registerRiso(router, ctx, opts = {}) {
     requireEnabled();
     const episodes = listEpisodes(db);
     const registeredRels = new Set(episodes.map((e) => e.reel_rel));
+    // Derive stage for each registered episode
+    const episodesWithStage = episodes.map((ep) => {
+      const { stage, stageLabel } = deriveEpisodeStage(ep);
+      return Object.freeze({ ...ep, stage, stageLabel });
+    });
     // Also find addable folders (have episode.json, not yet registered)
     const discovered = await discoverEpisodes(root());
     const addable = discovered.filter((d) => !registeredRels.has(d.reel_rel)).map((d) => ({
       reel_rel: d.reel_rel,
       manifest: d.manifest,
     }));
-    ok(res, { episodes, addable });
+    ok(res, { episodes: episodesWithStage, addable });
   });
 
   // ---- POST /api/riso/episodes ----
@@ -95,12 +140,7 @@ export function registerRiso(router, ctx, opts = {}) {
     }
     if (!fs.statSync(realReel).isDirectory()) throw invalid('Reel path is not a directory');
 
-    // Check episode.json
-    const episodeFile = path.join(realReel, 'episode.json');
-    let manifest;
-    try { manifest = JSON.parse(fs.readFileSync(episodeFile, 'utf8')); } catch { throw invalid(`episode.json not found in '${reel}'`); }
-
-    // Discover validates the schema
+    // Discover validates the schema (using discoverEpisodes which does safeParseEpisodeManifest)
     const discovered = await discoverEpisodes(reelRoot);
     const entry = discovered.find((d) => d.reel_rel === reel);
     if (!entry) throw invalid(`episode.json in '${reel}' is not valid — check the schema`);
@@ -128,15 +168,27 @@ export function registerRiso(router, ctx, opts = {}) {
 
     const steps = listStepsForEpisode(db, episode.id);
 
-    // Run the ready check if the reel folder is accessible
-    const reelDir = path.join(root(), episode.reel_rel);
-    // Load the manifest from disk for a fresh readiness check
+    // Run the ready check if the reel folder is accessible and root is set
     let readiness = null;
-    try {
-      const raw = JSON.parse(fs.readFileSync(path.join(reelDir, 'episode.json'), 'utf8'));
-      readiness = await checkReadiness(reelDir, raw);
-    } catch {
-      readiness = null; // reel folder gone or unreadable
+    const reelRoot = root();
+    if (reelRoot) {
+      try {
+        const realRoot = fs.realpathSync.native(reelRoot);
+        const reelDir = path.join(realRoot, episode.reel_rel);
+        const realReel = fs.realpathSync.native(reelDir);
+        // Require reel dir to be strictly inside root
+        if (strictlyInside(realRoot, realReel)) {
+          const raw = JSON.parse(fs.readFileSync(path.join(realReel, 'episode.json'), 'utf8'));
+          const result = safeParseEpisodeManifest(raw);
+          if (!result.success) {
+            readiness = Object.freeze({ stage: 'manifest_invalid', scriptLines: 0, unitCount: 0, checks: Object.freeze([]) });
+          } else {
+            readiness = checkReadiness(realReel, result.data);
+          }
+        }
+      } catch {
+        readiness = null; // reel folder gone, unreadable, or root not on disk
+      }
     }
 
     ok(res, { episode, steps, readiness });

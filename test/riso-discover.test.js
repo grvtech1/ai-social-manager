@@ -131,3 +131,31 @@ test('each result has reel_rel, manifest (parsed episode.json) and manifest_sha'
   assert.equal(typeof e.manifest_sha, 'string');
   assert.ok(e.manifest_sha.length >= 8, 'manifest_sha should be a hex string');
 });
+
+// ---- Finding #5: discover limits ----
+
+test('episode.json larger than 256 KB is skipped (statSync size guard)', async (t) => {
+  const root = tmpDir(t);
+  // Write a reel with an oversize episode.json (>256 KB) but otherwise VALID content
+  // Use an extra field (Zod strips unknown fields, so the schema would accept it without the size guard)
+  const reelDir = path.join(root, 'big-ep');
+  fs.mkdirSync(reelDir, { recursive: true });
+  const bigObj = { series: 'AI andar se', number: 1, title: 'Valid title', slug: 'big-ep', script: 'research/script.md', units: 'voice/units.json', stage: 'stage/episode.js', importDef: 'import/import_def.json', clips: 'import/clips.json', _padding: 'x'.repeat(300 * 1024) };
+  fs.writeFileSync(path.join(reelDir, 'episode.json'), JSON.stringify(bigObj));
+  // Write a good episode too
+  writeEpisode(root, 'good-ep');
+
+  const found = await discoverEpisodes(root);
+  assert.equal(found.length, 1, `should return only 1 (good-ep); got: ${found.map((e) => e.reel_rel)}`);
+  assert.equal(found[0].reel_rel, 'good-ep');
+});
+
+test('discoverEpisodes scans at most 500 entries', async (t) => {
+  const root = tmpDir(t);
+  // Create 510 reel folders (more than the 500 cap)
+  for (let i = 0; i < 510; i++) {
+    writeEpisode(root, `ep-${String(i).padStart(3, '0')}`);
+  }
+  const found = await discoverEpisodes(root);
+  assert.ok(found.length <= 500, `discoverEpisodes must scan at most 500 entries, got: ${found.length}`);
+});

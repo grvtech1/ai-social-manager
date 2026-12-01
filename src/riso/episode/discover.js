@@ -13,6 +13,12 @@ import { safeParseEpisodeManifest } from './manifest-schema.js';
 
 const fold = process.platform === 'win32' ? (p) => p.toLowerCase() : (p) => p;
 
+/** Maximum episode.json file size to read (256 KB). Larger files are skipped (DoS guard). */
+const EPISODE_JSON_SIZE_CAP = 256 * 1024;
+
+/** Maximum number of directory entries to scan per call (DoS guard). */
+const MAX_ENTRIES = 500;
+
 /** Returns true when `child` is strictly inside `parent` (not equal, not escaping). */
 function strictlyInside(parent, child) {
   const rel = path.relative(fold(parent), fold(child));
@@ -43,8 +49,11 @@ export async function discoverEpisodes(root) {
 
   const seen = new Set(); // dedup by real path (case-insensitive on Windows)
   const results = [];
+  let scanned = 0;
 
   for (const entry of entries) {
+    if (scanned >= MAX_ENTRIES) break;
+    scanned++;
     const name = entry.name;
 
     // Skip hidden entries and anything with a path separator in its name
@@ -76,13 +85,15 @@ export async function discoverEpisodes(root) {
     if (seen.has(key)) continue;
     seen.add(key);
 
-    // Must have episode.json
+    // Must have episode.json and it must be within the size cap
     const episodeFile = path.join(realCandidate, 'episode.json');
     let raw;
     try {
+      const stat = fs.statSync(episodeFile);
+      if (stat.size > EPISODE_JSON_SIZE_CAP) continue; // too large — skip
       raw = fs.readFileSync(episodeFile, 'utf8');
     } catch {
-      continue; // no episode.json
+      continue; // no episode.json or access denied
     }
 
     // Must parse as valid JSON

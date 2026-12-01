@@ -62,16 +62,13 @@ function stepperHtml(stepper) {
 }
 
 function readinessHtml(readiness) {
-  const lines = [];
-  if (readiness.scriptLines) {
-    const plural = readiness.scriptLines === 1 ? TE.scriptLines.one : TE.scriptLines.other;
-    lines.push({ label: T.columns.episode, value: plural.replace('{n}', readiness.scriptLines) });
-  }
-  if (readiness.unitCount) {
-    const plural = readiness.unitCount === 1 ? TE.unitCount.one : TE.unitCount.other;
-    lines.push({ label: 'Voice units', value: plural.replace('{n}', readiness.unitCount) });
-  }
+  const scriptPlural = readiness.scriptLines === 1 ? TE.scriptLines.one : TE.scriptLines.other;
+  const unitPlural = readiness.unitCount === 1 ? TE.unitCount.one : TE.unitCount.other;
+  const scriptSummary = readiness.scriptLines ? `${escHtml(TE.scriptLinesLabel)}: ${escHtml(scriptPlural.replace('{n}', readiness.scriptLines))}` : '';
+  const unitSummary = readiness.unitCount ? `${escHtml(TE.unitCountLabel)}: ${escHtml(unitPlural.replace('{n}', readiness.unitCount))}` : '';
+  const summary = [scriptSummary, unitSummary].filter(Boolean).join(' · ');
   return `
+${summary ? `<p class="se-ready__summary">${summary}</p>` : ''}
 <ul class="se-ready__list" aria-label="${escAttr(TE.readyCheck)}">
   ${(readiness.checks ?? []).map((c) => `
   <li class="se-ready__item se-ready__item--${escAttr(c.status)}">

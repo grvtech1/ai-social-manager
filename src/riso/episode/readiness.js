@@ -14,9 +14,26 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** Count numbered lines (^\d+\.) in a script file. */
+/** 2 MB: maximum size for a script or units file; larger files are skipped (DoS guard). */
+const FILE_SIZE_CAP = 2 * 1024 * 1024;
+
+/** Returns the realpath of `p` or null if it doesn't exist / access is denied. */
+function tryRealpath(p) {
+  try { return fs.realpathSync.native(p); } catch { return null; }
+}
+
+/** Returns true when `child` is strictly inside `parent` (not equal, not escaping). */
+function strictlyInside(parent, child) {
+  const fold = process.platform === 'win32' ? (s) => s.toLowerCase() : (s) => s;
+  const rel = path.relative(fold(parent), fold(child));
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
+/** Count numbered lines (^\d+\.) in a script file; returns 0 if file is too large or unreadable. */
 function countScriptLines(scriptPath) {
   try {
+    const stat = fs.statSync(scriptPath);
+    if (stat.size > FILE_SIZE_CAP) return 0;
     const text = fs.readFileSync(scriptPath, 'utf8');
     const lines = text.split('\n').filter((l) => /^\d+\./.test(l.trim()));
     return lines.length;
@@ -25,9 +42,11 @@ function countScriptLines(scriptPath) {
   }
 }
 
-/** Count units in a units JSON file. Format: {units: [...]} or [...]. */
+/** Count units in a units JSON file; returns 0 if file is too large or unreadable. */
 function countUnits(unitsPath) {
   try {
+    const stat = fs.statSync(unitsPath);
+    if (stat.size > FILE_SIZE_CAP) return 0;
     const raw = JSON.parse(fs.readFileSync(unitsPath, 'utf8'));
     if (Array.isArray(raw)) return raw.length;
     if (raw && Array.isArray(raw.units)) return raw.units.length;
@@ -60,12 +79,15 @@ function hasFiled(reelDir) {
 }
 
 /**
- * Run the ready check for one episode.
- * @param {string} reelDir   Absolute path to the reel folder.
- * @param {object} manifest  Validated episode manifest (from episodeSchema).
+ * Run the ready check for one episode. Synchronous.
+ * @param {string} reelDir   Absolute path to the reel folder (already resolved by the caller).
+ * @param {object} manifest  Validated episode manifest (from episodeSchema.safeParse().data).
  * @returns {object}  Frozen result with stage, scriptLines, unitCount, checks[].
  */
-export async function checkReadiness(reelDir, manifest) {
+export function checkReadiness(reelDir, manifest) {
+  // Resolve the real reel dir once for containment checks below.
+  const realReelDir = tryRealpath(reelDir) ?? reelDir;
+
   const checks = [];
 
   const check = (key, relFile, required = true) => {
@@ -74,8 +96,13 @@ export async function checkReadiness(reelDir, manifest) {
       return false;
     }
     const absPath = path.join(reelDir, relFile);
+    // Security: resolve to real path and require it to stay inside the reel dir.
+    const realAbs = tryRealpath(absPath);
     let exists = false;
-    try { fs.accessSync(absPath, fs.constants.F_OK); exists = true; } catch { /* nope */ }
+    if (realAbs && strictlyInside(realReelDir, realAbs)) {
+      try { fs.accessSync(realAbs, fs.constants.F_OK); exists = true; } catch { /* nope */ }
+    }
+    // exists=false for escaping symlinks: treat as missing/na (not flagged, not ok)
     checks.push(Object.freeze({ key, status: exists ? 'ok' : (required ? 'missing' : 'na'), path: relFile }));
     return exists;
   };
@@ -89,23 +116,34 @@ export async function checkReadiness(reelDir, manifest) {
   check('cover', manifest.cover, false);
   check('credits', manifest.credits, false);
 
-  const scriptLines = scriptOk ? countScriptLines(path.join(reelDir, manifest.script)) : 0;
-  const unitCount = unitsOk ? countUnits(path.join(reelDir, manifest.units)) : 0;
+  const scriptPath = scriptOk ? path.join(reelDir, manifest.script) : null;
+  const unitsPath = unitsOk ? path.join(reelDir, manifest.units) : null;
+  const scriptLines = scriptPath ? countScriptLines(scriptPath) : 0;
+  const unitCount = unitsPath ? countUnits(unitsPath) : 0;
 
-  // Derive stage
+  // Derive stage in strict ascending order — each level requires the previous.
   let stage = 'waiting';
+
+  // script_ready: both script and units on disk
   if (scriptOk && unitsOk) stage = 'script_ready';
+
+  // pick_ready: requires script_ready AND pick file exists
   if (stage === 'script_ready' && manifest.pick) {
     const pickPath = path.join(reelDir, manifest.pick);
     try { fs.accessSync(pickPath, fs.constants.F_OK); stage = 'pick_ready'; } catch { /* no pick yet */ }
   }
+
+  // voice_ready: requires pick_ready AND a picked narration directory exists
   if (stage === 'pick_ready' && hasPickedNarration(reelDir)) stage = 'voice_ready';
+
+  // timeline_ready: requires voice_ready AND timeline.json exists
   const timelineExists = (() => {
     try { fs.accessSync(path.join(reelDir, 'stage', 'timeline.json'), fs.constants.F_OK); return true; } catch { return false; }
   })();
   if (stage === 'voice_ready' && timelineExists) stage = 'timeline_ready';
-  // 'filed' requires: stage/episode.js, picked narration, timeline, AND import/out/import_spec.json
-  if (stageOk && hasPickedNarration(reelDir) && timelineExists && hasFiled(reelDir)) stage = 'filed';
+
+  // filed: requires ALL preceding stages PLUS stage/episode.js, narration, timeline, AND import_spec.json
+  if (stage === 'timeline_ready' && stageOk && hasFiled(reelDir)) stage = 'filed';
 
   return Object.freeze({ stage, scriptLines, unitCount, checks: Object.freeze(checks) });
 }

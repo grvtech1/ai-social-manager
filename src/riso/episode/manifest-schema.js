@@ -6,17 +6,26 @@
 // The schema validates on every read; nothing in it is executed by the app.
 import { z } from 'zod';
 
+/** Windows device names that must not appear as a path segment (case-insensitive, with or without extension). */
+const DEVICE_RE = /^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i;
+
 /** A relative path that stays inside its parent folder. */
 const relPath = z.string()
   .min(1)
+  .max(260, 'Path must not exceed 260 characters')
   .refine((v) => !v.startsWith('/'), 'Path must not be absolute')
   .refine((v) => !/^[A-Za-z]:/.test(v), 'Path must not start with a drive letter')
   .refine((v) => !v.includes('\\'), 'Path must use forward slashes only')
+  .refine((v) => /^[A-Za-z0-9._\-/]+$/.test(v), 'Path may only contain letters, digits, dots, underscores, hyphens and forward slashes')
   .refine((v) => {
-    // Reject any segment that is exactly ".." or starts with ".."
+    // Reject any segment that is empty, exactly ".", or starts with ".."
     const parts = v.split('/');
-    return !parts.some((p) => p === '..' || p.startsWith('..'));
-  }, 'Path must not contain .. segments');
+    return !parts.some((p) => p === '' || p === '.' || p === '..' || p.startsWith('..'));
+  }, 'Path must not contain empty, dot-only, or .. segments')
+  .refine((v) => {
+    const parts = v.split('/');
+    return !parts.some((p) => DEVICE_RE.test(p));
+  }, 'Path must not contain Windows device names (con, nul, prn, aux, com1, lpt1, …)');
 
 /** The slug follows reel folder naming: lowercase letters, digits, and hyphens only. No leading/trailing hyphen. */
 const slug = z.string()

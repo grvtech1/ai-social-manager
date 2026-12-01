@@ -84,3 +84,38 @@ test('path fields reject double-dot segments inside the path', () => {
   const bad = { ...VALID, script: 'research/../../../etc/passwd' };
   assert.ok(!episodeSchema.safeParse(bad).success, 'double-dot inside path should fail');
 });
+
+// ---- Finding #6: relPath hardening ----
+
+test('relPath rejects paths over 260 characters', () => {
+  const longPath = 'a/' + 'b'.repeat(260);
+  const bad = { ...VALID, script: longPath };
+  assert.ok(!episodeSchema.safeParse(bad).success, 'path longer than 260 chars should fail');
+});
+
+test('relPath rejects paths with a colon', () => {
+  const bad = { ...VALID, script: 'C:research/script.md' };
+  assert.ok(!episodeSchema.safeParse(bad).success, 'colon in path should fail');
+});
+
+test('relPath rejects paths with only a dot segment', () => {
+  const bad = { ...VALID, script: 'research/./script.md' };
+  assert.ok(!episodeSchema.safeParse(bad).success, 'dot-only segment should fail');
+});
+
+test('relPath rejects paths with an empty segment (double slash)', () => {
+  const bad = { ...VALID, script: 'research//script.md' };
+  assert.ok(!episodeSchema.safeParse(bad).success, 'empty segment (double slash) should fail');
+});
+
+test('relPath rejects Windows device names as path segments (con, nul, prn)', () => {
+  for (const name of ['con', 'nul', 'prn', 'aux', 'com1', 'lpt1', 'CON', 'NUL.md']) {
+    const bad = { ...VALID, script: `research/${name}` };
+    assert.ok(!episodeSchema.safeParse(bad).success, `Windows device name '${name}' should fail`);
+  }
+});
+
+test('relPath still allows valid paths like research/script_v1.md', () => {
+  const good = { ...VALID, script: 'research/script_v1.md' };
+  assert.ok(episodeSchema.safeParse(good).success, 'valid path should pass');
+});

@@ -198,3 +198,118 @@ test('POST /api/riso/episodes returns 409 when reel already registered', async (
   const r2 = await w.call('POST', '/api/riso/episodes', { reel: 'ai-dup-ep' });
   assert.equal(r2.status, 409, 'second register of same reel should return 409');
 });
+
+// ---- Finding #1: GET /api/riso/episodes returns stage per episode ----
+
+test('GET /api/riso/episodes returns stage and stageLabel on each registered episode', async (t) => {
+  const w = world(t, { enabled: true });
+  // Create a reel with all required files so readiness can derive a stage
+  const reelDir = path.join(w.reelsRoot, 'ai-stage-ep');
+  fs.mkdirSync(path.join(reelDir, 'research'), { recursive: true });
+  fs.mkdirSync(path.join(reelDir, 'voice'), { recursive: true });
+  fs.mkdirSync(path.join(reelDir, 'stage'), { recursive: true });
+  fs.mkdirSync(path.join(reelDir, 'import'), { recursive: true });
+  const ep = { series: 'AI andar se', number: 7, title: 'Stage test', slug: 'ai-stage-ep', script: 'research/script.md', units: 'voice/units.json', stage: 'stage/episode.js', importDef: 'import/import_def.json', clips: 'import/clips.json' };
+  fs.writeFileSync(path.join(reelDir, 'episode.json'), JSON.stringify(ep));
+  fs.writeFileSync(path.join(reelDir, 'research/script.md'), '1. Line one.\n');
+  fs.writeFileSync(path.join(reelDir, 'voice/units.json'), JSON.stringify({ units: [{ id: 'u1', text: 'T' }] }));
+  fs.writeFileSync(path.join(reelDir, 'stage/episode.js'), '// scene');
+  fs.writeFileSync(path.join(reelDir, 'import/import_def.json'), '{}');
+  fs.writeFileSync(path.join(reelDir, 'import/clips.json'), '[]');
+
+  const registerRes = await w.call('POST', '/api/riso/episodes', { reel: 'ai-stage-ep' });
+  assert.equal(registerRes.status, 200, `register failed: ${registerRes.buffer.toString()}`);
+
+  const listRes = await w.call('GET', '/api/riso/episodes');
+  assert.equal(listRes.status, 200);
+  const body = listRes.json;
+  assert.ok(body.ok);
+  const episodes = body.data?.episodes;
+  assert.ok(Array.isArray(episodes) && episodes.length >= 1, 'must have at least one episode');
+  const ep1 = episodes.find((e) => e.reel_rel === 'ai-stage-ep');
+  assert.ok(ep1, 'registered episode must appear in list');
+  assert.ok(typeof ep1.stage === 'string', `episode must have a stage string, got: ${JSON.stringify(ep1.stage)}`);
+  assert.ok(ep1.stage.length > 0, 'stage must not be empty');
+  assert.ok(typeof ep1.stageLabel === 'string', `episode must have a stageLabel, got: ${JSON.stringify(ep1.stageLabel)}`);
+});
+
+// ---- Finding #4: GET /api/riso/status returns booleans not paths ----
+
+test('GET /api/riso/status does not return absolute local paths', async (t) => {
+  const w = world(t, { enabled: true });
+  const res = await w.call('GET', '/api/riso/status');
+  assert.equal(res.status, 200);
+  const data = res.json.data;
+  // Must return boolean fields, not raw path strings visible to the phone
+  assert.ok('workDirSet' in data, 'status must have workDirSet boolean');
+  assert.ok('reelsRootReady' in data, 'status must have reelsRootReady boolean');
+  assert.equal(typeof data.workDirSet, 'boolean', 'workDirSet must be boolean');
+  assert.equal(typeof data.reelsRootReady, 'boolean', 'reelsRootReady must be boolean');
+  // Must NOT expose absolute paths
+  assert.ok(!('risoWorkDir' in data), 'risoWorkDir absolute path must not be in status response');
+  assert.ok(!('reelsRoot' in data), 'reelsRoot absolute path must not be in status response');
+});
+
+// ---- Finding #2a: GET /api/riso/episodes/:id readiness is null when root is unset ----
+
+test('GET /api/riso/episodes/:id readiness is null when reels root is not configured', async (t) => {
+  // Create a world without a reelsRoot override (root() returns null for unconfigured)
+  const db = freshDb('riso-api-noroot');
+  updateSettings(db, { risoReels: { enabled: true } }, 'test');
+  const router = createRouter();
+  // Do NOT pass _reelsRoot; this uses the real reelsProjectsRoot() which will be null/empty in test env
+  registerRiso(router, { db, getSettings: () => getSettings(db) }, { _reelsRoot: '' });
+  const call = async (method, url, body) => {
+    const u = new URL(url, 'http://127.0.0.1:8787');
+    const req = mockReq(method, body);
+    const res = new MockRes();
+    const m = router.match(method, u.pathname);
+    if (!m) { res.writeHead(404, {}); res.end('{"ok":false}'); await settle(res); return res; }
+    try { await m.handler(req, res, m.params, u); } catch (err) { fail(res, err); }
+    await settle(res);
+    return res;
+  };
+  // Insert an episode directly into db so we have an ID
+  const { insertEpisode } = await import('../src/riso/steps-store.js');
+  const ep = insertEpisode(db, { reelRel: 'ai-no-root', series: 'S', number: 1, title: 'T', manifestSha: 'abc' });
+
+  const res = await call('GET', `/api/riso/episodes/${ep.id}`);
+  assert.equal(res.status, 200);
+  const body = res.json;
+  assert.ok(body.ok);
+  assert.equal(body.data?.readiness, null, `readiness should be null when root is unset, got: ${JSON.stringify(body.data?.readiness)}`);
+});
+
+// ---- Finding #2c: GET /api/riso/episodes/:id readiness is manifest_invalid for bad manifest ----
+
+test('GET /api/riso/episodes/:id readiness shows manifest_invalid when episode.json fails validation', async (t) => {
+  const w = world(t, { enabled: true });
+  // Create reel folder with a valid episode.json to register
+  const reelDir = path.join(w.reelsRoot, 'ai-bad-manifest');
+  fs.mkdirSync(path.join(reelDir, 'research'), { recursive: true });
+  fs.mkdirSync(path.join(reelDir, 'voice'), { recursive: true });
+  fs.mkdirSync(path.join(reelDir, 'stage'), { recursive: true });
+  fs.mkdirSync(path.join(reelDir, 'import'), { recursive: true });
+  const goodEp = { series: 'AI andar se', number: 8, title: 'Bad manifest test', slug: 'ai-bad-manifest', script: 'research/script.md', units: 'voice/units.json', stage: 'stage/episode.js', importDef: 'import/import_def.json', clips: 'import/clips.json' };
+  fs.writeFileSync(path.join(reelDir, 'episode.json'), JSON.stringify(goodEp));
+  fs.writeFileSync(path.join(reelDir, 'research/script.md'), '1. Line.\n');
+  fs.writeFileSync(path.join(reelDir, 'voice/units.json'), JSON.stringify({ units: [] }));
+  fs.writeFileSync(path.join(reelDir, 'stage/episode.js'), '// scene');
+  fs.writeFileSync(path.join(reelDir, 'import/import_def.json'), '{}');
+  fs.writeFileSync(path.join(reelDir, 'import/clips.json'), '[]');
+
+  const reg = await w.call('POST', '/api/riso/episodes', { reel: 'ai-bad-manifest' });
+  assert.equal(reg.status, 200, `register failed: ${reg.buffer.toString()}`);
+  const id = reg.json.data?.episode?.id;
+
+  // Now corrupt the episode.json on disk with a path traversal (which the schema rejects)
+  fs.writeFileSync(path.join(reelDir, 'episode.json'), JSON.stringify({ ...goodEp, script: '../../outside.md' }));
+
+  const res = await w.call('GET', `/api/riso/episodes/${id}`);
+  assert.equal(res.status, 200);
+  const body = res.json;
+  assert.ok(body.ok);
+  const readiness = body.data?.readiness;
+  assert.ok(readiness !== null && readiness !== undefined, 'readiness must be present');
+  assert.equal(readiness.stage, 'manifest_invalid', `expected manifest_invalid stage, got: ${readiness.stage}`);
+});

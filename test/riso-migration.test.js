@@ -74,6 +74,60 @@ test('v31 riso_steps status CHECK allows only valid statuses', () => {
   }, 'invalid status should be rejected');
 });
 
+// ---- Finding #9: partial unique index on riso_steps ----
+
+test('v31 riso_steps: two live rows with same (episode_id, kind, input_key) → second INSERT throws', () => {
+  const db = freshDb('riso-migration-idx');
+  const now = new Date().toISOString();
+  db.run(
+    "INSERT INTO riso_episodes (id, reel_rel, series, number, title, manifest_sha, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+    'ep_idx1', 'ai-moe-ep4-idx', 'AI andar se', 4, 'Test', 'abc123', now, now,
+  );
+  // Insert first live step (status not in failed/cancelled/superseded)
+  db.run(
+    "INSERT INTO riso_steps (id, episode_id, kind, status, input_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+    'rs_live1', 'ep_idx1', 'voice', 'queued', 'key_a', now, now,
+  );
+  // Second live row with same (episode_id, kind, input_key) must throw
+  assert.throws(() => {
+    db.run(
+      "INSERT INTO riso_steps (id, episode_id, kind, status, input_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+      'rs_live2', 'ep_idx1', 'voice', 'running', 'key_a', now, now,
+    );
+  }, 'second live row with same (episode_id, kind, input_key) must be rejected by the partial unique index');
+});
+
+test('v31 riso_steps: failed/cancelled/superseded rows do not block a new live row', () => {
+  const db = freshDb('riso-migration-idx2');
+  const now = new Date().toISOString();
+  db.run(
+    "INSERT INTO riso_episodes (id, reel_rel, series, number, title, manifest_sha, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
+    'ep_idx2', 'ai-moe-ep4-idx2', 'AI andar se', 4, 'Test', 'abc123', now, now,
+  );
+  // Insert a failed row
+  db.run(
+    "INSERT INTO riso_steps (id, episode_id, kind, status, input_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+    'rs_fail1', 'ep_idx2', 'voice', 'failed', 'key_b', now, now,
+  );
+  // Insert a cancelled row
+  db.run(
+    "INSERT INTO riso_steps (id, episode_id, kind, status, input_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+    'rs_cancel1', 'ep_idx2', 'voice', 'cancelled', 'key_b', now, now,
+  );
+  // Insert a superseded row
+  db.run(
+    "INSERT INTO riso_steps (id, episode_id, kind, status, input_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+    'rs_super1', 'ep_idx2', 'voice', 'superseded', 'key_b', now, now,
+  );
+  // A new live row must NOT throw
+  assert.doesNotThrow(() => {
+    db.run(
+      "INSERT INTO riso_steps (id, episode_id, kind, status, input_key, created_at, updated_at) VALUES (?,?,?,?,?,?,?)",
+      'rs_live_ok', 'ep_idx2', 'voice', 'queued', 'key_b', now, now,
+    );
+  }, 'new live row after failed/cancelled/superseded must succeed');
+});
+
 test('v31 migration does not break the existing tables', () => {
   const db = freshDb('riso-migration');
   // If migrations ran without error, the tables that existed before v31 must still exist.

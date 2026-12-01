@@ -21,12 +21,13 @@ const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
 const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/v2/css/fixture.css"></head><body><main id="view" data-kind="v2" tabindex="-1"></main><div id="announce-polite"></div><div id="alert-region"></div><script type="module" src="/fixture.js"></script></body></html>';
 
 // Fake API: returns two registered episodes and one addable folder.
+// Episodes now carry server-derived `stage` and `stageLabel` (the real API shape after finding #1 fix).
 const FIXTURE_JS = `
 import { render } from '/v2/features/series/series.route.js';
 const now = new Date().toISOString();
 const episodes = [
-  { id: 'ep_001', reel_rel: 'ai-moe-ep4', series: 'AI andar se', number: 4, title: 'MoE: itna bada model, phir bhi sasta kaise?', _stage: 'filed', _stageLabel: 'Filed (draft)', created_at: now, updated_at: now, manifest_sha: 'abc123', content_id: 'cnt_xxx' },
-  { id: 'ep_002', reel_rel: 'ai-context-ep5', series: 'AI andar se', number: 5, title: 'Context window', _stage: 'filed', _stageLabel: 'Filed (draft)', created_at: now, updated_at: now, manifest_sha: 'def456', content_id: 'cnt_yyy' },
+  { id: 'ep_001', reel_rel: 'ai-moe-ep4', series: 'AI andar se', number: 4, title: 'MoE: itna bada model, phir bhi sasta kaise?', stage: 'filed', stageLabel: 'Filed (draft)', created_at: now, updated_at: now, manifest_sha: 'abc123', content_id: 'cnt_xxx' },
+  { id: 'ep_002', reel_rel: 'ai-context-ep5', series: 'AI andar se', number: 5, title: 'Context window', stage: 'filed', stageLabel: 'Filed (draft)', created_at: now, updated_at: now, manifest_sha: 'def456', content_id: 'cnt_yyy' },
 ];
 const addable = [{ reel_rel: 'ai-diffusion-ep6', manifest: { series: 'AI andar se', number: 6, title: 'Diffusion' } }];
 window.__calls = [];
@@ -43,10 +44,22 @@ document.getElementById('view').append(page);
 window.__ready = true;
 `;
 
+// Fixture: flag-off — API throws 409 riso_disabled; must show disabled panel, no retry button.
+const FLAG_OFF_FIXTURE_JS = `
+import { render } from '/v2/features/series/series.route.js';
+window.__calls = [];
+const err = Object.assign(new Error('Turn on Riso reels in Settings first.'), { code: 'riso_disabled', status: 409 });
+const api = async (method, path, body) => { window.__calls.push(method + ' ' + path); throw err; };
+const page = document.createElement('div');
+await render(page, [], {}, { api, say() {}, hostname: 'localhost' });
+document.getElementById('view').append(page);
+window.__ready = true;
+`;
+
 const EPISODE_FIXTURE_JS = `
 import { render } from '/v2/features/series/series.route.js';
 const now = new Date().toISOString();
-const episodes = [{ id: 'ep_001', reel_rel: 'ai-moe-ep4', series: 'AI andar se', number: 4, title: 'MoE: itna bada model, phir bhi sasta kaise?', _stage: 'filed', created_at: now, updated_at: now, manifest_sha: 'abc123', content_id: 'cnt_xxx' }];
+const episodes = [{ id: 'ep_001', reel_rel: 'ai-moe-ep4', series: 'AI andar se', number: 4, title: 'MoE: itna bada model, phir bhi sasta kaise?', stage: 'filed', stageLabel: 'Filed (draft)', created_at: now, updated_at: now, manifest_sha: 'abc123', content_id: 'cnt_xxx' }];
 window.__calls = [];
 const api = async (method, path, body) => {
   window.__calls.push(method + ' ' + path);
@@ -67,6 +80,8 @@ function startFixtureServer() {
     '/fixture.js': ['text/javascript', FIXTURE_JS],
     '/fixture-ep.js': ['text/javascript', EPISODE_FIXTURE_JS],
     '/fixture-ep.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-ep.js')],
+    '/fixture-off.js': ['text/javascript', FLAG_OFF_FIXTURE_JS],
+    '/fixture-off.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-off.js')],
     '/v2/css/fixture.css': ['text/css', cssText],
   };
   const server = http.createServer((req, res) => {
@@ -189,4 +204,29 @@ test('episode detail: phone 390 — no sideways overflow', { skip }, async () =>
   await open('fixture-ep', { width: 390 });
   const scrollWidth = await evalJs(`document.body.scrollWidth`);
   assert.ok(scrollWidth <= 2500, `scrollWidth ${scrollWidth} exceeds 2500`);
+});
+
+// ---- Finding #3: flag-off panel (409 riso_disabled) ----
+
+test('series list: 409 riso_disabled shows static disabled panel (not load-failed)', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-off', { width: 1440 });
+  // Should show a disabled panel (not the generic load-failed message)
+  const disabledPanel = await evalJs(`document.querySelector('#view [data-riso-disabled]') !== null`);
+  assert.ok(disabledPanel, 'must show a disabled panel element with data-riso-disabled');
+});
+
+test('series list: 409 riso_disabled panel has no retry button', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-off', { width: 1440 });
+  // The disabled panel must NOT have a retry button
+  const hasRetry = await evalJs(`document.querySelector('#view [data-action="retry"]') !== null`);
+  assert.equal(hasRetry, false, 'disabled panel must not have a retry button');
+});
+
+test('series list: 409 riso_disabled panel shows a helpful message', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-off', { width: 1440 });
+  const text = await evalJs(`document.querySelector('#view [data-riso-disabled]')?.textContent ?? ''`);
+  assert.ok(text.length > 10, `disabled panel must have some text, got: "${text}"`);
 });

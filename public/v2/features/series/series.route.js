@@ -16,6 +16,8 @@ import { episodeHtml, loadingHtml as epLoading, loadFailedHtml as epFailed } fro
 
 const T = STRINGS.series;
 
+const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 /** The row as data. */
 export const ROUTE_ROW = Object.freeze({ key: 'series', nav: 'series', title: T.title, match: (p) => p.name === 'series', kind: 'v2', load: () => import('./series.route.js') });
 
@@ -43,6 +45,10 @@ export async function render(pageEl, rest, params, deps = {}) {
       data = await fetchEpisodes(api);
     } catch (err) {
       if (!alive) return;
+      if (err?.code === 'riso_disabled' || err?.status === 409) {
+        pageEl.innerHTML = `<div class="sr-disabled" data-riso-disabled><p>${escapeHtml(T.disabled)}</p></div>`;
+        return;
+      }
       pageEl.innerHTML = listFailed(failText(err));
       const btn = pageEl.querySelector('[data-action="retry"]');
       if (btn) btn.addEventListener('click', () => renderList());
@@ -50,9 +56,10 @@ export async function render(pageEl, rest, params, deps = {}) {
     }
     if (!alive) return;
 
+    // Use server-derived stage/stageLabel; fall back to client-side stageLabel() for safety.
     const episodes = (data?.episodes ?? []).map((ep) => ({
       ...ep,
-      _stageLabel: stageLabel(ep._stage ?? null),
+      _stageLabel: ep.stageLabel ?? stageLabel(ep.stage ?? ep._stage ?? null),
     }));
 
     pageEl.innerHTML = listHtml(episodes, data?.addable ?? [], laptop);
