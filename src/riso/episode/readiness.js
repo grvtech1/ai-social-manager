@@ -4,8 +4,8 @@
 //
 // Stages in ascending order:
 //   script_ready   → script + units present
-//   pick_ready     → + pick.json present
-//   voice_ready    → + voice/vo_v* (a picked narration) exists
+//   pick_ready     → + pick.json present (no narration yet)
+//   voice_ready    → script_ready + voice/vo_v* (a picked narration) exists; pick.json is not required
 //   timeline_ready → + stage/timeline.json exists
 //   filed          → + import/out/import_spec.json exists (filed externally or by the app)
 //
@@ -133,8 +133,10 @@ export function checkReadiness(reelDir, manifest) {
     try { fs.accessSync(pickPath, fs.constants.F_OK); stage = 'pick_ready'; } catch { /* no pick yet */ }
   }
 
-  // voice_ready: requires pick_ready AND a picked narration directory exists
-  if (stage === 'pick_ready' && hasPickedNarration(reelDir)) stage = 'voice_ready';
+  // voice_ready: requires script_ready AND a picked narration directory exists. The take rules (pick.json) are not a
+  // gate: until the picker reads them as data (PLAN Phase 0.4), the finished episodes keep their rules in the picker,
+  // and a missing pick.json is already shown as its own check item.
+  if ((stage === 'script_ready' || stage === 'pick_ready') && hasPickedNarration(reelDir)) stage = 'voice_ready';
 
   // timeline_ready: requires voice_ready AND timeline.json exists
   const timelineExists = (() => {

@@ -145,6 +145,16 @@ test('missing pick.json is flagged', async (t) => {
   assert.notEqual(pickCheck.status, 'ok', 'pick check should not be ok when file is missing');
 });
 
+// The finished Ep.4/5/6 keep their take rules inside the picker (no voice/pick.json yet): with narration, timeline
+// and a filing spec on disk they are still Filed; the missing pick.json is only a flagged check item.
+test('a filed episode without pick.json is still Filed (pick.json flags, never gates)', (t) => {
+  const root = tmpDir(t);
+  const reelDir = buildFiledFixture(root);
+  fs.rmSync(path.join(reelDir, 'voice/pick.json'));
+  const result = checkReadiness(reelDir, EP4_MANIFEST);
+  assert.equal(result.stage, 'filed');
+});
+
 test('ready check result is a plain frozen object (immutable)', async (t) => {
   const root = tmpDir(t);
   const reelDir = buildFiledFixture(root);
