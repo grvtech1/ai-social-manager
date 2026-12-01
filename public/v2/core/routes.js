@@ -86,7 +86,7 @@ export const ROUTES = Object.freeze([
     load: () => import('../features/settings/settings.route.js'),
   },
   // Phase 1: AI-andar-se Series page (read-only). rest[0] = episode id for the detail view.
-  { key: 'series', nav: 'series', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
+  { key: 'series', nav: 'videos', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
 ]);
 
 /**
@@ -106,7 +106,7 @@ export const NAV = Object.freeze([
   { key: 'posts', hash: '#/posts', icon: 'image', tab: 't-x', phone: 'more' },
   { key: 'stats', hash: '#/stats', icon: 'chart', tab: 't-x', phone: 'more' },
   { key: 'automations', hash: '#/automations', icon: 'bolt', tab: 't-x', phone: 'more' },
-  { key: 'series', hash: '#/series', icon: 'film', tab: 't-x', phone: 'more' },
+  // 1 Dec: no Series item in the menu while risoReels is off (Phase 1 is read-only); #/series still opens the page
   { key: 'settings', hash: '#/settings', icon: 'gear', tab: null, phone: 'more', gear: true },
 ]);
 

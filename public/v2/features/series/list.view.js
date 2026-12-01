@@ -1,22 +1,19 @@
 // Phase 1: HTML generators for the Series list page. Pure functions; no DOM side-effects.
 // All text comes from STRINGS — no inline Hinglish.
 import { STRINGS } from '../../strings/en.js';
+import { loading, error } from '../../ui/state.js';
 
 const T = STRINGS.series;
 
+// 1 Dec: the shared states, like every v2 page — no extra live region (the page keeps exactly two; v2-live-regions test)
 /** Loading state HTML. */
 export function loadingHtml() {
-  return `<p class="sr-loading" aria-live="polite" aria-busy="true">Loading…</p>`;
+  return String(loading({ shape: 'list' }));
 }
 
-/** Load-failed state HTML. */
+/** Load-failed state HTML (the Retry button carries data-action="retry"). */
 export function loadFailedHtml(why) {
-  return `
-<div class="sr-fail" role="alert">
-  <p class="sr-fail__msg">${escHtml(T.loadFailed)}</p>
-  ${why ? `<p class="sr-fail__why">${escHtml(why)}</p>` : ''}
-  <button class="sr-fail__retry pp-btn" type="button" data-action="retry">${escHtml(T.retry)}</button>
-</div>`;
+  return String(error({ what: why ? `${T.loadFailed} ${why}` : T.loadFailed, retryAction: 'retry' }));
 }
 
 /** Empty state HTML when no episodes are registered. */
