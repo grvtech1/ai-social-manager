@@ -32,6 +32,13 @@ export const LOCAL_ONLY_SETTINGS = Object.freeze([
   ['engineReels', 'chromeExe'],
   ['engineReels', 'puppeteerDir'],
   ['engineReels', 'scratchDir'],
+  // Phase 1: Riso (AI-andar-se) local paths. The work folder, lemo lib and Python envs are laptop-specific
+  // executables and project roots — a stolen dashboard session must not be able to redirect them.
+  // Set risoWorkDir, risoLibDir, risoPythonExe in data/local-tools.json only.
+  ['risoReels', 'workDir'],
+  ['risoReels', 'libDir'],
+  ['risoReels', 'pythonExe'],
+  ['risoReels', 'scratchDir'],
 ]);
 
 /** The programs (Piper, Python, cloudflared) and addresses named in data/local-tools.json ('' when the file does not name them). */
@@ -59,6 +66,15 @@ export function localTools() {
     reelChromeExe: pick('reelChromeExe'),
     reelPuppeteerDir: pick('reelPuppeteerDir'),
     reelEngineScratchDir: pick('reelEngineScratchDir'),
+    // Phase 1: Riso (AI-andar-se) laptop-only paths.
+    // risoWorkDir: the AI-PopUp-work root (source of _riso engine, presenter rig, voice-data).
+    // risoLibDir: the lemo playwright-core lib (D:\reel-engine-scratch\lemo\lib or similar).
+    // risoPythonExe: the lemo .venv python (numpy, soundfile, soxr for score.py).
+    // risoScratchDir: where render scratch goes (default: <reelEngineScratchDir>/riso or data/tmp/riso).
+    risoWorkDir: pick('risoWorkDir'),
+    risoLibDir: pick('risoLibDir'),
+    risoPythonExe: pick('risoPythonExe'),
+    risoScratchDir: pick('risoScratchDir'),
   };
 }
 

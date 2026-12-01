@@ -30,5 +30,6 @@
 @import url('./features/record.css') layer(features);
 @import url('./features/calendar.css') layer(features);
 @import url('./features/automations.css') layer(features);
+@import url('./features/series.css') layer(features);
 @import url('./looks/reelpop.css') layer(looks);
 @import url('./utilities.css') layer(utilities);
