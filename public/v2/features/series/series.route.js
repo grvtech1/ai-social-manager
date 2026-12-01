@@ -9,6 +9,7 @@
 import { STRINGS } from '../../strings/en.js';
 import { isLaptopHost } from '../../shared/laptop-host.js';
 import { failText } from '../../core/request.js';
+import { lazyApi } from '../../core/jobs.js';
 import { fetchEpisodes, fetchEpisode } from './series.api.js';
 import { stageLabel, episodeDetail } from './series.model.js';
 import { listHtml, loadingHtml as listLoading, loadFailedHtml as listFailed } from './list.view.js';
@@ -23,7 +24,9 @@ export const ROUTE_ROW = Object.freeze({ key: 'series', nav: 'series', title: T.
 
 /** deps (tests): api, say, win, hostname. */
 export async function render(pageEl, rest, params, deps = {}) {
-  const api = deps.api ?? (async (m, p, b) => { const r = await fetch(p, { method: m, body: b ? JSON.stringify(b) : undefined, headers: b ? { 'Content-Type': 'application/json' } : {} }); return r.json(); });
+  // The shared v2 api: it throws an ApiError (status + code) on a refused answer, so the flag-off 409 reaches the
+  // "turned off" panel instead of looking like an empty list, and it sends the CSRF header. No v2 file calls fetch.
+  const api = deps.api ?? lazyApi;
   const win = deps.win ?? globalThis;
   const doc = pageEl.ownerDocument;
   const host = deps.hostname ?? win.location?.hostname;
