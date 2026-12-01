@@ -20,7 +20,7 @@ GitHub repo `grvtech1/aipop-backup`) and `Documents/AI-PopUp-work/README.md`.
   drafts by 1 Dec). Today the whole pipeline runs outside the app and files through the same import route; its state, draft ids and steps are in
   `reels/_riso/docs/STATUS.md`. Bringing it into the app: `reels/_riso/docs/APP-INTEGRATION-PLAN.md`. Phase 1 here = `src/riso/` (episode
   registry, read-only), `src/web/api-riso.js`, v2 page `public/v2/features/series/` (`#/series`, not in the menu), all behind setting
-  `risoReels.enabled` (off), with local-tools keys `risoWorkDir`, `risoLibDir`, `risoPythonExe`, `risoScratchDir`. The app never runs the
+  `risoReels.enabled` (off), with local-only paths `risoReels.workDir`, `.libDir`, `.pythonExe`, `.scratchDir` (set in `data/local-tools.json`). The app never runs the
   riso render yet.
 - The work folder's code is in five small private repos (stage-engine, riso-engine, 3d-kit, reel-engine, tools), each re-attached after a restore (guide section 5).
   Its content and data (one folder per reel, carousels, avatar data, notes) are in no repo, only the nightly backup (`grvtech1/aipop-backup`, Drive).
