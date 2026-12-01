@@ -220,11 +220,12 @@ test('a render of another version is never used for the clock', async () => {
   assert.equal(summary.items[0].before.durationSeconds, null, 'the draft\'s base version has no render, so no old length');
 });
 
-test('no migration: the edit_drafts table keeps its eight columns, no history table appears, the latest migration is still 30', () => {
+test('no migration: the edit_drafts table keeps its eight columns, no history table appears, the latest migration is 31 (riso series)', () => {
   const { db } = fixture();
   assert.deepEqual(db.all("PRAGMA table_info('edit_drafts')").map((c) => c.name), ['content_id', 'base_version_id', 'rev', 'project_json', 'base_json', 'commands_json', 'cursor', 'updated_at']);
-  assert.equal(migrations.at(-1).version, 30, 'phase P2 adds no migration; raise this number only when a later phase adds one on purpose');
-  assert.equal(db.get('SELECT MAX(version) AS v FROM schema_migrations').v, 30);
+  // 1 Dec: raised to 31 on purpose — the riso series Phase 1 adds riso_episodes / riso_steps (src/db/migrations.js v31)
+  assert.equal(migrations.at(-1).version, 31, 'phase P2 adds no migration; raise this number only when a later phase adds one on purpose');
+  assert.equal(db.get('SELECT MAX(version) AS v FROM schema_migrations').v, 31);
   const tables = db.all("SELECT name FROM sqlite_master WHERE type = 'table'").map((t) => t.name);
   assert.deepEqual(tables.filter((n) => /edit_hist|edit_batch|edit_log|edit_proposal/.test(n)), []);
 });
