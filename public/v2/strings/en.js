@@ -720,7 +720,7 @@ export const STRINGS = deepFreeze({
   // Phase 1: AI-andar-se Series page (public/v2/features/series). Read-only in Phase 1.
   series: {
     title: 'Series',
-    strip: 'Series · AI-andar-se episodes',
+    strip: 'AI andar se episodes',
     loadFailed: 'Series list did not load. Try again.',
     retry: 'Try again',
     disabled: 'Series is turned off. Turn it on in Settings when it is ready.',
@@ -744,7 +744,7 @@ export const STRINGS = deepFreeze({
     episode: {
       back: 'Series',
       steps: { voice: 'Voice', pick: 'Takes', timeline: 'Timing', stills: 'Stills', render: 'Video', gate: 'Final check', file: 'File' },
-      stepStatus: { queued: 'Queued', running: 'Running', done: 'Done', accepted: 'Accepted', failed: 'Failed', cancelled: 'Stopped', superseded: 'Superseded', waiting: '—' },
+      stepStatus: { queued: 'Queued', running: 'Running', done: 'Done', accepted: 'Accepted', failed: 'Failed', cancelled: 'Stopped', superseded: 'Replaced', waiting: '—' },
       readyCheck: 'Ready check',
       checks: {
         script: 'Script', units: 'Voice lines', pick: 'Take rules', scenes: 'Scenes', importDef: 'Filing details', clips: 'Clips', cover: 'Cover', credits: 'Credits',
