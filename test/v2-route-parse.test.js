@@ -165,7 +165,7 @@ test('an unknown Settings section falls back to #/settings', () => {
 });
 
 test('wave 2: the v2 rows are exactly Today, Videos, Ideas, Inbox, Stats, Posts and Settings; the editor and Media stay legacy', () => {
-  assert.deepEqual(ROUTES.filter((r) => r.kind === 'v2').map((r) => r.key).sort(), ['automations', 'calendar', 'ideas', 'ideas-tools', 'inbox', 'inbox-tools', 'posts', 'posts-tools', 'record', 'settings', 'stats', 'today', 'videos', 'videos-tools']);
+  assert.deepEqual(ROUTES.filter((r) => r.kind === 'v2').map((r) => r.key).sort(), ['automations', 'calendar', 'ideas', 'ideas-tools', 'inbox', 'inbox-tools', 'posts', 'posts-tools', 'record', 'series', 'settings', 'stats', 'today', 'videos', 'videos-tools']); // 1 Dec: + series (riso Phase 1, not in the menu yet)
   assert.deepEqual(ROUTES.filter((r) => r.kind === 'legacy').map((r) => r.key).sort(), ['edit', 'media']);
 });
 

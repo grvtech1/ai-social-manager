@@ -3,7 +3,7 @@
 // Everything is read-only in Phase 1: no write actions, no buttons beyond Open.
 //
 // The ONE line the merge captain puts in ROUTES in public/v2/core/routes.js:
-//   { key: 'series', nav: 'series', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
+//   { key: 'series', nav: 'videos', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
 // and the NAV entry:
 //   { key: 'series', hash: '#/series', icon: 'film', tab: 't-x', phone: 'more' },
 import { STRINGS } from '../../strings/en.js';
@@ -20,7 +20,7 @@ const T = STRINGS.series;
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** The row as data. */
-export const ROUTE_ROW = Object.freeze({ key: 'series', nav: 'series', title: T.title, match: (p) => p.name === 'series', kind: 'v2', load: () => import('./series.route.js') });
+export const ROUTE_ROW = Object.freeze({ key: 'series', nav: 'videos', title: T.title, match: (p) => p.name === 'series', kind: 'v2', load: () => import('./series.route.js') });
 
 /** deps (tests): api, say, win, hostname. */
 export async function render(pageEl, rest, params, deps = {}) {

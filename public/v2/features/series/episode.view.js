@@ -1,6 +1,7 @@
 // Phase 1: HTML generators for the Episode detail page. Pure functions; no DOM side-effects.
 // Shows the 8-step stepper and the ready check. All write buttons are absent (not disabled) in Phase 1.
 import { STRINGS } from '../../strings/en.js';
+import { loading, error } from '../../ui/state.js';
 
 const T = STRINGS.series;
 const TE = T.episode;
@@ -8,19 +9,15 @@ const TE = T.episode;
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escAttr = (s) => String(s ?? '').replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' }[c]));
 
+// 1 Dec: the shared states, like every v2 page — no extra live region (the page keeps exactly two; v2-live-regions test)
 /** Loading state HTML. */
 export function loadingHtml() {
-  return `<p class="se-loading" aria-live="polite" aria-busy="true">Loading…</p>`;
+  return String(loading({ shape: 'page' }));
 }
 
-/** Load-failed state HTML. */
+/** Load-failed state HTML (the Retry button carries data-action="retry"). */
 export function loadFailedHtml(why) {
-  return `
-<div class="se-fail" role="alert">
-  <p>${escHtml(T.loadFailed)}</p>
-  ${why ? `<p>${escHtml(why)}</p>` : ''}
-  <button class="pp-btn" type="button" data-action="retry">${escHtml(T.retry)}</button>
-</div>`;
+  return String(error({ what: why ? `${T.loadFailed} ${why}` : T.loadFailed, retryAction: 'retry' }));
 }
 
 /**
