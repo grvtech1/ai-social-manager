@@ -16,7 +16,13 @@ GitHub repo `grvtech1/aipop-backup`) and `Documents/AI-PopUp-work/README.md`.
   read-only snapshot of 11 Stage files in `src/reels/engine/vendor-stage/` (`node reels/_stage/render/app-drift.mjs` shows how old it is).
 - **3D reel engine** (repo `grvtech1/aipop-3d-kit`, in place at `AI-PopUp-work/reels/_kit3d`): source `runner/`; `src/reels/engine` is a copy made by
   `test/engine/sync-from-upstream.mjs`. Never edit the copy; fix the runner and re-sync.
-- The work folder's code is in four small private repos (stage-engine, 3d-kit, reel-engine, tools), each re-attached after a restore (guide section 5).
+- **Riso engine** (repo `grvtech1/aipop-riso-engine`, in place at `AI-PopUp-work/reels/_riso`) makes the "AI andar se" series (Ep.2-10 filed as
+  drafts by 1 Dec). Today the whole pipeline runs outside the app and files through the same import route; its state, draft ids and steps are in
+  `reels/_riso/docs/STATUS.md`. Bringing it into the app: `reels/_riso/docs/APP-INTEGRATION-PLAN.md`. Phase 1 here = `src/riso/` (episode
+  registry, read-only), `src/web/api-riso.js`, v2 page `public/v2/features/series/` (`#/series`, not in the menu), all behind setting
+  `risoReels.enabled` (off), with local-tools keys `risoWorkDir`, `risoLibDir`, `risoPythonExe`, `risoScratchDir`. The app never runs the
+  riso render yet.
+- The work folder's code is in five small private repos (stage-engine, riso-engine, 3d-kit, reel-engine, tools), each re-attached after a restore (guide section 5).
   Its content and data (one folder per reel, carousels, avatar data, notes) are in no repo, only the nightly backup (`grvtech1/aipop-backup`, Drive).
 - Windows user must be `Gaurav`: engine scripts and Claude's memory use `C:/Users/Gaurav/...` paths.
 
