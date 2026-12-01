@@ -59,5 +59,7 @@ export function screenRoutes({ ui = null, contentId = null, reviewId = null, pos
     ...(v2 && recordId ? [['record', `#/record/${recordId}`, null, '.pp-rec__line'], ['record-next', `#/record/${recordId}`, 'click:[data-action="next"]', '.pp-rec__line']] : []),
     ...(v2 && recordEmptyId ? [['record-empty', `#/record/${recordEmptyId}`, null, '.pp-rec__sub']] : []),
     ...(v2 ? [['record-bad', '#/record/', null, '.pp-rec']] : []),
+    // Series (v2 only, 1 Dec): with risoReels off (the default) the page shows its plain "turned off" panel
+    ...(v2 ? [['series', '#/series', null, '.sr-disabled, .sr-page, .sr-empty']] : []),
   ];
 }

@@ -72,8 +72,10 @@ test('the v2 run opens the matching v2 view for each of them, under the same nam
     ['setup-production', '#/settings/voice', null, '#pps-sample-btn'],
     ['setup-ai', '#/settings/ai', null, '.pp-set-legs'],
   ]);
-  const shared = (routes) => names(routes).filter((n) => !/^(record|teleprompter|post-item-look)/.test(n));
+  // 1 Dec: 'series' (the riso series page) is v2-only like the record pages: it has no v1 twin to pair with
+  const shared = (routes) => names(routes).filter((n) => !/^(record|teleprompter|post-item-look|series)/.test(n));
   assert.deepEqual(shared(v2), shared(screenRoutes({ ...IDS, ui: null })), 'scripts/smoke/visual-diff.mjs pairs the two runs by name');
+  assert.ok(names(v2).includes('series') && !names(screenRoutes({ ...IDS, ui: null })).includes('series'), 'the Series page is shot in the v2 run only');
   assert.equal('studio-review' in byName(screenRoutes({ ...IDS, ui: '2', reviewId: null })), false);
 });
 

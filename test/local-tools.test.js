@@ -14,7 +14,7 @@ test('the Piper paths come only from data/local-tools.json', () => {
   try {
     fs.rmSync(file, { force: true });
     // 30 Oct 2026: the animated presenter's rig, Rhubarb and gsap paths are local-only too (programs and files the app runs).
-    const none = { piperExe: '', piperModel: '', publicBaseUrl: '', pythonExe: '', cloudflaredExe: '', animatedRigDir: '', animatedRhubarbPath: '', animatedGsapPath: '', reelChromeExe: '', reelPuppeteerDir: '', reelEngineScratchDir: '' }; // R3-PORT: the reel engine's three
+    const none = { piperExe: '', piperModel: '', publicBaseUrl: '', pythonExe: '', cloudflaredExe: '', animatedRigDir: '', animatedRhubarbPath: '', animatedGsapPath: '', reelChromeExe: '', reelPuppeteerDir: '', reelEngineScratchDir: '', risoWorkDir: '', risoLibDir: '', risoPythonExe: '', risoScratchDir: '' }; // R3-PORT: the reel engine's three; 1 Dec: the riso series' four (local only)
     assert.deepEqual(localTools(), none, 'no file: not set up (a value stored in the settings earlier is not used)');
     fs.writeFileSync(file, JSON.stringify({ piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' }));
     assert.deepEqual(localTools(), { ...none, piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' });
@@ -23,7 +23,7 @@ test('the Piper paths come only from data/local-tools.json', () => {
   } finally {
     fs.rmSync(file, { force: true });
   }
-  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel', 'publishing.instagram.publicBaseUrl', 'ai.local.baseUrl', 'presenter.animated.rigDir', 'presenter.animated.rhubarbPath', 'presenter.animated.gsapPath', 'engineReels.chromeExe', 'engineReels.puppeteerDir', 'engineReels.scratchDir']);
+  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel', 'publishing.instagram.publicBaseUrl', 'ai.local.baseUrl', 'presenter.animated.rigDir', 'presenter.animated.rhubarbPath', 'presenter.animated.gsapPath', 'engineReels.chromeExe', 'engineReels.puppeteerDir', 'engineReels.scratchDir', 'risoReels.workDir', 'risoReels.libDir', 'risoReels.pythonExe', 'risoReels.scratchDir']);
 });
 
 // ---- Fix 3: AI baseUrl allow-list (guards against SSRF via a stolen session) ----
