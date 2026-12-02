@@ -111,9 +111,9 @@ test('a Facebook Reel is published with the approved Instagram caption, once; it
   assert.throws(() => m.schedulePublishing(db, settings, item.id, { platforms: ['facebook'] }), /Already posted on facebook/);
 
   const snap = await m.collectSnapshot({ db, secrets, settings, postId, label: '24h' });
-  assert.equal(snap.metrics, 2);
+  assert.equal(snap.metrics, 1);
   const seen = Object.fromEntries(db.all("SELECT metric, value FROM metric_observations WHERE post_id = ? AND platform = 'facebook'", postId).map((r) => [r.metric, r.value]));
-  assert.deepEqual(seen, { views: 77, reach: 120 });
+  assert.deepEqual(seen, { views: 77 }, 'reach is no longer asked for (Facebook refuses it for Reels)');
   db.close();
 });
 

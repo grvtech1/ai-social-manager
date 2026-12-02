@@ -239,9 +239,10 @@ test('an image post: each picture uploaded unpublished from the file itself, the
   }
 });
 
-test('Reel numbers: plays, reach, watch time, reactions, comments and shares, followers', async () => {
+test('Reel numbers: plays, watch time, reactions, comments and shares, followers in ONE request; reach is not asked for', async () => {
+  const asked = [];
   const { fb, close } = await graph({
-    'GET /v26.0/9101/video_insights': {
+    'GET /v26.0/9101/video_insights': (r) => { asked.push(r.query.get('metric')); return {
       data: [
         { name: 'fb_reels_total_plays', values: [{ value: 1520 }] },
         { name: 'blue_reels_play_count', values: [{ value: 1300 }] },
@@ -253,12 +254,16 @@ test('Reel numbers: plays, reach, watch time, reactions, comments and shares, fo
         { name: 'post_video_likes_by_reaction_type', values: [{ value: { REACTION_LIKE: 40, REACTION_LOVE: 5 } }] },
         { name: 'post_video_social_actions', values: [{ value: { COMMENT: 9, SHARE: 4 } }] },
       ],
-    },
+    }; },
   });
   try {
     const { values, unavailable } = await fb.facebookReelInsights({ token: TOKEN_PAGE_A, version: 'v26.0', videoId: '9101' });
-    assert.deepEqual(values, { views: 1520, plays: 1300, replays: 220, reach: 2400, fb_reels_avg_watch_time: 7350, fb_reels_view_total_time: 11172000, follows: 6, likes: 45, comments: 9, shares: 4 });
-    assert.deepEqual(unavailable, {});
+    // Facebook refuses post_impressions_unique for Reels ("(#100) The value must be a valid insights metric", 37 Reels by
+    // 2 Dec 2026): asking for it failed the whole batch and cost nine single requests per Reel.
+    assert.equal(asked.length, 1, 'one batch request');
+    assert.ok(!asked[0].split(',').includes('post_impressions_unique'));
+    assert.deepEqual(values, { views: 1520, plays: 1300, replays: 220, fb_reels_avg_watch_time: 7350, fb_reels_view_total_time: 11172000, follows: 6, likes: 45, comments: 9, shares: 4 });
+    assert.deepEqual(unavailable, { reach: fb.FB_REEL_REACH_UNAVAILABLE });
   } finally {
     close();
   }
@@ -334,12 +339,13 @@ test('the daily check: a refused token is expired, a removed permission is an er
 });
 
 test('Reel numbers: when some are refused, each missing one carries its own reason', async () => {
+  const asked = [];
   const { fb, close } = await graph({
     'GET /v26.0/9101/video_insights': (r) => {
       const metric = r.query.get('metric');
+      asked.push(...metric.split(','));
       if (metric.includes(',')) return { http: 400, json: { error: { message: 'Invalid metric in the list', code: 100 } } };
       if (metric === 'post_video_social_actions') return { http: 400, json: { error: { message: 'Social actions are not available for this Reel', code: 100 } } };
-      if (metric === 'post_impressions_unique') return { http: 400, json: { error: { message: 'Reach is not ready yet', code: 100 } } };
       return { data: [{ name: metric, values: [{ value: metric === 'post_video_likes_by_reaction_type' ? { REACTION_LIKE: 3 } : 10 }] }] };
     },
   });
@@ -347,10 +353,11 @@ test('Reel numbers: when some are refused, each missing one carries its own reas
     const { values, unavailable } = await fb.facebookReelInsights({ token: TOKEN_PAGE_A, version: 'v26.0', videoId: '9101' });
     assert.equal(values.views, 10);
     assert.equal(values.likes, 3);
-    assert.equal(unavailable.reach, 'Reach is not ready yet');
+    assert.equal(unavailable.reach, fb.FB_REEL_REACH_UNAVAILABLE);
     assert.equal(unavailable.comments, 'Social actions are not available for this Reel');
     assert.equal(unavailable.shares, 'Social actions are not available for this Reel');
     assert.ok(!('views' in unavailable));
+    assert.ok(!asked.includes('post_impressions_unique'), 'the refused reach metric is not asked for in the fallback either');
   } finally {
     close();
   }

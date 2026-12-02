@@ -29,9 +29,15 @@ export const REEL_MAX_SECONDS = 90;
 const NUMERIC_ID = /^\d{1,30}$/;
 const POST_ID = /^\d{1,30}(_\d{1,30})?$/;
 // Reel metrics (video_insights, lifetime) and where each name the app stores comes from.
-const REEL_METRICS = Object.freeze(['fb_reels_total_plays', 'blue_reels_play_count', 'fb_reels_replay_count', 'post_impressions_unique', 'post_video_avg_time_watched', 'post_video_view_time', 'post_video_followers', 'post_video_likes_by_reaction_type', 'post_video_social_actions']);
-const AS = Object.freeze({ fb_reels_total_plays: 'views', blue_reels_play_count: 'plays', fb_reels_replay_count: 'replays', post_impressions_unique: 'reach', post_video_followers: 'follows' });
+// Reach (post_impressions_unique) is not asked for: Facebook refuses it for Reels ("(#100) The value must be a valid
+// insights metric", 37 Reels by 2 Dec 2026), and one refused name failed the whole batch, costing nine single requests
+// per Reel. Reach stays a listed number, shown as unavailable with this reason.
+export const FB_REEL_REACH_UNAVAILABLE = 'Facebook no longer gives Reel reach (post_impressions_unique is refused for Reels)';
+const REEL_METRICS = Object.freeze(['fb_reels_total_plays', 'blue_reels_play_count', 'fb_reels_replay_count', 'post_video_avg_time_watched', 'post_video_view_time', 'post_video_followers', 'post_video_likes_by_reaction_type', 'post_video_social_actions']);
+const AS = Object.freeze({ fb_reels_total_plays: 'views', blue_reels_play_count: 'plays', fb_reels_replay_count: 'replays', post_video_followers: 'follows' });
 const SOURCE = Object.freeze({
+  // reach keeps its key so FB_METRICS lists it (shown as unavailable); its source name is not requested any more. If Facebook
+  // gives Reel reach again: add it back to REEL_METRICS and AS, and drop the reach line in facebookReelInsights' unavailable loop.
   views: 'fb_reels_total_plays', plays: 'blue_reels_play_count', replays: 'fb_reels_replay_count', reach: 'post_impressions_unique', follows: 'post_video_followers',
   fb_reels_avg_watch_time: 'post_video_avg_time_watched', fb_reels_view_total_time: 'post_video_view_time', likes: 'post_video_likes_by_reaction_type',
   comments: 'post_video_social_actions', shares: 'post_video_social_actions',
@@ -424,6 +430,8 @@ export async function facebookReelInsights({ token, version, videoId }) {
     values.shares = pick(raw.post_video_social_actions, 'share');
   }
   // Each missing number with its own reason: the refusal of the metric it comes from, if Facebook gave one.
-  for (const name of FB_METRICS) if (!(name in values)) unavailable[name] = refused[SOURCE[name]] ?? 'Not returned by the API for this Reel';
+  for (const name of FB_METRICS) {
+    if (!(name in values)) unavailable[name] = name === 'reach' ? FB_REEL_REACH_UNAVAILABLE : refused[SOURCE[name]] ?? 'Not returned by the API for this Reel';
+  }
   return { values, unavailable };
 }
