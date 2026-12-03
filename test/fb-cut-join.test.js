@@ -126,3 +126,72 @@ test('fbVersionJob: timings derived from captions carry each scene\'s last-word 
   assert.ok(scenes?.length > 0, 'derived scenes reach the cut');
   assert.ok(scenes.every((s) => Number.isFinite(s.speechEnd) && s.speechEnd <= s.end + 1e-9 && s.speechEnd >= s.start - 1e-9), JSON.stringify(scenes));
 });
+
+// 3 Dec 2026, after the deploy: the live Ep.12 re-cut still showed 3 frames of the dropped scene. A riso import stores
+// its own scene times (timings.scenes, from the import timeline) WITHOUT speechEnd, so the caption path above never
+// ran. Its caption lines (timings.importTimeline.captions, each with its end) give the last-word time of every scene.
+const IMPORT_SCENES = TIMINGS.map(({ speechEnd, ...t }) => t);
+const IMPORT_CAPTIONS = [
+  { start: 0, end: 11.5, words: [] },
+  { start: 12, end: 30, words: [] },
+  { start: 31.92, end: 35.68, words: [] }, // the last line of 'mech'
+  { start: 35.92, end: 52.6, words: [] },
+  { start: 53.04, end: 89.4, words: [] },
+  { start: 90, end: 100.8, words: [] },
+];
+
+test('withImportSpeechEnds: each stored scene gets the end of its last caption line, clamped into the scene', async () => {
+  const { withImportSpeechEnds } = await import('../src/content/fb-version-job.js');
+  const out = withImportSpeechEnds(IMPORT_SCENES, { captions: IMPORT_CAPTIONS });
+  assert.deepEqual(out.map((s) => s.speechEnd), [11.5, 35.68, 52.6, 89.4, 100.8]);
+  assert.ok(IMPORT_SCENES.every((s) => !('speechEnd' in s)), 'the stored scenes are not changed');
+  const late = withImportSpeechEnds([{ sceneId: 'a', start: 0, end: 5 }], { captions: [{ start: 1, end: 7 }] });
+  assert.equal(late[0].speechEnd, 5, 'a line running past the scene end is clamped to it');
+});
+
+test('withImportSpeechEnds: no import timeline, bad lines, a scene with no line, or speechEnd already known: left as it is', async () => {
+  const { withImportSpeechEnds } = await import('../src/content/fb-version-job.js');
+  assert.equal(withImportSpeechEnds(IMPORT_SCENES, undefined), IMPORT_SCENES);
+  assert.equal(withImportSpeechEnds(IMPORT_SCENES, { captions: 'x' }), IMPORT_SCENES);
+  const bad = withImportSpeechEnds(IMPORT_SCENES, { captions: [{ start: 'a', end: 3 }, null, { start: 0, end: Infinity }] });
+  assert.ok(bad.every((s) => !('speechEnd' in s)), JSON.stringify(bad));
+  const gap = withImportSpeechEnds([{ sceneId: 'a', start: 0, end: 5 }, { sceneId: 'b', start: 5, end: 9 }], { captions: [{ start: 0, end: 4 }] });
+  assert.equal(gap[0].speechEnd, 4);
+  assert.ok(!('speechEnd' in gap[1]), 'a scene with no caption line of its own gets none');
+  assert.equal(withImportSpeechEnds(TIMINGS, { captions: IMPORT_CAPTIONS }), TIMINGS, 'scenes that already carry speechEnd keep theirs');
+});
+
+test('fbVersionJob: an imported render with its own scene times uses the import timeline\'s line ends (the cut ends in the pause)', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { publishing: { platforms: ['youtube', 'instagram', 'facebook'] } });
+  const { createContentItem, addVersion } = await import('../src/content/store.js');
+  const { packageFromIdea } = await import('../src/scripting/template.js');
+  const { getIdea } = await import('../src/research/ideas.js');
+  const idea = getIdea('token-basics');
+  const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar, language: 'hinglish' });
+  const pkg = packageFromIdea(idea, settings);
+  const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
+  // The package's own scene ids on the 101.3 s timeline; each scene's caption line ends 0.3 s before the scene does.
+  const ids = pkg.scenes.map((s) => s.id);
+  assert.ok(ids.length >= 3, 'the idea package has at least 3 scenes');
+  const step = 101.3 / ids.length;
+  const scenes = ids.map((id, i) => ({ sceneId: id, start: i * step, end: i === ids.length - 1 ? 101.3 : (i + 1) * step }));
+  const captions = scenes.map((s) => ({ start: s.start, end: s.end - 0.3, words: [] }));
+  const keep = ids.filter((_, i) => i !== 1); // the second scene is left out
+  const renderId = newId('rnd');
+  const timings = { imported: { by: 'claude-code' }, scenes, timingMethod: 'external_edit_timeline', importTimeline: { schemaVersion: 1, fps: 30, durationS: 101.3, captions } };
+  db.run(
+    `INSERT INTO renders (id, content_id, version_id, status, dir, video_path, duration_s, tts_provider, timings_json, created_at, finished_at)
+     VALUES (?, ?, ?, 'succeeded', '/fake', '/fake/final.mp4', 101.3, 'upload', ?, datetime('now'), datetime('now'))`,
+    renderId, item.id, v.id, JSON.stringify(timings),
+  );
+  let seen = null;
+  const fakeMake = async ({ timings: t }) => { seen = t.scenes; return { file: 'final_fb.mp4', seconds: 80, sceneIds: keep, dropped: [ids[1]], droppedPoints: [] }; };
+  await fbVersionJob({ db, settings, renderId, manual: true, sceneIds: keep, _makeFbVersion: fakeMake });
+  assert.ok(seen, 'the cut was asked for');
+  assert.ok(Math.abs(seen[0].speechEnd - (scenes[0].end - 0.3)) < 1e-9, JSON.stringify(seen[0]));
+  const plan = fbParts(pkg, seen, 101.3, keep);
+  assert.ok(Math.abs(plan.parts[0].end - (scenes[0].end - JOIN_LEAD_SECONDS)) < 1e-9, `ends at ${plan.parts[0].end}, scene ends ${scenes[0].end}`);
+  const stored = JSON.parse(db.get('SELECT timings_json FROM renders WHERE id = ?', renderId).timings_json);
+  assert.ok(stored.scenes.every((s) => !('speechEnd' in s)), 'the stored scene times are not rewritten');
+});

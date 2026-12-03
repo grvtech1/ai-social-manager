@@ -46,6 +46,26 @@ function speechEndOf(scene) {
   return Number.isFinite(last) ? { speechEnd: Math.min(scene.end, Math.max(scene.start, last)) } : {};
 }
 
+/**
+ * An imported finished video (riso / Stage import) stores its own scene times in timings.scenes, from its import
+ * timeline, without the last-word time; the picture there changes a few frames before the next scene's first word
+ * (Ep.12, 3 Dec: 3 frames of a dropped scene at the join). Its caption lines (importTimeline.captions, each
+ * { start, end }) give each scene's speechEnd: the end of the last line that starts inside it, clamped into the
+ * scene. Returns new scene objects; returns `scenes` itself when there is nothing to add.
+ */
+export function withImportSpeechEnds(scenes, importTimeline) {
+  const lines = Array.isArray(importTimeline?.captions)
+    ? importTimeline.captions.filter((c) => Number.isFinite(c?.start) && Number.isFinite(c?.end))
+    : [];
+  if (!lines.length || scenes.some((s) => Number.isFinite(s.speechEnd))) return scenes;
+  return scenes.map((s) => {
+    const own = lines.filter((c) => c.start >= s.start - 1e-6 && c.start < s.end - 1e-6);
+    if (!own.length) return s;
+    const last = Math.max(...own.map((c) => c.end));
+    return { ...s, speechEnd: Math.min(s.end, Math.max(s.start, last)) };
+  });
+}
+
 function timingsWithoutScenes({ render, timings, version }) {
   const captionPath = render.srt_path || render.vtt_path;
   const pkgScenes = version.package.scenes ?? [];
@@ -90,7 +110,10 @@ export async function fbVersionJob({ db, settings, renderId, manual = false, sce
 
   let effectiveTimings = timings;
   let source = null; // where the point times came from when the render has none: 'captions' or 'estimated'
-  if (!(timings.scenes ?? []).length) {
+  if ((timings.scenes ?? []).length) {
+    // Only for the cut: the stored scene times are not rewritten (the UPDATE below writes `timings`, not this copy).
+    effectiveTimings = { ...timings, scenes: withImportSpeechEnds(timings.scenes, timings.importTimeline) };
+  } else {
     const derived = timingsWithoutScenes({ render, timings, version });
     if (derived.skipped) return { skipped: derived.skipped };
     ({ timings: effectiveTimings, source } = derived);
