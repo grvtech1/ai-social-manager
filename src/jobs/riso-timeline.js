@@ -97,8 +97,8 @@ export async function risoTimelineJob(payload, ctx, opts = {}) {
       });
     }
 
-    // 8. Publish timeline.json to reels/<reel>/app/ so Claude can read it
-    _publishTimeline(reel, result.timelineJson);
+    // 8. Publish timeline.json + mouth.json to reels/<reel>/app/ (Claude reads the timing; the stills need both)
+    _publishTimeline(reel, result.timelineJson, result.mouthText);
 
     updateStep(db, stepId, {
       status: 'done',
@@ -123,9 +123,14 @@ export async function risoTimelineJob(payload, ctx, opts = {}) {
   }
 }
 
-/** Write timeline.json to reels/<reel>/app/timeline/timeline.json (overwrite). */
-function _publishTimeline(reelDir, timelineJson) {
+/** Write timeline.json (and the mouth.json built with it) to reels/<reel>/app/timeline/ (overwrite). */
+function _publishTimeline(reelDir, timelineJson, mouthText) {
   const appTl = path.join(reelDir, 'app', 'timeline');
   fs.mkdirSync(appTl, { recursive: true });
   fs.writeFileSync(path.join(appTl, 'timeline.json'), JSON.stringify(timelineJson, null, 2) + '\n', 'utf8');
+  // The mouth track that belongs to this timing, byte for byte; an old one is removed so the stills never pair new
+  // timing with an old mouth.
+  const mouthFile = path.join(appTl, 'mouth.json');
+  if (typeof mouthText === 'string') fs.writeFileSync(mouthFile, mouthText, 'utf8');
+  else fs.rmSync(mouthFile, { force: true });
 }

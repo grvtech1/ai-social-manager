@@ -177,6 +177,30 @@ test('risoTimelineJob: fake build-timeline + score + readcheck (all OK) → step
   assert.equal(r.readcheck.total, 1);
 });
 
+test('risoTimelineJob: the mouth track is published with the timing, byte for byte; no mouth -> an old one is removed', async (t) => {
+  const db = freshDb('tl-mouth');
+  updateSettings(db, { risoReels: { enabled: true } }, 'test');
+  const dir = tmpDir(t);
+  const reel = path.join(dir, 'reels', 'ep-mouth');
+  fs.mkdirSync(path.join(reel, 'stage'), { recursive: true });
+  const episode = insertEpisode(db, { reelRel: 'ep-mouth', series: 'test', number: 3, title: 'Mouth', manifestSha: 'm1' });
+  const voiceStep = insertStep(db, { episodeId: episode.id, kind: 'voice', status: 'accepted', inputKey: 'k-vm', engineSha: null });
+  updateStep(db, voiceStep.id, { status: 'accepted', resultJson: { voiceDir: 'vo_v1' } });
+  const run = async (key, mouthText) => {
+    const step = insertStep(db, { episodeId: episode.id, kind: 'timeline', status: 'queued', parentId: voiceStep.id, inputKey: key, engineSha: 'e' });
+    await risoTimelineJob({ stepId: step.id }, { db, getSettings: () => getSettings(db), log: () => {} }, {
+      _fakeBuild: async () => ({ timelineJson: { dur: 1, lines: [] }, mouthText, readcheck: { ok: true, total: 0, lines: [] }, engineSha: 'e', voiceDir: 'vo_v1' }),
+      _reelsRoot: path.join(dir, 'reels'),
+    });
+  };
+  const mouthFile = path.join(reel, 'app', 'timeline', 'mouth.json');
+  const text = '{"fps":30,"v":[0,1,2]}\n';
+  await run('k-m1', text);
+  assert.equal(fs.readFileSync(mouthFile, 'utf8'), text);
+  await run('k-m2', null);
+  assert.equal(fs.existsSync(mouthFile), false);
+});
+
 test('risoTimelineJob: fake build fails → step marked failed', async (t) => {
   const db = freshDb('tl-fail');
   updateSettings(db, { risoReels: { enabled: true } }, 'test');
@@ -248,4 +272,66 @@ test('risoStillsJob: fake capture → step done with sheet path', async (t) => {
   const r = JSON.parse(updated.result_json);
   assert.equal(r.count, 5);
   assert.equal(r.stageTreeSha, 'abc123');
+});
+
+// ── buildTimeline uses the pack's sync.mjs --pack and the STAGE copies (real Ep.4 acceptance found both) ──────────
+import { buildTimeline } from '../src/riso/timeline/build.js';
+
+function fakeBuildWorld(t) {
+  const root = tmpDir(t);
+  const marks = path.join(root, 'marks');
+  fs.mkdirSync(marks);
+  const j = (p) => JSON.stringify(p.split(path.sep).join('/'));
+  // A fake pack: sync.mjs copies build-timeline.mjs into the stage and records its arguments.
+  const pack = path.join(root, 'pack');
+  fs.mkdirSync(pack);
+  fs.writeFileSync(path.join(pack, 'build-timeline.mjs'), [
+    "import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';",
+    'const here = path.dirname(fileURLToPath(import.meta.url));',
+    `fs.writeFileSync(${j(path.join(marks, 'tl-here.txt'))}, here);`,
+    "fs.writeFileSync(path.join(here, 'timeline.json'), '{\"dur\":1,\"lines\":[]}');",
+  ].join('\n'));
+  fs.writeFileSync(path.join(pack, 'sync.mjs'), [
+    "import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';",
+    'const here = path.dirname(fileURLToPath(import.meta.url));',
+    `fs.writeFileSync(${j(path.join(marks, 'sync-args.json'))}, JSON.stringify(process.argv.slice(2)));`,
+    "fs.copyFileSync(path.join(here, 'build-timeline.mjs'), path.join(process.argv[2], 'build-timeline.mjs'));",
+  ].join('\n'));
+  // A fake lemo lib whose events.mjs writes an events file.
+  const lib = path.join(root, 'lib');
+  fs.mkdirSync(path.join(lib, 'core', 'render'), { recursive: true });
+  fs.writeFileSync(path.join(lib, 'core', 'render', 'events.mjs'),
+    "import fs from 'node:fs'; const a = process.argv; fs.writeFileSync(a[a.indexOf('--out') + 1], '[]');");
+  // A reel with a stage and an accepted voice.
+  const reel = path.join(root, 'reel');
+  fs.mkdirSync(path.join(reel, 'stage'), { recursive: true });
+  fs.writeFileSync(path.join(reel, 'stage', 'episode.js'), 'export default {};\n');
+  fs.mkdirSync(path.join(reel, 'voice', 'vo_v1'), { recursive: true });
+  fs.writeFileSync(path.join(reel, 'voice', 'vo_v1', 'vo.wav'), 'RIFF');
+  return { root, marks, pack, lib, reel };
+}
+
+test('buildTimeline: engine files come from the pack sync.mjs --pack, and build-timeline runs from the stage copy', async (t) => {
+  const w = fakeBuildWorld(t);
+  await assert.rejects(buildTimeline({
+    reelDir: w.reel, scratchDir: path.join(w.root, 'scratch'), engineDir: w.pack, engineSha: '0123456789ab', voiceDir: 'vo_v1',
+    risoWorkDir: w.root, risoRigDir: w.root, risoMouthModule: '', lemoLibDir: w.lib,
+    risoPythonExe: path.join(w.root, 'no-python.exe'), // score.py is the next step: it fails here, after the parts under test
+  }));
+  const args = JSON.parse(fs.readFileSync(path.join(w.marks, 'sync-args.json'), 'utf8'));
+  assert.deepEqual(args.slice(1), ['--pack', '0123456789ab']);
+  assert.equal(path.basename(args[0]), 'stage');
+  const here = fs.readFileSync(path.join(w.marks, 'tl-here.txt'), 'utf8');
+  assert.equal(path.resolve(here), path.resolve(args[0]), 'build-timeline.mjs must run from the stage copy, not the pack');
+});
+
+test('buildTimeline: an engine id that is not 12 hex characters is refused before any script runs', async (t) => {
+  const w = fakeBuildWorld(t);
+  for (const bad of ['fake', '../x', '0123456789abc', '']) {
+    await assert.rejects(buildTimeline({
+      reelDir: w.reel, scratchDir: path.join(w.root, `scratch-${bad.length}`), engineDir: w.pack, engineSha: bad, voiceDir: 'vo_v1',
+      risoWorkDir: w.root, risoRigDir: w.root, risoMouthModule: '', lemoLibDir: w.lib, risoPythonExe: 'x',
+    }), /not valid/);
+  }
+  assert.equal(fs.existsSync(path.join(w.marks, 'sync-args.json')), false);
 });
