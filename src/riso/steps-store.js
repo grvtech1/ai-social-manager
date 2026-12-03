@@ -91,3 +91,9 @@ export function updateStep(db, id, { status, resultJson = null, error = null }) 
   );
   return getStepById(db, id);
 }
+/** Record the output path of a completed step (relative to the reel folder). */
+export function setStepOutRel(db, id, outRel) {
+  const now = nowIso();
+  db.run('UPDATE riso_steps SET out_rel = ?, updated_at = ? WHERE id = ?', outRel, now, id);
+  return getStepById(db, id);
+}
