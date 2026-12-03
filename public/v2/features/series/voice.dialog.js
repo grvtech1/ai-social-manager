@@ -30,7 +30,9 @@ export function buildVoiceDialog({ accounts, runsInUse, maxRuns, lineCount, seed
   const estimateMin = Math.round(lineCount * ESTIMATE_MIN_PER_LINE * seeds.length / 8);
   const estimateRange = `${Math.max(1, estimateMin - 10)}–${estimateMin + 10} min`;
 
-  let selectedAccount = (accounts.find((a) => a.isDefault) ?? accounts[0])?.owner ?? null;
+  // Only the default (slot 1) account may be pre-selected. Never fall back to accounts[0]
+  // — that could silently pick a brother's slot when slot 1 owner is not yet known.
+  let selectedAccount = accounts.find((a) => a.isDefault)?.owner ?? null;
 
   const dialog = el('div');
   dialog.setAttribute('role', 'dialog');

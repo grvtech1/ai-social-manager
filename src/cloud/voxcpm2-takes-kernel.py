@@ -1,4 +1,4 @@
-﻿# APP COPY — do not edit directly.
+# APP COPY — do not edit directly.
 # Source: tools/voice/voxcpm2_kernel.py
 # Source sha256: a44ded4811694962efe89e606b38ffad3de8d641cf318d28e278cb473adcb4b1
 # Pinned model revision: openbmb/VoxCPM2 @ 32279effe8c19989596f05d353d1447f51d9e915
@@ -44,9 +44,9 @@ def norm(text):
     """Compare spoken words, not spelling (same as the IndicF5 takes kernel): no punctuation or spaces,
     nukta off, chandrabindu folded into anusvara."""
     text = unicodedata.normalize('NFD', text)
-    text = text.replace('à¤¼', '').replace('à¤', 'à¤‚')
+    text = text.replace('़', '').replace('ँ', 'ं')
     text = unicodedata.normalize('NFC', text)
-    return re.sub(r'[\s\.,!?à¥¤à¥¥\-"\'():;]', '', text)
+    return re.sub(r'[\s\.,!?।॥\-"\'():;]', '', text)
 
 
 def hear_takes(lines, report):

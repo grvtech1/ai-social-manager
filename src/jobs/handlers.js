@@ -697,16 +697,16 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Payload: { runId }
     // Laptop only; queued via POST /api/riso/episodes/:id/voice.
     'riso.voice.dispatch': (payload, ctx) =>
-      dispatchRisoVoiceRun({ db, secrets: ctx.secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
+      dispatchRisoVoiceRun({ db, secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
 
     // Phase 6: poll the Kaggle notebook for a riso takes run.
     // Payload: { runId }
     'riso.voice.poll': (payload, ctx) =>
-      pollRisoVoiceRun({ db, secrets: ctx.secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
+      pollRisoVoiceRun({ db, secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
 
     // Phase 6: download the raw takes from the completed Kaggle notebook.
     // Payload: { runId }
     'riso.voice.collect': (payload, ctx) =>
-      collectRisoVoiceTakes({ db, secrets: ctx.secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
+      collectRisoVoiceTakes({ db, secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
   };
 }

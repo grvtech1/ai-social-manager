@@ -17,6 +17,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { getItem } from '../content/store.js';
 import { KAGGLE_SLUG } from './kaggle.js';
 import { KAGGLE_OWNER, kaggleFor, kaggleForOwner, overBudget, slotFor, recordUsage } from './accounts.js';
+import { slotsAvailable } from '../riso/voice/slots.js';
 import { cleanupKaggle } from './kaggle-cleanup.js';
 import { segmentUnits } from '../voice/segment-units.js';
 import { transliterate } from '../voice/transliterate.js';
@@ -248,6 +249,11 @@ export const KAGGLE_VOICE_ENGINES = new Set(['indicf5', 'voxcpm2']);
 export function queueVoiceRun(db, settings, secrets, { contentId, versionId, refAssetId, engine: engineOverride = null }) {
   if (!slotFor(settings, secrets, 'voice')) {
     throw new AppError('kaggle_token_missing', 'No Kaggle token is saved for voice runs (Setup → Secrets)', { status: 412, hint: 'Save a Kaggle API token in Setup → Secrets.' });
+  }
+  // M5: Both tables share the same Kaggle GPU slots — check combined count before inserting.
+  if (!slotsAvailable(db, settings)) {
+    const max = settings?.risoReels?.maxKaggleVoiceRuns ?? 2;
+    throw new AppError('kaggle_slots_full', `All ${max} Kaggle voice run slots are in use (including riso runs). Wait for one to finish.`, { status: 409 });
   }
   return db.tx(() => {
     const busy = db.get(`SELECT id FROM voice_runs WHERE content_id = ? AND status IN (${ACTIVE.map(() => '?').join(', ')})`, contentId, ...ACTIVE);
