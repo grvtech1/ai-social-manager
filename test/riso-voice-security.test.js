@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { freshDb, settingsFor } from './helpers.js';
 import { newId, nowIso } from '../src/core/util.js';
@@ -936,5 +937,39 @@ test('step lifecycle: cancel + poll settle → voice step becomes cancelled', as
   assert.equal(run.status, 'cancelled', 'run must be cancelled after settle');
   const step = db.get('SELECT * FROM riso_steps WHERE id = ?', stepId);
   assert.equal(step.status, 'cancelled', 'voice step must be cancelled after settle');
+  db.close();
+});
+
+// ─── Reference folder: his clip lives outside the work folder (AI-PopUp-review/180-VOICESTUDIO-BLIND/ref) ───────────
+// Found at integration (3 Dec): dispatch looked in <work>/voice/ref, which does not exist on his laptop.
+
+test('ref folder: a reference folder outside the work folder is used (risoVoiceRefDir / _refDir)', async () => {
+  const db = freshDb('rvs-refdir');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-refdir', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+  // Move the fixture's ref files to a separate folder; the work folder no longer has voice/ref.
+  const refDir = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'rvs-blind-ref-'));
+  for (const f of ['ref_plus.wav', 'ref_text.txt']) fs.renameSync(path.join(workDir, 'voice', 'ref', f), path.join(refDir, f));
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _refDir: refDir, _reelsRoot: reelsRoot });
+  assert.ok(client.calls.includes('upload:ref.wav'));
+  assert.ok(client.calls.includes('upload:ref_text.txt'));
+  db.close();
+});
+
+test('ref folder: missing ref_text.txt in the reference folder stops the run before any upload', async () => {
+  const db = freshDb('rvs-refdir-missing');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-refdir-missing', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+  fs.rmSync(path.join(workDir, 'voice', 'ref', 'ref_text.txt'));
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot }).catch(() => {});
+  assert.equal(client.calls.filter((c) => String(c).startsWith('upload:')).length, 0, 'nothing may be uploaded');
   db.close();
 });
