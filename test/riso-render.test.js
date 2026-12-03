@@ -358,3 +358,20 @@ test('runChild: a clean exit returns its output; a failing exit rejects with the
     (err) => { assert.equal(err.code, 'riso_child_failed'); assert.match(err.message, /boom here/); return true; },
   );
 });
+
+// ── round 4: render output is stored relative to the riso scratch folder, resolved back inside it ──────
+test('scratch-paths: toScratchRel / fromScratchRel round trip and refuse escapes', async () => {
+  const { toScratchRel, fromScratchRel } = await import('../src/riso/render/scratch-paths.js');
+  const base = fs.mkdtempSync(path.join(tmpdir(), 'scr-'));
+  try {
+    const out = path.join(base, 'jobs', 'render-ep_1-123', 'out');
+    fs.mkdirSync(out, { recursive: true });
+    const rel = toScratchRel(base, out);
+    assert.equal(rel, 'jobs/render-ep_1-123/out', 'forward slashes, no drive, no user folder');
+    assert.equal(path.resolve(fromScratchRel(base, rel)), path.resolve(out));
+    assert.throws(() => toScratchRel(base, path.dirname(base)), /outside/i);
+    for (const bad of ['../x', 'jobs/../../x', '/abs/x', 'C:/abs/x', 'jobs\\..\\..\\x', '', 'jobs/./out']) {
+      assert.throws(() => fromScratchRel(base, bad), /scratch/i, `refuses ${JSON.stringify(bad)}`);
+    }
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
