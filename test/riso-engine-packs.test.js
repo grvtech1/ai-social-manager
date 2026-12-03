@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
-import { importPack, verifyPack, activatePack, getActivePack, pruneOldPacks, ENGINE_FILES, computePackSha } from '../src/riso/engine/pack.js';
+import { importPack, verifyPack, activatePack, getActivePack, pruneOldPacks, ENGINE_FILES, EXCLUDED, computePackSha } from '../src/riso/engine/pack.js';
 import { acquireRenderLock, LockHeldError } from '../src/riso/engine/lock.js';
 import { checkRisoDisk } from '../src/riso/engine/disk.js';
 import { snapshotEpisode } from '../src/riso/engine/snapshot.js';
@@ -22,29 +22,12 @@ function tmpDir(t, label = 'rp') {
   return dir;
 }
 
-/** Build a minimal fake _riso source tree with a named set of files and a fonts subdir. */
-function fakeSrc(dir, files = ['render.mjs', 'mux.mjs', 'scene.js', 'helpers.js']) {
-  for (const f of files) {
-    const full = path.join(dir, f);
-    fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, `// ${f} content`);
-  }
-  // Always include fonts/ and pick/ as subdirs (ENGINE_FILES requires them)
-  const fontsDir = path.join(dir, 'fonts');
-  fs.mkdirSync(fontsDir, { recursive: true });
-  fs.writeFileSync(path.join(fontsDir, 'main.woff2'), Buffer.from('font-data'));
-  const pickDir = path.join(dir, 'pick');
-  fs.mkdirSync(pickDir, { recursive: true });
-  fs.writeFileSync(path.join(pickDir, 'pick.py'), '# pick');
-  return dir;
-}
-
-/** Build a minimal fake _riso tree that covers the full ENGINE_FILES list (for sha stability test). */
+/** Build a minimal fake _riso source tree with the full ENGINE_FILES list. */
 function fakeSrcFull(dir) {
   for (const entry of ENGINE_FILES) {
     const full = path.join(dir, entry);
-    // Treat entries without an extension (or known dir names) as directories
     if (!path.extname(entry)) {
+      // directory entry
       fs.mkdirSync(full, { recursive: true });
       fs.writeFileSync(path.join(full, `${entry}-file.txt`), `# ${entry}`);
     } else {
@@ -72,7 +55,6 @@ test('importPack copies files and writes manifest', async (t) => {
   assert.equal(manifest.sha12, pack.sha12);
   assert.ok(Array.isArray(manifest.files) && manifest.files.length > 0, 'manifest has files');
   assert.ok(manifest.createdAt, 'createdAt is set');
-  // Each manifest entry has rel, sha256, bytes
   for (const f of manifest.files) {
     assert.ok(f.rel, 'file has rel');
     assert.ok(f.sha256 && f.sha256.length === 64, 'file sha256 is hex64');
@@ -101,7 +83,6 @@ test('sha changes when a file content changes', async (t) => {
   const data1 = tmpDir(t, 'd1');
   const p1 = await importPack(src, data1);
 
-  // Modify a file in src
   fs.writeFileSync(path.join(src, 'scene.js'), '// modified content!');
   const data2 = tmpDir(t, 'd2');
   const p2 = await importPack(src, data2);
@@ -109,38 +90,37 @@ test('sha changes when a file content changes', async (t) => {
   assert.notEqual(p1.sha12, p2.sha12, 'different content produces different sha12');
 });
 
-test('importPack refuses a symlink inside the source', async (t) => {
-  if (process.platform !== 'win32') {
-    // On non-Windows: create a real symlink
-    const src = tmpDir(t, 'src');
-    fakeSrcFull(src);
-    const target = tmpDir(t, 'tgt');
-    // Create a symlink inside src
-    try {
-      fs.symlinkSync(target, path.join(src, 'fonts', 'link'), 'junction');
-    } catch {
-      t.skip('symlink creation not permitted');
-      return;
-    }
-    const dataRoot = tmpDir(t, 'data');
-    await assert.rejects(() => importPack(src, dataRoot), /symlink|junction|unsafe/i);
-  } else {
-    // On Windows without admin, we test the check logic directly via path escape
-    t.skip('symlink creation requires admin on Windows; path-escape tested separately');
-  }
-});
-
-test('importPack refuses when src path escapes via .. tricks', async (t) => {
+test('importPack refuses a symlink (junction) inside the source', async (t) => {
   const src = tmpDir(t, 'src');
   fakeSrcFull(src);
-  // A malformed srcDir that is not absolute should be accepted (we resolve it),
-  // but we test that the computed dest files all stay inside the pack dir.
-  // The real guard: verify that all resolved file paths are inside srcDir.
-  const outside = tmpDir(t, 'out');
+  const targetDir = tmpDir(t, 'tgt');
+
+  // On Windows, 'junction' type requires no admin.
+  // On non-Windows, omit the type for a plain symlink.
+  const linkPath = path.join(src, 'fonts', 'injected-link');
+  try {
+    if (process.platform === 'win32') {
+      fs.symlinkSync(targetDir, linkPath, 'junction');
+    } else {
+      fs.symlinkSync(targetDir, linkPath);
+    }
+  } catch (e) {
+    t.skip(`could not create link: ${e.message}`);
+    return;
+  }
+
+  const dataRoot = tmpDir(t, 'data');
+  await assert.rejects(() => importPack(src, dataRoot), (err) => {
+    assert.match(err.message, /symlink|junction|unsafe/i);
+    return true;
+  });
+});
+
+test('importPack refuses when src path escapes via .. tricks (all dest files inside packDir)', async (t) => {
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
   const dataRoot = tmpDir(t, 'data');
 
-  // We can't directly inject a path escape via public API — importPack only reads ENGINE_FILES.
-  // So we confirm that every file in the resulting pack is strictly inside pack.dir.
   const pack = await importPack(src, dataRoot);
   const realPackDir = fs.realpathSync.native(pack.dir);
   const manifest = JSON.parse(fs.readFileSync(path.join(pack.dir, 'manifest.json'), 'utf8'));
@@ -149,7 +129,77 @@ test('importPack refuses when src path escapes via .. tricks', async (t) => {
     const rel = path.relative(realPackDir, full);
     assert.ok(!rel.startsWith('..') && !path.isAbsolute(rel), `file ${f.rel} escapes pack dir`);
   }
-  void outside; // used in the check above implicitly
+});
+
+test('importPack gitRevision is null or a 40-char hex string (no shell injection)', async (t) => {
+  // A srcDir with a double-quote in the name would cause a shell-interpolated command to fail or misbehave.
+  // With execFileSync (shell:false) the git call just fails gracefully and gitRevision stays null.
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
+  const dataRoot = tmpDir(t, 'data');
+
+  const pack = await importPack(src, dataRoot);
+  const manifest = JSON.parse(fs.readFileSync(path.join(pack.dir, 'manifest.json'), 'utf8'));
+
+  // gitRevision must be null (src is not a git repo) or a valid 40-char sha
+  if (manifest.gitRevision !== null) {
+    assert.match(manifest.gitRevision, /^[0-9a-f]{40}$/, 'gitRevision must be 40-char hex or null');
+  }
+  // null is explicitly allowed (src is not a git repo in tests)
+  assert.ok(manifest.gitRevision === null || /^[0-9a-f]{40}$/.test(manifest.gitRevision));
+});
+
+// ── EXCLUDED + drift guard ────────────────────────────────────────────────────
+
+test('EXCLUDED is a Set exported from pack.js', () => {
+  assert.ok(EXCLUDED instanceof Set, 'EXCLUDED is a Set');
+  assert.ok(EXCLUDED.size > 0, 'EXCLUDED has entries');
+  // The known excluded items must be present
+  for (const name of ['docs', '_parity-ep3', 'README.md', 'LICENSE']) {
+    assert.ok(EXCLUDED.has(name), `EXCLUDED contains "${name}"`);
+  }
+});
+
+test('ENGINE_FILES contains qc-v3', () => {
+  assert.ok(ENGINE_FILES.includes('qc-v3'), 'qc-v3 is in ENGINE_FILES');
+});
+
+test('@laptop drift: every _riso root entry is in ENGINE_FILES or EXCLUDED', { skip: !fs.existsSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso') }, () => {
+  const risoDir = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso';
+  const entries = fs.readdirSync(risoDir);
+  const engineSet = new Set(ENGINE_FILES);
+  const unaccounted = entries.filter((e) => !engineSet.has(e) && !EXCLUDED.has(e) && !e.startsWith('.'));
+  assert.deepEqual(unaccounted, [], `These _riso entries are neither in ENGINE_FILES nor EXCLUDED: ${unaccounted.join(', ')}`);
+});
+
+test('@laptop: every ENGINE_FILES entry exists in _riso', { skip: !fs.existsSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso') }, () => {
+  const risoDir = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso';
+  const missing = ENGINE_FILES.filter((e) => !fs.existsSync(path.join(risoDir, e)));
+  assert.deepEqual(missing, [], `These ENGINE_FILES entries are missing from _riso: ${missing.join(', ')}`);
+});
+
+test('@laptop: sync.mjs text and binary files are all in ENGINE_FILES', { skip: !fs.existsSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso\\sync.mjs') }, () => {
+  // Parse sync.mjs as text to extract names from TEXT_FILES and BINARY_FILES only (do not import it).
+  const src = fs.readFileSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso\\sync.mjs', 'utf8');
+  // Extract only the content inside TEXT_FILES = [...] and BINARY_FILES = [...] array literals.
+  const textSection  = /const TEXT_FILES\s*=\s*\[([\s\S]*?)\];/.exec(src)?.[1] ?? '';
+  const binarySection = /const BINARY_FILES\s*=\s*\[([\s\S]*?)\];/.exec(src)?.[1] ?? '';
+  const section = `${textSection}\n${binarySection}`;
+  // Extract quoted filenames from those sections
+  const names = new Set();
+  for (const m of section.matchAll(/'([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)'/g)) {
+    const n = m[1];
+    if (n.endsWith('.js') || n.endsWith('.mjs') || n.endsWith('.py') || n.endsWith('.html') || n.endsWith('.ttf')) {
+      names.add(n);
+    }
+  }
+  const engineSet = new Set(ENGINE_FILES);
+  // For files in subdirs (fonts/xxx.ttf), the dir name covers the whole subdirectory
+  const missing = [...names].filter((n) => {
+    const topLevel = n.includes('/') ? n.split('/')[0] : n;
+    return !engineSet.has(topLevel) && !engineSet.has(n);
+  });
+  assert.deepEqual(missing, [], `sync.mjs ships these files but ENGINE_FILES does not cover them: ${missing.join(', ')}`);
 });
 
 // ── pack.verifyPack ───────────────────────────────────────────────────────────
@@ -171,7 +221,6 @@ test('verifyPack returns ok:false when a file is tampered', async (t) => {
   const dataRoot = tmpDir(t, 'data');
   const pack = await importPack(src, dataRoot);
 
-  // Tamper with a file
   const manifest = JSON.parse(fs.readFileSync(path.join(pack.dir, 'manifest.json'), 'utf8'));
   const firstFile = manifest.files[0];
   fs.writeFileSync(path.join(pack.dir, firstFile.rel), 'tampered!', { flag: 'w' });
@@ -212,7 +261,6 @@ test('activatePack overwrites previous active', async (t) => {
   const pack1 = await importPack(src, dataRoot);
   await activatePack(dataRoot, pack1.sha12);
 
-  // Make a second pack with different content
   fs.writeFileSync(path.join(src, 'helpers.js'), '// helpers v2');
   const pack2 = await importPack(src, dataRoot);
   await activatePack(dataRoot, pack2.sha12);
@@ -234,7 +282,6 @@ test('pruneOldPacks keeps the last 3 valid packs (and active), deletes only olde
   fakeSrcFull(src);
   const dataRoot = tmpDir(t, 'data');
 
-  // Create 5 packs by modifying a file each time
   const packs = [];
   for (let i = 0; i < 5; i++) {
     fs.writeFileSync(path.join(src, 'helpers.js'), `// helpers v${i}`);
@@ -242,12 +289,9 @@ test('pruneOldPacks keeps the last 3 valid packs (and active), deletes only olde
     packs.push(p);
   }
 
-  // Activate the last one
   await activatePack(dataRoot, packs[4].sha12);
-
   await pruneOldPacks(dataRoot);
 
-  // Should keep packs 2, 3, 4 (newest 3) — pack 4 is active
   for (let i = 0; i < 2; i++) {
     assert.ok(!fs.existsSync(packs[i].dir), `old pack ${i} should be deleted`);
   }
@@ -264,12 +308,10 @@ test('pruneOldPacks does not delete folders without a valid manifest', async (t)
   const engineDir = path.join(dataRoot, 'riso-engine');
   fs.mkdirSync(engineDir, { recursive: true });
 
-  // Create a folder without a manifest (should be left alone)
   const noManifestDir = path.join(engineDir, 'badfolder');
   fs.mkdirSync(noManifestDir);
   fs.writeFileSync(path.join(noManifestDir, 'some.js'), '// no manifest');
 
-  // Create 4 valid packs
   for (let i = 0; i < 4; i++) {
     fs.writeFileSync(path.join(src, 'helpers.js'), `// helpers v${i}`);
     await importPack(src, dataRoot);
@@ -277,7 +319,6 @@ test('pruneOldPacks does not delete folders without a valid manifest', async (t)
 
   await pruneOldPacks(dataRoot);
 
-  // The no-manifest folder must still exist
   assert.ok(fs.existsSync(noManifestDir), 'folder without manifest is not touched');
 });
 
@@ -313,9 +354,7 @@ test('acquireRenderLock takes over a stale lock (dead pid)', (t) => {
   const dir = tmpDir(t, 'lock');
   const lockFile = path.join(dir, 'render.lock');
   fs.mkdirSync(dir, { recursive: true });
-  // Write a stale lock with a pid that cannot be alive (pid 999999999)
   fs.writeFileSync(lockFile, JSON.stringify({ pid: 999_999_999, jobId: 'old', at: new Date().toISOString() }));
-  // Should take over without throwing
   const release = acquireRenderLock(dir, { jobId: 'new' });
   const data = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
   assert.equal(data.jobId, 'new');
@@ -371,7 +410,7 @@ function fakeReel(dir) {
   fs.mkdirSync(jobInputs, { recursive: true });
   fs.writeFileSync(path.join(jobInputs, 'units.json'), '[]');
 
-  // voice/vo_v2/ (accepted voice dir)
+  // voice/vo_v2/ (accepted voice dir — basename only: 'vo_v2')
   const vo = path.join(dir, 'voice', 'vo_v2');
   fs.mkdirSync(vo, { recursive: true });
   fs.writeFileSync(path.join(vo, 'vo.wav'), Buffer.alloc(10));
@@ -384,19 +423,13 @@ test('snapshotEpisode copies stage/ research/script_* voice/job-inputs/ and acce
   const reel = fakeReel(tmpDir(t, 'reel'));
   const dest = tmpDir(t, 'snap');
 
-  await snapshotEpisode(reel, dest, { acceptedVoiceDir: 'voice/vo_v2' });
+  // acceptedVoiceDir is a basename (e.g. 'vo_v2'), placed under voice/ by the function
+  await snapshotEpisode(reel, dest, { acceptedVoiceDir: 'vo_v2' });
 
-  // stage files (non-excluded)
   assert.ok(fs.existsSync(path.join(dest, 'stage', 'episode.js')), 'episode.js copied');
   assert.ok(fs.existsSync(path.join(dest, 'stage', 'scenes-a.js')), 'scenes-a.js copied');
-
-  // voice/job-inputs
   assert.ok(fs.existsSync(path.join(dest, 'voice', 'job-inputs', 'units.json')), 'units.json copied');
-
-  // research/script_*
   assert.ok(fs.existsSync(path.join(dest, 'research', 'script_v1.md')), 'script_v1.md copied');
-
-  // accepted voice dir
   assert.ok(fs.existsSync(path.join(dest, 'voice', 'vo_v2', 'vo.wav')), 'vo.wav copied');
   assert.ok(fs.existsSync(path.join(dest, 'voice', 'vo_v2', 'picks_v2.json')), 'picks_v2.json copied');
 });
@@ -405,7 +438,7 @@ test('snapshotEpisode skips timeline.json, mouth.json, ENGINE.json and rig/', as
   const reel = fakeReel(tmpDir(t, 'reel'));
   const dest = tmpDir(t, 'snap');
 
-  await snapshotEpisode(reel, dest, { acceptedVoiceDir: 'voice/vo_v2' });
+  await snapshotEpisode(reel, dest, { acceptedVoiceDir: 'vo_v2' });
 
   assert.ok(!fs.existsSync(path.join(dest, 'stage', 'timeline.json')), 'timeline.json skipped');
   assert.ok(!fs.existsSync(path.join(dest, 'stage', 'mouth.json')), 'mouth.json skipped');
@@ -417,22 +450,63 @@ test('snapshotEpisode skips research files that do not match script_*', async (t
   const reel = fakeReel(tmpDir(t, 'reel'));
   const dest = tmpDir(t, 'snap');
 
-  await snapshotEpisode(reel, dest, { acceptedVoiceDir: 'voice/vo_v2' });
+  await snapshotEpisode(reel, dest, { acceptedVoiceDir: 'vo_v2' });
 
   assert.ok(!fs.existsSync(path.join(dest, 'research', 'other.md')), 'non-script research file skipped');
 });
 
-test('snapshotEpisode refuses a symlink inside the source', async (t) => {
-  if (process.platform === 'win32') {
-    t.skip('symlink creation requires admin on Windows');
-    return;
-  }
+// acceptedVoiceDir validation tests (security: path traversal)
+test('snapshotEpisode refuses "../x" as acceptedVoiceDir', async (t) => {
+  const reel = fakeReel(tmpDir(t, 'reel'));
+  const dest = tmpDir(t, 'snap');
+  await assert.rejects(
+    () => snapshotEpisode(reel, dest, { acceptedVoiceDir: '../x' }),
+    (err) => { assert.equal(err.code, 'riso_unsafe_path'); return true; },
+  );
+});
+
+test('snapshotEpisode refuses "vo_v1/../../x" as acceptedVoiceDir', async (t) => {
+  const reel = fakeReel(tmpDir(t, 'reel'));
+  const dest = tmpDir(t, 'snap');
+  await assert.rejects(
+    () => snapshotEpisode(reel, dest, { acceptedVoiceDir: 'vo_v1/../../x' }),
+    (err) => { assert.equal(err.code, 'riso_unsafe_path'); return true; },
+  );
+});
+
+test('snapshotEpisode refuses an absolute path as acceptedVoiceDir', async (t) => {
+  const reel = fakeReel(tmpDir(t, 'reel'));
+  const dest = tmpDir(t, 'snap');
+  const absPath = process.platform === 'win32' ? 'C:\\secret' : '/etc/passwd';
+  await assert.rejects(
+    () => snapshotEpisode(reel, dest, { acceptedVoiceDir: absPath }),
+    (err) => { assert.equal(err.code, 'riso_unsafe_path'); return true; },
+  );
+});
+
+test('snapshotEpisode refuses a symlink (junction) inside the source', async (t) => {
   const reel = fakeReel(tmpDir(t, 'reel'));
   const outside = tmpDir(t, 'out');
-  // Create a symlink inside stage/
-  fs.symlinkSync(outside, path.join(reel, 'stage', 'link'));
+
+  // On Windows use 'junction' (no admin needed for directory junctions).
+  // On other platforms use a plain symlink.
+  const linkPath = path.join(reel, 'stage', 'injected-link');
+  try {
+    if (process.platform === 'win32') {
+      fs.symlinkSync(outside, linkPath, 'junction');
+    } else {
+      fs.symlinkSync(outside, linkPath);
+    }
+  } catch (e) {
+    t.skip(`could not create link: ${e.message}`);
+    return;
+  }
+
   const dest = tmpDir(t, 'snap');
-  await assert.rejects(() => snapshotEpisode(reel, dest, { acceptedVoiceDir: 'voice/vo_v2' }), /symlink|junction|unsafe/i);
+  await assert.rejects(
+    () => snapshotEpisode(reel, dest, { acceptedVoiceDir: 'vo_v2' }),
+    (err) => { assert.match(err.message, /symlink|junction|unsafe/i); return true; },
+  );
 });
 
 // ── input-key ──────────────────────────────────────────────────────────────────

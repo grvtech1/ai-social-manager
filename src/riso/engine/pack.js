@@ -4,6 +4,7 @@
 // The sha12 is the first 12 hex chars of sha256 over sorted (relPath, fileSha256) pairs.
 // Keeps the last 3 packs; deletes older ones only if they have a valid manifest.
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -23,11 +24,28 @@ const MANIFEST_NAME = 'manifest.json';
 /** Filename that records which pack is active. */
 const ACTIVE_NAME = 'active.json';
 
+/** Expected shape for a git sha (40 lowercase hex chars). */
+const GIT_SHA_RE = /^[0-9a-f]{40}$/;
+
+/**
+ * Top-level items explicitly excluded from engine packs.
+ * Any _riso root entry that is NOT in ENGINE_FILES must appear here.
+ * The drift test asserts that every entry falls into one of the two sets.
+ */
+export const EXCLUDED = new Set([
+  'docs',
+  '_parity-ep3',
+  'README.md',
+  'LICENSE',
+  '.gitattributes',
+  '.gitignore',
+  '.git',
+]);
+
 /**
  * Fixed file list for engine packs.
- * Entries without a file extension are treated as directories (copied recursively).
- * docs/, test/, _parity-ep3/, README.md and LICENSE are excluded: not needed at render time.
- * Keep this list in sync with the _riso engine root (Phase 3A note: test/ included for 3B parity check).
+ * Entries without a file extension are directory names (copied recursively).
+ * Anything not listed here and not in EXCLUDED is caught by the @laptop drift test.
  */
 export const ENGINE_FILES = [
   'beats-export.mjs',
@@ -71,6 +89,7 @@ export const ENGINE_FILES = [
   // subdirectories (copied recursively)
   'fonts',
   'pick',
+  'qc-v3',
   'test',
   'vendor',
 ];
@@ -87,6 +106,27 @@ function sha256Bytes(buf) {
 
 function sha256String(str) {
   return crypto.createHash('sha256').update(str, 'utf8').digest('hex');
+}
+
+/**
+ * Validate that `dir` is an absolute path, exists on disk, and is not a symlink/junction.
+ * Returns the resolved real path.
+ * Throws riso_unsafe_path with stripped message if any check fails.
+ */
+function validateAbsoluteDir(dir, label) {
+  if (!dir || typeof dir !== 'string') {
+    throw Object.assign(new Error(`${label} must be provided`), { code: 'riso_unsafe_path' });
+  }
+  if (!path.isAbsolute(dir)) {
+    throw unsafe(`${label} must be an absolute path`);
+  }
+  let stat;
+  try { stat = fs.lstatSync(dir); } catch {
+    throw unsafe(`${label} does not exist`);
+  }
+  if (stat.isSymbolicLink()) throw unsafe(`${label} must not be a symlink or junction`);
+  if (!stat.isDirectory()) throw unsafe(`${label} must be a directory`);
+  return fs.realpathSync.native(dir);
 }
 
 /**
@@ -173,9 +213,22 @@ function collectEngineFiles(srcDir) {
  * Copy the engine files from srcDir into dataRoot/riso-engine/<sha12>/ and write manifest.json.
  * Returns a frozen pack descriptor: { sha12, dir, manifest }.
  * If a pack with the same sha12 already exists, returns it without overwriting.
+ *
+ * srcDir must be absolute, exist, and not be a symlink.
  */
 export async function importPack(srcDir, dataRoot) {
-  const absRoot = path.resolve(srcDir);
+  // Validate inputs
+  const absRoot = validateAbsoluteDir(srcDir, 'Engine source directory');
+  // dataRoot may not exist yet — we just need a valid absolute path that is not a link if it exists
+  if (!dataRoot || !path.isAbsolute(dataRoot)) {
+    throw unsafe('Data root must be an absolute path');
+  }
+  if (fs.existsSync(dataRoot)) {
+    let stat;
+    try { stat = fs.lstatSync(dataRoot); } catch { /* will be caught below */ }
+    if (stat && stat.isSymbolicLink()) throw unsafe('Data root must not be a symlink or junction');
+  }
+
   const files = collectEngineFiles(absRoot);
   if (files.length === 0) {
     throw Object.assign(new Error('No engine files found in source directory'), { code: 'riso_no_engine_files' });
@@ -212,11 +265,17 @@ export async function importPack(srcDir, dataRoot) {
   }
   manifestFiles.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 
-  // Try to get the git revision of the source
+  // Try to get the git revision of the source (shell:false via execFileSync)
   let gitRevision = null;
   try {
-    const { execSync } = await import('node:child_process');
-    gitRevision = execSync(`git -C "${absRoot}" rev-parse HEAD`, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+    const raw = execFileSync('git', ['-C', absRoot, 'rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 5000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+    // Only store the value if it looks like a real sha (40 hex chars)
+    if (GIT_SHA_RE.test(raw)) gitRevision = raw;
   } catch {
     // not a git repo or git not available — that is fine
   }
