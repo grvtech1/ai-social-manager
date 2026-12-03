@@ -10,6 +10,7 @@ import os from 'node:os';
 import { insertEpisode, insertStep, updateStep, listStepsForEpisode } from '../src/riso/steps-store.js';
 import { risoRenderJob } from '../src/riso/riso-render-job.js';
 import { risoGateJob } from '../src/riso/riso-gate-job.js';
+import { paths } from '../src/config.js';
 
 function moduleUrl(rel) {
   return new URL(rel, import.meta.url).href;
@@ -132,7 +133,7 @@ describe('risoGateJob — validation and gate execution', () => {
     });
     updateStep(db, step.id, {
       status: 'done',
-      resultJson: { finalMp4: path.join(root, 'nonexistent.mp4'), outDir: root },
+      resultJson: { outRel: 'no-such-dir' }, // L4: relative to the riso scratch folder (none is set here)
     });
     const ctx = { db, getSettings: () => ({}), log: () => {} };
     await assert.rejects(
@@ -141,7 +142,7 @@ describe('risoGateJob — validation and gate execution', () => {
     );
   });
 
-  it('runs all 4 gates and records a gate step in the DB (fake mp4)', async () => {
+  it('runs all 4 gates and records a gate step in the DB (fake mp4)', async (t) => {
     // Create a fake mp4 file (not a real video — ffprobe will fail but gates catch it)
     const fakeOutDir = path.join(root, 'fake-out');
     fs.mkdirSync(fakeOutDir, { recursive: true });
@@ -154,8 +155,12 @@ describe('risoGateJob — validation and gate execution', () => {
     });
     updateStep(db, step.id, {
       status: 'done',
-      resultJson: { finalMp4: fakeMp4, outDir: fakeOutDir },
+      resultJson: { outRel: 'fake-out' }, // L4: relative to the riso scratch folder
     });
+    // the gate resolves outRel inside risoScratchDir from data/local-tools.json
+    const toolsFile = path.join(paths.data, 'local-tools.json');
+    fs.writeFileSync(toolsFile, JSON.stringify({ risoScratchDir: root }));
+    t.after(() => fs.rmSync(toolsFile, { force: true }));
 
     const logs = [];
     const ctx = { db, getSettings: () => ({}), log: (m) => logs.push(m) };
