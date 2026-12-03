@@ -1,0 +1,131 @@
+// riso.timeline job: build timeline + mouth track + readcheck in a fresh episode snapshot.
+// Payload: { stepId }
+// The stepId row (kind='timeline') must be queued; it carries parentId → an accepted voice step.
+// On completion, writes the readcheck result + timeline to the step's result_json.
+// The timeline.json is also written to reels/<reel>/app/timeline/ so Claude can read it.
+// Security: flag-gated; session+CSRF (checked at route layer); paths resolved and validated.
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { getStepById, updateStep, getLiveStep } from '../riso/steps-store.js';
+import { getActivePack } from '../riso/engine/pack.js';
+import { buildTimeline } from '../riso/timeline/build.js';
+import { localTools } from '../core/local-tools.js';
+import { paths } from '../config.js';
+import { AppError } from '../core/errors.js';
+import { stripAbsPaths } from '../core/strip-paths.js';
+
+/** Resolve the absolute path to the reel folder. Opts._reelsRoot overrides in tests. */
+function reelDir(episode, reelsRoot) {
+  return path.join(reelsRoot, episode.reel_rel);
+}
+
+/**
+ * Run the riso.timeline job.
+ * @param {{ stepId: string }} payload
+ * @param {{ db, getSettings, log? }} ctx
+ * @param {{ _fakeBuild?, _reelsRoot? }} opts  — test hooks
+ */
+export async function risoTimelineJob(payload, ctx, opts = {}) {
+  const { stepId } = payload;
+  const { db, getSettings, log = () => {} } = ctx;
+
+  // 1. Guard: flag must be on
+  const settings = getSettings();
+  if (!settings.risoReels?.enabled) {
+    throw new AppError('riso_disabled', 'Turn on Riso reels in Settings first.', { status: 409 });
+  }
+
+  // 2. Load the step
+  const step = getStepById(db, stepId);
+  if (!step) throw new AppError('riso_step_not_found', `Step not found: ${stepId}`, { status: 404 });
+  if (step.kind !== 'timeline') throw new AppError('riso_wrong_kind', `Expected timeline step, got ${step.kind}`);
+
+  // 3. Load the episode
+  const episode = db.get('SELECT * FROM riso_episodes WHERE id = ?', step.episode_id);
+  if (!episode) throw new AppError('riso_episode_not_found', `Episode not found: ${step.episode_id}`, { status: 404 });
+
+  // 4. Find the accepted voice step (parent)
+  const voiceStep = step.parent_id ? getStepById(db, step.parent_id) : getLiveStep(db, episode.id, 'voice');
+  if (!voiceStep) throw new AppError('riso_no_voice', 'No accepted voice step for this episode');
+  const voiceResult = voiceStep.result_json ? JSON.parse(voiceStep.result_json) : {};
+  const voiceDir = voiceResult.voiceDir ?? 'vo_v1';
+
+  // 5. Find active engine pack
+  const activePack = getActivePack(paths.data);
+  if (!activePack && !opts._fakeBuild) {
+    throw new AppError('riso_no_engine', 'No active engine pack. Use Settings → Riso engine to import one.');
+  }
+  const engineSha = activePack?.sha12 ?? step.engine_sha ?? 'fake';
+  const engineDir = activePack ? path.join(paths.data, 'riso-engine', activePack.sha12) : null;
+
+  // 6. Resolve reel folder
+  const { reelsProjectsRoot } = await import('../web/reels-paths.js');
+  const reelsRoot = opts._reelsRoot ?? reelsProjectsRoot();
+  const reel = reelDir(episode, reelsRoot);
+  if (!fs.existsSync(reel)) {
+    throw new AppError('riso_reel_missing', `Reel folder not found: ${stripAbsPaths(reel)}`);
+  }
+
+  // 7. Prepare scratch dir
+  const tools = localTools();
+  const scratchBase = tools.risoScratchDir || path.join(paths.data, 'tmp', 'riso');
+  const scratchDir = path.join(scratchBase, episode.id, stepId);
+  if (fs.existsSync(scratchDir)) {
+    fs.rmSync(scratchDir, { recursive: true, force: true });
+  }
+  fs.mkdirSync(scratchDir, { recursive: true });
+
+  let result;
+  try {
+    if (opts._fakeBuild) {
+      // Test hook: skip real scripts
+      result = await opts._fakeBuild({ reel, voiceDir, engineSha, scratchDir });
+    } else {
+      result = await buildTimeline({
+        reelDir: reel,
+        scratchDir,
+        engineDir,
+        engineSha,
+        voiceDir,
+        risoWorkDir: tools.risoWorkDir,
+        risoRigDir: tools.risoWorkDir ? path.join(tools.risoWorkDir, 'presenter', 'rig', 'muse') : '',
+        risoMouthModule: tools.risoWorkDir ? path.join(tools.risoWorkDir, 'reels', '_stage', 'presenter', 'mouth-from-voice.mjs') : '',
+        risoPythonExe: tools.risoPythonExe,
+        lemoLibDir: tools.risoLibDir,
+        log,
+      });
+    }
+
+    // 8. Publish timeline.json to reels/<reel>/app/ so Claude can read it
+    _publishTimeline(reel, result.timelineJson);
+
+    updateStep(db, stepId, {
+      status: 'done',
+      resultJson: {
+        readcheck: result.readcheck,
+        engineSha: result.engineSha,
+        voiceDir: result.voiceDir,
+        dur: result.timelineJson?.dur ?? null,
+        lines: result.timelineJson?.lines?.length ?? 0,
+      },
+    });
+
+    log(`timeline done: ${result.timelineJson?.lines?.length ?? 0} lines, readcheck ${result.readcheck.ok ? 'OK' : 'PROBLEMS'}`);
+    return result;
+  } catch (err) {
+    updateStep(db, stepId, { status: 'failed', error: err.message?.slice(0, 500) });
+    throw err;
+  } finally {
+    // Always remove the scratch dir (the snapshot cleanup inside buildTimeline removed the snap sub-dir;
+    // remove the whole job scratch dir here)
+    try { fs.rmSync(scratchDir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* ok */ }
+  }
+}
+
+/** Write timeline.json to reels/<reel>/app/timeline/timeline.json (overwrite). */
+function _publishTimeline(reelDir, timelineJson) {
+  const appTl = path.join(reelDir, 'app', 'timeline');
+  fs.mkdirSync(appTl, { recursive: true });
+  fs.writeFileSync(path.join(appTl, 'timeline.json'), JSON.stringify(timelineJson, null, 2) + '\n', 'utf8');
+}
