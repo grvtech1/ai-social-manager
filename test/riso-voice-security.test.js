@@ -14,6 +14,7 @@ import { LAPTOP_ONLY_JOBS } from '../src/web/phone.js';
 import { activeVoiceRunCount, slotsAvailable } from '../src/riso/voice/slots.js';
 import { queueRisoVoiceRun, cancelRisoVoiceRun, getRisoVoiceRun, savedKaggleOwners } from '../src/riso/voice/launch.js';
 import { dispatchRisoVoiceRun } from '../src/riso/voice/dispatch.js';
+import { createHandlers } from '../src/jobs/handlers.js';
 import { pollRisoVoiceRun } from '../src/riso/voice/poll.js';
 import { collectRisoVoiceTakes, TAKES_ALLOW_RE, validateTakeFileName } from '../src/riso/voice/collect.js';
 
@@ -541,5 +542,299 @@ test('savedKaggleOwners: returns owner names, not token values', () => {
   // No token value should be in the result.
   const json = JSON.stringify(result);
   assert.ok(!json.includes('FAKE-TOKEN'), 'token value must not appear in savedKaggleOwners result');
+  db.close();
+});
+
+// ═══ New finding tests (Phase 6 Round-2 security review) ═════════════════════
+
+/** Create workdir + reels root with ref files and units on disk. Returns sha of units. */
+function makeDispatchFixture(runId, tmpBase, units = [{ id: 'u01', text: 'hello' }]) {
+  const workDir = path.join(paths.tmp, `${tmpBase}-wdir-${runId}`);
+  const refDir = path.join(workDir, 'voice', 'ref');
+  fs.mkdirSync(refDir, { recursive: true });
+  fs.writeFileSync(path.join(refDir, 'ref_plus.wav'), Buffer.alloc(0));
+  fs.writeFileSync(path.join(refDir, 'ref_text.txt'), 'test reference text');
+  const reelsRoot = path.join(paths.tmp, `${tmpBase}-rr-${runId}`);
+  const unitsDir = path.join(reelsRoot, 'ai-moe-ep7', 'voice', 'job-inputs');
+  fs.mkdirSync(unitsDir, { recursive: true });
+  fs.writeFileSync(path.join(unitsDir, 'units_v1.json'), JSON.stringify(units));
+  const sha = crypto.createHash('sha256').update(JSON.stringify(units.map((u) => ({ id: u.id, text: u.text })))).digest('hex');
+  return { workDir, reelsRoot, sha };
+}
+
+// ─── L2: riso voice types in LAPTOP_ONLY_JOBS ────────────────────────────────
+
+test('L2: riso voice job types are in LAPTOP_ONLY_JOBS', () => {
+  // RED before fix: riso types were absent from the set → phone could enqueue them.
+  assert.ok(LAPTOP_ONLY_JOBS.has('riso.voice.dispatch'), 'riso.voice.dispatch must be laptop-only');
+  assert.ok(LAPTOP_ONLY_JOBS.has('riso.voice.poll'), 'riso.voice.poll must be laptop-only');
+  assert.ok(LAPTOP_ONLY_JOBS.has('riso.voice.collect'), 'riso.voice.collect must be laptop-only');
+});
+
+// ─── H1a: slot-1 token used directly by make() ───────────────────────────────
+
+test('H1a: dispatch with no run.owner calls make with slot-1 token (H1)', async () => {
+  // RED before fix: kaggleFor was used → it could pick brother's slot from settings.
+  const db = freshDb('rvs-h1a');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-h1a', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+
+  let makeToken = null;
+  const fakeClient = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  const fakeMake = ({ token }) => { makeToken = token; return fakeClient; };
+
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, make: fakeMake, _workDir: workDir, _reelsRoot: reelsRoot });
+  assert.equal(makeToken, 'FAKE-TOKEN-NOT-A-REAL-VALUE', 'make must be called with slot-1 token');
+  db.close();
+});
+
+// ─── H1b: stale owner-cache mismatch refused ─────────────────────────────────
+
+test('H1b: stale slot-1 owner cache mismatch → kaggle_auth refused (H1)', async () => {
+  // RED before fix: no cache check → wrong account token would be silently used.
+  const db = freshDb('rvs-h1b');
+  const now = nowIso();
+  db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('kaggle_account_owners', ?, ?)",
+    JSON.stringify({ 1: { owner: 'elder', checkedAt: now } }), now);
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-h1b', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' }); // token belongs to grvpal1, cache says elder
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot });
+  const run = getRisoVoiceRun(db, runId);
+  assert.equal(run.status, 'failed', 'stale owner cache mismatch must fail the run');
+  assert.match(run.error ?? '', /expected|elder|grvpal1/i, 'error must describe the owner mismatch');
+  db.close();
+});
+
+// ─── H3: handlers use closure secrets ────────────────────────────────────────
+
+test('H3: riso handler uses closure secrets (ctx.secrets is not accessed)', async () => {
+  // RED before fix: handler used ctx.secrets → ctx with no secrets property would throw.
+  const db = freshDb('rvs-h3');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+
+  const closureSecrets = fakeSecrets('grvpal1');
+  const handlers = createHandlers({ db, secrets: closureSecrets, getSettings: () => settings });
+  const handler = handlers['riso.voice.dispatch'];
+
+  // ctx has NO secrets property — with old code (ctx.secrets) it would throw.
+  const ctx = { log: () => {} };
+  let threw = false;
+  try {
+    await handler({ runId }, ctx);
+  } catch (err) {
+    if (String(err?.message ?? '').includes('secrets')) threw = true;
+  }
+  assert.ok(!threw, 'handler must not throw about secrets when ctx.secrets is absent');
+  db.close();
+});
+
+// ─── H4a: ref_text.txt uploaded to Kaggle ────────────────────────────────────
+
+test('H4a: ref_text.txt is uploaded to Kaggle alongside ref clip', async () => {
+  // RED before fix: ref_text.txt was not uploaded → voice model had no reference transcript.
+  const db = freshDb('rvs-h4a');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-h4a', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot });
+  assert.ok(client.calls.some((c) => c === 'upload:ref_text.txt'), 'ref_text.txt must be uploaded to Kaggle');
+  assert.ok(client.calls.some((c) => c === 'upload:ref.wav'), 'ref.wav must be uploaded');
+  assert.ok(client.calls.some((c) => c === 'upload:lines.json'), 'lines.json must be uploaded');
+  db.close();
+});
+
+// ─── H4b: SEEDS injected in kernel code ──────────────────────────────────────
+
+test('H4b: SEEDS env-var injected as first two lines of kernel code', async () => {
+  // RED before fix: kernelEnvVars used (dropped by kaggle.js) → SEEDS never reached the Python code.
+  const db = freshDb('rvs-h4b');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  db.run("UPDATE riso_voice_runs SET seeds_json = '[7,21]' WHERE id = ?", runId);
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-h4b', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+
+  let savedCode = null;
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  client.saveKernel = async (opts) => { savedCode = opts.code; return { ref: `grvpal1/${opts.slug}` }; };
+
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot });
+  assert.ok(savedCode !== null, 'saveKernel must have been called');
+  const lines = (savedCode ?? '').split('\n');
+  assert.match(lines[0], /^import os$/, 'first line must be: import os');
+  assert.match(lines[1], /os\.environ\["SEEDS"\]\s*=\s*"7,21"/, 'second line must set SEEDS from seeds_json');
+  db.close();
+});
+
+// ─── M1: kernelRef from pre-computed nbSlug, not Kaggle response ──────────────
+
+test('M1: dispatch stores pre-computed kernel_ref, not what Kaggle returned (M1)', async () => {
+  // RED before fix: kernel_ref was set from r.ref (Kaggle response) → outsider could supply a foreign slug.
+  const db = freshDb('rvs-m1');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-m1', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  client.saveKernel = async (opts) => ({ ref: 'grvpal1/foreign-slug-from-kaggle' });
+
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot });
+  const run = getRisoVoiceRun(db, runId);
+  assert.notEqual(run.kernel_ref, 'grvpal1/foreign-slug-from-kaggle', 'kernel_ref must not be from Kaggle response');
+  assert.match(run.kernel_ref ?? '', /^grvpal1\/riso-takes-nb-asm-riso-/, 'kernel_ref must use pre-computed nbSlug');
+  db.close();
+});
+
+// ─── M2a: early poll enqueued at queue time ───────────────────────────────────
+
+test('M2a: queueRisoVoiceRun enqueues an early poll at ~10 min (M2)', () => {
+  // RED before fix: no early poll → a silently dropped dispatch job would not be detected.
+  const db = freshDb('rvs-m2a');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2 } });
+  const secrets = fakeSecrets('grvpal1');
+  const { episodeId, stepId } = insertEpisodeAndStep(db);
+
+  const { runId } = queueRisoVoiceRun(db, settings, secrets, { episodeId, stepId, units: [] });
+
+  const earlyPoll = db.get(
+    "SELECT * FROM jobs WHERE type = 'riso.voice.poll' AND idempotency_key = ? AND max_attempts = 1",
+    `riso.voice.poll:${runId}:early`,
+  );
+  assert.ok(earlyPoll, 'early poll job must be enqueued at queue time');
+  const msUntilPoll = Date.parse(earlyPoll.run_after) - Date.now();
+  assert.ok(msUntilPoll > 5 * MIN && msUntilPoll < 15 * MIN, `early poll must be ~10 min away, got ${(msUntilPoll / 60000).toFixed(1)} min`);
+  db.close();
+});
+
+// ─── M4: advance-cancel before createDataset ─────────────────────────────────
+
+test('M4: cancel between upload and createDataset stops dispatch (M4)', async () => {
+  // RED before fix: no advance check before createDataset → cancelled run would still create Kaggle resources.
+  const db = freshDb('rvs-m4');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-m4', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+
+  let uploads = 0;
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  client.uploadFile = async (_, name) => {
+    uploads++;
+    // Cancel after all 3 uploads complete — before the advance check fires.
+    if (uploads >= 3) db.run("UPDATE riso_voice_runs SET status = 'cancelled' WHERE id = ?", runId);
+    return `tok-${name}`;
+  };
+
+  const result = await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot });
+  assert.equal(result.status, 'cancelled', 'cancelled run must return {status: cancelled} without creating Kaggle resources');
+  assert.ok(!client.calls.some((c) => c.startsWith('createDataset')), 'createDataset must not be called after cancel');
+  assert.ok(!client.calls.some((c) => c.startsWith('saveKernel')), 'saveKernel must not be called after cancel');
+  db.close();
+});
+
+// ─── M7: symlink ref clip refused ────────────────────────────────────────────
+
+test('M7: symlink ref clip is refused by dispatch (M7)', async () => {
+  // RED before fix: no lstatSync symlink check → attacker-controlled symlink could exfiltrate a file via Kaggle.
+  const db = freshDb('rvs-m7');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-m7', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+
+  const refClip = path.join(workDir, 'voice', 'ref', 'ref_plus.wav');
+  const realTarget = path.join(workDir, 'voice', 'ref', 'real_ref.wav');
+  fs.writeFileSync(realTarget, Buffer.alloc(0));
+  fs.unlinkSync(refClip);
+  try {
+    fs.symlinkSync(realTarget, refClip);
+  } catch {
+    // Windows without symlink privilege: skip test.
+    db.close();
+    return;
+  }
+
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot });
+  const run = getRisoVoiceRun(db, runId);
+  assert.equal(run.status, 'failed', 'symlink ref clip must fail dispatch');
+  assert.match(run.error ?? '', /symlink/i, 'error must mention symlink');
+  db.close();
+});
+
+// ─── L3: 403 on kernelStatus does NOT trigger lost start ─────────────────────
+
+test('L3: kaggle_auth (403) on kernelStatus schedules poll, not lost start (L3)', async () => {
+  // RED before fix: any kernelStatus error triggered lost start → 403 would incorrectly fail the run.
+  const db = freshDb('rvs-l3');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  const units = [{ id: 'u01', text: 'hello' }];
+  const { workDir, reelsRoot, sha } = makeDispatchFixture(runId, 'rvs-l3', units);
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', sha, runId);
+
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  client.kernelStatus = async () => { throw Object.assign(new Error('Forbidden'), { code: 'kaggle_auth', status: 403 }); };
+
+  const result = await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot });
+  assert.equal(result.status, 'uploading', '403 on kernelStatus must NOT trigger lost start');
+  const run = getRisoVoiceRun(db, runId);
+  assert.notEqual(run.status, 'failed', 'run must not be failed after transient 403');
+  db.close();
+});
+
+// ─── L5a: invalid unit id refused at queue time ──────────────────────────────
+
+test('L5a: invalid unit id (not u<N>) refused at queue time (L5)', () => {
+  // RED before fix: no id validation → arbitrary ids (from an injected units file) could reach Kaggle.
+  const db = freshDb('rvs-l5a');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2 } });
+  const secrets = fakeSecrets();
+  const { episodeId, stepId } = insertEpisodeAndStep(db);
+  try {
+    queueRisoVoiceRun(db, settings, secrets, { episodeId, stepId, units: [{ id: 'x1', text: 'bad' }] });
+    assert.fail('should have thrown units_invalid');
+  } catch (err) {
+    assert.equal(err.code, 'units_invalid');
+  } finally {
+    db.close();
+  }
+});
+
+// ─── L5b: units_sha mismatch refused at dispatch time ────────────────────────
+
+test('L5b: units on disk changed since queue → dispatch fails (L5)', async () => {
+  // RED before fix: no sha check → stale/altered units could be dispatched silently.
+  const db = freshDb('rvs-l5b');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  // sha stored at queue time is for 'original', but disk has 'changed'.
+  const queueSha = crypto.createHash('sha256').update(JSON.stringify([{ id: 'u01', text: 'original' }])).digest('hex');
+  db.run('UPDATE riso_voice_runs SET units_sha = ? WHERE id = ?', queueSha, runId);
+  const { workDir, reelsRoot } = makeDispatchFixture(runId, 'rvs-l5b', [{ id: 'u01', text: 'changed' }]);
+
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot });
+  const run = getRisoVoiceRun(db, runId);
+  assert.equal(run.status, 'failed', 'units_sha mismatch must fail dispatch');
+  assert.match(run.error ?? '', /changed|mismatch/i, 'error must describe units mismatch');
   db.close();
 });
