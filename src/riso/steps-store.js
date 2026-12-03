@@ -51,6 +51,38 @@ export function insertStep(db, { episodeId, kind, status, parentId, inputKey, en
   return Object.freeze({ id, episode_id: episodeId, kind, status: status ?? 'queued', parent_id: parentId ?? null, input_key: inputKey, engine_sha: engineSha ?? null, job_id: jobId ?? null, out_rel: null, result_json: null, error: null, decided_at: null, created_at: now, updated_at: now });
 }
 
+/**
+ * Insert (or replace) a voice step for an episode, superseding any existing live voice step.
+ * Compatible signature with the parallel feat/riso-chain branch so the merge is a trivial conflict.
+ *
+ * @param {object} db
+ * @param {object} opts
+ * @param {string} opts.episodeId
+ * @param {string} opts.inputKey  - e.g. 'voice:<unitsSha>' or 'voice:local:<runDir>'
+ * @param {string} [opts.status]  - defaults to 'queued'
+ * @param {object} [opts.result]  - result object (serialised to JSON); for 'done' steps
+ * @returns {object} frozen step row
+ */
+export function insertVoiceStep(db, { episodeId, inputKey, status = 'queued', result = null }) {
+  const id = newId('rs');
+  const now = nowIso();
+  const decided = (status === 'done' || status === 'failed') ? now : null;
+  // Supersede any existing live voice steps for this episode (not failed/cancelled/superseded).
+  db.run(
+    `UPDATE riso_steps SET status = 'superseded', updated_at = ?
+     WHERE episode_id = ? AND kind = 'voice' AND status NOT IN ('failed','cancelled','superseded')`,
+    now, episodeId,
+  );
+  db.run(
+    `INSERT INTO riso_steps (id, episode_id, kind, status, parent_id, input_key, engine_sha, job_id, result_json, decided_at, created_at, updated_at)
+     VALUES (?, ?, 'voice', ?, NULL, ?, NULL, NULL, ?, ?, ?, ?)`,
+    id, episodeId, status, inputKey,
+    result !== null ? JSON.stringify(result) : null,
+    decided, now, now,
+  );
+  return Object.freeze({ id, episode_id: episodeId, kind: 'voice', status, parent_id: null, input_key: inputKey, engine_sha: null, job_id: null, out_rel: null, result_json: result !== null ? JSON.stringify(result) : null, error: null, decided_at: decided, created_at: now, updated_at: now });
+}
+
 /** List all steps for an episode, newest first. */
 export function listStepsForEpisode(db, episodeId) {
   return db.all('SELECT * FROM riso_steps WHERE episode_id = ? ORDER BY created_at DESC, id DESC', episodeId).map(Object.freeze);

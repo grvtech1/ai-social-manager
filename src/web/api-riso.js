@@ -19,7 +19,7 @@ import { reelsProjectsRoot } from './reels-paths.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
 import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
-import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, getLiveStep } from '../riso/steps-store.js';
+import { insertEpisode, insertVoiceStep, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, getLiveStep } from '../riso/steps-store.js';
 import { enqueue } from '../jobs/queue.js';
 import { z } from 'zod';
 // Phase 6: voice run routes
@@ -256,19 +256,70 @@ export function registerRiso(router, ctx, opts = {}) {
       throw invalid('Voice units file not found (voice/job-inputs/units_v1.json). Has Claude written the voice units?');
     }
 
-    // Find or create the voice step for this episode.
-    const liveVoiceStep = getLiveStep ? getLiveStep(db, episode.id, 'voice') : null;
-    if (!liveVoiceStep) throw conflict('No live voice step for this episode. The app will create one when the voice run starts.');
-
+    // queueRisoVoiceRun creates the voice step and run in one transaction.
     const result = queueRisoVoiceRun(db, getSettings(), secrets, {
       episodeId: episode.id,
-      stepId: liveVoiceStep.id,
       units,
       account: account ?? null,
       seeds: seeds ?? null,
     });
 
-    ok(res, { runId: result.runId, episodeId: episode.id });
+    ok(res, { runId: result.runId, stepId: result.stepId, episodeId: episode.id });
+  });
+
+  // ---- POST /api/riso/episodes/:id/voice/local ----
+  // Register local takes (already in voice-data/) as a done voice step. Laptop only; flag-gated.
+  // Body: { runDir: string } — basename of the folder under <risoWorkDir>/voice-data/.
+  // runDir must match /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, be a real directory (not a symlink),
+  // be directly under voice-data/, and contain asr.json.
+  router.post('/api/riso/episodes/:id/voice/local', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    const LocalSchema = z.object({ runDir: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/) }).strict();
+    const raw = await readJson(req);
+    const parsed = LocalSchema.safeParse(raw ?? {});
+    if (!parsed.success) throw invalid('Invalid local voice body: ' + parsed.error.issues.map((i) => i.message).join(', '));
+    const { runDir } = parsed.data;
+
+    const tools = localTools();
+    const workDir = tools.risoWorkDir;
+    if (!workDir) throw invalid('risoWorkDir is not configured in local-tools.json.');
+
+    const voiceDataDir = path.join(workDir, 'voice-data');
+    const runPath = path.join(voiceDataDir, runDir);
+
+    // Security: lstat to refuse symlinks, then realpath containment check.
+    let stat;
+    try { stat = fs.lstatSync(runPath); } catch { throw invalid(`Run folder '${runDir}' not found in voice-data/.`); }
+    if (stat.isSymbolicLink()) throw invalid('Run folder must not be a symbolic link.');
+    if (!stat.isDirectory()) throw invalid(`'${runDir}' is not a folder.`);
+
+    let realVoiceData, realRun;
+    try { realVoiceData = fs.realpathSync.native(voiceDataDir); } catch { throw invalid('voice-data directory is not accessible.'); }
+    try { realRun = fs.realpathSync.native(runPath); } catch { throw invalid('Run folder realpath failed.'); }
+    const rel = path.relative(realVoiceData, realRun);
+    if (!rel || rel === '..' || rel.startsWith('..') || path.isAbsolute(rel) || rel.includes(path.sep)) {
+      throw invalid('Run folder must be directly inside voice-data/.');
+    }
+
+    // Must hold asr.json.
+    try { fs.accessSync(path.join(realRun, 'asr.json')); } catch {
+      throw invalid('Run folder must contain asr.json — is this a completed voice run?');
+    }
+
+    // Insert the done voice step in a transaction (supersedes any existing live voice step).
+    const step = db.tx(() => insertVoiceStep(db, {
+      episodeId: episode.id,
+      inputKey: `voice:local:${runDir}`,
+      status: 'done',
+      result: { runDir, source: 'local' },
+    }));
+
+    ok(res, { stepId: step.id, episodeId: episode.id, runDir });
   });
 
   // ---- POST /api/riso/voice/:runId/cancel ----

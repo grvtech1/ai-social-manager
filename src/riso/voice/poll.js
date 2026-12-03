@@ -11,6 +11,7 @@ import { kaggleForOwner } from '../../cloud/accounts.js';
 import { enqueue } from '../../jobs/queue.js';
 import { getRisoVoiceRun, updateRisoRun, RISO_ACTIVE } from './launch.js';
 import { schedulePoll, failRun, cleanRun, advance } from './dispatch.js';
+import { updateStep } from '../steps-store.js';
 
 const MINUTE = 60_000;
 const SECOND = 1000;
@@ -29,6 +30,10 @@ async function settle({ db, secrets, run, log, client }) {
       JSON.stringify(cleanup), at, at, run.id,
     );
     if (!cleanup.allVerified) schedulePoll(db, run.id, 15 * MINUTE, ':cleanup');
+    // Step lifecycle: mark the voice step cancelled.
+    if (run.step_id) {
+      try { updateStep(db, run.step_id, { status: 'cancelled' }); } catch {}
+    }
     log(cleanup.allVerified ? 'Riso voice run: Kaggle files deleted (verified)' : `Riso voice run: clean-up pending: ${(cleanup.pending ?? []).join(' | ')}`, null, cleanup.allVerified ? 'info' : 'warn');
     return { status: 'cancelled', cleanup: cleanup.allVerified ? 'verified' : 'pending' };
   }
