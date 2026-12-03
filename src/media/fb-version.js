@@ -77,7 +77,7 @@ export function fbParts(pkg, sceneTimings, total, keep = null) {
     const prev = acc.at(-1);
     return prev && Math.abs(prev.end - start) < 0.05
       ? [...acc.slice(0, -1), { ...prev, end, sceneIds: [...prev.sceneIds, t.sceneId], speechEnd: t.speechEnd ?? prev.speechEnd }]
-      : [...acc, { start, end, sceneIds: [t.sceneId], speechEnd: t.speechEnd ?? prev.speechEnd }];
+      : [...acc, { start, end, sceneIds: [t.sceneId], speechEnd: t.speechEnd }];
   }, []);
   // Every part but the one running to the video's end is followed by a left-out point.
   const parts = joined.map(({ speechEnd, ...p }) => (p.end === total ? p : { ...p, end: endBeforeDropped(p.end, speechEnd) }));
