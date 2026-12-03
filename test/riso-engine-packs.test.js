@@ -1294,3 +1294,30 @@ test('L2: activatePack error message does not echo untrusted input', async (t) =
   assert.ok(err, 'should throw');
   assert.ok(!err.message.includes(payload), `error message must not echo input: ${err.message}`);
 });
+
+// ── round 4: a new engine file must stop the import, never make a pack without it ──────────────
+test('importPack refuses an engine top-level entry it does not know (new engine file)', async (t) => {
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
+  fs.writeFileSync(path.join(src, 'brand-new-module.js'), '// a file a newer engine added');
+  const dataRoot = tmpDir(t, 'data');
+  await assert.rejects(() => importPack(src, dataRoot), (err) => {
+    assert.match(err.message, /brand-new-module\.js/);
+    return true;
+  });
+  assert.ok(!fs.existsSync(path.join(dataRoot, 'riso-engine')) || fs.readdirSync(path.join(dataRoot, 'riso-engine')).filter((n) => /^[0-9a-f]{12}$/.test(n)).length === 0, 'no pack was written');
+});
+
+test('importPack ignores tool caches at the engine top level', async (t) => {
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
+  fs.mkdirSync(path.join(src, '.pytest_cache'), { recursive: true });
+  fs.writeFileSync(path.join(src, '.pytest_cache', 'README.md'), 'cache');
+  const pack = await importPack(src, tmpDir(t, 'data'));
+  const manifest = JSON.parse(fs.readFileSync(path.join(pack.dir, 'manifest.json'), 'utf8'));
+  assert.ok(!manifest.files.some((f) => f.rel.startsWith('.pytest_cache')), 'cache not packed');
+});
+
+test('ENGINE_FILES lists the v3 engine modules sync.mjs needs', () => {
+  for (const f of ['transitions.js']) assert.ok(ENGINE_FILES.includes(f), `${f} missing from ENGINE_FILES`);
+});
