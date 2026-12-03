@@ -1159,4 +1159,42 @@ CREATE UNIQUE INDEX idx_riso_steps_live ON riso_steps(episode_id, kind, input_ke
 CREATE INDEX idx_riso_steps_episode ON riso_steps(episode_id, kind, created_at);
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 32,
+    name: 'riso Phase 6: voice runs keyed by episode (not content item)',
+    sql: `
+-- v32: riso_voice_runs for the series takes pipeline (Phase 6).
+-- Separate from voice_runs (which has content_id NOT NULL) so the existing voice flow is untouched.
+-- Status lifecycle: queued → uploading → running → downloading → done/failed/cancelled.
+CREATE TABLE riso_voice_runs (
+  id            TEXT PRIMARY KEY,              -- rvr_<base36time><rand>
+  episode_id    TEXT NOT NULL,                 -- references riso_episodes(id)
+  step_id       TEXT NOT NULL,                 -- references riso_steps(id)
+  status        TEXT NOT NULL CHECK (status IN ('queued','uploading','running','downloading','done','failed','cancelled')),
+  owner         TEXT,                          -- Kaggle username (set at dispatch time)
+  seeds_json    TEXT NOT NULL,                 -- JSON array of seed integers
+  units_sha     TEXT NOT NULL,                 -- sha256(units JSON) — idempotency key
+  run_name      TEXT NOT NULL UNIQUE,          -- stable slug used as the Kaggle dataset/notebook name base
+  dataset_ref   TEXT,                          -- owner/slug of the Kaggle dataset
+  kernel_ref    TEXT,                          -- owner/slug of the Kaggle notebook
+  kernel_url    TEXT,                          -- https://www.kaggle.com/code/owner/slug
+  dataset_seen  INTEGER NOT NULL DEFAULT 0,
+  notebook_seen INTEGER NOT NULL DEFAULT 0,
+  polls         INTEGER NOT NULL DEFAULT 0,
+  poll_errors   INTEGER NOT NULL DEFAULT 0,
+  gpu_retries   INTEGER NOT NULL DEFAULT 0,
+  error         TEXT,
+  result_json   TEXT,
+  cleanup_json  TEXT,
+  created_at    TEXT NOT NULL,
+  submitted_at  TEXT,
+  started_at    TEXT,
+  finished_at   TEXT,
+  updated_at    TEXT NOT NULL
+);
+CREATE INDEX idx_riso_voice_runs_episode ON riso_voice_runs(episode_id, status, created_at);
+CREATE INDEX idx_riso_voice_runs_step    ON riso_voice_runs(step_id, status);
+`,
+  },
 ];

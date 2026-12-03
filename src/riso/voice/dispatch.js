@@ -1,0 +1,250 @@
+// riso.voice.dispatch: upload lines.json + ref.wav to a private Kaggle dataset, start
+// the voxcpm2-takes-kernel notebook. Modelled on voice-runs.js dispatchVoiceRun.
+//
+// Security contract:
+//   • The kernel file is loaded from src/cloud/voxcpm2-takes-kernel.py (app-managed copy).
+//   • GPU-busy → revert to 'uploading' and re-enqueue with exponential back-off.
+//   • "Lost start" check: after saveKernel, the notebook must be visible (3 launched → 2 created).
+//   • The quota guard (overBudget) runs AFTER whoami (needs the actual owner).
+//   • Tokens are only decrypted by kaggleFor/kaggleForOwner — never logged or put in DB.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { nowIso } from '../../core/util.js';
+import { AppError } from '../../core/errors.js';
+import { ACCOUNT_SLOTS, kaggleFor, kaggleForOwner, overBudget, recordUsage, KAGGLE_OWNER } from '../../cloud/accounts.js';
+import { cleanupKaggle } from '../../cloud/kaggle-cleanup.js';
+import { enqueue } from '../../jobs/queue.js';
+import { getRisoVoiceRun, updateRisoRun, RISO_ACTIVE } from './launch.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const KERNEL_PATH = path.join(here, '..', '..', 'cloud', 'voxcpm2-takes-kernel.py');
+
+const MINUTE = 60_000;
+const GPU_BUSY = /GPU session count/i;
+const YOUNG_MS = 10 * MINUTE;
+const MAX_GPU_RETRIES = 5;
+const GPU_RETRY_WAIT_MIN = Object.freeze([2, 5, 10, 20, 30]);
+
+/** Advance the run only from one of `from` statuses. Returns true if it moved. */
+function advance(db, id, from, fields) {
+  const cols = Object.keys(fields);
+  return db.run(
+    `UPDATE riso_voice_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ?
+       WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`,
+    ...cols.map((c) => fields[c]), nowIso(), id, ...from,
+  ).changes > 0;
+}
+
+function later(ms) {
+  return new Date(Date.now() + ms).toISOString();
+}
+
+function schedulePoll(db, runId, ms, suffix = '') {
+  const n = (db.get('SELECT polls FROM riso_voice_runs WHERE id = ?', runId)?.polls ?? 0) + 1;
+  db.run('UPDATE riso_voice_runs SET polls = ?, updated_at = ? WHERE id = ?', n, nowIso(), runId);
+  enqueue(db, {
+    type: 'riso.voice.poll',
+    payload: { runId },
+    runAfter: later(ms),
+    idempotencyKey: `riso.voice.poll:${runId}:${n}${suffix}`,
+    maxAttempts: 1,
+  });
+}
+
+async function failRun({ db, runId, reason, kaggle, log }) {
+  const run = getRisoVoiceRun(db, runId);
+  if (!run) return { skipped: 'missing' };
+  log(`Riso voice run failed: ${reason}`, null, 'warn');
+  const cleanup = await cleanRun(db, run, kaggle);
+  const at = nowIso();
+  db.run(
+    `UPDATE riso_voice_runs SET status = 'failed', error = ?, cleanup_json = ?, finished_at = ?, updated_at = ? WHERE id = ?`,
+    String(reason ?? 'unknown').slice(0, 2000), JSON.stringify(cleanup), at, at, runId,
+  );
+  if (run.started_at && run.owner) {
+    recordUsage(db, { owner: run.owner, kind: 'voice', ref: run.id, startedAt: run.started_at, finishedAt: at });
+  }
+  if (!cleanup.allVerified) schedulePoll(db, runId, 15 * MINUTE, ':cleanup');
+  return { status: 'failed', reason };
+}
+
+async function cleanRun(db, run, kaggle) {
+  const NOTHING = Object.freeze({ resources: [], pending: [], allVerified: true });
+  const ds = run.dataset_ref ? ownDataset(run) : null;
+  const nb = run.kernel_ref ? ownNotebook(run) : null;
+  if (!ds && !nb) return { at: nowIso(), ...NOTHING };
+  if (!kaggle) {
+    const what = [ds && `${run.owner}/${ds}`, nb && `${run.owner}/${nb}`].filter(Boolean).join(' and ');
+    return { at: nowIso(), resources: [], pending: [`No token for ${run.owner}: delete ${what} in Kaggle → Your Work`], allVerified: false };
+  }
+  try {
+    const recent = (iso) => Date.now() - Date.parse(iso ?? run.updated_at) < YOUNG_MS;
+    const young = {
+      dataset: !run.dataset_seen && recent(run.submitted_at),
+      notebook: !run.notebook_seen && recent(run.started_at ?? run.submitted_at),
+    };
+    const receipt = await cleanupKaggle({ kaggle, owner: run.owner, dataset: ds ? { slug: ds, created: true } : null, notebook: nb ? { slug: nb, created: true } : null, young });
+    return { ...receipt, young: young.dataset || young.notebook };
+  } catch (err) {
+    return { at: nowIso(), resources: [], pending: [`Could not check Kaggle (${String(err?.message ?? err).slice(0, 200)}): retrying`], allVerified: false };
+  }
+}
+
+const slugPart = (runName) => String(runName).toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 50);
+const datasetSlug = (runName) => `riso-takes-${slugPart(runName)}`;
+const notebookSlug = (runName) => `riso-takes-nb-${slugPart(runName)}`;
+const KAGGLE_SLUG = /^[a-z0-9][a-z0-9-]{0,49}$/;
+
+function ownDataset(run) {
+  const slug = datasetSlug(run.run_name);
+  return KAGGLE_OWNER.test(String(run.owner ?? '')) && KAGGLE_SLUG.test(slug) && run.dataset_ref === `${run.owner}/${slug}` ? slug : null;
+}
+
+function ownNotebook(run) {
+  const slug = notebookSlug(run.run_name);
+  return KAGGLE_OWNER.test(String(run.owner ?? '')) && KAGGLE_SLUG.test(slug) && run.kernel_ref === `${run.owner}/${slug}` ? slug : null;
+}
+
+export { ownDataset, ownNotebook, cleanRun, schedulePoll, failRun, advance };
+
+/**
+ * riso.voice.dispatch: upload the voice units + ref clip to Kaggle and start the kernel.
+ * Injectable `client` for tests (default null → real Kaggle from secrets).
+ */
+export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log = () => {}, client = null, _workDir = null, _reelsRoot = null }) {
+  const run = getRisoVoiceRun(db, runId);
+  if (!run || run.status !== 'uploading') {
+    if (run?.status === 'queued') {
+      // Advance from queued → uploading before starting.
+      if (!advance(db, runId, ['queued'], { status: 'uploading' })) return { skipped: 'cancelled' };
+    } else {
+      return { skipped: run?.status ?? 'missing' };
+    }
+  }
+  if (!advance(db, runId, ['queued', 'uploading'], { status: 'uploading' })) return { skipped: 'cancelled' };
+
+  let kaggle = null;
+  try {
+    // Determine the right token: if owner is already known, use kaggleForOwner; else slot 1.
+    if (run.owner && KAGGLE_OWNER.test(run.owner)) {
+      kaggle = client ?? await kaggleForOwner({ db, secrets, owner: run.owner });
+      if (!kaggle) throw new AppError('kaggle_account_missing', `No saved Kaggle token belongs to ${run.owner}.`, { retryable: false });
+    } else {
+      kaggle = client ?? await kaggleFor({ secrets, settings, role: 'voice' });
+      if (!kaggle) throw new AppError('kaggle_token_missing', 'No Kaggle API token is saved.', { retryable: false });
+    }
+
+    const owner = await kaggle.whoami();
+    if (!KAGGLE_OWNER.test(owner)) throw new AppError('kaggle_auth', 'Kaggle token is invalid.', { retryable: false });
+    if (overBudget(db, settings, owner)) {
+      throw new AppError('kaggle_quota', `Kaggle account ${owner} has nearly used this week's free GPU.`, { retryable: false });
+    }
+    updateRisoRun(db, runId, { owner });
+
+    // Prepare the data files.
+    const units = JSON.parse(run.seeds_json ?? '[]'); // seeds are in seeds_json; units_sha was set at queue time
+    // Load the voice units from the step's episode to build lines.json.
+    const stepRow = db.get('SELECT s.id, e.reel_rel FROM riso_steps s JOIN riso_episodes e ON s.episode_id = e.id WHERE s.id = ?', run.step_id);
+    if (!stepRow) throw new Error('Voice step not found in DB');
+
+    const workDir = _workDir ?? (await import('../../core/local-tools.js')).localTools().risoWorkDir;
+    if (!workDir) throw new Error('risoWorkDir is not configured in local-tools.json');
+
+    // The reference clip lives in voice/ref/ref_plus.wav inside the work folder.
+    const refClip = path.join(workDir, 'voice', 'ref', 'ref_plus.wav');
+    if (!fs.existsSync(refClip)) throw new Error('Voice reference clip not found at voice/ref/ref_plus.wav in the work folder');
+
+    // Load the voice units from the episode's voice/job-inputs/units_v1.json.
+    const resolvedRoot = _reelsRoot ?? ((await import('../../web/reels-paths.js')).reelsProjectsRoot?.() ?? null);
+    const unitsFile = resolvedRoot ? path.join(resolvedRoot, stepRow.reel_rel, 'voice', 'job-inputs', 'units_v1.json') : null;
+    if (!unitsFile || !fs.existsSync(unitsFile)) throw new Error('Voice units file not found (voice/job-inputs/units_v1.json)');
+
+    const rawUnits = JSON.parse(fs.readFileSync(unitsFile, 'utf8'));
+    const lines = Array.isArray(rawUnits) ? rawUnits : (rawUnits.units ?? []);
+    const seeds = JSON.parse(run.seeds_json ?? '[]');
+
+    const dataDir = path.join(workDir, 'voice-data', run.id);
+    fs.mkdirSync(dataDir, { recursive: true });
+
+    // Write lines.json: [{id, text}] subset.
+    const linesFile = path.join(dataDir, 'lines.json');
+    fs.writeFileSync(linesFile, JSON.stringify(lines.map((u) => ({ id: u.id, text: u.text }))));
+
+    // Read the kernel code from the vendored app copy.
+    const kernelCode = fs.readFileSync(KERNEL_PATH, 'utf8');
+
+    const dsSlug = datasetSlug(run.run_name);
+    const nbSlug = notebookSlug(run.run_name);
+    const NOTE = 'Private riso takes dataset of the AI Social Manager app. Deleted when done.';
+
+    // Upload the two data files.
+    const [tokLines, tokRef] = await Promise.all([
+      kaggle.uploadFile(linesFile, 'lines.json'),
+      kaggle.uploadFile(refClip, 'ref.wav'),
+    ]);
+
+    // Clean up local copies.
+    fs.rmSync(linesFile, { force: true });
+
+    // Create the dataset.
+    updateRisoRun(db, runId, { dataset_ref: `${owner}/${dsSlug}` });
+    await kaggle.createDataset({ owner, slug: dsSlug, title: `riso takes ${run.id}`.slice(0, 50), fileTokens: [tokLines, tokRef], description: NOTE });
+
+    // Start the notebook.
+    const timeoutSeconds = (settings.risoReels?.voiceRunMinutes ?? 150) * 60;
+    updateRisoRun(db, runId, { kernel_ref: `${owner}/${nbSlug}` });
+    let r;
+    try {
+      r = await kaggle.saveKernel({
+        owner, slug: nbSlug,
+        title: `riso takes ${run.run_name}`.slice(0, 50),
+        code: kernelCode,
+        datasets: [`${owner}/${dsSlug}`],
+        machineShape: 'NvidiaTeslaT4',
+        timeoutSeconds,
+        kernelEnvVars: [{ key: 'SEEDS', value: seeds.join(',') }],
+      });
+    } catch (err) {
+      if (GPU_BUSY.test(String(err?.message))) {
+        advance(db, runId, ['uploading'], { status: 'uploading' }); // keep at uploading
+        const retries = (db.get('SELECT gpu_retries FROM riso_voice_runs WHERE id = ?', runId)?.gpu_retries ?? 0) + 1;
+        updateRisoRun(db, runId, { gpu_retries: retries });
+        if (retries >= MAX_GPU_RETRIES) {
+          await failRun({ db, runId, reason: `GPU busy — no free Kaggle GPU found after ${MAX_GPU_RETRIES} tries (try again later)`, kaggle, log });
+          return { status: 'failed', reason: 'GPU busy' };
+        }
+        const waitMin = GPU_RETRY_WAIT_MIN[retries - 1] ?? 30;
+        log(`GPU busy (${retries}/${MAX_GPU_RETRIES}), riso.voice.dispatch retry in ${waitMin} min`);
+        enqueue(db, {
+          type: 'riso.voice.dispatch',
+          payload: { runId },
+          runAfter: later(waitMin * MINUTE),
+          idempotencyKey: `riso.voice.dispatch:${runId}:retry:${retries}`,
+          maxAttempts: 1,
+        });
+        return { status: 'uploading', waiting: 'free Kaggle GPU', retry: retries };
+      }
+      throw err;
+    }
+
+    // "Lost start" check: verify the notebook was actually created.
+    const lostStart = await kaggle.kernelStatus({ owner, slug: nbSlug }).then(() => false, () => true);
+    if (lostStart) {
+      await failRun({ db, runId, reason: 'Notebook was not created on Kaggle after dispatch (lost start). Start the voice run again.', kaggle, log });
+      return { status: 'failed', reason: 'lost start' };
+    }
+
+    const at = nowIso();
+    if (!advance(db, runId, ['uploading'], { status: 'running', submitted_at: at, started_at: at, notebook_seen: 1 })) {
+      return { status: 'cancelled' };
+    }
+    const kernelRef = `${owner}/${r?.ref ? String(r.ref).split('/').slice(-1)[0] : nbSlug}`;
+    updateRisoRun(db, runId, { kernel_ref: kernelRef, kernel_url: `https://www.kaggle.com/code/${kernelRef}` });
+    schedulePoll(db, runId, 2 * MINUTE);
+    log(`Riso voice run on Kaggle as ${owner}: https://www.kaggle.com/code/${kernelRef}`);
+    return { runId, owner, status: 'running' };
+  } catch (err) {
+    return failRun({ db, runId, reason: err.message, kaggle, log });
+  }
+}
