@@ -118,7 +118,7 @@ export { ownDataset, ownNotebook, cleanRun, schedulePoll, failRun, advance };
  * riso.voice.dispatch: upload the voice units + ref clip to Kaggle and start the kernel.
  * Injectable `client` for tests (default null → real Kaggle from secrets).
  */
-export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log = () => {}, client = null, make = createKaggleClient, _workDir = null, _reelsRoot = null }) {
+export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log = () => {}, client = null, make = createKaggleClient, _workDir = null, _refDir = null, _reelsRoot = null }) {
   const run = getRisoVoiceRun(db, runId);
   if (!run || run.status !== 'uploading') {
     if (run?.status === 'queued') {
@@ -181,27 +181,31 @@ export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log =
     const stepRow = db.get('SELECT s.id, e.reel_rel FROM riso_steps s JOIN riso_episodes e ON s.episode_id = e.id WHERE s.id = ?', run.step_id);
     if (!stepRow) throw new Error('Voice step not found in DB');
 
-    const workDir = _workDir ?? (await import('../../core/local-tools.js')).localTools().risoWorkDir;
+    const tools = (await import('../../core/local-tools.js')).localTools();
+    const workDir = _workDir ?? tools.risoWorkDir;
     if (!workDir) throw new Error('risoWorkDir is not configured in local-tools.json');
 
-    // The reference clip lives in voice/ref/ref_plus.wav inside the work folder.
-    const refClip = path.join(workDir, 'voice', 'ref', 'ref_plus.wav');
-    if (!fs.existsSync(refClip)) throw new Error('Voice reference clip not found at voice/ref/ref_plus.wav in the work folder');
+    // His reference clip + its text (the folder the outside launcher uses: AI-PopUp-review/180-VOICESTUDIO-BLIND/ref),
+    // named as risoVoiceRefDir in data/local-tools.json. No guessing: unset -> the run stops before any upload.
+    const refDirSetting = _refDir || tools.risoVoiceRefDir || (_workDir ? path.join(_workDir, 'voice', 'ref') : '');
+    if (!refDirSetting) throw new Error('Name the voice reference folder as risoVoiceRefDir in data/local-tools.json.');
+    const refDir = path.resolve(refDirSetting);
+    const refClip = path.join(refDir, 'ref_plus.wav');
+    if (!fs.existsSync(refClip)) throw new Error('Voice reference clip ref_plus.wav not found in the voice reference folder');
 
     // M7: Refuse symlinks, verify path is inside voice/ref, enforce 50 MB cap.
     const refStat = fs.lstatSync(refClip);
     if (refStat.isSymbolicLink()) throw new Error('Voice reference clip is a symlink — refusing to upload.');
-    const refDir = path.join(workDir, 'voice', 'ref');
     const refReal = fs.realpathSync(refClip);
-    if (!refReal.toLowerCase().startsWith(path.resolve(refDir).toLowerCase())) {
-      throw new Error('Voice reference clip is outside the voice/ref directory.');
-    }
+    const refRel = path.relative(fs.realpathSync(refDir), refReal);
+    if (refRel !== 'ref_plus.wav') throw new Error('Voice reference clip is outside the voice reference folder.');
     const REF_MAX_BYTES = 50 * 1024 * 1024;
     if (refStat.size > REF_MAX_BYTES) throw new Error(`Voice reference clip is too large (${refStat.size} bytes, max 50 MB).`);
 
     // H4a: The reference text must accompany the reference clip.
-    const refText = path.join(workDir, 'voice', 'ref', 'ref_text.txt');
-    if (!fs.existsSync(refText)) throw new Error('Voice reference text not found at voice/ref/ref_text.txt in the work folder');
+    const refText = path.join(refDir, 'ref_text.txt');
+    const refTextStat = fs.existsSync(refText) ? fs.lstatSync(refText) : null;
+    if (!refTextStat || !refTextStat.isFile()) throw new Error('Voice reference text ref_text.txt not found in the voice reference folder');
 
     // Load the voice units from the episode's voice/job-inputs/units_v1.json.
     const resolvedRoot = _reelsRoot ?? ((await import('../../web/reels-paths.js')).reelsProjectsRoot?.() ?? null);
