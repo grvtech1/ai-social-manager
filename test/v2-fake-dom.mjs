@@ -157,6 +157,15 @@ class FakeNode extends Target {
     node.parentNode = parent;
     this.parentNode = null;
   }
+  after(...nodes) {
+    const parent = this.parentNode;
+    if (!parent) return;
+    const at = parent.childNodes.indexOf(this);
+    const toInsert = nodes.map((n) => (typeof n === 'string' ? this.ownerDocument.createTextNode(n) : n));
+    for (const n of toInsert) n.parentNode?.removeChild(n);
+    parent.childNodes = [...parent.childNodes.slice(0, at + 1), ...toInsert, ...parent.childNodes.slice(at + 1)];
+    for (const n of toInsert) n.parentNode = parent;
+  }
 }
 
 // What querySelectorAll returns in a browser: indexable, iterable, forEach, item() and length, but NO map, filter, find, indexOf, at or

@@ -14,6 +14,7 @@ import { createPlayer } from '../../ui/pp-player.js';
 import { approveGate, manualKey } from './approve.model.js';
 import { actionsHtml } from './actions.view.js'; // the actions next to Edit video (Regenerate, Reject, More): actions.view.js
 import { acceptHtml, acceptedHtml } from './qc-accept.view.js';
+import { buildFbReview } from '../../shared/publish-extras.js';
 
 const T = STRINGS.videos;
 const lines = (text) => html`<ul class="cg-list">${text}</ul>`;
@@ -172,6 +173,24 @@ export function mountDetail(root, m, deps) {
   });
   root.querySelector('[data-slot="tabs"]').append(tabs.el);
   if (tabs.selectedId() === 'takes') startTakes();
+
+  // Facebook cut review row: shown below the status when fbNeedsReview is true.
+  // deps.approveFbCut(id): POST /api/content/:id/fb-version/ok; deps.onFbDone: refresh after OK.
+  const doc = root.ownerDocument;
+  const fbReview = buildFbReview(doc, {
+    h: (d, tag, attrs = {}, ...kids) => {
+      const e = d.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) if (v !== false && v !== null && v !== undefined) e.setAttribute(k, v === true ? '' : String(v));
+      e.append(...kids); return e;
+    },
+  }, {
+    videoId: m.id,
+    fbNeedsReview: Boolean(deps.fbNeedsReview),
+    fbUrl: deps.fbUrl ?? null,
+    approveFbCut: deps.approveFbCut ?? (() => Promise.resolve()),
+    onDone: deps.onFbDone ?? deps.refresh ?? (() => {}),
+  });
+  root.querySelector('[data-slot="status"]')?.after(fbReview.node);
 
   function openChecks() {
     tabs.select('checks');

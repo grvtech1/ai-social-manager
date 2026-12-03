@@ -146,3 +146,53 @@ export function buildCut(doc, { h }, deps) {
   button.addEventListener('click', press);
   return Object.freeze({ node, show: (on) => { node.hidden = !on; }, making: () => running, stop });
 }
+
+// ---------- Facebook cut review ----------
+export const FB_REVIEW_TEXT = Object.freeze({
+  legend: 'Facebook cut needs review',
+  watch: 'Watch the Facebook cut',
+  confirm: 'Facebook cut looks good',
+  hint: 'Watch the 90 s Facebook cut to make sure the joins are clean, then confirm it.',
+  confirming: 'Confirming…',
+  failed: 'Could not confirm. Try again.',
+});
+
+/**
+ * The review row: a link to watch the FB cut + a "Facebook cut looks good" button.
+ * deps: { videoId, fbNeedsReview, fbUrl (nullable), approveFbCut(id) -> Promise, onDone() }
+ * Returns { node, update({ fbNeedsReview, fbUrl }) }.
+ */
+export function buildFbReview(doc, { h }, deps) {
+  const { videoId, approveFbCut, onDone } = deps;
+  const watchLink = h(doc, 'a', { class: 'pp-publish__fbwatch', target: '_blank', rel: 'noopener' }, FB_REVIEW_TEXT.watch);
+  const btn = h(doc, 'button', { type: 'button', class: 'pp-dialog__btn pp-publish__btn', 'data-action': 'fb-ok' }, FB_REVIEW_TEXT.confirm);
+  const err = h(doc, 'p', { class: 'pp-publish__err', hidden: true });
+  const hint = h(doc, 'p', { class: 'pp-publish__hint' }, FB_REVIEW_TEXT.hint);
+  const node = h(doc, 'div', { class: 'pp-publish__fbreview', id: 'pub-fb-review', hidden: true }, watchLink, btn, err, hint);
+
+  async function press() {
+    if (btn.getAttribute('aria-busy')) return;
+    btn.setAttribute('aria-busy', 'true');
+    btn.setAttribute('aria-disabled', 'true');
+    btn.textContent = FB_REVIEW_TEXT.confirming;
+    err.hidden = true;
+    try {
+      await approveFbCut(videoId);
+      onDone();
+    } catch (e) {
+      err.textContent = String(e?.message ?? '') || FB_REVIEW_TEXT.failed;
+      err.hidden = false;
+      btn.removeAttribute('aria-busy');
+      btn.removeAttribute('aria-disabled');
+      btn.textContent = FB_REVIEW_TEXT.confirm;
+    }
+  }
+  btn.addEventListener('click', press);
+
+  function update({ fbNeedsReview, fbUrl }) {
+    node.hidden = !fbNeedsReview;
+    if (fbUrl) watchLink.setAttribute('href', fbUrl);
+  }
+  update({ fbNeedsReview: deps.fbNeedsReview, fbUrl: deps.fbUrl });
+  return Object.freeze({ node, update });
+}

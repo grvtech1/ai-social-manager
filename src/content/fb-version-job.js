@@ -68,7 +68,7 @@ function timingsWithoutScenes({ render, timings, version }) {
   return { source: 'estimated', timings: { ...timings, scenes: estimateSceneTimings(pkgScenes, render.duration_s) } };
 }
 
-export async function fbVersionJob({ db, settings, renderId, manual = false, log = () => {}, _makeFbVersion = makeFbVersion }) {
+export async function fbVersionJob({ db, settings, renderId, manual = false, sceneIds = null, log = () => {}, _makeFbVersion = makeFbVersion }) {
   const render = db.get('SELECT * FROM renders WHERE id = ?', renderId);
   if (!render || render.status !== 'succeeded') return { skipped: 'no finished render' };
   if (!needsFbVersion(settings, render.duration_s)) return { skipped: 'it fits a Facebook Reel, or Facebook is not used' };
@@ -94,26 +94,30 @@ export async function fbVersionJob({ db, settings, renderId, manual = false, log
 
   // The Facebook cut is a published master too: the same care as the video's own (production.finalQuality).
   const preset = settings.production.finalQuality === 'fast' ? settings.hardware.x264Preset : 'medium';
-  const made = await _makeFbVersion({ pkg: version.package, render, timings: effectiveTimings, preset, outsideSource: derivedTimings });
+  const made = await _makeFbVersion({ pkg: version.package, render, timings: effectiveTimings, preset, outsideSource: derivedTimings, keep: sceneIds ?? null });
   if (!made) return { skipped: 'the Facebook version could not be produced (render output missing)' };
+  if (made.rejected) return { skipped: `the chosen scenes are no longer valid (${made.rejected})` };
 
   // Caption-derived scene boundaries are approximated (spoken words, not recorded scene edges) so
   // cuts may fall mid-shot; flag this version so he can check the joins before approving.
   // manual=true: always mark for review and record that it was made on top of an approved render, so
   // the publisher refuses until he explicitly confirms the cut looks good (/fb-version/ok).
+  // sceneIds: creator chose the scenes — always mark chosen:true so the UI can show the selection.
   const fbVersion = (derivedTimings || manual)
-    ? { ...made, needsReview: true, ...(estimated ? { timingSource: 'estimated' } : {}), ...(manual ? { manual: true, reviewedAt: null } : {}) }
+    ? { ...made, needsReview: true, ...(estimated ? { timingSource: 'estimated' } : {}), ...(manual ? { manual: true, reviewedAt: null } : {}), ...(sceneIds ? { chosen: true, sceneIds } : {}) }
     : made;
 
   db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ ...timings, fbVersion }), renderId);
   log(`Facebook version: ${fbVersion.seconds} s${fbVersion.dropped.length ? ` (left out: ${fbVersion.dropped.length} point(s))` : ''}${derivedTimings ? (estimated ? ' [point times estimated from the script — needs review]' : ' [timings from captions — needs review]') : ''}`);
   // QC must see the FB cut: enqueue it now so QC reports on dropped points and fb.seconds.
-  // Key includes renderId so every re-make of the cut re-queues QC exactly once.
+  // allowRepeat: true — a re-cut must trigger a fresh QC run even if the previous one succeeded;
+  // without it the same key returns the old finished job and QC never re-runs.
   enqueue(db, {
     type: 'content.qc',
     payload: { contentId: render.content_id },
     idempotencyKey: `qc:fb:${renderId}`,
     maxAttempts: 2,
+    allowRepeat: true,
   });
   log(`QC re-queued after FB cut for render ${renderId}`);
   return fbVersion;

@@ -13,18 +13,54 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { enqueue } from '../jobs/queue.js';
 import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
-import { FB_FILE } from '../media/fb-version.js';
+import { FB_FILE, fbParts } from '../media/fb-version.js';
 import { AppError, conflict, notFound } from '../core/errors.js';
 import { currentVersion, latestRender } from '../content/store.js';
 import { nowIso, parseJson } from '../core/util.js';
-import { ok } from './http.js';
+import { ok, readJson } from './http.js';
+
+const MAX_SCENE_IDS = 40;
+
+/**
+ * Pre-validate the raw sceneIds array: must contain only strings, at most MAX_SCENE_IDS items.
+ * Returns a de-duplicated copy on success.
+ * Throws conflict (409) with a plain English message on failure.
+ */
+function sanitiseSceneIds(raw) {
+  const nonString = raw.find((id) => typeof id !== 'string');
+  if (nonString !== undefined) throw conflict(`Scene IDs must be strings; got ${JSON.stringify(nonString)}.`, null);
+  if (raw.length > MAX_SCENE_IDS) throw conflict(`Too many scenes: ${raw.length} given, at most ${MAX_SCENE_IDS} allowed.`, null);
+  // De-duplicate while preserving order (first occurrence wins)
+  const seen = new Set();
+  return raw.filter((id) => { if (seen.has(id)) return false; seen.add(id); return true; });
+}
+
+/**
+ * Sanitise and validate a creator-chosen sceneIds list in one step:
+ * - must be strings, at most MAX_SCENE_IDS items (sanitiseSceneIds)
+ * - must pass fbParts validation against the version/render (validateSceneIds)
+ * Returns the de-duplicated list on success. Throws conflict (409) with a plain English message on failure.
+ */
+function checkSceneIds(raw, version, render) {
+  const clean = sanitiseSceneIds(raw);
+  const pkg = version.package;
+  const sceneTimings = (parseJson(render.timings_json, {}).scenes ?? []).map((t) => ({ sceneId: t.sceneId, start: t.start, end: t.end }));
+  const durationS = Number(render.duration_s);
+  if (!sceneTimings.length) {
+    throw conflict('Cannot choose scenes: this render has no scene timings yet.', null);
+  }
+  const plan = fbParts(pkg, sceneTimings, durationS, clean);
+  if (plan && plan.rejected) throw conflict(plan.rejected, null);
+  return clean;
+}
 
 /**
  * Enqueue content.fb_version (manual=true) for the latest succeeded render of contentId.
+ * sceneIds: optional creator-chosen list; when given, the existing FB file does not block re-enqueueing.
  * Throws conflict (409) when ineligible; notFound (404) when the item or version is missing.
  * Returns { queued: true, renderId, jobId }.
  */
-export function enqueueFbVersion(db, contentId) {
+export function enqueueFbVersion(db, contentId, sceneIds = null) {
   const version = currentVersion(db, contentId);
   if (!version) throw notFound('Content version');
 
@@ -44,20 +80,30 @@ export function enqueueFbVersion(db, contentId) {
     );
   }
 
-  const fbVersion = parseJson(render.timings_json, {}).fbVersion ?? null;
-  if (fbVersion && render.dir && fs.existsSync(path.join(render.dir, FB_FILE))) {
-    throw conflict(
-      'Facebook version already exists for this render — check QC for the result.',
-      null,
-    );
+  // With a custom scene list: sanitise and validate in one step; a re-cut is always allowed.
+  // Without: keep the existing refusal when the FB file already exists.
+  if (sceneIds != null) {
+    sceneIds = checkSceneIds(sceneIds, version, render);
+  } else {
+    const fbVersion = parseJson(render.timings_json, {}).fbVersion ?? null;
+    if (fbVersion && render.dir && fs.existsSync(path.join(render.dir, FB_FILE))) {
+      throw conflict(
+        'Facebook version already exists for this render — check QC for the result.',
+        null,
+      );
+    }
   }
 
   // manual: true — bypasses the approval skip in fbVersionJob and marks the cut needsReview.
-  // Distinct idempotency key so this manual enqueue never collides with an afterRenderFiled job.
+  // Idempotency key: for a chosen cut, include the sorted sceneIds so each distinct selection can run.
+  const sortedIds = sceneIds ? [...sceneIds].sort() : null;
+  const idempotencyKey = sortedIds
+    ? `fb:${render.id}:choose:${sortedIds.join(',')}`
+    : `fb:${render.id}:manual`;
   const job = enqueue(db, {
     type: 'content.fb_version',
-    payload: { renderId: render.id, manual: true },
-    idempotencyKey: `fb:${render.id}:manual`,
+    payload: { renderId: render.id, manual: true, ...(sceneIds ? { sceneIds } : {}) },
+    idempotencyKey,
     maxAttempts: 2,
     allowRepeat: true, // an explicit press must run again after an earlier job that finished (even as "skipped")
   });
@@ -114,9 +160,12 @@ export function registerFbVersion(router, ctx) {
   // The inline viaPhone checks below are defense-in-depth.
 
   // Enqueue the FB cut for an old/approved render that missed afterRenderFiled.
-  router.post('/api/content/:id/fb-version', (req, res, params) => {
+  // Optional body: { sceneIds: [...] } — creator picks the scenes; a re-cut is then allowed.
+  router.post('/api/content/:id/fb-version', async (req, res, params) => {
     if (req.viaPhone) throw new AppError('laptop_only', 'Do this on the laptop.', { status: 403 });
-    ok(res, enqueueFbVersion(db, params.id), 202);
+    const body = await readJson(req);
+    const sceneIds = Array.isArray(body.sceneIds) && body.sceneIds.length ? body.sceneIds : null;
+    ok(res, enqueueFbVersion(db, params.id, sceneIds), 202);
   });
 
   // Confirm the FB cut looks good; unlocks Facebook publishing.
