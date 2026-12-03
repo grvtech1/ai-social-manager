@@ -5,6 +5,23 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 25 Nov - 2 Dec: twelve releases (newest first)
+
+- 2 Dec [9822086]: stop asking Facebook for Reel reach (`post_impressions_unique` is refused).
+- 1 Dec [e50e634]: Instagram temp link gets one automatic fresh-container retry; Riso Phase 1, an episode registry and a read-only Series page behind `risoReels.enabled` (off).
+- 30 Nov [fa07f7f]: hints say where and link there; phone Settings selects replace cut-off rows; insight objects read correctly.
+- 29 Nov [66ad99d]: News and Ideas fit the channel (today's picks age); Settings plain labels, Ctrl+K, 12-hour India time; publish sweep fix.
+- 29 Nov [a785830]: Retry keeps a future time slot (audited, atomic); Record page text size and the next line.
+- 28 Nov [1a5f679]: Hallmark screen fixes; Instagram and Facebook dead-container retry; Instagram paste-token connect over HTTPS; dark mode follows Windows; a publish keeps its session once sent.
+- 26 Nov [e29b95a]: editor upgrades and the manual-check release: a post waiting for a check always has a way out; creator checks are ticked only by the owner.
+- 26 Nov [21584ee]: a Reel is never published twice (adopted uploads record their media; no media_publish for a Reel Instagram already calls published).
+- 26 Nov [096c603]: Facebook never re-sends an unconfirmed post without the owner's confirm step; Send to Facebook again behind a confirm.
+- 25 Nov [24d2101]: AI Edit asks the saved free Gemini model first and no longer picks Argon on its own; small follow-ups.
+- 25 Nov [e8b6b79]: image post publish: media-timeout retry, honest partial/unconfirmed status; v2 state coverage.
+- 25 Nov [98e7de3]: R5 AI edit suggestions (flag off): proposals with per-item diffs, strict caption/spelling/move rules, laptop-only job.
+
+---
+
 ## 24 Nov: Exact 3D range preview, render-bound findings and the native 3D timing receipt (Slice 1A, B2)
 
 Why: a preview of one part of a 3D reel must show exactly that part (picture, sound and clock), and what Review points at must be the

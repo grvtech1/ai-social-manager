@@ -24,14 +24,31 @@ Instagram aur Facebook par publish, aapke chune hue cover ke saath → Results a
 Videos ke beech mein image posts (carousels): 5 templates, 3 hooks, value check aur asli photos. Sab kuch aapke laptop
 par, data sirf aapka; default kharcha ₹0.
 
-**Contents:** [What's new](#whats-new-18-nov-2026) · [Features](#features) · [Screenshot tour](#screenshot-tour) ·
+**Contents:** [What's new](#whats-new-3-dec-2026) · [Features](#features) · [Screenshot tour](#screenshot-tour) ·
 [Post templates](#post-templates) · [How it works](#how-it-works) · [Safety and trust](#safety-and-trust) ·
 [Quick start](#quick-start-windows-powershell) · [Configuration](#configuration) · [Folders](#folders) ·
-[Tests](#tests) · [Docs](#docs) · [Changelog](CHANGELOG.md)
+[Tests](#tests) · [Docs](#docs) · [License](#license) · [Changelog](CHANGELOG.md)
 
 ---
 
-## What's new (18 Nov 2026)
+## What's new (3 Dec 2026)
+
+Live on `main` since 2 Dec (9822086). The full list, with commit ids, is in [CHANGELOG.md](CHANGELOG.md).
+
+| | Change | What you notice |
+|---|---|---|
+| 🧊 | **Exact 3D range preview** | A 3D reel part can be previewed on its own, exactly as it will render; Review findings point at the rendered part; a timing receipt ties the render to its timeline (24 Nov) |
+| 🤖 | **AI edit suggestions (R5)** | The AI proposes caption and take changes you accept item by item, with the diff of each change; strict rules keep the hook, the call to action, numbers and names safe. Off by default (25 Nov) |
+| 🔁 | **Safer publishing** | A Reel or Facebook post is never sent twice; an unconfirmed Facebook send goes again only after your confirm step; a dead Instagram container gets one fresh retry; Retry keeps a future time slot; a manual-check panel always has a way out (25-29 Nov) |
+| 🔑 | **Instagram connect** | Paste an Instagram token when the login button cannot finish; the connect page works over HTTPS (28 Nov) |
+| 🌙 | **Dark mode follows Windows** | The app switches with the Windows theme, live (28 Nov) |
+| 📰 | **News and Ideas fit the channel** | Today's picks show their age and fit the channel's topics; Settings use plain labels, Ctrl+K search and 12-hour India time (29 Nov) |
+| 🎙️ | **Record page** | Bigger script text, with the next line shown (29 Nov) |
+| 📱 | **Phone fixes** | Settings selects that fit a phone screen; Today keeps each step's Open link; the video page uses the full width (27-30 Nov) |
+| 📺 | **Series page (off by default)** | A read-only page for the "AI andar se" episodes, switched on with `risoReels.enabled` (1 Dec) |
+| 📊 | **Facebook numbers** | The app no longer asks Facebook for Reel reach, which Facebook refuses (2 Dec) |
+
+## Earlier (18 Nov 2026)
 
 | | Change | What you notice |
 |---|---|---|
@@ -464,3 +481,10 @@ node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test
 | [UI-GUIDE.html](docs/UI-GUIDE.html) · [APP-TECH-STORY.html](docs/APP-TECH-STORY.html) | A picture guide to the UI and the story of the app |
 
 Open items and reviews: [docs/reviews/](docs/reviews/). Every change since 4 Oct: [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## License
+
+Private and proprietary, all rights reserved: see [LICENSE](LICENSE). Bundled fonts and libraries keep their own
+licences (the OFL / Apache / MIT files next to them in `assets/fonts/`, `public/v2/fonts/` and the `vendor/` folders).
