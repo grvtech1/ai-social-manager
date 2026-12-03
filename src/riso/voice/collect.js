@@ -19,6 +19,7 @@ import { cleanupKaggle } from '../../cloud/kaggle-cleanup.js';
 import { localTools } from '../../core/local-tools.js';
 import { getRisoVoiceRun, updateRisoRun, RISO_ACTIVE } from './launch.js';
 import { schedulePoll, failRun, cleanRun, ownDataset, ownNotebook, advance } from './dispatch.js';
+import { updateStep } from '../steps-store.js';
 
 const MINUTE = 60_000;
 
@@ -196,6 +197,16 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
     }
     // M3: Retry cleanup every 15 min up to 24 h (not a single retry after 24 h).
     if (!cleanup.allVerified) schedulePoll(db, runId, 15 * MINUTE, ':cleanup');
+
+    // Step lifecycle: mark the voice step done with the run directory.
+    if (run.step_id) {
+      try {
+        updateStep(db, run.step_id, {
+          status: 'done',
+          resultJson: { runDir: run.id, source: 'kaggle', runId: run.id },
+        });
+      } catch {}
+    }
 
     log(`Riso takes collected: ${wavFiles.length} wavs in ${destDir}`);
     return { status: 'done', wavCount: wavFiles.length, unitCount };

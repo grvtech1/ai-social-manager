@@ -17,6 +17,7 @@ import { ACCOUNT_SLOTS, OWNERS_KEY, kaggleForOwner, overBudget, recordUsage, KAG
 import { cleanupKaggle } from '../../cloud/kaggle-cleanup.js';
 import { enqueue } from '../../jobs/queue.js';
 import { getRisoVoiceRun, updateRisoRun, unitsSha, RISO_ACTIVE } from './launch.js';
+import { updateStep } from '../steps-store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const KERNEL_PATH = path.join(here, '..', '..', 'cloud', 'voxcpm2-takes-kernel.py');
@@ -67,6 +68,10 @@ async function failRun({ db, runId, reason, kaggle, log }) {
     recordUsage(db, { owner: run.owner, kind: 'voice', ref: run.id, startedAt: run.started_at, finishedAt: at });
   }
   if (!cleanup.allVerified) schedulePoll(db, runId, 15 * MINUTE, ':cleanup');
+  // Step lifecycle: mark the voice step failed.
+  if (run.step_id) {
+    try { updateStep(db, run.step_id, { status: 'failed', error: String(reason ?? 'unknown').slice(0, 2000) }); } catch {}
+  }
   return { status: 'failed', reason };
 }
 
