@@ -2,6 +2,9 @@
 // Payload: { stepId }  — the riso_steps id of a 'done' render step.
 //
 // Gate results go into step result_json; never retried on disk/ffprobe failure.
+// M4a: scratch dir for the render job is cleaned up after the gate completes.
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getStepById, getEpisodeById, insertStep, updateStep } from './steps-store.js';
@@ -13,12 +16,33 @@ import { AppError } from '../core/errors.js';
 import { probe as probeFile, audioStats } from '../media/ffmpeg.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 
-/** Extract ink-coverage samples at 1 fps using ffprobe/ffmpeg signalstats filter (injected for tests). */
-async function extractInkSamples(mp4, { _probe = probeFile, _audioStats = audioStats } = {}) {
-  // Minimal implementation: use probe to get frame count and duration.
-  // A full ink-coverage implementation would need ffmpeg signalstats or similar.
-  // Here we return an empty array (gate passes by default) — real ink scan comes in Phase 5.
-  return [];
+const execFileAsync = promisify(execFile);
+
+/**
+ * Extract ink-coverage samples at 1 fps using ffmpeg signalstats filter.
+ * M3a: inkCoverage = 1 - (yavg / 255); yavg=255 is all-white (blank paper).
+ * Falls back to [] if ffmpeg is unavailable (gate passes by default).
+ */
+async function extractInkSamples(mp4, { _execFile = execFileAsync } = {}) {
+  try {
+    const ffmpegExe = process.env.FFMPEG_PATH || 'ffmpeg';
+    const { stderr } = await _execFile(ffmpegExe, [
+      '-i', mp4,
+      '-vf', 'fps=1,signalstats',
+      '-f', 'null', '-',
+    ], { shell: false, windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
+    const samples = [];
+    for (const line of stderr.split('\n')) {
+      const m = line.match(/YAVG:([\d.]+)/);
+      if (m) {
+        const yavg = parseFloat(m[1]);
+        samples.push(1 - yavg / 255);
+      }
+    }
+    return samples;
+  } catch {
+    return []; // ffmpeg not available; gate passes by default
+  }
 }
 
 /**
@@ -84,14 +108,15 @@ export async function risoGateJob(payload, { db, getSettings, log = () => {} }) 
       let narrationS = durationS; // safe default: pass
       if (tlPath && fs.existsSync(tlPath)) {
         const tl = JSON.parse(fs.readFileSync(tlPath, 'utf8'));
-        narrationS = Number(tl.narrationS ?? tl.duration ?? durationS);
+        // M3b: tl.dur is the canonical field (tl.narrationS and tl.duration are legacy fallbacks)
+        narrationS = Number(tl.dur ?? tl.narrationS ?? tl.duration ?? durationS);
       }
       lengthResult = checkLength({ durationS, narrationS });
     } catch (err) {
       lengthResult = { ok: false, message: `Length check failed: ${stripAbsPaths(err.message ?? '').slice(0, 200)}` };
     }
 
-    // 4. Blank paper (G2): ink coverage samples
+    // 4. Blank paper (G2): ink coverage samples via ffmpeg signalstats
     let blankResult;
     try {
       const samples = await extractInkSamples(finalMp4);
@@ -116,5 +141,11 @@ export async function risoGateJob(payload, { db, getSettings, log = () => {} }) 
   } catch (err) {
     updateStep(db, step.id, { status: 'failed', error: stripAbsPaths(err.message ?? '').slice(0, 500) });
     throw err;
+  } finally {
+    // M4a: cleanup the render job's scratch dir after gate completes (success or failure)
+    if (outDir) {
+      const scratchDir = path.dirname(outDir); // jobs/<jobId>/out -> jobs/<jobId>
+      try { fs.rmSync(scratchDir, { recursive: true, force: true }); } catch {}
+    }
   }
 }

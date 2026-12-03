@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
+import { paths } from '../config.js';
 import { nowIso } from '../core/util.js';
 import { localTools } from '../core/local-tools.js';
 import { ok, readJson } from './http.js';
@@ -32,6 +33,8 @@ import { getActivePack, activatePack, importPack } from '../riso/engine/pack.js'
 import { enqueue, cancelJob } from '../jobs/queue.js';
 
 const DISABLED_MSG = 'Turn on Riso reels in Settings first.';
+const HEX12_RE = /^[0-9a-f]{12}$/;
+const VOICE_DIR_RE = /^vo_[A-Za-z0-9_-]{1,40}$/;
 
 /** Stage labels matching the STRINGS.series.stages keys on the front end. */
 const STAGE_LABELS = {
@@ -46,7 +49,7 @@ const STAGE_LABELS = {
 
 /** opts are for tests: _reelsRoot overrides the default reels root. */
 export function registerRiso(router, ctx, opts = {}) {
-  const { db, getSettings } = ctx;
+  const { db, getSettings, worker } = ctx;
   const root = () => opts._reelsRoot ?? reelsProjectsRoot();
 
   const requireEnabled = () => {
@@ -238,6 +241,11 @@ export function registerRiso(router, ctx, opts = {}) {
     const body = await readJson(req);
     const voiceDir = body?.voiceDir;
     if (!voiceDir || typeof voiceDir !== 'string') throw invalid('voiceDir is required');
+    if (!VOICE_DIR_RE.test(voiceDir)) throw invalid('voiceDir must match vo_[A-Za-z0-9_-]{1,40}');
+    // L7: refuse if a render is already running or queued for this episode
+    const steps = listStepsForEpisode(db, params.id);
+    const activeRender = steps.find((s) => s.kind === 'render' && (s.status === 'running' || s.status === 'queued'));
+    if (activeRender) throw conflict('A render is already in progress for this episode', 'Wait for it to finish or cancel it first.');
     const job = enqueue(db, {
       type: 'riso.render',
       payload: { episodeId: params.id, voiceDir },
@@ -265,7 +273,10 @@ export function registerRiso(router, ctx, opts = {}) {
       'Content-Length': String(stat.size),
       'Content-Disposition': `inline; filename="riso-${params.id}.mp4"`,
     });
-    fs.createReadStream(mp4).pipe(res);
+    // L5: handle stream errors after headers are sent
+    const stream = fs.createReadStream(mp4);
+    stream.on('error', () => { try { res.end(); } catch {} });
+    stream.pipe(res);
   });
 
   // ---- POST /api/riso/steps/:id/cancel ----
@@ -279,7 +290,11 @@ export function registerRiso(router, ctx, opts = {}) {
     if (step.status !== 'running' && step.status !== 'queued') {
       throw new AppError('riso_not_running', 'Step is not running', { status: 409 });
     }
-    if (step.job_id) cancelJob(db, step.job_id);
+    if (step.job_id) {
+      // H2a: signal the worker to abort the running job before marking it cancelled
+      worker?.requestCancel?.(step.job_id);
+      cancelJob(db, step.job_id);
+    }
     ok(res, { cancelled: true, stepId: params.id });
   });
 
@@ -291,15 +306,14 @@ export function registerRiso(router, ctx, opts = {}) {
     const scratchBase = tools.risoScratchDir || '';
     let activeSha = null;
     let manifest = null;
-    if (scratchBase) {
-      try {
-        activeSha = getActivePack(scratchBase);
-        if (activeSha) {
-          const mPath = path.join(scratchBase, 'riso-engine', activeSha, 'manifest.json');
-          if (fs.existsSync(mPath)) manifest = JSON.parse(fs.readFileSync(mPath, 'utf8'));
-        }
-      } catch { /* not configured yet */ }
-    }
+    // H1+M4c: getActivePack returns {sha12,activatedAt} or null; packs live under paths.data
+    try {
+      activeSha = getActivePack(paths.data)?.sha12 ?? null;
+      if (activeSha) {
+        const mPath = path.join(paths.data, 'riso-engine', activeSha, 'manifest.json');
+        if (fs.existsSync(mPath)) manifest = JSON.parse(fs.readFileSync(mPath, 'utf8'));
+      }
+    } catch { /* not configured yet */ }
     ok(res, {
       activeSha,
       createdAt: manifest?.createdAt ?? null,
@@ -314,12 +328,12 @@ export function registerRiso(router, ctx, opts = {}) {
     requireEnabled();
     laptopOnly(req);
     const tools = localTools();
-    const { risoWorkDir, risoScratchDir } = tools;
+    const { risoWorkDir } = tools;
     if (!risoWorkDir) throw new AppError('riso_not_configured', 'risoWorkDir not set', { status: 409 });
-    if (!risoScratchDir) throw new AppError('riso_not_configured', 'risoScratchDir not set', { status: 409 });
     const risoDir = path.join(risoWorkDir, 'reels', '_riso');
     if (!fs.existsSync(risoDir)) throw new AppError('riso_not_configured', '_riso folder not found', { status: 409 });
-    const pack = await importPack(risoDir, risoScratchDir);
+    // M4c: packs live under paths.data, not risoScratchDir
+    const pack = await importPack(risoDir, paths.data);
     ok(res, { sha12: pack.sha12, createdAt: pack.createdAt ?? null });
   });
 
@@ -331,9 +345,8 @@ export function registerRiso(router, ctx, opts = {}) {
     const body = await readJson(req);
     const sha = body?.sha;
     if (!sha || typeof sha !== 'string') throw invalid('sha is required');
-    const tools = localTools();
-    if (!tools.risoScratchDir) throw new AppError('riso_not_configured', 'risoScratchDir not set', { status: 409 });
-    await activatePack(tools.risoScratchDir, sha);
+    if (!HEX12_RE.test(sha)) throw invalid('sha must be a 12-character hex string');
+    await activatePack(paths.data, sha);
     ok(res, { activated: sha });
   });
 }
