@@ -341,6 +341,20 @@ test('v2 fbReviewRow: shown with watch link and confirm button when fbNeedsRevie
   assert.ok(links.some((a) => a.getAttribute('href') === '/media/final_fb.mp4'), 'must include a link to watch the FB cut');
   const btn = row.node.querySelector('button[data-action="fb-ok"]');
   assert.ok(btn, 'must have a "Facebook cut looks good" button');
+  const title = row.node.querySelector('.pp-publish__fblegend');
+  assert.equal(title?.textContent, X.FB_REVIEW_TEXT.legend, 'the row says what it is about: "Facebook cut needs review"');
+});
+
+test('v2 fbReviewRow: no watch link without a Facebook cut file to watch', async () => {
+  const { shellDocument } = await import('./v2-fake-dom.mjs');
+  const X = await import('../public/v2/shared/publish-extras.js');
+  const { doc } = shellDocument();
+  const row = X.buildFbReview(doc, { h: makeH(doc) }, { videoId: 'v1', fbNeedsReview: true, fbUrl: null, approveFbCut: async () => ({}), onDone: () => {} });
+  const link = row.node.querySelector('a');
+  assert.equal(link.hidden, true, 'a link with nowhere to go is hidden');
+  row.update({ fbNeedsReview: true, fbUrl: '/media/final_fb.mp4' });
+  assert.equal(link.hidden, false, 'shown once the cut exists');
+  assert.equal(link.getAttribute('href'), '/media/final_fb.mp4');
 });
 
 test('v2 fbReviewRow: confirm button posts to /fb-version/ok and calls onDone', async () => {

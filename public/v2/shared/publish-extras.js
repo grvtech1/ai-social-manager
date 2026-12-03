@@ -168,7 +168,8 @@ export function buildFbReview(doc, { h }, deps) {
   const btn = h(doc, 'button', { type: 'button', class: 'pp-dialog__btn pp-publish__btn', 'data-action': 'fb-ok' }, FB_REVIEW_TEXT.confirm);
   const err = h(doc, 'p', { class: 'pp-publish__err', hidden: true });
   const hint = h(doc, 'p', { class: 'pp-publish__hint' }, FB_REVIEW_TEXT.hint);
-  const node = h(doc, 'div', { class: 'pp-publish__fbreview', id: 'pub-fb-review', hidden: true }, watchLink, btn, err, hint);
+  const legend = h(doc, 'p', { class: 'pp-publish__fblegend' }, h(doc, 'strong', {}, FB_REVIEW_TEXT.legend));
+  const node = h(doc, 'div', { class: 'pp-publish__fbreview', id: 'pub-fb-review', hidden: true }, legend, watchLink, btn, err, hint);
 
   async function press() {
     if (btn.getAttribute('aria-busy')) return;
@@ -192,6 +193,7 @@ export function buildFbReview(doc, { h }, deps) {
   function update({ fbNeedsReview, fbUrl }) {
     node.hidden = !fbNeedsReview;
     if (fbUrl) watchLink.setAttribute('href', fbUrl);
+    watchLink.hidden = !fbUrl;
   }
   update({ fbNeedsReview: deps.fbNeedsReview, fbUrl: deps.fbUrl });
   return Object.freeze({ node, update });
