@@ -254,7 +254,7 @@ test('chooser: picking "3D reel" navigates to #/make/3d', async () => {
   assert.equal(navigated, '#/make/3d', 'navigates to #/make/3d');
 });
 
-test('chooser: picking "Record yourself" navigates to #/videos', async () => {
+test('chooser: picking "Record yourself" opens a sub-step (not immediate navigation)', async () => {
   const { openNewVideoChooser } = await import('../public/v2/ui/new-video-chooser.js');
   const { doc: d } = shellDocument();
   const btn = d.createElement('button');
@@ -270,7 +270,10 @@ test('chooser: picking "Record yourself" navigates to #/videos', async () => {
   assert.ok(recordItem, 'record item found');
   recordItem.click();
 
-  assert.equal(navigated, '#/videos', 'navigates to #/videos');
+  assert.equal(navigated, null, 'no immediate navigation — sub-step opens');
+  const backBtn = dialog.querySelector('[data-back]');
+  assert.ok(backBtn, 'sub-step Back button present');
+  assert.ok(dialog.open, 'dialog still open');
 });
 
 test('chooser: Escape closes the dialog and returns focus', async () => {
@@ -352,4 +355,206 @@ test('chooser with risoReels on: series item goes to #/series normally', async (
   assert.ok(!seriesItem.disabled, 'series item not disabled when riso on');
   seriesItem.click();
   assert.equal(navigated, '#/series', 'navigates to #/series');
+});
+
+// ── 11. Fix 2: AI voice + Record sub-step picker ─────────────────────────────────────────────────
+
+test('Fix 2: clicking "AI voice video" opens sub-step and does not navigate immediately', async () => {
+  const { openNewVideoChooser } = await import('../public/v2/ui/new-video-chooser.js');
+  const { doc: d } = shellDocument();
+  d.body.append(d.createElement('button'));
+
+  let navigated = null;
+  openNewVideoChooser({ doc: d, getRisoEnabled: () => false, getVideos: async () => [], onNavigate: (h) => { navigated = h; } });
+  const dialog = d.querySelector('dialog');
+  const fullaiItem = Array.from(dialog.querySelectorAll('[data-chooser-target]')).find((i) => i.getAttribute('data-chooser-target') === 'fullai-picker');
+  assert.ok(fullaiItem, 'fullai-picker item found');
+  fullaiItem.click();
+
+  assert.equal(navigated, null, 'no immediate navigation');
+  assert.ok(dialog.querySelector('[data-back]'), 'sub-step Back button present');
+  assert.ok(dialog.open, 'dialog still open');
+});
+
+test('Fix 2: sub-step Back button returns to main list (5 items)', async () => {
+  const { openNewVideoChooser } = await import('../public/v2/ui/new-video-chooser.js');
+  const { doc: d } = shellDocument();
+  d.body.append(d.createElement('button'));
+
+  openNewVideoChooser({ doc: d, getRisoEnabled: () => false, getVideos: async () => [], onNavigate: () => {} });
+  const dialog = d.querySelector('dialog');
+  const recordItem = Array.from(dialog.querySelectorAll('[data-chooser-target]')).find((i) => i.getAttribute('data-chooser-target') === 'record');
+  recordItem.click();
+  assert.ok(dialog.querySelector('[data-back]'), 'sub-step shown');
+
+  dialog.querySelector('[data-back]').click();
+  assert.equal(dialog.querySelectorAll('[data-chooser-target]').length, 5, 'main list restored with 5 items');
+});
+
+test('Fix 2: sub-step video links use #/videos/<id>/tools?tab=fullai for fullai', async () => {
+  const { openNewVideoChooser } = await import('../public/v2/ui/new-video-chooser.js');
+  const { doc: d } = shellDocument();
+  d.body.append(d.createElement('button'));
+
+  const fakeVideos = [{ id: 'vid1', title: 'Draft 1' }, { id: 'vid2', title: 'Draft 2' }];
+  let resolveVids;
+  const vidPromise = new Promise((r) => { resolveVids = r; });
+
+  openNewVideoChooser({ doc: d, getRisoEnabled: () => false, getVideos: () => vidPromise, onNavigate: () => {} });
+  const dialog = d.querySelector('dialog');
+  dialog.querySelector('[data-chooser-target="fullai-picker"]').click();
+
+  resolveVids(fakeVideos);
+  await vidPromise;
+  await new Promise((r) => setTimeout(r, 0));
+
+  const links = Array.from(dialog.querySelectorAll('.chooser-video-link'));
+  assert.ok(links.length >= 1, `at least 1 link shown, got ${links.length}`);
+  const href = links[0]?.getAttribute('href') ?? '';
+  assert.ok(href.includes('/tools?tab=fullai'), `fullai link correct: ${href}`);
+  assert.ok(href.includes('vid1'), `link contains id: ${href}`);
+});
+
+test('Fix 2: sub-step video links use #/record/<id> for record', async () => {
+  const { openNewVideoChooser } = await import('../public/v2/ui/new-video-chooser.js');
+  const { doc: d } = shellDocument();
+  d.body.append(d.createElement('button'));
+
+  const fakeVideos = [{ id: 'vid3', title: 'Draft 3' }];
+  let resolveVids;
+  const vidPromise = new Promise((r) => { resolveVids = r; });
+
+  openNewVideoChooser({ doc: d, getRisoEnabled: () => false, getVideos: () => vidPromise, onNavigate: () => {} });
+  const dialog = d.querySelector('dialog');
+  dialog.querySelector('[data-chooser-target="record"]').click();
+
+  resolveVids(fakeVideos);
+  await vidPromise;
+  await new Promise((r) => setTimeout(r, 0));
+
+  const links = Array.from(dialog.querySelectorAll('.chooser-video-link'));
+  assert.ok(links.length >= 1, `at least 1 record link shown, got ${links.length}`);
+  const href = links[0]?.getAttribute('href') ?? '';
+  assert.ok(href.startsWith('#/record/'), `record link format: ${href}`);
+  assert.ok(href.includes('vid3'), `link contains id: ${href}`);
+});
+
+test('Fix 2: sub-step shows empty state when getVideos returns no videos', async () => {
+  const { openNewVideoChooser } = await import('../public/v2/ui/new-video-chooser.js');
+  const { doc: d } = shellDocument();
+  d.body.append(d.createElement('button'));
+
+  openNewVideoChooser({ doc: d, getRisoEnabled: () => false, getVideos: async () => [], onNavigate: () => {} });
+  const dialog = d.querySelector('dialog');
+  dialog.querySelector('[data-chooser-target="record"]').click();
+  await new Promise((r) => setTimeout(r, 0));
+
+  const status = dialog.querySelector('.chooser-status');
+  assert.ok(status, 'status element present');
+  assert.ok((status.textContent ?? '').length > 0, 'empty state text non-empty');
+});
+
+test('Fix 2: sub-step shows error state when getVideos rejects', async () => {
+  const { openNewVideoChooser } = await import('../public/v2/ui/new-video-chooser.js');
+  const { doc: d } = shellDocument();
+  d.body.append(d.createElement('button'));
+
+  openNewVideoChooser({ doc: d, getRisoEnabled: () => false, getVideos: async () => { throw new Error('net'); }, onNavigate: () => {} });
+  const dialog = d.querySelector('dialog');
+  dialog.querySelector('[data-chooser-target="fullai-picker"]').click();
+  await new Promise((r) => setTimeout(r, 0));
+
+  const errEl = dialog.querySelector('.chooser-status--error');
+  assert.ok(errEl, 'error status element present');
+});
+
+// ── 12. Fix 3: Series off → navigates to settings ────────────────────────────────────────────────
+
+test('Fix 3: series option (riso off) click navigates to settings advanced tab', async () => {
+  const { openNewVideoChooser } = await import('../public/v2/ui/new-video-chooser.js');
+  const { doc: d } = shellDocument();
+  d.body.append(d.createElement('button'));
+
+  let navigated = null;
+  openNewVideoChooser({ doc: d, getRisoEnabled: () => false, getVideos: async () => [], onNavigate: (h) => { navigated = h; } });
+  const dialog = d.querySelector('dialog');
+  const seriesItem = Array.from(dialog.querySelectorAll('[data-chooser-target]')).find((i) => i.getAttribute('data-chooser-target') === 'series');
+  assert.ok(seriesItem, 'series item present');
+  seriesItem.click();
+
+  assert.ok(navigated != null, 'series-off does navigate (not silently ignored)');
+  assert.ok(navigated?.includes('#/settings'), `navigates to settings, got: ${navigated}`);
+  assert.ok(navigated?.includes('advanced'), `navigates to advanced tab, got: ${navigated}`);
+});
+
+// ── 13. Fix 1: make-3d.route.js calls mountReelEngine ────────────────────────────────────────────
+
+test('Fix 1: make-3d render calls mountReelEngine(slot, null, stillShown) via deps injection', async () => {
+  const { render } = await import('../public/v2/features/make-3d/make-3d.route.js');
+  const { doc: d } = shellDocument();
+  const pageEl = d.createElement('div');
+  d.body.append(pageEl);
+
+  let calledWith = null;
+  const mockMount = (slot, item, stillShown) => { calledWith = { slot, item, stillShown }; return () => {}; };
+
+  const ctrl = await render(pageEl, [], {}, { mountReelEngine: mockMount });
+
+  assert.ok(calledWith, 'mountReelEngine was called');
+  assert.equal(calledWith.item, null, 'item is null (no specific video)');
+  assert.ok(typeof calledWith.stillShown === 'function', 'stillShown is a function');
+  assert.ok(typeof ctrl?.destroy === 'function', 'render returns { destroy }');
+});
+
+test('Fix 1: make-3d stillShown returns true while slot is connected, false after destroy', async () => {
+  const { render } = await import('../public/v2/features/make-3d/make-3d.route.js');
+  const { doc: d } = shellDocument();
+  const pageEl = d.createElement('div');
+  d.body.append(pageEl);
+
+  let capturedStillShown = null;
+  const mockMount = (_s, _i, fn) => { capturedStillShown = fn; return () => {}; };
+
+  const ctrl = await render(pageEl, [], {}, { mountReelEngine: mockMount });
+  assert.ok(capturedStillShown(), 'stillShown true before destroy');
+  ctrl.destroy();
+  assert.ok(!capturedStillShown(), 'stillShown false after destroy');
+});
+
+test('Fix 1: make-3d destroy calls the cleanup returned by mountReelEngine', async () => {
+  const { render } = await import('../public/v2/features/make-3d/make-3d.route.js');
+  const { doc: d } = shellDocument();
+  const pageEl = d.createElement('div');
+  d.body.append(pageEl);
+
+  let cleanupCalled = false;
+  const mockMount = () => () => { cleanupCalled = true; };
+
+  const ctrl = await render(pageEl, [], {}, { mountReelEngine: mockMount });
+  ctrl.destroy();
+  assert.ok(cleanupCalled, 'mountReelEngine cleanup called on destroy');
+});
+
+// ── 14. Fix 4: risoReels Zod schema + nav rebuild logic ──────────────────────────────────────────
+
+test('Fix 4: risoReels.enabled field passes Zod schema validation', async () => {
+  const { risoReelsSchema } = await import('../src/riso/config.js');
+  assert.doesNotThrow(() => risoReelsSchema.parse({ enabled: true }), 'enabled:true parses');
+  assert.doesNotThrow(() => risoReelsSchema.parse({ enabled: false }), 'enabled:false parses');
+  assert.doesNotThrow(() => risoReelsSchema.parse({}), 'empty object uses default');
+  const r = risoReelsSchema.parse({ enabled: true });
+  assert.equal(r.enabled, true, 'enabled value survives parse');
+});
+
+test('Fix 4: makeNav(enabled) correctly adds/removes Series — no page reload needed', async () => {
+  const { makeNav } = await import('../public/v2/core/routes.js');
+  // Simulate app.js settings-changed handler: navState = makeNav(Boolean(settings.risoReels.enabled))
+  let navState = makeNav(false);
+  assert.ok(!navState.some((n) => n.key === 'series'), 'no series initially');
+
+  navState = makeNav(Boolean({ enabled: true }.enabled));
+  assert.ok(navState.some((n) => n.key === 'series'), 'series added after settings update');
+
+  navState = makeNav(Boolean({ enabled: false }.enabled));
+  assert.ok(!navState.some((n) => n.key === 'series'), 'series removed when disabled again');
 });

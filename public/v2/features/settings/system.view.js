@@ -24,7 +24,7 @@ const fields = (specs, settings) => html`<div class="pp-set-fields">${specs.map(
 /** The "Backup and Kaggle settings" tab: backups, Kaggle and AI clips fields (they report to the save bar), then the Kaggle connection card. */
 export function advancedHtml(settings, batches = null, { readOnly = false, open = true } = {}) {
   const A = S.advanced;
-  return html`<div data-slot="form" class="pp-set-formroot">${card({ id: 'sys-backup-set', title: A.backup, sub: A.backupSub, body: fields(SYSTEM_FIELDS.backup, settings) })}${fold({ open, id: 'sys-kaggle-set', title: A.kaggle, state: settings.cloud?.enabled ? T.common.on : T.common.off, sub: A.kaggleSub, body: fields(SYSTEM_FIELDS.kaggle, settings) })}${fold({ open, id: 'sys-clips-set', title: A.clips, sub: A.clipsSub, body: fields(SYSTEM_FIELDS.clips, settings) })}</div>${kaggleConnHtml(batches, { readOnly, open })}`;
+  return html`<div data-slot="form" class="pp-set-formroot">${card({ id: 'sys-backup-set', title: A.backup, sub: A.backupSub, body: fields(SYSTEM_FIELDS.backup, settings) })}${fold({ open, id: 'sys-kaggle-set', title: A.kaggle, state: settings.cloud?.enabled ? T.common.on : T.common.off, sub: A.kaggleSub, body: fields(SYSTEM_FIELDS.kaggle, settings) })}${fold({ open, id: 'sys-clips-set', title: A.clips, sub: A.clipsSub, body: fields(SYSTEM_FIELDS.clips, settings) })}${fold({ open, id: 'sys-riso-set', title: A.riso, sub: A.risoSub, body: fields(SYSTEM_FIELDS.riso, settings) })}</div>${kaggleConnHtml(batches, { readOnly, open })}`;
 }
 
 /** The "Research and reports" tab: content mix, research and reports fields (save bar), then the series card (saves on its own). */
@@ -58,7 +58,7 @@ export async function render(bodyEl, rest, params = {}, ctx = {}, deps = {}) {
     { id: 'health', label: S.tabs.health, load: draw(async () => healthHtml(await loadHealth(deps))) },
     { id: 'costs', label: S.tabs.costs, load: draw(async () => costsHtml(await loadCosts(deps), { readOnly })) },
     { id: 'data', label: S.tabs.data, load: draw(async () => { const [flows, logs] = await Promise.all([loadDataFlows(deps), loadLogs(deps)]); return dataHtml({ flows, logs }); }) },
-    { id: 'advanced', label: S.tabs.advanced, load: formTab([...SYSTEM_FIELDS.backup, ...SYSTEM_FIELDS.kaggle, ...SYSTEM_FIELDS.clips], async () => advancedHtml(saved(), await loadCloudBatches(deps).catch(() => null), { readOnly, open: isWide() })) },
+    { id: 'advanced', label: S.tabs.advanced, load: formTab([...SYSTEM_FIELDS.backup, ...SYSTEM_FIELDS.kaggle, ...SYSTEM_FIELDS.clips, ...SYSTEM_FIELDS.riso], async () => advancedHtml(saved(), await loadCloudBatches(deps).catch(() => null), { readOnly, open: isWide() })) },
     { id: 'research', label: S.tabs.research, load: formTab([...SYSTEM_FIELDS.research, ...SYSTEM_FIELDS.reports], async () => { await loadSettings(deps); return researchHtml(saved(), { readOnly, open: isWide() }); }) },
   ];
   tabs = lazyTabs({ host, label: S.tabsLabel, selected: params.tab, tabs: loaders });

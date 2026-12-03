@@ -4,26 +4,25 @@
 //   1. From a topic or link  → #/ideas
 //   2. AI voice video        → video picker sub-step → #/videos/<id>/tools?tab=fullai
 //   3. 3D reel from a reel folder → #/make/3d
-//   4. Riso episode (Series) → #/series  (disabled + settings link when risoReels is off)
-//   5. Record yourself       → #/videos
+//   4. Riso episode (Series) → #/series  (riso off → navigates to #/settings/system?tab=advanced)
+//   5. Record yourself       → video picker sub-step → #/record/<id>
 //
 // Pure: no globalThis at import. createDialog from pp-dialog handles focus trap, Esc and focus return.
 import { createDialog } from './pp-dialog.js';
 import { STRINGS as S } from '../strings/en.js';
 
 const C = S.chooser;
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function buildBody(doc, { getRisoEnabled, onPick }) {
+function buildMainList(doc, { getRisoEnabled, onPick }) {
   const risoOn = getRisoEnabled();
 
-  // Each row: { target, label, hint, hash, disabled, risoOff }
+  // Each row: { target, label, hint, hash, risoOff }
   const rows = [
-    { target: 'ideas',       label: C.ideas.label,   hint: C.ideas.hint,   hash: '#/ideas' },
-    { target: 'fullai-picker', label: C.fullai.label, hint: C.fullai.hint, hash: null },  // sub-step, handled below
-    { target: 'make-3d',     label: C.make3d.label,  hint: C.make3d.hint,  hash: '#/make/3d' },
-    { target: 'series',      label: C.series.label,  hint: C.series.hint,  hash: '#/series', risoOff: !risoOn },
-    { target: 'record',      label: C.record.label,  hint: C.record.hint,  hash: '#/videos' },
+    { target: 'ideas',         label: C.ideas.label,   hint: C.ideas.hint,   hash: '#/ideas' },
+    { target: 'fullai-picker', label: C.fullai.label,  hint: C.fullai.hint,  hash: null },
+    { target: 'make-3d',       label: C.make3d.label,  hint: C.make3d.hint,  hash: '#/make/3d' },
+    { target: 'series',        label: C.series.label,  hint: C.series.hint,  hash: risoOn ? '#/series' : '#/settings/system?tab=advanced', risoOff: !risoOn },
+    { target: 'record',        label: C.record.label,  hint: C.record.hint,  hash: null },
   ];
 
   const list = doc.createElement('ul');
@@ -38,7 +37,6 @@ function buildBody(doc, { getRisoEnabled, onPick }) {
     if (row.risoOff) {
       btn.setAttribute('aria-disabled', 'true');
       btn.setAttribute('data-riso-off', '');
-      btn.disabled = false; // keep in tab order so the user can read the note
     }
 
     const labelEl = doc.createElement('span');
@@ -47,23 +45,130 @@ function buildBody(doc, { getRisoEnabled, onPick }) {
 
     const hintEl = doc.createElement('span');
     hintEl.className = 'chooser-hint';
-    if (row.risoOff) {
-      hintEl.textContent = `${C.seriesOff} ${C.seriesOffLink}`;
-    } else {
-      hintEl.textContent = row.hint;
-    }
+    hintEl.textContent = row.risoOff ? `${C.seriesOff} ${C.seriesOffLink}` : row.hint;
 
     btn.append(labelEl, hintEl);
     li.append(btn);
     list.append(li);
 
-    btn.addEventListener('click', () => {
-      if (row.risoOff) return; // disabled state: do nothing
-      onPick(row.target, row.hash);
-    });
+    btn.addEventListener('click', () => onPick(row.target, row.hash));
   }
 
   return list;
+}
+
+function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
+  const isRecord = target === 'record';
+  const makeLink = (id) => isRecord ? `#/record/${id}` : `#/videos/${id}/tools?tab=fullai`;
+
+  const wrap = doc.createElement('div');
+  wrap.className = 'chooser-substep';
+
+  // Header: Back button + hint title
+  const hdr = doc.createElement('div');
+  hdr.className = 'chooser-substep-header';
+
+  const backBtn = doc.createElement('button');
+  backBtn.type = 'button';
+  backBtn.className = 'chooser-back';
+  backBtn.setAttribute('data-back', '');
+  backBtn.textContent = C.subStepBack;
+  backBtn.addEventListener('click', onBack);
+
+  const hintEl = doc.createElement('p');
+  hintEl.className = 'chooser-substep-hint';
+  hintEl.textContent = C.pickVideoHint;
+
+  hdr.append(backBtn, hintEl);
+
+  // Body: loading state initially
+  const body = doc.createElement('div');
+  body.className = 'chooser-substep-body';
+  body.setAttribute('aria-live', 'polite');
+  body.setAttribute('aria-atomic', 'false');
+
+  const loadingEl = doc.createElement('p');
+  loadingEl.className = 'chooser-status';
+  loadingEl.textContent = C.videoLoading;
+  body.append(loadingEl);
+
+  wrap.append(hdr, body);
+
+  // Load videos asynchronously
+  Promise.resolve(getVideos()).then((videos) => {
+    const recent = (videos || []).slice(0, 8);
+    if (recent.length === 0) {
+      body.replaceChildren();
+      const empty = doc.createElement('p');
+      empty.className = 'chooser-status';
+      empty.textContent = C.noVideos;
+      body.append(empty);
+      return;
+    }
+    body.replaceChildren();
+    const ul = doc.createElement('ul');
+    ul.className = 'chooser-video-list';
+    for (const v of recent) {
+      const li = doc.createElement('li');
+      const a = doc.createElement('a');
+      a.setAttribute('href', makeLink(v.id));
+      a.className = 'chooser-video-link';
+      a.textContent = v.title || v.id;
+      a.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        onNavigate(makeLink(v.id));
+      });
+      li.append(a);
+      ul.append(li);
+    }
+    body.append(ul);
+  }).catch(() => {
+    body.replaceChildren();
+    const err = doc.createElement('p');
+    err.className = 'chooser-status chooser-status--error';
+    err.textContent = C.videoFailed;
+    body.append(err);
+  });
+
+  return wrap;
+}
+
+function buildBody(doc, { getRisoEnabled, getVideos, onNavigate }) {
+  const container = doc.createElement('div');
+  container.className = 'chooser-container';
+  let lastTarget = null;
+
+  function showMainList(returning) {
+    const list = buildMainList(doc, {
+      getRisoEnabled,
+      onPick: (target, hash) => {
+        if (target === 'fullai-picker' || target === 'record') {
+          lastTarget = target;
+          showSubStep(target);
+          return;
+        }
+        if (hash) onNavigate(hash);
+      },
+    });
+    container.replaceChildren(list);
+    if (returning && lastTarget) {
+      container.querySelector(`[data-chooser-target="${lastTarget}"]`)?.focus();
+    }
+  }
+
+  function showSubStep(target) {
+    const panel = buildSubStep(doc, {
+      target,
+      getVideos,
+      onNavigate,
+      onBack: () => showMainList(true),
+    });
+    container.replaceChildren(panel);
+    panel.querySelector('[data-back]')?.focus();
+  }
+
+  showMainList(false);
+  return container;
 }
 
 /**
@@ -72,7 +177,7 @@ function buildBody(doc, { getRisoEnabled, onPick }) {
  * @param {Document} [opts.doc]
  * @param {() => boolean} [opts.getRisoEnabled]
  * @param {() => Promise<Array>} [opts.getVideos]
- * @param {(hash: string) => void} [opts.onNavigate]  called when the user picks an option that goes straight to a hash
+ * @param {(hash: string) => void} [opts.onNavigate]  called when the user picks an option
  */
 export function openNewVideoChooser({ doc = globalThis.document, getRisoEnabled = () => false, getVideos = async () => [], onNavigate = null } = {}) {
   let handle = null;
@@ -86,18 +191,7 @@ export function openNewVideoChooser({ doc = globalThis.document, getRisoEnabled 
     }
   }
 
-  const body = buildBody(doc, {
-    getRisoEnabled,
-    onPick: (target, hash) => {
-      if (hash) {
-        navigate(hash);
-      }
-      // fullai-picker: future sub-step — for now go to videos
-      if (target === 'fullai-picker') {
-        navigate('#/videos');
-      }
-    },
-  });
+  const body = buildBody(doc, { getRisoEnabled, getVideos, onNavigate: navigate });
 
   handle = createDialog({
     title: C.title,
@@ -113,7 +207,7 @@ export function openNewVideoChooser({ doc = globalThis.document, getRisoEnabled 
 /**
  * Listens on `win` for the cancelable `pp:new-video` custom event that the "+ New video" button emits.
  * When it fires, cancels the event (so the button's fallback to #/ideas does not run) and calls openChooser.
- * Returns { stop } to remove the listener.
+ * Returns a stop function to remove the listener.
  */
 export function startChooserListener({ win = globalThis, doc = globalThis.document, getRisoEnabled = () => false, getVideos = async () => [], openChooser = null } = {}) {
   const onNewVideo = (ev) => {
@@ -125,6 +219,5 @@ export function startChooserListener({ win = globalThis, doc = globalThis.docume
     }
   };
   win.addEventListener('pp:new-video', onNewVideo);
-  // Return the stop function directly (not an object) so callers can do: const stop = startChooserListener(...); stop();
   return () => win.removeEventListener('pp:new-video', onNewVideo);
 }

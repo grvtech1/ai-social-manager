@@ -88,7 +88,7 @@ export const ROUTES = Object.freeze([
   // Phase 1: AI-andar-se Series page (read-only). rest[0] = episode id for the detail view.
   { key: 'series', nav: 'series', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
   // New video: standalone 3D reel engine page (#/make/3d).
-  { key: 'make-3d', nav: 'videos', title: S.titles.make3d, match: (p) => p.name === 'make' && p.rest.length === 1 && p.rest[0] === '3d', kind: 'v2', load: () => import('../features/make/make-3d.route.js') },
+  { key: 'make-3d', nav: 'videos', title: S.titles.make3d, match: (p) => p.name === 'make' && p.rest.length === 1 && p.rest[0] === '3d', kind: 'v2', load: () => import('../features/make-3d/make-3d.route.js') },
 ]);
 
 /**

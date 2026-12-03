@@ -497,7 +497,7 @@ export const settingsA = {
   },
   system: {
     title: 'System', summary: 'Stop publishing, pause background work, and keep backups. The app only runs scheduled work while this PC is on and awake.', tabsLabel: 'System sections',
-    tabs: { safety: 'Safety and backups', jobs: 'Jobs', health: 'Health', costs: 'Costs and Kaggle', data: 'Data and logs', advanced: 'Backup and Kaggle settings', research: 'Research and reports', riso: 'Series (Riso)', risoSub: 'Enable the Riso episode Series page and menu item.' },
+    tabs: { safety: 'Safety and backups', jobs: 'Jobs', health: 'Health', costs: 'Costs and Kaggle', data: 'Data and logs', advanced: 'Backup and Kaggle settings', research: 'Research and reports' },
     onlyLaptop: 'Only on the laptop', // the reason Release and a switch that resumes are unavailable on a phone (a stop and a pause are allowed there)
     estop: {
       title: 'Emergency stop', on: 'Stopped', off: 'Not stopped', onText: 'Publishing is stopped. Nothing goes out, and uploads in progress are paused.', offText: 'Stops all publishing at once. Uploads in progress pause and carry on from where they stopped when you release it.',
@@ -563,6 +563,7 @@ export const settingsA = {
     advanced: {
       backup: 'Backups', backupSub: 'How many backups to keep and when the daily one runs.', kaggle: 'Free GPU on Kaggle', kaggleSub: 'Render on a free Kaggle GPU instead of this PC. Needs the Kaggle token in Keys.',
       clips: 'AI clips', clipsSub: 'Short generated clips made on the Kaggle GPU.', research: 'Research and content mix', researchSub: 'What the channel covers and how often the app looks for ideas.', reports: 'Reports', reportsSub: 'When posts are measured and when the weekly report is made.',
+      riso: 'Series (Riso)', risoSub: 'Show the Series page in the menu and enable all Series routes.',
     },
     series: {
       title: 'Series', sub: 'Your video series as text. Each has an id, a name, a pillar (tutorial, news or experiment), a format and a length. This card saves on its own, not with the save bar.', label: 'Series (as text)', save: 'Save series',

@@ -147,7 +147,7 @@ const router = createRouter({ viewEl, onRoute });
 startShell();
 window.addEventListener('hashchange', () => more.close());
 window.addEventListener('hashchange', () => router.route());
-window.addEventListener('app:settings-changed', () => loadSettings().catch(settingsFailed));
+window.addEventListener('app:settings-changed', () => loadSettings().then(() => { navState = makeNav(Boolean(state.settings?.risoReels?.enabled)); rebuildNav(); }).catch(settingsFailed));
 window.addEventListener('app:estop-changed', (e) => applyOps(e.detail));
 window.addEventListener('app:theme', (e) => { if (THEMES.includes(e.detail)) applyTheme(e.detail); });
 

@@ -776,5 +776,6 @@ export const STRINGS = deepFreeze({
     noVideos: 'No draft videos yet. Start from a topic or link first.',
     videoLoading: 'Loading your videos…',
     videoFailed: 'Could not load videos. Try again.',
+    subStepBack: 'Back',
   },
 });
