@@ -36,6 +36,15 @@ function unsafe(msg) {
   return Object.assign(new Error(stripAbsPaths(msg)), { code: 'riso_unsafe_path' });
 }
 
+/** Wrap a raw fs error so abs paths are stripped and code is preserved. */
+function boundaryError(err) {
+  if (err.code && err.code.startsWith('riso_')) return err;
+  const msg = stripAbsPaths(err.message || String(err));
+  const e = new Error(msg);
+  e.code = err.code;
+  return e;
+}
+
 /** Refuse symlinks/junctions. Uses lstatSync so the check is on the link itself. */
 function refuseLink(p) {
   let stat;
@@ -98,32 +107,61 @@ function validateVoiceDirName(name, reelVoiceDir, destVoiceDir) {
 }
 
 /**
- * Copy src to dest using COPYFILE_EXCL (never overwrite).
- * Re-lstats the source after copy to detect swap attacks (dev/ino check).
- * Refuses symlinks.
- * Creates parent directories as needed.
+ * Copy src to dest using fd-based read + write.
+ * Opens source first, then fstats the fd; if lstat and fstat disagree (ABA swap between
+ * stat and open), the copy is refused. Reads from the fd so the buffer is from the
+ * file we opened — not from whatever name might point to after a rename. Uses wx to
+ * refuse overwriting an existing destination. Refuses symlinks at source and dest parent.
+ *
+ * exFAT/FAT: ino=0 for all files; we fall back to comparing size and mtime.
  */
 function copyFile(src, dest) {
-  refuseLink(src);
-  // Capture dev/ino before copy
-  let beforeStat;
-  try { beforeStat = fs.lstatSync(src); } catch (e) {
+  // lstatBefore MUST be first — the ABA check compares this against fstat after open.
+  // Calling refuseLink before this would let an injected swap fire inside refuseLink's
+  // lstatSync, causing lstatBefore to capture the swapped file (no mismatch detected).
+  let lstatBefore;
+  try { lstatBefore = fs.lstatSync(src); } catch {
     throw unsafe(`Source file not accessible: ${path.basename(src)}`);
   }
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  // Refuse any link at the dest directory level
-  refuseLink(path.dirname(dest));
-  fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
-  // Re-lstat src after copy — dev/ino must be unchanged
-  let afterStat;
-  try { afterStat = fs.lstatSync(src); } catch {
-    // Source disappeared after copy — treat copy as potentially poisoned
-    try { fs.unlinkSync(dest); } catch { /* ignore */ }
-    throw unsafe(`Source file disappeared during copy: ${path.basename(src)}`);
+  // Check for symlink/junction using the already-captured stat (avoids a second lstatSync race)
+  if (lstatBefore.isSymbolicLink()) {
+    throw unsafe(`Symlink or junction is not allowed as copy source: ${path.basename(src)}`);
   }
-  if (afterStat.dev !== beforeStat.dev || afterStat.ino !== beforeStat.ino) {
-    try { fs.unlinkSync(dest); } catch { /* ignore */ }
-    throw unsafe(`Source file was swapped during copy (dev/ino changed): ${path.basename(src)}`);
+  // Open the file — gives us a stable fd even if the name is later replaced
+  let fd;
+  try { fd = fs.openSync(src, 'r'); } catch {
+    throw unsafe(`Source file could not be opened: ${path.basename(src)}`);
+  }
+  try {
+    // fstat the fd and compare with the earlier lstat
+    let fdStat;
+    try { fdStat = fs.fstatSync(fd); } catch {
+      throw unsafe(`Source file fstat failed: ${path.basename(src)}`);
+    }
+    // On exFAT ino=0, so check size+mtime regardless; on other FS also check dev/ino
+    const inoZero = lstatBefore.ino === 0;
+    const devInoOk = inoZero ||
+      (lstatBefore.dev === fdStat.dev && lstatBefore.ino === fdStat.ino);
+    const sizeOk = lstatBefore.size === fdStat.size;
+    const mtimeOk = lstatBefore.mtimeMs === fdStat.mtimeMs;
+    if (!devInoOk || !sizeOk || !mtimeOk) {
+      throw unsafe(`Source file was replaced between stat and open: ${path.basename(src)}`);
+    }
+    // Read the file from the fd
+    const size = fdStat.size;
+    const buf = Buffer.allocUnsafe(size);
+    let offset = 0;
+    while (offset < size) {
+      const n = fs.readSync(fd, buf, offset, size - offset, offset);
+      if (n === 0) break;
+      offset += n;
+    }
+    // Write to dest with wx (never overwrite)
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    refuseLink(path.dirname(dest));
+    fs.writeFileSync(dest, offset === size ? buf : buf.slice(0, offset), { flag: 'wx' });
+  } finally {
+    try { fs.closeSync(fd); } catch { /* ignore */ }
   }
 }
 
@@ -161,6 +199,7 @@ function copyDir(srcDir, destDir, { skipFiles = new Set(), skipDirs = new Set(),
  *   absolute path or contain path separators.
  */
 export async function snapshotEpisode(reelDir, destDir, { acceptedVoiceDir } = {}) {
+  try {
   const reel = validateAbsoluteDir(reelDir, 'Reel directory');
 
   // M3: destDir must be an absolute path
@@ -174,18 +213,30 @@ export async function snapshotEpisode(reelDir, destDir, { acceptedVoiceDir } = {
   }
 
   // M3: refuse destDir inside reelDir or reelDir inside destDir
+  // A path is "outside" only if rel === '..' exactly, starts with '..' + sep, or is absolute.
+  // '..snap' starts with '..' but is INSIDE the parent — the old startsWith check was wrong.
   const absDestDir = path.resolve(destDir);
   const relDestInReel = path.relative(reel, absDestDir);
   const relReelInDest = path.relative(absDestDir, reel);
-  if (!relDestInReel.startsWith('..') && !path.isAbsolute(relDestInReel)) {
+  const isOutside = (rel) => rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel);
+  if (!isOutside(relDestInReel)) {
     throw unsafe('Snapshot destination is inside the reel directory');
   }
-  if (!relReelInDest.startsWith('..') && !path.isAbsolute(relReelInDest)) {
+  if (!isOutside(relReelInDest)) {
     throw unsafe('Reel directory is inside the snapshot destination');
   }
 
-  // Create destDir now (we own it from this point on)
-  fs.mkdirSync(destDir, { recursive: true });
+  // Check destDir parent is not a junction (prevents writing through junction planted after existsSync)
+  const absDestParent = path.dirname(absDestDir);
+  if (fs.existsSync(absDestParent)) {
+    const parentStat = fs.lstatSync(absDestParent);
+    if (parentStat.isSymbolicLink()) {
+      throw unsafe('Snapshot destination parent is a symlink or junction');
+    }
+  }
+
+  // Create destDir without recursive (parent must already exist and be real)
+  fs.mkdirSync(destDir);
 
   // 1. stage/ — all files, skipping engine-synced outputs
   copyDir(
@@ -223,5 +274,8 @@ export async function snapshotEpisode(reelDir, destDir, { acceptedVoiceDir } = {
       path.join(reelVoiceDir, acceptedVoiceDir),
       path.join(destVoiceDir, acceptedVoiceDir),
     );
+  }
+  } catch (err) {
+    throw boundaryError(err);
   }
 }
