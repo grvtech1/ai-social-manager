@@ -62,6 +62,19 @@ import { afterRenderFiled } from '../content/after-render.js';
 import { reelsRenderJob } from './reels-render.js';
 import { engineReelsJob } from './engine-reels.js'; // R3-PORT
 import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
+// Phase 2B: riso.file job and its app module dependencies
+import { risoFileJob } from '../riso/file/riso-file-job.js';
+import { addEvidenceFromUrl } from '../research/evidence.js';
+import { createContentItem, addVersion } from '../content/store.js';
+import { validatePackage } from '../content/package-schema.js';
+import { withDelivery } from '../content/delivery.js';
+import { transition } from '../content/states.js';
+import { probe } from '../media/ffmpeg.js';
+import { toSrt, toVtt } from '../media/captions.js';
+import { sha256, sha256File } from '../core/util.js';
+import { afterRenderFiledSafe } from '../content/after-render.js';
+import { createBackup } from '../ops/backup.js';
+import { ensureDataDirs, paths as appPaths } from '../config.js';
 import { animatedProjectsRoot } from '../web/api-animated.js';
 // Slice 5 (29 Oct 2026): voice audition picker — join selected candidate WAVs then preview.
 import { readCandidates, selectVoiceCandidates } from '../content/voice-candidates.js';
@@ -637,6 +650,43 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         }
       }
       return { started, skipped: slots.length - Math.min(slots.length, limit - waiting), waiting, limit };
+    },
+
+    // Phase 2B: file a finished riso episode video as a draft in the app.
+    // Payload: { episodeId, mode: 'dry' | 'save' }
+    // Laptop only; in NON_IDEMPOTENT; queued via POST /api/riso/episodes/:id/file.
+    'riso.file': (payload, ctx) => {
+      /** Passthrough timeline validator: the timeline was built by buildImportSpec (trusted). */
+      const validateImportTimeline = (tl) => {
+        if (!tl) return null;
+        return { ...tl, captions: (tl.captions ?? []).map((c) => ({ start: c.start, end: c.end, words: c.words })) };
+      };
+
+      const appMods = {
+        getSettings,
+        createContentItem,
+        addVersion,
+        getItem: (db2, id) => db2.get('SELECT * FROM content_items WHERE id = ?', id),
+        validatePackage,
+        withDelivery,
+        transition,
+        probe,
+        toSrt,
+        toVtt,
+        canonicalJson: (obj) => JSON.stringify(obj, Object.keys(obj).sort()),
+        newId,
+        nowIso,
+        sha256,
+        sha256File,
+        runQc: (opts) => runQc({ db, settings: getSettings(), ...opts }),
+        afterRenderFiledSafe: (db2, renderId, opts) => afterRenderFiledSafe(db2, renderId, opts),
+        createBackup: (db2, opts) => createBackup(db2, opts),
+        validateImportTimeline,
+        ensureDataDirs,
+        addEvidenceFromUrl,
+      };
+
+      return risoFileJob(payload, { db, paths: appPaths, getSettings, appMods, log: ctx.log });
     },
   };
 }

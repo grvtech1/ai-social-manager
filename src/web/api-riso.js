@@ -20,6 +20,7 @@ import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
 import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
 import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode } from '../riso/steps-store.js';
+import { enqueue } from '../jobs/queue.js';
 
 const DISABLED_MSG = 'Turn on Riso reels in Settings first.';
 
@@ -192,5 +193,29 @@ export function registerRiso(router, ctx, opts = {}) {
     }
 
     ok(res, { episode, steps, readiness });
+  });
+
+  // ---- POST /api/riso/episodes/:id/file ----
+  // Enqueue a riso.file job (dry or save). Laptop only; flag-gated.
+  router.post('/api/riso/episodes/:id/file', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    const body = await readJson(req);
+    const mode = body?.mode;
+    if (mode !== 'dry' && mode !== 'save') {
+      throw invalid('mode must be "dry" or "save"');
+    }
+
+    const job = enqueue(db, {
+      type: 'riso.file',
+      payload: { episodeId: params.id, mode },
+      maxAttempts: 1,
+    });
+
+    ok(res, { jobId: job.id, episodeId: params.id, mode });
   });
 }
