@@ -280,3 +280,81 @@ test('CONTRACT: render.mjs rejects unknown flag and usage mentions <out dir>', {
     assert.ok(!unknownLine.includes(flag), `${flag} must be accepted by render.mjs (unknown: ${unknownLine})`);
   }
 });
+
+// ── round 4: child env keeps the Windows profile/system folders (python user site, Chrome cache), never secrets ──
+test('buildRenderEnv passes profile + system folders and drops unrelated variables', async () => {
+  const { buildRenderEnv, baseChildEnv } = await import('../src/riso/render/run-render.js');
+  const saved = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, USERPROFILE: process.env.USERPROFILE, X_SECRET_TOKEN: process.env.X_SECRET_TOKEN };
+  process.env.APPDATA = 'C:/Users/u/AppData/Roaming';
+  process.env.LOCALAPPDATA = 'C:/Users/u/AppData/Local';
+  process.env.USERPROFILE = 'C:/Users/u';
+  process.env.X_SECRET_TOKEN = 'do-not-pass';
+  try {
+    assert.equal(typeof baseChildEnv, 'function', 'baseChildEnv is exported (one list for every riso child)');
+    for (const env of [buildRenderEnv({ packDir: 'p', reelDir: 'r', stageDir: 's' }), baseChildEnv()]) {
+      assert.equal(env.APPDATA, 'C:/Users/u/AppData/Roaming', 'python finds its user site through APPDATA');
+      assert.equal(env.LOCALAPPDATA, 'C:/Users/u/AppData/Local', 'headless Chrome cache');
+      assert.equal(env.USERPROFILE, 'C:/Users/u');
+      assert.ok(env.PATH !== undefined);
+      assert.equal(env.X_SECRET_TOKEN, undefined, 'unrelated variables never reach a child');
+    }
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+});
+
+// ── round 4: every riso child step stops with its whole process tree on cancel / timeout ──────────
+function spawnerScript(dir) {
+  // A child that starts a grandchild (like mux.mjs starting ffmpeg), prints the grandchild pid, then waits.
+  const file = path.join(dir, 'spawner.cjs');
+  fs.writeFileSync(file, [
+    "const { spawn } = require('child_process');",
+    "const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });",
+    "console.log('GRANDCHILD ' + g.pid);",
+    'setInterval(() => {}, 1000);',
+  ].join('\n'));
+  return file;
+}
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+async function waitFor(fn, ms = 8000) { const end = Date.now() + ms; while (Date.now() < end) { if (fn()) return true; await new Promise((r) => setTimeout(r, 100)); } return fn(); }
+
+test('runChild: cancel kills the child and its grandchild', async () => {
+  const { runChild } = await import('../src/riso/render/run-render.js');
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'runchild-'));
+  try {
+    const ac = new AbortController();
+    let grandchild = 0;
+    const p = runChild(process.execPath, [spawnerScript(dir)], {
+      cwd: dir, env: process.env, timeoutMs: 60_000, signal: ac.signal,
+      onLine: (line) => { const m = /GRANDCHILD (\d+)/.exec(line); if (m) { grandchild = +m[1]; ac.abort(); } },
+    });
+    await assert.rejects(p, (err) => { assert.equal(err.code, 'riso_child_cancelled'); return true; });
+    assert.ok(grandchild > 0, 'grandchild pid seen');
+    assert.ok(await waitFor(() => !alive(grandchild)), 'grandchild is gone after cancel');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runChild: timeout kills the tree and rejects', async () => {
+  const { runChild } = await import('../src/riso/render/run-render.js');
+  const dir = fs.mkdtempSync(path.join(tmpdir(), 'runchild-'));
+  try {
+    let grandchild = 0;
+    const p = runChild(process.execPath, [spawnerScript(dir)], {
+      cwd: dir, env: process.env, timeoutMs: 1500,
+      onLine: (line) => { const m = /GRANDCHILD (\d+)/.exec(line); if (m) grandchild = +m[1]; },
+    });
+    await assert.rejects(p, (err) => { assert.equal(err.code, 'riso_child_timeout'); return true; });
+    assert.ok(await waitFor(() => grandchild > 0 && !alive(grandchild)), 'grandchild is gone after timeout');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('runChild: a clean exit returns its output; a failing exit rejects with the tail of stderr', async () => {
+  const { runChild } = await import('../src/riso/render/run-render.js');
+  const ok = await runChild(process.execPath, ['-e', "console.log('hello'); console.error('note')"], { cwd: tmpdir(), env: process.env, timeoutMs: 10_000 });
+  assert.match(ok.stdout, /hello/);
+  assert.match(ok.stderr, /note/);
+  await assert.rejects(
+    runChild(process.execPath, ['-e', "console.error('boom here'); process.exit(3)"], { cwd: tmpdir(), env: process.env, timeoutMs: 10_000 }),
+    (err) => { assert.equal(err.code, 'riso_child_failed'); assert.match(err.message, /boom here/); return true; },
+  );
+});
