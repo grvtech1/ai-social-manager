@@ -68,9 +68,12 @@ async function failRun({ db, runId, reason, kaggle, log }) {
     recordUsage(db, { owner: run.owner, kind: 'voice', ref: run.id, startedAt: run.started_at, finishedAt: at });
   }
   if (!cleanup.allVerified) schedulePoll(db, runId, 15 * MINUTE, ':cleanup');
-  // Step lifecycle: mark the voice step failed.
+  // Step lifecycle: mark the voice step failed (guard against superseded steps).
   if (run.step_id) {
-    try { updateStep(db, run.step_id, { status: 'failed', error: String(reason ?? 'unknown').slice(0, 2000) }); } catch {}
+    try {
+      const s = db.get('SELECT status FROM riso_steps WHERE id = ?', run.step_id);
+      if (s && s.status !== 'superseded') updateStep(db, run.step_id, { status: 'failed', error: String(reason ?? 'unknown').slice(0, 2000) });
+    } catch {}
   }
   return { status: 'failed', reason };
 }
@@ -85,7 +88,8 @@ async function cleanRun(db, run, kaggle) {
     return { at: nowIso(), resources: [], pending: [`No token for ${run.owner}: delete ${what} in Kaggle → Your Work`], allVerified: false };
   }
   try {
-    const recent = (iso) => Date.now() - Date.parse(iso ?? run.updated_at) < YOUNG_MS;
+    // LOW 7: use created_at as fallback — updated_at is bumped by every poll and would stay "young" forever.
+    const recent = (iso) => Date.now() - Date.parse(iso ?? run.created_at) < YOUNG_MS;
     const young = {
       dataset: !run.dataset_seen && recent(run.submitted_at),
       notebook: !run.notebook_seen && recent(run.started_at ?? run.submitted_at),
@@ -189,6 +193,14 @@ export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log =
     // named as risoVoiceRefDir in data/local-tools.json. No guessing: unset -> the run stops before any upload.
     const refDirSetting = _refDir || tools.risoVoiceRefDir || (_workDir ? path.join(_workDir, 'voice', 'ref') : '');
     if (!refDirSetting) throw new Error('Name the voice reference folder as risoVoiceRefDir in data/local-tools.json.');
+    // LOW 12: Reject relative paths BEFORE resolving — path.resolve() silently makes them absolute,
+    // hiding the misconfiguration. Only the fallback (_workDir/voice/ref) may be relative internally.
+    if (!_refDir && refDirSetting !== path.join(_workDir ?? '', 'voice', 'ref') && tools.risoVoiceRefDir && !path.isAbsolute(tools.risoVoiceRefDir)) {
+      throw new Error('risoVoiceRefDir must be an absolute path in local-tools.json.');
+    }
+    if (_refDir && !path.isAbsolute(_refDir)) {
+      throw new Error('risoVoiceRefDir must be an absolute path in local-tools.json.');
+    }
     const refDir = path.resolve(refDirSetting);
     const refClip = path.join(refDir, 'ref_plus.wav');
     if (!fs.existsSync(refClip)) throw new Error('Voice reference clip ref_plus.wav not found in the voice reference folder');
@@ -206,6 +218,10 @@ export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log =
     const refText = path.join(refDir, 'ref_text.txt');
     const refTextStat = fs.existsSync(refText) ? fs.lstatSync(refText) : null;
     if (!refTextStat || !refTextStat.isFile()) throw new Error('Voice reference text ref_text.txt not found in the voice reference folder');
+    // LOW 12: risoVoiceRefDir must be absolute; ref_text.txt must not exceed 64 KB.
+    if (!path.isAbsolute(refDir)) throw new Error('risoVoiceRefDir must be an absolute path in local-tools.json.');
+    const REF_TEXT_MAX_BYTES = 64 * 1024;
+    if (refTextStat.size > REF_TEXT_MAX_BYTES) throw new Error(`Voice reference text ref_text.txt exceeds the 64 KB limit (${refTextStat.size} bytes).`);
 
     // Load the voice units from the episode's voice/job-inputs/units_v1.json.
     const resolvedRoot = _reelsRoot ?? ((await import('../../web/reels-paths.js')).reelsProjectsRoot?.() ?? null);
@@ -217,8 +233,9 @@ export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log =
 
     // L5: Validate unit ids and verify units match what was hashed at queue time.
     const linesForUpload = lines.map((u) => ({ id: u.id, text: u.text }));
-    if (!linesForUpload.every((u) => /^u\d+$/.test(u.id))) {
-      throw new AppError('units_invalid', 'Voice unit ids must follow the u<N> pattern (u01, u02, …).', { retryable: false });
+    // HIGH: Use ^u\d+[a-z]?$ to allow alternate takes like u1600b, u707a.
+    if (!linesForUpload.every((u) => /^u\d+[a-z]?$/.test(u.id))) {
+      throw new AppError('units_invalid', 'Voice unit ids must follow the u<N> or u<N><letter> pattern (u01, u1600b, …).', { retryable: false });
     }
     if (run.units_sha && unitsSha(linesForUpload) !== run.units_sha) {
       throw new AppError('units_mismatch', 'Voice units on disk changed since the run was queued — cancel and re-queue.', { retryable: false });
@@ -242,6 +259,9 @@ export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log =
     const dsSlug = datasetSlug(run.run_name);
     const nbSlug = notebookSlug(run.run_name);
     const NOTE = 'Private riso takes dataset of the AI Social Manager app. Deleted when done.';
+
+    // LOW 11: Cancel check BEFORE uploading blobs — the user cancelled but blobs are already staged.
+    if (!advance(db, runId, ['uploading'], { status: 'uploading' })) return { status: 'cancelled' };
 
     // Upload the data files (lines, ref clip, ref text).
     const [tokLines, tokRef, tokRefText] = await Promise.all([
@@ -270,7 +290,8 @@ export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log =
     try {
       r = await kaggle.saveKernel({
         owner, slug: nbSlug,
-        title: `riso takes ${run.run_name}`.slice(0, 50),
+        // M3: title must equal the slug words so Kaggle never derives a different slug from it.
+        title: nbSlug.slice(0, 50),
         code: kernelCode,
         datasets: [`${owner}/${dsSlug}`],
         machineShape: 'NvidiaTeslaT4',
@@ -301,26 +322,14 @@ export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log =
       throw err;
     }
 
-    // L3: "Lost start" check — only a confirmed 404/not-found means the notebook was never
-    // created. Auth errors (403) and network errors are transient; schedule a poll to re-check.
-    let lostStart = false;
-    try {
-      await kaggle.kernelStatus({ owner, slug: nbSlug });
-    } catch (err) {
-      if (err?.code === 'kaggle_not_found' || err?.status === 404) {
-        lostStart = true;
-      } else {
-        schedulePoll(db, runId, 30 * MINUTE);
-        return { status: 'uploading', waiting: 'kernel status check failed — will poll' };
-      }
-    }
-    if (lostStart) {
-      await failRun({ db, runId, reason: 'Notebook was not created on Kaggle after dispatch (lost start). Start the voice run again.', kaggle, log });
-      return { status: 'failed', reason: 'lost start' };
-    }
-
+    // M2 (was L3): After saveKernel returns, always advance to running.
+    // The old kernelStatus check here used wrong error codes — the real Kaggle client throws
+    // kaggle_auth (403) and IntegrationError/502 (not kaggle_not_found/404) so the
+    // "confirmed 404 → lost start" branch never fired in production, but a transient 502 would
+    // incorrectly leave the run stuck in 'uploading'. Now: always set running + notebook_seen=0
+    // and let watchNotebook's young logic handle any real failure on the first poll.
     const at = nowIso();
-    if (!advance(db, runId, ['uploading'], { status: 'running', submitted_at: at, started_at: at, notebook_seen: 1 })) {
+    if (!advance(db, runId, ['uploading'], { status: 'running', submitted_at: at, started_at: at, notebook_seen: 0 })) {
       return { status: 'cancelled' };
     }
     // M1: Trust only our pre-computed slug — never adopt a slug from Kaggle's response.
@@ -335,6 +344,9 @@ export async function dispatchRisoVoiceRun({ db, secrets, settings, runId, log =
     log(`Riso voice run on Kaggle as ${owner}: https://www.kaggle.com/code/${kernelRef}`);
     return { runId, owner, status: 'running' };
   } catch (err) {
-    return failRun({ db, runId, reason: err.message, kaggle, log });
+    // Security: never store a raw error message that might echo a token value.
+    // kaggle_auth errors from whoami can contain the token if the client echoes it.
+    const safeReason = err?.code === 'kaggle_auth' ? (err.message.includes('expected') || err.message.includes('owner') ? err.message : 'Kaggle authentication failed.') : err.message;
+    return failRun({ db, runId, reason: safeReason, kaggle, log });
   }
 }

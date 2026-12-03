@@ -306,9 +306,19 @@ export function registerRiso(router, ctx, opts = {}) {
       throw invalid('Run folder must be directly inside voice-data/.');
     }
 
+    // LOW 8: Refuse if a Kaggle voice run is already active for this episode.
+    const activeRun = db.get(
+      "SELECT id FROM riso_voice_runs WHERE episode_id = ? AND status IN ('queued','uploading','running','downloading')",
+      episode.id,
+    );
+    if (activeRun) throw new AppError('kaggle_run_active', 'A Kaggle voice run is already active for this episode. Cancel it before importing local takes.', { status: 409 });
     // Must hold asr.json.
     try { fs.accessSync(path.join(realRun, 'asr.json')); } catch {
       throw invalid('Run folder must contain asr.json — is this a completed voice run?');
+    }
+    // LOW 8: .app-run.json must be present to confirm the download completed.
+    try { fs.accessSync(path.join(realRun, '.app-run.json')); } catch {
+      throw invalid('Run folder has no .app-run.json — download did not complete. Run the voice run again.');
     }
 
     // Insert the done voice step in a transaction (supersedes any existing live voice step).
