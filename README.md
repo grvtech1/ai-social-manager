@@ -14,7 +14,7 @@ browser dashboard and a phone view. Nothing goes public without your approval, a
 <img alt="Windows" src="https://img.shields.io/badge/runs%20on-Windows-0078D6">
 <img alt="Your data" src="https://img.shields.io/badge/data-stays%20on%20your%20PC-6c47ff">
 
-<img src="docs/readme/phone.jpg" alt="The app on a phone: Home with the next step, Posts with the template picker, and a finished Tesla carousel" width="100%">
+<img src="docs/readme/phone.jpg" alt="The app on a phone (v2): Today with the next step and the pipeline, a scheduled video with its platform status, and Image posts" width="100%">
 
 </div>
 
@@ -150,41 +150,53 @@ Everything since 4 Oct is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Screenshot tour
 
+The v2 interface on 3 Dec 2026 (light theme, 1440 px), from the real data. Taken with `scripts/smoke/screens.mjs --ui 2` (a read-only copy; nothing runs or publishes).
+
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/readme/home.jpg" alt="Home: the next step, the five-step progress line, Meri videos with YT/IG/FB numbers and the running videos" width="100%"><br>
-<b>Home</b>: today's next step in one sentence, one main button, the Script → Post line, <b>Meri videos</b> with numbers, and the videos in progress.
+<img src="docs/readme/today.jpg" alt="Today: the one next step with its main button, the pipeline counts and what is ready to publish" width="100%"><br>
+<b>Today</b>: the one next step and its button, the pipeline from Idea to Live, and what is ready to publish.
 </td>
 <td width="50%" valign="top">
-<img src="docs/readme/studio-qc.jpg" alt="Videos: the step bar, quality checks with a fix for each warning, and the rendered video with its cover" width="100%"><br>
-<b>Videos → Quality checks</b>: every check says what is wrong and how to fix it. A failed check blocks approval.
-</td>
-</tr>
-<tr>
-<td width="50%" valign="top">
-<img src="docs/readme/ai-edit.jpg" alt="AI Edit: six steps, facts against the sources, the Facebook cut and the storyboard" width="100%"><br>
-<b>AI Edit</b>: facts against the sources, the Facebook cut, a storyboard for each point, then the recording card and the takes.
-</td>
-<td width="50%" valign="top">
-<img src="docs/readme/post-value-check.jpg" alt="A Breaking News carousel about the Tesla Roadster with credited photos, and its value check of 7 out of 8" width="100%"><br>
-<b>Posts</b>: a finished carousel with credited photos, and its value check ("kya ye post scroll rokegi aur kaam ki baat degi").
+<img src="docs/readme/videos.jpg" alt="Videos: a scheduled episode with its cover, chapters and the YouTube, Instagram and Facebook status" width="100%"><br>
+<b>Videos</b>: every video with its stage; a scheduled one shows its time and the status on each platform.
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/readme/publishing.jpg" alt="Publishing: the weekly bundle, the publish queue and the posts with their covers" width="100%"><br>
-<b>Publishing</b>: official APIs only, the weekly bundle, the queue and <b>Apply cover</b> for posts already live.
+<img src="docs/readme/checks.jpg" alt="A video in review: checks passed, warnings to accept and the checks only the creator can tick, with the sources" width="100%"><br>
+<b>Videos → Checks</b>: what passed, what to accept and what only you can tick (sources, AI disclosure). Nothing publishes before your approval.
 </td>
 <td width="50%" valign="top">
-<img src="docs/readme/results.jpg" alt="Results: published posts, time and money, and the per-platform tables" width="100%"><br>
-<b>Results</b>: numbers per platform, time and money per video. YouTube and Instagram "views" are never added together.
+<img src="docs/readme/ai-edit.jpg" alt="AI Edit: six steps, facts checked against the sources, the Facebook cut and the storyboard" width="100%"><br>
+<b>AI Edit</b>: facts against the sources, the Facebook cut, a storyboard per point, then the recording card and the takes.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/image-posts.jpg" alt="Image posts: carousels by status, Your turn, Ready, Published and Needs fix" width="100%"><br>
+<b>Image posts</b>: carousels by status; J / K moves between them, Enter opens one.
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/image-post.jpg" alt="An image post: the published Warren Buffett carousel with its slides, credited photo and caption" width="100%"><br>
+<b>Image post</b>: the slides, the credited photo and the caption, published to Instagram and Facebook together.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/ideas.jpg" alt="Ideas: today's picks from AI and tech news with their age, the source and Start, Later or Drop" width="100%"><br>
+<b>Ideas</b>: today's picks from news up to 7 days old, with the source and a warning when only one source has it.
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/stats.jpg" alt="Stats: this week's lesson from the numbers and the best video of the last 7 days" width="100%"><br>
+<b>Stats</b>: a weekly lesson from your own numbers; YouTube, Instagram and Facebook views are never added together.
 </td>
 </tr>
 </table>
 
-Menu: **Home · Videos · Posts · Ideas · Results · ⚙ Settings** (a top bar on the laptop, a bottom bar on the phone).
-More pages: `#/overview`, `#/calendar`, `#/publishing`, `#/community`, `#/learning`, `#/operations`.
+Menu: **Today · Videos · Ideas · Inbox · Calendar · Image posts · Stats · Automations · ⚙ Settings** (a top bar on the laptop,
+a bottom bar on the phone). Ctrl+K searches everything. The older v1 pages still open with `/?ui=1`.
 
 ---
 
