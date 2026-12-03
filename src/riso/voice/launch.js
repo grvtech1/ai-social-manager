@@ -37,9 +37,13 @@ export function updateRisoRun(db, id, fields) {
   );
 }
 
-/** sha256 of units JSON (array of {id, text} objects). Used as the units_sha for idempotency. */
+/**
+ * sha256 of the {id, text} projection of units.
+ * Extra fields (lines, bytes, …) are intentionally dropped so a units file with
+ * added metadata never causes a spurious mismatch between queue time and dispatch time.
+ */
 export function unitsSha(units) {
-  return crypto.createHash('sha256').update(JSON.stringify(units)).digest('hex');
+  return crypto.createHash('sha256').update(JSON.stringify(units.map(({ id, text }) => ({ id, text })))).digest('hex');
 }
 
 /**
@@ -90,9 +94,9 @@ export function queueRisoVoiceRun(db, settings, secrets, { episodeId, units, acc
     );
   }
 
-  // L5: Validate unit ids before hashing — each id must match ^u\d+$.
-  if (units && !units.every((u) => /^u\d+$/.test(String(u.id ?? '')))) {
-    throw new AppError('units_invalid', 'Voice unit ids must follow the u<N> pattern (u01, u02, …).', { status: 422 });
+  // L5: Validate unit ids before hashing — each id must match ^u\d+[a-z]?$ (e.g. u01, u1600b).
+  if (units && !units.every((u) => /^u\d+[a-z]?$/.test(String(u.id ?? '')))) {
+    throw new AppError('units_invalid', 'Voice unit ids must follow the u<N> or u<N><letter> pattern (u01, u1600b, …).', { status: 422 });
   }
 
   // Validate account selection. NEVER auto-pick based on availability or budget.
@@ -128,21 +132,25 @@ export function queueRisoVoiceRun(db, settings, secrets, { episodeId, units, acc
   const sha = unitsSha(units ?? []);
 
   return db.tx(() => {
+    // M4: Refuse a double-queue — check for active run by episode_id BEFORE inserting a new step.
+    // (The old guard used step.id, which is brand-new and has no runs, so it never fired.)
+    const busy = db.get(
+      `SELECT id FROM riso_voice_runs WHERE episode_id = ? AND status IN (${RISO_ACTIVE.map(() => '?').join(', ')})`,
+      episodeId, ...RISO_ACTIVE,
+    );
+    if (busy) {
+      throw conflict(
+        'A voice run is already active for this episode.',
+        'Cancel it before starting a new one.',
+      );
+    }
+
     // Create (or supersede + create) the voice step for this episode.
     const step = insertVoiceStep(db, {
       episodeId,
       inputKey: `voice:${sha}`,
       status: 'queued',
     });
-
-    // Refuse if there is already an active run for this step (idempotency guard).
-    const busy = getRisoVoiceRunByStep(db, step.id);
-    if (busy) {
-      throw conflict(
-        'A voice run for this step is already active.',
-        'Wait for it to finish, or cancel it first.',
-      );
-    }
 
     const id = newId('rvr');
     const now = nowIso();
@@ -167,14 +175,8 @@ export function queueRisoVoiceRun(db, settings, secrets, { episodeId, units, acc
       maxAttempts: 1,
     });
 
-    // M2: Schedule an early poll so a lost-start (dispatch job silently dropped) is detected.
-    enqueue(db, {
-      type: 'riso.voice.poll',
-      payload: { runId: id },
-      runAfter: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
-      idempotencyKey: `riso.voice.poll:${id}:early`,
-      maxAttempts: 1,
-    });
+    // LOW 10: No early-poll here — dispatch schedules its own poll chain on success, and
+    // poll.lostStart schedules a retry when the dispatch job has not yet run.
 
     return Object.freeze({ runId: id, stepId: step.id });
   });

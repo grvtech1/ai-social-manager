@@ -30,9 +30,12 @@ async function settle({ db, secrets, run, log, client }) {
       JSON.stringify(cleanup), at, at, run.id,
     );
     if (!cleanup.allVerified) schedulePoll(db, run.id, 15 * MINUTE, ':cleanup');
-    // Step lifecycle: mark the voice step cancelled.
+    // Step lifecycle: mark the voice step cancelled (guard against superseded steps).
     if (run.step_id) {
-      try { updateStep(db, run.step_id, { status: 'cancelled' }); } catch {}
+      try {
+        const s = db.get('SELECT status FROM riso_steps WHERE id = ?', run.step_id);
+        if (s && s.status !== 'superseded') updateStep(db, run.step_id, { status: 'cancelled' });
+      } catch {}
     }
     log(cleanup.allVerified ? 'Riso voice run: Kaggle files deleted (verified)' : `Riso voice run: clean-up pending: ${(cleanup.pending ?? []).join(' | ')}`, null, cleanup.allVerified ? 'info' : 'warn');
     return { status: 'cancelled', cleanup: cleanup.allVerified ? 'verified' : 'pending' };
@@ -58,7 +61,11 @@ async function lostStart({ db, secrets, run, log, client }) {
     "SELECT id FROM jobs WHERE type IN ('riso.voice.dispatch') AND status IN ('queued','running','paused') AND payload_json = ?",
     JSON.stringify({ runId: run.id }),
   );
-  if (live) return { skipped: 'start is still to come' };
+  if (live) {
+    // M5a: Schedule a retry poll so a silently-dropped dispatch job is eventually caught.
+    schedulePoll(db, run.id, 10 * MINUTE);
+    return { skipped: 'start is still to come' };
+  }
   const kaggle = client ?? (run.owner ? await kaggleForOwner({ db, secrets, owner: run.owner }) : null);
   return failRun({ db, runId: run.id, reason: 'start was interrupted (app stopped or restored): start the voice run again', kaggle, log });
 }
