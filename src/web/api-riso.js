@@ -1,4 +1,4 @@
-// Phase 1: read-only Series API for the AI-andar-se reel episodes.
+// Phase 1–5: Series API for the AI-andar-se reel episodes.
 // All /api/riso/* routes answer 409 when settings.risoReels.enabled is false.
 // Write routes (POST) are laptop-only: they check req.viaPhone and refuse with 403.
 //
@@ -6,8 +6,14 @@
 //   GET  /api/riso/episodes           registered episodes (with derived stage) + addable folders
 //   POST /api/riso/episodes           {reel} register an episode by folder name
 //   GET  /api/riso/episodes/:id       one episode: steps, ready check, next action
+//   POST /api/riso/episodes/:id/timeline          enqueue riso.timeline job
+//   POST /api/riso/episodes/:id/stills            enqueue riso.stills job
+//   POST /api/riso/steps/:id/accept               accept a stills or pick step
+//   POST /api/riso/episodes/:id/note              {text <= 2000} append to app/notes-for-claude.md
+//   GET  /api/riso/steps/:id/takes                takes for a pick step
+//   GET  /api/riso/steps/:id/audio/:name          audio file (allow-listed; Range support)
+//   POST /api/riso/episodes/:id/pick              {style, overrides} enqueue riso.pick job
 //
-// Routes for later phases (voice, pick, timeline etc.) are not in Phase 1.
 // Phone-block: POST /api/riso is in PHONE_BLOCKED (src/web/phone.js).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +24,8 @@ import { ok, readJson } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
+import { isAllowedAudioName } from '../riso/pick/run-picker.js';
+import { readTakes, buildTakesUI } from '../riso/pick/takes-read.js';
 import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
 import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode } from '../riso/steps-store.js';
 import { enqueue } from '../jobs/queue.js';
@@ -217,5 +225,323 @@ export function registerRiso(router, ctx, opts = {}) {
     });
 
     ok(res, { jobId: job.id, episodeId: params.id, mode });
+  });
+
+  // ---- POST /api/riso/episodes/:id/timeline ----
+  // Enqueue a riso.timeline job. Laptop only; flag-gated.
+  // Refuses a second active timeline job for the same episode.
+  router.post('/api/riso/episodes/:id/timeline', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    // Refuse if there is already an active timeline job for this episode
+    const activeCheck = db.get(
+      "SELECT j.id FROM jobs j JOIN riso_steps s ON j.payload->>'$.stepId' = s.id WHERE s.episode_id = ? AND s.kind = 'timeline' AND j.status IN ('queued','running') LIMIT 1",
+      episode.id,
+    );
+    if (activeCheck) throw conflict('A timeline build is already running for this episode', 'Wait for it to finish or cancel it first.');
+
+    // Insert the step (queued), then enqueue the job
+    const { insertStep, getLiveStep } = await import('../riso/steps-store.js');
+    const { getActivePack } = await import('../riso/engine/pack.js');
+    const { paths } = await import('../config.js');
+    const { computeInputKey } = await import('../riso/engine/input-key.js');
+
+    const activePack = getActivePack(paths.data);
+    const engineSha = activePack?.sha12 ?? 'none';
+    const voiceStep = getLiveStep(db, episode.id, 'voice');
+    if (!voiceStep) throw conflict('No accepted voice step. Accept a voice run first.', 'Go to Takes and accept a narration.');
+
+    // A simple input key: voice step id + engine sha (full snapshot key is computed inside the job)
+    const inputKey = `tl:${voiceStep.id}:${engineSha}`;
+    const step = insertStep(db, {
+      episodeId: episode.id,
+      kind: 'timeline',
+      status: 'queued',
+      parentId: voiceStep.id,
+      inputKey,
+      engineSha,
+    });
+
+    const job = enqueue(db, {
+      type: 'riso.timeline',
+      payload: { stepId: step.id },
+      maxAttempts: 1,
+    });
+
+    ok(res, { jobId: job.id, stepId: step.id, episodeId: episode.id });
+  });
+
+  // ---- POST /api/riso/episodes/:id/stills ----
+  // Enqueue a riso.stills job. Laptop only; flag-gated.
+  router.post('/api/riso/episodes/:id/stills', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    const { insertStep, getLiveStep, getStepById } = await import('../riso/steps-store.js');
+    const { getActivePack } = await import('../riso/engine/pack.js');
+    const { paths } = await import('../config.js');
+
+    const activePack = getActivePack(paths.data);
+    const engineSha = activePack?.sha12 ?? 'none';
+    const tlStep = getLiveStep(db, episode.id, 'timeline');
+    if (!tlStep || !['done', 'accepted'].includes(tlStep.status)) {
+      throw conflict('No completed timeline step. Build the timeline first.', 'Go to Timing and build the timeline.');
+    }
+
+    const inputKey = `stills:${tlStep.id}:${engineSha}`;
+    const step = insertStep(db, {
+      episodeId: episode.id,
+      kind: 'stills',
+      status: 'queued',
+      parentId: tlStep.id,
+      inputKey,
+      engineSha,
+    });
+
+    const job = enqueue(db, {
+      type: 'riso.stills',
+      payload: { stepId: step.id },
+      maxAttempts: 1,
+    });
+
+    ok(res, { jobId: job.id, stepId: step.id, episodeId: episode.id });
+  });
+
+  // ---- POST /api/riso/steps/:id/accept ----
+  // Accept a stills or pick step (his "Stills look right" / "Use this narration").
+  router.post('/api/riso/steps/:id/accept', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const { getStepById, updateStep } = await import('../riso/steps-store.js');
+    const step = getStepById(db, params.id);
+    if (!step) throw notFound('Step');
+    if (!['stills', 'pick'].includes(step.kind)) {
+      throw invalid('Only stills or pick steps can be accepted');
+    }
+    if (step.status !== 'done') {
+      throw conflict(`Cannot accept a step with status '${step.status}'`, 'The step must be done first.');
+    }
+
+    // Mark any older live step of the same kind as superseded
+    const { listStepsForEpisode } = await import('../riso/steps-store.js');
+    const others = listStepsForEpisode(db, step.episode_id).filter(
+      (s) => s.id !== step.id && s.kind === step.kind && !['failed', 'cancelled', 'superseded'].includes(s.status),
+    );
+    for (const old of others) {
+      updateStep(db, old.id, { status: 'superseded' });
+    }
+
+    updateStep(db, step.id, { status: 'accepted' });
+    ok(res, { stepId: step.id, status: 'accepted' });
+  });
+
+  // ---- POST /api/riso/episodes/:id/note ----
+  // Append a note to reels/<reel>/app/notes-for-claude.md. Sanitised; max 2000 chars.
+  router.post('/api/riso/episodes/:id/note', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    const body = await readJson(req);
+    const text = typeof body?.text === 'string' ? body.text.trim() : '';
+    if (!text) throw invalid('Note text is required');
+    if (text.length > 2000) throw invalid('Note text must be at most 2000 characters');
+
+    const reelRoot = root();
+    if (!reelRoot) throw invalid('Riso reels root is not configured');
+    let realRoot;
+    try { realRoot = fs.realpathSync.native(reelRoot); } catch { throw invalid('Riso reels root does not exist'); }
+    const reelDir = path.join(realRoot, episode.reel_rel);
+    let realReel;
+    try { realReel = fs.realpathSync.native(reelDir); } catch { throw notFound('Reel folder'); }
+    if (!strictlyInside(realRoot, realReel)) throw invalid('Reel path escapes root');
+
+    const appDir = path.join(realReel, 'app');
+    fs.mkdirSync(appDir, { recursive: true });
+    const notesFile = path.join(appDir, 'notes-for-claude.md');
+    // Strict path: notes file must stay inside app/
+    const realNotes = path.resolve(notesFile);
+    if (!strictlyInside(realReel, realNotes)) throw invalid('Notes path escapes reel folder');
+
+    const stamp = nowIso();
+    fs.appendFileSync(notesFile, `\n## Note ${stamp}\n\n${text}\n`, 'utf8');
+    ok(res, { saved: true, stamp });
+  });
+
+  // ---- GET /api/riso/steps/:id/takes ----
+  // Returns the takes for a pick step (asr.json data + picks + must-hear status).
+  router.get('/api/riso/steps/:id/takes', async (req, res, params) => {
+    requireEnabled();
+    const { getStepById } = await import('../riso/steps-store.js');
+    const step = getStepById(db, params.id);
+    if (!step) throw notFound('Step');
+    if (step.kind !== 'pick') throw invalid('Only pick steps have takes');
+
+    const episode = db.get('SELECT * FROM riso_episodes WHERE id = ?', step.episode_id);
+    if (!episode) throw notFound('Episode');
+
+    const reelRoot = root();
+    if (!reelRoot) throw invalid('Riso reels root is not configured');
+    let realRoot;
+    try { realRoot = fs.realpathSync.native(reelRoot); } catch { throw invalid('Riso reels root does not exist'); }
+    const reelDir = path.join(realRoot, episode.reel_rel);
+    let realReel;
+    try { realReel = fs.realpathSync.native(reelDir); } catch { throw notFound('Reel folder'); }
+    if (!strictlyInside(realRoot, realReel)) throw invalid('Reel path escapes root');
+
+    // Find the voice run dir from the parent voice step
+    const voiceStep = step.parent_id ? db.get('SELECT * FROM riso_steps WHERE id = ?', step.parent_id) : null;
+    const voiceResult = voiceStep?.result_json ? JSON.parse(voiceStep.result_json) : {};
+    const runDir = voiceResult.runDir;
+    const tools = localTools();
+    const voiceDataBase = tools.risoWorkDir ? path.join(tools.risoWorkDir, 'voice-data') : null;
+    const runDirAbs = runDir && voiceDataBase ? path.join(voiceDataBase, runDir) : null;
+
+    if (!runDirAbs || !fs.existsSync(runDirAbs)) {
+      ok(res, { takes: [], missing: [] });
+      return;
+    }
+
+    const takesData = readTakes(runDirAbs);
+    if (!takesData.ok) throw new AppError('riso_takes_error', takesData.error);
+
+    // Load must rules from pick.json
+    const pickCfgPath = path.join(realReel, 'voice', 'pick.json');
+    let mustRegexes = {};
+    if (fs.existsSync(pickCfgPath)) {
+      try {
+        const cfg = JSON.parse(fs.readFileSync(pickCfgPath, 'utf8'));
+        for (const [unit, patterns] of Object.entries(cfg.must ?? {})) {
+          mustRegexes[unit] = patterns.map((p) => { try { return new RegExp(p); } catch { return null; } }).filter(Boolean);
+        }
+      } catch { /* ignore */ }
+    }
+
+    // Find the picks file from the step result
+    const stepResult = step.result_json ? JSON.parse(step.result_json) : {};
+    const picksRel = stepResult.picksFile;
+    const picksAbs = picksRel ? path.join(realReel, picksRel) : null;
+
+    const takesUI = buildTakesUI(takesData.units, picksAbs, mustRegexes);
+    const missing = takesUI.filter((u) => u.missing).map((u) => u.unitId);
+
+    ok(res, { takes: takesUI, missing });
+  });
+
+  // ---- GET /api/riso/steps/:id/audio/:name ----
+  // Serve an audio file from the voice-data run dir. Allow-listed names only; Range support.
+  router.get('/api/riso/steps/:id/audio/:name', async (req, res, params) => {
+    requireEnabled();
+    // Allow-list: only v_<unit>_s<seed>.wav and vo.wav
+    if (!isAllowedAudioName(params.name)) {
+      throw invalid('Audio file name is not allowed. Only v_<unit>_s<seed>.wav and vo.wav are served.');
+    }
+
+    const { getStepById } = await import('../riso/steps-store.js');
+    const step = getStepById(db, params.id);
+    if (!step) throw notFound('Step');
+    if (step.kind !== 'pick') throw invalid('Only pick steps serve audio');
+
+    const episode = db.get('SELECT * FROM riso_episodes WHERE id = ?', step.episode_id);
+    if (!episode) throw notFound('Episode');
+
+    const voiceStep = step.parent_id ? db.get('SELECT * FROM riso_steps WHERE id = ?', step.parent_id) : null;
+    const voiceResult = voiceStep?.result_json ? JSON.parse(voiceStep.result_json) : {};
+    const runDir = voiceResult.runDir;
+    const tools = localTools();
+    const voiceDataBase = tools.risoWorkDir ? path.join(tools.risoWorkDir, 'voice-data') : null;
+
+    if (!runDir || !voiceDataBase) throw notFound('Voice run directory not configured');
+
+    const runDirAbs = path.join(voiceDataBase, runDir);
+    // Validate runDirAbs stays inside the work folder (no path traversal)
+    if (!tools.risoWorkDir) throw notFound('risoWorkDir not configured');
+    const realWork = fs.realpathSync.native(tools.risoWorkDir);
+    let realRun;
+    try { realRun = fs.realpathSync.native(runDirAbs); } catch { throw notFound('Voice run folder'); }
+    if (!strictlyInside(realWork, realRun)) throw invalid('Run dir escapes work folder');
+
+    const audioPath = path.join(realRun, params.name);
+    // Strictly inside the run dir
+    const realAudio = path.resolve(audioPath);
+    if (!strictlyInside(realRun, realAudio)) throw invalid('Audio path escapes run folder');
+    if (!fs.existsSync(realAudio)) throw notFound(`Audio file '${params.name}'`);
+
+    const stat = fs.statSync(realAudio);
+    const total = stat.size;
+    const rangeHeader = req.headers?.range;
+
+    if (rangeHeader) {
+      const m = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
+      if (m) {
+        const start = m[1] ? parseInt(m[1], 10) : 0;
+        const end = m[2] ? parseInt(m[2], 10) : total - 1;
+        const chunkSize = end - start + 1;
+        res.writeHead(206, {
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(chunkSize),
+          'Content-Type': 'audio/wav',
+        });
+        fs.createReadStream(realAudio, { start, end }).pipe(res);
+        return;
+      }
+    }
+
+    res.writeHead(200, {
+      'Content-Length': String(total),
+      'Content-Type': 'audio/wav',
+      'Accept-Ranges': 'bytes',
+    });
+    fs.createReadStream(realAudio).pipe(res);
+  });
+
+  // ---- POST /api/riso/episodes/:id/pick ----
+  // Enqueue a riso.pick job with optional style and owner overrides.
+  router.post('/api/riso/episodes/:id/pick', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    const body = await readJson(req);
+    const overrides = body?.overrides ?? {};
+    const style = body?.style ?? 'lively';
+    if (typeof overrides !== 'object' || Array.isArray(overrides)) {
+      throw invalid('overrides must be an object { unitId: seed }');
+    }
+
+    const { insertStep, getLiveStep } = await import('../riso/steps-store.js');
+    const { getActivePack } = await import('../riso/engine/pack.js');
+    const { paths } = await import('../config.js');
+
+    const activePack = getActivePack(paths.data);
+    const engineSha = activePack?.sha12 ?? 'none';
+    const voiceStep = getLiveStep(db, episode.id, 'voice');
+    if (!voiceStep) throw conflict('No accepted voice step. Accept a voice run first.', 'Go to Voice and accept a run.');
+
+    const inputKey = `pick:${voiceStep.id}:${engineSha}:${JSON.stringify(overrides)}`;
+    const step = insertStep(db, {
+      episodeId: episode.id,
+      kind: 'pick',
+      status: 'queued',
+      parentId: voiceStep.id,
+      inputKey,
+      engineSha,
+    });
+
+    const job = enqueue(db, {
+      type: 'riso.pick',
+      payload: { stepId: step.id, overrides, style },
+      maxAttempts: 1,
+    });
+
+    ok(res, { jobId: job.id, stepId: step.id, episodeId: episode.id });
   });
 }
