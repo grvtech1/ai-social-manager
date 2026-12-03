@@ -341,7 +341,7 @@ export async function verifyPackStrict(packDir, expectedSha12) {
       throw corrupt(`Pack sha mismatch`);
     }
 
-    return Object.freeze({ ok: true, sha12: manifest.sha12 });
+    return Object.freeze({ ok: true, sha12: manifest.sha12, manifest: Object.freeze(manifest) });
   } catch (err) {
     throw boundaryError(err);
   }
@@ -356,8 +356,8 @@ export async function verifyPackStrict(packDir, expectedSha12) {
  */
 export async function copyVerifiedPackToDir(packDir, destDir) {
   try {
-    // Verify first (throws riso_pack_corrupt if anything is wrong)
-    await verifyPackStrict(packDir);
+    // Verify first (throws riso_pack_corrupt if anything is wrong); use returned manifest (M1: no second read)
+    const verified = await verifyPackStrict(packDir);
     if (!destDir || !path.isAbsolute(destDir)) {
       throw unsafe('copyVerifiedPackToDir: destDir must be an absolute path');
     }
@@ -373,9 +373,8 @@ export async function copyVerifiedPackToDir(packDir, destDir) {
     if (destParentStat.isSymbolicLink()) {
       throw unsafe('copyVerifiedPackToDir: destDir parent is a symlink or junction');
     }
-    // Read manifest to get the authoritative file list
-    const manifestPath = path.join(packDir, MANIFEST_NAME);
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    // M1: use manifest from verifyPackStrict (already verified, no second read)
+    const manifest = verified.manifest;
     // Build in a staging dir under the same parent so rename is atomic.
     // Loop over manifest.files ONLY: extra files planted after verify are not included.
     // Each file is read once into a buffer, hashed, compared against manifest, then written
@@ -615,6 +614,12 @@ export async function activatePack(dataRoot, sha12) {
     if (!sha12 || typeof sha12 !== 'string' || !HEX12_RE.test(sha12)) {
       throw unsafe(`activatePack: sha12 must be a 12-char hex string`);
     }
+    // L3: verify pack exists and is valid before activating
+    const packDir = path.join(dataRoot, ENGINE_DIR, sha12);
+    if (!fs.existsSync(packDir)) {
+      throw unsafe(`activatePack: pack ${sha12} does not exist`);
+    }
+    await verifyPackStrict(packDir, sha12);
     const engineRoot = path.join(dataRoot, ENGINE_DIR);
     fs.mkdirSync(engineRoot, { recursive: true });
     const target = path.join(engineRoot, ACTIVE_NAME);

@@ -55,21 +55,31 @@ export function buildRenderArgs(stageDir, outDir, workers = DEFAULT_WORKERS) {
 
 /**
  * Returns the env object for the child process.
- * @param {{ packDir: string, reelDir: string, stageDir: string, lemoLibDir?: string, extraEnv?: object }} opts
+ * M2: minimal env — never spread process.env to avoid leaking host credentials/tokens.
+ * L9: expose RISO_SCRATCH and RISO_JOB_ID so the render child can claim its lock.
+ * @param {{ packDir: string, reelDir: string, stageDir: string, lemoLibDir?: string, risoScratch?: string, jobId?: string, extraEnv?: object }} opts
  * @returns {Record<string, string>}
  */
-export function buildRenderEnv({ packDir, reelDir, stageDir, lemoLibDir = '', extraEnv = {} } = {}) {
+export function buildRenderEnv({ packDir, reelDir, stageDir, lemoLibDir = '', risoScratch = '', jobId = '', extraEnv = {} } = {}) {
   return {
-    ...process.env,
+    // Minimal OS env required for Node and native executables on Windows
+    PATH: process.env.PATH ?? '',
+    SYSTEMROOT: process.env.SYSTEMROOT ?? process.env.SystemRoot ?? '',
+    SystemRoot: process.env.SystemRoot ?? process.env.SYSTEMROOT ?? '',
+    TEMP: process.env.TEMP ?? process.env.TMP ?? '',
+    TMP: process.env.TMP ?? process.env.TEMP ?? '',
+    // Python safety flags (env-based equivalents of -B -X utf8)
+    PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONUTF8: '1',
     // Riso-specific paths
     RISO_PACK_DIR: packDir,
     RISO_REEL_DIR: reelDir,
     RISO_STAGE_DIR: stageDir,
+    // L9: job identity for the render child (lock owner)
+    ...(risoScratch ? { RISO_SCRATCH: risoScratch } : {}),
+    ...(jobId ? { RISO_JOB_ID: jobId } : {}),
     // LIB for the render engine (render.mjs uses process.env.LIB)
     ...(lemoLibDir ? { LIB: lemoLibDir } : {}),
-    // Python safety flags (env-based equivalents of -B -X utf8)
-    PYTHONDONTWRITEBYTECODE: '1',   // -B: no .pyc files
-    PYTHONUTF8: '1',                // -X utf8
     ...extraEnv,
   };
 }
@@ -102,10 +112,10 @@ function killTree(child, graceMs = 10_000) {
  * @param {{ stageDir, outDir, packDir, reelDir, lemoLibDir, workers, signal, onLine }} opts
  * @returns {Promise<{ exitCode: number|null, lines: string[] }>}
  */
-export function runRender({ stageDir, outDir, packDir, reelDir, lemoLibDir, workers, signal, onLine = () => {} }) {
+export function runRender({ stageDir, outDir, packDir, reelDir, lemoLibDir, workers, signal, risoScratch = '', jobId = '', onLine = () => {} }) {
   return new Promise((resolve, reject) => {
     const args = buildRenderArgs(stageDir, outDir, workers ?? DEFAULT_WORKERS);
-    const env = buildRenderEnv({ packDir, reelDir, stageDir, lemoLibDir });
+    const env = buildRenderEnv({ packDir, reelDir, stageDir, lemoLibDir, risoScratch, jobId });
     let child;
     try {
       child = spawn(process.execPath, args, {

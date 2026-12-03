@@ -23,8 +23,8 @@ import path from 'node:path';
 import { stripAbsPaths } from '../../core/strip-paths.js';
 
 // Files and directories inside stage/ that come from the engine pack, not the episode.
-const STAGE_SKIP_FILES = new Set(['timeline.json', 'mouth.json', 'ENGINE.json']);
-const STAGE_SKIP_DIRS  = new Set(['rig']);
+const STAGE_SKIP_FILES = new Set(['timeline.json', 'mouth.json', 'ENGINE.json', 'package.json']);
+const STAGE_SKIP_DIRS  = new Set(['rig', 'node_modules']);
 
 /**
  * Accepted basename pattern for the voice narration directory.
@@ -45,12 +45,16 @@ function boundaryError(err) {
   return e;
 }
 
-/** Refuse symlinks/junctions. Uses lstatSync so the check is on the link itself. */
+/** Refuse symlinks/junctions and hard links. Uses lstatSync so the check is on the link itself. */
 function refuseLink(p) {
   let stat;
   try { stat = fs.lstatSync(p); } catch { return; }
   if (stat.isSymbolicLink()) {
     throw unsafe(`Symlink or junction is not allowed: ${path.basename(p)}`);
+  }
+  // L2: refuse hard links (nlink > 1 on a regular file)
+  if (stat.isFile() && stat.nlink > 1) {
+    throw unsafe(`Hard link is not allowed: ${path.basename(p)}`);
   }
 }
 
@@ -182,6 +186,7 @@ function copyDir(srcDir, destDir, { skipFiles = new Set(), skipDirs = new Set(),
       if (topLevel && skipDirs.has(entry.name)) continue;
       copyDir(srcPath, path.join(destDir, entry.name), { skipFiles, skipDirs, topLevel: false });
     } else if (entry.isFile()) {
+      if (entry.name.endsWith('.py')) continue; // never copy Python scripts at any depth
       if (topLevel && skipFiles.has(entry.name)) continue;
       copyFile(srcPath, path.join(destDir, entry.name));
     }
@@ -232,6 +237,14 @@ export async function snapshotEpisode(reelDir, destDir, { acceptedVoiceDir } = {
     const parentStat = fs.lstatSync(absDestParent);
     if (parentStat.isSymbolicLink()) {
       throw unsafe('Snapshot destination parent is a symlink or junction');
+    }
+  }
+  // L1: also refuse if grandparent is a junction (2 levels up)
+  const absDestGrandparent = path.dirname(absDestParent);
+  if (fs.existsSync(absDestGrandparent)) {
+    const gpStat = fs.lstatSync(absDestGrandparent);
+    if (gpStat.isSymbolicLink()) {
+      throw unsafe('Snapshot destination grandparent is a symlink or junction');
     }
   }
 
