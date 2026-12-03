@@ -10,36 +10,11 @@ import { getStepById, updateStep, getLiveStep } from '../riso/steps-store.js';
 import { getActivePack } from '../riso/engine/pack.js';
 import { captureStills } from '../riso/stills/capture.js';
 import { stageTreeSha } from '../riso/stills/sheet.js';
-import { snapshotEpisode } from '../riso/engine/snapshot.js';
+import { prepareStage } from '../riso/timeline/build.js';
 import { localTools } from '../core/local-tools.js';
 import { paths } from '../config.js';
 import { AppError } from '../core/errors.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
-
-/** Overlay engine files into a snapshot stage dir (same logic as timeline/build.js). */
-function _overlayEngineFiles(engineDir, stageDir) {
-  fs.mkdirSync(stageDir, { recursive: true });
-  const skip = new Set(['docs', 'test', 'pick', '_parity-ep3', 'fonts', 'vendor', 'qc-v3']);
-  for (const name of fs.readdirSync(engineDir)) {
-    if (skip.has(name)) continue;
-    const src = path.join(engineDir, name);
-    const dest = path.join(stageDir, name);
-    const stat = fs.statSync(src);
-    if (stat.isFile()) fs.copyFileSync(src, dest);
-    else if (stat.isDirectory()) _copyDir(src, dest);
-  }
-}
-
-function _copyDir(src, dest) {
-  fs.mkdirSync(dest, { recursive: true });
-  for (const name of fs.readdirSync(src)) {
-    const s = path.join(src, name);
-    const d = path.join(dest, name);
-    const stat = fs.statSync(s);
-    if (stat.isFile()) fs.copyFileSync(s, d);
-    else if (stat.isDirectory()) _copyDir(s, d);
-  }
-}
 
 /**
  * Run the riso.stills job.
@@ -104,17 +79,18 @@ export async function risoStillsJob(payload, ctx, opts = {}) {
     if (opts._fakeCapture) {
       captureResult = await opts._fakeCapture({ reel, voiceDir, engineSha, appStillsDir });
     } else {
-      // Build a snapshot with the timeline.json written in by the timeline step
-      const snapDir = path.join(scratchDir, 'snap');
-      fs.mkdirSync(snapDir, { recursive: true });
-      await snapshotEpisode(reel, snapDir, { acceptedVoiceDir: voiceDir });
-      const stageDir = path.join(snapDir, 'stage');
-      _overlayEngineFiles(engineDir, stageDir);
-      // Copy in the timeline.json + mouth.json from the app output
+      // The timing step's timeline.json + mouth.json are required: without them the stills would show the old timing
+      // or a presenter with a still mouth.
       const appTl = path.join(reel, 'app', 'timeline', 'timeline.json');
-      if (fs.existsSync(appTl)) fs.copyFileSync(appTl, path.join(stageDir, 'timeline.json'));
       const appMouth = path.join(reel, 'app', 'timeline', 'mouth.json');
-      if (fs.existsSync(appMouth)) fs.copyFileSync(appMouth, path.join(stageDir, 'mouth.json'));
+      if (!fs.existsSync(appTl) || !fs.existsSync(appMouth)) {
+        throw new AppError('riso_no_timeline', 'Build the timing first: the timing files are missing.');
+      }
+      // A fresh snapshot (snapshotEpisode creates snapDir itself) with the engine files from the pack (sync.mjs --pack).
+      const snapDir = path.join(scratchDir, 'snap');
+      const stageDir = await prepareStage({ reelDir: reel, snapDir, engineDir, engineSha, voiceDir });
+      fs.copyFileSync(appTl, path.join(stageDir, 'timeline.json'));
+      fs.copyFileSync(appMouth, path.join(stageDir, 'mouth.json'));
 
       captureResult = await captureStills({
         stageDir,
