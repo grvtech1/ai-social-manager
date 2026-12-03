@@ -1,48 +1,75 @@
-// Spawn riso render.mjs from a stageDir — the STAGE copy, not the pack.
+// Spawn riso render.mjs from a stageDir — the STAGE copy, never the pack directly.
 //
-// Security notes:
-//   - script is `path.join(stageDir, 'render.mjs')` — absolute, shell: false.
-//   - Python flags: -E -B -X utf8 (passed via PYTHONUTF8 env + PYTHONDONTWRITEBYTECODE + PYTHONNOUSERSITE).
-//     NOT -I (isolate) since we need site packages; NOT -s (no user site) explicitly — -E covers it.
+// Real contract (render.mjs lines 2 and 38):
+//   node render.mjs <out dir> [workers] [--segments-only] [--progress]
+//   Workers default 3; drop to 1 when free disk < 5 GB (blank-frame risk).
+//
+// Security:
+//   - script = path.join(stageDir, 'render.mjs') — absolute, shell: false, windowsHide: true.
+//   - cwd = stageDir so relative imports in render.mjs resolve correctly.
+//   - Python flags: PYTHONDONTWRITEBYTECODE + PYTHONUTF8 (env-equivalent of -B -X utf8).
 //   - On abort/timeout: kill entire process tree via taskkill /T /F on Windows.
 //   - stdout/stderr lines are stripped of absolute paths before logging.
-//   - Shell is NEVER used (shell: false always).
-//
-// Exported pure helpers (buildRenderArgs, buildRenderEnv) are separated for unit tests.
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { stripAbsPaths } from '../../core/strip-paths.js';
+import { freeMBOf } from '../../reels/engine-disk.js';
 
 const RENDER_SCRIPT = 'render.mjs';
+const DEFAULT_WORKERS = 3;
+const LOW_DISK_WORKERS = 1;      // drop to 1 worker when free disk < LOW_DISK_THRESHOLD_MB
+const LOW_DISK_THRESHOLD_MB = 5 * 1024; // 5 GB
+
+/**
+ * Choose the number of render workers based on free disk space on scratchDir's drive.
+ * Returns DEFAULT_WORKERS (3) normally, LOW_DISK_WORKERS (1) when disk < 5 GB.
+ * @param {string} scratchDir
+ * @param {{ _freeMBOf?: function }} opts
+ * @returns {number}
+ */
+export function chooseWorkers(scratchDir, { _freeMBOf = freeMBOf } = {}) {
+  try {
+    const free = _freeMBOf(scratchDir);
+    return free < LOW_DISK_THRESHOLD_MB ? LOW_DISK_WORKERS : DEFAULT_WORKERS;
+  } catch {
+    return LOW_DISK_WORKERS; // safe fallback on unreadable drive
+  }
+}
 
 /**
  * Returns the argv for the child process (not including process.execPath).
  * @param {string} stageDir   resolved absolute path to the stage copy of the engine
+ * @param {string} outDir     resolved absolute output directory (gets seg*.mp4 + segments.txt)
+ * @param {number} workers    number of Playwright workers (1 or 3)
  * @returns {string[]}
  */
-export function buildRenderArgs(stageDir) {
+export function buildRenderArgs(stageDir, outDir, workers = DEFAULT_WORKERS) {
   return [
     path.join(stageDir, RENDER_SCRIPT),
+    outDir,
+    String(workers),
     '--segments-only',
+    '--progress',
   ];
 }
 
 /**
  * Returns the env object for the child process.
- * @param {{ packDir: string, reelDir: string, stageDir: string, extraEnv?: object }} opts
+ * @param {{ packDir: string, reelDir: string, stageDir: string, lemoLibDir?: string, extraEnv?: object }} opts
  * @returns {Record<string, string>}
  */
-export function buildRenderEnv({ packDir, reelDir, stageDir, extraEnv = {} } = {}) {
+export function buildRenderEnv({ packDir, reelDir, stageDir, lemoLibDir = '', extraEnv = {} } = {}) {
   return {
     ...process.env,
     // Riso-specific paths
     RISO_PACK_DIR: packDir,
     RISO_REEL_DIR: reelDir,
     RISO_STAGE_DIR: stageDir,
-    // Python safety flags (env-based equivalents of -E -B -X utf8)
+    // LIB for the render engine (render.mjs uses process.env.LIB)
+    ...(lemoLibDir ? { LIB: lemoLibDir } : {}),
+    // Python safety flags (env-based equivalents of -B -X utf8)
     PYTHONDONTWRITEBYTECODE: '1',   // -B: no .pyc files
     PYTHONUTF8: '1',                // -X utf8
-    // No PYTHONNOUSERSITE override: -E implies it; don't break site packages
     ...extraEnv,
   };
 }
@@ -69,19 +96,20 @@ function killTree(child, graceMs = 10_000) {
 }
 
 /**
- * Run riso render.mjs from stageDir. Resolves { exitCode, lines } on exit.
- * Rejects if the spawn itself fails. Caller is responsible for the job timeout.
+ * Run riso render.mjs from stageDir.
+ * Resolves { exitCode, lines } on exit; rejects if spawn itself fails.
  *
- * @param {{ stageDir: string, packDir: string, reelDir: string, signal?: AbortSignal, onLine?: (line: string) => void }} opts
+ * @param {{ stageDir, outDir, packDir, reelDir, lemoLibDir, workers, signal, onLine }} opts
  * @returns {Promise<{ exitCode: number|null, lines: string[] }>}
  */
-export function runRender({ stageDir, packDir, reelDir, signal, onLine = () => {} }) {
+export function runRender({ stageDir, outDir, packDir, reelDir, lemoLibDir, workers, signal, onLine = () => {} }) {
   return new Promise((resolve, reject) => {
-    const args = buildRenderArgs(stageDir);
-    const env = buildRenderEnv({ packDir, reelDir, stageDir });
+    const args = buildRenderArgs(stageDir, outDir, workers ?? DEFAULT_WORKERS);
+    const env = buildRenderEnv({ packDir, reelDir, stageDir, lemoLibDir });
     let child;
     try {
       child = spawn(process.execPath, args, {
+        cwd: stageDir,           // render.mjs uses __dirname-relative imports; cwd = stageDir
         env,
         shell: false,
         windowsHide: true,

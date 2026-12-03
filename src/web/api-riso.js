@@ -1,13 +1,21 @@
-// Phase 1: read-only Series API for the AI-andar-se reel episodes.
+// Phase 1–3B: Riso Series API.
 // All /api/riso/* routes answer 409 when settings.risoReels.enabled is false.
 // Write routes (POST) are laptop-only: they check req.viaPhone and refuse with 403.
 //
-//   GET  /api/riso/status             setup check: enabled flag, workDirSet/reelsRootReady booleans
-//   GET  /api/riso/episodes           registered episodes (with derived stage) + addable folders
-//   POST /api/riso/episodes           {reel} register an episode by folder name
-//   GET  /api/riso/episodes/:id       one episode: steps, ready check, next action
+//   GET  /api/riso/status                     setup check: enabled, workDirSet, reelsRootReady
+//   GET  /api/riso/episodes                   registered episodes + addable folders
+//   POST /api/riso/episodes                   {reel} register an episode by folder name
+//   GET  /api/riso/episodes/:id               one episode: steps, ready check, next action
+//   POST /api/riso/episodes/:id/file          enqueue riso.file job (dry or save)
 //
-// Routes for later phases (voice, pick, timeline etc.) are not in Phase 1.
+//   POST /api/riso/episodes/:id/render        enqueue riso.render job { voiceDir }
+//   GET  /api/riso/steps/:id/video            stream the render mp4 for a done render step
+//   POST /api/riso/steps/:id/cancel           cancel a running render step (kills its job)
+//
+//   GET  /api/riso/engine                     active pack: sha, createdAt
+//   POST /api/riso/engine/update              import HEAD engine files into a new pack
+//   POST /api/riso/engine/activate            { sha } activate a pack
+//
 // Phone-block: POST /api/riso is in PHONE_BLOCKED (src/web/phone.js).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,8 +27,9 @@ import { reelsProjectsRoot } from './reels-paths.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
 import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
-import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode } from '../riso/steps-store.js';
-import { enqueue } from '../jobs/queue.js';
+import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, getStepById } from '../riso/steps-store.js';
+import { getActivePack, activatePack, importPack } from '../riso/engine/pack.js';
+import { enqueue, cancelJob } from '../jobs/queue.js';
 
 const DISABLED_MSG = 'Turn on Riso reels in Settings first.';
 
@@ -217,5 +226,114 @@ export function registerRiso(router, ctx, opts = {}) {
     });
 
     ok(res, { jobId: job.id, episodeId: params.id, mode });
+  });
+
+  // ---- POST /api/riso/episodes/:id/render ----
+  // Enqueue a riso.render job. Requires { voiceDir } body. Laptop only; flag-gated.
+  router.post('/api/riso/episodes/:id/render', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+    const body = await readJson(req);
+    const voiceDir = body?.voiceDir;
+    if (!voiceDir || typeof voiceDir !== 'string') throw invalid('voiceDir is required');
+    const job = enqueue(db, {
+      type: 'riso.render',
+      payload: { episodeId: params.id, voiceDir },
+      maxAttempts: 1,
+    });
+    ok(res, { jobId: job.id, episodeId: params.id, voiceDir });
+  });
+
+  // ---- GET /api/riso/steps/:id/video ----
+  // Stream the mp4 for a done render step (laptop only: file is local).
+  router.get('/api/riso/steps/:id/video', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const step = getStepById(db, params.id);
+    if (!step) throw notFound('Step');
+    if (step.kind !== 'render' || step.status !== 'done') {
+      throw new AppError('riso_not_ready', 'Video is not ready yet', { status: 404 });
+    }
+    const result = step.result_json ? JSON.parse(step.result_json) : {};
+    const mp4 = result.finalMp4;
+    if (!mp4 || !fs.existsSync(mp4)) throw new AppError('riso_not_ready', 'Video file not found', { status: 404 });
+    const stat = fs.statSync(mp4);
+    res.writeHead(200, {
+      'Content-Type': 'video/mp4',
+      'Content-Length': String(stat.size),
+      'Content-Disposition': `inline; filename="riso-${params.id}.mp4"`,
+    });
+    fs.createReadStream(mp4).pipe(res);
+  });
+
+  // ---- POST /api/riso/steps/:id/cancel ----
+  // Cancel a running render step. Kills the render job.
+  router.post('/api/riso/steps/:id/cancel', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const step = getStepById(db, params.id);
+    if (!step) throw notFound('Step');
+    if (step.kind !== 'render') throw invalid('Only render steps can be cancelled');
+    if (step.status !== 'running' && step.status !== 'queued') {
+      throw new AppError('riso_not_running', 'Step is not running', { status: 409 });
+    }
+    if (step.job_id) cancelJob(db, step.job_id);
+    ok(res, { cancelled: true, stepId: params.id });
+  });
+
+  // ---- GET /api/riso/engine ----
+  // Return the active engine pack info.
+  router.get('/api/riso/engine', async (req, res) => {
+    requireEnabled();
+    const tools = localTools();
+    const scratchBase = tools.risoScratchDir || '';
+    let activeSha = null;
+    let manifest = null;
+    if (scratchBase) {
+      try {
+        activeSha = getActivePack(scratchBase);
+        if (activeSha) {
+          const mPath = path.join(scratchBase, 'riso-engine', activeSha, 'manifest.json');
+          if (fs.existsSync(mPath)) manifest = JSON.parse(fs.readFileSync(mPath, 'utf8'));
+        }
+      } catch { /* not configured yet */ }
+    }
+    ok(res, {
+      activeSha,
+      createdAt: manifest?.createdAt ?? null,
+      fileCount: manifest?.files?.length ?? null,
+      scratchConfigured: Boolean(scratchBase),
+    });
+  });
+
+  // ---- POST /api/riso/engine/update ----
+  // Import the latest _riso engine files into a new pack. Laptop only.
+  router.post('/api/riso/engine/update', async (req, res) => {
+    requireEnabled();
+    laptopOnly(req);
+    const tools = localTools();
+    const { risoWorkDir, risoScratchDir } = tools;
+    if (!risoWorkDir) throw new AppError('riso_not_configured', 'risoWorkDir not set', { status: 409 });
+    if (!risoScratchDir) throw new AppError('riso_not_configured', 'risoScratchDir not set', { status: 409 });
+    const risoDir = path.join(risoWorkDir, 'reels', '_riso');
+    if (!fs.existsSync(risoDir)) throw new AppError('riso_not_configured', '_riso folder not found', { status: 409 });
+    const pack = await importPack(risoDir, risoScratchDir);
+    ok(res, { sha12: pack.sha12, createdAt: pack.createdAt ?? null });
+  });
+
+  // ---- POST /api/riso/engine/activate ----
+  // { sha } activate a pack by sha12. Laptop only.
+  router.post('/api/riso/engine/activate', async (req, res) => {
+    requireEnabled();
+    laptopOnly(req);
+    const body = await readJson(req);
+    const sha = body?.sha;
+    if (!sha || typeof sha !== 'string') throw invalid('sha is required');
+    const tools = localTools();
+    if (!tools.risoScratchDir) throw new AppError('riso_not_configured', 'risoScratchDir not set', { status: 409 });
+    await activatePack(tools.risoScratchDir, sha);
+    ok(res, { activated: sha });
   });
 }
