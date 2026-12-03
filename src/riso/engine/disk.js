@@ -11,7 +11,11 @@ import { freeMBOf } from '../../reels/engine-disk.js';
  * @returns {{ ok: boolean, freeMB: number|null, minMB: number, message: string }}
  */
 export function checkRisoDisk(scratchDir, { minFreeDiskMB, freeMBOf: freeMBOfFn = freeMBOf } = {}) {
-  const minMB = typeof minFreeDiskMB === 'number' ? minFreeDiskMB : 1500;
+  // L6: validate minFreeDiskMB is an integer (like src/reels/engine-disk.js)
+  if (!Number.isInteger(minFreeDiskMB) || minFreeDiskMB < 0) {
+    throw new TypeError(`minFreeDiskMB must be a non-negative integer (got: ${minFreeDiskMB})`);
+  }
+  const minMB = minFreeDiskMB;
   let freeMB = null;
   try {
     freeMB = freeMBOfFn(scratchDir);
