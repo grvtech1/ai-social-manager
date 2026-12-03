@@ -3,6 +3,7 @@
 // Each field: { ok: boolean, path: string, reason: string }
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripAbsPaths } from '../../core/strip-paths.js';
 
 /**
  * Check a path exists and matches the given type.
@@ -16,7 +17,9 @@ function checkPath(p, type) {
     if (type === 'dir' && !stat.isDirectory()) return { ok: false, path: p, reason: 'not a directory' };
     return { ok: true, path: p, reason: '' };
   } catch (err) {
-    return { ok: false, path: p, reason: err.code === 'ENOENT' ? 'not found' : String(err.message) };
+    // L4: strip abs paths from error messages
+    const reason = err.code === 'ENOENT' ? 'not found' : stripAbsPaths(String(err.message));
+    return { ok: false, path: p, reason };
   }
 }
 
@@ -25,9 +28,13 @@ function checkPath(p, type) {
  * Uses process.env.PATH, so injectable by tests via environment.
  */
 function findOnPath(name) {
-  const exts = process.platform === 'win32' ? ['.exe', '.cmd', ''] : [''];
+  // L4: on Windows only accept .exe results (not .cmd/.bat which can be trivially planted);
+  //     skip relative PATH entries (must be absolute to trust).
+  const exts = process.platform === 'win32' ? ['.exe'] : [''];
   const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
   for (const dir of dirs) {
+    // L4: skip relative PATH entries
+    if (!path.isAbsolute(dir)) continue;
     for (const ext of exts) {
       const candidate = path.join(dir, `${name}${ext}`);
       try {

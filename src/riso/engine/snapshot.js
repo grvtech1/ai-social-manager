@@ -11,6 +11,12 @@
 //
 // Skips inside stage/:
 //   timeline.json, mouth.json, ENGINE.json, rig/
+//
+// M3 security:
+//   - destDir must NOT exist (created fresh by this function)
+//   - destDir must not be inside reelDir and reelDir must not be inside destDir
+//   - all copies use COPYFILE_EXCL (never overwrite)
+//   - source is re-lstatted after copy to detect swap attacks (dev/ino check)
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -35,7 +41,7 @@ function refuseLink(p) {
   let stat;
   try { stat = fs.lstatSync(p); } catch { return; }
   if (stat.isSymbolicLink()) {
-    throw unsafe(`Symlink or junction is not allowed in an episode snapshot: ${p}`);
+    throw unsafe(`Symlink or junction is not allowed: ${path.basename(p)}`);
   }
 }
 
@@ -73,7 +79,7 @@ function validateVoiceDirName(name, reelVoiceDir, destVoiceDir) {
   // Must match the strict basename pattern
   if (!VOICE_DIR_RE.test(name)) {
     throw Object.assign(
-      new Error(stripAbsPaths(`acceptedVoiceDir must be a simple name matching vo_[A-Za-z0-9_-]{1,40} (got: ${name})`)),
+      new Error(stripAbsPaths(`acceptedVoiceDir must be a simple name matching vo_[A-Za-z0-9_-]{1,40}`)),
       { code: 'riso_unsafe_path' },
     );
   }
@@ -92,21 +98,42 @@ function validateVoiceDirName(name, reelVoiceDir, destVoiceDir) {
 }
 
 /**
- * Copy src to dest, refusing symlinks.
+ * Copy src to dest using COPYFILE_EXCL (never overwrite).
+ * Re-lstats the source after copy to detect swap attacks (dev/ino check).
+ * Refuses symlinks.
  * Creates parent directories as needed.
  */
 function copyFile(src, dest) {
   refuseLink(src);
+  // Capture dev/ino before copy
+  let beforeStat;
+  try { beforeStat = fs.lstatSync(src); } catch (e) {
+    throw unsafe(`Source file not accessible: ${path.basename(src)}`);
+  }
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.copyFileSync(src, dest);
+  // Refuse any link at the dest directory level
+  refuseLink(path.dirname(dest));
+  fs.copyFileSync(src, dest, fs.constants.COPYFILE_EXCL);
+  // Re-lstat src after copy — dev/ino must be unchanged
+  let afterStat;
+  try { afterStat = fs.lstatSync(src); } catch {
+    // Source disappeared after copy — treat copy as potentially poisoned
+    try { fs.unlinkSync(dest); } catch { /* ignore */ }
+    throw unsafe(`Source file disappeared during copy: ${path.basename(src)}`);
+  }
+  if (afterStat.dev !== beforeStat.dev || afterStat.ino !== beforeStat.ino) {
+    try { fs.unlinkSync(dest); } catch { /* ignore */ }
+    throw unsafe(`Source file was swapped during copy (dev/ino changed): ${path.basename(src)}`);
+  }
 }
 
 /**
  * Copy all regular files from srcDir into destDir recursively.
- * skipFiles: Set of base names to skip at the top level.
+ * skipFiles: Set of base names to skip at the top level only.
  * skipDirs: Set of directory names to skip entirely.
+ * Also refuses any symlinks/junctions encountered during the walk.
  */
-function copyDir(srcDir, destDir, { skipFiles = new Set(), skipDirs = new Set() } = {}) {
+function copyDir(srcDir, destDir, { skipFiles = new Set(), skipDirs = new Set(), topLevel = true } = {}) {
   refuseLink(srcDir);
   if (!fs.existsSync(srcDir)) return;
   const entries = fs.readdirSync(srcDir, { withFileTypes: true });
@@ -114,10 +141,10 @@ function copyDir(srcDir, destDir, { skipFiles = new Set(), skipDirs = new Set() 
     const srcPath = path.join(srcDir, entry.name);
     refuseLink(srcPath);
     if (entry.isDirectory()) {
-      if (skipDirs.has(entry.name)) continue;
-      copyDir(srcPath, path.join(destDir, entry.name), { skipFiles, skipDirs });
+      if (topLevel && skipDirs.has(entry.name)) continue;
+      copyDir(srcPath, path.join(destDir, entry.name), { skipFiles, skipDirs, topLevel: false });
     } else if (entry.isFile()) {
-      if (skipFiles.has(entry.name)) continue;
+      if (topLevel && skipFiles.has(entry.name)) continue;
       copyFile(srcPath, path.join(destDir, entry.name));
     }
   }
@@ -127,7 +154,7 @@ function copyDir(srcDir, destDir, { skipFiles = new Set(), skipDirs = new Set() 
  * Snapshot the episode inputs into destDir.
  *
  * @param {string} reelDir  - absolute path to the reel folder (e.g. reels/ai-moe-ep4)
- * @param {string} destDir  - scratch job folder to copy into (absolute path)
+ * @param {string} destDir  - scratch job folder to copy into (absolute path, must NOT exist)
  * @param {{ acceptedVoiceDir?: string }} [opts]
  *   acceptedVoiceDir: BASENAME of the accepted narration dir under voice/
  *   (e.g. 'vo_v2'). Must match /^vo_[A-Za-z0-9_-]{1,40}$/. Must not be an
@@ -135,15 +162,30 @@ function copyDir(srcDir, destDir, { skipFiles = new Set(), skipDirs = new Set() 
  */
 export async function snapshotEpisode(reelDir, destDir, { acceptedVoiceDir } = {}) {
   const reel = validateAbsoluteDir(reelDir, 'Reel directory');
-  // destDir may not exist yet — validate that it is absolute and not a link if it exists
+
+  // M3: destDir must be an absolute path
   if (!destDir || !path.isAbsolute(destDir)) {
     throw unsafe('Snapshot destination must be an absolute path');
   }
+
+  // M3: destDir must NOT exist — we create it fresh
   if (fs.existsSync(destDir)) {
-    let stat;
-    try { stat = fs.lstatSync(destDir); } catch { /* ok */ }
-    if (stat && stat.isSymbolicLink()) throw unsafe('Snapshot destination must not be a symlink or junction');
+    throw unsafe('Snapshot destination already exists; provide a path that does not exist yet');
   }
+
+  // M3: refuse destDir inside reelDir or reelDir inside destDir
+  const absDestDir = path.resolve(destDir);
+  const relDestInReel = path.relative(reel, absDestDir);
+  const relReelInDest = path.relative(absDestDir, reel);
+  if (!relDestInReel.startsWith('..') && !path.isAbsolute(relDestInReel)) {
+    throw unsafe('Snapshot destination is inside the reel directory');
+  }
+  if (!relReelInDest.startsWith('..') && !path.isAbsolute(relReelInDest)) {
+    throw unsafe('Reel directory is inside the snapshot destination');
+  }
+
+  // Create destDir now (we own it from this point on)
+  fs.mkdirSync(destDir, { recursive: true });
 
   // 1. stage/ — all files, skipping engine-synced outputs
   copyDir(

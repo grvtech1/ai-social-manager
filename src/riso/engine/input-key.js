@@ -1,25 +1,56 @@
 // Phase 3A: stable sha key over a snapshot's input files plus the engine sha.
 // Used to tie a still sheet to a render: if any input or the engine changes,
 // the key changes and a new render is required.
+//
+// L5 security:
+//   - missing snapshot dir → throws (not a hash of nothing)
+//   - symlink/junction inside → throws (not skip)
+//   - files hashed with a stream (memory-safe for large WAV files)
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** Stream-hash a file. Returns 64-char hex sha256. */
+function streamHash(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+    stream.on('error', reject);
+  });
+}
+
 /**
  * Walk a directory recursively, yielding {rel, sha256} for every regular file.
  * rel is relative to `base`, using forward slashes.
+ * Throws riso_unsafe_path on any symlink or junction.
  */
-function* walkFileShas(dir, base = dir) {
-  const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+async function* walkFileShas(dir, base = dir) {
+  const dstat = fs.lstatSync(dir);
+  if (dstat.isSymbolicLink()) {
+    throw Object.assign(
+      new Error(`Symlink or junction inside snapshot is not allowed: ${path.basename(dir)}`),
+      { code: 'riso_unsafe_path' },
+    );
+  }
+  const entries = fs.readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name));
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
+    const stat = fs.lstatSync(full);
+    if (stat.isSymbolicLink()) {
+      throw Object.assign(
+        new Error(`Symlink or junction inside snapshot is not allowed: ${entry.name}`),
+        { code: 'riso_unsafe_path' },
+      );
+    }
     if (entry.isDirectory()) {
       yield* walkFileShas(full, base);
     } else if (entry.isFile()) {
       const rel = path.relative(base, full).replace(/\\/g, '/');
-      const buf = fs.readFileSync(full);
-      const sha = crypto.createHash('sha256').update(buf).digest('hex');
-      yield { rel, sha256: sha };
+      const sha256 = await streamHash(full);
+      yield { rel, sha256 };
     }
   }
 }
@@ -28,19 +59,25 @@ function* walkFileShas(dir, base = dir) {
  * Compute a stable sha over all files in snapshotDir plus the engine sha.
  * Returns a 64-char hex string (sha256).
  *
- * @param {string} snapshotDir  - path to the episode snapshot folder
+ * @param {string} snapshotDir  - path to the episode snapshot folder (must exist)
  * @param {string} engineSha    - the active engine pack sha12 (or full sha)
  * @returns {Promise<string>}
  */
 export async function computeInputKey(snapshotDir, engineSha) {
-  const entries = [];
-  if (fs.existsSync(snapshotDir)) {
-    for (const f of walkFileShas(snapshotDir)) {
-      entries.push(f);
-    }
+  // L5: missing snapshot dir → throw, not a hash of nothing
+  if (!snapshotDir || !fs.existsSync(snapshotDir)) {
+    throw Object.assign(
+      new Error(`Snapshot directory does not exist: ${path.basename(snapshotDir || '')}`),
+      { code: 'riso_missing_snapshot' },
+    );
   }
-  // Sort by rel path for determinism (walkFileShas already sorts per-directory,
-  // but cross-directory order depends on directory enumeration; full sort ensures stability)
+
+  const entries = [];
+  for await (const f of walkFileShas(snapshotDir)) {
+    entries.push(f);
+  }
+
+  // Sort by rel path for determinism across platforms
   entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
 
   // Build the payload: sorted file entries then the engine sha
