@@ -88,6 +88,11 @@ export function queueRisoVoiceRun(db, settings, secrets, { episodeId, stepId, un
     );
   }
 
+  // L5: Validate unit ids before hashing — each id must match ^u\d+$.
+  if (units && !units.every((u) => /^u\d+$/.test(String(u.id ?? '')))) {
+    throw new AppError('units_invalid', 'Voice unit ids must follow the u<N> pattern (u01, u02, …).', { status: 422 });
+  }
+
   // Validate account selection. NEVER auto-pick based on availability or budget.
   let ownerHint = null;
   if (account != null) {
@@ -149,6 +154,15 @@ export function queueRisoVoiceRun(db, settings, secrets, { episodeId, stepId, un
       type: 'riso.voice.dispatch',
       payload: { runId: id },
       idempotencyKey: `riso.voice.dispatch:${id}`,
+      maxAttempts: 1,
+    });
+
+    // M2: Schedule an early poll so a lost-start (dispatch job silently dropped) is detected.
+    enqueue(db, {
+      type: 'riso.voice.poll',
+      payload: { runId: id },
+      runAfter: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      idempotencyKey: `riso.voice.poll:${id}:early`,
       maxAttempts: 1,
     });
 
