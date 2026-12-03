@@ -8,7 +8,7 @@ import { createToastForwarder } from './core/toast-forward.js';
 import { createLoadingSayer } from './core/loading-say.js';
 import { NAV, makeNav } from './core/routes.js';
 import { STRINGS as S } from './strings/en.js';
-import { railNav, fill } from './ui/shell/rail.js';
+import { railNav, fill, applyCounts } from './ui/shell/rail.js';
 import { bottomNav, createMoreSheet } from './ui/shell/bottom-nav.js';
 import { paintSystem } from './ui/shell/system-pill.js';
 import { pageBarHtml, topbarActionsHtml, startShell } from './ui/shell/page-bar.js';
@@ -38,6 +38,16 @@ function markNav(navKey) {
 // What does not fit the bottom bar (and, on a narrow laptop window, the tab bar) sits behind More. R4-V2 B3: the sheet is pp-dialog's
 // (Tab trap, Esc, focus back to More), loaded on first use; present() is the one function that knows which dialog it is.
 let currentNav = 'today';
+// The last badge numbers (app:counts), so a menu rebuilt after a Settings save (Series shown or hidden) keeps its
+// badges and its current-page mark instead of waiting for the next poll and the next page change.
+let lastCounts = {};
+window.addEventListener('app:counts', (e) => { lastCounts = e.detail ?? {}; });
+function refreshNav() {
+  navState = makeNav(Boolean(state.settings?.risoReels?.enabled));
+  rebuildNav();
+  applyCounts(document, lastCounts);
+  markNav(currentNav);
+}
 const present = async (title, content, { onClose }) => {
   const { createDialog } = await import('./ui/pp-dialog.js');
   return createDialog({ title, content, sheet: true, closeLabel: S.keys.close, onClose }).open();
@@ -147,7 +157,7 @@ const router = createRouter({ viewEl, onRoute });
 startShell();
 window.addEventListener('hashchange', () => more.close());
 window.addEventListener('hashchange', () => router.route());
-window.addEventListener('app:settings-changed', () => loadSettings().then(() => { navState = makeNav(Boolean(state.settings?.risoReels?.enabled)); rebuildNav(); }).catch(settingsFailed));
+window.addEventListener('app:settings-changed', () => loadSettings().then(refreshNav).catch(settingsFailed));
 window.addEventListener('app:estop-changed', (e) => applyOps(e.detail));
 window.addEventListener('app:theme', (e) => { if (THEMES.includes(e.detail)) applyTheme(e.detail); });
 

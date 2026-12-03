@@ -1,5 +1,5 @@
-/* New video chooser dialog + sub-step + 3D page (public/v2/ui/new-video-chooser.js, features/make/make-3d.route.js).
-   All selectors live in the chooser layer so they never bleed into unrelated pages. */
+/* New video chooser dialog + sub-step + 3D page (public/v2/ui/new-video-chooser.js, features/make-3d/make-3d.route.js).
+   Selectors are prefixed .chooser- / .make-3d- (naming isolation inside the features layer); colours come from the --pp- tokens (light and dark). */
 
 /* ── Chooser dialog wrapper ─────────────────────────────────────────────── */
 
@@ -20,7 +20,7 @@
 }
 
 .chooser-list li {
-  border-bottom: 1px solid var(--color-border, #e5e7eb);
+  border-bottom: 1px solid var(--pp-border);
 }
 
 .chooser-list li:last-child {
@@ -46,12 +46,12 @@
 
 .chooser-list button:hover,
 .chooser-list button:focus-visible {
-  background: var(--color-surface-hover, #f3f4f6);
+  background: var(--pp-surface-selected);
   outline: none;
 }
 
 .chooser-list button:focus-visible {
-  outline: 2px solid var(--color-focus, #2563eb);
+  outline: var(--pp-focus-width) solid var(--pp-focus);
   outline-offset: -2px;
 }
 
@@ -72,7 +72,7 @@
 
 .chooser-hint {
   font-size: 0.8125rem;    /* 13 px */
-  color: var(--color-text-secondary, #6b7280);
+  color: var(--pp-text-muted);
   line-height: 1.4;
 }
 
@@ -100,7 +100,7 @@
   background: none;
   border: none;
   cursor: pointer;
-  color: var(--color-primary, #2563eb);
+  color: var(--pp-accent);
   font: inherit;
   font-size: 0.9375rem;
   font-weight: 500;
@@ -116,7 +116,7 @@
 }
 
 .chooser-back:focus-visible {
-  outline: 2px solid var(--color-focus, #2563eb);
+  outline: var(--pp-focus-width) solid var(--pp-focus);
   outline-offset: 2px;
   border-radius: 2px;
 }
@@ -124,7 +124,7 @@
 .chooser-substep-hint {
   margin: 0;
   font-size: 0.875rem;
-  color: var(--color-text-secondary, #6b7280);
+  color: var(--pp-text-muted);
 }
 
 .chooser-substep-body {
@@ -137,11 +137,11 @@
   margin: 0;
   padding: 0.5rem 0;
   font-size: 0.875rem;
-  color: var(--color-text-secondary, #6b7280);
+  color: var(--pp-text-muted);
 }
 
 .chooser-status--error {
-  color: var(--color-error, #dc2626);
+  color: var(--pp-danger);
 }
 
 /* ── Video pick list ────────────────────────────────────────────────────── */
@@ -155,7 +155,7 @@
 }
 
 .chooser-video-list li {
-  border-bottom: 1px solid var(--color-border, #e5e7eb);
+  border-bottom: 1px solid var(--pp-border);
 }
 
 .chooser-video-list li:last-child {
@@ -176,12 +176,12 @@
 
 .chooser-video-link:hover,
 .chooser-video-link:focus-visible {
-  background: var(--color-surface-hover, #f3f4f6);
+  background: var(--pp-surface-selected);
   outline: none;
 }
 
 .chooser-video-link:focus-visible {
-  outline: 2px solid var(--color-focus, #2563eb);
+  outline: var(--pp-focus-width) solid var(--pp-focus);
   outline-offset: -2px;
 }
 
@@ -217,4 +217,27 @@
   .chooser-label {
     font-size: 0.875rem;
   }
+}
+
+/* The one action in an empty or failed pick step ("Start from a topic or link", "Try again"). */
+.chooser-action {
+  min-height: 44px;
+  margin-top: var(--pp-space-2);
+  padding: var(--pp-space-2) var(--pp-space-4);
+  border: 1px solid var(--pp-border-strong);
+  border-radius: var(--pp-radius-ctl);
+  background: var(--pp-surface);
+  color: var(--pp-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chooser-action:hover {
+  background: var(--pp-surface-selected);
+}
+
+.chooser-action:focus-visible {
+  outline: var(--pp-focus-width) solid var(--pp-focus);
+  outline-offset: var(--pp-focus-offset);
 }

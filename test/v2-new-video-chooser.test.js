@@ -4,7 +4,7 @@
 //   2. AI voice video        -> video picker, then #/videos/<id>/tools?tab=fullai
 //   3. 3D reel               -> #/make/3d
 //   4. Riso episode (Series) -> #/series  (or note linking to Settings when off)
-//   5. Record yourself       -> #/videos
+//   5. Record yourself       -> video picker sub-step -> #/record/<id>
 //
 // Tests are written first (RED), then implemented (GREEN). Pure logic and dialog structure
 // are covered here; browser/focus tests live in v2-shell-browser.test.js.
@@ -582,4 +582,76 @@ test('review: the app gives the chooser the real video list (never an empty stub
   assert.ok(!/getVideos:\s*async\s*\(\)\s*=>\s*\[\]/.test(block), 'getVideos must not be an empty stub');
   assert.match(block, /loadVideos\(\)/, 'getVideos reads the shared video snapshot');
   assert.match(block, /recentVideos\(/, 'newest first, ideas left out (the Videos page rule)');
+});
+
+// 3 Dec code review: an empty or failed pick step had no way on; a load answering after Back touched a detached step;
+// the Record step said "AI-voice video"; a Settings save rebuilt the menu without its badges and current-page mark.
+const tick = () => new Promise((r) => setTimeout(r, 0));
+function openStep(target, getVideos) {
+  return import('../public/v2/ui/new-video-chooser.js').then(({ openNewVideoChooser }) => {
+    const { doc: d } = shellDocument();
+    d.body.append(d.createElement('button'));
+    const went = [];
+    openNewVideoChooser({ doc: d, getRisoEnabled: () => false, getVideos, onNavigate: (h) => went.push(h) });
+    const dialog = d.querySelector('dialog');
+    dialog.querySelector(`[data-chooser-target="${target}"]`).click();
+    return { dialog, went };
+  });
+}
+
+test('review: an empty pick step offers "Start from a topic or link" (-> #/ideas)', async () => {
+  const { dialog, went } = await openStep('fullai-picker', async () => []);
+  await tick(); await tick();
+  const go = dialog.querySelector('[data-go-ideas]');
+  assert.ok(go, 'the empty step has an action');
+  go.click();
+  assert.deepEqual(went, ['#/ideas']);
+});
+
+test('review: a failed load offers Try again, which loads again', async () => {
+  let calls = 0;
+  const { dialog } = await openStep('record', async () => { calls += 1; if (calls === 1) throw new Error('down'); return [{ id: 'v1', title: 'One' }]; });
+  await tick(); await tick();
+  const retry = dialog.querySelector('[data-retry]');
+  assert.ok(retry, 'the failed step has Try again');
+  retry.click();
+  await tick(); await tick();
+  assert.equal(calls, 2);
+  assert.equal(dialog.querySelector('.chooser-video-link')?.getAttribute('href'), '#/record/v1');
+});
+
+test('review: a load that answers after Back does not fill the closed step', async () => {
+  let release;
+  const slow = new Promise((r) => { release = r; });
+  const { dialog } = await openStep('fullai-picker', () => slow);
+  dialog.querySelector('[data-back]').click();
+  release([{ id: 'late', title: 'Late' }]);
+  await slow; await tick(); await tick();
+  assert.equal(dialog.querySelector('.chooser-video-link'), null, 'no late links anywhere in the dialog');
+  assert.equal(dialog.querySelectorAll('[data-chooser-target]').length, 5, 'the five options are back');
+});
+
+test('review: the Record step says it is for recording, the AI voice step says AI voice', async () => {
+  const rec = await openStep('record', async () => []);
+  assert.match(rec.dialog.querySelector('.chooser-substep-hint').textContent, /record/i);
+  const ai = await openStep('fullai-picker', async () => []);
+  assert.match(ai.dialog.querySelector('.chooser-substep-hint').textContent, /AI-voice/);
+});
+
+test('review: a Settings save rebuilds the menu with its badges and the current-page mark', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../public/v2/app.js', import.meta.url), 'utf8');
+  assert.match(src, /addEventListener\('app:settings-changed', \(\) => loadSettings\(\)\.then\(refreshNav\)/);
+  const body = src.slice(src.indexOf('function refreshNav()'), src.indexOf('function refreshNav()') + 300);
+  assert.match(body, /rebuildNav\(\);\s*applyCounts\(document, lastCounts\);\s*markNav\(currentNav\);/);
+  assert.match(src, /addEventListener\('app:counts', \(e\) => \{ lastCounts = e\.detail \?\? \{\}; \}\)/);
+});
+
+test('review: chooser.css uses only the app tokens (no invented --color-* names, no raw hex)', async () => {
+  const fs = await import('node:fs');
+  const css = fs.readFileSync(new URL('../public/v2/css/features/chooser.css', import.meta.url), 'utf8');
+  assert.ok(!/var\(--color-/.test(css), 'no --color-* tokens (they do not exist)');
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css), 'no raw hex colours');
+  const tokens = fs.readFileSync(new URL('../public/v2/css/tokens.css', import.meta.url), 'utf8');
+  for (const [, name] of css.matchAll(/var\((--pp-[a-z0-9-]+)/g)) assert.ok(tokens.includes(`${name}:`), `${name} is defined in tokens.css`);
 });

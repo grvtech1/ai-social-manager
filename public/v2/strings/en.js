@@ -773,9 +773,12 @@ export const STRINGS = deepFreeze({
     seriesOffLink: 'Turn it on in Settings.',
     pickVideo: 'Pick a video',
     pickVideoHint: 'Choose a draft to make an AI-voice video from:',
+    pickVideoHintRecord: 'Choose the video you want to record:',
     noVideos: 'No draft videos yet. Start from a topic or link first.',
+    noVideosAction: 'Start from a topic or link',
     videoLoading: 'Loading your videos…',
-    videoFailed: 'Could not load videos. Try again.',
+    videoFailed: 'Could not load your videos.',
+    videoRetry: 'Try again',
     subStepBack: 'Back',
   },
 });

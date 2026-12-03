@@ -73,11 +73,14 @@ function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
   backBtn.className = 'chooser-back';
   backBtn.setAttribute('data-back', '');
   backBtn.textContent = C.subStepBack;
-  backBtn.addEventListener('click', onBack);
+  // A load that answers after Back or after the dialog closed must not touch the (now detached) step.
+  let cancelled = false;
+  const gone = () => cancelled || wrap.isConnected === false;
+  backBtn.addEventListener('click', () => { cancelled = true; onBack(); });
 
   const hintEl = doc.createElement('p');
   hintEl.className = 'chooser-substep-hint';
-  hintEl.textContent = C.pickVideoHint;
+  hintEl.textContent = isRecord ? C.pickVideoHintRecord : C.pickVideoHint;
 
   hdr.append(backBtn, hintEl);
 
@@ -87,25 +90,29 @@ function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
   body.setAttribute('aria-live', 'polite');
   body.setAttribute('aria-atomic', 'false');
 
-  const loadingEl = doc.createElement('p');
-  loadingEl.className = 'chooser-status';
-  loadingEl.textContent = C.videoLoading;
-  body.append(loadingEl);
-
   wrap.append(hdr, body);
 
-  // Load videos asynchronously
-  Promise.resolve(getVideos()).then((videos) => {
+  const status = (text, cls = 'chooser-status') => {
+    const p = doc.createElement('p');
+    p.className = cls;
+    p.textContent = text;
+    return p;
+  };
+  const actionButton = (label, attr, onClick) => {
+    const b = doc.createElement('button');
+    b.type = 'button';
+    b.className = 'chooser-action';
+    b.setAttribute(attr, '');
+    b.textContent = label;
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  const showVideos = (videos) => {
     const recent = (videos || []).slice(0, 8);
     if (recent.length === 0) {
-      body.replaceChildren();
-      const empty = doc.createElement('p');
-      empty.className = 'chooser-status';
-      empty.textContent = C.noVideos;
-      body.append(empty);
+      body.replaceChildren(status(C.noVideos), actionButton(C.noVideosAction, 'data-go-ideas', () => onNavigate('#/ideas')));
       return;
     }
-    body.replaceChildren();
     const ul = doc.createElement('ul');
     ul.className = 'chooser-video-list';
     for (const v of recent) {
@@ -121,14 +128,19 @@ function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
       li.append(a);
       ul.append(li);
     }
-    body.append(ul);
-  }).catch(() => {
-    body.replaceChildren();
-    const err = doc.createElement('p');
-    err.className = 'chooser-status chooser-status--error';
-    err.textContent = C.videoFailed;
-    body.append(err);
-  });
+    body.replaceChildren(ul);
+  };
+  const load = () => {
+    body.replaceChildren(status(C.videoLoading));
+    Promise.resolve()
+      .then(() => getVideos())
+      .then((videos) => { if (!gone()) showVideos(videos); })
+      .catch(() => {
+        if (gone()) return;
+        body.replaceChildren(status(C.videoFailed, 'chooser-status chooser-status--error'), actionButton(C.videoRetry, 'data-retry', load));
+      });
+  };
+  load();
 
   return wrap;
 }
