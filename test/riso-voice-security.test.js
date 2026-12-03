@@ -838,3 +838,103 @@ test('L5b: units on disk changed since queue → dispatch fails (L5)', async () 
   assert.match(run.error ?? '', /changed|mismatch/i, 'error must describe units mismatch');
   db.close();
 });
+
+// ═══ Voice step lifecycle tests ═══════════════════════════════════════════════
+
+// ─── queue creates voice step in same transaction ─────────────────────────────
+
+test('step lifecycle: queue creates voice step in same transaction as run row', () => {
+  // RED before fix: queueRisoVoiceRun created only the run row; the route found no live voice step.
+  const db = freshDb('rvs-step-queue');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, defaultSeeds: [7] } });
+  const secrets = fakeSecrets();
+  const { episodeId } = insertEpisodeAndStep(db); // inserts a step that must be superseded
+  const units = [{ id: 'u01', text: 'hello world' }];
+  const { runId, stepId } = queueRisoVoiceRun(db, settings, secrets, { episodeId, units });
+  // Run row was created.
+  const run = getRisoVoiceRun(db, runId);
+  assert.equal(run.episode_id, episodeId, 'run must belong to the episode');
+  assert.equal(run.step_id, stepId, 'run row must reference the new step');
+  assert.equal(run.status, 'queued', 'run must start queued');
+  // Step row was created in the same transaction.
+  const step = db.get('SELECT * FROM riso_steps WHERE id = ?', stepId);
+  assert.ok(step, 'voice step must exist in riso_steps');
+  assert.equal(step.status, 'queued', 'voice step must be queued');
+  const sha = crypto.createHash('sha256').update(JSON.stringify(units)).digest('hex');
+  assert.equal(step.input_key, `voice:${sha}`, 'step input_key must be voice:<sha>');
+  // Old step must be superseded — only one live voice step allowed.
+  const allVoice = db.all('SELECT * FROM riso_steps WHERE episode_id = ? AND kind = ?', episodeId, 'voice');
+  const live = allVoice.filter((s) => s.status !== 'superseded');
+  assert.equal(live.length, 1, 'exactly one live voice step must exist after queue');
+  assert.equal(live[0].id, stepId, 'the live step must be the newly created one');
+  db.close();
+});
+
+// ─── collect success → voice step done ───────────────────────────────────────
+
+test('step lifecycle: collect success → voice step becomes done with runDir', async () => {
+  // RED before fix: collect did not call updateStep → step stayed queued after a successful collect.
+  const db = freshDb('rvs-step-collect-done');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId, stepId } = insertEpisodeAndStep(db, { runStatus: 'downloading' });
+  db.run(
+    "UPDATE riso_voice_runs SET owner = 'grvpal1', kernel_ref = 'grvpal1/nb', seeds_json = '[7]', result_json = ? WHERE id = ?",
+    JSON.stringify({ linesCount: 1 }), runId,
+  );
+  const workDir = paths.data;
+  const dataDir = path.join(workDir, 'voice-data', runId);
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'asr.json'), JSON.stringify({ u01: { text: 'hello', best_seed: 7, takes: [] } }));
+
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  client.kernelOutput = async () => ({ files: [{ fileName: 'out/v_u01_s7.wav', url: 'fake' }], log: '' });
+  client.download = async (_url, dest) => { fs.writeFileSync(dest, 'fake-wav'); };
+
+  await collectRisoVoiceTakes({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir });
+
+  const run = getRisoVoiceRun(db, runId);
+  assert.equal(run.status, 'done', 'run must be done after successful collect');
+  const step = db.get('SELECT * FROM riso_steps WHERE id = ?', stepId);
+  assert.equal(step.status, 'done', 'voice step must be done after collect success');
+  const result = JSON.parse(step.result_json ?? 'null');
+  assert.ok(result !== null, 'step result_json must be set');
+  assert.equal(result.runDir, runId, 'step result.runDir must be the run id');
+  assert.equal(result.source, 'kaggle', 'step result.source must be kaggle');
+  db.close();
+});
+
+// ─── dispatch fail → voice step failed ───────────────────────────────────────
+
+test('step lifecycle: dispatch failRun → voice step becomes failed', async () => {
+  // RED before fix: dispatch failRun did not call updateStep → step stayed queued after a failed dispatch.
+  const db = freshDb('rvs-step-dispatch-failed');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId, stepId } = insertEpisodeAndStep(db, { runStatus: 'uploading' });
+  // units_sha = 'sha_u' (from insertEpisodeAndStep) will never match real disk units → sha mismatch → failRun.
+  const { workDir, reelsRoot } = makeDispatchFixture(runId, 'rvs-step-df', [{ id: 'u01', text: 'hello' }]);
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  await dispatchRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client, _workDir: workDir, _reelsRoot: reelsRoot });
+  const run = getRisoVoiceRun(db, runId);
+  assert.equal(run.status, 'failed', 'run must be failed after sha mismatch');
+  const step = db.get('SELECT * FROM riso_steps WHERE id = ?', stepId);
+  assert.equal(step.status, 'failed', 'voice step must be failed after dispatch failRun');
+  db.close();
+});
+
+// ─── cancel + poll settle → voice step cancelled ─────────────────────────────
+
+test('step lifecycle: cancel + poll settle → voice step becomes cancelled', async () => {
+  // RED before fix: settle() did not call updateStep → step stayed queued after cancellation.
+  const db = freshDb('rvs-step-cancel');
+  const settings = settingsFor(db, { risoReels: { enabled: true, maxKaggleVoiceRuns: 2, voiceRunMinutes: 150 } });
+  const { runId, stepId } = insertEpisodeAndStep(db, { runStatus: 'queued' });
+  db.run("UPDATE riso_voice_runs SET owner = 'grvpal1', kernel_ref = 'grvpal1/nb' WHERE id = ?", runId);
+  cancelRisoVoiceRun(db, runId);
+  const client = fakeKaggle({ whoamiOwner: 'grvpal1' });
+  await pollRisoVoiceRun({ db, secrets: fakeSecrets(), settings, runId, log: () => {}, client });
+  const run = getRisoVoiceRun(db, runId);
+  assert.equal(run.status, 'cancelled', 'run must be cancelled after settle');
+  const step = db.get('SELECT * FROM riso_steps WHERE id = ?', stepId);
+  assert.equal(step.status, 'cancelled', 'voice step must be cancelled after settle');
+  db.close();
+});

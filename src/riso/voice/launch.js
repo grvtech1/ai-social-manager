@@ -12,6 +12,7 @@ import { newId, nowIso, parseJson } from '../../core/util.js';
 import { AppError, conflict } from '../../core/errors.js';
 import { KAGGLE_OWNER, ACCOUNT_SLOTS, OWNERS_KEY, overBudget } from '../../cloud/accounts.js';
 import { enqueue } from '../../jobs/queue.js';
+import { insertVoiceStep } from '../steps-store.js';
 import { slotsAvailable } from './slots.js';
 
 export const RISO_ACTIVE = Object.freeze(['queued', 'uploading', 'running', 'downloading']);
@@ -61,20 +62,21 @@ export function savedKaggleOwners(db, secrets) {
 }
 
 /**
- * Queue a riso voice run for an episode step.
+ * Queue a riso voice run for an episode, creating the voice step in the same transaction.
+ * The step is created with status 'queued' and input_key = 'voice:<unitsSha>'.
+ * Any existing live voice step for the episode is superseded.
  *
  * @param {object} db
  * @param {object} settings - from getSettings()
  * @param {object} secrets  - the secrets map (secrets.has / secrets.get)
  * @param {object} opts
  * @param {string} opts.episodeId
- * @param {string} opts.stepId   - the riso_steps row for kind='voice'
  * @param {Array}  opts.units    - [{id, text, ...}] from episode.json
  * @param {string} [opts.account]  - explicit Kaggle owner username; omit for default (slot 1)
  * @param {number[]} [opts.seeds]  - seed overrides; defaults to settings.defaultSeeds
- * @returns {{ runId: string }}
+ * @returns {{ runId: string, stepId: string }}
  */
-export function queueRisoVoiceRun(db, settings, secrets, { episodeId, stepId, units, account, seeds }) {
+export function queueRisoVoiceRun(db, settings, secrets, { episodeId, units, account, seeds }) {
   if (!settings?.risoReels?.enabled) {
     throw new AppError('riso_disabled', 'Turn on Riso reels in Settings first.', { status: 409 });
   }
@@ -123,10 +125,18 @@ export function queueRisoVoiceRun(db, settings, secrets, { episodeId, stepId, un
   }
 
   const resolvedSeeds = seeds ?? settings.risoReels?.defaultSeeds ?? [7, 21, 42, 3, 11, 99, 5, 63];
+  const sha = unitsSha(units ?? []);
 
   return db.tx(() => {
-    // Refuse if there is already an active run for this step.
-    const busy = getRisoVoiceRunByStep(db, stepId);
+    // Create (or supersede + create) the voice step for this episode.
+    const step = insertVoiceStep(db, {
+      episodeId,
+      inputKey: `voice:${sha}`,
+      status: 'queued',
+    });
+
+    // Refuse if there is already an active run for this step (idempotency guard).
+    const busy = getRisoVoiceRunByStep(db, step.id);
     if (busy) {
       throw conflict(
         'A voice run for this step is already active.',
@@ -142,10 +152,10 @@ export function queueRisoVoiceRun(db, settings, secrets, { episodeId, stepId, un
       `INSERT INTO riso_voice_runs
          (id, episode_id, step_id, status, owner, seeds_json, units_sha, run_name, created_at, updated_at)
        VALUES (?, ?, ?, 'queued', ?, ?, ?, ?, ?, ?)`,
-      id, episodeId, stepId,
+      id, episodeId, step.id,
       ownerHint ?? null,
       JSON.stringify(resolvedSeeds),
-      unitsSha(units ?? []),
+      sha,
       runName,
       now, now,
     );
@@ -166,7 +176,7 @@ export function queueRisoVoiceRun(db, settings, secrets, { episodeId, stepId, un
       maxAttempts: 1,
     });
 
-    return Object.freeze({ runId: id });
+    return Object.freeze({ runId: id, stepId: step.id });
   });
 }
 
