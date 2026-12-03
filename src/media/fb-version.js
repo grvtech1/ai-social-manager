@@ -13,6 +13,17 @@ export const FB_FILE = 'final_fb.mp4';
 const SAFETY = 2; // seconds under the limit: the joins and the platform's rounding
 
 const LIMIT = REEL_MAX_SECONDS - SAFETY;
+// A boundary taken from captions sits at the next point's first word, and a riso render changes the
+// picture a few frames before that word (Ep.12, 3 Dec: 2 frames of the dropped point showed at the
+// join). A part that ends before a left-out point therefore ends this much earlier, in the pause after
+// its last word (speechEnd), never inside that word. Only when speechEnd is known.
+export const JOIN_LEAD_SECONDS = 0.2;
+const WORD_TAIL = 0.05; // kept after the last word's end
+
+function endBeforeDropped(end, speechEnd) {
+  if (!Number.isFinite(speechEnd)) return end;
+  return Math.min(end, Math.max(speechEnd + WORD_TAIL, end - JOIN_LEAD_SECONDS));
+}
 
 /**
  * Validate a creator-chosen keep list against the package scenes, their timings, and the time limit.
@@ -60,14 +71,16 @@ export function fbParts(pkg, sceneTimings, total, keep = null) {
   const keepSet = new Set(chosenIds);
   const first = sceneTimings[0].sceneId;
   const last = sceneTimings.at(-1).sceneId;
-  const parts = sceneTimings.filter((t) => keepSet.has(t.sceneId)).reduce((acc, t) => {
+  const joined = sceneTimings.filter((t) => keepSet.has(t.sceneId)).reduce((acc, t) => {
     const start = t.sceneId === first ? 0 : t.start;
     const end = t.sceneId === last ? total : t.end;
     const prev = acc.at(-1);
     return prev && Math.abs(prev.end - start) < 0.05
-      ? [...acc.slice(0, -1), { ...prev, end, sceneIds: [...prev.sceneIds, t.sceneId] }]
-      : [...acc, { start, end, sceneIds: [t.sceneId] }];
+      ? [...acc.slice(0, -1), { ...prev, end, sceneIds: [...prev.sceneIds, t.sceneId], speechEnd: t.speechEnd }]
+      : [...acc, { start, end, sceneIds: [t.sceneId], speechEnd: t.speechEnd }];
   }, []);
+  // Every part but the one running to the video's end is followed by a left-out point.
+  const parts = joined.map(({ speechEnd, ...p }) => (p.end === total ? p : { ...p, end: endBeforeDropped(p.end, speechEnd) }));
   const seconds = Math.round(parts.reduce((s, p) => s + (p.end - p.start), 0) * 10) / 10;
   const allIds = sceneTimings.map((t) => t.sceneId);
   const dropped = allIds.filter((id) => !keepSet.has(id));
@@ -102,7 +115,7 @@ const FB_NEXT = 'final_fb.next.mp4';
  * so a failed re-cut never destroys the existing file.
  */
 export async function makeFbVersion({ pkg, render, timings, preset = 'veryfast', outsideSource = false, keep = null, join = joinTakes, rename = (src, dest) => fs.renameSync(src, dest) }) {
-  const plan = fbParts(pkg, (timings.scenes ?? []).map((t) => ({ sceneId: t.sceneId, start: t.start, end: t.end })), render.duration_s, keep);
+  const plan = fbParts(pkg, (timings.scenes ?? []).map((t) => ({ sceneId: t.sceneId, start: t.start, end: t.end, ...(Number.isFinite(t.speechEnd) ? { speechEnd: t.speechEnd } : {}) })), render.duration_s, keep);
   if (!plan) return null;
   // keep list was validated at enqueue time, but timings may have changed since — surface the reason so the job can skip honestly.
   if (plan.rejected) return { rejected: plan.rejected };

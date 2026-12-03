@@ -40,6 +40,12 @@ function cuesIntoWords(cues) {
  * never reached Facebook. Its point times are now estimated from the words of the script
  * (src/content/fb-estimate.js). Both kinds of cut are marked "needs review" by the caller.
  */
+// The end of a point's last word (clamped into the point), so the cut can end in the pause after it.
+function speechEndOf(scene) {
+  const last = scene.words?.at(-1)?.end;
+  return Number.isFinite(last) ? { speechEnd: Math.min(scene.end, Math.max(scene.start, last)) } : {};
+}
+
 function timingsWithoutScenes({ render, timings, version }) {
   const captionPath = render.srt_path || render.vtt_path;
   const pkgScenes = version.package.scenes ?? [];
@@ -56,7 +62,7 @@ function timingsWithoutScenes({ render, timings, version }) {
     // completely silent/mis-timed track.
     const aligned = alignScript(pkgScenes, cuesIntoWords(cues), render.duration_s);
     if (aligned.coverage < 0.1) return { skipped: 'no scene timings and captions do not match the script (coverage too low — may be a different language)' };
-    return { source: 'captions', timings: { ...timings, scenes: aligned.scenes.map((s, i) => ({ sceneId: pkgScenes[i].id, start: s.start, end: s.end })) } };
+    return { source: 'captions', timings: { ...timings, scenes: aligned.scenes.map((s, i) => ({ sceneId: pkgScenes[i].id, start: s.start, end: s.end, ...speechEndOf(s) })) } };
   }
   // No usable captions: estimate from the script. It needs the video itself (nothing is cut from a missing file).
   if (!render.video_path || !fs.existsSync(render.video_path)) {
