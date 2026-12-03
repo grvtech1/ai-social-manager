@@ -20,6 +20,7 @@ export function StillsView({ stillsStep, timelineStep, episodeId, onMakeStills, 
   const sheetRel = result?.sheetRel;
   const count = result?.count ?? 0;
   const stageChanged = _isStageChanged(stillsStep, result);
+  const isStale = stillsStep?.stale === true;
 
   const isRunning = stillsStep?.status === 'running' || stillsStep?.status === 'queued';
   const isDone = stillsStep?.status === 'done' || stillsStep?.status === 'accepted';
@@ -45,6 +46,12 @@ export function StillsView({ stillsStep, timelineStep, episodeId, onMakeStills, 
           }
         </div>
       ` : html`<p class="stills-hint">Build the timeline first to see stills.</p>`}
+
+      ${isStale ? html`
+        <div class="stills-stale-warning" role="alert">
+          Built from an older narration. Accept a new pick and make stills again.
+        </div>
+      ` : ''}
 
       ${stageChanged ? html`
         <div class="stills-stale-warning" role="alert">

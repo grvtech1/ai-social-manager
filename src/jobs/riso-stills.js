@@ -45,7 +45,8 @@ export async function risoStillsJob(payload, ctx, opts = {}) {
   const tlStep = step.parent_id ? getStepById(db, step.parent_id) : getLiveStep(db, episode.id, 'timeline');
   if (!tlStep) throw new AppError('riso_no_timeline', 'No timeline step for this episode');
   const tlResult = tlStep.result_json ? JSON.parse(tlStep.result_json) : {};
-  const voiceDir = tlResult.voiceDir ?? 'vo_v1';
+  const voiceDir = tlResult.voiceDir ?? null;
+  if (!voiceDir) throw new AppError('riso_no_voicedir', 'Timeline result has no voice folder. Build the timeline again.');
 
   // 5. Find active engine pack
   const activePack = getActivePack(paths.data);
