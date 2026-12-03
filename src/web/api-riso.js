@@ -285,6 +285,7 @@ export function registerRiso(router, ctx, opts = {}) {
   // Never returns token values.
   router.get('/api/riso/voice/accounts', async (req, res) => {
     requireEnabled();
+    laptopOnly(req);
     const settings = getSettings();
     const known = savedKaggleOwners(db, secrets);
     const runsInUse = activeVoiceRunCount(db);

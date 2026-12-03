@@ -119,7 +119,20 @@ export async function pollRisoVoiceRun({ db, secrets, settings, runId, log = () 
   if (!run) return { skipped: 'missing' };
   if (FINISHED.has(run.status)) return settle({ db, secrets, run, log, client });
   if (['queued', 'uploading'].includes(run.status)) return lostStart({ db, secrets, run, log, client });
-  if (run.status === 'downloading') return { skipped: 'downloading — collect will finish' };
+  if (run.status === 'downloading') {
+    // M2: A stale 'downloading' means collect stopped mid-run. Push back to 'running' and re-queue collect.
+    if (advance(db, runId, ['downloading'], { status: 'running' })) {
+      const n = (db.get('SELECT polls FROM riso_voice_runs WHERE id = ?', runId)?.polls ?? 0) + 1;
+      db.run('UPDATE riso_voice_runs SET polls = ?, updated_at = ? WHERE id = ?', n, nowIso(), runId);
+      enqueue(db, {
+        type: 'riso.voice.collect',
+        payload: { runId },
+        idempotencyKey: `riso.voice.collect:${runId}:${n}`,
+        maxAttempts: 2,
+      });
+    }
+    return { status: 'running', collecting: 're-queued' };
+  }
 
   let kaggle = null;
   try {

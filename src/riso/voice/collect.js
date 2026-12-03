@@ -79,13 +79,14 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
 
   if (!advance(db, runId, ['running', 'downloading'], { status: 'downloading' })) return { skipped: 'cancelled' };
 
-  const workDir = _workDir ?? localTools().risoWorkDir;
-  if (!workDir) throw new AppError('config_missing', 'risoWorkDir is not configured in local-tools.json.');
-
-  const destDir = path.join(workDir, 'voice-data', run.id);
-
   let kaggle = null;
   try {
+    // M2: workDir check inside try so failRun can be called on config error.
+    const workDir = _workDir ?? localTools().risoWorkDir;
+    if (!workDir) return failRun({ db, runId, reason: 'risoWorkDir is not configured in local-tools.json', kaggle: null, log });
+
+    const destDir = path.join(workDir, 'voice-data', run.id);
+
     kaggle = client ?? await kaggleForOwner({ db, secrets, owner: run.owner });
     if (!kaggle) {
       return failRun({ db, runId, reason: `No saved token for Kaggle account ${run.owner}`, kaggle: null, log });
@@ -98,14 +99,16 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
     const { files } = await kaggle.kernelOutput({ owner: nbOwner, slug: nbSlug });
     const fileList = files ?? [];
 
-    // Validate all filenames before touching the filesystem.
+    // H4c+d: Kaggle returns { fileName: "out/v_u01_s1.wav" }. Strip the "out/" prefix; validate remainder.
     const allowedFiles = [];
     for (const f of fileList) {
+      const rawName = String(f.fileName ?? '');
+      const name = rawName.startsWith('out/') ? rawName.slice(4) : rawName;
       try {
-        validateTakeFileName(f.name);
-        allowedFiles.push(f);
+        validateTakeFileName(name);
+        allowedFiles.push({ url: f.url, _name: name });
       } catch (err) {
-        log(`Skipping Kaggle file '${String(f.name).slice(0, 80)}': ${err.message}`, null, 'warn');
+        log(`Skipping Kaggle file '${rawName.slice(0, 80)}': ${err.message}`, null, 'warn');
       }
     }
 
@@ -116,12 +119,12 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
 
     // Download all allowed files.
     for (const f of allowedFiles) {
-      const dest = path.join(destDir, f.name);
+      const dest = path.join(destDir, f._name);
       // Refuse symlinks at the destination.
       if (!isNotSymlink(dest)) {
-        return failRun({ db, runId, reason: `Download refused: symlink found at ${f.name}`, kaggle, log });
+        return failRun({ db, runId, reason: `Download refused: symlink found at ${f._name}`, kaggle, log });
       }
-      const cap = sizeCap(f.name);
+      const cap = sizeCap(f._name);
       try {
         await kaggle.download(f.url, dest, cap);
       } catch (err) {
@@ -133,22 +136,28 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
       }
     }
 
-    // Parse asr.json to verify unit count.
+    // L4: Use uploaded lines count from dispatch result for the expected wav count.
+    // Fall back to asr.json key count only if dispatch didn't record it. Bad asr.json → fail.
+    const dispatchResult = (() => { try { return JSON.parse(run.result_json ?? '{}'); } catch { return {}; } })();
+    const linesCount = typeof dispatchResult.linesCount === 'number' && dispatchResult.linesCount > 0 ? dispatchResult.linesCount : null;
+    const seeds = JSON.parse(run.seeds_json ?? '[]');
+
     const asrPath = path.join(destDir, 'asr.json');
     if (!fs.existsSync(asrPath)) {
       return failRun({ db, runId, reason: 'asr.json not found in Kaggle output', kaggle, log });
     }
-    let unitCount = 0;
+    let asrUnitCount = 0;
     try {
       const asr = JSON.parse(fs.readFileSync(asrPath, 'utf8'));
-      unitCount = typeof asr === 'object' && asr !== null && !Array.isArray(asr) ? Object.keys(asr).length : 0;
+      if (typeof asr !== 'object' || asr === null || Array.isArray(asr)) {
+        return failRun({ db, runId, reason: 'asr.json has wrong structure (expected object)', kaggle, log });
+      }
+      asrUnitCount = Object.keys(asr).length;
     } catch (err) {
       return failRun({ db, runId, reason: `asr.json is not valid JSON: ${err.message}`, kaggle, log });
     }
 
-    const seeds = JSON.parse(run.seeds_json ?? '[]');
-
-    // Count downloaded wav files.
+    const unitCount = linesCount ?? asrUnitCount;
     const wavFiles = fs.readdirSync(destDir).filter((n) => /^v_[A-Za-z0-9_]+\.wav$/.test(n));
     const expectedWavs = unitCount * seeds.length;
     if (expectedWavs > 0 && wavFiles.length !== expectedWavs) {
@@ -162,14 +171,18 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
     // Write the .app-run.json marker last (atomic indicator of a complete download).
     fs.writeFileSync(
       path.join(destDir, '.app-run.json'),
-      JSON.stringify({ runId: run.id, downloadedAt: nowIso(), files: allowedFiles.map((f) => f.name) }),
+      JSON.stringify({ runId: run.id, downloadedAt: nowIso(), files: allowedFiles.map((f) => f._name) }),
     );
+
+    // M1: Verify ownDataset/ownNotebook can determine our slugs before cleanup.
+    const dsSlug = ownDataset(run);
+    const nbSlugForCleanup = ownNotebook(run);
 
     // Clean up Kaggle.
     const cleanup = await cleanupKaggle({
       kaggle, owner: run.owner,
-      dataset: run.dataset_ref ? { slug: ownDataset(run), created: true } : null,
-      notebook: run.kernel_ref ? { slug: ownNotebook(run), created: true } : null,
+      dataset: dsSlug ? { slug: dsSlug, created: true } : null,
+      notebook: nbSlugForCleanup ? { slug: nbSlugForCleanup, created: true } : null,
     });
 
     const at = nowIso();
@@ -181,7 +194,8 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
     if (run.started_at && run.owner) {
       recordUsage(db, { owner: run.owner, kind: 'voice', ref: run.id, startedAt: run.started_at, finishedAt: at });
     }
-    if (!cleanup.allVerified) schedulePoll(db, runId, 24 * 60 * MINUTE, ':cleanup');
+    // M3: Retry cleanup every 15 min up to 24 h (not a single retry after 24 h).
+    if (!cleanup.allVerified) schedulePoll(db, runId, 15 * MINUTE, ':cleanup');
 
     log(`Riso takes collected: ${wavFiles.length} wavs in ${destDir}`);
     return { status: 'done', wavCount: wavFiles.length, unitCount };
