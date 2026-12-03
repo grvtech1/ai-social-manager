@@ -93,10 +93,10 @@ export async function risoPickJob(payload, ctx, opts = {}) {
         throw new AppError('riso_no_rundir', 'Voice step has no runDir. Register local takes first.');
       }
       const workDir = tools.risoWorkDir || '';
-      const runDirAbs = workDir
-        ? path.join(workDir, 'voice-data', runDir)
-        : path.join(reel, '..', '..', 'voice-data', runDir);
-      const unitsFile = path.join(reel, 'voice', 'job-inputs', 'units_v1.json');
+      if (!workDir) throw new AppError('riso_no_workdir', 'The Riso work folder is not set in local tools.');
+      // pick.py reads the takes of the run named in its config, under --voice-data; runPicker writes a config of its
+      // own with this voice step's run (pick.py has no --runs option).
+      const voiceDataDir = path.join(workDir, 'voice-data');
 
       // Rule 3: override patch file goes to scratch, not beside pick.json
       const scratchBase = tools.risoScratchDir || path.join(paths.data, 'tmp', 'riso');
@@ -107,8 +107,8 @@ export async function risoPickJob(payload, ctx, opts = {}) {
         pythonExe: tools.pythonExe,
         engineDir,
         pickCfgPath,
-        runDirs: [runDirAbs],
-        unitsFile,
+        runName: runDir,
+        voiceDataDir,
         outDir: tmpPickDir,
         tag,
         overrides,

@@ -138,14 +138,18 @@ export function withStaleFlags(steps) {
  * Update a step's status, result, and error. Returns the updated frozen row.
  * resultJson is an object (serialised to JSON internally); error is a string.
  */
-export function updateStep(db, id, { status, resultJson = null, error = null }) {
+export function updateStep(db, id, { status, resultJson, error }) {
+  // A field that is not given keeps its stored value: accepting or superseding a step changes only its status, and
+  // must never wipe the result the next step reads (the accepted pick's voiceDir, the stills' sheet).
+  const current = getStepById(db, id);
+  if (!current) return null;
   const now = nowIso();
-  const decided = (status === 'done' || status === 'failed') ? now : null;
+  const decided = (status === 'done' || status === 'failed') ? now : current.decided_at ?? null;
   db.run(
     `UPDATE riso_steps SET status = ?, result_json = ?, error = ?, decided_at = ?, updated_at = ? WHERE id = ?`,
     status,
-    resultJson !== null ? JSON.stringify(resultJson) : null,
-    error ?? null,
+    resultJson === undefined ? current.result_json ?? null : (resultJson === null ? null : JSON.stringify(resultJson)),
+    error === undefined ? current.error ?? null : error,
     decided,
     now,
     id,
