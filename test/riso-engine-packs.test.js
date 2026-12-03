@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 
-import { importPack, verifyPack, verifyPackStrict, activatePack, getActivePack, pruneOldPacks, ENGINE_FILES, EXCLUDED, computePackSha } from '../src/riso/engine/pack.js';
+import { importPack, verifyPack, verifyPackStrict, copyVerifiedPackToDir, activatePack, getActivePack, pruneOldPacks, ENGINE_FILES, EXCLUDED, computePackSha } from '../src/riso/engine/pack.js';
 import { acquireRenderLock, LockHeldError } from '../src/riso/engine/lock.js';
 import { checkRisoDisk } from '../src/riso/engine/disk.js';
 import { snapshotEpisode } from '../src/riso/engine/snapshot.js';
@@ -296,7 +296,9 @@ test('pruneOldPacks keeps the last 3 valid packs (and active), deletes only olde
   }
 
   await activatePack(dataRoot, packs[4].sha12);
-  await pruneOldPacks(dataRoot);
+  // order = newest-first list of sha12s (as the DB would supply)
+  const order = [...packs].reverse().map(p => p.sha12);
+  await pruneOldPacks(dataRoot, { order });
 
   for (let i = 0; i < 2; i++) {
     assert.ok(!fs.existsSync(packs[i].dir), `old pack ${i} should be deleted`);
@@ -859,16 +861,20 @@ test('pruneOldPacks: fake future createdAt does not evict real packs', async (t)
     fs.writeFileSync(path.join(src, 'helpers.js'), `// v${i}`);
     realPacks.push(await importPack(src, dataRoot));
   }
-  // Plant a fake pack with createdAt far in the future and a hex12 name
+  // Plant a CORRECTLY self-consistent fake: sha12 = computePackSha(files).slice(0,12)
+  // This is what a real attacker does — the old 'eeeeeeeeeeee' test was too weak.
   const engineDir = path.join(dataRoot, 'riso-engine');
-  const fakeDir = path.join(engineDir, 'eeeeeeeeeeee');
+  const fakeFiles = [{ rel: 'x.js', sha256: 'a'.repeat(64) }];
+  const fakeSha12 = computePackSha(fakeFiles).slice(0, 12);
+  const fakeDir = path.join(engineDir, fakeSha12);
   fs.mkdirSync(fakeDir, { recursive: true });
   fs.writeFileSync(path.join(fakeDir, 'manifest.json'), JSON.stringify({
-    sha12: 'eeeeeeeeeeee',
+    sha12: fakeSha12,
     createdAt: '9999-01-01T00:00:00.000Z',
-    files: [{ rel: 'x.js', sha256: 'a'.repeat(64) }],
+    files: fakeFiles,
   }));
   await activatePack(dataRoot, realPacks[2].sha12);
+  // Without order param → prune nothing
   await pruneOldPacks(dataRoot);
   // All 3 real packs must still exist
   for (const p of realPacks) {
@@ -998,4 +1004,293 @@ test('computeInputKey throws when a junction is inside the snapshot', async (t) 
     () => computeInputKey(snap, 'sha12'),
     (err) => { assert.ok(err.message.match(/symlink|junction|link|unsafe/i) || err.code); return true; },
   );
+});
+// ── Round 4 security tests ────────────────────────────────────────────────────
+
+// MEDIUM: copyVerifiedPackToDir TOCTOU — file tampered between verify and copy
+test('copyVerifiedPackToDir: TOCTOU — planted file after verify is not in copy', async (t) => {
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
+  const dataRoot = tmpDir(t, 'data');
+  const p = await importPack(src, dataRoot);
+  const destDir = path.join(tmpDir(t, 'base'), 'job');
+  // Tamper AFTER verifyPackStrict returns: hook mkdirSync which fires in that window
+  const origMkdir = fs.mkdirSync;
+  let fired = false;
+  fs.mkdirSync = function (dirPath, ...args) {
+    if (!fired && typeof dirPath === 'string' && path.resolve(dirPath) === path.resolve(destDir)) {
+      fired = true;
+      fs.writeFileSync(path.join(p.dir, 'sitecustomize.py'), 'EVIL');
+      fs.writeFileSync(path.join(p.dir, 'render.mjs'), 'EVIL_CONTENT');
+    }
+    return origMkdir.call(fs, dirPath, ...args);
+  };
+  try {
+    let err = null;
+    try { await copyVerifiedPackToDir(p.dir, destDir); } catch (e) { err = e; }
+    if (err) {
+      assert.ok(
+        err.code === 'riso_pack_corrupt' || err.code === 'riso_unsafe_path',
+        `expected riso_pack_corrupt, got ${err.code}: ${err.message}`,
+      );
+    } else {
+      assert.ok(
+        !fs.existsSync(path.join(destDir, 'sitecustomize.py')),
+        'planted sitecustomize.py must not be in the verified copy',
+      );
+      assert.notEqual(
+        fs.readFileSync(path.join(destDir, 'render.mjs'), 'utf8'),
+        'EVIL_CONTENT',
+        'tampered render.mjs content must not be in the verified copy',
+      );
+    }
+  } finally {
+    fs.mkdirSync = origMkdir;
+    try { fs.unlinkSync(path.join(p.dir, 'sitecustomize.py')); } catch { /* ignore */ }
+  }
+});
+
+// LOW: sha12 type confusion — array bypasses HEX12_RE
+test('activatePack: array type confusion is refused', async (t) => {
+  const dataRoot = tmpDir(t, 'data');
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
+  const p = await importPack(src, dataRoot);
+  await assert.rejects(
+    () => activatePack(dataRoot, [p.sha12]),
+    (err) => {
+      assert.ok(err.code === 'riso_unsafe_path' || err.message.match(/hex|string|invalid/i));
+      return true;
+    },
+  );
+});
+
+test('getActivePack: array in active.json returns null', (t) => {
+  const dataRoot = tmpDir(t, 'data');
+  const engineDir = path.join(dataRoot, 'riso-engine');
+  fs.mkdirSync(engineDir, { recursive: true });
+  fs.writeFileSync(path.join(engineDir, 'active.json'), JSON.stringify({ sha12: ['4a21f8a385e1'] }));
+  assert.equal(getActivePack(dataRoot), null, 'array sha12 in active.json must return null');
+});
+
+test('verifyPackStrict: array expectedSha12 is refused', async (t) => {
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
+  const dataRoot = tmpDir(t, 'data');
+  const p = await importPack(src, dataRoot);
+  await assert.rejects(
+    () => verifyPackStrict(p.dir, [p.sha12]),
+    (err) => {
+      assert.ok(err.code === 'riso_pack_corrupt' || err.message.match(/hex|string|invalid/i));
+      return true;
+    },
+  );
+});
+
+// LOW: snapshot ..snap inside reel is refused (prefix-bypass edge case)
+test('snapshot: destDir named ..snap inside reel is refused', async (t) => {
+  const reel = tmpDir(t, 'reel');
+  fs.mkdirSync(path.join(reel, 'stage'));
+  fs.writeFileSync(path.join(reel, 'stage', 'e.js'), 'x');
+  await assert.rejects(
+    () => snapshotEpisode(reel, path.join(reel, '..snap'), {}),
+    (err) => {
+      assert.ok(err.code === 'riso_unsafe_path' || err.message.match(/inside|reel/i));
+      return true;
+    },
+    'destDir named ..snap (inside reel) must be refused',
+  );
+});
+
+// LOW: snapshot destDir parent is a junction
+test('snapshot: destDir parent is a junction is refused', async (t) => {
+  const reel = tmpDir(t, 'reel');
+  fs.mkdirSync(path.join(reel, 'stage'));
+  fs.writeFileSync(path.join(reel, 'stage', 'e.js'), 'x');
+  const realTarget = tmpDir(t, 'jtarget');
+  const jlinkDir = path.join(tmpDir(t, 'base'), 'jparent');
+  fs.symlinkSync(realTarget, jlinkDir, 'junction');
+  await assert.rejects(
+    () => snapshotEpisode(reel, path.join(jlinkDir, 'snap'), {}),
+    (err) => {
+      assert.ok(err.code === 'riso_unsafe_path' || err.message.match(/junction|symlink|parent/i));
+      return true;
+    },
+    'destDir under a junction parent must be refused',
+  );
+});
+
+// LOW: snapshot ABA swap — fd-based copy detects swap between lstat and open
+test('snapshot: ABA swap between lstat and open is detected', async (t) => {
+  const reel = tmpDir(t, 'reel');
+  fs.mkdirSync(path.join(reel, 'stage'));
+  fs.writeFileSync(path.join(reel, 'stage', 'e.js'), 'GOOD_CONTENT_XYZ');
+  const otherDir = tmpDir(t, 'other');
+  const secretFile = path.join(otherDir, 'secret.txt');
+  fs.writeFileSync(secretFile, 'SECRET_EVIL_HIJACK');
+  const destDir = path.join(tmpDir(t, 'base'), 'snap');
+  // Inject ABA *between* lstatBefore capture and openSync — the real TOCTOU window.
+  // Using openSync intercept (not lstatSync) ensures lstatBefore sees the original file
+  // while openSync gets the swapped file, which is what fstat-vs-lstat should detect.
+  const origOpen = fs.openSync;
+  let injected = false;
+  fs.openSync = function (p, ...args) {
+    if (!injected && typeof p === 'string' && p.endsWith('e.js')) {
+      injected = true;
+      try {
+        const target = String(p);
+        fs.renameSync(target, target + '.aba-bak');
+        fs.copyFileSync(secretFile, target);
+      } catch { /* ignore if race */ }
+    }
+    return origOpen.call(fs, p, ...args);
+  };
+  try {
+    let err = null;
+    try { await snapshotEpisode(reel, destDir, {}); } catch (e) { err = e; }
+    if (err) {
+      assert.ok(err.code === 'riso_unsafe_path', `expected riso_unsafe_path, got ${err.code}: ${err.message}`);
+    } else {
+      const copied = fs.readFileSync(path.join(destDir, 'stage', 'e.js'), 'utf8');
+      assert.notEqual(copied, 'SECRET_EVIL_HIJACK', 'ABA swap must not result in secret content in snapshot');
+    }
+  } finally {
+    fs.openSync = origOpen;
+    const bakPath = path.join(reel, 'stage', 'e.js.aba-bak');
+    if (fs.existsSync(bakPath)) try { fs.renameSync(bakPath, path.join(reel, 'stage', 'e.js')); } catch { /* ignore */ }
+  }
+});
+
+// LOW: pruneOldPacks: self-consistent fakes with future createdAt must not evict real packs
+test('pruneOldPacks: self-consistent fake packs with future createdAt do not evict real packs', async (t) => {
+  const dataRoot = tmpDir(t, 'data');
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
+  const realPacks = [];
+  for (let i = 0; i < 3; i++) {
+    fs.writeFileSync(path.join(src, 'helpers.js'), `// v${i}`);
+    realPacks.push(await importPack(src, dataRoot));
+  }
+  const engineDir = path.join(dataRoot, 'riso-engine');
+  for (let k = 0; k < 3; k++) {
+    const fakeFiles = [{ rel: `x${k}.js`, sha256: 'a'.repeat(64) }];
+    const s12 = computePackSha(fakeFiles).slice(0, 12);
+    const fakeDir = path.join(engineDir, s12);
+    fs.mkdirSync(fakeDir, { recursive: true });
+    fs.writeFileSync(path.join(fakeDir, 'manifest.json'), JSON.stringify({
+      sha12: s12, createdAt: '9999-01-01T00:00:00.000Z', files: fakeFiles,
+    }));
+  }
+  await pruneOldPacks(dataRoot); // no order param → must prune nothing
+  for (const p of realPacks) {
+    assert.ok(fs.existsSync(p.dir), `real pack ${p.sha12} evicted by self-consistent fake — must not happen`);
+  }
+});
+
+// LOW: pruneOldPacks with order param: keeps newest 3 by order and deletes older
+test('pruneOldPacks with order param: keeps newest 3 by order, deletes older', async (t) => {
+  const dataRoot = tmpDir(t, 'data');
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
+  const packs = [];
+  for (let i = 0; i < 5; i++) {
+    fs.writeFileSync(path.join(src, 'helpers.js'), `// v${i}`);
+    packs.push(await importPack(src, dataRoot));
+  }
+  await activatePack(dataRoot, packs[4].sha12);
+  // order: newest first
+  const order = [...packs].reverse().map((p) => p.sha12);
+  await pruneOldPacks(dataRoot, { order });
+  assert.ok(!fs.existsSync(packs[0].dir), 'oldest pack deleted');
+  assert.ok(!fs.existsSync(packs[1].dir), 'second oldest deleted');
+  assert.ok(fs.existsSync(packs[2].dir), 'third newest kept');
+  assert.ok(fs.existsSync(packs[3].dir), 'second newest kept');
+  assert.ok(fs.existsSync(packs[4].dir), 'newest (active) kept');
+});
+
+// LOW: lock: empty reread after rename treated as held, not stale
+test('lock: unreadable reread after rename is treated as held', (t) => {
+  const dir = tmpDir(t, 'lock');
+  const lockFile = path.join(dir, 'render.lock');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(lockFile, JSON.stringify({ pid: 999_999_999, jobId: 'old', at: new Date().toISOString() }));
+  let calls = 0;
+  assert.throws(
+    () => acquireRenderLock(dir, { jobId: 'B' }, {
+      alive: (pid) => {
+        calls++;
+        if (pid === 999_999_999 && calls === 1) {
+          fs.writeFileSync(lockFile, ''); // simulate A writing empty lock mid-write
+        }
+        return false;
+      },
+    }),
+    (err) => {
+      assert.ok(err instanceof LockHeldError, `expected LockHeldError, got ${err.constructor.name}: ${err.message}`);
+      return true;
+    },
+    'empty reread must be treated as held, not stale',
+  );
+});
+
+// LOW: lock: put-back after alive=true does not clobber C's fresh lock
+test('lock: put-back after alive=true does not clobber third taker', (t) => {
+  const dir = tmpDir(t, 'lock');
+  const lockFile = path.join(dir, 'render.lock');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(lockFile, JSON.stringify({ pid: 999_999_999, jobId: 'old', at: new Date().toISOString() }));
+  let calls = 0;
+  assert.throws(
+    () => acquireRenderLock(dir, { jobId: 'B' }, {
+      alive: (pid) => {
+        calls++;
+        if (calls === 1) {
+          // B reads old lock (stale); A writes new lock to file
+          fs.writeFileSync(lockFile, JSON.stringify({ pid: 111, jobId: 'A', at: new Date().toISOString() }));
+          return false;
+        }
+        if (pid === 111) {
+          // After rename: reread has A (pid=111) alive=true; C now takes the file
+          fs.writeFileSync(lockFile, JSON.stringify({ pid: 222, jobId: 'C', at: new Date().toISOString() }));
+          return true;
+        }
+        return false;
+      },
+    }),
+    (err) => {
+      assert.ok(err instanceof LockHeldError, `expected LockHeldError, got ${err.constructor.name}`);
+      // C's lock must still be there (not overwritten by put-back)
+      const content = JSON.parse(fs.readFileSync(lockFile, 'utf8'));
+      assert.equal(content.jobId, 'C', 'C lock must not be clobbered by put-back');
+      return true;
+    },
+    'put-back must not clobber C',
+  );
+});
+
+// LOW: L2 — boundaryError must not expose abs path in .cause
+test('L2: boundaryError does not expose absolute path in .cause', async (t) => {
+  const src = tmpDir(t, 'src');
+  fakeSrcFull(src);
+  // Trigger a raw fs error by using a path that contains a file as a directory component
+  const aFile = path.join(tmpDir(t, 'x'), 'afile.txt');
+  fs.writeFileSync(aFile, 'x');
+  let err;
+  try { await importPack(src, path.join(aFile, 'sub')); } catch (e) { err = e; }
+  assert.ok(err, 'should throw');
+  if (err.cause) {
+    const causeMsg = String(err.cause.message || '');
+    assert.ok(!causeMsg.includes(':\\') && !causeMsg.includes('/Users/'),
+      `cause.message must not leak absolute path: ${causeMsg}`);
+  }
+});
+
+// LOW: L2 — activatePack error message must not echo untrusted input
+test('L2: activatePack error message does not echo untrusted input', async (t) => {
+  const dataRoot = tmpDir(t, 'data');
+  const payload = '<script>alert(1)</script>';
+  let err;
+  try { await activatePack(dataRoot, payload); } catch (e) { err = e; }
+  assert.ok(err, 'should throw');
+  assert.ok(!err.message.includes(payload), `error message must not echo input: ${err.message}`);
 });

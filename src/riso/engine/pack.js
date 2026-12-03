@@ -111,13 +111,14 @@ function corrupt(msg) {
   return Object.assign(new Error(stripAbsPaths(msg)), { code: 'riso_pack_corrupt' });
 }
 
-/** Wrap a raw fs error so abs paths are stripped and code is preserved. */
+/** Wrap a raw fs error so abs paths are stripped and code is preserved.
+ *  .cause is intentionally NOT set — it would re-expose the raw message with absolute paths.
+ */
 function boundaryError(err) {
   if (err.code && err.code.startsWith('riso_')) return err;
   const msg = stripAbsPaths(err.message || String(err));
   const e = new Error(msg);
   e.code = err.code;
-  e.cause = err;
   return e;
 }
 
@@ -248,7 +249,7 @@ export async function verifyPackStrict(packDir, expectedSha12) {
   try {
     const folderName = path.basename(packDir);
 
-    if (expectedSha12 !== undefined && !HEX12_RE.test(expectedSha12)) {
+    if (expectedSha12 !== undefined && (typeof expectedSha12 !== 'string' || !HEX12_RE.test(expectedSha12))) {
       throw corrupt(`Expected sha12 must be a 12-char hex string`);
     }
 
@@ -266,7 +267,7 @@ export async function verifyPackStrict(packDir, expectedSha12) {
       throw corrupt(`Pack manifest is missing or unreadable`);
     }
 
-    if (!HEX12_RE.test(manifest.sha12)) {
+    if (typeof manifest.sha12 !== 'string' || !HEX12_RE.test(manifest.sha12)) {
       throw corrupt(`Pack manifest.sha12 is not a 12-char hex string`);
     }
 
@@ -355,6 +356,7 @@ export async function verifyPackStrict(packDir, expectedSha12) {
  */
 export async function copyVerifiedPackToDir(packDir, destDir) {
   try {
+    // Verify first (throws riso_pack_corrupt if anything is wrong)
     await verifyPackStrict(packDir);
     if (!destDir || !path.isAbsolute(destDir)) {
       throw unsafe('copyVerifiedPackToDir: destDir must be an absolute path');
@@ -362,20 +364,58 @@ export async function copyVerifiedPackToDir(packDir, destDir) {
     if (fs.existsSync(destDir)) {
       throw unsafe('copyVerifiedPackToDir: destDir already exists');
     }
-    fs.mkdirSync(destDir, { recursive: true });
-    for (const { full, rel } of walkFiles(packDir)) {
-      if (rel === MANIFEST_NAME) continue;
-      const dest = path.join(destDir, rel);
-      assertInsideRoot(dest, destDir);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.copyFileSync(full, dest, fs.constants.COPYFILE_EXCL);
+    // Check destDir parent is not a junction (prevents writing through junction)
+    const destParent = path.dirname(path.resolve(destDir));
+    if (!fs.existsSync(destParent)) {
+      throw unsafe('copyVerifiedPackToDir: destDir parent does not exist');
     }
-    // Copy manifest last
-    fs.copyFileSync(
-      path.join(packDir, MANIFEST_NAME),
-      path.join(destDir, MANIFEST_NAME),
-      fs.constants.COPYFILE_EXCL,
-    );
+    const destParentStat = fs.lstatSync(destParent);
+    if (destParentStat.isSymbolicLink()) {
+      throw unsafe('copyVerifiedPackToDir: destDir parent is a symlink or junction');
+    }
+    // Read manifest to get the authoritative file list
+    const manifestPath = path.join(packDir, MANIFEST_NAME);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    // Build in a staging dir under the same parent so rename is atomic.
+    // Loop over manifest.files ONLY: extra files planted after verify are not included.
+    // Each file is read once into a buffer, hashed, compared against manifest, then written
+    // as the SAME buffer to staging — prevents TOCTOU where a file is swapped after verify.
+    const staging = fs.mkdtempSync(path.join(destParent, '.cvp-staging-'));
+    let renameOk = false;
+    try {
+      for (const { rel, sha256: expected } of manifest.files) {
+        const src = path.join(packDir, rel);
+        let buf;
+        try { buf = fs.readFileSync(src); } catch {
+          throw corrupt(`Pack file missing or unreadable during copy: ${rel}`);
+        }
+        const actual = sha256Bytes(buf);
+        if (actual !== expected) {
+          throw corrupt(`Pack file hash mismatch during copy (tampered after verify): ${rel}`);
+        }
+        const dest = path.join(staging, rel);
+        // rel safety (already checked by verifyPackStrict, but re-verify for the staging write)
+        const relCheck = path.relative(path.resolve(staging), path.resolve(dest));
+        if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+          throw unsafe('copyVerifiedPackToDir: file rel escapes staging dir');
+        }
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, buf, { flag: 'wx' });
+      }
+      // Write manifest from the parsed object (not by re-reading the file)
+      fs.writeFileSync(
+        path.join(staging, MANIFEST_NAME),
+        JSON.stringify(manifest, null, 2) + '\n',
+        { flag: 'wx' },
+      );
+      // Atomic rename: staging → destDir
+      fs.renameSync(staging, destDir);
+      renameOk = true;
+    } finally {
+      if (!renameOk) {
+        try { fs.rmSync(staging, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+    }
   } catch (err) {
     throw boundaryError(err);
   }
@@ -572,8 +612,8 @@ export async function verifyPack(packDir) {
  */
 export async function activatePack(dataRoot, sha12) {
   try {
-    if (!sha12 || !HEX12_RE.test(sha12)) {
-      throw unsafe(`activatePack: sha12 must be a 12-char hex string (got: ${sha12})`);
+    if (!sha12 || typeof sha12 !== 'string' || !HEX12_RE.test(sha12)) {
+      throw unsafe(`activatePack: sha12 must be a 12-char hex string`);
     }
     const engineRoot = path.join(dataRoot, ENGINE_DIR);
     fs.mkdirSync(engineRoot, { recursive: true });
@@ -598,7 +638,7 @@ export function getActivePack(dataRoot) {
   try {
     const data = JSON.parse(fs.readFileSync(target, 'utf8'));
     // Validate sha12 to prevent traversal via active.json
-    if (!data.sha12 || !HEX12_RE.test(data.sha12)) return null;
+    if (!data.sha12 || typeof data.sha12 !== 'string' || !HEX12_RE.test(data.sha12)) return null;
     return data;
   } catch {
     return null;
@@ -617,57 +657,52 @@ export function getActivePack(dataRoot) {
  * @param {string} dataRoot
  * @param {{ inUse?: Set<string> }} [opts]
  */
-export async function pruneOldPacks(dataRoot, { inUse = new Set() } = {}) {
+export async function pruneOldPacks(dataRoot, { inUse = new Set(), order = null } = {}) {
   try {
+    // Phase 3B provides order: a sha12 list newest-first from the app's DB record.
+    // Without it we cannot determine which packs are newest — a self-consistent fake
+    // pack with a future createdAt could evict real packs. Prune nothing without order.
+    if (!order || !Array.isArray(order) || order.length === 0) return;
+
     const engineRoot = path.join(dataRoot, ENGINE_DIR);
     if (!fs.existsSync(engineRoot)) return;
-
     const active = getActivePack(dataRoot);
     const activeSha = active?.sha12 ?? null;
 
-    // Collect valid pack dirs: hex12 name, real dir (not a link), readable manifest with matching sha
-    const packs = [];
-    let entries;
-    try { entries = fs.readdirSync(engineRoot); } catch { return; }
-
-    for (const name of entries) {
-      if (!HEX12_RE.test(name)) continue; // skip non-hex dirs (my-notes, .staging-*, etc.)
-      const dir = path.join(engineRoot, name);
+    // Build the keep set from the app's order record (newest first).
+    // Only packs that pass verifyPackStrict are ranked — fake manifests are skipped.
+    const keep = new Set();
+    if (activeSha) keep.add(activeSha);
+    for (const s of inUse) keep.add(s);
+    let verified = 0;
+    for (const sha12 of order) {
+      if (typeof sha12 !== 'string' || !HEX12_RE.test(sha12)) continue;
+      const dir = path.join(engineRoot, sha12);
       try {
-        // lstat: skip junctions / symlinks
         const stat = fs.lstatSync(dir);
-        if (stat.isSymbolicLink()) continue; // do not follow or delete junctions
-        if (!stat.isDirectory()) continue;
-
-        const mPath = path.join(dir, MANIFEST_NAME);
-        const manifest = JSON.parse(fs.readFileSync(mPath, 'utf8'));
-
-        // Validate manifest.sha12 matches folder name
-        if (!manifest.sha12 || manifest.sha12 !== name) continue;
-        if (!manifest.createdAt) continue;
-
-        // Lightweight integrity: recompute sha from manifest's stored hashes (no file I/O)
-        if (!Array.isArray(manifest.files) || manifest.files.length === 0) continue;
-        const computedSha12 = computePackSha(manifest.files.map(({ rel, sha256 }) => ({ rel, sha256 }))).slice(0, 12);
-        if (computedSha12 !== manifest.sha12) continue; // fake or corrupt — skip (don't delete)
-
-        packs.push({ sha12: manifest.sha12, createdAt: manifest.createdAt, dir });
+        if (!stat.isDirectory() || stat.isSymbolicLink()) continue;
+        await verifyPackStrict(dir, sha12);
+        if (verified < KEEP_PACKS) keep.add(sha12);
+        verified++;
       } catch {
-        // Broken junction, unreadable manifest, etc. — skip this entry
+        // Invalid/tampered pack: skip (don't delete — we're not sure about it)
       }
     }
 
-    // Sort newest-first
-    packs.sort((a, b) => (a.createdAt > b.createdAt ? -1 : a.createdAt < b.createdAt ? 1 : 0));
-
-    // Keep newest KEEP_PACKS, plus active and inUse regardless of position
-    const keep = new Set(packs.slice(0, KEEP_PACKS).map((p) => p.sha12));
-    if (activeSha) keep.add(activeSha);
-    for (const s of inUse) keep.add(s);
-
-    for (const { sha12, dir } of packs) {
-      if (keep.has(sha12)) continue;
+    // Delete packs that are in the order list (and therefore "known"), hex12-named,
+    // real dirs, not in keep, and not junctions.
+    const orderSet = new Set(order.filter((s) => typeof s === 'string' && HEX12_RE.test(s)));
+    let entries;
+    try { entries = fs.readdirSync(engineRoot); } catch { return; }
+    for (const name of entries) {
+      if (!HEX12_RE.test(name)) continue;
+      if (keep.has(name)) continue;
+      if (!orderSet.has(name)) continue; // only delete packs we know about from the app's DB
+      const dir = path.join(engineRoot, name);
       try {
+        const stat = fs.lstatSync(dir);
+        if (stat.isSymbolicLink()) continue;
+        if (!stat.isDirectory()) continue;
         fs.rmSync(dir, { recursive: true, force: true });
       } catch {
         // Ignore deletion errors (concurrent access, etc.)
