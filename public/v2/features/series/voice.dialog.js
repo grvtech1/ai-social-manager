@@ -54,6 +54,15 @@ export function buildVoiceDialog({ accounts, runsInUse, maxRuns, lineCount, seed
 
   const accountSelect = el('select', { id: 'rvd-account', name: 'account' });
   accountSelect.setAttribute('aria-label', 'Kaggle account');
+  // H2: When slot 1 owner is not yet known, add a placeholder so the browser never
+  // shows a brother as already selected. The Start button is disabled until a choice is made.
+  if (accounts.length > 0 && !accounts.find((a) => a.isDefault)) {
+    const placeholder = el('option', { value: '' });
+    text(placeholder, 'Choose an account');
+    placeholder.setAttribute('selected', 'selected');
+    placeholder.setAttribute('disabled', 'disabled');
+    accountSelect.appendChild(placeholder);
+  }
   for (const acc of accounts) {
     const opt = el('option', { value: acc.owner });
     text(opt, acc.isDefault ? `${acc.owner} (yours)` : acc.owner);
@@ -66,7 +75,14 @@ export function buildVoiceDialog({ accounts, runsInUse, maxRuns, lineCount, seed
     opt.setAttribute('disabled', 'disabled');
     accountSelect.appendChild(opt);
   }
-  accountSelect.addEventListener('change', () => { selectedAccount = accountSelect.value; });
+  accountSelect.addEventListener('change', () => {
+    selectedAccount = accountSelect.value || null;
+    // Re-enable Start once a real account is chosen.
+    if (selectedAccount && !slotsBlocked) {
+      startBtn.removeAttribute('disabled');
+      startBtn.removeAttribute('aria-disabled');
+    }
+  });
   accountRow.appendChild(accountSelect);
   dialog.appendChild(accountRow);
 
@@ -124,7 +140,7 @@ export function buildVoiceDialog({ accounts, runsInUse, maxRuns, lineCount, seed
   cls(startBtn, 'btn-primary');
   text(startBtn, 'Start voice run');
   startBtn.setAttribute('aria-label', 'Start the Kaggle voice run');
-  if (slotsBlocked || accounts.length === 0) {
+  if (slotsBlocked || accounts.length === 0 || !selectedAccount) {
     startBtn.setAttribute('disabled', 'disabled');
     startBtn.setAttribute('aria-disabled', 'true');
   }

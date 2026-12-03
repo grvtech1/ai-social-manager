@@ -4,12 +4,14 @@ import { newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, conflict } from '../core/errors.js';
 
 /** Job types whose side effects are external and must never be blindly retried after a crash. */
-export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply', 'imagepost.publish', 'imagepost.publish_facebook','veo.submit', 'riso.file']);
+// M6: riso.voice.dispatch is non-idempotent (starts a GPU run on Kaggle — never auto-retry).
+export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply', 'imagepost.publish', 'imagepost.publish_facebook','veo.submit', 'riso.file', 'riso.voice.dispatch']);
 
 /** Job types that are asked for again, never re-run from the job list (a retry would skip the checks made when asking): { type: plain message }. */
 export const ASK_AGAIN_ONLY = Object.freeze({
   'content.edit_propose': 'Press Ask for suggestions again',
   'riso.file': 'Run the check again from the Series page',
+  'riso.voice.dispatch': 'Start the voice run again from the episode page',
 });
 
 const BACKOFF_BASE_MS = 30_000;

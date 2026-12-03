@@ -80,6 +80,9 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
 
   if (!advance(db, runId, ['running', 'downloading'], { status: 'downloading' })) return { skipped: 'cancelled' };
 
+  // M5b: Schedule a watchdog poll so a crashed collect is detected and re-queued.
+  schedulePoll(db, runId, 30 * MINUTE, ':collect-watchdog');
+
   let kaggle = null;
   try {
     // M2: workDir check inside try so failRun can be called on config error.
@@ -159,12 +162,23 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
     }
 
     const unitCount = linesCount ?? asrUnitCount;
-    const wavFiles = fs.readdirSync(destDir).filter((n) => /^v_[A-Za-z0-9_]+\.wav$/.test(n));
-    const expectedWavs = unitCount * seeds.length;
-    if (expectedWavs > 0 && wavFiles.length !== expectedWavs) {
+    // LOW 9: 0 units is always wrong (collect would produce 0 wavs and mark done — wrong).
+    if (unitCount === 0) {
+      return failRun({ db, runId, reason: '0 voice units — cannot collect takes for an empty episode', kaggle, log });
+    }
+    // LOW 9: Check exact expected wav names v_<uid>_s<seed>.wav for every uploaded unit × seed.
+    const asrKeys = (() => { try { return Object.keys(JSON.parse(fs.readFileSync(asrPath, 'utf8'))); } catch { return []; } })();
+    const foundWavSet = new Set(fs.readdirSync(destDir).filter((n) => /^v_[A-Za-z0-9_]+\.wav$/.test(n)));
+    const expectedNames = asrKeys.flatMap((uid) => seeds.map((s) => `v_${uid}_s${s}.wav`));
+    const wavFiles = [...foundWavSet].filter((n) => /^v_[A-Za-z0-9_]+\.wav$/.test(n));
+    if (expectedNames.length === 0) {
+      return failRun({ db, runId, reason: 'No expected wav names could be computed (asr.json has no unit keys)', kaggle, log });
+    }
+    const missing = expectedNames.filter((n) => !foundWavSet.has(n));
+    if (missing.length > 0) {
       return failRun({
         db, runId,
-        reason: `Take count mismatch: expected ${expectedWavs} wav files (${unitCount} units × ${seeds.length} seeds), got ${wavFiles.length}`,
+        reason: `Missing expected wav files (${missing.length}/${expectedNames.length}): ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}`,
         kaggle, log,
       });
     }
@@ -198,13 +212,13 @@ export async function collectRisoVoiceTakes({ db, secrets, settings, runId, log 
     // M3: Retry cleanup every 15 min up to 24 h (not a single retry after 24 h).
     if (!cleanup.allVerified) schedulePoll(db, runId, 15 * MINUTE, ':cleanup');
 
-    // Step lifecycle: mark the voice step done with the run directory.
+    // Step lifecycle: mark the voice step done (guard against superseded steps).
     if (run.step_id) {
       try {
-        updateStep(db, run.step_id, {
-          status: 'done',
-          resultJson: { runDir: run.id, source: 'kaggle', runId: run.id },
-        });
+        const s = db.get('SELECT status FROM riso_steps WHERE id = ?', run.step_id);
+        if (s && s.status !== 'superseded') {
+          updateStep(db, run.step_id, { status: 'done', resultJson: { runDir: run.id, source: 'kaggle', runId: run.id } });
+        }
       } catch {}
     }
 
