@@ -10,6 +10,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { stripAbsPaths } from '../../core/strip-paths.js';
+
+/** Wrap a raw fs error so abs paths are stripped and code is preserved. */
+function boundaryError(err) {
+  if (err.code && err.code.startsWith('riso_')) return err;
+  const msg = stripAbsPaths(err.message || String(err));
+  const e = new Error(msg);
+  e.code = err.code;
+  return e;
+}
+
 /** Stream-hash a file. Returns 64-char hex sha256. */
 function streamHash(filePath) {
   return new Promise((resolve, reject) => {
@@ -64,24 +75,28 @@ async function* walkFileShas(dir, base = dir) {
  * @returns {Promise<string>}
  */
 export async function computeInputKey(snapshotDir, engineSha) {
-  // L5: missing snapshot dir → throw, not a hash of nothing
-  if (!snapshotDir || !fs.existsSync(snapshotDir)) {
-    throw Object.assign(
-      new Error(`Snapshot directory does not exist: ${path.basename(snapshotDir || '')}`),
-      { code: 'riso_missing_snapshot' },
-    );
+  try {
+    // L5: missing snapshot dir → throw, not a hash of nothing
+    if (!snapshotDir || !fs.existsSync(snapshotDir)) {
+      throw Object.assign(
+        new Error('Snapshot directory does not exist'),
+        { code: 'riso_missing_snapshot' },
+      );
+    }
+
+    const entries = [];
+    for await (const f of walkFileShas(snapshotDir)) {
+      entries.push(f);
+    }
+
+    // Sort by rel path for determinism across platforms
+    entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+
+    // Build the payload: sorted file entries then the engine sha
+    const lines = entries.map((e) => `${e.sha256}  ${e.rel}\n`).join('');
+    const payload = `${lines}engine:${engineSha}\n`;
+    return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
+  } catch (err) {
+    throw boundaryError(err);
   }
-
-  const entries = [];
-  for await (const f of walkFileShas(snapshotDir)) {
-    entries.push(f);
-  }
-
-  // Sort by rel path for determinism across platforms
-  entries.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
-
-  // Build the payload: sorted file entries then the engine sha
-  const lines = entries.map((e) => `${e.sha256}  ${e.rel}\n`).join('');
-  const payload = `${lines}engine:${engineSha}\n`;
-  return crypto.createHash('sha256').update(payload, 'utf8').digest('hex');
 }

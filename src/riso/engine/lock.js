@@ -61,6 +61,15 @@ function readHolder(file, now) {
   }
 }
 
+/** Wrap a raw fs error so abs paths are stripped and code is preserved. */
+function boundaryError(err) {
+  if (err instanceof LockHeldError) return err;
+  const msg = stripAbsPaths(err.message || String(err));
+  const e = new Error(msg);
+  e.code = err.code;
+  return e;
+}
+
 /**
  * Take the lock or throw LockHeldError.
  * Returns release(): removes the file only while it is still ours.
@@ -75,6 +84,7 @@ function readHolder(file, now) {
  * @param {{ alive?: (pid:number)=>boolean, now?: ()=>number, pid?: number }} [deps]
  */
 export function acquireRenderLock(dir, { jobId = null } = {}, deps = {}) {
+  try {
   const alive = deps.alive ?? pidAlive;
   const now = deps.now ?? Date.now;
   const pid = deps.pid ?? process.pid;
@@ -101,29 +111,44 @@ export function acquireRenderLock(dir, { jobId = null } = {}, deps = {}) {
 
     if (held) throw new LockHeldError(holder, file);
 
-    // Stale: rename it to a unique temp name before removing (L1: race fix)
-    // Only one caller can rename the same file — the other will get ENOENT and retry.
+    // Stale: rename to a unique temp (atomic — only one caller wins).
     const temp = path.join(dir, `render.lock.removing-${pid}-${now()}`);
     try {
       fs.renameSync(file, temp);
     } catch (renameErr) {
       if (renameErr.code === 'ENOENT') {
-        // Another caller already renamed/removed it — let the loop retry the wx write
-        continue;
+        continue; // another caller already renamed/removed it — retry wx
       }
       throw renameErr;
     }
-    // Re-read the renamed file to verify it is still the stale holder we identified
+    // Re-read the renamed file to decide what to do with it
     const reread = readHolder(temp, now());
-    if (reread.readable && alive(reread.pid)) {
-      // The lock was actually live — put it back and throw
-      try { fs.renameSync(temp, file); } catch { /* lost the race — another caller took over */ }
-      throw new LockHeldError(reread, file);
+    if (!reread.readable) {
+      // Empty or corrupt: could be A's new lock that is mid-write.
+      // Treat as held — attempt to put it back using linkSync (EEXIST-safe: won't clobber C).
+      try {
+        fs.linkSync(temp, file);
+        fs.unlinkSync(temp);
+      } catch (putBackErr) {
+        try { fs.unlinkSync(temp); } catch { /* ignore */ }
+        if (putBackErr.code !== 'EEXIST') throw putBackErr;
+        // EEXIST: C already took the lock — temp cleaned up, fall through to throw
+      }
+      throw new LockHeldError(readHolder(file, now()), file);
     }
-    // Cleanup the renamed stale lock
+    if (alive(reread.pid)) {
+      // Lock was live — do NOT put it back with renameSync (would clobber C if they took it).
+      // Just clean up temp and throw.
+      try { fs.unlinkSync(temp); } catch { /* ignore */ }
+      throw new LockHeldError(readHolder(file, now()), file);
+    }
+    // Stale and readable: clean up and retry
     try { fs.unlinkSync(temp); } catch { /* ignore */ }
     // Loop continues: attempt 1 will try wx again
   }
 
   throw new LockHeldError(readHolder(file, now()), file);
+  } catch (err) {
+    throw boundaryError(err);
+  }
 }
