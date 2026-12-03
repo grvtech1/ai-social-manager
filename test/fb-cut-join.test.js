@@ -65,6 +65,23 @@ test('fbParts: neighbouring kept scenes are still joined into one part (no early
   assert.equal(plan.parts[0].start, 0);
 });
 
+test('fbParts: a silent last scene in a part (no words) still ends early, from the last spoken word before it', () => {
+  const pkg = { scenes: [...PKG.scenes.slice(0, 2), { id: 'bridge', role: 'explanation', narration: '' }, ...PKG.scenes.slice(2)] };
+  const t = [TIMINGS[0], { ...TIMINGS[1], end: 33 }, { sceneId: 'bridge', start: 33, end: 35.92 }, ...TIMINGS.slice(2)];
+  const plan = fbParts(pkg, t, 101.3, ['hook', 'mech', 'bridge', 'ex', 'cta']);
+  assert.deepEqual(plan.parts[0].sceneIds, ['hook', 'mech', 'bridge']);
+  assert.ok(Math.abs(plan.parts[0].end - (35.92 - JOIN_LEAD_SECONDS)) < 1e-9, `ends at ${plan.parts[0].end}`);
+});
+
+test('fbParts: estimated timings (no speechEnd on any scene) keep every boundary', async () => {
+  const { estimateSceneTimings } = await import('../src/content/fb-estimate.js');
+  const est = estimateSceneTimings(PKG.scenes.map((s) => ({ ...s, narration: 'ek do teen char paanch' })), 101.3);
+  assert.ok(est.every((s) => !('speechEnd' in s)), 'estimated scenes carry no speechEnd');
+  const plan = fbParts(PKG, est, 101.3, KEEP);
+  const mech = est.find((s) => s.sceneId === 'mech');
+  assert.equal(plan.parts[0].end, mech.end);
+});
+
 test('makeFbVersion: the speechEnd of each scene reaches the cut (segment out-point moves into the pause)', async () => {
   let segments = null;
   const join = async (opts) => { segments = opts.segments; fs.writeFileSync(opts.out, 'x'); return { file: opts.out, seconds: 1 }; };
