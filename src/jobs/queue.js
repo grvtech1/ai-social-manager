@@ -4,7 +4,7 @@ import { newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, conflict } from '../core/errors.js';
 
 /** Job types whose side effects are external and must never be blindly retried after a crash. */
-export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply', 'imagepost.publish', 'imagepost.publish_facebook','veo.submit', 'riso.file']);
+export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply', 'imagepost.publish', 'imagepost.publish_facebook','veo.submit', 'riso.file', 'riso.render', 'riso.gate']);
 
 /** Job types that are asked for again, never re-run from the job list (a retry would skip the checks made when asking): { type: plain message }. */
 export const ASK_AGAIN_ONLY = Object.freeze({

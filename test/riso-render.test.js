@@ -13,6 +13,8 @@ function tmpDir(t, label) {
   return d;
 }
 const W = new URL('../src/riso/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const RISO_DIR = path.resolve('C:/Users/Gaurav/Documents/AI-PopUp-work/reels/_riso');
+const RISO_AVAILABLE = fs.existsSync(path.join(RISO_DIR, 'render.mjs'));
 
 // ── render/progress-parse ──────────────────────────────────────────────────
 const { parseRisoProgress } = await import(`file://${W}render/progress-parse.js`);
@@ -20,33 +22,35 @@ const { parseRisoProgress } = await import(`file://${W}render/progress-parse.js`
 test('parseRisoProgress: null for unrecognised line', () => {
   assert.equal(parseRisoProgress(''), null);
   assert.equal(parseRisoProgress('some random output'), null);
+  assert.equal(parseRisoProgress('worker 0: frame 10/100'), null); // per-worker chatter, not totals
+  assert.equal(parseRisoProgress('frame 3/10'), null);             // old format rejected
 });
 
-test('parseRisoProgress: frame k/N', () => {
-  const r = parseRisoProgress('frame 3/10');
-  assert.deepEqual(r, { kind: 'frame', done: 3, total: 10 });
+test('parseRisoProgress: progress k/N', () => {
+  const r = parseRisoProgress('progress 3/10');
+  assert.deepEqual(r, { kind: 'progress', done: 3, total: 10 });
 });
 
-test('parseRisoProgress: frame 0/N', () => {
-  const r = parseRisoProgress('frame 0/20');
-  assert.deepEqual(r, { kind: 'frame', done: 0, total: 20 });
+test('parseRisoProgress: progress 0/N', () => {
+  const r = parseRisoProgress('progress 0/20');
+  assert.deepEqual(r, { kind: 'progress', done: 0, total: 20 });
 });
 
-test('parseRisoProgress: done line', () => {
-  const r = parseRisoProgress('done');
-  assert.deepEqual(r, { kind: 'done' });
+test('parseRisoProgress: progress done=total (finished signal)', () => {
+  const r = parseRisoProgress('progress 100/100');
+  assert.deepEqual(r, { kind: 'progress', done: 100, total: 100 });
 });
 
 test('parseRisoProgress: rejects negative numbers (attacker input)', () => {
-  assert.equal(parseRisoProgress('frame -1/10'), null);
+  assert.equal(parseRisoProgress('progress -1/10'), null);
 });
 
 test('parseRisoProgress: rejects absurdly large numbers', () => {
-  assert.equal(parseRisoProgress('frame 99999999/99999999'), null);
+  assert.equal(parseRisoProgress('progress 99999999/99999999'), null);
 });
 
 test('parseRisoProgress: returns frozen objects', () => {
-  const r = parseRisoProgress('frame 1/5');
+  const r = parseRisoProgress('progress 1/5');
   assert.ok(Object.isFrozen(r));
 });
 
@@ -54,7 +58,6 @@ test('parseRisoProgress: returns frozen objects', () => {
 const { checkIntegrity } = await import(`file://${W}gates/integrity.js`);
 
 test('checkIntegrity: accepts valid result object', () => {
-  // pure function: inject ffprobe result
   const streams = [{ codec_type: 'video', codec_name: 'h264', nb_frames: '100' }];
   const format = { duration: '10.0', size: '100000' };
   const r = checkIntegrity({ streams, format });
@@ -126,7 +129,6 @@ test('checkLength: passes at exact narration length', () => {
 });
 
 test('checkLength: fails when too short relative to narration', () => {
-  // Less than 80% of narration is too short
   const r = checkLength({ durationS: 40, narrationS: 60 });
   assert.equal(r.ok, false);
   assert.match(r.message, /short/i);
@@ -151,8 +153,7 @@ test('checkLength: returns frozen object', () => {
 const { checkBlankPaper } = await import(`file://${W}gates/blank-paper.js`);
 
 test('checkBlankPaper: passes when max blank run < 1.5s', () => {
-  // samples: each is { t, inkCoverage } at 1fps; below threshold (0.02) = blank
-  const samples = Array.from({ length: 30 }, (_, i) => ({ t: i, inkCoverage: 0.05 })); // all inked
+  const samples = Array.from({ length: 30 }, (_, i) => ({ t: i, inkCoverage: 0.05 }));
   const r = checkBlankPaper(samples);
   assert.equal(r.ok, true);
 });
@@ -160,7 +161,7 @@ test('checkBlankPaper: passes when max blank run < 1.5s', () => {
 test('checkBlankPaper: fails when blank run > 1.5s', () => {
   const samples = [
     ...Array.from({ length: 5 }, (_, i) => ({ t: i, inkCoverage: 0.05 })),
-    ...Array.from({ length: 3 }, (_, i) => ({ t: i + 5, inkCoverage: 0.005 })), // 3s blank
+    ...Array.from({ length: 3 }, (_, i) => ({ t: i + 5, inkCoverage: 0.005 })),
     ...Array.from({ length: 5 }, (_, i) => ({ t: i + 8, inkCoverage: 0.05 })),
   ];
   const r = checkBlankPaper(samples);
@@ -195,31 +196,87 @@ test('estimateRisoDiskMB: throws on non-positive duration', () => {
   assert.throws(() => estimateRisoDiskMB({ durationS: -5, snapshotMB: 50 }));
 });
 
-// ── run-render (spawn) ─────────────────────────────────────────────────────
-const { buildRenderArgs, buildRenderEnv } = await import(`file://${W}render/run-render.js`);
+// ── run-render (spawn helpers) ─────────────────────────────────────────────
+const { buildRenderArgs, buildRenderEnv, chooseWorkers } = await import(`file://${W}render/run-render.js`);
 
-test('buildRenderArgs: returns [stageScript, --segments-only]', (t) => {
+test('buildRenderArgs: positional outDir and workers come before flags', () => {
   const stageDir = path.resolve('some', 'stage');
-  const args = buildRenderArgs(stageDir);
+  const outDir = path.resolve('some', 'out');
+  const args = buildRenderArgs(stageDir, outDir, 3);
   assert.ok(Array.isArray(args));
-  // args[0] is the stageDir render.mjs path (platform-native separator)
+  // args[0]: stage/render.mjs
   assert.ok(args[0].endsWith('render.mjs'));
   assert.ok(args[0].startsWith(stageDir));
+  // args[1]: outDir (required positional)
+  assert.equal(args[1], outDir);
+  // args[2]: workers as string
+  assert.equal(args[2], '3');
+  // flags present
   assert.ok(args.includes('--segments-only'));
+  assert.ok(args.includes('--progress'));
 });
 
-test('buildRenderEnv: includes RISO_* env keys', () => {
-  const env = buildRenderEnv({ packDir: '/pack', reelDir: '/reel', stageDir: '/stage' });
-  assert.ok(typeof env.RISO_PACK_DIR === 'string');
-  assert.ok(typeof env.RISO_REEL_DIR === 'string');
-  assert.ok(typeof env.RISO_STAGE_DIR === 'string');
+test('buildRenderArgs: workers=1 also works', () => {
+  const stageDir = path.resolve('s');
+  const args = buildRenderArgs(stageDir, path.resolve('o'), 1);
+  assert.equal(args[2], '1');
 });
 
-test('buildRenderEnv: does NOT contain LIB absolute path in values (use basename)', () => {
-  // LIB env should be inherited or set to a basename, never an abs path hardcoded
+test('buildRenderEnv: includes RISO_* env keys as strings', () => {
   const env = buildRenderEnv({ packDir: '/pack', reelDir: '/reel', stageDir: '/stage' });
-  // Every value must be a string (not object/array)
+  assert.equal(typeof env.RISO_PACK_DIR, 'string');
+  assert.equal(typeof env.RISO_REEL_DIR, 'string');
+  assert.equal(typeof env.RISO_STAGE_DIR, 'string');
   for (const [k, v] of Object.entries(env)) {
     assert.equal(typeof v, 'string', `env.${k} must be a string`);
+  }
+});
+
+test('buildRenderEnv: LIB included when lemoLibDir given', () => {
+  const env = buildRenderEnv({ packDir: '/p', reelDir: '/r', stageDir: '/s', lemoLibDir: '/lib' });
+  assert.equal(env.LIB, '/lib');
+});
+
+test('chooseWorkers: returns 3 on healthy disk', () => {
+  const w = chooseWorkers('/some/dir', { _freeMBOf: () => 10 * 1024 });
+  assert.equal(w, 3);
+});
+
+test('chooseWorkers: returns 1 when free disk < 5 GB', () => {
+  const w = chooseWorkers('/some/dir', { _freeMBOf: () => 4000 });
+  assert.equal(w, 1);
+});
+
+test('chooseWorkers: returns 1 when freeMBOf throws', () => {
+  const w = chooseWorkers('/some/dir', { _freeMBOf: () => { throw new Error('no disk'); } });
+  assert.equal(w, 1);
+});
+
+// ── CONTRACT: run real render.mjs --unknown to test usage line ─────────────
+// @laptop only: skip if _riso folder is absent (CI / other machines).
+test('CONTRACT: render.mjs rejects unknown flag and usage mentions <out dir>', { skip: !RISO_AVAILABLE ? '@laptop: _riso folder not found' : false }, async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const execFileAsync = promisify(execFile);
+  const renderMjs = path.join(RISO_DIR, 'render.mjs');
+  let stderr = '';
+  let exitCode = 0;
+  try {
+    await execFileAsync(process.execPath, [renderMjs, '--unknown-flag-xyzzy'], {
+      timeout: 10_000,
+      windowsHide: true,
+    });
+  } catch (err) {
+    stderr = err.stderr ?? '';
+    exitCode = typeof err.code === 'number' ? err.code : 1;
+  }
+  // Engine must exit non-zero on unknown flag
+  assert.ok(exitCode !== 0, 'render.mjs must exit non-zero on unknown flag');
+  // Usage line must contain '<out dir>'
+  assert.ok(stderr.includes('<out dir>'), `Usage must mention <out dir>; got: ${stderr.slice(0, 300)}`);
+  // Every flag buildRenderArgs sends must NOT appear in the "unknown" list
+  const unknownLine = stderr.match(/unknown: (.+)/)?.[1] ?? '';
+  for (const flag of ['--segments-only', '--progress']) {
+    assert.ok(!unknownLine.includes(flag), `${flag} must be accepted by render.mjs (unknown: ${unknownLine})`);
   }
 });

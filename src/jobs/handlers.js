@@ -64,6 +64,9 @@ import { engineReelsJob } from './engine-reels.js'; // R3-PORT
 import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
 // Phase 2B: riso.file job and its app module dependencies
 import { risoFileJob } from '../riso/file/riso-file-job.js';
+// Phase 3B: riso.render and riso.gate jobs
+import { risoRenderJob } from '../riso/riso-render-job.js';
+import { risoGateJob } from '../riso/riso-gate-job.js';
 import { addEvidenceFromUrl } from '../research/evidence.js';
 import { createContentItem, addVersion } from '../content/store.js';
 import { validatePackage } from '../content/package-schema.js';
@@ -688,5 +691,12 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
 
       return risoFileJob(payload, { db, paths: appPaths, getSettings, appMods, log: ctx.log });
     },
+    // Phase 3B: render a riso episode (snapshot→sync→build-timeline→events→score→readcheck→render→mux).
+    // Payload: { episodeId, voiceDir, engineSha? }
+    // Laptop only; NON_IDEMPOTENT; maxAttempts=1 (low disk / cancel: not retried).
+    'riso.render': (payload, ctx) => risoRenderJob(payload, { db, getSettings, log: ctx.log }),
+    // Phase 3B: run integrity + loudness + length + blank-paper gates on a render step.
+    // Payload: { stepId }
+    'riso.gate': (payload, ctx) => risoGateJob(payload, { db, getSettings, log: ctx.log }),
   };
 }
