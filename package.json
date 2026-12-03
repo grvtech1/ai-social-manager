@@ -15,6 +15,7 @@
     "test:engine": "node --disable-warning=ExperimentalWarning test/engine/run.mjs",
     "test:editor": "node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/editor-*.test.js test/api-editor*.test.js test/studio-editor-entry.test.js test/transcript-editor.test.js test/voice-pick-editor.test.js",
     "test:v2": "node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v2-*.test.js test/no-hinglish-ui.test.js",
+    "test:riso": "node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/riso-*.test.js test/v2-series-stills.test.js",
     "test:qc": "node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/qc-*.test.js test/hinglish-*.test.js test/script-*.test.js test/no-hinglish-ui.test.js",
     "check:skills": "node scripts/check-skills.mjs",
     "samples": "node --disable-warning=ExperimentalWarning scripts/seed-samples.mjs",
