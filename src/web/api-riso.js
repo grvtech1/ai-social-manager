@@ -23,6 +23,7 @@ import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { paths } from '../config.js';
 import { nowIso } from '../core/util.js';
 import { localTools } from '../core/local-tools.js';
+import { risoScratchBase, fromScratchRel } from '../riso/render/scratch-paths.js';
 import { ok, readJson } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
@@ -265,8 +266,12 @@ export function registerRiso(router, ctx, opts = {}) {
       throw new AppError('riso_not_ready', 'Video is not ready yet', { status: 404 });
     }
     const result = step.result_json ? JSON.parse(step.result_json) : {};
-    const mp4 = result.finalMp4;
-    if (!mp4 || !fs.existsSync(mp4)) throw new AppError('riso_not_ready', 'Video file not found', { status: 404 });
+    // L4: resolve the stored outRel inside the riso scratch folder (never a stored absolute path)
+    let mp4;
+    try { mp4 = path.join(fromScratchRel(risoScratchBase(localTools()), result.outRel), 'final.mp4'); } catch {
+      throw new AppError('riso_not_ready', 'Video file not found', { status: 404 });
+    }
+    if (!fs.existsSync(mp4)) throw new AppError('riso_not_ready', 'Video file not found', { status: 404 });
     const stat = fs.statSync(mp4);
     res.writeHead(200, {
       'Content-Type': 'video/mp4',

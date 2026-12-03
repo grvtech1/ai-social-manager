@@ -30,6 +30,7 @@ import { localTools } from '../core/local-tools.js';
 import { paths } from '../config.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 import { AppError } from '../core/errors.js';
+import { risoScratchBase, toScratchRel } from './render/scratch-paths.js';
 import { runRender, runChild, buildRenderArgs, buildRenderEnv, baseChildEnv, chooseWorkers } from './render/run-render.js';
 import { runMux } from './render/mux.js';
 import { freeMBOf } from '../reels/engine-disk.js';
@@ -92,7 +93,7 @@ export async function risoRenderJob(payload, ctx, opts = {}) {
   if (!risoLibDir) throw new AppError('riso_not_configured', 'risoLibDir not set in local-tools.json', { status: 409 });
   if (!risoPythonExe) throw new AppError('riso_not_configured', 'risoPythonExe not set in local-tools.json', { status: 409 });
   const lemoLibDir = risoLibDir;
-  const scratchBase = risoScratchDir || path.join(risoWorkDir, '..', 'riso-scratch');
+  const scratchBase = risoScratchBase(tools);
 
   // 3. Resolve engine pack — M4c: packs live under paths.data, not risoScratchDir
   const settings = getSettings();
@@ -216,15 +217,17 @@ export async function risoRenderJob(payload, ctx, opts = {}) {
     await runMux({ stageDir, segmentsTxt, mixWav, outMp4: finalMp4, lemoLibDir, signal });
 
     // 17. Record output
-    setStepOutRel(db, step.id, `scratch:${outDir}`);
-    updateStep(db, step.id, { status: 'done', resultJson: { engineSha: activeSha, voiceDir, outDir, finalMp4 } });
+    // L4: only paths relative to the scratch folder are stored (no drive / user folder in the DB or API)
+    const outRel = toScratchRel(scratchBase, outDir);
+    setStepOutRel(db, step.id, `scratch:${outRel}`);
+    updateStep(db, step.id, { status: 'done', resultJson: { engineSha: activeSha, voiceDir, outRel } });
     success = true;
 
     // M3c: auto-enqueue gate job after render completes
     enqueue(db, { type: 'riso.gate', payload: { stepId: step.id }, maxAttempts: 1 });
 
     log('[riso.render] done');
-    return { stepId: step.id, finalMp4 };
+    return { stepId: step.id, outRel };
 
   } catch (err) {
     updateStep(db, step.id, { status: 'failed', error: stripAbsPaths(err.message ?? '').slice(0, 500) });

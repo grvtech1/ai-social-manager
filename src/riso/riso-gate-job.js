@@ -7,6 +7,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
+import { localTools } from '../core/local-tools.js';
+import { risoScratchBase, fromScratchRel } from './render/scratch-paths.js';
 import { getStepById, getEpisodeById, insertStep, updateStep } from './steps-store.js';
 import { checkIntegrity } from './gates/integrity.js';
 import { checkLoudness } from './gates/loudness.js';
@@ -60,8 +62,13 @@ export async function risoGateJob(payload, { db, getSettings, log = () => {} }) 
   if (renderStep.status !== 'done') throw new AppError('riso_not_done', 'Render step is not done yet', { status: 409 });
 
   const renderResult = renderStep.result_json ? JSON.parse(renderStep.result_json) : {};
-  const { finalMp4, outDir } = renderResult;
-  if (!finalMp4 || !fs.existsSync(finalMp4)) {
+  // L4: the render step stores outRel (relative to the riso scratch folder); resolve it back inside that folder
+  let outDir;
+  try { outDir = fromScratchRel(risoScratchBase(localTools()), renderResult.outRel); } catch (err) {
+    throw new AppError('riso_video_missing', err.message, { status: 404 });
+  }
+  const finalMp4 = path.join(outDir, 'final.mp4');
+  if (!fs.existsSync(finalMp4)) {
     throw new AppError('riso_video_missing', 'Render output mp4 not found', { status: 404 });
   }
 
