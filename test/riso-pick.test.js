@@ -250,3 +250,35 @@ test('isAllowedAudioName: other names are not allowed', async () => {
   assert.equal(isAllowedAudioName('v_u600_s7'), false);
   assert.equal(isAllowedAudioName(''), false);
 });
+
+// pick.py has no --runs option: it picks from the run named in its config. The job's own config must name the voice
+// step's run, or a new Kaggle run would be picked from the old takes (found at integration, 3 Dec).
+import { withRun } from '../src/riso/pick/run-picker.js';
+
+test('withRun: a one-part config picks from the voice step run (run and parts[0].run), original untouched', () => {
+  const cfg = Object.freeze({ reel: 'r', run: 'ep4-v1', parts: Object.freeze([Object.freeze({ run: 'ep4-v1', units: 'units_v1.json', skip: ['u600b'] })]) });
+  const out = withRun(cfg, 'rvr_0abc123');
+  assert.equal(out.run, 'rvr_0abc123');
+  assert.equal(out.parts[0].run, 'rvr_0abc123');
+  assert.deepEqual(out.parts[0].skip, ['u600b']);
+  assert.equal(cfg.run, 'ep4-v1');
+  assert.equal(cfg.parts[0].run, 'ep4-v1');
+});
+
+test('withRun: a config with no parts sets run only', () => {
+  const out = withRun({ reel: 'r', run: 'old' }, 'new-run');
+  assert.equal(out.run, 'new-run');
+  assert.equal(out.parts, undefined);
+});
+
+test('withRun: a several-run config is kept only when the run is one of its parts, else refused', () => {
+  const cfg = { reel: 'r', run: 'a', parts: [{ run: 'a', units: 'u1.json' }, { run: 'b', units: 'u2.json' }] };
+  assert.deepEqual(withRun(cfg, 'b'), cfg);
+  assert.throws(() => withRun(cfg, 'c'), /several voice runs/);
+});
+
+test('withRun: a bad run name is refused', () => {
+  for (const bad of ['', '../x', 'a/b', 'a\b', '.hidden', 'x'.repeat(65), null]) {
+    assert.throws(() => withRun({ run: 'a' }, bad), /not valid/, String(bad));
+  }
+});

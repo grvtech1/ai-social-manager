@@ -514,3 +514,22 @@ test('stale: stills step with superseded pick grandparent → stale:true', async
   assert.ok(stInApi, 'stills step must appear');
   assert.equal(stInApi.stale, true, 'stills built from superseded pick lineage must have stale:true');
 });
+
+// Accepting or superseding a step changes only its status: the result the next step reads must survive
+// (the Accept route calls updateStep with { status: 'accepted' } only; found at real-path acceptance, 3 Dec).
+import { updateStep as updateStepKeep, getStepById as getStepKeep } from '../src/riso/steps-store.js';
+
+test('updateStep: a status-only update keeps result_json and error; an explicit null still clears', async () => {
+  const db = freshDb('step-keep');
+  const ep = insertEpisode(db, { reelRel: 'keep', series: 's', number: 1, title: 'K', manifestSha: 'k' });
+  const s = insertStep(db, { episodeId: ep.id, kind: 'pick', status: 'queued', inputKey: 'k1', engineSha: null });
+  updateStepKeep(db, s.id, { status: 'done', resultJson: { voiceDir: 'vo_v2' } });
+  updateStepKeep(db, s.id, { status: 'accepted' });
+  assert.deepEqual(JSON.parse(getStepKeep(db, s.id).result_json), { voiceDir: 'vo_v2' });
+  assert.ok(getStepKeep(db, s.id).decided_at, 'the decided time stays');
+  updateStepKeep(db, s.id, { status: 'superseded' });
+  assert.deepEqual(JSON.parse(getStepKeep(db, s.id).result_json), { voiceDir: 'vo_v2' });
+  updateStepKeep(db, s.id, { status: 'failed', resultJson: null, error: 'x' });
+  assert.equal(getStepKeep(db, s.id).result_json, null);
+  assert.equal(getStepKeep(db, s.id).error, 'x');
+});
