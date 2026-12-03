@@ -19,8 +19,6 @@
 //   6. node <lemoLib>/core/render/readcheck.mjs <stageDir> --size 1080x1920
 //   7. node <stageDir>/render.mjs <outDir> <workers> --segments-only --progress  (cwd=stageDir)
 //   8. node <stageDir>/mux.mjs <outDir>/segments.txt <outDir>/mix.wav <outDir>/final.mp4
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import fs from 'node:fs';
 import path from 'node:path';
 import { snapshotEpisode } from './engine/snapshot.js';
@@ -32,12 +30,11 @@ import { localTools } from '../core/local-tools.js';
 import { paths } from '../config.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 import { AppError } from '../core/errors.js';
-import { runRender, buildRenderArgs, buildRenderEnv, chooseWorkers } from './render/run-render.js';
+import { runRender, runChild, buildRenderArgs, buildRenderEnv, baseChildEnv, chooseWorkers } from './render/run-render.js';
 import { runMux } from './render/mux.js';
 import { freeMBOf } from '../reels/engine-disk.js';
 import { enqueue } from '../jobs/queue.js';
 
-const execFileAsync = promisify(execFile);
 const STEP_TIMEOUT = {
   sync: 30_000,
   buildTimeline: 90_000,
@@ -46,7 +43,6 @@ const STEP_TIMEOUT = {
   readcheck: 60_000,
 };
 const RENDER_TIMEOUT_MS = 90 * 60_000; // 90 minutes
-const MAX_OUTPUT = 256 * 1024;
 const HEX12_RE = /^[0-9a-f]{12}$/;
 
 function strictlyInside(parent, child) {
@@ -57,29 +53,18 @@ function strictlyInside(parent, child) {
 
 /** Minimal env for child spawns — avoids leaking host credentials/tokens. */
 function minEnv(extra = {}) {
-  return {
-    PATH: process.env.PATH ?? '',
-    SYSTEMROOT: process.env.SYSTEMROOT ?? process.env.SystemRoot ?? '',
-    SystemRoot: process.env.SystemRoot ?? process.env.SYSTEMROOT ?? '',
-    TEMP: process.env.TEMP ?? process.env.TMP ?? '',
-    TMP: process.env.TMP ?? process.env.TEMP ?? '',
-    PYTHONDONTWRITEBYTECODE: '1',
-    PYTHONUTF8: '1',
-    ...extra,
-  };
+  return { ...baseChildEnv(), ...extra };
 }
 
-/** Run a child process with a strict timeout; throws on non-zero exit. */
-async function runStep(label, exe, args, { cwd, env, timeoutMs, log }) {
+/** Run one child step with a strict timeout; cancel or timeout kills its whole tree (runChild). */
+async function runStep(label, exe, args, { cwd, env, timeoutMs, log, signal }) {
   log(`[riso.render] ${label}`);
   try {
-    const { stdout, stderr } = await execFileAsync(exe, args, {
-      cwd, env, shell: false, windowsHide: true,
-      timeout: timeoutMs, maxBuffer: MAX_OUTPUT,
-    });
-    const out = stripAbsPaths((stdout + stderr).slice(0, 500));
+    const { stdout, stderr } = await runChild(exe, args, { cwd, env, timeoutMs, signal });
+    const out = (stdout + stderr).slice(0, 500);
     if (out.trim()) log(`[riso.render] ${label}: ${out}`);
   } catch (err) {
+    if (err.code === 'riso_child_cancelled') throw new AppError('riso_render_cancelled', 'Render cancelled.', { status: 409, retryable: false });
     const msg = stripAbsPaths(err.message ?? '').slice(0, 400);
     throw new AppError('riso_render_step_failed', `${label} failed: ${msg}`, { status: 500, retryable: false });
   }
@@ -167,7 +152,7 @@ export async function risoRenderJob(payload, ctx, opts = {}) {
 
     // 10. sync.mjs --pack (copy engine files into stageDir)
     await runStep('sync', process.execPath, [path.join(jobPackDir, 'sync.mjs'), stageDir, '--pack', activeSha], {
-      cwd: stageDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.sync, log,
+      cwd: stageDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.sync, log, signal,
     });
 
     // 11. build-timeline.mjs
@@ -182,13 +167,14 @@ export async function risoRenderJob(payload, ctx, opts = {}) {
       }),
       timeoutMs: STEP_TIMEOUT.buildTimeline,
       log,
+      signal,
     });
 
     // 12. events.mjs
     const eventsOut = path.join(outDir, 'events.json');
     await runStep('events', process.execPath,
       [path.join(lemoLibDir, 'core', 'render', 'events.mjs'), stageDir, '--size', '1080x1920', '--out', eventsOut],
-      { cwd: lemoLibDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.events, log },
+      { cwd: lemoLibDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.events, log, signal },
     );
 
     // 13. score.py  — Python -E -B -X utf8 (matches Phase 4 build.js and build.sh)
@@ -197,13 +183,13 @@ export async function risoRenderJob(payload, ctx, opts = {}) {
     await runStep('score', risoPythonExe,
       ['-E', '-B', '-X', 'utf8', path.join(stageDir, 'score.py'),
         path.join(stageDir, 'timeline.json'), eventsOut, mixWav, voWav],
-      { cwd: stageDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.score, log },
+      { cwd: stageDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.score, log, signal },
     );
 
     // 14. readcheck.mjs
     await runStep('readcheck', process.execPath,
       [path.join(lemoLibDir, 'core', 'render', 'readcheck.mjs'), stageDir, '--size', '1080x1920'],
-      { cwd: lemoLibDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.readcheck, log },
+      { cwd: lemoLibDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.readcheck, log, signal },
     );
 
     // 15. render.mjs  (child is the lock owner; kill tree on abort/cancel)
