@@ -1,0 +1,60 @@
+{
+ "_note": "Golden fixture from make_import.py output for ep12. Video path and sha are injected in tests.",
+ "videoSha256": "172300e0dfff4f77a227b09e4871777a885ee7cdd08398e0ebb1878b96446d4e",
+ "durationS": 101.26,
+ "coverAt": 1.5,
+ "ttsProvider": "voxcpm2-clone",
+ "captionCues": 18,
+ "timingNote": "imported finished video: the spoken words appear on screen as the voice says them (Roman Hinglish, the word being said lit in yellow), timed to the voice's own word times",
+ "spoken_words": 292,
+ "package": {
+  "scenes_count": 8,
+  "claims_count": 7,
+  "sources_count": 3,
+  "hooks_count": 3,
+  "ig_hashtags_count": 5,
+  "yt_title": "ChatGPT Thinking mode andar kya karta hai? Chain of thought samjho (AI andar se Ep.12)",
+  "scene_ids": [
+   "hook",
+   "analogy",
+   "mechanism",
+   "training",
+   "example",
+   "catch",
+   "practical",
+   "cta"
+  ],
+  "scene_roles": [
+   "hook",
+   "context",
+   "explanation",
+   "explanation",
+   "explanation",
+   "explanation",
+   "takeaway",
+   "cta"
+  ],
+  "hook_angles": [
+   "question",
+   "question",
+   "question"
+  ]
+ },
+ "timeline": {
+  "schemaVersion": 1,
+  "fps": 30,
+  "durationS": 101.26,
+  "scene_count": 8,
+  "caption_count": 18,
+  "scene_ids": [
+   "hook",
+   "analogy",
+   "mechanism",
+   "training",
+   "example",
+   "catch",
+   "practical",
+   "cta"
+  ]
+ }
+}

@@ -1,0 +1,297 @@
+{
+ "NOTE": "ai-thinking-ep12: AI andar se Ep.12 Thinking mode / chain of thought, Riso _riso stage (kit look, presenter v2, SFX v2)",
+ "TOPIC": {
+  "title": "AI andar se Ep.12: Thinking mode mein AI kya karta hai? Chain of thought",
+  "pillar": "tutorial",
+  "series": "AI andar se",
+  "audience": "Hinglish log jo ChatGPT, Gemini ya Claude use karte hain aur thinking mode ka button dekhte hain",
+  "problem": "Thinking mode on karein ya nahi, aur andar kya hota hai, ye saaf nahi",
+  "question": "Thinking mode mein AI jawab se pehle kya karta hai, aur ise kab use karein?",
+  "takeaway": "Thinking mode mein AI jawab se pehle beech ke steps likhta hai; kai steps wale kaam mein on karo, ek step wale mein normal kaafi hai."
+ },
+ "SOURCES": [
+  {
+   "id": "s1",
+   "url": "https://openai.com/index/learning-to-reason-with-llms/",
+   "publisher": "OpenAI (Sep 2024)",
+   "title": "Learning to reason with LLMs",
+   "publishedAt": "2024-09-12"
+  },
+  {
+   "id": "s2",
+   "url": "https://arxiv.org/abs/2201.11903",
+   "publisher": "Wei, Wang et al. (arXiv)",
+   "title": "Chain-of-Thought Prompting Elicits Reasoning in Large Language Models",
+   "publishedAt": "2022-01-28"
+  },
+  {
+   "id": "s3",
+   "url": "https://arxiv.org/abs/2501.12948",
+   "publisher": "DeepSeek-AI (arXiv)",
+   "title": "DeepSeek-R1: Incentivizing Reasoning Capability in LLMs via Reinforcement Learning",
+   "publishedAt": "2025-01-22"
+  }
+ ],
+ "CLAIMS": [
+  {
+   "id": "c1",
+   "type": "confirmed_fact",
+   "sourceIds": [
+    "s1",
+    "s2"
+   ],
+   "text": "A thinking model writes in-between steps (a chain of thought) before it answers: s1 \"o1 thinks before it answers—it can produce a long internal chain of thought before responding\"; s2 \"a chain of thought -- a series of intermediate reasoning steps\"."
+  },
+  {
+   "id": "c2",
+   "type": "confirmed_fact",
+   "sourceIds": [
+    "s1",
+    "s2"
+   ],
+   "text": "Small steps make hard questions doable: s1 \"It learns to break down tricky steps into simpler ones\"; s2 chain of thought \"significantly improves the ability of large language models to perform complex reasoning\"."
+  },
+  {
+   "id": "c3",
+   "type": "confirmed_fact",
+   "sourceIds": [
+    "s1",
+    "s3"
+   ],
+   "text": "The habit comes from training with reinforcement learning (a reward for the correct answer on checkable tasks such as maths): s1 \"trained with reinforcement learning to perform complex reasoning\"; s3 \"reasoning abilities of LLMs can be incentivized through pure reinforcement learning\"."
+  },
+  {
+   "id": "c4",
+   "type": "confirmed_fact",
+   "sourceIds": [
+    "s1"
+   ],
+   "text": "It learns to catch mistakes, break hard steps and try another way: s1 \"It learns to recognize and correct its mistakes. It learns to break down tricky steps into simpler ones. It learns to try a different approach when the current one isn't working.\""
+  },
+  {
+   "id": "c5",
+   "type": "confirmed_fact",
+   "sourceIds": [
+    "s1"
+   ],
+   "text": "2024 AIME (an exam for top US high-school maths students), one answer per question: s1 \"GPT-4o only solved on average 12% (1.8/15) of problems. o1 averaged 74% (11.1/15) with a single sample per problem\" (said as about 2 and about 11 of 15)."
+  },
+  {
+   "id": "c6",
+   "type": "confirmed_fact",
+   "sourceIds": [
+    "s1"
+   ],
+   "text": "Thinking longer costs more time and computing: s1 \"with more time spent thinking (test-time compute)\"."
+  },
+  {
+   "id": "c7",
+   "type": "advice",
+   "sourceIds": [
+    "s1"
+   ],
+   "text": "Our advice, not a measured rule: switch thinking mode on for many-step work (maths, code, plans; the kinds of tasks s1 tests) and keep normal mode for one-step answers."
+  }
+ ],
+ "SCENES": {
+  "c1": {
+   "id": "hook",
+   "role": "hook",
+   "claimIds": [
+    "c1"
+   ],
+   "kicker": "// 01 - THINKING MODE",
+   "headline": "Thinking ka matlab?"
+  },
+  "c2": {
+   "id": "analogy",
+   "role": "context",
+   "claimIds": [],
+   "kicker": "// 02 - ROUGH COPY",
+   "headline": "Do students, ek sawaal"
+  },
+  "c3": {
+   "id": "mechanism",
+   "role": "explanation",
+   "claimIds": [
+    "c1",
+    "c2"
+   ],
+   "kicker": "// 03 - ANDAR SE",
+   "headline": "Chain of thought"
+  },
+  "c4": {
+   "id": "training",
+   "role": "explanation",
+   "claimIds": [
+    "c3",
+    "c4"
+   ],
+   "kicker": "// 04 - TRAINING",
+   "headline": "Sahi answer par score"
+  },
+  "c5": {
+   "id": "example",
+   "role": "explanation",
+   "claimIds": [
+    "c5"
+   ],
+   "kicker": "// 05 - SABOOT",
+   "headline": "o1: lagbhag 11/15"
+  },
+  "c6": {
+   "id": "catch",
+   "role": "explanation",
+   "claimIds": [
+    "c6"
+   ],
+   "kicker": "// 06 - KEEMAT",
+   "headline": "Zyada time, zyada power"
+  },
+  "c7": {
+   "id": "practical",
+   "role": "takeaway",
+   "claimIds": [
+    "c7"
+   ],
+   "kicker": "// 07 - KAB USE KAREIN",
+   "headline": "Kai steps? Thinking on"
+  },
+  "c8": {
+   "id": "cta",
+   "role": "cta",
+   "claimIds": [],
+   "headline": "Kis kaam ke liye?",
+   "sub": "Save karo, kaam aayega"
+  }
+ },
+ "HOOKS": [
+  {
+   "text": "Aapko ChatGPT ke Thinking ka matlab pata hai?",
+   "angle": "question",
+   "rationale": "Brand-first (channel skip data: a known name in the first words held best, 48-60 %); check-hooks PASS, hook-gate PASS."
+  },
+  {
+   "text": "Aapne ChatGPT mein Thinking on kiya, phir?",
+   "angle": "question",
+   "rationale": "Alternate take u1400b; check-hooks PASS, brand-first."
+  },
+  {
+   "text": "Aapka ChatGPT sach mein sochta hai kya?",
+   "angle": "question",
+   "rationale": "Alternate take u1400c; check-hooks PASS, brand-first."
+  }
+ ],
+ "HOOK_RATIONALE": "Brand-first question about the viewer's own ChatGPT; two-students analogy; chain of thought -> training reward -> OpenAI's 2024 AIME numbers as the real case; the cost; when to switch it on; comment CTA. Sources: OpenAI 12 Sep 2024, Wei et al. 2022, DeepSeek-AI 2025.",
+ "CHAPTER_STARTS": [
+  [
+   "0:00",
+   "Thinking mode ka matlab"
+  ],
+  [
+   "0:19",
+   "Andar kya hota hai"
+  ],
+  [
+   "0:35",
+   "Ye aadat kahan se aati hai"
+  ],
+  [
+   "0:53",
+   "Saboot: o1 ka maths test"
+  ],
+  [
+   "1:09",
+   "Keemat aur kab use karein"
+  ],
+  [
+   "1:35",
+   "Aap batao"
+  ]
+ ],
+ "COVER": [
+  "cover",
+  0.0
+ ],
+ "COVER_TEXT": "Thinking mode mein AI kya karta hai?",
+ "CTA_TEXT": "Aapne thinking mode kis kaam ke liye use kiya? Comment mein batao, aur video save kar lo.",
+ "IG_CAPTION": [
+  "ChatGPT, Gemini ya Claude mein \"Thinking\" on karte ho? Andar ye hota hai.",
+  "",
+  "Jawab dene se pehle AI beech ke steps likhta hai, jaise rough copy. Ise chain of thought kehte hain.",
+  "Ye aadat training se aati hai: sahi final answer par score milta hai, toh AI galti pakadna aur mushkil step chhota todna seekhta hai.",
+  "",
+  "Saboot: 2024 ke AIME maths exam mein, 15 sawaalon mein se OpenAI ke GPT-4o ne average lagbhag 2 sahi kiye, aur sochne wale model o1 ne lagbhag 11 (OpenAI, Sep 2024).",
+  "",
+  "Par zyada sochne mein time aur computer power lagti hai. Kai steps wale kaam (maths, code, plan) mein thinking on karo; ek step wale sawaal mein normal mode kaafi hai.",
+  "",
+  "Aapne thinking mode kis kaam ke liye use kiya? Comment mein batao.",
+  "",
+  "[AI-made video: meri AI-cloned awaaz (VoxCPM2, OpenBMB, Apache-2.0) + cartoon presenter. Graphics, music aur sound code mein bane hain; do students wali rough copy hamari misaal hai.]",
+  "",
+  "#AIPopUp #AIAndarSe #ChainOfThought #ChatGPTTips #AIExplained"
+ ],
+ "IG_HASHTAGS": [
+  "#AIPopUp",
+  "#AIAndarSe",
+  "#ChainOfThought",
+  "#ChatGPTTips",
+  "#AIExplained"
+ ],
+ "YT_TITLE": "ChatGPT Thinking mode andar kya karta hai? Chain of thought samjho (AI andar se Ep.12)",
+ "YT_DESCRIPTION": [
+  "ChatGPT, Gemini ya Claude mein Thinking mode on karte ho? Is video mein samjho ki andar kya hota hai, aur ise kab use karna chahiye.",
+  "",
+  "- Thinking mode mein AI jawab se pehle beech ke steps likhta hai. Ise chain of thought kehte hain.",
+  "- Har chhota step aasaan hota hai, isliye mushkil sawaal bhi ban jaata hai.",
+  "- Ye aadat training mein aati hai: sahi final answer par score milta hai (reinforcement learning).",
+  "- Saboot: 2024 AIME exam, 15 sawaal, ek jawab per sawaal: GPT-4o average 1.8 sahi, o1 average 11.1 sahi (OpenAI).",
+  "- Keemat: zyada sochne mein zyada time aur computing lagti hai.",
+  "- Kab use karein: kai steps wale kaam (maths, code, plan) mein on; ek step wale sawaal mein normal kaafi. (Ye hamari salah hai, koi naapa hua niyam nahi.)",
+  "",
+  "Chapters:",
+  "0:00 Thinking mode ka matlab\n0:19 Andar kya hota hai\n0:35 Ye aadat kahan se aati hai\n0:53 Saboot: o1 ka maths test\n1:09 Keemat aur kab use karein\n1:35 Aap batao",
+  "",
+  "Sources:",
+  "OpenAI, Learning to reason with LLMs (12 Sep 2024): https://openai.com/index/learning-to-reason-with-llms/",
+  "Wei, Wang et al., Chain-of-Thought Prompting (arXiv 2201.11903): https://arxiv.org/abs/2201.11903",
+  "DeepSeek-AI, DeepSeek-R1 (arXiv 2501.12948): https://arxiv.org/abs/2501.12948",
+  "",
+  "Awaaz: meri AI clone (VoxCPM2). Graphics, music aur sound code mein bane hain."
+ ],
+ "YT_TAGS": [
+  "thinking mode kya hai",
+  "chain of thought",
+  "ChatGPT thinking mode",
+  "o1 model explained",
+  "AI reasoning Hindi",
+  "AI andar se",
+  "AI explained Hinglish",
+  "ChatGPT tips Hindi",
+  "reasoning model kya hai",
+  "AIME o1",
+  "reinforcement learning Hindi",
+  "Gemini thinking",
+  "Claude thinking"
+ ],
+ "DISCLOSURE_FLAGS": {},
+ "DISCLOSURE_NOTES": [
+  "Facts from OpenAI's post of 12 Sep 2024 (o1), Wei et al. 2022 (chain of thought) and DeepSeek-AI 2025 (R1); all fetched 2026-12-02.",
+  "The two-students rough-copy analogy and all pictures are our teaching device; o1's real chain of thought is hidden by OpenAI.",
+  "When to switch thinking on is our advice from the kinds of tasks OpenAI tested (maths, code, reasoning); not a measured rule."
+ ],
+ "STOCK": "None. All visuals drawn in code (Risograph stage): chat, students, rough copy, exam grid and switches are illustrative; no logos, stock footage or screenshots.",
+ "FOOTAGE": [],
+ "PAGES": [],
+ "FONTS": [
+  "Lilita One + Inter",
+  "OFL-1.1"
+ ],
+ "TIME_SENSITIVE": false,
+ "TIMING_NOTE": "imported finished video: the spoken words appear on screen as the voice says them (Roman Hinglish, the word being said lit in yellow), timed to the voice's own word times",
+ "HOW": "Made by Claude Code (reel folder ai-thinking-ep12, Risograph _riso shared stage with kit look, presenter v2 and SFX v2): Hinglish script with 3 sources fetched 2026-12-02 and explain-back rounds; AI-cloned voice (VoxCPM2, ep12-v1, picked by heard text, picker v5); graphics, score and SFX in code.",
+ "TTS_PROVIDER": "voxcpm2-clone",
+ "VOICE_ASSET_NAME": "AI clone of your voice (VoxCPM2 by OpenBMB, from your reference clip)",
+ "VOICE_LICENSE": "VoxCPM2 (OpenBMB) Apache-2.0",
+ "VOICE_NOTE": "Narration: AI clone of your voice (VoxCPM2, OpenBMB, Apache-2.0, free Kaggle T4), run ep12-v1: best take per line picked by heard text (picker v5). \"Awaaz: meri AI clone\" is on screen the whole time."
+}

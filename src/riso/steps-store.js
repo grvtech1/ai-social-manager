@@ -66,3 +66,28 @@ export function getLiveStep(db, episodeId, kind) {
   );
   return row ? Object.freeze(row) : null;
 }
+
+/** Fetch one step by id. Returns null if not found. */
+export function getStepById(db, id) {
+  const row = db.get('SELECT * FROM riso_steps WHERE id = ?', id);
+  return row ? Object.freeze(row) : null;
+}
+
+/**
+ * Update a step's status, result, and error. Returns the updated frozen row.
+ * resultJson is an object (serialised to JSON internally); error is a string.
+ */
+export function updateStep(db, id, { status, resultJson = null, error = null }) {
+  const now = nowIso();
+  const decided = (status === 'done' || status === 'failed') ? now : null;
+  db.run(
+    `UPDATE riso_steps SET status = ?, result_json = ?, error = ?, decided_at = ?, updated_at = ? WHERE id = ?`,
+    status,
+    resultJson !== null ? JSON.stringify(resultJson) : null,
+    error ?? null,
+    decided,
+    now,
+    id,
+  );
+  return getStepById(db, id);
+}
