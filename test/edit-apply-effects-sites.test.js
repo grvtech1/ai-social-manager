@@ -1,4 +1,4 @@
-// R5 P6: the effects carry covers ALL addVersion callers (25 in src/ on 24 Nov 2026), not only Apply and restore,
+// R5 P6: the effects carry covers ALL addVersion callers (25 in src/ on 24 Nov 2026; 26 since 3 Dec: riso/file/import-finished.js files a finished riso episode), not only Apply and restore,
 // because the hook sits inside addVersion's own transaction and addVersion is the only writer of content_versions.
 import './helpers.js';
 import test from 'node:test';
@@ -25,17 +25,28 @@ test('addVersion is the only code that writes a version, and it has the carry ho
   assert.ok(at('saveEffectsCarry(') < at("db.audit(actor, 'content.version'"), 'saved before the transaction ends');
 });
 
-test('every one of the 25 callers uses that addVersion (imported from store.js); none has its own copy', () => {
+test('every one of the 26 callers uses that addVersion (imported from store.js); none has its own copy', () => {
   const callers = sources.filter((s) => s.file !== 'content/store.js' && /\baddVersion\(/.test(s.text));
   assert.ok(callers.length >= 17, `${callers.length} files call addVersion`);
-  assert.equal(callers.reduce((n, s) => n + (s.text.match(/\baddVersion\(/g) ?? []).length, 0), 25, 'a new caller is covered too; update this number when one is added');
+  assert.equal(callers.reduce((n, s) => n + (s.text.match(/\baddVersion\(/g) ?? []).length, 0), 26, 'a new caller is covered too; update this number when one is added');
+  // A caller may get addVersion injected (appMods) instead of importing it: then the file that builds
+  // appMods must import the real one from store.js and hand that same function in.
+  const INJECTED = { 'riso/file/import-finished.js': 'jobs/handlers.js' };
+  const importsStore = (text) => /import\s*\{[^}]*\baddVersion\b[^}]*\}\s*from\s*'[./]+(content\/)?store\.js'/.test(text);
   for (const { file, text } of callers) {
-    assert.match(text, /import\s*\{[^}]*\baddVersion\b[^}]*\}\s*from\s*'[./]+(content\/)?store\.js'/, `${file} imports addVersion from store.js`);
+    if (INJECTED[file]) {
+      assert.match(text, /const\s*\{[^}]*\baddVersion\b[^}]*\}\s*=\s*appMods/, `${file} takes addVersion from the injected appMods`);
+      const wiring = sources.find((s) => s.file === INJECTED[file]).text;
+      assert.ok(importsStore(wiring), `${INJECTED[file]} imports addVersion from store.js`);
+      assert.match(wiring, /appMods\s*=\s*\{[^}]*\baddVersion\b/, `${INJECTED[file]} hands that addVersion in through appMods`);
+    } else {
+      assert.ok(importsStore(text), `${file} imports addVersion from store.js`);
+    }
     assert.doesNotMatch(text, /function\s+addVersion\b|const\s+addVersion\b/, `${file} has no copy of addVersion`);
   }
 });
 
-// The creators the 25 call sites pass (P0 report 7.1): editor, takes, script edit, chat, storyboard, voice, AI scripts, auto-DM.
+// The creators the call sites pass (P0 report 7.1): editor, takes, script edit, chat, storyboard, voice, AI scripts, auto-DM (plus the baked riso import, createdBy import).
 const CREATORS = ['owner', 'user', 'takes', 'storyboard', 'fullai', 'auto-dm', 'claude', 'manual-editor', 'ai:gemini-3.5-flash', 'ai:openrouter/nemotron'];
 
 test('whoever makes the version, the effects go with it (all creators except the baked ones)', () => {
