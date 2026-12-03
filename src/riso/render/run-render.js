@@ -54,23 +54,39 @@ export function buildRenderArgs(stageDir, outDir, workers = DEFAULT_WORKERS) {
 }
 
 /**
+ * Operating-system variables every riso child may see: system folders and the user's profile folders.
+ * They hold locations, not secrets, and the tools need them: python finds its user site (scipy) through
+ * APPDATA, headless Chrome finds its browser cache through USERPROFILE / LOCALAPPDATA. Anything else in
+ * the app's environment (tokens, keys) never reaches a child.
+ */
+const SYSTEM_ENV_KEYS = Object.freeze([
+  'PATH', 'PATHEXT', 'SystemRoot', 'SystemDrive', 'windir', 'ComSpec', 'TEMP', 'TMP',
+  'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'HOMEDRIVE', 'HOMEPATH', 'HOME', 'USERNAME',
+  'ProgramData', 'ProgramFiles', 'ProgramFiles(x86)', 'CommonProgramFiles',
+  'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS',
+]);
+
+/** The base env for every riso child: SYSTEM_ENV_KEYS that are set + python flags. */
+export function baseChildEnv() {
+  const env = {};
+  for (const key of SYSTEM_ENV_KEYS) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  // Python safety flags (env-based equivalents of -B -X utf8)
+  return { ...env, PYTHONDONTWRITEBYTECODE: '1', PYTHONUTF8: '1' };
+}
+
+/**
  * Returns the env object for the child process.
- * M2: minimal env — never spread process.env to avoid leaking host credentials/tokens.
+ * M2: minimal env — never spread process.env to avoid leaking host credentials/tokens (see baseChildEnv).
  * L9: expose RISO_SCRATCH and RISO_JOB_ID so the render child can claim its lock.
  * @param {{ packDir: string, reelDir: string, stageDir: string, lemoLibDir?: string, risoScratch?: string, jobId?: string, extraEnv?: object }} opts
  * @returns {Record<string, string>}
  */
 export function buildRenderEnv({ packDir, reelDir, stageDir, lemoLibDir = '', risoScratch = '', jobId = '', extraEnv = {} } = {}) {
   return {
-    // Minimal OS env required for Node and native executables on Windows
-    PATH: process.env.PATH ?? '',
-    SYSTEMROOT: process.env.SYSTEMROOT ?? process.env.SystemRoot ?? '',
-    SystemRoot: process.env.SystemRoot ?? process.env.SYSTEMROOT ?? '',
-    TEMP: process.env.TEMP ?? process.env.TMP ?? '',
-    TMP: process.env.TMP ?? process.env.TEMP ?? '',
-    // Python safety flags (env-based equivalents of -B -X utf8)
-    PYTHONDONTWRITEBYTECODE: '1',
-    PYTHONUTF8: '1',
+    ...baseChildEnv(),
     // Riso-specific paths
     RISO_PACK_DIR: packDir,
     RISO_REEL_DIR: reelDir,
@@ -102,6 +118,64 @@ function killTree(child, graceMs = 10_000) {
       child.kill('SIGKILL');
       resolve();
     }
+  });
+}
+
+const CHILD_OUTPUT_CAP = 256 * 1024;
+
+/**
+ * Run one riso child step (sync, timeline, score, mux, ...) and wait for it.
+ * On cancel (signal) or timeout the WHOLE process tree is killed (mux.mjs starts ffmpeg; a plain
+ * execFile signal would leave it running). shell: false, windowsHide: true.
+ * Resolves { stdout, stderr } (each capped, abs paths stripped) on exit 0.
+ * Rejects with code riso_child_cancelled | riso_child_timeout | riso_child_failed.
+ *
+ * @param {string} exe
+ * @param {string[]} args
+ * @param {{ cwd: string, env: object, timeoutMs: number, signal?: AbortSignal, onLine?: (line: string) => void }} opts
+ */
+export function runChild(exe, args, { cwd, env, timeoutMs, signal, onLine = () => {} }) {
+  return new Promise((resolve, reject) => {
+    const fail = (code, msg) => reject(Object.assign(new Error(stripAbsPaths(msg).slice(0, 500)), { code }));
+    if (signal?.aborted) { fail('riso_child_cancelled', 'Cancelled before start.'); return; }
+    let child;
+    try {
+      child = spawn(exe, args, { cwd, env, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) { fail('riso_child_failed', `Could not start: ${err.message}`); return; }
+
+    const out = { stdout: '', stderr: '' };
+    let pending = '';
+    let stopped = null; // 'cancelled' | 'timeout' once we kill it
+    const keep = (key, chunk) => {
+      const s = chunk.toString('utf8');
+      if (out[key].length < CHILD_OUTPUT_CAP) out[key] += s.slice(0, CHILD_OUTPUT_CAP - out[key].length);
+      if (key === 'stdout') {
+        pending += s;
+        const lines = pending.split(/\r?\n/);
+        pending = lines.pop();
+        for (const line of lines) onLine(line);
+      }
+    };
+    child.stdout.on('data', (c) => keep('stdout', c));
+    child.stderr.on('data', (c) => keep('stderr', c));
+    child.stdout.on('error', () => {});
+    child.stderr.on('error', () => {});
+
+    const stop = (why) => { if (stopped) return; stopped = why; killTree(child); };
+    const timer = setTimeout(() => stop('timeout'), timeoutMs);
+    const onAbort = () => stop('cancelled');
+    signal?.addEventListener('abort', onAbort, { once: true });
+
+    child.once('error', (err) => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); fail('riso_child_failed', `Could not start: ${err.message}`); });
+    child.once('close', (code) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      if (pending) onLine(pending);
+      if (stopped === 'cancelled') { fail('riso_child_cancelled', 'Cancelled.'); return; }
+      if (stopped === 'timeout') { fail('riso_child_timeout', `Stopped after ${Math.round(timeoutMs / 1000)} s (time limit).`); return; }
+      if (code !== 0) { fail('riso_child_failed', `Exit ${code}: ${out.stderr.slice(-400) || out.stdout.slice(-400)}`); return; }
+      resolve({ stdout: stripAbsPaths(out.stdout), stderr: stripAbsPaths(out.stderr) });
+    });
   });
 }
 

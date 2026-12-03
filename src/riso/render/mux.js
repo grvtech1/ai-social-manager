@@ -5,16 +5,14 @@
 // With --segments-only, render writes segments.txt; we pass that as the video argument.
 // mux.mjs handles segments.txt natively via ffmpeg concat.
 //
-// Security: shell: false, windowsHide: true; stdout/stderr stripped of abs paths.
+// Security: shell: false, windowsHide: true, system env only; stdout/stderr stripped of abs paths.
+// Cancel or timeout kills the whole tree (mux.mjs starts ffmpeg), via runChild.
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { stripAbsPaths } from '../../core/strip-paths.js';
+import { baseChildEnv, runChild } from './run-render.js';
 
-const execFileAsync = promisify(execFile);
 const MUX_SCRIPT = 'mux.mjs';
 const MUX_TIMEOUT_MS = 15 * 60_000; // 15 minutes: two-pass loudnorm + H.264 encode
-const MAX_OUTPUT = 256 * 1024;       // 256 KB: stderr holds loudness summary only
 
 /**
  * Run <stageDir>/mux.mjs <segmentsTxt> <mixWav> <outMp4>.
@@ -24,36 +22,15 @@ const MAX_OUTPUT = 256 * 1024;       // 256 KB: stderr holds loudness summary on
  */
 export async function runMux({ stageDir, segmentsTxt, mixWav, outMp4, lemoLibDir = '', signal }) {
   const script = path.join(stageDir, MUX_SCRIPT);
-  const env = {
-    ...process.env,
-    ...(lemoLibDir ? { LIB: lemoLibDir } : {}),
-    PYTHONDONTWRITEBYTECODE: '1',
-    PYTHONUTF8: '1',
-  };
+  // Same rule as every riso child: system + profile folders only, never the app's whole environment.
+  const env = { ...baseChildEnv(), ...(lemoLibDir ? { LIB: lemoLibDir } : {}) };
   try {
-    const { stdout, stderr } = await execFileAsync(
-      process.execPath,
-      [script, segmentsTxt, mixWav, outMp4],
-      {
-        cwd: stageDir,
-        env,
-        shell: false,
-        windowsHide: true,
-        timeout: MUX_TIMEOUT_MS,
-        maxBuffer: MAX_OUTPUT,
-        ...(signal ? { signal } : {}),
-      },
-    );
-    return {
-      stdout: stripAbsPaths(stdout ?? '').slice(0, MAX_OUTPUT),
-      stderr: stripAbsPaths(stderr ?? '').slice(0, MAX_OUTPUT),
-    };
+    return await runChild(process.execPath, [script, segmentsTxt, mixWav, outMp4], {
+      cwd: stageDir, env, timeoutMs: MUX_TIMEOUT_MS, signal,
+    });
   } catch (err) {
-    const msg = stripAbsPaths(err.message ?? '').slice(0, 500);
-    const stderr = stripAbsPaths(err.stderr ?? '').slice(0, 500);
-    const e = new Error(`mux.mjs failed: ${msg}`);
-    e.code = 'riso_mux_failed';
-    e.detail = stderr;
+    const e = new Error(`mux.mjs failed: ${stripAbsPaths(err.message ?? '').slice(0, 500)}`);
+    e.code = err.code === 'riso_child_cancelled' ? 'riso_render_cancelled' : 'riso_mux_failed';
     throw e;
   }
 }
