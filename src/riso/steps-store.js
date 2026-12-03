@@ -74,6 +74,67 @@ export function getStepById(db, id) {
 }
 
 /**
+ * Insert a done voice step, superseding any older live voice steps for the same episode.
+ * Called by the voice/local route (Rule 2) and will be called by Phase 6 (Kaggle route).
+ * result must be a plain object: { runDir, source, runId? }.
+ * Returns a frozen step object.
+ */
+export function insertVoiceStep(db, { episodeId, inputKey, status = 'done', result = {} }) {
+  // Supersede any older live (not failed/cancelled/superseded) voice steps
+  const older = db.all(
+    `SELECT id FROM riso_steps WHERE episode_id = ? AND kind = 'voice'
+     AND status NOT IN ('failed','cancelled','superseded')`,
+    episodeId,
+  );
+  const now = nowIso();
+  for (const old of older) {
+    db.run(
+      `UPDATE riso_steps SET status = 'superseded', updated_at = ? WHERE id = ?`,
+      now, old.id,
+    );
+  }
+  const id = newId('rs');
+  const decided = status === 'done' ? now : null;
+  db.run(
+    `INSERT INTO riso_steps (id, episode_id, kind, status, parent_id, input_key, engine_sha, job_id, result_json, decided_at, created_at, updated_at)
+     VALUES (?, ?, 'voice', ?, NULL, ?, NULL, NULL, ?, ?, ?, ?)`,
+    id, episodeId, status, inputKey,
+    Object.keys(result).length > 0 ? JSON.stringify(result) : null,
+    decided, now, now,
+  );
+  return Object.freeze({
+    id, episode_id: episodeId, kind: 'voice', status,
+    parent_id: null, input_key: inputKey, engine_sha: null, job_id: null,
+    out_rel: null,
+    result_json: Object.keys(result).length > 0 ? JSON.stringify(result) : null,
+    error: null, decided_at: decided, created_at: now, updated_at: now,
+  });
+}
+
+/**
+ * Compute stale flag for a list of steps: a timeline or stills step is stale when
+ * its ancestor pick step is superseded. Returns the same list with `stale` added.
+ * Pure function; never mutates input rows.
+ */
+export function withStaleFlags(steps) {
+  const byId = new Map(steps.map((s) => [s.id, s]));
+  return steps.map((step) => {
+    if (step.kind !== 'timeline' && step.kind !== 'stills') {
+      return Object.freeze({ ...step, stale: false });
+    }
+    let cur = step;
+    let stale = false;
+    while (cur && cur.parent_id) {
+      const parent = byId.get(cur.parent_id);
+      if (!parent) break;
+      if (parent.kind === 'pick' && parent.status === 'superseded') { stale = true; break; }
+      cur = parent;
+    }
+    return Object.freeze({ ...step, stale });
+  });
+}
+
+/**
  * Update a step's status, result, and error. Returns the updated frozen row.
  * resultJson is an object (serialised to JSON internally); error is a string.
  */

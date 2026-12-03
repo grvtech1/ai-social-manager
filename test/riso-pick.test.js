@@ -162,8 +162,7 @@ test('risoPickJob: fake picker success → step done', async (t) => {
   const dir = tmpDir(t);
 
   const reelDir = path.join(dir, 'reels', 'ep-pick');
-  fs.mkdirSync(path.join(reelDir, 'voice', 'vo_v1'), { recursive: true });
-  fs.mkdirSync(path.join(reelDir, 'app', 'voice'), { recursive: true });
+  fs.mkdirSync(path.join(reelDir, 'voice'), { recursive: true });
 
   // Write a minimal pick.json
   const pickCfg = {
@@ -177,20 +176,19 @@ test('risoPickJob: fake picker success → step done', async (t) => {
   updateStep(db, voiceStep.id, { status: 'accepted', resultJson: { voiceDir: 'vo_v1', runDir: 'ep4-v1' } });
   const pickStep = insertStep(db, { episodeId: episode.id, kind: 'pick', status: 'queued', parentId: voiceStep.id, inputKey: 'k-pp', engineSha: 'e1' });
 
-  const fakeResult = {
-    voiceDir: 'vo_v1',
-    picksFile: path.join(reelDir, 'app', 'voice', 'picks_v1.json'),
-    missing: [],
-    totalLines: 5,
-  };
-  // Write fake picks file so the job can record its path
-  fs.writeFileSync(fakeResult.picksFile, JSON.stringify({ picks: [] }), 'utf8');
-
   await risoPickJob(
     { stepId: pickStep.id },
     { db, getSettings: () => getSettings(db), log: () => {} },
     {
-      _fakePicker: async () => fakeResult,
+      // Rule 3: fake picker now receives outDir (the temp dir) and tag, and writes files there
+      _fakePicker: async ({ outDir, tag }) => {
+        fs.mkdirSync(outDir, { recursive: true });
+        const picksFile = path.join(outDir, `picks_${tag}.json`);
+        const picks = [{ id: 'u1', seed: 7 }, { id: 'u2', seed: 3 }, { id: 'u3', seed: 1 }, { id: 'u4', seed: 5 }, { id: 'u5', seed: 2 }];
+        fs.writeFileSync(picksFile, JSON.stringify({ picks }), 'utf8');
+        fs.writeFileSync(path.join(outDir, 'vo.wav'), 'RIFF-FAKE');
+        return { picksFile, voDir: outDir, missing: [], totalLines: 5 };
+      },
       _reelsRoot: path.join(dir, 'reels'),
     },
   );
@@ -201,13 +199,16 @@ test('risoPickJob: fake picker success → step done', async (t) => {
   const r = JSON.parse(updated.result_json);
   assert.equal(r.totalLines, 5);
   assert.deepEqual(r.missing, []);
+  assert.equal(r.voiceDir, 'vo_v1', 'first run → vo_v1');
+  assert.ok(r.picksSha, 'picksSha must be computed');
+  assert.ok(r.voSha, 'voSha must be computed');
 });
 
 test('risoPickJob: fake picker fails → step marked failed', async (t) => {
   const db = freshDb('pick-fail');
   updateSettings(db, { risoReels: { enabled: true } }, 'test');
   const dir = tmpDir(t);
-  fs.mkdirSync(path.join(dir, 'reels', 'ep-pfail', 'voice'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'reels', 'ep-pfail', 'voice', 'job-inputs'), { recursive: true });
   const pickCfg = { reel: 'ep-pfail', run: 'ep4-v1', review: '', chapters: [], hook: [], punch: [], beat_before: [], list: [], rise: [], numbers: [], must: {} };
   fs.writeFileSync(path.join(dir, 'reels', 'ep-pfail', 'voice', 'pick.json'), JSON.stringify(pickCfg));
 

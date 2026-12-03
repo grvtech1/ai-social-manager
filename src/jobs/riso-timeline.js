@@ -45,11 +45,12 @@ export async function risoTimelineJob(payload, ctx, opts = {}) {
   const episode = db.get('SELECT * FROM riso_episodes WHERE id = ?', step.episode_id);
   if (!episode) throw new AppError('riso_episode_not_found', `Episode not found: ${step.episode_id}`, { status: 404 });
 
-  // 4. Find the accepted voice step (parent)
-  const voiceStep = step.parent_id ? getStepById(db, step.parent_id) : getLiveStep(db, episode.id, 'voice');
-  if (!voiceStep) throw new AppError('riso_no_voice', 'No accepted voice step for this episode');
-  const voiceResult = voiceStep.result_json ? JSON.parse(voiceStep.result_json) : {};
-  const voiceDir = voiceResult.voiceDir ?? 'vo_v1';
+  // 4. Find the parent (accepted pick step). parentId is the pick step set by the route.
+  const parentStep = step.parent_id ? getStepById(db, step.parent_id) : null;
+  if (!parentStep) throw new AppError('riso_no_pick', 'No accepted pick step found. Pick the takes and accept the narration first.');
+  const parentResult = parentStep.result_json ? JSON.parse(parentStep.result_json) : {};
+  const voiceDir = parentResult.voiceDir ?? null;
+  if (!voiceDir) throw new AppError('riso_no_voicedir', 'Pick result has no voice folder. Run the pick job again.');
 
   // 5. Find active engine pack
   const activePack = getActivePack(paths.data);

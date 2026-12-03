@@ -39,9 +39,10 @@ const MAX_OUTPUT = 512 * 1024;
  * @param {string}   opts.pickCfgPath - absolute path to pick.json
  * @param {string[]} opts.runDirs     - absolute paths to voice-data/<run>/ directories
  * @param {string}   opts.unitsFile   - absolute path to voice/job-inputs/units_v1.json
- * @param {string}   opts.outDir      - absolute output directory (written to reels/<reel>/app/voice/<tag>/)
+ * @param {string}   opts.outDir      - absolute output directory (written to reels/<reel>/voice/vo_vN/)
  * @param {string}   [opts.tag='v1']  - pick tag (e.g. 'v1', 'v2')
  * @param {Record<string,number>} [opts.overrides] - seed overrides from the owner
+ * @param {string}   [opts.scratchDir] - scratch directory for override-patched pick.json (default: beside pickCfgPath)
  * @param {string}   [opts.risoWorkDir] - work folder (AI-PopUp-work root; for RISO_WORK)
  * @param {function} [opts.log]
  * @returns {Promise<{ picksFile, voDir, stdout: string }>}
@@ -49,7 +50,7 @@ const MAX_OUTPUT = 512 * 1024;
 export async function runPicker(opts) {
   const {
     pythonExe, engineDir, pickCfgPath, runDirs, unitsFile, outDir,
-    tag = 'v1', overrides = {}, risoWorkDir, log = () => {},
+    tag = 'v1', overrides = {}, scratchDir, risoWorkDir, log = () => {},
   } = opts;
 
   if (!pythonExe || !fs.existsSync(pythonExe)) {
@@ -63,12 +64,15 @@ export async function runPicker(opts) {
     throw new Error(`pick.json not found: ${stripAbsPaths(pickCfgPath)}`);
   }
 
-  // Apply overrides: write a patched pick.json to the scratch dir if there are any
+  // Apply overrides: write a patched pick.json to scratchDir (not beside pick.json)
   let cfgPath = pickCfgPath;
+  let patchedPath = null;
   if (Object.keys(overrides).length > 0) {
     const original = JSON.parse(fs.readFileSync(pickCfgPath, 'utf8'));
     const patched = applyOverrides(original, overrides);
-    const patchedPath = `${pickCfgPath}.overrides.json`;
+    const patchDir = scratchDir ?? path.dirname(pickCfgPath);
+    if (patchDir !== path.dirname(pickCfgPath)) fs.mkdirSync(patchDir, { recursive: true });
+    patchedPath = path.join(patchDir, 'pick.overrides.json');
     fs.writeFileSync(patchedPath, JSON.stringify(patched), 'utf8');
     cfgPath = patchedPath;
   }
@@ -101,9 +105,9 @@ export async function runPicker(opts) {
   } catch (err) {
     throw new Error(`pick.py failed: ${stripAbsPaths(err.message?.slice(0, 300) ?? 'unknown')}`);
   } finally {
-    // Remove the patched config if we wrote one
-    if (cfgPath !== pickCfgPath) {
-      try { fs.unlinkSync(cfgPath); } catch { /* ok */ }
+    // Remove the patched config if we wrote one (the scratchDir itself is cleaned by the job)
+    if (patchedPath) {
+      try { fs.unlinkSync(patchedPath); } catch { /* ok */ }
     }
   }
 

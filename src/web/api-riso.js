@@ -17,6 +17,7 @@
 // Phone-block: POST /api/riso is in PHONE_BLOCKED (src/web/phone.js).
 import fs from 'node:fs';
 import path from 'node:path';
+import { z } from 'zod';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso } from '../core/util.js';
 import { localTools } from '../core/local-tools.js';
@@ -27,7 +28,7 @@ import { checkReadiness } from '../riso/episode/readiness.js';
 import { isAllowedAudioName } from '../riso/pick/run-picker.js';
 import { readTakes, buildTakesUI } from '../riso/pick/takes-read.js';
 import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
-import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode } from '../riso/steps-store.js';
+import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, insertVoiceStep, withStaleFlags } from '../riso/steps-store.js';
 import { enqueue } from '../jobs/queue.js';
 
 const DISABLED_MSG = 'Turn on Riso reels in Settings first.';
@@ -43,10 +44,11 @@ const STAGE_LABELS = {
   manifest_invalid: 'Manifest invalid',
 };
 
-/** opts are for tests: _reelsRoot overrides the default reels root. */
+/** opts are for tests: _reelsRoot overrides the default reels root; _risoWorkDir overrides localTools().risoWorkDir. */
 export function registerRiso(router, ctx, opts = {}) {
   const { db, getSettings } = ctx;
   const root = () => opts._reelsRoot ?? reelsProjectsRoot();
+  const workDir = () => opts._risoWorkDir ?? localTools().risoWorkDir ?? null;
 
   const requireEnabled = () => {
     if (!getSettings().risoReels?.enabled) {
@@ -169,13 +171,85 @@ export function registerRiso(router, ctx, opts = {}) {
     ok(res, { episode });
   });
 
+  // ---- POST /api/riso/episodes/:id/voice/local ----
+  // Register a voice run from a local folder already under <risoWorkDir>/voice-data/.
+  // Laptop only; flag-gated. The runDir must be a real (non-symlink) directory directly
+  // under voice-data/ and must contain asr.json. Inserts a done voice step, superseding
+  // any older live voice steps for this episode.
+  router.post('/api/riso/episodes/:id/voice/local', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    const body = await readJson(req);
+
+    // Rule 2: strict schema — runDir regex only
+    const schema = z.object({
+      runDir: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'runDir must be a simple folder name (letters, digits, dots, hyphens, underscores; 1-64 chars)'),
+    });
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) {
+      throw invalid(parsed.error.issues[0]?.message ?? 'Invalid request body');
+    }
+    const { runDir } = parsed.data;
+
+    // Resolve voice-data dir
+    const wd = workDir();
+    if (!wd) throw invalid('Riso work directory is not configured. Set risoWorkDir in local-tools.json.');
+    const voiceDataDir = path.join(wd, 'voice-data');
+
+    // The candidate path must be a real directory (not a symlink/junction) directly under voice-data/
+    const candidatePath = path.join(voiceDataDir, runDir);
+    let lstatResult;
+    try { lstatResult = fs.lstatSync(candidatePath); } catch {
+      throw invalid(`Run folder '${runDir}' not found in voice-data.`);
+    }
+    if (lstatResult.isSymbolicLink()) {
+      throw invalid(`Run folder '${runDir}' is a symlink or junction. Only real directories are allowed.`);
+    }
+    if (!lstatResult.isDirectory()) {
+      throw invalid(`'${runDir}' is not a directory.`);
+    }
+
+    // realpath must stay directly under voice-data/ (no traversal)
+    let realVoiceData;
+    let realCandidate;
+    try { realVoiceData = fs.realpathSync.native(voiceDataDir); } catch {
+      throw invalid('voice-data directory does not exist.');
+    }
+    try { realCandidate = fs.realpathSync.native(candidatePath); } catch {
+      throw invalid(`Run folder '${runDir}' could not be resolved.`);
+    }
+    if (!strictlyInside(realVoiceData, realCandidate)) {
+      throw invalid(`Run folder '${runDir}' must be directly inside voice-data.`);
+    }
+
+    // Must contain asr.json
+    const asrPath = path.join(realCandidate, 'asr.json');
+    if (!fs.existsSync(asrPath)) {
+      throw invalid(`Run folder '${runDir}' does not contain asr.json.`);
+    }
+
+    // Insert done voice step, superseding older ones
+    const step = insertVoiceStep(db, {
+      episodeId: episode.id,
+      inputKey: `voice:local:${runDir}`,
+      status: 'done',
+      result: { runDir, source: 'local' },
+    });
+
+    ok(res, { stepId: step.id, episodeId: episode.id, runDir });
+  });
+
   // ---- GET /api/riso/episodes/:id ----
   router.get('/api/riso/episodes/:id', async (req, res, params) => {
     requireEnabled();
     const episode = getEpisodeById(db, params.id);
     if (!episode) throw notFound('Episode');
 
-    const steps = listStepsForEpisode(db, episode.id);
+    const rawSteps = listStepsForEpisode(db, episode.id);
+    const steps = withStaleFlags(rawSteps);
 
     // Run the ready check if the reel folder is accessible and root is set
     let readiness = null;
@@ -238,7 +312,7 @@ export function registerRiso(router, ctx, opts = {}) {
 
     // Refuse if there is already an active timeline job for this episode
     const activeCheck = db.get(
-      "SELECT j.id FROM jobs j JOIN riso_steps s ON j.payload->>'$.stepId' = s.id WHERE s.episode_id = ? AND s.kind = 'timeline' AND j.status IN ('queued','running') LIMIT 1",
+      "SELECT j.id FROM jobs j JOIN riso_steps s ON j.payload_json->>'$.stepId' = s.id WHERE s.episode_id = ? AND s.kind = 'timeline' AND j.status IN ('queued','running') LIMIT 1",
       episode.id,
     );
     if (activeCheck) throw conflict('A timeline build is already running for this episode', 'Wait for it to finish or cancel it first.');
@@ -247,20 +321,27 @@ export function registerRiso(router, ctx, opts = {}) {
     const { insertStep, getLiveStep } = await import('../riso/steps-store.js');
     const { getActivePack } = await import('../riso/engine/pack.js');
     const { paths } = await import('../config.js');
-    const { computeInputKey } = await import('../riso/engine/input-key.js');
 
     const activePack = getActivePack(paths.data);
     const engineSha = activePack?.sha12 ?? 'none';
-    const voiceStep = getLiveStep(db, episode.id, 'voice');
-    if (!voiceStep) throw conflict('No accepted voice step. Accept a voice run first.', 'Go to Takes and accept a narration.');
 
-    // A simple input key: voice step id + engine sha (full snapshot key is computed inside the job)
-    const inputKey = `tl:${voiceStep.id}:${engineSha}`;
+    // Rule 4: parent must be the accepted pick step
+    const pickStep = getLiveStep(db, episode.id, 'pick');
+    if (!pickStep || pickStep.status !== 'accepted') {
+      throw conflict('Pick the takes and accept the narration first.', 'Go to Takes, run Pick, then accept a narration.');
+    }
+    const pickResult = pickStep.result_json ? JSON.parse(pickStep.result_json) : {};
+    if (!pickResult.voiceDir) {
+      throw conflict('Pick result has no voice folder. Run the pick job again.', 'Go to Takes and run Pick.');
+    }
+
+    // A simple input key: pick step id + engine sha (full snapshot key is computed inside the job)
+    const inputKey = `tl:${pickStep.id}:${engineSha}`;
     const step = insertStep(db, {
       episodeId: episode.id,
       kind: 'timeline',
       status: 'queued',
-      parentId: voiceStep.id,
+      parentId: pickStep.id,
       inputKey,
       engineSha,
     });
