@@ -59,7 +59,7 @@ function buildMainList(doc, { getRisoEnabled, onPick }) {
 
 function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
   const isRecord = target === 'record';
-  const makeLink = (id) => isRecord ? `#/record/${id}` : `#/videos/${id}/tools?tab=fullai`;
+  const makeLink = (id) => (isRecord ? `#/record/${encodeURIComponent(id)}` : `#/videos/${encodeURIComponent(id)}/tools?tab=fullai`);
 
   const wrap = doc.createElement('div');
   wrap.className = 'chooser-substep';

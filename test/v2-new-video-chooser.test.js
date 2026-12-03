@@ -558,3 +558,28 @@ test('Fix 4: makeNav(enabled) correctly adds/removes Series — no page reload n
   navState = makeNav(Boolean({ enabled: false }.enabled));
   assert.ok(!navState.some((n) => n.key === 'series'), 'series removed when disabled again');
 });
+
+// 3 Dec review: the app passed `getVideos: async () => []`, so in the real app the pick step always said "no drafts"
+// (the fake-API tests could not see it), and ids went into the links unencoded.
+test('review: sub-step links encode the video id', async () => {
+  const { openNewVideoChooser } = await import('../public/v2/ui/new-video-chooser.js');
+  const { doc: d } = shellDocument();
+  d.body.append(d.createElement('button'));
+  const vids = Promise.resolve([{ id: 'a b/c?d', title: 'Odd id' }]);
+  openNewVideoChooser({ doc: d, getRisoEnabled: () => false, getVideos: () => vids, onNavigate: () => {} });
+  const dialog = d.querySelector('dialog');
+  dialog.querySelector('[data-chooser-target="record"]').click();
+  await vids;
+  await new Promise((r) => setTimeout(r, 0));
+  const href = dialog.querySelector('.chooser-video-link')?.getAttribute('href');
+  assert.equal(href, '#/record/a%20b%2Fc%3Fd');
+});
+
+test('review: the app gives the chooser the real video list (never an empty stub)', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../public/v2/app.js', import.meta.url), 'utf8');
+  const block = src.slice(src.indexOf('startChooserListener({'), src.indexOf('startChooserListener({') + 900);
+  assert.ok(!/getVideos:\s*async\s*\(\)\s*=>\s*\[\]/.test(block), 'getVideos must not be an empty stub');
+  assert.match(block, /loadVideos\(\)/, 'getVideos reads the shared video snapshot');
+  assert.match(block, /recentVideos\(/, 'newest first, ideas left out (the Videos page rule)');
+});
