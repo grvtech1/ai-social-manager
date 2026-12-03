@@ -59,7 +59,14 @@ export async function render(pageEl, rest, params, deps = {}) {
     } catch (err) {
       if (!alive) return;
       if (err?.code === 'riso_disabled' || err?.status === 409) {
-        pageEl.innerHTML = `<div class="sr-disabled" data-riso-disabled><p>${escapeHtml(T.disabled)}</p></div>`;
+        // Create a real child element (so querySelector finds it in both real and fake DOM).
+        // Use innerHTML on the wrapper for the link HTML (also readable via .innerHTML in tests).
+        const wrap = doc.createElement('div');
+        wrap.className = 'sr-disabled';
+        wrap.setAttribute('data-riso-disabled', '');
+        wrap.innerHTML = `<p>${escapeHtml(T.disabled)} <a href="#/settings/system?tab=advanced">${escapeHtml(T.disabledSettingsLink)}</a></p>`;
+        pageEl.innerHTML = '';
+        pageEl.append(wrap);
         return;
       }
       pageEl.innerHTML = listFailed(failText(err));

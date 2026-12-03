@@ -497,7 +497,7 @@ export const settingsA = {
   },
   system: {
     title: 'System', summary: 'Stop publishing, pause background work, and keep backups. The app only runs scheduled work while this PC is on and awake.', tabsLabel: 'System sections',
-    tabs: { safety: 'Safety and backups', jobs: 'Jobs', health: 'Health', costs: 'Costs and Kaggle', data: 'Data and logs', advanced: 'Backup and Kaggle settings', research: 'Research and reports' },
+    tabs: { safety: 'Safety and backups', jobs: 'Jobs', health: 'Health', costs: 'Costs and Kaggle', data: 'Data and logs', advanced: 'Backup and Kaggle settings', research: 'Research and reports', riso: 'Series (Riso)', risoSub: 'Enable the Riso episode Series page and menu item.' },
     onlyLaptop: 'Only on the laptop', // the reason Release and a switch that resumes are unavailable on a phone (a stop and a pause are allowed there)
     estop: {
       title: 'Emergency stop', on: 'Stopped', off: 'Not stopped', onText: 'Publishing is stopped. Nothing goes out, and uploads in progress are paused.', offText: 'Stops all publishing at once. Uploads in progress pause and carry on from where they stopped when you release it.',
@@ -592,6 +592,7 @@ export const settingsA = {
       snapshotAges: { label: 'When to measure a post (hours after posting, one per line)', hint: 'Up to 6 times.' },
       reportDay: { label: 'Weekly report day', options: { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' } }, reportTime: { label: 'Weekly report time' },
       minPosts: { label: 'Posts needed before groups are compared (2 to 50)' }, keepOnKaggle: { label: 'Keep the job files on Kaggle after a batch', hint: 'Off means they are deleted from Kaggle. Off is recommended.' },
+      risoReelsEnabled: { label: 'Show Series in the menu and enable the Series page' },
     },
   },
 };

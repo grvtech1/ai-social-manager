@@ -10,10 +10,10 @@ const current = (on) => (on ? ' aria-current="page"' : '');
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** The five items for #bottom-nav (it is drawn after <main>). F2's hooks are kept: data-nav, data-shell="more". */
-export function bottomNav({ route = '', counts = {} } = {}) {
+export function bottomNav({ route = '', counts = {}, navItems = NAV } = {}) {
   const item = (n) => `<a href="${esc(n.hash)}" data-nav="${esc(n.key)}"${current(n.key === route)}><span class="pill">${icon(n.icon)}${badgeFor(n.key, counts)}</span>${esc(S.nav[n.key])}</a>`;
-  const more = `<button type="button" data-shell="more" data-nav="more-p" aria-haspopup="dialog"${current(inMore(route))}><span class="pill">${icon('more')}</span>${esc(S.nav.more)}</button>`;
-  return NAV.filter((n) => n.phone === 'bar').map(item).join('') + more;
+  const more = `<button type="button" data-shell="more" data-nav="more-p" aria-haspopup="dialog"${current(inMore(route, navItems))}><span class="pill">${icon('more')}</span>${esc(S.nav.more)}</button>`;
+  return navItems.filter((n) => n.phone === 'bar').map(item).join('') + more;
 }
 
 const node = (doc, tag, attrs = {}, ...kids) => {
@@ -36,11 +36,11 @@ function iconNode(doc, name) {
  * The body of the More sheet: pages behind More (the open one marked), theme, keyboard help, the backup line and a status line.
  * Returns { node, statusEl }; statusEl is a live region INSIDE the sheet (the page's regions are inert behind a modal).
  */
-export function moreSheetNode(doc, { route = '', backup = '' } = {}) {
+export function moreSheetNode(doc, { route = '', backup = '', navItems = NAV } = {}) {
   const link = (n) => node(doc, 'a', { href: n.hash, 'aria-current': n.key === route ? 'page' : null }, iconNode(doc, n.icon), S.nav[n.key]);
   const theme = node(doc, 'button', { class: 'btn btn-quiet more-theme', type: 'button', 'data-shell': 'theme' });
   const keys = node(doc, 'button', { class: 'btn btn-quiet pp-more-keys', type: 'button', 'data-action': 'keys', 'aria-keyshortcuts': '?' }, S.shell.keysHelp);
-  const list = node(doc, 'div', { class: 'subnav' }, ...NAV.filter((n) => n.phone === 'more').map(link), theme, keys);
+  const list = node(doc, 'div', { class: 'subnav' }, ...navItems.filter((n) => n.phone === 'more').map(link), theme, keys);
   const note = backup ? node(doc, 'p', { class: 'pp-more-note', 'data-backup': '' }, backup) : null;
   const statusEl = node(doc, 'p', { class: 'u-sr-only', role: 'status' });
   const root = node(doc, 'nav', { class: 'sheet-body', 'aria-label': S.nav.moreTitle, 'data-more-sheet': '' }, list, ...(note ? [note] : []), statusEl);
@@ -55,7 +55,7 @@ export function moreSheetNode(doc, { route = '', backup = '' } = {}) {
  * @param {Document} [deps.doc]
  * @param {{setTimeout: Function, clearTimeout: Function}} [deps.timers]
  */
-export function createMoreSheet({ present, getRoute, getBackup = () => '', doc = document, timers = globalThis }) {
+export function createMoreSheet({ present, getRoute, getNavItems = () => NAV, getBackup = () => '', doc = document, timers = globalThis }) {
   let handle = null;
   let opening = false;
   let closeWhenReady = false;
@@ -76,7 +76,7 @@ export function createMoreSheet({ present, getRoute, getBackup = () => '', doc =
       if (opening || handle) return;
       opening = true;
       closeWhenReady = false;
-      const built = moreSheetNode(doc, { route: getRoute(), backup: getBackup() });
+      const built = moreSheetNode(doc, { route: getRoute(), backup: getBackup(), navItems: getNavItems() });
       sayer = createSayer(built.statusEl, timers);
       const onClose = () => { handle = null; sayer?.cancel(); sayer = null; };
       try {

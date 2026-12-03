@@ -54,18 +54,18 @@ export const badgeFor = (navKey, counts = {}) => {
 };
 
 /** A page that lives behind More marks the More button as current too. */
-export const inMore = (route) => NAV.some((n) => n.key === route && n.phone === 'more');
+export const inMore = (route, navItems = NAV) => navItems.some((n) => n.key === route && n.phone === 'more');
 
 const current = (on) => (on ? ' aria-current="page"' : '');
 
 /** The tabs and the More button, for #tab-nav. `route` is the nav key of the open page (the router's route.nav). */
-export function railNav({ route = '', counts = {} } = {}) {
+export function railNav({ route = '', counts = {}, navItems = NAV } = {}) {
   const tab = (n) => {
     const cls = n.tab ? ` class="${esc(n.tab)}"` : '';
     return `<a${cls} href="${esc(n.hash)}" data-nav="${esc(n.key)}"${current(n.key === route)}>${icon(n.icon)}<span class="lbl">${esc(S.nav[n.key])}</span>${badgeFor(n.key, counts)}</a>`;
   };
-  const more = `<button class="nav-more" type="button" data-shell="more" data-nav="more" aria-haspopup="dialog"${current(inMore(route))}>${icon('more')}<span class="lbl">${esc(S.nav.more)}</span></button>`;
-  return NAV.filter((n) => n.tab !== null).map(tab).join('') + more;
+  const more = `<button class="nav-more" type="button" data-shell="more" data-nav="more" aria-haspopup="dialog"${current(inMore(route, navItems))}>${icon('more')}<span class="lbl">${esc(S.nav.more)}</span></button>`;
+  return navItems.filter((n) => n.tab !== null).map(tab).join('') + more;
 }
 
 /** Writes new counts into every badge under `root`. A key that is missing or not a positive whole number hides its badge. */
