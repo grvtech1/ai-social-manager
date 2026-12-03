@@ -44,6 +44,7 @@ export const EXCLUDED = new Set([
   '.gitignore',
   '.git',
   '__pycache__',
+  '.pytest_cache',
 ]);
 
 /**
@@ -91,6 +92,7 @@ export const ENGINE_FILES = [
   'sheet.py',
   'stills.mjs',
   'sync.mjs',
+  'transitions.js',
   'v3-layout.js',
   // subdirectories (copied recursively)
   'assets',
@@ -456,6 +458,13 @@ export async function importPack(srcDir, dataRoot) {
     {
       const erl = fs.lstatSync(engineRoot);
       if (erl.isSymbolicLink()) throw unsafe('riso-engine directory is a symlink after creation');
+    }
+
+    // A newer engine may add a module its sync.mjs needs (v3 added transitions.js): a pack without it renders
+    // nothing. Stop here with the name, so the app is updated, instead of writing an incomplete pack.
+    const unknown = fs.readdirSync(absRoot).filter((name) => !ENGINE_FILES.includes(name) && !EXCLUDED.has(name));
+    if (unknown.length > 0) {
+      throw Object.assign(new Error(`The engine has files this app does not know yet: ${unknown.join(', ')}. Update the app before importing this engine.`), { code: 'riso_engine_unknown_files' });
     }
 
     const files = collectEngineFiles(absRoot);
