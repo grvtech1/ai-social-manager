@@ -19,8 +19,12 @@ import { reelsProjectsRoot } from './reels-paths.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
 import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
-import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode } from '../riso/steps-store.js';
+import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, getLiveStep } from '../riso/steps-store.js';
 import { enqueue } from '../jobs/queue.js';
+import { z } from 'zod';
+// Phase 6: voice run routes
+import { queueRisoVoiceRun, cancelRisoVoiceRun, getRisoVoiceRun, savedKaggleOwners } from '../riso/voice/launch.js';
+import { activeVoiceRunCount } from '../riso/voice/slots.js';
 
 const DISABLED_MSG = 'Turn on Riso reels in Settings first.';
 
@@ -35,9 +39,14 @@ const STAGE_LABELS = {
   manifest_invalid: 'Manifest invalid',
 };
 
+const VoiceBodySchema = z.object({
+  account: z.string().optional(),
+  seeds: z.array(z.number().int().min(0)).min(1).max(16).optional(),
+}).strict();
+
 /** opts are for tests: _reelsRoot overrides the default reels root. */
 export function registerRiso(router, ctx, opts = {}) {
-  const { db, getSettings } = ctx;
+  const { db, getSettings, secrets } = ctx;
   const root = () => opts._reelsRoot ?? reelsProjectsRoot();
 
   const requireEnabled = () => {
@@ -217,5 +226,74 @@ export function registerRiso(router, ctx, opts = {}) {
     });
 
     ok(res, { jobId: job.id, episodeId: params.id, mode });
+  });
+
+  // ---- POST /api/riso/episodes/:id/voice ----
+  // Queue a Kaggle voice run for a riso episode. Laptop only; flag-gated.
+  // Body: { account?: string, seeds?: number[] }
+  // Refused when: flag off, slots full, token missing, account unsaved, overBudget.
+  router.post('/api/riso/episodes/:id/voice', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    const raw = await readJson(req);
+    const parsed = VoiceBodySchema.safeParse(raw ?? {});
+    if (!parsed.success) throw invalid('Invalid voice run request: ' + parsed.error.issues.map((i) => i.message).join(', '));
+    const { account, seeds } = parsed.data;
+
+    // Load voice units from the episode's voice/job-inputs/units_v1.json.
+    const reelRoot = root();
+    if (!reelRoot) throw invalid('Riso reels root is not configured');
+    const unitsPath = path.join(reelRoot, episode.reel_rel, 'voice', 'job-inputs', 'units_v1.json');
+    let units = [];
+    try {
+      const raw2 = JSON.parse(fs.readFileSync(unitsPath, 'utf8'));
+      units = Array.isArray(raw2) ? raw2 : (raw2.units ?? []);
+    } catch {
+      throw invalid('Voice units file not found (voice/job-inputs/units_v1.json). Has Claude written the voice units?');
+    }
+
+    // Find or create the voice step for this episode.
+    const liveVoiceStep = getLiveStep ? getLiveStep(db, episode.id, 'voice') : null;
+    if (!liveVoiceStep) throw conflict('No live voice step for this episode. The app will create one when the voice run starts.');
+
+    const result = queueRisoVoiceRun(db, getSettings(), secrets, {
+      episodeId: episode.id,
+      stepId: liveVoiceStep.id,
+      units,
+      account: account ?? null,
+      seeds: seeds ?? null,
+    });
+
+    ok(res, { runId: result.runId, episodeId: episode.id });
+  });
+
+  // ---- POST /api/riso/voice/:runId/cancel ----
+  router.post('/api/riso/voice/:runId/cancel', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const run = cancelRisoVoiceRun(db, params.runId);
+    ok(res, { runId: run.id, status: run.status });
+  });
+
+  // ---- GET /api/riso/voice/accounts ----
+  // Returns the list of Kaggle accounts available for voice runs.
+  // His account (slot 1) is always first if saved; brothers only if saved and known.
+  // Never returns token values.
+  router.get('/api/riso/voice/accounts', async (req, res) => {
+    requireEnabled();
+    const settings = getSettings();
+    const known = savedKaggleOwners(db, secrets);
+    const runsInUse = activeVoiceRunCount(db);
+    const max = settings.risoReels?.maxKaggleVoiceRuns ?? 2;
+    ok(res, {
+      accounts: known.map((k) => ({ owner: k.owner, slot: k.slot, isDefault: k.slot === 1 })),
+      runsInUse,
+      maxRuns: max,
+      slotsAvailable: runsInUse < max,
+    });
   });
 }

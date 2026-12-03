@@ -64,6 +64,10 @@ import { engineReelsJob } from './engine-reels.js'; // R3-PORT
 import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
 // Phase 2B: riso.file job and its app module dependencies
 import { risoFileJob } from '../riso/file/riso-file-job.js';
+// Phase 6: riso voice runs on Kaggle
+import { dispatchRisoVoiceRun } from '../riso/voice/dispatch.js';
+import { pollRisoVoiceRun } from '../riso/voice/poll.js';
+import { collectRisoVoiceTakes } from '../riso/voice/collect.js';
 import { addEvidenceFromUrl } from '../research/evidence.js';
 import { createContentItem, addVersion } from '../content/store.js';
 import { validatePackage } from '../content/package-schema.js';
@@ -688,5 +692,21 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
 
       return risoFileJob(payload, { db, paths: appPaths, getSettings, appMods, log: ctx.log });
     },
+
+    // Phase 6: Kaggle voice run for a riso episode (dispatch).
+    // Payload: { runId }
+    // Laptop only; queued via POST /api/riso/episodes/:id/voice.
+    'riso.voice.dispatch': (payload, ctx) =>
+      dispatchRisoVoiceRun({ db, secrets: ctx.secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
+
+    // Phase 6: poll the Kaggle notebook for a riso takes run.
+    // Payload: { runId }
+    'riso.voice.poll': (payload, ctx) =>
+      pollRisoVoiceRun({ db, secrets: ctx.secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
+
+    // Phase 6: download the raw takes from the completed Kaggle notebook.
+    // Payload: { runId }
+    'riso.voice.collect': (payload, ctx) =>
+      collectRisoVoiceTakes({ db, secrets: ctx.secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
   };
 }
