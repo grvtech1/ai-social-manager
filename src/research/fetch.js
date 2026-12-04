@@ -146,7 +146,7 @@ export function connectGet(url, { signal, headers = {}, lookup } = {}) {
  */
 /** ASM_OFFLINE=1 (the API tests' server): refuse before any lookup or socket. No test may touch the network, and the
   * start-up research run fetching live feeds held the one worker past the tests' waits on a slow network (4 Dec 2026). */
-function refuseOffline(url) {
+export function refuseOffline(url) {
   if (process.env.ASM_OFFLINE === '1') throw new AppError('offline', `Network is off (ASM_OFFLINE=1): ${String(url).slice(0, 80)}`);
 }
 

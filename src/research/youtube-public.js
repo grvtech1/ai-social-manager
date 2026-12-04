@@ -4,6 +4,7 @@
 // 100 calls/day; videos/channels/playlistItems cost 1 unit each from the 10,000-unit pool.
 // The app caps itself well below both so your project keeps headroom.
 import { IntegrationError } from '../core/errors.js';
+import { refuseOffline } from './fetch.js';
 import { jaccard, keywords, localDate, newId, nowIso, parseJson } from '../core/util.js';
 
 const API = 'https://www.googleapis.com/youtube/v3';
@@ -27,6 +28,7 @@ function useQuota(db, endpoint, tz) {
 
 export function createYoutubePublic({ db, apiKey, timeZone = 'Asia/Kolkata', fetchImpl = (...a) => fetch(...a) }) {
   async function get(endpoint, params) {
+    refuseOffline(API); // ASM_OFFLINE=1: refuse before quota and outside the retryable catch (no key in the message)
     useQuota(db, endpoint, timeZone);
     const qs = new URLSearchParams({ ...params, key: apiKey });
     let res;
@@ -70,6 +72,7 @@ export function createYoutubePublic({ db, apiKey, timeZone = 'Asia/Kolkata', fet
   // Source: https://developers.google.com/youtube/v3/docs/videos/batchGetStats (Jun 2026)
   async function batchStats(ids) {
     if (!ids.length) return [];
+    refuseOffline(API);
     const qs = new URLSearchParams({ part: 'statistics', id: ids.slice(0, 50).join(','), key: apiKey });
     let res;
     try {
