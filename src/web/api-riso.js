@@ -939,7 +939,7 @@ export function registerRiso(router, ctx, opts = {}) {
       } catch {}
 
       const episode = episodeById.get(run.episode_id);
-      const inUse = inUseRunIds.has(run.id);
+      const inUse = inUseRunIds.has(run.id) || !VOICE_RUN_FINISHED.has(run.status);
 
       runs.push(Object.freeze({
         runId: run.id,
@@ -958,6 +958,7 @@ export function registerRiso(router, ctx, opts = {}) {
   // Body: { runIds: string[] } — each matching /^rvr_[a-z0-9]+$/, max 50.
   // Refuses any run that is in use by a live voice or pick step.
   // Never deletes the .app-run.json marker or non-wav files.
+  const VOICE_RUN_FINISHED = new Set(['done', 'failed', 'cancelled']);
   const FreeBodySchema = z.object({
     runIds: z.array(z.string().regex(/^rvr_[a-z0-9]+$/)).max(50),
   }).strict();
@@ -991,17 +992,20 @@ export function registerRiso(router, ctx, opts = {}) {
     const freed = [];
     const refused = [];
 
-    for (const runId of runIds) {
+    // Check every run before deleting anything: a refusal must never leave some runs already freed.
+    const rows = runIds.map((runId) => ({ runId, run: db.get('SELECT * FROM riso_voice_runs WHERE id = ?', runId) }));
+    for (const { runId, run } of rows) {
+      // A run that has not finished (still on Kaggle or downloading) has no step result yet but is busy.
+      if (run && (inUseRunIds.has(runId) || !VOICE_RUN_FINISHED.has(run.status))) {
+        throw new AppError('riso_run_in_use', `Voice run ${runId} is still in use and cannot be freed.`, { status: 409 });
+      }
+    }
+
+    for (const { runId, run } of rows) {
       // Must have a DB row
-      const run = db.get('SELECT * FROM riso_voice_runs WHERE id = ?', runId);
       if (!run) {
         refused.push({ runId, reason: 'not found in DB' });
         continue;
-      }
-
-      // Must not be in use
-      if (inUseRunIds.has(runId)) {
-        throw new AppError('riso_run_in_use', `Voice run ${runId} is in use by a live step and cannot be freed.`, { status: 409 });
       }
 
       const runDir = path.join(voiceDataDir, runId);

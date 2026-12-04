@@ -584,6 +584,48 @@ test('POST /api/riso/takes/free: deletes wav files for a valid free run', async 
   assert.ok(!fs.existsSync(wavFile), 'wav file should be deleted');
 });
 
+function addRun(w, ep, runId, status) {
+  const runDir = path.join(w.workDir, 'voice-data', runId);
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(path.join(runDir, '.app-run.json'), JSON.stringify({ runId }));
+  const wav = path.join(runDir, 'unit_01.wav');
+  fs.writeFileSync(wav, Buffer.alloc(256));
+  const now = new Date().toISOString();
+  w.db.run(
+    `INSERT INTO riso_voice_runs (id, episode_id, step_id, status, seeds_json, units_sha, run_name, created_at, updated_at)
+     VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?)`,
+    runId, ep.id, `rs_${runId}`, status, runId, `asm-riso-${runId}`, now, now,
+  );
+  return wav;
+}
+
+test('POST /api/riso/takes/free: one busy run in the list means nothing is deleted (4 Dec review)', async (t) => {
+  const w = world(t);
+  const ep = insertEpisode(w.db, { reelRel: 'ep-mix', series: 'test', number: 5, title: 'Mix', manifestSha: 'sha5' });
+  const freeWav = addRun(w, ep, 'rvr_mixfree', 'done');
+  const busyWav = addRun(w, ep, 'rvr_mixbusy', 'done');
+  const voiceStep = insertStep(w.db, { episodeId: ep.id, kind: 'voice', status: 'done', inputKey: 'voice:sha5' });
+  updateStep(w.db, voiceStep.id, { status: 'done', resultJson: { runDir: 'rvr_mixbusy', source: 'kaggle', runId: 'rvr_mixbusy' } });
+
+  const res = await w.call('POST', '/api/riso/takes/free', { runIds: ['rvr_mixfree', 'rvr_mixbusy'] });
+  assert.equal(res.status, 409);
+  assert.ok(fs.existsSync(freeWav), 'the free run listed first is not deleted either');
+  assert.ok(fs.existsSync(busyWav));
+});
+
+test('POST /api/riso/takes/free: a run still downloading is busy even before its step has a result (4 Dec review)', async (t) => {
+  const w = world(t);
+  const ep = insertEpisode(w.db, { reelRel: 'ep-dl', series: 'test', number: 6, title: 'Downloading', manifestSha: 'sha6' });
+  const wav = addRun(w, ep, 'rvr_downloading', 'downloading');
+  insertStep(w.db, { episodeId: ep.id, kind: 'voice', status: 'running', inputKey: 'voice:sha6' }); // no result yet
+
+  const res = await w.call('POST', '/api/riso/takes/free', { runIds: ['rvr_downloading'] });
+  assert.equal(res.status, 409);
+  assert.ok(fs.existsSync(wav));
+  const space = await w.call('GET', '/api/riso/takes/space');
+  assert.equal(space.json.data.runs.find((r) => r.runId === 'rvr_downloading')?.inUse, true);
+});
+
 // ── Disk band tests ────────────────────────────────────────────────────────────
 
 test('GET /api/riso/status: disk band is ok when scratch free >= 10 GB', async (t) => {
