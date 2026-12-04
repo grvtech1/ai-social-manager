@@ -85,6 +85,103 @@ document.getElementById('view').append(page);
 window.__ready = true;
 `;
 
+// ---- Step flow fixtures (Phase 2) ----
+
+// Stills done: test that note + buttons appear, and send-note calls the right route.
+const STILLS_DONE_FIXTURE_JS = `
+import { render } from '/v2/features/series/series.route.js';
+const now = new Date().toISOString();
+const ep = { id: 'ep_001', reel_rel: 'ai-moe-ep4', series: 'AI andar se', number: 4, title: 'MoE', stage: 'stills_done', stageLabel: 'Stills done', created_at: now, updated_at: now, manifest_sha: 'abc123', content_id: null };
+const steps = [
+  { id: 'rs_v01', kind: 'voice', status: 'accepted', stale: false, created_at: now, result_json: JSON.stringify({ runDir: 'ep4-run1' }) },
+  { id: 'rs_p01', kind: 'pick', status: 'accepted', stale: false, created_at: now, result_json: JSON.stringify({ voiceDir: 'ep4-run1', picksFile: 'voice/picks_v1.json' }) },
+  { id: 'rs_tl01', kind: 'timeline', status: 'done', stale: false, created_at: now, result_json: JSON.stringify({ readcheck: { ok: true, total: 10, lines: [] } }) },
+  { id: 'rs_st01', kind: 'stills', status: 'done', stale: false, created_at: now, result_json: JSON.stringify({ sheetRel: 'stills/sheet.jpg', count: 42 }) },
+];
+window.__calls = [];
+const api = async (method, path, body) => {
+  window.__calls.push({ method, path, body });
+  if (path.startsWith('/api/riso/episodes/ep_001')) return { episode: ep, steps, readiness: { stage: 'stills_done', stageLabel: 'Stills done', scriptLines: 18, unitCount: 21, checks: [] } };
+  return {};
+};
+const page = document.createElement('div');
+await render(page, ['ep_001'], {}, { api, say() {}, hostname: 'localhost' });
+document.getElementById('view').append(page);
+window.__ready = true;
+`;
+
+// Render done: test that video player appears and no Cancel.
+const RENDER_DONE_FIXTURE_JS = `
+import { render } from '/v2/features/series/series.route.js';
+const now = new Date().toISOString();
+const ep = { id: 'ep_001', reel_rel: 'ai-moe-ep4', series: 'AI andar se', number: 4, title: 'MoE', stage: 'filed', stageLabel: 'Filed', created_at: now, updated_at: now, manifest_sha: 'abc123', content_id: null };
+const steps = [
+  { id: 'rs_v01', kind: 'voice', status: 'accepted', stale: false, created_at: now, result_json: JSON.stringify({ runDir: 'ep4-run1' }) },
+  { id: 'rs_p01', kind: 'pick', status: 'accepted', stale: false, created_at: now, result_json: null },
+  { id: 'rs_tl01', kind: 'timeline', status: 'done', stale: false, created_at: now, result_json: null },
+  { id: 'rs_st01', kind: 'stills', status: 'accepted', stale: false, created_at: now, result_json: null },
+  { id: 'rs_r01', kind: 'render', status: 'done', stale: false, created_at: now, result_json: null },
+];
+window.__calls = [];
+const api = async (method, path, body) => {
+  window.__calls.push({ method, path, body });
+  if (path.startsWith('/api/riso/episodes/ep_001')) return { episode: ep, steps, readiness: { stage: 'filed', stageLabel: 'Filed', scriptLines: 18, unitCount: 21, checks: [] } };
+  return {};
+};
+const page = document.createElement('div');
+await render(page, ['ep_001'], {}, { api, say() {}, hostname: 'localhost' });
+document.getElementById('view').append(page);
+window.__ready = true;
+`;
+
+// Phone view: non-laptop host, stills done — shows NO write buttons in step sections.
+const PHONE_STILLS_FIXTURE_JS = `
+import { render } from '/v2/features/series/series.route.js';
+const now = new Date().toISOString();
+const ep = { id: 'ep_001', reel_rel: 'ai-moe-ep4', series: 'AI andar se', number: 4, title: 'MoE', stage: 'stills_done', stageLabel: 'Stills done', created_at: now, updated_at: now, manifest_sha: 'abc123', content_id: null };
+const steps = [
+  { id: 'rs_v01', kind: 'voice', status: 'accepted', stale: false, created_at: now, result_json: null },
+  { id: 'rs_p01', kind: 'pick', status: 'accepted', stale: false, created_at: now, result_json: JSON.stringify({ voiceDir: 'ep4-run1', picksFile: 'voice/picks_v1.json' }) },
+  { id: 'rs_tl01', kind: 'timeline', status: 'done', stale: false, created_at: now, result_json: null },
+  { id: 'rs_st01', kind: 'stills', status: 'done', stale: false, created_at: now, result_json: JSON.stringify({ sheetRel: 'stills/sheet.jpg', count: 10 }) },
+];
+window.__calls = [];
+const api = async (method, path, body) => {
+  window.__calls.push({ method, path, body });
+  if (path.startsWith('/api/riso/episodes/ep_001')) return { episode: ep, steps, readiness: { stage: 'stills_done', stageLabel: 'Stills done', scriptLines: 10, unitCount: 12, checks: [] } };
+  return {};
+};
+const page = document.createElement('div');
+await render(page, ['ep_001'], {}, { api, say() {}, hostname: '192.168.1.5' });
+document.getElementById('view').append(page);
+window.__ready = true;
+`;
+
+// Takes fixture: pick step accepted, voice step accepted — load takes for the audio route test.
+const TAKES_FIXTURE_JS = `
+import { render } from '/v2/features/series/series.route.js';
+const now = new Date().toISOString();
+const ep = { id: 'ep_001', reel_rel: 'ai-moe-ep4', series: 'AI andar se', number: 4, title: 'MoE', stage: 'voice_ready', stageLabel: 'Voice done', created_at: now, updated_at: now, manifest_sha: 'abc123', content_id: null };
+const steps = [
+  { id: 'rs_v01', kind: 'voice', status: 'accepted', stale: false, created_at: now, result_json: JSON.stringify({ runDir: 'ep4-run1' }) },
+  { id: 'rs_p01', kind: 'pick', status: 'done', stale: false, created_at: now, result_json: JSON.stringify({ voiceDir: 'ep4-run1', picksFile: 'voice/picks_v1.json' }) },
+];
+window.__calls = [];
+const api = async (method, path, body) => {
+  window.__calls.push({ method, path, body });
+  if (path.startsWith('/api/riso/episodes/ep_001')) return { episode: ep, steps, readiness: { stage: 'voice_ready', stageLabel: 'Voice done', scriptLines: 10, unitCount: 2, checks: [] } };
+  if (path.startsWith('/api/riso/steps/rs_p01/takes')) return { takes: [
+    { unitId: 'u1', pickedSeed: 7, missing: false, takes: [{ seed: 7, heard: 'hello world', score: 0.95 }] },
+    { unitId: 'u2', pickedSeed: 3, missing: false, takes: [{ seed: 3, heard: 'goodbye', score: 0.88 }] },
+  ], missing: [] };
+  return {};
+};
+const page = document.createElement('div');
+await render(page, ['ep_001'], {}, { api, say() {}, hostname: 'localhost' });
+document.getElementById('view').append(page);
+window.__ready = true;
+`;
+
 function startFixtureServer() {
   const v2css = fs.readFileSync(path.join(PUBLIC, 'v2', 'css', 'v2.css'), 'utf8');
   const cssText = v2css.includes('features/series.css') ? v2css : `${v2css}\n@import url('./features/series.css') layer(features);`;
@@ -97,6 +194,14 @@ function startFixtureServer() {
     '/fixture-off.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-off.js')],
     '/fixture-fail.js': ['text/javascript', FAIL_FIXTURE_JS],
     '/fixture-fail.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-fail.js')],
+    '/fixture-stills.js': ['text/javascript', STILLS_DONE_FIXTURE_JS],
+    '/fixture-stills.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-stills.js')],
+    '/fixture-render-done.js': ['text/javascript', RENDER_DONE_FIXTURE_JS],
+    '/fixture-render-done.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-render-done.js')],
+    '/fixture-phone-stills.js': ['text/javascript', PHONE_STILLS_FIXTURE_JS],
+    '/fixture-phone-stills.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-phone-stills.js')],
+    '/fixture-takes.js': ['text/javascript', TAKES_FIXTURE_JS],
+    '/fixture-takes.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-takes.js')],
     '/v2/css/fixture.css': ['text/css', cssText],
   };
   const server = http.createServer((req, res) => {
@@ -264,4 +369,66 @@ test('series list: the flag-off panel says nothing in the assertive region', { s
   await open('fixture-off', { width: 1440 });
   await sleep(400);
   assert.equal(await evalJs(`document.getElementById('alert-region').textContent`), '');
+});
+
+// ---- Phase 2: Step flow browser tests ----
+
+test('step flow: stills done — note textarea and send-note button appear', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-stills', { width: 1440 });
+  const hasNote = await evalJs(`document.querySelector('#view #se-stills-note') !== null`);
+  assert.ok(hasNote, 'stills done must show the note textarea (#se-stills-note)');
+  const hasSend = await evalJs(`document.querySelector('#view [data-action="send-note"]') !== null`);
+  assert.ok(hasSend, 'stills done must show the send-note button');
+});
+
+test('step flow: stills done — clicking send-note calls POST /episodes/:id/note with the right body', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-stills', { width: 1440 });
+  // Type a note and click Send
+  await evalJs(`
+    const ta = document.querySelector('#view #se-stills-note');
+    if (ta) ta.value = 'line 9 label cut off';
+    const btn = document.querySelector('#view [data-action="send-note"]');
+    if (btn) btn.click();
+  `);
+  await sleep(200);
+  const calls = await evalJs(`window.__calls.map(c => c.method + ' ' + c.path)`);
+  assert.ok(calls.some((c) => c.includes('/note')), `send-note must call the note route; calls: ${JSON.stringify(calls)}`);
+});
+
+test('step flow: render done — video player appears', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-render-done', { width: 1440 });
+  const hasVideo = await evalJs(`document.querySelector('#view .sr-video__player') !== null`);
+  assert.ok(hasVideo, 'done render must show the video player');
+});
+
+test('step flow: render done — no Cancel button', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-render-done', { width: 1440 });
+  const hasCancel = await evalJs(`document.querySelector('#view [data-action="cancel-render"]') !== null`);
+  assert.equal(hasCancel, false, 'done render must NOT show a cancel-render button');
+});
+
+test('step flow: phone (non-laptop host) — no write buttons in stills section', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-phone-stills', { width: 390 });
+  const hasAccept = await evalJs(`document.querySelector('#view [data-action="accept-stills"]') !== null`);
+  assert.equal(hasAccept, false, 'phone must not show accept-stills button');
+  const hasNote = await evalJs(`document.querySelector('#view [data-action="send-note"]') !== null`);
+  assert.equal(hasNote, false, 'phone must not show send-note button');
+  const hasStills = await evalJs(`document.querySelector('#view [data-action="make-stills"]') !== null`);
+  assert.equal(hasStills, false, 'phone must not show make-stills button');
+});
+
+test('step flow: takes audio element points at the audio route', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-takes', { width: 1440 });
+  const audioSrcs = await evalJs(`Array.from(document.querySelectorAll('#view .se-takes-audio')).map(a => a.getAttribute('src'))`);
+  assert.ok(audioSrcs.length > 0, 'takes section must have at least one audio element');
+  for (const src of audioSrcs) {
+    assert.ok(src && src.startsWith('/api/riso/steps/'), `audio src must start with /api/riso/steps/, got: ${src}`);
+    assert.ok(src.endsWith('.wav'), `audio src must end with .wav, got: ${src}`);
+  }
 });

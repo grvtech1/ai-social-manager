@@ -4,7 +4,14 @@
 // Modelled on the Phase 1 series views; CSP-safe (no inline styles or handlers).
 // Targets: 44 px min, works at 390 px.
 // Security: no token value ever touches HTML or JS.
-import { el, text, cls } from '../../core/dom.js';
+// Minimal DOM helpers (core/dom.js does not export these; keep them local).
+const el = (tag, attrs = {}) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+};
+const text = (node, str) => { node.textContent = str; };
+const cls = (node, ...names) => { node.className = names.filter(Boolean).join(' '); };
 
 const ESTIMATE_MIN_PER_LINE = 2; // rough: about 2 min/line at 8 seeds on a T4
 

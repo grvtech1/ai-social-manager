@@ -735,3 +735,19 @@ test('cancel: a render still marked running after an app restart says why it can
   assert.equal(res.status, 409);
   assert.match(res.buffer.toString(), /app restarted/);
 });
+
+// ── Episode detail names the running voice run (4 Dec review: Cancel after a page reload) ──
+
+test('episode detail: activeVoiceRunId is the unfinished run, null once it finishes', async (t) => {
+  const w = world(t);
+  const ep = insertEpisode(w.db, { reelRel: 'ep-run', series: 's', number: 9, title: 'Run', manifestSha: 'r' });
+  const now = new Date().toISOString();
+  w.db.run(
+    `INSERT INTO riso_voice_runs (id, episode_id, step_id, status, seeds_json, units_sha, run_name, created_at, updated_at)
+     VALUES ('rvr_live1', ?, 'rs_x', 'running', '[]', 'u', 'asm-riso-live1', ?, ?)`, ep.id, now, now);
+  let res = await w.call('GET', `/api/riso/episodes/${ep.id}`);
+  assert.equal(res.json.data.activeVoiceRunId, 'rvr_live1');
+  w.db.run("UPDATE riso_voice_runs SET status = 'done' WHERE id = 'rvr_live1'");
+  res = await w.call('GET', `/api/riso/episodes/${ep.id}`);
+  assert.equal(res.json.data.activeVoiceRunId, null);
+});

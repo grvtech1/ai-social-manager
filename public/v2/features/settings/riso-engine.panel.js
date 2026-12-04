@@ -39,22 +39,21 @@ function engineBody({ activeSha, createdAt, fileCount, scratchConfigured, readOn
 ${readOnly
   ? html`<p class="hint">These actions are only available on the laptop.</p>`
   : html`
-<div class="pp-set-actions" style="flex-wrap:wrap;gap:8px;">
+<div class="pp-set-actions pp-set-actions--wrap">
   <button class="pp-btn pp-btn--secondary" data-action="riso-engine-update" type="button"${noConfig ? ` disabled title="Set up the Riso scratch folder in local-tools first"` : ''}>
     Update engine
   </button>
 </div>
-<div class="pp-set-inlineform" style="display:flex;gap:8px;margin-top:8px;" data-problem-host>
+<div class="pp-set-inlineform" data-problem-host>
   <label class="sr-only" for="riso-activate-sha">Pack SHA to activate</label>
   <input
-    class="input"
+    class="input input--mono"
     id="riso-activate-sha"
     type="text"
     maxlength="12"
     placeholder="sha12 (e.g. a1b2c3d4e5f6)"
     autocomplete="off"
     spellcheck="false"
-    style="font-family:monospace;width:14ch;"
     ${noConfig ? `disabled` : ''}
   />
   <button class="pp-btn pp-btn--ghost" data-action="riso-engine-activate" type="button"${noConfig ? ` disabled` : ''}>

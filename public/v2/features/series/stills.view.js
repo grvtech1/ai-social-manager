@@ -1,137 +1,113 @@
-// Phase 4: Stills view — contact sheet, click for full still, note box, actions.
+// Phase 4: Stills view — HTML string generator.
 // No inline styles or handlers (CSP). 44 px min touch targets. Works at 390 px.
-// All text in simple English.
+// All text in simple English. Use data-action attributes; one delegated listener in route.
 
-const { html } = window.__v2;
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /**
  * Render the stills section for an episode page.
  *
- * @param {object} opts
- * @param {object|null} opts.stillsStep   - the latest stills step (from steps array), or null
- * @param {object|null} opts.timelineStep - the latest timeline step (done/accepted), or null
- * @param {string}       opts.episodeId
- * @param {function}     opts.onMakeStills  - called when "Make stills again" is clicked
- * @param {function}     opts.onAccept      - called when "Stills look right" is clicked
- * @param {function}     opts.onNote        - called with { text } when "Send note to Claude" is clicked
+ * @param {object}       opts
+ * @param {object|null}  opts.stillsStep   - the latest stills step, or null
+ * @param {object|null}  opts.timelineStep - the latest timeline step (done/accepted), or null
+ * @param {boolean}      opts.laptop       - false on phone: hides write buttons
  */
-export function StillsView({ stillsStep, timelineStep, episodeId, onMakeStills, onAccept, onNote }) {
-  const result = stillsStep?.result_json ? JSON.parse(stillsStep.result_json) : null;
+export function stillsHtml({ stillsStep, timelineStep, laptop = true }) {
+  const result = safeJson(stillsStep?.result_json);
   const sheetRel = result?.sheetRel;
   const count = result?.count ?? 0;
-  const stageChanged = _isStageChanged(stillsStep, result);
   const isStale = stillsStep?.stale === true;
+  const stageChanged = _isStageChanged(stillsStep, result);
 
   const isRunning = stillsStep?.status === 'running' || stillsStep?.status === 'queued';
   const isDone = stillsStep?.status === 'done' || stillsStep?.status === 'accepted';
   const isAccepted = stillsStep?.status === 'accepted';
   const hasTimeline = timelineStep && ['done', 'accepted'].includes(timelineStep?.status);
 
-  const readcheck = timelineStep?.result_json ? JSON.parse(timelineStep.result_json)?.readcheck : null;
+  const readcheck = safeJson(timelineStep?.result_json)?.readcheck ?? null;
   const readcheckOk = readcheck?.ok ?? null;
   const readcheckTotal = readcheck?.total ?? 0;
 
-  return html`
-    <section class="stills-view" aria-label="Timing and stills">
-      <h2 class="section-title">Timing and stills</h2>
+  const timelineSection = hasTimeline
+    ? `<div class="se-readcheck-row">
+  <span class="se-readcheck-label">Read check:</span>
+  ${readcheckOk === true
+    ? `<span class="se-readcheck-ok">${readcheckTotal} of ${readcheckTotal} OK</span>`
+    : readcheckOk === false
+      ? `<span class="se-readcheck-fail">Problems found</span>`
+      : `<span class="se-readcheck-unknown">Not checked yet</span>`
+  }
+</div>`
+    : `<p class="se-stills-hint">Build the timeline first to see stills.</p>`;
 
-      ${hasTimeline ? html`
-        <div class="readcheck-row">
-          <span class="readcheck-label">Read check:</span>
-          ${readcheckOk === true
-            ? html`<span class="readcheck-ok">${readcheckTotal} of ${readcheckTotal} OK</span>`
-            : readcheckOk === false
-              ? html`<span class="readcheck-fail">Problems found (${readcheck?.lines?.filter((l) => l.status === 'bad').length ?? 0} bad)</span>`
-              : html`<span class="readcheck-unknown">Not checked yet</span>`
-          }
-        </div>
-      ` : html`<p class="stills-hint">Build the timeline first to see stills.</p>`}
+  const staleWarning = (isStale || stageChanged) ? `
+<div class="se-stills-stale" role="alert">
+  ${isStale
+    ? 'Built from an older narration. Accept a new pick and make stills again.'
+    : 'Scenes changed after this sheet was made. Make stills again.'}
+</div>` : '';
 
-      ${isStale ? html`
-        <div class="stills-stale-warning" role="alert">
-          Built from an older narration. Accept a new pick and make stills again.
-        </div>
-      ` : ''}
+  const progressSection = isRunning ? `
+<div class="se-stills-loading" role="status" aria-live="polite">
+  Capturing stills…
+</div>` : '';
 
-      ${stageChanged ? html`
-        <div class="stills-stale-warning" role="alert">
-          Scenes changed after this sheet was made. Make stills again to get the latest.
-        </div>
-      ` : ''}
+  const sheetSection = isDone && sheetRel ? `
+<div class="se-sheet">
+  <img class="se-sheet-img"
+    src="/api/riso/steps/${esc(stillsStep.id)}/sheet.jpg"
+    alt="Contact sheet: ${esc(String(count))} stills"
+    loading="lazy" />
+  <p class="se-sheet-caption">${esc(String(count))} stills</p>
+</div>` : '';
 
-      ${isRunning ? html`
-        <div class="stills-loading" role="status">
-          <span class="spinner" aria-hidden="true"></span>
-          Capturing stills…
-        </div>
-      ` : ''}
+  const noteSection = isDone && laptop ? `
+<div class="se-stills-note-row">
+  <label class="se-note-label" for="se-stills-note">Note for Claude (optional, max 2000 chars):</label>
+  <textarea id="se-stills-note" class="se-note-textarea"
+    placeholder="e.g. line 9: the label is cut off"
+    maxlength="2000" rows="3"></textarea>
+</div>` : '';
 
-      ${isDone && sheetRel ? html`
-        <div class="sheet-container">
-          <img
-            class="sheet-image"
-            src="/api/riso/steps/${stillsStep.id}/sheet.jpg"
-            alt="Contact sheet: ${count} stills"
-            loading="lazy"
-          />
-          <p class="sheet-caption">${count} stills — click any to see full size (1080×1920)</p>
-        </div>
-      ` : isDone && !sheetRel ? html`
-        <p class="stills-hint">Sheet not ready yet.</p>
-      ` : ''}
+  const laptopOnly = !laptop ? `<p class="se-phone-hint">Manage stills on the laptop.</p>` : '';
 
-      ${isDone ? html`
-        <div class="stills-note-row">
-          <label class="note-label" for="stills-note-input">Note for Claude:</label>
-          <textarea
-            id="stills-note-input"
-            class="note-textarea"
-            placeholder="e.g. line 9: the label is cut off"
-            maxlength="2000"
-            rows="3"
-          ></textarea>
-        </div>
-      ` : ''}
+  const actions = laptop ? `
+<div class="se-stills-actions">
+  <button class="pp-btn pp-btn--ghost" data-action="make-stills"
+    ${!hasTimeline || isRunning ? 'disabled aria-disabled="true"' : ''}
+    aria-label="Make stills${isDone ? ' again' : ''}">
+    ${isDone ? 'Make stills again' : 'Make stills'}
+  </button>
+  ${isDone ? `
+  <button class="pp-btn pp-btn--ghost" data-action="send-note"
+    aria-label="Send note to Claude">
+    Send note to Claude
+  </button>
+  <button class="pp-btn pp-btn--primary" data-action="accept-stills"
+    ${isAccepted || stageChanged ? 'disabled aria-disabled="true"' : ''}
+    aria-label="${isAccepted ? 'Stills accepted' : 'Stills look right'}">
+    ${isAccepted ? 'Stills accepted' : 'Stills look right'}
+  </button>` : ''}
+</div>` : laptopOnly;
 
-      <div class="stills-actions">
-        <button
-          class="btn btn-secondary"
-          ?disabled=${!hasTimeline || isRunning}
-          @click=${onMakeStills}
-          aria-label="Make stills again"
-        >
-          Make stills again
-        </button>
-        ${isDone ? html`
-          <button
-            class="btn btn-secondary"
-            @click=${() => {
-              const ta = document.getElementById('stills-note-input');
-              if (ta && ta.value.trim()) onNote({ text: ta.value.trim() });
-            }}
-            aria-label="Send note to Claude"
-          >
-            Send note to Claude
-          </button>
-          <button
-            class="btn btn-primary"
-            ?disabled=${isAccepted || stageChanged}
-            @click=${onAccept}
-            aria-label="Stills look right"
-          >
-            ${isAccepted ? 'Accepted' : 'Stills look right'}
-          </button>
-        ` : ''}
-      </div>
-    </section>
-  `;
+  return `
+<section class="se-stills" aria-label="Timing and stills">
+  <h2 class="se-step__heading">Timing and stills</h2>
+  ${timelineSection}
+  ${staleWarning}
+  ${progressSection}
+  ${sheetSection}
+  ${noteSection}
+  ${actions}
+</section>`;
 }
 
-/** Returns true when the stage tree has changed since the stills sheet was made. */
-function _isStageChanged(stillsStep, result) {
-  if (!stillsStep || !result?.stageTreeSha) return false;
-  // The step's out_rel could carry a fresh tree sha — but we rely on the result_json here.
-  // A change is detected when the UI fetches the episode and the step's stage_tree_sha
-  // differs from the current one (passed down by the episode page component).
-  return false; // The comparison happens server-side; this flag comes from the API in a real integration.
+function safeJson(raw) {
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+function _isStageChanged(step, result) {
+  if (!step || !result) return false;
+  return Boolean(result.stageChanged);
 }
