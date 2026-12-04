@@ -157,7 +157,10 @@ export function timingSectionHtml({ timelineStep, pickStep, laptop }) {
       : rcOk === false
         ? `<p class="se-readcheck-fail">Read check found problems.</p>`
         : `<p class="se-readcheck-unknown">Read check: not checked yet.</p>`;
-    body = `${rcSummary}`;
+    // A new pick puts the timing out of date: it must be possible to build it again.
+    body = `${rcSummary}
+<button class="pp-btn pp-btn--ghost" data-action="build-timeline"
+  aria-label="Build timing again">Build timing again</button>`;
   } else if (pickAccepted) {
     body = `
 <button class="pp-btn pp-btn--primary" data-action="build-timeline"
@@ -218,9 +221,11 @@ export function renderSectionHtml({ renderStep, gateStep, stillsStep, episodeTit
   const isActive = ACTIVE_STATES.has(status);
   const isDone = DONE_STATES.has(status);
 
+  // Only the quality check of THIS render counts (the newest gate step can belong to an older render).
+  const ownGate = gateStep && renderStep && gateStep.parent_id === renderStep.id ? gateStep : null;
   const gateResult = (() => {
-    if (!gateStep?.result_json) return null;
-    try { return JSON.parse(gateStep.result_json); } catch { return null; }
+    if (!ownGate?.result_json || ACTIVE_STATES.has(ownGate.status)) return null;
+    try { return JSON.parse(ownGate.result_json); } catch { return null; }
   })();
 
   let body;
@@ -237,8 +242,16 @@ export function renderSectionHtml({ renderStep, gateStep, stillsStep, episodeTit
     })();
     body = renderProgressHtml({ stepId: renderStep.id, progress });
   } else if (isDone && renderStep?.id) {
-    const gates = gateResult ? gateResultHtml({ gates: gateResult.gates ?? {}, allOk: gateResult.allOk ?? false, failed: gateResult.failed ?? [] }) : '';
-    body = `${videoPlayerHtml({ stepId: renderStep.id, episodeTitle })}${gates}`;
+    const gates = gateResult
+      ? gateResultHtml({ gates: gateResult.gates ?? {}, allOk: gateResult.allOk ?? false, failed: gateResult.failed ?? [] })
+        + (gateResult.allOk && gateResult.placedRel ? `<p class="se-step-done">The video is saved in the reel folder and ready to file.</p>` : '')
+      : ownGate && FINISHED_STATES.has(ownGate.status)
+        ? `<p class="se-readcheck-fail" role="alert">The quality check could not run${ownGate.error ? `: ${esc(ownGate.error)}` : '.'} Render again to retry.</p>`
+        : `<p class="se-step-progress" role="status" aria-live="polite">Quality check running…</p>`;
+    const again = `
+<button class="pp-btn pp-btn--ghost" data-action="render-video"
+  aria-label="Render again">Render again</button>`;
+    body = `${videoPlayerHtml({ stepId: renderStep.id, episodeTitle })}${gates}${again}`;
   } else if (stillsAccepted) {
     body = `
 <button class="pp-btn pp-btn--primary" data-action="render-video"

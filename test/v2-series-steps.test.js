@@ -169,3 +169,41 @@ test('video view: in-progress render has no inline style', () => {
   const html = String(renderProgressHtml({ stepId: 'rs_v_04', progress: { done: 5, total: 10 } }));
   assert.ok(!/\bstyle\s*=\s*["'`$]/.test(html), 'render progress HTML must not contain inline style attributes');
 });
+
+// ---- step-flow.view.js: re-runs and the matching quality check (4 Dec review) ----
+const { timingSectionHtml, renderSectionHtml } = await import('../public/v2/features/series/step-flow.view.js');
+const R = { id: 'rs_r2', kind: 'render', status: 'done' };
+const acceptedStills = { id: 'rs_s1', kind: 'stills', status: 'accepted' };
+
+test('step flow: a done timing can be built again (it goes out of date after a new pick)', () => {
+  const html = timingSectionHtml({ timelineStep: { id: 'rs_t1', status: 'done', result_json: '{}' }, pickStep: { status: 'accepted' }, laptop: true });
+  assert.ok(html.includes('data-action="build-timeline"'));
+});
+
+test('step flow: a done render can be rendered again (a failed quality check must not leave him stuck)', () => {
+  const gate = { id: 'rs_g2', kind: 'gate', status: 'failed', parent_id: 'rs_r2', result_json: JSON.stringify({ allOk: false, gates: { loudness: { ok: false, message: 'too quiet' } }, failed: ['loudness: too quiet'] }) };
+  const html = renderSectionHtml({ renderStep: R, gateStep: gate, stillsStep: acceptedStills, episodeTitle: 'Ep', laptop: true });
+  assert.ok(html.includes('data-action="render-video"'));
+  assert.ok(html.includes('Quality check failed'));
+});
+
+test('step flow: a quality check from an older render is not shown for the new one', () => {
+  const oldGate = { id: 'rs_g1', kind: 'gate', status: 'done', parent_id: 'rs_r1', result_json: JSON.stringify({ allOk: true, gates: {}, failed: [] }) };
+  const html = renderSectionHtml({ renderStep: R, gateStep: oldGate, stillsStep: acceptedStills, episodeTitle: 'Ep', laptop: true });
+  assert.ok(!html.includes('All quality checks passed'));
+  assert.ok(html.includes('Quality check running'), 'the new render waits for its own check');
+});
+
+test('step flow: a passed render says it is ready for filing', () => {
+  const gate = { id: 'rs_g2', kind: 'gate', status: 'done', parent_id: 'rs_r2', result_json: JSON.stringify({ allOk: true, gates: {}, failed: [], placedRel: 'app/final.mp4' }) };
+  const html = renderSectionHtml({ renderStep: R, gateStep: gate, stillsStep: acceptedStills, episodeTitle: 'Ep', laptop: true });
+  assert.ok(html.includes('All quality checks passed'));
+  assert.ok(html.includes('ready to file'));
+});
+
+test('step flow: a quality check that crashed says so (never "running" forever) and escapes its error', () => {
+  const gate = { id: 'rs_g3', kind: 'gate', status: 'failed', parent_id: 'rs_r2', result_json: null, error: 'ffprobe <missing>' };
+  const html = renderSectionHtml({ renderStep: R, gateStep: gate, stillsStep: acceptedStills, episodeTitle: 'Ep', laptop: true });
+  assert.ok(html.includes('could not run: ffprobe &lt;missing&gt;'));
+  assert.ok(!html.includes('Quality check running'));
+});

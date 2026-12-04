@@ -232,7 +232,13 @@ export function registerRiso(router, ctx, opts = {}) {
       }
     }
 
-    ok(res, { episode, steps, readiness });
+    // The unfinished voice run, so the page can offer Cancel after a reload (its step has no result yet).
+    const activeVoiceRunId = db.get(
+      "SELECT id FROM riso_voice_runs WHERE episode_id = ? AND status NOT IN ('done','failed','cancelled') ORDER BY created_at DESC LIMIT 1",
+      episode.id,
+    )?.id ?? null;
+
+    ok(res, { episode, steps, readiness, activeVoiceRunId });
   });
 
   // ---- POST /api/riso/episodes/:id/file ----
