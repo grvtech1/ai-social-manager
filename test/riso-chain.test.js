@@ -711,3 +711,27 @@ test('pick: the body is checked (unit ids, whole-number seeds, no unknown keys)'
     assert.equal(res.status, 422, `${JSON.stringify(body).slice(0, 60)} -> ${res.status}`);
   }
 });
+
+test('job list Retry tells each riso job where to start it again (not the publishing message)', () => {
+  const db = freshDb('riso-retry-msg');
+  const expect = {
+    'riso.render': /render again from the episode page/i,
+    'riso.gate': /render again from the episode page/i,
+    'riso.file': /Series page/,
+    'riso.voice.dispatch': /voice run again/,
+    'publish.post': /Publishing jobs are retried from the post/,
+  };
+  for (const [type, re] of Object.entries(expect)) {
+    const job = enqueue(db, { type, payload: {} });
+    db.run("UPDATE jobs SET status = 'failed' WHERE id = ?", job.id);
+    assert.throws(() => retryJob(db, job.id), re, type);
+  }
+});
+
+test('cancel: a render still marked running after an app restart says why it cannot be stopped', async (t) => {
+  const w = world(t, { worker: { requestCancel: () => false } });
+  const { step } = runningRender(w);
+  const res = await w.call('POST', `/api/riso/steps/${step.id}/cancel`);
+  assert.equal(res.status, 409);
+  assert.match(res.buffer.toString(), /app restarted/);
+});

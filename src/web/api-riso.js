@@ -807,7 +807,14 @@ export function registerRiso(router, ctx, opts = {}) {
     if (!step.job_id) throw new AppError('riso_not_running', 'This render has no job to stop', { status: 409 });
     // H2a: a running job is stopped by the worker (its process tree is killed and the worker closes the row);
     // cancelJob only closes a job that has not started (it refuses a running one).
-    if (!worker?.requestCancel?.(step.job_id)) cancelJob(db, step.job_id);
+    if (!worker?.requestCancel?.(step.job_id)) {
+      const job = db.get('SELECT status FROM jobs WHERE id = ?', step.job_id);
+      if (job?.status === 'running') {
+        // The app restarted under it: this app run has no process to stop. Its time limit ends it.
+        throw new AppError('riso_not_running', 'This render is not running in this app session (the app restarted). It stops by itself at its 90-minute limit.', { status: 409 });
+      }
+      cancelJob(db, step.job_id);
+    }
     ok(res, { cancelled: true, stepId: params.id });
   });
 

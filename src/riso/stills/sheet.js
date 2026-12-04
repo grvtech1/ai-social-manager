@@ -21,14 +21,14 @@ function listStills(dir) {
 
 /**
  * Build a contact sheet from all stills in `stillsDir` using ffmpeg's tile filter.
- * Layout: 6 columns, as many rows as needed. Output: sheet.jpg at 80% quality.
+ * Layout: 6 columns, as many rows as needed, stills 360 px wide. Output: sheet.jpg, near-lossless (-q:v 2).
  *
  * @param {string} stillsDir  - directory containing the still images
  * @param {string} sheetPath  - output file path (must end in .jpg)
  * @param {object} [opts]
  * @param {string} [opts.ffmpegExe='ffmpeg'] - path to ffmpeg
  * @param {number} [opts.cols=6]             - number of columns
- * @param {number} [opts.quality=80]         - JPEG quality (2–31, lower = better)
+ * @param {number} [opts.quality=2]          - ffmpeg -q:v (2–31, lower = better)
  * @returns {Promise<{ sheetPath: string, count: number }>}
  */
 export async function buildSheet(stillsDir, sheetPath, opts = {}) {
