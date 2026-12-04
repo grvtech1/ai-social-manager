@@ -1,6 +1,5 @@
-// Phase 1: Series route. render(pageEl, rest, params) -> { destroy }
+// Phase 2: Series route. render(pageEl, rest, params) -> { destroy }
 // rest[0] = episode id (episode detail) or absent (list).
-// Everything is read-only in Phase 1: no write actions, no buttons beyond Open.
 //
 // The ONE line the merge captain puts in ROUTES in public/v2/core/routes.js:
 //   { key: 'series', nav: 'videos', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
@@ -11,11 +10,18 @@ import { isLaptopHost } from '../../shared/laptop-host.js';
 import { failText } from '../../core/request.js';
 import { lazyApi } from '../../core/jobs.js';
 import { announceError } from '../../ui/state.js';
-import { fetchEpisodes, fetchEpisode, fileEpisode, fetchJob } from './series.api.js';
+import {
+  fetchEpisodes, fetchEpisode, fileEpisode, fetchJob,
+  fetchVoiceAccounts, startVoiceRun, cancelVoiceRun, localVoiceRun,
+  pickTakes, fetchTakes, acceptStep, buildTimeline, makeStills, sendNote,
+  renderEpisode as renderEp, cancelStep,
+} from './series.api.js';
 import { stageLabel, episodeDetail } from './series.model.js';
 import { listHtml, loadingHtml as listLoading, loadFailedHtml as listFailed } from './list.view.js';
 import { episodeHtml, loadingHtml as epLoading, loadFailedHtml as epFailed } from './episode.view.js';
 import { filePanelHtml } from './file.view.js';
+import { stepFlowHtml, stepsByKind } from './step-flow.view.js';
+import { buildVoiceDialog } from './voice.dialog.js';
 
 const T = STRINGS.series;
 
@@ -26,8 +32,6 @@ export const ROUTE_ROW = Object.freeze({ key: 'series', nav: 'videos', title: T.
 
 /** deps (tests): api, say, win, hostname. */
 export async function render(pageEl, rest, params, deps = {}) {
-  // The shared v2 api: it throws an ApiError (status + code) on a refused answer, so the flag-off 409 reaches the
-  // "turned off" panel instead of looking like an empty list, and it sends the CSRF header. No v2 file calls fetch.
   const api = deps.api ?? lazyApi;
   const win = deps.win ?? globalThis;
   const doc = pageEl.ownerDocument;
@@ -35,7 +39,6 @@ export async function render(pageEl, rest, params, deps = {}) {
   const laptop = host === undefined || isLaptopHost(host);
   let alive = true;
 
-  // The error box has no role of its own: the page says the same sentence once, in the one assertive region.
   const sayFailed = (err) => {
     const why = failText(err);
     const what = why ? `${T.loadFailed} ${why}` : T.loadFailed;
@@ -46,7 +49,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   const episodeId = rest?.[0] ?? null;
 
   if (episodeId) {
-    await renderEpisode(episodeId);
+    await renderEpisodePage(episodeId);
   } else {
     await renderList();
   }
@@ -70,7 +73,6 @@ export async function render(pageEl, rest, params, deps = {}) {
     }
     if (!alive) return;
 
-    // Use server-derived stage/stageLabel; fall back to client-side stageLabel() for safety.
     const episodes = (data?.episodes ?? []).map((ep) => ({
       ...ep,
       _stageLabel: ep.stageLabel ?? stageLabel(ep.stage ?? ep._stage ?? null),
@@ -78,18 +80,16 @@ export async function render(pageEl, rest, params, deps = {}) {
 
     pageEl.innerHTML = listHtml(episodes, data?.addable ?? [], laptop);
 
-    // Wire the Add episode button (Phase 1: not yet functional — Phase 2 adds the dialog)
     const addBtn = pageEl.querySelector('[data-action="add-episode"]');
     if (addBtn) {
       addBtn.addEventListener('click', () => {
-        // Phase 1: register dialog is not implemented yet
         addBtn.textContent = 'Coming soon';
         addBtn.disabled = true;
       });
     }
   }
 
-  async function renderEpisode(id) {
+  async function renderEpisodePage(id) {
     pageEl.innerHTML = epLoading();
     let data;
     try {
@@ -99,22 +99,320 @@ export async function render(pageEl, rest, params, deps = {}) {
       pageEl.innerHTML = epFailed(failText(err));
       sayFailed(err);
       const btn = pageEl.querySelector('[data-action="retry"]');
-      if (btn) btn.addEventListener('click', () => renderEpisode(id));
+      if (btn) btn.addEventListener('click', () => renderEpisodePage(id));
       return;
     }
     if (!alive) return;
     const detail = episodeDetail(data.episode, data.steps, data.readiness);
+    const kinds = stepsByKind(data.steps);
+
+    // Load takes for the pick step if it has one that is done/accepted
+    let takes = null;
+    const pickStep = kinds.pick ?? null;
+    if (pickStep && (pickStep.status === 'done' || pickStep.status === 'accepted')) {
+      try {
+        const tr = await fetchTakes(api, pickStep.id);
+        if (!alive) return;
+        takes = tr.takes ?? null;
+      } catch { /* non-fatal: takes section shows "Loading..." */ }
+    }
+
     pageEl.innerHTML = episodeHtml(detail);
 
-    // Append the "File as draft" panel as a real DOM element so event delegation works
-    // regardless of innerHTML implementation.
+    // ---- Step flow container ----
+    const flowContainer = doc.createElement('div');
+    flowContainer.className = 'se-step-flow-wrap';
+
+    // State for the voice dialog / active run (mutable per render)
+    let activeRunId = null;
+    let overrides = {};
+
+    const renderFlow = () => {
+      flowContainer.innerHTML = stepFlowHtml({
+        byKind: kinds,
+        takes,
+        overrides,
+        episodeTitle: detail.title ?? detail.reel_rel,
+        laptop,
+        activeRunId,
+      });
+    };
+
+    renderFlow();
+    pageEl.appendChild(flowContainer);
+
+    // ---- File panel ----
     const panelContainer = doc.createElement('div');
     panelContainer.className = 'se-file-panel-wrap';
     panelContainer.innerHTML = filePanelHtml({ state: 'idle' });
     pageEl.appendChild(panelContainer);
 
-    // Event delegation: wire check/save actions on panelContainer (not pageEl) so that
-    // only buttons inside the panel are caught, and the listener is scoped to this render.
+    // ---- Refresh helper: re-fetch episode, re-render step flow ----
+    const refresh = async () => {
+      if (!alive) return;
+      try {
+        const fresh = await fetchEpisode(api, id);
+        if (!alive) return;
+        const freshKinds = stepsByKind(fresh.steps);
+        Object.assign(kinds, freshKinds);
+        // Reload takes if pick step changed
+        const fp = freshKinds.pick ?? null;
+        if (fp && (fp.status === 'done' || fp.status === 'accepted')) {
+          try {
+            const tr = await fetchTakes(api, fp.id);
+            if (alive) takes = tr.takes ?? null;
+          } catch { /* non-fatal */ }
+        } else if (!fp || !['done', 'accepted'].includes(fp?.status)) {
+          takes = null;
+        }
+        if (alive) renderFlow();
+      } catch { /* ignore refresh errors */ }
+    };
+
+    // ---- Step flow event delegation ----
+    flowContainer.addEventListener('click', async (ev) => {
+      if (!alive) return;
+      const btn = ev.target.closest('[data-action]');
+      if (!btn) return;
+      const action = btn.getAttribute('data-action');
+
+      // ---- Voice: open Kaggle dialog ----
+      if (action === 'voice-kaggle') {
+        if (!laptop) return;
+        btn.disabled = true;
+        try {
+          const acc = await fetchVoiceAccounts(api);
+          if (!alive) return;
+          const dialogHost = flowContainer.querySelector('[data-voice-dialog-host]');
+          if (!dialogHost) return;
+          dialogHost.innerHTML = '';
+          const dialog = buildVoiceDialog({
+            accounts: acc.accounts ?? [],
+            runsInUse: acc.runsInUse ?? 0,
+            maxRuns: acc.maxRuns ?? 2,
+            lineCount: acc.lineCount ?? 0,
+            seeds: acc.seeds ?? [1, 2, 3, 4, 5, 6, 7, 8],
+            onCancel: () => { dialogHost.innerHTML = ''; btn.disabled = false; },
+            onStart: async ({ account, seeds }) => {
+              dialogHost.innerHTML = '';
+              const voiceSection = flowContainer.querySelector('[data-step="voice"]');
+              if (voiceSection) voiceSection.innerHTML = `<h2 class="se-step__heading">Voice</h2><p class="se-step-progress" role="status" aria-live="polite">Starting voice run…</p>`;
+              try {
+                const res = await startVoiceRun(api, id, { account, seeds });
+                if (!alive) return;
+                activeRunId = res.runId ?? null;
+                await refresh();
+                if (!alive) return;
+                // Poll while voice is running
+                const startedAt = Date.now();
+                while (alive && Date.now() - startedAt < 60 * 60_000) {
+                  const vStep = kinds.voice;
+                  if (!vStep || ['done', 'failed', 'cancelled'].includes(vStep.status)) break;
+                  await sleep(5_000);
+                  await refresh();
+                }
+                activeRunId = null;
+                if (alive) renderFlow();
+              } catch (err) {
+                if (!alive) return;
+                activeRunId = null;
+                await refresh();
+              }
+            },
+          });
+          dialogHost.appendChild(dialog);
+        } finally {
+          if (alive) btn.disabled = false;
+        }
+      }
+
+      // ---- Voice: show local input ----
+      if (action === 'voice-local') {
+        const form = flowContainer.querySelector('.se-voice-local-form');
+        if (form) form.hidden = !form.hidden;
+      }
+
+      // ---- Voice: submit local run dir ----
+      if (action === 'voice-local-submit') {
+        if (!laptop) return;
+        const input = flowContainer.querySelector('#se-voice-rundir');
+        const runDir = input?.value?.trim() ?? '';
+        if (!runDir) { input?.focus(); return; }
+        btn.disabled = true;
+        try {
+          await localVoiceRun(api, id, runDir);
+          if (!alive) return;
+          await refresh();
+        } catch (err) {
+          if (alive) sayFailed(err);
+        } finally {
+          if (alive) btn.disabled = false;
+        }
+      }
+
+      // ---- Voice: cancel run ----
+      if (action === 'cancel-voice') {
+        if (!laptop) return;
+        const runId = btn.getAttribute('data-run-id') ?? activeRunId;
+        if (!runId) return;
+        btn.disabled = true;
+        try {
+          await cancelVoiceRun(api, runId);
+          if (!alive) return;
+          activeRunId = null;
+          await refresh();
+        } catch (err) {
+          if (alive) sayFailed(err);
+        } finally {
+          if (alive) btn.disabled = false;
+        }
+      }
+
+      // ---- Pick: start pick ----
+      if (action === 'pick-takes') {
+        if (!laptop) return;
+        btn.disabled = true;
+        try {
+          const queued = await pickTakes(api, id, { overrides });
+          if (!alive) return;
+          await pollJobAndRefresh(queued.jobId);
+        } catch (err) {
+          if (alive) { sayFailed(err); btn.disabled = false; }
+        }
+      }
+
+      // ---- Pick: pick again with overrides ----
+      if (action === 'pick-again') {
+        if (!laptop) return;
+        btn.disabled = true;
+        try {
+          const queued = await pickTakes(api, id, { overrides });
+          if (!alive) return;
+          await pollJobAndRefresh(queued.jobId);
+        } catch (err) {
+          if (alive) { sayFailed(err); btn.disabled = false; }
+        }
+      }
+
+      // ---- Pick: override radio changed ----
+      if (action === 'override-take') {
+        const unitId = btn.getAttribute('data-unit-id');
+        const seed = Number(btn.getAttribute('data-seed'));
+        if (unitId && !Number.isNaN(seed)) {
+          overrides = { ...overrides, [unitId]: seed };
+          renderFlow();
+        }
+      }
+
+      // ---- Pick: accept narration ----
+      if (action === 'accept-pick') {
+        if (!laptop) return;
+        const pk = kinds.pick;
+        if (!pk) return;
+        btn.disabled = true;
+        try {
+          await acceptStep(api, pk.id);
+          if (!alive) return;
+          await refresh();
+        } catch (err) {
+          if (alive) { sayFailed(err); btn.disabled = false; }
+        }
+      }
+
+      // ---- Timing: build ----
+      if (action === 'build-timeline') {
+        if (!laptop) return;
+        btn.disabled = true;
+        try {
+          const queued = await buildTimeline(api, id);
+          if (!alive) return;
+          await pollJobAndRefresh(queued.jobId);
+        } catch (err) {
+          if (alive) { sayFailed(err); btn.disabled = false; }
+        }
+      }
+
+      // ---- Stills: make / make again ----
+      if (action === 'make-stills') {
+        if (!laptop) return;
+        btn.disabled = true;
+        try {
+          const queued = await makeStills(api, id);
+          if (!alive) return;
+          await pollJobAndRefresh(queued.jobId);
+        } catch (err) {
+          if (alive) { sayFailed(err); btn.disabled = false; }
+        }
+      }
+
+      // ---- Stills: accept ----
+      if (action === 'accept-stills') {
+        if (!laptop) return;
+        const st = kinds.stills;
+        if (!st) return;
+        btn.disabled = true;
+        try {
+          await acceptStep(api, st.id);
+          if (!alive) return;
+          await refresh();
+        } catch (err) {
+          if (alive) { sayFailed(err); btn.disabled = false; }
+        }
+      }
+
+      // ---- Stills: send note ----
+      if (action === 'send-note') {
+        if (!laptop) return;
+        const ta = flowContainer.querySelector('#se-stills-note');
+        const text = ta?.value?.trim() ?? '';
+        if (!text) { ta?.focus(); return; }
+        btn.disabled = true;
+        try {
+          await sendNote(api, id, text);
+          if (!alive) return;
+          if (ta) ta.value = '';
+        } catch (err) {
+          if (alive) sayFailed(err);
+        } finally {
+          if (alive) btn.disabled = false;
+        }
+      }
+
+      // ---- Render: start render ----
+      if (action === 'render-video') {
+        if (!laptop) return;
+        btn.disabled = true;
+        const pickStep = kinds.pick;
+        const pickResult = (() => {
+          try { return pickStep?.result_json ? JSON.parse(pickStep.result_json) : {}; } catch { return {}; }
+        })();
+        const voiceDir = pickResult.voiceDir ?? null;
+        try {
+          const queued = await renderEp(api, id, voiceDir);
+          if (!alive) return;
+          await pollJobAndRefresh(queued.jobId);
+        } catch (err) {
+          if (alive) { sayFailed(err); btn.disabled = false; }
+        }
+      }
+
+      // ---- Render: cancel ----
+      if (action === 'cancel-render') {
+        if (!laptop) return;
+        const stepId = btn.getAttribute('data-step-id');
+        if (!stepId) return;
+        btn.disabled = true;
+        try {
+          await cancelStep(api, stepId);
+          if (!alive) return;
+          await refresh();
+        } catch (err) {
+          if (alive) { sayFailed(err); btn.disabled = false; }
+        }
+      }
+    });
+
+    // ---- File panel event delegation ----
     panelContainer.addEventListener('click', async (ev) => {
       if (!alive) return;
       const btn = ev.target.closest('[data-action]');
@@ -147,7 +445,6 @@ export async function render(pageEl, rest, params, deps = {}) {
         panelContainer.innerHTML = filePanelHtml({ state: 'saving' });
         try {
           const queued = await fileEpisode(api, id, 'save');
-          // Save can take up to 10 minutes; show 'still-saving' after 60 s to reassure the user.
           const job = await pollJob(api, queued.jobId, {
             maxMs: 10 * 60_000,
             onStillWaiting: () => { if (alive) panelContainer.innerHTML = filePanelHtml({ state: 'still-saving' }); },
@@ -168,13 +465,17 @@ export async function render(pageEl, rest, params, deps = {}) {
         }
       }
     });
+
+    async function pollJobAndRefresh(jobId) {
+      const job = await pollJob(api, jobId);
+      if (!alive) return;
+      await refresh();
+      return job;
+    }
   }
 
   /**
    * Poll a job until it reaches a final state.
-   * @param {Function} apiFn
-   * @param {string} jobId
-   * @param {{ maxMs?: number, everyMs?: number, onStillWaiting?: Function }} opts
    */
   async function pollJob(apiFn, jobId, { maxMs = 60_000, everyMs = 1_000, onStillWaiting = null } = {}) {
     const started = Date.now();
@@ -186,7 +487,7 @@ export async function render(pageEl, rest, params, deps = {}) {
         notifiedStill = true;
         onStillWaiting?.();
       }
-      await new Promise((r) => setTimeout(r, everyMs));
+      await sleep(everyMs);
     }
     if (!alive) return null;
     throw new Error('Job timed out waiting for result');
@@ -198,3 +499,5 @@ export async function render(pageEl, rest, params, deps = {}) {
     },
   };
 }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
