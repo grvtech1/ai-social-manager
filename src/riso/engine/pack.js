@@ -57,6 +57,8 @@ export const ENGINE_FILES = [
   'beats-v3.js',
   'build-timeline.mjs',
   'camera.js',
+  'camframe.mjs',
+  'camtrack.js',
   'captions.js',
   'carry.js',
   'frame0.mjs',
