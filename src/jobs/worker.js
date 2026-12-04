@@ -21,7 +21,9 @@ const MAX_RUN_MS = Object.freeze({ 'content.render': 150 * MIN, 'cloud.dispatch'
   // Phase 6: Kaggle voice for riso series (dispatch 45 min, poll 20 min, collect 20 min).
   'riso.voice.dispatch': 45 * MIN, 'riso.voice.poll': 20 * MIN, 'riso.voice.collect': 20 * MIN,
   // Phase 3B: riso render (90 min) and gate (10 min).
-  'riso.render': 90 * MIN, 'riso.gate': 10 * MIN });
+  'riso.render': 90 * MIN, 'riso.gate': 10 * MIN,
+  // Phase 7: riso cleanup (10 min).
+  'riso.cleanup': 10 * MIN });
 const DEFAULT_MAX_RUN_MS = 45 * MIN;
 export const maxRunFor = (type) => MAX_RUN_MS[type] ?? DEFAULT_MAX_RUN_MS;
 // The idle loop moves every few seconds: this long without a move means it has stopped.
