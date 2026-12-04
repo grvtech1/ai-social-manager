@@ -35,7 +35,7 @@ export function diskBandHtml(disk) {
   const freeStr = freeGB !== null ? `${freeGB} GB free` : 'low disk space';
   const bandClass = disk.band === 'critical' ? 'sr-disk--critical' : 'sr-disk--low';
   return `
-<div class="sr-disk ${escAttr(bandClass)}" role="alert">
+<div class="sr-disk ${escAttr(bandClass)}">
   ${disk.band === 'critical' ? 'Critical: ' : 'Low disk: '}${escHtml(freeStr)}.
   <a href="#/series/free-space" class="sr-disk__link" data-action="free-space">Free space for takes</a>
 </div>`;

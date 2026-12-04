@@ -11,6 +11,7 @@ import { isLaptopHost } from '../../shared/laptop-host.js';
 import { failText } from '../../core/request.js';
 import { lazyApi } from '../../core/jobs.js';
 import { announceError } from '../../ui/state.js';
+import { announce } from '../../core/a11y.js';
 import {
   fetchEpisodes, fetchEpisode, fileEpisode, fetchJob, fetchStatus, fetchTakesSpace, freeTakes,
   fetchVoiceAccounts, startVoiceRun, cancelVoiceRun, localVoiceRun,
@@ -139,7 +140,9 @@ export async function render(pageEl, rest, params, deps = {}) {
         const n = (out?.freed ?? []).reduce((sum, f) => sum + (f.deletedWavs ?? 0), 0);
         await renderFreeSpace();
         const after = pageEl.querySelector('.sr-free__result');
-        if (after) after.textContent = `Deleted ${n} take file${n === 1 ? '' : 's'}.`;
+        const said = `Deleted ${n} take file${n === 1 ? '' : 's'}.`;
+        if (after) after.textContent = said;
+        announce('polite', said);
       } catch (err) {
         if (!alive) return;
         sayFailed(err);
@@ -284,7 +287,7 @@ export async function render(pageEl, rest, params, deps = {}) {
             onStart: async ({ account, seeds }) => {
               dialogHost.innerHTML = '';
               const voiceSection = flowContainer.querySelector('[data-step="voice"]');
-              if (voiceSection) voiceSection.innerHTML = `<h2 class="se-step__heading">Voice</h2><p class="se-step-progress" role="status" aria-live="polite">Starting voice run…</p>`;
+              if (voiceSection) voiceSection.innerHTML = `<h2 class="se-step__heading">Voice</h2><p class="se-step-progress">Starting voice run…</p>`;
               try {
                 const res = await startVoiceRun(api, id, { account, seeds });
                 if (!alive) return;
@@ -560,6 +563,9 @@ export async function render(pageEl, rest, params, deps = {}) {
       const job = await pollJob(api, jobId, { maxMs: 3 * 60 * 60_000, everyMs: 3_000, onTick: () => refresh({ quiet: true }) });
       if (!alive) return;
       await refresh();
+      // Said once through the page's polite region (the step sections themselves are not live regions).
+      if (job?.status === 'succeeded') announce('polite', 'The step finished.');
+      else if (job?.status === 'failed') announce('polite', 'The step failed. The episode page shows why.');
       return job;
     }
   }

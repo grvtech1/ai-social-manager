@@ -41,14 +41,14 @@ export function stillsHtml({ stillsStep, timelineStep, laptop = true }) {
     : `<p class="se-stills-hint">Build the timeline first to see stills.</p>`;
 
   const staleWarning = (isStale || stageChanged) ? `
-<div class="se-stills-stale" role="alert">
+<div class="se-stills-stale">
   ${isStale
     ? 'Built from an older narration. Accept a new pick and make stills again.'
     : 'Scenes changed after this sheet was made. Make stills again.'}
 </div>` : '';
 
   const progressSection = isRunning ? `
-<div class="se-stills-loading" role="status" aria-live="polite">
+<div class="se-stills-loading">
   Capturing stills…
 </div>` : '';
 

@@ -32,7 +32,7 @@ export function takesHtml({ takes = [], pickStepId, overrides = {}, laptop = tru
 </div>` : `<p class="se-phone-hint">Manage takes on the laptop.</p>`;
 
   const missingBanner = missing.length > 0 ? `
-<div class="se-takes-warn" role="alert" aria-live="polite">
+<div class="se-takes-warn">
   ${esc(missing.length)} ${missing.length === 1 ? 'line needs' : 'lines need'} your choice before you can accept.
 </div>` : '';
 

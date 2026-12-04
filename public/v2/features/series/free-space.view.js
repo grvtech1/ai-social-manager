@@ -31,6 +31,6 @@ export function freeSpaceHtml({ runs = [], laptop }) {
     <tbody>${rows}</tbody>
   </table>
   <button class="btn btn-danger" type="button" data-action="free-selected">Delete the chosen takes</button>
-  <p class="sr-free__result" role="status" aria-live="polite"></p>
+  <p class="sr-free__result"></p>
 </div>`;
 }

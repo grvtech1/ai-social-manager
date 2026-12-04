@@ -7,6 +7,7 @@
 // Wired into system.panels.js by calling risoEngineActions(ctx) for the click handler.
 import { html } from '../../core/dom.js';
 import { fold } from './settings-a.parts.js';
+import { lazyApi } from '../../core/jobs.js';
 
 const ENGINE_URL = '/api/riso/engine';
 const UPDATE_URL = '/api/riso/engine/update';
@@ -111,7 +112,7 @@ export function risoEngineActions({ api, reload, root, done, problem }) {
 /** Load the engine data for the card. Returns the GET /api/riso/engine response or null on error. */
 export async function loadRisoEngine(deps) {
   try {
-    return await (deps.api ?? (async (m, u) => { const r = await fetch(u, { method: m }); return r.json(); }))('GET', ENGINE_URL);
+    return await (deps.api ?? lazyApi)('GET', ENGINE_URL);
   } catch {
     return null;
   }

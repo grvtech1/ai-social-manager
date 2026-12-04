@@ -752,3 +752,12 @@ test('the radio cards: the real radio fills the whole card (a 44 px or larger ta
 });
 
 delete globalThis.document;
+
+test('Backup and Kaggle settings: the Riso engine card shows only when the Riso switch is on (4 Dec)', () => {
+  const off = str(system.advancedTabHtml({ ...SETTINGS, risoReels: { enabled: false } }, null, null));
+  assert.ok(!off.includes('sys-riso-engine'));
+  const on = str(system.advancedTabHtml({ ...SETTINGS, risoReels: { enabled: true } }, null, { activeSha: 'a1b2c3d4e5f6', createdAt: null, fileCount: 31, scratchConfigured: true }));
+  assert.ok(on.includes('sys-riso-engine') && on.includes('a1b2c3d4e5f6') && on.includes('data-action="riso-engine-update"'));
+  const phone = str(system.advancedTabHtml({ ...SETTINGS, risoReels: { enabled: true } }, null, { activeSha: null, scratchConfigured: true }, { readOnly: true }));
+  assert.ok(!phone.includes('data-action="riso-engine-update"'), 'no engine buttons on the phone');
+});

@@ -34,6 +34,7 @@ const ALLOWED = Object.freeze({
   'ui/keys-sheet.js': { count: 1, kind: 'modal', why: 'one status inside the keyboard sheet, for the count and the result of its own list' },
   'ui/pp-command.js': { count: 1, kind: 'modal', why: 'one status inside the command bar, for how many results match' },
   'ui/shell/bottom-nav.js': { count: 1, kind: 'modal', why: 'one status inside the More sheet' },
+  'ui/new-video-chooser.js': { count: 1, kind: 'modal', why: 'one polite region INSIDE the New video chooser dialog for its list loading and loaded states; the dialog removes it with itself' },
   'shared/publish-sheet.js': { count: 1, kind: 'modal', why: 'one status inside the Publish sheet for the 90 s Facebook cut and the upload start: each state (making, needs review, ready, failed, publishing started) is said once; the sheet removes it with itself' },
 });
 

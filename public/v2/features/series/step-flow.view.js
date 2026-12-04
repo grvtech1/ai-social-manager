@@ -45,7 +45,7 @@ export function voiceSectionHtml({ voiceStep, laptop, activeRunId = null }) {
   } else if (isActive) {
     const runIdAttr = activeRunId ? `data-run-id="${esc(activeRunId)}"` : '';
     body = `
-<p class="se-step-progress" role="status" aria-live="polite">Voice run in progress…</p>
+<p class="se-step-progress">Voice run in progress…</p>
 <button class="btn btn-quiet" data-action="cancel-voice" ${runIdAttr}
   aria-label="Cancel the voice run">Cancel</button>`;
   } else if (isDone) {
@@ -74,7 +74,7 @@ export function voiceSectionHtml({ voiceStep, laptop, activeRunId = null }) {
   return `
 <section class="se-step-section" data-step="voice" aria-label="Voice">
   <h2 class="se-step__heading">Voice ${statusBadge(status)}</h2>
-  ${voiceStep?.stale ? `<p class="se-step-stale" role="alert">This step is out of date.</p>` : ''}
+  ${voiceStep?.stale ? `<p class="se-step-stale">This step is out of date.</p>` : ''}
   ${body}
 </section>`;
 }
@@ -105,11 +105,11 @@ export function pickSectionHtml({ pickStep, voiceStep, takes, overrides = {}, la
   if (!laptop) {
     body = `${takes?.length ? takesHtml({ takes, pickStepId: pickStep?.id, overrides, laptop: false }) : ''}${laptopHint}`;
   } else if (isActive) {
-    body = `<p class="se-step-progress" role="status" aria-live="polite">Picking takes…</p>`;
+    body = `<p class="se-step-progress">Picking takes…</p>`;
   } else if (isDone && takes?.length) {
     body = takesHtml({ takes, pickStepId: pickStep.id, overrides, laptop: true });
   } else if (isDone && !takes) {
-    body = `<p class="se-step-progress" role="status">Pick done. Loading takes…</p>`;
+    body = `<p class="se-step-progress">Pick done. Loading takes…</p>`;
   } else if (voiceDone) {
     body = `
 <button class="btn btn-primary" data-action="pick-takes"
@@ -121,7 +121,7 @@ export function pickSectionHtml({ pickStep, voiceStep, takes, overrides = {}, la
   return `
 <section class="se-step-section" data-step="pick" aria-label="Takes">
   <h2 class="se-step__heading">Takes ${statusBadge(status)}</h2>
-  ${pickStep?.stale ? `<p class="se-step-stale" role="alert">This step is out of date.</p>` : ''}
+  ${pickStep?.stale ? `<p class="se-step-stale">This step is out of date.</p>` : ''}
   ${body}
 </section>`;
 }
@@ -149,7 +149,7 @@ export function timingSectionHtml({ timelineStep, pickStep, laptop }) {
   if (!laptop) {
     body = laptopHint;
   } else if (isActive) {
-    body = `<p class="se-step-progress" role="status" aria-live="polite">Building timing…</p>`;
+    body = `<p class="se-step-progress">Building timing…</p>`;
   } else if (isDone) {
     const rcOk = readcheck?.ok;
     const rcTotal = readcheck?.total ?? 0;
@@ -173,7 +173,7 @@ export function timingSectionHtml({ timelineStep, pickStep, laptop }) {
   return `
 <section class="se-step-section" data-step="timing" aria-label="Timing">
   <h2 class="se-step__heading">Timing ${statusBadge(status)}</h2>
-  ${timelineStep?.stale ? `<p class="se-step-stale" role="alert">This step is out of date.</p>` : ''}
+  ${timelineStep?.stale ? `<p class="se-step-stale">This step is out of date.</p>` : ''}
   ${body}
 </section>`;
 }
@@ -247,10 +247,10 @@ export function renderSectionHtml({ renderStep, gateStep, stillsStep, episodeTit
       ? gateResultHtml({ gates: gateResult.gates ?? {}, allOk: gateResult.allOk ?? false, failed: gateResult.failed ?? [] })
         + (gateResult.allOk && gateResult.placedRel ? `<p class="se-step-done">The video is saved in the reel folder and ready to file.</p>` : '')
         + (gateResult.supersededRel ? `<p class="se-step-hint">The older video there was kept as ${esc(gateResult.supersededRel)}.</p>` : '')
-        + (gateResult.placeError ? `<p class="se-readcheck-fail" role="alert">Checks passed, but the video could not be saved to the reel folder: ${esc(gateResult.placeError)} Close any app that has the older video open, then render again.</p>` : '')
+        + (gateResult.placeError ? `<p class="se-readcheck-fail">Checks passed, but the video could not be saved to the reel folder: ${esc(gateResult.placeError)} Close any app that has the older video open, then render again.</p>` : '')
       : ownGate && FINISHED_STATES.has(ownGate.status)
-        ? `<p class="se-readcheck-fail" role="alert">The quality check could not run${ownGate.error ? `: ${esc(ownGate.error)}` : '.'} Render again to retry.</p>`
-        : `<p class="se-step-progress" role="status" aria-live="polite">Quality check running…</p>`;
+        ? `<p class="se-readcheck-fail">The quality check could not run${ownGate.error ? `: ${esc(ownGate.error)}` : '.'} Render again to retry.</p>`
+        : `<p class="se-step-progress">Quality check running…</p>`;
     const again = `
 <button class="btn btn-quiet" data-action="render-video"
   aria-label="Render again">Render again</button>`;
@@ -266,7 +266,7 @@ export function renderSectionHtml({ renderStep, gateStep, stillsStep, episodeTit
   return `
 <section class="se-step-section" data-step="render" aria-label="Render">
   <h2 class="se-step__heading">Video ${statusBadge(status)}</h2>
-  ${renderStep?.stale ? `<p class="se-step-stale" role="alert">This step is out of date.</p>` : ''}
+  ${renderStep?.stale ? `<p class="se-step-stale">This step is out of date.</p>` : ''}
   ${body}
 </section>`;
 }

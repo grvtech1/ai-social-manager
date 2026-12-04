@@ -11,9 +11,10 @@ import { loadSettings } from './settings-a.api.js';
 import { loadOps, loadJobs, loadHealth, loadCosts, loadDataFlows, loadLogs, loadCloudBatches } from './system.api.js';
 import { ALL_SYSTEM_FIELDS, SYSTEM_FIELDS } from './system.model.js';
 import { safetyHtml, safetyActions, pauseSwitch, createPauseClick } from './system.safety.js';
-import { jobsHtml, jobActions, healthHtml, costsHtml, costActions, dataHtml, kaggleConnHtml, seriesHtml, connActions } from './system.panels.js';
+import { jobsHtml, jobActions, healthHtml, costsHtml, costActions, dataHtml, kaggleConnHtml, seriesHtml, connActions, risoEngineHtml, risoEngineActions, loadRisoEngine } from './system.panels.js';
+import { lazyApi } from '../../core/jobs.js';
 import { control, bindSettingsForm } from './settings-a.form.js';
-import { card, fold, isWide, lockControls, bindActions, lazyTabs, problem, errorText, focusAfter } from './settings-a.parts.js';
+import { card, fold, isWide, lockControls, bindActions, lazyTabs, problem, done, errorText, focusAfter } from './settings-a.parts.js';
 
 const T = STRINGS.settingsA;
 const S = T.system;
@@ -25,6 +26,13 @@ const fields = (specs, settings) => html`<div class="pp-set-fields">${specs.map(
 export function advancedHtml(settings, batches = null, { readOnly = false, open = true } = {}) {
   const A = S.advanced;
   return html`<div data-slot="form" class="pp-set-formroot">${card({ id: 'sys-backup-set', title: A.backup, sub: A.backupSub, body: fields(SYSTEM_FIELDS.backup, settings) })}${fold({ open, id: 'sys-kaggle-set', title: A.kaggle, state: settings.cloud?.enabled ? T.common.on : T.common.off, sub: A.kaggleSub, body: fields(SYSTEM_FIELDS.kaggle, settings) })}${fold({ open, id: 'sys-clips-set', title: A.clips, sub: A.clipsSub, body: fields(SYSTEM_FIELDS.clips, settings) })}${fold({ open, id: 'sys-riso-set', title: A.riso, sub: A.risoSub, body: fields(SYSTEM_FIELDS.riso, settings) })}</div>${kaggleConnHtml(batches, { readOnly, open })}`;
+}
+
+/** The whole tab: the fields and cards above, then the Riso engine card (which pack renders; Update / Activate) once the
+ *  Riso switch is on (its route answers only then). */
+export function advancedTabHtml(settings, batches, engineData, { readOnly = false, open = true } = {}) {
+  const engine = settings?.risoReels?.enabled ? risoEngineHtml(engineData ?? {}, { readOnly, open }) : '';
+  return `${advancedHtml(settings, batches, { readOnly, open })}${engine}`;
 }
 
 /** The "Research and reports" tab: content mix, research and reports fields (save bar), then the series card (saves on its own). */
@@ -58,7 +66,12 @@ export async function render(bodyEl, rest, params = {}, ctx = {}, deps = {}) {
     { id: 'health', label: S.tabs.health, load: draw(async () => healthHtml(await loadHealth(deps))) },
     { id: 'costs', label: S.tabs.costs, load: draw(async () => costsHtml(await loadCosts(deps), { readOnly })) },
     { id: 'data', label: S.tabs.data, load: draw(async () => { const [flows, logs] = await Promise.all([loadDataFlows(deps), loadLogs(deps)]); return dataHtml({ flows, logs }); }) },
-    { id: 'advanced', label: S.tabs.advanced, load: formTab([...SYSTEM_FIELDS.backup, ...SYSTEM_FIELDS.kaggle, ...SYSTEM_FIELDS.clips, ...SYSTEM_FIELDS.riso], async () => advancedHtml(saved(), await loadCloudBatches(deps).catch(() => null), { readOnly, open: isWide() })) },
+    { id: 'advanced', label: S.tabs.advanced, load: formTab([...SYSTEM_FIELDS.backup, ...SYSTEM_FIELDS.kaggle, ...SYSTEM_FIELDS.clips, ...SYSTEM_FIELDS.riso], async () => {
+      const settings = saved();
+      const batches = await loadCloudBatches(deps).catch(() => null);
+      const engine = settings.risoReels?.enabled ? await loadRisoEngine(deps) : null;
+      return advancedTabHtml(settings, batches, engine, { readOnly, open: isWide() });
+    }) },
     { id: 'research', label: S.tabs.research, load: formTab([...SYSTEM_FIELDS.research, ...SYSTEM_FIELDS.reports], async () => { await loadSettings(deps); return researchHtml(saved(), { readOnly, open: isWide() }); }) },
   ];
   tabs = lazyTabs({ host, label: S.tabsLabel, selected: params.tab, tabs: loaders });
@@ -72,6 +85,7 @@ export async function render(bodyEl, rest, params = {}, ctx = {}, deps = {}) {
     ...jobActions(ctxFor('jobs')),
     ...costActions({ root: bodyEl, reload: () => tabs.reload(shown()), focus: (...sel) => focusAfter(panelOf(shown()), ...sel) }),
     ...connActions({ root: bodyEl, refresh: () => ctx.refresh() }),
+    ...risoEngineActions({ api: deps.api ?? lazyApi, reload: () => tabs.reload('advanced'), root: bodyEl, done, problem }),
   }, (err, el) => problem(errorText(err), el));
   // The pause switches act at once. ONE click listener flips a switch (a form's own listener handles the switches of its fields), and a failed call flips it back.
   // A switch that is on means the part is running. On a phone only a pause is taken (a running part, a switch that is on); the page is drawn again after it, so the switch that is now off (paused) is unavailable and says why.
