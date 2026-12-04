@@ -104,7 +104,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     }
     if (!alive) return;
     const detail = episodeDetail(data.episode, data.steps, data.readiness);
-    const kinds = stepsByKind(data.steps);
+    let kinds = stepsByKind(data.steps);
 
     // Load takes for the pick step if it has one that is done/accepted
     let takes = null;
@@ -124,7 +124,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     flowContainer.className = 'se-step-flow-wrap';
 
     // State for the voice dialog / active run (mutable per render)
-    let activeRunId = null;
+    let activeRunId = data.activeVoiceRunId ?? null;
     let overrides = {};
 
     const renderFlow = () => {
@@ -154,7 +154,8 @@ export async function render(pageEl, rest, params, deps = {}) {
         const fresh = await fetchEpisode(api, id);
         if (!alive) return;
         const freshKinds = stepsByKind(fresh.steps);
-        Object.assign(kinds, freshKinds);
+        kinds = freshKinds; // replace, never merge: a step that went away must leave the screen
+        activeRunId = fresh.activeVoiceRunId ?? null;
         // Reload takes if pick step changed
         const fp = freshKinds.pick ?? null;
         if (fp && (fp.status === 'done' || fp.status === 'accepted')) {
@@ -167,7 +168,24 @@ export async function render(pageEl, rest, params, deps = {}) {
         }
         if (alive) renderFlow();
       } catch { /* ignore refresh errors */ }
+      scheduleWatch();
     };
+
+    // While anything runs (a step, a Kaggle voice run, the quality check after a render) the page refreshes
+    // itself every 5 s, so "running" never freezes on screen.
+    let watchTimer = null;
+    const needsWatch = () => {
+      if (activeRunId) return true;
+      if (Object.values(kinds).some((s) => s.status === 'queued' || s.status === 'running')) return true;
+      const r = kinds.render;
+      const g = kinds.gate;
+      return r?.status === 'done' && !(g && g.parent_id === r.id && ['done', 'failed', 'cancelled'].includes(g.status));
+    };
+    const scheduleWatch = () => {
+      if (!alive || watchTimer || !needsWatch()) return;
+      watchTimer = setTimeout(() => { watchTimer = null; refresh(); }, 5_000);
+    };
+    scheduleWatch();
 
     // ---- Step flow event delegation ----
     flowContainer.addEventListener('click', async (ev) => {
@@ -216,6 +234,7 @@ export async function render(pageEl, rest, params, deps = {}) {
               } catch (err) {
                 if (!alive) return;
                 activeRunId = null;
+                sayFailed(err);
                 await refresh();
               }
             },
@@ -467,7 +486,8 @@ export async function render(pageEl, rest, params, deps = {}) {
     });
 
     async function pollJobAndRefresh(jobId) {
-      const job = await pollJob(api, jobId);
+      // A render takes ~10 min and pick/stills a few: wait as long as the job runs, refreshing the page meanwhile.
+      const job = await pollJob(api, jobId, { maxMs: 3 * 60 * 60_000, everyMs: 3_000, onTick: refresh });
       if (!alive) return;
       await refresh();
       return job;
@@ -477,7 +497,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   /**
    * Poll a job until it reaches a final state.
    */
-  async function pollJob(apiFn, jobId, { maxMs = 60_000, everyMs = 1_000, onStillWaiting = null } = {}) {
+  async function pollJob(apiFn, jobId, { maxMs = 60_000, everyMs = 1_000, onStillWaiting = null, onTick = null } = {}) {
     const started = Date.now();
     let notifiedStill = false;
     while (alive && Date.now() - started < maxMs) {
@@ -488,6 +508,7 @@ export async function render(pageEl, rest, params, deps = {}) {
         onStillWaiting?.();
       }
       await sleep(everyMs);
+      if (onTick && alive) await onTick();
     }
     if (!alive) return null;
     throw new Error('Job timed out waiting for result');
