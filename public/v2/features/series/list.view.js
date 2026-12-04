@@ -26,15 +26,33 @@ export function emptyHtml() {
 }
 
 /**
+ * Disk band HTML. Shows a one-line warning only when band is 'low' or 'critical'.
+ * @param {{ scratchFreeGB?: number, workFreeGB?: number, band: string } | null} disk
+ */
+export function diskBandHtml(disk) {
+  if (!disk || disk.band === 'ok') return '';
+  const freeGB = disk.scratchFreeGB ?? disk.workFreeGB ?? null;
+  const freeStr = freeGB !== null ? `${freeGB} GB free` : 'low disk space';
+  const bandClass = disk.band === 'critical' ? 'sr-disk--critical' : 'sr-disk--low';
+  return `
+<div class="sr-disk ${escAttr(bandClass)}" role="alert">
+  ${disk.band === 'critical' ? 'Critical: ' : 'Low disk: '}${escHtml(freeStr)}.
+  <a href="#/series/free-space" class="sr-disk__link" data-action="free-space">Free space for takes</a>
+</div>`;
+}
+
+/**
  * Series list HTML.
  * @param {object[]} episodes  Array of episode rows from the API (with stage derived by readiness or null).
  * @param {object[]} addable   Array of addable folders { reel_rel, manifest }.
  * @param {boolean}  isLaptop  Whether to show write controls (Add episode button).
+ * @param {{ scratchFreeGB?: number, workFreeGB?: number, band: string } | null} [disk]  Disk status from /api/riso/status.
  */
-export function listHtml(episodes, addable, isLaptop) {
+export function listHtml(episodes, addable, isLaptop, disk = null) {
   const hasEpisodes = episodes && episodes.length > 0;
   return `
 <div class="sr-page">
+  ${diskBandHtml(disk)}
   <div class="sr-header">
     <h1 class="sr-header__title">${escHtml(T.title)}</h1>
     ${isLaptop && addable?.length ? `<button class="sr-header__add pp-btn pp-btn--primary" type="button" data-action="add-episode" aria-expanded="false">${escHtml(T.addEpisode)}</button>` : ''}
