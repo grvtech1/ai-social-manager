@@ -54,6 +54,7 @@ export const EXCLUDED = new Set([
  */
 export const ENGINE_FILES = [
   'beats-export.mjs',
+  'beats-v3.js',
   'build-timeline.mjs',
   'camera.js',
   'captions.js',
