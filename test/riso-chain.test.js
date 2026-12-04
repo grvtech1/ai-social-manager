@@ -13,6 +13,8 @@ import { freshDb } from './helpers.js';
 import { updateSettings, getSettings } from '../src/core/settings.js';
 import { insertEpisode, insertStep, updateStep, getLiveStep, listStepsForEpisode } from '../src/riso/steps-store.js';
 import { createRouter, fail } from '../src/web/http.js';
+import { enqueue, retryJob } from '../src/jobs/queue.js';
+import { LAPTOP_ONLY_JOBS } from '../src/web/phone.js';
 import { registerRiso } from '../src/web/api-riso.js';
 import { risoPickJob } from '../src/jobs/riso-pick.js';
 import { risoTimelineJob } from '../src/jobs/riso-timeline.js';
@@ -25,11 +27,11 @@ function tmpDir(t) {
 
 // ── mock HTTP helpers (copied from riso-api.test.js) ─────────────────────────
 
-function mockReq(method, body, { viaPhone = false } = {}) {
+function mockReq(method, body, { viaPhone = false, headers = {} } = {}) {
   const r = new Readable({ read() {} });
   if (body !== undefined) r.push(Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)));
   r.push(null);
-  return Object.assign(r, { method, headers: {}, viaPhone });
+  return Object.assign(r, { method, headers, viaPhone });
 }
 
 class MockRes extends Writable {
@@ -46,7 +48,7 @@ const settle = (res) => new Promise((resolve, reject) => {
   if (res.writableFinished) done(); else res.once('finish', done);
 });
 
-function world(t, { enabled = true } = {}) {
+function world(t, { enabled = true, worker = null } = {}) {
   const db = freshDb('riso-chain');
   updateSettings(db, { risoReels: { enabled } }, 'test');
   const base = tmpDir(t);
@@ -55,7 +57,7 @@ function world(t, { enabled = true } = {}) {
   fs.mkdirSync(reelsRoot, { recursive: true });
   fs.mkdirSync(voiceData, { recursive: true });
   const router = createRouter();
-  registerRiso(router, { db, getSettings: () => getSettings(db) }, {
+  registerRiso(router, { db, getSettings: () => getSettings(db), worker }, {
     _reelsRoot: reelsRoot,
     _risoWorkDir: base,
   });
@@ -535,7 +537,8 @@ test('updateStep: a status-only update keeps result_json and error; an explicit 
 });
 
 // ── integration: the download marker is required only for folders the app downloaded itself ─────────
-test('voice/local: an app voice run folder without .app-run.json is refused; with it, accepted', async (t) => {
+// collect.js downloads into voice-data/<run id> (rvr_...), so the tests use that real layout.
+function appRunWorld(t) {
   const w = world(t);
   const ep = insertEpisode(w.db, { reelRel: 'ep-app', series: 't', number: 1, title: 'App', manifestSha: 'x' });
   const step = insertStep(w.db, { episodeId: ep.id, kind: 'voice', status: 'failed', inputKey: 'voice:app1' });
@@ -543,15 +546,168 @@ test('voice/local: an app voice run folder without .app-run.json is refused; wit
   w.db.run(
     `INSERT INTO riso_voice_runs (id, episode_id, step_id, status, owner, seeds_json, units_sha, run_name, created_at, updated_at)
      VALUES (?, ?, ?, 'failed', NULL, '[1]', 'sha', ?, ?, ?)`,
-    'rvr_test1', ep.id, step.id, 'riso-app-run-1', now, now,
+    'rvr_test1', ep.id, step.id, 'asm-riso-rvr-test1', now, now,
   );
-  const runDir = path.join(w.voiceData, 'riso-app-run-1');
-  fs.mkdirSync(runDir, { recursive: true });
-  fs.writeFileSync(path.join(runDir, 'asr.json'), JSON.stringify({ u1: { text: 'hi', best_seed: 1, takes: [] } }));
-  const refused = await w.call('POST', `/api/riso/episodes/${ep.id}/voice/local`, { runDir: 'riso-app-run-1' });
+  const mk = (name) => {
+    const dir = path.join(w.voiceData, name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'asr.json'), JSON.stringify({ u1: { text: 'hi', best_seed: 1, takes: [] } }));
+    return dir;
+  };
+  return { w, ep, mk };
+}
+
+test('voice/local: an app voice run folder (named by run id) without .app-run.json is refused; with it, accepted', async (t) => {
+  const { w, ep, mk } = appRunWorld(t);
+  const dir = mk('rvr_test1');
+  const refused = await w.call('POST', `/api/riso/episodes/${ep.id}/voice/local`, { runDir: 'rvr_test1' });
   assert.equal(refused.status, 422, `a broken app download must be refused, got ${refused.status}`);
   assert.match(refused.buffer.toString(), /did not finish downloading/);
-  fs.writeFileSync(path.join(runDir, '.app-run.json'), '{}');
-  const ok = await w.call('POST', `/api/riso/episodes/${ep.id}/voice/local`, { runDir: 'riso-app-run-1' });
+  fs.writeFileSync(path.join(dir, '.app-run.json'), '{}');
+  const ok = await w.call('POST', `/api/riso/episodes/${ep.id}/voice/local`, { runDir: 'rvr_test1' });
   assert.equal(ok.status, 200, `a finished app download is accepted, got ${ok.status}: ${ok.buffer.toString()}`);
+});
+
+test('voice/local: the marker rule cannot be skipped by letter case or a missing run row', async (t) => {
+  const { w, ep, mk } = appRunWorld(t);
+  mk('rvr_test1');
+  // Windows finds the folder in any case; the name must still match what is on disk.
+  const upper = await w.call('POST', `/api/riso/episodes/${ep.id}/voice/local`, { runDir: 'RVR_TEST1' });
+  assert.equal(upper.status, 422, `a case-changed name must be refused, got ${upper.status}`);
+  // A folder named like an app run but with no row is still an app download: marker required.
+  mk('rvr_orphan9');
+  const orphan = await w.call('POST', `/api/riso/episodes/${ep.id}/voice/local`, { runDir: 'rvr_orphan9' });
+  assert.equal(orphan.status, 422, `an app-named folder without a marker must be refused, got ${orphan.status}`);
+  assert.match(orphan.buffer.toString(), /did not finish downloading/);
+});
+
+test("voice/local: another episode's app voice run is refused", async (t) => {
+  const { w, mk } = appRunWorld(t);
+  const other = insertEpisode(w.db, { reelRel: 'ep-other', series: 't', number: 2, title: 'Other', manifestSha: 'y' });
+  const dir = mk('rvr_test1');
+  fs.writeFileSync(path.join(dir, '.app-run.json'), '{}');
+  const res = await w.call('POST', `/api/riso/episodes/${other.id}/voice/local`, { runDir: 'rvr_test1' });
+  assert.equal(res.status, 422, `got ${res.status}`);
+  assert.match(res.buffer.toString(), /another episode/);
+});
+
+// ── review fixes: render queue, cancel, job retry ───────────────────────────
+test('render: a second click while the first render is still queued is refused', async (t) => {
+  const w = world(t);
+  const ep = insertEpisode(w.db, { reelRel: 'ep-r', series: 't', number: 1, title: 'R', manifestSha: 'x' });
+  const first = await w.call('POST', `/api/riso/episodes/${ep.id}/render`, { voiceDir: 'vo_v1' });
+  assert.equal(first.status, 200, first.buffer.toString());
+  const second = await w.call('POST', `/api/riso/episodes/${ep.id}/render`, { voiceDir: 'vo_v1' });
+  assert.equal(second.status, 409, `a queued render must block a second one, got ${second.status}`);
+});
+
+function runningRender(w) {
+  const ep = insertEpisode(w.db, { reelRel: 'ep-c', series: 't', number: 1, title: 'C', manifestSha: 'x' });
+  const job = enqueue(w.db, { type: 'riso.render', payload: { episodeId: ep.id, voiceDir: 'vo_v1' }, maxAttempts: 1 });
+  w.db.run("UPDATE jobs SET status = 'running' WHERE id = ?", job.id);
+  const step = insertStep(w.db, { episodeId: ep.id, kind: 'render', status: 'running', inputKey: 'render:c', jobId: job.id });
+  return { ep, job, step };
+}
+
+test('cancel: a running render is stopped through the worker (not refused by cancelJob)', async (t) => {
+  const asked = [];
+  const w = world(t, { worker: { requestCancel: (id) => { asked.push(id); return true; } } });
+  const { job, step } = runningRender(w);
+  const res = await w.call('POST', `/api/riso/steps/${step.id}/cancel`);
+  assert.equal(res.status, 200, res.buffer.toString());
+  assert.deepEqual(asked, [job.id]);
+});
+
+test('cancel: a render step with no job is not reported as cancelled', async (t) => {
+  const w = world(t, { worker: { requestCancel: () => false } });
+  const ep = insertEpisode(w.db, { reelRel: 'ep-n', series: 't', number: 1, title: 'N', manifestSha: 'x' });
+  const step = insertStep(w.db, { episodeId: ep.id, kind: 'render', status: 'running', inputKey: 'render:n' });
+  const res = await w.call('POST', `/api/riso/steps/${step.id}/cancel`);
+  assert.equal(res.status, 409, `got ${res.status}`);
+});
+
+test('job list Retry cannot re-run riso timeline/stills/pick, and every riso job is laptop-only', () => {
+  const db = freshDb('riso-retry');
+  for (const type of ['riso.timeline', 'riso.stills', 'riso.pick']) {
+    const job = enqueue(db, { type, payload: { stepId: 'x' } });
+    db.run("UPDATE jobs SET status = 'failed' WHERE id = ?", job.id);
+    assert.throws(() => retryJob(db, job.id), /again from the episode page/, type);
+  }
+  for (const type of ['riso.timeline', 'riso.stills', 'riso.pick', 'riso.render', 'riso.gate', 'riso.voice.dispatch']) {
+    assert.ok(LAPTOP_ONLY_JOBS.has(type), `${type} must be laptop-only`);
+  }
+});
+
+test('the worker passes its stop signal and job to every riso job', () => {
+  const src = fs.readFileSync(new URL('../src/jobs/handlers.js', import.meta.url), 'utf8');
+  for (const type of ['riso.timeline', 'riso.stills', 'riso.pick', 'riso.render', 'riso.gate']) {
+    const line = src.split('\n').find((l) => l.includes(`'${type}': (payload, ctx) =>`));
+    assert.ok(line, `${type} handler line`);
+    assert.match(line, /signal: ctx\.signal, job: ctx\.job/, type);
+  }
+});
+
+// ── review fixes: audio route (Range, plain files) and the pick body ─────────
+function audioWorld(t) {
+  const w = world(t);
+  const ep = insertEpisode(w.db, { reelRel: 'ep-a', series: 't', number: 1, title: 'A', manifestSha: 'x' });
+  const voice = insertStep(w.db, { episodeId: ep.id, kind: 'voice', status: 'done', inputKey: 'voice:a' });
+  updateStep(w.db, voice.id, { status: 'done', resultJson: { runDir: 'ep-a-v1' } });
+  const pick = insertStep(w.db, { episodeId: ep.id, kind: 'pick', status: 'done', parentId: voice.id, inputKey: 'pick:a' });
+  const runDir = path.join(w.voiceData, 'ep-a-v1');
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(path.join(runDir, 'vo.wav'), Buffer.alloc(100, 7));
+  return { w, ep, pick, runDir };
+}
+
+test('audio: a Range past the end answers 416 (never a hanging 206)', async (t) => {
+  const { w, pick } = audioWorld(t);
+  const res = await w.call('GET', `/api/riso/steps/${pick.id}/audio/vo.wav`, undefined, { headers: { range: 'bytes=500-600' } });
+  assert.equal(res.status, 416);
+  const back = await w.call('GET', `/api/riso/steps/${pick.id}/audio/vo.wav`, undefined, { headers: { range: 'bytes=60-10' } });
+  assert.equal(back.status, 416, 'start after end');
+});
+
+test('audio: plain and suffix ranges are served exactly', async (t) => {
+  const { w, pick } = audioWorld(t);
+  const mid = await w.call('GET', `/api/riso/steps/${pick.id}/audio/vo.wav`, undefined, { headers: { range: 'bytes=10-19' } });
+  assert.equal(mid.status, 206);
+  assert.equal(mid.buffer.length, 10);
+  const tail = await w.call('GET', `/api/riso/steps/${pick.id}/audio/vo.wav`, undefined, { headers: { range: 'bytes=-30' } });
+  assert.equal(tail.status, 206);
+  assert.equal(tail.headers['Content-Range'], 'bytes 70-99/100');
+  assert.equal(tail.buffer.length, 30);
+  const whole = await w.call('GET', `/api/riso/steps/${pick.id}/audio/vo.wav`);
+  assert.equal(whole.status, 200);
+  assert.equal(whole.buffer.length, 100);
+});
+
+test('audio: a symlinked wav is refused', async (t) => {
+  const { w, pick, runDir } = audioWorld(t);
+  const outside = path.join(w.base, 'outside.wav');
+  fs.writeFileSync(outside, 'secret');
+  const link = path.join(runDir, 'v_u600_s1.wav');
+  try { fs.symlinkSync(outside, link, 'file'); } catch (err) {
+    if (err.code === 'EPERM') { t.skip('creating a symlink needs a Windows privilege'); return; }
+    throw err;
+  }
+  const res = await w.call('GET', `/api/riso/steps/${pick.id}/audio/v_u600_s1.wav`);
+  assert.equal(res.status, 422, `got ${res.status}`);
+});
+
+test('pick: the body is checked (unit ids, whole-number seeds, no unknown keys)', async (t) => {
+  const w = world(t);
+  const ep = insertEpisode(w.db, { reelRel: 'ep-p', series: 't', number: 1, title: 'P', manifestSha: 'x' });
+  for (const body of [
+    { overrides: { '../x': 1 } },
+    { overrides: { u600: 'seed' } },
+    { overrides: { u600: 1.5 } },
+    { overrides: { u600: -1 } },
+    { overrides: Object.fromEntries(Array.from({ length: 65 }, (_, i) => [`u${i}`, 1])) },
+    { style: 'Lively; rm', overrides: {} },
+    { overrides: {}, extra: true },
+  ]) {
+    const res = await w.call('POST', `/api/riso/episodes/${ep.id}/pick`, body);
+    assert.equal(res.status, 422, `${JSON.stringify(body).slice(0, 60)} -> ${res.status}`);
+  }
 });

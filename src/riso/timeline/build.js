@@ -14,6 +14,7 @@ import path from 'node:path';
 import { snapshotEpisode } from '../engine/snapshot.js';
 import { parseReadcheck } from './readcheck-parse.js';
 import { stripAbsPaths } from '../../core/strip-paths.js';
+import { baseChildEnv } from '../render/run-render.js';
 const execFileAsync = promisify(execFile);
 /** Millisecond timeouts per step. */
 const STEP_TIMEOUT = {
@@ -52,7 +53,7 @@ export async function prepareStage({ reelDir, snapDir, engineDir, engineSha, voi
   await snapshotEpisode(reelDir, snapDir, { acceptedVoiceDir: voiceDir });
   const stageDir = path.join(snapDir, 'stage');
   await execFileAsync(process.execPath, [path.join(engineDir, 'sync.mjs'), stageDir, '--pack', engineSha], {
-    cwd: stageDir, timeout: STEP_TIMEOUT.buildTimeline, windowsHide: true, maxBuffer: MAX_OUTPUT,
+    cwd: stageDir, env: baseChildEnv(), timeout: STEP_TIMEOUT.buildTimeline, windowsHide: true, maxBuffer: MAX_OUTPUT,
   });
   return stageDir;
 }
@@ -84,7 +85,7 @@ export async function buildTimeline(opts) {
       {
         cwd: stageDir,
         env: {
-          ...process.env,
+          ...baseChildEnv(),
           RISO_WORK: risoWorkDir,
           RISO_RIG_DIR: risoRigDir,
           RISO_MOUTH_MODULE: risoMouthModule,
@@ -106,6 +107,7 @@ export async function buildTimeline(opts) {
       [eventsScript, stageDir, '--size', '1080x1920', '--out', eventsOut],
       {
         cwd: lemoLibDir,
+        env: { ...baseChildEnv(), LIB: lemoLibDir },
         timeout: STEP_TIMEOUT.score,
         windowsHide: true,
         maxBuffer: MAX_OUTPUT,
@@ -123,7 +125,7 @@ export async function buildTimeline(opts) {
       // finds scipy in the user site (as build.sh runs it).
       ['-E', '-B', '-X', 'utf8', scoreScript, tlJson, eventsOut, mixWav, voWav],
       {
-        env: { ...process.env, LIB: lemoLibDir },
+        env: { ...baseChildEnv(), LIB: lemoLibDir },
         timeout: STEP_TIMEOUT.score,
         windowsHide: true,
         maxBuffer: MAX_OUTPUT,
@@ -141,6 +143,7 @@ export async function buildTimeline(opts) {
         [readcheckScript, stageDir, '--size', '1080x1920'],
         {
           cwd: lemoLibDir,
+          env: { ...baseChildEnv(), LIB: lemoLibDir },
           timeout: STEP_TIMEOUT.readcheck,
           windowsHide: true,
           maxBuffer: MAX_OUTPUT,

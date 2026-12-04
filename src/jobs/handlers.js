@@ -702,15 +702,15 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
 
     // Phase 4: build timeline + mouth track + readcheck in a fresh episode snapshot.
     // Payload: { stepId }
-    'riso.timeline': (payload, ctx) => risoTimelineJob(payload, { db, getSettings, log: ctx.log }),
+    'riso.timeline': (payload, ctx) => risoTimelineJob(payload, { db, getSettings, log: ctx.log, signal: ctx.signal, job: ctx.job }),
 
     // Phase 4: capture one still per line and build a contact sheet.
     // Payload: { stepId }
-    'riso.stills': (payload, ctx) => risoStillsJob(payload, { db, getSettings, log: ctx.log }),
+    'riso.stills': (payload, ctx) => risoStillsJob(payload, { db, getSettings, log: ctx.log, signal: ctx.signal, job: ctx.job }),
 
     // Phase 5: run pick.py to pick takes by heard text.
     // Payload: { stepId, overrides?, style? }
-    'riso.pick': (payload, ctx) => risoPickJob(payload, { db, getSettings, log: ctx.log }),
+    'riso.pick': (payload, ctx) => risoPickJob(payload, { db, getSettings, log: ctx.log, signal: ctx.signal, job: ctx.job }),
     // Phase 6: Kaggle voice run for a riso episode (dispatch).
     // Payload: { runId }
     // Laptop only; queued via POST /api/riso/episodes/:id/voice.
@@ -729,9 +729,9 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Phase 3B: render a riso episode (snapshot→sync→build-timeline→events→score→readcheck→render→mux).
     // Payload: { episodeId, voiceDir, engineSha? }
     // Laptop only; NON_IDEMPOTENT; maxAttempts=1 (low disk / cancel: not retried).
-    'riso.render': (payload, ctx) => risoRenderJob(payload, { db, getSettings, log: ctx.log }),
+    'riso.render': (payload, ctx) => risoRenderJob(payload, { db, getSettings, log: ctx.log, signal: ctx.signal, job: ctx.job }),
     // Phase 3B: run integrity + loudness + length + blank-paper gates on a render step.
     // Payload: { stepId }
-    'riso.gate': (payload, ctx) => risoGateJob(payload, { db, getSettings, log: ctx.log }),
+    'riso.gate': (payload, ctx) => risoGateJob(payload, { db, getSettings, log: ctx.log, signal: ctx.signal, job: ctx.job }),
   };
 }

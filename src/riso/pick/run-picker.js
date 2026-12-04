@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { stripAbsPaths } from '../../core/strip-paths.js';
+import { baseChildEnv } from '../render/run-render.js';
 import { applyOverrides } from './overrides.js';
 
 const execFileAsync = promisify(execFile);
@@ -116,7 +117,7 @@ export async function runPicker(opts) {
   log(`running pick.py (tag=${tag})...`);
   let stdout = '';
   try {
-    const env = { ...process.env, ...(risoWorkDir ? { RISO_WORK: risoWorkDir } : {}) };
+    const env = { ...baseChildEnv(), ...(risoWorkDir ? { RISO_WORK: risoWorkDir } : {}) };
     const result = await execFileAsync(pythonExe, args, {
       env,
       timeout: PICKER_TIMEOUT,

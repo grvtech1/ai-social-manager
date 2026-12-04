@@ -17,6 +17,7 @@ import { checkBlankPaper } from './gates/blank-paper.js';
 import { AppError } from '../core/errors.js';
 import { probe as probeFile, audioStats } from '../media/ffmpeg.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
+import { baseChildEnv } from './render/run-render.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -32,7 +33,7 @@ async function extractInkSamples(mp4, { _execFile = execFileAsync } = {}) {
       '-i', mp4,
       '-vf', 'fps=1,signalstats',
       '-f', 'null', '-',
-    ], { shell: false, windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
+    ], { shell: false, env: baseChildEnv(), windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
     const samples = [];
     for (const line of stderr.split('\n')) {
       const m = line.match(/YAVG:([\d.]+)/);

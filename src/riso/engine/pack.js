@@ -93,6 +93,7 @@ export const ENGINE_FILES = [
   'stills.mjs',
   'sync.mjs',
   'transitions.js',
+  'vfx-v3.js',
   'v3-layout.js',
   // subdirectories (copied recursively)
   'assets',

@@ -60,6 +60,14 @@ const STAGE_LABELS = {
   manifest_invalid: 'Manifest invalid',
 };
 
+const PickBodySchema = z.object({
+  style: z.string().regex(/^[a-z]{1,20}$/).optional(),
+  overrides: z.record(z.string().regex(/^u\d{1,5}[a-z]?$/, 'unit ids look like u600 or u600b'),
+    z.number().int().min(0).max(2 ** 31 - 1))
+    .refine((o) => Object.keys(o).length <= 64, 'at most 64 overrides')
+    .optional(),
+}).strict();
+
 const VoiceBodySchema = z.object({
   account: z.string().optional(),
   seeds: z.array(z.number().int().min(0)).min(1).max(16).optional(),
@@ -485,15 +493,14 @@ export function registerRiso(router, ctx, opts = {}) {
     const voiceStep = step.parent_id ? db.get('SELECT * FROM riso_steps WHERE id = ?', step.parent_id) : null;
     const voiceResult = voiceStep?.result_json ? JSON.parse(voiceStep.result_json) : {};
     const runDir = voiceResult.runDir;
-    const tools = localTools();
-    const voiceDataBase = tools.risoWorkDir ? path.join(tools.risoWorkDir, 'voice-data') : null;
+    const risoWork = workDir();
+    const voiceDataBase = risoWork ? path.join(risoWork, 'voice-data') : null;
 
     if (!runDir || !voiceDataBase) throw notFound('Voice run directory not configured');
 
     const runDirAbs = path.join(voiceDataBase, runDir);
     // Validate runDirAbs stays inside the work folder (no path traversal)
-    if (!tools.risoWorkDir) throw notFound('risoWorkDir not configured');
-    const realWork = fs.realpathSync.native(tools.risoWorkDir);
+    const realWork = fs.realpathSync.native(risoWork);
     let realRun;
     try { realRun = fs.realpathSync.native(runDirAbs); } catch { throw notFound('Voice run folder'); }
     if (!strictlyInside(realWork, realRun)) throw invalid('Run dir escapes work folder');
@@ -502,25 +509,37 @@ export function registerRiso(router, ctx, opts = {}) {
     // Strictly inside the run dir
     const realAudio = path.resolve(audioPath);
     if (!strictlyInside(realRun, realAudio)) throw invalid('Audio path escapes run folder');
-    if (!fs.existsSync(realAudio)) throw notFound(`Audio file '${params.name}'`);
-
-    const stat = fs.statSync(realAudio);
+    let stat;
+    try { stat = fs.lstatSync(realAudio); } catch { throw notFound(`Audio file '${params.name}'`); }
+    if (stat.isSymbolicLink() || !stat.isFile()) throw invalid('Audio file must be a plain file.');
     const total = stat.size;
     const rangeHeader = req.headers?.range;
 
+    // A file that is locked or removed after the size check must end this answer, never crash the app.
+    const send = (opts) => {
+      const stream = fs.createReadStream(realAudio, opts);
+      stream.on('error', () => { try { res.destroy(); } catch { /* already closed */ } });
+      stream.pipe(res);
+    };
+
     if (rangeHeader) {
-      const m = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
-      if (m) {
-        const start = m[1] ? parseInt(m[1], 10) : 0;
-        const end = m[2] ? parseInt(m[2], 10) : total - 1;
-        const chunkSize = end - start + 1;
+      const m = /^bytes=(\d*)-(\d*)$/.exec(String(rangeHeader).trim());
+      if (m && (m[1] || m[2])) {
+        let start, end;
+        if (!m[1]) { start = Math.max(0, total - parseInt(m[2], 10)); end = total - 1; } // suffix range: last N bytes
+        else { start = parseInt(m[1], 10); end = m[2] ? Math.min(parseInt(m[2], 10), total - 1) : total - 1; }
+        if (!(start <= end && end < total)) {
+          res.writeHead(416, { 'Content-Range': `bytes */${total}` });
+          res.end();
+          return;
+        }
         res.writeHead(206, {
           'Content-Range': `bytes ${start}-${end}/${total}`,
           'Accept-Ranges': 'bytes',
-          'Content-Length': String(chunkSize),
+          'Content-Length': String(end - start + 1),
           'Content-Type': 'audio/wav',
         });
-        fs.createReadStream(realAudio, { start, end }).pipe(res);
+        send({ start, end });
         return;
       }
     }
@@ -530,7 +549,7 @@ export function registerRiso(router, ctx, opts = {}) {
       'Content-Type': 'audio/wav',
       'Accept-Ranges': 'bytes',
     });
-    fs.createReadStream(realAudio).pipe(res);
+    send({});
   });
 
   // ---- POST /api/riso/episodes/:id/pick ----
@@ -541,12 +560,11 @@ export function registerRiso(router, ctx, opts = {}) {
     const episode = getEpisodeById(db, params.id);
     if (!episode) throw notFound('Episode');
 
-    const body = await readJson(req);
-    const overrides = body?.overrides ?? {};
-    const style = body?.style ?? 'lively';
-    if (typeof overrides !== 'object' || Array.isArray(overrides)) {
-      throw invalid('overrides must be an object { unitId: seed }');
-    }
+    // Overrides become 'force' seeds in pick.py's config: unit ids like u600 / u600b, whole-number seeds, at most 64.
+    const parsed = PickBodySchema.safeParse((await readJson(req)) ?? {});
+    if (!parsed.success) throw invalid('Invalid pick body: ' + parsed.error.issues.map((i) => i.message).join(', '));
+    const overrides = parsed.data.overrides ?? {};
+    const style = parsed.data.style ?? 'lively';
 
     const { insertStep, getLiveStep } = await import('../riso/steps-store.js');
     const { getActivePack } = await import('../riso/engine/pack.js');
@@ -663,11 +681,18 @@ export function registerRiso(router, ctx, opts = {}) {
     try { fs.accessSync(path.join(realRun, 'asr.json')); } catch {
       throw invalid('Run folder must contain asr.json — is this a completed voice run?');
     }
-    // LOW 8: a folder the app downloaded itself (it carries an app voice run's name) must hold .app-run.json, the
-    // marker collect writes last, so a broken download is never used. Takes made outside the app (the outside
-    // launcher's voice-data runs, e.g. ep4-v1) never have that marker and are registered as they are.
-    const appRun = db.get('SELECT id FROM riso_voice_runs WHERE run_name = ?', runDir);
-    if (appRun) {
+    // The folder must be named exactly as asked (Windows matches names in any case; the database does not).
+    if (path.basename(realRun) !== runDir) throw invalid('Type the run folder name exactly as it is on disk.');
+    // LOW 8: a folder the app downloaded itself must hold .app-run.json, the marker collect writes last, so a broken
+    // download is never used. collect downloads into voice-data/<run id> (rvr_...), so the run is found by its id
+    // (or its Kaggle run name), in any case; a folder named like an app run but with no row is treated as one too.
+    // Takes made outside the app (the outside launcher's voice-data runs, e.g. ep4-v1) never have that marker.
+    const appRun = db.get(
+      'SELECT id, episode_id FROM riso_voice_runs WHERE id = ? COLLATE NOCASE OR run_name = ? COLLATE NOCASE',
+      runDir, runDir,
+    );
+    if (appRun || /^rvr_/i.test(runDir)) {
+      if (appRun && appRun.episode_id !== episode.id) throw invalid('This voice run belongs to another episode.');
       try { fs.accessSync(path.join(realRun, '.app-run.json')); } catch {
         throw invalid('This app voice run did not finish downloading. Run the voice run again.');
       }
@@ -725,7 +750,12 @@ export function registerRiso(router, ctx, opts = {}) {
     // L7: refuse if a render is already running or queued for this episode
     const steps = listStepsForEpisode(db, params.id);
     const activeRender = steps.find((s) => s.kind === 'render' && (s.status === 'running' || s.status === 'queued'));
-    if (activeRender) throw conflict('A render is already in progress for this episode', 'Wait for it to finish or cancel it first.');
+    // The step is made only when the job starts, so a queued render is found in the jobs table (two quick clicks).
+    const queuedRender = db.get(
+      "SELECT id FROM jobs WHERE type = 'riso.render' AND status IN ('queued','running') AND payload_json->>'$.episodeId' = ? LIMIT 1",
+      params.id,
+    );
+    if (activeRender || queuedRender) throw conflict('A render is already in progress for this episode', 'Wait for it to finish or cancel it first.');
     const job = enqueue(db, {
       type: 'riso.render',
       payload: { episodeId: params.id, voiceDir },
@@ -774,11 +804,10 @@ export function registerRiso(router, ctx, opts = {}) {
     if (step.status !== 'running' && step.status !== 'queued') {
       throw new AppError('riso_not_running', 'Step is not running', { status: 409 });
     }
-    if (step.job_id) {
-      // H2a: signal the worker to abort the running job before marking it cancelled
-      worker?.requestCancel?.(step.job_id);
-      cancelJob(db, step.job_id);
-    }
+    if (!step.job_id) throw new AppError('riso_not_running', 'This render has no job to stop', { status: 409 });
+    // H2a: a running job is stopped by the worker (its process tree is killed and the worker closes the row);
+    // cancelJob only closes a job that has not started (it refuses a running one).
+    if (!worker?.requestCancel?.(step.job_id)) cancelJob(db, step.job_id);
     ok(res, { cancelled: true, stepId: params.id });
   });
 

@@ -13,6 +13,10 @@ export const ASK_AGAIN_ONLY = Object.freeze({
   'content.edit_propose': 'Press Ask for suggestions again',
   'riso.file': 'Run the check again from the Series page',
   'riso.voice.dispatch': 'Start the voice run again from the episode page',
+  // A retry from the job list would skip the route's checks (accepted pick, one job per episode, laptop only).
+  'riso.timeline': 'Build the timing again from the episode page',
+  'riso.stills': 'Make the stills again from the episode page',
+  'riso.pick': 'Pick the takes again from the episode page',
 });
 
 const BACKOFF_BASE_MS = 30_000;

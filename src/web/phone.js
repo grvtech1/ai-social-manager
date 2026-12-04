@@ -242,7 +242,7 @@ export function createRefusalAudit(db, { now = Date.now, windowMs = 60_000, maxK
 // voice.* are here because retrying them from the phone would attempt to upload the creator's
 // reference clip (which lives on the laptop's disk only) or run the IndicF5 kernel against it.
 // reels.render: accesses local project folder + voice files; runs HyperFrames locally.
-export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'content.edit_propose', 'aiclips.dispatch', 'screen.analyze', 'voice.transliterate', 'voice.dispatch', 'voice.poll', 'fullai.next', 'reels.render', 'engine.reels' /* R3-PORT */, 'riso.voice.dispatch', 'riso.voice.poll', 'riso.voice.collect']);
+export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'content.edit_propose', 'aiclips.dispatch', 'screen.analyze', 'voice.transliterate', 'voice.dispatch', 'voice.poll', 'fullai.next', 'reels.render', 'engine.reels' /* R3-PORT */, 'riso.voice.dispatch', 'riso.voice.poll', 'riso.voice.collect', 'riso.timeline', 'riso.stills', 'riso.pick', 'riso.render', 'riso.gate']);
 export function phoneBlocked(method, pathname) {
   const write = !['GET', 'HEAD'].includes(method);
   return PHONE_BLOCKED.some(([re, kind]) => re.test(pathname) && (kind === 'any' || (kind === 'write' && write) || (kind === 'delete' && method === 'DELETE')));

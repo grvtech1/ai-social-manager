@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { baseChildEnv } from '../render/run-render.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -49,10 +50,13 @@ export async function buildSheet(stillsDir, sheetPath, opts = {}) {
       '-f', 'concat',
       '-safe', '0',
       '-i', listFile,
-      '-vf', `tile=${cols}x0`,
+      // tile needs a real row count (ffmpeg refuses "x0"); stills are shrunk to 360 px wide so the sheet stays viewable.
+      '-vf', `scale=360:-2,tile=${cols}x${Math.ceil(stills.length / cols)}:padding=6:color=white`,
+      '-frames:v', '1',
       '-q:v', String(quality),
       sheetPath,
     ], {
+      env: baseChildEnv(),
       timeout: 60_000,
       windowsHide: true,
       maxBuffer: 256 * 1024,

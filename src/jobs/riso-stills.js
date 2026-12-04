@@ -92,6 +92,14 @@ export async function risoStillsJob(payload, ctx, opts = {}) {
       const stageDir = await prepareStage({ reelDir: reel, snapDir, engineDir, engineSha, voiceDir });
       fs.copyFileSync(appTl, path.join(stageDir, 'timeline.json'));
       fs.copyFileSync(appMouth, path.join(stageDir, 'mouth.json'));
+      // The presenter art: the snapshot skips stage/rig (build-timeline.mjs copies it in during the timing step,
+      // which ran in another snapshot), so the stills page would 404 on rig/muse-rig.json and crash. Same source as
+      // the render job's RISO_RIG_DIR.
+      const rigDir = tools.risoWorkDir ? path.join(tools.risoWorkDir, 'presenter', 'rig', 'muse') : '';
+      if (!rigDir || !fs.existsSync(path.join(rigDir, 'muse-rig.json'))) {
+        throw new AppError('riso_no_rig', 'The presenter art (presenter/rig/muse) is missing from the work folder.');
+      }
+      fs.cpSync(rigDir, path.join(stageDir, 'rig'), { recursive: true });
 
       captureResult = await captureStills({
         stageDir,
@@ -121,7 +129,7 @@ export async function risoStillsJob(payload, ctx, opts = {}) {
     log(`stills done: ${captureResult.count} stills`);
     return captureResult;
   } catch (err) {
-    updateStep(db, stepId, { status: 'failed', error: err.message?.slice(0, 500) });
+    updateStep(db, stepId, { status: 'failed', error: stripAbsPaths(String(err.message ?? '')).slice(0, 500) });
     throw err;
   } finally {
     try { fs.rmSync(scratchDir, { recursive: true, force: true, maxRetries: 5 }); } catch { /* ok */ }

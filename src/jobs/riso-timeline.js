@@ -115,7 +115,7 @@ export async function risoTimelineJob(payload, ctx, opts = {}) {
     log(`timeline done: ${result.timelineJson?.lines?.length ?? 0} lines, readcheck ${result.readcheck.ok ? 'OK' : 'PROBLEMS'}`);
     return result;
   } catch (err) {
-    updateStep(db, stepId, { status: 'failed', error: err.message?.slice(0, 500) });
+    updateStep(db, stepId, { status: 'failed', error: stripAbsPaths(String(err.message ?? '')).slice(0, 500) });
     throw err;
   } finally {
     // Always remove the scratch dir (the snapshot cleanup inside buildTimeline removed the snap sub-dir;

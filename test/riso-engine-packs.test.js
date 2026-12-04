@@ -1319,5 +1319,5 @@ test('importPack ignores tool caches at the engine top level', async (t) => {
 });
 
 test('ENGINE_FILES lists the v3 engine modules sync.mjs needs', () => {
-  for (const f of ['transitions.js']) assert.ok(ENGINE_FILES.includes(f), `${f} missing from ENGINE_FILES`);
+  for (const f of ['transitions.js', 'vfx-v3.js']) assert.ok(ENGINE_FILES.includes(f), `${f} missing from ENGINE_FILES`);
 });

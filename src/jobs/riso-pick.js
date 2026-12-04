@@ -167,7 +167,7 @@ export async function risoPickJob(payload, ctx, opts = {}) {
   } catch (err) {
     // Clean up temp dir if picker wrote to it but rename hasn't happened yet
     try { fs.rmSync(tmpPickDir, { recursive: true, force: true }); } catch { /* ok */ }
-    updateStep(db, stepId, { status: 'failed', error: err.message?.slice(0, 500) });
+    updateStep(db, stepId, { status: 'failed', error: stripAbsPaths(String(err.message ?? '')).slice(0, 500) });
     throw err;
   }
 }

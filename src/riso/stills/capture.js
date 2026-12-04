@@ -8,6 +8,7 @@ import path from 'node:path';
 
 import { buildSheet, stageTreeSha } from './sheet.js';
 import { stripAbsPaths } from '../../core/strip-paths.js';
+import { baseChildEnv } from '../render/run-render.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -45,7 +46,7 @@ export async function captureStills(opts) {
       [stillsScript, stageDir, stillsOut],
       {
         env: {
-          ...process.env,
+          ...baseChildEnv(),
           LIB: lemoLibDir,
           RISO_JOB_ID: stepId,
         },
@@ -56,7 +57,9 @@ export async function captureStills(opts) {
     );
     log('stills captured: ' + stripAbsPaths(stdout.slice(0, 200)));
   } catch (err) {
-    throw new Error(`stills.mjs failed: ${stripAbsPaths(err.message?.slice(0, 300) ?? 'unknown error')}`);
+    // The command line says nothing useful; the script's own last lines say why it stopped.
+    const said = String(err.stderr || err.stdout || err.message || 'unknown error').trim().split('\n').slice(-4).join(' | ');
+    throw new Error(`stills.mjs failed: ${stripAbsPaths(said).slice(0, 400)}`);
   }
 
   // Build the contact sheet
