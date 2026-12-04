@@ -22,17 +22,11 @@ export function videoPlayerHtml({ stepId, episodeTitle = '' }) {
     controls
     playsinline
     preload="metadata"
-    style="width:100%;max-width:540px;border-radius:8px;"
     aria-label="Rendered video${episodeTitle ? ' for ' + escHtml(episodeTitle) : ''}"
   >
     Your browser does not support the video element.
     <a href="${src}" download>Download the video</a>
   </video>
-  <div class="sr-video__actions">
-    <button class="pp-btn pp-btn--ghost" data-action="cancel-render" data-step-id="${escAttr(stepId)}">
-      Cancel
-    </button>
-  </div>
 </div>`;
 }
 
