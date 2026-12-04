@@ -1,4 +1,5 @@
 // Phase 5: Apply owner seed choices to a pick config (never mutate the loaded config).
+// allowed: ".overrides" here are riso take choices (unit -> seed), not the QC override column (privacy grep in qc-override.test.js).
 // His seed choices (overrides: { unitId: seed }) become 'force' entries in a NEW config object.
 // The original config object is never modified. The result is frozen.
 

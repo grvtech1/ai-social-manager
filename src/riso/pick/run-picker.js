@@ -1,4 +1,5 @@
 // Phase 5: Spawn pick.py from the engine pack to pick the best takes.
+// allowed: ".overrides" here are riso take choices (unit -> seed), not the QC override column (privacy grep in qc-override.test.js).
 // Command: <pythonExe> -I -X utf8 <engineDir>/pick/pick.py --config <pick.json> --runs <dirs> --units <file> --out <dir> --tag vN
 // Security: shell:false, windowsHide, absolute .exe from local-tools only, timeout,
 //           capped output, abs paths stripped from messages.

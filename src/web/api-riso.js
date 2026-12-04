@@ -1,4 +1,5 @@
 // Phase 1–6 + 3B: Series API for the AI-andar-se reel episodes.
+// allowed: ".overrides" here are riso take choices (unit -> seed), not the QC override column (privacy grep in qc-override.test.js).
 // All /api/riso/* routes answer 409 when settings.risoReels.enabled is false.
 // Write routes (POST) are laptop-only: they check req.viaPhone and refuse with 403.
 //

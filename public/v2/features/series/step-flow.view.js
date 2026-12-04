@@ -1,4 +1,5 @@
 // Phase 2: Step-flow HTML generators for the Episode detail page.
+// allowed: ".overrides" here are riso take choices (unit -> seed), not the QC override column (privacy grep in qc-override.test.js).
 // One section per step: voice → pick → timing → stills → render.
 // No inline styles or handlers (CSP). data-action buttons; one delegated listener in route.
 // All text in simple English. 44 px touch targets; works at 390 px.

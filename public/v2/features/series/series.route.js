@@ -1,4 +1,5 @@
 // Phase 2: Series route. render(pageEl, rest, params) -> { destroy }
+// allowed: ".overrides" here are riso take choices (unit -> seed), not the QC override column (privacy grep in qc-override.test.js).
 // rest[0] = episode id (episode detail) or absent (list).
 //
 // The ONE line the merge captain puts in ROUTES in public/v2/core/routes.js:

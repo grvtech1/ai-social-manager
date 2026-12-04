@@ -1,4 +1,5 @@
 // Phase 5: Takes review view — HTML string generator.
+// allowed: ".overrides" here are riso take choices (unit -> seed), not the QC override column (privacy grep in qc-override.test.js).
 // No inline styles or handlers (CSP). 44 px min touch targets. Works at 390 px.
 // All text in simple English. Use data-action attributes; one delegated listener in route.
 

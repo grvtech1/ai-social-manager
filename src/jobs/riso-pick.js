@@ -1,4 +1,5 @@
 // riso.pick job: run pick.py to pick takes by heard text, then mark the step done.
+// allowed: ".overrides" here are riso take choices (unit -> seed), not the QC override column (privacy grep in qc-override.test.js).
 // Payload: { stepId, overrides? }
 // Parent: an accepted voice step (kind='voice').
 // Rule 3: output goes to reels/<reel>/voice/vo_v<N>/ (N = 1 + highest existing);
