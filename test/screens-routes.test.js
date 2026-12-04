@@ -73,7 +73,8 @@ test('the v2 run opens the matching v2 view for each of them, under the same nam
     ['setup-ai', '#/settings/ai', null, '.pp-set-legs'],
   ]);
   // 1 Dec: 'series' (the riso series page) is v2-only like the record pages: it has no v1 twin to pair with
-  const shared = (routes) => names(routes).filter((n) => !/^(record|teleprompter|post-item-look|series)/.test(n));
+  // 4 Dec: 'new-video' (the New video sheet) and 'make-3d' (the 3D reel page it opens) are v2-only too
+  const shared = (routes) => names(routes).filter((n) => !/^(record|teleprompter|post-item-look|series|new-video|make-3d)/.test(n));
   assert.deepEqual(shared(v2), shared(screenRoutes({ ...IDS, ui: null })), 'scripts/smoke/visual-diff.mjs pairs the two runs by name');
   assert.ok(names(v2).includes('series') && !names(screenRoutes({ ...IDS, ui: null })).includes('series'), 'the Series page is shot in the v2 run only');
   assert.equal('studio-review' in byName(screenRoutes({ ...IDS, ui: '2', reviewId: null })), false);
@@ -95,6 +96,18 @@ test('the v2 addresses are v2 pages and the tab and selectors they wait for are 
   assert.match(String(aiHtml({ settings, secrets: { groups: [] }, legBudgets: [], tools: null, problems: [] })), new RegExp(`class="[^"]*\\b${r['setup-ai'][3].slice(1)}\\b`));
   const voice = fs.readFileSync(path.join(root, 'public', 'v2', 'features', 'settings', 'voice.view.js'), 'utf8');
   assert.ok(voice.includes(`id: '${r['setup-production'][3].slice(1)}'`));
+});
+
+test('the New video sheet and the 3D reel page are shot in v2 only, waiting for markup their source really makes', () => {
+  const r = byName(screenRoutes({ ...IDS, ui: '2' }));
+  const v1 = names(screenRoutes({ ...IDS, ui: null }));
+  assert.ok(!v1.includes('new-video') && !v1.includes('make-3d'));
+  assert.deepEqual(r['new-video'], ['new-video', '#/home', 'click:[data-action="newvideo"]', 'dialog[open] [data-chooser-target]']);
+  assert.deepEqual(r['make-3d'], ['make-3d', '#/make/3d', null, '.make-3d-slot > *']);
+  const src = (rel) => fs.readFileSync(path.join(root, ...rel.split('/')), 'utf8');
+  assert.ok(src('public/v2/ui/shell/page-bar.js').includes('data-action="newvideo"'), 'the page bar has the New video button');
+  assert.ok(src('public/v2/ui/new-video-chooser.js').includes("'data-chooser-target'"), 'the sheet rows carry data-chooser-target');
+  assert.ok(src('public/v2/features/make-3d/make-3d.route.js').includes("slot.className = 'make-3d-slot'"), 'the 3D page has its slot');
 });
 
 test('AI Edit is shot on More tools in v2, where the v1 page with that tab is mounted', () => {

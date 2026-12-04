@@ -61,5 +61,8 @@ export function screenRoutes({ ui = null, contentId = null, reviewId = null, pos
     ...(v2 ? [['record-bad', '#/record/', null, '.pp-rec']] : []),
     // Series (v2 only, 1 Dec): with risoReels off (the default) the page shows its plain "turned off" panel
     ...(v2 ? [['series', '#/series', null, '.sr-disabled, .sr-page, .sr-empty']] : []),
+    // 4 Dec (v2 only): the New video sheet, and the 3D reel page it opens. The 3D page waits for the engine card itself to draw
+    // inside its slot: a wrong import path left that slot empty, and no unit test opened the page in a browser.
+    ...(v2 ? [['new-video', '#/home', 'click:[data-action="newvideo"]', 'dialog[open] [data-chooser-target]'], ['make-3d', '#/make/3d', null, '.make-3d-slot > *']] : []),
   ];
 }
