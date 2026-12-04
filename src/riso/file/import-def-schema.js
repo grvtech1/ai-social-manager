@@ -50,9 +50,14 @@ const sourceSchema = z.object({
 const claimSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]*$/),
   type: z.enum(CLAIM_TYPES, { message: `type must be one of: ${CLAIM_TYPES.join(', ')}` }),
-  sourceIds: z.array(z.string()).min(1),
+  sourceIds: z.array(z.string()),
   text: str(500),
-}).strict();
+}).strict().superRefine((c, ctx) => {
+  // Same rule as the app's QC (claims.sourced): an advice claim (our own example) may have no source; a factual one needs one.
+  if (c.type !== 'advice' && c.sourceIds.length === 0) {
+    ctx.addIssue({ code: 'custom', path: ['sourceIds'], message: `claim ${c.id} (${c.type}) needs at least one source` });
+  }
+});
 
 const sceneEntrySchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,12}$/, 'scene id: 1-12 chars of a-z, 0-9, hyphen'),

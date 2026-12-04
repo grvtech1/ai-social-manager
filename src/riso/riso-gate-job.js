@@ -51,6 +51,11 @@ async function extractInkSamples(mp4, { _execFile = execFileAsync } = {}) {
   }
 }
 
+/** audioStats (media/ffmpeg.js) names the peak truePeakDbfs; the gate reads truePeakDb. Found 4 Dec on the first real render. */
+export function loudnessFromStats(stats = {}) {
+  return checkLoudness({ integratedLufs: stats.integratedLufs, truePeakDb: stats.truePeakDbfs ?? stats.truePeakDb });
+}
+
 /**
  * Run the gate job for a render step.
  * @param {{ stepId: string }} payload
@@ -105,7 +110,7 @@ export async function risoGateJob(payload, { db, getSettings, log = () => {} }, 
     let loudnessResult;
     try {
       const stats = await audioStats(finalMp4);
-      loudnessResult = checkLoudness(stats);
+      loudnessResult = loudnessFromStats(stats);
     } catch (err) {
       loudnessResult = { ok: false, message: `Loudness check failed: ${stripAbsPaths(err.message ?? '').slice(0, 200)}` };
     }

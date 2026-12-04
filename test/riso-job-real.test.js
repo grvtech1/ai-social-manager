@@ -189,3 +189,19 @@ describe('risoGateJob — validation and gate execution', () => {
     assert.ok(logs.length > 0, 'gate logged output');
   });
 });
+
+describe('loudness gate reads what audioStats really returns (4 Dec: every real render failed "Could not read true peak")', () => {
+  it('a real clip measured by audioStats gives the gate a true peak', async (t) => {
+    const { execFileSync } = await import('node:child_process');
+    const { audioStats } = await import('../src/media/ffmpeg.js');
+    const { loudnessFromStats } = await import('../src/riso/riso-gate-job.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'loud-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const clip = path.join(dir, 'tone.m4a');
+    try {
+      execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-af', 'volume=-20dB', '-c:a', 'aac', clip], { windowsHide: true });
+    } catch { return t.skip('ffmpeg not available'); }
+    const result = loudnessFromStats(await audioStats(clip));
+    assert.doesNotMatch(result.message, /Could not read/, result.message);
+  });
+});

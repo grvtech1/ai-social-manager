@@ -218,3 +218,13 @@ test('clips: missing cover field fails', () => {
   const { cover: _cv, ...rest } = VALID_CLIPS;
   assert.ok(!clipsSchema.safeParse(rest).success, 'missing cover should fail');
 });
+
+test('an advice claim may have no source (our own example); a factual claim still needs one (4 Dec, real Ep.4 def)', () => {
+  const claim = VALID_DEF.CLAIMS[0];
+  const withAdvice = { ...VALID_DEF, CLAIMS: [...VALID_DEF.CLAIMS, { ...claim, id: 'c-own', type: 'advice', sourceIds: [] }] };
+  assert.ok(importDefSchema.safeParse(withAdvice).success, 'advice without a source passes, as in the app QC');
+  const factual = { ...VALID_DEF, CLAIMS: [...VALID_DEF.CLAIMS, { ...claim, id: 'c-bad', type: 'confirmed_fact', sourceIds: [] }] };
+  const r = importDefSchema.safeParse(factual);
+  assert.ok(!r.success, 'a factual claim without a source is refused');
+  assert.match(JSON.stringify(r.error.issues), /needs at least one source/);
+});
