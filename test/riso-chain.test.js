@@ -533,3 +533,25 @@ test('updateStep: a status-only update keeps result_json and error; an explicit 
   assert.equal(getStepKeep(db, s.id).result_json, null);
   assert.equal(getStepKeep(db, s.id).error, 'x');
 });
+
+// ── integration: the download marker is required only for folders the app downloaded itself ─────────
+test('voice/local: an app voice run folder without .app-run.json is refused; with it, accepted', async (t) => {
+  const w = world(t);
+  const ep = insertEpisode(w.db, { reelRel: 'ep-app', series: 't', number: 1, title: 'App', manifestSha: 'x' });
+  const step = insertStep(w.db, { episodeId: ep.id, kind: 'voice', status: 'failed', inputKey: 'voice:app1' });
+  const now = new Date().toISOString();
+  w.db.run(
+    `INSERT INTO riso_voice_runs (id, episode_id, step_id, status, owner, seeds_json, units_sha, run_name, created_at, updated_at)
+     VALUES (?, ?, ?, 'failed', NULL, '[1]', 'sha', ?, ?, ?)`,
+    'rvr_test1', ep.id, step.id, 'riso-app-run-1', now, now,
+  );
+  const runDir = path.join(w.voiceData, 'riso-app-run-1');
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(path.join(runDir, 'asr.json'), JSON.stringify({ u1: { text: 'hi', best_seed: 1, takes: [] } }));
+  const refused = await w.call('POST', `/api/riso/episodes/${ep.id}/voice/local`, { runDir: 'riso-app-run-1' });
+  assert.equal(refused.status, 422, `a broken app download must be refused, got ${refused.status}`);
+  assert.match(refused.buffer.toString(), /did not finish downloading/);
+  fs.writeFileSync(path.join(runDir, '.app-run.json'), '{}');
+  const ok = await w.call('POST', `/api/riso/episodes/${ep.id}/voice/local`, { runDir: 'riso-app-run-1' });
+  assert.equal(ok.status, 200, `a finished app download is accepted, got ${ok.status}: ${ok.buffer.toString()}`);
+});

@@ -75,6 +75,8 @@ export function localTools() {
     risoLibDir: pick('risoLibDir'),
     risoPythonExe: pick('risoPythonExe'),
     risoScratchDir: pick('risoScratchDir'),
+    // risoVoiceRefDir: his voice reference folder (ref_plus.wav + ref_text.txt) for Riso voice runs.
+    risoVoiceRefDir: pick('risoVoiceRefDir'),
   };
 }
 

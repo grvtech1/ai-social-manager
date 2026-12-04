@@ -28,8 +28,11 @@ import { checkReadiness } from '../riso/episode/readiness.js';
 import { isAllowedAudioName } from '../riso/pick/run-picker.js';
 import { readTakes, buildTakesUI } from '../riso/pick/takes-read.js';
 import { safeParseEpisodeManifest } from '../riso/episode/manifest-schema.js';
-import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, insertVoiceStep, withStaleFlags } from '../riso/steps-store.js';
+import { insertEpisode, getEpisodeById, getEpisodeByReelRel, listEpisodes, listStepsForEpisode, insertVoiceStep, withStaleFlags, getLiveStep } from '../riso/steps-store.js';
 import { enqueue } from '../jobs/queue.js';
+// Phase 6: voice run routes
+import { queueRisoVoiceRun, cancelRisoVoiceRun, getRisoVoiceRun, savedKaggleOwners } from '../riso/voice/launch.js';
+import { activeVoiceRunCount } from '../riso/voice/slots.js';
 
 const DISABLED_MSG = 'Turn on Riso reels in Settings first.';
 
@@ -44,9 +47,14 @@ const STAGE_LABELS = {
   manifest_invalid: 'Manifest invalid',
 };
 
+const VoiceBodySchema = z.object({
+  account: z.string().optional(),
+  seeds: z.array(z.number().int().min(0)).min(1).max(16).optional(),
+}).strict();
+
 /** opts are for tests: _reelsRoot overrides the default reels root; _risoWorkDir overrides localTools().risoWorkDir. */
 export function registerRiso(router, ctx, opts = {}) {
-  const { db, getSettings } = ctx;
+  const { db, getSettings, secrets } = ctx;
   const root = () => opts._reelsRoot ?? reelsProjectsRoot();
   const workDir = () => opts._risoWorkDir ?? localTools().risoWorkDir ?? null;
 
@@ -169,77 +177,6 @@ export function registerRiso(router, ctx, opts = {}) {
     });
 
     ok(res, { episode });
-  });
-
-  // ---- POST /api/riso/episodes/:id/voice/local ----
-  // Register a voice run from a local folder already under <risoWorkDir>/voice-data/.
-  // Laptop only; flag-gated. The runDir must be a real (non-symlink) directory directly
-  // under voice-data/ and must contain asr.json. Inserts a done voice step, superseding
-  // any older live voice steps for this episode.
-  router.post('/api/riso/episodes/:id/voice/local', async (req, res, params) => {
-    requireEnabled();
-    laptopOnly(req);
-    const episode = getEpisodeById(db, params.id);
-    if (!episode) throw notFound('Episode');
-
-    const body = await readJson(req);
-
-    // Rule 2: strict schema — runDir regex only
-    const schema = z.object({
-      runDir: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, 'runDir must be a simple folder name (letters, digits, dots, hyphens, underscores; 1-64 chars)'),
-    });
-    const parsed = schema.safeParse(body);
-    if (!parsed.success) {
-      throw invalid(parsed.error.issues[0]?.message ?? 'Invalid request body');
-    }
-    const { runDir } = parsed.data;
-
-    // Resolve voice-data dir
-    const wd = workDir();
-    if (!wd) throw invalid('Riso work directory is not configured. Set risoWorkDir in local-tools.json.');
-    const voiceDataDir = path.join(wd, 'voice-data');
-
-    // The candidate path must be a real directory (not a symlink/junction) directly under voice-data/
-    const candidatePath = path.join(voiceDataDir, runDir);
-    let lstatResult;
-    try { lstatResult = fs.lstatSync(candidatePath); } catch {
-      throw invalid(`Run folder '${runDir}' not found in voice-data.`);
-    }
-    if (lstatResult.isSymbolicLink()) {
-      throw invalid(`Run folder '${runDir}' is a symlink or junction. Only real directories are allowed.`);
-    }
-    if (!lstatResult.isDirectory()) {
-      throw invalid(`'${runDir}' is not a directory.`);
-    }
-
-    // realpath must stay directly under voice-data/ (no traversal)
-    let realVoiceData;
-    let realCandidate;
-    try { realVoiceData = fs.realpathSync.native(voiceDataDir); } catch {
-      throw invalid('voice-data directory does not exist.');
-    }
-    try { realCandidate = fs.realpathSync.native(candidatePath); } catch {
-      throw invalid(`Run folder '${runDir}' could not be resolved.`);
-    }
-    if (!strictlyInside(realVoiceData, realCandidate)) {
-      throw invalid(`Run folder '${runDir}' must be directly inside voice-data.`);
-    }
-
-    // Must contain asr.json
-    const asrPath = path.join(realCandidate, 'asr.json');
-    if (!fs.existsSync(asrPath)) {
-      throw invalid(`Run folder '${runDir}' does not contain asr.json.`);
-    }
-
-    // Insert done voice step, superseding older ones
-    const step = insertVoiceStep(db, {
-      episodeId: episode.id,
-      inputKey: `voice:local:${runDir}`,
-      status: 'done',
-      result: { runDir, source: 'local' },
-    });
-
-    ok(res, { stepId: step.id, episodeId: episode.id, runDir });
   });
 
   // ---- GET /api/riso/episodes/:id ----
@@ -624,5 +561,140 @@ export function registerRiso(router, ctx, opts = {}) {
     });
 
     ok(res, { jobId: job.id, stepId: step.id, episodeId: episode.id });
+  });
+
+  // ---- POST /api/riso/episodes/:id/voice ----
+  // Queue a Kaggle voice run for a riso episode. Laptop only; flag-gated.
+  // Body: { account?: string, seeds?: number[] }
+  // Refused when: flag off, slots full, token missing, account unsaved, overBudget.
+  router.post('/api/riso/episodes/:id/voice', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    const raw = await readJson(req);
+    const parsed = VoiceBodySchema.safeParse(raw ?? {});
+    if (!parsed.success) throw invalid('Invalid voice run request: ' + parsed.error.issues.map((i) => i.message).join(', '));
+    const { account, seeds } = parsed.data;
+
+    // Load voice units from the episode's voice/job-inputs/units_v1.json.
+    const reelRoot = root();
+    if (!reelRoot) throw invalid('Riso reels root is not configured');
+    const unitsPath = path.join(reelRoot, episode.reel_rel, 'voice', 'job-inputs', 'units_v1.json');
+    let units = [];
+    try {
+      const raw2 = JSON.parse(fs.readFileSync(unitsPath, 'utf8'));
+      units = Array.isArray(raw2) ? raw2 : (raw2.units ?? []);
+    } catch {
+      throw invalid('Voice units file not found (voice/job-inputs/units_v1.json). Has Claude written the voice units?');
+    }
+
+    // queueRisoVoiceRun creates the voice step and run in one transaction.
+    const result = queueRisoVoiceRun(db, getSettings(), secrets, {
+      episodeId: episode.id,
+      units,
+      account: account ?? null,
+      seeds: seeds ?? null,
+    });
+
+    ok(res, { runId: result.runId, stepId: result.stepId, episodeId: episode.id });
+  });
+
+  // ---- POST /api/riso/episodes/:id/voice/local ----
+  // Register local takes (already in voice-data/) as a done voice step. Laptop only; flag-gated.
+  // Body: { runDir: string } — basename of the folder under <risoWorkDir>/voice-data/.
+  // runDir must match /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, be a real directory (not a symlink),
+  // be directly under voice-data/, and contain asr.json.
+  router.post('/api/riso/episodes/:id/voice/local', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+
+    const episode = getEpisodeById(db, params.id);
+    if (!episode) throw notFound('Episode');
+
+    const LocalSchema = z.object({ runDir: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/) }).strict();
+    const raw = await readJson(req);
+    const parsed = LocalSchema.safeParse(raw ?? {});
+    if (!parsed.success) throw invalid('Invalid local voice body: ' + parsed.error.issues.map((i) => i.message).join(', '));
+    const { runDir } = parsed.data;
+
+    const risoWork = workDir();
+    if (!risoWork) throw invalid('risoWorkDir is not configured in local-tools.json.');
+
+    const voiceDataDir = path.join(risoWork, 'voice-data');
+    const runPath = path.join(voiceDataDir, runDir);
+
+    // Security: lstat to refuse symlinks, then realpath containment check.
+    let stat;
+    try { stat = fs.lstatSync(runPath); } catch { throw invalid(`Run folder '${runDir}' not found in voice-data/.`); }
+    if (stat.isSymbolicLink()) throw invalid('Run folder must not be a symbolic link.');
+    if (!stat.isDirectory()) throw invalid(`'${runDir}' is not a folder.`);
+
+    let realVoiceData, realRun;
+    try { realVoiceData = fs.realpathSync.native(voiceDataDir); } catch { throw invalid('voice-data directory is not accessible.'); }
+    try { realRun = fs.realpathSync.native(runPath); } catch { throw invalid('Run folder realpath failed.'); }
+    const rel = path.relative(realVoiceData, realRun);
+    if (!rel || rel === '..' || rel.startsWith('..') || path.isAbsolute(rel) || rel.includes(path.sep)) {
+      throw invalid('Run folder must be directly inside voice-data/.');
+    }
+
+    // LOW 8: Refuse if a Kaggle voice run is already active for this episode.
+    const activeRun = db.get(
+      "SELECT id FROM riso_voice_runs WHERE episode_id = ? AND status IN ('queued','uploading','running','downloading')",
+      episode.id,
+    );
+    if (activeRun) throw new AppError('kaggle_run_active', 'A Kaggle voice run is already active for this episode. Cancel it before importing local takes.', { status: 409 });
+    // Must hold asr.json.
+    try { fs.accessSync(path.join(realRun, 'asr.json')); } catch {
+      throw invalid('Run folder must contain asr.json — is this a completed voice run?');
+    }
+    // LOW 8: a folder the app downloaded itself (it carries an app voice run's name) must hold .app-run.json, the
+    // marker collect writes last, so a broken download is never used. Takes made outside the app (the outside
+    // launcher's voice-data runs, e.g. ep4-v1) never have that marker and are registered as they are.
+    const appRun = db.get('SELECT id FROM riso_voice_runs WHERE run_name = ?', runDir);
+    if (appRun) {
+      try { fs.accessSync(path.join(realRun, '.app-run.json')); } catch {
+        throw invalid('This app voice run did not finish downloading. Run the voice run again.');
+      }
+    }
+
+    // Insert the done voice step in a transaction (supersedes any existing live voice step).
+    const step = db.tx(() => insertVoiceStep(db, {
+      episodeId: episode.id,
+      inputKey: `voice:local:${runDir}`,
+      status: 'done',
+      result: { runDir, source: 'local' },
+    }));
+
+    ok(res, { stepId: step.id, episodeId: episode.id, runDir });
+  });
+
+  // ---- POST /api/riso/voice/:runId/cancel ----
+  router.post('/api/riso/voice/:runId/cancel', async (req, res, params) => {
+    requireEnabled();
+    laptopOnly(req);
+    const run = cancelRisoVoiceRun(db, params.runId);
+    ok(res, { runId: run.id, status: run.status });
+  });
+
+  // ---- GET /api/riso/voice/accounts ----
+  // Returns the list of Kaggle accounts available for voice runs.
+  // His account (slot 1) is always first if saved; brothers only if saved and known.
+  // Never returns token values.
+  router.get('/api/riso/voice/accounts', async (req, res) => {
+    requireEnabled();
+    laptopOnly(req);
+    const settings = getSettings();
+    const known = savedKaggleOwners(db, secrets);
+    const runsInUse = activeVoiceRunCount(db);
+    const max = settings.risoReels?.maxKaggleVoiceRuns ?? 2;
+    ok(res, {
+      accounts: known.map((k) => ({ owner: k.owner, slot: k.slot, isDefault: k.slot === 1 })),
+      runsInUse,
+      maxRuns: max,
+      slotsAvailable: runsInUse < max,
+    });
   });
 }
