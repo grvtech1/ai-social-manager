@@ -142,22 +142,32 @@ export async function risoGateJob(payload, { db, getSettings, log = () => {} }, 
     const failed = Object.entries(gates).filter(([, g]) => !g.ok).map(([k, g]) => `${k}: ${g.message}`);
 
     // A passed render goes where the File step reads it (<reel>/app/final.mp4); the render copy stays for the player.
+    // A saving problem (a player holding the old app/final.mp4, a renamed reel folder) never hides the check results.
     let placed = null;
+    let placeError = null;
     if (allOk) {
-      if (!episode) throw new AppError('riso_episode_not_found', 'Episode not found for this render', { status: 404 });
-      const reelDir = path.join(opts._reelsRoot ?? reelsProjectsRoot(), episode.reel_rel);
-      placed = placeFinal(finalMp4, reelDir);
-      log(`[riso.gate] video saved to the reel folder as ${placed.placedRel}`);
+      try {
+        if (!episode) throw new AppError('riso_episode_not_found', 'Episode not found for this render', { status: 404 });
+        const reelsRoot = opts._reelsRoot ?? reelsProjectsRoot();
+        placed = placeFinal(finalMp4, path.join(reelsRoot, episode.reel_rel), { reelsRoot });
+        log(`[riso.gate] video saved to the reel folder as ${placed.placedRel}`);
+      } catch (err) {
+        placeError = stripAbsPaths(err.message ?? String(err)).slice(0, 300);
+        log(`[riso.gate] checks passed, but the video could not be saved to the reel folder: ${placeError}`);
+      }
     }
+    const done = allOk && !placeError;
 
     updateStep(db, step.id, {
-      status: allOk ? 'done' : 'failed',
-      resultJson: { gates, allOk, failed, ...(placed ?? {}) },
-      error: allOk ? null : failed.join('; ').slice(0, 500),
+      status: done ? 'done' : 'failed',
+      resultJson: { gates, allOk, failed, ...(placed ?? {}), ...(placeError ? { placeError } : {}) },
+      error: done ? null
+        : placeError ? `Checks passed, but the video could not be saved to the reel folder: ${placeError}`
+          : failed.join('; ').slice(0, 500),
     });
 
     log(`[riso.gate] ${allOk ? 'all gates pass' : 'FAILED: ' + failed.join(', ')}`);
-    return { stepId: step.id, allOk, gates, failed };
+    return { stepId: step.id, allOk, gates, failed, placeError };
 
   } catch (err) {
     updateStep(db, step.id, { status: 'failed', error: stripAbsPaths(err.message ?? '').slice(0, 500) });

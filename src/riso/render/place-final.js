@@ -38,30 +38,37 @@ function stamp(now) {
  * Copy a passed render to <reelDir>/app/final.mp4 (temp file + rename, so a half-written video is never there).
  * @returns {{ placedRel: string, supersededRel: string|null }}
  */
-export function placeFinal(srcMp4, reelDir, { now = new Date() } = {}) {
+export function placeFinal(srcMp4, reelDir, { now = new Date(), reelsRoot = null } = {}) {
+  const escape = (what) => new AppError('riso_path_escape', `${what} points outside where it belongs`, { status: 400 });
   const realReel = fs.realpathSync.native(reelDir);
+  if (reelsRoot && !strictlyInside(fs.realpathSync.native(reelsRoot), realReel)) throw escape('The reel folder');
   const appDir = path.join(realReel, 'app');
   fs.mkdirSync(appDir, { recursive: true });
-  if (!strictlyInside(realReel, fs.realpathSync.native(appDir))) {
-    throw new AppError('riso_path_escape', 'The reel app folder points outside the reel folder', { status: 400 });
-  }
+  if (!strictlyInside(realReel, fs.realpathSync.native(appDir))) throw escape('The reel app folder');
   const target = path.join(appDir, FINAL);
   const part = path.join(appDir, `${FINAL}.part`);
-  fs.copyFileSync(srcMp4, part);
-  let supersededRel = null;
+  // A leftover .part could be a hard link to another file: unlink it, then copy only into a NEW file.
+  fs.rmSync(part, { force: true });
+  fs.copyFileSync(srcMp4, part, fs.constants.COPYFILE_EXCL);
+  let aside = null;
   try {
     if (fs.existsSync(target)) {
       const asideDir = path.join(appDir, '_superseded');
       fs.mkdirSync(asideDir, { recursive: true });
+      if (!strictlyInside(appDir, fs.realpathSync.native(asideDir))) throw escape('The app/_superseded folder');
       let name = `final-${stamp(now)}.mp4`;
       for (let n = 2; fs.existsSync(path.join(asideDir, name)); n++) name = `final-${stamp(now)}-${n}.mp4`;
       fs.renameSync(target, path.join(asideDir, name));
-      supersededRel = `app/_superseded/${name}`;
+      aside = name;
     }
     fs.renameSync(part, target);
   } catch (err) {
+    // Never leave the reel without its video: put the older one back if it was moved.
+    if (aside && !fs.existsSync(target)) {
+      try { fs.renameSync(path.join(appDir, '_superseded', aside), target); } catch { /* reported by the caller's error */ }
+    }
     fs.rmSync(part, { force: true });
     throw err;
   }
-  return Object.freeze({ placedRel: `app/${FINAL}`, supersededRel });
+  return Object.freeze({ placedRel: `app/${FINAL}`, supersededRel: aside ? `app/_superseded/${aside}` : null });
 }

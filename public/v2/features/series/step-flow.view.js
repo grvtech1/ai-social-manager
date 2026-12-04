@@ -245,6 +245,8 @@ export function renderSectionHtml({ renderStep, gateStep, stillsStep, episodeTit
     const gates = gateResult
       ? gateResultHtml({ gates: gateResult.gates ?? {}, allOk: gateResult.allOk ?? false, failed: gateResult.failed ?? [] })
         + (gateResult.allOk && gateResult.placedRel ? `<p class="se-step-done">The video is saved in the reel folder and ready to file.</p>` : '')
+        + (gateResult.supersededRel ? `<p class="se-step-hint">The older video there was kept as ${esc(gateResult.supersededRel)}.</p>` : '')
+        + (gateResult.placeError ? `<p class="se-readcheck-fail" role="alert">Checks passed, but the video could not be saved to the reel folder: ${esc(gateResult.placeError)} Close any app that has the older video open, then render again.</p>` : '')
       : ownGate && FINISHED_STATES.has(ownGate.status)
         ? `<p class="se-readcheck-fail" role="alert">The quality check could not run${ownGate.error ? `: ${esc(ownGate.error)}` : '.'} Render again to retry.</p>`
         : `<p class="se-step-progress" role="status" aria-live="polite">Quality check running…</p>`;

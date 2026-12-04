@@ -121,13 +121,13 @@ export async function render(pageEl, rest, params, deps = {}) {
     pageEl.innerHTML = freeSpaceHtml({ runs, laptop });
     const btn = pageEl.querySelector('[data-action="free-selected"]');
     if (!btn) return;
-    let armed = false; // two clicks: the first says what will go, the second deletes
+    let armed = null; // two clicks: the first names what will go, the second deletes exactly that list
     btn.addEventListener('click', async () => {
       const chosen = [...pageEl.querySelectorAll('.sr-free__pick')].filter((c) => c.checked && !c.disabled).map((c) => c.getAttribute('data-run-id'));
       const result = pageEl.querySelector('.sr-free__result');
       if (!chosen.length) { if (result) result.textContent = 'Choose at least one run.'; return; }
-      if (!armed) {
-        armed = true;
+      if (!armed || armed.join(',') !== chosen.join(',')) {
+        armed = chosen;
         btn.textContent = `Click again to delete the takes of ${chosen.length} run${chosen.length === 1 ? '' : 's'}`;
         return;
       }
@@ -143,7 +143,7 @@ export async function render(pageEl, rest, params, deps = {}) {
         if (!alive) return;
         sayFailed(err);
         btn.disabled = false;
-        armed = false;
+        armed = null;
         btn.textContent = 'Delete the chosen takes';
       }
     });
@@ -187,7 +187,13 @@ export async function render(pageEl, rest, params, deps = {}) {
     let activeRunId = data.activeVoiceRunId ?? null;
     let overrides = {};
 
-    const renderFlow = () => {
+    // A quiet redraw (the 5 s watch, job polling) is skipped when nothing changed, so a playing video,
+    // the takes players, typed text and focus are not reset while something runs.
+    let lastSig = null;
+    const renderFlow = ({ quiet = false } = {}) => {
+      const sig = JSON.stringify({ kinds, takes, overrides, activeRunId });
+      if (quiet && sig === lastSig) return;
+      lastSig = sig;
       flowContainer.innerHTML = stepFlowHtml({
         byKind: kinds,
         takes,
@@ -208,7 +214,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     pageEl.appendChild(panelContainer);
 
     // ---- Refresh helper: re-fetch episode, re-render step flow ----
-    const refresh = async () => {
+    const refresh = async ({ quiet = false } = {}) => {
       if (!alive) return;
       try {
         const fresh = await fetchEpisode(api, id);
@@ -226,7 +232,7 @@ export async function render(pageEl, rest, params, deps = {}) {
         } else if (!fp || !['done', 'accepted'].includes(fp?.status)) {
           takes = null;
         }
-        if (alive) renderFlow();
+        if (alive) renderFlow({ quiet });
       } catch { /* ignore refresh errors */ }
       scheduleWatch();
     };
@@ -234,16 +240,19 @@ export async function render(pageEl, rest, params, deps = {}) {
     // While anything runs (a step, a Kaggle voice run, the quality check after a render) the page refreshes
     // itself every 5 s, so "running" never freezes on screen.
     let watchTimer = null;
+    // Stops on its own: a step left "running" by an app restart is watched for 3 h at most, and a render
+    // whose quality check never started (the check job failed early) for 15 min.
+    const recent = (step, ms) => Date.now() - Date.parse(step.updated_at ?? step.created_at ?? 0) < ms;
     const needsWatch = () => {
       if (activeRunId) return true;
-      if (Object.values(kinds).some((s) => s.status === 'queued' || s.status === 'running')) return true;
+      if (Object.values(kinds).some((s) => (s.status === 'queued' || s.status === 'running') && recent(s, 3 * 60 * 60_000))) return true;
       const r = kinds.render;
       const g = kinds.gate;
-      return r?.status === 'done' && !(g && g.parent_id === r.id && ['done', 'failed', 'cancelled'].includes(g.status));
+      return r?.status === 'done' && recent(r, 15 * 60_000) && !(g && g.parent_id === r.id && ['done', 'failed', 'cancelled'].includes(g.status));
     };
     const scheduleWatch = () => {
       if (!alive || watchTimer || !needsWatch()) return;
-      watchTimer = setTimeout(() => { watchTimer = null; refresh(); }, 5_000);
+      watchTimer = setTimeout(() => { watchTimer = null; refresh({ quiet: true }); }, 5_000);
     };
     scheduleWatch();
 
@@ -547,7 +556,7 @@ export async function render(pageEl, rest, params, deps = {}) {
 
     async function pollJobAndRefresh(jobId) {
       // A render takes ~10 min and pick/stills a few: wait as long as the job runs, refreshing the page meanwhile.
-      const job = await pollJob(api, jobId, { maxMs: 3 * 60 * 60_000, everyMs: 3_000, onTick: refresh });
+      const job = await pollJob(api, jobId, { maxMs: 3 * 60 * 60_000, everyMs: 3_000, onTick: () => refresh({ quiet: true }) });
       if (!alive) return;
       await refresh();
       return job;

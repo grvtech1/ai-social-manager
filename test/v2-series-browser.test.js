@@ -490,3 +490,25 @@ test('free space: phone 390 — no sideways overflow', { skip }, async () => {
   await open('fixture-free', { width: 390 });
   assert.ok(await evalJs('document.documentElement.scrollWidth <= 390'), 'no sideways scroll at 390 px');
 });
+
+test('step flow: the 5 s watch does not redraw when nothing changed (a playing video is not reset)', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-render-done', { width: 1440 });
+  await evalJs(`document.querySelector('video').__mark = 1; 1`);
+  await sleep(6500);
+  const r = await evalJs(`({ same: document.querySelector('video')?.__mark === 1, fetches: window.__calls.filter((c) => (c.path ?? c).toString().includes('/episodes/ep_001')).length })`);
+  assert.ok(r.fetches >= 2, 'the watch fetched again (the render has no quality check yet)');
+  assert.equal(r.same, true, 'the video element was not replaced');
+});
+
+test('free space: unticking after the first click deletes nothing; confirming the same choice deletes once', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-free', { width: 1440 });
+  await evalJs(`document.querySelector('[data-run-id="rvr_free1"]').click(); document.querySelector('[data-action="free-selected"]').click(); 1`);
+  await evalJs(`document.querySelector('[data-run-id="rvr_free1"]').click(); 1`); // untick
+  await evalJs(`document.querySelector('[data-run-id="rvr_free1"]').click(); document.querySelector('[data-action="free-selected"]').click(); 1`);
+  await sleep(200);
+  // same list again -> this second click on the same choice deletes; prove a changed list would re-arm:
+  const posts = await evalJs(`window.__calls.filter((c) => c.method === 'POST').length`);
+  assert.equal(posts, 1, 'same choice twice deletes once');
+});

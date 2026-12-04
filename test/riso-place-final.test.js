@@ -123,3 +123,42 @@ describe('risoGateJob keeps the render video', () => {
     assert.equal(fs.existsSync(path.join(reels, 'ep-keep', 'app')), false, 'a failed render is not placed');
   });
 });
+
+describe('placeFinal — 4 Dec security review', () => {
+  it('a hard-linked leftover .part file is never written through', (t) => {
+    const reel = tmp(t, 'place-part-');
+    fs.mkdirSync(path.join(reel, 'app'));
+    const victim = path.join(reel, 'victim.mp4');
+    fs.writeFileSync(victim, 'FILED');
+    fs.linkSync(victim, path.join(reel, 'app', 'final.mp4.part'));
+    const src = path.join(tmp(t, 'place-src-p-'), 'final.mp4');
+    fs.writeFileSync(src, 'NEW');
+    placeFinal(src, reel);
+    assert.equal(fs.readFileSync(victim, 'utf8'), 'FILED');
+    assert.equal(fs.readFileSync(path.join(reel, 'app', 'final.mp4'), 'utf8'), 'NEW');
+  });
+
+  it('refuses a reel folder outside the reels root', (t) => {
+    const root = tmp(t, 'place-root-');
+    const elsewhere = tmp(t, 'place-elsewhere-');
+    const src = path.join(tmp(t, 'place-src-r-'), 'final.mp4');
+    fs.writeFileSync(src, 'NEW');
+    assert.throws(() => placeFinal(src, elsewhere, { reelsRoot: root }), (err) => err.code === 'riso_path_escape');
+    assert.equal(fs.existsSync(path.join(elsewhere, 'app')), false);
+  });
+
+  it('if the new video cannot be put in place, the older one is moved back', (t) => {
+    const reel = tmp(t, 'place-back-');
+    fs.mkdirSync(path.join(reel, 'app'));
+    fs.writeFileSync(path.join(reel, 'app', 'final.mp4'), 'OLD');
+    const src = path.join(tmp(t, 'place-src-b-'), 'final.mp4');
+    fs.writeFileSync(src, 'NEW');
+    let calls = 0;
+    const realRename = fs.renameSync;
+    t.mock.method(fs, 'renameSync', (a, b) => { calls += 1; if (calls === 2) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return realRename(a, b); });
+    assert.throws(() => placeFinal(src, reel), /busy/);
+    t.mock.restoreAll();
+    assert.equal(fs.readFileSync(path.join(reel, 'app', 'final.mp4'), 'utf8'), 'OLD');
+    assert.ok(!fs.readdirSync(path.join(reel, 'app')).some((n) => n.endsWith('.part')));
+  });
+});

@@ -207,3 +207,11 @@ test('step flow: a quality check that crashed says so (never "running" forever) 
   assert.ok(html.includes('could not run: ffprobe &lt;missing&gt;'));
   assert.ok(!html.includes('Quality check running'));
 });
+
+test('step flow: checks passed but saving failed says so, escaped, and where the older video went', () => {
+  const gate = { id: 'rs_g4', kind: 'gate', status: 'failed', parent_id: 'rs_r2', error: 'x', result_json: JSON.stringify({ allOk: true, gates: {}, failed: [], placeError: 'EBUSY <file>' }) };
+  const html = renderSectionHtml({ renderStep: R, gateStep: gate, stillsStep: acceptedStills, episodeTitle: 'Ep', laptop: true });
+  assert.ok(html.includes('could not be saved to the reel folder: EBUSY &lt;file&gt;'));
+  const gate2 = { ...gate, status: 'done', result_json: JSON.stringify({ allOk: true, gates: {}, failed: [], placedRel: 'app/final.mp4', supersededRel: 'app/_superseded/final-1.mp4' }) };
+  assert.ok(renderSectionHtml({ renderStep: R, gateStep: gate2, stillsStep: acceptedStills, episodeTitle: 'Ep', laptop: true }).includes('kept as app/_superseded/final-1.mp4'));
+});
