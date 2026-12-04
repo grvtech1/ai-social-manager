@@ -75,6 +75,8 @@ import { collectRisoVoiceTakes } from '../riso/voice/collect.js';
 // Phase 3B: riso.render and riso.gate jobs
 import { risoRenderJob } from '../riso/riso-render-job.js';
 import { risoGateJob } from '../riso/riso-gate-job.js';
+// Phase 7: riso.cleanup job
+import { planCleanup, runCleanup } from '../riso/cleanup.js';
 import { addEvidenceFromUrl } from '../research/evidence.js';
 import { createContentItem, addVersion } from '../content/store.js';
 import { validatePackage } from '../content/package-schema.js';
@@ -733,5 +735,35 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Phase 3B: run integrity + loudness + length + blank-paper gates on a render step.
     // Payload: { stepId }
     'riso.gate': (payload, ctx) => risoGateJob(payload, { db, getSettings, log: ctx.log, signal: ctx.signal, job: ctx.job }),
+
+    // Phase 7: daily housekeeping — scratch sweep, unfiled renders over keep count, old stills.
+    // No-op when risoReels is disabled or risoScratchDir/risoWorkDir is not set.
+    'riso.cleanup': async (_payload, ctx) => {
+      const settings = getSettings();
+      if (!settings.risoReels?.enabled) {
+        ctx.log('[riso.cleanup] skipped: risoReels disabled');
+        return { skipped: 'disabled' };
+      }
+      const { localTools } = await import('../core/local-tools.js');
+      const tools = localTools();
+      const { risoWorkDir } = tools;
+      const { risoScratchBase } = await import('../riso/render/scratch-paths.js');
+      const scratchBase = risoScratchBase(tools);
+      if (!scratchBase || !risoWorkDir) {
+        ctx.log('[riso.cleanup] skipped: risoScratchDir/risoWorkDir not set');
+        return { skipped: 'not_configured' };
+      }
+      const { reelsProjectsRoot: getReelsRoot } = await import('../web/reels-paths.js');
+      const reelsRoot = getReelsRoot();
+      const plan = await planCleanup({
+        db,
+        scratchBase,
+        workDir: risoWorkDir,
+        now: new Date(),
+        _reelsRoot: reelsRoot,
+      });
+      ctx.log(`[riso.cleanup] planned ${plan.length} item(s)`);
+      return runCleanup(plan, { log: ctx.log });
+    },
   };
 }

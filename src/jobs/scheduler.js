@@ -89,6 +89,8 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [],onRe
       if (time >= '06:00') daily('accounts.refresh', `accounts:${date}`);
       if (time >= s.backup.dailyTime) daily('ops.backup', `backup:${date}`);
       if (time >= addMinutes(s.backup.dailyTime, 15)) daily('ops.prune', `prune:${date}`);
+      // Phase 7: riso scratch + stills housekeeping (once daily, runs only when riso is enabled).
+      if (s.risoReels?.enabled) daily('riso.cleanup', `riso-cleanup:${date}`);
       if (s.export.weeklyBundle && day === s.export.weeklyBundleDay && time >= s.export.weeklyBundleTime) daily('export.weekly_bundle', `bundle:${date}`);
       if (time >= '08:00') daily('experiments.analyze', `experiments:${date}`);
       if (time >= '07:00') daily('analytics.tracked_refresh', `tracked:${date}`);
