@@ -14,6 +14,14 @@ test.after(async () => { if (booting) await (await booting).close(); });
 const cmdOpen = 'Boolean(document.querySelector("dialog.pp-cmd[open]"))';
 const keysOpen = 'Boolean(document.querySelector("dialog.pp-keys[open]"))';
 const hash = 'location.hash';
+// N opens the New video sheet (public/v2/ui/new-video-chooser.js); its first row "From a topic or link" goes to Ideas
+const chooserOpen = 'Boolean(document.querySelector("dialog[open] [data-chooser-target]"))';
+async function newVideoToIdeas(page) {
+  await page.wait(chooserOpen);
+  await page.evalJs('document.querySelector("dialog[open] [data-chooser-target=ideas]").click()');
+  await page.wait(`${hash} === "#/ideas"`);
+  await page.wait(`!${chooserOpen}`);
+}
 
 async function fresh(page) {
   await page.open('#/today');
@@ -51,7 +59,7 @@ test('"/" opens the command bar and "?" opens the keys sheet with every row', { 
   await page.wait(`!${keysOpen}`);
 });
 
-test('G then V / D / I / S changes page; N starts a video (Ideas until the New video sheet exists)', { skip: shellSkip, timeout: 120_000 }, async () => {
+test('G then V / D / I / S changes page; N opens the New video sheet and its first row goes to Ideas', { skip: shellSkip, timeout: 120_000 }, async () => {
   const page = await boot();
   await fresh(page);
   for (const [k, expected] of [['v', '#/videos'], ['d', '#/ideas'], ['i', '#/inbox'], ['s', '#/stats'], ['t', '#/today']]) {
@@ -60,7 +68,7 @@ test('G then V / D / I / S changes page; N starts a video (Ideas until the New v
     await page.wait(`${hash} === ${JSON.stringify(expected)}`);
   }
   await page.press('n');
-  await page.wait(`${hash} === "#/ideas"`);
+  await newVideoToIdeas(page);
 });
 
 test('no key fires while typing in a field', { skip: shellSkip, timeout: 120_000 }, async () => {
@@ -72,6 +80,7 @@ test('no key fires while typing in a field', { skip: shellSkip, timeout: 120_000
   await page.sleep(400);
   assert.equal(await page.evalJs(cmdOpen), false);
   assert.equal(await page.evalJs(keysOpen), false);
+  assert.equal(await page.evalJs(chooserOpen), false, 'N typed in a field does not open the New video sheet');
   assert.equal(await page.evalJs(hash), before, 'no page change');
   assert.equal(await page.evalJs('document.getElementById("probe").value'), 'n/?gv', 'the keys were typed, not used as shortcuts');
 });
@@ -87,6 +96,7 @@ test('no global key fires while the keys sheet is open', { skip: shellSkip, time
   await page.press('n');
   await page.sleep(300);
   assert.equal(await page.evalJs(hash), before);
+  assert.equal(await page.evalJs(chooserOpen), false, 'N over the keys sheet does not open the New video sheet');
   await page.press('Escape');
   await page.wait(`!${keysOpen}`);
 });
@@ -113,11 +123,13 @@ test('nothing fires over the v1 teleprompter or a data-keys="off" page', { skip:
   await page.sleep(300);
   assert.equal(await page.evalJs(hash), before);
   assert.equal(await page.evalJs(cmdOpen), false);
+  assert.equal(await page.evalJs(chooserOpen), false, 'N over the teleprompter does not open the New video sheet');
   await page.evalJs('document.getElementById("probe-prompter").remove()');
   await page.evalJs('document.body.setAttribute("data-keys", "off")');
   await page.press('n');
   await page.sleep(300);
   assert.equal(await page.evalJs(hash), before);
+  assert.equal(await page.evalJs(chooserOpen), false, 'N on a data-keys="off" page does not open the New video sheet');
   await page.evalJs('document.body.removeAttribute("data-keys")');
 });
 
@@ -142,6 +154,7 @@ test('single-key shortcuts can be turned off in the keys sheet; Ctrl+K and Esc s
   await page.press('?', { shift: true });
   await page.sleep(300);
   assert.equal(await page.evalJs(hash), before, 'N and G V do nothing');
+  assert.equal(await page.evalJs(chooserOpen), false, 'N does not open the New video sheet');
   assert.equal(await page.evalJs(keysOpen), false, '? does nothing');
   await page.press('k', { ctrl: true });
   await page.wait(cmdOpen);
@@ -152,5 +165,5 @@ test('single-key shortcuts can be turned off in the keys sheet; Ctrl+K and Esc s
   await page.wait('document.getElementById("announce-polite").textContent === "Single-key shortcuts are on"', 5_000);
   assert.equal(await page.evalJs('localStorage.getItem("pp-single-keys")'), null);
   await page.press('n');
-  await page.wait(`${hash} === "#/ideas"`);
+  await newVideoToIdeas(page);
 });

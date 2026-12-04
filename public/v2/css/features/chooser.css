@@ -205,9 +205,9 @@
   min-height: 400px;
 }
 
-/* ── 390 px narrow breakpoint ───────────────────────────────────────────── */
+/* ── phone breakpoint (the app's one phone width) ───────────────────────── */
 
-@media (max-width: 390px) {
+@media (max-width: 47.99rem) {
   .chooser-list button,
   .chooser-video-link {
     padding-left: 0.75rem;

@@ -29,7 +29,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   const stillShown = () => !destroyed && (slot.isConnected !== false);
 
   const mountFn = deps.mountReelEngine
-    ?? (await import('../../js/views/studio-reelengine.js')).mountReelEngine;
+    ?? (await import('../../../js/views/studio-reelengine.js')).mountReelEngine;
 
   const cleanup = mountFn(slot, null, stillShown);
 
