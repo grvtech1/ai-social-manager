@@ -47,6 +47,8 @@ const MAX_OUTPUT = 256 * 1024; // 256 KB
  */
 export async function prepareStage({ reelDir, snapDir, engineDir, engineSha, voiceDir }) {
   if (!/^[0-9a-f]{12}$/.test(String(engineSha))) throw new Error('The engine pack id is not valid.');
+  // snapshotEpisode creates snapDir itself and refuses an existing one, but not its parent folders.
+  fs.mkdirSync(path.dirname(snapDir), { recursive: true });
   await snapshotEpisode(reelDir, snapDir, { acceptedVoiceDir: voiceDir });
   const stageDir = path.join(snapDir, 'stage');
   await execFileAsync(process.execPath, [path.join(engineDir, 'sync.mjs'), stageDir, '--pack', engineSha], {

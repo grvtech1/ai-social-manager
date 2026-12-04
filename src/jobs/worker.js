@@ -19,7 +19,9 @@ const MIN = 60_000;
 // 90 min leaves room for a long composition and includes the finalize + cover + file steps.
 const MAX_RUN_MS = Object.freeze({ 'content.render': 150 * MIN, 'cloud.dispatch': 45 * MIN, 'cloud.poll': 20 * MIN, 'aiclips.dispatch': 10 * MIN, 'aiclips.poll': 20 * MIN, 'ops.backup': 60 * MIN, 'takes.transcribe': 90 * MIN, 'reels.render': 90 * MIN, 'engine.reels': 90 * MIN /* R3-PORT: the engine's own limits are 70 min (full) and 30 min (preview), see jobs/engine-reels.js */, 'riso.file': 10 * MIN, 'riso.timeline': 10 * MIN, 'riso.stills': 10 * MIN, 'riso.pick': 10 * MIN,
   // Phase 6: Kaggle voice for riso series (dispatch 45 min, poll 20 min, collect 20 min).
-  'riso.voice.dispatch': 45 * MIN, 'riso.voice.poll': 20 * MIN, 'riso.voice.collect': 20 * MIN });
+  'riso.voice.dispatch': 45 * MIN, 'riso.voice.poll': 20 * MIN, 'riso.voice.collect': 20 * MIN,
+  // Phase 3B: riso render (90 min) and gate (10 min).
+  'riso.render': 90 * MIN, 'riso.gate': 10 * MIN });
 const DEFAULT_MAX_RUN_MS = 45 * MIN;
 export const maxRunFor = (type) => MAX_RUN_MS[type] ?? DEFAULT_MAX_RUN_MS;
 // The idle loop moves every few seconds: this long without a move means it has stopped.

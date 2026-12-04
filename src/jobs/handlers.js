@@ -72,6 +72,9 @@ import { risoPickJob } from './riso-pick.js';
 import { dispatchRisoVoiceRun } from '../riso/voice/dispatch.js';
 import { pollRisoVoiceRun } from '../riso/voice/poll.js';
 import { collectRisoVoiceTakes } from '../riso/voice/collect.js';
+// Phase 3B: riso.render and riso.gate jobs
+import { risoRenderJob } from '../riso/riso-render-job.js';
+import { risoGateJob } from '../riso/riso-gate-job.js';
 import { addEvidenceFromUrl } from '../research/evidence.js';
 import { createContentItem, addVersion } from '../content/store.js';
 import { validatePackage } from '../content/package-schema.js';
@@ -723,5 +726,12 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Payload: { runId }
     'riso.voice.collect': (payload, ctx) =>
       collectRisoVoiceTakes({ db, secrets, settings: getSettings(), runId: payload.runId, log: ctx.log }),
+    // Phase 3B: render a riso episode (snapshot→sync→build-timeline→events→score→readcheck→render→mux).
+    // Payload: { episodeId, voiceDir, engineSha? }
+    // Laptop only; NON_IDEMPOTENT; maxAttempts=1 (low disk / cancel: not retried).
+    'riso.render': (payload, ctx) => risoRenderJob(payload, { db, getSettings, log: ctx.log }),
+    // Phase 3B: run integrity + loudness + length + blank-paper gates on a render step.
+    // Payload: { stepId }
+    'riso.gate': (payload, ctx) => risoGateJob(payload, { db, getSettings, log: ctx.log }),
   };
 }
