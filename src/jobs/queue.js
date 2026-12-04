@@ -17,6 +17,8 @@ export const ASK_AGAIN_ONLY = Object.freeze({
   'riso.timeline': 'Build the timing again from the episode page',
   'riso.stills': 'Make the stills again from the episode page',
   'riso.pick': 'Pick the takes again from the episode page',
+  'riso.render': 'Start the render again from the episode page',
+  'riso.gate': 'Render again from the episode page: the quality check runs after it',
 });
 
 const BACKOFF_BASE_MS = 30_000;
@@ -211,10 +213,11 @@ export function retryJob(db, jobId) {
   const job = db.get('SELECT * FROM jobs WHERE id = ?', jobId);
   if (!job) throw notFound('Job');
   if (!['failed', 'paused', 'cancelled'].includes(job.status)) throw conflict(`A ${job.status} job cannot be retried`);
+  // A job's own "ask again" message comes first: the publishing message is wrong for local riso jobs.
+  if (Object.hasOwn(ASK_AGAIN_ONLY, job.type)) throw conflict(ASK_AGAIN_ONLY[job.type]);
   if (NON_IDEMPOTENT.has(job.type)) {
     throw conflict('Publishing jobs are retried from the post (Publishing → Retry) so remote state is checked first');
   }
-  if (Object.hasOwn(ASK_AGAIN_ONLY, job.type)) throw conflict(ASK_AGAIN_ONLY[job.type]);
   db.run(
     "UPDATE jobs SET status = 'queued', run_after = ?, max_attempts = MAX(max_attempts, attempts + 1), finished_at = NULL, updated_at = ? WHERE id = ?",
     nowIso(), nowIso(), jobId
