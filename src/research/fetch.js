@@ -144,7 +144,14 @@ export function connectGet(url, { signal, headers = {}, lookup } = {}) {
  * One GET connected only to a public address: http(s) on 80/443, an address literal checked here, a name's addresses
  * checked by the connection's own lookup (publicLookup). Safe on its own, not only behind safeFetch's checks.
  */
+/** ASM_OFFLINE=1 (the API tests' server): refuse before any lookup or socket. No test may touch the network, and the
+  * start-up research run fetching live feeds held the one worker past the tests' waits on a slow network (4 Dec 2026). */
+function refuseOffline(url) {
+  if (process.env.ASM_OFFLINE === '1') throw new AppError('offline', `Network is off (ASM_OFFLINE=1): ${String(url).slice(0, 80)}`);
+}
+
 export async function pinnedGet(url, { signal, headers = {} } = {}) {
+  refuseOffline(url);
   const target = new URL(url);
   if (!['http:', 'https:'].includes(target.protocol)) throw new AppError('bad_url', `Refusing to fetch non-http(s) URL: ${String(url).slice(0, 80)}`);
   if (target.port && !['80', '443'].includes(target.port)) throw new AppError('blocked_port', `Refusing to fetch ${target.host}: only ports 80 and 443 are allowed`);
@@ -160,6 +167,7 @@ export async function pinnedGet(url, { signal, headers = {} } = {}) {
 export const transport = { get: pinnedGet };
 
 export async function safeFetch(url, { timeoutMs = 20000, maxBytes = 3_000_000, accept = '*/*', headers = {} } = {}) {
+  refuseOffline(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let current = url;

@@ -37,7 +37,7 @@ const post = (p, body, headers = {}) => fetch(`${base}${p}`, { method: 'POST', h
 const put = (p, body) => fetch(`${base}${p}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token, Cookie: cookie }, body: JSON.stringify(body) });
 
 test.before(async () => {
-  child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: root, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(sharePort), ASM_DATA_DIR: dataDir }, stdio: 'ignore' });
+  child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: root, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(sharePort), ASM_DATA_DIR: dataDir, ASM_OFFLINE: '1' }, stdio: 'ignore' });
   await waitFor(async () => (await fetch(`${base}/api/health`)).ok);
   cookie = `asm_session=${fs.readFileSync(path.join(dataDir, 'session.key'), 'utf8').trim()}`;
   const html = await (await get('/')).text();
