@@ -5,7 +5,7 @@
 //   <manifest.importDef>   — import_def.json (Zod-validated)
 //   <manifest.clips>       — clips.json
 //   stage/timeline.json    — voice stage timeline (convention)
-//   app/final.mp4          — the finished video (convention; Phase 3 render writes here)
+//   app/final.mp4          — the finished video (riso.gate places each passed render here)
 //
 // Dry run:  validates + runs guards; writes no content rows; records a riso_steps row.
 // Save run: same, then files the video (all-or-nothing transaction), updates episode content_id.

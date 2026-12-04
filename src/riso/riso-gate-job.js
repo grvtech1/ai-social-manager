@@ -2,7 +2,8 @@
 // Payload: { stepId }  — the riso_steps id of a 'done' render step.
 //
 // Gate results go into step result_json; never retried on disk/ffprobe failure.
-// M4a: scratch dir for the render job is cleaned up after the gate completes.
+// M4a: the render job's in-between files are removed after the gate; out/final.mp4 is kept.
+// A passed render is also placed at <reel>/app/final.mp4 for the File step (place-final.js).
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import fs from 'node:fs';
@@ -18,6 +19,8 @@ import { AppError } from '../core/errors.js';
 import { probe as probeFile, audioStats } from '../media/ffmpeg.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 import { baseChildEnv } from './render/run-render.js';
+import { pruneRenderScratch, placeFinal } from './render/place-final.js';
+import { reelsProjectsRoot } from '../web/reels-paths.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -52,8 +55,9 @@ async function extractInkSamples(mp4, { _execFile = execFileAsync } = {}) {
  * Run the gate job for a render step.
  * @param {{ stepId: string }} payload
  * @param {{ db, getSettings, log? }} ctx
+ * @param {{ _reelsRoot?: string }} [opts]
  */
-export async function risoGateJob(payload, { db, getSettings, log = () => {} }) {
+export async function risoGateJob(payload, { db, getSettings, log = () => {} }, opts = {}) {
   const { stepId } = payload;
   if (!stepId) throw new AppError('riso_missing_step', 'stepId is required', { status: 422 });
 
@@ -137,9 +141,18 @@ export async function risoGateJob(payload, { db, getSettings, log = () => {} }) 
     const allOk = Object.values(gates).every((g) => g.ok);
     const failed = Object.entries(gates).filter(([, g]) => !g.ok).map(([k, g]) => `${k}: ${g.message}`);
 
+    // A passed render goes where the File step reads it (<reel>/app/final.mp4); the render copy stays for the player.
+    let placed = null;
+    if (allOk) {
+      if (!episode) throw new AppError('riso_episode_not_found', 'Episode not found for this render', { status: 404 });
+      const reelDir = path.join(opts._reelsRoot ?? reelsProjectsRoot(), episode.reel_rel);
+      placed = placeFinal(finalMp4, reelDir);
+      log(`[riso.gate] video saved to the reel folder as ${placed.placedRel}`);
+    }
+
     updateStep(db, step.id, {
       status: allOk ? 'done' : 'failed',
-      resultJson: { gates, allOk, failed },
+      resultJson: { gates, allOk, failed, ...(placed ?? {}) },
       error: allOk ? null : failed.join('; ').slice(0, 500),
     });
 
@@ -150,10 +163,7 @@ export async function risoGateJob(payload, { db, getSettings, log = () => {} }) 
     updateStep(db, step.id, { status: 'failed', error: stripAbsPaths(err.message ?? '').slice(0, 500) });
     throw err;
   } finally {
-    // M4a: cleanup the render job's scratch dir after gate completes (success or failure)
-    if (outDir) {
-      const scratchDir = path.dirname(outDir); // jobs/<jobId>/out -> jobs/<jobId>
-      try { fs.rmSync(scratchDir, { recursive: true, force: true }); } catch {}
-    }
+    // M4a: drop the render's in-between files after the check; out/final.mp4 stays (the episode page plays it)
+    try { pruneRenderScratch(outDir); } catch (err) { log(`[riso.gate] could not tidy the render folder: ${stripAbsPaths(err.message ?? '')}`); }
   }
 }
