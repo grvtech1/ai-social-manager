@@ -7,6 +7,16 @@ export async function fetchStatus(api) {
   return api('GET', `${BASE}/status`);
 }
 
+/** GET /api/riso/takes/space (Phase 7) */
+export async function fetchTakesSpace(api) {
+  return api('GET', `${BASE}/takes/space`);
+}
+
+/** POST /api/riso/takes/free (Phase 7): deletes only the .wav takes of the chosen runs */
+export async function freeTakes(api, runIds) {
+  return api('POST', `${BASE}/takes/free`, { runIds });
+}
+
 /** GET /api/riso/episodes */
 export async function fetchEpisodes(api) {
   return api('GET', `${BASE}/episodes`);

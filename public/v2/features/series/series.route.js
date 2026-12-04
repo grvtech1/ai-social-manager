@@ -11,7 +11,7 @@ import { failText } from '../../core/request.js';
 import { lazyApi } from '../../core/jobs.js';
 import { announceError } from '../../ui/state.js';
 import {
-  fetchEpisodes, fetchEpisode, fileEpisode, fetchJob,
+  fetchEpisodes, fetchEpisode, fileEpisode, fetchJob, fetchStatus, fetchTakesSpace, freeTakes,
   fetchVoiceAccounts, startVoiceRun, cancelVoiceRun, localVoiceRun,
   pickTakes, fetchTakes, acceptStep, buildTimeline, makeStills, sendNote,
   renderEpisode as renderEp, cancelStep,
@@ -20,6 +20,7 @@ import { stageLabel, episodeDetail } from './series.model.js';
 import { listHtml, loadingHtml as listLoading, loadFailedHtml as listFailed } from './list.view.js';
 import { episodeHtml, loadingHtml as epLoading, loadFailedHtml as epFailed } from './episode.view.js';
 import { filePanelHtml } from './file.view.js';
+import { freeSpaceHtml } from './free-space.view.js';
 import { stepFlowHtml, stepsByKind } from './step-flow.view.js';
 import { buildVoiceDialog } from './voice.dialog.js';
 
@@ -48,7 +49,9 @@ export async function render(pageEl, rest, params, deps = {}) {
 
   const episodeId = rest?.[0] ?? null;
 
-  if (episodeId) {
+  if (episodeId === 'free-space') {
+    await renderFreeSpace();
+  } else if (episodeId) {
     await renderEpisodePage(episodeId);
   } else {
     await renderList();
@@ -85,7 +88,14 @@ export async function render(pageEl, rest, params, deps = {}) {
       _stageLabel: ep.stageLabel ?? stageLabel(ep.stage ?? ep._stage ?? null),
     }));
 
-    pageEl.innerHTML = listHtml(episodes, data?.addable ?? [], laptop);
+    // Phase 7: the disk band (shown only when space is low) and the way to the Free-space page (laptop).
+    let disk = null;
+    if (laptop) {
+      try { disk = (await fetchStatus(api))?.disk ?? null; } catch { /* the band is optional */ }
+      if (!alive) return;
+    }
+    pageEl.innerHTML = listHtml(episodes, data?.addable ?? [], laptop, disk)
+      + (laptop ? `<p class="sr-free__link"><a href="#/series/free-space">Free space for takes</a></p>` : '');
 
     const addBtn = pageEl.querySelector('[data-action="add-episode"]');
     if (addBtn) {
@@ -94,6 +104,49 @@ export async function render(pageEl, rest, params, deps = {}) {
         addBtn.disabled = true;
       });
     }
+  }
+
+  async function renderFreeSpace() {
+    pageEl.innerHTML = listLoading();
+    let runs = [];
+    if (laptop) {
+      try { runs = (await fetchTakesSpace(api))?.runs ?? []; } catch (err) {
+        if (!alive) return;
+        pageEl.innerHTML = listFailed(failText(err));
+        sayFailed(err);
+        return;
+      }
+    }
+    if (!alive) return;
+    pageEl.innerHTML = freeSpaceHtml({ runs, laptop });
+    const btn = pageEl.querySelector('[data-action="free-selected"]');
+    if (!btn) return;
+    let armed = false; // two clicks: the first says what will go, the second deletes
+    btn.addEventListener('click', async () => {
+      const chosen = [...pageEl.querySelectorAll('.sr-free__pick')].filter((c) => c.checked && !c.disabled).map((c) => c.getAttribute('data-run-id'));
+      const result = pageEl.querySelector('.sr-free__result');
+      if (!chosen.length) { if (result) result.textContent = 'Choose at least one run.'; return; }
+      if (!armed) {
+        armed = true;
+        btn.textContent = `Click again to delete the takes of ${chosen.length} run${chosen.length === 1 ? '' : 's'}`;
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const out = await freeTakes(api, chosen);
+        if (!alive) return;
+        const n = (out?.freed ?? []).reduce((sum, f) => sum + (f.deletedWavs ?? 0), 0);
+        await renderFreeSpace();
+        const after = pageEl.querySelector('.sr-free__result');
+        if (after) after.textContent = `Deleted ${n} take file${n === 1 ? '' : 's'}.`;
+      } catch (err) {
+        if (!alive) return;
+        sayFailed(err);
+        btn.disabled = false;
+        armed = false;
+        btn.textContent = 'Delete the chosen takes';
+      }
+    });
   }
 
   async function renderEpisodePage(id) {

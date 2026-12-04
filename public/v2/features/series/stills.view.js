@@ -73,17 +73,17 @@ export function stillsHtml({ stillsStep, timelineStep, laptop = true }) {
 
   const actions = laptop ? `
 <div class="se-stills-actions">
-  <button class="pp-btn pp-btn--ghost" data-action="make-stills"
+  <button class="btn btn-quiet" data-action="make-stills"
     ${!hasTimeline || isRunning ? 'disabled aria-disabled="true"' : ''}
     aria-label="Make stills${isDone ? ' again' : ''}">
     ${isDone ? 'Make stills again' : 'Make stills'}
   </button>
   ${isDone ? `
-  <button class="pp-btn pp-btn--ghost" data-action="send-note"
+  <button class="btn btn-quiet" data-action="send-note"
     aria-label="Send note to Claude">
     Send note to Claude
   </button>
-  <button class="pp-btn pp-btn--primary" data-action="accept-stills"
+  <button class="btn btn-primary" data-action="accept-stills"
     ${isAccepted || stageChanged ? 'disabled aria-disabled="true"' : ''}
     aria-label="${isAccepted ? 'Stills accepted' : 'Stills look right'}">
     ${isAccepted ? 'Stills accepted' : 'Stills look right'}

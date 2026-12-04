@@ -40,7 +40,7 @@ ${readOnly
   ? html`<p class="hint">These actions are only available on the laptop.</p>`
   : html`
 <div class="pp-set-actions pp-set-actions--wrap">
-  <button class="pp-btn pp-btn--secondary" data-action="riso-engine-update" type="button"${noConfig ? ` disabled title="Set up the Riso scratch folder in local-tools first"` : ''}>
+  <button class="btn" data-action="riso-engine-update" type="button"${noConfig ? ` disabled title="Set up the Riso scratch folder in local-tools first"` : ''}>
     Update engine
   </button>
 </div>
@@ -56,7 +56,7 @@ ${readOnly
     spellcheck="false"
     ${noConfig ? `disabled` : ''}
   />
-  <button class="pp-btn pp-btn--ghost" data-action="riso-engine-activate" type="button"${noConfig ? ` disabled` : ''}>
+  <button class="btn btn-quiet" data-action="riso-engine-activate" type="button"${noConfig ? ` disabled` : ''}>
     Activate
   </button>
 </div>

@@ -55,7 +55,7 @@ export function listHtml(episodes, addable, isLaptop, disk = null) {
   ${diskBandHtml(disk)}
   <div class="sr-header">
     <h1 class="sr-header__title">${escHtml(T.title)}</h1>
-    ${isLaptop && addable?.length ? `<button class="sr-header__add pp-btn pp-btn--primary" type="button" data-action="add-episode" aria-expanded="false">${escHtml(T.addEpisode)}</button>` : ''}
+    ${isLaptop && addable?.length ? `<button class="sr-header__add btn btn-primary" type="button" data-action="add-episode" aria-expanded="false">${escHtml(T.addEpisode)}</button>` : ''}
   </div>
   ${!hasEpisodes ? emptyHtml() : `
   <table class="sr-table" aria-label="${escHtml(T.strip)}">
@@ -82,7 +82,7 @@ function episodeRowHtml(ep) {
   <td class="sr-row__title">${escHtml(ep.title ?? ep.reel_rel)}</td>
   <td class="sr-row__stage">${escHtml(ep._stageLabel ?? '—')}</td>
   <td class="sr-row__action">
-    <a href="#/series/${escAttr(ep.id)}" class="pp-btn sr-row__open">${escHtml(T.open)}</a>
+    <a href="#/series/${escAttr(ep.id)}" class="btn btn-sm sr-row__open">${escHtml(T.open)}</a>
   </td>
 </tr>`;
 }

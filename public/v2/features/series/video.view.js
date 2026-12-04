@@ -63,7 +63,7 @@ export function renderProgressHtml({ stepId, progress = null }) {
 <div class="sr-render-progress">
   <p class="sr-render-progress__status">Rendering${pct !== null ? ` — ${pct}%` : '…'}</p>
   ${pct !== null ? `<progress class="sr-render-progress__bar" value="${pct}" max="100" aria-label="Render progress ${pct}%"></progress>` : ''}
-  <button class="pp-btn pp-btn--ghost" data-action="cancel-render" data-step-id="${escAttr(stepId)}">
+  <button class="btn btn-quiet" data-action="cancel-render" data-step-id="${escAttr(stepId)}">
     Cancel
   </button>
 </div>`;

@@ -20,10 +20,10 @@ export function takesHtml({ takes = [], pickStepId, overrides = {}, laptop = tru
 
   const actions = laptop ? `
 <div class="se-takes-actions">
-  <button class="pp-btn pp-btn--ghost" data-action="pick-again" aria-label="Pick again with my choices">
+  <button class="btn btn-quiet" data-action="pick-again" aria-label="Pick again with my choices">
     Pick again
   </button>
-  <button class="pp-btn pp-btn--primary" data-action="accept-pick"
+  <button class="btn btn-primary" data-action="accept-pick"
     ${canUse ? '' : 'disabled aria-disabled="true"'}
     aria-label="${canUse ? 'Use this narration' : `${missing.length} line${missing.length === 1 ? '' : 's'} still need a choice`}">
     Use this narration

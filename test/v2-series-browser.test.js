@@ -85,6 +85,26 @@ document.getElementById('view').append(page);
 window.__ready = true;
 `;
 
+// Phase 7: the Free-space page (one free run, one in use).
+const FREE_SPACE_FIXTURE_JS = `
+import { render } from '/v2/features/series/series.route.js';
+window.__calls = [];
+let runs = [
+  { runId: 'rvr_free1', episodeTitle: 'MoE <b>', episodeId: 'ep_001', sizeMB: 120.5, inUse: false },
+  { runId: 'rvr_busy1', episodeTitle: 'Context', episodeId: 'ep_002', sizeMB: 80, inUse: true },
+];
+const api = async (method, path, body) => {
+  window.__calls.push({ method, path, body });
+  if (path === '/api/riso/takes/space') return { runs };
+  if (path === '/api/riso/takes/free') { runs = runs.filter((r) => !body.runIds.includes(r.runId)); return { freed: [{ runId: 'rvr_free1', deletedWavs: 7 }], refused: [] }; }
+  return {};
+};
+const page = document.createElement('div');
+await render(page, ['free-space'], {}, { api, say() {}, hostname: 'localhost' });
+document.getElementById('view').append(page);
+window.__ready = true;
+`;
+
 // ---- Step flow fixtures (Phase 2) ----
 
 // Stills done: test that note + buttons appear, and send-note calls the right route.
@@ -202,6 +222,8 @@ function startFixtureServer() {
     '/fixture-phone-stills.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-phone-stills.js')],
     '/fixture-takes.js': ['text/javascript', TAKES_FIXTURE_JS],
     '/fixture-takes.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-takes.js')],
+    '/fixture-free.js': ['text/javascript', FREE_SPACE_FIXTURE_JS],
+    '/fixture-free.html': ['text/html', FIXTURE_HTML.replace('/fixture.js', '/fixture-free.js')],
     '/v2/css/fixture.css': ['text/css', cssText],
   };
   const server = http.createServer((req, res) => {
@@ -431,4 +453,40 @@ test('step flow: takes audio element points at the audio route', { skip }, async
     assert.ok(src && src.startsWith('/api/riso/steps/'), `audio src must start with /api/riso/steps/, got: ${src}`);
     assert.ok(src.endsWith('.wav'), `audio src must end with .wav, got: ${src}`);
   }
+});
+
+// ---- Phase 7: Free space for takes ----
+
+test('free space: lists runs, a run in use cannot be chosen, names are escaped', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-free', { width: 1440 });
+  const r = await evalJs(`({
+    rows: document.querySelectorAll('.sr-free__row').length,
+    busyDisabled: document.querySelector('[data-run-id="rvr_busy1"]').disabled,
+    freeDisabled: document.querySelector('[data-run-id="rvr_free1"]').disabled,
+    escaped: !document.querySelector('.sr-free__table b') && document.querySelector('.sr-free__table').textContent.includes('MoE <b>'),
+  })`);
+  assert.deepEqual(r, { rows: 2, busyDisabled: true, freeDisabled: false, escaped: true });
+});
+
+test('free space: deleting needs two clicks and sends only the chosen free run', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-free', { width: 1440 });
+  await evalJs(`document.querySelector('[data-run-id="rvr_free1"]').click(); document.querySelector('[data-action="free-selected"]').click(); 1`);
+  await sleep(100);
+  const afterOne = await evalJs(`({ posts: window.__calls.filter((c) => c.method === 'POST').length, label: document.querySelector('[data-action="free-selected"]').textContent })`);
+  assert.equal(afterOne.posts, 0, 'the first click deletes nothing');
+  assert.match(afterOne.label, /Click again/);
+  await evalJs(`document.querySelector('[data-action="free-selected"]').click(); 1`);
+  await sleep(300);
+  const done = await evalJs(`({ post: window.__calls.find((c) => c.method === 'POST'), result: document.querySelector('.sr-free__result')?.textContent ?? '', rows: document.querySelectorAll('.sr-free__row').length })`);
+  assert.deepEqual(done.post.body, { runIds: ['rvr_free1'] });
+  assert.match(done.result, /Deleted 7 take files/);
+  assert.equal(done.rows, 1);
+});
+
+test('free space: phone 390 — no sideways overflow', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open('fixture-free', { width: 390 });
+  assert.ok(await evalJs('document.documentElement.scrollWidth <= 390'), 'no sideways scroll at 390 px');
 });

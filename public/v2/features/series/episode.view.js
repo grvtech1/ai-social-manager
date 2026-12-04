@@ -30,7 +30,7 @@ export function episodeHtml(detail) {
   return `
 <div class="se-page">
   <div class="se-header">
-    <a href="#/series" class="se-header__back pp-btn pp-btn--ghost" aria-label="${escAttr(TE.back)}">&larr; ${escHtml(TE.back)}</a>
+    <a href="#/series" class="se-header__back btn btn-quiet" aria-label="${escAttr(TE.back)}">&larr; ${escHtml(TE.back)}</a>
     <div class="se-header__meta">
       <span class="se-header__series">${escHtml(ep.series ?? '')}</span>
       <h1 class="se-header__title">${escHtml(seriesPrefix + (ep.title ? ': ' + ep.title : ''))}</h1>

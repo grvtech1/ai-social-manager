@@ -45,18 +45,18 @@ export function voiceSectionHtml({ voiceStep, laptop, activeRunId = null }) {
     const runIdAttr = activeRunId ? `data-run-id="${esc(activeRunId)}"` : '';
     body = `
 <p class="se-step-progress" role="status" aria-live="polite">Voice run in progress…</p>
-<button class="pp-btn pp-btn--ghost" data-action="cancel-voice" ${runIdAttr}
+<button class="btn btn-quiet" data-action="cancel-voice" ${runIdAttr}
   aria-label="Cancel the voice run">Cancel</button>`;
   } else if (isDone) {
     body = `<p class="se-step-done">Voice takes are ready. Move on to Takes.</p>`;
   } else {
     body = `
 <div class="se-voice-actions">
-  <button class="pp-btn pp-btn--primary" data-action="voice-kaggle"
+  <button class="btn btn-primary" data-action="voice-kaggle"
     aria-label="Start voice run on Kaggle">
     Start voice run on Kaggle
   </button>
-  <button class="pp-btn pp-btn--ghost" data-action="voice-local"
+  <button class="btn btn-quiet" data-action="voice-local"
     aria-label="Use takes already on this PC">
     Use takes already on this PC
   </button>
@@ -65,7 +65,7 @@ export function voiceSectionHtml({ voiceStep, laptop, activeRunId = null }) {
   <label class="se-voice-local-label" for="se-voice-rundir">Run folder name:</label>
   <input id="se-voice-rundir" class="input" type="text"
     placeholder="e.g. ep12-20261204-abc" autocomplete="off" spellcheck="false" />
-  <button class="pp-btn pp-btn--primary" data-action="voice-local-submit"
+  <button class="btn btn-primary" data-action="voice-local-submit"
     aria-label="Register local voice run">Use this folder</button>
 </div>`;
   }
@@ -111,7 +111,7 @@ export function pickSectionHtml({ pickStep, voiceStep, takes, overrides = {}, la
     body = `<p class="se-step-progress" role="status">Pick done. Loading takes…</p>`;
   } else if (voiceDone) {
     body = `
-<button class="pp-btn pp-btn--primary" data-action="pick-takes"
+<button class="btn btn-primary" data-action="pick-takes"
   aria-label="Pick takes">Pick takes</button>`;
   } else {
     body = `<p class="se-step-hint">Complete the Voice step first.</p>`;
@@ -159,11 +159,11 @@ export function timingSectionHtml({ timelineStep, pickStep, laptop }) {
         : `<p class="se-readcheck-unknown">Read check: not checked yet.</p>`;
     // A new pick puts the timing out of date: it must be possible to build it again.
     body = `${rcSummary}
-<button class="pp-btn pp-btn--ghost" data-action="build-timeline"
+<button class="btn btn-quiet" data-action="build-timeline"
   aria-label="Build timing again">Build timing again</button>`;
   } else if (pickAccepted) {
     body = `
-<button class="pp-btn pp-btn--primary" data-action="build-timeline"
+<button class="btn btn-primary" data-action="build-timeline"
   aria-label="Build timing">Build timing</button>`;
   } else {
     body = `<p class="se-step-hint">Accept the Takes step first.</p>`;
@@ -249,12 +249,12 @@ export function renderSectionHtml({ renderStep, gateStep, stillsStep, episodeTit
         ? `<p class="se-readcheck-fail" role="alert">The quality check could not run${ownGate.error ? `: ${esc(ownGate.error)}` : '.'} Render again to retry.</p>`
         : `<p class="se-step-progress" role="status" aria-live="polite">Quality check running…</p>`;
     const again = `
-<button class="pp-btn pp-btn--ghost" data-action="render-video"
+<button class="btn btn-quiet" data-action="render-video"
   aria-label="Render again">Render again</button>`;
     body = `${videoPlayerHtml({ stepId: renderStep.id, episodeTitle })}${gates}${again}`;
   } else if (stillsAccepted) {
     body = `
-<button class="pp-btn pp-btn--primary" data-action="render-video"
+<button class="btn btn-primary" data-action="render-video"
   aria-label="Render video">Render video</button>`;
   } else {
     body = `<p class="se-step-hint">Accept the Stills step first.</p>`;

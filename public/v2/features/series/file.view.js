@@ -30,7 +30,7 @@ export function loadingHtml() {
 export function loadFailedHtml(why) {
   return `<div class="sf-panel sf-panel--error">
   <p class="sf-panel__error">${esc(why ?? 'Could not load the file panel.')}</p>
-  <button class="pp-btn pp-btn--ghost" data-action="retry">Try again</button>
+  <button class="btn btn-quiet" data-action="retry">Try again</button>
 </div>`;
 }
 
@@ -84,7 +84,7 @@ export function filePanelHtml({ state, guards = [], fingerprint = null, contentI
     return `<section class="sf-panel sf-panel--saved" aria-label="File as draft">
   <h2 class="sf-panel__heading">File as draft</h2>
   <p class="sf-panel__success">Filed successfully.</p>
-  <a class="pp-btn pp-btn--primary" href="/content/${esc(contentId)}">${esc(title ?? contentId)}</a>
+  <a class="btn btn-primary" href="/content/${esc(contentId)}">${esc(title ?? contentId)}</a>
 </section>`;
   }
 
@@ -98,8 +98,8 @@ export function filePanelHtml({ state, guards = [], fingerprint = null, contentI
   <p class="sf-panel__summary">${esc(summary)}</p>
   ${guardsHtml(guards)}
   <div class="sf-panel__actions">
-    <button class="pp-btn pp-btn--ghost" data-action="check">Check again</button>
-    <button class="pp-btn pp-btn--primary" data-action="save" data-fingerprint="${esc(fingerprint)}">Save as draft</button>
+    <button class="btn btn-quiet" data-action="check">Check again</button>
+    <button class="btn btn-primary" data-action="save" data-fingerprint="${esc(fingerprint)}">Save as draft</button>
   </div>
 </section>`;
   }
@@ -112,7 +112,7 @@ export function filePanelHtml({ state, guards = [], fingerprint = null, contentI
   <p class="sf-panel__summary">${esc(summary)}</p>
   ${guardsHtml(guards)}
   <div class="sf-panel__actions">
-    <button class="pp-btn pp-btn--ghost" data-action="check">Check again</button>
+    <button class="btn btn-quiet" data-action="check">Check again</button>
   </div>
 </section>`;
   }
@@ -122,7 +122,7 @@ export function filePanelHtml({ state, guards = [], fingerprint = null, contentI
   <h2 class="sf-panel__heading">File as draft</h2>
   <p class="sf-panel__hint">Run a check before saving. The video must be at <code>app/final.mp4</code> inside the reel folder.</p>
   <div class="sf-panel__actions">
-    <button class="pp-btn pp-btn--primary" data-action="check">Check first</button>
+    <button class="btn btn-primary" data-action="check">Check first</button>
   </div>
 </section>`;
 }
