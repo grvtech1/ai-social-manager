@@ -86,7 +86,9 @@ export const ROUTES = Object.freeze([
     load: () => import('../features/settings/settings.route.js'),
   },
   // Phase 1: AI-andar-se Series page (read-only). rest[0] = episode id for the detail view.
-  { key: 'series', nav: 'videos', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
+  { key: 'series', nav: 'series', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
+  // New video: standalone 3D reel engine page (#/make/3d).
+  { key: 'make-3d', nav: 'videos', title: S.titles.make3d, match: (p) => p.name === 'make' && p.rest.length === 1 && p.rest[0] === '3d', kind: 'v2', load: () => import('../features/make-3d/make-3d.route.js') },
 ]);
 
 /**
@@ -97,6 +99,9 @@ export const ROUTES = Object.freeze([
  *   gear  : the Settings gear at the end of the tab bar
  * Labels come from STRINGS.nav[key].
  */
+// Series nav item: shown only when risoReels is on (use makeNav(risoEnabled) to include it).
+const SERIES_NAV_ITEM = Object.freeze({ key: 'series', hash: '#/series', icon: 'film', tab: 't-x', phone: 'more' });
+
 export const NAV = Object.freeze([
   { key: 'today', hash: '#/today', icon: 'today', tab: '', phone: 'bar' },
   { key: 'videos', hash: '#/videos', icon: 'film', tab: '', phone: 'bar' },
@@ -106,9 +111,16 @@ export const NAV = Object.freeze([
   { key: 'posts', hash: '#/posts', icon: 'image', tab: 't-x', phone: 'more' },
   { key: 'stats', hash: '#/stats', icon: 'chart', tab: 't-x', phone: 'more' },
   { key: 'automations', hash: '#/automations', icon: 'bolt', tab: 't-x', phone: 'more' },
-  // 1 Dec: no Series item in the menu while risoReels is off (Phase 1 is read-only); #/series still opens the page
+  // Series is inserted here by makeNav(true); absent by default (#/series still opens the page via ROUTES)
   { key: 'settings', hash: '#/settings', icon: 'gear', tab: null, phone: 'more', gear: true },
 ]);
+
+/** Returns NAV extended with the Series item when risoEnabled is true. Use this in place of NAV when you have the setting. */
+export const makeNav = (risoEnabled = false) => {
+  if (!risoEnabled) return NAV;
+  const gearIdx = NAV.findIndex((n) => n.gear);
+  return Object.freeze([...NAV.slice(0, gearIdx), SERIES_NAV_ITEM, ...NAV.slice(gearIdx)]);
+};
 
 /**
  * Where an address leads. One of

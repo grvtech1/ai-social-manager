@@ -2,7 +2,7 @@
 // rest[0] = episode id (episode detail) or absent (list).
 //
 // The ONE line the merge captain puts in ROUTES in public/v2/core/routes.js:
-//   { key: 'series', nav: 'videos', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
+//   { key: 'series', nav: 'series', title: S.titles.series, match: named('series'), kind: 'v2', load: () => import('../features/series/series.route.js') },
 // and the NAV entry:
 //   { key: 'series', hash: '#/series', icon: 'film', tab: 't-x', phone: 'more' },
 import { STRINGS } from '../../strings/en.js';
@@ -28,7 +28,7 @@ const T = STRINGS.series;
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** The row as data. */
-export const ROUTE_ROW = Object.freeze({ key: 'series', nav: 'videos', title: T.title, match: (p) => p.name === 'series', kind: 'v2', load: () => import('./series.route.js') });
+export const ROUTE_ROW = Object.freeze({ key: 'series', nav: 'series', title: T.title, match: (p) => p.name === 'series', kind: 'v2', load: () => import('./series.route.js') });
 
 /** deps (tests): api, say, win, hostname. */
 export async function render(pageEl, rest, params, deps = {}) {
@@ -62,7 +62,14 @@ export async function render(pageEl, rest, params, deps = {}) {
     } catch (err) {
       if (!alive) return;
       if (err?.code === 'riso_disabled' || err?.status === 409) {
-        pageEl.innerHTML = `<div class="sr-disabled" data-riso-disabled><p>${escapeHtml(T.disabled)}</p></div>`;
+        // Create a real child element (so querySelector finds it in both real and fake DOM).
+        // Use innerHTML on the wrapper for the link HTML (also readable via .innerHTML in tests).
+        const wrap = doc.createElement('div');
+        wrap.className = 'sr-disabled';
+        wrap.setAttribute('data-riso-disabled', '');
+        wrap.innerHTML = `<p>${escapeHtml(T.disabled)} <a href="#/settings/system?tab=advanced">${escapeHtml(T.disabledSettingsLink)}</a></p>`;
+        pageEl.innerHTML = '';
+        pageEl.append(wrap);
         return;
       }
       pageEl.innerHTML = listFailed(failText(err));

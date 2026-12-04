@@ -150,6 +150,9 @@ export const SYSTEM_FIELDS = Object.freeze({
     spec('reportTime', 'analytics.weeklyReportTime', 'time'),
     spec('minPosts', 'analytics.minPostsForComparison', 'number', { min: 2, max: 50 }),
   ]),
+  riso: Object.freeze([
+    spec('risoReelsEnabled', 'risoReels.enabled', 'switch'),
+  ]),
 });
 
 export const ALL_SYSTEM_FIELDS = Object.freeze(Object.values(SYSTEM_FIELDS).flat());

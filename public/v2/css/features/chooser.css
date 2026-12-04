@@ -1,0 +1,243 @@
+/* New video chooser dialog + sub-step + 3D page (public/v2/ui/new-video-chooser.js, features/make-3d/make-3d.route.js).
+   Selectors are prefixed .chooser- / .make-3d- (naming isolation inside the features layer); colours come from the --pp- tokens (light and dark). */
+
+/* ── Chooser dialog wrapper ─────────────────────────────────────────────── */
+
+.chooser-container {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+/* ── Main option list ───────────────────────────────────────────────────── */
+
+.chooser-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chooser-list li {
+  border-bottom: 1px solid var(--pp-border);
+}
+
+.chooser-list li:last-child {
+  border-bottom: none;
+}
+
+.chooser-list button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  width: 100%;
+  min-height: 44px;        /* WCAG 2.5.5 touch target */
+  padding: 0.75rem 1rem;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  transition: background 0.1s;
+}
+
+.chooser-list button:hover,
+.chooser-list button:focus-visible {
+  background: var(--pp-surface-selected);
+  outline: none;
+}
+
+.chooser-list button:focus-visible {
+  outline: var(--pp-focus-width) solid var(--pp-focus);
+  outline-offset: -2px;
+}
+
+.chooser-list button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.chooser-list button[aria-disabled="true"]:hover {
+  background: none;
+}
+
+.chooser-label {
+  font-size: 0.9375rem;    /* 15 px */
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.chooser-hint {
+  font-size: 0.8125rem;    /* 13 px */
+  color: var(--pp-text-muted);
+  line-height: 1.4;
+}
+
+/* ── Sub-step (video picker) ────────────────────────────────────────────── */
+
+.chooser-substep {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.chooser-substep-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.5rem 0 0.25rem;
+}
+
+.chooser-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 44px;
+  padding: 0.5rem 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--pp-accent);
+  font: inherit;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.chooser-back::before {
+  content: '←';
+  font-size: 1rem;
+}
+
+.chooser-back:hover {
+  text-decoration: underline;
+}
+
+.chooser-back:focus-visible {
+  outline: var(--pp-focus-width) solid var(--pp-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.chooser-substep-hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--pp-text-muted);
+}
+
+.chooser-substep-body {
+  min-height: 2rem;
+}
+
+/* ── Status messages (loading / empty / error) ──────────────────────────── */
+
+.chooser-status {
+  margin: 0;
+  padding: 0.5rem 0;
+  font-size: 0.875rem;
+  color: var(--pp-text-muted);
+}
+
+.chooser-status--error {
+  color: var(--pp-danger);
+}
+
+/* ── Video pick list ────────────────────────────────────────────────────── */
+
+.chooser-video-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chooser-video-list li {
+  border-bottom: 1px solid var(--pp-border);
+}
+
+.chooser-video-list li:last-child {
+  border-bottom: none;
+}
+
+.chooser-video-link {
+  display: flex;
+  align-items: center;
+  min-height: 44px;        /* WCAG 2.5.5 touch target */
+  padding: 0.625rem 0.5rem;
+  font-size: 0.9375rem;
+  color: inherit;
+  text-decoration: none;
+  transition: background 0.1s;
+  border-radius: 4px;
+}
+
+.chooser-video-link:hover,
+.chooser-video-link:focus-visible {
+  background: var(--pp-surface-selected);
+  outline: none;
+}
+
+.chooser-video-link:focus-visible {
+  outline: var(--pp-focus-width) solid var(--pp-focus);
+  outline-offset: -2px;
+}
+
+/* ── 3D reel page ───────────────────────────────────────────────────────── */
+
+.make-3d-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0 0 1rem;
+}
+
+.make-3d-page h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+
+.make-3d-slot {
+  flex: 1;
+  min-height: 400px;
+}
+
+/* ── 390 px narrow breakpoint ───────────────────────────────────────────── */
+
+@media (max-width: 390px) {
+  .chooser-list button,
+  .chooser-video-link {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .chooser-label {
+    font-size: 0.875rem;
+  }
+}
+
+/* The one action in an empty or failed pick step ("Start from a topic or link", "Try again"). */
+.chooser-action {
+  min-height: 44px;
+  margin-top: var(--pp-space-2);
+  padding: var(--pp-space-2) var(--pp-space-4);
+  border: 1px solid var(--pp-border-strong);
+  border-radius: var(--pp-radius-ctl);
+  background: var(--pp-surface);
+  color: var(--pp-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chooser-action:hover {
+  background: var(--pp-surface-selected);
+}
+
+.chooser-action:focus-visible {
+  outline: var(--pp-focus-width) solid var(--pp-focus);
+  outline-offset: var(--pp-focus-offset);
+}

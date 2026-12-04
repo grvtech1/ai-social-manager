@@ -346,7 +346,7 @@ test('System > Backup and Kaggle settings: labelled fields in wrappers, the Kagg
   const out = str(system.advancedHtml(SETTINGS, { active: true, batches: [{ created_at: '2026-11-05T00:00:00Z', status: 'done', sent: [1], bytes: 5e6, result: { outcomes: [{ status: 'imported' }] } }] }));
   noBadMarkup(out, 'advanced');
   assert.equal(count(out, /data-slot="savebar"/g), 0);
-  assert.equal(count(out, /class="pp-set-ctl" data-path="/g), SYSTEM_FIELDS.backup.length + SYSTEM_FIELDS.kaggle.length + SYSTEM_FIELDS.clips.length);
+  assert.equal(count(out, /class="pp-set-ctl" data-path="/g), SYSTEM_FIELDS.backup.length + SYSTEM_FIELDS.kaggle.length + SYSTEM_FIELDS.clips.length + SYSTEM_FIELDS.riso.length);
   assert.match(out, /data-action="kaggle-conn"/);
   assert.match(out, /1 imported/);
   for (const m of out.matchAll(/<(?:input|select|textarea)[^>]*\sid="([^"]+)"/g)) assert.match(out, new RegExp(`for="${m[1]}"`));
@@ -542,10 +542,10 @@ test('System > Backup and Kaggle settings and Research on a phone: Kaggle, clips
   const batches = { active: true, batches: [] };
   const wide = str(system.advancedHtml(SETTINGS, batches, { open: true }));
   const small = str(system.advancedHtml(SETTINGS, batches, { open: false }));
-  assert.equal(folds(small).length, 3);
+  assert.equal(folds(small).length, 4);
   assert.equal(folds(small).filter((t) => / open/.test(t)).length, 0);
-  assert.equal(folds(wide).filter((t) => / open/.test(t)).length, 3);
-  assert.equal(count(small, /class="pp-set-ctl" data-path="/g), SYSTEM_FIELDS.backup.length + SYSTEM_FIELDS.kaggle.length + SYSTEM_FIELDS.clips.length);
+  assert.equal(folds(wide).filter((t) => / open/.test(t)).length, 4);
+  assert.equal(count(small, /class="pp-set-ctl" data-path="/g), SYSTEM_FIELDS.backup.length + SYSTEM_FIELDS.kaggle.length + SYSTEM_FIELDS.clips.length + SYSTEM_FIELDS.riso.length);
   assert.match(small, /id="sys-backup-set-h"/, 'the Backups card is a plain card');
   assert.match(small, /pp-set-fold__state">Cloud rendering is on\./, 'the connection summary shows the state');
   assert.match(small, /data-action="kaggle-conn"/);

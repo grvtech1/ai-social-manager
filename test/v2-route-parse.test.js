@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseHash, formatHash } from '../public/v2/core/route-parse.js';
-import { resolveHash, NAV, ROUTES } from '../public/v2/core/routes.js';
+import { resolveHash, NAV, ROUTES, makeNav } from '../public/v2/core/routes.js';
 import { createRouter } from '../public/v2/core/router.js';
 import { announce, focusHeading, restoreFocus } from '../public/v2/core/a11y.js';
 import { STRINGS as S } from '../public/v2/strings/en.js';
@@ -165,7 +165,7 @@ test('an unknown Settings section falls back to #/settings', () => {
 });
 
 test('wave 2: the v2 rows are exactly Today, Videos, Ideas, Inbox, Stats, Posts and Settings; the editor and Media stay legacy', () => {
-  assert.deepEqual(ROUTES.filter((r) => r.kind === 'v2').map((r) => r.key).sort(), ['automations', 'calendar', 'ideas', 'ideas-tools', 'inbox', 'inbox-tools', 'posts', 'posts-tools', 'record', 'series', 'settings', 'stats', 'today', 'videos', 'videos-tools']); // 1 Dec: + series (riso Phase 1, not in the menu yet)
+  assert.deepEqual(ROUTES.filter((r) => r.kind === 'v2').map((r) => r.key).sort(), ['automations', 'calendar', 'ideas', 'ideas-tools', 'inbox', 'inbox-tools', 'make-3d', 'posts', 'posts-tools', 'record', 'series', 'settings', 'stats', 'today', 'videos', 'videos-tools']); // 1 Dec: + series (riso Phase 1, not in the menu yet)
   assert.deepEqual(ROUTES.filter((r) => r.kind === 'legacy').map((r) => r.key).sort(), ['edit', 'media']);
 });
 
@@ -223,7 +223,8 @@ test('NAV: the tab bar, the phone bar and the More sheet of the v6 design', () =
 });
 
 test('ROUTES: adding a route is one row; every row names a title and a nav item', () => {
-  const navKeys = new Set(NAV.map((n) => n.key));
+  // makeNav(true) adds the series item; a route may reference it when riso is on
+  const navKeys = new Set([...NAV, ...makeNav(true)].map((n) => n.key));
   for (const row of ROUTES) {
     assert.ok(row.key && row.title, `row ${row.key}`);
     assert.ok(navKeys.has(row.nav), `row ${row.key} highlights a nav item`);

@@ -41,6 +41,7 @@ export const STRINGS = deepFreeze({
     media: 'Media library',
     settings: 'Settings',
     series: 'Series',
+    make3d: '3D reel',
   },
   // The system pill (it opens Automations): what the app is doing, in words (colour never tells it alone).
   system: {
@@ -723,7 +724,8 @@ export const STRINGS = deepFreeze({
     strip: 'AI andar se episodes',
     loadFailed: 'Series list did not load. Try again.',
     retry: 'Try again',
-    disabled: 'Series is turned off. Turn it on in Settings when it is ready.',
+    disabled: 'Series is turned off.',
+    disabledSettingsLink: 'Turn it on in Settings.',
     empty: { title: 'No episodes yet', body: 'No episodes are registered. Add one from the Series page on the laptop.' },
     addEpisode: 'Add episode',
     addableLabel: 'Episodes ready to add',
@@ -758,4 +760,25 @@ export const STRINGS = deepFreeze({
     },
   },
   context,
+  // New video chooser dialog (public/v2/ui/new-video-chooser.js).
+  chooser: {
+    title: 'Start a new video',
+    close: 'Close',
+    ideas: { label: 'From a topic or link', hint: 'The app writes the script from your topic or a URL.' },
+    fullai: { label: 'AI voice video', hint: 'Pick a draft and make a full AI-voice video from its script.' },
+    make3d: { label: '3D reel from a reel folder', hint: 'Pick a reel folder and render a 3D episode.' },
+    series: { label: 'Riso episode (Series)', hint: 'Open the Series page to manage and render episodes.' },
+    record: { label: 'Record yourself', hint: 'Go to Videos and start recording your lines.' },
+    seriesOff: 'Series is turned off.',
+    seriesOffLink: 'Turn it on in Settings.',
+    pickVideo: 'Pick a video',
+    pickVideoHint: 'Choose a draft to make an AI-voice video from:',
+    pickVideoHintRecord: 'Choose the video you want to record:',
+    noVideos: 'No draft videos yet. Start from a topic or link first.',
+    noVideosAction: 'Start from a topic or link',
+    videoLoading: 'Loading your videos…',
+    videoFailed: 'Could not load your videos.',
+    videoRetry: 'Try again',
+    subStepBack: 'Back',
+  },
 });

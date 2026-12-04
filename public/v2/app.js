@@ -6,9 +6,9 @@ import { api, state, toast, raw, mount } from './core/dom.js';
 import { createRouter } from './core/router.js';
 import { createToastForwarder } from './core/toast-forward.js';
 import { createLoadingSayer } from './core/loading-say.js';
-import { NAV } from './core/routes.js';
+import { NAV, makeNav } from './core/routes.js';
 import { STRINGS as S } from './strings/en.js';
-import { railNav, fill } from './ui/shell/rail.js';
+import { railNav, fill, applyCounts } from './ui/shell/rail.js';
 import { bottomNav, createMoreSheet } from './ui/shell/bottom-nav.js';
 import { paintSystem } from './ui/shell/system-pill.js';
 import { pageBarHtml, topbarActionsHtml, startShell } from './ui/shell/page-bar.js';
@@ -16,13 +16,17 @@ import { pageBarHtml, topbarActionsHtml, startShell } from './ui/shell/page-bar.
 const viewEl = document.getElementById('view');
 
 // ── navigation (plan 2.1 + v6): one NAV table feeds the tab bar, the gear, the bottom bar and the More sheet ──
-mount(document.getElementById('tab-nav'), raw(railNav({})));
-mount(document.getElementById('bottom-nav'), raw(bottomNav({})));
+let navState = NAV;
+function rebuildNav() {
+  mount(document.getElementById('tab-nav'), raw(railNav({ navItems: navState })));
+  mount(document.getElementById('bottom-nav'), raw(bottomNav({ navItems: navState })));
+}
+rebuildNav();
 mount(document.getElementById('pagebar'), raw(pageBarHtml()));
 document.querySelector('.topbar').insertAdjacentHTML('beforeend', topbarActionsHtml());
 
 function markNav(navKey) {
-  const inMore = NAV.some((n) => n.key === navKey && n.phone === 'more');
+  const inMore = navState.some((n) => n.key === navKey && n.phone === 'more');
   for (const el of document.querySelectorAll('[data-nav]')) {
     const k = el.dataset.nav;
     const current = k === navKey || ((k === 'more' || k === 'more-p') && inMore);
@@ -34,11 +38,21 @@ function markNav(navKey) {
 // What does not fit the bottom bar (and, on a narrow laptop window, the tab bar) sits behind More. R4-V2 B3: the sheet is pp-dialog's
 // (Tab trap, Esc, focus back to More), loaded on first use; present() is the one function that knows which dialog it is.
 let currentNav = 'today';
+// The last badge numbers (app:counts), so a menu rebuilt after a Settings save (Series shown or hidden) keeps its
+// badges and its current-page mark instead of waiting for the next poll and the next page change.
+let lastCounts = {};
+window.addEventListener('app:counts', (e) => { lastCounts = e.detail ?? {}; });
+function refreshNav() {
+  navState = makeNav(Boolean(state.settings?.risoReels?.enabled));
+  rebuildNav();
+  applyCounts(document, lastCounts);
+  markNav(currentNav);
+}
 const present = async (title, content, { onClose }) => {
   const { createDialog } = await import('./ui/pp-dialog.js');
   return createDialog({ title, content, sheet: true, closeLabel: S.keys.close, onClose }).open();
 };
-const more = createMoreSheet({ present, getRoute: () => currentNav });
+const more = createMoreSheet({ present, getRoute: () => currentNav, getNavItems: () => navState });
 async function openMore() {
   try {
     await more.open();
@@ -143,7 +157,7 @@ const router = createRouter({ viewEl, onRoute });
 startShell();
 window.addEventListener('hashchange', () => more.close());
 window.addEventListener('hashchange', () => router.route());
-window.addEventListener('app:settings-changed', () => loadSettings().catch(settingsFailed));
+window.addEventListener('app:settings-changed', () => loadSettings().then(refreshNav).catch(settingsFailed));
 window.addEventListener('app:estop-changed', (e) => applyOps(e.detail));
 window.addEventListener('app:theme', (e) => { if (THEMES.includes(e.detail)) applyTheme(e.detail); });
 
@@ -153,4 +167,22 @@ window.addEventListener('app:theme', (e) => { if (THEMES.includes(e.detail)) app
 import('./core/store.js').then(({ getAppData }) => getAppData().start()).catch((err) => console.error('The shell badges did not start', err));
 
 await loadSettings().catch(settingsFailed);
+// Update nav to include Series when risoReels is enabled
+navState = makeNav(Boolean(state.settings?.risoReels?.enabled));
+rebuildNav();
+// Start the new-video chooser listener (lazily; keeps the boot closure small)
+import('./ui/new-video-chooser.js').then(({ startChooserListener }) => {
+  startChooserListener({
+    win: window,
+    doc: document,
+    getRisoEnabled: () => Boolean(state.settings?.risoReels?.enabled),
+    // The newest videos (not ideas) from the shared snapshot the Videos page uses; no snapshot -> the chooser shows its error.
+    getVideos: async () => {
+      const { loadVideos, recentVideos } = await import('./features/videos/videos.api.js');
+      const st = await loadVideos();
+      if (!st.snapshot) throw new Error('The video list did not load');
+      return recentVideos(st.snapshot.videos ?? []).slice(0, 8);
+    },
+  });
+}).catch((err) => console.error('New-video chooser did not load', err));
 await router.route();

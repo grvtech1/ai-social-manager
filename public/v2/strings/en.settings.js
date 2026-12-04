@@ -563,6 +563,7 @@ export const settingsA = {
     advanced: {
       backup: 'Backups', backupSub: 'How many backups to keep and when the daily one runs.', kaggle: 'Free GPU on Kaggle', kaggleSub: 'Render on a free Kaggle GPU instead of this PC. Needs the Kaggle token in Keys.',
       clips: 'AI clips', clipsSub: 'Short generated clips made on the Kaggle GPU.', research: 'Research and content mix', researchSub: 'What the channel covers and how often the app looks for ideas.', reports: 'Reports', reportsSub: 'When posts are measured and when the weekly report is made.',
+      riso: 'Series (Riso)', risoSub: 'Show the Series page in the menu and enable all Series routes.',
     },
     series: {
       title: 'Series', sub: 'Your video series as text. Each has an id, a name, a pillar (tutorial, news or experiment), a format and a length. This card saves on its own, not with the save bar.', label: 'Series (as text)', save: 'Save series',
@@ -592,6 +593,7 @@ export const settingsA = {
       snapshotAges: { label: 'When to measure a post (hours after posting, one per line)', hint: 'Up to 6 times.' },
       reportDay: { label: 'Weekly report day', options: { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' } }, reportTime: { label: 'Weekly report time' },
       minPosts: { label: 'Posts needed before groups are compared (2 to 50)' }, keepOnKaggle: { label: 'Keep the job files on Kaggle after a batch', hint: 'Off means they are deleted from Kaggle. Off is recommended.' },
+      risoReelsEnabled: { label: 'Show Series in the menu and enable the Series page' },
     },
   },
 };
