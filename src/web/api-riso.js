@@ -44,6 +44,9 @@ import { enqueue, cancelJob } from '../jobs/queue.js';
 // Phase 6: voice run routes
 import { queueRisoVoiceRun, cancelRisoVoiceRun, getRisoVoiceRun, savedKaggleOwners } from '../riso/voice/launch.js';
 import { activeVoiceRunCount } from '../riso/voice/slots.js';
+// Phase 7: cleanup + disk band
+import { diskBand } from '../riso/cleanup.js';
+import { freeMBOf } from '../reels/engine-disk.js';
 
 const DISABLED_MSG = 'Turn on Riso reels in Settings first.';
 const HEX12_RE = /^[0-9a-f]{12}$/;
@@ -126,11 +129,24 @@ export function registerRiso(router, ctx, opts = {}) {
   router.get('/api/riso/status', async (req, res) => {
     requireEnabled();
     const tools = localTools();
-    const workDir = tools.risoWorkDir;
-    const workDirSet = Boolean(workDir && (() => { try { return fs.statSync(workDir).isDirectory(); } catch { return false; } })());
+    const resolvedWorkDir = workDir();
+    const workDirSet = Boolean(resolvedWorkDir && (() => { try { return fs.statSync(resolvedWorkDir).isDirectory(); } catch { return false; } })());
     const reelRoot = root();
     const reelsRootReady = Boolean(reelRoot && (() => { try { return fs.statSync(reelRoot).isDirectory(); } catch { return false; } })());
-    ok(res, { enabled: true, workDirSet, reelsRootReady });
+    // Phase 7: disk band
+    const scratchBase = risoScratchBase(tools);
+    let disk = null;
+    try {
+      const scratchFreeGB = scratchBase ? Math.round(freeMBOf(scratchBase) / 1024 * 100) / 100 : null;
+      const workFreeGB = resolvedWorkDir ? Math.round(freeMBOf(resolvedWorkDir) / 1024 * 100) / 100 : null;
+      const bandMB = scratchFreeGB !== null ? scratchFreeGB * 1024 : (workFreeGB !== null ? workFreeGB * 1024 : null);
+      disk = {
+        scratchFreeGB,
+        workFreeGB,
+        band: bandMB !== null ? diskBand(bandMB) : 'ok',
+      };
+    } catch { /* disk check optional — does not block status */ }
+    ok(res, { enabled: true, workDirSet, reelsRootReady, disk });
   });
 
   // ---- GET /api/riso/episodes ----
@@ -868,5 +884,162 @@ export function registerRiso(router, ctx, opts = {}) {
     if (!HEX12_RE.test(sha)) throw invalid('sha must be a 12-character hex string');
     await activatePack(paths.data, sha);
     ok(res, { activated: sha });
+  });
+
+  // ---- GET /api/riso/takes/space ----
+  // List app-downloaded voice run folders in <risoWorkDir>/voice-data/ that have .app-run.json
+  // AND have a matching riso_voice_runs row. Reports size, episode title, and in-use status.
+  router.get('/api/riso/takes/space', async (req, res) => {
+    requireEnabled();
+    const risoWork = workDir();
+    if (!risoWork) { ok(res, { runs: [] }); return; }
+    const voiceDataDir = path.join(risoWork, 'voice-data');
+    if (!fs.existsSync(voiceDataDir)) { ok(res, { runs: [] }); return; }
+
+    let entries;
+    try { entries = fs.readdirSync(voiceDataDir, { withFileTypes: true }); }
+    catch { ok(res, { runs: [] }); return; }
+
+    // For in-use check: find all live (not failed/cancelled/superseded) voice steps and their runDir
+    const liveVoiceSteps = db.all(
+      "SELECT result_json FROM riso_steps WHERE kind = 'voice' AND status NOT IN ('failed','cancelled','superseded')",
+    );
+    const inUseRunIds = new Set();
+    for (const step of liveVoiceSteps) {
+      try {
+        const r = JSON.parse(step.result_json ?? '{}');
+        if (r.runId) inUseRunIds.add(r.runId);
+        if (r.runDir) inUseRunIds.add(r.runDir);
+      } catch {}
+    }
+
+    const episodeRows = db.all('SELECT * FROM riso_episodes');
+    const episodeById = new Map(episodeRows.map((e) => [e.id, e]));
+
+    const runs = [];
+    for (const ent of entries) {
+      if (!ent.isDirectory()) continue;
+      const runDir = path.join(voiceDataDir, ent.name);
+
+      // Security: lstat to refuse symlinks
+      let lstat;
+      try { lstat = fs.lstatSync(runDir); } catch { continue; }
+      if (lstat.isSymbolicLink()) continue;
+
+      // Must have .app-run.json marker
+      const markerPath = path.join(runDir, '.app-run.json');
+      if (!fs.existsSync(markerPath)) continue;
+
+      // Must have a riso_voice_runs DB row
+      const run = db.get('SELECT * FROM riso_voice_runs WHERE id = ? COLLATE NOCASE', ent.name);
+      if (!run) continue;
+
+      // Compute size (wav files only)
+      let sizeMB = 0;
+      try {
+        for (const f of fs.readdirSync(runDir)) {
+          if (f.endsWith('.wav')) {
+            try { sizeMB += fs.statSync(path.join(runDir, f)).size; } catch {}
+          }
+        }
+        sizeMB = Math.round(sizeMB / (1024 * 1024) * 100) / 100;
+      } catch {}
+
+      const episode = episodeById.get(run.episode_id);
+      const inUse = inUseRunIds.has(run.id) || !VOICE_RUN_FINISHED.has(run.status);
+
+      runs.push(Object.freeze({
+        runId: run.id,
+        episodeTitle: episode?.title ?? null,
+        episodeId: run.episode_id,
+        sizeMB,
+        inUse,
+      }));
+    }
+
+    ok(res, { runs });
+  });
+
+  // ---- POST /api/riso/takes/free ----
+  // Delete the .wav files for specified completed voice run folders. Laptop only; flag-gated.
+  // Body: { runIds: string[] } — each matching /^rvr_[a-z0-9]+$/, max 50.
+  // Refuses any run that is in use by a live voice or pick step.
+  // Never deletes the .app-run.json marker or non-wav files.
+  const VOICE_RUN_FINISHED = new Set(['done', 'failed', 'cancelled']);
+  const FreeBodySchema = z.object({
+    runIds: z.array(z.string().regex(/^rvr_[a-z0-9]+$/)).max(50),
+  }).strict();
+
+  router.post('/api/riso/takes/free', async (req, res) => {
+    requireEnabled();
+    laptopOnly(req);
+
+    const raw = await readJson(req);
+    const parsed = FreeBodySchema.safeParse(raw ?? {});
+    if (!parsed.success) throw invalid('Invalid body: ' + parsed.error.issues.map((i) => i.message).join(', '));
+    const { runIds } = parsed.data;
+
+    const risoWork = workDir();
+    if (!risoWork) throw new AppError('riso_not_configured', 'risoWorkDir not set in local-tools.json', { status: 409 });
+    const voiceDataDir = path.join(risoWork, 'voice-data');
+
+    // Find in-use run IDs
+    const liveVoiceSteps = db.all(
+      "SELECT result_json FROM riso_steps WHERE kind = 'voice' AND status NOT IN ('failed','cancelled','superseded')",
+    );
+    const inUseRunIds = new Set();
+    for (const step of liveVoiceSteps) {
+      try {
+        const r = JSON.parse(step.result_json ?? '{}');
+        if (r.runId) inUseRunIds.add(r.runId);
+        if (r.runDir) inUseRunIds.add(r.runDir);
+      } catch {}
+    }
+
+    const freed = [];
+    const refused = [];
+
+    // Check every run before deleting anything: a refusal must never leave some runs already freed.
+    const rows = runIds.map((runId) => ({ runId, run: db.get('SELECT * FROM riso_voice_runs WHERE id = ?', runId) }));
+    for (const { runId, run } of rows) {
+      // A run that has not finished (still on Kaggle or downloading) has no step result yet but is busy.
+      if (run && (inUseRunIds.has(runId) || !VOICE_RUN_FINISHED.has(run.status))) {
+        throw new AppError('riso_run_in_use', `Voice run ${runId} is still in use and cannot be freed.`, { status: 409 });
+      }
+    }
+
+    for (const { runId, run } of rows) {
+      // Must have a DB row
+      if (!run) {
+        refused.push({ runId, reason: 'not found in DB' });
+        continue;
+      }
+
+      const runDir = path.join(voiceDataDir, runId);
+      if (!fs.existsSync(runDir)) { freed.push({ runId, deletedWavs: 0 }); continue; }
+
+      // Security: lstat to refuse symlinks
+      let lstat;
+      try { lstat = fs.lstatSync(runDir); } catch { refused.push({ runId, reason: 'stat failed' }); continue; }
+      if (lstat.isSymbolicLink()) { refused.push({ runId, reason: 'symlink refused' }); continue; }
+
+      // Delete only .wav files (keep .app-run.json and other metadata)
+      let deletedWavs = 0;
+      try {
+        for (const f of fs.readdirSync(runDir)) {
+          if (!f.endsWith('.wav')) continue;
+          const wavPath = path.join(runDir, f);
+          try { fs.rmSync(wavPath, { force: true }); deletedWavs++; } catch {}
+        }
+      } catch {}
+
+      freed.push({ runId, deletedWavs });
+    }
+
+    if (refused.length > 0 && freed.length === 0) {
+      throw new AppError('riso_runs_not_found', `No runs freed. Refused: ${refused.map((r) => r.runId).join(', ')}`, { status: 404 });
+    }
+
+    ok(res, { freed, refused });
   });
 }
