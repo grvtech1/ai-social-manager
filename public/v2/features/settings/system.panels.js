@@ -8,6 +8,7 @@ import { kaggleRows, failPercent, whenText } from './system.model.js';
 import { runJob, jobAction, loadJobLog, checkKaggleAccounts, checkKaggleConnection, saveKaggleRoles, saveSeries } from './system.api.js';
 import { card, fold, chip, done, uid, explained } from './settings-a.parts.js';
 import { plainInfo } from './settings-a.plain.js';
+import { risoEngineHtml, risoEngineActions, loadRisoEngine } from './riso-engine.panel.js';
 
 const T = STRINGS.settingsA;
 const S = T.system;
@@ -167,3 +168,14 @@ export function connActions(ctx) {
     },
   };
 }
+
+// ---------- Riso engine card (re-exported for the System > Research tab) ----------
+// The card is wired into the system page by calling risoEngineActions(ctx) for the click handler.
+
+/** Load engine data and render the Riso engine card HTML. Returns HTML string or empty string on error. */
+export async function loadAndRenderRisoEngine({ api, readOnly = false } = {}) {
+  const data = await loadRisoEngine({ api });
+  return String(risoEngineHtml(data ?? {}, { readOnly }));
+}
+
+export { risoEngineHtml, risoEngineActions, loadRisoEngine };
