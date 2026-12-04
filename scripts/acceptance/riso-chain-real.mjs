@@ -58,6 +58,9 @@ fs.writeFileSync(path.join(BASE, 'data', 'local-tools.json'), JSON.stringify({
   risoWorkDir: W, risoLibDir: LIB, risoPythonExe: PY, risoScratchDir: path.join(BASE, 'scratch'),
 }));
 
+// Everything below runs in main(): an unexpected error prints and exits 1. A crash left at the top level kept node alive for hours
+// (the job handlers hold the database open), 4 Dec.
+async function main() {
 const mod = (rel) => import(pathToFileURL(path.join(root, rel)).href);
 const { ensureDataDirs } = await mod('src/config.js');
 ensureDataDirs();
@@ -124,3 +127,6 @@ console.log('FILE DRY RUN', JSON.stringify(file).slice(0, 600));
 check('File step (dry run) finds and accepts the video', Boolean(file) && file.status !== 'failed' && !file.error);
 console.log(fails ? `RESULT: ${fails} FAIL` : 'RESULT: ALL PASS');
 process.exit(fails ? 1 : 0);
+}
+
+main().catch((err) => { console.error('RESULT: ERROR', err); process.exit(1); });
