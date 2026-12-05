@@ -11,7 +11,12 @@ import { MissingRequirementError, IntegrationError } from '../core/errors.js';
 import {parseJson,sha256File} from '../core/util.js';
 import {ownedMediaFile} from '../content/editor-preview.js';
 
-const VOICE_LABEL = 'IndicF5 (your voice)';
+const VOICE_LABELS = Object.freeze({ indicf5: 'IndicF5 (your voice)', voxcpm2: 'VoxCPM2 (your voice)' });
+// The engine's name and the Studio button that makes its narration, for the error texts below.
+const ENGINE_TEXT = Object.freeze({
+  indicf5: { name: 'IndicF5', run: 'Poori AI video' },
+  voxcpm2: { name: 'VoxCPM2', run: 'AI voice video' },
+});
 
 /**
  * Compute a stable fingerprint for a set of narration scenes.
@@ -105,7 +110,7 @@ async function sliceWav(src, dest, startSec, endSec) {
  *   MissingRequirementError – no narration asset, or the narration text changed.
  *   IntegrationError         – the WAV file is missing from disk, or a scene id is absent.
  */
-export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId: _versionId,narrationAssetId = null }) {
+export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId: _versionId, narrationAssetId = null, engine = 'indicf5' }) {
   const fp = narrationFingerprint(scenes);
   let found;
   if(narrationAssetId){
@@ -117,6 +122,12 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
   const { asset, status } = found;
 
   if (status === 'missing') {
+    if (engine === 'voxcpm2') {
+      throw new MissingRequirementError(
+        'No AI voice for this version yet',
+        'Open this video in Studio and start "AI voice video".',
+      );
+    }
     throw new MissingRequirementError(
       'No IndicF5 narration for this version yet',
       'Start "Poori AI video" in Studio',
@@ -134,10 +145,11 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
   const metaWords = asset.meta.words ?? {};
   const srcWav = asset.path;
 
+  const { name, run } = ENGINE_TEXT[engine] ?? ENGINE_TEXT.indicf5;
   if (!fs.existsSync(srcWav)) {
     throw new IntegrationError(
-      `The IndicF5 narration file is missing from disk: ${path.basename(srcWav)}`,
-      { hint: 'Start a new "Poori AI video" run to regenerate the narration.', retryable: false },
+      `The ${name} narration file is missing from disk: ${path.basename(srcWav)}`,
+      { hint: `Start a new "${run}" run to regenerate the narration.`, retryable: false },
     );
   }
 
@@ -150,7 +162,7 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
     const entry = metaScenes.find((s) => s.id === scene.id);
     if (!entry) {
       throw new IntegrationError(
-        `Scene ${scene.id} was not found in the IndicF5 narration. Re-run "Poori AI video" to regenerate.`,
+        `Scene ${scene.id} was not found in the ${name} narration. Re-run "${run}" to regenerate.`,
         { retryable: false },
       );
     }
@@ -164,12 +176,12 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
 
   return {
     files,
-    provider: 'indicf5',
-    voiceLabel: VOICE_LABEL,
+    provider: engine,
+    voiceLabel: VOICE_LABELS[engine] ?? 'Cloned voice (your voice)',
     costUsd: 0,
     words,
-    continuousFile:srcWav,
-    sceneTiming:metaScenes,
-    continuousWords:metaWords,
+    continuousFile: srcWav,
+    sceneTiming: metaScenes,
+    continuousWords: metaWords,
   };
 }

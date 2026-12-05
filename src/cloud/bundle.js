@@ -10,7 +10,7 @@ import { conflict, MissingRequirementError, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { writeTar } from './tar.js';
 import { presenterMode } from '../content/presenter.js';
-import { voiceFor } from '../media/voice-engines.js';
+import { voiceFor, STORED_NARRATION_ENGINES } from '../media/voice-engines.js';
 import { ensureScreenAnalysis, screenSourcePath } from '../media/screen-analyze.js';
 
 export const BUNDLE_FORMAT = 1;
@@ -54,7 +54,7 @@ export function renderAssets(db, settings, contentId, pkg) {
   if (narration && !rows.some((r) => r.id === narration.id)) rows.push(narration);
   // For IndicF5 voice, include the latest voice_narration asset (the cloud render calls
   // synthesiseIndicF5, which slices it into per-scene WAVs via fingerprint lookup).
-  if (voiceFor(settings, pkg).provider === 'indicf5') {
+  if (STORED_NARRATION_ENGINES.has(voiceFor(settings, pkg).provider)) {
     const voiceNarration = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'voice_narration' ORDER BY created_at DESC LIMIT 1", contentId);
     if (voiceNarration && !rows.some((r) => r.id === voiceNarration.id)) rows.push(voiceNarration);
   }
