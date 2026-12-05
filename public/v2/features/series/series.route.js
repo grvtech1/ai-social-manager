@@ -28,12 +28,15 @@ import { buildVoiceDialog } from './voice.dialog.js';
 
 const T = STRINGS.series;
 
+/** The app's settings as the shell loaded them (state.settings), or null when they are not known yet. */
+const lazySettings = async () => (await import('../../core/dom.js')).state.settings ?? null;
+
 const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** The row as data. */
 export const ROUTE_ROW = Object.freeze({ key: 'series', nav: 'series', title: T.title, match: (p) => p.name === 'series', kind: 'v2', load: () => import('./series.route.js') });
 
-/** deps (tests): api, say, win, hostname. */
+/** deps (tests): api, say, win, hostname, settings. */
 export async function render(pageEl, rest, params, deps = {}) {
   const api = deps.api ?? lazyApi;
   const win = deps.win ?? globalThis;
@@ -51,7 +54,23 @@ export async function render(pageEl, rest, params, deps = {}) {
 
   const episodeId = rest?.[0] ?? null;
 
-  if (episodeId === 'free-space') {
+  // The "turn it on" note. With the switch off every /api/riso call answers 409, which the browser logs as a red
+  // error, so when the loaded settings say it is off the page shows the note without asking the server.
+  const showDisabled = () => {
+    // Create a real child element (so querySelector finds it in both real and fake DOM).
+    // Use innerHTML on the wrapper for the link HTML (also readable via .innerHTML in tests).
+    const wrap = doc.createElement('div');
+    wrap.className = 'sr-disabled';
+    wrap.setAttribute('data-riso-disabled', '');
+    wrap.innerHTML = `<p>${escapeHtml(T.disabled)} <a href="#/settings/system?tab=advanced">${escapeHtml(T.disabledSettingsLink)}</a></p>`;
+    pageEl.innerHTML = '';
+    pageEl.append(wrap);
+  };
+  const settings = deps.settings !== undefined ? deps.settings : await lazySettings();
+
+  if (settings && !settings.risoReels?.enabled) {
+    showDisabled();
+  } else if (episodeId === 'free-space') {
     await renderFreeSpace();
   } else if (episodeId) {
     await renderEpisodePage(episodeId);
@@ -67,14 +86,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     } catch (err) {
       if (!alive) return;
       if (err?.code === 'riso_disabled' || err?.status === 409) {
-        // Create a real child element (so querySelector finds it in both real and fake DOM).
-        // Use innerHTML on the wrapper for the link HTML (also readable via .innerHTML in tests).
-        const wrap = doc.createElement('div');
-        wrap.className = 'sr-disabled';
-        wrap.setAttribute('data-riso-disabled', '');
-        wrap.innerHTML = `<p>${escapeHtml(T.disabled)} <a href="#/settings/system?tab=advanced">${escapeHtml(T.disabledSettingsLink)}</a></p>`;
-        pageEl.innerHTML = '';
-        pageEl.append(wrap);
+        showDisabled();
         return;
       }
       pageEl.innerHTML = listFailed(failText(err));
