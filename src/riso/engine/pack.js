@@ -57,7 +57,7 @@ export const ENGINE_FILES = [
   'beats-v3.js',
   'build-timeline.mjs',
   'camera.js',
-  'camframe.mjs',
+  'camframe.mjs', // pack-only authoring tool (run on a stage); never imported by a render, so not in _riso sync.mjs
   'camtrack.js',
   'captions.js',
   'carry.js',
