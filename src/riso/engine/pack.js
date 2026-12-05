@@ -99,6 +99,7 @@ export const ENGINE_FILES = [
   'vfx-v3.js',
   'v3-layout.js',
   'world.js', // V1 living world backdrop (engine 7d6cb5e)
+  'word-times.mjs', // caption word times (engine f875ec2/deee0e0: build-timeline.mjs imports it)
   // subdirectories (copied recursively)
   'assets',
   'fonts',
