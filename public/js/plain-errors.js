@@ -26,7 +26,9 @@ const RULES = [
     what: 'Publishing was paused because something changed after you approved.',
     tryThis: 'Open the video, look at the Checks tab and approve it again.', button: video },
   { code: 'missed_slot', test: /Missed its slot/i,
-    what: 'The PC was off, asleep or offline at the planned time.',
+    what: (text) => (/while trying again after/i.test(text)
+      ? 'The platform refused the video, and the automatic later try came after the planned time.'
+      : 'The PC was off, asleep or offline at the planned time.'),
     tryThis: 'Press Retry to publish it now.', button: null },
   { code: 'network', test: /Network error calling|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i,
     what: 'The PC could not reach the platform. The internet may be down.',
@@ -57,7 +59,7 @@ export const PLAIN_ERROR_CODES = Object.freeze(RULES.map((r) => r.code));
 export function plainError(message, { contentId = null } = {}) {
   const text = String(message ?? '');
   const rule = text ? RULES.find((r) => r.test.test(text)) : null;
-  return rule ? { code: rule.code, what: rule.what, tryThis: rule.tryThis, button: rule.button ? rule.button({ contentId }) : null } : null;
+  return rule ? { code: rule.code, what: typeof rule.what === 'function' ? rule.what(text) : rule.what, tryThis: rule.tryThis, button: rule.button ? rule.button({ contentId }) : null } : null;
 }
 
 /** The " (Meta code -2/2207003)" an Instagram refusal ends with: kept in the technical details, left out when judging whether the words are readable. */
