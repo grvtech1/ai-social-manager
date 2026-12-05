@@ -130,3 +130,11 @@ test('the rule matches the text the server really throws, and the button label i
   const strings = readFileSync(new URL('../public/js/strings.js', import.meta.url), 'utf8');
   assert.match(strings, /fbCutOkBtn: 'Facebook version looks good'/, 'the confirm button still has this label');
 });
+
+test('a missed slot after an automatic later try says so, not "the PC was off" (same code, so Reschedule still shows)', () => {
+  const p = plainError('Missed its slot by 33 min while trying again after: Instagram could not process the video after two temporary-link attempts (Instagram could not process the video: ERROR). Policy "hold_for_review": not published automatically.');
+  assert.equal(p.code, 'missed_slot');
+  assert.match(p.what, /later try/i);
+  assert.doesNotMatch(p.what, /off, asleep/);
+  assert.match(plainError('Missed its slot by 42 min (computer asleep, off or offline). Policy "skip": not published automatically.').what, /off, asleep or offline/);
+});

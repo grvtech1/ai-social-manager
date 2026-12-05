@@ -848,7 +848,10 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     }
     const late = lateDecision(settings, post.scheduled_at);
     if (!late.publish) {
-      const msg = `Missed its slot by ${Math.round(late.lateMinutes)} min (computer asleep, off or offline). Policy "${late.policy}": not published automatically.`;
+      // A later try of a failed attempt (retryOfJobId) keeps the real cause, not "asleep or offline".
+      const earlier = job?.payload?.retryOfJobId && post.last_error ? String(post.last_error).replace(/ \(retrying\)$/, '') : null;
+      const why = earlier ? `while trying again after: ${earlier.slice(0, 240)}` : '(computer asleep, off or offline)';
+      const msg = `Missed its slot by ${Math.round(late.lateMinutes)} min ${why}. Policy "${late.policy}": not published automatically.`;
       setPost(db, postId, { state: 'missed', last_error: msg, recovery_hint: 'Reschedule it or publish now from the Studio.' });
       finishAttempt('missed', msg);
       moveContent(db, post.content_id, 'approved', msg);

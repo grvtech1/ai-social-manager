@@ -80,3 +80,32 @@ test('publishPost: the later try is queued, the post waits as scheduled, and the
     assert.ok(Date.parse(next.run_after) - before >= IG_LATER_RETRY_SEC * 1000 - 1000, `waits at least ${IG_LATER_RETRY_SEC} s`);
   } finally { db.close(); }
 });
+
+test('a later try that misses the slot says what it was retrying after, not "computer asleep"', async () => {
+  const db = freshDb('ig-later-retry-missed');
+  try {
+    const settings = settingsFor(db, { publishing: { mode: 'publish_approved', missedGraceMinutes: 30, missedPolicy: 'hold_for_review' } });
+    saveAccount(db, 'instagram', { status: 'connected', scopes: ['instagram_business_content_publish'] });
+    const item = createContentItem(db, { title: 'Later retry missed', series: 'ai-in-30', pillar: 'tutorial' });
+    const version = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
+    await fakeRenderAndQc(db, item.id, version.id);
+    await approve(db, item.id, { reviewer: 'owner', versionId: version.id, acknowledged: ['disclosure.ai'] });
+    const [postId] = schedulePublishing(db, settings, item.id, { platforms: ['instagram'] });
+    const first = claimNext(db, 'fixture-worker', 60000);
+    const reason = 'Instagram could not process the video after two temporary-link attempts (Instagram could not process the video: ERROR)';
+    const out = await publishPost({ db, settings, postId, job: first, secrets: null, adapters: { instagram: async () => {
+      throw new IntegrationError(reason, { retryable: true, details: { containerFailed: true, retryAfterSec: IG_LATER_RETRY_SEC } });
+    } } });
+    // the later try runs after the slot's grace (40 min late)
+    db.run('UPDATE posts SET scheduled_at = ? WHERE id = ?', new Date(Date.now() - 40 * 60_000).toISOString(), postId);
+    db.run("UPDATE jobs SET run_after = ? WHERE id = ?", new Date(Date.now() - 1000).toISOString(), out.jobId);
+    const later = claimNext(db, 'fixture-worker', 60000);
+    assert.equal(later.id, out.jobId);
+    const r = await publishPost({ db, settings, postId, job: later, secrets: null, adapters: { instagram: async () => { throw new Error('must not publish'); } } });
+    assert.equal(r.missed, true);
+    const post = db.get('SELECT state, last_error FROM posts WHERE id = ?', postId);
+    assert.equal(post.state, 'missed');
+    assert.match(post.last_error, /while trying again after: Instagram could not process the video/);
+    assert.doesNotMatch(post.last_error, /computer asleep/);
+  } finally { db.close(); }
+});
