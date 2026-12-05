@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { parsePostUrl } from '../src/publishing/post-url.js';
-import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, refreshTrackedFacebook, refreshTrackedInstagram, refreshTrackedLinksJob, refreshTrackedYoutube, refreshTrackedYoutubeAnalytics, removeTrackedLink, trackedRefreshSources } from '../src/analytics/tracked-links.js';
+import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, refreshTrackedFacebook, refreshTrackedInstagram, refreshTrackedLinksJob, refreshTrackedYoutube, refreshTrackedYoutubeAnalytics, removeTrackedLink, trackedRefreshSources, trackedRefreshFailure, TRACKED_OFFLINE_RETRY_SEC } from '../src/analytics/tracked-links.js';
 import { linkMyVideo, listMyVideos } from '../src/analytics/my-videos.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
@@ -309,4 +309,21 @@ test('a Facebook Reel can be tracked: numbers from the Page insights; one of ano
   assert.ok(links.find((l) => l.id === other.id).unavailable.some((u) => u.metric === '*' && /type its numbers/.test(u.reason)));
   await assert.rejects(refreshTrackedFacebook(db, async () => { throw Object.assign(new Error('Facebook refused the Page token'), { code: 'missing_requirement' }); }), /refused/, 'a broken connection is said once');
   db.close();
+});
+
+// 28 Nov-4 Dec the 07:00 refresh failed every other day with "fetch failed / ENOTFOUND" (the laptop had just woken and
+// the internet was not up yet) and never used its second attempt: a plain Error is final. When every source failed only
+// because the network was down, the job now asks for a try again in 15 minutes; any other failure stays final.
+test('all sources failing only for lack of internet asks for a later try; any other failure stays final', () => {
+  const dns = Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
+  const ours = Object.assign(new Error('Network error calling oauth2.googleapis.com: ENOTFOUND'), { retryable: true, details: { notSent: true } });
+  const login = new Error('YouTube login expired: connect it again');
+  const offline = trackedRefreshFailure([['youtube', dns], ['youtubeAnalytics', ours]]);
+  assert.match(offline.message, /^Refreshing tracked links failed: youtube: fetch failed; youtubeAnalytics: Network error/);
+  assert.equal(offline.retryable, true);
+  assert.equal(offline.details.retryAfterSec, TRACKED_OFFLINE_RETRY_SEC);
+  assert.ok(TRACKED_OFFLINE_RETRY_SEC >= 10 * 60);
+  const mixed = trackedRefreshFailure([['youtube', dns], ['instagram', login]]);
+  assert.notEqual(mixed.retryable, true, 'an expired login is not fixed by waiting');
+  assert.match(mixed.message, /instagram: YouTube login expired/);
 });
