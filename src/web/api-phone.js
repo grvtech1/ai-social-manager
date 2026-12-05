@@ -4,24 +4,51 @@ import { ok, readJson } from './http.js';
 import { AppError, conflict } from '../core/errors.js';
 import { serveStatus } from './phone.js';
 
-export function registerPhone(router, ctx) {
-  const { phoneHost, phoneAccess, serveControl, port, log } = ctx;
+// A healthy Tailscale answers in about 0.1 s. One that hangs kept every Settings open waiting for the 8 s timeout
+// (5 Dec). After QUICK_MS the page gets the last known state and the check finishes in the background.
+const QUICK_MS = 600;
+// A program that is not installed fails at once, so no answer yet means: installed, but not answering.
+const NOT_ANSWERING = Object.freeze({ host: null, tailscale: Object.freeze({ installed: true, running: false, httpsReady: false, host: null }), serving: false });
 
-  const status = async () => {
+/** opts are for tests: quickMs (the short wait), serveStatus (the forwarding check). */
+export function registerPhone(router, ctx, opts = {}) {
+  const { phoneHost, phoneAccess, serveControl, port, log } = ctx;
+  const quickMs = opts.quickMs ?? QUICK_MS;
+  const readServe = opts.serveStatus ?? serveStatus;
+  let known = null;   // the result of the last finished check
+  let running = null; // the check in flight for the page (one at a time, so a hung Tailscale does not pile up processes)
+
+  let started = 0;    // checks started so far: a check that began before a newer one never overwrites `known`
+
+  const fresh = async () => {
+    const mine = ++started;
     const { host, tailscale } = await phoneHost.refresh();
-    const serve = tailscale.installed && tailscale.running ? await serveStatus(port) : { serving: false };
-    return {
-      host,
-      url: host ? `https://${host}` : null,
-      tailscale: { installed: tailscale.installed, running: tailscale.running, httpsReady: tailscale.httpsReady, name: tailscale.host ?? null },
-      serving: serve.serving,
-      enabled: phoneAccess.isEnabled(),
-      devices: phoneAccess.list(),
-      pairing: phoneAccess.pairingInfo(),
-    };
+    const serve = tailscale.installed && tailscale.running ? await readServe(port) : { serving: false };
+    const state = { host, tailscale, serving: serve.serving };
+    if (mine === started) known = state;
+    return state;
   };
 
-  router.get('/api/phone', async (req, res) => ok(res, await status()));
+  /** The fresh state if the check answers within the short wait, else the last known one. */
+  const quick = () => {
+    running ??= fresh().finally(() => { running = null; });
+    running.catch(() => {}); // a failure after the short wait has nobody left waiting for it
+    let timer;
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(known ?? NOT_ANSWERING), quickMs); });
+    return Promise.race([running, late]).finally(() => clearTimeout(timer));
+  };
+
+  const view = ({ host, tailscale, serving }) => ({
+    host,
+    url: host ? `https://${host}` : null,
+    tailscale: { installed: tailscale.installed, running: tailscale.running, httpsReady: tailscale.httpsReady, name: tailscale.host ?? null },
+    serving,
+    enabled: phoneAccess.isEnabled(),
+    devices: phoneAccess.list(),
+    pairing: phoneAccess.pairingInfo(),
+  });
+
+  router.get('/api/phone', async (req, res) => ok(res, view(await quick())));
 
   router.post('/api/phone/serve', async (req, res) => {
     const { on } = await readJson(req, 10_000);
@@ -32,7 +59,7 @@ export function registerPhone(router, ctx) {
     const r = await serveControl.set(Boolean(on));
     if (!r.ok) throw new AppError('tailscale_failed', `tailscale serve: ${r.message}`, { status: 502 });
     log.info(`phone access ${on ? 'on' : 'off'} (tailscale serve)`);
-    ok(res, await status());
+    ok(res, view(await fresh())); // after a change: always the real state, however long it takes
   });
 
   router.post('/api/phone/pairing', async (req, res) => {
