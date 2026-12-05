@@ -420,7 +420,9 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections,s
       if(db.get("SELECT id FROM voice_runs WHERE content_id=? AND status IN ('queued','transliterating','uploading','running','downloading')",contentId))throw conflict('Wait for the active voice run before choosing preserved narration');
       // Slice 5: strip editor pick markers — they are resolved into narrationAssetId here.
       const {pickedSeeds:_picks,...voiceRest}=version.package.voice??{};
-      const nextPackage=withDisclosures({...version.package,voice:{...voiceRest,engine:'indicf5',narrationAssetId:assetId}},{syntheticVoice:true});
+      // The stored set names its engine (only ever 'voxcpm2' or 'indicf5', from this file's constants); older sets have none.
+      const engine=candidateSet.engine==='voxcpm2'?'voxcpm2':'indicf5';
+      const nextPackage=withDisclosures({...version.package,voice:{...voiceRest,engine,narrationAssetId:assetId}},{syntheticVoice:true});
       const next=addVersion(db,contentId,nextPackage,{createdBy:'owner',note:'Selected preserved narration candidates',actor:'owner'});
       if(next.package.voice.narrationAssetId!==assetId)throw conflict('The narration selection binding is not supported by this app version');
       resetEditorDraft(db,contentId,draft.rev);
