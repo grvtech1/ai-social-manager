@@ -18,11 +18,15 @@ export function registerPhone(router, ctx, opts = {}) {
   let known = null;   // the result of the last finished check
   let running = null; // the check in flight for the page (one at a time, so a hung Tailscale does not pile up processes)
 
+  let started = 0;    // checks started so far: a check that began before a newer one never overwrites `known`
+
   const fresh = async () => {
+    const mine = ++started;
     const { host, tailscale } = await phoneHost.refresh();
     const serve = tailscale.installed && tailscale.running ? await readServe(port) : { serving: false };
-    known = { host, tailscale, serving: serve.serving };
-    return known;
+    const state = { host, tailscale, serving: serve.serving };
+    if (mine === started) known = state;
+    return state;
   };
 
   /** The fresh state if the check answers within the short wait, else the last known one. */
