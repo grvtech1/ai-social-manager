@@ -254,9 +254,8 @@ const TS_EXE = () => (process.env.ASM_TAILSCALE_EXE ? [process.env.ASM_TAILSCALE
 
 export function runTailscale(args, timeoutMs = 8000, candidates = TS_EXE()) {
   return new Promise((resolve) => {
-    let startError = null;
     const attempt = (i) => {
-      if (i >= candidates.length) return resolve(startError ? { found: false, error: startError } : { found: false });
+      if (i >= candidates.length) return resolve({ found: false });
       try {
         execFile(candidates[i], args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
           if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) return attempt(i + 1);
@@ -264,9 +263,9 @@ export function runTailscale(args, timeoutMs = 8000, candidates = TS_EXE()) {
         });
       } catch (err) {
         // execFile can throw at once instead of calling back (4 Dec: "spawn UNKNOWN" on the retry): inside the callback
-        // above that throw crashed the whole app. A program that cannot be started counts as not found.
-        startError = `Could not start Tailscale: ${String(err?.message ?? err).slice(0, 200)}`;
-        attempt(i + 1);
+        // above that throw crashed the whole app. A program that cannot be started counts as not found, and the search
+        // stops here: no fall-through to a PATH lookup of the bare name (security review 5 Dec).
+        resolve({ found: false, error: `Could not start Tailscale: ${String(err?.message ?? err).slice(0, 200)}` });
       }
     };
     attempt(0);

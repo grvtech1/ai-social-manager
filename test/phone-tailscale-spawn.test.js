@@ -26,7 +26,9 @@ test('the retry after a missing program cannot crash the app when the next one t
   }
 });
 
-test('a first program that throws at once is skipped too, and a missing list is "not found"', async () => {
-  assert.equal((await runTailscale(['version'], 2000, [THROWS_AT_ONCE, MISSING])).found, false);
+test('a program that throws at once ends the search (no fall-through to the next name), and a missing list is "not found"', async () => {
+  const r = await runTailscale(['version'], 2000, [THROWS_AT_ONCE, process.execPath]);
+  assert.equal(r.found, false, 'the next candidate (a real program) is not tried after a start failure');
+  assert.match(r.error, /could not start/i);
   assert.deepEqual(await runTailscale(['version'], 2000, []), { found: false });
 });
