@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { paths } from '../src/config.js';
 import { chosenCover, coverRuns } from '../src/media/cover-choice.js';
+import { carryOverCover } from '../src/media/cover-carryover.js';
 
 const RUN = '20261205T120000Z';
 const choice = JSON.stringify({ run: RUN, id: '1A', look: 'pro' });
@@ -18,12 +19,20 @@ for (const dir of [outside, inside]) {
   fs.mkdirSync(path.join(dir, 'covers', RUN), { recursive: true });
   fs.writeFileSync(path.join(dir, 'covers', RUN, 'cover-1A-pro.png'), 'png');
 }
+// A real render folder whose `covers` folder is a junction to the outside covers.
+const coversLinked = path.join(paths.media, `cover-dir-covers-link-${process.pid}`);
+fs.mkdirSync(coversLinked, { recursive: true });
 let linked = true;
-try { fs.symlinkSync(outside, link, 'junction'); } catch { linked = false; }
+try {
+  fs.symlinkSync(outside, link, 'junction');
+  fs.symlinkSync(path.join(outside, 'covers'), path.join(coversLinked, 'covers'), 'junction');
+} catch { linked = false; }
 
 after(() => {
-  // The link itself first, so the clean-up never follows it into the target.
+  // The links themselves first, so the clean-up never follows one into its target.
   if (fs.existsSync(link)) fs.unlinkSync(link);
+  if (fs.existsSync(path.join(coversLinked, 'covers'))) fs.unlinkSync(path.join(coversLinked, 'covers'));
+  fs.rmSync(coversLinked, { recursive: true, force: true });
   fs.rmSync(outside, { recursive: true, force: true });
   fs.rmSync(inside, { recursive: true, force: true });
 });
@@ -42,6 +51,19 @@ test('chosenCover refuses a render folder that is a junction out of the media fo
 
 test('the cover screens refuse a render folder that is a junction out of the media folder', { skip: !linked && 'cannot make a junction here' }, () => {
   assert.throws(() => coverRuns(dbWith(renderAt(link)), 'r1'), /no finished video/);
+});
+
+test('a covers folder that is a junction out of a real render folder is refused', { skip: !linked && 'cannot make a junction here' }, () => {
+  assert.equal(chosenCover(renderAt(coversLinked)), null);
+  assert.throws(() => coverRuns(dbWith(renderAt(coversLinked)), 'r1'), /no finished video/);
+});
+
+test('carry-over refuses a previous render folder that is a junction out of the media folder', { skip: !linked && 'cannot make a junction here' }, async () => {
+  const newRender = { id: 'r2', content_id: 'c1', status: 'succeeded', dir: inside, cover_choice_json: null };
+  const prev = renderAt(link);
+  const rows = [newRender, prev];
+  const db = { get: () => rows.shift(), run: () => assert.fail('nothing may be written'), audit: () => {} };
+  assert.deepEqual(await carryOverCover(db, 'c1', 'r2', { ffmpegFn: () => assert.fail('no ffmpeg') }), { carried: false });
 });
 
 test('a missing render folder is refused', () => {

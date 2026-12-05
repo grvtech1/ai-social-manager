@@ -13,11 +13,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { paths } from '../config.js';
-import { insideDir } from '../core/safe-paths.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { ffmpeg } from './ffmpeg.js';
 import { RUN_NAME, COVER_ID, COVER_LOOKS, newRunDir } from './covers.js';
-import { realFileIn } from './cover-choice.js';
+import { realFileIn, realRenderDir } from './cover-choice.js';
 
 // Hamming distance below this = "same enough" frame.
 const DHASH_THRESHOLD = 20;
@@ -116,12 +115,13 @@ export async function carryOverCover(db, contentId, newRenderId, { ffmpegFn = ff
     return { carried: false };
   }
 
-  // Safety: verify prev.dir is inside paths.media before passing paths to FFmpeg.
-  if (!prev.dir || !insideDir(paths.media, prev.dir)) return { carried: false };
-  if (!newRender.dir || !insideDir(paths.media, newRender.dir)) return { carried: false };
+  // Safety: both folders resolved to real paths inside paths.media (a junction out is refused); only those are used.
+  const prevDir = realRenderDir(prev.dir);
+  const newDir = realRenderDir(newRender.dir);
+  if (!prevDir || !newDir) return { carried: false };
 
   // Verify the old cover file still exists and is inside the media tree.
-  const oldFile = safeFile(path.join(prev.dir, 'covers'), path.join(prev.dir, 'covers', choice.run, `cover-${choice.id}-${choice.look}.png`));
+  const oldFile = safeFile(path.join(prevDir, 'covers'), path.join(prevDir, 'covers', choice.run, `cover-${choice.id}-${choice.look}.png`));
   if (!oldFile) return { carried: false };
 
   const frameTime = typeof choice.t === 'number' && choice.t >= 0 ? choice.t : null;
@@ -148,7 +148,7 @@ export async function carryOverCover(db, contentId, newRenderId, { ffmpegFn = ff
   }
 
   // Target directory for the carried cover — use newRunDir so the name passes RUN_NAME.
-  const { name: runName, dir: carriedDir } = newRunDir(newRender.dir);
+  const { name: runName, dir: carriedDir } = newRunDir(newDir);
   const destFile = path.join(carriedDir, `cover-${choice.id}-${choice.look}.png`);
 
   // Copy the PNG to the new render's covers dir (atomic write: tmp → rename).
