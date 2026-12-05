@@ -170,6 +170,10 @@ test('ENGINE_FILES contains qc-v3', () => {
   assert.ok(ENGINE_FILES.includes('qc-v3'), 'qc-v3 is in ENGINE_FILES');
 });
 
+test('ENGINE_FILES contains world.js (engine 7d6cb5e: scene.js imports it)', () => {
+  assert.ok(ENGINE_FILES.includes('world.js'), 'world.js is in ENGINE_FILES');
+});
+
 test('@laptop drift: every _riso root entry is in ENGINE_FILES or EXCLUDED', { skip: !fs.existsSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso') }, () => {
   const risoDir = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso';
   const entries = fs.readdirSync(risoDir);
