@@ -252,15 +252,22 @@ export function phoneBlocked(method, pathname) {
 // The installed CLI first: a bare name could run a tailscale.exe planted in the working folder.
 const TS_EXE = () => (process.env.ASM_TAILSCALE_EXE ? [process.env.ASM_TAILSCALE_EXE] : ['C:\\Program Files\\Tailscale\\tailscale.exe', 'tailscale']);
 
-function runTailscale(args, timeoutMs = 8000) {
-  const candidates = TS_EXE();
+export function runTailscale(args, timeoutMs = 8000, candidates = TS_EXE()) {
   return new Promise((resolve) => {
+    let startError = null;
     const attempt = (i) => {
-      if (i >= candidates.length) return resolve({ found: false });
-      execFile(candidates[i], args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
-        if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) return attempt(i + 1);
-        resolve({ found: true, ok: !err, stdout: String(stdout ?? ''), stderr: String(stderr ?? '').slice(0, 1000), error: err ? String(err.message).slice(0, 300) : null });
-      });
+      if (i >= candidates.length) return resolve(startError ? { found: false, error: startError } : { found: false });
+      try {
+        execFile(candidates[i], args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+          if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) return attempt(i + 1);
+          resolve({ found: true, ok: !err, stdout: String(stdout ?? ''), stderr: String(stderr ?? '').slice(0, 1000), error: err ? String(err.message).slice(0, 300) : null });
+        });
+      } catch (err) {
+        // execFile can throw at once instead of calling back (4 Dec: "spawn UNKNOWN" on the retry): inside the callback
+        // above that throw crashed the whole app. A program that cannot be started counts as not found.
+        startError = `Could not start Tailscale: ${String(err?.message ?? err).slice(0, 200)}`;
+        attempt(i + 1);
+      }
     };
     attempt(0);
   });
