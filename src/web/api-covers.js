@@ -1,4 +1,5 @@
 // Studio → Cover: make cover candidates for a render (a job), list them, choose one, or go back to the automatic one.
+import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { readJson, ok, mediaUrl } from './http.js';
@@ -10,11 +11,17 @@ import { chooseCover, clearCover, coverRuns } from '../media/cover-choice.js';
 
 export function registerCovers(router, ctx) {
   const { db } = ctx;
+  // The render folder and cover files come back as real paths (cover-choice resolves links), so links are made
+  // against the real data folder too: else a data folder reached through a junction, subst drive or short name
+  // would give every picture a null link.
+  const dataRoot = () => {
+    try { return fs.realpathSync.native(paths.data); } catch { return paths.data; }
+  };
   // A cover's own file sits in its run; an edge check may sit in the run whose frames it drew on.
-  const fileUrl = (dir, run, file) => (file ? mediaUrl(paths.data, path.join(dir, 'covers', run, path.basename(file))) : null);
+  const fileUrl = (dir, run, file) => (file ? mediaUrl(dataRoot(), path.join(dir, 'covers', run, path.basename(file))) : null);
   const coversUrl = (dir, rel) => {
     const file = rel ? path.resolve(dir, 'covers', String(rel)) : null;
-    return file && insideDir(path.join(dir, 'covers'), file) ? mediaUrl(paths.data, file) : null;
+    return file && insideDir(path.join(dir, 'covers'), file) ? mediaUrl(dataRoot(), file) : null;
   };
 
   router.post('/api/renders/:id/covers', async (req, res, { id }) => {

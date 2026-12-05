@@ -31,14 +31,32 @@ export function realFileIn(root, file) {
   }
 }
 
-// The render row with its folder checked.
+/**
+ * A render folder (from the database) resolved to its real path when it exists inside the (also resolved) media
+ * folder and its covers folder, if any, does not lead out of it; else null. Callers use the returned real path from
+ * then on, never the stored string: a junction in the media folder, or a `covers` junction inside a real render
+ * folder, pointing elsewhere is refused (a string check alone let it pass: 5 Dec security review).
+ */
+export function realRenderDir(dir) {
+  try {
+    if (typeof dir !== 'string' || !path.isAbsolute(dir)) return null;
+    const real = fs.realpathSync.native(dir);
+    if (!insideDir(fs.realpathSync.native(paths.media), real) || !fs.statSync(real).isDirectory()) return null;
+    const covers = path.join(real, 'covers');
+    if (fs.existsSync(covers) && !insideDir(real, fs.realpathSync.native(covers))) return null;
+    return real;
+  } catch {
+    return null;
+  }
+}
+
+// The render row with its folder checked; `dir` is the checked real folder.
 function renderFor(db, renderId) {
   const render = db.get('SELECT * FROM renders WHERE id = ?', renderId);
   if (!render) throw notFound('Render');
-  if (render.status !== 'succeeded' || !render.dir || !insideDir(paths.media, render.dir) || !fs.existsSync(render.dir)) {
-    throw conflict('This render has no finished video to make covers for', 'Render the video first.');
-  }
-  return render;
+  const dir = render.status === 'succeeded' ? realRenderDir(render.dir) : null;
+  if (!dir) throw conflict('This render has no finished video to make covers for', 'Render the video first.');
+  return { ...render, dir };
 }
 
 // While the video is going out, its cover stays as it is.
@@ -141,8 +159,9 @@ export async function coverJob({ db, renderId, request, from = null, log = () =>
 export function chosenCover(render) {
   const choice = parseJson(render?.cover_choice_json, null);
   if (!choice || !RUN_NAME.test(String(choice.run ?? '')) || !COVER_ID.test(String(choice.id ?? '')) || !COVER_LOOKS.includes(choice.look)) return null;
-  if (!render?.dir || !insideDir(paths.media, render.dir)) return null;
-  const file = realFileIn(path.join(render.dir, 'covers'), path.join(render.dir, 'covers', choice.run, `cover-${choice.id}-${choice.look}.png`));
+  const dir = realRenderDir(render?.dir);
+  if (!dir) return null;
+  const file = realFileIn(path.join(dir, 'covers'), path.join(dir, 'covers', choice.run, `cover-${choice.id}-${choice.look}.png`));
   return file ? { ...choice, file } : null;
 }
 
