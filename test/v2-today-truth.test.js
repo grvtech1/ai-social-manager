@@ -322,6 +322,37 @@ test('loader: a failing overview is an error (the page shows its retry box), and
   await assert.rejects(() => loadToday(aborted), (e) => e.name === 'AbortError');
 });
 
+test('loader: the extras are asked at the same time as the overview, not after it (5 Dec perf: one round, not two)', async () => {
+  const { calls, deps } = fakeDeps(TABLE);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const realApi = deps.api;
+  deps.api = async (method, p) => { if (p === '/api/overview') await gate; return realApi(method, p); };
+  const done = loadToday(deps);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  for (const p of ['/api/ops/pulse', '/api/jobs?status=running', '/api/accounts', '/api/brief', '/api/my-videos']) {
+    assert.ok(calls.includes(`GET ${p}`), `${p} is asked while the overview is still on its way`);
+  }
+  release();
+  const got = await done;
+  assert.ok(got.snapshot && got.overview);
+});
+
+test('loader: a failing overview with extras already asked still rejects once, with no stray rejection', async () => {
+  const stray = [];
+  const onStray = (err) => stray.push(err);
+  process.on('unhandledRejection', onStray);
+  try {
+    const { deps } = fakeDeps(TABLE, { failing: ['/api/overview'] });
+    const aborting = { ...deps, ask: (key, fetcher, opts) => (key === 'app:overview' ? deps.ask(key, fetcher, opts) : Promise.reject(new DOMException('The request was cancelled.', 'AbortError'))) };
+    await assert.rejects(() => loadToday(aborting), /boom/);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.deepEqual(stray, []);
+  } finally {
+    process.off('unhandledRejection', onStray);
+  }
+});
+
 test('loader: the video detail is asked only for the ready video that will be the lead card', async () => {
   const { calls, deps } = fakeDeps(TABLE);
   await loadToday(deps);

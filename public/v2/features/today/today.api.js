@@ -63,10 +63,9 @@ function detailOf(d) {
 export async function loadToday(deps = {}) {
   const { appData = getAppData(), ask = query, api = lazyApi } = deps;
   const get = (key, path, opts = { ttl: EXTRA_TTL_MS }) => ask(key, () => api('GET', path), opts);
-  const [overview] = await Promise.all([get('app:overview', '/api/overview', { ttl: OVERVIEW_TTL_MS }), appData.load()]);
-  const shared = appData.store.get();
-  if (!shared.snapshot) throw new Error(shared.error || STRINGS.today.loadFailed);
-  const [pulse, running, accounts, brief, mine, settings, aiPause] = await Promise.all([
+  // The extras need neither the overview nor the video list, so they are asked at the same time (5 Dec perf: they
+  // waited for both, ~0.4 s more before the page could show). If the core then fails, its error is the one shown.
+  const extras = Promise.all([
     soft(get('today:pulse', '/api/ops/pulse'), null),
     soft(get('today:jobs', '/api/jobs?status=running', { ttl: JOBS_TTL_MS }), []),
     soft(get('today:accounts', '/api/accounts'), null),
@@ -75,6 +74,11 @@ export async function loadToday(deps = {}) {
     soft(deps.settings === undefined ? lazySettings() : Promise.resolve(deps.settings), null),
     soft(deps.aiPause === undefined ? lazyAiPause() : Promise.resolve(deps.aiPause), null),
   ]);
+  extras.catch(() => {}); // awaited below; this only stops a stray "unhandled rejection" when the core fails first
+  const [overview] = await Promise.all([get('app:overview', '/api/overview', { ttl: OVERVIEW_TTL_MS }), appData.load()]);
+  const shared = appData.store.get();
+  if (!shared.snapshot) throw new Error(shared.error || STRINGS.today.loadFailed);
+  const [pulse, running, accounts, brief, mine, settings, aiPause] = await extras;
   const lead = nextAction({ videos: shared.snapshot.videos, overview, accounts, settings });
   const detail = lead.kind === 'ready' && lead.video
     ? await soft(get(`${DETAIL_KEY}${lead.video.id}`, `/api/content/${encodeURIComponent(lead.video.id)}`, { ttl: 0 }).then(detailOf), null)

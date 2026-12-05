@@ -145,6 +145,29 @@ function middles(videos) {
  * with fewer than WHY.minGroup videos are marked `early`).
  */
 export function whyViews(db, { rules = WHY } = {}) {
+  if (rules !== WHY) return computeWhyViews(db, rules);
+  // Today asks /api/brief and /api/my-videos back to back, and both read the whole history (~30 ms each). The result
+  // is kept while nothing was written: total_changes() moves on any write on this connection, data_version on any
+  // commit by another one (the worker). Frozen: one caller cannot change what the next one gets.
+  const mark = `${db.get('SELECT total_changes() AS n').n}:${db.get('PRAGMA data_version').data_version}`;
+  const kept = lastResult.get(db);
+  if (kept?.mark === mark) return kept.result;
+  const result = deepFreeze(computeWhyViews(db, rules));
+  lastResult.set(db, { mark, result });
+  return result;
+}
+
+const lastResult = new WeakMap(); // db → { mark, result } with the default rules
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.values(value).forEach(deepFreeze);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function computeWhyViews(db, rules) {
   const posts = db.all(`SELECT p.id, p.content_id, p.platform, p.published_at, p.version_id, c.title, a.render_id
     FROM posts p JOIN content_items c ON c.id = p.content_id LEFT JOIN approvals a ON a.id = p.approval_id
     WHERE p.state = 'published' ORDER BY p.published_at`);

@@ -42,14 +42,27 @@ export function locateFfmpeg() {
   return located;
 }
 
-export function ffmpegVersion() {
+// The version line, read once per server run like `located` (5 Dec: /api/overview ran `ffmpeg -version` with spawnSync on
+// every call, ~70 ms of a blocked event loop per Today load). Only a real answer is kept, so a missing FFmpeg is found
+// once installed. `run` and `locate` are for tests.
+let versionLine = null;
+
+export function ffmpegVersion({ run = spawnSync, locate = locateFfmpeg } = {}) {
+  if (versionLine) return versionLine;
   try {
-    const { ffmpeg } = locateFfmpeg();
-    const r = spawnSync(ffmpeg, ['-hide_banner', '-version'], { encoding: 'utf8', windowsHide: true });
-    return r.stdout.split('\n')[0]?.trim() ?? null;
+    const { ffmpeg } = locate();
+    const r = run(ffmpeg, ['-hide_banner', '-version'], { encoding: 'utf8', windowsHide: true });
+    const line = r.stdout.split('\n')[0]?.trim() ?? null;
+    if (line) versionLine = line;
+    return line;
   } catch {
     return null;
   }
+}
+
+/** Tests only: forget the remembered version line. */
+export function resetFfmpegVersionCache() {
+  versionLine = null;
 }
 
 /**
