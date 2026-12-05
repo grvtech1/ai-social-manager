@@ -93,6 +93,9 @@ export function lateDecision(settings, scheduledAt, now = Date.now()) {
   return { publish: policy === 'publish_if_within_window' && lateMinutes <= settings.publishing.lateWindowHours * 60, late: true, lateMinutes, policy };
 }
 
+/** After both quick temporary-link tries ended in an Instagram ERROR container: the next try waits at least this long. */
+export const IG_LATER_RETRY_SEC = 15 * 60;
+
 /** When a post that reached nothing (offline) is tried again: 30 s, 1, 2, 4 min, then every 5 min. */
 export const offlineRetryMs = (attemptNo) => Math.min(5 * 60_000, 30_000 * 2 ** Math.max(0, attemptNo - 1));
 
@@ -636,9 +639,12 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
       && !threw.details?.alreadyPublished;
     if (!canAutoRetry) {
       // Second attempt ended in ERROR: surface a clear message so the owner knows what happened.
-      if (attempt === 2 && threw.details?.containerFailed) {
-        // keep Instagram's own reason so the job history still says what went wrong
-        throw new IntegrationError(`Instagram could not process the video after two temporary-link attempts (${threw.message})`.slice(0, 400), { details: { containerFailed: true } });
+      if (attempt === 2 && threw.details?.containerFailed && !threw.details?.uncertain && !threw.details?.alreadyPublished) {
+        // keep Instagram's own reason so the job history still says what went wrong. Nothing went live (both containers
+        // ended in ERROR), and the same file has gone out minutes later (Ep.5/9/11/12): the job tries again later itself.
+        throw new IntegrationError(`Instagram could not process the video after two temporary-link attempts (${threw.message})`.slice(0, 400), {
+          retryable: true, details: { containerFailed: true, retryAfterSec: IG_LATER_RETRY_SEC },
+        });
       }
       throw threw;
     }
@@ -994,7 +1000,9 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       const retryAt = new Date(now + waitMs).toISOString();
       let next;
       db.tx(() => {
-        setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (retrying)`, recovery_hint: `Saved progress resumes at ${retryAt}.` });
+        // A container refused before any publish request can never go live: the later try starts fresh, never resuming it.
+        const dead = deadBeforePublish(db, postId, err);
+        setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (retrying)`, recovery_hint: dead ? `Trying again with a fresh upload at ${retryAt}.` : `Saved progress resumes at ${retryAt}.`, ...(dead ? { upload_session_json: null } : {}) });
         finishAttempt('retry', err.message);
         const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
         moveContent(db, post.content_id, live ? 'published' : 'scheduled', `Waiting to retry ${post.platform}: ${err.message.slice(0, 120)}`);
