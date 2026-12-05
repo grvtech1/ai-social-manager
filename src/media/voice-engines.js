@@ -3,6 +3,16 @@
 import { speechText } from './tts.js';
 
 /**
+ * Engines whose narration is produced on Kaggle and stored as a voice_narration asset.
+ * Used by tts.js (routing), bundle.js (asset list), editor-range-preview.js (range guard),
+ * and creator-review.js (cloned-voice check) so each file imports one truth instead of
+ * duplicating ['indicf5', 'voxcpm2'].
+ * Note: src/content/full-ai.js and src/cloud/voice-runs.js have their own local copies of
+ * the same two names; those files are left unchanged per the fix brief.
+ */
+export const STORED_NARRATION_ENGINES = Object.freeze(new Set(['indicf5', 'voxcpm2']));
+
+/**
  * Supported voice engines, their labels, and what each one needs.
  * ownVoice = the creator's own cloned voice; timeEstimateMinutes = rough wall-clock cost.
  */

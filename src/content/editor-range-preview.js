@@ -11,14 +11,14 @@ import { paths } from '../config.js';
 import { renderContent } from '../media/render.js';
 import { mediaUrl } from '../web/http.js';
 import { insideDir } from '../core/safe-paths.js';
-import { voiceFor } from '../media/voice-engines.js';
+import { voiceFor, STORED_NARRATION_ENGINES } from '../media/voice-engines.js';
 
 /**
  * Cloud/paid voice providers — a range preview must NEVER call these unless a
  * reusable narration asset already exists.  IndicF5 enqueues Kaggle jobs; ElevenLabs
  * and OpenAI charge money.  Only sapi and other free-local engines are safe with no asset.
  */
-export const CLOUD_TTS_ENGINES = Object.freeze(new Set(['elevenlabs', 'openai', 'indicf5']));
+export const CLOUD_TTS_ENGINES = Object.freeze(new Set(['elevenlabs', 'openai', 'indicf5', 'voxcpm2']));
 
 /**
  * Throw a Hinglish user-facing error if this content would need to re-synthesise narration
@@ -57,14 +57,14 @@ export function assertNarrationTextUnchanged(versionPkg, draftPkg, settings, pkg
   const provider = voiceFor(settings, pkg).provider;
   if (!CLOUD_TTS_ENGINES.has(provider)) return; // free/local — always safe
 
-  // IndicF5: narration fingerprint is computed over ALL scenes in synthesiseIndicF5.
-  // A range-render passes only [sceneFrom..sceneTo] → fingerprint never matches the
-  // full-video voice_narration asset → always fails with status='changed'.
+  // Kaggle-stored narration (indicf5, voxcpm2): the fingerprint is computed over ALL scenes
+  // in synthesiseIndicF5. A range-render passes only [sceneFrom..sceneTo] → fingerprint
+  // never matches the full-video voice_narration asset → always fails with status='changed'.
   // Refuse early with the same "run a full render first" message. // [slice1-range]
-  if (provider === 'indicf5') {
+  if (STORED_NARRATION_ENGINES.has(provider)) {
     throw conflict(
       'Run a full render first, then preview a scene range',
-      'IndicF5 voice fingerprint covers the whole video; a scene-range subset cannot match.',
+      'Kaggle-stored voice fingerprint covers the whole video; a scene-range subset cannot match.',
     ); // [slice1-range]
   }
 
