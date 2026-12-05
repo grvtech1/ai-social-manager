@@ -323,6 +323,9 @@ test('all sources failing only for lack of internet asks for a later try; any ot
   assert.equal(offline.retryable, true);
   assert.equal(offline.details.retryAfterSec, TRACKED_OFFLINE_RETRY_SEC);
   assert.ok(TRACKED_OFFLINE_RETRY_SEC >= 10 * 60);
+  // a timeout reached the platform (slow, not offline): stays final so the failure alert says so (code review 5 Dec)
+  const timeout = Object.assign(new Error('Network error calling graph.instagram.com: timeout'), { retryable: true, details: { uncertain: false } });
+  assert.notEqual(trackedRefreshFailure([['youtube', dns], ['instagram', timeout]]).retryable, true);
   const mixed = trackedRefreshFailure([['youtube', dns], ['instagram', login]]);
   assert.notEqual(mixed.retryable, true, 'an expired login is not fixed by waiting');
   assert.match(mixed.message, /instagram: YouTube login expired/);
