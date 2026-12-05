@@ -312,8 +312,9 @@ export async function refreshTrackedLinksJob({ db, secrets, settings, log = () =
 /** After every source failed only for lack of internet, the next try waits this long (07:00: the laptop just woke). */
 export const TRACKED_OFFLINE_RETRY_SEC = 15 * 60;
 
-// Waiting can fix it: the app's own request() marks network errors retryable; a raw fetch carries the code on its cause.
-const offlineOnly = (err) => err?.retryable === true || notSentCodes(networkCodes(err));
+// Waiting can fix it only when nothing was sent: request() marks that details.notSent; a raw fetch carries the code on
+// its cause. A timeout reached a slow platform: it stays final so the failure alert says so.
+const offlineOnly = (err) => err?.details?.notSent === true || notSentCodes(networkCodes(err));
 
 /** The job's error when every source failed ([[name, error]]): retryable later only when all of them were the network. */
 export function trackedRefreshFailure(failures) {
