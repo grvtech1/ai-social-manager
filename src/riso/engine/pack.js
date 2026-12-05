@@ -98,6 +98,7 @@ export const ENGINE_FILES = [
   'transitions.js',
   'vfx-v3.js',
   'v3-layout.js',
+  'world.js', // V1 living world backdrop (engine 7d6cb5e)
   // subdirectories (copied recursively)
   'assets',
   'fonts',
