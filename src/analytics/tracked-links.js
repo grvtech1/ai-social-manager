@@ -12,6 +12,7 @@ import { instagramInsights, instagramRecentMedia, instagramToken } from '../publ
 import { facebookReelInsights, facebookToken } from '../publishing/facebook.js';
 import { getAccount } from '../publishing/oauth.js';
 import { parsePostUrl } from '../publishing/post-url.js';
+import { networkCodes, notSentCodes } from '../publishing/http.js';
 import { NUMBER_FIELDS, openCheckIn, parseNumberValues } from './manual-numbers.js';
 
 const CANONICAL_URL = {
@@ -298,14 +299,27 @@ export async function refreshTrackedLinksJob({ db, secrets, settings, log = () =
       result[name] = await run();
     } catch (err) {
       result[name] = { error: String(err.message).slice(0, 300) };
-      failures.push(`${name}: ${err.message}`);
+      failures.push([name, err]);
       log(`Tracked links: ${name} failed: ${err.message}`, null, 'warn');
     }
   }
   const ran = Object.values(result).filter((r) => !r.skipped);
   // Every source that could run failed: fail the job so the failure alert (Telegram) says so.
-  if (ran.length && ran.every((r) => r.error)) throw new Error(`Refreshing tracked links failed: ${failures.join('; ')}`.slice(0, 600));
+  if (ran.length && ran.every((r) => r.error)) throw trackedRefreshFailure(failures);
   return result;
+}
+
+/** After every source failed only for lack of internet, the next try waits this long (07:00: the laptop just woke). */
+export const TRACKED_OFFLINE_RETRY_SEC = 15 * 60;
+
+// Waiting can fix it: the app's own request() marks network errors retryable; a raw fetch carries the code on its cause.
+const offlineOnly = (err) => err?.retryable === true || notSentCodes(networkCodes(err));
+
+/** The job's error when every source failed ([[name, error]]): retryable later only when all of them were the network. */
+export function trackedRefreshFailure(failures) {
+  const message = `Refreshing tracked links failed: ${failures.map(([name, err]) => `${name}: ${err?.message ?? err}`).join('; ')}`.slice(0, 600);
+  if (!failures.length || !failures.every(([, err]) => offlineOnly(err))) return new Error(message);
+  return Object.assign(new Error(message), { retryable: true, details: { retryAfterSec: TRACKED_OFFLINE_RETRY_SEC } });
 }
 
 /** Which file in the "my videos" folder this post is (null = none); the folder check is in my-videos.js. */
