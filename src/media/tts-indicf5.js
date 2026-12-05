@@ -10,6 +10,7 @@ import { speechText } from './tts.js';
 import { MissingRequirementError, IntegrationError } from '../core/errors.js';
 import {parseJson,sha256File} from '../core/util.js';
 import {ownedMediaFile} from '../content/editor-preview.js';
+import {isNetworkPath} from '../core/safe-paths.js';
 
 const VOICE_LABELS = Object.freeze({ indicf5: 'IndicF5 (your voice)', voxcpm2: 'VoxCPM2 (your voice)' });
 // The engine's name and the Studio button that makes its narration, for the error texts below.
@@ -146,6 +147,14 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
   const srcWav = asset.path;
 
   const { name, run } = ENGINE_TEXT[engine] ?? ENGINE_TEXT.indicf5;
+  // A narration found by fingerprint is a database path too: only a file inside the app's media folders is sliced
+  // (a network path is refused before any disk call; 6 Dec security review).
+  if (isNetworkPath(srcWav) || (fs.existsSync(srcWav) && !ownedMediaFile(srcWav))) {
+    throw new IntegrationError(
+      `The ${name} narration file is not in the app's media folders: ${path.basename(String(srcWav))}`,
+      { hint: `Start a new "${run}" run to regenerate the narration.`, retryable: false },
+    );
+  }
   if (!fs.existsSync(srcWav)) {
     throw new IntegrationError(
       `The ${name} narration file is missing from disk: ${path.basename(srcWav)}`,
