@@ -40,6 +40,9 @@ export function realFileIn(root, file) {
 export function realRenderDir(dir) {
   try {
     if (typeof dir !== 'string' || !path.isAbsolute(dir)) return null;
+    // String checks first, so a refused value is never opened: realpath on a UNC path from a restored backup would
+    // contact that server and send his Windows login hash (6 Dec security review).
+    if (/^[\\/]{2}/.test(dir) || !insideDir(paths.media, dir)) return null;
     const real = fs.realpathSync.native(dir);
     if (!insideDir(fs.realpathSync.native(paths.media), real) || !fs.statSync(real).isDirectory()) return null;
     const covers = path.join(real, 'covers');

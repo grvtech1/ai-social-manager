@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { paths } from '../src/config.js';
-import { chosenCover, coverRuns } from '../src/media/cover-choice.js';
+import { chosenCover, coverRuns, realRenderDir } from '../src/media/cover-choice.js';
 import { carryOverCover } from '../src/media/cover-carryover.js';
 import { registerCovers } from '../src/web/api-covers.js';
 
@@ -84,4 +84,21 @@ test('a missing render folder is refused', () => {
   const gone = path.join(paths.media, `cover-dir-gone-${process.pid}`);
   assert.equal(chosenCover(renderAt(gone)), null);
   assert.throws(() => coverRuns(dbWith(renderAt(gone)), 'r1'), /no finished video/);
+});
+
+// 6 Dec security review (LOW-1): the stored folder is string-checked against the media folder BEFORE any disk call, so a
+// UNC value from a restored backup (\\host\share) is never opened (opening it would send his Windows login hash).
+test('realRenderDir refuses a UNC or out-of-media folder without touching the disk; a real folder inside still passes', () => {
+  const real = fs.realpathSync.native;
+  const seen = [];
+  fs.realpathSync.native = (p, ...rest) => { seen.push(p); return real(p, ...rest); };
+  try {
+    for (const bad of ['\\\\attacker-host\\share\\x', '//attacker-host/share/x', path.join(path.dirname(paths.media), 'elsewhere'), outside]) {
+      assert.equal(realRenderDir(bad), null, bad);
+    }
+    assert.deepEqual(seen, [], 'no realpath call for a refused folder');
+  } finally {
+    fs.realpathSync.native = real;
+  }
+  assert.equal(realRenderDir(inside), fs.realpathSync.native(inside));
 });
