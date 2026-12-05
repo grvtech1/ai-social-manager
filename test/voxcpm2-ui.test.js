@@ -11,10 +11,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { freshDb, settingsFor } from './helpers.js';
-import { createContentItem, addVersion } from '../src/content/store.js';
+import { createContentItem, addVersion, currentVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { listVoiceCandidates } from '../src/content/voice-candidates.js';
+import { listVoiceCandidates, selectVoiceCandidates } from '../src/content/voice-candidates.js';
 import {
   pcmWavHeader, pcmWav, importVoiceCandidates, validateCandidateManifest,
   unitTextFingerprint, voiceTextFingerprint, INDICF5_WEIGHTS_SHA256,
@@ -330,3 +330,20 @@ test('importVoiceCandidates stores the engine, rules and pinned weights from con
   assert.equal(indic.rules, 'indicf5-tightened-v1');
   assert.equal('weightsSha256' in indic, false, 'IndicF5 sets keep the per-candidate pin only');
 });
+
+// ─── Choosing candidates keeps the run's engine (was hardcoded to indicf5) ─────────────────────
+for (const engine of ['voxcpm2', 'indicf5']) {
+  test(`selectVoiceCandidates: the new version's voice engine is the candidate set's engine (${engine})`, async () => {
+    const f = await candidateFixture({ engine });
+    try {
+      const unit = f.candidateSet.units[0];
+      await selectVoiceCandidates({
+        db: f.db, contentId: f.item.id, versionId: f.version.id,
+        selections: [{ unitId: unit.id, candidateId: unit.candidates[1].id }],
+      });
+      assert.equal(currentVersion(f.db, f.item.id).package.voice.engine, engine);
+    } finally {
+      f.db.close();
+    }
+  });
+}
