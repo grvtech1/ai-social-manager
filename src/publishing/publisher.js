@@ -717,6 +717,9 @@ async function publishFacebook({ db, secrets, settings, post, pkg, render, cover
   const result = await facebookPublishReel({
     token: t.page_token, pageId: t.page_id, version, filePath: fbFile ?? render.video_path,
     description: pkg.platforms.instagram.caption, durationSec: fb ? fb.seconds : render.duration_s ?? null,
+    // The Meta "AI info" label is one decision for both Meta apps: unlabelled realistic AI (his cloned voice) is kept
+    // out of Facebook and Instagram recommendations since 2 Dec 2026.
+    isAiGenerated: pkg.platforms.instagram.isAiGenerated,
     state: parseJson(post.upload_session_json, {}),
     onState: async (s) => { heartbeat(); saveSession(s); log(`Facebook: ${s.finished ? 'published, processing' : s.uploaded ? 'uploaded' : 'upload started'}`); },
     shouldAbort: abortCheck(db),

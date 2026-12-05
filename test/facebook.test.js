@@ -190,6 +190,53 @@ test('a Reel goes up in three steps (start, upload, finish) and is published onc
   }
 });
 
+test('the Meta AI label: the finish step carries is_ai_generated=true when asked, and nothing otherwise', async () => {
+  // Graph v26.0 Page video_reels: is_ai_generated = "a boolean flag for developers to self-claim whether the video
+  // was created with AI". Since 2 Dec 2026 Meta keeps unlabelled realistic AI content (his cloned voice) out of
+  // recommendations, so the Facebook copy needs the same label as the Instagram one.
+  const finishes = [];
+  const { fb, close } = await graph({
+    'POST /v26.0/111/video_reels': (r) => {
+      const p = new URLSearchParams(r.body.toString());
+      if (p.get('upload_phase') === 'start') return { video_id: '9131' };
+      finishes.push(p);
+      return { success: true };
+    },
+    'POST /rupload/v26.0/9131': { success: true },
+    'GET /v26.0/9131': { status: { video_status: 'ready', publishing_phase: { status: 'complete', publish_status: 'published' } }, permalink_url: '/reel/9131/' },
+  });
+  try {
+    await fb.facebookPublishReel({ token: TOKEN_PAGE_A, pageId: '111', version: 'v26.0', filePath: tinyFile('ai.mp4'), description: 'x', isAiGenerated: true, onState: async () => {} });
+    assert.equal(finishes.at(-1).get('is_ai_generated'), 'true');
+    await fb.facebookPublishReel({ token: TOKEN_PAGE_A, pageId: '111', version: 'v26.0', filePath: tinyFile('plain.mp4'), description: 'x', onState: async () => {} });
+    assert.equal(finishes.at(-1).get('is_ai_generated'), null, 'no label unless the package asks for it');
+  } finally {
+    close();
+  }
+});
+
+test('the Meta AI label is also on a finish sent again after a crash (Facebook never got the first one)', async () => {
+  const finishes = [];
+  let polls = 0;
+  const { fb, close } = await graph({
+    'POST /v26.0/111/video_reels': (r) => { finishes.push(new URLSearchParams(r.body.toString())); return { success: true }; },
+    'GET /v26.0/9141': () => {
+      polls += 1;
+      return polls < 2
+        ? { status: { video_status: 'ready', publishing_phase: { status: 'not_started' } } }
+        : { status: { video_status: 'ready', publishing_phase: { status: 'complete', publish_status: 'published' } }, permalink_url: '/reel/9141/' };
+    },
+  });
+  try {
+    await fb.facebookPublishReel({ token: TOKEN_PAGE_A, pageId: '111', version: 'v26.0', filePath: tinyFile('resume.mp4'), description: 'x', isAiGenerated: true, state: { videoId: '9141', uploaded: true, finishSent: true }, onState: async () => {} });
+    assert.equal(finishes.length, 1, 'the finish is sent again once');
+    assert.equal(finishes[0].get('upload_phase'), 'finish');
+    assert.equal(finishes[0].get('is_ai_generated'), 'true');
+  } finally {
+    close();
+  }
+});
+
 test('a Reel longer than 90 s, or one Facebook refuses, fails with the reason', async () => {
   const { fb, close } = await graph({
     'POST /v26.0/111/video_reels': (r) => (new URLSearchParams(r.body.toString()).get('upload_phase') === 'start' ? { video_id: '9109' } : { success: true }),

@@ -108,6 +108,8 @@ test('a Facebook Reel is published with the approved Instagram caption, once; it
   assert.deepEqual({ start: remote.calls.start - before.start, upload: remote.calls.upload - before.upload, finish: remote.calls.finish - before.finish }, { start: 1, upload: 1, finish: 1 });
   const pkg = m.getVersion(db, post.version_id).package;
   assert.equal(remote.finishes.at(-1).get('description'), pkg.platforms.instagram.caption, 'the approved caption, word for word');
+  assert.equal(pkg.platforms.instagram.isAiGenerated, true, 'this package has the synthetic-voice disclosure');
+  assert.equal(remote.finishes.at(-1).get('is_ai_generated'), 'true', 'the Facebook copy carries the same Meta AI label as Instagram');
   assert.throws(() => m.schedulePublishing(db, settings, item.id, { platforms: ['facebook'] }), /Already posted on facebook/);
 
   const snap = await m.collectSnapshot({ db, secrets, settings, postId, label: '24h' });

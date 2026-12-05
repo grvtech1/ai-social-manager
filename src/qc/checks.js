@@ -223,7 +223,7 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   if (d.syntheticPresenter) needs.push('AI avatar presenter (tagged on screen; both platform AI labels on)');
   if (d.syntheticVideo) needs.push('AI-generated video clips (tagged on screen; both platform AI labels on)');
   if (d.sponsorship) needs.push(`sponsorship: turn on the platform's paid-partnership label (${d.sponsorship})`);
-  const disclosureDetail = `${needs.length ? `Needs: ${needs.join('; ')}.` : 'Nothing special to disclose.'} Instagram AI label: ${ig.isAiGenerated ? 'ON' : 'off'}. YouTube "altered or synthetic content": ${yt.containsSyntheticMedia ? 'ON' : 'off'} (only for realistic depictions of real people, places or events).`;
+  const disclosureDetail = `${needs.length ? `Needs: ${needs.join('; ')}.` : 'Nothing special to disclose.'} Meta AI label (Instagram and Facebook): ${ig.isAiGenerated ? 'ON' : 'off'}. YouTube "altered or synthetic content": ${yt.containsSyntheticMedia ? 'ON' : 'off'} (only for realistic depictions of real people, places or events).`;
   // A standing decision covers only the standard case: no AI images and no sponsorship.
   const standard = !d.aiGeneratedVisuals && !d.sponsorship && !d.syntheticPresenter && !d.syntheticVideo && ig.isAiGenerated === Boolean(d.syntheticVoice) && !yt.containsSyntheticMedia;
   const nothing = !needs.length && !ig.isAiGenerated && !yt.containsSyntheticMedia;

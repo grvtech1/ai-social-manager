@@ -197,7 +197,7 @@ export async function facebookReelStatus({ token, version, videoId }) {
  * is saved by the caller after each step: a crash resumes without a second upload, and a finish that already reached
  * Facebook is recognised from the video's own status, so the Reel is never published twice.
  */
-export async function facebookPublishReel({ token, pageId, version, filePath, description, durationSec = null, state = {}, onState, shouldAbort }) {
+export async function facebookPublishReel({ token, pageId, version, filePath, description, isAiGenerated = false, durationSec = null, state = {}, onState, shouldAbort }) {
   if (durationSec !== null && durationSec > REEL_MAX_SECONDS) {
     throw new AppError('invalid', `Facebook Reels can be at most ${REEL_MAX_SECONDS} seconds; this video is ${Math.round(durationSec)} s`, { hint: 'Publish a shorter cut, or post this one on Facebook by hand.' });
   }
@@ -235,7 +235,7 @@ export async function facebookPublishReel({ token, pageId, version, filePath, de
     if (shouldAbort?.()) throw stopped('just before the final publish step');
     s = { ...s, finishSent: true };
     await onState(s);
-    const r = await request(`${GRAPH}/${version}/${page}/video_reels`, { method: 'POST', body: qs({ upload_phase: 'finish', video_id: s.videoId, video_state: 'PUBLISHED', description }) });
+    const r = await request(`${GRAPH}/${version}/${page}/video_reels`, { method: 'POST', body: qs({ upload_phase: 'finish', video_id: s.videoId, video_state: 'PUBLISHED', description, is_ai_generated: isAiGenerated ? 'true' : undefined }) });
     // A video is published once: a finish refused because an earlier one arrived meanwhile is not a failure.
     if ((!r.ok || r.json?.success === false) && !publishingOnFacebook(await facebookReelStatus({ token, version, videoId: s.videoId }).catch(() => null))) {
       throw graphError(r, 'Reel publish');
