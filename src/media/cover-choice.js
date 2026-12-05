@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { AppError, conflict, notFound } from '../core/errors.js';
-import { insideDir } from '../core/safe-paths.js';
+import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { nowIso, parseJson, sha256File } from '../core/util.js';
 import { presenterMode } from '../content/presenter.js';
 import { COVER_ID, COVER_LOOKS, RUN_NAME, defaultRunners, listCoverRuns, makeCovers, newRunDir, redrawCovers } from './covers.js';
@@ -22,7 +22,7 @@ const MIN_FREE_BYTES = 1.5 * 1024 ** 3; // a run writes up to ~60 MB; the laptop
 /** `file` resolved to its real path when that is a regular file inside `root` (also resolved); else null. */
 export function realFileIn(root, file) {
   try {
-    if (typeof file !== 'string' || !path.isAbsolute(file)) return null;
+    if (typeof file !== 'string' || !path.isAbsolute(file) || isNetworkPath(file)) return null;
     // .native: the OS resolves the path in one call (the JS realpath lstats every folder: ~140 ms of /api/posts on Windows)
     const real = fs.realpathSync.native(file);
     return insideDir(fs.realpathSync.native(root), real) && fs.statSync(real).isFile() ? real : null;
@@ -42,7 +42,7 @@ export function realRenderDir(dir) {
     if (typeof dir !== 'string' || !path.isAbsolute(dir)) return null;
     // String checks first, so a refused value is never opened: realpath on a UNC path from a restored backup would
     // contact that server and send his Windows login hash (6 Dec security review).
-    if (/^[\\/]{2}/.test(dir) || !insideDir(paths.media, dir)) return null;
+    if (isNetworkPath(dir) || !insideDir(paths.media, dir)) return null;
     const real = fs.realpathSync.native(dir);
     if (!insideDir(fs.realpathSync.native(paths.media), real) || !fs.statSync(real).isDirectory()) return null;
     const covers = path.join(real, 'covers');

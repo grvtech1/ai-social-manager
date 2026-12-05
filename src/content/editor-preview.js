@@ -3,14 +3,15 @@ import path from 'node:path';
 import { currentVersion, latestRender } from './store.js';
 import { invalid, conflict } from '../core/errors.js';
 import { paths } from '../config.js';
-import { insideDir } from '../core/safe-paths.js';
+import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { sha256, sha256File } from '../core/util.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { withX264Threads } from '../media/memory.js';
 import { mediaUrl } from '../web/http.js';
 
 export function ownedMediaFile(file) {
-  if (!file || !fs.existsSync(file)) return false;
+  // A network path is refused before existsSync would open it (6 Dec security review).
+  if (!file || isNetworkPath(file) || !fs.existsSync(file)) return false;
   const actual=fs.realpathSync(file);
   return [paths.media,paths.uploads].some((root)=>fs.existsSync(root) && insideDir(fs.realpathSync(root),actual)) && fs.statSync(actual).isFile();
 }

@@ -304,3 +304,49 @@ test('synthesiseIndicF5: engine voxcpm2, a scene missing from the stored narrati
       );
     }
   });
+
+// ── 6 Dec security review: a stored narration that names another computer is refused before anything opens it ──
+test('synthesiseIndicF5: a narration with a network path is refused before any disk call; the folder is never shown',
+  async () => {
+    const db = freshDb('vox-network');
+    const scenes = [{ id: 's1', narration: 'Test.' }];
+    const contentId = newId('cnt');
+    const dir = path.join(paths.media, contentId, 'vox-network');
+    const { assetId } = await insertNarrationAsset(db, { contentId, versionId: newId('vsn'), scenes: [{ id: 's1', start: 0, end: 2 }] });
+    db.run('UPDATE assets SET path = ? WHERE id = ?', '\\\\attacker-host\\share\\vo.wav', assetId);
+    const seen = [];
+    const exists = fs.existsSync;
+    fs.existsSync = (p) => { seen.push(String(p)); return exists(p); };
+    try {
+      await assert.rejects(
+        () => synthesiseIndicF5({ scenes, dir, db, contentId, engine: 'voxcpm2' }),
+        (err) => {
+          assert.equal(err.name, 'IntegrationError', `got ${err.name}: ${err.message}`);
+          assert.match(err.message, /another computer/);
+          assert.equal(err.message.includes('attacker-host'), false, 'only the file name');
+          return true;
+        },
+      );
+    } finally {
+      fs.existsSync = exists;
+    }
+    assert.deepEqual(seen.filter((p) => p.includes('attacker-host')), []);
+  });
+
+// A cloud render inserts the packed narration with its job-folder path (src/cloud/runner.mjs), outside data/media and
+// data/uploads: that local path must keep working (the 6 Dec review caught an owned-folder rule that broke it).
+test('synthesiseIndicF5: a narration in a cloud job folder (outside the media folders) is still sliced',
+  { skip: noFfmpeg }, async () => {
+    const db = freshDb('vox-cloud-layout');
+    const scenes = [{ id: 's1', narration: 'Test.' }];
+    const contentId = newId('cnt');
+    const dir = path.join(paths.media, contentId, 'vox-cloud-layout');
+    const { assetId, destPath } = await insertNarrationAsset(db, { contentId, versionId: newId('vsn'), scenes: [{ id: 's1', start: 0, end: 2 }] });
+    const jobFile = path.join(paths.tmp, `job-${assetId}`, 'files', `${assetId}.wav`);
+    fs.mkdirSync(path.dirname(jobFile), { recursive: true });
+    fs.renameSync(destPath, jobFile);
+    db.run('UPDATE assets SET path = ? WHERE id = ?', jobFile, assetId);
+    const out = await synthesiseIndicF5({ scenes, dir, db, contentId, engine: 'voxcpm2' });
+    assert.equal(out.files.length, 1);
+    assert.equal(out.provider, 'voxcpm2');
+  });

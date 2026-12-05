@@ -741,3 +741,29 @@ test('cloudSettings: strips indicf5RefText and indicf5RefAssetId from production
   assert.ok(!('indicf5RefText' in cloud.production.voice), 'indicf5RefText must be stripped from cloudSettings');
   assert.ok(!('indicf5RefAssetId' in cloud.production.voice), 'indicf5RefAssetId must be stripped from cloudSettings');
 });
+
+// 6 Dec security review: a file row from a restored backup that names another computer is refused before anything opens
+// it (Windows would send his login hash to that host); the message names the file, never the path.
+test('the job file refuses a file that points to another computer, before any disk call on it', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const c = contentWithNarration(db, settings);
+  db.run('UPDATE assets SET path = ? WHERE id = ?', '\\\\attacker-host\\share\\narration.wav', c.assetId);
+  const seen = [];
+  const exists = fs.existsSync;
+  fs.existsSync = (p) => { seen.push(String(p)); return exists(p); };
+  try {
+    await assert.rejects(
+      () => buildCloudBundle({ db, settings, contentIds: [c.contentId], dir: tmp('bundle-network') }),
+      (err) => {
+        assert.equal(err.name, 'MissingRequirementError', `got ${err.name}: ${err.message}`);
+        assert.match(err.message, /"narration\.wav" points to another computer/);
+        assert.equal(err.message.includes('attacker-host'), false);
+        return true;
+      },
+    );
+  } finally {
+    fs.existsSync = exists;
+  }
+  assert.deepEqual(seen.filter((p) => p.includes('attacker-host')), []);
+});
