@@ -9,6 +9,7 @@ import path from 'node:path';
 import { paths } from '../src/config.js';
 import { chosenCover, coverRuns } from '../src/media/cover-choice.js';
 import { carryOverCover } from '../src/media/cover-carryover.js';
+import { registerCovers } from '../src/web/api-covers.js';
 
 const RUN = '20261205T120000Z';
 const choice = JSON.stringify({ run: RUN, id: '1A', look: 'pro' });
@@ -64,6 +65,19 @@ test('carry-over refuses a previous render folder that is a junction out of the 
   const rows = [newRender, prev];
   const db = { get: () => rows.shift(), run: () => assert.fail('nothing may be written'), audit: () => {} };
   assert.deepEqual(await carryOverCover(db, 'c1', 'r2', { ffmpegFn: () => assert.fail('no ffmpeg') }), { carried: false });
+});
+
+test('the covers list still gives every picture a link (the folder now comes back as a real path)', () => {
+  fs.writeFileSync(path.join(inside, 'covers', RUN, 'covers.json'), JSON.stringify({ line: 'x', candidates: [{ id: '1A', look: 'pro', file: 'cover-1A-pro.png' }] }));
+  const handlers = {};
+  const router = { get: (p, h) => { handlers[p] = h; }, post: () => {}, put: () => {}, del: () => {} };
+  const render = renderAt(inside);
+  registerCovers(router, { db: { get: (sql) => (/cover_carried_from/.test(sql) ? { cover_carried_from: null } : render) } });
+  let body = '';
+  handlers['/api/renders/:id/covers']({}, { writeHead: () => {}, end: (b) => { body = b; } }, { id: 'r1' });
+  const { data } = JSON.parse(body);
+  assert.match(data.chosen.url, /^\/files\/media\//);
+  assert.match(data.runs[0].candidates[0].url, /^\/files\/media\//);
 });
 
 test('a missing render folder is refused', () => {
