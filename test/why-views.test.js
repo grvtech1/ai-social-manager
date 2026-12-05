@@ -2,6 +2,7 @@
 // to watch"), how much was watched and how far it went, next to his own middle values, by who spoke. The numbers here
 // are his real ones of 17-18 Oct (murder tip on camera; LTX-2.5 and Gemini 4 Argon in an AI voice). No network.
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { fakeRenderAndQc, freshDb, settingsFor } from './helpers.js';
 import { newId } from '../src/core/util.js';
@@ -148,6 +149,35 @@ test('each platform says when its newest VIEWS reading was taken (the video page
     assert.equal(v.platforms.instagram.at, '2026-11-13T08:00:00Z');
     assert.equal(v.platforms.facebook.at, null, 'a post with no reading yet');
     assert.equal(v.platforms.facebook.views, null);
+  } finally {
+    db.close();
+  }
+});
+
+// 5 Dec perf: Today asks /api/brief and /api/my-videos back to back and each read the whole history again (~30 ms each).
+// The result is kept until anything is written: a write on this connection or a commit by another one starts afresh.
+test('the result is reused while nothing was written, and read again after any write here or by another connection', async () => {
+  const db = freshDb('why-views-reuse');
+  try {
+    const settings = settingsFor(db, {});
+    const id = await published(db, settings, { title: 'Reused', mode: 'none', tts: 'upload', duration: 40, at: '2026-11-13T08:00:00Z', posts: { youtube: { views: 10 } } });
+    const first = whyViews(db);
+    assert.equal(whyViews(db), first, 'nothing written: the same result');
+    assert.ok(Object.isFrozen(first) && Object.isFrozen(first.videos) && Object.isFrozen(first.videos[0].verdict), 'the kept result cannot be changed by a caller');
+    assert.throws(() => first.videos.push({}), TypeError);
+    const yt = db.get("SELECT id FROM posts WHERE content_id = ? AND platform = 'youtube'", id).id;
+    db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, 'youtube', 'views', 11, '2026-11-14T05:34:00Z', 30, 'test', 'api')", yt);
+    const second = whyViews(db);
+    assert.notEqual(second, first);
+    assert.equal(second.videos[0].platforms.youtube.views, 11, 'a write on this connection is seen');
+    const other = new DatabaseSync(db.raw.location());
+    try {
+      other.prepare("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, 'youtube', 'views', 12, '2026-11-15T05:34:00Z', 54, 'test', 'api')").run(yt);
+    } finally {
+      other.close();
+    }
+    assert.equal(whyViews(db).videos[0].platforms.youtube.views, 12, 'a commit by another connection (the worker) is seen');
+    assert.notEqual(whyViews(db, { rules: { ...WHY, minGroup: 1 } }), whyViews(db, { rules: { ...WHY, minGroup: 1 } }), 'other rules are never reused');
   } finally {
     db.close();
   }

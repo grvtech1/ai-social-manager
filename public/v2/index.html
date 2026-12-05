@@ -14,6 +14,34 @@
   <link rel="preload" href="/v2/fonts/Inter-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/v2/fonts/Inter-900.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/v2/css/v2.css">
+  <!-- Today (the first page) and the shell badges, fetched all at once instead of one import layer at a time behind the first API calls
+       (5 Dec perf). test/v2-today-preload.test.js keeps this list matched to the real imports. -->
+  <link rel="modulepreload" href="/v2/features/today/today.route.js">
+  <link rel="modulepreload" href="/v2/core/store.js">
+  <link rel="modulepreload" href="/v2/core/query.js">
+  <link rel="modulepreload" href="/v2/core/jobs.js">
+  <link rel="modulepreload" href="/v2/core/badges.js">
+  <link rel="modulepreload" href="/v2/shared/status-model.js">
+  <link rel="modulepreload" href="/js/plain-errors.js">
+  <link rel="modulepreload" href="/v2/shared/laptop-host.js">
+  <link rel="modulepreload" href="/v2/features/today/today.api.js">
+  <link rel="modulepreload" href="/v2/features/videos/publishing.model.js">
+  <link rel="modulepreload" href="/v2/features/videos/qc-accept.model.js">
+  <link rel="modulepreload" href="/v2/features/today/today.view.js">
+  <link rel="modulepreload" href="/v2/ui/button.js">
+  <link rel="modulepreload" href="/v2/ui/problems-band.js">
+  <link rel="modulepreload" href="/v2/ui/next-action.js">
+  <link rel="modulepreload" href="/v2/ui/page-header.js">
+  <link rel="modulepreload" href="/v2/ui/film-strip.js">
+  <link rel="modulepreload" href="/v2/ui/list-row.js">
+  <link rel="modulepreload" href="/v2/ui/poster.js">
+  <link rel="modulepreload" href="/v2/ui/tag.js">
+  <link rel="modulepreload" href="/v2/features/settings/settings-a.api.js">
+  <link rel="modulepreload" href="/v2/features/inbox/inbox.model.js">
+  <link rel="modulepreload" href="/v2/features/posts/posts.api.js">
+  <link rel="modulepreload" href="/v2/shared/where-to-fix.js">
+  <link rel="modulepreload" href="/v2/features/posts/plain-reason.js">
+  <link rel="modulepreload" href="/v2/features/posts/publish-words.js">
 </head>
 <body>
   <a class="skip" href="#view" data-shell="skip">Skip to content</a>

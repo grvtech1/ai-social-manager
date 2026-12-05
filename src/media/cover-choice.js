@@ -23,8 +23,9 @@ const MIN_FREE_BYTES = 1.5 * 1024 ** 3; // a run writes up to ~60 MB; the laptop
 export function realFileIn(root, file) {
   try {
     if (typeof file !== 'string' || !path.isAbsolute(file)) return null;
-    const real = fs.realpathSync(file);
-    return insideDir(fs.realpathSync(root), real) && fs.statSync(real).isFile() ? real : null;
+    // .native: the OS resolves the path in one call (the JS realpath lstats every folder: ~140 ms of /api/posts on Windows)
+    const real = fs.realpathSync.native(file);
+    return insideDir(fs.realpathSync.native(root), real) && fs.statSync(real).isFile() ? real : null;
   } catch {
     return null;
   }
