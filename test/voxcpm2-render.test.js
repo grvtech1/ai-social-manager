@@ -54,19 +54,16 @@ async function insertNarrationAsset(db, { contentId, versionId, scenes }) {
   return { assetId, destPath };
 }
 
-/** Insert a minimal voice_narration row with a small file in data/uploads (renderAssets packs only an owned file). */
+/** Insert a minimal voice_narration row (no WAV needed; renderAssets only does a SELECT). */
 function insertNarrationRow(db, contentId) {
   const id = newId('ast');
-  const file = path.join(paths.uploads, `${id}.wav`);
-  fs.mkdirSync(paths.uploads, { recursive: true });
-  fs.writeFileSync(file, 'RIFF');
   db.run(
     `INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights,
       platforms_allowed_json, voice_consent, illustrative, privacy_checked,
       content_id, created_at, meta_json)
-     VALUES (?, 'voice_narration', ?, 'vo.wav', 'abc', 'generated', 'owned',
+     VALUES (?, 'voice_narration', '/fake/vo.wav', 'vo.wav', 'abc', 'generated', 'owned',
              '["youtube"]', 1, 0, 1, ?, ?, '{}')`,
-    id, file, contentId, nowIso(),
+    id, contentId, nowIso(),
   );
   return id;
 }
@@ -308,42 +305,48 @@ test('synthesiseIndicF5: engine voxcpm2, a scene missing from the stored narrati
     }
   });
 
-// ── 6 Dec security review LOW-2: a stored narration outside the app's media folders never reaches ffmpeg or the bundle ──
-test('synthesiseIndicF5: a narration file outside data/media and data/uploads is refused before any slicing',
-  { skip: noFfmpeg }, async () => {
-    const db = freshDb('vox-not-owned');
+// ── 6 Dec security review: a stored narration that names another computer is refused before anything opens it ──
+test('synthesiseIndicF5: a narration with a network path is refused before any disk call; the folder is never shown',
+  async () => {
+    const db = freshDb('vox-network');
     const scenes = [{ id: 's1', narration: 'Test.' }];
     const contentId = newId('cnt');
-    const dir = path.join(paths.media, contentId, 'vox-not-owned');
-    const { assetId, destPath } = await insertNarrationAsset(db, { contentId, versionId: newId('vsn'), scenes: [{ id: 's1', start: 0, end: 2 }] });
-    const outside = path.join(paths.tmp, `outside-${assetId}.wav`);
-    fs.mkdirSync(paths.tmp, { recursive: true });
-    fs.renameSync(destPath, outside);
-    db.run('UPDATE assets SET path = ? WHERE id = ?', outside, assetId);
-    await assert.rejects(
-      () => synthesiseIndicF5({ scenes, dir, db, contentId, engine: 'voxcpm2' }),
-      (err) => {
-        assert.equal(err.name, 'IntegrationError', `got ${err.name}: ${err.message}`);
-        assert.match(err.message, /not in the app's media folders/);
-        assert.equal(err.message.includes(paths.tmp), false, 'only the file name, never the folder');
-        return true;
-      },
-    );
-    assert.equal(fs.existsSync(dir) && fs.readdirSync(dir).length > 0, false, 'nothing was sliced');
+    const dir = path.join(paths.media, contentId, 'vox-network');
+    const { assetId } = await insertNarrationAsset(db, { contentId, versionId: newId('vsn'), scenes: [{ id: 's1', start: 0, end: 2 }] });
+    db.run('UPDATE assets SET path = ? WHERE id = ?', '\\\\attacker-host\\share\\vo.wav', assetId);
+    const seen = [];
+    const exists = fs.existsSync;
+    fs.existsSync = (p) => { seen.push(String(p)); return exists(p); };
+    try {
+      await assert.rejects(
+        () => synthesiseIndicF5({ scenes, dir, db, contentId, engine: 'voxcpm2' }),
+        (err) => {
+          assert.equal(err.name, 'IntegrationError', `got ${err.name}: ${err.message}`);
+          assert.match(err.message, /another computer/);
+          assert.equal(err.message.includes('attacker-host'), false, 'only the file name');
+          return true;
+        },
+      );
+    } finally {
+      fs.existsSync = exists;
+    }
+    assert.deepEqual(seen.filter((p) => p.includes('attacker-host')), []);
   });
 
-test('renderAssets: a voice_narration outside the app media folders is left out of the cloud bundle; one in uploads stays', () => {
-  const db = freshDb('vox-bundle-owned');
-  const settings = settingsFor(db);
-  const pkg = { voice: { engine: 'voxcpm2' } };
-  const outsideContent = newId('cnt');
-  const outsideId = insertNarrationRow(db, outsideContent);
-  const outside = path.join(paths.tmp, `outside-${outsideId}.wav`);
-  fs.mkdirSync(paths.tmp, { recursive: true });
-  fs.writeFileSync(outside, 'RIFF');
-  db.run('UPDATE assets SET path = ? WHERE id = ?', outside, outsideId);
-  assert.equal(renderAssets(db, settings, outsideContent, pkg).some((r) => r.id === outsideId), false);
-  const contentId = newId('cnt');
-  const insideId = insertNarrationRow(db, contentId);
-  assert.equal(renderAssets(db, settings, contentId, pkg).some((r) => r.id === insideId), true);
-});
+// A cloud render inserts the packed narration with its job-folder path (src/cloud/runner.mjs), outside data/media and
+// data/uploads: that local path must keep working (the 6 Dec review caught an owned-folder rule that broke it).
+test('synthesiseIndicF5: a narration in a cloud job folder (outside the media folders) is still sliced',
+  { skip: noFfmpeg }, async () => {
+    const db = freshDb('vox-cloud-layout');
+    const scenes = [{ id: 's1', narration: 'Test.' }];
+    const contentId = newId('cnt');
+    const dir = path.join(paths.media, contentId, 'vox-cloud-layout');
+    const { assetId, destPath } = await insertNarrationAsset(db, { contentId, versionId: newId('vsn'), scenes: [{ id: 's1', start: 0, end: 2 }] });
+    const jobFile = path.join(paths.tmp, `job-${assetId}`, 'files', `${assetId}.wav`);
+    fs.mkdirSync(path.dirname(jobFile), { recursive: true });
+    fs.renameSync(destPath, jobFile);
+    db.run('UPDATE assets SET path = ? WHERE id = ?', jobFile, assetId);
+    const out = await synthesiseIndicF5({ scenes, dir, db, contentId, engine: 'voxcpm2' });
+    assert.equal(out.files.length, 1);
+    assert.equal(out.provider, 'voxcpm2');
+  });

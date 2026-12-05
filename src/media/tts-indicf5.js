@@ -147,11 +147,11 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
   const srcWav = asset.path;
 
   const { name, run } = ENGINE_TEXT[engine] ?? ENGINE_TEXT.indicf5;
-  // A narration found by fingerprint is a database path too: only a file inside the app's media folders is sliced
-  // (a network path is refused before any disk call; 6 Dec security review).
-  if (isNetworkPath(srcWav) || (fs.existsSync(srcWav) && !ownedMediaFile(srcWav))) {
+  // A narration found by fingerprint is a database path too: a network path is refused before any disk call would open it
+  // (6 Dec security review). Any local path stays allowed: a cloud render's narration lives in its job folder.
+  if (isNetworkPath(srcWav)) {
     throw new IntegrationError(
-      `The ${name} narration file is not in the app's media folders: ${path.basename(String(srcWav))}`,
+      `The ${name} narration file points to another computer (a network path): ${path.basename(String(srcWav))}`,
       { hint: `Start a new "${run}" run to regenerate the narration.`, retryable: false },
     );
   }

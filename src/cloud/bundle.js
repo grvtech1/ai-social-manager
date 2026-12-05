@@ -11,7 +11,7 @@ import { nowIso, parseJson } from '../core/util.js';
 import { writeTar } from './tar.js';
 import { presenterMode } from '../content/presenter.js';
 import { voiceFor, STORED_NARRATION_ENGINES } from '../media/voice-engines.js';
-import { ownedMediaFile } from '../content/editor-preview.js';
+import { isNetworkPath } from '../core/safe-paths.js';
 import { ensureScreenAnalysis, screenSourcePath } from '../media/screen-analyze.js';
 
 export const BUNDLE_FORMAT = 1;
@@ -57,8 +57,7 @@ export function renderAssets(db, settings, contentId, pkg) {
   // synthesiseIndicF5, which slices it into per-scene WAVs via fingerprint lookup).
   if (STORED_NARRATION_ENGINES.has(voiceFor(settings, pkg).provider)) {
     const voiceNarration = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'voice_narration' ORDER BY created_at DESC LIMIT 1", contentId);
-    // Only a narration inside the app's media folders is packed (a restored backup can point a row anywhere).
-    if (voiceNarration && ownedMediaFile(voiceNarration.path) && !rows.some((r) => r.id === voiceNarration.id)) rows.push(voiceNarration);
+    if (voiceNarration && !rows.some((r) => r.id === voiceNarration.id)) rows.push(voiceNarration);
   }
   return rows;
 }
@@ -184,6 +183,9 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
     for (const row of renderAssets(db, settings, contentId, JSON.parse(version.package_json))) {
       // A screen recording is scanned here, on this PC, before anything is packed: it ships as its clean copy
       // (private details blurred, a filmed screen steadied), so what was hidden never leaves the laptop.
+      // A file path from the database (a restored backup can bring any value) that names another computer is refused
+      // before anything opens it: Windows would send his login hash to that host (6 Dec security review).
+      if (isNetworkPath(row.path)) throw new MissingRequirementError(`The file for "${row.original_name ?? row.id}" points to another computer`, 'Upload it again in Studio, then render.');
       const { asset: a, cleanPacked } = row.kind === 'screen_recording' ? await screenForCloud(db, settings, row) : { asset: row, cleanPacked: false };
       if (!a.path || !fs.existsSync(a.path)) throw new MissingRequirementError(`The file for "${a.original_name ?? a.id}" is missing on this PC`, 'Upload it again in Studio, then render.');
       const ext = path.extname(a.path).toLowerCase();
