@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
-import { insideDir } from '../core/safe-paths.js';
+import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { conflict, invalid } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
 import { addVersion, currentVersion } from './store.js';
@@ -39,7 +39,7 @@ const cleanText = value => String(value).normalize('NFC');
 export const voiceTextFingerprint = scenes => sha256(scenes.filter(s => s.narration).map(s => speechText(s.narration)).join('\n'));
 export const unitTextFingerprint = unit => sha256(`${unit.sceneId}\n${unit.id}\n${cleanText(unit.text)}`);
 const safeFile = file => {
-  try { return Boolean(file && fs.existsSync(file) && fs.statSync(file).isFile() && insideDir(fs.realpathSync(paths.uploads), fs.realpathSync(file))); }
+  try { return Boolean(file && !isNetworkPath(file) && fs.existsSync(file) && fs.statSync(file).isFile() && insideDir(fs.realpathSync(paths.uploads), fs.realpathSync(file))); }
   catch { return false; }
 };
 

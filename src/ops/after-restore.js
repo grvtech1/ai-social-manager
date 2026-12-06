@@ -8,8 +8,42 @@
 //   restored row those checks would reject cannot stop the lockdown.
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { OWNERS_KEY as KAGGLE_OWNERS_KEY } from '../cloud/accounts.js';
+import { isNetworkPath } from '../core/safe-paths.js';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// Columns that hold a file or folder path the app later opens (existsSync, realpath, ffmpeg).
+const PATH_COLUMNS = {
+  assets: ['path'],
+  renders: ['dir', 'video_path', 'cover_path', 'srt_path', 'vtt_path', 'ass_path'],
+  exports: ['dir_path'],
+  media_shares: ['path'],
+  tracked_links: ['video_file'],
+  image_posts: ['render_dir'],
+};
+
+/**
+ * Every restore: a stored path that names another computer (\\host\share, //host/share) or is not text (a BLOB comes
+ * back as a Uint8Array, which fs opens) is cleared, so no later disk call can make Windows send his login hash to that
+ * host (6 Dec security review). NULL where the column allows it, else '' (both read as a missing file).
+ */
+function clearNetworkPaths(snapshot) {
+  let cleared = 0;
+  for (const [table, columns] of Object.entries(PATH_COLUMNS)) {
+    const info = snapshot.prepare(`PRAGMA table_info(${table})`).all(); // empty when an older backup has no such table
+    for (const column of columns) {
+      const col = info.find((c) => c.name === column);
+      if (!col) continue;
+      const update = snapshot.prepare(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`);
+      for (const row of snapshot.prepare(`SELECT rowid AS rid, ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`).all()) {
+        if (!isNetworkPath(row.value)) continue;
+        update.run(col.notnull ? '' : null, row.rid);
+        cleared += 1;
+      }
+    }
+  }
+  return cleared ? [`${cleared} file path${cleared === 1 ? '' : 's'} pointing to another computer cleared`] : [];
+}
 
 /** `snapshot` is the restored database (node:sqlite), inside the caller's transaction. Returns what it changed. */
 export function lockDownRestored(snapshot, trust) {
@@ -33,6 +67,7 @@ export function lockDownRestored(snapshot, trust) {
   if (snapshot.prepare('DELETE FROM settings WHERE key = ?').run(KAGGLE_OWNERS_KEY).changes) changed.push('Kaggle account names to be checked again');
   changed.push(...endAiClipRuns(snapshot, now));
   changed.push(...endVoiceRuns(snapshot, now));
+  changed.push(...clearNetworkPaths(snapshot));
   if (!unknown) return changed;
 
   const app = stored('app');
