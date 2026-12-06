@@ -2,12 +2,14 @@
 .SYNOPSIS  One-command deploy: stop app, snapshot DB, fast-forward main, restart, verify health.
 .PARAMETER Branch  The branch whose commits are merged into main.
 .PARAMETER Label   Snapshot label (default: branch name with non-alphanumerics replaced by '-').
+.PARAMETER Force   Deploy even when a post is going out or is due within 60 minutes (scripts/deploy-window.mjs).
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Branch feat/my-feature
 #>
 param(
   [Parameter(Mandatory=$true)]  [string] $Branch,
-  [Parameter(Mandatory=$false)] [string] $Label = ''
+  [Parameter(Mandatory=$false)] [string] $Label = '',
+  [Parameter(Mandatory=$false)] [switch] $Force
 )
 
 $ErrorActionPreference = 'Stop'
@@ -84,6 +86,23 @@ $oldMainSha = git rev-parse --short main 2>&1
 if ($LASTEXITCODE -ne 0) {
   Write-Error "Could not resolve main SHA: $oldMainSha"
   exit 1
+}
+
+# A deploy stops the app: never while a post is going out or is due within 60 minutes (6 Dec, Ep.13).
+# stdout only: under ErrorActionPreference=Stop, PowerShell 5.1 turns a redirected native stderr line into a stop
+$window = & node "$PSScriptRoot\deploy-window.mjs"
+$windowExit = $LASTEXITCODE
+$window | ForEach-Object { Write-Host $_ }
+if ($windowExit -eq 3 -and -not $Force) {
+  Write-Error "Deploy refused: a post is going out or is due soon (see above). Deploy after it, or pass -Force."
+  exit 1
+}
+if ($windowExit -ne 0 -and $windowExit -ne 3) {
+  if (-not $Force) {
+    Write-Error "Could not check the posting schedule (exit $windowExit). Fix that, or pass -Force."
+    exit 1
+  }
+  Write-Warning "Schedule check failed (exit $windowExit); continuing because of -Force."
 }
 
 # --- 3. Stop app --------------------------------------------------------------
