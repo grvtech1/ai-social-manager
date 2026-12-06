@@ -7,6 +7,7 @@ import { conflict, invalid, notFound } from '../core/errors.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
 import { answeredByApproval, PLATFORM_NAME, unreadableAdvice } from './publish-status.js';
 import { TEMPLATE_IDS, validateImagePost } from './spec.js';
+import { insideDir } from '../core/safe-paths.js';
 
 const PUBLIC_LINK = /^https:\/\/[^\s"'<>]+$/i;
 
@@ -87,7 +88,12 @@ function relInMedia(file) {
   return rel.split(path.sep).join('/');
 }
 
-export const absInMedia = (rel) => path.join(paths.media, ...String(rel).split('/'));
+/** A stored slide path (a restored backup can bring any value) as a file inside data/media; anything else is refused. */
+export function absInMedia(rel) {
+  const abs = path.join(paths.media, ...String(rel).split('/'));
+  if (!insideDir(paths.media, abs)) throw invalid('This slide file is not inside data/media');
+  return abs;
+}
 
 /** The rendered slides of a valid spec: the post goes to review (any old approval is gone with the old pictures). */
 export async function setRender(db, id, { spec, files, issues = [], renderDir = null, generation = null }) {

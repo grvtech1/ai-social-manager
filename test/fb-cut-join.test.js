@@ -195,3 +195,14 @@ test('fbVersionJob: an imported render with its own scene times uses the import 
   const stored = JSON.parse(db.get('SELECT timings_json FROM renders WHERE id = ?', renderId).timings_json);
   assert.ok(stored.scenes.every((s) => !('speechEnd' in s)), 'the stored scene times are not rewritten');
 });
+
+// Security review 6 Dec: a restore clears a network-path render folder to '' and path.join('', ...) would write the
+// Facebook cut into the app's working folder. No folder: the cut is skipped with a reason and nothing is written.
+test('makeFbVersion: a render with no folder is skipped with a reason and never written', async () => {
+  let called = false;
+  const join = async () => { called = true; return { file: 'x', seconds: 1 }; };
+  const render = { dir: '', video_path: path.join(paths.media, 'final.mp4'), duration_s: 101.3 };
+  const out = await makeFbVersion({ pkg: PKG, render, timings: { scenes: TIMINGS }, keep: KEEP, join });
+  assert.match(out?.rejected ?? '', /no render folder/);
+  assert.equal(called, false);
+});

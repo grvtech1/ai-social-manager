@@ -7,7 +7,7 @@ import { currentVersion, getItem } from '../../content/store.js';
 import { validateShotPlan, requireCompleteShotPlan } from '../../content/shot-plan.js';
 import { paths } from '../../config.js';
 import { conflict, invalid, MissingRequirementError, notFound } from '../../core/errors.js';
-import { insideDir } from '../../core/safe-paths.js';
+import { insideDir, isNetworkPath } from '../../core/safe-paths.js';
 import { assertJobActive } from '../../core/job-context.js';
 import { canonicalJson, nowIso, parseJson, sha256, sha256File } from '../../core/util.js';
 import { enqueue } from '../../jobs/queue.js';
@@ -27,7 +27,8 @@ const INPUT_KINDS = new Set(['image', 'generated_image', 'screenshot']);
 const identifier = (v) => typeof v === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(v);
 
 function ownedFile(file) {
-  if (typeof file !== 'string' || !path.isAbsolute(file) || !fs.existsSync(file)) return false;
+  // a network path is refused before any disk call (6 Dec security review)
+  if (typeof file !== 'string' || !path.isAbsolute(file) || isNetworkPath(file) || !fs.existsSync(file)) return false;
   const actual = fs.realpathSync(file);
   return fs.statSync(actual).isFile() && [paths.media, paths.uploads].some((root) => fs.existsSync(root) && insideDir(fs.realpathSync(root), actual));
 }

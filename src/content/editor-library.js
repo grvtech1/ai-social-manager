@@ -6,7 +6,7 @@ import { invalid, notFound } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { mediaUrl } from '../web/http.js';
 import { paths } from '../config.js';
-import { insideDir } from '../core/safe-paths.js';
+import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { editorSourcePackage } from './editor-source.js';
 import { ownedMediaFile } from './editor-preview.js';
 
@@ -16,7 +16,7 @@ export function editorMedia(db, {contentId,query = '',kind = null} = {}) {
   const q = query.toLowerCase().trim();
   return db.all("SELECT * FROM assets WHERE content_id = ? OR (kind = 'music' AND content_id IS NULL) ORDER BY created_at DESC LIMIT 2000",contentId)
     .filter((a) => (!kind || a.kind === kind) && (!q || [a.original_name,a.kind,a.license,a.attribution].some((s) => String(s ?? '').toLowerCase().includes(q))))
-    .map((a) => ({ id:a.id,name:a.original_name,kind:a.kind,sha256:a.sha256,license:a.license,rights:a.usage_rights,missing:!a.path || !fs.existsSync(a.path),url:a.path && insideDir(paths.data,a.path) ? mediaUrl(paths.data,a.path) : null }));
+    .map((a) => ({ id:a.id,name:a.original_name,kind:a.kind,sha256:a.sha256,license:a.license,rights:a.usage_rights,missing:!a.path || isNetworkPath(a.path) || !fs.existsSync(a.path),url:a.path && insideDir(paths.data,a.path) ? mediaUrl(paths.data,a.path) : null }));
 }
 
 export function listEditorPresets(db) {

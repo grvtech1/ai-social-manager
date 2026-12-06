@@ -119,6 +119,8 @@ export async function makeFbVersion({ pkg, render, timings, preset = 'veryfast',
   if (!plan) return null;
   // keep list was validated at enqueue time, but timings may have changed since — surface the reason so the job can skip honestly.
   if (plan.rejected) return { rejected: plan.rejected };
+  // a restore clears a render folder that pointed to another computer to '': never join onto the working folder
+  if (typeof render.dir !== 'string' || !render.dir) return { rejected: 'This video has no render folder on this PC. Render it again to make its Facebook version.' };
   const dest = path.join(render.dir, FB_FILE);
   const tmp = path.join(render.dir, FB_NEXT);
   let joined;
