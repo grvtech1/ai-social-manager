@@ -715,7 +715,8 @@ async function publishFacebook({ db, secrets, settings, post, pkg, render, cover
   const t = await facebookToken({ secrets });
   // A video longer than a Facebook Reel goes as its Facebook version (made after the render).
   const fb = render.duration_s > REEL_MAX_SECONDS ? parseJson(render.timings_json, {}).fbVersion ?? null : null;
-  const fbFile = fb ? path.join(render.dir, FB_FILE) : null;
+  // no folder (a restore cleared one that pointed to another computer): the Facebook version counts as not made
+  const fbFile = fb && typeof render.dir === 'string' && render.dir ? path.join(render.dir, FB_FILE) : null;
   if (render.duration_s > REEL_MAX_SECONDS && !(fbFile && fs.existsSync(fbFile))) throw new MissingRequirementError(`This video is ${Math.round(render.duration_s)} s, longer than a Facebook Reel (${REEL_MAX_SECONDS} s), and its Facebook version is not made yet`, publisherFbHint);
   // A needsReview cut (caption-derived timings or manual trigger) must be confirmed before publishing.
   publishFacebookGuard({ fb, fileExists: Boolean(fbFile && fs.existsSync(fbFile)) });
