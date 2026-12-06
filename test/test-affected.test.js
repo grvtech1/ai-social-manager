@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { importsOf, affectedTests } from '../scripts/test-affected.mjs';
+import { spawnSync } from 'node:child_process';
+import { importsOf, affectedTests, changedSince } from '../scripts/test-affected.mjs';
 
 function tree(files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'affected-'));
@@ -125,6 +126,84 @@ test('docs and deleted files select nothing; an import cycle does not loop', () 
   try {
     assert.deepEqual(affectedTests({ root, changed: ['docs/notes.md', 'src/gone.js'] }), { all: false, tests: [] });
     assert.deepEqual(affectedTests({ root, changed: ['src/b.js'] }).tests, ['test/a.test.js']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// --- review fixes (6 Dec): each case below selected 0 tests before ---
+
+test('template-literal and cache-busted dynamic imports are followed (facebook.test.js pattern)', () => {
+  const root = tree({
+    'src/publishing/facebook.js': 'export {};',
+    'test/fb.test.js': 'const fb = await import(`../src/publishing/facebook.js?t=${Date.now()}`);',
+    'test/q.test.js': "const m = await import('../src/publishing/facebook.js?v=2');",
+  });
+  try {
+    assert.deepEqual(affectedTests({ root, changed: ['src/publishing/facebook.js'] }).tests, ['test/fb.test.js', 'test/q.test.js']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('.md/.txt/.json data files under code folders and docs/ are followed, not skipped', () => {
+  const root = tree({
+    'src/voice/vocab.txt': 'a b',
+    'src/voice/vocab-check.js': "const words = fs.readFileSync(path.join(here, 'vocab.txt'), 'utf8');",
+    'test/vocab.test.js': "import '../src/voice/vocab-check.js';",
+    'docs/RULES.json': '{}',
+    'src/content/rules.js': "const rules = JSON.parse(fs.readFileSync(path.join(root, 'docs', 'RULES.json'), 'utf8'));",
+    'test/rules.test.js': "import '../src/content/rules.js';",
+    'test/fixtures/plan/script.md': '# x',
+    'test/plan.test.js': "const md = fs.readFileSync(path.join(here, 'fixtures', 'plan', 'script.md'), 'utf8');",
+    'src/content/labels.js': "export const label = 'see RULES.json for details';",
+    'test/labels.test.js': "import '../src/content/labels.js';",
+  });
+  try {
+    assert.deepEqual(affectedTests({ root, changed: ['src/voice/vocab.txt'] }).tests, ['test/vocab.test.js']);
+    assert.deepEqual(affectedTests({ root, changed: ['docs/RULES.json'] }).tests, ['test/rules.test.js'], 'a name in app code counts only where the file is opened');
+    assert.deepEqual(affectedTests({ root, changed: ['test/fixtures/plan/script.md'] }).tests, ['test/plan.test.js']);
+    assert.deepEqual(affectedTests({ root, changed: ['README.md', 'CHANGELOG.md'] }), { all: false, tests: [] }, 'root notes select nothing');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('a test walking a nested folder (src/qc, public/css) runs for a change inside it', () => {
+  const root = tree({
+    'src/qc/new-check.js': '',
+    'public/css/new.css': '',
+    'test/qc-classes.test.js': "for (const f of fs.readdirSync(path.join(SRC, 'qc'))) {}",
+    'test/theme.test.js': "const files = globSync('public/css/*.css');",
+    'test/other.test.js': "fs.readdirSync(path.join(SRC, 'media'));",
+  });
+  try {
+    assert.deepEqual(affectedTests({ root, changed: ['src/qc/new-check.js'] }).tests, ['test/qc-classes.test.js']);
+    assert.deepEqual(affectedTests({ root, changed: ['public/css/new.css'] }).tests, ['test/theme.test.js']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('changedSince lists both sides of a rename and new untracked files', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'affected-git-'));
+  const git = (...args) => {
+    const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'test');
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'export const a = 1;\n'.repeat(5));
+    git('add', '.');
+    git('commit', '-q', '-m', 'one');
+    git('checkout', '-q', '-b', 'work');
+    git('mv', 'src/a.js', 'src/b.js');
+    git('commit', '-q', '-m', 'rename');
+    fs.writeFileSync(path.join(root, 'src', 'new.js'), '');
+    assert.deepEqual(changedSince(root, 'main'), ['src/a.js', 'src/b.js', 'src/new.js']);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

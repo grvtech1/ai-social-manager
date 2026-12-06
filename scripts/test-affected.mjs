@@ -7,11 +7,14 @@
 //   node scripts/test-affected.mjs --list          only print the chosen test files
 //
 // A test is chosen when it reaches a changed file through any chain of:
-//   1. relative imports (static, re-export, side-effect, literal dynamic import);
-//   2. a test file writing the file's name in a string (path.join(..., 'runner.mjs'), a spawned script, '/v2/app.js');
-//   3. a test file walking the whole folder the file sits in (it calls readdir/glob and names 'src', 'public', ...).
-// Package files, test/env.mjs and anything outside the code folders (not docs) mean: run the full suite.
-// Exit codes: the test run's own code; 2 = the change needs the full suite (nothing run); 1 = could not decide.
+//   1. relative imports (static, re-export, side-effect, dynamic, template or ?cache-busted dynamic import);
+//   2. a file writing the file's name in a string: any string in a test file (path.join(..., 'runner.mjs'), a served
+//      '/v2/app.js'); in app code only on lines that open, spawn or import it (workers, data files);
+//   3. a test file walking a folder the changed file sits in (it calls readdir/glob and names 'src', 'qc', 'css', ...).
+// Root *.md, .github/ and graphify-out/ select nothing. test/env.mjs and anything outside src/, test/, scripts/,
+// public/, docs/ (package files, configs) mean: run the full suite.
+// Exit codes: the test run's own code; 2 = the change needs the full suite (nothing run); 4 = a change no test reaches;
+// 1 = could not decide or could not run.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -19,44 +22,61 @@ import { fileURLToPath } from 'node:url';
 
 const CODE = /\.(m|c)?js$/;
 const CODE_DIRS = ['src', 'test', 'scripts', 'public'];
-const DOCS = /(^docs\/|\.md$|\.txt$|^\.github\/|^graphify-out\/)/;
+// Changes here go through the index too (tests and src read docs/*.md, docs/*.json); only these select nothing:
+const GRAPH_DIRS = [...CODE_DIRS, 'docs'];
+const SKIP = /^([^/]+\.md|\.github\/.*|graphify-out\/.*)$/;
 const RUN_ALL = new Set(['test/env.mjs']);
 const IMPORT_RES = [
   /\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/g,
   /\bimport\s*['"](\.{1,2}\/[^'"]+)['"]/g,
-  /\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g,
+  /\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*[,)]/g,
+  /\bimport\(\s*`(\.{1,2}\/[^`]+)`/g,
 ];
 const STRING_RE = /(['"`])([^'"`\r\n]{1,300})\1/g;
 const FILE_NAME = /^[A-Za-z0-9_.@-]+\.[A-Za-z0-9]+$/;
+const FOLDER_NAME = /^[A-Za-z0-9_@-]+$/;
 const SCANS = /\b(readdirSync|readdir|opendirSync|globSync|glob)\s*\(/;
+// In app code a file name counts only on a line that opens, runs or imports it (not in labels or messages).
+const OPENS = /\b(path\.(join|resolve)|new URL|spawn|spawnSync|fork|execFile|execFileSync|Worker|readFileSync|readFile|import\()/;
 
 const posix = (p) => p.split(path.sep).join('/');
+/** './x.js?t=1' -> './x.js'; `./x-${n}.js` -> './x-' (a template part is cut off). */
+const cleanSpec = (s) => s.split('${')[0].replace(/[?#].*$/, '');
 
-/** Absolute paths of the relative modules a file imports (static, re-export, side-effect, literal dynamic). */
+/** Absolute paths of the relative modules a file imports (static, re-export, side-effect, dynamic, cache-busted). */
 export function importsOf(file, text) {
   const dir = path.dirname(path.resolve(file));
   const found = new Set();
   for (const re of IMPORT_RES) {
-    for (const m of text.matchAll(re)) found.add(path.resolve(dir, m[1]));
+    for (const m of text.matchAll(re)) {
+      const spec = cleanSpec(m[1]);
+      if (CODE.test(spec) || spec.endsWith('.json')) found.add(path.resolve(dir, spec));
+    }
   }
   return [...found];
 }
 
-/** File names (last path segment, with an extension) written in the text's string literals. */
-function namesIn(text) {
+/** File names (last path segment, with an extension) written in string literals of the text (or of some lines). */
+function namesIn(text, lineFilter = null) {
   const names = new Set();
-  for (const m of text.matchAll(STRING_RE)) {
-    const last = m[2].split(/[\\/]/).pop();
+  const source = lineFilter ? text.split(/\r?\n/).filter((l) => lineFilter.test(l)).join('\n') : text;
+  for (const m of source.matchAll(STRING_RE)) {
+    const last = cleanSpec(m[2]).split(/[\\/]/).pop();
     if (FILE_NAME.test(last)) names.add(last);
   }
   return names;
 }
 
-/** Code folders this file walks whole: it calls readdir/glob and a string ends in the folder ('src', '../public'). */
+/** Folders this file walks whole: it calls readdir/glob, and a string ends in the folder name ('src', '../public/css/'). */
 function foldersScanned(text) {
   if (!SCANS.test(text)) return [];
-  const ends = new Set([...text.matchAll(STRING_RE)].map((m) => m[2].split(/[\\/]/).pop()));
-  return CODE_DIRS.filter((d) => ends.has(d));
+  const ends = new Set();
+  for (const m of text.matchAll(STRING_RE)) {
+    const value = cleanSpec(m[2]).split('*')[0]; // 'public/css/*.css' -> 'public/css/'
+    const last = value.replace(/[\\/]+$/, '').split(/[\\/]/).pop();
+    if (FOLDER_NAME.test(last)) ends.add(last);
+  }
+  return [...ends];
 }
 
 function codeFiles(root) {
@@ -92,20 +112,20 @@ function buildIndex(root) {
   for (const file of codeFiles(root)) {
     const text = fs.readFileSync(file, 'utf8');
     for (const dep of importsOf(file, text)) add(importers, dep, file);
-    // Names and folder walks count only in test files: app modules that walk src/ (covers, the cloud bundle) would
-    // otherwise chain every change to everything.
-    if (!file.startsWith(testDir)) continue;
-    for (const name of namesIn(text)) add(mentioners, name, file);
-    for (const dir of foldersScanned(text)) add(scanners, dir, file);
+    const inTest = file.startsWith(testDir);
+    // App code names a file only where it opens/spawns/imports it (workers, data files). Folder walks count only in
+    // test files: app modules that walk src/ (covers, the cloud bundle) would otherwise chain every change to everything.
+    for (const name of namesIn(text, inTest ? null : OPENS)) add(mentioners, name, file);
+    if (inTest) for (const dir of foldersScanned(text)) add(scanners, dir, file);
   }
   return { importers, mentioners, scanners };
 }
 
-/** Why this changed path needs the whole suite, or null when the index covers it (or it is docs). */
+/** Why this changed path needs the whole suite, or null when the index covers it (or it selects nothing). */
 function runAllReason(rel) {
-  if (DOCS.test(rel)) return null;
+  if (SKIP.test(rel)) return null;
   if (RUN_ALL.has(rel)) return `${rel} sets up every test`;
-  if (!CODE_DIRS.includes(rel.split('/')[0])) return `${rel} is outside ${CODE_DIRS.join('/, ')}/`;
+  if (!GRAPH_DIRS.includes(rel.split('/')[0])) return `${rel} is outside ${GRAPH_DIRS.join('/, ')}/`;
   return null;
 }
 
@@ -121,12 +141,13 @@ export function affectedTests({ root, changed }) {
     const reason = runAllReason(rel);
     if (reason) return { all: true, reason, tests: [] };
   }
-  const start = rels.filter((r) => !DOCS.test(r)).map((r) => path.resolve(root, r));
+  const start = rels.filter((r) => !SKIP.test(r)).map((r) => path.resolve(root, r));
   if (!start.length) return { all: false, tests: [] };
   const { importers, mentioners, scanners } = buildIndex(root);
   const reachers = (file) => [...(importers.get(file) ?? []), ...(mentioners.get(path.basename(file)) ?? [])];
-  // A folder walk reads the changed file itself, so it counts from the changed files only, not along the chain.
-  const walkers = rels.flatMap((rel) => scanners.get(rel.split('/')[0]) ?? []);
+  // A folder walk reads the changed file itself, so it counts from the changed files only, not along the chain;
+  // any folder the file sits in counts (src/qc/x.js is walked by a test of 'qc' and by a test of 'src').
+  const walkers = rels.filter((r) => !SKIP.test(r)).flatMap((rel) => rel.split('/').slice(0, -1).flatMap((d) => scanners.get(d) ?? []));
   const seen = new Set([...start, ...walkers]);
   const queue = [...start, ...walkers];
   while (queue.length) {
@@ -154,8 +175,9 @@ function git(root, args) {
 /** Changed paths vs base: committed on this branch, staged/unstaged, and new untracked files. */
 export function changedSince(root, base) {
   const all = new Set([
-    ...git(root, ['diff', '--name-only', `${base}...HEAD`]),
-    ...git(root, ['diff', '--name-only', 'HEAD']),
+    // --no-renames: a rename lists the old path too, so tests still importing the old name are found.
+    ...git(root, ['diff', '--name-only', '--no-renames', `${base}...HEAD`]),
+    ...git(root, ['diff', '--name-only', '--no-renames', 'HEAD']),
     ...git(root, ['ls-files', '--others', '--exclude-standard']),
   ]);
   return [...all].sort();
@@ -183,6 +205,12 @@ function main(argv) {
   }
   console.log(`${changed.length} changed file(s) vs ${base} -> ${r.tests.length} test file(s)`);
   for (const t of r.tests) console.log(`  ${t}`);
+  if (changed.some((c) => c.startsWith('src/reels/engine/'))) console.log('Engine files changed: also run npm run test:engine');
+  const untested = changed.filter((c) => !SKIP.test(c));
+  if (!r.tests.length && untested.length) {
+    console.log(`No test reaches: ${untested.join(', ')}. Add a test, or run npm test.`);
+    return 4;
+  }
   if (argv.includes('--list') || !r.tests.length) return 0;
   // Same flags as the npm test script; TEMP under node_modules so test imports still resolve packages.
   const tmp = path.join(root, 'node_modules', '.suite-tmp');
@@ -190,9 +218,21 @@ function main(argv) {
   const run = spawnSync(process.execPath, [
     '--disable-warning=ExperimentalWarning', '--import', './test/env.mjs', '--test', '--test-concurrency=1', ...r.tests,
   ], { cwd: root, stdio: 'inherit', env: { ...process.env, TEMP: tmp, TMP: tmp } });
-  return run.status ?? 1;
+  if (run.error || run.status === null) {
+    console.error(`The test run did not start or was stopped: ${run.error?.message ?? run.signal}`);
+    return 1;
+  }
+  return run.status;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// realpath both sides: Node resolves the main module through junctions/symlinks, argv[1] keeps the link path.
+const realOrSelf = (p) => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
+if (process.argv[1] && realOrSelf(process.argv[1]) === realOrSelf(fileURLToPath(import.meta.url))) {
   process.exitCode = main(process.argv.slice(2));
 }
