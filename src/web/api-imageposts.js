@@ -63,7 +63,11 @@ function parse(schema, body) {
   return r.data;
 }
 
-const fileUrl = (rel) => (rel ? mediaUrl(paths.data, absInMedia(rel)) : null);
+// a stored slide path outside data/media shows as no picture instead of breaking the whole list
+const fileUrl = (rel) => {
+  if (!rel) return null;
+  try { return mediaUrl(paths.data, absInMedia(rel)); } catch { return null; }
+};
 
 /** postId → the platforms a publish job is queued or running for right now (nothing is "unconfirmed" while it works). */
 function publishingNow(db) {

@@ -25,21 +25,22 @@ const PATH_COLUMNS = {
 /**
  * Every restore: a stored path that names another computer (\\host\share, //host/share) or is not text (a BLOB comes
  * back as a Uint8Array, which fs opens) is cleared, so no later disk call can make Windows send his login hash to that
- * host (6 Dec security review). NULL where the column allows it, else '' (both read as a missing file).
+ * host (6 Dec security review). Set to '' (reads as a missing file), never NULL: code that path.resolve()s these
+ * columns throws on NULL. One set-based UPDATE per column, never by rowid: a crafted table can declare its own "rowid"
+ * column and make a by-rowid update match nothing. Then every value is checked again with isNetworkPath; one left over
+ * throws, which refuses the restore (the caller's transaction keeps the current data).
  */
 function clearNetworkPaths(snapshot) {
   let cleared = 0;
   for (const [table, columns] of Object.entries(PATH_COLUMNS)) {
     const info = snapshot.prepare(`PRAGMA table_info(${table})`).all(); // empty when an older backup has no such table
     for (const column of columns) {
-      const col = info.find((c) => c.name === column);
-      if (!col) continue;
-      const update = snapshot.prepare(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`);
-      for (const row of snapshot.prepare(`SELECT rowid AS rid, ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`).all()) {
-        if (!isNetworkPath(row.value)) continue;
-        update.run(col.notnull ? '' : null, row.rid);
-        cleared += 1;
-      }
+      if (!info.some((c) => c.name === column)) continue;
+      // the same rule as isNetworkPath: not text, or the first two characters are each / or \
+      const foreign = `${column} IS NOT NULL AND (typeof(${column}) <> 'text' OR (substr(${column}, 1, 1) IN ('/', '\\') AND substr(${column}, 2, 1) IN ('/', '\\')))`;
+      cleared += Number(snapshot.prepare(`UPDATE ${table} SET ${column} = '' WHERE ${foreign}`).run().changes);
+      const left = snapshot.prepare(`SELECT ${column} AS value FROM ${table} WHERE ${column} IS NOT NULL`).all().filter((r) => isNetworkPath(r.value)).length;
+      if (left) throw new Error(`The restored copy still has ${left} file path(s) in ${table}.${column} that point to another computer; the restore was refused`);
     }
   }
   return cleared ? [`${cleared} file path${cleared === 1 ? '' : 's'} pointing to another computer cleared`] : [];
