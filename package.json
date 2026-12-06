@@ -10,6 +10,7 @@
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/server.js",
     "test": "node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/*.test.js",
+    "test:affected": "node --disable-warning=ExperimentalWarning scripts/test-affected.mjs",
     "test:failed": "node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 --test-rerun-failures=.test-rerun-state.json test/*.test.js",
     "test:shuffle": "node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 --test-randomize test/*.test.js",
     "test:engine": "node --disable-warning=ExperimentalWarning test/engine/run.mjs",

@@ -1,0 +1,198 @@
+// Fast test lane (workflow upgrade #4, 6 Dec). Finds the test files a change can reach and runs only those: minutes
+// instead of the 2-hour suite. It is a quick check while working; the full suite (npm test) still runs before every
+// release merge and deploy.
+//
+//   node scripts/test-affected.mjs                 changes vs main (commits + working tree + new files), then run them
+//   node scripts/test-affected.mjs --base <ref>    compare with another ref
+//   node scripts/test-affected.mjs --list          only print the chosen test files
+//
+// A test is chosen when it reaches a changed file through any chain of:
+//   1. relative imports (static, re-export, side-effect, literal dynamic import);
+//   2. a test file writing the file's name in a string (path.join(..., 'runner.mjs'), a spawned script, '/v2/app.js');
+//   3. a test file walking the whole folder the file sits in (it calls readdir/glob and names 'src', 'public', ...).
+// Package files, test/env.mjs and anything outside the code folders (not docs) mean: run the full suite.
+// Exit codes: the test run's own code; 2 = the change needs the full suite (nothing run); 1 = could not decide.
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const CODE = /\.(m|c)?js$/;
+const CODE_DIRS = ['src', 'test', 'scripts', 'public'];
+const DOCS = /(^docs\/|\.md$|\.txt$|^\.github\/|^graphify-out\/)/;
+const RUN_ALL = new Set(['test/env.mjs']);
+const IMPORT_RES = [
+  /\bfrom\s*['"](\.{1,2}\/[^'"]+)['"]/g,
+  /\bimport\s*['"](\.{1,2}\/[^'"]+)['"]/g,
+  /\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g,
+];
+const STRING_RE = /(['"`])([^'"`\r\n]{1,300})\1/g;
+const FILE_NAME = /^[A-Za-z0-9_.@-]+\.[A-Za-z0-9]+$/;
+const SCANS = /\b(readdirSync|readdir|opendirSync|globSync|glob)\s*\(/;
+
+const posix = (p) => p.split(path.sep).join('/');
+
+/** Absolute paths of the relative modules a file imports (static, re-export, side-effect, literal dynamic). */
+export function importsOf(file, text) {
+  const dir = path.dirname(path.resolve(file));
+  const found = new Set();
+  for (const re of IMPORT_RES) {
+    for (const m of text.matchAll(re)) found.add(path.resolve(dir, m[1]));
+  }
+  return [...found];
+}
+
+/** File names (last path segment, with an extension) written in the text's string literals. */
+function namesIn(text) {
+  const names = new Set();
+  for (const m of text.matchAll(STRING_RE)) {
+    const last = m[2].split(/[\\/]/).pop();
+    if (FILE_NAME.test(last)) names.add(last);
+  }
+  return names;
+}
+
+/** Code folders this file walks whole: it calls readdir/glob and a string ends in the folder ('src', '../public'). */
+function foldersScanned(text) {
+  if (!SCANS.test(text)) return [];
+  const ends = new Set([...text.matchAll(STRING_RE)].map((m) => m[2].split(/[\\/]/).pop()));
+  return CODE_DIRS.filter((d) => ends.has(d));
+}
+
+function codeFiles(root) {
+  const out = [];
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) walk(full);
+      else if (CODE.test(e.name)) out.push(full);
+    }
+  };
+  for (const d of CODE_DIRS) walk(path.join(root, d));
+  return out;
+}
+
+/** Who reaches whom: importers by imported path, mentioners by file name, scanners by folder. */
+function buildIndex(root) {
+  const importers = new Map();
+  const mentioners = new Map();
+  const scanners = new Map();
+  const add = (map, key, file) => {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(file);
+  };
+  const testDir = path.join(root, 'test') + path.sep;
+  for (const file of codeFiles(root)) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const dep of importsOf(file, text)) add(importers, dep, file);
+    // Names and folder walks count only in test files: app modules that walk src/ (covers, the cloud bundle) would
+    // otherwise chain every change to everything.
+    if (!file.startsWith(testDir)) continue;
+    for (const name of namesIn(text)) add(mentioners, name, file);
+    for (const dir of foldersScanned(text)) add(scanners, dir, file);
+  }
+  return { importers, mentioners, scanners };
+}
+
+/** Why this changed path needs the whole suite, or null when the index covers it (or it is docs). */
+function runAllReason(rel) {
+  if (DOCS.test(rel)) return null;
+  if (RUN_ALL.has(rel)) return `${rel} sets up every test`;
+  if (!CODE_DIRS.includes(rel.split('/')[0])) return `${rel} is outside ${CODE_DIRS.join('/, ')}/`;
+  return null;
+}
+
+const isSuiteTest = (rel) => /^test\/[^/]+\.test\.js$/.test(rel);
+
+/**
+ * { all: false, tests: [repo-relative test files, sorted] } or { all: true, reason, tests: [] }.
+ * changed: repo-relative paths (either slash). Deleted files simply have nothing pointing at them any more.
+ */
+export function affectedTests({ root, changed }) {
+  const rels = changed.map((c) => posix(c).replace(/^\.\//, ''));
+  for (const rel of rels) {
+    const reason = runAllReason(rel);
+    if (reason) return { all: true, reason, tests: [] };
+  }
+  const start = rels.filter((r) => !DOCS.test(r)).map((r) => path.resolve(root, r));
+  if (!start.length) return { all: false, tests: [] };
+  const { importers, mentioners, scanners } = buildIndex(root);
+  const reachers = (file) => [...(importers.get(file) ?? []), ...(mentioners.get(path.basename(file)) ?? [])];
+  // A folder walk reads the changed file itself, so it counts from the changed files only, not along the chain.
+  const walkers = rels.flatMap((rel) => scanners.get(rel.split('/')[0]) ?? []);
+  const seen = new Set([...start, ...walkers]);
+  const queue = [...start, ...walkers];
+  while (queue.length) {
+    for (const next of reachers(queue.shift())) {
+      if (!seen.has(next)) {
+        seen.add(next);
+        queue.push(next);
+      }
+    }
+  }
+  const tests = [...seen]
+    .filter((f) => fs.existsSync(f))
+    .map((f) => posix(path.relative(root, f)))
+    .filter(isSuiteTest)
+    .sort();
+  return { all: false, tests };
+}
+
+function git(root, args) {
+  const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${(r.stderr || '').trim()}`);
+  return r.stdout.split(/\r?\n/).filter(Boolean);
+}
+
+/** Changed paths vs base: committed on this branch, staged/unstaged, and new untracked files. */
+export function changedSince(root, base) {
+  const all = new Set([
+    ...git(root, ['diff', '--name-only', `${base}...HEAD`]),
+    ...git(root, ['diff', '--name-only', 'HEAD']),
+    ...git(root, ['ls-files', '--others', '--exclude-standard']),
+  ]);
+  return [...all].sort();
+}
+
+function main(argv) {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const baseAt = argv.indexOf('--base');
+  const base = baseAt >= 0 ? argv[baseAt + 1] : 'main';
+  if (!base || base.startsWith('-')) {
+    console.error('--base needs a git ref, for example --base main');
+    return 1;
+  }
+  let changed;
+  try {
+    changed = changedSince(root, base);
+  } catch (err) {
+    console.error(`Could not list the changed files: ${err.message}`);
+    return 1;
+  }
+  const r = affectedTests({ root, changed });
+  if (r.all) {
+    console.log(`Full suite needed: ${r.reason}. Run: npm test`);
+    return 2;
+  }
+  console.log(`${changed.length} changed file(s) vs ${base} -> ${r.tests.length} test file(s)`);
+  for (const t of r.tests) console.log(`  ${t}`);
+  if (argv.includes('--list') || !r.tests.length) return 0;
+  // Same flags as the npm test script; TEMP under node_modules so test imports still resolve packages.
+  const tmp = path.join(root, 'node_modules', '.suite-tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const run = spawnSync(process.execPath, [
+    '--disable-warning=ExperimentalWarning', '--import', './test/env.mjs', '--test', '--test-concurrency=1', ...r.tests,
+  ], { cwd: root, stdio: 'inherit', env: { ...process.env, TEMP: tmp, TMP: tmp } });
+  return run.status ?? 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main(process.argv.slice(2));
+}
