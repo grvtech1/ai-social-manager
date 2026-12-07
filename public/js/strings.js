@@ -56,6 +56,7 @@ export const NEXT_BUTTON = Object.freeze({
   manual: 'Add post link',
   numbers: 'Add performance numbers',
   regen: 'Try again',
+  aivoice: 'Make the AI voice',
   qc: 'Run quality check',
   render: 'Render',
   script: 'Write script',
@@ -96,7 +97,6 @@ export const STUDIO_FILTERS = Object.freeze([
 // ---------------------------------------------------------------------------
 export const STUDIO = Object.freeze({
   productionSectionLabel: 'Make video',
-  moreActionsLabel: 'More actions',
   animatedVideoBtn: 'Make animated video',
   animatedVideoTooltip: 'Animated avatar video — lip-synced, from the rig',
   hinglishVersionBtn: 'Hinglish version',
@@ -127,8 +127,6 @@ export const STUDIO = Object.freeze({
   // C2: production-row tool buttons (Slice 1)
   editVideoBtn: 'Edit video',
   aiVoiceBtn: 'AI voice video',
-  toolsMoreBtn: '…',
-  toolsMoreLabel: 'More actions',
 });
 
 // ---------------------------------------------------------------------------

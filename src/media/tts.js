@@ -291,7 +291,7 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
     costUsd = result.costUsd;
     ttsWords = result.words;
   }
-  else throw new MissingRequirementError('Uploaded narration is handled separately', null);
+  else throw new MissingRequirementError('This video has no voice yet. Press "AI voice video" or "Record yourself", then make the video again.', 'Open the video and press "AI voice video" to make the voice, or "Record yourself" to record it.');
   for (const j of jobs) {
     if (!fs.existsSync(j.raw) || fs.statSync(j.raw).size < 1000) throw new IntegrationError(`The voice engine produced no audio for scene ${j.sceneId}`);
     await normaliseWav(j.raw, j.file);

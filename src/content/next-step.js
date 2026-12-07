@@ -1,5 +1,6 @@
 // One concrete action, based on current inputs, jobs and target-platform results.
 import { isTasteCheck } from '../qc/override.js';
+import { isNoVoice } from '../../public/js/no-voice.js';
 const STATE_LABELS = Object.freeze({ idea: 'idea', researched: 'idea researched', scripted: 'script ready', rendered: 'rendered', review_required: 'ready for your review', approved: 'approved', scheduled: 'scheduled', uploading: 'uploading', published: 'published', rejected: 'rejected', failed: 'failed', cancelled: 'cancelled', expired: 'expired' });
 export const stateLabel = state => STATE_LABELS[state] ?? String(state ?? '').replace(/_/g, ' ');
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
@@ -84,6 +85,8 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
   }
   if (item.state === 'scheduled' || item.state === 'uploading') return { who: 'you', text: 'Open Publishing to check the scheduled/uploading post. Publish not confirmed yet.', action: 'posts' };
   if (item.state === 'rendered') return { who: 'you', text: 'Render is ready; run QC before reviewing.', action: 'qc' };
+  // no voice yet: trying again would fail again, so say what is missing and open the AI voice tool
+  if (item.state === 'failed' && isNoVoice(item.state_reason)) return { who: 'you', text: 'This video has no voice yet. Make the AI voice, or record it yourself.', action: 'aivoice' };
   if (item.state === 'failed') return { who: 'you', text: `Something failed${item.state_reason ? `: ${item.state_reason}` : ''}. Check job error, then retry.`, action: 'regen' };
   // Lines that are in no take and have no decision yet block the AI Edit join. Show this before the
   // generic "create preview" step so he knows exactly why the render is not starting on its own.

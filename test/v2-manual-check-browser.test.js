@@ -148,8 +148,7 @@ for (const width of [390, 1280]) {
     assert.doesNotMatch(all, /Uploading now|sending it out|upload failed/);
     assert.ok(all.includes('Needs your check'), 'the Publishing tab says so');
     if (width >= 600) assert.ok((await evalJs('document.querySelector("#vlist").textContent')).includes('Instagram needs your check'), 'the list row');
-    await evalJs('document.querySelector("#vdetail .vd-acts .pp-menu__btn").click()');
-    assert.ok((await evalJs('[...document.querySelectorAll("#vdetail .pp-menu__item")].map((b) => b.textContent.trim())')).includes('I posted it myself…'));
+    assert.ok((await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn")].map((b) => b.textContent.trim())')).includes('I posted it myself…'), 'the tools panel has it too, in plain sight');
     if (width < 600) {
       const heights = await evalJs(`[${button('manual-check-link')}, ${button('manual-check-retry')}].map((b) => Math.round(b.getBoundingClientRect().height))`);
       assert.ok(heights.every((h) => h >= 44), `44 px targets (${heights})`);
@@ -254,8 +253,7 @@ test('the old Studio does not offer it for a video the app is simply uploading',
 test('the new video page still offers the link after he rejected the video', { skip }, async () => {
   const { evalJs, until, open } = await boot();
   await open({ query: '&approval=0' });
-  await evalJs('document.querySelector("#vdetail .vd-acts .pp-menu__btn").click()');
-  assert.ok((await evalJs('[...document.querySelectorAll("#vdetail .pp-menu__item")].map((b) => b.textContent.trim())')).includes('I posted it myself…'));
+  assert.ok((await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn")].map((b) => b.textContent.trim())')).includes('I posted it myself…'));
   await evalJs(`${button('manual-check-link')}.click()`);
   assert.equal(await until('Boolean(document.querySelector("#modal-root [name=url]"))'), true);
 });

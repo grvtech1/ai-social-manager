@@ -124,13 +124,13 @@ test('studio tab names: Comment DM offer → DM setup', () => {
   assert.ok(studioSrc.includes("'DM setup'"),             "new tab name 'DM setup' not found");
 });
 
-// ── A8.3: "More tools" → "More actions" ───────────────────────────────────────
+// ── A8.3: "More tools" → "More actions" (7 Dec: the dropdown went, its tools are visible buttons of the row) ──
 
-test('"More tools" summary label → "More actions"', () => {
+test('no "More tools" summary label and no Hinglish "Aur options" in studio.js; the tool row has no "More actions" dropdown', () => {
   assert.ok(!studioSrc.includes('>More tools<'), 'old label "More tools" still present in studio.js');
   assert.ok(!studioSrc.includes('>Aur options<'), '"Aur options" Hinglish label should not be in studio.js');
-  assert.ok(studioSrc.includes('STUDIO.moreActionsLabel'), 'studio.js should use STUDIO.moreActionsLabel for this section');
-  assert.ok(stringsSrc.includes("moreActionsLabel: 'More actions'"), 'STUDIO.moreActionsLabel should be "More actions"');
+  assert.ok(!studioSrc.includes('STUDIO.moreActionsLabel'), 'the dropdown label is not used: there is no dropdown');
+  assert.ok(!stringsSrc.includes('moreActionsLabel'), 'and the string is gone');
 });
 
 // ── A8.4: "Your next step" / NEXT_WHO → plain English ─────────────────────────

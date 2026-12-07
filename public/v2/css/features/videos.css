@@ -53,12 +53,18 @@
 [data-kind="v2"] .vd-title { margin: 0; font-size: 1.75rem; line-height: 2.25rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
 [data-kind="v2"] .vd-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); margin: 0; }
 [data-kind="v2"] .vd-hint { color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
-/* The actions next to Edit video (9 Nov fix): the everyday buttons and one More menu that opens under its own button. */
-[data-kind="v2"] .vd-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-2); margin: 0; }
-[data-kind="v2"] .vd-menu__t { display: inline-flex; align-items: center; gap: var(--pp-space-1-5); }
-[data-kind="v2"] .vd-acts .pp-menu__list { inset-inline-start: 0; inset-inline-end: auto; min-inline-size: 18rem; }
+/* The tools panel (7 Dec): every tool a small outlined button, in up to three groups under a small bold heading; no menu. */
+[data-kind="v2"] .vd-acts { --pp-space-4: var(--pp-space-3); --pp-ctl-h: 1.875rem; display: grid; gap: var(--pp-space-2); margin: 0; } /* --pp-space-4 is the side padding of a button: tighter here so more fit in a row; 1.875rem (30 px) is the small size, so the panel stays about 240 px tall on a laptop */
+@media (pointer: coarse), (max-width: 47.99rem) { [data-kind="v2"] .vd-acts { --pp-ctl-h: var(--pp-target); } } /* a phone or a touch screen: the 44 px touch size, as tokens.css does */
+/* a group: its heading in a fixed left column, its buttons to the right, so every row starts at the same edge (the phone stacks them: see the vd container block) */
+[data-kind="v2"] .vd-acts__g { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--pp-space-2); align-items: start; min-width: 0; }
+[data-kind="v2"] .vd-acts__h { display: flex; align-items: center; min-height: var(--pp-ctl-h); margin: 0; color: var(--pp-text); font: 700 .8125rem/1rem var(--pp-font-ui); } /* level with the first row of buttons */
+[data-kind="v2"] .vd-acts__row { display: flex; flex-wrap: wrap; gap: var(--pp-space-1) var(--pp-space-2); min-width: 0; }
 [data-kind="v2"] .vd-note { margin: 0; color: var(--pp-text-2); }
 [data-kind="v2"] .vd-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); grid-template-areas: "player status" "player tabs" "player numbers"; grid-template-rows: auto auto 1fr; gap: var(--pp-space-6) var(--pp-space-8); align-items: start; }
+/* the tools panel sits in the grid, right under the status box and before the tabs, at every stage (on a phone in review and publishing it follows the tabs) */
+[data-kind="v2"] .vd-grid:has(> .vd-tools) { grid-template-areas: "player status" "player tools" "player tabs" "player numbers"; grid-template-rows: auto auto auto 1fr; }
+[data-kind="v2"] .vd-grid > .vd-tools { grid-area: tools; min-width: 0; }
 [data-kind="v2"] .vd-grid > .vd-player { grid-area: player; display: grid; gap: var(--pp-space-3); min-width: 0; }
 [data-kind="v2"] .vd-grid > .vd-status { grid-area: status; min-width: 0; }
 [data-kind="v2"] .vd-status > .statusbox { grid-template-columns: minmax(0, 1fr); }
@@ -177,14 +183,17 @@
   [data-kind="v2"] .vd-draft { display: flex; align-items: center; gap: var(--pp-space-3); }
   [data-kind="v2"] .vd-draft .stage { flex: none; width: 3.375rem; margin: 0; }
   [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "player" "tabs" "numbers"; grid-template-rows: auto; }
+  [data-kind="v2"] .vd-grid:has(> .vd-tools) { grid-template-areas: "status" "tools" "player" "tabs" "numbers"; grid-template-rows: auto; }
+  [data-kind="v2"] .vdetail[data-review-compact] .vd-grid:has(> .vd-tools) { grid-template-areas: "status" "player" "tabs" "tools" "numbers"; }
+  [data-kind="v2"] .vdetail[data-publish-stage] .vd-grid:has(> .vd-tools) { grid-template-areas: "status" "tabs" "tools" "player" "numbers"; }
   /* only the picture stays 240 px; its steps and checks use the full width (Hallmark 26 Nov: in 240 px every check broke onto 2-3 lines) */
   [data-kind="v2"] .stage { width: 100%; margin: 0; } /* beats layout.css's 240 px stage (the features layer wins) */
   [data-kind="v2"] .stage :is(.pp-player__stage, .poster) { width: min(15rem, 100%); margin-inline: auto; }
-  /* the More list opens under the whole row (never off the side of a phone) and every action is a 44 px target */
-  [data-kind="v2"] .vd-acts { position: relative; }
-  [data-kind="v2"] .vd-acts .pp-menu { position: static; }
-  [data-kind="v2"] .vd-acts .pp-menu__list { inset-inline: 0 auto; max-inline-size: 100%; }
-  [data-kind="v2"] .vd-acts :is(.btn, .pp-menu__btn, .pp-menu__item) { min-height: var(--pp-target); }
+  /* every tool is a 44 px target on a phone */
+  [data-kind="v2"] .vd-acts .btn { min-height: var(--pp-target); }
+  [data-kind="v2"] .vd-acts__g { grid-template-columns: minmax(0, 1fr); gap: var(--pp-space-1); } /* a phone: the heading on its own line above its buttons */
+  [data-kind="v2"] .vd-acts__h { min-height: 0; }
+  [data-kind="v2"] .vd-acts { gap: var(--pp-space-3); }
 }
 
 /* ===== The action dialogs (Regenerate, Reject, Export, Only on the laptop): drawn in a native <dialog>, outside #view, like Change time. */

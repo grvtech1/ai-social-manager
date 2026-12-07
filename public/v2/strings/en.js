@@ -176,6 +176,8 @@ export const STRINGS = deepFreeze({
     },
     status: {
       fix: 'Needs a fix: {why}', fixSub: 'The other platforms are not affected.', fixSubAll: 'Press the button to try again.',
+      // A video that failed because it has no voice yet: "Make it again" would only fail again, so it says what is missing.
+      noVoice: 'This video has no voice yet.', noVoiceSub: 'Make the AI voice, or record it yourself. Then make the video again.',
       // A post waiting for his own check (needsManualCheck): the saved words of the post are the line under this one.
       check: '{platform} needs your check.', checking: 'The app is checking right now. Retry opens when that ends.',
       checkingClose: 'The app is checking right now. "Not on my account" opens when that ends.',
@@ -200,7 +202,7 @@ export const STRINGS = deepFreeze({
       waitPaused: 'Waiting: background work is paused.', waitQuota: 'Waiting: the daily limit must reset first.', waitNetwork: 'No internet right now. The script is written when it is back.', waitRetry: 'The app tries again by itself.',
     },
     actions: {
-      approve: 'Approve', publish: 'Publish or schedule…', publishRemaining: 'Publish remaining platforms…', record: 'Record', retry: 'Try again', retryRender: 'Make it again', makeFb: 'Make the 90 second Facebook version',
+      approve: 'Approve', publish: 'Publish or schedule…', publishRemaining: 'Publish remaining platforms…', record: 'Record', retry: 'Try again', retryRender: 'Make it again', makeVoice: 'Make the AI voice', makeFb: 'Make the 90 second Facebook version',
       checkAgain: 'Open the checks', addNumbers: 'Add numbers', openIdeas: 'Open Ideas', changeTime: 'Change time', postedMyself: 'I posted it myself…', retryUpload: 'Retry…', notMine: 'Not on my account…',
     },
     gate: {
@@ -253,14 +255,18 @@ export const STRINGS = deepFreeze({
     details: { version: 'Version', madeWith: 'Made with', cost: 'Cost so far', platforms: 'Platforms' },
     player: { play: 'Play preview', pause: 'Pause preview', seek: 'Position in the video', of: 'of', chapters: 'Steps', warnings: 'Warnings in the video', accepted: 'accepted' },
     publish: { failed: 'Publishing could not start: {why}' },
-    // The actions next to Edit video (9 Nov fix: they were on the old page behind "More tools"). One dialog each, one plain question.
+    // The tools of a video (9 Nov fix: they were on the old page behind "More tools"; 7 Dec: all visible, none in a menu). One dialog each, one plain question.
+    // A label ends with "…" only when a dialog follows; the old page is called by what is on it.
     acts: {
-      label: 'Actions for this video', more: 'More', moreLabel: 'More actions for this video', undo: 'Undo', row: { regenerate: 'Regenerate…', reject: 'Reject…' },
+      undo: 'Undo',
       failed: 'That did not work: {why}', undoSaid: '{text} Undo is available.',
-      menu: {
-        upload: 'Add narration or media…', aiclips: 'AI clips (free)…', aiclipsPhone: 'AI clips: only on the laptop', image: 'AI image…', compare: 'Compare AI scripts…',
-        variant: 'Make a Hinglish version…', export: 'Export for a manual upload', manual: 'I posted it myself…', regenerate: 'Regenerate…', feedback: 'Write a note about this video…',
-        moreTools: 'Other tools (old page)', cancel: 'Cancel video…',
+      groups: { make: 'Make the video', script: 'Script', video: 'This video' },
+      tools: {
+        record: 'Record yourself', fullai: 'AI voice video', fullaiPhone: 'AI voice video: only on the laptop',
+        upload: 'Add narration or media…', aiclips: 'AI clips (free)…', aiclipsPhone: 'AI clips: only on the laptop', image: 'AI image…', presenter: 'Layout and media…', prompter: 'Teleprompter…',
+        regenerate: 'Regenerate…', compare: 'Compare AI scripts…', variant: 'Make a Hinglish version…',
+        export: 'Export for a manual upload', manual: 'I posted it myself…', feedback: 'Write a note about this video…', reject: 'Reject…',
+        moreTools: 'Covers, shot sheet, hook check', cancel: 'Cancel video…',
       },
       regen: {
         title: 'Regenerate', question: 'What should the app make again?', start: 'Start', keep: 'Keep it',
@@ -295,9 +301,12 @@ export const STRINGS = deepFreeze({
       },
       export: {
         title: 'Ready for a manual upload', say: 'Nothing was posted. The video, the cover, the captions and the text for each platform are in this folder:',
-        video: 'Download the video', after: 'After you upload it yourself, choose "I posted it myself" in More, so Stats can follow it.', close: 'Close',
+        video: 'Download the video', after: 'After you upload it yourself, press "I posted it myself" under This video, so Stats can follow it.', close: 'Close',
       },
-      phone: { title: 'Only on the laptop', aiclips: 'AI clips send your shots to Kaggle, so they start on the laptop. Open this video there.', ok: 'OK' },
+      phone: {
+        title: 'Only on the laptop', aiclips: 'AI clips send your shots to Kaggle, so they start on the laptop. Open this video there.',
+        fullai: 'AI voice video opens pages on the laptop and may send your script to Kaggle, so it starts on the laptop. Open this video there.', ok: 'OK',
+      },
       moved: { back: 'Moved back to {when}.' },
     },
     // Change time (a scheduled video): the dialog of the video page. {when} is a day and time such as "tomorrow, 6:30 PM".

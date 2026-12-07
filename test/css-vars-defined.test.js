@@ -33,7 +33,7 @@ test('every var(--name) without a fallback is defined in some stylesheet', () =>
 
 test('the dropdown menus have an opaque background token', () => {
   const studio = fs.readFileSync(path.join(CSS_DIR, 'studio.css'), 'utf8');
-  for (const sel of ['.tools-more-dropdown', '.aur-dropdown']) {
+  for (const sel of ['.aur-dropdown']) {
     const block = studio.match(new RegExp(`${sel.replace('.', '\\.')}\\s*\\{([^}]*)\\}`));
     assert.ok(block, `${sel} rule exists`);
     assert.match(block[1], /background:\s*var\(--surface\)/, `${sel} uses --surface`);

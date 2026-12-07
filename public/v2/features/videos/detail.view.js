@@ -12,7 +12,7 @@ import { error as errorBox, announceError } from '../../ui/state.js';
 import { createTabs } from '../../ui/pp-tabs.js';
 import { createPlayer } from '../../ui/pp-player.js';
 import { approveGate, manualKey } from './approve.model.js';
-import { actionsHtml } from './actions.view.js'; // the actions next to Edit video (Regenerate, Reject, More): actions.view.js
+import { actionsHtml } from './actions.view.js'; // the tools panel (groups of visible buttons): actions.view.js
 import { acceptHtml, acceptedHtml } from './qc-accept.view.js';
 import { buildFbReview } from '../../shared/publish-extras.js';
 
@@ -52,10 +52,11 @@ export function detailHtml(m) {
   const meta = [m.eyebrow, m.versionNo == null ? '' : fmt(T.detail.version, { n: m.versionNo })].filter(Boolean).join(' · ');
   const tools = html`<div class="vd-tools">${editLink(m)}${actionsHtml(m)}</div>`;
   const publishing = m.defaultTab === 'publishing';
-  const workflow = m.stage === 'review' || publishing;
   const player = html`<div class="vd-player" data-slot="player">${noVideo}</div>`;
   const tabs = html`<div class="vd-tabs" data-slot="tabs"></div>`;
-  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${meta ? html`<p class="mono vd-eyebrow">${meta}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div></header>${workflow ? '' : tools}<div data-slot="error"></div><div class="vd-grid"><div class="vd-status" data-slot="status">${statusHtml(m)}</div>${publishing ? html`${tabs}${player}` : html`${player}${tabs}`}<div class="vd-numbers" data-slot="numbers"></div></div>${workflow ? tools : ''}<div class="vd-bar" data-slot="bar" hidden></div>`;
+  // 7 Dec: the status box (what is wrong, what to do) comes first and the tools panel directly under it, before the tabs, at every stage.
+  // (mountDetail moves it after the tabs on a phone in review and publishing, where watching and approving come first.)
+  return html`<p class="vd-back"><a class="btn btn-quiet back" href="#/videos">${icon('chev-l')}${T.detail.back}</a></p><header class="vd-head">${meta ? html`<p class="mono vd-eyebrow">${meta}</p>` : ''}<h2 class="vd-title" id="vd-title"${attr('lang', safeLang(m.lang))}>${m.title}</h2><div data-slot="tracker">${stageTracker({ stage: m.stage })}</div></header><div data-slot="error"></div><div class="vd-grid"><div class="vd-status" data-slot="status">${statusHtml(m)}</div>${tools}${publishing ? html`${tabs}${player}` : html`${player}${tabs}`}<div class="vd-numbers" data-slot="numbers"></div></div><div class="vd-bar" data-slot="bar" hidden></div>`;
 }
 
 // ---------- the Checks tab ----------
@@ -192,6 +193,22 @@ export function mountDetail(root, m, deps) {
   });
   root.querySelector('[data-slot="status"]')?.after(fbReview.node);
 
+  // The tools panel sits right under the status box (before the tabs) at every stage. Only on a phone, in review and publishing, where watching
+  // and approving come first, it follows the tabs. It is moved in the page itself, so what is seen is what the keyboard and a screen reader walk.
+  const oneColumn = () => {
+    const grid = root.querySelector('.vd-grid');
+    const columns = grid ? String(globalThis.getComputedStyle?.(grid)?.gridTemplateColumns ?? 'none') : 'none';
+    return columns !== 'none' && columns.trim().split(/\s+/).length === 1;
+  };
+  function placeTools() {
+    const tools = root.querySelector('.vd-tools');
+    const anchor = (model.stage === 'review' || model.defaultTab === 'publishing') && oneColumn() ? root.querySelector('[data-slot="tabs"]') : fbReview.node;
+    if (!tools || !anchor || tools.previousElementSibling === anchor) return;
+    const held = tools.contains(doc.activeElement) ? doc.activeElement : null; // moving a node drops the focus that sits in it
+    anchor.after(tools);
+    held?.focus();
+  }
+
   function openChecks() {
     tabs.select('checks');
     const panel = root.querySelector('.pp-tabs__panel[data-tab="checks"]');
@@ -323,18 +340,13 @@ export function mountDetail(root, m, deps) {
     model = next;
     answer = nextAnswer;
     const publishing = next.defaultTab === 'publishing';
-    const workflow = next.stage === 'review' || publishing;
     markLayout(next);
-    if ((wasReview || wasPublishing) !== workflow) {
-      const tools = root.querySelector('.vd-tools');
-      const anchor = root.querySelector(workflow ? '.vd-grid' : '.vd-head');
-      if (anchor && tools) anchor.after(tools);
-    }
     if (wasPublishing !== publishing) {
       const panel = root.querySelector('[data-slot="tabs"]');
       const stage = root.querySelector('[data-slot="player"]');
       if (publishing) stage.before?.(panel); else stage.after?.(panel);
     }
+    placeTools();
     gateOpen = next.stage === 'review' && next.gate.enabled;
     redrawStatus(next);
     mount(root.querySelector('[data-slot="tracker"]'), stageTracker({ stage: next.stage }));
@@ -357,11 +369,15 @@ export function mountDetail(root, m, deps) {
     replacement?.focus({ preventScroll: true });
   }
   watchPrimary();
+  placeTools();
+  const watchSize = globalThis.ResizeObserver ? new globalThis.ResizeObserver(placeTools) : null; // a window made narrow or wide moves it again
+  watchSize?.observe(root);
   return Object.freeze({
     tabs, player, update, openChecks,
     destroy() {
       alive = false;
       stopWatching();
+      watchSize?.disconnect();
       player?.destroy();
       root.removeEventListener('change', onChange);
       root.removeEventListener('click', onClick);

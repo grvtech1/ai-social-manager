@@ -102,40 +102,6 @@
 .detail-head > .alert { margin: 10px 0 0; }
 /* C2 Slice 1: flat production-row replaces the collapsible details.production-tools */
 .production-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; align-items: flex-start; }
-/* The tools-more (…) dropdown: same pattern as the Aur overflow dropdown */
-.tools-more-wrap { position: relative; }
-.tools-more-dropdown {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  min-width: 200px;
-  background: var(--surface);
-  border: 1px solid var(--grid);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 4px 16px var(--shadow);
-  z-index: 200;
-  padding: 6px 0;
-}
-.tools-more-dropdown button,
-.tools-more-dropdown a {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: 10px 16px;
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: var(--text);
-  text-decoration: none;
-}
-.tools-more-dropdown button:hover,
-.tools-more-dropdown button:focus-visible,
-.tools-more-dropdown a:hover,
-.tools-more-dropdown a:focus-visible { background: var(--accent-bg); }
-.tools-more-dropdown button.ghost { color: var(--muted); }
 /* Legacy: kept for any remaining references (collapsed group detail) */
 .detail-head .production-tools { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); }
 /* The one-line "what this path does" note is the tab's tooltip (title), which a screen reader announces as the tab's

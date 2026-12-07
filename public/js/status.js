@@ -124,3 +124,16 @@ export function describeStatus(item, jobs = [], now = new Date()) {
       return { line1: String(s).replace(/_/g, ' '), line2: '', tone: '' };
   }
 }
+
+// The boxes of one page must not say the same failure twice. A message counts as already said when the start of it (the first 80 characters:
+// the page keeps only the first 160 of a failure) is inside a line already on the page or inside a box kept before it. A short message (under
+// 20 characters, like "voice") is a repeat only when it is the whole of what was said, never when it is a word inside another sentence.
+const MIN_PROBE = 20;
+const isShown = (said, text) => {
+  const whole = String(text ?? '').trim();
+  const probe = whole.slice(0, 80);
+  return probe !== '' && said.some((s) => (whole.length >= MIN_PROBE ? String(s ?? '').includes(probe) : String(s ?? '').trim() === whole));
+};
+export function unrepeated(shown, items, messageOf = (x) => x) {
+  return items.reduce((kept, it) => (isShown([...shown, ...kept.map(messageOf)], messageOf(it)) ? kept : [...kept, it]), []);
+}

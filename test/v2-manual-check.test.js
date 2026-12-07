@@ -98,21 +98,21 @@ test('the Publishing tab says it needs his check and shows the saved words', () 
   assert.deepEqual([plain.key, plain.note], ['reconcile', '']);
 });
 
-test('"I posted it myself" is in More while the video is uploading, on the laptop and on the phone', () => {
+test('"I posted it myself" is a visible tool while the video is uploading, on the laptop and on the phone', () => {
   for (const laptop of [true, false]) {
     const actions = videoActions(actionInput(detail(), video(), { laptop }));
-    assert.ok(actions.menu.includes('manual'));
+    assert.ok(actions.ids.includes('manual'));
     assert.equal(actions.locked.includes('manual'), false);
   }
   const plain = [post({ needsManualCheck: false })];
-  assert.equal(videoActions(actionInput(detail('uploading', plain), video('uploading', plain))).menu.includes('manual'), false);
+  assert.equal(videoActions(actionInput(detail('uploading', plain), video('uploading', plain))).ids.includes('manual'), false);
 });
 
 test('a post in the manual check can be recorded even when the approval is gone; another video cannot', () => {
   const gone = (d) => ({ ...d, item: { ...d.item, approved_version_id: null } });
-  assert.equal(videoActions(actionInput(gone(detail('rejected')), video('rejected'))).menu.includes('manual'), true);
+  assert.equal(videoActions(actionInput(gone(detail('rejected')), video('rejected'))).ids.includes('manual'), true);
   const plain = [post({ state: 'failed', needsManualCheck: false })];
-  assert.equal(videoActions(actionInput(gone(detail('rejected', plain)), video('rejected', plain))).menu.includes('manual'), false);
+  assert.equal(videoActions(actionInput(gone(detail('rejected', plain)), video('rejected', plain))).ids.includes('manual'), false);
 });
 
 test('Today does not call it a failed upload and does not offer the video to publish', () => {

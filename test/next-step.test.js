@@ -114,3 +114,19 @@ test('every state message is a non-empty plain-English string', () => {
   const failed = nextStep({ item: item('failed', { state_reason: 'disk full' }) });
   assert.ok(failed.text.length > 0, `failed: text is empty`);
 });
+
+// 7 Dec: a failed video with no voice: "Try again" would fail again, so the step says what is missing and opens the AI voice tool.
+test('failed with no voice: it says so in plain words and the button opens AI voice video, not a retry', () => {
+  for (const reason of ['Render failed: Uploaded narration is handled separately', 'Render failed: This video has no voice yet. Press "AI voice video" or "Record yourself", then make the video again.', 'Render failed: No AI voice for this version yet']) {
+    const s = nextStep({ item: item('failed', { state_reason: reason }) });
+    assert.equal(s.who, 'you', reason);
+    assert.equal(s.text, 'This video has no voice yet. Make the AI voice, or record it yourself.', reason);
+    assert.equal(s.action, 'aivoice', reason);
+  }
+});
+
+test('failed for any other reason: the old step (the reason, then Try again)', () => {
+  const s = nextStep({ item: item('failed', { state_reason: 'Render failed: ffmpeg stopped at 12 s' }) });
+  assert.equal(s.text, 'Something failed: Render failed: ffmpeg stopped at 12 s. Check job error, then retry.');
+  assert.equal(s.action, 'regen');
+});

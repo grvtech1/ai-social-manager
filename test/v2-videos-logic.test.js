@@ -479,20 +479,90 @@ test('list view: a stage filter, an idea stage and an empty search each say what
   assert.match(S(listView.renderList({ ...base, videos: [] }).html), /Your first video starts here/);
 });
 
-test('detail view: the actions sit next to Edit video (Regenerate, Reject, More); the old page is the "Other tools" entry of More, id encoded', async () => {
-  // 9 Nov fix (group 2): the quiet "More tools" link to the old page is gone; the everyday actions are on the page (v2-videos-actions.test.js)
+test('detail view: the tools are visible buttons in the page (no More menu); the old page is the "Covers, shot sheet, hook check" button, id encoded', async () => {
+  // 9 Nov fix (group 2): the quiet "More tools" link to the old page is gone; 7 Dec: the More menu is gone too (v2-videos-actions.test.js)
   const d = detailFixture();
   const video = reviewVideo(d);
   const actsModel = await import('../public/v2/features/videos/actions.model.js');
   const actsView = await import('../public/v2/features/videos/actions.view.js');
   const m = { ...api.buildDetailModel(d, video, { now: NOW, tz: TZ, ticked: new Set() }), actions: actsModel.videoActions(actsModel.actionInput(d, video)) };
   const text = S(detailView.detailHtml(m));
-  assert.doesNotMatch(text, /More tools<\/a>|\/tools"/, 'no link to the old page on the video page');
-  assert.match(text, /data-action="act-regenerate">Regenerate…<\/button>/);
+  assert.doesNotMatch(text, /More tools<\/a>|\/tools"|pp-menu|data-slot="menu"/, 'no link to the old page and no menu on the video page');
+  assert.match(text, /data-action="act-regenerate">(?:<svg[^>]*><use href="#i-[a-z-]+"\/><\/svg>)?Regenerate…<\/button>/);
   assert.match(text, /data-action="act-reject">Reject…<\/button>/);
+  assert.match(text, /data-action="act-moreTools">Covers, shot sheet, hook check<\/button>/);
   let went = null;
   await actsView.runAction('moreTools', { id: 'a b/c', actions: m.actions, go: (h) => { went = h; } });
   assert.equal(went, '#/videos/a%20b%2Fc/tools');
+});
+
+// 7 Dec: where the tools panel sits. The status box (what is wrong, what to do) is first and the panel is directly under it, before the tabs,
+// at every stage (record, failed, review, ready). On a phone in review and publishing mountDetail moves it after the tabs (v2-videos-browser).
+test('detail view: the tools panel sits in the grid right after the status box and before the tabs at every stage', async () => {
+  const actsModel = await import('../public/v2/features/videos/actions.model.js');
+  const place = (d, video) => {
+    const m = { ...api.buildDetailModel(d, video, { now: NOW, tz: TZ, ticked: new Set() }), actions: actsModel.videoActions(actsModel.actionInput(d, video)) };
+    return S(detailView.detailHtml(m));
+  };
+  const order = (text, names) => names.map((n) => text.indexOf(n));
+  const inc = (xs) => xs.every((x, i) => x >= 0 && (i === 0 || x > xs[i - 1]));
+  const rec = detailFixture({ item: { ...detailFixture().item, state: 'scripted' }, render: null, urls: {}, qc: null });
+  const recText = place(rec, reviewVideo(rec));
+  assert.ok(inc(order(recText, ['data-slot="status"', 'class="vd-tools"', 'data-slot="player"', 'data-slot="tabs"', 'data-slot="numbers"'])), 'status, tools, then the picture and the tabs');
+  assert.ok(recText.indexOf('class="vd-tools"') > recText.indexOf('class="vd-grid"'), 'the panel is a part of the grid, not above it');
+  assert.equal((recText.match(/class="vd-tools"/g) ?? []).length, 1);
+  const d = detailFixture();
+  const reviewText = place(d, reviewVideo(d));
+  assert.ok(inc(order(reviewText, ['data-slot="status"', 'class="vd-tools"', 'data-slot="player"', 'data-slot="tabs"', 'data-slot="numbers"', 'data-slot="bar"'])), 'review: the same place, right under the status box');
+  assert.ok(reviewText.indexOf('class="vd-tools"') > reviewText.indexOf('class="vd-grid"'), 'review: a part of the grid');
+  const failed = detailFixture({ item: { ...detailFixture().item, state: 'failed', state_reason: 'Render failed: x' }, render: null, urls: {}, qc: null });
+  const failedText = place(failed, reviewVideo(failed));
+  assert.ok(inc(order(failedText, ['data-slot="status"', 'class="vd-tools"', 'data-slot="player"', 'data-slot="tabs"'])), 'a failed video: status, tools, then the tabs');
+  const ready = detailFixture({ item: { ...detailFixture().item, state: 'approved', approved_version_id: 'v1' } });
+  const readyText = place(ready, reviewVideo(ready));
+  assert.ok(inc(order(readyText, ['data-slot="status"', 'class="vd-tools"', 'data-slot="tabs"', 'data-slot="player"', 'data-slot="numbers"'])), 'publishing: the same place, before the tabs');
+  assert.equal((readyText.match(/class="vd-tools"/g) ?? []).length, 1);
+});
+
+// 7 Dec: a failed video with no voice. "Make it again" only failed again; the status box says what is missing and offers the two ways to get a voice.
+const NO_VOICE_WHY = [
+  'Render failed: Uploaded narration is handled separately',
+  'Render failed: No AI voice for this version yet',
+  'Render failed: No IndicF5 narration for this version yet',
+  'Render failed: Waiting for your voice recording',
+  'Render failed: This video has no voice yet. Make the AI voice or record it yourself, then make the video again.',
+];
+const failedWith = (reason) => {
+  const d = detailFixture({ item: { ...detailFixture().item, state: 'failed', state_reason: reason }, render: null, urls: {}, qc: null, posts: [] });
+  return api.statusModel(d, core.toVideo(d.item, { posts: [] }), { now: NOW, tz: TZ });
+};
+test('statusModel: a failed video with no voice says so, and offers "Make the AI voice" and "Record yourself" (not "Make it again")', () => {
+  for (const why of NO_VOICE_WHY) {
+    const m = failedWith(why);
+    assert.equal(m.overlay, 'fix', why);
+    assert.equal(m.line, 'This video has no voice yet.', why);
+    assert.equal(m.sub, 'Make the AI voice, or record it yourself. Then make the video again.', why);
+    assert.deepEqual({ label: m.primary.label, action: m.primary.action }, { label: 'Make the AI voice', action: 'act-fullai' }, why);
+    assert.deepEqual({ label: m.secondary.label, action: m.secondary.action }, { label: 'Record yourself', action: 'record' }, why);
+  }
+});
+test('statusModel: any other render failure still says what went wrong and offers "Make it again"', () => {
+  const m = failedWith('Render failed: ffmpeg stopped at 12 s');
+  assert.equal(m.line, 'Needs a fix: Render failed: ffmpeg stopped at 12 s');
+  assert.deepEqual({ label: m.primary.label, action: m.primary.action }, { label: 'Make it again', action: 'retry-render' });
+  assert.equal(m.secondary, undefined);
+});
+test('isNoVoice is the one place that knows the five sentences (the helper behind the status box)', () => {
+  const shared = fs.readFileSync(path.join(ROOT, 'public', 'js', 'no-voice.js'), 'utf8');
+  for (const part of ['Uploaded narration is handled separately', 'This video has no voice yet', 'No AI voice for this version yet', 'No IndicF5 narration for this version yet', 'Waiting for your voice recording']) assert.ok(shared.includes(part), `public/js/no-voice.js knows "${part}"`);
+  assert.doesNotMatch(fs.readFileSync(path.join(ROOT, 'public', 'v2', 'features', 'videos', 'no-voice.model.js'), 'utf8'), /Uploaded narration/, 'the v2 helper does not keep a second copy');
+  for (const why of NO_VOICE_WHY) assert.equal(api.isNoVoice(why), true, why);
+  for (const why of ['', null, undefined, 'Render failed: ffmpeg stopped', 'Instagram upload went wrong']) assert.equal(api.isNoVoice(why), false, String(why));
+  // the four sentences the server says today (and the new one) are written where the page reads them
+  for (const [file, sentence] of [['media/tts.js', 'This video has no voice yet.'], ['media/tts-indicf5.js', 'No AI voice for this version yet'], ['media/tts-indicf5.js', 'No IndicF5 narration for this version yet'], ['media/render.js', 'Waiting for your voice recording']]) {
+    assert.ok(fs.readFileSync(path.join(ROOT, 'src', ...file.split('/')), 'utf8').includes(sentence), `${file} says "${sentence}"`);
+    assert.equal(api.isNoVoice(`Render failed: ${sentence}`), true, sentence);
+  }
 });
 
 test('detail view: one primary button, a visible gate reason, the Edit video link, the back link and escaped text', () => {

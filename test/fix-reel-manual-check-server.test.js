@@ -138,7 +138,7 @@ test('without an approval nothing else can be recorded: no waiting post, or anot
 });
 
 // The buttons as each page writes them: the new pages (public/v2) and the old ones (public/js).
-const NEW_LINK = STRINGS.videos.acts.menu.manual.replace('…', '');
+const NEW_LINK = STRINGS.videos.acts.tools.manual.replace('…', '');
 const OLD = (file) => fs.readFileSync(new URL(`../public/js/views/${file}`, import.meta.url), 'utf8');
 
 function assertNamesRealButtons(hint) {

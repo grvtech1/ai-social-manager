@@ -2,7 +2,8 @@ import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal,
 import { videoHref, videosListHref, editorHref, opsHref, settingsHref, inboxHref, analyticsHref } from '../app-links.js';
 import { NEXT_BUTTON, NEXT_WHO, STUDIO_FILTERS, STUDIO, EXPERIMENT_SIDES, PATH_DESCS, createdByLabel } from '../strings.js';
 import { canAnimatedPresenter, canEditVideo, canPublish, canTrialReel } from '../can-do.js';
-import { describeStatus } from '../status.js';
+import { describeStatus, unrepeated } from '../status.js';
+import { isNoVoice } from '../no-voice.js';
 import { icon } from '../icons.js';
 import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
@@ -85,6 +86,11 @@ export async function render(el, [selectedId], params = {}) {
     const mode = state.settings?.publishing.mode;
     const hasMedia = Boolean(urls?.video || urls?.scenes?.length);
     const [tone, label] = NEXT_WHO[d.next?.who] ?? ['done', 'Done'];
+    // One error is shown once: a failure the line above already says (the next step, or the reason of the video) gets no box of its own.
+    const failedBoxes = unrepeated([d.next ? d.next.text : item.state_reason], [
+      ...(r?.status === 'failed' && !urls?.video ? [{ render: true, message: r.error }] : []),
+      ...jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => ({ job: j, message: j.last_error })),
+    ], (b) => b.message).filter((b) => !(d.next?.action === 'aivoice' && isNoVoice(b.message))); // the page already says there is no voice: the raw sentence adds nothing
     // While the tab's content loads again (every few seconds while a job runs) the old content stays in
     // place, so the page keeps its height and never jumps back up.
     // (Only this video's own content: another video is always a new page, and its buttons act on it.)
@@ -102,9 +108,9 @@ export async function render(el, [selectedId], params = {}) {
 ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${label}</span><p>${d.next.text}</p></div>${d.next.action ? html`<button class="btn-cta" data-next="${d.next.action}" type="button">${NEXT_BUTTON[d.next.action] ?? 'Continue'}</button>` : ''}</div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
         ${showQualityWarn ? html`<details class="quality-warn" data-open="quality"><summary class="quality-warn-summary">${STUDIO.qualityWarningLabel(qualityReport.warnings.length)}</summary><ul class="quality-warn-list">${qualityReport.warnings.map((w) => html`<li><span class="quality-warn-line">${w.line}</span><span class="quality-warn-arrow"> → </span><span class="quality-warn-fix">${w.fix}</span></li>`)}</ul></details>` : ''}
         ${d.privacyPending?.length ? html`<div class="alert warn small"><div><strong>${STUDIO.privacyCheckHeading}</strong> ${STUDIO.privacyCheckPrompt}${d.privacyPending.map((a) => html`<div class="screen-pending-item"><a href="${a.url}" target="_blank" rel="noopener">${a.name}</a><div data-sp="${a.id}"></div><button class="btn sm" data-priv="${a.id}" type="button">${STUDIO.privacyCheckedBtn}</button></div>`)}</div></div>` : ''}
-        ${r?.status === 'failed' && !urls?.video ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
+        ${failedBoxes.some((b) => b.render) ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
         ${busy ? (() => { const ds = describeStatus(item, jobs, new Date()); return html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>${ds.line1}</span></span>${ds.line2 ? html`<span class="muted small">${ds.line2}</span>` : ''}</div>`; })() : ''}
-        ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="${opsHref()}">Jobs</a></div>`)}
+        ${failedBoxes.filter((b) => b.job).map((b) => b.job).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="${opsHref()}">Jobs</a></div>`)}
         ${pkg ? (() => {
           const editGuard = canEditVideo({ urls });
           const edHref = editorHref(item.id);
@@ -116,25 +122,20 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
             ${!LOCKED_UI.has(item.state) ? html`<button class="btn" type="button" data-act="aivoice">${STUDIO.aiVoiceBtn}</button>` : ''}
             ${!LOCKED_UI.has(item.state) ? html`<button class="btn" type="button" data-act="record">Record voice / camera</button>` : ''}
             ${approved && d.next?.action !== 'export' ? html`<button class="btn" type="button" data-act="export">Export package</button>` : ''}
-            <div class="tools-more-wrap">
-              <button class="btn" type="button" data-tools-more aria-haspopup="menu" aria-expanded="false" aria-label="${STUDIO.moreActionsLabel}">${STUDIO.toolsMoreBtn}</button>
-              <div class="tools-more-dropdown" hidden role="menu" aria-label="${STUDIO.moreActionsLabel}">
-                <button type="button" role="menuitem" data-act="upload">Add narration / media</button>
-                ${!LOCKED_UI.has(item.state) ? html`<button type="button" role="menuitem" data-act="prompter">Teleprompter</button>` : ''}
-                ${!LOCKED_UI.has(item.state) ? html`<button type="button" role="menuitem" data-act="presenter">Layout &amp; media</button>` : ''}
-                <button type="button" role="menuitem" data-act="aiclips">AI clips (free)…</button>
-                ${pkg?.presenter?.mode === 'animated' && !LOCKED_UI.has(item.state) ? (() => { const g = canAnimatedPresenter(item, { animatedRigConfigured }); return g.ok ? html`<button type="button" role="menuitem" data-act="animated-render">${STUDIO.animatedVideoBtn}</button>` : html`<span class="can-do-wrap"><button type="button" role="menuitem" data-act="animated-render" aria-disabled="true">${STUDIO.animatedVideoBtn}</button><span class="can-do-reason" role="note">${g.reason}</span></span>`; })() : ''}
-                ${html`<button type="button" role="menuitem" data-act="regen">Regenerate…</button>`}
-                ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button type="button" role="menuitem" data-act="compare" title="${STUDIO.compareTooltip}">AI compare…</button>` : ''}
-                <button type="button" role="menuitem" data-act="image">AI image…</button>
-                ${(item.language ?? 'en') === 'en' ? html`<button type="button" role="menuitem" data-act="variant">Hinglish version</button>` : ''}
-                ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? (() => { const g = canPublish({ render: r, urls }); return g.ok ? html`<button type="button" role="menuitem" data-act="publish">Publish…</button>` : html`<span class="can-do-wrap"><button type="button" role="menuitem" data-act="publish" aria-disabled="true">Publish…</button><span class="can-do-reason" role="note">${g.reason}</span></span>`; })() : ''}
-                ${(approved || waiting) && d.next?.action !== 'manual' ? html`<button type="button" role="menuitem" data-act="manual">Record manual post</button>` : ''}
-                <button type="button" role="menuitem" data-act="reschedule">Reschedule</button>
-                ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button type="button" role="menuitem" data-act="reject">Reject</button>` : ''}
-                ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button type="button" role="menuitem" class="ghost" data-act="cancel">Cancel item</button>` : ''}
-              </div>
-            </div>
+            <button class="btn" type="button" data-act="upload">Add narration / media</button>
+            ${!LOCKED_UI.has(item.state) ? html`<button class="btn" type="button" data-act="prompter">Teleprompter</button>` : ''}
+            ${!LOCKED_UI.has(item.state) ? html`<button class="btn" type="button" data-act="presenter">Layout &amp; media</button>` : ''}
+            <button class="btn" type="button" data-act="aiclips">AI clips (free)…</button>
+            ${pkg?.presenter?.mode === 'animated' && !LOCKED_UI.has(item.state) ? (() => { const g = canAnimatedPresenter(item, { animatedRigConfigured }); return g.ok ? html`<button class="btn" type="button" data-act="animated-render">${STUDIO.animatedVideoBtn}</button>` : html`<span class="can-do-wrap"><button class="btn" type="button" data-act="animated-render" aria-disabled="true">${STUDIO.animatedVideoBtn}</button><span class="can-do-reason" role="note">${g.reason}</span></span>`; })() : ''}
+            ${html`<button class="btn" type="button" data-act="regen">Regenerate…</button>`}
+            ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button class="btn" type="button" data-act="compare" title="${STUDIO.compareTooltip}">AI compare…</button>` : ''}
+            <button class="btn" type="button" data-act="image">AI image…</button>
+            ${(item.language ?? 'en') === 'en' ? html`<button class="btn" type="button" data-act="variant">Hinglish version</button>` : ''}
+            ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? (() => { const g = canPublish({ render: r, urls }); return g.ok ? html`<button class="btn" type="button" data-act="publish">Publish…</button>` : html`<span class="can-do-wrap"><button class="btn" type="button" data-act="publish" aria-disabled="true">Publish…</button><span class="can-do-reason" role="note">${g.reason}</span></span>`; })() : ''}
+            ${(approved || waiting) && d.next?.action !== 'manual' ? html`<button class="btn" type="button" data-act="manual">Record manual post</button>` : ''}
+            <button class="btn" type="button" data-act="reschedule">Reschedule</button>
+            ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" type="button" data-act="reject">Reject</button>` : ''}
+            ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button class="btn ghost" type="button" data-act="cancel">Cancel item</button>` : ''}
           </div>`;
         })() : ''}
       ${pkg ? html`
@@ -227,31 +228,10 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         actions[b.dataset.act]?.(b);
       };
     });
-    // Tools-more (…) dropdown: toggle on button click, close on outside click
-    const toolsMoreBtn = box.querySelector('[data-tools-more]');
-    const toolsMoreDropdown = box.querySelector('.tools-more-dropdown');
-    if (toolsMoreBtn && toolsMoreDropdown) {
-      let toolsMoreController = null;
-      toolsMoreBtn.onclick = () => {
-        const open = !toolsMoreDropdown.hidden;
-        toolsMoreDropdown.hidden = open;
-        toolsMoreBtn.setAttribute('aria-expanded', String(!open));
-        // closing via button: abort the outside-click listener so it doesn't leak
-        if (open) { toolsMoreController?.abort(); return; }
-        toolsMoreController?.abort();
-        toolsMoreController = new AbortController();
-        document.addEventListener('click', (e) => {
-          if (!toolsMoreBtn.contains(e.target) && !toolsMoreDropdown.contains(e.target)) {
-            toolsMoreDropdown.hidden = true;
-            toolsMoreBtn.setAttribute('aria-expanded', 'false');
-            toolsMoreController?.abort();
-          }
-        }, { signal: toolsMoreController.signal, capture: true });
-      };
-    }
     box.querySelectorAll('[data-next]').forEach((b) => b.addEventListener('click', e => {
       const b = e.currentTarget;
       const action = b.dataset.next;
+      if (action === 'aivoice') return actions.aivoice(b);
       if (action === 'numbers') { location.hash = analyticsHref(); return; }
       if (action === 'operations') { location.hash = opsHref(); return; }
       if (action === 'setup') { location.hash = settingsHref(); return; }

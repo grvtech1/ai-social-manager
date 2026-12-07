@@ -356,16 +356,11 @@ test('Review HIGH S6: mode detection defaults to "essential" for new users (no h
     'mode must default to "essential" when no instagram/youtube handle is set');
 });
 
-test('Review MEDIUM S1: tools-more dropdown: closing via button must also abort the outside-click listener', () => {
+test('Review MEDIUM S1 (7 Dec): the tools-more dropdown is gone, so no outside-click listener is left on the document', () => {
+  // Every tool is a visible button of the row (test/studio-tools-row.test.js); the dropdown had a document click listener that had to be
+  // aborted on close. With no dropdown there is no such listener to leak.
   const src = readSrc('js/views/studio.js');
-  // When the dropdown is open and user clicks the button to close it,
-  // the AbortController for the outside-click listener must also be aborted.
-  // We check for abort() call in both the open and close paths of the toggle.
-  // The toggle sets hidden = open (close) or hidden = !open (open).
-  // A single abort on open isn't enough; there must be an abort when isOpen/open is truthy.
-  const dropdownBlock = src.match(/toolsMoreBtn\.onclick[\s\S]{0,800}/)?.[0] ?? '';
-  assert.match(dropdownBlock, /abort[\s\S]{0,50}abort/,
-    'toolsMoreBtn.onclick must call abort() in at least two places (open and close)');
+  assert.doesNotMatch(src, /toolsMoreBtn|toolsMoreController|data-tools-more/);
 });
 
 test('Review LOW S6: SETTINGS.essentialDesc is either removed from strings.js or rendered in setup.js', () => {

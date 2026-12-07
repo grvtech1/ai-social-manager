@@ -11,7 +11,7 @@ import { acceptModel, PRIVACY_CHECK } from './qc-accept.model.js';
 import { qcView, approveGate, canApprove, gateFor, approvePayload } from './approve.model.js'; // the approve gate and its body
 import { currentApproval, destinationsFor } from './publishing.model.js';
 import { boundFindings, chaptersFrom, sourceName } from './review-binding.js';
-export { qcView, approveGate, canApprove, approvePayload };
+import { isNoVoice, noVoiceStatus } from './no-voice.model.js'; export { qcView, approveGate, canApprove, approvePayload, isNoVoice };
 
 const T = STRINGS.videos;
 const DEFAULT_TZ = 'Asia/Kolkata';
@@ -230,6 +230,7 @@ function fixStatus(video, over) {
   const f = over.failures[0];
   if (f.fix === 'check') return checkStatus(video, f);
   if (f.fix === 'tools') return { line: fmt(T.status.fix, { why: f.why }), sub: T.status.otherPostSub, primary: { label: T.destinations.recovery, href: '#/settings/accounts?tab=tools' } };
+  if (isNoVoice(f.why)) return noVoiceStatus();
   const [label, action] = f.source === 'render' ? ['retryRender', 'retry-render'] : FIX_BUTTON[f.fix] ?? FIX_BUTTON.retry;
   const post = video.posts.find((p) => p.platform === f.platform && ONE_TAP_POST.has(p.state));
   const others = video.posts.some((p) => p !== post && p.state === 'published');

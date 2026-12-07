@@ -1,15 +1,15 @@
-// v2 Videos fix (9 Nov), group 2: the actions of a video page, next to "Edit video". The everyday ones are buttons (Regenerate, Reject);
-// the rare ones are in ONE More menu (pp-menu: keys, phone, 44 px). Each action opens one small dialog (pp-dialog: focus trap, Esc) with
-// one plain question and one button; Reject and Cancel say what will happen; Undo is offered where the server can take it back
-// (Regenerate while its job has not started; Change time in the route). A few older tools open their own old dialog directly.
+// v2 Videos fix (9 Nov), group 2: the actions of a video page. 7 Dec: none of them hides behind a menu: each one that applies is a visible
+// button of the tools panel, in up to three groups under a short heading (the model, actions.model.js, says which and in what order).
+// Each action opens one small dialog (pp-dialog: focus trap, Esc) with one plain question and one button; Reject and Cancel say what will
+// happen; Undo is offered where the server can take it back (Regenerate while its job has not started; Change time in the route). A few
+// older tools open their own old dialog directly; Record yourself and AI voice video open the page that does the work.
 import { html, mount } from '../../core/dom.js';
 import { STRINGS } from '../../strings/en.js';
-import { icon, attr, fmt, button } from '../../ui/button.js';
+import { attr, fmt, button } from '../../ui/button.js';
 import { field } from '../../ui/field.js';
-import { createMenu } from '../../ui/pp-menu.js';
 import { createDialog, dialogButton } from '../../ui/pp-dialog.js';
 import { confirmDialog } from '../../ui/confirm-dialog.js';
-import { remakeOptions } from './actions.model.js';
+import { remakeOptions, LAPTOP_ONLY } from './actions.model.js';
 import * as api from './actions.api.js';
 import { failText } from '../../core/request.js';
 
@@ -17,27 +17,16 @@ const A = STRINGS.videos.acts;
 const PLATFORM = STRINGS.videos.platforms;
 const enc = encodeURIComponent;
 
-/** The row under the title: the everyday buttons and the place of the More menu (mountMenu fills it). Nothing when nothing applies. */
+// The icons the sprite already has, where one fits the tool.
+const ICON = Object.freeze({ record: 'camera', upload: 'plus', image: 'image', regenerate: 'refresh', feedback: 'pen' });
+/** One tool: a small outlined button, Cancel the same size in danger style; a tool the phone may not start says so in its own label. */
+const toolButton = (a, id) => button({ label: a.locked.includes(id) ? A.tools[`${id}Phone`] : A.tools[id], action: `act-${id}`, variant: id === 'cancel' ? 'danger' : 'secondary', size: 'sm', icon: ICON[id] });
+
+/** The tools panel: a labelled group per heading, every button in view. Nothing when nothing applies; a group with nothing in it is not drawn. */
 export function actionsHtml(m) {
   const a = m.actions;
-  if (!a || (!a.row.length && !a.menu.length)) return html``;
-  return html`<div class="vd-acts" role="group" aria-label="${A.label}">${a.row.map((id) => button({ label: A.row[id], action: `act-${id}` }))}${a.menu.length ? html`<span class="vd-menu" data-slot="menu"></span>` : ''}</div>`;
-}
-
-/** The More menu's entries: plain words, Cancel marked as dangerous, a phone-locked entry says so in its own label. */
-export const menuItems = (a) => a.menu.map((id) => Object.freeze({ id, label: a.locked.includes(id) ? A.menu[`${id}Phone`] : A.menu[id], ...(id === 'cancel' ? { danger: true } : {}) }));
-
-/** Builds the More menu into the row of `root`. Returns the pp-menu handle (its button is where focus comes back), or null. */
-export function mountMenu(root, m, onSelect) {
-  const slot = root.querySelector('.vd-acts [data-slot="menu"]');
-  if (!slot || !m.actions?.menu.length) return null;
-  const doc = root.ownerDocument;
-  const trigger = doc.createElement('span');
-  trigger.className = 'vd-menu__t';
-  mount(trigger, html`${icon('more')}<span>${A.more}</span>`);
-  const menu = createMenu({ label: A.moreLabel, trigger, items: menuItems(m.actions), onSelect, doc });
-  slot.append(menu.el);
-  return menu;
+  if (!a || !a.ids.length) return html``;
+  return html`<div class="vd-acts">${a.groups.map((g) => html`<div class="vd-acts__g" role="group" aria-labelledby="vd-acts-${g.id}"><h3 class="vd-acts__h" id="vd-acts-${g.id}">${A.groups[g.id]}</h3><div class="vd-acts__row">${g.ids.map((id) => toolButton(a, id))}</div></div>`)}</div>`;
 }
 
 // ---------- the dialogs ----------
@@ -187,8 +176,16 @@ const OLD = Object.freeze({
   compare: async (ctx) => (await import('../../../js/views/ai-compare.js')).openAiCompare({ task: 'script', contentId: ctx.id, onPicked: () => ctx.reload() }),
   manual: async (ctx) => (await import('../../../js/views/studio.js')).openManual(ctx.item, ctx.reload, { platform: ctx.platform }), // ctx.platform: the post waiting for his check
   feedback: async (ctx) => (await import('../../../js/views/feedback-box.js')).openFeedback(ctx.item),
+  presenter: async (ctx) => (await import('../../../js/views/presenter.js')).openPresenter(ctx.item, ctx.reload), // Layout and media
+  prompter: async (ctx) => (await import('../../../js/views/teleprompter.js')).openTeleprompter(ctx.pkg), // ctx.pkg: the script of this version
 });
-const NATIVE = Object.freeze({ regenerate, reject, cancel, variant: hinglish, export: exportIt, moreTools: (ctx) => ctx.go(`#/videos/${enc(ctx.id)}/tools`) });
+// record: the recording page (the route's record()); fullai: the old page opened on its "AI voice video" tab (bridges.route.js reads ?tab=)
+const NATIVE = Object.freeze({
+  regenerate, reject, cancel, variant: hinglish, export: exportIt,
+  moreTools: (ctx) => ctx.go(`#/videos/${enc(ctx.id)}/tools`),
+  record: (ctx) => ctx.go(`#/record/${enc(ctx.id)}`),
+  fullai: (ctx) => ctx.go(`#/videos/${enc(ctx.id)}/tools?tab=fullai`),
+});
 // The status box's two buttons on a post waiting for his check (videos.api.js checkStatus): ctx.status holds the post.
 const CHECK = Object.freeze({
   'manual-check-link': (ctx) => OLD.manual({ ...ctx, platform: ctx.status.primary.platform }),
@@ -197,12 +194,13 @@ const CHECK = Object.freeze({
 });
 
 /**
- * Runs one action. ctx = { id, item (d.item), input (actionInput), actions (videoActions), doc, opener, reload(), go(hash), toast(text, opts),
+ * Runs one action. ctx = { id, item (d.item), pkg (the script of this version), input (actionInput), actions (videoActions), doc, opener, reload(), go(hash), toast(text, opts),
  * guard(work) (runs work and shows a failure in the page's error slot) }. A failure of a confirmed action throws (the caller shows it).
  */
 export async function runAction(id, ctx) {
-  if (Object.hasOwn(CHECK, id)) return CHECK[id](ctx); // offered by the status box, not by the row or the menu
-  if (ctx.actions.locked.includes(id)) return onlyLaptop(ctx, id);
-  if (![...ctx.actions.row, ...ctx.actions.menu].includes(id)) return undefined; // an action this video does not offer does nothing
+  if (Object.hasOwn(CHECK, id)) return CHECK[id](ctx); // offered by the status box, not by the tools panel
+  const fromStatus = ctx.status?.primary?.action === `act-${id}`; // the status box offers it (no voice: "Make the AI voice"), the panel may not
+  if (!fromStatus && !ctx.actions.ids.includes(id)) return undefined; // an action this video does not offer does nothing
+  if (ctx.actions.locked.includes(id) || (fromStatus && !ctx.input.laptop && LAPTOP_ONLY.includes(id))) return onlyLaptop(ctx, id);
   return (NATIVE[id] ?? OLD[id])(ctx);
 }

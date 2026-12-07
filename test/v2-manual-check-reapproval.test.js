@@ -91,9 +91,9 @@ test('the Publishing tab shows it as an earlier version that needs his check', (
   assert.deepEqual([instagram.key, instagram.earlier, instagram.note], ['check', true, HINT]);
 });
 
-test('"I posted it myself" is in More for it while the video is back in review', () => {
+test('"I posted it myself" is a visible tool for it while the video is back in review', () => {
   const actions = videoActions(actionInput(detail('review_required'), video('review_required')));
-  assert.ok(actions.menu.includes('manual'));
+  assert.ok(actions.ids.includes('manual'));
 });
 
 test('once the post is closed the video offers Publish again', () => {

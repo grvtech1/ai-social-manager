@@ -1,9 +1,12 @@
 // v2 Videos fix (9 Nov), group 2 browser test: the actions of a video page, outside (they were inside the old page, behind "More tools").
-// The real route, primitives and stylesheet; the app server is a fetch stub that records every change (window.__sent) and moves the
-// fixture's state like the server does. Checks at 390 and 1280: Regenerate, Reject and More next to Edit video (44 px on the phone), the
-// More menu (keys, on the screen at 390), one dialog per action with its server call, Undo for Regenerate and Change time, Reject's reason,
-// Cancel and the Hinglish version leave for the right page, Export says where the files are, an old tool opens its own dialog, a live video
-// offers no Reject and no Cancel, the phone shows AI clips as "only on the laptop", and a click on a row beside the open video keeps the list.
+// 7 Dec: no tool hides behind a menu any more. The real route, primitives and stylesheet; the app server is a fetch stub that records every
+// change (window.__sent) and moves the fixture's state like the server does. Checks at 390 and 1280: the tools panel (three labelled groups
+// of visible buttons, 44 px on the phone, nothing off the side, Tab in the order they are seen), its place (directly under the status box and
+// before the tabs; under the grid in review), a failed video with no voice (what is missing, the two ways out), one dialog per action with its
+// server call, Undo for Regenerate and Change time, Reject's reason, Cancel and the Hinglish version leave for the right page, Export says
+// where the files are, an old tool opens its own dialog, a live video offers no Reject and no Cancel, the phone shows AI clips and AI voice
+// video as "only on the laptop", focus stays on the button he was on when the buttons are drawn again, and a click on a row beside the open
+// video keeps the list.
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v2-videos-actions-browser.test.js
 import './helpers.js';
 import test from 'node:test';
@@ -19,16 +22,17 @@ const PUBLIC = path.join(root, 'public');
 const skip = !locateBrowser() ? 'no browser installed' : false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const KEYS = { ArrowDown: ['ArrowDown', 'ArrowDown', 40], Escape: ['Escape', 'Escape', 27] };
+const KEYS = { Tab: ['Tab', 'Tab', 9] };
 
 const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="x"><link rel="stylesheet" href="/v2/css/fixture.css"></head><body><div class="app"><main id="view" data-kind="v2" tabindex="-1"></main></div><div id="announce-polite"></div><div id="alert-region"></div><div id="modal-root"></div><script type="module" src="/fixture.js"></script></body></html>';
 
-// c1 review (with a render), c2 scheduled (in two days), c3 live, c4 ready (approved, with a render), c5 record (a script, no video yet).
+// c1 review (with a render), c2 scheduled (in two days), c3 live, c4 ready (approved, with a render), c5 record (a script, no video yet),
+// c6 failed: the render stopped because the video has no voice.
 const FIXTURE_JS = `
 const NOW = Date.now(); const HOUR = 3600000; const DAY = 86400000;
 const iso = (ms) => new Date(ms).toISOString();
 const items = []; const posts = [];
-const add = (id, state, o = {}) => items.push({ id, title: 'Video ' + id, state, created_at: iso(NOW - (o.age ?? 1) * DAY), updated_at: iso(NOW - HOUR), current_version_id: 'v' + id, approved_version_id: o.approved ? 'v' + id : null, target_platforms_json: '["youtube","instagram"]', render: o.render ?? false });
+const add = (id, state, o = {}) => items.push({ id, title: 'Video ' + id, state, state_reason: o.reason ?? null, created_at: iso(NOW - (o.age ?? 1) * DAY), updated_at: iso(NOW - HOUR), current_version_id: 'v' + id, approved_version_id: o.approved ? 'v' + id : null, target_platforms_json: '["youtube","instagram"]', render: o.render ?? false });
 add('c1', 'review_required', { render: true, age: 1 });
 add('c2', 'scheduled', { render: true, approved: true, age: 2 });
 posts.push({ id: 'p2', content_id: 'c2', platform: 'youtube', state: 'scheduled', version_id: 'vc2', scheduled_at: iso(NOW + 2 * DAY), updated_at: iso(NOW - HOUR) });
@@ -36,6 +40,7 @@ add('c3', 'published', { render: true, approved: true, age: 3 });
 posts.push({ id: 'p3', content_id: 'c3', platform: 'youtube', state: 'published', version_id: 'vc3', published_at: iso(NOW - 5 * HOUR), updated_at: iso(NOW - 5 * HOUR) });
 add('c4', 'approved', { render: true, approved: true, age: 4 });
 add('c5', 'scripted', { age: 5 });
+add('c6', 'failed', { age: 6, reason: 'Render failed: Uploaded narration is handled separately' });
 const find = (id) => items.find((c) => c.id === id);
 const answer = (data) => new Response(JSON.stringify({ ok: true, data }), { headers: { 'content-type': 'application/json' } });
 window.fetch = async (url, opts = {}) => {
@@ -53,6 +58,8 @@ window.fetch = async (url, opts = {}) => {
     if ((m = /^\\/api\\/content\\/([^/]+)\\/reschedule$/.exec(p))) { const at = body.date + 'T' + body.time + ':00+05:30'; posts.filter((x) => x.content_id === m[1]).forEach((x) => { x.scheduled_at = new Date(at).toISOString(); }); return answer({ at: new Date(at).toISOString(), moved: 1 }); }
     return answer({});
   }
+  if (p.endsWith('/presenter')) return answer({ presenter: { mode: 'none', assetId: null, focusY: 0.4 }, files: { photo: [], avatar: [], camera: [] }, defaults: { focusY: 0.4, photoAssetId: null, background: 'original' }, scenes: [], waitingFor: null, ownNarration: false, stockKey: false });
+  if (p.endsWith('/cold-open')) return answer(null);
   if (p === '/api/overview') return answer({ alerts: [], worker: { running: true }, counts: {} });
   if (p === '/api/content') return answer(items.filter((c) => c.state !== 'cancelled'));
   if (p === '/api/posts') return answer(posts);
@@ -61,13 +68,15 @@ window.fetch = async (url, opts = {}) => {
   const m = /^\\/api\\/content\\/([^/]+)$/.exec(p);
   if (!m) return answer({});
   const c = find(m[1]);
-  return answer({ item: { ...c, language: c.language ?? 'en', targetPlatforms: ['youtube', 'instagram'], scheduled_at: posts.find((x) => x.content_id === c.id && x.state === 'scheduled')?.scheduled_at ?? null }, version: { id: c.current_version_id, version_no: 1, created_by: 'ai', package: { language: 'en', scenes: [] } }, render: c.render ? { id: 'r' + c.id, duration_s: 40 } : null, qc: null, urls: {}, next: { action: 'none', text: 'Next.' }, qcOverridable: [], costs: 0, posts: posts.filter((x) => x.content_id === c.id) });
+  return answer({ item: { ...c, language: c.language ?? 'en', targetPlatforms: ['youtube', 'instagram'], scheduled_at: posts.find((x) => x.content_id === c.id && x.state === 'scheduled')?.scheduled_at ?? null }, version: { id: c.current_version_id, version_no: 1, created_by: 'ai', package: { language: 'en', scenes: [{ id: 's1', role: 'hook', narration: 'First line here. Second line here.' }] } }, render: c.render ? { id: 'r' + c.id, duration_s: 40 } : null, qc: null, urls: {}, next: { action: 'none', text: 'Next.' }, qcOverridable: [], costs: 0, posts: posts.filter((x) => x.content_id === c.id) });
 };
 const query = new URLSearchParams(location.search);
 location.hash = query.get('hash') || '#/videos/c1';
 const { render } = await import('/v2/features/videos/videos.route.js');
 const { parseHash } = await import('/v2/core/route-parse.js');
 const { getAppData } = await import('/v2/core/store.js');
+window.__refresh = () => getAppData().load({ force: true });
+window.__setState = (id, state) => { find(id).state = state; return window.__refresh(); };
 const { state: shell } = await import('/v2/core/dom.js');
 shell.settings = { publishing: { timezone: 'Asia/Kolkata', postTimes: { youtube: '18:30' } } };
 shell.tz = 'Asia/Kolkata';
@@ -115,8 +124,8 @@ function boot() {
     const until = async (expression, tries = 50) => { for (let i = 0; i < tries; i += 1) { if (await evalJs(expression).catch(() => false)) return true; await sleep(100); } return false; };
     const key = async (name) => {
       const [k, code, vk] = KEYS[name];
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk });
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk });
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
       await sleep(150);
     };
     const open = async ({ hash = '#/videos/c1', width = 1280, host = '127.0.0.1' } = {}) => {
@@ -126,49 +135,164 @@ function boot() {
       assert.equal(await until('Boolean(document.querySelector("#vdetail .vd-title"))'), true, 'the video page drew');
       await sleep(300);
     };
-    return { evalJs, until, key, open, errors, close: async () => { await browser.close().catch(() => {}); server.close(); } };
+    const resize = (width) => send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 600 });
+    return { evalJs, until, key, open, resize, errors, close: async () => { await browser.close().catch(() => {}); server.close(); } };
   })();
   return booting;
 }
 test.after(async () => { if (booting) await (await booting).close(); });
 
-const ROW = '[...document.querySelectorAll("#vdetail .vd-acts > .btn")].map((b) => b.textContent.trim())';
-const MENU = '[...document.querySelectorAll("#vdetail .pp-menu__item")].map((b) => b.textContent.trim())';
+const TOOLS = '[...document.querySelectorAll("#vdetail .vd-acts .btn")].map((b) => b.textContent.trim())';
+const GROUPS = '[...document.querySelectorAll("#vdetail .vd-acts [role=group]")].map((g) => [document.getElementById(g.getAttribute("aria-labelledby")).textContent, [...g.querySelectorAll(".btn")].map((b) => b.textContent.trim())])';
 const SENT = '(window.__sent ?? [])';
-const openMenu = 'document.querySelector("#vdetail .vd-acts .pp-menu__btn").click()';
-const pickItem = (id) => `document.querySelector('#vdetail .pp-menu__item[data-id="${id}"]').click()`;
+const act = (id) => `document.querySelector('#vdetail [data-action="act-${id}"]')`;
 const dialogs = 'document.querySelectorAll("dialog[open]").length';
 const primary = 'document.querySelector("dialog[open] [data-dialog-role=primary]")';
 const toastText = '[...document.querySelectorAll(".pp-toast")].map((t) => t.textContent.trim()).join(" | ")';
+// where things are on the screen: top and bottom of one element by selector
+const EDGE = (sel) => `(() => { const r = document.querySelector('${sel}').getBoundingClientRect(); return { top: Math.round(r.top + scrollY), bottom: Math.round(r.bottom + scrollY), left: Math.round(r.left), right: Math.round(r.right) }; })()`;
+// headings and buttons of the panel, row by row and left to right: the order the eye (and the Tab key) takes (a heading leads the first row of its buttons;
+// two things are on one row when their middles are within 10 px: a button is 32 px tall, a heading 16 px)
+const IN_ORDER = '(() => { const r = [...document.querySelectorAll("#vdetail .vd-acts .vd-acts__h, #vdetail .vd-acts .btn")].map((e) => { const b = e.getBoundingClientRect(); return { cy: b.top + b.height / 2, left: b.left }; }); return r.length > 0 && r.every((b, i) => i === 0 || b.cy > r[i - 1].cy + 10 || (Math.abs(b.cy - r[i - 1].cy) <= 10 && b.left > r[i - 1].left)); })()';
+
+const REVIEW_GROUPS = [
+  ['Make the video', ['Record yourself', 'AI voice video', 'Add narration or media…', 'AI clips (free)…', 'AI image…', 'Layout and media…', 'Teleprompter…']],
+  ['Script', ['Regenerate…', 'Compare AI scripts…', 'Make a Hinglish version…']],
+  ['This video', ['Write a note about this video…', 'Reject…', 'Covers, shot sheet, hook check', 'Cancel video…']],
+];
 
 for (const width of [390, 1280]) {
-  test(`${width} px, a video in review: Regenerate, Reject and More next to Edit video; no link to the old page; the menu stays on the screen`, { skip }, async () => {
+  test(`${width} px, a video in review: every tool is a visible button in three labelled groups; no menu; nothing off the side; the panel is under the status box (after the tabs on a phone)`, { skip }, async () => {
     const { evalJs, open, errors } = await boot();
     await open({ width });
-    assert.deepEqual(await evalJs(ROW), ['Regenerate…', 'Reject…']);
-    assert.equal(await evalJs('document.querySelector("#vdetail .vd-acts .pp-menu__btn").textContent.trim()'), 'More');
+    assert.deepEqual(await evalJs(GROUPS), REVIEW_GROUPS);
+    assert.equal(await evalJs('document.querySelectorAll("#vdetail .pp-menu, #vdetail .pp-menu__btn, #vdetail [aria-haspopup]").length'), 0, 'no menu on the video page');
     assert.equal(await evalJs('document.querySelector("#vdetail a[href$=\\"/tools\\"]")'), null, 'no quiet "More tools" link');
-    await evalJs(openMenu);
-    assert.deepEqual(await evalJs(MENU), ['Add narration or media…', 'AI clips (free)…', 'AI image…', 'Compare AI scripts…', 'Make a Hinglish version…', 'Write a note about this video…', 'Other tools (old page)', 'Cancel video…']);
-    const box = await evalJs('(() => { const r = document.querySelector("#vdetail .pp-menu__list").getBoundingClientRect(); return { left: r.left, right: r.right, w: innerWidth }; })()');
-    assert.ok(box.left >= 0 && box.right <= box.w, `the menu is on the screen (${Math.round(box.left)} to ${Math.round(box.right)} of ${box.w})`);
+    assert.equal(await evalJs('document.querySelector("#vdetail .vd-acts .btn-danger").textContent.trim()'), 'Cancel video…');
+    assert.equal(await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn")].at(-1).classList.contains("btn-danger")'), true, 'Cancel is the last button');
+    const box = await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn")].map((b) => { const r = b.getBoundingClientRect(); return { left: r.left, right: r.right, w: innerWidth }; }).filter((r) => r.left < 0 || r.right > r.w)');
+    assert.deepEqual(box, [], 'every button is on the screen');
+    assert.equal(await evalJs(IN_ORDER), true, 'the buttons are in the order they are seen');
+    const tools = await evalJs(EDGE('#vdetail .vd-tools'));
+    const tabs = await evalJs(EDGE('#vdetail .vd-tabs'));
+    const status = await evalJs(EDGE('#vdetail .vd-status'));
     if (width < 600) {
-      const small = await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn, #vdetail .pp-menu__btn, #vdetail .pp-menu__item")].map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h < 44)');
+      assert.ok(tools.top >= tabs.bottom - 1, `on a phone in review watching and approving come first: the panel follows the tabs (${tabs.bottom} to ${tools.top})`);
+      assert.equal(await evalJs('Boolean(document.querySelector("#vdetail .vd-tabs").compareDocumentPosition(document.querySelector("#vdetail .vd-tools")) & Node.DOCUMENT_POSITION_FOLLOWING)'), true, 'and it follows them in the page too, so the keyboard walks what is seen');
+    } else {
+      assert.ok(tools.top >= status.bottom - 1 && tools.top - status.bottom < 64, `on the laptop the panel is in the same place as at every stage: directly under the status box (${status.bottom} to ${tools.top})`);
+      assert.ok(tools.bottom <= tabs.top + 1, `and before the tabs (${tools.bottom} to ${tabs.top})`);
+    }
+    if (width < 600) {
+      const small = await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn")].map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h < 44)');
       assert.deepEqual(small, [], 'every action is a 44 px target on the phone');
     }
     assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways overflow');
     assert.deepEqual(errors, []);
   });
+
+  test(`${width} px, a failed video with no voice: the status box says so first, the panel is directly under it and before the tabs`, { skip }, async () => {
+    const { evalJs, open, errors } = await boot();
+    await open({ hash: '#/videos/c6', width });
+    assert.equal(await evalJs('document.querySelector("#vdetail .status-line").textContent'), 'This video has no voice yet.');
+    assert.equal(await evalJs('document.querySelector("#vdetail .status-sub").textContent'), 'Make the AI voice, or record it yourself. Then make the video again.');
+    assert.equal(await evalJs('document.getElementById("vd-primary").textContent.trim()'), 'Make the AI voice');
+    assert.equal(await evalJs('document.getElementById("vd-secondary").textContent.trim()'), 'Record yourself');
+    assert.doesNotMatch(await evalJs('document.getElementById("vdetail").textContent'), /Uploaded narration|Make it again/, 'the old words are gone');
+    assert.deepEqual((await evalJs(GROUPS)).map((g) => g[0]), ['Make the video', 'Script', 'This video']);
+    assert.deepEqual(await evalJs(`${TOOLS}.filter((t) => /Record yourself|AI voice video/.test(t))`), [], 'the status box has those two buttons: the panel does not repeat them');
+    assert.equal(await evalJs('document.querySelectorAll("#vdetail .vd-acts [data-action=\\"act-record\\"], #vdetail .vd-acts [data-action=\\"act-fullai\\"]").length'), 0, 'not in the panel');
+    assert.equal(await evalJs('document.querySelectorAll("#vdetail [data-action=\\"act-fullai\\"], #vdetail [data-action=\\"record\\"]").length'), 2, 'each of the two is on the page once: in the status box');
+    const status = await evalJs(EDGE('#vdetail .vd-status'));
+    const tools = await evalJs(EDGE('#vdetail .vd-tools'));
+    const tabs = await evalJs(EDGE('#vdetail .vd-tabs'));
+    assert.ok(tools.top >= status.bottom - 1 && tools.top - status.bottom < 64, `the panel is directly under the status box (${status.bottom} to ${tools.top})`);
+    assert.ok(tools.bottom <= tabs.top + 1, `and before the tabs (${tools.bottom} to ${tabs.top})`);
+    if (width < 600) {
+      const player = await evalJs(EDGE('#vdetail .vd-player'));
+      assert.ok(tools.bottom <= player.top + 1, 'on the phone too: status, tools, then the picture and the tabs');
+    } else {
+      assert.ok(tools.bottom - tools.top <= 250, `the whole panel is about 220 px tall at 1280 (it is ${tools.bottom - tools.top})`);
+    }
+    if (width < 600) {
+      const small = await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn, #vdetail .statusbox .btn")].map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h < 44)');
+      assert.deepEqual(small, [], '44 px targets');
+    }
+    assert.equal(await evalJs(IN_ORDER), true, 'the buttons are in the order they are seen');
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways overflow');
+    assert.deepEqual(errors, []);
+  });
 }
 
-test('More works with the keys: Down opens it on the first entry, Esc closes it and gives the focus back', { skip }, async () => {
+test('the panel follows the window: a video in review opened on a phone has it after the tabs, made wide it goes under the status box (focus kept)', { skip }, async () => {
+  const { evalJs, until, open, resize } = await boot();
+  await open({ width: 390 });
+  const before = `Boolean(document.querySelector("#vdetail .vd-tabs").compareDocumentPosition(document.querySelector("#vdetail .vd-tools")) & Node.DOCUMENT_POSITION_FOLLOWING)`;
+  assert.equal(await evalJs(before), true, 'narrow: after the tabs');
+  await evalJs(`${act('regenerate')}.focus()`);
+  await resize(1280);
+  assert.equal(await until(`!(${before})`), true, 'wide: before the tabs again');
+  const status = await evalJs(EDGE('#vdetail .vd-status'));
+  const tools = await evalJs(EDGE('#vdetail .vd-tools'));
+  assert.ok(tools.top >= status.bottom - 1 && tools.top - status.bottom < 64, `right under the status box (${status.bottom} to ${tools.top})`);
+  assert.equal(await evalJs('document.activeElement.dataset.action'), 'act-regenerate', 'the button he was on keeps the focus');
+});
+
+test('a failed video with no voice: "Make the AI voice" opens the AI voice tab of the old page, "Record yourself" opens the recording page', { skip }, async () => {
+  const { evalJs, until, open } = await boot();
+  await open({ hash: '#/videos/c6' });
+  await evalJs('document.getElementById("vd-primary").click()');
+  assert.equal(await until('location.hash === "#/videos/c6/tools?tab=fullai"'), true);
+  await open({ hash: '#/videos/c6' });
+  await evalJs('document.getElementById("vd-secondary").click()');
+  assert.equal(await until('location.hash === "#/record/c6"'), true);
+  assert.deepEqual(await evalJs(SENT), [], 'nothing was sent: both only open a page');
+});
+
+test('the tools that were not in the video page before: Record yourself, AI voice video, Layout and media and Teleprompter each open what the old page opens', { skip }, async () => {
+  const { evalJs, until, open } = await boot();
+  await open({});
+  await evalJs(`${act('record')}.click()`);
+  assert.equal(await until('location.hash === "#/record/c1"'), true);
+  await open({});
+  await evalJs(`${act('fullai')}.click()`);
+  assert.equal(await until('location.hash === "#/videos/c1/tools?tab=fullai"'), true);
+  await open({});
+  await evalJs(`${act('presenter')}.click()`);
+  assert.equal(await until('Boolean(document.querySelector("#modal-root .modal"))'), true, 'Layout and media opens its own dialog');
+  assert.equal(await evalJs('location.hash'), '#/videos/c1', 'still on the video page');
+  await open({});
+  await evalJs(`${act('prompter')}.click()`);
+  assert.equal(await until('Boolean(document.querySelector(".prompter"))'), true, 'the teleprompter shows the script');
+  assert.match(await evalJs('document.querySelector(".prompter").textContent'), /First line here/);
+});
+
+test('Tab walks the tools in the order they are seen, top to bottom, and ends on Cancel video', { skip }, async () => {
   const { evalJs, open, key } = await boot();
   await open({});
-  await evalJs('document.querySelector("#vdetail .vd-acts .pp-menu__btn").focus()');
-  await key('ArrowDown');
-  assert.equal(await evalJs('document.activeElement.dataset.id'), 'upload');
-  await key('Escape');
-  assert.equal(await evalJs('document.activeElement.classList.contains("pp-menu__btn")'), true);
+  const order = await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn")].map((b) => b.dataset.action)');
+  assert.equal(order.length, 14);
+  assert.equal(await evalJs('[...document.querySelectorAll("#vdetail .vd-acts [tabindex]")].length'), 0, 'no tabindex: the page order is the Tab order');
+  await evalJs(`${act('record')}.focus()`);
+  const walked = [await evalJs('document.activeElement.dataset.action')];
+  for (let i = 1; i < order.length; i += 1) { await key('Tab'); walked.push(await evalJs('document.activeElement.dataset.action')); }
+  assert.deepEqual(walked, order);
+  assert.equal(walked.at(-1), 'act-cancel');
+});
+
+test('focus stays on the button he was on when the tools are drawn again, and goes to a button of the panel when his button is gone', { skip }, async () => {
+  const { evalJs, until, open } = await boot();
+  await open({});
+  await evalJs(`${act('regenerate')}.focus()`);
+  await evalJs('window.__setState("c1", "rejected")');
+  assert.equal(await until(`!${TOOLS}.includes("Reject…")`), true, 'a rejected video cannot be rejected again: the panel follows');
+  assert.equal(await evalJs('document.activeElement.dataset.action'), 'act-regenerate', 'the button he was on is still the focused one');
+  assert.equal(await evalJs('document.activeElement.isConnected && Boolean(document.activeElement.closest("#vdetail .vd-acts"))'), true);
+  await open({});
+  await evalJs(`${act('reject')}.focus()`);
+  await evalJs('window.__setState("c1", "rejected")');
+  assert.equal(await until(`!${TOOLS}.includes("Reject…")`), true);
+  assert.equal(await evalJs('Boolean(document.activeElement.closest("#vdetail .vd-acts"))'), true, 'his button went away: focus moves to a button of the panel, not to the page');
 });
 
 test('Regenerate: one dialog, the three choices in plain words; a new script with instructions is sent; Undo cancels the queued job', { skip }, async () => {
@@ -209,14 +333,14 @@ test('Reject: it asks why (nothing is sent without a reason), says what happens,
   assert.equal(await until(`${dialogs} === 0`), true);
   assert.deepEqual(await evalJs(SENT), [{ path: '/api/content/c1/reject', body: { reason: 'The hook is too slow' } }]);
   assert.equal(await until(`${toastText}.includes("Rejected. It is back in Record.")`), true);
-  assert.equal(await until(`JSON.stringify(${ROW}) === JSON.stringify(["Regenerate…"])`), true, 'a rejected video cannot be rejected again: the row follows');
+  assert.equal(await until(`!${TOOLS}.includes("Reject…")`), true, 'a rejected video cannot be rejected again: the panel follows');
+  assert.equal((await evalJs(TOOLS)).includes('Regenerate…'), true);
 });
 
 test('Cancel video: the confirm starts on "Keep it"; confirmed, it is sent and the page goes back to the list', { skip }, async () => {
   const { evalJs, until, open } = await boot();
   await open({ hash: '#/videos/c5' });
-  await evalJs(openMenu);
-  await evalJs(pickItem('cancel'));
+  await evalJs(`${act('cancel')}.click()`);
   assert.equal(await until(`${dialogs} === 1`), true);
   assert.equal(await evalJs('document.activeElement.textContent.trim()'), 'Keep it', 'a stray Enter never cancels the video');
   assert.match(await evalJs('document.querySelector("dialog[open]").textContent'), /cannot be undone here/);
@@ -229,8 +353,7 @@ test('Cancel video: the confirm starts on "Keep it"; confirmed, it is sent and t
 test('Hinglish version: one confirm, then the new video opens', { skip }, async () => {
   const { evalJs, until, open } = await boot();
   await open({ hash: '#/videos/c5' });
-  await evalJs(openMenu);
-  await evalJs(pickItem('variant'));
+  await evalJs(`${act('variant')}.click()`);
   assert.equal(await until(`${dialogs} === 1`), true);
   await evalJs('document.querySelector("dialog[open] [data-dialog-role=confirm]").click()');
   assert.equal(await until('location.hash === "#/videos/c99"'), true);
@@ -240,10 +363,8 @@ test('Hinglish version: one confirm, then the new video opens', { skip }, async 
 test('Export (a ready video): the package is made and one dialog says where it is, with the video to download', { skip }, async () => {
   const { evalJs, until, open } = await boot();
   await open({ hash: '#/videos/c4' });
-  assert.deepEqual(await evalJs(ROW), ['Regenerate…'], 'ready: no Reject (the server refuses it after approval)');
-  await evalJs(openMenu);
-  assert.deepEqual(await evalJs(MENU), ['Make a Hinglish version…', 'Export for a manual upload', 'I posted it myself…', 'Write a note about this video…', 'Other tools (old page)', 'Cancel video…']);
-  await evalJs(pickItem('export'));
+  assert.deepEqual(await evalJs(GROUPS), [['Script', ['Regenerate…', 'Make a Hinglish version…']], ['This video', ['Export for a manual upload', 'I posted it myself…', 'Write a note about this video…', 'Covers, shot sheet, hook check', 'Cancel video…']]], 'ready: no Reject (the server refuses it after approval), no media tools');
+  await evalJs(`${act('export')}.click()`);
   assert.equal(await until(`${dialogs} === 1`), true);
   assert.equal(await evalJs('document.querySelector("dialog[open] .vd-dlg__path").textContent'), 'C:\\Users\\me\\exports\\c4');
   assert.equal(await evalJs('document.querySelector("dialog[open] a[download]").getAttribute("href")'), '/files/exports/c4/video.mp4');
@@ -253,25 +374,22 @@ test('Export (a ready video): the package is made and one dialog says where it i
 test('an old tool opens its own dialog directly (Write a note), not the whole old page', { skip }, async () => {
   const { evalJs, until, open } = await boot();
   await open({});
-  await evalJs(openMenu);
-  await evalJs(pickItem('feedback'));
+  await evalJs(`${act('feedback')}.click()`);
   assert.equal(await until('Boolean(document.querySelector("#modal-root .modal"))'), true);
   assert.equal(await evalJs('document.querySelector("#modal-root .modal").getAttribute("aria-label")'), 'Feedback: Video c1');
   assert.equal(await evalJs('location.hash'), '#/videos/c1', 'still on the video page');
 });
 
-test('a live video: no Regenerate, no Reject, no Cancel; More holds only what still applies', { skip }, async () => {
+test('a live video: no Regenerate, no Reject, no Cancel; the panel holds only what still applies', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ hash: '#/videos/c3' });
-  assert.deepEqual(await evalJs(ROW), []);
-  await evalJs(openMenu);
-  assert.deepEqual(await evalJs(MENU), ['Make a Hinglish version…', 'Export for a manual upload', 'Write a note about this video…', 'Other tools (old page)']);
+  assert.deepEqual(await evalJs(GROUPS), [['Script', ['Make a Hinglish version…']], ['This video', ['Export for a manual upload', 'Write a note about this video…', 'Covers, shot sheet, hook check']]]);
 });
 
 test('Change time: after the move, Undo moves the video back to the day and time it had', { skip }, async () => {
   const { evalJs, until, open } = await boot();
   await open({ hash: '#/videos/c2' });
-  assert.deepEqual(await evalJs(ROW), [], 'scheduled: Change time is the status button, not a second one');
+  assert.equal((await evalJs(TOOLS)).includes('Change time'), false, 'scheduled: Change time is the status button, not a second one');
   const before = await evalJs('(() => { const at = new Date(Date.now() + 2 * 86400000); const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(at).map((x) => [x.type, x.value])); return { date: p.year + "-" + p.month + "-" + p.day, time: p.hour + ":" + p.minute }; })()');
   await evalJs('document.getElementById("vd-primary").click()');
   assert.equal(await until(`${dialogs} === 1`), true);
@@ -284,18 +402,35 @@ test('Change time: after the move, Undo moves the video back to the day and time
   assert.equal(await until(`${toastText}.includes("Moved back")`), true);
 });
 
-test('the phone (any address but the laptop\'s own): AI clips says "only on the laptop" and why, and sends nothing', { skip }, async () => {
+test('the phone (any address but the laptop\'s own): AI clips and AI voice video say "only on the laptop" and why, and send nothing', { skip }, async () => {
   const { evalJs, until, open } = await boot();
   await open({ width: 390, host: 'localhost.' });
   assert.equal(await evalJs('location.hostname'), 'localhost.');
-  assert.deepEqual(await evalJs(ROW), ['Regenerate…', 'Reject…'], 'Regenerate and Reject are allowed from the phone');
-  await evalJs(openMenu);
-  assert.equal(await evalJs('document.querySelector(\'#vdetail .pp-menu__item[data-id="aiclips"]\').textContent'), 'AI clips: only on the laptop');
-  await evalJs(pickItem('aiclips'));
+  const tools = await evalJs(TOOLS);
+  for (const label of ['Regenerate…', 'Reject…', 'Record yourself']) assert.ok(tools.includes(label), `${label} is allowed from the phone`);
+  assert.equal(await evalJs(`${act('aiclips')}.textContent`), 'AI clips: only on the laptop');
+  assert.equal(await evalJs(`${act('fullai')}.textContent`), 'AI voice video: only on the laptop');
+  await evalJs(`${act('aiclips')}.click()`);
   assert.equal(await until(`${dialogs} === 1`), true);
   assert.equal(await evalJs('document.querySelector("dialog[open] h2").textContent'), 'Only on the laptop');
   assert.match(await evalJs('document.querySelector("dialog[open]").textContent'), /send your shots to Kaggle/);
+  await evalJs(`${primary}.click()`);
+  assert.equal(await until(`${dialogs} === 0`), true);
+  await evalJs(`${act('fullai')}.click()`);
+  assert.equal(await until(`${dialogs} === 1`), true);
+  assert.equal(await evalJs('document.querySelector("dialog[open] h2").textContent'), 'Only on the laptop');
+  assert.match(await evalJs('document.querySelector("dialog[open]").textContent'), /AI voice video/);
+  assert.equal(await evalJs('location.hash'), '#/videos/c1', 'it did not leave the page');
   assert.equal(await evalJs(`${SENT}.length`), 0);
+});
+
+test('the phone: "Make the AI voice" in the status box of a failed video says it is only on the laptop and does not leave the page', { skip }, async () => {
+  const { evalJs, until, open } = await boot();
+  await open({ hash: '#/videos/c6', width: 390, host: 'localhost.' });
+  await evalJs('document.getElementById("vd-primary").click()');
+  assert.equal(await until(`${dialogs} === 1`), true);
+  assert.equal(await evalJs('document.querySelector("dialog[open] h2").textContent'), 'Only on the laptop');
+  assert.equal(await evalJs('location.hash'), '#/videos/c6');
 });
 
 test('1280 px: a click on a row beside the open video moves the choice and the address without building the list again', { skip }, async () => {

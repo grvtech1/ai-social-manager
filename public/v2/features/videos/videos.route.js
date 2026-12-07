@@ -15,7 +15,8 @@ import * as data from './videos.api.js';
 import { viewsByVideo } from './numbers.model.js';
 import { renderList, renderRecent, chipsHtml, filterChipHtml, toolbarHtml } from './list.view.js';
 import { scheduleHtml } from './schedule.view.js';
-import { actionInput, videoActions } from './actions.model.js';
+import { actionInput, videoActions, TOOL_IDS } from './actions.model.js';
+import { isNoVoiceStatus } from './no-voice.model.js';
 import { isLaptopHost } from '../../shared/laptop-host.js';
 import { tickKey, screensKey } from './qc-accept.model.js';
 import { manualKey } from './approve.model.js';
@@ -43,7 +44,7 @@ function createPage(pageEl, addr) {
     const rem = parseFloat(globalThis.getComputedStyle(globalThis.document.documentElement).fontSize) || 16;
     return ($('.vwrap')?.clientWidth ?? 0) >= TWO_PANES_REM * rem;
   };
-  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, views: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, showAllRecent: false, filterHtml: null, actsHtml: null, menu: null, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), accepts: new Map(), screens: new Map() };
+  let st = { addr, view: addr.view, query: '', selected: addr.id, snap: null, views: null, ids: [], listHtml: '', showAllLive: false, showAllRecord: false, showAllRecent: false, filterHtml: null, actsHtml: null, gen: 0, shownId: null, sig: '', detail: null, model: null, ctl: null, off: null, alive: true, ticks: new Map(), accepts: new Map(), screens: new Map() };
   const patch = (part) => { st = { ...st, ...part }; };
   let searchTimer = null;
 
@@ -111,7 +112,7 @@ function createPage(pageEl, addr) {
   function paintDetail(d, video, view, acts) {
     const id = d.item.id;
     const base = data.buildDetailModel(d, video, { now: Date.now(), tz: v1.tz, ticked: ticksOf(d), tickedKey: acceptOf(id), screens: screensOf(id), workerPaused: data.isWorkerPaused(st.snap.snapshot), enabledPlatforms: v1.settings?.publishing?.platforms });
-    const model = Object.freeze({ ...base, actions: videoActions(actionInput(d, video, { laptop: laptop() })) });
+    const model = Object.freeze({ ...base, actions: videoActions(actionInput(d, video, { laptop: laptop(), noVoice: isNoVoiceStatus(base.status) })) });
     const key = data.mediaKey(d);
     if (st.ctl && st.shownId === id && st.mediaKey === key) { // the same video file: the status and the words change, the player and the tab strip stay
       st.ctl.update(model, d);
@@ -147,22 +148,22 @@ function createPage(pageEl, addr) {
       announce('polite', on ? T.privacy.said : T.privacy.unsaid);
     };
     patch({ detail: d, model, shownId: id, mediaKey: key, sig: sigOf(video), ctl: view.mountDetail(el, model, { tab: st.addr.tab, detail: d, refresh: () => drawDetail(true), onTick, onAccept, onScreen, fbNeedsReview: Boolean(d.urls?.fbNeedsReview), fbUrl: d.urls?.fb ?? null, approveFbCut: data.approveFbCut, onFbDone: () => data.reloadVideo(d.item.id) }) });
-    patch({ actsHtml: String(acts.actionsHtml(model)), menu: acts.mountMenu(el, model, onMenu) });
+    patch({ actsHtml: String(acts.actionsHtml(model)) });
   }
-  // A change of state on the same video (it was rejected, it went live) changes which actions apply: the row is drawn again, focus kept.
+  // A change of state on the same video (it was rejected, it went live) changes which actions apply: the panel is drawn again, focus kept
+  // on the button he was on, or on the first button of the panel when his button is gone.
   function repaintActions(acts, model) {
     const next = String(acts.actionsHtml(model));
     if (next === st.actsHtml) return;
     const doc = globalThis.document;
     const old = $('#vdetail .vd-acts');
-    const had = old?.contains(doc.activeElement) ? (doc.activeElement.dataset.action ?? 'menu') : null;
+    const had = old?.contains(doc.activeElement) ? doc.activeElement.dataset.action : null;
     const holder = doc.createElement('div');
     mount(holder, next);
     const fresh = holder.firstElementChild;
     if (old && fresh) old.replaceWith(fresh); else if (old) old.remove(); else if (fresh) $('#vdetail .vd-tools')?.append(fresh);
-    const menu = acts.mountMenu($('#vdetail'), model, onMenu);
-    patch({ actsHtml: next, menu });
-    if (had) (fresh?.querySelector(`[data-action="${had}"]`) ?? menu?.button ?? $('#vdetail .vd-title'))?.focus?.();
+    patch({ actsHtml: next });
+    if (had) (fresh?.querySelector(`[data-action="${had}"]`) ?? fresh?.querySelector('.btn') ?? $('#vdetail .vd-title'))?.focus?.();
   }
 
   // The Numbers block (what each platform says about this video). Extra to the page: if the numbers cannot be read the page is as it was.
@@ -291,19 +292,18 @@ function createPage(pageEl, addr) {
     }, { toast: said });
     if (await sheet.closed) await data.reloadVideo(d.item.id);
   }
-  /** One action of the video page (actions.view.js): the row's buttons and the More menu. */
+  /** One action of the video page (actions.view.js): a button of the tools panel, or of the status box. */
   async function runAct(id, opener) {
     const acts = await import('./actions.view.js');
     const d = st.detail;
     const video = videos().find((v) => v.id === d?.item.id);
     if (!d || !video) return;
-    const input = actionInput(d, video, { laptop: laptop() });
+    const input = actionInput(d, video, { laptop: laptop(), noVoice: isNoVoiceStatus(st.model?.status) });
     await acts.runAction(id, {
-      id: d.item.id, item: d.item, input, actions: videoActions(input), doc: globalThis.document, opener, toast,
+      id: d.item.id, item: d.item, pkg: d.version?.package, input, actions: videoActions(input), doc: globalThis.document, opener, toast,
       reload: () => data.reloadVideo(d.item.id), go: (hash) => { globalThis.location.hash = hash; }, guard: (work) => busy(opener, work), status: st.model?.status,
     });
   }
-  const onMenu = (id) => { const btn = st.menu?.button ?? $('#vdetail'); return busy(btn, () => runAct(id, btn)); };
   async function publish({ remaining = false } = {}) {
     if (!v1.settings?.publishing) throw new Error(STRINGS.errors.settings); // the sheet needs the publishing settings the shell loads
     const { detail: d, model } = st;
@@ -332,7 +332,7 @@ function createPage(pageEl, addr) {
     publish: (b) => busy(b, publish, T.publish.failed),
     'publish-remaining': (b) => busy(b, () => publish({ remaining: true }), T.publish.failed),
     reschedule: (b) => busy(b, () => reschedule(b), T.reschedule.openFailed),
-    'act-regenerate': (b) => busy(b, () => runAct('regenerate', b)), 'act-reject': (b) => busy(b, () => runAct('reject', b)),
+    ...Object.fromEntries(TOOL_IDS.map((id) => [`act-${id}`, (b) => busy(b, () => runAct(id, b))])), // every button of the tools panel
     'manual-check-link': (b) => busy(b, () => runAct('manual-check-link', b)), 'manual-check-retry': (b) => busy(b, () => runAct('manual-check-retry', b)), 'manual-check-close': (b) => busy(b, () => runAct('manual-check-close', b)),
     record: (b) => busy(b, record),
     'retry-post': (b) => busy(b, fix(() => data.retryPost(st.selected, st.model.status.primary.postId), T.done.retry)),
