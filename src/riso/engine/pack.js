@@ -105,6 +105,8 @@ export const ENGINE_FILES = [
   'objects-format.js',
   'objects-format-proof.js',
   'objects-format-cta.js',
+  'objects-format-picture.js',
+  'card-layouts.js', // a layout per shot: scene.js imports it
   'format-card.js',
   'beat-meta.js',
   'card-events.js',
@@ -120,6 +122,7 @@ export const ENGINE_FILES = [
   'card-pace.js',
   'card-transitions.js',
   'card-variety.js',
+  'card-layouts-check.js',
   'card-event-gaps.mjs',
   'layout-canvas.mjs',
   'font-measure.js', // real Inter advances for the card build
