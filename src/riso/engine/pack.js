@@ -100,12 +100,38 @@ export const ENGINE_FILES = [
   'v3-layout.js',
   'world.js', // V1 living world backdrop (engine 7d6cb5e)
   'word-times.mjs', // caption word times (engine f875ec2/deee0e0: build-timeline.mjs imports it)
+  // format engine runtime (engine cf23394: scene.js imports shots.js; sync.mjs ships these to every stage)
+  'shots.js',
+  'objects-format.js',
+  'objects-format-proof.js',
+  'objects-format-cta.js',
+  'format-card.js',
+  'beat-meta.js',
+  'card-events.js',
+  // card build: pack-only Node tools (episode-from-card.mjs builds a stage from a card; the packed test/ imports them)
+  'episode-from-card.mjs',
+  'format-card-check.mjs',
+  'card-v2.js',
+  'card-camera.js',
+  'card-camera-boxes.js',
+  'card-camera-framing.js',
+  'card-camera-gates.js',
+  'card-opening.js',
+  'card-pace.js',
+  'card-transitions.js',
+  'card-variety.js',
+  'card-event-gaps.mjs',
+  'layout-canvas.mjs',
+  'font-measure.js', // real Inter advances for the card build
+  'font-advances.json',
   // subdirectories (copied recursively)
   'assets',
   'fonts',
+  'format-cards',
   'pick',
   'qc-v3',
   'test',
+  'tools', // tools/font-advances.mjs regenerates font-advances.json
   'vendor',
 ];
 

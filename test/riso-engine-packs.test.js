@@ -178,6 +178,18 @@ test('ENGINE_FILES contains word-times.mjs (engine f875ec2: build-timeline.mjs i
   assert.ok(ENGINE_FILES.includes('word-times.mjs'), 'word-times.mjs is in ENGINE_FILES');
 });
 
+test('ENGINE_FILES contains the format-engine runtime files (engine cf23394: scene.js imports shots.js; sync.mjs ships the beats)', () => {
+  for (const name of ['shots.js', 'objects-format.js', 'objects-format-proof.js', 'objects-format-cta.js', 'format-card.js', 'beat-meta.js', 'card-events.js']) {
+    assert.ok(ENGINE_FILES.includes(name), `${name} is in ENGINE_FILES`);
+  }
+});
+
+test('ENGINE_FILES contains the card build (episode-from-card.mjs and what it imports), so the packed test/ folder can run', () => {
+  for (const name of ['episode-from-card.mjs', 'format-card-check.mjs', 'card-v2.js', 'card-camera.js', 'card-camera-boxes.js', 'card-camera-framing.js', 'card-camera-gates.js', 'card-opening.js', 'card-pace.js', 'card-transitions.js', 'card-variety.js', 'card-event-gaps.mjs', 'layout-canvas.mjs', 'font-measure.js', 'font-advances.json', 'format-cards', 'tools']) {
+    assert.ok(ENGINE_FILES.includes(name), `${name} is in ENGINE_FILES`);
+  }
+});
+
 test('@laptop drift: every _riso root entry is in ENGINE_FILES or EXCLUDED', { skip: !fs.existsSync('C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso') }, () => {
   const risoDir = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\_riso';
   const entries = fs.readdirSync(risoDir);
