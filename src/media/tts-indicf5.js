@@ -12,11 +12,12 @@ import {parseJson,sha256File} from '../core/util.js';
 import {ownedMediaFile} from '../content/editor-preview.js';
 import {isNetworkPath} from '../core/safe-paths.js';
 
-const VOICE_LABELS = Object.freeze({ indicf5: 'IndicF5 (your voice)', voxcpm2: 'VoxCPM2 (your voice)' });
+const VOICE_LABELS = Object.freeze({ indicf5: 'IndicF5 (your voice)', voxcpm2: 'VoxCPM2 (your voice)', zonos: 'ZONOS (your voice)' });
 // The engine's name and the Studio button that makes its narration, for the error texts below.
 const ENGINE_TEXT = Object.freeze({
   indicf5: { name: 'IndicF5', run: 'Poori AI video' },
   voxcpm2: { name: 'VoxCPM2', run: 'AI voice video' },
+  zonos: { name: 'ZONOS', run: 'AI voice video' },
 });
 
 /**
@@ -123,7 +124,7 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
   const { asset, status } = found;
 
   if (status === 'missing') {
-    if (engine === 'voxcpm2') {
+    if (engine !== 'indicf5') {
       throw new MissingRequirementError(
         'No AI voice for this version yet',
         'Open this video in Studio and start "AI voice video".',

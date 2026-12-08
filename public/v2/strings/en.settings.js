@@ -240,7 +240,7 @@ export const settingsB = {
   opt: {
     'production.voice.provider': {
       kokoro: 'Kokoro (free, on this PC)', sapi: 'Windows voice', piper: 'Piper (local)', openai: 'OpenAI (paid)', elevenlabs: 'ElevenLabs (paid)',
-      indicf5: 'IndicF5 (your cloned voice)', voxcpm2: 'VoxCPM2 (your cloned voice)', upload: 'My own recordings',
+      indicf5: 'IndicF5 (your cloned voice)', voxcpm2: 'VoxCPM2 (your cloned voice)', zonos: 'ZONOS (your cloned voice, on this laptop)', upload: 'My own recordings',
     },
     'production.captions.source': { spoken: 'What I said', script: 'The script' },
     'production.captions.style': { chunk: 'Classic', kinetic: 'Word by word' },

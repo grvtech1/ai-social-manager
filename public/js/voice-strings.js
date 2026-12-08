@@ -9,6 +9,7 @@
 export const ENGINE_CHIP_LABEL = Object.freeze({
   voxcpm2: 'VoxCPM2',
   indicf5: 'IndicF5',
+  zonos: 'ZONOS',
   elevenlabs: 'ElevenLabs',
   kokoro: 'Kokoro',
   upload: 'Upload',

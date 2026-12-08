@@ -479,7 +479,7 @@ export const packageSchema = z.object({
   // Per-video voice engine: overrides Setup's voice. engine selects the synthesiser; the ElevenLabs
   // fields override Setup's voice ID and model for this video only. (Contract 1, Wave H.)
   voice: z.object({
-    engine: z.enum(['elevenlabs', 'indicf5', 'kokoro', 'sapi', 'piper', 'openai', 'voxcpm2']),
+    engine: z.enum(['elevenlabs', 'indicf5', 'kokoro', 'sapi', 'piper', 'openai', 'voxcpm2', 'zonos']),
     narrationAssetId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),
     elevenlabsVoiceId: z.string().max(60).optional(),
     elevenlabsModel: z.string().max(60).optional(),
@@ -490,7 +490,7 @@ export const packageSchema = z.object({
   // "Poori AI video" run record: written once when startFullAi is called (Wave H3). Presence means
   // this version was started with the full-AI flow; the fields drive fullAiNext and the UI steps.
   fullAi: z.object({
-    voiceEngine: z.enum(['elevenlabs', 'indicf5', 'kokoro', 'voxcpm2']),
+    voiceEngine: z.enum(['elevenlabs', 'indicf5', 'kokoro', 'voxcpm2', 'zonos']),
     aiClipsEngine: z.enum(['ltx', 'h3', 'wan']).nullable(),
     startedAt: z.string().max(40),
   }).optional(),

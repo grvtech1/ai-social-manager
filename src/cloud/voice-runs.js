@@ -21,6 +21,8 @@ import { slotsAvailable } from '../riso/voice/slots.js';
 import { cleanupKaggle } from './kaggle-cleanup.js';
 import { segmentUnits } from '../voice/segment-units.js';
 import { transliterate } from '../voice/transliterate.js';
+import { zonosTools } from '../voice/zonos-tools.js';
+import { makeZonosNarration } from '../voice/zonos.js';
 import { structuredCall } from '../ai/llm.js';
 import { speechText } from '../media/tts.js';
 import { importVoiceCandidates,verifyCandidateNarration } from '../content/voice-candidates.js';
@@ -155,7 +157,7 @@ export function publicVoiceRun(run) {
   return {
     id: run.id,
     status: run.status,
-    step: run.status,
+    step: run.engine === 'zonos' && run.status === 'uploading' ? 'running' : run.status, // nothing is uploaded
     error: run.error ?? null,
     startedAt: run.started_at ?? null,
     finishedAt: run.finished_at ?? null,
@@ -245,13 +247,21 @@ async function failRun({ db, runId, reason, kaggle, log }) {
 // Kaggle-based voice engines: the run stores the engine so dispatch can pick the right kernel.
 // Exported for consumers that need to distinguish Kaggle-run engines from render-time engines.
 export const KAGGLE_VOICE_ENGINES = new Set(['indicf5', 'voxcpm2']);
+/** Every engine whose narration is made by a voice run, before the render: the Kaggle ones, and ZONOS on this laptop. */
+export const VOICE_RUN_ENGINES = new Set([...KAGGLE_VOICE_ENGINES, 'zonos']);
 
 export function queueVoiceRun(db, settings, secrets, { contentId, versionId, refAssetId, engine: engineOverride = null }) {
-  if (!slotFor(settings, secrets, 'voice')) {
+  // engine: explicit override wins (from full-ai voiceEngine), else settings provider, else 'indicf5'
+  const rawProvider = engineOverride ?? settings.production?.voice?.provider ?? 'indicf5';
+  const engine = VOICE_RUN_ENGINES.has(rawProvider) ? rawProvider : 'indicf5';
+  if (engine === 'zonos') {
+    const { missing } = zonosTools();
+    if (missing.length) throw new AppError('zonos_missing', missing.join('; '), { status: 412 });
+  } else if (!slotFor(settings, secrets, 'voice')) {
     throw new AppError('kaggle_token_missing', 'No Kaggle token is saved for voice runs (Setup → Secrets)', { status: 412, hint: 'Save a Kaggle API token in Setup → Secrets.' });
   }
   // M5: Both tables share the same Kaggle GPU slots — check combined count before inserting.
-  if (!slotsAvailable(db, settings)) {
+  if (engine !== 'zonos' && !slotsAvailable(db, settings)) {
     const max = settings?.risoReels?.maxKaggleVoiceRuns ?? 2;
     throw new AppError('kaggle_slots_full', `All ${max} Kaggle voice run slots are in use (including riso runs). Wait for one to finish.`, { status: 409 });
   }
@@ -260,9 +270,6 @@ export function queueVoiceRun(db, settings, secrets, { contentId, versionId, ref
     if (busy) throw conflict('A voice run for this video is already active', 'Wait for it to finish, or cancel it first.');
     const id = newId('vr');
     const now = nowIso();
-    // engine: explicit override wins (from full-ai voiceEngine), else settings provider, else 'indicf5'
-    const rawProvider = engineOverride ?? settings.production?.voice?.provider ?? 'indicf5';
-    const engine = KAGGLE_VOICE_ENGINES.has(rawProvider) ? rawProvider : 'indicf5';
     db.run(
       "INSERT INTO voice_runs (id, content_id, version_id, status, ref_asset_id, units_json, engine, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, '[]', ?, ?, ?)",
       id, contentId, versionId, refAssetId ?? null, engine, now, now,
@@ -328,13 +335,37 @@ const voxcpm2KernelCode = () => fs.readFileSync(path.join(here, 'voxcpm2-kernel.
 /** Select the right kernel source for the run's engine. */
 const kernelCode = (engine) => (engine === 'voxcpm2' ? voxcpm2KernelCode() : indicf5KernelCode());
 
+// A check this long after a ZONOS run starts: the job itself ends within 45 minutes, so by then it is done or the app lost it.
+const LOCAL_CHECK_MS = 60 * MINUTE;
+
+/** A ZONOS run: the narration is made here, inside the job ('uploading' = being made, so it can be cancelled between two lines). */
+async function makeLocally({ db, run, log, local }) {
+  const stopped = () => getVoiceRun(db, run.id)?.status !== 'uploading';
+  const dir = runDir(run.id);
+  schedulePoll(db, run.id, LOCAL_CHECK_MS);
+  updateRun(db, run.id, { started_at: nowIso() });
+  try {
+    const made = await makeZonosNarration({ units: run.units, dir, stopped, log, ...local });
+    if (!made || !advance(db, run.id, ['uploading'], { status: 'downloading' })) return { skipped: 'cancelled' };
+    const assetId = await storeNarration({ db, run, voPath: made.voPath, timeline: made.timeline });
+    finish(db, run, { status: 'done', result: { assetId, scenes: made.timeline.scenes.length, takes: made.report } }, NOTHING_MADE);
+    log(`Voice made on this laptop: ${made.timeline.scenes.length} scenes`);
+    return { status: 'done', assetId };
+  } catch (err) {
+    return failRun({ db, runId: run.id, reason: err.message, kaggle: null, log });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /**
  * voice.dispatch: upload the reference clip and units file as a private Kaggle dataset,
  * then start the notebook. Mirrors ai-clips.js dispatchClipRun.
  */
-export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () => {}, client = null }) {
+export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () => {}, client = null, local = {} }) {
   const run = getVoiceRun(db, runId);
   if (!run || !['uploading'].includes(run.status)) return { skipped: run?.status ?? 'missing' };
+  if (run.engine === 'zonos') return makeLocally({ db, run, log, local });
 
   let kaggle = null;
   try {
@@ -469,6 +500,47 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
 
 // ── Job: pollVoiceRun ────────────────────────────────────────────────────────
 
+/** Keep a finished narration (vo.wav + its timeline) as the video's voice_narration asset, and let the video carry on. Returns the asset id. */
+async function storeNarration({ db, run, voPath, timeline, voiceCandidates = null }) {
+  // Compute narration fingerprint from the version's scenes so render-time lookup
+  // works even after the storyboard and approval add later versions.
+  let fp = null;
+  try {
+    const vRow = db.get('SELECT package_json FROM content_versions WHERE id = ?', run.version_id);
+    if (vRow) {
+      const vPkg = JSON.parse(vRow.package_json);
+      fp = narrationFingerprint(vPkg.scenes ?? []);
+    }
+  } catch { /* fingerprint is optional — render falls back to missing-narration error */ }
+
+  // Store vo.wav as a voice_narration asset.
+  const assetId = newId('ast');
+  const destPath = path.join(paths.uploads, `${assetId}.wav`);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  fs.renameSync(voPath, destPath);
+  const voSha = await sha256File(destPath);
+  const meta = {
+    versionId: run.version_id,
+    scenes: timeline.scenes,
+    words: timeline.words ?? {},
+    runId: run.id,
+    ...(voiceCandidates ? { voiceCandidates } : {}),
+    ...(fp ? { narrationFingerprint: fp } : {}),
+  };
+  db.run(
+    `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution,
+      usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked,
+      content_id, created_at, meta_json)
+     VALUES (?, 'voice_narration', ?, 'vo.wav', ?, 'generated', NULL, NULL,
+             'owned', NULL, '["youtube","instagram"]', 1, 0, 1, ?, ?, ?)`,
+    assetId, destPath, voSha, run.content_id, nowIso(), JSON.stringify(meta),
+  );
+
+  // Enqueue fullai.next.
+  enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'voice_done' }, idempotencyKey: `fullai.next:voice_done:${run.content_id}:${run.version_id}`, maxAttempts: 3 });
+  return assetId;
+}
+
 /** Download the notebook's output files and store the narration as an asset. */
 async function importRun({ db, settings, run, kaggle, log }) {
   if (!advance(db, run.id, ['running', 'downloading'], { status: 'downloading' })) return { skipped: getVoiceRun(db, run.id)?.status ?? 'missing' };
@@ -509,42 +581,7 @@ async function importRun({ db, settings, run, kaggle, log }) {
     const voiceCandidates = await importVoiceCandidates({db,run,files:files ?? [],kaggle,dir});
     if (voiceCandidates) verifyCandidateNarration(db,voPath,timeline,voiceCandidates);
 
-    // Compute narration fingerprint from the version's scenes so render-time lookup
-    // works even after the storyboard and approval add later versions.
-    let fp = null;
-    try {
-      const vRow = db.get('SELECT package_json FROM content_versions WHERE id = ?', run.version_id);
-      if (vRow) {
-        const vPkg = JSON.parse(vRow.package_json);
-        fp = narrationFingerprint(vPkg.scenes ?? []);
-      }
-    } catch { /* fingerprint is optional — render falls back to missing-narration error */ }
-
-    // Store vo.wav as a voice_narration asset.
-    const assetId = newId('ast');
-    const destPath = path.join(paths.uploads, `${assetId}.wav`);
-    fs.mkdirSync(paths.uploads, { recursive: true });
-    fs.renameSync(voPath, destPath);
-    const voSha = await sha256File(destPath);
-    const meta = {
-      versionId: run.version_id,
-      scenes: timeline.scenes,
-      words: timeline.words ?? {},
-      runId: run.id,
-      ...(voiceCandidates ? { voiceCandidates } : {}),
-      ...(fp ? { narrationFingerprint: fp } : {}),
-    };
-    db.run(
-      `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution,
-        usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked,
-        content_id, created_at, meta_json)
-       VALUES (?, 'voice_narration', ?, 'vo.wav', ?, 'generated', NULL, NULL,
-               'owned', NULL, '["youtube","instagram"]', 1, 0, 1, ?, ?, ?)`,
-      assetId, destPath, voSha, run.content_id, nowIso(), JSON.stringify(meta),
-    );
-
-    // Enqueue fullai.next.
-    enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'voice_done' }, idempotencyKey: `fullai.next:voice_done:${run.content_id}:${run.version_id}`, maxAttempts: 3 });
+    const assetId = await storeNarration({ db, run, voPath, timeline, voiceCandidates });
 
     // report.json is optional — it holds Kaggle stats; the narration is already safe.
     let report = {};  // eslint-disable-line no-unused-vars

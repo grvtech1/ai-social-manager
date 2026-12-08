@@ -77,6 +77,8 @@ export function localTools() {
     risoScratchDir: pick('risoScratchDir'),
     // risoVoiceRefDir: his voice reference folder (ref_plus.wav + ref_text.txt) for Riso voice runs.
     risoVoiceRefDir: pick('risoVoiceRefDir'),
+    // zonosDir: the ZONOS voice on this PC (bin/llama-tts.exe, the model and mmproj.gguf), see src/voice/zonos-tools.js.
+    zonosDir: pick('zonosDir'),
   };
 }
 

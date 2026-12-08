@@ -14,7 +14,7 @@ test('the Piper paths come only from data/local-tools.json', () => {
   try {
     fs.rmSync(file, { force: true });
     // 30 Oct 2026: the animated presenter's rig, Rhubarb and gsap paths are local-only too (programs and files the app runs).
-    const none = { piperExe: '', piperModel: '', publicBaseUrl: '', pythonExe: '', cloudflaredExe: '', animatedRigDir: '', animatedRhubarbPath: '', animatedGsapPath: '', reelChromeExe: '', reelPuppeteerDir: '', reelEngineScratchDir: '', risoWorkDir: '', risoLibDir: '', risoPythonExe: '', risoScratchDir: '', risoVoiceRefDir: '' }; // R3-PORT: the reel engine's three; 1 Dec: the riso series' four (local only); 4 Dec: the voice reference folder (P6)
+    const none = { piperExe: '', piperModel: '', publicBaseUrl: '', pythonExe: '', cloudflaredExe: '', animatedRigDir: '', animatedRhubarbPath: '', animatedGsapPath: '', reelChromeExe: '', reelPuppeteerDir: '', reelEngineScratchDir: '', risoWorkDir: '', risoLibDir: '', risoPythonExe: '', risoScratchDir: '', risoVoiceRefDir: '', zonosDir: '', }; // R3-PORT: the reel engine's three; 1 Dec: the riso series' four (local only); 4 Dec: the voice reference folder (P6)
     assert.deepEqual(localTools(), none, 'no file: not set up (a value stored in the settings earlier is not used)');
     fs.writeFileSync(file, JSON.stringify({ piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' }));
     assert.deepEqual(localTools(), { ...none, piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' });

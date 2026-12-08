@@ -17,7 +17,7 @@ const KOKORO = ['af_heart', 'af_bella', 'af_nicole', 'af_sarah', 'am_michael', '
 // An engine's own fields show only while that engine is picked (they keep their values when hidden).
 const onlyFor = (...engines) => ({ showIf: { path: 'production.voice.provider', in: engines } });
 const VOICE = [
-  sel('production.voice.provider', ['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'indicf5', 'voxcpm2', 'upload']),
+  sel('production.voice.provider', ['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'indicf5', 'voxcpm2', 'zonos', 'upload']),
   sel('production.voice.kokoroVoice', KOKORO, { optionsFromServer: true, ...onlyFor('kokoro') }),
   num('production.voice.kokoroSpeed', { min: 0.7, max: 1.4, ...onlyFor('kokoro') }),
   f('production.voice.sapiVoice', 'text', { level: 'more', ...onlyFor('sapi') }),

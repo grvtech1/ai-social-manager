@@ -259,7 +259,7 @@ export async function paidTts({ provider, jobs, voice, db, secrets, settings, jo
  * For uploaded narration the caller splits one file by text proportion instead.
  */
 // [slice1-range] Cloud/paid providers that must NEVER re-synthesise narration for a range render.
-const CLOUD_TTS_PROVIDERS = new Set(['elevenlabs', 'openai', 'indicf5', 'voxcpm2']); // [slice1-range]
+const CLOUD_TTS_PROVIDERS = new Set(['elevenlabs', 'openai', 'indicf5', 'voxcpm2', 'zonos']); // [slice1-range]
 
 export async function synthesiseScenes({ scenes, dir, settings, db, secrets, jobId, contentId, pkg = null, isRange = false }) {
   const voice = voiceFor(settings, pkg);

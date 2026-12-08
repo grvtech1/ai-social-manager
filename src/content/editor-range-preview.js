@@ -18,7 +18,7 @@ import { voiceFor, STORED_NARRATION_ENGINES } from '../media/voice-engines.js';
  * reusable narration asset already exists.  IndicF5 enqueues Kaggle jobs; ElevenLabs
  * and OpenAI charge money.  Only sapi and other free-local engines are safe with no asset.
  */
-export const CLOUD_TTS_ENGINES = Object.freeze(new Set(['elevenlabs', 'openai', 'indicf5', 'voxcpm2']));
+export const CLOUD_TTS_ENGINES = Object.freeze(new Set(['elevenlabs', 'openai', 'indicf5', 'voxcpm2', 'zonos']));
 
 /**
  * Throw a Hinglish user-facing error if this content would need to re-synthesise narration

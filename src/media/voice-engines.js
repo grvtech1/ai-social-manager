@@ -1,16 +1,17 @@
 // H1: per-video voice engine selection and status checks.
 // Contract: voiceFor returns a NEW voice object; nothing is ever mutated.
 import { speechText } from './tts.js';
+import { zonosTools } from '../voice/zonos-tools.js';
 
 /**
- * Engines whose narration is produced on Kaggle and stored as a voice_narration asset.
+ * Engines whose narration is produced before the render (on Kaggle, or zonos on this laptop) and stored as a voice_narration asset.
  * Used by tts.js (routing), bundle.js (asset list), editor-range-preview.js (range guard),
  * and creator-review.js (cloned-voice check) so each file imports one truth instead of
  * duplicating ['indicf5', 'voxcpm2'].
  * Note: src/content/full-ai.js and src/cloud/voice-runs.js have their own local copies of
  * the same two names; those files are left unchanged per the fix brief.
  */
-export const STORED_NARRATION_ENGINES = Object.freeze(new Set(['indicf5', 'voxcpm2']));
+export const STORED_NARRATION_ENGINES = Object.freeze(new Set(['indicf5', 'voxcpm2', 'zonos']));
 
 /**
  * Supported voice engines, their labels, and what each one needs.
@@ -38,6 +39,13 @@ export const VOICE_ENGINES = Object.freeze({
     ownVoice: true,
     costModel: 'free',
     timeEstimateMinutes: 30,
+  }),
+  zonos: Object.freeze({
+    id: 'zonos',
+    label: 'ZONOS: your cloned voice (free, made on this laptop)',
+    ownVoice: true,
+    costModel: 'free',
+    timeEstimateMinutes: 10,
   }),
   kokoro: Object.freeze({
     id: 'kokoro',
@@ -92,6 +100,7 @@ export function engineStatus(engineId, { settings, secrets, pkg = null } = {}) {
     }
     // Reference clip and transcript are checked at job time (they are stored as assets, not settings)
   }
+  else if (engineId === 'zonos') missing.push(...zonosTools().missing);
   // kokoro requires nothing beyond the model file, which is checked inside runKokoro
 
   return { ready: missing.length === 0, missing };
