@@ -94,7 +94,7 @@ export const settingsB = {
   commentsNote: 'Replies, and the Comment to DM rule of each video, are in the Inbox.', openInbox: 'Open the Inbox',
   memoryNote: 'The AI reads these notes every time it writes a script.',
   f: {
-    'production.voice.provider': { label: 'Voice engine', hint: 'Kokoro is free and runs on this PC. The cloned voices (IndicF5, VoxCPM2) run on a free Kaggle GPU and take 25 to 30 minutes a video. Upload means you record every line yourself.' },
+    'production.voice.provider': { label: 'Voice engine', hint: 'Kokoro is free and runs on this PC. The cloned voices (IndicF5, VoxCPM2) run on a free Kaggle GPU and take 25 to 30 minutes a video. ZONOS is your cloned voice, made on this laptop in about 5 minutes. Upload means you record every line yourself.' },
     'production.voice.kokoroVoice': { label: 'Kokoro voice', hint: 'af and am are American female and male voices, bf and bm are British.' },
     'production.voice.kokoroSpeed': { label: 'Kokoro speed', hint: 'From 0.7 to 1.4. 1.1 suits Shorts.' },
     'production.voice.sapiVoice': { label: 'Windows voice name', hint: 'The name must be one of the Windows voices listed below.' },
