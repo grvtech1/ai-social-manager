@@ -4,6 +4,7 @@ data/
 *.log
 .env
 .env.*
+!.env.cloud.example
 samples/
 
 # Audit and agent scratch folders: fixture databases, a fixed test session key, logs with the PC name

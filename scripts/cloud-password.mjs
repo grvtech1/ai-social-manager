@@ -51,7 +51,7 @@ async function main() {
     process.stdout.write(`Wrote password hash to ${abs}\n`);
     return;
   }
-  process.stdout.write(`ASM_PASSWORD_HASH='${hash}'\n`);
+  process.stdout.write(`ASM_PASSWORD_HASH=${hash}\n`);
 }
 
 main().catch((err) => {

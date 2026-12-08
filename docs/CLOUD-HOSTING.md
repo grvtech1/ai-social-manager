@@ -72,7 +72,7 @@ cd ~/ai-social-manager
 cp .env.cloud.example .env
 node scripts/cloud-password.mjs --random
 ```
-Copy the printed `ASM_PASSWORD_HASH='scrypt$...'` line into `.env` (keep the generated password somewhere safe — shown once), along with:
+Copy the printed `ASM_PASSWORD_HASH=scrypt$...` line into `.env` (keep the generated password somewhere safe — shown once), along with:
 ```dotenv
 ASM_PUBLIC_ORIGIN=https://studio.yourdomain.com
 ASM_TRUST_PROXY=1

@@ -57,6 +57,10 @@ test('cloud-config validates HTTPS public origin and fails closed on incomplete 
   assert.equal(cfg.trustProxy, true);
   assert.equal(cfg.cfAccess.issuer, 'https://myteam.cloudflareaccess.com');
   assert.equal(cfg.cfAccess.aud, 'aud-123');
+
+  // Quoted hash from copy-paste into Docker env_file still verifies identically.
+  const quotedCfg = readCloudConfig({ ASM_PUBLIC_ORIGIN: 'https://studio.example.com', ASM_PASSWORD_HASH: `'${hash}'` });
+  assert.equal(verifyPassword('super-strong-passphrase', quotedCfg.passwordHash), true);
 });
 
 test('publicBaseOrigin honours valid ASM_SHARE_PUBLIC_ORIGIN and rejects invalid values', () => {

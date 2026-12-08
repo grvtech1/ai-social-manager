@@ -74,7 +74,8 @@ export function readCloudConfig(env = process.env, { dataDir = null } = {}) {
   const shareInfo = parsePublicOrigin(env.ASM_SHARE_PUBLIC_ORIGIN, { envVar: 'ASM_SHARE_PUBLIC_ORIGIN', allowHttpLocalhost });
   const trustProxy = ['1', 'true', 'yes'].includes(String(env.ASM_TRUST_PROXY ?? '').toLowerCase());
   const cfAccess = parseCfAccessConfig(env);
-  const passwordHash = String(env.ASM_PASSWORD_HASH ?? '').trim() || readOptionalHashFile(dataDir);
+  const rawHash = String(env.ASM_PASSWORD_HASH ?? '').trim().replace(/^(['"])(.*)\1$/, '$2');
+  const passwordHash = rawHash || readOptionalHashFile(dataDir);
 
   if (trustProxy && !publicInfo) {
     throw new Error('ASM_TRUST_PROXY=1 requires ASM_PUBLIC_ORIGIN to be set so forwarded Host/Origin checks fail closed.');
