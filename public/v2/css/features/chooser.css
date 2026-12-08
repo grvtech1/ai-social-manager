@@ -34,17 +34,15 @@
   text-align: left;
   color: inherit;
   font: inherit;
-  transition: transform var(--pp-dur-micro) var(--pp-ease-out), box-shadow var(--pp-dur-micro) var(--pp-ease-out);
+  transition: transform var(--pp-dur-micro) var(--pp-ease-out);
 }
 
 .chooser-list button:hover {
   transform: translate(-2px, -2px);
-  box-shadow: var(--pp-shadow-press);
 }
 
 .chooser-list button:active {
   transform: none;
-  box-shadow: none;
 }
 
 .chooser-list button:focus-visible {
