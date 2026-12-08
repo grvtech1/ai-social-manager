@@ -45,7 +45,8 @@ function checkedThing({ kind, words, at }, want, shot, kinds) {
   if (want.kind && !kinds.includes(kind)) return { problem: `"${kind.slice(0, 20)}" is not a drawing (use one of: ${kinds.join(', ')})` };
   const blank = words.trim() === '';
   if (blank && want.need) return { problem: 'its words are missing' };
-  const text = blank ? '' : screenWords(shot.text, words);
+  const spoken = shot.words.map((w) => w.w).join(' '); // the line says it, and this shot of the line does
+  const text = blank ? '' : screenWords(spoken, words) && screenWords(shot.text, words);
   if (text === null) return { problem: `"${words.slice(0, 40)}" is not words in a row of this line, or it runs on past a comma or a colon, or it leaves out a "not"` };
   if (hangs(text)) return { problem: `"${words.slice(0, 40)}" does not make sense alone` };
   if (text.length > want.max) return { problem: `"${words.slice(0, 40)}" is too long (at most ${want.max} letters)` };

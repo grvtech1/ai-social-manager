@@ -147,7 +147,7 @@ function createPage(pageEl, addr) {
       paintDetail(st.detail, videos().find((v) => v.id === id) ?? video, view, acts);
       announce('polite', on ? T.privacy.said : T.privacy.unsaid);
     };
-    patch({ detail: d, model, shownId: id, mediaKey: key, sig: sigOf(video), ctl: view.mountDetail(el, model, { tab: st.addr.tab, detail: d, refresh: () => drawDetail(true), onTick, onAccept, onScreen, fbNeedsReview: Boolean(d.urls?.fbNeedsReview), fbUrl: d.urls?.fb ?? null, approveFbCut: data.approveFbCut, onFbDone: () => data.reloadVideo(d.item.id) }) });
+    patch({ detail: d, model, shownId: id, mediaKey: key, sig: sigOf(video), ctl: view.mountDetail(el, model, { tab: st.addr.tab, fresh: st.shownId !== id, detail: d, refresh: () => drawDetail(true), onTick, onAccept, onScreen, fbNeedsReview: Boolean(d.urls?.fbNeedsReview), fbUrl: d.urls?.fb ?? null, approveFbCut: data.approveFbCut, onFbDone: () => data.reloadVideo(d.item.id) }) });
     patch({ actsHtml: String(acts.actionsHtml(model)) });
   }
   // A change of state on the same video (it was rejected, it went live) changes which actions apply: the panel is drawn again, focus kept

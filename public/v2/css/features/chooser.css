@@ -205,13 +205,9 @@
     padding-left: 0.75rem;
     padding-right: 0.75rem;
   }
-
-  .chooser-label {
-    font-size: 0.875rem;
-  }
 }
 
-/* The one action in an empty or failed pick step ("Start from a topic or link", "Try again"). */
+/* The actions of a pick step ("Write a new script", "Try again"). */
 .chooser-action {
   min-height: 44px;
   margin-top: var(--pp-space-2);

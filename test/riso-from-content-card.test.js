@@ -156,6 +156,21 @@ test('makeCard: of the picks given, only the ones that do not fit any more are a
   assert.deepEqual(ai.asked.map((a) => askedShots(a.user).map((s) => s.id)), [['3a']]);
 });
 
+test('makeCard: words are shown in the shot that says them; a pick from before the voice cut its line in two is asked again', async () => {
+  const texts = [TEXTS[0], 'Poori baat batao, tab jawab sahi aata hai.', TEXTS[3], TEXTS[4]];
+  const quick = timelineOf(texts, 0.25), slow = timelineOf(texts, 0.75);
+  const says = { id: '2a', template: 'words', things: [{ kind: '', words: 'jawab sahi aata hai', at: 'jawab' }, { kind: 'chat', words: '', at: 'jawab' }] };
+  const asked = async (timeline) => {
+    const ai = fakeAi();
+    await makeCard({ timeline, kinds: KINDS, ...ai, check: ok, series: 's', picks: [says] });
+    return ai.asked.flatMap((a) => askedShots(a.user).map((s) => s.id));
+  };
+  assert.ok(!(await asked(quick)).includes('2a'), 'one shot says the whole line: the pick stays');
+  const ids = await asked(slow);
+  assert.ok(ids.includes('2b'), 'the slow voice cuts the line in two');
+  assert.ok(ids.includes('2a'), 'its first half does not say those words');
+});
+
 test('makeCard: a card the engine refuses even when it is all plain is an error in plain words', async () => {
   await assert.rejects(make({ check: async () => refuses('something is wrong') }), (err) => err.code === 'riso_card_failed' && /something is wrong/.test(err.message));
 });

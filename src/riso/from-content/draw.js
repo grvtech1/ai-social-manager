@@ -37,6 +37,7 @@ export async function drawReel({ dir, stageDir, engine, series, call, picks, sig
   const made = await makeCard({ timeline: JSON.parse(fs.readFileSync(timelineFile, 'utf8')), kinds, call, check, series, picks, signal, log });
   save(made.card);
   fs.writeFileSync(picksIn(dir), `${JSON.stringify({ shots: made.picks }, null, 1)}\n`);
+  for (const name of BUILT) fs.rmSync(path.join(stageDir, name), { force: true }); // never an old one taken for the new
   await writeEpisode({ engineDir: engine.dir, cardFile, stageDir, signal });
   keepBuilt(stageDir, dir);
 }

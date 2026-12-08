@@ -10,6 +10,7 @@ import path from 'node:path';
 import { structuredCall } from '../ai/llm.js';
 import { getStepById, updateStep, getLiveStep } from '../riso/steps-store.js';
 import { isScriptMade, redrawOnVoice } from '../riso/from-content/draw.js';
+import { readManifest } from '../riso/from-content/folder.js';
 import { freeAi } from './riso-from-content.js';
 import { getActivePack } from '../riso/engine/pack.js';
 import { buildTimeline } from '../riso/timeline/build.js';
@@ -85,7 +86,7 @@ export async function risoTimelineJob(payload, ctx, opts = {}) {
   const onTimeline = isScriptMade(reel)
     ? (stageDir) => redrawOnVoice({
       reelDir: reel, keep: redrawn, stageDir, engine: { dir: engineDir, sha: engineSha }, series: settings.brand.name, signal, log,
-      call: opts._call ?? ((args) => structuredCall({ db, secrets, settings: freeAi(settings), task: 'riso_from_content', ...args })),
+      call: opts._call ?? ((args) => structuredCall({ db, secrets, settings: freeAi(settings), task: 'riso_from_content', contentId: readManifest(reel).contentId, ...args })),
     })
     : undefined;
 

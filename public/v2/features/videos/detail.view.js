@@ -175,7 +175,7 @@ export function mountDetail(root, m, deps) {
     ],
   });
   root.querySelector('[data-slot="tabs"]').append(tabs.el);
-  if (tabs.selectedId() === 'takes') startTakes({ toClips: deps.tab === 'takes' });
+  if (tabs.selectedId() === 'takes') startTakes({ toClips: deps.fresh && deps.tab === 'takes' });
 
   // Facebook cut review row: shown below the status when fbNeedsReview is true.
   // deps.approveFbCut(id): POST /api/content/:id/fb-version/ok; deps.onFbDone: refresh after OK.
