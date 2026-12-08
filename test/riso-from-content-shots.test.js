@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { timelineOf } from './riso-from-content.helpers.js';
 
-const { shotPlan, landing, screenWords, numberIn } = await import('../src/riso/from-content/shots.js');
+const { shotPlan, landing, payoff, screenWords, numberIn } = await import('../src/riso/from-content/shots.js');
 const LONG = 'Pehli trick expert bano. Isse jawab zyada sahi aata hai kya?';
 
 test('shotPlan: every line has a shot; a long line has two, cut at its sentence end; the first starts at 0, the last ends with the reel', () => {
@@ -63,6 +63,12 @@ test('landing: on the word asked for; one said too late moves to an earlier word
   assert.deepEqual(landing(shot, 'not said', 0.5), { word: '^ek$' });
   assert.deepEqual(landing(shot, 'teen', 1.6), { word: '^do$' });
   assert.deepEqual(landing(shot, 'teen', 9), { start: 0.1 }, 'no word is early enough: at the cut');
+});
+test('payoff: the second moment of a drawing comes on a later word, with time to see both', () => {
+  assert.deepEqual(payoff(shot, { word: '^ek$' }), { word: '^do$' });
+  assert.deepEqual(payoff(shot, { word: '^do$' }), { word: '^teen,$' }, 'a word said twice in the line cannot be named');
+  assert.equal(payoff(shot, { word: '^teen,$' }), null, 'too close to the cut to be seen');
+  assert.deepEqual(payoff(shot, { start: 0 }), { word: '^do$' }, 'not in the same blink as the first');
 });
 test('landing: the second thing of a shot lands after the first', () => {
   assert.deepEqual(landing(shot, 'ek', 0.3, { after: '^ek$' }), { word: '^do$' });

@@ -12,6 +12,7 @@ const MIN_SHOT_S = 1.2;
 const CLOSE_EVERY_S = 9;
 const NUMBER_FROM = 0.57, NUMBER_TO = 0.73; // the engine allows the one counting number at 55-75 % of the runtime
 const COUNT_LEAD_S = 0.8; // a number counts up before its word
+const PAYOFF_GAP_S = 0.45, PAYOFF_HOLD_S = 0.85; // a drawing's second moment: this long after its first, and before its cut (the engine asks for 0.3 + 0.5)
 const READ_HOLD_S = 0.7; // a thing is finished this long before its cut (the engine asks 0.5)
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -98,6 +99,13 @@ export function shotPlan(timeline) {
     lastClose = shot.s;
     return { ...shot, role: 'close' };
   });
+}
+
+/** The word a drawing's second moment (its payoff) comes on, when the first is at `at`; null when the shot is too short to show both. */
+export function payoff(shot, at) {
+  const first = at.word ? shot.words.find((w) => w.key === at.word).t : shot.s + at.start;
+  const hit = shot.words.find((w) => w.key && w.t - first >= PAYOFF_GAP_S && shot.e - w.t >= PAYOFF_HOLD_S);
+  return hit ? { word: hit.key } : null;
 }
 
 /** The time spec of a thing that should land on `wanted` and takes `dur` s: that word, or an earlier one when it would be read too late. */

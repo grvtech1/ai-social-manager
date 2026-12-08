@@ -1,6 +1,6 @@
 // How each shot of a script-made Riso reel is drawn. Every place, size and layout is here (taken from a card that passed the engine's
 // gates); the AI only names a template, a drawing and words of the line (card.js checks them). Pure functions.
-import { landing } from './shots.js';
+import { landing, payoff } from './shots.js';
 import { losesNot, trimmed } from './phrases.js';
 
 // What a template is filled with, thing by thing: a drawing, or words of at most `max` letters (`one` = a single word).
@@ -33,8 +33,8 @@ const typeDur = (text) => Math.min(1.6, text.length * 0.045);
 const PICTURE_S = 0.3, TICK_S = 0.25, FLIP_S = 0.5;
 const commentDur = (keyword) => Math.max(0.4, keyword.length * 0.08) + 0.8;
 
-const pic = ({ kind, text }, at, { x = 540, y = 790, w = 700 } = {}) => ({ beat: 'picture', x, y, args: { kind, ...(text ? { label: text } : {}), w, at } });
-const lowPic = (thing, at) => pic(thing, at, { y: 1085, w: 680 });
+const pic = ({ kind, text }, at, { x = 540, y = 790, w = 700, then = null } = {}) => ({ beat: 'picture', x, y, args: { kind, ...(text ? { label: text } : {}), w, at, ...(then ? { then } : {}) } });
+const lowPic = (thing, { at, then }) => pic(thing, at, { y: 1085, w: 680, then });
 const ask = (n, text, at, { y = 790, w = 600, scale = 1.4 } = {}) => ({ beat: 'objection', x: 540, y, args: { n, w, text, at }, scale });
 const type = (text, at, { y = 575, w = 600, scale = 1.2 } = {}) => ({ beat: 'typeLine', x: 540, y, args: { w, text, at }, scale });
 
@@ -46,18 +46,27 @@ function landings(shot, things, durs) {
   }, []);
 }
 
+/** A drawing's two moments: on the word asked for, or on an earlier one when only that leaves time for the payoff. */
+function moments(shot, wanted, { after = null, start = 0.1 } = {}) {
+  const tries = [0, 0.4, 0.9].map((room) => {
+    const at = landing(shot, wanted, PICTURE_S + room, { after });
+    return at.word ? at : { start };
+  }).map((at) => ({ at, then: payoff(shot, at) }));
+  return tries.find((m) => m.then) ?? tries[0];
+}
+
 const is = (recent, name) => recent.length === 2 && recent.every((l) => l === name);
 
 // template -> (shot, things, { recent, n }) => { beats, layout? }; recent = the layouts of the two shots before
 const DRAW = {
   picture: (shot, [a], { recent }) => {
-    const at = landing(shot, a.at, PICTURE_S);
-    return recent.at(-1) === 'hero' ? { beats: [pic(a, at)] } : { layout: 'hero', beats: [pic(a, at, { x: 538, y: 834, w: 790 })] };
+    const { at, then } = moments(shot, a.at);
+    return recent.at(-1) === 'hero' ? { beats: [pic(a, at, { then })] } : { layout: 'hero', beats: [pic(a, at, { x: 538, y: 834, w: 790, then })] };
   },
   words: (shot, [a, b], { recent, n }) => {
     if (is(recent, 'word')) return { beats: [ask(n, a.text, landing(shot, a.at, askDur(a.text)))] };
-    const [first, second] = landings(shot, [a, b], [typeDur(a.text), PICTURE_S]);
-    return { layout: 'word', beats: [type(a.text, first), lowPic(b, second)] };
+    const first = landing(shot, a.at, typeDur(a.text));
+    return { layout: 'word', beats: [type(a.text, first), lowPic(b, moments(shot, b.at, { after: first.word, start: 0.5 }))] };
   },
   two: (shot, [a, b], { recent, n }) => {
     const [first, second] = landings(shot, [a, b], [PICTURE_S, PICTURE_S]);
@@ -75,7 +84,7 @@ const DRAW = {
     return { ...(low ? { layout: 'hero' } : {}), beats: [{ beat: 'mythFlip', x: 540, y: low ? 834 : 790, args: { wrong: a.text, right: b.text, at: landing(shot, a.at, FLIP_S), w: 680 }, scale: 1.3 }] };
   },
   // full at frame 0: the engine shows the opening question finished, and the drawing is there from the start
-  opener: (shot, [a, b]) => ({ layout: 'word', beats: [ask(1, a.text, landing(shot, shot.words[0].w, askDur(a.text)), { y: 560, scale: 1.2 }), lowPic(b, { start: 0 })] }),
+  opener: (shot, [a, b]) => ({ layout: 'word', beats: [ask(1, a.text, landing(shot, shot.words[0].w, askDur(a.text)), { y: 560, scale: 1.2 }), lowPic(b, { at: { start: 0 }, then: payoff(shot, { start: 0 }) })] }),
   close: (shot, [a], { n }) => ({ beats: [ask(n, a.text, landing(shot, a.at, askDur(a.text)), { y: 780, w: 480, scale: 1 })] }),
   number: (shot, [a]) => {
     const { key, value, decimals, prefix, suffix } = shot.number;

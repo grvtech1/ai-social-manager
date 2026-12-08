@@ -179,6 +179,14 @@ test('makeCard: an AI that is down is asked once (every free AI was tried in tha
   assert.equal((await makeCard({ timeline: TL, kinds: KINDS, ...fakeAi(), check: ok, series: 's' })).answered, true);
 });
 
+test('makeCard: a drawing gets its second moment too (its payoff), in a lone picture, under typed words and in the opening', async () => {
+  const { card } = await makeCard({ timeline: TL, kinds: KINDS, ...fakeAi(), check: ok, series: 's' });
+  const pictures = Object.values(card.scenes).flatMap((s) => [...s.beats, ...(s.split?.beats ?? [])]).filter((b) => b.beat === 'picture');
+  assert.ok(pictures.length > 1);
+  assert.ok(pictures.some((b) => b.args.then?.word));
+  for (const b of pictures) assert.notDeepEqual(b.args.then, b.args.at);
+});
+
 test('makeCard: a card the engine refuses even when it is all plain is an error in plain words', async () => {
   await assert.rejects(make({ check: async () => refuses('something is wrong') }), (err) => err.code === 'riso_card_failed' && /something is wrong/.test(err.message));
 });
