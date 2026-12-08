@@ -161,7 +161,7 @@ export function timingSectionHtml({ timelineStep, pickStep, laptop }) {
     const rcSummary = rcOk === true
       ? `<p class="se-readcheck-ok">Read check: ${esc(String(rcTotal))} of ${esc(String(rcTotal))} OK</p>`
       : rcOk === false
-        ? `<p class="se-readcheck-fail">Read check found problems.</p>`
+        ? (rcTotal === 0 ? `<p class="se-readcheck-unknown">Read check: no titles to check.</p>` : `<p class="se-readcheck-fail">Read check found problems.</p>`)
         : `<p class="se-readcheck-unknown">Read check: not checked yet.</p>`;
     // A new pick puts the timing out of date: it must be possible to build it again.
     body = `${rcSummary}

@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { snapshotEpisode } from '../engine/snapshot.js';
 import { parseReadcheck } from './readcheck-parse.js';
+import { soundEnv } from './sound-env.js';
 import { stripAbsPaths } from '../../core/strip-paths.js';
 import { baseChildEnv } from '../render/run-render.js';
 const execFileAsync = promisify(execFile);
@@ -127,7 +128,7 @@ export async function buildTimeline(opts) {
       // finds scipy in the user site (as build.sh runs it).
       ['-E', '-B', '-X', 'utf8', scoreScript, tlJson, eventsOut, mixWav, voWav],
       {
-        env: { ...baseChildEnv(), LIB: lemoLibDir },
+        env: { ...baseChildEnv(), LIB: lemoLibDir, ...soundEnv(stageDir) },
         timeout: STEP_TIMEOUT.score,
         windowsHide: true,
         maxBuffer: MAX_OUTPUT,

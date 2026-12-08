@@ -13,6 +13,7 @@ const { publishDraft, writeDraft } = await import('../src/riso/from-content/fold
 const { redrawOnVoice } = await import('../src/riso/from-content/draw.js');
 const { buildTimeline } = await import('../src/riso/timeline/build.js');
 const { risoTimelineJob } = await import('../src/jobs/riso-timeline.js');
+const { soundEnv } = await import('../src/riso/timeline/sound-env.js');
 const { maxRunFor } = await import('../src/jobs/worker.js');
 const { paths } = await import('../src/config.js');
 
@@ -146,6 +147,15 @@ test('buildTimeline: the pictures are built after the timing and before the soun
   }));
   assert.equal(had, true);
   assert.equal(read(scratchDir, 'out', 'events.json'), '// on the voice');
+});
+
+test('soundEnv: the sound the episode asks for, and nothing else', () => {
+  const dir = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR, 'snd-'));
+  assert.deepEqual(soundEnv(dir), {}, 'no episode');
+  const says = (text) => { fs.writeFileSync(path.join(dir, 'episode.js'), text); return soundEnv(dir); };
+  assert.deepEqual(says('export const SFX_V2 = true;\nexport const SOUND_V3 = true;\n'), { SFX_V2: '1', SOUND_V3: '1' });
+  assert.deepEqual(says('// export const SFX_V2 = true;\nexport const SOUND_V3 = false;\nexport const PATH = true;\r\n'), {});
+  assert.deepEqual(says('export const SFX_V2 = true;'), { SFX_V2: '1' });
 });
 
 test('the timing job has the time the AI may need', () => assert.equal(maxRunFor('riso.timeline'), 20 * 60_000));

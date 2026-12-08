@@ -22,6 +22,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { snapshotEpisode } from './engine/snapshot.js';
+import { soundEnv } from './timeline/sound-env.js';
 import { checkRisoDisk } from './engine/disk.js';
 import { getActivePack, copyVerifiedPackToDir } from './engine/pack.js';
 import { getEpisodeById, insertStep, updateStep, setStepOutRel } from './steps-store.js';
@@ -184,14 +185,17 @@ export async function risoRenderJob(payload, ctx, opts = {}) {
     await runStep('score', risoPythonExe,
       ['-E', '-B', '-X', 'utf8', path.join(stageDir, 'score.py'),
         path.join(stageDir, 'timeline.json'), eventsOut, mixWav, voWav],
-      { cwd: stageDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.score, log, signal },
+      { cwd: stageDir, env: minEnv({ LIB: lemoLibDir, ...soundEnv(stageDir) }), timeoutMs: STEP_TIMEOUT.score, log, signal },
     );
 
-    // 14. readcheck.mjs
+    // 14. readcheck.mjs: advice, which the Timing step shows him. A title that is short on screen, or a reel with no titles, does not stop the video.
     await runStep('readcheck', process.execPath,
       [path.join(lemoLibDir, 'core', 'render', 'readcheck.mjs'), stageDir, '--size', '1080x1920'],
       { cwd: lemoLibDir, env: minEnv({ LIB: lemoLibDir }), timeoutMs: STEP_TIMEOUT.readcheck, log, signal },
-    );
+    ).catch((err) => {
+      if (err.code !== 'riso_render_step_failed') throw err; // a stopped job stops
+      log(`[riso.render] ${err.message}`);
+    });
 
     // 15. render.mjs  (child is the lock owner; kill tree on abort/cancel)
     log('[riso.render] starting render...');

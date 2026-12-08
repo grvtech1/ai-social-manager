@@ -53,6 +53,14 @@ test('once the guessed pictures are there, the voice and every step after it are
   assert.doesNotMatch(out, /accept-stills/, 'guessed pictures cannot be accepted');
 });
 
+test('a reel with no titles has nothing for the read check, which is not a problem', () => {
+  const timeline = (readcheck) => ({ id: 'rs_t', kind: 'timeline', status: 'done', created_at: 'b', result_json: JSON.stringify({ voiceDir: 'vo_v1', readcheck }) });
+  const none = page(step('done', { count: 9 }), { timeline: timeline({ ok: false, total: 0, lines: [] }) });
+  assert.doesNotMatch(none, /found problems/);
+  assert.match(none, /Read check: no titles to check/);
+  assert.match(page(step('done', { count: 9 }), { timeline: timeline({ ok: false, total: 2, lines: [] }) }), /found problems/);
+});
+
 test('after the voice: the guessed sheet does not stand for the real pictures', () => {
   const timeline = { id: 'rs_t', kind: 'timeline', status: 'done', created_at: 'b', result_json: JSON.stringify({ voiceDir: 'vo_v1', readcheck: { ok: true, total: 1, lines: [] } }) };
   const section = (out) => out.slice(out.indexOf('data-step="stills"'), out.indexOf('data-step="render"'));
