@@ -13,7 +13,7 @@ const ALL = ['exam', 'book', 'search', 'web', 'chat', 'costume', 'equal', 'tip',
 
 test('hangs: words that stop on, or start with, a joining word do not stand alone', () => {
   for (const t of ['End mein bataunga kaunse', 'Tera best language wohi', 'kaunse sawal pe', 'ka tarika batao', 'sa language jeeta', 'Hinglish sabse', 'mein']) assert.equal(hangs(t), true, t);
-  for (const t of ['sahi jawab mila?', 'Ab compare karo', 'Koi fark nahi', 'Tera best language', '80C']) assert.equal(hangs(t), false, t);
+  for (const t of ['sahi jawab mila?', 'Ab compare karo', 'Koi fark nahi', 'Tera best language', '80C', 'log pareshan the', 'Plan A', 'ho sakta hai']) assert.equal(hangs(t), false, t);
 });
 
 test('screenWords: never across a colon; across a comma only to the end of that part', () => {
@@ -22,6 +22,14 @@ test('screenWords: never across a colon; across a comma only to the end of that 
   assert.equal(screenWords(line, 'chatbot, nayi'), null, 'stops in the middle of a part');
   assert.equal(screenWords(line, 'chatbot, nayi chat'), 'chatbot, nayi chat');
   assert.equal(screenWords(line, 'sahi jawab'), 'sahi jawab');
+});
+
+test('screenWords: words that lose their "not" are refused', () => {
+  assert.equal(screenWords('Ye trick ab kaam nahi karti.', 'trick ab kaam'), null);
+  assert.equal(screenWords('Ye trick ab kaam bilkul nahi karti.', 'ab kaam'), null);
+  assert.equal(screenWords('Expert mat bano.', 'bano'), null);
+  assert.equal(screenWords('Ye trick ab kaam nahi karti.', 'kaam nahi karti'), 'kaam nahi karti');
+  assert.equal(screenWords('Isse fayda nahi, test karo.', 'test karo'), 'test karo', 'a comma parts them');
 });
 
 test('shotPlan: a long line with no comma is not cut inside a phrase', () => {
@@ -67,4 +75,12 @@ test('makeCard: with no AI a card shows a whole part of the line, not its first 
   const drawn = JSON.stringify(card);
   assert.match(drawn, /"Tera best language"/);
   assert.doesNotMatch(drawn, /compare karo sahi/);
+});
+
+test('makeCard: with no AI no card says the opposite of the line, or stops on a joining word', async () => {
+  const drawn = async (line) => JSON.stringify((await makeWith(['Same prompt, teen jawab.', line, ...TEXTS], () => null)).card.scenes[2]);
+  assert.doesNotMatch(await drawn('Ye trick ab kaam nahi karti.'), /Ye trick/);
+  assert.doesNotMatch(await drawn('Subscription membership unlimited nahi milti.'), /Subscription membership/);
+  assert.match(await drawn('Dhyaan: ChatGPT ka naya plan dekho.'), /"ChatGPT ka naya plan"/);
+  assert.match(await drawn('Subscription membership ke badhte daam dekho.'), /"Subscription membership"/);
 });

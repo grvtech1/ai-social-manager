@@ -31,7 +31,7 @@ ${kinds.map((k) => `- ${k}: ${meaningOf(k)}`).join('\n')}
 
 Rules:
 - "words": copy 1 to 5 words IN A ROW from the shot, exactly as written. Never add a word or a number. Never drop a word that means "not": the meaning must stay true.
-- "words" must make sense to someone who reads only them: a thing or a short thought ("sahi jawab", "Koi fark nahi"). Never start or stop on a joining word (ka, ke, mein, se, jo, aur, kaunse), never go across a colon.
+- "words" must make sense to someone who reads only them: a thing or a short thought ("sahi jawab", "Koi fark nahi"). Never start or stop on a joining word (ka, ke, mein, se, jo, aur, kaunse), never go across a colon, and past a comma only to the end of that part.
 - "at": one word of the shot, an early one.
 - Pick the drawing that shows what the shot is about; when none does, pick a template with no drawing in it, else "chat". Use different templates in shots that follow each other.
 - Give every shot id once.
@@ -46,7 +46,7 @@ function checkedThing({ kind, words, at }, want, shot, kinds) {
   const blank = words.trim() === '';
   if (blank && want.need) return { problem: 'its words are missing' };
   const text = blank ? '' : screenWords(shot.text, words);
-  if (text === null) return { problem: `"${words.slice(0, 40)}" is not words in a row of this line` };
+  if (text === null) return { problem: `"${words.slice(0, 40)}" is not words in a row of this line, or it runs on past a comma or a colon, or it leaves out a "not"` };
   if (hangs(text)) return { problem: `"${words.slice(0, 40)}" does not make sense alone` };
   if (text.length > want.max) return { problem: `"${words.slice(0, 40)}" is too long (at most ${want.max} letters)` };
   if (want.one && (/\s/.test(text) || text.length < 2)) return { problem: 'it must be one word of 2 to 16 letters' };

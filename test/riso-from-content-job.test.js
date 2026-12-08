@@ -8,7 +8,7 @@ import path from 'node:path';
 import { freshDb } from './helpers.js';
 import { fakeEngine, hinglishVideo, SCRIPT } from './riso-from-content.helpers.js';
 
-const { IntegrationError } = await import('../src/core/errors.js');
+const { AppError, IntegrationError } = await import('../src/core/errors.js');
 const { updateSettings, getSettings } = await import('../src/core/settings.js');
 const { getStepById, getEpisodeById } = await import('../src/riso/steps-store.js');
 const { startFromContent } = await import('../src/riso/from-content/start.js');
@@ -134,6 +134,18 @@ test('an AI that does not answer: the step says so in plain words; the job keeps
   const down = async () => { throw new IntegrationError('Could not reach openrouter.ai: timeout (gemini: no time left for gemini-3.8-flash)', { retryable: true }); };
   await assert.rejects(w.run(stepId, { _call: down }), { code: 'integration_error', message: /openrouter/ });
   assert.equal(w.stepOf(stepId).error, 'The free AI is not answering right now. Try again in a few minutes.');
+});
+
+test('an AI error that waiting does not fix keeps its own words; a spent day says when to come back', async () => {
+  const says = async (err) => {
+    const w = world();
+    const { stepId } = w.start();
+    await assert.rejects(w.run(stepId, { _call: async () => { throw err; } }));
+    return w.stepOf(stepId).error;
+  };
+  assert.equal(await says(new IntegrationError('Start Ollama first.')), 'Start Ollama first.');
+  assert.equal(await says(new AppError('ai_no_credit', 'The key has no credit.')), 'The key has no credit.');
+  assert.equal(await says(new AppError('ai_quota', 'gemini: daily limit reached')), 'The free AI has reached its limit for today. Try again tomorrow.');
 });
 
 test('a camera that fails: an error; but when every picture was taken and only called nearly empty, he still sees the sheet', async () => {

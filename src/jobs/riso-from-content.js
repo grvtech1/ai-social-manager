@@ -24,8 +24,13 @@ const BUILT = ['episode.js', 'card.v1.json']; // what the engine writes into the
 export const freeAi = (settings) => ({ ...settings, ai: { ...settings.ai, provider: settings.ai.provider === 'local' ? 'local' : 'template', cacheResponses: false } });
 
 // What the AI layer (src/ai) throws when no free AI answered: its own words name providers and models, which help nobody on the page.
-const AI_SILENT = ['integration_error', 'ai_unavailable', 'ai_leg_unavailable', 'ai_leg_busy', 'ai_rate_limited', 'ai_quota', 'ai_no_credit', 'ai_bad_output'];
-const AI_SILENT_SAYS = 'The free AI is not answering right now. Try again in a few minutes.';
+const AI_SILENT = ['integration_error', 'ai_unavailable', 'ai_leg_busy', 'ai_rate_limited'];
+/** What the step says about this error. */
+function stepError(err) {
+  if (err.code === 'ai_quota') return 'The free AI has reached its limit for today. Try again tomorrow.';
+  if (err.retryable && AI_SILENT.includes(err.code)) return 'The free AI is not answering right now. Try again in a few minutes.';
+  return stripAbsPaths(String(err.message ?? '')).slice(0, 500);
+}
 
 /** Removes a working folder; one a virus scanner still holds is said in the log, never the job's failure. */
 function tidy(dir, log) {
@@ -148,7 +153,7 @@ export async function risoFromContentJob({ stepId }, { log = () => {}, ...rest }
     log(`Riso stills done: ${result.count}`);
     return result;
   } catch (err) {
-    updateStep(db, stepId, { status: 'failed', error: AI_SILENT.includes(err.code) ? AI_SILENT_SAYS : stripAbsPaths(String(err.message ?? '')).slice(0, 500) });
+    updateStep(db, stepId, { status: 'failed', error: stepError(err) });
     throw err;
   } finally {
     tidy(scratchDir, log);

@@ -1,7 +1,7 @@
 // The timeline of a reel -> its shots (one a line, two for a long line), what each shot is for, and which spoken word a thing lands on.
 // All of it is the code's own choice: the AI only fills these shots (card.js). Pure functions of their arguments.
 
-import { breakCost } from './phrases.js';
+import { breakCost, losesNot } from './phrases.js';
 
 // the engine's own shot times (shots.js in the pack): a cut sits on the 0.2 s grid, just before the word
 const GRID = 0.2, LEAD = 0.1, SPLIT_LEAD = 0.35;
@@ -28,12 +28,13 @@ export function numberIn(word) {
   return value < 2 || isYear ? null : { prefix, value, decimals: part ? 1 : 0, suffix };
 }
 
-/** The line's words, in a row, that `asked` names, in the line's own spelling; null when the line does not say them in a row. */
+/** The line's words, in a row, that `asked` names, in the line's own spelling; null when the line does not say them in a row, or means something else with the next word. */
 export function screenWords(lineText, asked) {
   const line = lineText.split(/\s+/);
   const want = String(asked).split(/\s+/).map(bare).filter(Boolean);
   const from = want.length === 0 ? -1 : line.findIndex((_, i) => want.every((w, k) => bare(line[i + k] ?? '') === w));
   if (from < 0) return null;
+  if (losesNot(line, from, from + want.length)) return null;
   const run = line.slice(from, from + want.length);
   const inner = run.slice(0, -1);
   if (inner.some((w) => /[.?!।:;]["')]*$/.test(w))) return null; // two sentences are not one phrase

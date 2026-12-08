@@ -1,9 +1,9 @@
 // Which words of a Hinglish line can stand alone on a card: a phrase does not start with, or stop on, a joining word. Pure functions.
 const list = (s) => new Set(s.split(' '));
 // they belong to the word before them
-const AFTER = list('ka ki ke ko se mein me pe par ne sa si hi bhi hai hain tha thi ho of');
+const AFTER = list('ka ki ke ko se mein me pe par ne sa si bhi hai hain tha thi of');
 // they need the word after them
-const LEADS = list('ka ki ke aur ya jo jab agar lekin magar kyunki taaki woh wo wohi kaun kaunsa kaunse kaunsi sa si har sabse bahut thoda the a an of to in for and or with');
+const LEADS = list('ka ki ke aur ya jo jab agar lekin magar kyunki taaki woh wo wohi kaun kaunsa kaunse kaunsi sa si har sabse bahut thoda of for and or with');
 // a label does not stop on these either, but a shot may end on one ("kaunse sawal pe | kaun sa jeeta")
 const STOPS = new Set([...LEADS, ...list('ko se mein me pe par ne')]);
 
@@ -21,6 +21,16 @@ const STARTS = list('jo aur lekin magar kyunki taaki agar jab toh phir');
 export function breakCost(before, after) {
   if (LEADS.has(bare(before)) || AFTER.has(bare(after))) return 2;
   return STARTS.has(bare(after)) ? 0 : 1;
+}
+
+const NOT = list('nahi nahin nhi mat not never bina');
+/** Does a word that means "not" belong to words[from..to)? One just before them, or one of the next two, with no comma or stop between. */
+export function losesNot(words, from, to) {
+  const parted = (w) => /[.,;:?!।]["')]*$/.test(w);
+  if (from > 0 && NOT.has(bare(words[from - 1])) && !parted(words[from - 1])) return true;
+  const next = [];
+  for (let i = to; i < Math.min(to + 2, words.length) && !parted(words[i - 1]); i += 1) next.push(bare(words[i]));
+  return next.some((w) => NOT.has(w));
 }
 
 /** The words without the joining words at their two ends; all of them when nothing else is there. */
