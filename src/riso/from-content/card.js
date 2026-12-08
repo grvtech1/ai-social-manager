@@ -126,8 +126,13 @@ export async function makeCard({ timeline, kinds: all, call, check, series, pick
     await take(open, picks);
   }
   const done = async (use) => ({ card: build(use), picks: [...use].map(asPick), errors: (await check(build(use))).refused });
-  let result = await done(fills);
-  if (result.errors.length > 0) result = await done(new Map());
+  let use = fills;
+  let result = await done(use);
+  while (result.errors.length > 0 && use.size > 0) { // the engine may name one bad shot at a time
+    const bad = byShot(result.errors, [...use.keys()]);
+    use = bad.size > 0 ? new Map([...use].filter(([id]) => !bad.has(id))) : new Map();
+    result = await done(use);
+  }
   if (result.errors.length > 0) throw new AppError('riso_card_failed', `The Riso engine did not accept the pictures: ${result.errors.join(' | ').slice(0, 300)}`);
   return { card: result.card, picks: result.picks, answered };
 }

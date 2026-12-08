@@ -69,6 +69,7 @@ test('payoff: the second moment of a drawing comes on a later word, with time to
   assert.deepEqual(payoff(shot, { word: '^do$' }), { word: '^teen,$' }, 'a word said twice in the line cannot be named');
   assert.equal(payoff(shot, { word: '^teen,$' }), null, 'too close to the cut to be seen');
   assert.deepEqual(payoff(shot, { start: 0 }), { word: '^do$' }, 'not in the same blink as the first');
+  assert.deepEqual(payoff(shot, { start: 0.5 }), { word: '^teen,$' }, 'the engine counts from the first word (2.2 s), not from the cut (2 s)');
 });
 test('landing: the second thing of a shot lands after the first', () => {
   assert.deepEqual(landing(shot, 'ek', 0.3, { after: '^ek$' }), { word: '^do$' });

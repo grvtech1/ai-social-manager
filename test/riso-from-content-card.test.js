@@ -187,6 +187,14 @@ test('makeCard: a drawing gets its second moment too (its payoff), in a lone pic
   for (const b of pictures) assert.notDeepEqual(b.args.then, b.args.at);
 });
 
+test('makeCard: an engine that names one bad shot at a time costs those shots, not all the pictures', async () => {
+  const { picks } = await makeCard({ timeline: TL, kinds: KINDS, ...fakeAi(), check: ok, series: 's' });
+  const says = [['scene 3: bad'], ['scene 2: bad too'], []];
+  const check = async () => ({ refused: says.shift() ?? [], warned: [] });
+  const again = await makeCard({ timeline: TL, kinds: KINDS, call: async () => { throw new Error('down'); }, check, series: 's', picks });
+  assert.deepEqual(again.picks.map((p) => p.id), picks.map((p) => p.id).filter((id) => !['2a', '3a'].includes(id)));
+});
+
 test('makeCard: a card the engine refuses even when it is all plain is an error in plain words', async () => {
   await assert.rejects(make({ check: async () => refuses('something is wrong') }), (err) => err.code === 'riso_card_failed' && /something is wrong/.test(err.message));
 });
