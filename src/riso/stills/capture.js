@@ -16,7 +16,7 @@ const STILLS_TIMEOUT = 5 * 60_000; // 5 minutes
 const MAX_OUTPUT = 256 * 1024;
 
 /**
- * Capture one mid-frame still per line and build a contact sheet.
+ * Capture one still per line and build a contact sheet.
  *
  * @param {object} opts
  * @param {string} opts.stageDir     - snapshot stage dir (has timeline.json, engine files)
@@ -24,11 +24,12 @@ const MAX_OUTPUT = 256 * 1024;
  * @param {string} opts.engineDir    - active engine pack dir (has stills.mjs)
  * @param {string} opts.lemoLibDir   - lemo lib dir (LIB env for stills.mjs)
  * @param {string} opts.stepId       - used for the RISO_JOB_ID lock
+ * @param {'mid'|'end'} [opts.at]   - the moment of each line: its middle, or just before it ends (everything is on screen by then)
  * @param {function} [opts.log]
  * @returns {Promise<{ sheetPath, sheetRel, count, stageTreeSha: string }>}
  */
 export async function captureStills(opts) {
-  const { stageDir, appStillsDir, engineDir, lemoLibDir, stepId, log = () => {} } = opts;
+  const { stageDir, appStillsDir, engineDir, lemoLibDir, stepId, at = 'mid', log = () => {} } = opts;
 
   const stillsOut = path.join(appStillsDir, 'stills');
   fs.mkdirSync(stillsOut, { recursive: true });
@@ -43,7 +44,7 @@ export async function captureStills(opts) {
   try {
     const { stdout } = await execFileAsync(
       process.execPath,
-      [stillsScript, stageDir, stillsOut],
+      [stillsScript, stageDir, stillsOut, ...(at === 'mid' ? [] : ['--at', at])],
       {
         env: {
           ...baseChildEnv(),

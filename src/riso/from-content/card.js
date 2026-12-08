@@ -6,6 +6,8 @@ import { AppError } from '../../core/errors.js';
 import { untrusted, UNTRUSTED_RULE } from '../../ai/untrusted.js';
 import { shotPlan, screenWords } from './shots.js';
 import { TEMPLATES, templatesFor, cardOf } from './templates.js';
+import { drawingsFor, meaningOf } from './drawings.js';
+import { hangs } from './phrases.js';
 
 const RETRIES = 2;
 const thingSchema = z.object({ kind: z.string().max(60), words: z.string().max(300), at: z.string().max(80) });
@@ -25,11 +27,13 @@ Templates:
 ${used.map((t) => `- ${t}: ${TEMPLATES[t].say}`).join('\n')}
 
 Drawings ("kind"), only these: ${kinds.join(', ')}
+${kinds.map((k) => `- ${k}: ${meaningOf(k)}`).join('\n')}
 
 Rules:
 - "words": copy 1 to 5 words IN A ROW from the shot, exactly as written. Never add a word or a number. Never drop a word that means "not": the meaning must stay true.
+- "words" must make sense to someone who reads only them: a thing or a short thought ("sahi jawab", "Koi fark nahi"). Never start or stop on a joining word (ka, ke, mein, se, jo, aur, kaunse), never go across a colon.
 - "at": one word of the shot, an early one.
-- Pick the drawing that shows the idea of the shot. Use different templates in shots that follow each other.
+- Pick the drawing that shows what the shot is about; when none does, pick a template with no drawing in it, else "chat". Use different templates in shots that follow each other.
 - Give every shot id once.
 
 Shots (id [templates] what the voice says):
@@ -43,6 +47,7 @@ function checkedThing({ kind, words, at }, want, shot, kinds) {
   if (blank && want.need) return { problem: 'its words are missing' };
   const text = blank ? '' : screenWords(shot.text, words);
   if (text === null) return { problem: `"${words.slice(0, 40)}" is not words in a row of this line` };
+  if (hangs(text)) return { problem: `"${words.slice(0, 40)}" does not make sense alone` };
   if (text.length > want.max) return { problem: `"${words.slice(0, 40)}" is too long (at most ${want.max} letters)` };
   if (want.one && (/\s/.test(text) || text.length < 2)) return { problem: 'it must be one word of 2 to 16 letters' };
   return { thing: { kind: want.kind ? kind : '', text, at } };
@@ -92,7 +97,8 @@ async function askAi(shots, { kinds, call, problems, time, log }) {
  * call = the AI (structuredCall, bound); check(card) = what the engine says of a card: { refused, warned } messages;
  * kinds = the drawings the engine pack has.
  */
-export async function makeCard({ timeline, kinds, call, check, series, signal, log = () => {} }) {
+export async function makeCard({ timeline, kinds: all, call, check, series, signal, log = () => {} }) {
+  const kinds = drawingsFor(all, timeline.lines.map((l) => l.text).join(' '));
   const shots = shotPlan(timeline);
   const build = (fills) => cardOf(shots, fills, { kinds, series });
   let fills = new Map();

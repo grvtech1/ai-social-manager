@@ -1,6 +1,8 @@
 // The timeline of a reel -> its shots (one a line, two for a long line), what each shot is for, and which spoken word a thing lands on.
 // All of it is the code's own choice: the AI only fills these shots (card.js). Pure functions of their arguments.
 
+import { breakCost } from './phrases.js';
+
 // the engine's own shot times (shots.js in the pack): a cut sits on the 0.2 s grid, just before the word
 const GRID = 0.2, LEAD = 0.1, SPLIT_LEAD = 0.35;
 const onGrid = (t) => Math.max(0, Math.floor((t - LEAD) / GRID + 1e-6) * GRID);
@@ -33,8 +35,12 @@ export function screenWords(lineText, asked) {
   const from = want.length === 0 ? -1 : line.findIndex((_, i) => want.every((w, k) => bare(line[i + k] ?? '') === w));
   if (from < 0) return null;
   const run = line.slice(from, from + want.length);
-  if (run.slice(0, -1).some((w) => /[.?!।]["')]*$/.test(w))) return null; // two sentences are not one phrase
-  return run.map(asWritten).map((w, i) => (i < run.length - 1 ? w.replace(/\?$/, '') : w)).join(' ');
+  const inner = run.slice(0, -1);
+  if (inner.some((w) => /[.?!।:;]["')]*$/.test(w))) return null; // two sentences are not one phrase
+  const comma = (w) => /,["')]*$/.test(w);
+  const partEnds = from + want.length === line.length || /[.?!।:;,]["')]*$/.test(run.at(-1));
+  if (inner.some(comma) && !partEnds) return null; // "test kar, decide kar" is a phrase, "chatbot, nayi" is not
+  return [...inner.map((w) => asWritten(w).replace(/\?$/, '') + (comma(w) ? ',' : '')), asWritten(run.at(-1))].join(' ');
 }
 
 /** A line's words; `key` = the regex the card names the word by (the engine takes the line's first match, so a repeat has none). */
@@ -44,15 +50,15 @@ function lineWords(timeline, n) {
   return words.map(({ w, s }, i) => ({ w, t: s, key: first(w) === i ? `^${escapeRe(w)}$` : null }));
 }
 
-/** The index of the word a long line's second shot starts on, or null: after a sentence, else after a comma, else the middle.
+/** The index of the word a long line's second shot starts on, or null: after a sentence, else after a comma, else the middle (between two phrases when it can).
  *  The last line is cut only where it asks for a comment: the reel ends on the comment card. */
 function cutOf(words, s, e, isLast) {
   if (e - s < SPLIT_LINE_S || words.length < SPLIT_WORDS) return null;
-  const rank = (prev) => (/[.?!।]["')]*$/.test(prev) ? 0 : /[,;:]$/.test(prev) ? 1 : 2);
+  const rank = (prev, next) => (/[.?!।]["')]*$/.test(prev) ? 0 : /[,;:]$/.test(prev) ? 1 : 2 + breakCost(prev, next));
   const middle = (s + e) / 2;
   const places = words.map((w, i) => ({ i, at: onGrid(w.t - SPLIT_LEAD), w }))
     .filter(({ i, at, w }) => i >= 2 && w.key && (!isLast || /^comment/i.test(bare(w.w))) && at - s >= MIN_SHOT_S && e - at >= MIN_SHOT_S)
-    .map(({ i, at }) => ({ i, rank: rank(words[i - 1].w), far: Math.abs(at - middle) }));
+    .map(({ i, at }) => ({ i, rank: rank(words[i - 1].w, words[i].w), far: Math.abs(at - middle) }));
   return places.sort((a, b) => a.rank - b.rank || a.far - b.far)[0]?.i ?? null;
 }
 

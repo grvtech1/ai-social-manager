@@ -23,6 +23,10 @@ const BUILT = ['episode.js', 'card.v1.json']; // what the engine writes into the
 /** The settings with no paid AI: the free providers, or his own local one. Never an answer from the cache: a refused answer would come back on the next press. */
 export const freeAi = (settings) => ({ ...settings, ai: { ...settings.ai, provider: settings.ai.provider === 'local' ? 'local' : 'template', cacheResponses: false } });
 
+// What the AI layer (src/ai) throws when no free AI answered: its own words name providers and models, which help nobody on the page.
+const AI_SILENT = ['integration_error', 'ai_unavailable', 'ai_leg_unavailable', 'ai_leg_busy', 'ai_rate_limited', 'ai_quota', 'ai_no_credit', 'ai_bad_output'];
+const AI_SILENT_SAYS = 'The free AI is not answering right now. Try again in a few minutes.';
+
 /** Removes a working folder; one a virus scanner still holds is said in the log, never the job's failure. */
 function tidy(dir, log) {
   try {
@@ -116,7 +120,7 @@ async function work({ step, episode, notes, scratchDir, reelsRoot, ctx, opts, ph
   fs.rmSync(appStillsDir, { recursive: true, force: true, maxRetries: 5 }); // pictures of an earlier run of this step must not be counted
   fs.mkdirSync(appStillsDir, { recursive: true });
   const { sheetPath: _, ...stills } = await takeStills(
-    { stageDir, appStillsDir, reelDir, engineDir: engine.dir, lemoLibDir: tools.risoLibDir, stepId: step.id, log },
+    { stageDir, appStillsDir, reelDir, engineDir: engine.dir, lemoLibDir: tools.risoLibDir, stepId: step.id, at: 'end', log },
     { capture: opts._capture ?? captureStills, sheet: opts._buildSheet ?? buildSheet });
   return { ...stills, engineSha: engine.sha };
 }
@@ -144,7 +148,7 @@ export async function risoFromContentJob({ stepId }, { log = () => {}, ...rest }
     log(`Riso stills done: ${result.count}`);
     return result;
   } catch (err) {
-    updateStep(db, stepId, { status: 'failed', error: stripAbsPaths(String(err.message ?? '')).slice(0, 500) });
+    updateStep(db, stepId, { status: 'failed', error: AI_SILENT.includes(err.code) ? AI_SILENT_SAYS : stripAbsPaths(String(err.message ?? '')).slice(0, 500) });
     throw err;
   } finally {
     tidy(scratchDir, log);

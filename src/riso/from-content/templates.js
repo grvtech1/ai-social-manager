@@ -1,6 +1,7 @@
 // How each shot of a script-made Riso reel is drawn. Every place, size and layout is here (taken from a card that passed the engine's
 // gates); the AI only names a template, a drawing and words of the line (card.js checks them). Pure functions.
 import { landing } from './shots.js';
+import { trimmed } from './phrases.js';
 
 // What a template is filled with, thing by thing: a drawing, or words of at most `max` letters (`one` = a single word).
 const DRAWING = Object.freeze({ kind: true, max: 16 });
@@ -86,12 +87,14 @@ const DRAW = {
 
 const PLAIN_WORDS = 4, PLAIN_LETTERS = 30, WORD_LETTERS = 14;
 const clean = (w) => w.replace(/^[^\p{L}\p{N}₹$]+|[^\p{L}\p{M}\p{N}%+#]+$/gu, '');
-/** The shot's own first words that fit on a card; '' when even the first is too long. */
+/** The shot's own words up to its first comma or stop, as many as fit on a card; '' when even the first is too long. */
 function plainText(shot) {
-  const all = shot.words.map((w) => clean(w.w)).filter(Boolean).slice(0, PLAIN_WORDS);
+  const stop = shot.words.findIndex((w) => /[.,;:?!।]["')]*$/.test(w.w));
+  const part = stop < 1 ? shot.words : shot.words.slice(0, stop + 1); // one word is not a part
+  const all = part.map((w) => clean(w.w)).filter(Boolean).slice(0, PLAIN_WORDS);
   const tooLong = all.findIndex((w) => w.length > WORD_LETTERS);
   const fits = tooLong < 0 ? all : all.slice(0, tooLong);
-  return fits.reduce((text, w) => (`${text} ${w}`.length <= PLAIN_LETTERS ? `${text} ${w}`.trim() : text), '');
+  return trimmed(fits).reduce((text, w) => (`${text} ${w}`.length <= PLAIN_LETTERS ? `${text} ${w}`.trim() : text), '');
 }
 
 /** The safe drawing of a shot the AI could not fill: its own first words on a card. */

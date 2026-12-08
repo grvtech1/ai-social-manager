@@ -1,0 +1,27 @@
+// What each drawing of the engine shows, in words for the AI. One with `only` is about one subject: a script that never speaks of it is not
+// offered it (the first real try put a resume on a line about languages).
+const DRAWINGS = Object.freeze({
+  exam: { say: 'an answer sheet being marked: a test, a check, right answers' },
+  book: { say: 'an open book with a marked line: a report, a study, a guide, a rule' },
+  search: { say: 'a globe with a magnifier: searching, finding, the internet' },
+  web: { say: 'a web page with a marked line: a website, news, an article' },
+  chat: { say: 'a phone chat with an AI: asking it, its answer, a prompt' },
+  equal: { say: 'two bars of the same height: no difference, a tie, comparing' },
+  timer: { say: 'a stopwatch: time, waiting, slow or fast' },
+  context: { say: 'a robot that gets a sheet of details: telling the AI more about you' },
+  costume: { say: 'a robot in a doctor coat: pretending to be an expert', only: /\b(expert|doctor|role|act as|bano|banke|ban jao)\b/i },
+  tip: { say: 'money in front of a robot: pay, a bribe, a price', only: /\b(tip|paisa|paise|lalach|rupaye|rupees|dollars?|inaam|reward|price|kharcha)\b|[₹$]/i },
+  punch: { say: 'a boxing glove at a robot: a threat, anger', only: /\b(dhamki|mukka|gussa|threat|maar\w*)\b/i },
+  oldai: { say: 'an old computer falling asleep: old technology', only: /\b(purana|purane|purani|old|outdated)\b/i },
+  resume: { say: 'a resume beside a job post: applying for a job', only: /\b(resume|cv|job|naukri|interview)\b/i },
+  made: { say: 'a robot handing over a finished resume', only: /\b(resume|cv)\b/i },
+});
+
+/** What a drawing shows; its own name for one this app does not know yet. */
+export const meaningOf = (kind) => DRAWINGS[kind]?.say ?? kind;
+
+/** The engine's drawings that suit this script (all of them when none would be left). */
+export function drawingsFor(kinds, script) {
+  const fit = kinds.filter((k) => !DRAWINGS[k]?.only || DRAWINGS[k].only.test(script));
+  return fit.length > 0 ? fit : kinds;
+}

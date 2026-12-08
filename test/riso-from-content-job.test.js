@@ -3,10 +3,12 @@ import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { freshDb } from './helpers.js';
 import { fakeEngine, hinglishVideo, SCRIPT } from './riso-from-content.helpers.js';
 
+const { IntegrationError } = await import('../src/core/errors.js');
 const { updateSettings, getSettings } = await import('../src/core/settings.js');
 const { getStepById, getEpisodeById } = await import('../src/riso/steps-store.js');
 const { startFromContent } = await import('../src/riso/from-content/start.js');
@@ -15,6 +17,7 @@ const { withJobContext } = await import('../src/core/job-context.js');
 const { createRouter } = await import('../src/web/http.js');
 const { registerRiso } = await import('../src/web/api-riso.js');
 const { safeParseEpisodeManifest } = await import('../src/riso/episode/manifest-schema.js');
+const { captureStills } = await import('../src/riso/stills/capture.js');
 const { createHandlers } = await import('../src/jobs/handlers.js');
 const { maxRunFor } = await import('../src/jobs/worker.js');
 const { ASK_AGAIN_ONLY } = await import('../src/jobs/queue.js');
@@ -106,6 +109,31 @@ test('a failed job says why on the step, without a path, keeps its notes, and le
   assert.equal(step.result.contentId, w.video.id, 'the page still links back to the video');
   assert.deepEqual(fs.readdirSync(w.reelsRoot), []);
   assert.deepEqual(w.scratchLeft(), []);
+});
+
+test('the pictures are taken just before a line ends, when its words are all typed', async () => {
+  const w = world();
+  const { stepId } = w.start();
+  let asked = null;
+  await w.run(stepId, { _capture: async (args) => { asked = args.at; throw new Error('seen'); } }).catch(() => {});
+  assert.equal(asked, 'end');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stills-at-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'stills.mjs'), 'console.error(process.argv.slice(4).join(" ") || "no options"); process.exit(1);');
+    const take = (at) => captureStills({ stageDir: dir, appStillsDir: dir, engineDir: dir, lemoLibDir: dir, stepId: 'rs_1', ...(at ? { at } : {}) });
+    await assert.rejects(take('end'), /--at end/);
+    await assert.rejects(take(), /no options/, 'the Riso page keeps its mid-line pictures');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an AI that does not answer: the step says so in plain words; the job keeps the real reason', async () => {
+  const w = world();
+  const { stepId } = w.start();
+  const down = async () => { throw new IntegrationError('Could not reach openrouter.ai: timeout (gemini: no time left for gemini-3.8-flash)', { retryable: true }); };
+  await assert.rejects(w.run(stepId, { _call: down }), { code: 'integration_error', message: /openrouter/ });
+  assert.equal(w.stepOf(stepId).error, 'The free AI is not answering right now. Try again in a few minutes.');
 });
 
 test('a camera that fails: an error; but when every picture was taken and only called nearly empty, he still sees the sheet', async () => {
