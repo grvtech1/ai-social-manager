@@ -9,12 +9,12 @@ const DRAWINGS = Object.freeze({
   equal: { say: 'two bars of the same height: no difference, a tie, comparing' },
   timer: { say: 'a stopwatch: time, waiting, slow or fast' },
   context: { say: 'a robot that gets a sheet of details: telling the AI more about you' },
-  costume: { say: 'a robot in a doctor coat: pretending to be an expert', only: /\b(expert|doctor|role|act as|bano|banke|ban jao)\b/i },
-  tip: { say: 'money in front of a robot: pay, a bribe, a price', only: /\b(paisa|paise|lalach|rupaye|rupees|dollars?|inaam|reward|price|kharcha)\b|[₹$]/i },
-  punch: { say: 'a boxing glove at a robot: a threat, anger', only: /\b(dhamki|mukka|gussa|threat|maar\w*)\b/i },
-  oldai: { say: 'an old computer falling asleep: old technology', only: /\b(purana|purane|purani|old|outdated)\b/i },
-  resume: { say: 'a resume beside a job post: applying for a job', only: /\b(resume|cv|job|naukri|interview)\b/i },
-  made: { say: 'a robot handing over a finished resume', only: /\b(resume|cv)\b/i },
+  costume: { say: 'a robot in a doctor coat: pretending to be an expert', only: /\b(expert|doctor|role|act as|bano|banke|ban jao)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
+  tip: { say: 'money in front of a robot: pay, a bribe, a price', only: /\b(paisa|paise|lalach|rupaye|rupees|dollars?|inaam|reward|price|kharcha)\b|[₹$]/i }, // hinglish-ok: reads the Hinglish script, never shown
+  punch: { say: 'a boxing glove at a robot: a threat, anger', only: /\b(dhamki|mukka|gussa|threat|maar\w*)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
+  oldai: { say: 'an old computer falling asleep: old technology', only: /\b(purana|purane|purani|old|outdated)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
+  resume: { say: 'a resume beside a job post: applying for a job', only: /\b(resume|cv|job|naukri|interview)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
+  made: { say: 'a robot handing over a finished resume', only: /\b(resume|cv)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
 });
 
 /** What a drawing shows; its own name for one this app does not know yet. */

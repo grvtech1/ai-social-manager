@@ -31,7 +31,7 @@ ${kinds.map((k) => `- ${k}: ${meaningOf(k)}`).join('\n')}
 
 Rules:
 - "words": copy 1 to 5 words IN A ROW from the shot, exactly as written. Never add a word or a number. Never drop a word that means "not": the meaning must stay true.
-- "words" must make sense to someone who reads only them: a thing or a short thought ("sahi jawab", "Koi fark nahi"). Never start or stop on a joining word (ka, ke, mein, se, jo, aur, kaunse), never go across a colon, and past a comma only to the end of that part.
+- "words" must make sense to someone who reads only them: a thing or a short thought ("sahi jawab", "tax kaise bachayein?"). Never start or stop on a joining word (ka, ke, mein, se, jo, aur, kaunse), never go across a colon, and past a comma only to the end of that part.
 - "at": one word of the shot, an early one.
 - Pick the drawing that shows what the shot is about; when none does, pick a template with no drawing in it, else "chat". Use different templates in shots that follow each other.
 - Give every shot id once.
