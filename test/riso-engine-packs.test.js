@@ -179,7 +179,7 @@ test('ENGINE_FILES contains word-times.mjs (engine f875ec2: build-timeline.mjs i
 });
 
 test('ENGINE_FILES contains the format-engine runtime files (engine cf23394: scene.js imports shots.js; sync.mjs ships the beats)', () => {
-  for (const name of ['shots.js', 'objects-format.js', 'objects-format-proof.js', 'objects-format-cta.js', 'objects-format-picture.js', 'card-layouts.js', 'format-card.js', 'beat-meta.js', 'card-events.js']) {
+  for (const name of ['shots.js', 'objects-format.js', 'objects-format-proof.js', 'objects-format-cta.js', 'objects-format-photo.js', 'objects-format-picture.js', 'card-layouts.js', 'format-card.js', 'beat-meta.js', 'card-events.js']) {
     assert.ok(ENGINE_FILES.includes(name), `${name} is in ENGINE_FILES`);
   }
 });

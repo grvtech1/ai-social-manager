@@ -106,6 +106,7 @@ export const ENGINE_FILES = [
   'objects-format.js',
   'objects-format-proof.js',
   'objects-format-cta.js',
+  'objects-format-photo.js',
   'objects-format-picture.js',
   'card-layouts.js', // a layout per shot: scene.js imports it
   'format-card.js',

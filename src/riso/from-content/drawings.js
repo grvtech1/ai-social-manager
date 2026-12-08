@@ -1,5 +1,6 @@
 // What each drawing of the engine shows, in words for the AI. One with `only` is about one subject: a script that never speaks of it is not
 // offered it (the first real try put a resume on a line about languages).
+const PHOTO = /\b(photos?|images?|tasveer\w*|pictures?)\b/i; // hinglish-ok: reads the Hinglish script, never shown
 const DRAWINGS = Object.freeze({
   exam: { say: 'an answer sheet being marked: a test, a check, right answers' },
   book: { say: 'an open book with a marked line: a report, a study, a guide, a rule' },
@@ -14,6 +15,14 @@ const DRAWINGS = Object.freeze({
   punch: { say: 'a boxing glove at a robot: a threat, anger', only: /\b(dhamki|mukka|gussa|threat|maar\w*)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
   oldai: { say: 'an old computer falling asleep: old technology', only: /\b(purana|purane|purani|old|outdated)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
   resume: { say: 'a resume beside a job post: applying for a job', only: /\b(resume|cv|job|naukri|interview)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
+  forward: { say: 'a photo forwarded in a family group chat, then a question mark: is it real?', only: PHOTO },
+  realfake: { say: 'two photos that look the same, then one is shown to be AI-made', only: PHOTO },
+  mark: { say: 'a magnifier finds a hidden mark inside a photo', only: PHOTO },
+  detector: { say: 'a photo is checked on a web page: found, it is AI-made', only: PHOTO },
+  nomark: { say: 'a photo is checked on a web page: nothing found, so not sure', only: PHOTO },
+  lens: { say: 'web pages that have the same photo: where it first came from', only: PHOTO },
+  private: { say: 'a locked photo that must not go to a server: privacy', only: PHOTO },
+  note: { say: 'a banknote against a lamp, its watermark glows', only: /\b(watermark|note|notes)\b/i },
   made: { say: 'a robot handing over a finished resume', only: /\b(resume|cv)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
 });
 

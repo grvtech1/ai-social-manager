@@ -47,6 +47,18 @@ test('drawingsFor: a drawing about one subject is offered only to a script about
   assert.deepEqual(drawingsFor(['naya'], 'kuch'), ['naya'], 'a drawing a newer engine adds is offered by its name');
 });
 
+test('drawingsFor: the photo drawings are offered to a script about photos, and each one says what it shows', () => {
+  const photo = ['forward', 'realfake', 'mark', 'note', 'detector', 'nomark', 'lens', 'private'];
+  const plain = drawingsFor([...ALL, ...photo], 'Same prompt, English Hindi Hinglish, teen jawab.');
+  for (const kind of photo) {
+    assert.ok(!plain.includes(kind), kind);
+    assert.notEqual(meaningOf(kind), kind);
+  }
+  const real = drawingsFor([...ALL, ...photo], 'Aapke WhatsApp ki photo asli hai ya AI? Jaise note ka watermark.');
+  for (const kind of photo) assert.ok(real.includes(kind), kind);
+  assert.ok(!drawingsFor([...ALL, ...photo], 'Ek photo bhejo.').includes('note'), 'a banknote is only for a script about a watermark or money');
+});
+
 const makeWith = (text, pick, kinds = ALL) => {
   const asked = [];
   const call = async ({ user, schema }) => {
