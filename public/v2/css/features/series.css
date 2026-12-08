@@ -267,7 +267,7 @@
   border: var(--pp-stroke-ui, 2px) solid var(--pp-ink-line);
   border-radius: 50%;
   background: var(--pp-highlight);
-  color: var(--pp-on-stage);
+  color: var(--pp-on-highlight);
   font-size: 0.875rem;
 }
 [data-kind="v2"] .se-step__heading:has(.se-step-badge--waiting)::before { background: var(--pp-surface-sunken); border-color: var(--pp-border); color: var(--pp-text-muted); }
@@ -290,7 +290,7 @@
 [data-kind="v2"] .se-step-badge--accepted { background: var(--pp-success-bg); color: var(--pp-success); }
 [data-kind="v2"] .se-step-badge--running,
 [data-kind="v2"] .se-step-badge--queued { background: var(--pp-accent-soft); color: var(--pp-accent-soft-text); }
-[data-kind="v2"] .se-step-badge--turn { background: var(--pp-highlight); color: var(--pp-on-stage); }
+[data-kind="v2"] .se-step-badge--turn { background: var(--pp-highlight); color: var(--pp-on-highlight); }
 [data-kind="v2"] .se-step-badge--failed { background: var(--pp-danger-bg); color: var(--pp-danger); }
 
 [data-kind="v2"] .se-step-stale {

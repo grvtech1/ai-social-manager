@@ -38,7 +38,6 @@ export function takesHtml({ takes = [], pickStepId, overrides = {}, laptop = tru
 
   return `
 <section class="se-takes" aria-label="Takes review">
-  <h2 class="se-step__heading">Takes</h2>
   ${missingBanner}
   ${rows ? `<div class="se-takes-table" role="table" aria-label="Takes per line">
     <div class="se-takes-thead" role="row">

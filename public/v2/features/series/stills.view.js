@@ -34,7 +34,7 @@ export function stillsHtml({ stillsStep, timelineStep, laptop = true }) {
   ${readcheckOk === true
     ? `<span class="se-readcheck-ok">${readcheckTotal} of ${readcheckTotal} OK</span>`
     : readcheckOk === false
-      ? `<span class="se-readcheck-fail">Problems found</span>`
+      ? (readcheckTotal === 0 ? `<span class="se-readcheck-unknown">No titles to check</span>` : `<span class="se-readcheck-fail">Problems found</span>`)
       : `<span class="se-readcheck-unknown">Not checked yet</span>`
   }
 </div>`
@@ -73,7 +73,7 @@ export function stillsHtml({ stillsStep, timelineStep, laptop = true }) {
 
   const actions = laptop ? `
 <div class="se-stills-actions">
-  <button class="btn btn-quiet" data-action="make-stills"
+  <button class="btn ${hasTimeline && !isDone && !isRunning ? 'btn-primary' : 'btn-quiet'}" data-action="make-stills"
     ${!hasTimeline || isRunning ? 'disabled aria-disabled="true"' : ''}
     aria-label="Make stills${isDone ? ' again' : ''}">
     ${isDone ? 'Make stills again' : 'Make stills'}
@@ -92,7 +92,6 @@ export function stillsHtml({ stillsStep, timelineStep, laptop = true }) {
 
   return `
 <section class="se-stills" aria-label="Timing and stills">
-  <h2 class="se-step__heading">Timing and stills</h2>
   ${timelineSection}
   ${staleWarning}
   ${progressSection}

@@ -62,7 +62,7 @@
   background: var(--pp-stage-idea);
   color: var(--pp-on-stage);
 }
-[data-chooser-target="animated"] .chooser-art { background: var(--pp-highlight); }
+[data-chooser-target="animated"] .chooser-art { background: var(--pp-highlight); color: var(--pp-on-highlight); }
 [data-chooser-target="make-3d"] .chooser-art { background: var(--pp-stage-review); }
 .chooser-art svg.i { width: 1.625rem; height: 1.625rem; }
 

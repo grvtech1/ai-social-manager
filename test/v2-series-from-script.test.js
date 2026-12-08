@@ -6,6 +6,7 @@ import { createDocument } from './v2-fake-dom.mjs';
 globalThis.document = createDocument();
 globalThis.window = globalThis;
 const { stepFlowHtml } = await import('../public/v2/features/series/step-flow.view.js');
+const { stepState } = await import('../public/v2/features/series/status-badge.js');
 const { episodeHtml } = await import('../public/v2/features/series/episode.view.js');
 const { openReelEngine } = await import('../public/js/views/studio-reelengine.js');
 
@@ -64,6 +65,18 @@ test('a reel with no titles has nothing for the read check, which is not a probl
 test('each step says its state in plain words; the one with his main button says it is his turn', () => {
   const badges = [...page(step('done', { count: 9 })).matchAll(/se-step-badge--([a-z]+)">([^<]+)</g)].map(([, state, text]) => [state, text]);
   assert.deepEqual(badges.slice(0, 3), [['done', 'Ready'], ['turn', 'Your turn'], ['waiting', 'Waiting']]);
+  assert.equal(stepState('done', '<button class="btn btn-primary">'), 'turn', 'he has to say it is right');
+  assert.equal(stepState('accepted', '<button class="btn btn-primary" disabled>'), 'accepted');
+  assert.equal(stepState('running', '<button class="btn btn-primary">'), 'running');
+});
+
+test('every step has one heading, so its number is right', () => {
+  const at = (kind, status, result = {}) => ({ id: 'rs_' + kind, kind, status, created_at: 'b', result_json: JSON.stringify(result) });
+  const html = stepFlowHtml({
+    byKind: { voice: at('voice', 'done'), pick: at('pick', 'done'), timeline: at('timeline', 'done'), stills: at('stills', 'done', { sheetRel: 'x', count: 2 }) },
+    takes: [{ unitId: 'u1', pickedSeed: 7, missing: false, takes: [{ seed: 7, heard: 'x', score: 0.95 }] }], laptop: true, episodeTitle: 't',
+  });
+  assert.equal(html.split('class="se-step-section"').length, html.split('se-step__heading').length);
 });
 
 test('after the voice: the guessed sheet does not stand for the real pictures', () => {
