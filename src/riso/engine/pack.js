@@ -58,6 +58,7 @@ export const ENGINE_FILES = [
   'build-timeline.mjs',
   'camera.js',
   'camframe.mjs', // pack-only authoring tool (run on a stage); never imported by a render, so not in _riso sync.mjs
+  'pace-probe.mjs', // pack-only authoring tool, like camframe.mjs: measures a stage's transitions before a render
   'camtrack.js',
   'captions.js',
   'carry.js',
