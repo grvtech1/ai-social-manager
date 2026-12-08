@@ -23,7 +23,7 @@ export function keepBuilt(stageDir, dir) {
   for (const name of BUILT) fs.copyFileSync(path.join(stageDir, name), path.join(dir, 'stage', name));
 }
 
-/** A new card for the timing of the stage, in `dir` (a reel folder, or one being made), and the episode built from it. */
+/** A new card for the timing of the stage, in `dir` (a reel folder, or one being made), and the episode built from it. Returns true when the AI answered. */
 export async function drawReel({ dir, stageDir, engine, series, call, picks, signal, log }) {
   const cardFile = cardIn(dir);
   const timelineFile = path.join(stageDir, 'timeline.json');
@@ -40,6 +40,7 @@ export async function drawReel({ dir, stageDir, engine, series, call, picks, sig
   for (const name of BUILT) fs.rmSync(path.join(stageDir, name), { force: true }); // never an old one taken for the new
   await writeEpisode({ engineDir: engine.dir, cardFile, stageDir, signal });
   keepBuilt(stageDir, dir);
+  return made.answered;
 }
 
 /** Is this the folder of a script-made reel? */

@@ -107,6 +107,17 @@ test('the picks of the AI are saved beside the card, for the voice', async () =>
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(reel, 'card', 'picks.json'), 'utf8')), { shots: [] }, 'this AI picked none');
 });
 
+test('when no AI picks the drawings the job says so and can be pressed again; it does not make a reel of plain cards', async () => {
+  const w = world();
+  const { stepId } = w.start();
+  const ai = fakeAi();
+  await assert.rejects(w.run(stepId, { _call: async (a) => { if (a.schemaName.startsWith('riso_card')) throw new IntegrationError('down'); return ai(a); } }));
+  assert.equal(w.stepOf(stepId).status, 'failed');
+  assert.equal(w.stepOf(stepId).error, 'The free AI is not answering right now. Try again in a few minutes.');
+  assert.deepEqual(fs.readdirSync(w.reelsRoot), [], 'nothing is left behind');
+  await w.run(w.start().stepId);
+});
+
 test('a retry does not put the guessed timing back into a reel that has its voice', async () => {
   const w = world();
   const one = w.start();

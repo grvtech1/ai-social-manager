@@ -171,6 +171,14 @@ test('makeCard: words are shown in the shot that says them; a pick from before t
   assert.ok(ids.includes('2a'), 'its first half does not say those words');
 });
 
+test('makeCard: an AI that is down is asked once (every free AI was tried in that one ask), and it is said that none answered', async () => {
+  let asks = 0;
+  const down = await makeCard({ timeline: TL, kinds: KINDS, call: async () => { asks += 1; throw new Error('down'); }, check: ok, series: 's' });
+  assert.equal(asks, 1);
+  assert.equal(down.answered, false);
+  assert.equal((await makeCard({ timeline: TL, kinds: KINDS, ...fakeAi(), check: ok, series: 's' })).answered, true);
+});
+
 test('makeCard: a card the engine refuses even when it is all plain is an error in plain words', async () => {
   await assert.rejects(make({ check: async () => refuses('something is wrong') }), (err) => err.code === 'riso_card_failed' && /something is wrong/.test(err.message));
 });

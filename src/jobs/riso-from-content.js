@@ -5,7 +5,7 @@ import path from 'node:path';
 import { structuredCall } from '../ai/llm.js';
 import { paths } from '../config.js';
 import { getVersion } from '../content/store.js';
-import { AppError } from '../core/errors.js';
+import { AppError, IntegrationError } from '../core/errors.js';
 import { localTools } from '../core/local-tools.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 import { getActivePack } from '../riso/engine/pack.js';
@@ -48,8 +48,9 @@ async function makeFolder({ reelsRoot, meta, pkg, engine, snapDir, risoWorkDir, 
     phase('drawings');
     signal?.throwIfAborted();
     const stageDir = await estimateStage({ reelDir: draft, snapDir, engineDir: engine.dir, engineSha: engine.sha, risoWorkDir, signal });
-    await drawReel({ dir: draft, stageDir, engine, series, call, signal, log });
+    const answered = await drawReel({ dir: draft, stageDir, engine, series, call, signal, log });
     signal?.throwIfAborted();
+    if (!answered) throw new IntegrationError('No free AI picked the drawings.', { retryable: true }); // a reel of plain cards is not worth his voice
     publishDraft(reelsRoot, draft, meta.slug);
     return stageDir;
   } finally {

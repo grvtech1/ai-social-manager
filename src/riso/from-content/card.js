@@ -81,7 +81,7 @@ const byShot = (errors, ids) => new Map(errors.flatMap((e) => {
   return (id ? [id] : ids).filter((x) => ids.includes(x)).map((x) => [x, e]);
 }));
 
-/** One question to the AI: the picks of `shots` as Map id -> pick; none when it could not answer. */
+/** One question to the AI: the picks of `shots` as Map id -> pick; null when it could not answer. */
 async function askAi(shots, { kinds, call, problems, time, log }) {
   const refused = shots.map((s) => `${s.id}: ${problems.get(s.id)}`).join('\n').slice(0, 4000);
   try {
@@ -89,7 +89,7 @@ async function askAi(shots, { kinds, call, problems, time, log }) {
     return new Map(data.shots.map((p) => [p.id, p]));
   } catch (err) {
     log(`the AI did not pick the drawings: ${String(err.message).slice(0, 200)}`);
-    return new Map();
+    return null;
   }
 }
 
@@ -97,7 +97,7 @@ async function askAi(shots, { kinds, call, problems, time, log }) {
 const asPick = ([id, { template, things }]) => ({ id, template, things: things.map(({ kind, text, at }) => ({ kind, words: text, at })) });
 
 /**
- * The reel's card and the picks it is made of: { card, picks }.
+ * The reel's card and the picks it is made of: { card, picks, answered } (answered = did the AI answer at all).
  * call = the AI (structuredCall, bound); check(card) = what the engine says of a card: { refused, warned } messages;
  * kinds = the drawings the engine pack has; picks = what an earlier card was made of: the AI is asked only about the shots they do not fit.
  */
@@ -105,6 +105,7 @@ export async function makeCard({ timeline, kinds: all, call, check, series, pick
   const kinds = drawingsFor(all, timeline.lines.map((l) => l.text).join(' '));
   const shots = shotPlan(timeline);
   const build = (fills) => cardOf(shots, fills, { kinds, series });
+  let answered = false;
   let fills = new Map();
   let problems = new Map(shots.map((s) => [s.id, '']));
   const take = async (open, picks) => {
@@ -119,11 +120,14 @@ export async function makeCard({ timeline, kinds: all, call, check, series, pick
   for (let time = 0; time <= RETRIES && problems.size > 0; time += 1) {
     signal?.throwIfAborted();
     const open = shots.filter((s) => problems.has(s.id));
-    await take(open, await askAi(open, { kinds, call, problems, time, log }));
+    const picks = await askAi(open, { kinds, call, problems, time, log });
+    if (!picks) break; // one ask tries every free AI, for minutes
+    answered = true;
+    await take(open, picks);
   }
   const done = async (use) => ({ card: build(use), picks: [...use].map(asPick), errors: (await check(build(use))).refused });
   let result = await done(fills);
   if (result.errors.length > 0) result = await done(new Map());
   if (result.errors.length > 0) throw new AppError('riso_card_failed', `The Riso engine did not accept the pictures: ${result.errors.join(' | ').slice(0, 300)}`);
-  return { card: result.card, picks: result.picks };
+  return { card: result.card, picks: result.picks, answered };
 }
