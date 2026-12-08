@@ -352,9 +352,11 @@ async function makeLocally({ db, run, log, local }) {
     log(`Voice made on this laptop: ${made.timeline.scenes.length} scenes`);
     return { status: 'done', assetId };
   } catch (err) {
+    if (getVoiceRun(db, run.id)?.status === 'cancelled') return { skipped: 'cancelled' };
     return failRun({ db, runId: run.id, reason: err.message, kaggle: null, log });
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    // Windows may hold a file for a moment: a folder left behind never turns a finished voice into a failed job.
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (err) { log(`Voice scratch folder left behind: ${err.message}`, null, 'warn'); }
   }
 }
 

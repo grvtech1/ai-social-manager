@@ -104,7 +104,7 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
           </div>
           ${voiceRun ? html`
             <div class="fullai-voice-run">
-              <span>Voice run: <strong>${voiceRun.status}</strong></span>
+              <span>Voice run: <strong>${voiceRun.step}</strong></span>
               ${voiceRun.cancellable ? html`
                 <button class="btn sm danger" type="button" data-cancel-run="${voiceRun.id}">Stop</button>
               ` : ''}

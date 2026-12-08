@@ -13,6 +13,7 @@ import { engineStatus, VOICE_ENGINES, STORED_NARRATION_ENGINES } from '../src/me
 import { synthesiseScenes } from '../src/media/tts.js';
 import { validatePackage } from '../src/content/package-schema.js';
 import { pcmWav, pcmWavHeader } from '../src/content/voice-candidates.js';
+import { activeVoiceRunCount } from '../src/riso/voice/slots.js';
 import { zonosTools, spokenText, speechRuns, wordTimes, makeZonosNarration } from '../src/voice/zonos.js';
 
 const RATE = 48000;
@@ -59,7 +60,7 @@ const llm = async ({ user }) => ({ data: { units: [...user.matchAll(/^Unit (u\d+
 const speak = (calls = []) => async (exe, args) => {
   calls.push(args);
   const text = args[args.indexOf('-p') + 1];
-  fs.writeFileSync(args[args.indexOf('-o') + 1], wav([[0.3, false], [Math.max(1, text.split(' ').length * 0.35), true], [0.4, false]]));
+  fs.writeFileSync(args[args.indexOf('-o') + 1], wav([[0.3, false], [Math.max(1, text.split(' ').length * 0.2), true], [0.4, false]]));
   return { stdout: '', stderr: '' };
 };
 const copyWav = async (from, to) => { fs.copyFileSync(from, to); };
@@ -134,7 +135,7 @@ test('makeZonosNarration: one file, scenes and words on its clock, quiet ends cu
   const dir = tmp('make');
   const units = [['u01', 's1', 'ek do teen.'], ['u02', 's1', 'chaar paanch.'], ['u03', 's2', 'chhe saat.']].map(([id, sceneId, t]) => ({ id, sceneId, text: t, tokens: t.split(' ').map((w) => ({ dev: w, rom: w })) }));
   const calls = [];
-  const r = await makeZonosNarration({ units, dir, run: speak(calls), toWav: copyWav, hear: async () => ({ text: 'ek do teen chaar paanch chhe saat' }) });
+  const r = await makeZonosNarration({ units, dir, run: speak(calls), toWav: copyWav });
   const { seconds } = pcmWav(fs.readFileSync(r.voPath), { maxBytes: 200 * 1024 ** 2 });
   assert.deepEqual(r.timeline.scenes.map((s) => s.id), ['s1', 's2']);
   const [a, b] = r.timeline.scenes;
@@ -147,27 +148,63 @@ test('makeZonosNarration: one file, scenes and words on its clock, quiet ends cu
   assert.deepEqual(fs.readdirSync(dir), ['vo.wav'], 'nothing else is left behind');
 });
 
-test('makeZonosNarration: a badly heard take is made again, and the better one is used', async () => {
+test('makeZonosNarration: a take far too short for its words is made again', async () => {
   installZonos();
-  const heard = ['kuch aur hi', 'ek do teen'];
   const calls = [];
-  const r = await makeZonosNarration({ units: [{ id: 'u01', sceneId: 's1', text: 'ek do teen', tokens: ['ek', 'do', 'teen'].map((w) => ({ dev: w, rom: w })) }], dir: tmp('retry'), run: speak(calls), toWav: copyWav, hear: async () => ({ text: heard.shift() }) });
-  assert.equal(calls.length, 2);
+  const run = async (_exe, args) => { calls.push(args); fs.writeFileSync(args[args.indexOf('-o') + 1], wav([[0.2, false], [calls.length === 1 ? 0.1 : 1.5, true], [0.2, false]])); };
+  const r = await makeZonosNarration({ units: [{ id: 'u01', sceneId: 's1', text: 'ek do teen chaar', tokens: ['ek', 'do', 'teen', 'chaar'].map((w) => ({ dev: w, rom: w })) }], dir: tmp('retry'), run, toWav: copyWav });
   const seeds = calls.map((c) => c[c.indexOf('-s') + 1]);
+  assert.equal(seeds.length, 2);
   assert.notEqual(seeds[0], seeds[1]);
   assert.equal(String(r.report[0].seed), seeds[1]);
+});
+
+test('makeZonosNarration: a long pause inside a line is shortened, and the words move with it', async () => {
+  installZonos();
+  const run = async (_exe, args) => { fs.writeFileSync(args[args.indexOf('-o') + 1], wav([[0.2, false], [0.6, true], [1.5, false], [0.6, true], [0.2, false]])); };
+  const r = await makeZonosNarration({ units: [{ id: 'u01', sceneId: 's1', text: 'ek do teen chaar', tokens: ['ek', 'do', 'teen', 'chaar'].map((w) => ({ dev: w, rom: w })) }], dir: tmp('pause'), run, toWav: copyWav });
+  const w = r.timeline.words.s1;
+  assert.ok(Math.abs(w[2].start - w[1].end - 0.4) < 0.03, JSON.stringify(w));
+  const runs = speechRuns(pcmWav(fs.readFileSync(r.voPath)).pcm);
+  assert.equal(runs.length, 2);
+  assert.ok(Math.abs(runs[1][0] - w[2].start) < 0.03 && Math.abs(runs[1][1] - w[3].end) < 0.03, JSON.stringify([runs, w]));
 });
 
 test('makeZonosNarration: a take with no speech is refused', async () => {
   installZonos();
   const silent = async (_e, args) => { fs.writeFileSync(args[args.indexOf('-o') + 1], wav([[2, false]])); return { stdout: '', stderr: '' }; };
-  await assert.rejects(makeZonosNarration({ units: [{ id: 'u01', sceneId: 's1', text: 'ek do teen', tokens: [{ dev: 'ek', rom: 'ek' }] }], dir: tmp('silent'), run: silent, toWav: copyWav, hear: async () => ({ text: '' }) }), /no speech/i);
+  await assert.rejects(makeZonosNarration({ units: [{ id: 'u01', sceneId: 's1', text: 'ek do teen', tokens: [{ dev: 'ek', rom: 'ek' }] }], dir: tmp('silent'), run: silent, toWav: copyWav }), /no speech/i);
 });
 
-test('makeZonosNarration: hearing that does not work never stops the voice', async () => {
+test('makeZonosNarration: a second take that crashes keeps the first one', async () => {
   installZonos();
-  const r = await makeZonosNarration({ units: [{ id: 'u01', sceneId: 's1', text: 'ek do', tokens: ['ek', 'do'].map((w) => ({ dev: w, rom: w })) }], dir: tmp('deaf'), run: speak(), toWav: copyWav, hear: async () => { throw new Error('no model'); } });
+  let n = 0;
+  const run = async (_exe, args) => { n += 1; if (n === 2) throw new Error('crashed'); fs.writeFileSync(args[args.indexOf('-o') + 1], wav([[0.2, false], [0.1, true], [0.2, false]])); };
+  const r = await makeZonosNarration({ units: [{ id: 'u01', sceneId: 's1', text: 'ek do teen chaar', tokens: ['ek', 'do', 'teen', 'chaar'].map((w) => ({ dev: w, rom: w })) }], dir: tmp('second'), run, toWav: copyWav });
+  assert.equal(n, 2);
   assert.ok(fs.existsSync(r.voPath));
+});
+
+test('makeZonosNarration: a script with nothing to say is refused in plain words', async () => {
+  installZonos();
+  await assert.rejects(makeZonosNarration({ units: [], dir: tmp('none'), run: speak(), toWav: copyWav }), /nothing to say/i);
+  await assert.rejects(makeZonosNarration({ units: [{ id: 'u01', sceneId: 's1', text: '...', tokens: [] }], dir: tmp('none'), run: speak(), toWav: copyWav }), /nothing to say/i);
+});
+
+test('a zonos run takes no Kaggle slot', async () => {
+  const t = await queued('zonos-slot');
+  try { assert.equal(activeVoiceRunCount(t.db), 0); } finally { t.db.close(); }
+});
+
+test('a zonos run he stopped stays stopped when the line being made then fails', async () => {
+  const t = await queued('zonos-stop-fail');
+  const { db } = t;
+  try {
+    await transliterateVoice({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, call: llm });
+    const r = await dispatchVoiceRun({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, local: { run: async () => { cancelVoiceRun(db, t.runId); throw new Error('crashed'); }, toWav: copyWav } });
+    assert.ok(r.skipped, JSON.stringify(r));
+    assert.equal(getVoiceRun(db, t.runId).status, 'cancelled');
+  } finally { db.close(); }
 });
 
 test('a zonos run: queued with no Kaggle, made here, stored, and the video carries on', async () => {
@@ -176,7 +213,7 @@ test('a zonos run: queued with no Kaggle, made here, stored, and the video carri
   try {
     assert.equal(getVoiceRun(db, t.runId).engine, 'zonos');
     await transliterateVoice({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, call: llm });
-    const r = await dispatchVoiceRun({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, local: { run: speak(), toWav: copyWav, hear: async () => { throw new Error('off'); } } });
+    const r = await dispatchVoiceRun({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, local: { run: speak(), toWav: copyWav } });
     assert.equal(r.status, 'done', JSON.stringify(r));
     const run = getVoiceRun(db, t.runId);
     assert.equal(run.status, 'done');
@@ -200,7 +237,7 @@ test('a zonos run that fails says why on the video and leaves no Kaggle clean-up
   const { db } = t;
   try {
     await transliterateVoice({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, call: llm });
-    const r = await dispatchVoiceRun({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, local: { run: async () => { throw new Error('crashed'); }, toWav: copyWav, hear: null } });
+    const r = await dispatchVoiceRun({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, local: { run: async () => { throw new Error('crashed'); }, toWav: copyWav } });
     assert.equal(r.status, 'failed');
     const run = getVoiceRun(db, t.runId);
     assert.match(run.error, /crashed/);
@@ -216,7 +253,7 @@ test('a zonos run cancelled while it is being made stops at the next line and st
     await transliterateVoice({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, call: llm });
     const calls = [];
     const run = async (...a) => { const out = await speak(calls)(...a); if (calls.length === 1) cancelVoiceRun(db, t.runId); return out; };
-    const r = await dispatchVoiceRun({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, local: { run, toWav: copyWav, hear: null } });
+    const r = await dispatchVoiceRun({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, local: { run, toWav: copyWav } });
     assert.ok(r.skipped, JSON.stringify(r));
     assert.equal(calls.length, 1);
     assert.equal(getVoiceRun(db, t.runId).status, 'cancelled');
@@ -230,7 +267,7 @@ test('a zonos run the app lost (restart) is failed by the next check, not left r
   try {
     await transliterateVoice({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, call: llm });
     let polls = 0;
-    await dispatchVoiceRun({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, local: { run: async () => { polls = db.get("SELECT count(*) n FROM jobs WHERE type = 'voice.poll'").n; throw new Error('x'); }, toWav: copyWav, hear: null } });
+    await dispatchVoiceRun({ db, secrets: noSecrets, settings: t.settings, runId: t.runId, local: { run: async () => { polls = db.get("SELECT count(*) n FROM jobs WHERE type = 'voice.poll'").n; throw new Error('x'); }, toWav: copyWav } });
     assert.equal(polls, 1, 'a check is booked before the work starts');
     db.run("UPDATE voice_runs SET status = 'uploading', finished_at = NULL, error = NULL WHERE id = ?", t.runId);
     db.run("DELETE FROM jobs WHERE type IN ('voice.dispatch', 'voice.transliterate')");

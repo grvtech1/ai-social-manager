@@ -1,15 +1,14 @@
-// ZONOS3-Mini (Apache-2.0): his cloned voice, made on this laptop's CPU. Nothing is uploaded: his voice clip, the script and the sound
-// stay on this PC. The program and model are named in data/local-tools.json (zonosDir), never over HTTP; his clip is the one the Series
+// ZONOS3-Mini (Apache-2.0): his cloned voice, made on this laptop's CPU. His voice clip and the sound never leave
+// this PC. The program and model are named in data/local-tools.json (zonosDir), never over HTTP; his clip is the one the Series
 // voice already uses (risoVoiceRefDir/ref_plus.wav). About 3 seconds of work for each second of speech.
 import fs from 'node:fs';
 import path from 'node:path';
 import { IntegrationError } from '../core/errors.js';
+import { assertJobActive } from '../core/job-context.js';
 import { runBinary } from '../media/ffmpeg.js';
 import { normaliseWav } from '../media/tts.js';
-import { transcribeWords } from '../media/asr.js';
 import { pcmWav, pcmWavHeader } from '../content/voice-candidates.js';
 import { countSyllables } from '../content/voice-pick.js';
-import { skelMatchRatio } from './skeleton.js';
 import { zonosTools } from './zonos-tools.js';
 
 export { zonosTools };
@@ -24,7 +23,10 @@ const MIN_PAUSE = 0.12;
 const SPEECH_RMS = 10 ** (-24 / 20);
 const MAX_PEAK = 0.89;
 const SEEDS = [3, 7];
-const GOOD_MATCH = 0.8; // heard this well: no second take
+const MAX_PAUSE = 0.4;
+// Syllables a second of real takes: 4.5 to 9.7 (26 takes, 8 Dec).
+const SLOWEST = 3.5;
+const FASTEST = 12;
 const LINE_MS = 5 * 60_000;
 
 /** What is spoken: the Hindi words, with the script's own commas, full stops and question marks. */
@@ -97,23 +99,36 @@ function splitOverRuns(weights, lengths) {
   return rows.get(n).cuts;
 }
 
-/** The line at the app's speech level, with its quiet ends cut. Its speed and pitch are never changed. */
+/** The line at the app's speech level, with its quiet ends cut and long pauses shortened. The speech itself is never sped up or changed in pitch. */
 function trimmed(pcm, runs) {
-  const from = Math.max(0, Math.round((runs[0][0] - EDGE) * RATE));
-  const to = Math.min(pcm.length / 2, Math.round((runs.at(-1)[1] + EDGE) * RATE));
+  const all = pcm.length / 2;
+  const at = (seconds) => Math.max(0, Math.min(all, Math.round(seconds * RATE)));
+  // The parts that are kept, in samples: a pause longer than MAX_PAUSE loses its middle.
+  const spans = runs.reduce((kept, [a, b], i) => {
+    if (i && a - runs[i - 1][1] <= MAX_PAUSE) return [...kept.slice(0, -1), [kept.at(-1)[0], at(b + EDGE)]];
+    const before = kept.slice(0, -1);
+    const last = i ? [[kept.at(-1)[0], at(runs[i - 1][1] + MAX_PAUSE / 2)]] : [];
+    return [...before, ...last, [at(a - (i ? MAX_PAUSE / 2 : EDGE)), at(b + EDGE)]];
+  }, []);
   let energy = 0; let count = 0; let peak = 1e-6;
-  for (const [a, b] of runs) for (let i = Math.round(a * RATE); i < Math.min(pcm.length / 2, Math.round(b * RATE)); i += 1) { energy += (pcm.readInt16LE(i * 2) / 32768) ** 2; count += 1; }
-  for (let i = from; i < to; i += 1) peak = Math.max(peak, Math.abs(pcm.readInt16LE(i * 2) / 32768));
+  for (const [a, b] of runs) for (let i = at(a); i < at(b); i += 1) { energy += (pcm.readInt16LE(i * 2) / 32768) ** 2; count += 1; }
+  for (const [a, b] of spans) for (let i = a; i < b; i += 1) peak = Math.max(peak, Math.abs(pcm.readInt16LE(i * 2) / 32768));
   const gain = Math.min(SPEECH_RMS / Math.max(Math.sqrt(energy / Math.max(1, count)), 1e-6), MAX_PEAK / peak);
-  const out = Buffer.alloc((to - from) * 2);
-  for (let i = from; i < to; i += 1) out.writeInt16LE(Math.round(pcm.readInt16LE(i * 2) * gain), (i - from) * 2);
-  return { pcm: out, runs: runs.map(([a, b]) => [Math.max(0, a - from / RATE), Math.min((to - from) / RATE, b - from / RATE)]) };
+  const out = Buffer.concat(spans.map(([a, b]) => pcm.subarray(a * 2, b * 2))); // a new buffer: the take is not changed
+  for (let i = 0; i < out.length; i += 2) out.writeInt16LE(Math.round(out.readInt16LE(i) * gain), i);
+  const moved = (seconds) => {
+    let before = 0;
+    for (const [a, b] of spans) { if (at(seconds) <= b) return (before + Math.max(0, at(seconds) - a)) / RATE; before += b - a; }
+    return before / RATE;
+  };
+  return { pcm: out, runs: runs.map(([a, b]) => [moved(a), moved(b)]) };
 }
 
-/** One spoken line: { seed, match, pcm, runs }. A line that is not heard well is made once more, and the better one is kept. */
-async function makeLine({ unit, dir, tools, run, toWav, hear }) {
+/** One spoken line: { seed, pcm, runs }. A take far too short or long for its words (words left out or added) is made once more. */
+async function makeLine({ unit, dir, tools, run, toWav }) {
   const text = spokenText(unit.tokens);
   let best = null;
+  let failed = null;
   for (const seed of SEEDS) {
     const raw = path.join(dir, `${unit.id}_${seed}.raw.wav`);
     const file = path.join(dir, `${unit.id}_${seed}.wav`);
@@ -123,17 +138,19 @@ async function makeLine({ unit, dir, tools, run, toWav, hear }) {
       const { pcm } = pcmWav(fs.readFileSync(file), { maxBytes: 60 * 1024 ** 2 });
       const runs = speechRuns(pcm);
       if (!runs.length) continue;
-      // Hearing only chooses between takes: without it the first take is used.
-      const heard = hear ? await hear(file, { language: 'hi' }).catch(() => null) : null;
-      const match = heard ? skelMatchRatio(heard.text, text) : 1;
-      if (!best || match > best.match) best = { seed, match, ...trimmed(pcm, runs) };
-      if (match >= GOOD_MATCH) break;
+      const rate = countSyllables(text) / sum(runs.map(([a, b]) => b - a));
+      const off = Math.max(0, SLOWEST - rate, rate - FASTEST);
+      if (!best || off < best.off) best = { seed, rate, off, ...trimmed(pcm, runs) };
+      if (!off) break;
+    } catch (err) {
+      assertJobActive(); // the job was stopped: not a bad take
+      failed = err;
     } finally {
       fs.rmSync(raw, { force: true });
       fs.rmSync(file, { force: true });
     }
   }
-  if (!best) throw new IntegrationError(`ZONOS made no speech for "${unit.text.slice(0, 60)}"`);
+  if (!best) throw failed ?? new IntegrationError(`ZONOS made no speech for "${unit.text.slice(0, 60)}"`);
   return best;
 }
 
@@ -141,8 +158,9 @@ async function makeLine({ unit, dir, tools, run, toWav, hear }) {
  * The whole narration from the run's units ({ id, sceneId, text, tokens: [{ dev, rom }] }).
  * Returns { voPath, timeline: { scenes, words }, report }, or null when `stopped()` says the run was cancelled.
  */
-export async function makeZonosNarration({ units, dir, tools = zonosTools(), run = runBinary, toWav = normaliseWav, hear = transcribeWords, stopped = () => false, log = () => {} }) {
+export async function makeZonosNarration({ units, dir, tools = zonosTools(), run = runBinary, toWav = normaliseWav, stopped = () => false, log = () => {} }) {
   if (tools.missing.length) throw new IntegrationError(tools.missing.join('; '));
+  if (!units.length || units.some((u) => !u.tokens.length)) throw new IntegrationError('There is nothing to say in a scene of this script');
   fs.mkdirSync(dir, { recursive: true });
   const pieces = [Buffer.alloc(Math.round(LEAD * RATE) * 2)];
   const scenes = [];
@@ -151,7 +169,7 @@ export async function makeZonosNarration({ units, dir, tools = zonosTools(), run
   let samples = Math.round(LEAD * RATE);
   for (const [i, unit] of units.entries()) {
     if (stopped()) return null;
-    const line = await makeLine({ unit, dir, tools, run, toWav, hear });
+    const line = await makeLine({ unit, dir, tools, run, toWav });
     const same = units[i - 1]?.sceneId === unit.sceneId;
     const gap = i ? Math.round((same ? GAP_SAME : GAP_CROSS) * RATE) : 0;
     const start = (samples + gap) / RATE;
@@ -161,7 +179,7 @@ export async function makeZonosNarration({ units, dir, tools = zonosTools(), run
     if (same) scenes[scenes.length - 1] = { ...scenes.at(-1), end: round(end) };
     else scenes.push({ id: unit.sceneId, start: round(start), end: round(end) });
     words[unit.sceneId] = [...(words[unit.sceneId] ?? []), ...wordTimes(unit.tokens, line.runs).map((w) => ({ ...w, start: round(w.start + start), end: round(w.end + start) }))];
-    report.push({ id: unit.id, seed: line.seed, match: round(line.match) });
+    report.push({ id: unit.id, seed: line.seed, syllablesPerSecond: round(line.rate) });
     log(`Voice line ${i + 1} of ${units.length} is ready`);
   }
   if (stopped()) return null;

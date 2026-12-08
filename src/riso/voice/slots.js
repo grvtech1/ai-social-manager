@@ -17,7 +17,7 @@ const RISO_ACTIVE = Object.freeze(['queued', 'uploading', 'running', 'downloadin
 export function activeVoiceRunCount(db) {
   const ph = (arr) => arr.map(() => '?').join(', ');
   const v = db.get(
-    `SELECT COUNT(*) AS n FROM voice_runs WHERE status IN (${ph(VOICE_ACTIVE)})`,
+    `SELECT COUNT(*) AS n FROM voice_runs WHERE engine <> 'zonos' AND status IN (${ph(VOICE_ACTIVE)})`, // ZONOS runs on this laptop
     ...VOICE_ACTIVE,
   )?.n ?? 0;
   const r = db.get(
