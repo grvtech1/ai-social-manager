@@ -103,7 +103,7 @@ export function shotPlan(timeline) {
 
 /** The word a drawing's second moment (its payoff) comes on, when the first is at `at`; null when the shot is too short to show both. */
 export function payoff(shot, at) {
-  const first = at.word ? shot.words.find((w) => w.key === at.word).t : (shot.cut ? shot.s : shot.words[0].t) + at.start; // the engine counts "start" from the first word of a line, or from the cut inside one
+  const first = at.word ? shot.words.find((w) => w.key === at.word).t : (shot.cut ? shot.s : shot.words[0]?.t ?? shot.s) + at.start; // the engine draws from the cut but its check counts from the line's first word: the later one
   const hit = shot.words.find((w) => w.key && w.t - first >= PAYOFF_GAP_S && shot.e - w.t >= PAYOFF_HOLD_S);
   return hit ? { word: hit.key } : null;
 }

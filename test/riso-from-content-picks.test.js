@@ -56,7 +56,7 @@ test('drawingsFor: the photo drawings are offered to a script about photos, and 
   }
   const real = drawingsFor([...ALL, ...photo], 'Aapke WhatsApp ki photo asli hai ya AI? Jaise note ka watermark.');
   for (const kind of photo) assert.ok(real.includes(kind), kind);
-  assert.ok(!drawingsFor([...ALL, ...photo], 'Ek photo bhejo.').includes('note'), 'a banknote is only for a script about a watermark or money');
+  assert.ok(!drawingsFor([...ALL, ...photo], 'Ek photo bhejo, aur note kar lo.').includes('note'), 'a banknote is only for a script about a watermark');
 });
 
 const makeWith = (text, pick, kinds = ALL) => {

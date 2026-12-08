@@ -22,7 +22,7 @@ const DRAWINGS = Object.freeze({
   nomark: { say: 'a photo is checked on a web page: nothing found, so not sure', only: PHOTO },
   lens: { say: 'web pages that have the same photo: where it first came from', only: PHOTO },
   private: { say: 'a locked photo that must not go to a server: privacy', only: PHOTO },
-  note: { say: 'a banknote against a lamp, its watermark glows', only: /\b(watermark|note|notes)\b/i },
+  note: { say: 'a banknote against a lamp, its watermark glows', only: /\bwatermarks?\b/i },
   made: { say: 'a robot handing over a finished resume', only: /\b(resume|cv)\b/i }, // hinglish-ok: reads the Hinglish script, never shown
 });
 
