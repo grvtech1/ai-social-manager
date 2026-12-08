@@ -23,7 +23,9 @@ import { createQuickTunnel } from './publishing/quick-tunnel.js';
 import { revokeAllShares } from './publishing/shares.js';
 import { recoverDrafts } from './content/edit-drafts.js';
 import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
-import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
+import { newSessionKey, readCookie, safeEqual, sessionCookie } from './web/session.js';
+import { readCloudConfig } from './web/cloud-config.js';
+import { clearCloudSessionCookie, CLOUD_COOKIE, cloudSessionCookie, createCfAccessVerifier, createCloudSessions, verifyPassword } from './web/cloud-auth.js';
 import { pickShell, parseUi, readUiCookie, sameFileAs, switchAllowed, uiCookie, uiSettingFrom } from './web/ui-switch.js'; // R4-V2 F1
 import { clearTakeLeftovers } from './media/take-check.js';
 import { clearBrowserLeftovers } from './media/cdp.js';
@@ -80,9 +82,13 @@ function pidAlive(pid) {
 }
 
 async function main() {
-  assertLoopbackHost();
   ensureDataDirs();
+  const cloudConfig = readCloudConfig(process.env, { dataDir: paths.data });
+  assertLoopbackHost(HOST, { allowNonLoopback: Boolean(cloudConfig) });
   const log = createLogger({ dir: paths.logs, level: process.env.ASM_LOG_LEVEL ?? 'info' });
+  if (cloudConfig) {
+    log.info(`Cloud hosting mode enabled (${cloudConfig.publicOrigin}, proxy trust: ${cloudConfig.trustProxy ? 'on' : 'off'}, Access JWT: ${cloudConfig.cfAccess ? 'on' : 'off'})`);
+  }
 
   if (fs.existsSync(paths.pidFile)) {
     const pid = Number(fs.readFileSync(paths.pidFile, 'utf8'));
@@ -168,7 +174,7 @@ async function main() {
   let server;
   let shuttingDown = false;
   const ctx = {
-    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT, phoneHost, phoneAccess, serveControl, shareListener, quickTunnel,veoRuntime,
+    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT, publicOrigin: cloudConfig?.publicOrigin ?? null, phoneHost, phoneAccess, serveControl, shareListener, quickTunnel,veoRuntime,
     shutdown: async (why) => {
       if (shuttingDown) return;
       shuttingDown = true;
@@ -225,6 +231,9 @@ async function main() {
   registerEngineReels(router, ctx); // R3-PORT
   registerRiso(router, ctx); // Phase 1: AI-andar-se series
   const sessionKey = newSessionKey(paths.data);
+  const cloudSessions = cloudConfig ? createCloudSessions({ dataDir: paths.data }) : null;
+  const verifyCfAccess = cloudConfig?.cfAccess ? createCfAccessVerifier(cloudConfig.cfAccess) : null;
+  const secureCloudCookie = process.env.ASM_ALLOW_HTTP_CLOUD_TEST !== '1';
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {
     clearTakeLeftovers();
@@ -235,7 +244,17 @@ async function main() {
   // exits with the app: it runs on a pipe the app holds).
   const browserLeftovers = clearBrowserLeftovers();
   if (browserLeftovers) log.info(`removed ${browserLeftovers} browser profile(s) left by an interrupted page capture`);
-  const guard = createGuard({ port: PORT, csrfToken, sessionKey, phone: { host: phoneHost.host, check: phoneAccess.check } });
+  const guard = createGuard({
+    port: PORT,
+    csrfToken,
+    sessionKey,
+    phone: { host: phoneHost.host, check: phoneAccess.check },
+    cloud: cloudConfig ? {
+      ...cloudConfig,
+      allowHttpLocalhost: process.env.ASM_ALLOW_HTTP_CLOUD_TEST === '1',
+      verifySession: (token) => cloudSessions.verify(token),
+    } : null,
+  });
   // Tailscale may start after the app (or be set up later): look for the phone name once the app
   // listens and every few minutes; the forwarding is switched on only while the app runs.
   const findPhoneHost = async () => {
@@ -250,6 +269,10 @@ async function main() {
     + `<body class="callback"><main class="card pair"><h1>Pair this phone</h1><p>On the laptop open <strong>Setup → Phone</strong>, press <strong>Pair a phone</strong> and type the 8-letter code here. It works once, for 10 minutes.</p>`
     + `${message ? `<p class="pair-error">${message}</p>` : ''}<form method="post" action="/pair"><input name="code" placeholder="ABCD-EFGH" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" required autofocus>`
     + `<button class="btn primary" type="submit">Pair</button></form></main></body></html>`;
+  const loginPage = (message = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in</title><link rel="stylesheet" href="/css/app.css"></head>`
+    + `<body class="callback"><main class="card pair"><h1>Sign in to AI Social Manager</h1><p>Enter your cloud dashboard password to unlock your studio.</p>`
+    + `${message ? `<p class="pair-error">${message}</p>` : ''}<form method="post" action="/login"><input type="password" name="password" placeholder="Dashboard password" autocomplete="current-password" required autofocus>`
+    + `<button class="btn primary" type="submit">Sign in</button></form></main></body></html>`;
   const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/css/app.css"></head><body class="callback"><main class="card"><h1>${title}</h1><p>${body}</p></main></body></html>`;
 
   // R4-V2 F1: the ui.version setting (1 or 2); if it cannot be read, the first interface is served.
@@ -275,6 +298,7 @@ async function main() {
       }
       if (url.pathname === '/launch' && req.method === 'GET') {
         const launchAccess = guard(req, url.pathname);
+        if (launchAccess.viaPhone || launchAccess.viaCloud) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
         if (!safeEqual(url.searchParams.get('k'), sessionKey)) return send(res, 403, page('Invalid launch link', 'Start the app with scripts\\start.ps1 to open the dashboard.'), { 'Content-Type': 'text/html; charset=utf-8' });
         // The desktop shortcut says which interface it wants (&ui=1|2), so it opens the same one every time, with or without a ui cookie in
         // this browser. Only after the key was checked, only 1 or 2 (2 only while there is a second shell), and never from a link on another site.
@@ -293,12 +317,57 @@ async function main() {
           return res.end();
         }
         if (err.code === 'unauthenticated' && req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+          const hostHdr = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '').split(',')[0].trim().toLowerCase();
+          if (cloudConfig && (hostHdr === cloudConfig.host || hostHdr === `${cloudConfig.host}:443`)) {
+            if (verifyCfAccess) {
+              const cf = await verifyCfAccess(req.headers['cf-access-jwt-assertion']);
+              if (!cf.ok) return send(res, 403, page('Access verification required', 'This dashboard requires a valid Cloudflare Access session.'), { 'Content-Type': 'text/html; charset=utf-8' });
+            }
+            res.writeHead(302, { ...SECURITY_HEADERS, Location: '/login', 'Cache-Control': 'no-store' });
+            return res.end();
+          }
           return send(res, 401, page('Sign-in needed', 'This dashboard only opens from <code>scripts\\start.ps1</code> on this Windows account (it uses a private launch key in the data folder). Run it again to open the app.'), { 'Content-Type': 'text/html; charset=utf-8' });
         }
         throw err;
       }
+      if (access?.viaCloud && verifyCfAccess) {
+        const cf = await verifyCfAccess(req.headers['cf-access-jwt-assertion']);
+        if (!cf.ok) {
+          log.warn('Cloudflare Access verification failed', { reason: cf.reason, path: url.pathname });
+          return send(res, 403, page('Access verification required', 'This endpoint requires a valid Cloudflare Access session.'), { 'Content-Type': 'text/html; charset=utf-8' });
+        }
+      }
+      if (url.pathname === '/login' && (req.method === 'GET' || req.method === 'POST')) {
+        if (!access?.viaCloud) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
+        const htmlHeaders = { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'same-origin' };
+        if (req.method === 'GET') {
+          if (cloudSessions.verify(readCookie(req, CLOUD_COOKIE))) {
+            res.writeHead(302, { ...SECURITY_HEADERS, Location: '/', 'Cache-Control': 'no-store' });
+            return res.end();
+          }
+          return send(res, 200, loginPage(), htmlHeaders);
+        }
+        const password = new URLSearchParams((await readBody(req, 4096)).toString('utf8')).get('password') ?? '';
+        if (!verifyPassword(password, cloudConfig.passwordHash)) {
+          log.warn('failed cloud dashboard sign-in');
+          return send(res, 403, loginPage('Incorrect password. Check your passphrase and try again.'), htmlHeaders);
+        }
+        const token = cloudSessions.issue();
+        log.info('cloud dashboard signed in');
+        res.writeHead(303, { ...SECURITY_HEADERS, 'Set-Cookie': cloudSessionCookie(token, { secure: secureCloudCookie }), Location: '/', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      if (url.pathname === '/logout' && req.method === 'POST') {
+        if (!access?.viaCloud) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
+        cloudSessions.revokeAll();
+        log.info('cloud dashboard signed out');
+        res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Set-Cookie': clearCloudSessionCookie({ secure: secureCloudCookie }), 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ ok: true, data: { signedOut: true }, error: null }));
+        return;
+      }
       // A handler that refuses the phone for one kind of job (the path alone cannot tell) reads this.
       req.viaPhone = Boolean(access?.viaPhone);
+      req.viaCloud = Boolean(access?.viaCloud);
       // R4-V2 F1: /?ui=1|2 picks the interface for this browser. Only here, after the guard: a request that is not signed in
       // (or an unpaired phone) never gets this far, so it never receives the cookie. The answer is always 303 to "/"
       // (nothing from the request in it); any other value is ignored, and 2 is ignored while there is no second shell.
@@ -307,7 +376,7 @@ async function main() {
         const choice = parseUi(url.searchParams.get('ui'));
         if (choice === 1 || (choice === 2 && indexV2Html)) {
           log.info(`ui switched to ${choice}`);
-          res.writeHead(303, { ...SECURITY_HEADERS, 'Set-Cookie': uiCookie(choice, { secure: req.viaPhone }), Location: '/', 'Cache-Control': 'no-store' });
+          res.writeHead(303, { ...SECURITY_HEADERS, 'Set-Cookie': uiCookie(choice, { secure: Boolean(req.viaPhone || (req.viaCloud && secureCloudCookie)) }), Location: '/', 'Cache-Control': 'no-store' });
           return res.end();
         }
       }

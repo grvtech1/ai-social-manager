@@ -39,11 +39,11 @@ export const PORT = Number.parseInt(process.env.ASM_PORT || '8787', 10);
 // Share-only listener for Instagram's optional video_url mode (never the dashboard).
 export const SHARE_PORT = Number.parseInt(process.env.ASM_SHARE_PORT || String(PORT + 1), 10);
 
-export function assertLoopbackHost(host = HOST) {
-  if (!LOOPBACK.has(host)) {
+export function assertLoopbackHost(host = HOST, { allowNonLoopback = false } = {}) {
+  if (!LOOPBACK.has(host) && !allowNonLoopback) {
     throw new Error(
       `Refusing to bind to "${host}". The dashboard is bound to localhost only; ` +
-        'exposing it would expose account connections and publishing controls.'
+        'exposing it would expose account connections and publishing controls. Set ASM_PUBLIC_ORIGIN and ASM_PASSWORD_HASH for cloud mode.'
     );
   }
 }

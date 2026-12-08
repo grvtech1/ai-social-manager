@@ -98,9 +98,10 @@ export function locatePython() {
  * Fails closed: the address must be a plain https origin (no user, path, query or odd characters). Any port is fine
  * (Tailscale Funnel serves on 443, 8443 or 10000); the URL parser has already checked it is a number.
  */
-export function publicBaseOrigin() {
-  const raw = localTools().publicBaseUrl;
-  const hint = 'Name your tunnel\'s https address (pointed only at the share port 8788) as publicBaseUrl in data\\local-tools.json on this PC, or switch the Instagram upload method to "resumable".';
+export function publicBaseOrigin({ env = process.env } = {}) {
+  const fromEnv = String(env.ASM_SHARE_PUBLIC_ORIGIN ?? '').trim();
+  const raw = fromEnv || localTools().publicBaseUrl;
+  const hint = 'Name your tunnel\'s https address (pointed only at the share port 8788) as ASM_SHARE_PUBLIC_ORIGIN (cloud) or publicBaseUrl in data\\local-tools.json on this PC, or switch the Instagram upload method to "resumable".';
   if (!raw) throw new MissingRequirementError('Public URL upload needs a public base URL', hint);
   let u = null;
   try {
@@ -108,9 +109,10 @@ export function publicBaseOrigin() {
   } catch {
     u = null;
   }
-  const plain = u && u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash
-    && (u.pathname === '/' || u.pathname === '') && u.hostname.includes('.') && !u.hostname.endsWith('.');
-  if (!plain) throw new AppError('local_only', `publicBaseUrl in data\\local-tools.json is not a plain https address: ${raw.slice(0, 60)}`, { status: 412, hint });
+  const allowHttp = Boolean(fromEnv && env.ASM_ALLOW_HTTP_CLOUD_TEST === '1' && u?.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost'));
+  const plain = u && (u.protocol === 'https:' || allowHttp) && !u.username && !u.password && !u.search && !u.hash
+    && (u.pathname === '/' || u.pathname === '') && (allowHttp || (u.hostname.includes('.') && !u.hostname.endsWith('.')));
+  if (!plain) throw new AppError('local_only', `${fromEnv ? 'ASM_SHARE_PUBLIC_ORIGIN' : 'publicBaseUrl in data\\local-tools.json'} is not a plain https address: ${raw.slice(0, 60)}`, { status: 412, hint });
   return u.origin;
 }
 

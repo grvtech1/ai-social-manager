@@ -1,0 +1,15 @@
+.git
+.worktrees
+.gitignore
+.unlazy
+node_modules
+data
+samples
+*.log
+.env
+.env.*
+__pycache__
+*.pyc
+.test-rerun-state.json
+AI-PopUp-work
+test

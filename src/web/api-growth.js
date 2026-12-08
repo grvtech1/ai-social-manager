@@ -26,14 +26,17 @@ import { isRuleTarget, keywordDmList, keywordDmView, normalizeKeywords, runKeywo
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson, zonedTimeToUtc } from '../core/util.js';
 
-function callbackPage(title, message, okFlag, port) {
+function callbackPage(title, message, okFlag, baseOrigin) {
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><link rel="stylesheet" href="/css/app.css"></head><body class="callback"><main class="card"><h1>${okFlag ? '✓' : '✗'} ${esc(title)}</h1><p>${esc(message)}</p><p><a class="btn" href="http://127.0.0.1:${port}/#/publishing">Back to the app</a></p></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><link rel="stylesheet" href="/css/app.css"></head><body class="callback"><main class="card"><h1>${okFlag ? '✓' : '✗'} ${esc(title)}</h1><p>${esc(message)}</p><p><a class="btn" href="${esc(baseOrigin)}/#/publishing">Back to the app</a></p></main></body></html>`;
 }
 
 export function registerGrowth(router, ctx) {
   const { db, secrets, getSettings, port } = ctx;
-  const redirect = (platform) => `http://${platform === 'instagram' ? 'localhost' : '127.0.0.1'}:${port}/oauth/${platform}/callback`;
+  const appOrigin = ctx.publicOrigin ?? null;
+  const appHome = appOrigin ?? `http://127.0.0.1:${port}`;
+  const originFor = (platform) => appOrigin ?? `http://${platform === 'instagram' ? 'localhost' : '127.0.0.1'}:${port}`;
+  const redirect = (platform) => `${originFor(platform)}/oauth/${platform}/callback`;
 
   // ---- accounts ----
   router.get('/api/accounts', (req, res) => {
@@ -101,10 +104,10 @@ export function registerGrowth(router, ctx) {
         ? await youtubeExchangeCode({ db, secrets, code, verifier: row.verifier, redirectUri: row.redirect_uri })
         : await instagramExchangeCode({ db, secrets, settings: getSettings(), code, redirectUri: row.redirect_uri });
       db.audit('owner', 'account.connect', platform, { account: account.account_name });
-      send(res, 200, callbackPage(`${platform === 'youtube' ? 'YouTube' : 'Instagram'} connected`, `Connected as ${account.account_name}. You can close this tab.`, true, port), { 'Content-Type': 'text/html; charset=utf-8' });
+      send(res, 200, callbackPage(`${platform === 'youtube' ? 'YouTube' : 'Instagram'} connected`, `Connected as ${account.account_name}. You can close this tab.`, true, appHome), { 'Content-Type': 'text/html; charset=utf-8' });
     } catch (err) {
       ctx.log.warn('oauth callback failed', { platform, error: err.message });
-      send(res, 400, callbackPage('Connection failed', `${err.message}${err.hint ? ` — ${err.hint}` : ''}`, false, port), { 'Content-Type': 'text/html; charset=utf-8' });
+      send(res, 400, callbackPage('Connection failed', `${err.message}${err.hint ? ` — ${err.hint}` : ''}`, false, appHome), { 'Content-Type': 'text/html; charset=utf-8' });
     }
   });
 

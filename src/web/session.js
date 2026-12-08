@@ -37,8 +37,11 @@ export function sessionCookie(key) {
   return `${SESSION_COOKIE}=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`;
 }
 
-// Paths reachable without the session: health probe, the launch exchange, OAuth callbacks
-// (protected by their single-use state) and static code (no data, no CSRF token).
-export function isPublicPath(pathname) {
-  return pathname === '/api/health' || pathname === '/launch' || /^\/oauth\/(youtube|instagram)\/callback$/.test(pathname) || /^\/(css|js)\/[\w./-]+$/.test(pathname);
+// Paths reachable without the session: health probe, the launch exchange (loopback only), cloud login (cloud only),
+// OAuth callbacks (protected by their single-use state) and static code (no data, no CSRF token).
+export function isPublicPath(pathname, { viaCloud = false } = {}) {
+  if (pathname === '/api/health' || /^\/oauth\/(youtube|instagram)\/callback$/.test(pathname) || /^\/(css|js)\/[\w./-]+$/.test(pathname)) {
+    return true;
+  }
+  return viaCloud ? pathname === '/login' : pathname === '/launch';
 }

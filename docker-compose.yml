@@ -1,0 +1,31 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      ASM_HOST: 0.0.0.0
+      ASM_PORT: "8787"
+      ASM_SHARE_PORT: "8788"
+      ASM_DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    # Bind strictly to loopback on the VM so traffic only enters via Cloudflare Tunnel or SSH port-forward.
+    ports:
+      - "127.0.0.1:8787:8787"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    command: tunnel --no-autoupdate run --token ${CF_TUNNEL_TOKEN}

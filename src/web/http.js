@@ -6,6 +6,7 @@ import zlib from 'node:zlib'; // R4-V2 F1
 import { AppError, toErrorPayload } from '../core/errors.js';
 import { SESSION_COOKIE, isPublicPath, readCookie, safeEqual } from './session.js';
 import { PHONE_COOKIE, isPhonePublicPath, phoneBlocked } from './phone.js';
+import { CLOUD_COOKIE } from './cloud-auth.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
@@ -292,18 +293,21 @@ function streamFile(source, res) {
  */
 const FORWARDED = ['x-forwarded-for', 'x-forwarded-host', 'tailscale-user-login', 'tailscale-funnel-request'];
 const PAIR_PER_MINUTE = 10;
+const LOGIN_PER_15MIN = 12;
 
-function overLimit(hits, max, now = Date.now()) {
-  while (hits.length && hits[0] < now - 60_000) hits.shift();
+function overLimit(hits, max, now = Date.now(), windowMs = 60_000) {
+  while (hits.length && hits[0] < now - windowMs) hits.shift();
   hits.push(now);
   return hits.length > max;
 }
 
-export function createGuard({ port, csrfToken, sessionKey, phone = null }) {
+export function createGuard({ port, csrfToken, sessionKey, phone = null, cloud = null }) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
   const origins = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://[::1]:${port}`]);
   const hits = [];
   const pairHits = [];
+  const loginHits = [];
+  const cloudHostMatch = (h) => Boolean(cloud?.host) && (h === cloud.host || h === `${cloud.host}:443`);
   return function guard(req, rawPathname) {
     // Decode once: the router acts on decoded params; the guards must see the same path.
     // A malformed %-sequence (e.g. %zz) is not a valid URL — refuse with 400 immediately.
@@ -325,30 +329,59 @@ export function createGuard({ port, csrfToken, sessionKey, phone = null }) {
     if (req.headers['tailscale-funnel-request'] !== undefined) {
       throw new AppError('bad_host', 'Requests must use http://127.0.0.1 or http://localhost', { status: 403 });
     }
-    if (!viaPhone && (!hosts.has(host) || FORWARDED.some((h) => req.headers[h] !== undefined))) {
+    const hasForwarded = FORWARDED.some((h) => req.headers[h] !== undefined);
+    const forwardedHost = String(req.headers['x-forwarded-host'] ?? '').split(',')[0].trim().toLowerCase();
+    const forwardedProto = String(req.headers['x-forwarded-proto'] ?? '').split(',')[0].trim().toLowerCase();
+    const viaCloud = Boolean(cloud) && !viaPhone && (cloudHostMatch(host) || (Boolean(cloud.trustProxy) && cloudHostMatch(forwardedHost)));
+    if (!viaPhone && !viaCloud && (!hosts.has(host) || hasForwarded)) {
       throw new AppError('bad_host', 'Requests must use http://127.0.0.1 or http://localhost', { status: 403 });
+    }
+    if (viaCloud) {
+      if (!cloud.trustProxy && hasForwarded) {
+        throw new AppError('bad_host', 'Forwarded headers are disabled without proxy trust', { status: 403 });
+      }
+      if (cloud.trustProxy && hasForwarded && !cloud.allowHttpLocalhost && forwardedProto && forwardedProto !== 'https') {
+        throw new AppError('bad_host', 'HTTPS is required through the reverse proxy', { status: 403 });
+      }
     }
     if (viaPhone) {
       if (phoneBlocked(req.method, pathname)) throw new AppError('laptop_only', 'Do this on the laptop: a phone cannot change secrets, settings, accounts, Telegram, sources, backups or pairing', { status: 403 });
       if (!isPhonePublicPath(pathname) && !phone.check(readCookie(req, PHONE_COOKIE), req.headers['tailscale-user-login'])) {
         throw new AppError('phone_unpaired', 'Pair this phone first: on the laptop open Setup → Phone and type the code here', { status: 401 });
       }
+    } else if (viaCloud) {
+      if (!isPublicPath(pathname, { viaCloud: true }) && !cloud.verifySession(readCookie(req, CLOUD_COOKIE))) {
+        throw new AppError('unauthenticated', 'Sign in at /login to open the dashboard.', { status: 401 });
+      }
     } else if (!isPublicPath(pathname) && !safeEqual(readCookie(req, SESSION_COOKIE), sessionKey)) {
       throw new AppError('unauthenticated', 'Open the dashboard with scripts\\start.ps1 (it signs this browser in)', { status: 401 });
     }
-    if (req.method === 'GET' || req.method === 'HEAD') return { viaPhone };
+    if (req.method === 'GET' || req.method === 'HEAD') return { viaPhone, viaCloud };
     const origin = req.headers.origin;
-    // Phone writes always name the phone address (browsers send Origin on every POST/PUT/DELETE).
-    if (viaPhone ? origin !== `https://${phoneHost}` : origin && !origins.has(origin)) throw new AppError('bad_origin', 'Cross-site request blocked', { status: 403 });
-    // The pairing form is the one write an unpaired phone sends: no token yet, and its own small
-    // limit, so spamming it can neither burn the shared limit nor block an emergency stop.
+    // Phone writes always name the phone address; cloud writes must match publicOrigin.
+    if (viaPhone) {
+      if (origin !== `https://${phoneHost}`) throw new AppError('bad_origin', 'Cross-site request blocked', { status: 403 });
+    } else if (viaCloud) {
+      if (req.headers['sec-fetch-site'] === 'cross-site' || (origin !== undefined && origin !== cloud.publicOrigin)) {
+        throw new AppError('bad_origin', 'Cross-site request blocked', { status: 403 });
+      }
+    } else if (origin && !origins.has(origin)) {
+      throw new AppError('bad_origin', 'Cross-site request blocked', { status: 403 });
+    }
+    // The pairing and cloud login forms are the only unauthenticated writes (no CSRF token yet), rate-limited separately.
     if (viaPhone && pathname === '/pair') {
       if (overLimit(pairHits, PAIR_PER_MINUTE)) throw new AppError('rate_limited', 'Too many tries; wait a minute', { status: 429 });
-      return { viaPhone };
+      return { viaPhone, viaCloud };
+    }
+    if (viaCloud && pathname === '/login') {
+      if (overLimit(loginHits, LOGIN_PER_15MIN, Date.now(), 15 * 60_000)) {
+        throw new AppError('rate_limited', 'Too many sign-in attempts; wait 15 minutes', { status: 429 });
+      }
+      return { viaPhone, viaCloud };
     }
     if (req.headers['x-csrf-token'] !== csrfToken) throw new AppError('csrf', 'Missing or invalid CSRF token — reload the page', { status: 403 });
     if (pathname !== '/api/ops/emergency-stop' && overLimit(hits, 300)) throw new AppError('rate_limited', 'Too many changes per minute; slow down', { status: 429 });
-    return { viaPhone };
+    return { viaPhone, viaCloud };
   };
 }
 
