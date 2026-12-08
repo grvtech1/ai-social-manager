@@ -1,7 +1,7 @@
 // v2 Videos fix (9 Nov): the logic of the Newest view, the default of the Videos list. The owner could not find what he had just made
 // or posted ("recent videos do not show first"): every video is listed by when it last moved forward (made, rendered or posted), the
 // newest first, and the chips filter it by the snapshot's own sets. Pure (no document, no network); videos.api.js re-exports it.
-import { frameOf, partition, needsYou } from '../../shared/status-model.js';
+import { frameOf, partition, needsYou, stage as stageOf } from '../../shared/status-model.js';
 
 const ms = (iso) => { const t = Date.parse(iso ?? ''); return Number.isFinite(t) ? t : 0; };
 
@@ -43,6 +43,9 @@ export function recentVideos(videos, { query: text = '', stage = null, show = nu
   const listed = stage === 'idea' ? videos : videos.filter((v) => frameOf(v) !== 'idea');
   return newestFirst(filterVideos(listed, { query: text, stage }).filter(inShow(videos, show)));
 }
+
+/** The videos that have a script and are not approved yet, newest first. */
+export const unfinishedVideos = (videos) => newestFirst(videos.filter((v) => ['record', 'editing', 'review'].includes(stageOf(v))));
 
 /** What the Newest view draws: the newest RECENT_CAP rows, the rest (the oldest) behind "Show N older"; a filter never hides a row. */
 export function recentPlan(list, { phone = false, showAll = false, filtered = false } = {}) {

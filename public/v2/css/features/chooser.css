@@ -34,7 +34,7 @@
   gap: 0.25rem;
   width: 100%;
   min-height: 44px;        /* WCAG 2.5.5 touch target */
-  padding: 0.75rem 1rem;
+  padding: 1.125rem 1rem;
   background: none;
   border: none;
   cursor: pointer;
@@ -55,23 +55,14 @@
   outline-offset: -2px;
 }
 
-.chooser-list button[aria-disabled="true"] {
-  cursor: default;
-  opacity: 0.6;
-}
-
-.chooser-list button[aria-disabled="true"]:hover {
-  background: none;
-}
-
 .chooser-label {
-  font-size: 0.9375rem;    /* 15 px */
-  font-weight: 500;
+  font-size: 1.125rem;     /* 18 px */
+  font-weight: 600;
   line-height: 1.4;
 }
 
 .chooser-hint {
-  font-size: 0.8125rem;    /* 13 px */
+  font-size: 0.875rem;     /* 14 px */
   color: var(--pp-text-muted);
   line-height: 1.4;
 }
@@ -92,6 +83,7 @@
 }
 
 .chooser-back {
+  align-self: flex-start;
   display: inline-flex;
   align-items: center;
   gap: 0.375rem;

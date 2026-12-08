@@ -145,13 +145,15 @@ export function mountDetail(root, m, deps) {
   markLayout(m);
   const player = m.player ? mountPlayer(root.querySelector('[data-slot="player"]'), m.player) : null;
   let takesStarted = false;
-  const startTakes = () => {
+  // toClips: the page was opened to add his clips (New video, or the end of the recording page), and they come below four other steps
+  const startTakes = ({ toClips = false } = {}) => {
     const panel = root.querySelector('.pp-tabs__panel[data-tab="takes"]');
     if (takesStarted || !panel) return;
     takesStarted = true;
     mount(panel, html`<p class="vd-note">${T.takes.loading}</p>`);
     import('../../../js/views/studio-aiedit.js')
       .then((v1) => v1.mountAiEdit(panel, answer, refreshTakes, () => alive && tabs.selectedId() === 'takes'))
+      .then(() => { if (toClips && alive) panel.querySelector('#ae-takes')?.scrollIntoView({ block: 'start' }); })
       .catch((err) => { if (alive) { mount(panel, html`<p class="vd-note">${fmt(T.takes.failed, { why: err.message })}</p>`); announceError(fmt(T.takes.failed, { why: err.message })); } });
   };
   // the panel redraws itself from a fresh answer, as the v1 page did: draw the video page again, then start the panel again
@@ -173,7 +175,7 @@ export function mountDetail(root, m, deps) {
     ],
   });
   root.querySelector('[data-slot="tabs"]').append(tabs.el);
-  if (tabs.selectedId() === 'takes') startTakes();
+  if (tabs.selectedId() === 'takes') startTakes({ toClips: deps.tab === 'takes' });
 
   // Facebook cut review row: shown below the status when fbNeedsReview is true.
   // deps.approveFbCut(id): POST /api/content/:id/fb-version/ok; deps.onFbDone: refresh after OK.

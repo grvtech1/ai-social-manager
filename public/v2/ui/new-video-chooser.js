@@ -1,11 +1,10 @@
 // New video chooser dialog (R4-V2 P3-B4).
 // Opens when the user clicks "+ New video" (data-action="newvideo"), presses N, or the command palette triggers it.
-// Five choices:
-//   1. From a topic or link  → #/ideas
-//   2. AI voice video        → video picker sub-step → #/videos/<id>/tools?tab=fullai
-//   3. 3D reel from a reel folder → #/make/3d
-//   4. Riso episode (Series) → #/series  (riso off → navigates to #/settings/system?tab=advanced)
-//   5. Record yourself       → video picker sub-step → #/record/<id>
+// Three choices:
+//   1. Edit my recording  -> which script? -> #/videos/<id>?tab=takes
+//   2. AI animated reel   -> which script? -> #/videos/<id> (its "Make it as" buttons)
+//   3. 3D reel            -> #/make/3d
+// The first two also offer a new script (#/ideas).
 //
 // Pure: no globalThis at import. createDialog from pp-dialog handles focus trap, Esc and focus return.
 import { createDialog } from './pp-dialog.js';
@@ -13,16 +12,17 @@ import { STRINGS as S } from '../strings/en.js';
 
 const C = S.chooser;
 
-function buildMainList(doc, { getRisoEnabled, onPick }) {
-  const risoOn = getRisoEnabled();
+const STEPS = {
+  recording: { ...C.recording, link: (id) => `#/videos/${encodeURIComponent(id)}?tab=takes` },
+  animated: { ...C.animated, link: (id) => `#/videos/${encodeURIComponent(id)}` },
+};
 
-  // Each row: { target, label, hint, hash, risoOff }
+function buildMainList(doc, { onPick }) {
+  // Each row: { target, label, hint, hash }; no hash = a step follows
   const rows = [
-    { target: 'ideas',         label: C.ideas.label,   hint: C.ideas.hint,   hash: '#/ideas' },
-    { target: 'fullai-picker', label: C.fullai.label,  hint: C.fullai.hint,  hash: null },
-    { target: 'make-3d',       label: C.make3d.label,  hint: C.make3d.hint,  hash: '#/make/3d' },
-    { target: 'series',        label: C.series.label,  hint: C.series.hint,  hash: risoOn ? '#/series' : '#/settings/system?tab=advanced', risoOff: !risoOn },
-    { target: 'record',        label: C.record.label,  hint: C.record.hint,  hash: null },
+    { target: 'recording', ...C.recording, hash: null },
+    { target: 'animated', ...C.animated, hash: null },
+    { target: 'make-3d', ...C.make3d, hash: '#/make/3d' },
   ];
 
   const list = doc.createElement('ul');
@@ -34,18 +34,13 @@ function buildMainList(doc, { getRisoEnabled, onPick }) {
     const btn = doc.createElement('button');
     btn.type = 'button';
     btn.setAttribute('data-chooser-target', row.target);
-    if (row.risoOff) {
-      btn.setAttribute('aria-disabled', 'true');
-      btn.setAttribute('data-riso-off', '');
-    }
-
     const labelEl = doc.createElement('span');
     labelEl.className = 'chooser-label';
     labelEl.textContent = row.label;
 
     const hintEl = doc.createElement('span');
     hintEl.className = 'chooser-hint';
-    hintEl.textContent = row.risoOff ? `${C.seriesOff} ${C.seriesOffLink}` : row.hint;
+    hintEl.textContent = row.hint;
 
     btn.append(labelEl, hintEl);
     li.append(btn);
@@ -58,8 +53,7 @@ function buildMainList(doc, { getRisoEnabled, onPick }) {
 }
 
 function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
-  const isRecord = target === 'record';
-  const makeLink = (id) => (isRecord ? `#/record/${encodeURIComponent(id)}` : `#/videos/${encodeURIComponent(id)}/tools?tab=fullai`);
+  const step = STEPS[target];
 
   const wrap = doc.createElement('div');
   wrap.className = 'chooser-substep';
@@ -80,7 +74,7 @@ function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
 
   const hintEl = doc.createElement('p');
   hintEl.className = 'chooser-substep-hint';
-  hintEl.textContent = isRecord ? C.pickVideoHintRecord : C.pickVideoHint;
+  hintEl.textContent = step.pick;
 
   hdr.append(backBtn, hintEl);
 
@@ -107,10 +101,11 @@ function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
     b.addEventListener('click', onClick);
     return b;
   };
+  hdr.append(actionButton(C.newScript, 'data-go-ideas', () => onNavigate('#/ideas')));
   const showVideos = (videos) => {
     const recent = (videos || []).slice(0, 8);
     if (recent.length === 0) {
-      body.replaceChildren(status(C.noVideos), actionButton(C.noVideosAction, 'data-go-ideas', () => onNavigate('#/ideas')));
+      body.replaceChildren(status(C.noVideos));
       return;
     }
     const ul = doc.createElement('ul');
@@ -118,12 +113,12 @@ function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
     for (const v of recent) {
       const li = doc.createElement('li');
       const a = doc.createElement('a');
-      a.setAttribute('href', makeLink(v.id));
+      a.setAttribute('href', step.link(v.id));
       a.className = 'chooser-video-link';
       a.textContent = v.title || v.id;
       a.addEventListener('click', (ev) => {
         ev.preventDefault();
-        onNavigate(makeLink(v.id));
+        onNavigate(step.link(v.id));
       });
       li.append(a);
       ul.append(li);
@@ -145,16 +140,15 @@ function buildSubStep(doc, { target, getVideos, onNavigate, onBack }) {
   return wrap;
 }
 
-function buildBody(doc, { getRisoEnabled, getVideos, onNavigate }) {
+function buildBody(doc, { getVideos, onNavigate }) {
   const container = doc.createElement('div');
   container.className = 'chooser-container';
   let lastTarget = null;
 
   function showMainList(returning) {
     const list = buildMainList(doc, {
-      getRisoEnabled,
       onPick: (target, hash) => {
-        if (target === 'fullai-picker' || target === 'record') {
+        if (STEPS[target]) {
           lastTarget = target;
           showSubStep(target);
           return;
@@ -187,11 +181,10 @@ function buildBody(doc, { getRisoEnabled, getVideos, onNavigate }) {
  * Opens the new-video chooser dialog.
  * @param {object} opts
  * @param {Document} [opts.doc]
- * @param {() => boolean} [opts.getRisoEnabled]
  * @param {() => Promise<Array>} [opts.getVideos]
  * @param {(hash: string) => void} [opts.onNavigate]  called when the user picks an option
  */
-export function openNewVideoChooser({ doc = globalThis.document, getRisoEnabled = () => false, getVideos = async () => [], onNavigate = null } = {}) {
+export function openNewVideoChooser({ doc = globalThis.document, getVideos = async () => [], onNavigate = null } = {}) {
   let handle = null;
 
   function navigate(hash) {
@@ -203,7 +196,7 @@ export function openNewVideoChooser({ doc = globalThis.document, getRisoEnabled 
     }
   }
 
-  const body = buildBody(doc, { getRisoEnabled, getVideos, onNavigate: navigate });
+  const body = buildBody(doc, { getVideos, onNavigate: navigate });
 
   handle = createDialog({
     title: C.title,
@@ -221,13 +214,13 @@ export function openNewVideoChooser({ doc = globalThis.document, getRisoEnabled 
  * When it fires, cancels the event (so the button's fallback to #/ideas does not run) and calls openChooser.
  * Returns a stop function to remove the listener.
  */
-export function startChooserListener({ win = globalThis, doc = globalThis.document, getRisoEnabled = () => false, getVideos = async () => [], openChooser = null } = {}) {
+export function startChooserListener({ win = globalThis, doc = globalThis.document, getVideos = async () => [], openChooser = null } = {}) {
   const onNewVideo = (ev) => {
     ev.preventDefault();
     if (openChooser) {
       openChooser();
     } else {
-      openNewVideoChooser({ doc, getRisoEnabled, getVideos });
+      openNewVideoChooser({ doc, getVideos });
     }
   };
   win.addEventListener('pp:new-video', onNewVideo);

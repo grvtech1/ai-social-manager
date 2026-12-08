@@ -26,7 +26,7 @@ export const GROUP_KEYS = Object.freeze(['needs', 'working', 'scheduled', 'live'
 export const LIVE_CAP = Object.freeze({ wide: 6, phone: 3 });
 export const RECORD_CAP_PHONE = 2;
 // the Newest view (the default): videos.recent.js, re-exported so the page has one door to its data
-export { RECENT_CAP, SHOW_KEYS, recentAt, newestFirst, filterVideos, chipCounts, recentVideos, recentPlan, topicLine, livePlatforms } from './videos.recent.js';
+export { RECENT_CAP, SHOW_KEYS, recentAt, newestFirst, filterVideos, chipCounts, recentVideos, unfinishedVideos, recentPlan, topicLine, livePlatforms } from './videos.recent.js';
 const VIEWS = Object.freeze(['recent', 'stage', 'schedule']);
 const FRAME_KEYS = FRAMES.map((f) => f.key);
 export const frameLabel = (key) => FRAMES.find((f) => f.key === key)?.label ?? key;

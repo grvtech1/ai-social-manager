@@ -14,13 +14,13 @@ test.after(async () => { if (booting) await (await booting).close(); });
 const cmdOpen = 'Boolean(document.querySelector("dialog.pp-cmd[open]"))';
 const keysOpen = 'Boolean(document.querySelector("dialog.pp-keys[open]"))';
 const hash = 'location.hash';
-// N opens the New video sheet (public/v2/ui/new-video-chooser.js); its first row "From a topic or link" goes to Ideas
+// N opens the New video sheet (public/v2/ui/new-video-chooser.js); its first choice asks which script, and "Write a new script" goes to Ideas
 const chooserOpen = 'Boolean(document.querySelector("dialog[open] [data-chooser-target]"))';
 async function newVideoToIdeas(page) {
   await page.wait(chooserOpen);
-  await page.evalJs('document.querySelector("dialog[open] [data-chooser-target=ideas]").click()');
+  await page.evalJs('document.querySelector("dialog[open] [data-chooser-target=recording]").click(); document.querySelector("dialog[open] [data-go-ideas]").click()');
   await page.wait(`${hash} === "#/ideas"`);
-  await page.wait(`!${chooserOpen}`);
+  await page.wait('!document.querySelector("dialog[open]")');
 }
 
 async function fresh(page) {

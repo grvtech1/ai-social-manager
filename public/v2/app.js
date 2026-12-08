@@ -175,13 +175,12 @@ import('./ui/new-video-chooser.js').then(({ startChooserListener }) => {
   startChooserListener({
     win: window,
     doc: document,
-    getRisoEnabled: () => Boolean(state.settings?.risoReels?.enabled),
-    // The newest videos (not ideas) from the shared snapshot the Videos page uses; no snapshot -> the chooser shows its error.
+    // The newest videos that can still be made, from the shared snapshot the Videos page uses; no snapshot -> the chooser shows its error.
     getVideos: async () => {
-      const { loadVideos, recentVideos } = await import('./features/videos/videos.api.js');
+      const { loadVideos, unfinishedVideos } = await import('./features/videos/videos.api.js');
       const st = await loadVideos();
       if (!st.snapshot) throw new Error('The video list did not load');
-      return recentVideos(st.snapshot.videos ?? []).slice(0, 8);
+      return unfinishedVideos(st.snapshot.videos ?? []).slice(0, 8);
     },
   });
 }).catch((err) => console.error('New-video chooser did not load', err));
