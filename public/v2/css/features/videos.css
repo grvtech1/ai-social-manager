@@ -191,9 +191,9 @@
   [data-kind="v2"] .stage :is(.pp-player__stage, .poster) { width: min(15rem, 100%); margin-inline: auto; }
   /* every tool is a 44 px target on a phone */
   [data-kind="v2"] .vd-acts .btn { min-height: var(--pp-target); }
-  [data-kind="v2"] .vd-acts__g { grid-template-columns: minmax(0, 1fr); gap: var(--pp-space-1); } /* a phone: the heading on its own line above its buttons */
+  [data-kind="v2"] .vd-acts__g { grid-template-columns: minmax(0, 1fr); gap: calc(var(--pp-space-1) / 2); } /* a phone: the heading on its own line above its buttons */
   [data-kind="v2"] .vd-acts__h { min-height: 0; }
-  [data-kind="v2"] .vd-acts { gap: var(--pp-space-3); }
+  [data-kind="v2"] .vd-acts { gap: var(--pp-space-2); }
 }
 
 /* ===== The action dialogs (Regenerate, Reject, Export, Only on the laptop): drawn in a native <dialog>, outside #view, like Change time. */
