@@ -153,10 +153,11 @@ function balanced(shots, fills, kinds) {
   return fills;
 }
 
-/** The question bubbles of the reel are numbered 1, 2, 3 in the order they appear. */
+const MOST_BUBBLES = 9; // the engine's badge has one digit
+/** The question bubbles of the reel are numbered 1, 2, 3 in the order they appear (a reel with more than 9 starts at 1 again). */
 function numbered(scenes) {
   let count = 0;
-  return scenes.map((scene) => ({ ...scene, beats: scene.beats.map((b) => (b.beat === 'objection' ? { ...b, args: { ...b.args, n: (count += 1) } } : b)) }));
+  return scenes.map((scene) => ({ ...scene, beats: scene.beats.map((b) => (b.beat === 'objection' ? { ...b, args: { ...b.args, n: (count++ % MOST_BUBBLES) + 1 } } : b)) }));
 }
 
 /** The whole card (the engine's card v2) of the shots; fills = shot id -> { template, things: [{ kind, text, at }] }, a shot without one is plain. */

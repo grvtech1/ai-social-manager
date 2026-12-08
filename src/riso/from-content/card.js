@@ -12,7 +12,7 @@ import { hangs } from './phrases.js';
 const RETRIES = 2;
 const thingSchema = z.object({ kind: z.string().max(60), words: z.string().max(300), at: z.string().max(80) });
 const pickSchema = z.object({ id: z.string().max(8), template: z.string().max(30), things: z.array(thingSchema).max(6) });
-const CARD_SCHEMA = z.object({ shots: z.array(pickSchema).max(250) });
+export const CARD_SCHEMA = z.object({ shots: z.array(pickSchema).max(250) });
 
 const SYSTEM = `You pick simple drawings and short on-screen words for an explainer reel. Return only valid JSON. ${UNTRUSTED_RULE}`;
 
@@ -92,31 +92,37 @@ async function askAi(shots, { kinds, call, problems, time, log }) {
   }
 }
 
+/** A fill as the AI would have picked it, to be checked again on another timing. */
+const asPick = ([id, { template, things }]) => ({ id, template, things: things.map(({ kind, text, at }) => ({ kind, words: text, at })) });
+
 /**
- * The reel's card: { card }.
+ * The reel's card and the picks it is made of: { card, picks }.
  * call = the AI (structuredCall, bound); check(card) = what the engine says of a card: { refused, warned } messages;
- * kinds = the drawings the engine pack has.
+ * kinds = the drawings the engine pack has; picks = what an earlier card was made of: the AI is asked only about the shots they do not fit.
  */
-export async function makeCard({ timeline, kinds: all, call, check, series, signal, log = () => {} }) {
+export async function makeCard({ timeline, kinds: all, call, check, series, picks: earlier = [], signal, log = () => {} }) {
   const kinds = drawingsFor(all, timeline.lines.map((l) => l.text).join(' '));
   const shots = shotPlan(timeline);
   const build = (fills) => cardOf(shots, fills, { kinds, series });
   let fills = new Map();
   let problems = new Map(shots.map((s) => [s.id, '']));
-  for (let time = 0; time <= RETRIES && problems.size > 0; time += 1) {
-    signal?.throwIfAborted();
-    const open = shots.filter((s) => problems.has(s.id));
-    const picks = await askAi(open, { kinds, call, problems, time, log });
+  const take = async (open, picks) => {
     const checked = open.map((s) => [s.id, checkedPick(s, picks.get(s.id), kinds)]);
     const tried = new Map([...fills, ...checked.filter(([, c]) => c.fill).map(([id, c]) => [id, c.fill])]);
     const said = tried.size > 0 ? await check(build(tried)) : { refused: [], warned: [] };
     const refused = byShot([...said.warned, ...said.refused], [...tried.keys()]);
     fills = new Map([...tried].filter(([id]) => !refused.has(id)));
     problems = new Map([...checked.filter(([, c]) => c.problem).map(([id, c]) => [id, c.problem]), ...refused]);
+  };
+  if (earlier.length > 0) await take(shots, new Map(earlier.map((p) => [p.id, p])));
+  for (let time = 0; time <= RETRIES && problems.size > 0; time += 1) {
+    signal?.throwIfAborted();
+    const open = shots.filter((s) => problems.has(s.id));
+    await take(open, await askAi(open, { kinds, call, problems, time, log }));
   }
-  const done = async (use) => ({ card: build(use), errors: (await check(build(use))).refused });
+  const done = async (use) => ({ card: build(use), picks: [...use].map(asPick), errors: (await check(build(use))).refused });
   let result = await done(fills);
   if (result.errors.length > 0) result = await done(new Map());
   if (result.errors.length > 0) throw new AppError('riso_card_failed', `The Riso engine did not accept the pictures: ${result.errors.join(' | ').slice(0, 300)}`);
-  return { card: result.card };
+  return { card: result.card, picks: result.picks };
 }

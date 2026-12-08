@@ -705,7 +705,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
 
     // Phase 4: build timeline + mouth track + readcheck in a fresh episode snapshot.
     // Payload: { stepId }
-    'riso.timeline': (payload, ctx) => risoTimelineJob(payload, { db, getSettings, log: ctx.log, signal: ctx.signal, job: ctx.job }),
+    'riso.timeline': (payload, ctx) => risoTimelineJob(payload, { db, secrets, getSettings, log: ctx.log, signal: ctx.signal, job: ctx.job }),
 
     // Phase 4: capture one still per line and build a contact sheet.
     // Payload: { stepId }

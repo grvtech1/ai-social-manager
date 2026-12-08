@@ -9,16 +9,14 @@ import { AppError } from '../core/errors.js';
 import { localTools } from '../core/local-tools.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 import { getActivePack } from '../riso/engine/pack.js';
-import { engineCheck, estimateStage, writeEpisode } from '../riso/from-content/build-stage.js';
-import { makeCard } from '../riso/from-content/card.js';
+import { estimateStage, writeEpisode } from '../riso/from-content/build-stage.js';
+import { drawReel, hasVoiceTiming, keepBuilt } from '../riso/from-content/draw.js';
 import { assertReelsRoot, publishDraft, reelMadeFor, writeDraft } from '../riso/from-content/folder.js';
 import { scriptLines, voiceUnits } from '../riso/from-content/lines.js';
 import { captureStills } from '../riso/stills/capture.js';
 import { buildSheet } from '../riso/stills/sheet.js';
 import { getEpisodeById, getStepById, updateStep } from '../riso/steps-store.js';
 import { reelsProjectsRoot } from '../web/reels-paths.js';
-
-const BUILT = ['episode.js', 'card.v1.json']; // what the engine writes into the stage from the card
 
 /** The settings with no paid AI: the free providers, or his own local one. Never an answer from the cache: a refused answer would come back on the next press. */
 export const freeAi = (settings) => ({ ...settings, ai: { ...settings.ai, provider: settings.ai.provider === 'local' ? 'local' : 'template', cacheResponses: false } });
@@ -41,28 +39,6 @@ function tidy(dir, log) {
   }
 }
 
-/** The files the engine built from the card, from the stage into the reel folder's own stage. */
-function keepBuilt(stageDir, reelOrDraft) {
-  for (const name of BUILT) fs.copyFileSync(path.join(stageDir, name), path.join(reelOrDraft, 'stage', name));
-}
-
-/** The drawings of the reel, in the stage and in the draft folder. */
-async function drawReel({ draft, stageDir, engine, series, call, signal, log }) {
-  const cardFile = path.join(draft, 'card', 'card.json');
-  const timelineFile = path.join(stageDir, 'timeline.json');
-  const save = (card) => fs.writeFileSync(cardFile, `${JSON.stringify(card, null, 1)}\n`);
-  fs.mkdirSync(path.dirname(cardFile), { recursive: true });
-  const { kinds } = await engineCheck({ engineDir: engine.dir, signal });
-  const check = (card) => {
-    save(card);
-    return engineCheck({ engineDir: engine.dir, cardFile, timelineFile, signal });
-  };
-  const made = await makeCard({ timeline: JSON.parse(fs.readFileSync(timelineFile, 'utf8')), kinds, call, check, series, signal, log });
-  save(made.card);
-  await writeEpisode({ engineDir: engine.dir, cardFile, stageDir, signal });
-  keepBuilt(stageDir, draft);
-}
-
 /** Makes the reel folder (first as a hidden draft); returns its stage. */
 async function makeFolder({ reelsRoot, meta, pkg, engine, snapDir, risoWorkDir, series, call, signal, log, phase }) {
   const lines = scriptLines(pkg);
@@ -72,7 +48,7 @@ async function makeFolder({ reelsRoot, meta, pkg, engine, snapDir, risoWorkDir, 
     phase('drawings');
     signal?.throwIfAborted();
     const stageDir = await estimateStage({ reelDir: draft, snapDir, engineDir: engine.dir, engineSha: engine.sha, risoWorkDir, signal });
-    await drawReel({ draft, stageDir, engine, series, call, signal, log });
+    await drawReel({ dir: draft, stageDir, engine, series, call, signal, log });
     signal?.throwIfAborted();
     publishDraft(reelsRoot, draft, meta.slug);
     return stageDir;
@@ -81,11 +57,11 @@ async function makeFolder({ reelsRoot, meta, pkg, engine, snapDir, risoWorkDir, 
   }
 }
 
-/** A folder made earlier (a retry): a fresh stage with episode.js built again from its card by the engine as it is now, and the folder's own copy renewed. No AI. */
+/** A folder made earlier (a retry): a fresh stage with episode.js built again from its card by the engine as it is now, and the folder's own copy renewed (not once it is built on the voice). No AI. */
 async function rebuildFolder({ reelDir, snapDir, engine, risoWorkDir, signal }) {
   const stageDir = await estimateStage({ reelDir, snapDir, engineDir: engine.dir, engineSha: engine.sha, risoWorkDir, signal });
   await writeEpisode({ engineDir: engine.dir, cardFile: path.join(reelDir, 'card', 'card.json'), stageDir, signal });
-  keepBuilt(stageDir, reelDir);
+  if (!hasVoiceTiming(reelDir)) keepBuilt(stageDir, reelDir);
   return stageDir;
 }
 

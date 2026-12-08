@@ -7,7 +7,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { structuredCall } from '../ai/llm.js';
 import { getStepById, updateStep, getLiveStep } from '../riso/steps-store.js';
+import { isScriptMade, redrawOnVoice } from '../riso/from-content/draw.js';
+import { freeAi } from './riso-from-content.js';
 import { getActivePack } from '../riso/engine/pack.js';
 import { buildTimeline } from '../riso/timeline/build.js';
 import { localTools } from '../core/local-tools.js';
@@ -23,12 +26,12 @@ function reelDir(episode, reelsRoot) {
 /**
  * Run the riso.timeline job.
  * @param {{ stepId: string }} payload
- * @param {{ db, getSettings, log? }} ctx
- * @param {{ _fakeBuild?, _reelsRoot? }} opts  — test hooks
+ * @param {{ db, secrets, getSettings, log?, signal? }} ctx
+ * @param {{ _fakeBuild?, _reelsRoot?, _call? }} opts  — test hooks
  */
 export async function risoTimelineJob(payload, ctx, opts = {}) {
   const { stepId } = payload;
-  const { db, getSettings, log = () => {} } = ctx;
+  const { db, secrets, getSettings, signal, log = () => {} } = ctx;
 
   // 1. Guard: flag must be on
   const settings = getSettings();
@@ -77,11 +80,20 @@ export async function risoTimelineJob(payload, ctx, opts = {}) {
   }
   fs.mkdirSync(scratchDir, { recursive: true });
 
+  // A reel made from a script: its pictures are built again on the timing of the voice, and kept aside until everything is made.
+  const redrawn = path.join(scratchDir, 'redrawn');
+  const onTimeline = isScriptMade(reel)
+    ? (stageDir) => redrawOnVoice({
+      reelDir: reel, keep: redrawn, stageDir, engine: { dir: engineDir, sha: engineSha }, series: settings.brand.name, signal, log,
+      call: opts._call ?? ((args) => structuredCall({ db, secrets, settings: freeAi(settings), task: 'riso_from_content', ...args })),
+    })
+    : undefined;
+
   let result;
   try {
     if (opts._fakeBuild) {
       // Test hook: skip real scripts
-      result = await opts._fakeBuild({ reel, voiceDir, engineSha, scratchDir });
+      result = await opts._fakeBuild({ reel, voiceDir, engineSha, scratchDir, onTimeline });
     } else {
       result = await buildTimeline({
         reelDir: reel,
@@ -94,10 +106,13 @@ export async function risoTimelineJob(payload, ctx, opts = {}) {
         risoMouthModule: tools.risoWorkDir ? path.join(tools.risoWorkDir, 'reels', '_stage', 'presenter', 'mouth-from-voice.mjs') : '',
         risoPythonExe: tools.risoPythonExe,
         lemoLibDir: tools.risoLibDir,
+        onTimeline,
         log,
       });
     }
 
+    signal?.throwIfAborted(); // a stopped job changes nothing in the reel folder
+    if (fs.existsSync(redrawn)) fs.cpSync(redrawn, reel, { recursive: true });
     // 8. Publish timeline.json + mouth.json to reels/<reel>/app/ (Claude reads the timing; the stills need both)
     _publishTimeline(reel, result.timelineJson, result.mouthText);
 

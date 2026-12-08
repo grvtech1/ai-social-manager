@@ -9,6 +9,6 @@ export const risoReel = {
 export const fromScript = {
   heading: 'Pictures from your script', guess: 'Timing is a guess until the voice is made', pictures: '{n} pictures, one for each line',
   queued: 'Waiting to start.', phases: { script: 'Getting the script ready.', drawings: 'Choosing the drawings.', stills: 'Taking the pictures.' },
-  empty: 'Some lines look almost empty.', voiceLater: 'The voice for reels made from a script comes in the next update.',
+  empty: 'Some lines look almost empty.', voiceLater: 'The voice can be made when the pictures are ready.',
   failed: 'The pictures could not be made.', again: 'Open the video and press Riso reel to try again.', video: 'Open the video',
 };

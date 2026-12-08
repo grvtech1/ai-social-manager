@@ -1,12 +1,11 @@
 // "Riso reel" on the video page: may this video become one, and the episode + job that make it. The reel folder itself is the job's work
 // (src/jobs/riso-from-content.js). A second press on the same script version finds the same episode.
-import path from 'node:path';
 import { AppError } from '../../core/errors.js';
 import { enqueue } from '../../jobs/queue.js';
 import { activeApproval, currentVersion, getItem } from '../../content/store.js';
 import { activeVoiceRun } from '../../cloud/voice-runs.js';
 import { getEpisodeByReelRel, getLiveStep, insertEpisode, insertStep, updateStep } from '../steps-store.js';
-import { readManifest, slugFor } from './folder.js';
+import { slugFor } from './folder.js';
 
 export const JOB_TYPE = 'riso.from_content';
 const SERIES = 'From your scripts';
@@ -52,12 +51,6 @@ export function hasGuessedTiming(step) {
   } catch {
     return false;
   }
-}
-
-/** Was the episode made from a video's script? Its folder's episode.json names the video, or a stills step of it is this feature's. */
-export function madeFromScript(db, episode, reelsRoot) {
-  if (db.get("SELECT 1 FROM riso_steps WHERE episode_id = ? AND kind = 'stills' AND input_key LIKE ?", episode.id, `${KEY}%`)) return true;
-  return Boolean(reelsRoot && readManifest(path.join(reelsRoot, episode.reel_rel))?.contentId);
 }
 
 /** The step a second press goes back to: finished, or still being made. A step of the stills route is shown as it is; one of ours whose job is gone is closed. */

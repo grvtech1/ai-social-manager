@@ -297,19 +297,11 @@ test('Riso reel: pictures with guessed timing cannot be accepted, whatever their
   assert.equal((await w.call('POST', `/api/riso/steps/${real.id}/accept`)).status, 200, 'real stills are accepted as before');
 });
 
-test('Riso reel: no Kaggle voice run for a reel made from a script, found by its stills step or by its folder; other episodes go on as before', async () => {
+test('Riso reel: a reel made from a script gets its Kaggle voice run like any other episode', async () => {
   const w = world();
-  const { id } = hinglishVideo(w.db);
-  const { episodeId } = (await w.press(id)).json.data;
-  const refused = await w.call('POST', `/api/riso/episodes/${episodeId}/voice`, {});
-  assert.equal(refused.status, 409);
-  assert.equal(refused.json.error.message, 'The voice for reels made from a script comes in the next update.');
-  // an episode whose folder says it was made from a script, with no stills step at all
   const meta = { slug: 'riso-c9-v1', series: 's', number: 5, title: 't', contentId: 'c9', versionId: 'v9' };
   publishDraft(w.reelsRoot, writeDraft(w.reelsRoot, meta, { lines: [{ n: 1, text: 'Ek.', sentences: ['Ek.'] }], units: [{ id: 'u2000', lines: [1], text: 'एक।' }] }), meta.slug);
-  const byFolder = insertEpisode(w.db, { reelRel: meta.slug, series: 's', number: 5, title: 't', manifestSha: 'x' });
-  assert.equal((await w.call('POST', `/api/riso/episodes/${byFolder.id}/voice`, {})).status, 409);
-  const plain = insertEpisode(w.db, { reelRel: 'riso-plain', series: 's', number: 6, title: 't', manifestSha: 'x' });
-  const res = await w.call('POST', `/api/riso/episodes/${plain.id}/voice`, {});
-  assert.notEqual(res.status, 409, 'an episode of a folder made by hand is not refused here');
+  const episode = insertEpisode(w.db, { reelRel: meta.slug, series: 's', number: 5, title: 't', manifestSha: 'x' });
+  const res = await w.call('POST', `/api/riso/episodes/${episode.id}/voice`, {});
+  assert.doesNotMatch(JSON.stringify(res.json), /next update|units file not found/);
 });

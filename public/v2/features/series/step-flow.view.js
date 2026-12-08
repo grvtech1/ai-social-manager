@@ -35,9 +35,9 @@ export function stepsByKind(steps) {
  * @param {object|null}  opts.voiceStep  - latest voice step, or null
  * @param {boolean}      opts.laptop
  * @param {string|null}  opts.activeRunId - ID of an active run (stored in route state; for Cancel)
- * @param {boolean}      opts.guessed - only pictures with guessed timing so far (made from a script): no Kaggle run yet
+ * @param {boolean}      opts.early - made from a script, and its first pictures are not there yet: no voice yet
  */
-export function voiceSectionHtml({ voiceStep, laptop, activeRunId = null, guessed = false }) {
+export function voiceSectionHtml({ voiceStep, laptop, activeRunId = null, early = false }) {
   const status = voiceStep?.status ?? 'waiting';
   const isActive = ACTIVE_STATES.has(status);
   const isDone = DONE_STATES.has(status);
@@ -51,15 +51,17 @@ export function voiceSectionHtml({ voiceStep, laptop, activeRunId = null, guesse
 <p class="se-step-progress">Voice run in progress…</p>
 <button class="btn btn-quiet" data-action="cancel-voice" ${runIdAttr}
   aria-label="Cancel the voice run">Cancel</button>`;
+  } else if (early) {
+    body = `<p class="se-step-hint">${esc(STRINGS.series.fromScript.voiceLater)}</p>`;
   } else if (isDone) {
     body = `<p class="se-step-done">Voice takes are ready. Move on to Takes.</p>`;
   } else {
     body = `
 <div class="se-voice-actions">
-  ${guessed ? `<p class="se-step-hint">${esc(STRINGS.series.fromScript.voiceLater)}</p>` : `<button class="btn btn-primary" data-action="voice-kaggle"
+  <button class="btn btn-primary" data-action="voice-kaggle"
     aria-label="Start voice run on Kaggle">
     Start voice run on Kaggle
-  </button>`}
+  </button>
   <button class="btn btn-quiet" data-action="voice-local"
     aria-label="Use takes already on this PC">
     Use takes already on this PC
@@ -288,15 +290,16 @@ export function renderSectionHtml({ renderStep, gateStep, stillsStep, episodeTit
  * @param {string}  opts.activeRunId  - voice run ID currently being polled
  */
 export function stepFlowHtml({ byKind, takes, overrides = {}, episodeTitle, laptop, activeRunId = null }) {
-  // stills with guessed timing (made from a script) are only looked at: no step after the voice can start from them
+  // stills with guessed timing (made from a script) are only looked at: for the steps after the voice there are no pictures yet
   const guessed = Boolean(fromScript(byKind.stills));
-  const stillsStep = byKind.stills ?? null;
+  const early = guessed && !byKind.voice && byKind.stills.status !== 'done';
+  const stillsStep = guessed ? null : byKind.stills ?? null;
   return `
 <div class="se-step-flow" data-step-flow>
   ${fromScriptHtml(byKind.stills)}
-  ${voiceSectionHtml({ voiceStep: byKind.voice ?? null, laptop, activeRunId, guessed })}
+  ${voiceSectionHtml({ voiceStep: byKind.voice ?? null, laptop, activeRunId, early })}
   ${voiceDialogContainerHtml()}
-  ${guessed ? '' : `${pickSectionHtml({ pickStep: byKind.pick ?? null, voiceStep: byKind.voice ?? null, takes, overrides, laptop })}
+  ${early ? '' : `${pickSectionHtml({ pickStep: byKind.pick ?? null, voiceStep: byKind.voice ?? null, takes, overrides, laptop })}
   ${timingSectionHtml({ timelineStep: byKind.timeline ?? null, pickStep: byKind.pick ?? null, laptop })}
   ${stillsSectionHtml({ stillsStep, timelineStep: byKind.timeline ?? null, laptop })}
   ${renderSectionHtml({ renderStep: byKind.render ?? null, gateStep: byKind.gate ?? null, stillsStep, episodeTitle, laptop })}`}

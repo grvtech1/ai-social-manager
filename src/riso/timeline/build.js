@@ -38,6 +38,7 @@ const MAX_OUTPUT = 256 * 1024; // 256 KB
  * @param {string} opts.risoMouthModule - mouth builder (AI-PopUp-work/reels/_stage/presenter/mouth-from-voice.mjs)
  * @param {string} opts.risoPythonExe  - Python in the lemo .venv (for score.py)
  * @param {string} opts.lemoLibDir     - lemo lib dir (for readcheck.mjs and events.mjs)
+ * @param {function} [opts.onTimeline] - async (stageDir): runs once the timing is in the stage, before the sounds are made from it
  * @param {function} [opts.log]        - optional log function
  * @returns {Promise<{ timelineJson, mouthText, readcheck, engineSha, voiceDir }>}
  */
@@ -61,7 +62,7 @@ export async function prepareStage({ reelDir, snapDir, engineDir, engineSha, voi
 export async function buildTimeline(opts) {
   const {
     reelDir, scratchDir, engineDir, engineSha, voiceDir,
-    risoWorkDir, risoRigDir, risoMouthModule, risoPythonExe, lemoLibDir,
+    risoWorkDir, risoRigDir, risoMouthModule, risoPythonExe, lemoLibDir, onTimeline,
     log = () => {},
   } = opts;
   // snapDir must NOT exist — snapshotEpisode (M3) creates it itself.
@@ -96,6 +97,7 @@ export async function buildTimeline(opts) {
       },
     );
     log('build-timeline done: ' + stripAbsPaths(tlOut.slice(0, 200)));
+    await onTimeline?.(stageDir);
     // 4. Run events.mjs to get events.json (needed by score.py)
     const outDir = path.join(scratchDir, 'out');
     fs.mkdirSync(outDir, { recursive: true });

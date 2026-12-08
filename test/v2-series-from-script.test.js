@@ -27,7 +27,6 @@ test('when it is made: the sheet first on the page, marked as guessed timing, wi
   assert.match(out, /href="#\/videos\/c%201"/);
   assert.doesNotMatch(out, /accept-stills|almost empty/);
   assert.ok(out.indexOf('sheet.jpg') < out.indexOf('data-step="voice"'), 'he sees the pictures before the steps that come later');
-  assert.doesNotMatch(out, /data-step="(pick|timing|timeline|stills|render)"/, 'the steps that cannot start yet are not listed');
 });
 
 test('nearly empty lines are said; a count of plain shots (an older step may still hold one) is not', () => {
@@ -37,17 +36,33 @@ test('nearly empty lines are said; a count of plain shots (an older step may sti
   assert.match(page(step('accepted', { count: 9 })), /sheet.jpg/);
 });
 
-test('guessed pictures do not offer the Kaggle voice run (it comes in the next update); real ones and a page with no stills do', () => {
-  for (const s of [step('queued'), step('running', { phase: 'script' }), step('done', { count: 9 }), step('failed', {}, { error: 'x' })]) {
+test('while the guessed pictures are not there, the voice and the steps after it wait for them', () => {
+  for (const s of [step('queued'), step('running', { phase: 'script' }), step('failed', {}, { error: 'x' })]) {
     const out = page(s);
-    assert.doesNotMatch(out, /voice-kaggle|Start voice run on Kaggle/, s.status);
-    assert.match(out, /The voice for reels made from a script comes in the next update/, s.status);
-    assert.match(out, /voice-local/, 'takes already on the PC are still taken');
+    assert.doesNotMatch(out, /voice-kaggle|voice-local|data-step="(pick|timing|timeline|stills|render)"/, s.status);
+    assert.match(out, /The voice can be made when the pictures are ready/, s.status);
   }
-  const real = page({ id: 'rs_2', kind: 'stills', status: 'done', created_at: 'b', result_json: JSON.stringify({ sheetRel: 'x', count: 3 }) });
-  assert.match(real, /voice-kaggle/);
-  assert.doesNotMatch(real, /comes in the next update/);
-  assert.match(stepFlowHtml({ byKind: {}, takes: null, episodeTitle: 't', laptop: true }), /voice-kaggle/);
+  assert.match(stepFlowHtml({ byKind: {}, takes: null, episodeTitle: 't', laptop: true }), /voice-kaggle/, 'a page with no stills is as before');
+});
+
+test('once the guessed pictures are there, the voice and every step after it are offered', () => {
+  const out = page(step('done', { count: 9 }));
+  assert.match(out, /voice-kaggle/);
+  assert.match(out, /voice-local/);
+  for (const name of ['pick', 'stills', 'render']) assert.match(out, new RegExp('data-step="' + name + '"'), name);
+  assert.doesNotMatch(out, /accept-stills/, 'guessed pictures cannot be accepted');
+});
+
+test('after the voice: the guessed sheet does not stand for the real pictures', () => {
+  const timeline = { id: 'rs_t', kind: 'timeline', status: 'done', created_at: 'b', result_json: JSON.stringify({ voiceDir: 'vo_v1', readcheck: { ok: true, total: 1, lines: [] } }) };
+  const section = (out) => out.slice(out.indexOf('data-step="stills"'), out.indexOf('data-step="render"'));
+  const guessed = section(page(step('done', { count: 9 }), { timeline }));
+  assert.equal(guessed, section(stepFlowHtml({ byKind: { timeline }, takes: null, episodeTitle: 't', laptop: true })), 'the pictures step is as if none were made');
+});
+
+test('a voice that is there keeps its steps in view, even when the pictures are made again', () => {
+  const voice = { id: 'rs_v', kind: 'voice', status: 'done', created_at: 'a', result_json: '{}' };
+  assert.match(page(step('running', { phase: 'stills' }), { voice }), /data-step="pick"/);
 });
 
 test('when it failed: the reason, escaped, and the video to press Riso reel again', () => {

@@ -99,6 +99,27 @@ test('a folder that is already made is not made again: only the stills are taken
   assert.equal(w.stepOf(two.stepId).status, 'done');
 });
 
+test('the picks of the AI are saved beside the card, for the voice', async () => {
+  const w = world();
+  const { stepId, episodeId } = w.start();
+  await w.run(stepId);
+  const reel = path.join(w.reelsRoot, getEpisodeById(w.db, episodeId).reel_rel);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(reel, 'card', 'picks.json'), 'utf8')), { shots: [] }, 'this AI picked none');
+});
+
+test('a retry does not put the guessed timing back into a reel that has its voice', async () => {
+  const w = world();
+  const one = w.start();
+  await w.run(one.stepId);
+  const reel = path.join(w.reelsRoot, getEpisodeById(w.db, one.episodeId).reel_rel);
+  fs.mkdirSync(path.join(reel, 'app', 'timeline'), { recursive: true });
+  fs.writeFileSync(path.join(reel, 'app', 'timeline', 'timeline.json'), '{}');
+  fs.writeFileSync(path.join(reel, 'stage', 'episode.js'), '// on the voice');
+  w.db.run("UPDATE riso_steps SET status = 'failed'");
+  await w.run(w.start().stepId);
+  assert.equal(fs.readFileSync(path.join(reel, 'stage', 'episode.js'), 'utf8'), '// on the voice');
+});
+
 test('a failed job says why on the step, without a path, keeps its notes, and leaves nothing behind', async () => {
   const w = world();
   const { stepId } = w.start();

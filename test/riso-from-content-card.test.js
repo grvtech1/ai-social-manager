@@ -133,6 +133,29 @@ test('makeCard: an AI that is down gives a plain card, not a failed job', async 
   assert.equal(shotsOf(r.card).at(-1).beats[0].beat, 'commentCta');
 });
 
+test('makeCard: a long script with no AI has no bubble number above 9 (the engine takes 1 to 9)', async () => {
+  const { card } = await makeCard({ timeline: timelineOf([TEXTS[0], ...Array.from({ length: 24 }, (_, i) => TEXTS[2 + (i % 2)]), TEXTS[4]]), kinds: KINDS, call: async () => { throw new Error('down'); }, check: ok, series: 's' });
+  const numbers = JSON.stringify(card).match(/"n":\d+/g).map((m) => Number(m.slice(4)));
+  assert.ok(numbers.length > 9, 'the script is long enough to matter');
+  assert.ok(Math.max(...numbers) <= 9 && Math.min(...numbers) >= 1, String(numbers));
+});
+
+test('makeCard: the picks it used come back, and given again they make the same card without the AI', async () => {
+  const one = await makeCard({ timeline: TL, kinds: KINDS, ...fakeAi(), check: ok, series: 's' });
+  assert.ok(one.picks.length >= TEXTS.length);
+  const two = await makeCard({ timeline: TL, kinds: KINDS, call: async () => { throw new Error('must not be asked'); }, check: ok, series: 's', picks: one.picks, log: (m) => assert.fail(m) });
+  assert.deepEqual(two.card, one.card);
+  assert.deepEqual(two.picks, one.picks);
+});
+
+test('makeCard: of the picks given, only the ones that do not fit any more are asked again', async () => {
+  const one = await makeCard({ timeline: TL, kinds: KINDS, ...fakeAi(), check: ok, series: 's' });
+  const ai = fakeAi();
+  const picks = one.picks.map((p) => (p.id === '3a' ? { ...p, template: 'picture', things: [{ kind: 'nothing', words: '', at: '' }] } : p));
+  await makeCard({ timeline: TL, kinds: KINDS, ...ai, check: ok, series: 's', picks });
+  assert.deepEqual(ai.asked.map((a) => askedShots(a.user).map((s) => s.id)), [['3a']]);
+});
+
 test('makeCard: a card the engine refuses even when it is all plain is an error in plain words', async () => {
   await assert.rejects(make({ check: async () => refuses('something is wrong') }), (err) => err.code === 'riso_card_failed' && /something is wrong/.test(err.message));
 });
@@ -165,11 +188,11 @@ test('makeCard: a rehook label at least every 10 s, never the same twice running
   assert.ok(close.length >= 3);
 });
 
-test('makeCard: the question bubbles are numbered 1, 2, 3 in the order they appear in the reel, whoever draws them', async () => {
+test('makeCard: the question bubbles are numbered 1 to 9 in the order they appear in the reel (then 1 again), whoever draws them', async () => {
   const bubbles = (card) => shotsOf(card).flatMap((s) => s.beats).filter((b) => b.beat === 'objection').map((b) => b.args.n);
   const plain = bubbles((await make({ timeline: MANY, call: async () => { throw new Error('busy'); } })).card);
   assert.ok(plain.length >= 4, `${plain.length} bubbles`);
-  assert.deepEqual(plain, plain.map((_, i) => i + 1));
+  assert.deepEqual(plain, plain.map((_, i) => (i % 9) + 1));
   const ai = fakeAi((s) => goodPick(s, s.allowed.includes('words') ? 'words' : s.allowed[0]));
   const asked = bubbles((await make({ timeline: MANY, call: ai.call })).card);
   assert.ok(asked.length >= 3, `${asked.length} bubbles`);

@@ -35,7 +35,7 @@ import { risoScratchBase, fromScratchRel } from '../riso/render/scratch-paths.js
 import { ok, readJson } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
 import { registerRisoContent } from './api-riso-content.js';
-import { closeIfDead, hasGuessedTiming, madeFromScript } from '../riso/from-content/start.js';
+import { closeIfDead, hasGuessedTiming } from '../riso/from-content/start.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
 import { isAllowedAudioName } from '../riso/pick/run-picker.js';
@@ -632,7 +632,6 @@ export function registerRiso(router, ctx, opts = {}) {
 
     const episode = getEpisodeById(db, params.id);
     if (!episode) throw notFound('Episode');
-    if (madeFromScript(db, episode, root())) throw conflict('The voice for reels made from a script comes in the next update.');
 
     const raw = await readJson(req);
     const parsed = VoiceBodySchema.safeParse(raw ?? {});
