@@ -1,6 +1,6 @@
 // v2 Videos fix (9 Nov), group 2: which actions a video offers on its page. The owner found them inside the old page behind "More tools"
 // and asked for them outside, easy and simple; on 7 Dec he said it again, so no tool hides behind a menu now: every action that applies is a
-// visible button, in up to three groups ("Make the video", "Script", "This video"); a group with nothing in it is not drawn, and an action
+// visible button, in up to four groups ("Make it as", "Make the video", "Script", "This video"); a group with nothing in it is not drawn, and an action
 // that cannot apply is not shown. Pure: no document, no network.
 // The rules are the server's: src/content/states.js (which state may become rejected, cancelled or scripted again) and src/web/phone.js
 // (what the phone may not start), and the old page's: public/js/views/studio.js LOCKED_UI (no recording, voice, layout or prompter tools once
@@ -11,16 +11,18 @@ const REJECTABLE = new Set(['idea', 'researched', 'scripted', 'review_required']
 const CANCELLABLE = new Set(['idea', 'researched', 'scripted', 'rendered', 'review_required', 'approved', 'scheduled', 'failed', 'rejected', 'expired']); // -> cancelled
 const REMAKE = new Set(['scripted', 'rejected', 'rendered', 'review_required', 'approved', 'scheduled', 'failed', 'expired']); // -> scripted (a new script)
 const APPROVED_STATES = new Set(['approved', 'scheduled']); // media and AI script tools belong before approval (the old page hid its media tools too)
+const RISO = new Set(['scripted', 'rendered', 'review_required', 'failed']); // a script may become a Riso reel (src/riso/from-content/start.js)
 /** The groups in the order they are drawn, and the order of the buttons in each. Cancel is last of all. */
 const GROUPS = Object.freeze([
-  Object.freeze({ id: 'make', ids: Object.freeze(['record', 'fullai', 'upload', 'aiclips', 'image', 'presenter', 'prompter']) }),
+  Object.freeze({ id: 'makeAs', ids: Object.freeze(['fullai', 'riso', 'reel3d']) }),
+  Object.freeze({ id: 'make', ids: Object.freeze(['record', 'upload', 'aiclips', 'image', 'presenter', 'prompter']) }),
   Object.freeze({ id: 'script', ids: Object.freeze(['regenerate', 'compare', 'variant']) }),
   Object.freeze({ id: 'video', ids: Object.freeze(['export', 'manual', 'feedback', 'reject', 'moreTools', 'cancel']) }),
 ]);
 /** Every action a video page can offer, in the order of the page. */
 export const TOOL_IDS = Object.freeze(GROUPS.flatMap((g) => g.ids));
-/** Started only on the laptop (src/web/phone.js PHONE_BLOCKED: /api/content/:id/ai-clips and /full-ai write). */
-export const LAPTOP_ONLY = Object.freeze(['aiclips', 'fullai']);
+/** Started only on the laptop (src/web/phone.js PHONE_BLOCKED: /api/content/:id/ai-clips and /full-ai write, /api/riso write, /api/engine-reels). */
+export const LAPTOP_ONLY = Object.freeze(['aiclips', 'fullai', 'riso', 'reel3d']);
 
 /** What the rules need, from the detail answer (GET /api/content/:id) and the core's Video. */
 export function actionInput(d, video, { laptop = true, noVoice = false } = {}) {
@@ -50,7 +52,8 @@ export function videoActions(x) {
   const open = !x.live && !x.busy; // not live, nothing running: the video can still change
   const media = open && x.hasScript && !APPROVED_STATES.has(x.state);
   const can = {
-    record: media && !x.noVoice, fullai: media && !x.noVoice, upload: media, aiclips: media, image: media, presenter: media, prompter: media,
+    fullai: media && !x.noVoice, riso: media && x.language === 'hinglish' && RISO.has(x.state) && !x.approved, reel3d: media,
+    record: media && !x.noVoice, upload: media, aiclips: media, image: media, presenter: media, prompter: media,
     regenerate: remakeOptions(x).length > 0, compare: media, variant: !x.busy && x.hasScript && x.language !== 'hinglish',
     export: !x.busy && x.approved && x.hasRender,
     // live on YouTube but Instagram refused it: he posts it by hand and says so here. A post waiting for his check is

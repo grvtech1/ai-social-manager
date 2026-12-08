@@ -22,6 +22,8 @@ export const rejectVideo = (id, reason) => change(id, () => http('POST', `/api/c
 export const cancelVideo = (id) => change(id, () => http('POST', `/api/content/${enc(id)}/cancel`));
 /** A new video in Hinglish from the same sources; answers { contentId }. */
 export const makeHinglish = (id) => change(id, () => http('POST', `/api/content/${enc(id)}/variant`, { language: 'hinglish' }));
+/** The video's script as a Riso reel: queues the job; answers { episodeId } (its page in Series). */
+export const makeRiso = (id) => http('POST', '/api/riso/from-content', { contentId: id });
 /** The folder for a manual upload; answers { dir, videoUrl }. Nothing is posted. */
 export const exportPackage = (id) => http('POST', `/api/content/${enc(id)}/export`);
 /** Undo of Change time: the planned posts move back to the day and time they had. */

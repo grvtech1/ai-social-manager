@@ -24,6 +24,7 @@ import { episodeHtml, loadingHtml as epLoading, loadFailedHtml as epFailed } fro
 import { filePanelHtml } from './file.view.js';
 import { freeSpaceHtml } from './free-space.view.js';
 import { stepFlowHtml, stepsByKind } from './step-flow.view.js';
+import { fromScript } from './from-script.view.js';
 import { buildVoiceDialog } from './voice.dialog.js';
 
 const T = STRINGS.series;
@@ -193,7 +194,8 @@ export async function render(pageEl, rest, params, deps = {}) {
       } catch { /* non-fatal: takes section shows "Loading..." */ }
     }
 
-    pageEl.innerHTML = episodeHtml(detail);
+    const scriptMade = Boolean(fromScript(kinds.stills));
+    pageEl.innerHTML = episodeHtml(detail, { fromScript: scriptMade });
 
     // ---- Step flow container ----
     const flowContainer = doc.createElement('div');
@@ -226,7 +228,7 @@ export async function render(pageEl, rest, params, deps = {}) {
     // ---- File panel ----
     const panelContainer = doc.createElement('div');
     panelContainer.className = 'se-file-panel-wrap';
-    panelContainer.innerHTML = filePanelHtml({ state: 'idle' });
+    if (!scriptMade) panelContainer.innerHTML = filePanelHtml({ state: 'idle' });
     pageEl.appendChild(panelContainer);
 
     // ---- Refresh helper: re-fetch episode, re-render step flow ----
@@ -235,6 +237,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       try {
         const fresh = await fetchEpisode(api, id);
         if (!alive) return;
+        if (!data.readiness && fresh.readiness) return renderEpisodePage(id); // a reel made from a script: its folder is there now
         const freshKinds = stepsByKind(fresh.steps);
         kinds = freshKinds; // replace, never merge: a step that went away must leave the screen
         activeRunId = fresh.activeVoiceRunId ?? null;

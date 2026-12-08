@@ -34,6 +34,8 @@ import { localTools } from '../core/local-tools.js';
 import { risoScratchBase, fromScratchRel } from '../riso/render/scratch-paths.js';
 import { ok, readJson } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
+import { registerRisoContent } from './api-riso-content.js';
+import { closeIfDead, hasGuessedTiming, madeFromScript } from '../riso/from-content/start.js';
 import { discoverEpisodes } from '../riso/episode/discover.js';
 import { checkReadiness } from '../riso/episode/readiness.js';
 import { isAllowedAudioName } from '../riso/pick/run-picker.js';
@@ -125,6 +127,8 @@ export function registerRiso(router, ctx, opts = {}) {
       return { stage: 'waiting', stageLabel: STAGE_LABELS.waiting };
     }
   };
+
+  registerRisoContent(router, { db, requireEnabled, laptopOnly, root });
 
   // ---- GET /api/riso/status ----
   router.get('/api/riso/status', async (req, res) => {
@@ -223,7 +227,7 @@ export function registerRiso(router, ctx, opts = {}) {
     const episode = getEpisodeById(db, params.id);
     if (!episode) throw notFound('Episode');
 
-    const rawSteps = listStepsForEpisode(db, episode.id);
+    const rawSteps = listStepsForEpisode(db, episode.id).map((step) => closeIfDead(db, step));
     const steps = withStaleFlags(rawSteps);
 
     // Run the ready check if the reel folder is accessible and root is set
@@ -385,6 +389,7 @@ export function registerRiso(router, ctx, opts = {}) {
     if (!['stills', 'pick'].includes(step.kind)) {
       throw invalid('Only stills or pick steps can be accepted');
     }
+    if (hasGuessedTiming(step)) throw conflict('These pictures use a guessed timing. Make the voice first.');
     if (step.status !== 'done') {
       throw conflict(`Cannot accept a step with status '${step.status}'`, 'The step must be done first.');
     }
@@ -627,6 +632,7 @@ export function registerRiso(router, ctx, opts = {}) {
 
     const episode = getEpisodeById(db, params.id);
     if (!episode) throw notFound('Episode');
+    if (madeFromScript(db, episode, root())) throw conflict('The voice for reels made from a script comes in the next update.');
 
     const raw = await readJson(req);
     const parsed = VoiceBodySchema.safeParse(raw ?? {});

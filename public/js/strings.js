@@ -395,6 +395,8 @@ export const PATH_DESCS = Object.freeze({
 // ---------------------------------------------------------------------------
 export const REEL_ENGINE = Object.freeze({
   title: '3D reel engine',
+  dialogTitle: '3D reel',
+  needsFolder: 'Needs a 3D folder made ahead. It cannot start from a script yet.',
   lead: 'Make a 3D reel from a reel folder on this PC. A preview is small and quick. A render makes the full video and files it for review. Nothing is published.',
   loading: 'Loading the reel engine…',
   offTitle: 'Reel engine is off.',

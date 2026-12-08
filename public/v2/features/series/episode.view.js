@@ -23,26 +23,28 @@ export function loadFailedHtml(why) {
 /**
  * Episode detail HTML.
  * @param {object} detail  Result of episodeDetail() from series.model.js.
+ * @param {object} [opts]  fromScript: made from a video's script, so only its title: no file checklist, no steps it cannot start yet.
  */
-export function episodeHtml(detail) {
+export function episodeHtml(detail, { fromScript = false } = {}) {
   const ep = detail;
   const seriesPrefix = ep.number ? `Ep.${ep.number}` : ep.reel_rel;
+  const title = fromScript && ep.title ? ep.title : seriesPrefix + (ep.title ? ': ' + ep.title : '');
   return `
 <div class="se-page">
   <div class="se-header">
     <a href="#/series" class="se-header__back btn btn-quiet" aria-label="${escAttr(TE.back)}">&larr; ${escHtml(TE.back)}</a>
     <div class="se-header__meta">
       <span class="se-header__series">${escHtml(ep.series ?? '')}</span>
-      <h1 class="se-header__title">${escHtml(seriesPrefix + (ep.title ? ': ' + ep.title : ''))}</h1>
+      <h1 class="se-header__title">${escHtml(title)}</h1>
     </div>
   </div>
 
-  ${stepperHtml(ep.stepper)}
+  ${fromScript ? '' : `${stepperHtml(ep.stepper)}
 
   <section class="se-ready" aria-label="${escAttr(TE.readyCheck)}">
     <h2 class="se-ready__heading">${escHtml(TE.readyCheck)}</h2>
     ${ep.readiness ? readinessHtml(ep.readiness) : `<p class="se-ready__none">${escHtml(TE.noReadiness)}</p>`}
-  </section>
+  </section>`}
 </div>`;
 }
 

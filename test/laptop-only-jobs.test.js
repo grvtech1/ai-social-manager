@@ -26,7 +26,7 @@ test('the routes: making a storyboard or transcribing takes is blocked on the ph
     // reels.render added 29 Oct 2026: accesses local project + voice files, runs HyperFrames locally.
     'reels.render',
     // 4 Dec: every riso job runs on the laptop (Kaggle token, renders, local files)
-    'riso.gate', 'riso.pick', 'riso.render', 'riso.stills', 'riso.timeline', 'riso.voice.collect', 'riso.voice.dispatch', 'riso.voice.poll',
+    'riso.from_content', 'riso.gate', 'riso.pick', 'riso.render', 'riso.stills', 'riso.timeline', 'riso.voice.collect', 'riso.voice.dispatch', 'riso.voice.poll',
     'screen.analyze', 'takes.from_recording', 'takes.transcribe', 'voice.dispatch', 'voice.poll', 'voice.transliterate']);
   // Poori AI video sends his voice clip to Kaggle and chains laptop work; looking at it and stopping a voice run are fine.
   assert.ok(phoneBlocked('POST', '/api/content/cnt_1/full-ai'));

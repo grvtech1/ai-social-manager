@@ -1,5 +1,5 @@
 // v2 Videos fix (9 Nov), group 2: the actions of a video page. 7 Dec: none of them hides behind a menu: each one that applies is a visible
-// button of the tools panel, in up to three groups under a short heading (the model, actions.model.js, says which and in what order).
+// button of the tools panel, in up to four groups under a short heading (the model, actions.model.js, says which and in what order).
 // Each action opens one small dialog (pp-dialog: focus trap, Esc) with one plain question and one button; Reject and Cancel say what will
 // happen; Undo is offered where the server can take it back (Regenerate while its job has not started; Change time in the route). A few
 // older tools open their own old dialog directly; Record yourself and AI voice video open the page that does the work.
@@ -141,6 +141,22 @@ async function exportIt(ctx) {
   await dialog.open().closed;
 }
 
+const RISO_SETTINGS = '#/settings/system?tab=advanced'; // the Series switch and the Riso engine
+/** Riso reel: the job is queued and the episode's page in Series opens. Series off or no engine: said plainly, with the way to Settings. */
+async function risoReel(ctx) {
+  const R = A.riso;
+  try {
+    const { episodeId } = await api.makeRiso(ctx.id);
+    ctx.go(`#/series/${enc(episodeId)}`);
+  } catch (err) {
+    if (!Object.hasOwn(R.blocked, err.code)) throw err;
+    const close = dialogButton(ctx.doc, { label: R.close, onClick: () => dialog.close(false) });
+    const settings = dialogButton(ctx.doc, { label: R.settings, variant: 'primary', role: 'primary', onClick: () => dialog.close(true) });
+    const dialog = createDialog({ doc: ctx.doc, title: R.title, content: R.blocked[err.code], footer: [close, settings], opener: ctx.opener, describeBody: true, initialFocus: '[data-dialog-role="primary"]' });
+    if (await dialog.open().closed) ctx.go(RISO_SETTINGS);
+  }
+}
+
 function onlyLaptop(ctx, id) {
   const P = A.phone;
   const ok = dialogButton(ctx.doc, { label: P.ok, variant: 'primary', role: 'primary', onClick: () => dialog.close(true) });
@@ -171,6 +187,7 @@ async function closeChecked(ctx) {
 // The older tools not rebuilt here open their own dialog directly (not the whole old page). They read d.item and call refresh when done.
 const OLD = Object.freeze({
   upload: async (ctx) => (await import('../../../js/views/studio-editor.js')).openAssetUpload(ctx.item, ctx.reload),
+  reel3d: async (ctx) => (await import('../../../js/views/studio-reelengine.js')).openReelEngine(ctx.item),
   aiclips: async (ctx) => (await import('../../../js/views/ai-clips.js')).openAiClips(ctx.item, ctx.reload),
   image: async (ctx) => (await import('../../../js/views/studio.js')).openImageGen(ctx.item, ctx.reload),
   compare: async (ctx) => (await import('../../../js/views/ai-compare.js')).openAiCompare({ task: 'script', contentId: ctx.id, onPicked: () => ctx.reload() }),
@@ -181,7 +198,7 @@ const OLD = Object.freeze({
 });
 // record: the recording page (the route's record()); fullai: the old page opened on its "AI voice video" tab (bridges.route.js reads ?tab=)
 const NATIVE = Object.freeze({
-  regenerate, reject, cancel, variant: hinglish, export: exportIt,
+  regenerate, reject, cancel, variant: hinglish, export: exportIt, riso: risoReel,
   moreTools: (ctx) => ctx.go(`#/videos/${enc(ctx.id)}/tools`),
   record: (ctx) => ctx.go(`#/record/${enc(ctx.id)}`),
   fullai: (ctx) => ctx.go(`#/videos/${enc(ctx.id)}/tools?tab=fullai`),

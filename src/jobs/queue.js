@@ -16,6 +16,7 @@ export const ASK_AGAIN_ONLY = Object.freeze({
   // A retry from the job list would skip the route's checks (accepted pick, one job per episode, laptop only).
   'riso.timeline': 'Build the timing again from the episode page',
   'riso.stills': 'Make the stills again from the episode page',
+  'riso.from_content': 'Press Riso reel again on the video page',
   'riso.pick': 'Pick the takes again from the episode page',
   'riso.render': 'Start the render again from the episode page',
   'riso.gate': 'Render again from the episode page: the quality check runs after it',

@@ -67,6 +67,7 @@ import { risoFileJob } from '../riso/file/riso-file-job.js';
 // Phase 4–5: timeline, stills, pick jobs
 import { risoTimelineJob } from './riso-timeline.js';
 import { risoStillsJob } from './riso-stills.js';
+import { risoFromContentJob } from './riso-from-content.js';
 import { risoPickJob } from './riso-pick.js';
 // Phase 6: riso voice runs on Kaggle
 import { dispatchRisoVoiceRun } from '../riso/voice/dispatch.js';
@@ -709,6 +710,10 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Phase 4: capture one still per line and build a contact sheet.
     // Payload: { stepId }
     'riso.stills': (payload, ctx) => risoStillsJob(payload, { db, getSettings, log: ctx.log, signal: ctx.signal, job: ctx.job }),
+
+    // "Riso reel" on the video page: the script -> a reel folder -> stills with estimated timing.
+    // Payload: { stepId }
+    'riso.from_content': (payload, ctx) => risoFromContentJob(payload, { db, secrets, getSettings, log: ctx.log, signal: ctx.signal }),
 
     // Phase 5: run pick.py to pick takes by heard text.
     // Payload: { stepId, overrides?, style? }

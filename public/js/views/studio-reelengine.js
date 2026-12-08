@@ -2,7 +2,7 @@
 // follows the job (a bar, the last events, Stop) and shows the result: a preview video, or the filed item and its video.
 // CSP: no inline styles, no inline handlers. html`` escapes all data; a link from the server is drawn only in the exact shape the
 // app writes. The drawing is pure (reelEngineView) so tests can check it without a browser; the wiring below it is thin.
-import { api, act, html, mount, remount, fmtDate, badge } from '../lib.js';
+import { api, act, html, modal, mount, remount, fmtDate, badge } from '../lib.js';
 import { videoHref, settingsHref } from '../app-links.js';
 import { REEL_ENGINE as T } from '../strings.js';
 
@@ -276,4 +276,14 @@ export function mountReelEngine(slot, item, stillShown = () => true) {
     closed = true;
     clearTimeout(timer);
   };
+}
+
+/** The card in its own dialog (the video page's "3D reel" button). */
+export function openReelEngine(item) {
+  let stop = null;
+  modal(T.dialogTitle, html`<p>${T.needsFolder}</p><div data-re-card></div>`.toString(), {
+    wide: true,
+    onMount: (el) => { stop = mountReelEngine(el.querySelector('[data-re-card]'), item); },
+    onClose: () => stop?.(),
+  });
 }

@@ -156,13 +156,14 @@ const EDGE = (sel) => `(() => { const r = document.querySelector('${sel}').getBo
 const IN_ORDER = '(() => { const r = [...document.querySelectorAll("#vdetail .vd-acts .vd-acts__h, #vdetail .vd-acts .btn")].map((e) => { const b = e.getBoundingClientRect(); return { cy: b.top + b.height / 2, left: b.left }; }); return r.length > 0 && r.every((b, i) => i === 0 || b.cy > r[i - 1].cy + 10 || (Math.abs(b.cy - r[i - 1].cy) <= 10 && b.left > r[i - 1].left)); })()';
 
 const REVIEW_GROUPS = [
-  ['Make the video', ['Record yourself', 'AI voice video', 'Add narration or media…', 'AI clips (free)…', 'AI image…', 'Layout and media…', 'Teleprompter…']],
+  ['Make it as', ['AI voice video', '3D reel…']],
+  ['Make the video', ['Record yourself', 'Add narration or media…', 'AI clips (free)…', 'AI image…', 'Layout and media…', 'Teleprompter…']],
   ['Script', ['Regenerate…', 'Compare AI scripts…', 'Make a Hinglish version…']],
   ['This video', ['Write a note about this video…', 'Reject…', 'Covers, shot sheet, hook check', 'Cancel video…']],
 ];
 
 for (const width of [390, 1280]) {
-  test(`${width} px, a video in review: every tool is a visible button in three labelled groups; no menu; nothing off the side; the panel is under the status box (after the tabs on a phone)`, { skip }, async () => {
+  test(`${width} px, a video in review: every tool is a visible button in four labelled groups; no menu; nothing off the side; the panel is under the status box (after the tabs on a phone)`, { skip }, async () => {
     const { evalJs, open, errors } = await boot();
     await open({ width });
     assert.deepEqual(await evalJs(GROUPS), REVIEW_GROUPS);
@@ -199,7 +200,7 @@ for (const width of [390, 1280]) {
     assert.equal(await evalJs('document.getElementById("vd-primary").textContent.trim()'), 'Make the AI voice');
     assert.equal(await evalJs('document.getElementById("vd-secondary").textContent.trim()'), 'Record yourself');
     assert.doesNotMatch(await evalJs('document.getElementById("vdetail").textContent'), /Uploaded narration|Make it again/, 'the old words are gone');
-    assert.deepEqual((await evalJs(GROUPS)).map((g) => g[0]), ['Make the video', 'Script', 'This video']);
+    assert.deepEqual((await evalJs(GROUPS)).map((g) => g[0]), ['Make it as', 'Make the video', 'Script', 'This video']);
     assert.deepEqual(await evalJs(`${TOOLS}.filter((t) => /Record yourself|AI voice video/.test(t))`), [], 'the status box has those two buttons: the panel does not repeat them');
     assert.equal(await evalJs('document.querySelectorAll("#vdetail .vd-acts [data-action=\\"act-record\\"], #vdetail .vd-acts [data-action=\\"act-fullai\\"]").length'), 0, 'not in the panel');
     assert.equal(await evalJs('document.querySelectorAll("#vdetail [data-action=\\"act-fullai\\"], #vdetail [data-action=\\"record\\"]").length'), 2, 'each of the two is on the page once: in the status box');
@@ -212,7 +213,7 @@ for (const width of [390, 1280]) {
       const player = await evalJs(EDGE('#vdetail .vd-player'));
       assert.ok(tools.bottom <= player.top + 1, 'on the phone too: status, tools, then the picture and the tabs');
     } else {
-      assert.ok(tools.bottom - tools.top <= 250, `the whole panel is about 220 px tall at 1280 (it is ${tools.bottom - tools.top})`);
+      assert.ok(tools.bottom - tools.top <= 290, `the whole panel, with the "Make it as" row, is about 280 px tall at 1280 (it is ${tools.bottom - tools.top})`);
     }
     if (width < 600) {
       const small = await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn, #vdetail .statusbox .btn")].map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h < 44)');
@@ -271,9 +272,9 @@ test('Tab walks the tools in the order they are seen, top to bottom, and ends on
   const { evalJs, open, key } = await boot();
   await open({});
   const order = await evalJs('[...document.querySelectorAll("#vdetail .vd-acts .btn")].map((b) => b.dataset.action)');
-  assert.equal(order.length, 14);
+  assert.equal(order.length, 15);
   assert.equal(await evalJs('[...document.querySelectorAll("#vdetail .vd-acts [tabindex]")].length'), 0, 'no tabindex: the page order is the Tab order');
-  await evalJs(`${act('record')}.focus()`);
+  await evalJs(`${act('fullai')}.focus()`);
   const walked = [await evalJs('document.activeElement.dataset.action')];
   for (let i = 1; i < order.length; i += 1) { await key('Tab'); walked.push(await evalJs('document.activeElement.dataset.action')); }
   assert.deepEqual(walked, order);

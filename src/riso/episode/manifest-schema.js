@@ -39,6 +39,9 @@ export const episodeSchema = z.object({
   number: z.number().int().positive(),
   title: z.string().min(1).max(200),
   slug,
+  // the video and script version a folder was made from ("Riso reel" on the video page); a folder made by hand has neither
+  contentId: z.string().min(1).max(120).optional(),
+  versionId: z.string().min(1).max(120).optional(),
 
   // Files Claude writes — relative paths only
   script: relPath,     // research/script_v1.md  — numbered lines

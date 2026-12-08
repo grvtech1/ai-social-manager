@@ -3,6 +3,7 @@
 // Pure: no DOM. The only import is en.settings.js (the Settings sentences, kept in a second file for the 800-line guide).
 import { settingsA, settingsB } from './en.settings.js';
 import { context } from './en.context.js';
+import { risoReel, fromScript } from './en.riso.js';
 
 const deepFreeze = (o) => {
   for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v);
@@ -260,14 +261,16 @@ export const STRINGS = deepFreeze({
     acts: {
       undo: 'Undo',
       failed: 'That did not work: {why}', undoSaid: '{text} Undo is available.',
-      groups: { make: 'Make the video', script: 'Script', video: 'This video' },
+      groups: { makeAs: 'Make it as', make: 'Make the video', script: 'Script', video: 'This video' },
       tools: {
-        record: 'Record yourself', fullai: 'AI voice video', fullaiPhone: 'AI voice video: only on the laptop',
+        fullai: 'AI voice video', fullaiPhone: 'AI voice video: only on the laptop', riso: 'Riso reel', risoPhone: 'Riso reel: only on the laptop', reel3d: '3D reel…', reel3dPhone: '3D reel: only on the laptop',
+        record: 'Record yourself',
         upload: 'Add narration or media…', aiclips: 'AI clips (free)…', aiclipsPhone: 'AI clips: only on the laptop', image: 'AI image…', presenter: 'Layout and media…', prompter: 'Teleprompter…',
         regenerate: 'Regenerate…', compare: 'Compare AI scripts…', variant: 'Make a Hinglish version…',
         export: 'Export for a manual upload', manual: 'I posted it myself…', feedback: 'Write a note about this video…', reject: 'Reject…',
         moreTools: 'Covers, shot sheet, hook check', cancel: 'Cancel video…',
       },
+      riso: risoReel,
       regen: {
         title: 'Regenerate', question: 'What should the app make again?', start: 'Start', keep: 'Keep it',
         qc: 'Check it again', qcSay: 'The checks run again. The video stays as it is.',
@@ -305,7 +308,8 @@ export const STRINGS = deepFreeze({
       },
       phone: {
         title: 'Only on the laptop', aiclips: 'AI clips send your shots to Kaggle, so they start on the laptop. Open this video there.',
-        fullai: 'AI voice video opens pages on the laptop and may send your script to Kaggle, so it starts on the laptop. Open this video there.', ok: 'OK',
+        fullai: 'AI voice video opens pages on the laptop and may send your script to Kaggle, so it starts on the laptop. Open this video there.',
+        riso: 'A Riso reel is drawn on the laptop. Open this video there.', reel3d: 'A 3D reel is made from a folder on the laptop. Open this video there.', ok: 'OK',
       },
       moved: { back: 'Moved back to {when}.' },
     },
@@ -752,6 +756,7 @@ export const STRINGS = deepFreeze({
       timeline_ready: 'Timeline built',
       filed: 'Filed (draft)',
     },
+    fromScript,
     episode: {
       back: 'Series',
       steps: { voice: 'Voice', pick: 'Takes', timeline: 'Timing', stills: 'Stills', render: 'Video', gate: 'Final check', file: 'File' },
