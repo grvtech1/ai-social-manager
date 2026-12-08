@@ -61,6 +61,11 @@ test('a reel with no titles has nothing for the read check, which is not a probl
   assert.match(page(step('done', { count: 9 }), { timeline: timeline({ ok: false, total: 2, lines: [] }) }), /found problems/);
 });
 
+test('each step says its state in plain words; the one with his main button says it is his turn', () => {
+  const badges = [...page(step('done', { count: 9 })).matchAll(/se-step-badge--([a-z]+)">([^<]+)</g)].map(([, state, text]) => [state, text]);
+  assert.deepEqual(badges.slice(0, 3), [['done', 'Ready'], ['turn', 'Your turn'], ['waiting', 'Waiting']]);
+});
+
 test('after the voice: the guessed sheet does not stand for the real pictures', () => {
   const timeline = { id: 'rs_t', kind: 'timeline', status: 'done', created_at: 'b', result_json: JSON.stringify({ voiceDir: 'vo_v1', readcheck: { ok: true, total: 1, lines: [] } }) };
   const section = (out) => out.slice(out.indexOf('data-step="stills"'), out.indexOf('data-step="render"'));

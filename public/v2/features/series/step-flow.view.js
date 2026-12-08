@@ -5,13 +5,13 @@
 // All text in simple English. 44 px touch targets; works at 390 px.
 
 import { STRINGS } from '../../strings/en.js';
+import { statusBadge, stepState } from './status-badge.js';
 import { takesHtml } from './takes.view.js';
 import { stillsHtml } from './stills.view.js';
 import { fromScript, fromScriptHtml } from './from-script.view.js';
 import { videoPlayerHtml, renderProgressHtml, gateResultHtml } from './video.view.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const statusBadge = (s) => `<span class="se-step-badge se-step-badge--${esc(s)}">${esc(s)}</span>`;
 const laptopHint = `<p class="se-phone-hint">Manage this step on the laptop.</p>`;
 const DONE_STATES = new Set(['done', 'accepted']);
 const ACTIVE_STATES = new Set(['queued', 'running']);
@@ -78,7 +78,7 @@ export function voiceSectionHtml({ voiceStep, laptop, activeRunId = null, early 
 
   return `
 <section class="se-step-section" data-step="voice" aria-label="Voice">
-  <h2 class="se-step__heading">Voice ${statusBadge(status)}</h2>
+  <h2 class="se-step__heading">Voice ${statusBadge(stepState(status, body))}</h2>
   ${voiceStep?.stale ? `<p class="se-step-stale">This step is out of date.</p>` : ''}
   ${body}
 </section>`;
@@ -125,7 +125,7 @@ export function pickSectionHtml({ pickStep, voiceStep, takes, overrides = {}, la
 
   return `
 <section class="se-step-section" data-step="pick" aria-label="Takes">
-  <h2 class="se-step__heading">Takes ${statusBadge(status)}</h2>
+  <h2 class="se-step__heading">Takes ${statusBadge(stepState(status, body))}</h2>
   ${pickStep?.stale ? `<p class="se-step-stale">This step is out of date.</p>` : ''}
   ${body}
 </section>`;
@@ -177,7 +177,7 @@ export function timingSectionHtml({ timelineStep, pickStep, laptop }) {
 
   return `
 <section class="se-step-section" data-step="timing" aria-label="Timing">
-  <h2 class="se-step__heading">Timing ${statusBadge(status)}</h2>
+  <h2 class="se-step__heading">Timing ${statusBadge(stepState(status, body))}</h2>
   ${timelineStep?.stale ? `<p class="se-step-stale">This step is out of date.</p>` : ''}
   ${body}
 </section>`;
@@ -206,7 +206,7 @@ export function stillsSectionHtml({ stillsStep, timelineStep, laptop }) {
 
   return `
 <section class="se-step-section" data-step="stills" aria-label="Stills">
-  <h2 class="se-step__heading">Stills ${statusBadge(status)}</h2>
+  <h2 class="se-step__heading">Stills ${statusBadge(stepState(status, body))}</h2>
   ${body}
 </section>`;
 }
@@ -270,7 +270,7 @@ export function renderSectionHtml({ renderStep, gateStep, stillsStep, episodeTit
 
   return `
 <section class="se-step-section" data-step="render" aria-label="Render">
-  <h2 class="se-step__heading">Video ${statusBadge(status)}</h2>
+  <h2 class="se-step__heading">Video ${statusBadge(stepState(status, body))}</h2>
   ${renderStep?.stale ? `<p class="se-step-stale">This step is out of date.</p>` : ''}
   ${body}
 </section>`;

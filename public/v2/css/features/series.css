@@ -79,16 +79,18 @@
 }
 
 /* ---- Episode detail ---- */
-[data-kind="v2"] .se-page {
-  padding: 1.5rem;
+/* The title, the steps and the file box are one column. */
+[data-kind="v2"] :is(.se-page, .se-step-flow-wrap, .se-file-panel-wrap) {
+  box-sizing: border-box;
+  width: 100%;
   max-width: 56rem;
-  margin: 0 auto;
+  margin-inline: auto;
 }
 
 [data-kind="v2"] .se-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 1rem;
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
   margin-block-end: 1.5rem;
 }
 
@@ -97,13 +99,19 @@
   min-height: 2.75rem;
   display: inline-flex;
   align-items: center;
+  color: var(--pp-text);
+  font-weight: 600;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
 }
 
 [data-kind="v2"] .se-header__title {
   margin: 0;
-  font-size: 1.25rem;
-  line-height: 1.75rem;
-  font-weight: 700;
+  font-family: var(--pp-font-display);
+  font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2rem);
+  line-height: 1.2;
+  font-weight: var(--pp-display-weight);
+  text-wrap: balance;
 }
 
 [data-kind="v2"] .se-header__series {
@@ -225,32 +233,54 @@
 }
 
 [data-kind="v2"] .se-step-flow {
+  counter-reset: se-step;
   display: flex;
   flex-direction: column;
   gap: 1rem;
 }
 
 [data-kind="v2"] .se-step-section {
-  border: 1px solid var(--pp-border);
-  border-radius: 0.5rem;
-  padding: 1rem 1.25rem;
+  border: var(--pp-stroke-ui, 2px) solid var(--pp-ink-line);
+  border-radius: var(--pp-radius-card);
+  padding: 1.25rem;
+  background: var(--pp-surface-raised);
 }
+/* A step whose turn has not come is quiet. */
+[data-kind="v2"] .se-step-section:has(> .se-step__heading .se-step-badge--waiting) { border-color: var(--pp-border); }
 
 [data-kind="v2"] .se-step__heading {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 1rem;
+  gap: 0.75rem;
+  font-size: 1.125rem;
   font-weight: 700;
   margin: 0 0 0.75rem;
 }
+[data-kind="v2"] .se-step__heading::before {
+  counter-increment: se-step;
+  content: counter(se-step);
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: var(--pp-stroke-ui, 2px) solid var(--pp-ink-line);
+  border-radius: 50%;
+  background: var(--pp-highlight);
+  color: var(--pp-on-stage);
+  font-size: 0.875rem;
+}
+[data-kind="v2"] .se-step__heading:has(.se-step-badge--waiting)::before { background: var(--pp-surface-sunken); border-color: var(--pp-border); color: var(--pp-text-muted); }
+[data-kind="v2"] .se-step__heading:has(:is(.se-step-badge--done, .se-step-badge--accepted))::before { background: var(--pp-success-bg); border-color: var(--pp-success); color: var(--pp-success); }
+[data-kind="v2"] .se-step__heading .se-step-badge { margin-inline-start: auto; }
+[data-kind="v2"] .se-step-links { margin-block: 1rem 0; }
 
 [data-kind="v2"] .se-step-badge {
   display: inline-block;
-  padding: 0.125rem 0.5rem;
+  padding: 0.25rem 0.75rem;
   border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-size: 0.8125rem;
+  font-weight: 600;
   background: var(--pp-surface-sunken);
   color: var(--pp-text-muted);
   vertical-align: middle;
@@ -260,6 +290,7 @@
 [data-kind="v2"] .se-step-badge--accepted { background: var(--pp-success-bg); color: var(--pp-success); }
 [data-kind="v2"] .se-step-badge--running,
 [data-kind="v2"] .se-step-badge--queued { background: var(--pp-accent-soft); color: var(--pp-accent-soft-text); }
+[data-kind="v2"] .se-step-badge--turn { background: var(--pp-highlight); color: var(--pp-on-stage); }
 [data-kind="v2"] .se-step-badge--failed { background: var(--pp-danger-bg); color: var(--pp-danger); }
 
 [data-kind="v2"] .se-step-stale {
@@ -279,10 +310,24 @@
 }
 
 [data-kind="v2"] .se-step-progress {
-  font-size: 0.875rem;
-  color: var(--pp-accent);
-  margin-block-end: 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-weight: 600;
+  margin-block: 0 0.5rem;
 }
+[data-kind="v2"] .se-step-progress::before {
+  content: '';
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2px solid var(--pp-border);
+  border-top-color: var(--pp-text);
+  border-radius: 50%;
+  animation: se-turn 0.9s linear infinite;
+}
+@keyframes se-turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { [data-kind="v2"] .se-step-progress::before { animation: none; } }
 
 [data-kind="v2"] .se-phone-hint {
   font-size: 0.875rem;
@@ -311,6 +356,7 @@
 }
 
 /* Voice dialog host */
+[data-kind="v2"] [data-voice-dialog-host]:empty { display: none; }
 [data-kind="v2"] [data-voice-dialog-host] {
   margin-block-start: 0.75rem;
 }

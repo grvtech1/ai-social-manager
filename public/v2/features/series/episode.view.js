@@ -32,7 +32,7 @@ export function episodeHtml(detail, { fromScript = false } = {}) {
   return `
 <div class="se-page">
   <div class="se-header">
-    <a href="#/series" class="se-header__back btn btn-quiet" aria-label="${escAttr(TE.back)}">&larr; ${escHtml(TE.back)}</a>
+    <a href="#/series" class="se-header__back" aria-label="${escAttr(TE.back)}">&larr; ${escHtml(TE.back)}</a>
     <div class="se-header__meta">
       <span class="se-header__series">${escHtml(ep.series ?? '')}</span>
       <h1 class="se-header__title">${escHtml(title)}</h1>

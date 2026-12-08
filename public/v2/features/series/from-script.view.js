@@ -1,6 +1,7 @@
 // The first section of an episode made from a video's script ("Riso reel" on the video page): what is being done, then one picture per
 // line with guessed timing. It is a look, not a step to accept: the real stills come after the voice.
 import { STRINGS } from '../../strings/en.js';
+import { statusBadge } from './status-badge.js';
 
 const T = STRINGS.series.fromScript;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -28,8 +29,8 @@ function sheet(step, notes) {
 
 function body(step, notes) {
   if (['done', 'accepted'].includes(step.status)) return sheet(step, notes);
-  if (step.status === 'queued') return `<p class="se-step-progress">${esc(T.queued)}</p>`;
-  if (step.status === 'running') return `<p class="se-step-progress">${esc(T.phases[notes.phase] ?? T.phases.script)}</p>`;
+  if (step.status === 'queued') return `<p class="se-step-progress">${esc(T.queued)}</p><p class="se-step-hint">${esc(T.wait)}</p>`;
+  if (step.status === 'running') return `<p class="se-step-progress">${esc(T.phases[notes.phase] ?? T.phases.script)}</p><p class="se-step-hint">${esc(T.wait)}</p>`;
   return `<p class="se-readcheck-fail">${esc(step.error ? `${T.failed} ${step.error}` : T.failed)}</p><p class="se-step-hint">${esc(T.again)}</p>`;
 }
 
@@ -39,8 +40,8 @@ export function fromScriptHtml(step) {
   if (!notes) return '';
   return `
 <section class="se-step-section" data-step="from-script" aria-label="${esc(T.heading)}">
-  <h2 class="se-step__heading">${esc(T.heading)}</h2>
+  <h2 class="se-step__heading">${esc(T.heading)} ${statusBadge(step.status)}</h2>
   ${body(step, notes)}
-  <p><a class="btn btn-quiet" href="#/videos/${encodeURIComponent(notes.contentId)}">${esc(T.video)}</a></p>
+  <p class="se-step-links"><a class="btn" href="#/videos/${encodeURIComponent(notes.contentId)}">${esc(T.video)}</a></p>
 </section>`;
 }

@@ -17,12 +17,31 @@ const STEPS = {
   animated: { ...C.animated, link: (id) => `#/videos/${encodeURIComponent(id)}` },
 };
 
+/** One of the page's own icons (the symbols in index.html). */
+function icon(doc, name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = doc.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'i');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = doc.createElementNS(ns, 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+function span(doc, className, ...children) {
+  const el = doc.createElement('span');
+  el.className = className;
+  el.append(...children);
+  return el;
+}
+
 function buildMainList(doc, { onPick }) {
   // Each row: { target, label, hint, hash }; no hash = a step follows
   const rows = [
-    { target: 'recording', ...C.recording, hash: null },
-    { target: 'animated', ...C.animated, hash: null },
-    { target: 'make-3d', ...C.make3d, hash: '#/make/3d' },
+    { target: 'recording', art: 'camera', ...C.recording, hash: null },
+    { target: 'animated', art: 'film', ...C.animated, hash: null },
+    { target: 'make-3d', art: 'cube', ...C.make3d, hash: '#/make/3d' },
   ];
 
   const list = doc.createElement('ul');
@@ -42,7 +61,7 @@ function buildMainList(doc, { onPick }) {
     hintEl.className = 'chooser-hint';
     hintEl.textContent = row.hint;
 
-    btn.append(labelEl, hintEl);
+    btn.append(span(doc, 'chooser-art', icon(doc, row.art)), span(doc, 'chooser-text', labelEl, hintEl), span(doc, 'chooser-go', icon(doc, 'chev-r')));
     li.append(btn);
     list.append(li);
 

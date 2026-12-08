@@ -780,7 +780,7 @@ export const STRINGS = deepFreeze({
     close: 'Close',
     recording: { label: 'Edit my recording', hint: 'You film yourself. The app joins your best clips and adds captions.', pick: 'Which script is your recording for?' },
     animated: { label: 'AI animated reel', hint: 'No filming. The app makes the voice and the pictures from a script.', pick: 'Choose a script. On the next page, press a button under “Make it as”.' },
-    make3d: { label: '3D reel', hint: 'Needs a 3D folder made ahead.' },
+    make3d: { label: '3D reel', hint: 'Turns a ready 3D scene into a video.' },
     newScript: 'Write a new script',
     noVideos: 'No script is waiting. Write a new one first.',
     videoLoading: 'Loading your videos…',

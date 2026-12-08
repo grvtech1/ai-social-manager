@@ -14,45 +14,63 @@
 .chooser-list {
   list-style: none;
   margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.chooser-list li {
-  border-bottom: 1px solid var(--pp-border);
-}
-
-.chooser-list li:last-child {
-  border-bottom: none;
+  padding: 0 0 var(--pp-space-1);
+  display: grid;
+  gap: var(--pp-space-3);
 }
 
 .chooser-list button {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.25rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--pp-space-4);
   width: 100%;
   min-height: 44px;        /* WCAG 2.5.5 touch target */
-  padding: 1.125rem 1rem;
-  background: none;
-  border: none;
+  padding: var(--pp-space-4);
+  background: var(--pp-surface-raised);
+  border: var(--pp-stroke-ui, 2px) solid var(--pp-ink-line);
+  border-radius: var(--pp-radius-card);
   cursor: pointer;
   text-align: left;
   color: inherit;
   font: inherit;
-  transition: background 0.1s;
+  transition: transform var(--pp-dur-micro) var(--pp-ease-out), box-shadow var(--pp-dur-micro) var(--pp-ease-out);
 }
 
-.chooser-list button:hover,
-.chooser-list button:focus-visible {
-  background: var(--pp-surface-selected);
-  outline: none;
+.chooser-list button:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: var(--pp-shadow-press);
+}
+
+.chooser-list button:active {
+  transform: none;
+  box-shadow: none;
 }
 
 .chooser-list button:focus-visible {
   outline: var(--pp-focus-width) solid var(--pp-focus);
-  outline-offset: -2px;
+  outline-offset: 2px;
+}
+
+.chooser-art {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border: var(--pp-stroke-ui, 2px) solid var(--pp-ink-line);
+  border-radius: var(--pp-radius-ctl);
+  background: var(--pp-stage-idea);
+  color: var(--pp-on-stage);
+}
+[data-chooser-target="animated"] .chooser-art { background: var(--pp-highlight); }
+[data-chooser-target="make-3d"] .chooser-art { background: var(--pp-stage-review); }
+.chooser-art svg.i { width: 1.625rem; height: 1.625rem; }
+
+.chooser-text { display: grid; gap: var(--pp-space-1); min-width: 0; }
+.chooser-go .i { display: block; width: 1.25rem; height: 1.25rem; color: var(--pp-text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .chooser-list button { transition: none; }
 }
 
 .chooser-label {
