@@ -1,0 +1,62 @@
+// App v5: every word on screen, in simple English (no Hinglish, no emoji). Pure: no imports.
+export const STRINGS = Object.freeze({
+  app: Object.freeze({ name: 'AI PopUp', skip: 'Skip to the page' }),
+  top: Object.freeze({
+    search: 'Search your videos',
+    searchKey: 'Ctrl K',
+    needsOne: '{n} thing needs you',
+    needsMany: '{n} things need you',
+  }),
+  home: Object.freeze({
+    title: "What's your next video about?",
+    placeholder: 'Type the topic, for example: Gemini can now do your work for free',
+    write: 'Write the script',
+    writing: 'Starting...',
+    tooShort: 'Write a topic of 5 to 120 characters.',
+    started: 'Writing the script for "{title}". It shows under Scripts.',
+    failed: 'Could not start the script: {why}',
+    looks: 'Your looks',
+    looksNote: 'Real frames from your reels, and what each look is best for.',
+    videos: 'My videos',
+    videosCount: '{n} videos',
+    videosOne: '1 video',
+    seeAll: 'See all {n}',
+    showFewer: 'Show fewer',
+    empty: 'Nothing here yet',
+    noMatch: 'No video matches "{q}"',
+    loadFailed: 'Could not load your videos: {why}',
+    retry: 'Try again',
+    preflightTitle: 'Before you make a video',
+  }),
+  looks: Object.freeze({
+    face: Object.freeze({ label: 'Your face', use: 'hooks and opinions' }),
+    '3d': Object.freeze({ label: '3D', use: 'features, numbers, steps' }),
+    screen: Object.freeze({ label: 'Real screen', use: 'apps and websites' }),
+    riso: Object.freeze({ label: 'Paper drawing', use: 'explaining ideas' }),
+    clip: Object.freeze({ label: 'AI clip', use: 'real-life moments' }),
+    text: Object.freeze({ label: 'Text card', use: 'one big fact', sampleTop: 'One big', sampleMark: 'fact' }),
+  }),
+  board: Object.freeze({
+    scripts: 'Scripts',
+    making: 'Being made',
+    ready: 'Ready to post',
+    posted: 'Posted',
+    note: Object.freeze({
+      idea: 'Waiting for a script',
+      writing: 'Writing the script now',
+      record: 'Script ready',
+      editing: 'Being made now',
+      review: 'Needs your check',
+      ready: 'Ready to post',
+      scheduled: 'Scheduled',
+      publishing: 'Posting now',
+      live: 'Posted',
+      livePlatforms: 'Posted on {platforms}',
+    }),
+  }),
+  checks: Object.freeze({ one: '{n} of {total} check', many: '{n} of {total} checks' }),
+  aiPick: Object.freeze({ tag: 'AI pick', undo: 'Undo' }),
+});
+
+/** '{n} videos' + { n: 3 } -> '3 videos'. Unknown keys stay as written. */
+export const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
