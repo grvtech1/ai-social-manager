@@ -120,9 +120,12 @@ export function pruneLogsAndExports({ db = null, now = new Date(), dryRun = fals
 // The backup vault keeps to the same floor while Google Drive holds its new files on this laptop (vault.js).
 export const MIN_FREE_BYTES = Number(process.env.ASM_MIN_FREE_BYTES) > 0 ? Number(process.env.ASM_MIN_FREE_BYTES) : 3e9;
 
+export const TOOL_CALLS_KEEP_DAYS = 90;
+
 /**
  * Prune high-volume, non-security tables (job_events, ai_cache, health_alerts) older than
- * `olderThanDays`. The audit_log is never pruned in bulk because it contains the security trail
+ * `olderThanDays`; tool_calls (the scorecard's telemetry) are kept TOOL_CALLS_KEEP_DAYS instead.
+ * The audit_log is never pruned in bulk because it contains the security trail
  * (backup.verified, secret.*, account.*, telegram.*, restore.*, settings.update, keyword_dm.*,
  * cover.*, asset.privacy_*) that backup retention and restore-drill logic depends on.
  * Writes a db.pruned audit row and wraps all deletes in one transaction.
@@ -130,17 +133,20 @@ export const MIN_FREE_BYTES = Number(process.env.ASM_MIN_FREE_BYTES) > 0 ? Numbe
  */
 export function pruneDbTables(db, { olderThanDays, now = new Date() } = {}) {
   const cutoff = new Date(now.getTime() - olderThanDays * 86_400_000).toISOString();
-  const del = (table, col) => db.run(`DELETE FROM ${table} WHERE ${col} < ?`, cutoff).changes ?? 0;
+  const toolCallsCutoff = new Date(now.getTime() - TOOL_CALLS_KEEP_DAYS * 86_400_000).toISOString();
+  const del = (table, col, before = cutoff) => db.run(`DELETE FROM ${table} WHERE ${col} < ?`, before).changes ?? 0;
   let jobEvents = 0;
   let aiCache = 0;
   let healthAlerts = 0;
+  let toolCalls = 0;
   db.tx(() => {
     jobEvents = del('job_events', 'at');
     aiCache = del('ai_cache', 'created_at');
     healthAlerts = del('health_alerts', 'sent_at');
+    toolCalls = del('tool_calls', 'started_at', toolCallsCutoff);
   });
-  db.audit('system', 'db.pruned', null, { olderThanDays, jobEvents, aiCache, healthAlerts, cutoff });
-  return { jobEvents, aiCache, healthAlerts };
+  db.audit('system', 'db.pruned', null, { olderThanDays, jobEvents, aiCache, healthAlerts, toolCalls, cutoff });
+  return { jobEvents, aiCache, healthAlerts, toolCalls };
 }
 
 /** Refuse to start a render on a nearly full disk (it would fail half-way and could stop SQLite writing). */

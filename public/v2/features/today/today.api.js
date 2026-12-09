@@ -10,7 +10,7 @@ import { STRINGS } from '../../strings/en.js';
 import { publishContext } from '../videos/publishing.model.js';
 
 const T = STRINGS.today;
-export const TODAY_QUERIES = Object.freeze(['today:pulse', 'today:jobs', 'today:accounts', 'today:brief', 'today:mine']);
+export const TODAY_QUERIES = Object.freeze(['today:pulse', 'today:jobs', 'today:accounts', 'today:brief', 'today:mine', 'today:preflight']);
 const DETAIL_KEY = 'today:detail:';
 const OVERVIEW_TTL_MS = 2_000; // the same key and time the shared app data uses: one request
 const EXTRA_TTL_MS = 10_000; // plan, accounts, my videos: a refresh after a job change must not ask them again
@@ -73,17 +73,32 @@ export async function loadToday(deps = {}) {
     soft(get('today:mine', '/api/my-videos'), null),
     soft(deps.settings === undefined ? lazySettings() : Promise.resolve(deps.settings), null),
     soft(deps.aiPause === undefined ? lazyAiPause() : Promise.resolve(deps.aiPause), null),
+    soft(get('today:preflight', '/api/preflight'), null),
   ]);
   extras.catch(() => {}); // awaited below; this only stops a stray "unhandled rejection" when the core fails first
   const [overview] = await Promise.all([get('app:overview', '/api/overview', { ttl: OVERVIEW_TTL_MS }), appData.load()]);
   const shared = appData.store.get();
   if (!shared.snapshot) throw new Error(shared.error || STRINGS.today.loadFailed);
-  const [pulse, running, accounts, brief, mine, settings, aiPause] = await extras;
+  const [pulse, running, accounts, brief, mine, settings, aiPause, preflight] = await extras;
   const lead = nextAction({ videos: shared.snapshot.videos, overview, accounts, settings });
   const detail = lead.kind === 'ready' && lead.video
     ? await soft(get(`${DETAIL_KEY}${lead.video.id}`, `/api/content/${encodeURIComponent(lead.video.id)}`, { ttl: 0 }).then(detailOf), null)
     : null;
-  return { snapshot: shared.snapshot, overview, accounts, settings, aiPause, pulse, running: Array.isArray(running) ? running : [], brief, mine, detail };
+  return { snapshot: shared.snapshot, overview, accounts, settings, aiPause, pulse, running: Array.isArray(running) ? running : [], brief, mine, detail, preflight };
+}
+
+// ---------- the preflight (GET /api/preflight) ----------
+const PREFLIGHT_SEVERITY = Object.freeze({ block: 'danger', warn: 'warning' });
+const preflightRow = (c) => ({ id: `preflight-${c.id}`, severity: PREFLIGHT_SEVERITY[c.level], icon: 'alert', short: String(c.message), detail: String(c.fix ?? ''), button: { label: T.openSystem, href: '#/settings/system' } });
+
+/** The band's rows plus the preflight's warn / block checks (one the overview already reports is not repeated), danger first. */
+function withPreflight(rows, preflight) {
+  const checks = Array.isArray(preflight?.checks) ? preflight.checks.filter((c) => PREFLIGHT_SEVERITY[c?.level]) : [];
+  if (!checks.length) return rows;
+  const shown = new Set(rows.map((r) => r.short));
+  const all = [...rows, ...checks.map(preflightRow).filter((r) => !shown.has(r.short))];
+  const rank = (r) => (r.severity === 'danger' ? 0 : 1);
+  return Object.freeze(all.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map((x) => Object.freeze(x.r)));
 }
 
 // ---------- the lead card ----------
@@ -192,11 +207,14 @@ function stripOf(now, tz) {
 
 /** The page model. Every number in it comes from the one snapshot. `now` and `tz` are parameters (tests); `laptop` false = this is the phone. */
 export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata', laptop = true } = {}) {
-  const { snapshot: snap, overview, accounts = null, settings = null, pulse = null, running = [], detail = null, aiPause = null } = inputs;
-  const day = daySummary(snap);
+  const { snapshot: snap, overview, accounts = null, settings = null, pulse = null, running = [], detail = null, aiPause = null, preflight = null } = inputs;
   const next = nextAction({ videos: snap.videos, overview, accounts, settings });
   const workerPaused = snap.problems.some((r) => r.id === 'worker-paused');
-  const rows = aiPause ? buildProblems(overview, { videos: snap.videos, workerPaused, aiPause, now }) : snap.problems;
+  const base = aiPause ? buildProblems(overview, { videos: snap.videos, workerPaused, aiPause, now }) : snap.problems;
+  const rows = withPreflight(base, preflight);
+  // Preflight rows count as problems too: the day line, the badge and the hero never say "all clear" beside a preflight block.
+  const counted = rows.length > base.length ? { ...snap, problemCount: snap.problemCount + rows.length - base.length } : snap;
+  const day = daySummary(counted);
   return Object.freeze({
     status: 'ready',
     strip: stripOf(now, tz),
@@ -204,10 +222,10 @@ export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata', lapt
     day,
     summary: day.text,
     empty: day.empty,
-    badge: appCountsDetail(snap),
+    badge: appCountsDetail(counted),
     problems: laptop ? rows : phoneProblems(rows),
     jobsLine: jobsLineOf(running, pulse),
-    hero: heroOf(next, { detail, problemCount: snap.problemCount, laptop }),
+    hero: heroOf(next, { detail, problemCount: counted.problemCount, laptop }),
     film: { counts: snap.counts, needsYou: snap.needsYou },
     queue: queueOf(snap.videos, { now, tz }),
     record: recordOf(snap.videos),

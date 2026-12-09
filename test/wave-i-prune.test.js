@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
-import { pruneDbTables } from '../src/ops/prune.js';
+import { pruneDbTables, TOOL_CALLS_KEEP_DAYS } from '../src/ops/prune.js';
+import { recordToolCall } from '../src/ops/tool-calls.js';
 import { nowIso } from '../src/core/util.js';
 
 function insertAuditRow(db, action, daysAgo = 60) {
@@ -104,4 +105,20 @@ test('pruneDbTables: audit_log rows are NOT pruned (no allowlisted action qualif
   // The db.pruned row is added, so total >= before
   const after = db.get('SELECT COUNT(*) AS n FROM audit_log').n;
   assert.ok(after >= before, 'audit_log must not shrink below its pre-prune count');
+});
+
+test('pruneDbTables: tool_calls older than 90 days are removed, newer ones kept, whatever olderThanDays is', () => {
+  const db = freshDb();
+  const at = (daysAgo) => Date.now() - daysAgo * 86_400_000;
+  recordToolCall(db, { kind: 'llm', provider: 'gemini', startedMs: at(100), durationMs: 5, ok: true });
+  recordToolCall(db, { kind: 'llm', provider: 'gemini', startedMs: at(120), durationMs: 5, ok: false, errorCode: 'x' });
+  recordToolCall(db, { kind: 'llm', provider: 'gemini', startedMs: at(80), durationMs: 5, ok: true });
+  recordToolCall(db, { kind: 'llm', provider: 'gemini', startedMs: at(1), durationMs: 5, ok: true });
+
+  const result = pruneDbTables(db, { olderThanDays: 30 });
+
+  assert.equal(result.toolCalls, 2);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM tool_calls').n, 2);
+  assert.equal(TOOL_CALLS_KEEP_DAYS, 90);
+  assert.equal(JSON.parse(db.get("SELECT details_json FROM audit_log WHERE action = 'db.pruned'").details_json).toolCalls, 2);
 });

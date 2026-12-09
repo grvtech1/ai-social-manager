@@ -43,26 +43,33 @@ export function locateFfmpeg() {
 }
 
 // The version line, read once per server run like `located` (5 Dec: /api/overview ran `ffmpeg -version` with spawnSync on
-// every call, ~70 ms of a blocked event loop per Today load). Only a real answer is kept, so a missing FFmpeg is found
-// once installed. `run` and `locate` are for tests.
+// every call, ~70 ms of a blocked event loop per Today load). A real answer is kept for the run; a missing FFmpeg is
+// remembered for MISSING_RETRY_MS only (the preflight panel asked again on every load), so one installed later is still found.
+// `run`, `locate` and `now` are for tests.
+const MISSING_RETRY_MS = 60_000;
 let versionLine = null;
+let missingAt = null;
 
-export function ffmpegVersion({ run = spawnSync, locate = locateFfmpeg } = {}) {
+export function ffmpegVersion({ run = spawnSync, locate = locateFfmpeg, now = Date.now } = {}) {
   if (versionLine) return versionLine;
+  if (missingAt !== null && now() - missingAt < MISSING_RETRY_MS) return null;
   try {
     const { ffmpeg } = locate();
     const r = run(ffmpeg, ['-hide_banner', '-version'], { encoding: 'utf8', windowsHide: true });
-    const line = r.stdout.split('\n')[0]?.trim() ?? null;
-    if (line) versionLine = line;
+    const line = r.stdout.split('\n')[0]?.trim();
+    if (!line) { missingAt = now(); return null; } // an empty answer is held like a missing FFmpeg
+    versionLine = line;
     return line;
   } catch {
+    missingAt = now();
     return null;
   }
 }
 
-/** Tests only: forget the remembered version line. */
+/** Tests only: forget the remembered version line and the missing mark. */
 export function resetFfmpegVersionCache() {
   versionLine = null;
+  missingAt = null;
 }
 
 /**

@@ -185,7 +185,7 @@ export function usageByOwner(db, { now = new Date(), ledgerFile = defaultLedger(
   return Object.fromEntries([...out].map(([k, v]) => [k, Math.round(v)]));
 }
 
-const budgetMinutes = (settings) => Math.round(Number(settings.cloud?.weeklyGpuHours ?? 30) * 60);
+export const budgetMinutes = (settings) => Math.round(Number(settings.cloud?.weeklyGpuHours ?? 30) * 60);
 const minutesOf = (usage, owner) => (owner && Object.hasOwn(usage, owner) ? usage[owner] : 0);
 
 /** True when an account has used its week's GPU less the reserve: new work goes to this PC instead. */
