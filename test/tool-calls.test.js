@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { freshDb, settingsFor } from './helpers.js';
-import { structuredCall } from '../src/ai/llm.js';
+import { structuredCall, recorded } from '../src/ai/llm.js';
 import { recordToolCall } from '../src/ops/tool-calls.js';
 
 const schema = z.object({ title: z.string() });
@@ -87,4 +87,15 @@ test('recording never throws into the AI call (table gone, no db, bad clock)', a
   assert.ok(warned.some((m) => /tool_calls/.test(m)), 'the failure is logged');
   assert.doesNotThrow(() => recordToolCall(null, { kind: 'llm', provider: 'x', startedMs: 0, durationMs: 1, ok: true }));
   assert.doesNotThrow(() => recordToolCall(freshDb('tool-calls'), { kind: 'llm', provider: 'x', startedMs: Number.NaN, durationMs: 1, ok: true }));
+});
+
+test('telemetry cannot replace the provider error or result: a throwing clock changes nothing the caller sees', async () => {
+  const db = freshDb('tool-calls');
+  const badClock = () => { throw new Error('clock broke'); };
+  const providerError = Object.assign(new Error('provider said no'), { code: 'ai_unavailable' });
+  await assert.rejects(
+    recorded({ db, now: badClock, task: 'variant' }, 'gemini', async () => { throw providerError; }),
+    (err) => err === providerError,
+  );
+  assert.equal(await recorded({ db, now: badClock, task: 'variant' }, 'gemini', async () => 'answer'), 'answer');
 });

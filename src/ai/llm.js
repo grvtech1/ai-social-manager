@@ -192,17 +192,20 @@ function cachedAnswer(call, leg, model, cacheKey) {
   return { data: parsed.data, provider: leg.id, model, cached: true, usd: 0 };
 }
 
-/** One provider request (or an ai_cache hit) into tool_calls: ok, or its error code. recordToolCall never throws. */
+/** One provider request (or an ai_cache hit) into tool_calls: ok, or its error code. Never throws: a broken clock must not hide the real answer or error. */
 function noteCall(call, provider, startedMs, err = null, cacheHit = false) {
-  recordToolCall(call.db, {
-    kind: 'llm', provider, task: call.costOperation ?? call.task, startedMs, durationMs: (call.now ?? Date.now)() - startedMs,
-    ok: !err, errorCode: err ? String(err.code) : null, cacheHit, contentId: call.contentId,
-  });
+  try {
+    recordToolCall(call.db, {
+      kind: 'llm', provider, task: call.costOperation ?? call.task, startedMs, durationMs: (call.now ?? Date.now)() - startedMs,
+      ok: !err, errorCode: err ? String(err.code) : null, cacheHit, contentId: call.contentId,
+    });
+  } catch { /* telemetry only */ }
 }
 
 /** Send one provider request and record it in tool_calls; the request's own result or error is passed on unchanged. */
-async function recorded(call, provider, request) {
-  const startedMs = (call.now ?? Date.now)();
+export async function recorded(call, provider, request) {
+  let startedMs;
+  try { startedMs = (call.now ?? Date.now)(); } catch { startedMs = Date.now(); }
   let result;
   try {
     result = await request();
