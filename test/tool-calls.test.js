@@ -81,7 +81,7 @@ test('recording never throws into the AI call (table gone, no db, bad clock)', a
   db.raw.exec('DROP TABLE tool_calls');
   t.mock.method(globalThis, 'fetch', routes([['generativelanguage.googleapis.com', good]]));
   const warned = [];
-  t.mock.method(console, 'warn', (m) => warned.push(String(m)));
+  t.mock.method(process.stderr, 'write', (m) => { warned.push(String(m)); return true; }); // the app logger writes warnings to stderr
   const res = await structuredCall(call(db, settingsFor(db, FREE_ONLY)));
   assert.deepEqual(res.data, { title: 'ok' });
   assert.ok(warned.some((m) => /tool_calls/.test(m)), 'the failure is logged');

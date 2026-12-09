@@ -1,11 +1,14 @@
 // tool_calls telemetry (migration 33): one row per AI provider request, for the scorecard and the preflight panel.
 // Recording must never break the call it measures: every failure is caught and logged.
+import { createLogger } from '../core/logger.js';
+
+const appLog = createLogger();
 
 /**
  * row = { kind, provider, task?, startedMs, durationMs, ok, errorCode?, cacheHit?, contentId? }. Never throws.
- * `log` = anything with warn(); console by default.
+ * `log` = anything with warn(); the app logger (stderr, secrets redacted) by default.
  */
-export function recordToolCall(db, row, { log = console } = {}) {
+export function recordToolCall(db, row, { log = appLog } = {}) {
   if (!db) return;
   try {
     db.run(
