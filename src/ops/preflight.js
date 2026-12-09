@@ -15,6 +15,7 @@ import { signInEndingAlert } from '../web/api-core.js';
 const PLATFORMS = Object.freeze([['instagram', 'Instagram'], ['facebook', 'Facebook'], ['youtube', 'YouTube']]);
 const AUTH_ERROR = /invalid_grant|revoked|expired/i; // the same test as the connection doctor (src/ops/health.js)
 export const AI_FAIL_WARN = 3;
+export const AI_FAIL_WARN_SHARE = 0.2;
 const AI_WINDOW_MS = 86_400_000;
 const DRIVE = /^([A-Za-z]):[\\/]/;
 
@@ -98,12 +99,12 @@ export function kaggleCheck({ usage, budgetMinutes, over }) {
 
 /**
  * AI provider requests of the last 24 hours (tool_calls); null = no record yet. Free legs hit their quota by design and the
- * fallback chain recovers, so it warns only when at least AI_FAIL_WARN requests failed AND they are more than half of them.
+ * fallback chain recovers, so it warns only when at least AI_FAIL_WARN requests failed AND they are MORE than AI_FAIL_WARN_SHARE (20%) of them.
  */
 export function aiCheck({ calls }) {
   if (!calls || !calls.length) return check('ai', 'ok', 'No AI calls recorded in the last 24 hours');
   const failed = calls.filter((c) => !c.ok);
-  if (failed.length < AI_FAIL_WARN || failed.length * 2 <= calls.length) return check('ai', 'ok', `AI calls in the last 24 hours: ${calls.length}, ${failed.length} failed`);
+  if (failed.length < AI_FAIL_WARN || failed.length / calls.length <= AI_FAIL_WARN_SHARE) return check('ai', 'ok', `AI calls in the last 24 hours: ${calls.length}, ${failed.length} failed`);
   const counts = Object.entries(failed.reduce((acc, c) => ({ ...acc, [c.provider]: (acc[c.provider] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
   return check('ai', 'warn', `${failed.length} AI calls failed in the last 24 hours (${counts.map(([p, n]) => `${p} ${n}`).join(', ')})`,
     'The app tries the other free AIs by itself. If scripts keep failing, check the keys in Settings → AI.');

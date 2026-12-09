@@ -82,9 +82,15 @@ test('kaggle: hours this week of the busiest account; over budget warns', () => 
   assert.equal(kaggleCheck({ usage: {}, budgetMinutes: 1800, over: () => false }).level, 'ok');
 });
 
-test('AI providers: failures that are half or less of the calls (quota hits the chain recovered from) stay ok', () => {
-  const calls = [...Array(3).fill({ provider: 'gemini', ok: 0 }), ...Array(10).fill({ provider: 'openrouter', ok: 1 })];
-  assert.equal(aiCheck({ calls }).level, 'ok');
+const aiCalls = (failed, total) => [...Array(failed).fill({ provider: 'gemini', ok: 0 }), ...Array(total - failed).fill({ provider: 'openrouter', ok: 1 })];
+
+test('AI providers: warns only when MORE than 20% of the calls failed AND at least 3 failed', () => {
+  assert.equal(aiCheck({ calls: aiCalls(3, 10) }).level, 'warn', '3 of 10 = 30%');
+  assert.equal(aiCheck({ calls: aiCalls(2, 10) }).level, 'ok', '20% exactly is not more than 20%');
+  assert.equal(aiCheck({ calls: aiCalls(2, 3) }).level, 'ok', 'below the minimum of 3 failures');
+  assert.equal(aiCheck({ calls: aiCalls(3, 20) }).level, 'ok', '3 of 20 = 15%');
+  assert.equal(aiCheck({ calls: aiCalls(4, 20) }).level, 'ok', '4 of 20 = 20% exactly');
+  assert.equal(aiCheck({ calls: aiCalls(5, 20) }).level, 'warn', '5 of 20 = 25%');
 });
 
 test('AI providers: no record yet is ok; 3 or more failures in 24 h (most calls) warn with the providers named', () => {
