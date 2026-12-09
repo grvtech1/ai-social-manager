@@ -289,6 +289,7 @@ const TABLE = {
   '/api/accounts': CONNECTED,
   '/api/brief': { sections: [] },
   '/api/my-videos': { videos: [] },
+  '/api/preflight': { checks: [] }, // v3 step 0: the read-only preflight panel joins the band (test/v2-today-preflight.test.js)
 };
 
 test('loader: asks exactly the Today endpoints through query(), the shared overview under the shared key', async () => {

@@ -1,0 +1,144 @@
+// Step 0 of the v3 plan: the read-only preflight panel (GET /api/preflight). Before work starts, it says in simple English what
+// would stop it: disk space under the render floor, a second drive that is not connected, missing tools, sign-ins that end
+// within 7 days or have ended, Kaggle GPU hours this week, and recent AI provider failures (tool_calls). It reads only.
+// Every check: { id, ok, level: 'ok' | 'warn' | 'block', message, fix }. Token values and account error texts are never shown.
+import fs from 'node:fs';
+import { paths } from '../config.js';
+import { assertDiskSpace, MIN_FREE_BYTES } from './prune.js';
+import { localTools } from '../core/local-tools.js';
+import { ffmpegVersion as realFfmpegVersion } from '../media/ffmpeg.js';
+import { fasterWhisperFiles } from '../media/asr-faster-whisper.js';
+import { zonosTools } from '../voice/zonos-tools.js';
+import { budgetMinutes as weekBudget, overBudget, usageByOwner } from '../cloud/accounts.js';
+import { signInEndingAlert } from '../web/api-core.js';
+
+const PLATFORMS = Object.freeze([['instagram', 'Instagram'], ['facebook', 'Facebook'], ['youtube', 'YouTube']]);
+const AUTH_ERROR = /invalid_grant|revoked|expired/i; // the same test as the connection doctor (src/ops/health.js)
+export const AI_FAIL_WARN = 3;
+const AI_WINDOW_MS = 86_400_000;
+const DRIVE = /^([A-Za-z]):[\\/]/;
+
+const check = (id, level, message, fix = '') => Object.freeze({ id, ok: level === 'ok', level, message, fix: level === 'ok' ? '' : fix });
+const gb = (bytes) => (bytes / 1e9).toFixed(1);
+
+/** The data folder's disk against the render floor (assertDiskSpace's own threshold and words). */
+export function diskCheck({ dir, statfs }) {
+  try {
+    assertDiskSpace(dir, { statfs });
+  } catch (err) {
+    return check('disk', 'block', err.message, `${err.hint} Renders are blocked until then.`);
+  }
+  let free = Number.NaN;
+  try { const s = statfs(dir); free = Number(s.bavail) * Number(s.bsize); } catch { /* unknown below */ }
+  if (!Number.isFinite(free)) return check('disk', 'warn', 'Free disk space could not be read', 'Check the disk in Windows Explorer.');
+  return check('disk', 'ok', `Disk: ${gb(free)} GB free (a render needs ${gb(MIN_FREE_BYTES)} GB)`);
+}
+
+/** Each other drive named in data/local-tools.json (D: for scratch, ZONOS ...): connected or not, and what needs it. */
+export function driveChecks({ tools, dataDir, exists }) {
+  const home = DRIVE.exec(`${dataDir}\\`)?.[1]?.toUpperCase();
+  const byDrive = Object.entries(tools)
+    .filter(([, v]) => typeof v === 'string' && DRIVE.test(v))
+    .map(([k, v]) => [DRIVE.exec(v)[1].toUpperCase(), k])
+    .filter(([d]) => d !== home)
+    .reduce((acc, [d, k]) => ({ ...acc, [d]: [...(acc[d] ?? []), k] }), {});
+  return Object.entries(byDrive).map(([d, keys]) => (exists(`${d}:\\`)
+    ? check(`drive-${d.toLowerCase()}`, 'ok', `${d}: is connected`)
+    : check(`drive-${d.toLowerCase()}`, 'warn', `${d}: is not connected`, `Plug in the ${d}: drive. Until then these cannot run: ${keys.join(', ')} (data\\local-tools.json).`)));
+}
+
+export function ffmpegCheck({ version }) {
+  return version()
+    ? check('ffmpeg', 'ok', 'FFmpeg is ready')
+    : check('ffmpeg', 'block', 'The video tools (FFmpeg) are missing, so videos cannot be made', 'Run scripts\\setup.ps1 to fix it.');
+}
+
+export function whisperCheck({ ready }) {
+  return ready()
+    ? check('whisper', 'ok', 'Offline Whisper is ready')
+    : check('whisper', 'warn', 'Offline Whisper is not set up', 'Name its Python and model folder (fasterWhisperPython, fasterWhisperModelDir) in data\\local-tools.json.');
+}
+
+export function zonosCheck({ zonos }) {
+  const { missing } = zonos();
+  return missing.length
+    ? check('zonos', 'warn', missing.join('; '), 'Set zonosDir and risoVoiceRefDir in data\\local-tools.json; if they are on D:, connect it.')
+    : check('zonos', 'ok', 'ZONOS voice is ready');
+}
+
+function firstSentence(text) {
+  const m = /^(.+?)[.!?]\s+(.+)$/s.exec(text);
+  return m ? { message: m[1], fix: m[2] } : { message: text, fix: '' };
+}
+
+/** One check per connected (or expired) account. Instagram's end date is real; YouTube's 1-hour token renews, so its error decides. */
+export function tokenChecks({ accounts, now, timeZone }) {
+  return PLATFORMS.flatMap(([platform, label]) => {
+    const a = accounts.find((x) => x.platform === platform);
+    const id = `token-${platform}`;
+    if (!a || !['connected', 'expired', 'error'].includes(a.status)) return [];
+    if (a.status === 'expired') return [check(id, 'block', `${label} sign-in has ended`, 'Reconnect now; it takes about 1 minute.')];
+    if (a.status === 'error') return [check(id, 'block', `${label} has a connection problem`, 'Reconnect it on the Accounts page.')];
+    const ending = signInEndingAlert(platform, a, now, timeZone);
+    if (ending) { const s = firstSentence(ending.text); return [check(id, ending.level === 'danger' ? 'block' : 'warn', s.message, s.fix)]; }
+    if (AUTH_ERROR.test(a.last_error ?? '')) return [check(id, 'block', `${label} sign-in needs renewing`, 'Reconnect it on the Accounts page.')];
+    return [check(id, 'ok', `${label} sign-in is fine`)];
+  });
+}
+
+/** The busiest Kaggle account's GPU hours this week (account names stay out of the text). */
+export function kaggleCheck({ usage, budgetMinutes, over }) {
+  const [owner, minutes] = Object.entries(usage).sort((a, b) => b[1] - a[1])[0] ?? [];
+  const hours = `${((minutes ?? 0) / 60).toFixed(1)} of ${Math.round(budgetMinutes / 60)} GPU hours`;
+  if (!owner) return check('kaggle', 'ok', 'Kaggle: no GPU use this week');
+  return over(owner)
+    ? check('kaggle', 'warn', `Kaggle GPU week nearly used up (${hours})`, 'New GPU work runs on this PC until the Kaggle week resets, or add another Kaggle account.')
+    : check('kaggle', 'ok', `Kaggle: ${hours} used this week (busiest account)`);
+}
+
+/** AI provider requests of the last 24 hours (tool_calls); null = no record yet. */
+export function aiCheck({ calls }) {
+  if (!calls || !calls.length) return check('ai', 'ok', 'No AI calls recorded in the last 24 hours');
+  const failed = calls.filter((c) => !c.ok);
+  if (failed.length < AI_FAIL_WARN) return check('ai', 'ok', `AI calls in the last 24 hours: ${calls.length}, ${failed.length} failed`);
+  const counts = Object.entries(failed.reduce((acc, c) => ({ ...acc, [c.provider]: (acc[c.provider] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
+  return check('ai', 'warn', `${failed.length} AI calls failed in the last 24 hours (${counts.map(([p, n]) => `${p} ${n}`).join(', ')})`,
+    'The app tries the other free AIs by itself. If scripts keep failing, check the keys in Settings → AI.');
+}
+
+function recentCalls(db, now) {
+  try {
+    return db.all("SELECT provider, ok FROM tool_calls WHERE kind = 'llm' AND cache_hit = 0 AND started_at >= ?", new Date(now - AI_WINDOW_MS).toISOString());
+  } catch {
+    return null; // no tool_calls table yet
+  }
+}
+
+/** A check that throws becomes a warning (the panel never fails because one check did). */
+function safe(id, fn, log) {
+  try {
+    const out = fn();
+    return Array.isArray(out) ? out : [out];
+  } catch (err) {
+    log.warn(`preflight: the ${id} check failed (${err.message})`);
+    return [check(id, 'warn', `${id[0].toUpperCase()}${id.slice(1)} could not be checked`, 'See the app log for the reason.')];
+  }
+}
+
+/** All checks, read-only. `deps` replace the real disk, files, tools and Kaggle meter in tests. */
+export function runPreflight({ db, settings, now = Date.now(), deps = {}, log = console }) {
+  const d = {
+    statfs: fs.statfsSync, dataDir: paths.data, exists: fs.existsSync, ffmpegVersion: () => realFfmpegVersion(), whisperReady: () => fasterWhisperFiles(),
+    zonos: () => zonosTools(), kaggleUsage: (opts) => usageByOwner(db, opts), ...deps,
+  };
+  return [
+    ...safe('disk', () => diskCheck({ dir: d.dataDir, statfs: d.statfs }), log),
+    ...safe('drive', () => driveChecks({ tools: d.tools ?? localTools(), dataDir: d.dataDir, exists: d.exists }), log),
+    ...safe('ffmpeg', () => ffmpegCheck({ version: d.ffmpegVersion }), log),
+    ...safe('whisper', () => whisperCheck({ ready: d.whisperReady }), log),
+    ...safe('zonos', () => zonosCheck({ zonos: d.zonos }), log),
+    ...safe('tokens', () => tokenChecks({ accounts: db.all('SELECT platform, status, token_expires_at, last_error FROM accounts'), now, timeZone: settings.publishing.timezone }), log),
+    ...safe('kaggle', () => kaggleCheck({ usage: d.kaggleUsage({ now: new Date(now) }), budgetMinutes: weekBudget(settings), over: (owner) => overBudget(db, settings, owner, { now: new Date(now) }) }), log),
+    ...safe('ai', () => aiCheck({ calls: recentCalls(db, now) }), log),
+  ];
+}
