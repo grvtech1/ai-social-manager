@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { preflightRows, LOOKS, MIX_LOOKS, checkTopic, needsText, checksText } from '../public/v5/features/home/home.model.js';
+import { preflightRows, LOOKS, MIX_LOOKS, checkTopic, needsText, checksText, isSubmitKey } from '../public/v5/features/home/home.model.js';
 
 test('preflightRows: block rows first, then warn rows; ok checks are not shown', () => {
   const rows = preflightRows({ checks: [
@@ -73,4 +73,12 @@ test('checksText: a hook score has no number yet, so it reads "N of M checks"', 
   assert.equal(checksText(4, 5), '4 of 5 checks');
   assert.equal(checksText(1, 1), '1 of 1 check');
   assert.equal(checksText(null, 5), '');
+});
+
+test('isSubmitKey: Enter submits, but not with Shift and not while an IME is composing a word', () => {
+  assert.equal(isSubmitKey({ key: 'Enter', shiftKey: false, isComposing: false }), true);
+  assert.equal(isSubmitKey({ key: 'Enter' }), true);
+  assert.equal(isSubmitKey({ key: 'Enter', shiftKey: true }), false);
+  assert.equal(isSubmitKey({ key: 'Enter', isComposing: true }), false);
+  assert.equal(isSubmitKey({ key: 'a' }), false);
 });

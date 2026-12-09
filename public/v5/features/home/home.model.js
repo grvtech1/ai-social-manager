@@ -47,3 +47,6 @@ export const needsText = (n) => (n > 0 ? fmt(n === 1 ? STRINGS.top.needsOne : ST
 
 /** A hook score has no number yet: '4 of 5 checks'. '' when unknown. */
 export const checksText = (passed, total) => (Number.isInteger(passed) && Number.isInteger(total) ? fmt(total === 1 ? STRINGS.checks.one : STRINGS.checks.many, { n: passed, total }) : '');
+
+/** Does this keydown in the topic box mean "send it"? Enter alone, and not while an IME (Hindi typing) is still composing a word. */
+export const isSubmitKey = (ev) => ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing;

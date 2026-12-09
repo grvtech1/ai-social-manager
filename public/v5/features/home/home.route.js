@@ -4,11 +4,12 @@ import { api } from '../../../v2/core/dom.js';
 import { getAppData } from '../../../v2/core/store.js';
 import { shellState } from '../../core/shell-state.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { LOOKS, preflightRows, checkTopic } from './home.model.js';
+import { LOOKS, preflightRows, checkTopic, isSubmitKey } from './home.model.js';
 import { buildBoard } from './board.model.js';
 import { bandView, promptView, looksView, boardView, boardErrorView } from './home.view.js';
 import { loadPreflight, startVideo } from './home.api.js';
 import { icon } from '../../ui/icons.js';
+import { createRedraw } from '../../core/redraw.js';
 
 const H = STRINGS.home;
 const made = new Map(); // title -> topic id whose start failed (see startVideo)
@@ -29,17 +30,17 @@ export async function mount(view) {
   // ---- board ----
   const appData = getAppData();
   let expanded = [];
+  const draw = createRedraw($('board-slot'), document); // writes only a changed board and keeps focus on the same button
   const drawBoard = () => {
     const { snapshot, status, error } = appData.store.get();
-    const slot = $('board-slot');
     if (!snapshot) {
-      slot.innerHTML = status === 'error' ? String(boardErrorView(error ?? '')) : '';
+      draw(status === 'error' ? String(boardErrorView(error ?? '')) : '');
       return;
     }
     const { search } = shellState.get();
     const board = buildBoard(snapshot.videos, { limit: Infinity, search });
     const limited = Object.freeze({ ...board, columns: board.columns.map((c) => (expanded.includes(c.key) ? c : Object.freeze({ ...c, rows: c.rows.slice(0, 3), hidden: c.count - Math.min(3, c.count) }))) });
-    slot.innerHTML = String(boardView(limited, { expanded, search }));
+    draw(String(boardView(limited, { expanded, search })));
   };
   $('board-slot').addEventListener('click', (ev) => {
     const more = ev.target.closest('[data-more]');
@@ -76,7 +77,7 @@ export async function mount(view) {
     button.firstChild.textContent = busy ? H.writing : H.write;
   };
   topic.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Enter' && !ev.shiftKey) {
+    if (isSubmitKey(ev)) {
       ev.preventDefault();
       form.requestSubmit();
     }
