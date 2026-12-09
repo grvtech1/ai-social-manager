@@ -8,10 +8,14 @@ import { readCookie } from './session.js';
 export const UI_COOKIE = 'ui';
 const UI_COOKIE_MAX_AGE = 31_536_000; // one year, in seconds
 
-/** 1 or 2 for the exact values 1, 2, '1' and '2'; anything else (including '2x', '', '../x', undefined) is null. */
+// App v5 P1A: the third interface (the v5 storyboard app). Each interface's shell file, relative to public/.
+export const SHELLS = Object.freeze({ 1: 'index.html', 2: 'v2/index.html', 3: 'v5/index.html' });
+
+/** 1, 2 or 3 for the exact values 1, 2, 3, '1', '2' and '3'; anything else (including '2x', '', '../x', undefined) is null. */
 export function parseUi(value) {
   if (value === 1 || value === '1') return 1;
   if (value === 2 || value === '2') return 2;
+  if (value === 3 || value === '3') return 3;
   return null;
 }
 
@@ -21,12 +25,12 @@ export const readUiCookie = (req) => readCookie(req, UI_COOKIE);
 /** The Set-Cookie value for a chosen interface. Same flags as the app's own cookies; Secure on the phone's HTTPS name. */
 export function uiCookie(value, { secure = false } = {}) {
   const ui = parseUi(value);
-  if (ui === null) throw new TypeError('The ui cookie takes 1 or 2');
+  if (ui === null) throw new TypeError('The ui cookie takes 1, 2 or 3');
   return `${UI_COOKIE}=${ui}; Path=/; Max-Age=${UI_COOKIE_MAX_AGE}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
 }
 
 /**
- * The cookie wins, else the setting, else 1. A cookie or setting that is not 1 or 2 counts as absent.
+ * The cookie wins, else the setting, else 1. A cookie or setting that is not 1, 2 or 3 counts as absent.
  * `setting` may be a function: it is called only when the cookie did not decide.
  */
 export function pickShell({ cookie, setting } = {}) {

@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- App v5 shell. Served only through "/" (src/server.js), which fills in the CSRF token below. No theme boot, no v2 CSS. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="__CSRF_TOKEN__">
+  <title>AI PopUp</title>
+  <link rel="icon" href="data:,">
+  <link rel="preload" href="/v2/fonts/Inter-400.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/v2/fonts/Inter-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/v2/fonts/Inter-900.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/v5/css/tokens.css">
+  <link rel="stylesheet" href="/v5/css/base.css">
+  <link rel="stylesheet" href="/v5/css/components.css">
+  <link rel="stylesheet" href="/v5/css/home.css">
+  <script type="module" src="/v5/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#view">Skip to the page</a>
+  <header class="top" id="top"></header>
+  <main id="view" tabindex="-1" aria-busy="true"></main>
+</body>
+</html>

@@ -260,7 +260,7 @@ describe('with a second shell', () => {
     assert.ok(two.headers['set-cookie'].every((c) => c.includes('HttpOnly') && c.includes('SameSite=Strict')));
     assert.equal(two.headers['cache-control'], 'no-store');
     assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=1` })), [s.cookie, 'ui=1']);
-    for (const bad of ['', '3', '2x', '../x', '%00']) {
+    for (const bad of ['', '4', '2x', '../x', '%00']) {
       assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}&ui=${bad}` })), [s.cookie], `ui=${bad}`);
     }
     assert.deepEqual(cookies(await s.call({ path: `/launch?k=${encodeURIComponent(key)}` })), [s.cookie], 'no ui: the old behaviour');
@@ -275,7 +275,7 @@ describe('with a second shell', () => {
   });
 
   it('a bad value is ignored: the shell is served, no cookie is set', async () => {
-    for (const value of ['3', '2x', '', '0', '../x', '%32', '2;3', 'true', ' 2']) {
+    for (const value of ['4', '2x', '', '0', '../x', '%32', '2;3', 'true', ' 2']) {
       const res = await s.laptop(`/?ui=${encodeURIComponent(value)}`);
       assert.equal(res.status, 200, JSON.stringify(value));
       assert.ok(isV1(res.text), JSON.stringify(value));
@@ -287,7 +287,7 @@ describe('with a second shell', () => {
   });
 
   it('a bad cookie is ignored: the setting decides', async () => {
-    for (const value of ['3', '../x', '2x', '', 'abc']) assert.ok(isV1((await s.laptop('/', s.withUi(value))).text), JSON.stringify(value));
+    for (const value of ['4', '../x', '2x', '', 'abc']) assert.ok(isV1((await s.laptop('/', s.withUi(value))).text), JSON.stringify(value));
   });
 
   it('Location is constant: no user value in the redirect (no open redirect)', async () => {
@@ -395,7 +395,7 @@ describe('with a second shell', () => {
     const settings = JSON.parse((await s.laptop('/api/settings')).text).data;
     assert.equal(settings.settings.ui.version, 1);
     assert.equal(settings.defaults.ui.version, 1);
-    assert.equal((await s.putSettings({ ui: { version: 3 } })).status, 422, 'only 1 or 2');
+    assert.equal((await s.putSettings({ ui: { version: 4 } })).status, 422, 'only 1, 2 or 3');
     assert.equal((await s.putSettings({ ui: { version: '2' } })).status, 422, 'a number, not text');
     try {
       assert.equal((await s.putSettings({ ui: { version: 2 } })).status, 200);
