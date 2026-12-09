@@ -26,6 +26,14 @@ import { PLATFORM_NAMES, knownOnYoutube, livePost, needsManualCheck, otherPostRe
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
+import { assertDiskSpace, MIN_FREE_BYTES } from '../ops/prune.js';
+import { paths } from '../config.js';
+
+// Publishing writes no video files (the render is sent as it is), only logs, the database and saved upload progress:
+// it needs far less room than a render (3 GB). 12 Nov: a publish crashed on "ENOSPC" with the disk full.
+// Never above the render floor (the tests lower that one, ASM_MIN_FREE_BYTES).
+export const PUBLISH_MIN_FREE_BYTES = Math.min(500e6, MIN_FREE_BYTES);
+const PUBLISH_DISK_HINT = 'Free at least 1 GB: Operations → clean up old renders, or empty Downloads and the recycle bin. Nothing was sent; the app tries this post again by itself.';
 
 // Hint shown when a Facebook publish fails because the FB cut was never made (e.g. imported
 // renders that pre-date afterRenderFiled). Exported so tests can pin the exact text.
@@ -841,6 +849,8 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     db.run('UPDATE publish_attempts SET finished_at = ?, outcome = ?, error = ?, details_json = ? WHERE post_id = ? AND attempt_no = ?', nowIso(), outcome, error, details ? JSON.stringify(details) : null, postId, attemptNo);
 
   try {
+    // Before anything is sent: a nearly full disk waits and tries again (the retry path below), never fails half-way.
+    assertDiskSpace(paths.data, { minBytes: PUBLISH_MIN_FREE_BYTES, hint: PUBLISH_DISK_HINT, retryable: true });
     if (!readSession(post.upload_session_json)) {
       const { hint, needsManualCheck: manual } = holdUnreadable(db, post);
       finishAttempt('held', hint);
