@@ -1197,4 +1197,25 @@ CREATE INDEX idx_riso_voice_runs_episode ON riso_voice_runs(episode_id, status, 
 CREATE INDEX idx_riso_voice_runs_step    ON riso_voice_runs(step_id, status);
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 33,
+    name: 'v3 step 0: tool_calls telemetry (one row per AI provider request)',
+    sql: `
+-- v33: feeds the scorecard (scripts/scorecard.mjs) and the preflight panel (src/ops/preflight.js). Additive only.
+CREATE TABLE tool_calls (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind        TEXT NOT NULL,                 -- 'llm' today (later asr, tts, render)
+  provider    TEXT NOT NULL,                 -- gemini, openrouter, anthropic, openai_compatible, local ...
+  task        TEXT,                          -- the call's task / cost operation (script, ideas, ...)
+  started_at  TEXT NOT NULL,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  ok          INTEGER NOT NULL,              -- 1 answered, 0 failed
+  error_code  TEXT,                          -- AppError code of a failed request
+  cache_hit   INTEGER NOT NULL DEFAULT 0,    -- 1 = answered from ai_cache, no request sent
+  content_id  TEXT
+);
+CREATE INDEX idx_tool_calls_kind_started ON tool_calls(kind, started_at);
+`,
+  },
 ];

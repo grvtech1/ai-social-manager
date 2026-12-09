@@ -13,6 +13,7 @@ import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, isAppLeg, legHasSec
 import { legAccountId, legBaseUrl } from './leg-endpoint.js'; // groq-cf leg
 import { legBudgetClaim, legBudgetRelease, legBudgetReset, legBudgetSettle, legBudgetSpend, promptTokenEstimate } from './leg-budget.js'; // groq-cf leg
 import { addEvent } from '../jobs/queue.js';
+import { recordToolCall } from '../ops/tool-calls.js';
 import { legOutcome, pickNote, unavailableKind } from './pick-note.js';
 import { isProviderFault, recordFailure, recordSuccess, resetCircuit, shouldSkip } from './circuit-breaker.js';
 import {
@@ -180,13 +181,37 @@ export function estimateCallUsd(settings, { system, user, task, effort }) {
   return llmCost(rate, estimateTokens(system) + estimateTokens(user), out);
 }
 
-function cachedAnswer({ db, settings, schema, task, jobId, contentId }, leg, model, cacheKey) {
+function cachedAnswer(call, leg, model, cacheKey) {
+  const { db, settings, schema, task, jobId, contentId } = call;
   if (!settings.ai.cacheResponses) return null;
   const hit = db.get('SELECT response_json FROM ai_cache WHERE key = ?', cacheKey);
   const parsed = hit ? schema.safeParse(JSON.parse(hit.response_json)) : null;
   if (!parsed?.success) return null;
   recordCost(db, settings, { provider: leg.id, operation: `${task} (cached)`, model, estimatedUsd: 0, actualUsd: 0, jobId, contentId, cached: true });
+  noteCall(call, leg.id, (call.now ?? Date.now)(), null, true);
   return { data: parsed.data, provider: leg.id, model, cached: true, usd: 0 };
+}
+
+/** One provider request (or an ai_cache hit) into tool_calls: ok, or its error code. recordToolCall never throws. */
+function noteCall(call, provider, startedMs, err = null, cacheHit = false) {
+  recordToolCall(call.db, {
+    kind: 'llm', provider, task: call.costOperation ?? call.task, startedMs, durationMs: (call.now ?? Date.now)() - startedMs,
+    ok: !err, errorCode: err ? String(err.code ?? 'error') : null, cacheHit, contentId: call.contentId,
+  });
+}
+
+/** Send one provider request and record it in tool_calls; the request's own result or error is passed on unchanged. */
+async function recorded(call, provider, request) {
+  const startedMs = (call.now ?? Date.now)();
+  let result;
+  try {
+    result = await request();
+  } catch (err) {
+    noteCall(call, provider, startedMs, err);
+    throw err;
+  }
+  noteCall(call, provider, startedMs);
+  return result;
 }
 
 // A leg's own timeout is its whole budget, across its backup models too (25 Oct: three busy OpenRouter models at 150 s
@@ -263,7 +288,7 @@ async function tryLeg(leg, call) {
       sent = true;
       attempts += 1;
       // The budget left now (reading the key took a moment too).
-      const result = await openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode, maxTokens: leg.maxOutputTokensByModel?.[model] ?? leg.maxOutputTokens, legQuota: true, now: clock, redirect: leg.noRedirect ? 'error' : null, redact: leg.accountIdSecret ? [legAccountId(leg, baseUrl)] : [] });
+      const result = await recorded(call, leg.id, () => openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode, maxTokens: leg.maxOutputTokensByModel?.[model] ?? leg.maxOutputTokens, legQuota: true, now: clock, redirect: leg.noRedirect ? 'error' : null, redact: leg.accountIdSecret ? [legAccountId(leg, baseUrl)] : [] }));
       legBudgetSettle(db, leg, model, result.usage, reserved, clock()); // the reserved worst case becomes the real usage
       recordSuccess(leg.id);
       noteHealth(leg.id);
@@ -499,7 +524,7 @@ export async function structuredCall({ db, secrets, settings, task, system, user
     const cached = cachedAnswer(call, { id: provider }, model, cacheKey);
     if (cached) return cached;
     let result;
-    try { result = await localStructured({ settings, model, system, user, schema }); }
+    try { result = await recorded(call, provider, () => localStructured({ settings, model, system, user, schema })); }
     catch (err) { noteHealth(provider, err); throw err; }
     noteHealth(provider);
     recordCost(db, settings, { provider, operation: task, model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
@@ -529,6 +554,7 @@ export async function structuredCall({ db, secrets, settings, task, system, user
       const parsed = schema.safeParse(JSON.parse(hit.response_json));
       if (parsed.success) {
         recordCost(db, settings, { provider, operation: `${task} (cached)`, model, estimatedUsd: 0, actualUsd: 0, jobId, contentId, cached: true });
+        noteCall(call, provider, now(), null, true);
         return { data: parsed.data, provider, model, cached: true, usd: 0 };
       }
     }
@@ -546,7 +572,7 @@ export async function structuredCall({ db, secrets, settings, task, system, user
 
   let result;
   try {
-    result = await askMainAi({ provider, model, effort: useEffort, secrets, settings, system, user, schema });
+    result = await recorded(call, provider, () => askMainAi({ provider, model, effort: useEffort, secrets, settings, system, user, schema }));
   } catch (err) {
     // Provider reported usage before failing (e.g. bad schema match): record the cost so it is not lost.
     if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
