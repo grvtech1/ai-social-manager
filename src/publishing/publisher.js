@@ -81,7 +81,7 @@ export function facebookNotReady(db, contentId) {
 }
 
 /** Starts the Facebook version of an approved render (manual: the cut is marked for his review). One job at a time. */
-function startFacebookVersion(db, renderId) {
+export function startFacebookVersion(db, renderId) {
   enqueue(db, { type: 'content.fb_version', payload: { renderId, manual: true }, idempotencyKey: `fb:${renderId}:manual`, maxAttempts: 2, allowRepeat: true });
 }
 
