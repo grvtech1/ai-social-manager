@@ -21,10 +21,17 @@ test('ffmpegVersion runs ffmpeg once, then answers from memory', () => {
   assert.deepEqual(calls[0], ['C:/tools/ffmpeg.exe', ['-hide_banner', '-version']]);
 });
 
-test('ffmpegVersion does not remember an empty answer (asks again next time)', () => {
+// 9 Dec review: an empty answer re-ran spawnSync on every preflight load; it is now held for 60 s like a missing FFmpeg.
+test('ffmpegVersion holds an empty answer for 60 s, then asks again', () => {
   const { run, calls } = runner('');
-  assert.equal(ffmpegVersion({ run, locate }), '');
-  assert.equal(ffmpegVersion({ run, locate }), '');
+  let clock = 0;
+  const now = () => clock;
+  assert.equal(ffmpegVersion({ run, locate, now }), null);
+  clock += 59_000;
+  assert.equal(ffmpegVersion({ run, locate, now }), null);
+  assert.equal(calls.length, 1, 'the second ask inside 60 s did not run ffmpeg again');
+  clock += 2_000;
+  assert.equal(ffmpegVersion({ run, locate, now }), null);
   assert.equal(calls.length, 2);
 });
 

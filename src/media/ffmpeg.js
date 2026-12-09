@@ -56,8 +56,9 @@ export function ffmpegVersion({ run = spawnSync, locate = locateFfmpeg, now = Da
   try {
     const { ffmpeg } = locate();
     const r = run(ffmpeg, ['-hide_banner', '-version'], { encoding: 'utf8', windowsHide: true });
-    const line = r.stdout.split('\n')[0]?.trim() ?? null;
-    if (line) versionLine = line;
+    const line = r.stdout.split('\n')[0]?.trim();
+    if (!line) { missingAt = now(); return null; } // an empty answer is held like a missing FFmpeg
+    versionLine = line;
     return line;
   } catch {
     missingAt = now();
