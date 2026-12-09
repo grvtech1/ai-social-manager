@@ -204,9 +204,17 @@ async function holdIfSourcesChanged(db, post, platformName, recheck, { wait, log
   }
   r = { ...r, unverifiable: [...missing, ...r.unverifiable] };
   if (!r.removed.length && !r.changed.length && !r.unverifiable.length) return;
-  const what = `${r.removed.length} source(s) removed, ${r.changed.length} changed, ${r.unverifiable.length} could not be checked`;
-  if (sendBackToReview(db, post.id, `Held: ${what}. Read the sources again before approving.`)) {
-    throw conflict(`Held: ${what}. Read the sources again before approving.`, 'Check the sources on the post page, fix the slides if needed, approve again.');
+  // 9 Dec: only the parts that happened ("0 removed, 0 changed" said nothing), and exactly what to do.
+  const what = [
+    r.removed.length ? `${r.removed.length} source page(s) no longer online` : null,
+    r.changed.length ? `${r.changed.length} source page(s) changed` : null,
+    r.unverifiable.length ? `${r.unverifiable.length} source(s) could not be checked` : null,
+  ].filter(Boolean).join(', ');
+  const todo = r.removed.length || r.changed.length
+    ? 'Open each source link on the post page, fix the slides to match the pages as they are now, then approve again.'
+    : 'Open each source link on the post page. If it still says what the slides say, approve again: the app checks the sources again before posting.';
+  if (sendBackToReview(db, post.id, `Held: ${what}. Nothing was sent.`)) {
+    throw conflict(`Held: ${what}. Nothing was sent.`, todo);
   }
   throw conflict(`Not sent to ${platformName}: ${what} since it was approved. It is already live elsewhere, so it stays as it is.`, 'Make a new post with the current facts if it still matters.');
 }

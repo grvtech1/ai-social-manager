@@ -126,7 +126,7 @@ test('a news post whose source changed is not sent to Facebook; one already on I
   markPosted(db, post.id, { platform: 'instagram', url: 'https://www.instagram.com/p/Y/' });
   let sent = false;
   const changed = async () => ({ ok: [], removed: [], changed: [{ id: 'ev_1' }], unverifiable: [] });
-  await assert.rejects(publishImagePostFacebook({ ...base, recheck: changed, publish: async () => { sent = true; } }), /Not sent to Facebook: 0 source\(s\) removed, 1 changed/);
+  await assert.rejects(publishImagePostFacebook({ ...base, recheck: changed, publish: async () => { sent = true; } }), /Not sent to Facebook: 1 source page\(s\) changed/);
   assert.equal(sent, false);
   assert.equal(getImagePost(db, post.id).state, 'published', 'the Instagram post is not pulled back to review');
   db.close();
@@ -170,14 +170,14 @@ test('Facebook: a source that cannot be checked three times holds the post; a ch
   const { db, post, base, waits } = await approvedNews('ip-fb-recheck-3x');
   const down = answers([DOWN, DOWN, DOWN]);
   await assert.rejects(publishImagePostFacebook({ ...base, recheck: down.recheck }),
-    (err) => err.message === 'Held: 0 source(s) removed, 0 changed, 1 could not be checked. Read the sources again before approving.');
+    (err) => err.message === 'Held: 1 source(s) could not be checked. Nothing was sent.');
   assert.equal(down.count(), 3);
   assert.deepEqual(waits, [2000, 5000]);
   assert.equal(getImagePost(db, post.id).state, 'review');
 
   const other = await approvedNews('ip-fb-recheck-changed');
   const changed = answers([{ changed: [{ id: 'ev_1' }] }, { ok: [{ id: 'ev_1' }] }]);
-  await assert.rejects(publishImagePostFacebook({ ...other.base, recheck: changed.recheck }), /Held: 0 source\(s\) removed, 1 changed/);
+  await assert.rejects(publishImagePostFacebook({ ...other.base, recheck: changed.recheck }), /Held: 1 source page\(s\) changed/);
   assert.equal(changed.count(), 1);
   assert.deepEqual(other.waits, []);
   db.close();

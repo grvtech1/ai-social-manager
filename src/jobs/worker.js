@@ -132,7 +132,8 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
       const budget = err instanceof BudgetExceededError || Boolean(err?.paused);
       const retryable = Boolean(err?.retryable);
       fail(db, job.id, err, { retryable, paused: budget });
-      log.warn(`job ${job.type} ${budget ? 'paused' : 'failed'}`, { id: job.id, error: err?.message, code: err?.code });
+      // metaRaw: Meta's own words when they were not English (the stored message is in English: publishing/meta-errors.js).
+      log.warn(`job ${job.type} ${budget ? 'paused' : 'failed'}`, { id: job.id, error: err?.message, code: err?.code, ...(err?.details?.metaRaw ? { metaRaw: err.details.metaRaw } : {}) });
       if (!(err instanceof AppError)) log.error('unexpected job error', { id: job.id, stack: String(err?.stack ?? '').slice(0, 1500) });
     } finally {
       stopRequests.delete(job.id);

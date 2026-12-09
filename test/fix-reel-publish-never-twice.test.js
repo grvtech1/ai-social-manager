@@ -101,6 +101,8 @@ test('a container Instagram could not process fails with its reason, with no med
   const { error } = await runPublishJob(ctx);
 
   assert.equal(error?.message, 'Instagram could not process the video: ERROR');
+  // 9 Dec: "ERROR" alone said nothing; the hint says what to check and that the app tries again.
+  assert.match(error?.hint ?? '', /H\.264[\s\S]*tries again|tries again[\s\S]*H\.264/);
   assert.deepEqual(ctx.platforms.sent(), []);
 });
 

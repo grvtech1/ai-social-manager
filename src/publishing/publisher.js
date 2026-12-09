@@ -27,6 +27,7 @@ import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
 import { assertDiskSpace, MIN_FREE_BYTES } from '../ops/prune.js';
+import { VIDEO_CHECKS_HINT } from './meta-errors.js';
 import { paths } from '../config.js';
 
 // Publishing writes no video files (the render is sent as it is), only logs, the database and saved upload progress:
@@ -651,7 +652,7 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
         // keep Instagram's own reason so the job history still says what went wrong. Nothing went live (both containers
         // ended in ERROR), and the same file has gone out minutes later (Ep.5/9/11/12): the job tries again later itself.
         throw new IntegrationError(`Instagram could not process the video after two temporary-link attempts (${threw.message})`.slice(0, 400), {
-          retryable: true, details: { containerFailed: true, retryAfterSec: IG_LATER_RETRY_SEC },
+          retryable: true, hint: VIDEO_CHECKS_HINT, details: { containerFailed: true, retryAfterSec: IG_LATER_RETRY_SEC },
         });
       }
       throw threw;

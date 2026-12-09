@@ -7,6 +7,7 @@ import { request, form, retryableStatus, madeSince } from './http.js';
 import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
+import { metaInEnglish, VIDEO_CHECKS_HINT } from './meta-errors.js';
 
 // Base URLs are overridable only so contract tests can point at a local mock server.
 const AUTHORIZE = process.env.ASM_TEST_IG_AUTHORIZE ?? 'https://www.instagram.com/oauth/authorize';
@@ -43,7 +44,9 @@ function graphError(r, what) {
     const said = e.message ? `: ${String(e.message).slice(0, 160)}` : '';
     return new IntegrationError(`Instagram asked to wait (${why}, code ${code ?? 'none'}${said}) during ${what}`, { retryable: true, status: 429, hint: 'Press Publish again in a few minutes: it goes on from where it stopped.' });
   }
-  const message = `${e.error_user_title ? `${e.error_user_title}: ` : ''}${e.error_user_msg ?? e.message ?? `HTTP ${r.status}`}`;
+  // Meta's words in English (they come in the account's language); the original ones go to the log (details.metaRaw).
+  const english = metaInEnglish({ message: `${e.error_user_title ? `${e.error_user_title}: ` : ''}${e.error_user_msg ?? e.message ?? `HTTP ${r.status}`}`, subcode: e.error_subcode });
+  const message = english.text;
   // Some accounts take a Reel only from a public link, never as an upload (his, 17 Oct): the publish step then
   // sends the video through the temporary link (publisher.js instagramWithVideoLink).
   const needsVideoUrl = /video_url is required/i.test(message);
@@ -52,11 +55,11 @@ function graphError(r, what) {
   const tooManyHashtags = /too many hashtags/i.test(message);
   const hint = captionTooLong ? 'The caption is too long for Instagram: shorten it in the script editor.'
     : tooManyHashtags ? 'Too many hashtags in the caption: use fewer hashtags.'
-    : null;
+    : english.hint;
   // Meta's code and subcode end the message (inside the 400 characters), so the next failure says which one it was.
   const meta = code === undefined ? '' : ` (Meta code ${code}${e.error_subcode ? `/${e.error_subcode}` : ''})`;
   // Include the raw Graph API error code in details so callers can detect permission errors (10, 200).
-  return new IntegrationError(`${`Instagram ${what} failed: ${message}`.slice(0, 400 - meta.length)}${meta}`, { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } });
+  return new IntegrationError(`${`Instagram ${what} failed: ${message}`.slice(0, 400 - meta.length)}${meta}`, { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), ...(english.raw ? { metaRaw: english.raw } : {}), graphCode: code ?? null } });
 }
 
 /**
@@ -285,7 +288,7 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
         await onState(s);
         break;
       }
-      if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not process the video: ${st.detail ?? 'unknown error'}`, { details: { containerFailed: true } });
+      if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not process the video: ${st.detail ?? 'unknown error'}`, { hint: VIDEO_CHECKS_HINT, details: { containerFailed: true } });
       if (st.code === 'EXPIRED') throw new IntegrationError('The Instagram container expired (24 h) before publishing', { details: { containerFailed: true } });
       if (Date.now() > deadline) throw new IntegrationError('Instagram is still processing the video after 10 minutes', { retryable: true, details: { stillProcessing: true } });
       if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped while Instagram processed the video; it can resume later');

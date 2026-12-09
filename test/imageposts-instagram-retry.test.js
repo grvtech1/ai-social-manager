@@ -178,6 +178,25 @@ test('a refusal names the Meta code and subcode at the end, inside the 400 chara
   }
 });
 
+// 9 Dec: "Instagram carousel picture 4 failed: मीडिया डाउनलोड नहीं हो पाया..." was stored as Meta sent it.
+test('a Hindi refusal is stored in English with its Meta code; the Hindi words stay in details.metaRaw for the log', async () => {
+  const hindi = 'मीडिया डाउनलोड नहीं हो पाया. मीडिया URI हमारी शर्तें पूरी नहीं करता.';
+  const { server, base } = await mockGraph({ fail: { [`${urls[0]}:1`]: { message: hindi, code: 9004, error_subcode: 2207052 } } });
+  try {
+    const { instagramPublishCarousel } = await load(base);
+    await assert.rejects(run(instagramPublishCarousel), (e) => {
+      assert.match(e.message, /^Instagram carousel picture 1 failed: Instagram could not download/);
+      assert.ok(e.message.endsWith(' (Meta code 9004/2207052)'), e.message);
+      assert.doesNotMatch(e.message, /[ऀ-ॿ]/);
+      assert.equal(e.details.metaRaw, hindi);
+      assert.match(e.hint, /Retry|again/);
+      return true;
+    });
+  } finally {
+    server.close();
+  }
+});
+
 test('a timeout while making the carousel or at media_publish is never tried again', async () => {
   for (const [what, fail, publishes] of [['carousel', { carousel: TIMEOUT_ERR, 'carousel:1': TIMEOUT_ERR }, 0], ['publish', { publish: TIMEOUT_ERR }, 1]]) {
     const { server, calls, base } = await mockGraph({ fail });

@@ -17,7 +17,14 @@ const CASES = [
   ['missed_slot', 'Missed its slot by 42 min (computer asleep, off or offline). Policy "skip": not published automatically.'],
   ['network', 'Network error calling graph.facebook.com: ENOTFOUND'],
   ['network', 'Network error calling oauth2.googleapis.com: ENOTFOUND (offline; trying again at 12:30 UTC)'],
-  ['instagram_refused', 'Instagram could not process the video: ERROR'],
+  ['instagram_processing', 'Instagram could not process the video: ERROR'],
+  ['instagram_processing', 'Instagram could not process the video after two temporary-link attempts (Instagram could not process the video: ERROR)'],
+  ['instagram_download', "Instagram carousel picture 4 failed: Instagram could not download the file from the app's temporary link (Meta code 9004/2207052)"],
+  ['instagram_download', 'Instagram carousel picture 4 failed: मीडिया डाउनलोड नहीं हो पाया. मीडिया URI हमारी शर्तें पूरी नहीं करता.'], // stored before 9 Dec
+  ['instagram_download', 'Instagram carousel picture 2 failed: टाइमआउट: मीडिया डाउनलोड करने में बहुत अधिक समय लगता है.'],
+  ['sources_unchecked', 'Held: 1 source(s) could not be checked. Nothing was sent.'],
+  ['sources_unchecked', 'Held: 0 source(s) removed, 0 changed, 1 could not be checked. Read the sources again before approving.'], // stored before 9 Dec
+  ['held_after_approval', 'Held: 1 source page(s) changed, 1 source(s) could not be checked. Nothing was sent.'],
   ['instagram_refused', 'Instagram container creation failed: The parameter video_url is required'],
   ['ai_quota', 'The AI provider (api.openai.com) has no credit left on this account (insufficient_quota) — Go to Setup → Secrets'],
   ['ai_quota', 'The free AI quota has been spent for 3 days in a row. Check Setup → AI or add credit to the provider account.'],
@@ -27,9 +34,9 @@ const CASES = [
   ['secret_store', 'The Windows secret store (DPAPI) could not process the value'],
 ];
 
-test('the list has exactly twelve codes (ten, plus the Facebook confirm step: R4-W1 review fix F5, plus a post held for another one)', () => {
-  assert.equal(PLAIN_ERROR_CODES.length, 12);
-  assert.equal(new Set(PLAIN_ERROR_CODES).size, 12);
+test('the list has exactly fifteen codes (ten, the Facebook confirm step, a post held for another one; 9 Dec: video processing, picture download, sources not checked)', () => {
+  assert.equal(PLAIN_ERROR_CODES.length, 15);
+  assert.equal(new Set(PLAIN_ERROR_CODES).size, 15);
 });
 
 for (const [code, message] of CASES) {

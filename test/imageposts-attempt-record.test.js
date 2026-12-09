@@ -143,7 +143,7 @@ test('a news post already live elsewhere and not sent to Instagram says so', asy
   assert.equal(await w.run('instagram'), 'failed');
   const v = w.view();
   assert.deepEqual([v.state, v.publishStatus, v.publishMissing], ['published', 'partial', ['instagram']]);
-  assert.match(v.publishNotes.instagram, /^Not sent to Instagram: 0 source\(s\) removed, 0 changed, 1 could not be checked/);
+  assert.match(v.publishNotes.instagram, /^Not sent to Instagram: 1 source\(s\) could not be checked since it was approved/);
   assert.match(v.lastError, /^Not sent to Instagram: /);
   assert.equal(graph.calls.length, 0);
 });
