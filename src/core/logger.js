@@ -14,7 +14,7 @@ const SECRET_VALUE_PATTERNS = [
   /\d{6,12}:[A-Za-z0-9_-]{30,}/g, // Telegram bot tokens (also inside …/bot<token>/ URLs)
   /AIza[0-9A-Za-z_-]{35}(?![\w-])/g, // Google API keys
   /\bKGAT_[A-Za-z0-9_-]{8,}/g, // Kaggle API tokens
-  /(?<=\/share\/)[A-Za-z0-9_-]+/g, // temporary share link tokens (/share/<token>)
+  /(?<=\/share\/|%2Fshare%2F)[A-Za-z0-9_-]+/gi, // temporary share link tokens (/share/<token>, also percent-encoded)
 ];
 
 export function redactString(text) {
