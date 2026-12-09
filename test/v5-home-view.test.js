@@ -89,9 +89,11 @@ test('aiPick: the black AI PICK tag, one reason, and Undo (display only: a butto
   assert.doesNotMatch(String(aiPick({ reason: 'x' })), /Undo/, 'no undo id, no Undo button');
 });
 
-test('icons: one hidden sprite (class, not a style attribute) and a <use> per icon', () => {
+test('icons: one hidden sprite (class, not a style attribute) and a <use> per icon; symbol ids are prefixed so they never clash with page ids', () => {
   assert.match(SPRITE, /<svg class="sprite" aria-hidden="true"/);
-  for (const id of ['search', 'warn', 'arrow', 'pen', 'film']) assert.match(SPRITE, new RegExp(`<symbol id="${id}"`));
-  assert.equal(String(icon('pen', { small: true })), '<svg class="i s" aria-hidden="true"><use href="#pen"/></svg>');
+  for (const id of ['search', 'warn', 'arrow', 'pen', 'film']) assert.match(SPRITE, new RegExp(`<symbol id="i-${id}"`));
+  assert.equal(String(icon('pen', { small: true })), '<svg class="i s" aria-hidden="true"><use href="#i-pen"/></svg>');
   noStyle(SPRITE);
+  const pageIds = [...String(topBarView()).matchAll(/id="([^"]+)"/g), ...String(promptView()).matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
+  for (const id of pageIds) assert.doesNotMatch(SPRITE, new RegExp(`id="${id}"`), id);
 });

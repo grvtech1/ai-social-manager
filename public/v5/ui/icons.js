@@ -1,4 +1,5 @@
 // App v5 icons: one sprite (symbols from the approved mock's icons.js), hidden by class, and icon(name) for a <use>.
+// Symbol ids carry an i- prefix: the sprite sits at the top of <body>, so a bare id (search) would clash with a page id.
 import { raw } from '../core/html.js';
 
 const SYMBOLS = Object.freeze({
@@ -11,7 +12,7 @@ const SYMBOLS = Object.freeze({
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>',
 });
 
-export const SPRITE = `<svg class="sprite" aria-hidden="true" focusable="false">${Object.entries(SYMBOLS).map(([id, body]) => `<symbol id="${id}" viewBox="0 0 24 24">${body}</symbol>`).join('')}</svg>`;
+export const SPRITE = `<svg class="sprite" aria-hidden="true" focusable="false">${Object.entries(SYMBOLS).map(([id, body]) => `<symbol id="i-${id}" viewBox="0 0 24 24">${body}</symbol>`).join('')}</svg>`;
 
 /** <svg class="i"><use href="#name"/></svg>; small = the 14 px size. */
-export const icon = (name, { small = false } = {}) => raw(`<svg class="i${small ? ' s' : ''}" aria-hidden="true"><use href="#${SYMBOLS[name] ? name : 'warn'}"/></svg>`);
+export const icon = (name, { small = false } = {}) => raw(`<svg class="i${small ? ' s' : ''}" aria-hidden="true"><use href="#i-${SYMBOLS[name] ? name : 'warn'}"/></svg>`);

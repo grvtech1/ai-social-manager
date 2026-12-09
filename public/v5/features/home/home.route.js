@@ -8,6 +8,7 @@ import { LOOKS, preflightRows, checkTopic } from './home.model.js';
 import { buildBoard } from './board.model.js';
 import { bandView, promptView, looksView, boardView, boardErrorView } from './home.view.js';
 import { loadPreflight, startVideo } from './home.api.js';
+import { icon } from '../../ui/icons.js';
 
 const H = STRINGS.home;
 const made = new Map(); // title -> topic id whose start failed (see startVideo)
@@ -50,6 +51,13 @@ export async function mount(view) {
     }
     if (ev.target.closest('[data-retry]')) appData.load({ force: true });
   });
+  // A cover whose file is gone shows the plain placeholder instead of a broken picture.
+  $('board-slot').addEventListener('error', (ev) => {
+    const frame = ev.target.tagName === 'IMG' ? ev.target.parentElement : null;
+    if (!frame) return;
+    frame.classList.add('sc');
+    frame.innerHTML = String(icon('film'));
+  }, true);
   const stopData = appData.store.subscribe(drawBoard);
   const stopSearch = shellState.subscribe((next, prev) => { if (next.search !== prev.search) drawBoard(); });
   const stopJobs = appData.start();
