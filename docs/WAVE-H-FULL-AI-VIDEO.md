@@ -23,7 +23,7 @@ Never run the whole suite or a real render, and never open `data/`, `docs/CREDEN
 **Moving visuals:**
 - the storyboard's cards and page clips (always);
 - optional AI clips through the existing AI clips feature, with the engine he picks: `ltx` (LTX-2.5, free) or `h3`
-  (MiniMax H3, trial, 480p, slow);
+  (MiniMax H3, 480p, slow) or `h3fast` (MiniMax H3 Flash, HyperFlow, 480p, about twice as fast as h3);
 - Veo clips he makes in Flow and uploads (the existing Veo prompt view). These are never automatic.
 
 ## Contracts between the parts (do not change without telling the others)
@@ -58,7 +58,7 @@ Never run the whole suite or a real render, and never open `data/`, `docs/CREDEN
    - **Data sent:** his reference clip goes only into his own Kaggle dataset; nothing is ever sent to an AI except the
      script's lines (for Devanagari).
 6. **The flow** (`fullai.*` jobs + `src/web/api-full-ai.js`, owned by H3):
-   - **POST `/api/content/:id/full-ai`**, body `{ voice: { engine }, aiClips: { engine: 'ltx'|'h3'|null } }`. It
+   - **POST `/api/content/:id/full-ai`**, body `{ voice: { engine }, aiClips: { engine: 'ltx'|'h3'|'h3fast'|'wan'|null } }`. It
      writes a new version with:
      - `presenter.mode = 'none'` and `pkg.voice`;
      - the disclosures (synthetic voice; AI visuals when AI clips are on);
