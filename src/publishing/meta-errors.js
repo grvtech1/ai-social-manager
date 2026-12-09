@@ -13,7 +13,8 @@ export const VIDEO_CHECKS_HINT = 'The app tries again later by itself. If it fai
 const KNOWN = Object.freeze({
   download: { text: 'Instagram could not download the file from the app\'s temporary link', hint: LINK_HINT },
   timeout: { text: 'Instagram took too long to download the file from the app\'s temporary link', hint: LINK_HINT },
-  trial: { text: 'This Instagram account does not have enough followers for Trial Reels yet', hint: null },
+  // Instagram only: another platform gets the plain text in `other` (a platform name swap would make nonsense).
+  trial: { text: 'This Instagram account does not have enough followers for Trial Reels yet', other: 'Meta refused it because of a Trial Reels rule on this account', hint: null },
 });
 
 const BY_SUBCODE = Object.freeze({ 2207052: KNOWN.download, 2207003: KNOWN.timeout });
@@ -30,7 +31,7 @@ export function metaInEnglish({ message, subcode, platform = 'Instagram' }) {
   if (!NOT_ENGLISH.test(said)) return { text: said, hint: null, raw: null };
   const known = BY_SUBCODE[subcode] ?? BY_WORDS.find(([words]) => words.test(said))?.[1];
   const raw = said.slice(0, 500);
-  if (known) return { ...known, text: known.text.replaceAll('Instagram', platform), raw };
+  if (known) return { text: known.other ? (platform === 'Instagram' ? known.text : known.other) : known.text.replaceAll('Instagram', platform), hint: known.hint, raw };
   // The caller ends the message with Meta's code and subcode, so the next one can be added to the lists above.
   return { text: 'Meta refused it with a message in Hindi the app does not know yet', hint: 'Press Retry once. If it fails the same way, the original words are in the app log.', raw };
 }

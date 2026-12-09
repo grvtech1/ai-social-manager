@@ -51,3 +51,14 @@ test('the original words kept for the log are cut to 500 characters', () => {
   const e = metaInEnglish({ message: `कुछ अलग गड़बड़ हुई ${'x'.repeat(2000)}` });
   assert.equal(e.raw.length, 500);
 });
+
+test('for Facebook, an Instagram-only refusal (Trial Reels) does not turn into "This Facebook account ... Trial Reels"', () => {
+  const trial = metaInEnglish({ message: 'ट्रायल रील पर पर्याप्त फ़ॉलोअर नहीं हैं: यह Instagram अकाउंट ...', platform: 'Facebook' });
+  assert.doesNotMatch(trial.text, /Facebook account/);
+  assert.doesNotMatch(trial.text + (trial.hint ?? ''), DEVANAGARI);
+  assert.doesNotMatch(trial.text, /Instagram/);
+  assert.equal(trial.raw.slice(0, 10), 'ट्रायल रील');
+  // The generic ones still name the platform.
+  const download = metaInEnglish({ message: 'मीडिया डाउनलोड नहीं हो पाया', platform: 'Facebook' });
+  assert.match(download.text, /^Facebook could not download/);
+});
