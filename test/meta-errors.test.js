@@ -46,3 +46,8 @@ test('the video checks hint says what to check and that the app tries again by i
   assert.match(VIDEO_CHECKS_HINT, /AAC/);
   assert.match(VIDEO_CHECKS_HINT, /300 MB/);
 });
+
+test('the original words kept for the log are cut to 500 characters', () => {
+  const e = metaInEnglish({ message: `कुछ अलग गड़बड़ हुई ${'x'.repeat(2000)}` });
+  assert.equal(e.raw.length, 500);
+});

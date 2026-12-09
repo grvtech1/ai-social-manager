@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { toErrorPayload } from '../src/core/errors.js';
 
 const TIMEOUT_ERR = { message: 'टाइमआउट: मीडिया डाउनलोड करने में बहुत अधिक समय लगता है.', code: -2, error_subcode: 2207003 };
 
@@ -179,7 +180,7 @@ test('a refusal names the Meta code and subcode at the end, inside the 400 chara
 });
 
 // 9 Dec: "Instagram carousel picture 4 failed: मीडिया डाउनलोड नहीं हो पाया..." was stored as Meta sent it.
-test('a Hindi refusal is stored in English with its Meta code; the Hindi words stay in details.metaRaw for the log', async () => {
+test('a Hindi refusal is stored in English with its Meta code; the Hindi words stay in err.metaRaw for the log, never in the API body', async () => {
   const hindi = 'मीडिया डाउनलोड नहीं हो पाया. मीडिया URI हमारी शर्तें पूरी नहीं करता.';
   const { server, base } = await mockGraph({ fail: { [`${urls[0]}:1`]: { message: hindi, code: 9004, error_subcode: 2207052 } } });
   try {
@@ -188,7 +189,9 @@ test('a Hindi refusal is stored in English with its Meta code; the Hindi words s
       assert.match(e.message, /^Instagram carousel picture 1 failed: Instagram could not download/);
       assert.ok(e.message.endsWith(' (Meta code 9004/2207052)'), e.message);
       assert.doesNotMatch(e.message, /[ऀ-ॿ]/);
-      assert.equal(e.details.metaRaw, hindi);
+      assert.equal(e.metaRaw, hindi);
+      const body = JSON.stringify(toErrorPayload(e));
+      assert.ok(!body.includes('metaRaw') && !/[ऀ-ॿ]/.test(body), body);
       assert.match(e.hint, /Retry|again/);
       return true;
     });

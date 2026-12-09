@@ -1,6 +1,6 @@
 // Meta writes its refusals in the account's language (his: Hindi), and they were stored as they came (9 Dec:
 // "मीडिया डाउनलोड नहीं हो पाया..."). A non-English refusal becomes plain English with what to do: by Meta's subcode, else
-// by its words, else a plain "unknown" note with the code. The original words are returned as `raw` for the app log only.
+// by its words, else a plain "unknown" note with the code. The original words (cut to 500 characters) are returned as `raw` for the app log only.
 // English refusals are left exactly as they are.
 
 const NOT_ENGLISH = /[ऀ-ॿ]/; // Devanagari (Hindi)
@@ -29,7 +29,14 @@ export function metaInEnglish({ message, subcode, platform = 'Instagram' }) {
   const said = String(message ?? '');
   if (!NOT_ENGLISH.test(said)) return { text: said, hint: null, raw: null };
   const known = BY_SUBCODE[subcode] ?? BY_WORDS.find(([words]) => words.test(said))?.[1];
-  if (known) return { ...known, text: known.text.replaceAll('Instagram', platform), raw: said };
+  const raw = said.slice(0, 500);
+  if (known) return { ...known, text: known.text.replaceAll('Instagram', platform), raw };
   // The caller ends the message with Meta's code and subcode, so the next one can be added to the lists above.
-  return { text: 'Meta refused it with a message in Hindi the app does not know yet', hint: 'Press Retry once. If it fails the same way, the original words are in the app log.', raw: said };
+  return { text: 'Meta refused it with a message in Hindi the app does not know yet', hint: 'Press Retry once. If it fails the same way, the original words are in the app log.', raw };
+}
+
+/** Keeps Meta's original words on the error for the log only: outside `details`, which API responses carry. */
+export function withMetaRaw(error, raw) {
+  if (raw) Object.defineProperty(error, 'metaRaw', { value: raw, enumerable: false });
+  return error;
 }

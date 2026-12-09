@@ -9,6 +9,7 @@ import path from 'node:path';
 import { paths } from '../src/config.js';
 import { freshDb, settingsFor } from './helpers.js';
 import { getAccount } from '../src/publishing/oauth.js';
+import { toErrorPayload } from '../src/core/errors.js';
 
 const TOKEN_USER = `EAAuser${'u'.repeat(60)}`;
 const TOKEN_LONG = `EAAlong${'l'.repeat(60)}`;
@@ -420,7 +421,8 @@ test('a Hindi refusal from Facebook is stored in English with its Meta code; the
       assert.match(e.message, /^Facebook .* failed: Facebook could not download/);
       assert.doesNotMatch(e.message, /[ऀ-ॿ]/);
       assert.ok(e.message.length <= 400);
-      assert.equal(e.details.metaRaw, hindi);
+      assert.equal(e.metaRaw, hindi);
+      assert.ok(!JSON.stringify(toErrorPayload(e)).includes('metaRaw'));
       return true;
     });
   } finally {
