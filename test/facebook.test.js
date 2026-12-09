@@ -429,3 +429,23 @@ test('a Hindi refusal from Facebook is stored in English with its Meta code; the
     close();
   }
 });
+
+test('a Hindi permission refusal from Facebook (code 200) is stored in English; the Hindi words stay in the log copy only', async () => {
+  const hindi = 'अनुमति आवश्यक है: pages_manage_posts अनुमति के बिना यह पोस्ट नहीं हो सकती';
+  const { fb, close } = await graph({
+    'POST /v26.0/111/video_reels': { http: 403, json: { error: { message: hindi, code: 200 } } },
+  });
+  try {
+    await assert.rejects(fb.facebookPublishReel({ token: TOKEN_PAGE_A, pageId: '111', version: 'v26.0', filePath: tinyFile('hindi-perm.mp4'), description: 'x', onState: async () => {} }), (e) => {
+      assert.match(e.message, /^Facebook did not allow the /);
+      assert.doesNotMatch(e.message, /[ऀ-ॿ]/);
+      assert.equal(e.metaRaw, hindi);
+      const payload = JSON.stringify(toErrorPayload(e));
+      assert.ok(!payload.includes('metaRaw'));
+      assert.doesNotMatch(payload, /[ऀ-ॿ]/);
+      return true;
+    });
+  } finally {
+    close();
+  }
+});
