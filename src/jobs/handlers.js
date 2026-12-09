@@ -8,7 +8,7 @@ import { cloudConfigured, dispatchBatch, pollBatch, queueCloudRender } from '../
 import { dispatchClipRun, pollClipRun } from '../cloud/ai-clips.js';
 import { runQc } from '../qc/run.js';
 import { approve, currentVersion, getItem, latestQc, latestRender } from '../content/store.js';
-import { publishPost, reconcilePost, schedulePublishing, verifyScheduledPost } from '../publishing/publisher.js';
+import { facebookNotReady, publishPost, reconcilePost, schedulePublishing, verifyScheduledPost } from '../publishing/publisher.js';
 import { collectSnapshot } from '../analytics/collect.js';
 import { retryableRead } from '../analytics/snapshots.js';
 import { refreshTrackedLinksJob } from '../analytics/tracked-links.js';
@@ -247,7 +247,11 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
   const date = slot?.date ?? localDate(new Date(), settings.publishing.timezone);
   const at = zonedTimeToUtc(date, settings.publishing.postTimes.youtube, settings.publishing.timezone);
   const when = at.getTime() > Date.now() ? at.toISOString() : null;
-  const platforms = settings.publishing.platforms.filter((p) => getAccount(db, p).status === 'connected');
+  // A video longer than a Facebook Reel whose Facebook version is not ready leaves Facebook out (scheduling it would
+  // refuse the whole request); the others go as planned, and he publishes Facebook once the version is confirmed.
+  const fbBlock = facebookNotReady(db, contentId);
+  if (fbBlock) log(`auto-publish: Facebook left out: ${fbBlock.error.message}`);
+  const platforms = settings.publishing.platforms.filter((p) => getAccount(db, p).status === 'connected' && !(p === 'facebook' && fbBlock));
   if (platforms.length) schedulePublishing(db, settings, contentId, { platforms, at: when, mode: 'auto', actor: 'auto-rules' });
   log(`auto-approved; scheduled on ${platforms.join(', ') || 'no connected platform'}`);
   return { autoApproved: true };

@@ -192,12 +192,29 @@ test('a video longer than a Reel goes to Facebook as its Facebook version; witho
   const render = db.get('SELECT * FROM renders WHERE content_id = ?', item.id);
   db.run('UPDATE renders SET duration_s = 118 WHERE id = ?', render.id);
   remote.reel = publishedReel;
+  // 9 Dec: 5 posts failed at publish time ("longer than 90 s with no Facebook version"). Scheduling now refuses at
+  // once, says what to do, and starts the Facebook version itself (one job, however often he presses).
+  const fbJobs = () => db.all("SELECT payload_json FROM jobs WHERE type = 'content.fb_version' AND status = 'queued'").map((j) => JSON.parse(j.payload_json));
+  for (let press = 0; press < 2; press += 1) {
+    assert.throws(() => m.schedulePublishing(db, settings, item.id, { platforms: ['facebook'] }),
+      (err) => /Facebook version is not made yet/.test(err.message) && /started making/.test(err.hint) && /Untick Facebook/.test(err.hint));
+  }
+  assert.deepEqual(fbJobs(), [{ renderId: render.id, manual: true }], 'the Facebook version is started once');
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND platform = 'facebook'", item.id).n, 0, 'no post that can only fail');
+  assert.equal(m.facebookNotReady(db, item.id).error.message.includes('not made yet'), true);
+  // Made by that job (marked for review): he confirms it first.
+  fsMod.writeFileSync(pathMod.join(render.dir, 'final_fb.mp4'), 'the facebook cut');
+  db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ fbVersion: { file: 'final_fb.mp4', seconds: 86, sceneIds: [], dropped: ['s2'], needsReview: true, manual: true, reviewedAt: null } }), render.id);
+  assert.throws(() => m.schedulePublishing(db, settings, item.id, { platforms: ['facebook'] }), /creator has not confirmed/);
+  db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ fbVersion: { file: 'final_fb.mp4', seconds: 86, sceneIds: [], dropped: ['s2'], needsReview: true, manual: true, reviewedAt: '2026-12-09T10:00:00Z' } }), render.id);
+  assert.equal(m.facebookNotReady(db, item.id), null);
   const [postId] = m.schedulePublishing(db, settings, item.id, { platforms: ['facebook'] });
+  // The publish step still refuses on its own if the Facebook file went missing after scheduling.
+  fsMod.renameSync(pathMod.join(render.dir, 'final_fb.mp4'), pathMod.join(render.dir, 'moved.mp4'));
   const before = remote.calls.start;
   await assert.rejects(m.publishPost({ db, secrets, settings, postId, job: null }), /Facebook version is not made yet/);
   assert.equal(remote.calls.start, before, 'nothing was sent to Facebook');
-  fsMod.writeFileSync(pathMod.join(render.dir, 'final_fb.mp4'), 'the facebook cut');
-  db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ fbVersion: { file: 'final_fb.mp4', seconds: 86, sceneIds: [], dropped: ['s2'] } }), render.id);
+  fsMod.renameSync(pathMod.join(render.dir, 'moved.mp4'), pathMod.join(render.dir, 'final_fb.mp4'));
   const [retryId] = db.all("SELECT id FROM posts WHERE content_id = ? AND platform = 'facebook'", item.id).map((p) => p.id);
   db.run("UPDATE posts SET state = 'pending', last_error = NULL WHERE id = ?", retryId);
   const result = await m.publishPost({ db, secrets, settings, postId: retryId, job: null });
