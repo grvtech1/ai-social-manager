@@ -107,3 +107,27 @@ test('a post that is only resuming an upload already started is not held back by
     db.close();
   }
 });
+
+test('a post whose saved upload record is unreadable goes straight to its hold, even on a nearly full disk', async () => {
+  const db = freshDb('disk-guard-corrupt');
+  try {
+    const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+    const { postId, job } = await scheduledYoutubePost(db, settings, 'Disk corrupt');
+    db.run('UPDATE posts SET upload_session_json = ? WHERE id = ?', 'null', postId);
+    let sent = 0;
+    const full = mock.method(fs, 'statfsSync', statfs(PUBLISH_MIN_FREE_BYTES - 1));
+    let r;
+    try {
+      r = await publishPost({ db, secrets: null, settings, postId, job, adapters: { youtube: async () => { sent += 1; } } });
+    } finally {
+      full.mock.restore();
+    }
+    assert.equal(sent, 0);
+    assert.equal(r.reconciling, true, JSON.stringify(r));
+    const post = db.get('SELECT state, recovery_hint FROM posts WHERE id = ?', postId);
+    assert.equal(post.state, 'needs_reconciliation');
+    assert.match(post.recovery_hint, /cannot be read/);
+  } finally {
+    db.close();
+  }
+});

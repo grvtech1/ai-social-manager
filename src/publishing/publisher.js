@@ -890,7 +890,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     // Before anything is sent: a nearly full disk waits and tries again (the retry path below), never fails half-way.
     // A post that only goes on with an upload already started needs no new room: its progress is already saved.
     const saved = readSession(post.upload_session_json);
-    if (!saved || !Object.keys(saved).length) assertDiskSpace(paths.data, { minBytes: PUBLISH_MIN_FREE_BYTES, hint: PUBLISH_DISK_HINT, retryable: true });
+    if (saved && !Object.keys(saved).length) assertDiskSpace(paths.data, { minBytes: PUBLISH_MIN_FREE_BYTES, hint: PUBLISH_DISK_HINT, retryable: true });
     if (!saved) {
       const { hint, needsManualCheck: manual } = holdUnreadable(db, post);
       finishAttempt('held', hint);
