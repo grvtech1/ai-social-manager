@@ -13,6 +13,10 @@ export function produceFromTopic(db, settings, topicId, { slotId = null } = {}) 
   const topic = db.get('SELECT * FROM topics WHERE id = ?', topicId);
   if (!topic) throw notFound('Topic');
   if (topic.status === 'expired') throw invalid('This news topic has expired; pick a fresher one or reframe it as an explainer');
+  if (topic.status === 'selected' && !slotId) { // a repeat press (a lost reply) gets the video already made, not a second one
+    const made = db.get('SELECT id FROM content_items WHERE topic_id = ? ORDER BY created_at LIMIT 1', topicId);
+    if (made) return { item: getItem(db, made.id), existing: true };
+  }
   const hasEvidence = parseJson(topic.evidence_ids_json, []).length > 0;
   const item = createContentItem(db, {
     topicId, slotId, title: topic.title, series: topic.series ?? 'ai-in-30', pillar: topic.pillar, language: settings.audience.language,
