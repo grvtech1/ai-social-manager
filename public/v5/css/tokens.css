@@ -1,0 +1,15 @@
+/* App v5 "storyboard" tokens, ported from the approved mock (AI-PopUp-review/APP-V3-MOCK-dec09/v5/v5.css, DESIGN.md 0b).
+   Fonts are the app's own files in /v2/fonts (no web font). No violet; faint text is #6F6D66 or darker. */
+@font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url('/v2/fonts/Inter-400.woff2') format('woff2'); }
+@font-face { font-family: Inter; font-weight: 700; font-display: swap; src: url('/v2/fonts/Inter-700.woff2') format('woff2'); }
+@font-face { font-family: Inter; font-weight: 900; font-display: swap; src: url('/v2/fonts/Inter-900.woff2') format('woff2'); }
+@font-face { font-family: Mono; font-display: swap; src: url('/v2/fonts/RobotoMono-400.woff2') format('woff2'); }
+
+:root {
+  --ink: #111; --ink2: #2B2A27; --muted: #5C5B55; --faint: #6F6D66; --line: #E2DFD5; --paper: #F5F3EC; --card: #fff; --well: #EBE8DE; --cream: #FFFDF5;
+  --yellow: #FFE14D; --pink: #FF5FA8; --blue: #3B63FF; --mint: #7FE0A8; --lilac: #C9B8FF; --green: #0F6A33; --link: #2347E0;
+  --warn-bg: #FFF1C2; --warn-ink: #5E4500; --warn-strong: #3F2E00; --warn-soft: #FFF9E6; --warn-soft-line: #F1E3B3;
+  --red: #B4231F; --red-bg: #FDECEA; --ok-bg: #D4F6E2; --dash: #CFCBBE; --dash-soft: #D6D2C6;
+  --sh: 0 1px 2px rgba(17,17,17,.06), 0 12px 28px -14px rgba(17,17,17,.28);
+  --ease: cubic-bezier(.16,1,.3,1);
+}

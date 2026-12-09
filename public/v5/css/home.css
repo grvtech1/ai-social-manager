@@ -1,0 +1,59 @@
+/* App v5 Home: preflight band, prompt, looks, board. Every inline style of the mock is a class here. */
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 28px 40px; }
+
+/* preflight band: block rows in the warning yellow, warn rows lighter */
+.band { display: grid; gap: 6px; }
+.band-row { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 14px; font-size: 13.5px; }
+.band-row.block { background: var(--warn-bg); color: var(--warn-ink); }
+.band-row.block b { color: var(--warn-strong); }
+.band-row.warn { background: var(--warn-soft); color: var(--warn-ink); border: 1px solid var(--warn-soft-line); }
+.band-row .fix { margin-left: auto; padding-left: 12px; font-size: 12.5px; text-align: right; }
+
+/* prompt */
+.hero { margin-top: 26px; }
+.hero h1 { font-size: 40px; font-weight: 900; letter-spacing: -.035em; line-height: 1.05; }
+.prompt { margin-top: 16px; background: var(--card); border-radius: 22px; box-shadow: var(--sh); padding: 18px 18px 14px; border: 1.5px solid transparent; }
+.prompt:focus-within { border-color: var(--ink); }
+.prompt .in { display: block; width: 100%; min-height: 54px; resize: none; border: 0; outline: none; background: transparent; font-size: 19px; line-height: 1.4; color: var(--ink); }
+.prompt .in::placeholder { color: var(--faint); }
+.prow { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.prow .say { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
+.prow .say.bad { color: var(--red); font-weight: 700; }
+
+/* section heads */
+h2.sec { font-size: 20px; font-weight: 900; letter-spacing: -.02em; margin: 30px 0 12px; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+h2.sec span { font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+
+/* looks */
+.looks { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; list-style: none; }
+.lk { background: var(--card); border-radius: 18px; box-shadow: var(--sh); padding: 8px 8px 12px; }
+.lk .fr { aspect-ratio: 4 / 5; border-radius: 12px; }
+.lk b { display: block; font-size: 14px; margin: 9px 4px 0; }
+.lk .d { display: block; font-size: 12px; color: var(--muted); margin: 2px 4px 0; line-height: 1.35; }
+.look-face { background-image: url('/v5/looks/face.jpg'); }
+.look-3d { background-image: url('/v5/looks/d3a.jpg'); background-position: center 40%; }
+.look-screen { background-image: url('/v5/looks/scr.jpg'); background-position: center 30%; }
+.look-riso { background-image: url('/v5/looks/riso.jpg'); background-position: center 30%; }
+.look-clip { background-image: url('/v5/looks/clip.jpg'); }
+
+/* board */
+.board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.col { background: rgba(255,255,255,.65); border: 1px solid var(--line); border-radius: 22px; padding: 12px; display: flex; flex-direction: column; min-height: 160px; }
+.ch { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 10px; }
+.ch b { font-size: 14px; }
+.ch .ct { font-size: 12.5px; font-weight: 700; color: var(--muted); background: var(--well); border-radius: 99px; padding: 2px 8px; }
+.vis { list-style: none; display: grid; gap: 6px; }
+.vi { display: grid; grid-template-columns: 50px minmax(0, 1fr); gap: 10px; align-items: center; padding: 8px; border-radius: 14px; background: var(--card); }
+.vi .fr { width: 50px; height: 70px; border-radius: 9px; }
+.vi .fr.sc { background: var(--cream); border: 1px dashed var(--dash-soft); display: grid; place-items: center; color: var(--muted); box-shadow: none; }
+.vi b { font-size: 13px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vi .m { font-size: 12px; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.more { margin-top: auto; padding-top: 10px; align-self: center; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.more:hover { color: var(--ink); }
+.empty { padding: 14px 4px; font-size: 13px; color: var(--muted); }
+.board-state { padding: 18px; border-radius: 22px; background: var(--card); box-shadow: var(--sh); display: flex; gap: 12px; align-items: center; }
+
+@media (max-width: 1100px) {
+  .looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
