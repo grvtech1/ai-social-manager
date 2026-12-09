@@ -1,6 +1,7 @@
 // App v5: every word on screen, in simple English (no Hinglish, no emoji). Pure: no imports.
 export const STRINGS = Object.freeze({
   app: Object.freeze({ name: 'AI PopUp', skip: 'Skip to the page' }),
+  shell: Object.freeze({ openFailed: 'This page could not open. Please reload and try again.', reload: 'Reload' }),
   top: Object.freeze({
     search: 'Search your videos',
     searchKey: 'Ctrl K',
