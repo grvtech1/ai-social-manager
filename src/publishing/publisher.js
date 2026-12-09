@@ -34,7 +34,9 @@ import { paths } from '../config.js';
 // it needs far less room than a render (3 GB). 12 Nov: a publish crashed on "ENOSPC" with the disk full.
 // Never above the render floor (the tests lower that one, ASM_MIN_FREE_BYTES).
 export const PUBLISH_MIN_FREE_BYTES = Math.min(500e6, MIN_FREE_BYTES);
-const PUBLISH_DISK_HINT = 'Free at least 1 GB: Operations → clean up old renders, or empty Downloads and the recycle bin. Nothing was sent; the app tries this post again by itself.';
+// The hint names the real floor (500 MB, or less when the render floor is lowered), so the two cannot disagree.
+const floorText = (bytes) => (bytes >= 1e9 ? `${+(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
+export const PUBLISH_DISK_HINT = `Free at least ${floorText(PUBLISH_MIN_FREE_BYTES)}: Operations → clean up old renders, or empty Downloads and the recycle bin. Nothing was sent; the app tries this post again by itself.`;
 
 // Hint shown when a Facebook publish fails because the FB cut was never made (e.g. imported
 // renders that pre-date afterRenderFiled). Exported so tests can pin the exact text.
@@ -886,8 +888,10 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
 
   try {
     // Before anything is sent: a nearly full disk waits and tries again (the retry path below), never fails half-way.
-    assertDiskSpace(paths.data, { minBytes: PUBLISH_MIN_FREE_BYTES, hint: PUBLISH_DISK_HINT, retryable: true });
-    if (!readSession(post.upload_session_json)) {
+    // A post that only goes on with an upload already started needs no new room: its progress is already saved.
+    const saved = readSession(post.upload_session_json);
+    if (!saved || !Object.keys(saved).length) assertDiskSpace(paths.data, { minBytes: PUBLISH_MIN_FREE_BYTES, hint: PUBLISH_DISK_HINT, retryable: true });
+    if (!saved) {
       const { hint, needsManualCheck: manual } = holdUnreadable(db, post);
       finishAttempt('held', hint);
       log(hint, null, 'warn');

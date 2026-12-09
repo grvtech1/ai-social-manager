@@ -54,3 +54,56 @@ test('publishing on a nearly full disk sends nothing and tries again later with 
     db.close();
   }
 });
+
+// 9 Dec: the floor is min(500 MB, render floor) but the hint said "Free at least 1 GB". The hint now comes from the floor.
+async function scheduledYoutubePost(db, settings, title) {
+  saveAccount(db, 'youtube', { status: 'connected' });
+  const item = createContentItem(db, { title, series: 'ai-in-30', pillar: 'tutorial' });
+  const v = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
+  await fakeRenderAndQc(db, item.id, v.id);
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
+  const [postId] = schedulePublishing(db, settings, item.id, { platforms: ['youtube'] });
+  return { postId, job: claimNext(db, 'fixture-worker', 60000) };
+}
+
+test('the disk hint names the real floor, so the hint and the check cannot disagree', async () => {
+  const publisher = await import('../src/publishing/publisher.js');
+  const mb = Math.round(PUBLISH_MIN_FREE_BYTES / 1e6);
+  assert.match(publisher.PUBLISH_DISK_HINT, new RegExp(`Free at least ${mb} MB`));
+  assert.doesNotMatch(publisher.PUBLISH_DISK_HINT, /1 GB/);
+  const db = freshDb('disk-guard-hint');
+  try {
+    const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+    const { postId, job } = await scheduledYoutubePost(db, settings, 'Disk hint');
+    const full = mock.method(fs, 'statfsSync', statfs(PUBLISH_MIN_FREE_BYTES - 1));
+    try {
+      await publishPost({ db, secrets: null, settings, postId, job, adapters: { youtube: async () => {} } });
+    } finally {
+      full.mock.restore();
+    }
+    const post = db.get('SELECT last_error, recovery_hint FROM posts WHERE id = ?', postId);
+    assert.ok(`${post.last_error} ${post.recovery_hint}`.includes('disk is nearly full'), JSON.stringify(post));
+  } finally {
+    db.close();
+  }
+});
+
+test('a post that is only resuming an upload already started is not held back by the disk check', async () => {
+  const db = freshDb('disk-guard-resume');
+  try {
+    const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+    const { postId, job } = await scheduledYoutubePost(db, settings, 'Disk resume');
+    db.run('UPDATE posts SET upload_session_json = ? WHERE id = ?', JSON.stringify({ uploadUrl: 'https://upload.example/session/1' }), postId);
+    let sent = 0;
+    const full = mock.method(fs, 'statfsSync', statfs(PUBLISH_MIN_FREE_BYTES - 1));
+    try {
+      await publishPost({ db, secrets: null, settings, postId, job, adapters: { youtube: async () => { sent += 1; return { remoteId: 'yt1', url: 'https://youtu.be/yt1', state: 'published' }; } } });
+    } finally {
+      full.mock.restore();
+    }
+    assert.equal(sent, 1, 'the upload went on');
+    assert.doesNotMatch(String(db.get('SELECT last_error FROM posts WHERE id = ?', postId).last_error), /disk is nearly full/);
+  } finally {
+    db.close();
+  }
+});
