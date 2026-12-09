@@ -196,7 +196,7 @@ function cachedAnswer(call, leg, model, cacheKey) {
 function noteCall(call, provider, startedMs, err = null, cacheHit = false) {
   recordToolCall(call.db, {
     kind: 'llm', provider, task: call.costOperation ?? call.task, startedMs, durationMs: (call.now ?? Date.now)() - startedMs,
-    ok: !err, errorCode: err ? String(err.code ?? 'error') : null, cacheHit, contentId: call.contentId,
+    ok: !err, errorCode: err ? String(err.code) : null, cacheHit, contentId: call.contentId,
   });
 }
 
@@ -207,7 +207,7 @@ async function recorded(call, provider, request) {
   try {
     result = await request();
   } catch (err) {
-    noteCall(call, provider, startedMs, err);
+    noteCall(call, provider, startedMs, { code: err?.code ?? 'error' }); // even a thrown null/undefined counts as a failure
     throw err;
   }
   noteCall(call, provider, startedMs);

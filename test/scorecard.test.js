@@ -52,6 +52,8 @@ test('publishOutcomes: within 1 h untouched and first try; not yet due and cance
   assert.equal(r.n, 5);
   assert.equal(r.untouchedWithin1h, 2, 'on time, not retried by him');
   assert.equal(r.firstTry, 2, 'one attempt, not retried');
+  const auto = publishOutcomes([post({ mode: 'auto' }), post({ mode: 'manual' })], new Set(), NOW);
+  assert.equal(auto.n, 1, 'auto-rule posts count; manual (export) posts do not');
 });
 
 test('waitP95ByType: start minus the later of created and run_after, per type, slowest first', () => {

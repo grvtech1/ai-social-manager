@@ -208,10 +208,13 @@ function stripOf(now, tz) {
 /** The page model. Every number in it comes from the one snapshot. `now` and `tz` are parameters (tests); `laptop` false = this is the phone. */
 export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata', laptop = true } = {}) {
   const { snapshot: snap, overview, accounts = null, settings = null, pulse = null, running = [], detail = null, aiPause = null, preflight = null } = inputs;
-  const day = daySummary(snap);
   const next = nextAction({ videos: snap.videos, overview, accounts, settings });
   const workerPaused = snap.problems.some((r) => r.id === 'worker-paused');
-  const rows = withPreflight(aiPause ? buildProblems(overview, { videos: snap.videos, workerPaused, aiPause, now }) : snap.problems, preflight);
+  const base = aiPause ? buildProblems(overview, { videos: snap.videos, workerPaused, aiPause, now }) : snap.problems;
+  const rows = withPreflight(base, preflight);
+  // Preflight rows count as problems too: the day line, the badge and the hero never say "all clear" beside a preflight block.
+  const counted = rows.length > base.length ? { ...snap, problemCount: snap.problemCount + rows.length - base.length } : snap;
+  const day = daySummary(counted);
   return Object.freeze({
     status: 'ready',
     strip: stripOf(now, tz),
@@ -219,10 +222,10 @@ export function buildToday(inputs, { now = Date.now(), tz = 'Asia/Kolkata', lapt
     day,
     summary: day.text,
     empty: day.empty,
-    badge: appCountsDetail(snap),
+    badge: appCountsDetail(counted),
     problems: laptop ? rows : phoneProblems(rows),
     jobsLine: jobsLineOf(running, pulse),
-    hero: heroOf(next, { detail, problemCount: snap.problemCount, laptop }),
+    hero: heroOf(next, { detail, problemCount: counted.problemCount, laptop }),
     film: { counts: snap.counts, needsYou: snap.needsYou },
     queue: queueOf(snap.videos, { now, tz }),
     record: recordOf(snap.videos),

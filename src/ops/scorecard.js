@@ -43,8 +43,10 @@ const isFinished = (j) => FINISHED.has(j.status) && !NOISE_JOB_TYPES.includes(j.
 /** A failed job is recovered when a later job of the same type and target succeeded (a periodic job: its next good run). */
 export function unrecoveredFailures(jobs) {
   const done = jobs.filter(isFinished);
-  const wins = done.filter((j) => j.status === 'succeeded');
-  const recovered = (f) => wins.some((w) => w.type === f.type && jobTarget(w) === jobTarget(f) && ms(w.created_at) > ms(f.created_at));
+  // The latest success per type + target (targets parsed once per job).
+  const lastWin = done.filter((j) => j.status === 'succeeded')
+    .reduce((acc, w) => { const k = `${w.type}#${jobTarget(w)}`; return acc.set(k, Math.max(acc.get(k) ?? -Infinity, ms(w.created_at))); }, new Map());
+  const recovered = (f) => (lastWin.get(`${f.type}#${jobTarget(f)}`) ?? -Infinity) > ms(f.created_at);
   const rows = done.map((j) => ({ type: j.type, failed: j.status === 'failed', lost: j.status === 'failed' && !recovered(j) }));
   const types = [...new Set(rows.map((r) => r.type))];
   const byType = types.map((type) => {
@@ -56,7 +58,7 @@ export function unrecoveredFailures(jobs) {
 
 /** Posts due at least 1 h ago (not cancelled): published within 1 h with no retry by him, and published on the first attempt. */
 export function publishOutcomes(posts, retriedPostIds, now) {
-  const due = posts.filter((p) => p.mode === 'publish' && p.state !== 'cancelled' && ms(p.scheduled_at ?? p.created_at) <= now - HOUR_MS);
+  const due = posts.filter((p) => p.mode !== 'manual' && p.state !== 'cancelled' && ms(p.scheduled_at ?? p.created_at) <= now - HOUR_MS);
   const ok = (p) => p.state === 'published' && !retriedPostIds.has(p.id);
   const onTime = (p) => ms(p.published_at) - Math.max(ms(p.scheduled_at ?? p.created_at), ms(p.created_at)) <= HOUR_MS;
   return { n: due.length, untouchedWithin1h: due.filter((p) => ok(p) && onTime(p)).length, firstTry: due.filter((p) => ok(p) && Number(p.attempts) <= 1).length };

@@ -82,7 +82,12 @@ test('kaggle: hours this week of the busiest account; over budget warns', () => 
   assert.equal(kaggleCheck({ usage: {}, budgetMinutes: 1800, over: () => false }).level, 'ok');
 });
 
-test('AI providers: no record yet is ok; 3 or more failures in 24 h warn with the providers named', () => {
+test('AI providers: failures that are half or less of the calls (quota hits the chain recovered from) stay ok', () => {
+  const calls = [...Array(3).fill({ provider: 'gemini', ok: 0 }), ...Array(10).fill({ provider: 'openrouter', ok: 1 })];
+  assert.equal(aiCheck({ calls }).level, 'ok');
+});
+
+test('AI providers: no record yet is ok; 3 or more failures in 24 h (most calls) warn with the providers named', () => {
   assert.equal(aiCheck({ calls: null }).level, 'ok');
   assert.equal(aiCheck({ calls: [] }).level, 'ok');
   const bad = aiCheck({ calls: [{ provider: 'gemini', ok: 0 }, { provider: 'gemini', ok: 0 }, { provider: 'openrouter', ok: 0 }, { provider: 'gemini', ok: 1 }] });

@@ -38,6 +38,14 @@ test('warn and block checks become problem rows with the fix as the detail; ok c
   assert.ok(rows.slice(firstWarning).every((r) => r.severity === 'warning'), 'danger first');
 });
 
+test('preflight rows count as problems: the day line never says "All clear" beside a preflight block', () => {
+  const t = build(inputs({ preflight: { checks: [CHECKS[0]] } }));
+  assert.equal(t.empty, false);
+  assert.match(t.summary, /^1 problem to fix first/);
+  assert.equal(t.badge.problems, 1);
+  assert.equal(build(inputs({ preflight: null })).empty, true);
+});
+
 test('a check the overview already reports is not shown twice', () => {
   const rows = build(inputs({ alerts: [ENDED_ALERT] })).problems;
   assert.equal(rows.filter((r) => /Instagram sign-in has ended/.test(r.short)).length, 1);
