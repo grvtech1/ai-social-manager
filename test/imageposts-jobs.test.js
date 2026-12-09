@@ -233,7 +233,7 @@ test('a news post whose source changed goes back to his review instead of out', 
   };
   let asked = null;
   const changed = async (_db, ids) => { asked = ids; return { ok: [], removed: [], changed: [{ id: 'ev_1' }], unverifiable: [] }; };
-  await assert.rejects(publishImagePostInstagram({ ...base, publish, recheck: changed }), /1 changed/);
+  await assert.rejects(publishImagePostInstagram({ ...base, publish, recheck: changed }), /1 source page\(s\) changed/);
   assert.deepEqual(asked, ['ev_1']);
   assert.equal(sent, false);
   const back = getImagePost(db, post.id);
@@ -245,7 +245,7 @@ test('a news post whose source changed goes back to his review instead of out', 
   await approveImagePost(db, post.id);
   markPosted(db, post.id, { platform: 'youtube', url: null });
   assert.equal(getImagePost(db, post.id).state, 'published');
-  await assert.rejects(publishImagePostInstagram({ ...base, publish, recheck: changed }), /1 changed/);
+  await assert.rejects(publishImagePostInstagram({ ...base, publish, recheck: changed }), /1 source page\(s\) changed/);
   const again = getImagePost(db, post.id);
   assert.equal(again.state, 'review');
   assert.ok(again.ytPostedAt);
@@ -285,7 +285,7 @@ function scriptedRecheck(db, postId, reports) {
   return { recheck, calls };
 }
 
-const HELD_ONE_UNCHECKED = 'Held: 0 source(s) removed, 0 changed, 1 could not be checked. Read the sources again before approving.';
+const HELD_ONE_UNCHECKED = 'Held: 1 source(s) could not be checked. Nothing was sent.'; // 9 Dec: only the parts that happened
 
 test('a source that could not be checked once is tried again, and the post goes out when it answers', async () => {
   const { db, post, base, waits, lines } = await approvedNewsPost('ip-jobs-recheck-transient', ['ev_1', 'ev_2']);
@@ -307,7 +307,7 @@ test('a source that cannot be checked three times holds the post with the same m
   const { recheck, calls } = scriptedRecheck(db, post.id, [{ ok: [{ id: 'ev_1' }], ...down }, down, down]);
   let sent = false;
   await assert.rejects(publishImagePostInstagram({ ...base, recheck, publish: async () => { sent = true; } }),
-    (err) => err.message === HELD_ONE_UNCHECKED);
+    (err) => err.message === HELD_ONE_UNCHECKED && /If it still says what the slides say, approve again/.test(err.hint));
   assert.equal(sent, false);
   assert.equal(calls.length, 3);
   assert.deepEqual(calls.map((c) => c.state), ['approved', 'approved', 'approved'], 'not sent back before the last try');
@@ -346,7 +346,7 @@ test('a changed source on the first check holds at once, with no retry', async (
     { ok: [{ id: 'ev_2' }] },
   ]);
   await assert.rejects(publishImagePostInstagram({ ...base, recheck }),
-    (err) => err.message === 'Held: 0 source(s) removed, 1 changed, 1 could not be checked. Read the sources again before approving.');
+    (err) => err.message === 'Held: 1 source page(s) changed, 1 source(s) could not be checked. Nothing was sent.' && /fix the slides/.test(err.hint));
   assert.equal(calls.length, 1);
   assert.deepEqual(waits, []);
   assert.equal(getImagePost(db, post.id).state, 'review');
@@ -360,7 +360,7 @@ test('a source found removed on the second try holds the post', async () => {
     { ok: [{ id: 'ev_2' }] },
   ]);
   await assert.rejects(publishImagePostInstagram({ ...base, recheck }),
-    (err) => err.message === 'Held: 1 source(s) removed, 0 changed, 0 could not be checked. Read the sources again before approving.');
+    (err) => err.message === 'Held: 1 source page(s) no longer online. Nothing was sent.');
   assert.equal(calls.length, 2, 'no third try once a source is gone');
   assert.deepEqual(waits, [2000]);
   assert.equal(getImagePost(db, post.id).state, 'review');

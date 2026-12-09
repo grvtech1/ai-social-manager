@@ -26,6 +26,17 @@ import { PLATFORM_NAMES, knownOnYoutube, livePost, needsManualCheck, otherPostRe
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
+import { assertDiskSpace, MIN_FREE_BYTES } from '../ops/prune.js';
+import { VIDEO_CHECKS_HINT } from './meta-errors.js';
+import { paths } from '../config.js';
+
+// Publishing writes no video files (the render is sent as it is), only logs, the database and saved upload progress:
+// it needs far less room than a render (3 GB). 12 Nov: a publish crashed on "ENOSPC" with the disk full.
+// Never above the render floor (the tests lower that one, ASM_MIN_FREE_BYTES).
+export const PUBLISH_MIN_FREE_BYTES = Math.min(500e6, MIN_FREE_BYTES);
+// The hint names the real floor (500 MB, or less when the render floor is lowered), so the two cannot disagree.
+const floorText = (bytes) => (bytes >= 1e9 ? `${+(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
+export const PUBLISH_DISK_HINT = `Free at least ${floorText(PUBLISH_MIN_FREE_BYTES)}: Operations → clean up old renders, or empty Downloads and the recycle bin. Nothing was sent; the app tries this post again by itself.`;
 
 // Hint shown when a Facebook publish fails because the FB cut was never made (e.g. imported
 // renders that pre-date afterRenderFiled). Exported so tests can pin the exact text.
@@ -46,6 +57,32 @@ export function publishFacebookGuard({ fb, fileExists }) {
       publisherFbReviewHint,
     );
   }
+}
+
+const FB_STARTED_HINT = 'The app has started making the 90 second Facebook version. When it is ready, watch it on the video page, press "Facebook version looks good", then publish to Facebook. Untick Facebook to publish the other platforms now.';
+
+/**
+ * Why Facebook cannot take this approved video yet, or null. A video longer than a Reel goes as its Facebook version:
+ * it must exist and, when the app marked it for review, be confirmed. 9 Dec: 5 posts were scheduled anyway and failed
+ * at publish time. Returns { error, startForRender } (startForRender: the render whose version should be started).
+ */
+export function facebookNotReady(db, contentId) {
+  const approval = activeApproval(db, contentId);
+  const render = approval ? db.get('SELECT id, duration_s, timings_json, dir FROM renders WHERE id = ?', approval.render_id) : null;
+  if (!render || !(Number(render.duration_s) > REEL_MAX_SECONDS)) return null;
+  const fb = parseJson(render.timings_json, {}).fbVersion ?? null;
+  const made = Boolean(fb && typeof render.dir === 'string' && render.dir && fs.existsSync(path.join(render.dir, FB_FILE)));
+  if (made && fb.needsReview && !fb.reviewedAt) {
+    return { error: new MissingRequirementError('Facebook version is ready but creator has not confirmed yet', `${publisherFbReviewHint} Untick Facebook to publish the other platforms now.`), startForRender: null };
+  }
+  if (made) return null;
+  const error = new MissingRequirementError(`This video is ${Math.round(render.duration_s)} s, longer than a Facebook Reel (${REEL_MAX_SECONDS} s), and its Facebook version is not made yet`, FB_STARTED_HINT);
+  return { error, startForRender: render.id };
+}
+
+/** Starts the Facebook version of an approved render (manual: the cut is marked for his review). One job at a time. */
+export function startFacebookVersion(db, renderId) {
+  enqueue(db, { type: 'content.fb_version', payload: { renderId, manual: true }, idempotencyKey: `fb:${renderId}:manual`, maxAttempts: 2, allowRepeat: true });
 }
 
 export { PausedError };
@@ -162,6 +199,8 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   if (!platforms?.length) throw invalid('Choose at least one platform');
   if (new Set(platforms).size !== platforms.length) throw invalid('Choose each platform only once');
   // One request is atomic: a later account or duplicate failure must roll back earlier jobs.
+  let fbBlock = null;
+  try {
   return db.tx(() => {
   const created = [];
   for (const platform of platforms) {
@@ -172,6 +211,8 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     const live = livePost(db, contentId, platform);
     if (needsManualCheck(live)) throw conflict(`${PLATFORM_NAMES[platform]}: an earlier upload of this video waits for your check`, live.approval_id === approval.id ? waysOut(PLATFORM_NAMES[platform]) : replacedWaysOut(platform));
     if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
+    fbBlock = platform === 'facebook' ? facebookNotReady(db, contentId) : null;
+    if (fbBlock) throw fbBlock.error;
     const existing = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
     const postTrial = platform === 'instagram' ? trial : null;
     const optionsJson = postTrial ? JSON.stringify({ trial: postTrial }) : null;
@@ -213,6 +254,11 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   db.audit(actor, 'publish.schedule', contentId, { platforms, at: when.toISOString(), mode, ...(trial && platforms.includes('instagram') ? { instagramTrial: trial } : {}) });
   return created;
   });
+  } catch (err) {
+    // After the rollback: the missing Facebook version is started, so his next step is only to watch and confirm it.
+    if (fbBlock?.startForRender && err === fbBlock.error) startFacebookVersion(db, fbBlock.startForRender);
+    throw err;
+  }
 }
 
 export function reschedule(db, settings, contentId, at) {
@@ -643,7 +689,7 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
         // keep Instagram's own reason so the job history still says what went wrong. Nothing went live (both containers
         // ended in ERROR), and the same file has gone out minutes later (Ep.5/9/11/12): the job tries again later itself.
         throw new IntegrationError(`Instagram could not process the video after two temporary-link attempts (${threw.message})`.slice(0, 400), {
-          retryable: true, details: { containerFailed: true, retryAfterSec: IG_LATER_RETRY_SEC },
+          retryable: true, hint: VIDEO_CHECKS_HINT, details: { containerFailed: true, retryAfterSec: IG_LATER_RETRY_SEC },
         });
       }
       throw threw;
@@ -841,7 +887,11 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     db.run('UPDATE publish_attempts SET finished_at = ?, outcome = ?, error = ?, details_json = ? WHERE post_id = ? AND attempt_no = ?', nowIso(), outcome, error, details ? JSON.stringify(details) : null, postId, attemptNo);
 
   try {
-    if (!readSession(post.upload_session_json)) {
+    // Before anything is sent: a nearly full disk waits and tries again (the retry path below), never fails half-way.
+    // A post that only goes on with an upload already started needs no new room: its progress is already saved.
+    const saved = readSession(post.upload_session_json);
+    if (saved && !Object.keys(saved).length) assertDiskSpace(paths.data, { minBytes: PUBLISH_MIN_FREE_BYTES, hint: PUBLISH_DISK_HINT, retryable: true });
+    if (!saved) {
       const { hint, needsManualCheck: manual } = holdUnreadable(db, post);
       finishAttempt('held', hint);
       log(hint, null, 'warn');

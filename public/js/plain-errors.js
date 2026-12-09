@@ -22,6 +22,10 @@ const RULES = [
   { code: 'approval_changed', test: /approval .*(revoked|replaced)/i,
     what: 'The approval for this post was cancelled or replaced, so nothing was sent.',
     tryThis: 'Approve the current version of the video, then publish it again.', button: video },
+  // A news post whose sources only could not be opened (nothing gone or changed): the new words and the old "0 removed, 0 changed".
+  { code: 'sources_unchecked', test: /^Held: (\d+ source\(s\) could not be checked\.|0 source\(s\) removed, 0 changed, \d+ could not be checked)/i,
+    what: 'Nothing was sent: the app could not open some news sources to check them.',
+    tryThis: 'Open each source link on the post. If it still says what the slides say, approve again.', button: null },
   { code: 'held_after_approval', test: /^Held:/i,
     what: 'Publishing was paused because something changed after you approved.',
     tryThis: 'Open the video, look at the Checks tab and approve it again.', button: video },
@@ -33,6 +37,14 @@ const RULES = [
   { code: 'network', test: /Network error calling|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i,
     what: 'The PC could not reach the platform. The internet may be down.',
     tryThis: 'Check the internet, then press Retry.', button: null },
+  // 9 Dec: Instagram took the upload but its processing ended in ERROR (it gives no reason); the job tries again later.
+  { code: 'instagram_processing', test: /Instagram could not process the video/i,
+    what: 'Instagram took the upload but could not process the video file.',
+    tryThis: 'The app tries again later. If it fails again, check the file: H.264 video, AAC sound, 23 to 60 fps, under 300 MB.', button: video },
+  // Instagram fetches pictures and videos from the app's temporary link; Meta's Hindi words were stored before 9 Dec.
+  { code: 'instagram_download', test: /Instagram (could not download|took too long to download)|मीडिया डाउनलोड|टाइमआउट/i,
+    what: 'Instagram could not fetch a picture or video from the app\'s temporary link.',
+    tryThis: 'Keep the PC online and the app open, then press Retry. It goes on from where it stopped.', button: null },
   { code: 'instagram_refused', test: /Instagram (container creation failed|could not process|did not take)/i,
     what: 'Instagram did not accept the video.',
     tryThis: 'Check it is a vertical video under 90 seconds and try again. If it keeps failing, upload it by hand from the export.', button: video },

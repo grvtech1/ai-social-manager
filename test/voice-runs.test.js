@@ -262,6 +262,34 @@ test('transliterateVoice: advances status to uploading and stores units_json', a
   }
 });
 
+// 9 Dec: the AI call had no task, so its cost_ledger row had no operation and the voice run died on
+// "NOT NULL constraint failed: cost_ledger.operation". The call must name its task and item.
+test('transliterateVoice: the AI call names its task and item (cost_ledger.operation is never empty)', async () => {
+  const db = freshDb('voice-transliterate-task');
+  try {
+    const settings = settingsFor(db, {
+      'production.voice': { provider: 'indicf5', indicf5RefAssetId: null, indicf5RefText: '' },
+      'cloud.accounts': { render: 1, transcribe: 1, clips: 1, voice: 1 },
+    });
+    const { contentId, versionId } = videoWith(db, settings);
+    const refAssetId = insertVoiceRef(db, contentId);
+    const { runId } = queueVoiceRun(db, settings, voiceToken, { contentId, versionId, refAssetId });
+    let seen = null;
+    const fakeLlm = async (args) => {
+      seen = args;
+      const units = args.user.split('\n').map((l) => l.match(/^Unit (u\d+) \(scene ([^)]+)\): (.+)$/)).filter(Boolean)
+        .map((m) => ({ id: m[1], tokens: m[3].split(/\s+/).filter(Boolean).map((w) => ({ dev: w, rom: w })) }));
+      return { data: { units } };
+    };
+    await transliterateVoice({ db, secrets: voiceToken, settings, runId, log: quiet, call: fakeLlm });
+    assert.equal(seen.task, 'transliterate');
+    assert.equal(seen.contentId, contentId);
+    assert.equal(seen.db, db, 'the call gets the same arguments structuredCall gets');
+  } finally {
+    db.close();
+  }
+});
+
 test('transliterateVoice: sets status to failed and state_reason on LLM error', async () => {
   const db = freshDb('voice-transliterate-fail');
   try {

@@ -41,6 +41,7 @@ test('two ERROR containers on the temporary link: the error asks for a later try
     assert.equal(err.details.containerFailed, true);
     assert.ok(IG_LATER_RETRY_SEC >= 15 * 60 && err.details.retryAfterSec === IG_LATER_RETRY_SEC);
     assert.equal(withUrl, 2, 'still only two quick tries');
+    assert.match(err.hint ?? '', /tries again[\s\S]*H\.264/, '9 Dec: it says what to check and that the app tries again');
   } finally { db.close(); }
 });
 

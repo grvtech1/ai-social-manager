@@ -9,6 +9,7 @@ import path from 'node:path';
 import { paths } from '../src/config.js';
 import { freshDb, settingsFor } from './helpers.js';
 import { getAccount } from '../src/publishing/oauth.js';
+import { toErrorPayload } from '../src/core/errors.js';
 
 const TOKEN_USER = `EAAuser${'u'.repeat(60)}`;
 const TOKEN_LONG = `EAAlong${'l'.repeat(60)}`;
@@ -405,6 +406,45 @@ test('Reel numbers: when some are refused, each missing one carries its own reas
     assert.equal(unavailable.shares, 'Social actions are not available for this Reel');
     assert.ok(!('views' in unavailable));
     assert.ok(!asked.includes('post_impressions_unique'), 'the refused reach metric is not asked for in the fallback either');
+  } finally {
+    close();
+  }
+});
+
+test('a Hindi refusal from Facebook is stored in English with its Meta code; the Hindi words are not in the message', async () => {
+  const hindi = 'मीडिया डाउनलोड नहीं हो पाया. मीडिया URI हमारी शर्तें पूरी नहीं करता.';
+  const { fb, close } = await graph({
+    'POST /v26.0/111/video_reels': { http: 400, json: { error: { message: 'Invalid parameter', code: 100, error_subcode: 2207052, error_user_msg: hindi } } },
+  });
+  try {
+    await assert.rejects(fb.facebookPublishReel({ token: TOKEN_PAGE_A, pageId: '111', version: 'v26.0', filePath: tinyFile('hindi.mp4'), description: 'x', onState: async () => {} }), (e) => {
+      assert.match(e.message, /^Facebook .* failed: Facebook could not download/);
+      assert.doesNotMatch(e.message, /[ऀ-ॿ]/);
+      assert.ok(e.message.length <= 400);
+      assert.equal(e.metaRaw, hindi);
+      assert.ok(!JSON.stringify(toErrorPayload(e)).includes('metaRaw'));
+      return true;
+    });
+  } finally {
+    close();
+  }
+});
+
+test('a Hindi permission refusal from Facebook (code 200) is stored in English; the Hindi words stay in the log copy only', async () => {
+  const hindi = 'अनुमति आवश्यक है: pages_manage_posts अनुमति के बिना यह पोस्ट नहीं हो सकती';
+  const { fb, close } = await graph({
+    'POST /v26.0/111/video_reels': { http: 403, json: { error: { message: hindi, code: 200 } } },
+  });
+  try {
+    await assert.rejects(fb.facebookPublishReel({ token: TOKEN_PAGE_A, pageId: '111', version: 'v26.0', filePath: tinyFile('hindi-perm.mp4'), description: 'x', onState: async () => {} }), (e) => {
+      assert.match(e.message, /^Facebook did not allow the /);
+      assert.doesNotMatch(e.message, /[ऀ-ॿ]/);
+      assert.equal(e.metaRaw, hindi);
+      const payload = JSON.stringify(toErrorPayload(e));
+      assert.ok(!payload.includes('metaRaw'));
+      assert.doesNotMatch(payload, /[ऀ-ॿ]/);
+      return true;
+    });
   } finally {
     close();
   }

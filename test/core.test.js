@@ -75,3 +75,20 @@ test('utilities: canonical JSON, time zones, sanitising', () => {
   assert.ok(!isHttpUrl('https://user:pass@example.com'));
   assert.ok(isHttpUrl('https://openai.com/news/rss.xml'));
 });
+
+test('the logger hides a temporary share link token (/share/<token>), keeping the rest of the line', () => {
+  const token = 'Ab_-1234567890123456789012345678901234567890xyz';
+  const line = redactString(`fetching https://quiet-fox.trycloudflare.com/share/${token}.mp4 failed`);
+  assert.ok(!line.includes(token), line);
+  assert.match(line, /^fetching https:\/\/quiet-fox\.trycloudflare\.com\/share\/\[REDACTED\]\.mp4 failed$/);
+  assert.ok(!JSON.stringify(redact({ url: `/share/${token}` })).includes(token));
+});
+
+test('the logger also hides a percent-encoded share link token (%2Fshare%2F<token>), in any letter case', () => {
+  const token = 'Abc123_def-GHI456xyz';
+  for (const enc of ['%2Fshare%2F', '%2fshare%2f']) {
+    const line = redactString(`redirect=https%3A%2F%2Fquiet-fox.trycloudflare.com${enc}${token}.mp4 failed`);
+    assert.ok(!line.includes(token), line);
+    assert.match(line, /\[REDACTED\]\.mp4 failed$/);
+  }
+});

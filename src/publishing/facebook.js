@@ -13,6 +13,7 @@ import { request, form, retryableStatus, madeSince } from './http.js';
 import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
+import { metaInEnglish, withMetaRaw } from './meta-errors.js';
 
 // Base URLs are overridable only so contract tests can point at a local mock server.
 const GRAPH = process.env.ASM_TEST_FB_GRAPH ?? 'https://graph.facebook.com';
@@ -64,9 +65,13 @@ function graphError(r, what) {
   const code = e.code;
   if (code === 190) return new MissingRequirementError('Facebook refused the Page token (expired or revoked)', 'Connect the Facebook Page again in Publishing → Facebook.');
   if ([4, 17, 32, 613].includes(code) || e.is_transient) return new IntegrationError(`Facebook rate limit during ${what}`, { retryable: true, status: 429 });
-  if (code === 10 || (code >= 200 && code < 300)) return new MissingRequirementError(`Facebook did not allow the ${what}: ${e.message ?? 'missing permission'}`, `The token needs pages_manage_posts and Create-content access to the Page. ${TOKEN_HINT}`);
-  const message = `${e.error_user_title ? `${e.error_user_title}: ` : ''}${e.error_user_msg ?? e.message ?? `HTTP ${r.status}`}`;
-  return new IntegrationError(`Facebook ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status });
+  if (code === 10 || (code >= 200 && code < 300)) {
+    const refused = metaInEnglish({ message: e.message ?? 'missing permission', subcode: e.error_subcode, platform: 'Facebook' });
+    return withMetaRaw(new MissingRequirementError(`Facebook did not allow the ${what}: ${refused.text}`, `The token needs pages_manage_posts and Create-content access to the Page. ${TOKEN_HINT}`), refused.raw);
+  }
+  // Meta's words in English (they come in the account's language); the original ones go to the log (err.metaRaw, never in details).
+  const english = metaInEnglish({ message: `${e.error_user_title ? `${e.error_user_title}: ` : ''}${e.error_user_msg ?? e.message ?? `HTTP ${r.status}`}`, subcode: e.error_subcode, platform: 'Facebook' });
+  return withMetaRaw(new IntegrationError(`Facebook ${what} failed: ${english.text}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, hint: english.hint }), english.raw);
 }
 
 const absolute = (u) => (!u ? null : /^https:\/\//.test(u) ? u : `https://www.facebook.com${String(u).startsWith('/') ? '' : '/'}${u}`);

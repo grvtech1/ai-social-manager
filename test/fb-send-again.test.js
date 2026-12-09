@@ -277,7 +277,7 @@ test('send again checks a news post\'s sources like a first send', async () => {
   const spec = { ...w.get().spec, kind: 'news', sources: [{ id: 's1', url: 'https://blog.google/x/', publisher: 'Google', title: 'x', evidenceId: 'ev_1' }] };
   w.db.run("UPDATE image_posts SET kind = 'news', spec_json = ? WHERE id = ?", JSON.stringify(spec), w.post.id);
   const changed = async () => ({ ok: [], removed: [], changed: [{ id: 'ev_1' }], unverifiable: [] });
-  await assert.rejects(publishImagePostFacebook({ ...w.base, sendAgain: { sentAt: FIRST }, recheck: changed }), /1 changed/);
+  await assert.rejects(publishImagePostFacebook({ ...w.base, sendAgain: { sentAt: FIRST }, recheck: changed }), /1 source page\(s\) changed/);
   assert.deepEqual(fb.calls, []);
   assert.equal(w.get().fbState.postSent, true);
   w.db.close();

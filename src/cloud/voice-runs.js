@@ -303,8 +303,10 @@ export async function transliterateVoice({ db, secrets, settings, runId, log = (
     // Segment the narration into 2-3-sentence units.
     const rawUnits = segmentUnits(scenes);
 
-    // Injectable call: tests supply a fake; production uses structuredCall.
-    const callFn = call ?? ((args) => structuredCall({ db, secrets, settings, ...args }));
+    // Injectable call: tests supply a fake; production uses structuredCall. The task names the
+    // cost_ledger row (operation is NOT NULL: without it the voice run failed, 9 Dec).
+    const ask = call ?? structuredCall;
+    const callFn = (args) => ask({ db, secrets, settings, task: 'transliterate', contentId: run.content_id, ...args });
 
     // Transliterate units (LLM call + validation).
     const translatedUnits = await transliterate(rawUnits, scenes, { call: callFn });

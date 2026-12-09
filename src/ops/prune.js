@@ -149,8 +149,13 @@ export function pruneDbTables(db, { olderThanDays, now = new Date() } = {}) {
   return { jobEvents, aiCache, healthAlerts, toolCalls };
 }
 
-/** Refuse to start a render on a nearly full disk (it would fail half-way and could stop SQLite writing). */
-export function assertDiskSpace(dir, { statfs = fs.statfsSync, minBytes = MIN_FREE_BYTES } = {}) {
+const RENDER_DISK_HINT = 'Free some space: Operations → clean up old renders, or empty Downloads and the recycle bin. A render or a join of your takes needs up to 3 GB.';
+
+/**
+ * Refuse to start a render on a nearly full disk (it would fail half-way and could stop SQLite writing).
+ * Other work (publishing) passes its own smaller floor and hint; `retryable` lets its job try again later.
+ */
+export function assertDiskSpace(dir, { statfs = fs.statfsSync, minBytes = MIN_FREE_BYTES, hint = RENDER_DISK_HINT, retryable = false } = {}) {
   let free;
   try {
     const s = statfs(dir);
@@ -159,6 +164,6 @@ export function assertDiskSpace(dir, { statfs = fs.statfsSync, minBytes = MIN_FR
     return; // this system cannot say: carry on
   }
   if (Number.isFinite(free) && free < minBytes) {
-    throw new MissingRequirementError(`The disk is nearly full (${(free / 1e9).toFixed(1)} GB free)`, 'Free some space: Operations → clean up old renders, or empty Downloads and the recycle bin. A render or a join of your takes needs up to 3 GB.');
+    throw Object.assign(new MissingRequirementError(`The disk is nearly full (${(free / 1e9).toFixed(1)} GB free)`, hint), { retryable });
   }
 }
