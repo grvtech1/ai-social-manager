@@ -409,3 +409,21 @@ test('Reel numbers: when some are refused, each missing one carries its own reas
     close();
   }
 });
+
+test('a Hindi refusal from Facebook is stored in English with its Meta code; the Hindi words are not in the message', async () => {
+  const hindi = 'मीडिया डाउनलोड नहीं हो पाया. मीडिया URI हमारी शर्तें पूरी नहीं करता.';
+  const { fb, close } = await graph({
+    'POST /v26.0/111/video_reels': { http: 400, json: { error: { message: 'Invalid parameter', code: 100, error_subcode: 2207052, error_user_msg: hindi } } },
+  });
+  try {
+    await assert.rejects(fb.facebookPublishReel({ token: TOKEN_PAGE_A, pageId: '111', version: 'v26.0', filePath: tinyFile('hindi.mp4'), description: 'x', onState: async () => {} }), (e) => {
+      assert.match(e.message, /^Facebook .* failed: Facebook could not download/);
+      assert.doesNotMatch(e.message, /[ऀ-ॿ]/);
+      assert.ok(e.message.length <= 400);
+      assert.equal(e.details.metaRaw, hindi);
+      return true;
+    });
+  } finally {
+    close();
+  }
+});

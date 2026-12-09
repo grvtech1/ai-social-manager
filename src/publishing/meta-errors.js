@@ -25,11 +25,11 @@ const BY_WORDS = Object.freeze([
 ]);
 
 /** { text, hint, raw } for a Meta refusal: English text always; raw = the original words when they were not English. */
-export function metaInEnglish({ message, subcode }) {
+export function metaInEnglish({ message, subcode, platform = 'Instagram' }) {
   const said = String(message ?? '');
   if (!NOT_ENGLISH.test(said)) return { text: said, hint: null, raw: null };
   const known = BY_SUBCODE[subcode] ?? BY_WORDS.find(([words]) => words.test(said))?.[1];
-  if (known) return { ...known, raw: said };
+  if (known) return { ...known, text: known.text.replaceAll('Instagram', platform), raw: said };
   // The caller ends the message with Meta's code and subcode, so the next one can be added to the lists above.
   return { text: 'Meta refused it with a message in Hindi the app does not know yet', hint: 'Press Retry once. If it fails the same way, the original words are in the app log.', raw: said };
 }
