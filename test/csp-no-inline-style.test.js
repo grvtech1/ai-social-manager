@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve('public/js');
-const roots = [root, path.resolve('public/v2')]; // R4-V2 F3
+const roots = [root, path.resolve('public/v2'), path.resolve('public/v5')]; // R4-V2 F3; App v5 P1A
 const files = (dir, ext = ['.js']) => (!fs.existsSync(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
   const p = path.join(dir, e.name);
   return e.isDirectory() ? files(p, ext) : ext.some((x) => p.endsWith(x)) ? [p] : [];
@@ -44,9 +44,8 @@ test('no <style> element inside a JS string in front-end code', () => {
 });
 
 // R4-V2 F3: public/v2 JS must not build a stylesheet either (createElement('style'), insertRule, cssText, adoptedStyleSheets).
-test('public/v2 JS builds no stylesheet (createElement style, insertRule, cssText, adoptedStyleSheets)', () => {
-  const dir = path.resolve('public/v2');
-  const hits = files(dir).filter((file) => STYLE_BUILDERS.some((re) => re.test(withoutComments(fs.readFileSync(file, 'utf8'))))).map((f) => path.relative(dir, f));
+test('public/v2 and public/v5 JS build no stylesheet (createElement style, insertRule, cssText, adoptedStyleSheets)', () => {
+  const hits = ['public/v2', 'public/v5'].flatMap((d) => files(path.resolve(d)).filter((file) => STYLE_BUILDERS.some((re) => re.test(withoutComments(fs.readFileSync(file, 'utf8'))))).map((f) => path.relative(path.resolve('public'), f)));
   assert.deepEqual(hits, []);
 });
 
@@ -64,9 +63,9 @@ test('the detectors catch their fixtures (a multi-line inline script, a built st
 });
 
 // R4-V2 F3: the v2 pages themselves (HTML) carry no style attribute, no <style>, no inline handler and no inline script.
-test('public/v2 HTML: no style=, no <style>, no inline on…= handler, no inline <script>', () => {
+test('public/v2 and public/v5 HTML: no style=, no <style>, no inline on…= handler, no inline <script>', () => {
   const hits = [];
-  for (const file of files(path.resolve('public/v2'), ['.html'])) {
+  for (const file of ['public/v2', 'public/v5'].flatMap((d) => files(path.resolve(d), ['.html']))) {
     const html = fs.readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
     const rel = path.relative(path.resolve('public'), file);
     if (/\sstyle\s*=/i.test(html)) hits.push(`${rel}: style attribute`);

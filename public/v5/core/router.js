@@ -18,7 +18,8 @@ export function createRouter({ routes, view, win = globalThis.window }) {
   let cleanup = null;
   let turn = 0;
   async function show() {
-    const route = resolveRoute(win.location.hash, Object.keys(routes));
+    // A plain fragment (the skip link, #preflight) leaves the page alone, but on the first load it still opens Home.
+    const route = resolveRoute(win.location.hash, Object.keys(routes)) ?? (turn === 0 ? resolveRoute('', [HOME]) : null);
     if (!route) return;
     const mine = ++turn;
     const mod = await routes[route.name]();

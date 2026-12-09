@@ -78,6 +78,8 @@ const indexHtml = path.join(ROOT, 'public', 'index.html');
 // R4-V2 F2: the v2 app (shell, strings/en.js, every feature) is walked too, with no allowlist: its strings registry must stay plain English.
 const publicV2 = path.join(ROOT, 'public', 'v2');
 const v2IndexHtml = path.join(publicV2, 'index.html');
+const publicV5 = path.join(ROOT, 'public', 'v5');
+const v5IndexHtml = path.join(publicV5, 'index.html');
 
 test('No Hinglish UI strings outside strings.js / status.js', () => {
   const files = collectJs(publicJs);
@@ -86,6 +88,9 @@ test('No Hinglish UI strings outside strings.js / status.js', () => {
   // R4-V2 F2: and the v2 files
   if (fs.existsSync(publicV2)) files.push(...collectJs(publicV2));
   if (fs.existsSync(v2IndexHtml)) files.push(v2IndexHtml);
+  // App v5 P1A: and the v5 app, the same way (no allowlist)
+  if (fs.existsSync(publicV5)) files.push(...collectJs(publicV5));
+  if (fs.existsSync(v5IndexHtml)) files.push(v5IndexHtml);
 
   const violations = [];
 
