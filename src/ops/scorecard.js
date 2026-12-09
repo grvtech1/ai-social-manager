@@ -26,10 +26,11 @@ export function percentile(values, p) {
   return sorted[Math.max(0, Math.ceil((p / 100) * sorted.length) - 1)];
 }
 
-/** The job type keys registered in createHandlers (src/jobs/handlers.js), read from its source text. */
+/** The job type keys registered in createHandlers (src/jobs/handlers.js), read from its source text: quoted or bare keys of the returned object. */
 export function handlerKeys(source) {
   const body = String(source).split('export function createHandlers')[1] ?? '';
-  return [...body.matchAll(/^ {4}'([a-z0-9_.-]+)':/gm)].map((m) => m[1]);
+  const returned = body.split(/^ {2}return \{$/m)[1]?.split(/^ {2}\};$/m)[0] ?? '';
+  return [...returned.matchAll(/^ {4}(?:'([a-z0-9_.-]+)'|([A-Za-z_$][\w$]*))\s*:/gm)].map((m) => m[1] ?? m[2]);
 }
 
 function jobTarget(job) {
@@ -43,9 +44,9 @@ const isFinished = (j) => FINISHED.has(j.status) && !NOISE_JOB_TYPES.includes(j.
 /** A failed job is recovered when a later job of the same type and target succeeded (a periodic job: its next good run). */
 export function unrecoveredFailures(jobs) {
   const done = jobs.filter(isFinished);
-  // The latest success per type + target (targets parsed once per job).
+  // The latest success per type + target (targets parsed once per job); an unreadable created_at counts for nothing.
   const lastWin = done.filter((j) => j.status === 'succeeded')
-    .reduce((acc, w) => { const k = `${w.type}#${jobTarget(w)}`; return acc.set(k, Math.max(acc.get(k) ?? -Infinity, ms(w.created_at))); }, new Map());
+    .reduce((acc, w) => { const k = `${w.type}#${jobTarget(w)}`; return acc.set(k, Math.max(acc.get(k) ?? -Infinity, ...[ms(w.created_at)].filter(finite))); }, new Map());
   const recovered = (f) => (lastWin.get(`${f.type}#${jobTarget(f)}`) ?? -Infinity) > ms(f.created_at);
   const rows = done.map((j) => ({ type: j.type, failed: j.status === 'failed', lost: j.status === 'failed' && !recovered(j) }));
   const types = [...new Set(rows.map((r) => r.type))];

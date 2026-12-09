@@ -26,6 +26,20 @@ test('handlerKeys: reads the job type keys of createHandlers from the source tex
   assert.deepEqual(handlerKeys(src), ['research.run', 'content.render']);
 });
 
+test('handlerKeys: counts unquoted keys (noop) and skips a spread line and nested keys', () => {
+  const src = "export function createHandlers() {\n  const x = {\n    early: 1,\n  };\n  return {\n    ...(rt?.handlers ?? {}),\n    noop: (p) => p,\n    'research.run': (p) => x,\n    sweep: async () => {\n      inner: 1,\n    },\n  };\n}";
+  assert.deepEqual(handlerKeys(src), ['noop', 'research.run', 'sweep']);
+});
+
+test('unrecoveredFailures: one unreadable created_at does not hide a later success that recovers a failure', () => {
+  const jobs = [
+    job('content.script', 'failed', { payload_json: '{"contentId":"c1"}', created_at: iso(3 * DAY) }),
+    job('content.script', 'succeeded', { payload_json: '{"contentId":"c1"}', created_at: 'not a date' }),
+    job('content.script', 'succeeded', { payload_json: '{"contentId":"c1"}', created_at: iso(2 * DAY) }),
+  ];
+  assert.equal(unrecoveredFailures(jobs).unrecovered, 0);
+});
+
 test('unrecoveredFailures: a later success of the same type and target recovers a failure; noise types are left out', () => {
   const jobs = [
     job('content.script', 'failed', { payload_json: '{"contentId":"c1"}', created_at: iso(3 * DAY) }),
