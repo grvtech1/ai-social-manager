@@ -41,8 +41,9 @@ function graphError(r, what) {
   if (WAIT_CODES.includes(code) || e.is_transient) {
     // Instagram's own code and words, so a repeat can be told apart (a rate limit or a passing problem on its side).
     const why = WAIT_CODES.includes(code) ? 'rate limit' : 'a temporary problem';
-    const said = e.message ? `: ${String(e.message).slice(0, 160)}` : '';
-    return new IntegrationError(`Instagram asked to wait (${why}, code ${code ?? 'none'}${said}) during ${what}`, { retryable: true, status: 429, hint: 'Press Publish again in a few minutes: it goes on from where it stopped.' });
+    const english = metaInEnglish({ message: String(e.message ?? '') });
+    const said = english.text ? `: ${english.text.slice(0, 160)}` : '';
+    return withMetaRaw(new IntegrationError(`Instagram asked to wait (${why}, code ${code ?? 'none'}${said}) during ${what}`, { retryable: true, status: 429, hint: 'Press Publish again in a few minutes: it goes on from where it stopped.' }), english.raw);
   }
   // Meta's words in English (they come in the account's language); the original ones go to the log (err.metaRaw, never in details).
   const english = metaInEnglish({ message: `${e.error_user_title ? `${e.error_user_title}: ` : ''}${e.error_user_msg ?? e.message ?? `HTTP ${r.status}`}`, subcode: e.error_subcode });
