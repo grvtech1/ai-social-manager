@@ -47,6 +47,19 @@ export const ENGINES = Object.freeze({
     secsPerFrame: Object.freeze({ 480: 15 }),
     maxClass: 480,
   }),
+  h3fast: Object.freeze({
+    key: 'h3fast',
+    model: 'minimax_h3_fl2va_hyperflow',
+    label: 'MiniMax H3 Flash (HyperFlow, open weights, 480p, about 15 min a clip)',
+    generator: 'MiniMax H3 Flash (HyperFlow, open weights, made on Kaggle)',
+    license: 'MiniMax H3 Community License (HyperFlow is Video Rebirth\'s distillation of H3)',
+    trial: false,
+    // Timed on the free T4 (9 Dec 2026, this WANGP_COMMIT, the app's own notebook): 5-second 480p clips took 994 s and
+    // 696 s, against 1769 s on H3; install 246 s. 6 steps from a 15 GB checkpoint, so fine detail can be a little softer.
+    note: 'Tested on the free T4: a 5-second clip takes about 12 to 17 minutes, about twice as fast as MiniMax H3, at 480p only. Fine detail can be a little softer than H3.',
+    secsPerFrame: Object.freeze({ 480: 7 }),
+    maxClass: 480,
+  }),
 });
 
 /**

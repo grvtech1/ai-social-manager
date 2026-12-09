@@ -126,7 +126,7 @@ export const SYSTEM_FIELDS = Object.freeze({
     spec('keepOnKaggle', 'cloud.keepOnKaggle', 'switch'),
   ]),
   clips: Object.freeze([
-    spec('clipsEngine', 'aiClips.engine', 'select', { options: opt('ltx', 'h3', 'wan') }),
+    spec('clipsEngine', 'aiClips.engine', 'select', { options: opt('ltx', 'h3', 'h3fast', 'wan') }),
     spec('clipsPortrait', 'aiClips.portraitSize', 'select', { options: opt('720x1280', '480x832') }),
     spec('clipsLandscape', 'aiClips.landscapeSize', 'select', { options: opt('1280x720', '832x480') }),
     spec('clipsMax', 'aiClips.maxPerRun', 'number', { min: 1, max: 12 }),

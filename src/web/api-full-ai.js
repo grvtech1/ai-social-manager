@@ -84,7 +84,7 @@ export function registerFullAi(router, ctx) {
       throw invalid(`Choose a voice engine: ${[...VALID_VOICE_ENGINES].join(', ')}`);
     }
 
-    // aiClips.engine may be null / 'none' (no AI clips) or 'ltx' / 'h3'.
+    // aiClips.engine may be null / 'none' (no AI clips) or a key of ENGINES ('ltx' / 'h3' / 'h3fast' / 'wan').
     const rawAiClips = b?.aiClips?.engine ?? null;
     const aiClipsEngine = rawAiClips === 'none' || rawAiClips === null ? null : String(rawAiClips);
     if (aiClipsEngine !== null && !Object.hasOwn(AI_CLIP_ENGINES, aiClipsEngine)) {

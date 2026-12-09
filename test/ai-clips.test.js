@@ -140,7 +140,7 @@ test('asking for clips: only points that may show one, a shot for each, a token 
       ['A card reading 3782 822463 10005 lies on a wooden desk', /card number/], ['A paper slip with abcde1234f written on it lies on a desk', /PAN number/]]) {
       assert.throws(() => queueAiClips(db, settings, clipsToken, contentId, [{ sceneId: 's2', shot }]), what);
     }
-    assert.throws(() => queueAiClips(db, settings, clipsToken, contentId, shots('s1'), { engine: 'sora' }), /Choose LTX-2.5 or MiniMax H3/);
+    assert.throws(() => queueAiClips(db, settings, clipsToken, contentId, shots('s1'), { engine: 'sora' }), /Choose LTX-2.5, MiniMax H3 or H3 Flash/);
     const tooMany = settingsFor(db, { aiClips: { maxPerRun: 1 } });
     assert.throws(() => queueAiClips(db, tooMany, clipsToken, contentId, shots('s1', 's2')), /At most 1 clip/);
     const short = settingsFor(db, { aiClips: { maxPerRun: 8, maxMinutes: 60, portraitSize: '720x1280' } });
@@ -610,6 +610,51 @@ test('a MiniMax H3 run saved at a 720p size (queued before the T4 test) goes at 
     await step(dispatchClipRun, db, settings, run.id, kaggle);
     const job = JSON.parse(kaggle.uploads[0].text);
     assert.deepEqual([job.model, job.tasks[0].resolution], [ENGINES.h3.model, '480x832']);
+  } finally {
+    db.close();
+  }
+});
+
+test('MiniMax H3 Flash (HyperFlow) is offered: 480p, about 15 minutes a 5-second clip, its own WanGP model', async () => {
+  const { clipPlan, clipMinutes } = await import('../src/cloud/ai-clips-rules.js');
+  const fast = ENGINES.h3fast;
+  assert.ok(fast, 'the HyperFlow engine exists');
+  assert.equal(fast.model, 'minimax_h3_fl2va_hyperflow');
+  assert.equal(fast.trial, false);
+  assert.equal(fast.maxClass, 480);
+  assert.match(fast.note, /480p only/);
+  // 9 Dec free-T4 test at WANGP_COMMIT: 5-second clips took 696 s and 994 s, against 1769 s on H3.
+  const five = { shape: 'square', resolution: '960x960', frames: 121 };
+  const minutes = clipMinutes(fast, five);
+  assert.ok(minutes >= 12 && minutes <= 17, `about 15 minutes, got ${minutes}`);
+  assert.ok(minutes < clipMinutes(ENGINES.h3, five) / 1.7, 'about twice as fast as H3');
+  const db = freshDb('aiclips-h3fast-plan');
+  try {
+    const settings = settingsFor(db);
+    const pkg = { presenter: { mode: 'camera', assetId: 'ast_cam1', focusY: 0.4 } };
+    const scene = { id: 's2', role: 'context', narration: 'Ek model ko hospital ka data nahi mila.' };
+    assert.equal(clipPlan({ scene, pkg, settings, engine: fast }).resolution, '640x640');
+    assert.equal(clipPlan({ scene: { ...scene, layout: 'face' }, pkg, settings, engine: fast }).resolution, '480x832');
+  } finally {
+    db.close();
+  }
+});
+
+test('MiniMax H3 Flash: it can be the saved default, is listed, and its run sends the HyperFlow model to Kaggle', async () => {
+  const db = freshDb('aiclips-h3fast-run');
+  try {
+    const settings = settingsFor(db, { aiClips: { engine: 'h3fast' }, cloud: { accounts: { clips: 2 } } });
+    assert.equal(settings.aiClips.engine, 'h3fast', 'the settings accept it');
+    const { contentId } = videoWith(db, settings);
+    const c = aiClipChoices(db, settings, contentId);
+    assert.equal(c.engine.key, 'h3fast');
+    assert.ok(c.engines.some((e) => e.key === 'h3fast' && /HyperFlow/.test(e.label)));
+    const run = queueAiClips(db, settings, clipsToken, contentId, shots('s1'), { engine: 'h3fast' });
+    assert.equal(run.tasks[0].resolution, '480x832');
+    const kaggle = fakeKaggle();
+    await step(dispatchClipRun, db, settings, run.id, kaggle);
+    const job = JSON.parse(kaggle.uploads[0].text);
+    assert.deepEqual([job.engine, job.model, job.wangpCommit], ['h3fast', 'minimax_h3_fl2va_hyperflow', WANGP_COMMIT]);
   } finally {
     db.close();
   }
