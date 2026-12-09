@@ -5,7 +5,7 @@ import { freshDb, settingsFor } from './helpers.js';
 import { MIN_FREE_BYTES } from '../src/ops/prune.js';
 import { recordToolCall } from '../src/ops/tool-calls.js';
 import { createRouter } from '../src/web/http.js';
-import { registerPreflight } from '../src/web/api-preflight.js';
+import { registerPreflight, PREFLIGHT_CACHE_MS } from '../src/web/api-preflight.js';
 import {
   diskCheck, driveChecks, ffmpegCheck, whisperCheck, zonosCheck, tokenChecks, kaggleCheck, aiCheck, runPreflight,
 } from '../src/ops/preflight.js';
@@ -150,4 +150,19 @@ test('GET /api/preflight answers { ok: true, data: { checks } } and never shows 
   assert.ok(body.data.checks.every(shape));
   assert.equal(body.data.checks.find((c) => c.id === 'token-youtube').level, 'block');
   assert.doesNotMatch(raw, /ya29|secret-token/);
+});
+
+test('GET /api/preflight is computed at most once a minute on the server', async () => {
+  let runs = 0;
+  let clock = 5_000_000;
+  const router = createRouter();
+  registerPreflight(router, { db: {}, getSettings: () => ({}) }, { run: () => { runs += 1; return [{ id: `run-${runs}`, ok: true, level: 'ok', message: 'm', fix: '' }]; }, now: () => clock });
+  const ids = async () => JSON.parse((await capture(router, '/api/preflight')).raw).data.checks.map((c) => c.id);
+  assert.deepEqual(await ids(), ['run-1']);
+  clock += PREFLIGHT_CACHE_MS - 1_000;
+  assert.deepEqual(await ids(), ['run-1'], 'still the cached answer inside the minute');
+  clock += 2_000;
+  assert.deepEqual(await ids(), ['run-2'], 'a fresh run after the minute');
+  assert.equal(runs, 2);
+  assert.equal(PREFLIGHT_CACHE_MS, 60_000);
 });
