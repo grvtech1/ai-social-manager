@@ -1,0 +1,106 @@
+// App v5 P1A: the v5 router's pure part. Only Home exists in this PR: an empty hash, #/home and any unknown route open Home;
+// a plain fragment (the skip link "#view") is not a route.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { resolveRoute, createRouter } from '../public/v5/core/router.js';
+
+const known = ['home'];
+
+test('empty hash and #/home are Home', () => {
+  for (const h of ['', '#', '#/', '#/home']) assert.deepEqual(resolveRoute(h, known), { name: 'home', rest: [], params: {} }, h);
+});
+
+test('an unknown route falls back to Home; its parts are kept', () => {
+  assert.equal(resolveRoute('#/post/abc', known).name, 'home');
+  assert.deepEqual(resolveRoute('#/home?x=1', known).params, { x: '1' });
+});
+
+test('a fragment that is not a route is left alone (null)', () => {
+  assert.equal(resolveRoute('#view', known), null);
+});
+
+// ---- createRouter with a fake window and a fake view (no DOM needed) ----
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const flush = async () => { for (let i = 0; i < 5; i += 1) await tick(); };
+
+function fakeView() {
+  const attrs = new Map([['aria-busy', 'true']]);
+  const button = { handlers: {}, addEventListener(type, fn) { this.handlers[type] = fn; } };
+  return {
+    innerHTML: '',
+    button,
+    setAttribute: (k, v) => attrs.set(k, v),
+    removeAttribute: (k) => attrs.delete(k),
+    hasAttribute: (k) => attrs.has(k),
+    querySelector: (sel) => (sel === 'button' ? button : null),
+  };
+}
+
+function fakeWin(hash = '') {
+  const listeners = {};
+  const win = {
+    reloads: 0,
+    location: { hash, reload() { win.reloads += 1; } },
+    addEventListener: (type, fn) => { listeners[type] = fn; },
+    removeEventListener: (type) => { delete listeners[type]; },
+    go(next) { win.location.hash = next; listeners.hashchange?.(); },
+  };
+  return win;
+}
+
+const quiet = () => {};
+
+test('a route that fails to mount shows a short message and Reload, and the page is no longer busy', async () => {
+  const view = fakeView();
+  const win = fakeWin();
+  createRouter({ routes: { home: async () => ({ mount: async () => { throw new Error('boom'); } }) }, view, win, onError: quiet });
+  await flush();
+  assert.equal(view.hasAttribute('aria-busy'), false);
+  assert.match(view.innerHTML, /could not open/i);
+  assert.match(view.innerHTML, /<button[^>]*>Reload<\/button>/);
+  assert.doesNotMatch(view.innerHTML, /onclick|style=/i);
+  view.button.handlers.click();
+  assert.equal(win.reloads, 1);
+});
+
+test('a route whose import fails shows the same message', async () => {
+  const view = fakeView();
+  createRouter({ routes: { home: async () => { throw new Error('404 module'); } }, view, win: fakeWin(), onError: quiet });
+  await flush();
+  assert.equal(view.hasAttribute('aria-busy'), false);
+  assert.match(view.innerHTML, /Reload/);
+});
+
+test('going to the route already shown does not mount it again', async () => {
+  const view = fakeView();
+  const win = fakeWin();
+  let mounts = 0;
+  createRouter({ routes: { home: async () => ({ mount: async () => { mounts += 1; return () => {}; } }) }, view, win, onError: quiet });
+  await flush();
+  win.go('#preflight'); // a fragment: ignored
+  win.go('');           // Back to Home: the same route
+  win.go('#/home');
+  await flush();
+  assert.equal(mounts, 1);
+});
+
+test('a navigation that is no longer current runs its own cleanup and does not replace the current one', async () => {
+  const view = fakeView();
+  const win = fakeWin('#/slow');
+  let releaseSlow;
+  const log = [];
+  const routes = {
+    slow: async () => ({ mount: () => new Promise((r) => { releaseSlow = () => r(() => log.push('slow cleanup')); }) }),
+    home: async () => ({ mount: async () => () => log.push('home cleanup') }),
+  };
+  const stop = createRouter({ routes, view, win, onError: quiet });
+  await flush();
+  win.go('#/home'); // a newer navigation while slow is still mounting
+  await flush();
+  releaseSlow();
+  await flush();
+  assert.deepEqual(log, ['slow cleanup']);
+  stop();
+  assert.deepEqual(log, ['slow cleanup', 'home cleanup']);
+});

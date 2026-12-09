@@ -1,0 +1,26 @@
+/* App v5 base: reset, page, focus, icons. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--paper); }
+body {
+  font-family: Inter, 'Segoe UI', sans-serif; color: var(--ink); font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased; min-height: 100vh; caret-color: var(--blue);
+  background-image: radial-gradient(rgba(17,17,17,.07) 1px, transparent 1.2px); background-size: 18px 18px;
+}
+::selection { background: var(--yellow); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--dash-soft); border-radius: 99px; border: 3px solid transparent; background-clip: content-box; }
+button, input, textarea { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 8px; }
+[hidden] { display: none !important; }
+svg.i { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+svg.i.s { width: 14px; height: 14px; }
+svg.sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+mark { background: var(--yellow); color: inherit; padding: 0 .12em; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.muted { color: var(--muted); }
+.nw { white-space: nowrap; }
+.skip { position: absolute; left: 12px; top: -60px; z-index: 10; padding: 8px 12px; border-radius: 10px; background: var(--yellow); color: var(--ink); font-weight: 700; }
+.skip:focus { top: 12px; }
+main:focus { outline: none; }
+
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

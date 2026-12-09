@@ -24,7 +24,7 @@ import { revokeAllShares } from './publishing/shares.js';
 import { recoverDrafts } from './content/edit-drafts.js';
 import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
-import { pickShell, parseUi, readUiCookie, sameFileAs, switchAllowed, uiCookie, uiSettingFrom } from './web/ui-switch.js'; // R4-V2 F1
+import { SHELLS, pickShell, parseUi, readUiCookie, sameFileAs, switchAllowed, uiCookie, uiSettingFrom } from './web/ui-switch.js'; // R4-V2 F1
 import { clearTakeLeftovers } from './media/take-check.js';
 import { clearBrowserLeftovers } from './media/cdp.js';
 import { registerCore } from './web/api-core.js';
@@ -152,15 +152,22 @@ async function main() {
   const csrfToken = randomToken(32);
   const indexHtml = fs.readFileSync(path.join(paths.public, 'index.html'), 'utf8').replace('__CSRF_TOKEN__', csrfToken);
   // R4-V2 F1: the second interface's shell, read once with the same token. No file, or one that cannot be read = it is not
-  // offered (the first one always is, and the app still starts). Its file is never served as a plain static file (isSecondShell).
-  const indexV2File = path.join(paths.public, 'v2', 'index.html');
-  const isSecondShell = sameFileAs(indexV2File);
-  let indexV2Html = null;
-  try {
-    if (fs.existsSync(indexV2File)) indexV2Html = fs.readFileSync(indexV2File, 'utf8').replace('__CSRF_TOKEN__', csrfToken);
-  } catch (err) {
-    log.warn('the second interface shell could not be read; it is not offered', { error: err.message });
-  }
+  // offered (the first one always is, and the app still starts). Its file is never served as a plain static file (isExtraShell).
+  // App v5 P1A: the third interface (public/v5/index.html) is read and guarded the same way.
+  const extraShells = [2, 3].map((ui) => {
+    const file = path.join(paths.public, SHELLS[ui]);
+    let html = null;
+    try {
+      if (fs.existsSync(file)) html = fs.readFileSync(file, 'utf8').replace('__CSRF_TOKEN__', csrfToken);
+    } catch (err) {
+      log.warn(`interface ${ui}'s shell could not be read; it is not offered`, { error: err.message });
+    }
+    return Object.freeze({ ui, html, isShell: sameFileAs(file) });
+  });
+  const shellHtml = (ui) => (ui === 1 ? indexHtml : extraShells.find((s) => s.ui === ui)?.html ?? null);
+  /** Is this interface offered? 1 always; 2 and 3 only while their shell file could be read. */
+  const offered = (ui) => ui !== null && shellHtml(ui) !== null;
+  const isExtraShell = (file) => extraShells.some((s) => s.isShell(file));
   const router = createRouter();
   // Phone access (src/web/phone.js): the phone's Tailscale HTTPS name, paired phones.
   const phoneHost = createPhoneHost();
@@ -282,7 +289,7 @@ async function main() {
         // this browser. Only after the key was checked, only 1 or 2 (2 only while there is a second shell), and never from a link on another site.
         const cookies = [sessionCookie(sessionKey)];
         const wanted = parseUi(url.searchParams.get('ui'));
-        if (switchAllowed(req) && (wanted === 1 || (wanted === 2 && indexV2Html))) cookies.push(uiCookie(wanted, { secure: Boolean(launchAccess?.viaPhone) }));
+        if (switchAllowed(req) && offered(wanted)) cookies.push(uiCookie(wanted, { secure: Boolean(launchAccess?.viaPhone) }));
         res.writeHead(302, { ...SECURITY_HEADERS, 'Set-Cookie': cookies, Location: '/', 'Cache-Control': 'no-store' });
         return res.end();
       }
@@ -307,7 +314,7 @@ async function main() {
       // A request that came from a link on another site (Sec-Fetch-Site) is ignored too: the normal shell is served.
       if (req.method === 'GET' && url.pathname === '/' && url.searchParams.has('ui') && switchAllowed(req)) {
         const choice = parseUi(url.searchParams.get('ui'));
-        if (choice === 1 || (choice === 2 && indexV2Html)) {
+        if (offered(choice)) {
           log.info(`ui switched to ${choice}`);
           res.writeHead(303, { ...SECURITY_HEADERS, 'Set-Cookie': uiCookie(choice, { secure: req.viaPhone }), Location: '/', 'Cache-Control': 'no-store' });
           return res.end();
@@ -324,12 +331,13 @@ async function main() {
       if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
         if (url.pathname === '/' || url.pathname === '/index.html') {
           // R4-V2 F1: the cookie, else the setting (read only then), else the first shell. No second shell: the first, nothing read.
-          const useV2 = Boolean(indexV2Html) && pickShell({ cookie: readUiCookie(req), setting: uiSetting }) === 2;
-          return send(res, 200, useV2 ? indexV2Html : indexHtml, { 'Content-Type': 'text/html; charset=utf-8' });
+          // A chosen interface whose shell is not there (2 or 3 without its file) falls back to the first.
+          const html = shellHtml(pickShell({ cookie: readUiCookie(req), setting: uiSetting })) ?? indexHtml;
+          return send(res, 200, html, { 'Content-Type': 'text/html; charset=utf-8' });
         }
         // R4-V2 F1: the second shell is served only through "/" (the raw file holds the token placeholder). Decided by the
         // real path of the file asked for, so no spelling of its name (case, //, 8.3 name, ::$DATA ...) gets it as a static file.
-        if (isSecondShell(path.join(paths.public, url.pathname))) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
+        if (isExtraShell(path.join(paths.public, url.pathname))) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
         return serveFile(req, res, path.join(paths.public, url.pathname), paths.public, { compress: true, log });
       }
       send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });

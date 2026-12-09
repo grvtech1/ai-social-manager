@@ -6,12 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { UI_COOKIE, parseUi, readUiCookie, uiCookie, pickShell, sameFileAs, switchAllowed, uiSettingFrom } from '../src/web/ui-switch.js';
 
-test('parseUi: only the exact values 1 and 2 are accepted', () => {
+test('parseUi: only the exact values 1, 2 and 3 are accepted (3: test/v5-ui-switch.test.js)', () => {
   assert.equal(parseUi('1'), 1);
   assert.equal(parseUi('2'), 2);
   assert.equal(parseUi(1), 1, 'the setting is a number');
   assert.equal(parseUi(2), 2);
-  for (const bad of ['3', '0', '2x', 'x2', '', ' 2', '2 ', '02', '2.0', '../x', '2;3', '1,2', '%32', undefined, null, NaN, 3, [2], ['1'], {}, true]) {
+  for (const bad of ['4', '0', '2x', 'x2', '', ' 2', '2 ', '02', '2.0', '../x', '2;3', '1,2', '%32', undefined, null, NaN, 4, [2], ['1'], {}, true]) {
     assert.equal(parseUi(bad), null, `${JSON.stringify(bad)} is ignored`);
   }
 });
@@ -25,7 +25,7 @@ test('uiCookie: the flags are exactly the agreed string, plus Secure for the pho
 });
 
 test('uiCookie: a value that is not 1 or 2 is refused, so no user text can reach a header', () => {
-  for (const bad of ['3', '2; Path=/x', '2\r\nSet-Cookie: a=b', '', undefined, null]) {
+  for (const bad of ['4', '2; Path=/x', '2\r\nSet-Cookie: a=b', '', undefined, null]) {
     assert.throws(() => uiCookie(bad), TypeError, JSON.stringify(bad));
   }
 });
@@ -36,7 +36,7 @@ test('pickShell: the cookie wins, else the setting, else 1', () => {
   assert.equal(pickShell({ cookie: null, setting: 2 }), 2);
   assert.equal(pickShell({ cookie: undefined, setting: 1 }), 1);
   assert.equal(pickShell({ cookie: '../x', setting: 2 }), 2, 'a bad cookie is ignored, the setting decides');
-  assert.equal(pickShell({ cookie: '3', setting: 1 }), 1);
+  assert.equal(pickShell({ cookie: '4', setting: 1 }), 1);
   assert.equal(pickShell({ cookie: 'x', setting: 'y' }), 1);
   assert.equal(pickShell({}), 1);
   assert.equal(pickShell(), 1);

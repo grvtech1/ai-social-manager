@@ -1,0 +1,129 @@
+// App v5 P1A: the v5 styles keep the owner's rules (DESIGN.md 0b, 11): no violet, no dark surfaces (only small controls may be ink:
+// the logo mark, the black button, the AI PICK tag), and no text lighter than the faint grey #6F6D66 unless it sits on its own
+// background with readable contrast (4.5:1). Fonts come from /v2/fonts; no v2 stylesheet is used.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const DIR = path.resolve('public/v5/css');
+const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css'];
+const FAINT = '#6F6D66';
+// The only selectors that may have a dark background: small controls, never a surface.
+const DARK_OK = ['.mark', '.btn.k', '.pick .k'];
+
+const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+const all = () => FILES.map(read).join('\n');
+
+// ---- colour helpers ----
+function parseColour(text) {
+  const t = String(text).trim().toLowerCase();
+  if (t === '#fff' || t === 'white') return [255, 255, 255];
+  if (t === '#000' || t === 'black') return [0, 0, 0];
+  let m = t.match(/^#([0-9a-f]{3})$/);
+  if (m) return [...m[1]].map((c) => parseInt(c + c, 16));
+  m = t.match(/^#([0-9a-f]{6})$/);
+  if (m) return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+  m = t.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,/]+([\d.]+))?\s*\)$/);
+  if (m) return m[4] !== undefined && Number(m[4]) < 0.5 ? null : [m[1], m[2], m[3]].map(Number); // a faint wash is not a surface colour
+  return null;
+}
+const lum = ([r, g, b]) => {
+  const ch = (v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+};
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+function hsl([r, g, b]) {
+  const [R, G, B] = [r / 255, g / 255, b / 255];
+  const max = Math.max(R, G, B);
+  const min = Math.min(R, G, B);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h = max === R ? ((G - B) / d + (G < B ? 6 : 0)) * 60 : max === G ? ((B - R) / d + 2) * 60 : ((R - G) / d + 4) * 60;
+  return { h, s, l };
+}
+// Violet: hue 250-330, saturated, not pale. The pale lilac of the Text card sticker (#C9B8FF, 86% light) is allowed.
+const isViolet = (rgb) => { const { h, s, l } = hsl(rgb); return h >= 250 && h <= 330 && s >= 0.3 && l > 0.1 && l < 0.8; };
+
+// ---- a small CSS reader: tokens and innermost rules ----
+function tokens(css) {
+  const map = {};
+  for (const m of css.matchAll(/--([\w-]+)\s*:\s*([^;}]+)/g)) map[m[1]] = m[2].trim();
+  return map;
+}
+function rules(css) {
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+    selector: m[1].trim().replace(/\s+/g, ' '),
+    decls: Object.fromEntries(m[2].split(';').map((d) => d.split(/:(.*)/s)).filter((p) => p.length > 1).map(([k, v]) => [k.trim().toLowerCase(), v.trim()])),
+  }));
+}
+const resolve = (value, tk) => String(value).replace(/var\(--([\w-]+)\)/g, (_, n) => tk[n] ?? '');
+const coloursIn = (value) => [...String(value).matchAll(/#[0-9a-f]{3,6}\b|rgba?\([^)]*\)|\b(?:white|black)\b/gi)].map((m) => parseColour(m[0])).filter(Boolean);
+const bgOf = (rule, tk) => coloursIn(resolve(rule.decls['background-color'] ?? rule.decls.background ?? '', tk))[0] ?? null;
+
+test('the v5 stylesheets exist', () => {
+  for (const f of FILES) assert.ok(fs.existsSync(path.join(DIR, f)), f);
+});
+
+test('no violet anywhere (lilac, the Text card tag, is pale, so it is allowed)', () => {
+  const css = all();
+  assert.doesNotMatch(css, /\b(?:violet|purple|indigo|magenta)\b/i);
+  const hits = [...css.matchAll(/#[0-9a-f]{3,6}\b|rgba?\([^)]*\)/gi)].filter((m) => { const c = parseColour(m[0]); return c && isViolet(c); }).map((m) => m[0]);
+  assert.deepEqual(hits, []);
+  assert.equal(isViolet(parseColour('#8B5CF6')), true, 'the detector catches violet');
+  assert.equal(isViolet(parseColour('#C9B8FF')), false, 'lilac stays allowed');
+});
+
+test('no dark backgrounds: only the logo mark, the black button and the AI PICK tag may be ink', () => {
+  const css = all();
+  const tk = tokens(css);
+  const hits = [];
+  for (const r of rules(css)) {
+    for (const prop of ['background', 'background-color', 'background-image']) {
+      if (!r.decls[prop]) continue;
+      const dark = coloursIn(resolve(r.decls[prop], tk)).some((c) => lum(c) < 0.1);
+      if (dark && !r.selector.split(',').every((s) => DARK_OK.includes(s.trim()))) hits.push(`${r.selector} { ${prop}: ${r.decls[prop]} }`);
+    }
+  }
+  assert.deepEqual(hits, []);
+  const surfaces = rules(css).filter((r) => /^(?:html|body|\.top|\.wrap|\.col|\.prompt|\.lk|\.vi|\.band)$/.test(r.selector));
+  assert.ok(surfaces.length >= 5, 'the page surfaces are styled');
+});
+
+test(`no text lighter than ${FAINT}, unless it sits on its own background with 4.5:1 contrast`, () => {
+  const css = all();
+  const tk = tokens(css);
+  const limit = lum(parseColour(FAINT));
+  const list = rules(css);
+  const darkBg = (selector) => {
+    const owner = DARK_OK.filter((d) => selector === d || selector.startsWith(`${d} `)).sort((a, b) => b.length - a.length)[0];
+    const rule = owner && list.find((r) => r.selector === owner);
+    return rule ? bgOf(rule, tk) : null;
+  };
+  const hits = [];
+  for (const r of list) {
+    if (!r.decls.color) continue;
+    const [text] = coloursIn(resolve(r.decls.color, tk));
+    if (!text || lum(text) <= limit) continue;
+    const bg = bgOf(r, tk) ?? darkBg(r.selector);
+    if (!bg || contrast(text, bg) < 4.5) hits.push(`${r.selector} { color: ${r.decls.color} }${bg ? ` on ${JSON.stringify(bg)} = ${contrast(text, bg).toFixed(2)}` : ''}`);
+  }
+  assert.deepEqual(hits, []);
+  assert.equal(tk.faint?.toUpperCase(), FAINT, 'the faint token is the agreed grey');
+});
+
+test('fonts come from /v2/fonts (files that exist); no v2 stylesheet and no web font', () => {
+  const css = all();
+  const urls = [...css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)].map((m) => m[1]);
+  const fonts = urls.filter((u) => u.endsWith('.woff2'));
+  assert.ok(fonts.length >= 3);
+  for (const u of fonts) {
+    assert.match(u, /^\/v2\/fonts\//);
+    assert.ok(fs.existsSync(path.resolve('public', u.slice(1))), u);
+  }
+  assert.ok(!urls.some((u) => /^https?:|^\/\//.test(u)), 'no web font or remote picture');
+  assert.doesNotMatch(css, /@import/);
+  for (const u of urls.filter((x) => x.startsWith('/v5/looks/'))) assert.ok(fs.existsSync(path.resolve('public', u.slice(1))), u);
+});
