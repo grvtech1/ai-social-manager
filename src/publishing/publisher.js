@@ -213,7 +213,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
     fbBlock = platform === 'facebook' ? facebookNotReady(db, contentId) : null;
     if (fbBlock) throw fbBlock.error;
-    const existing =db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
+    const existing = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
     const postTrial = platform === 'instagram' ? trial : null;
     const optionsJson = postTrial ? JSON.stringify({ trial: postTrial }) : null;
     let postId;
