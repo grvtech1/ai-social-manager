@@ -172,7 +172,7 @@ export function queueAiClips(db, settings, secrets, contentId, points, { engine:
   const max = settings.aiClips.maxPerRun;
   if (list.length > max) throw invalid(`At most ${max} clip${max === 1 ? '' : 's'} per run (Setup → Advanced → AI clips)`);
   if (new Set(list.map((p) => p.sceneId)).size !== list.length) throw invalid('Choose each point once');
-  if (engineKey !== null && !Object.hasOwn(ENGINES, engineKey)) throw invalid('Choose LTX-2.5 or MiniMax H3, or experimental Wan2.2');
+  if (engineKey !== null && !Object.hasOwn(ENGINES, engineKey)) throw invalid('Choose LTX-2.5, MiniMax H3 or H3 Flash, or experimental Wan2.2');
   const engine = engineOf(engineKey ?? settings.aiClips.engine);
   const tasks = list.map(({ sceneId, shot }) => {
     const index = pkg.scenes.findIndex((s) => s.id === sceneId);

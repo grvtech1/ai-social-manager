@@ -156,7 +156,7 @@ const SECTIONS = {
     ['cloud.voiceEnhance', 'AI voice clean-up in cloud renders: removes room noise from your own recordings (ClearVoice MossFormer2; your voice is not regenerated or changed)', 'checkbox'],
     ['cloud.fallbackToLaptop', 'If Kaggle fails, render on this PC instead (keeps the daily video on time)', 'checkbox'],
     ['cloud.keepOnKaggle', 'Keep the job file and notebook on Kaggle after a batch (off = deleted from Kaggle, recommended)', 'checkbox'],
-    ['aiClips.engine', 'AI clips: model (Studio → Aur options → AI clips)', 'select', 'ltx = LTX-2.5, open weights · h3 = MiniMax H3, open weights, 480p only · wan = Wan2.2 5B, Apache-2.0, experimental 480p on T4 with offloading; about 25 min per 5-second clip plus setup. Review a short shot before a full video.', ['ltx', 'h3', 'wan']],
+    ['aiClips.engine', 'AI clips: model (Studio → Aur options → AI clips)', 'select', 'ltx = LTX-2.5, open weights · h3 = MiniMax H3, open weights, 480p only · h3fast = MiniMax H3 Flash (HyperFlow), 480p, about twice as fast as h3 · wan = Wan2.2 5B, Apache-2.0, experimental 480p on T4 with offloading; about 25 min per 5-second clip plus setup. Review a short shot before a full video.', ['ltx', 'h3', 'h3fast', 'wan']],
     ['aiClips.portraitSize', 'AI clips: size of a full-screen (9:16) clip', 'select', '720x1280 = sharper, about 10 min of GPU per 5-second clip · 480x832 = about 6 min', ['720x1280', '480x832']],
     ['aiClips.landscapeSize', 'AI clips: size of a half-screen clip (made square to fill the window)', 'select', '1280x720 = sharper (960x960) · 832x480 = faster (640x640)', ['1280x720', '832x480']],
     ['aiClips.maxPerRun', 'AI clips: most clips in one run (1–12)', 'number'],

@@ -582,7 +582,7 @@ export const settingsA = {
       batchDelay: { label: 'Wait before sending a render (minutes)', hint: 'So the next recordings can join the same batch.' }, maxWait: { label: 'Give up on Kaggle after (minutes)' },
       fallback: { label: 'If Kaggle fails, render on this PC', hint: 'Keeps the daily video on time.' },
       voiceEnhance: { label: 'Clean up room noise in cloud renders', hint: 'Only your own recordings are cleaned. Your voice is not made again or changed.' },
-      clipsEngine: { label: 'AI clips: model', hint: 'LTX and MiniMax H3 have open weights. Wan 2.2 is experimental at 480p. Try a short shot before a full video.', options: { ltx: 'LTX-2.5', h3: 'MiniMax H3 (480p only)', wan: 'Wan 2.2 (experimental)' } },
+      clipsEngine: { label: 'AI clips: model', hint: 'LTX and MiniMax H3 have open weights. H3 Flash is about twice as fast as H3, also 480p. Wan 2.2 is experimental at 480p. Try a short shot before a full video.', options: { ltx: 'LTX-2.5', h3: 'MiniMax H3 (480p only)', h3fast: 'MiniMax H3 Flash (480p, faster)', wan: 'Wan 2.2 (experimental)' } },
       clipsPortrait: { label: 'AI clips: size of a full-screen clip', hint: 'The larger size is sharper and takes about 10 minutes of GPU for 5 seconds. The smaller takes about 6.', options: { '720x1280': '720 x 1280 (sharper)', '480x832': '480 x 832 (faster)' } },
       clipsLandscape: { label: 'AI clips: size of a half-screen clip', hint: 'Made square to fill the window.', options: { '1280x720': '1280 x 720 (sharper)', '832x480': '832 x 480 (faster)' } },
       clipsMax: { label: 'AI clips: most clips in one run (1 to 12)' }, clipsMinutes: { label: 'AI clips: longest run on Kaggle (minutes, 60 to 600)' },
