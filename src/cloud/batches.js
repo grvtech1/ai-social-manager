@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
+import { holdIfWaiting } from '../content/presenter-actions.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, IntegrationError } from '../core/errors.js';
 import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
@@ -150,6 +151,7 @@ function fallBackToLaptop(db, settings, batch, contentIds, log) {
     const versionId = item.current_version_id;
     if (sent.has(contentId) && sent.get(contentId) !== versionId) continue; // a newer version has its own render request
     if (db.get("SELECT id FROM renders WHERE version_id = ? AND status = 'succeeded'", versionId)) continue;
+    if (holdIfWaiting(db, settings, contentId)) continue; // no voice recording yet: held, rendered when it arrives (9 Dec: 14 failed renders)
     enqueue(db, { type: 'content.render', payload: { contentId, chain: true, local: true }, idempotencyKey: `render-local:${versionId}:${batch.id}`, maxAttempts: 2 });
     queued.push(contentId);
   }

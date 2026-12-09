@@ -347,6 +347,23 @@ test('cloud batch: no token or a refused token fails clearly and renders here', 
   assert.equal(jobsOf(db, 'content.render').length, 1);
 });
 
+// 9 Dec: 14 laptop renders failed "Uploaded narration is handled separately" on 8 videos: the fallback queued a render
+// for a video still waiting for his voice recording. Such a video is held (like every other render request), not rendered.
+test('cloud batch: the laptop fallback holds a video still waiting for its voice recording instead of rendering it', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true }, production: { voice: { provider: 'upload' } } });
+  const idea = getIdea('counter-arguments');
+  const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
+  addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'template' });
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", item.id);
+  const batchId = queueCloudRender(db, settings, item.id);
+  const noToken = { has: () => false, get: async () => null };
+  await dispatchBatch({ db, secrets: noToken, settings, batchId }).catch((e) => e);
+  assert.equal(getBatch(db, batchId).status, 'failed');
+  assert.equal(jobsOf(db, 'content.render').length, 0, 'no render is queued before the voice exists');
+  assert.equal(getItem(db, item.id).state_reason, 'Waiting for your voice recording');
+});
+
 test('cloud batch: an account that has nearly used its Kaggle week gets nothing more; this PC renders, and the message says where to pick another', async () => {
   const { recordUsage } = await import('../src/cloud/accounts.js');
   const db = freshDb();
