@@ -5,8 +5,6 @@ import { STRINGS } from '../../strings/en.js';
 
 const S = STRINGS.script.states;
 
-export const PLANNING_TEXT = STRINGS.script.planning;
-
 const fix = (label, action, extra = {}) => Object.freeze({ label, action, quiet: false, ...extra });
 
 const make = (kind, text, button, extra = {}) => Object.freeze({ kind, title: text.title, message: text.message, ...extra, fix: button });

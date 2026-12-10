@@ -251,7 +251,6 @@ export const STRINGS = Object.freeze({
   script: Object.freeze({
     heading: 'Your script',
     back: 'My videos',
-    stages: 'Stages',
     planning: 'Picking looks...',
     failedGeneric: 'Something went wrong. Try again.',
     laptop: 'Change this at the laptop',
@@ -271,7 +270,6 @@ export const STRINGS = Object.freeze({
     tagAria: 'Line {n}: {look}. Change the look',
     menuAria: 'Looks for line {n}',
     sample: 'Sample',
-    lookFailed: 'Could not change the look: {why}',
     lineOne: '1 line',
     lineMany: '{n} lines',
     aboutOne: 'about 1 second',
@@ -295,7 +293,6 @@ export const STRINGS = Object.freeze({
       confirm: 'Write a new script',
       cancel: 'Keep this script',
       busy: 'Writing a new script...',
-      failed: 'Could not start the new script: {why}',
     }),
     hooks: Object.freeze({
       title: 'Pick a hook',
@@ -312,7 +309,6 @@ export const STRINGS = Object.freeze({
       remadeOk: 'Hook changed. The video needs a new OK and is being made again.',
       held: 'Hook changed. The video is made once {what} is there.',
       heldOk: 'Hook changed. The video needs a new OK and is made once {what} is there.',
-      failed: 'Could not change the hook: {why}',
       empty: 'No hooks were written for this script.',
     }),
     note: Object.freeze({
@@ -323,7 +319,7 @@ export const STRINGS = Object.freeze({
     }),
     states: Object.freeze({
       none: Object.freeze({ title: 'No script yet', message: 'This video has no script. Write it and every line gets a look.', fix: 'Write the script' }),
-      writing: Object.freeze({ title: 'Writing your script', message: 'Writing your script. This takes a few minutes.', fix: 'Reload' }),
+      writing: Object.freeze({ title: 'Writing your script', message: 'This takes a few minutes.', fix: 'Reload' }),
       failed: Object.freeze({ title: 'The script could not be written', message: 'Nothing was lost. You can try again.', reasonFallback: 'The script could not be written this time.', fix: 'Try again' }),
       recording: Object.freeze({ title: 'This video starts from your recording', message: 'Its words come from what you said, so you change them in Edit.', fix: 'Open Edit' }),
       empty: Object.freeze({ title: 'This script has no lines', message: 'The script is ready, but no lines could be read from it. Write it again.', fix: 'Try again' }),

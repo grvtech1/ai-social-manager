@@ -227,7 +227,7 @@ test('stateView: each state gives a title, a message and a visible button the sc
   assert.match(none, /<h2>No script yet<\/h2>/);
   assert.match(none, /<button type="button" class="btn k" data-act="write">Write the script<\/button>/);
   const writing = String(stateView(stateModel({ state: 'writing' }, { id: 'c' }), {}));
-  assert.match(writing, /Writing your script\. This takes a few minutes\./);
+  assert.match(writing, /<h2>Writing your script<\/h2><p>This takes a few minutes\.<\/p>/);
   assert.match(writing, /<button type="button" class="btn sm" data-act="reload">Reload<\/button>/);
   const failed = String(stateView(stateModel({ state: 'failed', error: 'The AI did not answer in time.' }, { id: 'c' }), {}));
   assert.match(failed, /The AI did not answer in time\./);

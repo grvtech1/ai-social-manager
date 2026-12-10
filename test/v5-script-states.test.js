@@ -2,7 +2,7 @@
 // plain words and has a visible button, never a dead page. Pure.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stateModel, PLANNING_TEXT } from '../public/v5/features/script/states.model.js';
+import { stateModel } from '../public/v5/features/script/states.model.js';
 
 test('ready has no state panel: the screen shows the script', () => {
   assert.equal(stateModel({ state: 'ready', error: null, jobId: null }, { id: 'cnt_1' }), null);
@@ -29,7 +29,8 @@ test('none: "No script yet" and the main button "Write the script"', () => {
 test('writing: says it takes a few minutes and has a quiet Reload', () => {
   const m = stateModel({ state: 'writing', error: null, jobId: 'job_1' }, { id: 'cnt_1' });
   assert.equal(m.kind, 'writing');
-  assert.equal(m.message, 'Writing your script. This takes a few minutes.');
+  assert.equal(m.title, 'Writing your script');
+  assert.equal(m.message, 'This takes a few minutes.', 'the message does not repeat the title');
   assert.deepEqual({ label: m.fix.label, action: m.fix.action, quiet: m.fix.quiet }, { label: 'Reload', action: 'reload', quiet: true });
 });
 
@@ -78,6 +79,9 @@ test('the models are frozen', () => {
   assert.ok(Object.isFrozen(m) && Object.isFrozen(m.fix));
 });
 
-test('the planning line is plain and has no Hinglish', () => {
-  assert.equal(PLANNING_TEXT, 'Picking looks...');
+test('no state message starts by repeating its own title', () => {
+  for (const state of ['none', 'writing', 'failed', 'recording']) {
+    const m = stateModel({ state }, { id: 'c' });
+    assert.ok(!m.message.startsWith(m.title), state);
+  }
 });
