@@ -1218,4 +1218,49 @@ CREATE TABLE tool_calls (
 CREATE INDEX idx_tool_calls_kind_started ON tool_calls(kind, started_at);
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 34,
+    name: 'v5 P1B: ai_picks (what the AI changed, with the exact state before, so Undo can put it back)',
+    sql: `
+-- v34: one row per AI change to looks, the hook or a cover. Additive only.
+CREATE TABLE ai_picks (
+  id          TEXT PRIMARY KEY,
+  content_id  TEXT NOT NULL,
+  version_id  TEXT,
+  kind        TEXT NOT NULL,              -- 'look' | 'hook' | 'cover' (checked in code; a later 'caption' needs no rebuild)
+  target      TEXT NOT NULL,              -- 'looks' | 'hook' | a render id
+  before_json TEXT,                       -- exact state before; NULL = there was nothing
+  after_json  TEXT NOT NULL,
+  reason      TEXT NOT NULL,
+  actor       TEXT NOT NULL DEFAULT 'ai',
+  created_at  TEXT NOT NULL,
+  undone_at   TEXT,
+  undone_by   TEXT
+);
+CREATE INDEX idx_ai_picks_content ON ai_picks(content_id, kind, created_at);
+CREATE INDEX idx_ai_picks_open    ON ai_picks(content_id, created_at) WHERE undone_at IS NULL;
+`,
+  },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 35,
+    name: 'v5 P1B: line_looks (the look of each script line, outside the package so a look never revokes approval)',
+    sql: `
+-- v35: keyed by (content_id, line_id), not per version. Additive only; 'look' is checked in code (src/looks/catalog.js).
+CREATE TABLE line_looks (
+  content_id TEXT NOT NULL,
+  line_id    TEXT NOT NULL,
+  version_id TEXT NOT NULL,               -- version it was last written on (information)
+  look       TEXT NOT NULL,               -- face | 3d | screen | riso | clip | text
+  source     TEXT NOT NULL CHECK (source IN ('ai','owner')),
+  reason     TEXT NOT NULL DEFAULT '',
+  text_hash  TEXT NOT NULL,
+  rev        INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (content_id, line_id)
+);
+CREATE INDEX idx_line_looks_version ON line_looks(content_id, version_id);
+`,
+  },
 ];
