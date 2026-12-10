@@ -174,10 +174,22 @@ export async function chosenCoverSha(render) {
   return cover ? sha256File(cover.file) : null;
 }
 
-/** All runs of a render, newest first, and the chosen cover. */
+// The people who choose by hand: him on the laptop or on his phone. Any other actor (claude-code: the Paper drawing importer) is the AI.
+const OWNER_ACTORS = Object.freeze(['owner', 'phone']);
+
+/** Who chose the render's cover, from the newest cover.choose / cover.clear in the audit log: 'ai', 'owner', or null (none chosen). */
+function chosenByOf(db, renderId, chosen) {
+  if (!chosen) return null;
+  const last = db.get("SELECT actor, action FROM audit_log WHERE target = ? AND action IN ('cover.choose', 'cover.clear') ORDER BY id DESC LIMIT 1", renderId);
+  if (last?.action !== 'cover.choose') return null;
+  return OWNER_ACTORS.includes(last.actor) ? 'owner' : 'ai';
+}
+
+/** All runs of a render, newest first, the chosen cover, and who chose it ('ai' | 'owner' | null). */
 export function coverRuns(db, renderId) {
   const render = renderFor(db, renderId);
-  return { renderId, contentId: render.content_id, dir: render.dir, runs: listCoverRuns(render.dir), chosen: chosenCover(render) };
+  const chosen = chosenCover(render);
+  return { renderId, contentId: render.content_id, dir: render.dir, runs: listCoverRuns(render.dir), chosen, chosenBy: chosenByOf(db, renderId, chosen) };
 }
 
 /** He picks candidate `id` of run `run`: it becomes the render's cover (export, Telegram, Home and publishing). */

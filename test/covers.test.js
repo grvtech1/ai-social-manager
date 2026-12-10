@@ -183,6 +183,22 @@ test('he chooses a cover: it becomes the render cover; going back restores the a
   db.close();
 });
 
+test('who chose the cover (v5 Post AI PICK): the AI (any actor but him), him, or nobody after going back', async () => {
+  const db = freshDb();
+  const { renderId } = await renderWithTake(db);
+  const { run } = await job({ db, renderId, request: { line: 'AI ko *CARD* doge?' }, run: fakeRunners({ frames: 1 }) });
+  assert.equal(coverRuns(db, renderId).chosenBy, null, 'nothing chosen yet');
+  chooseCover(db, renderId, { run, id: '1A' }, 'claude-code'); // how the Paper drawing importer chooses (src/riso/file/cover.js)
+  assert.equal(coverRuns(db, renderId).chosenBy, 'ai');
+  chooseCover(db, renderId, { run, id: '1B' }); // his own pick
+  assert.equal(coverRuns(db, renderId).chosenBy, 'owner');
+  chooseCover(db, renderId, { run, id: '1C' }, 'phone');
+  assert.equal(coverRuns(db, renderId).chosenBy, 'owner', 'a pick from his phone is his');
+  clearCover(db, renderId);
+  assert.equal(coverRuns(db, renderId).chosenBy, null);
+  db.close();
+});
+
 test('the cover for upload is a JPEG made once next to it (real FFmpeg)', async () => {
   const dir = fs.mkdtempSync(path.join(paths.media, 'upload-'));
   const file = path.join(dir, 'cover-1A-pro.png');
