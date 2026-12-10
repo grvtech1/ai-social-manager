@@ -60,8 +60,10 @@ export function screenState(raw) {
   const hasEdits = Boolean(pkg?.takePlan?.wordCuts?.length || pkg?.editSettings?.inserts?.length);
   const post = fromDetail({ detail, accounts: raw.accounts ?? null, settings: raw.settings ?? {}, posts: raw.posts ?? [] });
   const aiApplied = aiStillIn(history);
-  // The server runs the pass only on a clean draft of his recording with no cuts or inserts yet (editor-ai-pass.js).
-  const aiCanRun = recording && mode === 'ready' && !aiApplied && !draft.dirty && !draft.stale && !hasEdits;
+  // The server runs the pass only on a clean draft of his recording with no cuts or inserts yet, at least one kept
+  // sentence (with its take) and words in the take (editor-ai-pass.js).
+  const keptLine = (pkg?.takePlan?.lines ?? []).some((l) => l.status === 'kept' && l.takeId);
+  const aiCanRun = recording && mode === 'ready' && keptLine && Boolean(take?.words.length) && !aiApplied && !draft.dirty && !draft.stale && !hasEdits;
   return freezeAll({
     raw,
     id: item.id ?? null,

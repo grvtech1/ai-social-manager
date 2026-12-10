@@ -70,6 +70,17 @@ test('after a Reset (empty history, rev moved on) the AI pass does not run again
   assert.equal(screenState(answers({ rev: 3, pkg: script })).aiCanRun, false, 'only a video from his recording');
 });
 
+test('"Run AI edit" only when a sentence is kept and the take has words (the server says "no lines yet" otherwise)', () => {
+  const allDropped = deepFreeze({ ...freshPkg, takePlan: { ...freshPkg.takePlan, lines: freshPkg.takePlan.lines.map((l) => ({ ...l, status: 'dropped' })) } });
+  const s = screenState(answers({ rev: 3, pkg: allDropped }));
+  assert.equal(s.mode, 'ready', 'the edit still opens');
+  assert.equal(s.aiCanRun, false);
+  assert.equal(s.autoRun, false);
+  const noTakeId = deepFreeze({ ...freshPkg, takePlan: { ...freshPkg.takePlan, lines: [...freshPkg.takePlan.lines.map((l) => ({ ...l, status: 'dropped' })), { ...freshPkg.takePlan.lines[0], id: 'lx', takeId: null }] } });
+  assert.equal(screenState(answers({ rev: 3, pkg: noTakeId })).aiCanRun, false, 'a kept line needs its take');
+  assert.equal(screenState(answers({ rev: 3 })).aiCanRun, true);
+});
+
 test('aiApplied / aiAny from the history kinds; a later "ai-undo" took it back; editExists from the server reason', () => {
   const ai = { by: 'ai', kind: 'ai-pass', why: 'AI first pass', applied: true };
   assert.equal(screenState(answers({ history: [ai] })).aiApplied, true);
