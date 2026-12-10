@@ -62,11 +62,16 @@ const replaceLine = (state, line) => {
 /** The line as the server answered it (or the old line, to roll a failed change back). Unknown line: the same state. */
 export const withLine = (state, line) => (state.lines.some((l) => l.lineId === line.lineId) ? replaceLine(state, line) : state);
 
-/** His pick shown at once, before the server answers: the look, "his" as the source, no AI reason, no AI pick. The rev stays until the answer. */
+const NEUTRAL_FRAME = Object.freeze({ kind: 'none', url: null, text: null, real: false });
+
+/**
+ * His pick shown at once, before the server answers: the look, "his" as the source, no AI reason, no AI pick, and a neutral well in
+ * place of the old picture (it belonged to the old look). The rev stays until the answer, which brings the new frame.
+ */
 export function setLookOptimistic(state, lineId, look) {
   const line = state.lines.find((l) => l.lineId === lineId);
   if (!line || !KEYS.has(look) || line.look === look) return state;
-  return replaceLine(state, { ...line, look, source: 'owner', reason: '', pickId: null });
+  return replaceLine(state, { ...line, look, source: 'owner', reason: '', pickId: null, frame: NEUTRAL_FRAME });
 }
 
 /**

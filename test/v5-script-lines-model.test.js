@@ -86,6 +86,16 @@ test('setLookOptimistic: a NEW state with that line set to his pick; the input (
   assert.ok(Object.isFrozen(after) && Object.isFrozen(after.lines) && Object.isFrozen(now));
 });
 
+test('setLookOptimistic: the old picture no longer fits the new look, so the line shows a neutral well until the server answers; a rollback brings the picture back', () => {
+  const before = state();
+  assert.equal(before.lines[2].frame.kind, 'page');
+  const after = setLookOptimistic(before, 's3', 'text');
+  assert.deepEqual(after.lines[2].frame, { kind: 'none', url: null, text: null, real: false });
+  assert.ok(Object.isFrozen(after.lines[2].frame));
+  assert.equal(before.lines[2].frame.url, '/files/pages/gemini-tasks.png', 'the input is untouched');
+  assert.deepEqual(withLine(after, before.lines[2]).lines[2].frame, before.lines[2].frame);
+});
+
 test('setLookOptimistic: picking for a line with no look lowers the "no look yet" count; choosing the same look or an unknown line changes nothing', () => {
   const before = state();
   assert.equal(before.unplanned, 1);
