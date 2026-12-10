@@ -124,7 +124,8 @@ export function renderAsRecorded(db, contentId, reason, log = () => {}) {
   }
   // A video started from his recording (P1C) is never rendered as recorded: it waits for his edit, with the reason.
   if (isRecordingOrigin(pkg)) {
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(`AI Edit stopped: ${reason}`, 300), contentId);
+    // Why his edit could not be made, when it says so already, is the more exact reason: kept.
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ? AND (state_reason IS NULL OR state_reason NOT LIKE ?)', truncate(`AI Edit stopped: ${reason}`, 300), contentId, `${EDIT_FAILED}%`);
     log(`AI Edit stopped on a video from a recording: ${reason}`, null, 'warn');
     return null;
   }
@@ -164,7 +165,7 @@ export async function asRecordedOnError(db, contentId, auto, what, log, step) {
  */
 export function afterTranscribe(db, contentId, done, log = () => {}) {
   // A video started from his recording: his lines, then his edit (never the plan, a join or "as recorded").
-  if (isRecordingItem(db, contentId)) return notHeardWell(done) ? stopChain(db, contentId, done, log) : startRecordingEdit(db, contentId, log);
+  if (isRecordingItem(db, contentId)) return notHeardWell(done) ? stopChain(db, contentId, done, log) : recordingEdit(db, contentId, log);
   if (done.where === 'pc' || done.notKept?.length) {
     return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, done.where === 'pc' ? 'Kaggle could not transcribe it (its week is nearly used, or the cloud is off)' : 'the take was not transcribed', log)) };
   }
@@ -270,6 +271,20 @@ export function clearAiEditWaitingReport(db, contentId) {
 /** This PC heard it (too weak on Hinglish to cut on), or a take was not kept. */
 const notHeardWell = (done) => done.where === 'pc' || Boolean(done.notKept?.length);
 
+const EDIT_FAILED = 'Your edit could not be made';
+
+/** His recording's lines (recording-start.js); when they cannot be made, the video says why and the step fails. */
+function recordingEdit(db, contentId, log) {
+  try {
+    return startRecordingEdit(db, contentId, log);
+  } catch (err) {
+    const why = truncate(`${EDIT_FAILED}: ${String(err?.message ?? err)}`, 300);
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', why, contentId);
+    log(why, null, 'warn');
+    throw err;
+  }
+}
+
 /** The chain stops after a transcription it cannot cut on, with the reason for him (never "as recorded"). */
 function stopChain(db, contentId, done, log) {
   const reason = done.where === 'pc'
@@ -291,7 +306,7 @@ export function afterTranscribeChain(db, contentId, done, log = () => {}) {
   if (chainTranscriptionQueued(db, contentId)) return { next: 'takes.transcribe' };
   if (notHeardWell(done)) return stopChain(db, contentId, done, log);
   // A video started from his recording: his lines, then his edit; nothing joins before he edits.
-  if (isRecordingItem(db, contentId)) return startRecordingEdit(db, contentId, log);
+  if (isRecordingItem(db, contentId)) return recordingEdit(db, contentId, log);
   enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   return { next: 'takes.plan' };
 }

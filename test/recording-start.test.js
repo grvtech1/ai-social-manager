@@ -132,6 +132,21 @@ test('a recording item is never rendered as recorded, whatever step failed: the 
   noChainJobs(db);
 });
 
+test('when his lines cannot be made (a recording too short) the chain stops and the video says why', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const tiny = [{ text: 'Hi', start: 0.2, end: 0.5 }, { text: 'dosto.', start: 0.6, end: 0.9 }];
+  const { contentId, versionId } = recordingVideo(db, settings, { words: tiny });
+  assert.throws(() => afterTranscribeChain(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] }), /too short/);
+  assert.match(getItem(db, contentId).state_reason, /^Your edit could not be made: This recording is too short/);
+  assert.throws(() => afterTranscribe(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] }), /too short/);
+  // The auto chain's fallback (asRecordedOnError) runs next: it renders nothing and keeps the exact reason.
+  assert.equal(renderAsRecorded(db, contentId, 'the next step could not start'), null);
+  assert.match(getItem(db, contentId).state_reason, /^Your edit could not be made: This recording is too short/);
+  assert.equal(currentVersion(db, contentId).id, versionId);
+  noChainJobs(db);
+});
+
 test('a script video is unchanged: its chain queues the plan as before', () => {
   const db = freshDb();
   const settings = settingsFor(db);
