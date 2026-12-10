@@ -50,11 +50,15 @@
 .lg-facebook { background: #1460D0; color: #fff; }
 .btn.y { background: var(--yellow); }
 
-/* On/Off switch: the word is always shown */
-.tg { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px 0 4px; border-radius: 99px; border: 1.5px solid var(--ink); background: var(--well); font-weight: 700; font-size: 13px; white-space: nowrap; }
-.tg::before { content: ''; width: 20px; height: 20px; border-radius: 99px; background: var(--card); border: 1.5px solid var(--ink); }
-.tg.on { background: var(--yellow); }
-.tg[disabled] { border-style: dashed; border-color: var(--dash); color: var(--muted); cursor: not-allowed; }
+/* On/Off switch (approved mock): On = ink track, yellow knob on the right; Off = light grey track, white knob on the left; the word is always shown */
+.tg { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.tg.on { color: var(--ink); }
+.tg .trk { width: 40px; height: 24px; border-radius: 99px; background: #CFCBBE; position: relative; flex: none; }
+.tg .trk::after { content: ; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 99px; background: #fff; }
+.tg.on .trk { background: var(--ink); }
+.tg.on .trk::after { left: auto; right: 3px; background: var(--yellow); }
+.tg[disabled] { color: var(--muted); cursor: not-allowed; }
+.tg[disabled] .trk { opacity: .6; }
 
 /* Cover */
 .covers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }

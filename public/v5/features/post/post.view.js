@@ -83,7 +83,7 @@ export function platformsView(rows, { fbBusy = false } = {}) {
     const fix = r.fix === 'make'
       ? html`<button type="button" class="btn sm y" data-fbfix="make"${fbBusy ? html` disabled` : ''}>${fbBusy ? P.makingFb : P.makeFb}</button>`
       : '';
-    const tg = html`<button type="button" class="tg${r.on ? ' on' : ''}" role="switch" aria-checked="${r.on ? 'true' : 'false'}" data-pf="${r.key}" aria-label="${r.name}"${r.canPost ? '' : html` disabled`}>${r.on ? P.on : P.off}</button>`;
+    const tg = html`<button type="button" class="tg${r.on ? ' on' : ''}" role="switch" aria-checked="${r.on ? 'true' : 'false'}" data-pf="${r.key}" aria-label="${r.name}"${r.canPost ? '' : html` disabled`}><span class="trk" aria-hidden="true"></span>${r.on ? P.on : P.off}</button>`;
     return html`<div class="pl${r.canPost ? '' : ' bad'}"><span class="lg lg-${r.key}">${icon(LOGO[r.key])}</span><div><b>${r.name}</b><span class="d">${r.canPost ? r.note : r.reason}</span></div><div class="rt">${fix}${tg}</div></div>`;
   })}</div>`;
 }

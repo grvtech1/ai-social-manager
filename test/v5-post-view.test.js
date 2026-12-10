@@ -43,10 +43,10 @@ test('the head: "Ready to post", the line, and the one main button with its exac
 test('the platform rows: On/Off in words as switches; a blocked row is Off, disabled, and says why', () => {
   const out = String(platformsView(rowsWith({ accounts: { ...CONNECTED, facebook: { status: 'off' } } })));
   assert.equal((out.match(/class="pl[" ]/g) ?? []).length, 3);
-  assert.match(out, /<button type="button" class="tg on" role="switch" aria-checked="true" data-pf="instagram" aria-label="Instagram Reel">On<\/button>/);
+  assert.match(out, /<button type="button" class="tg on" role="switch" aria-checked="true" data-pf="instagram" aria-label="Instagram Reel"><span class="trk" aria-hidden="true"><\/span>On<\/button>/);
   assert.match(out, /class="pl bad"/);
   assert.match(out, /Facebook is not connected\. Connect your Page in Settings, under Accounts\./);
-  assert.match(out, /class="tg" role="switch" aria-checked="false" data-pf="facebook" aria-label="Facebook Reel" disabled>Off</);
+  assert.match(out, /class="tg" role="switch" aria-checked="false" data-pf="facebook" aria-label="Facebook Reel" disabled><span class="trk" aria-hidden="true"><\/span>Off</);
   assert.doesNotMatch(out, /data-fbfix/);
   noStyle(out);
 });

@@ -10,7 +10,7 @@ const DIR = path.resolve('public/v5/css');
 const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'post.css'];
 const FAINT = '#6F6D66';
 // The only selectors that may have a dark background: small controls, never a surface.
-const DARK_OK = ['.mark', '.btn.k', '.pick .k'];
+const DARK_OK = ['.mark', '.btn.k', '.pick .k', '.tg.on .trk'];
 
 const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const all = () => FILES.map(read).join('\n');
@@ -76,7 +76,7 @@ test('no violet anywhere (lilac, the Text card tag, is pale, so it is allowed)',
   assert.equal(isViolet(parseColour('#C9B8FF')), false, 'lilac stays allowed');
 });
 
-test('no dark backgrounds: only the logo mark, the black button and the AI PICK tag may be ink', () => {
+test('no dark backgrounds: only the logo mark, the black button, the AI PICK tag and the On switch track may be ink', () => {
   const css = all();
   const tk = tokens(css);
   const hits = [];
@@ -154,4 +154,22 @@ test('a phone media query lays out Home for 390 px', () => {
   assert.equal(phone['h2.sec']?.['flex-direction'], 'column', 'the section head stacks its note');
   assert.ok(phone['.top'], 'the top bar has a phone rule');
   assert.match(phone['.search']?.['grid-column'] ?? '', /-1/, 'the search takes its own full-width row');
+});
+
+test('the On/Off switch follows the approved mock: On = ink track with a yellow knob on the right, Off = light grey track with a white knob on the left', () => {
+  const css = all();
+  const tk = tokens(css);
+  const list = rules(css);
+  const decl = (selector, prop) => {
+    const r = list.find((x) => x.selector === selector);
+    return r ? resolve(r.decls[prop] ?? '', tk).toLowerCase() : '';
+  };
+  assert.equal(decl('.tg.on .trk', 'background'), '#111', 'On: the track is ink');
+  assert.equal(decl('.tg.on .trk::after', 'background'), '#ffe14d', 'On: the knob is yellow');
+  assert.ok(decl('.tg.on .trk::after', 'right'), 'On: the knob sits on the right');
+  assert.ok(decl('.tg .trk', 'background'), 'Off: the track has its own light colour');
+  assert.ok(lum(parseColour(decl('.tg .trk', 'background'))) > 0.5, 'Off: the track is light grey');
+  assert.equal(decl('.tg .trk::after', 'background'), '#fff', 'Off: the knob is white');
+  assert.ok(decl('.tg .trk::after', 'left'), 'Off: the knob sits on the left');
+  assert.ok(!/ffe14d/.test(decl('.tg.on', 'background')), 'the whole switch is no longer a yellow pill');
 });
