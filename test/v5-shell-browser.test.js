@@ -426,7 +426,32 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
+  it('Post: while a publish is being sent, Save and Cancel stay off and a caption press is refused', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900);
+    const list = await hold(`*/api/content/${postId}/publish`);
+    try {
+      await evalJs('document.getElementById("post-go").click()');
+      await waitHeld(list);
+      await typeCaption(' Beech mein.');
+      await sleep(150);
+      assert.equal(await evalJs('document.querySelector("[data-cap=save]").disabled'), true, 'Save is off while posting');
+      assert.equal(await evalJs('document.querySelector("#p-cap .ft [data-cap=cancel]").disabled'), true, 'Cancel is off while posting');
+      await evalJs('(() => { const b = document.querySelector("[data-cap=save]"); b.disabled = false; b.click(); })()');
+      await sleep(300);
+      assert.equal(await evalJs('document.querySelector("#p-cap .confirm")'), null, 'the press is refused (no save, no question)');
+      await answerDown(); // the post never reaches the server
+    } finally {
+      if (held) await release();
+    }
+    await wait('document.getElementById("post-done").textContent.startsWith("Could not post")');
+    assert.equal(await evalJs('document.querySelector("[data-cap=save]").disabled'), false, 'Save is back once the publish is over');
+    await evalJs('document.querySelector("#p-cap .ft [data-cap=cancel]").click()');
+    await wait('document.getElementById("post-go").disabled === false');
+    assert.deepEqual(errors, []);
+  });
+
   it('Post: the main button schedules Instagram + YouTube and says what happened in a green chip', { skip: DATA ? 'shots only' : false }, async () => {
+    await open(1440, 900); // a fresh page: nothing left over from the tests before
     await openPost(1440, 900);
     const label = await evalJs('document.getElementById("post-go").textContent');
     const approvalId = await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.approvals.find((a) => a.decision === "approved" && !a.revoked_at)?.id ?? null)`);

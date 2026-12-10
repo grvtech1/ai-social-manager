@@ -57,7 +57,15 @@ export async function mount(view, route) {
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
   const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking })); };
   const dirty = () => st.tab !== 'facebook' && captionChanged(st.data.pkg, st.tab, st.typed[st.tab]);
-  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang })); };
+  const capLocked = () => st.capBusy || st.busy; // a caption save or a publish is on its way: no caption change now
+  /** Save and Cancel on or off without redrawing the fields (the caret stays where he types). */
+  const syncCapButtons = () => {
+    const save = $('[data-cap="save"]');
+    if (save) save.disabled = !dirty() || capLocked();
+    const undo = $('#p-cap .ft [data-cap="cancel"]');
+    if (undo) undo.disabled = !changed() || capLocked();
+  };
+  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang })); syncCapButtons(); };
   const drawAll = () => {
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
@@ -130,17 +138,17 @@ export async function mount(view, route) {
     }
     const a = action();
     if (a.disabled) { drawHead(); return; } // the button was drawn on before something changed: show why it is off
-    set({ busy: true, done: '', error: '' }); drawHead();
+    set({ busy: true, done: '', error: '' }); drawHead(); syncCapButtons();
     try {
       await calls.publish(id, a.body);
       const done = doneText({ platforms: a.body.platforms, mode: a.mode, when: a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? st.data.slot : st.picked, { tz: st.data.tz }) });
       set({ busy: false });
       await load().catch(() => {});
       if (!here()) return;
-      set({ done }); drawHead();
+      set({ done }); drawHead(); syncCapButtons();
     } catch (err) {
       if (!here()) return;
-      set({ busy: false, error: fmt(P.failed, { why: why(err) }) }); drawHead();
+      set({ busy: false, error: fmt(P.failed, { why: why(err) }) }); drawHead(); syncCapButtons();
     }
   }
 
@@ -159,16 +167,13 @@ export async function mount(view, route) {
     set({ typed: { ...st.typed, [key]: { ...st.typed[key], [name]: el.value } }, capStep: 'edit', capError: '' });
     const fields = st.typed[key];
     $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? fields.caption : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
-    const save = $('[data-cap="save"]');
-    if (save) save.disabled = !dirty() || st.capBusy;
-    const undo = $('#p-cap .ft [data-cap="cancel"]');
-    if (undo) undo.disabled = !changed() || st.capBusy;
+    syncCapButtons();
     drawHead(); // an unsaved caption holds the main button (the head is outside the caption: the focus stays in the field)
   }, { signal: stop.signal });
 
   // ---- Caption ----
   async function captionAction(kind) {
-    if (st.capBusy) return; // one save at a time
+    if (capLocked()) return; // one save at a time, and none while a publish is on its way
     if (kind === 'cancel') { set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg) }); drawCaption(); drawHead(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
