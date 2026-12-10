@@ -428,7 +428,21 @@ describe('v5 Home in the browser', { skip }, () => {
   it('Post: the main button schedules Instagram + YouTube and says what happened in a green chip', { skip: DATA ? 'shots only' : false }, async () => {
     await openPost(1440, 900);
     const label = await evalJs('document.getElementById("post-go").textContent');
-    await evalJs('document.getElementById("post-go").click()');
+    const approvalId = await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.approvals.find((a) => a.decision === "approved" && !a.revoked_at)?.id ?? null)`);
+    const list = await hold(`*/api/content/${postId}/publish`);
+    let body;
+    try {
+      await evalJs('document.getElementById("post-go").click()');
+      await waitHeld(list);
+      body = JSON.parse(list[0].request.postData);
+    } finally {
+      await release();
+    }
+    assert.deepEqual(body.platforms, ['instagram', 'youtube'], 'the platforms that are On');
+    assert.match(body.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(body.time, label.slice(-5), 'the time on the button');
+    assert.ok(approvalId, 'the seeded video has an OK');
+    assert.equal(body.expectedApprovalId, approvalId, 'the OK this screen saw');
     await wait('document.querySelector("#post-done.chip.ok")?.textContent.startsWith("Scheduled for Instagram and YouTube · ")');
     assert.equal(await evalJs('document.querySelector("#post-done").textContent').then((t) => t.split(' · ')[1]), label.split(' · ')[1], 'the chip names the same time as the button');
     const posts = await evalJs(`fetch("/api/posts").then((r) => r.json()).then((j) => j.data.filter((p) => p.content_id === ${JSON.stringify(postId)}).map((p) => p.platform + ":" + p.state).sort())`);
