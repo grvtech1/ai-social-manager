@@ -1,9 +1,11 @@
 // v2 Videos list (9 Nov fix): what GET /api/content adds to each row so the list can show the real video. coverUrl is the /files/ address
 // of the cover of the LATEST finished render of the CURRENT version (the render the video page shows), only when that file is on disk
 // inside the data folder (else the row shows a placeholder); renderedAt is when that render was made; topic is the title of the topic the
-// video came from. One query each for the renders, the topics and the approvals, whatever the length of the list. The rows given are not edited.
+// video came from; editable says whether the v5 Edit screen can open it. One query each for the renders, the topics, the approvals and
+// the editable versions, whatever the length of the list. The rows given are not edited.
 import fs from 'node:fs';
 import { mediaUrl } from './http.js';
+import { RECORDING_PROVIDER } from '../content/recording-origin.js';
 
 const marks = (n) => Array.from({ length: n }, () => '?').join(',');
 
@@ -29,17 +31,29 @@ function activeApprovals(db, contentIds) {
   return latest;
 }
 
+// The versions the v5 Edit screen can open: made from his recording (recording-origin.js) or split into lines.
+function editableVersions(db, versionIds) {
+  if (!versionIds.length) return new Set();
+  // CASE + json_valid: a damaged package is simply not editable, never an error for the whole list.
+  const sql = `SELECT id FROM content_versions WHERE id IN (${marks(versionIds.length)}) AND CASE WHEN json_valid(package_json) THEN
+    (json_extract(package_json, '$.generation.method') = 'manual' AND json_extract(package_json, '$.generation.provider') = ?) OR json_extract(package_json, '$.takePlan.engine') = 'lines'
+    ELSE 0 END`;
+  return new Set(db.all(sql, ...versionIds, RECORDING_PROVIDER).map((r) => r.id));
+}
+
 const coverOf = (render, dataDir) => (render?.cover_path && fs.existsSync(render.cover_path) ? mediaUrl(dataDir, render.cover_path) : null);
 
-/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, renderedAt, topic, approvalId } (null when unknown). */
+/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, renderedAt, topic, approvalId } (null when unknown) and editable. */
 export function listExtras(db, items, dataDir) {
   if (!items.length) return [];
   const unique = (pick) => [...new Set(items.map(pick).filter(Boolean))];
-  const renders = latestRenders(db, unique((i) => i.current_version_id));
+  const versionIds = unique((i) => i.current_version_id);
+  const renders = latestRenders(db, versionIds);
   const topics = topicTitles(db, unique((i) => i.topic_id));
   const approvals = activeApprovals(db, unique((i) => i.id));
+  const editable = editableVersions(db, versionIds);
   return items.map((i) => {
     const render = renders.get(i.current_version_id) ?? null;
-    return { ...i, coverUrl: coverOf(render, dataDir), renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null };
+    return { ...i, coverUrl: coverOf(render, dataDir), renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id) };
   });
 }
