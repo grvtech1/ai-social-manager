@@ -39,7 +39,7 @@ export async function mount(view, route) {
   let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
   const here = () => alive && Boolean(root) && view.contains(root);
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
-    covers: null, coverStep: 'edit', coverPending: null, coverError: '', coverMaking: false,
+    covers: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
     tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '' };
   const set = (patch) => { st = { ...st, ...patch }; };
   const $ = (sel) => view.querySelector(sel);
@@ -199,6 +199,7 @@ export async function mount(view, route) {
 
   // ---- Cover ----
   function coverChange(pending) {
+    if (st.coverBusy) return undefined; // one cover request at a time: a press while one runs is ignored (no answers out of order)
     set({ coverPending: pending, coverError: '' });
     if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: false }) === 'warn') {
       set({ coverStep: 'warn' }); drawCover(); $('[data-cv="confirm"]')?.focus(); return undefined;
@@ -206,9 +207,11 @@ export async function mount(view, route) {
     return coverAction('confirm');
   }
   async function coverAction(kind) {
+    if (st.coverBusy) return;
     const pending = st.coverPending;
     set({ coverStep: 'edit', coverPending: null });
     if (kind !== 'confirm' || !pending) { drawCover(); return; }
+    set({ coverBusy: true });
     try {
       if (pending === 'clear') await calls.clearCover(st.data.renderId);
       else await calls.chooseCover(st.data.renderId, pending);
@@ -216,6 +219,7 @@ export async function mount(view, route) {
     } catch (err) {
       set({ coverError: fmt(V.failed, { why: why(err) }) });
     }
+    set({ coverBusy: false });
     if (here()) drawCover();
   }
 

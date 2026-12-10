@@ -57,6 +57,7 @@ describe('v5 Home in the browser', { skip }, () => {
   let base;
   let postId = process.env.V5_SHOTS_POST ?? null; // with V5_SHOTS_DATA: the video the Post shots show
   let capId = null; // a second seeded video for the caption saves
+  let coverId = null; // a third for the cover presses
   const errors = [];
   let held = null; // null = Fetch-paused requests get a 503; an array = they wait here until the test continues them
 
@@ -96,6 +97,7 @@ describe('v5 Home in the browser', { skip }, () => {
       }
       postId = await seedPostVideo(db);
       capId = await seedPostVideo(db); // the caption saves take its OK away, so they get their own video
+      coverId = await seedPostVideo(db); // and the cover presses theirs (a saved caption leaves capId with no render, so no covers)
       db.close();
     }
     const port = 23000 + Math.floor(Math.random() * 400) * 2;
@@ -495,6 +497,28 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.equal(await versionsOf(capId), before + 1, 'the save did happen');
     assert.equal(await evalJs('document.querySelector("[data-cap=save]").disabled'), true, 'nothing left to save: no second version by accident');
     assert.equal(await evalJs('document.getElementById("post-go").disabled'), true, 'the new version has no OK yet');
+    assert.deepEqual(errors, []);
+  });
+
+  it('Post: a second cover press while the first is being saved is ignored (one request, no answers out of order)', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900, coverId);
+    const pick = async () => {
+      await evalJs('document.querySelector(".cv:not(.on)").click()');
+      await sleep(200);
+      await evalJs('document.querySelector("[data-cv=confirm]")?.click()'); // only when the video still has an OK
+    };
+    const target = await evalJs('document.querySelector(".cv:not(.on)").dataset.id');
+    const list = await hold('*/api/renders/*/cover');
+    try {
+      await pick();
+      await waitHeld(list);
+      await pick();
+      await sleep(300);
+      assert.equal(list.length, 1, 'one cover request at a time');
+    } finally {
+      await release();
+    }
+    await wait(`document.querySelector(".cv.on")?.dataset.id === ${JSON.stringify(target)}`);
     assert.deepEqual(errors, []);
   });
 });
