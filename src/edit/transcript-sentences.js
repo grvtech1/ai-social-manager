@@ -1,0 +1,75 @@
+// The lines of a recording made from its own words (P1C, recording first: there is no script, so his words make one).
+// A sentence ends on a word ending in . ? ! (or a Devanagari danda), on a pause, or after so many words; a decimal like
+// "4.5" is not an end (it does not end in a stop). Each sentence's text ends in . ? ! so the script's own splitter
+// (lines.js) cuts the narration made from it into exactly these sentences again. A sentence said again right after
+// (a retake or a false start) keeps only the later copy; the earlier one is left out of the lines, as choose.js leaves
+// a false start out. Pure: words in, new objects out.
+import { tokenSim, tokensOf } from './tokens.js';
+
+export const SENTENCE_MAX_WORDS = 22;
+export const SENTENCE_GAP_SECONDS = 0.7;
+// A line of the script and a point's narration hold at most 400 characters (package-schema.js): a sentence stays under.
+export const SENTENCE_MAX_CHARS = 300;
+// A retake: the earlier sentence's words said again, in order, in the next one (this share of them, each this alike).
+export const RETAKE_SHARE = 0.8;
+const RETAKE_WORD = 0.8;
+// ...and the next one starts this soon after (choose.js FALSE_START_WINDOW).
+export const RETAKE_WINDOW_SECONDS = 8;
+
+const ENDS = /[.?!।॥]$/;
+
+/** A sentence's text from its words: one space between, a closing stop the script splitter reads (. ? !). */
+export function sentenceText(words, firstWord, lastWord) {
+  const joined = words.slice(firstWord, lastWord + 1).map((w) => String(w.text).trim()).filter(Boolean).join(' ');
+  const stopped = joined.replace(/[।॥]+$/, '.');
+  return /[.?!]$/.test(stopped) ? stopped : `${stopped.replace(/[,;:\s]+$/, '')}.`;
+}
+
+const sentenceOf = (words, firstWord, lastWord) => ({
+  firstWord, lastWord, start: words[firstWord].start, end: words[lastWord].end, text: sentenceText(words, firstWord, lastWord),
+});
+
+/** [{ firstWord, lastWord, start, end, text }] from words [{ text, start, end }] in time order. */
+export function sentencesFromWords(words, { maxWords = SENTENCE_MAX_WORDS, gapSeconds = SENTENCE_GAP_SECONDS, maxChars = SENTENCE_MAX_CHARS } = {}) {
+  const spans = [];
+  let first = 0;
+  let chars = 0;
+  words.forEach((w, i) => {
+    const next = words[i + 1];
+    chars += String(w.text).trim().length + 1;
+    const full = next && chars + String(next.text).trim().length + 1 > maxChars;
+    const ends = !next || full || ENDS.test(String(w.text).trim()) || next.start - w.end >= gapSeconds || i - first + 1 >= maxWords;
+    if (!ends) return;
+    spans.push([first, i]);
+    first = i + 1;
+    chars = 0;
+  });
+  return spans
+    .filter(([a, b]) => tokensOf(words.slice(a, b + 1).map((w) => w.text).join(' ')).length > 0)
+    .map(([a, b]) => sentenceOf(words, a, b));
+}
+
+const tokensIn = (words, s) => tokensOf(words.slice(s.firstWord, s.lastWord + 1).map((w) => w.text).join(' '));
+
+/** How much of `earlier` is said again, in order, in `later` (0-1). */
+function saidAgain(earlier, later) {
+  let from = 0;
+  let found = 0;
+  for (const tok of earlier) {
+    const at = later.findIndex((t, k) => k >= from && tokenSim(tok, t) >= RETAKE_WORD);
+    if (at < 0) continue;
+    found += 1;
+    from = at + 1;
+  }
+  return earlier.length ? found / earlier.length : 0;
+}
+
+/** The sentences without the ones said again right after (the later copy is kept). */
+export function mergeRetakes(sentences, words) {
+  const tokens = sentences.map((s) => tokensIn(words, s));
+  return sentences.filter((s, k) => {
+    const next = sentences[k + 1];
+    if (!next || next.start - s.end >= RETAKE_WINDOW_SECONDS || tokens[k].length < 2) return true;
+    return saidAgain(tokens[k], tokens[k + 1]) < RETAKE_SHARE;
+  }).map((s) => ({ ...s }));
+}
