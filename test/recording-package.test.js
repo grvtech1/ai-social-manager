@@ -11,6 +11,7 @@ import { withDelivery } from '../src/content/delivery.js';
 import { scriptLines } from '../src/edit/lines.js';
 import { mergeRetakes, sentencesFromWords } from '../src/edit/transcript-sentences.js';
 import { packageFromIdea } from '../src/scripting/template.js';
+import { contentChecks } from '../src/qc/checks.js';
 import { getIdea } from '../src/research/ideas.js';
 import { FIXTURE_WORDS } from './recording-60s-fixture.js';
 
@@ -121,7 +122,46 @@ test('a recording too long for 10 points is refused in plain words', () => {
   const list = Array.from({ length: 120 }, (_, i) => [varied(i, 12), 0.8]);
   const words = spoken(list);
   assert.equal(fromWords(words).length, 120);
-  assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }), (e) => e.status === 422 && /too long/i.test(e.message));
+  assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }), (e) => e.status === 422 && /too long/i.test(e.message) && /10 parts/.test(e.message));
+});
+
+test('more than 200 sentences is refused with the real limit', () => {
+  const list = Array.from({ length: 201 }, (_, i) => [varied(i, 3), 0.8]);
+  const words = spoken(list);
+  assert.equal(fromWords(words).length, 201);
+  assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }), (e) => e.status === 422 && /200 sentences/.test(e.message));
+});
+
+test('a first sentence over 120 characters: the hook is cut at a word, with no "…", and passes the QC hook check', () => {
+  const first = Array.from({ length: 20 }, (_, i) => `${VOCAB[i]}${i}`).join(' ');
+  assert.ok(first.length > 120 && first.length < 200, `${first.length}`);
+  const words = spoken([[`${first}.`, 0.8], ['Ab dekhte hain kaise kaam karta hai.', 0.8], ['Follow karna mat bhoolna dosto.', 0.4]]);
+  const pkg = valid(packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: fromWords(words) }));
+  const hook = pkg.hooks[pkg.recommendedHook].text;
+  assert.ok(hook.length <= 120 && !hook.includes('…'), hook);
+  assert.ok(first.startsWith(hook) && first[hook.length] === ' ', 'cut at a word boundary');
+  assert.ok(pkg.scenes[0].narration.startsWith(hook));
+  const qc = contentChecks(pkg, { settings }).filter((c) => c.id === 'hook.matches');
+  assert.ok(qc.length && qc.every((c) => c.status !== 'fail'), JSON.stringify(qc));
+});
+
+test('points never go over 400 characters, even when his pauses fall badly', () => {
+  // Three long sentences said close together, then nine short ones with long pauses: cutting only at the longest
+  // pauses would leave the three long ones in one point (over 400 characters).
+  const long = (i) => `${Array.from({ length: 19 }, (_, j) => `${VOCAB[(i * 7 + j) % VOCAB.length]}${i}x${j}`).join(' ')}.`;
+  const list = [[long(1), 0.75], [long(2), 0.75], [long(3), 2.5], ...Array.from({ length: 9 }, (_, i) => [`Chhota ${VOCAB[i]} line${i}.`, 2 + i / 10])];
+  const words = spoken(list);
+  const sentences = fromWords(words);
+  assert.equal(sentences.length, 12);
+  const pkg = valid(packageFromRecording(placeholder(), { takeId: TAKE, words, sentences }));
+  assert.ok(pkg.scenes.length >= 3 && pkg.scenes.every((s) => s.narration.length <= 400), pkg.scenes.map((s) => s.narration.length).join(','));
+});
+
+test('a sentence the lines plan cannot find in the recording is refused early, in plain words', () => {
+  const words = spoken([['Hi dosto aaj ek naya tool.', 0.8], ['Ye bilkul free hai.', 0.8], ['Follow karna mat bhoolna.', 0.4]]);
+  const sentences = fromWords(words);
+  const wrong = deepFreeze(sentences.map((s, i) => (i === 1 ? { ...s, text: 'Kuch aur hi bola gaya tha yahan pe.' } : s)));
+  assert.throws(() => packageFromRecording(placeholder(), { takeId: TAKE, words, sentences: wrong }), (e) => e.status === 422 && /could not be found in your recording/.test(e.message));
 });
 
 test('inputs are never changed and the result is a new object', () => {

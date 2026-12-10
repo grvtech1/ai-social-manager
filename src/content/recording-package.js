@@ -19,6 +19,8 @@ const NARRATION_AIM = 300;
 // Lines a take plan holds (package-schema.js takePlan.lines and lineChoices).
 const MAX_LINES = 200;
 const HOOK_ANGLES = ['outcome', 'question', 'contrast'];
+const HOOK_MAX = 120;
+const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${NARRATION_MAX} characters`;
 const ROLE_LAST = 'takeaway';
 
 /** Whether a package was made from his recording (recording first), not from a script. */
@@ -36,8 +38,18 @@ function seriesNameOf(settings) {
   return truncate(first?.name ?? first?.id ?? 'AI', 60);
 }
 
+/**
+ * The opening words, at most `max` characters, cut at a word with no "…": point 1's narration then starts with the hook
+ * exactly (QC hook.matches). A first word longer than that (never, words are 40 characters at most) is cut as is.
+ */
+export function openingWords(text, max = HOOK_MAX) {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max + 1).replace(/\s+\S*$/, '');
+  return cut || text.slice(0, max);
+}
+
 function hooksOf(text) {
-  const hook = truncate(text, 120);
+  const hook = openingWords(text);
   return HOOK_ANGLES.map((angle) => ({ text: hook, angle, rationale: 'The first thing you say in your recording' }));
 }
 
@@ -114,8 +126,16 @@ function groupsOf(sentences) {
     if (!tooLong(groups)) return groups;
   }
   const fallback = packed(sentences);
-  if (fallback.length > MAX_SCENES) throw invalid('This recording is too long for one video: keep it under about 4 minutes');
-  return fallback.length >= MIN_SCENES ? fallback : byPauses(sentences, MIN_SCENES);
+  if (fallback.length > MAX_SCENES) throw invalid(TOO_LONG);
+  return atLeast(fallback, MIN_SCENES);
+}
+
+/** Groups split (the one with the most sentences, at its longest pause) until there are `n`: never longer than before. */
+function atLeast(groups, n) {
+  if (groups.length >= n) return groups;
+  const k = groups.reduce((best, g, i) => (g.length > groups[best].length ? i : best), 0);
+  if (groups[k].length < 2) return groups;
+  return atLeast([...groups.slice(0, k), ...byPauses(groups[k], 2), ...groups.slice(k + 1)], n);
 }
 
 /**
@@ -124,13 +144,15 @@ function groupsOf(sentences) {
  */
 export function packageFromRecording(pkg, { takeId, words, sentences }) {
   const all = enoughSentences(sentences, words);
-  if (all.length > MAX_LINES) throw invalid('This recording is too long for one video: keep it under about 4 minutes');
+  if (all.length > MAX_LINES) throw invalid(TOO_LONG);
   const groups = groupsOf(all);
   const scenes = groups.map((g, i) => sceneOf(i, groups.length, narrationOf(g), i === 0 ? pkg.topic?.title ?? 'Your recording' : g[0].text));
   const lines = scriptLines({ scenes });
   if (lines.length !== all.length) throw invalid('The lines of this recording could not be read: transcribe it again');
   const lineChoices = lines.map((l, i) => ({ lineId: l.id, takeId, start: all[i].start, end: Math.max(all[i].end, all[i].start + 0.01) }));
   const plan = storyPlan({ scenes, takes: [{ id: takeId, words, exclude: [] }], choices: lineChoices });
+  const lost = plan.lines.filter((l) => l.status !== 'kept');
+  if (lost.length) throw invalid(`${lost.length === 1 ? 'A sentence' : `${lost.length} sentences`} could not be found in your recording ("${truncate(lost[0].text, 80)}"): transcribe it again`);
   return {
     ...pkg,
     hooks: hooksOf(all[0].text),
