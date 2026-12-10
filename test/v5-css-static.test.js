@@ -44,8 +44,8 @@ function hsl([r, g, b]) {
   const h = max === R ? ((G - B) / d + (G < B ? 6 : 0)) * 60 : max === G ? ((B - R) / d + 2) * 60 : ((R - G) / d + 4) * 60;
   return { h, s, l };
 }
-// Violet: hue 250-330, saturated, not pale. The pale lilac of the Text card sticker (#C9B8FF, 86% light) is allowed.
-const isViolet = (rgb) => { const { h, s, l } = hsl(rgb); return h >= 250 && h <= 330 && s >= 0.3 && l > 0.1 && l < 0.8; };
+// Violet (the owner's rule): any colour with a hue of 250-330, pale ones too (the old lilac #C9B8FF counts). Greys have no hue.
+const isViolet = (rgb) => { const { h, s } = hsl(rgb); return h >= 250 && h <= 330 && s >= 0.1; };
 
 // ---- a small CSS reader: tokens and innermost rules ----
 function tokens(css) {
@@ -67,13 +67,27 @@ test('the v5 stylesheets exist', () => {
   for (const f of FILES) assert.ok(fs.existsSync(path.join(DIR, f)), f);
 });
 
-test('no violet anywhere (lilac, the Text card tag, is pale, so it is allowed)', () => {
+test('no violet anywhere, pale lilac included (the Text card is the v5 yellow)', () => {
   const css = all();
   assert.doesNotMatch(css, /\b(?:violet|purple|indigo|magenta)\b/i);
   const hits = [...css.matchAll(/#[0-9a-f]{3,6}\b|rgba?\([^)]*\)/gi)].filter((m) => { const c = parseColour(m[0]); return c && isViolet(c); }).map((m) => m[0]);
   assert.deepEqual(hits, []);
   assert.equal(isViolet(parseColour('#8B5CF6')), true, 'the detector catches violet');
-  assert.equal(isViolet(parseColour('#C9B8FF')), false, 'lilac stays allowed');
+  assert.equal(isViolet(parseColour('#C9B8FF')), true, 'pale lilac is violet too');
+  assert.equal(isViolet(parseColour('#FFE14D')), false, 'the v5 yellow is not');
+  assert.doesNotMatch(css, /lilac/i, 'no lilac token or use');
+});
+
+test('the Text card sample on Home is yellow like the Edit screen, and its highlighted word still reads on it', () => {
+  const css = read('components.css');
+  const tk = tokens(read('tokens.css'));
+  const rule = (sel) => rules(css).find((r) => r.selector === sel);
+  for (const sel of ['.t-text', '.txtcard']) assert.equal(rule(sel)?.decls['background-color'] ?? rule(sel)?.decls.background, 'var(--yellow)', sel);
+  const mark = rule('.txtcard mark');
+  assert.ok(mark, 'the highlighted word has its own look on yellow');
+  const bg = parseColour(resolve(mark.decls.background ?? mark.decls['background-color'] ?? '', tk));
+  assert.ok(bg && contrast(bg, parseColour(tk.yellow)) > 1, 'a different shade from the yellow card');
+  assert.ok(contrast(parseColour(tk.ink), bg) >= 4.5, 'ink text reads on it');
 });
 
 test('no dark backgrounds: only the logo mark, the black button, the AI PICK tag and the On switch track may be ink', () => {

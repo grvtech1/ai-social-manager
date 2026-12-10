@@ -34,13 +34,14 @@
 .t-riso { background: var(--pink); color: var(--ink); }
 .t-scr { background: var(--card); }
 .t-clip { background: var(--mint); }
-.t-text { background: var(--lilac); }
+.t-text { background: var(--yellow); }
 
 /* frames */
 .fr { position: relative; display: block; border-radius: 14px; background-color: var(--well); background-position: center; background-size: cover; overflow: hidden; box-shadow: 0 0 0 1px rgba(17,17,17,.08); }
 .fr .tag { position: absolute; left: 7px; bottom: 7px; }
 .fr img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.txtcard { background-color: var(--lilac); display: grid; place-items: center; padding: 10px; text-align: center; font-weight: 900; line-height: 1.15; letter-spacing: -.02em; font-size: 22px; }
+.txtcard { background-color: var(--yellow); display: grid; place-items: center; padding: 10px; text-align: center; font-weight: 900; line-height: 1.15; letter-spacing: -.02em; font-size: 22px; }
+.txtcard mark { background: var(--card); }
 
 /* AI decision note: one style everywhere, always with Undo (ui/ai-pick.js) */
 .pick { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--paper); font-size: 13px; color: var(--ink2); }
