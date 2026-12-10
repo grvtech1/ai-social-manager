@@ -57,3 +57,16 @@ h2.sec span { font-size: 13px; font-weight: 400; color: var(--muted); letter-spa
   .looks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* phones: one video column per row, 2 looks per row, banner fix under its message, section note under its heading */
+@media (max-width: 640px) {
+  .wrap { padding: 0 16px 32px; }
+  .hero h1 { font-size: 30px; }
+  .band-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: 10px; row-gap: 4px; }
+  .band-row .fix { grid-column: 2; margin-left: 0; padding-left: 0; text-align: left; }
+  h2.sec { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .looks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .txtcard { font-size: 18px; padding-bottom: 34px; }
+  .board { grid-template-columns: minmax(0, 1fr); }
+  .col { min-height: 0; }
+}
