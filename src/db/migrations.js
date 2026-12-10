@@ -1256,6 +1256,7 @@ CREATE TABLE line_looks (
   source     TEXT NOT NULL CHECK (source IN ('ai','owner')),
   reason     TEXT NOT NULL DEFAULT '',
   text_hash  TEXT NOT NULL,
+  words      TEXT NOT NULL DEFAULT '',    -- the line's normalised words when written (max 400 chars): a small edit of his line keeps his pick
   rev        INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (content_id, line_id)

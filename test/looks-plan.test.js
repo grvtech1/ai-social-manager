@@ -16,7 +16,7 @@ const scenes = Object.freeze([
 ]);
 
 test('every line without a look gets an entry: look, reason, text hash and the rev to compare against', () => {
-  const entries = planLooks({ scenes, storyboard: null, rows: [], rewritten: false });
+  const entries = planLooks({ scenes, storyboard: null, rows: [] });
   assert.deepEqual(entries.map((e) => [e.lineId, e.look, e.rev, e.textHash]), [
     ['s1', 'face', 0, lineHash('Look at this.')],
     ['s2', 'screen', 0, lineHash('The page says so.')],
@@ -28,7 +28,7 @@ test('every line without a look gets an entry: look, reason, text hash and the r
 
 test('the storyboard reason is used by scene id', () => {
   const storyboard = { scenes: [{ sceneId: 's2', kind: 'page', by: 'ai', why: 'Shows the price.', notes: [] }] };
-  const entries = planLooks({ scenes, storyboard, rows: [], rewritten: false });
+  const entries = planLooks({ scenes, storyboard, rows: [] });
   assert.equal(entries[1].reason, 'Shows the price.');
   assert.equal(entries[0].reason, 'You say this to the camera.');
 });
@@ -38,27 +38,41 @@ test('lines that already have a valid look (his or the AI) are left out', () => 
     { line_id: 's1', look: 'riso', source: 'owner', reason: '', text_hash: lineHash('Look at this.'), rev: 2 },
     { line_id: 's2', look: 'screen', source: 'ai', reason: 'x', text_hash: lineHash('The page says so.'), rev: 1 },
   ];
-  assert.deepEqual(planLooks({ scenes, storyboard: null, rows, rewritten: false }).map((e) => e.lineId), ['s3']);
+  assert.deepEqual(planLooks({ scenes, storyboard: null, rows }).map((e) => e.lineId), ['s3']);
 });
 
 test('nothing to plan gives an empty list', () => {
   const rows = scenes.map((s) => ({ line_id: s.id, look: 'face', source: 'ai', reason: '', text_hash: lineHash(s.narration), rev: 1 }));
-  assert.deepEqual([...planLooks({ scenes, storyboard: null, rows, rewritten: false })], []);
+  assert.deepEqual([...planLooks({ scenes, storyboard: null, rows })], []);
 });
 
 test('a line whose saved row is for other words is planned again, against that row\'s rev', () => {
   const rows = [{ line_id: 's1', look: 'text', source: 'ai', reason: '', text_hash: 'old', rev: 4 }];
-  const [first] = planLooks({ scenes, storyboard: null, rows, rewritten: false });
+  const [first] = planLooks({ scenes, storyboard: null, rows });
   assert.deepEqual([first.lineId, first.rev], ['s1', 4]);
 });
 
+test('each entry carries the normalised words of its line (what a later small edit is compared with)', () => {
+  const entries = planLooks({ scenes, storyboard: null, rows: [] });
+  assert.deepEqual(entries.map((e) => e.words), ['look at this', 'the page says so', 'one number 40']);
+});
+
+test('his pick for a line that became another sentence is planned again; for a small edit it is kept', () => {
+  const two = [{ id: 's1', narration: 'Aaj hum agents samjhenge' }, { id: 's2', narration: 'Ye tool bilkul free hai' }];
+  const rows = [
+    { line_id: 's1', look: 'riso', source: 'owner', reason: '', text_hash: lineHash('Pehla tool free hai'), words: 'pehla tool free hai', rev: 3 },
+    { line_id: 's2', look: 'riso', source: 'owner', reason: '', text_hash: lineHash('Ye tool free hai'), words: 'ye tool free hai', rev: 2 },
+  ];
+  assert.deepEqual(planLooks({ scenes: two, storyboard: null, rows }).map((e) => [e.lineId, e.rev]), [['s1', 3]]);
+});
+
 test('the planner only ever answers a look the AI may pick', () => {
-  for (const e of planLooks({ scenes, storyboard: null, rows: [], rewritten: true })) assert.ok(AI_LOOKS.includes(e.look));
+  for (const e of planLooks({ scenes, storyboard: null, rows: [] })) assert.ok(AI_LOOKS.includes(e.look));
 });
 
 test('end to end with the repository: plan, write, plan again plans nothing', () => {
   const db = freshDb('looks-plan');
-  const run = () => applyPlan(db, { contentId: 'c1', versionId: 'v1', entries: planLooks({ scenes, storyboard: null, rows: listRows(db, 'c1'), rewritten: false }) });
+  const run = () => applyPlan(db, { contentId: 'c1', versionId: 'v1', entries: planLooks({ scenes, storyboard: null, rows: listRows(db, 'c1') }) });
   assert.equal(run().after.length, 3);
   assert.equal(run().after.length, 0);
   assert.deepEqual(listRows(db, 'c1').map((r) => [r.look, r.rev]), [['face', 1], ['screen', 1], ['text', 1]]);

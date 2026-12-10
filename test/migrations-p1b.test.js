@@ -33,7 +33,7 @@ test('a fresh database has ai_picks with its columns and both indexes', () => {
 
 test('a fresh database has line_looks with its columns and index', () => {
   const db = freshDb('p1b-mig');
-  assert.deepEqual(cols(db, 'line_looks'), ['content_id', 'line_id', 'version_id', 'look', 'source', 'reason', 'text_hash', 'rev', 'updated_at']);
+  assert.deepEqual(cols(db, 'line_looks'), ['content_id', 'line_id', 'version_id', 'look', 'source', 'reason', 'text_hash', 'words', 'rev', 'updated_at']);
   assert.ok(indexes(db, 'line_looks').includes('idx_line_looks_version'));
   const pk = db.all("PRAGMA table_info(line_looks)").filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
   assert.deepEqual(pk, ['content_id', 'line_id']);
@@ -57,6 +57,7 @@ test('line_looks: defaults, source CHECK refuses bot, the key refuses a duplicat
   const row = db.get("SELECT * FROM line_looks WHERE line_id = 's1'");
   assert.equal(row.rev, 0);
   assert.equal(row.reason, '');
+  assert.equal(row.words, '');
   assert.throws(() => put('s3', 'bot'), /CHECK|constraint/i);
   assert.throws(() => put('s1'), /UNIQUE|PRIMARY|constraint/i);
   // the same line id under another video is a different row

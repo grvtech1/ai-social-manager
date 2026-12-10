@@ -2,17 +2,17 @@
 // scene already shows (from-storyboard.js). Owner rows and valid AI rows are never planned again.
 import { lookOfPoint } from './from-storyboard.js';
 import { resolveLooks } from './resolve.js';
-import { lineHash } from './text-hash.js';
+import { lineHash, wordsOf } from './text-hash.js';
 
-/** -> frozen [{ lineId, look, reason, textHash, rev }], the shape applyPlan (line-looks.js) takes. */
-export function planLooks({ scenes, storyboard, rows, rewritten }) {
+/** -> frozen [{ lineId, look, reason, textHash, words, rev }], the shape applyPlan (line-looks.js) takes. */
+export function planLooks({ scenes, storyboard, rows }) {
   const entryOf = new Map((storyboard?.scenes ?? []).map((e) => [e.sceneId, e]));
   const sceneOf = new Map(scenes.map((s) => [s.id, s]));
-  return Object.freeze(resolveLooks({ scenes, rows, rewritten })
+  return Object.freeze(resolveLooks({ scenes, rows })
     .filter((line) => !line.planned)
     .map((line) => {
       const scene = sceneOf.get(line.lineId);
       const { look, reason } = lookOfPoint(scene, entryOf.get(line.lineId) ?? null);
-      return Object.freeze({ lineId: line.lineId, look, reason, textHash: lineHash(scene.narration), rev: line.rev });
+      return Object.freeze({ lineId: line.lineId, look, reason, textHash: lineHash(scene.narration), words: wordsOf(scene.narration), rev: line.rev });
     }));
 }
