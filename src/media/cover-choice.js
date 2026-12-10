@@ -180,6 +180,8 @@ const OWNER_ACTORS = Object.freeze(['owner', 'phone']);
 /** Who chose the render's cover, from the newest cover.choose / cover.clear in the audit log: 'ai', 'owner', or null (none chosen). */
 function chosenByOf(db, renderId, chosen) {
   if (!chosen) return null;
+  // A cover carried over to a new render (src/media/cover-carryover.js) writes no audit row for that render, so chosenBy is
+  // null there and no AI PICK note shows. That fails safe: the cover is still chosen, it is only not labelled as the AI's pick.
   const last = db.get("SELECT actor, action FROM audit_log WHERE target = ? AND action IN ('cover.choose', 'cover.clear') ORDER BY id DESC LIMIT 1", renderId);
   if (last?.action !== 'cover.choose') return null;
   return OWNER_ACTORS.includes(last.actor) ? 'owner' : 'ai';
