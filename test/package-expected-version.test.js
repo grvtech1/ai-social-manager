@@ -57,9 +57,20 @@ test('expectedVersionId of an older version: 409 in simple English, nothing save
   const j = await r.json();
   assert.equal(r.status, 409);
   assert.equal(j.ok, false);
-  assert.equal(j.error.code, 'conflict');
+  assert.equal(j.error.code, 'version_stale', 'its own code: the screen tells it apart from the other 409s');
   assert.equal(j.error.message, 'This video changed since you opened it. Reload to see the latest version.');
   assert.equal(versionCount(db, item.id), 2, 'the old copy did not overwrite the newer words');
+});
+
+test('a 409 for another reason (a post is uploading) keeps code "conflict" and its own message, even with the current version', async (t) => {
+  const { db, settings, item, v1, withCaption } = seed('pkg-expected-inflight');
+  db.run("INSERT INTO posts (id, content_id, version_id, approval_id, platform, state, mode, created_at, updated_at) VALUES ('pst_1', ?, ?, 'apr_x', 'youtube', 'uploading', 'publish', datetime('now'), datetime('now'))", item.id, v1.id);
+  const put = await serve(t, db, settings);
+  const r = await put(`/api/content/${item.id}/package`, { package: withCaption('Naya'), expectedVersionId: v1.id });
+  const j = await r.json();
+  assert.equal(r.status, 409);
+  assert.equal(j.error.code, 'conflict');
+  assert.match(j.error.message, /^Cannot edit while a youtube post is uploading/);
 });
 
 test('no expectedVersionId (the v2 callers): saves as before, even over a newer version', async (t) => {

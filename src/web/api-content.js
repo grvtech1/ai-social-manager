@@ -36,7 +36,7 @@ import { exportPackage } from '../publishing/export.js';
 import { reschedule } from '../publishing/publisher.js';
 import { enqueue } from '../jobs/queue.js';
 import { probe } from '../media/ffmpeg.js';
-import { conflict, invalid, notFound } from '../core/errors.js';
+import { AppError, invalid, notFound } from '../core/errors.js';
 import { updateSettings, getOps } from '../core/settings.js';
 import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sha256, sha256File, zonedTimeToUtc } from '../core/util.js';
 import { parseTranscript } from '../media/transcript.js';
@@ -329,7 +329,8 @@ export function registerContent(router, ctx) {
     // Optional (the v5 Post screen sends it; v2 callers do not): the version the edit was made on. Another version saved
     // meanwhile = this package was built from an old copy and would overwrite the newer words, so it is refused.
     if (b.expectedVersionId != null && getItem(db, id).current_version_id !== String(b.expectedVersionId)) {
-      throw conflict('This video changed since you opened it. Reload to see the latest version.');
+      // Its own code: addVersion's 409s (a post uploading, an unreadable version) mean something else and keep 'conflict'.
+      throw new AppError('version_stale', 'This video changed since you opened it. Reload to see the latest version.', { status: 409 });
     }
     const v = addVersion(db, id, b.package, { createdBy: 'user', note: String(b.note ?? 'Edited in the studio').slice(0, 200), actor: 'owner' });
     // Still waiting for your recording: keep the new script, render when the recording arrives.
