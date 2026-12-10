@@ -495,12 +495,14 @@ export const EDITOR_SUGGEST = Object.freeze({
   kinds: Object.freeze({
     cut: 'Cut', order: 'Order', captions_text: 'Captions', captions_style: 'Captions', layout: 'Layout', audio: 'Sound', timing: 'Timing', length: 'Length', other: 'Other',
     'line.decision': 'Cut', 'take.exclude': 'Cut', 'trim.atWord': 'Cut', 'caption.override': 'Captions', 'scene.layout': 'Layout', 'pace.set': 'Timing', 'pauses.set': 'Timing', 'music.set': 'Sound', 'sfx.set': 'Sound', 'point.move': 'Order',
+    'words.cut': 'Cut', 'insert.set': 'Insert', 'insert.clear': 'Insert',
   }),
   layouts: Object.freeze({ face: 'Face', split: 'Half screen', cutaway: 'Cutaway' }),
   // titles of the typed diff items (the server sends a label key, never text)
   diffTitles: Object.freeze({
     'diff.cut.drop_line': 'Leave out a line', 'diff.cut.restore_line': 'Put a line back', 'diff.cut.leave_line': 'Go on without a line', 'diff.cut.wait_line': 'Wait for a take of a line',
     'diff.cut.cut_range': 'Cut part of a take', 'diff.cut.restore_range': 'Put part of a take back', 'diff.cut.remove_point': 'Remove a point',
+    'diff.cut.cut_words': 'Cut words', 'diff.cut.restore_words': 'Put words back', 'diff.insert.add': 'Add an insert', 'diff.insert.change': 'Change an insert', 'diff.insert.remove': 'Remove an insert',
     'diff.captions.text': 'Change caption words', 'diff.captions.time': 'Move a caption', 'diff.captions.cues_set': 'Replace the caption list', 'diff.captions.style': 'Change caption style', 'diff.captions.position': 'Move the captions',
     'diff.layout.scene': 'Change point layout', 'diff.layout.clip': 'Change where a clip starts or ends', 'diff.layout.motion': 'Move or resize a card', 'diff.layout.card_style': 'Change card style',
     'diff.audio.music': 'Change the music', 'diff.audio.sfx': 'Change sound effects', 'diff.timing.speed': 'Change the pace', 'diff.timing.pauses': 'Change the pauses', 'diff.timing.pause_scale': 'Change the pauses',
@@ -563,6 +565,7 @@ export const EDITOR_CHANGES = Object.freeze({
     'caption.override': 'Change caption words', 'caption.position': 'Move the captions', 'captions.set': 'Change caption style', 'style.set': 'Change card style',
     'music.set': 'Change the music', 'sfx.set': 'Change sound effects', 'pace.set': 'Change the pace', 'pauses.set': 'Change the pauses',
     'preset.apply': 'Use a preset', 'voice.pick': 'Choose a voice', 'asset.relink': 'Reconnect a missing file', 'motion.control': 'Move or resize a card',
+    'words.cut': 'Cut or keep words', 'insert.set': 'Add or change an insert', 'insert.clear': 'Remove an insert',
   }),
   time: Object.freeze({ now: 'just now', minutes: '{a} min ago', hours: '{a} h ago' }),
 });

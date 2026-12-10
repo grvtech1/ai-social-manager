@@ -1,7 +1,9 @@
 // Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
 import { z } from 'zod';
 import { decideLine } from './story-plan.js';
-import { packageSchema, validatePackage } from './package-schema.js';
+import { INSERT_LOOKS, packageSchema, validatePackage } from './package-schema.js';
+import { applyWordCut } from './edit-words.js';
+import { clearInsert, setInsert } from './edit-inserts.js';
 import { canonicalJson } from '../core/util.js';
 import { invalid, notFound } from '../core/errors.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
@@ -11,6 +13,7 @@ import { normalizeAnchor } from '../media/captions.js';
 
 const sid = z.string().min(1).max(60);
 const number = z.number().finite();
+const wordIndex = z.number().int().min(0).max(12000);
 const range = z.object({ from: number.min(0).max(36000), to: number.min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An excluded range ends after it starts');
 const settings = packageSchema.shape.editSettings.unwrap().shape;
 const captions = settings.captions.unwrap().extend({ cues: settings.captions.unwrap().shape.cues.nullable() });
@@ -36,7 +39,7 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({type:z.literal('motion.control'),sceneId:sid,x:number.min(0).max(1).optional(),y:number.min(0).max(1).optional(),scale:number.min(0.5).max(1.5).optional(),opacity:number.min(0.2).max(1).optional(),keyframes:settings.transforms.unwrap().element.shape.keyframes.optional()}).strict().refine(o=>Object.keys(o).length>2,'Name a card control to change'),
   meaningful(settings.music.unwrap().extend({ type: z.literal('music.set') }).strict()),
   meaningful(settings.sfx.unwrap().extend({ type: z.literal('sfx.set') }).strict()),
-  z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap(), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
+  z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap().omit({ inserts: true }), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
   // Slice 4 (M2): per-cue time and text edit. Times in milliseconds (avoids float rounding in the UI).
   z.object({
@@ -51,6 +54,10 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('voice.pick'), unitId: sid, seed: z.number().int().min(0).max(2147483647) }).strict(),
   // [slice2-word-trim] M2 Slice 2 — trim a scene at a word boundary (additive; no migration).
   z.object({ type: z.literal('trim.atWord'), sceneIndex: z.number().int().min(0).max(200), wordIndex: z.number().int().min(0).max(12000), side: z.enum(['start', 'end']), confirmDropLine: z.boolean().optional() }).strict(),
+  // P1C: cut or keep single words inside kept lines (edit-words.js), and inserts over his words (edit-inserts.js).
+  z.object({ type: z.literal('words.cut'), takeId: sid, ranges: z.array(z.object({ firstWord: wordIndex, lastWord: wordIndex }).strict()).min(1).max(100), cut: z.boolean() }).strict(),
+  z.object({ type: z.literal('insert.set'), takeId: sid, fromWord: wordIndex, toWord: wordIndex, look: z.enum(INSERT_LOOKS), text: z.string().trim().min(1).max(120).optional(), why: z.string().max(160).optional() }).strict(),
+  z.object({ type: z.literal('insert.clear'), takeId: sid, fromWord: wordIndex }).strict(),
 ]);
 
 export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -101,8 +108,11 @@ function followScenes(pkg) {
 export function applyEditorCommand(project, input, context = {}) {
   const command = parseEditorCommand(input);
   const next = structuredClone(project);
-  const pkg = next.package;
+  let pkg = next.package;
   switch (command.type) {
+    case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, context); break;
+    case 'insert.set': pkg = setInsert(pkg, command, context); break;
+    case 'insert.clear': pkg = clearInsert(pkg, command); break;
     case 'point.move': {
       if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before changing the point order');
       const { index } = point(pkg, command.sceneId);

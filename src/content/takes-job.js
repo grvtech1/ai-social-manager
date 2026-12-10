@@ -28,6 +28,7 @@ import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { ASR_SOURCE, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
 import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storyPlan, undecided } from './story-plan.js';
 import { isRecordingOrigin } from './recording-package.js';
+import { carryWordEdits } from './word-edits-carry.js';
 import { transcriptShift } from '../edit/levels.js';
 import { UNHEARD_ALERT_SECONDS, unheardSpeech } from '../edit/unheard.js';
 import { settingRulesIn } from '../learning/rules.js';
@@ -327,7 +328,10 @@ async function planLines({ db, contentId, pkg, startVersion, log }) {
   // His pace and pauses for this video stay with it when the takes are chosen again.
   const keep = Object.fromEntries(['speed', 'pauseScale', 'pauseScales'].filter((k) => pkg.takePlan?.[k] !== undefined).map((k) => [k, pkg.takePlan[k]]));
   const takePlan = { ...plan, ...keep };
-  const v = addVersion(db, contentId, { ...pkg, takePlan }, { createdBy: 'takes', note: 'Takes planned line by line', actor: 'system' });
+  // His word cuts and inserts stay where the take's words are the same; the rest are dropped and named (word-edits-carry.js).
+  const carried = carryWordEdits(pkg, { ...pkg, takePlan }, Object.fromEntries(takes.map((t) => [t.id, t.words])));
+  if (carried.note) log(carried.note);
+  const v = addVersion(db, contentId, carried.package, { createdBy: 'takes', note: ['Takes planned line by line', carried.note].filter(Boolean).join('. '), actor: 'system' });
   const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);
   const waiting = undecided(plan).length;
   const kept = plan.lines.filter((l) => l.status === 'kept').length;

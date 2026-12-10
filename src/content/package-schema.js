@@ -166,6 +166,15 @@ const cutoutSchema = z.object({
   start: z.number().min(0), end: z.number().min(0), text: z.string().max(200), why: z.string().max(60),
   alt: z.object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(200) }).optional(),
 });
+const wordIndex = z.number().int().min(0).max(12000);
+const wordRangeSchema = z.object({ firstWord: wordIndex, lastWord: wordIndex, from: z.number().min(0).max(36000), to: z.number().min(0).max(36000) }).strict()
+  .refine(r => r.lastWord >= r.firstWord && r.to > r.from, 'A word range must end after it starts');
+/** The looks an insert over his words can have (P1C). */
+export const INSERT_LOOKS = Object.freeze(['text', '3d', 'screen', 'paper']);
+const insertSchema = z.object({
+  takeId: text(60), fromWord: wordIndex, toWord: wordIndex, from: z.number().min(0).max(36000), to: z.number().min(0).max(36000),
+  look: z.enum(INSERT_LOOKS), by: z.enum(['owner', 'rules', 'ai']), why: z.string().max(160).optional(), text: z.string().max(120).optional(),
+}).strict().refine(r => r.toWord >= r.fromWord && r.to > r.from, 'An insert must end after it starts');
 export const takePlanSchema = z.object({
   madeAt: z.string().max(40),
   by: z.string().max(120),
@@ -179,6 +188,9 @@ export const takePlanSchema = z.object({
   // Editor decisions belong to this package, never to an original take's asset metadata.
   takeExcludes: z.array(z.object({ takeId: text(60), ranges: z.array(z.object({ from: z.number().min(0).max(36000), to: z.number().min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An exclusion must end after it starts')).max(100) }).strict()).max(30).optional(),
   lineChoices: z.array(z.object({ lineId: text(60), takeId: text(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000) }).strict().refine(r => r.end > r.start, 'A line choice must end after it starts')).max(200).optional(),
+  // P1C: single words he cut inside kept lines (indices in the take's saved words, and their times on its transcript clock).
+  // The join cuts them out of the pieces AFTER the line finder (src/edit/word-cuts.js), so a cut word never hides its line.
+  wordCuts: z.array(z.object({ takeId: text(60), ranges: z.array(wordRangeSchema).min(1).max(100) }).strict()).min(1).max(30).optional(),
   lines: z.array(storyLineSchema).max(200).optional(),
   pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(120).optional(),
   leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),
@@ -475,6 +487,8 @@ export const packageSchema = z.object({
       anchorText: z.string().max(80).optional(),
       anchorStartMs: z.number().int().min(0).max(36000000).optional(),
     }).strict().refine(o => o.endMs > o.startMs, 'A caption override must end after it starts')).max(2000).optional(),
+    // P1C: cards over a run of his words (src/content/edit-inserts.js), sorted by start; `by` is made by the server.
+    inserts: z.array(insertSchema).min(1).max(20).optional(),
   }).strict().optional(),
   // Per-video voice engine: overrides Setup's voice. engine selects the synthesiser; the ElevenLabs
   // fields override Setup's voice ID and model for this video only. (Contract 1, Wave H.)
@@ -524,7 +538,7 @@ export function validatePackage(pkg) {
   if (p.scenes[0].role !== 'hook') issues.push({ path: 'scenes.0', message: 'the first scene must be the hook' });
   const cues = p.editSettings?.captions?.cues ?? [];
   if (cues.some((cue, i) => i && cue.start < cues[i - 1].end)) issues.push({path:'editSettings.captions.cues',message:'caption cues must be ordered without overlap'});
-  for (const [key,idKey] of [['takeExcludes','takeId'],['lineChoices','lineId']]) {
+  for (const [key,idKey] of [['takeExcludes','takeId'],['lineChoices','lineId'],['wordCuts','takeId']]) {
     const ids = (p.takePlan?.[key] ?? []).map(x => x[idKey]);
     if (new Set(ids).size !== ids.length) issues.push({path:`takePlan.${key}`,message:`duplicate ${idKey}`});
   }

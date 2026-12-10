@@ -17,7 +17,7 @@ const wordsIn = (ctx, takeId, from, to) => (Object.hasOwn(ctx.takeWords ?? {}, t
   .map(({ text, start, end }) => ({ text, start, end }));
 
 // Seconds the video gets longer (+) or shorter (-); a line left out that no take holds changes nothing.
-const SIGN = { drop_line: -1, cut_range: -1, restore_line: 1, restore_range: 1, leave_line: 0, wait_line: 0 };
+const SIGN = { drop_line: -1, cut_range: -1, cut_words: -1, restore_line: 1, restore_range: 1, restore_words: 1, leave_line: 0, wait_line: 0 };
 
 function cutItem({ id, action, sceneId, command, before, after, take, ctx, speed }) {
   const length = take ? take.to - take.from : 0;
@@ -55,6 +55,10 @@ const without = (piece, hole) => {
 const subtract = (ranges, holes) => holes.reduce((pieces, hole) => pieces.flatMap((piece) => without(piece, hole)), ranges);
 
 const excludesOf = (pkg) => new Map((pkg.takePlan?.takeExcludes ?? []).map((x) => [x.takeId, mergeRanges(x.ranges)]));
+// P1C word cuts (takePlan.wordCuts): the same take ranges, cut by `words.cut`.
+const wordCutsOf = (pkg) => new Map((pkg.takePlan?.wordCuts ?? []).map((x) => [x.takeId, mergeRanges(x.ranges.map((r) => ({ from: r.from, to: r.to })))]));
+const EXCLUDES = { of: excludesOf, command: 'take.exclude', cut: 'cut_range', restore: 'restore_range', id: 'range' };
+const WORD_CUTS = { of: wordCutsOf, command: 'words.cut', cut: 'cut_words', restore: 'restore_words', id: 'words' };
 
 /** The point of the old plan that holds most of a take range. */
 function sceneOf(before, takeId, range) {
@@ -63,17 +67,17 @@ function sceneOf(before, takeId, range) {
   return best?.sceneId ?? null;
 }
 
-function diffRanges(before, after, ctx, speed) {
-  const was = excludesOf(before);
-  const now = excludesOf(after);
+function diffRanges(before, after, ctx, speed, kind = EXCLUDES) {
+  const was = kind.of(before);
+  const now = kind.of(after);
   return [...new Set([...now.keys(), ...was.keys()])].flatMap((takeId) => {
     const old = was.get(takeId) ?? [];
     const next = now.get(takeId) ?? [];
-    const changes = [...subtract(next, old).map((r) => ['cut_range', r]), ...subtract(old, next).map((r) => ['restore_range', r])];
+    const changes = [...subtract(next, old).map((r) => [kind.cut, r]), ...subtract(old, next).map((r) => [kind.restore, r])];
     return changes.map(([action, r]) => cutItem({
-      id: `cut:range:${takeId}:${r.from}-${r.to}:${action}`, action, sceneId: sceneOf(before, takeId, r), command: 'take.exclude',
+      id: `cut:${kind.id}:${takeId}:${r.from}-${r.to}:${action}`, action, sceneId: sceneOf(before, takeId, r), command: kind.command,
       take: { takeId, from: r.from, to: r.to }, ctx, speed,
-      before: { excluded: action === 'restore_range' }, after: { excluded: action === 'cut_range' },
+      before: { excluded: action === kind.restore }, after: { excluded: action === kind.cut },
     }));
   });
 }
@@ -91,5 +95,5 @@ function diffPoints(structure, oldClock) {
 
 /** `speed` is the old pace: a cut of N take seconds shortens the video by N / speed. */
 export function diffCuts({ before, after, ctx, structure, oldClock, speed }) {
-  return [...diffLines(before, after, ctx, speed), ...diffRanges(before, after, ctx, speed), ...diffPoints(structure, oldClock)];
+  return [...diffLines(before, after, ctx, speed), ...diffRanges(before, after, ctx, speed), ...diffRanges(before, after, ctx, speed, WORD_CUTS), ...diffPoints(structure, oldClock)];
 }

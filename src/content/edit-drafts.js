@@ -106,7 +106,7 @@ function commandContext(db, id, command, prepared, project) {
     if (prepared?.verifiedReplacement !== replacement.id || prepared.size !== stat.size || prepared.mtimeMs !== stat.mtimeMs) throw invalid('Verify the unchanged replacement file before relinking it');
     return prepared;
   }
-  if (command.type.startsWith('take.') || command.type === 'line.take') {
+  if (command.type.startsWith('take.') || ['line.take', 'words.cut', 'insert.set'].includes(command.type)) {
     const take = ownedTake(db, id, command.takeId);
     const transcript = savedTranscript(take);
     return { takeWords: transcript?.words ?? [], takeLimit: take.meta.takeLook?.seconds ?? transcript?.words.at(-1)?.end ?? 0 };
@@ -157,13 +157,16 @@ export function assertMovableRecording(db, id, pkg) {
   }
 }
 
-/** One command on a project, with the checks every command gets (a recording's fixed order, music from this video or the library). */
-function applyChecked(db, id, project, command, prepared) {
+/**
+ * One command on a project, with the checks every command gets (a recording's fixed order, music from this video or the library).
+ * `author` is made here on the server ('owner' for one command, the batch's `by`): no client field can claim it.
+ */
+function applyChecked(db, id, project, command, prepared, author = 'owner') {
   if (['point.move','point.remove','point.split','point.duplicate'].includes(command.type)) assertMovableRecording(db, id, project.package);
   if (command.type === 'scene.look' && getSettings(db).aiEdit?.proposals !== true) throw invalid('This change is not switched on');
   if (command.type === 'music.set') assertMusic(db, id, command);
   if (command.type === 'preset.apply') assertMusic(db,id,command.editSettings.music);
-  return applyEditorCommand(project, command, commandContext(db, id, command, prepared,project));
+  return applyEditorCommand(project, command, { ...commandContext(db, id, command, prepared,project), author });
 }
 
 export function commandEditorDraft(db, id, rev, input, prepared = {}) {
@@ -196,12 +199,12 @@ export function commandEditorDraft(db, id, rev, input, prepared = {}) {
 }
 
 /** The effective steps of a batch: a command that changes nothing leaves no step; the first failure names its place in the list. */
-function applyBatch(db, id, project, commands) {
+function applyBatch(db, id, project, commands, by) {
   let current = project;
   const steps = [];
   commands.forEach((command, i) => {
     try {
-      const result = applyChecked(db, id, current, command, {}); // checkBatch already refused the two kinds that need a server-made file marker
+      const result = applyChecked(db, id, current, command, {}, by); // checkBatch already refused the two kinds that need a server-made file marker
       if (!sameProject(current, result.project)) steps.push({ command: result.command, before: current, after: result.project });
       current = result.project;
     } catch (error) { throw failedAt(i, commands.length, error); }
@@ -218,7 +221,7 @@ export function commandsEditorDraft(db, id, input) {
   const { commands, by, why } = checkBatch(input);
   return db.tx(() => {
     const { row } = checkedRow(db, id, input.expectedRev);
-    const steps = applyBatch(db, id, JSON.parse(row.project_json), commands);
+    const steps = applyBatch(db, id, JSON.parse(row.project_json), commands, by);
     if (!steps.length) return decode(row, requireVersion(db, id));
     const project = steps.at(-1).after;
     const entry = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat') });

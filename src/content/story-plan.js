@@ -8,6 +8,7 @@ import { scriptLines } from '../edit/lines.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { buildEdit } from '../edit/plan.js';
+import { withWordCuts } from '../edit/word-cuts.js';
 import { takeLevels, transcriptShift } from '../edit/levels.js';
 import { sceneLayouts } from '../media/render.js';
 import { invalid, notFound } from '../core/errors.js';
@@ -147,12 +148,14 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   const editorExcludes = Object.fromEntries((pkg.takePlan?.takeExcludes ?? []).map((x) => [x.takeId,x.ranges]));
   const exclusions = (t) => [...(t.meta.exclude ?? []).map((x) => ({from:x.from-shifts[t.id],to:x.to-shifts[t.id]})),...(editorExcludes[t.id] ?? [])];
   // He left parts out on the take's own clock; the transcript may run a little early (an older transcript).
-  const story = storyPlan({
+  const chosen = storyPlan({
     scenes: pkg.scenes,
     takes: usable.map(({ t, tr }) => ({ id: t.id, words: tr.words, exclude: exclusions(t) })),
     decisions: decisionsOf(pkg.takePlan, pkg.scenes),
     choices: pkg.takePlan?.lineChoices ?? [],
   });
+  // His word cuts come after the line finder, as piece cut-outs: they never reach it (a cut "umm" must not hide its line).
+  const story = withWordCuts(chosen, pkg.takePlan?.wordCuts, Object.fromEntries(usable.map(({ t, tr }) => [t.id, tr.words])));
   const waiting = undecided(story);
   if (waiting.length) {
     throw invalid(`${waiting.length === 1 ? 'A line is' : `${waiting.length} lines are`} in no take: "${waiting[0].text.slice(0, 80)}"${waiting.length > 1 ? ' and more' : ''}. Record ${waiting.length > 1 ? 'them' : 'it'}, or choose "leave it out" in Takes`);

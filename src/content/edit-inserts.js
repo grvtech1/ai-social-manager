@@ -1,0 +1,58 @@
+// Pure: inserts over a run of his words (P1C `insert.set` / `insert.clear`), kept in editSettings.inserts sorted by start.
+// `author` is made by the server (one command = 'owner', a batch = its `by`); the client can never claim it. The AI may
+// never choose the Paper drawing look. Every function returns a new package; no input is changed.
+import { INSERT_LOOKS } from './package-schema.js';
+import { cleanWhy } from './edit-history.js';
+import { invalid, notFound } from '../core/errors.js';
+import { STALE_WORDS, fitsWords, insideLine, isCutIn, keptLinesOf, measuredWords, wordCutsOf } from './edit-words.js';
+import { cleanCardText } from './clean-text.js';
+
+export { INSERT_LOOKS };
+export const MAX_INSERTS = 20;
+export const INSERT_SECONDS = Object.freeze({ min: 0.8, max: 20 });
+const EPS = 1e-6;
+
+const sameInsert = (a, b) => a.takeId === b.takeId && a.fromWord === b.fromWord;
+
+/** A new package with the insert set; one with the same take and fromWord is replaced. context: { takeWords, author }. */
+export function setInsert(pkg, command, { takeWords, author = 'owner' } = {}) {
+  if (author === 'ai' && command.look === 'paper') throw invalid('The AI cannot choose the Paper drawing look. Choose it yourself if you want it.');
+  if (!pkg.takePlan) throw invalid('Choose the takes first before adding an insert');
+  const words = measuredWords(takeWords, command.fromWord, command.toWord);
+  const lines = keptLinesOf(pkg.takePlan, command.takeId);
+  if (!words.every((w) => lines.some((l) => insideLine(w, l)))) throw invalid('An insert must sit on words inside kept sentences');
+  const from = words[0].start;
+  const to = words.at(-1).end;
+  if (to - from < INSERT_SECONDS.min - EPS || to - from > INSERT_SECONDS.max + EPS) throw invalid(`An insert lasts ${INSERT_SECONDS.min} to ${INSERT_SECONDS.max} seconds`);
+  const cuts = wordCutsOf(pkg.takePlan, command.takeId);
+  const current = pkg.editSettings?.inserts ?? [];
+  const stale = [...cuts.map((r) => [r.firstWord, r.lastWord, r.from, r.to]), ...current.filter((i) => i.takeId === command.takeId).map((i) => [i.fromWord, i.toWord, i.from, i.to])];
+  if (stale.some(([a, b, f, t]) => !fitsWords(takeWords, a, b, f, t))) throw invalid(STALE_WORDS);
+  const isCut = isCutIn(cuts);
+  if (words.every((_, k) => isCut(command.fromWord + k))) throw invalid('An insert needs at least one word you kept');
+  if (author === 'ai' && current.some((i) => sameInsert(i, command) && i.by === 'owner')) throw invalid('This insert was made by you, so the AI cannot replace it.');
+  const text = command.text === undefined ? null : cleanCardText(command.text);
+  if (command.text !== undefined && !text) throw invalid('The insert text is empty after removing tags and hidden characters. Write some words.');
+  const others = current.filter((i) => !sameInsert(i, command));
+  if (others.some((i) => i.takeId === command.takeId && i.fromWord <= command.toWord && i.toWord >= command.fromWord)) throw invalid('This insert overlaps another insert. Clear that one first.');
+  if (others.length >= MAX_INSERTS) throw invalid(`A video holds at most ${MAX_INSERTS} inserts`);
+  const why = author === 'ai' ? cleanWhy(command.why) : null;
+  const insert = {
+    takeId: command.takeId, fromWord: command.fromWord, toWord: command.toWord, from, to, look: command.look, by: author,
+    ...(why ? { why } : {}), ...(text ? { text } : {}),
+  };
+  const inserts = [...others, insert].sort((a, b) => a.from - b.from || a.takeId.localeCompare(b.takeId));
+  return { ...pkg, editSettings: { ...pkg.editSettings, inserts } };
+}
+
+/** A new package without the insert of this take that starts at fromWord; an empty list is deleted. */
+export function clearInsert(pkg, command) {
+  const current = pkg.editSettings?.inserts ?? [];
+  if (!current.some((i) => sameInsert(i, command))) throw notFound('Insert');
+  const inserts = current.filter((i) => !sameInsert(i, command));
+  const { inserts: _old, ...settings } = pkg.editSettings;
+  const editSettings = inserts.length ? { ...settings, inserts } : settings;
+  if (Object.keys(editSettings).length) return { ...pkg, editSettings };
+  const { editSettings: _empty, ...rest } = pkg;
+  return rest;
+}
