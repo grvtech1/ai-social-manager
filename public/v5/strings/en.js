@@ -248,6 +248,21 @@ export const STRINGS = Object.freeze({
     noId: 'No video was chosen. Go back to My videos and pick one.',
     toEdit: 'Edit',
   }),
+  // App v5 P1B (PR B4): the Script screen. The spoken lines themselves are his words and are shown as they are.
+  script: Object.freeze({
+    heading: 'Your script',
+    back: 'My videos',
+    stages: 'Stages',
+    planning: 'Picking looks...',
+    states: Object.freeze({
+      none: Object.freeze({ title: 'No script yet', message: 'This video has no script. Write it and every line gets a look.', fix: 'Write the script' }),
+      writing: Object.freeze({ title: 'Writing your script', message: 'Writing your script. This takes a few minutes.', fix: 'Reload' }),
+      failed: Object.freeze({ title: 'The script could not be written', message: 'Nothing was lost. You can try again.', reasonFallback: 'The script could not be written this time.', fix: 'Try again' }),
+      recording: Object.freeze({ title: 'This video starts from your recording', message: 'Its words come from what you said, so you change them in Edit.', fix: 'Open Edit' }),
+      unknown: Object.freeze({ title: 'This script could not be read', message: 'Reload the page. If it stays like this, try again later.', fix: 'Reload' }),
+      starting: 'Starting...',
+    }),
+  }),
 });
 
 /** '{n} videos' + { n: 3 } -> '3 videos'. Unknown keys stay as written. */
