@@ -10,6 +10,12 @@ const inUse = (state, index) => state.hooks.some((h) => h.index === index && h.c
 /** Picking this hook asks first: any hook but the one in use, while the video is approved. */
 export const needsOk = (state, index) => state.approval.approved && !inUse(state, index);
 
+/**
+ * Undo of an AI hook pick is a hook change on the server too (a new version, the OK taken back, a render queued), unlike a look Undo.
+ * So it asks first on an approved video, with the same strip (hooksView: hookStep 'undo').
+ */
+export const hookUndoNeedsOk = (state) => Boolean(state.approval.approved && state.hookPick?.undoId);
+
 /** The 3 cards: the words, the one reason line, "N of M checks", whether it is the one in use (`on`) and whether picking it asks first. */
 export function hookCards(state) {
   return Object.freeze(state.hooks.map((h) => Object.freeze({

@@ -1,5 +1,5 @@
 // App v5 P1B (PR B4): the hooks panel (left of the Script screen). Pure: state + ui in, markup out.
-// ui: { hookStep (the index waiting for his OK, or null), hookBusy, hookMessage, hookError }.
+// ui: { hookStep (the index waiting for his OK, 'undo' when it is the Undo of the AI pick, or null), hookBusy, hookMessage, hookError }.
 import { html } from '../../core/html.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS } from '../../strings/en.js';
