@@ -1,0 +1,5 @@
+// App v5 P1B (PR B4): the "needs a new OK" strip, the same markup as the Post screen's (css/post.css .confirm).
+// `attr` = the data attribute the page listens on (data-hk, data-ask), with the value "confirm" or "cancel".
+import { html } from '../../core/html.js';
+
+export const confirmView = ({ title, why, yes, no, attr }) => html`<div class="confirm" role="alert"><b>${title}</b><span>${why}</span><div class="acts"><button type="button" class="btn sm k" data-${attr}="confirm">${yes}</button><button type="button" class="btn sm" data-${attr}="cancel">${no}</button></div></div>`;
