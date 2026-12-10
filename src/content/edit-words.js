@@ -34,7 +34,9 @@ export const insideLine = (word, line) => word.start >= line.start - EPS && word
 
 /** The measured words `firstWord..lastWord` of a take, or a plain refusal. */
 export function measuredWords(words, firstWord, lastWord) {
-  if (!Array.isArray(words) || lastWord < firstWord || !words[firstWord] || !words[lastWord]) throw invalid('Choose measured words of this take');
+  if (!Array.isArray(words)) throw invalid('Choose measured words of this take');
+  if (lastWord < firstWord) throw invalid('The range ends before it starts.');
+  if (!words[firstWord] || !words[lastWord]) throw invalid('That word is not in this take.');
   const chosen = words.slice(firstWord, lastWord + 1);
   if (chosen.some((w) => w.est)) throw invalid('Choose measured words of this take, not estimated timing');
   return chosen;
@@ -43,6 +45,15 @@ export function measuredWords(words, firstWord, lastWord) {
 /** The cut index ranges of a take in a plan. */
 export const wordCutsOf = (plan, takeId) => (plan?.wordCuts ?? []).find((x) => x.takeId === takeId)?.ranges ?? [];
 export const isCutIn = (ranges) => (index) => ranges.some((r) => index >= r.firstWord && index <= r.lastWord);
+
+export const STALE_WORDS = 'Your words changed. Reset the edit.';
+const TIME_MATCH = 1e-6;
+/** Whether saved word indices still name the same words: both exist and the saved times are still theirs. */
+export function fitsWords(words, firstWord, lastWord, from, to) {
+  const a = words?.[firstWord];
+  const b = words?.[lastWord];
+  return Boolean(a && b) && Math.abs(a.start - from) <= TIME_MATCH && Math.abs(b.end - to) <= TIME_MATCH;
+}
 
 const indicesIn = (words, line) => words.flatMap((w, i) => (insideLine(w, line) ? [i] : []));
 
@@ -56,18 +67,29 @@ export function applyWordCut(plan, command, { takeWords } = {}) {
     if (command.cut && !chosen.every((w) => lines.some((l) => insideLine(w, l)))) throw invalid('Cut only words inside a kept sentence');
   }
   const prior = wordCutsOf(plan, command.takeId);
-  if (prior.some((r) => !words[r.lastWord])) throw invalid('Your words changed since these cuts. Reset the edit.');
+  if (prior.some((r) => !fitsWords(words, r.firstWord, r.lastWord, r.from, r.to))) throw invalid(STALE_WORDS);
   const asked = mergeIndexRanges(command.ranges);
   const indices = command.cut ? mergeIndexRanges([...prior, ...asked]) : withoutIndices(mergeIndexRanges(prior), asked);
-  if (indices.length > MAX_WORD_RANGES) throw invalid(`A take holds at most ${MAX_WORD_RANGES} word cuts. Keep some words first.`);
+  if (indices.length > MAX_WORD_RANGES) {
+    throw invalid(command.cut
+      ? `A take holds at most ${MAX_WORD_RANGES} word cuts. Keep some words first.`
+      : `Keeping these words would make ${indices.length} separate cuts; a take holds at most ${MAX_WORD_RANGES}. Keep a whole cut instead.`);
+  }
   if (command.cut) {
     const isCut = isCutIn(indices);
     const touched = lines.filter((l) => asked.some((r) => words[r.firstWord].start < l.end + EPS && words[r.lastWord].end > l.start - EPS));
     if (touched.some((l) => indicesIn(words, l).every(isCut))) throw invalid('This would cut every word of a sentence. Leave out the whole sentence instead.');
   }
   const ranges = indices.map((r) => ({ firstWord: r.firstWord, lastWord: r.lastWord, from: words[r.firstWord].start, to: words[r.lastWord].end }));
-  const others = (plan.wordCuts ?? []).filter((x) => x.takeId !== command.takeId);
-  const wordCuts = ranges.length ? [...others, { takeId: command.takeId, ranges }] : others;
+  if (ranges.some((r) => !(r.to > r.from))) throw invalid('That word has no length in the transcript, so it cannot be cut on its own. Cut it together with a word next to it.');
+  return withTakeCuts(plan, command.takeId, ranges);
+}
+
+/** The plan with one take's cut ranges replaced in place (a new take goes last; none left = no entry, no empty list). */
+function withTakeCuts(plan, takeId, ranges) {
+  const entry = ranges.length ? [{ takeId, ranges }] : [];
+  const current = plan.wordCuts ?? [];
+  const wordCuts = current.some((x) => x.takeId === takeId) ? current.flatMap((x) => (x.takeId === takeId ? entry : [x])) : [...current, ...entry];
   if (wordCuts.length > MAX_WORD_CUT_TAKES) throw invalid(`Word cuts fit at most ${MAX_WORD_CUT_TAKES} takes`);
   const { wordCuts: _old, ...rest } = plan;
   return wordCuts.length ? { ...rest, wordCuts } : rest;

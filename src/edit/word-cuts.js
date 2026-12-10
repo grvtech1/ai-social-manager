@@ -7,9 +7,11 @@ export const EDITOR_CUT_WHY = 'cut in the editor';
 const EPS = 0.001;
 const MAX_TEXT = 200;
 
-const nextStart = (words, t) => words?.find((w) => w.start >= t - EPS)?.start ?? t;
-const prevEnd = (words, t) => words?.findLast((w) => w.end <= t + EPS)?.end ?? t;
-const textOf = (words, r) => (words ?? []).filter((w) => w.start >= r.from - EPS && w.end <= r.to + EPS).map((w) => w.text).join(' ').slice(0, MAX_TEXT);
+// By the saved word indices, never by time: a transcript may give two words overlapping times, and a time search would
+// then step over a kept word. Without the take's words the cut's own times are all there is.
+const nextStart = (words, r) => words?.[r.lastWord + 1]?.start ?? r.to;
+const prevEnd = (words, r) => words?.[r.firstWord - 1]?.end ?? r.from;
+const textOf = (words, r) => (words ?? []).slice(r.firstWord, r.lastWord + 1).map((w) => w.text).join(' ').slice(0, MAX_TEXT);
 
 /** One piece with the cuts of its take: edges moved, inner cuts added as cut-outs (all in time order). */
 function cutPiece(piece, ranges, words) {
@@ -19,8 +21,8 @@ function cutPiece(piece, ranges, words) {
   let end = piece.end;
   const added = [];
   for (const r of inside) {
-    if (r.from <= start + EPS) start = Math.max(start, nextStart(words, r.to));
-    else if (r.to >= end - EPS) end = Math.min(end, prevEnd(words, r.from));
+    if (r.from <= start + EPS) start = Math.max(start, nextStart(words, r));
+    else if (r.to >= end - EPS) end = Math.min(end, prevEnd(words, r));
     else added.push({ start: r.from, end: r.to, text: textOf(words, r), why: EDITOR_CUT_WHY });
   }
   // Nothing left (his words changed since he cut them): the piece is joined as the line finder chose it.
@@ -37,6 +39,8 @@ function cutPiece(piece, ranges, words) {
  */
 export function withWordCuts(story, wordCuts, wordsByTake = {}) {
   if (!wordCuts?.length) return story;
-  const rangesOf = new Map(wordCuts.map((x) => [x.takeId, [...x.ranges].sort((a, b) => a.from - b.from)]));
+  // A range whose saved times are no longer its words' (a new transcript) is never applied: no wrong word is cut.
+  const fits = (words) => (r) => !words || (Math.abs((words[r.firstWord]?.start ?? NaN) - r.from) <= EPS && Math.abs((words[r.lastWord]?.end ?? NaN) - r.to) <= EPS);
+  const rangesOf = new Map(wordCuts.map((x) => [x.takeId, x.ranges.filter(fits(wordsByTake[x.takeId])).sort((a, b) => a.from - b.from)]));
   return { ...story, pieces: story.pieces.map((p) => cutPiece(p, rangesOf.get(p.takeId) ?? [], wordsByTake[p.takeId] ?? null)) };
 }

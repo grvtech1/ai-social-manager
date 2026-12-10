@@ -4,7 +4,8 @@
 import { INSERT_LOOKS } from './package-schema.js';
 import { cleanWhy } from './edit-history.js';
 import { invalid, notFound } from '../core/errors.js';
-import { insideLine, isCutIn, keptLinesOf, measuredWords, wordCutsOf } from './edit-words.js';
+import { STALE_WORDS, fitsWords, insideLine, isCutIn, keptLinesOf, measuredWords, wordCutsOf } from './edit-words.js';
+import { cleanCardText } from './clean-text.js';
 
 export { INSERT_LOOKS };
 export const MAX_INSERTS = 20;
@@ -23,15 +24,22 @@ export function setInsert(pkg, command, { takeWords, author = 'owner' } = {}) {
   const from = words[0].start;
   const to = words.at(-1).end;
   if (to - from < INSERT_SECONDS.min - EPS || to - from > INSERT_SECONDS.max + EPS) throw invalid(`An insert lasts ${INSERT_SECONDS.min} to ${INSERT_SECONDS.max} seconds`);
-  const isCut = isCutIn(wordCutsOf(pkg.takePlan, command.takeId));
+  const cuts = wordCutsOf(pkg.takePlan, command.takeId);
+  const current = pkg.editSettings?.inserts ?? [];
+  const stale = [...cuts.map((r) => [r.firstWord, r.lastWord, r.from, r.to]), ...current.filter((i) => i.takeId === command.takeId).map((i) => [i.fromWord, i.toWord, i.from, i.to])];
+  if (stale.some(([a, b, f, t]) => !fitsWords(takeWords, a, b, f, t))) throw invalid(STALE_WORDS);
+  const isCut = isCutIn(cuts);
   if (words.every((_, k) => isCut(command.fromWord + k))) throw invalid('An insert needs at least one word you kept');
-  const others = (pkg.editSettings?.inserts ?? []).filter((i) => !sameInsert(i, command));
+  if (author === 'ai' && current.some((i) => sameInsert(i, command) && i.by === 'owner')) throw invalid('This insert was made by you, so the AI cannot replace it.');
+  const text = command.text === undefined ? null : cleanCardText(command.text);
+  if (command.text !== undefined && !text) throw invalid('The insert text is empty after removing tags and hidden characters. Write some words.');
+  const others = current.filter((i) => !sameInsert(i, command));
   if (others.some((i) => i.takeId === command.takeId && i.fromWord <= command.toWord && i.toWord >= command.fromWord)) throw invalid('This insert overlaps another insert. Clear that one first.');
   if (others.length >= MAX_INSERTS) throw invalid(`A video holds at most ${MAX_INSERTS} inserts`);
   const why = author === 'ai' ? cleanWhy(command.why) : null;
   const insert = {
     takeId: command.takeId, fromWord: command.fromWord, toWord: command.toWord, from, to, look: command.look, by: author,
-    ...(why ? { why } : {}), ...(command.text ? { text: command.text } : {}),
+    ...(why ? { why } : {}), ...(text ? { text } : {}),
   };
   const inserts = [...others, insert].sort((a, b) => a.from - b.from || a.takeId.localeCompare(b.takeId));
   return { ...pkg, editSettings: { ...pkg.editSettings, inserts } };
