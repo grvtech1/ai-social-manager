@@ -277,6 +277,23 @@ describe('v5 Home in the browser', { skip }, () => {
       assert.match(await evalJs('document.querySelector("#p-cover .pick")?.textContent ?? ""'), /AI pick.*The AI picked this cover/);
       assert.equal(await evalJs('document.querySelector("#cap-text").getAttribute("lang")'), 'hi-Latn');
     }
+    // The knob is a ::after of the track: it must really be drawn (content set, size, colour, side), not only named in the CSS.
+    const knob = (sel) => evalJs(`(() => { const t = document.querySelector(${JSON.stringify(sel)} + " .trk"); if (!t) return null; const k = getComputedStyle(t, "::after"); const tr = getComputedStyle(t);
+      return { content: k.content, w: parseFloat(k.width), h: parseFloat(k.height), bg: k.backgroundColor, left: k.left, right: k.right, track: tr.backgroundColor, trackW: parseFloat(tr.width) }; })()`);
+    const on = await knob('.tg.on');
+    assert.ok(on, 'an On switch is shown');
+    assert.ok(on.content !== 'none' && on.content !== 'normal', `the On knob is drawn (content is ${on.content})`);
+    assert.ok(on.w > 0 && on.h > 0, 'the On knob has a size');
+    assert.equal(on.bg, 'rgb(255, 225, 77)', 'the On knob is yellow');
+    assert.equal(on.track, 'rgb(17, 17, 17)', 'the On track is ink, not the knob colour');
+    assert.ok(on.right === '3px' && on.left !== '3px', `the On knob sits on the right (left ${on.left}, right ${on.right})`);
+    const off = await knob('.tg:not(.on)');
+    assert.ok(off, 'an Off switch is shown');
+    assert.ok(off.content !== 'none' && off.content !== 'normal', `the Off knob is drawn (content is ${off.content})`);
+    assert.ok(off.w > 0 && off.h > 0, 'the Off knob has a size');
+    assert.equal(off.bg, 'rgb(255, 255, 255)', 'the Off knob is white');
+    assert.notEqual(off.bg, off.track, 'the Off knob differs from its track');
+    assert.ok(off.left === '3px' && off.right !== '3px', `the Off knob sits on the left (left ${off.left}, right ${off.right})`);
     await shoot('post-1440.png', 1440, 900);
   });
 

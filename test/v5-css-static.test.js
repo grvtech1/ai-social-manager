@@ -172,4 +172,5 @@ test('the On/Off switch follows the approved mock: On = ink track with a yellow 
   assert.equal(decl('.tg .trk::after', 'background'), '#fff', 'Off: the knob is white');
   assert.ok(decl('.tg .trk::after', 'left'), 'Off: the knob sits on the left');
   assert.ok(!/ffe14d/.test(decl('.tg.on', 'background')), 'the whole switch is no longer a yellow pill');
+  assert.equal(decl('.tg .trk::after', 'content'), "''", 'the knob is drawn: a pseudo-element without content is not shown');
 });
