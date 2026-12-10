@@ -90,6 +90,13 @@ test('timelineView: inserts row, at most 12 lazy frames from the take, cut stret
   noViolet(out);
   const short = String(timelineView({ doc, seconds: 0, takeId: 'ast_take1', peaks: null }));
   assert.equal(count(short, /<img /g), 0, 'no frames for an unmeasured take');
+  const bare = buildDoc({ pkg: deepFreeze({ ...PKG, editSettings: {} }), take: TAKE, rules: RULES });
+  assert.doesNotMatch(String(timelineView({ doc: bare, seconds: 12, takeId: 'ast_take1' })), /class="trk"/, 'no inserts: no empty inserts row');
+});
+
+test('docView: a pause chip always shows one decimal ("pause 1.0 s")', () => {
+  const out = String(docView({ ...doc, pauses: [{ afterWord: 5, seconds: 1, saved: 0.7 }] }, { tab: 'all', clock }));
+  assert.match(out, /pause 1\.0 s/);
 });
 
 test('insertPanelView: the chosen insert with its time, words, AI PICK + reason + Undo; looks in order, Paper drawing last, then No insert', () => {
@@ -134,6 +141,9 @@ test('previewView: his take (own files only), the length before and after cuts, 
   assert.doesNotMatch(out, />None</);
   noStyle(out);
   assert.doesNotMatch(String(previewView({ url: 'https://evil.example/x.mp4', length: '', chips: { ready: '', fixes: [] }, captions: '' })), /<video/);
+  const still = String(previewView({ url: '/files/uploads/a.mp4', poster: '/api/takes/ast_1/frame?t=0.5', chips: { ready: '', fixes: [] } }));
+  assert.match(still, /poster="\/api\/takes\/ast_1\/frame\?t=0\.5"/, 'a still of his take until he plays');
+  assert.doesNotMatch(String(previewView({ url: '/files/uploads/a.mp4', poster: 'https://evil.example/p.jpg', chips: { ready: '', fixes: [] } })), /poster=/);
 });
 
 test('editHeadView: the heading, the summary, and the three visible buttons; Undo AI edit off with its reason', () => {

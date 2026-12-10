@@ -155,6 +155,8 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
       const wrapped = await evalJs('[...document.querySelectorAll("#view button, #view .btn, #view .chip, #view .tag, #view .seg button")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())');
       assert.deepEqual(wrapped, [], 'no wrapped or cut button, chip or tag');
+      assert.equal(await evalJs('document.querySelectorAll(".eins [data-look]").length'), 5, 'the panel opens on the first insert or sentence');
+      assert.match(await evalJs('document.getElementById("e-video").getAttribute("poster")'), /^\/api\/takes\/[\w-]+\/frame\?t=/, 'a still of his take');
       assert.equal(await evalJs('document.querySelectorAll(".strip img").length'), 12, 'film strip: 12 stills');
       assert.equal(await evalJs('document.querySelector(".strip img").getAttribute("loading")'), 'lazy');
       assert.match(await evalJs('document.querySelector(".tx").textContent'), /retake, not used/, 'the false start');

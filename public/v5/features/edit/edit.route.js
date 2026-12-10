@@ -117,7 +117,15 @@ export async function mount(view, route) {
     view.innerHTML = SKELETON;
     root = view.firstElementChild;
     rebuild();
-    into('#e-preview', previewView({ url: s.take.url, length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions, playing: false }));
+    const first = doc.words.find((w) => w.kept);
+    const poster = s.take.seconds > 0 ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round((first?.start ?? 0) * 10) / 10}` : null;
+    into('#e-preview', previewView({ url: s.take.url, poster, length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions, playing: false }));
+    if (!ui.sel) {
+      // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.
+      const firstLine = doc.lines.find((l) => l.kind === 'kept');
+      if (doc.inserts[0]) set({ sel: { insertFrom: doc.inserts[0].fromWord }, focusLine: doc.words[doc.inserts[0].fromWord].line });
+      else if (firstLine) set({ sel: { line: firstLine.k }, focusLine: firstLine.k });
+    }
     const video = $('#e-video');
     if (video) {
       player = createPlayer({ video, spans: () => playSpans(doc), onTime: playhead, onState: (playing) => { set({ playing }); if (here()) drawHead(); }, signal: stop.signal });

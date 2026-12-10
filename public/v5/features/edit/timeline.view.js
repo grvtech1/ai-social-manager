@@ -46,7 +46,7 @@ export function timelineView({ doc, seconds, takeId, peaks = null, selected = nu
     return html`<rect class="bar" x="${pct((k / wave.length) * 100)}" y="${pct((100 - h) / 2)}" width="${pct(60 / wave.length)}" height="${pct(h)}"/>`;
   });
   return html`<div class="tline"><div class="tlh"><span><b>${E.timeline}</b> · ${E.timelineNote}</span><span class="keys">${E.keys}</span></div>
-<div class="tl" id="e-tl"><svg class="trk">${blocks}</svg>
+<div class="tl" id="e-tl">${blocks.length ? html`<svg class="trk">${blocks}</svg>` : ''}
 <div class="lane" data-seek><div class="strip">${strip}</div><svg class="cuts" aria-hidden="true">${red}</svg></div>
 <svg class="wave" data-seek aria-hidden="true">${waveBars}</svg>
 <svg class="head" aria-hidden="true"><line class="ph" id="e-ph" x1="0%" x2="0%" y1="0" y2="100%"/></svg></div></div>`;

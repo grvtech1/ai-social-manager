@@ -11,7 +11,7 @@ export const LOOK_CLASS = Object.freeze({ text: 'lk-text', '3d': 'lk-3d', screen
 const TABS = Object.freeze([['all', E.tabAll, 'all'], ['cuts', E.tabCuts, 'cuts'], ['inserts', E.tabInserts, 'inserts']]);
 
 const wordButton = (w) => html`<button type="button" class="w${w.cut ? ' cut' : ''}" data-w="${w.i}" aria-pressed="${w.cut ? 'true' : 'false'}">${w.text}</button>`;
-const pauseChip = (p) => html`<span class="pz">${fmt(E.pauseChip, { s: p.seconds })}</span>`;
+const pauseChip = (p) => html`<span class="pz">${fmt(E.pauseChip, { s: Number(p.seconds).toFixed(1) })}</span>`;
 
 /** One line's words: runs inside an insert are wrapped in its highlight, followed by the look tag; pause chips between. */
 function lineWords(doc, line, selected) {
