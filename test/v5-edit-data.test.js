@@ -1,0 +1,110 @@
+// App v5 P1C (PR C4): the Edit screen's state from the API answers (public/v5/features/edit/edit.data.js). Pure and
+// immutable: which state the screen is in (no take, waiting, not lines, ready), the draft, the take, the pause rules,
+// approval and scheduled posts, the render block, whether the AI pass runs on open, the captions choice and the chips.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { screenState, withDraft, applyStep, readiness, captionChoice } from '../public/v5/features/edit/edit.data.js';
+import { platformRows } from '../public/v5/features/post/post.model.js';
+import { PKG, TAKE, TAKE_ID, WORDS, deepFreeze } from './v5-edit-fixture.js';
+
+const LINES_VERSION = { id: 'ver_2', created_by: 'system', change_note: 'Lines from your recording' };
+const freshPkg = deepFreeze({ ...PKG, takePlan: { engine: 'lines', lines: PKG.takePlan.lines }, editSettings: {} });
+
+function answers({ pkg = freshPkg, words = WORDS, takes = [{ id: TAKE_ID, url: TAKE.url, seconds: 12 }], history = [], dirty = false, stale = false, reason = 'Your edit is ready', versions = [LINES_VERSION], approvals = [], posts = [], preflight = { checks: [] } } = {}) {
+  return deepFreeze({
+    detail: { item: { id: 'cnt_1', title: 'My <recording>', language: 'hinglish', state_reason: reason, current_version_id: 'ver_2', targetPlatforms: ['instagram', 'youtube'] }, version: { id: 'ver_2', package: pkg }, versions, approvals, posts, render: null, urls: {} },
+    accounts: { instagram: { status: 'connected' }, youtube: { status: 'connected' } },
+    settings: { publishing: { platforms: ['instagram', 'youtube', 'facebook'] } },
+    posts: [],
+    editor: { rev: 2, baseVersionId: 'ver_2', project: { package: pkg }, canUndo: history.length > 0, canRedo: false, dirty, stale, history, takes: takes.length ? [{ id: TAKE_ID, name: 'rec.mp4', seconds: 12, clock: 'file', words }] : [] },
+    takes: { takes, pauses: { face: 1.4, broll: 1 }, speed: 1 },
+    preflight,
+  });
+}
+
+test('ready: the draft, the main take with its words and URL, the pause rules at his scale, the title', () => {
+  const s = screenState(answers());
+  assert.equal(s.mode, 'ready');
+  assert.equal(s.id, 'cnt_1');
+  assert.equal(s.title, 'My <recording>');
+  assert.equal(s.lang, 'hi-Latn');
+  assert.deepEqual([s.draft.rev, s.draft.dirty, s.draft.stale], [2, false, false]);
+  assert.equal(s.take.id, TAKE_ID);
+  assert.equal(s.take.url, TAKE.url);
+  assert.equal(s.take.seconds, 12);
+  assert.equal(s.take.words.length, WORDS.length);
+  assert.ok(Math.abs(s.rules.long - 1.12) < 1e-9, 'pause scale 1.4');
+  assert.equal(s.recording, true);
+  assert.ok(Object.isFrozen(s));
+});
+
+test('the states: no take, waiting for words (with the server reason), not split into lines', () => {
+  assert.equal(screenState(answers({ takes: [] })).mode, 'noTake');
+  const waiting = screenState(answers({ words: [], reason: 'Turn on Kaggle in Setup to transcribe your recording.' }));
+  assert.equal(waiting.mode, 'waiting');
+  assert.equal(waiting.reason, 'Turn on Kaggle in Setup to transcribe your recording.');
+  const noLines = deepFreeze({ ...freshPkg, takePlan: { engine: 'points', points: [] } });
+  assert.equal(screenState(answers({ pkg: noLines })).mode, 'waiting', 'a recording without lines yet is still being made');
+  const script = deepFreeze({ ...noLines, generation: { method: 'ai', provider: 'openai' } });
+  assert.equal(screenState(answers({ pkg: script })).mode, 'notLines');
+});
+
+test('autoRun: the AI first pass runs on open only on the fresh lines version with an empty, clean draft', () => {
+  assert.equal(screenState(answers()).autoRun, true);
+  assert.equal(screenState(answers({ history: [{ by: 'owner', why: '', applied: true }] })).autoRun, false, 'he already edited');
+  assert.equal(screenState(answers({ dirty: true })).autoRun, false);
+  assert.equal(screenState(answers({ pkg: PKG })).autoRun, false, 'cuts or inserts exist already');
+  assert.equal(screenState(answers({ versions: [{ id: 'ver_2', created_by: 'owner', change_note: 'Editor draft applied' }] })).autoRun, false, 'his own applied edit');
+  assert.equal(screenState(answers({ words: [] })).autoRun, false, 'not ready');
+});
+
+test('aiApplied / aiAny from the history; editExists from the server reason', () => {
+  const ai = { by: 'ai', why: 'AI first pass: 1 filler or slip cut, 0 text cards added.', applied: true };
+  assert.equal(screenState(answers({ history: [ai] })).aiApplied, true);
+  const undone = screenState(answers({ history: [{ ...ai, applied: false }] }));
+  assert.deepEqual([undone.aiApplied, undone.aiAny], [false, true]);
+  assert.equal(screenState(answers({ reason: 'Your edit already exists, so your lines were not made again.' })).editExists, true);
+  assert.equal(screenState(answers()).editExists, false);
+});
+
+test('approved and scheduled; the render block from the preflight disk check', () => {
+  const now = new Date().toISOString();
+  const approvals = [{ id: 'apr_1', decision: 'approved', revoked_at: null, version_id: 'ver_2', render_id: null, created_at: now }];
+  assert.equal(screenState(answers()).approved, false);
+  assert.equal(screenState(answers({ approvals })).approved, true);
+  assert.equal(screenState(answers({ posts: [{ id: 'p1', state: 'scheduled', platform: 'youtube', version_id: 'ver_2' }] })).scheduled, true);
+  assert.equal(screenState(answers({ posts: [{ id: 'p1', state: 'published', platform: 'youtube' }] })).scheduled, false);
+  const blocked = screenState(answers({ preflight: { checks: [{ id: 'disk', level: 'block', message: 'Only 1.9 GB free on C:.' }] } }));
+  assert.equal(blocked.renderBlock, 'Only 1.9 GB free on C:.');
+  assert.equal(screenState(answers({ preflight: null })).renderBlock, '');
+});
+
+test('applyStep: a changed draft on an approved or scheduled video asks first; otherwise it goes', () => {
+  assert.equal(applyStep({ dirty: true, approved: true, scheduled: false, confirmed: false }), 'warn');
+  assert.equal(applyStep({ dirty: true, approved: false, scheduled: true, confirmed: false }), 'warn');
+  assert.equal(applyStep({ dirty: true, approved: true, scheduled: true, confirmed: true }), 'go');
+  assert.equal(applyStep({ dirty: false, approved: true, scheduled: true, confirmed: false }), 'go', 'nothing changed: nothing is revoked');
+  assert.equal(applyStep({ dirty: true, approved: false, scheduled: false, confirmed: false }), 'go');
+});
+
+test('withDraft: a new state with the draft and package of a command answer (the takes stay)', () => {
+  const s = screenState(answers());
+  const next = withDraft(s, { rev: 3, project: { package: PKG }, dirty: true, stale: false, canUndo: true, canRedo: false, history: [{ by: 'owner', applied: true }] });
+  assert.equal(next.draft.rev, 3);
+  assert.equal(next.pkg, PKG);
+  assert.equal(next.take.words.length, WORDS.length);
+  assert.equal(s.draft.rev, 2, 'the old state is unchanged');
+});
+
+test('captionChoice: Clean = no highlight, Bold yellow = the highlighter; any other style is neither', () => {
+  assert.equal(captionChoice({ editSettings: { captions: { highlightStyle: 'none' } } }), 'clean');
+  assert.equal(captionChoice({ editSettings: { captions: { highlightStyle: 'highlighter' } } }), 'bold');
+  assert.equal(captionChoice({}), '');
+});
+
+test('readiness: the ready platforms in one chip, each blocked one as "needs a fix"; switched-off ones are left out', () => {
+  const rows = platformRows({ targets: ['instagram', 'youtube'], enabled: ['instagram', 'youtube', 'facebook'], accounts: { instagram: { status: 'connected' }, youtube: { status: 'connected' } }, media: { durationS: 54 } });
+  assert.deepEqual(readiness(rows), { ready: 'Instagram and YouTube ready', fixes: [{ text: 'Facebook needs a fix', why: rows[2].reason }] });
+  const off = platformRows({ targets: ['youtube'], enabled: ['youtube'], accounts: { youtube: { status: 'connected' } }, media: {} });
+  assert.deepEqual(readiness(off), { ready: 'YouTube ready', fixes: [] });
+});

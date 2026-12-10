@@ -1,0 +1,40 @@
+// App v5 P1C (PR C4): the Edit screen's calls to the existing API. No new endpoint: the editor draft and its commands
+// (src/web/api-editor.js), the AI first pass (api-editor-ai-pass.js), the takes (api-takes.js), the waveform
+// (api-waveform.js), the preflight (api-preflight.js) and the upload (api-content.js POST /api/assets).
+// `api(method, path, body, opts)` is v2's transport (CSRF, timeouts, ApiError).
+import { loadPost } from '../post/post.api.js';
+
+const enc = encodeURIComponent;
+const soft = (p, fallback) => p.catch(() => fallback);
+
+/** { detail, accounts, settings, posts, editor, takes, preflight }. The preflight may fail (null); the rest must load. */
+export async function loadEdit(api, id) {
+  const [post, editor, takes, preflight] = await Promise.all([
+    loadPost(api, id),
+    api('GET', `/api/content/${enc(id)}/editor`),
+    api('GET', `/api/content/${enc(id)}/takes`),
+    soft(api('GET', '/api/preflight'), null),
+  ]);
+  return { ...post, editor, takes, preflight };
+}
+
+export const editApi = (api) => {
+  const draft = (id, step) => (rev) => api('POST', `/api/content/${enc(id)}/editor/${step}`, { rev });
+  return Object.freeze({
+    command: (id, rev, command) => api('POST', `/api/content/${enc(id)}/editor/command`, { rev, command }),
+    undo: (id, rev) => draft(id, 'undo')(rev),
+    redo: (id, rev) => draft(id, 'redo')(rev),
+    reset: (id, rev) => draft(id, 'reset')(rev),
+    // Apply = one new version of the video (src/content/edit-drafts.js applyEditorDraft): the OK is taken back, if any.
+    apply: (id, rev) => draft(id, 'apply')(rev),
+    aiPass: (id, rev) => draft(id, 'ai-pass')(rev),
+    aiUndo: (id, rev) => draft(id, 'ai-pass/undo')(rev),
+    editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
+    waveform: (takeId) => api('GET', `/api/assets/${enc(takeId)}/waveform`),
+    // His recording as a take of this video: the server queues the transcription (src/content/recording-route.js).
+    upload: (id, file) => {
+      const q = new URLSearchParams({ kind: 'take_video', content_id: id, usage_rights: 'owned', voice_consent: '1', filename: file.name });
+      return api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+    },
+  });
+};
