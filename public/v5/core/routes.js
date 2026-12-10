@@ -1,4 +1,5 @@
-// App v5: the screens. Only Home in this PR; later screens join here behind their own flags.
+// App v5: the screens, each loaded only when first opened. Later screens join here behind their own flags.
 export const ROUTES = Object.freeze({
   home: () => import('../features/home/home.route.js'),
+  post: () => import('../features/post/post.route.js'),
 });

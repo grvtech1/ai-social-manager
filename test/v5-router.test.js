@@ -15,6 +15,15 @@ test('an unknown route falls back to Home; its parts are kept', () => {
   assert.deepEqual(resolveRoute('#/home?x=1', known).params, { x: '1' });
 });
 
+test('the app knows #/post/<id>: the Post screen, with the video id as its first part', async () => {
+  const { ROUTES } = await import('../public/v5/core/routes.js');
+  const names = Object.keys(ROUTES);
+  assert.ok(names.includes('home') && names.includes('post'), names.join(','));
+  assert.deepEqual(resolveRoute('#/post/cnt_abc', names), { name: 'post', rest: ['cnt_abc'], params: {} });
+  assert.deepEqual(resolveRoute('#/post/', names).rest, [], 'no id: the screen says so');
+  assert.equal(typeof ROUTES.post, 'function', 'loaded only when opened');
+});
+
 test('a fragment that is not a route is left alone (null)', () => {
   assert.equal(resolveRoute('#view', known), null);
 });

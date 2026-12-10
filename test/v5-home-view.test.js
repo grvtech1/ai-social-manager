@@ -54,6 +54,17 @@ test('boardView: 4 columns with counts; titles escaped with their lang; covers a
   noStyle(out);
 });
 
+test('boardView: a video in "Ready to post" links to its Post screen; other columns do not', () => {
+  const items = [
+    { id: 'cnt_ready&1', title: 'Approved one', state: 'approved', updated_at: '2026-12-02' },
+    { id: 'cnt_idea', title: 'An idea', state: 'idea', updated_at: '2026-12-01' },
+  ];
+  const out = String(boardView(buildBoard(buildVideos({ items }))));
+  assert.match(out, /<a class="vl" href="#\/post\/cnt_ready%261">Approved one<\/a>/);
+  assert.doesNotMatch(out, /#\/post\/cnt_idea/);
+  noStyle(out);
+});
+
 test('boardView: a search with no hits says so', () => {
   const out = String(boardView(buildBoard([], { search: 'zzz' }), { search: 'zzz' }));
   assert.match(out, /No video matches &quot;zzz&quot;/);

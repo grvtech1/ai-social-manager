@@ -35,7 +35,8 @@ const thumb = (row, colKey) => {
   return html`<span class="fr sc">${icon(colKey === 'scripts' ? 'pen' : 'film')}</span>`;
 };
 
-const rowView = (row, colKey) => html`<li class="vi">${thumb(row, colKey)}<div><b${row.lang ? html` lang="${row.lang}"` : ''}>${row.title}</b><div class="m">${row.tone ? html`<span class="chip ${row.tone}">${row.note}</span>` : row.note}</div></div></li>`;
+const titleOf = (row, colKey) => (colKey === 'ready' ? html`<a class="vl" href="#/post/${encodeURIComponent(row.id)}">${row.title}</a>` : row.title);
+const rowView = (row, colKey) => html`<li class="vi">${thumb(row, colKey)}<div><b${row.lang ? html` lang="${row.lang}"` : ''}>${titleOf(row, colKey)}</b><div class="m">${row.tone ? html`<span class="chip ${row.tone}">${row.note}</span>` : row.note}</div></div></li>`;
 
 /** The 4 columns. `expanded`: column keys showing every row. */
 export function boardView(board, { expanded = [], search = '' } = {}) {
