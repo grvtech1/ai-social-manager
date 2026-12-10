@@ -154,7 +154,7 @@ test('a run with nothing new to transcribe (all takes heard before) still makes 
 test('his lines are not rebuilt over his edit: an owner version stays current and the video says his edit exists', () => {
   const db = freshDb();
   const settings = settingsFor(db);
-  const { contentId, takeId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
+  const { contentId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
   const first = afterTranscribeChain(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] });
   // The same take and words again (a re-run): nothing new.
   const same = afterTranscribeChain(db, contentId, { transcribed: 0, where: null, notKept: [] });
@@ -168,8 +168,7 @@ test('his lines are not rebuilt over his edit: an owner version stays current an
   assert.equal(later.editExists, true);
   assert.equal(currentVersion(db, contentId).id, mine.id, 'his version stays current');
   assert.equal(getItem(db, contentId).state_reason, EDIT_EXISTS);
-  assert.equal(EDIT_EXISTS, 'Your edit already exists. Use Reset to start again.');
-  assert.ok(takeId);
+  assert.equal(EDIT_EXISTS, 'Your edit already exists, so your lines were not made again.');
 });
 
 test('a new take on the lines version (no edit of his yet) rebuilds his lines from it', () => {

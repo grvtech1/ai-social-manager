@@ -14,7 +14,7 @@ import { canonicalJson, nowIso } from '../core/util.js';
 
 export const RECORDING_NOTE = 'Lines from your recording';
 export const EDIT_READY = 'Your edit is ready';
-export const EDIT_EXISTS = 'Your edit already exists. Use Reset to start again.';
+export const EDIT_EXISTS = 'Your edit already exists, so your lines were not made again.';
 const DEFAULT_SERIES = 'ai-in-30';
 
 /** A new recording-first video: { contentId, versionId }. */

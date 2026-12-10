@@ -42,7 +42,7 @@ import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js'
 import { presenterMode } from '../content/presenter.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
-import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteTranscribeFailed, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
+import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteChainStopped, noteTranscribeFailed, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
@@ -319,7 +319,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'takes.transcribe': async ({ contentId, auto = false, chain = false, again = [], only = null }, ctx) => {
       if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
       if (chain && !routesThroughAiEdit(getSettings(), secrets)) {
-        db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', SWITCHED_OFF.slice(0, 300), contentId);
+        noteChainStopped(db, contentId, SWITCHED_OFF, ctx.log);
         return { chainStopped: 'ai_edit_off' };
       }
       const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => transcribeTakes({ db, secrets, settings: getSettings(), contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }))
@@ -355,7 +355,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       // Asked again before the plan: with the "points" engine it would send the transcripts to the AI.
       if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
       if (chain && !routesThroughAiEdit(getSettings(), secrets)) {
-        db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', SWITCHED_OFF.slice(0, 300), contentId);
+        noteChainStopped(db, contentId, SWITCHED_OFF, ctx.log);
         return { chainStopped: 'ai_edit_off' };
       }
       const planned = await asRecordedOnError(db, contentId, auto, 'choosing the lines failed', ctx.log, () => planJoins({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }));
@@ -374,7 +374,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       clearAiEditWaitingReport(db, contentId);
       if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
       if (chain && !routesThroughAiEdit(getSettings(), secrets)) {
-        db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', SWITCHED_OFF.slice(0, 300), contentId);
+        noteChainStopped(db, contentId, SWITCHED_OFF, ctx.log);
         return { chainStopped: 'ai_edit_off' };
       }
       // chain: no renderAsRecorded fallback on error; the video says why it stopped instead.

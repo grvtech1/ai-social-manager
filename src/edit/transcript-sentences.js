@@ -22,7 +22,7 @@ const ENDS = /[.?!।॥]$/;
 
 // Control and hidden format characters (a direction override, a zero-width space): never in a script. The joiners
 // (U+200C, U+200D) are kept: Indic scripts need them.
-const HIDDEN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}]/gu;
+const HIDDEN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}\u2028\u2029]/gu; // + the line and paragraph separators (not Cc or Cf)
 
 /** Whether a text holds control or hidden format characters (the joiners aside). */
 export const hasHiddenChars = (text) => new RegExp(HIDDEN.source, 'u').test(String(text ?? ''));

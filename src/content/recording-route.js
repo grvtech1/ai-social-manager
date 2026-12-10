@@ -23,6 +23,7 @@ import { paths } from '../config.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { AppError, invalid } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
+import { plainText } from '../edit/transcript-sentences.js';
 
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The longest recording made a take (the recorder's own limit is far below this).
@@ -124,8 +125,9 @@ export function renderAsRecorded(db, contentId, reason, log = () => {}) {
   }
   // A video started from his recording (P1C) is never rendered as recorded: it waits for his edit, with the reason.
   if (isRecordingOrigin(pkg)) {
-    // Why his edit could not be made, when it says so already, is the more exact reason: kept.
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ? AND (state_reason IS NULL OR state_reason NOT LIKE ?)', truncate(`AI Edit stopped: ${reason}`, 300), contentId, `${EDIT_FAILED}%`);
+    // Why his edit could not be made, when it says so already, is the more exact reason: kept. So are "Your edit is
+    // ready" (his lines exist) and a locked video's reason.
+    if (!hasLines(db, contentId) && !isLocked(db, contentId)) db.run('UPDATE content_items SET state_reason = ? WHERE id = ? AND (state_reason IS NULL OR state_reason NOT LIKE ?)', truncate(`AI Edit stopped: ${reason}`, 300), contentId, `${EDIT_FAILED}%`);
     log(`AI Edit stopped on a video from a recording: ${reason}`, null, 'warn');
     return null;
   }
@@ -206,10 +208,13 @@ function hasLines(db, contentId) {
   return isRecordingOrigin(pkg) && Boolean(pkg.takePlan);
 }
 
-/** The reason on a recording item, unless his lines exist already. Returns whether it was written. */
+/** Approved, scheduled, uploading or published: its state reason is not written by a step that stopped. */
+const isLocked = (db, contentId) => LOCKED.has(db.get('SELECT state FROM content_items WHERE id = ?', contentId)?.state);
+
+/** The reason on a recording item, unless his lines exist already or the video is locked. Returns whether it was written. */
 function noteForRecording(db, contentId, reason, log = () => {}) {
   log(`recording: ${reason}`, null, 'warn');
-  if (hasLines(db, contentId)) return false;
+  if (hasLines(db, contentId) || isLocked(db, contentId)) return false;
   db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(reason, 300), contentId);
   return true;
 }
@@ -228,6 +233,13 @@ export function noteRecordingNotStarted(db, settings, secrets, { kind, contentId
         : settings.production.timing?.method === 'faster-whisper' ? NEEDS_KAGGLE : KAGGLE_OFF;
   noteForRecording(db, contentId, reason);
   return reason;
+}
+
+/** A chain step stopped by itself: the reason on the video (a recording item: never over his lines or on a locked video). */
+export function noteChainStopped(db, contentId, reason, log = () => {}) {
+  if (isRecordingItem(db, contentId)) return noteForRecording(db, contentId, reason, log);
+  db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(reason, 300), contentId);
+  return true;
 }
 
 /** A chain transcription of a recording item failed: the video says so (the job keeps the details). */
@@ -335,7 +347,7 @@ function recordingEdit(db, contentId, log) {
  */
 function recordingNext(db, contentId, done, log) {
   if (done.notKept?.length) {
-    noteForRecording(db, contentId, `Your recording was not transcribed (${truncate(done.notKept[0], 160)}). Press Transcribe to try again.`, log);
+    noteForRecording(db, contentId, `Your recording was not transcribed (${truncate(plainText(done.notKept[0]), 160)}). Press Transcribe to try again.`, log);
     return { chainStopped: 'kaggle_failed' };
   }
   if (done.where && done.where !== 'kaggle') {
