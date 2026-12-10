@@ -1,6 +1,6 @@
 // App v5 P1A (PR 2): the Post screen's model. Pure and immutable: no DOM, no network.
 // The rules are the app's own (public/js/publish-spacing.js: the Facebook 90 s rule and the publish request), imported, never copied.
-import { facebookBlock, buildPublishRequest } from '../../../js/publish-spacing.js';
+import { facebookBlock, buildPublishRequest, staleSlotAction } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 
 const P = STRINGS.post;
@@ -94,6 +94,18 @@ export function mainAction({ rows, choice = 'slot', slot = null, picked = null, 
   const req = buildPublishRequest({ choice, slot, picked, platforms: keys, tz, now });
   if (req.error) return off(REQUEST_ERRORS[req.field] ?? req.error);
   return Object.freeze({ label, disabled: false, reason: '', mode, body: Object.freeze({ ...req.body, expectedApprovalId: approvalId }) });
+}
+
+/**
+ * On a click of the main button, before anything is sent (the app's rule, staleSlotAction): { step: 'send' } while the shown slot is
+ * ahead; { step: 'refresh', slot, note } when it has passed and `fresh` (the next free slot now) is ahead: show it, send nothing, he
+ * presses again; { step: 'pick', note } when there is no fresh slot. now = ms (passed in, so tests can move the clock).
+ */
+export function slotOnClick({ choice, slot, fresh, tz, now = Date.now() }) {
+  const step = staleSlotAction({ choice, slot, fresh, tz, now });
+  if (step === 'send') return { step };
+  if (step === 'refresh') return { step, slot: fresh, note: fmt(P.slotMoved, { when: whenLabel(fresh, { now, tz }) }) };
+  return { step, note: P.slotPassed };
 }
 
 /** What happened, for the green chip: 'Scheduled for Instagram and YouTube · Thu 16:30' / 'Posting now on Instagram and YouTube'. */

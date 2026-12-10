@@ -266,6 +266,14 @@ describe('v5 Home in the browser', { skip }, () => {
     for (const p of waiting) await send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
     await send('Fetch.disable');
   };
+  /** Answers every held request with a 503 (the server never sees them) and stops holding. */
+  const answerDown = async () => {
+    const waiting = held ?? [];
+    held = null;
+    const body = Buffer.from('{"ok":false,"data":null,"error":{"code":"down","message":"down"}}').toString('base64');
+    for (const p of waiting) await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body }).catch(() => {});
+    await send('Fetch.disable');
+  };
   const waitHeld = async (list, n = 1, ms = 10_000) => {
     const end = Date.now() + ms;
     while (list.length < n) {
@@ -375,6 +383,30 @@ describe('v5 Home in the browser', { skip }, () => {
     await wait('document.getElementById("post-go").disabled === false');
     assert.equal(await evalJs('document.getElementById("cap-text").value'), saved, 'the saved caption is back');
     assert.equal(await evalJs('document.getElementById("post-why")'), null);
+    assert.deepEqual(errors, []);
+  });
+
+  it('Post: after the shown slot passes, the main button offers the next free slot and says so (nothing is sent)', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900);
+    const today = new Date().toISOString().slice(0, 10);
+    await evalJs('(() => { const real = Date.now.bind(Date); Date.now = () => real() + 3 * 86_400_000; })()'); // 3 days later
+    try {
+      const list = await hold('*/api/content/*/publish');
+      await evalJs('document.getElementById("post-go").click()');
+      await wait('document.getElementById("post-done").textContent.startsWith("That time has passed. The next free slot is ")');
+      assert.match(await evalJs('document.getElementById("post-done").textContent'), /Press the button again to confirm\.$/);
+      assert.equal(list.length, 0, 'the first press sends nothing');
+      assert.equal(await evalJs('document.getElementById("post-go").disabled'), false, 'he can press again to confirm');
+      await evalJs('document.getElementById("post-go").click()');
+      await waitHeld(list);
+      const body = JSON.parse(list[0].request.postData);
+      assert.ok((Date.parse(body.date) - Date.parse(today)) / 86_400_000 >= 2, `the second press sends the new slot (${body.date}, today is ${today})`);
+      await answerDown(); // the server never sees it: no post is made
+      await wait('document.getElementById("post-done").textContent.startsWith("Could not post")');
+    } finally {
+      if (held) await answerDown();
+      await open(1440, 900); // a fresh page: the real clock and a fresh Post screen for the next test
+    }
     assert.deepEqual(errors, []);
   });
 

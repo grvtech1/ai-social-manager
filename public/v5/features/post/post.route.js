@@ -3,7 +3,7 @@
 import { api } from '../../../v2/core/dom.js';
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { platformRows, togglePlatform, mainAction, doneText, whenLabel } from './post.model.js';
+import { platformRows, togglePlatform, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
 import { coverChoices, coverLine } from './cover.model.js';
@@ -38,7 +38,7 @@ export async function mount(view, route) {
   let alive = true;
   let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
   const here = () => alive && Boolean(root) && view.contains(root);
-  let st = { data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
+  let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverStep: 'edit', coverPending: null, coverError: '', coverMaking: false,
     tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '' };
   const set = (patch) => { st = { ...st, ...patch }; };
@@ -70,7 +70,7 @@ export async function mount(view, route) {
     const data = fromDetail({ ...got, now: Date.now() });
     const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
     if (!here()) return;
-    set({ data, rows: platformRows(data.rowsInput), covers, typed: captionsOf(data.pkg), choice: data.slot.date ? st.choice : 'pick' });
+    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, typed: captionsOf(data.pkg), choice: data.slot.date ? st.choice : 'pick' });
     drawAll();
   }
 
@@ -118,8 +118,18 @@ export async function mount(view, route) {
   }
 
   async function go() {
+    if (st.busy) return;
+    // The slot shown may have passed while the page stayed open: offer the next free one (worked out now) instead of doing nothing.
+    const now = Date.now();
+    const fresh = st.choice === 'slot' ? fromDetail({ ...st.raw, now }).slot : null;
+    const check = slotOnClick({ choice: st.choice, slot: st.data.slot, fresh, tz: st.data.tz, now });
+    if (check.step !== 'send') {
+      set({ data: check.slot ? Object.freeze({ ...st.data, slot: check.slot }) : st.data, choice: check.step === 'pick' ? 'pick' : st.choice, done: '', error: check.note });
+      drawWhen(); drawHead(); $('#post-go')?.focus();
+      return;
+    }
     const a = action();
-    if (a.disabled || st.busy) return;
+    if (a.disabled) { drawHead(); return; } // the button was drawn on before something changed: show why it is off
     set({ busy: true, done: '', error: '' }); drawHead();
     try {
       await calls.publish(id, a.body);

@@ -79,6 +79,7 @@ export const STRINGS = Object.freeze({
     scheduleAt: 'Schedule {names} · {when}',
     postNow: 'Post {names} now',
     slotPassed: 'That time has passed. Pick another time.',
+    slotMoved: 'That time has passed. The next free slot is {when}. Press the button again to confirm.',
     saveCaptionFirst: 'Save or cancel the caption first.',
     doneScheduled: 'Scheduled for {names} · {when}',
     doneNow: 'Posting now on {names}',

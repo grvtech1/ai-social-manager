@@ -2,7 +2,7 @@
 // from the real state ("Schedule Instagram + YouTube · Thu 16:30", "Post Instagram + YouTube now"), and the "what happened" chip.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { platformRows, togglePlatform, whenLabel, mainAction, doneText } from '../public/v5/features/post/post.model.js';
+import { platformRows, togglePlatform, whenLabel, mainAction, doneText, slotOnClick } from '../public/v5/features/post/post.model.js';
 
 const TZ = 'Asia/Kolkata';
 const MON_10AM = Date.parse('2026-12-07T04:30:00Z'); // Mon 7 Dec 2026, 10:00 in India
@@ -176,6 +176,17 @@ test('an unsaved caption edit: the button is off and says to save or cancel it f
   assert.equal(a.reason, 'Save or cancel the caption first.');
   assert.equal(a.body, null);
   assert.equal(mainAction({ rows: on(['instagram']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a', captionDirty: false }).disabled, false);
+});
+
+test('slotOnClick (the clock is passed in): the slot still ahead sends; a passed slot offers the next free one; none = pick a time', () => {
+  const THU_5PM = Date.parse('2026-12-10T11:30:00Z'); // Thu 10 Dec, 17:00 in India: the 16:30 slot has passed
+  assert.deepEqual(slotOnClick({ choice: 'slot', slot: THU_SLOT, fresh: THU_SLOT, tz: TZ, now: MON_10AM }), { step: 'send' });
+  assert.deepEqual(slotOnClick({ choice: 'now', slot: THU_SLOT, fresh: null, tz: TZ, now: THU_5PM }), { step: 'send' }, 'only the slot choice can pass');
+  const fresh = Object.freeze({ date: '2026-12-11', time: '16:30', ms: Date.parse('2026-12-11T11:00:00Z'), planned: false });
+  assert.deepEqual(slotOnClick({ choice: 'slot', slot: THU_SLOT, fresh, tz: TZ, now: THU_5PM }),
+    { step: 'refresh', slot: fresh, note: 'That time has passed. The next free slot is Tomorrow 16:30. Press the button again to confirm.' });
+  assert.deepEqual(slotOnClick({ choice: 'slot', slot: THU_SLOT, fresh: { date: '', time: '', ms: NaN, planned: false }, tz: TZ, now: THU_5PM }),
+    { step: 'pick', note: 'That time has passed. Pick another time.' });
 });
 
 test('a row that cannot post never goes into the request even if marked on', () => {
