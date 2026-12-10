@@ -13,7 +13,7 @@
 // --ui 2 (or --ui=2): send the ui=2 cookie so the throw-away server answers with the v2 shell (the app then runs the same routes inside it);
 //         files end in -ui2 (scripts/smoke/visual-diff.mjs pairs them with the v1 names). Without it (or --ui 1) the v1 app is shot.
 //         --check-args prints how the flags were read and stops. // R4-V2 F2
-// --ui 3: the same for the v5 shell (ui=3 cookie; only its Home route, files end in -ui3).
+// --ui 3: the same for the v5 shell (ui=3 cookie; its Home, Post and Edit routes, files end in -ui3; ASM_SCREENS_EDIT=<video id> picks the Edit video).
 // Writes <route>-1440.png and <route>-390.png into the out folder and prints what it made, and any
 // page wider than the screen (exit 1 then: a phone would scroll it sideways). It also prints every page's height and the
 // phone pages over 2,500 px (REPORT-ONLY: that list never changes the exit code).
@@ -23,7 +23,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId, pickReadyId } from './screens-routes.mjs';
+import { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId, pickReadyId, pickEditId } from './screens-routes.mjs';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'asm-screens'));
@@ -48,7 +48,7 @@ if (uiArg !== null && !['1', '2', '3'].includes(uiArg)) {
 const ui = ['2', '3'].includes(uiArg) ? uiArg : null;
 // --check-args: print what was understood and stop (no server, no browser): the flag parsing can be tested without a run.
 if (process.argv.includes('--check-args')) {
-  const known = screenRoutes({ ui, readyId: 'y', contentId: 'c', reviewId: 'r', postId: 'p', recordId: 'a', recordEmptyId: 'b', prompterId: 'q', postIds: { review: 'x', approved: 'x', published: 'x', failed: 'x' } }).map((r) => r[0]);
+  const known = screenRoutes({ ui, readyId: 'y', editId: 'e', contentId: 'c', reviewId: 'r', postId: 'p', recordId: 'a', recordEmptyId: 'b', prompterId: 'q', postIds: { review: 'x', approved: 'x', published: 'x', failed: 'x' } }).map((r) => r[0]);
   console.log(JSON.stringify({ out, ui: ui ?? '1', scheme, routes: only, known }));
   process.exit(0);
 }
@@ -130,6 +130,9 @@ function snapshot(dataDir) {
     }
     return {
       readyId, // v5 Post
+      // v5 Edit: ASM_SCREENS_EDIT=<id> picks the video, else the newest editable one whose Edit screen is ready
+      editId: (process.env.ASM_SCREENS_EDIT ? db.prepare('SELECT id FROM content_items WHERE id = ?').get(process.env.ASM_SCREENS_EDIT)?.id : null)
+        ?? pickEditId((sql, ...params) => db.prepare(sql).all(...params)),
       // ASM_SCREENS_CONTENT=<id> picks the video for the studio/editor screens (e.g. one still editable)
       contentId: (process.env.ASM_SCREENS_CONTENT ? db.prepare('SELECT id FROM content_items WHERE id = ?').get(process.env.ASM_SCREENS_CONTENT)?.id : null)
         ?? db.prepare("SELECT id FROM content_items WHERE state NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 1").get()?.id ?? null,

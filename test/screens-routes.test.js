@@ -15,7 +15,7 @@ import { createContentItem, addVersion } from '../src/content/store.js';
 import { nowIso } from '../src/core/util.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId, pickReadyId } = await import(pathToFileURL(path.join(root, 'scripts', 'smoke', 'screens-routes.mjs')).href);
+const { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId, pickReadyId, pickEditId } = await import(pathToFileURL(path.join(root, 'scripts', 'smoke', 'screens-routes.mjs')).href);
 
 const IDS = { contentId: 'c1', reviewId: 'r1', postId: 'p1', recordId: 'rec1', recordEmptyId: 'rec0', prompterId: 'pq1', postIds: { review: 'pr', approved: 'pa', published: 'pp', failed: 'pf' } };
 const names = (routes) => routes.map((r) => r[0]);
@@ -190,10 +190,13 @@ test('--check-args lists the route names the tool knows, so a typo can be seen b
 test('--ui 3 shoots the v5 shell: Home and Post, files end in -ui3, and the other shells keep their routes', () => {
   const v5 = check('--ui', '3');
   assert.equal(v5.ui, '3');
-  assert.deepEqual(v5.known, ['home', 'post']);
+  assert.deepEqual(v5.known, ['home', 'post', 'edit']);
   assert.equal(check('--ui=3', '--routes', 'home').ui, '3');
   assert.deepEqual(screenRoutes({ ...IDS, ui: '3' }), [['home', '#/home', null, '.board']], 'no ready video: no Post shot');
   assert.deepEqual(screenRoutes({ ...IDS, readyId: 'cnt_r', ui: '3' }), [['home', '#/home', null, '.board'], ['post', '#/post/cnt_r', null, '.pl']]);
+  assert.deepEqual(screenRoutes({ ...IDS, readyId: 'cnt_r', editId: 'cnt_e', ui: '3' }).at(-1), ['edit', '#/edit/cnt_e', null, '.w']);
+  assert.equal(names(screenRoutes({ ...IDS, readyId: 'cnt_r', ui: '3' })).includes('edit'), false, 'no editable video: no Edit shot');
+  assert.equal(names(screenRoutes({ ...IDS, editId: 'cnt_e', ui: '2' })).includes('edit'), false, 'the other shells have no Edit screen');
   assert.ok(check('--ui', '2').known.length > 10 && check().known.length > 10);
   const bad = spawnSync(process.execPath, [path.join(root, 'scripts', 'smoke', 'screens.mjs'), path.join(root, '.tmp-h', 'screens-out'), '--ui', '4', '--check-args'], { encoding: 'utf8' });
   assert.equal(bad.status, 2);
@@ -248,4 +251,33 @@ test('pickReadyId: the newest approved (else scheduled) video with a render, for
   assert.match(asked[0], /JOIN renders/);
   assert.equal(pickReadyId((sql) => (/'approved'/.test(sql) ? [] : rows.scheduled)), 's1');
   assert.equal(pickReadyId(() => []), null);
+});
+
+test('pickEditId: the newest video the list calls editable whose Edit screen would be ready (lines on a take with words); null when there is none', () => {
+  const db = freshDb('screens-routes');
+  const all = (sql, ...params) => db.all(sql, ...params);
+  assert.equal(pickEditId(all), null, 'no videos');
+  const lines = (...takes) => takes.map((takeId, i) => ({ id: `l${i}`, takeId, status: 'kept', start: i, end: i + 1, text: 'x' }));
+  const video = (id, hour, { state = 'approved', pkg = {}, takes = [] } = {}) => {
+    const at = `2030-01-01T${String(hour).padStart(2, '0')}:00:00.000Z`;
+    db.run("INSERT INTO content_items (id, title, language, state, current_version_id, created_at, updated_at) VALUES (?, ?, 'en', ?, ?, ?, ?)", id, id, state, `v-${id}`, at, at);
+    db.run("INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at) VALUES (?, ?, 1, ?, ?, 'ai', ?)", `v-${id}`, id, JSON.stringify(pkg), `h-${id}`, at);
+    for (const [takeId, withWords] of takes) {
+      const transcript = withWords ? { transcript: { source: 'fixture', method: 'manual', words: [{ text: 'hi', start: 0, end: 1 }] } } : {};
+      db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, content_id, created_at, meta_json) VALUES (?, 'take_video', 't.mp4', 't.mp4', 'h', 'user_upload', 'owned', ?, ?, ?)", takeId, id, at, JSON.stringify(transcript));
+    }
+  };
+  const ai = { generation: { method: 'ai', provider: 'openrouter' } };
+  video('not-lines', 9, { pkg: { ...ai, takePlan: { engine: 'points' } }, takes: [['a-n', true]] });
+  video('cancelled', 8, { state: 'cancelled', pkg: { ...ai, takePlan: { engine: 'lines', lines: lines('a-c') } }, takes: [['a-c', true]] });
+  video('no-words', 7, { pkg: { ...ai, takePlan: { engine: 'lines', lines: lines('a-w') } }, takes: [['a-w', false]] });
+  video('no-lines', 6, { pkg: { ...ai, takePlan: { engine: 'lines', lines: [] } }, takes: [['a-l', true]] });
+  video('main-take-silent', 5, { pkg: { ...ai, takePlan: { engine: 'lines', lines: lines('a-m1', 'a-m2', 'a-m2') } }, takes: [['a-m1', true], ['a-m2', false]] });
+  assert.equal(pickEditId(all), null, 'every newer video fails one rule');
+  video('ok-old', 1, { pkg: { ...ai, takePlan: { engine: 'lines', lines: lines('a-o') } }, takes: [['a-o', true]] });
+  assert.equal(pickEditId(all), 'ok-old');
+  video('ok-new', 2, { pkg: { generation: { method: 'manual', provider: 'recording' }, takePlan: { engine: 'lines', lines: lines('a-r1', 'a-r2', 'a-r2') } }, takes: [['a-r1', false], ['a-r2', true]] });
+  assert.equal(pickEditId(all), 'ok-new', 'the newest ready one; the take with most kept lines is the one that needs words');
+  db.run("UPDATE content_versions SET package_json = '{not json' WHERE id = 'v-ok-new'");
+  assert.equal(pickEditId(all), 'ok-old', 'a damaged package is skipped, never an error');
 });

@@ -32,7 +32,7 @@ function activeApprovals(db, contentIds) {
 }
 
 // The versions the v5 Edit screen can open: made from his recording (recording-origin.js) or split into lines.
-function editableVersions(db, versionIds) {
+export function editableVersions(db, versionIds) {
   if (!versionIds.length) return new Set();
   // CASE + json_valid: a damaged package is simply not editable, never an error for the whole list.
   const sql = `SELECT id FROM content_versions WHERE id IN (${marks(versionIds.length)}) AND CASE WHEN json_valid(package_json) THEN

@@ -1,5 +1,9 @@
 // The routes of scripts/smoke/screens.mjs and the two small queries that pick which video / post each one shows. No server, no browser, no file
 // access: the tool (and its test) pass in what the throw-away database answers. A route that needs data the copy does not have is left out.
+import { editableVersions } from '../../src/web/content-list.js';
+import { savedTranscript } from '../../src/media/transcript.js';
+import { mainTakeId } from '../../public/v5/features/edit/doc.model.js';
+
 const POST_STATES = ['review', 'approved', 'published', 'failed'];
 // public/js/views/studio.js LOCKED_UI: a video in one of these states has no teleprompter or record button on its Studio page (a test keeps the two lists equal)
 const LOCKED_STATES = ['approved', 'scheduled', 'uploading', 'published'];
@@ -46,12 +50,33 @@ export function pickReadyId(all) {
 }
 
 /**
+ * The v5 Edit shot's video: the newest video the list calls editable (src/web/content-list.js editableVersions, the same rule) whose Edit screen
+ * would be ready (public/v5/features/edit/edit.data.js modeOf): lines in the plan, and the main take (most kept lines) has its words.
+ * Null when there is none. `all(sql, ...params)` returns rows.
+ */
+export function pickEditId(all) {
+  const rows = all(`SELECT c.id AS id, c.current_version_id AS versionId, v.package_json AS package_json FROM content_items c JOIN content_versions v ON v.id = c.current_version_id
+    WHERE c.state NOT IN ('cancelled') ORDER BY c.updated_at DESC LIMIT ${TAKE_FIRST}`);
+  const editable = editableVersions({ all }, rows.map((r) => r.versionId));
+  const hasWords = (meta) => { try { return savedTranscript({ meta_json: meta })?.words.length > 0; } catch { return false; } };
+  const ready = (row) => {
+    let plan;
+    try { plan = JSON.parse(row.package_json)?.takePlan; } catch { return false; }
+    if (plan?.engine !== 'lines' || !(plan.lines ?? []).some((l) => l.takeId && (l.status === 'kept' || l.status === 'dropped'))) return false;
+    const takes = all("SELECT id, meta_json FROM assets WHERE content_id = ? AND kind = 'take_video' ORDER BY created_at, id LIMIT 30", row.id);
+    const main = takes.find((t) => t.id === mainTakeId({ takePlan: plan }, takes));
+    return Boolean(main) && hasWords(main.meta_json);
+  };
+  return rows.find((r) => editable.has(r.versionId) && ready(r))?.id ?? null;
+}
+
+/**
  * [name, route, tab to open first (a [role=tablist] button) or 'click:<selector>' to press first, selector to wait for] for every screen.
  * ui = '2' for the v2 shell, null for v1: the Record page and the post's open Look section exist only in v2, the old teleprompter only in v1.
  */
-export function screenRoutes({ ui = null, readyId = null, contentId = null, reviewId = null, postId = null, recordId = null, recordEmptyId = null, prompterId = null, postIds = {} }) {
-  // the v5 shell: Home, and Post for a video that is ready (approved or scheduled)
-  if (ui === '3') return [['home', '#/home', null, '.board'], ...(readyId ? [['post', `#/post/${readyId}`, null, '.pl']] : [])];
+export function screenRoutes({ ui = null, readyId = null, editId = null, contentId = null, reviewId = null, postId = null, recordId = null, recordEmptyId = null, prompterId = null, postIds = {} }) {
+  // the v5 shell: Home, Post for a video that is ready (approved or scheduled), and Edit for an editable video with its words
+  if (ui === '3') return [['home', '#/home', null, '.board'], ...(readyId ? [['post', `#/post/${readyId}`, null, '.pl']] : []), ...(editId ? [['edit', `#/edit/${editId}`, null, '.w']] : [])];
   const v2 = ui === '2';
   return [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', v2 ? `#/videos/${contentId}/tools` : `#/studio/${contentId}`, 'aiedit']] : []),
