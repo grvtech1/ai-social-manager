@@ -179,6 +179,16 @@ test('hooksView: choosing another hook of an approved video shows the "needs a n
   assert.doesNotMatch(String(hooksView(approved, {})), /class="confirm"/);
 });
 
+test('hooksView: the Undo of an AI hook pick asks first on an approved video (hookStep "undo" shows the same strip); not approved: no strip', () => {
+  const pick = { reason: 'The AI swapped the hook.', undoId: 'pck_hookpick0001' };
+  const approved = state({ hookPick: pick }, { approved: true, scheduled: true });
+  const out = String(hooksView(approved, { hookStep: 'undo' }));
+  assert.match(out, /data-undo="pck_hookpick0001"/, 'the Undo button stays');
+  assert.match(out, /<div class="confirm" role="alert"><b>Changing the hook needs a new OK<\/b><span>Saving this hook needs a new OK\. Your scheduled post will stop\.<\/span>/);
+  assert.match(out, /data-hk="confirm"/);
+  assert.doesNotMatch(String(hooksView(state({ hookPick: pick }), { hookStep: 'undo' })), /class="confirm"/);
+});
+
 test('hooksView: while a hook is being saved the cards are disabled; the answer shows in a status line', () => {
   const out = String(hooksView(state(), { hookBusy: true, hookMessage: 'Hook changed. The video is being made again.' }));
   assert.equal((out.match(/data-hook="\d"[^>]* disabled/g) ?? []).length, 3);

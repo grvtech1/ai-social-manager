@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromLooks } from '../public/v5/features/script/script.data.js';
-import { hookCards, hookNote, needsOk, hookConfirm, hookResult } from '../public/v5/features/script/hooks.model.js';
+import { hookCards, hookNote, needsOk, hookUndoNeedsOk, hookConfirm, hookResult } from '../public/v5/features/script/hooks.model.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const state = (over = {}, approval) => fromLooks({ ...DATA, ...over }, approval);
@@ -49,6 +49,15 @@ test('needsOk: only another hook than the one in use, and only when the video is
   assert.equal(needsOk(state(), 1), false);
   assert.equal(needsOk(state({}, { approved: true }), 1), true);
   assert.equal(needsOk(state({}, { approved: true }), 0), false, 'the hook in use: nothing is saved');
+});
+
+test('hookUndoNeedsOk: Undo of an AI hook pick is a new version too (approval revoked, render queued), so it asks first when the video is approved', () => {
+  const pick = { reason: 'The AI swapped the hook.', undoId: 'pck_hookpick0001' };
+  assert.equal(hookUndoNeedsOk(state({ hookPick: pick }, { approved: true })), true);
+  assert.equal(hookUndoNeedsOk(state({ hookPick: pick }, { approved: true, scheduled: true })), true);
+  assert.equal(hookUndoNeedsOk(state({ hookPick: pick })), false, 'not approved: nothing is taken away');
+  assert.equal(hookUndoNeedsOk(state({}, { approved: true })), false, 'no Undo id, no Undo');
+  assert.equal(hookUndoNeedsOk(state({ hookPick: null }, { approved: true })), false);
 });
 
 test('hookConfirm: approved -> "needs a new OK"; scheduled adds "Your scheduled post will stop."; not approved -> no strip', () => {
