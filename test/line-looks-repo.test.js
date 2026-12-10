@@ -5,17 +5,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
 import { listRows, putOwnerRow, applyPlan, restoreRow } from '../src/looks/line-looks.js';
+import { lineHash, EMPTY_LINE_HASH } from '../src/looks/text-hash.js';
 
 const C = 'cnt_1';
-const entry = (lineId, look, over = {}) => ({ lineId, look, reason: `why ${lineId}`, textHash: `h-${lineId}`, words: `words of ${lineId}`, rev: 0, ...over });
-const owner = (db, lineId, look, over = {}) => putOwnerRow(db, { contentId: C, lineId, versionId: 'v1', look, textHash: `h-${lineId}`, words: `words of ${lineId}`, rev: 0, ...over });
+const entry = (lineId, look, over = {}) => ({ lineId, look, reason: `why ${lineId}`, textHash: lineHash(lineId), words: `words of ${lineId}`, rev: 0, ...over });
+const owner = (db, lineId, look, over = {}) => putOwnerRow(db, { contentId: C, lineId, versionId: 'v1', look, textHash: lineHash(lineId), words: `words of ${lineId}`, rev: 0, ...over });
 const plan = (db, entries, opts = {}) => applyPlan(db, { contentId: C, versionId: 'v1', entries, ...opts });
 const conflictError = (err) => err.code === 'conflict' && err.status === 409 && /changed in another window/.test(err.message);
 
 test('putOwnerRow: a new row is written at rev 1 as his, with the line text hash and version', () => {
   const db = freshDb('looks-repo');
   const row = owner(db, 's1', 'riso');
-  assert.deepEqual({ ...row }, { content_id: C, line_id: 's1', version_id: 'v1', look: 'riso', source: 'owner', reason: '', text_hash: 'h-s1', words: 'words of s1', rev: 1, updated_at: row.updated_at });
+  assert.deepEqual({ ...row }, { content_id: C, line_id: 's1', version_id: 'v1', look: 'riso', source: 'owner', reason: '', text_hash: lineHash('s1'), words: 'words of s1', rev: 1, updated_at: row.updated_at });
   assert.ok(Object.isFrozen(row));
   assert.equal(listRows(db, C).length, 1);
 });
@@ -23,10 +24,10 @@ test('putOwnerRow: a new row is written at rev 1 as his, with the line text hash
 test('putOwnerRow: the next write needs the row rev; a stale rev is a conflict and changes nothing', () => {
   const db = freshDb('looks-repo');
   owner(db, 's1', 'face');
-  const second = owner(db, 's1', 'text', { rev: 1, versionId: 'v2', textHash: 'h-new' });
+  const second = owner(db, 's1', 'text', { rev: 1, versionId: 'v2', textHash: lineHash('new') });
   assert.equal(second.rev, 2);
   assert.equal(second.version_id, 'v2');
-  assert.equal(second.text_hash, 'h-new');
+  assert.equal(second.text_hash, lineHash('new'));
   assert.throws(() => owner(db, 's1', 'clip', { rev: 1 }), conflictError);
   assert.throws(() => owner(db, 's1', 'clip', { rev: 0 }), conflictError, 'rev 0 when a row exists is stale too');
   const [now] = listRows(db, C);
@@ -54,7 +55,7 @@ test('putOwnerRow: he may pick any of the 6 looks, including riso and 3d; anythi
 test('putOwnerRow: another video keeps its own rows', () => {
   const db = freshDb('looks-repo');
   owner(db, 's1', 'face');
-  putOwnerRow(db, { contentId: 'cnt_2', lineId: 's1', versionId: 'v1', look: 'text', textHash: 'h', rev: 0 });
+  putOwnerRow(db, { contentId: 'cnt_2', lineId: 's1', versionId: 'v1', look: 'text', textHash: lineHash('h'), words: 'h', rev: 0 });
   assert.equal(listRows(db, C)[0].look, 'face');
   assert.equal(listRows(db, 'cnt_2')[0].look, 'text');
 });
@@ -94,15 +95,15 @@ test('applyPlan: a changed line is written over the old AI row, and before holds
   const db = freshDb('looks-repo');
   plan(db, [entry('s1', 'face')]);
   const old = listRows(db, C)[0];
-  const out = plan(db, [entry('s1', 'text', { textHash: 'h-new', rev: 1, versionId: 'ignored' })]);
+  const out = plan(db, [entry('s1', 'text', { textHash: lineHash('new'), rev: 1, versionId: 'ignored' })]);
   assert.deepEqual({ ...out.before[0] }, { ...old });
-  assert.deepEqual([out.after[0].look, out.after[0].rev, out.after[0].text_hash], ['text', 2, 'h-new']);
+  assert.deepEqual([out.after[0].look, out.after[0].rev, out.after[0].text_hash], ['text', 2, lineHash('new')]);
 });
 
 test('applyPlan is all or nothing: a stale rev on the second entry leaves the first unwritten', () => {
   const db = freshDb('looks-repo');
   plan(db, [entry('s2', 'face')]);
-  assert.throws(() => plan(db, [entry('s1', 'text'), entry('s2', 'clip', { textHash: 'other', rev: 0 })]), conflictError);
+  assert.throws(() => plan(db, [entry('s1', 'text'), entry('s2', 'clip', { textHash: lineHash('other'), rev: 0 })]), conflictError);
   assert.deepEqual(listRows(db, C).map((r) => [r.line_id, r.look]), [['s2', 'face']]);
 });
 
@@ -140,7 +141,7 @@ test('applyPlan options: source owner writes his rows and may be riso', () => {
 
 test('applyPlan options: a default reason fills an entry without one; actor is passed back for the pick row', () => {
   const db = freshDb('looks-repo');
-  const out = plan(db, [{ lineId: 's1', look: 'face', textHash: 'h', rev: 0 }], { reason: 'Mixed for variety.', actor: 'mix' });
+  const out = plan(db, [{ lineId: 's1', look: 'face', textHash: lineHash('h'), words: 'h', rev: 0 }], { reason: 'Mixed for variety.', actor: 'mix' });
   assert.equal(out.after[0].reason, 'Mixed for variety.');
   assert.equal(out.actor, 'mix');
   assert.equal(plan(db, [], {}).actor, 'ai');
@@ -159,7 +160,7 @@ test('applyPlan options: replaceOwner true replaces his pick (before keeps it); 
 test('applyPlan owner rule: his row is overwritten only when the entry has other words (the caller resolved the line as unplanned)', () => {
   const db = freshDb('looks-repo');
   owner(db, 's1', 'riso', { words: 'ye tool free hai' });
-  const out = plan(db, [entry('s1', 'face', { rev: 1, textHash: 'h-rewritten', words: 'aaj hum agents samjhenge' })]);
+  const out = plan(db, [entry('s1', 'face', { rev: 1, textHash: lineHash('rewritten'), words: 'aaj hum agents samjhenge' })]);
   assert.deepEqual(out.skipped, []);
   assert.deepEqual([out.before[0].source, out.before[0].look], ['owner', 'riso']);
   assert.deepEqual([out.after[0].look, out.after[0].source, out.after[0].words], ['face', 'ai', 'aaj hum agents samjhenge']);
@@ -168,7 +169,7 @@ test('applyPlan owner rule: his row is overwritten only when the entry has other
 test('applyPlan owner rule: with replaceOwner false, an AI entry over his row with SIMILAR words is skipped, whatever the hash', () => {
   const db = freshDb('looks-repo');
   owner(db, 's1', 'riso', { words: 'ye tool free hai' });
-  const out = plan(db, [entry('s1', 'face', { rev: 1, textHash: 'h-small-edit', words: 'ye tool bilkul free hai' })]);
+  const out = plan(db, [entry('s1', 'face', { rev: 1, textHash: lineHash('small edit'), words: 'ye tool bilkul free hai' })]);
   assert.deepEqual(out.skipped, ['s1']);
   assert.deepEqual(out.after, []);
   const [now] = listRows(db, C);
@@ -178,7 +179,7 @@ test('applyPlan owner rule: with replaceOwner false, an AI entry over his row wi
 test('applyPlan owner rule: replaceOwner true overwrites his row even for similar words', () => {
   const db = freshDb('looks-repo');
   owner(db, 's1', 'riso', { words: 'ye tool free hai' });
-  const out = plan(db, [entry('s1', 'face', { rev: 1, textHash: 'h-small-edit', words: 'ye tool bilkul free hai' })], { replaceOwner: true });
+  const out = plan(db, [entry('s1', 'face', { rev: 1, textHash: lineHash('small edit'), words: 'ye tool bilkul free hai' })], { replaceOwner: true });
   assert.equal(out.after[0].look, 'face');
 });
 
@@ -187,7 +188,51 @@ test('the words of the line are saved by both writers, capped at 400 characters'
   assert.equal(owner(db, 's1', 'face').words, 'words of s1');
   assert.equal(plan(db, [entry('s2', 'face')]).after[0].words, 'words of s2');
   assert.equal(plan(db, [entry('s3', 'face', { words: 'x '.repeat(500) })]).after[0].words.length, 400);
-  assert.equal(plan(db, [{ lineId: 's4', look: 'face', textHash: 'h', rev: 0 }]).after[0].words, '', 'words default to empty');
+});
+
+test('words are required: a missing or empty words string is a 422, except for a line with no words at all', () => {
+  const db = freshDb('looks-repo');
+  const bad = (fn) => assert.throws(fn, (e) => e.status === 422);
+  bad(() => plan(db, [{ lineId: 's4', look: 'face', textHash: lineHash('h'), rev: 0 }]));
+  bad(() => plan(db, [entry('s4', 'face', { words: '' })]));
+  bad(() => owner(db, 's4', 'face', { words: '' }));
+  bad(() => putOwnerRow(db, { contentId: C, lineId: 's4', versionId: 'v1', look: 'face', textHash: lineHash('h'), rev: 0 }));
+  // a line whose narration is empty hashes like the empty line and has no words: it is still a line, and its row is valid by hash
+  assert.equal(EMPTY_LINE_HASH, lineHash(''));
+  assert.equal(plan(db, [entry('s5', 'face', { textHash: EMPTY_LINE_HASH, words: '' })]).after.length, 1);
+  assert.equal(owner(db, 's6', 'text', { textHash: EMPTY_LINE_HASH, words: '' }).words, '');
+  assert.equal(listRows(db, C).length, 2);
+});
+
+test('the text hash must be the 16 hex characters lineHash makes', () => {
+  const db = freshDb('looks-repo');
+  for (const textHash of ['h-s1', '', 'ABCDEF0123456789', '0123456789abcde', '0123456789abcdef0', 7]) {
+    assert.throws(() => plan(db, [entry('s1', 'face', { textHash })]), (e) => e.status === 422, String(textHash));
+    assert.throws(() => owner(db, 's1', 'face', { textHash }), (e) => e.status === 422, String(textHash));
+  }
+  assert.equal(listRows(db, C).length, 0);
+});
+
+test('a batch is at most 200 entries', () => {
+  const db = freshDb('looks-repo');
+  const many = (n) => Array.from({ length: n }, (_, i) => entry(`s${i}`, 'face'));
+  assert.throws(() => plan(db, many(201)), (e) => e.status === 422 && /200/.test(e.message));
+  assert.equal(listRows(db, C).length, 0);
+  assert.equal(plan(db, many(200)).after.length, 200);
+});
+
+test('restoreRow re-checks the write rules: an AI row for Paper drawing, long ids, bad hashes and long text are refused', () => {
+  const db = freshDb('looks-repo');
+  const row = owner(db, 's1', 'face');
+  const refused = (over) => assert.equal(restoreRow(db, C, 's1', row.rev, { ...row, ...over }), false, JSON.stringify(Object.keys(over)));
+  refused({ source: 'ai', look: 'riso' });
+  refused({ version_id: 'v'.repeat(81) });
+  refused({ text_hash: 'nope' });
+  refused({ words: 'w'.repeat(401) });
+  refused({ reason: 'r'.repeat(301) });
+  refused({ line_id: 'l'.repeat(81) });
+  assert.deepEqual({ ...listRows(db, C)[0] }, { ...row });
+  assert.equal(restoreRow(db, C, 's1', row.rev, { ...row, source: 'ai', look: '3d' }), true, 'an AI row for 3D is fine');
 });
 
 test('fail fast with a plain 422: ids, hash, rev, reason and words must be well formed', () => {

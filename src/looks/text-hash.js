@@ -19,6 +19,11 @@ export function normalizeWords(narration) {
 /** A short fingerprint of the words of one line: the first 16 hex of sha256 of normalizeWords. */
 export const lineHash = (narration) => sha256(normalizeWords(narration)).slice(0, 16);
 
+/** What lineHash makes: 16 lower-case hex characters. */
+export const HASH_FORMAT = /^[0-9a-f]{16}$/;
+/** The hash of a line with no words at all (empty or punctuation only): such a line has no saved words either. */
+export const EMPTY_LINE_HASH = lineHash('');
+
 /**
  * The normalised words kept with a saved look: at most 400 characters, cut after the last whole word that fits (by code points,
  * so no character and no word is split). A single word longer than 400 characters has no boundary: its first 400 are kept.
