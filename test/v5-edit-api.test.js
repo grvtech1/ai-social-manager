@@ -68,10 +68,18 @@ test('the actions call the existing endpoints with strict bodies; ids are encode
   ]);
 });
 
-test('upload sends his recording as a take of this video (raw body, owned, his own voice and face)', async () => {
+test('upload without his tick never says the face and voice are his (no voice_consent sent)', async () => {
   const { api, calls } = fake({});
   const file = { name: 'my clip.mp4', type: 'video/mp4' };
   await editApi(api).upload('cnt_1', file);
+  await editApi(api).upload('cnt_1', file, { consent: 'yes' });
+  for (const [, path] of calls) assert.equal(new URL(path, 'http://x').searchParams.has('voice_consent'), false);
+});
+
+test('upload sends his recording as a take of this video (raw body, owned, voice_consent only from his tick)', async () => {
+  const { api, calls } = fake({});
+  const file = { name: 'my clip.mp4', type: 'video/mp4' };
+  await editApi(api).upload('cnt_1', file, { consent: true });
   const [method, path, body, opts] = calls[0];
   assert.equal(method, 'POST');
   const url = new URL(path, 'http://x');

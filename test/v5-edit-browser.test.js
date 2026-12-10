@@ -4,8 +4,10 @@
 // Checks: the AI first pass runs on open; no CSP violation or script error; no style attribute, no violet, no wrapped
 // button at 1440 and 1280; one column and nothing past the edge at 390; click a word (cut, keep), Shift+click a range,
 // "Leave out this sentence"; Undo AI edit; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Post applies and opens
-// Post; the no-take, waiting and renders-paused states. Screenshots only when V5_SHOTS_DIR is set: edit-1440.png,
-// edit-1280.png, edit-390.png.
+// Post; the no-take, waiting and renders-paused states; Space on a focused word cuts it; a Shift+click while a save is on
+// its way; a change from another window; a failed Reset; no AI pass after his Reset ("Run AI edit"); Next on an approved
+// video waits for the queue and asks; the upload needs his "This is me" tick. Screenshots only when V5_SHOTS_DIR is set:
+// edit-1440.png, edit-1280.png, edit-390.png, edit-notake-1440.png, edit-notake-390.png.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,6 +20,8 @@ import { SESSION_COOKIE } from '../src/web/session.js';
 import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
 import { ffmpeg, locateFfmpeg } from '../src/media/ffmpeg.js';
 import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
+import { getEditorDraft, resetEditorDraft } from '../src/content/edit-drafts.js';
+import { addVersion, currentVersion } from '../src/content/store.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { settingsFor } from './helpers.js';
 import { FILLED } from './editor-ai-pass-helpers.js';
@@ -67,6 +71,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     }
   };
   const AI_DONE = 'document.querySelector(".ehead .line")?.textContent.startsWith("AI cut")';
+  const WORDS_IN = 'document.querySelector(".tx .w") !== null';
   const openEdit = async (id, width = 1440, height = 900, ready = AI_DONE) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: `${base}/#/edit/${id}` });
@@ -94,6 +99,19 @@ describe('v5 Edit in the browser', { skip }, () => {
     fs.writeFileSync(path.join(SHOTS, name), Buffer.from(shot.data, 'base64'));
   };
   const umm = FILLED.findIndex((w) => w.text === 'umm');
+  const versionsOf = (id) => evalJs(`fetch("/api/content/${id}").then((r) => r.json()).then((j) => j.data.versions.length)`);
+  /** Holds the page's requests to urlPattern until release() (then lets every later one through), so a test can act while a save is on its way. */
+  const holding = async (urlPattern, fn) => {
+    const held = [];
+    let pass = false;
+    await send('Fetch.enable', { patterns: [{ urlPattern }] });
+    const off = browser.cdp.on('Fetch.requestPaused', (p) => { if (pass) send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); else held.push(p.requestId); });
+    const release = async () => { pass = true; for (const id of held.splice(0)) await send('Fetch.continueRequest', { requestId: id }).catch(() => {}); };
+    const heldOne = async () => { const end = Date.now() + 10_000; while (!held.length) { assert.ok(Date.now() < end, 'no request was held'); await sleep(50); } };
+    try { await fn({ release, heldOne }); } finally { await release(); await sleep(400); off(); await send('Fetch.disable'); }
+  };
+  /** Words of a kept, not left-out line whose words are all still kept (at least n). */
+  const freshLine = (n) => evalJs(`[...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].map((l) => [...l.querySelectorAll("button.w")]).filter((ws) => ws.length >= ${n} && ws.every((w) => !w.classList.contains("cut"))).map((ws) => ws.map((w) => Number(w.dataset.w)))[1] ?? null`);
 
   before(async () => {
     ensureDataDirs();
@@ -107,6 +125,19 @@ describe('v5 Edit in the browser', { skip }, () => {
     ids.waiting = createRecording(db, settings, { title: 'Waiting for words' }).contentId;
     addTake(db, ids.waiting, { file });
     db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', WAIT_REASON, ids.waiting);
+    ids.upload = createRecording(db, settings, { title: 'Upload here' }).contentId;
+    ids.other = readyVideo(db, settings, file, 'Changed in another window');
+    // A draft made on an older version (the Reset band shows), and a draft he already reset (rev moved on, empty history).
+    ids.stale = readyVideo(db, settings, file, 'Older version draft');
+    getEditorDraft(db, ids.stale);
+    addVersion(db, ids.stale, currentVersion(db, ids.stale).package, { createdBy: 'owner', note: 'Another version', actor: 'owner' });
+    ids.afterReset = readyVideo(db, settings, file, 'Reset by him');
+    resetEditorDraft(db, ids.afterReset, getEditorDraft(db, ids.afterReset).rev);
+    // An approved version of his own (no AI pass on open): a change then Next must ask for a new OK.
+    ids.approved = readyVideo(db, settings, file, 'Approved already');
+    const own = addVersion(db, ids.approved, currentVersion(db, ids.approved).package, { createdBy: 'owner', note: 'Editor draft applied', actor: 'owner' });
+    db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES (?, ?, ?, ?, 'approved', 'owner', ?)", newId('apr'), ids.approved, own.id, own.content_hash, nowIso());
+    ids.takeFile = file;
     db.close();
     const port = 23900 + Math.floor(Math.random() * 300) * 2;
     base = `http://127.0.0.1:${port}`;
@@ -278,8 +309,111 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.equal(await evalJs('document.querySelector(".to-edit").getAttribute("href")'), `#/edit/${ids.apply}`);
   });
 
+  it('Tab to a word and Space cuts it: Space plays only when no button or link has focus', async () => {
+    await openEdit(ids.main, 1440, 900, WORDS_IN); // its AI edit was undone above
+    const word = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake) .w:not(.cut)")][12].dataset.w)');
+    await evalJs(`document.querySelector('[data-w="${word}"]').focus()`);
+    await press(' ', 'Space', 32);
+    await wait(isCut(word));
+    assert.equal(await evalJs('document.getElementById("e-video").paused'), true, 'Space on a word did not play');
+    assert.deepEqual(errors, []);
+  });
+
+  it('Shift+click while the first click is still being saved: the range gets the state he chose (cut)', async () => {
+    await openEdit(ids.main, 1440, 900, WORDS_IN);
+    const ws = await freshLine(5);
+    assert.ok(ws, 'a line with 5 kept words');
+    await holding('*/editor/command*', async ({ release, heldOne }) => {
+      await click(`[data-w="${ws[1]}"]`);
+      await heldOne();
+      await click(`[data-w="${ws[3]}"]`, 8);
+      await sleep(200);
+      await release();
+    });
+    await wait(`${isCut(ws[1])} && ${isCut(ws[2])} && ${isCut(ws[3])}`);
+    assert.deepEqual(errors, []);
+  });
+
+  it('a change from another window: Undo AI edit says so, and his next click works on the new draft', async () => {
+    await openEdit(ids.other);
+    const status = await evalJs(`(async () => { const d = await fetch("/api/content/${ids.other}/editor").then((r) => r.json()).then((j) => j.data); const r = await fetch("/api/content/${ids.other}/editor/command", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content }, body: JSON.stringify({ rev: d.rev, command: { type: "captions.set", highlightStyle: "none" } }) }); return r.status; })()`);
+    assert.equal(status, 200);
+    await click('#e-undo-ai');
+    await wait('/changed in another window/.test(document.querySelector(".ehead").textContent)');
+    await wait('!document.getElementById("e-undo-ai").disabled');
+    await click('#e-undo-ai');
+    await wait(`!${isCut(umm)}`);
+    assert.deepEqual(errors, []);
+  });
+
+  it('a failed Reset gives the button back ("Reset the edit", on); a Reset that works clears the band', async () => {
+    await openEdit(ids.stale, 1440, 900, 'document.querySelector("[data-reset]") !== null');
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/editor/reset*' }] });
+    const refuse = (p) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 409, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: false, data: null, error: { message: 'The draft is busy.' } })).toString('base64') }).catch(() => {});
+    const stopRefusing = browser.cdp.on('Fetch.requestPaused', refuse);
+    try {
+      await click('[data-reset]');
+      await wait('/The draft is busy/.test(document.querySelector(".edit-page").textContent)');
+      await sleep(200);
+      assert.deepEqual(await evalJs('[document.querySelector("[data-reset]").textContent, document.querySelector("[data-reset]").disabled]'), ['Reset the edit', false]);
+    } finally {
+      stopRefusing();
+      await send('Fetch.disable');
+    }
+    await click('[data-reset]');
+    await wait('document.querySelector("[data-reset]") === null');
+    assert.deepEqual(errors, []);
+  });
+
+  it('after his Reset the AI pass does not run again on open; "Run AI edit" runs it when he clicks', async () => {
+    await openEdit(ids.afterReset, 1440, 900, 'document.querySelector(".ehead .line") !== null');
+    await sleep(1500);
+    assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Your edit:/);
+    assert.equal((await draftOf(ids.afterReset)).history.length, 0, 'his Reset stands');
+    await click('#e-run-ai');
+    await wait(AI_DONE);
+    await wait('document.getElementById("e-run-ai") === null');
+    assert.deepEqual(errors, []);
+  });
+
+  it('Next right after a click on an approved video waits for the click to be saved, then asks for a new OK', async () => {
+    await openEdit(ids.approved, 1440, 900, 'document.querySelector(".tx .w") !== null');
+    const before = await versionsOf(ids.approved);
+    const ws = await freshLine(5);
+    await holding('*/editor/command*', async ({ release, heldOne }) => {
+      await click(`[data-w="${ws[2]}"]`);
+      await heldOne();
+      await click('#e-next');
+      await sleep(300);
+      await release();
+    });
+    await wait('document.querySelector("[data-next=confirm]") !== null');
+    assert.match(await evalJs('document.querySelector(".confirm").textContent'), /Saving this edit needs a new OK\./);
+    await click('[data-next="cancel"]');
+    await sleep(300);
+    assert.equal(await versionsOf(ids.approved), before, 'nothing saved without his OK');
+    assert.equal(await evalJs('location.hash'), `#/edit/${ids.approved}`);
+    assert.deepEqual(errors, []);
+  });
+
+  it('upload: off until he ticks "This is me"; then his file is sent and the page says it is being transcribed', async () => {
+    await openEdit(ids.upload, 1440, 900, 'document.querySelector(".estate") !== null');
+    assert.equal(await evalJs('document.getElementById("e-file").disabled'), true);
+    await click('#e-consent');
+    await wait('!document.getElementById("e-file").disabled');
+    const { root: docRoot } = await send('DOM.getDocument', {});
+    const { nodeId } = await send('DOM.querySelector', { nodeId: docRoot.nodeId, selector: '#e-file' });
+    await send('DOM.setFileInputFiles', { nodeId, files: [ids.takeFile] });
+    await wait('document.querySelector(".estate")?.textContent.includes("Uploaded. Your recording is being transcribed.")', 30_000);
+    assert.doesNotMatch(await evalJs('document.querySelector(".estate").textContent'), /Could not upload/);
+    assert.deepEqual(errors, []);
+  });
+
   it('the states: no take ("Upload your recording"), waiting (the server reason and Check again)', async () => {
+    await openEdit(ids.noTake, 390, 844, 'document.querySelector(".estate") !== null');
+    await shoot('edit-notake-390.png', 390, 844);
     await openEdit(ids.noTake, 1440, 900, 'document.querySelector(".estate") !== null');
+    await shoot('edit-notake-1440.png', 1440, 900);
     assert.match(await evalJs('document.querySelector(".estate").textContent'), /Upload your recording/);
     assert.equal(await evalJs('document.querySelector("#e-file").type'), 'file');
     await openEdit(ids.waiting, 1440, 900, 'document.querySelector(".estate") !== null');

@@ -83,6 +83,15 @@ test('rangeCommand: Shift+click gives the words up to it the state the first wor
   assert.equal(rangeCommand(doc, 7, 8), null, 'only retake words: nothing to do');
 });
 
+test('estimated words (time not measured): not cuttable, left out of a range, marked est', () => {
+  const take = deepFreeze({ ...TAKE, words: WORDS.map((w, i) => (i === 4 ? { ...w, est: true } : w)) });
+  const d = buildDoc({ pkg: PKG, take, rules: RULES });
+  assert.equal(d.words[4].est, true);
+  assert.equal(d.words[3].est, false);
+  assert.equal(toggleWord(d, 4), null);
+  assert.deepEqual(rangeCommand(d, 2, 5), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 2, lastWord: 3 }, { firstWord: 5, lastWord: 5 }], cut: true } }, 'from a cut word: word 4 is left out');
+});
+
 test('rangeCommand: a range that cuts a whole sentence offers to leave it out; two whole sentences are refused in words', () => {
   assert.deepEqual(rangeCommand(doc, 0, 6), { offer: { lineId: 'l1', command: { type: 'line.decision', lineId: 'l1', decision: 'drop' } } });
   assert.match(rangeCommand(doc, 0, 12).error, /Leave out/);

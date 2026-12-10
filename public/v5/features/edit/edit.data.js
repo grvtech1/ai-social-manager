@@ -59,6 +59,9 @@ export function screenState(raw) {
   const draft = freezeAll({ rev: editor?.rev ?? 0, dirty: Boolean(editor?.dirty), stale: Boolean(editor?.stale), canUndo: Boolean(editor?.canUndo), canRedo: Boolean(editor?.canRedo), history });
   const hasEdits = Boolean(pkg?.takePlan?.wordCuts?.length || pkg?.editSettings?.inserts?.length);
   const post = fromDetail({ detail, accounts: raw.accounts ?? null, settings: raw.settings ?? {}, posts: raw.posts ?? [] });
+  const aiApplied = aiStillIn(history);
+  // The server runs the pass only on a clean draft of his recording with no cuts or inserts yet (editor-ai-pass.js).
+  const aiCanRun = recording && mode === 'ready' && !aiApplied && !draft.dirty && !draft.stale && !hasEdits;
   return freezeAll({
     raw,
     id: item.id ?? null,
@@ -76,9 +79,12 @@ export function screenState(raw) {
     scheduled: (detail?.posts ?? []).some((p) => OPEN_POSTS.has(p.state)),
     renderBlock: (preflight?.checks ?? []).find((c) => c.id === 'disk' && c.level === 'block')?.message ?? '',
     editExists: item.state_reason === E.editExists,
-    aiApplied: aiStillIn(history),
+    aiApplied,
     aiAny: history.some((h) => h.kind === 'ai-pass'),
-    autoRun: recording && mode === 'ready' && linesVersion && !history.length && !draft.dirty && !draft.stale && !hasEdits,
+    aiCanRun,
+    // On open only on a draft nobody wrote yet (rev 0): every write moves rev on and Reset does not set it back, so
+    // after his Reset the pass waits for his "Run AI edit".
+    autoRun: aiCanRun && linesVersion && draft.rev === 0 && !history.length,
     captions: captionChoice(pkg),
     rowsInput: post.rowsInput,
   });

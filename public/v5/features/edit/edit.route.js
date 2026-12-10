@@ -21,6 +21,7 @@ import { editTopView, editHeadView, bandsView, statePageView, summaryText } from
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
 const WAIT_POLL_MS = 15_000;
+const OWN_SPACE = 'button, a, input, textarea, select, [role="button"], [contenteditable="true"]'; // Space belongs to these
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 const plainPage = (text) => String(html`<div class="wrap edit-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${E.back}</a></div></div>`);
 const SKELETON = String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-head"></div><div id="e-bands"></div>
@@ -53,7 +54,7 @@ export async function mount(view, route) {
   let doc = null;
   let clock = null;
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, aiBusy: false, aiGone: false,
-    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false };
+    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   let queue = Promise.resolve();
   let player = null;
@@ -80,7 +81,7 @@ export async function mount(view, route) {
   const drawTop = () => into('#e-top', editTopView({ title: s.title, lang: s.lang, saving: ui.saving }));
   const drawHead = () => into('#e-head', editHeadView({
     summary: summaryText(summaryOf(doc), s.aiApplied),
-    ai: { applied: s.aiApplied && !ui.aiGone, gone: ui.aiGone, busy: ui.aiBusy },
+    ai: { applied: s.aiApplied && !ui.aiGone, gone: ui.aiGone, busy: ui.aiBusy, canRun: s.aiCanRun },
     play: { label: fmt(E.play, { length: clockText(clock.end) }), playing: ui.playing, off: !s.take?.url },
     next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy },
     error: ui.headError,
@@ -109,7 +110,7 @@ export async function mount(view, route) {
   function showStatePage() {
     if (!$('#e-state')) { view.innerHTML = STATE_PAGE; root = view.firstElementChild; }
     drawTop();
-    into('#e-state', statePageView({ mode: s.mode, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad }));
+    into('#e-state', statePageView({ mode: s.mode, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad, consent: ui.upConsent }));
     if (s.mode === 'waiting' && !poll) poll = setInterval(() => { if (here()) load().catch(() => {}); }, WAIT_POLL_MS);
   }
   function showEdit() {
@@ -159,9 +160,10 @@ export async function mount(view, route) {
         await task();
       } catch (err) {
         if (!here()) return;
-        if (onError?.(err)) return;
+        // First the newest draft when another window changed it (every action, so his next click sends the new rev).
         if (err?.message === E.staleWords) set({ staleWords: true });
         else if (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? '')) await calls.editor(id).then(applyDraft).catch(() => {});
+        if (!here() || onError?.(err)) return;
         set({ docError: fmt(E.failed, { why: why(err) }) });
       } finally {
         if (here()) { set({ saving: false }); drawEdit(); }
@@ -170,6 +172,13 @@ export async function mount(view, route) {
     return queue;
   }
   const send = (command, after) => run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); });
+  // A word click is worked out when its turn in the queue comes, on the draft after every earlier click was saved.
+  const wordStep = (pick) => run(async () => {
+    const r = pick();
+    if (r?.command) { set({ offer: null }); applyDraft(await calls.command(id, s.draft.rev, r.command)); return; }
+    if (r?.offer) set({ offer: r.offer });
+    if (r?.error) set({ docError: r.error, offer: null });
+  });
   const runAiPass = () => {
     set({ aiBusy: true }); drawHead();
     return run(async () => { applyDraft((await calls.aiPass(id, s.draft.rev)).draft); }, {
@@ -183,16 +192,29 @@ export async function mount(view, route) {
     }).finally(() => { if (here()) { set({ aiBusy: false }); drawHead(); } });
   };
   const travel = (step) => run(async () => { if (step === 'undo' ? s.draft.canUndo : s.draft.canRedo) applyDraft(await calls[step](id, s.draft.rev)); });
-  const reset = () => { set({ resetBusy: true }); return run(async () => { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null }); }).finally(() => set({ resetBusy: false })); };
+  // resetBusy is cleared inside the task, so the redraw after it (done or failed) gives the button back.
+  const reset = () => {
+    set({ resetBusy: true }); drawBands();
+    return run(async () => {
+      try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null }); } finally { set({ resetBusy: false }); }
+    });
+  };
+  // Next: Post decides when its turn in the queue comes, after every click and a running AI pass are saved, so a change
+  // made just before never skips the "needs a new OK" step on an approved or scheduled video.
   function next(confirmed) {
     if (ui.nextBusy) return;
-    if (applyStep({ dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled, confirmed }) === 'warn') { set({ nextStep: 'warn' }); drawHead(); $('[data-next="confirm"]')?.focus(); return; }
     set({ nextStep: 'edit', nextBusy: true }); drawHead();
     player?.stop();
     run(async () => {
+      if (applyStep({ dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled, confirmed }) === 'warn') { set({ nextStep: 'warn' }); return; }
       await calls.apply(id, s.draft.rev);
       if (here()) window.location.hash = `#/post/${encodeURIComponent(id)}`;
-    }, { onError: (err) => { set({ headError: why(err) }); return true; } }).finally(() => { set({ nextBusy: false }); if (here()) drawHead(); });
+    }, { onError: (err) => { set({ headError: why(err) }); return true; } }).finally(() => {
+      set({ nextBusy: false });
+      if (!here()) return;
+      drawHead();
+      if (ui.nextStep === 'warn') $('[data-next="confirm"]')?.focus();
+    });
   }
 
   // ---- clicks ----
@@ -218,8 +240,9 @@ export async function mount(view, route) {
     if ('w' in d) {
       const i = Number(d.w);
       const anchor = ui.anchor;
-      set({ focusLine: doc.words[i]?.line ?? ui.focusLine, anchor: ev.shiftKey && anchor !== null ? anchor : i });
-      result(ev.shiftKey && anchor !== null ? rangeCommand(doc, anchor, i) : toggleWord(doc, i));
+      const range = ev.shiftKey && anchor !== null;
+      set({ focusLine: doc.words[i]?.line ?? ui.focusLine, anchor: range ? anchor : i });
+      wordStep(() => (range ? rangeCommand(doc, anchor, i) : toggleWord(doc, i)));
       return;
     }
     if (d.offer) { const offer = ui.offer; set({ offer: null }); if (d.offer === 'drop' && offer) send(offer.command); else drawDoc(); return; }
@@ -239,6 +262,7 @@ export async function mount(view, route) {
     if ('reset' in d) return reset();
     if (d.next) { if (d.next === 'confirm') next(true); else { set({ nextStep: 'edit' }); drawHead(); } return; }
     if (t.id === 'e-undo-ai') return undoAi();
+    if (t.id === 'e-run-ai') return runAiPass();
     if (t.id === 'e-play' || t.id === 'e-vplay') return player?.toggle();
     if (t.id === 'e-next') return next(false);
   }, { signal: stop.signal });
@@ -247,10 +271,12 @@ export async function mount(view, route) {
     if (ev.target.closest('[data-check]')) load().catch((err) => { if (here()) { set({ upSay: fmt(E.loadFailed, { why: why(err) }), upBad: true }); showStatePage(); } });
   }
   view.addEventListener('change', async (ev) => {
-    if (ev.target.id !== 'e-file' || !ev.target.files?.[0] || ui.upBusy) return;
+    // His tick ("This is me, or I have the person's written consent") is the only source of voice_consent.
+    if (ev.target.id === 'e-consent') { set({ upConsent: ev.target.checked === true }); showStatePage(); return; }
+    if (ev.target.id !== 'e-file' || !ev.target.files?.[0] || ui.upBusy || !ui.upConsent) return;
     set({ upBusy: true, upSay: '', upBad: false }); showStatePage();
     try {
-      await calls.upload(id, ev.target.files[0]);
+      await calls.upload(id, ev.target.files[0], { consent: ui.upConsent });
       set({ upBusy: false, upSay: E.uploaded });
       await load();
     } catch (err) {
@@ -259,14 +285,17 @@ export async function mount(view, route) {
     if (here() && s?.mode !== 'ready') showStatePage();
   }, { signal: stop.signal });
 
-  // ---- keys: Up/Down move between sentences, Space plays, Ctrl+Z undo, Ctrl+Shift+Z redo ----
+  // ---- keys: Up/Down move between sentences, Space plays (unless a word or button has focus), Ctrl+Z undo, Ctrl+Shift+Z redo ----
   document.addEventListener('keydown', (ev) => {
     if (!here() || !doc || ev.isComposing || ev.altKey) return;
     if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
     const ctrl = ev.ctrlKey || ev.metaKey;
     if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); travel(ev.shiftKey ? 'redo' : 'undo'); return; }
     if (ctrl) return;
-    if (ev.key === ' ') { ev.preventDefault(); player?.toggle(); return; }
+    if (ev.key === ' ') {
+      if (ev.target.closest?.(OWN_SPACE)) return; // a focused word or button: Space presses it (Tab + Space cuts a word)
+      ev.preventDefault(); player?.toggle(); return;
+    }
     if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
       const lines = visibleLines(doc, ui.tab).filter((l) => l.kind !== 'retake');
       if (!lines.length) return;

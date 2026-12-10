@@ -32,8 +32,10 @@ export const editApi = (api) => {
     editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
     waveform: (takeId) => api('GET', `/api/assets/${enc(takeId)}/waveform`),
     // His recording as a take of this video: the server queues the transcription (src/content/recording-route.js).
-    upload: (id, file) => {
-      const q = new URLSearchParams({ kind: 'take_video', content_id: id, usage_rights: 'owned', voice_consent: '1', filename: file.name });
+    // voice_consent comes only from his own tick ("This is me, or I have the person's written consent"); without it the
+    // server refuses the file.
+    upload: (id, file, { consent = false } = {}) => {
+      const q = new URLSearchParams({ kind: 'take_video', content_id: id, usage_rights: 'owned', ...(consent === true ? { voice_consent: '1' } : {}), filename: file.name });
       return api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
     },
   });

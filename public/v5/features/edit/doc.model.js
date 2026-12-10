@@ -76,7 +76,8 @@ export function buildDoc({ pkg, take, rules }) {
   const words = raw.map((w, i) => {
     const l = lineOf.get(i);
     const cut = isCut(i);
-    return { i, text: String(w.text ?? ''), start: Number(w.start), end: Number(w.end), cut, kept: l?.kind === 'kept' && !cut && !w.est, line: l?.k ?? -1, insert: insertOf(i) };
+    const est = w.est === true; // time not measured: the server refuses to cut it
+    return { i, text: String(w.text ?? ''), start: Number(w.start), end: Number(w.end), cut, est, kept: l?.kind === 'kept' && !cut && !est, line: l?.k ?? -1, insert: insertOf(i) };
   });
   const pauses = pausesOf(words, rules);
   const inserts = insertsRaw.map((x, k) => {
@@ -127,7 +128,7 @@ const wholeLinesCut = (doc, extra) => doc.lines.filter((l) => l.kind === 'kept' 
 export function toggleWord(doc, i) {
   const w = doc.words[i];
   const line = w && doc.lines[w.line];
-  if (!line || line.kind === 'retake') return null;
+  if (!line || line.kind === 'retake' || w.est) return null;
   if (line.kind === 'dropped') return { command: { type: 'line.decision', lineId: line.id, decision: null } };
   if (w.cut) return wordsCut(doc, [{ firstWord: i, lastWord: i }], false);
   if (wholeLinesCut(doc, new Set([i])).length) return dropOffer(line.id);
@@ -137,11 +138,12 @@ export function toggleWord(doc, i) {
 /**
  * Shift+click from word a (the word he clicked last) to word b: the kept-line words between get a's state as it is
  * now, so "click a word to cut it, Shift+click further on" cuts the range, and the same after keeping a word keeps it.
- * null when the words are already so.
+ * The route works it out when its turn in the queue comes, so "now" includes his click on a. Estimated words are left
+ * out (the server refuses them). null when the words are already so.
  */
 export function rangeCommand(doc, a, b) {
   const [lo, hi] = a <= b ? [a, b] : [b, a];
-  const inKept = (i) => doc.lines[doc.words[i]?.line]?.kind === 'kept';
+  const inKept = (i) => doc.lines[doc.words[i]?.line]?.kind === 'kept' && !doc.words[i].est;
   const cut = Boolean(doc.words[a]?.cut);
   const chosen = Array.from({ length: hi - lo + 1 }, (_, k) => lo + k).filter(inKept);
   if (!chosen.some((i) => doc.words[i].cut !== cut)) return null;

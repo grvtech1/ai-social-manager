@@ -160,6 +160,15 @@ test('editHeadView: the heading, the summary, and the three visible buttons; Und
   noStyle(out);
 });
 
+test('editHeadView: "Run AI edit" is a visible button when the AI pass can run (after a Reset); Undo AI edit stays in the row', () => {
+  const out = String(editHeadView({ summary: '', ai: { applied: false, canRun: true }, play: { label: 'Play' }, next: { step: 'edit' } }));
+  assert.match(out, /<button type="button" class="btn sm" id="e-run-ai">Run AI edit<\/button>/);
+  assert.match(out, /class="row">.*id="e-undo-ai"[^>]*disabled.*id="e-play".*id="e-next"/s);
+  assert.match(String(editHeadView({ summary: '', ai: { applied: false, canRun: true, busy: true }, play: { label: 'Play' }, next: { step: 'edit' } })), /id="e-run-ai" disabled>Running AI edit\.\.\.</);
+  assert.doesNotMatch(String(editHeadView({ summary: '', ai: { applied: true }, play: { label: 'Play' }, next: { step: 'edit' } })), /e-run-ai/);
+  assert.doesNotMatch(String(editHeadView({ summary: '', ai: { applied: false }, play: { label: 'Play' }, next: { step: 'edit' } })), /e-run-ai/);
+});
+
 test('editHeadView: the "needs a new OK" step before saving an approved or scheduled video', () => {
   const warn = String(editHeadView({ summary: '', ai: { applied: true }, play: { label: 'Play' }, next: { step: 'warn', scheduled: true } }));
   assert.match(warn, /Saving this edit needs a new OK\. Your scheduled post will stop\./);
@@ -187,13 +196,39 @@ test('bandsView and statePageView: each state in plain words with a visible acti
   const noTake = String(statePageView({ mode: 'noTake' }));
   assert.match(noTake, /Upload your recording/);
   assert.match(noTake, /type="file"/);
-  assert.match(noTake, /accept="video\/\*/);
   const waiting = String(statePageView({ mode: 'waiting', reason: 'Turn on Kaggle in Setup to transcribe your recording.' }));
   assert.match(waiting, /Turn on Kaggle in Setup to transcribe your recording\./);
   assert.match(waiting, /data-check/);
   assert.match(String(statePageView({ mode: 'waiting', reason: '' })), /being transcribed/);
   assert.match(String(statePageView({ mode: 'notLines' })), /My videos/);
   for (const s of [bands, noTake, waiting]) noStyle(s);
+});
+
+test('docView: an estimated word is plain text (not a button) with "Time not measured, cannot cut"', () => {
+  const take = deepFreeze({ ...TAKE, words: WORDS.map((w, i) => (i === 4 ? { ...w, est: true } : w)) });
+  const d = buildDoc({ pkg: PKG, take, rules: RULES });
+  const out = String(docView(d, { tab: 'all', clock: outputClock(d, { rules: RULES, speed: 1 }) }));
+  assert.doesNotMatch(out, /<button[^>]*data-w="4"/);
+  assert.match(out, /<span class="w est" title="Time not measured, cannot cut">se<\/span>/);
+  assert.match(out, /<button[^>]*data-w="3"/);
+  noStyle(out);
+});
+
+test('statePageView noTake: upload stays off until he ticks "This is me"; only the files the server takes', () => {
+  const off = String(statePageView({ mode: 'noTake' }));
+  assert.match(off, /<input type="checkbox" id="e-consent"[^>]*required/);
+  assert.doesNotMatch(off, /id="e-consent"[^>]*checked/);
+  assert.match(off, /This is me, or I have the person(?:'|&#39;)s written consent\./);
+  assert.match(off, /id="e-file"[^>]*disabled/);
+  assert.match(off, /class="btn k up off"/);
+  const on = String(statePageView({ mode: 'noTake', consent: true }));
+  assert.match(on, /id="e-consent"[^>]*checked/);
+  assert.doesNotMatch(on, /id="e-file"[^>]*disabled/);
+  assert.doesNotMatch(on, /class="btn k up off"/);
+  assert.match(String(statePageView({ mode: 'noTake', consent: true, busy: true })), /id="e-file"[^>]*disabled/);
+  const accept = on.match(/accept="([^"]*)"/)[1].split(',');
+  assert.deepEqual(accept, ['video/mp4', 'video/quicktime', 'video/webm', '.mp4', '.mov', '.webm']);
+  noStyle(off);
 });
 
 test('editTopView: back to My videos, the title (escaped), the stage track with Edit as the current step, Saved', () => {
@@ -206,9 +241,13 @@ test('editTopView: back to My videos, the title (escaped), the stage track with 
   assert.match(String(editTopView({ title: 'x', saving: true })), /Saving\.\.\./);
 });
 
-test('Home: a video being made links to its Edit screen; Post: "Back to edit"', () => {
-  const board = { total: 1, searching: false, columns: [{ key: 'making', label: 'Being made', count: 1, hidden: 0, rows: [{ id: 'cnt_1', title: 'Rec', lang: '', coverUrl: null, stage: 'editing', note: 'Being made now', tone: '' }] }] };
-  assert.match(String(boardView(board)), /href="#\/edit\/cnt_1"/);
+test('Home: a video being made links to its Edit screen only when Edit can open it; Post: "Back to edit"', () => {
+  const row = { id: 'cnt_1', title: 'Rec', lang: '', coverUrl: null, stage: 'editing', note: 'Being made now', tone: '', editable: true };
+  const board = (rows) => ({ total: rows.length, searching: false, columns: [{ key: 'making', label: 'Being made', count: rows.length, hidden: 0, rows }] });
+  assert.match(String(boardView(board([row]))), /href="#\/edit\/cnt_1"/);
+  const script = String(boardView(board([{ ...row, id: 'cnt_2', title: 'Script video', editable: false }])));
+  assert.doesNotMatch(script, /href="#\/edit\//, 'a script video would land on "not split into sentences"');
+  assert.match(script, /<b>Script video<\/b>/);
   assert.match(String(postTopView({ title: 'Rec', id: 'cnt_1' })), /href="#\/edit\/cnt_1"[^>]*>.*Back to edit/s);
   assert.doesNotMatch(String(postTopView({ title: 'Rec' })), /Back to edit/, 'no id, no link');
 });

@@ -47,6 +47,8 @@
 .tx .ts { font-family: Mono, monospace; font-size: 11.5px; color: var(--faint); margin-right: 8px; vertical-align: 2px; min-width: 30px; display: inline-block; text-align: left; }
 .tx .w { padding: 0 1px; border-radius: 4px; line-height: 1.5; }
 .tx .w:hover { background: var(--well); }
+.tx .w.est { text-decoration: underline dotted var(--faint); text-underline-offset: 3px; cursor: help; }
+.tx .w.est:hover { background: none; }
 .tx .w.cut { color: var(--red); background: var(--red-bg); text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: var(--red); }
 .tx .ln.dropped .w { color: var(--muted); text-decoration: line-through; }
 .tx .ln.retake .rt { color: var(--muted); text-decoration: line-through; }
@@ -113,7 +115,11 @@
 .estate .up { position: relative; cursor: pointer; }
 .estate .up input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .estate .up:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
-.estate .up.off { opacity: .7; cursor: progress; }
+.estate .up.off, .estate .up.off input { opacity: .7; cursor: not-allowed; }
+.estate .up.off input { opacity: 0; }
+.estate .consent { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink); cursor: pointer; }
+.estate .consent input { width: 18px; height: 18px; accent-color: var(--ink); cursor: pointer; }
+.estate .consent:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
 
 /* small laptop: the insert panel goes under the document */
 @media (max-width: 1100px) {

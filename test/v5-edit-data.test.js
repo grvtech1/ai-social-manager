@@ -10,13 +10,13 @@ import { PKG, TAKE, TAKE_ID, WORDS, deepFreeze } from './v5-edit-fixture.js';
 const LINES_VERSION = { id: 'ver_2', created_by: 'system', change_note: 'Lines from your recording' };
 const freshPkg = deepFreeze({ ...PKG, takePlan: { engine: 'lines', lines: PKG.takePlan.lines }, editSettings: {} });
 
-function answers({ pkg = freshPkg, words = WORDS, takes = [{ id: TAKE_ID, url: TAKE.url, seconds: 12 }], history = [], dirty = false, stale = false, reason = 'Your edit is ready', versions = [LINES_VERSION], approvals = [], posts = [], preflight = { checks: [] } } = {}) {
+function answers({ rev = 2, pkg = freshPkg, words = WORDS, takes = [{ id: TAKE_ID, url: TAKE.url, seconds: 12 }], history = [], dirty = false, stale = false, reason = 'Your edit is ready', versions = [LINES_VERSION], approvals = [], posts = [], preflight = { checks: [] } } = {}) {
   return deepFreeze({
     detail: { item: { id: 'cnt_1', title: 'My <recording>', language: 'hinglish', state_reason: reason, current_version_id: 'ver_2', targetPlatforms: ['instagram', 'youtube'] }, version: { id: 'ver_2', package: pkg }, versions, approvals, posts, render: null, urls: {} },
     accounts: { instagram: { status: 'connected' }, youtube: { status: 'connected' } },
     settings: { publishing: { platforms: ['instagram', 'youtube', 'facebook'] } },
     posts: [],
-    editor: { rev: 2, baseVersionId: 'ver_2', project: { package: pkg }, canUndo: history.length > 0, canRedo: false, dirty, stale, history, takes: takes.length ? [{ id: TAKE_ID, name: 'rec.mp4', seconds: 12, clock: 'file', words }] : [] },
+    editor: { rev, baseVersionId: 'ver_2', project: { package: pkg }, canUndo: history.length > 0, canRedo: false, dirty, stale, history, takes: takes.length ? [{ id: TAKE_ID, name: 'rec.mp4', seconds: 12, clock: 'file', words }] : [] },
     takes: { takes, pauses: { face: 1.4, broll: 1 }, speed: 1 },
     preflight,
   });
@@ -49,13 +49,25 @@ test('the states: no take, waiting for words (with the server reason), not split
   assert.equal(screenState(answers({ pkg: script })).mode, 'notLines');
 });
 
-test('autoRun: the AI first pass runs on open only on the fresh lines version with an empty, clean draft', () => {
-  assert.equal(screenState(answers()).autoRun, true);
-  assert.equal(screenState(answers({ history: [{ by: 'owner', why: '', applied: true }] })).autoRun, false, 'he already edited');
-  assert.equal(screenState(answers({ dirty: true })).autoRun, false);
-  assert.equal(screenState(answers({ pkg: PKG })).autoRun, false, 'cuts or inserts exist already');
-  assert.equal(screenState(answers({ versions: [{ id: 'ver_2', created_by: 'owner', change_note: 'Editor draft applied' }] })).autoRun, false, 'his own applied edit');
-  assert.equal(screenState(answers({ words: [] })).autoRun, false, 'not ready');
+test('autoRun: the AI first pass runs on open only on the fresh lines version with a never-written draft (rev 0)', () => {
+  assert.equal(screenState(answers({ rev: 0 })).autoRun, true);
+  assert.equal(screenState(answers({ rev: 0, history: [{ by: 'owner', why: '', applied: true }] })).autoRun, false, 'he already edited');
+  assert.equal(screenState(answers({ rev: 0, dirty: true })).autoRun, false);
+  assert.equal(screenState(answers({ rev: 0, pkg: PKG })).autoRun, false, 'cuts or inserts exist already');
+  assert.equal(screenState(answers({ rev: 0, versions: [{ id: 'ver_2', created_by: 'owner', change_note: 'Editor draft applied' }] })).autoRun, false, 'his own applied edit');
+  assert.equal(screenState(answers({ rev: 0, words: [] })).autoRun, false, 'not ready');
+});
+
+test('after a Reset (empty history, rev moved on) the AI pass does not run again on open; "Run AI edit" is offered instead', () => {
+  const afterReset = screenState(answers({ rev: 3 }));
+  assert.equal(afterReset.autoRun, false, 'his Reset is not undone by a new AI pass');
+  assert.equal(afterReset.aiCanRun, true);
+  assert.equal(screenState(answers({ rev: 3, dirty: true })).aiCanRun, false, 'the server runs the pass only on a clean draft');
+  assert.equal(screenState(answers({ rev: 3, stale: true })).aiCanRun, false);
+  assert.equal(screenState(answers({ rev: 3, pkg: PKG })).aiCanRun, false, 'cuts or inserts exist already');
+  assert.equal(screenState(answers({ rev: 3, history: [{ by: 'ai', why: 'x', applied: true, kind: 'ai-pass' }] })).aiCanRun, false, 'the AI edit is in');
+  const script = deepFreeze({ ...freshPkg, generation: { method: 'ai', provider: 'openai' } });
+  assert.equal(screenState(answers({ rev: 3, pkg: script })).aiCanRun, false, 'only a video from his recording');
 });
 
 test('aiApplied / aiAny from the history kinds; a later "ai-undo" took it back; editExists from the server reason', () => {
