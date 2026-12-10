@@ -117,6 +117,15 @@ test('the view of a look pick counts lines and names them (no rows); of a hook p
   assert.deepEqual([hookView.undoable, hookView.why], [false, 'You picked another hook since.']);
 });
 
+test('a pick whose before or after is over 64 KB is refused (422) and writes nothing', () => {
+  const db = freshDb('ai-picks');
+  const big = 'x'.repeat(70 * 1024);
+  assert.throws(() => recordPick(db, pick({ before: [{ big }] })), (e) => e.status === 422 && e.message === 'An AI pick is too large.');
+  assert.throws(() => recordPick(db, pick({ after: [{ big }] })), (e) => e.status === 422 && e.message === 'An AI pick is too large.');
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM ai_picks').n, 0);
+  assert.equal(recordPick(db, pick({ after: [{ ok: 'x'.repeat(60 * 1024) }] })).kind, 'look');
+});
+
 test('the view of an undone pick says so and is never undoable', () => {
   const db = freshDb('ai-picks');
   const row = recordPick(db, pick());

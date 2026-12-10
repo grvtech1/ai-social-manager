@@ -9,6 +9,7 @@ export const UNDO_ACTORS = Object.freeze(['owner', 'phone']);
 const REASON_MAX = 300;
 const LIST_MAX = 50;
 const FIELD_MAX = 80;
+const STATE_MAX = 64 * 1024; // characters of the serialised before or after
 
 const MISSING = Symbol('missing');
 const deepFreeze = (value) => {
@@ -58,6 +59,7 @@ export function recordPick(db, { contentId, versionId = null, kind, target, befo
   } catch {
     throw invalid('An AI pick must be plain data.');
   }
+  if ((beforeJson?.length ?? 0) > STATE_MAX || afterJson.length > STATE_MAX) throw invalid('An AI pick is too large.');
   const id = newId('pick');
   db.run('INSERT INTO ai_picks (id, content_id, version_id, kind, target, before_json, after_json, reason, actor, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, contentId, versionId, kind, target, beforeJson, afterJson, [...reason.trim()].slice(0, REASON_MAX).join(''), actor, nowIso());
   return getPick(db, id);
