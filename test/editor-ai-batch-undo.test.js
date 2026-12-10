@@ -4,54 +4,19 @@
 // fixture (test/recording-60s-fixture.js), with two fillers said into it where a test needs cuts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { freshDb, settingsFor } from './helpers.js';
-import { paths } from '../src/config.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
 import { commandEditorDraft, getEditorDraft, resetEditorDraft } from '../src/content/edit-drafts.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { MAX_BATCH, MAX_HISTORY } from '../src/content/edit-history.js';
 import { AI_PASS_WHY, MAX_AI_INSERTS, aiFirstPass, undoAiCommands } from '../src/content/ai-edit-batch.js';
 import { AI_EDIT_GONE, runAiPass, undoAiPass } from '../src/content/editor-ai-pass.js';
 import { scaledRules } from '../src/edit/cut.js';
-import { canonicalJson, newId, nowIso } from '../src/core/util.js';
-import { FIXTURE_WORDS, WORD_GAP, WORD_SECONDS } from './recording-60s-fixture.js';
+import { canonicalJson } from '../src/core/util.js';
+import { FIXTURE_WORDS } from './recording-60s-fixture.js';
+import { FILLED, recordingVideo as recording, wordAt as at } from './editor-ai-pass-helpers.js';
 
-const r3 = (x) => Math.round(x * 1000) / 1000;
-/** The words with `text` said right after word `after` (later words move on by one word and its gap). Frozen, new objects. */
-function withWord(words, after, text) {
-  const step = WORD_SECONDS + WORD_GAP;
-  const at = words[after].end + WORD_GAP;
-  const added = Object.freeze({ text, start: r3(at), end: r3(at + WORD_SECONDS) });
-  const later = words.slice(after + 1).map((w) => Object.freeze({ ...w, start: r3(w.start + step), end: r3(w.end + step) }));
-  return Object.freeze([...words.slice(0, after + 1), added, ...later]);
-}
-const at = (words, text, from = 0) => words.findIndex((w, i) => i >= from && w.text === text);
-/** The fixture with "umm" after "aaj" (first sentence) and "aaa" after "bilkul" (second sentence). */
-const FILLED = (() => {
-  const one = withWord(FIXTURE_WORDS, at(FIXTURE_WORDS, 'aaj'), 'umm');
-  return withWord(one, at(one, 'bilkul'), 'aaa');
-})();
-
-function addTake(db, contentId, words) {
-  const id = newId('ast');
-  const meta = { takeLook: { seconds: 70 }, transcript: { source: 'Whisper large-v3 on Kaggle', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } };
-  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)", id, path.join(paths.uploads, `${id}.mp4`), contentId, nowIso(), JSON.stringify(meta));
-  return id;
-}
-/** A recording-first video with its lines made ("Your edit is ready") and its draft opened. */
-function recording(words = FILLED) {
-  const db = freshDb();
-  const settings = settingsFor(db);
-  const { contentId } = createRecording(db, settings, { title: 'Gemini in one minute', language: 'hinglish' });
-  const takeId = addTake(db, contentId, words);
-  startRecordingEdit(db, contentId);
-  const draft = getEditorDraft(db, contentId);
-  return { db, settings, id: contentId, takeId, words, draft, base: draft.project };
-}
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 const cutCommand = (takeId, firstWord, lastWord = firstWord, cut = true) => ({ type: 'words.cut', takeId, ranges: [{ firstWord, lastWord }], cut });
 /** The base project with only these commands of his applied: what "base + his changes" must equal. */
