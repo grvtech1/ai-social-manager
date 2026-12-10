@@ -4,6 +4,8 @@ import { conflict, invalid, notFound } from '../core/errors.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 
 export const PICK_KINDS = Object.freeze(['look', 'hook', 'cover']);
+/** Who may undo: him on the laptop or on his phone. Never a tool or a body field. */
+export const UNDO_ACTORS = Object.freeze(['owner', 'phone']);
 const REASON_MAX = 300;
 const LIST_MAX = 50;
 const FIELD_MAX = 80;
@@ -77,6 +79,7 @@ export function listPicks(db, contentId, { kind = null, open = false } = {}) {
 
 /** Compare-and-set: the pick is undone once. A second call is a 409 and changes nothing. Call it in the undo's transaction. */
 export function markUndone(db, id, by = 'owner') {
+  if (!UNDO_ACTORS.includes(by)) throw invalid('Only you can undo an AI pick.');
   const done = db.run('UPDATE ai_picks SET undone_at = ?, undone_by = ? WHERE id = ? AND undone_at IS NULL', nowIso(), by, id);
   if (done.changes !== 1) {
     if (!getPick(db, id)) throw notFound('AI pick');

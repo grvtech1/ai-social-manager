@@ -107,9 +107,19 @@ test('the dry check: undoable while any line is unchanged, not when he changed e
   assert.equal(listRows(db, C).length, 2, 'a dry check writes nothing');
 });
 
-test('a pick with damaged rows undoes nothing and does not throw', () => {
+test('a pick with damaged rows has nothing to put back: a plain 409, the pick stays open', () => {
   const db = freshDb('undo-look');
   const pick = recordPick(db, { contentId: C, kind: 'look', target: 'looks', before: [], after: [{ nonsense: true }, null], reason: 'x' });
-  const out = undoPick(ctx(db), pick.id);
-  assert.equal(out.restored, 0);
+  assert.throws(() => undoPick(ctx(db), pick.id), (e) => e.status === 409 && /nothing to put back/i.test(e.message));
+  assert.equal(getPick(db, pick.id).undoneAt, null);
+});
+
+test('he changed every line since: Undo is a 409 "You changed every line since.", nothing is written, the pick stays open', () => {
+  const db = freshDb('undo-look');
+  const pick = plan(db, { only: ['s1', 's2'] });
+  for (const r of listRows(db, C)) owner(db, r.line_id, 'text', r.rev);
+  const before = state(db);
+  assert.throws(() => undoPick(ctx(db), pick.id), (e) => e.status === 409 && e.message === 'You changed every line since.');
+  assert.equal(state(db), before);
+  assert.equal(getPick(db, pick.id).undoneAt, null);
 });

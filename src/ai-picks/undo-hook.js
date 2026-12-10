@@ -40,7 +40,7 @@ export const hookUndo = Object.freeze({
   undo(ctx, pick) {
     const stop = problem(ctx.db, pick);
     if (stop) throw stop.status === 422 ? invalid(stop.why) : conflict(stop.why);
-    const out = chooseHookVersion(ctx, pick.contentId, index(pick.before), { note: NOTE, actor: 'owner' });
+    const out = chooseHookVersion(ctx, pick.contentId, index(pick.before), { note: NOTE, actor: ctx.by ?? 'owner' });
     return { kind: 'hook', ...out, message: 'Put back the hook the writer chose.' };
   },
 });

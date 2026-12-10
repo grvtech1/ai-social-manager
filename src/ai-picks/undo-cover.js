@@ -32,10 +32,10 @@ export const coverUndo = Object.freeze({
     if (why) throw (why === 'This video is no longer there.' ? notFound('Render') : conflict(why, why === 'That cover is gone' ? 'You can go back to the automatic cover instead.' : null));
     const before = ref(pick.before);
     if (!before) {
-      clearCover(ctx.db, pick.target, 'owner');
+      clearCover(ctx.db, pick.target, ctx.by ?? 'owner');
       return { kind: 'cover', renderId: pick.target, chosen: null, message: 'Back to the automatic cover.' };
     }
-    chooseCover(ctx.db, pick.target, { run: before.run, id: before.id }, 'owner');
+    chooseCover(ctx.db, pick.target, { run: before.run, id: before.id }, ctx.by ?? 'owner');
     return { kind: 'cover', renderId: pick.target, chosen: before, message: 'Put back your earlier cover.' };
   },
 });
