@@ -10,6 +10,8 @@ const V = STRINGS.cover;
 const NAMES = STRINGS.post.platform;
 const TABS = Object.freeze(['instagram', 'youtube', 'facebook']);
 const count = (s) => [...String(s ?? '')].length;
+/** Only this app's own files (src/web: /files/...) are loaded as media; any other address shows none. */
+const ownFile = (url) => typeof url === 'string' && url.startsWith('/files/');
 
 /** The "needs a new OK" strip: a title, why, and two buttons (`attr` = the data attribute the page listens on). */
 const confirmView = ({ title, why, yes, no, attr }) => html`<div class="confirm" role="alert"><b>${title}</b><span>${why}</span><div class="acts"><button type="button" class="btn sm k" data-${attr}="confirm">${yes}</button><button type="button" class="btn sm" data-${attr}="cancel">${no}</button></div></div>`;
@@ -54,7 +56,7 @@ export function coverView(model, { step = 'edit', error = '', canMake = false, m
     const make = canMake ? html`<button type="button" class="btn sm y" data-cv="make"${making ? html` disabled aria-busy="true"` : ''}>${making ? V.making : V.make}</button>` : '';
     return html`<p class="empty">${V.none}</p>${make}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}`;
   }
-  const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}" aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${fmt(V.one, { n: i + 1 })}"><img src="${c.url}" alt="" loading="lazy" decoding="async"></button>`);
+  const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}" aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${fmt(V.one, { n: i + 1 })}">${ownFile(c.url) ? html`<img src="${c.url}" alt="" loading="lazy" decoding="async">` : ''}</button>`);
   return html`<div class="covers">${items}</div>${model.aiPick ? aiPick({ reason: model.aiPick.reason, undoId: 'cover' }) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${step === 'warn' ? confirmView({ title: V.warn, why: V.warnWhy, yes: V.confirm, no: V.cancel, attr: 'cv' }) : ''}`;
 }
 
@@ -103,6 +105,6 @@ export function whenView({ choice = 'slot', slotLabel = '', planned = false, pic
 }
 
 /** His real video in a light frame, the cover as its poster; nothing is loaded until he presses play. */
-export const previewView = ({ videoUrl, posterUrl = null }) => (videoUrl
-  ? html`<div class="phone"><video class="screen" src="${videoUrl}"${posterUrl ? html` poster="${posterUrl}"` : ''} controls preload="none" playsinline></video></div>`
+export const previewView = ({ videoUrl, posterUrl = null }) => (ownFile(videoUrl)
+  ? html`<div class="phone"><video class="screen" src="${videoUrl}"${ownFile(posterUrl) ? html` poster="${posterUrl}"` : ''} controls preload="none" playsinline></video></div>`
   : html`<div class="phone empty"><p>${P.noVideo}</p></div>`);

@@ -2,7 +2,7 @@
 // button, the platform rows (On/Off in words, Facebook's reason and its "Make the Facebook version" button), and When.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { postTopView, stageTrackView, headView, platformsView, whenView, previewView } from '../public/v5/features/post/post.view.js';
+import { postTopView, stageTrackView, headView, platformsView, whenView, previewView, coverView } from '../public/v5/features/post/post.view.js';
 import { platformRows, mainAction } from '../public/v5/features/post/post.model.js';
 
 const noStyle = (out) => assert.doesNotMatch(out, /style=|onclick|onerror/i);
@@ -81,4 +81,18 @@ test('the preview: his real video in a light frame (poster = the cover), or a pl
   assert.match(out, /<video class="screen" src="\/files\/media\/r\/final\.mp4" poster="\/files\/media\/r\/cover\.png" controls preload="none" playsinline><\/video>/);
   assert.match(String(previewView({ videoUrl: null })), /No video file yet\./);
   noStyle(out);
+});
+
+test('the preview and the covers load only this app\'s own files (/files/...): any other address shows no media', () => {
+  for (const bad of ['https://evil.example/x.mp4', '//evil.example/x.mp4', 'javascript:alert(1)', 'data:video/mp4;base64,AA', '/api/x', 'files/x.mp4']) {
+    const out = String(previewView({ videoUrl: bad, posterUrl: '/files/media/r/cover.png' }));
+    assert.doesNotMatch(out, /<video/, `no video for ${bad}`);
+    assert.match(out, /No video file yet\./);
+    const poster = String(previewView({ videoUrl: '/files/media/r/final.mp4', posterUrl: bad }));
+    assert.match(poster, /<video[^>]*src="\/files\/media\/r\/final\.mp4"/);
+    assert.doesNotMatch(poster, /poster=/, `no poster for ${bad}`);
+    const covers = String(coverView({ renderId: 'r', items: [{ run: 'R', id: '1A', url: bad, on: false }, { run: 'R', id: '1B', url: '/files/r/c.png', on: true }], aiPick: null }));
+    assert.doesNotMatch(covers, new RegExp(`src="${bad.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}"`), `no picture from ${bad}`);
+    assert.match(covers, /<img src="\/files\/r\/c\.png"/, 'an own cover still shows');
+  }
 });
