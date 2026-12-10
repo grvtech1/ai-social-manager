@@ -100,6 +100,31 @@ test('mergeRetakes: the same words said far apart (8 s or more) or a different s
   assert.equal(mergeRetakes(sentencesFromWords(other), other).length, 2);
 });
 
+test('mergeRetakes keeps real short sentences: a question before its answer, two words before a fuller sentence', () => {
+  const question = Object.freeze([...said('Ye kya hai?', 0), ...said('Ye ek AI tool hai ki kya kar sakta hai.', 1.6)]);
+  assert.equal(mergeRetakes(sentencesFromWords(question), question).length, 2, 'the question stays');
+  const short = Object.freeze([...said('Toh ye.', 0), ...said('Toh ye tool free hai.', 1.2)]);
+  assert.equal(mergeRetakes(sentencesFromWords(short), short).length, 2, 'two words are never a retake');
+  const otherStart = Object.freeze([...said('Bilkul free hai ye tool.', 0), ...said('Aur ye tool bilkul free hai sach mein.', 2.6)]);
+  assert.equal(mergeRetakes(sentencesFromWords(otherStart), otherStart).length, 2, 'a later sentence that starts with another word is not a retake');
+  const spread = Object.freeze([...said('Ye tool free hai.', 0), ...said('Ye bahut naya tool hai aur free bhi hai.', 2.2)]);
+  assert.equal(mergeRetakes(sentencesFromWords(spread), spread).length, 2, 'words found far apart in the later one are not a retake');
+});
+
+test('sentence text drops control and hidden format characters (keeps the joiners) and has single spaces', () => {
+  const words = Object.freeze([
+    Object.freeze({ text: 'Ye\u202E', start: 0, end: 0.3 }),
+    Object.freeze({ text: '\u0007tool\u200B', start: 0.4, end: 0.7 }),
+    Object.freeze({ text: 'free\t\nhai', start: 0.8, end: 1.1 }),
+    Object.freeze({ text: 'क्\u200Dष.', start: 1.2, end: 1.5 }),
+  ]);
+  const [s] = sentencesFromWords(words);
+  assert.equal(s.text, 'Ye tool free hai क्\u200Dष.');
+  assert.ok(!/[\u0000-\u001F\u007F\u200B\u202E]/.test(s.text));
+  const hidden = Object.freeze([Object.freeze({ text: 'ab', start: 0, end: 0.3 }), Object.freeze({ text: '\u2066\u2069', start: 0.4, end: 0.6 }), Object.freeze({ text: 'cd.', start: 0.7, end: 1 })]);
+  assert.equal(sentencesFromWords(hidden)[0].text, 'ab cd.', 'a word of only hidden characters leaves no double space');
+});
+
 test('the 60 s fixture: 14 sentences said, the false start left out, inputs unchanged', () => {
   const before = JSON.stringify(FIXTURE_WORDS);
   const sentences = sentencesFromWords(FIXTURE_WORDS);
