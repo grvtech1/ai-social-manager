@@ -2,10 +2,11 @@
 // second Undo is a 409) and the handler restores; if the restore refuses, the mark is rolled back with it.
 import { invalid, notFound } from '../core/errors.js';
 import { getPick, markUndone } from './store.js';
+import { coverUndo } from './undo-cover.js';
 import { hookUndo } from './undo-hook.js';
 import { lookUndo } from './undo-look.js';
 
-const HANDLERS = Object.freeze({ look: lookUndo, hook: hookUndo });
+const HANDLERS = Object.freeze({ look: lookUndo, hook: hookUndo, cover: coverUndo });
 export const UNDO_KINDS = Object.freeze(Object.keys(HANDLERS));
 
 const handlerOf = (kind) => (Object.hasOwn(HANDLERS, kind) ? HANDLERS[kind] : null);
