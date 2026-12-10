@@ -47,12 +47,16 @@ process.env.ASM_DATA_DIR = dataDir; // before any app module is imported (src/co
 process.env.ASM_NO_WORKER = '1';
 const copyFile = path.join(work, 'copy.db');
 
+/** The app's secrets store shape with nothing saved: the copy never reaches Kaggle or any account. */
+const NO_SECRETS = Object.freeze({ has: () => false, get: async () => null });
+
 /** The app's own handlers behind the app's own guard on 127.0.0.1:<free port>; call() sends laptop credentials unless told not to. */
 async function serve(db, settings) {
   const { createRouter, createGuard, fail, send } = await mod('src/web/http.js');
   const { SESSION_COOKIE } = await mod('src/web/session.js');
+  (await mod('src/config.js')).ensureDataDirs(); // as the app does at start (the waveform decode writes into data/tmp)
   const router = createRouter();
-  const ctx = { db, getSettings: () => settings, secrets: {}, port: 0 };
+  const ctx = { db, getSettings: () => settings, secrets: NO_SECRETS, port: 0 };
   (await mod('src/web/api-content.js')).registerContent(router, ctx);
   (await mod('src/web/api-takes.js')).registerTakes(router, ctx);
   (await mod('src/web/api-editor.js')).registerEditor(router, ctx);
@@ -69,7 +73,10 @@ async function serve(db, settings) {
       const match = router.match(req.method, url.pathname);
       if (match) return await match.handler(req, res, match.params, url);
       return send(res, 404, 'not found');
-    } catch (err) { fail(res, err); }
+    } catch (err) {
+      if (!err?.status) console.error(`  500 on ${req.method} ${req.url}: ${err?.stack?.split('\n').slice(0, 3).join(' | ')}`); // an unexpected error says where it came from
+      fail(res, err);
+    }
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -191,7 +198,7 @@ async function editableChecks(settings, api, list, lib) {
   for (const vid of ids) {
     const e = encodeURIComponent(vid);
     const [d, ed, tk] = await Promise.all([api('GET', `/api/content/${e}`), api('GET', `/api/content/${e}/editor`), api('GET', `/api/content/${e}/takes`)]);
-    if ([d, ed, tk].some((r) => r.status !== 200 || !r.body?.ok)) { t.http += 1; problems.push(`${vid}: HTTP ${d.status}/${ed.status}/${tk.status}`); continue; }
+    if ([d, ed, tk].some((r) => r.status !== 200 || !r.body?.ok)) { t.http += 1; problems.push(`${vid}: HTTP ${d.status}/${ed.status}/${tk.status} ${[d, ed, tk].map((r) => r.body?.error?.message ?? r.body?.error ?? '').filter(Boolean).join('; ')}`); continue; }
     const words = (ed.body.data.takes ?? []).flatMap((x) => x.words ?? []);
     t.badTime += words.filter((w) => !Number.isFinite(w.start) || !Number.isFinite(w.end)).length;
     t.badEst += words.filter((w) => 'est' in w && typeof w.est !== 'boolean').length;
