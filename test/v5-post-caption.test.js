@@ -1,0 +1,94 @@
+// App v5 P1A (PR 2): captions per platform on the Post screen. Saving a caption is PUT /api/content/:id/package, which makes a new
+// version (src/content/store.js addVersion), and a new version takes the owner's approval away (approvals revoked, approved_version_id
+// cleared). So before saving an edit of an approved video the screen shows "Changing the caption needs a new OK".
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { captionsOf, withCaption, captionChanged, changeStep } from '../public/v5/features/post/caption.model.js';
+import { captionView } from '../public/v5/features/post/post.view.js';
+
+const PKG = Object.freeze({
+  topic: { title: 'Gemini' },
+  platforms: Object.freeze({
+    youtube: Object.freeze({ title: 'Gemini ab aapka kaam khud karega', description: 'Kaise? Dekho.', tags: ['AI'], containsSyntheticMedia: false }),
+    instagram: Object.freeze({ caption: 'Gemini ka naya Tasks: kaam likho, wo karega.', hashtags: Object.freeze(['#gemini', '#aitools']), isAiGenerated: true }),
+  }),
+});
+
+test('captionsOf reads the fields he can edit; Facebook has none (it uses the Instagram caption)', () => {
+  assert.deepEqual(captionsOf(PKG), {
+    instagram: { caption: 'Gemini ka naya Tasks: kaam likho, wo karega.', hashtags: '#gemini #aitools' },
+    youtube: { title: 'Gemini ab aapka kaam khud karega', description: 'Kaise? Dekho.' },
+  });
+  assert.deepEqual(captionsOf(null), { instagram: { caption: '', hashtags: '' }, youtube: { title: '', description: '' } });
+});
+
+test('withCaption returns a new package with only that platform changed; the old one is untouched', () => {
+  const { pkg, error } = withCaption(PKG, 'instagram', { caption: '  Naya caption, Hinglish mein.  ', hashtags: '#gemini, #hinglish' });
+  assert.equal(error, '');
+  assert.equal(pkg.platforms.instagram.caption, 'Naya caption, Hinglish mein.');
+  assert.deepEqual(pkg.platforms.instagram.hashtags, ['#gemini', '#hinglish']);
+  assert.equal(pkg.platforms.instagram.isAiGenerated, true, 'other Instagram fields kept');
+  assert.equal(pkg.platforms.youtube, PKG.platforms.youtube, 'YouTube untouched');
+  assert.equal(pkg.topic, PKG.topic);
+  assert.equal(PKG.platforms.instagram.caption, 'Gemini ka naya Tasks: kaam likho, wo karega.', 'not mutated');
+  const yt = withCaption(PKG, 'youtube', { title: 'Naya title', description: '' });
+  assert.equal(yt.error, '');
+  assert.equal(yt.pkg.platforms.youtube.title, 'Naya title');
+  assert.deepEqual(yt.pkg.platforms.youtube.tags, ['AI']);
+});
+
+test('withCaption refuses what the server would refuse, in simple English', () => {
+  assert.equal(withCaption(PKG, 'instagram', { caption: '   ', hashtags: '' }).error, 'Write a caption.');
+  assert.equal(withCaption(PKG, 'instagram', { caption: 'a'.repeat(2201), hashtags: '' }).error, 'The Instagram caption can be 2200 letters at most.');
+  assert.equal(withCaption(PKG, 'instagram', { caption: 'ok', hashtags: '#ok gemini' }).error, 'A hashtag starts with # and has only letters, numbers or _: gemini');
+  assert.equal(withCaption(PKG, 'instagram', { caption: 'ok', hashtags: Array.from({ length: 31 }, (_, i) => `#t${i}`).join(' ') }).error, 'Use 30 hashtags at most.');
+  assert.equal(withCaption(PKG, 'youtube', { title: '', description: '' }).error, 'Write a title.');
+  assert.equal(withCaption(PKG, 'youtube', { title: 'x'.repeat(101), description: '' }).error, 'The YouTube title can be 100 letters at most.');
+  assert.equal(withCaption(PKG, 'youtube', { title: 'ok', description: 'd'.repeat(4901) }).error, 'The YouTube description can be 4900 letters at most.');
+  assert.equal(withCaption(PKG, 'instagram', { caption: '', hashtags: '' }).pkg, null, 'no package when refused');
+});
+
+test('captionChanged: Save is only needed when the words differ from the saved ones', () => {
+  assert.equal(captionChanged(PKG, 'instagram', { caption: 'Gemini ka naya Tasks: kaam likho, wo karega.', hashtags: '#gemini #aitools' }), false);
+  assert.equal(captionChanged(PKG, 'instagram', { caption: 'Gemini ka naya Tasks: kaam likho, wo karega. ', hashtags: '#gemini  #aitools' }), false, 'spaces alone are no change');
+  assert.equal(captionChanged(PKG, 'instagram', { caption: 'New', hashtags: '#gemini #aitools' }), true);
+  assert.equal(captionChanged(PKG, 'youtube', { title: 'Gemini ab aapka kaam khud karega', description: 'Changed' }), true);
+});
+
+test('changeStep: an approved video warns first; a confirmed change or an unapproved video saves', () => {
+  assert.equal(changeStep({ approved: true, confirmed: false }), 'warn');
+  assert.equal(changeStep({ approved: true, confirmed: true }), 'save');
+  assert.equal(changeStep({ approved: false, confirmed: false }), 'save');
+});
+
+test('the caption panel: the tabs, the fields, and Save; the warning shows before the save', () => {
+  const fields = captionsOf(PKG);
+  const idle = String(captionView({ tab: 'instagram', fields, step: 'edit', dirty: true, lang: 'hi-Latn' }));
+  assert.match(idle, /role="tablist"/);
+  assert.match(idle, /aria-selected="true"[^>]*>Instagram</);
+  assert.match(idle, /<textarea[^>]*id="cap-text"[^>]*>Gemini ka naya Tasks/);
+  assert.match(idle, /lang="hi-Latn"/, 'his caption is marked as Hinglish text, the labels stay English');
+  assert.match(idle, /<button[^>]*data-cap="save"[^>]*>Save caption</);
+  assert.doesNotMatch(idle, /needs a new OK/);
+  const warn = String(captionView({ tab: 'instagram', fields, step: 'warn', dirty: true }));
+  assert.match(warn, /role="alert"/);
+  assert.match(warn, /Changing the caption needs a new OK/);
+  assert.match(warn, /Saving makes a new version of this video and takes away your OK\. You approve it again before it can post\./);
+  assert.match(warn, /data-cap="confirm"[^>]*>Save and approve again later</);
+  assert.match(warn, /data-cap="cancel"[^>]*>Keep the old caption</);
+  assert.doesNotMatch(warn, /style=|onclick/i);
+});
+
+test('the caption panel: YouTube shows title and description; Facebook says it uses the Instagram caption; an error is shown', () => {
+  const fields = captionsOf(PKG);
+  const yt = String(captionView({ tab: 'youtube', fields, step: 'edit' }));
+  assert.match(yt, /id="cap-title"[^>]*value="Gemini ab aapka kaam khud karega"/);
+  assert.match(yt, /32 of 100/);
+  const fb = String(captionView({ tab: 'facebook', fields, step: 'edit' }));
+  assert.match(fb, /Facebook uses the Instagram caption\./);
+  assert.doesNotMatch(fb, /data-cap="save"/);
+  const bad = String(captionView({ tab: 'instagram', fields, step: 'edit', error: 'Write a caption.' }));
+  assert.match(bad, /class="say bad"[^>]*>Write a caption\.</);
+  const escaped = String(captionView({ tab: 'instagram', fields: { ...fields, instagram: { caption: '<img src=x onerror=alert(1)>', hashtags: '' } }, step: 'edit' }));
+  assert.doesNotMatch(escaped, /<img src=x/);
+});
