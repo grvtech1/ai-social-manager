@@ -45,6 +45,29 @@ test('wordsOf: the normalised words, cut at 400 characters', () => {
   assert.ok(wordsOf('word '.repeat(200)).length <= 400);
 });
 
+test('wordsOf cuts at a whole word: no partial token is ever stored', () => {
+  const tokens = (from, n) => Array.from({ length: n }, (_, i) => `w${String(from + i).padStart(5, '0')}`); // 6 chars + a space = 7
+  const a = tokens(0, 70).join(' '); // 489 characters
+  const out = wordsOf(a);
+  assert.ok(out.length <= 400 && out.length > 380, String(out.length));
+  const whole = new Set(a.split(' '));
+  assert.ok(out.split(' ').every((t) => whole.has(t)), 'every stored token is a whole word of the line');
+  assert.equal(out, a.slice(0, out.length));
+  assert.ok(a[out.length] === ' ', 'the cut sits on a word boundary');
+  // a lone word longer than 400 characters has no boundary to cut at: its first 400 characters are kept
+  assert.equal(wordsOf('x'.repeat(450)).length, 400);
+});
+
+test('two 450-character lines that share their first 400 characters compare as similar (accepted: only the tail differs)', () => {
+  const head = Array.from({ length: 56 }, (_, i) => `w${String(i).padStart(5, '0')}`).join(' '); // 391 characters
+  const a = `${head} alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi`;
+  const b = `${head} one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen`;
+  assert.ok(a.length >= 450 && b.length >= 450);
+  assert.equal(wordsOf(a).slice(0, 391), wordsOf(b).slice(0, 391));
+  assert.notEqual(lineHash(a), lineHash(b));
+  assert.equal(wordsSimilar(wordsOf(a), wordsOf(b)), true);
+});
+
 test('wordsSimilar: a small edit is similar, another sentence is not, empty is never similar', () => {
   assert.equal(wordsSimilar(wordsOf('Ye tool free hai'), wordsOf('Ye tool bilkul free hai')), true);
   assert.equal(wordsSimilar(wordsOf('Ye tool free hai'), wordsOf('Aaj hum agents samjhenge')), false);

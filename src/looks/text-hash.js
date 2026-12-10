@@ -19,8 +19,18 @@ export function normalizeWords(narration) {
 /** A short fingerprint of the words of one line: the first 16 hex of sha256 of normalizeWords. */
 export const lineHash = (narration) => sha256(normalizeWords(narration)).slice(0, 16);
 
-/** The normalised words kept with a saved look, cut at 400 characters (by code points, so no character is split). */
-export const wordsOf = (narration) => [...normalizeWords(narration)].slice(0, WORDS_MAX).join('').trim();
+/**
+ * The normalised words kept with a saved look: at most 400 characters, cut after the last whole word that fits (by code points,
+ * so no character and no word is split). A single word longer than 400 characters has no boundary: its first 400 are kept.
+ */
+export function wordsOf(narration) {
+  const chars = [...normalizeWords(narration)];
+  if (chars.length <= WORDS_MAX) return chars.join('');
+  const head = chars.slice(0, WORDS_MAX);
+  if (chars[WORDS_MAX] === ' ') return head.join('').trim();
+  const lastSpace = head.lastIndexOf(' ');
+  return (lastSpace > 0 ? head.slice(0, lastSpace) : head).join('').trim();
+}
 
 /** True when two saved word strings are one sentence with a small edit: both non-empty, word sets overlap by >= 0.6 (Jaccard). */
 export function wordsSimilar(a, b) {
