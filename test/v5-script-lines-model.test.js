@@ -107,6 +107,17 @@ test('setLookOptimistic: picking for a line with no look lowers the "no look yet
   assert.equal(setLookOptimistic(before, 's1', 'neon'), before, 'a look that is not in the catalog');
 });
 
+test('setLookOptimistic: picking a known look on a line whose look this screen did not know clears the "Other look" flag at once', () => {
+  const odd = fromLooks({ ...DATA, lines: [{ ...DATA.lines[0], look: 'hologram' }, DATA.lines[1]] });
+  const id = odd.lines[0].lineId;
+  assert.equal(odd.lines[0].unknownLook, true);
+  const after = setLookOptimistic(odd, id, 'screen');
+  assert.equal(after.lines[0].look, 'screen');
+  assert.ok(!after.lines[0].unknownLook, 'the tag no longer reads Other look');
+  assert.equal(lookCounts(after.lines).other, 0);
+  assert.equal(odd.lines[0].unknownLook, true, 'the input is untouched (a rollback brings the flag back)');
+});
+
 test('withLine: swaps in the line the server answered (or the old one, to roll back) as a new state', () => {
   const before = state();
   const changed = setLookOptimistic(before, 's2', '3d');
