@@ -1,0 +1,182 @@
+// App v5 P1A (PR 2): the Post screen (#/post/<contentId>). Browser only: loads the existing API answers, draws the pure views and
+// wires the clicks. Every message is set through textContent; every markup string comes from the escaping views.
+import { api } from '../../../v2/core/dom.js';
+import { html } from '../../core/html.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { platformRows, togglePlatform, mainAction, doneText, whenLabel } from './post.model.js';
+import { fromDetail, headLine } from './post.data.js';
+import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
+import { coverChoices } from './cover.model.js';
+import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
+import { loadPost, loadCovers, postApi } from './post.api.js';
+
+const P = STRINGS.post;
+const C = STRINGS.caption;
+const V = STRINGS.cover;
+const ID = /^[\w-]{1,80}$/;
+const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
+
+const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div>
+<div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside>
+<section class="box"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" role="status" aria-live="polite"></p>
+<h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></section>
+<section class="box"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><h3 class="sh">${P.when}</h3><div id="p-when"></div></section></div></div>`);
+
+const plainPage = (text) => String(html`<div class="wrap post-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${P.back}</a></div></div>`);
+
+export async function mount(view, route) {
+  const id = route.rest[0];
+  if (!id || !ID.test(id)) {
+    view.innerHTML = plainPage(P.noId);
+    view.removeAttribute('aria-busy');
+    return () => {};
+  }
+  const calls = postApi(api);
+  const stop = new AbortController(); // the listeners sit on the shared #view: they go when this screen closes
+  let alive = true;
+  let st = { data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
+    covers: null, coverStep: 'edit', coverPending: null, coverError: '',
+    tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '' };
+  const set = (patch) => { st = { ...st, ...patch }; };
+  const $ = (sel) => view.querySelector(sel);
+
+  // ---- drawing ----
+  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId });
+  function drawHead() {
+    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy }));
+    const msg = $('#post-done');
+    msg.textContent = st.done || st.error;
+    msg.className = st.done ? 'chip ok' : st.error ? 'say bad' : '';
+  }
+  const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })); };
+  const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
+  const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError })); };
+  const dirty = () => st.tab !== 'facebook' && captionChanged(st.data.pkg, st.tab, st.typed[st.tab]);
+  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), busy: st.capBusy, error: st.capError, lang: st.data.lang })); };
+  const drawAll = () => {
+    $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang }));
+    $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
+    drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
+  };
+
+  // ---- data ----
+  async function load() {
+    const got = await loadPost(api, id);
+    const data = fromDetail({ ...got, now: Date.now() });
+    const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
+    if (!alive) return;
+    set({ data, rows: platformRows(data.rowsInput), covers, typed: captionsOf(data.pkg), choice: data.slot.date ? st.choice : 'pick' });
+    drawAll();
+  }
+
+  // ---- Where ----
+  view.addEventListener('click', (ev) => {
+    const t = ev.target.closest('button');
+    if (!t || !st.data) return;
+    if (t.dataset.pf) { set({ rows: togglePlatform(st.rows, t.dataset.pf), done: '', error: '' }); drawPlats(); drawHead(); $(`[data-pf="${t.dataset.pf}"]`)?.focus(); return; }
+    if (t.dataset.fbfix === 'make') return makeFb();
+    if (t.dataset.when) { set({ choice: t.dataset.when, done: '', error: '' }); drawWhen(); drawHead(); $(`[data-when="${t.dataset.when}"]`)?.focus(); return; }
+    if (t.id === 'post-go') return go();
+    if (t.dataset.tab) { set({ tab: t.dataset.tab, capStep: 'edit', capError: '' }); drawCaption(); $(`[data-tab="${t.dataset.tab}"]`)?.focus(); return; }
+    if (t.dataset.cap) return captionAction(t.dataset.cap);
+    if (t.classList.contains('cv') && !t.classList.contains('on')) return coverChange({ run: t.dataset.run, id: t.dataset.id });
+    if (t.dataset.undo === 'cover') return coverChange('clear');
+    if (t.dataset.cv) return coverAction(t.dataset.cv);
+  }, { signal: stop.signal });
+
+  async function makeFb() {
+    set({ fbBusy: true }); drawPlats();
+    const say = $('#p-plats-say');
+    try {
+      await calls.makeFbVersion(id);
+      say.className = 'say'; say.textContent = P.fbStarted;
+    } catch (err) {
+      set({ fbBusy: false }); drawPlats();
+      say.className = 'say bad'; say.textContent = fmt(P.fbFailed, { why: why(err) });
+    }
+  }
+
+  async function go() {
+    const a = action();
+    if (a.disabled || st.busy) return;
+    set({ busy: true, done: '', error: '' }); drawHead();
+    try {
+      await calls.publish(id, a.body);
+      const done = doneText({ platforms: a.body.platforms, mode: a.mode, when: a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? st.data.slot : st.picked, { tz: st.data.tz }) });
+      set({ busy: false });
+      await load().catch(() => {});
+      set({ done }); drawHead();
+    } catch (err) {
+      set({ busy: false, error: fmt(P.failed, { why: why(err) }) }); drawHead();
+    }
+  }
+
+  // ---- When: the picked day and time ----
+  view.addEventListener('input', (ev) => {
+    if (!st.data) return;
+    const el = ev.target;
+    if (el.id === 'pick-date' || el.id === 'pick-time') {
+      set({ picked: { ...st.picked, [el.id === 'pick-date' ? 'date' : 'time']: el.value }, done: '', error: '' });
+      drawHead();
+      return;
+    }
+    const field = { 'cap-text': ['instagram', 'caption'], 'cap-tags': ['instagram', 'hashtags'], 'cap-title': ['youtube', 'title'], 'cap-desc': ['youtube', 'description'] }[el.id];
+    if (!field) return;
+    const [key, name] = field;
+    set({ typed: { ...st.typed, [key]: { ...st.typed[key], [name]: el.value } }, capStep: 'edit', capError: '' });
+    const fields = st.typed[key];
+    $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? fields.caption : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
+    const save = $('[data-cap="save"]');
+    if (save) save.disabled = !dirty();
+  }, { signal: stop.signal });
+
+  // ---- Caption ----
+  async function captionAction(kind) {
+    if (kind === 'cancel') { set({ capStep: 'edit', typed: captionsOf(st.data.pkg) }); drawCaption(); return; }
+    const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
+    if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
+    if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
+      set({ capStep: 'warn' }); drawCaption(); $('[data-cap="confirm"]')?.focus(); return;
+    }
+    set({ capStep: 'edit', capBusy: true }); drawCaption();
+    try {
+      await calls.savePackage(id, checked.pkg);
+      set({ capBusy: false });
+      await load();
+      $('#p-cap .say').textContent = C.saved;
+    } catch (err) {
+      set({ capBusy: false, capError: fmt(C.failed, { why: why(err) }) }); drawCaption();
+    }
+  }
+
+  // ---- Cover ----
+  function coverChange(pending) {
+    set({ coverPending: pending, coverError: '' });
+    if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: false }) === 'warn') {
+      set({ coverStep: 'warn' }); drawCover(); $('[data-cv="confirm"]')?.focus(); return undefined;
+    }
+    return coverAction('confirm');
+  }
+  async function coverAction(kind) {
+    const pending = st.coverPending;
+    set({ coverStep: 'edit', coverPending: null });
+    if (kind !== 'confirm' || !pending) { drawCover(); return; }
+    try {
+      if (pending === 'clear') await calls.clearCover(st.data.renderId);
+      else await calls.chooseCover(st.data.renderId, pending);
+      set({ covers: await loadCovers(api, st.data.renderId) });
+    } catch (err) {
+      set({ coverError: fmt(V.failed, { why: why(err) }) });
+    }
+    if (alive) drawCover();
+  }
+
+  view.innerHTML = SKELETON;
+  try {
+    await load();
+  } catch (err) {
+    view.innerHTML = plainPage(fmt(P.loadFailed, { why: why(err) }));
+  }
+  view.removeAttribute('aria-busy');
+  return () => { alive = false; stop.abort(); };
+}

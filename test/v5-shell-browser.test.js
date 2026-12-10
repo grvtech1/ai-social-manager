@@ -14,6 +14,35 @@ import { openDatabase } from '../src/db/database.js';
 import { createContentItem } from '../src/content/store.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
 import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
+import { fakeRenderAndQc, settingsFor } from './helpers.js';
+import { addVersion, approve } from '../src/content/store.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { saveAccount } from '../src/publishing/oauth.js';
+import { chooseCover } from '../src/media/cover-choice.js';
+import { svgToPng } from '../src/media/slides.js';
+
+const POST_TITLE = 'Gemini ab aapka kaam khud karega';
+const COVER_RUN = '20261209T100000Z';
+
+/** v5 Post (PR 2): one approved video with a render, two covers (the AI chose one), Instagram + YouTube connected, Facebook not. */
+async function seedPostVideo(db) {
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved', platforms: ['youtube', 'instagram', 'facebook'] } });
+  for (const p of ['youtube', 'instagram']) saveAccount(db, p, { status: 'connected', scopes: [] });
+  const item = createContentItem(db, { title: POST_TITLE, series: 'ai-in-30', pillar: 'tutorial', language: 'hinglish' });
+  const v = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
+  const { renderId } = await fakeRenderAndQc(db, item.id, v.id);
+  const dir = path.join(db.get('SELECT dir FROM renders WHERE id = ?', renderId).dir, 'covers', COVER_RUN);
+  fs.mkdirSync(dir, { recursive: true });
+  const candidates = [['1A', 'pro', '#e8b04a'], ['1B', 'blast', '#4a8fe8']].map(([id, look, fill]) => {
+    fs.writeFileSync(path.join(dir, `cover-${id}-${look}.png`), svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="108" height="192"><rect width="108" height="192" fill="${fill}"/></svg>`));
+    return { id, look, file: `cover-${id}-${look}.png`, t: 5, issues: [] };
+  });
+  fs.writeFileSync(path.join(dir, 'covers.json'), JSON.stringify({ line: 'AI *fix*', take: 'take.mp4', candidates }));
+  chooseCover(db, renderId, { run: COVER_RUN, id: '1A' }, 'claude-code');
+  await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
+  return item.id;
+}
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,6 +55,7 @@ describe('v5 Home in the browser', { skip }, () => {
   let browser;
   let send;
   let base;
+  let postId = process.env.V5_SHOTS_POST ?? null; // with V5_SHOTS_DATA: the video the Post shots show
   const errors = [];
 
   const evalJs = async (expression) => {
@@ -62,6 +92,7 @@ describe('v5 Home in the browser', { skip }, () => {
       for (const [title, state] of [['First idea for a video', 'idea'], ['A script that is ready', 'scripted'], ['A video to check', 'rendered'], ['Approved and ready', 'approved'], ['Already posted video', 'published']]) {
         createContentItem(db, { title, series: 'ai-in-30', pillar: 'tutorial', state });
       }
+      postId = await seedPostVideo(db);
       db.close();
     }
     const port = 23000 + Math.floor(Math.random() * 400) * 2;
@@ -204,5 +235,98 @@ describe('v5 Home in the browser', { skip }, () => {
     await wait('document.querySelector(".board-state")?.textContent.includes("No video matches")');
     await evalJs('(() => { const s = document.getElementById("search"); s.value = ""; s.dispatchEvent(new Event("input")); })()');
     await wait('document.querySelectorAll(".col").length === 4');
+  });
+
+  // ---- v5 Post (PR 2): #/post/<id> ----
+  const openPost = async (width, height) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: `${base}/#/post/${postId}` });
+    await wait('document.readyState === "complete" && document.querySelectorAll(".pl").length === 3 && !document.getElementById("view").hasAttribute("aria-busy")');
+    await sleep(400);
+  };
+  const shoot = async (name, width, height) => {
+    if (!SHOTS) return;
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const full = await evalJs('document.documentElement.scrollHeight');
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.max(height, full), scale: 1 } });
+    fs.writeFileSync(path.join(SHOTS, name), Buffer.from(shot.data, 'base64'));
+  };
+  const seeded = () => !DATA; // the checks of exact words need the seeded video, not a copy of real data
+
+  it('Post at 1440: top row and stage track, 3 columns, Facebook off with its reason, the exact main button, covers with AI PICK', async () => {
+    assert.ok(postId, 'a video to post');
+    await openPost(1440, 900);
+    assert.deepEqual(await evalJs('window.__csp'), []);
+    assert.deepEqual(errors, []);
+    assert.equal(await evalJs('document.querySelector(".back").getAttribute("href")'), '#/home');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll(".steps .st")].map((e) => e.textContent.trim())'), ['Script', 'Make or Record', 'Edit', '4Post']);
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".pgrid > *")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 1, 'preview, Where and Caption in one row');
+    assert.equal(await evalJs('document.querySelectorAll(".btn.k").length'), 1, 'one main button');
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
+    const overflow = await evalJs('[...document.querySelectorAll(".post-page button, .post-page .chip")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())');
+    assert.deepEqual(overflow, [], 'no wrapped or cut button');
+    if (seeded()) {
+      assert.equal(await evalJs('document.querySelector(".vt").textContent'), await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.item.title)`), 'the title the server has (a version sets it from its topic)');
+      assert.match(await evalJs('document.getElementById("post-go").textContent'), /^Schedule Instagram \+ YouTube · (Today|Tomorrow|Mon|Tue|Wed|Thu|Fri|Sat|Sun)[^·]* \d\d:\d\d$/);
+      assert.equal(await evalJs('document.getElementById("post-go").disabled'), false);
+      assert.equal(await evalJs('document.querySelector(".pl.bad [data-pf]").dataset.pf'), 'facebook');
+      assert.match(await evalJs('document.querySelector(".pl.bad .d").textContent'), /Facebook is not connected/);
+      assert.equal(await evalJs('document.querySelector("[data-pf=facebook]").textContent'), 'Off');
+      assert.equal(await evalJs('document.querySelectorAll(".cv").length'), 2);
+      assert.equal(await evalJs('document.querySelectorAll(".cv.on").length'), 1);
+      assert.match(await evalJs('document.querySelector("#p-cover .pick")?.textContent ?? ""'), /AI pick.*The AI picked this cover/);
+      assert.equal(await evalJs('document.querySelector("#cap-text").getAttribute("lang")'), 'hi-Latn');
+    }
+    await shoot('post-1440.png', 1440, 900);
+  });
+
+  it('Post at 390 (phone): no sideways scroll, nothing past the edge, one column', async () => {
+    await openPost(390, 844);
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= 390'), true, `no sideways scroll (page is ${await evalJs('document.documentElement.scrollWidth')} px)`);
+    const past = await evalJs('[...document.querySelectorAll(".post-page *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.className + ":" + e.textContent.trim().slice(0, 20))');
+    assert.deepEqual(past, [], 'nothing on the Post screen sticks out of the screen');
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".pgrid > .box")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 1, 'one column');
+    const cut = await evalJs('[...document.querySelectorAll(".post-page .tg, .post-page .chip, .seg button, .wn b")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim())');
+    assert.deepEqual(cut, [], 'no switch, chip or tab is cut');
+    assert.deepEqual(errors, []);
+    await shoot('post-390.png', 390, 844);
+  });
+
+  it('Post: editing a caption warns "Changing the caption needs a new OK" before anything is saved', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900);
+    const before = await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.versions.length)`);
+    await evalJs('document.getElementById("cap-text").focus()');
+    await send('Input.insertText', { text: ' Naya.' });
+    await wait('document.querySelector("[data-cap=save]").disabled === false');
+    await evalJs('document.querySelector("[data-cap=save]").click()');
+    await wait('document.querySelector("#p-cap .confirm")?.textContent.includes("Changing the caption needs a new OK")');
+    assert.equal(await evalJs('document.activeElement.dataset.cap'), 'confirm', 'focus moves to the choice');
+    await evalJs('document.querySelector("[data-cap=cancel]").click()');
+    await wait('!document.querySelector("#p-cap .confirm")');
+    assert.equal(await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.versions.length)`), before, 'nothing was saved');
+    assert.doesNotMatch(await evalJs('document.getElementById("cap-text").value'), /Naya\.$/, 'the old caption is back');
+  });
+
+  it('Post: the AI PICK Undo warns first, then goes back to no chosen cover (clearCover)', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900);
+    await evalJs('document.querySelector("[data-undo=cover]").click()');
+    await wait('document.querySelector("#p-cover .confirm")?.textContent.includes("Changing the cover needs a new OK")');
+    await evalJs('document.querySelector("[data-cv=confirm]").click()');
+    await wait('!document.querySelector("#p-cover .pick") && document.querySelectorAll(".cv.on").length === 0');
+    const rid = await evalJs(`fetch("/api/content/${postId}").then((r) => r.json()).then((j) => j.data.render.id)`);
+    assert.equal(await evalJs(`fetch("/api/renders/${rid}/covers").then((r) => r.json()).then((j) => j.data.chosen)`), null);
+    assert.deepEqual(errors, []);
+  });
+
+  it('Post: the main button schedules Instagram + YouTube and says what happened in a green chip', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900);
+    const label = await evalJs('document.getElementById("post-go").textContent');
+    await evalJs('document.getElementById("post-go").click()');
+    await wait('document.querySelector("#post-done.chip.ok")?.textContent.startsWith("Scheduled for Instagram and YouTube · ")');
+    assert.equal(await evalJs('document.querySelector("#post-done").textContent').then((t) => t.split(' · ')[1]), label.split(' · ')[1], 'the chip names the same time as the button');
+    const posts = await evalJs(`fetch("/api/posts").then((r) => r.json()).then((j) => j.data.filter((p) => p.content_id === ${JSON.stringify(postId)}).map((p) => p.platform + ":" + p.state).sort())`);
+    assert.deepEqual(posts, ['instagram:scheduled', 'youtube:scheduled']);
+    assert.match(await evalJs('document.querySelector("[data-pf=instagram]").closest(".pl").textContent'), /Already scheduled on Instagram/);
+    assert.deepEqual(errors, []);
   });
 });
