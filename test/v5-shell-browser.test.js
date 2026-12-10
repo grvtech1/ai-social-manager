@@ -57,6 +57,7 @@ describe('v5 Home in the browser', { skip }, () => {
   let base;
   let postId = process.env.V5_SHOTS_POST ?? null; // with V5_SHOTS_DATA: the video the Post shots show
   const errors = [];
+  let held = null; // null = Fetch-paused requests get a 503; an array = they wait here until the test continues them
 
   const evalJs = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -113,6 +114,7 @@ describe('v5 Home in the browser', { skip }, () => {
     send = (m, p = {}) => cdp.send(m, p, sessionId);
     cdp.on('Runtime.exceptionThrown', (p) => errors.push(`exception: ${p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text}`));
     cdp.on('Fetch.requestPaused', (p) => {
+      if (held) { held.push(p); return; } // a test holds these requests and lets them go itself
       send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from('{"ok":false,"data":null,"error":{"code":"down","message":"down"}}').toString('base64') }).catch(() => {});
     });
     await send('Page.enable');
@@ -252,6 +254,25 @@ describe('v5 Home in the browser', { skip }, () => {
     fs.writeFileSync(path.join(SHOTS, name), Buffer.from(shot.data, 'base64'));
   };
   const seeded = () => !DATA; // the checks of exact words need the seeded video, not a copy of real data
+  /** Holds every request matching `urlPattern` (Fetch domain) until release(); returns the list they wait in. */
+  const hold = async (urlPattern) => {
+    held = [];
+    await send('Fetch.enable', { patterns: [{ urlPattern }] });
+    return held;
+  };
+  const release = async () => {
+    const waiting = held ?? [];
+    held = null;
+    for (const p of waiting) await send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
+    await send('Fetch.disable');
+  };
+  const waitHeld = async (list, n = 1, ms = 10_000) => {
+    const end = Date.now() + ms;
+    while (list.length < n) {
+      if (Date.now() > end) throw new Error(`Timed out waiting for ${n} held request(s), have ${list.length}`);
+      await sleep(50);
+    }
+  };
 
   it('Post at 1440: top row and stage track, 3 columns, Facebook off with its reason, the exact main button, covers with AI PICK', async () => {
     assert.ok(postId, 'a video to post');
@@ -307,6 +328,24 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(cut, [], 'no switch, chip or tab is cut');
     assert.deepEqual(errors, []);
     await shoot('post-390.png', 390, 844);
+  });
+
+  it('Post: leaving for Home while the video still loads leaves Home alone (no late drawing, no error)', { skip: DATA ? 'shots only' : false }, async () => {
+    await open(1440, 900);
+    const list = await hold(`*/api/content/${postId}`);
+    try {
+      await evalJs(`location.hash = "#/post/${postId}"`);
+      await waitHeld(list);
+      await evalJs('location.hash = "#/home"');
+      await wait('document.querySelectorAll(".col").length === 4 && !document.getElementById("view").hasAttribute("aria-busy")');
+    } finally {
+      await release();
+    }
+    await sleep(800); // the Post answer arrives now
+    assert.equal(await evalJs('document.querySelectorAll(".col").length'), 4, 'Home is still shown');
+    assert.equal(await evalJs('document.querySelector(".post-page")'), null, 'no Post screen');
+    assert.doesNotMatch(await evalJs('document.getElementById("view").textContent'), /Could not open this video/);
+    assert.deepEqual(errors, []);
   });
 
   it('Post: editing a caption warns "Changing the caption needs a new OK" before anything is saved', { skip: DATA ? 'shots only' : false }, async () => {

@@ -35,6 +35,8 @@ export async function mount(view, route) {
   const calls = postApi(api);
   const stop = new AbortController(); // the listeners sit on the shared #view: they go when this screen closes
   let alive = true;
+  let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
+  const here = () => alive && Boolean(root) && view.contains(root);
   let st = { data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverStep: 'edit', coverPending: null, coverError: '', coverMaking: false,
     tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '' };
@@ -65,7 +67,7 @@ export async function mount(view, route) {
     const got = await loadPost(api, id);
     const data = fromDetail({ ...got, now: Date.now() });
     const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
-    if (!alive) return;
+    if (!here()) return;
     set({ data, rows: platformRows(data.rowsInput), covers, typed: captionsOf(data.pkg), choice: data.slot.date ? st.choice : 'pick' });
     drawAll();
   }
@@ -76,10 +78,10 @@ export async function mount(view, route) {
     found: async () => {
       const answer = await loadCovers(api, st.data.renderId);
       const has = coverChoices(answer).items.length > 0;
-      if (has && alive) set({ covers: answer });
+      if (has && here()) set({ covers: answer });
       return has;
     },
-    onChange: ({ making, error }) => { set({ coverMaking: making, coverError: error }); if (alive) drawCover(); },
+    onChange: ({ making, error }) => { set({ coverMaking: making, coverError: error }); if (here()) drawCover(); },
     timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id), now: () => Date.now() },
   });
 
@@ -104,8 +106,10 @@ export async function mount(view, route) {
     const say = $('#p-plats-say');
     try {
       await calls.makeFbVersion(id);
+      if (!here()) return;
       say.className = 'say'; say.textContent = P.fbStarted;
     } catch (err) {
+      if (!here()) return;
       set({ fbBusy: false }); drawPlats();
       say.className = 'say bad'; say.textContent = fmt(P.fbFailed, { why: why(err) });
     }
@@ -120,8 +124,10 @@ export async function mount(view, route) {
       const done = doneText({ platforms: a.body.platforms, mode: a.mode, when: a.mode === 'now' ? '' : whenLabel(st.choice === 'slot' ? st.data.slot : st.picked, { tz: st.data.tz }) });
       set({ busy: false });
       await load().catch(() => {});
+      if (!here()) return;
       set({ done }); drawHead();
     } catch (err) {
+      if (!here()) return;
       set({ busy: false, error: fmt(P.failed, { why: why(err) }) }); drawHead();
     }
   }
@@ -158,8 +164,10 @@ export async function mount(view, route) {
       await calls.savePackage(id, checked.pkg);
       set({ capBusy: false });
       await load();
+      if (!here()) return;
       $('#p-cap .say').textContent = C.saved;
     } catch (err) {
+      if (!here()) return;
       set({ capBusy: false, capError: fmt(C.failed, { why: why(err) }) }); drawCaption();
     }
   }
@@ -183,15 +191,16 @@ export async function mount(view, route) {
     } catch (err) {
       set({ coverError: fmt(V.failed, { why: why(err) }) });
     }
-    if (alive) drawCover();
+    if (here()) drawCover();
   }
 
+  // The cleanup goes back at once and the video loads after: leaving mid-load must not draw into (or replace) the next screen.
   view.innerHTML = SKELETON;
-  try {
-    await load();
-  } catch (err) {
-    view.innerHTML = plainPage(fmt(P.loadFailed, { why: why(err) }));
-  }
-  view.removeAttribute('aria-busy');
+  root = view.firstElementChild;
+  load().catch((err) => {
+    if (here()) view.innerHTML = plainPage(fmt(P.loadFailed, { why: why(err) }));
+  }).finally(() => {
+    if (alive) view.removeAttribute('aria-busy');
+  });
   return () => { alive = false; coverMaker.stop(); stop.abort(); };
 }
