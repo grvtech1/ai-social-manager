@@ -15,7 +15,7 @@ import { createContentItem, addVersion } from '../src/content/store.js';
 import { nowIso } from '../src/core/util.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId } = await import(pathToFileURL(path.join(root, 'scripts', 'smoke', 'screens-routes.mjs')).href);
+const { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId, pickReadyId } = await import(pathToFileURL(path.join(root, 'scripts', 'smoke', 'screens-routes.mjs')).href);
 
 const IDS = { contentId: 'c1', reviewId: 'r1', postId: 'p1', recordId: 'rec1', recordEmptyId: 'rec0', prompterId: 'pq1', postIds: { review: 'pr', approved: 'pa', published: 'pp', failed: 'pf' } };
 const names = (routes) => routes.map((r) => r[0]);
@@ -187,12 +187,13 @@ test('--check-args lists the route names the tool knows, so a typo can be seen b
   assert.ok(check().known.includes('teleprompter'));
 });
 
-test('--ui 3 shoots the v5 shell: only its Home route, files end in -ui3, and the other shells keep their routes', () => {
+test('--ui 3 shoots the v5 shell: Home and Post, files end in -ui3, and the other shells keep their routes', () => {
   const v5 = check('--ui', '3');
   assert.equal(v5.ui, '3');
-  assert.deepEqual(v5.known, ['home']);
+  assert.deepEqual(v5.known, ['home', 'post']);
   assert.equal(check('--ui=3', '--routes', 'home').ui, '3');
-  assert.deepEqual(screenRoutes({ ...IDS, ui: '3' }), [['home', '#/home', null, '.board']]);
+  assert.deepEqual(screenRoutes({ ...IDS, ui: '3' }), [['home', '#/home', null, '.board']], 'no ready video: no Post shot');
+  assert.deepEqual(screenRoutes({ ...IDS, readyId: 'cnt_r', ui: '3' }), [['home', '#/home', null, '.board'], ['post', '#/post/cnt_r', null, '.pl']]);
   assert.ok(check('--ui', '2').known.length > 10 && check().known.length > 10);
   const bad = spawnSync(process.execPath, [path.join(root, 'scripts', 'smoke', 'screens.mjs'), path.join(root, '.tmp-h', 'screens-out'), '--ui', '4', '--check-args'], { encoding: 'utf8' });
   assert.equal(bad.status, 2);
@@ -237,4 +238,14 @@ test('the locked states used to pick the video are the ones the Studio page hide
   const r = routes.match(/const LOCKED_STATES = \[([^\]]*)\]/);
   assert.ok(r, 'LOCKED_STATES not found');
   assert.deepEqual([...r[1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort(), inStudio);
+});
+
+test('pickReadyId: the newest approved (else scheduled) video with a render, for the v5 Post shot; null when there is none', () => {
+  const rows = { approved: [{ id: 'a2' }], scheduled: [{ id: 's1' }] };
+  const asked = [];
+  const all = (sql) => { asked.push(sql); return /'approved'/.test(sql) ? rows.approved : rows.scheduled; };
+  assert.equal(pickReadyId(all), 'a2');
+  assert.match(asked[0], /JOIN renders/);
+  assert.equal(pickReadyId((sql) => (/'approved'/.test(sql) ? [] : rows.scheduled)), 's1');
+  assert.equal(pickReadyId(() => []), null);
 });

@@ -35,12 +35,23 @@ export function pickPostIds(all) {
   return Object.fromEntries(POST_STATES.flatMap((state) => { const id = rows.find((r) => r.state === state)?.id; return id ? [[state, id]] : []; }));
 }
 
+/** The v5 Post shot's video: the newest approved video with a finished render, else the newest scheduled one; null when there is none. */
+export function pickReadyId(all) {
+  for (const state of ['approved', 'scheduled']) {
+    const row = all(`SELECT c.id AS id FROM content_items c JOIN renders r ON r.version_id = c.current_version_id
+      WHERE c.state = '${state}' ORDER BY c.updated_at DESC LIMIT 1`)[0];
+    if (row?.id) return row.id;
+  }
+  return null;
+}
+
 /**
  * [name, route, tab to open first (a [role=tablist] button) or 'click:<selector>' to press first, selector to wait for] for every screen.
  * ui = '2' for the v2 shell, null for v1: the Record page and the post's open Look section exist only in v2, the old teleprompter only in v1.
  */
-export function screenRoutes({ ui = null, contentId = null, reviewId = null, postId = null, recordId = null, recordEmptyId = null, prompterId = null, postIds = {} }) {
-  if (ui === '3') return [['home', '#/home', null, '.board']]; // the v5 shell has only Home so far; every other address opens Home too
+export function screenRoutes({ ui = null, readyId = null, contentId = null, reviewId = null, postId = null, recordId = null, recordEmptyId = null, prompterId = null, postIds = {} }) {
+  // the v5 shell: Home, and Post for a video that is ready (approved or scheduled)
+  if (ui === '3') return [['home', '#/home', null, '.board'], ...(readyId ? [['post', `#/post/${readyId}`, null, '.pl']] : [])];
   const v2 = ui === '2';
   return [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', v2 ? `#/videos/${contentId}/tools` : `#/studio/${contentId}`, 'aiedit']] : []),

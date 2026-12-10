@@ -23,7 +23,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId } from './screens-routes.mjs';
+import { screenRoutes, pickRecordIds, pickPostIds, pickPrompterId, pickReadyId } from './screens-routes.mjs';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'asm-screens'));
@@ -48,7 +48,7 @@ if (uiArg !== null && !['1', '2', '3'].includes(uiArg)) {
 const ui = ['2', '3'].includes(uiArg) ? uiArg : null;
 // --check-args: print what was understood and stop (no server, no browser): the flag parsing can be tested without a run.
 if (process.argv.includes('--check-args')) {
-  const known = screenRoutes({ ui, contentId: 'c', reviewId: 'r', postId: 'p', recordId: 'a', recordEmptyId: 'b', prompterId: 'q', postIds: { review: 'x', approved: 'x', published: 'x', failed: 'x' } }).map((r) => r[0]);
+  const known = screenRoutes({ ui, readyId: 'y', contentId: 'c', reviewId: 'r', postId: 'p', recordId: 'a', recordEmptyId: 'b', prompterId: 'q', postIds: { review: 'x', approved: 'x', published: 'x', failed: 'x' } }).map((r) => r[0]);
   console.log(JSON.stringify({ out, ui: ui ?? '1', scheme, routes: only, known }));
   process.exit(0);
 }
@@ -64,14 +64,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * and no folder on the way is a junction out of it. Anything else, or a file that cannot be read, is
  * simply not in the screens.
  */
-function copyPicture(file, dataDir, realLive) {
+function copyPicture(file, dataDir, realLive, kind = /\.(png|jpe?g|webp)$/i) {
   try {
     if (typeof file !== 'string' || !file) return;
     const abs = path.resolve(file);
     const rel = path.relative(live, abs);
     if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return;
     const st = fs.lstatSync(abs);
-    if (!st.isFile() || st.size > MAX_PICTURE || !/\.(png|jpe?g|webp)$/i.test(abs)) return;
+    if (!st.isFile() || st.size > MAX_PICTURE || !kind.test(abs)) return;
     const real = fs.realpathSync.native(abs);
     if (!real.startsWith(realLive + path.sep)) return;
     const dest = path.join(dataDir, rel);
@@ -80,6 +80,25 @@ function copyPicture(file, dataDir, realLive) {
     fs.copyFileSync(real, dest);
   } catch {
     // gone meanwhile, locked, unreadable: left out
+  }
+}
+
+/**
+ * v5 Post shot: the newest cover set of a render, and the set its chosen cover is from (covers.json + at most 8 cover pictures each),
+ * through the same checks as every other copied picture.
+ */
+function copyCoverRuns(render, dataDir, realLive) {
+  if (!render?.dir) return;
+  const root = path.join(render.dir, 'covers');
+  let runs = [];
+  try { runs = fs.readdirSync(root).filter((n) => /^[\w-]{1,40}$/.test(n)).sort().reverse(); } catch { return; }
+  let chosen = null;
+  try { chosen = JSON.parse(render.cover_choice_json ?? 'null')?.run ?? null; } catch { /* no readable choice */ }
+  for (const run of new Set([runs[0], chosen].filter((r) => r && runs.includes(r)))) {
+    let names = [];
+    try { names = fs.readdirSync(path.join(root, run)); } catch { continue; }
+    copyPicture(path.join(root, run, 'covers.json'), dataDir, realLive, /covers\.json$/i);
+    for (const name of names.filter((x) => /^cover-[\w-]+\.png$/i.test(x)).slice(0, 8)) copyPicture(path.join(root, run, name), dataDir, realLive);
   }
 }
 
@@ -100,12 +119,15 @@ function snapshot(dataDir) {
       try { slides = JSON.parse(p.slides_json || '[]'); } catch { /* a broken row shows no slides */ }
       for (const s of Array.isArray(slides) ? slides : []) for (const rel of [s?.jpg, s?.png]) if (typeof rel === 'string') copyPicture(path.join(live, 'media', rel), dataDir, realLive);
     }
+    const readyId = pickReadyId((sql) => db.prepare(sql).all());
+    if (readyId) copyCoverRuns(db.prepare('SELECT r.dir, r.cover_choice_json FROM renders r JOIN content_items c ON r.version_id = c.current_version_id WHERE c.id = ? ORDER BY r.created_at DESC LIMIT 1').get(readyId), dataDir, realLive);
     // The copy points at the throw-away folder: paths under the live data folder are rewritten.
     // srt_path must be included so ownedMediaFile passes its ownership check against the temp media dir.
     for (const [table, col] of [['renders', 'video_path'], ['renders', 'cover_path'], ['renders', 'dir'], ['renders', 'srt_path'], ['assets', 'path']]) {
       db.prepare(`UPDATE ${table} SET ${col} = replace(${col}, ?, ?) WHERE ${col} LIKE ?`).run(live, dataDir, `${live}%`);
     }
     return {
+      readyId, // v5 Post
       // ASM_SCREENS_CONTENT=<id> picks the video for the studio/editor screens (e.g. one still editable)
       contentId: (process.env.ASM_SCREENS_CONTENT ? db.prepare('SELECT id FROM content_items WHERE id = ?').get(process.env.ASM_SCREENS_CONTENT)?.id : null)
         ?? db.prepare("SELECT id FROM content_items WHERE state NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 1").get()?.id ?? null,
