@@ -24,6 +24,9 @@ const ENDS = /[.?!।॥]$/;
 // (U+200C, U+200D) are kept: Indic scripts need them.
 const HIDDEN = /(?![\u200C\u200D])[\p{Cc}\p{Cf}]/gu;
 
+/** Whether a text holds control or hidden format characters (the joiners aside). */
+export const hasHiddenChars = (text) => new RegExp(HIDDEN.source, 'u').test(String(text ?? ''));
+
 /** A word as plain text: spaces (tabs, line breaks) made one space, control and hidden format characters dropped. */
 export const plainText = (text) => String(text ?? '').replace(/\s+/g, ' ').replace(HIDDEN, '').replace(/ {2,}/g, ' ').trim();
 

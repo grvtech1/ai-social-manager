@@ -89,6 +89,21 @@ test('POST /api/recordings: bodies the schema refuses get a 422 envelope and mak
   assert.equal(db.get('SELECT COUNT(*) AS n FROM content_items').n, 0);
 });
 
+test('POST /api/recordings refuses a title with control or hidden characters in plain words; the joiners are fine', async () => {
+  const { db, router } = setup();
+  const ch = (code) => String.fromCharCode(code);
+  for (const title of [`Gemini${ch(0x202e)}tool`, `Bell${ch(7)}`, `Zero${ch(0x200b)}width`, `Line${ch(10)}break`]) {
+    const reply = await call(router, 'POST', '/api/recordings', { title });
+    assert.equal(reply.status, 422, JSON.stringify(title));
+    assert.match(reply.body.error.message, /hidden or control characters/);
+  }
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM content_items').n, 0);
+  const joined = `क्${ch(0x200d)}ष tool`;
+  const ok = await call(router, 'POST', '/api/recordings', { title: joined });
+  assert.equal(ok.status, 201);
+  assert.equal(getItem(db, ok.body.data.contentId).title, joined);
+});
+
 test('POST /api/recordings needs the CSRF token on the laptop and is refused from the phone (403)', () => {
   const guard = createGuard({ port: 8787, csrfToken: 'csrf', sessionKey: 'sk', phone: { host: () => 'laptop.tail.ts.net', check: () => ({ id: 'dev1' }) } });
   const laptop = (headers) => ({ method: 'POST', headers: { host: '127.0.0.1:8787', origin: 'http://127.0.0.1:8787', cookie: `${SESSION_COOKIE}=sk`, ...headers } });
