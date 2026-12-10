@@ -12,7 +12,8 @@ const pick = (over = {}) => ({ contentId: 'c1', versionId: 'v1', kind: 'look', t
 test('recordPick writes one open row and returns it parsed and frozen', () => {
   const db = freshDb('ai-picks');
   const row = recordPick(db, pick());
-  assert.match(row.id, /^pick_/);
+  // The id shape the API accepts (src/web/api-ai-picks.js): pck_ and 10-20 lower-case letters or digits.
+  assert.match(row.id, /^pck_[a-z0-9]{10,20}$/);
   assert.deepEqual([row.contentId, row.versionId, row.kind, row.target, row.reason, row.actor], ['c1', 'v1', 'look', 'looks', 'Planned 1 line.', 'ai']);
   assert.deepEqual(row.before, []);
   assert.deepEqual(row.after, [{ line_id: 's1' }]);
