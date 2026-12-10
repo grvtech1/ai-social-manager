@@ -141,3 +141,35 @@ test('a hook pick with damaged indexes is not undoable and says so, without thro
   assert.throws(() => undoPick(ctx(db, settings), pick.id), (e) => e.status === 422);
   assert.equal(listContent(db).length, 1);
 });
+
+test('a regenerated script whose recommended hook has the same index but other hook texts: not undoable, 409, nothing written', () => {
+  const db = freshDb('undo-hook');
+  const settings = settingsFor(db);
+  const { item, pick } = drafted(db, settings);
+  const mine = currentVersion(db, item.id);
+  const hooks = mine.package.hooks.map((h, i) => ({ ...h, text: `Naya hook number ${i + 1} yahan hai.` })); // hinglish-ok: test fixture
+  const scenes = mine.package.scenes.map((s, i) => (i === 0 ? { ...s, narration: `${hooks[1].text} Aage dekho.` } : s)); // hinglish-ok: test fixture
+  addVersion(db, item.id, { ...mine.package, hooks, scenes }, { createdBy: 'ai:test/test', note: 'Regenerated: shorter' });
+  const versions = currentVersion(db, item.id).version_no;
+  const dry = checkUndo(ctx(db, settings), getPick(db, pick.id));
+  assert.deepEqual([dry.undoable, dry.why], [false, 'The hooks changed since.']);
+  assert.throws(() => undoPick(ctx(db, settings), pick.id), (e) => e.status === 409 && /hooks changed since/.test(e.message));
+  assert.equal(currentVersion(db, item.id).version_no, versions);
+  assert.equal(getPick(db, pick.id).undoneAt, null);
+});
+
+test('a script with fewer hooks than the pick names: not undoable, 409, no throw from out-of-range indexes', () => {
+  const db = freshDb('undo-hook');
+  const settings = settingsFor(db);
+  const { item, pick } = drafted(db, settings);
+  const mine = currentVersion(db, item.id);
+  // a package must have 3 hooks to be stored, so a damaged or hand-edited row is written straight into the table
+  db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...mine.package, hooks: mine.package.hooks.slice(0, 1), recommendedHook: 0 }), mine.id);
+  const dry = checkUndo(ctx(db, settings), getPick(db, pick.id));
+  assert.equal(dry.undoable, false);
+  db.run('UPDATE ai_picks SET after_json = ? WHERE id = ?', JSON.stringify({ index: 0, text: mine.package.hooks[0].text }), pick.id);
+  db.run('UPDATE ai_picks SET before_json = ? WHERE id = ?', JSON.stringify({ index: 5, text: 'x' }), pick.id);
+  const odd = checkUndo(ctx(db, settings), getPick(db, pick.id));
+  assert.deepEqual([odd.undoable, odd.why], [false, 'The hooks changed since.']);
+  assert.throws(() => undoPick(ctx(db, settings), pick.id), (e) => e.status === 409);
+});

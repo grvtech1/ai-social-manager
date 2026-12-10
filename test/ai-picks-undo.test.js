@@ -7,7 +7,7 @@ import { freshDb } from './helpers.js';
 import { recordPick, getPick } from '../src/ai-picks/store.js';
 import { undoPick, checkUndo, UNDO_KINDS } from '../src/ai-picks/undo.js';
 import { listViews } from '../src/ai-picks/view.js';
-import { quiet, seedItem } from './p1b-fixtures.js';
+import { HOOKS, quiet, seedItem } from './p1b-fixtures.js';
 import { settingsFor } from './helpers.js';
 
 test('the map has exactly look, hook and cover', () => {
@@ -42,8 +42,8 @@ test('listViews: public views of a video\'s picks, newest first, each with the d
   const db = freshDb('undo');
   const settings = settingsFor(db);
   const { item } = seedItem(db, settings, { chosen: 1 });
-  recordPick(db, { contentId: item.id, kind: 'hook', target: 'hook', before: { index: 0, text: 'a' }, after: { index: 1, text: 'b' }, reason: 'first' });
-  recordPick(db, { contentId: item.id, kind: 'hook', target: 'hook', before: { index: 2, text: 'c' }, after: { index: 0, text: 'd' }, reason: 'second' });
+  recordPick(db, { contentId: item.id, kind: 'hook', target: 'hook', before: { index: 0, text: HOOKS[0].text }, after: { index: 1, text: HOOKS[1].text }, reason: 'first' });
+  recordPick(db, { contentId: item.id, kind: 'hook', target: 'hook', before: { index: 2, text: HOOKS[2].text }, after: { index: 0, text: HOOKS[0].text }, reason: 'second' });
   const views = listViews({ db, settings, log: quiet }, item.id);
   assert.deepEqual(views.map((v) => [v.reason, v.undoable]), [['second', false], ['first', true]]);
   assert.match(views[0].why, /picked another hook/);

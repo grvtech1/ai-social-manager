@@ -22,6 +22,9 @@ function problem(db, pick) {
   }
   if (!version) return { why: 'This video has no script.', status: 409 };
   if ((version.package.recommendedHook ?? 0) !== to) return { why: 'You picked another hook since.', status: 409 };
+  // The same index can hold other words after a regenerate: both hooks must still be the ones the AI swapped.
+  const hooks = Array.isArray(version.package.hooks) ? version.package.hooks : [];
+  if (from >= hooks.length || to >= hooks.length || hooks[to]?.text !== pick.after.text || hooks[from]?.text !== pick.before.text) return { why: 'The hooks changed since.', status: 409 };
   if (!opensWithChosenHook(version.package)) return { why: 'The opening line was changed, so the hook cannot be switched here.', status: 409 };
   return null;
 }
