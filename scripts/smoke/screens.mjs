@@ -13,6 +13,7 @@
 // --ui 2 (or --ui=2): send the ui=2 cookie so the throw-away server answers with the v2 shell (the app then runs the same routes inside it);
 //         files end in -ui2 (scripts/smoke/visual-diff.mjs pairs them with the v1 names). Without it (or --ui 1) the v1 app is shot.
 //         --check-args prints how the flags were read and stops. // R4-V2 F2
+// --ui 3: the same for the v5 shell (ui=3 cookie; only its Home route, files end in -ui3).
 // Writes <route>-1440.png and <route>-390.png into the out folder and prints what it made, and any
 // page wider than the screen (exit 1 then: a phone would scroll it sideways). It also prints every page's height and the
 // phone pages over 2,500 px (REPORT-ONLY: that list never changes the exit code).
@@ -40,11 +41,11 @@ for (const a of uiFlags) {
     process.exit(2);
   }
 }
-if (uiArg !== null && !['1', '2'].includes(uiArg)) {
-  console.error(`--ui takes 1 or 2, not "${uiArg}"`);
+if (uiArg !== null && !['1', '2', '3'].includes(uiArg)) {
+  console.error(`--ui takes 1, 2 or 3, not "${uiArg}"`);
   process.exit(2);
 }
-const ui = uiArg === '2' ? '2' : null;
+const ui = ['2', '3'].includes(uiArg) ? uiArg : null;
 // --check-args: print what was understood and stop (no server, no browser): the flag parsing can be tested without a run.
 if (process.argv.includes('--check-args')) {
   const known = screenRoutes({ ui, contentId: 'c', reviewId: 'r', postId: 'p', recordId: 'a', recordEmptyId: 'b', prompterId: 'q', postIds: { review: 'x', approved: 'x', published: 'x', failed: 'x' } }).map((r) => r[0]);
@@ -199,7 +200,7 @@ try {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.max(h, Math.min(9000, result.value)), deviceScaleFactor: 1, mobile: w < 600 });
       await sleep(400);
       const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
-      const file = path.join(out, `${name}-${w}${scheme ? `-${scheme}` : ''}${ui ? '-ui2' : ''}.png`);
+      const file = path.join(out, `${name}-${w}${scheme ? `-${scheme}` : ''}${ui ? `-ui${ui}` : ''}.png`);
       fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
       made.push(path.basename(file));
     }

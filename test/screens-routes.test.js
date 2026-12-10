@@ -187,6 +187,17 @@ test('--check-args lists the route names the tool knows, so a typo can be seen b
   assert.ok(check().known.includes('teleprompter'));
 });
 
+test('--ui 3 shoots the v5 shell: only its Home route, files end in -ui3, and the other shells keep their routes', () => {
+  const v5 = check('--ui', '3');
+  assert.equal(v5.ui, '3');
+  assert.deepEqual(v5.known, ['home']);
+  assert.equal(check('--ui=3', '--routes', 'home').ui, '3');
+  assert.deepEqual(screenRoutes({ ...IDS, ui: '3' }), [['home', '#/home', null, '.board']]);
+  assert.ok(check('--ui', '2').known.length > 10 && check().known.length > 10);
+  const bad = spawnSync(process.execPath, [path.join(root, 'scripts', 'smoke', 'screens.mjs'), path.join(root, '.tmp-h', 'screens-out'), '--ui', '4', '--check-args'], { encoding: 'utf8' });
+  assert.equal(bad.status, 2);
+});
+
 test('the teleprompter route needs an open video: with none it is left out (never a picture of the wrong page)', () => {
   const routes = screenRoutes({ ...IDS, prompterId: null, ui: null });
   assert.equal(names(routes).includes('teleprompter'), false);

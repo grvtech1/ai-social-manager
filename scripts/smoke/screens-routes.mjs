@@ -40,6 +40,7 @@ export function pickPostIds(all) {
  * ui = '2' for the v2 shell, null for v1: the Record page and the post's open Look section exist only in v2, the old teleprompter only in v1.
  */
 export function screenRoutes({ ui = null, contentId = null, reviewId = null, postId = null, recordId = null, recordEmptyId = null, prompterId = null, postIds = {} }) {
+  if (ui === '3') return [['home', '#/home', null, '.board']]; // the v5 shell has only Home so far; every other address opens Home too
   const v2 = ui === '2';
   return [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', v2 ? `#/videos/${contentId}/tools` : `#/studio/${contentId}`, 'aiedit']] : []),
