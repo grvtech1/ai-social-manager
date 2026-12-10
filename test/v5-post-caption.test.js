@@ -93,6 +93,17 @@ test('the caption panel: Cancel (back to the saved words) is on only while some 
   assert.ok(cancel(fb), 'the Facebook tab offers Cancel too (an Instagram edit is waiting)');
 });
 
+test('the caption panel: while saving, the fields are read-only (typed words would be lost on the reload); after, they are editable', () => {
+  const fields = captionsOf(PKG);
+  const ig = String(captionView({ tab: 'instagram', fields, step: 'edit', dirty: true, changed: true, busy: true }));
+  assert.match(ig, /<textarea[^>]*id="cap-text"[^>]*readonly/);
+  assert.match(ig, /<input[^>]*id="cap-tags"[^>]*readonly/);
+  const yt = String(captionView({ tab: 'youtube', fields, step: 'edit', busy: true }));
+  assert.match(yt, /<input[^>]*id="cap-title"[^>]*readonly/);
+  assert.match(yt, /<textarea[^>]*id="cap-desc"[^>]*readonly/);
+  for (const tab of ['instagram', 'youtube']) assert.doesNotMatch(String(captionView({ tab, fields, step: 'edit' })), /readonly/);
+});
+
 test('the caption panel: YouTube shows title and description; Facebook says it uses the Instagram caption; an error is shown', () => {
   const fields = captionsOf(PKG);
   const yt = String(captionView({ tab: 'youtube', fields, step: 'edit' }));

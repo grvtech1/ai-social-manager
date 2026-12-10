@@ -16,8 +16,9 @@ const ownFile = (url) => typeof url === 'string' && url.startsWith('/files/');
 /** The "needs a new OK" strip: a title, why, and two buttons (`attr` = the data attribute the page listens on). */
 const confirmView = ({ title, why, yes, no, attr }) => html`<div class="confirm" role="alert"><b>${title}</b><span>${why}</span><div class="acts"><button type="button" class="btn sm k" data-${attr}="confirm">${yes}</button><button type="button" class="btn sm" data-${attr}="cancel">${no}</button></div></div>`;
 
-function captionBody(tab, fields, lang) {
-  const l = lang ? html` lang="${lang}"` : '';
+function captionBody(tab, fields, lang, busy) {
+  // While saving, the fields are read-only: words typed now would be replaced by the saved copy on the reload.
+  const l = html`${lang ? html` lang="${lang}"` : ''}${busy ? html` readonly` : ''}`;
   if (tab === 'instagram') {
     const f = fields.instagram;
     return html`<label class="fl" for="cap-text">${C.caption}</label><textarea class="in" id="cap-text" rows="5" maxlength="${LIMITS.caption}"${l}>${f.caption}</textarea>
@@ -45,7 +46,7 @@ export function captionView({ tab = 'instagram', fields, step = 'edit', dirty = 
   const undo = html`<button type="button" class="btn sm" data-cap="cancel"${!changed || busy ? html` disabled` : ''}>${C.undo}</button>`;
   const save = editable ? html`<button type="button" class="btn sm" data-cap="save"${!dirty || busy ? html` disabled` : ''}>${busy ? C.saving : C.save}</button>` : '';
   return html`<div class="cap"><div class="hd"><div class="seg" role="tablist" aria-label="${C.tabs}">${tabs}</div><span class="muted cnt" id="cap-count">${countText(tab, fields)}</span></div>
-<div class="bd" role="tabpanel">${captionBody(tab, fields, lang)}</div>
+<div class="bd" role="tabpanel">${captionBody(tab, fields, lang, busy)}</div>
 <div class="ft"><span class="say${error ? ' bad' : ''}" role="status" aria-live="polite">${error}</span>${undo}${save}</div>
 ${step === 'warn' ? confirmView({ title: C.warn, why: C.warnWhy, yes: C.confirm, no: C.cancel, attr: 'cap' }) : ''}</div>`;
 }

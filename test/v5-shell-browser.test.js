@@ -495,7 +495,9 @@ describe('v5 Home in the browser', { skip }, () => {
     try {
       await evalJs('document.querySelector("[data-cap=confirm]").click()');
       await waitHeld(list);
+      assert.equal(await evalJs('document.getElementById("cap-text").readOnly && document.getElementById("cap-tags").readOnly'), true, 'the fields are read-only while saving');
       await typeCaption(' Doosra.');
+      assert.doesNotMatch(await evalJs('document.getElementById("cap-text").value'), /Doosra/, 'nothing can be typed (it would be lost on the reload)');
       assert.equal(await evalJs('document.querySelector("[data-cap=save]").disabled'), true, 'Save stays off while saving');
       await evalJs('(() => { const b = document.querySelector("[data-cap=save]"); b.disabled = false; b.click(); })()');
       await sleep(300);
@@ -510,6 +512,7 @@ describe('v5 Home in the browser', { skip }, () => {
     const shown = await evalJs('document.getElementById("cap-text").value');
     assert.match(shown, /Pehla\./, 'the saved words are shown');
     assert.doesNotMatch(shown, /Doosra/, 'words typed during the save were not saved');
+    assert.equal(await evalJs('document.getElementById("cap-text").readOnly'), false, 'editable again after the save');
     assert.equal(await evalJs('document.getElementById("post-go").disabled'), true, 'the new version has no OK yet');
     assert.deepEqual(errors, []);
   });
