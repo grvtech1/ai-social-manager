@@ -90,6 +90,20 @@ test('his later change to an AI insert keeps that insert; the other AI inserts g
   assert.equal(canonicalJson(draft.project), canonicalJson(onlyHis(f.base, f.words, [his])));
 });
 
+test('when he took back every AI change himself, "Undo AI edit" says nothing is left (409) and changes nothing', () => {
+  const f = recording();
+  const passed = runAiPass(f.db, f.settings, f.id, f.draft.rev).draft;
+  const mine = [
+    cutCommand(f.takeId, at(f.words, 'umm'), at(f.words, 'umm'), false),
+    cutCommand(f.takeId, at(f.words, 'aaa'), at(f.words, 'aaa'), false),
+    ...(passed.project.package.editSettings?.inserts ?? []).map((i) => ({ type: 'insert.clear', takeId: i.takeId, fromWord: i.fromWord })),
+  ];
+  const last = mine.reduce((d, c) => commandEditorDraft(f.db, f.id, d.rev, c), passed);
+  assert.ok(same(last.project, f.base));
+  assert.throws(() => undoAiPass(f.db, f.id, last.rev), (e) => e.status === 409 && /Nothing of the AI edit is left/.test(e.message));
+  assert.equal(getEditorDraft(f.db, f.id).rev, last.rev);
+});
+
 test('an AI entry trimmed out of the 60-step log is "gone": too old to undo, use Reset', () => {
   const f = recording();
   let rev = runAiPass(f.db, f.settings, f.id, f.draft.rev).draft.rev;
