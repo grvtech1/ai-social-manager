@@ -8,7 +8,8 @@ const MAX_INSTRUCTIONS = 600; // the length the server keeps (regenerate in src/
 
 /**
  * { looks, approved, scheduled }. The looks must load. The video page is read only for its approval: when it cannot be read
- * the video counts as approved, so the screen asks before a change rather than taking an OK away without a word.
+ * the video counts as approved AND scheduled, so the screen asks with the strongest warning rather than take an OK or a post away
+ * without a word.
  */
 export async function loadScript(api, id) {
   const [looks, detail] = await Promise.all([
@@ -16,7 +17,8 @@ export async function loadScript(api, id) {
     api('GET', `/api/content/${enc(id)}`).catch(() => null),
   ]);
   const item = detail?.item;
-  return { looks, approved: item ? Boolean(item.approved_version_id) : true, scheduled: item?.state === 'scheduled' };
+  if (!item) return { looks, approved: true, scheduled: true };
+  return { looks, approved: Boolean(item.approved_version_id), scheduled: item.state === 'scheduled' };
 }
 
 const instructionsOf = (text) => (typeof text === 'string' ? text.trim().slice(0, MAX_INSTRUCTIONS) : '');
