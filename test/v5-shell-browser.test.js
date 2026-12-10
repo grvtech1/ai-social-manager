@@ -270,14 +270,15 @@ describe('v5 Home in the browser', { skip }, () => {
     for (const p of waiting) await send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
     await send('Fetch.disable');
   };
-  /** Answers every held request with a 503 (the server never sees them) and stops holding. */
-  const answerDown = async () => {
+  /** Answers every held request with this status and error (the server never sees them) and stops holding. */
+  const answerWith = async (status, error) => {
     const waiting = held ?? [];
     held = null;
-    const body = Buffer.from('{"ok":false,"data":null,"error":{"code":"down","message":"down"}}').toString('base64');
-    for (const p of waiting) await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 503, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body }).catch(() => {});
+    const body = Buffer.from(JSON.stringify({ ok: false, data: null, error })).toString('base64');
+    for (const p of waiting) await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body }).catch(() => {});
     await send('Fetch.disable');
   };
+  const answerDown = () => answerWith(503, { code: 'down', message: 'down' });
   const waitHeld = async (list, n = 1, ms = 10_000) => {
     const end = Date.now() + ms;
     while (list.length < n) {
@@ -529,6 +530,22 @@ describe('v5 Home in the browser', { skip }, () => {
     await wait('document.querySelector("#p-cap .say")?.textContent.length > 0');
     assert.equal(await evalJs('document.querySelector("#p-cap .say").textContent'), 'This video changed since you opened it. Reload to see the latest caption.');
     assert.equal(await versionsOf(capId), before, 'the old copy did not overwrite the newer caption');
+    assert.deepEqual(errors, []);
+  });
+
+  it('Post: another 409 (a post is uploading) shows the server\'s own reason, not "changed since you opened it"', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900, capId);
+    await typeCaption(' Upload ke beech.');
+    const list = await hold(`*/api/content/${capId}/package`);
+    try {
+      await pressSave();
+      await waitHeld(list);
+      await answerWith(409, { code: 'conflict', message: 'Cannot edit while a youtube post is uploading' });
+    } finally {
+      if (held) await release();
+    }
+    await wait('document.querySelector("#p-cap .say")?.textContent.length > 0');
+    assert.equal(await evalJs('document.querySelector("#p-cap .say").textContent'), 'Could not save the caption: Cannot edit while a youtube post is uploading');
     assert.deepEqual(errors, []);
   });
 

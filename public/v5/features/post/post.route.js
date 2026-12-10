@@ -181,7 +181,7 @@ export async function mount(view, route) {
       saved = await calls.savePackage(id, checked.pkg, st.data.versionId);
     } catch (err) {
       if (!here()) return;
-      set({ capBusy: false, capError: err?.status === 409 ? C.changedElsewhere : fmt(C.failed, { why: why(err) }) }); drawCaption();
+      set({ capBusy: false, capError: err?.code === 'version_stale' ? C.changedElsewhere : fmt(C.failed, { why: why(err) }) }); drawCaption();
       return;
     }
     set({ capBusy: false });
