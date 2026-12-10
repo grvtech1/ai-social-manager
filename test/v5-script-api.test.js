@@ -28,13 +28,16 @@ test('loadScript reads the looks answer and, softly, the video page (for its app
   await assert.rejects(loadScript(bad.api, 'c'), /Item not found/);
 });
 
-test('loadScript: an item with no approval is not approved; an unreadable video page counts as approved (ask first, never lose an OK silently)', async () => {
+test('loadScript: an item with no approval is not approved; an unreadable video page counts as approved AND scheduled (the strongest warning, never lose an OK or a post silently)', async () => {
   const plain = fake({ 'GET /api/content/c/looks': { script: {} }, 'GET /api/content/c': { item: { id: 'c', approved_version_id: null, state: 'draft' } } });
   const a = await loadScript(plain.api, 'c');
   assert.deepEqual({ approved: a.approved, scheduled: a.scheduled }, { approved: false, scheduled: false });
   const down = fake({ 'GET /api/content/c/looks': { script: {} }, 'GET /api/content/c': new Error('down') });
   const b = await loadScript(down.api, 'c');
-  assert.deepEqual({ approved: b.approved, scheduled: b.scheduled }, { approved: true, scheduled: false });
+  assert.deepEqual({ approved: b.approved, scheduled: b.scheduled }, { approved: true, scheduled: true });
+  const odd = fake({ 'GET /api/content/c/looks': { script: {} }, 'GET /api/content/c': {} });
+  const c = await loadScript(odd.api, 'c');
+  assert.deepEqual({ approved: c.approved, scheduled: c.scheduled }, { approved: true, scheduled: true }, 'an answer without an item is also unknown');
 });
 
 test('the actions call the planned endpoints with strict bodies; ids are encoded', async () => {
