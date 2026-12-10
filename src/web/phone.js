@@ -168,6 +168,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/storyboard$/, 'write'],
   // Transcribing takes sends his recordings' sound to Kaggle (or runs the speech model here).
   [/^\/api\/content\/[^/]+\/takes\/transcribe$/, 'write'],
+  // P1C: a recording-first video is started at the laptop (its upload goes to Kaggle by itself, as above).
+  [/^\/api\/recordings$/, 'write'],
   // A chat change may capture a page for the point it changes.
   [/^\/api\/content\/[^/]+\/chat$/, 'write'],
   // R5: asking for edit suggestions sends the script and his request to the free AI, and using one changes the draft: the laptop's job.

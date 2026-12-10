@@ -29,7 +29,7 @@ import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
-import { queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
+import { queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain, uploadSettleMs } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
 import { exportPackage } from '../publishing/export.js';
@@ -583,7 +583,8 @@ export function registerContent(router, ctx) {
     const applied = (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade });
     // Takes he adds for a video on the laptop: AI Edit transcribes, chooses and joins them by itself (from the phone
     // they wait for the laptop, as a Studio recording does).
-    const chain = takeUploadStartsChain(db, settings, secrets, { kind: q.kind, contentId: saved.content_id, viaPhone: req.viaPhone }) ? queueUploadChain(db, saved.content_id, { takeId: saved.id }) : null;
+    // A video started from his recording (P1C) starts at once: one file is the whole recording.
+    const chain = takeUploadStartsChain(db, settings, secrets, { kind: q.kind, contentId: saved.content_id, viaPhone: req.viaPhone }) ? queueUploadChain(db, saved.content_id, { takeId: saved.id, settleMs: uploadSettleMs(db, saved.content_id) }) : null;
     ok(res, { ...saved, applied, ...(chain ? { aiEditStarts: chain.run_after } : {}) }, 201);
   }, { raw: true });
   router.post('/api/assets/:id/privacy-checked', (req, res, { id }) => {

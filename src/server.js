@@ -59,6 +59,7 @@ import { registerVoiceCandidates } from './web/api-voice-candidates.js';
 import { registerShotProject } from './web/api-shot-project.js';
 import { registerEditorMotion } from './web/api-editor-motion.js';
 import { registerEditorDelivery } from './web/api-editor-delivery.js';
+import { registerRecordings } from './web/api-recordings.js';
 import { registerFbVersion } from './web/api-fb-version.js';
 import { registerMoves } from './web/api-moves.js';
 import { registerAnimatedRender } from './web/api-animated.js';
@@ -229,6 +230,7 @@ async function main() {
   registerShotProject(router,ctx);
   registerEditorMotion(router,ctx);
   registerEditorDelivery(router,ctx);
+  registerRecordings(router, ctx); // P1C: recording-first videos
   registerFbVersion(router, ctx);
   registerMoves(router, ctx); // Slice 8: /moves/* static + /api/content/:id/moves routes
   registerEngineReels(router, ctx); // R3-PORT
