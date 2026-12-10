@@ -1,36 +1,48 @@
 // Pure: the AI first pass's finder (P1C). Inside kept lines only, it names the words to cut as index ranges of the take's
-// words: sound fillers ("umm", "aaa") always; talk fillers ("toh", "matlab") only when loose, alone between pauses; the first
-// copy of 1 to 4 words said twice in a row; retake words ("sorry", "dobara"). It never cuts every word of a line, never a
-// word with estimated times, and stops at 20% of the take's words. Pauses are only shown, never cut here: the join already
-// shortens them by sound (cut.js), with the same rules. No input is changed.
+// words: sound fillers ("umm", "aaa") always; talk fillers ("toh", "matlab", "aa") and retake words ("sorry", "dobara")
+// only when loose, alone between pauses; the first copy of 2 to 4 words said twice in a row, or of one small function
+// word ("main main"), never emphasis ("bilkul bilkul"). It never cuts every word of a line, never a word with estimated
+// times, and stops at 20% of the words in kept lines. Pauses are only shown, never cut here: the join already shortens
+// them by sound (cut.js), with the same rules. No input is changed.
 import { isFiller } from '../media/tighten.js';
 import { tokensOf } from './tokens.js';
 import { MAX_WORD_RANGES, insideLine } from '../content/edit-words.js';
 
 // Each list in the same normalised form as the transcript's words (tokensOf folds spelling variants).
 const keys = (list) => new Set(list.map((word) => tokensOf(word).join(' ')));
-const SOUND = keys(['um', 'umm', 'uh', 'uhh', 'hmm', 'aa', 'aaa', 'ah', 'eh', 'er', 'erm']); // hinglish-ok: sounds he makes, matched in the transcript
-const TALK = keys(['matlab', 'basically', 'actually', 'toh', 'to', 'na', 'haan', 'acha', 'achha', 'accha', 'yaar', 'dekho', 'like', 'so', 'ok', 'okay']); // hinglish-ok: filler words he says, matched in the transcript
+const SOUND = keys(['um', 'umm', 'uh', 'uhh', 'hmm', 'ah', 'eh', 'er', 'erm']); // hinglish-ok: sounds he makes, matched in the transcript
+const LONG_A = /^a{3,}$/; // "aaa", "aaaa": a sound; "aa" alone is the verb "come"
+const TALK = keys(['matlab', 'basically', 'actually', 'toh', 'to', 'na', 'haan', 'acha', 'achha', 'accha', 'yaar', 'dekho', 'so', 'ok', 'okay', 'aa']); // hinglish-ok: filler words he says, matched in the transcript
+// These answer a question or close a line on purpose ("Kya ye free hai? Haan, ..."; "... hai, ok."): kept there.
+const ANSWER = keys(['haan', 'na', 'ok', 'okay', 'dekho']); // hinglish-ok: words that answer or close a line
 const RETAKE = keys(['sorry', 'wait', 'dobara', 'retake', 'phirse']); // hinglish-ok: words he says before saying a line again
-// Hindi says these twice on purpose ("dheere dheere", "alag alag"): one of them is never a slip.
-const TWICE_ON_PURPOSE = keys(['dheere', 'alag', 'saath', 'baar', 'kya', 'kaun', 'kahan', 'jaldi', 'thoda', 'bahut', 'kabhi', 'sab', 'ek', 'apne', 'chhote', 'bade']); // hinglish-ok: Hindi reduplication
+// One word said twice is a slip only for these small words ("main main"); any other is emphasis ("bilkul bilkul").
+const SLIP_WORDS = keys(['main', 'mujhe', 'hum', 'ye', 'yeh', 'wo', 'woh', 'aap', 'tum', 'is', 'us', 'ka', 'ki', 'ke', 'ko', 'se', 'mein', 'par', 'aur', 'the', 'a', 'i', 'we', 'you', 'it', 'of', 'in']); // hinglish-ok: function words a speaker repeats by mistake
 const WHY = Object.freeze({ sound: 'filler', talk: 'filler', retake: 'retake word', repeat: 'said twice' });
 
 export const LOOSE_GAP = 0.25; // s: a talk filler with this much quiet on both sides stands alone
 export const REPEAT_WITHIN = 2.5; // s: the second copy starts at most this long after the first ends
-export const MAX_CUT_SHARE = 0.2; // the most of the take's words the finder cuts
+export const MAX_CUT_SHARE = 0.2; // the most of the kept lines' words the finder cuts
 const MAX_REPEAT = 4;
 const EPS = 1e-6;
 
 const keyOf = (word) => tokensOf(word.text).join(' ');
-const endsInComma = (word) => /,\s*$/.test(String(word?.text ?? ''));
+const endsIn = (re) => (word) => re.test(String(word?.text ?? '').trim());
+const endsInComma = endsIn(/,$/);
+const endsSentence = endsIn(/[.!?]$/);
+const endsQuestion = endsIn(/\?$/);
 const r2 = (x) => Math.round(x * 100) / 100;
 
-/** The word indices of each kept line, in order. */
+/** The word indices of each kept line, in time order, from one sweep over the lines sorted by start. */
 function lineIndices(words, lines) {
-  return lines.filter((l) => l.status === 'kept' && l.end > l.start)
-    .map((l) => words.flatMap((w, i) => (insideLine(w, l) ? [i] : [])))
-    .filter((idx) => idx.length);
+  const kept = lines.filter((l) => l.status === 'kept' && l.end > l.start).sort((a, b) => a.start - b.start);
+  const out = kept.map(() => []);
+  let p = 0;
+  words.forEach((w, i) => {
+    while (p < kept.length && kept[p].end + EPS < w.start) p += 1;
+    if (p < kept.length && insideLine(w, kept[p])) out[p].push(i);
+  });
+  return out.filter((idx) => idx.length);
 }
 
 function isLoose(words, i, firstOfLine) {
@@ -40,12 +52,16 @@ function isLoose(words, i, firstOfLine) {
   return before && after;
 }
 
-function kindOf(words, i, firstOfLine) {
+/** Whether word idx[k] of a line is a filler or retake word to cut. `answers`: the line follows a question. */
+function kindOf(words, idx, k, answers) {
+  const i = idx[k];
   const key = keyOf(words[i]);
-  if (isFiller(words[i].text) || SOUND.has(key)) return 'sound';
-  if (RETAKE.has(key)) return 'retake';
-  if (TALK.has(key) && isLoose(words, i, firstOfLine)) return 'talk';
-  return null;
+  if (isFiller(words[i].text) || SOUND.has(key) || LONG_A.test(key)) return 'sound';
+  const loose = () => isLoose(words, i, k === 0);
+  if (RETAKE.has(key)) return loose() ? 'retake' : null;
+  if (!TALK.has(key)) return null;
+  if (ANSWER.has(key) && (answers || k === idx.length - 1)) return null;
+  return loose() ? 'talk' : null;
 }
 
 /** How many words starting at idx[k] are said again right after (1 to 4), or 0. */
@@ -55,7 +71,8 @@ function repeatAt(words, idx, k) {
     const a = first.map((i) => keyOf(words[i]));
     const b = idx.slice(k + n, k + 2 * n).map((i) => keyOf(words[i]));
     if (a.some((x) => !x) || a.join('|') !== b.join('|')) continue;
-    if (n === 1 && TWICE_ON_PURPOSE.has(a[0])) continue;
+    if (n === 1 && !SLIP_WORDS.has(a[0])) continue;
+    if (endsSentence(words[first.at(-1)])) continue;
     if (words[idx[k + n]].start - words[first.at(-1)].end > REPEAT_WITHIN + EPS) continue;
     return n;
   }
@@ -73,10 +90,11 @@ function repeatsIn(words, idx) {
 }
 
 /** One line's cuts; none when they would cut all of it (then he leaves out the sentence himself). */
-function lineCuts(words, idx) {
-  const singles = idx.flatMap((i, k) => {
-    const kind = kindOf(words, i, k === 0);
-    return kind ? [{ firstWord: i, lastWord: i, kind, why: WHY[kind] }] : [];
+function lineCuts(words, idx, answers) {
+  const singles = [];
+  idx.forEach((i, k) => {
+    const kind = kindOf(words, idx, k, answers);
+    if (kind) singles.push({ firstWord: i, lastWord: i, kind, why: WHY[kind] });
   });
   const usable = [...singles, ...repeatsIn(words, idx)].filter((c) => {
     const span = words.slice(c.firstWord, c.lastWord + 1);
@@ -88,25 +106,31 @@ function lineCuts(words, idx) {
 
 /** Cuts sorted and joined where they overlap or touch, as new objects; a joined cut keeps the first kind and all reasons. */
 function mergeCuts(cuts) {
-  return [...cuts].sort((a, b) => a.firstWord - b.firstWord || a.lastWord - b.lastWord).reduce((out, c) => {
+  const out = [];
+  for (const c of [...cuts].sort((a, b) => a.firstWord - b.firstWord || a.lastWord - b.lastWord)) {
     const last = out.at(-1);
-    if (!last || c.firstWord > last.lastWord + 1) return [...out, { ...c }];
-    const why = [...new Set([...last.why.split(', '), c.why])].join(', ');
-    return [...out.slice(0, -1), { ...last, lastWord: Math.max(last.lastWord, c.lastWord), why }];
-  }, []);
+    if (!last || c.firstWord > last.lastWord + 1) {
+      out.push({ ...c });
+    } else {
+      const why = [...new Set([...last.why.split(', '), c.why])].join(', ');
+      out[out.length - 1] = { ...last, lastWord: Math.max(last.lastWord, c.lastWord), why };
+    }
+  }
+  return out;
 }
 
 /**
  * words: the take's words [{ text, start, end, est? }]; lines: its lines (only `status: 'kept'` ones are read).
  * Returns { cuts: [{ firstWord, lastWord, kind: 'sound'|'talk'|'repeat'|'retake', why }], stopped } where `stopped` says the
- * 20% limit (or the 100-range limit) was reached and later cuts were not made.
+ * 20% limit (of the words in kept lines) or the 100-range limit was reached and later cuts were not made.
  */
 export function findCuts(words, lines, { maxShare = MAX_CUT_SHARE, maxRanges = MAX_WORD_RANGES } = {}) {
-  const merged = mergeCuts(lineIndices(words, lines).flatMap((idx) => lineCuts(words, idx)));
-  const limit = Math.floor(words.length * maxShare);
+  const perLine = lineIndices(words, lines);
+  const found = perLine.flatMap((idx, n) => lineCuts(words, idx, n > 0 && endsQuestion(words[perLine[n - 1].at(-1)])));
+  const limit = Math.floor(perLine.reduce((sum, idx) => sum + idx.length, 0) * maxShare);
   const out = [];
   let used = 0;
-  for (const c of merged) {
+  for (const c of mergeCuts(found)) {
     const n = c.lastWord - c.firstWord + 1;
     if (used + n > limit || out.length >= maxRanges) return { cuts: out, stopped: true };
     out.push(c);
@@ -118,14 +142,17 @@ export function findCuts(words, lines, { maxShare = MAX_CUT_SHARE, maxRanges = M
 /**
  * The pauses the join will shorten: between two neighbouring kept words (inside kept lines, not cut, measured) with a gap
  * of at least rules.long. rules: one layout of scaledRules() ({ long, keep }); cuts: index ranges already cut.
- * Returns [{ afterWord, seconds, saved }] (seconds rounded to 0.01 s; saved = what the join takes out).
+ * Returns [{ afterWord, seconds, saved }] (seconds rounded to 0.01 s; saved = what the join takes out). A pause between two
+ * kept lines is counted as said; the join keeps lines of one take close together as one piece, so it shortens it too.
  */
 export function findPauses(words, lines, rules, cuts = []) {
   const isCut = (i) => cuts.some((c) => i >= c.firstWord && i <= c.lastWord);
   const kept = new Set(lineIndices(words, lines).flat().filter((i) => !isCut(i) && !words[i].est));
-  return words.slice(0, -1).flatMap((w, i) => {
-    if (!kept.has(i) || !kept.has(i + 1)) return [];
-    const gap = words[i + 1].start - w.end;
-    return gap >= rules.long - EPS ? [{ afterWord: i, seconds: r2(gap), saved: r2(gap - rules.keep) }] : [];
-  });
+  const out = [];
+  for (let i = 0; i < words.length - 1; i += 1) {
+    if (!kept.has(i) || !kept.has(i + 1)) continue;
+    const gap = words[i + 1].start - words[i].end;
+    if (gap >= rules.long - EPS) out.push({ afterWord: i, seconds: r2(gap), saved: r2(gap - rules.keep) });
+  }
+  return out;
 }

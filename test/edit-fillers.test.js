@@ -68,9 +68,57 @@ test('a word group said twice in a row cuts the first copy; a single repeated wo
   assert.deepEqual(findCuts(far.words, far.lines).cuts, []);
 });
 
-test('retake words are cut as such', () => {
-  const { words, lines } = take(['Isse aap sorry apne notes bana sakte ho.']);
-  assert.deepEqual(findCuts(words, lines).cuts, [{ firstWord: 2, lastWord: 2, kind: 'retake', why: 'retake word' }]);
+test('retake words are cut only when loose: "Isse aap, sorry, apne notes" yes; "Isko dobara run karo", "Build ka wait karo" no', () => {
+  const loose = take(['Isse aap, sorry, apne notes bana sakte ho.']);
+  assert.deepEqual(findCuts(loose.words, loose.lines).cuts, [{ firstWord: 2, lastWord: 2, kind: 'retake', why: 'retake word' }]);
+  for (const said of ['Isko dobara run karo.', 'Build ka wait karo.', 'Isse aap sorry apne notes bana sakte ho.']) {
+    const { words, lines } = take([said]);
+    assert.deepEqual(findCuts(words, lines).cuts, [], said);
+  }
+});
+
+test('"aa" is the verb "come": cut only when loose; "aaa" and longer are always cut', () => {
+  const verb = take(['Result aa gaya dekho.']);
+  assert.deepEqual(findCuts(verb.words, verb.lines).cuts, []);
+  const loose = take(['Hi, aa, dosto aaj ka video.']);
+  assert.deepEqual(findCuts(loose.words, loose.lines).cuts, [{ firstWord: 1, lastWord: 1, kind: 'talk', why: 'filler' }]);
+  const long = take(['Ye aaaa tool free hai.']);
+  assert.deepEqual(findCuts(long.words, long.lines).cuts, [{ firstWord: 1, lastWord: 1, kind: 'sound', why: 'filler' }]);
+});
+
+test('one word said twice is cut only for small function words, never for emphasis; a first copy ending a sentence is kept', () => {
+  for (const said of ['Ye very very fast hai.', 'Ye bilkul bilkul free hai.', 'Chalo chalo shuru karte hain.', 'Nahi nahi, aisa mat karo.', 'Haan haan, ye sahi hai.', 'Kal kal hi aaya.']) {
+    const { words, lines } = take([said]);
+    assert.deepEqual(findCuts(words, lines).cuts, [], said);
+  }
+  for (const said of ['Aaj hum hum seekhenge.', 'Ye kaam aap aap karo.', 'It is the the best tool.']) {
+    const { words, lines } = take([said]);
+    assert.equal(findCuts(words, lines).cuts.length, 1, said);
+  }
+  const stop = take([[['Main.'], ['Main'], ['aaya'], ['tha'], ['kal.', 0.6]]]);
+  assert.deepEqual(findCuts(stop.words, stop.lines).cuts, []);
+  const groups = take([[['Ye'], ['tool'], ['hai!'], ['ye'], ['tool'], ['hai'], ['free.', 0.6]]]);
+  assert.deepEqual(findCuts(groups.words, groups.lines).cuts, []);
+});
+
+test('talk fillers: "like" is never cut; haan/na/ok/okay/dekho stay in an answer and at the end of a line', () => {
+  const like = take(['Ye, like, free hai.']);
+  assert.deepEqual(findCuts(like.words, like.lines).cuts, []);
+  const answer = take(['Kya ye free hai?', 'Haan, ye bilkul free hai.']);
+  assert.deepEqual(findCuts(answer.words, answer.lines).cuts, []);
+  const end = take(['Ye bilkul free hai, ok.']);
+  assert.deepEqual(findCuts(end.words, end.lines).cuts, []);
+  // not an answer: the same "Haan," is a loose filler
+  const plain = take(['Ye tool free hai.', 'Haan, ye bilkul free hai.']);
+  assert.deepEqual(cutWords(plain.words, findCuts(plain.words, plain.lines).cuts), ['Haan,']);
+});
+
+test('the 20% stop counts only the words in kept lines', () => {
+  const { words, lines } = take(['Ye umm tool umm free umm hai umm sach mein yaar.', 'Wo tool bhi free hai aur bahut tez chalta hai sabke liye aaj se.']);
+  const leftOut = lines.map((l, i) => (i === 0 ? l : { ...l, status: 'left-out' }));
+  const { cuts, stopped } = findCuts(words, leftOut);
+  assert.deepEqual(cuts.map((c) => c.firstWord), [1, 3]); // floor(11 * 0.2) of the kept line, not 20% of every word
+  assert.equal(stopped, true);
 });
 
 test('never the only word of a line; never words outside kept lines or with estimated times', () => {
@@ -86,7 +134,7 @@ test('never the only word of a line; never words outside kept lines or with esti
 test('touching cuts merge into one range; its reasons are joined', () => {
   const { words, lines } = take(['Ye umm aaa tool free hai.']);
   assert.deepEqual(findCuts(words, lines).cuts, [{ firstWord: 1, lastWord: 2, kind: 'sound', why: 'filler' }]);
-  const mixed = take(['Ye umm sorry tool free hai.']);
+  const mixed = take(['Ye umm, sorry, tool free hai.']);
   assert.deepEqual(findCuts(mixed.words, mixed.lines).cuts, [{ firstWord: 1, lastWord: 2, kind: 'sound', why: 'filler, retake word' }]);
 });
 
