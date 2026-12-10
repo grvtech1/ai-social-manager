@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromLooks } from '../public/v5/features/script/script.data.js';
 import { STRINGS } from '../public/v5/strings/en.js';
-import { linesView, frameView, lookNoteView } from '../public/v5/features/script/lines.view.js';
+import { linesView, frameView, lookNotesView } from '../public/v5/features/script/lines.view.js';
 import { hooksView } from '../public/v5/features/script/hooks.view.js';
 import { stateView } from '../public/v5/features/script/state.view.js';
 import { scriptView } from '../public/v5/features/script/script.view.js';
 import { stateModel } from '../public/v5/features/script/states.model.js';
-import { lookNote } from '../public/v5/features/script/lines.model.js';
+import { lookNotes } from '../public/v5/features/script/lines.model.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const state = (over = {}, approval) => fromLooks({ ...DATA, ...over }, approval);
@@ -120,33 +120,43 @@ test('a line he can change shows its error under it; a busy line cannot be press
   assert.doesNotMatch(out.match(/data-tag="s2"[^>]*>/)[0], / disabled/);
 });
 
-test('the AI PICK note above the lines: reason + Undo with the pick\'s id; none when there is nothing to undo', () => {
-  const planned = state({ unplanned: 0, lines: DATA.lines.map((l) => ({ ...l, look: l.look ?? 'face' })) });
-  const out = String(lookNoteView(lookNote(planned, {}), { canWrite: true }));
+const ALL_PLANNED = () => state({ unplanned: 0, lines: DATA.lines.map((l) => ({ ...l, look: l.look ?? 'face' })) });
+const HAND_PICKED = () => state({ lines: DATA.lines.map((l) => ({ ...l, source: l.look ? 'owner' : null, pickId: null })) });
+
+test('the AI PICK note above the lines: reason + Undo with the pick\'s id; no notes, no markup', () => {
+  const out = String(lookNotesView(lookNotes(ALL_PLANNED(), {}), { canWrite: true }));
   assert.match(out, /<div class="pick"><span class="k">AI pick<\/span><span>Looks picked from what each line shows\.<\/span><button type="button" class="u" data-undo="pck_lookplan0001">/);
-  assert.equal(String(lookNoteView(null, { canWrite: true })), '');
+  assert.equal(String(lookNotesView([], { canWrite: true })), '');
 });
 
-test('the note while planning says "Picking looks..."; after Undo it says "Looks taken back" with a visible "Plan looks again" button', () => {
-  const s = state();
-  const planning = String(lookNoteView(lookNote(s, { planning: true }), { canWrite: true }));
+test('with a line that has no look the fixture shows the AI PICK with its Undo AND the "Some lines have no look yet" strip with Plan looks again', () => {
+  const out = String(lookNotesView(lookNotes(state(), {}), { canWrite: true }));
+  assert.match(out, /data-undo="pck_lookplan0001"/);
+  assert.match(out, /Some lines have no look yet\./);
+  assert.match(out, /<button type="button" class="btn sm y" data-act="plan">Plan looks again<\/button>/);
+  assert.ok(out.indexOf('class="pick"') < out.indexOf('pick-note'), 'the pick first, the strip under it');
+});
+
+test('the note while planning says "Picking looks..."; after Undo it says "Looks taken back" with a visible "Plan looks again" button and no Undo', () => {
+  const s = HAND_PICKED();
+  const planning = String(lookNotesView(lookNotes(s, { planning: true }), { canWrite: true }));
   assert.match(planning, /role="status" aria-live="polite">Picking looks\.\.\.</);
-  const undone = String(lookNoteView(lookNote(s, { undone: true }), { canWrite: true }));
+  const undone = String(lookNotesView(lookNotes(s, { undone: true }), { canWrite: true }));
   assert.match(undone, /Looks taken back/);
   assert.match(undone, /<button type="button" class="btn sm y" data-act="plan">Plan looks again<\/button>/);
   assert.doesNotMatch(undone, /data-undo/);
-  const missing = String(lookNoteView(lookNote(s, {}), { canWrite: true }));
+  const missing = String(lookNotesView(lookNotes(s, {}), { canWrite: true }));
   assert.match(missing, /Some lines have no look yet\./);
   assert.match(missing, /data-act="plan"/);
 });
 
 test('on the phone: no Undo and a disabled "Plan looks again"; the AI\'s words stay readable', () => {
-  const planned = state({ unplanned: 0, lines: DATA.lines.map((l) => ({ ...l, look: l.look ?? 'face' })) });
-  const note = String(lookNoteView(lookNote(planned, {}), { canWrite: false }));
+  const note = String(lookNotesView(lookNotes(ALL_PLANNED(), {}), { canWrite: false }));
   assert.match(note, /Looks picked from what each line shows\./);
   assert.doesNotMatch(note, /data-undo/);
-  assert.match(String(lookNoteView({ kind: 'undone' }, { canWrite: false })), /data-act="plan" disabled/);
+  assert.match(String(lookNotesView([{ kind: 'undone' }], { canWrite: false })), /data-act="plan" disabled/);
 });
+
 
 test('hooksView: "Pick a hook", the AI PICK note (no Undo without an id), 3 cards with words, reason and checks, the chosen one pressed, and the topic', () => {
   const out = String(hooksView(state(), {}));
