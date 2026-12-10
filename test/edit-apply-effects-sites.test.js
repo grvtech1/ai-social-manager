@@ -1,4 +1,4 @@
-// R5 P6: the effects carry covers ALL addVersion callers (25 in src/ on 24 Nov 2026; 26 since 3 Dec: riso/file/import-finished.js files a finished riso episode), not only Apply and restore,
+// R5 P6: the effects carry covers ALL addVersion callers (25 in src/ on 24 Nov 2026; 26 since 3 Dec: riso/file/import-finished.js files a finished riso episode; 28 since 10 Dec: content/recording-start.js makes a recording-first video and its lines), not only Apply and restore,
 // because the hook sits inside addVersion's own transaction and addVersion is the only writer of content_versions.
 import './helpers.js';
 import test from 'node:test';
@@ -25,10 +25,10 @@ test('addVersion is the only code that writes a version, and it has the carry ho
   assert.ok(at('saveEffectsCarry(') < at("db.audit(actor, 'content.version'"), 'saved before the transaction ends');
 });
 
-test('every one of the 26 callers uses that addVersion (imported from store.js); none has its own copy', () => {
+test('every one of the 28 callers uses that addVersion (imported from store.js); none has its own copy', () => {
   const callers = sources.filter((s) => s.file !== 'content/store.js' && /\baddVersion\(/.test(s.text));
   assert.ok(callers.length >= 17, `${callers.length} files call addVersion`);
-  assert.equal(callers.reduce((n, s) => n + (s.text.match(/\baddVersion\(/g) ?? []).length, 0), 26, 'a new caller is covered too; update this number when one is added');
+  assert.equal(callers.reduce((n, s) => n + (s.text.match(/\baddVersion\(/g) ?? []).length, 0), 28, 'a new caller is covered too; update this number when one is added');
   // A caller may get addVersion injected (appMods) instead of importing it: then the file that builds
   // appMods must import the real one from store.js and hand that same function in.
   const INJECTED = { 'riso/file/import-finished.js': 'jobs/handlers.js' };
