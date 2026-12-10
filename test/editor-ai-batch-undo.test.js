@@ -192,7 +192,7 @@ test('aiFirstPass: insert texts are cleaned card text, at most 3, never Paper or
   const out = aiFirstPass({ takeId: 'tk', words: STEPS, lines: LINES, proposals, rules: scaledRules(1).face });
   const inserts = out.commands.filter((c) => c.type === 'insert.set');
   assert.equal(inserts.length, MAX_AI_INSERTS);
-  assert.deepEqual(inserts.map((c) => c.text), ['Step 1: Apna document upload', 'Step 2: Settings kholo', 'notes, script, video']);
+  assert.deepEqual(inserts.map((c) => c.text), ['Step 1: Document upload karo', 'Step 2: Settings kholo', 'notes, script, video']);
   assert.ok(inserts.every((c) => c.look === 'text' && c.why && c.why.length <= 160));
   assert.ok(inserts.every((c) => STEPS[c.toWord].end - STEPS[c.fromWord].start >= 0.8));
   assert.ok(out.commands.length <= MAX_BATCH);

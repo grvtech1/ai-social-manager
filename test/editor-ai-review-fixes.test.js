@@ -25,7 +25,7 @@ test('real director output: the 60 s fixture gets no card (no "step N", no list 
   assert.equal(none.summary.inserts, 0);
   const howTo = recordingVideo(STEPS);
   const { draft, summary } = runAiPass(howTo.db, howTo.settings, howTo.id, howTo.draft.rev);
-  assert.deepEqual(insertTexts(draft), ['Step 1: Apna document upload', 'Step 2: Settings kholo', 'notes, script, video']);
+  assert.deepEqual(insertTexts(draft), ['Step 1: Document upload karo', 'Step 2: Settings kholo', 'notes, script, video']);
   assert.ok(insertTexts(draft).every((t) => t.length <= 120));
   assert.ok(insertTexts(draft).slice(0, 2).every((t) => t.length <= 28));
   assert.equal(summary.inserts, 3);
@@ -50,12 +50,30 @@ test('a step card needs the literal "step N" and a label from the next words; in
   assert.deepEqual(pass(gap, [{ move: 'step-card', anchor: { wordIdx: 0, phrase: 'step 5' }, params: { step: 5 }, duration: 2.5 }]).map((c) => c.text), ['Step 5: Settings kholo']);
 });
 
+test('no step card when the "N" word ends the phrase (, . ! ?) or a pause of 0.3 s follows it', () => {
+  const card = (words, n) => pass(words, [{ move: 'step-card', anchor: { wordIdx: 0, phrase: `step ${n}` }, params: { step: n }, duration: 2.5 }]);
+  assert.deepEqual(card(said('Step 4. Ab settings kholo phir.'), 4), []);
+  assert.deepEqual(card(said('Step 4, settings kholo phir.'), 4), []);
+  const paused = said('Step 6 settings kholo phir save.').map((w, i) => (i >= 2 ? { ...w, start: w.start + 0.3, end: w.end + 0.3 } : w));
+  assert.deepEqual(card(paused, 6), []);
+});
+
+test('a step card over 28 characters is not made (never clipped)', () => {
+  const words = said('Step 2 settings mein jaake save karo.');
+  assert.deepEqual(pass(words, [{ move: 'step-card', anchor: { wordIdx: 0, phrase: 'step 2' }, params: { step: 2 }, duration: 2.5 }]), []);
+});
+
 test('a list card needs three items or more, skips an item that is only its ordinal word, and keeps items of up to 3 words', () => {
   const words = said('Pehla notes, doosra script, teesra video, chautha teesra.');
   const list = (items) => ({ move: 'checklist', anchor: { wordIdx: 0, phrase: 'pehla' }, params: { items }, duration: 2.5 });
   assert.deepEqual(pass(words, [list(['notes,', 'script,', 'video,', 'chautha'])]).map((c) => c.text), ['notes, script, video']);
   assert.deepEqual(pass(words, [list(['notes,', 'script'])]), []);
   assert.deepEqual(pass(words, [list(['notes,', 'script', 'a long item of words'])]), []);
+  // one item over 3 words refuses the card (never dropped quietly)
+  assert.deepEqual(pass(words, [list(['notes,', 'script,', 'video,', 'a long item of words'])]), []);
+  // a joined text over the card limit gives no card (never cut mid-word)
+  const long = Array.from({ length: 8 }, (_, k) => `item${k} abcdefghij abcdefghij`);
+  assert.deepEqual(pass(words, [list(long)]), []);
 });
 
 // --- M6: after an inverse "Undo AI edit" ---

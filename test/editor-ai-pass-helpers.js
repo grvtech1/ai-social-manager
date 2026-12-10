@@ -45,8 +45,8 @@ export function wordsOf(said) {
 /** A short how-to recording: "step 1 ... step 2 ..." and a spoken list of three, with one "umm". */
 export const STEPS = wordsOf([
   ['Aaj main aapko umm do steps mein video banana sikhata hoon.', 0.6],
-  ['Step 1 apna document upload karo.', 0.6],
-  ['Step 2, ye settings kholo aur Hindi chuno.', 0.6],
+  ['Step 1 document upload karo.', 0.6],
+  ['Step 2 ye settings kholo aur Hindi chuno.', 0.6],
   ['Pehla notes, doosra script, teesra video.', 0.6],
   ['Bas itna hi, follow karna mat bhoolna.', 0.4],
 ]);

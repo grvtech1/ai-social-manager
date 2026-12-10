@@ -24,6 +24,7 @@ const CARD_WHY = Object.freeze({
 });
 const STEP_PHRASE = /^step (\d{1,2})$/i;
 const STEP_TEXT_MAX = 28;
+const CARD_TEXT_MAX = 120; // the editor's insert text limit
 const LABEL_WORDS = 4;
 const LABEL_GAP = 0.3; // s: a pause this long ends a step's label
 const LIST_MIN = 3;
@@ -51,28 +52,42 @@ function labelWords(words, line, from) {
   return out;
 }
 
-/** "Step 2: Settings kholo": only for the spoken "step N", with a label left after the particles; at most 28 characters. */
-function stepText(words, line, p) {
-  const n = STEP_PHRASE.exec(String(p.anchor?.phrase ?? '').trim())?.[1];
-  if (!n) return null;
-  let label = labelWords(words, line, p.anchor.wordIdx + 2).map(trimPunct).filter(Boolean);
-  while (label.length && LEAD_PARTICLES.has(plain(label[0]))) label = label.slice(1);
-  for (;;) {
-    while (label.length && TAIL_PARTICLES.has(plain(label.at(-1)))) label = label.slice(0, -1);
-    if (!label.length) return null;
-    const text = cleanCardText(`Step ${Number(n)}: ${capital(label.join(' '))}`);
-    if (text && text.length <= STEP_TEXT_MAX) return text;
-    label = label.slice(0, -1);
-  }
+/** Whether the label may start right after "step N": the N word does not end the phrase and no pause follows it. */
+function labelFollows(words, line, at) {
+  const nWord = words[at + 1];
+  const next = words[at + 2];
+  if (!nWord || !next || !insideLine(next, line)) return false;
+  if (/[,.!?।]$/u.test(String(nWord.text).trim())) return false;
+  return next.start - nWord.end < LABEL_GAP - EPS;
 }
 
-/** "notes, script, video": three items or more, each of up to 3 words as he said it; an item that is only its ordinal is left out. */
+/**
+ * "Step 2: Settings kholo": only for the spoken "step N" followed at once by his words, with a label left after the
+ * particles, and at most 28 characters; a longer one is no card (never clipped).
+ */
+function stepText(words, line, p) {
+  const n = STEP_PHRASE.exec(String(p.anchor?.phrase ?? '').trim())?.[1];
+  if (!n || !labelFollows(words, line, p.anchor.wordIdx)) return null;
+  let label = labelWords(words, line, p.anchor.wordIdx + 2).map(trimPunct).filter(Boolean);
+  while (label.length && LEAD_PARTICLES.has(plain(label[0]))) label = label.slice(1);
+  while (label.length && TAIL_PARTICLES.has(plain(label.at(-1)))) label = label.slice(0, -1);
+  if (!label.length) return null;
+  const text = cleanCardText(`Step ${Number(n)}: ${capital(label.join(' '))}`, Infinity);
+  return text && text.length <= STEP_TEXT_MAX ? text : null;
+}
+
+/**
+ * "notes, script, video": three items or more as he said them; an item that is only its ordinal is left out. Any other
+ * item over 3 words, or a joined text over the card limit, is no card (never dropped quietly, never cut mid-word).
+ */
 function listText(p) {
   const items = (p.params?.items ?? [])
     .filter((x) => typeof x === 'string')
-    .map((x) => trimPunct(cleanCardText(x) ?? ''))
-    .filter((x) => x && !ORDINALS.has(plain(x)) && x.split(' ').length <= LIST_ITEM_WORDS);
-  return items.length >= LIST_MIN ? cleanCardText(items.join(', ')) : null;
+    .map((x) => trimPunct(cleanCardText(x, Infinity) ?? ''))
+    .filter((x) => x && !ORDINALS.has(plain(x)));
+  if (items.length < LIST_MIN || items.some((x) => x.split(' ').length > LIST_ITEM_WORDS)) return null;
+  const text = items.join(', ');
+  return text.length <= CARD_TEXT_MAX ? text : null;
 }
 
 /** The words a card covers: from its anchor word to the last word of the same line within its length (0.8 to 20 s). */
