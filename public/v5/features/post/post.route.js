@@ -160,14 +160,15 @@ export async function mount(view, route) {
     const fields = st.typed[key];
     $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? fields.caption : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
     const save = $('[data-cap="save"]');
-    if (save) save.disabled = !dirty();
+    if (save) save.disabled = !dirty() || st.capBusy;
     const undo = $('#p-cap .ft [data-cap="cancel"]');
-    if (undo) undo.disabled = !changed();
+    if (undo) undo.disabled = !changed() || st.capBusy;
     drawHead(); // an unsaved caption holds the main button (the head is outside the caption: the focus stays in the field)
   }, { signal: stop.signal });
 
   // ---- Caption ----
   async function captionAction(kind) {
+    if (st.capBusy) return; // one save at a time
     if (kind === 'cancel') { set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg) }); drawCaption(); drawHead(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }

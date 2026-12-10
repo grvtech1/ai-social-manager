@@ -56,6 +56,7 @@ describe('v5 Home in the browser', { skip }, () => {
   let send;
   let base;
   let postId = process.env.V5_SHOTS_POST ?? null; // with V5_SHOTS_DATA: the video the Post shots show
+  let capId = null; // a second seeded video for the caption saves
   const errors = [];
   let held = null; // null = Fetch-paused requests get a 503; an array = they wait here until the test continues them
 
@@ -94,6 +95,7 @@ describe('v5 Home in the browser', { skip }, () => {
         createContentItem(db, { title, series: 'ai-in-30', pillar: 'tutorial', state });
       }
       postId = await seedPostVideo(db);
+      capId = await seedPostVideo(db); // the caption saves take its OK away, so they get their own video
       db.close();
     }
     const port = 23000 + Math.floor(Math.random() * 400) * 2;
@@ -240,9 +242,9 @@ describe('v5 Home in the browser', { skip }, () => {
   });
 
   // ---- v5 Post (PR 2): #/post/<id> ----
-  const openPost = async (width, height) => {
+  const openPost = async (width, height, id = postId) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await send('Page.navigate', { url: `${base}/#/post/${postId}` });
+    await send('Page.navigate', { url: `${base}/#/post/${id}` });
     await wait('document.readyState === "complete" && document.querySelectorAll(".pl").length === 3 && !document.getElementById("view").hasAttribute("aria-busy")');
     await sleep(400);
   };
@@ -430,6 +432,43 @@ describe('v5 Home in the browser', { skip }, () => {
     const posts = await evalJs(`fetch("/api/posts").then((r) => r.json()).then((j) => j.data.filter((p) => p.content_id === ${JSON.stringify(postId)}).map((p) => p.platform + ":" + p.state).sort())`);
     assert.deepEqual(posts, ['instagram:scheduled', 'youtube:scheduled']);
     assert.match(await evalJs('document.querySelector("[data-pf=instagram]").closest(".pl").textContent'), /Already scheduled on Instagram/);
+    assert.deepEqual(errors, []);
+  });
+
+  // ---- caption saves (their own video: a save takes the OK away) ----
+  const versionsOf = (id) => evalJs(`fetch("/api/content/${id}").then((r) => r.json()).then((j) => j.data.versions.length)`);
+  const typeCaption = async (text) => {
+    await evalJs('document.getElementById("cap-text").focus()');
+    await send('Input.insertText', { text });
+  };
+
+  it('Post: typing while a caption saves keeps Save off; the save makes a new version and Save greys out', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900, capId);
+    const before = await versionsOf(capId);
+    await typeCaption(' Pehla.');
+    await wait('document.querySelector("[data-cap=save]").disabled === false');
+    await evalJs('document.querySelector("[data-cap=save]").click()');
+    await wait('Boolean(document.querySelector("[data-cap=confirm]"))');
+    const list = await hold(`*/api/content/${capId}/package`);
+    try {
+      await evalJs('document.querySelector("[data-cap=confirm]").click()');
+      await waitHeld(list);
+      await typeCaption(' Doosra.');
+      assert.equal(await evalJs('document.querySelector("[data-cap=save]").disabled'), true, 'Save stays off while saving');
+      await evalJs('(() => { const b = document.querySelector("[data-cap=save]"); b.disabled = false; b.click(); })()');
+      await sleep(300);
+      assert.equal(list.length, 1, 'a second press while saving sends nothing');
+      assert.equal(await evalJs('document.querySelector("#p-cap .confirm")'), null, 'and asks nothing');
+    } finally {
+      await release();
+    }
+    await wait('document.querySelector("#p-cap .say")?.textContent === "Caption saved as a new version. Approve the video again before it posts."');
+    assert.equal(await versionsOf(capId), before + 1, 'one new version');
+    assert.equal(await evalJs('document.querySelector("[data-cap=save]").disabled'), true, 'Save greys out: nothing left to save');
+    const shown = await evalJs('document.getElementById("cap-text").value');
+    assert.match(shown, /Pehla\./, 'the saved words are shown');
+    assert.doesNotMatch(shown, /Doosra/, 'words typed during the save were not saved');
+    assert.equal(await evalJs('document.getElementById("post-go").disabled'), true, 'the new version has no OK yet');
     assert.deepEqual(errors, []);
   });
 });
