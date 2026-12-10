@@ -58,6 +58,23 @@ test('linesView: a line with no look yet has no tag, a plain "Pick a look" butto
   assert.match(row, /<span class="fr none"><\/span>/);
 });
 
+test('linesView: a look this screen does not know is shown as an "Other look" tag with a plain note, and can still be changed', () => {
+  const odd = fromLooks({ ...DATA, lines: DATA.lines.map((l) => (l.lineId === 's2' ? { ...l, look: 'hologram' } : l)) });
+  const out = String(linesView(odd, {}));
+  const row = out.match(/<div class="ln"[^>]*data-line="s2">.*?<\/div><\/div>/s)[0];
+  assert.match(row, /<button type="button" class="tag" data-look="other" data-tag="s2"[^>]*>Other look<\/button>/);
+  assert.match(row, /<small class="why">This look is not known to this screen<\/small>/);
+  assert.doesNotMatch(row, /hologram/, 'the raw key is not shown');
+  assert.doesNotMatch(row, /Pick a look/);
+});
+
+test('scriptView: a ready script with no valid lines shows a plain message and Try again, not an empty list', () => {
+  const out = String(scriptView(state({ lines: [], lineCount: 0, unplanned: 0 }), {}, { id: 'cnt_1' }));
+  assert.match(out, /<h2>This script has no lines<\/h2>/);
+  assert.match(out, /data-act="retry">Try again<\/button>/);
+  assert.doesNotMatch(out, /class="lines"/);
+});
+
 test('linesView: the AI\'s reason is shown on its lines; his own picks show "Your pick" and no AI reason', () => {
   const out = String(linesView(state(), {}));
   assert.match(out, /<small class="why">A real page backs this line\.<\/small>/);

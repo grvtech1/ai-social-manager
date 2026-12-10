@@ -7,14 +7,14 @@ const S = STRINGS.script;
 const KEYS = new Set(LOOKS.map((l) => l.key));
 // Looks no engine makes yet: he may pick them, and the screen says they are made in the Make step.
 const MADE_LATER = new Set(['3d', 'riso']);
-const COUNT_KEYS = Object.freeze([...LOOKS.map((l) => l.key), 'none']);
+const COUNT_KEYS = Object.freeze([...LOOKS.map((l) => l.key), 'other', 'none']);
 
 export const linesWithoutLook = (state) => (state.lines ?? []).filter((l) => l.look === null).length;
 
-/** { face, 3d, screen, riso, clip, text, none }: how many lines use each look, and how many have none yet. */
+/** { face, 3d, screen, riso, clip, text, other, none }: how many lines use each look, a look this screen does not know ('other'), and none yet. */
 export function lookCounts(lines) {
   const counts = Object.fromEntries(COUNT_KEYS.map((k) => [k, 0]));
-  for (const l of lines) counts[l.look ?? 'none'] += 1;
+  for (const l of lines) counts[l.look === null ? 'none' : l.unknownLook ? 'other' : l.look] += 1;
   return Object.freeze(counts);
 }
 

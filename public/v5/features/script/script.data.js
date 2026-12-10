@@ -25,13 +25,15 @@ const frameOf = (f) => {
   return Object.freeze({ kind, url: kind === 'none' || kind === 'card' ? null : ownPath(f.url), text: orNull(f?.text), real: f?.real === true });
 };
 
+// A look key this screen does not know (a newer server) stays as it is and is flagged: the line is planned, not "missing".
 const lineOf = (l, i) => Object.freeze({
   lineId: l.lineId,
   n: Number.isInteger(l.n) ? l.n : i + 1,
   role: text(l.role),
   narration: text(l.narration),
   at: seconds(l.at),
-  look: KNOWN_LOOKS.has(l.look) ? l.look : null,
+  look: orNull(l.look),
+  ...(orNull(l.look) && !KNOWN_LOOKS.has(l.look) ? { unknownLook: true } : {}),
   source: l.source === 'ai' || l.source === 'owner' ? l.source : null,
   reason: text(l.reason),
   rev: int(l.rev, 0),

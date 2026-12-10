@@ -61,7 +61,18 @@ test('a damaged answer gives an empty state that says "unknown": no throw, no bl
   }
 });
 
-test('odd values are cleaned: unknown look or source -> null, bad numbers -> safe ones, a frame address that is not this app\'s own is dropped', () => {
+test('a look key this screen does not know is kept (planned, never "missing forever") and flagged; known looks carry no flag', () => {
+  const s = fromLooks({ ...DATA, unplanned: 0, lines: [{ ...DATA.lines[0], look: 'hologram' }, { ...DATA.lines[1] }] });
+  assert.equal(s.lines[0].look, 'hologram');
+  assert.equal(s.lines[0].unknownLook, true);
+  assert.equal('unknownLook' in s.lines[1], false);
+  assert.equal(s.unplanned, 0);
+  const none = fromLooks({ ...DATA, unplanned: undefined, lines: [{ ...DATA.lines[0], look: 'hologram' }, { ...DATA.lines[1], look: null }] });
+  assert.equal(none.unplanned, 1, 'only a line with no look at all is still to plan');
+  assert.equal(fromLooks({ ...DATA, lines: [{ ...DATA.lines[0], look: '' }] }).lines[0].look, null);
+});
+
+test('odd values are cleaned: unknown source -> null, bad numbers -> safe ones, a frame address that is not this app\'s own is dropped', () => {
   const s = fromLooks({
     ...DATA,
     lines: [
@@ -73,7 +84,7 @@ test('odd values are cleaned: unknown look or source -> null, bad numbers -> saf
     ],
   });
   const [a, b, c, d, e] = s.lines;
-  assert.deepEqual({ at: a.at, look: a.look, source: a.source, reason: a.reason, rev: a.rev, pickId: a.pickId }, { at: null, look: null, source: null, reason: '', rev: 0, pickId: null });
+  assert.deepEqual({ at: a.at, look: a.look, source: a.source, reason: a.reason, rev: a.rev, pickId: a.pickId }, { at: null, look: 'neon', source: null, reason: '', rev: 0, pickId: null });
   assert.equal(a.frame.url, null);
   assert.equal(b.frame.kind, 'none');
   assert.equal(c.frame.url, null);

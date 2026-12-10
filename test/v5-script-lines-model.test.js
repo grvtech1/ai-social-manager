@@ -12,8 +12,10 @@ const state = () => fromLooks(DATA);
 const deepFreeze = (o) => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(deepFreeze); } return o; };
 
 test('lookCounts: how many lines use each look, and how many have none yet', () => {
-  assert.deepEqual(lookCounts(state().lines), { face: 2, '3d': 1, screen: 1, riso: 1, clip: 1, text: 1, none: 1 });
-  assert.deepEqual(lookCounts([]), { face: 0, '3d': 0, screen: 0, riso: 0, clip: 0, text: 0, none: 0 });
+  assert.deepEqual(lookCounts(state().lines), { face: 2, '3d': 1, screen: 1, riso: 1, clip: 1, text: 1, other: 0, none: 1 });
+  assert.deepEqual(lookCounts([]), { face: 0, '3d': 0, screen: 0, riso: 0, clip: 0, text: 0, other: 0, none: 0 });
+  const odd = fromLooks({ ...DATA, lines: [{ ...DATA.lines[0], look: 'hologram' }, DATA.lines[1]] });
+  assert.deepEqual(lookCounts(odd.lines), { face: 0, '3d': 0, screen: 0, riso: 0, clip: 0, text: 1, other: 1, none: 0 }, 'a look this screen does not know counts as "other", never as NaN');
 });
 
 test('headline: "8 lines · about 48 seconds"; one line is singular; unknown length leaves the seconds out', () => {

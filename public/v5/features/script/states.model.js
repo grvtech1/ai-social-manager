@@ -14,9 +14,10 @@ const make = (kind, text, button, extra = {}) => Object.freeze({ kind, title: te
 /** Plain words for a failed script: the server's reason when it gave one, else a fixed sentence. */
 const reasonOf = (error) => (typeof error === 'string' && error.trim() ? error.trim() : S.failed.reasonFallback);
 
-export function stateModel(script, { id }) {
+/** lineCount (optional): the number of lines the screen could read. A ready script with none gets a plain "no lines" state. */
+export function stateModel(script, { id, lineCount }) {
   switch (script?.state) {
-    case 'ready': return null;
+    case 'ready': return lineCount === 0 ? make('empty', S.empty, fix(S.empty.fix, 'retry')) : null;
     case 'none': return make('none', S.none, fix(S.none.fix, 'write'));
     case 'writing': return make('writing', S.writing, fix(S.writing.fix, 'reload', { quiet: true }));
     case 'failed': return make('failed', S.failed, fix(S.failed.fix, 'retry'), { reason: reasonOf(script.error) });

@@ -27,7 +27,7 @@ function headView(state) {
 
 export function scriptView(state, ui = {}, { id }) {
   const top = scriptTopView(state);
-  const model = stateModel(state.script, { id });
+  const model = stateModel(state.script, { id, lineCount: state.lines.length });
   if (model) return html`<div class="script-page">${top}${stateView(model, { busy: ui.stateBusy === true, canWrite: state.canWrite })}</div>`;
   const notes = lookNotes(state, { planning: ui.planning === true, undone: ui.undone === true });
   return html`<div class="script-page">${top}${headView(state)}
