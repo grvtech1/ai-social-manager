@@ -63,6 +63,14 @@ test('the search filters rows by title (any case) and the counts follow it', () 
   assert.equal(buildBoard(videos, { search: '' }).searching, false);
 });
 
+test('a row says whether the Edit screen can open it (GET /api/content editable: his recording or a lines video)', () => {
+  const videos = buildVideos({ items: [item('a', 'rendered', { editable: true }), item('b', 'rendered'), item('c', 'rendered', { editable: 'yes' })] });
+  const rows = buildBoard(videos).columns[1].rows;
+  assert.equal(rows.find((r) => r.id === 'a').editable, true);
+  assert.equal(rows.find((r) => r.id === 'b').editable, false);
+  assert.equal(rows.find((r) => r.id === 'c').editable, false, 'only a real true');
+});
+
 test('only a same-origin cover reaches a row', () => {
   const videos = buildVideos({ items: [item('a', 'approved', { coverUrl: '/files/media/a/cover.png' }), item('b', 'approved', { coverUrl: 'https://evil.example/x.png' })] });
   const rows = buildBoard(videos).columns[2].rows;

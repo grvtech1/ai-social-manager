@@ -76,6 +76,7 @@ export function toVideo(item, { posts = [], jobs = [], learned = false } = {}) {
     state: item.state, reason: item.state_reason ?? '', updatedAt: item.updated_at ?? '', sample: Boolean(item.sample), versionId, approvalId: item.approvalId ?? null, targets: Object.freeze(targetsOf(item)),
     // the Videos list (newest first, with the picture and the topic): none of these changes a stage or a number
     createdAt: item.created_at ?? '', renderedAt: item.renderedAt ?? null, coverUrl: coverOf(item.coverUrl), topic: String(item.topic ?? ''),
+    editable: item.editable === true, // the v5 Edit screen can open it (GET /api/content, src/web/content-list.js)
     posts: freezeAll(currentPosts(posts, versionId)),
     jobs: freezeAll(jobs.map(toJob).filter((j) => ACTIVE_JOB.has(j.status))),
     learned: Boolean(learned),

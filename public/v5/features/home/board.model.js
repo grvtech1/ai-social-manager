@@ -28,7 +28,7 @@ function noteOf(video, s) {
 
 const toRow = (video) => {
   const s = stageOf(video);
-  return Object.freeze({ id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl ?? null, stage: s, note: noteOf(video, s), tone: TONE[s] ?? '' });
+  return Object.freeze({ id: video.id, title: video.title, lang: video.lang, coverUrl: video.coverUrl ?? null, stage: s, note: noteOf(video, s), tone: TONE[s] ?? '', editable: video.editable === true });
 };
 
 /**
