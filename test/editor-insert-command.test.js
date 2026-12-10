@@ -41,6 +41,15 @@ test('set with the same fromWord replaces; clear removes it and leaves no empty 
   assert.ok(sameProject(start, cleared));
 });
 
+test('clearing the only insert of a package with no other edit settings leaves no empty editSettings', () => {
+  const bare = baseProject();
+  delete bare.package.editSettings;
+  const start = deepFreeze(createEditProject(bare.package));
+  const cleared = run(run(start, set(0, 3)), clear(0));
+  assert.equal('editSettings' in cleared.package, false);
+  assert.ok(sameProject(start, cleared));
+});
+
 test('inserts are kept sorted by their start', () => {
   const a = run(baseProject(), set(10, 12));
   const b = run(a, set(0, 2));
