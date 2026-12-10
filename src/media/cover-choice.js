@@ -178,6 +178,9 @@ const coverRef = (c) => (c && RUN_NAME.test(String(c.run ?? '')) && COVER_ID.tes
  */
 function recordAiCover(db, render, actor, before, after, reason) {
   if (OWNER_ACTORS.includes(actor)) return;
+  // The same cover chosen again changes nothing: no note. (His own re-pick of the cover the AI chose is not detected here: the
+  // Script screen confirms before he does that.)
+  if (before && after && before.run === after.run && before.id === after.id) return;
   try {
     recordPick(db, { contentId: render.content_id, versionId: render.version_id, kind: 'cover', target: render.id, before, after, reason, actor });
   } catch (err) {
@@ -185,7 +188,11 @@ function recordAiCover(db, render, actor, before, after, reason) {
   }
 }
 
-/** Why `target` ({ run, id } or null: no cover) cannot become this render's cover right now, in plain words; null when it can. For Undo's dry check. */
+/**
+ * Why `target` ({ run, id } or null: no cover) cannot become this render's cover right now: { message, code } in plain words, or
+ * null when it can. code is 'cover_gone' (the candidate was pruned: the automatic cover is still possible), else the AppError's
+ * code. For Undo's dry check.
+ */
 export function coverChoiceProblem(db, renderId, target = null) {
   try {
     const render = renderFor(db, renderId);
@@ -195,9 +202,9 @@ export function coverChoiceProblem(db, renderId, target = null) {
       ? listCoverRuns(render.dir).find((r) => r.run === target.run)?.candidates.find((c) => c.id === target.id)
       : null;
     const file = candidate && realFileIn(path.join(render.dir, 'covers'), path.join(render.dir, 'covers', target.run, `cover-${target.id}-${candidate.look}.png`));
-    return file ? null : 'That cover is gone';
+    return file ? null : { message: 'That cover is gone', code: 'cover_gone' };
   } catch (err) {
-    if (err instanceof AppError) return err.message;
+    if (err instanceof AppError) return { message: err.message, code: err.code };
     throw err;
   }
 }

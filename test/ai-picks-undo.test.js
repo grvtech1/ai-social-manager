@@ -38,6 +38,19 @@ test('when the restore refuses (409), the pick is NOT marked undone: both happen
   assert.equal(getPick(db, pick.id).undoneAt, null);
 });
 
+test('a dry check that throws (any kind) is "not undoable" with a plain reason: listViews never throws for one pick', () => {
+  const db = freshDb('undo');
+  const settings = settingsFor(db);
+  const { item } = seedItem(db, settings, { chosen: 1 });
+  recordPick(db, { contentId: item.id, kind: 'hook', target: 'hook', before: { index: 0, text: HOOKS[0].text }, after: { index: 1, text: HOOKS[1].text }, reason: 'hook' });
+  recordPick(db, { contentId: item.id, kind: 'look', target: 'looks', before: [], after: [{ line_id: 's1', rev: 1 }], reason: 'look' });
+  const broken = { ...db, get: (sql, ...p) => { if (/FROM content_items|FROM line_looks/.test(sql)) throw new Error('boom: C:\\secret\\path'); return db.get(sql, ...p); }, all: (sql, ...p) => { if (/FROM line_looks/.test(sql)) throw new Error('boom'); return db.all(sql, ...p); } };
+  const views = listViews({ db: broken, settings, log: quiet }, item.id);
+  assert.equal(views.length, 2);
+  assert.ok(views.every((v) => !v.undoable && /cannot be checked now/.test(v.why)));
+  assert.doesNotMatch(JSON.stringify(views), /boom|secret/);
+});
+
 test('listViews: public views of a video\'s picks, newest first, each with the dry check', () => {
   const db = freshDb('undo');
   const settings = settingsFor(db);

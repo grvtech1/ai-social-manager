@@ -10,7 +10,7 @@ import { freshDb } from './helpers.js';
 import { chooseCover, clearCover } from '../src/media/cover-choice.js';
 import { getPick, listPicks } from '../src/ai-picks/store.js';
 import { undoPick, checkUndo } from '../src/ai-picks/undo.js';
-import { pickView } from '../src/ai-picks/view.js';
+import { listViews, pickView } from '../src/ai-picks/view.js';
 import { parseJson } from '../src/core/util.js';
 import { RUN, RUN2, quiet, seedRender } from './p1b-fixtures.js';
 
@@ -136,6 +136,40 @@ test('the stored pick and its public view never hold a file path or a folder', a
     assert.ok(!text.includes(renderDir), text);
     assert.doesNotMatch(text, /[A-Za-z]:[\\/]|\.png|\/Users\//, text);
   }
+});
+
+test('the AI choosing the cover that is already chosen changes nothing, so it writes no pick', async () => {
+  const db = freshDb('undo-cover');
+  const { renderId, item } = await seedRender(db);
+  chooseCover(db, renderId, { run: RUN, id: '1A' }, 'claude-code');
+  chooseCover(db, renderId, { run: RUN, id: '1A' }, 'claude-code');
+  assert.equal(listPicks(db, item.id).length, 1);
+  chooseCover(db, renderId, { run: RUN, id: '1B' }, 'claude-code');
+  assert.equal(listPicks(db, item.id).length, 2);
+});
+
+test('the dry check says an approved video will hold its post (the cover is part of the approval): revokesApproval', async () => {
+  const db = freshDb('undo-cover');
+  const { settings, renderId, item, version } = await seedRender(db);
+  chooseCover(db, renderId, { run: RUN, id: '1A' }, 'claude-code');
+  const [pick] = listPicks(db, item.id);
+  assert.equal(checkUndo(ctxOf(db, settings), pick).revokesApproval, false);
+  db.run('UPDATE content_items SET approved_version_id = ? WHERE id = ?', version.id, item.id);
+  assert.deepEqual({ ...checkUndo(ctxOf(db, settings), pick) }, { undoable: true, why: '', revokesApproval: true });
+});
+
+test('a pick that cannot be checked is "not undoable" with a plain reason, is logged, and never breaks the list', async () => {
+  const db = freshDb('undo-cover');
+  const { settings, renderId, item } = await seedRender(db);
+  chooseCover(db, renderId, { run: RUN, id: '1A' }, 'claude-code');
+  chooseCover(db, renderId, { run: RUN, id: '1B' }, 'claude-code');
+  const logged = [];
+  const broken = { ...db, get: (sql, ...p) => { if (/FROM renders/.test(sql)) throw new Error('disk image is malformed'); return db.get(sql, ...p); } };
+  const views = listViews({ db: broken, settings, log: (...a) => logged.push(a) }, item.id);
+  assert.equal(views.length, 2);
+  assert.ok(views.every((v) => v.undoable === false && v.why === 'This cover cannot be checked now.' && v.revokesApproval === false));
+  assert.doesNotMatch(JSON.stringify(views), /malformed/);
+  assert.ok(logged.length >= 1 && /malformed/.test(JSON.stringify(logged)));
 });
 
 test('a failure to record never stops the cover choice; it is written to the audit log', async () => {

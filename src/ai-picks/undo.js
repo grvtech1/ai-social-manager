@@ -33,5 +33,14 @@ export function undoPick(ctx, id, { by = 'owner' } = {}) {
 export function checkUndo(ctx, pick) {
   const handler = handlerOf(pick.kind);
   if (!handler) return Object.freeze({ undoable: false, why: 'This kind of AI pick cannot be undone here.', revokesApproval: false });
-  return Object.freeze(handler.check(ctx, pick));
+  try {
+    return Object.freeze(handler.check(ctx, pick));
+  } catch (err) {
+    // One damaged pick never breaks the list: it is reported as not undoable, and the detail stays in the server log.
+    const log = ctx.log;
+    const message = `AI pick ${pick.id} could not be checked: ${err.message}`;
+    if (typeof log === 'function') log(message, null, 'warn');
+    else log?.warn?.(message);
+    return Object.freeze({ undoable: false, why: 'This pick cannot be checked now.', revokesApproval: false });
+  }
 }
