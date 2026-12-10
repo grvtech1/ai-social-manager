@@ -178,14 +178,23 @@ export async function mount(view, route) {
     set({ capStep: 'edit', capBusy: true }); drawCaption();
     try {
       await calls.savePackage(id, checked.pkg);
-      set({ capBusy: false });
-      await load();
-      if (!here()) return;
-      $('#p-cap .say').textContent = C.saved;
     } catch (err) {
       if (!here()) return;
       set({ capBusy: false, capError: fmt(C.failed, { why: why(err) }) }); drawCaption();
+      return;
     }
+    set({ capBusy: false });
+    try {
+      await load();
+    } catch {
+      // Saved, but the fresh copy did not come: show the saved words as saved (no second version by accident) and no OK (a new version has none).
+      if (!here()) return;
+      set({ data: Object.freeze({ ...st.data, pkg: checked.pkg, approvalId: null }), capError: C.savedNoRefresh });
+      drawCaption(); drawHead();
+      return;
+    }
+    if (!here()) return;
+    $('#p-cap .say').textContent = C.saved;
   }
 
   // ---- Cover ----

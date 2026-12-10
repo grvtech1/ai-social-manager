@@ -131,6 +131,7 @@ export const STRINGS = Object.freeze({
     undo: 'Cancel',
     saved: 'Caption saved as a new version. Approve the video again before it posts.',
     failed: 'Could not save the caption: {why}',
+    savedNoRefresh: 'Saved, but the page could not refresh. Reload to see it.',
     warn: 'Changing the caption needs a new OK',
     warnWhy: 'Saving makes a new version of this video and takes away your OK. You approve it again before it can post.',
     confirm: 'Save and approve again later',

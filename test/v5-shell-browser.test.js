@@ -471,4 +471,30 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.equal(await evalJs('document.getElementById("post-go").disabled'), true, 'the new version has no OK yet');
     assert.deepEqual(errors, []);
   });
+
+  /** Presses Save, and "yes" when the video still has an OK (the first save of a test run alone). */
+  const pressSave = async () => {
+    await wait('document.querySelector("[data-cap=save]").disabled === false');
+    await evalJs('document.querySelector("[data-cap=save]").click()');
+    await sleep(200);
+    await evalJs('document.querySelector("[data-cap=confirm]")?.click()');
+  };
+
+  it('Post: a caption that saved but whose page refresh failed says so (not "could not save")', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900, capId);
+    const before = await versionsOf(capId);
+    await typeCaption(' Teesra.');
+    await send('Fetch.enable', { patterns: [{ urlPattern: `*/api/content/${capId}` }] }); // the reload after the save gets a 503
+    try {
+      await pressSave();
+      await wait('document.querySelector("#p-cap .say")?.textContent.length > 0');
+      assert.equal(await evalJs('document.querySelector("#p-cap .say").textContent'), 'Saved, but the page could not refresh. Reload to see it.');
+    } finally {
+      await send('Fetch.disable');
+    }
+    assert.equal(await versionsOf(capId), before + 1, 'the save did happen');
+    assert.equal(await evalJs('document.querySelector("[data-cap=save]").disabled'), true, 'nothing left to save: no second version by accident');
+    assert.equal(await evalJs('document.getElementById("post-go").disabled'), true, 'the new version has no OK yet');
+    assert.deepEqual(errors, []);
+  });
 });
