@@ -1,6 +1,7 @@
 // App v5 P1A (PR 2): the Post screen renderers. Pure: model in, markup out (core/html.js escapes every value). No style attributes.
 import { html } from '../../core/html.js';
 import { aiPick } from '../../ui/ai-pick.js';
+import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { LIMITS } from './caption.model.js';
 
@@ -51,3 +52,52 @@ export function coverView(model, { step = 'edit', error = '' } = {}) {
   const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}" aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${fmt(V.one, { n: i + 1 })}"><img src="${c.url}" alt="" loading="lazy" decoding="async"></button>`);
   return html`<div class="covers">${items}</div>${model.aiPick ? aiPick({ reason: model.aiPick.reason, undoId: 'cover' }) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${step === 'warn' ? confirmView({ title: V.warn, why: V.warnWhy, yes: V.confirm, no: V.cancel, attr: 'cv' }) : ''}`;
 }
+
+const P = STRINGS.post;
+const LOGO = Object.freeze({ instagram: 'ig', youtube: 'yt', facebook: 'fb' });
+
+/** Script, Make or Record, Edit (done) and Post (now): the video's stages, Post being this screen. */
+export function stageTrackView() {
+  const last = P.stageNames.length - 1;
+  const steps = P.stageNames.map((name, i) => (i < last
+    ? html`<li class="st done">${icon('check', { small: true })}<span>${name}</span></li>`
+    : html`<li class="st now" aria-current="step"><b>${i + 1}</b><span>${name}</span></li>`));
+  return html`<ol class="steps" aria-label="${P.stages}">${steps}</ol>`;
+}
+
+/** The screen's top row: back to My videos, the video title, the stage track. */
+export const postTopView = ({ title, lang = '' }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView()}</div>`;
+
+/** The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip. */
+export function headView({ line, action, busy = false }) {
+  const off = action.disabled || busy;
+  const attrs = off ? html` disabled${action.reason ? html` aria-describedby="post-why"` : ''}` : '';
+  return html`<section class="phead"><div><h2>${P.heading}</h2><p class="line">${line}</p></div>
+<div class="acts"><button type="button" class="btn k" id="post-go"${attrs}>${icon(action.mode === 'now' ? 'send' : 'cal', { small: true })}${busy ? P.sending : action.label}</button>
+${action.disabled && action.reason ? html`<p class="why" id="post-why">${action.reason}</p>` : ''}<span id="post-done" role="status" aria-live="polite"></span></div></section>`;
+}
+
+/** The 3 platform rows: logo, name, note or reason, the On/Off switch in words; Facebook's "Make the Facebook version" when it can. */
+export function platformsView(rows, { fbBusy = false } = {}) {
+  return html`<div class="plats">${rows.map((r) => {
+    const fix = r.fix === 'make'
+      ? html`<button type="button" class="btn sm y" data-fbfix="make"${fbBusy ? html` disabled` : ''}>${fbBusy ? P.makingFb : P.makeFb}</button>`
+      : '';
+    const tg = html`<button type="button" class="tg${r.on ? ' on' : ''}" role="switch" aria-checked="${r.on ? 'true' : 'false'}" data-pf="${r.key}" aria-label="${r.name}"${r.canPost ? '' : html` disabled`}>${r.on ? P.on : P.off}</button>`;
+    return html`<div class="pl${r.canPost ? '' : ' bad'}"><span class="lg lg-${r.key}">${icon(LOGO[r.key])}</span><div><b>${r.name}</b><span class="d">${r.canPost ? r.note : r.reason}</span></div><div class="rt">${fix}${tg}</div></div>`;
+  })}</div>`;
+}
+
+/** When: Now, the next free day at his usual time (or his planned time), or Pick a time (day and time fields). */
+export function whenView({ choice = 'slot', slotLabel = '', planned = false, picked = { date: '', time: '' } }) {
+  const opt = (key, title, note, disabled = false) => html`<button type="button" class="wn${choice === key ? ' on' : ''}" data-when="${key}" aria-pressed="${choice === key ? 'true' : 'false'}"${disabled ? html` disabled` : ''}><b>${title}</b><span>${note}</span></button>`;
+  const fields = choice === 'pick'
+    ? html`<div class="pick-at"><div><label class="fl" for="pick-date">${P.day}</label><input class="in" id="pick-date" type="date" value="${picked.date}"></div><div><label class="fl" for="pick-time">${P.time}</label><input class="in" id="pick-time" type="time" value="${picked.time}"></div></div>`
+    : '';
+  return html`<div class="when">${opt('now', P.now, P.nowNote)}${opt('slot', slotLabel || P.noSlot, planned ? P.plannedNote : P.slotNote, !slotLabel)}${opt('pick', P.pick, P.pickNote)}</div>${fields}`;
+}
+
+/** His real video in a light frame, the cover as its poster; nothing is loaded until he presses play. */
+export const previewView = ({ videoUrl, posterUrl = null }) => (videoUrl
+  ? html`<div class="phone"><video class="screen" src="${videoUrl}"${posterUrl ? html` poster="${posterUrl}"` : ''} controls preload="none" playsinline></video></div>`
+  : html`<div class="phone empty"><p>${P.noVideo}</p></div>`);

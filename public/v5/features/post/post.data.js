@@ -1,0 +1,53 @@
+// App v5 P1A (PR 2): the Post screen's inputs from the existing API answers. Pure and immutable.
+// detail = GET /api/content/:id, accounts = GET /api/accounts, settings = GET /api/settings .settings, posts = GET /api/posts (all videos).
+import { currentApproval } from '../../../v2/features/videos/publishing.model.js';
+import { nextFreeSlot } from '../../../js/publish-spacing.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { PLATFORM_ORDER } from './post.model.js';
+
+const P = STRINGS.post;
+const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+const DEFAULT_TIME = '18:30'; // the same default as the v2 publish sheet
+
+/** The posts that block a platform: published ones of any version, and open ones of the current version (the server's rules). */
+const blockingPosts = (posts, versionId) => posts.filter((p) => p.state === 'published' || !versionId || !p.version_id || p.version_id === versionId);
+
+export function fromDetail({ detail, accounts = null, settings, posts = [], now = Date.now() }) {
+  const item = detail?.item ?? {};
+  const versionId = detail?.version?.id ?? item.current_version_id ?? null;
+  const pub = settings?.publishing ?? {};
+  const tz = pub.timezone;
+  const duration = Number(detail?.render?.duration_s);
+  const slot = nextFreeSlot(posts, { contentId: item.id, now, time: pub.postTimes?.youtube ?? DEFAULT_TIME, tz, plannedAt: item.scheduled_at ?? null });
+  return Object.freeze({
+    id: item.id ?? null,
+    title: String(item.title ?? ''),
+    lang: item.language === 'hinglish' ? 'hi-Latn' : '',
+    renderId: detail?.render?.id ?? null,
+    approvalId: (detail?.item && currentApproval({ ...detail, approvals: detail.approvals ?? [] })?.id) ?? null,
+    pkg: detail?.version?.package ?? null,
+    videoUrl: detail?.urls?.video ?? null,
+    posterUrl: detail?.urls?.cover ?? null,
+    tz,
+    slot: Object.freeze(slot),
+    rowsInput: Object.freeze({
+      targets: Array.isArray(item.targetPlatforms) ? item.targetPlatforms : [],
+      enabled: Array.isArray(pub.platforms) ? pub.platforms : [],
+      accounts,
+      media: Object.freeze({ durationS: duration > 0 ? duration : null, fbReady: Boolean(detail?.urls?.fb), fbNeedsReview: Boolean(detail?.urls?.fbNeedsReview) }),
+      posts: blockingPosts(Array.isArray(detail?.posts) ? detail.posts : [], versionId),
+      pkg: detail?.version?.package ?? null,
+    }),
+  });
+}
+
+const names = (rows) => LIST.format(PLATFORM_ORDER.filter((k) => rows.some((r) => r.key === k)).map((k) => P.platform[k]));
+
+/** 'Instagram and YouTube are ready. Facebook is off: see why below.' */
+export function headLine(rows) {
+  const ready = rows.filter((r) => r.canPost);
+  const off = rows.filter((r) => !r.canPost);
+  if (!ready.length) return P.noneReady;
+  const first = fmt(ready.length === 1 ? P.readyOne : P.readyMany, { names: names(ready) });
+  return off.length ? `${first} ${fmt(off.length === 1 ? P.offOne : P.offMany, { names: names(off) })}` : first;
+}
