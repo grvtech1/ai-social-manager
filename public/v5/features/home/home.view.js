@@ -35,7 +35,9 @@ const thumb = (row, colKey) => {
   return html`<span class="fr sc">${icon(colKey === 'scripts' ? 'pen' : 'film')}</span>`;
 };
 
-const titleOf = (row, colKey) => (colKey === 'ready' ? html`<a class="vl" href="#/post/${encodeURIComponent(row.id)}">${row.title}</a>` : row.title);
+// Ready videos open the Post screen; videos being made open the Edit screen (P1C).
+const LINK = Object.freeze({ ready: 'post', making: 'edit' });
+const titleOf = (row, colKey) => (LINK[colKey] ? html`<a class="vl" href="#/${LINK[colKey]}/${encodeURIComponent(row.id)}">${row.title}</a>` : row.title);
 const rowView = (row, colKey) => html`<li class="vi">${thumb(row, colKey)}<div><b${row.lang ? html` lang="${row.lang}"` : ''}>${titleOf(row, colKey)}</b><div class="m">${row.tone ? html`<span class="chip ${row.tone}">${row.note}</span>` : row.note}</div></div></li>`;
 
 /** The 4 columns. `expanded`: column keys showing every row. */

@@ -90,6 +90,7 @@ export const STRINGS = Object.freeze({
     noneReady: 'No platform can take this video yet: see why below.',
     heading: 'Ready to post',
     back: 'My videos',
+    backToEdit: 'Back to edit',
     stages: 'Stages',
     stageNames: Object.freeze(['Script', 'Make or Record', 'Edit', 'Post']),
     where: 'Where',

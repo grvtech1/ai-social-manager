@@ -1,0 +1,40 @@
+// App v5 P1C (PR C4): the insert panel on the right. Pure. The chosen insert ("Insert 2 0:17 - 0:24"), its words, the AI
+// PICK note with Undo (an AI insert only), and "Show over these words": Text card, 3D, Real screen, Paper drawing (last;
+// he picks it, the AI never does), No insert. 3D and Real screen say what they wait for. A sentence with no insert
+// can get one from the same buttons.
+import { html } from '../../core/html.js';
+import { aiPick } from '../../ui/ai-pick.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { lineTime, insertSpan, clockText } from './clock.model.js';
+
+const E = STRINGS.edit;
+const LOOKS = Object.freeze(['text', '3d', 'screen', 'paper', 'none']);
+const WAITS = Object.freeze({ '3d': E.waits3d, screen: E.waitsScreen });
+const PICTURE = Object.freeze({ '3d': 'look-3d', screen: 'look-screen', paper: 'look-riso' });
+
+function lookButton(look, current) {
+  const on = look === current;
+  const frame = look === 'text' ? html`<span class="fr ecard"><span>${E.looks.text}</span></span>`
+    : look === 'none' ? html`<span class="fr none">${E.looks.none}</span>`
+      : html`<span class="fr ${PICTURE[look]}"></span>`;
+  return html`<button type="button" class="op${on ? ' on' : ''}" data-look="${look}" aria-pressed="${on ? 'true' : 'false'}">${frame}<span class="nm"><b>${E.looks[look]}</b>${on ? html`<span class="use">${E.inUse}</span>` : ''}</span>${WAITS[look] ? html`<span class="wt">${WAITS[look]}</span>` : ''}</button>`;
+}
+
+const looksView = (current) => html`<h3 class="sh">${E.showOver}</h3><div class="opts">${LOOKS.map((l) => lookButton(l, current))}</div>`;
+
+/** { doc, clock, selected: { insert: n } | { line: k } | null } -> the panel. */
+export function insertPanelView({ doc, clock, selected }) {
+  const ins = selected?.insert ? doc.inserts.find((x) => x.n === selected.insert) : null;
+  if (ins) {
+    const span = insertSpan(doc, clock, ins);
+    const words = doc.words.slice(ins.fromWord, ins.toWord + 1).map((w) => w.text).join(' ');
+    return html`<div class="ih"><b>${fmt(E.insert, { n: ins.n })}</b><span class="tm">${span ? `${clockText(span.from)} - ${clockText(span.to)}` : E.allCut}</span></div>
+<p class="quote">"${words}"</p>${ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : ''}${looksView(ins.look)}`;
+  }
+  const line = Number.isInteger(selected?.line) ? doc.lines[selected.line] : null;
+  if (line && line.kind === 'kept') {
+    const words = line.words.filter((i) => doc.words[i].kept).map((i) => doc.words[i].text).join(' ');
+    return html`<div class="ih"><b>${fmt(E.lineTitle, { at: clockText(lineTime(doc, clock, line)) })}</b></div><p class="quote">"${words}"</p>${looksView('none')}`;
+  }
+  return html`<p class="muted pickline">${E.pickLine}</p>`;
+}

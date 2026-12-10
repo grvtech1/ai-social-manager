@@ -64,17 +64,18 @@ export function coverView(model, { step = 'edit', error = '', canMake = false, m
 const P = STRINGS.post;
 const LOGO = Object.freeze({ instagram: 'ig', youtube: 'yt', facebook: 'fb' });
 
-/** Script, Make or Record, Edit (done) and Post (now): the video's stages, Post being this screen. */
-export function stageTrackView() {
-  const last = P.stageNames.length - 1;
-  const steps = P.stageNames.map((name, i) => (i < last
-    ? html`<li class="st done">${icon('check', { small: true })}<span>${name}</span></li>`
-    : html`<li class="st now" aria-current="step"><b>${i + 1}</b><span>${name}</span></li>`));
+/** Script, Make or Record, Edit and Post: the video's stages. `now` = the index of this screen (default Post); later ones are open. */
+export function stageTrackView(now = P.stageNames.length - 1) {
+  const steps = P.stageNames.map((name, i) => {
+    if (i < now) return html`<li class="st done">${icon('check', { small: true })}<span>${name}</span></li>`;
+    if (i === now) return html`<li class="st now" aria-current="step"><b>${i + 1}</b><span>${name}</span></li>`;
+    return html`<li class="st next"><b>${i + 1}</b><span>${name}</span></li>`;
+  });
   return html`<ol class="steps" aria-label="${P.stages}">${steps}</ol>`;
 }
 
-/** The screen's top row: back to My videos, the video title, the stage track. */
-export const postTopView = ({ title, lang = '' }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView()}</div>`;
+/** The screen's top row: back to My videos, the video title, the stage track, and (with an id) "Back to edit". */
+export const postTopView = ({ title, lang = '', id = null }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView()}${id ? html`<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a>` : ''}</div>`;
 
 /** The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip. */
 export function headView({ line, action, busy = false }) {

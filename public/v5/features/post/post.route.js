@@ -67,7 +67,7 @@ export async function mount(view, route) {
   };
   const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang })); syncCapButtons(); };
   const drawAll = () => {
-    $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang }));
+    $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
     drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
