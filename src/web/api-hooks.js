@@ -15,10 +15,11 @@ import { currentVersion } from '../content/store.js';
 import { hookChecksFor } from '../qc/hook.js';
 import { ok, readJson } from './http.js';
 
-// His natural speaking pace (src/media/takes.js PACE, src/qc/hook.js WORDS_PER_SECOND).
-const WORDS_PER_SECOND = 2.6;
-// A hook that takes more than this to say will likely lose viewers before it finishes.
-const HOOK_WARN_SECONDS = 3;
+// His natural speaking pace (src/media/takes.js PACE, src/qc/hook.js WORDS_PER_SECOND), and the time a hook may take: more than
+// that likely loses viewers before it finishes. The Script screen (src/looks/service.js) reads the same numbers.
+export const HOOK_READ = Object.freeze({ wordsPerSecond: 2.6, warnSeconds: 3 });
+const WORDS_PER_SECOND = HOOK_READ.wordsPerSecond;
+const HOOK_WARN_SECONDS = HOOK_READ.warnSeconds;
 
 const wordCount = (t) => String(t ?? '').split(/\s+/).filter(Boolean).length;
 

@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "error": null,
+  "data": {
+    "script": { "state": "ready", "error": null, "jobId": null },
+    "title": "Gemini ab aapka kaam khud karega",
+    "lang": "hinglish",
+    "madeAs": "ai",
+    "seconds": 48,
+    "lineCount": 8,
+    "unplanned": 1,
+    "canWrite": true,
+    "lines": [
+      { "lineId": "s1", "n": 1, "role": "hook", "narration": "Gemini ab aapka kaam khud karega? Free mein.", "at": 0, "look": "face", "source": "ai", "reason": "You say this to the camera.", "rev": 1,
+        "frame": { "kind": "take", "url": "/api/takes/ast_face01/frame?t=1", "text": null, "real": true }, "pickId": "pck_lookplan0001" },
+      { "lineId": "s2", "n": 2, "role": "point", "narration": "Naya feature: Tasks. Kaam likho, wo karega.", "at": 4, "look": "text", "source": "ai", "reason": "One big fact, shown as a card.", "rev": 1,
+        "frame": { "kind": "card", "url": null, "text": "Tasks", "real": true }, "pickId": "pck_lookplan0001" },
+      { "lineId": "s3", "n": 3, "role": "point", "narration": "Gemini app kholo, Tasks pe jao.", "at": 9, "look": "screen", "source": "ai", "reason": "A real page backs this line.", "rev": 1,
+        "frame": { "kind": "page", "url": "/files/pages/gemini-tasks.png", "text": null, "real": true }, "pickId": "pck_lookplan0001" },
+      { "lineId": "s4", "n": 4, "role": "point", "narration": "India mein free hai, bina subscription.", "at": 15, "look": "3d", "source": "owner", "reason": "", "rev": 2,
+        "frame": { "kind": "sample", "url": "/v5/looks/d3a.jpg", "text": null, "real": false }, "pickId": null },
+      { "lineId": "s5", "n": 5, "role": "point", "narration": "Pehle plan banata hai, phir step by step.", "at": 21, "look": "riso", "source": "owner", "reason": "", "rev": 1,
+        "frame": { "kind": "sample", "url": "/v5/looks/riso.jpg", "text": null, "real": false }, "pickId": null },
+      { "lineId": "s6", "n": 6, "role": "point", "narration": "Aap chai piyo, kaam ho raha hai.", "at": 28, "look": "clip", "source": "ai", "reason": "This line shows a moment from real life.", "rev": 1,
+        "frame": { "kind": "sample", "url": "/v5/looks/clip.jpg", "text": null, "real": false }, "pickId": "pck_lookplan0001" },
+      { "lineId": "s7", "n": 7, "role": "point", "narration": "India mein abhi US ke baad aa raha hai.", "at": 34, "look": null, "source": null, "reason": "", "rev": 0,
+        "frame": { "kind": "none", "url": null, "text": null, "real": false }, "pickId": null },
+      { "lineId": "s8", "n": 8, "role": "cta", "narration": "Aap kya karwaoge? Comment karo.", "at": 41, "look": "face", "source": "ai", "reason": "You say this to the camera.", "rev": 1,
+        "frame": { "kind": "take", "url": "/api/takes/ast_face01/frame?t=1", "text": null, "real": true }, "pickId": "pck_lookplan0001" }
+    ],
+    "hooks": [
+      { "index": 0, "text": "Gemini ab aapka kaam khud karega? Free mein.", "rationale": "Famous name first, then a promise. Same shape as your best video.", "checksPassed": 4, "checksTotal": 4, "chosen": true, "overTime": false },
+      { "index": 1, "text": "Free mein assistant? Gemini ka naya Tasks", "rationale": "Good, but \"assistant\" is vague.", "checksPassed": 3, "checksTotal": 4, "chosen": false, "overTime": false },
+      { "index": 2, "text": "Ye feature India mein aa gaya hai", "rationale": "No name, no problem: weak in the first 2 s.", "checksPassed": 2, "checksTotal": 4, "chosen": false, "overTime": true }
+    ],
+    "hookPick": { "reason": "Famous name first, then a promise. Same shape as your best video.", "undoId": null },
+    "looks": [
+      { "key": "face", "label": "Your face", "tag": "t-face", "mixable": true },
+      { "key": "3d", "label": "3D", "tag": "t-3d", "mixable": true },
+      { "key": "screen", "label": "Real screen", "tag": "t-scr", "mixable": true },
+      { "key": "riso", "label": "Paper drawing", "tag": "t-riso", "mixable": false },
+      { "key": "clip", "label": "AI clip", "tag": "t-clip", "mixable": true },
+      { "key": "text", "label": "Text card", "tag": "t-text", "mixable": true }
+    ]
+  }
+}
