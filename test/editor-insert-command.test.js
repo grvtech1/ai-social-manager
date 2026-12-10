@@ -70,8 +70,8 @@ test('an insert that overlaps another insert of the same take is refused', () =>
 });
 
 test('a range outside the take or outside kept lines is refused', () => {
-  assert.throws(() => run(baseProject(), set(40, 99)), /measured words/);
-  assert.throws(() => run(baseProject(), set(5, 4)), /measured words/);
+  assert.throws(() => run(baseProject(), set(40, 99)), /That word is not in this take\./);
+  assert.throws(() => run(baseProject(), set(5, 4)), /The range ends before it starts\./);
   assert.throws(() => run(baseProject(), set(50, 53)), /inside kept sentences/);
   const dropped = run(baseProject(), { type: 'line.decision', lineId: 's2:1', decision: 'drop' });
   assert.throws(() => run(dropped, set(16, 19)), /inside kept sentences/);

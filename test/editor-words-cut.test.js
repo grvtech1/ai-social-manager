@@ -72,8 +72,8 @@ test('cutting every word of a line is refused with a plain hint', () => {
 test('estimated words, missing words, reversed ranges and a missing take are refused', () => {
   const est = takeWords(60).map((w) => ({ ...w, est: true }));
   assert.throws(() => run(baseProject(), cut([{ firstWord: 1, lastWord: 2 }]), ctx({ takeWords: est })), /measured words/);
-  assert.throws(() => run(baseProject(), cut([{ firstWord: 1, lastWord: 99 }])), /measured words/);
-  assert.throws(() => run(baseProject(), cut([{ firstWord: 3, lastWord: 2 }])), /measured words/);
+  assert.throws(() => run(baseProject(), cut([{ firstWord: 1, lastWord: 99 }])), /That word is not in this take\./);
+  assert.throws(() => run(baseProject(), cut([{ firstWord: 3, lastWord: 2 }])), /The range ends before it starts\./);
   assert.throws(() => run(baseProject(), cut([{ firstWord: 1, lastWord: 2 }]), ctx({ takeWords: undefined })), /measured words/);
 });
 
