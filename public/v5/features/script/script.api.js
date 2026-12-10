@@ -1,0 +1,47 @@
+// App v5 P1B (PR B4): the Script screen's calls. `api(method, path, body)` is v2's transport (CSRF, timeouts, ApiError); it returns the
+// answer's `data` and throws an ApiError with the server's plain message and hint. Looks and Undo are the new endpoints (P1B B3);
+// the hook choice and the script rewrite already exist (src/web/api-hooks.js, api-content.js).
+import { STRINGS } from '../../strings/en.js';
+
+const enc = encodeURIComponent;
+const MAX_INSTRUCTIONS = 600; // the length the server keeps (regenerate in src/web/api-content.js)
+
+/**
+ * { looks, approved, scheduled }. The looks must load. The video page is read only for its approval: when it cannot be read
+ * the video counts as approved, so the screen asks before a change rather than taking an OK away without a word.
+ */
+export async function loadScript(api, id) {
+  const [looks, detail] = await Promise.all([
+    api('GET', `/api/content/${enc(id)}/looks`),
+    api('GET', `/api/content/${enc(id)}`).catch(() => null),
+  ]);
+  const item = detail?.item;
+  return { looks, approved: item ? Boolean(item.approved_version_id) : true, scheduled: item?.state === 'scheduled' };
+}
+
+const instructionsOf = (text) => (typeof text === 'string' ? text.trim().slice(0, MAX_INSTRUCTIONS) : '');
+
+export const scriptApi = (api) => Object.freeze({
+  looks: (id) => api('GET', `/api/content/${enc(id)}/looks`),
+  // A look change writes no version: it never takes an OK away. `rev` = the line's rev the screen saw (0 when it had no look).
+  setLook: (id, lineId, look, rev) => api('PUT', `/api/content/${enc(id)}/looks/${enc(lineId)}`, { look, rev }),
+  // Plans a look for every line that has none; the answer is { planned, pickId }.
+  plan: (id) => api('POST', `/api/content/${enc(id)}/looks/plan`, {}),
+  // Puts back what the AI changed (looks, hook or cover): the pick's id is on its AI PICK note.
+  undo: (pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo`, {}),
+  // A new version: the OK is taken back and a render starts (src/web/api-hooks.js).
+  chooseHook: (id, index) => api('POST', `/api/content/${enc(id)}/hooks/choose`, { index }),
+  // Writes the script again (a new version). No instructions = "write it" and "try again".
+  regenerate: (id, instructions) => {
+    const text = instructionsOf(instructions);
+    return api('POST', `/api/content/${enc(id)}/regenerate`, { stage: 'script', ...(text ? { instructions: text } : {}) });
+  },
+});
+
+/** The server's plain message and its hint, nothing else (no code, no stack). */
+export function plainError(err) {
+  const message = typeof err?.message === 'string' ? err.message.trim() : '';
+  if (!message) return STRINGS.script.failedGeneric;
+  const hint = typeof err?.hint === 'string' ? err.hint.trim() : '';
+  return hint ? `${message} ${hint}` : message;
+}
