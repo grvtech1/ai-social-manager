@@ -58,6 +58,22 @@ export function putOwnerRow(db, { contentId, lineId, versionId, look, textHash, 
 }
 
 /**
+ * Put back a saved row exactly as it was (all its columns, its rev too), or remove the line's row when `row` is null: only
+ * when the table row still has `expectedRev` (nothing wrote to it since). Returns true when it did, false when the row had
+ * moved on (or `row` is not a row this table could hold). Used by Undo; call it inside the Undo's transaction.
+ */
+export function restoreRow(db, contentId, lineId, expectedRev, row) {
+  const current = lineRow(db, contentId, lineId);
+  if (!current || current.rev !== expectedRev) return false;
+  if (row === null) return db.run('DELETE FROM line_looks WHERE content_id = ? AND line_id = ? AND rev = ?', contentId, lineId, expectedRev).changes === 1;
+  const sound = row && row.line_id === lineId && isLook(row.look) && SOURCES.includes(row.source) && typeof row.text_hash === 'string' && Number.isSafeInteger(row.rev) && row.rev >= 0
+    && ['version_id', 'reason', 'words', 'updated_at'].every((k) => typeof row[k] === 'string');
+  if (!sound) return false;
+  return db.run('UPDATE line_looks SET version_id = ?, look = ?, source = ?, reason = ?, text_hash = ?, words = ?, rev = ?, updated_at = ? WHERE content_id = ? AND line_id = ? AND rev = ?',
+    row.version_id, row.look, row.source, row.reason, row.text_hash, row.words, row.rev, row.updated_at, contentId, lineId, expectedRev).changes === 1;
+}
+
+/**
  * Write a batch of looks in one transaction (all or nothing; inside a caller's transaction it joins it).
  * entries: [{ lineId, look, reason?, textHash, words?, rev }] where rev is the row's rev now (0 when new) and `words` are the
  * line's normalised words (wordsOf in text-hash.js).

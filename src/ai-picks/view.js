@@ -1,5 +1,8 @@
 // The public shape of an AI pick: fixed fields only, no file path, no folder, no database row. Each kind shows just enough to
 // read the note ("what changed"); the rest of before/after stays in the table for Undo.
+import { listPicks } from './store.js';
+import { checkUndo } from './undo.js';
+
 const one = (v) => (typeof v === 'string' ? v : null);
 
 const SIDE = Object.freeze({
@@ -30,4 +33,9 @@ export function pickView(pick, check = {}) {
     why: undone ? 'Already undone.' : String(check.why ?? ''),
     revokesApproval: !undone && Boolean(check.revokesApproval),
   });
+}
+
+/** The public views of a video's picks (newest first, at most 50), each with the dry check of Undo. ctx = { db, settings, log }. */
+export function listViews(ctx, contentId, options = {}) {
+  return Object.freeze(listPicks(ctx.db, contentId, options).map((pick) => pickView(pick, checkUndo(ctx, pick))));
 }

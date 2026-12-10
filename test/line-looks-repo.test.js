@@ -4,7 +4,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
-import { listRows, putOwnerRow, applyPlan } from '../src/looks/line-looks.js';
+import { listRows, putOwnerRow, applyPlan, restoreRow } from '../src/looks/line-looks.js';
 
 const C = 'cnt_1';
 const entry = (lineId, look, over = {}) => ({ lineId, look, reason: `why ${lineId}`, textHash: `h-${lineId}`, words: `words of ${lineId}`, rev: 0, ...over });
@@ -236,4 +236,27 @@ test('listRows: only this video, in line order, empty when none', () => {
   assert.deepEqual(listRows(db, C), []);
   plan(db, [entry('s2', 'face'), entry('s1', 'face')]);
   assert.deepEqual(listRows(db, C).map((r) => r.line_id), ['s1', 's2']);
+});
+
+test('restoreRow: puts a row back exactly, only while the rev is still the one given', () => {
+  const db = freshDb('looks-repo');
+  const first = owner(db, 's1', 'riso');
+  const second = owner(db, 's1', 'text', { rev: 1 });
+  assert.equal(restoreRow(db, C, 's1', 1, first), false, 'the row is at rev 2 now');
+  assert.equal(listRows(db, C)[0].look, 'text');
+  assert.equal(restoreRow(db, C, 's1', second.rev, first), true);
+  assert.deepEqual({ ...listRows(db, C)[0] }, { ...first });
+});
+
+test('restoreRow: null removes the row (rev checked); a row the table could not hold is refused and nothing changes', () => {
+  const db = freshDb('looks-repo');
+  const row = owner(db, 's1', 'face');
+  assert.equal(restoreRow(db, C, 's1', 9, null), false);
+  assert.equal(restoreRow(db, C, 's1', row.rev, { ...row, look: 'paper' }), false);
+  assert.equal(restoreRow(db, C, 's1', row.rev, { ...row, line_id: 's2' }), false);
+  assert.equal(restoreRow(db, C, 's1', row.rev, { ...row, rev: -1 }), false);
+  assert.equal(listRows(db, C).length, 1);
+  assert.equal(restoreRow(db, C, 's1', row.rev, null), true);
+  assert.equal(listRows(db, C).length, 0);
+  assert.equal(restoreRow(db, C, 's1', 1, null), false, 'no row to remove');
 });
