@@ -9,10 +9,9 @@
 // his attention at the laptop.
 
 import { AppError, invalid, notFound } from '../core/errors.js';
-import { chooseHook, opensWithChosenHook } from '../content/hook-choice.js';
-import { holdIfWaiting } from '../content/presenter-actions.js';
-import { addVersion, currentVersion, getItem } from '../content/store.js';
-import { enqueue } from '../jobs/queue.js';
+import { opensWithChosenHook } from '../content/hook-choice.js';
+import { chooseHookVersion } from '../content/hook-apply.js';
+import { currentVersion } from '../content/store.js';
 import { hookChecksFor } from '../qc/hook.js';
 import { ok, readJson } from './http.js';
 
@@ -62,25 +61,6 @@ export function registerHooks(router, ctx) {
     // A number only: Number() would turn true, "", null or [2] into an index.
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) throw invalid('index must be a non-negative integer');
 
-    const version = currentVersion(db, params.id);
-    if (!version) throw notFound('Content version');
-    const chosen = chooseHook(version.package, index);
-    if (!chosen) {
-      // The hook already in use: no new version, so the approval stays.
-      ok(res, { version: version.version_no, unchanged: true, approvalRevoked: false, captionChanged: false, waitingFor: null });
-      return;
-    }
-
-    const hadApproval = Boolean(getItem(db, params.id).approved_version_id);
-    const newVersion = addVersion(db, params.id, chosen.pkg, {
-      createdBy: 'owner',
-      note: `Hook changed to option ${index + 1}`,
-      actor: 'owner',
-    });
-    const wait = holdIfWaiting(db, getSettings(), params.id);
-    if (!wait) enqueue(db, { type: 'content.render', payload: { contentId: params.id, chain: true }, idempotencyKey: `render:${newVersion.id}`, maxAttempts: 2 });
-
-    log?.info?.(`hooks: ${params.id} hook changed to index ${index} (v${newVersion.version_no})`);
-    ok(res, { version: newVersion.version_no, unchanged: false, approvalRevoked: hadApproval, captionChanged: chosen.captionChanged, waitingFor: wait });
+    ok(res, chooseHookVersion({ db, settings: getSettings(), log }, params.id, index));
   });
 }
