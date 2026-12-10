@@ -2,6 +2,7 @@
 // finder chose it. A cut inside a piece becomes one of its cut-outs, which cut.js cuts on his sound like a slip; a cut at
 // a piece's edge moves that edge instead. The lines are not touched, so a cut word never makes its line "in no take".
 // Returns a new story; the input is never changed.
+import { fitsWords } from '../content/edit-words.js';
 
 export const EDITOR_CUT_WHY = 'cut in the editor';
 const EPS = 0.001;
@@ -40,7 +41,7 @@ function cutPiece(piece, ranges, words) {
 export function withWordCuts(story, wordCuts, wordsByTake = {}) {
   if (!wordCuts?.length) return story;
   // A range whose saved times are no longer its words' (a new transcript) is never applied: no wrong word is cut.
-  const fits = (words) => (r) => !words || (Math.abs((words[r.firstWord]?.start ?? NaN) - r.from) <= EPS && Math.abs((words[r.lastWord]?.end ?? NaN) - r.to) <= EPS);
+  const fits = (words) => (r) => !words || fitsWords(words, r.firstWord, r.lastWord, r.from, r.to);
   const rangesOf = new Map(wordCuts.map((x) => [x.takeId, x.ranges.filter(fits(wordsByTake[x.takeId])).sort((a, b) => a.from - b.from)]));
   return { ...story, pieces: story.pieces.map((p) => cutPiece(p, rangesOf.get(p.takeId) ?? [], wordsByTake[p.takeId] ?? null)) };
 }

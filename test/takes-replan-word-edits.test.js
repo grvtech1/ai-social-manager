@@ -80,5 +80,5 @@ test('a changed word only drops the edits on it; the rest stay', async () => {
   const v = currentVersion(db, item.id);
   assert.equal(v.package.takePlan.wordCuts, undefined);
   assert.deepEqual(v.package.editSettings.inserts, edited.editSettings.inserts);
-  assert.match(v.change_note, /1 cut and 0 inserts were removed/);
+  assert.match(v.change_note, /Your words changed, so 1 cut was removed\. Check the edit\./);
 });

@@ -112,7 +112,7 @@ export function applyEditorCommand(project, input, context = {}) {
   switch (command.type) {
     case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, context); break;
     case 'insert.set': pkg = setInsert(pkg, command, context); break;
-    case 'insert.clear': pkg = clearInsert(pkg, command); break;
+    case 'insert.clear': pkg = clearInsert(pkg, command, context); break;
     case 'point.move': {
       if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before changing the point order');
       const { index } = point(pkg, command.sceneId);

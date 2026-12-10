@@ -47,12 +47,13 @@ export const wordCutsOf = (plan, takeId) => (plan?.wordCuts ?? []).find((x) => x
 export const isCutIn = (ranges) => (index) => ranges.some((r) => index >= r.firstWord && index <= r.lastWord);
 
 export const STALE_WORDS = 'Your words changed. Reset the edit.';
-const TIME_MATCH = 1e-6;
-/** Whether saved word indices still name the same words: both exist and the saved times are still theirs. */
+/** s: how far a saved time may be from its word's time and still be that word (one tolerance for every word edit check). */
+export const SAME_TIME = 1e-3;
+/** Whether saved word indices still name the same words: both exist and the saved times are still theirs (within SAME_TIME). */
 export function fitsWords(words, firstWord, lastWord, from, to) {
   const a = words?.[firstWord];
   const b = words?.[lastWord];
-  return Boolean(a && b) && Math.abs(a.start - from) <= TIME_MATCH && Math.abs(b.end - to) <= TIME_MATCH;
+  return Boolean(a && b) && Math.abs(a.start - from) <= SAME_TIME && Math.abs(b.end - to) <= SAME_TIME;
 }
 
 const indicesIn = (words, line) => words.flatMap((w, i) => (insideLine(w, line) ? [i] : []));
@@ -81,7 +82,11 @@ export function applyWordCut(plan, command, { takeWords } = {}) {
     if (touched.some((l) => indicesIn(words, l).every(isCut))) throw invalid('This would cut every word of a sentence. Leave out the whole sentence instead.');
   }
   const ranges = indices.map((r) => ({ firstWord: r.firstWord, lastWord: r.lastWord, from: words[r.firstWord].start, to: words[r.lastWord].end }));
-  if (ranges.some((r) => !(r.to > r.from))) throw invalid('That word has no length in the transcript, so it cannot be cut on its own. Cut it together with a word next to it.');
+  if (ranges.some((r) => !(r.to > r.from))) {
+    throw invalid(command.cut
+      ? 'That word has no length in the transcript, so it cannot be cut on its own. Cut it together with a word next to it.'
+      : 'That word has no length in the transcript, so it cannot stay cut on its own. Keep that word too, or keep the whole cut.');
+  }
   return withTakeCuts(plan, command.takeId, ranges);
 }
 

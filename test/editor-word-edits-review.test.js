@@ -51,10 +51,10 @@ test('insert.set stores the cleaned text and refuses text that is empty after cl
 test('a word with no length cut on its own is refused in plain words', () => {
   const words = takeWords(60).map((w, i) => (i === 4 ? { ...w, end: w.start } : w));
   assert.throws(() => run(start(), cut([{ firstWord: 4, lastWord: 4 }]), ctx({ takeWords: words })), /has no length/);
-  // with a neighbour it is fine, and keeping the neighbour again is refused in the same plain words
+  // with a neighbour it is fine, and keeping the neighbour again is refused with keep advice
   const two = run(start(), cut([{ firstWord: 3, lastWord: 4 }]), ctx({ takeWords: words }));
   assert.equal(two.package.takePlan.wordCuts[0].ranges.length, 1);
-  assert.throws(() => run(two, cut([{ firstWord: 3, lastWord: 3 }], false), ctx({ takeWords: words })), /has no length/);
+  assert.throws(() => run(two, cut([{ firstWord: 3, lastWord: 3 }], false), ctx({ takeWords: words })), /has no length.*Keep that word too, or keep the whole cut/);
 });
 
 // --- LOW 3: a changed take keeps its place ---

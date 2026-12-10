@@ -45,10 +45,12 @@ export function setInsert(pkg, command, { takeWords, author = 'owner' } = {}) {
   return { ...pkg, editSettings: { ...pkg.editSettings, inserts } };
 }
 
-/** A new package without the insert of this take that starts at fromWord; an empty list is deleted. */
-export function clearInsert(pkg, command) {
+/** A new package without the insert of this take that starts at fromWord; an empty list is deleted. The AI never clears his. */
+export function clearInsert(pkg, command, { author = 'owner' } = {}) {
   const current = pkg.editSettings?.inserts ?? [];
-  if (!current.some((i) => sameInsert(i, command))) throw notFound('Insert');
+  const found = current.find((i) => sameInsert(i, command));
+  if (!found) throw notFound('Insert');
+  if (author === 'ai' && found.by === 'owner') throw invalid('This insert was made by you, so the AI cannot remove it.');
   const inserts = current.filter((i) => !sameInsert(i, command));
   const { inserts: _old, ...settings } = pkg.editSettings;
   const editSettings = inserts.length ? { ...settings, inserts } : settings;
