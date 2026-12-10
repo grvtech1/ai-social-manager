@@ -5,9 +5,9 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';
 import { stageTrackView } from '../post/post.view.js';
-import { headline, lookNote } from './lines.model.js';
+import { headline, lookNotes } from './lines.model.js';
 import { stateModel } from './states.model.js';
-import { linesView, lookNoteView } from './lines.view.js';
+import { linesView, lookNotesView } from './lines.view.js';
 import { hooksView } from './hooks.view.js';
 import { askView } from './ask.view.js';
 import { stateView } from './state.view.js';
@@ -29,8 +29,8 @@ export function scriptView(state, ui = {}, { id }) {
   const top = scriptTopView(state);
   const model = stateModel(state.script, { id });
   if (model) return html`<div class="script-page">${top}${stateView(model, { busy: ui.stateBusy === true, canWrite: state.canWrite })}</div>`;
-  const note = lookNote(state, { planning: ui.planning === true, undone: ui.undone === true });
+  const notes = lookNotes(state, { planning: ui.planning === true, undone: ui.undone === true });
   return html`<div class="script-page">${top}${headView(state)}
 <div class="sgrid">${hooksView(state, ui)}<section class="lpanel" aria-labelledby="ln-title"><div class="lh"><h3 id="ln-title">${S.linesTitle}</h3><span class="muted">${S.linesNote} · ${S.timesNote}</span></div>
-${lookNoteView(note, { canWrite: state.canWrite })}${linesView(state, ui)}${askView(state, ui)}</section></div></div>`;
+${lookNotesView(notes, { canWrite: state.canWrite })}${linesView(state, ui)}${askView(state, ui)}</section></div></div>`;
 }

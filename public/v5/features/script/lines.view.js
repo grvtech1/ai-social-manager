@@ -45,13 +45,14 @@ export function linesView(state, { menu = null, lineErrors = {}, lineBusy = null
   return html`<div class="lines" role="list">${state.lines.map((line) => rowView(state, line, { menu, lineErrors, lineBusy }))}</div>`;
 }
 
-/**
- * note = lookNote(): planning, "taken back" / "no look yet" with a visible Plan looks again, or the AI PICK with its reason and Undo.
- * canWrite false (the phone): no Undo, and Plan looks again is disabled.
- */
-export function lookNoteView(note, { canWrite }) {
-  if (!note) return html``;
+const noteView = (note, canWrite) => {
   if (note.kind === 'pick') return aiPick({ reason: note.reason, undoId: canWrite ? note.undoId : null });
   if (note.kind === 'planning') return html`<div class="pick-note" role="status" aria-live="polite">${S.planning}</div>`;
   return html`<div class="pick-note" role="status" aria-live="polite"><span>${S.note[note.kind]}</span><button type="button" class="btn sm y" data-act="plan"${canWrite ? '' : html` disabled`}>${S.note.again}</button></div>`;
-}
+};
+
+/**
+ * notes = lookNotes(): the AI PICK with its reason and Undo, and under it planning, "taken back" or "no look yet" with a visible
+ * Plan looks again. canWrite false (the phone): no Undo, and Plan looks again is disabled.
+ */
+export const lookNotesView = (notes, { canWrite }) => html`${notes.map((n) => noteView(n, canWrite))}`;

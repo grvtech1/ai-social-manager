@@ -70,13 +70,16 @@ export function setLookOptimistic(state, lineId, look) {
 }
 
 /**
- * The one note above the lines. Planning while the plan runs; "taken back" after Undo; "no look yet" when lines still have none;
- * else the AI PICK with its reason and the Undo of the first open pick that still has lines. Nothing to say: null.
+ * The notes above the lines, in order. First the AI PICK with its reason and the Undo of the first open pick that still has lines
+ * (never hidden by anything else). Then what is going on: planning while the plan runs, "taken back" after Undo, or "no look yet"
+ * when lines still have none. Nothing to say: an empty list.
  */
-export function lookNote(state, { planning = false, undone = false } = {}) {
-  if (planning) return Object.freeze({ kind: 'planning' });
-  if (undone) return Object.freeze({ kind: 'undone' });
-  if (linesWithoutLook(state) > 0) return Object.freeze({ kind: 'missing' });
+export function lookNotes(state, { planning = false, undone = false } = {}) {
+  const notes = [];
   const undoId = state.lines.find((l) => l.pickId)?.pickId ?? null;
-  return undoId ? Object.freeze({ kind: 'pick', reason: S.note.pick, undoId }) : null;
+  if (undoId) notes.push(Object.freeze({ kind: 'pick', reason: S.note.pick, undoId }));
+  if (planning) notes.push(Object.freeze({ kind: 'planning' }));
+  else if (undone) notes.push(Object.freeze({ kind: 'undone' }));
+  else if (linesWithoutLook(state) > 0) notes.push(Object.freeze({ kind: 'missing' }));
+  return Object.freeze(notes);
 }

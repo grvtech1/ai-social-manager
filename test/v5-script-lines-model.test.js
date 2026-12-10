@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromLooks } from '../public/v5/features/script/script.data.js';
 import { LOOKS } from '../public/v5/features/home/home.model.js';
-import { menuLooks, stepLook, lookCounts, headline, clock, roleText, setLookOptimistic, withLine, lookNote, linesWithoutLook } from '../public/v5/features/script/lines.model.js';
+import { menuLooks, stepLook, lookCounts, headline, clock, roleText, setLookOptimistic, withLine, lookNotes, linesWithoutLook } from '../public/v5/features/script/lines.model.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const state = () => fromLooks(DATA);
@@ -112,22 +112,32 @@ test('linesWithoutLook counts what the plan still has to do', () => {
   assert.equal(linesWithoutLook({ lines: [] }), 0);
 });
 
-test('lookNote: planning while the plan runs, "taken back" with Plan looks again after Undo, else the pick with its Undo', () => {
+const PICK = { kind: 'pick', reason: 'Looks picked from what each line shows.', undoId: 'pck_lookplan0001' };
+
+test('lookNotes: the AI PICK with its Undo, and under it what is going on: planning, "taken back" with Plan looks again, or "no look yet"', () => {
   const s = state();
-  assert.deepEqual(lookNote(s, { planning: true }), { kind: 'planning' });
-  assert.deepEqual(lookNote(s, { undone: true }), { kind: 'undone' });
+  assert.deepEqual(lookNotes(s, { planning: true }), [PICK, { kind: 'planning' }]);
+  assert.deepEqual(lookNotes(s, { undone: true }), [PICK, { kind: 'undone' }]);
   const planned = setLookOptimistic(s, 's7', 'face');
-  assert.deepEqual(lookNote(planned, {}), { kind: 'pick', reason: 'Looks picked from what each line shows.', undoId: 'pck_lookplan0001' });
+  assert.deepEqual(lookNotes(planned, {}), [PICK]);
 });
 
-test('lookNote: lines with no look and no plan running say so (the plan can be run again); no AI pick at all gives no note', () => {
-  const s = state();
-  assert.deepEqual(lookNote(s, {}), { kind: 'missing' });
+test('lookNotes: the fixture (one line has no look, the others are AI picks) shows the pick with its Undo AND "Some lines have no look yet" together', () => {
+  assert.deepEqual(lookNotes(state(), {}), [PICK, { kind: 'missing' }]);
+});
+
+test('lookNotes: lines with no look and no pick say so alone; hand-picked lines say nothing', () => {
+  const none = fromLooks({ ...DATA, lines: DATA.lines.map((l) => ({ ...l, source: 'owner', pickId: null })) });
+  assert.deepEqual(lookNotes(none, {}), [{ kind: 'missing' }]);
   const handPicked = fromLooks({ ...DATA, unplanned: 0, lines: DATA.lines.map((l) => ({ ...l, look: 'face', source: 'owner', pickId: null })) });
-  assert.equal(lookNote(handPicked, {}), null);
+  assert.deepEqual(lookNotes(handPicked, {}), []);
 });
 
-test('lookNote: an open pick whose lines he has all changed since has nothing left to undo, so no Undo button', () => {
+test('lookNotes: an open pick whose lines he has all changed since has nothing left to undo, so no Undo button', () => {
   const lines = DATA.lines.map((l) => ({ ...l, look: l.look ?? 'face', source: 'owner', pickId: null }));
-  assert.equal(lookNote(fromLooks({ ...DATA, unplanned: 0, lines }), {}), null);
+  assert.deepEqual(lookNotes(fromLooks({ ...DATA, unplanned: 0, lines }), {}), []);
+});
+
+test('lookNotes is frozen', () => {
+  assert.ok(Object.isFrozen(lookNotes(state(), {})));
 });
