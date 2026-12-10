@@ -134,7 +134,7 @@ export const STRINGS = Object.freeze({
     savedNoRefresh: 'Saved, but the page could not refresh. Reload to see it.',
     changedElsewhere: 'This video changed since you opened it. Reload to see the latest caption.',
     warn: 'Changing the caption needs a new OK',
-    warnWhy: 'Saving makes a new version of this video and takes away your OK. You approve it again before it can post.',
+    warnWhy: 'Saving a new caption makes a new version: the video is made again and needs your OK again.',
     confirm: 'Save and approve again later',
     cancel: 'Keep the old caption',
     empty: 'Write a caption.',

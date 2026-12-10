@@ -73,7 +73,7 @@ test('the caption panel: the tabs, the fields, and Save; the warning shows befor
   const warn = String(captionView({ tab: 'instagram', fields, step: 'warn', dirty: true }));
   assert.match(warn, /role="alert"/);
   assert.match(warn, /Changing the caption needs a new OK/);
-  assert.match(warn, /Saving makes a new version of this video and takes away your OK\. You approve it again before it can post\./);
+  assert.match(warn, /Saving a new caption makes a new version: the video is made again and needs your OK again\./, 'it says both: a re-render and a new OK');
   assert.match(warn, /data-cap="confirm"[^>]*>Save and approve again later</);
   assert.match(warn, /data-cap="cancel"[^>]*>Keep the old caption</);
   assert.doesNotMatch(warn, /style=|onclick/i);
