@@ -329,7 +329,7 @@ async function planLines({ db, contentId, pkg, startVersion, log }) {
   const keep = Object.fromEntries(['speed', 'pauseScale', 'pauseScales'].filter((k) => pkg.takePlan?.[k] !== undefined).map((k) => [k, pkg.takePlan[k]]));
   const takePlan = { ...plan, ...keep };
   // His word cuts and inserts stay where the take's words are the same; the rest are dropped and named (word-edits-carry.js).
-  const carried = carryWordEdits(pkg, { ...pkg, takePlan }, Object.fromEntries(takes.map((t) => [t.id, t.words])));
+  const carried = carryWordEdits(pkg, { ...pkg, takePlan }, Object.fromEntries(takes.map((t) => [t.id, t.words])), takesOf(db, contentId).map((t) => t.id));
   if (carried.note) log(carried.note);
   const v = addVersion(db, contentId, carried.package, { createdBy: 'takes', note: ['Takes planned line by line', carried.note].filter(Boolean).join('. '), actor: 'system' });
   const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);

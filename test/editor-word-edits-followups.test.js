@@ -8,6 +8,7 @@ import { SAME_TIME, fitsWords } from '../src/content/edit-words.js';
 import { clearInsert } from '../src/content/edit-inserts.js';
 import { carryWordEdits } from '../src/content/word-edits-carry.js';
 import { withWordCuts } from '../src/edit/word-cuts.js';
+import { cleanCardText } from '../src/content/clean-text.js';
 import { baseProject, deepFreeze, takeWords } from './edit-diff-helpers.js';
 
 const ctx = (extra = {}) => ({ takeWords: takeWords(60), takeLimit: 30, author: 'owner', ...extra });
@@ -82,6 +83,25 @@ test('the carry note names only the counts that are not zero', () => {
 test('the carry note says the take was removed when it is gone', () => {
   const pkg = edits();
   assert.equal(carryWordEdits(pkg, pkg, {}).note, 'The take was removed, so 1 cut and 2 inserts on it were removed too. Check the edit.');
+});
+
+test('a take that is still there but has no words is not "removed": its edits went because its words changed', () => {
+  const pkg = edits();
+  assert.equal(carryWordEdits(pkg, pkg, {}, ['tk_a']).note, 'Your words changed, so 1 cut and 2 inserts were removed. Check the edit.');
+  assert.equal(carryWordEdits(pkg, pkg, {}, []).note, 'The take was removed, so 1 cut and 2 inserts on it were removed too. Check the edit.');
+});
+
+test('the word-time check lives in src/edit (word-times.js); edit-words still gives the same one', async () => {
+  const times = await import('../src/edit/word-times.js');
+  assert.equal(times.SAME_TIME, SAME_TIME);
+  assert.equal(times.fitsWords, fitsWords);
+});
+
+test('card text is cut by UTF-16 length (the editor schema counts that), never inside an emoji', () => {
+  const text = cleanCardText(`${'a'.repeat(119)}\u{1F600}b`);
+  assert.equal(text, 'a'.repeat(119));
+  assert.ok(text.length <= 120);
+  assert.equal(cleanCardText(`${'a'.repeat(118)}\u{1F600}b`).length, 120);
 });
 
 // --- 4: keep advice for a zero-length word ---
