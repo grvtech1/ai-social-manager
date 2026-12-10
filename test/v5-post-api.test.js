@@ -1,0 +1,56 @@
+// App v5 P1A (PR 2): the Post screen's calls to the existing API (no new endpoint). A fake api(method, path, body) records the calls.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { loadPost, loadCovers, postApi } from '../public/v5/features/post/post.api.js';
+
+const fake = (answers) => {
+  const calls = [];
+  const api = async (method, path, body) => {
+    calls.push([method, path, body]);
+    const a = answers[`${method} ${path}`];
+    if (a instanceof Error) throw a;
+    return a;
+  };
+  return { api, calls };
+};
+
+test('loadPost reads the video, accounts, settings and posts; accounts and posts may fail (shown as unknown / no spacing)', async () => {
+  const { api, calls } = fake({
+    'GET /api/content/cnt_1': { item: { id: 'cnt_1' } },
+    'GET /api/accounts': new Error('down'),
+    'GET /api/settings': { settings: { publishing: { timezone: 'Asia/Kolkata' } } },
+    'GET /api/posts': new Error('down'),
+  });
+  const got = await loadPost(api, 'cnt_1');
+  assert.deepEqual(got, { detail: { item: { id: 'cnt_1' } }, accounts: null, settings: { publishing: { timezone: 'Asia/Kolkata' } }, posts: [] });
+  assert.deepEqual(calls.map((c) => c[1]).sort(), ['/api/accounts', '/api/content/cnt_1', '/api/posts', '/api/settings']);
+});
+
+test('loadPost fails when the video itself cannot be read', async () => {
+  const { api } = fake({ 'GET /api/content/x': Object.assign(new Error('Not found'), { status: 404 }), 'GET /api/settings': { settings: {} } });
+  await assert.rejects(loadPost(api, 'x'), /Not found/);
+});
+
+test('loadCovers: null without a render; the answer otherwise', async () => {
+  const { api, calls } = fake({ 'GET /api/renders/rnd_1/covers': { renderId: 'rnd_1', runs: [] } });
+  assert.equal(await loadCovers(api, null), null);
+  assert.deepEqual(await loadCovers(api, 'rnd_1'), { renderId: 'rnd_1', runs: [] });
+  assert.equal(calls.length, 1);
+});
+
+test('the actions call the existing endpoints with the right bodies', async () => {
+  const { api, calls } = fake({});
+  const a = postApi(api);
+  await a.publish('cnt_1', { platforms: ['youtube'] });
+  await a.savePackage('cnt_1', { topic: {} });
+  await a.chooseCover('rnd_1', { run: 'R', id: '1A' });
+  await a.clearCover('rnd_1');
+  await a.makeFbVersion('cnt_1');
+  assert.deepEqual(calls, [
+    ['POST', '/api/content/cnt_1/publish', { platforms: ['youtube'] }],
+    ['PUT', '/api/content/cnt_1/package', { package: { topic: {} }, note: 'Caption edited on the Post screen' }],
+    ['PUT', '/api/renders/rnd_1/cover', { run: 'R', id: '1A' }],
+    ['DELETE', '/api/renders/rnd_1/cover', undefined],
+    ['POST', '/api/content/cnt_1/fb-version', {}],
+  ]);
+});
