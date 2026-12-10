@@ -13,6 +13,8 @@ import { applyPresenter } from './presenter.js';
 import { editablePackage, hasOwnNarration, newCameraLook } from './presenter-actions.js';
 import { takesOf, TAKE_KIND } from './takes-job.js';
 import { LINES_ENGINE } from './story-plan.js';
+import { isRecordingItem, startRecordingEdit } from './recording-start.js';
+import { isRecordingOrigin } from './recording-package.js';
 import { cloudConfigured } from '../cloud/batches.js';
 import { fasterWhisperFiles } from '../media/asr-faster-whisper.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
@@ -120,6 +122,12 @@ export function renderAsRecorded(db, contentId, reason, log = () => {}) {
   } catch {
     return null;
   }
+  // A video started from his recording (P1C) is never rendered as recorded: it waits for his edit, with the reason.
+  if (isRecordingOrigin(pkg)) {
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(`AI Edit stopped: ${reason}`, 300), contentId);
+    log(`AI Edit stopped on a video from a recording: ${reason}`, null, 'warn');
+    return null;
+  }
   const v = currentVersion(db, contentId);
   if (!pkg.presenter?.assetId) return null;
   // A render of this version already asked for (his own change meanwhile renders it) is not asked for twice.
@@ -155,6 +163,8 @@ export async function asRecordedOnError(db, contentId, auto, what, log, step) {
  * recording as recorded (this PC's small model cannot follow Hinglish well enough to cut on).
  */
 export function afterTranscribe(db, contentId, done, log = () => {}) {
+  // A video started from his recording: his lines, then his edit (never the plan, a join or "as recorded").
+  if (isRecordingItem(db, contentId)) return notHeardWell(done) ? stopChain(db, contentId, done, log) : startRecordingEdit(db, contentId, log);
   if (done.where === 'pc' || done.notKept?.length) {
     return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, done.where === 'pc' ? 'Kaggle could not transcribe it (its week is nearly used, or the cloud is off)' : 'the take was not transcribed', log)) };
   }
@@ -181,6 +191,9 @@ export function afterPlan(db, contentId, planned, log = () => {}) {
 // Kaggle, or to press "Not now" (Studio → AI Edit → Takes shows when it starts).
 export const UPLOAD_SETTLE_MS = 120_000;
 
+/** The wait before the chain starts: none for a video started from his recording (one file is all of it, P1C). */
+export const uploadSettleMs = (db, contentId) => (isRecordingItem(db, contentId) ? 0 : UPLOAD_SETTLE_MS);
+
 /**
  * Whether takes he just added for a video go through AI Edit by themselves: the same rule as a Studio recording
  * (routesThroughAiEdit: the switch, the lines engine and the cloud), and never from the phone: that would send his
@@ -205,8 +218,8 @@ function chainTranscriptionQueued(db, contentId) {
  * plan and the join (chain: true, so a failed step stops and says why; it never renders "as recorded"). A take added
  * while that transcription runs gets a run of its own next (the running one did not see it). Returns the job.
  */
-export function queueUploadChain(db, contentId, { takeId, now = Date.now() }) {
-  const runAfter = new Date(now + UPLOAD_SETTLE_MS).toISOString();
+export function queueUploadChain(db, contentId, { takeId, now = Date.now(), settleMs = UPLOAD_SETTLE_MS }) {
+  const runAfter = new Date(now + settleMs).toISOString();
   const running = db.get("SELECT 1 FROM jobs WHERE idempotency_key = ? AND status = 'running'", chainKey(contentId));
   // Only the takes added on this laptop go up: one the phone added waits for his own Transcribe press, as before.
   const job = enqueue(db, { type: 'takes.transcribe', payload: { contentId, chain: true, only: [takeId] }, runAfter, idempotencyKey: running ? `${chainKey(contentId)}:next` : chainKey(contentId), allowRepeat: true, maxAttempts: 1 });
@@ -254,6 +267,19 @@ export function clearAiEditWaitingReport(db, contentId) {
   db.run("UPDATE content_items SET state_reason = NULL WHERE id = ? AND state_reason LIKE 'AI Edit waits for you%'", contentId);
 }
 
+/** This PC heard it (too weak on Hinglish to cut on), or a take was not kept. */
+const notHeardWell = (done) => done.where === 'pc' || Boolean(done.notKept?.length);
+
+/** The chain stops after a transcription it cannot cut on, with the reason for him (never "as recorded"). */
+function stopChain(db, contentId, done, log) {
+  const reason = done.where === 'pc'
+    ? 'Kaggle could not transcribe (Studio → AI Edit → Transcribe to retry)'
+    : 'A take was not kept after transcription (re-upload or press Transcribe to retry)';
+  db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(reason, 300), contentId);
+  log(`upload chain stopped: ${reason}`, null, 'warn');
+  return { chainStopped: 'kaggle_failed' };
+}
+
 /**
  * After a take upload's transcription: queue the plan (with chain:true) when Kaggle heard it;
  * else stop with a state_reason but do NOT render as recorded (the user can retry manually).
@@ -263,14 +289,9 @@ export function afterTranscribeChain(db, contentId, done, log = () => {}) {
   // A take that came while this run worked has its own run queued: the plan waits for it, or it would find "missing"
   // lines that are only in that take (and tell him so on Telegram).
   if (chainTranscriptionQueued(db, contentId)) return { next: 'takes.transcribe' };
-  if (done.where === 'pc' || done.notKept?.length) {
-    const reason = done.where === 'pc'
-      ? 'Kaggle could not transcribe (Studio → AI Edit → Transcribe to retry)'
-      : 'A take was not kept after transcription (re-upload or press Transcribe to retry)';
-    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(reason, 300), contentId);
-    log(`upload chain stopped: ${reason}`, null, 'warn');
-    return { chainStopped: 'kaggle_failed' };
-  }
+  if (notHeardWell(done)) return stopChain(db, contentId, done, log);
+  // A video started from his recording: his lines, then his edit; nothing joins before he edits.
+  if (isRecordingItem(db, contentId)) return startRecordingEdit(db, contentId, log);
   enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   return { next: 'takes.plan' };
 }
