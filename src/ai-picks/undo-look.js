@@ -1,5 +1,6 @@
 // Undo of a look pick: put back the rows the AI replaced, line by line, only where nothing wrote to the line since (its rev is
 // still the one the AI wrote). A line he changed after the AI is kept, and the answer says how many.
+import { conflict } from '../core/errors.js';
 import { listRows, restoreRow } from '../looks/line-looks.js';
 
 const rowsOf = (value) => (Array.isArray(value) ? value.filter((r) => r && typeof r === 'object' && typeof r.line_id === 'string' && Number.isSafeInteger(r.rev)) : []);
@@ -26,7 +27,9 @@ export const lookUndo = Object.freeze({
     for (const a of rowsOf(pick.after)) {
       (restoreRow(ctx.db, pick.contentId, a.line_id, a.rev, before.get(a.line_id) ?? null) ? restoredLines : kept).push(a.line_id);
     }
-    const message = `Put back ${plural(restoredLines.length)}.${kept.length ? ` Kept ${plural(kept.length)} you changed.` : ''}`;
+    // Nothing put back is not an Undo: the 409 rolls back the mark, so the pick stays open (and its dry check says why).
+    if (!restoredLines.length) throw conflict(kept.length ? 'You changed every line since.' : 'There is nothing to put back.');
+    const message =`Put back ${plural(restoredLines.length)}.${kept.length ? ` Kept ${plural(kept.length)} you changed.` : ''}`;
     return { kind: 'look', restored: restoredLines.length, kept, message };
   },
 });
