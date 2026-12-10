@@ -1,0 +1,101 @@
+// App v5 P1A (PR 2): the Post screen's model. Pure and immutable: no DOM, no network.
+// The rules are the app's own (public/js/publish-spacing.js: the Facebook 90 s rule and the publish request), imported, never copied.
+import { facebookBlock, buildPublishRequest } from '../../../js/publish-spacing.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+
+const P = STRINGS.post;
+export const PLATFORM_ORDER = Object.freeze(['instagram', 'youtube', 'facebook']);
+const YT_TITLE_MAX = 100; // package-schema.js platforms.youtube.title
+const OPEN_STATES = new Set(['pending', 'scheduled', 'uploading', 'needs_reconciliation', 'processing_remote', 'scheduled_remote']);
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
+
+/** The server's rule (src/content/next-step.js publishablePlatforms): Facebook comes with Instagram. */
+const offeredOf = (targets) => (targets.includes('instagram') && !targets.includes('facebook') ? [...targets, 'facebook'] : targets);
+
+function noteOf(key, pkg) {
+  if (key === 'instagram') return pkg?.platforms?.instagram?.isAiGenerated ? P.noteAi : P.noteReel;
+  if (key === 'youtube') {
+    const title = pkg?.platforms?.youtube?.title;
+    return typeof title === 'string' ? fmt(P.noteTitle, { n: [...title].length, max: YT_TITLE_MAX }) : P.noteShort;
+  }
+  return P.noteFacebook;
+}
+
+/** Why this platform cannot take the video now: { reason, fix } (reason '' = it can). */
+function blockOf(key, { offered, enabled, accounts, media, posts }) {
+  const name = P.platform[key];
+  if (!offered.includes(key) || !enabled.includes(key)) return { reason: P.switchedOff, fix: null };
+  if (accounts?.[key]?.status !== 'connected') return { reason: key === 'facebook' ? P.notConnectedFacebook : fmt(P.notConnected, { name }), fix: null };
+  const mine = posts.filter((p) => p.platform === key);
+  if (mine.some((p) => p.state === 'published')) return { reason: fmt(P.alreadyPosted, { name }), fix: null };
+  if (mine.some((p) => OPEN_STATES.has(p.state))) return { reason: fmt(P.alreadyScheduled, { name }), fix: null };
+  if (key === 'facebook') {
+    const fb = facebookBlock({ durationS: Number(media?.durationS), fbReady: Boolean(media?.fbReady), fbNeedsReview: Boolean(media?.fbNeedsReview) });
+    if (fb.blocked) return { reason: fb.reason, fix: fb.fix };
+  }
+  return { reason: '', fix: null };
+}
+
+/**
+ * The 3 rows (Instagram, YouTube, Facebook): { key, name, note, canPost, on, reason, fix }. A row that cannot post is Off and says why;
+ * fix 'make' = the Facebook version can be made here, 'review' = he must watch and confirm it first.
+ * Input: targets (the video's platforms), enabled (Settings), accounts (GET /api/accounts), media { durationS, fbReady, fbNeedsReview },
+ * posts (this version's posts), pkg (the current package, for the notes).
+ */
+export function platformRows({ targets = [], enabled = [], accounts = null, media = {}, posts = [], pkg = null }) {
+  const ctx = { offered: offeredOf(targets), enabled, accounts, media, posts };
+  return Object.freeze(PLATFORM_ORDER.map((key) => {
+    const { reason, fix } = blockOf(key, ctx);
+    const canPost = reason === '';
+    return Object.freeze({ key, name: P.rowName[key], note: noteOf(key, pkg), canPost, on: canPost, reason, fix });
+  }));
+}
+
+/** New rows with platform `key` switched; a row that cannot post stays Off. */
+export const togglePlatform = (rows, key) => Object.freeze(rows.map((r) => (r.key === key && r.canPost ? Object.freeze({ ...r, on: !r.on }) : r)));
+
+const localDate = (ms, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+const dayNo = (date) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return Date.UTC(y, m - 1, d) / 86_400_000;
+};
+
+/** { date, time } -> 'Today 18:00' · 'Tomorrow 09:05' · 'Thu 16:30' (within the week) · 'Thu 17 Dec 16:30'; '' when unreadable. */
+export function whenLabel({ date, time } = {}, { now = Date.now(), tz }) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date ?? '')) || !/^\d{2}:\d{2}$/.test(String(time ?? ''))) return '';
+  const ahead = dayNo(date) - dayNo(localDate(now, tz));
+  const [y, m, d] = date.split('-').map(Number);
+  const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const day = ahead === 0 ? P.today : ahead === 1 ? P.tomorrow : ahead > 1 && ahead < 7 ? weekday : `${weekday} ${d} ${MONTHS[m - 1]}`;
+  return `${day} ${time}`;
+}
+
+const namesOf = (keys) => keys.map((k) => P.platform[k]).join(' + ');
+const REQUEST_ERRORS = Object.freeze({ slot: P.slotPassed });
+
+/**
+ * The one main button: { label, disabled, reason, mode: 'now' | 'scheduled', body } from the rows that are On and can post,
+ * the When choice ('slot' | 'now' | 'pick'), the slot or the picked { date, time }, and the approval this screen saw
+ * (sent as expectedApprovalId, so a version changed meanwhile is refused by the server). body is null when the button is off.
+ */
+export function mainAction({ rows, choice = 'slot', slot = null, picked = null, tz, now = Date.now(), approvalId = null }) {
+  const keys = PLATFORM_ORDER.filter((k) => rows.some((r) => r.key === k && r.on && r.canPost));
+  const mode = choice === 'now' ? 'now' : 'scheduled';
+  if (!keys.length) return Object.freeze({ label: P.chooseWhere, disabled: true, reason: P.turnOnOne, mode, body: null });
+  const names = namesOf(keys);
+  const when = mode === 'now' ? '' : whenLabel((choice === 'slot' ? slot : picked) ?? {}, { now, tz });
+  const label = mode === 'now' ? fmt(P.postNow, { names }) : when ? fmt(P.scheduleAt, { names, when }) : fmt(P.schedule, { names });
+  const off = (reason) => Object.freeze({ label, disabled: true, reason, mode, body: null });
+  if (!approvalId) return off(P.noOk);
+  const req = buildPublishRequest({ choice, slot, picked, platforms: keys, tz, now });
+  if (req.error) return off(REQUEST_ERRORS[req.field] ?? req.error);
+  return Object.freeze({ label, disabled: false, reason: '', mode, body: Object.freeze({ ...req.body, expectedApprovalId: approvalId }) });
+}
+
+/** What happened, for the green chip: 'Scheduled for Instagram and YouTube · Thu 16:30' / 'Posting now on Instagram and YouTube'. */
+export function doneText({ platforms, mode, when = '' }) {
+  const names = LIST.format(PLATFORM_ORDER.filter((k) => platforms.includes(k)).map((k) => P.platform[k]));
+  return mode === 'now' ? fmt(P.doneNow, { names }) : fmt(P.doneScheduled, { names, when });
+}
