@@ -71,7 +71,8 @@ const NEUTRAL_FRAME = Object.freeze({ kind: 'none', url: null, text: null, real:
 export function setLookOptimistic(state, lineId, look) {
   const line = state.lines.find((l) => l.lineId === lineId);
   if (!line || !KEYS.has(look) || line.look === look) return state;
-  return replaceLine(state, { ...line, look, source: 'owner', reason: '', pickId: null, frame: NEUTRAL_FRAME });
+  const { unknownLook: _known, ...rest } = line; // the new look is one this screen knows
+  return replaceLine(state, { ...rest, look, source: 'owner', reason: '', pickId: null, frame: NEUTRAL_FRAME });
 }
 
 /**
