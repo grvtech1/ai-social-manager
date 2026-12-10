@@ -54,8 +54,8 @@ export function collectEdits({ cuts, structure, oldClock, ratio }) {
   for (const cut of cuts) {
     if (!cut.sceneId) continue;
     // A put-back part is not in the old render, so its length is the take seconds (already / old pace), not an old-clock range.
-    if (cut.action === 'restore_line' || cut.action === 'restore_range') restored.set(cut.sceneId, (restored.get(cut.sceneId) ?? 0) + cut.deltaSeconds);
-    else if (cut.action === 'drop_line' || cut.action === 'cut_range') {
+    if (['restore_line', 'restore_range', 'restore_words'].includes(cut.action)) restored.set(cut.sceneId, (restored.get(cut.sceneId) ?? 0) + cut.deltaSeconds);
+    else if (['drop_line', 'cut_range', 'cut_words'].includes(cut.action)) {
       const range = oldClock.range(cut.at);
       if (range) spans.push({ sceneId: cut.sceneId, ...range });
     }

@@ -63,9 +63,26 @@ function diffPointTakes(before, after, skip, lineItems) {
 
 const voiceOf = (pkg) => ({ narrationAssetId: pkg.voice?.narrationAssetId ?? null, pickedSeeds: pkg.voice?.pickedSeeds ?? null });
 
+// P1C inserts (editSettings.inserts), one per take and first word: added, changed or removed, on the point whose line holds it.
+const insertKey = (i) => `${i.takeId}:${i.fromWord}`;
+const insertView = (i) => (i ? summary({ look: i.look, from: i.from, to: i.to, words: `${i.fromWord + 1}-${i.toWord + 1}`, by: i.by, text: i.text }) : null);
+const sceneOfInsert = (pkg, i) => (pkg.takePlan?.lines ?? []).find((l) => l.status === 'kept' && l.takeId === i.takeId && i.from >= l.start - 0.001 && i.from < l.end)?.sceneId ?? null;
+
+function diffInserts(before, after) {
+  const was = new Map((before.editSettings?.inserts ?? []).map((i) => [insertKey(i), i]));
+  const now = new Map((after.editSettings?.inserts ?? []).map((i) => [insertKey(i), i]));
+  return [...new Set([...was.keys(), ...now.keys()])].flatMap((key) => {
+    const [old, next] = [was.get(key), now.get(key)];
+    if (sameValue(old, next)) return [];
+    const action = !old ? 'add' : !next ? 'remove' : 'change';
+    const sceneId = sceneOfInsert(next ? after : before, next ?? old);
+    return [otherItem(sceneId ? { id: sceneId } : null, 'insert', key, insertView(old), insertView(next), { labelKey: `diff.insert.${action}`, command: next ? 'insert.set' : 'insert.clear' })];
+  });
+}
+
 export function diffOther(before, after, structure) {
   const skip = new Set([...structure.splits.map((s) => s.left.id), ...structure.merges.map((m) => m.keep.id)]);
   const lineItems = diffLineTakes(before, after, skip);
   const voice = sameValue(voiceOf(before), voiceOf(after)) ? [] : [otherItem(null, 'voice', 'voice', voiceOf(before), voiceOf(after))];
-  return [...diffScenes(before, after, skip), ...lineItems, ...diffPointTakes(before, after, skip, lineItems), ...voice];
+  return [...diffScenes(before, after, skip), ...lineItems, ...diffPointTakes(before, after, skip, lineItems), ...voice, ...diffInserts(before, after)];
 }
