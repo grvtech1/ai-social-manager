@@ -28,7 +28,30 @@ export const FILLED = (() => {
   return withWord(one, wordAt(one, 'bilkul'), 'aaa');
 })();
 
-function addTake(db, contentId, words) {
+/** Words of sentences said in order, timed like the 60 s fixture: [[sentence, pause after (s)]]. Frozen. */
+export function wordsOf(said) {
+  const out = [];
+  let t = 0.5;
+  for (const [sentence, pause] of said) {
+    const words = sentence.split(' ');
+    words.forEach((text, k) => {
+      out.push(Object.freeze({ text, start: r3(t), end: r3(t + WORD_SECONDS) }));
+      t += WORD_SECONDS + (k === words.length - 1 ? pause : WORD_GAP);
+    });
+  }
+  return Object.freeze(out);
+}
+
+/** A short how-to recording: "step 1 ... step 2 ..." and a spoken list of three, with one "umm". */
+export const STEPS = wordsOf([
+  ['Aaj main aapko umm do steps mein video banana sikhata hoon.', 0.6],
+  ['Step 1 apna document upload karo.', 0.6],
+  ['Step 2, ye settings kholo aur Hindi chuno.', 0.6],
+  ['Pehla notes, doosra script, teesra video.', 0.6],
+  ['Bas itna hi, follow karna mat bhoolna.', 0.4],
+]);
+
+export function addTake(db, contentId, words) {
   const id = newId('ast');
   const meta = { takeLook: { seconds: 70 }, transcript: { source: 'Whisper large-v3 on Kaggle', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } };
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)", id, path.join(paths.uploads, `${id}.mp4`), contentId, nowIso(), JSON.stringify(meta));

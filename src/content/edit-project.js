@@ -13,7 +13,9 @@ import { normalizeAnchor } from '../media/captions.js';
 
 const sid = z.string().min(1).max(60);
 const number = z.number().finite();
-const wordIndex = z.number().int().min(0).max(12000);
+/** The highest word index an editor command may name. */
+export const MAX_WORD_INDEX = 12000;
+const wordIndex = z.number().int().min(0).max(MAX_WORD_INDEX);
 const range = z.object({ from: number.min(0).max(36000), to: number.min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An excluded range ends after it starts');
 const settings = packageSchema.shape.editSettings.unwrap().shape;
 const captions = settings.captions.unwrap().extend({ cues: settings.captions.unwrap().shape.cues.nullable() });
