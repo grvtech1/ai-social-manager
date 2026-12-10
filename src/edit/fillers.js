@@ -17,7 +17,7 @@ const TALK = keys(['matlab', 'basically', 'actually', 'toh', 'to', 'na', 'haan',
 const ANSWER = keys(['haan', 'na', 'ok', 'okay', 'dekho']); // hinglish-ok: words that answer or close a line
 const RETAKE = keys(['sorry', 'wait', 'dobara', 'retake', 'phirse']); // hinglish-ok: words he says before saying a line again
 // One word said twice is a slip only for these small words ("main main"); any other is emphasis ("bilkul bilkul").
-const SLIP_WORDS = keys(['main', 'mujhe', 'hum', 'ye', 'yeh', 'wo', 'woh', 'aap', 'tum', 'is', 'us', 'ka', 'ki', 'ke', 'ko', 'se', 'mein', 'par', 'aur', 'the', 'a', 'i', 'we', 'you', 'it', 'of', 'in']); // hinglish-ok: function words a speaker repeats by mistake
+const SLIP_WORDS = keys(['main', 'mujhe', 'hum', 'ye', 'yeh', 'wo', 'woh', 'aap', 'tum', 'is', 'us', 'ka', 'ki', 'ke', 'ko', 'se', 'mein', 'par', 'the', 'a', 'i', 'we', 'you', 'it', 'of', 'in']); // hinglish-ok: function words a speaker repeats by mistake
 const WHY = Object.freeze({ sound: 'filler', talk: 'filler', retake: 'retake word', repeat: 'said twice' });
 
 export const LOOSE_GAP = 0.25; // s: a talk filler with this much quiet on both sides stands alone
@@ -121,8 +121,9 @@ function mergeCuts(cuts) {
 
 /**
  * words: the take's words [{ text, start, end, est? }]; lines: its lines (only `status: 'kept'` ones are read).
- * Returns { cuts: [{ firstWord, lastWord, kind: 'sound'|'talk'|'repeat'|'retake', why }], stopped } where `stopped` says the
- * 20% limit (of the words in kept lines) or the 100-range limit was reached and later cuts were not made.
+ * Returns { cuts: [{ firstWord, lastWord, kind: 'sound'|'talk'|'repeat'|'retake', why }], stopped } where `stopped` says a
+ * cut was left out: it did not fit the 20% limit (of the words in kept lines) or the 100-range limit. A cut too big for
+ * what is left is skipped and smaller later ones are still made.
  */
 export function findCuts(words, lines, { maxShare = MAX_CUT_SHARE, maxRanges = MAX_WORD_RANGES } = {}) {
   const perLine = lineIndices(words, lines);
@@ -130,13 +131,17 @@ export function findCuts(words, lines, { maxShare = MAX_CUT_SHARE, maxRanges = M
   const limit = Math.floor(perLine.reduce((sum, idx) => sum + idx.length, 0) * maxShare);
   const out = [];
   let used = 0;
+  let stopped = false;
   for (const c of mergeCuts(found)) {
     const n = c.lastWord - c.firstWord + 1;
-    if (used + n > limit || out.length >= maxRanges) return { cuts: out, stopped: true };
+    if (used + n > limit || out.length >= maxRanges) {
+      stopped = true;
+      continue;
+    }
     out.push(c);
     used += n;
   }
-  return { cuts: out, stopped: false };
+  return { cuts: out, stopped };
 }
 
 /**

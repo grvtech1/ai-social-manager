@@ -87,7 +87,7 @@ test('"aa" is the verb "come": cut only when loose; "aaa" and longer are always 
 });
 
 test('one word said twice is cut only for small function words, never for emphasis; a first copy ending a sentence is kept', () => {
-  for (const said of ['Ye very very fast hai.', 'Ye bilkul bilkul free hai.', 'Chalo chalo shuru karte hain.', 'Nahi nahi, aisa mat karo.', 'Haan haan, ye sahi hai.', 'Kal kal hi aaya.']) {
+  for (const said of ['Ye aur aur tez hai.', 'Ye very very fast hai.', 'Ye bilkul bilkul free hai.', 'Chalo chalo shuru karte hain.', 'Nahi nahi, aisa mat karo.', 'Haan haan, ye sahi hai.', 'Kal kal hi aaya.']) {
     const { words, lines } = take([said]);
     assert.deepEqual(findCuts(words, lines).cuts, [], said);
   }
@@ -111,6 +111,20 @@ test('talk fillers: "like" is never cut; haan/na/ok/okay/dekho stay in an answer
   // not an answer: the same "Haan," is a loose filler
   const plain = take(['Ye tool free hai.', 'Haan, ye bilkul free hai.']);
   assert.deepEqual(cutWords(plain.words, findCuts(plain.words, plain.lines).cuts), ['Haan,']);
+});
+
+test('a cluster too big for the 20% limit is skipped; smaller later cuts are still made, and it says it stopped', () => {
+  const { words, lines } = take(['So, basically, toh, matlab, ye tool free hai.', 'Ye umm tool bahut tez chalta hai.'], { pad: false });
+  assert.equal(words.length, 15); // limit floor(15 * 0.2) = 3; the cluster is 4 words
+  const { cuts, stopped } = findCuts(words, lines);
+  assert.deepEqual(cutWords(words, cuts), ['umm']);
+  assert.equal(stopped, true);
+  // the 7-word line alone: its 4-word cluster does not fit (limit 1), so nothing is cut and it says it stopped
+  const seven = take(['So, basically, toh, matlab, ye kaam karo.'], { pad: false });
+  assert.deepEqual(findCuts(seven.words, seven.lines), { cuts: [], stopped: true });
+  // nothing skipped: not stopped
+  const fits = take(['Ye umm tool free hai.']);
+  assert.equal(findCuts(fits.words, fits.lines).stopped, false);
 });
 
 test('the 20% stop counts only the words in kept lines', () => {
