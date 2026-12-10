@@ -9,8 +9,9 @@ import { scriptLines } from '../edit/lines.js';
 import { sentenceText } from '../edit/transcript-sentences.js';
 import { invalid } from '../core/errors.js';
 import { nowIso, truncate } from '../core/util.js';
+import { RECORDING_PROVIDER, isRecordingOrigin } from './recording-origin.js';
 
-export const RECORDING_PROVIDER = 'recording';
+export { RECORDING_PROVIDER, isRecordingOrigin };
 export const MIN_SCENES = 3;
 export const MAX_SCENES = 10;
 // A point's narration holds at most 400 characters (package-schema.js); points aim at about this much.
@@ -22,9 +23,6 @@ const HOOK_ANGLES = ['outcome', 'question', 'contrast'];
 const HOOK_MAX = 120;
 const TOO_LONG = `This recording is too long for one video: it can have at most ${MAX_LINES} sentences, in ${MAX_SCENES} parts of up to ${NARRATION_MAX} characters`;
 const ROLE_LAST = 'takeaway';
-
-/** Whether a package was made from his recording (recording first), not from a script. */
-export const isRecordingOrigin = (pkg) => pkg?.generation?.method === 'manual' && pkg?.generation?.provider === RECORDING_PROVIDER;
 
 const roleAt = (i, n) => (i === 0 ? 'hook' : i === n - 1 ? ROLE_LAST : 'explanation');
 const sceneId = (i) => (i === 0 ? 'hook' : `p${i}`);

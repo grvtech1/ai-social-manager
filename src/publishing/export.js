@@ -11,6 +11,7 @@ import { writeCarousel } from '../media/carousel.js';
 import { targetPlatforms } from '../content/next-step.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
 import { verifyRenderReceipt } from '../content/timing-receipt.js';
+import { isRecordingOrigin } from '../content/recording-origin.js';
 
 /**
  * Slice 1A B2: the time of each package scene for the script, verified at export: a timing receipt that does not verify against the
@@ -36,9 +37,15 @@ export function scriptTimes(pkg, timings, videoSha256) {
   return { times: rows.length === pkg.scenes.length ? rows.map(span) : none, receipt };
 }
 
+/** The hook lines of the exported script: every option with its angle, or for a recording-first video his opening line once. */
+export function hookLines(pkg) {
+  if (isRecordingOrigin(pkg)) return [`**→** ${pkg.hooks[0]?.text ?? ''} — _first sentence of your recording_`];
+  return pkg.hooks.map((h, i) => `${i === pkg.recommendedHook ? '**→**' : '-'} (${h.angle}) ${h.text} — _${h.rationale}_`);
+}
+
 function scriptMarkdown(pkg, timings, videoSha256) {
   const lines = [`# ${pkg.topic.title}`, '', `Series: ${pkg.topic.series} · Pillar: ${pkg.topic.pillar} · Audience: ${pkg.topic.audience}`, '', `**Audience question:** ${pkg.topic.question}`, `**Takeaway:** ${pkg.topic.takeaway}`, '', '## Hook options'];
-  pkg.hooks.forEach((h, i) => lines.push(`${i === pkg.recommendedHook ? '**→**' : '-'} (${h.angle}) ${h.text} — _${h.rationale}_`));
+  lines.push(...hookLines(pkg));
   lines.push('', `Recommended: #${pkg.recommendedHook + 1} — ${pkg.hookRationale}`, '', '## Storyboard and narration', '', '| # | Time | Role | Narration | On screen |', '|---|---|---|---|---|');
   const { times } = scriptTimes(pkg, timings, videoSha256);
   pkg.scenes.forEach((s, i) => {
