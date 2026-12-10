@@ -3,10 +3,8 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import { paths } from '../src/config.js';
 import { LOOKS, LOOK_KEYS, AI_LOOKS, isLook, insertLookToLook } from '../src/looks/catalog.js';
+import { STRINGS } from '../public/v5/strings/en.js';
 import { LOOKS as HOME_LOOKS } from '../public/v5/features/home/home.model.js';
 
 test('6 looks, in the order Home shows them', () => {
@@ -27,14 +25,9 @@ test('keys, labels, tags and mixable equal the Home model', () => {
   );
 });
 
-test('every label is in public/v5/strings/en.js (read as text)', () => {
-  const text = fs.readFileSync(path.join(paths.root, 'public/v5/strings/en.js'), 'utf8');
-  for (const look of LOOKS) {
-    const entry = look.key === '3d' ? "'3d': Object.freeze({ label:" : `${look.key}: Object.freeze({ label:`;
-    const at = text.indexOf(entry);
-    assert.ok(at > 0, `${look.key} has an entry in en.js`);
-    assert.ok(text.slice(at, at + 120).includes(`label: '${look.label}'`), `${look.key} label is "${look.label}" in en.js`);
-  }
+test('every label is the one in public/v5/strings/en.js (imported as a module)', () => {
+  assert.deepEqual(Object.keys(STRINGS.looks), LOOK_KEYS);
+  for (const look of LOOKS) assert.equal(STRINGS.looks[look.key].label, look.label, look.key);
 });
 
 test('the catalog is frozen all the way down', () => {
