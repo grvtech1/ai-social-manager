@@ -16,7 +16,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { clipSource } from './edit-timeline.js';
 import { probe } from '../media/ffmpeg.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
-import { MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntry, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor, stepDetail } from './edit-history.js';
+import { BATCH_KINDS, MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntry, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor, stepDetail } from './edit-history.js';
 import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
 
@@ -217,17 +217,19 @@ function applyBatch(db, id, project, commands, by) {
  * Same compare-and-swap, stale-version and size rules as one command. If any command fails nothing is written and the
  * error names it ("Command 3 of 4 failed"). Undo and redo move over the whole batch; the oldest entries make room.
  */
-export function commandsEditorDraft(db, id, input) {
+export function commandsEditorDraft(db, id, input, { kind = null } = {}) {
   const { commands, by, why } = checkBatch(input);
+  // `kind` marks the AI first pass and its inverse (editor-ai-pass.js); it is a server argument, never read from `input`.
+  if (kind !== null && !BATCH_KINDS.includes(kind)) throw invalid('Unknown batch kind');
   return db.tx(() => {
     const { row } = checkedRow(db, id, input.expectedRev);
     const steps = applyBatch(db, id, JSON.parse(row.project_json), commands, by);
     if (!steps.length) return decode(row, requireVersion(db, id));
     const project = steps.at(-1).after;
-    const entry = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat') });
+    const entry = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat'), kind });
     const history = fitBytes(appendEntries(JSON.parse(row.commands_json), row.cursor, [entry]), Buffer.byteLength(json(project)));
     const draft = persist(db, id, row, project, history, history.length);
-    db.audit(by, 'editor.batch', id, { types: entry.batch.kinds, by, rev: draft.rev });
+    db.audit(by, 'editor.batch', id, { types: entry.batch.kinds, by, rev: draft.rev, ...(kind ? { kind } : {}) });
     return draft;
   });
 }

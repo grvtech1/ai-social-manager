@@ -71,10 +71,13 @@ export function checkBatch(input) {
   return { commands: parsed, by, why: cleanWhy(why) };
 }
 
+/** Markers only the server sets on a batch entry (never from a request): the AI first pass and its "Undo AI edit" inverse. */
+export const BATCH_KINDS = Object.freeze(['ai-pass', 'ai-undo']);
+
 /** The ONE log entry of a batch whose effective steps are [{ command, before, after }]: the first command with the first before and the last after. */
-export function batchEntry(steps, { by, why, at, batchId }) {
+export function batchEntry(steps, { by, why, at, batchId, kind = null }) {
   const commands = steps.map((step) => step.command);
-  return { command: commands[0], before: steps[0].before, after: steps.at(-1).after, at, by, ...(why ? { why } : {}), batch: { id: batchId, commands, kinds: commands.map((c) => c.type) } };
+  return { command: commands[0], before: steps[0].before, after: steps.at(-1).after, at, by, ...(why ? { why } : {}), ...(kind ? { kind } : {}), batch: { id: batchId, commands, kinds: commands.map((c) => c.type) } };
 }
 
 /** The undo steps of a log as [{ id, start, end }]: every entry is a step (a batch is one entry); only a legacy run sharing a batch id is one. */
@@ -128,7 +131,8 @@ function kindsOf(entries, { start, end }) {
 
 function stepItem(entries, step, cursor) {
   const first = entries[step.start];
-  return { type: first.command.type, at: first.at, applied: step.end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kindsOf(entries, step) };
+  const kind = BATCH_KINDS.includes(first.kind) ? { kind: first.kind } : {};
+  return { type: first.command.type, at: first.at, applied: step.end <= cursor, by: authorOf(first), why: whyOf(first), commandKinds: kindsOf(entries, step), ...kind };
 }
 
 /** The cheap list for the API, one item per step: type (its first command), at, applied, by, why, commandKinds. Never reads a snapshot. */

@@ -2,7 +2,7 @@
 // finder chose it. A cut inside a piece becomes one of its cut-outs, which cut.js cuts on his sound like a slip; a cut at
 // a piece's edge moves that edge instead. The lines are not touched, so a cut word never makes its line "in no take".
 // Returns a new story; the input is never changed.
-import { fitsWords } from '../content/edit-words.js';
+import { fitsWords } from './word-times.js';
 
 export const EDITOR_CUT_WHY = 'cut in the editor';
 const EPS = 0.001;

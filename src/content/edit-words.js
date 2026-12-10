@@ -3,6 +3,7 @@
 // "umm" would hide its whole line. The join cuts them out of the pieces after the line finder (src/edit/word-cuts.js).
 // Every function returns new objects; no input is changed.
 import { invalid } from '../core/errors.js';
+import { SAME_TIME, fitsWords } from '../edit/word-times.js';
 
 export const MAX_WORD_RANGES = 100;
 export const MAX_WORD_CUT_TAKES = 30;
@@ -47,14 +48,7 @@ export const wordCutsOf = (plan, takeId) => (plan?.wordCuts ?? []).find((x) => x
 export const isCutIn = (ranges) => (index) => ranges.some((r) => index >= r.firstWord && index <= r.lastWord);
 
 export const STALE_WORDS = 'Your words changed. Reset the edit.';
-/** s: how far a saved time may be from its word's time and still be that word (one tolerance for every word edit check). */
-export const SAME_TIME = 1e-3;
-/** Whether saved word indices still name the same words: both exist and the saved times are still theirs (within SAME_TIME). */
-export function fitsWords(words, firstWord, lastWord, from, to) {
-  const a = words?.[firstWord];
-  const b = words?.[lastWord];
-  return Boolean(a && b) && Math.abs(a.start - from) <= SAME_TIME && Math.abs(b.end - to) <= SAME_TIME;
-}
+export { SAME_TIME, fitsWords };
 
 const indicesIn = (words, line) => words.flatMap((w, i) => (insideLine(w, line) ? [i] : []));
 

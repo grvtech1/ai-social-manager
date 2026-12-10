@@ -20,9 +20,10 @@ function noteOf(changed, gone, goneTakes) {
   return sentences.length ? `${sentences.join(' ')} Check the edit.` : null;
 }
 
-export function carryWordEdits(previous, next, wordsByTake) {
+/** wordsByTake: { [takeId]: words } of the takes with words; takeIds: every take the video still has (with words or not). */
+export function carryWordEdits(previous, next, wordsByTake, takeIds = Object.keys(wordsByTake)) {
   const fits = (takeId, a, b, from, to) => fitsWords(wordsByTake[takeId], a, b, from, to);
-  const isGone = (takeId) => !wordsByTake[takeId];
+  const isGone = (takeId) => !takeIds.includes(takeId);
   const oldCuts = previous.takePlan?.wordCuts ?? [];
   const wordCuts = oldCuts
     .map((x) => ({ takeId: x.takeId, ranges: x.ranges.filter((r) => fits(x.takeId, r.firstWord, r.lastWord, r.from, r.to)) }))

@@ -15,7 +15,7 @@ import { AI_EDIT_GONE, runAiPass, undoAiPass } from '../src/content/editor-ai-pa
 import { scaledRules } from '../src/edit/cut.js';
 import { canonicalJson } from '../src/core/util.js';
 import { FIXTURE_WORDS } from './recording-60s-fixture.js';
-import { FILLED, recordingVideo as recording, wordAt as at } from './editor-ai-pass-helpers.js';
+import { FILLED, STEPS, recordingVideo as recording, wordAt as at } from './editor-ai-pass-helpers.js';
 
 const same = (a, b) => canonicalJson(a) === canonicalJson(b);
 const cutCommand = (takeId, firstWord, lastWord = firstWord, cut = true) => ({ type: 'words.cut', takeId, ranges: [{ firstWord, lastWord }], cut });
@@ -78,7 +78,7 @@ test('his cut next to an AI cut and his keep of an AI word stay his after "Undo 
 });
 
 test('his later change to an AI insert keeps that insert; the other AI inserts go', () => {
-  const f = recording();
+  const f = recording(STEPS);
   const passed = runAiPass(f.db, f.settings, f.id, f.draft.rev).draft;
   const aiInserts = passed.project.package.editSettings?.inserts ?? [];
   assert.ok(aiInserts.length >= 2, `the fixture gives at least 2 inserts (got ${aiInserts.length})`);
@@ -152,38 +152,49 @@ test('a stale rev is refused (409) for both the pass and its undo', () => {
 });
 
 test('the 60 s fixture: "N pauses and fillers (S s), up to 3 inserts" and Undo returns the base exactly', () => {
-  for (const words of [FIXTURE_WORDS, FILLED]) {
+  const runs = [[FIXTURE_WORDS, 'as recorded'], [FILLED, 'with 2 fillers'], [STEPS, 'how-to (step 1, step 2, a list)']];
+  for (const [words, name] of runs) {
     const f = recording(words);
     const { draft, summary } = runAiPass(f.db, f.settings, f.id, f.draft.rev);
     assert.ok(summary.inserts <= MAX_AI_INSERTS);
-    assert.equal(summary.cuts, words === FILLED ? 2 : 0);
-    assert.equal(summary.pauses, 3); // 1.0 s, 0.9 s and 1.2 s between kept sentences; the 1.0 s after the false start is not kept
+    if (words !== STEPS) {
+      assert.equal(summary.cuts, words === FILLED ? 2 : 0);
+      assert.equal(summary.pauses, 3); // 1.0 s, 0.9 s and 1.2 s between kept sentences; the 1.0 s after the false start is not kept
+    }
+    const cards = (draft.project.package.editSettings?.inserts ?? []).map((i) => `"${i.text}" on ${i.fromWord}-${i.toWord}`).join(', ') || 'none';
+    if (summary.cuts + summary.inserts === 0) {
+      // nothing to change: no batch is written, the draft stays the base, and there is nothing to undo
+      assert.ok(same(draft.project, f.base));
+      assert.equal(draft.history.length, 0);
+      process.stdout.write(`# fixture ${name}: ${summary.text}; cards ${cards}; draft unchanged\n`);
+      continue;
+    }
     const undone = undoAiPass(f.db, f.id, draft.rev).draft;
     assert.ok(same(undone.project, f.base));
-    const cards = (draft.project.package.editSettings?.inserts ?? []).map((i) => `"${i.text}" on ${i.fromWord}-${i.toWord}`).join(', ');
-    process.stdout.write(`# fixture ${words === FILLED ? 'with 2 fillers' : 'as recorded'}: ${summary.text}; cards ${cards}; undo exact\n`);
+    process.stdout.write(`# fixture ${name}: ${summary.text}; cards ${cards}; undo exact\n`);
   }
 });
 
 // --- pure ---
 
-const LINES = Object.freeze([Object.freeze({ id: 'a', status: 'kept', takeId: 'tk', start: FILLED[0].start, end: FILLED.at(-1).end })]);
+const LINES = Object.freeze([Object.freeze({ id: 'a', status: 'kept', takeId: 'tk', start: STEPS[0].start, end: STEPS.at(-1).end })]);
 
 test('aiFirstPass: insert texts are cleaned card text, at most 3, never Paper or 3D; pauses only in the summary', () => {
+  const step = (wordIdx, n) => ({ move: 'step-card', anchor: { wordIdx, phrase: `step ${n}` }, params: { step: n, total: 2, label: '' }, duration: 2.5 });
   const proposals = [
-    { move: 'step-card', anchor: { wordIdx: 4 }, params: { step: 1, total: 3, label: '' }, duration: 2.5 },
-    { move: 'count-up', anchor: { wordIdx: 12 }, params: { to: 4.5 }, duration: 2.5 },
-    { move: 'info-card', anchor: { wordIdx: 20 }, params: { headline: '<b>Gemini</b>', bullets: ['free​ tool'] }, duration: 2.5 },
-    { move: 'checklist', anchor: { wordIdx: 40 }, params: { items: ['notes', 'video'] }, duration: 2.5 },
-    { move: 'step-card', anchor: { wordIdx: 60 }, params: { step: 2, total: 3, label: '' }, duration: 2.5 },
-    { move: 'info-card', anchor: { wordIdx: 80 }, params: { headline: '<i></i>', bullets: [] }, duration: 2.5 },
+    step(at(STEPS, 'Step'), 1),
+    { move: 'count-up', anchor: { wordIdx: 4 }, params: { to: 2 }, duration: 2.5 },
+    step(at(STEPS, 'Step', 13), 2),
+    { move: 'info-card', anchor: { wordIdx: 20 }, params: { headline: 'Gemini', bullets: ['free tool'] }, duration: 2.5 },
+    { move: 'checklist', anchor: { wordIdx: at(STEPS, 'Pehla') }, params: { items: ['<b>notes</b>,', 'script​,', 'video.'] }, duration: 2.7 },
+    step(at(STEPS, 'Bas'), 9),
   ];
-  const out = aiFirstPass({ takeId: 'tk', words: FILLED, lines: LINES, proposals, rules: scaledRules(1).face });
+  const out = aiFirstPass({ takeId: 'tk', words: STEPS, lines: LINES, proposals, rules: scaledRules(1).face });
   const inserts = out.commands.filter((c) => c.type === 'insert.set');
   assert.equal(inserts.length, MAX_AI_INSERTS);
-  assert.deepEqual(inserts.map((c) => c.text), ['Step 1 of 3', 'Gemini: free tool', 'notes, video']);
+  assert.deepEqual(inserts.map((c) => c.text), ['Step 1: Document upload karo', 'Step 2: Settings kholo', 'notes, script, video']);
   assert.ok(inserts.every((c) => c.look === 'text' && c.why && c.why.length <= 160));
-  assert.ok(inserts.every((c) => FILLED[c.toWord].end - FILLED[c.fromWord].start >= 0.8));
+  assert.ok(inserts.every((c) => STEPS[c.toWord].end - STEPS[c.fromWord].start >= 0.8));
   assert.ok(out.commands.length <= MAX_BATCH);
   assert.ok(!out.commands.some((c) => c.type.startsWith('pause')));
   assert.ok(out.why.startsWith(AI_PASS_WHY));
@@ -194,7 +205,7 @@ test('undoAiCommands: undo when newest, inverse after his change, none when alre
   const r = (a, b) => ({ firstWord: a, lastWord: b, from: a, to: b + 0.5 });
   const base = p(null);
   const aiAfter = p([r(1, 1), r(5, 6)]);
-  const ai = { command: cutCommand('tk', 1), before: base, after: aiAfter, at: 'x', by: 'ai', why: `${AI_PASS_WHY}: test`, batch: { id: 'b', commands: [{ type: 'words.cut', takeId: 'tk', ranges: [{ firstWord: 1, lastWord: 1 }, { firstWord: 5, lastWord: 6 }], cut: true }], kinds: ['words.cut'] } };
+  const ai = { command: cutCommand('tk', 1), before: base, after: aiAfter, at: 'x', by: 'ai', why: `${AI_PASS_WHY}: test`, kind: 'ai-pass', batch: { id: 'b', commands: [{ type: 'words.cut', takeId: 'tk', ranges: [{ firstWord: 1, lastWord: 1 }, { firstWord: 5, lastWord: 6 }], cut: true }], kinds: ['words.cut'] } };
   assert.deepEqual(undoAiCommands([ai], 1, aiAfter, base), { mode: 'undo' });
   assert.deepEqual(undoAiCommands([ai], 0, base, base), { mode: 'none' });
   const hisAfter = p([r(1, 1), r(5, 5)]);
