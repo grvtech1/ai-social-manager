@@ -176,11 +176,12 @@ export async function mount(view, route) {
       set({ capStep: 'warn' }); drawCaption(); $('[data-cap="confirm"]')?.focus(); return;
     }
     set({ capStep: 'edit', capBusy: true }); drawCaption();
+    let saved;
     try {
-      await calls.savePackage(id, checked.pkg);
+      saved = await calls.savePackage(id, checked.pkg, st.data.versionId);
     } catch (err) {
       if (!here()) return;
-      set({ capBusy: false, capError: fmt(C.failed, { why: why(err) }) }); drawCaption();
+      set({ capBusy: false, capError: err?.status === 409 ? C.changedElsewhere : fmt(C.failed, { why: why(err) }) }); drawCaption();
       return;
     }
     set({ capBusy: false });
@@ -189,7 +190,7 @@ export async function mount(view, route) {
     } catch {
       // Saved, but the fresh copy did not come: show the saved words as saved (no second version by accident) and no OK (a new version has none).
       if (!here()) return;
-      set({ data: Object.freeze({ ...st.data, pkg: checked.pkg, approvalId: null }), capError: C.savedNoRefresh });
+      set({ data: Object.freeze({ ...st.data, pkg: checked.pkg, versionId: saved?.versionId ?? null, approvalId: null }), capError: C.savedNoRefresh });
       drawCaption(); drawHead();
       return;
     }

@@ -26,6 +26,7 @@ export function fromDetail({ detail, accounts = null, settings, posts = [], now 
     renderId: detail?.render?.id ?? null,
     approvalId: (detail?.item && currentApproval({ ...detail, approvals: detail.approvals ?? [] })?.id) ?? null,
     pkg: detail?.version?.package ?? null,
+    versionId: detail?.version?.id ?? null, // sent with a caption save: the server refuses it when another version came meanwhile
     videoUrl: detail?.urls?.video ?? null,
     posterUrl: detail?.urls?.cover ?? null,
     tz,

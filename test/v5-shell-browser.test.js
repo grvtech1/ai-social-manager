@@ -500,6 +500,24 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
+  it('Post: a caption saved from a copy that changed meanwhile is refused: "This video changed since you opened it..."', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900, capId);
+    // Another tab saves a new version after this screen loaded (the page's own API transport, with its CSRF token).
+    await evalJs(`import("/v2/core/dom.js").then(async ({ api }) => {
+      const d = await api("GET", "/api/content/${capId}");
+      const p = d.version.package;
+      await api("PUT", "/api/content/${capId}/package", { package: { ...p, platforms: { ...p.platforms, instagram: { ...p.platforms.instagram, caption: "Kahin aur se badla" } } }, note: "test" });
+      return true;
+    })`);
+    const before = await versionsOf(capId);
+    await typeCaption(' Purani copy se.');
+    await pressSave();
+    await wait('document.querySelector("#p-cap .say")?.textContent.length > 0');
+    assert.equal(await evalJs('document.querySelector("#p-cap .say").textContent'), 'This video changed since you opened it. Reload to see the latest caption.');
+    assert.equal(await versionsOf(capId), before, 'the old copy did not overwrite the newer caption');
+    assert.deepEqual(errors, []);
+  });
+
   it('Post: a second cover press while the first is being saved is ignored (one request, no answers out of order)', { skip: DATA ? 'shots only' : false }, async () => {
     await openPost(1440, 900, coverId);
     const pick = async () => {

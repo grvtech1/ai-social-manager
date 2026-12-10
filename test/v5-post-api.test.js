@@ -42,12 +42,14 @@ test('the actions call the existing endpoints with the right bodies', async () =
   const { api, calls } = fake({});
   const a = postApi(api);
   await a.publish('cnt_1', { platforms: ['youtube'] });
+  await a.savePackage('cnt_1', { topic: {} }, 'ver_2');
   await a.savePackage('cnt_1', { topic: {} });
   await a.chooseCover('rnd_1', { run: 'R', id: '1A' });
   await a.clearCover('rnd_1');
   await a.makeFbVersion('cnt_1');
   assert.deepEqual(calls, [
     ['POST', '/api/content/cnt_1/publish', { platforms: ['youtube'] }],
+    ['PUT', '/api/content/cnt_1/package', { package: { topic: {} }, note: 'Caption edited on the Post screen', expectedVersionId: 'ver_2' }],
     ['PUT', '/api/content/cnt_1/package', { package: { topic: {} }, note: 'Caption edited on the Post screen' }],
     ['PUT', '/api/renders/rnd_1/cover', { run: 'R', id: '1A' }],
     ['DELETE', '/api/renders/rnd_1/cover', undefined],

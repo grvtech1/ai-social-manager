@@ -32,6 +32,7 @@ test('fromDetail: title, language, the render, the current approval, the package
   assert.equal(s.renderId, 'rnd_2');
   assert.equal(s.approvalId, 'apr_2');
   assert.equal(s.pkg, PKG);
+  assert.equal(s.versionId, 'v2', 'the version the caption edit is made on (sent as expectedVersionId)');
   assert.equal(s.videoUrl, '/files/media/r2/final.mp4');
   assert.equal(s.posterUrl, '/files/media/r2/cover.png');
   assert.equal(s.tz, TZ);
@@ -79,6 +80,7 @@ test('fromDetail: a video with no render or version still opens (nothing to post
   assert.equal(s.renderId, null);
   assert.equal(s.approvalId, null);
   assert.equal(s.pkg, null);
+  assert.equal(s.versionId, null);
   assert.equal(s.videoUrl, null);
 });
 
