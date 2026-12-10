@@ -253,6 +253,7 @@ export const STRINGS = Object.freeze({
     back: 'My videos',
     stages: 'Stages',
     planning: 'Picking looks...',
+    failedGeneric: 'Something went wrong. Try again.',
     states: Object.freeze({
       none: Object.freeze({ title: 'No script yet', message: 'This video has no script. Write it and every line gets a look.', fix: 'Write the script' }),
       writing: Object.freeze({ title: 'Writing your script', message: 'Writing your script. This takes a few minutes.', fix: 'Reload' }),
