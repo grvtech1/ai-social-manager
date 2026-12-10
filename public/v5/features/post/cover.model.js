@@ -20,3 +20,6 @@ export function coverChoices(answer, { limit = COVER_LIMIT } = {}) {
   const aiPick = chosen && answer?.chosenBy === 'ai' ? Object.freeze({ reason: STRINGS.cover.aiReason }) : null;
   return Object.freeze({ renderId: answer?.renderId ?? null, items: Object.freeze(items), aiPick });
 }
+
+/** The words printed on new covers: the package's cover text, else the video title (the server checks the length). */
+export const coverLine = (pkg, title) => String(pkg?.cover?.text ?? '').trim() || String(title ?? '').trim();

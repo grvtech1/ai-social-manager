@@ -47,8 +47,11 @@ ${step === 'warn' ? confirmView({ title: C.warn, why: C.warnWhy, yes: C.confirm,
 }
 
 /** The cover choices (picture buttons; pressed = chosen), the AI PICK note with Undo, and (step 'warn') the "needs a new OK" strip. */
-export function coverView(model, { step = 'edit', error = '' } = {}) {
-  if (!model.items.length) return html`<p class="empty">${V.none}</p>`;
+export function coverView(model, { step = 'edit', error = '', canMake = false, making = false } = {}) {
+  if (!model.items.length) {
+    const make = canMake ? html`<button type="button" class="btn sm y" data-cv="make"${making ? html` disabled aria-busy="true"` : ''}>${making ? V.making : V.make}</button>` : '';
+    return html`<p class="empty">${V.none}</p>${make}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}`;
+  }
   const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}" aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${fmt(V.one, { n: i + 1 })}"><img src="${c.url}" alt="" loading="lazy" decoding="async"></button>`);
   return html`<div class="covers">${items}</div>${model.aiPick ? aiPick({ reason: model.aiPick.reason, undoId: 'cover' }) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${step === 'warn' ? confirmView({ title: V.warn, why: V.warnWhy, yes: V.confirm, no: V.cancel, attr: 'cv' }) : ''}`;
 }

@@ -21,6 +21,8 @@ export const postApi = (api) => Object.freeze({
   publish: (id, body) => api('POST', `/api/content/${enc(id)}/publish`, body),
   // A new version of the package (captions per platform): this takes the approval away (src/content/store.js addVersion).
   savePackage: (id, pkg) => api('PUT', `/api/content/${enc(id)}/package`, { package: pkg, note: 'Caption edited on the Post screen' }),
+  // Starts the covers job (202); the covers appear in GET .../covers when it is done.
+  makeCovers: (renderId, line) => api('POST', `/api/renders/${enc(renderId)}/covers`, { line }),
   chooseCover: (renderId, { run, id }) => api('PUT', `/api/renders/${enc(renderId)}/cover`, { run, id }),
   clearCover: (renderId) => api('DELETE', `/api/renders/${enc(renderId)}/cover`),
   makeFbVersion: (id) => api('POST', `/api/content/${enc(id)}/fb-version`, {}),

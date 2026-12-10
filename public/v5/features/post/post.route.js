@@ -6,7 +6,8 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, mainAction, doneText, whenLabel } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
-import { coverChoices } from './cover.model.js';
+import { coverChoices, coverLine } from './cover.model.js';
+import { createCoverMaker } from './cover-maker.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
 import { loadPost, loadCovers, postApi } from './post.api.js';
 
@@ -35,7 +36,7 @@ export async function mount(view, route) {
   const stop = new AbortController(); // the listeners sit on the shared #view: they go when this screen closes
   let alive = true;
   let st = { data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
-    covers: null, coverStep: 'edit', coverPending: null, coverError: '',
+    covers: null, coverStep: 'edit', coverPending: null, coverError: '', coverMaking: false,
     tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '' };
   const set = (patch) => { st = { ...st, ...patch }; };
   const $ = (sel) => view.querySelector(sel);
@@ -50,7 +51,7 @@ export async function mount(view, route) {
   }
   const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })); };
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
-  const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError })); };
+  const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking })); };
   const dirty = () => st.tab !== 'facebook' && captionChanged(st.data.pkg, st.tab, st.typed[st.tab]);
   const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), busy: st.capBusy, error: st.capError, lang: st.data.lang })); };
   const drawAll = () => {
@@ -69,6 +70,19 @@ export async function mount(view, route) {
     drawAll();
   }
 
+  // ---- Make covers (a video with none): one job, then a look every 5 s for at most 3 minutes ----
+  const coverMaker = createCoverMaker({
+    request: () => calls.makeCovers(st.data.renderId, coverLine(st.data.pkg, st.data.title)),
+    found: async () => {
+      const answer = await loadCovers(api, st.data.renderId);
+      const has = coverChoices(answer).items.length > 0;
+      if (has && alive) set({ covers: answer });
+      return has;
+    },
+    onChange: ({ making, error }) => { set({ coverMaking: making, coverError: error }); if (alive) drawCover(); },
+    timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (id) => clearTimeout(id), now: () => Date.now() },
+  });
+
   // ---- Where ----
   view.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
@@ -81,6 +95,7 @@ export async function mount(view, route) {
     if (t.dataset.cap) return captionAction(t.dataset.cap);
     if (t.classList.contains('cv') && !t.classList.contains('on')) return coverChange({ run: t.dataset.run, id: t.dataset.id });
     if (t.dataset.undo === 'cover') return coverChange('clear');
+    if (t.dataset.cv === 'make') return coverMaker.click();
     if (t.dataset.cv) return coverAction(t.dataset.cv);
   }, { signal: stop.signal });
 
@@ -178,5 +193,5 @@ export async function mount(view, route) {
     view.innerHTML = plainPage(fmt(P.loadFailed, { why: why(err) }));
   }
   view.removeAttribute('aria-busy');
-  return () => { alive = false; stop.abort(); };
+  return () => { alive = false; coverMaker.stop(); stop.abort(); };
 }
