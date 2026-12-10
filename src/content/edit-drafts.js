@@ -420,6 +420,6 @@ export function editorTakeWords(db,id) {
   return db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'take_video' ORDER BY created_at, id LIMIT 30",id).map(row => {
     const take = {...row,meta:parseJson(row.meta_json,{})};
     const transcript = savedTranscript(take);
-    return {id:row.id,name:row.original_name,seconds:take.meta.takeLook?.seconds ?? null,clock:transcript?.clock ?? 'audio',words:(transcript?.words ?? []).slice(0,12000).map((w,index) => ({index,text:w.text,start:w.start,end:w.end}))};
+    return {id:row.id,name:row.original_name,seconds:take.meta.takeLook?.seconds ?? null,clock:transcript?.clock ?? 'audio',words:(transcript?.words ?? []).slice(0,12000).map((w,index) => ({index,text:w.text,start:w.start,end:w.end,...(w.est ? {est:true} : {})}))};
   });
 }

@@ -164,6 +164,15 @@ test('word exclusions are source-clock exact, package-owned, bounded and undoabl
   assert.equal(d.project.package.takePlan.takeExcludes,undefined);
 });
 
+test('editor take words say which words have estimated timing (est), so the Edit screen does not offer to cut them',()=>{
+  const {db,item}=fixture({joined:true});
+  const meta={takeLook:{seconds:4},transcript:{source:'fixture',method:'mixed',clock:'file',words:[{text:'A',start:0,end:0.4},{text:'guess',start:0.5,end:0.9,est:true},{text:'here',start:1,end:1.5}]}};
+  asset(db,'ast_take',item.id,'take_video',meta);
+  const words=editorTakeWords(db,item.id)[0].words;
+  assert.deepEqual(words[1],{index:1,text:'guess',start:0.5,end:0.9,est:true});
+  assert.deepEqual(words[0],{index:0,text:'A',start:0,end:0.4},'a measured word has no est field');
+});
+
 test('cross-project takes/music and unknown source words are rejected',()=>{
   const {db,item}=fixture();
   const other=createContentItem(db,{title:'Other',series:'x',pillar:'news'});
