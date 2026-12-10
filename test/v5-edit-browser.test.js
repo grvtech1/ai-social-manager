@@ -126,6 +126,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     addTake(db, ids.waiting, { file });
     db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', WAIT_REASON, ids.waiting);
     ids.upload = createRecording(db, settings, { title: 'Upload here' }).contentId;
+    ids.uploadFail = createRecording(db, settings, { title: 'Upload refused' }).contentId;
     ids.other = readyVideo(db, settings, file, 'Changed in another window');
     // A draft made on an older version (the Reset band shows), and a draft he already reset (rev moved on, empty history).
     ids.stale = readyVideo(db, settings, file, 'Older version draft');
@@ -406,6 +407,26 @@ describe('v5 Edit in the browser', { skip }, () => {
     await send('DOM.setFileInputFiles', { nodeId, files: [ids.takeFile] });
     await wait('document.querySelector(".estate")?.textContent.includes("Uploaded. Your recording is being transcribed.")', 30_000);
     assert.doesNotMatch(await evalJs('document.querySelector(".estate").textContent'), /Could not upload/);
+    assert.deepEqual(errors, []);
+  });
+
+  it('a refused upload clears his tick: the next file needs a fresh "This is me" (consent is per file)', async () => {
+    await openEdit(ids.uploadFail, 1440, 900, 'document.querySelector(".estate") !== null');
+    await click('#e-consent');
+    await wait('!document.getElementById("e-file").disabled');
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/assets?*' }] });
+    const refuse = (p) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 422, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: false, data: null, error: { message: 'This file is too big.' } })).toString('base64') }).catch(() => {});
+    const stopRefusing = browser.cdp.on('Fetch.requestPaused', refuse);
+    try {
+      const { root: docRoot } = await send('DOM.getDocument', {});
+      const { nodeId } = await send('DOM.querySelector', { nodeId: docRoot.nodeId, selector: '#e-file' });
+      await send('DOM.setFileInputFiles', { nodeId, files: [ids.takeFile] });
+      await wait('document.querySelector(".estate")?.textContent.includes("Could not upload your recording: This file is too big.")');
+    } finally {
+      stopRefusing();
+      await send('Fetch.disable');
+    }
+    assert.deepEqual(await evalJs('[document.getElementById("e-consent").checked, document.getElementById("e-file").disabled]'), [false, true]);
     assert.deepEqual(errors, []);
   });
 

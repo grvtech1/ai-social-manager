@@ -12,6 +12,7 @@ import { buildDoc, toggleWord, rangeCommand, lookCommand, summaryOf, visibleLine
 import { outputClock, clockText, lengthText } from './clock.model.js';
 import { playSpans } from './play.model.js';
 import { createPlayer } from './edit.player.js';
+import { createQueue } from './edit.queue.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
 import { insertPanelView } from './insert-panel.view.js';
@@ -56,7 +57,12 @@ export async function mount(view, route) {
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, aiBusy: false, aiGone: false,
     nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false };
   const set = (patch) => { ui = { ...ui, ...patch }; };
-  let queue = Promise.resolve();
+  // A step that throws (even while drawing) shows in the head and the steps after it still run.
+  const queue = createQueue((err) => {
+    if (!here()) return;
+    set({ saving: false, headError: fmt(E.failed, { why: why(err) }) });
+    drawTop(); drawHead();
+  });
   let player = null;
   let poll = null;
 
@@ -153,7 +159,7 @@ export async function mount(view, route) {
     rebuild();
   };
   function run(task, { onError } = {}) {
-    queue = queue.then(async () => {
+    return queue.add(async () => {
       if (!here()) return;
       set({ saving: true, docError: '', headError: '' }); drawTop();
       try {
@@ -169,7 +175,6 @@ export async function mount(view, route) {
         if (here()) { set({ saving: false }); drawEdit(); }
       }
     });
-    return queue;
   }
   const send = (command, after) => run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); });
   // A word click is worked out when its turn in the queue comes, on the draft after every earlier click was saved.
@@ -277,10 +282,12 @@ export async function mount(view, route) {
     set({ upBusy: true, upSay: '', upBad: false }); showStatePage();
     try {
       await calls.upload(id, ev.target.files[0], { consent: ui.upConsent });
-      set({ upBusy: false, upSay: E.uploaded });
+      set({ upSay: E.uploaded });
       await load();
     } catch (err) {
-      set({ upBusy: false, upSay: fmt(E.uploadFailed, { why: why(err) }), upBad: true });
+      set({ upSay: fmt(E.uploadFailed, { why: why(err) }), upBad: true });
+    } finally {
+      set({ upBusy: false, upConsent: false }); // consent is per file: the next file needs a fresh tick
     }
     if (here() && s?.mode !== 'ready') showStatePage();
   }, { signal: stop.signal });
