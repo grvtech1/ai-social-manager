@@ -42,7 +42,7 @@ import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js'
 import { presenterMode } from '../content/presenter.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
-import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
+import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, noteTranscribeFailed, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
@@ -322,7 +322,12 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', SWITCHED_OFF.slice(0, 300), contentId);
         return { chainStopped: 'ai_edit_off' };
       }
-      const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => transcribeTakes({ db, secrets, settings: getSettings(), contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }));
+      const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => transcribeTakes({ db, secrets, settings: getSettings(), contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }))
+        .catch((err) => {
+          // A video started from his recording says so plainly (the job keeps the details).
+          if (chain) noteTranscribeFailed(db, contentId, ctx.log);
+          throw err;
+        });
       // Then his face through the takes, as its own job: it never holds up the words (queued first, so a plan made by
       // itself next reads it).
       try {

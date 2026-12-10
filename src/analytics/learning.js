@@ -7,6 +7,7 @@ import { spendSummary } from '../core/costs.js';
 import { detectedVariant, isDetected } from '../learning/experiments-live.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, invalid } from '../core/errors.js';
+import { isRecordingOrigin } from '../content/recording-origin.js';
 
 // Every platform he publishes to is read, each on its own (Facebook was left out until 19 Oct 2026).
 const PLATFORMS = Object.freeze(['youtube', 'instagram', 'facebook']);
@@ -41,6 +42,9 @@ export function bootstrapMedianDiff(a, b, iterations = 2000, seed = 42) {
   return { low: diffs[Math.floor(iterations * 0.05)], high: diffs[Math.floor(iterations * 0.95)], point: median(b) - median(a) };
 }
 
+/** The hook angle a video chose, or null for a recording-first video (its hook angles are made up, not chosen). */
+export const hookAngleOf = (pkg) => (isRecordingOrigin(pkg) ? null : pkg?.hooks?.[pkg.recommendedHook]?.angle ?? null);
+
 /** Published posts with their package facts and a snapshot at `ageHours`. */
 export function publishedPosts(db, ageHours = 72) {
   return db
@@ -56,7 +60,7 @@ export function publishedPosts(db, ageHours = 72) {
       return {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
-        hookAngle: pkg.hooks?.[pkg.recommendedHook]?.angle ?? null, experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
+        hookAngle: hookAngleOf(pkg), experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
         // Who spoke (why-views.js speakerOf), for the experiments that read it from the video itself.
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),

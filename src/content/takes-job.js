@@ -27,6 +27,7 @@ import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { ASR_SOURCE, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
 import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storyPlan, undecided } from './story-plan.js';
+import { isRecordingOrigin } from './recording-package.js';
 import { transcriptShift } from '../edit/levels.js';
 import { UNHEARD_ALERT_SECONDS, unheardSpeech } from '../edit/unheard.js';
 import { settingRulesIn } from '../learning/rules.js';
@@ -111,7 +112,8 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
   try {
     const wav = path.join(work, 'take.wav');
     await ffmpeg(soundArgs(take.path, wav, take.meta.exclude), { timeoutMs: 10 * 60_000 });
-    const keyterms = [...new Set(pkg.scenes.flatMap((s) => s.narration.match(/\b[A-Z][\w.-]{2,}\b/g) ?? []))].slice(0, 50);
+    // A video started from his recording has only placeholder narration: it must not steer what is heard.
+    const keyterms = isRecordingOrigin(pkg) ? [] : [...new Set(pkg.scenes.flatMap((s) => s.narration.match(/\b[A-Z][\w.-]{2,}\b/g) ?? []))].slice(0, 50);
     // The takes' sound stays on this PC here, whatever the caption timing uses (Setup may name Deepgram).
     const local = { ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method } } };
     const { heard } = await hearing({ wav, language: pkg.language, settings: local, secrets: null, keyterms, log });
@@ -211,7 +213,7 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
     if (owner && overBudget(db, settings, owner)) overQuota = owner;
     else {
       const startedAt = nowIso();
-      const prompt = pkg.scenes.map((s) => s.narration).join(' ');
+      const prompt = isRecordingOrigin(pkg) ? '' : pkg.scenes.map((s) => s.narration).join(' ');
       // 29 Oct 2026: pass alignerSource so the kernel attaches the Hindi aligner weights notebook.
       // A bare slug is resolved inside transcribeOnKaggle against the run's whoami() owner.
       const alignerSource = settings.production.captions.alignerSource || null;
