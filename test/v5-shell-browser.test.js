@@ -128,6 +128,35 @@ describe('v5 Home in the browser', { skip }, () => {
     });
   }
 
+  it('at 390 (phone): no sideways scroll, nothing past the edge, no overlap, videos stacked, 2 looks per row', async () => {
+    await open(390, 844);
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= 390'), true, `no sideways scroll (page is ${await evalJs('document.documentElement.scrollWidth')} px)`);
+    const past = await evalJs('[...document.querySelectorAll(".top *, .band *, .looks *, .board *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.className + ":" + e.textContent.trim().slice(0, 20))');
+    assert.deepEqual(past, [], 'nothing in the top bar, band, looks or board sticks out of the screen');
+    const clipped = await evalJs('[...document.querySelectorAll(".lk .tag, .vi .chip, .top .chip, .ch b, .vi b")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim())');
+    assert.deepEqual(clipped, [], 'no chip or title is cut');
+    assert.equal(await evalJs('getComputedStyle(document.querySelector(".kbd")).display'), 'none', 'the Ctrl K hint is hidden');
+    const rects = await evalJs('(() => { const r = (s) => { const e = document.querySelector(s); if (!e) return null; const b = e.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }; return { search: r(".search"), tr: r(".top .tr"), brand: r(".brand") }; })()');
+    const hit = (a, b) => a && b && a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+    assert.equal(hit(rects.search, rects.tr), false, 'search and the needs pill do not overlap');
+    assert.equal(hit(rects.brand, rects.tr), false, 'brand and the needs pill do not overlap');
+    assert.ok(rects.search[2] - rects.search[0] > 300, 'the search box is wide enough to type in');
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".col")].map((e) => Math.round(e.getBoundingClientRect().top))).size'), 4, 'one video column per row');
+    assert.ok(await evalJs('[...document.querySelectorAll(".col")].every((e) => e.getBoundingClientRect().width > 300)'), 'each column is full width');
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".lk")].map((e) => Math.round(e.getBoundingClientRect().left))).size'), 2, '2 looks per row');
+    assert.equal(await evalJs('(() => { const t = document.querySelector(".txtcard > span"); const g = document.querySelector(".txtcard .tag"); if (!t || !g) return true; const a = t.getBoundingClientRect(); const b = g.getBoundingClientRect(); return a.bottom <= b.top + 0.5; })()'), true, 'the sample text sits above its chip');
+    const stacked = await evalJs('[...document.querySelectorAll(".band-row")].filter((e) => e.querySelector(".fix")).every((e) => e.querySelector(".fix").getBoundingClientRect().top >= e.querySelector("b").getBoundingClientRect().bottom - 1)');
+    assert.equal(stacked, true, 'a banner fix sits under its message');
+    assert.equal(await evalJs('(() => { const h = document.querySelector("h2.sec"); const s = h.querySelector("span"); const r = document.createRange(); r.selectNodeContents(h.firstChild); return s.getBoundingClientRect().top >= r.getBoundingClientRect().bottom - 1; })()'), true, 'the heading note sits under the heading');
+    assert.deepEqual(errors, []);
+    if (SHOTS) {
+      fs.mkdirSync(SHOTS, { recursive: true });
+      const full = await evalJs('document.documentElement.scrollHeight');
+      const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 390, height: Math.max(844, full), scale: 1 } });
+      fs.writeFileSync(path.join(SHOTS, 'home-390.png'), Buffer.from(shot.data, 'base64'));
+    }
+  });
+
   it('Tab order: skip link, search, (needs chip), topic, Write the script, then the board', async () => {
     await open(1440, 900);
     const seen = [];

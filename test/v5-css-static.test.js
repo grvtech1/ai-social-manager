@@ -127,3 +127,31 @@ test('fonts come from /v2/fonts (files that exist); no v2 stylesheet and no web 
   assert.doesNotMatch(css, /@import/);
   for (const u of urls.filter((x) => x.startsWith('/v5/looks/'))) assert.ok(fs.existsSync(path.resolve('public', u.slice(1))), u);
 });
+
+// ---- phones (390 px): one column of videos, 2 looks per row, stacked banners and heads, no Ctrl K hint ----
+test('a phone media query lays out Home for 390 px', () => {
+  const blocks = [];
+  for (const f of FILES) {
+    const css = read(f);
+    for (const m of css.matchAll(/@media\s*\(max-width:\s*[56]\d\dpx\)\s*\{/g)) {
+      const open = m.index + m[0].length - 1;
+      let depth = 0;
+      let end = open;
+      for (; end < css.length; end += 1) {
+        if (css[end] === '{') depth += 1;
+        if (css[end] === '}') { depth -= 1; if (depth === 0) break; }
+      }
+      blocks.push(css.slice(open + 1, end));
+    }
+  }
+  assert.ok(blocks.length > 0, 'a phone breakpoint (max-width 500-699px) exists');
+  const phone = Object.fromEntries(rules(blocks.join('\n')).map((r) => [r.selector, r.decls]));
+  assert.match(phone['.board']?.['grid-template-columns'] ?? '', /^(minmax\(0,\s*1fr\)|1fr)$/, 'the board is one column');
+  assert.match(phone['.looks']?.['grid-template-columns'] ?? '', /^repeat\(2,/, 'the looks are 2 columns');
+  assert.equal(phone['.kbd']?.display, 'none', 'the Ctrl K hint is hidden');
+  assert.ok(phone['.band-row .fix'], 'the fix text has its own phone rule');
+  assert.match(phone['.band-row']?.display ?? '', /grid|block/, 'the banner stacks message and fix');
+  assert.equal(phone['h2.sec']?.['flex-direction'], 'column', 'the section head stacks its note');
+  assert.ok(phone['.top'], 'the top bar has a phone rule');
+  assert.match(phone['.search']?.['grid-column'] ?? '', /-1/, 'the search takes its own full-width row');
+});
