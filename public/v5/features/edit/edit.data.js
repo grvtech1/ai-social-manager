@@ -48,7 +48,9 @@ function modeOf({ editor, take, pkg, recording }) {
 export function screenState(raw) {
   const { detail, editor, takes, preflight } = raw;
   const item = detail?.item ?? {};
-  const pkg = editor?.project?.package ?? detail?.version?.package ?? null;
+  // A draft made on an older version is behind the video: read the current version (what the list's `editable` checks and
+  // what Reset gives him), so the screen opens with the "older version, Reset" band, not the "not split into sentences" page.
+  const pkg = (editor?.stale ? detail?.version?.package : null) ?? editor?.project?.package ?? detail?.version?.package ?? null;
   const recording = pkg?.generation?.provider === 'recording';
   const take = takeOf(editor, takes, pkg);
   const mode = modeOf({ editor, take, pkg, recording });

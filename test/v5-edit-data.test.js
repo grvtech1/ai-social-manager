@@ -10,9 +10,9 @@ import { PKG, TAKE, TAKE_ID, WORDS, deepFreeze } from './v5-edit-fixture.js';
 const LINES_VERSION = { id: 'ver_2', created_by: 'system', change_note: 'Lines from your recording' };
 const freshPkg = deepFreeze({ ...PKG, takePlan: { engine: 'lines', lines: PKG.takePlan.lines }, editSettings: {} });
 
-function answers({ rev = 2, pkg = freshPkg, words = WORDS, takes = [{ id: TAKE_ID, url: TAKE.url, seconds: 12 }], history = [], dirty = false, stale = false, reason = 'Your edit is ready', versions = [LINES_VERSION], approvals = [], posts = [], preflight = { checks: [] } } = {}) {
+function answers({ rev = 2, pkg = freshPkg, versionPkg = pkg, words = WORDS, takes = [{ id: TAKE_ID, url: TAKE.url, seconds: 12 }], history = [], dirty = false, stale = false, reason = 'Your edit is ready', versions = [LINES_VERSION], approvals = [], posts = [], preflight = { checks: [] } } = {}) {
   return deepFreeze({
-    detail: { item: { id: 'cnt_1', title: 'My <recording>', language: 'hinglish', state_reason: reason, current_version_id: 'ver_2', targetPlatforms: ['instagram', 'youtube'] }, version: { id: 'ver_2', package: pkg }, versions, approvals, posts, render: null, urls: {} },
+    detail: { item: { id: 'cnt_1', title: 'My <recording>', language: 'hinglish', state_reason: reason, current_version_id: 'ver_2', targetPlatforms: ['instagram', 'youtube'] }, version: { id: 'ver_2', package: versionPkg }, versions, approvals, posts, render: null, urls: {} },
     accounts: { instagram: { status: 'connected' }, youtube: { status: 'connected' } },
     settings: { publishing: { platforms: ['instagram', 'youtube', 'facebook'] } },
     posts: [],
@@ -47,6 +47,30 @@ test('the states: no take, waiting for words (with the server reason), not split
   assert.equal(screenState(answers({ pkg: noLines })).mode, 'waiting', 'a recording without lines yet is still being made');
   const script = deepFreeze({ ...noLines, generation: { method: 'ai', provider: 'openai' } });
   assert.equal(screenState(answers({ pkg: script })).mode, 'notLines');
+});
+
+test('a stale draft (made on an older version) opens on the current version, so the list and the screen agree and Reset is offered', () => {
+  // cnt_0mvxn1o7lf800c70017: the draft was made on the first script version (no lines); the current version is split into lines.
+  const ai = { method: 'ai', provider: 'openrouter' };
+  const oldPkg = deepFreeze({ ...freshPkg, generation: ai, takePlan: undefined });
+  const current = deepFreeze({ ...freshPkg, generation: ai });
+  const s = screenState(answers({ pkg: oldPkg, versionPkg: current, stale: true }));
+  assert.equal(s.mode, 'ready', 'not the dead-end "not split into sentences" page');
+  assert.equal(s.draft.stale, true, 'the older-version band with Reset shows');
+  assert.equal(s.pkg, current);
+  assert.equal(s.aiCanRun, false);
+  assert.equal(screenState(answers({ pkg: oldPkg, versionPkg: current, stale: false })).mode, 'notLines', 'a current draft is still read as it is');
+  assert.equal(screenState(answers({ pkg: oldPkg, versionPkg: oldPkg, stale: true })).mode, 'notLines', 'the current version is not lines either');
+});
+
+test('a video with lines on two takes shows the main take (most kept lines) and its lines only; nothing breaks', () => {
+  const other = 'ast_other';
+  const moved = freshPkg.takePlan.lines.slice(0, 1).map((l) => ({ ...l, id: 'lo1', takeId: other }));
+  const two = deepFreeze({ ...freshPkg, takePlan: { ...freshPkg.takePlan, lines: [...freshPkg.takePlan.lines, ...moved] } });
+  const s = screenState(answers({ pkg: two }));
+  assert.equal(s.mode, 'ready');
+  assert.equal(s.take.id, TAKE_ID, 'the take with the most kept lines');
+  assert.equal(s.pkg.takePlan.lines.filter((l) => l.takeId === other).length, 1, 'the other take lines stay in the plan');
 });
 
 test('autoRun: the AI first pass runs on open only on the fresh lines version with a never-written draft (rev 0)', () => {
