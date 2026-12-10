@@ -5,8 +5,9 @@ import { invalid, notFound } from '../core/errors.js';
 import { ok } from './http.js';
 import { sharedPeaks } from '../media/waveform-peaks.js';
 
-// Mirror the same three kinds that POST /api/assets/:id/transcript accepts (api-content.js).
-const TRANSCRIPT_KINDS = new Set(['presenter_video', 'avatar_video', 'audio_narration','voice_narration']);
+// Mirror the same three kinds that POST /api/assets/:id/transcript accepts (api-content.js), plus his takes (P1C: the
+// v5 Edit screen draws the waveform of his recording).
+const TRANSCRIPT_KINDS = new Set(['presenter_video', 'avatar_video', 'audio_narration','voice_narration', 'take_video']);
 
 /**
  * Register GET /api/assets/:id/waveform.
@@ -21,7 +22,7 @@ export function registerWaveform(router, ctx) {
     const asset = db.get('SELECT id, kind, path FROM assets WHERE id = ?', id);
     if (!asset) throw notFound('Asset');
     if (!TRANSCRIPT_KINDS.has(asset.kind)) {
-      throw invalid(`Waveform is only available for camera clips, avatar clips, or voice recordings (got: ${asset.kind})`);
+      throw invalid(`Waveform is only available for camera clips, avatar clips, recordings, or voice recordings (got: ${asset.kind})`);
     }
     if (!asset.path || !fs.existsSync(asset.path)) throw notFound('The clip file');
     ok(res, await sharedPeaks(asset.path));

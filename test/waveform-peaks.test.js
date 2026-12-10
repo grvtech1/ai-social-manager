@@ -288,6 +288,26 @@ test('registerWaveform: avatar_video and audio_narration also accepted', async (
   }
 });
 
+// P1C (PR C4): the v5 Edit screen draws the waveform of his recording, a take.
+test('registerWaveform: take_video (his recording on the Edit screen) is accepted', async (t) => {
+  if (!FFMPEG) t.skip('ffmpeg not available');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-wv-'));
+  const db = freshDb('wv-route-take');
+  try {
+    ensureDataDirs();
+    const clip = makeSineClip(dir, 'take.wav');
+    const { registerWaveform } = await import('../src/web/api-waveform.js');
+    const { router, routes } = fakeRouter();
+    registerWaveform(router, { db });
+    const id = seedAsset(db, 'take_video', clip);
+    const { data } = await callRoute(routes, 'GET:/api/assets/:id/waveform', { id });
+    assert.ok(Array.isArray(data.peaks) && data.peaks.length > 0, 'take_video: peaks');
+  } finally {
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ---------- one decode at a time (security review, 22 Oct: the phone could start a crowd of FFmpegs) ----------
 
 test('sharedPeaks: the same clip asked twice at once shares one decode', async (t) => {
