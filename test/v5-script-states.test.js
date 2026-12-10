@@ -8,6 +8,16 @@ test('ready has no state panel: the screen shows the script', () => {
   assert.equal(stateModel({ state: 'ready', error: null, jobId: null }, { id: 'cnt_1' }), null);
 });
 
+test('ready with no lines at all (the screen was given a count of 0) is a plain "no lines" state with Try again, not an empty list', () => {
+  const m = stateModel({ state: 'ready', error: null, jobId: null }, { id: 'cnt_1', lineCount: 0 });
+  assert.equal(m.kind, 'empty');
+  assert.equal(m.title, 'This script has no lines');
+  assert.ok(m.message.length > 10);
+  assert.deepEqual({ label: m.fix.label, action: m.fix.action }, { label: 'Try again', action: 'retry' });
+  assert.equal(stateModel({ state: 'ready' }, { id: 'c', lineCount: 3 }), null);
+  assert.equal(stateModel({ state: 'ready' }, { id: 'c' }), null, 'no count given: nothing to say');
+});
+
 test('none: "No script yet" and the main button "Write the script"', () => {
   const m = stateModel({ state: 'none', error: null, jobId: null }, { id: 'cnt_1' });
   assert.equal(m.kind, 'none');
