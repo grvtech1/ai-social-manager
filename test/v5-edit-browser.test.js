@@ -347,6 +347,14 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
+  it('an edit made on an older version: words are plain text, Undo AI edit and Next: Post are off with the reason, Reset stays on', async () => {
+    await openEdit(ids.stale, 1440, 900, 'document.querySelector("[data-reset]") !== null');
+    assert.deepEqual(await evalJs('[document.querySelectorAll(".tx .w").length > 0, document.querySelectorAll(".tx button.w").length]'), [true, 0]);
+    assert.deepEqual(await evalJs('[document.getElementById("e-next").disabled, document.getElementById("e-undo-ai").disabled, document.querySelector("[data-reset]").disabled]'), [true, true, false]);
+    assert.match(await evalJs('document.querySelector(".ehead").textContent'), /Reset the edit first: it was made on an older version\./);
+    assert.deepEqual(errors, []);
+  });
+
   it('a failed Reset gives the button back ("Reset the edit", on); a Reset that works clears the band', async () => {
     await openEdit(ids.stale, 1440, 900, 'document.querySelector("[data-reset]") !== null');
     await send('Fetch.enable', { patterns: [{ urlPattern: '*/editor/reset*' }] });

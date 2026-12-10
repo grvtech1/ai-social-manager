@@ -239,6 +239,7 @@ export const STRINGS = Object.freeze({
     editExists: 'Your edit already exists, so your lines were not made again.',
     staleWords: 'Your words changed. Reset the edit.',
     staleVersion: 'This edit was made on an older version of the video. Reset the edit.',
+    resetFirst: 'Reset the edit first: it was made on an older version.',
     reset: 'Reset the edit',
     resetting: 'Resetting...',
     renderBlocked: 'Previews are paused: {why} You can still edit.',

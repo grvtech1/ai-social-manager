@@ -204,6 +204,22 @@ test('bandsView and statePageView: each state in plain words with a visible acti
   for (const s of [bands, noTake, waiting]) noStyle(s);
 });
 
+test('a stale draft (older version): words are plain text, Undo AI edit and Next: Post are off with "Reset the edit first", Play stays on', () => {
+  const clk = outputClock(doc, { rules: RULES, speed: 1 });
+  const words = String(docView(doc, { tab: 'all', clock: clk, locked: true }));
+  assert.doesNotMatch(words, /<button[^>]*data-w=/);
+  assert.match(words, /<span class="w[^"]*" title="Reset the edit first: it was made on an older version\.">/);
+  assert.match(words, /Hi/, 'the words are still shown');
+  assert.match(String(docView(doc, { tab: 'all', clock: clk })), /<button[^>]*data-w="3"/, 'unlocked: buttons');
+  const head = String(editHeadView({ summary: '', ai: { applied: true }, play: { label: 'Play' }, next: { step: 'edit' }, stale: true }));
+  assert.match(head, /id="e-undo-ai"[^>]*disabled/);
+  assert.match(head, /id="e-next"[^>]*disabled/);
+  assert.doesNotMatch(head, /id="e-play"[^>]*disabled/);
+  assert.match(head, /Reset the edit first: it was made on an older version\./);
+  assert.doesNotMatch(String(editHeadView({ summary: '', ai: { applied: true }, play: { label: 'Play' }, next: { step: 'edit' } })), /id="e-next"[^>]*disabled/);
+  noStyle(words);
+});
+
 test('docView: an estimated word is plain text (not a button) with "Time not measured, cannot cut"', () => {
   const take = deepFreeze({ ...TAKE, words: WORDS.map((w, i) => (i === 4 ? { ...w, est: true } : w)) });
   const d = buildDoc({ pkg: PKG, take, rules: RULES });

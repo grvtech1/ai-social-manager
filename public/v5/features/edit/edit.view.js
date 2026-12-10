@@ -28,15 +28,17 @@ const confirmView = (scheduled) => html`<div class="confirm" role="alert"><b>${s
  * The head. ai = { applied, gone, busy, canRun }; play = { label, playing, off }; next = { step: 'edit' | 'warn', scheduled, busy, off }.
  * Undo AI edit is always shown: off (with why) when there is nothing to undo or the AI edit is too old. When the AI
  * pass can run (after his Reset it does not run by itself) a visible "Run AI edit" button sits under the row.
+ * stale = the draft was made on an older version: Undo AI edit and Next: Post are off with "Reset the edit first".
  */
-export function editHeadView({ summary, ai = {}, play = {}, next = {}, error = '' }) {
-  const aiOff = !ai.applied || ai.busy;
-  const canRun = !ai.applied && ai.canRun;
-  const aiWhy = ai.gone ? E.aiGone : !ai.applied && !canRun ? E.noAiEdit : '';
+export function editHeadView({ summary, ai = {}, play = {}, next = {}, error = '', stale = false }) {
+  const aiOff = !ai.applied || ai.busy || stale;
+  const canRun = !ai.applied && ai.canRun && !stale;
+  // A draft made on an older version cannot be changed or saved until Reset: Undo AI edit and Next: Post wait.
+  const aiWhy = stale ? E.resetFirst : ai.gone ? E.aiGone : !ai.applied && !canRun ? E.noAiEdit : '';
   const runBtn = canRun ? html`<p class="why"><button type="button" class="btn sm" id="e-run-ai"${ai.busy ? html` disabled` : ''}>${ai.busy ? E.runningAi : E.runAi}</button></p>` : '';
   const undo = html`<button type="button" class="btn" id="e-undo-ai"${aiOff ? html` disabled` : ''}${aiWhy ? html` aria-describedby="e-ai-why"` : ''}>${icon('undo', { small: true })}${ai.busy ? E.undoingAi : E.undoAi}</button>`;
   const playBtn = html`<button type="button" class="btn" id="e-play"${play.off ? html` disabled` : ''}>${icon(play.playing ? 'pause' : 'play', { small: true })}${play.playing ? E.pause : play.label}</button>`;
-  const nextBtn = html`<button type="button" class="btn k" id="e-next"${next.busy || next.off ? html` disabled` : ''}>${next.busy ? E.saving : E.next}${icon('arrow', { small: true })}</button>`;
+  const nextBtn = html`<button type="button" class="btn k" id="e-next"${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : E.next}${icon('arrow', { small: true })}</button>`;
   return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line">${summary}</p></div>
 <div class="acts"><div class="row">${undo}${playBtn}${nextBtn}</div>${aiWhy ? html`<p class="why" id="e-ai-why">${aiWhy}</p>` : ''}${runBtn}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }

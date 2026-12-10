@@ -61,6 +61,11 @@ test('a stale draft (made on an older version) opens on the current version, so 
   assert.equal(s.aiCanRun, false);
   assert.equal(screenState(answers({ pkg: oldPkg, versionPkg: current, stale: false })).mode, 'notLines', 'a current draft is still read as it is');
   assert.equal(screenState(answers({ pkg: oldPkg, versionPkg: oldPkg, stale: true })).mode, 'notLines', 'the current version is not lines either');
+  // The stale draft's own history, dirty flag and undo steps are not the current version's: none of it shows.
+  const old = screenState(answers({ pkg: oldPkg, versionPkg: current, stale: true, dirty: true, rev: 4, history: [{ by: 'ai', why: 'x', applied: true, kind: 'ai-pass' }, { by: 'owner', applied: true }] }));
+  assert.deepEqual([old.aiApplied, old.aiAny, old.draft.history.length, old.draft.dirty, old.draft.canUndo, old.draft.canRedo], [false, false, 0, false, false, false]);
+  assert.deepEqual([old.draft.rev, old.draft.stale], [4, true], 'Reset still needs the rev');
+  assert.equal(screenState(answers({ rev: 4, history: [{ by: 'ai', why: 'x', applied: true, kind: 'ai-pass' }] })).aiApplied, true, 'a current draft keeps its history');
 });
 
 test('a video with lines on two takes shows the main take (most kept lines) and its lines only; nothing breaks', () => {

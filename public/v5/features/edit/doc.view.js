@@ -11,13 +11,14 @@ export const LOOK_CLASS = Object.freeze({ text: 'lk-text', '3d': 'lk-3d', screen
 const TABS = Object.freeze([['all', E.tabAll, 'all'], ['cuts', E.tabCuts, 'cuts'], ['inserts', E.tabInserts, 'inserts']]);
 
 // An estimated word (time not measured) cannot be cut: plain text with the reason, never a button.
-const wordButton = (w) => (w.est
+// On a draft made on an older version no word can be cut either: plain text with the reason (Reset first).
+const wordButton = (w, locked) => (w.est
   ? html`<span class="w est" title="${E.notMeasured}">${w.text}</span>`
-  : html`<button type="button" class="w${w.cut ? ' cut' : ''}" data-w="${w.i}" aria-pressed="${w.cut ? 'true' : 'false'}">${w.text}</button>`);
+  : locked ? html`<span class="w${w.cut ? ' cut' : ''}" title="${E.resetFirst}">${w.text}</span>` : html`<button type="button" class="w${w.cut ? ' cut' : ''}" data-w="${w.i}" aria-pressed="${w.cut ? 'true' : 'false'}">${w.text}</button>`);
 const pauseChip = (p) => html`<span class="pz">${fmt(E.pauseChip, { s: Number(p.seconds).toFixed(1) })}</span>`;
 
 /** One line's words: runs inside an insert are wrapped in its highlight, followed by the look tag; pause chips between. */
-function lineWords(doc, line, selected) {
+function lineWords(doc, line, selected, locked) {
   const pauseAfter = new Map(doc.pauses.map((p) => [p.afterWord, p]));
   const runs = line.words.reduce((out, i) => {
     const n = doc.words[i].insert;
@@ -25,7 +26,7 @@ function lineWords(doc, line, selected) {
     if (last && last.n === n && n) return [...out.slice(0, -1), { n, words: [...last.words, i] }];
     return [...out, { n, words: [i] }];
   }, []);
-  const parts = (words) => words.map((i) => html`${wordButton(doc.words[i])}${pauseAfter.has(i) ? html` ${pauseChip(pauseAfter.get(i))}` : ''} `);
+  const parts = (words) => words.map((i) => html`${wordButton(doc.words[i], locked)}${pauseAfter.has(i) ? html` ${pauseChip(pauseAfter.get(i))}` : ''} `);
   return runs.map((run) => {
     if (!run.n) return parts(run.words);
     const ins = doc.inserts[run.n - 1];
@@ -34,7 +35,7 @@ function lineWords(doc, line, selected) {
   });
 }
 
-function lineView(doc, line, { clock, selected, focusLine }) {
+function lineView(doc, line, { clock, selected, focusLine, locked }) {
   const focus = focusLine === line.k ? ' focus' : '';
   if (line.kind === 'retake') {
     return html`<p class="ln retake${focus}" data-line="${line.k}"><span class="ts"></span><span class="rt">${line.words.map((i) => doc.words[i].text).join(' ')}</span> <span class="pz">${E.retake}</span></p>`;
@@ -42,19 +43,19 @@ function lineView(doc, line, { clock, selected, focusLine }) {
   const at = lineTime(doc, clock, line);
   const dropped = line.kind === 'dropped';
   const time = html`<button type="button" class="ts" data-goline="${line.k}">${dropped ? '' : clockText(at)}</button>`;
-  return html`<p class="ln${dropped ? ' dropped' : ''}${focus}" data-line="${line.k}">${time}${lineWords(doc, line, selected)}${dropped ? html`<span class="pz">${E.leftOut}</span>` : ''}</p>`;
+  return html`<p class="ln${dropped ? ' dropped' : ''}${focus}" data-line="${line.k}">${time}${lineWords(doc, line, selected, locked)}${dropped ? html`<span class="pz">${E.leftOut}</span>` : ''}</p>`;
 }
 
 const offerView = () => html`<div class="confirm" role="alert"><b>${E.leaveOutWhy}</b><div class="acts"><button type="button" class="btn sm k" data-offer="drop">${E.leaveOut}</button><button type="button" class="btn sm" data-offer="cancel">${E.keepIt}</button></div></div>`;
 
 /**
  * The document box head (tabs with counts, the times note) and the lines of the chosen tab.
- * opts: { tab, clock, selected: { insert } | { line } | null, focusLine, offer (show "Leave out this sentence"), error }.
+ * opts: { tab, clock, selected: { insert } | { line } | null, focusLine, offer (show "Leave out this sentence"), error, locked (a draft of an older version: words are plain text) }.
  */
-export function docView(doc, { tab = 'all', clock, selected = null, focusLine = null, offer = null, error = '' } = {}) {
+export function docView(doc, { tab = 'all', clock, selected = null, focusLine = null, offer = null, error = '', locked = false } = {}) {
   const tabs = TABS.map(([key, name, countKey]) => html`<button type="button" role="tab" aria-selected="${key === tab ? 'true' : 'false'}" data-tab="${key}"${key === tab ? '' : html` tabindex="-1"`}>${name} <span class="ct">${doc.counts[countKey]}</span></button>`);
   const lines = visibleLines(doc, tab);
   return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div><span class="muted note">${E.timesNote}</span></div>
 ${offer ? offerView() : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}
-<div class="tx" role="tabpanel">${lines.length ? lines.map((l) => lineView(doc, l, { clock, selected, focusLine })) : html`<p class="muted">${E.noLines}</p>`}</div>`;
+<div class="tx" role="tabpanel">${lines.length ? lines.map((l) => lineView(doc, l, { clock, selected, focusLine, locked })) : html`<p class="muted">${E.noLines}</p>`}</div>`;
 }

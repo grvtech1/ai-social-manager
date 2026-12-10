@@ -91,11 +91,12 @@ export async function mount(view, route) {
     play: { label: fmt(E.play, { length: clockText(clock.end) }), playing: ui.playing, off: !s.take?.url },
     next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy },
     error: ui.headError,
+    stale: s.draft.stale,
   }));
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
   const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions }));
-  const drawDoc = () => into('#e-doc', docView(doc, { tab: ui.tab, clock, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError }));
+  const drawDoc = () => into('#e-doc', docView(doc, { tab: ui.tab, clock, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale }));
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
   const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected() }));
   const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
@@ -176,27 +177,35 @@ export async function mount(view, route) {
       }
     });
   }
-  const send = (command, after) => run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); });
+  // The server refuses every change on a draft made on an older version, so none is sent: only Reset works (the buttons are off too).
+  const blocked = () => {
+    if (!s?.draft.stale) return false;
+    set({ headError: E.resetFirst }); drawHead();
+    return true;
+  };
+  const send = (command, after) => (blocked() ? undefined : run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); }));
   // A word click is worked out when its turn in the queue comes, on the draft after every earlier click was saved.
-  const wordStep = (pick) => run(async () => {
+  const wordStep = (pick) => blocked() || run(async () => {
     const r = pick();
     if (r?.command) { set({ offer: null }); applyDraft(await calls.command(id, s.draft.rev, r.command)); return; }
     if (r?.offer) set({ offer: r.offer });
     if (r?.error) set({ docError: r.error, offer: null });
   });
   const runAiPass = () => {
+    if (blocked()) return Promise.resolve();
     set({ aiBusy: true }); drawHead();
     return run(async () => { applyDraft((await calls.aiPass(id, s.draft.rev)).draft); }, {
       onError: (err) => { set({ headError: why(err) }); return true; },
     }).finally(() => { if (here()) { set({ aiBusy: false }); drawHead(); } });
   };
   const undoAi = () => {
+    if (blocked()) return Promise.resolve();
     set({ aiBusy: true }); drawHead();
     return run(async () => { applyDraft((await calls.aiUndo(id, s.draft.rev)).draft); }, {
       onError: (err) => { set({ headError: why(err), aiGone: err?.details?.mode === 'gone' }); return true; },
     }).finally(() => { if (here()) { set({ aiBusy: false }); drawHead(); } });
   };
-  const travel = (step) => run(async () => { if (step === 'undo' ? s.draft.canUndo : s.draft.canRedo) applyDraft(await calls[step](id, s.draft.rev)); });
+  const travel = (step) => blocked() || run(async () => { if (step === 'undo' ? s.draft.canUndo : s.draft.canRedo) applyDraft(await calls[step](id, s.draft.rev)); });
   // resetBusy is cleared inside the task, so the redraw after it (done or failed) gives the button back.
   const reset = () => {
     set({ resetBusy: true }); drawBands();
@@ -207,7 +216,7 @@ export async function mount(view, route) {
   // Next: Post decides when its turn in the queue comes, after every click and a running AI pass are saved, so a change
   // made just before never skips the "needs a new OK" step on an approved or scheduled video.
   function next(confirmed) {
-    if (ui.nextBusy) return;
+    if (ui.nextBusy || blocked()) return;
     set({ nextStep: 'edit', nextBusy: true }); drawHead();
     player?.stop();
     run(async () => {

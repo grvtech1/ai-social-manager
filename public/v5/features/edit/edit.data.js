@@ -54,11 +54,13 @@ export function screenState(raw) {
   const recording = pkg?.generation?.provider === 'recording';
   const take = takeOf(editor, takes, pkg);
   const mode = modeOf({ editor, take, pkg, recording });
-  const history = Array.isArray(editor?.history) ? editor.history : [];
+  const stale = Boolean(editor?.stale);
+  // A stale draft's history, changes and undo steps belong to the older version, not to what the screen shows: none of it counts.
+  const history = !stale && Array.isArray(editor?.history) ? editor.history : [];
   const versionId = detail?.version?.id ?? item.current_version_id ?? null;
   const version = (detail?.versions ?? []).find((v) => v.id === versionId);
   const linesVersion = version?.created_by === 'system' && String(version.change_note ?? '').startsWith(RECORDING_NOTE);
-  const draft = freezeAll({ rev: editor?.rev ?? 0, dirty: Boolean(editor?.dirty), stale: Boolean(editor?.stale), canUndo: Boolean(editor?.canUndo), canRedo: Boolean(editor?.canRedo), history });
+  const draft = freezeAll({ rev: editor?.rev ?? 0, dirty: !stale && Boolean(editor?.dirty), stale, canUndo: !stale && Boolean(editor?.canUndo), canRedo: !stale && Boolean(editor?.canRedo), history });
   const hasEdits = Boolean(pkg?.takePlan?.wordCuts?.length || pkg?.editSettings?.inserts?.length);
   const post = fromDetail({ detail, accounts: raw.accounts ?? null, settings: raw.settings ?? {}, posts: raw.posts ?? [] });
   const aiApplied = aiStillIn(history);
