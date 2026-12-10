@@ -15,6 +15,7 @@ const P = STRINGS.post;
 const C = STRINGS.caption;
 const V = STRINGS.cover;
 const ID = /^[\w-]{1,80}$/;
+const EDITABLE = Object.freeze(['instagram', 'youtube']); // the caption tabs with their own words (Facebook uses Instagram's)
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
 const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div>
@@ -44,7 +45,8 @@ export async function mount(view, route) {
   const $ = (sel) => view.querySelector(sel);
 
   // ---- drawing ----
-  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId });
+  const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
+  const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed() });
   function drawHead() {
     $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy }));
     const msg = $('#post-done');
@@ -55,7 +57,7 @@ export async function mount(view, route) {
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
   const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking })); };
   const dirty = () => st.tab !== 'facebook' && captionChanged(st.data.pkg, st.tab, st.typed[st.tab]);
-  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), busy: st.capBusy, error: st.capError, lang: st.data.lang })); };
+  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang })); };
   const drawAll = () => {
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
@@ -149,11 +151,14 @@ export async function mount(view, route) {
     $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? fields.caption : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
     const save = $('[data-cap="save"]');
     if (save) save.disabled = !dirty();
+    const undo = $('#p-cap .ft [data-cap="cancel"]');
+    if (undo) undo.disabled = !changed();
+    drawHead(); // an unsaved caption holds the main button (the head is outside the caption: the focus stays in the field)
   }, { signal: stop.signal });
 
   // ---- Caption ----
   async function captionAction(kind) {
-    if (kind === 'cancel') { set({ capStep: 'edit', typed: captionsOf(st.data.pkg) }); drawCaption(); return; }
+    if (kind === 'cancel') { set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg) }); drawCaption(); drawHead(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
     if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: kind === 'confirm' }) === 'warn') {

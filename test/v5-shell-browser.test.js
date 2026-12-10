@@ -363,6 +363,21 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.doesNotMatch(await evalJs('document.getElementById("cap-text").value'), /Naya\.$/, 'the old caption is back');
   });
 
+  it('Post: an unsaved caption edit turns the main button off ("Save or cancel the caption first"); Cancel brings the saved words back', { skip: DATA ? 'shots only' : false }, async () => {
+    await openPost(1440, 900);
+    const saved = await evalJs('document.getElementById("cap-text").value');
+    await evalJs('document.getElementById("cap-text").focus()');
+    await send('Input.insertText', { text: ' Naya.' });
+    await wait('document.getElementById("post-go").disabled === true');
+    assert.equal(await evalJs('document.getElementById("post-why")?.textContent'), 'Save or cancel the caption first.');
+    assert.equal(await evalJs('document.activeElement.id'), 'cap-text', 'typing keeps the focus in the caption');
+    await evalJs('document.querySelector("#p-cap .ft [data-cap=cancel]").click()');
+    await wait('document.getElementById("post-go").disabled === false');
+    assert.equal(await evalJs('document.getElementById("cap-text").value'), saved, 'the saved caption is back');
+    assert.equal(await evalJs('document.getElementById("post-why")'), null);
+    assert.deepEqual(errors, []);
+  });
+
   it('Post: the AI PICK Undo warns first, then goes back to no chosen cover (clearCover)', { skip: DATA ? 'shots only' : false }, async () => {
     await openPost(1440, 900);
     await evalJs('document.querySelector("[data-undo=cover]").click()');

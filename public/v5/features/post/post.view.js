@@ -35,14 +35,16 @@ const countText = (tab, fields) => (tab === 'instagram' ? fmt(C.count, { n: coun
 /**
  * The caption panel: the platform tabs, that platform's fields, Save, and (step 'warn') the "needs a new OK" strip before the save.
  * fields = captionsOf() (or what he typed); lang = the lang attribute of his words (Hinglish captions); error = a refusal to show.
+ * dirty = this tab's words differ from the saved ones (Save); changed = any tab's do (Cancel puts the saved words back).
  */
-export function captionView({ tab = 'instagram', fields, step = 'edit', dirty = false, busy = false, error = '', lang = '' }) {
+export function captionView({ tab = 'instagram', fields, step = 'edit', dirty = false, changed = false, busy = false, error = '', lang = '' }) {
   const tabs = TABS.map((k) => html`<button type="button" role="tab" aria-selected="${k === tab ? 'true' : 'false'}" data-tab="${k}"${k === tab ? '' : html` tabindex="-1"`}>${NAMES[k]}</button>`);
   const editable = tab !== 'facebook';
+  const undo = html`<button type="button" class="btn sm" data-cap="cancel"${!changed || busy ? html` disabled` : ''}>${C.undo}</button>`;
   const save = editable ? html`<button type="button" class="btn sm" data-cap="save"${!dirty || busy ? html` disabled` : ''}>${busy ? C.saving : C.save}</button>` : '';
   return html`<div class="cap"><div class="hd"><div class="seg" role="tablist" aria-label="${C.tabs}">${tabs}</div><span class="muted cnt" id="cap-count">${countText(tab, fields)}</span></div>
 <div class="bd" role="tabpanel">${captionBody(tab, fields, lang)}</div>
-<div class="ft"><span class="say${error ? ' bad' : ''}" role="status" aria-live="polite">${error}</span>${save}</div>
+<div class="ft"><span class="say${error ? ' bad' : ''}" role="status" aria-live="polite">${error}</span>${undo}${save}</div>
 ${step === 'warn' ? confirmView({ title: C.warn, why: C.warnWhy, yes: C.confirm, no: C.cancel, attr: 'cap' }) : ''}</div>`;
 }
 

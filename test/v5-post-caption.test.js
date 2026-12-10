@@ -79,6 +79,20 @@ test('the caption panel: the tabs, the fields, and Save; the warning shows befor
   assert.doesNotMatch(warn, /style=|onclick/i);
 });
 
+test('the caption panel: Cancel (back to the saved words) is on only while some caption is changed and not saving', () => {
+  const fields = captionsOf(PKG);
+  const cancel = (html) => html.match(/<div class="ft">.*?<button[^>]*data-cap="cancel"[^>]*>Cancel<\/button>/s)?.[0] ?? '';
+  const changed = String(captionView({ tab: 'instagram', fields, step: 'edit', dirty: true, changed: true }));
+  assert.ok(cancel(changed), 'a Cancel button sits by Save');
+  assert.doesNotMatch(cancel(changed).match(/<button[^>]*data-cap="cancel"[^>]*>/)[0], /disabled/);
+  const same = String(captionView({ tab: 'instagram', fields, step: 'edit', dirty: false, changed: false }));
+  assert.match(cancel(same).match(/<button[^>]*data-cap="cancel"[^>]*>/)?.[0] ?? '', /disabled/, 'nothing to cancel: off');
+  const busy = String(captionView({ tab: 'instagram', fields, step: 'edit', dirty: true, changed: true, busy: true }));
+  assert.match(cancel(busy).match(/<button[^>]*data-cap="cancel"[^>]*>/)?.[0] ?? '', /disabled/, 'while saving: off');
+  const fb = String(captionView({ tab: 'facebook', fields, step: 'edit', changed: true }));
+  assert.ok(cancel(fb), 'the Facebook tab offers Cancel too (an Instagram edit is waiting)');
+});
+
 test('the caption panel: YouTube shows title and description; Facebook says it uses the Instagram caption; an error is shown', () => {
   const fields = captionsOf(PKG);
   const yt = String(captionView({ tab: 'youtube', fields, step: 'edit' }));

@@ -169,6 +169,15 @@ test('a picked time that is missing or past: off, with the reason', () => {
   assert.equal(gone.reason, 'That time has passed. Pick another time.');
 });
 
+test('an unsaved caption edit: the button is off and says to save or cancel it first (else publish would drop the edit)', () => {
+  const a = mainAction({ rows: on(['instagram', 'youtube']), choice: 'slot', slot: THU_SLOT, tz: TZ, now: MON_10AM, approvalId: 'apr_1', captionDirty: true });
+  assert.equal(a.disabled, true);
+  assert.equal(a.label, 'Schedule Instagram + YouTube · Thu 16:30');
+  assert.equal(a.reason, 'Save or cancel the caption first.');
+  assert.equal(a.body, null);
+  assert.equal(mainAction({ rows: on(['instagram']), choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a', captionDirty: false }).disabled, false);
+});
+
 test('a row that cannot post never goes into the request even if marked on', () => {
   const rows = platformRows(base({ accounts: { ...CONNECTED, facebook: { status: 'disconnected' } } })).map((r) => ({ ...r, on: true }));
   const a = mainAction({ rows, choice: 'now', tz: TZ, now: MON_10AM, approvalId: 'a' });
