@@ -10,7 +10,6 @@ const E = STRINGS.edit;
 const NAMES = STRINGS.post.platform;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 const RECORDING_NOTE = 'Lines from your recording'; // src/content/recording-start.js
-const AI_PASS_WHY = 'AI first pass';
 const OPEN_POSTS = new Set(['pending', 'scheduled', 'uploading', 'scheduled_remote', 'processing_remote', 'needs_reconciliation']);
 
 const freezeAll = (o) => Object.freeze(o);
@@ -29,6 +28,12 @@ function takeOf(editor, takes, pkg) {
   const t = (takes?.takes ?? []).find((x) => x.id === id) ?? {};
   const list = Array.isArray(w.words) ? w.words : [];
   return freezeAll({ id, url: t.url ?? null, seconds: Number(t.seconds ?? w.seconds ?? list.at(-1)?.end ?? 0) || 0, words: list });
+}
+
+/** The AI first pass is applied and no applied "Undo AI edit" step (kind 'ai-undo') after it took it back. */
+function aiStillIn(history) {
+  const pass = history.findLastIndex(isAiPassEntry);
+  return pass >= 0 && !history.slice(pass + 1).some((h) => h.applied && h.kind === 'ai-undo');
 }
 
 function modeOf({ editor, take, pkg, recording }) {
@@ -71,8 +76,8 @@ export function screenState(raw) {
     scheduled: (detail?.posts ?? []).some((p) => OPEN_POSTS.has(p.state)),
     renderBlock: (preflight?.checks ?? []).find((c) => c.id === 'disk' && c.level === 'block')?.message ?? '',
     editExists: item.state_reason === E.editExists,
-    aiApplied: history.some(isAiPassEntry),
-    aiAny: history.some((h) => h.by === 'ai' && String(h.why ?? '').startsWith(AI_PASS_WHY)),
+    aiApplied: aiStillIn(history),
+    aiAny: history.some((h) => h.kind === 'ai-pass'),
     autoRun: recording && mode === 'ready' && linesVersion && !history.length && !draft.dirty && !draft.stale && !hasEdits,
     captions: captionChoice(pkg),
     rowsInput: post.rowsInput,

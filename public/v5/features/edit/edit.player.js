@@ -1,0 +1,35 @@
+// App v5 P1C (PR C4): Play on his take video, skipping cut words. Browser only: the pure decisions are play.model.js.
+// While the video plays, each frame asks playStep() whether to go on, jump over a cut, or stop, and reports the time.
+import { playFrom, playStep } from './play.model.js';
+
+/**
+ * video: the <video>; spans(): the kept stretches now (playSpans of the current doc); onTime(t): each frame and on seek;
+ * onState(playing): when it starts or stops; signal: removes the listeners. Returns { toggle(), seek(t), stop() }.
+ */
+export function createPlayer({ video, spans, onTime, onState, signal, frames = globalThis }) {
+  let raf = 0;
+  const tick = () => {
+    raf = 0;
+    if (video.paused) return;
+    const step = playStep(spans(), video.currentTime);
+    if (step.stop) { video.pause(); return; }
+    if (step.seek !== null) video.currentTime = step.seek;
+    onTime(video.currentTime);
+    raf = frames.requestAnimationFrame(tick);
+  };
+  video.addEventListener('play', () => { onState(true); if (!raf) raf = frames.requestAnimationFrame(tick); }, { signal });
+  video.addEventListener('pause', () => { if (raf) frames.cancelAnimationFrame(raf); raf = 0; onState(false); }, { signal });
+  video.addEventListener('seeked', () => onTime(video.currentTime), { signal });
+  video.addEventListener('ended', () => video.pause(), { signal });
+  return Object.freeze({
+    toggle() {
+      if (!video.paused) { video.pause(); return; }
+      const from = playFrom(spans(), video.currentTime);
+      if (from === null) return;
+      if (Math.abs(video.currentTime - from) > 0.01) video.currentTime = from;
+      video.play().catch(() => onState(false));
+    },
+    seek(t) { video.currentTime = Math.max(0, t); onTime(video.currentTime); },
+    stop() { if (raf) frames.cancelAnimationFrame(raf); raf = 0; if (!video.paused) video.pause(); },
+  });
+}

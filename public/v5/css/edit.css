@@ -1,0 +1,134 @@
+/* App v5 Edit screen (#/edit/<id>), from the approved mock v5/edit.html. Every inline style of the mock is a class here.
+   No violet: the mock's Text card colour is the v5 yellow. No dark surfaces: the film strip sits on the light well. */
+.edit-page { max-width: 1440px; }
+.edit-page .say { font-size: 13px; color: var(--muted); }
+.edit-page .say.bad { color: var(--red); font-weight: 700; }
+.edit-page .say:empty { display: none; }
+
+/* top row and head */
+.saved { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--green); white-space: nowrap; }
+.ehead h1 { font-size: 30px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
+.ehead .hl { min-width: 0; flex: 1 1 420px; }
+.ehead .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.ehead .confirm { max-width: 460px; }
+.eband { margin-bottom: 12px; }
+.eband .btn { margin-left: auto; }
+
+/* three columns: preview, document + timeline, insert panel */
+.egrid { display: grid; grid-template-columns: 270px minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.edoc { padding: 14px 18px 16px; }
+.eins { padding: 16px 16px 18px; }
+
+/* preview */
+.epv .phone { width: 100%; }
+.vbar { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 10px; }
+.pb { width: 38px; height: 38px; border-radius: 99px; background: var(--card); border: 1.5px solid var(--ink); display: grid; place-items: center; }
+.pg { width: 100%; height: 4px; display: block; }
+.pg .bg { fill: var(--line); }
+.pg .fg { fill: var(--ink); }
+.vbar .tm { font-family: Mono, monospace; font-size: 12px; color: var(--muted); }
+.epv .meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.chip.len { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+.caps { margin-top: 12px; }
+.caps p { font-size: 12px; color: var(--muted); margin-bottom: 6px; font-weight: 700; }
+.caps .seg { display: flex; width: 100%; }
+.caps .seg button { flex: 1; }
+.caps .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(17,17,17,.12); }
+
+/* document */
+.edoc .tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+.edoc .seg .ct { font-weight: 400; margin-left: 3px; }
+.edoc .note { font-size: 12.5px; }
+.edoc .confirm { margin-bottom: 8px; }
+.tx { font-size: 16.5px; line-height: 1.85; color: var(--ink2); }
+.tx .ln { border-radius: 8px; padding: 0 6px; margin: 0 -6px; }
+.tx .ln + .ln { margin-top: 8px; }
+.tx .ln.focus { background: var(--warn-soft); }
+.tx .ts { font-family: Mono, monospace; font-size: 11.5px; color: var(--faint); margin-right: 8px; vertical-align: 2px; min-width: 30px; display: inline-block; text-align: left; }
+.tx .w { padding: 0 1px; border-radius: 4px; line-height: 1.5; }
+.tx .w:hover { background: var(--well); }
+.tx .w.cut { color: var(--red); background: var(--red-bg); text-decoration: line-through; text-decoration-thickness: 2px; text-decoration-color: var(--red); }
+.tx .ln.dropped .w { color: var(--muted); text-decoration: line-through; }
+.tx .ln.retake .rt { color: var(--muted); text-decoration: line-through; }
+.tx .pz { white-space: nowrap; font-size: 11.5px; font-weight: 700; color: var(--faint); background: var(--well); border-radius: 99px; padding: 1px 7px; vertical-align: 2px; }
+.tx .ins { border-radius: 5px; padding: 1px 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.tx .ins.on { outline: 2.5px solid var(--ink); outline-offset: 1px; }
+.tx .tag { font-size: 9.5px; padding: 3px 5px; vertical-align: 3px; margin-left: 4px; box-shadow: 1.5px 1.5px 0 var(--ink); }
+
+/* insert looks: Text card = yellow, 3D = blue, Real screen = ink, Paper drawing = pink */
+.ins.lk-text { background: rgba(255,225,77,.45); box-shadow: inset 0 -2px 0 #B89400; }
+.ins.lk-3d { background: rgba(59,99,255,.13); box-shadow: inset 0 -2px 0 var(--blue); }
+.ins.lk-screen { background: rgba(17,17,17,.06); box-shadow: inset 0 -2px 0 var(--ink); }
+.ins.lk-paper { background: rgba(255,95,168,.18); box-shadow: inset 0 -2px 0 var(--pink); }
+.tag.lk-text { background: var(--yellow); }
+.tag.lk-3d { background: var(--blue); color: #fff; }
+.tag.lk-screen { background: var(--card); }
+.tag.lk-paper { background: var(--pink); color: var(--ink); }
+
+/* timeline: positions are SVG attributes (percent of the take) */
+.tline { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.tlh { display: flex; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+.tlh b { color: var(--ink); }
+.tlh .keys { font-family: Mono, monospace; font-size: 11.5px; }
+.tl { position: relative; }
+.tl .trk { display: block; width: 100%; height: 26px; margin-bottom: 4px; overflow: visible; }
+.blk { cursor: pointer; }
+.blk .bg { stroke: var(--ink); stroke-width: 1.5; fill: var(--card); }
+.blk text { font-family: Inter, sans-serif; font-size: 10px; font-weight: 900; text-transform: uppercase; letter-spacing: .03em; fill: var(--ink); }
+.blk.lk-text .bg { fill: var(--yellow); }
+.blk.lk-3d .bg { fill: var(--blue); }
+.blk.lk-3d text { fill: #fff; }
+.blk.lk-paper .bg { fill: var(--pink); }
+.blk.on .bg { stroke-width: 3; }
+.lane { position: relative; height: 44px; border-radius: 8px; background: var(--well); overflow: hidden; cursor: pointer; }
+.strip { display: flex; height: 100%; }
+.strip img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; display: block; }
+.lane .cuts { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cz { fill: rgba(229,72,77,.6); }
+.cz.rt { fill: rgba(229,72,77,.32); }
+.tl .wave { display: block; width: 100%; height: 26px; margin-top: 4px; cursor: pointer; }
+.wave .bar { fill: var(--muted); }
+.tl .head { position: absolute; inset: -2px 0; width: 100%; height: calc(100% + 4px); pointer-events: none; overflow: visible; }
+.ph { stroke: var(--ink); stroke-width: 2; }
+
+/* insert panel */
+.eins .ih { display: flex; align-items: baseline; gap: 8px; }
+.eins .ih b { font-size: 16px; font-weight: 900; }
+.eins .ih .tm { font-family: Mono, monospace; font-size: 12px; color: var(--faint); }
+.eins .quote { font-weight: 700; margin: 6px 0 12px; overflow-wrap: anywhere; }
+.eins .sh { font-size: 15px; font-weight: 900; margin: 16px 0 10px; }
+.eins .pickline { font-size: 13px; }
+.opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.op { text-align: left; display: grid; gap: 4px; min-width: 0; align-content: start; }
+.op .fr { aspect-ratio: 4 / 5; border-radius: 12px; }
+.op.on .fr { box-shadow: 0 0 0 3px var(--ink); }
+.op .nm { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 13px; }
+.op .use { font-size: 10.5px; font-weight: 900; background: var(--yellow); padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+.op .wt { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+.op .fr.none { background: var(--paper); border: 1.5px dashed var(--dash); box-shadow: none; }
+.op .fr.ecard { background: var(--yellow); display: grid; place-items: center; padding: 10px; text-align: center; font-weight: 900; font-size: 17px; line-height: 1.15; }
+
+/* states before an edit exists */
+.estate { margin-top: 16px; flex-wrap: wrap; }
+.estate .up { position: relative; cursor: pointer; }
+.estate .up input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.estate .up:focus-within { outline: 3px solid var(--blue); outline-offset: 2px; }
+.estate .up.off { opacity: .7; cursor: progress; }
+
+/* small laptop: the insert panel goes under the document */
+@media (max-width: 1100px) {
+  .egrid { grid-template-columns: 240px minmax(0, 1fr); }
+  .eins { grid-column: 2; }
+}
+/* phone: one column, nothing wider than the screen */
+@media (max-width: 640px) {
+  .edit-page { padding: 0 14px 32px; }
+  .ehead h1 { font-size: 24px; }
+  .ehead .hl { flex-basis: 100%; }
+  .ehead .row { justify-content: flex-start; }
+  .egrid { grid-template-columns: minmax(0, 1fr); }
+  .eins { grid-column: auto; }
+  .epv .phone { max-width: 200px; margin: 0 auto; }
+  .tx { font-size: 15.5px; }
+  .eband .btn { margin-left: 0; }
+}

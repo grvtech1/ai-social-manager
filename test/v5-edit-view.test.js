@@ -160,9 +160,11 @@ test('editHeadView: the "needs a new OK" step before saving an approved or sched
   assert.doesNotMatch(approvedOnly, /scheduled post/);
 });
 
-test('summaryText: the AI sentence when the AI pass is in the edit, his own otherwise; plural inserts', () => {
+test('summaryText: the AI sentence when the AI pass is in the edit, his own otherwise; singulars; no "0 inserts"', () => {
   assert.equal(summaryText({ cuts: 3, seconds: 2.2, inserts: 2 }, true), `AI cut 3 pauses and fillers (2.2 s) and added 2 inserts over your talk. ${E.howTo}`);
-  assert.equal(summaryText({ cuts: 1, seconds: 0.4, inserts: 1 }, false), `Your edit: 1 pauses and fillers cut (0.4 s) and 1 insert over your talk. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 1, seconds: 0.3, inserts: 0 }, true), `AI cut 1 pause or filler (0.3 s). ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 1, seconds: 0.4, inserts: 1 }, false), `Your edit: 1 pause or filler cut (0.4 s) and 1 insert over your talk. ${E.howTo}`);
+  assert.equal(summaryText({ cuts: 0, seconds: 0, inserts: 0 }, false), `Your edit: 0 pauses and fillers cut (0 s). ${E.howTo}`);
 });
 
 test('bandsView and statePageView: each state in plain words with a visible action', () => {

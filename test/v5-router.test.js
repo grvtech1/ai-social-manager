@@ -24,6 +24,13 @@ test('the app knows #/post/<id>: the Post screen, with the video id as its first
   assert.equal(typeof ROUTES.post, 'function', 'loaded only when opened');
 });
 
+test('P1C: the app knows #/edit/<id>: the Edit screen, loaded only when opened', async () => {
+  const { ROUTES } = await import('../public/v5/core/routes.js');
+  const names = Object.keys(ROUTES);
+  assert.deepEqual(resolveRoute('#/edit/cnt_abc', names), { name: 'edit', rest: ['cnt_abc'], params: {} });
+  assert.equal(typeof ROUTES.edit, 'function');
+});
+
 test('a fragment that is not a route is left alone (null)', () => {
   assert.equal(resolveRoute('#view', known), null);
 });

@@ -58,11 +58,16 @@ test('autoRun: the AI first pass runs on open only on the fresh lines version wi
   assert.equal(screenState(answers({ words: [] })).autoRun, false, 'not ready');
 });
 
-test('aiApplied / aiAny from the history; editExists from the server reason', () => {
-  const ai = { by: 'ai', why: 'AI first pass: 1 filler or slip cut, 0 text cards added.', applied: true };
+test('aiApplied / aiAny from the history kinds; a later "ai-undo" took it back; editExists from the server reason', () => {
+  const ai = { by: 'ai', kind: 'ai-pass', why: 'AI first pass', applied: true };
   assert.equal(screenState(answers({ history: [ai] })).aiApplied, true);
   const undone = screenState(answers({ history: [{ ...ai, applied: false }] }));
   assert.deepEqual([undone.aiApplied, undone.aiAny], [false, true]);
+  const inverse = screenState(answers({ history: [ai, { by: 'owner', applied: true }, { by: 'owner', kind: 'ai-undo', applied: true }] }));
+  assert.deepEqual([inverse.aiApplied, inverse.aiAny], [false, true], 'taken back by its inverse');
+  const redoable = screenState(answers({ history: [ai, { by: 'owner', kind: 'ai-undo', applied: false }] }));
+  assert.equal(redoable.aiApplied, true, 'the inverse was undone: the AI edit is back');
+  assert.equal(screenState(answers({ history: [{ by: 'ai', why: 'AI first pass', applied: true }] })).aiApplied, false, 'no kind: not the pass');
   assert.equal(screenState(answers({ reason: 'Your edit already exists, so your lines were not made again.' })).editExists, true);
   assert.equal(screenState(answers()).editExists, false);
 });

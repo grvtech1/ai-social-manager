@@ -9,7 +9,6 @@ const EPS = 0.001; // edit-words.js insideLine
 const SAME_TIME = 1e-3; // edit-words.js fitsWords
 const INSERT_MIN = 0.8; // edit-inserts.js INSERT_SECONDS
 const INSERT_MAX = 20;
-const AI_PASS_WHY = 'AI first pass'; // src/content/ai-edit-batch.js
 const r1 = (x) => Math.round(x * 10) / 10;
 const r2 = (x) => Math.round(x * 100) / 100;
 const deepFreeze = (value) => {
@@ -112,8 +111,8 @@ export function summaryOf(doc) {
   return { cuts: doc.counts.cuts, seconds: r1(cutSeconds + doc.pauses.reduce((s, p) => s + p.saved, 0)), inserts: doc.counts.inserts };
 }
 
-/** Whether a draft history step is the AI first pass, still applied. */
-export const isAiPassEntry = (h) => Boolean(h?.applied) && h.by === 'ai' && typeof h.why === 'string' && h.why.startsWith(AI_PASS_WHY);
+/** Whether a draft history step is the AI first pass, still applied (the server marks it kind 'ai-pass'; older steps have no kind). */
+export const isAiPassEntry = (h) => Boolean(h?.applied) && h.kind === 'ai-pass';
 
 const wordsCut = (doc, ranges, cut) => ({ command: { type: 'words.cut', takeId: doc.takeId, ranges, cut } });
 const dropOffer = (lineId) => ({ offer: { lineId, command: { type: 'line.decision', lineId, decision: 'drop' } } });
@@ -135,13 +134,17 @@ export function toggleWord(doc, i) {
   return wordsCut(doc, [{ firstWord: i, lastWord: i }], true);
 }
 
-/** Shift+click from word a to word b: the kept-line words between are cut (or kept, when a was cut). */
+/**
+ * Shift+click from word a (the word he clicked last) to word b: the kept-line words between get a's state as it is
+ * now, so "click a word to cut it, Shift+click further on" cuts the range, and the same after keeping a word keeps it.
+ * null when the words are already so.
+ */
 export function rangeCommand(doc, a, b) {
   const [lo, hi] = a <= b ? [a, b] : [b, a];
   const inKept = (i) => doc.lines[doc.words[i]?.line]?.kind === 'kept';
+  const cut = Boolean(doc.words[a]?.cut);
   const chosen = Array.from({ length: hi - lo + 1 }, (_, k) => lo + k).filter(inKept);
-  if (!chosen.length) return null;
-  const cut = !doc.words[a]?.cut;
+  if (!chosen.some((i) => doc.words[i].cut !== cut)) return null;
   if (cut) {
     const whole = wholeLinesCut(doc, new Set(chosen));
     if (whole.length > 1) return { error: E.wholeSentences };

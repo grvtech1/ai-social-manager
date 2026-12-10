@@ -12,8 +12,10 @@ const EDIT_STAGE = 2; // Script, Make or Record, Edit, Post
 
 /** The head's sentence: the AI's when its first pass is in the edit, his own otherwise. */
 export function summaryText({ cuts, seconds, inserts }, ai) {
+  const c = cuts === 1 ? E.cutsOne : fmt(E.cutsMany, { n: cuts });
   const n = inserts === 1 ? E.insertsOne : fmt(E.insertsMany, { n: inserts });
-  return `${fmt(ai ? E.aiSummary : E.ownSummary, { cuts, seconds, inserts: n })} ${E.howTo}`;
+  const template = ai ? (inserts ? E.aiSummary : E.aiSummaryCuts) : (inserts ? E.ownSummary : E.ownSummaryCuts);
+  return `${fmt(template, { cuts: c, seconds, inserts: n })} ${E.howTo}`;
 }
 
 /** Back to My videos, the title, the stage track (Edit now), and whether the draft is saved. */

@@ -75,16 +75,17 @@ test('toggleWord: cutting the last kept word of a sentence offers "Leave out thi
   assert.deepEqual(toggleWord(most, 6), { offer: { lineId: 'l1', command: { type: 'line.decision', lineId: 'l1', decision: 'drop' } } });
 });
 
-test('rangeCommand: Shift+click cuts (or keeps, when the first word was cut) the kept-line words between, never retake words', () => {
-  assert.deepEqual(rangeCommand(doc, 3, 4), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 3, lastWord: 4 }], cut: true } });
-  assert.deepEqual(rangeCommand(doc, 10, 5), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 5, lastWord: 6 }, { firstWord: 9, lastWord: 10 }], cut: true } }, 'either direction; the false start is skipped');
-  assert.deepEqual(rangeCommand(doc, 0, 2), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 0, lastWord: 2 }], cut: false } });
+test('rangeCommand: Shift+click gives the words up to it the state the first word has now (he just clicked it), never retake words', () => {
+  assert.deepEqual(rangeCommand(doc, 16, 13), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 13, lastWord: 16 }], cut: true } }, 'the first word is cut: the range is cut');
+  assert.deepEqual(rangeCommand(doc, 4, 0), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 0, lastWord: 4 }], cut: false } }, 'the first word is kept: the range is kept');
+  assert.deepEqual(rangeCommand(doc, 10, 1), { command: { type: 'words.cut', takeId: TAKE_ID, ranges: [{ firstWord: 1, lastWord: 6 }, { firstWord: 9, lastWord: 10 }], cut: false } }, 'either direction; the false start is skipped');
+  assert.equal(rangeCommand(doc, 3, 4), null, 'already as asked: nothing to send');
   assert.equal(rangeCommand(doc, 7, 8), null, 'only retake words: nothing to do');
 });
 
 test('rangeCommand: a range that cuts a whole sentence offers to leave it out; two whole sentences are refused in words', () => {
-  assert.deepEqual(rangeCommand(doc, 3, 6), { offer: { lineId: 'l1', command: { type: 'line.decision', lineId: 'l1', decision: 'drop' } } });
-  assert.match(rangeCommand(doc, 3, 12).error, /Leave out/);
+  assert.deepEqual(rangeCommand(doc, 0, 6), { offer: { lineId: 'l1', command: { type: 'line.decision', lineId: 'l1', decision: 'drop' } } });
+  assert.match(rangeCommand(doc, 0, 12).error, /Leave out/);
 });
 
 test('lookCommand: a look on a chosen insert changes it (its text kept); No insert clears it', () => {
@@ -113,10 +114,11 @@ test('no plan or no words: an empty doc, never a throw', () => {
   assert.deepEqual([empty.lines.length, empty.words.length, empty.inserts.length, empty.counts.all], [0, 0, 0, 0]);
 });
 
-test('isAiPassEntry: an applied history step by the AI whose reason starts "AI first pass"', () => {
-  assert.equal(isAiPassEntry({ by: 'ai', why: 'AI first pass: 2 fillers or slips cut, 1 text card added.', applied: true }), true);
-  assert.equal(isAiPassEntry({ by: 'owner', why: 'Undo AI edit', applied: true }), false);
-  assert.equal(isAiPassEntry({ by: 'ai', why: 'Something else', applied: true }), false);
+test('isAiPassEntry: an applied history step the server marked kind "ai-pass" (never read from the reason text)', () => {
+  assert.equal(isAiPassEntry({ by: 'ai', kind: 'ai-pass', why: 'anything', applied: true }), true);
+  assert.equal(isAiPassEntry({ by: 'ai', kind: 'ai-pass', applied: false }), false, 'undone');
+  assert.equal(isAiPassEntry({ by: 'owner', kind: 'ai-undo', why: 'Undo AI edit', applied: true }), false);
+  assert.equal(isAiPassEntry({ by: 'ai', why: 'AI first pass: 2 fillers or slips cut.', applied: true }), false, 'an older item with no kind');
 });
 
 test('the model never changes its input and returns frozen objects', () => {

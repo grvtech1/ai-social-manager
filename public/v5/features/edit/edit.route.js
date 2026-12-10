@@ -1,0 +1,282 @@
+// App v5 P1C (PR C4): the Edit screen (#/edit/<contentId>). Browser only: loads the existing API answers, draws the pure
+// views and wires clicks and keys. Every change goes to the server's editor draft one at a time (in order, each with the
+// newest rev); Next: Post applies the draft as a new version and opens the Post screen. No style attribute is ever
+// written: timeline positions are SVG attributes made by the views.
+import { api } from '../../../v2/core/dom.js';
+import { html } from '../../core/html.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { platformRows } from '../post/post.model.js';
+import { loadEdit, editApi } from './edit.api.js';
+import { screenState, withDraft, applyStep, readiness } from './edit.data.js';
+import { buildDoc, toggleWord, rangeCommand, lookCommand, summaryOf, visibleLines } from './doc.model.js';
+import { outputClock, clockText, lengthText } from './clock.model.js';
+import { playSpans } from './play.model.js';
+import { createPlayer } from './edit.player.js';
+import { docView } from './doc.view.js';
+import { timelineView } from './timeline.view.js';
+import { insertPanelView } from './insert-panel.view.js';
+import { previewView, previewMetaView } from './preview.view.js';
+import { editTopView, editHeadView, bandsView, statePageView, summaryText } from './edit.view.js';
+
+const E = STRINGS.edit;
+const ID = /^[\w-]{1,80}$/;
+const WAIT_POLL_MS = 15_000;
+const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
+const plainPage = (text) => String(html`<div class="wrap edit-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${E.back}</a></div></div>`);
+const SKELETON = String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-head"></div><div id="e-bands"></div>
+<div class="egrid"><aside class="epv" id="e-preview" aria-label="${E.preview}"></aside>
+<section class="box edoc"><div id="e-doc"></div><div id="e-tline"></div></section>
+<aside class="box eins" id="e-ins" aria-label="${E.showOver}"></aside></div></div>`);
+const STATE_PAGE = String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-state"></div></div>`);
+/** A stable key for the focused control, so a redraw can put the focus back on it. */
+const focusKey = (el) => {
+  const d = el?.dataset ?? {};
+  for (const k of ['w', 'tab', 'look', 'goline', 'cap', 'offer']) if (k in d) return `[data-${k}="${d[k]}"]`;
+  if ('ins' in d) return `${el.tagName === 'BUTTON' ? 'button' : ''}[data-ins="${d.ins}"]`;
+  return el?.id ? `#${el.id}` : null;
+};
+
+export async function mount(view, route) {
+  const id = route.rest[0];
+  if (!id || !ID.test(id)) {
+    view.innerHTML = plainPage(E.noId);
+    view.removeAttribute('aria-busy');
+    return () => {};
+  }
+  const calls = editApi(api);
+  const stop = new AbortController();
+  let alive = true;
+  let root = null;
+  const here = () => alive && Boolean(root) && view.contains(root);
+  const $ = (sel) => view.querySelector(sel);
+  let s = null; // screenState
+  let doc = null;
+  let clock = null;
+  let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, aiBusy: false, aiGone: false,
+    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false };
+  const set = (patch) => { ui = { ...ui, ...patch }; };
+  let queue = Promise.resolve();
+  let player = null;
+  let poll = null;
+
+  // ---- drawing ----
+  const selected = () => {
+    if (!ui.sel) return null;
+    if (Number.isInteger(ui.sel.insertFrom)) {
+      const ins = doc.inserts.find((x) => x.fromWord === ui.sel.insertFrom);
+      if (ins) return { insert: ins.n };
+      const k = doc.words[ui.sel.insertFrom]?.line;
+      return Number.isInteger(k) && k >= 0 ? { line: k } : null;
+    }
+    return { line: ui.sel.line };
+  };
+  const into = (sel, markup) => {
+    const slot = $(sel);
+    if (!slot) return;
+    const key = slot.contains(document.activeElement) ? focusKey(document.activeElement) : null;
+    slot.innerHTML = String(markup);
+    if (key) slot.querySelector(key)?.focus({ preventScroll: true });
+  };
+  const drawTop = () => into('#e-top', editTopView({ title: s.title, lang: s.lang, saving: ui.saving }));
+  const drawHead = () => into('#e-head', editHeadView({
+    summary: summaryText(summaryOf(doc), s.aiApplied),
+    ai: { applied: s.aiApplied && !ui.aiGone, gone: ui.aiGone, busy: ui.aiBusy },
+    play: { label: fmt(E.play, { length: clockText(clock.end) }), playing: ui.playing, off: !s.take?.url },
+    next: { step: ui.nextStep, scheduled: s.scheduled, busy: ui.nextBusy },
+    error: ui.headError,
+  }));
+  const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
+  const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
+  const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions }));
+  const drawDoc = () => into('#e-doc', docView(doc, { tab: ui.tab, clock, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError }));
+  const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
+  const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected() }));
+  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
+  const rebuild = () => {
+    doc = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules });
+    clock = outputClock(doc, { rules: s.rules, speed: s.speed });
+  };
+  const playhead = (t) => {
+    const pct = s.take.seconds > 0 ? `${Math.min(100, (t / s.take.seconds) * 100)}%` : '0%';
+    $('#e-ph')?.setAttribute('x1', pct);
+    $('#e-ph')?.setAttribute('x2', pct);
+    $('#e-pg')?.setAttribute('width', pct);
+    const label = $('#e-vt');
+    if (label) label.textContent = clockText(t);
+  };
+
+  // ---- data ----
+  function showStatePage() {
+    if (!$('#e-state')) { view.innerHTML = STATE_PAGE; root = view.firstElementChild; }
+    drawTop();
+    into('#e-state', statePageView({ mode: s.mode, reason: s.reason, busy: ui.upBusy, say: ui.upSay, bad: ui.upBad }));
+    if (s.mode === 'waiting' && !poll) poll = setInterval(() => { if (here()) load().catch(() => {}); }, WAIT_POLL_MS);
+  }
+  function showEdit() {
+    if (poll) { clearInterval(poll); poll = null; }
+    view.innerHTML = SKELETON;
+    root = view.firstElementChild;
+    rebuild();
+    into('#e-preview', previewView({ url: s.take.url, length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions, playing: false }));
+    const video = $('#e-video');
+    if (video) {
+      player = createPlayer({ video, spans: () => playSpans(doc), onTime: playhead, onState: (playing) => { set({ playing }); if (here()) drawHead(); }, signal: stop.signal });
+    }
+    drawEdit();
+    loadWave(s.take.id, 0);
+    if (s.autoRun) runAiPass();
+  }
+  async function load() {
+    const got = await loadEdit(api, id);
+    if (!alive) return;
+    s = screenState(got);
+    if (s.mode === 'ready') { if (!doc || !$('#e-doc')) showEdit(); else { rebuild(); drawEdit(); } } else showStatePage();
+  }
+  function loadWave(takeId, tries) {
+    calls.waveform(takeId).then((r) => { if (here()) { set({ peaks: r?.peaks ?? null }); drawTimeline(); } }).catch((err) => {
+      if (err?.status === 429 && tries < 3 && here()) setTimeout(() => loadWave(takeId, tries + 1), 1500); // another clip is being read
+    });
+  }
+
+  // ---- changes: one at a time, each with the newest rev ----
+  const applyDraft = (draft) => {
+    s = withDraft(s, draft);
+    rebuild();
+  };
+  function run(task, { onError } = {}) {
+    queue = queue.then(async () => {
+      if (!here()) return;
+      set({ saving: true, docError: '', headError: '' }); drawTop();
+      try {
+        await task();
+      } catch (err) {
+        if (!here()) return;
+        if (onError?.(err)) return;
+        if (err?.message === E.staleWords) set({ staleWords: true });
+        else if (err?.status === 409 && /changed in another window|revision/i.test(err?.message ?? '')) await calls.editor(id).then(applyDraft).catch(() => {});
+        set({ docError: fmt(E.failed, { why: why(err) }) });
+      } finally {
+        if (here()) { set({ saving: false }); drawEdit(); }
+      }
+    });
+    return queue;
+  }
+  const send = (command, after) => run(async () => { applyDraft(await calls.command(id, s.draft.rev, command)); after?.(); });
+  const runAiPass = () => {
+    set({ aiBusy: true }); drawHead();
+    return run(async () => { applyDraft((await calls.aiPass(id, s.draft.rev)).draft); }, {
+      onError: (err) => { set({ headError: why(err) }); return true; },
+    }).finally(() => { if (here()) { set({ aiBusy: false }); drawHead(); } });
+  };
+  const undoAi = () => {
+    set({ aiBusy: true }); drawHead();
+    return run(async () => { applyDraft((await calls.aiUndo(id, s.draft.rev)).draft); }, {
+      onError: (err) => { set({ headError: why(err), aiGone: err?.details?.mode === 'gone' }); return true; },
+    }).finally(() => { if (here()) { set({ aiBusy: false }); drawHead(); } });
+  };
+  const travel = (step) => run(async () => { if (step === 'undo' ? s.draft.canUndo : s.draft.canRedo) applyDraft(await calls[step](id, s.draft.rev)); });
+  const reset = () => { set({ resetBusy: true }); return run(async () => { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null }); }).finally(() => set({ resetBusy: false })); };
+  function next(confirmed) {
+    if (ui.nextBusy) return;
+    if (applyStep({ dirty: s.draft.dirty, approved: s.approved, scheduled: s.scheduled, confirmed }) === 'warn') { set({ nextStep: 'warn' }); drawHead(); $('[data-next="confirm"]')?.focus(); return; }
+    set({ nextStep: 'edit', nextBusy: true }); drawHead();
+    player?.stop();
+    run(async () => {
+      await calls.apply(id, s.draft.rev);
+      if (here()) window.location.hash = `#/post/${encodeURIComponent(id)}`;
+    }, { onError: (err) => { set({ headError: why(err) }); return true; } }).finally(() => { set({ nextBusy: false }); if (here()) drawHead(); });
+  }
+
+  // ---- clicks ----
+  const result = (r) => {
+    if (!r) return;
+    if (r.command) { set({ offer: null }); send(r.command); return; }
+    if (r.offer) set({ offer: r.offer, docError: '' });
+    if (r.error) set({ docError: r.error, offer: null });
+    drawDoc();
+  };
+  const chooseLine = (k) => {
+    const line = doc.lines[k];
+    if (!line) return;
+    const ins = line.inserts[0] ? doc.inserts[line.inserts[0] - 1] : null;
+    set({ focusLine: k, sel: ins ? { insertFrom: ins.fromWord } : { line: k } });
+    drawDoc(); drawTimeline(); drawPanel();
+  };
+  view.addEventListener('click', (ev) => {
+    if (!s || s.mode !== 'ready' || !doc) return clickState(ev);
+    const t = ev.target.closest('button, [data-ins], [data-seek]');
+    if (!t) return;
+    const d = t.dataset;
+    if ('w' in d) {
+      const i = Number(d.w);
+      const anchor = ui.anchor;
+      set({ focusLine: doc.words[i]?.line ?? ui.focusLine, anchor: ev.shiftKey && anchor !== null ? anchor : i });
+      result(ev.shiftKey && anchor !== null ? rangeCommand(doc, anchor, i) : toggleWord(doc, i));
+      return;
+    }
+    if (d.offer) { const offer = ui.offer; set({ offer: null }); if (d.offer === 'drop' && offer) send(offer.command); else drawDoc(); return; }
+    if ('ins' in d) { const ins = doc.inserts[Number(d.ins) - 1]; if (ins) { set({ sel: { insertFrom: ins.fromWord }, focusLine: doc.words[ins.fromWord]?.line ?? null }); drawDoc(); drawTimeline(); drawPanel(); } return; }
+    if ('goline' in d) return chooseLine(Number(d.goline));
+    if (d.tab) { set({ tab: d.tab }); drawDoc(); $(`[data-tab="${d.tab}"]`)?.focus(); return; }
+    if (d.look) {
+      const r = lookCommand(doc, selected(), d.look);
+      if (r?.command?.type === 'insert.set') { send(r.command, () => set({ sel: { insertFrom: r.command.fromWord } })); return; }
+      if (r?.command) { const k = doc.words[r.command.fromWord]?.line; send(r.command, () => set({ sel: { line: k } })); return; }
+      if (r?.error) { set({ docError: r.error }); drawDoc(); }
+      return;
+    }
+    if (d.undo === 'ins') { const sel = selected(); const ins = sel?.insert && doc.inserts[sel.insert - 1]; if (ins) result(lookCommand(doc, sel, 'none')); return; }
+    if (d.cap) { send({ type: 'captions.set', highlightStyle: d.cap === 'clean' ? 'none' : 'highlighter' }); return; }
+    if ('seek' in d) { const box = t.getBoundingClientRect(); player?.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
+    if ('reset' in d) return reset();
+    if (d.next) { if (d.next === 'confirm') next(true); else { set({ nextStep: 'edit' }); drawHead(); } return; }
+    if (t.id === 'e-undo-ai') return undoAi();
+    if (t.id === 'e-play' || t.id === 'e-vplay') return player?.toggle();
+    if (t.id === 'e-next') return next(false);
+  }, { signal: stop.signal });
+
+  function clickState(ev) {
+    if (ev.target.closest('[data-check]')) load().catch((err) => { if (here()) { set({ upSay: fmt(E.loadFailed, { why: why(err) }), upBad: true }); showStatePage(); } });
+  }
+  view.addEventListener('change', async (ev) => {
+    if (ev.target.id !== 'e-file' || !ev.target.files?.[0] || ui.upBusy) return;
+    set({ upBusy: true, upSay: '', upBad: false }); showStatePage();
+    try {
+      await calls.upload(id, ev.target.files[0]);
+      set({ upBusy: false, upSay: E.uploaded });
+      await load();
+    } catch (err) {
+      set({ upBusy: false, upSay: fmt(E.uploadFailed, { why: why(err) }), upBad: true });
+    }
+    if (here() && s?.mode !== 'ready') showStatePage();
+  }, { signal: stop.signal });
+
+  // ---- keys: Up/Down move between sentences, Space plays, Ctrl+Z undo, Ctrl+Shift+Z redo ----
+  document.addEventListener('keydown', (ev) => {
+    if (!here() || !doc || ev.isComposing || ev.altKey) return;
+    if (ev.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    const ctrl = ev.ctrlKey || ev.metaKey;
+    if (ctrl && (ev.key === 'z' || ev.key === 'Z')) { ev.preventDefault(); travel(ev.shiftKey ? 'redo' : 'undo'); return; }
+    if (ctrl) return;
+    if (ev.key === ' ') { ev.preventDefault(); player?.toggle(); return; }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      const lines = visibleLines(doc, ui.tab).filter((l) => l.kind !== 'retake');
+      if (!lines.length) return;
+      ev.preventDefault();
+      const at = lines.findIndex((l) => l.k === ui.focusLine);
+      const nextLine = at < 0 ? lines[0] : lines[Math.max(0, Math.min(lines.length - 1, at + (ev.key === 'ArrowDown' ? 1 : -1)))];
+      chooseLine(nextLine.k);
+      $(`.ln[data-line="${nextLine.k}"]`)?.scrollIntoView({ block: 'nearest' });
+    }
+  }, { signal: stop.signal });
+
+  // The cleanup goes back at once and the edit loads after: leaving mid-load must not draw into the next screen.
+  view.innerHTML = STATE_PAGE;
+  root = view.firstElementChild;
+  load().catch((err) => {
+    if (alive && view.contains(root)) view.innerHTML = plainPage(fmt(E.loadFailed, { why: why(err) }));
+  }).finally(() => {
+    if (alive) view.removeAttribute('aria-busy');
+  });
+  return () => { alive = false; player?.stop(); if (poll) clearInterval(poll); stop.abort(); };
+}

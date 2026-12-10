@@ -1,0 +1,306 @@
+// App v5 P1C (PR C4): the v5 Edit screen in a real browser (src/media/cdp.js, headless Edge/Chrome) on a server with a
+// throw-away data folder. Seeded: recording-first videos made from the 60 s fixture (with "umm" and "aaa" said into it)
+// over a real small take file, one with no take, one waiting for its transcription.
+// Checks: the AI first pass runs on open; no CSP violation or script error; no style attribute, no violet, no wrapped
+// button at 1440 and 1280; one column and nothing past the edge at 390; click a word (cut, keep), Shift+click a range,
+// "Leave out this sentence"; Undo AI edit; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Post applies and opens
+// Post; the no-take, waiting and renders-paused states. Screenshots only when V5_SHOTS_DIR is set: edit-1440.png,
+// edit-1280.png, edit-390.png.
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { ensureDataDirs, paths } from '../src/config.js';
+import { openDatabase } from '../src/db/database.js';
+import { SESSION_COOKIE } from '../src/web/session.js';
+import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
+import { ffmpeg, locateFfmpeg } from '../src/media/ffmpeg.js';
+import { createRecording, startRecordingEdit } from '../src/content/recording-start.js';
+import { newId, nowIso } from '../src/core/util.js';
+import { settingsFor } from './helpers.js';
+import { FILLED } from './editor-ai-pass-helpers.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SHOTS = process.env.V5_SHOTS_DIR ?? '';
+const skip = !locateBrowser() ? 'no browser installed' : !locateFfmpeg() ? 'no ffmpeg' : false;
+const TAKE_SECONDS = Math.ceil(FILLED.at(-1).end + 1);
+const WAIT_REASON = 'Turn on Kaggle in Setup to transcribe your recording.';
+const VIOLET = '(() => { const hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l]; const d = mx - mn; const s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); const h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60; return [h, s, l]; }; const bad = []; for (const e of document.querySelectorAll("#view *")) { const cs = getComputedStyle(e); for (const p of ["color", "background-color", "border-top-color", "outline-color", "fill", "stroke"]) { const m = cs[p] && cs[p].match(/rgba?\\((\\d+), (\\d+), (\\d+)(?:, ([\\d.]+))?\\)/); if (!m || (m[4] !== undefined && Number(m[4]) === 0)) continue; const [h, s, l] = hsl(+m[1], +m[2], +m[3]); if (h >= 250 && h <= 330 && s >= .3 && l > .1 && l < .8) bad.push(e.tagName + "." + e.className + " " + p + " " + cs[p]); } } return bad.slice(0, 10); })()';
+
+function addTake(db, contentId, { words = null, file }) {
+  const id = newId('ast');
+  const meta = { takeLook: { seconds: TAKE_SECONDS }, ...(words ? { transcript: { source: 'Whisper large-v3 on Kaggle', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } } : {}) };
+  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)", id, file, contentId, nowIso(), JSON.stringify(meta));
+  return id;
+}
+
+/** A recording-first video with his take transcribed and its lines made ("Your edit is ready"). */
+function readyVideo(db, settings, file, title) {
+  const { contentId } = createRecording(db, settings, { title, language: 'hinglish' });
+  addTake(db, contentId, { words: FILLED, file });
+  startRecordingEdit(db, contentId);
+  return contentId;
+}
+
+describe('v5 Edit in the browser', { skip }, () => {
+  let child;
+  let browser;
+  let send;
+  let base;
+  const ids = {};
+  const errors = [];
+
+  const evalJs = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(`${r.exceptionDetails.text}: ${r.exceptionDetails.exception?.description ?? ''}`);
+    return r.result.value;
+  };
+  const wait = async (expression, ms = 20_000) => {
+    const end = Date.now() + ms;
+    for (;;) {
+      if (await evalJs(expression).catch(() => false)) return;
+      if (Date.now() > end) throw new Error(`Timed out: ${expression}\nPage: ${await evalJs('document.body?.innerText?.slice(0, 400)').catch(() => '')}`);
+      await sleep(120);
+    }
+  };
+  const AI_DONE = 'document.querySelector(".ehead .line")?.textContent.startsWith("AI cut")';
+  const openEdit = async (id, width = 1440, height = 900, ready = AI_DONE) => {
+    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: `${base}/#/edit/${id}` });
+    await wait(`document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && (${ready})`);
+    await sleep(300);
+  };
+  const press = async (key, code, vk, modifiers = 0) => {
+    const common = { key, code, windowsVirtualKeyCode: vk, modifiers };
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...common });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', ...common });
+  };
+  /** A real mouse click in the middle of the element (scrolled into view); modifiers 8 = Shift. */
+  const click = async (selector, modifiers = 0) => {
+    const box = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    assert.ok(box, `no element ${selector}`);
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1, modifiers });
+  };
+  const isCut = (i) => `document.querySelector('[data-w="${i}"]')?.classList.contains('cut')`;
+  const draftOf = (id) => evalJs(`fetch("/api/content/${id}/editor").then((r) => r.json()).then((j) => j.data)`);
+  const shoot = async (name, width, height) => {
+    if (!SHOTS) return;
+    fs.mkdirSync(SHOTS, { recursive: true });
+    const full = await evalJs('document.documentElement.scrollHeight');
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.max(height, full), scale: 1 } });
+    fs.writeFileSync(path.join(SHOTS, name), Buffer.from(shot.data, 'base64'));
+  };
+  const umm = FILLED.findIndex((w) => w.text === 'umm');
+
+  before(async () => {
+    ensureDataDirs();
+    const file = path.join(paths.uploads, 'edit-browser-take.mp4');
+    await ffmpeg(['-y', '-v', 'error', '-f', 'lavfi', '-i', `testsrc2=s=180x320:r=15:d=${TAKE_SECONDS}`, '-f', 'lavfi', '-i', `sine=frequency=220:sample_rate=16000:d=${TAKE_SECONDS}`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '35', '-c:a', 'aac', '-b:a', '32k', '-shortest', file]);
+    const db = openDatabase(path.join(paths.data, 'app.db'));
+    const settings = settingsFor(db);
+    ids.main = readyVideo(db, settings, file, 'My recording: ChatGPT PDF fix');
+    ids.apply = readyVideo(db, settings, file, 'A recording to post');
+    ids.noTake = createRecording(db, settings, { title: 'Nothing uploaded yet' }).contentId;
+    ids.waiting = createRecording(db, settings, { title: 'Waiting for words' }).contentId;
+    addTake(db, ids.waiting, { file });
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', WAIT_REASON, ids.waiting);
+    db.close();
+    const port = 23900 + Math.floor(Math.random() * 300) * 2;
+    base = `http://127.0.0.1:${port}`;
+    child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], {
+      cwd: root, stdio: 'ignore',
+      env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: paths.data, ASM_NO_WORKER: '1', ASM_OFFLINE: '1', ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' },
+    });
+    for (let i = 0; i < 80; i += 1) {
+      try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* starting */ }
+      await sleep(300);
+    }
+    const key = fs.readFileSync(path.join(paths.data, 'session.key'), 'utf8').trim();
+    browser = await launchBrowser({ width: 1440, height: 900 });
+    const { cdp } = browser;
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    send = (m, p = {}) => cdp.send(m, p, sessionId);
+    cdp.on('Runtime.exceptionThrown', (p) => errors.push(`exception: ${p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text}`));
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
+    await send('Network.enable');
+    await send('Network.setCookie', { name: SESSION_COOKIE, value: key, url: base, httpOnly: true, sameSite: 'Strict' });
+    await send('Network.setCookie', { name: 'ui', value: '3', url: base, httpOnly: true, sameSite: 'Strict' });
+  });
+
+  after(async () => {
+    await browser?.close().catch(() => {});
+    child?.kill();
+    await sleep(800);
+  });
+
+  for (const [width, height] of [[1440, 900], [1280, 800]]) {
+    it(`at ${width}: the AI pass ran, three columns, the visible buttons, no CSP violation, no style attribute, no violet, no wrapped button`, async () => {
+      await openEdit(ids.main, width, height);
+      assert.deepEqual(await evalJs('window.__csp'), []);
+      assert.deepEqual(errors, []);
+      assert.equal(await evalJs('document.querySelector("h1").textContent'), 'Your edit is ready');
+      assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^AI cut (?:1 pause or filler|\d+ pauses and fillers) \([\d.]+ s\)(?: and added (?:1 insert|\d+ inserts) over your talk)?\. Red = cut\. Click any word to keep or cut it\.$/);
+      assert.equal(await evalJs(isCut(umm)), true, 'the AI cut "umm"');
+      assert.deepEqual(await evalJs('[...document.querySelectorAll(".ehead .row .btn")].map((b) => b.textContent.trim())'), ['Undo AI edit', `Play · ${await evalJs('document.querySelector("#e-play").textContent.trim().split("· ")[1]')}`, 'Next: Post']);
+      assert.equal(await evalJs('new Set([...document.querySelectorAll(".ehead .row .btn")].map((b) => Math.round(b.getBoundingClientRect().top))).size'), 1, 'the buttons in one row');
+      assert.equal(await evalJs('new Set([".epv", ".edoc", ".eins"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))).size'), 1, 'three columns in one row');
+      assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0, 'no style attribute anywhere');
+      assert.deepEqual(await evalJs(VIOLET), [], 'no violet');
+      assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
+      const wrapped = await evalJs('[...document.querySelectorAll("#view button, #view .btn, #view .chip, #view .tag, #view .seg button")].filter((e) => e.offsetParent && (e.scrollWidth > e.clientWidth + 1 || e.getClientRects().length > 1)).map((e) => e.textContent.trim())');
+      assert.deepEqual(wrapped, [], 'no wrapped or cut button, chip or tag');
+      assert.equal(await evalJs('document.querySelectorAll(".strip img").length'), 12, 'film strip: 12 stills');
+      assert.equal(await evalJs('document.querySelector(".strip img").getAttribute("loading")'), 'lazy');
+      assert.match(await evalJs('document.querySelector(".tx").textContent'), /retake, not used/, 'the false start');
+      assert.match(await evalJs('document.querySelector(".edoc .note").textContent'), /Times are after cuts \(about\)/);
+      assert.match(await evalJs('document.querySelector(".epv .chip.len").textContent'), /^1:0\d → 0:\d\d$/);
+      await wait('document.querySelectorAll(".wave .bar").length > 50', 15_000);
+      await shoot(`edit-${width}.png`, width, height);
+    });
+  }
+
+  it('at 390 (phone): one column, no sideways scroll, nothing past the edge', async () => {
+    await openEdit(ids.main, 390, 844);
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= 390'), true, `page is ${await evalJs('document.documentElement.scrollWidth')} px wide`);
+    const past = await evalJs('[...document.querySelectorAll("#view *, #top *")].filter((e) => !e.closest("svg") && e.getClientRects().length && (e.getBoundingClientRect().right > 390.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.tagName + "." + e.className + ":" + e.textContent.trim().slice(0, 20))');
+    assert.deepEqual(past, [], 'nothing sticks out of the screen');
+    assert.equal(await evalJs('new Set([".epv", ".edoc", ".eins"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().left))).size'), 1, 'one column');
+    const wrapped = await evalJs('[...document.querySelectorAll("#view .btn, #view .chip, #view .tag")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.trim())');
+    assert.deepEqual(wrapped, [], 'no cut button or chip');
+    assert.deepEqual(errors, []);
+    await shoot('edit-390.png', 390, 844);
+  });
+
+  it('click a word: it is cut (red, in the draft); click again: kept; Shift+click cuts a range', async () => {
+    await openEdit(ids.main);
+    const word = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake) .w:not(.cut)")][8].dataset.w)');
+    await click(`[data-w="${word}"]`);
+    await wait(isCut(word));
+    const draft = await draftOf(ids.main);
+    assert.ok(draft.project.package.takePlan.wordCuts[0].ranges.some((r) => word >= r.firstWord && word <= r.lastWord), 'saved in the draft');
+    await click(`[data-w="${word}"]`);
+    await wait(`!${isCut(word)}`);
+    await click(`[data-w="${word}"]`);
+    await wait(isCut(word));
+    await click(`[data-w="${word + 2}"]`, 8);
+    await wait(`${isCut(word + 1)} && ${isCut(word + 2)}`);
+    assert.deepEqual(errors, []);
+  });
+
+  it('keys: Down and Up move between sentences, Ctrl+Z undoes, Ctrl+Shift+Z redoes', async () => {
+    await openEdit(ids.main);
+    await evalJs('document.activeElement?.blur(); document.body.focus()');
+    await press('ArrowDown', 'ArrowDown', 40);
+    const first = await evalJs('Number(document.querySelector(".ln.focus")?.dataset.line)');
+    await press('ArrowDown', 'ArrowDown', 40);
+    await wait(`Number(document.querySelector(".ln.focus")?.dataset.line) > ${first}`);
+    await press('ArrowUp', 'ArrowUp', 38);
+    await wait(`Number(document.querySelector(".ln.focus")?.dataset.line) === ${first}`);
+    const word = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake) .w:not(.cut)")][20].dataset.w)');
+    await click(`[data-w="${word}"]`);
+    await wait(isCut(word));
+    await evalJs('document.activeElement?.blur()');
+    await press('z', 'KeyZ', 90, 2);
+    await wait(`!${isCut(word)}`);
+    await press('Z', 'KeyZ', 90, 2 | 8);
+    await wait(isCut(word));
+    assert.deepEqual(errors, []);
+  });
+
+  it('a range over a whole sentence offers "Leave out this sentence"; it is then left out; a click puts it back', async () => {
+    await openEdit(ids.main);
+    const words = await evalJs('[...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].map((l) => [...l.querySelectorAll(".w")].map((w) => Number(w.dataset.w))).find((ws) => ws.length >= 3 && ws.every((i) => !document.querySelector(`[data-w="${i}"]`).classList.contains("cut")))');
+    await click(`[data-w="${words[0]}"]`);
+    await wait(isCut(words[0]));
+    await click(`[data-w="${words.at(-1)}"]`, 8);
+    await wait('document.querySelector("[data-offer=drop]") !== null');
+    await click('[data-offer="drop"]');
+    await wait(`document.querySelector('[data-w="${words[1]}"]')?.closest(".ln").classList.contains("dropped")`);
+    await click(`[data-w="${words[1]}"]`);
+    await wait(`!document.querySelector('[data-w="${words[1]}"]')?.closest(".ln").classList.contains("dropped")`);
+    assert.deepEqual(errors, []);
+  });
+
+  it('an insert: choosing it shows the panel; a look changes it; No insert clears it', async () => {
+    await openEdit(ids.main);
+    const line = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].find((l) => !l.querySelector(".ins") && l.querySelectorAll(".w:not(.cut)").length >= 4)?.dataset.line)');
+    await click(`[data-goline="${line}"]`);
+    await wait('document.querySelector(".eins [data-look=\\"text\\"]") !== null');
+    await click('.eins [data-look="screen"]');
+    await wait(`document.querySelector('.ln[data-line="${line}"] .ins.lk-screen') !== null`);
+    assert.match(await evalJs('document.querySelector(".eins").textContent'), /Waits for screen capture/);
+    assert.match(await evalJs('document.querySelector(".eins").textContent'), /Insert \d+/);
+    await click('.eins [data-look="none"]');
+    await wait(`document.querySelector('.ln[data-line="${line}"] .ins') === null`);
+    assert.deepEqual(errors, []);
+  });
+
+  it('Space plays the take from the first kept word and skips cuts; Space again pauses', async () => {
+    await openEdit(ids.main);
+    await evalJs('document.activeElement?.blur()');
+    await press(' ', 'Space', 32);
+    await wait('document.querySelector("#e-play").textContent.trim() === "Pause"', 5_000);
+    await wait('document.getElementById("e-video").currentTime >= 0.45', 8_000);
+    await press(' ', 'Space', 32);
+    await wait('document.getElementById("e-video").paused && document.querySelector("#e-play").textContent.includes("Play")', 5_000);
+    assert.deepEqual(errors, []);
+  });
+
+  it('Undo AI edit gives the edit back without the AI changes; the button turns off', async () => {
+    await openEdit(ids.main);
+    assert.equal(await evalJs(isCut(umm)), true);
+    await click('#e-undo-ai');
+    await wait(`!${isCut(umm)}`);
+    await wait('document.getElementById("e-undo-ai").disabled');
+    assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Your edit:/);
+    const draft = await draftOf(ids.main);
+    assert.ok(!(draft.project.package.takePlan.wordCuts ?? []).some((x) => x.ranges.some((r) => umm >= r.firstWord && umm <= r.lastWord)), '"umm" is kept in the draft');
+    assert.deepEqual(errors, []);
+  });
+
+  it('Next: Post saves the edit as a new version and opens the Post screen', async () => {
+    await openEdit(ids.apply);
+    const before = await evalJs(`fetch("/api/content/${ids.apply}").then((r) => r.json()).then((j) => j.data.versions.length)`);
+    await click('#e-next');
+    await wait(`location.hash === "#/post/${ids.apply}"`);
+    const versions = await evalJs(`fetch("/api/content/${ids.apply}").then((r) => r.json()).then((j) => j.data.versions)`);
+    assert.equal(versions.length, before + 1);
+    assert.equal(versions[0].change_note, 'Editor draft applied');
+    await wait('document.querySelector(".to-edit") !== null');
+    assert.equal(await evalJs('document.querySelector(".to-edit").getAttribute("href")'), `#/edit/${ids.apply}`);
+  });
+
+  it('the states: no take ("Upload your recording"), waiting (the server reason and Check again)', async () => {
+    await openEdit(ids.noTake, 1440, 900, 'document.querySelector(".estate") !== null');
+    assert.match(await evalJs('document.querySelector(".estate").textContent'), /Upload your recording/);
+    assert.equal(await evalJs('document.querySelector("#e-file").type'), 'file');
+    await openEdit(ids.waiting, 1440, 900, 'document.querySelector(".estate") !== null');
+    assert.match(await evalJs('document.querySelector(".estate").textContent'), new RegExp(WAIT_REASON.replace('.', '\\.')));
+    assert.equal(await evalJs('document.querySelector("[data-check]").textContent'), 'Check again');
+    assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0);
+    assert.deepEqual(errors, []);
+  });
+
+  it('renders paused (C: under 3 GB): the band says so and the edit still works', async () => {
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/preflight*' }] });
+    const answer = (p) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: true, data: { checks: [{ id: 'disk', ok: false, level: 'block', message: 'Only 1.9 GB is free on C:.', fix: '' }] }, error: null })).toString('base64') }).catch(() => {});
+    const stopAnswering = browser.cdp.on('Fetch.requestPaused', answer);
+    try {
+      await openEdit(ids.main, 1440, 900, 'document.querySelector(".tx .w") !== null');
+      await wait('document.querySelector(".eband")?.textContent.includes("Previews are paused: Only 1.9 GB is free on C:. You can still edit.")');
+      const word = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake) .w:not(.cut)")][30].dataset.w)');
+      await click(`[data-w="${word}"]`);
+      await wait(isCut(word));
+    } finally {
+      stopAnswering();
+      await send('Fetch.disable');
+    }
+    assert.deepEqual(errors, []);
+  });
+});

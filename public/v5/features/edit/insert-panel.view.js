@@ -15,7 +15,7 @@ const PICTURE = Object.freeze({ '3d': 'look-3d', screen: 'look-screen', paper: '
 function lookButton(look, current) {
   const on = look === current;
   const frame = look === 'text' ? html`<span class="fr ecard"><span>${E.looks.text}</span></span>`
-    : look === 'none' ? html`<span class="fr none">${E.looks.none}</span>`
+    : look === 'none' ? html`<span class="fr none"></span>`
       : html`<span class="fr ${PICTURE[look]}"></span>`;
   return html`<button type="button" class="op${on ? ' on' : ''}" data-look="${look}" aria-pressed="${on ? 'true' : 'false'}">${frame}<span class="nm"><b>${E.looks[look]}</b>${on ? html`<span class="use">${E.inUse}</span>` : ''}</span>${WAITS[look] ? html`<span class="wt">${WAITS[look]}</span>` : ''}</button>`;
 }
