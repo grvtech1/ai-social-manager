@@ -21,7 +21,7 @@ import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { enqueue } from '../jobs/queue.js';
 import { paths } from '../config.js';
 import { assertDiskSpace } from '../ops/prune.js';
-import { invalid } from '../core/errors.js';
+import { AppError, invalid } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
 
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
@@ -165,7 +165,7 @@ export async function asRecordedOnError(db, contentId, auto, what, log, step) {
  */
 export function afterTranscribe(db, contentId, done, log = () => {}) {
   // A video started from his recording: his lines, then his edit (never the plan, a join or "as recorded").
-  if (isRecordingItem(db, contentId)) return notHeardWell(done) ? stopChain(db, contentId, done, log) : recordingEdit(db, contentId, log);
+  if (isRecordingItem(db, contentId)) return recordingNext(db, contentId, done, log);
   if (done.where === 'pc' || done.notKept?.length) {
     return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, done.where === 'pc' ? 'Kaggle could not transcribe it (its week is nearly used, or the cloud is off)' : 'the take was not transcribed', log)) };
   }
@@ -192,8 +192,48 @@ export function afterPlan(db, contentId, planned, log = () => {}) {
 // Kaggle, or to press "Not now" (Studio → AI Edit → Takes shows when it starts).
 export const UPLOAD_SETTLE_MS = 120_000;
 
-/** The wait before the chain starts: none for a video started from his recording (one file is all of it, P1C). */
-export const uploadSettleMs = (db, contentId) => (isRecordingItem(db, contentId) ? 0 : UPLOAD_SETTLE_MS);
+// What a video started from his recording (P1C) says when its chain cannot go on: plain words, what to do next.
+export const NEEDS_KAGGLE = 'Your recording needs Kaggle to transcribe Hinglish. Turn on Kaggle in Setup, then press Transcribe.';
+export const TRANSCRIBE_FAILED = 'Transcription did not finish. Press Transcribe to try again.';
+const KAGGLE_OFF = 'Turn on Kaggle in Setup to transcribe your recording.';
+const FROM_PHONE = 'Your recording was added from the phone. Press Transcribe on the laptop to start.';
+const AUTO_OFF = 'AI Edit by itself is off in Setup. Press Transcribe to start.';
+const POINTS_ENGINE = 'Your recording needs the lines engine. Choose it in Setup, then press Transcribe.';
+
+/** His lines exist already (a version of the video made from them): a later stop never hides "Your edit is ready". */
+function hasLines(db, contentId) {
+  const pkg = currentVersion(db, contentId)?.package;
+  return isRecordingOrigin(pkg) && Boolean(pkg.takePlan);
+}
+
+/** The reason on a recording item, unless his lines exist already. Returns whether it was written. */
+function noteForRecording(db, contentId, reason, log = () => {}) {
+  log(`recording: ${reason}`, null, 'warn');
+  if (hasLines(db, contentId)) return false;
+  db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(reason, 300), contentId);
+  return true;
+}
+
+/**
+ * A take added to a recording item whose chain does not start (the phone, Kaggle off, AI Edit by itself off, the
+ * points engine): the video says what to do. Returns that sentence, or null (not such a take, or the chain starts).
+ */
+export function noteRecordingNotStarted(db, settings, secrets, { kind, contentId, viaPhone }) {
+  if (kind !== TAKE_KIND || !contentId || !isRecordingItem(db, contentId)) return null;
+  if (takeUploadStartsChain(db, settings, secrets, { kind, contentId, viaPhone })) return null;
+  if (LOCKED.has(db.get('SELECT state FROM content_items WHERE id = ?', contentId)?.state)) return null;
+  const reason = viaPhone ? FROM_PHONE
+    : settings.aiEdit?.fromRecorder === false ? AUTO_OFF
+      : (settings.aiEdit?.engine ?? LINES_ENGINE) !== LINES_ENGINE ? POINTS_ENGINE
+        : settings.production.timing?.method === 'faster-whisper' ? NEEDS_KAGGLE : KAGGLE_OFF;
+  noteForRecording(db, contentId, reason);
+  return reason;
+}
+
+/** A chain transcription of a recording item failed: the video says so (the job keeps the details). */
+export function noteTranscribeFailed(db, contentId, log = () => {}) {
+  if (isRecordingItem(db, contentId)) noteForRecording(db, contentId, TRANSCRIBE_FAILED, log);
+}
 
 /**
  * Whether takes he just added for a video go through AI Edit by themselves: the same rule as a Studio recording
@@ -219,8 +259,8 @@ function chainTranscriptionQueued(db, contentId) {
  * plan and the join (chain: true, so a failed step stops and says why; it never renders "as recorded"). A take added
  * while that transcription runs gets a run of its own next (the running one did not see it). Returns the job.
  */
-export function queueUploadChain(db, contentId, { takeId, now = Date.now(), settleMs = UPLOAD_SETTLE_MS }) {
-  const runAfter = new Date(now + settleMs).toISOString();
+export function queueUploadChain(db, contentId, { takeId, now = Date.now() }) {
+  const runAfter = new Date(now + UPLOAD_SETTLE_MS).toISOString();
   const running = db.get("SELECT 1 FROM jobs WHERE idempotency_key = ? AND status = 'running'", chainKey(contentId));
   // Only the takes added on this laptop go up: one the phone added waits for his own Transcribe press, as before.
   const job = enqueue(db, { type: 'takes.transcribe', payload: { contentId, chain: true, only: [takeId] }, runAfter, idempotencyKey: running ? `${chainKey(contentId)}:next` : chainKey(contentId), allowRepeat: true, maxAttempts: 1 });
@@ -273,16 +313,36 @@ const notHeardWell = (done) => done.where === 'pc' || Boolean(done.notKept?.leng
 
 const EDIT_FAILED = 'Your edit could not be made';
 
-/** His recording's lines (recording-start.js); when they cannot be made, the video says why and the step fails. */
+/**
+ * His recording's lines (recording-start.js); when they cannot be made, the video says why and the step fails. Only
+ * the app's own messages are shown to him; anything else (a database error) is a plain sentence, the details logged.
+ */
 function recordingEdit(db, contentId, log) {
   try {
     return startRecordingEdit(db, contentId, log);
   } catch (err) {
-    const why = truncate(`${EDIT_FAILED}: ${String(err?.message ?? err)}`, 300);
+    const why = err instanceof AppError ? truncate(`${EDIT_FAILED}: ${err.message}`, 300) : `${EDIT_FAILED}. See the job history.`;
     db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', why, contentId);
-    log(why, null, 'warn');
+    log(`${EDIT_FAILED}: ${truncate(String(err?.stack ?? err?.message ?? err), 1000)}`, null, 'warn');
     throw err;
   }
+}
+
+/**
+ * A recording item after its transcription: his lines when Kaggle heard it, or nothing new was to be heard (where is
+ * null: every take was heard before); else the chain stops with the real reason (this PC and the offline model cannot
+ * follow Hinglish well enough to cut on).
+ */
+function recordingNext(db, contentId, done, log) {
+  if (done.notKept?.length) {
+    noteForRecording(db, contentId, `Your recording was not transcribed (${truncate(done.notKept[0], 160)}). Press Transcribe to try again.`, log);
+    return { chainStopped: 'kaggle_failed' };
+  }
+  if (done.where && done.where !== 'kaggle') {
+    noteForRecording(db, contentId, NEEDS_KAGGLE, log);
+    return { chainStopped: 'kaggle_failed' };
+  }
+  return recordingEdit(db, contentId, log);
 }
 
 /** The chain stops after a transcription it cannot cut on, with the reason for him (never "as recorded"). */
@@ -304,9 +364,9 @@ export function afterTranscribeChain(db, contentId, done, log = () => {}) {
   // A take that came while this run worked has its own run queued: the plan waits for it, or it would find "missing"
   // lines that are only in that take (and tell him so on Telegram).
   if (chainTranscriptionQueued(db, contentId)) return { next: 'takes.transcribe' };
-  if (notHeardWell(done)) return stopChain(db, contentId, done, log);
   // A video started from his recording: his lines, then his edit; nothing joins before he edits.
-  if (isRecordingItem(db, contentId)) return recordingEdit(db, contentId, log);
+  if (isRecordingItem(db, contentId)) return recordingNext(db, contentId, done, log);
+  if (notHeardWell(done)) return stopChain(db, contentId, done, log);
   enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
   return { next: 'takes.plan' };
 }

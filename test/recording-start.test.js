@@ -12,15 +12,18 @@ import { paths } from '../src/config.js';
 import { addVersion, createContentItem, currentVersion, getItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { createRecording, isRecordingItem, startRecordingEdit, RECORDING_NOTE, EDIT_READY } from '../src/content/recording-start.js';
+import { createRecording, isRecordingItem, startRecordingEdit, RECORDING_NOTE, EDIT_READY, EDIT_EXISTS } from '../src/content/recording-start.js';
 import { isRecordingOrigin } from '../src/content/recording-package.js';
-import { afterTranscribe, afterTranscribeChain, queueUploadChain, renderAsRecorded, uploadSettleMs, UPLOAD_SETTLE_MS } from '../src/content/recording-route.js';
+import { afterTranscribe, afterTranscribeChain, queueUploadChain, renderAsRecorded, noteRecordingNotStarted, noteTranscribeFailed, NEEDS_KAGGLE, TRANSCRIBE_FAILED, UPLOAD_SETTLE_MS } from '../src/content/recording-route.js';
+import { createHandlers } from '../src/jobs/handlers.js';
 import { hearOnPc, transcribeTakes } from '../src/content/takes-job.js';
 import { scriptLines } from '../src/edit/lines.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { newId, nowIso, parseJson } from '../src/core/util.js';
 import { FIXTURE_WORDS } from './recording-60s-fixture.js';
 
+const KAGGLE = { has: (n) => n === 'kaggle_api_token', get: async () => 'KGAT_test' };
+const NONE = { has: () => false, get: async () => null };
 const jobsOf = (db, type) => db.all('SELECT * FROM jobs WHERE type = ?', type);
 const noChainJobs = (db) => ['takes.plan', 'takes.join', 'content.render', 'content.preview'].forEach((type) => assert.equal(jobsOf(db, type).length, 0, `no ${type} queued`));
 const transcriptOf = (words) => ({ source: 'Whisper large-v3 on Kaggle', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) });
@@ -63,19 +66,20 @@ test('createRecording: a new video with a placeholder version made from his reco
   noChainJobs(db);
 });
 
-test('a recording item uploads with no wait (one file is the whole recording); a script video keeps its settle time', () => {
+test('a recording item waits the usual settle time before Kaggle (time to mark a part never to use, or press Not now)', () => {
   const db = freshDb();
   const settings = settingsFor(db);
   const { contentId } = createRecording(db, settings, {});
   const scripted = scriptVideo(db, settings);
-  assert.equal(uploadSettleMs(db, contentId), 0);
-  assert.equal(uploadSettleMs(db, scripted), UPLOAD_SETTLE_MS);
   assert.equal(isRecordingItem(db, scripted), false);
   assert.equal(isRecordingItem(db, 'cnt_missing'), false);
   const now = Date.parse('2026-12-10T10:00:00.000Z');
-  const job = queueUploadChain(db, contentId, { takeId: 'ast_a', now, settleMs: uploadSettleMs(db, contentId) });
-  assert.equal(job.run_after, new Date(now).toISOString(), 'starts at once');
-  assert.equal(queueUploadChain(db, scripted, { takeId: 'ast_b', now }).run_after, new Date(now + UPLOAD_SETTLE_MS).toISOString(), 'default unchanged');
+  const job = queueUploadChain(db, contentId, { takeId: 'ast_a', now });
+  assert.equal(job.run_after, new Date(now + UPLOAD_SETTLE_MS).toISOString());
+  // A second file seconds later joins the same run (one Kaggle run, not two).
+  const again = queueUploadChain(db, contentId, { takeId: 'ast_b', now: now + 5000 });
+  assert.equal(again.id, job.id);
+  assert.equal(jobsOf(db, 'takes.transcribe').length, 1);
 });
 
 test('the chain on a recording item stops after the transcription with "Your edit is ready": his lines, no plan, join or render', () => {
@@ -109,18 +113,137 @@ test('the Studio recorder path (auto) on a recording item also stops at "Your ed
   noChainJobs(db);
 });
 
-test('a PC transcript on a recording item stops as today and says why: no new version, no render as recorded', () => {
+test('a transcript not made on Kaggle (this PC or offline) stops a recording item and says why: no new version, no render', () => {
   const db = freshDb();
   const settings = settingsFor(db);
   const { contentId, versionId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
   assert.deepEqual(afterTranscribeChain(db, contentId, { transcribed: 1, where: 'pc', notKept: [] }), { chainStopped: 'kaggle_failed' });
-  assert.match(getItem(db, contentId).state_reason, /Kaggle could not transcribe/);
+  assert.equal(getItem(db, contentId).state_reason, NEEDS_KAGGLE);
+  assert.match(NEEDS_KAGGLE, /Kaggle/);
+  assert.ok(!/Studio|→/.test(NEEDS_KAGGLE), 'no old v1 path');
+  db.run('UPDATE content_items SET state_reason = NULL WHERE id = ?', contentId);
+  assert.deepEqual(afterTranscribeChain(db, contentId, { transcribed: 1, where: 'local', notKept: [] }), { chainStopped: 'kaggle_failed' });
+  assert.equal(getItem(db, contentId).state_reason, NEEDS_KAGGLE, 'offline faster-whisper is not enough for Hinglish either');
   const auto = afterTranscribe(db, contentId, { transcribed: 1, where: 'pc', notKept: [] });
   assert.equal(auto.chainStopped, 'kaggle_failed');
   assert.ok(!auto.renderedAsRecorded);
-  assert.match(getItem(db, contentId).state_reason, /Kaggle could not transcribe/);
   assert.equal(currentVersion(db, contentId).id, versionId, 'no new version');
   noChainJobs(db);
+});
+
+test('a take not kept stops a recording item with the real reason in plain words', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const { contentId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
+  afterTranscribeChain(db, contentId, { transcribed: 0, where: 'kaggle', notKept: ['recording.mp4: no words were heard inside the take'] });
+  const reason = getItem(db, contentId).state_reason;
+  assert.match(reason, /no words were heard inside the take/);
+  assert.match(reason, /Press Transcribe to try again/);
+  assert.ok(!/Studio|→/.test(reason));
+});
+
+test('a run with nothing new to transcribe (all takes heard before) still makes his lines', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const { contentId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
+  const done = afterTranscribeChain(db, contentId, { transcribed: 0, where: null, notKept: [] });
+  assert.equal(done.editReady, true);
+  assert.equal(getItem(db, contentId).state_reason, EDIT_READY);
+});
+
+test('his lines are not rebuilt over his edit: an owner version stays current and the video says his edit exists', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const { contentId, takeId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
+  const first = afterTranscribeChain(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] });
+  // The same take and words again (a re-run): nothing new.
+  const same = afterTranscribeChain(db, contentId, { transcribed: 0, where: null, notKept: [] });
+  assert.equal(same.versionId, first.versionId);
+  assert.equal(same.unchanged, true);
+  assert.equal(currentVersion(db, contentId).id, first.versionId, 'no new version for the same words');
+  // He applies his edit: a version of his own.
+  const mine = addVersion(db, contentId, { ...currentVersion(db, contentId).package, cover: { text: 'Mine' } }, { createdBy: 'owner', note: 'Editor draft applied', actor: 'owner' });
+  addTake(db, contentId, { words: FIXTURE_WORDS.slice(0, 60) });
+  const later = afterTranscribeChain(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] });
+  assert.equal(later.editExists, true);
+  assert.equal(currentVersion(db, contentId).id, mine.id, 'his version stays current');
+  assert.equal(getItem(db, contentId).state_reason, EDIT_EXISTS);
+  assert.equal(EDIT_EXISTS, 'Your edit already exists. Use Reset to start again.');
+  assert.ok(takeId);
+});
+
+test('a new take on the lines version (no edit of his yet) rebuilds his lines from it', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const { contentId } = recordingVideo(db, settings, { words: FIXTURE_WORDS.slice(0, 60) });
+  const first = afterTranscribeChain(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] });
+  const newer = addTake(db, contentId, { words: FIXTURE_WORDS });
+  db.run("UPDATE assets SET created_at = '2999-01-01T00:00:00.000Z' WHERE id = ?", newer);
+  const next = afterTranscribeChain(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] });
+  assert.notEqual(next.versionId, first.versionId);
+  assert.ok(currentVersion(db, contentId).package.takePlan.lines.every((l) => l.takeId === newer));
+});
+
+test('a failed re-run never hides "Your edit is ready" when his lines exist', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const { contentId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
+  afterTranscribeChain(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] });
+  assert.deepEqual(afterTranscribeChain(db, contentId, { transcribed: 1, where: 'pc', notKept: [] }), { chainStopped: 'kaggle_failed' });
+  assert.equal(getItem(db, contentId).state_reason, EDIT_READY);
+  noteTranscribeFailed(db, contentId);
+  assert.equal(getItem(db, contentId).state_reason, EDIT_READY);
+});
+
+test('an unexpected error while making his lines shows a plain sentence; only the log has the details', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const { contentId } = recordingVideo(db, settings, { words: FIXTURE_WORDS });
+  db.run('DROP TABLE state_transitions'); // the version cannot be saved: a database error, not a message for him
+  const logged = [];
+  assert.throws(() => afterTranscribeChain(db, contentId, { transcribed: 1, where: 'kaggle', notKept: [] }, (m) => logged.push(m)));
+  assert.equal(getItem(db, contentId).state_reason, 'Your edit could not be made. See the job history.');
+  assert.ok(logged.some((m) => /state_transitions/.test(m)), 'the full error is in the log');
+});
+
+test('when the chain does not start for a recording item, the video says what to do', () => {
+  const db = freshDb();
+  const on = settingsFor(db, { cloud: { enabled: true } });
+  const { contentId } = createRecording(db, on, {});
+  const take = { kind: 'take_video', contentId, viaPhone: false };
+  const reasonFor = (settings, secrets, t = take) => {
+    db.run('UPDATE content_items SET state_reason = NULL WHERE id = ?', contentId);
+    return noteRecordingNotStarted(db, settings, secrets, t);
+  };
+  assert.equal(reasonFor(on, KAGGLE), null, 'the chain starts: nothing to say');
+  assert.equal(reasonFor(on, NONE), 'Turn on Kaggle in Setup to transcribe your recording.');
+  assert.equal(getItem(db, contentId).state_reason, 'Turn on Kaggle in Setup to transcribe your recording.');
+  assert.equal(reasonFor(settingsFor(db, { cloud: { enabled: false } }), KAGGLE), 'Turn on Kaggle in Setup to transcribe your recording.');
+  assert.match(reasonFor(on, KAGGLE, { ...take, viaPhone: true }), /laptop/);
+  assert.match(reasonFor(settingsFor(db, { cloud: { enabled: true }, aiEdit: { fromRecorder: false } }), KAGGLE), /Press Transcribe/);
+  assert.match(reasonFor(settingsFor(db, { cloud: { enabled: true }, aiEdit: { fromRecorder: true, engine: 'points' } }), KAGGLE), /lines engine/);
+  const scripted = scriptVideo(db, on);
+  assert.equal(noteRecordingNotStarted(db, on, NONE, { ...take, contentId: scripted }), null, 'a script video is not told this');
+  assert.equal(noteRecordingNotStarted(db, on, NONE, { ...take, kind: 'presenter_video' }), null);
+  db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", contentId);
+  assert.equal(noteRecordingNotStarted(db, on, NONE, take), null, 'an approved video is not cut again');
+});
+
+test('a chain transcription that fails on a recording item says so plainly; a script video is unchanged', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const { contentId } = createRecording(db, settings, {});
+  // A take never measured whose file is gone: the transcription fails on this PC before anything goes to Kaggle.
+  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at) VALUES (?, 'take_video', ?, 'gone.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?)", newId('ast'), path.join(paths.uploads, 'gone-for-good.mp4'), contentId, nowIso());
+  const handlers = createHandlers({ db, secrets: KAGGLE, getSettings: () => settings });
+  const ctx = { log: () => {}, job: { id: 'job_t' }, heartbeat: () => {} };
+  await assert.rejects(Promise.resolve(handlers['takes.transcribe']({ contentId, chain: true }, ctx)));
+  assert.equal(getItem(db, contentId).state_reason, TRANSCRIBE_FAILED);
+  assert.equal(TRANSCRIBE_FAILED, 'Transcription did not finish. Press Transcribe to try again.');
+  const scripted = scriptVideo(db, settings);
+  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at) VALUES (?, 'take_video', ?, 'gone.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?)", newId('ast'), path.join(paths.uploads, 'gone-too.mp4'), scripted, nowIso());
+  await assert.rejects(Promise.resolve(handlers['takes.transcribe']({ contentId: scripted, chain: true }, ctx)));
+  assert.notEqual(getItem(db, scripted).state_reason, TRANSCRIBE_FAILED);
 });
 
 test('a recording item is never rendered as recorded, whatever step failed: the reason is kept for him', () => {

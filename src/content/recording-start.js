@@ -10,10 +10,11 @@ import { isRecordingOrigin, packageFromRecording, placeholderPackage } from './r
 import { mergeRetakes, sentencesFromWords } from '../edit/transcript-sentences.js';
 import { savedTranscript } from '../media/transcript.js';
 import { conflict, invalid } from '../core/errors.js';
-import { nowIso } from '../core/util.js';
+import { canonicalJson, nowIso } from '../core/util.js';
 
 export const RECORDING_NOTE = 'Lines from your recording';
 export const EDIT_READY = 'Your edit is ready';
+export const EDIT_EXISTS = 'Your edit already exists. Use Reset to start again.';
 const DEFAULT_SERIES = 'ai-in-30';
 
 /** A new recording-first video: { contentId, versionId }. */
@@ -35,19 +36,35 @@ export function isRecordingItem(db, contentId) {
   return isRecordingOrigin(currentVersion(db, contentId)?.package);
 }
 
+/** The words and where each line was said: two packages with the same say the same lines from the same take. */
+const linesKey = (pkg) => canonicalJson({ narration: pkg.scenes.map((s) => s.narration), choices: pkg.takePlan?.lineChoices ?? null });
+
 /**
  * His recording's sentences as the lines of a new version (the newest take with heard words; the trim's clock, aligned
- * when that setting is on). Returns { editReady: true, versionId, versionNo, lines }. No join, no render.
+ * when that setting is on). Only over the placeholder or the lines version itself: once he has a version of his own
+ * (an applied edit) it is never replaced, and the video says so. The same take and words again change nothing.
+ * Returns { editReady: true, versionId, versionNo, lines, unchanged? } or { editExists: true, versionId }. No join, no render.
  */
 export function startRecordingEdit(db, contentId, log = () => {}) {
   const pkg = editablePackage(db, contentId);
   if (!isRecordingOrigin(pkg)) throw conflict('This video was not started from a recording');
+  const current = currentVersion(db, contentId);
+  const ours = !pkg.takePlan || (current.created_by === 'system' && String(current.change_note ?? '').startsWith(RECORDING_NOTE));
+  if (!ours) {
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', EDIT_EXISTS, contentId);
+    log('your own edit of this recording exists: its lines are not made again');
+    return { editExists: true, versionId: current.id };
+  }
   const take = takesOf(db, contentId).filter((t) => savedTranscript(t)).at(-1);
   if (!take) throw invalid('Your recording has no words yet: transcribe it first');
   const words = trimTakeWords(db, take);
   const sentences = mergeRetakes(sentencesFromWords(words), words);
   if (!sentences.length) throw invalid('Your recording has no words yet: transcribe it first');
   const next = packageFromRecording(pkg, { takeId: take.id, words, sentences });
+  if (pkg.takePlan && linesKey(next) === linesKey(pkg)) {
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', EDIT_READY, contentId);
+    return { editReady: true, unchanged: true, versionId: current.id, versionNo: current.version_no, lines: pkg.takePlan.lines.length };
+  }
   return db.tx(() => {
     const version = addVersion(db, contentId, next, { createdBy: 'system', note: RECORDING_NOTE, actor: 'system' });
     db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', EDIT_READY, contentId);

@@ -108,7 +108,7 @@ async function recordingFile() {
   return fs.readFileSync(file);
 }
 
-test('his recording uploaded into a recording item starts its transcription at once; a script video still waits', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+test('his recording uploaded into a recording item waits the usual settle time before Kaggle, like any take', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
   const db = freshDb();
   const settings = settingsFor(db, { cloud: { enabled: true } });
   const router = createRouter();
@@ -121,7 +121,8 @@ test('his recording uploaded into a recording item starts its transcription at o
   const up = await upload(made.contentId);
   assert.equal(up.status, 201, JSON.stringify(up.body.error));
   const startsIn = Date.parse(up.body.data.aiEditStarts) - before;
-  assert.ok(startsIn >= 0 && startsIn < 30_000, `starts in ${startsIn} ms`);
+  assert.ok(startsIn >= UPLOAD_SETTLE_MS - 1000, `starts in ${startsIn} ms: time to mark a part never to use, or press Not now`);
+  assert.equal(up.body.data.aiEditWaits, undefined);
   const job = db.get("SELECT * FROM jobs WHERE type = 'takes.transcribe' AND json_extract(payload_json, '$.contentId') = ?", made.contentId);
   assert.equal(parseJson(job.payload_json, {}).chain, true);
   const idea = getIdea('counter-arguments');
@@ -130,4 +131,19 @@ test('his recording uploaded into a recording item starts its transcription at o
   const t0 = Date.now();
   const scripted = await upload(item.id);
   assert.ok(Date.parse(scripted.body.data.aiEditStarts) - t0 >= UPLOAD_SETTLE_MS - 1000, 'a script video keeps its settle time');
+});
+
+test('with Kaggle off, his recording upload answers what to do and the video says it too', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: false } });
+  const router = createRouter();
+  registerRecordings(router, { db, getSettings: () => settings });
+  registerContent(router, { db, getSettings: () => settings, secrets: KAGGLE });
+  const bytes = await recordingFile();
+  const made = (await call(router, 'POST', '/api/recordings', {})).body.data;
+  const up = await call(router, 'POST', `/api/assets?kind=take_video&content_id=${made.contentId}&usage_rights=owned&voice_consent=1&filename=rec.mp4`, bytes);
+  assert.equal(up.status, 201, JSON.stringify(up.body.error));
+  assert.equal(up.body.data.aiEditStarts, undefined);
+  assert.equal(up.body.data.aiEditWaits, 'Turn on Kaggle in Setup to transcribe your recording.');
+  assert.equal(getItem(db, made.contentId).state_reason, 'Turn on Kaggle in Setup to transcribe your recording.');
 });
