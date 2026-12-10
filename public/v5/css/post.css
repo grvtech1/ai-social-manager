@@ -11,7 +11,7 @@
 .vt { font-size: 15px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steps { display: flex; align-items: center; gap: 8px; list-style: none; }
 .st { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; }
-.st + .st::before { content: ''; width: 18px; height: 2px; background: var(--line); margin-right: 2px; }
+.st.done::after { content: ''; width: 18px; height: 2px; background: var(--line); margin-left: 4px; }
 .st.done svg { background: var(--mint); color: var(--ink); border-radius: 99px; padding: 2px; width: 18px; height: 18px; }
 .st.now { background: var(--yellow); color: var(--ink); padding: 4px 12px 4px 4px; border-radius: 99px; border: 1.5px solid var(--ink); }
 .st.now b { width: 22px; height: 22px; border-radius: 99px; background: var(--card); display: grid; place-items: center; font-size: 12px; }
@@ -100,7 +100,7 @@
   .ptop { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .steps { flex-wrap: wrap; gap: 6px; }
   .st.done span { display: none; }
-  .st + .st::before { width: 8px; }
+  .st.done::after { width: 8px; }
   .phead { align-items: stretch; }
   .phead h2 { font-size: 24px; }
   .phead .acts { align-items: stretch; width: 100%; }

@@ -120,7 +120,9 @@ function snapshot(dataDir) {
       for (const s of Array.isArray(slides) ? slides : []) for (const rel of [s?.jpg, s?.png]) if (typeof rel === 'string') copyPicture(path.join(live, 'media', rel), dataDir, realLive);
     }
     const readyId = pickReadyId((sql) => db.prepare(sql).all());
-    if (readyId) copyCoverRuns(db.prepare('SELECT r.dir, r.cover_choice_json FROM renders r JOIN content_items c ON r.version_id = c.current_version_id WHERE c.id = ? ORDER BY r.created_at DESC LIMIT 1').get(readyId), dataDir, realLive);
+    const readyRender = readyId ? db.prepare('SELECT r.dir, r.cover_path, r.cover_choice_json FROM renders r JOIN content_items c ON r.version_id = c.current_version_id WHERE c.id = ? ORDER BY r.created_at DESC LIMIT 1').get(readyId) : null;
+    copyPicture(readyRender?.cover_path, dataDir, realLive); // its own cover (the poster), so its folder exists in the copy
+    copyCoverRuns(readyRender, dataDir, realLive);
     // The copy points at the throw-away folder: paths under the live data folder are rewritten.
     // srt_path must be included so ownedMediaFile passes its ownership check against the temp media dir.
     for (const [table, col] of [['renders', 'video_path'], ['renders', 'cover_path'], ['renders', 'dir'], ['renders', 'srt_path'], ['assets', 'path']]) {
