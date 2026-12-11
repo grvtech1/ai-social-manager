@@ -41,12 +41,12 @@ export function hooksActions(ctx) {
 
   async function confirmHook() {
     const step = ctx.ui.hookStep;
-    if (step === null || ctx.ui.hookBusy) return;
+    if (!ctx.canWrite() || step === null || ctx.ui.hookBusy) return;
     if (step === 'undo') { const pickId = ctx.state.hookPick?.undoId; if (pickId) await saveUndo(pickId); else ctx.update({ hookStep: null }); return; }
     await saveChoice(step);
   }
 
-  const cancelHook = () => ctx.update({ hookStep: null });
+  const cancelHook = () => { if (ctx.canWrite()) ctx.update({ hookStep: null }); };
 
   return { chooseHook, undoHook, confirmHook, cancelHook };
 }

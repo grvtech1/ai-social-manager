@@ -82,8 +82,6 @@ export function looksActions(ctx) {
     }
   }
 
-  const pickActive = () => (ctx.ui.menu ? pickLook(ctx.ui.menu.lineId, ctx.ui.menu.active) : Promise.resolve());
-
   /** Undo of the AI's look plan: his own picks stay, the answer says how many. The plan does not run again by itself. */
   async function undoLooks(pickId) {
     if (!ctx.canWrite() || ctx.ui.noteBusy) return;
@@ -99,5 +97,5 @@ export function looksActions(ctx) {
     if (ctx.alive) ctx.update({ noteBusy: false, undone: true, noteMessage: undoText({ ...answer, kind: 'look' }) });
   }
 
-  return { plan, maybePlan, openMenu, moveMenu, closeMenu, pickLook, pickActive, undoLooks };
+  return { plan, maybePlan, openMenu, moveMenu, closeMenu, pickLook, undoLooks };
 }

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { scriptView } from '../public/v5/features/script/script.view.js';
 import { askView } from '../public/v5/features/script/ask.view.js';
 import { fromLooks } from '../public/v5/features/script/script.data.js';
-import { makeEnv, started, clone, FIXTURE, apiError, settle } from './v5-script-ctl-helpers.js';
+import { makeEnv, started, clone, FIXTURE, apiError, settle, deferred } from './v5-script-ctl-helpers.js';
 
 const noScript = (state, extra = {}) => ({ ...clone(FIXTURE.data), script: { state, error: state === 'failed' ? 'The AI did not answer in time.' : null, jobId: null }, lines: [], hooks: [], lineCount: 0, unplanned: 0, ...extra });
 const finish = (env) => { env.data = clone(FIXTURE.data); env.data.lines[0].look = null; env.data.lines[0].source = null; env.data.unplanned = 1; };
@@ -170,6 +170,44 @@ test('a rewrite that cannot start shows the server\'s plain reason and the words
   assert.equal(env.ctl.ui.askError, 'This video is scheduled Edit the script first.');
   assert.equal(env.ctl.ui.askBusy, false);
   assert.equal(env.ctl.ui.askText, 'Use simpler words.');
+});
+
+test('Keep this script (askCancel) does nothing on the phone: no redraw', async () => {
+  const env = await started({ data: { ...clone(FIXTURE.data), canWrite: false } });
+  const draws = env.redraws;
+  env.ctl.askCancel();
+  assert.equal(env.redraws, draws);
+});
+
+test('Try again after the first load failed starts the screen (plan and watch), not just a reload', async () => {
+  const env = makeEnv();
+  env.impl.load = async () => { throw apiError('Down', { status: 503 }); };
+  await env.ctl.start();
+  assert.equal(env.ctl.state, null);
+  assert.equal(env.ctl.loadError, 'Down');
+  delete env.impl.load;
+  await env.ctl.fix('reload');
+  await settle();
+  assert.equal(env.ctl.loadError, '');
+  assert.equal(env.ctl.state.script.state, 'ready');
+  assert.equal(env.calls('plan').length, 1, 'the lines with no look get their one plan');
+});
+
+test('the wait for a job stops with the screen: nothing is scheduled after it closed while a look was on its way', async () => {
+  const env = await started();
+  const d = deferred();
+  env.impl.looks = () => d.promise;
+  env.ctl.askInput('Use simpler words.');
+  env.ctl.ask();
+  const done = env.ctl.askConfirm();
+  await settle();
+  const round = env.timers.splice(0)[0];
+  const running = round();
+  env.ctl.stop();
+  d.resolve({ script: { state: 'writing' } });
+  await running;
+  await done;
+  assert.equal(env.timers.filter(Boolean).length, 0, 'no new round after stop');
 });
 
 test('the phone cannot ask, confirm, fix or go to Make', async () => {

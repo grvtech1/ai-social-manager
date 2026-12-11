@@ -73,7 +73,7 @@ test('runAction: closing the menu by a click elsewhere does not pull the focus t
 test('runAction: each action calls its controller method with the right arguments', async () => {
   const calls = [];
   const rec = (name) => (...a) => { calls.push([name, ...a]); };
-  const ctl = { openMenu: rec('openMenu'), pickLook: rec('pickLook'), pickActive: rec('pickActive'), moveMenu: rec('moveMenu'), closeMenu: rec('closeMenu'),
+  const ctl = { openMenu: rec('openMenu'), pickLook: rec('pickLook'), moveMenu: rec('moveMenu'), closeMenu: rec('closeMenu'),
     chooseHook: rec('chooseHook'), confirmHook: rec('confirmHook'), cancelHook: rec('cancelHook'), askConfirm: rec('askConfirm'), askCancel: rec('askCancel'),
     askChip: rec('askChip'), undo: rec('undo'), plan: rec('plan'), ask: rec('ask'), next: rec('next'), fix: rec('fix'), ui: { menu: { lineId: 's3', active: 'clip' } } };
   const all = [{ type: 'tag', lineId: 's3' }, { type: 'pick', look: 'riso' }, { type: 'hook', index: 1 }, { type: 'hookConfirm' }, { type: 'hookCancel' },

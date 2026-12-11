@@ -25,6 +25,9 @@ export function createScriptController(deps) {
     asks.watch(); // not awaited: it waits for a job that is still running
   }
 
+  /** Reload on a screen whose first load failed starts the screen (the plan and the watch too); anywhere else it only reads again. */
+  const fix = (action) => (action === 'reload' && ctx.state === null ? start() : asks.fix(action));
+
   /** Next: Make. Not while something is being saved or written: leaving then would lose the answer. */
   function next() {
     if (!ctx.canWrite() || isBusy(ctx.ui)) return;
@@ -56,7 +59,6 @@ export function createScriptController(deps) {
     moveMenu: looks.moveMenu,
     closeMenu: looks.closeMenu,
     pickLook: looks.pickLook,
-    pickActive: looks.pickActive,
     undo,
     chooseHook: hooks.chooseHook,
     confirmHook: hooks.confirmHook,
@@ -66,7 +68,7 @@ export function createScriptController(deps) {
     ask: asks.ask,
     askConfirm: asks.askConfirm,
     askCancel: asks.askCancel,
-    fix: asks.fix,
+    fix,
     next,
   });
 }

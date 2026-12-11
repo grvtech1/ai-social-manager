@@ -183,14 +183,15 @@ test('a look pick that changes nothing (the look already there) only closes the 
   await first;
 });
 
-test('Enter on the open menu picks the active look', async () => {
+test('the arrow keys move the active look and the focus; Enter on that option is its own click (data-pick), so there is no separate pick-active call', async () => {
   const env = await started();
   env.ctl.openMenu('s3');
   env.ctl.moveMenu(1);
-  await env.ctl.pickActive();
+  assert.equal(env.ctl.ui.menu.active, 'clip');
+  assert.equal(env.ctl.takeFocus(), '[data-pick="clip"]');
+  assert.equal(env.ctl.pickActive, undefined);
+  await env.ctl.pickLook('s3', 'clip');
   assert.deepEqual(env.calls('setLook')[0].slice(2, 4), ['s3', 'clip']);
-  await env.ctl.pickActive();
-  assert.equal(env.calls('setLook').length, 1, 'no open menu, no pick');
 });
 
 test('Undo of the AI\'s looks: the lines it planned go back, "taken back" shows with the kept count, and the plan does NOT run again by itself', async () => {

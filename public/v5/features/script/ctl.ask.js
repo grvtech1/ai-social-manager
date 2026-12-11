@@ -18,7 +18,8 @@ export function askActions(ctx, looks) {
           const answer = await ctx.calls.looks(ctx.id);
           if (answer?.script?.state !== 'writing') { resolve('done'); return; }
         } catch { /* one look failed: the next round tries again */ }
-        if (n + 1 >= ctx.maxPolls) resolve('timeout');
+        if (!ctx.alive) resolve('stopped'); // the screen closed while the look was on its way: no more rounds
+        else if (n + 1 >= ctx.maxPolls) resolve('timeout');
         else round(n + 1);
       }, ctx.pollMs);
     };
@@ -88,7 +89,7 @@ export function askActions(ctx, looks) {
     } else if (ctx.ui.fixStep === 'warn' && !ctx.ui.stateBusy) await rewrite(undefined, 'fix');
   }
 
-  const askCancel = () => ctx.update({ askStep: 'edit', fixStep: null });
+  const askCancel = () => { if (ctx.canWrite()) ctx.update({ askStep: 'edit', fixStep: null }); };
 
   /** Reload: reads the script again; after a wait that ran out, the box is freed only when the server no longer says "writing". */
   async function reloadScript() {

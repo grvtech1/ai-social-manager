@@ -16,6 +16,43 @@ const MAX_POLLS = 36; // 3 minutes of waiting for a script that is still being w
 
 const plainPage = (text, { retry = false } = {}) => String(html`<div class="wrap script-page"><div class="board-state" role="alert"><span>${text}</span>${retry ? html`<button type="button" class="btn sm" data-act="reload">${S.retryLoad}</button>` : ''}<a class="btn sm" href="#/home">${S.back}</a></div></div>`);
 
+/** Focus and caret of the control in use, read before a redraw: { sel, caret } or null. */
+const focusOf = (view) => {
+  const active = document.activeElement;
+  if (!view.contains(active)) return null;
+  return { sel: focusSelector(active), caret: active.id === 'ask-text' ? [active.selectionStart, active.selectionEnd] : null };
+};
+
+/** Puts the focus back: the controller's hint when its control can take it now, else the control he was using. */
+function restoreFocus(view, ctl, kept) {
+  const sel = ctl.takeFocus((s) => { const e = view.querySelector(s); return Boolean(e) && !e.disabled; }) ?? kept?.sel;
+  const el = sel ? view.querySelector(sel) : null;
+  if (!el || el.disabled) return;
+  el.focus();
+  if (kept?.caret && el.id === 'ask-text' && kept.caret[0] !== null) el.setSelectionRange(kept.caret[0], kept.caret[1]);
+}
+
+/** Clicks, keys and typing on the screen become controller calls. All listeners go when `signal` aborts. */
+function wireEvents(view, ctl, signal) {
+  view.addEventListener('click', (ev) => {
+    if (ctl.ui.menu && !ev.target.closest('.lmenu, [data-tag]')) ctl.closeMenu({ focus: false }); // a click elsewhere: the focus stays where it went
+    const a = clickAction(ev.target.closest('button'));
+    if (a) runAction(ctl, a);
+  }, { signal });
+  document.addEventListener('click', (ev) => {
+    if (ctl.ui.menu && !view.contains(ev.target)) ctl.closeMenu({ focus: false });
+  }, { signal });
+  view.addEventListener('keydown', (ev) => {
+    const a = keyAction(ev, { menuOpen: Boolean(ctl.ui.menu) });
+    if (!a) return;
+    if (a.prevent) ev.preventDefault();
+    runAction(ctl, a);
+  }, { signal });
+  view.addEventListener('input', (ev) => {
+    if (ev.target.id === 'ask-text') ctl.askInput(ev.target.value); // no redraw: the caret stays where he types
+  }, { signal });
+}
+
 export async function mount(view, route) {
   const id = route.rest[0];
   if (!id || !ID.test(id)) {
@@ -23,25 +60,19 @@ export async function mount(view, route) {
     view.removeAttribute('aria-busy');
     return () => {};
   }
-  const stop = new AbortController(); // the listeners sit on the shared #view and the document: they go when this screen closes
+  const stop = new AbortController();
   let alive = true;
   let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
   const here = () => alive && Boolean(root) && view.contains(root);
 
-  /** Draws the whole screen again, then puts the focus back on the control he was using (or the one the controller asks for). */
   function draw() {
     if (!here()) return;
-    const active = document.activeElement;
-    const kept = view.contains(active) ? { sel: focusSelector(active), caret: active.id === 'ask-text' ? [active.selectionStart, active.selectionEnd] : null } : null;
+    const kept = focusOf(view);
     const state = ctl.state;
     view.innerHTML = state ? String(scriptView(state, ctl.viewUi(), { id })) : plainPage(fmt(S.loadFailed, { why: ctl.loadError }), { retry: true });
     root = view.firstElementChild;
     view.removeAttribute('aria-busy');
-    const sel = ctl.takeFocus((s) => { const e = view.querySelector(s); return Boolean(e) && !e.disabled; }) ?? kept?.sel;
-    const el = sel ? view.querySelector(sel) : null;
-    if (!el || el.disabled) return;
-    el.focus();
-    if (kept?.caret && el.id === 'ask-text' && kept.caret[0] !== null) el.setSelectionRange(kept.caret[0], kept.caret[1]);
+    restoreFocus(view, ctl, kept);
   }
 
   const ctl = createScriptController({
@@ -54,25 +85,7 @@ export async function mount(view, route) {
     pollMs: POLL_MS,
     maxPolls: MAX_POLLS,
   });
-
-  view.addEventListener('click', (ev) => {
-    if (ctl.ui.menu && !ev.target.closest('.lmenu, [data-tag]')) ctl.closeMenu({ focus: false }); // a click elsewhere: the focus stays where it went
-    const a = clickAction(ev.target.closest('button'));
-    if (a) runAction(ctl, a);
-  }, { signal: stop.signal });
-  document.addEventListener('click', (ev) => {
-    if (ctl.ui.menu && !view.contains(ev.target)) ctl.closeMenu({ focus: false });
-  }, { signal: stop.signal });
-  view.addEventListener('keydown', (ev) => {
-    const a = keyAction(ev, { menuOpen: Boolean(ctl.ui.menu) });
-    if (!a) return;
-    if (a.prevent) ev.preventDefault();
-    runAction(ctl, a);
-  }, { signal: stop.signal });
-  view.addEventListener('input', (ev) => {
-    if (ev.target.id === 'ask-text') ctl.askInput(ev.target.value); // no redraw: the caret stays where he types
-  }, { signal: stop.signal });
-
+  wireEvents(view, ctl, stop.signal);
   view.innerHTML = String(html`<div class="wrap script-page"><p class="board-state" role="status">${S.loading}</p></div>`);
   root = view.firstElementChild;
   ctl.start().catch(() => { if (here()) draw(); }); // the controller shows its own errors; this only keeps the page from staying blank

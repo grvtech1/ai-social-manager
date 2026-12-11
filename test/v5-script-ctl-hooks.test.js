@@ -12,6 +12,15 @@ const hookUndoStub = (env) => async () => {
   return { pickId: 'pck_hookpick0001', kind: 'hook', restored: 1, kept: [], version: 3, approvalRevoked: env.approved };
 };
 
+test('the hook strip answers do nothing on the phone (no redraw, no call)', async () => {
+  const env = await started({ data: { ...clone(FIXTURE.data), canWrite: false } });
+  const draws = env.redraws;
+  await env.ctl.confirmHook();
+  env.ctl.cancelHook();
+  assert.equal(env.redraws, draws);
+  assert.equal(env.calls('chooseHook').length + env.calls('undo').length, 0);
+});
+
 test('after another hook is saved the focus goes back to that hook card (kept while the cards are disabled)', async () => {
   const env = await started();
   const d = deferred();
