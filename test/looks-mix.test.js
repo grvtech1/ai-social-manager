@@ -116,6 +116,102 @@ test('mix: the lines he chose by hand are kept and not written again', () => {
   assert.ok(result.notes.includes('Kept 2 you chose.'), result.notes.join('|'));
 });
 
+const FT = onlyAvailable('face', 'text');
+
+test('mix: a locked line two places ahead is looked at (face, text only: text, face, locked text)', () => {
+  const ls = lines('hook', 'hook', 'hook');
+  const locked = deepFreeze([{ lineId: 's3', look: 'text' }]);
+  const result = mix({ lines: ls, availability: FT, locked });
+  assert.deepEqual(seq(result, ls, locked), ['text', 'face', 'text']);
+  assert.deepEqual([...result.notes], ['Kept 1 you chose.']);
+});
+
+test('mix: a locked line three places ahead is looked at too', () => {
+  const ls = lines('hook', 'hook', 'hook', 'hook');
+  const locked = deepFreeze([{ lineId: 's4', look: 'face' }]);
+  const result = mix({ lines: ls, availability: FT, locked });
+  assert.deepEqual(seq(result, ls, locked), ['text', 'face', 'text', 'face']);
+  assert.deepEqual([...result.notes], ['Kept 1 you chose.']);
+});
+
+test('mix: the clip rules are planned ahead: a clip window that removes a look does not cause a match that could be avoided', () => {
+  const ls = lines('hook', 'hook', 'hook');
+  const result = mix({ lines: ls, availability: onlyAvailable('clip', 'text') });
+  assert.deepEqual(seq(result, ls), ['text', 'clip', 'text']);
+  assert.deepEqual([...result.notes], []);
+});
+
+test('mix: when the clip limits force a match the note says so, not "Only ..."', () => {
+  const ls = lines('hook', 'hook', 'hook', 'hook');
+  const result = mix({ lines: ls, availability: onlyAvailable('clip', 'text') });
+  const looks = seq(result, ls);
+  assert.equal(looks.filter((k) => k === 'clip').length, 1);
+  assert.deepEqual([...result.notes], ['A few neighbouring shots match because AI clips are limited.']);
+});
+
+test('mix: when a locked line forces a match the note blames the looks he chose', () => {
+  const ls = lines('hook', 'hook');
+  const locked = deepFreeze([{ lineId: 's2', look: 'text' }]);
+  const result = mix({ lines: ls, availability: onlyAvailable('text'), locked });
+  assert.deepEqual(seq(result, ls, locked), ['text', 'text']);
+  assert.deepEqual([...result.notes], ['Kept 1 you chose.', 'A few neighbouring shots match because of the looks you chose.']);
+});
+
+test('mix: his locked looks count as used from the start (the least-used tie-break sees them)', () => {
+  const ls = lines('explanation', 'explanation', 'explanation', 'explanation');
+  const locked = deepFreeze([{ lineId: 's4', look: '3d' }]);
+  // line 1: 3d is used once already (line 4), so of 3d and screen the screen wins; line 3 cannot be text or 3d, and face is used least
+  assert.deepEqual(seq(mix({ lines: ls, locked }), ls, locked), ['screen', 'text', 'face', '3d']);
+});
+
+/** Every way to fill the free lines; the smallest number of neighbour matches among the ways that keep the clip rules, or null. */
+function bruteMinMatches(finalsOf, freeIdx, keys, locked, cap) {
+  let best = null;
+  const fill = (n, current) => {
+    if (n === freeIdx.length) {
+      const finals = finalsOf(current);
+      const picked = freeIdx.filter((i) => current[i] === 'clip');
+      const clipsOk = picked.length <= cap && picked.every((i) => finals.every((k, j) => k !== 'clip' || j === i || Math.abs(j - i) >= 4));
+      if (!clipsOk) return;
+      const matches = finals.filter((k, i) => i > 0 && k === finals[i - 1] && (freeIdx.includes(i) || freeIdx.includes(i - 1))).length;
+      best = best === null ? matches : Math.min(best, matches);
+      return;
+    }
+    for (const k of keys) fill(n + 1, { ...current, [freeIdx[n]]: k });
+  };
+  fill(0, {});
+  return best;
+}
+
+test('mix: a match is left only when a brute-force search also finds no match-free way (many fixtures)', () => {
+  const rnd = seeded(1211);
+  const sets = [['face', 'text'], ['text', 'clip'], ['face', 'text', 'clip'], ['face', '3d', 'text'], ['screen', 'text', 'clip'], ['text'], ['face', '3d', 'screen', 'clip']];
+  let withMatch = 0;
+  let matchFree = 0;
+  for (let n = 0; n < 220; n += 1) {
+    const set = sets[Math.floor(rnd() * sets.length)];
+    const count = 2 + Math.floor(rnd() * 5);
+    const ls = lines(...Array.from({ length: count }, () => ROLES[Math.floor(rnd() * ROLES.length)]));
+    const locked = ls.filter(() => rnd() < 0.3).map((l) => ({ lineId: l.lineId, look: LOOK_KEYS[Math.floor(rnd() * LOOK_KEYS.length)] }));
+    const cap = Math.floor(rnd() * 3);
+    const freeIdx = ls.map((l, i) => i).filter((i) => !locked.some((k) => k.lineId === ls[i].lineId));
+    if (!freeIdx.length) continue;
+    const result = mix({ lines: ls, availability: onlyAvailable(...set), locked, limits: { ...LIMITS, CLIPS_PER_MIX: cap } });
+    const lockedLook = (i) => locked.find((k) => k.lineId === ls[i].lineId)?.look ?? null;
+    const finals = ls.map((l, i) => lockedLook(i) ?? result.assignments.find((a) => a.lineId === l.lineId)?.look ?? null);
+    const brute = bruteMinMatches((cur) => ls.map((l, i) => lockedLook(i) ?? cur[i]), freeIdx, set, locked, cap);
+    if (brute === null) continue; // no way keeps the clip rules (only clips can be made): not a match question
+    assert.ok(finals.every(Boolean), `run ${n}: a line has no look (${finals})`);
+    const matches = finals.filter((k, i) => i > 0 && k === finals[i - 1] && (freeIdx.includes(i) || freeIdx.includes(i - 1))).length;
+    assert.equal(matches, brute, `run ${n}: ${set} locked ${JSON.stringify(locked)} cap ${cap} gave ${finals} (${matches} matches, best possible ${brute})`);
+    const clips = result.assignments.filter((a) => a.look === 'clip');
+    assert.ok(clips.length <= cap, `run ${n}: clip cap`);
+    assert.equal(result.notes.some((t) => /neighbour/.test(t)), matches > 0, `run ${n}: note ${result.notes}`);
+    if (matches) withMatch += 1; else matchFree += 1;
+  }
+  assert.ok(withMatch > 10 && matchFree > 60, `fixtures too one-sided: ${withMatch} with a match, ${matchFree} without`);
+});
+
 test('mix: a line marked as his pick in the lines list is kept even when `locked` is empty', () => {
   const ls = deepFreeze([{ lineId: 's1', role: 'hook', look: null, source: null }, { lineId: 's2', role: 'hook', look: 'riso', source: 'owner' }]);
   const result = mix({ lines: ls });
