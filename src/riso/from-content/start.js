@@ -53,21 +53,29 @@ export function hasGuessedTiming(step) {
   }
 }
 
-/** The step a second press goes back to: finished, or still being made. A step of the stills route is shown as it is; one of ours whose job is gone is closed. */
-function stepToReuse(db, episode) {
+const WORKING = ['queued', 'running', 'paused'];
+
+/**
+ * The step a second press goes back to: finished, or still being made. A step of the stills route is shown as it is; one of ours whose job is gone is closed.
+ * `restart` (the Make screen's "make it again"): only a step that waits or runs is gone back to; a finished one is superseded, so a new run starts.
+ */
+function stepToReuse(db, episode, restart) {
   const step = getLiveStep(db, episode.id, 'stills');
   if (!step || !ownStep(step)) return step;
-  return closeIfDead(db, step) === step ? step : null;
+  const alive = closeIfDead(db, step) === step ? step : null;
+  if (!alive || !restart || WORKING.includes(alive.status)) return alive;
+  updateStep(db, alive.id, { status: 'superseded' });
+  return null;
 }
 
 /** Queues the reel of the video's current script: { episodeId, stepId, jobId, reused }. */
-export function startFromContent(db, contentId, engineSha) {
+export function startFromContent(db, contentId, engineSha, { restart = false } = {}) {
   return db.tx(() => {
     const { item, version } = versionToUse(db, contentId);
     const reelRel = slugFor(contentId, version.version_no);
     const episode = getEpisodeByReelRel(db, reelRel)
       ?? insertEpisode(db, { reelRel, series: SERIES, number: nextNumber(db), title: item.title.slice(0, TITLE_MAX), manifestSha: 'from-content' });
-    const old = stepToReuse(db, episode);
+    const old = stepToReuse(db, episode, restart);
     if (old) return { episodeId: episode.id, stepId: old.id, jobId: old.job_id, reused: true };
     const step = insertStep(db, { episodeId: episode.id, kind: 'stills', status: 'queued', inputKey: `${KEY}${version.id}`, engineSha });
     updateStep(db, step.id, { status: 'queued', resultJson: { estimated: true, contentId, versionId: version.id } });

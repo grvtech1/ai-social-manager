@@ -221,7 +221,7 @@ test('Mix: a line he changed after the mix stays his when the mix is undone; the
 test('Mix never writes Paper drawing, even when Paper drawing can be made', async () => {
   const f = setup({
     settingsPatch: { risoReels: { enabled: true } },
-    deps: { ...SIGNAL_DEPS, signals: { hasSource: true, risoPack: { sha12: 'abcdef123456' }, shotAdapters: ['face', 'text', 'screen', 'riso', '3d', 'clip'] } },
+    deps: { ...SIGNAL_DEPS, signals: { hasSource: true, hinglish: true, risoPack: { sha12: 'abcdef123456' }, shotAdapters: ['face', 'text', 'screen', 'riso', '3d', 'clip'] } },
   });
   const state = (await f.get()).body.data;
   assert.equal(state.availability.riso.available, true, 'the test set-up makes Paper drawing available');
@@ -293,7 +293,7 @@ test('Mix on a full AI video with no looks yet: the plan it starts from has no f
 test('One look "Paper drawing" is allowed when it can be made: it is his explicit choice', async () => {
   const f = setup({
     settingsPatch: { risoReels: { enabled: true } },
-    deps: { ...SIGNAL_DEPS, signals: { hasSource: true, risoPack: { sha12: 'abcdef123456' }, shotAdapters: ['face', 'text', 'screen', 'riso'] } },
+    deps: { ...SIGNAL_DEPS, signals: { hasSource: true, hinglish: true, risoPack: { sha12: 'abcdef123456' }, shotAdapters: ['face', 'text', 'screen', 'riso'] } },
   });
   const reply = await f.mix({ mode: 'one', look: 'riso', revs: await f.revsNow() });
   assert.equal(reply.status, 201);

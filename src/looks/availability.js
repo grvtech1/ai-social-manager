@@ -3,7 +3,8 @@
 //   looksAvailability({ checks, settings, signals, looks })
 //     checks: GET /api/preflight answers [{ id, ok, level: 'ok'|'warn'|'block', message, fix }], or null when they did not load.
 //     settings: the app settings (engineReels.enabled, risoReels.enabled).
-//     signals: { madeAs, hasFace, engineMissing: [ids] | null, risoPack, clipsToken, kaggleOver, hasSource, hasBrowser, shotAdapters? }; a missing madeAs, hasFace or hasSource is "not checked".
+//     signals: { madeAs, hasFace, engineMissing: [ids] | null, risoPack, clipsToken, kaggleOver, hasSource, hasBrowser, hinglish?, shotAdapters? }; a missing madeAs, hasFace or hasSource is "not checked".
+//       hinglish: false = the script is not Hinglish, so Paper drawing cannot be made (a missing value says nothing).
 //       shotAdapters: the looks whose shot maker exists (default face, text, screen); any other look is "cannot be made on this screen yet".
 //     looks: look keys or catalog entries (default: every look of the catalog).
 //   -> { [key]: { available: true | false | null, reason, fix, waits: 'none'|'drive'|'kaggle'|'disk'|'setup' } }
@@ -113,13 +114,18 @@ function paperSetupRule({ settings, signals }) {
   return signals?.risoPack ? null : bad('No Paper drawing pack is active.', 'Choose a pack in Settings, under Paper drawing.');
 }
 
+/** Paper drawing is made only from a Hinglish script. A signal that is missing is no "no": the press says it (the same words). */
+function paperLanguageRule({ signals }) {
+  return signals?.hinglish === false ? bad('Paper drawing can be made only from a Hinglish script.', 'Write the script in Hinglish, or pick a different look for this line.') : null;
+}
+
 // The checks of each look, in the order they are told: the disk first (every render needs it), then set-up, then waits.
 const RULES = Object.freeze({
   face: [makerRule, faceRule],
   text: [makerRule],
   screen: [makerRule, captureDiskRule, browserRule, sourceRule],
   '3d': [makerRule, diskRule, engineRule, driveRule],
-  riso: [makerRule, diskRule, paperSetupRule, driveRule],
+  riso: [makerRule, diskRule, paperSetupRule, paperLanguageRule, driveRule],
   clip: [makerRule, diskRule, clipSetupRule, kaggleRule],
 });
 

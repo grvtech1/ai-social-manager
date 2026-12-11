@@ -14,6 +14,7 @@ import { allSamples } from './history.js';
 import { makeSignals } from './make-signals.js';
 import { voiceOf } from './make-voice.js';
 import { pictureCheck, previewsRoot } from './preview-files.js';
+import { risoLineCount } from './adapters/riso-still.js';
 import { withRisoStates } from './riso-rows.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
@@ -33,7 +34,9 @@ const readablePackage = (db, view, contentId) => {
 export async function readEnvironment(ctx, contentId, { canWrite, checks, deps }) {
   const view = looksView(ctx, contentId, { canWrite });
   const pkg = readablePackage(ctx.db, view, contentId);
-  const signals = await makeSignals(ctx, pkg, deps);
+  // Paper drawing is made only from a Hinglish video (the item's language, as the Paper run itself checks).
+  const hinglish = getItem(ctx.db, contentId).language === 'hinglish';
+  const signals = await makeSignals(ctx, pkg, { ...deps, signals: { hinglish, ...deps?.signals } });
   const availability = looksAvailability({ checks, settings: ctx.settings, signals, looks: LOOK_KEYS });
   return freeze({ view, pkg, signals, availability });
 }
@@ -68,21 +71,28 @@ function estimateRows(lines, samples) {
   })));
 }
 
-/** Minutes left for the shots not made yet; null (not 0) when the only shots left have no history. */
-function totalsOf(rows, shots) {
+/**
+ * Minutes left for the shots not made yet; null (not 0) when the only shots left have no history. One Paper run draws every spoken
+ * line, so all the Paper shots together are ONE entry: `paperRun` = the minutes of the whole run, or null when it has no history.
+ */
+function totalsOf(rows, shots, paperRun) {
   const byLine = new Map(rows.map((r) => [r.lineId, r.byLook]));
   let minutes = 0;
   let known = 0;
   let unknown = 0;
-  for (const shot of shots.filter((s) => s.state !== 'ready')) {
-    const estimate = byLine.get(shot.lineId)?.[shot.look];
-    if (estimate?.basis === 'instant') continue;
-    if (Number.isFinite(estimate?.minutes)) {
-      minutes += estimate.minutes;
+  const count = (value) => {
+    if (Number.isFinite(value)) {
+      minutes += value;
       known += 1;
     } else {
       unknown += 1;
     }
+  };
+  const left = shots.filter((s) => s.state !== 'ready');
+  if (left.some((s) => s.look === 'riso')) count(paperRun);
+  for (const shot of left.filter((s) => s.look !== 'riso')) {
+    const estimate = byLine.get(shot.lineId)?.[shot.look];
+    if (estimate?.basis !== 'instant') count(estimate?.minutes);
   }
   return freeze({ remainingMinutes: known || !unknown ? minutes : null, unknownShots: unknown });
 }
@@ -94,16 +104,23 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   const { lines, seconds } = timedLines(view, voice, pkg);
   const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
-  const minutesFor = (look, lineId) => {
+  const perLine = (look, lineId) => {
     const minutes = rows.find((r) => r.lineId === lineId)?.byLook[look]?.minutes;
     return minutes > 0 ? minutes : null;
   };
+  // Paper drawing is timed per line, and one run draws every spoken line: its minutes are the whole run's.
+  const paperRun = (lineId) => {
+    const each = perLine('riso', lineId);
+    const lineCount = risoLineCount(pkg?.scenes ?? []);
+    return each && lineCount ? each * lineCount : null;
+  };
+  const minutesFor = (look, lineId) => (look === 'riso' ? paperRun(lineId) : perLine(look, lineId));
   const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration) }));
   const versionId = currentVersion(db, contentId)?.id ?? null;
   const made = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
   const withClips = withClipStates(db, { contentId, versionId, shots: made, pkg }); // an AI clip is a run of ai-clips.js, not a shot.render job
   const shots = withRisoStates(db, { contentId, versionId, shots: withClips, minutesFor }); // Paper drawing is the video's one riso run
-  return freeze({ voice, lines, seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots) }) });
+  return freeze({ voice, lines, seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots, paperRun(lines[0]?.lineId)) }) });
 }
 
 /** GET /api/content/:id/looks/estimates. */

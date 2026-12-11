@@ -8,8 +8,11 @@ import path from 'node:path';
 import { settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { remakeShot } from '../src/looks/remake-service.js';
-import { OK_CHECKS, SIGNAL_DEPS } from './looks-make-helpers.js';
-import { SHA, risoWorld } from './looks-riso-helpers.js';
+import { slugFor } from '../src/riso/from-content/folder.js';
+import { REMAKES_PER_VIDEO } from '../src/looks/limits.js';
+import { insertEpisode, insertStep, updateStep } from '../src/riso/steps-store.js';
+import { OK_CHECKS, SIGNAL_DEPS, shotJob } from './looks-make-helpers.js';
+import { SHA, putStills, risoWorld } from './looks-riso-helpers.js';
 
 const ACTIVE = path.join(paths.data, 'riso-engine', 'active.json');
 const setPack = (on) => {
@@ -17,17 +20,23 @@ const setPack = (on) => {
   if (on) fs.writeFileSync(ACTIVE, JSON.stringify({ sha12: SHA }));
   else fs.rmSync(ACTIVE, { force: true });
 };
-after(() => setPack(false));
+const rootBefore = process.env.ASM_REELS_PROJECTS_ROOT;
+after(() => {
+  setPack(false);
+  if (rootBefore === undefined) delete process.env.ASM_REELS_PROJECTS_ROOT;
+  else process.env.ASM_REELS_PROJECTS_ROOT = rootBefore;
+});
 
 function world({ enabled = true, pack = true } = {}) {
   const w = risoWorld('riso-remake');
+  process.env.ASM_REELS_PROJECTS_ROOT = w.root; // the folder the Paper adapter reads
   setPack(pack);
   const settings = settingsFor(w.db);
   const ctx = { db: w.db, settings: { ...settings, risoReels: { ...settings.risoReels, enabled } }, dataDir: paths.data, secrets: { has: () => false } };
   const deps = { ...SIGNAL_DEPS, risoPack: () => (pack ? { sha12: SHA } : null) };
   const remake = (lineId) => remakeShot(ctx, w.video.contentId, lineId, { look: 'riso' }, { checks: OK_CHECKS, deps });
   const runs = () => w.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'riso.from_content'").n;
-  return { ...w, remake, runs };
+  return { ...w, remake, runs, reelRel: slugFor(w.video.contentId, 1) };
 }
 
 test('remake on a Paper line: 202, one riso run queued, and no shot.render job', async () => {
@@ -47,6 +56,55 @@ test('remake on a second line of the same video finds the same run (one run, not
   assert.equal(second.status, 202);
   assert.equal(second.data.job.id, first.data.job.id);
   assert.equal(w.runs(), 1);
+});
+
+test('make it again after a finished run: a new run (new step, new job), the old step superseded', async () => {
+  for (const pictures of [true, false]) {
+    const w = world();
+    const first = await w.remake('s1');
+    const stepId = w.db.get("SELECT id FROM riso_steps WHERE kind = 'stills'").id;
+    if (pictures) putStills(w.root, { reelRel: w.reelRel, stepId, names: ['l01e_1.2.jpg'] });
+    updateStep(w.db, stepId, { status: 'done', resultJson: { count: 1 } });
+    const again = await w.remake('s1');
+    assert.equal(again.status, 202, `pictures ${pictures}`);
+    assert.notEqual(again.data.job.id, first.data.job.id, `pictures ${pictures}`);
+    assert.equal(again.data.shot.state, 'queued');
+    assert.equal(w.db.get("SELECT status FROM riso_steps WHERE id = ?", stepId).status, 'superseded');
+    assert.equal(w.db.get("SELECT COUNT(*) AS n FROM riso_steps WHERE kind = 'stills'").n, 2);
+    assert.equal(w.runs(), 2);
+  }
+});
+
+const seedRuns = (w, n, status = 'failed') => {
+  const episode = insertEpisode(w.db, { reelRel: w.reelRel, series: 'From your scripts', number: 1, title: 'Meri video', manifestSha: 'from-content' });
+  for (let i = 0; i < n; i += 1) insertStep(w.db, { episodeId: episode.id, kind: 'stills', status, inputKey: `content:${w.video.versionId}` });
+};
+const steps = (w) => w.db.get("SELECT COUNT(*) AS n FROM riso_steps WHERE kind = 'stills'").n;
+
+test('the cap of remakes per video counts Paper runs too: at the cap, the same refusal and no new step', async () => {
+  const w = world();
+  seedRuns(w, REMAKES_PER_VIDEO);
+  await assert.rejects(() => w.remake('s1'), (err) => err.code === 'remake_cap' && err.status === 409 && err.message.includes(String(REMAKES_PER_VIDEO)));
+  assert.equal(steps(w), REMAKES_PER_VIDEO);
+  assert.equal(w.runs(), 0);
+});
+
+test('one Paper run less than the cap still goes through; the runs of another script version are not counted', async () => {
+  const w = world();
+  seedRuns(w, REMAKES_PER_VIDEO - 1);
+  assert.equal((await w.remake('s1')).status, 202);
+  const other = world();
+  const episode = insertEpisode(other.db, { reelRel: 'riso-elsewhere-v1', series: 'From your scripts', number: 2, title: 'x', manifestSha: 'from-content' });
+  for (let i = 0; i < REMAKES_PER_VIDEO; i += 1) insertStep(other.db, { episodeId: episode.id, kind: 'stills', status: 'failed', inputKey: 'content:some_other_version' });
+  assert.equal((await other.remake('s1')).status, 202);
+});
+
+test('a waiting Paper run counts toward the waiting cap of the video, with the shot jobs', async () => {
+  const w = world();
+  await w.remake('s1');
+  for (const lineId of ['s2', 's3']) shotJob(w.db, { contentId: w.video.contentId, lineId, look: 'screen', textHash: 'h', status: 'queued' });
+  await assert.rejects(() => w.remake('s2'), (err) => err.code === 'shot_queue_full' && err.status === 409);
+  assert.equal(steps(w), 1);
 });
 
 test('remake is refused with the reason and the Fix when Paper drawing is off or no pack is active, and nothing is queued', async () => {

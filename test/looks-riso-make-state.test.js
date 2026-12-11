@@ -14,7 +14,7 @@ import { lineHash, wordsOf } from '../src/looks/text-hash.js';
 import { updateStep } from '../src/riso/steps-store.js';
 import { slugFor } from '../src/riso/from-content/folder.js';
 import { OK_CHECKS, SIGNAL_DEPS } from './looks-make-helpers.js';
-import { SCENES, SHA, putStills, risoWorld } from './looks-riso-helpers.js';
+import { SCENES, SHA, putStills, risoVideo, risoWorld } from './looks-riso-helpers.js';
 
 const before = process.env.ASM_REELS_PROJECTS_ROOT;
 after(() => {
@@ -108,10 +108,60 @@ test('a failed step: "failed" with the plain error and a Fix; a stopped run says
 test('the time left counts a Paper line that is not ready, and not one that is', async () => {
   const w = world();
   const waiting = (await w.state()).estimates.totals;
-  assert.ok(waiting.unknownShots >= 2, 'two Paper lines are still to make');
+  assert.equal(waiting.unknownShots, 1, 'the two Paper lines are one run still to make');
   putStills(w.root, { reelRel: w.reelRel, stepId: w.run.runRef, names: ['l01e_1.2.jpg', 'l02e_3.4.jpg', 'l03e_5.6.jpg', 'l04e_7.8.jpg'] });
   updateStep(w.db, w.run.runRef, { status: 'done', resultJson: { count: 4 } });
   assert.equal((await w.state()).estimates.totals.unknownShots, 0);
+});
+
+/** A video of 8 one-sentence lines; the first two are Paper drawing; the history says a Paper line takes 90 s (2 whole minutes). */
+function eightLines() {
+  const w = risoWorld('riso-make-state-eight');
+  process.env.ASM_REELS_PROJECTS_ROOT = w.root;
+  const scenes = Array.from({ length: 8 }, (_, i) => ({ id: `e${i + 1}`, narration: `Yeh line number ${i + 1} hai aur ye chhoti hai.` }));
+  const video = risoVideo(w.db, { id: 'cnt_eight', scenes });
+  for (const scene of scenes.slice(0, 2)) {
+    applyPlan(w.db, { contentId: video.contentId, versionId: video.versionId, source: 'owner', actor: 'owner', replaceOwner: true, entries: [{ lineId: scene.id, look: 'riso', reason: '', textHash: lineHash(scene.narration), words: wordsOf(scene.narration), rev: 0 }] });
+  }
+  const deps = { ...SIGNAL_DEPS, samples: () => ({ riso: [{ look: 'riso', ms: 90_000 }] }) };
+  const ctx = { db: w.db, settings: settingsFor(w.db), dataDir: paths.data, secrets: { has: () => false } };
+  return { ...w, video, state: () => makeState(ctx, video.contentId, { canWrite: true, checks: OK_CHECKS, deps }) };
+}
+
+test('time left: one Paper run draws every spoken line, so it is counted once (minutes per line x 8 lines), not once per Paper shot', async () => {
+  const w = eightLines();
+  const out = await w.state();
+  assert.equal(out.shots.filter((s) => s.look === 'riso').length, 2);
+  assert.deepEqual(out.estimates.totals, { remainingMinutes: 16, unknownShots: 0 });
+});
+
+test('time left: with no history the run counts as ONE shot with no history, not two', async () => {
+  const w = eightLines();
+  const ctx = { db: w.db, settings: settingsFor(w.db), dataDir: paths.data, secrets: { has: () => false } };
+  const out = await makeState(ctx, w.video.contentId, { canWrite: true, checks: OK_CHECKS, deps: { ...SIGNAL_DEPS, samples: () => ({}) } });
+  assert.deepEqual(out.estimates.totals, { remainingMinutes: null, unknownShots: 1 });
+});
+
+test('a Paper shot that is making says the whole-run minutes left (the same figure as the total)', async () => {
+  const w = eightLines();
+  const riso = makeRiso({ activePack: () => ({ sha12: SHA }), root: () => w.root });
+  const { runRef } = riso.start({ db: w.db }, { contentId: w.video.contentId, versionId: w.video.versionId, lineId: 'e1', look: 'riso', textHash: 'h' });
+  updateStep(w.db, runRef, { status: 'running', resultJson: { phase: 'drawings' } });
+  const out = await w.state();
+  for (const s of out.shots.filter((x) => x.look === 'riso')) assert.deepEqual([s.state, s.minutesLeft], ['making', 16]);
+  assert.deepEqual(out.estimates.totals, { remainingMinutes: 16, unknownShots: 0 });
+});
+
+test('availability on the screen: a video that is not Hinglish shows Paper drawing as unavailable with the reason', async () => {
+  const w = world();
+  const settings = settingsFor(w.db);
+  const ctx = { db: w.db, settings: { ...settings, risoReels: { ...settings.risoReels, enabled: true } }, dataDir: paths.data, secrets: { has: () => false } };
+  const read = () => makeState(ctx, w.video.contentId, { canWrite: true, checks: OK_CHECKS, deps: { ...SIGNAL_DEPS, risoPack: () => ({ sha12: SHA }) } });
+  assert.equal((await read()).availability.riso.available, true, 'a Hinglish video can');
+  w.db.run("UPDATE content_items SET language = 'english' WHERE id = ?", w.video.contentId);
+  const out = await read();
+  assert.equal(out.availability.riso.available, false);
+  assert.match(out.availability.riso.reason, /Hinglish/);
 });
 
 test('withRisoStates: new frozen shots, the input untouched, only Paper lines change', () => {
