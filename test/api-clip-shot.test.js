@@ -22,7 +22,8 @@ import { applyPlan, listRows } from '../src/looks/line-looks.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
 import { phoneBlocked } from '../src/web/phone.js';
 import { quiet } from './p1b-fixtures.js';
-import { OK_CHECKS, SIGNAL_DEPS, approvalState, setupScript } from './looks-make-helpers.js';
+import { OK_CHECKS, SIGNAL_DEPS, approvalState, clipRun, setupScript } from './looks-make-helpers.js';
+import { REMAKES_PER_VIDEO } from '../src/looks/limits.js';
 
 const clipsToken = { has: (n) => n === 'kaggle_api_token', get: async () => 'KGAT_main' };
 const WRITTEN = 'Close-up of two hands moving paper cards along one fixed line on a wooden desk, step by step';
@@ -45,8 +46,17 @@ async function call(router, method, url, body) {
 }
 
 /** A scripted video; the lines in `written` carry the shot written with the script. */
-function setup({ written = [] } = {}) {
-  const f = setupScript({ mutate: (p) => ({ ...p, scenes: p.scenes.map((s, i) => (written.includes(`s${i + 1}`) ? { ...s, aiPrompt: WRITTEN } : s)) }) });
+function setup({ written = [], shows = [] } = {}) {
+  const f = setupScript({
+    mutate: (p) => ({
+      ...p,
+      scenes: p.scenes.map((s, i) => {
+        const id = `s${i + 1}`;
+        const withShot = written.includes(id) ? { ...s, aiPrompt: WRITTEN } : s;
+        return shows.includes(id) ? { ...withShot, broll: { kind: 'ai', assetId: 'ast_shown', prompt: 'a robot' }, layout: 'split' } : withShot;
+      }),
+    }),
+  });
   const router = createRouter();
   const ctx = { db: f.db, getSettings: () => f.settings, secrets: clipsToken, log: quiet };
   registerLooks(router, ctx);
@@ -232,6 +242,90 @@ test('a ready clip has a previewUrl, in the make answer, that is that route; oth
   const shot = (await f.make()).shots.find((s) => s.lineId === 's2');
   assert.equal(shot.state, 'ready');
   assert.equal(shot.previewUrl, `/api/content/${f.id}/clips/${assetId}`);
+});
+
+// ---- round 3 ----
+
+const LIMIT_WORDS = (n) => `This video can have at most 2 AI clips. Choose another look for shot ${n}.`;
+
+test('a third AI clip line is refused with the limit words, nothing queued; a line that has a clip run may be made again', async () => {
+  const f = setup({ written: ['s2', 's3', 's4'] });
+  for (const id of ['s2', 's3', 's4']) f.setLook(id, 'clip');
+  clipRun(f, { status: 'failed', lines: ['s2'], error: 'It stopped.' });
+  clipRun(f, { status: 'done', lines: ['s3'], result: { attached: [], clips: [] } });
+  const before = f.runs().length;
+  const refused = await f.remake('s4');
+  assert.equal(refused.status, 409, JSON.stringify(refused.body));
+  assert.equal(refused.body.error.code, 'clip_limit');
+  assert.equal(refused.body.error.message, LIMIT_WORDS(4));
+  assert.equal(f.runs().length, before, 'nothing queued');
+  assert.equal((await f.remake('s2')).status, 202, 'a line that already has one of the two clips');
+});
+
+test('the limit counts a clip the video shows now, and ignores a run that was cancelled', async () => {
+  const f = setup({ written: ['s2', 's3', 's4'], shows: ['s5'] });
+  for (const id of ['s2', 's3', 's4']) f.setLook(id, 'clip');
+  clipRun(f, { status: 'failed', lines: ['s2'], error: 'It stopped.' });
+  assert.equal((await f.remake('s4')).body.error.code, 'clip_limit', 'one shown + one run = two');
+  const g = setup({ written: ['s2', 's3', 's4'] });
+  for (const id of ['s2', 's3', 's4']) g.setLook(id, 'clip');
+  clipRun(g, { status: 'cancelled', lines: ['s2'] });
+  clipRun(g, { status: 'cancelled', lines: ['s3'] });
+  assert.equal((await g.remake('s4')).status, 202, 'cancelled runs made nothing');
+});
+
+test('AI clip runs count toward the remake cap of the video: at the cap the existing words come back and nothing is queued', async () => {
+  const f = setup({ written: ['s2'] });
+  f.setLook('s2', 'clip');
+  for (let i = 0; i < REMAKES_PER_VIDEO; i += 1) clipRun(f, { status: 'failed', lines: ['s2'], error: 'It stopped.' });
+  const reply = await f.remake('s2');
+  assert.equal(reply.status, 409, JSON.stringify(reply.body));
+  assert.equal(reply.body.error.code, 'remake_cap');
+  assert.equal(reply.body.error.message, `You have made ${REMAKES_PER_VIDEO} shots again for this video.`);
+  assert.equal(f.runs().length, REMAKES_PER_VIDEO);
+  const g = setup({ written: ['s2'] });
+  g.setLook('s2', 'clip');
+  for (let i = 0; i < REMAKES_PER_VIDEO; i += 1) clipRun(g, { status: 'cancelled', lines: ['s2'] });
+  assert.equal((await g.remake('s2')).status, 202, 'cancelled before they started: not counted');
+});
+
+test('AI clip runs that are waiting or making count toward the waiting cap of the video', async () => {
+  const f = setup({ written: ['s5'] });
+  f.setLook('s5', 'clip');
+  for (const id of ['s2', 's3', 's4']) clipRun(f, { status: 'queued', lines: [id] });
+  const reply = await f.remake('s5');
+  assert.equal(reply.status, 409, JSON.stringify(reply.body));
+  assert.equal(reply.body.error.code, 'shot_queue_full');
+  assert.equal(f.runs().length, 3);
+});
+
+test('one run at a time reaches the screen in its own words', async () => {
+  const f = setup({ written: ['s2', 's3'] });
+  f.setLook('s3', 'clip');
+  clipRun(f, { status: 'running', lines: ['s2'] });
+  const reply = await f.remake('s3');
+  assert.equal(reply.status, 409, JSON.stringify(reply.body));
+  assert.equal(reply.body.error.code, 'clip_run_active');
+  assert.equal(reply.body.error.message, 'One AI clip is made at a time for this video. It starts when the one being made is done.');
+  assert.doesNotMatch(`${reply.body.error.message} ${reply.body.error.hint}`, /studio/i);
+});
+
+test('a clip row that points at a network path or at a file that is not an .mp4 is never opened: 404', async () => {
+  const f = setup();
+  const unc = asset(f);
+  f.db.run('UPDATE assets SET path = ? WHERE id = ?', '\\\\evil.example\\share\\clip.mp4', unc);
+  const html = asset(f);
+  const htmlFile = path.join(paths.uploads, `${html}.html`);
+  fs.writeFileSync(htmlFile, MP4);
+  kept.push(htmlFile);
+  f.db.run('UPDATE assets SET path = ? WHERE id = ?', htmlFile, html);
+  await serve(f, async (base) => {
+    for (const id of [unc, html]) {
+      const res = await fetch(`${base}/api/content/${f.id}/clips/${id}`);
+      assert.equal(res.status, 404, id);
+      assert.doesNotMatch(JSON.stringify(await res.json()), /evil|share|\.html/);
+    }
+  });
 });
 
 test.after(() => { for (const file of kept) fs.rmSync(file, { force: true }); });

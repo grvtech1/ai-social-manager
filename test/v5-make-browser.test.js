@@ -296,6 +296,33 @@ describe('v5 Make in the browser', { skip }, () => {
     await guards();
   });
 
+  it('typing in "What the clip shows" survives a poll redraw: the caret stays where it was, so the text is whole and in order', async () => {
+    const clipLine = (m) => {
+      m.lines[1].look = 'clip';
+      m.availability.clip = { available: true, reason: 'Ready.', fix: '', waits: 'none' };
+      m.shots = [...m.shots.filter((s) => s.lineId !== 'l2'), { lineId: 'l2', look: 'clip', state: 'none', progress: null, minutesLeft: null, position: null, ahead: [], previewUrl: null, seconds: null, error: null, needsShot: true }];
+      return m;
+    };
+    await openMake(1440, 900, clipLine);
+    await click('[data-shot="l2"]');
+    await wait('document.querySelector("#mk-shot-text") !== null');
+    await click('#mk-shot-text');
+    await send('Input.insertText', { text: 'Two hands move cards' });
+    await evalJs('document.querySelector("#mk-shot-text").setSelectionRange(9, 9)'); // after "Two hands"
+    const polls = callsTo(`GET /api/content/${ID}/make`).length;
+    const until = Date.now() + 8000;
+    while (callsTo(`GET /api/content/${ID}/make`).length <= polls && Date.now() < until) await sleep(100);
+    assert.ok(callsTo(`GET /api/content/${ID}/make`).length > polls, 'a poll came while he was typing');
+    await sleep(400); // the redraw that follows the poll
+    assert.equal(await evalJs('document.activeElement?.id'), 'mk-shot-text', 'the focus stays in the box');
+    await send('Input.insertText', { text: ' big' });
+    assert.equal(await evalJs('document.querySelector("#mk-shot-text").value'), 'Two hands big move cards');
+    await click('[data-act="remake"]');
+    await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-sc")?.textContent.includes("after shot 7")');
+    assert.deepEqual(callsTo(`POST /api/content/${ID}/shots/l2/remake`)[0].body, { shot: 'Two hands big move cards' });
+    await guards();
+  });
+
   it('a refused remake shows the server\'s words and a visible Fix; the card is unchanged', async () => {
     await openMake();
     state.refuseRemake = true;

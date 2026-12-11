@@ -3,10 +3,6 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { newId, nowIso } from '../src/core/util.js';
 import { getClipRun } from '../src/cloud/ai-clips.js';
 import { SHOT_ADAPTERS, VIDEO_LOOKS, looksAvailability } from '../src/looks/availability.js';
 import { ADAPTERS, adapterFor, makesNow, shotStatus, startShot } from '../src/looks/shot-render.js';
@@ -19,39 +15,15 @@ import { setOwnerLook } from '../src/looks/service.js';
 import { applyLooksToVideo } from '../src/looks/apply-service.js';
 import { validatePackage } from '../src/content/package-schema.js';
 import { currentVersion } from '../src/content/store.js';
-import { OK_CHECKS, SIGNAL_DEPS, approvalState, setupScript } from './looks-make-helpers.js';
+import { OK_CHECKS, SIGNAL_DEPS, approvalState, clipAsset, clipRun as runRow, setupScript } from './looks-make-helpers.js';
 
 const clipsToken = { has: (n) => n === 'kaggle_api_token', get: async () => 'KGAT_main' };
 const SHOT_TEXT = 'Close-up of two hands moving paper cards along one fixed line on a wooden desk, step by step.';
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-clip-'));
 
 /** A scripted video whose lines carry the shot written with the script (a clip is made from it). */
 const scripted = () => setupScript({ mutate: (p) => ({ ...p, scenes: p.scenes.map((s) => ({ ...s, aiPrompt: SHOT_TEXT })) }) });
 const withToken = (f) => ({ ...f.ctx, secrets: clipsToken });
 const shotOf = (f, lineId, over = {}) => ({ contentId: f.item.id, versionId: f.version.id, lineId, look: 'clip', textHash: lineHash(f.pkg.scenes.find((s) => s.id === lineId).narration), ...over });
-const task = (lineId, over = {}) => ({ sceneId: lineId, n: 2, shot: SHOT_TEXT, shape: 'portrait', resolution: '448x832', seconds: 5, frames: 121, seed: 7, preview: true, ...over });
-
-let tick = 0;
-/** A run row as the app leaves it. `at` orders the rows (newest has the biggest). */
-function runRow(f, { status = 'queued', lines = ['s2'], versionId = f.version.id, result = null, error = null, tasks = null } = {}) {
-  const id = newId('acr');
-  tick += 1;
-  const at = new Date(Date.UTC(2026, 11, 1, 10, 0, tick)).toISOString();
-  f.db.run(
-    'INSERT INTO ai_clip_runs (id, content_id, version_id, engine, model, status, tasks_json, result_json, error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    id, f.item.id, versionId, 'ltx', 'ltx2', status, JSON.stringify(tasks ?? lines.map((l) => task(l))), result ? JSON.stringify(result) : null, error, at, at,
-  );
-  return id;
-}
-
-/** A clip asset of the video with its file. */
-function clipAsset(f, { file = true } = {}) {
-  const id = newId('ast');
-  const p = path.join(dir, `${id}.mp4`);
-  if (file) fs.writeFileSync(p, 'x');
-  f.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, content_id, created_at, meta_json) VALUES (?, 'ai_video', ?, 'c.mp4', 'x', 'generated', 'owned', '[]', ?, ?, '{}')", id, p, f.item.id, nowIso());
-  return id;
-}
 
 const statusOf = (f, lineId = 's2') => shotStatus(f.db, shotOf(f, lineId));
 
@@ -88,7 +60,7 @@ test('start refuses plainly: no Kaggle sign-in, a run under way for the video, t
   assert.throws(() => startShot(withToken(f), shotOf(f, 's1')), /opening stays/);
   assert.equal(f.db.get('SELECT COUNT(*) AS n FROM ai_clip_runs').n, 0);
   startShot(withToken(f), shotOf(f, 's2'));
-  assert.throws(() => startShot(withToken(f), shotOf(f, 's3')), /already being made/);
+  assert.throws(() => startShot(withToken(f), shotOf(f, 's3')), /One AI clip is made at a time for this video\. It starts when the one being made is done\./);
   assert.equal(f.db.get('SELECT COUNT(*) AS n FROM ai_clip_runs').n, 1);
 });
 
@@ -190,10 +162,10 @@ test('the Make screen shows the clip of a line: making, then ready (read only)',
   assert.equal('assetId' in ready, false, 'the screen is not given the asset id');
 });
 
-/** A video whose every line has a look: s2 is the AI clip, the rest his face. */
-function clipVideo() {
-  const f = scripted();
-  for (const id of f.lineIds) setOwnerLook(f.ctx, f.item.id, id, { look: id === 's2' ? 'clip' : 'face', rev: 0 });
+/** A video whose every line has a look: the lines in `clips` are the AI clips, the rest his face. */
+function clipVideo(clips = ['s2'], mutate = undefined) {
+  const f = mutate ? setupScript({ mutate: (p) => mutate({ ...p, scenes: p.scenes.map((s) => ({ ...s, aiPrompt: SHOT_TEXT })) }) }) : scripted();
+  for (const id of f.lineIds) setOwnerLook(f.ctx, f.item.id, id, { look: clips.includes(id) ? 'clip' : 'face', rev: 0 });
   return f;
 }
 const applyNow = (f) => applyLooksToVideo(withToken(f), f.item.id, { confirm: false }, { checks: OK_CHECKS, deps: SIGNAL_DEPS });
@@ -216,8 +188,78 @@ test('Next: Post puts the made clip into the video: one version, one render, the
 
 test('Next: Post will not go on while the clip is not made: it names the shot', async () => {
   const f = clipVideo();
-  runRow(f, { status: 'running' });
+  runRow(f, { status: 'failed', error: 'It stopped.' }); // a run being made is refused earlier, as shot_job_active (see below)
   const before = approvalState(f.db, f.item.id);
   await assert.rejects(applyNow(f), (e) => e.code === 'shots_not_made' && /Shot 2 is not made yet/.test(e.message));
   assert.equal(approvalState(f.db, f.item.id), before, 'a refusal writes nothing');
+});
+
+// ---- round 3 ----
+
+const LIMIT_WORDS = (shots) => `This video can have at most ${CLIPS_PER_MIX} AI clips. Choose another look for ${shots}.`;
+
+test('one run at a time: a second clip while one is queued or making is refused in the screen\'s own words (no Studio pointer), nothing queued', () => {
+  const f = scripted();
+  runRow(f, { status: 'running', lines: ['s2'] });
+  const before = f.db.get('SELECT COUNT(*) AS n FROM ai_clip_runs').n;
+  assert.throws(
+    () => startShot(withToken(f), shotOf(f, 's3')),
+    (e) => e.code === 'clip_run_active' && e.status === 409
+      && e.message === 'One AI clip is made at a time for this video. It starts when the one being made is done.'
+      && !/studio/i.test(`${e.message} ${e.hint}`),
+  );
+  assert.equal(f.db.get('SELECT COUNT(*) AS n FROM ai_clip_runs').n, before);
+  f.db.run("UPDATE ai_clip_runs SET status = 'done'");
+  assert.equal(startShot(withToken(f), shotOf(f, 's3')).state, 'queued', 'when the one being made is done the next may start');
+});
+
+test('a newer cancelled run does not hide the clip an earlier run made', () => {
+  const f = scripted();
+  const assetId = clipAsset(f);
+  runRow(f, { status: 'done', result: { attached: [], clips: [{ sceneId: 's2', assetId }] } });
+  runRow(f, { status: 'cancelled' });
+  assert.equal(statusOf(f).state, 'ready');
+  runRow(f, { status: 'queued' });
+  assert.equal(statusOf(f).state, 'queued', 'a live newer run still counts');
+});
+
+test('Next: Post refuses a third AI clip and names its shot; two are fine', async () => {
+  const f = clipVideo(['s2', 's3', 's4']);
+  assert.ok(f.lineIds.length >= 5);
+  const before = approvalState(f.db, f.item.id);
+  await assert.rejects(applyNow(f), (e) => e.code === 'clip_limit' && e.status === 409 && e.message === LIMIT_WORDS('shot 4'));
+  assert.equal(approvalState(f.db, f.item.id), before, 'a refusal writes nothing');
+  const g = clipVideo(['s2', 's3', 's4', 's5']);
+  await assert.rejects(applyNow(g), (e) => e.message === LIMIT_WORDS('shots 4 and 5'));
+});
+
+test('the limit counts the clips the video already shows too', async () => {
+  const shows = (pkg) => ({ ...pkg, scenes: pkg.scenes.map((s) => (['s2', 's3'].includes(s.id) ? { ...s, broll: { kind: 'ai', assetId: 'ast_shown', prompt: 'a robot' }, layout: 'split' } : s)) });
+  const f = clipVideo(['s2', 's3', 's4'], shows);
+  await assert.rejects(applyNow(f), (e) => e.code === 'clip_limit' && e.message === LIMIT_WORDS('shot 4'));
+  const two = clipVideo(['s2', 's3'], shows);
+  const out = await applyNow(two);
+  assert.equal(out.job, null, 'two clips that the video shows already: nothing to put in');
+});
+
+test('Next: Post puts two made clips in', async () => {
+  const f = clipVideo(['s2', 's3']);
+  for (const id of ['s2', 's3']) runRow(f, { status: 'done', lines: [id], result: { attached: [], clips: [{ sceneId: id, assetId: clipAsset(f) }] } });
+  const out = await applyNow(f);
+  assert.equal(out.job?.status, 'queued');
+  const pkg = currentVersion(f.db, f.item.id).package;
+  assert.deepEqual(pkg.scenes.filter((s) => s.broll?.kind === 'ai').map((s) => s.id), ['s2', 's3']);
+});
+
+test('Next: Post will not go on while a clip is being made, and names the shot', async () => {
+  const f = clipVideo(['s2']);
+  runRow(f, { status: 'done', result: { attached: [], clips: [{ sceneId: 's2', assetId: clipAsset(f) }] } });
+  for (const status of ['queued', 'uploading', 'processing', 'running', 'importing']) {
+    const id = runRow(f, { status, lines: ['s2'] });
+    const before = approvalState(f.db, f.item.id);
+    await assert.rejects(applyNow(f), (e) => e.code === 'shot_job_active' && /^Shot 2 is still being made\.$/.test(e.message), status);
+    assert.equal(approvalState(f.db, f.item.id), before);
+    f.db.run("UPDATE ai_clip_runs SET status = 'cancelled' WHERE id = ?", id);
+  }
+  assert.equal((await applyNow(f)).job?.status, 'queued', 'with the run cancelled the made clip goes in');
 });

@@ -179,3 +179,72 @@ test('the box keeps its focus across a redraw (focusKey finds it again)', () => 
     globalThis.CSS = old;
   }
 });
+
+// ---- Make the rest (round 3) ----
+
+/** Only these lines have a look: { index: look }; every shot is not made yet and every look can be made. */
+const onlyLooks = (looks, shotOver = {}) => make((m) => {
+  m.lines.forEach((l, i) => { l.look = looks[i] ?? null; l.source = looks[i] ? 'owner' : null; });
+  for (const k of ['clip', 'screen', 'face', 'text', '3d']) m.availability[k] = { available: true, reason: 'Ready.', fix: '', waits: 'none' };
+  m.shots = m.lines.filter((l) => l.look).map((l) => shot(l.lineId, { look: l.look, needsShot: false, ...(shotOver[l.lineId] ?? {}) }));
+  return m;
+});
+const idsOf = (state, ...at) => at.map((i) => state.lines[i].lineId);
+
+test('Make the rest starts at most one AI clip, the first; the other looks go on as before', () => {
+  const state = onlyLooks({ 1: 'clip', 2: 'clip', 3: 'screen', 4: 'clip' });
+  assert.deepEqual(heavyNotMade(state).map((c) => c.lineId), idsOf(state, 1, 3));
+});
+
+test('Make the rest starts no AI clip while one is queued or making (one run at a time), and still starts the others', () => {
+  for (const active of ['queued', 'making']) {
+    const state = onlyLooks({ 1: 'clip', 2: 'clip', 3: 'screen' }, { [onlyLooks({}).lines[1].lineId]: { state: active } });
+    assert.deepEqual(heavyNotMade(state).map((c) => c.lineId), idsOf(state, 3), active);
+  }
+});
+
+function restScreen(state, remake) {
+  const box = { ui: { selected: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null } } };
+  const ctx = {
+    id: 'cnt_makefixture01',
+    get state() { return state; },
+    get ui() { return box.ui; },
+    set: (patch) => { box.ui = { ...box.ui, ...patch }; },
+    draw: () => {},
+    $: () => null,
+    go: () => {},
+    calls: { remake },
+    refresher: { wrote() {} },
+    poller: { resume() {}, kick() {} },
+    refreshAfterChange: async () => {},
+  };
+  return { box, actions: createActions(ctx) };
+}
+
+test('Make the rest carries on after the one-run refusal of a clip: the later shots still start, and no error is shown', async () => {
+  const state = onlyLooks({ 1: 'clip', 3: 'screen', 4: 'face' });
+  const asked = [];
+  const remake = async (id, lineId) => {
+    asked.push(lineId);
+    if (lineId === state.lines[1].lineId) throw Object.assign(new Error('One AI clip is made at a time for this video. It starts when the one being made is done.'), { code: 'clip_run_active' });
+    return {};
+  };
+  const s = restScreen(state, remake);
+  await s.actions.makeRest();
+  assert.deepEqual(asked, idsOf(state, 1, 3), 'the screen shot after the clip was still asked for');
+  assert.equal(s.box.ui.error, null);
+});
+
+test('Make the rest carries on after any other refusal too, then shows the first one with its Fix', async () => {
+  const state = onlyLooks({ 1: 'screen', 2: 'screen', 3: 'screen' });
+  const asked = [];
+  const remake = async (id, lineId) => {
+    asked.push(lineId);
+    if (lineId !== state.lines[3].lineId) throw Object.assign(new Error(`Refused ${lineId}`), { code: 'shot_queue_full', hint: 'Wait for one to finish.' });
+    return {};
+  };
+  const s = restScreen(state, remake);
+  await s.actions.makeRest();
+  assert.deepEqual(asked, idsOf(state, 1, 2, 3));
+  assert.deepEqual([s.box.ui.error?.message, s.box.ui.error?.fix], [`Refused ${state.lines[1].lineId}`, 'Wait for one to finish.']);
+});

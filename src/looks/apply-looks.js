@@ -9,7 +9,7 @@
 import { AppError } from '../core/errors.js';
 import { applyChoice } from '../content/storyboard-job.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
-import { usesAiClips } from '../content/presenter-actions.js';
+import { usesAiClips, withShow } from '../content/presenter-actions.js';
 import { VIDEO_LOOKS } from './availability.js';
 import { LOOKS } from './catalog.js';
 import { lookOfPoint } from './from-storyboard.js';
@@ -83,14 +83,9 @@ const noClips = (missing) => new AppError(
   { status: 409, hint: 'Make this shot again, or choose another look for it.', details: { shots: missing.map((m) => m.lineId) } },
 );
 
-/** The made AI clip on its line: full screen as a cutaway when it was made 9:16, else in the half-screen window. */
+/** The made AI clip on its line: full screen as a cutaway when it was made 9:16, else in the half-screen window (the layout and shot tail are withShow's, shared with the storyboard clip in storyboard-job applyChoice). */
 function putClip(pkg, choice) {
-  const withClip = setBroll(pkg, choice.sceneId, { kind: 'ai', assetId: choice.assetId, prompt: choice.prompt });
-  return { ...withClip, scenes: withClip.scenes.map((s) => {
-    if (s.id !== choice.sceneId) return s;
-    const { shot: _s, layout: _l, ...rest } = s;
-    return choice.show === 'full' ? { ...rest, layout: 'face', shot: 'cutaway' } : { ...rest, layout: 'split' };
-  }) };
+  return setBroll(withShow(pkg, choice.sceneId, choice.show), choice.sceneId, { kind: 'ai', assetId: choice.assetId, prompt: choice.prompt });
 }
 
 const applyOne = (pkg, choice) => (choice.kind === 'ai' ? putClip(pkg, choice) : applyChoice(pkg, choice));
