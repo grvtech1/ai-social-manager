@@ -93,6 +93,52 @@ test('private places, keys and addresses never reach the screen', () => {
   }
 });
 
+// A secret, a private place or an address left in the sentence: the part of each input that must never be shown.
+const SECRET_PART = /Hunter2|abc123def|github_pat|0123456789abcdef0123456789abcdef|eyJ|someone|secret dir|secret notes|keyfile|127\.0|100\.101|\[::1\]|localhost|11434|8787|@|example\.com|REDACTED|realuser|\\|:\/|~/;
+
+test('keys, hex keys, tokens, file and web addresses, spaced paths, IP addresses and e-mail addresses never reach the screen', () => {
+  const inputs = [
+    'Request failed with password=Hunter2Hunter2',
+    'Request failed with KEY=abc123def456ghi789jkl',
+    'Rejected github_pat_11ABCDEFGHIJ0123456789_abcdefghij today',
+    'Rejected 0123456789abcdef0123456789abcdef today',
+    'Rejected eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJlLXBhcnQ today',
+    'Could not read file:///C:/Users/someone/secret dir/keyfile',
+    'Could not read file:///home/someone/secret dir/keyfile and stopped',
+    'Could not read /home/someone/secret notes/keyfile',
+    'Could not read /home/someone/secret notes/keyfile and stopped',
+    'Could not reach 127.0.0.1:8787',
+    'Could not reach 100.101.102.103',
+    'Could not reach [::1]:8787 now',
+    'Could not reach localhost:11434',
+    'Could not reach localhost',
+    'Sent to realuser123@example.com',
+    'The reference QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1 was refused',
+    'The reference QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1Njc4OTAx/+= was refused',
+    'Could not read http://example.com/a b?c=1 today',
+    'Could not read https://example.com/private/x?key=1',
+  ];
+  for (const error of inputs) {
+    const item = createContentItem(db0(), { title: 'Cut', series: 'ai-in-30', pillar: 'tutorial' });
+    job(db0(), item.id, 'failed', { error });
+    const out = state(db0(), item.id).error;
+    assert.doesNotMatch(out, SECRET_PART, error);
+    assert.doesNotMatch(out, /https?|file:/, error);
+    assert.ok(out.length > 0 && out.length <= 200, error);
+  }
+});
+
+test('a long mixed letter-and-digit token is not shown; long plain words and short mixed ones are', () => {
+  const show = (error) => {
+    const item = createContentItem(db0(), { title: 'Token', series: 'ai-in-30', pillar: 'tutorial' });
+    job(db0(), item.id, 'failed', { error });
+    return state(db0(), item.id).error;
+  };
+  assert.equal(show('The reference QWxhZGRpbjpvcGVuIHNlc2FtZTEyMzQ1 was refused'), GENERIC);
+  assert.equal(show('Gemini 2.5 answered 503 at fetch'), 'Gemini 2.5 answered 503 at fetch');
+  assert.equal(show('Internationalization failed'), 'Internationalization failed');
+});
+
 test('an error that looks like a bug of the app is the one plain sentence', () => {
   for (const error of ["Cannot read properties of undefined (reading 'scenes')", 'scene.visual is not a function', 'pkg is not defined', 'x is not iterable', 'Unexpected token < in JSON at position 0']) {
     const item = createContentItem(db0(), { title: 'Bug', series: 'ai-in-30', pillar: 'tutorial' });

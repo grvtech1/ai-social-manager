@@ -15,17 +15,25 @@ const JOB = "type = 'content.script' AND json_extract(payload_json, '$.contentId
 // What reads as a bug of the app, not as a reason he can act on.
 const INTERNAL = /Cannot read propert|\(reading |is not (?:a function|defined|iterable|a constructor)|Unexpected token|\bundefined\b|\bis null\b/i;
 const FILE_EXT = /\.(?:json|txt|m?js|cjs|tsx?|jsx|db|log|py|sh|ps1|png|jpe?g|mp4|wav|webm|ya?ml|env|pem|csv|xml|html?)\b/i;
-// Cut out, in this order: a quoted path, an address, a drive or network path (to the end of the line: it may hold spaces), a home or POSIX path.
+// Cut out, in this order: a quoted path; a web or file address (to the end of the line: it may hold spaces); an e-mail address; a
+// machine address (IPv6, IPv4, localhost, with its port); a host name; a drive or network path or a home or POSIX path (to the end of
+// the line: they may hold spaces too).
 const CUTS = [
   /(["'`])(?:[A-Za-z]:|~|\\\\|\/)[^"'`]*\1/g,
-  /\b[a-z][a-z0-9+.-]*:\/\/\S*/gi,
+  /\b[a-z][a-z0-9+.-]*:\/\/.*$/gi,
+  /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
+  /\[[0-9a-f:]+\](?::\d+)?/gi,
+  /\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b/g,
+  /\blocalhost(?::\d+)?\b/gi,
   /\bwww\.\S+/gi,
   /\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?/gi,
   /[A-Za-z]:[\\/].*$/,
   /\\\\.*$/,
-  /(?<![\w/])~\/\S*/g,
-  /(?<![\w:/])(?:\/[\w.@%+-]+){2,}\/?/g,
+  /(?<![\w/])~\/.*$/,
+  /(?<![\w:/.])\/[\w.@%+-]+\/.*$/,
 ];
+// A long run of letters and digits mixed (a key, a hash, an id) is never a sentence of ours.
+const opaqueToken = (text) => (text.match(/[A-Za-z0-9/+_=-]{20,}/g) ?? []).some((t) => /[A-Za-z]/.test(t) && /\d/.test(t));
 
 /**
  * One plain sentence from a job's saved error: its first real line with keys, addresses and file paths cut out, no "Error:" prefix;
@@ -37,7 +45,7 @@ export function plainError(raw) {
   const safe = redactString(line);
   if (INTERNAL.test(safe) || safe.includes('[REDACTED]')) return GENERIC;
   const cleaned = CUTS.reduce((text, re) => text.replace(re, ' '), safe).replace(/^\w*Error:\s*/, '').replace(/\s+/g, ' ').trim();
-  if (!/[\p{L}]{3}/u.test(cleaned) || /\\|:\/|~/.test(cleaned) || FILE_EXT.test(cleaned)) return GENERIC;
+  if (!/[\p{L}]{3}/u.test(cleaned) || /\\|:\/|~/.test(cleaned) || FILE_EXT.test(cleaned) || opaqueToken(cleaned)) return GENERIC;
   return [...cleaned].slice(0, ERROR_MAX).join('');
 }
 
