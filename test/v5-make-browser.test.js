@@ -127,7 +127,8 @@ describe('v5 Make in the browser', { skip }, () => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'about:blank' });
     await send('Page.navigate', { url: `${base}/#/make/${ID}` });
-    await wait(`document.readyState === "complete" && (${READY})`);
+    // Lazy frames inside the sideways shot row may not start loading on their own at 390; load them all before checking.
+    await wait(`document.readyState === "complete" && (document.querySelectorAll("img[loading=lazy]").forEach((i) => { i.loading = "eager"; }), ${READY})`);
     await sleep(300);
   };
   const shoot = async (name, width, height, { full = true } = {}) => {
