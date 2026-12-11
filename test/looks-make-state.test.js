@@ -402,3 +402,11 @@ test('signals: no script yet means nothing about the video is known', async () =
   const signals = await makeSignals(cx(), null, { engineMissing: async () => [], risoPack: () => null, kaggleOver: () => false });
   assert.deepEqual([signals.madeAs, signals.hasFace, signals.hasSource], [undefined, undefined, undefined]);
 });
+
+test('shotsOf needs the script version: without it a job of an older script would read as ready (D3 re-review L)', async () => {
+  const { shotsOf } = await import('../src/looks/shot-rows.js');
+  const db = freshDb('shots-of-version');
+  assert.throws(() => shotsOf(db, { contentId: 'cnt_x', lines: [], queue: [], minutesFor: () => null }), /versionId/);
+  assert.deepEqual(shotsOf(db, { contentId: 'cnt_x', versionId: 'ver_x', lines: [], queue: [], minutesFor: () => null }), []);
+  assert.deepEqual(shotsOf(db, { contentId: 'cnt_x', versionId: null, lines: [{ lineId: 'l1', look: 'screen', frame: null, textHash: 'h' }], queue: [], minutesFor: () => null }), [], 'no script: no shots');
+});

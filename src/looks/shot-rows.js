@@ -2,7 +2,7 @@
 // A shot belongs to a line, its look and the words of the line: a job made for other words or another look is ignored,
 // because a rewrite reuses line ids. Reads only. Until the shot makers land (D3 to D7) the only rows are `shot.render` jobs.
 //   heavyQueue(db)                       -> frozen [{ id, type, status, contentId, lineId }]: running first, then the queue in the worker's order
-//   shotsOf(db, { contentId, versionId?, lines, queue, minutesFor, hasPicture? }) -> frozen [{ lineId, look, state, progress, minutesLeft, position, ahead, previewUrl, seconds, error }]
+//   shotsOf(db, { contentId, versionId, lines, queue, minutesFor, hasPicture? }) -> frozen [{ lineId, look, state, progress, minutesLeft, position, ahead, previewUrl, seconds, error }]
 // `lines` = [{ lineId, look, frame, textHash }]; `minutesFor(look, lineId)` = the history minutes of a shot, or null.
 // `versionId` = the script version now: a job made for another version is ignored (its picture went with that version).
 // `hasPicture(lineId, look)` = the file of a made shot can still be opened; without it a finished job is "ready", with it a
@@ -66,7 +66,7 @@ function jobsByLine(db, contentId, lines, versionId) {
     const p = payloadOf(row);
     const line = want.get(p.lineId);
     if (p.contentId !== contentId || !line || out.has(p.lineId) || !Object.hasOwn(STATE_OF, row.status)) continue;
-    if (versionId !== undefined && p.versionId !== versionId) continue; // made for an older script: its picture is gone with it
+    if (p.versionId !== versionId) continue; // made for an older script: its picture is gone with it
     if (p.look === line.look && p.textHash === line.textHash) out.set(p.lineId, row);
   }
   return out;
@@ -112,6 +112,8 @@ function fromJob(row, { contentId, line, queue, minutesFor, hasPicture }) {
 }
 
 export function shotsOf(db, { contentId, versionId, lines, queue, minutesFor, hasPicture }) {
+  if (versionId === null) return Object.freeze([]); // no script yet: no shots
+  if (typeof versionId !== 'string' || !versionId) throw new TypeError('shotsOf needs versionId (the script version now, or null)');
   const made = jobsByLine(db, contentId, lines.filter((l) => l.look), versionId);
   return Object.freeze(lines.filter((l) => l.look).map((line) => {
     const row = made.get(line.lineId);
