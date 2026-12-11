@@ -256,3 +256,14 @@ test('the inputs are never changed', () => {
   shotCards(make); readout(make); lookCounts(make); segments(make); notReadyNumbers(make); heavyNotMade(make);
   assert.equal(JSON.stringify(make), before);
 });
+
+test('readout: lines with no look yet are never "nothing left to make" (the server counts 0 minutes because they have no shot)', () => {
+  const est = structuredClone(FIX.estimates);
+  est.totals = { remainingMinutes: 0, unknownShots: 0 };
+  const make = structuredClone(FIX.make);
+  make.lines = make.lines.map((l) => ({ ...l, look: null, source: null }));
+  make.shots = [];
+  const out = readout(deepFreeze(fromMake(make, { estimates: est })));
+  assert.notEqual(out.left, 'nothing left to make');
+  assert.equal(out.left, '');
+});

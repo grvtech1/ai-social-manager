@@ -111,7 +111,8 @@ export function readout(state) {
   let left = '';
   if (loaded && m > 0) left = k === 0 ? fmt(M.left, { m }) : fmt(k === 1 ? M.leftPlusOne : M.leftPlusMany, { m, k });
   else if (loaded && k > 0) left = M.noHistory;
-  else if (loaded && m === 0) left = M.leftNone; // the server's 0: nothing left to make (null stays "no history yet")
+  // the server's 0: nothing left to make (null stays "no history yet"); a line with no look has no shot yet, so it is not "nothing left"
+  else if (loaded && m === 0 && state.lines.every((l) => l.look)) left = M.leftNone;
   return Object.freeze({ ready, total, pct, text: fmt(M.readyOf, { n: ready, total }), left });
 }
 
