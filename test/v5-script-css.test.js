@@ -44,9 +44,17 @@ test('the layout follows the approved mock', () => {
 test('a 390 px phone layout: one column, the look block under the words, no horizontal overflow from the menu', () => {
   const phone = SCRIPT.slice(SCRIPT.indexOf('@media (max-width: 640px)'));
   assert.match(phone, /\.sgrid|\.script-page/);
-  assert.match(SCRIPT, /@media \(max-width: 860px\)\s*\{\s*\.sgrid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(SCRIPT, /@media \(max-width: 860px\)\s*\{\s*\.script-page \.sgrid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   assert.match(phone, /\.ln\s*\{[^}]*grid-template-columns:\s*22px minmax\(0,\s*1fr\)/);
   assert.match(SCRIPT, /\.lmenu\s*\{[^}]*max-width:\s*calc\(100vw - 32px\)/);
+});
+
+test('every selector of script.css starts with .script-page: the class names it shares with Home, Post and Edit (.lk, .fr, .tag, .ask ...) are not touched', () => {
+  const selectors = [];
+  const body = SCRIPT.replace(/@media[^{]*\{/g, '');
+  for (const m of body.matchAll(/(^|[}\n])\s*([^{}@\n][^{}]*)\{/g)) selectors.push(...m[2].split(',').map((s) => s.trim()).filter(Boolean));
+  assert.ok(selectors.length > 60, `found the rules (${selectors.length})`);
+  assert.deepEqual(selectors.filter((s) => !/^\.script-page(\s|:|\.|$)/.test(s)), []);
 });
 
 test('this sheet has no violet or lilac, no inline-style leftovers and only colours from the tokens or the pale greys', () => {
