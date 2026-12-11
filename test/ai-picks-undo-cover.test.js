@@ -11,7 +11,7 @@ import { chooseCover, clearCover } from '../src/media/cover-choice.js';
 import { getPick, listPicks } from '../src/ai-picks/store.js';
 import { undoPick, checkUndo } from '../src/ai-picks/undo.js';
 import { listViews, pickView } from '../src/ai-picks/view.js';
-import { parseJson } from '../src/core/util.js';
+import { parseJson, sha256 } from '../src/core/util.js';
 import { RUN, RUN2, quiet, seedRender } from './p1b-fixtures.js';
 
 const choice = (db, renderId) => parseJson(db.get('SELECT cover_choice_json FROM renders WHERE id = ?', renderId).cover_choice_json, null);
@@ -148,14 +148,54 @@ test('the AI choosing the cover that is already chosen changes nothing, so it wr
   assert.equal(listPicks(db, item.id).length, 2);
 });
 
-test('the dry check says an approved video will hold its post (the cover is part of the approval): revokesApproval', async () => {
+// The cover is part of the approval (approvals.cover_sha256): a post is held only when the cover that would go out now is not the
+// one he approved (src/publishing/publisher.js, export.js). So revokesApproval is true only when the cover Undo restores differs.
+const sha = (run, id) => sha256(Buffer.from(`fake ${run} ${id}`)); // what seedRender wrote into each cover file
+function approveWith(db, { item, version, renderId }, coverSha, id = 'apr_1') {
+  db.run('UPDATE content_items SET approved_version_id = ? WHERE id = ?', version.id, item.id);
+  db.run("INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, cover_sha256, decision, reviewer, created_at) VALUES (?, ?, ?, ?, 'h', ?, 'approved', 'owner', ?)", id, item.id, version.id, renderId, coverSha, new Date().toISOString());
+}
+
+test('the dry check: Undo holds an approved video\'s post only when the cover it puts back differs from the approved one', async () => {
   const db = freshDb('undo-cover');
-  const { settings, renderId, item, version } = await seedRender(db);
+  const world = await seedRender(db, { runs: [RUN, RUN2] });
+  const { settings, renderId, item } = world;
+  chooseCover(db, renderId, { run: RUN, id: '1B' }, 'owner');
+  chooseCover(db, renderId, { run: RUN2, id: '1A' }, 'claude-code'); // the AI replaced his cover 1B
+  const [pick] = listPicks(db, item.id);
+  const check = () => ({ ...checkUndo(ctxOf(db, settings), pick) });
+  assert.equal(check().revokesApproval, false, 'not approved: nothing to hold');
+  approveWith(db, world, sha(RUN, '1B'));
+  assert.deepEqual(check(), { undoable: true, why: '', revokesApproval: false }, 'approved with his cover 1B: putting it back matches the approval');
+  db.run("UPDATE approvals SET cover_sha256 = ? WHERE id = 'apr_1'", sha(RUN2, '1A'));
+  assert.deepEqual(check(), { undoable: true, why: '', revokesApproval: true }, 'approved with the AI cover 1A: putting 1B back is a change');
+  db.run("UPDATE approvals SET cover_sha256 = NULL WHERE id = 'apr_1'");
+  assert.equal(check().revokesApproval, true, 'approved with the automatic cover: 1B is a change');
+});
+
+test('the dry check: back to the automatic cover matches an approval made without a chosen cover, and not one made with it', async () => {
+  const db = freshDb('undo-cover');
+  const world = await seedRender(db);
+  const { settings, renderId, item } = world;
   chooseCover(db, renderId, { run: RUN, id: '1A' }, 'claude-code');
   const [pick] = listPicks(db, item.id);
+  approveWith(db, world, null);
   assert.equal(checkUndo(ctxOf(db, settings), pick).revokesApproval, false);
-  db.run('UPDATE content_items SET approved_version_id = ? WHERE id = ?', version.id, item.id);
-  assert.deepEqual({ ...checkUndo(ctxOf(db, settings), pick) }, { undoable: true, why: '', revokesApproval: true });
+  db.run("UPDATE approvals SET cover_sha256 = ? WHERE id = 'apr_1'", sha(RUN, '1A'));
+  assert.equal(checkUndo(ctxOf(db, settings), pick).revokesApproval, true);
+});
+
+test('the dry check: an approval of another render, or one already revoked, holds nothing', async () => {
+  const db = freshDb('undo-cover');
+  const world = await seedRender(db);
+  const { settings, renderId, item } = world;
+  chooseCover(db, renderId, { run: RUN, id: '1A' }, 'claude-code');
+  const [pick] = listPicks(db, item.id);
+  approveWith(db, world, sha(RUN, '1A'));
+  db.run("UPDATE approvals SET render_id = 'rnd_other' WHERE id = 'apr_1'");
+  assert.equal(checkUndo(ctxOf(db, settings), pick).revokesApproval, false);
+  db.run("UPDATE approvals SET render_id = ?, revoked_at = ? WHERE id = 'apr_1'", renderId, new Date().toISOString());
+  assert.equal(checkUndo(ctxOf(db, settings), pick).revokesApproval, false);
 });
 
 test('a pick that cannot be checked is "not undoable" with a plain reason, is logged, and never breaks the list', async () => {

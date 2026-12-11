@@ -1,10 +1,11 @@
 // Undo of a cover pick: put back the cover the render had before the AI (or the automatic cover when there was none), through
 // the same chooseCover / clearCover he uses, so every rule holds (not while uploading; a change after approval holds the post
 // until he approves again). Only while the render's cover is still the one the AI chose.
+import fs from 'node:fs';
 import { conflict, notFound } from '../core/errors.js';
-import { parseJson } from '../core/util.js';
-import { getItem } from '../content/store.js';
-import { chooseCover, clearCover, coverChoiceProblem } from '../media/cover-choice.js';
+import { parseJson, sha256 } from '../core/util.js';
+import { activeApproval } from '../content/store.js';
+import { chooseCover, chosenCover, clearCover, coverChoiceProblem } from '../media/cover-choice.js';
 
 // The app passes a logger as a function (jobs) or as an object with warn (routes).
 const warn = (log, message) => (typeof log === 'function' ? log(message, null, 'warn') : log?.warn?.(message));
@@ -26,17 +27,31 @@ function problem(db, pick) {
   return coverChoiceProblem(db, pick.target, ref(pick.before));
 }
 
+/**
+ * Would putting the cover back make the post be held? The cover is part of the approval (approvals.cover_sha256): publishing and
+ * export hold the post when the cover that would go out is not the approved one (src/publishing/publisher.js, export.js). So: only
+ * when the video has an active approval of this render and the restored cover (or the automatic one: no sha) has another hash.
+ */
+function holdsPost(db, pick) {
+  const approval = activeApproval(db, pick.contentId);
+  if (!approval || approval.render_id !== pick.target) return false;
+  const restored = ref(pick.before);
+  const render = db.get('SELECT * FROM renders WHERE id = ?', pick.target);
+  const cover = restored ? chosenCover({ ...render, cover_choice_json: JSON.stringify(restored) }) : null;
+  return (cover ? sha256(fs.readFileSync(cover.file)) : null) !== (approval.cover_sha256 ?? null);
+}
+
 export const coverUndo = Object.freeze({
   /**
    * Dry check, writes nothing; never throws (one damaged pick must not break the list: it is logged and reported as not undoable).
-   * An approved video's post is held until he approves again after any cover change (the cover is part of the approval, see
-   * src/publishing/publisher.js), so revokesApproval is true for it.
+   * revokesApproval is true only when the restored cover differs from the one he approved (holdsPost): then the post is held
+   * until he approves again.
    */
   check(ctx, pick) {
     try {
       const stop = problem(ctx.db, pick);
       if (stop) return { undoable: false, why: stop.message, revokesApproval: false };
-      return { undoable: true, why: '', revokesApproval: Boolean(getItem(ctx.db, pick.contentId).approved_version_id) };
+      return { undoable: true, why: '', revokesApproval: holdsPost(ctx.db, pick) };
     } catch (err) {
       warn(ctx.log, `cover pick ${pick.id} could not be checked: ${err.message}`);
       return { undoable: false, why: 'This cover cannot be checked now.', revokesApproval: false };
