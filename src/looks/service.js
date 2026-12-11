@@ -75,7 +75,11 @@ function hookPickOf(db, contentId, pkg) {
   const standing = pkg.recommendedHook ?? 0;
   const open = listPicks(db, contentId, { kind: 'hook', open: true }).find((p) => p.after?.index === standing);
   if (open) return Object.freeze({ reason: open.reason, undoId: open.id });
-  const chosenByHim = db.get("SELECT 1 AS found FROM content_versions WHERE content_id = ? AND change_note LIKE 'Hook changed to option%' LIMIT 1", contentId);
+  // His choice counts only since the script was last written (a hook he chose for an older script says nothing about this one).
+  const chosenByHim = db.get(
+    `SELECT 1 AS found FROM content_versions WHERE content_id = ? AND change_note LIKE 'Hook changed to option%'
+     AND version_no > COALESCE((SELECT MAX(version_no) FROM content_versions WHERE content_id = ? AND (change_note LIKE 'Script drafted%' OR change_note LIKE 'Regenerated%')), 0) LIMIT 1`,
+    contentId, contentId);
   return !chosenByHim && pkg.hookRationale ? Object.freeze({ reason: pkg.hookRationale, undoId: null }) : null;
 }
 

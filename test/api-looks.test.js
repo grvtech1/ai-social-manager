@@ -134,6 +134,19 @@ test('GET: once he chose a hook himself there is no AI note', async () => {
   assert.equal((await f.get()).hookPick, null);
 });
 
+test('GET: a hook he chose before a new script was written does not hide the AI note of the new one', async () => {
+  const f = setup();
+  const base = currentVersion(f.db, f.item.id).package;
+  addVersion(f.db, f.item.id, base, { createdBy: 'owner', note: 'Hook changed to option 2', actor: 'owner' });
+  assert.equal((await f.get()).hookPick, null);
+  addVersion(f.db, f.item.id, base, { createdBy: 'ai:test', note: 'Regenerated: shorter' });
+  assert.deepEqual((await f.get()).hookPick, { reason: base.hookRationale, undoId: null });
+  addVersion(f.db, f.item.id, base, { createdBy: 'owner', note: 'Hook changed to option 3', actor: 'owner' });
+  assert.equal((await f.get()).hookPick, null, 'a choice made after the new script counts again');
+  addVersion(f.db, f.item.id, base, { createdBy: 'ai:test', note: 'Script drafted' });
+  assert.notEqual((await f.get()).hookPick, null);
+});
+
 test('GET: an unknown video is a 404 envelope', async () => {
   const f = setup();
   const reply = await call(f.router, 'GET', '/api/content/cnt_nope/looks');
