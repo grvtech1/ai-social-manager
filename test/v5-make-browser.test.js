@@ -1,9 +1,13 @@
 // App v5 P1D (PR D4): the v5 Make screen in a real browser (src/media/cdp.js, headless Edge/Chrome). The make read model (D2)
 // is not built yet, so a small static server on port 0 serves public/ with the app's own security headers (strict CSP) and
 // answers the API from test/fixtures/v5-make.json. Every call the page makes is recorded.
-// Checks: no CSP violation or script error, no style attribute, no violet, the board draws real frames.
-// Screenshot only when V5_SHOTS_DIR is set: make-1440.png (full page, shot 4 selected).
-import { after, before, describe, it } from 'node:test';
+// Checks: no CSP violation, script error, style attribute or violet; real frames; select a shot (click, strip, keys); Mix with
+// its AI PICK note and Undo; One look (the list, his choice without an AI tag); a remake shows "Next after shot 7"; a refused
+// remake shows its Fix; Play all; no wrapped or cut button at 1440, 1280 and 390; at 390 no sideways page scroll, the shot
+// row scrolls inside its card, tap targets of 40 px or more, writes off with "Change this at the laptop".
+// Screenshots only when V5_SHOTS_DIR is set: make-1440.png, make-1280.png, make-390.png (full page), make-play-1440.png and
+// make-onelook-1440.png.
+import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -21,15 +25,34 @@ const skip = !locateBrowser() ? 'no browser installed' : false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = Object.freeze({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json; charset=utf-8' });
 const VIOLET = '(() => { const hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l]; const d = mx - mn; const s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); const h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60; return [h, s, l]; }; const bad = []; for (const e of document.querySelectorAll("#view *")) { const cs = getComputedStyle(e); for (const p of ["color", "background-color", "border-top-color", "outline-color", "fill", "stroke"]) { const m = cs[p] && cs[p].match(/rgba?\\((\\d+), (\\d+), (\\d+)(?:, ([\\d.]+))?\\)/); if (!m || (m[4] !== undefined && Number(m[4]) === 0)) continue; const [h, s, l] = hsl(+m[1], +m[2], +m[3]); if (h >= 250 && h <= 330 && s >= .3 && l > .1 && l < .8) bad.push(e.tagName + "." + e.className + " " + p + " " + cs[p]); } } return bad.slice(0, 10); })()';
+// A button, chip or tag whose words run onto a second line or past its edge (text node rects on more than one row).
+const WRAPPED = '[...document.querySelectorAll("#view .btn, #view .mk-mode button, #view .tag, #view .mk-chip, #view .mk-use, #view .mk-hand, #view .pick .u, #view .st")].filter((e) => e.offsetParent).filter((e) => { const tops = new Set(); const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { if (!n.textContent.trim() || n.parentElement.closest(".mk-th")) continue; const r = document.createRange(); r.selectNodeContents(n); for (const b of r.getClientRects()) tops.add(Math.round(b.top / 4)); } return tops.size > 1 || e.scrollWidth > e.clientWidth + 1; }).map((e) => e.textContent.trim())';
+const REFUSED = Object.freeze({ code: 'shot_queue_full', message: 'Three shots of this video are waiting already.', hint: 'Wait for one to finish, then make this shot again.' });
 
-/** The fake API: { 'METHOD /path': data | (body, url) => data }. Unknown calls are a 404 in the app's envelope. */
-function apiAnswers() {
+/** The make answer after a remake of lineId: that shot waits behind shot 7 (the job making now). */
+const queuedBehind7 = (make, lineId) => {
+  const next = structuredClone(make);
+  const line = next.lines.find((l) => l.lineId === lineId);
+  next.shots = [...next.shots.filter((s) => s.lineId !== lineId), { lineId, look: line.look, state: 'queued', position: 2, ahead: [{ type: 'shot.render', contentId: ID, lineId: 'l7' }] }];
+  return next;
+};
+
+/** The fake API over `state` (state.make is the make answer now). Unknown calls are a 404 in the app's envelope. */
+function apiAnswers(state) {
+  const remake = (lineId) => () => {
+    if (state.refuseRemake) return { __status: 409, error: REFUSED };
+    state.make = queuedBehind7(state.make, lineId);
+    return { shot: { lineId, look: '3d', state: 'queued', position: 2, ahead: [] }, job: 'job_fixture1' };
+  };
   return {
-    [`GET /api/content/${ID}/make`]: FIX.make,
+    [`GET /api/content/${ID}/make`]: () => state.make,
     [`GET /api/content/${ID}/looks/estimates`]: FIX.estimates,
     'GET /api/preflight': FIX.preflight,
     [`GET /api/assets/${FIX.make.voice.assetId}/waveform`]: FIX.waveform,
-    [`POST /api/content/${ID}/looks/mix`]: FIX.mixAnswer,
+    [`POST /api/content/${ID}/looks/mix`]: (body) => (body?.mode === 'one' ? { ...FIX.mixAnswer, pickId: 'pck_fixture00000003', skipped: [] } : FIX.mixAnswer),
+    'POST /api/ai-picks/pck_fixture00000002/undo': { restored: 7, kept: 1 },
+    [`POST /api/content/${ID}/shots/l2/remake`]: remake('l2'),
+    [`POST /api/content/${ID}/shots/l3/remake`]: remake('l3'),
   };
 }
 
@@ -44,10 +67,11 @@ function startServer(state) {
       req.on('data', (c) => { body += c; });
       req.on('end', () => {
         const key = `${req.method} ${url.pathname}`;
-        state.calls.push({ key, search: url.search, body: body ? JSON.parse(body) : null });
+        const parsed = body ? JSON.parse(body) : null;
+        state.calls.push({ key, search: url.search, body: parsed });
         const a = state.answers[key];
         if (a === undefined) return json(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Not found' } });
-        const data = typeof a === 'function' ? a(body ? JSON.parse(body) : null, url) : a;
+        const data = typeof a === 'function' ? a(parsed, url) : a;
         return data?.__status ? json(res, data.__status, { ok: false, data: null, error: data.error }) : json(res, 200, { ok: true, data, error: null });
       });
       return;
@@ -66,7 +90,8 @@ describe('v5 Make in the browser', { skip }, () => {
   let send;
   let base;
   const errors = [];
-  const state = { calls: [], answers: apiAnswers() };
+  const state = { calls: [], make: structuredClone(FIX.make), refuseRemake: false };
+  state.answers = apiAnswers(state);
 
   const evalJs = async (expression) => {
     const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
@@ -81,26 +106,44 @@ describe('v5 Make in the browser', { skip }, () => {
       await sleep(120);
     }
   };
+  const text = (sel) => evalJs(`document.querySelector(${JSON.stringify(sel)})?.innerText.replace(/\\s+/g, " ").trim() ?? null`);
   /** A real mouse click in the middle of the element (scrolled into view). */
   const click = async (selector) => {
     const box = await evalJs(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; e.scrollIntoView({ block: 'center', inline: 'center' }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
     assert.ok(box, `no element ${selector}`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: box.x, y: box.y, button: 'left', clickCount: 1 });
   };
+  const press = async (key, code, vk) => {
+    for (const type of ['rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk });
+  };
+  const callsTo = (key) => state.calls.filter((c) => c.key === key);
   const READY = 'document.querySelectorAll(".mk-shot").length === 8 && document.querySelector(".mk-bar") !== null && [...document.images].every((i) => i.complete && i.naturalWidth > 0) && document.fonts.status === "loaded"';
-  const openMake = async (width = 1440, height = 900) => {
+  const selected = () => evalJs('document.querySelector(".mk-shot[aria-pressed=\\"true\\"]")?.dataset.shot');
+  const focused = () => evalJs('document.activeElement?.dataset?.shot ?? null');
+  /** Opens #/make/<fixture> on a fresh fake answer (change(make) may alter it). */
+  const openMake = async (width = 1440, height = 900, change = (m) => m) => {
+    state.make = change(structuredClone(FIX.make));
+    state.refuseRemake = false;
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: 'about:blank' });
     await send('Page.navigate', { url: `${base}/#/make/${ID}` });
     await wait(`document.readyState === "complete" && (${READY})`);
     await sleep(300);
   };
-  const shoot = async (name, width, height) => {
+  const shoot = async (name, width, height, { full = true } = {}) => {
     if (!SHOTS) return;
     fs.mkdirSync(SHOTS, { recursive: true });
-    await evalJs('window.scrollTo(0, 0)');
-    const full = await evalJs('document.documentElement.scrollHeight');
-    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.max(height, full), scale: 1 } });
+    if (full) await evalJs('window.scrollTo(0, 0)');
+    const tall = full ? Math.max(height, await evalJs('document.documentElement.scrollHeight')) : height;
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: full, clip: { x: 0, y: 0, width, height: tall, scale: 1 } });
     fs.writeFileSync(path.join(SHOTS, name), Buffer.from(shot.data, 'base64'));
+  };
+  const guards = async () => {
+    assert.deepEqual(await evalJs('window.__csp'), [], 'no CSP violation');
+    assert.deepEqual(errors, [], 'no script error');
+    assert.equal(await evalJs('document.querySelectorAll("#view [style]").length'), 0, 'no style attribute');
+    assert.deepEqual(await evalJs(VIOLET), [], 'no violet');
+    assert.deepEqual(await evalJs(WRAPPED), [], 'no wrapped or cut button, chip or tag');
   };
 
   before(async () => {
@@ -116,25 +159,160 @@ describe('v5 Make in the browser', { skip }, () => {
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
   });
+  beforeEach(() => { state.calls.length = 0; });
 
   after(async () => {
     await browser?.close().catch(() => {});
     await new Promise((r) => (server ? server.close(r) : r()));
   });
 
-  it('at 1440: the storyboard with real frames, shot 4 selected; no CSP violation, script error, style attribute or violet', async () => {
+  it('at 1440: real frames, shot 4 selected; queued and making words on a solid chip; the guards hold', async () => {
     await openMake(1440, 900);
     await click('[data-shot="l4"]');
-    await wait('document.querySelector("[data-shot=\\"l4\\"]").getAttribute("aria-pressed") === "true" && document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 4")');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 4")');
     await wait(READY);
     await sleep(400); // the selection lift settles
-    assert.deepEqual(await evalJs('window.__csp'), []);
-    assert.deepEqual(errors, []);
-    assert.equal(await evalJs('document.querySelectorAll("#view [style]").length'), 0);
-    assert.deepEqual(await evalJs(VIOLET), []);
+    await guards();
     assert.equal(await evalJs('[...document.querySelectorAll(".mk-shot img")].filter((i) => i.naturalWidth > 0).length'), 8, 'every card shows a real frame');
-    assert.equal(await evalJs('document.querySelector(".mk-shot.on .mk-say").textContent'), 'India mein free hai, bina subscription.');
-    assert.ok(state.calls.some((c) => c.key === `GET /api/content/${ID}/make`));
+    assert.equal(await text('[data-shot="l8"] .mk-sc'), 'Next after shot 7');
+    assert.equal(await text('[data-shot="l7"] .mk-sc'), 'Making 62% · about 1 min');
+    assert.equal(await evalJs('getComputedStyle(document.querySelector("[data-shot=\\"l8\\"] .mk-sc")).backgroundColor'), 'rgb(255, 255, 255)', 'a solid paper chip');
+    assert.ok(callsTo(`GET /api/content/${ID}/make`).length >= 1);
     await shoot('make-1440.png', 1440, 900);
+  });
+
+  it('select a shot by click, by its strip segment and with the keys (arrows, Home, End); the focus follows', async () => {
+    await openMake();
+    await click('[data-shot="l2"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 2")');
+    assert.equal(await selected(), 'l2');
+    await press('ArrowRight', 'ArrowRight', 39);
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 3")');
+    assert.equal(await focused(), 'l3');
+    await press('End', 'End', 35);
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 8")');
+    assert.equal(await focused(), 'l8');
+    await press('ArrowRight', 'ArrowRight', 39);
+    assert.equal(await selected(), 'l8', 'stops at the end');
+    await press('Home', 'Home', 36);
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 1")');
+    assert.equal(await evalJs('[...document.querySelectorAll(".mk-shot")].filter((b) => b.tabIndex === 0).map((b) => b.dataset.shot).join()'), 'l1', 'one card in the Tab order');
+    await click('[data-seg="l5"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 5")');
+    assert.equal(await text('.mk-note'), 'Each change remakes the Paper drawings for the whole video (one run).');
+    assert.equal(callsTo(`POST /api/content/${ID}/looks/mix`).length, 0, 'selecting writes nothing');
+  });
+
+  it('Mix: one call with every rev, the AI PICK note with what was left out, and Undo names the video', async () => {
+    await openMake();
+    await click('[data-mode="mix"]');
+    await wait('document.querySelector(".mk-note-row .pick .k") !== null');
+    const [mix] = callsTo(`POST /api/content/${ID}/looks/mix`);
+    assert.deepEqual(mix.body, { mode: 'mix', revs: { l1: 2, l2: 2, l3: 2, l4: 2, l5: 3, l6: 2, l7: 2, l8: 2 } });
+    assert.equal((await text('.mk-note-row .pick .k')).toLowerCase(), 'ai pick');
+    assert.ok((await text('.mk-note-row')).includes('Mixed so no two shots look the same.'));
+    assert.ok((await text('.mk-skip')).includes('AI clip left out'));
+    await click('.mk-note-row [data-undo="pck_fixture00000002"]');
+    await wait('document.querySelector(".mk-note-row")?.textContent.includes("Put back as it was.")');
+    const [undo] = callsTo('POST /api/ai-picks/pck_fixture00000002/undo');
+    assert.equal(undo.search, `?content=${ID}`);
+    assert.deepEqual(undo.body, {});
+    assert.ok((await text('.mk-note-row')).includes('One of your own picks was kept.'));
+    await guards();
+  });
+
+  it('One look for all: the short list (Paper last, AI clip off with its reason and Fix), then his choice without an AI tag', async () => {
+    await openMake();
+    await click('[data-mode="one"]');
+    await wait('document.querySelector(".mk-one") !== null');
+    assert.equal(await evalJs('[...document.querySelectorAll("[data-one]")].map((b) => b.dataset.one).join()'), 'face,3d,screen,clip,text,riso');
+    assert.equal(await evalJs('document.querySelector("[data-one=\\"clip\\"]").disabled'), true);
+    assert.ok((await text('.mk-one .dim')).includes('Fix: Try again after the hours reset on Monday'));
+    await guards();
+    await shoot('make-onelook-1440.png', 1440, 900);
+    await press('Escape', 'Escape', 27);
+    await wait('document.querySelector(".mk-one") === null');
+    await click('[data-mode="one"]');
+    await wait('document.querySelector(".mk-one") !== null');
+    await click('[data-one="text"]');
+    await wait('document.querySelector(".mk-note-row")?.textContent.includes("Every line now uses Text card.")');
+    const [one] = callsTo(`POST /api/content/${ID}/looks/mix`);
+    assert.equal(one.body.mode, 'one');
+    assert.equal(one.body.look, 'text');
+    assert.equal(await evalJs('document.querySelector(".mk-note-row .pick .k")'), null, 'his own choice: no AI tag');
+    assert.equal(await evalJs('document.querySelector(".mk-note-row [data-undo=\\"pck_fixture00000003\\"]") !== null'), true);
+  });
+
+  it('a remake: the card turns queued "Next after shot 7"; the page polls only while a shot waits', async () => {
+    await openMake();
+    await click('[data-shot="l2"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 2")');
+    await click('[data-act="remake"]');
+    await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-sc")?.textContent.includes("after shot 7")');
+    const [r] = callsTo(`POST /api/content/${ID}/shots/l2/remake`);
+    assert.deepEqual(r.body, {});
+    assert.equal(await evalJs('document.querySelector("[data-act=\\"remake\\"]").disabled'), true, 'off while it waits');
+    assert.equal(await text('#mk-remake-why'), 'This shot is being made now.');
+    const before = callsTo(`GET /api/content/${ID}/make`).length;
+    await sleep(3400);
+    assert.ok(callsTo(`GET /api/content/${ID}/make`).length > before, 'polled while a shot waits');
+    await guards();
+  });
+
+  it('a refused remake shows the server\'s words and a visible Fix; the card is unchanged', async () => {
+    await openMake();
+    state.refuseRemake = true;
+    await click('[data-shot="l3"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 3")');
+    await click('[data-act="remake"]');
+    await wait('document.querySelector(".mk-side .mk-err") !== null');
+    const said = await text('.mk-side .mk-err');
+    assert.ok(said.includes('Three shots of this video are waiting already.'), said);
+    assert.ok(said.includes('Fix: Wait for one to finish, then make this shot again.'), said);
+    assert.equal(await evalJs('document.querySelector("[data-shot=\\"l3\\"] .mk-ov")'), null, 'still ready');
+    await guards();
+  });
+
+  it('Play all: a 9:16 preview labelled as not the final video, moving on the voice times; Escape closes it', async () => {
+    await openMake();
+    await click('[data-act="play"]');
+    await wait('document.querySelector(".mk-play") !== null');
+    assert.equal(await text('#mk-play-h'), 'Preview of the shots, not the final video');
+    await sleep(900);
+    assert.ok((await text('.mk-pclock')).startsWith('Shot 1 of 8 · 0:00'));
+    assert.equal(await evalJs('document.querySelector(".mk-tl").classList.contains("playing")'), true, 'the playhead shows');
+    assert.equal(await evalJs('document.activeElement?.dataset.act'), 'play-toggle');
+    await guards();
+    await shoot('make-play-1440.png', 1440, 900, { full: false });
+    await press('Escape', 'Escape', 27);
+    await wait('document.querySelector(".mk-play") === null');
+    assert.equal(await evalJs('document.activeElement?.dataset.act'), 'play', 'the focus goes back to Play all');
+  });
+
+  it('at 1280: one row of 8 cards, the six looks, no wrapped button', async () => {
+    await openMake(1280, 800);
+    await click('[data-shot="l4"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 4")');
+    await sleep(400);
+    await guards();
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".mk-shot")].map((b) => Math.round(b.getBoundingClientRect().top))).size'), 1, 'one row');
+    assert.equal(await evalJs('document.querySelector(".mk-scroll").scrollWidth <= document.querySelector(".mk-scroll").clientWidth + 1'), true, 'all 8 fit');
+    assert.equal(await evalJs('new Set([...document.querySelectorAll(".mk-opt")].map((b) => Math.round(b.getBoundingClientRect().top))).size'), 1, 'six looks in one row');
+    await shoot('make-1280.png', 1280, 800);
+  });
+
+  it('at 390 on the phone: reading works, writes are off with "Change this at the laptop", no sideways scroll, 40 px targets', async () => {
+    await openMake(390, 844, (m) => ({ ...m, canWrite: false }));
+    await guards();
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= window.innerWidth'), true, 'no sideways page scroll');
+    assert.equal(await evalJs('(() => { const s = document.querySelector(".mk-scroll"); return s.scrollWidth > s.clientWidth; })()'), true, 'the shot row scrolls inside its card');
+    assert.equal(await text('.mk-laptop'), 'Change this at the laptop');
+    assert.equal(await evalJs('["[data-act=\\"remake\\"]", "[data-mode=\\"mix\\"]", "[data-mode=\\"one\\"]", "[data-look=\\"screen\\"]"].every((s) => document.querySelector(s).disabled)'), true, 'writes are off');
+    const small = await evalJs('[...document.querySelectorAll("#view button, #view a")].filter((e) => e.offsetParent).map((e) => { const r = e.getBoundingClientRect(); return { t: (e.textContent.trim() || e.dataset.shot || e.className).slice(0, 30), w: Math.round(r.width), h: Math.round(r.height) }; }).filter((b) => b.w < 40 || b.h < 40)');
+    assert.deepEqual(small, [], 'every tap target is 40 px or more');
+    await click('[data-shot="l6"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 6")');
+    await evalJs('document.querySelector(".mk-scroll").scrollLeft = 0');
+    await shoot('make-390.png', 390, 844);
   });
 });
