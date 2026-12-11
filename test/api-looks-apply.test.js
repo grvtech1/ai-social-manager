@@ -20,6 +20,8 @@ import { registerLooksMake } from '../src/web/api-looks-make.js';
 import { phoneBlocked } from '../src/web/phone.js';
 import { paths } from '../src/config.js';
 import { applyLooksToVideo } from '../src/looks/apply-service.js';
+import { SHOT_ADAPTERS, VIDEO_LOOKS } from '../src/looks/availability.js';
+import { shotStatus, startShot } from '../src/looks/shot-render.js';
 import { shotRenderJob } from '../src/jobs/shot-render-job.js';
 import { applyPlan, listRows } from '../src/looks/line-looks.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
@@ -235,6 +237,20 @@ test('3D, Paper drawing and AI clip are refused with a plain reason naming the s
   await refused(f, { revs: await f.revs() }, 409, /Shot 3 uses Paper drawing/);
   f.setLook('opinion', 'clip');
   await refused(f, { revs: await f.revs() }, 409, /Shot 3 uses AI clip/);
+});
+
+test('3D has a shot maker (D7) but is not a look of the video: a 3D shot that is made and ready is still refused, nothing is dropped', async () => {
+  assert.ok(SHOT_ADAPTERS.includes('3d'), '3D has a maker');
+  assert.ok(!VIDEO_LOOKS.includes('3d'), 'a maker alone does not let Next: Post put 3D in');
+  const f = await readyVideo();
+  f.setLook('opinion', '3d');
+  const shot = { contentId: f.id, versionId: f.version.id, lineId: 'opinion', look: '3d', textHash: lineHash(f.pkg.scenes.find((s) => s.id === 'opinion').narration) };
+  const { job } = startShot({ db: f.db, settings: f.settings, reelsRoot: f.dir }, shot, { seconds: 6 });
+  f.db.run("UPDATE jobs SET status = 'succeeded' WHERE id = ?", job.id);
+  assert.equal(shotStatus(f.db, shot).state, 'gone', 'the job is finished (its preview file is not checked here)');
+  const error = await refused(f, { revs: await f.revs() }, 409, /^Shot 3 uses 3D, which cannot go into the video yet\. Choose Your face, Text card or Real screen for it\.$/);
+  assert.equal(error.code, 'look_unsupported');
+  assert.equal(f.versions(), 1, 'no version was added');
 });
 
 test('a shot not made comes before a look that cannot go in (the order of the checks)', async () => {
