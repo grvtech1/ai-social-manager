@@ -42,6 +42,8 @@ export function registerAiPicks(router, { db, getSettings, log }) {
     const pick = getPick(db, id);
     if (!pick || query.content !== pick.contentId) throw notFound('AI pick');
     getItem(db, pick.contentId); // a pick whose video is gone is a 404
-    ok(res, undoPick({ db, settings: getSettings(), log }, id, { by: 'owner' }));
+    // The session decides who undoes (never the request). The phone is refused above, so today this is always 'owner'; the
+    // flag is read here so a later, deliberate opening of Undo to the phone is recorded as the phone.
+    ok(res, undoPick({ db, settings: getSettings(), log }, id, { by: req.viaPhone ? 'phone' : 'owner' }));
   });
 }
