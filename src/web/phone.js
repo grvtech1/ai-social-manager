@@ -187,6 +187,8 @@ const PHONE_BLOCKED = [
   // P1B: a look (his pick or the AI's plan) changes what the next render makes: at the laptop. Reading them is fine.
   // [\s\S], not `.`: a line break at the end of a decoded line id must not hide the path from the rule.
   [/^\/api\/content\/[^/]+\/looks(\/[\s\S]*)?$/, 'write'],
+  // P1D: making one shot again starts a page capture (and later a render) on the laptop. Looking at its picture is fine.
+  [/^\/api\/content\/[^/]+\/shots\/[^/]+\/remake$/, 'write'],
   // P1B: Undo of an AI pick can make a new version (a hook) or change the cover: at the laptop.
   [/^\/api\/ai-picks\/[^/]+\/undo$/, 'write'],
   // Cold-open choice: a new version (it cancels an approval): at the laptop.

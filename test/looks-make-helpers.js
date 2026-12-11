@@ -65,13 +65,13 @@ export function approvalState(db, contentId) {
 }
 
 /** A job row of the shot maker: `status`, and for a finished one how long it ran. */
-export function shotJob(db, { contentId, lineId, look, textHash, status = 'queued', minutes = 1, seconds = 6, error = null, at = Date.now() }) {
+export function shotJob(db, { contentId, lineId, look, textHash, status = 'queued', minutes = 1, seconds = 6, error = null, at = Date.now(), versionId = 'ver_x' }) {
   const id = newId('job');
   const iso = (ms) => new Date(ms).toISOString();
   const done = status === 'succeeded' || status === 'failed';
   db.run(
     'INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at, started_at, finished_at, result_json, last_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    id, 'shot.render', JSON.stringify({ contentId, versionId: 'ver_x', lineId, look, textHash }), status, iso(at), iso(at), iso(at),
+    id, 'shot.render', JSON.stringify({ contentId, versionId, lineId, look, textHash }), status, iso(at), iso(at), iso(at),
     status === 'queued' ? null : iso(at), done ? iso(at + minutes * 60_000) : null,
     status === 'succeeded' ? JSON.stringify({ seconds }) : null, error,
   );

@@ -93,4 +93,7 @@ export function registerLooksMake(router, { db, getSettings, secrets, log }, { c
     const body = parseMixBody(await readJson(req, BODY_LIMIT));
     ok(res, await mixOrOne(ctx(), id, body, { checks: checksNow(), deps: reads }), 201);
   });
+
+  // What the shot routes (api-shots-make.js) share with these: the same PC checks and the same minute-long reads.
+  return Object.freeze({ reads, checksNow });
 }

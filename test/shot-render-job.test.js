@@ -135,7 +135,7 @@ test('a capture that fails: a plain message with the reason, no picture, the loo
   const job = claimNext(f.db, 'w', 60_000);
   assert.equal(job.id, started.job.id);
   const rows = JSON.stringify(listRows(f.db, f.item.id));
-  const cap = fakeCapture(f, REPORT, { fails: { code: 'timeout', message: 'Navigation timeout at C:\\Users\\someone\\AppData\\chrome.exe' } });
+  const cap = fakeCapture(f, REPORT, { fails: { code: 'timeout', message: 'Navigation timeout at C:\\work\\tools\\chrome.exe' } });
   await assert.rejects(run(f, job.payload, { capture: cap.capture }), (err) => {
     assert.ok(err instanceof AppError);
     assert.equal(err.message, 'The page could not be captured: the page took too long to load.');
@@ -154,7 +154,7 @@ test('a capture that fails: a plain message with the reason, no picture, the loo
 
 test('an engine message with a path and a stack is cleaned before it is kept', async () => {
   const f = setup();
-  const cap = fakeCapture(f, REPORT, { fails: { code: 'weird', message: 'spawn failed\n    at run (C:\\Users\\someone\\app\\src\\x.js:10:5)' } });
+  const cap = fakeCapture(f, REPORT, { fails: { code: 'weird', message: 'spawn failed\n    at run (C:\\work\\app\\src\\x.js:10:5)' } });
   await assert.rejects(run(f, shotOf(f), { capture: cap.capture }), (err) => !/[A-Za-z]:[\\/]/.test(err.message) && !/\n/.test(err.message) && err.message.length > 10);
 });
 

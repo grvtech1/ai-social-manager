@@ -21,7 +21,7 @@ export const ONE_REASON = 'You chose one look for all lines.';
 export const STALE = 'The looks changed in another window. Reload.';
 
 /** The version to work on. 404 unknown video, 409 no script yet, 409 not_make_video for a video made from his recording. */
-function scriptVersion(db, contentId) {
+export function scriptVersion(db, contentId) {
   getItem(db, contentId);
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script yet.', 'Write the script first, then make it shot by shot.');

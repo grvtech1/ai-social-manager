@@ -44,6 +44,7 @@ import { registerHooks } from './web/api-hooks.js';
 import { registerLooks } from './web/api-looks.js';
 import { registerAiPicks } from './web/api-ai-picks.js';
 import { registerLooksMake } from './web/api-looks-make.js';
+import { registerShotsMake } from './web/api-shots-make.js';
 import { registerColdOpen } from './web/api-cold-open.js';
 import { registerWaveform } from './web/api-waveform.js';
 import { registerScreenRecord } from './web/api-screen-record.js';
@@ -225,7 +226,8 @@ async function main() {
   registerScreen(router, ctx);
   registerAiHealth(router, ctx);
   const preflightChecks = registerPreflight(router, ctx);
-  registerLooksMake(router, ctx, { checks: preflightChecks }); // P1D: the Make screen's read, Mix and One look (shares the 60 s PC checks)
+  const looksMake = registerLooksMake(router, ctx, { checks: preflightChecks }); // P1D: the Make screen's read, Mix and One look (shares the 60 s PC checks)
+  registerShotsMake(router, ctx, looksMake); // P1D D3: make one shot again, and its picture (same checks and reads)
   registerAiCompare(router, ctx);
   registerVoiceRef(router, ctx);
   registerFullAi(router, ctx);
