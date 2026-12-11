@@ -80,7 +80,8 @@ function startServer(state) {
         const a = state.answers[key];
         if (a === undefined) return json(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Not found' } });
         const data = typeof a === 'function' ? a(parsed, url) : a;
-        return data?.__status ? json(res, data.__status, { ok: false, data: null, error: data.error }) : json(res, 200, { ok: true, data, error: null });
+        const answer = () => (data?.__status ? json(res, data.__status, { ok: false, data: null, error: data.error }) : json(res, 200, { ok: true, data, error: null }));
+        return state.delay?.[key] ? setTimeout(answer, state.delay[key]) : answer(); // a slow answer keeps the page busy
       });
       return;
     }
@@ -132,7 +133,7 @@ describe('v5 Make in the browser', { skip }, () => {
   /** Opens #/make/<fixture> on a fresh fake answer (change(make) may alter it) and waits for `until`. */
   const openTo = async (until, { width = 1440, height = 900, change = (m) => m, makeFail = 0 } = {}) => {
     state.make = change(structuredClone(FIX.make));
-    Object.assign(state, { refuseRemake: false, makeFail, makeStop: false });
+    Object.assign(state, { refuseRemake: false, makeFail, makeStop: false, delay: {} });
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'about:blank' });
     await send('Page.navigate', { url: `${base}/#/make/${ID}` });
@@ -318,6 +319,20 @@ describe('v5 Make in the browser', { skip }, () => {
     await wait('document.querySelector(".mk-play") === null');
   });
 
+  it('Play all: after a click on the empty backdrop (focus on the page body) Tab comes back inside and Escape still closes', async () => {
+    await openMake();
+    await click('[data-act="play"]');
+    await wait('document.querySelector(".mk-play") !== null');
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 12, y: 880, button: 'left', clickCount: 1 });
+    await evalJs('document.activeElement.blur()'); // wherever the click put it, the focus now sits on the page body
+    assert.equal(await evalJs('document.activeElement === document.body'), true, 'the focus is on the body');
+    await press('Tab', 'Tab', 9);
+    assert.equal(await evalJs('document.querySelector(".mk-play").contains(document.activeElement)'), true, 'Tab comes back inside the preview');
+    await evalJs('document.activeElement.blur()');
+    await press('Escape', 'Escape', 27);
+    await wait('document.querySelector(".mk-play") === null', 3000);
+  });
+
   it('a failed first load: Try again opens the screen (once, even on a double click)', async () => {
     await openTo('document.querySelector("[data-act=\\"reload\\"]") !== null', { makeFail: 1 });
     assert.ok((await text('.mk-state')).includes('The app had a problem.'));
@@ -402,6 +417,27 @@ describe('v5 Make in the browser', { skip }, () => {
     await sleep(3600);
     assert.equal(callsTo(`GET /api/content/${ID}/make`).length, reads, 'no more reads after a 4xx');
     state.makeStop = false;
+    // signed in again: a change that goes through reads the shots once and starts the polling again (a shot is active)
+    await click('[data-shot="l2"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 2")');
+    await click('[data-act="remake"]');
+    await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-sc")?.textContent.includes("after shot 7")', 8000);
+    assert.equal(await evalJs('document.querySelector(".mk-band.bad")'), null, 'the stopped band is gone');
+    const after = callsTo(`GET /api/content/${ID}/make`).length;
+    assert.ok(after > reads, 'read once after the change');
+    await sleep(3600);
+    assert.ok(callsTo(`GET /api/content/${ID}/make`).length > after, 'polling runs again');
+  });
+
+  it('a click on a control that waits (aria-disabled while a change is on its way) does nothing', async () => {
+    await openMake();
+    state.delay = { [`POST /api/content/${ID}/looks/mix`]: 1200 };
+    await click('[data-mode="mix"]');
+    await wait('document.querySelector("[data-look=\\"screen\\"]")?.getAttribute("aria-disabled") === "true"');
+    await evalJs('document.querySelector("[data-look=\\"screen\\"]").click()');
+    await wait('document.querySelector(".mk-note-row .pick .k") !== null');
+    await sleep(400);
+    assert.equal(state.calls.filter((c) => c.key.startsWith('PUT ')).length, 0, 'no look was picked while busy');
   });
 
   it('at 1280: one row of 8 cards, the six looks, no wrapped button', async () => {
@@ -429,5 +465,16 @@ describe('v5 Make in the browser', { skip }, () => {
     await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 6")');
     await evalJs('document.querySelector(".mk-scroll").scrollLeft = 0');
     await shoot('make-390.png', 390, 844);
+  });
+
+  // Last: it leaves the Make screen for Home, whose answers this fake server does not have.
+  it('after leaving the screen no more /make polls are sent', async () => {
+    await openMake();
+    await sleep(400);
+    await evalJs('location.hash = "#/home"');
+    await wait('document.querySelector(".make-page") === null');
+    const reads = callsTo(`GET /api/content/${ID}/make`).length;
+    await sleep(3600);
+    assert.equal(callsTo(`GET /api/content/${ID}/make`).length, reads, 'the poll stopped with the screen');
   });
 });

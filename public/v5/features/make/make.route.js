@@ -39,8 +39,7 @@ function wireRefresh(ctx, box) {
     const a = await ctx.refresher.refresh();
     if (a && box.alive) box.state = nextState(box.state, a.make, { estimates: a.estimates, preflight: box.preflight });
   };
-  ctx.refreshAfterChange = async () => {
-    if (ctx.poller.stopped) return;
+  ctx.refreshAfterChange = async () => { // always one read after a change, even when polling had stopped on a 4xx
     try { await ctx.refresh(); ctx.set({ pollError: '', pollFix: '' }); } catch (err) { refreshFailed(ctx, err); }
   };
   ctx.poller = createPoller({
@@ -96,7 +95,7 @@ function createLoader(ctx) {
       ctx.adopt(s, got.preflight);
       ctx.drawer.mountShell();
       ctx.draw();
-      ctx.poller.kick();
+      ctx.poller.resume(); // Try again after a stop starts the polling over
       loadWave(ctx);
     } catch (err) {
       if (ctx.alive()) ctx.view.innerHTML = String(errorView(fmt(M.loadFailed, { why: plainError(err) })));
@@ -142,7 +141,7 @@ function createEvents(ctx, loader) {
     if (ctx.state) route(el.dataset);
   }
   function onKey(ev) {
-    if (!ctx.state || player.onKey(ev)) return;
+    if (!ctx.state || ctx.ui.playOpen) return; // the preview's own keys listen on the document (make.play.js)
     if (ev.key === 'Escape' && ctx.ui.oneOpen) { ev.preventDefault(); closeOne(); return; }
     if (!ev.target.closest?.('[data-shot]') || ev.altKey || ev.ctrlKey || ev.metaKey) return;
     const next = moveSelection(ctx.state.lines.map((l) => l.lineId), ctx.ui.selected, ev.key);

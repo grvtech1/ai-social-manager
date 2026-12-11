@@ -17,9 +17,10 @@ export function afterFailure(err, failures) {
 
 /**
  * deps = { tick (async, throws on failure), active () -> a shot is queued or making, hidden () -> the tab is hidden,
- * onFail (err, verdict), schedule (fn, ms), cancel (handle) }. kick() (re)starts the wait; stop() ends it for good.
+ * onFail (err, verdict), report (err: the page's error report), schedule (fn, ms), cancel (handle) }. kick() (re)starts
+ * the wait; stop() ends it until resume() (a change went through, or Try again), which also forgets the back-off.
  */
-export function createPoller({ tick, active, hidden, onFail, schedule = setTimeout, cancel = clearTimeout }) {
+export function createPoller({ tick, active, hidden, onFail, report = (e) => globalThis.reportError?.(e), schedule = setTimeout, cancel = clearTimeout }) {
   let timer = null;
   let failures = 0;
   let stopped = false;
@@ -41,13 +42,14 @@ export function createPoller({ tick, active, hidden, onFail, schedule = setTimeo
       const verdict = afterFailure(err, failures + 1);
       if (verdict.stop) stopped = true;
       else failures += 1;
-      onFail(err, verdict);
+      try { onFail(err, verdict); } catch (again) { report(again); } // a broken redraw never ends the polling silently
     } finally {
       ticking = false;
     }
     kick();
   }
-  return Object.freeze({ kick, stop: () => { stopped = true; clear(); }, get stopped() { return stopped; } });
+  const resume = () => { stopped = false; failures = 0; kick(); };
+  return Object.freeze({ kick, resume, stop: () => { stopped = true; clear(); }, get stopped() { return stopped; } });
 }
 
 /**

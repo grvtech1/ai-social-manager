@@ -23,7 +23,8 @@ function createRunner(ctx) {
         let failed = null;
         try { await task(); } catch (err) { failed = err; }
         ctx.refresher.wrote(); // a refresh that began before this change is dropped
-        await ctx.refreshAfterChange();
+        if (!failed) ctx.poller.resume(); // the server took a change: polling (stopped on a 4xx) starts over
+        await ctx.refreshAfterChange(); // a 4xx here stops it again
         ctx.set({ busy: false, remaking: null, ...(failed ? { error: { where, ...errorParts(failed) } } : {}) });
         ctx.draw();
         ctx.poller.kick();

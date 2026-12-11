@@ -109,6 +109,36 @@ test('never two rounds at once: a kick during a round waits for it; at most one 
   assert.equal(clock.q.length, 0);
 });
 
+test('resume() after a 4xx stop: polling starts again with the 3 s wait (a change went through, or Try again)', async () => {
+  let fail = true;
+  const { p, clock } = poller({ tick: async () => { if (fail) throw failing(401); } });
+  p.kick();
+  await clock.fire();
+  assert.equal(p.stopped, true);
+  fail = false;
+  p.resume();
+  assert.equal(p.stopped, false);
+  assert.equal(clock.q.length, 1);
+  assert.equal(clock.q[0].ms, POLL_MS, 'the wait starts over');
+  const backed = poller({ tick: async () => { throw failing(503); } });
+  backed.p.kick();
+  await backed.clock.fire();
+  assert.equal(backed.clock.q[0].ms, 6000);
+  backed.p.resume();
+  assert.equal(backed.clock.q[0].ms, POLL_MS, 'resume also forgets the back-off');
+  assert.equal(backed.clock.q.length, 1);
+});
+
+test('a failure report that throws (a broken redraw) never stops the polling; it goes to the page\'s error report', async () => {
+  const reported = [];
+  const clock = fakeClock();
+  const p = createPoller({ tick: async () => { throw failing(503); }, active: () => true, hidden: () => false, onFail: () => { throw new Error('draw broke'); }, report: (e) => reported.push(e.message), schedule: clock.schedule, cancel: clock.cancel });
+  p.kick();
+  await clock.fire();
+  assert.deepEqual(reported, ['draw broke']);
+  assert.equal(clock.q.length, 1, 'the next round is still scheduled');
+});
+
 test('refresher: an answer that started before the last change finished is dropped (null)', async () => {
   let resolveLoad;
   const r = createRefresher(() => new Promise((res) => { resolveLoad = res; }));
