@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ownPath, ownFile, FRAME_PREFIXES } from '../public/v5/core/own-path.js';
 import { previewView, coverView } from '../public/v5/features/post/post.view.js';
+import { previewView as previewView_edit } from '../public/v5/features/edit/preview.view.js';
 import { coverChoices } from '../public/v5/features/post/cover.model.js';
 
 test('ownPath: only a path under /files/, /api/takes/ or /v5/looks/ (with something after it)', () => {
@@ -37,6 +38,14 @@ test('ownFile (the Post screen): only /files/ addresses, by the same rules', () 
   assert.equal(ownFile('/api/takes/a/frame'), false);
   assert.equal(ownFile('/files/%252e%252e/x'), false);
   assert.equal(ownFile('/files/../x'), false);
+});
+
+test('the Edit preview uses it too: a refused video or poster address draws no video / no poster', () => {
+  assert.match(String(previewView_edit({ url: '/files/r/final.mp4', poster: '/api/takes/ast_1/frame?t=1' })), /<video[^>]*src="\/files\/r\/final\.mp4"[^>]*poster="\/api\/takes\/ast_1\/frame\?t=1"/);
+  assert.doesNotMatch(String(previewView_edit({ url: '/files/%252e%252e/x.mp4' })), /<video/);
+  assert.doesNotMatch(String(previewView_edit({ url: '/files/../x.mp4' })), /<video/);
+  assert.doesNotMatch(String(previewView_edit({ url: '/files/r/final.mp4', poster: '/api/takes/%2e%2e/x' })), /poster=/);
+  assert.doesNotMatch(String(previewView_edit({ url: '/files/r/final.mp4', poster: '/api/takes/a/../x' })), /poster=/);
 });
 
 test('the Post preview and the cover buttons use it: a refused address draws no video and no picture', () => {

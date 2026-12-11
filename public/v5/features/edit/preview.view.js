@@ -2,12 +2,12 @@
 // its play bar, the length before and after cuts, the platform chips, and the captions look: Clean or Bold yellow
 // (captions.set highlightStyle 'none' / 'highlighter'; there is no captions-off in the package, so no "None").
 import { html } from '../../core/html.js';
+import { ownFile, ownPath } from '../../core/own-path.js'; // the one allow-list for media addresses
 import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';
 
 const E = STRINGS.edit;
-const ownFile = (url) => typeof url === 'string' && url.startsWith('/files/');
-const ownStill = (url) => typeof url === 'string' && url.startsWith('/api/takes/');
+const ownStill = (url) => ownPath(url, ['/api/takes/']) !== null;
 const CAPTIONS = Object.freeze([['clean', E.capClean], ['bold', E.capBold]]);
 
 /** { url, poster (a still of the take), length: '1:12 → 0:54', chips: readiness(rows), captions, playing } -> the column. */
