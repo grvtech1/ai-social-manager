@@ -80,7 +80,8 @@ function looksActions(ctx, run) {
   });
   const undoPick = (pickId) => run('looks', `undo:${pickId}`, async () => {
     const a = await ctx.calls.undo(ctx.id, pickId);
-    const kept = Number.isInteger(a?.kept) && a.kept > 0 ? (a.kept === 1 ? M.keptOne : fmt(M.keptMany, { n: a.kept })) : '';
+    const n = Array.isArray(a?.kept) ? a.kept.length : 0; // the server sends the ids of the lines he changed since (undo-look.js)
+    const kept = n > 0 ? (n === 1 ? M.keptOne : fmt(M.keptMany, { n })) : '';
     ctx.set({ note: { kind: 'done', text: `${M.undone}${kept}` }, ...withSession(ctx, { mixPickId: null }) });
   });
   const makeRest = () => run('looks', 'rest', async () => { for (const c of heavyNotMade(ctx.state)) await ctx.calls.remake(ctx.id, c.lineId); });

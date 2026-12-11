@@ -67,7 +67,7 @@ test('remake, setLook, plan, undo and waveform use their paths; ids are encoded;
     [`POST /api/content/${encodeURIComponent(odd)}/shots/l4/remake`]: { shot: { lineId: 'l4', look: '3d', state: 'queued', position: 2, ahead: [] }, job: 'job_1' },
     [`PUT /api/content/${encodeURIComponent(odd)}/looks/l4`]: { line: { lineId: 'l4', look: 'screen', rev: 3 } },
     [`POST /api/content/${encodeURIComponent(odd)}/looks/plan`]: { planned: 2, pickId: 'pck_p' },
-    [`POST /api/ai-picks/pck_1/undo?content=${encodeURIComponent(odd)}`]: { restored: 8, kept: 1 },
+    [`POST /api/ai-picks/pck_1/undo?content=${encodeURIComponent(odd)}`]: { restored: 8, kept: ['sc_1'] },
     'GET /api/assets/ast_v/waveform': FIX.waveform,
   };
   const { api, calls } = fakeApi(answers);
@@ -80,7 +80,7 @@ test('remake, setLook, plan, undo and waveform use their paths; ids are encoded;
   assert.deepEqual(calls.at(-1).body, { look: 'screen', rev: 2 });
   assert.equal((await c.plan(odd)).planned, 2);
   assert.deepEqual(calls.at(-1).body, {});
-  assert.deepEqual(await c.undo(odd, 'pck_1'), { restored: 8, kept: 1 });
+  assert.deepEqual(await c.undo(odd, 'pck_1'), { restored: 8, kept: ['sc_1'] });
   assert.deepEqual(calls.at(-1).body, {});
   assert.equal((await c.waveform('ast_v')).peaks.length, FIX.waveform.peaks.length);
 });

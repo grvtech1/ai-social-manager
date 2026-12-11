@@ -58,7 +58,7 @@ function apiAnswers(state) {
     'GET /api/preflight': FIX.preflight,
     [`GET /api/assets/${FIX.make.voice.assetId}/waveform`]: FIX.waveform,
     [`POST /api/content/${ID}/looks/mix`]: (body) => (body?.mode === 'one' ? { ...FIX.mixAnswer, pickId: 'pck_fixture00000003', skipped: [] } : FIX.mixAnswer),
-    'POST /api/ai-picks/pck_fixture00000002/undo': { restored: 7, kept: 1 },
+    'POST /api/ai-picks/pck_fixture00000002/undo': { restored: 7, kept: ['sc_fixture_3'] },
     [`POST /api/content/${ID}/shots/l2/remake`]: remake('l2'),
     [`POST /api/content/${ID}/shots/l3/remake`]: remake('l3'),
   };
