@@ -7,7 +7,7 @@ import { isLook } from './catalog.js';
 import { EMPTY_LINE_HASH, HASH_FORMAT, wordsSimilar } from './text-hash.js';
 
 const SOURCES = ['ai', 'owner'];
-const ENTRIES_MAX = 200;
+const ENTRIES_MAX = 50; // a script has at most 10 lines; 50 full-size rows stay inside the 64 KB an AI pick may hold
 const STALE = "This line's look changed in another window. Reload.";
 const REASON_MAX = 300;
 const WORDS_MAX = 400;
@@ -89,7 +89,7 @@ export function restoreRow(db, contentId, lineId, expectedRev, row) {
 
 /**
  * Write a batch of looks in one transaction (all or nothing; inside a caller's transaction it joins it).
- * entries (at most 200): [{ lineId, look, reason?, textHash, words, rev }] where rev is the row's rev now (0 when new), textHash
+ * entries (at most 50): [{ lineId, look, reason?, textHash, words, rev }] where rev is the row's rev now (0 when new), textHash
  * is lineHash of the line and `words` are its normalised words (wordsOf in text-hash.js; '' only for a line with no words).
  * options: { source: 'ai'|'owner' (default 'ai'), actor (default 'ai', passed back for the ai_picks row), reason (default
  *   for entries without one), replaceOwner (default false) }.

@@ -213,12 +213,15 @@ test('the text hash must be the 16 hex characters lineHash makes', () => {
   assert.equal(listRows(db, C).length, 0);
 });
 
-test('a batch is at most 200 entries', () => {
+// 50 rows of at most ~500 bytes each stay inside the 64 KB an AI pick may hold (a script has at most 10 lines anyway).
+test('a batch is at most 50 entries, and 50 full-size rows fit in one AI pick', () => {
   const db = freshDb('looks-repo');
-  const many = (n) => Array.from({ length: n }, (_, i) => entry(`s${i}`, 'face'));
-  assert.throws(() => plan(db, many(201)), (e) => e.status === 422 && /200/.test(e.message));
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ ...entry(`line-${String(i).padStart(2, '0')}`, 'face'), reason: 'r'.repeat(300), words: 'w'.repeat(400) }));
+  assert.throws(() => plan(db, many(51)), (e) => e.status === 422 && /50/.test(e.message));
   assert.equal(listRows(db, C).length, 0);
-  assert.equal(plan(db, many(200)).after.length, 200);
+  const done = plan(db, many(50));
+  assert.equal(done.after.length, 50);
+  assert.ok(JSON.stringify(done.after).length < 64 * 1024, 'the rows of one batch fit the pick cap');
 });
 
 test('restoreRow re-checks the write rules: an AI row for Paper drawing, long ids, bad hashes and long text are refused', () => {
