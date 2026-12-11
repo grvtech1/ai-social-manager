@@ -2,10 +2,11 @@
 // each refusal says what to do. Your face and Text card are ready at once (no job, no cost); Real screen queues one shot.render job.
 // Nothing here adds a version, changes a look, takes an approval back or records a pick: a remake only adds a job row.
 //   remakeShot(ctx, contentId, lineId, { look? }, { checks, deps }) -> { status: 200 | 202, data: { shot, job } }
-// 404 unknown video or line; 409 not_make_video / no script, no_look, look_unavailable, shot_job_exists, shot_queue_full, remake_cap.
+// 404 unknown video or line; 409 not_make_video / no script, no_look, look_unavailable, shot_job_exists, shot_queue_full, remake_cap, clip_limit (a third AI clip line), clip_run_active (one AI clip at a time).
 import { AppError, notFound } from '../core/errors.js';
 import { currentVersion } from '../content/store.js';
-import { REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from './limits.js';
+import { clipLinesOf, clipRunCounts } from './clip-rows.js';
+import { CLIPS_PER_MIX, REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from './limits.js';
 import { readEnvironment } from './make-state.js';
 import { scriptVersion } from './mix-service.js';
 import { adapterFor, shotStatus, startShot } from './shot-render.js';
@@ -40,7 +41,8 @@ function load(db, shot) {
   );
   const waiting = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND status IN ('queued', 'running')`, ...own).n;
   const remade = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND ${VERSION} AND (status != 'cancelled' OR started_at IS NOT NULL)`, ...own, shot.versionId).n;
-  return { active, waiting, remade };
+  const clips = clipRunCounts(db, { contentId: shot.contentId, versionId: shot.versionId }); // AI clip runs share the two caps
+  return { active, waiting: waiting + clips.waiting, remade: remade + clips.made };
 }
 
 function assertRoom(db, shot) {
@@ -48,6 +50,13 @@ function assertRoom(db, shot) {
   if (active) throw refuse('shot_job_exists', 'This shot is already being made.', 'Wait for it to finish.', { jobId: active.id });
   if (waiting >= WAITING_PER_VIDEO) throw refuse('shot_queue_full', `${WAITING_PER_VIDEO} shots of this video are waiting already.`, 'Wait for one to finish, then make this shot again.');
   if (remade >= REMAKES_PER_VIDEO) throw refuse('remake_cap', `You have made ${REMAKES_PER_VIDEO} shots again for this video.`, 'Open Post with the shots you have.');
+}
+
+/** A video has at most CLIPS_PER_MIX AI clips (the same number as one "Mix looks for me" may plan): a new clip line is refused past it. */
+function assertClipRoom(db, shot, { pkg, n }) {
+  const lines = clipLinesOf(db, { contentId: shot.contentId, versionId: shot.versionId, pkg });
+  if (lines.has(shot.lineId) || lines.size < CLIPS_PER_MIX) return;
+  throw refuse('clip_limit', `This video can have at most ${CLIPS_PER_MIX} AI clips. Choose another look for shot ${n}.`, 'Pick another look for this shot, or make one of the clips again.', { shot: n });
 }
 
 /**
@@ -72,7 +81,7 @@ const summary = (db, shot) => {
 export async function remakeShot(ctx, contentId, lineId, body, { checks, deps }) {
   const { db } = ctx;
   scriptVersion(db, contentId);
-  const { view, availability } = await readEnvironment(ctx, contentId, { canWrite: true, checks, deps });
+  const { view, pkg, availability } = await readEnvironment(ctx, contentId, { canWrite: true, checks, deps });
   const index = view.lines.findIndex((l) => l.lineId === lineId);
   if (index < 0) throw notFound('Shot');
   const line = view.lines[index];
@@ -88,6 +97,7 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
   }
   return db.tx(() => {
     assertRoom(db, shot);
+    if (look === 'clip') assertClipRoom(db, shot, { pkg, n: line.n });
     const { job } = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot), written: body.shot ?? null });
     return { status: 202, data: { shot: summary(db, shot), job: { id: job.id, status: job.status } } };
   });

@@ -4,7 +4,8 @@
 //     state: 'none' | 'queued' | 'making' | 'ready' | 'failed' | 'gone'; clip = { assetId, prompt, show: 'full' | 'half' } when ready.
 //   withClipStates(db, { contentId, versionId, shots }) -> the shots of shot-rows.js with the clip lines read from the runs
 //   readyClips(db, { contentId, versionId, lineIds }) -> frozen { lineId: clip } for the lines whose clip is made
-import fs from 'node:fs';
+//   clipRunActive / activeClipLines / clipRunCounts / clipLinesOf: what the runs of one video hold, for the one-run rule, the caps and the 2-clip limit
+import { clipPath } from './clip-files.js';
 import { starterShot } from '../cloud/ai-clips-rules.js';
 import { parseJson } from '../core/util.js';
 import { plainFailure } from './shot-rows.js';
@@ -21,7 +22,7 @@ const failed = (raw) => result('failed', { error: Object.freeze({ message: plain
 
 /** The newest run of this video, for this script version, that has a point for the line: { run, task } or null. */
 function newestRun(db, { contentId, versionId, lineId }) {
-  const rows = db.all('SELECT status, tasks_json, result_json, error FROM ai_clip_runs WHERE content_id = ? AND version_id = ? ORDER BY created_at DESC, id DESC LIMIT ?', contentId, versionId, RECENT_RUNS);
+  const rows = db.all("SELECT status, tasks_json, result_json, error FROM ai_clip_runs WHERE content_id = ? AND version_id = ? AND status != 'cancelled' ORDER BY created_at DESC, id DESC LIMIT ?", contentId, versionId, RECENT_RUNS);
   for (const run of rows) {
     const task = list(parseJson(run.tasks_json, [])).find((t) => t?.sceneId === lineId);
     if (task) return { run, task };
@@ -32,7 +33,7 @@ function newestRun(db, { contentId, versionId, lineId }) {
 /** The clip's asset is still a clip of this video and its file can be opened. */
 function assetThere(db, contentId, assetId) {
   const row = typeof assetId === 'string' ? db.get("SELECT path FROM assets WHERE id = ? AND kind = 'ai_video' AND content_id = ?", assetId, contentId) : null;
-  return Boolean(row?.path && fs.existsSync(row.path));
+  return clipPath(row?.path) !== null;
 }
 
 /** Why the run left no clip for the line: what the run said of the line, else of the whole run. */
@@ -75,4 +76,39 @@ export function withClipStates(db, { contentId, versionId, shots, pkg = null }) 
 export function readyClips(db, { contentId, versionId, lineIds }) {
   const found = lineIds.map((lineId) => [lineId, clipRowState(db, { contentId, versionId, lineId }).clip]).filter(([, clip]) => clip);
   return Object.freeze(Object.fromEntries(found));
+}
+
+// ---- counts and limits (the runs of one video) ----
+
+const ACTIVE = Object.freeze(Object.keys(STATE_OF));
+const IS_ACTIVE = `status IN (${ACTIVE.map(() => '?').join(', ')})`;
+const IS_PREVIEW = "CASE WHEN json_valid(tasks_json) THEN EXISTS (SELECT 1 FROM json_each(tasks_json) WHERE json_extract(value, '$.preview') = 1) ELSE 0 END = 1";
+const sceneIds = (tasksJson) => list(parseJson(tasksJson, [])).map((t) => t?.sceneId).filter((id) => typeof id === 'string');
+
+/** A clip run of this video is queued or making (any script version: the cloud allows one run at a time per video). */
+export function clipRunActive(db, contentId) {
+  return Boolean(db.get(`SELECT 1 AS found FROM ai_clip_runs WHERE content_id = ? AND ${IS_ACTIVE} LIMIT 1`, contentId, ...ACTIVE));
+}
+
+/** The line ids that a queued or making clip run of this script version holds. */
+export function activeClipLines(db, { contentId, versionId }) {
+  const rows = db.all(`SELECT tasks_json FROM ai_clip_runs WHERE content_id = ? AND version_id = ? AND ${IS_ACTIVE}`, contentId, versionId, ...ACTIVE);
+  return Object.freeze([...new Set(rows.flatMap((r) => sceneIds(r.tasks_json)))]);
+}
+
+/**
+ * What AI clip runs add to the caps of the shot jobs (remake-service): `made` = preview runs of this script version that were not
+ * cancelled (shots made again); `waiting` = preview runs of this video that are queued or making.
+ */
+export function clipRunCounts(db, { contentId, versionId }) {
+  const made = db.get(`SELECT COUNT(*) AS n FROM ai_clip_runs WHERE content_id = ? AND version_id = ? AND status != 'cancelled' AND ${IS_PREVIEW}`, contentId, versionId).n;
+  const waiting = db.get(`SELECT COUNT(*) AS n FROM ai_clip_runs WHERE content_id = ? AND ${IS_ACTIVE} AND ${IS_PREVIEW}`, contentId, ...ACTIVE).n;
+  return Object.freeze({ made, waiting });
+}
+
+/** The lines that use one of the clips a video may have: a run of this script version (not cancelled) or a clip the script shows now. */
+export function clipLinesOf(db, { contentId, versionId, pkg }) {
+  const rows = db.all("SELECT tasks_json FROM ai_clip_runs WHERE content_id = ? AND version_id = ? AND status != 'cancelled'", contentId, versionId);
+  const shown = list(pkg?.scenes).filter((s) => s?.broll?.kind === 'ai').map((s) => s.id);
+  return new Set([...rows.flatMap((r) => sceneIds(r.tasks_json)), ...shown]);
 }

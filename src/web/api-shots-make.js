@@ -11,6 +11,7 @@ import { paths } from '../config.js';
 import { AppError, invalid } from '../core/errors.js';
 import { getItem, currentVersion } from '../content/store.js';
 import { LOOK_KEYS, isLook } from '../looks/catalog.js';
+import { clipPath } from '../looks/clip-files.js';
 import { findPreview, previewsRoot } from '../looks/preview-files.js';
 import { remakeShot } from '../looks/remake-service.js';
 import { ok, readJson, serveFile, sniffMedia } from './http.js';
@@ -45,14 +46,15 @@ function parseRemake(raw) {
 function clipFile(db, contentId, assetId) {
   getItem(db, contentId);
   const row = db.get("SELECT path FROM assets WHERE id = ? AND content_id = ? AND kind = 'ai_video'", assetId, contentId);
+  const real = clipPath(row?.path); // the path is judged, then its real path; only then is the file looked into
   let kind = null;
   try {
-    kind = row?.path ? sniffMedia(row.path) : null;
+    kind = real ? sniffMedia(real) : null;
   } catch {
     kind = null;
   }
   if (kind !== 'mp4') throw new AppError('not_found', 'The AI clip of this shot is gone.', { status: 404, hint: 'Make this shot again.' });
-  return row.path;
+  return real;
 }
 
 const gone = () => new AppError('not_found', 'The picture of this shot is gone.', { status: 404, hint: 'Make this shot again.' });

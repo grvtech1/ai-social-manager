@@ -99,7 +99,18 @@ function looksActions(ctx, run) {
     const kept = n > 0 ? (n === 1 ? M.keptOne : fmt(M.keptMany, { n })) : '';
     ctx.set({ note: { kind: 'done', text: `${M.undone}${kept}` }, ...withSession(ctx, { mixPickId: null }) });
   });
-  const makeRest = () => run('looks', 'rest', async () => { for (const c of heavyNotMade(ctx.state)) await ctx.calls.remake(ctx.id, c.lineId); });
+  /** One refused shot does not stop the others: the one-run refusal of an AI clip is skipped (the clip waits), any other refusal is shown after the rest were asked. */
+  const makeRest = () => run('looks', 'rest', async () => {
+    let first = null;
+    for (const c of heavyNotMade(ctx.state)) {
+      try {
+        await ctx.calls.remake(ctx.id, c.lineId);
+      } catch (err) {
+        if (err?.code !== 'clip_run_active') first = first ?? err;
+      }
+    }
+    if (first) throw first;
+  });
   const plan = () => run('looks', 'plan', () => ctx.calls.plan(ctx.id));
   return { mix, oneLook, undoPick, makeRest, plan };
 }

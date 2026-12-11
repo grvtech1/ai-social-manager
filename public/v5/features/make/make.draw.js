@@ -27,6 +27,12 @@ export function focusKey(el) {
   return k ? `[data-${k}="${CSS.escape(d[k])}"]` : null;
 }
 
+const TYPED = '[data-shottext]'; // the box "What the clip shows": its text is not in the markup he sees until the next redraw
+/** The selection of the box he is typing in, or null for any other control. */
+function caretOf(el) {
+  return el?.matches?.(TYPED) ? { start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection ?? 'none' } : null;
+}
+
 /** ctx = { state, ui, here() }. */
 export function createDrawer(view, ctx) {
   const drawn = new Map(); // slot -> the markup written last
@@ -37,11 +43,15 @@ export function createDrawer(view, ctx) {
     if (!slot || drawn.get(sel) === text) return;
     const had = slot.contains(document.activeElement);
     const key = had ? focusKey(document.activeElement) : null;
+    const caret = had ? caretOf(document.activeElement) : null; // a box he is typing in keeps its caret through a poll redraw
     const lefts = KEEP_SCROLL.map((s) => slot.querySelector(s)?.scrollLeft ?? 0);
     slot.innerHTML = text;
     drawn.set(sel, text);
     KEEP_SCROLL.forEach((s, i) => { const el = slot.querySelector(s); if (el) el.scrollLeft = lefts[i]; });
-    if (had) ((key && slot.querySelector(key)) || (FALLBACK[sel] && slot.querySelector(FALLBACK[sel])))?.focus({ preventScroll: true });
+    if (!had) return;
+    const next = (key && slot.querySelector(key)) || (FALLBACK[sel] && slot.querySelector(FALLBACK[sel]));
+    next?.focus({ preventScroll: true });
+    if (caret && next?.matches(TYPED)) next.setSelectionRange(caret.start, caret.end, caret.direction);
   }
   function draw() {
     const { ui } = ctx;

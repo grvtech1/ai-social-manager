@@ -144,6 +144,15 @@ export const hasActiveShot = (state) => shotCards(state).some((c) => ACTIVE.has(
 /** The numbers of the shots that are not ready (Next: Post names them). */
 export const notReadyNumbers = (state) => shotCards(state).filter((c) => c.kind !== 'ready').map((c) => c.n);
 
-/** Heavy shots that are not made and can be made now ("Make the rest"). An AI clip that still needs its shot written waits for him. */
-export const heavyNotMade = (state) => shotCards(state).filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && state.availability[c.look]?.available === true
-  && !(c.look === 'clip' && shotOf(state, c.lineId, 'clip')?.needsShot === true));
+/**
+ * Heavy shots that are not made and can be made now ("Make the rest"). An AI clip that still needs its shot written waits for him.
+ * The cloud makes one AI clip at a time per video: at most the first clip line is started, and none while a clip is queued or making.
+ */
+export function heavyNotMade(state) {
+  const cards = shotCards(state);
+  const startable = cards.filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && state.availability[c.look]?.available === true
+    && !(c.look === 'clip' && shotOf(state, c.lineId, 'clip')?.needsShot === true));
+  const clipBusy = cards.some((c) => c.look === 'clip' && ACTIVE.has(c.kind));
+  const oneClip = clipBusy ? [] : startable.filter((c) => c.look === 'clip').slice(0, 1);
+  return Object.freeze(startable.filter((c) => c.look !== 'clip' || oneClip.includes(c)));
+}
