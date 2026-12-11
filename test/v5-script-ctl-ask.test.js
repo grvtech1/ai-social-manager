@@ -116,7 +116,50 @@ test('a job that takes too long: the box stops waiting and says to look again la
   await env.tick(); await env.tick(); await env.tick();
   await done;
   assert.equal(env.ctl.ui.askBusy, false);
-  assert.equal(env.ctl.ui.askError, 'The script is still being written. Reload in a few minutes to see it.');
+  assert.equal(env.ctl.ui.stillWriting, true);
+  assert.equal(env.ctl.ui.stateError, 'Still writing. Check again in a minute.');
+  assert.equal(env.ctl.state.script.state, 'writing', 'the screen read the script again at the end of the wait: it is not stale');
+});
+
+test('after the wait ran out: no second rewrite can start, and Reload (when the job is done) frees the box again', async () => {
+  const env = await started();
+  env.ctl.askInput('Make it 30 s');
+  env.ctl.ask();
+  const done = env.ctl.askConfirm();
+  await settle();
+  await env.tick(); await env.tick(); await env.tick();
+  await done;
+  const writes = env.calls('regenerate').length;
+  env.ctl.askInput('Another change');
+  env.ctl.ask();
+  await env.ctl.askConfirm();
+  await env.ctl.fix('write');
+  await env.ctl.fix('retry');
+  assert.equal(env.calls('regenerate').length, writes, 'a script is still being written: nothing more is sent');
+  const waiting = String(scriptView(env.ctl.state, env.ctl.viewUi(), { id: 'cnt_1' }));
+  assert.match(waiting, /Still writing\. Check again in a minute\./);
+  assert.match(waiting, /data-act="reload"/);
+  finish(env);
+  await env.ctl.fix('reload');
+  assert.equal(env.ctl.ui.stillWriting, false);
+  assert.equal(env.ctl.ui.stateError, '');
+  assert.equal(env.ctl.state.script.state, 'ready');
+});
+
+test('a screen that was left waiting and timed out while its reload failed keeps the box and Write locked, with a Reload in sight', async () => {
+  const env = await started();
+  env.ctl.askInput('Make it 30 s');
+  env.ctl.ask();
+  const done = env.ctl.askConfirm();
+  await settle();
+  env.impl.load = async () => { throw apiError('Down', { status: 503 }); };
+  await env.tick(); await env.tick(); await env.tick();
+  await done;
+  assert.equal(env.ctl.state.script.state, 'ready', 'the old script is still drawn');
+  const html = String(scriptView(env.ctl.state, env.ctl.viewUi(), { id: 'cnt_1' }));
+  assert.match(html, /id="ask-text"[^>]* disabled/);
+  assert.match(html, /Still writing\. Check again in a minute\./);
+  assert.match(html, /data-act="reload"/);
 });
 
 test('a rewrite that cannot start shows the server\'s plain reason and the words stay in the box', async () => {

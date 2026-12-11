@@ -31,7 +31,7 @@ export function scriptView(state, ui = {}, { id }) {
   const model = stateModel(state.script, { id, lineCount: state.lines.length });
   if (model) {
     const strip = ui.fixStep === 'warn' ? askConfirm(state) : null;
-    return html`<div class="script-page">${top}${stateView(model, { busy: ui.stateBusy === true, canWrite: state.canWrite, error: ui.stateError ?? '', strip })}</div>`;
+    return html`<div class="script-page">${top}${stateView(model, { busy: ui.stateBusy === true, canWrite: state.canWrite, locked: ui.stillWriting === true, error: ui.stateError ?? '', strip })}</div>`;
   }
   const notes = lookNotes(state, { planning: ui.planning === true, undone: ui.undone === true });
   return html`<div class="script-page">${top}${headView(state)}

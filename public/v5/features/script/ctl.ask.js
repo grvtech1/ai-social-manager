@@ -28,7 +28,11 @@ export function askActions(ctx, looks) {
   /** After a job: read the new script, and plan its lines once. Returns false when it ended without a new script. */
   async function finishJob(outcome, errorKey) {
     if (outcome === 'stopped' || !ctx.alive) return;
-    if (outcome === 'timeout') { ctx.update({ askBusy: false, stateBusy: false, [errorKey]: stillWriting }); return; }
+    if (outcome === 'timeout') {
+      await ctx.reload(); // the screen must not stay on what it saw before the wait
+      if (ctx.alive) ctx.update({ askBusy: false, stateBusy: false, stillWriting: true, stateError: stillWriting });
+      return;
+    }
     ctx.planTried = false;
     await ctx.reload();
     if (!ctx.alive) return;
@@ -67,7 +71,7 @@ export function askActions(ctx, looks) {
   };
 
   function ask() {
-    if (!ctx.canWrite() || ctx.ui.askBusy) return;
+    if (!ctx.canWrite() || ctx.ui.askBusy || ctx.ui.stillWriting) return;
     const checked = checkAsk(ctx.ui.askText);
     if (!checked.ok) { ctx.update({ askError: checked.error, askStep: 'edit' }); return; }
     ctx.focusSel = selector('data-ask', 'confirm');
@@ -76,7 +80,7 @@ export function askActions(ctx, looks) {
 
   /** Confirm of either strip: the ask box's, or the state panel's (Write the script, Try again). */
   async function askConfirm() {
-    if (!ctx.canWrite()) return;
+    if (!ctx.canWrite() || ctx.ui.stillWriting) return;
     if (ctx.ui.askStep === 'warn' && !ctx.ui.askBusy) {
       const checked = checkAsk(ctx.ui.askText); // the words are checked again: the box may have been emptied since Send
       if (!checked.ok) { ctx.update({ askError: checked.error, askStep: 'edit' }); return; }
@@ -86,10 +90,18 @@ export function askActions(ctx, looks) {
 
   const askCancel = () => ctx.update({ askStep: 'edit', fixStep: null });
 
+  /** Reload: reads the script again; after a wait that ran out, the box is freed only when the server no longer says "writing". */
+  async function reloadScript() {
+    const read = await ctx.reload();
+    if (!read || !ctx.alive || !ctx.ui.stillWriting) return;
+    const writing = ctx.state?.script.state === 'writing';
+    ctx.update({ stillWriting: writing, stateError: writing ? ctx.ui.stateError : '' });
+  }
+
   /** The state panel's button: write, retry (a new script), or reload. A script that exists, or an OK, means the strip first. */
   async function fix(action) {
-    if (action === 'reload') { await ctx.reload(); return; }
-    if (!ctx.canWrite() || ctx.ui.stateBusy || (action !== 'write' && action !== 'retry')) return;
+    if (action === 'reload') { await reloadScript(); return; }
+    if (!ctx.canWrite() || ctx.ui.stateBusy || ctx.ui.stillWriting || (action !== 'write' && action !== 'retry')) return;
     const s = ctx.state;
     if (s.script.state === 'ready' || s.approval.approved) { ctx.focusSel = selector('data-ask', 'confirm'); ctx.update({ fixStep: 'warn', stateError: '' }); return; }
     await rewrite(undefined, 'fix');

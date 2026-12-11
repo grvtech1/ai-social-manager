@@ -9,7 +9,7 @@ export const DEFAULT_UI = Object.freeze({
   planning: false, undone: false, noteBusy: false, noteMessage: '', noteError: '',
   hookStep: null, hookBusy: false, hookMessage: '', hookError: '',
   askText: '', askStep: 'edit', askBusy: false, askError: '',
-  stateBusy: false, stateError: '', fixStep: null,
+  stateBusy: false, stateError: '', fixStep: null, stillWriting: false,
 });
 
 /** A CSS attribute selector for a focus hint; null when the value is not a plain id. */
