@@ -24,6 +24,9 @@ export const loadCoverPicks = async (api, id) => {
   return Array.isArray(answer?.picks) ? answer.picks : [];
 };
 
+/** true on the laptop, false on the phone: the looks answer's own flag (P1B). Unreadable counts as the phone, so no Undo is offered by mistake. */
+export const loadCanWrite = async (api, id) => (await api('GET', `/api/content/${enc(id)}/looks`).catch(() => null))?.canWrite === true;
+
 export const postApi = (api) => Object.freeze({
   // Puts back what the AI chose; the server needs the video's id too (422 without it).
   undoPick: (id, pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo?content=${enc(id)}`, {}),

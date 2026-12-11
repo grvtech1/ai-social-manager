@@ -1,6 +1,7 @@
 // App v5 P1B (PR B4): the GET /api/content/:id/looks answer (P1B-PLAN section 3) -> one plain, deeply frozen screen state.
 // Nothing here throws on a damaged answer: it gives an empty state that says 'unknown', and the screen shows a Reload.
 import { LOOKS } from '../home/home.model.js';
+import { ownPath } from '../../core/own-path.js';
 
 const KNOWN_LOOKS = new Set(LOOKS.map((l) => l.key));
 const FRAME_KINDS = new Set(['take', 'page', 'card', 'sample', 'none']);
@@ -11,12 +12,6 @@ const int = (v, fallback) => (Number.isInteger(v) && v >= 0 ? v : fallback);
 const seconds = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 const array = (v) => (Array.isArray(v) ? v : []);
 
-/** Only an address under a known folder of this app reaches an <img>: never another site, a protocol or another path. */
-const FRAME_PREFIXES = Object.freeze(['/files/', '/api/takes/', '/v5/looks/']);
-const ownPath = (url) => {
-  if (typeof url !== 'string' || !/^\/[^\s\\]*$/.test(url) || /%2e|%2f|%5c|\.\.|\/\//i.test(url)) return null;
-  return FRAME_PREFIXES.some((p) => url.startsWith(p) && url.length > p.length) ? url : null;
-};
 
 /** 'hinglish' and 'hi-Latn' -> 'hi-Latn' (his words are Hinglish); 'hi' stays; English and anything else -> no lang attribute. */
 const langAttr = (lang) => {

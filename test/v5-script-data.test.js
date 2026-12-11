@@ -101,6 +101,7 @@ test('a frame address is used only under /files/, /api/takes/ or /v5/looks/ (any
   assert.equal(url('/files/../data/app.db'), null);
   assert.equal(url('/files/%2e%2e/x'), null);
   assert.equal(url('/filesx/a.png'), null);
+  assert.equal(url('/files/%252e%252e/x'), null, 'double encoding');
 });
 
 test('lines keep the order the server gave them (script order) and a line without an id is left out', () => {

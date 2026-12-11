@@ -9,7 +9,7 @@ import { captionsOf, withCaption, captionChanged, changeStep } from './caption.m
 import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
-import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
+import { loadPost, loadCovers, loadCoverPicks, loadCanWrite, postApi } from './post.api.js';
 
 const P = STRINGS.post;
 const C = STRINGS.caption;
@@ -39,7 +39,7 @@ export async function mount(view, route) {
   let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
   const here = () => alive && Boolean(root) && view.contains(root);
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
-    covers: null, coverPick: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
+    covers: null, coverPick: null, canWrite: false, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
     tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '' };
   const set = (patch) => { st = { ...st, ...patch }; };
   const $ = (sel) => view.querySelector(sel);
@@ -55,7 +55,7 @@ export async function mount(view, route) {
   }
   const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })); };
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
-  const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, pickId: st.coverPick?.pickId ?? null })); };
+  const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite })); };
   const dirty = () => st.tab !== 'facebook' && captionChanged(st.data.pkg, st.tab, st.typed[st.tab]);
   const capLocked = () => st.capBusy || st.busy; // a caption save or a publish is on its way: no caption change now
   /** Save and Cancel on or off without redrawing the fields (the caret stays where he types). */
@@ -77,9 +77,10 @@ export async function mount(view, route) {
     const got = await loadPost(api, id);
     const data = fromDetail({ ...got, now: Date.now() });
     const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
-    const coverPick = coverUndo(await loadCoverPicks(api, id), covers);
+    const canWrite = await loadCanWrite(api, id); // the phone gets no cover Undo
+    const coverPick = canWrite ? coverUndo(await loadCoverPicks(api, id), covers) : null;
     if (!here()) return;
-    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, coverPick, typed: captionsOf(data.pkg), choice: data.slot.date ? st.choice : 'pick' });
+    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, coverPick, canWrite, typed: captionsOf(data.pkg), choice: data.slot.date ? st.choice : 'pick' });
     drawAll();
   }
 
@@ -107,6 +108,7 @@ export async function mount(view, route) {
     if (t.dataset.tab) { set({ tab: t.dataset.tab, capStep: 'edit', capError: '' }); drawCaption(); $(`[data-tab="${t.dataset.tab}"]`)?.focus(); return; }
     if (t.dataset.cap) return captionAction(t.dataset.cap);
     if (t.classList.contains('cv') && !t.classList.contains('on')) return coverChange({ run: t.dataset.run, id: t.dataset.id });
+    if (t.dataset.undo && !st.canWrite) return undefined; // the phone cannot undo: the button is not drawn, and a click that got here is ignored
     if (t.dataset.undo === 'cover') return coverChange('clear');
     if (t.dataset.undo && t.dataset.undo === st.coverPick?.pickId) return coverChange({ undoPick: t.dataset.undo });
     if (t.dataset.cv === 'make') return coverMaker.click();

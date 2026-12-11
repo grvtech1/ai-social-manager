@@ -77,6 +77,14 @@ test('the cover view: Undo carries the pick id when there is one, else the word 
   assert.doesNotMatch(String(coverView(coverChoices({ ...ANSWER, chosenBy: 'owner' }), { pickId: 'pck_cover00001' })), /data-undo/);
 });
 
+test('the cover view on the phone: the AI PICK note stays, but there is no Undo (it changes what is published)', () => {
+  const phone = String(coverView(coverChoices(ANSWER), { canUndo: false, pickId: 'pck_cover00001' }));
+  assert.match(phone, /class="pick"/);
+  assert.match(phone, /The AI picked this cover/);
+  assert.doesNotMatch(phone, /data-undo|Undo/);
+  assert.match(String(coverView(coverChoices(ANSWER), { canUndo: true })), /data-undo="cover"/);
+});
+
 test('the cover view: the warning before a change on an approved video', () => {
   const html = String(coverView(coverChoices(ANSWER), { step: 'warn' }));
   assert.match(html, /role="alert"/);

@@ -1,7 +1,7 @@
 // App v5 P1A (PR 2): the Post screen's calls to the existing API (no new endpoint). A fake api(method, path, body) records the calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadPost, loadCovers, loadCoverPicks, postApi } from '../public/v5/features/post/post.api.js';
+import { loadPost, loadCovers, loadCoverPicks, loadCanWrite, postApi } from '../public/v5/features/post/post.api.js';
 
 const fake = (answers) => {
   const calls = [];
@@ -44,6 +44,15 @@ test('loadCoverPicks: the open cover picks of the video; any failure is an empty
   assert.deepEqual(await loadCoverPicks(api, 'bad'), []);
   assert.deepEqual(await loadCoverPicks(api, null), []);
   assert.equal(calls.length, 2);
+});
+
+test('loadCanWrite: the looks answer says laptop (true) or phone (false); anything unreadable counts as the phone', async () => {
+  const { api, calls } = fake({ 'GET /api/content/a/looks': { canWrite: true }, 'GET /api/content/b/looks': { canWrite: false }, 'GET /api/content/c/looks': new Error('down'), 'GET /api/content/d/looks': { canWrite: 'yes' } });
+  assert.equal(await loadCanWrite(api, 'a'), true);
+  assert.equal(await loadCanWrite(api, 'b'), false);
+  assert.equal(await loadCanWrite(api, 'c'), false);
+  assert.equal(await loadCanWrite(api, 'd'), false, 'only an exact true');
+  assert.equal(calls.length, 4);
 });
 
 test('undoPick: POST /api/ai-picks/:id/undo?content=<video id> with an empty body', async () => {
