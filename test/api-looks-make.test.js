@@ -281,6 +281,15 @@ test('One look "Your face" on a full AI video is a 409 (it has no face video)', 
   assert.deepEqual([reply.status, reply.body.error.code], [409, 'look_unavailable']);
 });
 
+test('Mix on a full AI video with no looks yet: the plan it starts from has no face, and no line ends as Your face', async () => {
+  const f = setup({ presenter: null });
+  const reply = await f.mix({ mode: 'mix' });
+  assert.equal(reply.status, 201);
+  const looks = looksOf(reply);
+  assert.equal(looks.length, f.lineIds.length);
+  assert.ok(looks.every((l) => l !== 'face'), `looks: ${looks}`);
+});
+
 test('One look "Paper drawing" is allowed when it can be made: it is his explicit choice', async () => {
   const f = setup({
     settingsPatch: { risoReels: { enabled: true } },

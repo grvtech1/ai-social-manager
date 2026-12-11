@@ -46,7 +46,7 @@ function assertFresh(lines, revs) {
  */
 function mixLines(version, view) {
   const scenes = new Map(version.package.scenes.map((s) => [s.id, s]));
-  const planned = new Map(planLooks({ scenes: version.package.scenes, storyboard: version.package.storyboard ?? null, rows: [] }).map((e) => [e.lineId, e.look]));
+  const planned = new Map(planLooks({ scenes: version.package.scenes, storyboard: version.package.storyboard ?? null, rows: [], madeAs: view.madeAs }).map((e) => [e.lineId, e.look]));
   return view.lines.map((l) => {
     const not = scenes.get(l.lineId)?.broll?.kind === 'page' ? [] : ['screen'];
     return l.look
