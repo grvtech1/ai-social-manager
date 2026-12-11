@@ -9,7 +9,7 @@ import { AppError } from '../core/errors.js';
 import { applyChoice } from '../content/storyboard-job.js';
 import { withDisclosures } from '../content/presenter.js';
 import { usesAiClips } from '../content/presenter-actions.js';
-import { SHOT_ADAPTERS } from './availability.js';
+import { VIDEO_LOOKS } from './availability.js';
 import { LOOKS } from './catalog.js';
 import { lookOfPoint } from './from-storyboard.js';
 
@@ -23,14 +23,14 @@ const cut = (text, max) => [...text].slice(0, max).join('').trim();
 export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
 
 /** The lines `[{ lineId, n, look }]` whose look has no way into the video yet. A line with no look is not one of them. */
-export const unsupportedShots = (lines) => Object.freeze(lines.filter((l) => l.look && !SHOT_ADAPTERS.includes(l.look)));
+export const unsupportedShots = (lines) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look)));
 
 /** "Shot 3 uses 3D, which cannot go into the video yet. Choose Your face, Text card or Real screen for it." */
 export function unsupportedMessage(shots) {
   const byLook = new Map();
   for (const s of shots) byLook.set(s.look, [...(byLook.get(s.look) ?? []), s.n]);
   const parts = [...byLook].map(([look, ns]) => `${ns.length === 1 ? `Shot ${ns[0]} uses` : `Shots ${listText(ns)} use`} ${labelOf(look)}, which cannot go into the video yet.`);
-  const choices = SHOT_ADAPTERS.map(labelOf);
+  const choices = VIDEO_LOOKS.map(labelOf);
   return `${parts.join(' ')} Choose ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)} for ${shots.length === 1 ? 'it' : 'them'}.`;
 }
 

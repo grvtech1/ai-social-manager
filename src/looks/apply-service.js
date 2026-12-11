@@ -11,7 +11,7 @@ import { saveAndRender } from '../content/presenter-actions.js';
 import { stockCredit } from '../media/stock.js';
 import { applyLooks, listText, needsPage, sameScenes,unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
 import { capturedPages } from './apply-pages.js';
-import { SHOT_ADAPTERS } from './availability.js';
+import { VIDEO_LOOKS } from './availability.js';
 import { makeState } from './make-state.js';
 import { assertFresh, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
@@ -79,7 +79,7 @@ function isReady(state, line, pkg) {
 }
 
 function assertMade(state, pkg) {
-  const notMade = state.lines.filter((l) => !l.look || (SHOT_ADAPTERS.includes(l.look) && !isReady(state, l, pkg))).map((l) => l.n);
+  const notMade = state.lines.filter((l) => !l.look || (VIDEO_LOOKS.includes(l.look) && !isReady(state, l, pkg))).map((l) => l.n);
   if (notMade.length) throw refuse('shots_not_made', `${shotWords(notMade)} ${notMade.length === 1 ? 'is' : 'are'} not made yet.`, 'Make them on this screen, or choose another look for them.', { shots: notMade });
 }
 

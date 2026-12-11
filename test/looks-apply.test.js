@@ -7,6 +7,7 @@ import { applyLooks, needsPage, unsupportedShots, unsupportedMessage, withLookDi
 import { validatePackage } from '../src/content/package-schema.js';
 import { withDisclosures } from '../src/content/presenter.js';
 import { setupScript } from './looks-make-helpers.js';
+import { SHOT_ADAPTERS, VIDEO_LOOKS } from '../src/looks/availability.js';
 
 const deepFreeze = (v) => {
   if (v && typeof v === 'object' && !Object.isFrozen(v)) {
@@ -179,4 +180,12 @@ test('disclosures: the AI clip is gone, so the video is no longer disclosed as A
   assert.equal(pkg.disclosures.syntheticVideo, true, 'the old package keeps its disclosure');
   assert.equal(withLookDisclosures(next, { stockFootage: 'Pexels (pexels.com)' }).disclosures.stockFootage, 'Pexels (pexels.com)');
   assert.ok(validatePackage(done).ok);
+});
+
+test('VIDEO_LOOKS (what Next: Post can put in the video) is its own list, apart from the shot makers: a look with a maker is not yet a look the video can take', () => {
+  assert.notEqual(VIDEO_LOOKS, SHOT_ADAPTERS, 'two lists: a maker for 3D or Paper drawing must not let Next: Post put it in');
+  assert.deepEqual([...VIDEO_LOOKS], ['face', 'text', 'screen']);
+  assert.ok(Object.isFrozen(VIDEO_LOOKS));
+  assert.deepEqual(unsupportedShots([{ lineId: 'a', n: 1, look: 'riso' }, { lineId: 'b', n: 2, look: 'face' }]).map((l) => l.lineId), ['a']);
+  assert.match(unsupportedMessage([{ lineId: 'a', n: 1, look: '3d' }]), /Choose Your face, Text card or Real screen for it\.$/);
 });
