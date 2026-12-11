@@ -23,9 +23,9 @@ test('undoText: any other answer is a plain "Done."; nothing throws on an empty 
   assert.equal(undoText({}), 'Done.');
 });
 
-test('makeHref: Next: Make opens the video page of the second interface for this id (the id is encoded)', () => {
-  assert.equal(makeHref('cnt_1'), '/?ui=2#/videos/cnt_1');
-  assert.equal(makeHref('a b&c'), '/?ui=2#/videos/a%20b%26c');
+test('makeHref: Next: Make opens the v5 Make screen for this id (the id is encoded; P1D PR D4)', () => {
+  assert.equal(makeHref('cnt_1'), '#/make/cnt_1');
+  assert.equal(makeHref('a b&c'), '#/make/a%20b%26c');
 });
 
 test('lineFromAnswer: the line the server answered to PUT, cleaned like every line; anything else is null (the screen reloads)', () => {
