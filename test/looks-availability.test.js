@@ -25,10 +25,11 @@ test('availability: every look of the catalog is answered, and all can be made w
   }
 });
 
-test('availability: a blocked disk stops every look that renders, with the C: words; face, text and a small page capture are not blocked', () => {
+test('availability: a blocked disk stops every look that renders, with the C: words; face, text, a small page capture and a 3D preview are not blocked', () => {
   const out = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full (1.4 GB free)', 'Free some space. Renders are blocked until then.')) });
   assert.equal(out.screen.available, true, 'Real screen is a page capture: 1.4 GB is enough');
-  for (const key of RENDERING.filter((k) => k !== 'screen')) {
+  assert.equal(out['3d'].available, true, 'a 3D shot is a small preview: 1.4 GB is enough');
+  for (const key of RENDERING.filter((k) => k !== 'screen' && k !== '3d')) {
     assert.equal(out[key].available, false, key);
     assert.equal(out[key].waits, 'disk', key);
     assert.match(out[key].reason, /^C: is low \(about 1\.4 GB free, a render needs 3 GB\)\.$/, key);
@@ -233,24 +234,25 @@ test('availability: a missing signal is "not checked", never ready (face video, 
   assert.equal(run({ signals: { ...SIGNALS, hasSource: undefined, hasBrowser: false } }).screen.available, false);
 });
 
-test('availability: a look with no shot maker yet cannot be made on this screen (default: only Your face, Text card and Real screen)', () => {
+test('availability: every look has a shot maker by default; a look left out of the maker list cannot be made on this screen', () => {
   const { shotAdapters, ...noList } = SIGNALS;
   for (const signals of [noList, { ...SIGNALS, shotAdapters: undefined }, { ...SIGNALS, shotAdapters: 'all' }]) {
     const out = run({ signals });
-    for (const key of ['face', 'text', 'screen']) assert.equal(out[key].available, true, key);
-    for (const key of ['3d', 'riso', 'clip']) {
-      assert.equal(out[key].available, false, key);
-      assert.equal(out[key].waits, 'setup', key);
-      assert.equal(out[key].reason, 'This look cannot be made on this screen yet.', key);
-      assert.equal(out[key].fix, 'Choose Your face, Text card or Real screen for now.', key);
-    }
+    for (const key of ['face', 'text', 'screen', 'clip', 'riso', '3d']) assert.equal(out[key].available, true, key);
+  }
+  const three = run({ signals: { ...SIGNALS, shotAdapters: ['face', 'text', 'screen'] } });
+  for (const key of ['3d', 'riso', 'clip']) {
+    assert.equal(three[key].available, false, key);
+    assert.equal(three[key].waits, 'setup', key);
+    assert.equal(three[key].reason, 'This look cannot be made on this screen yet.', key);
+    assert.equal(three[key].fix, 'Choose Your face, Text card or Real screen for now.', key);
   }
 });
 
 test('availability: the "cannot be made yet" fix names only looks this video can use (a full AI video is never told to choose Your face)', () => {
   const { shotAdapters, ...noList } = SIGNALS;
-  const ai = run({ signals: { ...noList, madeAs: 'ai' } });
-  for (const key of ['3d', 'riso', 'clip']) assert.equal(ai[key].fix, 'Choose Text card or Real screen for now.', key);
+  const ai = run({ signals: { ...noList, madeAs: 'ai', shotAdapters: ['face', 'text', 'screen', 'clip'] } });
+  for (const key of ['3d', 'riso']) assert.equal(ai[key].fix, 'Choose Text card, Real screen or AI clip for now.', key);
   const twoMakers = run({ signals: { ...SIGNALS, shotAdapters: ['face', 'text'] } });
   assert.equal(twoMakers.screen.fix, 'Choose Your face or Text card for now.');
 });
@@ -286,11 +288,25 @@ test('availability: a name that is not a look is "not available", never ready', 
 test('availability: Real screen is a small page capture, so it needs 1.2 GB free on C:, not the 3 GB of a render', () => {
   const low = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full (1.5 GB free)')) });
   assert.equal(low.screen.available, true, 'a capture fits in 1.5 GB');
-  assert.equal(low['3d'].available, false, 'a render does not');
+  assert.equal(low.riso.available, false, 'a render does not');
+  assert.equal(low.clip.available, false, 'a render does not');
   const tiny = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full (0.9 GB free)')) });
   assert.equal(tiny.screen.available, false);
   assert.equal(tiny.screen.waits, 'disk');
   assert.match(tiny.screen.reason, /page capture needs 1\.2 GB/);
   const unreadable = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full')) });
   assert.equal(unreadable.screen.available, false, 'a blocked disk with no number stays blocked');
+});
+
+test('availability: a 3D shot is one small preview (about 60 MB on top of the engine floor of 600 MB), so it needs 1 GB free on C:, not 3 GB', () => {
+  const low = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full (1.5 GB free)')) });
+  assert.equal(low['3d'].available, true, 'a preview fits in 1.5 GB');
+  const tiny = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full (0.9 GB free)')) });
+  assert.equal(tiny['3d'].available, false);
+  assert.equal(tiny['3d'].waits, 'disk');
+  assert.match(tiny['3d'].reason, /3D preview needs 1 GB/);
+  assert.match(tiny['3d'].reason, /about 0\.9 GB free/);
+  const unreadable = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full')) });
+  assert.equal(unreadable['3d'].available, false, 'a blocked disk with no number stays blocked');
+  assert.equal(run({ checks: swap('disk', check('disk', 'ok', 'Disk: 40.0 GB free (a render needs 3.0 GB)')) })['3d'].available, true);
 });

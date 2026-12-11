@@ -160,9 +160,10 @@ export function aiClipChoices(db, settings, contentId) {
 /**
  * Ask for AI clips for some points: [{ sceneId, shot }] (a shot left out takes the one written with the script).
  * Checks everything here (the video may change, a token is saved, each point may take a clip, the shots, the run's
- * time) and queues the upload. `engine` picks the model for this run (else Setup's).
+ * time) and queues the upload. `engine` picks the model for this run (else Setup's). `preview` (the Make screen): the clips are
+ * made and kept but attached to nothing (ai-clips-import.js attachClips).
  */
-export function queueAiClips(db, settings, secrets, contentId, points, { engine: engineKey = null } = {}) {
+export function queueAiClips(db, settings, secrets, contentId, points, { engine: engineKey = null, preview = false } = {}) {
   const pkg = editablePackage(db, contentId);
   if (!slotFor(settings, secrets, 'clips')) {
     throw new AppError('kaggle_token_missing', 'No Kaggle token is saved for AI clips', { status: 412, hint: 'Save a Kaggle API token in Setup → Secrets (account 1, or the account chosen for AI clips in Operations → Costs).' });
@@ -178,10 +179,10 @@ export function queueAiClips(db, settings, secrets, contentId, points, { engine:
     const index = pkg.scenes.findIndex((s) => s.id === sceneId);
     if (index < 0) throw invalid(`"${String(sceneId).slice(0, 40)}" is not a point of this video`);
     const scene = pkg.scenes[index];
-    const blocked = blockedReason(scene, index);
+    const blocked = blockedReason(scene, index, { preview });
     if (blocked) throw invalid(`Point ${index + 1}: ${blocked}`);
     const text = cleanShot(shot ?? starterShot(scene), index + 1);
-    return { ...clipTask({ scene, index, pkg, shot: text, settings, engine }), seed: crypto.randomInt(1, 2 ** 31 - 1) };
+    return { ...clipTask({ scene, index, pkg, shot: text, settings, engine }), seed: crypto.randomInt(1, 2 ** 31 - 1), ...(preview === true ? { preview: true } : {}) };
   });
   const minutes = estimateMinutes(engine, tasks);
   if (minutes > settings.aiClips.maxMinutes - 15) {

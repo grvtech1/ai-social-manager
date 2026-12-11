@@ -4,12 +4,13 @@
 //   Your face  no b-roll, his face
 //   Text card  a big card made of the first words of the line (a line that already shows a card keeps it)
 //   Real screen  the page that was captured (a line that already shows a page keeps it; its asset id is the capture, not the preview)
-// 3D, Paper drawing and AI clip cannot go into the video yet: they are refused with a plain sentence, never dropped.
+//   AI clip  the clip the preview run made (a line that already shows a clip keeps it); the AI disclosure follows (withLookDisclosures)
+// 3D and Paper drawing cannot go into the video yet: they are refused with a plain sentence, never dropped.
 import { AppError } from '../core/errors.js';
 import { applyChoice } from '../content/storyboard-job.js';
-import { withDisclosures } from '../content/presenter.js';
-import { usesAiClips } from '../content/presenter-actions.js';
-import { SHOT_ADAPTERS } from './availability.js';
+import { setBroll, withDisclosures } from '../content/presenter.js';
+import { usesAiClips, withShow } from '../content/presenter-actions.js';
+import { VIDEO_LOOKS } from './availability.js';
 import { LOOKS } from './catalog.js';
 import { lookOfPoint } from './from-storyboard.js';
 
@@ -23,14 +24,14 @@ const cut = (text, max) => [...text].slice(0, max).join('').trim();
 export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
 
 /** The lines `[{ lineId, n, look }]` whose look has no way into the video yet. A line with no look is not one of them. */
-export const unsupportedShots = (lines) => Object.freeze(lines.filter((l) => l.look && !SHOT_ADAPTERS.includes(l.look)));
+export const unsupportedShots = (lines) => Object.freeze(lines.filter((l) => l.look && !VIDEO_LOOKS.includes(l.look)));
 
 /** "Shot 3 uses 3D, which cannot go into the video yet. Choose Your face, Text card or Real screen for it." */
 export function unsupportedMessage(shots) {
   const byLook = new Map();
   for (const s of shots) byLook.set(s.look, [...(byLook.get(s.look) ?? []), s.n]);
   const parts = [...byLook].map(([look, ns]) => `${ns.length === 1 ? `Shot ${ns[0]} uses` : `Shots ${listText(ns)} use`} ${labelOf(look)}, which cannot go into the video yet.`);
-  const choices = SHOT_ADAPTERS.map(labelOf);
+  const choices = VIDEO_LOOKS.map(labelOf);
   return `${parts.join(' ')} Choose ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)} for ${shots.length === 1 ? 'it' : 'them'}.`;
 }
 
@@ -60,12 +61,39 @@ const alreadyShows = (scene, look) => lookOfPoint(scene, null).look === look;
 /** True when Real screen must bring a captured page onto this scene (it shows another look now). */
 export const needsPage = (scene, look) => look === 'screen' && !alreadyShows(scene, look);
 
+/** True when AI clip must bring a made clip onto this scene (it shows another look now). */
+export const needsClip = (scene) => !alreadyShows(scene, 'clip');
+
 /** True when this scene shows a page and `page` is a captured page of another asset (the shot was made again). */
 export const anotherPage = (scene, look, page) => look === 'screen' && scene.broll?.kind === 'page' && isPage(page) && page.assetId !== scene.broll.assetId;
 
-/** The storyboard choice that puts `look` on this scene, null when the scene already shows that look, `{ missing }` when its page is not there. */
-function choiceFor(scene, look, pages) {
+const isClip = (clip) => typeof clip?.assetId === 'string' && clip.assetId.length > 0;
+
+/** AI clip: the made clip goes in; a line that shows a clip keeps it unless its shot was made again (another asset). `{ noClip }` when it is not made. */
+function clipChoiceFor(scene, clip) {
+  const shown = alreadyShows(scene, 'clip');
+  if (shown) return isClip(clip) && clip.assetId !== scene.broll.assetId ? { ...clip, sceneId: scene.id, kind: 'ai' } : null;
+  return isClip(clip) ? { ...clip, sceneId: scene.id, kind: 'ai' } : { noClip: scene.id };
+}
+
+/** One refusal for every AI clip line whose clip is not made: `missing` = [{ lineId, n }]. */
+const noClips = (missing) => new AppError(
+  'no_clip_for_line',
+  `${missing.length === 1 ? `Shot ${missing[0].n} has` : `Shots ${listText(missing.map((m) => m.n))} have`} no AI clip to show.`,
+  { status: 409, hint: 'Make this shot again, or choose another look for it.', details: { shots: missing.map((m) => m.lineId) } },
+);
+
+/** The made AI clip on its line: full screen as a cutaway when it was made 9:16, else in the half-screen window (the layout and shot tail are withShow's, shared with the storyboard clip in storyboard-job applyChoice). */
+function putClip(pkg, choice) {
+  return setBroll(withShow(pkg, choice.sceneId, choice.show), choice.sceneId, { kind: 'ai', assetId: choice.assetId, prompt: choice.prompt });
+}
+
+const applyOne = (pkg, choice) => (choice.kind === 'ai' ? putClip(pkg, choice) : applyChoice(pkg, choice));
+
+/** The storyboard choice that puts `look` on this scene, null when the scene already shows that look, `{ missing }` / `{ noClip }` when its page or clip is not there. */
+function choiceFor(scene, look, pages, clips) {
   if (!look) return null;
+  if (look === 'clip') return clipChoiceFor(scene, clips[scene.id]);
   // A line that shows a page keeps it, unless its shot was made again and gave ANOTHER capture: then the new picture goes in.
   if (alreadyShows(scene, look)) {
     if (look === 'screen' && pages[scene.id]?.gone === true) return { missing: scene.id }; // the page its shot showed is gone
@@ -78,18 +106,21 @@ function choiceFor(scene, look, pages) {
 }
 
 /**
- * `looks` = [{ lineId, look }]; `pages` = { lineId: the page choice with its capture } for the lines that need one.
- * -> a new package (the same scene objects where nothing changes). 409 look_unsupported / no_page_for_line.
+ * `looks` = [{ lineId, look }]; `pages` = { lineId: the page choice with its capture } for the lines that need one;
+ * `clips` = { lineId: { assetId, prompt, show } } for the lines whose AI clip is made (clip-rows.js readyClips).
+ * -> a new package (the same scene objects where nothing changes). 409 look_unsupported / no_page_for_line / no_clip_for_line.
  */
-export function applyLooks({ pkg, looks, pages = {} }) {
+export function applyLooks({ pkg, looks, pages = {}, clips = {} }) {
   const lookOf = new Map(looks.map((l) => [l.lineId, l.look]));
   const lines = pkg.scenes.map((s, i) => ({ lineId: s.id, n: i + 1, look: lookOf.get(s.id) ?? null }));
   const refused = unsupportedShots(lines);
   if (refused.length) throw new AppError('look_unsupported', unsupportedMessage(refused), { status: 409 });
-  const choices = pkg.scenes.map((s, i) => choiceFor(s, lines[i].look, pages)).filter(Boolean);
+  const choices = pkg.scenes.map((s, i) => choiceFor(s, lines[i].look, pages, clips)).filter(Boolean);
   const missing = lines.filter((l) => choices.some((c) => c.missing === l.lineId));
   if (missing.length) throw noPages(missing);
-  return choices.reduce(applyChoice, { ...pkg });
+  const noClip = lines.filter((l) => choices.some((c) => c.noClip === l.lineId));
+  if (noClip.length) throw noClips(noClip);
+  return choices.reduce(applyOne, { ...pkg });
 }
 
 /** True when applying the looks changed no scene (the disclosures follow the scenes, so they would not change either). */

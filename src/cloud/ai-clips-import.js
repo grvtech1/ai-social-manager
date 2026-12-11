@@ -195,7 +195,9 @@ function versionPackage(db, versionId) {
  * Attach the kept clips to their points in one new version (one render), on top of his latest script. Returns
  * { attached, skipped: ["s2: why"], note, versionNo }.
  */
-export function attachClips({ db, settings, run, engine, kept, log = () => {} }) {
+export function attachClips({ db, settings, run, engine, kept: made, log = () => {} }) {
+  // A preview (the Make screen) only keeps its clips: they go into the video with Next: Post, never here.
+  const kept = made.filter((k) => k.preview !== true);
   if (!kept.length) return { attached: [], skipped: [], note: null };
   const item = getItem(db, run.content_id);
   if (LOCKED.has(item.state)) return { attached: [], skipped: [], note: `This video was ${item.state} meanwhile, so no new version was made (it would need a new review): ${KEEP_FOR_HIM}.` };

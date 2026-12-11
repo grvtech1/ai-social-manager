@@ -1,0 +1,60 @@
+// P1D D7: one script line -> a one-shot 3D spec for the reel engine. Pure: nothing is read or written here (write-spec.js writes it).
+//   specFromLine({ line: { lineId, narration }, timing: { seconds }, brand?: { color } }) -> deeply frozen { spec, files }
+//   spec   the engine spec (src/reels/engine-spec.js): one beat that is the whole shot, a lit 3D word in the hero band
+//   files  [{ to, template }]: what write-spec.js puts in the folder; `template` is a name from the engine's own templates, never text
+// The words of the line reach the engine only as data (params.hero: one short Latin word in capitals), never as code or as a path.
+import { invalid } from '../core/errors.js';
+
+const FPS = 30;
+const SCENE = 'shot';
+const SCENE_FILE = `scenes/${SCENE}.js`;
+const TEMPLATE = 'hero3d.js';
+const DEFAULT_COLOR = '#FF6B35';
+const HERO_MAX = 8;
+const NAME = /^[\w-]{1,64}$/;
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+export const SHOT_SECONDS = Object.freeze({ min: 1, max: 15 }); // a one-line preview stays small: 15 s is two engine windows
+
+const deepFreeze = (v) => {
+  if (v !== null && typeof v === 'object' && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    Object.values(v).forEach(deepFreeze);
+  }
+  return v;
+};
+
+const seconds = (value) => {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw invalid('This line has no length yet, so a 3D shot cannot be made for it.');
+  if (value > SHOT_SECONDS.max) throw invalid(`This line is too long for a 3D shot (more than ${SHOT_SECONDS.max} seconds).`);
+  return Math.max(SHOT_SECONDS.min, Math.round(value * FPS) / FPS);
+};
+
+const color = (brand) => {
+  if (brand?.color === undefined) return DEFAULT_COLOR;
+  if (typeof brand.color !== 'string' || !HEX_COLOR.test(brand.color)) throw invalid('The brand colour must look like #1A2B3C.');
+  return brand.color.toUpperCase();
+};
+
+/** The longest Latin word of the line that fits in HERO_MAX letters (the first of equals), in capitals; a word is never cut; "AI" when none fits. */
+const heroWord = (narration) => {
+  const words = (narration.match(/[A-Za-z]{2,}/g) ?? []).filter((w) => w.length <= HERO_MAX);
+  const longest = words.reduce((best, w) => (w.length > best.length ? w : best), '');
+  return (longest || 'AI').toUpperCase();
+};
+
+export function specFromLine(given) {
+  const { line, timing, brand } = given ?? {};
+  if (!line || typeof line.lineId !== 'string' || !NAME.test(line.lineId)) throw invalid('That line cannot be made as a 3D shot.');
+  if (typeof line.narration !== 'string' || !line.narration.trim()) throw invalid('This line has no words, so a 3D shot cannot be made for it.');
+  const duration = seconds(timing?.seconds);
+  const spec = {
+    version: 1,
+    title: `Shot ${line.lineId}`,
+    fps: FPS,
+    duration,
+    size: [1080, 1920],
+    scenes: { [SCENE]: SCENE_FILE },
+    beats: [{ id: 'b1', a: 0, b: duration, scene: SCENE, theme: 'paper', hero: true, params: { hero: heroWord(line.narration), color: color(brand) } }],
+  };
+  return deepFreeze({ spec, files: [{ to: SCENE_FILE, template: TEMPLATE }] });
+}

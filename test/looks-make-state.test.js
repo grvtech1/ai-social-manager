@@ -105,7 +105,8 @@ test('looks that cannot be made say why and what to do; the ones that can say Re
     assert.ok(a.reason.length > 10 && a.fix.length > 10, look);
     assert.equal(/[A-Za-z]:\\|\/Users\//.test(`${a.reason}${a.fix}`), false, 'no path');
   }
-  assert.equal(d.availability['3d'].reason, 'This look cannot be made on this screen yet.', 'the shot maker of 3D does not exist yet');
+  assert.equal(d.availability['3d'].reason, '3D reels are switched off.', 'the shot maker of 3D exists (D7): the engine setting is what stops it');
+  assert.equal(d.availability.riso.reason, 'Paper drawing is switched off.', 'the shot maker of Paper drawing exists (D6): the setting is what stops it');
 });
 
 test('a full disk blocks the looks that render and not Your face or Text card', async () => {
@@ -356,9 +357,9 @@ const PKG = Object.freeze({ presenter: { mode: 'camera', assetId: 'ast_1' }, sou
 test('signals: what the screen reads from the video and this PC', async () => {
   const signals = await makeSignals(cx(), PKG, { engineMissing: async () => ['rhubarb'], hasBrowser: () => true, risoPack: () => ({ sha12: 'abcdef123456' }), kaggleOver: () => true });
   assert.deepEqual({ ...signals, risoPack: Boolean(signals.risoPack) }, {
-    madeAs: 'face', hasFace: true, engineMissing: ['rhubarb'], risoPack: true, clipsToken: true, kaggleOver: true, hasSource: true, hasBrowser: true, shotAdapters: ['face', 'text', 'screen'],
+    madeAs: 'face', hasFace: true, engineMissing: ['rhubarb'], risoPack: true, clipsToken: true, kaggleOver: true, hasSource: true, hasBrowser: true, shotAdapters: ['face', 'text', 'screen', 'clip', 'riso', '3d'],
   });
-  assert.deepEqual(SHOT_ADAPTERS, ['face', 'text', 'screen']);
+  assert.deepEqual(SHOT_ADAPTERS, ['face', 'text', 'screen', 'clip', 'riso', '3d']);
   assert.equal(SHOT_ADAPTERS, MAKERS, 'one list of the looks that have a shot maker, not two');
 });
 

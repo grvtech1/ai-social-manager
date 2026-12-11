@@ -1,10 +1,9 @@
 // What every shot maker (adapter) shares (P1D D3): the shot as a checked value, the answer "can this look be made", the state of a
 // shot read from the job rows (src/looks/shot-rows.js, so the screen and the remake answer say the same), and the one place that
 // queues a shot job. Everything returns new frozen objects.
-import { AppError, invalid } from '../../core/errors.js';
+import { invalid } from '../../core/errors.js';
 import { enqueue } from '../../jobs/queue.js';
 import { isLook } from '../catalog.js';
-import { lookSamples } from '../history.js';
 import { pictureCheck, previewsRoot } from '../preview-files.js';
 import { heavyQueue, shotsOf } from '../shot-rows.js';
 
@@ -28,7 +27,7 @@ export const availableFrom = (look) => (ctx) => {
   return Object.freeze({ available: entry.available === true ? true : entry.available === null ? null : false, reason: String(entry.reason ?? ''), fix: String(entry.fix ?? '') });
 };
 
-const status = (over = {}) => Object.freeze({ state: 'none', progress: null, position: null, ahead: Object.freeze([]), previewUrl: null, seconds: null, error: null, ...over });
+export const status = (over = {}) => Object.freeze({ state: 'none', progress: null, position: null, ahead: Object.freeze([]), previewUrl: null, seconds: null, error: null, ...over });
 
 /** A look with nothing to wait for: it is ready at once, and the page draws it (the read model of shot-rows.js finds the picture). */
 export const readyStatus = () => status({ state: 'ready' });
@@ -52,17 +51,5 @@ export function enqueueShot(db, shot, { seconds = null, fresh = false } = {}) {
     const made = db.get('SELECT COUNT(*) AS n FROM jobs WHERE substr(idempotency_key, 1, ?) = ?', prefix.length, prefix).n;
     const payload = { ...shot, ...(typeof seconds === 'number' && seconds > 0 ? { seconds } : {}), ...(fresh === true ? { fresh: true } : {}) };
     return enqueue(db, { type: SHOT_JOB, payload, maxAttempts: 1, idempotencyKey: `${prefix}${made + 1}` });
-  });
-}
-
-/** The adapter of a look that has no shot maker yet (D5 to D7): it says so, plainly, and makes nothing. */
-export function notYet(look) {
-  const unavailable = () => new AppError('look_unavailable', 'This look cannot be made on this screen yet.', {
-    status: 409, hint: 'Choose another look for now.', details: { look, reason: 'This look cannot be made on this screen yet.', fix: 'Choose another look for now.' },
-  });
-  return Object.freeze({
-    look, makes: false, available: availableFrom(look), samples: (db) => lookSamples(db, look),
-    start: () => { throw unavailable(); },
-    status: () => status(),
   });
 }

@@ -3,15 +3,17 @@
 // a fixed order and every refusal comes before anything is written; the writes then run in one transaction that looks again at
 // what could have moved since (the version, the revs, the shot jobs, the OK).
 //   applyLooksToVideo(ctx, contentId, { revs: Map, confirm }, { checks, deps }) -> { versionId, job: { id, status } | null }
-// 404 unknown video; 409 not_make_video, ended, conflict (stale revs), shot_job_active, shots_not_made, look_unsupported,
-// no_page_for_line, needs_confirm (the OK would be taken back and he did not confirm).
+// 404 unknown video; 409 not_make_video, ended, conflict (stale revs), shot_job_active, clip_limit, shots_not_made, look_unsupported,
+// no_page_for_line, no_clip_for_line, needs_confirm (the OK would be taken back and he did not confirm).
 import { AppError, conflict } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { saveAndRender } from '../content/presenter-actions.js';
 import { stockCredit } from '../media/stock.js';
-import { applyLooks, listText, needsPage, sameScenes,unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
+import { applyLooks, listText, needsClip, needsPage, sameScenes,unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
 import { capturedPages } from './apply-pages.js';
-import { SHOT_ADAPTERS } from './availability.js';
+import { VIDEO_LOOKS } from './availability.js';
+import { activeClipLines, readyClips } from './clip-rows.js';
+import { CLIPS_PER_MIX } from './limits.js';
 import { makeState } from './make-state.js';
 import { assertFresh, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
@@ -57,7 +59,7 @@ const activeLineIds = (db, contentId, versionId) => db.all(
 ).map((r) => r.line_id);
 
 function assertNoActiveShot(db, contentId, versionId, lines) {
-  const active = new Set(activeLineIds(db, contentId, versionId));
+  const active = new Set([...activeLineIds(db, contentId, versionId), ...activeClipLines(db, { contentId, versionId })]); // shot jobs and AI clip runs
   if (!active.size) return;
   const ns = lines.filter((l) => active.has(l.lineId)).map((l) => l.n);
   const message = ns.length ? `${shotWords(ns)} ${ns.length === 1 ? 'is' : 'are'} still being made.` : 'A shot of this video is still being made.';
@@ -66,10 +68,15 @@ function assertNoActiveShot(db, contentId, versionId, lines) {
 
 /**
  * Your face and Text card are ready at once (when they can be used). Real screen is ready when its shot was made, or when the
- * video already shows its page (after an apply the shots belong to the old version, but the page is in the video).
+ * video already shows its page (after an apply the shots belong to the old version, but the page is in the video). AI clip is
+ * ready when its preview run kept the clip (`clips`), or when the video already shows an AI clip on the line.
  */
-function isReady(state, line, pkg) {
+function isReady(state, line, pkg, clips) {
   if (!line.look) return false;
+  if (line.look === 'clip') {
+    const scene = pkg.scenes.find((s) => s.id === line.lineId);
+    return Boolean(clips[line.lineId]) || (Boolean(scene) && !needsClip(scene));
+  }
   if (line.look === 'screen') {
     const scene = pkg.scenes.find((s) => s.id === line.lineId);
     if (scene && !needsPage(scene, 'screen')) return true;
@@ -78,8 +85,15 @@ function isReady(state, line, pkg) {
   return state.availability[line.look]?.available !== false;
 }
 
-function assertMade(state, pkg) {
-  const notMade = state.lines.filter((l) => !l.look || (SHOT_ADAPTERS.includes(l.look) && !isReady(state, l, pkg))).map((l) => l.n);
+/** A video has at most CLIPS_PER_MIX AI clips, counting the ones it already shows: the later clip shots are named, nothing is written. */
+function assertClipLimit(lines) {
+  const extra = lines.filter((l) => l.look === 'clip').slice(CLIPS_PER_MIX).map((l) => l.n);
+  if (!extra.length) return;
+  throw refuse('clip_limit', `This video can have at most ${CLIPS_PER_MIX} AI clips. Choose another look for ${extra.length === 1 ? 'shot' : 'shots'} ${listText(extra)}.`, null, { shots: extra });
+}
+
+function assertMade(state, pkg, clips) {
+  const notMade = state.lines.filter((l) => !l.look || (VIDEO_LOOKS.includes(l.look) && !isReady(state, l, pkg, clips))).map((l) => l.n);
   if (notMade.length) throw refuse('shots_not_made', `${shotWords(notMade)} ${notMade.length === 1 ? 'is' : 'are'} not made yet.`, 'Make them on this screen, or choose another look for them.', { shots: notMade });
 }
 
@@ -131,7 +145,7 @@ function write(ctx, contentId, plan) {
   const { db } = ctx;
   return db.tx(() => {
     const version = assertUnmoved(ctx, contentId, plan);
-    const next = applyLooks({ pkg: version.package, looks: plan.looks, pages: plan.pages });
+    const next = applyLooks({ pkg: version.package, looks: plan.looks, pages: plan.pages, clips: plan.clips });
     const done = withLookDisclosures(next, { stockFootage: stockCredit(db, next) });
     saveAndRender(db, ctx.settings, contentId, done, NOTE);
     const made = currentVersion(db, contentId);
@@ -147,16 +161,18 @@ export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false 
   const state = await makeState(ctx, contentId, { canWrite: true, checks, deps });
   assertFresh(state.lines, revs);
   assertNoActiveShot(db, contentId, version.id, state.lines);
-  assertMade(state, version.package);
+  assertClipLimit(state.lines);
+  const clips = readyClips(db, { contentId, versionId: version.id, lineIds: state.lines.filter((l) => l.look === 'clip').map((l) => l.lineId) });
+  assertMade(state, version.package, clips);
   assertSupported(state.lines);
   const looks = state.lines.map((l) => ({ lineId: l.lineId, look: l.look }));
   const shotAssets = shotAssetsOf(db, contentId, version, state.shots);
   const pages = await capturedPages({ db, pkg: version.package, contentId, looks, shotAssets });
-  const next = applyLooks({ pkg: version.package, looks, pages }); // 409 no_page_for_line before anything is written
+  const next = applyLooks({ pkg: version.package, looks, pages, clips }); // 409 no_page_for_line / no_clip_for_line before anything is written
   // The video already shows these looks: nothing to put in, so no version, no render, no OK taken back and nothing to confirm.
   // It writes nothing, so it is allowed on a video that is being posted or is posted too (Post opens).
   if (sameScenes(version.package, next)) return Object.freeze({ versionId: version.id, job: null });
   assertOpen(db, contentId); // the refusals about posts come before the question to confirm
   beforeWrite?.();
-  return write(ctx, contentId, { versionId: version.id, revs, confirm, looks, pages, lines: state.lines });
+  return write(ctx, contentId, { versionId: version.id, revs, confirm, looks, pages, clips, lines: state.lines });
 }

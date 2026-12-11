@@ -105,3 +105,46 @@ export function keepShotPicture({ contentId, versionId, lineId, look = 'screen' 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// ---- AI clips (P1D D5): run rows and clip assets written by hand (no Kaggle, no network, no FFmpeg) ----
+let clipTick = 0;
+const MP4_HEAD = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom'), Buffer.alloc(120, 1)]);
+const kept = [];
+
+/** The shot written with the script for these lines: a clip can be made from it. */
+export const withShots = (lineIds, text) => (pkg) => ({ ...pkg, scenes: pkg.scenes.map((s) => (lineIds.includes(s.id) ? { ...s, aiPrompt: text } : s)) });
+
+/** A run row of `f` (setupScript's answer) as the app leaves it; newest has the biggest `at`. Returns its id. */
+export function clipRun(f, { status = 'queued', lines = ['s2'], versionId = f.version.id, result = null, error = null, tasks = null, shot = 'Close-up of two hands moving paper cards along one fixed line on a wooden desk, step by step.', preview = true } = {}) {
+  const id = newId('acr');
+  clipTick += 1;
+  const at = new Date(Date.UTC(2026, 11, 1, 10, 0, clipTick)).toISOString();
+  const list = tasks ?? lines.map((sceneId) => ({ sceneId, n: 2, shot, shape: 'portrait', resolution: '448x832', seconds: 5, frames: 121, seed: 7, ...(preview ? { preview: true } : {}) }));
+  f.db.run(
+    'INSERT INTO ai_clip_runs (id, content_id, version_id, engine, model, status, tasks_json, result_json, error, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    id, f.item.id, versionId, 'ltx', 'ltx2', status, JSON.stringify(list), result ? JSON.stringify(result) : null, error, at, at,
+  );
+  return id;
+}
+
+/** An ai_video asset of the video with a small MP4 file in the uploads folder (`file: false` = the row only). */
+export function clipAsset(f, { file = true, contentId = f.item.id, kind = 'ai_video', bytes = MP4_HEAD } = {}) {
+  const id = newId('ast');
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const p = path.join(paths.uploads, `${id}.mp4`);
+  if (file) {
+    fs.writeFileSync(p, bytes);
+    kept.push(p);
+  }
+  f.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, content_id, created_at, meta_json) VALUES (?, ?, ?, 'c.mp4', 'x', 'generated', 'owned', '[]', ?, ?, '{}')", id, kind, p, contentId, nowIso());
+  return id;
+}
+
+/** A clip run that is done and kept its clip for `lineId`. */
+export function readyClip(f, lineId = 's2') {
+  const assetId = clipAsset(f);
+  clipRun(f, { status: 'done', lines: [lineId], result: { attached: [], clips: [{ sceneId: lineId, assetId }] } });
+  return assetId;
+}
+
+process.on('exit', () => { for (const p of kept) fs.rmSync(p, { force: true }); });

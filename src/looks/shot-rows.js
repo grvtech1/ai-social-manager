@@ -15,7 +15,7 @@ const RECENT_SHOT_JOBS = 300;
 const QUEUE_MAX = 200;
 const ERROR_MAX = 160;
 const GENERIC = 'This shot could not be made.';
-const FIX = 'Try again, or choose another look for this shot.';
+export const FIX = 'Try again, or choose another look for this shot.';
 // What reads as a bug of the app, not as a reason he can act on.
 const INTERNAL = /Cannot read propert|\(reading |is not (?:a function|defined|iterable|a constructor)|Unexpected token|\bundefined\b|\bis null\b|\[REDACTED\]/i;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
@@ -52,7 +52,7 @@ export function heavyQueue(db, now = new Date()) {
 export const queueCounts = (queue) => Object.freeze({ running: queue.filter((j) => j.status === 'running').length, waiting: queue.filter((j) => j.status !== 'running').length });
 
 /** One plain sentence from a job's saved error: its first real line, no paths, no keys; a generic one for what reads as a bug. */
-function plainFailure(raw) {
+export function plainFailure(raw) {
   const line = String(raw ?? '').split(/\r?\n/).map((l) => l.trim()).find((l) => l && !/^at\s/.test(l)) ?? '';
   const text = stripAbsPaths(redactString(line)).replace(CONTROL, ' ').replace(/^\w*Error:\s*/, '').replace(/\s+/g, ' ').trim();
   return !/[\p{L}]{3}/u.test(text) || INTERNAL.test(text) ? GENERIC : [...text].slice(0, ERROR_MAX).join('');
@@ -72,7 +72,7 @@ function jobsByLine(db, contentId, lines, versionId) {
   return out;
 }
 
-const previewRoute = (contentId, lineId, look) => `/api/content/${encodeURIComponent(contentId)}/shots/${encodeURIComponent(lineId)}/preview?look=${look}`;
+export const previewRoute = (contentId, lineId, look) => `/api/content/${encodeURIComponent(contentId)}/shots/${encodeURIComponent(lineId)}/preview?look=${look}`;
 
 /** A look with no job to wait for is ready only where the app really has the picture: the card drawn from the line, a real take, a captured page. */
 function instantShot(line) {
@@ -84,11 +84,11 @@ function instantShot(line) {
 }
 
 /** A job in front of a shot: this video's own jobs say which line; another video's is only "a job" (its ids stay out of the answer). */
-const aheadOf = (job, contentId) => (job.contentId === contentId
+export const aheadOf = (job, contentId) => (job.contentId === contentId
   ? { type: job.type, contentId: job.contentId, lineId: job.lineId }
   : { type: job.type, contentId: '', lineId: null });
 
-const GONE = Object.freeze({ message: 'The picture of this shot is gone.', fix: 'Make this shot again.' });
+export const GONE = Object.freeze({ message: 'The picture of this shot is gone.', fix: 'Make this shot again.' });
 
 /** A finished job is "ready" only while its picture can still be opened (`hasPicture(lineId, look)`, when the caller can check it). */
 function fromJob(row, { contentId, line, queue, minutesFor, hasPicture }) {

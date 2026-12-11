@@ -24,18 +24,17 @@ import { resolveEngineConfig } from '../reels/engine-config.js';
 import { engineDiscover, missingEngineTools } from '../reels/engine-setup.js';
 import { FILING_EVENT, PREVIEW_PARTS, insideText, prepare, stableReelId } from '../jobs/engine-reels.js';
 import { estimateEngineReel } from '../jobs/engine-reels-estimate.js';
-import { addEvent, cancelJob, enqueue } from '../jobs/queue.js';
+import { addEvent, cancelJob } from '../jobs/queue.js';
+import { enqueueEngineJob } from '../jobs/engine-reels-enqueue.js';
 import { NOT_IMPORTABLE } from '../jobs/reels-render.js';
 import { ok, readJson, serveFile, sniffMedia } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
 import {
-  API_BASE, BODIES, BODY_LIMIT, DISCLOSURE, JOB_ID, MAX_ATTEMPTS, asAppError, jobDetail, jobSummary, listReelProjects, parseBody, previewResultOk,
+  API_BASE, BODIES, BODY_LIMIT, DISCLOSURE, JOB_ID, asAppError, jobDetail, jobSummary, listReelProjects, parseBody, previewResultOk,
 } from './engine-reels-support.js';
 
 const NUMBERS = Object.freeze(['minFreeDiskMB', 'minFreeMemoryMB', 'cacheMaxMB', 'lockWaitMinutes']);
 const ACTIVE = "('queued', 'running', 'paused')";
-const MAX_ACTIVE_JOBS = 3; // waiting + running + paused: the queue of one laptop worker is not a place to pile up renders
-const NOCASE = process.platform === 'win32' ? ' COLLATE NOCASE' : ''; // Windows file names ignore case: Reel.spec.json is reel.spec.json
 const DISABLED = 'Turn on Reel engine in Settings first.';
 
 const isDirectory = (p) => {
@@ -153,18 +152,7 @@ export function registerEngineReels(router, ctx, opts = {}) {
       ...(checked.full && { importFile: checked.full.validated.specFile }), ...(body.contentId && { contentId: body.contentId }), disclosureProfile: DISCLOSURE,
       ...(checked.range && { range: { start: body.range.start, end: body.range.end } }),
     };
-    const job = db.tx(() => {
-      const dupe = db.get(`SELECT id FROM jobs WHERE type = 'engine.reels' AND status IN ${ACTIVE} AND json_extract(payload_json, '$.projectDir')${NOCASE} = ? AND json_extract(payload_json, '$.specFile')${NOCASE} = ? LIMIT 1`, payload.projectDir, payload.specFile);
-      if (dupe) {
-        throw new AppError('engine_job_exists', 'This reel already has a job that is waiting or running. Stop it first, or wait for it to finish.', { status: 409, hint: 'Stop that job first, or wait for it to finish.', details: { jobId: dupe.id } });
-      }
-      const { n: active } = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE type = 'engine.reels' AND status IN ${ACTIVE}`);
-      if (active >= MAX_ACTIVE_JOBS) {
-        throw new AppError('engine_queue_full', `${MAX_ACTIVE_JOBS} reel jobs are already waiting or running. Wait for one to finish, or stop one, then try again.`, { status: 409, hint: 'Wait for a job to finish, or stop one.' });
-      }
-      return enqueue(db, { type: 'engine.reels', payload, maxAttempts: MAX_ATTEMPTS, priority: 1 });
-    });
-    ok(res, { job: jobSummary(job) }, 202);
+    ok(res, { job: jobSummary(enqueueEngineJob(db, payload)) }, 202);
   }
   router.post(`${API_BASE}/preview`, (req, res) => start(req, res, 'preview'));
   router.post(`${API_BASE}/render`, (req, res) => start(req, res, 'full'));

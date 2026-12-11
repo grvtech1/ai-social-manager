@@ -2,15 +2,19 @@
 //   adapter = { look, makes, available(ctx), start(ctx, shot, opts?) -> { runRef, state, job }, status(db, shot), samples(db) }
 //   shot    = { contentId, versionId, lineId, look, textHash }
 //   status  -> frozen { state: 'none'|'queued'|'making'|'paused'|'ready'|'failed', progress, position, ahead, previewUrl, seconds, error: { message, fix } | null }
-// Your face and Text card are instant (no job). Real screen is a shot.render job. 3D, Paper drawing and AI clip have no maker
-// yet (D5 to D7): they say "cannot be made on this screen yet" and make nothing. availability.js SHOT_ADAPTERS lists `makes` looks.
+// Your face and Text card are instant (no job). Real screen is a shot.render job; 3D is an engine.reels preview job (D7). AI clip is a
+// preview run of ai-clips.js (D5). Paper drawing is one riso run for the whole video (D6; its state is the riso stills step).
+// availability.js SHOT_ADAPTERS lists `makes` looks.
 import { LOOK_KEYS } from './catalog.js';
 import { face } from './adapters/face.js';
 import { text } from './adapters/text.js';
 import { screen } from './adapters/screen.js';
-import { checkedShot, notYet } from './adapters/shared.js';
+import { clip } from './adapters/clip.js';
+import { riso } from './adapters/riso.js';
+import { threeD } from './adapters/3d.js';
+import { checkedShot } from './adapters/shared.js';
 
-export const ADAPTERS = Object.freeze({ face, text, screen, clip: notYet('clip'), riso: notYet('riso'), '3d': notYet('3d') });
+export const ADAPTERS = Object.freeze({ face, text, screen, clip, riso, '3d': threeD });
 
 export const adapterFor = (look) => (typeof look === 'string' && Object.hasOwn(ADAPTERS, look) ? ADAPTERS[look] : null);
 

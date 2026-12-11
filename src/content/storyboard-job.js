@@ -130,6 +130,7 @@ export function applyChoice(pkg, choice) {
     if (s.id !== choice.sceneId) return s;
     const { shot: _s, layout: _l, ...rest } = s;
     if (choice.kind === 'face') return { ...rest, layout: 'face' };
+    // The half / full layout tail is presenter-actions withShow's rule too (putClip in src/looks/apply-looks.js uses it): change them together.
     return choice.show === 'full' ? { ...rest, layout: 'face', shot: 'cutaway' } : { ...rest, layout: 'split' };
   }) };
 }

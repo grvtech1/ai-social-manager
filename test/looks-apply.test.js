@@ -1,12 +1,13 @@
 // P1D D8: src/looks/apply-looks.js. The looks of the lines + the pages that were captured -> a NEW package (pure, no database).
-// face = no b-roll; text = a big card; screen = the captured page; 3D, Paper drawing and AI clip cannot go into the video yet.
+// face = no b-roll; text = a big card; screen = the captured page; clip = the made AI clip; 3D and Paper drawing cannot go into the video yet.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyLooks, needsPage, unsupportedShots, unsupportedMessage, withLookDisclosures, textMotion } from '../src/looks/apply-looks.js';
+import { applyLooks, needsClip, needsPage, unsupportedShots, unsupportedMessage, withLookDisclosures, textMotion } from '../src/looks/apply-looks.js';
 import { validatePackage } from '../src/content/package-schema.js';
 import { withDisclosures } from '../src/content/presenter.js';
 import { setupScript } from './looks-make-helpers.js';
+import { SHOT_ADAPTERS, VIDEO_LOOKS } from '../src/looks/availability.js';
 
 const deepFreeze = (v) => {
   if (v && typeof v === 'object' && !Object.isFrozen(v)) {
@@ -136,20 +137,20 @@ test('a line whose look is what it shows now is not touched; a line with no look
   assert.deepEqual(next.scenes, pkg.scenes);
 });
 
-test('3D, Paper drawing and AI clip are refused with one plain sentence that names the shots', () => {
+test('3D and Paper drawing are refused with one plain sentence that names the shots', () => {
   const { pkg } = video();
   assert.throws(
     () => applyLooks({ pkg, looks: [{ lineId: 's3', look: '3d' }] }),
     (err) => err.code === 'look_unsupported' && err.status === 409
-      && err.message === 'Shot 3 uses 3D, which cannot go into the video yet. Choose Your face, Text card or Real screen for it.',
+      && err.message === 'Shot 3 uses 3D, which cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for it.',
   );
-  const lines = [{ lineId: 's2', n: 2, look: 'riso' }, { lineId: 's3', n: 3, look: 'riso' }, { lineId: 's5', n: 5, look: 'clip' }];
+  const lines = [{ lineId: 's2', n: 2, look: 'riso' }, { lineId: 's3', n: 3, look: 'riso' }, { lineId: 's5', n: 5, look: '3d' }];
   assert.deepEqual(unsupportedShots(lines).map((l) => l.n), [2, 3, 5]);
   assert.equal(
     unsupportedMessage(unsupportedShots(lines)),
-    'Shots 2 and 3 use Paper drawing, which cannot go into the video yet. Shot 5 uses AI clip, which cannot go into the video yet. Choose Your face, Text card or Real screen for them.',
+    'Shots 2 and 3 use Paper drawing, which cannot go into the video yet. Shot 5 uses 3D, which cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for them.',
   );
-  assert.deepEqual(unsupportedShots([{ lineId: 's1', n: 1, look: 'face' }, { lineId: 's2', n: 2, look: 'text' }, { lineId: 's3', n: 3, look: 'screen' }, { lineId: 's4', n: 4, look: null }]), []);
+  assert.deepEqual(unsupportedShots([{ lineId: 's1', n: 1, look: 'face' }, { lineId: 's2', n: 2, look: 'text' }, { lineId: 's3', n: 3, look: 'screen' }, { lineId: 's4', n: 4, look: null }, { lineId: 's5', n: 5, look: 'clip' }]), []);
 });
 
 test('nothing is dropped silently: a refusal changes nothing and the input is not touched', () => {
@@ -179,4 +180,62 @@ test('disclosures: the AI clip is gone, so the video is no longer disclosed as A
   assert.equal(pkg.disclosures.syntheticVideo, true, 'the old package keeps its disclosure');
   assert.equal(withLookDisclosures(next, { stockFootage: 'Pexels (pexels.com)' }).disclosures.stockFootage, 'Pexels (pexels.com)');
   assert.ok(validatePackage(done).ok);
+});
+
+test('VIDEO_LOOKS (what Next: Post can put in the video) is its own list, apart from the shot makers: a look with a maker is not yet a look the video can take', () => {
+  assert.notEqual(VIDEO_LOOKS, SHOT_ADAPTERS, 'two lists: a maker for 3D or Paper drawing must not let Next: Post put it in');
+  assert.deepEqual([...VIDEO_LOOKS], ['face', 'text', 'screen', 'clip']);
+  assert.ok(Object.isFrozen(VIDEO_LOOKS));
+  assert.deepEqual(unsupportedShots([{ lineId: 'a', n: 1, look: 'riso' }, { lineId: 'b', n: 2, look: 'face' }, { lineId: 'c', n: 3, look: 'clip' }]).map((l) => l.lineId), ['a']);
+  assert.match(unsupportedMessage([{ lineId: 'a', n: 1, look: '3d' }]), /Choose Your face, Text card, Real screen or AI clip for it\.$/);
+});
+
+const MADE = Object.freeze({ assetId: 'ast_clip_new', prompt: 'two hands move paper cards', show: 'full' });
+
+test('clip: a line with no clip gets the made clip (its asset and shot); a 9:16 clip plays full screen, a square one in the half window', () => {
+  const { pkg } = video();
+  const full = sceneOf(applyLooks({ pkg, looks: [{ lineId: 's4', look: 'clip' }], clips: { s4: MADE } }), 's4');
+  assert.deepEqual(full.broll, { kind: 'ai', assetId: 'ast_clip_new', prompt: 'two hands move paper cards' });
+  assert.deepEqual([full.layout, full.shot], ['face', 'cutaway']);
+  const half = sceneOf(applyLooks({ pkg, looks: [{ lineId: 's1', look: 'clip' }], clips: { s1: { ...MADE, show: 'half' } } }), 's1');
+  assert.deepEqual([half.broll.kind, half.layout, half.shot], ['ai', 'split', undefined], 'the card it showed is replaced');
+  for (const next of [applyLooks({ pkg, looks: [{ lineId: 's4', look: 'clip' }], clips: { s4: MADE } }), applyLooks({ pkg, looks: [{ lineId: 's1', look: 'clip' }], clips: { s1: { ...MADE, show: 'half' } } })]) {
+    assert.ok(validatePackage(next).ok, JSON.stringify(validatePackage(next).issues));
+  }
+});
+
+test('clip: a line that already shows a clip keeps it; a clip made again (another asset) goes in; the same asset changes nothing', () => {
+  const { pkg } = video();
+  assert.equal(sceneOf(applyLooks({ pkg, looks: [{ lineId: 's3', look: 'clip' }] }), 's3'), sceneOf(pkg, 's3'), 'no clip on record: the one it shows stays');
+  assert.equal(sceneOf(applyLooks({ pkg, looks: [{ lineId: 's3', look: 'clip' }], clips: { s3: { ...MADE, assetId: 'ast_clip1' } } }), 's3'), sceneOf(pkg, 's3'), 'the same asset');
+  const again = applyLooks({ pkg, looks: [{ lineId: 's3', look: 'clip' }], clips: { s3: MADE } });
+  assert.equal(sceneOf(again, 's3').broll.assetId, 'ast_clip_new');
+  assert.ok(validatePackage(again).ok);
+});
+
+test('clip: a line whose clip is not made is refused, naming every such shot (details.shots = line ids)', () => {
+  const { pkg } = video();
+  assert.throws(
+    () => applyLooks({ pkg, looks: [{ lineId: 's1', look: 'clip' }, { lineId: 's4', look: 'clip' }, { lineId: 's5', look: 'clip' }], clips: { s5: MADE } }),
+    (err) => err.code === 'no_clip_for_line' && err.status === 409
+      && err.message === 'Shots 1 and 4 have no AI clip to show.'
+      && JSON.stringify(err.details) === JSON.stringify({ shots: ['s1', 's4'] }),
+  );
+  assert.throws(() => applyLooks({ pkg, looks: [{ lineId: 's4', look: 'clip' }], clips: { s4: { assetId: '' } } }), (err) => err.code === 'no_clip_for_line' && /^Shot 4 has no AI clip/.test(err.message));
+});
+
+test('needsClip: only a scene that does not show an AI clip now', () => {
+  const { pkg } = video();
+  assert.equal(needsClip(sceneOf(pkg, 's3')), false);
+  assert.equal(needsClip(sceneOf(pkg, 's1')), true);
+  assert.equal(needsClip(sceneOf(pkg, 's4')), true);
+});
+
+test('clip: the video is disclosed as AI video once the clip is in, and the input package is not changed', () => {
+  const { pkg } = video();
+  const bare = deepFreeze({ ...pkg, scenes: pkg.scenes.map((s) => (s.id === 's3' ? { ...s, broll: undefined } : s)) });
+  const next = applyLooks({ pkg: bare, looks: [{ lineId: 's3', look: 'clip' }], clips: { s3: MADE } });
+  assert.equal(withLookDisclosures(next, { stockFootage: null }).disclosures.syntheticVideo, true);
+  assert.equal(withLookDisclosures(applyLooks({ pkg: bare, looks: [{ lineId: 's3', look: 'face' }] }), { stockFootage: null }).disclosures.syntheticVideo, false, 'no clip, no AI video disclosure');
+  assert.equal(sceneOf(bare, 's3').broll, undefined);
 });

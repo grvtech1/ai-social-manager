@@ -25,7 +25,7 @@ const lineNumber = (state, lineId) => state.lines.find((l) => l.lineId === lineI
 function kindOf(state, line, shot) {
   if (!line.look) return 'notMade';
   if (shot && shot.state !== 'none') return shot.state;
-  if (line.look === 'screen' && line.inVideo) return 'ready'; // after Next: Post the page is in the video; the shot of the old version is not needed
+  if (['screen', 'clip'].includes(line.look) && line.inVideo) return 'ready'; // after Next: Post the page or clip is in the video; the shot of the old version is not needed
   const av = state.availability[line.look];
   if (INSTANT.has(line.look) && av?.available !== false) return 'ready';
   if (av?.available === false && WAITING.has(av.waits)) return 'waits';
@@ -87,8 +87,9 @@ function cardOf(state, line) {
     tag: look?.tag ?? '',
     lookCls: line.look ? `lk-${line.look}` : 'lk-none',
     kind,
-    img: isCard ? null : (kind === 'ready' && shot?.previewUrl) || line.frame.url || look?.img || null,
+    img: isCard ? null : (kind === 'ready' && line.look !== 'clip' && shot?.previewUrl) || line.frame.url || look?.img || null, // a clip's address is a video, not a picture
     card: isCard,
+    watch: kind === 'ready' && line.look === '3d' ? shot?.movieUrl ?? null : null, // the 3D preview is a video to open, never a picture
     cardText: line.frame.text || line.text,
     progress: kind === 'making' ? shot?.progress ?? null : null,
     atText: timeText(line.start, line.timeApprox),
@@ -144,5 +145,15 @@ export const hasActiveShot = (state) => shotCards(state).some((c) => ACTIVE.has(
 /** The numbers of the shots that are not ready (Next: Post names them). */
 export const notReadyNumbers = (state) => shotCards(state).filter((c) => c.kind !== 'ready').map((c) => c.n);
 
-/** Heavy shots that are not made and can be made now ("Make the rest"). */
-export const heavyNotMade = (state) => shotCards(state).filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && state.availability[c.look]?.available === true);
+/**
+ * Heavy shots that are not made and can be made now ("Make the rest"). An AI clip that still needs its shot written waits for him.
+ * The cloud makes one AI clip at a time per video: at most the first clip line is started, and none while a clip is queued or making.
+ */
+export function heavyNotMade(state) {
+  const cards = shotCards(state);
+  const startable = cards.filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && state.availability[c.look]?.available === true
+    && !(c.look === 'clip' && shotOf(state, c.lineId, 'clip')?.needsShot === true));
+  const clipBusy = cards.some((c) => c.look === 'clip' && ACTIVE.has(c.kind));
+  const oneClip = clipBusy ? [] : startable.filter((c) => c.look === 'clip').slice(0, 1);
+  return Object.freeze(startable.filter((c) => c.look !== 'clip' || oneClip.includes(c)));
+}

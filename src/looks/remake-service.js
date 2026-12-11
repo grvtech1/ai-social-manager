@@ -2,14 +2,16 @@
 // each refusal says what to do. Your face and Text card are ready at once (no job, no cost); Real screen queues one shot.render job.
 // Nothing here adds a version, changes a look, takes an approval back or records a pick: a remake only adds a job row.
 //   remakeShot(ctx, contentId, lineId, { look? }, { checks, deps }) -> { status: 200 | 202, data: { shot, job } }
-// 404 unknown video or line; 409 not_make_video / no script, no_look, look_unavailable, shot_job_exists, shot_queue_full, remake_cap.
+// 404 unknown video or line; 409 not_make_video / no script, no_look, look_unavailable, shot_job_exists, shot_queue_full, remake_cap, clip_limit (a third AI clip line), clip_run_active (one AI clip at a time).
 import { AppError, notFound } from '../core/errors.js';
 import { currentVersion } from '../content/store.js';
-import { REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from './limits.js';
+import { clipLinesOf, clipRunCounts } from './clip-rows.js';
+import { CLIPS_PER_MIX, REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from './limits.js';
 import { readEnvironment } from './make-state.js';
 import { scriptVersion } from './mix-service.js';
 import { adapterFor, shotStatus, startShot } from './shot-render.js';
 import { lineHash } from './text-hash.js';
+import { threeDJobs } from './three-d-jobs.js';
 
 const OWN = "type = 'shot.render' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ?";
 const VERSION = "CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?";
@@ -38,16 +40,46 @@ function load(db, shot) {
      AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = ? LIMIT 1`,
     ...own, shot.versionId, shot.lineId, shot.look,
   );
-  const waiting = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND status IN ('queued', 'running')`, ...own).n;
-  const remade = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND ${VERSION} AND (status != 'cancelled' OR started_at IS NOT NULL)`, ...own, shot.versionId).n;
-  return { active, waiting, remade };
+  const paper = (more) => db.get(`SELECT COUNT(*) AS n FROM riso_steps WHERE kind = 'stills' AND input_key = ?${more}`, `content:${shot.versionId}`).n; // the Paper runs of this script version
+  const waiting = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND status IN ('queued', 'running')`, ...own).n + paper(" AND status IN ('queued', 'running')");
+  const remade = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND ${VERSION} AND (status != 'cancelled' OR started_at IS NOT NULL)`, ...own, shot.versionId).n
+    + paper(" AND status != 'cancelled'");
+  const clips = clipRunCounts(db, { contentId: shot.contentId, versionId: shot.versionId }); // AI clip runs share the two caps
+  return withThreeD(db, shot, { active, waiting: waiting + clips.waiting, remade: remade + clips.made });
 }
+
+/** The 3D previews of this video (engine.reels jobs) count like shot jobs: a job made since this version of the script was written is of this version. */
+function withThreeD(db, shot, { active, waiting, remade }) {
+  const since = db.get('SELECT created_at FROM content_versions WHERE id = ?', shot.versionId)?.created_at ?? '';
+  const heavy = threeDJobs(db, shot.contentId).map((j) => ({ ...j, ...j.row }));
+  const activeThree = shot.look === '3d' ? heavy.find((j) => j.lineId === shot.lineId && ['queued', 'running', 'paused'].includes(j.status)) : null;
+  return {
+    active: active ?? activeThree,
+    waiting: waiting + heavy.filter((j) => j.status === 'queued' || j.status === 'running').length,
+    remade: remade + heavy.filter((j) => j.created_at >= since && (j.status !== 'cancelled' || j.started_at)).length,
+  };
+}
+
+/** True when this script version's Paper run waits or runs, and its job too: a Paper press then only joins it (riso.js reuses it). */
+const paperRunLive = (db, shot) => Boolean(db.get(
+  `SELECT s.id FROM riso_steps s JOIN jobs j ON j.id = s.job_id
+   WHERE s.kind = 'stills' AND s.input_key = ? AND s.status IN ('queued', 'running', 'paused') AND j.status IN ('queued', 'running', 'paused') LIMIT 1`,
+  `content:${shot.versionId}`,
+));
 
 function assertRoom(db, shot) {
   const { active, waiting, remade } = load(db, shot);
   if (active) throw refuse('shot_job_exists', 'This shot is already being made.', 'Wait for it to finish.', { jobId: active.id });
+  if (shot.look === 'riso' && paperRunLive(db, shot)) return; // joining the run already counted adds nothing to wait for or to remake
   if (waiting >= WAITING_PER_VIDEO) throw refuse('shot_queue_full', `${WAITING_PER_VIDEO} shots of this video are waiting already.`, 'Wait for one to finish, then make this shot again.');
   if (remade >= REMAKES_PER_VIDEO) throw refuse('remake_cap', `You have made ${REMAKES_PER_VIDEO} shots again for this video.`, 'Open Post with the shots you have.');
+}
+
+/** A video has at most CLIPS_PER_MIX AI clips (the same number as one "Mix looks for me" may plan): a new clip line is refused past it. */
+function assertClipRoom(db, shot, { pkg, n }) {
+  const lines = clipLinesOf(db, { contentId: shot.contentId, versionId: shot.versionId, pkg });
+  if (lines.has(shot.lineId) || lines.size < CLIPS_PER_MIX) return;
+  throw refuse('clip_limit', `This video can have at most ${CLIPS_PER_MIX} AI clips. Choose another look for shot ${n}.`, 'Pick another look for this shot, or make one of the clips again.', { shot: n });
 }
 
 /**
@@ -72,7 +104,7 @@ const summary = (db, shot) => {
 export async function remakeShot(ctx, contentId, lineId, body, { checks, deps }) {
   const { db } = ctx;
   scriptVersion(db, contentId);
-  const { view, availability } = await readEnvironment(ctx, contentId, { canWrite: true, checks, deps });
+  const { view, pkg, availability } = await readEnvironment(ctx, contentId, { canWrite: true, checks, deps });
   const index = view.lines.findIndex((l) => l.lineId === lineId);
   if (index < 0) throw notFound('Shot');
   const line = view.lines[index];
@@ -88,7 +120,10 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
   }
   return db.tx(() => {
     assertRoom(db, shot);
-    const { job } = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot) });
-    return { status: 202, data: { shot: summary(db, shot), job: { id: job.id, status: job.status } } };
+    if (look === 'clip') assertClipRoom(db, shot, { pkg, n: line.n });
+    const started = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot), written: body.shot ?? null });
+    // The engine's queue is full (3D): a wait, not a failure. Nothing was queued; the same press may be tried again.
+    if (!started.job) return { status: 200, data: { shot: { lineId, look, state: started.state, position: null, ahead: [] }, job: null, wait: started.wait } };
+    return { status: 202, data: { shot: summary(db, shot), job: { id: started.job.id, status: started.job.status } } };
   });
 }

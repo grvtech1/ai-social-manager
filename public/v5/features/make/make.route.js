@@ -19,7 +19,7 @@ import { isOff } from './off.js';
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
 const CLICKABLE = '[data-shot],[data-seg],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act]';
-const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
+const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${M.back}</a></div></div>`);
 
 /** A failed refresh: a 4xx stops the polling and says so with the server's words (a 401 tells him how to sign in again). */
@@ -112,7 +112,7 @@ function createEvents(ctx, loader) {
   const { actions, player } = ctx;
   function select(lineId, { focus = false } = {}) {
     if (!ctx.state.lines.some((l) => l.lineId === lineId)) return;
-    ctx.set({ selected: lineId, error: ctx.ui.error?.where === 'shot' ? null : ctx.ui.error });
+    ctx.set({ selected: lineId, wait: null, error: ctx.ui.error?.where === 'shot' ? null : ctx.ui.error });
     ctx.draw();
     const card = ctx.$(`[data-shot="${CSS.escape(lineId)}"]`);
     if (focus) card?.focus({ preventScroll: true });
@@ -162,6 +162,10 @@ export async function mount(view, route) {
   const events = createEvents(ctx, loader);
   view.addEventListener('click', events.onClick, { signal: ctx.signal });
   view.addEventListener('keydown', events.onKey, { signal: ctx.signal });
+  view.addEventListener('input', (ev) => { // what he types in "What the clip shows" is kept for its line (no redraw)
+    const box = ev.target.closest?.('[data-shottext]');
+    if (box && ctx.state) ctx.actions.typeShot(box.dataset.shottext, box.value);
+  }, { signal: ctx.signal });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ctx.poller.kick(); }, { signal: ctx.signal });
   loader.start();
   return () => ctx.dispose();

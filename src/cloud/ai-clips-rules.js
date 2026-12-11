@@ -121,11 +121,15 @@ export function framesFor(seconds) {
   return 8 * Math.round((s * FPS) / 8) + 1;
 }
 
-/** Why a point may not take an AI clip, or null. `index` is its place in the video (0 = the opening). */
-export function blockedReason(scene, index) {
+/**
+ * Why a point may not take an AI clip, or null. `index` is its place in the video (0 = the opening). A `preview` clip is only
+ * a try for the Make screen and replaces nothing, so a clip the point shows now does not stop it.
+ */
+export function blockedReason(scene, index, { preview = false } = {}) {
   if (index === 0) return 'The opening stays with your face or the hook card: an AI clip never opens a video';
   if (scene.role === 'demo') return 'A demo point must show the real thing (a screen recording or the real page), never an AI clip';
   if (scene.visual?.type === 'media') return 'This point already shows your own media';
+  if (preview) return null;
   const kind = scene.broll?.kind;
   if (kind && kind !== 'visual' && kind !== 'ai') return `This point already has a ${CLIP_LABEL[kind] ?? kind} clip: remove it first (Studio → Layout & media) if an AI clip should take its place`;
   return null;

@@ -229,7 +229,7 @@ export function noteChange(db, contentId, pkg, sceneId, to, show) {
 }
 
 /** Where a point's clip plays in a face-first video: 'full' (a cutaway over your face) or 'half' (you on top). */
-function withShow(pkg, sceneId, show) {
+export function withShow(pkg, sceneId, show) {
   if (show === null) return pkg;
   if (!['half', 'full'].includes(show)) throw invalid('Show it on half the screen or full screen');
   return { ...pkg, scenes: pkg.scenes.map((s) => {

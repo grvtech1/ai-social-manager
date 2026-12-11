@@ -45,6 +45,10 @@ const lineNow = (ctx, lineId) => ctx.state.lines.find((l) => l.lineId === lineId
 /** A patch that takes this line off the shots Next: Post found without a page (a remake or a new look makes the mark wrong). */
 const unmarked = (ctx, lineId) => ({ recapture: (ctx.ui.recapture ?? []).filter((id) => id !== lineId) });
 const withSession = (ctx, patch) => ({ session: { ...ctx.ui.session, ...patch } });
+const WAIT_MAX = 300;
+const plainText = (v, fallback) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, WAIT_MAX) : fallback);
+/** The remake answer when the engine's queue was full (state "wait", no job): what to show on that shot, else null. */
+const waitOf = (lineId, answer) => (answer?.shot?.state === 'wait' ? { lineId, message: plainText(answer.wait?.message, M.waitTitle), fix: plainText(answer.wait?.fix, M.fixGeneric) } : null);
 
 /** The selected shot: his look pick, Make it again, Undo last change. Each reads the line's newest rev when it runs. */
 function shotActions(ctx, run, undoPick) {
@@ -58,7 +62,14 @@ function shotActions(ctx, run, undoPick) {
       ctx.set(withSession(ctx, { changes: [...ctx.ui.session.changes, { lineId: l.lineId, from: now.look, to: look }] }));
     }, () => unmarked(ctx, l.lineId));
   }
-  const remake = (lineId) => run('shot', `remake:${lineId}`, () => ctx.calls.remake(ctx.id, lineId), () => ({ remaking: lineId, ...unmarked(ctx, lineId) }));
+  /** What he typed in the "What the clip shows" box: only for a clip line the script wrote no shot for. */
+  const typedShot = (lineId) => {
+    const line = lineNow(ctx, lineId);
+    const needs = line?.look === 'clip' && ctx.state.shots.some((s) => s.lineId === lineId && s.look === 'clip' && s.needsShot);
+    return needs ? ctx.ui.shotTexts?.[lineId] ?? null : null;
+  };
+  const typeShot = (lineId, text) => ctx.set({ shotTexts: { ...ctx.ui.shotTexts, [lineId]: String(text ?? '') } }); // no redraw: the box already shows it
+  const remake = (lineId) => run('shot', `remake:${lineId}`, async () => ctx.set({ wait: waitOf(lineId, await ctx.calls.remake(ctx.id, lineId, null, typedShot(lineId))) }), () => ({ remaking: lineId, wait: null, ...unmarked(ctx, lineId) }));
   function sideUndo() {
     const l = selected();
     const b = sideButtons(ctx.state, l, ctx.ui.session).undo;
@@ -70,7 +81,7 @@ function shotActions(ctx, run, undoPick) {
       ctx.set(withSession(ctx, { changes: ctx.ui.session.changes.filter((_, k) => k !== at) }));
     });
   }
-  return { pickLook, remake, sideUndo };
+  return { pickLook, remake, typeShot, sideUndo };
 }
 
 /** The whole video: Mix, One look, Undo of a pick, Make the rest, Pick looks for lines with none. */
@@ -92,7 +103,24 @@ function looksActions(ctx, run) {
     const kept = n > 0 ? (n === 1 ? M.keptOne : fmt(M.keptMany, { n })) : '';
     ctx.set({ note: { kind: 'done', text: `${M.undone}${kept}` }, ...withSession(ctx, { mixPickId: null }) });
   });
-  const makeRest = () => run('looks', 'rest', async () => { for (const c of heavyNotMade(ctx.state)) await ctx.calls.remake(ctx.id, c.lineId); });
+  /**
+   * One refused shot does not stop the others: the one-run refusal of an AI clip is skipped (the clip waits), any other refusal is
+   * shown after the rest were asked. A full engine queue (3D wait) stops it: pressing on would only meet the same answer.
+   */
+  const makeRest = () => run('looks', 'rest', async () => {
+    let first = null;
+    for (const c of heavyNotMade(ctx.state)) {
+      let answer = null;
+      try {
+        answer = await ctx.calls.remake(ctx.id, c.lineId);
+      } catch (err) {
+        if (err?.code !== 'clip_run_active') first = first ?? err;
+      }
+      const wait = waitOf(c.lineId, answer);
+      if (wait) { ctx.set({ wait }); break; }
+    }
+    if (first) throw first;
+  });
   const plan = () => run('looks', 'plan', () => ctx.calls.plan(ctx.id));
   return { mix, oneLook, undoPick, makeRest, plan };
 }

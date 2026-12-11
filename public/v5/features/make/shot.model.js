@@ -28,7 +28,7 @@ function tileOf(state, line, look) {
   const made = shot?.state === 'ready';
   const av = state.availability[look.key];
   const inUse = line.look === look.key;
-  const img = look.key === 'text' ? null : (made && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
+  const img = look.key === 'text' ? null : (made && look.key !== 'clip' && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
   return Object.freeze({
     key: look.key,
     label: look.label,
@@ -84,6 +84,7 @@ export function sideButtons(state, line, session = {}) {
     remake: remakeButton(state, line),
     undo: undoButton(state, line, session),
     note: line.look === 'riso' ? M.eachChangePaper : M.eachChange,
+    makeNote: line.look === 'riso' ? M.makePaper : '',
     laptop: state.canWrite ? '' : M.laptop,
   });
 }

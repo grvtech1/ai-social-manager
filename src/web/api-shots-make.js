@@ -1,7 +1,9 @@
 // The routes of one shot on the Make screen (P1D D3). A shot is never part of the script version: none of these adds a version or
 // touches an approval.
-//   POST /api/content/:id/shots/:lineId/remake            { look? } -> 202 { shot, job } (200 { shot, job: null } for Your face and Text card)
-//   GET  /api/content/:id/shots/:lineId/preview?look=     the picture of a made shot (phone allowed: it only reads)
+//   POST /api/content/:id/shots/:lineId/remake            { look?, shot? } -> 202 { shot, job } (200 { shot, job: null } for Your face and Text card)
+//                                                          `shot` = what an AI clip shows, when the script has not written it (cleanShot checks it)
+//   GET  /api/content/:id/shots/:lineId/preview?look=     the picture of a made shot (phone allowed: it only reads); Paper drawing: the line's still in the reels folder
+//   GET  /api/content/:id/clips/:assetId                  the made AI clip (an ai_video of this video, an MP4 inside the uploads folder)
 // Remake is the laptop's job (src/web/phone.js blocks it; checked here too). CSRF and the { ok, data, error } envelope come from the
 // router and the guard. The preview is served only from the preview folder (preview-files.js): ids and looks are checked first.
 import { z } from 'zod';
@@ -9,15 +11,19 @@ import { paths } from '../config.js';
 import { AppError, invalid } from '../core/errors.js';
 import { getItem, currentVersion } from '../content/store.js';
 import { LOOK_KEYS, isLook } from '../looks/catalog.js';
+import { findRisoStill } from '../looks/adapters/riso-still.js';
+import { clipPath } from '../looks/clip-files.js';
 import { findPreview, previewsRoot } from '../looks/preview-files.js';
 import { remakeShot } from '../looks/remake-service.js';
 import { ok, readJson, serveFile, sniffMedia } from './http.js';
+import { reelsProjectsRoot } from './reels-paths.js';
 
-const BODY_LIMIT = 1024;
+const BODY_LIMIT = 4096;
 const ID = /^[\w-]{1,80}$/;
 const PICTURES = Object.freeze(['jpeg', 'png']);
+const SHOT_TEXT_MAX = 1000; // a sane size for the body; the real rules (length, no web address, no private detail) are cleanShot's
 
-const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional() }).strict();
+const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional(), shot: z.string().max(SHOT_TEXT_MAX).optional() }).strict();
 
 const idOf = (id) => {
   if (!ID.test(id)) throw invalid('That is not a video of this app.');
@@ -34,17 +40,35 @@ const laptopOnly = (req) => {
 
 function parseRemake(raw) {
   const parsed = RemakeBody.safeParse(raw);
-  if (!parsed.success) throw invalid('Send nothing, or a look from the list', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-  return Object.freeze({ look: parsed.data.look ?? null });
+  if (!parsed.success) throw invalid('Send nothing, or a look from the list (and for an AI clip, what it shows)', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+  return Object.freeze({ look: parsed.data.look ?? null, shot: parsed.data.shot ?? null });
+}
+
+/** The AI clip of this video as an MP4 inside the uploads folder: by its id AND this video AND its kind, never by a path. */
+function clipFile(db, contentId, assetId) {
+  getItem(db, contentId);
+  const row = db.get("SELECT path FROM assets WHERE id = ? AND content_id = ? AND kind = 'ai_video'", assetId, contentId);
+  const real = clipPath(row?.path); // the path is judged, then its real path; only then is the file looked into
+  let kind = null;
+  try {
+    kind = real ? sniffMedia(real) : null;
+  } catch {
+    kind = null;
+  }
+  if (kind !== 'mp4') throw new AppError('not_found', 'The AI clip of this shot is gone.', { status: 404, hint: 'Make this shot again.' });
+  return real;
 }
 
 const gone = () => new AppError('not_found', 'The picture of this shot is gone.', { status: 404, hint: 'Make this shot again.' });
 
-/** The file of a made shot for the current version of the script, only when it really is a picture. */
+/** { file, root } of a made shot for the current version of the script, only when it really is a picture. Paper drawing lives in the reels folder. */
 function previewFile(db, contentId, lineId, look) {
   getItem(db, contentId);
   const version = currentVersion(db, contentId);
-  const file = version ? findPreview({ root: previewsRoot(), contentId, versionId: version.id, lineId, look }) : null;
+  const root = look === 'riso' ? reelsProjectsRoot() : previewsRoot();
+  const where = { root, contentId, versionId: version?.id, lineId };
+  let file = null;
+  if (version) file = look === 'riso' ? findRisoStill(db, where) : findPreview({ ...where, look });
   let kind = null;
   try {
     kind = file ? sniffMedia(file) : null;
@@ -52,7 +76,7 @@ function previewFile(db, contentId, lineId, look) {
     kind = null;
   }
   if (!PICTURES.includes(kind)) throw gone();
-  return file;
+  return { file, root };
 }
 
 /** `shared` = what registerLooksMake returns ({ reads, checksNow }): the PC checks and reads are shared for a minute. */
@@ -73,8 +97,13 @@ export function registerShotsMake(router, { db, getSettings, secrets, log }, { r
     lineOf(lineId);
     const look = url.searchParams.get('look');
     if (!isLook(look)) throw invalid('Say which look: ?look= one of the looks in the list.');
-    const file = previewFile(db, id, lineId, look);
-    serveFile(req, res, file, previewsRoot());
+    const { file, root } = previewFile(db, id, lineId, look);
+    serveFile(req, res, file, root);
+  });
+
+  router.get('/api/content/:id/clips/:assetId', (req, res, { id, assetId }) => {
+    if (!ID.test(id) || !ID.test(assetId)) throw new AppError('invalid', 'That is not a clip of this video.', { status: 400 });
+    serveFile(req, res, clipFile(db, id, assetId), paths.uploads);
   });
 }
 
