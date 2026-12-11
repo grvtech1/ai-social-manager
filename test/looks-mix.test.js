@@ -149,6 +149,22 @@ test('mix: when the clip limits force a match the note says so, not "Only ..."',
   assert.deepEqual([...result.notes], ['A few neighbouring shots match because AI clips are limited.']);
 });
 
+test('mix: lines left without a look are not blamed on the clip limits when no neighbours match', () => {
+  const ls = lines('hook', 'hook', 'hook', 'hook', 'hook', 'hook');
+  const result = mix({ lines: ls, availability: onlyAvailable('clip') });
+  assert.deepEqual(seq(result, ls), ['clip', null, null, null, 'clip', null]);
+  assert.deepEqual([...result.notes], ['Some lines were left as they are because no look could be put there.']);
+});
+
+test('mix: a clip cause and a locked cause can both be true, and both are told', () => {
+  // text (his), one free line squeezed between text and his clip, then free lines where the clip window removes the clip look
+  const ls = lines('hook', 'hook', 'hook', 'hook', 'hook', 'hook', 'hook');
+  const locked = deepFreeze([{ lineId: 's1', look: 'text' }, { lineId: 's3', look: 'clip' }]);
+  const result = mix({ lines: ls, availability: onlyAvailable('clip', 'text'), locked });
+  assert.deepEqual(seq(result, ls, locked), ['text', 'text', 'clip', 'text', 'text', 'text', 'clip']);
+  assert.deepEqual([...result.notes], ['Kept 2 you chose.', 'A few neighbouring shots match because of the looks you chose.', 'A few neighbouring shots match because AI clips are limited.']);
+});
+
 test('mix: when a locked line forces a match the note blames the looks he chose', () => {
   const ls = lines('hook', 'hook');
   const locked = deepFreeze([{ lineId: 's2', look: 'text' }]);
@@ -164,16 +180,20 @@ test('mix: his locked looks count as used from the start (the least-used tie-bre
   assert.deepEqual(seq(mix({ lines: ls, locked }), ls, locked), ['screen', 'text', 'face', '3d']);
 });
 
-/** Every way to fill the free lines; the smallest number of neighbour matches among the ways that keep the clip rules, or null. */
-function bruteMinMatches(finalsOf, freeIdx, keys, locked, cap) {
+/**
+ * Every way to fill the free lines; the smallest number of neighbour matches, or null when no way is allowed.
+ * clipRules: keep the clip cap and the 1-in-4 window. freeOnly: count only pairs of two mixed lines (not pairs with one of his picks).
+ */
+function bruteMin({ finalsOf, freeIdx, keys, cap, clipRules = true, freeOnly = false }) {
   let best = null;
   const fill = (n, current) => {
     if (n === freeIdx.length) {
       const finals = finalsOf(current);
       const picked = freeIdx.filter((i) => current[i] === 'clip');
-      const clipsOk = picked.length <= cap && picked.every((i) => finals.every((k, j) => k !== 'clip' || j === i || Math.abs(j - i) >= 4));
+      const clipsOk = !clipRules || (picked.length <= cap && picked.every((i) => finals.every((k, j) => k !== 'clip' || j === i || Math.abs(j - i) >= 4)));
       if (!clipsOk) return;
-      const matches = finals.filter((k, i) => i > 0 && k === finals[i - 1] && (freeIdx.includes(i) || freeIdx.includes(i - 1))).length;
+      const pair = (i) => (freeOnly ? freeIdx.includes(i) && freeIdx.includes(i - 1) : freeIdx.includes(i) || freeIdx.includes(i - 1));
+      const matches = finals.filter((k, i) => i > 0 && k === finals[i - 1] && pair(i)).length;
       best = best === null ? matches : Math.min(best, matches);
       return;
     }
@@ -199,7 +219,8 @@ test('mix: a match is left only when a brute-force search also finds no match-fr
     const result = mix({ lines: ls, availability: onlyAvailable(...set), locked, limits: { ...LIMITS, CLIPS_PER_MIX: cap } });
     const lockedLook = (i) => locked.find((k) => k.lineId === ls[i].lineId)?.look ?? null;
     const finals = ls.map((l, i) => lockedLook(i) ?? result.assignments.find((a) => a.lineId === l.lineId)?.look ?? null);
-    const brute = bruteMinMatches((cur) => ls.map((l, i) => lockedLook(i) ?? cur[i]), freeIdx, set, locked, cap);
+    const finalsOf = (cur) => ls.map((l, i) => lockedLook(i) ?? cur[i]);
+    const brute = bruteMin({ finalsOf, freeIdx, keys: set, cap });
     if (brute === null) continue; // no way keeps the clip rules (only clips can be made): not a match question
     assert.ok(finals.every(Boolean), `run ${n}: a line has no look (${finals})`);
     const matches = finals.filter((k, i) => i > 0 && k === finals[i - 1] && (freeIdx.includes(i) || freeIdx.includes(i - 1))).length;
@@ -207,6 +228,14 @@ test('mix: a match is left only when a brute-force search also finds no match-fr
     const clips = result.assignments.filter((a) => a.look === 'clip');
     assert.ok(clips.length <= cap, `run ${n}: clip cap`);
     assert.equal(result.notes.some((t) => /neighbour/.test(t)), matches > 0, `run ${n}: note ${result.notes}`);
+    // The cause notes: the clip limits cost a match; a match stays with one of his picks; a match stays between two mixed lines.
+    const loose = bruteMin({ finalsOf, freeIdx, keys: set, cap, clipRules: false });
+    const looseFree = bruteMin({ finalsOf, freeIdx, keys: set, cap, clipRules: false, freeOnly: true });
+    const said = (re) => result.notes.some((t) => re.test(t));
+    const where = `run ${n}: ${set} locked ${JSON.stringify(locked)} cap ${cap}: ${result.notes.join(' | ')}`;
+    assert.equal(said(/because AI clips are limited\.$/), loose < brute, where);
+    assert.equal(said(/because of the looks you chose\.$/), loose > looseFree, where);
+    assert.equal(said(/^Only .* can be made now/), looseFree > 0, where);
     if (matches) withMatch += 1; else matchFree += 1;
   }
   assert.ok(withMatch > 10 && matchFree > 60, `fixtures too one-sided: ${withMatch} with a match, ${matchFree} without`);

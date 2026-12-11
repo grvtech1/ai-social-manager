@@ -1,27 +1,43 @@
-// The exact search behind "Mix looks for me" (P1D D1). Pure and deterministic. A video has at most 10 lines, but the search stays
-// cheap for any length: it is a memoised walk over (line, previous look, last three looks, clips picked), not a try-everything.
+// The exact search behind "Mix looks for me" (P1D D1). Pure and deterministic.
 // What it minimises, in this order: lines left without a look (only when no look can be put there), neighbours that match
 // (a pair counts when at least one of the two lines is mixed; two of his own picks are his call), then it follows the role
 // preferences and the least-used tie-break. The clip rules (the cap, and at most one clip in any 4 lines) always hold.
+// Cost: a memoised walk over (line, previous look, which of the last 3 lines were clips, clips picked). That is about
+// lines x 7 x 8 x (cap + 1) states, so it is linear in the number of lines (a 200-line video takes tens of milliseconds; a
+// test holds it under 1.5 s). A line is left blank only when no look is allowed on it. When a match is left, up to two more
+// walks without the clip rules (no clip state at all: lines x 7 states each) tell why; with no match they do not run.
 export const CLIP = 'clip';
 const CLIP_WINDOW = 4;
-const UNASSIGNED = 1000; // the price of a line without a look: far above any number of matches
 const START = Object.freeze({ prev: null, tail: Object.freeze([]), clips: 0 });
+
+/** What a blank line costs: more than every match a video can have (a line has at most two neighbours), so blanks come first. */
+export const unassignedPrice = (lineCount) => 2 * lineCount + 1;
+
+/** The key of a walk state: JSON, so no look name (even "null" or one with a comma) can make two states look alike. */
+export const stateKey = (i, s, clipRules) => JSON.stringify(clipRules ? [i, s.prev, s.tail.map((k) => k === CLIP), s.clips] : [i, s.prev]);
 
 const pushTail = (tail, look) => [...tail, look].slice(-(CLIP_WINDOW - 1));
 /** The state after a line got `look`; only a clip the mix picks counts against the cap (`mixed`), his own do not. */
 const advance = (state, look, mixed) => ({ prev: look, tail: pushTail(state.tail, look), clips: state.clips + Number(mixed && look === CLIP) });
 
-/** `fixed`: the look of every locked line, null for a free line. `keys`: the looks that can be picked. */
-function makeSolver({ fixed, keys, cap, clipRules }) {
+/**
+ * `fixed`: the look of every locked line, null for a free line. `keys`: the looks that can be picked.
+ * clipRules false: no cap and no window. freeOnly: count only matches between two mixed lines.
+ */
+function makeSolver({ fixed, keys, cap, clipRules, freeOnly = false }) {
   const memo = new Map();
+  const blank = unassignedPrice(fixed.length);
   const clipAllowed = (i, s) => !clipRules || (s.clips < cap && !s.tail.includes(CLIP) && !fixed.slice(i + 1, i + CLIP_WINDOW).includes(CLIP));
-  const options = (i, s) => [...keys.filter((k) => k !== CLIP || clipAllowed(i, s)), null];
-  const cost = (i, s, look) => (look === null ? UNASSIGNED : Number(look === s.prev) + Number(fixed[i + 1] === look));
+  const options = (i, s) => {
+    const allowed = keys.filter((k) => k !== CLIP || clipAllowed(i, s));
+    return allowed.length ? allowed : [null]; // blank only when nothing is allowed here
+  };
+  const matches = (i, s, look) => (freeOnly ? Number(look === s.prev && !fixed[i - 1]) : Number(look === s.prev) + Number(fixed[i + 1] === look));
+  const cost = (i, s, look) => (look === null ? blank : matches(i, s, look));
   /** The cheapest total for lines i and on, from this state. */
   function best(i, s) {
     if (i >= fixed.length) return 0;
-    const key = `${i}|${s.prev}|${s.tail.join(',')}|${s.clips}`;
+    const key = stateKey(i, s, clipRules);
     if (!memo.has(key)) {
       memo.set(key, fixed[i]
         ? best(i + 1, advance(s, fixed[i], false))
@@ -45,14 +61,24 @@ function chooseFor({ solver, i, state, rankedLine, used }) {
   return optimal.length ? pickLeastUsed(optimal.slice(0, 2), used) : null;
 }
 
-/** Which matches are left, and why they could not be avoided (his picks, the clip limits, or too few looks). */
-function explain({ looks, fixed, keys, cap }) {
-  const pairs = looks.flatMap((look, i) => (i > 0 && look && look === looks[i - 1] && !(fixed[i] && fixed[i - 1]) ? [{ withLocked: Boolean(fixed[i] || fixed[i - 1]) }] : []));
-  const strict = makeSolver({ fixed, keys, cap, clipRules: true }).best(0, START);
-  const clipLimited = makeSolver({ fixed, keys, cap, clipRules: false }).best(0, START) < strict;
+/**
+ * Why the matches that are left could not be avoided (only matches that really remain count, never blank lines):
+ * the clip limits, when dropping them would remove some; his picks, when even with no clip rules a match with one of his picks
+ * stays (the best total is above the best total of matches between two mixed lines); too few looks, when even with no clip
+ * rules two mixed lines still match.
+ */
+function causesOf({ pairs, fixed, keys }) {
+  if (!pairs.length) return { clips: false, locked: false, fewLooks: false };
+  const loose = makeSolver({ fixed, keys, cap: 0, clipRules: false }).best(0, START);
+  const looseFree = makeSolver({ fixed, keys, cap: 0, clipRules: false, freeOnly: true }).best(0, START);
+  return { clips: loose < pairs.length, locked: loose > looseFree, fewLooks: looseFree > 0 };
+}
+
+function explain({ looks, fixed, keys }) {
+  const pairs = looks.filter((look, i) => i > 0 && look && look === looks[i - 1] && !(fixed[i] && fixed[i - 1]));
   return {
     forced: looks.map((look, i) => Boolean(look) && !fixed[i] && (look === looks[i - 1] || look === fixed[i + 1])),
-    causes: { clips: clipLimited, locked: !clipLimited && pairs.some((p) => p.withLocked), fewLooks: !clipLimited && pairs.some((p) => !p.withLocked) },
+    causes: causesOf({ pairs, fixed, keys }),
     unassigned: looks.filter((look) => !look).length,
   };
 }
@@ -73,5 +99,5 @@ export function searchLooks({ fixed, ranked, keys, cap }) {
     looks.push(look);
     state = advance(state, look, !locked);
   });
-  return Object.freeze({ looks: Object.freeze(looks), ...explain({ looks, fixed, keys, cap }) });
+  return Object.freeze({ looks: Object.freeze(looks), ...explain({ looks, fixed, keys }) });
 }
