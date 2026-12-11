@@ -36,8 +36,9 @@ const thumb = (row, colKey) => {
 };
 
 // Ready videos open the Post screen; videos being made open the Edit screen (P1C) when it can open them (his recording
-// or a lines video), else no link, as before. A video in Scripts opens the Script screen (P1B), except one that starts
-// from his recording: Edit can open it and it has no script to show.
+// or a lines video), else no link, as before. A video in Scripts opens the Script screen (P1B), except one Edit can open.
+// `editable` (src/web/content-list.js editableVersions) means "his recording OR a lines video": the list has no flag that tells
+// the two apart, so a lines video in Scripts opens Edit too until the server adds a recording-origin flag.
 const linkOf = (row, colKey) => {
   if (colKey === 'ready') return 'post';
   if (colKey === 'scripts') return row.editable ? 'edit' : 'script';
