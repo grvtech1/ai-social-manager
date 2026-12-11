@@ -9,6 +9,8 @@ import { fromMake } from '../public/v5/features/make/make.data.js';
 import { headView } from '../public/v5/features/make/make.view.js';
 import { bandsView } from '../public/v5/features/make/states.view.js';
 import { nextState } from '../public/v5/features/make/next.model.js';
+import { withRecapture } from '../public/v5/features/make/recapture.model.js';
+import { shotCards } from '../public/v5/features/make/board.model.js';
 import { makeApi } from '../public/v5/features/make/make.api.js';
 import { createActions } from '../public/v5/features/make/make.actions.js';
 
@@ -118,7 +120,7 @@ test('apply sends the revs of every line and confirm only when it is true', asyn
 // ---- the actions: a fake screen context ----
 
 function screen({ state = make(ready), apply = async () => ({ versionId: 'ver_1', job: { id: 'job_1', status: 'queued' } }) } = {}) {
-  const box = { ui: { selected: null, busy: false, error: null, confirm: null, session: { changes: [], mixPickId: null } } };
+  const box = { ui: { selected: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null } } };
   const went = [];
   const drawn = [];
   const ctx = {
@@ -188,6 +190,64 @@ test('Next does nothing while the button is off (a shot is not made, or the phon
   const s = screen({ state: make(), apply: async () => { sent.push(1); return {}; } });
   await s.actions.next();
   assert.deepEqual([sent.length, s.went.length], [0, 0]);
+});
+
+test('an apply with nothing to change (job null, the same version) still goes to the Post screen', async () => {
+  const s = screen({ apply: async () => ({ versionId: 'ver_same', job: null }) });
+  await s.actions.next();
+  assert.deepEqual(s.went, ['#/post/cnt_makefixture01']);
+  assert.equal(s.box.ui.error, null);
+});
+
+// ---- a page that is no longer on file: the shot says so, and Next: Post is off until it is made again ----
+
+const NO_PAGE = () => Object.assign(new Error('Shot 3 has no captured page to show.'), { code: 'no_page_for_line', hint: 'Make this shot again, or choose another look for it.', details: { shots: ['l3'] } });
+
+test('withRecapture: the named Real screen shots turn into "Remake to capture again"; the others and the state given are not touched', () => {
+  const state = make(ready);
+  const marked = withRecapture(state, ['l3', 'l1']);
+  assert.notEqual(marked, state);
+  assert.equal(state.shots.find((x) => x.lineId === 'l3').state, 'ready', 'the state given is not changed');
+  const l3 = marked.shots.find((x) => x.lineId === 'l3');
+  assert.equal(l3.state, 'failed');
+  assert.equal(l3.previewUrl, null);
+  assert.deepEqual(l3.error, { message: 'The saved page of this shot is gone.', fix: 'Remake to capture again.' });
+  assert.equal(marked.shots.find((x) => x.lineId === 'l1').state, 'ready', 'only Real screen shots need a page');
+  assert.equal(withRecapture(state, []), state, 'nothing named: the same state');
+  const card = shotCards(marked).find((c) => c.lineId === 'l3');
+  assert.equal(card.kind, 'failed');
+  assert.equal(card.status.fix, 'Remake to capture again.');
+  assert.deepEqual([nextState(marked).can, nextState(marked).why], [false, 'Shot 3 is not made yet.']);
+});
+
+test('the server names the shots with no page: they are marked, the error shows in the head, Next stays off and sends nothing more', async () => {
+  const sent = [];
+  const s = screen({ apply: async () => { sent.push(1); throw NO_PAGE(); } });
+  await s.actions.next();
+  assert.deepEqual(s.box.ui.recapture, ['l3']);
+  assert.deepEqual(s.box.ui.error, { where: 'next', message: 'Shot 3 has no captured page to show.', fix: 'Make this shot again, or choose another look for it.' });
+  await s.actions.next();
+  assert.equal(sent.length, 1, 'the button is off now');
+  assert.deepEqual(s.went, []);
+});
+
+test('Make it again on that shot takes the mark off, so Next: Post can be tried again', async () => {
+  const remade = [];
+  const s = screen({ apply: async () => { throw NO_PAGE(); } });
+  s.ctx.calls.remake = async (id, lineId) => { remade.push(lineId); return {}; };
+  await s.actions.next();
+  await s.actions.remake('l3');
+  assert.deepEqual(remade, ['l3']);
+  assert.deepEqual(s.box.ui.recapture, []);
+});
+
+test('a refusal that is not about a page marks no shot; a shot id the screen does not have is ignored', async () => {
+  const other = screen({ apply: async () => { throw Object.assign(new Error('The looks changed in another window. Reload.'), { code: 'conflict' }); } });
+  await other.actions.next();
+  assert.deepEqual(other.box.ui.recapture, []);
+  const odd = screen({ apply: async () => { throw Object.assign(NO_PAGE(), { details: { shots: ['zzz', 7, 'l3'] } }); } });
+  await odd.actions.next();
+  assert.deepEqual(odd.box.ui.recapture, ['l3']);
 });
 
 test('a second click while the first is still going sends one call', async () => {

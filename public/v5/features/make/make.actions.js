@@ -7,6 +7,7 @@ import { createQueue } from '../edit/edit.queue.js';
 import { errorParts } from './make.api.js';
 import { heavyNotMade } from './board.model.js';
 import { nextState } from './next.model.js';
+import { withRecapture } from './recapture.model.js';
 import { selectedLine, sideButtons } from './shot.model.js';
 
 const M = STRINGS.make;
@@ -38,6 +39,8 @@ function createRunner(ctx) {
 }
 
 const lineNow = (ctx, lineId) => ctx.state.lines.find((l) => l.lineId === lineId);
+/** A patch that takes this line off the shots Next: Post found without a page (a remake or a new look makes the mark wrong). */
+const unmarked = (ctx, lineId) => ({ recapture: (ctx.ui.recapture ?? []).filter((id) => id !== lineId) });
 const withSession = (ctx, patch) => ({ session: { ...ctx.ui.session, ...patch } });
 
 /** The selected shot: his look pick, Make it again, Undo last change. Each reads the line's newest rev when it runs. */
@@ -50,9 +53,9 @@ function shotActions(ctx, run, undoPick) {
       const now = lineNow(ctx, l.lineId) ?? l;
       await ctx.calls.setLook(ctx.id, l.lineId, look, now.rev);
       ctx.set(withSession(ctx, { changes: [...ctx.ui.session.changes, { lineId: l.lineId, from: now.look, to: look }] }));
-    });
+    }, unmarked(ctx, l.lineId));
   }
-  const remake = (lineId) => run('shot', `remake:${lineId}`, () => ctx.calls.remake(ctx.id, lineId), { remaking: lineId });
+  const remake = (lineId) => run('shot', `remake:${lineId}`, () => ctx.calls.remake(ctx.id, lineId), { remaking: lineId, ...unmarked(ctx, lineId) });
   function sideUndo() {
     const l = selected();
     const b = sideButtons(ctx.state, l, ctx.ui.session).undo;
@@ -97,10 +100,17 @@ function looksActions(ctx, run) {
  * A refusal shows its words and Fix in the head; a good answer goes to the Post screen.
  */
 function nextActions(ctx, run) {
+  /** The server named shots whose captured page is gone: mark them (only lines this screen has) so each card says what to do. */
+  const markNoPage = (err) => {
+    const known = new Set(ctx.state.lines.map((l) => l.lineId));
+    const named = (Array.isArray(err.details?.shots) ? err.details.shots : []).filter((id) => known.has(id));
+    ctx.set({ recapture: [...new Set([...(ctx.ui.recapture ?? []), ...named])] });
+  };
   const send = async (confirm) => {
     try {
       await ctx.calls.apply(ctx.id, { lines: ctx.state.lines, confirm });
     } catch (err) {
+      if (err?.code === 'no_page_for_line') markNoPage(err);
       if (err?.code !== 'needs_confirm' || confirm) throw err;
       ctx.set({ confirm: errorParts(err) });
       ctx.draw();
@@ -109,7 +119,7 @@ function nextActions(ctx, run) {
     }
     ctx.go(`#/post/${encodeURIComponent(ctx.id)}`);
   };
-  const apply = (confirm) => (nextState(ctx.state).can ? run('next', 'apply', () => send(confirm)) : undefined);
+  const apply = (confirm) => (nextState(withRecapture(ctx.state, ctx.ui.recapture)).can ? run('next', 'apply', () => send(confirm)) : undefined);
   const cancelApply = () => {
     ctx.set({ confirm: null });
     ctx.draw();

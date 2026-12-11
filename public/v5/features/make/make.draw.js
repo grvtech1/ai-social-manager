@@ -9,6 +9,7 @@ import { looksBarView } from './looks-bar.view.js';
 import { detailView } from './detail.view.js';
 import { stateView, bandsView } from './states.view.js';
 import { playView } from './play.view.js';
+import { withRecapture } from './recapture.model.js';
 
 const M = STRINGS.make;
 const SHELL = String(html`<div class="wrap make-page"><div id="mk-top"></div><div id="mk-head"></div><div id="mk-bands"></div><div id="mk-looks"></div><div id="mk-board"></div><div id="mk-sel"></div><p class="mk-keys">${M.keys}</p><div id="mk-play"></div></div>`);
@@ -43,8 +44,9 @@ export function createDrawer(view, ctx) {
     if (had) ((key && slot.querySelector(key)) || (FALLBACK[sel] && slot.querySelector(FALLBACK[sel])))?.focus({ preventScroll: true });
   }
   function draw() {
-    const { state, ui } = ctx;
-    if (!ctx.here() || !state) return;
+    const { ui } = ctx;
+    if (!ctx.here() || !ctx.state) return;
+    const state = withRecapture(ctx.state, ui.recapture); // shots Next: Post found without their page show as failed
     const other = stateView(state);
     into('#mk-top', makeTopView(state));
     if (other) { into('#mk-head', other); OTHER_SLOTS.forEach((s) => into(s, '')); return; }

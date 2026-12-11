@@ -372,6 +372,7 @@ export const STRINGS = Object.freeze({
     nextReady: 'This puts the shots into your video.',
     cannotOne: 'Shot {n} uses {look}, which cannot go into the video yet. Choose Your face, Text card or Real screen for it.',
     cannotMany: 'Shots {list} use looks that cannot go into the video yet. Choose Your face, Text card or Real screen for them.',
+    recapture: Object.freeze({ message: 'The saved page of this shot is gone.', fix: 'Remake to capture again.' }),
     confirmYes: 'Put the shots in and go to Post',
     confirmNo: 'Cancel',
     confirmFix: 'Confirm to go on, or leave the looks as they are.',

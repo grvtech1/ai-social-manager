@@ -19,7 +19,7 @@ import { isOff } from './off.js';
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
 const CLICKABLE = '[data-shot],[data-seg],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act]';
-const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, session: { changes: [], mixPickId: null }, remaking: null, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
+const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${M.back}</a></div></div>`);
 
 /** A failed refresh: a 4xx stops the polling and says so with the server's words (a 401 tells him how to sign in again). */

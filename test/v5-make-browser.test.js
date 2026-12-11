@@ -567,6 +567,21 @@ describe('v5 Make in the browser', { skip }, () => {
     assert.equal(await evalJs('location.hash'), `#/make/${ID}`);
   });
 
+  it('a Real screen shot whose page is gone: the card says "Remake to capture again", Next: Post turns off, and Try again takes the mark off', async () => {
+    state.answers[APPLY] = () => ({ __status: 409, error: { code: 'no_page_for_line', message: 'Shot 3 has no captured page to show.', hint: 'Make this shot again, or choose another look for it.', details: { shots: ['l3'] } } });
+    await openMake(1440, 900, allReady);
+    await click('[data-act="next"]');
+    await wait('(document.querySelector("[data-shot=\\"l3\\"]")?.textContent ?? "").includes("Remake to capture again")', 8000);
+    assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), true, 'Next: Post is off');
+    assert.ok((await text('#mk-next-why')).includes('Shot 3 is not made yet.'), await text('#mk-next-why'));
+    assert.ok((await text('.mk-band.bad')).includes('Shot 3 has no captured page to show.'), 'the head band says it too');
+    assert.equal(callsTo(APPLY).length, 1);
+    await guards();
+    await click('[data-retry="l3"]');
+    await wait('!(document.querySelector("[data-shot=\\"l3\\"]")?.textContent ?? "").includes("Remake to capture again")', 8000);
+    assert.equal(callsTo(`POST /api/content/${ID}/shots/l3/remake`).length, 1);
+  });
+
   // Last: it leaves the Make screen for Home, whose answers this fake server does not have.
   it('after leaving the screen no more /make polls are sent', async () => {
     await openMake();
