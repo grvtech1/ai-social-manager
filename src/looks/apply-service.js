@@ -112,7 +112,8 @@ function write(ctx, contentId, plan) {
   });
 }
 
-export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false }, { checks, deps }) {
+/** `beforeWrite` = a test-only seam: runs after every outer check and before the transaction, to change what the write must re-check. */
+export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false }, { checks, deps, beforeWrite = null }) {
   const { db } = ctx;
   const version = scriptVersion(db, contentId);
   const state = await makeState(ctx, contentId, { canWrite: true, checks, deps });
@@ -121,11 +122,13 @@ export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false 
   assertMade(state, version.package);
   assertSupported(state.lines);
   const looks = state.lines.map((l) => ({ lineId: l.lineId, look: l.look }));
-  const pages = await capturedPages({ db, pkg: version.package, contentId, looks });
+  const remade = state.shots.filter((s) => s.look === 'screen' && s.state === 'ready').map((s) => s.lineId);
+  const pages = await capturedPages({ db, pkg: version.package, contentId, looks, remade });
   const next = applyLooks({ pkg: version.package, looks, pages }); // 409 no_page_for_line before anything is written
   // The video already shows these looks: nothing to put in, so no version, no render, no OK taken back and nothing to confirm.
   // It writes nothing, so it is allowed on a video that is being posted or is posted too (Post opens).
   if (sameScenes(version.package, next)) return Object.freeze({ versionId: version.id, job: null });
   assertOpen(db, contentId); // the refusals about posts come before the question to confirm
+  beforeWrite?.();
   return write(ctx, contentId, { versionId: version.id, revs, confirm, looks, pages, lines: state.lines });
 }

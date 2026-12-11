@@ -18,6 +18,8 @@ import { createRouter, fail } from '../src/web/http.js';
 import { registerLooks } from '../src/web/api-looks.js';
 import { registerLooksMake } from '../src/web/api-looks-make.js';
 import { phoneBlocked } from '../src/web/phone.js';
+import { paths } from '../src/config.js';
+import { applyLooksToVideo } from '../src/looks/apply-service.js';
 import { shotRenderJob } from '../src/jobs/shot-render-job.js';
 import { applyPlan, listRows } from '../src/looks/line-looks.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
@@ -90,13 +92,13 @@ function setup({ presenter = FACE } = {}) {
     apply: async (body, o) => call(router, 'POST', `/api/content/${id}/looks/apply`, body === undefined ? { revs: await api.revs() } : body, o),
     versions: () => db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', id).n,
     renders: () => db.all("SELECT * FROM jobs WHERE type = 'content.render' ORDER BY created_at, rowid"),
-    makeScreenReady: (lineId = 'ctx') => makeScreenReady(f, lineId),
+    makeScreenReady: (lineId = 'ctx', versionId) => makeScreenReady(f, lineId, versionId),
   };
   return api;
 }
 
 /** Real screen made for a line: the job ran with a fake capture (page_still asset + preview file) and left its job row. */
-async function makeScreenReady(f, lineId) {
+async function makeScreenReady(f, lineId, versionId = f.version.id) {
   const scene = f.pkg.scenes.find((s) => s.id === lineId);
   const capture = async ({ url, contentId }) => {
     const words = REPORT.split(' ').map((t, i) => [t, 10 + (i % 8) * 60, 20 + Math.floor(i / 8) * 30, 55, 22, 0]);
@@ -108,9 +110,9 @@ async function makeScreenReady(f, lineId) {
     return f.db.get('SELECT * FROM assets WHERE id = ?', assetId);
   };
   const textHash = lineHash(scene.narration);
-  await shotRenderJob({ db: f.db, settings: f.settings, payload: { contentId: f.id, versionId: f.version.id, lineId, look: 'screen', textHash }, log: () => {} }, { capture });
-  shotJob(f.db, { contentId: f.id, lineId, look: 'screen', textHash, status: 'succeeded' });
-  return f.db.get("SELECT id FROM assets WHERE kind = 'page_still' AND content_id = ?", f.id).id;
+  await shotRenderJob({ db: f.db, settings: f.settings, payload: { contentId: f.id, versionId, lineId, look: 'screen', textHash }, log: () => {} }, { capture });
+  shotJob(f.db, { contentId: f.id, lineId, look: 'screen', textHash, status: 'succeeded', versionId });
+  return f.db.get("SELECT id FROM assets WHERE kind = 'page_still' AND content_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1", f.id).id;
 }
 
 /** A video where every line is ready: hook = face, ctx = Real screen (made), opinion = Text card. */
@@ -299,16 +301,22 @@ test('a Real screen shot whose capture is gone from the video: 409 no_page_for_l
   assert.equal(error.code, 'no_page_for_line');
 });
 
-test('a video that starts uploading after the first check is refused inside the write: 409 ended, nothing written', async () => {
+/** The service called directly, with the seam that runs after every outer check and before the transaction (the in-write re-check). */
+async function direct(f, body, beforeWrite) {
+  const ctx = { db: f.db, settings: f.settings, dataDir: paths.data, secrets: { has: () => false }, log: quiet };
+  const revs = new Map(Object.entries(await f.revs()));
+  return applyLooksToVideo(ctx, f.id, { revs, ...body }, { checks: OK_CHECKS, deps: SIGNAL_DEPS, beforeWrite });
+}
+
+test('a video that starts uploading after every outer check is refused inside the write: 409 ended, nothing written', async () => {
   const f = await readyVideo();
   const before = approvalState(f.db, f.id);
-  // The first check has passed when the PC signals are read; the video changes state right then, before the write.
-  const router = createRouter();
-  const late = { ...SIGNAL_DEPS, engineMissing: async () => { f.db.run("UPDATE content_items SET state = 'uploading' WHERE id = ?", f.id); return []; } };
-  registerLooksMake(router, { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet }, { checks: () => OK_CHECKS, deps: late });
-  const reply = await call(router, 'POST', `/api/content/${f.id}/looks/apply`, { revs: await f.revs() });
-  assert.equal(reply.status, 409, JSON.stringify(reply.body));
-  assert.equal(reply.body.error.code, 'ended');
+  let ran = 0;
+  await assert.rejects(
+    direct(f, {}, () => { ran += 1; f.db.run("UPDATE content_items SET state = 'uploading' WHERE id = ?", f.id); }),
+    (err) => err.code === 'ended' && err.status === 409,
+  );
+  assert.equal(ran, 1, 'the seam ran between the outer checks and the write');
   f.db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", f.id);
   assert.equal(approvalState(f.db, f.id), before, 'nothing was written');
 });
@@ -341,16 +349,16 @@ for (const state of ['scheduled_remote', 'uploading', 'needs_reconciliation', 'p
   });
 }
 
-test('a post that goes to scheduled_remote after the first check is refused inside the write: 409 post_in_flight, nothing written', async () => {
+test('a post that goes to scheduled_remote after every outer check is refused inside the write: 409 post_in_flight, nothing written', async () => {
   const f = await readyVideo();
   approveAndSchedule(f);
   const before = approvalState(f.db, f.id);
-  const router = createRouter();
-  const late = { ...SIGNAL_DEPS, engineMissing: async () => { f.db.run("UPDATE posts SET state = 'scheduled_remote' WHERE id = 'pst_d2'"); return []; } };
-  registerLooksMake(router, { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet }, { checks: () => OK_CHECKS, deps: late });
-  const reply = await call(router, 'POST', `/api/content/${f.id}/looks/apply`, { revs: await f.revs(), confirm: true });
-  assert.equal(reply.status, 409, JSON.stringify(reply.body));
-  assert.equal(reply.body.error.code, 'post_in_flight');
+  let ran = 0;
+  await assert.rejects(
+    direct(f, { confirm: true }, () => { ran += 1; f.db.run("UPDATE posts SET state = 'scheduled_remote' WHERE id = 'pst_d2'"); }),
+    (err) => err.code === 'post_in_flight' && err.status === 409,
+  );
+  assert.equal(ran, 1, 'the seam ran between the outer checks and the write');
   f.db.run("UPDATE posts SET state = 'scheduled' WHERE id = 'pst_d2'");
   assert.equal(approvalState(f.db, f.id), before, 'nothing was written');
 });
@@ -385,6 +393,41 @@ test('after one apply the screen shot is still in the video: changing another li
   assert.notEqual(now.id, first.id);
   assert.equal(now.package.scenes.find((s) => s.id === 'ctx').broll.assetId, f.pageId, 'the page is the one already in the video');
   assert.equal(now.package.scenes.find((s) => s.id === 'opinion').broll, undefined);
+});
+
+test('Make it again on a screen line whose page is already in the video: the new picture is put in (one new version, the new asset)', async () => {
+  const f = await readyVideo();
+  assert.equal((await f.apply()).status, 202);
+  const second = currentVersion(f.db, f.id);
+  assert.equal(second.package.scenes.find((s) => s.id === 'ctx').broll.assetId, f.pageId);
+  // The first capture is old and its picture file is gone, so Make it again captures the page again (renderScreen only copies the
+  // page's own picture while that file is there): a new page_still and a ready shot for THIS version.
+  f.db.run("UPDATE assets SET created_at = '2000-01-01T00:00:00.000Z' WHERE kind = 'page_still' AND content_id = ?", f.id);
+  fs.rmSync(f.db.get('SELECT path FROM assets WHERE id = ?', f.pageId).path, { force: true });
+  const again = await f.makeScreenReady('ctx', second.id);
+  assert.notEqual(again, f.pageId, 'the capture was made again');
+  const versions = f.versions();
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.ok(reply.body.data.job, 'a change is a new version with its render');
+  assert.equal(f.versions(), versions + 1);
+  const now = currentVersion(f.db, f.id);
+  assert.notEqual(now.id, second.id);
+  assert.equal(now.package.scenes.find((s) => s.id === 'ctx').broll.assetId, again, 'the new picture, not the old one');
+  assert.ok(validatePackage(now.package).ok);
+});
+
+test('Make it again that gives the same page changes nothing: no new version', async () => {
+  const f = await readyVideo();
+  assert.equal((await f.apply()).status, 202);
+  const second = currentVersion(f.db, f.id);
+  const same = await f.makeScreenReady('ctx', second.id); // the recent capture is used again: no new asset
+  assert.equal(same, f.pageId);
+  const versions = f.versions();
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.equal(reply.body.data.job, null);
+  assert.equal(f.versions(), versions);
 });
 
 test('GET make says which lines the video already shows with their look (inVideo), so the screen needs no remake', async () => {

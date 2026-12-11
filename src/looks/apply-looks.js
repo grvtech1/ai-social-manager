@@ -60,9 +60,14 @@ const alreadyShows = (scene, look) => lookOfPoint(scene, null).look === look;
 /** True when Real screen must bring a captured page onto this scene (it shows another look now). */
 export const needsPage = (scene, look) => look === 'screen' && !alreadyShows(scene, look);
 
+/** True when this scene shows a page and `page` is a captured page of another asset (the shot was made again). */
+export const anotherPage = (scene, look, page) => look === 'screen' && scene.broll?.kind === 'page' && isPage(page) && page.assetId !== scene.broll.assetId;
+
 /** The storyboard choice that puts `look` on this scene, null when the scene already shows that look, `{ missing }` when its page is not there. */
 function choiceFor(scene, look, pages) {
-  if (!look || alreadyShows(scene, look)) return null;
+  if (!look) return null;
+  // A line that shows a page keeps it, unless its shot was made again and gave ANOTHER capture: then the new picture goes in.
+  if (alreadyShows(scene, look)) return anotherPage(scene, look, pages[scene.id]) ? { ...pages[scene.id], sceneId: scene.id } : null;
   if (look === 'face') return { sceneId: scene.id, kind: 'face' };
   if (look === 'text') return { sceneId: scene.id, kind: 'big', show: 'half', motion: textMotion(scene.narration) };
   const page = pages[scene.id];

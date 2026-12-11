@@ -89,6 +89,15 @@ test('screen: a line that already shows a page keeps it; no new page is needed',
   assert.equal(sceneOf(next, 's2').broll.assetId, 'ast_page_old');
 });
 
+test('screen: a line that shows a page takes a page that was captured again (another asset); the same asset changes nothing', () => {
+  const { pkg } = video();
+  const again = applyLooks({ pkg, looks: [{ lineId: 's2', look: 'screen' }], pages: { s2: pageChoice('s2', 'ast_page_new') } });
+  assert.equal(sceneOf(again, 's2').broll.assetId, 'ast_page_new');
+  assert.ok(validatePackage(again).ok);
+  const same = applyLooks({ pkg, looks: [{ lineId: 's2', look: 'screen' }], pages: { s2: pageChoice('s2', 'ast_page_old') } });
+  assert.equal(sceneOf(same, 's2'), sceneOf(pkg, 's2'), 'the same asset: the scene is the very same object');
+});
+
 test('screen: a line with no page and no captured page is refused, naming the shot', () => {
   const { pkg } = video();
   assert.throws(() => applyLooks({ pkg, looks: [{ lineId: 's4', look: 'screen' }] }), (err) => err.code === 'no_page_for_line' && err.status === 409 && /Shot 4\b/.test(err.message));
