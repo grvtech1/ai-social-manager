@@ -36,8 +36,13 @@ const thumb = (row, colKey) => {
 };
 
 // Ready videos open the Post screen; videos being made open the Edit screen (P1C) when it can open them (his recording
-// or a lines video), else no link, as before.
-const linkOf = (row, colKey) => (colKey === 'ready' ? 'post' : colKey === 'making' && row.editable ? 'edit' : '');
+// or a lines video), else no link, as before. A video in Scripts opens the Script screen (P1B), except one that starts
+// from his recording: Edit can open it and it has no script to show.
+const linkOf = (row, colKey) => {
+  if (colKey === 'ready') return 'post';
+  if (colKey === 'scripts') return row.editable ? 'edit' : 'script';
+  return colKey === 'making' && row.editable ? 'edit' : '';
+};
 const titleOf = (row, colKey) => {
   const to = linkOf(row, colKey);
   return to ? html`<a class="vl" href="#/${to}/${encodeURIComponent(row.id)}">${row.title}</a>` : row.title;

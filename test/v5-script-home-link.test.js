@@ -1,0 +1,31 @@
+// App v5 P1B (PR B5): the Home board's Scripts column links into the Script screen. A video that starts from his recording
+// (Edit can open it) keeps its Edit link: it has no script to show here. Pure.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { boardView } from '../public/v5/features/home/home.view.js';
+
+const row = (over = {}) => ({ id: 'cnt_1', title: 'A script', lang: '', coverUrl: null, stage: 'record', note: 'Script ready', tone: '', editable: false, ...over });
+const board = (key, rows) => ({ total: rows.length, searching: false, columns: [{ key, label: key, count: rows.length, hidden: 0, rows }] });
+
+test('a video in the Scripts column links to its Script screen; the id is encoded', () => {
+  const out = String(boardView(board('scripts', [row({ id: 'cnt_a&1' })])));
+  assert.match(out, /<a class="vl" href="#\/script\/cnt_a%261">A script<\/a>/);
+});
+
+test('an idea that has no script yet also opens the Script screen (it says "No script yet" with a Write button)', () => {
+  const out = String(boardView(board('scripts', [row({ stage: 'idea', note: 'Waiting for a script' })])));
+  assert.match(out, /href="#\/script\/cnt_1"/);
+});
+
+test('a Scripts column video that Edit can open (his recording) keeps its Edit link', () => {
+  const out = String(boardView(board('scripts', [row({ editable: true })])));
+  assert.match(out, /href="#\/edit\/cnt_1"/);
+  assert.doesNotMatch(out, /#\/script\//);
+});
+
+test('the other columns are as before: Ready links to Post, Being made links to Edit only when Edit can open it, Posted has no link', () => {
+  assert.match(String(boardView(board('ready', [row({ stage: 'ready' })]))), /href="#\/post\/cnt_1"/);
+  assert.match(String(boardView(board('making', [row({ stage: 'editing', editable: true })]))), /href="#\/edit\/cnt_1"/);
+  assert.doesNotMatch(String(boardView(board('making', [row({ stage: 'editing' })]))), /href="#\//);
+  assert.doesNotMatch(String(boardView(board('posted', [row({ stage: 'live' })]))), /href="#\//);
+});
