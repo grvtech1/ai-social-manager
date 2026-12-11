@@ -11,7 +11,7 @@ import { adapterFor, makesNow, shotStatus } from '../src/looks/shot-render.js';
 import { makeRiso, MAKE_TEXT } from '../src/looks/adapters/riso.js';
 import { findRisoStill } from '../src/looks/adapters/riso-still.js';
 import { enqueue } from '../src/jobs/queue.js';
-import { getStepById, updateStep } from '../src/riso/steps-store.js';
+import { getStepById, insertStep, updateStep } from '../src/riso/steps-store.js';
 import { slugFor } from '../src/riso/from-content/folder.js';
 import { JPEG, SHA, putStills, risoShot, risoVideo, risoWorld } from './looks-riso-helpers.js';
 
@@ -65,12 +65,60 @@ test('start: a second line of the same video uses the same run and starts nothin
   assert.deepEqual(w.counts(), { jobs: 1, steps: 1, shots: 0 });
 });
 
-test('start: asks the pack once per press and hands the run function the video and the pack, nothing else', () => {
+test('start: asks the pack once per press and hands the run function the video, the pack and "start again when it is finished"', () => {
   const calls = [];
   const w = world({ startRun: (...args) => { calls.push(args.slice(1)); return { episodeId: 'ep_x', stepId: 'rs_x', jobId: 'job_x', reused: false }; } });
   const started = w.riso.start({ db: w.db }, w.shot('s2'));
-  assert.deepEqual(calls, [[w.video.contentId, SHA]]);
+  assert.deepEqual(calls, [[w.video.contentId, SHA, { restart: true }]]);
   assert.equal(started.runRef, 'rs_x');
+});
+
+test('make it again: a finished run (with its pictures) is replaced by a new run; the old step is superseded', () => {
+  for (const finished of ['done', 'accepted']) {
+    const w = world();
+    const first = w.riso.start({ db: w.db }, w.shot('s1'));
+    putStills(w.root, { reelRel: w.reelRel, stepId: first.runRef, names: ['l01e_1.2.jpg'] });
+    updateStep(w.db, first.runRef, { status: finished, resultJson: { count: 1 } });
+    assert.equal(w.riso.status(w.db, w.shot('s1')).state, 'ready', finished);
+    const again = w.riso.start({ db: w.db }, w.shot('s1'));
+    assert.notEqual(again.runRef, first.runRef, finished);
+    assert.notEqual(again.job.id, first.job.id, finished);
+    assert.equal(again.state, 'queued');
+    assert.equal(getStepById(w.db, first.runRef).status, 'superseded');
+    assert.equal(getStepById(w.db, again.runRef).status, 'queued');
+    assert.equal(w.counts().jobs, 2);
+    assert.equal(w.riso.status(w.db, w.shot('s1')).state, 'queued', 'the line now follows the new run');
+  }
+});
+
+test('make it again: a finished run whose pictures are gone (D: out) is replaced too', () => {
+  const w = world();
+  const first = w.riso.start({ db: w.db }, w.shot('s1'));
+  updateStep(w.db, first.runRef, { status: 'done', resultJson: { count: 4 } });
+  assert.equal(w.riso.status(w.db, w.shot('s1')).state, 'gone');
+  const again = w.riso.start({ db: w.db }, w.shot('s1'));
+  assert.notEqual(again.runRef, first.runRef);
+  assert.equal(w.riso.status(w.db, w.shot('s1')).state, 'queued');
+});
+
+test('make it again: a run that waits or runs is not replaced (a second press finds it)', () => {
+  for (const waiting of ['queued', 'running']) {
+    const w = world();
+    const first = w.riso.start({ db: w.db }, w.shot('s1'));
+    updateStep(w.db, first.runRef, { status: waiting });
+    const again = w.riso.start({ db: w.db }, w.shot('s2'));
+    assert.equal(again.runRef, first.runRef, waiting);
+    assert.equal(w.counts().steps, 1, waiting);
+  }
+});
+
+test('the older Riso screen is unchanged: pressing its button on a finished run still finds that run', async () => {
+  const w = world();
+  const { startFromContent } = await import('../src/riso/from-content/start.js');
+  const first = startFromContent(w.db, w.video.contentId, SHA);
+  updateStep(w.db, first.stepId, { status: 'done', resultJson: { count: 1 } });
+  const again = startFromContent(w.db, w.video.contentId, SHA);
+  assert.deepEqual([again.stepId, again.reused], [first.stepId, true]);
 });
 
 test('start without an active pack is refused in plain words and queues nothing', () => {
@@ -236,6 +284,81 @@ test('available: it reads the availability answer (a look that was not checked i
   assert.equal(adapterFor('riso').available({}).available, false);
 });
 
+test('wording: a refusal of the Paper run says "Paper drawing", never "Riso", and keeps its code', () => {
+  const cases = [
+    ['riso_language', "UPDATE content_items SET language = 'english'"],
+    ['riso_state', "UPDATE content_items SET state = 'idea'"],
+  ];
+  for (const [code, sql] of cases) {
+    const w = world();
+    w.db.run(`${sql} WHERE id = ?`, w.video.contentId);
+    assert.throws(() => w.riso.start({ db: w.db }, w.shot('s1')), (err) => err.code === code && err.status === 409 && /Paper drawing/.test(err.message) && !/riso/i.test(err.message), code);
+    assert.equal(w.counts().jobs, 0, code);
+  }
+});
+
+test('wording: the plain error of a failed Paper step never says "Riso" either', () => {
+  const w = world();
+  const { runRef } = w.riso.start({ db: w.db }, w.shot('s1'));
+  updateStep(w.db, runRef, { status: 'failed', error: 'The Riso reels folder is not set up on this computer.' });
+  const { error } = w.riso.status(w.db, w.shot('s1'));
+  assert.match(error.message, /Paper drawing/);
+  assert.doesNotMatch(error.message, /riso/i);
+});
+
+test('a scene with no spoken words has no Paper drawing: a plain state with a Fix, not "gone" and not D:', () => {
+  const w = world();
+  const video = risoVideo(w.db, { id: 'cnt_nowords', scenes: [{ id: 'a', narration: 'Aap ChatGPT ko expert bolte ho?' }, { id: 'b', narration: '' }, { id: 'c', narration: '  ' }] });
+  const shot = (lineId) => risoShot(video, lineId);
+  for (const id of ['b', 'c']) {
+    const none = w.riso.status(w.db, shot(id));
+    assert.equal(none.state, 'failed', `${id}, no run yet`);
+    assert.equal(none.error.message, 'This line has no spoken words, so it has no Paper drawing.');
+    assert.equal(none.error.fix, 'Choose another look for this line.');
+  }
+  const { runRef } = w.riso.start({ db: w.db }, shot('a'));
+  putStills(w.root, { reelRel: slugFor('cnt_nowords', 1), stepId: runRef, names: ['l01e_1.2.jpg'] });
+  updateStep(w.db, runRef, { status: 'done', resultJson: { count: 1 } });
+  assert.equal(w.riso.status(w.db, shot('a')).state, 'ready');
+  const done = w.riso.status(w.db, shot('b'));
+  assert.equal(done.state, 'failed');
+  assert.doesNotMatch(done.error.fix + done.error.message, /D:|gone/);
+});
+
+test('findRisoStill: an empty reels folder name finds nothing (never the folder the app runs in)', () => {
+  const w = world();
+  const { runRef } = w.riso.start({ db: w.db }, w.shot('s1'));
+  updateStep(w.db, runRef, { status: 'done', resultJson: { count: 1 } });
+  for (const root of ['', '   ', undefined, null, 'reels']) {
+    assert.equal(findRisoStill(w.db, { root, contentId: w.video.contentId, versionId: w.video.versionId, lineId: 's1' }), null, String(root));
+    assert.equal(makeRiso({ root: () => root }).status(w.db, w.shot('s1')).state, 'gone', String(root));
+  }
+});
+
+test('findRisoStill: a picture that vanishes while it is looked at is "gone", never an error', (t) => {
+  const w = world();
+  const { runRef } = w.riso.start({ db: w.db }, w.shot('s1'));
+  putStills(w.root, { reelRel: w.reelRel, stepId: runRef, names: ['l01e_1.2.jpg'] });
+  updateStep(w.db, runRef, { status: 'done', resultJson: { count: 1 } });
+  const real = fs.statSync;
+  t.mock.method(fs, 'statSync', (file, ...rest) => {
+    if (String(file).endsWith('.jpg')) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+    return real(file, ...rest);
+  });
+  assert.equal(w.riso.status(w.db, w.shot('s1')).state, 'gone');
+  assert.equal(findRisoStill(w.db, { root: w.root, contentId: w.video.contentId, versionId: w.video.versionId, lineId: 's1' }), null);
+});
+
+test('status: only the stills step made for this script version counts (a stills step of the older route is another thing)', () => {
+  const w = world();
+  const { runRef } = w.riso.start({ db: w.db }, w.shot('s1'));
+  const episode = w.db.get('SELECT id FROM riso_episodes WHERE reel_rel = ?', w.reelRel);
+  insertStep(w.db, { episodeId: episode.id, kind: 'stills', status: 'done', inputKey: 'stills:from-the-older-route' });
+  assert.equal(w.riso.status(w.db, w.shot('s1')).state, 'queued');
+  assert.equal(findRisoStill(w.db, { root: w.root, contentId: w.video.contentId, versionId: w.video.versionId, lineId: 's1' }), null);
+  assert.equal(getStepById(w.db, runRef).status, 'queued');
+});
+
 // What must hold for Paper drawing to be made: the switch, the active pack and the D: drive.
 const check = (id, level) => ({ id, ok: level === 'ok', level, message: id, fix: level === 'ok' ? '' : 'Fix it.' });
 const CHECKS = [check('disk', 'ok'), check('drive-d', 'ok')];
@@ -244,6 +367,16 @@ const availability = (over = {}) => looksAvailability({ checks: CHECKS, settings
 
 test('availability: with the switch on, the pack active and D: there, Paper drawing can be made (the real maker list)', () => {
   assert.deepEqual(availability(), { available: true, reason: 'Ready.', fix: '', waits: 'none' });
+});
+
+test('availability: a script that is not Hinglish makes Paper drawing unavailable up front, with a reason and a Fix; no word about it is not a "no"', () => {
+  const notHinglish = availability({ signals: { ...SIGNALS, hinglish: false } });
+  assert.equal(notHinglish.available, false);
+  assert.match(notHinglish.reason, /Hinglish/);
+  assert.ok(notHinglish.fix.length > 5);
+  assert.doesNotMatch(notHinglish.reason + notHinglish.fix, /riso/i);
+  assert.equal(availability({ signals: { ...SIGNALS, hinglish: true } }).available, true);
+  assert.equal(availability().available, true);
 });
 
 test('availability: the switch off, no pack or no D: drive each say why, in plain English, with a Fix', () => {

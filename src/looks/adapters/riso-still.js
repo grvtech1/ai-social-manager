@@ -33,15 +33,30 @@ export function risoLineNumber(scenes, lineId) {
   return null;
 }
 
-/** The newest stills step of this script version (a failed one too): { step, reelRel, scenes }, or null. */
-export function risoRunOf(db, { contentId, versionId }) {
+/** How many lines a Paper run draws for these scenes (every spoken line: a long scene gives more than one). */
+export const risoLineCount = (scenes) => scenes.reduce((n, scene) => n + groupsIn(scene), 0);
+
+/** The scenes and the folder name of a script version of this video, or null when it is not one. */
+function scriptOf(db, { contentId, versionId }) {
   const row = db.get('SELECT content_id, version_no, package_json FROM content_versions WHERE id = ?', versionId);
   const scenes = parseJson(row?.package_json, null)?.scenes;
   if (!row || row.content_id !== contentId || !Array.isArray(scenes)) return null;
-  const reelRel = slugFor(contentId, row.version_no);
-  const episode = getEpisodeByReelRel(db, reelRel);
-  const step = episode ? listStepsForEpisode(db, episode.id).find((s) => s.kind === 'stills' && !GONE_STATES.includes(s.status)) : null;
-  return step ? { step, reelRel, scenes } : null;
+  return { scenes, reelRel: slugFor(contentId, row.version_no) };
+}
+
+/** True when the line is a scene of this script that has no spoken words (so no Paper line to draw). */
+export function hasNoWords(db, shot) {
+  const scene = scriptOf(db, shot)?.scenes.find((s) => s?.id === shot.lineId);
+  return Boolean(scene) && groupsIn(scene) === 0;
+}
+
+/** The newest stills step made for this script version (a failed one too): { step, reelRel, scenes }, or null. */
+export function risoRunOf(db, shot) {
+  const script = scriptOf(db, shot);
+  const episode = script ? getEpisodeByReelRel(db, script.reelRel) : null;
+  const key = `content:${shot.versionId}`;
+  const step = episode ? listStepsForEpisode(db, episode.id).find((s) => s.kind === 'stills' && s.input_key === key && !GONE_STATES.includes(s.status)) : null;
+  return step ? { step, ...script } : null;
 }
 
 const stillName = (n) => new RegExp(`^l0*${n}e?(?:_[\\d.]+)?\\.(?:jpe?g|png)$`, 'i');
@@ -49,6 +64,7 @@ const stillName = (n) => new RegExp(`^l0*${n}e?(?:_[\\d.]+)?\\.(?:jpe?g|png)$`, 
 /** The picture of a line in a run, only from inside `root`; null when it is not there. */
 export function stillOfRun(root, { step, reelRel, scenes }, lineId) {
   const n = risoLineNumber(scenes, lineId);
+  if (typeof root !== 'string' || !path.isAbsolute(root)) return null; // an empty name would be the folder the app runs in
   if (!n || !NAME.test(reelRel) || !NAME.test(step.id)) return null;
   const dir = path.join(root, reelRel, 'app', 'stills', step.id, 'stills');
   const realRoot = realOf(root);
@@ -59,11 +75,15 @@ export function stillOfRun(root, { step, reelRel, scenes }, lineId) {
   } catch {
     return null;
   }
-  const found = names.map((name) => path.join(dir, name)).find((file) => {
+  const isPicture = (file) => {
     const real = realOf(file);
-    return inside(realRoot, real) && fs.statSync(real).isFile();
-  });
-  return found ?? null;
+    try {
+      return inside(realRoot, real) && fs.statSync(real).isFile();
+    } catch {
+      return false; // it vanished while it was looked at
+    }
+  };
+  return names.map((name) => path.join(dir, name)).find(isPicture) ?? null;
 }
 
 /** The picture of a line of this script version, or null: no finished run, no such line, no file, or a file outside the folder. */

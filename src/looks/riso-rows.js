@@ -10,6 +10,6 @@ export function withRisoStates(db, { contentId, versionId, shots, minutesFor }) 
     if (shot.look !== 'riso') return shot;
     const made = riso.status(db, { contentId, versionId, lineId: shot.lineId, look: 'riso' });
     const minutesLeft = made.state === 'making' ? minutesFor(shot.look, shot.lineId) : null;
-    return Object.freeze({ ...shot, ...made, minutesLeft, ahead: made.ahead });
+    return Object.freeze({ ...shot, ...made, minutesLeft });
   }));
 }

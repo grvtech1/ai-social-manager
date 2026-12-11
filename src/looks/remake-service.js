@@ -38,8 +38,10 @@ function load(db, shot) {
      AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = ? LIMIT 1`,
     ...own, shot.versionId, shot.lineId, shot.look,
   );
-  const waiting = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND status IN ('queued', 'running')`, ...own).n;
-  const remade = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND ${VERSION} AND (status != 'cancelled' OR started_at IS NOT NULL)`, ...own, shot.versionId).n;
+  const paper = (more) => db.get(`SELECT COUNT(*) AS n FROM riso_steps WHERE kind = 'stills' AND input_key = ?${more}`, `content:${shot.versionId}`).n; // the Paper runs of this script version
+  const waiting = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND status IN ('queued', 'running')`, ...own).n + paper(" AND status IN ('queued', 'running')");
+  const remade = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND ${VERSION} AND (status != 'cancelled' OR started_at IS NOT NULL)`, ...own, shot.versionId).n
+    + paper(" AND status != 'cancelled'");
   return { active, waiting, remade };
 }
 
