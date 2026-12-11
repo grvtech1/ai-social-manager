@@ -76,7 +76,18 @@ function buildSources({ idea, evidence }) {
   return (idea?.sources ?? []).map((s) => ({ id: s.id, url: s.url, publisher: s.publisher, title: s.title, publishedAt: null, retrievedAt: s.verified ? `${s.verified}T00:00:00.000Z` : null, evidenceId: null, verifiedAt: s.verified ?? null }));
 }
 
-function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, experimentInstruction = null, learnedRules = [], instructions, preferredHookAngle = null, language = settings.audience.language, wordsPerSecond = null, factPack = null }) {
+// Variant B of the script prompt (A/B test, offline harness scripts/eval/script-ab.mjs): added only when aiPrompts gets
+// craft: 'v2'. Nothing in the app passes it yet, so the live prompt is unchanged.
+export const CRAFT_V2_RULES = [
+  'CRAFT RULES, ROUND 2 (spoken Hinglish; the script must not sound AI-written)',
+  '- Mistake to avoid: when the topic fits, one line names a common mistake viewers make with this tool or topic and how to avoid it. Skip it when it would be forced; never invent a mistake.',
+  '- Relate line: line 1 or 2 names the viewer\'s own situation or problem in plain words, before the payoff.',
+  '- Loop line: after the one call to action, add one short closing line that links back to the hook, so a rewatch feels natural. Exactly one call to action stays. Never a "watch till the end" promise.',
+  '- Not allowed: fear or shock hooks, a "high-energy viral" hype tone, and any "watch till the end" / "end tak dekho" promise.',
+].join('\n');
+
+export function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, experimentInstruction = null, learnedRules = [], instructions, preferredHookAngle = null, language = settings.audience.language, wordsPerSecond = null, factPack = null, craft = null }) {
+  if (craft != null && craft !== 'v1' && craft !== 'v2') throw new Error(`Unknown craft variant "${craft}" (use v1 or v2)`);
   const p = settings.production;
   const target = Math.min(series?.durationSeconds ?? p.durationTargetSeconds, p.durationMaxSeconds);
   // Sized at the pace you really speak (measured from your videos), else the Setup pace.
@@ -141,7 +152,7 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     factPack ? `FACT PACK (the only facts this script may state):\n${untrusted('factpack', { checked: factPack.checked, sources: factPack.independentSources }, factPack.facts)}` : '',
     sources.length ? `SOURCES:\n${sourceBlocks.join('\n\n')}` : 'SOURCES: none. Use only "advice" claims; make no factual claims.',
   ].filter(Boolean).join('\n\n');
-  return { system, user };
+  return { system: craft === 'v2' ? `${system}\n${CRAFT_V2_RULES}` : system, user };
 }
 
 function assembleAiPackage({ data, settings, topic, series, sources, provider, model, experiment, timeSensitive, language = settings.audience.language }) {
