@@ -35,7 +35,7 @@ const BUSY_WAIT_MS = 5000;
 // The page clip schema numbers a typed-into field 0–199 (a page with more fields keeps its first 200).
 const MAX_FIELD = 199;
 // What he is told when a capture fails (the full error stays in the job log).
-const CAPTURE_REASON = { blocked_address: 'the site is on a local or blocked address', blocked_port: 'the site uses a port the capture does not open', timeout: 'the page took too long to load', busy: 'another capture was running', no_browser: 'no Edge or Chrome was found', capture_blocked: 'the site showed a bot check instead of the article' };
+export const CAPTURE_REASON = { blocked_address: 'the site is on a local or blocked address', blocked_port: 'the site uses a port the capture does not open', timeout: 'the page took too long to load', busy: 'another capture was running', no_browser: 'no Edge or Chrome was found', capture_blocked: 'the site showed a bot check instead of the article' };
 
 /** The capture of `url` to use again: this video's, recent, with every line on it; else null. */
 function reusableCapture(db, contentId, url, lines) {

@@ -61,6 +61,7 @@ import { fullAiNext } from '../content/full-ai.js';
 import { afterRenderFiled } from '../content/after-render.js';
 import { reelsRenderJob } from './reels-render.js';
 import { engineReelsJob } from './engine-reels.js'; // R3-PORT
+import { shotRenderJob } from './shot-render-job.js'; // P1D D3
 import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
 // Phase 2B: riso.file job and its app module dependencies
 import { risoFileJob } from '../riso/file/riso-file-job.js';
@@ -488,6 +489,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // R3-PORT: the 3D reel engine (src/reels/engine). OFF unless Settings > Reel engine is on; laptop only (phone.js).
     // The payload is set by the server (a route), never by a spec file. A preview is kept in the engine's cache, a full run is filed for review.
     'engine.reels': (payload, ctx) => engineReelsJob({ db, settings: getSettings(), payload, log: ctx.log, signal: ctx.signal, jobId: ctx.job?.id }),
+    // P1D D3: one shot of the Make screen (a line in one look). Only its picture and result are written: no version, look or approval.
+    'shot.render': (payload, ctx) => shotRenderJob({ db, settings: getSettings(), payload, log: ctx.log, signal: ctx.signal }),
 
     // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
     'content.edit_chat': ({ contentId, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, text, jobId: ctx.job.id, log: ctx.log }),
