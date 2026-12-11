@@ -299,6 +299,55 @@ test('a Real screen shot whose capture is gone from the video: 409 no_page_for_l
   assert.equal(error.code, 'no_page_for_line');
 });
 
+test('a video that starts uploading after the first check is refused inside the write: 409 ended, nothing written', async () => {
+  const f = await readyVideo();
+  const before = approvalState(f.db, f.id);
+  // The first check has passed when the PC signals are read; the video changes state right then, before the write.
+  const router = createRouter();
+  const late = { ...SIGNAL_DEPS, engineMissing: async () => { f.db.run("UPDATE content_items SET state = 'uploading' WHERE id = ?", f.id); return []; } };
+  registerLooksMake(router, { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet }, { checks: () => OK_CHECKS, deps: late });
+  const reply = await call(router, 'POST', `/api/content/${f.id}/looks/apply`, { revs: await f.revs() });
+  assert.equal(reply.status, 409, JSON.stringify(reply.body));
+  assert.equal(reply.body.error.code, 'ended');
+  f.db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", f.id);
+  assert.equal(approvalState(f.db, f.id), before, 'nothing was written');
+});
+
+test('applying with no change writes nothing: no version, no render, no confirm, the OK and the post stay', async () => {
+  const f = setup();
+  for (const lineId of ['hook', 'ctx', 'opinion']) f.setLook(lineId, 'face'); // the scenes show his face already
+  approveAndSchedule(f);
+  const before = approvalState(f.db, f.id);
+  const reply = await f.apply(); // no confirm, and none is asked for
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.deepEqual(reply.body.data, { versionId: currentVersion(f.db, f.id).id, job: null });
+  assert.equal(approvalState(f.db, f.id), before, 'no version, no job, the approval and the post are as they were');
+  assert.equal(f.renders().length, 0);
+});
+
+for (const state of ['scheduled_remote', 'uploading']) {
+  test(`a post that is ${state}: refused before asking to confirm, with a plain reason`, async () => {
+    const f = await readyVideo();
+    approveAndSchedule(f);
+    f.db.run("UPDATE posts SET state = ? WHERE id = 'pst_d2'", state);
+    const error = await refused(f, { revs: await f.revs() }, 409);
+    assert.equal(error.code, 'post_in_flight');
+    assert.notEqual(error.code, 'needs_confirm');
+    assert.match(error.message, state === 'scheduled_remote'
+      ? /^This video is already scheduled on YouTube\. Unschedule it in YouTube Studio, then try again\.$/
+      : /^This video is being posted to YouTube\. Wait for it to finish, then try again\.$/);
+    const again = await refused(f, { revs: await f.revs(), confirm: true }, 409);
+    assert.equal(again.code, 'post_in_flight', 'a confirm does not get past it');
+  });
+}
+
+test('no_page_for_line names the lines in details.shots', async () => {
+  const f = await readyVideo();
+  f.db.run("DELETE FROM assets WHERE kind = 'page_still'");
+  const error = await refused(f, { revs: await f.revs() }, 409);
+  assert.deepEqual(error.details.shots, ['ctx']);
+});
+
 test('a video that is already posted is not changed: 409', async () => {
   const f = await readyVideo();
   f.db.run("UPDATE content_items SET state = 'published' WHERE id = ?", f.id);

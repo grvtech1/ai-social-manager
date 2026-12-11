@@ -9,7 +9,7 @@ import { AppError, conflict } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { saveAndRender } from '../content/presenter-actions.js';
 import { stockCredit } from '../media/stock.js';
-import { applyLooks, listText, unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
+import { applyLooks, listText, sameScenes, unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
 import { capturedPages } from './apply-pages.js';
 import { SHOT_ADAPTERS } from './availability.js';
 import { makeState } from './make-state.js';
@@ -53,6 +53,24 @@ function assertSupported(lines) {
   if (bad.length) throw refuse('look_unsupported', unsupportedMessage(bad), null, { shots: bad.map((l) => l.n) });
 }
 
+const PLATFORM = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
+const IN_FLIGHT = "state IN ('uploading', 'needs_reconciliation', 'scheduled_remote', 'processing_remote')";
+
+/**
+ * The video can still get a new version: it is not being posted or posted, and no post of it is on a platform's side. The same
+ * posts store.js addVersion refuses on, said first, so the screen never asks him to confirm a change that would then fail.
+ */
+function assertOpen(db, contentId) {
+  if (ENDED.includes(getItem(db, contentId).state)) throw refuse('ended', 'This video is already being posted or is posted.', 'Make a new video to try other looks.');
+  const post = db.get(`SELECT platform, state FROM posts WHERE content_id = ? AND ${IN_FLIGHT} LIMIT 1`, contentId);
+  if (!post) return;
+  const name = PLATFORM[post.platform] ?? 'the platform';
+  const message = post.state === 'scheduled_remote'
+    ? `This video is already scheduled on ${name}. Unschedule it ${post.platform === 'youtube' ? 'in YouTube Studio' : 'there'}, then try again.`
+    : `This video is being posted to ${name}. Wait for it to finish, then try again.`;
+  throw refuse('post_in_flight', message, null, { platform: post.platform, state: post.state });
+}
+
 /** The OK would be taken back (and a scheduled post stopped) by a new version: he must say yes. */
 function assertConfirmed(db, contentId, confirm) {
   const approved = Boolean(getItem(db, contentId).approved_version_id);
@@ -69,6 +87,7 @@ function assertUnmoved(ctx, contentId, plan) {
   if (version.id !== plan.versionId) throw conflict('The script changed while the looks were checked. Reload.', 'Reload the page to see the latest looks.');
   assertFresh(looksView(ctx, contentId, { canWrite: true }).lines, plan.revs);
   assertNoActiveShot(ctx.db, contentId, version.id, plan.lines);
+  assertOpen(ctx.db, contentId);
   assertConfirmed(ctx.db, contentId, plan.confirm);
   return version;
 }
@@ -89,7 +108,7 @@ function write(ctx, contentId, plan) {
 export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false }, { checks, deps }) {
   const { db } = ctx;
   const version = scriptVersion(db, contentId);
-  if (ENDED.includes(getItem(db, contentId).state)) throw refuse('ended', 'This video is already being posted or is posted.', 'Make a new video to try other looks.');
+  assertOpen(db, contentId);
   const state = await makeState(ctx, contentId, { canWrite: true, checks, deps });
   assertFresh(state.lines, revs);
   assertNoActiveShot(db, contentId, version.id, state.lines);
@@ -97,6 +116,8 @@ export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false 
   assertSupported(state.lines);
   const looks = state.lines.map((l) => ({ lineId: l.lineId, look: l.look }));
   const pages = await capturedPages({ db, pkg: version.package, contentId, looks });
-  applyLooks({ pkg: version.package, looks, pages }); // 409 no_page_for_line before anything is written
+  const next = applyLooks({ pkg: version.package, looks, pages }); // 409 no_page_for_line before anything is written
+  // The video already shows these looks: nothing to put in, so no version, no render, no OK taken back and nothing to confirm.
+  if (sameScenes(version.package, next)) return Object.freeze({ versionId: version.id, job: null });
   return write(ctx, contentId, { versionId: version.id, revs, confirm, looks, pages, lines: state.lines });
 }

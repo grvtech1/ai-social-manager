@@ -94,6 +94,16 @@ test('screen: a line with no page and no captured page is refused, naming the sh
   assert.throws(() => applyLooks({ pkg, looks: [{ lineId: 's4', look: 'screen' }] }), (err) => err.code === 'no_page_for_line' && err.status === 409 && /Shot 4\b/.test(err.message));
 });
 
+test('screen: every line with no captured page is named at once (details.shots = line ids), not one at a time', () => {
+  const { pkg } = video();
+  assert.throws(
+    () => applyLooks({ pkg, looks: [{ lineId: 's1', look: 'screen' }, { lineId: 's4', look: 'screen' }, { lineId: 's5', look: 'screen' }], pages: { s5: pageChoice('s5') } }),
+    (err) => err.code === 'no_page_for_line' && err.status === 409
+      && err.message === 'Shots 1 and 4 have no captured page to show.'
+      && JSON.stringify(err.details) === JSON.stringify({ shots: ['s1', 's4'] }),
+  );
+});
+
 test('needsPage: only Real screen on a scene that does not show a page (or a recording) now', () => {
   const { pkg } = video();
   const s = (id) => pkg.scenes.find((x) => x.id === id);

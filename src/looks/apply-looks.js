@@ -47,7 +47,12 @@ export function textMotion(narration) {
   return { type: 'big', value, ...(rest ? { sub: rest } : {}) };
 }
 
-const noPage = (n) => new AppError('no_page_for_line', `Shot ${n} has no captured page to show.`, { status: 409, hint: 'Make this shot again, or choose another look for it.' });
+/** One refusal for every line that has no captured page: `missing` = [{ lineId, n }]. details.shots = the line ids. */
+const noPages = (missing) => new AppError(
+  'no_page_for_line',
+  `${missing.length === 1 ? `Shot ${missing[0].n} has` : `Shots ${listText(missing.map((m) => m.n))} have`} no captured page to show.`,
+  { status: 409, hint: 'Make this shot again, or choose another look for it.', details: { shots: missing.map((m) => m.lineId) } },
+);
 const isPage = (choice) => choice?.kind === 'page' && typeof choice.assetId === 'string' && choice.assetId.length > 0 && Boolean(choice.page);
 
 const alreadyShows = (scene, look) => lookOfPoint(scene, null).look === look;
@@ -55,14 +60,13 @@ const alreadyShows = (scene, look) => lookOfPoint(scene, null).look === look;
 /** True when Real screen must bring a captured page onto this scene (it shows another look now). */
 export const needsPage = (scene, look) => look === 'screen' && !alreadyShows(scene, look);
 
-/** The storyboard choice that puts `look` on this scene, or null when the scene already shows that look. */
-function choiceFor(scene, look, n, pages) {
+/** The storyboard choice that puts `look` on this scene, null when the scene already shows that look, `{ missing }` when its page is not there. */
+function choiceFor(scene, look, pages) {
   if (!look || alreadyShows(scene, look)) return null;
   if (look === 'face') return { sceneId: scene.id, kind: 'face' };
   if (look === 'text') return { sceneId: scene.id, kind: 'big', show: 'half', motion: textMotion(scene.narration) };
   const page = pages[scene.id];
-  if (!isPage(page)) throw noPage(n);
-  return { ...page, sceneId: scene.id };
+  return isPage(page) ? { ...page, sceneId: scene.id } : { missing: scene.id };
 }
 
 /**
@@ -74,9 +78,14 @@ export function applyLooks({ pkg, looks, pages = {} }) {
   const lines = pkg.scenes.map((s, i) => ({ lineId: s.id, n: i + 1, look: lookOf.get(s.id) ?? null }));
   const refused = unsupportedShots(lines);
   if (refused.length) throw new AppError('look_unsupported', unsupportedMessage(refused), { status: 409 });
-  const choices = pkg.scenes.map((s, i) => choiceFor(s, lines[i].look, i + 1, pages)).filter(Boolean);
+  const choices = pkg.scenes.map((s, i) => choiceFor(s, lines[i].look, pages)).filter(Boolean);
+  const missing = lines.filter((l) => choices.some((c) => c.missing === l.lineId));
+  if (missing.length) throw noPages(missing);
   return choices.reduce(applyChoice, { ...pkg });
 }
+
+/** True when applying the looks changed no scene (the disclosures follow the scenes, so they would not change either). */
+export const sameScenes = (before, after) => JSON.stringify(before.scenes) === JSON.stringify(after.scenes);
 
 /** The disclosures that follow the scenes: the stock credit (the caller reads it for the new package) and AI video clips. */
 export const withLookDisclosures = (pkg, { stockFootage }) => withDisclosures(pkg, { stockFootage, syntheticVideo: usesAiClips(pkg) });
