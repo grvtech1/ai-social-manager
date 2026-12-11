@@ -5,6 +5,7 @@
 // A look is never part of the script version: nothing here adds a version, so nothing here changes an approval.
 import { isRecordingOrigin } from '../content/recording-origin.js';
 import { getItem, currentVersion } from '../content/store.js';
+import { isSplit } from '../content/presenter.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { hookChecksFor } from '../qc/hook.js';
 import { conflict, notFound } from '../core/errors.js';
@@ -23,7 +24,7 @@ const STALE = "This line's look changed in another window. Reload.";
 const wordCount = (t) => String(t ?? '').split(/\s+/).filter(Boolean).length;
 const looksList = () => LOOKS.map(({ key, label, tag, mixable }) => ({ key, label, tag, mixable }));
 /** 'face' when the package has a presenter that shows him, else 'ai' (a full AI video: presenter mode none, or no presenter). */
-export const madeAsOf = (pkg) => (pkg?.presenter && pkg.presenter.mode !== 'none' ? 'face' : 'ai');
+export const madeAsOf = (pkg) => (pkg && isSplit(pkg) ? 'face' : 'ai');
 
 /** The version to work on: a script he can read, not a video made from his recording (that one is edited in Edit). */
 function scriptVersion(db, contentId) {
