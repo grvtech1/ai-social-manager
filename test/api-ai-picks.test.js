@@ -48,7 +48,9 @@ function setup() {
   registerLooks(router, ctx);
   registerAiPicks(router, ctx);
   const url = (p) => `/api/content/${item.id}${p}`;
-  return { db, settings, item, version, hookPick, router, url, lines: named.scenes.length, call: (...a) => call(router, ...a) };
+  // The screen always names the video it is on: an undo URL without a query gets ?content=<this video> here. `raw` sends it as given.
+  const named_ = (u) => (/^\/api\/ai-picks\/[^/?]+\/undo$/.test(u) ? `${u}?content=${item.id}` : u);
+  return { db, settings, item, version, hookPick, router, url, lines: named.scenes.length, call: (m, u, ...rest) => call(router, m, named_(u), ...rest), raw: (...a) => call(router, ...a) };
 }
 const plan = async (f) => (await f.call('POST', f.url('/looks/plan'), {})).body.data;
 const approve = (f) => {
@@ -204,6 +206,17 @@ test('a pick of another video is a 404 when the request names the video it is on
   assert.equal(right.status, 200);
 });
 
+test('the video the undo is for is required: none, an empty one or two of them is a 422 and the pick stays open', async () => {
+  const f = setup();
+  const planned = await plan(f);
+  for (const q of ['', '?content=', `?content=${f.item.id}&content=${f.item.id}`]) {
+    const reply = await f.raw('POST', `/api/ai-picks/${planned.pickId}/undo${q}`, {});
+    assert.equal(reply.status, 422, q);
+    assert.equal(reply.body.ok, false);
+  }
+  assert.equal(f.db.get('SELECT undone_at FROM ai_picks WHERE id = ?', planned.pickId).undone_at, null);
+});
+
 test('a pick whose video is gone is a 404, not an error', async () => {
   const f = setup();
   const planned = await plan(f);
@@ -220,7 +233,7 @@ test('the undo body is strict: {} only (no by, no force); other query keys are r
     const reply = await f.call('POST', `/api/ai-picks/${planned.pickId}/undo`, body);
     assert.equal(reply.status, 422, JSON.stringify(body));
   }
-  assert.equal((await f.call('POST', `/api/ai-picks/${planned.pickId}/undo?by=phone`, {})).status, 422);
+  assert.equal((await f.call('POST', `/api/ai-picks/${planned.pickId}/undo?content=${f.item.id}&by=phone`, {})).status, 422);
   assert.equal(f.db.get('SELECT undone_at FROM ai_picks WHERE id = ?', planned.pickId).undone_at, null);
   const ok = await f.call('POST', `/api/ai-picks/${planned.pickId}/undo`);
   assert.equal(ok.status, 200, 'no body at all is fine');
