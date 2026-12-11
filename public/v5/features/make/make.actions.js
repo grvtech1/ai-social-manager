@@ -1,0 +1,139 @@
+// App v5 P1D (PR D4): the Make screen's changes. They run one at a time through one queue; a repeat of a change that is still
+// waiting (a double click: same key) is dropped. After every change, done or refused, the screen reads the shots again (a
+// stale rev is not repeated forever) and polls while a shot is queued or making. Only Next: Post (nextActions) takes an OK away,
+// and only after the server asked and he confirmed.
+import { STRINGS, fmt } from '../../strings/en.js';
+import { createQueue } from '../edit/edit.queue.js';
+import { errorParts } from './make.api.js';
+import { heavyNotMade } from './board.model.js';
+import { nextState } from './next.model.js';
+import { withRecapture } from './recapture.model.js';
+import { selectedLine, sideButtons } from './shot.model.js';
+
+const M = STRINGS.make;
+
+/**
+ * run(where, key, task, patch): where = 'shot' | 'looks' (where an error shows); key = what the change is; patch = ui meanwhile
+ * (an object, or a function read when the change starts, so a change that waited in the queue does not undo what came between).
+ */
+function createRunner(ctx) {
+  const pending = new Set();
+  const queue = createQueue((err) => { ctx.set({ busy: false, remaking: null, error: { where: 'shot', ...errorParts(err) } }); ctx.draw(); });
+  return function run(where, key, task, patch = {}) {
+    if (pending.has(key)) return undefined;
+    pending.add(key);
+    return queue.add(async () => {
+      try {
+        ctx.set({ busy: true, error: null, confirm: null, ...(typeof patch === 'function' ? patch() : patch) });
+        ctx.draw();
+        let failed = null;
+        try { await task(); } catch (err) { failed = err; }
+        ctx.refresher.wrote(); // a refresh that began before this change is dropped
+        if (!failed) ctx.poller.resume(); // the server took a change: polling (stopped on a 4xx) starts over
+        await ctx.refreshAfterChange(); // a 4xx here stops it again
+        ctx.set({ busy: false, remaking: null, ...(failed ? { error: { where, ...errorParts(failed) } } : {}) });
+        ctx.draw();
+        ctx.poller.kick();
+      } finally {
+        pending.delete(key);
+      }
+    });
+  };
+}
+
+const lineNow = (ctx, lineId) => ctx.state.lines.find((l) => l.lineId === lineId);
+/** A patch that takes this line off the shots Next: Post found without a page (a remake or a new look makes the mark wrong). */
+const unmarked = (ctx, lineId) => ({ recapture: (ctx.ui.recapture ?? []).filter((id) => id !== lineId) });
+const withSession = (ctx, patch) => ({ session: { ...ctx.ui.session, ...patch } });
+
+/** The selected shot: his look pick, Make it again, Undo last change. Each reads the line's newest rev when it runs. */
+function shotActions(ctx, run, undoPick) {
+  const selected = () => selectedLine(ctx.state, ctx.ui.selected);
+  function pickLook(look) {
+    const l = selected();
+    if (!l || l.look === look) return;
+    run('shot', `look:${l.lineId}:${look}`, async () => {
+      const now = lineNow(ctx, l.lineId) ?? l;
+      await ctx.calls.setLook(ctx.id, l.lineId, look, now.rev);
+      ctx.set(withSession(ctx, { changes: [...ctx.ui.session.changes, { lineId: l.lineId, from: now.look, to: look }] }));
+    }, () => unmarked(ctx, l.lineId));
+  }
+  const remake = (lineId) => run('shot', `remake:${lineId}`, () => ctx.calls.remake(ctx.id, lineId), () => ({ remaking: lineId, ...unmarked(ctx, lineId) }));
+  function sideUndo() {
+    const l = selected();
+    const b = sideButtons(ctx.state, l, ctx.ui.session).undo;
+    if (b.kind === 'mix') { undoPick(b.pickId); return; }
+    if (b.kind !== 'look') return;
+    run('shot', `side-undo:${l.lineId}`, async () => {
+      await ctx.calls.setLook(ctx.id, l.lineId, b.change.from, (lineNow(ctx, l.lineId) ?? l).rev);
+      const at = ctx.ui.session.changes.lastIndexOf(b.change);
+      ctx.set(withSession(ctx, { changes: ctx.ui.session.changes.filter((_, k) => k !== at) }));
+    });
+  }
+  return { pickLook, remake, sideUndo };
+}
+
+/** The whole video: Mix, One look, Undo of a pick, Make the rest, Pick looks for lines with none. */
+function looksActions(ctx, run) {
+  const mix = () => run('looks', 'mix', async () => {
+    const a = await ctx.calls.mix(ctx.id, { mode: 'mix', lines: ctx.state.lines });
+    const skipped = Array.isArray(a?.skipped) ? a.skipped.map((s) => String(s?.reason ?? '')).filter(Boolean) : [];
+    const notes = Array.isArray(a?.notes) ? a.notes.map(String) : [];
+    ctx.set({ oneOpen: false, note: { kind: 'mix', pickId: a?.pickId ?? null, text: M.mixReason, skipped, notes }, ...withSession(ctx, { mixPickId: a?.pickId ?? null }) });
+  });
+  const oneLook = (look) => run('looks', `one:${look}`, async () => {
+    const a = await ctx.calls.mix(ctx.id, { mode: 'one', look, lines: ctx.state.lines });
+    const label = ctx.state.looks.find((l) => l.key === look)?.label ?? look;
+    ctx.set({ oneOpen: false, note: { kind: 'one', pickId: a?.pickId ?? null, text: fmt(M.oneDone, { look: label }) }, ...withSession(ctx, { mixPickId: a?.pickId ?? null }) });
+  });
+  const undoPick = (pickId) => run('looks', `undo:${pickId}`, async () => {
+    const a = await ctx.calls.undo(ctx.id, pickId);
+    const n = Array.isArray(a?.kept) ? a.kept.length : 0; // the server sends the ids of the lines he changed since (undo-look.js)
+    const kept = n > 0 ? (n === 1 ? M.keptOne : fmt(M.keptMany, { n })) : '';
+    ctx.set({ note: { kind: 'done', text: `${M.undone}${kept}` }, ...withSession(ctx, { mixPickId: null }) });
+  });
+  const makeRest = () => run('looks', 'rest', async () => { for (const c of heavyNotMade(ctx.state)) await ctx.calls.remake(ctx.id, c.lineId); });
+  const plan = () => run('looks', 'plan', () => ctx.calls.plan(ctx.id));
+  return { mix, oneLook, undoPick, makeRest, plan };
+}
+
+/**
+ * Next: Post, the one change that makes a new version of the video. The server asks first when that would take an OK back
+ * (409 needs_confirm): the screen shows the warning (a question, not an error) and Confirm sends the same call with confirm:true.
+ * A refusal shows its words and Fix in the head; a good answer goes to the Post screen.
+ */
+function nextActions(ctx, run) {
+  /** The server named shots whose captured page is gone: mark them (only lines this screen has) so each card says what to do. */
+  const markNoPage = (err) => {
+    const known = new Set(ctx.state.lines.map((l) => l.lineId));
+    const named = (Array.isArray(err.details?.shots) ? err.details.shots : []).filter((id) => known.has(id));
+    ctx.set({ recapture: [...new Set([...(ctx.ui.recapture ?? []), ...named])] });
+  };
+  const send = async (confirm) => {
+    try {
+      await ctx.calls.apply(ctx.id, { lines: ctx.state.lines, confirm });
+    } catch (err) {
+      if (err?.code === 'no_page_for_line') markNoPage(err);
+      if (err?.code !== 'needs_confirm' || confirm) throw err;
+      ctx.set({ confirm: errorParts(err) });
+      ctx.draw();
+      ctx.$('[data-act="apply-confirm"]')?.focus();
+      return;
+    }
+    ctx.go(`#/post/${encodeURIComponent(ctx.id)}`);
+  };
+  const apply = (confirm) => (nextState(withRecapture(ctx.state, ctx.ui.recapture)).can ? run('next', 'apply', () => send(confirm)) : undefined);
+  const cancelApply = () => {
+    ctx.set({ confirm: null });
+    ctx.draw();
+    ctx.$('[data-act="next"]')?.focus();
+  };
+  return { next: () => apply(false), apply, cancelApply };
+}
+
+/** ctx = { id, calls, state, ui, set, draw, refresher, refreshAfterChange, poller }. */
+export function createActions(ctx) {
+  const run = createRunner(ctx);
+  const looks = looksActions(ctx, run);
+  return Object.freeze({ ...looks, ...nextActions(ctx, run), ...shotActions(ctx, run, looks.undoPick) });
+}

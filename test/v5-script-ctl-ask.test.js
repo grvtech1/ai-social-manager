@@ -383,10 +383,10 @@ test('closing the screen stops the waiting: no more calls, no redraw', async () 
   assert.equal(env.redraws, draws);
 });
 
-test('Next: Make opens the video page for this id; refused while a hook, a look or a rewrite is being saved', async () => {
+test('Next: Make opens the Make screen for this id; refused while a hook, a look or a rewrite is being saved', async () => {
   const env = await started();
   env.ctl.next();
-  assert.deepEqual(env.went, ['/?ui=2#/videos/cnt_1']);
+  assert.deepEqual(env.went, ['#/make/cnt_1']);
   const busy = makeEnv();
   await busy.ctl.start();
   busy.ctl.askInput('x');

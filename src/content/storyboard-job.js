@@ -35,7 +35,7 @@ const BUSY_WAIT_MS = 5000;
 // The page clip schema numbers a typed-into field 0–199 (a page with more fields keeps its first 200).
 const MAX_FIELD = 199;
 // What he is told when a capture fails (the full error stays in the job log).
-const CAPTURE_REASON = { blocked_address: 'the site is on a local or blocked address', blocked_port: 'the site uses a port the capture does not open', timeout: 'the page took too long to load', busy: 'another capture was running', no_browser: 'no Edge or Chrome was found', capture_blocked: 'the site showed a bot check instead of the article' };
+export const CAPTURE_REASON = { blocked_address: 'the site is on a local or blocked address', blocked_port: 'the site uses a port the capture does not open', timeout: 'the page took too long to load', busy: 'another capture was running', no_browser: 'no Edge or Chrome was found', capture_blocked: 'the site showed a bot check instead of the article' };
 
 /** The capture of `url` to use again: this video's, recent, with every line on it; else null. */
 function reusableCapture(db, contentId, url, lines) {
@@ -92,12 +92,13 @@ async function captureWhenFree(capture, args) {
 }
 
 /** A page choice with its capture: the lines on it kept, the typing field and the button found. */
-export async function resolvePage({ db, pkg, contentId, capture, log, evidenceById }, choice) {
+export async function resolvePage({ db, pkg, contentId, capture, log, evidenceById, fresh = false, useAsset = null }, choice) {
   const source = pkg.sources.find((s) => s.id === choice.page.sourceId);
   const text = sourceText(evidenceById[source.evidenceId]);
   const point = pkg.scenes.findIndex((s) => s.id === choice.sceneId) + 1;
   const figure = () => figureChoice(pkg, evidenceById, choice.sceneId);
-  let asset = reusableCapture(db, contentId, source.url, choice.page.marks);
+  // useAsset: a capture chosen by the caller (the page a shot showed); fresh: a shot made again captures anew
+  let asset = useAsset ?? (fresh ? null : reusableCapture(db, contentId, source.url, choice.page.marks));
   if (!asset) {
     try {
       // The capture starts at the first line, so a line deep in an article is on the still.

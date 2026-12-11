@@ -6,6 +6,7 @@
 
 /* top row: back, title, stage track */
 .ptop { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 14px; padding: 4px 0 10px; }
+.plinks { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 16px; }
 .st.next b { width: 22px; height: 22px; border-radius: 99px; border: 1.5px solid var(--line); display: grid; place-items: center; font-size: 12px; }
 .back { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .back:hover { color: var(--ink); }
@@ -14,6 +15,8 @@
 .st { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .st.done::after { content: ''; width: 18px; height: 2px; background: var(--line); margin-left: 4px; }
 .st.done svg { background: var(--mint); color: var(--ink); border-radius: 99px; padding: 2px; width: 18px; height: 18px; }
+.st-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: inherit; }
+.st-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .st.now { background: var(--yellow); color: var(--ink); padding: 4px 12px 4px 4px; border-radius: 99px; border: 1.5px solid var(--ink); }
 .st.now b { width: 22px; height: 22px; border-radius: 99px; background: var(--card); display: grid; place-items: center; font-size: 12px; }
 

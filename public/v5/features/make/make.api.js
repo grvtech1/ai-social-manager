@@ -1,0 +1,65 @@
+// App v5 P1D (PR D4): the Make screen's calls. `api(method, path, body)` is v2's transport (CSRF, timeouts, ApiError): it
+// returns the answer's `data` and throws an ApiError with the server's plain message and hint.
+// The make read and the estimates (P1D PR D2), Mix / One look (D2) and remake (D3) are new endpoints; the look pick, plan
+// and Undo are P1B's (src/web/api-looks.js, api-ai-picks.js); the preflight and waveform already exist.
+// Only `apply` (Next: Post, D8) makes a new version of the video and takes an OK away, and the server asks first.
+import { STRINGS } from '../../strings/en.js';
+
+const enc = encodeURIComponent;
+const soft = (p) => p.catch(() => null);
+const MODES = new Set(['mix', 'one']);
+
+/**
+ * { make, estimates, preflight }. The make answer must load. The estimates and the preflight may fail: null estimates show
+ * no time (never a made-up one), a null preflight shows "Could not check this PC".
+ */
+export async function loadMake(api, id) {
+  const [make, estimates, preflight] = await Promise.all([
+    api('GET', `/api/content/${enc(id)}/make`),
+    soft(api('GET', `/api/content/${enc(id)}/looks/estimates`)),
+    soft(api('GET', '/api/preflight')),
+  ]);
+  return { make, estimates, preflight };
+}
+
+const revsOf = (lines) => Object.fromEntries((lines ?? []).map((l) => [l.lineId, l.rev]));
+
+export const makeApi = (api) => Object.freeze({
+  make: (id) => api('GET', `/api/content/${enc(id)}/make`),
+  estimates: (id) => api('GET', `/api/content/${enc(id)}/looks/estimates`),
+  preflight: () => api('GET', '/api/preflight'),
+  // { mode: 'mix' } gives every line a look so no two neighbours match; { mode: 'one', look } puts one look on every line.
+  // revs = each line's rev the screen saw (409 when a line changed in another window). Answer: { lines, pickId, skipped, notes }.
+  mix: (id, { mode, look = null, lines = [] }) => {
+    if (!MODES.has(mode)) return Promise.reject(new TypeError(`unknown mode ${mode}`));
+    if (mode === 'one' && !look) return Promise.reject(new TypeError('One look needs a look'));
+    return api('POST', `/api/content/${enc(id)}/looks/mix`, { mode, ...(mode === 'one' ? { look } : {}), revs: revsOf(lines) });
+  },
+  // Makes this one shot again (no version, no approval change). Answer: { shot: { lineId, look, state, position, ahead }, job }.
+  remake: (id, lineId, look = null) => api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/remake`, look ? { look } : {}),
+  // Next: Post. Puts the looks into the video as ONE new version and queues its render. The server asks first when the video is
+  // approved or scheduled (409 needs_confirm); the same call with confirm:true goes on. Answer: { versionId, job }.
+  apply: (id, { lines = [], confirm = false } = {}) => api('POST', `/api/content/${enc(id)}/looks/apply`, { revs: revsOf(lines), ...(confirm ? { confirm: true } : {}) }),
+  // His pick for one line (P1B): no render, no version. `rev` = the line's rev the screen saw.
+  setLook: (id, lineId, look, rev) => api('PUT', `/api/content/${enc(id)}/looks/${enc(lineId)}`, { look, rev }),
+  // Plans a look for every line that has none (P1B): { planned, pickId }.
+  plan: (id) => api('POST', `/api/content/${enc(id)}/looks/plan`, {}),
+  // Takes back a Mix, One look or plan (P1B). The video's id is required (422 without it).
+  undo: (id, pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo?content=${enc(id)}`, {}),
+  waveform: (assetId) => api('GET', `/api/assets/${enc(assetId)}/waveform`),
+});
+
+/** { message, fix } for a failed call: the server's plain message, and its hint as the Fix (or a plain Fix when it gave none). */
+export function errorParts(err) {
+  const message = typeof err?.message === 'string' && err.message.trim() ? err.message.trim() : STRINGS.make.failedGeneric;
+  const hint = typeof err?.hint === 'string' ? err.hint.trim() : '';
+  return Object.freeze({ message, fix: hint || STRINGS.make.fixGeneric });
+}
+
+/** The server's plain message and its hint, nothing else (no code, no stack). */
+export function plainError(err) {
+  const message = typeof err?.message === 'string' ? err.message.trim() : '';
+  if (!message) return STRINGS.make.failedGeneric;
+  const hint = typeof err?.hint === 'string' ? err.hint.trim() : '';
+  return hint ? `${message} ${hint}` : message;
+}

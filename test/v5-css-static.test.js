@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const DIR = path.resolve('public/v5/css');
-const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'post.css', 'edit.css', 'script.css']; // P1C: the Edit screen; P1B: the Script screen
+const FILES = ['tokens.css', 'base.css', 'components.css', 'home.css', 'post.css', 'edit.css', 'script.css', 'make.css']; // P1C: the Edit screen; P1B: the Script screen; P1D: the Make screen
 const FAINT = '#6F6D66';
 // The only selectors that may have a dark background: small controls, never a surface.
 const DARK_OK = ['.mark', '.btn.k', '.pick .k', '.tg.on .trk'];

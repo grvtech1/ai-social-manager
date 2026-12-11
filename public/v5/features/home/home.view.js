@@ -35,14 +35,15 @@ const thumb = (row, colKey) => {
   return html`<span class="fr sc">${icon(colKey === 'scripts' ? 'pen' : 'film')}</span>`;
 };
 
-// Ready videos open the Post screen; videos being made open the Edit screen (P1C) when it can open them (his recording
-// or a lines video), else no link, as before. A video in Scripts opens the Script screen (P1B), except one Edit can open.
-// `editable` (src/web/content-list.js editableVersions) means "his recording OR a lines video": the list has no flag that tells
-// the two apart, so a lines video in Scripts opens Edit too until the server adds a recording-origin flag.
+// Ready videos open the Post screen; videos being made open the Make screen (P1D), except one that starts from his recording:
+// it has no script to make shots from, so it opens the Edit screen (P1C). A video in Scripts opens the Script screen (P1B),
+// except one Edit can open. `editable` (src/web/content-list.js editableVersions) means "his recording OR a lines video": the list
+// has no flag that tells the two apart in Scripts, so a lines video there opens Edit too. `fromRecording` is the recording only.
 const linkOf = (row, colKey) => {
   if (colKey === 'ready') return 'post';
   if (colKey === 'scripts') return row.editable ? 'edit' : 'script';
-  return colKey === 'making' && row.editable ? 'edit' : '';
+  if (colKey === 'making') return row.fromRecording ? 'edit' : 'make';
+  return '';
 };
 const titleOf = (row, colKey) => {
   const to = linkOf(row, colKey);

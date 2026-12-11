@@ -21,6 +21,8 @@ export const ASK_AGAIN_ONLY = Object.freeze({
   'riso.pick': 'Pick the takes again from the episode page',
   'riso.render': 'Start the render again from the episode page',
   'riso.gate': 'Render again from the episode page: the quality check runs after it',
+  // A retry from the job list would skip the remake checks (one job per shot, shots waiting, remakes per version).
+  'shot.render': 'Press Make it again on the shot in Make',
 });
 
 const BACKOFF_BASE_MS = 30_000;
@@ -61,7 +63,7 @@ export function enqueue(db, { type, payload = {}, runAfter = null, maxAttempts =
 export function claimNext(db, workerId, leaseMs, now = new Date()) {
   return db.tx(() => {
     const row = db.get(
-      `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? ORDER BY priority DESC, run_after ASC LIMIT 1`,
+      `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? ORDER BY priority DESC, run_after ASC, created_at ASC, id ASC LIMIT 1`, // the same tie-break as the queue shown on the Make screen (shot-rows.js)
       now.toISOString()
     );
     if (!row) return null;

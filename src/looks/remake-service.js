@@ -1,0 +1,94 @@
+// "Make it again" for one shot (P1D D3): what POST /api/content/:id/shots/:lineId/remake does. The checks run in a fixed order and
+// each refusal says what to do. Your face and Text card are ready at once (no job, no cost); Real screen queues one shot.render job.
+// Nothing here adds a version, changes a look, takes an approval back or records a pick: a remake only adds a job row.
+//   remakeShot(ctx, contentId, lineId, { look? }, { checks, deps }) -> { status: 200 | 202, data: { shot, job } }
+// 404 unknown video or line; 409 not_make_video / no script, no_look, look_unavailable, shot_job_exists, shot_queue_full, remake_cap.
+import { AppError, notFound } from '../core/errors.js';
+import { currentVersion } from '../content/store.js';
+import { REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from './limits.js';
+import { readEnvironment } from './make-state.js';
+import { scriptVersion } from './mix-service.js';
+import { adapterFor, shotStatus, startShot } from './shot-render.js';
+import { lineHash } from './text-hash.js';
+
+const OWN = "type = 'shot.render' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ?";
+const VERSION = "CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?";
+
+const refuse = (code, message, hint, details = null) => new AppError(code, message, { status: 409, hint, details });
+
+function unavailable(look, entry) {
+  const reason = entry.reason || 'This look cannot be made now.';
+  const fix = entry.fix || 'Choose another look.';
+  return refuse('look_unavailable', reason, fix, { look, reason, fix });
+}
+
+/** The length of a line in seconds (about: from the script's pace), or null. */
+function secondsOf(view, index) {
+  const start = view.lines[index].at;
+  const end = view.lines[index + 1]?.at ?? view.seconds;
+  return Number.isFinite(start) && Number.isFinite(end) && end > start ? Math.round((end - start) * 100) / 100 : null;
+}
+
+/** The jobs and counts the rules need, read in one place. */
+function load(db, shot) {
+  const own = [shot.contentId];
+  const active = db.get(
+    `SELECT id FROM jobs WHERE ${OWN} AND ${VERSION} AND status IN ('queued', 'running', 'paused')
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END = ?
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = ? LIMIT 1`,
+    ...own, shot.versionId, shot.lineId, shot.look,
+  );
+  const waiting = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND status IN ('queued', 'running')`, ...own).n;
+  const remade = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND ${VERSION} AND (status != 'cancelled' OR started_at IS NOT NULL)`, ...own, shot.versionId).n;
+  return { active, waiting, remade };
+}
+
+function assertRoom(db, shot) {
+  const { active, waiting, remade } = load(db, shot);
+  if (active) throw refuse('shot_job_exists', 'This shot is already being made.', 'Wait for it to finish.', { jobId: active.id });
+  if (waiting >= WAITING_PER_VIDEO) throw refuse('shot_queue_full', `${WAITING_PER_VIDEO} shots of this video are waiting already.`, 'Wait for one to finish, then make this shot again.');
+  if (remade >= REMAKES_PER_VIDEO) throw refuse('remake_cap', `You have made ${REMAKES_PER_VIDEO} shots again for this video.`, 'Open Post with the shots you have.');
+}
+
+/**
+ * True when this line was made in this look before (in any version of the script): a job that ran or is not cancelled. The first make
+ * may use the picture the line already shows; a make again must capture the page anew.
+ */
+function madeBefore(db, shot) {
+  return Boolean(db.get(
+    `SELECT id FROM jobs WHERE ${OWN}
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END = ?
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = ?
+     AND (status != 'cancelled' OR started_at IS NOT NULL) LIMIT 1`,
+    shot.contentId, shot.lineId, shot.look,
+  ));
+}
+
+const summary = (db, shot) => {
+  const { state, position, ahead } = shotStatus(db, shot);
+  return { lineId: shot.lineId, look: shot.look, state, position, ahead };
+};
+
+export async function remakeShot(ctx, contentId, lineId, body, { checks, deps }) {
+  const { db } = ctx;
+  scriptVersion(db, contentId);
+  const { view, availability } = await readEnvironment(ctx, contentId, { canWrite: true, checks, deps });
+  const index = view.lines.findIndex((l) => l.lineId === lineId);
+  if (index < 0) throw notFound('Shot');
+  const line = view.lines[index];
+  const look = body.look ?? line.look;
+  if (!look) throw refuse('no_look', 'This shot has no look yet.', 'Pick a look for it, or press Mix looks for me.');
+  const adapter = adapterFor(look);
+  const entry = adapter ? adapter.available({ availability }) : { available: false, reason: 'This look is not known.', fix: 'Choose one of the looks in the list.' };
+  if (entry.available !== true) throw unavailable(look, entry);
+  const shot = { contentId, versionId: currentVersion(db, contentId).id, lineId, look, textHash: lineHash(line.narration) };
+  if (adapter.instant) {
+    const started = startShot(ctx, shot);
+    return { status: 200, data: { shot: { lineId, look, state: started.state, position: null, ahead: [] }, job: null } };
+  }
+  return db.tx(() => {
+    assertRoom(db, shot);
+    const { job } = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot) });
+    return { status: 202, data: { shot: summary(db, shot), job: { id: job.id, status: job.status } } };
+  });
+}

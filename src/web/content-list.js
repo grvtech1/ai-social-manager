@@ -31,19 +31,20 @@ function activeApprovals(db, contentIds) {
   return latest;
 }
 
-// The versions the v5 Edit screen can open: made from his recording (recording-origin.js) or split into lines.
+// The versions the v5 Edit screen can open: made from his recording (recording-origin.js) or split into lines. -> Map version id ->
+// true when it starts from his recording (false for a lines video from a script); a version that is not editable is not in it.
+const FROM_RECORDING = "(json_extract(package_json, '$.generation.method') = 'manual' AND json_extract(package_json, '$.generation.provider') = ?)";
 export function editableVersions(db, versionIds) {
-  if (!versionIds.length) return new Set();
+  if (!versionIds.length) return new Map();
   // CASE + json_valid: a damaged package is simply not editable, never an error for the whole list.
-  const sql = `SELECT id FROM content_versions WHERE id IN (${marks(versionIds.length)}) AND CASE WHEN json_valid(package_json) THEN
-    (json_extract(package_json, '$.generation.method') = 'manual' AND json_extract(package_json, '$.generation.provider') = ?) OR json_extract(package_json, '$.takePlan.engine') = 'lines'
-    ELSE 0 END`;
-  return new Set(db.all(sql, ...versionIds, RECORDING_PROVIDER).map((r) => r.id));
+  const sql = `SELECT id, CASE WHEN json_valid(package_json) THEN COALESCE(${FROM_RECORDING}, 0) ELSE 0 END AS recording FROM content_versions
+    WHERE id IN (${marks(versionIds.length)}) AND CASE WHEN json_valid(package_json) THEN ${FROM_RECORDING} OR json_extract(package_json, '$.takePlan.engine') = 'lines' ELSE 0 END`;
+  return new Map(db.all(sql, RECORDING_PROVIDER, ...versionIds, RECORDING_PROVIDER).map((r) => [r.id, r.recording === 1]));
 }
 
 const coverOf = (render, dataDir) => (render?.cover_path && fs.existsSync(render.cover_path) ? mediaUrl(dataDir, render.cover_path) : null);
 
-/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, renderedAt, topic, approvalId } (null when unknown) and editable. */
+/** listExtras(db, items, dataDir) -> new rows: each item plus { coverUrl, renderedAt, topic, approvalId } (null when unknown), editable and fromRecording. */
 export function listExtras(db, items, dataDir) {
   if (!items.length) return [];
   const unique = (pick) => [...new Set(items.map(pick).filter(Boolean))];
@@ -54,6 +55,6 @@ export function listExtras(db, items, dataDir) {
   const editable = editableVersions(db, versionIds);
   return items.map((i) => {
     const render = renders.get(i.current_version_id) ?? null;
-    return { ...i, coverUrl: coverOf(render, dataDir), renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id) };
+    return { ...i, coverUrl: coverOf(render, dataDir), renderedAt: render?.created_at ?? null, topic: topics.get(i.topic_id) ?? null, approvalId: approvals.get(i.id) ?? null, editable: editable.has(i.current_version_id), fromRecording: editable.get(i.current_version_id) === true };
   });
 }

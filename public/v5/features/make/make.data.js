@@ -1,0 +1,169 @@
+// App v5 P1D (PR D4): the GET /api/content/:id/make answer (P1D-PLAN PR D2), the estimates and the preflight -> one plain,
+// frozen screen state. Nothing here throws on a damaged answer: unknown parts become empty or "not checked", never "ready".
+import { LOOKS } from '../home/home.model.js';
+import { STRINGS } from '../../strings/en.js';
+import { ownPath } from '../../core/own-path.js';
+
+const KNOWN = new Set(LOOKS.map((l) => l.key));
+const SHOT_STATES = new Set(['none', 'queued', 'making', 'paused', 'ready', 'failed', 'gone']);
+const WAITS = new Set(['none', 'drive', 'kaggle', 'disk', 'setup']);
+const SCREEN_STATES = new Set(['ready', 'recording', 'no_script', 'no_lines']);
+
+const text = (v) => (typeof v === 'string' ? v : '');
+const orNull = (v) => (typeof v === 'string' && v ? v : null);
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+const int = (v, fallback) => (Number.isInteger(v) && v >= 0 ? v : fallback);
+const array = (v) => (Array.isArray(v) ? v : []);
+const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+
+/**
+ * Only this app's media reaches an <img> or <audio>: a file under /files/ or /v5/looks/ (the shared allow-list), or one of
+ * the exact media routes: a still of a take (GET /api/takes/:id/frame?t=) and a shot preview (P1D D3, GET
+ * /api/content/:id/shots/:lineId/preview?look=). Never any other /api/ address, another site, a protocol or a parent folder.
+ */
+const MEDIA_FOLDERS = Object.freeze(['/files/', '/v5/looks/']);
+const MEDIA_ROUTES = Object.freeze([
+  /^\/api\/takes\/[\w-]{1,80}\/frame\?t=\d{1,5}(\.\d{1,2})?$/, // seconds as the app writes them: 3, 1.3 (Edit), 15.85 (Studio)
+  new RegExp(`^/api/content/[\\w-]{1,80}/shots/[\\w-]{1,80}/preview\\?look=(${LOOKS.map((l) => l.key).join('|')})$`),
+]);
+export const mediaPath = (url) => (ownPath(url, MEDIA_FOLDERS) ?? (ownPath(url, ['/api/']) && MEDIA_ROUTES.some((r) => r.test(url)) ? url : null));
+const ID = /^[\w-]{1,80}$/;
+const idOk = (v) => typeof v === 'string' && ID.test(v);
+
+const langAttr = (lang) => {
+  const l = text(lang).toLowerCase();
+  return l === 'hinglish' || l === 'hi-latn' ? 'hi-Latn' : l === 'hi' ? 'hi' : '';
+};
+
+const frameOf = (f) => {
+  const kind = ['take', 'page', 'card', 'sample'].includes(f?.kind) ? f.kind : 'none';
+  return Object.freeze({ kind, url: kind === 'card' || kind === 'none' ? null : mediaPath(f.url), text: orNull(f?.text) });
+};
+
+const samplesOf = (s) => Object.freeze(Object.fromEntries(Object.entries(object(s)).filter(([k]) => KNOWN.has(k)).map(([k, v]) => [k, mediaPath(v)]).filter(([, v]) => v)));
+
+const lineOf = (l, i) => Object.freeze({
+  lineId: l.lineId,
+  n: Number.isInteger(l.n) ? l.n : i + 1,
+  role: text(l.role),
+  text: text(l.text),
+  start: num(l.start),
+  end: num(l.end),
+  timeApprox: l.timeApprox !== false,
+  look: KNOWN.has(l.look) ? l.look : null,
+  source: l.source === 'ai' || l.source === 'owner' ? l.source : null,
+  reason: text(l.reason),
+  rev: int(l.rev, 0),
+  frame: frameOf(l.frame),
+  samples: samplesOf(l.samples),
+  pickId: orNull(l.pickId),
+  inVideo: l.inVideo === true,
+});
+
+const INSTANT = new Set(['face', 'text']); // previews that need no render, so no PC check
+
+/**
+ * A look the server could not check (or did not answer for) is `null`: shown as "not checked", never as ready. When this
+ * PC's checks failed to load, every look that renders is "not checked" too; Your face and Text card are not blocked.
+ */
+const availOf = (key, a, pcChecked) => {
+  if ((!pcChecked && !INSTANT.has(key)) || !a || typeof a !== 'object' || ![true, false].includes(a.available)) {
+    return Object.freeze({ available: null, reason: STRINGS.make.notCheckedReason, fix: STRINGS.make.notCheckedFix, waits: 'none' });
+  }
+  return Object.freeze({ available: a.available, reason: text(a.reason), fix: text(a.fix), waits: WAITS.has(a.waits) ? a.waits : 'none' });
+};
+
+const errorOf = (e) => (e && typeof e === 'object' ? Object.freeze({ message: text(e.message), fix: text(e.fix) }) : null);
+
+const aheadOf = (a) => Object.freeze({ type: text(a?.type), contentId: text(a?.contentId), lineId: orNull(a?.lineId) });
+
+const shotOf = (s) => Object.freeze({
+  lineId: s.lineId,
+  look: s.look,
+  state: SHOT_STATES.has(s.state) ? s.state : 'none',
+  progress: num(s.progress) !== null && s.progress <= 100 ? Math.round(s.progress) : null,
+  minutesLeft: Number.isInteger(s.minutesLeft) && s.minutesLeft > 0 ? s.minutesLeft : null,
+  position: int(s.position, null),
+  ahead: Object.freeze(array(s.ahead).filter((a) => a && typeof a === 'object').map(aheadOf)),
+  previewUrl: mediaPath(s.previewUrl),
+  seconds: num(s.seconds),
+  error: errorOf(s.error),
+  reason: text(s.reason),
+});
+
+const estimateOf = (e) => Object.freeze({
+  minutes: Number.isInteger(e?.minutes) && e.minutes > 0 ? e.minutes : null,
+  label: text(e?.label),
+  basis: ['history', 'instant', 'none'].includes(e?.basis) ? e.basis : 'none',
+  samples: int(e?.samples, 0),
+});
+
+/** The estimates answer -> { loaded, byLine: { lineId: { look: estimate } }, totals }. Missing = not loaded (no time is shown). */
+export function estimatesOf(answer) {
+  const lines = array(answer?.lines).filter((l) => l && typeof l.lineId === 'string');
+  if (!answer || typeof answer !== 'object' || !lines.length) return Object.freeze({ loaded: false, byLine: Object.freeze({}), totals: Object.freeze({ remainingMinutes: null, unknownShots: 0 }) });
+  const byLine = Object.fromEntries(lines.map((l) => [l.lineId, Object.freeze(Object.fromEntries(Object.entries(object(l.byLook)).filter(([k]) => KNOWN.has(k)).map(([k, v]) => [k, estimateOf(v)])))]));
+  const t = object(answer.totals);
+  return Object.freeze({
+    loaded: true,
+    byLine: Object.freeze(byLine),
+    totals: Object.freeze({ remainingMinutes: Number.isInteger(t.remainingMinutes) && t.remainingMinutes >= 0 ? t.remainingMinutes : null /* 0 = nothing left to make; null = no history */, unknownShots: int(t.unknownShots, 0) }),
+  });
+}
+
+/** preflight: the GET /api/preflight answer, null when it failed (this PC was not checked), undefined when not asked. */
+function pcOf(preflight) {
+  if (preflight === null) return Object.freeze({ checked: false, diskBlocked: null });
+  const disk = array(preflight?.checks).find((c) => c && c.id === 'disk' && c.level === 'block');
+  return Object.freeze({ checked: true, diskBlocked: disk ? Object.freeze({ message: text(disk.message), fix: text(disk.fix) }) : null });
+}
+
+const voiceOf = (v) => Object.freeze({
+  assetId: orNull(v?.assetId),
+  matches: v?.matches === true ? true : v?.matches === false ? false : null,
+  measured: v?.measured === true,
+  audioUrl: mediaPath(v?.audioUrl),
+});
+
+/** The six looks in catalog order, each with its sticker class and the frame from his reels (null = drawn, the Text card). */
+const catalog = () => Object.freeze(LOOKS.map((l) => Object.freeze({ key: l.key, label: l.label, tag: l.tag, use: l.use, mixable: l.mixable, img: l.still ? `/v5/looks/${l.still}` : null })));
+
+/**
+ * data = the make answer's `data` (the v2 transport unwraps { ok, data, error }).
+ * estimates = GET .../looks/estimates data (or null); preflight = GET /api/preflight data, null when it failed.
+ */
+export function fromMake(data, { estimates = null, preflight = undefined } = {}) {
+  const d = object(data);
+  const item = object(d.item);
+  const pc = pcOf(preflight);
+  const lines = array(d.lines).filter((l) => l && idOk(l.lineId)).map(lineOf);
+  const avail = object(d.availability);
+  const shots = array(d.shots).filter((s) => s && idOk(s.lineId) && KNOWN.has(s.look)).map(shotOf);
+  return Object.freeze({
+    ok: Boolean(data && typeof data === 'object' && Array.isArray(d.lines)),
+    id: text(item.id),
+    title: text(item.title),
+    lang: langAttr(item.lang),
+    state: SCREEN_STATES.has(d.state) ? d.state : lines.length ? 'ready' : 'no_lines',
+    madeAs: d.madeAs === 'face' ? 'face' : 'ai',
+    canWrite: d.canWrite === true,
+    seconds: num(d.seconds),
+    unplanned: int(d.unplanned, lines.filter((l) => !l.look).length),
+    approval: Object.freeze({ approved: item.approved === true, scheduled: item.scheduled === true }),
+    pickId: orNull(d.pickId),
+    lines: Object.freeze(lines),
+    looks: catalog(),
+    availability: Object.freeze(Object.fromEntries(LOOKS.map((l) => [l.key, availOf(l.key, avail[l.key], pc.checked)]))),
+    estimates: estimatesOf(estimates ?? d.estimates),
+    shots: Object.freeze(shots),
+    voice: voiceOf(d.voice),
+    queue: Object.freeze({ running: int(object(d.queue).running, 0), waiting: int(object(d.queue).waiting, 0) }),
+    pc,
+  });
+}
+
+/** A poll answer replaces the state only when it is a real answer; otherwise the last good state stays. */
+export const nextState = (prev, answer, opts) => {
+  const next = fromMake(answer, opts);
+  return next.ok || !prev ? next : prev;
+};

@@ -63,9 +63,13 @@ export function coverView(model, { step = 'edit', error = '', canMake = false, m
 const P = STRINGS.post;
 const LOGO = Object.freeze({ instagram: 'ig', youtube: 'yt', facebook: 'fb' });
 
-/** Script, Make or Record, Edit and Post: the video's stages. `now` = the index of this screen (default Post); later ones are open. */
-export function stageTrackView(now = P.stageNames.length - 1) {
+/**
+ * Script, Make or Record, Edit and Post: the video's stages. `now` = the index of this screen (default Post); later ones are open.
+ * links = { [index]: href } makes a done step a link back to its screen (P1D: Make links back to Script).
+ */
+export function stageTrackView(now = P.stageNames.length - 1, { links = {} } = {}) {
   const steps = P.stageNames.map((name, i) => {
+    if (i < now && links[i]) return html`<li class="st done"><a class="st-link" href="${links[i]}">${icon('check', { small: true })}<span>${name}</span></a></li>`;
     if (i < now) return html`<li class="st done">${icon('check', { small: true })}<span>${name}</span></li>`;
     if (i === now) return html`<li class="st now" aria-current="step"><b>${i + 1}</b><span>${name}</span></li>`;
     return html`<li class="st next"><b>${i + 1}</b><span>${name}</span></li>`;
@@ -73,8 +77,11 @@ export function stageTrackView(now = P.stageNames.length - 1) {
   return html`<ol class="steps" aria-label="${P.stages}">${steps}</ol>`;
 }
 
-/** The screen's top row: back to My videos, the video title, the stage track, and (with an id) "Back to edit". */
-export const postTopView = ({ title, lang = '', id = null }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView()}${id ? html`<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a>` : ''}</div>`;
+/**
+ * The screen's top row: back to My videos, the video title, the stage track, and (with an id) "Back to edit". `make` (a video made
+ * from a script, not from his recording) adds "Back to Make" before it.
+ */
+export const postTopView = ({ title, lang = '', id = null, make = false }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView()}${id ? html`<span class="plinks">${make ? html`<a class="back to-make" href="#/make/${encodeURIComponent(id)}">${icon('back', { small: true })}${P.backToMake}</a>` : ''}<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a></span>` : ''}</div>`;
 
 /** The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip. */
 export function headView({ line, action, busy = false }) {

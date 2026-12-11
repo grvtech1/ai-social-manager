@@ -1,0 +1,81 @@
+{
+  "contentId": "cnt_makefixture01",
+  "shotStates": {
+    "_note": "Shots as src/looks/shot-rows.js sends them for the states the main answer does not hold: put each over the shot of its lineId. The server never sends a percent (progress is null) and sends error only for a failed shot; the failed words are what the Real screen job saves.",
+    "none": { "lineId": "l5", "look": "riso", "state": "none", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": null, "seconds": null, "error": null },
+    "paused": { "lineId": "l2", "look": "3d", "state": "paused", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": null, "seconds": null, "error": null },
+    "failed": { "lineId": "l3", "look": "screen", "state": "failed", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": null, "seconds": null, "error": { "message": "The page could not be captured: the page took too long to load.", "fix": "Try again, or choose another look for this shot." } }
+  },
+  "make": {
+    "item": { "id": "cnt_makefixture01", "title": "Gemini ab aapka kaam khud karega", "lang": "hinglish", "state": "scripted", "approved": false, "scheduled": false },
+    "state": "ready",
+    "madeAs": "face",
+    "canWrite": true,
+    "seconds": 48.2,
+    "unplanned": 0,
+    "pickId": "pck_fixture00000001",
+    "lines": [
+      { "lineId": "l1", "n": 1, "role": "hook", "text": "Gemini ab aapka kaam khud karega? Free mein.", "start": 0, "end": 4.2, "timeApprox": false, "look": "face", "source": "ai", "reason": "A question asked by you makes people stop scrolling.", "rev": 2, "frame": { "kind": "take", "url": "/v5/looks/face.jpg", "real": true }, "pickId": "pck_fixture00000001" },
+      { "lineId": "l2", "n": 2, "role": "context", "text": "Naya feature: Tasks. Kaam likho, wo karega.", "start": 4.2, "end": 9.0, "timeApprox": false, "look": "3d", "source": "ai", "reason": "A new feature name reads best as a 3D card.", "rev": 2, "frame": { "kind": "sample", "url": "/v5/looks/d3a.jpg" }, "pickId": "pck_fixture00000001" },
+      { "lineId": "l3", "n": 3, "role": "demo", "text": "Gemini app kholo, Tasks pe jao.", "start": 9.0, "end": 15.0, "timeApprox": false, "look": "screen", "source": "ai", "reason": "Steps in an app are clearest on the real screen.", "rev": 2, "frame": { "kind": "page", "url": "/v5/looks/scr.jpg", "real": true }, "pickId": "pck_fixture00000001" },
+      { "lineId": "l4", "n": 4, "role": "explanation", "text": "India mein free hai, bina subscription.", "start": 15.0, "end": 21.0, "timeApprox": false, "look": "3d", "source": "ai", "reason": "A short fact with a stamp reads fastest as a 3D card.", "rev": 2, "frame": { "kind": "sample", "url": "/v5/looks/d3b.jpg" }, "pickId": "pck_fixture00000001" },
+      { "lineId": "l5", "n": 5, "role": "explanation", "text": "Pehle plan banata hai, phir step by step.", "start": 21.0, "end": 28.0, "timeApprox": false, "look": "riso", "source": "owner", "reason": "", "rev": 3, "frame": { "kind": "sample", "url": "/v5/looks/riso.jpg" }, "pickId": null },
+      { "lineId": "l6", "n": 6, "role": "context", "text": "Aap chai piyo, kaam ho raha hai.", "start": 28.0, "end": 34.0, "timeApprox": false, "look": "clip", "source": "ai", "reason": "A real-life moment reads best as a short AI clip.", "rev": 2, "frame": { "kind": "sample", "url": "/v5/looks/clip.jpg" }, "pickId": "pck_fixture00000001" },
+      { "lineId": "l7", "n": 7, "role": "demo", "text": "India mein abhi US ke baad aa raha hai.", "start": 34.0, "end": 41.0, "timeApprox": false, "look": "screen", "source": "ai", "reason": "Where it is out now is clearest on the real Gemini page.", "rev": 2, "frame": { "kind": "page", "url": "/v5/looks/scr.jpg", "real": true }, "pickId": "pck_fixture00000001" },
+      { "lineId": "l8", "n": 8, "role": "cta", "text": "Aap kya karwaoge? Comment karo.", "start": 41.0, "end": 48.2, "timeApprox": false, "look": "3d", "source": "ai", "reason": "A 3D checklist makes the question easy to answer in the comments.", "rev": 2, "frame": { "kind": "sample", "url": "/v5/looks/d3c.jpg" }, "pickId": "pck_fixture00000001" }
+    ],
+    "looks": [
+      { "key": "face", "label": "Your face", "tag": "t-face", "mixable": true },
+      { "key": "3d", "label": "3D", "tag": "t-3d", "mixable": true },
+      { "key": "screen", "label": "Real screen", "tag": "t-scr", "mixable": true },
+      { "key": "riso", "label": "Paper drawing", "tag": "t-riso", "mixable": false },
+      { "key": "clip", "label": "AI clip", "tag": "t-clip", "mixable": true },
+      { "key": "text", "label": "Text card", "tag": "t-text", "mixable": true }
+    ],
+    "availability": {
+      "face": { "available": true, "reason": "", "fix": "", "waits": "none" },
+      "3d": { "available": true, "reason": "", "fix": "", "waits": "none" },
+      "screen": { "available": true, "reason": "", "fix": "", "waits": "none" },
+      "riso": { "available": true, "reason": "", "fix": "", "waits": "none" },
+      "clip": { "available": false, "reason": "The Kaggle hours for this week are used up.", "fix": "Try again after the hours reset on Monday, or choose another look.", "waits": "kaggle" },
+      "text": { "available": true, "reason": "", "fix": "", "waits": "none" }
+    },
+    "estimates": null,
+    "shots": [
+      { "lineId": "l1", "look": "face", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/face.jpg", "seconds": 4.2, "error": null },
+      { "lineId": "l2", "look": "3d", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/d3a.jpg", "seconds": 4.8, "error": null },
+      { "lineId": "l3", "look": "screen", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/scr.jpg", "seconds": 6, "error": null },
+      { "lineId": "l4", "look": "3d", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/d3b.jpg", "seconds": 6, "error": null },
+      { "lineId": "l5", "look": "riso", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/riso.jpg", "seconds": 7, "error": null },
+      { "lineId": "l6", "look": "clip", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/clip.jpg", "seconds": 6, "error": null },
+      { "lineId": "l7", "look": "screen", "state": "making", "progress": null, "minutesLeft": 1, "position": 1, "ahead": [], "previewUrl": null, "seconds": null, "error": null },
+      { "lineId": "l8", "look": "3d", "state": "queued", "progress": null, "minutesLeft": null, "position": 2, "ahead": [{ "type": "shot.render", "contentId": "cnt_makefixture01", "lineId": "l7" }], "previewUrl": null, "seconds": null, "error": null }
+    ],
+    "voice": { "assetId": "ast_voicefixture01", "matches": true, "measured": true, "audioUrl": null },
+    "queue": { "running": 1, "waiting": 1 }
+  },
+  "estimates": {
+    "lines": [
+      { "lineId": "l1", "byLook": { "face": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 }, "3d": { "minutes": 3, "label": "about 3 min", "basis": "history", "samples": 5 }, "screen": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 7 }, "riso": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 2 }, "clip": { "minutes": null, "label": "no history yet", "basis": "none", "samples": 0 }, "text": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 } } },
+      { "lineId": "l2", "byLook": { "face": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 }, "3d": { "minutes": 3, "label": "about 3 min", "basis": "history", "samples": 5 }, "screen": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 7 }, "riso": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 2 }, "clip": { "minutes": null, "label": "no history yet", "basis": "none", "samples": 0 }, "text": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 } } },
+      { "lineId": "l3", "byLook": { "face": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 }, "3d": { "minutes": 3, "label": "about 3 min", "basis": "history", "samples": 5 }, "screen": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 7 }, "riso": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 2 }, "clip": { "minutes": null, "label": "no history yet", "basis": "none", "samples": 0 }, "text": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 } } },
+      { "lineId": "l4", "byLook": { "face": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 }, "3d": { "minutes": 3, "label": "about 3 min", "basis": "history", "samples": 5 }, "screen": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 7 }, "riso": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 2 }, "clip": { "minutes": null, "label": "no history yet", "basis": "none", "samples": 0 }, "text": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 } } },
+      { "lineId": "l5", "byLook": { "face": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 }, "3d": { "minutes": 4, "label": "about 4 min", "basis": "history", "samples": 5 }, "screen": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 7 }, "riso": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 2 }, "clip": { "minutes": null, "label": "no history yet", "basis": "none", "samples": 0 }, "text": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 } } },
+      { "lineId": "l6", "byLook": { "face": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 }, "3d": { "minutes": 3, "label": "about 3 min", "basis": "history", "samples": 5 }, "screen": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 7 }, "riso": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 2 }, "clip": { "minutes": null, "label": "no history yet", "basis": "none", "samples": 0 }, "text": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 } } },
+      { "lineId": "l7", "byLook": { "face": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 }, "3d": { "minutes": 4, "label": "about 4 min", "basis": "history", "samples": 5 }, "screen": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 7 }, "riso": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 2 }, "clip": { "minutes": null, "label": "no history yet", "basis": "none", "samples": 0 }, "text": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 } } },
+      { "lineId": "l8", "byLook": { "face": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 }, "3d": { "minutes": 4, "label": "about 4 min", "basis": "history", "samples": 5 }, "screen": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 7 }, "riso": { "minutes": 1, "label": "about 1 min", "basis": "history", "samples": 2 }, "clip": { "minutes": null, "label": "no history yet", "basis": "none", "samples": 0 }, "text": { "minutes": null, "label": "ready", "basis": "instant", "samples": 0 } } }
+    ],
+    "totals": { "remainingMinutes": 4, "unknownShots": 0 }
+  },
+  "preflight": { "checks": [] },
+  "waveform": {
+    "duration": 48.2,
+    "peaks": [0.31, 0.52, 0.66, 0.48, 0.72, 0.81, 0.55, 0.38, 0.62, 0.77, 0.69, 0.44, 0.21, 0.58, 0.74, 0.86, 0.63, 0.47, 0.71, 0.52, 0.18, 0.42, 0.67, 0.79, 0.58, 0.83, 0.64, 0.49, 0.36, 0.61, 0.75, 0.55, 0.14, 0.47, 0.69, 0.82, 0.71, 0.53, 0.66, 0.78, 0.6, 0.41, 0.2, 0.56, 0.73, 0.65, 0.84, 0.57, 0.46, 0.68, 0.79, 0.62, 0.38, 0.17, 0.51, 0.7, 0.81, 0.66, 0.49, 0.74, 0.58, 0.43, 0.67, 0.8, 0.59, 0.22, 0.48, 0.72, 0.85, 0.63, 0.54, 0.69, 0.77, 0.6, 0.45, 0.33, 0.16, 0.57, 0.71, 0.66, 0.82, 0.58, 0.47, 0.73, 0.61, 0.4, 0.64, 0.78, 0.55, 0.19, 0.5, 0.68, 0.83, 0.62, 0.71, 0.56, 0.44, 0.69, 0.76, 0.58, 0.37, 0.24]
+  },
+  "mixAnswer": {
+    "lines": [],
+    "pickId": "pck_fixture00000002",
+    "skipped": [{ "look": "clip", "reason": "AI clip left out: the Kaggle hours for this week are used up." }],
+    "notes": []
+  }
+}

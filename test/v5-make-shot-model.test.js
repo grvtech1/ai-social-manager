@@ -1,0 +1,164 @@
+// App v5 P1D (PR D4): the selected shot model (pure). The "Show this line as" tiles (state, estimate, reason, Fix, Paper last
+// "Pick by hand"), the side buttons and their states, and the arrow keys between cards. Inputs are frozen.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fromMake } from '../public/v5/features/make/make.data.js';
+import { selectedLine, optionTiles, sideButtons, moveSelection, defaultSelection } from '../public/v5/features/make/shot.model.js';
+
+const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
+const deepFreeze = (o) => { if (o && typeof o === 'object') { Object.values(o).forEach(deepFreeze); Object.freeze(o); } return o; };
+const make = (change = (m) => m, opts = {}) => deepFreeze(fromMake(change(structuredClone(FIX.make)), { estimates: structuredClone(FIX.estimates), preflight: FIX.preflight, ...opts }));
+const line = (state, id) => selectedLine(state, id);
+
+test('selectedLine: the chosen line, else the first; defaultSelection is the first line', () => {
+  const s = make();
+  assert.equal(line(s, 'l4').n, 4);
+  assert.equal(line(s, 'nope').n, 1);
+  assert.equal(defaultSelection(s), 'l1');
+  assert.equal(selectedLine(make((m) => { m.lines = []; return m; }), 'l1'), null);
+});
+
+test('a paused shot (waits for D: or space on C:): Make it again is off with that reason, never "Try again"', () => {
+  const s = make((m) => { Object.assign(m.shots.find((x) => x.lineId === 'l7'), { state: 'paused', progress: null, position: null, ahead: [] }); return m; });
+  const b = sideButtons(s, line(s, 'l7'), { changes: [], mixPickId: null });
+  assert.equal(b.remake.disabled, true);
+  assert.equal(b.remake.reason, 'This shot waits for the D: drive or free space on C:.');
+});
+
+test('tiles: every catalog look, Paper drawing last and marked "Pick by hand"', () => {
+  const tiles = optionTiles(make(), line(make(), 'l4'));
+  assert.deepEqual(tiles.map((t) => t.key), ['face', '3d', 'screen', 'clip', 'text', 'riso']);
+  assert.equal(tiles.at(-1).byHand, true);
+  assert.ok(tiles.slice(0, -1).every((t) => !t.byHand));
+});
+
+test('tiles: In use on the line\'s look; frames prefer the made preview, then the line\'s own frame, then the catalog frame', () => {
+  const s = make();
+  assert.equal('samples' in FIX.make.lines[0], false, 'the D2 answer has no lines[].samples');
+  const tiles = optionTiles(s, line(s, 'l4'));
+  const t = (k) => tiles.find((x) => x.key === k);
+  assert.equal(t('3d').inUse, true);
+  assert.equal(tiles.filter((x) => x.inUse).length, 1);
+  assert.equal(t('3d').img, '/v5/looks/d3b.jpg');
+  assert.equal(t('riso').img, '/v5/looks/riso.jpg', 'no samples: the catalog still from his reels');
+  assert.equal(t('clip').img, '/v5/looks/clip.jpg');
+  const withSamples = make((m) => { m.lines[3].samples = { riso: '/v5/looks/riso2.jpg' }; return m; });
+  assert.equal(optionTiles(withSamples, line(withSamples, 'l4')).find((x) => x.key === 'riso').img, '/v5/looks/riso2.jpg', 'an answer that has samples still uses them');
+  assert.equal(t('face').img, '/v5/looks/face.jpg');
+  assert.equal(t('text').img, null);
+  assert.equal(t('text').card, true);
+  assert.equal(t('text').cardText, 'India mein free hai, bina subscription.');
+});
+
+test('tiles: estimates read "ready", "about 1 min" or "no history yet" from the server, never a default number', () => {
+  const s = make();
+  const tiles = optionTiles(s, line(s, 'l4'));
+  const t = (k) => tiles.find((x) => x.key === k);
+  assert.equal(t('face').est, 'ready');
+  assert.equal(t('text').est, 'ready');
+  assert.equal(t('screen').est, 'about 1 min');
+  assert.equal(t('3d').est, 'ready', 'the look in use is made already');
+  const none = make((m) => m, { estimates: null });
+  const t2 = optionTiles(none, line(none, 'l4')).find((x) => x.key === 'screen');
+  assert.equal(t2.est, 'time not checked');
+  const empty = structuredClone(FIX.estimates);
+  empty.lines[3].byLook.screen = { minutes: null, label: '', basis: 'none', samples: 0 };
+  const s3 = make((m) => m, { estimates: empty });
+  assert.equal(optionTiles(s3, line(s3, 'l4')).find((x) => x.key === 'screen').est, 'no history yet');
+});
+
+test('tiles: an unavailable look stays visible, dimmed, with its reason AND Fix, and cannot be picked', () => {
+  const s = make();
+  const clip = optionTiles(s, line(s, 'l4')).find((x) => x.key === 'clip');
+  assert.equal(clip.available, false);
+  assert.equal(clip.dim, true);
+  assert.equal(clip.disabled, true);
+  assert.equal(clip.reason, 'The Kaggle hours for this week are used up.');
+  assert.match(clip.fix, /Monday/);
+});
+
+test('tiles: a PC that was not checked shows heavy looks as "not checked" with a Fix; Your face and Text card stay usable', () => {
+  const s = make((m) => m, { preflight: null });
+  const tiles = optionTiles(s, line(s, 'l4'));
+  const t = (k) => tiles.find((x) => x.key === k);
+  assert.equal(t('screen').available, null);
+  assert.equal(t('screen').est, 'not checked');
+  assert.ok(t('screen').reason && t('screen').fix);
+  assert.equal(t('screen').disabled, false, 'he may still pick it: the server checks again');
+  assert.equal(t('3d').est, 'ready', 'a shot made already is ready whatever the PC check says');
+  assert.equal(t('face').available, true);
+  assert.equal(t('face').est, 'ready');
+  assert.equal(t('text').available, true);
+});
+
+test('tiles: on the phone (no writes) every tile is off', () => {
+  const s = make((m) => { m.canWrite = false; return m; });
+  assert.ok(optionTiles(s, line(s, 'l4')).every((t) => t.disabled));
+});
+
+test('tiles: the line in use is never "disabled" for being in use, and picking it again is a no-op flag', () => {
+  const s = make();
+  const t = optionTiles(s, line(s, 'l4')).find((x) => x.key === '3d');
+  assert.equal(t.disabled, false);
+  assert.equal(t.inUse, true);
+});
+
+test('side buttons: Make it again on a ready shot; off while it is being made; off on the phone with the laptop note', () => {
+  const s = make();
+  const ready = sideButtons(s, line(s, 'l4'), {});
+  assert.equal(ready.remake.label, 'Make it again');
+  assert.equal(ready.remake.disabled, false);
+  assert.equal(ready.note, 'Each change only remakes this shot.');
+  const busy = sideButtons(s, line(s, 'l7'), {});
+  assert.equal(busy.remake.disabled, true);
+  assert.equal(busy.remake.reason, 'This shot is being made now.');
+  const phone = make((m) => { m.canWrite = false; return m; });
+  const off = sideButtons(phone, line(phone, 'l4'), {});
+  assert.equal(off.remake.disabled, true);
+  assert.equal(off.undo.disabled, true);
+  assert.equal(off.laptop, 'Change this at the laptop');
+});
+
+test('side buttons: a shot not made yet says "Make this shot"; a look that cannot be made gives its reason', () => {
+  const notMade = make((m) => { m.shots = m.shots.filter((x) => x.lineId !== 'l3'); return m; });
+  assert.equal(sideButtons(notMade, line(notMade, 'l3'), {}).remake.label, 'Make this shot');
+  const clip = make((m) => { m.shots = m.shots.filter((x) => x.lineId !== 'l6'); return m; });
+  const b = sideButtons(clip, line(clip, 'l6'), {});
+  assert.equal(b.remake.disabled, true);
+  assert.equal(b.remake.reason, 'The Kaggle hours for this week are used up.');
+});
+
+test('side buttons: Paper drawing says the whole video is remade', () => {
+  const s = make();
+  assert.match(sideButtons(s, line(s, 'l5'), {}).note, /whole video/);
+});
+
+test('side buttons: Undo last change = this session\'s last change on this shot, else the last Mix, else off', () => {
+  const s = make();
+  const l4 = line(s, 'l4');
+  const none = sideButtons(s, l4, {});
+  assert.equal(none.undo.disabled, true);
+  assert.equal(none.undo.kind, null);
+  const own = sideButtons(s, l4, { changes: [{ lineId: 'l4', from: 'screen', to: '3d' }] });
+  assert.equal(own.undo.kind, 'look');
+  assert.equal(own.undo.label, 'Undo last change');
+  assert.equal(own.undo.disabled, false);
+  const other = sideButtons(s, l4, { changes: [{ lineId: 'l2', from: 'screen', to: '3d' }] });
+  assert.equal(other.undo.kind, null);
+  const mix = sideButtons(s, l4, { mixPickId: 'pck_x' });
+  assert.equal(mix.undo.kind, 'mix');
+  assert.equal(mix.undo.label, 'Undo the mix');
+});
+
+test('moveSelection: arrows move along the row and stop at the ends; Home and End jump', () => {
+  const ids = ['l1', 'l2', 'l3'];
+  assert.equal(moveSelection(ids, 'l1', 'ArrowRight'), 'l2');
+  assert.equal(moveSelection(ids, 'l2', 'ArrowLeft'), 'l1');
+  assert.equal(moveSelection(ids, 'l3', 'ArrowRight'), 'l3');
+  assert.equal(moveSelection(ids, 'l1', 'ArrowLeft'), 'l1');
+  assert.equal(moveSelection(ids, 'l2', 'Home'), 'l1');
+  assert.equal(moveSelection(ids, 'l1', 'End'), 'l3');
+  assert.equal(moveSelection(ids, 'l1', 'a'), null);
+  assert.equal(moveSelection([], 'l1', 'ArrowRight'), null);
+});

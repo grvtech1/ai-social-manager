@@ -1,0 +1,101 @@
+// App v5 P1D (PR D4): the selected shot (pure, immutable). The "Show this line as" tiles with their state, estimate, reason
+// and Fix (Paper drawing last, "Pick by hand"), the side buttons, and the arrow keys between shot cards.
+import { STRINGS } from '../../strings/en.js';
+import { shotOf } from './board.model.js';
+
+const M = STRINGS.make;
+const INSTANT = new Set(['face', 'text']);
+const ACTIVE = new Set(['queued', 'making']);
+
+/** The chosen line, else the first one; null when the video has no lines. */
+export const selectedLine = (state, lineId) => state.lines.find((l) => l.lineId === lineId) ?? state.lines[0] ?? null;
+
+export const defaultSelection = (state) => state.lines[0]?.lineId ?? null;
+
+/** The time a tile shows: made already, the server's history label, "no history yet", or "not checked". Never a made-up number. */
+function estimateText(state, line, key, made) {
+  if (made) return M.estReady;
+  if (state.availability[key]?.available === null && !INSTANT.has(key)) return M.notChecked;
+  if (!state.estimates.loaded) return M.estUnknown;
+  const e = state.estimates.byLine[line.lineId]?.[key];
+  if (!e) return M.estUnknown;
+  if (e.basis === 'instant') return M.estReady;
+  return e.basis === 'history' && e.minutes && e.label ? e.label : M.noHistory;
+}
+
+function tileOf(state, line, look) {
+  const shot = shotOf(state, line.lineId, look.key);
+  const made = shot?.state === 'ready';
+  const av = state.availability[look.key];
+  const inUse = line.look === look.key;
+  const img = look.key === 'text' ? null : (made && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
+  return Object.freeze({
+    key: look.key,
+    label: look.label,
+    use: look.use,
+    tag: look.tag,
+    img,
+    card: look.key === 'text',
+    cardText: line.text,
+    inUse,
+    byHand: !look.mixable,
+    available: av.available,
+    dim: av.available === false,
+    reason: av.available === true ? '' : av.reason,
+    fix: av.available === true ? '' : av.fix,
+    est: estimateText(state, line, look.key, made),
+    disabled: !state.canWrite || av.available === false,
+  });
+}
+
+/** Every catalog look as a tile; the looks the mix never uses (Paper drawing) come last. */
+export function optionTiles(state, line) {
+  if (!line) return Object.freeze([]);
+  const ordered = [...state.looks.filter((l) => l.mixable), ...state.looks.filter((l) => !l.mixable)];
+  return Object.freeze(ordered.map((l) => tileOf(state, line, l)));
+}
+
+function remakeButton(state, line) {
+  const shot = line.look ? shotOf(state, line.lineId, line.look) : null;
+  const av = line.look ? state.availability[line.look] : null;
+  const made = shot && ['ready', 'failed', 'gone'].includes(shot.state);
+  const label = made || INSTANT.has(line.look) ? M.remake : M.makeShot;
+  if (!state.canWrite) return Object.freeze({ label, disabled: true, reason: M.laptop });
+  if (!line.look) return Object.freeze({ label, disabled: true, reason: M.lookNone });
+  if (shot && ACTIVE.has(shot.state)) return Object.freeze({ label, disabled: true, reason: M.beingMade });
+  if (shot?.state === 'paused') return Object.freeze({ label, disabled: true, reason: M.pausedReason });
+  if (av?.available === false) return Object.freeze({ label, disabled: true, reason: av.reason });
+  return Object.freeze({ label, disabled: false, reason: '' });
+}
+
+/**
+ * session = { changes: [{ lineId, from, to }] (this session's look changes, newest last), mixPickId (the last Mix or One look) }.
+ * Undo takes back this shot's last change first; with none it offers the last Mix; else it is off.
+ */
+function undoButton(state, line, { changes = [], mixPickId = null }) {
+  const mine = [...changes].reverse().find((c) => c.lineId === line.lineId);
+  if (mine) return Object.freeze({ kind: 'look', label: M.undoLast, disabled: !state.canWrite, change: mine });
+  if (mixPickId) return Object.freeze({ kind: 'mix', label: M.undoMix, disabled: !state.canWrite, pickId: mixPickId });
+  return Object.freeze({ kind: null, label: M.undoLast, disabled: true });
+}
+
+export function sideButtons(state, line, session = {}) {
+  return Object.freeze({
+    remake: remakeButton(state, line),
+    undo: undoButton(state, line, session),
+    note: line.look === 'riso' ? M.eachChangePaper : M.eachChange,
+    laptop: state.canWrite ? '' : M.laptop,
+  });
+}
+
+const MOVES = Object.freeze({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 });
+
+/** The id the arrow keys (or Home and End) move to along the row; null for any other key. Stops at the ends. */
+export function moveSelection(ids, current, key) {
+  if (!ids.length) return null;
+  if (key === 'Home') return ids[0];
+  if (key === 'End') return ids.at(-1);
+  if (!(key in MOVES)) return null;
+  const at = Math.max(0, ids.indexOf(current));
+  return ids[Math.min(ids.length - 1, Math.max(0, at + MOVES[key]))];
+}

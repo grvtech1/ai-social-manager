@@ -314,13 +314,13 @@ describe('v5 Script in the browser', { skip }, () => {
     assert.equal(await evalJs('document.querySelector("[data-act=retry]").disabled'), false);
   });
 
-  it('Next: Make opens the video page for this id (the old interface, until the new Make screen exists)', async () => {
+  it('Next: Make opens the new Make screen for this id, in the same interface (no page load, no old interface)', async () => {
     await openScript(1440, 900);
+    const search = await evalJs('location.search');
     navigations.length = 0;
     await click('[data-act=next]');
-    await wait(`${JSON.stringify(navigations)}.length >= 0`); // the navigation event comes from the browser, not the page
-    const end = Date.now() + 8000;
-    while (!navigations.some((u) => u.includes('ui=2')) && Date.now() < end) await sleep(100);
-    assert.ok(navigations.some((u) => u === `${base}/?ui=2#/videos/${ID}`), `went to: ${navigations.join(' | ')}`);
+    await wait(`location.hash === ${JSON.stringify(`#/make/${ID}`)}`);
+    assert.equal(await evalJs('location.search'), search, 'the query (the interface) stays the same');
+    assert.ok(!navigations.some((u) => u.includes('ui=2')), `went to: ${navigations.join(' | ')}`);
   });
 });

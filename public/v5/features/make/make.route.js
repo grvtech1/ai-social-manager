@@ -1,0 +1,168 @@
+// App v5 P1D (PR D4): the Make screen (#/make/<contentId>). Browser only: loads the answers, then hands the work to small
+// controllers: make.draw.js (slots), make.actions.js (changes, one at a time), make.play.js (Play all) and make.poll.js
+// (polls while a shot is queued or making: stops on a 4xx, backs off on a 5xx, waits while the tab is hidden). Nothing is
+// written just by opening the page. Only Next: Post (make.actions.js) makes a version of the video, after it asked and he confirmed.
+import { api } from '../../../v2/core/dom.js';
+import { html } from '../../core/html.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { loadMake, makeApi, plainError } from './make.api.js';
+import { fromMake, nextState } from './make.data.js';
+import { hasActiveShot } from './board.model.js';
+import { selectedLine, moveSelection, defaultSelection } from './shot.model.js';
+import { loadingView, errorView } from './states.view.js';
+import { createPoller, createRefresher, afterFailure } from './make.poll.js';
+import { createDrawer } from './make.draw.js';
+import { createActions } from './make.actions.js';
+import { createPlayer } from './make.play.js';
+import { isOff } from './off.js';
+
+const M = STRINGS.make;
+const ID = /^[\w-]{1,80}$/;
+const CLICKABLE = '[data-shot],[data-seg],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act]';
+const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
+const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${M.back}</a></div></div>`);
+
+/** A failed refresh: a 4xx stops the polling and says so with the server's words (a 401 tells him how to sign in again). */
+function refreshFailed(ctx, err, verdict = afterFailure(err, 1)) {
+  if (verdict.stop) ctx.poller.stop();
+  const why = plainError(err);
+  ctx.set(verdict.stop ? { pollError: fmt(M.pollStopped, { why }), pollFix: M.pollStoppedFix } : { pollError: fmt(M.pollFailed, { why }), pollFix: '' });
+}
+
+/** The read the polls and the changes share: the make answer and the estimates, newest first, never two at once. */
+function wireRefresh(ctx, box) {
+  ctx.refresher = createRefresher(async () => {
+    const [make, estimates] = await Promise.all([ctx.calls.make(ctx.id), ctx.calls.estimates(ctx.id).catch(() => null)]);
+    return { make, estimates };
+  });
+  ctx.refresh = async () => {
+    const a = await ctx.refresher.refresh();
+    if (a && box.alive) box.state = nextState(box.state, a.make, { estimates: a.estimates, preflight: box.preflight });
+  };
+  ctx.refreshAfterChange = async () => { // always one read after a change, even when polling had stopped on a 4xx
+    try { await ctx.refresh(); ctx.set({ pollError: '', pollFix: '' }); } catch (err) { refreshFailed(ctx, err); }
+  };
+  ctx.poller = createPoller({
+    tick: async () => { await ctx.refresh(); ctx.set({ pollError: '', pollFix: '' }); ctx.draw(); },
+    active: () => box.alive && box.state !== null && hasActiveShot(box.state),
+    hidden: () => document.hidden,
+    onFail: (err, verdict) => { refreshFailed(ctx, err, verdict); ctx.draw(); },
+  });
+}
+
+/** The screen's shared parts: the state, the ui, the calls, and the controllers that use them. */
+function createContext(view, id) {
+  const stop = new AbortController();
+  const box = { alive: true, state: null, preflight: undefined, ui: FIRST_UI };
+  const ctx = {
+    id, view, calls: makeApi(api), signal: stop.signal,
+    get state() { return box.state; },
+    get ui() { return box.ui; },
+    set: (patch) => { box.ui = { ...box.ui, ...patch }; },
+    alive: () => box.alive,
+    go: (hash) => { window.location.hash = hash; },
+    here: () => box.alive && view.querySelector('.make-page') !== null,
+    $: (sel) => view.querySelector(sel),
+    adopt: (state, preflight) => { box.state = state; box.preflight = preflight; box.ui = { ...FIRST_UI, selected: defaultSelection(state) }; },
+  };
+  wireRefresh(ctx, box);
+  ctx.drawer = createDrawer(view, ctx);
+  ctx.draw = () => ctx.drawer.draw();
+  ctx.actions = createActions(ctx);
+  ctx.player = createPlayer(ctx);
+  ctx.dispose = () => { box.alive = false; stop.abort(); ctx.poller.stop(); ctx.player.dispose(); };
+  return ctx;
+}
+
+async function loadWave(ctx) {
+  const asset = ctx.state?.voice.assetId;
+  if (!asset) return;
+  try { const r = await ctx.calls.waveform(asset); if (ctx.alive()) { ctx.set({ peaks: Array.isArray(r?.peaks) ? r.peaks : null }); ctx.draw(); } } catch { /* the bars stay flat: the voice status still shows */ }
+}
+
+/** start(): the loading cards, then the screen, or the load error with Try again. A second start while one runs is dropped. */
+function createLoader(ctx) {
+  let starting = false;
+  async function start() {
+    if (starting) return;
+    starting = true;
+    ctx.view.innerHTML = String(loadingView());
+    ctx.view.removeAttribute('aria-busy');
+    try {
+      const got = await loadMake(api, ctx.id);
+      if (!ctx.alive()) return;
+      const s = fromMake(got.make, got);
+      if (!s.ok) throw new Error(M.answerBroken); // a null or garbled answer is a load error, never "no lines"
+      ctx.adopt(s, got.preflight);
+      ctx.drawer.mountShell();
+      ctx.draw();
+      ctx.poller.resume(); // Try again after a stop starts the polling over
+      loadWave(ctx);
+    } catch (err) {
+      if (ctx.alive()) ctx.view.innerHTML = String(errorView(fmt(M.loadFailed, { why: plainError(err) })));
+    } finally {
+      starting = false;
+    }
+  }
+  return Object.freeze({ start });
+}
+
+/** Clicks and keys. Try again works before any state exists (a failed first load). */
+function createEvents(ctx, loader) {
+  const { actions, player } = ctx;
+  function select(lineId, { focus = false } = {}) {
+    if (!ctx.state.lines.some((l) => l.lineId === lineId)) return;
+    ctx.set({ selected: lineId, error: ctx.ui.error?.where === 'shot' ? null : ctx.ui.error });
+    ctx.draw();
+    const card = ctx.$(`[data-shot="${CSS.escape(lineId)}"]`);
+    if (focus) card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  const closeOne = () => { ctx.set({ oneOpen: false }); ctx.draw(); ctx.$('[data-mode="one"]')?.focus(); };
+  const ACTS = Object.freeze({
+    play: () => player.start(), 'play-close': () => player.stop(), 'play-toggle': () => player.toggle(),
+    remake: () => actions.remake(selectedLine(ctx.state, ctx.ui.selected).lineId), undo: () => actions.sideUndo(),
+    rest: () => actions.makeRest(), plan: () => actions.plan(), 'one-cancel': closeOne,
+    next: () => actions.next(), 'apply-confirm': () => actions.apply(true), 'apply-cancel': () => actions.cancelApply(),
+  });
+  function route(d) {
+    if ('shot' in d) select(d.shot);
+    else if ('seg' in d) select(d.seg, { focus: true });
+    else if ('look' in d) actions.pickLook(d.look);
+    else if (d.mode === 'mix') actions.mix();
+    else if (d.mode === 'one') { ctx.set({ oneOpen: !ctx.ui.oneOpen }); ctx.draw(); }
+    else if ('one' in d) actions.oneLook(d.one);
+    else if ('undo' in d) actions.undoPick(d.undo);
+    else if ('retry' in d) actions.remake(d.retry);
+    else ACTS[d.act]?.();
+  }
+  function onClick(ev) {
+    const el = ev.target.closest(CLICKABLE);
+    if (!el || isOff(el)) return;
+    if (el.dataset.act === 'reload') { loader.start(); return; }
+    if (ctx.state) route(el.dataset);
+  }
+  function onKey(ev) {
+    if (!ctx.state || ctx.ui.playOpen) return; // the preview's own keys listen on the document (make.play.js)
+    if (ev.key === 'Escape' && ctx.ui.oneOpen) { ev.preventDefault(); closeOne(); return; }
+    if (!ev.target.closest?.('[data-shot]') || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    const next = moveSelection(ctx.state.lines.map((l) => l.lineId), ctx.ui.selected, ev.key);
+    if (!next) return;
+    ev.preventDefault();
+    select(next, { focus: true });
+  }
+  return Object.freeze({ onClick, onKey });
+}
+
+export async function mount(view, route) {
+  const id = route.rest[0];
+  if (!id || !ID.test(id)) { view.innerHTML = plainPage(M.noId); view.removeAttribute('aria-busy'); return () => {}; }
+  const ctx = createContext(view, id);
+  const loader = createLoader(ctx);
+  const events = createEvents(ctx, loader);
+  view.addEventListener('click', events.onClick, { signal: ctx.signal });
+  view.addEventListener('keydown', events.onKey, { signal: ctx.signal });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) ctx.poller.kick(); }, { signal: ctx.signal });
+  loader.start();
+  return () => ctx.dispose();
+}

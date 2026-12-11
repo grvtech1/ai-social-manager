@@ -1,0 +1,162 @@
+// "Next: Post" (P1D D8): what POST /api/content/:id/looks/apply does. The one place where the looks become part of the video:
+// ONE new version (the OK is taken back, posts not gone out are cancelled: store.js addVersion) and its render. The checks run in
+// a fixed order and every refusal comes before anything is written; the writes then run in one transaction that looks again at
+// what could have moved since (the version, the revs, the shot jobs, the OK).
+//   applyLooksToVideo(ctx, contentId, { revs: Map, confirm }, { checks, deps }) -> { versionId, job: { id, status } | null }
+// 404 unknown video; 409 not_make_video, ended, conflict (stale revs), shot_job_active, shots_not_made, look_unsupported,
+// no_page_for_line, needs_confirm (the OK would be taken back and he did not confirm).
+import { AppError, conflict } from '../core/errors.js';
+import { currentVersion, getItem } from '../content/store.js';
+import { saveAndRender } from '../content/presenter-actions.js';
+import { stockCredit } from '../media/stock.js';
+import { applyLooks, listText, needsPage, sameScenes,unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
+import { capturedPages } from './apply-pages.js';
+import { SHOT_ADAPTERS } from './availability.js';
+import { makeState } from './make-state.js';
+import { assertFresh, scriptVersion } from './mix-service.js';
+import { looksView } from './service.js';
+import { lineHash } from './text-hash.js';
+
+const NOTE = 'Looks from the Make screen';
+const ENDED = Object.freeze(['uploading', 'published']);
+const JOB_OF = "type = 'shot.render' AND status IN ('queued', 'running', 'paused') AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ? AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?";
+
+const refuse = (code, message, hint, details = null) => new AppError(code, message, { status: 409, hint, details });
+const shotWords = (ns) => (ns.length === 1 ? `Shot ${ns[0]}` : `Shots ${listText(ns)}`);
+
+const LAST_SHOT = `SELECT result_json FROM jobs WHERE type = 'shot.render' AND status = 'succeeded'
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ?
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END = ?
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = 'screen'
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.textHash') END = ?
+  ORDER BY COALESCE(finished_at, updated_at) DESC, rowid DESC LIMIT 1`;
+
+/**
+ * { lineId: the asset its newest Real screen job used | null } for the lines whose Real screen shot is ready for this version.
+ * A job counts only for the line's current words (textHash), as on the Make screen (shot-rows.js jobsByLine).
+ */
+function shotAssetsOf(db, contentId, version, shots) {
+  const entries = shots.filter((s) => s.look === 'screen' && s.state === 'ready').map((s) => {
+    const scene = version.package.scenes.find((x) => x.id === s.lineId);
+    const row = scene ? db.get(LAST_SHOT, contentId, version.id, s.lineId, lineHash(scene.narration)) : null;
+    let assetId = null;
+    try {
+      assetId = row?.result_json ? JSON.parse(row.result_json)?.assetId ?? null : null;
+    } catch {
+      assetId = null;
+    }
+    return [s.lineId, typeof assetId === 'string' ? assetId : null];
+  });
+  return Object.freeze(Object.fromEntries(entries));
+}
+
+/** The line ids of this version's shot jobs that are waiting, running or paused. */
+const activeLineIds = (db, contentId, versionId) => db.all(
+  `SELECT CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END AS line_id FROM jobs WHERE ${JOB_OF}`, contentId, versionId,
+).map((r) => r.line_id);
+
+function assertNoActiveShot(db, contentId, versionId, lines) {
+  const active = new Set(activeLineIds(db, contentId, versionId));
+  if (!active.size) return;
+  const ns = lines.filter((l) => active.has(l.lineId)).map((l) => l.n);
+  const message = ns.length ? `${shotWords(ns)} ${ns.length === 1 ? 'is' : 'are'} still being made.` : 'A shot of this video is still being made.';
+  throw refuse('shot_job_active', message, 'Wait for it to finish, then press Next: Post again.', { shots: ns });
+}
+
+/**
+ * Your face and Text card are ready at once (when they can be used). Real screen is ready when its shot was made, or when the
+ * video already shows its page (after an apply the shots belong to the old version, but the page is in the video).
+ */
+function isReady(state, line, pkg) {
+  if (!line.look) return false;
+  if (line.look === 'screen') {
+    const scene = pkg.scenes.find((s) => s.id === line.lineId);
+    if (scene && !needsPage(scene, 'screen')) return true;
+    return state.shots.some((s) => s.lineId === line.lineId && s.look === 'screen' && s.state === 'ready');
+  }
+  return state.availability[line.look]?.available !== false;
+}
+
+function assertMade(state, pkg) {
+  const notMade = state.lines.filter((l) => !l.look || (SHOT_ADAPTERS.includes(l.look) && !isReady(state, l, pkg))).map((l) => l.n);
+  if (notMade.length) throw refuse('shots_not_made', `${shotWords(notMade)} ${notMade.length === 1 ? 'is' : 'are'} not made yet.`, 'Make them on this screen, or choose another look for them.', { shots: notMade });
+}
+
+function assertSupported(lines) {
+  const bad = unsupportedShots(lines);
+  if (bad.length) throw refuse('look_unsupported', unsupportedMessage(bad), null, { shots: bad.map((l) => l.n) });
+}
+
+const PLATFORM = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
+const IN_FLIGHT = "state IN ('uploading', 'needs_reconciliation', 'scheduled_remote', 'processing_remote')";
+
+/**
+ * The video can still get a new version: it is not being posted or posted, and no post of it is on a platform's side. The same
+ * posts store.js addVersion refuses on, said first, so the screen never asks him to confirm a change that would then fail.
+ */
+function assertOpen(db, contentId) {
+  if (ENDED.includes(getItem(db, contentId).state)) throw refuse('ended', 'This video is already being posted or is posted.', 'Make a new video to try other looks.');
+  const post = db.get(`SELECT platform, state FROM posts WHERE content_id = ? AND ${IN_FLIGHT} LIMIT 1`, contentId);
+  if (!post) return;
+  const name = PLATFORM[post.platform] ?? 'the platform';
+  const message = post.state === 'scheduled_remote'
+    ? `This video is already scheduled on ${name}. Unschedule it ${post.platform === 'youtube' ? 'in YouTube Studio' : 'there'}, then use Check platform on the Publishing page.`
+    : `This video is being posted to ${name}. Wait for it to finish, then try again.`;
+  throw refuse('post_in_flight', message, null, { platform: post.platform, state: post.state });
+}
+
+/** The OK would be taken back (and a scheduled post stopped) by a new version: he must say yes. */
+function assertConfirmed(db, contentId, confirm) {
+  const approved = Boolean(getItem(db, contentId).approved_version_id);
+  const scheduled = Boolean(db.get("SELECT 1 AS found FROM posts WHERE content_id = ? AND state IN ('scheduled', 'scheduled_remote') LIMIT 1", contentId));
+  if ((approved || scheduled) && confirm !== true) {
+    const message = `Putting these looks into the video needs a new OK.${scheduled ? ' Your scheduled post will stop.' : ''}`;
+    throw refuse('needs_confirm', message, 'Confirm to go on, or leave the looks as they are.', { approved, scheduled });
+  }
+}
+
+/** Everything that was read before the writes still holds: the same script version, the same revs, no shot being made. */
+function assertUnmoved(ctx, contentId, plan) {
+  const version = currentVersion(ctx.db, contentId);
+  if (version.id !== plan.versionId) throw conflict('The script changed while the looks were checked. Reload.', 'Reload the page to see the latest looks.');
+  assertFresh(looksView(ctx, contentId, { canWrite: true }).lines, plan.revs);
+  assertNoActiveShot(ctx.db, contentId, version.id, plan.lines);
+  assertOpen(ctx.db, contentId);
+  assertConfirmed(ctx.db, contentId, plan.confirm);
+  return version;
+}
+
+function write(ctx, contentId, plan) {
+  const { db } = ctx;
+  return db.tx(() => {
+    const version = assertUnmoved(ctx, contentId, plan);
+    const next = applyLooks({ pkg: version.package, looks: plan.looks, pages: plan.pages });
+    const done = withLookDisclosures(next, { stockFootage: stockCredit(db, next) });
+    saveAndRender(db, ctx.settings, contentId, done, NOTE);
+    const made = currentVersion(db, contentId);
+    const job = db.get('SELECT id, status FROM jobs WHERE idempotency_key = ?', `render:${made.id}`);
+    return Object.freeze({ versionId: made.id, job: job ? Object.freeze({ id: job.id, status: job.status }) : null });
+  });
+}
+
+/** `beforeWrite` = a test-only seam: runs after every outer check and before the transaction, to change what the write must re-check. */
+export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false }, { checks, deps, beforeWrite = null }) {
+  const { db } = ctx;
+  const version = scriptVersion(db, contentId);
+  const state = await makeState(ctx, contentId, { canWrite: true, checks, deps });
+  assertFresh(state.lines, revs);
+  assertNoActiveShot(db, contentId, version.id, state.lines);
+  assertMade(state, version.package);
+  assertSupported(state.lines);
+  const looks = state.lines.map((l) => ({ lineId: l.lineId, look: l.look }));
+  const shotAssets = shotAssetsOf(db, contentId, version, state.shots);
+  const pages = await capturedPages({ db, pkg: version.package, contentId, looks, shotAssets });
+  const next = applyLooks({ pkg: version.package, looks, pages }); // 409 no_page_for_line before anything is written
+  // The video already shows these looks: nothing to put in, so no version, no render, no OK taken back and nothing to confirm.
+  // It writes nothing, so it is allowed on a video that is being posted or is posted too (Post opens).
+  if (sameScenes(version.package, next)) return Object.freeze({ versionId: version.id, job: null });
+  assertOpen(db, contentId); // the refusals about posts come before the question to confirm
+  beforeWrite?.();
+  return write(ctx, contentId, { versionId: version.id, revs, confirm, looks, pages, lines: state.lines });
+}
