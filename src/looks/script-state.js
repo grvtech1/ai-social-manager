@@ -4,6 +4,7 @@
 //   failed     the newest script job failed, and no script was made after it (the error is one plain sentence)
 //   ready      there is a script
 //   none       no script yet, nothing running
+import { redactString } from '../core/logger.js';
 import { isRecordingOrigin } from '../content/recording-origin.js';
 
 const GENERIC = 'The script could not be written. Try again.';
@@ -11,19 +12,32 @@ const ERROR_MAX = 200;
 const ACTIVE = ['queued', 'running', 'paused'];
 const JOB = "type = 'content.script' AND json_extract(payload_json, '$.contentId') = ?";
 
+// What reads as a bug of the app, not as a reason he can act on.
+const INTERNAL = /Cannot read propert|\(reading |is not (?:a function|defined|iterable|a constructor)|Unexpected token|\bundefined\b|\bis null\b/i;
+const FILE_EXT = /\.(?:json|txt|m?js|cjs|tsx?|jsx|db|log|py|sh|ps1|png|jpe?g|mp4|wav|webm|ya?ml|env|pem|csv|xml|html?)\b/i;
+// Cut out, in this order: a quoted path, an address, a drive or network path (to the end of the line: it may hold spaces), a home or POSIX path.
+const CUTS = [
+  /(["'`])(?:[A-Za-z]:|~|\\\\|\/)[^"'`]*\1/g,
+  /\b[a-z][a-z0-9+.-]*:\/\/\S*/gi,
+  /\bwww\.\S+/gi,
+  /\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:[/?#]\S*)?/gi,
+  /[A-Za-z]:[\\/].*$/,
+  /\\\\.*$/,
+  /(?<![\w/])~\/\S*/g,
+  /(?<![\w:/])(?:\/[\w.@%+-]+){2,}\/?/g,
+];
+
 /**
- * One plain sentence from a job's saved error: its first real line, without stack frames, file paths or an "Error:" prefix;
- * the generic sentence when nothing readable is left. The detail stays in the job's own record.
+ * One plain sentence from a job's saved error: its first real line with keys, addresses and file paths cut out, no "Error:" prefix;
+ * the generic sentence when it reads as a bug of the app, when anything path-like is left, or when nothing readable is. The detail
+ * stays in the job's own record (and its log).
  */
 export function plainError(raw) {
   const line = String(raw ?? '').split(/\r?\n/).map((l) => l.trim()).find((l) => l && !/^at\s/.test(l)) ?? '';
-  const cleaned = line
-    .replace(/(?:file:\/\/)?\/?[A-Za-z]:[\\/][^\s'"),]*/g, '')
-    .replace(/(?:^|\s)(?:\/[\w.@~-]+){2,}(?::\d+)*/g, ' ')
-    .replace(/^\w*Error:\s*/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (!/[\p{L}]{3}/u.test(cleaned) || /\.m?js\b/.test(cleaned)) return GENERIC;
+  const safe = redactString(line);
+  if (INTERNAL.test(safe) || safe.includes('[REDACTED]')) return GENERIC;
+  const cleaned = CUTS.reduce((text, re) => text.replace(re, ' '), safe).replace(/^\w*Error:\s*/, '').replace(/\s+/g, ' ').trim();
+  if (!/[\p{L}]{3}/u.test(cleaned) || /\\|:\/|~/.test(cleaned) || FILE_EXT.test(cleaned)) return GENERIC;
   return [...cleaned].slice(0, ERROR_MAX).join('');
 }
 

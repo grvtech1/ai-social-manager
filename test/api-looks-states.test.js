@@ -19,6 +19,8 @@ function job(db, contentId, status, { error = null, at = null } = {}) {
   return j;
 }
 const state = (db, id) => scriptState(db, id, currentVersion(db, id));
+let shared;
+const db0 = () => (shared ??= freshDb());
 
 test('no version and no job: none', () => {
   const db = freshDb();
@@ -62,6 +64,48 @@ test('an error that is only a stack or a path becomes one plain sentence; a miss
     const s = state(db, item.id);
     assert.equal(s.state, 'failed');
     assert.equal(s.error, 'The script could not be written. Try again.', String(error));
+  }
+});
+
+const GENERIC = 'The script could not be written. Try again.';
+// Nothing of a private place, a key or a program's inside may reach the screen.
+const LEAK = /nas-home|gaurav-private|Program Files|secret notes|key\.txt|\/home\/|private|script\.json|draft\.json|AIza|sk-proj|eyJ|Bearer|example\.com|https?|\\|:\/|\.json|\.txt|\.js\b|REDACTED|reading|undefined/;
+
+test('private places, keys and addresses never reach the screen', () => {
+  for (const error of [
+    'Cannot open \\\\nas-home\\gaurav-private\\scripts\\draft.json now',
+    'Could not read C:\\Program Files\\App\\secret notes\\key.txt: access denied',
+    "Failed to load '/home/x/private/script.json'",
+    'Failed to load "/home/x/private folder/script.json" today',
+    'Request to generativelanguage.example.com/v1/models?key=AIzaSyA1234567890abcdefghijklmnopqrstuv failed',
+    'Rejected sk-proj-abcdefghijklmnopqrstuvwxyz123456',
+    'Rejected Bearer eyJhbGciOiJIUzI1NiJ9.abcdefghijkl',
+    'GET https://api.example.com/v1/x?key=abc failed with 503',
+    "Error: ENOENT: no such file or directory, open 'C:\\Users\\someone\\data\\x.json'",
+    'Could not save ~/private/notes.txt',
+  ]) {
+    const item = createContentItem(db0(), { title: 'Leak', series: 'ai-in-30', pillar: 'tutorial' });
+    job(db0(), item.id, 'failed', { error });
+    const s = state(db0(), item.id);
+    assert.equal(s.state, 'failed', error);
+    assert.doesNotMatch(s.error, LEAK, error);
+    assert.ok(s.error.length > 0 && s.error.length <= 200, error);
+  }
+});
+
+test('an error that looks like a bug of the app is the one plain sentence', () => {
+  for (const error of ["Cannot read properties of undefined (reading 'scenes')", 'scene.visual is not a function', 'pkg is not defined', 'x is not iterable', 'Unexpected token < in JSON at position 0']) {
+    const item = createContentItem(db0(), { title: 'Bug', series: 'ai-in-30', pillar: 'tutorial' });
+    job(db0(), item.id, 'failed', { error });
+    assert.equal(state(db0(), item.id).error, GENERIC, error);
+  }
+});
+
+test('a plain sentence about the service stays as it is', () => {
+  for (const error of ['Gemini answered 503 at fetch', 'The free quota is used up for today.', 'The AI took too long to answer']) {
+    const item = createContentItem(db0(), { title: 'Plain', series: 'ai-in-30', pillar: 'tutorial' });
+    job(db0(), item.id, 'failed', { error });
+    assert.equal(state(db0(), item.id).error, error);
   }
 });
 
