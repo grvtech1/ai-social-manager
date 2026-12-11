@@ -28,7 +28,7 @@ function tileOf(state, line, look) {
   const made = shot?.state === 'ready';
   const av = state.availability[look.key];
   const inUse = line.look === look.key;
-  const img = look.key === 'text' ? null : (made && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
+  const img = look.key === 'text' ? null : (made && look.key !== 'clip' && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
   return Object.freeze({
     key: look.key,
     label: look.label,

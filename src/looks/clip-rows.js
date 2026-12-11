@@ -5,6 +5,7 @@
 //   withClipStates(db, { contentId, versionId, shots }) -> the shots of shot-rows.js with the clip lines read from the runs
 //   readyClips(db, { contentId, versionId, lineIds }) -> frozen { lineId: clip } for the lines whose clip is made
 import fs from 'node:fs';
+import { starterShot } from '../cloud/ai-clips-rules.js';
 import { parseJson } from '../core/util.js';
 import { plainFailure } from './shot-rows.js';
 
@@ -15,7 +16,7 @@ const GONE = Object.freeze({ message: 'The AI clip of this shot is gone.', fix: 
 const NOT_MADE = 'The AI clip was not made.';
 
 const list = (v) => (Array.isArray(v) ? v : []);
-const result = (state, over = {}) => Object.freeze({ state, seconds: null, error: null, clip: null, ...over });
+const result = (state, over = {}) => Object.freeze({ state, seconds: null, error: null, previewUrl: null, clip: null, ...over });
 const failed = (raw) => result('failed', { error: Object.freeze({ message: plainFailure(raw || NOT_MADE), fix: FIX }) });
 
 /** The newest run of this video, for this script version, that has a point for the line: { run, task } or null. */
@@ -44,7 +45,11 @@ function doneState({ run, task }, { contentId, lineId }, db) {
   const made = list(parseJson(run.result_json, null)?.clips).find((c) => c?.sceneId === lineId);
   if (!made) return failed(whyNot(run, lineId));
   if (!assetThere(db, contentId, made.assetId)) return result('gone', { error: GONE });
-  return result('ready', { seconds: task.seconds, clip: Object.freeze({ assetId: made.assetId, prompt: String(task.shot ?? ''), show: task.shape === 'portrait' ? 'full' : 'half' }) });
+  return result('ready', {
+    seconds: task.seconds,
+    previewUrl: `/api/content/${encodeURIComponent(contentId)}/clips/${encodeURIComponent(made.assetId)}`,
+    clip: Object.freeze({ assetId: made.assetId, prompt: String(task.shot ?? ''), show: task.shape === 'portrait' ? 'full' : 'half' }),
+  });
 }
 
 export function clipRowState(db, shot) {
@@ -56,12 +61,14 @@ export function clipRowState(db, shot) {
   return status === 'failed' ? failed(found.run.error) : result('none'); // a cancelled run made nothing
 }
 
-export function withClipStates(db, { contentId, versionId, shots }) {
+/** `pkg` = the script now: a clip line whose scene has no shot written (starterShot) says `needsShot`, so the screen asks him for it. */
+export function withClipStates(db, { contentId, versionId, shots, pkg = null }) {
   if (typeof versionId !== 'string') return shots;
   return Object.freeze(shots.map((s) => {
     if (s.look !== 'clip') return s;
-    const { state, seconds, error } = clipRowState(db, { contentId, versionId, lineId: s.lineId });
-    return Object.freeze({ ...s, state, seconds, error, previewUrl: null, progress: null, position: null, ahead: Object.freeze([]) });
+    const { state, seconds, error, previewUrl } = clipRowState(db, { contentId, versionId, lineId: s.lineId });
+    const scene = pkg?.scenes?.find((x) => x.id === s.lineId);
+    return Object.freeze({ ...s, state, seconds, error, previewUrl, needsShot: !scene || !starterShot(scene), progress: null, position: null, ahead: Object.freeze([]) });
   }));
 }
 

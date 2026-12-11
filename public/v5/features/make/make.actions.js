@@ -58,7 +58,14 @@ function shotActions(ctx, run, undoPick) {
       ctx.set(withSession(ctx, { changes: [...ctx.ui.session.changes, { lineId: l.lineId, from: now.look, to: look }] }));
     }, () => unmarked(ctx, l.lineId));
   }
-  const remake = (lineId) => run('shot', `remake:${lineId}`, () => ctx.calls.remake(ctx.id, lineId), () => ({ remaking: lineId, ...unmarked(ctx, lineId) }));
+  /** What he typed in the "What the clip shows" box: only for a clip line the script wrote no shot for. */
+  const typedShot = (lineId) => {
+    const line = lineNow(ctx, lineId);
+    const needs = line?.look === 'clip' && ctx.state.shots.some((s) => s.lineId === lineId && s.look === 'clip' && s.needsShot);
+    return needs ? ctx.ui.shotTexts?.[lineId] ?? null : null;
+  };
+  const typeShot = (lineId, text) => ctx.set({ shotTexts: { ...ctx.ui.shotTexts, [lineId]: String(text ?? '') } }); // no redraw: the box already shows it
+  const remake = (lineId) => run('shot', `remake:${lineId}`, () => ctx.calls.remake(ctx.id, lineId, null, typedShot(lineId)), () => ({ remaking: lineId, ...unmarked(ctx, lineId) }));
   function sideUndo() {
     const l = selected();
     const b = sideButtons(ctx.state, l, ctx.ui.session).undo;
@@ -70,7 +77,7 @@ function shotActions(ctx, run, undoPick) {
       ctx.set(withSession(ctx, { changes: ctx.ui.session.changes.filter((_, k) => k !== at) }));
     });
   }
-  return { pickLook, remake, sideUndo };
+  return { pickLook, remake, typeShot, sideUndo };
 }
 
 /** The whole video: Mix, One look, Undo of a pick, Make the rest, Pick looks for lines with none. */

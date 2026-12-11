@@ -4,9 +4,9 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { notReadyNumbers } from './board.model.js';
 
 const M = STRINGS.make;
-// The looks that can go into the video today: the server's own list (src/looks/availability.js SHOT_ADAPTERS), which also refuses
-// the others with a plain reason. 3D, Paper drawing and AI clip follow when their shot makers do.
-export const APPLY_LOOKS = Object.freeze(['face', 'text', 'screen']);
+// The looks that can go into the video today: the server's own list (src/looks/availability.js VIDEO_LOOKS), which also refuses
+// the others with a plain reason. 3D and Paper drawing follow when their shot makers do.
+export const APPLY_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']);
 
 /** '7' | '7 and 8' | '5, 7 and 8'. */
 export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);

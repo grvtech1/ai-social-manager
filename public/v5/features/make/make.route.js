@@ -162,6 +162,10 @@ export async function mount(view, route) {
   const events = createEvents(ctx, loader);
   view.addEventListener('click', events.onClick, { signal: ctx.signal });
   view.addEventListener('keydown', events.onKey, { signal: ctx.signal });
+  view.addEventListener('input', (ev) => { // what he types in "What the clip shows" is kept for its line (no redraw)
+    const box = ev.target.closest?.('[data-shottext]');
+    if (box && ctx.state) ctx.actions.typeShot(box.dataset.shottext, box.value);
+  }, { signal: ctx.signal });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ctx.poller.kick(); }, { signal: ctx.signal });
   loader.start();
   return () => ctx.dispose();

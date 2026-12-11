@@ -36,7 +36,11 @@ export const makeApi = (api) => Object.freeze({
     return api('POST', `/api/content/${enc(id)}/looks/mix`, { mode, ...(mode === 'one' ? { look } : {}), revs: revsOf(lines) });
   },
   // Makes this one shot again (no version, no approval change). Answer: { shot: { lineId, look, state, position, ahead }, job }.
-  remake: (id, lineId, look = null) => api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/remake`, look ? { look } : {}),
+  // `shot` = what an AI clip shows, when the script wrote none (the server checks it and says what is wrong in plain words).
+  remake: (id, lineId, look = null, shot = null) => {
+    const said = typeof shot === 'string' ? shot.trim() : '';
+    return api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/remake`, { ...(look ? { look } : {}), ...(said ? { shot: said } : {}) });
+  },
   // Next: Post. Puts the looks into the video as ONE new version and queues its render. The server asks first when the video is
   // approved or scheduled (409 needs_confirm); the same call with confirm:true goes on. Answer: { versionId, job }.
   apply: (id, { lines = [], confirm = false } = {}) => api('POST', `/api/content/${enc(id)}/looks/apply`, { revs: revsOf(lines), ...(confirm ? { confirm: true } : {}) }),

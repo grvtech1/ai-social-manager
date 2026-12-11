@@ -88,7 +88,7 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
   }
   return db.tx(() => {
     assertRoom(db, shot);
-    const { job } = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot) });
+    const { job } = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot), written: body.shot ?? null });
     return { status: 202, data: { shot: summary(db, shot), job: { id: job.id, status: job.status } } };
   });
 }

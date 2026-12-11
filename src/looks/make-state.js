@@ -100,7 +100,7 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration) }));
   const versionId = currentVersion(db, contentId)?.id ?? null;
   const made = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
-  const shots = withClipStates(db, { contentId, versionId, shots: made }); // an AI clip is a run of ai-clips.js, not a shot.render job
+  const shots = withClipStates(db, { contentId, versionId, shots: made, pkg }); // an AI clip is a run of ai-clips.js, not a shot.render job
   return freeze({ voice, lines, seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots) }) });
 }
 

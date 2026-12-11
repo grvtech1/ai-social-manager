@@ -115,8 +115,8 @@ test('Next: Post names the shots that are not made yet (once every look can go i
   assert.ok(textOf(page(state)).includes('Shots 7 and 8 are not made yet.'));
 });
 
-test('Next: Post says which shots use a look that cannot go into the video yet (3D, Paper drawing, AI clip)', () => {
-  assert.ok(textOf(page(make())).includes('Shots 2, 4, 5, 6 and 8 use looks that cannot go into the video yet.'));
+test('Next: Post says which shots use a look that cannot go into the video yet (3D, Paper drawing)', () => {
+  assert.ok(textOf(page(make())).includes('Shots 2, 4, 5 and 8 use looks that cannot go into the video yet.'));
 });
 
 test('his line text and the title are escaped everywhere', () => {

@@ -25,6 +25,7 @@ const MEDIA_FOLDERS = Object.freeze(['/files/', '/v5/looks/']);
 const MEDIA_ROUTES = Object.freeze([
   /^\/api\/takes\/[\w-]{1,80}\/frame\?t=\d{1,5}(\.\d{1,2})?$/, // seconds as the app writes them: 3, 1.3 (Edit), 15.85 (Studio)
   new RegExp(`^/api/content/[\\w-]{1,80}/shots/[\\w-]{1,80}/preview\\?look=(${LOOKS.map((l) => l.key).join('|')})$`),
+  /^\/api\/content\/[\w-]{1,80}\/clips\/[\w-]{1,80}$/, // a made AI clip (a video: watched by a link, never used as a picture)
 ]);
 export const mediaPath = (url) => (ownPath(url, MEDIA_FOLDERS) ?? (ownPath(url, ['/api/']) && MEDIA_ROUTES.some((r) => r.test(url)) ? url : null));
 const ID = /^[\w-]{1,80}$/;
@@ -89,6 +90,7 @@ const shotOf = (s) => Object.freeze({
   seconds: num(s.seconds),
   error: errorOf(s.error),
   reason: text(s.reason),
+  needsShot: s.needsShot === true, // an AI clip line the script wrote no shot for: the screen asks him what the clip shows
 });
 
 const estimateOf = (e) => Object.freeze({

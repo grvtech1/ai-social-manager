@@ -11,13 +11,15 @@ export const clip = Object.freeze({
   makes: true,
   instant: false,
   available: availableFrom('clip'),
-  start: (ctx, shot) => {
-    const run = queueAiClips(ctx.db, ctx.settings, ctx.secrets, shot.contentId, [{ sceneId: shot.lineId }], { preview: true });
+  // opts.written = what the clip shows, as he wrote it on the Make screen; without it the shot written with the script is used.
+  start: (ctx, shot, opts = {}) => {
+    const point = { sceneId: shot.lineId, ...(typeof opts.written === 'string' && opts.written.trim() ? { shot: opts.written } : {}) };
+    const run = queueAiClips(ctx.db, ctx.settings, ctx.secrets, shot.contentId, [point], { preview: true });
     return Object.freeze({ runRef: run.id, state: 'queued', job: Object.freeze({ id: run.id, status: run.status }) });
   },
   status: (db, shot) => {
-    const { state, seconds, error } = clipRowState(db, shot);
-    return status({ state, seconds, error });
+    const { state, seconds, error, previewUrl } = clipRowState(db, shot);
+    return status({ state, seconds, error, previewUrl });
   },
   samples: (db) => lookSamples(db, 'clip'),
 });

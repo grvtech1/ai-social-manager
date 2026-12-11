@@ -5,7 +5,7 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { shotCards, timeText } from './board.model.js';
+import { shotCards, shotOf, timeText } from './board.model.js';
 import { optionTiles, sideButtons } from './shot.model.js';
 import { frameView } from './board.view.js';
 import { optionsView } from './options.view.js';
@@ -40,25 +40,40 @@ function shotBox(state, line) {
 <div class="mk-info"><h3 id="mk-sel-h">${fmt(M.shotTitle, { n: line.n })} <span class="mk-span-t">${spanText(line)}</span></h3><p class="mk-line"${langOf(state.lang)}>“${line.text}”</p>${whyView(line)}</div></div>`;
 }
 
-function sideBox(state, line, { session, busy, error, remaking }) {
+/** An AI clip line the script wrote no shot for: the box he writes what the clip shows in (above the Make button). */
+function shotTextBox(state, line, shotTexts) {
+  const shot = line.look === 'clip' ? shotOf(state, line.lineId, 'clip') : null;
+  if (!shot?.needsShot || ['queued', 'making', 'paused'].includes(shot.state)) return '';
+  return html`<div class="mk-shottext"><label for="mk-shot-text">${M.clipShotLabel}</label>
+<p class="mk-why" id="mk-shot-hint">${M.clipShotHint}</p>
+<textarea id="mk-shot-text" class="mk-ta" rows="3" maxlength="1000" data-shottext="${line.lineId}" aria-describedby="mk-shot-hint"${offAttr(!state.canWrite)}>${shotTexts[line.lineId] ?? ''}</textarea></div>`;
+}
+
+/** A made AI clip is watched in its own tab (a plain link: nothing plays by itself). */
+function watchLink(state, line) {
+  const shot = line.look === 'clip' ? shotOf(state, line.lineId, 'clip') : null;
+  return shot?.state === 'ready' && shot.previewUrl ? html`<p class="mk-watch"><a href="${shot.previewUrl}" target="_blank" rel="noopener">${M.watchClip}</a></p>` : '';
+}
+
+function sideBox(state, line, { session, busy, error, remaking, shotTexts }) {
   const b = sideButtons(state, line, session);
   const phone = !state.canWrite;
   const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
-  return html`<div class="box mk-side">
+  return html`<div class="box mk-side">${shotTextBox(state, line, shotTexts)}
 <button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remake.reason ? html` aria-describedby="mk-remake-why"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
 ${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remake.reason}</p>` : ''}
 <button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>
-<p class="mk-note">${b.note}</p>${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${errorView(error)}</div>`;
+${watchLink(state, line)}<p class="mk-note">${b.note}</p>${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${errorView(error)}</div>`;
 }
 
 /** A failed change on this shot: what went wrong and a visible Fix. */
 export const errorView = (error) => (error?.message ? html`<p class="mk-err" role="alert">${icon('warn', { small: true })}<span>${error.message} <span class="mk-fix"><b>${M.state.fix}</b> ${error.fix || M.fixGeneric}</span></span></p>` : '');
 
 /** ui = { session: { changes, mixPickId }, busy, error ({ where: 'shot', message, fix }), remaking (lineId) }. */
-export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null } = {}) {
+export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null, shotTexts = {} } = {}) {
   if (!line) return '';
   const mine = error?.where === 'shot' ? error : null;
   return html`<section class="mk-sel" aria-labelledby="mk-sel-h">${shotBox(state, line)}
 <div class="box mk-optbox"><h3>${M.showAs}</h3>${optionsView(optionTiles(state, line), { lang: state.lang, busy })}</div>
-${sideBox(state, line, { session, busy, error: mine, remaking })}</section>`;
+${sideBox(state, line, { session, busy, error: mine, remaking, shotTexts })}</section>`;
 }
