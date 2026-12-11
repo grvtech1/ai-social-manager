@@ -37,7 +37,7 @@ export function makeEnv(over = {}) {
       env.data.unplanned = 0;
       return { planned: todo.length, pickId: todo.length ? 'pck_plan2' : null };
     }),
-    undo: rec('undo', async (pickId) => {
+    undo: rec('undo', async (id, pickId) => {
       const mine = env.data.lines.filter((l) => l.pickId === pickId);
       env.data.lines = env.data.lines.map((l) => (l.pickId === pickId ? { ...l, look: null, source: null, reason: '', pickId: null, rev: 0 } : l));
       env.data.unplanned = env.data.lines.filter((l) => l.look === null).length;

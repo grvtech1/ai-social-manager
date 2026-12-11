@@ -11,8 +11,12 @@ const int = (v, fallback) => (Number.isInteger(v) && v >= 0 ? v : fallback);
 const seconds = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
 const array = (v) => (Array.isArray(v) ? v : []);
 
-/** Only this app's own addresses reach an <img>: a path on this site, never another site, never a protocol. */
-const ownPath = (url) => (typeof url === 'string' && /^\/(?![/\\])\S*$/.test(url) ? url : null);
+/** Only an address under a known folder of this app reaches an <img>: never another site, a protocol or another path. */
+const FRAME_PREFIXES = Object.freeze(['/files/', '/api/takes/', '/v5/looks/']);
+const ownPath = (url) => {
+  if (typeof url !== 'string' || !/^\/[^\s\\]*$/.test(url) || /%2e|%2f|%5c|\.\.|\/\//i.test(url)) return null;
+  return FRAME_PREFIXES.some((p) => url.startsWith(p) && url.length > p.length) ? url : null;
+};
 
 /** 'hinglish' and 'hi-Latn' -> 'hi-Latn' (his words are Hinglish); 'hi' stays; English and anything else -> no lang attribute. */
 const langAttr = (lang) => {

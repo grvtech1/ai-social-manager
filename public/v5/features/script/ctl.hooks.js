@@ -23,7 +23,7 @@ export function hooksActions(ctx) {
   const ask = (step) => { ctx.focusSel = selector('data-hk', 'confirm'); ctx.update({ hookStep: step, hookMessage: '', hookError: '' }); };
 
   const saveChoice = (index) => save(() => ctx.calls.chooseHook(ctx.id, index), hookResult);
-  const saveUndo = (pickId) => save(() => ctx.calls.undo(pickId), (answer) => undoText({ ...answer, kind: 'hook' }));
+  const saveUndo = (pickId) => save(() => ctx.calls.undo(ctx.id, pickId), (answer) => undoText({ ...answer, kind: 'hook' }));
 
   async function chooseHook(index) {
     const s = ctx.state;

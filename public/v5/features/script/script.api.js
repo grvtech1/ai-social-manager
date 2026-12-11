@@ -29,8 +29,8 @@ export const scriptApi = (api) => Object.freeze({
   setLook: (id, lineId, look, rev) => api('PUT', `/api/content/${enc(id)}/looks/${enc(lineId)}`, { look, rev }),
   // Plans a look for every line that has none; the answer is { planned, pickId }.
   plan: (id) => api('POST', `/api/content/${enc(id)}/looks/plan`, {}),
-  // Puts back what the AI changed (looks, hook or cover): the pick's id is on its AI PICK note.
-  undo: (pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo`, {}),
+  // Puts back what the AI changed (looks, hook or cover): the pick's id is on its AI PICK note. The server needs the video's id too (422 without it).
+  undo: (id, pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo?content=${enc(id)}`, {}),
   // A new version: the OK is taken back and a render starts (src/web/api-hooks.js).
   chooseHook: (id, index) => api('POST', `/api/content/${enc(id)}/hooks/choose`, { index }),
   // Writes the script again (a new version). No instructions = "write it" and "try again".

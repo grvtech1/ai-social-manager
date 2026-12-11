@@ -82,7 +82,7 @@ test('Undo of an AI hook pick on a video with no OK: saved at once and said', as
   const env = await started({ data: withPick() });
   env.impl.undo = hookUndoStub(env);
   await env.ctl.undo('pck_hookpick0001');
-  assert.deepEqual(env.calls('undo')[0], ['undo', 'pck_hookpick0001']);
+  assert.deepEqual(env.calls('undo')[0], ['undo', 'cnt_1', 'pck_hookpick0001']);
   assert.equal(env.ctl.ui.hookMessage, 'Hook put back. The video is being made again.');
   assert.equal(env.ctl.ui.undone, false, 'a hook Undo is not the looks note');
   assert.equal(env.ctl.state.hookPick, null);

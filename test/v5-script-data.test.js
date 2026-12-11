@@ -92,6 +92,17 @@ test('odd values are cleaned: unknown source -> null, bad numbers -> safe ones, 
   assert.equal(e.frame.url, '/v5/looks/clip.jpg');
 });
 
+test('a frame address is used only under /files/, /api/takes/ or /v5/looks/ (any other own path shows the none well)', () => {
+  const url = (u) => fromLooks({ ...DATA, lines: [{ lineId: 'x', n: 1, narration: 'a', frame: { kind: 'page', url: u } }] }).lines[0].frame.url;
+  assert.equal(url('/files/pages/a.png'), '/files/pages/a.png');
+  assert.equal(url('/api/takes/ast_1/frame?t=1'), '/api/takes/ast_1/frame?t=1');
+  assert.equal(url('/api/admin/secret'), null);
+  assert.equal(url('/v5/other.png'), null);
+  assert.equal(url('/files/../data/app.db'), null);
+  assert.equal(url('/files/%2e%2e/x'), null);
+  assert.equal(url('/filesx/a.png'), null);
+});
+
 test('lines keep the order the server gave them (script order) and a line without an id is left out', () => {
   const s = fromLooks({ ...DATA, lines: [{ lineId: 'b', n: 2, narration: 'x' }, { n: 9, narration: 'nope' }, { lineId: 'a', n: 1, narration: 'y' }] });
   assert.deepEqual(s.lines.map((l) => l.lineId), ['b', 'a']);

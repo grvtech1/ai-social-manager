@@ -178,7 +178,7 @@ test('Undo of the AI\'s looks: the lines it planned go back, "taken back" shows 
   const undoId = env.ctl.state.lines.find((l) => l.pickId)?.pickId;
   assert.equal(undoId, 'pck_lookplan0001');
   await env.ctl.undo(undoId);
-  assert.deepEqual(env.calls('undo')[0], ['undo', 'pck_lookplan0001']);
+  assert.deepEqual(env.calls('undo')[0], ['undo', 'cnt_1', 'pck_lookplan0001']);
   assert.equal(env.ctl.ui.undone, true);
   assert.equal(env.ctl.ui.noteMessage, 'Looks taken back.');
   assert.ok(env.ctl.state.unplanned > 0);

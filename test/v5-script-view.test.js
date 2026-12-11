@@ -116,6 +116,12 @@ test('every value is escaped: narration, reason, frame text and address, role, t
   assert.match(bad, /&lt;script&gt;/);
 });
 
+test('script.error is plain text only: shown in a paragraph, never made a link, even when it holds an address', () => {
+  const out = String(stateView(stateModel({ state: 'failed', error: 'Failed: see https://evil.example/x <a href="javascript:1">go</a>' }, { id: 'c' }), {}));
+  assert.match(out, /<p class="why" role="alert">Failed: see https:\/\/evil\.example\/x &lt;a href=&quot;javascript:1&quot;&gt;go&lt;\/a&gt;<\/p>/);
+  assert.equal((out.match(/<a /g) ?? []).length, 0, 'no link at all: the fix is a button');
+});
+
 test('the look menu: closed by default; opened it lists the 6 looks (Paper drawing last) with their use, marks the current look, and notes what is made later', () => {
   const closed = String(linesView(state(), {}));
   assert.doesNotMatch(closed, /role="listbox"/);

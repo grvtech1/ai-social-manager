@@ -90,7 +90,7 @@ export function looksActions(ctx) {
     ctx.update({ noteBusy: true, noteError: '', noteMessage: '' });
     let answer;
     try {
-      answer = await ctx.calls.undo(pickId);
+      answer = await ctx.calls.undo(ctx.id, pickId);
     } catch (err) {
       if (ctx.alive) ctx.update({ noteBusy: false, noteError: plainError(err) });
       return;

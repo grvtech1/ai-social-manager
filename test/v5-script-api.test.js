@@ -45,7 +45,7 @@ test('the actions call the planned endpoints with strict bodies; ids are encoded
   const a = scriptApi(api);
   await a.setLook('cnt_1', 's3', 'screen', 2);
   await a.plan('cnt_1');
-  await a.undo('pck_abc1234567');
+  await a.undo('cnt_1', 'pck_abc1234567');
   await a.chooseHook('cnt_1', 1);
   await a.regenerate('cnt_1', 'Use simpler words.');
   await a.looks('cnt_1');
@@ -53,7 +53,7 @@ test('the actions call the planned endpoints with strict bodies; ids are encoded
   assert.deepEqual(calls, [
     ['PUT', '/api/content/cnt_1/looks/s3', { look: 'screen', rev: 2 }],
     ['POST', '/api/content/cnt_1/looks/plan', {}],
-    ['POST', '/api/ai-picks/pck_abc1234567/undo', {}],
+    ['POST', '/api/ai-picks/pck_abc1234567/undo?content=cnt_1', {}],
     ['POST', '/api/content/cnt_1/hooks/choose', { index: 1 }],
     ['POST', '/api/content/cnt_1/regenerate', { stage: 'script', instructions: 'Use simpler words.' }],
     ['GET', '/api/content/cnt_1/looks'],
