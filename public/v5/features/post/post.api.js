@@ -17,7 +17,20 @@ export async function loadPost(api, id) {
 /** GET /api/renders/:id/covers, or null when the video has no render yet. */
 export const loadCovers = async (api, renderId) => (renderId ? api('GET', `/api/renders/${enc(renderId)}/covers`) : null);
 
+/**
+ * { picks, canWrite } from GET .../ai-picks: the open AI cover picks (what Undo can put back) and whether this is the laptop (true)
+ * or the phone (false). A failed or odd answer is no picks and canWrite null (unknown): the cover's own clear Undo then works as before.
+ */
+export const loadCoverPicks = async (api, id) => {
+  const none = Object.freeze({ picks: [], canWrite: null });
+  if (!id) return none;
+  const answer = await api('GET', `/api/content/${enc(id)}/ai-picks?kind=cover&open=true`).catch(() => null);
+  return Object.freeze({ picks: Array.isArray(answer?.picks) ? answer.picks : [], canWrite: typeof answer?.canWrite === 'boolean' ? answer.canWrite : null });
+};
+
 export const postApi = (api) => Object.freeze({
+  // Puts back what the AI chose; the server needs the video's id too (422 without it).
+  undoPick: (id, pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo?content=${enc(id)}`, {}),
   publish: (id, body) => api('POST', `/api/content/${enc(id)}/publish`, body),
   // A new version of the package (captions per platform): this takes the approval away (src/content/store.js addVersion).
   // expectedVersionId = the version the edit was made on: the server answers 409 when another version came meanwhile.

@@ -1,0 +1,40 @@
+// App v5 P1B (PR B4): the whole Script screen as markup. Pure: state (script.data.js fromLooks) + ui in, markup out.
+// ui (all optional): menu, lineErrors, lineBusy, planning, undone, hookStep, hookBusy, hookMessage, hookError,
+// askText, askStep, askBusy, askError, stateBusy. The route (P1B B5) keeps `ui` and redraws.
+import { html } from '../../core/html.js';
+import { icon } from '../../ui/icons.js';
+import { STRINGS } from '../../strings/en.js';
+import { stageTrackView } from '../post/post.view.js';
+import { headline, lookNotes } from './lines.model.js';
+import { stateModel } from './states.model.js';
+import { linesView, lookNotesView } from './lines.view.js';
+import { hooksView } from './hooks.view.js';
+import { askView } from './ask.view.js';
+import { askConfirm } from './ask.model.js';
+import { stateView } from './state.view.js';
+
+const S = STRINGS.script;
+
+/** Back to My videos, the video title and the stage track with Script as the current step. */
+export const scriptTopView = ({ title, lang }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${S.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(0)}</div>`;
+
+/** "Your script", the headline, who makes the video (text only: nothing to switch yet) and Next: Make. */
+function headView(state) {
+  const made = state.madeAs === 'face' ? S.madeFace : S.madeAi;
+  const off = !state.canWrite;
+  return html`<section class="shead"><div><h2>${S.heading}</h2><p class="line">${headline(state)} · ${S.sub}</p></div>
+<div class="acts"><span class="made">${S.madeAs} <b>${made}</b></span><button type="button" class="btn k" data-act="next"${off ? html` disabled` : ''}>${S.next}${icon('arrow', { small: true })}</button>${off ? html`<p class="why laptop" role="status">${S.laptop}</p>` : ''}</div></section>`;
+}
+
+export function scriptView(state, ui = {}, { id }) {
+  const top = scriptTopView(state);
+  const model = stateModel(state.script, { id, lineCount: state.lines.length });
+  if (model) {
+    const strip = ui.fixStep === 'warn' ? askConfirm(state) : null;
+    return html`<div class="script-page">${top}${stateView(model, { busy: ui.stateBusy === true, canWrite: state.canWrite, locked: ui.stillWriting === true, error: ui.stateError ?? '', strip })}</div>`;
+  }
+  const notes = lookNotes(state, { planning: ui.planning === true, undone: ui.undone === true });
+  return html`<div class="script-page">${top}${headView(state)}
+<div class="sgrid">${hooksView(state, ui)}<section class="lpanel" aria-labelledby="ln-title"><div class="lh"><h3 id="ln-title">${S.linesTitle}</h3><span class="muted">${S.linesNote} · ${S.timesNote}</span></div>
+${lookNotesView(notes, { canWrite: state.canWrite })}${ui.noteMessage ? html`<p class="say" role="status" aria-live="polite">${ui.noteMessage}</p>` : ''}${ui.noteError ? html`<p class="say bad" role="alert">${ui.noteError}</p>` : ''}${linesView(state, ui)}${askView(state, ui)}</section></div></div>`;
+}

@@ -1,0 +1,87 @@
+// App v5 P1B (PR B4): the hooks panel's rules. Pure: "3 of 4 checks" (there is no score number yet), which card is on, the AI PICK note
+// (Undo only when there is something to undo), and the "needs a new OK" strip when the video is approved.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fromLooks } from '../public/v5/features/script/script.data.js';
+import { hookCards, hookNote, needsOk, hookUndoNeedsOk, hookConfirm, hookResult } from '../public/v5/features/script/hooks.model.js';
+
+const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
+const state = (over = {}, approval) => fromLooks({ ...DATA, ...over }, approval);
+
+test('hookCards: the 3 hooks with their words, one reason line and "N of M checks" where the mock has a score', () => {
+  const cards = hookCards(state());
+  assert.equal(cards.length, 3);
+  assert.deepEqual(cards.map((c) => c.checks), ['4 of 4 checks', '3 of 4 checks', '2 of 4 checks']);
+  assert.equal(cards[0].text, 'Gemini ab aapka kaam khud karega? Free mein.');
+  assert.equal(cards[1].why, 'Good, but "assistant" is vague.');
+});
+
+test('hookCards: the card that is on follows `chosen`, and only one is on', () => {
+  assert.deepEqual(hookCards(state()).map((c) => c.on), [true, false, false]);
+  const hooks = DATA.hooks.map((h, i) => ({ ...h, chosen: i === 2 }));
+  assert.deepEqual(hookCards(state({ hooks })).map((c) => c.on), [false, false, true]);
+});
+
+test('hookCards: no check numbers from the server gives no check line; the over-time flag is carried with a plain sentence', () => {
+  const hooks = DATA.hooks.map((h) => ({ ...h, checksPassed: null, checksTotal: null }));
+  assert.deepEqual(hookCards(state({ hooks })).map((c) => c.checks), ['', '', '']);
+  const cards = hookCards(state());
+  assert.deepEqual(cards.map((c) => c.overTime), [false, false, true]);
+  assert.equal(cards[2].overTimeText, 'Longer than the hook time');
+  assert.equal(cards[0].overTimeText, '');
+});
+
+test('hookCards: each card says whether picking it asks first (any card but the one in use, when the video is approved)', () => {
+  assert.deepEqual(hookCards(state()).map((c) => c.asks), [false, false, false]);
+  assert.deepEqual(hookCards(state({}, { approved: true })).map((c) => c.asks), [false, true, true]);
+});
+
+test('hookNote: the AI PICK reason; an Undo id only when the server gave one', () => {
+  assert.deepEqual(hookNote(state()), { reason: 'Famous name first, then a promise. Same shape as your best video.', undoId: null });
+  const withUndo = state({ hookPick: { reason: 'The AI swapped to a hook that passes the checks.', undoId: 'pck_hookpick0001' } });
+  assert.deepEqual(hookNote(withUndo), { reason: 'The AI swapped to a hook that passes the checks.', undoId: 'pck_hookpick0001' });
+  assert.equal(hookNote(state({ hookPick: null })), null, 'he chose it himself: no note');
+  assert.equal(hookNote(state({ hookPick: { reason: '', undoId: null } })), null, 'no reason, no note');
+});
+
+test('needsOk: only another hook than the one in use, and only when the video is approved', () => {
+  assert.equal(needsOk(state(), 1), false);
+  assert.equal(needsOk(state({}, { approved: true }), 1), true);
+  assert.equal(needsOk(state({}, { approved: true }), 0), false, 'the hook in use: nothing is saved');
+});
+
+test('hookUndoNeedsOk: Undo of an AI hook pick is a new version too (approval revoked, render queued), so it asks first when the video is approved', () => {
+  const pick = { reason: 'The AI swapped the hook.', undoId: 'pck_hookpick0001' };
+  assert.equal(hookUndoNeedsOk(state({ hookPick: pick }, { approved: true })), true);
+  assert.equal(hookUndoNeedsOk(state({ hookPick: pick }, { approved: true, scheduled: true })), true);
+  assert.equal(hookUndoNeedsOk(state({ hookPick: pick })), false, 'not approved: nothing is taken away');
+  assert.equal(hookUndoNeedsOk(state({}, { approved: true })), false, 'no Undo id, no Undo');
+  assert.equal(hookUndoNeedsOk(state({ hookPick: null }, { approved: true })), false);
+});
+
+test('hookConfirm: approved -> "needs a new OK"; scheduled adds "Your scheduled post will stop."; not approved -> no strip', () => {
+  assert.equal(hookConfirm(state()), null);
+  const ok = hookConfirm(state({}, { approved: true }));
+  assert.equal(ok.title, 'Changing the hook needs a new OK');
+  assert.equal(ok.why, 'Saving this hook needs a new OK.');
+  assert.deepEqual([ok.yes, ok.no], ['Change the hook', 'Keep this hook']);
+  const scheduled = hookConfirm(state({}, { approved: true, scheduled: true }));
+  assert.equal(scheduled.why, 'Saving this hook needs a new OK. Your scheduled post will stop.');
+});
+
+test('hookResult: what the screen says after hooks/choose answers', () => {
+  assert.equal(hookResult({ unchanged: true }), 'This hook is in use already.');
+  assert.equal(hookResult({ unchanged: false, approvalRevoked: true, waitingFor: null }), 'Hook changed. The video needs a new OK and is being made again.');
+  assert.equal(hookResult({ unchanged: false, approvalRevoked: false, waitingFor: null }), 'Hook changed. The video is being made again.');
+  assert.equal(hookResult({ unchanged: false, approvalRevoked: false, waitingFor: 'your recording' }), 'Hook changed. The video is made once your recording is there.');
+  assert.equal(hookResult({ unchanged: false, approvalRevoked: true, waitingFor: 'your recording' }), 'Hook changed. The video needs a new OK and is made once your recording is there.');
+  assert.equal(hookResult(null), 'Hook changed.');
+});
+
+test('the models are frozen and leave the state alone', () => {
+  const s = state();
+  const cards = hookCards(s);
+  assert.ok(Object.isFrozen(cards) && Object.isFrozen(cards[0]));
+  assert.equal(s.hooks[0].chosen, true);
+});

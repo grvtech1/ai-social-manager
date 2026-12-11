@@ -6,10 +6,10 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
-import { coverChoices, coverLine } from './cover.model.js';
+import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
-import { loadPost, loadCovers, postApi } from './post.api.js';
+import { loadPost, loadCovers, loadCoverPicks, postApi } from './post.api.js';
 
 const P = STRINGS.post;
 const C = STRINGS.caption;
@@ -39,7 +39,7 @@ export async function mount(view, route) {
   let root = null; // this screen's top element: gone from the view = another screen is shown, so nothing more is drawn
   const here = () => alive && Boolean(root) && view.contains(root);
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
-    covers: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
+    covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
     tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '' };
   const set = (patch) => { st = { ...st, ...patch }; };
   const $ = (sel) => view.querySelector(sel);
@@ -55,7 +55,7 @@ export async function mount(view, route) {
   }
   const drawPlats = () => { $('#p-plats').innerHTML = String(platformsView(st.rows, { fbBusy: st.fbBusy })); };
   const drawWhen = () => { $('#p-when').innerHTML = String(whenView({ choice: st.choice, slotLabel: whenLabel(st.data.slot, { tz: st.data.tz }), planned: st.data.slot.planned, picked: st.picked })); };
-  const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking })); };
+  const drawCover = () => { $('#p-cover').innerHTML = String(coverView(coverChoices(st.covers), { step: st.coverStep, error: st.coverError, canMake: Boolean(st.data.renderId), making: st.coverMaking, pickId: st.coverPick?.pickId ?? null, canUndo: st.canWrite !== false })); };
   const dirty = () => st.tab !== 'facebook' && captionChanged(st.data.pkg, st.tab, st.typed[st.tab]);
   const capLocked = () => st.capBusy || st.busy; // a caption save or a publish is on its way: no caption change now
   /** Save and Cancel on or off without redrawing the fields (the caret stays where he types). */
@@ -73,12 +73,18 @@ export async function mount(view, route) {
   };
 
   // ---- data ----
+  /** { coverPick, canWrite } from the one ai-picks request: the phone (false) gets no Undo; unknown (null) keeps the cover's own clear Undo. */
+  async function readPicks(covers) {
+    const { picks, canWrite } = await loadCoverPicks(api, id);
+    return { coverPick: canWrite === false ? null : coverUndo(picks, covers), canWrite };
+  }
   async function load() {
     const got = await loadPost(api, id);
     const data = fromDetail({ ...got, now: Date.now() });
     const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
+    const picked = await readPicks(covers);
     if (!here()) return;
-    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, typed: captionsOf(data.pkg), choice: data.slot.date ? st.choice : 'pick' });
+    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, ...picked, typed: captionsOf(data.pkg), choice: data.slot.date ? st.choice : 'pick' });
     drawAll();
   }
 
@@ -106,7 +112,9 @@ export async function mount(view, route) {
     if (t.dataset.tab) { set({ tab: t.dataset.tab, capStep: 'edit', capError: '' }); drawCaption(); $(`[data-tab="${t.dataset.tab}"]`)?.focus(); return; }
     if (t.dataset.cap) return captionAction(t.dataset.cap);
     if (t.classList.contains('cv') && !t.classList.contains('on')) return coverChange({ run: t.dataset.run, id: t.dataset.id });
+    if (t.dataset.undo && st.canWrite === false) return undefined; // the phone cannot undo: the button is not drawn, and a click that got here is ignored
     if (t.dataset.undo === 'cover') return coverChange('clear');
+    if (t.dataset.undo && t.dataset.undo === st.coverPick?.pickId) return coverChange({ undoPick: t.dataset.undo });
     if (t.dataset.cv === 'make') return coverMaker.click();
     if (t.dataset.cv) return coverAction(t.dataset.cv);
   }, { signal: stop.signal });
@@ -207,7 +215,8 @@ export async function mount(view, route) {
   function coverChange(pending) {
     if (st.coverBusy) return undefined; // one cover request at a time: a press while one runs is ignored (no answers out of order)
     set({ coverPending: pending, coverError: '' });
-    if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: false }) === 'warn') {
+    const revokes = Boolean(st.data.approvalId) || (Boolean(pending?.undoPick) && st.coverPick?.revokesApproval === true); // the server's word on an AI pick Undo
+    if (changeStep({ approved: revokes, confirmed: false }) === 'warn') {
       set({ coverStep: 'warn' }); drawCover(); $('[data-cv="confirm"]')?.focus(); return undefined;
     }
     return coverAction('confirm');
@@ -220,10 +229,16 @@ export async function mount(view, route) {
     set({ coverBusy: true });
     try {
       if (pending === 'clear') await calls.clearCover(st.data.renderId);
+      else if (pending.undoPick) await calls.undoPick(id, pending.undoPick);
       else await calls.chooseCover(st.data.renderId, pending);
-      set({ covers: await loadCovers(api, st.data.renderId) });
+      const covers = await loadCovers(api, st.data.renderId);
+      set({ covers, ...(await readPicks(covers)) });
     } catch (err) {
       set({ coverError: fmt(V.failed, { why: why(err) }) });
+      if (pending.undoPick) { // the pick may be gone (409): read the picks again so the next Undo is the right one
+        const covers = await loadCovers(api, st.data.renderId).catch(() => st.covers);
+        set({ covers, ...(await readPicks(covers)) });
+      }
     }
     set({ coverBusy: false });
     if (here()) drawCover();

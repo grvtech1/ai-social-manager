@@ -1,0 +1,23 @@
+// App v5 P1B (PR B4): the hooks panel (left of the Script screen). Pure: state + ui in, markup out.
+// ui: { hookStep (the index waiting for his OK, 'undo' when it is the Undo of the AI pick, or null), hookBusy, hookMessage, hookError }.
+import { html } from '../../core/html.js';
+import { aiPick } from '../../ui/ai-pick.js';
+import { STRINGS } from '../../strings/en.js';
+import { hookCards, hookNote, hookConfirm } from './hooks.model.js';
+import { confirmView } from './confirm.view.js';
+
+const H = STRINGS.script.hooks;
+const lang = (l) => (l ? html` lang="${l}"` : '');
+
+const cardView = (c, state, off) => html`<button type="button" class="hk${c.on ? ' on' : ''}" data-hook="${c.index}" aria-pressed="${c.on ? 'true' : 'false'}"${off ? html` disabled` : ''}><span class="tx"${lang(state.lang)}>${c.text}</span>${c.checks ? html`<span class="sc">${c.checks}</span>` : ''}<span class="why">${c.why}</span>${c.overTime ? html`<span class="late">${c.overTimeText}</span>` : ''}</button>`;
+
+export function hooksView(state, { hookStep = null, hookBusy = false, hookMessage = '', hookError = '' } = {}) {
+  const note = hookNote(state);
+  const cards = hookCards(state);
+  const off = hookBusy || !state.canWrite;
+  const strip = hookStep !== null ? hookConfirm(state) : null;
+  return html`<section class="hpanel" aria-labelledby="hk-title"><h3 id="hk-title">${H.title}</h3>${note ? aiPick({ reason: note.reason, undoId: state.canWrite ? note.undoId : null }) : ''}
+<div class="hooks">${cards.length ? cards.map((c) => cardView(c, state, off)) : html`<p class="empty">${H.empty}</p>`}</div>
+${strip ? confirmView({ ...strip, attr: 'hk' }) : ''}${hookMessage ? html`<p class="say" role="status" aria-live="polite">${hookMessage}</p>` : ''}${hookError ? html`<p class="say bad" role="alert">${hookError}</p>` : ''}
+${state.title ? html`<p class="topic"><b>${H.topic}</b> <span${lang(state.lang)}>${state.title}</span></p>` : ''}</section>`;
+}

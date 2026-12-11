@@ -1,0 +1,42 @@
+// App v5 P1B (PR B5): the Script screen controller's shared context: the loaded state, the screen's own `ui`, and the few helpers the
+// action modules (ctl.looks.js, ctl.hooks.js, ctl.ask.js) share. No DOM, no fetch: the calls, the load and the timers are handed in.
+import { fromLooks } from './script.data.js';
+import { plainError } from './script.api.js';
+
+/** Everything the views read from `ui` (script.view.js), with its quiet value. */
+export const DEFAULT_UI = Object.freeze({
+  menu: null, lineErrors: Object.freeze({}), lineBusy: null,
+  planning: false, undone: false, noteBusy: false, noteMessage: '', noteError: '',
+  hookStep: null, hookBusy: false, hookMessage: '', hookError: '',
+  askText: '', askStep: 'edit', askBusy: false, askError: '',
+  stateBusy: false, stateError: '', fixStep: null, stillWriting: false,
+});
+
+/** A CSS attribute selector for a focus hint; null when the value is not a plain id. */
+export const selector = (attr, value) => (/^[\w-]{1,40}$/.test(String(value)) ? `[${attr}="${value}"]` : null);
+
+export function createContext({ id, load, calls, redraw, timers, go, pollMs, maxPolls }) {
+  const ctx = { id, calls, timers, go, pollMs, maxPolls, state: null, ui: DEFAULT_UI, loadError: '', alive: true, planTried: false, focusSel: null, timer: null };
+  ctx.draw = () => { if (ctx.alive) redraw(); };
+  /** A new `ui` (never edited in place), then a redraw. */
+  ctx.update = (patch) => { ctx.ui = Object.freeze({ ...ctx.ui, ...patch }); ctx.draw(); };
+  ctx.canWrite = () => Boolean(ctx.state?.canWrite);
+  ctx.lineOf = (lineId) => ctx.state?.lines.find((l) => l.lineId === lineId) ?? null;
+  /** Reads the looks and the video page again. false when it could not (the old state stays; loadError says why). */
+  ctx.reload = async () => {
+    try {
+      const got = await load();
+      if (!ctx.alive) return false;
+      ctx.state = fromLooks(got.looks, { approved: got.approved, scheduled: got.scheduled });
+      ctx.loadError = '';
+      ctx.draw();
+      return true;
+    } catch (err) {
+      if (!ctx.alive) return false;
+      ctx.loadError = plainError(err);
+      ctx.draw();
+      return false;
+    }
+  };
+  return ctx;
+}

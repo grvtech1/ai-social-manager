@@ -1,0 +1,65 @@
+// App v5 P1B (PR B5): the Script screen's stylesheet. Every class the views draw has a rule, the page links it, the layout follows the
+// approved mock (380px | 1fr, line row 26 46 1fr 150, 40x56 frames, hot line, chosen hook), and the 390 px phone layout exists.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fromLooks } from '../public/v5/features/script/script.data.js';
+import { scriptView } from '../public/v5/features/script/script.view.js';
+
+const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
+const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+const CSS = ['tokens', 'base', 'components', 'home', 'post', 'edit', 'script'].map((f) => strip(fs.readFileSync(new URL(`../public/v5/css/${f}.css`, import.meta.url), 'utf8'))).join('\n');
+const SCRIPT = strip(fs.readFileSync(new URL('../public/v5/css/script.css', import.meta.url), 'utf8'));
+
+const classesOf = (markup) => new Set([...String(markup).matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean));
+const hasRule = (cls) => new RegExp(`\\.${cls.replace(/-/g, '\\-')}(?![\\w-])`).test(CSS);
+
+const screens = () => {
+  const ready = fromLooks(DATA, { approved: true, scheduled: false });
+  const open = scriptView(ready, { menu: { lineId: ready.lines[1].lineId, active: 'screen' }, hookStep: 0, askStep: 'warn', planning: true, noteMessage: 'm', noteError: 'e', lineErrors: { [ready.lines[2].lineId]: 'x' }, hookMessage: 'm', hookError: 'e', askError: 'e', askBusy: true, undone: true }, { id: 'cnt_1' });
+  const none = scriptView(fromLooks({ ...DATA, script: { state: 'none', error: null, jobId: null }, lines: [] }), { fixStep: 'warn', stateError: 'x' }, { id: 'cnt_1' });
+  const phone = scriptView(fromLooks({ ...DATA, canWrite: false }), {}, { id: 'cnt_1' });
+  return [open, none, phone];
+};
+
+test('every class the Script views draw has a rule in the v5 styles (nothing is left unstyled)', () => {
+  const used = new Set(screens().flatMap((s) => [...classesOf(s)]));
+  const frames = classesOf('<span class="fr none"></span><span class="frw"><small class="smp"></small></span><span class="fr txtcard"></span>');
+  const missing = [...used, ...frames].filter((c) => !hasRule(c));
+  assert.deepEqual(missing, []);
+});
+
+test('the page links script.css', () => {
+  assert.match(fs.readFileSync(new URL('../public/v5/index.html', import.meta.url), 'utf8'), /<link rel="stylesheet" href="\/v5\/css\/script\.css">/);
+});
+
+test('the layout follows the approved mock', () => {
+  assert.match(SCRIPT, /\.sgrid\s*\{[^}]*grid-template-columns:\s*380px minmax\(0,\s*1fr\)/);
+  assert.match(SCRIPT, /\.ln\s*\{[^}]*grid-template-columns:\s*26px 46px minmax\(0,\s*1fr\) 150px/);
+  assert.match(SCRIPT, /\.lk \.fr\s*\{[^}]*width:\s*40px;[^}]*height:\s*56px/);
+  assert.match(SCRIPT, /\.hk\.on\s*\{[^}]*border:\s*2\.5px solid var\(--ink\)/);
+  assert.match(SCRIPT, /\.ln\.hot\s*\{[^}]*var\(--yellow\)/);
+});
+
+test('a 390 px phone layout: one column, the look block under the words, no horizontal overflow from the menu', () => {
+  const phone = SCRIPT.slice(SCRIPT.indexOf('@media (max-width: 640px)'));
+  assert.match(phone, /\.sgrid|\.script-page/);
+  assert.match(SCRIPT, /@media \(max-width: 860px\)\s*\{\s*\.script-page \.sgrid\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(phone, /\.ln\s*\{[^}]*grid-template-columns:\s*22px minmax\(0,\s*1fr\)/);
+  assert.match(SCRIPT, /\.lmenu\s*\{[^}]*max-width:\s*calc\(100vw - 32px\)/);
+});
+
+test('every selector of script.css starts with .script-page: the class names it shares with Home, Post and Edit (.lk, .fr, .tag, .ask ...) are not touched', () => {
+  const selectors = [];
+  const body = SCRIPT.replace(/@media[^{]*\{/g, '');
+  for (const m of body.matchAll(/(^|[}\n])\s*([^{}@\n][^{}]*)\{/g)) selectors.push(...m[2].split(',').map((s) => s.trim()).filter(Boolean));
+  assert.ok(selectors.length > 60, `found the rules (${selectors.length})`);
+  assert.deepEqual(selectors.filter((s) => !/^\.script-page(\s|:|\.|$)/.test(s)), []);
+});
+
+test('this sheet has no violet or lilac, no inline-style leftovers and only colours from the tokens or the pale greys', () => {
+  assert.doesNotMatch(SCRIPT, /lilac|violet|purple/i);
+  assert.doesNotMatch(SCRIPT, /!important/);
+  assert.doesNotMatch(SCRIPT, /\.t-text\b/, 'the Text card colour stays in components.css (yellow)');
+  for (const s of screens()) assert.doesNotMatch(String(s), /style=/);
+});

@@ -1,0 +1,127 @@
+/* App v5 Script screen (#/script/<id>), from the approved mock v5/script.html (DESIGN.md 0b). No violet, no --lilac: the Text card is
+   var(--yellow), like Your face; the tag word and the drawn card frame tell them apart. No inline style: every look is a class.
+   EVERY selector starts with .script-page: Home, Post and Edit share class names (.lk, .fr, .tag, .ask ...) and must not be touched. */
+.script-page { max-width: 1400px; margin: 0 auto; padding: 0 28px 40px; }
+.script-page .say { font-size: 13px; color: var(--muted); }
+.script-page .say.bad { color: var(--red); font-weight: 700; }
+.script-page .say:empty { display: none; }
+.script-page .why { font-size: 12.5px; color: var(--muted); }
+.script-page .why.laptop, .script-page .acts > .why { color: var(--warn-ink); }
+
+/* head: heading, the line under it, who makes the video, Next: Make */
+.script-page .shead { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 6px 0 16px; flex-wrap: wrap; }
+.script-page .shead h2 { font-size: 30px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
+.script-page .shead .line { color: var(--ink2); font-size: 14px; margin-top: 4px; }
+.script-page .shead .acts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: 100%; }
+.script-page .shead .why { max-width: 420px; text-align: right; }
+.script-page .made { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.script-page .made b { color: var(--ink); }
+
+/* two panels: hooks | lines */
+.script-page .sgrid { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 16px; align-items: start; }
+.script-page .hpanel, .script-page .lpanel { background: var(--card); border-radius: 22px; box-shadow: var(--sh); padding: 16px 18px 18px; min-width: 0; }
+.script-page .hpanel > h3, .script-page .lh h3 { font-size: 15px; font-weight: 900; }
+.script-page .lh { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.script-page .lh .muted { font-size: 12.5px; }
+.script-page .hpanel .pick, .script-page .lpanel .pick { margin-top: 10px; }
+
+/* the AI PICK and look notes */
+.script-page .pick-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--paper); font-size: 13px; color: var(--ink2); }
+.script-page .pick-note .btn.y { background: var(--yellow); }
+
+/* hooks */
+.script-page .hooks { display: grid; gap: 8px; margin-top: 10px; }
+.script-page .hk { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 16px; text-align: left; background: var(--card); min-width: 0; }
+.script-page .hk .tx { font-size: 15.5px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.script-page .hk .sc { grid-row: span 2; font-weight: 900; font-size: 20px; letter-spacing: -.02em; line-height: 1; text-align: right; white-space: nowrap; }
+.script-page .hk .why { font-size: 12.5px; color: var(--muted); }
+.script-page .hk .late { grid-column: 1 / -1; font-size: 12.5px; font-weight: 700; color: var(--warn-ink); }
+.script-page .hk.on { border: 2.5px solid var(--ink); padding: 11px 13px; background: var(--cream); }
+.script-page .hk[disabled] { cursor: not-allowed; opacity: .75; }
+.script-page .hpanel .confirm, .script-page .lpanel .confirm, .script-page .sstate .confirm { margin-top: 10px; }
+.script-page .topic { margin-top: 12px; font-size: 13.5px; color: var(--ink2); }
+.script-page .topic b { white-space: nowrap; }
+
+/* lines */
+.script-page .lines { display: grid; margin-top: 4px; }
+.script-page .ln { display: grid; grid-template-columns: 26px 46px minmax(0, 1fr) 150px; gap: 12px; align-items: center; padding: 10px 8px; border-radius: 14px; }
+.script-page .ln + .ln { border-top: 1px solid var(--line); }
+.script-page .ln .n { font-weight: 900; font-size: 13px; color: var(--muted); text-align: center; }
+.script-page .ln .tm { font-family: Mono, monospace; font-size: 12px; color: var(--faint); }
+.script-page .ln > .say { font-size: 15px; line-height: 1.45; color: var(--ink2); min-width: 0; overflow-wrap: anywhere; }
+.script-page .ln > .say small { display: block; font-size: 12px; color: var(--faint); margin-top: 2px; }
+.script-page .ln > .say .say { margin-top: 4px; }
+.script-page .ln .tw { overflow-wrap: anywhere; }
+.script-page .ln .role { font-weight: 700; letter-spacing: .02em; }
+.script-page .ln.hot { background: var(--cream); box-shadow: inset 0 0 0 1.5px var(--yellow); border-top-color: transparent; }
+.script-page .ln.hot + .ln { border-top-color: transparent; }
+.script-page .lk { position: relative; display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
+.script-page .lk .fr { width: 40px; height: 56px; border-radius: 8px; flex: none; }
+.script-page .lk .fr.none { background: var(--well); border: 1.5px dashed var(--dash); box-shadow: none; }
+.script-page .lk .fr.txtcard { font-size: 9px; padding: 3px; }
+.script-page .lk .tag { box-shadow: 1.5px 1.5px 0 var(--ink); cursor: pointer; }
+.script-page .lk .tag[disabled] { cursor: not-allowed; }
+.script-page .lk .tag[data-look="other"] { background: var(--well); }
+.script-page .lk .lk-pick { background: var(--yellow); }
+.script-page .lk .lk-pick[disabled] { background: var(--well); }
+.script-page .lk .own { font-size: 11px; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.script-page .frw { display: inline-flex; flex-direction: column; align-items: center; gap: 2px; flex: none; }
+.script-page .frw .smp { font-size: 10px; font-weight: 700; color: var(--faint); }
+
+/* the look menu behind a tag: a listbox of six looks */
+.script-page .lmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 300px; max-width: calc(100vw - 32px); display: grid; gap: 2px; padding: 6px; border-radius: 14px; background: var(--card); border: 1.5px solid var(--ink); box-shadow: var(--sh); }
+.script-page .lo { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 10px; text-align: left; }
+.script-page .lo:hover { background: var(--paper); }
+.script-page .lo.act { background: var(--yellow); }
+.script-page .lo[aria-selected="true"] { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.script-page .lo .tag { box-shadow: 1.5px 1.5px 0 var(--ink); justify-self: start; }
+.script-page .lo .use { font-size: 12.5px; color: var(--ink2); }
+.script-page .lo .note { grid-column: 2; font-size: 11.5px; color: var(--muted); }
+
+/* the ask box under the lines */
+.script-page .ask { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 14px; border: 1.5px solid var(--line); border-radius: 14px; padding: 6px 6px 6px 14px; background: var(--card); }
+.script-page .ask:focus-within { border-color: var(--ink); }
+.script-page .ask .in { flex: 1 1 200px; min-width: 0; border: 0; background: none; font-size: 14px; padding: 6px 0; }
+.script-page .ask .in:focus, .script-page .ask .in:focus-visible { outline: none; }
+.script-page .ask .in::placeholder { color: var(--faint); }
+.script-page .ask .in[disabled] { cursor: not-allowed; }
+.script-page .ask .chips { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.script-page .ask-chip { font-size: 12px; font-weight: 700; color: var(--muted); background: var(--paper); border-radius: 99px; padding: 5px 10px; white-space: nowrap; }
+.script-page .ask-chip:hover { color: var(--ink); }
+.script-page .ask-chip[disabled] { cursor: not-allowed; opacity: .7; }
+.script-page .btn.sq { width: 40px; padding: 0; justify-content: center; }
+.script-page .lpanel .ask + .say, .script-page .lpanel .ask + .say + .say, .script-page .lpanel .ask + .confirm { margin-top: 8px; }
+
+/* a script that is not ready: one plain panel with one visible button */
+.script-page .sstate { background: var(--card); border-radius: 22px; box-shadow: var(--sh); padding: 24px; display: grid; gap: 10px; max-width: 640px; }
+.script-page .sstate h2 { font-size: 22px; font-weight: 900; letter-spacing: -.02em; }
+.script-page .sstate p { color: var(--ink2); font-size: 14px; }
+.script-page .sstate .why { color: var(--red); font-weight: 700; }
+.script-page .sstate .acts { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
+.script-page .sstate .acts .why { color: var(--warn-ink); font-weight: 400; }
+
+/* small laptop */
+@media (max-width: 1100px) {
+  .script-page .sgrid { grid-template-columns: 320px minmax(0, 1fr); }
+}
+/* narrow window and phone: one column; a line is the words first, its look under them */
+@media (max-width: 860px) {
+  .script-page .sgrid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .script-page { padding: 0 14px 32px; }
+  .script-page .shead { align-items: stretch; }
+  .script-page .shead h2 { font-size: 24px; }
+  .script-page .shead .acts { align-items: stretch; width: 100%; }
+  .script-page .shead .btn.k { white-space: normal; height: auto; min-height: 44px; padding: 8px 14px; justify-content: center; text-align: center; }
+  .script-page .shead .why { text-align: left; max-width: none; }
+  .script-page .hpanel, .script-page .lpanel { padding: 14px; border-radius: 18px; }
+  .script-page .ln { grid-template-columns: 22px minmax(0, 1fr); gap: 4px 10px; align-items: start; }
+  .script-page .ln .tm { grid-column: 2; grid-row: 1; }
+  .script-page .ln > .say { grid-column: 1 / -1; }
+  .script-page .ln .lk { grid-column: 1 / -1; justify-content: flex-start; flex-wrap: wrap; }
+  .script-page .lmenu { left: 0; right: auto; }
+  .script-page .ask .in { flex-basis: 100%; }
+  .script-page .ask-chip { min-height: 32px; }
+  .script-page .sstate { padding: 18px; }
+}

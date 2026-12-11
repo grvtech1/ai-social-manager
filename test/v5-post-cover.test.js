@@ -3,7 +3,7 @@
 // = DELETE .../cover (clearCover). A cover changed after approval holds the post at publish time (publisher.js), so it warns first too.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coverChoices } from '../public/v5/features/post/cover.model.js';
+import { coverChoices, coverUndo } from '../public/v5/features/post/cover.model.js';
 import { coverView } from '../public/v5/features/post/post.view.js';
 
 const cand = (run, id) => ({ id, look: 'pro', t: 3, issues: [], url: `/files/r/covers/${run}/cover-${id}-pro.png`, edgesUrl: null });
@@ -44,7 +44,7 @@ test('no covers, or a broken answer, gives an empty list (the page says so) and 
 });
 
 test('the cover view: picture buttons (pressed = chosen), the AI PICK note with Undo, and an empty state', () => {
-  const html = String(coverView(coverChoices(ANSWER)));
+  const html = String(coverView(coverChoices(ANSWER), { canUndo: true }));
   assert.equal((html.match(/class="cv/g) ?? []).length, 5);
   assert.match(html, /<button type="button" class="cv on"[^>]*data-run="R2" data-id="1B"[^>]*aria-pressed="true"/);
   assert.match(html, /<img src="\/files\/r\/covers\/R2\/cover-1B-pro\.png" alt=""/);
@@ -54,6 +54,36 @@ test('the cover view: picture buttons (pressed = chosen), the AI PICK note with 
   assert.doesNotMatch(String(coverView(coverChoices({ ...ANSWER, chosenBy: 'owner' }))), /class="pick"/);
   assert.match(String(coverView(coverChoices(null))), /No covers made for this video yet\./);
   assert.doesNotMatch(html, /style=/);
+});
+
+const PICK = (over = {}) => ({ id: 'pck_cover00001', kind: 'cover', reason: 'r', undone: false, undoable: true, revokesApproval: false, before: null, after: { run: 'R2', id: '1B', look: 'pro' }, ...over });
+
+test('coverUndo: the open AI pick that made the cover now chosen, else null (then Undo clears the cover as before)', () => {
+  assert.deepEqual(coverUndo([PICK()], ANSWER), { pickId: 'pck_cover00001', revokesApproval: false });
+  assert.deepEqual(coverUndo([PICK({ revokesApproval: true })], ANSWER), { pickId: 'pck_cover00001', revokesApproval: true });
+  assert.equal(coverUndo([PICK({ after: { run: 'R1', id: '1A' } })], ANSWER), null, 'a pick for another cover');
+  assert.equal(coverUndo([PICK({ undoable: false })], ANSWER), null);
+  assert.equal(coverUndo([PICK({ undone: true })], ANSWER), null);
+  assert.equal(coverUndo([PICK({ kind: 'look' })], ANSWER), null);
+  assert.equal(coverUndo([PICK({ id: '../x' })], ANSWER), null, 'an id that is not a pick id');
+  assert.equal(coverUndo([PICK()], { ...ANSWER, chosenBy: 'owner' }), null, 'his own cover has no AI pick');
+  assert.equal(coverUndo(null, ANSWER), null);
+  assert.equal(coverUndo([PICK()], null), null);
+});
+
+test('the cover view: Undo carries the pick id when there is one, else the word cover', () => {
+  assert.match(String(coverView(coverChoices(ANSWER), { pickId: 'pck_cover00001', canUndo: true })), /data-undo="pck_cover00001"/);
+  assert.match(String(coverView(coverChoices(ANSWER), { pickId: null, canUndo: true })), /data-undo="cover"/);
+  assert.doesNotMatch(String(coverView(coverChoices({ ...ANSWER, chosenBy: 'owner' }), { pickId: 'pck_cover00001' })), /data-undo/);
+});
+
+test('the cover view on the phone: the AI PICK note stays, but there is no Undo (it changes what is published)', () => {
+  const phone = String(coverView(coverChoices(ANSWER), { canUndo: false, pickId: 'pck_cover00001' }));
+  assert.match(phone, /class="pick"/);
+  assert.match(phone, /The AI picked this cover/);
+  assert.doesNotMatch(phone, /data-undo|Undo/);
+  assert.match(String(coverView(coverChoices(ANSWER), { canUndo: true })), /data-undo="cover"/);
+  assert.doesNotMatch(String(coverView(coverChoices(ANSWER))), /data-undo/, 'no answer about the laptop yet: no Undo (fails closed)');
 });
 
 test('the cover view: the warning before a change on an approved video', () => {
