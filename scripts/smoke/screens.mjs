@@ -48,7 +48,7 @@ if (uiArg !== null && !['1', '2', '3'].includes(uiArg)) {
 const ui = ['2', '3'].includes(uiArg) ? uiArg : null;
 // --check-args: print what was understood and stop (no server, no browser): the flag parsing can be tested without a run.
 if (process.argv.includes('--check-args')) {
-  const known = screenRoutes({ ui, readyId: 'y', editId: 'e', contentId: 'c', reviewId: 'r', postId: 'p', recordId: 'a', recordEmptyId: 'b', prompterId: 'q', postIds: { review: 'x', approved: 'x', published: 'x', failed: 'x' } }).map((r) => r[0]);
+  const known = screenRoutes({ ui, readyId: 'y', editId: 'e', scriptId: 's', contentId: 'c', reviewId: 'r', postId: 'p', recordId: 'a', recordEmptyId: 'b', prompterId: 'q', postIds: { review: 'x', approved: 'x', published: 'x', failed: 'x' } }).map((r) => r[0]);
   console.log(JSON.stringify({ out, ui: ui ?? '1', scheme, routes: only, known }));
   process.exit(0);
 }
@@ -120,6 +120,7 @@ function snapshot(dataDir) {
       for (const s of Array.isArray(slides) ? slides : []) for (const rel of [s?.jpg, s?.png]) if (typeof rel === 'string') copyPicture(path.join(live, 'media', rel), dataDir, realLive);
     }
     const readyId = pickReadyId((sql) => db.prepare(sql).all());
+    const records = pickRecordIds((sql) => db.prepare(sql).all());
     const readyRender = readyId ? db.prepare('SELECT r.dir, r.cover_path, r.cover_choice_json FROM renders r JOIN content_items c ON r.version_id = c.current_version_id WHERE c.id = ? ORDER BY r.created_at DESC LIMIT 1').get(readyId) : null;
     copyPicture(readyRender?.cover_path, dataDir, realLive); // its own cover (the poster), so its folder exists in the copy
     copyCoverRuns(readyRender, dataDir, realLive);
@@ -140,7 +141,9 @@ function snapshot(dataDir) {
       reviewId: db.prepare("SELECT id FROM content_items WHERE state = 'review_required' ORDER BY updated_at DESC LIMIT 1").get()?.id ?? null,
       postId: db.prepare("SELECT id FROM image_posts WHERE slides_json != '[]' ORDER BY created_at DESC LIMIT 1").get()?.id ?? null,
       // Hallmark A5: a video with a script and one without (the Record page), and one post for each state (the post page)
-      ...pickRecordIds((sql) => db.prepare(sql).all()),
+      ...records,
+      // v5 Script: ASM_SCREENS_SCRIPT=<id> picks the video, else the Record page's video with a script
+      scriptId: (process.env.ASM_SCREENS_SCRIPT ? db.prepare('SELECT id FROM content_items WHERE id = ?').get(process.env.ASM_SCREENS_SCRIPT)?.id : null) ?? records.recordId ?? null,
       prompterId: pickPrompterId((sql) => db.prepare(sql).all()), // an open Studio page: a published video has no teleprompter button
       postIds: pickPostIds((sql) => db.prepare(sql).all()),
     };

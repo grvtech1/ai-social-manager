@@ -415,9 +415,11 @@ describe('v5 Home in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('Post: the AI PICK Undo warns first, then goes back to no chosen cover (clearCover)', { skip: DATA ? 'shots only' : false }, async () => {
+  it('Post: the AI PICK Undo warns first, then goes back to no chosen cover (the AI pick Undo, or clearCover when there is no pick)', { skip: DATA ? 'shots only' : false }, async () => {
     await openPost(1440, 900);
-    await evalJs('document.querySelector("[data-undo=cover]").click()');
+    // With the P1B backend the cover's AI pick has its own id (pck_...), so the Undo carries that id; without a pick it is "cover".
+    await wait('document.querySelector("#p-cover [data-undo]") !== null');
+    await evalJs('document.querySelector("#p-cover [data-undo]").click()');
     await wait('document.querySelector("#p-cover .confirm")?.textContent.includes("Changing the cover needs a new OK")');
     await evalJs('document.querySelector("[data-cv=confirm]").click()');
     await wait('!document.querySelector("#p-cover .pick") && document.querySelectorAll(".cv.on").length === 0');

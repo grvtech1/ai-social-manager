@@ -26,6 +26,19 @@ test('every line without a look gets an entry: look, reason, text hash and the r
   assert.ok(Object.isFrozen(entries) && Object.isFrozen(entries[0]));
 });
 
+test('a full AI video (madeAs ai) has no face: a line that would be his face is planned as a Text card, with a plain reason', () => {
+  const storyboard = { scenes: [{ sceneId: 's1', kind: 'face', by: 'ai', why: 'You say this to the camera.', notes: [] }] };
+  const entries = planLooks({ scenes, storyboard, rows: [], madeAs: 'ai' });
+  assert.deepEqual(entries.map((e) => [e.lineId, e.look]), [['s1', 'text'], ['s2', 'screen'], ['s3', 'text']]);
+  assert.equal(entries[0].reason, 'This video has no face, so a card shows this line.');
+  assert.ok(entries.every((e) => e.look !== 'face'));
+});
+
+test('a video with his face (madeAs face, or not given) keeps Your face for those lines', () => {
+  assert.equal(planLooks({ scenes, storyboard: null, rows: [], madeAs: 'face' })[0].look, 'face');
+  assert.equal(planLooks({ scenes, storyboard: null, rows: [] })[0].look, 'face');
+});
+
 test('the storyboard reason is used by scene id', () => {
   const storyboard = { scenes: [{ sceneId: 's2', kind: 'page', by: 'ai', why: 'Shows the price.', notes: [] }] };
   const entries = planLooks({ scenes, storyboard, rows: [] });

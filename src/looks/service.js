@@ -5,6 +5,7 @@
 // A look is never part of the script version: nothing here adds a version, so nothing here changes an approval.
 import { isRecordingOrigin } from '../content/recording-origin.js';
 import { getItem, currentVersion } from '../content/store.js';
+import { isSplit } from '../content/presenter.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { hookChecksFor } from '../qc/hook.js';
 import { conflict, notFound } from '../core/errors.js';
@@ -22,6 +23,8 @@ import { lineHash, wordsOf } from './text-hash.js';
 const STALE = "This line's look changed in another window. Reload.";
 const wordCount = (t) => String(t ?? '').split(/\s+/).filter(Boolean).length;
 const looksList = () => LOOKS.map(({ key, label, tag, mixable }) => ({ key, label, tag, mixable }));
+/** 'face' when the package has a presenter that shows him, else 'ai' (a full AI video: presenter mode none, or no presenter). */
+export const madeAsOf = (pkg) => (pkg && isSplit(pkg) ? 'face' : 'ai');
 
 /** The version to work on: a script he can read, not a video made from his recording (that one is edited in Edit). */
 function scriptVersion(db, contentId) {
@@ -98,7 +101,7 @@ export function looksView(ctx, contentId, { canWrite }) {
     script,
     title: pkg?.topic?.title ?? item.title,
     lang: pkg?.language ?? item.language ?? 'hinglish',
-    madeAs: pkg?.presenter && pkg.presenter.mode !== 'none' ? 'face' : 'ai',
+    madeAs: madeAsOf(pkg),
     seconds: pkg ? scriptEstimate(pkg, settings, measuredPace(db)).seconds : null,
     lineCount: lines.length,
     unplanned: lines.filter((l) => l.look === null).length,
@@ -116,7 +119,7 @@ export function planScriptLooks({ db }, contentId) {
   const version = scriptVersion(db, contentId);
   const pkg = version.package;
   return db.tx(() => {
-    const entries = planLooks({ scenes: pkg.scenes, storyboard: pkg.storyboard ?? null, rows: listRows(db, contentId) });
+    const entries = planLooks({ scenes: pkg.scenes, storyboard: pkg.storyboard ?? null, rows: listRows(db, contentId), madeAs: madeAsOf(pkg) });
     const done = entries.length ? applyPlan(db, { contentId, versionId: version.id, entries, source: 'ai' }) : null;
     if (!done?.after.length) return Object.freeze({ planned: 0, pickId: null });
     const n = done.after.length;

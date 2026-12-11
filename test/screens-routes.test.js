@@ -190,12 +190,15 @@ test('--check-args lists the route names the tool knows, so a typo can be seen b
 test('--ui 3 shoots the v5 shell: Home and Post, files end in -ui3, and the other shells keep their routes', () => {
   const v5 = check('--ui', '3');
   assert.equal(v5.ui, '3');
-  assert.deepEqual(v5.known, ['home', 'post', 'edit']);
+  assert.deepEqual(v5.known, ['home', 'script', 'post', 'edit']);
   assert.equal(check('--ui=3', '--routes', 'home').ui, '3');
   assert.deepEqual(screenRoutes({ ...IDS, ui: '3' }), [['home', '#/home', null, '.board']], 'no ready video: no Post shot');
   assert.deepEqual(screenRoutes({ ...IDS, readyId: 'cnt_r', ui: '3' }), [['home', '#/home', null, '.board'], ['post', '#/post/cnt_r', null, '.pl']]);
   assert.deepEqual(screenRoutes({ ...IDS, readyId: 'cnt_r', editId: 'cnt_e', ui: '3' }).at(-1), ['edit', '#/edit/cnt_e', null, '.w']);
   assert.equal(names(screenRoutes({ ...IDS, readyId: 'cnt_r', ui: '3' })).includes('edit'), false, 'no editable video: no Edit shot');
+  assert.deepEqual(byName(screenRoutes({ ...IDS, scriptId: 'cnt_s', ui: '3' })).script, ['script', '#/script/cnt_s', null, '.script-page'], 'a video with a script: the Script shot');
+  assert.equal(names(screenRoutes({ ...IDS, ui: '3' })).includes('script'), false, 'no video with a script: no Script shot');
+  assert.equal(names(screenRoutes({ ...IDS, scriptId: 'cnt_s', ui: '2' })).includes('script'), false, 'the Script shot is v5 only');
   assert.equal(names(screenRoutes({ ...IDS, editId: 'cnt_e', ui: '2' })).includes('edit'), false, 'the other shells have no Edit screen');
   assert.ok(check('--ui', '2').known.length > 10 && check().known.length > 10);
   const bad = spawnSync(process.execPath, [path.join(root, 'scripts', 'smoke', 'screens.mjs'), path.join(root, '.tmp-h', 'screens-out'), '--ui', '4', '--check-args'], { encoding: 'utf8' });
