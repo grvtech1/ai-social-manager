@@ -123,6 +123,16 @@ test('mix: a line marked as his pick in the lines list is kept even when `locked
   assert.ok(result.notes.includes('Kept 1 you chose.'));
 });
 
+test('mix: a locked entry with no look is not a pick: its line is mixed and not counted as kept', () => {
+  const ls = lines('hook', 'demo');
+  const locked = deepFreeze([{ lineId: 's1', look: null }, { lineId: 's2', look: '' }, { lineId: 's9' }]);
+  const result = mix({ lines: ls, locked });
+  assert.deepEqual(result.assignments.map((a) => a.lineId), ['s1', 's2']);
+  assert.ok(!result.notes.some((n) => n.startsWith('Kept')), result.notes.join('|'));
+  const own = deepFreeze([{ lineId: 's1', role: 'hook', look: null, source: 'owner' }, { lineId: 's2', role: 'hook', look: null, source: null }]);
+  assert.deepEqual(mix({ lines: own }).assignments.map((a) => a.lineId), ['s1', 's2']);
+});
+
 test('mix: only one look can be made, so neighbours match and a note says so (never an error)', () => {
   const ls = lines('hook', 'demo', 'takeaway');
   const result = mix({ lines: ls, availability: onlyAvailable('text') });

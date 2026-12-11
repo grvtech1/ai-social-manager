@@ -54,8 +54,9 @@ function candidatesOf({ looks, availability, madeAs }) {
 
 /** His picks by line id: lines marked as his, then the `locked` list (which wins). */
 function lockedByLine(lines, locked) {
-  const own = lines.filter((l) => l.source === 'owner' && l.look).map((l) => [l.lineId, l.look]);
-  return new Map([...own, ...(locked ?? []).map((k) => [k.lineId, k.look])]);
+  const picked = (k) => typeof k?.look === 'string' && k.look !== ''; // an entry with no look is not a pick
+  const own = lines.filter((l) => l.source === 'owner' && picked(l)).map((l) => [l.lineId, l.look]);
+  return new Map([...own, ...(locked ?? []).filter(picked).map((k) => [k.lineId, k.look])]);
 }
 
 /** Look keys in the order a line would like them: the plan's look, its role list, then the rest (all of them can be made). */
