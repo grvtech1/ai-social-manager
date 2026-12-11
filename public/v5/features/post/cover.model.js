@@ -21,5 +21,19 @@ export function coverChoices(answer, { limit = COVER_LIMIT } = {}) {
   return Object.freeze({ renderId: answer?.renderId ?? null, items: Object.freeze(items), aiPick });
 }
 
+const PICK_ID = /^pck_[a-z0-9]{10,20}$/;
+
+/**
+ * The open AI pick that made the cover now chosen (GET .../ai-picks?kind=cover): { pickId, revokesApproval } or null. With null the
+ * Undo button clears the cover as before. `revokesApproval` is the server's word: when true, Undo asks first.
+ */
+export function coverUndo(picks, answer) {
+  const chosen = answer?.chosen;
+  if (!chosen || answer?.chosenBy !== 'ai' || !Array.isArray(picks)) return null;
+  const pick = picks.find((p) => p?.kind === 'cover' && !p.undone && p.undoable === true && PICK_ID.test(String(p.id))
+    && p.after?.run === chosen.run && p.after?.id === chosen.id);
+  return pick ? Object.freeze({ pickId: pick.id, revokesApproval: pick.revokesApproval === true }) : null;
+}
+
 /** The words printed on new covers: the package's cover text, else the video title (the server checks the length). */
 export const coverLine = (pkg, title) => String(pkg?.cover?.text ?? '').trim() || String(title ?? '').trim();

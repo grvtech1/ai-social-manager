@@ -17,7 +17,16 @@ export async function loadPost(api, id) {
 /** GET /api/renders/:id/covers, or null when the video has no render yet. */
 export const loadCovers = async (api, renderId) => (renderId ? api('GET', `/api/renders/${enc(renderId)}/covers`) : null);
 
+/** The open AI cover picks of the video (what Undo can put back). Any failure is an empty list: Undo then clears the cover as before. */
+export const loadCoverPicks = async (api, id) => {
+  if (!id) return [];
+  const answer = await api('GET', `/api/content/${enc(id)}/ai-picks?kind=cover&open=true`).catch(() => null);
+  return Array.isArray(answer?.picks) ? answer.picks : [];
+};
+
 export const postApi = (api) => Object.freeze({
+  // Puts back what the AI chose; the server needs the video's id too (422 without it).
+  undoPick: (id, pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo?content=${enc(id)}`, {}),
   publish: (id, body) => api('POST', `/api/content/${enc(id)}/publish`, body),
   // A new version of the package (captions per platform): this takes the approval away (src/content/store.js addVersion).
   // expectedVersionId = the version the edit was made on: the server answers 409 when another version came meanwhile.

@@ -1,7 +1,7 @@
 // App v5 P1A (PR 2): the Post screen's calls to the existing API (no new endpoint). A fake api(method, path, body) records the calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { loadPost, loadCovers, postApi } from '../public/v5/features/post/post.api.js';
+import { loadPost, loadCovers, loadCoverPicks, postApi } from '../public/v5/features/post/post.api.js';
 
 const fake = (answers) => {
   const calls = [];
@@ -36,6 +36,20 @@ test('loadCovers: null without a render; the answer otherwise', async () => {
   assert.equal(await loadCovers(api, null), null);
   assert.deepEqual(await loadCovers(api, 'rnd_1'), { renderId: 'rnd_1', runs: [] });
   assert.equal(calls.length, 1);
+});
+
+test('loadCoverPicks: the open cover picks of the video; any failure is an empty list (Undo then clears the cover as before)', async () => {
+  const { api, calls } = fake({ 'GET /api/content/cnt_1/ai-picks?kind=cover&open=true': { picks: [{ id: 'pck_a' }] }, 'GET /api/content/bad/ai-picks?kind=cover&open=true': new Error('down') });
+  assert.deepEqual(await loadCoverPicks(api, 'cnt_1'), [{ id: 'pck_a' }]);
+  assert.deepEqual(await loadCoverPicks(api, 'bad'), []);
+  assert.deepEqual(await loadCoverPicks(api, null), []);
+  assert.equal(calls.length, 2);
+});
+
+test('undoPick: POST /api/ai-picks/:id/undo?content=<video id> with an empty body', async () => {
+  const { api, calls } = fake({});
+  await postApi(api).undoPick('cnt_1', 'pck_cover00001');
+  assert.deepEqual(calls, [['POST', '/api/ai-picks/pck_cover00001/undo?content=cnt_1', {}]]);
 });
 
 test('the actions call the existing endpoints with the right bodies', async () => {
