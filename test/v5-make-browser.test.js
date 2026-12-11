@@ -44,7 +44,7 @@ function apiAnswers(state) {
   const remake = (lineId) => () => {
     if (state.refuseRemake) return { __status: 409, error: REFUSED };
     state.make = queuedBehind7(state.make, lineId);
-    return { shot: { lineId, look: '3d', state: 'queued', position: 2, ahead: [] }, job: 'job_fixture1' };
+    return { shot: { lineId, look: state.make.lines.find((l) => l.lineId === lineId).look, state: 'queued', position: 2, ahead: [{ type: 'shot.render', contentId: ID, lineId: 'l7' }] }, job: { id: 'job_fixture1', status: 'queued' } };
   };
   const makeRead = () => {
     if (state.makeFail > 0) { state.makeFail -= 1; return { __status: 500, error: { code: 'internal', message: 'The app had a problem.' } }; }
@@ -189,8 +189,9 @@ describe('v5 Make in the browser', { skip }, () => {
     await guards();
     assert.equal(await evalJs('[...document.querySelectorAll(".mk-shot img")].filter((i) => i.naturalWidth > 0).length'), 8, 'every card shows a real frame');
     assert.equal(await text('[data-shot="l8"] .mk-sc'), 'Next after shot 7');
-    assert.equal(await text('[data-shot="l7"] .mk-sc .mk-ot'), 'Making 62%');
+    assert.equal(await text('[data-shot="l7"] .mk-sc .mk-ot'), 'Making...', 'the server sends no percent, so none is shown');
     assert.equal(await text('[data-shot="l7"] .mk-sc .mk-od'), 'about 1 min');
+    assert.equal(await evalJs('document.querySelector("[data-shot=\\"l7\\"] svg.mk-pb.busy[role=progressbar]:not([aria-valuenow])") !== null'), true, 'a moving bar, never a made-up percent');
     assert.equal(await evalJs('getComputedStyle(document.querySelector("[data-shot=\\"l8\\"] .mk-sc")).backgroundColor'), 'rgb(255, 255, 255)', 'a solid paper chip');
     assert.ok(callsTo(`GET /api/content/${ID}/make`).length >= 1);
     await shoot('make-1440.png', 1440, 900);
@@ -410,6 +411,34 @@ describe('v5 Make in the browser', { skip }, () => {
     const chip = await text('[data-shot="l2"] .mk-ov.q');
     assert.ok(chip.includes('Waiting') && chip.includes('Waits for free space on C:.'), chip);
     assert.equal(await evalJs('document.querySelector("[data-shot=\\"l2\\"] [role=progressbar], [data-retry=\\"l2\\"]")'), null);
+  });
+
+  it('the states the server sends for a shot that is not made, waits or failed: each renders its words, a Fix where it fails, and Try again works', async () => {
+    const put = (m) => { const by = new Map(Object.values(FIX.shotStates).filter((s) => s?.lineId).map((s) => [s.lineId, structuredClone(s)])); m.shots = m.shots.map((s) => by.get(s.lineId) ?? s); return m; };
+    await openMake(1440, 900, put);
+    await sleep(300);
+    await guards();
+    // none (Paper drawing, no job): the frame with its ribbon, no overlay, never shown as ready
+    assert.equal((await text('[data-shot="l5"] .mk-rib')).toLowerCase(), 'not made yet', 'the ribbon is drawn in capitals');
+    assert.equal(await evalJs('document.querySelector("[data-shot=\\"l5\\"] .mk-ov, [data-retry=\\"l5\\"]")'), null);
+    assert.ok((await evalJs('document.querySelector("[data-shot=\\"l5\\"]").getAttribute("aria-label")')).includes('Not made yet'));
+    // paused (the server sends no reason: the plain sentence), no bar and no Try again
+    const paused = await text('[data-shot="l2"] .mk-ov.q');
+    assert.ok(paused.startsWith('Waiting') && paused.includes('Waits for the D: drive or free space on C:.'), paused);
+    assert.equal(await evalJs('document.querySelector("[data-shot=\\"l2\\"] [role=progressbar], [data-retry=\\"l2\\"]")'), null);
+    // failed: the reason, a visible Fix line and Try again; the failed words are the ones the Real screen job saves
+    const failed = await text('[data-shot="l3"] .mk-ov.bad');
+    assert.ok(failed.includes('Could not make this shot'), failed);
+    assert.ok(failed.includes(FIX.shotStates.failed.error.message), failed);
+    assert.ok(failed.includes(`Fix: ${FIX.shotStates.failed.error.fix}`), failed);
+    assert.ok(await evalJs('document.querySelector("[data-retry=\\"l3\\"]") !== null'));
+    // the readout counts only what is ready: l1, l4 and l6
+    assert.ok((await text('#view')).includes('3 of 8 ready'));
+    await shoot('make-states-1440.png', 1440, 900);
+    await click('[data-retry="l3"]');
+    await wait('document.querySelector("[data-shot=\\"l3\\"] .mk-sc")?.textContent.includes("after shot 7")');
+    assert.equal(callsTo(`POST /api/content/${ID}/shots/l3/remake`).length, 1);
+    assert.deepEqual(callsTo(`POST /api/content/${ID}/shots/l3/remake`)[0].body, {}, 'Try again sends nothing but {}: the shot keeps its look');
   });
 
   it('polling stops on a 4xx (signed out): the server\'s words show with a Fix and no more reads are sent', async () => {

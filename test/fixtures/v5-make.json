@@ -1,5 +1,11 @@
 {
   "contentId": "cnt_makefixture01",
+  "shotStates": {
+    "_note": "Shots as src/looks/shot-rows.js sends them for the states the main answer does not hold: put each over the shot of its lineId. The server never sends a percent (progress is null) and sends error only for a failed shot; the failed words are what the Real screen job saves.",
+    "none": { "lineId": "l5", "look": "riso", "state": "none", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": null, "seconds": null, "error": null },
+    "paused": { "lineId": "l2", "look": "3d", "state": "paused", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": null, "seconds": null, "error": null },
+    "failed": { "lineId": "l3", "look": "screen", "state": "failed", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": null, "seconds": null, "error": { "message": "The page could not be captured: the page took too long to load.", "fix": "Try again, or choose another look for this shot." } }
+  },
   "make": {
     "item": { "id": "cnt_makefixture01", "title": "Gemini ab aapka kaam khud karega", "lang": "hinglish", "state": "scripted", "approved": false, "scheduled": false },
     "state": "ready",
@@ -36,14 +42,14 @@
     },
     "estimates": null,
     "shots": [
-      { "lineId": "l1", "look": "face", "state": "ready", "previewUrl": "/v5/looks/face.jpg", "seconds": 4.2 },
-      { "lineId": "l2", "look": "3d", "state": "ready", "previewUrl": "/v5/looks/d3a.jpg", "seconds": 4.8 },
-      { "lineId": "l3", "look": "screen", "state": "ready", "previewUrl": "/v5/looks/scr.jpg", "seconds": 6 },
-      { "lineId": "l4", "look": "3d", "state": "ready", "previewUrl": "/v5/looks/d3b.jpg", "seconds": 6 },
-      { "lineId": "l5", "look": "riso", "state": "ready", "previewUrl": "/v5/looks/riso.jpg", "seconds": 7 },
-      { "lineId": "l6", "look": "clip", "state": "ready", "previewUrl": "/v5/looks/clip.jpg", "seconds": 6 },
-      { "lineId": "l7", "look": "screen", "state": "making", "progress": 62, "minutesLeft": 1, "position": 1, "ahead": [] },
-      { "lineId": "l8", "look": "3d", "state": "queued", "position": 2, "ahead": [{ "type": "shot.render", "contentId": "cnt_makefixture01", "lineId": "l7" }] }
+      { "lineId": "l1", "look": "face", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/face.jpg", "seconds": 4.2, "error": null },
+      { "lineId": "l2", "look": "3d", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/d3a.jpg", "seconds": 4.8, "error": null },
+      { "lineId": "l3", "look": "screen", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/scr.jpg", "seconds": 6, "error": null },
+      { "lineId": "l4", "look": "3d", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/d3b.jpg", "seconds": 6, "error": null },
+      { "lineId": "l5", "look": "riso", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/riso.jpg", "seconds": 7, "error": null },
+      { "lineId": "l6", "look": "clip", "state": "ready", "progress": null, "minutesLeft": null, "position": null, "ahead": [], "previewUrl": "/v5/looks/clip.jpg", "seconds": 6, "error": null },
+      { "lineId": "l7", "look": "screen", "state": "making", "progress": null, "minutesLeft": 1, "position": 1, "ahead": [], "previewUrl": null, "seconds": null, "error": null },
+      { "lineId": "l8", "look": "3d", "state": "queued", "progress": null, "minutesLeft": null, "position": 2, "ahead": [{ "type": "shot.render", "contentId": "cnt_makefixture01", "lineId": "l7" }], "previewUrl": null, "seconds": null, "error": null }
     ],
     "voice": { "assetId": "ast_voicefixture01", "matches": true, "measured": true, "audioUrl": null },
     "queue": { "running": 1, "waiting": 1 }

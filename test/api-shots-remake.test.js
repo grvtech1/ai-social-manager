@@ -20,6 +20,7 @@ import { lineHash, wordsOf } from '../src/looks/text-hash.js';
 import { REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from '../src/looks/limits.js';
 import { previewsRoot, savePreview } from '../src/looks/preview-files.js';
 import { enqueue } from '../src/jobs/queue.js';
+import { fromMake } from '../public/v5/features/make/make.data.js';
 import { quiet } from './p1b-fixtures.js';
 import { recordingVideo } from './editor-ai-pass-helpers.js';
 import { DISK_BLOCKED, OK_CHECKS, SIGNAL_DEPS, approvalState, approveAndSchedule, setupScript, shotJob } from './looks-make-helpers.js';
@@ -398,4 +399,36 @@ test('an unknown video has no preview (404), and a video with no script has none
   await serve(f, async (base) => {
     assert.equal((await fetch(base.replace(f.id, 'cnt_nope') + '/s1/preview?look=screen')).status, 404);
   });
+});
+
+// ---- the contract with the screen ----
+
+test('what the make read says about a made shot is what the front accepts, and its address opens the picture', async () => {
+  const f = setup();
+  f.setLook('s1', 'screen');
+  keep(f);
+  shotJob(f.db, { contentId: f.id, lineId: 's1', look: 'screen', textHash: lineHash(f.pkg.scenes[0].narration), status: 'succeeded', versionId: f.version.id, seconds: 6.5 });
+  const read = await call(f.router, 'GET', `/api/content/${f.id}/make`);
+  const state = fromMake(read.body.data, { estimates: null, preflight: null });
+  const shot = state.shots.find((s) => s.lineId === 's1');
+  assert.deepEqual([shot.state, shot.progress, shot.error, shot.seconds], ['ready', null, null, 6.5]);
+  assert.equal(shot.previewUrl, `/api/content/${f.id}/shots/s1/preview?look=screen`, 'the front keeps exactly this address');
+  await serve(f, async (base) => {
+    const res = await fetch(base.replace(`/api/content/${f.id}/shots`, '') + shot.previewUrl);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('content-type'), 'image/jpeg');
+  });
+});
+
+test('a failed shot reaches the front as { message, fix } and its look is still the line\'s own', async () => {
+  const f = setup();
+  f.setLook('s1', 'screen');
+  shotJob(f.db, { contentId: f.id, lineId: 's1', look: 'screen', textHash: lineHash(f.pkg.scenes[0].narration), status: 'failed', versionId: f.version.id, error: 'The page could not be captured: the page took too long to load.' });
+  const read = await call(f.router, 'GET', `/api/content/${f.id}/make`);
+  const state = fromMake(read.body.data, { estimates: null, preflight: null });
+  const shot = state.shots.find((s) => s.lineId === 's1');
+  assert.equal(shot.state, 'failed');
+  assert.equal(shot.error.message, 'The page could not be captured: the page took too long to load.');
+  assert.ok(shot.error.fix.length > 5);
+  assert.equal(state.lines.find((l) => l.lineId === 's1').look, 'screen');
 });

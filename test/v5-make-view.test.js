@@ -130,13 +130,21 @@ test('a shot card: number badge, look tag, frame, line, time; the selected one i
   assert.match(off, /tabindex="-1"/);
 });
 
-test('making shows a progress bar and its words; queued shows "after shot 7"', () => {
+test('making without a percent (what the server sends today) shows a moving bar and its words; queued shows "after shot 7"', () => {
   const cards = shotCards(make());
   const making = String(shotCardView(cards[6], {}));
+  assert.match(making, /class="mk-ot">Making\.\.\.<\/span><span class="mk-od">about 1 min<\/span>/);
+  assert.match(making, /class="mk-pb busy" role="progressbar"/);
+  assert.doesNotMatch(making, /aria-valuenow/, 'no percent is made up');
+  assert.ok(textOf(String(shotCardView(cards[7], {}))).includes('after shot 7'));
+});
+
+test('making with a percent shows its bar', () => {
+  const state = make((m) => { m.shots.find((s) => s.lineId === 'l7').progress = 62; return m; });
+  const making = String(shotCardView(shotCards(state)[6], {}));
   assert.match(making, /class="mk-ot">Making 62%<\/span><span class="mk-od">about 1 min<\/span>/);
   assert.match(making, /width="62%"/);
   assert.match(making, /role="progressbar"[^>]*aria-valuenow="62"/);
-  assert.ok(textOf(String(shotCardView(cards[7], {}))).includes('after shot 7'));
 });
 
 test('paused shows "Waiting" and its reason on the solid paper chip over the dimmed frame; no progress bar, no Try again', () => {
