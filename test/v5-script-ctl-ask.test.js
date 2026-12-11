@@ -3,6 +3,7 @@
 // The fake world's timers run only when the test says so.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { scriptView } from '../public/v5/features/script/script.view.js';
 import { makeEnv, started, clone, FIXTURE, apiError, settle } from './v5-script-ctl-helpers.js';
 
 const noScript = (state, extra = {}) => ({ ...clone(FIXTURE.data), script: { state, error: state === 'failed' ? 'The AI did not answer in time.' : null, jobId: null }, lines: [], hooks: [], lineCount: 0, unplanned: 0, ...extra });
@@ -113,6 +114,36 @@ test('Write the script on a video with no script and no OK: no strip, regenerate
   await done;
   assert.equal(env.ctl.ui.stateBusy, false);
   assert.equal(env.ctl.state.script.state, 'ready');
+});
+
+// The server's own answers for a video with no script yet and for a failed first script (no version): canWrite is the laptop flag only.
+const NONE = Object.freeze({ canWrite: true, title: 'A topic', lang: 'hinglish', script: { state: 'none', error: null, jobId: null }, lineCount: 0, unplanned: 0, lines: [], hooks: [], hookPick: null, looks: [] });
+
+test('a video with no script yet: Write the script is enabled on the laptop and calls the write; on the phone it is disabled', async () => {
+  const env = await started({ data: clone(NONE) });
+  assert.equal(env.ctl.state.canWrite, true);
+  const view = String(scriptView(env.ctl.state, env.ctl.viewUi(), { id: 'cnt_1' }));
+  assert.match(view, /<button type="button" class="btn k" data-act="write">/);
+  const done = env.ctl.fix('write');
+  await settle();
+  assert.equal(env.calls('regenerate').length, 1);
+  finish(env);
+  await env.tick();
+  await done;
+  const phone = await started({ data: { ...clone(NONE), canWrite: false } });
+  assert.match(String(scriptView(phone.ctl.state, phone.ctl.viewUi(), { id: 'cnt_1' })), /data-act="write"[^>]*disabled/);
+});
+
+test('a failed first script (no version): Try again is enabled, needs no strip, and writes', async () => {
+  const env = await started({ data: { ...clone(NONE), script: { state: 'failed', error: 'The AI did not answer in time.', jobId: null } } });
+  assert.match(String(scriptView(env.ctl.state, env.ctl.viewUi(), { id: 'cnt_1' })), /<button type="button" class="btn k" data-act="retry">/);
+  const done = env.ctl.fix('retry');
+  await settle();
+  assert.equal(env.ctl.ui.fixStep, null);
+  assert.equal(env.calls('regenerate').length, 1);
+  finish(env);
+  await env.tick();
+  await done;
 });
 
 test('Try again on a failed script of an approved video asks first (the new script is a new version); then it writes', async () => {
