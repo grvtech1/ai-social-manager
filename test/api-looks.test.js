@@ -172,12 +172,35 @@ test('GET: a video with no script yet shows state none, no lines, and the look l
   registerLooks(router, { db, getSettings: () => settingsFor(db), log: quiet });
   const d = (await call(router, 'GET', `/api/content/${item.id}/looks`)).body.data;
   assert.deepEqual(d.script, { state: 'none', error: null, jobId: null });
-  assert.deepEqual([d.lines, d.hooks, d.hookPick, d.seconds, d.lineCount, d.unplanned, d.canWrite], [[], [], null, null, 0, 0, false]);
+  // canWrite is only "not the phone": the screen's Write the script and Try again buttons need it with no script yet
+  assert.deepEqual([d.lines, d.hooks, d.hookPick, d.seconds, d.lineCount, d.unplanned, d.canWrite], [[], [], null, null, 0, 0, true]);
+  assert.equal((await call(router, 'GET', `/api/content/${item.id}/looks`, undefined, { phone: true })).body.data.canWrite, false);
   assert.equal(d.title, 'No script');
   assert.equal(d.looks.length, 6);
   const put = await call(router, 'PUT', `/api/content/${item.id}/looks/s1`, { look: 'face', rev: 0 });
   assert.equal(put.status, 409);
   assert.equal((await call(router, 'POST', `/api/content/${item.id}/looks/plan`, {})).status, 409);
+});
+
+test('GET: writing and failed with no script keep canWrite true at the laptop (and false on the phone)', async () => {
+  const db = freshDb('looks-api');
+  const router = createRouter();
+  registerLooks(router, { db, getSettings: () => settingsFor(db), log: quiet });
+  const { createContentItem } = await import('../src/content/store.js');
+  const { enqueue } = await import('../src/jobs/queue.js');
+  for (const status of ['failed', 'running']) {
+    const item = createContentItem(db, { title: status, series: 'ai-in-30', pillar: 'tutorial' });
+    const j = enqueue(db, { type: 'content.script', payload: { contentId: item.id }, idempotencyKey: `k:${item.id}` });
+    db.run('UPDATE jobs SET status = ?, last_error = ? WHERE id = ?', status, status === 'failed' ? 'Gemini answered 503' : null, j.id);
+    const laptop = (await call(router, 'GET', `/api/content/${item.id}/looks`)).body.data;
+    assert.equal(laptop.script.state, status === 'failed' ? 'failed' : 'writing');
+    assert.equal(laptop.canWrite, true, status);
+    assert.equal((await call(router, 'GET', `/api/content/${item.id}/looks`, undefined, { phone: true })).body.data.canWrite, false, status);
+    // with no lines, a pick or a plan is a plain 409, not an error
+    const put = await call(router, 'PUT', `/api/content/${item.id}/looks/s1`, { look: 'face', rev: 0 });
+    assert.deepEqual([put.status, put.body.error.message], [409, 'There is no script yet.']);
+    assert.equal((await call(router, 'POST', `/api/content/${item.id}/looks/plan`, {})).status, 409);
+  }
 });
 
 test('GET: a video made from his recording is state recording with no lines; PUT and plan are a plain 409', async () => {
@@ -186,7 +209,8 @@ test('GET: a video made from his recording is state recording with no lines; PUT
   registerLooks(router, { db: f.db, getSettings: () => f.settings, log: quiet });
   const d = (await call(router, 'GET', `/api/content/${f.id}/looks`)).body.data;
   assert.equal(d.script.state, 'recording');
-  assert.deepEqual([d.lines, d.canWrite, d.lineCount], [[], false, 0]);
+  assert.deepEqual([d.lines, d.canWrite, d.lineCount], [[], true, 0]);
+  assert.equal((await call(router, 'GET', `/api/content/${f.id}/looks`, undefined, { phone: true })).body.data.canWrite, false);
   const before = counts(f.db, f.id);
   const put = await call(router, 'PUT', `/api/content/${f.id}/looks/s1`, { look: 'face', rev: 0 });
   assert.equal(put.status, 409);

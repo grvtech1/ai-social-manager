@@ -100,7 +100,8 @@ export function looksView(ctx, contentId, { canWrite }) {
     seconds: pkg ? scriptEstimate(pkg, settings, measuredPace(db)).seconds : null,
     lineCount: lines.length,
     unplanned: lines.filter((l) => l.look === null).length,
-    canWrite: Boolean(canWrite) && readable,
+    // Only "not the phone", in every state: the screen's Write the script and Try again buttons need it with no script yet.
+    canWrite: Boolean(canWrite),
     lines,
     hooks: pkg ? hooksOf(pkg) : Object.freeze([]),
     hookPick: pkg ? hookPickOf(db, contentId, pkg) : null,
