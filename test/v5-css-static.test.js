@@ -90,6 +90,19 @@ test('the Text card sample on Home is yellow like the Edit screen, and its highl
   assert.ok(contrast(parseColour(tk.ink), bg) >= 4.5, 'ink text reads on it');
 });
 
+test('a disabled yellow button looks unavailable, but one that is busy (disabled + aria-busy) stays yellow, still, with the default cursor', () => {
+  const css = read('components.css');
+  const rule = (sel) => rules(css).find((r) => r.selector.split(',').map((s) => s.trim()).includes(sel));
+  const off = rule('.btn.y[disabled]');
+  assert.ok(off, 'a disabled .btn.y is covered by the disabled look, or post.css .btn.y would keep it yellow');
+  assert.equal(off.decls.background, 'var(--well)');
+  const busy = rule('.btn.y[disabled][aria-busy="true"]');
+  assert.ok(busy, 'a busy yellow button has its own rule');
+  assert.equal(busy.decls.background, 'var(--yellow)', 'busy stays yellow');
+  assert.equal(busy.decls.cursor, 'default');
+  assert.equal(busy.decls.transform, 'none', 'no hover lift');
+});
+
 test('no dark backgrounds: only the logo mark, the black button, the AI PICK tag and the On switch track may be ink', () => {
   const css = all();
   const tk = tokens(css);
