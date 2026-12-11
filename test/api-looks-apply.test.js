@@ -325,7 +325,7 @@ test('applying with no change writes nothing: no version, no render, no confirm,
   assert.equal(f.renders().length, 0);
 });
 
-for (const state of ['scheduled_remote', 'uploading']) {
+for (const state of ['scheduled_remote', 'uploading', 'needs_reconciliation', 'processing_remote']) {
   test(`a post that is ${state}: refused before asking to confirm, with a plain reason`, async () => {
     const f = await readyVideo();
     approveAndSchedule(f);
@@ -334,12 +334,87 @@ for (const state of ['scheduled_remote', 'uploading']) {
     assert.equal(error.code, 'post_in_flight');
     assert.notEqual(error.code, 'needs_confirm');
     assert.match(error.message, state === 'scheduled_remote'
-      ? /^This video is already scheduled on YouTube\. Unschedule it in YouTube Studio, then try again\.$/
+      ? /^This video is already scheduled on YouTube\. Unschedule it in YouTube Studio, then use Check platform on the Publishing page\.$/
       : /^This video is being posted to YouTube\. Wait for it to finish, then try again\.$/);
     const again = await refused(f, { revs: await f.revs(), confirm: true }, 409);
     assert.equal(again.code, 'post_in_flight', 'a confirm does not get past it');
   });
 }
+
+test('a post that goes to scheduled_remote after the first check is refused inside the write: 409 post_in_flight, nothing written', async () => {
+  const f = await readyVideo();
+  approveAndSchedule(f);
+  const before = approvalState(f.db, f.id);
+  const router = createRouter();
+  const late = { ...SIGNAL_DEPS, engineMissing: async () => { f.db.run("UPDATE posts SET state = 'scheduled_remote' WHERE id = 'pst_d2'"); return []; } };
+  registerLooksMake(router, { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet }, { checks: () => OK_CHECKS, deps: late });
+  const reply = await call(router, 'POST', `/api/content/${f.id}/looks/apply`, { revs: await f.revs(), confirm: true });
+  assert.equal(reply.status, 409, JSON.stringify(reply.body));
+  assert.equal(reply.body.error.code, 'post_in_flight');
+  f.db.run("UPDATE posts SET state = 'scheduled' WHERE id = 'pst_d2'");
+  assert.equal(approvalState(f.db, f.id), before, 'nothing was written');
+});
+
+for (const [label, set] of [
+  ['uploading', "UPDATE content_items SET state = 'uploading' WHERE id = ?"],
+  ['published', "UPDATE content_items SET state = 'published' WHERE id = ?"],
+  ['scheduled_remote', "UPDATE posts SET state = 'scheduled_remote' WHERE content_id = ?"],
+]) {
+  test(`nothing to change on a video that is ${label}: 202 with job null, no error`, async () => {
+    const f = setup();
+    for (const lineId of ['hook', 'ctx', 'opinion']) f.setLook(lineId, 'face'); // the scenes show his face already
+    approveAndSchedule(f);
+    f.db.run(set, f.id);
+    const before = approvalState(f.db, f.id);
+    const reply = await f.apply({ revs: await f.revs() });
+    assert.equal(reply.status, 202, JSON.stringify(reply.body));
+    assert.deepEqual(reply.body.data, { versionId: currentVersion(f.db, f.id).id, job: null });
+    assert.equal(approvalState(f.db, f.id), before, 'nothing was written');
+  });
+}
+
+test('after one apply the screen shot is still in the video: changing another line to Your face needs no remake', async () => {
+  const f = await readyVideo();
+  assert.equal((await f.apply()).status, 202);
+  const first = currentVersion(f.db, f.id);
+  f.setLook('opinion', 'face');
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.equal(f.versions(), 3, 'one new version, no remake of the screen line');
+  const now = currentVersion(f.db, f.id);
+  assert.notEqual(now.id, first.id);
+  assert.equal(now.package.scenes.find((s) => s.id === 'ctx').broll.assetId, f.pageId, 'the page is the one already in the video');
+  assert.equal(now.package.scenes.find((s) => s.id === 'opinion').broll, undefined);
+});
+
+test('GET make says which lines the video already shows with their look (inVideo), so the screen needs no remake', async () => {
+  const f = await readyVideo();
+  const lines = async () => Object.fromEntries((await call(f.router, 'GET', `/api/content/${f.id}/make`)).body.data.lines.map((l) => [l.lineId, l.inVideo]));
+  assert.deepEqual(await lines(), { hook: true, ctx: false, opinion: false }, 'his face is already there; the page and the card are not');
+  assert.equal((await f.apply()).status, 202);
+  assert.deepEqual(await lines(), { hook: true, ctx: true, opinion: true });
+  f.setLook('opinion', 'face');
+  assert.deepEqual(await lines(), { hook: true, ctx: true, opinion: false });
+});
+
+test('after one apply, applying again with no change is 202 with job null (the screen line is not "not made")', async () => {
+  const f = await readyVideo();
+  assert.equal((await f.apply()).status, 202);
+  const before = approvalState(f.db, f.id);
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.equal(reply.body.data.job, null);
+  assert.equal(approvalState(f.db, f.id), before);
+});
+
+test('a Real screen line that is not in the video and has no made shot is still "not made yet"', async () => {
+  const f = await readyVideo();
+  assert.equal((await f.apply()).status, 202);
+  f.setLook('hook', 'screen');
+  const error = await refused(f, { revs: await f.revs() }, 409);
+  assert.equal(error.code, 'shots_not_made');
+  assert.deepEqual(error.details.shots, [1]);
+});
 
 test('no_page_for_line names the lines in details.shots', async () => {
   const f = await readyVideo();

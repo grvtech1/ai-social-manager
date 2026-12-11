@@ -57,6 +57,7 @@ const lineOf = (l, i) => Object.freeze({
   frame: frameOf(l.frame),
   samples: samplesOf(l.samples),
   pickId: orNull(l.pickId),
+  inVideo: l.inVideo === true,
 });
 
 const INSTANT = new Set(['face', 'text']); // previews that need no render, so no PC check

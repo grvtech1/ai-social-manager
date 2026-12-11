@@ -6,6 +6,7 @@ import { getItem, currentVersion } from '../content/store.js';
 import { listPicks } from '../ai-picks/store.js';
 import { checkUndo } from '../ai-picks/undo.js';
 import { looksAvailability } from './availability.js';
+import { lookOfPoint } from './from-storyboard.js';
 import { LOOK_KEYS } from './catalog.js';
 import { estimateLook } from './estimate.js';
 import { allSamples } from './history.js';
@@ -35,8 +36,14 @@ export async function readEnvironment(ctx, contentId, { canWrite, checks, deps }
   return freeze({ view, pkg, signals, availability });
 }
 
+/** True when the video (its current version) already shows this line with the look it has now: after an apply, a Real screen page is in it. */
+const shownInVideo = (pkg, line) => {
+  const scene = pkg?.scenes?.find((s) => s.id === line.lineId);
+  return Boolean(scene && line.look && lookOfPoint(scene, null).look === line.look);
+};
+
 /** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. */
-function timedLines(view, voice) {
+function timedLines(view, voice, pkg) {
   const measured = voice.measured ? voice.scenes : null;
   const seconds = measured ? round2(measured.at(-1).end) : view.seconds;
   const lines = view.lines.map((line, i) => {
@@ -45,6 +52,7 @@ function timedLines(view, voice) {
     return freeze({
       lineId: line.lineId, n: line.n, role: line.role, text: line.narration, start, end, timeApprox: !measured,
       look: line.look, source: line.source, reason: line.reason, rev: line.rev, frame: line.frame, pickId: line.pickId,
+      inVideo: shownInVideo(pkg, line),
     });
   });
   return { lines: freeze(lines), seconds };
@@ -81,7 +89,7 @@ function totalsOf(rows, shots) {
 function boardOf(ctx, contentId, view, pkg, deps) {
   const { db, dataDir } = ctx;
   const voice = voiceOf(db, dataDir, contentId, pkg);
-  const { lines, seconds } = timedLines(view, voice);
+  const { lines, seconds } = timedLines(view, voice, pkg);
   const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
   const minutesFor = (look, lineId) => {

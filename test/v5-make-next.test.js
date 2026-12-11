@@ -35,6 +35,22 @@ test('the button is on when every line has a look the video can take and every s
   assert.equal(n.why, 'This puts the shots into your video.');
 });
 
+test('a Real screen page already in the video is ready after an apply: no "not made yet", the button stays on', () => {
+  const after = (m) => { ready(m); m.shots[2] = { ...m.shots[2], state: 'none', previewUrl: null }; m.lines[2].inVideo = true; return m; };
+  const n = nextState(make(after));
+  assert.deepEqual([n.can, n.why], [true, 'This puts the shots into your video.']);
+  const card = shotCards(make(after))[2];
+  assert.equal(card.kind, 'ready');
+  assert.equal(card.status, null);
+  const notIn = nextState(make((m) => { after(m); m.lines[2].inVideo = false; return m; }));
+  assert.deepEqual([notIn.can, notIn.why], [false, 'Shot 3 is not made yet.']);
+});
+
+test('a page already in the video does not hide a shot that is being made again', () => {
+  const again = nextState(make((m) => { ready(m); m.lines[2].inVideo = true; m.shots[2].state = 'making'; return m; }));
+  assert.deepEqual([again.can, again.why], [false, 'Shot 3 is not made yet.']);
+});
+
 test('3D, Paper drawing and AI clip: off, and it says which shots and what to choose instead', () => {
   const many = nextState(make());
   assert.equal(many.can, false);
@@ -239,6 +255,38 @@ test('Make it again on that shot takes the mark off, so Next: Post can be tried 
   await s.actions.remake('l3');
   assert.deepEqual(remade, ['l3']);
   assert.deepEqual(s.box.ui.recapture, []);
+});
+
+test('a queued remake takes only its own mark off when it runs: a mark added meanwhile stays', async () => {
+  const s = screen();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  s.ctx.calls.remake = async (id, lineId) => { if (lineId === 'l3') await gate; return {}; };
+  s.ctx.set({ recapture: ['l5'] });
+  const first = s.actions.remake('l3'); // runs and waits
+  await new Promise((resolve) => setImmediate(resolve));
+  const second = s.actions.remake('l5'); // queued behind it
+  s.ctx.set({ recapture: ['l5', 'l7'] }); // a refused Next: Post marks l7 meanwhile
+  release();
+  await Promise.all([first, second]);
+  assert.deepEqual(s.box.ui.recapture, ['l7']);
+});
+
+test('a queued new look takes only its own mark off when it runs: a mark added meanwhile stays', async () => {
+  const s = screen();
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  s.ctx.calls.remake = async () => { await gate; return {}; };
+  s.ctx.calls.setLook = async () => ({});
+  s.ctx.set({ recapture: ['l5'], selected: 'l5' });
+  const first = s.actions.remake('l3');
+  await new Promise((resolve) => setImmediate(resolve));
+  s.actions.pickLook('face'); // queued behind it (it returns nothing: wait for the queue by turns)
+  s.ctx.set({ recapture: ['l5', 'l7'] });
+  release();
+  await first;
+  for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(s.box.ui.recapture, ['l7']);
 });
 
 test('a refusal that is not about a page marks no shot; a shot id the screen does not have is ignored', async () => {

@@ -9,7 +9,7 @@ import { AppError, conflict } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { saveAndRender } from '../content/presenter-actions.js';
 import { stockCredit } from '../media/stock.js';
-import { applyLooks, listText, sameScenes, unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
+import { applyLooks, listText, needsPage, sameScenes,unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
 import { capturedPages } from './apply-pages.js';
 import { SHOT_ADAPTERS } from './availability.js';
 import { makeState } from './make-state.js';
@@ -36,15 +36,22 @@ function assertNoActiveShot(db, contentId, versionId, lines) {
   throw refuse('shot_job_active', message, 'Wait for it to finish, then press Next: Post again.', { shots: ns });
 }
 
-/** Your face and Text card are ready at once (when they can be used); Real screen is ready when its shot was made. */
-function isReady(state, line) {
+/**
+ * Your face and Text card are ready at once (when they can be used). Real screen is ready when its shot was made, or when the
+ * video already shows its page (after an apply the shots belong to the old version, but the page is in the video).
+ */
+function isReady(state, line, pkg) {
   if (!line.look) return false;
-  if (line.look === 'screen') return state.shots.some((s) => s.lineId === line.lineId && s.look === 'screen' && s.state === 'ready');
+  if (line.look === 'screen') {
+    const scene = pkg.scenes.find((s) => s.id === line.lineId);
+    if (scene && !needsPage(scene, 'screen')) return true;
+    return state.shots.some((s) => s.lineId === line.lineId && s.look === 'screen' && s.state === 'ready');
+  }
   return state.availability[line.look]?.available !== false;
 }
 
-function assertMade(state) {
-  const notMade = state.lines.filter((l) => !l.look || (SHOT_ADAPTERS.includes(l.look) && !isReady(state, l))).map((l) => l.n);
+function assertMade(state, pkg) {
+  const notMade = state.lines.filter((l) => !l.look || (SHOT_ADAPTERS.includes(l.look) && !isReady(state, l, pkg))).map((l) => l.n);
   if (notMade.length) throw refuse('shots_not_made', `${shotWords(notMade)} ${notMade.length === 1 ? 'is' : 'are'} not made yet.`, 'Make them on this screen, or choose another look for them.', { shots: notMade });
 }
 
@@ -66,7 +73,7 @@ function assertOpen(db, contentId) {
   if (!post) return;
   const name = PLATFORM[post.platform] ?? 'the platform';
   const message = post.state === 'scheduled_remote'
-    ? `This video is already scheduled on ${name}. Unschedule it ${post.platform === 'youtube' ? 'in YouTube Studio' : 'there'}, then try again.`
+    ? `This video is already scheduled on ${name}. Unschedule it ${post.platform === 'youtube' ? 'in YouTube Studio' : 'there'}, then use Check platform on the Publishing page.`
     : `This video is being posted to ${name}. Wait for it to finish, then try again.`;
   throw refuse('post_in_flight', message, null, { platform: post.platform, state: post.state });
 }
@@ -108,16 +115,17 @@ function write(ctx, contentId, plan) {
 export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false }, { checks, deps }) {
   const { db } = ctx;
   const version = scriptVersion(db, contentId);
-  assertOpen(db, contentId);
   const state = await makeState(ctx, contentId, { canWrite: true, checks, deps });
   assertFresh(state.lines, revs);
   assertNoActiveShot(db, contentId, version.id, state.lines);
-  assertMade(state);
+  assertMade(state, version.package);
   assertSupported(state.lines);
   const looks = state.lines.map((l) => ({ lineId: l.lineId, look: l.look }));
   const pages = await capturedPages({ db, pkg: version.package, contentId, looks });
   const next = applyLooks({ pkg: version.package, looks, pages }); // 409 no_page_for_line before anything is written
   // The video already shows these looks: nothing to put in, so no version, no render, no OK taken back and nothing to confirm.
+  // It writes nothing, so it is allowed on a video that is being posted or is posted too (Post opens).
   if (sameScenes(version.package, next)) return Object.freeze({ versionId: version.id, job: null });
+  assertOpen(db, contentId); // the refusals about posts come before the question to confirm
   return write(ctx, contentId, { versionId: version.id, revs, confirm, looks, pages, lines: state.lines });
 }

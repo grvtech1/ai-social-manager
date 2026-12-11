@@ -12,7 +12,10 @@ import { selectedLine, sideButtons } from './shot.model.js';
 
 const M = STRINGS.make;
 
-/** run(where, key, task, patch): where = 'shot' | 'looks' (where an error shows); key = what the change is; patch = ui meanwhile. */
+/**
+ * run(where, key, task, patch): where = 'shot' | 'looks' (where an error shows); key = what the change is; patch = ui meanwhile
+ * (an object, or a function read when the change starts, so a change that waited in the queue does not undo what came between).
+ */
 function createRunner(ctx) {
   const pending = new Set();
   const queue = createQueue((err) => { ctx.set({ busy: false, remaking: null, error: { where: 'shot', ...errorParts(err) } }); ctx.draw(); });
@@ -21,7 +24,7 @@ function createRunner(ctx) {
     pending.add(key);
     return queue.add(async () => {
       try {
-        ctx.set({ busy: true, error: null, confirm: null, ...patch });
+        ctx.set({ busy: true, error: null, confirm: null, ...(typeof patch === 'function' ? patch() : patch) });
         ctx.draw();
         let failed = null;
         try { await task(); } catch (err) { failed = err; }
@@ -53,9 +56,9 @@ function shotActions(ctx, run, undoPick) {
       const now = lineNow(ctx, l.lineId) ?? l;
       await ctx.calls.setLook(ctx.id, l.lineId, look, now.rev);
       ctx.set(withSession(ctx, { changes: [...ctx.ui.session.changes, { lineId: l.lineId, from: now.look, to: look }] }));
-    }, unmarked(ctx, l.lineId));
+    }, () => unmarked(ctx, l.lineId));
   }
-  const remake = (lineId) => run('shot', `remake:${lineId}`, () => ctx.calls.remake(ctx.id, lineId), { remaking: lineId, ...unmarked(ctx, lineId) });
+  const remake = (lineId) => run('shot', `remake:${lineId}`, () => ctx.calls.remake(ctx.id, lineId), () => ({ remaking: lineId, ...unmarked(ctx, lineId) }));
   function sideUndo() {
     const l = selected();
     const b = sideButtons(ctx.state, l, ctx.ui.session).undo;

@@ -25,6 +25,7 @@ const lineNumber = (state, lineId) => state.lines.find((l) => l.lineId === lineI
 function kindOf(state, line, shot) {
   if (!line.look) return 'notMade';
   if (shot && shot.state !== 'none') return shot.state;
+  if (line.look === 'screen' && line.inVideo) return 'ready'; // after Next: Post the page is in the video; the shot of the old version is not needed
   const av = state.availability[line.look];
   if (INSTANT.has(line.look) && av?.available !== false) return 'ready';
   if (av?.available === false && WAITING.has(av.waits)) return 'waits';
