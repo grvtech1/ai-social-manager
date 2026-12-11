@@ -55,18 +55,22 @@
 .mk-mode { display: inline-flex; margin-left: auto; padding: 3px; border-radius: 12px; background: var(--well); }
 .mk-mode button { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 9px; font-weight: 700; font-size: 13px; color: var(--muted); white-space: nowrap; transition: background-color .16s var(--ease), color .16s var(--ease); }
 .mk-mode button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(17,17,17,.1); }
-.mk-mode button:hover:not([disabled]) { color: var(--ink); }
+.mk-mode button:hover:not([disabled]):not([aria-disabled="true"]) { color: var(--ink); }
 .mk-mode button[disabled] { cursor: not-allowed; }
 .mk-one { margin: 0 0 12px; padding: 12px 14px; border-radius: 16px; background: var(--card); box-shadow: var(--sh); }
 .mk-oneh { font-weight: 900; font-size: 13px; }
 .mk-one ul { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; list-style: none; margin: 8px 0 10px; }
 .mk-onebtn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 4px 10px 4px 4px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--card); font-weight: 700; font-size: 13px; text-align: left; transition: border-color .16s var(--ease); }
-.mk-onebtn:hover:not([disabled]) { border-color: var(--ink); }
+.mk-onebtn:hover:not([disabled]):not([aria-disabled="true"]) { border-color: var(--ink); }
 .mk-onebtn[disabled] { background: var(--paper); border-style: dashed; color: var(--muted); cursor: not-allowed; }
 .mk-onebtn[disabled] img { filter: grayscale(1); opacity: .45; }
 .mk-one .mk-off { display: block; margin-top: 4px; font-size: 11.5px; color: var(--ink2); }
 .mk-hand { display: inline-block; padding: 1px 6px; border-radius: 5px; background: var(--well); color: var(--ink2); font-size: 11px; font-weight: 700; white-space: nowrap; }
 .mk-note-row { display: grid; gap: 6px; margin-bottom: 12px; }
+.mk-plan { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; font-weight: 700; font-size: 13.5px; }
+/* a control that waits (a change is on its way, or its reason shows beside it) is aria-disabled: it looks off but keeps the focus */
+.make-page .btn[aria-disabled="true"] { background: var(--well); border: 1.5px dashed var(--dash); color: var(--muted); cursor: not-allowed; transform: none; }
+.make-page [aria-disabled="true"] { cursor: not-allowed; }
 .mk-own { align-items: center; }
 .mk-skip { list-style: none; padding-left: 12px; font-size: 12.5px; color: var(--ink2); }
 .mk-err { display: flex; align-items: flex-start; gap: 6px; padding: 8px 10px; border-radius: 10px; background: var(--red-bg); color: var(--red); font-size: 12.5px; font-weight: 700; }
@@ -166,14 +170,14 @@
 .mk-tile:focus-visible { outline: none; }
 .mk-tile:focus-visible .mk-tfr { outline: 3px solid var(--blue); outline-offset: 3px; }
 .mk-tfr { aspect-ratio: 3 / 4; border-radius: 12px; transition: transform .2s var(--ease), box-shadow .2s var(--ease); }
-.mk-tile:hover:not([disabled]) .mk-tfr { transform: translateY(-2px); box-shadow: 0 0 0 1px rgba(17,17,17,.1), 0 12px 22px -14px rgba(17,17,17,.4); }
+.mk-tile:hover:not([disabled]):not([aria-disabled="true"]) .mk-tfr { transform: translateY(-2px); box-shadow: 0 0 0 1px rgba(17,17,17,.1), 0 12px 22px -14px rgba(17,17,17,.4); }
 .mk-opt.on .mk-tfr { box-shadow: 0 0 0 3px var(--ink); }
 .mk-tile[disabled] { cursor: not-allowed; }
 .mk-opt.dim .mk-tfr img { filter: grayscale(1); opacity: .45; }
 .mk-est { position: absolute; right: 6px; top: 6px; z-index: 1; padding: 1px 6px; border-radius: 5px; background: var(--card); color: var(--ink); font-family: Mono, monospace; font-size: 10.5px; box-shadow: 0 0 0 1px rgba(17,17,17,.08); }
 .mk-est.unk { background: var(--warn-bg); color: var(--warn-ink); }
-.mk-nm { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 7px; font-weight: 900; font-size: 13px; }
-.mk-use { flex: none; padding: 2px 6px; border-radius: 5px; background: var(--yellow); font-size: 10.5px; font-weight: 900; }
+.mk-nm { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-weight: 900; font-size: 13px; }
+.mk-use { position: absolute; left: 6px; bottom: 6px; z-index: 1; padding: 2px 6px; border-radius: 5px; background: var(--yellow); color: var(--ink); font-size: 10.5px; font-weight: 900; box-shadow: 0 0 0 1.5px var(--ink); }
 .mk-ds { margin-top: 1px; font-size: 12px; color: var(--muted); }
 .mk-off { margin-top: 6px; font-size: 11.5px; line-height: 1.35; color: var(--warn-ink); }
 .mk-side { display: grid; gap: 8px; align-content: start; }
@@ -223,7 +227,8 @@
   .mk-prog { width: 100%; }
   .mk-next { align-items: flex-start; }
   .mk-next .mk-why { text-align: left; max-width: none; }
-  .mk-lookrow { flex-wrap: nowrap; width: 100%; overflow-x: auto; padding-bottom: 4px; }
+  .mk-lookrow { flex-wrap: nowrap; width: 100%; overflow-x: auto; padding: 0 28px 4px 0; mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); } /* the fading right edge says there is more */
+  .mk-lookrow:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
   .mk-mode { width: 100%; margin-left: 0; }
   .mk-mode button { flex: 1; justify-content: center; padding: 0 8px; font-size: 12.5px; }
   .mk-one ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }

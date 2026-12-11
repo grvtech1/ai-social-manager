@@ -7,6 +7,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { shotCards, segments } from './board.model.js';
 import { playSpans, playLength, clockText } from './play.model.js';
 import { voiceView } from './voice.view.js';
+import { offAttr } from './off.js';
 
 const M = STRINGS.make;
 const pct = (x) => `${Math.round(Math.min(100, Math.max(0, x)) * 100) / 100}%`;
@@ -42,9 +43,9 @@ export function frameView(card, { lang = '', cls = 'mk-fr' } = {}) {
 const stateWord = (card) => (card.kind === 'ready' ? M.state.ready : card.status?.label ?? '');
 
 /** One card. The selected card is pressed and is the one Tab stops on (the arrows move between cards). */
-export function shotCardView(card, { selected = false, lang = '', canWrite = true } = {}) {
+export function shotCardView(card, { selected = false, lang = '', canWrite = true, busy = false } = {}) {
   const retry = card.kind === 'failed'
-    ? html`<button type="button" class="btn sm mk-retry" data-retry="${card.lineId}"${canWrite ? '' : html` disabled`}>${icon('redo', { small: true })}${M.state.tryAgain}</button>` : '';
+    ? html`<button type="button" class="btn sm mk-retry" data-retry="${card.lineId}"${offAttr(!canWrite, busy)}>${icon('redo', { small: true })}${M.state.tryAgain}</button>` : '';
   return html`<li class="mk-cell"><button type="button" class="mk-shot${selected ? ' on' : ''}" data-shot="${card.lineId}" aria-pressed="${selected ? 'true' : 'false'}" tabindex="${selected ? '0' : '-1'}" aria-label="${fmt(M.shotAria, { n: card.n, look: card.lookLabel, state: stateWord(card) })}">${frameView(card, { lang })}<span class="mk-say"${langOf(lang)}>${card.text}</span><span class="mk-tm">${card.atText}</span></button>${retry}</li>`;
 }
 
@@ -55,9 +56,9 @@ export function stripView(state, selected) {
   return html`<div class="mk-tl"><span class="mk-tlh">${M.timeline}</span><svg class="mk-strip" role="img" aria-label="${M.timelineAria}">${segs}<line class="mk-ph" id="mk-ph" x1="0%" x2="0%" y1="0" y2="100%"/></svg><span class="mk-tle">${end ? `0:00 – ${clockText(end)}` : ''}</span></div>`;
 }
 
-/** The storyboard box: the cards, the strip and the voice. ui = { selected, peaks }. */
-export function boardView(state, { selected = null, peaks = null } = {}) {
-  const cards = shotCards(state).map((c) => shotCardView(c, { selected: c.lineId === selected, lang: state.lang, canWrite: state.canWrite }));
+/** The storyboard box: the cards, the strip and the voice. ui = { selected, peaks, busy }. */
+export function boardView(state, { selected = null, peaks = null, busy = false } = {}) {
+  const cards = shotCards(state).map((c) => shotCardView(c, { selected: c.lineId === selected, lang: state.lang, canWrite: state.canWrite, busy }));
   return html`<section class="mk-board" aria-label="${M.boardAria}"><div class="mk-scroll"><ul class="mk-shots mk-n${Math.min(8, state.lines.length)}">${cards}</ul></div>
 ${stripView(state, selected)}${voiceView(state, { peaks, selected })}</section>`;
 }

@@ -35,7 +35,74 @@ test('the page has the heading, the readout, Play all with its length, Next: Pos
     assert.ok(t.includes(s), s);
   }
   assert.ok(page(make()).includes('href="#/script/cnt_makefixture01"'), 'the stage track links back to Script');
-  assert.match(page(make()), /no two shots look the same/);
+});
+
+test('the hint says AI chose every look only when every line is an AI pick and none is Paper drawing (his hand pick)', () => {
+  assert.doesNotMatch(page(make()), /AI gave each line/, 'the fixture has his own Paper drawing on shot 5');
+  assert.ok(textOf(page(make())).includes('Each line is one shot. Change any shot below.'));
+  const allAi = make((m) => { Object.assign(m.lines[4], { look: 'text', source: 'ai' }); return m; });
+  assert.match(page(allAi), /AI gave each line the look that explains it best, so <b>no two shots look the same<\/b>/);
+  const aiRiso = make((m) => { m.lines[4].source = 'ai'; return m; });
+  assert.doesNotMatch(page(aiRiso), /AI gave each line/, 'a Paper drawing is never an AI pick, whatever the answer says');
+});
+
+test('Paper drawing is a hand pick only: the panel never shows AI PICK on it, even when the answer says source "ai"', () => {
+  const state = make((m) => { Object.assign(m.lines[4], { source: 'ai', reason: 'Steps read best as a drawing.', pickId: 'pck_x' }); return m; });
+  const t = textOf(String(detailView(state, selectedLine(state, 'l5'), {})));
+  assert.ok(t.includes('You chose this look'));
+  assert.ok(!t.includes('AI pick'));
+  assert.ok(!t.includes('Steps read best as a drawing.'));
+});
+
+test('the panel AI PICK carries no Undo: one plan pick covers every line, so the side "Undo last change" is the shot\'s undo', () => {
+  const state = make();
+  assert.doesNotMatch(String(detailView(state, selectedLine(state, 'l4'), {})), /data-undo=/);
+});
+
+test('a Mix that left lines out does not claim "no two shots look the same"', () => {
+  const bar = textOf(String(looksBarView(make(), { note: { kind: 'mix', pickId: 'pck_2', text: 'Mixed so no two shots look the same.', skipped: ['AI clip left out: the Kaggle hours are used up.'] } })));
+  assert.ok(!bar.includes('no two shots look the same'), bar);
+  assert.ok(bar.includes('Mixed the looks, except what is listed here.'));
+  assert.ok(bar.includes('AI clip left out'));
+  const full = textOf(String(looksBarView(make(), { note: { kind: 'mix', pickId: 'pck_2', text: 'Mixed so no two shots look the same.', skipped: [] } })));
+  assert.ok(full.includes('Mixed so no two shots look the same.'));
+});
+
+test('lines with no look: a visible "Pick looks for them" button (nothing is planned just by opening); off on the phone', () => {
+  const need = make((m) => { m.unplanned = 2; return m; });
+  const bar = String(looksBarView(need, {}));
+  assert.ok(textOf(bar).includes('2 lines have no look yet.'));
+  assert.match(bar, /<button type="button" class="btn sm" data-act="plan">Pick looks for them<\/button>/);
+  assert.ok(textOf(String(looksBarView(make((m) => { m.unplanned = 1; return m; }), {}))).includes('1 line has no look yet.'));
+  assert.match(String(looksBarView(make((m) => { m.unplanned = 2; m.canWrite = false; return m; }), {})), /data-act="plan" disabled/);
+  assert.doesNotMatch(String(looksBarView(make(), {})), /data-act="plan"/);
+});
+
+test('while a change is on its way the controls are aria-disabled, not disabled, so the focus stays on them through the redraw', () => {
+  const state = make();
+  const sel = String(detailView(state, selectedLine(state, 'l4'), { busy: true }));
+  assert.match(sel, /data-act="remake" aria-disabled="true"/);
+  assert.match(sel, /data-look="face"[^>]* aria-disabled="true"/);
+  const bar = String(looksBarView(state, { busy: true, note: { kind: 'mix', pickId: 'pck_2', text: 'x', skipped: [] } }));
+  assert.match(bar, /data-mode="mix"[^>]* aria-disabled="true"/);
+  assert.match(bar, /data-undo="pck_2" aria-disabled="true"/, 'the note Undo too: a double click cannot undo twice');
+  const one = String(looksBarView(state, { busy: true, note: { kind: 'one', pickId: 'pck_3', text: 'x' } }));
+  assert.match(one, /data-undo="pck_3" aria-disabled="true"/);
+  const failed = make((m) => { Object.assign(m.shots[1], { state: 'failed', error: { message: 'x', fix: 'y' } }); return m; });
+  assert.match(String(boardView(failed, { busy: true })), /data-retry="l2" aria-disabled="true"/, 'each shot\'s Try again too');
+  assert.doesNotMatch(sel, /data-(act="remake"|act="undo"|look="face")[^>]* disabled[\s>]/, 'not disabled outright on the laptop while busy');
+  assert.doesNotMatch(bar, /data-(mode="mix"|mode="one"|undo="pck_2")[^>]* disabled[\s>]/);
+});
+
+test('the side buttons keep the focus when they cannot be used for a reason (aria-disabled + the reason), disabled only on the phone', () => {
+  const queued = make();
+  const side = String(detailView(queued, selectedLine(queued, 'l8'), {}));
+  assert.match(side, /data-act="remake" aria-disabled="true" aria-describedby="mk-remake-why"/);
+  assert.match(side, /data-act="undo" aria-disabled="true"/, 'no change yet this session');
+});
+
+test('the looks row can be reached and scrolled with the keys at 390 (tabindex 0 and a name)', () => {
+  assert.match(String(looksBarView(make(), {})), /<ul class="mk-lookrow" tabindex="0" aria-label="Looks in this video and how many shots use each">/);
 });
 
 test('Next: Post names the shots that are not made yet', () => {
@@ -66,8 +133,7 @@ test('a shot card: number badge, look tag, frame, line, time; the selected one i
 test('making shows a progress bar and its words; queued shows "after shot 7"', () => {
   const cards = shotCards(make());
   const making = String(shotCardView(cards[6], {}));
-  assert.ok(textOf(making).includes('Making'));
-  assert.ok(textOf(making).includes('62% · about 1 min'));
+  assert.match(making, /class="mk-ot">Making 62%<\/span><span class="mk-od">about 1 min<\/span>/);
   assert.match(making, /width="62%"/);
   assert.match(making, /role="progressbar"[^>]*aria-valuenow="62"/);
   assert.ok(textOf(String(shotCardView(cards[7], {}))).includes('after shot 7'));
@@ -126,6 +192,9 @@ test('tiles: In use badge, the time label, Paper drawing last with "Pick by hand
   const state = make();
   const markup = String(optionsView(optionTiles(state, selectedLine(state, 'l4')), {}));
   assert.ok(textOf(markup).includes('In use'));
+  const on = markup.split('<li').find((p) => p.includes('mk-opt on'));
+  assert.match(on, /mk-tfr[^>]*>(?:(?!mk-nm).)*class="mk-use">In use</s, 'In use sits on the frame, not beside the name');
+  assert.doesNotMatch(on, /mk-nm">(?:(?!<\/span><\/span>).)*mk-use/s);
   assert.ok(textOf(markup).includes('about 1 min'));
   const items = markup.split('<li').slice(1);
   assert.match(items.at(-1), /data-look="riso"/);

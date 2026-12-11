@@ -45,8 +45,9 @@ function makingStatus(shot) {
   const m = shot?.minutesLeft ?? null;
   const pct = shot?.progress ?? null;
   if (pct === null) return { title: ST.makingDots, detail: m ? fmt(ST.timeOnly, { m }) : '', label: [ST.makingDots, m ? fmt(ST.timeOnly, { m }) : ''].filter(Boolean).join(' ') };
-  const detail = m ? fmt(ST.pctTime, { pct, m }) : fmt(ST.pct, { pct });
-  return { title: ST.making, detail, label: `${ST.making} ${detail}` };
+  const title = fmt(ST.makingPct, { pct }); // "Making 62%" over "about 1 min": the chip fits two lines at 1280
+  const detail = m ? fmt(ST.timeOnly, { m }) : '';
+  return { title, detail, label: detail ? `${title} · ${detail}` : title };
 }
 
 /** The words on the card for its state: { title, detail, fix, action, label } (label = the full sentence for screen readers). */

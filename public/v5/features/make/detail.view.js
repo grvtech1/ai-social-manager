@@ -9,6 +9,7 @@ import { shotCards, timeText } from './board.model.js';
 import { optionTiles, sideButtons } from './shot.model.js';
 import { frameView } from './board.view.js';
 import { optionsView } from './options.view.js';
+import { offAttr } from './off.js';
 
 const M = STRINGS.make;
 const langOf = (lang) => (lang ? html` lang="${lang}"` : '');
@@ -21,9 +22,15 @@ const spanText = (line) => {
   return line.timeApprox ? fmt(M.about, { t: span }) : span;
 };
 
+/**
+ * Why this look. Paper drawing is his hand pick only, so it always reads as his choice, whatever the answer's source says.
+ * The AI PICK note has no Undo here: one plan pick covers every line, so undoing it from one shot would change the others;
+ * the side "Undo last change" is this shot's undo (P1D-PLAN section 4).
+ */
 function whyView(line) {
+  const mine = html`<p class="mk-mine">${icon('check', { small: true })}${M.youChose}</p>`;
+  if (line.look === 'riso' || line.source === 'owner') return mine;
   if (line.source === 'ai' && line.reason) return aiPick({ reason: line.reason });
-  if (line.source === 'owner') return html`<p class="mk-mine">${icon('check', { small: true })}${M.youChose}</p>`;
   return '';
 }
 
@@ -35,11 +42,12 @@ function shotBox(state, line) {
 
 function sideBox(state, line, { session, busy, error, remaking }) {
   const b = sideButtons(state, line, session);
-  const remakeOff = b.remake.disabled || busy || remaking === line.lineId;
+  const phone = !state.canWrite;
+  const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
   return html`<div class="box mk-side">
-<button type="button" class="btn sm" data-act="remake"${remakeOff ? html` disabled` : ''}${b.remake.reason ? html` aria-describedby="mk-remake-why"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
+<button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remake.reason ? html` aria-describedby="mk-remake-why"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
 ${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remake.reason}</p>` : ''}
-<button type="button" class="btn sm q" data-act="undo"${b.undo.disabled || busy ? html` disabled` : ''}>${icon('undo', { small: true })}${b.undo.label}</button>
+<button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>
 <p class="mk-note">${b.note}</p>${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${errorView(error)}</div>`;
 }
 

@@ -4,5 +4,5 @@ import { html } from '../core/html.js';
 import { icon } from './icons.js';
 import { STRINGS } from '../strings/en.js';
 
-/** { reason, undoId? } -> the note. No undoId, no Undo button. */
-export const aiPick = ({ reason, undoId = null }) => html`<div class="pick"><span class="k">${STRINGS.aiPick.tag}</span><span>${reason}</span>${undoId ? html`<button type="button" class="u" data-undo="${undoId}">${icon('undo', { small: true })}${STRINGS.aiPick.undo}</button>` : ''}</div>`;
+/** { reason, undoId?, busy? } -> the note. No undoId, no Undo button. busy: a change is on its way (aria-disabled, keeps focus). */
+export const aiPick = ({ reason, undoId = null, busy = false }) => html`<div class="pick"><span class="k">${STRINGS.aiPick.tag}</span><span>${reason}</span>${undoId ? html`<button type="button" class="u" data-undo="${undoId}"${busy ? html` aria-disabled="true"` : ''}>${icon('undo', { small: true })}${STRINGS.aiPick.undo}</button>` : ''}</div>`;

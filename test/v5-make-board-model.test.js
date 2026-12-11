@@ -29,8 +29,9 @@ test('ready, making and queued states come from the shots; the queued one is "Ne
   assert.deepEqual(cards.map((c) => c.kind), ['ready', 'ready', 'ready', 'ready', 'ready', 'ready', 'making', 'queued']);
   assert.equal(cards[3].img, '/v5/looks/d3b.jpg');
   assert.equal(cards[6].progress, 62);
-  assert.equal(cards[6].status.title, 'Making');
-  assert.equal(cards[6].status.detail, '62% · about 1 min');
+  assert.equal(cards[6].status.title, 'Making 62%', 'the percent sits in the title so the chip fits two lines at 1280');
+  assert.equal(cards[6].status.detail, 'about 1 min');
+  assert.equal(cards[6].status.label, 'Making 62% · about 1 min');
   assert.equal(cards[7].look, '3d', 'a queued shot is a heavy look: Your face is instant and never queued');
   assert.equal(cards[7].status.title, 'Next');
   assert.equal(cards[7].status.detail, 'after shot 7');

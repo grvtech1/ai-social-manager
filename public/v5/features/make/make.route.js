@@ -17,6 +17,7 @@ import { looksBarView } from './looks-bar.view.js';
 import { detailView } from './detail.view.js';
 import { loadingView, errorView, stateView, bandsView } from './states.view.js';
 import { playView, playClockText, playPercent } from './play.view.js';
+import { isOff } from './off.js';
 
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
@@ -66,7 +67,7 @@ export async function mount(view, route) {
     into('#mk-head', headView(state, ui));
     into('#mk-bands', bandsView(state, ui));
     into('#mk-looks', looksBarView(state, ui));
-    into('#mk-board', boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks }));
+    into('#mk-board', boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks, busy: ui.busy }));
     into('#mk-sel', detailView(state, line, ui));
     into('#mk-play', ui.playOpen ? playView(state, { index: ui.playIndex, t: ui.playMarkT, playing: ui.playing }) : '');
     $('.mk-tl')?.classList.toggle('playing', ui.playOpen);
@@ -228,7 +229,7 @@ export async function mount(view, route) {
   function onClick(ev) {
     const t = ev.target;
     const el = t.closest('[data-shot],[data-seg],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act]');
-    if (!el || el.disabled || !state) return;
+    if (!el || isOff(el) || !state) return;
     const d = el.dataset;
     if ('shot' in d) select(d.shot);
     else if ('seg' in d) select(d.seg, { focus: true });

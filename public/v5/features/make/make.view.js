@@ -12,6 +12,7 @@ import { looksBarView } from './looks-bar.view.js';
 import { detailView } from './detail.view.js';
 import { stateView, bandsView } from './states.view.js';
 import { playView } from './play.view.js';
+import { offAttr } from './off.js';
 
 const M = STRINGS.make;
 const MAKE_STAGE = 1; // Script, Make or Record, Edit, Post
@@ -23,10 +24,13 @@ export const makeTopView = ({ title, lang, id }) => html`<div class="ptop"><a cl
 /** '7 and 8', '5, 7 and 8'. */
 const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
 
+/** "AI gave each line..." only when AI chose every look; Paper drawing is always his hand pick, so it never counts as AI. */
+const allByAi = (lines) => lines.length > 0 && lines.every((l) => l.source === 'ai' && l.look !== 'riso');
+
 function hintView(state, note) {
   const said = note?.notes?.[0];
   if (said) return html`<p class="mk-hint">${said}</p>`;
-  if (looksDiffer(state.lines)) return html`<p class="mk-hint">${M.hintA}<b>${M.hintB}</b>${M.hintC}</p>`;
+  if (allByAi(state.lines) && looksDiffer(state.lines)) return html`<p class="mk-hint">${M.hintA}<b>${M.hintB}</b>${M.hintC}</p>`;
   return html`<p class="mk-hint">${M.hintPlain}</p>`;
 }
 
@@ -42,7 +46,7 @@ export function headView(state, { note = null, busy = false } = {}) {
   const rest = heavyNotMade(state).length > 0 && state.canWrite;
   const length = clockText(playLength(playSpans(state)));
   return html`<section class="mk-head"><div class="mk-htext"><h2>${M.heading}</h2>${hintView(state, note)}</div>
-<div class="mk-acts"><div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span>${rest ? html`<button type="button" class="btn sm" data-act="rest"${busy ? html` disabled` : ''}>${M.makeRest}</button>` : ''}</div>
+<div class="mk-acts"><div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span>${rest ? html`<button type="button" class="btn sm" data-act="rest"${offAttr(false, busy)}>${M.makeRest}</button>` : ''}</div>
 <button type="button" class="btn" data-act="play"${state.lines.length ? '' : html` disabled`}>${icon('play', { small: true })}${fmt(M.playAll, { length })}</button>
 <div class="mk-next"><button type="button" class="btn k" data-act="next" disabled aria-describedby="mk-next-why">${M.next}${icon('arrow', { small: true })}</button><p class="mk-why" id="mk-next-why">${nextWhy(state)}</p></div></div></section>`;
 }
@@ -54,7 +58,7 @@ export function makePageView(state, ui = {}) {
   if (other) return html`<div class="wrap make-page">${top}${other}</div>`;
   const line = selectedLine(state, ui.selected);
   return html`<div class="wrap make-page">${top}${headView(state, ui)}${bandsView(state, ui)}${looksBarView(state, ui)}
-${boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks ?? null })}
+${boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks ?? null, busy: ui.busy === true })}
 ${detailView(state, line, ui)}<p class="mk-keys">${M.keys}</p>
 ${ui.playOpen ? playView(state, { index: ui.playIndex ?? 0, t: ui.playT ?? 0, playing: ui.playing === true }) : ''}</div>`;
 }

@@ -26,7 +26,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = Object.freeze({ '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.json': 'application/json; charset=utf-8' });
 const VIOLET = '(() => { const hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2; if (mx === mn) return [0, 0, l]; const d = mx - mn; const s = l > .5 ? d / (2 - mx - mn) : d / (mx + mn); const h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) * 60 : mx === g ? ((b - r) / d + 2) * 60 : ((r - g) / d + 4) * 60; return [h, s, l]; }; const bad = []; for (const e of document.querySelectorAll("#view *")) { const cs = getComputedStyle(e); for (const p of ["color", "background-color", "border-top-color", "outline-color", "fill", "stroke"]) { const m = cs[p] && cs[p].match(/rgba?\\((\\d+), (\\d+), (\\d+)(?:, ([\\d.]+))?\\)/); if (!m || (m[4] !== undefined && Number(m[4]) === 0)) continue; const [h, s, l] = hsl(+m[1], +m[2], +m[3]); if (h >= 250 && h <= 330 && s >= .3 && l > .1 && l < .8) bad.push(e.tagName + "." + e.className + " " + p + " " + cs[p]); } } return bad.slice(0, 10); })()';
 // A button, chip or tag whose words run onto a second line or past its edge (text node rects on more than one row).
-const WRAPPED = '[...document.querySelectorAll("#view .btn, #view .mk-mode button, #view .tag, #view .mk-chip, #view .mk-use, #view .mk-hand, #view .pick .u, #view .st")].filter((e) => e.offsetParent).filter((e) => { const tops = new Set(); const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { if (!n.textContent.trim() || n.parentElement.closest(".mk-th")) continue; const r = document.createRange(); r.selectNodeContents(n); for (const b of r.getClientRects()) tops.add(Math.round(b.top / 4)); } return tops.size > 1 || e.scrollWidth > e.clientWidth + 1; }).map((e) => e.textContent.trim())';
+// Rows are text rects whose middles are more than 8 px apart (a count beside a label sits a pixel or two off, not a row).
+const WRAPPED = '[...document.querySelectorAll("#view .btn, #view .mk-mode button, #view .tag, #view .mk-chip, #view .mk-use, #view .mk-hand, #view .pick .u, #view .st")].filter((e) => e.offsetParent).filter((e) => { const mids = []; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { if (!n.textContent.trim() || n.parentElement.closest(".mk-th")) continue; const r = document.createRange(); r.selectNodeContents(n); for (const b of r.getClientRects()) if (b.width > 0) mids.push(b.top + b.height / 2); } mids.sort((a, b) => a - b); const rows = mids.filter((m, i) => i === 0 || m - mids[i - 1] > 8).length; return rows > 1 || e.scrollWidth > e.clientWidth + 1; }).map((e) => e.textContent.trim())';
 const REFUSED = Object.freeze({ code: 'shot_queue_full', message: 'Three shots of this video are waiting already.', hint: 'Wait for one to finish, then make this shot again.' });
 
 /** The make answer after a remake of lineId: that shot waits behind shot 7 (the job making now). */
@@ -176,7 +177,8 @@ describe('v5 Make in the browser', { skip }, () => {
     await guards();
     assert.equal(await evalJs('[...document.querySelectorAll(".mk-shot img")].filter((i) => i.naturalWidth > 0).length'), 8, 'every card shows a real frame');
     assert.equal(await text('[data-shot="l8"] .mk-sc'), 'Next after shot 7');
-    assert.equal(await text('[data-shot="l7"] .mk-sc'), 'Making 62% · about 1 min');
+    assert.equal(await text('[data-shot="l7"] .mk-sc .mk-ot'), 'Making 62%');
+    assert.equal(await text('[data-shot="l7"] .mk-sc .mk-od'), 'about 1 min');
     assert.equal(await evalJs('getComputedStyle(document.querySelector("[data-shot=\\"l8\\"] .mk-sc")).backgroundColor'), 'rgb(255, 255, 255)', 'a solid paper chip');
     assert.ok(callsTo(`GET /api/content/${ID}/make`).length >= 1);
     await shoot('make-1440.png', 1440, 900);
@@ -211,7 +213,7 @@ describe('v5 Make in the browser', { skip }, () => {
     const [mix] = callsTo(`POST /api/content/${ID}/looks/mix`);
     assert.deepEqual(mix.body, { mode: 'mix', revs: { l1: 2, l2: 2, l3: 2, l4: 2, l5: 3, l6: 2, l7: 2, l8: 2 } });
     assert.equal((await text('.mk-note-row .pick .k')).toLowerCase(), 'ai pick');
-    assert.ok((await text('.mk-note-row')).includes('Mixed so no two shots look the same.'));
+    assert.ok((await text('.mk-note-row')).includes('Mixed the looks, except what is listed here.'), 'a Mix that left a line out does not claim "no two shots look the same"');
     assert.ok((await text('.mk-skip')).includes('AI clip left out'));
     await click('.mk-note-row [data-undo="pck_fixture00000002"]');
     await wait('document.querySelector(".mk-note-row")?.textContent.includes("Put back as it was.")');
@@ -252,7 +254,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-sc")?.textContent.includes("after shot 7")');
     const [r] = callsTo(`POST /api/content/${ID}/shots/l2/remake`);
     assert.deepEqual(r.body, {});
-    assert.equal(await evalJs('document.querySelector("[data-act=\\"remake\\"]").disabled'), true, 'off while it waits');
+    assert.equal(await evalJs('document.querySelector("[data-act=\\"remake\\"]").getAttribute("aria-disabled")'), 'true', 'off while it waits (and still focusable)');
     assert.equal(await text('#mk-remake-why'), 'This shot is being made now.');
     const before = callsTo(`GET /api/content/${ID}/make`).length;
     await sleep(3400);
