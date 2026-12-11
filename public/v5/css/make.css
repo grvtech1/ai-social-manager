@@ -122,7 +122,7 @@
 .mk-seg.lk-text rect { stroke-dasharray: 4 3; }
 .mk-seg.lk-3d rect { fill: var(--blue); }
 .mk-seg.lk-3d text { fill: #fff; }
-.mk-seg.lk-screen rect { fill: var(--paper); }
+.mk-seg.lk-screen rect { fill: var(--dash-soft); }
 .mk-seg.lk-riso rect { fill: var(--pink); }
 .mk-seg.lk-clip rect { fill: var(--mint); }
 .mk-seg.on rect { stroke: var(--ink); stroke-width: 4; }
