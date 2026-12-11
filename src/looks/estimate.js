@@ -41,7 +41,7 @@ function oldestFirst(list) {
   return list.map((s, i) => ({ s, t: times[i], i })).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.s);
 }
 
-const runsWord =(k) => `${k} earlier run${k === 1 ? '' : 's'}`;
+const runsWord = (k) => `${k} earlier run${k === 1 ? '' : 's'}`;
 
 export function estimateLook({ look, shotSeconds, samples }) {
   if (INSTANT_LOOKS.includes(look)) return freeze({ minutes: 0, label: 'ready', basis: 'instant', samples: 0 });

@@ -13,7 +13,7 @@ import { LOOK_KEYS } from './catalog.js';
 const DISK_NEED_GB = 3; // the render floor of src/ops/prune.js (MIN_FREE_BYTES)
 const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
 const DEFAULT_MAKERS = Object.freeze(['face', 'text', 'screen']); // the looks that have a shot maker today (D3); 3D, Paper and AI clip follow in D5 to D7
-const FREE_GB =/\(([\d.]+) GB free\)/;
+const FREE_GB = /\(([\d.]+) GB free\)/;
 const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'Puppeteer', python: 'Python', rhubarb: 'Rhubarb (the mouth timing tool)', rig: 'the presenter rig' });
 
 const bad = (reason, fix, waits = 'setup') => ({ state: 'bad', reason, fix, waits });
