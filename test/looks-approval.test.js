@@ -1,6 +1,6 @@
 // P1D D2: nothing on the Make screen takes an approval back. After Mix, One look, a pick for one line, Undo and every read, an
 // approved video keeps its approval (revoked_at stays NULL), its approved version, its scheduled post and its version count.
-// Only "Next: Post" (PR D8) makes a new version. (A remake of one shot joins this test when D3 adds the route.)
+// Only "Next: Post" (PR D8) makes a new version. (A remake of one shot, and its job, are the last test: PR D3.)
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,6 +9,9 @@ import { createRouter, fail } from '../src/web/http.js';
 import { registerLooks } from '../src/web/api-looks.js';
 import { registerAiPicks } from '../src/web/api-ai-picks.js';
 import { registerLooksMake } from '../src/web/api-looks-make.js';
+import { registerShotsMake } from '../src/web/api-shots-make.js';
+import { claimNext, fail as fail_ } from '../src/jobs/queue.js';
+import { shotRenderJob } from '../src/jobs/shot-render-job.js';
 import { quiet } from './p1b-fixtures.js';
 import { OK_CHECKS, SIGNAL_DEPS, setupScript, approveAndSchedule, approvalState } from './looks-make-helpers.js';
 
@@ -83,4 +86,26 @@ test('a Mix that is refused (stale, unavailable look) changes no approval either
   assert.equal((await f.call('POST', '/looks/mix', { mode: 'mix', revs: { s1: 9 } })).status, 409);
   assert.equal((await f.call('POST', '/looks/mix', { mode: 'one', look: '3d', revs: await f.revs() })).status, 409);
   assert.equal(approvalState(f.db, f.id), before);
+});
+
+test('a remake of one shot, and the job it makes (here one that fails), take no approval back and add no version', async () => {
+  const f = approvedVideo();
+  const router = createRouter();
+  const ctx = { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet };
+  registerShotsMake(router, ctx, registerLooksMake(router, ctx, { checks: () => OK_CHECKS, deps: SIGNAL_DEPS }));
+  const withoutJobs = () => { const s = JSON.parse(approvalState(f.db, f.id)); delete s.jobs; return JSON.stringify(s); };
+  const before = withoutJobs();
+  const pick = await f.call('PUT', '/looks/s1', { look: 'screen', rev: (await f.revs()).s1 });
+  assert.equal(pick.status, 200);
+  const afterPick = withoutJobs();
+  assert.equal(afterPick, before);
+  const remade = await call(router, 'POST', `/api/content/${f.id}/shots/s1/remake`, {});
+  assert.equal(remade.status, 202);
+  assert.equal((await call(router, 'POST', `/api/content/${f.id}/shots/s2/remake`, { look: 'text' })).status, 200);
+  assert.equal(withoutJobs(), before, 'after the remakes');
+  const job = claimNext(f.db, 'w', 60_000);
+  await shotRenderJob({ db: f.db, settings: f.settings, payload: job.payload, log: () => {} }).catch((err) => fail_(f.db, job.id, err));
+  assert.equal(f.db.get('SELECT status FROM jobs WHERE id = ?', job.id).status, 'failed', 'the video has no page to show: the job fails plainly');
+  assert.equal(withoutJobs(), before, 'after the job');
+  assert.equal(f.db.get("SELECT revoked_at FROM approvals WHERE id = 'apr_d2'").revoked_at, null);
 });
