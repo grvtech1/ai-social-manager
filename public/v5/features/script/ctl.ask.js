@@ -29,16 +29,20 @@ export function askActions(ctx, looks) {
   /** After a job: read the new script, and plan its lines once. Returns false when it ended without a new script. */
   async function finishJob(outcome, errorKey) {
     if (outcome === 'stopped' || !ctx.alive) return;
-    if (outcome === 'timeout') {
-      await ctx.reload(); // the screen must not stay on what it saw before the wait
-      if (ctx.alive) ctx.update({ askBusy: false, stateBusy: false, stillWriting: true, stateError: stillWriting });
+    const read = await ctx.reload(); // after the wait too: the screen must not stay on what it saw before it
+    if (!ctx.alive) return;
+    if (outcome === 'timeout' && (!read || ctx.state?.script.state === 'writing')) {
+      ctx.update({ askBusy: false, stateBusy: false, stillWriting: true, stateError: stillWriting });
       return;
     }
-    ctx.planTried = false;
-    await ctx.reload();
-    if (!ctx.alive) return;
     if (errorKey === 'askError') ctx.focusSel = '#ask-text'; // the box was disabled while it wrote: the hint waits for the redraw that enables it
-    ctx.update({ askBusy: false, stateBusy: false, askText: '', askStep: 'edit', fixStep: null, undone: false, noteMessage: '', noteError: '' });
+    await adopt();
+  }
+
+  /** The new script is loaded: free the boxes, forget the old words and plan its lines once. */
+  async function adopt() {
+    ctx.planTried = false;
+    ctx.update({ askBusy: false, stateBusy: false, stillWriting: false, stateError: '', askText: '', askStep: 'edit', fixStep: null, undone: false, noteMessage: '', noteError: '' });
     await looks.maybePlan();
   }
 
@@ -95,8 +99,8 @@ export function askActions(ctx, looks) {
   async function reloadScript() {
     const read = await ctx.reload();
     if (!read || !ctx.alive || !ctx.ui.stillWriting) return;
-    const writing = ctx.state?.script.state === 'writing';
-    ctx.update({ stillWriting: writing, stateError: writing ? ctx.ui.stateError : '' });
+    if (ctx.state?.script.state === 'writing') return; // still being written: the message stays
+    await adopt(); // the job is done while he waited: the same as a job that finished in time
   }
 
   /** The state panel's button: write, retry (a new script), or reload. A script that exists, or an OK, means the strip first. */

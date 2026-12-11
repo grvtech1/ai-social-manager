@@ -146,6 +146,44 @@ test('after the wait ran out: no second rewrite can start, and Reload (when the 
   assert.equal(env.ctl.state.script.state, 'ready');
 });
 
+test('Reload after the wait ran out finds the new script: it is adopted like a finished job (the box is emptied, its lines are planned once)', async () => {
+  const env = await started();
+  env.ctl.askInput('Make it 30 s');
+  env.ctl.ask();
+  const done = env.ctl.askConfirm();
+  await settle();
+  await env.tick(); await env.tick(); await env.tick();
+  await done;
+  assert.equal(env.ctl.ui.stillWriting, true);
+  const plans = env.calls('plan').length;
+  finish(env);
+  await env.ctl.fix('reload');
+  await settle();
+  assert.equal(env.ctl.ui.stillWriting, false);
+  assert.equal(env.ctl.ui.askText, '', 'the old words are gone');
+  assert.equal(env.calls('plan').length, plans + 1, 'the new script gets its looks planned');
+});
+
+test('the wait ran out but the script is done by the last look: it is adopted at once, no "still writing" message', async () => {
+  const env = await started();
+  env.ctl.askInput('Make it 30 s');
+  env.ctl.ask();
+  const plans = env.calls('plan').length;
+  const done = env.ctl.askConfirm();
+  await settle();
+  await env.tick(); await env.tick();
+  env.impl.looks = async () => ({ script: { state: 'writing' } }); // the polls still say writing ...
+  finish(env); // ... but the script is there when the screen reads it again
+  await env.tick();
+  await done;
+  assert.equal(env.ctl.ui.stillWriting, false);
+  assert.equal(env.ctl.ui.stateError, '');
+  assert.equal(env.ctl.ui.askBusy, false);
+  assert.equal(env.ctl.ui.askText, '');
+  assert.equal(env.ctl.state.script.state, 'ready');
+  assert.equal(env.calls('plan').length, plans + 1);
+});
+
 test('a screen that was left waiting and timed out while its reload failed keeps the box and Write locked, with a Reload in sight', async () => {
   const env = await started();
   env.ctl.askInput('Make it 30 s');
