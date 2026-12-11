@@ -9,7 +9,7 @@ const { styleTokens } = await import('../src/moves/shared/motion.js');
 const { cardStyle } = await import('../src/media/card-style.js');
 const { Resvg } = await import('@resvg/resvg-js');
 const { fontPaths } = await import('../src/media/fonts.js');
-const { pickZone } = await import('../src/moves/layout.js');
+const { pickZone, rectsOverlap } = await import('../src/moves/layout.js');
 
 const FPS = 30;
 const D = 3.5;
@@ -113,4 +113,27 @@ test('entrance: the strip drops in. The top of the painted strip moves down betw
   const tops = [1, 2, 3, 4, 5, 6].map((f) => paintedTop(draw(move.frame(f / FPS, D, { text: SHORT }, tokens))));
   assert.ok(tops.every((t) => t !== null), `strip painted at every entrance frame: ${tops}`);
   assert.ok(tops[0] < tops[5], `strip is higher at frame 1 than at frame 6: ${tops}`);
+});
+
+// ── face check on real renders ────────────────────────────────────────────────────
+// Face rectangles measured on two real 1080x1920 renders (frames cut from the finished videos
+// 187-VIDEO-cursor-cc.mp4 at 20 s and 196-VIDEO-ai-bijli.mp4 at 12 s): the presenter's head, hair to chin, sits at
+// y 1250-1620 (centred) or y 1325-1625 (right), not at y 700-1500 as the nominal face zone says.
+const REAL_FACES = [['cursor render', { x: 390, y: 1250, w: 290, h: 370 }], ['bijli render', { x: 735, y: 1325, w: 235, h: 300 }]];
+
+test('face: at the spec position (y 1500-1620) the strip would cover the real presenter face', () => {
+  const size = move.size({ text: SHORT }, styleTokens(cardStyle('blue')));
+  const spec = { x: Math.round(540 - size.w / 2), y: 1500, w: size.w, h: size.h };
+  for (const [name, face] of REAL_FACES) assert.equal(rectsOverlap(spec, face), true, `${name}: spec position overlaps the face`);
+});
+
+test('face: given the real face rect, the engine never places the tape over the face', () => {
+  for (const [name, face] of REAL_FACES) {
+    for (const [style, tokens] of STYLES) {
+      for (const [caseName, params] of CASES) {
+        const spot = pickZone({ moveSize: move.size(params, tokens), faceRect: face, preferredZone: 'lower' });
+        if (spot) assert.equal(rectsOverlap(spot, face), false, `${name} ${style} ${caseName}: tape at ${JSON.stringify(spot)}`);
+      }
+    }
+  }
 });
