@@ -17,15 +17,16 @@ export async function loadPost(api, id) {
 /** GET /api/renders/:id/covers, or null when the video has no render yet. */
 export const loadCovers = async (api, renderId) => (renderId ? api('GET', `/api/renders/${enc(renderId)}/covers`) : null);
 
-/** The open AI cover picks of the video (what Undo can put back). Any failure is an empty list: Undo then clears the cover as before. */
+/**
+ * { picks, canWrite } from GET .../ai-picks: the open AI cover picks (what Undo can put back) and whether this is the laptop (true)
+ * or the phone (false). A failed or odd answer is no picks and canWrite null (unknown): the cover's own clear Undo then works as before.
+ */
 export const loadCoverPicks = async (api, id) => {
-  if (!id) return [];
+  const none = Object.freeze({ picks: [], canWrite: null });
+  if (!id) return none;
   const answer = await api('GET', `/api/content/${enc(id)}/ai-picks?kind=cover&open=true`).catch(() => null);
-  return Array.isArray(answer?.picks) ? answer.picks : [];
+  return Object.freeze({ picks: Array.isArray(answer?.picks) ? answer.picks : [], canWrite: typeof answer?.canWrite === 'boolean' ? answer.canWrite : null });
 };
-
-/** true on the laptop, false on the phone: the looks answer's own flag (P1B). Unreadable counts as the phone, so no Undo is offered by mistake. */
-export const loadCanWrite = async (api, id) => (await api('GET', `/api/content/${enc(id)}/looks`).catch(() => null))?.canWrite === true;
 
 export const postApi = (api) => Object.freeze({
   // Puts back what the AI chose; the server needs the video's id too (422 without it).

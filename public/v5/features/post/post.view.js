@@ -51,7 +51,7 @@ ${step === 'warn' ? confirmView({ title: C.warn, why: C.warnWhy, yes: C.confirm,
 }
 
 /** The cover choices (picture buttons; pressed = chosen), the AI PICK note with Undo, and (step 'warn') the "needs a new OK" strip. */
-export function coverView(model, { step = 'edit', error = '', canMake = false, making = false, pickId = null, canUndo = true } = {}) {
+export function coverView(model, { step = 'edit', error = '', canMake = false, making = false, pickId = null, canUndo = false } = {}) {
   if (!model.items.length) {
     const make = canMake ? html`<button type="button" class="btn sm y" data-cv="make"${making ? html` disabled aria-busy="true"` : ''}>${making ? V.making : V.make}</button>` : '';
     return html`<p class="empty">${V.none}</p>${make}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}`;

@@ -44,7 +44,7 @@ test('no covers, or a broken answer, gives an empty list (the page says so) and 
 });
 
 test('the cover view: picture buttons (pressed = chosen), the AI PICK note with Undo, and an empty state', () => {
-  const html = String(coverView(coverChoices(ANSWER)));
+  const html = String(coverView(coverChoices(ANSWER), { canUndo: true }));
   assert.equal((html.match(/class="cv/g) ?? []).length, 5);
   assert.match(html, /<button type="button" class="cv on"[^>]*data-run="R2" data-id="1B"[^>]*aria-pressed="true"/);
   assert.match(html, /<img src="\/files\/r\/covers\/R2\/cover-1B-pro\.png" alt=""/);
@@ -72,8 +72,8 @@ test('coverUndo: the open AI pick that made the cover now chosen, else null (the
 });
 
 test('the cover view: Undo carries the pick id when there is one, else the word cover', () => {
-  assert.match(String(coverView(coverChoices(ANSWER), { pickId: 'pck_cover00001' })), /data-undo="pck_cover00001"/);
-  assert.match(String(coverView(coverChoices(ANSWER), { pickId: null })), /data-undo="cover"/);
+  assert.match(String(coverView(coverChoices(ANSWER), { pickId: 'pck_cover00001', canUndo: true })), /data-undo="pck_cover00001"/);
+  assert.match(String(coverView(coverChoices(ANSWER), { pickId: null, canUndo: true })), /data-undo="cover"/);
   assert.doesNotMatch(String(coverView(coverChoices({ ...ANSWER, chosenBy: 'owner' }), { pickId: 'pck_cover00001' })), /data-undo/);
 });
 
@@ -83,6 +83,7 @@ test('the cover view on the phone: the AI PICK note stays, but there is no Undo 
   assert.match(phone, /The AI picked this cover/);
   assert.doesNotMatch(phone, /data-undo|Undo/);
   assert.match(String(coverView(coverChoices(ANSWER), { canUndo: true })), /data-undo="cover"/);
+  assert.doesNotMatch(String(coverView(coverChoices(ANSWER))), /data-undo/, 'no answer about the laptop yet: no Undo (fails closed)');
 });
 
 test('the cover view: the warning before a change on an approved video', () => {
