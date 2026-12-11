@@ -26,7 +26,9 @@ export function createScriptController(deps) {
   }
 
   /** Reload on a screen whose first load failed starts the screen (the plan and the watch too); anywhere else it only reads again. */
-  const fix = (action) => (action === 'reload' && ctx.state === null ? start() : asks.fix(action));
+  let starting = null; // a second click while the first start is on its way joins it instead of starting again
+  const restart = () => { starting ??= start().finally(() => { starting = null; }); return starting; };
+  const fix = (action) => (action === 'reload' && ctx.state === null ? restart() : asks.fix(action));
 
   /** Next: Make. Not while something is being saved or written: leaving then would lose the answer. */
   function next() {

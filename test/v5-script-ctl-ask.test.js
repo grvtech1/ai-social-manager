@@ -231,6 +231,26 @@ test('Try again after the first load failed starts the screen (plan and watch), 
   assert.equal(env.calls('plan').length, 1, 'the lines with no look get their one plan');
 });
 
+test('a double click on the Reload of a failed first load starts the screen once', async () => {
+  const env = makeEnv();
+  env.impl.load = async () => { throw apiError('Down', { status: 503 }); };
+  await env.ctl.start();
+  const d = deferred();
+  env.impl.load = () => d.promise;
+  const loads = env.calls('load').length;
+  const first = env.ctl.fix('reload');
+  const second = env.ctl.fix('reload');
+  await settle();
+  assert.equal(env.calls('load').length, loads + 1, 'one start, not two');
+  d.resolve({ looks: clone(FIXTURE.data), approved: false, scheduled: false });
+  await first;
+  await second;
+  assert.equal(env.calls('plan').length, 1, 'and the plan runs once');
+  delete env.impl.load;
+  await env.ctl.fix('reload'); // a Reload on a loaded screen only reads again
+  assert.equal(env.calls('plan').length, 1);
+});
+
 test('the wait for a job stops with the screen: nothing is scheduled after it closed while a look was on its way', async () => {
   const env = await started();
   const d = deferred();
