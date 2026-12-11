@@ -1,0 +1,77 @@
+// "Next: Post" (P1D D8), the pure part: the looks of the lines and the pages that were captured -> a NEW package. Nothing is
+// written here and the package it gets is never changed. It reuses the storyboard's applyChoice, so each look goes into the video
+// the way the storyboard puts it there:
+//   Your face  no b-roll, his face
+//   Text card  a big card made of the first words of the line (a line that already shows a card keeps it)
+//   Real screen  the page that was captured (a line that already shows a page keeps it; its asset id is the capture, not the preview)
+// 3D, Paper drawing and AI clip cannot go into the video yet: they are refused with a plain sentence, never dropped.
+import { AppError } from '../core/errors.js';
+import { applyChoice } from '../content/storyboard-job.js';
+import { withDisclosures } from '../content/presenter.js';
+import { usesAiClips } from '../content/presenter-actions.js';
+import { SHOT_ADAPTERS } from './availability.js';
+import { LOOKS } from './catalog.js';
+import { lookOfPoint } from './from-storyboard.js';
+
+const VALUE_MAX = 24; // motionSchema 'big' value
+const SUB_MAX = 80; // motionSchema 'big' sub
+const CARD_WORDS = 6; // as the card drawn on the Make screen (frames.js)
+const labelOf = (key) => LOOKS.find((l) => l.key === key)?.label ?? key;
+const cut = (text, max) => [...text].slice(0, max).join('').trim();
+
+/** '3' | '2 and 3' | '5, 7 and 8'. */
+const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
+
+/** The lines `[{ lineId, n, look }]` whose look has no way into the video yet. A line with no look is not one of them. */
+export const unsupportedShots = (lines) => Object.freeze(lines.filter((l) => l.look && !SHOT_ADAPTERS.includes(l.look)));
+
+/** "Shot 3 uses 3D, which cannot go into the video yet. Choose Your face, Text card or Real screen for it." */
+export function unsupportedMessage(shots) {
+  const byLook = new Map();
+  for (const s of shots) byLook.set(s.look, [...(byLook.get(s.look) ?? []), s.n]);
+  const parts = [...byLook].map(([look, ns]) => `${ns.length === 1 ? `Shot ${ns[0]} uses` : `Shots ${listText(ns)} use`} ${labelOf(look)}, which cannot go into the video yet.`);
+  const choices = SHOT_ADAPTERS.map(labelOf);
+  return `${parts.join(' ')} Choose ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)} for ${shots.length === 1 ? 'it' : 'them'}.`;
+}
+
+/** The big card of a line: the first words, the head (24 characters at most) as the value, the rest as the line under it. */
+export function textMotion(narration) {
+  const words = String(narration ?? '').split(/\s+/).filter(Boolean).slice(0, CARD_WORDS);
+  let head = [];
+  for (const word of words) {
+    if (head.length && [...[...head, word].join(' ')].length > VALUE_MAX) break;
+    head = [...head, word];
+  }
+  const value = cut(head.join(' '), VALUE_MAX);
+  const rest = cut([...words.join(' ')].slice([...head.join(' ')].length).join(''), SUB_MAX);
+  return { type: 'big', value, ...(rest ? { sub: rest } : {}) };
+}
+
+const noPage = (n) => new AppError('no_page_for_line', `Shot ${n} has no captured page to show.`, { status: 409, hint: 'Make this shot again, or choose another look for it.' });
+const isPage = (choice) => choice?.kind === 'page' && typeof choice.assetId === 'string' && choice.assetId.length > 0 && Boolean(choice.page);
+
+/** The storyboard choice that puts `look` on this scene, or null when the scene already shows that look. */
+function choiceFor(scene, look, n, pages) {
+  if (!look || lookOfPoint(scene, null).look === look) return null;
+  if (look === 'face') return { sceneId: scene.id, kind: 'face' };
+  if (look === 'text') return { sceneId: scene.id, kind: 'big', show: 'half', motion: textMotion(scene.narration) };
+  const page = pages[scene.id];
+  if (!isPage(page)) throw noPage(n);
+  return { ...page, sceneId: scene.id };
+}
+
+/**
+ * `looks` = [{ lineId, look }]; `pages` = { lineId: the page choice with its capture } for the lines that need one.
+ * -> a new package (the same scene objects where nothing changes). 409 look_unsupported / no_page_for_line.
+ */
+export function applyLooks({ pkg, looks, pages = {} }) {
+  const lookOf = new Map(looks.map((l) => [l.lineId, l.look]));
+  const lines = pkg.scenes.map((s, i) => ({ lineId: s.id, n: i + 1, look: lookOf.get(s.id) ?? null }));
+  const refused = unsupportedShots(lines);
+  if (refused.length) throw new AppError('look_unsupported', unsupportedMessage(refused), { status: 409 });
+  const choices = pkg.scenes.map((s, i) => choiceFor(s, lines[i].look, i + 1, pages)).filter(Boolean);
+  return choices.reduce(applyChoice, { ...pkg });
+}
+
+/** The disclosures that follow the scenes: the stock credit (the caller reads it for the new package) and AI video clips. */
+export const withLookDisclosures = (pkg, { stockFootage }) => withDisclosures(pkg, { stockFootage, syntheticVideo: usesAiClips(pkg) });
