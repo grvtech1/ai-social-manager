@@ -363,6 +363,7 @@ export const STRINGS = Object.freeze({
     leftPlusOne: 'about {m} min left + 1 shot with no history yet',
     leftPlusMany: 'about {m} min left + {k} shots with no history yet',
     noHistory: 'no history yet',
+    leftNone: 'nothing left to make',
     playAll: 'Play all · {length}',
     next: 'Next: Post',
     notMadeOne: 'Shot {list} is not made yet.',

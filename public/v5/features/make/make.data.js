@@ -105,7 +105,7 @@ export function estimatesOf(answer) {
   return Object.freeze({
     loaded: true,
     byLine: Object.freeze(byLine),
-    totals: Object.freeze({ remainingMinutes: Number.isInteger(t.remainingMinutes) && t.remainingMinutes > 0 ? t.remainingMinutes : null, unknownShots: int(t.unknownShots, 0) }),
+    totals: Object.freeze({ remainingMinutes: Number.isInteger(t.remainingMinutes) && t.remainingMinutes >= 0 ? t.remainingMinutes : null /* 0 = nothing left to make; null = no history */, unknownShots: int(t.unknownShots, 0) }),
   });
 }
 

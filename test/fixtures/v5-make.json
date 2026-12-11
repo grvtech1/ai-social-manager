@@ -19,12 +19,12 @@
       { "lineId": "l8", "n": 8, "role": "cta", "text": "Aap kya karwaoge? Comment karo.", "start": 41.0, "end": 48.2, "timeApprox": false, "look": "3d", "source": "ai", "reason": "A 3D checklist makes the question easy to answer in the comments.", "rev": 2, "frame": { "kind": "sample", "url": "/v5/looks/d3c.jpg" }, "samples": {}, "pickId": "pck_fixture00000001" }
     ],
     "looks": [
-      { "key": "face", "label": "Your face", "tag": "Your face", "mixable": true },
-      { "key": "3d", "label": "3D", "tag": "3D", "mixable": true },
-      { "key": "screen", "label": "Real screen", "tag": "Real screen", "mixable": true },
-      { "key": "riso", "label": "Paper drawing", "tag": "Paper drawing", "mixable": false },
-      { "key": "clip", "label": "AI clip", "tag": "AI clip", "mixable": true },
-      { "key": "text", "label": "Text card", "tag": "Text card", "mixable": true }
+      { "key": "face", "label": "Your face", "tag": "t-face", "mixable": true },
+      { "key": "3d", "label": "3D", "tag": "t-3d", "mixable": true },
+      { "key": "screen", "label": "Real screen", "tag": "t-scr", "mixable": true },
+      { "key": "riso", "label": "Paper drawing", "tag": "t-riso", "mixable": false },
+      { "key": "clip", "label": "AI clip", "tag": "t-clip", "mixable": true },
+      { "key": "text", "label": "Text card", "tag": "t-text", "mixable": true }
     ],
     "availability": {
       "face": { "available": true, "reason": "", "fix": "", "waits": "none" },

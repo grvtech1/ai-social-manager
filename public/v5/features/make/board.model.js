@@ -105,8 +105,9 @@ export function readout(state) {
   const m = totals.remainingMinutes;
   const k = totals.unknownShots;
   let left = '';
-  if (loaded && m) left = k === 0 ? fmt(M.left, { m }) : fmt(k === 1 ? M.leftPlusOne : M.leftPlusMany, { m, k });
+  if (loaded && m > 0) left = k === 0 ? fmt(M.left, { m }) : fmt(k === 1 ? M.leftPlusOne : M.leftPlusMany, { m, k });
   else if (loaded && k > 0) left = M.noHistory;
+  else if (loaded && m === 0) left = M.leftNone; // the server's 0: nothing left to make (null stays "no history yet")
   return Object.freeze({ ready, total, pct, text: fmt(M.readyOf, { n: ready, total }), left });
 }
 

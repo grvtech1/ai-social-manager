@@ -158,6 +158,14 @@ test('readout: unknown shots are added, never given a number; no history at all 
   assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make)))).left, '', 'estimates not loaded: no time at all');
 });
 
+test('readout: 0 minutes left (the server\'s "nothing left to make") is not "no history yet"', () => {
+  const est = structuredClone(FIX.estimates);
+  est.totals = { remainingMinutes: 0, unknownShots: 0 };
+  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'nothing left to make');
+  est.totals = { remainingMinutes: 0, unknownShots: 2 };
+  assert.equal(readout(deepFreeze(fromMake(structuredClone(FIX.make), { estimates: est }))).left, 'no history yet', 'shots with no history still say so');
+});
+
 test('readout when every shot is ready', () => {
   const make = variant((m) => { m.shots.forEach((s) => { s.state = 'ready'; }); return m; });
   const r = readout(make);
