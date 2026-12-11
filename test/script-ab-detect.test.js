@@ -1,7 +1,7 @@
 // Heuristic detectors for the script A/B harness (scripts/eval/script-ab-detect.mjs). Made-up Hinglish lines only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { scriptLines, detectRelate, detectMistake, detectLoop, detectBanned, scoreScript } from '../scripts/eval/script-ab-detect.mjs';
+import { scriptLines, detectRelate, detectMistake, detectLoop, detectBanned, detectMarks, scoreScript } from '../scripts/eval/script-ab-detect.mjs';
 
 const scene = (id, role, narration, extra = {}) => ({ id, role, narration, ...extra });
 const pkgOf = (scenes, hookText = 'Widget tool ka ek simple trick') => ({
@@ -99,6 +99,22 @@ test('scoreScript returns quality, rules, the three features, banned hits, words
   assert.equal(s.features.mistake, true);
   assert.equal(s.features.loop, true);
   assert.equal(s.banned.total, 0);
+  assert.deepEqual(s.marks, []);
   assert.equal(s.words, 25);
   assert.equal(s.seconds, Math.round(25 / 2));
+});
+
+test('detectMarks finds notes and emphasis marks that would be read out: // notes, *word*, [brackets]', () => {
+  const pkg = pkgOf([
+    scene('a', 'hook', 'Ye 70GB file maine compare kiya // *surprising*.'),
+    scene('b', 'explanation', 'Phir [pause] result dekho.'),
+    scene('c', 'cta', 'Follow karo.'),
+  ]);
+  assert.deepEqual(detectMarks(pkg), ['//', '*surprising*', '[pause]']);
+  assert.deepEqual(scoreScript(pkg).marks, ['//', '*surprising*', '[pause]']);
+});
+
+test('detectMarks is quiet on plain spoken lines (a URL slash, a math star or 2*3 is not a mark)', () => {
+  const pkg = pkgOf([scene('a', 'hook', 'Site kholo, 2*3 jitna simple.'), scene('b', 'explanation', 'Settings ke andar jao, phir save karo.'), scene('c', 'cta', 'Follow karo.')]);
+  assert.deepEqual(detectMarks(pkg), []);
 });

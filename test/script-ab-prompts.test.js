@@ -48,11 +48,14 @@ test('an unknown craft value is refused, not silently treated as A', () => {
   assert.throws(() => aiPrompts({ ...base, craft: 'v3' }), /craft/i);
 });
 
-test('the v2 rules text carries the three rules and the three bans', () => {
+test('the v2 rules text (round 2, 11 Dec) carries the two kept rules, no loop rule, the bans and the spoken-words-only rule', () => {
   assert.match(CRAFT_V2_RULES, /mistake/i);
   assert.match(CRAFT_V2_RULES, /skip it|forced/i);
-  assert.match(CRAFT_V2_RULES, /loop|link[s]? back/i);
-  assert.match(CRAFT_V2_RULES, /after the (one )?call to action/i);
+  assert.doesNotMatch(CRAFT_V2_RULES, /loop line|links? back to the hook/i);
+  assert.match(CRAFT_V2_RULES, /only the words (he|you) will say/i);
+  assert.match(CRAFT_V2_RULES, /\/\//);
+  assert.match(CRAFT_V2_RULES, /\*word\*/);
+  assert.match(CRAFT_V2_RULES, /hacker|danger|chori/i);
   assert.match(CRAFT_V2_RULES, /line 1 or 2/i);
   assert.match(CRAFT_V2_RULES, /situation|problem/i);
   assert.match(CRAFT_V2_RULES, /fear|shock/i);

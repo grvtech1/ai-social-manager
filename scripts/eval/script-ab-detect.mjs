@@ -82,6 +82,14 @@ export function detectBanned(pkg) {
   return { fear, hype, watchEnd, total: fear.length + hype.length + watchEnd.length };
 }
 
+// Notes or emphasis the voice would read out: a "//" note (not the "://" of a link), *word* emphasis, [bracketed] directions.
+const MARK = /(?<!:)\/\/|\*[a-z][^*\n]{0,30}\*|\[[^\]\n]{1,30}\]/gi;
+
+/** Marks in the narration that are not spoken words, in the order they appear. */
+export function detectMarks(pkg) {
+  return (pkg.scenes ?? []).flatMap((s) => [...String(s.narration ?? '').matchAll(MARK)].map((m) => m[0]));
+}
+
 /** The existing script checks plus the heuristic features, banned hits and length of one script. Never mutates it. */
 export function scoreScript(pkg, { wordsPerSecond = 2.5 } = {}) {
   const spoken = { ...pkg, language: 'hinglish' };
@@ -97,6 +105,7 @@ export function scoreScript(pkg, { wordsPerSecond = 2.5 } = {}) {
       loop: detectLoop(pkg).found,
     },
     banned: detectBanned(pkg),
+    marks: detectMarks(pkg),
     words,
     seconds: Math.round(words / wordsPerSecond),
   };

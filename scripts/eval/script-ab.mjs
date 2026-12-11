@@ -1,5 +1,5 @@
-// Offline A/B harness for the script writer prompt: A = today's prompt, B = today's prompt + the three v2 craft rules
-// (mistake to avoid, relate line, loop line; no fear/shock, hype or "watch till the end"). Nothing in the app calls this.
+// Offline A/B harness for the script writer prompt: A = today's prompt, B = today's prompt + the v2 craft rules, round 2
+// (mistake to avoid, relate line, spoken words only; no fear/shock, hype or "watch till the end"). Nothing in the app calls this.
 //
 //   node scripts/eval/script-ab.mjs <cases.json> --dry-run
 //   node scripts/eval/script-ab.mjs <cases.json> --out=<folder> --secrets-dir=<folder> [options]

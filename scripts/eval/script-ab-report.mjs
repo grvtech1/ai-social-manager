@@ -15,6 +15,7 @@ function armSummary(scores, statuses) {
     mistake: count(scores, (s) => s.features.mistake),
     loop: count(scores, (s) => s.features.loop),
     banned: { fear: bannedSum('fear'), hype: bannedSum('hype'), watchEnd: bannedSum('watchEnd'), total: scores.reduce((n, s) => n + s.banned.total, 0), scriptsWithAny: count(scores, (s) => s.banned.total > 0) },
+    marks: count(scores, (s) => (s.marks ?? []).length > 0),
     avgWords: avg(scores.map((s) => s.words)),
     avgSeconds: avg(scores.map((s) => s.seconds)),
     status: Object.fromEntries(STATUSES.map((k) => [k, count(statuses, (st) => st === k)])),
@@ -27,6 +28,7 @@ export function summarize(results) {
   const pairs = all.filter((c) => c.A.status === 'ok' && c.B.status === 'ok');
   return {
     paired: pairs.length,
+    sameModel: count(pairs, (c) => c.A.model === c.B.model),
     A: armSummary(pairs.map((c) => c.A.score), all.map((c) => c.A.status)),
     B: armSummary(pairs.map((c) => c.B.score), all.map((c) => c.B.status)),
   };
@@ -58,6 +60,8 @@ function summaryTable(s) {
     row('Banned hits: hype words', s.A.banned.hype, s.B.banned.hype),
     row('Banned hits: "watch till the end" / "end tak"', s.A.banned.watchEnd, s.B.banned.watchEnd),
     row('Scripts with any banned hit', `${s.A.banned.scriptsWithAny}/${n}`, `${s.B.banned.scriptsWithAny}/${n}`),
+    row('Scripts with marks read out (// notes, *word*, [brackets])', `${s.A.marks}/${n}`, `${s.B.marks}/${n}`),
+    row('Same model for A and B', `${s.sameModel}/${n}`, ''),
     row('Average words', s.A.avgWords, s.B.avgWords),
     row('Average seconds', s.A.avgSeconds, s.B.avgSeconds),
     row('Scripts scored / invalid / skipped / not run (all cases)', ...['A', 'B'].map((k) => `${s[k].status.ok} / ${s[k].status.invalid} / ${s[k].status.skipped} / ${s[k].status.not_run}`)),
@@ -67,7 +71,7 @@ function summaryTable(s) {
 function armLine(name, arm) {
   if (arm.status !== 'ok') return `- ${name}: ${arm.status}${arm.error ? ` (${cell(arm.error)})` : ''}`;
   const { score: s } = arm;
-  return `- ${name}: quality ${s.quality.pass ? 'pass' : `${s.quality.warnings.length} warning(s)`}, rules ${s.rules.pass ? 'pass' : `${s.rules.findings.length} finding(s)`}, relate ${yes(s.features.relate)}, mistake ${yes(s.features.mistake)}, loop ${yes(s.features.loop)}, banned ${s.banned.total}, ${s.words} words / ${s.seconds} s (${arm.model ?? 'model unknown'})`;
+  return `- ${name}: quality ${s.quality.pass ? 'pass' : `${s.quality.warnings.length} warning(s)`}, rules ${s.rules.pass ? 'pass' : `${s.rules.findings.length} finding(s)`}, relate ${yes(s.features.relate)}, mistake ${yes(s.features.mistake)}, loop ${yes(s.features.loop)}, banned ${s.banned.total}, marks ${(s.marks ?? []).length}, ${s.words} words / ${s.seconds} s (${arm.model ?? 'model unknown'})`;
 }
 
 function caseSection(c) {
@@ -85,7 +89,7 @@ export function renderReport(results, { models = [], generatedAt = null } = {}) 
     '# Script A/B report',
     '',
     `Generated: ${generatedAt ?? 'n/a'}. Models used: ${models.length ? models.join(', ') : 'none listed'}. Calls made: ${meta.calls ?? 0}.`,
-    `A = the script prompt as it is today. B = the same prompt plus three rules (mistake to avoid, relate line, loop line after the CTA) and a ban on fear/shock hooks, hype tone and "watch till the end".`,
+    `A = the script prompt as it is today. B = the same prompt plus round-2 rules: mistake to avoid, relate line in line 1-2, one call to action, spoken words only (no notes or marks), and a ban on fear/shock hooks, hype tone and "watch till the end". The loop row still measures both sides; B no longer asks for a loop line.`,
     `The feature and banned-word numbers come from word-list heuristics (scripts/eval/script-ab-detect.mjs): they can miss unusual phrasings or fire by chance. Read the side-by-side lines below before trusting a number. Rates use the ${s.paired} case(s) where both A and B were scored.`,
     ...(meta.stoppedEarly ? ['', `WARNING: the run ${meta.stoppedEarly}.`] : []),
     '',

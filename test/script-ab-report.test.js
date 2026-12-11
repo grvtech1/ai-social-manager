@@ -42,6 +42,18 @@ test('summarize compares A and B on the cases where both scripts were scored', (
   assert.deepEqual(s.B.status, { ok: 2, invalid: 0, skipped: 1, not_run: 0 });
 });
 
+test('summarize counts scripts with marks read out, and the pairs where A and B used the same model', () => {
+  const marked = { ...okArm({ ...score(), marks: ['//', '*wow*'] }), model: 'other:free' };
+  const s = summarize({ cases: [...results.cases, { id: 'c4', title: 'Made-up topic four', A: okArm(score()), B: marked }], meta: {} });
+  assert.equal(s.paired, 3);
+  assert.equal(s.B.marks, 1);
+  assert.equal(s.A.marks, 0);
+  assert.equal(s.sameModel, 2);
+  const text = renderReport({ cases: [...results.cases, { id: 'c4', title: 'Made-up topic four', A: okArm(score()), B: marked }], meta: {} });
+  assert.match(text, /Scripts with marks read out/);
+  assert.match(text, /Same model for A and B \| 2\/3/);
+});
+
 test('summarize with nothing paired gives zeros, not NaN', () => {
   const s = summarize({ cases: [{ id: 'c', title: 'Made-up topic', A: skippedArm, B: skippedArm }], meta: {} });
   assert.equal(s.paired, 0);

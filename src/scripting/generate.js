@@ -82,8 +82,9 @@ export const CRAFT_V2_RULES = [
   'CRAFT RULES, ROUND 2 (spoken Hinglish; the script must not sound AI-written)',
   '- Mistake to avoid: when the topic fits, one line names a common mistake viewers make with this tool or topic and how to avoid it. Skip it when it would be forced; never invent a mistake.',
   '- Relate line: line 1 or 2 names the viewer\'s own situation or problem in plain words, before the payoff.',
-  '- Loop line: after the one call to action, add one short closing line that links back to the hook, so a rewatch feels natural. Exactly one call to action stays. Never a "watch till the end" promise.',
-  '- Not allowed: fear or shock hooks, a "high-energy viral" hype tone, and any "watch till the end" / "end tak dekho" promise.',
+  '- Exactly one call to action, near the end.',
+  '- Narration holds only the words he will say out loud: no stage directions, no notes like "// surprising", no *word* emphasis marks, no brackets.',
+  '- Not allowed: fear or shock hooks (no "hackers are hiding in your PC", no danger or "aapka data chori ho raha hai" opener), a "high-energy viral" hype tone, and any "watch till the end" / "end tak dekho" promise.',
 ].join('\n');
 
 export function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, experimentInstruction = null, learnedRules = [], instructions, preferredHookAngle = null, language = settings.audience.language, wordsPerSecond = null, factPack = null, craft = null }) {
