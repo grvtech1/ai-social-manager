@@ -10,8 +10,8 @@ import { recordingVideo } from './editor-ai-pass-helpers.js';
 import { createContentItem } from '../src/content/store.js';
 
 const STACK = `Gemini answered 503 at fetch
-    at async callGemini (C:\\Users\\Gaurav\\Documents\\ai-social-manager\\src\\ai\\gemini.js:88:11)
-    at async Object.run (file:///C:/Users/Gaurav/Documents/ai-social-manager/src/jobs/handlers.js:410:9)`;
+    at async callGemini (C:\\Users\\someone\\Documents\\app\\src\\ai\\gemini.js:88:11)
+    at async Object.run (file:///C:/Users/someone/Documents/app/src/jobs/handlers.js:410:9)`;
 
 function job(db, contentId, status, { error = null, at = null } = {}) {
   const j = enqueue(db, { type: 'content.script', payload: { contentId }, idempotencyKey: `t:${Math.random()}` });
@@ -56,7 +56,7 @@ test('a failed job and no version: failed, with a plain error and no stack, path
 
 test('an error that is only a stack or a path becomes one plain sentence; a missing error too', () => {
   const db = freshDb();
-  for (const error of [null, '', 'C:\\Users\\Gaurav\\data\\app.db', 'Error: /home/user/app/src/x.js:3:4', '    at async run (file:///x/y.js:1:1)']) {
+  for (const error of [null, '', 'C:\\Users\\someone\\data\\app.db', 'Error: /home/user/app/src/x.js:3:4', '    at async run (file:///x/y.js:1:1)']) {
     const item = createContentItem(db, { title: String(error), series: 'ai-in-30', pillar: 'tutorial' });
     job(db, item.id, 'failed', { error });
     const s = state(db, item.id);

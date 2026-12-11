@@ -55,7 +55,7 @@ test('a long reason is cut by code points to 300', () => {
 
 test('getPick: null for an unknown id; a row with damaged JSON reads as null before/after, never throws', () => {
   const db = freshDb('ai-picks');
-  assert.equal(getPick(db, 'pick_nope'), null);
+  assert.equal(getPick(db, 'pck_nope0000000'), null);
   const row = recordPick(db, pick());
   db.run("UPDATE ai_picks SET after_json = '{oops' WHERE id = ?", row.id);
   assert.equal(getPick(db, row.id).after, null);
@@ -85,7 +85,7 @@ test('markUndone is a compare-and-set: the first call wins, the second is a 409 
   assert.ok(done.undoneAt);
   assert.throws(() => markUndone(db, row.id, 'phone'), (e) => e.status === 409 && /Already undone/.test(e.message));
   assert.equal(getPick(db, row.id).undoneBy, 'owner');
-  assert.throws(() => markUndone(db, 'pick_nope'), (e) => e.status === 404);
+  assert.throws(() => markUndone(db, 'pck_nope0000000'), (e) => e.status === 404);
 });
 
 test('the public view has the fixed fields, never a path, a folder or a database row', () => {

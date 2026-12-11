@@ -16,7 +16,7 @@ test('the map has exactly look, hook and cover', () => {
 
 test('an unknown pick is a 404', () => {
   const db = freshDb('undo');
-  assert.throws(() => undoPick({ db, settings: {}, log: quiet }, 'pick_nope'), (e) => e.status === 404);
+  assert.throws(() => undoPick({ db, settings: {}, log: quiet }, 'pck_nope0000000'), (e) => e.status === 404);
 });
 
 test('a kind with no handler (a row from a later version of the app) is a 422 and is not marked undone', () => {
