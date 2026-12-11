@@ -3,7 +3,7 @@
 export const FRAME_PREFIXES = Object.freeze(['/files/', '/api/takes/', '/v5/looks/']);
 
 const SAFE = /^\/[^\s\\]*$/;
-const ENCODED_TRICK = /%2e|%2f|%5c|%25|\.\.|\/\//i;
+const ENCODED_TRICK = /%2e|%2f|%5c|%25|(^|\/)\.\.(\/|\?|#|$)|\/\//i; // ".." only as a whole segment: my..cut.mp4 is a fine name
 
 /** The address itself when it is allowed, else null. */
 export function ownPath(url, prefixes = FRAME_PREFIXES) {

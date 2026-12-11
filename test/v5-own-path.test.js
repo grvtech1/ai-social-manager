@@ -19,6 +19,14 @@ test('ownPath: only a path under /files/, /api/takes/ or /v5/looks/ (with someth
   }
 });
 
+test('".." is refused only as a whole path segment: a file name that holds two dots is fine', () => {
+  assert.equal(ownPath('/files/my..cut.mp4'), '/files/my..cut.mp4');
+  assert.equal(ownPath('/files/a..b/c.png'), '/files/a..b/c.png');
+  assert.equal(ownPath('/files/clip...mp4'), '/files/clip...mp4');
+  for (const bad of ['/files/a/../b', '/files/a/..', '/files/..', '/files/../', '/files/a/..?x=1', '/files/a/..#x']) assert.equal(ownPath(bad), null, bad);
+  assert.equal(ownFile('/files/my..cut.mp4'), true);
+});
+
 test('ownPath can be narrowed to the folders one screen needs', () => {
   assert.equal(ownPath('/api/takes/a/frame', ['/files/']), null);
   assert.equal(ownPath('/files/a.png', ['/files/']), '/files/a.png');
