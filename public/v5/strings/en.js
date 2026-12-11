@@ -277,6 +277,15 @@ export const STRINGS = Object.freeze({
     aboutMany: 'about {s} seconds',
     role: Object.freeze({ hook: 'Hook', cta: 'Ask for comments' }),
     madeLater: 'Planned. It is made in the Make step',
+    undo: Object.freeze({
+      looks: 'Looks taken back.',
+      keptOne: ' One of your own picks was kept.',
+      keptMany: ' {n} of your own picks were kept.',
+      hook: 'Hook put back. The video is being made again.',
+      hookOk: 'Hook put back. The video needs a new OK and is being made again.',
+      cover: 'Cover put back.',
+      done: 'Done.',
+    }),
     ask: Object.freeze({
       label: 'Tell AI what to change in the script',
       placeholder: 'Tell AI what to change in the script...',

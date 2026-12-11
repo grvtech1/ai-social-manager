@@ -41,7 +41,19 @@ const lineOf = (l, i) => Object.freeze({
   pickId: orNull(l.pickId),
 });
 
-const hookOf = (h, i) => Object.freeze({
+/** The line the server answered to PUT /api/content/:id/looks/:lineId ({ line }), cleaned like every line; null when it is not one. */
+export const lineFromAnswer = (answer) => {
+  const l = answer?.line;
+  return l && typeof l === 'object' && typeof l.lineId === 'string' && l.lineId ? lineOf(l, 0) : null;
+};
+
+/**
+ * Next: Make. Make has no screen of its own yet (P1D), so this opens the video page of the second interface for this video.
+ * "/?ui=2" switches this browser to that interface and the fragment survives the redirect.
+ */
+export const makeHref = (id) => `/?ui=2#/videos/${encodeURIComponent(id)}`;
+
+const hookOf =(h, i) => Object.freeze({
   index: Number.isInteger(h.index) ? h.index : i,
   text: text(h.text),
   rationale: text(h.rationale),
