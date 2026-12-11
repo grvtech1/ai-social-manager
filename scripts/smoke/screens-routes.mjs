@@ -75,8 +75,8 @@ export function pickEditId(all) {
  * ui = '2' for the v2 shell, null for v1: the Record page and the post's open Look section exist only in v2, the old teleprompter only in v1.
  */
 export function screenRoutes({ ui = null, readyId = null, editId = null, scriptId = null, contentId = null, reviewId = null, postId = null, recordId = null, recordEmptyId = null, prompterId = null, postIds = {} }) {
-  // the v5 shell: Home, Script for a video with a script, Post for a video that is ready (approved or scheduled), and Edit for an editable video with its words
-  if (ui === '3') return [['home', '#/home', null, '.board'], ...(scriptId ? [['script', `#/script/${scriptId}`, null, '.script-page']] : []), ...(readyId ? [['post', `#/post/${readyId}`, null, '.pl']] : []), ...(editId ? [['edit', `#/edit/${editId}`, null, '.w']] : [])];
+  // the v5 shell: Home, Script and Make for a video with a script, Post for a video that is ready (approved or scheduled), and Edit for an editable video with its words
+  if (ui === '3') return [['home', '#/home', null, '.board'], ...(scriptId ? [['script', `#/script/${scriptId}`, null, '.script-page'], ['make', `#/make/${scriptId}`, null, '.mk-head']] : []), ...(readyId ? [['post', `#/post/${readyId}`, null, '.pl']] : []), ...(editId ? [['edit', `#/edit/${editId}`, null, '.w']] : [])];
   const v2 = ui === '2';
   return [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', v2 ? `#/videos/${contentId}/tools` : `#/studio/${contentId}`, 'aiedit']] : []),

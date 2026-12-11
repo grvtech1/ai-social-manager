@@ -190,7 +190,10 @@ test('--check-args lists the route names the tool knows, so a typo can be seen b
 test('--ui 3 shoots the v5 shell: Home and Post, files end in -ui3, and the other shells keep their routes', () => {
   const v5 = check('--ui', '3');
   assert.equal(v5.ui, '3');
-  assert.deepEqual(v5.known, ['home', 'script', 'post', 'edit']);
+  assert.deepEqual(v5.known, ['home', 'script', 'make', 'post', 'edit']);
+  assert.deepEqual(byName(screenRoutes({ ...IDS, scriptId: 'cnt_s', ui: '3' })).make, ['make', '#/make/cnt_s', null, '.mk-head'], 'a video with a script: the Make shot of the same video');
+  assert.equal(names(screenRoutes({ ...IDS, ui: '3' })).includes('make'), false, 'no video with a script: no Make shot');
+  assert.equal(names(screenRoutes({ ...IDS, scriptId: 'cnt_s', ui: '2' })).includes('make'), false, 'the Make shot is v5 only');
   assert.equal(check('--ui=3', '--routes', 'home').ui, '3');
   assert.deepEqual(screenRoutes({ ...IDS, ui: '3' }), [['home', '#/home', null, '.board']], 'no ready video: no Post shot');
   assert.deepEqual(screenRoutes({ ...IDS, readyId: 'cnt_r', ui: '3' }), [['home', '#/home', null, '.board'], ['post', '#/post/cnt_r', null, '.pl']]);
