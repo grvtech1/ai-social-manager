@@ -5,6 +5,8 @@
 import { motionTexts } from '../content/package-schema.js';
 import { TAKE_KIND } from '../content/takes-job.js';
 import { parseJson } from '../core/util.js';
+// Layering note: mediaUrl lives in the web layer (src/web/http.js) and is imported from there on purpose: it is the one place that
+// makes a /files url, and the Storyboard screen uses the same function. Moving it out is a later, wider change.
 import { mediaUrl } from '../web/http.js';
 
 const STILLS = Object.freeze({ face: 'face.jpg', '3d': 'd3a.jpg', screen: 'scr.jpg', riso: 'riso.jpg', clip: 'clip.jpg' });

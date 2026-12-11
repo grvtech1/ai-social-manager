@@ -9,7 +9,7 @@ import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { hookChecksFor } from '../qc/hook.js';
 import { conflict, notFound } from '../core/errors.js';
 import { listPicks, recordPick } from '../ai-picks/store.js';
-import { HOOK_READ } from '../web/api-hooks.js';
+import { HOOK_READ } from '../content/hook-timing.js';
 import { LOOKS } from './catalog.js';
 import { lineFrames } from './frames.js';
 import { applyPlan, listRows, putOwnerRow } from './line-looks.js';

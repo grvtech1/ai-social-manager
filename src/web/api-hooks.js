@@ -11,13 +11,11 @@
 import { AppError, invalid, notFound } from '../core/errors.js';
 import { opensWithChosenHook } from '../content/hook-choice.js';
 import { chooseHookVersion } from '../content/hook-apply.js';
+import { HOOK_READ } from '../content/hook-timing.js';
 import { currentVersion } from '../content/store.js';
 import { hookChecksFor } from '../qc/hook.js';
 import { ok, readJson } from './http.js';
 
-// His natural speaking pace (src/media/takes.js PACE, src/qc/hook.js WORDS_PER_SECOND), and the time a hook may take: more than
-// that likely loses viewers before it finishes. The Script screen (src/looks/service.js) reads the same numbers.
-export const HOOK_READ = Object.freeze({ wordsPerSecond: 2.6, warnSeconds: 3 });
 const WORDS_PER_SECOND = HOOK_READ.wordsPerSecond;
 const HOOK_WARN_SECONDS = HOOK_READ.warnSeconds;
 
