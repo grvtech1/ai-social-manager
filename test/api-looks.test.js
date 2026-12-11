@@ -43,11 +43,13 @@ function setup() {
   const base = currentVersion(db, item.id).package;
   // Lines s1, s2, ...: the ids the Script screen's fixture uses (the seed names its first scene "hook").
   const scenes = base.scenes.map((s, i) => ({ ...s, id: `s${i + 1}`, ...(i === 1 ? { broll: { kind: 'motion', motion: { type: 'big', value: 'Tasks' } } } : {}) }));
-  addVersion(db, item.id, { ...base, scenes }, { createdBy: 'test', note: 'A card' });
+  // A video with his face (a camera presenter): its plain scenes plan as Your face. Without a presenter the app makes a full AI video.
+  const presenter = { ...(base.presenter ?? {}), mode: 'camera' };
+  addVersion(db, item.id, { ...base, scenes, presenter }, { createdBy: 'test', note: 'A card' });
   const router = createRouter();
   registerLooks(router, { db, getSettings: () => settings, log: quiet });
   const get = async (opts) => (await call(router, 'GET', `/api/content/${item.id}/looks`, undefined, opts)).body.data;
-  return { db, settings, item, router, get, lineCount: scenes.length, base: { ...base, scenes } };
+  return { db, settings, item, router, get, lineCount: scenes.length, base: { ...base, scenes, presenter } };
 }
 const counts = (db, id) => ({
   versions: db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', id).n,
@@ -114,6 +116,18 @@ test('GET: the real answer has exactly the keys of the front end\'s fixture (tes
   assert.ok(real.lines.every((l) => l.source === null || ['ai', 'owner'].includes(l.source)));
   assert.equal(typeof real.canWrite, 'boolean');
   assert.ok(['ai', 'face'].includes(real.madeAs));
+});
+
+test('POST plan on a full AI video (presenter mode none): madeAs ai and no line planned as Your face (a Text card instead)', async () => {
+  const f = setup();
+  addVersion(f.db, f.item.id, { ...f.base, presenter: { ...(f.base.presenter ?? {}), mode: 'none' } }, { createdBy: 'test', note: 'Full AI' });
+  const reply = await call(f.router, 'POST', `/api/content/${f.item.id}/looks/plan`, {});
+  assert.equal(reply.status, 200);
+  const d = await f.get();
+  assert.equal(d.madeAs, 'ai');
+  assert.equal(d.unplanned, 0);
+  assert.ok(d.lines.every((l) => l.look !== 'face'), `looks: ${d.lines.map((l) => l.look).join(',')}`);
+  assert.ok(d.lines.some((l) => l.look === 'text' && l.reason === 'This video has no face, so a card shows this line.'));
 });
 
 test('GET: three hooks with checks, the standing one marked, the writer\'s reason as the hook note', async () => {
