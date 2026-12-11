@@ -29,6 +29,7 @@ const VIOLET = '(() => { const hsl = (r, g, b) => { r /= 255; g /= 255; b /= 255
 // Rows are text rects whose middles are more than 8 px apart (a count beside a label sits a pixel or two off, not a row).
 const WRAPPED = '[...document.querySelectorAll("#view .btn, #view .mk-mode button, #view .tag, #view .mk-chip, #view .mk-use, #view .mk-hand, #view .pick .u, #view .st")].filter((e) => e.offsetParent).filter((e) => { const mids = []; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT); for (let n = w.nextNode(); n; n = w.nextNode()) { if (!n.textContent.trim() || n.parentElement.closest(".mk-th")) continue; const r = document.createRange(); r.selectNodeContents(n); for (const b of r.getClientRects()) if (b.width > 0) mids.push(b.top + b.height / 2); } mids.sort((a, b) => a - b); const rows = mids.filter((m, i) => i === 0 || m - mids[i - 1] > 8).length; return rows > 1 || e.scrollWidth > e.clientWidth + 1; }).map((e) => e.textContent.trim())';
 const REFUSED = Object.freeze({ code: 'shot_queue_full', message: 'Three shots of this video are waiting already.', hint: 'Wait for one to finish, then make this shot again.' });
+const SIGNED_OUT = Object.freeze({ code: 'unauthenticated', message: 'Open the dashboard with scripts\\start.ps1 (it signs this browser in)' });
 
 /** The make answer after a remake of lineId: that shot waits behind shot 7 (the job making now). */
 const queuedBehind7 = (make, lineId) => {
@@ -45,8 +46,14 @@ function apiAnswers(state) {
     state.make = queuedBehind7(state.make, lineId);
     return { shot: { lineId, look: '3d', state: 'queued', position: 2, ahead: [] }, job: 'job_fixture1' };
   };
+  const makeRead = () => {
+    if (state.makeFail > 0) { state.makeFail -= 1; return { __status: 500, error: { code: 'internal', message: 'The app had a problem.' } }; }
+    if (state.makeStop) return { __status: 401, error: SIGNED_OUT };
+    return state.make;
+  };
   return {
-    [`GET /api/content/${ID}/make`]: () => state.make,
+    [`GET /api/content/${ID}/make`]: makeRead,
+    [`POST /api/content/${ID}/looks/plan`]: () => { state.make = { ...state.make, unplanned: 0 }; return { planned: 2, pickId: 'pck_fixture00000009' }; },
     [`GET /api/content/${ID}/looks/estimates`]: FIX.estimates,
     'GET /api/preflight': FIX.preflight,
     [`GET /api/assets/${FIX.make.voice.assetId}/waveform`]: FIX.waveform,
@@ -122,14 +129,18 @@ describe('v5 Make in the browser', { skip }, () => {
   const selected = () => evalJs('document.querySelector(".mk-shot[aria-pressed=\\"true\\"]")?.dataset.shot');
   const focused = () => evalJs('document.activeElement?.dataset?.shot ?? null');
   /** Opens #/make/<fixture> on a fresh fake answer (change(make) may alter it). */
-  const openMake = async (width = 1440, height = 900, change = (m) => m) => {
+  /** Opens #/make/<fixture> on a fresh fake answer (change(make) may alter it) and waits for `until`. */
+  const openTo = async (until, { width = 1440, height = 900, change = (m) => m, makeFail = 0 } = {}) => {
     state.make = change(structuredClone(FIX.make));
-    state.refuseRemake = false;
+    Object.assign(state, { refuseRemake: false, makeFail, makeStop: false });
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: 'about:blank' });
     await send('Page.navigate', { url: `${base}/#/make/${ID}` });
+    await wait(`document.readyState === "complete" && (${until})`);
+  };
+  const openMake = async (width = 1440, height = 900, change = (m) => m) => {
     // Lazy frames inside the sideways shot row may not start loading on their own at 390; load them all before checking.
-    await wait(`document.readyState === "complete" && (document.querySelectorAll("img[loading=lazy]").forEach((i) => { i.loading = "eager"; }), ${READY})`);
+    await openTo(`(document.querySelectorAll("img[loading=lazy]").forEach((i) => { i.loading = "eager"; }), ${READY})`, { width, height, change });
     await sleep(300);
   };
   const shoot = async (name, width, height, { full = true } = {}) => {
@@ -290,6 +301,107 @@ describe('v5 Make in the browser', { skip }, () => {
     await press('Escape', 'Escape', 27);
     await wait('document.querySelector(".mk-play") === null');
     assert.equal(await evalJs('document.activeElement?.dataset.act'), 'play', 'the focus goes back to Play all');
+  });
+
+  it('Play all: Tab stays inside the preview and Escape closes it from any button in it', async () => {
+    await openMake();
+    await click('[data-act="play"]');
+    await wait('document.querySelector(".mk-play") !== null && document.activeElement?.dataset.act === "play-toggle"');
+    const inside = [];
+    for (let i = 0; i < 4; i += 1) {
+      await press('Tab', 'Tab', 9);
+      inside.push(await evalJs('document.querySelector(".mk-play").contains(document.activeElement)'));
+    }
+    assert.deepEqual(inside, [true, true, true, true], 'the focus never leaves the preview');
+    await evalJs('document.querySelector("[data-act=\\"play-close\\"]").focus()');
+    await press('Escape', 'Escape', 27);
+    await wait('document.querySelector(".mk-play") === null');
+  });
+
+  it('a failed first load: Try again opens the screen (once, even on a double click)', async () => {
+    await openTo('document.querySelector("[data-act=\\"reload\\"]") !== null', { makeFail: 1 });
+    assert.ok((await text('.mk-state')).includes('The app had a problem.'));
+    await evalJs('(() => { const b = document.querySelector("[data-act=\\"reload\\"]"); b.click(); b.click(); })()');
+    await wait(READY);
+    assert.equal(callsTo(`GET /api/content/${ID}/make`).length, 2, 'the failed read and one more');
+  });
+
+  it('a read that cannot be understood shows the load error with Try again, never "This script has no lines"', async () => {
+    await openTo('document.querySelector("[data-act=\\"reload\\"]") !== null || document.querySelector(".mk-state") !== null', { change: () => ({ nonsense: true }) });
+    const said = await text('.mk-state');
+    assert.ok(said.includes('the answer from the app could not be read'), said);
+    assert.ok(!said.includes('no lines'), said);
+    assert.equal(await evalJs('document.querySelector("[data-act=\\"reload\\"]") !== null'), true);
+  });
+
+  it('lines with no look: nothing is planned just by opening; "Pick looks for them" plans once and reads again', async () => {
+    await openMake(1440, 900, (m) => ({ ...m, unplanned: 2 }));
+    await sleep(300);
+    assert.equal(callsTo(`POST /api/content/${ID}/looks/plan`).length, 0, 'opening the page writes nothing');
+    assert.ok((await text('.mk-plan')).includes('2 lines have no look yet.'));
+    const reads = callsTo(`GET /api/content/${ID}/make`).length;
+    await click('[data-act="plan"]');
+    await wait('document.querySelector(".mk-plan") === null');
+    assert.equal(callsTo(`POST /api/content/${ID}/looks/plan`).length, 1);
+    assert.ok(callsTo(`GET /api/content/${ID}/make`).length > reads, 'read again after the plan');
+  });
+
+  it('after a refused change the screen reads the shots again (so a stale rev does not repeat forever)', async () => {
+    await openMake();
+    state.refuseRemake = true;
+    await click('[data-shot="l3"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 3")');
+    const reads = callsTo(`GET /api/content/${ID}/make`).length;
+    await click('[data-act="remake"]');
+    await wait('document.querySelector(".mk-side .mk-err") !== null');
+    await sleep(300);
+    assert.ok(callsTo(`GET /api/content/${ID}/make`).length > reads, 'read again after the refusal');
+    assert.ok((await text('.mk-side .mk-err')).includes('Fix:'), 'the error and its Fix stay on screen');
+  });
+
+  it('the focus stays on the button after Mix (keys) and Make it again (mouse), so Escape and Tab keep working', async () => {
+    await openMake();
+    await evalJs('document.querySelector("[data-mode=\\"mix\\"]").focus()');
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+    await wait('document.querySelector(".mk-note-row .pick .k") !== null');
+    await sleep(200);
+    assert.equal(await evalJs('document.activeElement?.dataset.mode ?? document.activeElement?.tagName'), 'mix');
+    await click('[data-shot="l2"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 2")');
+    await click('[data-act="remake"]');
+    await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-sc")?.textContent.includes("after shot 7")');
+    await sleep(200);
+    assert.equal(await evalJs('document.activeElement?.dataset.act ?? document.activeElement?.tagName'), 'remake');
+  });
+
+  it('a double click never sends a change twice: the note Undo and a shot\'s Try again', async () => {
+    await openMake();
+    await click('[data-mode="mix"]');
+    await wait('document.querySelector(".mk-note-row [data-undo]") !== null');
+    await evalJs('(() => { const b = document.querySelector(".mk-note-row [data-undo]"); b.click(); b.click(); })()');
+    await wait('document.querySelector(".mk-note-row")?.textContent.includes("Put back as it was.")');
+    await sleep(300);
+    assert.equal(callsTo('POST /api/ai-picks/pck_fixture00000002/undo').length, 1, 'one Undo');
+    await openMake(1440, 900, (m) => { Object.assign(m.shots.find((s) => s.lineId === 'l2'), { state: 'failed', error: { message: 'The 3D engine stopped.', fix: 'Free some memory, then try again.' } }); return m; });
+    await evalJs('(() => { const b = document.querySelector("[data-retry=\\"l2\\"]"); b.click(); b.click(); })()');
+    await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-sc")?.textContent.includes("after shot 7")');
+    await sleep(300);
+    assert.equal(callsTo(`POST /api/content/${ID}/shots/l2/remake`).length, 1, 'one remake');
+  });
+
+  it('polling stops on a 4xx (signed out): the server\'s words show with a Fix and no more reads are sent', async () => {
+    await openMake();
+    await sleep(500);
+    state.makeStop = true;
+    await wait('document.querySelector(".mk-band.bad") !== null', 8000);
+    const said = await text('.mk-band.bad');
+    assert.ok(said.includes('Stopped refreshing the shots'), said);
+    assert.ok(said.includes('start.ps1'), said);
+    assert.ok(said.includes('Fix:'), said);
+    const reads = callsTo(`GET /api/content/${ID}/make`).length;
+    await sleep(3600);
+    assert.equal(callsTo(`GET /api/content/${ID}/make`).length, reads, 'no more reads after a 4xx');
+    state.makeStop = false;
   });
 
   it('at 1280: one row of 8 cards, the six looks, no wrapped button', async () => {

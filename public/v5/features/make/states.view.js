@@ -31,12 +31,12 @@ export function stateView(state) {
 
 const band = (cls, title, fix) => html`<div class="mk-band ${cls}" role="status">${icon('warn', { small: true })}<b>${title}</b>${fix ? html`<span><b>${M.state.fix}</b> ${fix}</span>` : ''}</div>`;
 
-/** ui = { pollError }. The C: band names the server's own words; the PC band shows when the checks did not load. */
-export function bandsView(state, { pollError = '' } = {}) {
+/** ui = { pollError, pollFix }. The C: band names the server's own words; the PC band shows when the checks did not load. */
+export function bandsView(state, { pollError = '', pollFix = '' } = {}) {
   const bands = [
     state.pc.diskBlocked ? band('warn', M.diskLow, [state.pc.diskBlocked.message, state.pc.diskBlocked.fix].filter(Boolean).join(' ')) : '',
     state.pc.checked ? '' : band('warn', M.pcUnchecked, M.pcUncheckedFix),
-    pollError ? band('bad', pollError, M.fixGeneric) : '',
+    pollError ? band('bad', pollError, pollFix || M.fixGeneric) : '',
   ].filter((b) => b !== '');
   return bands.length ? html`<div class="mk-bands">${bands}</div>` : '';
 }

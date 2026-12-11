@@ -354,7 +354,6 @@ export const STRINGS = Object.freeze({
     stages: 'Stages',
     noId: 'No video was chosen. Go back to My videos and pick one.',
     loading: 'Opening your shots...',
-    planning: 'Picking a look for each line...',
     loadFailed: 'Could not open the shots: {why}',
     loadFix: 'Check that the app is running, then try again.',
     retry: 'Try again',

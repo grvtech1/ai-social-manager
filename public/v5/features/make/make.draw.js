@@ -1,0 +1,65 @@
+// App v5 P1D (PR D4): draws the Make screen into its slots. A slot is written only when its markup changed (a poll never
+// flickers the frames); the focus and the sideways scroll of the shot row and the looks row survive a redraw.
+import { html } from '../../core/html.js';
+import { STRINGS } from '../../strings/en.js';
+import { selectedLine } from './shot.model.js';
+import { makeTopView, headView } from './make.view.js';
+import { boardView } from './board.view.js';
+import { looksBarView } from './looks-bar.view.js';
+import { detailView } from './detail.view.js';
+import { stateView, bandsView } from './states.view.js';
+import { playView } from './play.view.js';
+
+const M = STRINGS.make;
+const SHELL = String(html`<div class="wrap make-page"><div id="mk-top"></div><div id="mk-head"></div><div id="mk-bands"></div><div id="mk-looks"></div><div id="mk-board"></div><div id="mk-sel"></div><p class="mk-keys">${M.keys}</p><div id="mk-play"></div></div>`);
+const FOCUS_KEYS = ['shot', 'look', 'mode', 'one', 'act', 'undo', 'retry', 'seg'];
+const KEEP_SCROLL = ['.mk-scroll', '.mk-lookrow'];
+// When the focused control is gone after a redraw (the note's Undo after it ran), the focus goes to the slot's main control.
+const FALLBACK = Object.freeze({ '#mk-looks': '[data-mode="mix"]', '#mk-sel': '[data-act="remake"]', '#mk-head': '[data-act="play"]', '#mk-board': '.mk-shot[tabindex="0"]' });
+const OTHER_SLOTS = ['#mk-bands', '#mk-looks', '#mk-board', '#mk-sel', '#mk-play'];
+
+/** A selector that finds the same control in the new markup (values escaped), or null. */
+export function focusKey(el) {
+  if (el?.classList?.contains('mk-lookrow')) return '.mk-lookrow';
+  const d = el?.dataset ?? {};
+  const k = FOCUS_KEYS.find((x) => x in d);
+  return k ? `[data-${k}="${CSS.escape(d[k])}"]` : null;
+}
+
+/** ctx = { state, ui, here() }. */
+export function createDrawer(view, ctx) {
+  const drawn = new Map(); // slot -> the markup written last
+  const $ = (sel) => view.querySelector(sel);
+  function into(sel, markup) {
+    const slot = $(sel);
+    const text = String(markup);
+    if (!slot || drawn.get(sel) === text) return;
+    const had = slot.contains(document.activeElement);
+    const key = had ? focusKey(document.activeElement) : null;
+    const lefts = KEEP_SCROLL.map((s) => slot.querySelector(s)?.scrollLeft ?? 0);
+    slot.innerHTML = text;
+    drawn.set(sel, text);
+    KEEP_SCROLL.forEach((s, i) => { const el = slot.querySelector(s); if (el) el.scrollLeft = lefts[i]; });
+    if (had) ((key && slot.querySelector(key)) || (FALLBACK[sel] && slot.querySelector(FALLBACK[sel])))?.focus({ preventScroll: true });
+  }
+  function draw() {
+    const { state, ui } = ctx;
+    if (!ctx.here() || !state) return;
+    const other = stateView(state);
+    into('#mk-top', makeTopView(state));
+    if (other) { into('#mk-head', other); OTHER_SLOTS.forEach((s) => into(s, '')); return; }
+    const line = selectedLine(state, ui.selected);
+    into('#mk-head', headView(state, ui));
+    into('#mk-bands', bandsView(state, ui));
+    into('#mk-looks', looksBarView(state, ui));
+    into('#mk-board', boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks, busy: ui.busy }));
+    into('#mk-sel', detailView(state, line, ui));
+    into('#mk-play', ui.playOpen ? playView(state, { index: ui.playIndex, t: ui.playMarkT, playing: ui.playing }) : '');
+    $('.mk-tl')?.classList.toggle('playing', ui.playOpen);
+  }
+  function mountShell() {
+    view.innerHTML = SHELL;
+    drawn.clear();
+  }
+  return Object.freeze({ draw, mountShell });
+}
