@@ -252,6 +252,10 @@ export const STRINGS = Object.freeze({
   script: Object.freeze({
     heading: 'Your script',
     back: 'My videos',
+    noId: 'No video was chosen. Go back to My videos and pick one.',
+    loadFailed: 'Could not open this script: {why}',
+    retryLoad: 'Try again',
+    loading: 'Opening your script...',
     planning: 'Picking looks...',
     failedGeneric: 'Something went wrong. Try again.',
     laptop: 'Change this at the laptop',

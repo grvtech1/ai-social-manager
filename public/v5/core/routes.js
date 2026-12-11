@@ -3,4 +3,5 @@ export const ROUTES = Object.freeze({
   home: () => import('../features/home/home.route.js'),
   edit: () => import('../features/edit/edit.route.js'),
   post: () => import('../features/post/post.route.js'),
+  script: () => import('../features/script/script.route.js'),
 });
