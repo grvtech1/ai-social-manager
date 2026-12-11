@@ -83,7 +83,7 @@ const SPEC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.spec\.json$/;
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const PATH_CONTAINERS = new Set(['audio', 'mouth', 'scenes', 'assets']);
-const RESERVED = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[1-9]|lpt[1-9])(\..*)?$/i;
+export const RESERVED = /^(con|prn|aux|nul|clock\$|conin\$|conout\$|com[1-9]|lpt[1-9])(\..*)?$/i;
 
 // ---- rule 3: the text of a path ----
 

@@ -7,7 +7,7 @@ import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { shotCards, timeText } from './board.model.js';
 import { optionTiles, sideButtons } from './shot.model.js';
-import { frameView } from './board.view.js';
+import { frameView, watchView } from './board.view.js';
 import { optionsView } from './options.view.js';
 import { offAttr } from './off.js';
 
@@ -37,16 +37,20 @@ function whyView(line) {
 function shotBox(state, line) {
   const card = shotCards(state).find((c) => c.lineId === line.lineId);
   return html`<div class="box mk-shotbox"><div class="mk-big">${frameView(card, { lang: state.lang, cls: 'mk-bfr' })}</div>
-<div class="mk-info"><h3 id="mk-sel-h">${fmt(M.shotTitle, { n: line.n })} <span class="mk-span-t">${spanText(line)}</span></h3><p class="mk-line"${langOf(state.lang)}>“${line.text}”</p>${whyView(line)}</div></div>`;
+<div class="mk-info"><h3 id="mk-sel-h">${fmt(M.shotTitle, { n: line.n })} <span class="mk-span-t">${spanText(line)}</span></h3><p class="mk-line"${langOf(state.lang)}>“${line.text}”</p>${whyView(line)}${watchView(card, state.canWrite)}</div></div>`;
 }
 
-function sideBox(state, line, { session, busy, error, remaking }) {
+/** The engine's queue was full when this shot was asked for: a visible status (not an error) with what to do; the button stays on to try again. */
+const waitView = (wait) => (wait?.message
+  ? html`<p class="mk-wait" role="status"><b>${M.waitTitle}</b> ${wait.message} <span class="mk-fix"><b>${M.state.fix}</b> ${wait.fix || M.fixGeneric}</span></p>` : '');
+
+function sideBox(state, line, { session, busy, error, remaking, wait }) {
   const b = sideButtons(state, line, session);
   const phone = !state.canWrite;
   const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
   return html`<div class="box mk-side">
 <button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remake.reason ? html` aria-describedby="mk-remake-why"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
-${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remake.reason}</p>` : ''}
+${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remake.reason}</p>` : ''}${waitView(wait)}
 <button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>
 <p class="mk-note">${b.note}</p>${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${errorView(error)}</div>`;
 }
@@ -54,11 +58,11 @@ ${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">
 /** A failed change on this shot: what went wrong and a visible Fix. */
 export const errorView = (error) => (error?.message ? html`<p class="mk-err" role="alert">${icon('warn', { small: true })}<span>${error.message} <span class="mk-fix"><b>${M.state.fix}</b> ${error.fix || M.fixGeneric}</span></span></p>` : '');
 
-/** ui = { session: { changes, mixPickId }, busy, error ({ where: 'shot', message, fix }), remaking (lineId) }. */
-export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null } = {}) {
+/** ui = { session: { changes, mixPickId }, busy, error ({ where: 'shot', message, fix }), remaking (lineId), wait ({ lineId, message, fix }) }. */
+export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null, wait = null } = {}) {
   if (!line) return '';
   const mine = error?.where === 'shot' ? error : null;
   return html`<section class="mk-sel" aria-labelledby="mk-sel-h">${shotBox(state, line)}
 <div class="box mk-optbox"><h3>${M.showAs}</h3>${optionsView(optionTiles(state, line), { lang: state.lang, busy })}</div>
-${sideBox(state, line, { session, busy, error: mine, remaking })}</section>`;
+${sideBox(state, line, { session, busy, error: mine, remaking, wait: wait?.lineId === line.lineId ? wait : null })}</section>`;
 }

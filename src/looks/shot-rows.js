@@ -84,7 +84,7 @@ function instantShot(line) {
 }
 
 /** A job in front of a shot: this video's own jobs say which line; another video's is only "a job" (its ids stay out of the answer). */
-const aheadOf = (job, contentId) => (job.contentId === contentId
+export const aheadOf = (job, contentId) => (job.contentId === contentId
   ? { type: job.type, contentId: job.contentId, lineId: job.lineId }
   : { type: job.type, contentId: '', lineId: null });
 

@@ -20,6 +20,13 @@ function world(t) {
   t.after(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
   const root = path.join(base, 'reels');
   fs.mkdirSync(root);
+  // The state of a shot reads only the jobs in <reels folder>/_shots: the folder is read from this setting, as the shot writer reads it.
+  const before = process.env.ASM_REELS_PROJECTS_ROOT;
+  process.env.ASM_REELS_PROJECTS_ROOT = root;
+  t.after(() => {
+    if (before === undefined) delete process.env.ASM_REELS_PROJECTS_ROOT;
+    else process.env.ASM_REELS_PROJECTS_ROOT = before;
+  });
   const text = f.pkg.scenes[0].narration;
   const shot = { contentId: f.item.id, versionId: f.version.id, lineId: 's1', look: '3d', textHash: lineHash(text) };
   return { ...f, base, root, text, shot, ctx: { ...f.ctx, reelsRoot: root }, specName: `${lineHash(text)}.spec.json` };

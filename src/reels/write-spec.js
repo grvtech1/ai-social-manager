@@ -3,10 +3,11 @@
 // ever written outside the reels folder), the real path of the shot folder is checked to be inside the reels folder, and a file is
 // only ever a copy of one of the engine's own templates. All checks run before the first folder is made. Errors carry no paths.
 //   writeShotSpec({ root, contentId, lineId, specName, spec, files }) -> frozen { projectDir, specFile } (real paths)
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { invalid } from '../core/errors.js';
-import { isInside, normalizeSpecPath, specPathProblem } from './engine-spec.js';
+import { AppError, invalid } from '../core/errors.js';
+import { RESERVED, isInside, normalizeSpecPath, specPathProblem } from './engine-spec.js';
 
 export const SHOTS_FOLDER = '_shots';
 const ID = /^[\w-]{1,80}$/;
@@ -14,6 +15,7 @@ const SPEC_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.spec\.json$/;
 const TEMPLATE_DIR = path.join(import.meta.dirname, 'engine', 'templates');
 const TEMPLATES = Object.freeze({ 'hero3d.js': path.join(TEMPLATE_DIR, 'hero3d.js') });
 const NOT_ALLOWED = 'That shot cannot be written.';
+const WRITE_FAILED = 'The shot could not be written.';
 
 const refuse = () => invalid(NOT_ALLOWED);
 
@@ -28,7 +30,7 @@ function realRootOf(root) {
 
 /** Every check that needs no disk, so a refusal leaves no folder behind. */
 function checkInput({ contentId, lineId, specName, files }) {
-  if (![contentId, lineId].every((id) => typeof id === 'string' && ID.test(id))) throw refuse();
+  if (![contentId, lineId].every((id) => typeof id === 'string' && ID.test(id) && !RESERVED.test(id))) throw refuse(); // nul, con, com1 ... name a device on Windows
   if (typeof specName !== 'string' || !SPEC_NAME.test(specName)) throw refuse();
   if (!Array.isArray(files)) throw refuse();
   for (const f of files) {
@@ -60,19 +62,32 @@ function ensureFolders(from, parts) {
   return real;
 }
 
-/** Writes a file inside `dir`; a link already standing there is not written through. */
+/**
+ * Writes a file inside `dir` under a temporary name in the same folder, then renames it over the target. The rename replaces what stands
+ * there (a hard link, a link, a file someone put there) instead of writing through it. A failed write leaves no temporary file.
+ */
 function writeInside(dir, rel, data) {
   const parent = rel.includes('/') ? ensureFolders(dir, rel.split('/').slice(0, -1)) : dir;
   const target = path.join(parent, path.posix.basename(rel));
-  if (lstatOrNull(target)?.isSymbolicLink()) throw refuse();
-  fs.writeFileSync(target, data);
+  const temp = path.join(parent, `.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  try {
+    fs.writeFileSync(temp, data, { flag: 'wx' });
+    fs.renameSync(temp, target);
+  } catch (err) {
+    fs.rmSync(temp, { force: true });
+    throw err;
+  }
 }
 
 export function writeShotSpec({ root, contentId, lineId, specName, spec, files }) {
   checkInput({ contentId, lineId, specName, files });
   const realRoot = realRootOf(root);
-  const projectDir = ensureFolders(realRoot, [SHOTS_FOLDER, contentId, lineId]);
-  for (const f of files) writeInside(projectDir, f.to, fs.readFileSync(TEMPLATES[f.template]));
-  writeInside(projectDir, specName, JSON.stringify(spec));
-  return Object.freeze({ projectDir, specFile: path.join(projectDir, specName) });
+  try {
+    const projectDir = ensureFolders(realRoot, [SHOTS_FOLDER, contentId, lineId]);
+    for (const f of files) writeInside(projectDir, f.to, fs.readFileSync(TEMPLATES[f.template]));
+    writeInside(projectDir, specName, JSON.stringify(spec));
+    return Object.freeze({ projectDir, specFile: path.join(projectDir, specName) });
+  } catch (err) {
+    throw err instanceof AppError ? err : invalid(WRITE_FAILED); // a raw file system error names paths: plain words only
+  }
 }

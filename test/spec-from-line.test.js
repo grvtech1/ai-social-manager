@@ -60,10 +60,15 @@ test('the words of the line reach the engine only as data (params.hero), never i
   assert.ok(!JSON.stringify(spec).includes('process'));
 });
 
-test('the hero word: the longest Latin word of the line, in capitals, at most 8 letters; AI when the line has none', () => {
-  assert.equal(specFromLine(input()).spec.beats[0].params.hero, 'BIGGEST');
-  assert.equal(specFromLine(input({ line: { lineId: 's3', narration: 'Extraordinary results' } })).spec.beats[0].params.hero, 'EXTRAORD');
-  assert.equal(specFromLine(input({ line: { lineId: 's3', narration: 'नमस्ते 123 !!' } })).spec.beats[0].params.hero, 'AI');
+test('the hero word: the longest Latin word of 8 letters or fewer, in capitals, never cut; AI when the line has none', () => {
+  const hero = (narration) => specFromLine(input({ line: { lineId: 's3', narration } })).spec.beats[0].params.hero;
+  assert.equal(hero(NARRATION), 'BIGGEST');
+  assert.equal(hero('Extraordinary results'), 'RESULTS', 'a long word is skipped, not cut to EXTRAORD');
+  assert.equal(hero('Deploy Kubernetes today'), 'DEPLOY');
+  assert.equal(hero('Kubernetes deployment explained'), 'AI', 'every word is longer than 8 letters');
+  assert.equal(hero('Our training works'), 'TRAINING', 'eight letters is allowed');
+  assert.equal(hero('नमस्ते 123 !!'), 'AI');
+  assert.ok(hero('Hello unbelievable').length <= 8);
 });
 
 test('the colour is the brand colour when one is given and valid; otherwise the default; a bad colour is refused', () => {

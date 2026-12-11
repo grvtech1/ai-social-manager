@@ -27,6 +27,9 @@ const MEDIA_ROUTES = Object.freeze([
   new RegExp(`^/api/content/[\\w-]{1,80}/shots/[\\w-]{1,80}/preview\\?look=(${LOOKS.map((l) => l.key).join('|')})$`),
 ]);
 export const mediaPath = (url) => (ownPath(url, MEDIA_FOLDERS) ?? (ownPath(url, ['/api/']) && MEDIA_ROUTES.some((r) => r.test(url)) ? url : null));
+/** The preview of a 3D shot is an MP4 on the engine's laptop-only route: a link to open, never an <img>. Only that exact route counts. */
+const MOVIE_ROUTE = /^\/api\/engine-reels\/preview\/job_[0-9a-z]{6,40}$/;
+const moviePath = (url) => (typeof url === 'string' && MOVIE_ROUTE.test(url) ? url : null);
 const ID = /^[\w-]{1,80}$/;
 const idOk = (v) => typeof v === 'string' && ID.test(v);
 
@@ -86,6 +89,7 @@ const shotOf = (s) => Object.freeze({
   position: int(s.position, null),
   ahead: Object.freeze(array(s.ahead).filter((a) => a && typeof a === 'object').map(aheadOf)),
   previewUrl: mediaPath(s.previewUrl),
+  movieUrl: s.look === '3d' ? moviePath(s.previewUrl) : null,
   seconds: num(s.seconds),
   error: errorOf(s.error),
   reason: text(s.reason),

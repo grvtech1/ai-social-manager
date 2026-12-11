@@ -110,3 +110,38 @@ test('a link or junction that leads out of the reels folder is not followed: not
   assert.deepEqual(listing(outside), []);
   return undefined;
 });
+
+test('a name Windows reserves for a device (nul, con, COM1, lpt2 ...) is refused as a video id or a line id', (t) => {
+  const { base, root } = area(t);
+  for (const bad of ['nul', 'NUL', 'con', 'prn', 'aux', 'com1', 'LPT2', 'conin$']) {
+    refuses(() => writeShotSpec(args(root, { lineId: bad })), `lineId ${bad}`);
+    refuses(() => writeShotSpec(args(root, { contentId: bad })), `contentId ${bad}`);
+  }
+  assert.deepEqual(listing(base), ['reels']);
+  assert.ok(writeShotSpec(args(root, { lineId: 'nulx' })).projectDir.endsWith('nulx'), 'a name that only starts like one is fine');
+});
+
+test('a file is written to a temporary name and renamed over the target: a hard link or a file put there is replaced, never written through', (t) => {
+  const { base, root } = area(t);
+  const first = writeShotSpec(args(root));
+  const outside = path.join(base, 'outside.txt');
+  fs.writeFileSync(outside, 'private');
+  for (const target of [first.specFile, path.join(first.projectDir, 'scenes', 'shot.js')]) {
+    fs.rmSync(target);
+    fs.linkSync(outside, target); // another name for a file outside the reels folder
+  }
+  writeShotSpec(args(root));
+  assert.equal(fs.readFileSync(outside, 'utf8'), 'private', 'the file outside was not written through');
+  assert.equal(JSON.parse(fs.readFileSync(first.specFile, 'utf8')).duration, 6);
+  assert.equal(fs.statSync(first.specFile).nlink, 1, 'the target is a new file');
+  assert.deepEqual(listing(first.projectDir), ['scenes', path.join('scenes', 'shot.js'), NAME].sort(), 'no temporary file is left');
+});
+
+test('a file system error is wrapped in plain words with no path, and no temporary file stays', (t) => {
+  const { root } = area(t);
+  const first = writeShotSpec(args(root));
+  fs.rmSync(first.specFile);
+  fs.mkdirSync(first.specFile); // a folder where the spec file goes: the rename cannot replace it
+  assert.throws(() => writeShotSpec(args(root)), (e) => e.code === 'validation_failed' && e.status === 422 && e.message === 'The shot could not be written.' && !/[A-Za-z]:[\\/]|EISDIR|EPERM|ENOENT/.test(e.message));
+  assert.deepEqual(fs.readdirSync(first.projectDir).filter((n) => n.endsWith('.tmp')), []);
+});

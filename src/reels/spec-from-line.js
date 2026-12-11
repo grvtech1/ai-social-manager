@@ -35,11 +35,11 @@ const color = (brand) => {
   return brand.color.toUpperCase();
 };
 
-/** The longest Latin word of the line (the first of equals), in capitals, cut to HERO_MAX letters; "AI" when it has none. */
+/** The longest Latin word of the line that fits in HERO_MAX letters (the first of equals), in capitals; a word is never cut; "AI" when none fits. */
 const heroWord = (narration) => {
-  const words = narration.match(/[A-Za-z]{2,}/g) ?? [];
+  const words = (narration.match(/[A-Za-z]{2,}/g) ?? []).filter((w) => w.length <= HERO_MAX);
   const longest = words.reduce((best, w) => (w.length > best.length ? w : best), '');
-  return (longest || 'AI').slice(0, HERO_MAX).toUpperCase();
+  return (longest || 'AI').toUpperCase();
 };
 
 export function specFromLine(given) {

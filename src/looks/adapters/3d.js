@@ -13,7 +13,7 @@ import { writeShotSpec } from '../../reels/write-spec.js';
 import { DISCLOSURE, cleanText, jobDetail } from '../../web/engine-reels-support.js';
 import { reelsProjectsRoot } from '../../web/reels-paths.js';
 import { lookSamples } from '../history.js';
-import { FIX, GONE, heavyQueue, plainFailure } from '../shot-rows.js';
+import { FIX, GONE, aheadOf, heavyQueue, plainFailure } from '../shot-rows.js';
 import { lineHash } from '../text-hash.js';
 import { threeDJobs } from '../three-d-jobs.js';
 import { availableFrom, status } from './shared.js';
@@ -30,51 +30,61 @@ function narrationOf(db, shot) {
   return scene.narration;
 }
 
-/** The newest job of this shot (its line, and a spec named for the words) that was not cancelled, or null. */
-function jobOf(db, shot) {
-  const found = threeDJobs(db, shot.contentId).find((j) => j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specName(shot.textHash)));
+/**
+ * The newest job of this shot (its line, and a spec named for the words) that was not cancelled, or null, from `jobs` (threeDJobs).
+ * The spec is named for the words only, not for the length: an old preview of the same words made at another length stays "ready"
+ * until the shot is made again.
+ */
+function jobOf(jobs, shot) {
+  const found = jobs.find((j) => j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specName(shot.textHash)));
   return found?.row ?? null;
 }
 
 /** The length of the shot: the one asked for, else about as long as the words take to say. */
 const secondsFor = (given, narration) => (typeof given === 'number' && given > 0 ? given : narration.trim().split(/\s+/).length / WORDS_PER_SECOND);
 
-function place(db, row, contentId) {
-  const queue = heavyQueue(db);
+function place(queue, row, contentId) {
   const at = queue.findIndex((j) => j.id === row.id);
   if (at < 0) return { position: null, ahead: [] };
-  const ahead = queue.slice(0, at).map((j) => Object.freeze(j.contentId === contentId ? { type: j.type, contentId: j.contentId, lineId: j.lineId } : { type: j.type, contentId: '', lineId: null }));
-  return { position: at + 1, ahead: Object.freeze(ahead) };
+  return { position: at + 1, ahead: Object.freeze(queue.slice(0, at).map((j) => Object.freeze(aheadOf(j, contentId)))) };
 }
 
-function readyOrGone(detail) {
+/** Ready only while the preview can still be opened: a finished job whose file is gone (`previewThere(row)` says so) is gone. */
+function readyOrGone(db, row, previewThere) {
+  const detail = jobDetail(db, row);
   const url = detail.result?.previewUrl;
-  if (!url) return { state: 'gone', error: GONE };
+  if (!url || !previewThere(row)) return { state: 'gone', error: GONE };
   const { range } = detail.result;
   return { state: 'ready', previewUrl: url, seconds: range ? Math.round((range.end - range.start) * 100) / 100 : null };
 }
 
-function statusOf(db, shot) {
-  const row = jobOf(db, shot);
+/**
+ * The state of a shot from its job row. `known` lets a caller that reads many shots give what is the same for all of them, so it is
+ * read once: { jobs: threeDJobs(...), queue: heavyQueue(...), root, previewThere(row) -> boolean }. Each is read here when not given.
+ * Only a running or a finished job is opened in full (jobDetail); a job that waits, is paused or failed needs only its row.
+ */
+function statusOf(db, shot, known = {}) {
+  const jobs = known.jobs ?? threeDJobs(db, shot.contentId, { root: known.root });
+  const row = jobOf(jobs, shot);
   if (!row) return status();
-  const detail = jobDetail(db, row);
   switch (row.status) {
-    case 'queued': return status({ state: 'queued', ...place(db, row, shot.contentId) });
-    case 'running': return status({ state: 'making', progress: detail.progress?.percent ?? null });
+    case 'queued': return status({ state: 'queued', ...place(known.queue ?? heavyQueue(db), row, shot.contentId) });
+    case 'running': return status({ state: 'making', progress: jobDetail(db, row).progress?.percent ?? null });
     case 'paused': return status({ state: 'paused' });
-    case 'succeeded': return status(readyOrGone(detail));
+    case 'succeeded': return status(readyOrGone(db, row, known.previewThere ?? (() => true)));
     default: return status({ state: 'failed', error: Object.freeze({ message: plainFailure(row.last_error), fix: FIX }) });
   }
 }
 
 function start(ctx, shot, opts = {}) {
-  const active = jobOf(ctx.db, shot);
+  const root = ctx.reelsRoot ?? reelsProjectsRoot();
+  const active = jobOf(threeDJobs(ctx.db, shot.contentId, { root }), shot);
   if (active && ACTIVE.includes(active.status)) {
     throw new AppError('shot_job_exists', 'This shot is already being made.', { status: 409, hint: 'Wait for it to finish.', details: { jobId: active.id } });
   }
   const narration = narrationOf(ctx.db, shot);
   const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) } });
-  const { projectDir, specFile } = writeShotSpec({ root: ctx.reelsRoot ?? reelsProjectsRoot(), contentId: shot.contentId, lineId: shot.lineId, specName: specName(shot.textHash), spec, files });
+  const { projectDir, specFile } = writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specName(shot.textHash), spec, files });
   const payload = { projectDir, specFile, mode: 'preview', contentId: shot.contentId, disclosureProfile: DISCLOSURE, range: { start: 0, end: spec.duration } };
   try {
     const job = enqueueEngineJob(ctx.db, payload);
