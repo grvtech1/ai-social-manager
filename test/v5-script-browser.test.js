@@ -73,6 +73,9 @@ describe('v5 Script in the browser', { skip }, () => {
   const shoot = async (name, width, height) => {
     if (!SHOTS) return;
     fs.mkdirSync(SHOTS, { recursive: true });
+    await evalJs('window.scrollTo(0, document.documentElement.scrollHeight)'); // lazy images load only when near the view
+    await wait('[...document.images].every((i) => i.complete)', 8000).catch(() => {});
+    await evalJs('window.scrollTo(0, 0)');
     const full = await evalJs('document.documentElement.scrollHeight');
     const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.max(height, full), scale: 1 } });
     fs.writeFileSync(path.join(SHOTS, name), Buffer.from(shot.data, 'base64'));
@@ -172,6 +175,8 @@ describe('v5 Script in the browser', { skip }, () => {
     assert.equal(await evalJs('[...document.querySelectorAll("#view [data-tag], #view [data-hook], #view [data-chip], #view [data-act=ask], #view [data-act=next], #view #ask-text")].every((e) => e.disabled)'), true, 'every change control is off');
     assert.equal(await evalJs('document.querySelectorAll("#view [data-undo]").length'), 0, 'no Undo on the phone');
     assert.equal(await evalJs('[...document.querySelectorAll("#view [data-act=plan], #view [data-act=write]")].every((e) => e.disabled)'), true, 'Plan looks again is off');
+    assert.equal(await evalJs('document.querySelector("[data-act=plan]") !== null'), true, 'the Plan looks again button is on this screen');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll("#view button.btn[disabled]")].filter((e) => { const cs = getComputedStyle(e); return cs.backgroundColor !== "rgb(235, 232, 222)" || cs.borderTopStyle !== "dashed" || cs.cursor !== "not-allowed"; }).map((e) => e.textContent.trim() || e.className)'), [], 'every disabled button looks disabled (muted fill, dashed edge, not-allowed cursor), also the yellow Plan looks again');
     assert.equal(fake.calls.filter((c) => c.method !== 'GET').length, 0, 'the phone changed nothing, planned nothing');
     assert.equal(await evalJs('new Set([".hpanel", ".lpanel"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().left))).size'), 1, 'one column');
     await shoot('script-390.png', 390, 844);
@@ -200,6 +205,7 @@ describe('v5 Script in the browser', { skip }, () => {
     assert.equal(put.length, 1);
     assert.deepEqual(put[0].body, { look: '3d', rev: 1 });
     assert.equal(await evalJs('document.querySelector("[data-tag=s3]").closest(".ln").querySelector(".own")?.textContent'), 'Your pick');
+    await wait('document.activeElement?.dataset.tag === "s3"', 5000).catch(() => {}); // the tag is off while the line saves; the focus returns when it is back on
     assert.equal(await evalJs('document.activeElement?.dataset.tag'), 's3', 'the focus is back on the tag');
     assert.equal(await evalJs('document.querySelector(".lmenu")'), null);
     await click('[data-tag="s2"]');
