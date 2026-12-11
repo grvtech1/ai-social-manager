@@ -1,10 +1,14 @@
 // "Next: Post" (P1D D8): the pages the Real screen shots captured, as the storyboard's own page choices. The Real screen job (D3)
 // kept only a small picture for the Make screen and left the capture itself as a page_still asset of the video, and it wrote that
 // asset's id in its result. A line whose shot is made gets exactly that page (the one he saw), never "the newest capture of the
-// page" (another line's remake could have made a newer one). A line whose shot has no asset on record (a shot made before the job
-// kept it) falls back to the storyboard's reusableCapture: this video's, recent, with every line on it. The choice carries the
-// asset id and its marks. Nothing is captured here: a page that is not on file any more is simply not given, and apply-looks.js
-// then says which shot has no page.
+// page" (another line's remake could have made a newer one). When the shot's job has no asset on record:
+//   - a line that needs a page (its scene does not show one) falls back to the storyboard's reusableCapture: this video's, recent,
+//     with every line on it;
+//   - a line that already shows a page keeps that page (no lookup at all).
+// P1D has not been released, so no shot rows from before the job kept its asset exist; the fallback is only a safety net.
+// When the shot names an asset that is gone (row or file) the line gets no page, never a newer capture he did not see. The
+// choice carries the asset id and its marks. Nothing is captured here: apply-looks.js then says which shot has no page.
+import fs from 'node:fs';
 import { evidenceMap, pageChoice } from './adapters/screen-render.js';
 import { needsPage } from './apply-looks.js';
 import { resolvePage } from '../content/storyboard-job.js';
@@ -13,10 +17,12 @@ const NO_CAPTURE = async () => {
   throw Object.assign(new Error('not captured'), { code: 'no_capture' });
 };
 
-/** The asset a shot used, when it is a page_still of this video; else null. */
-const shotAsset = (db, contentId, assetId) => (typeof assetId === 'string' && assetId
-  ? db.get("SELECT * FROM assets WHERE id = ? AND kind = 'page_still' AND content_id = ?", assetId, contentId) ?? null
-  : null);
+/** The asset a shot used, when it is a page_still of this video and its file is still there; else null. */
+function shotAsset(db, contentId, assetId) {
+  if (typeof assetId !== 'string' || !assetId) return null;
+  const row = db.get("SELECT * FROM assets WHERE id = ? AND kind = 'page_still' AND content_id = ?", assetId, contentId);
+  return row?.path && fs.existsSync(row.path) ? row : null;
+}
 
 /**
  * `looks` = [{ lineId, look }] -> { lineId: page choice } for the lines that need a captured page and have one. `shotAssets` =
@@ -30,6 +36,8 @@ export async function capturedPages({ db, pkg, contentId, looks, shotAssets = {}
     const scene = pkg.scenes.find((s) => s.id === lineId);
     if (!scene || look !== 'screen') return null;
     const asset = shotAsset(db, contentId, shotAssets[lineId]);
+    // The shot named its page but it is gone (row or file): never another capture he did not see; the line has no page (409 no_page_for_line).
+    if (typeof shotAssets[lineId] === 'string' && !asset) return null;
     const showsPage = scene.broll?.kind === 'page';
     if (!needsPage(scene, look) && !(showsPage && asset)) return null;
     const choice = pageChoice(pkg, evidenceById, lineId);

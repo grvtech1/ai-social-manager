@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { createContentItem, addVersion } from '../src/content/store.js';
+import { paths } from '../src/config.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerLooks } from '../src/web/api-looks.js';
 import { registerLooksMake } from '../src/web/api-looks-make.js';
@@ -107,6 +108,19 @@ test('the FIRST make of a Real screen shot is not fresh; a shot made AGAIN (afte
   finish(f, second.id, 'succeeded');
   assert.equal((await f.remake('s2')).status, 202);
   assert.equal(freshOf(f.jobs()[2]), true);
+});
+
+test('Make it again works on a video whose scenes already show a captured page (the picture of the page needs the data folder)', async () => {
+  const f = setup();
+  f.setLook('s2', 'screen');
+  const file = path.join(paths.data, 'uploads', 'pages', 'ast_pagex.png');
+  f.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, content_id, created_at, meta_json) VALUES ('ast_pagex', 'page_still', ?, 'page.png', 'x', 'web_capture', 'quoted', '[]', ?, ?, '{}')", file, f.id, new Date().toISOString());
+  const row = f.db.get('SELECT id, package_json FROM content_versions WHERE content_id = ? ORDER BY version_no DESC LIMIT 1', f.id);
+  const pkg = JSON.parse(row.package_json);
+  pkg.scenes = pkg.scenes.map((s) => (s.id === 's2' ? { ...s, broll: { kind: 'page', assetId: 'ast_pagex', page: { sourceId: 's1', marks: [{ text: 'x' }], stamps: [] } } } : s));
+  f.db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify(pkg), row.id);
+  const reply = await f.remake('s2');
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
 });
 
 test('another line, or a job that was cancelled before it started, does not make the next make "again"', async () => {

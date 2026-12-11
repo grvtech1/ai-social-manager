@@ -37,7 +37,6 @@ const CAPTURE_CAP_MS = 3 * 60_000; // the one real capture
 const MIN_FREE_MB = 1200; // free space below which no capture is tried
 const ENDED = ['uploading', 'published'];
 const IN_FLIGHT = ['uploading', 'needs_reconciliation', 'scheduled_remote', 'processing_remote'];
-const GONE_LONG_AGO = '2000-01-01T00:00:00.000Z';
 
 const results = [];
 const report = (id, status, text) => { results.push({ id, status }); console.log(`${status} ${id}: ${text}`); };
@@ -597,24 +596,48 @@ async function inFlightCheck(S, id) {
   check(id, bad.length === 0, `${target.id} (${target.what}; a youtube post is scheduled_remote): ${answers.join(' | ')}; nothing written either time${problems(bad)}`);
 }
 
-// ---- 7. the page capture is gone: 409 no_page_for_line and the shots named
+// ---- 7. the page its shot used is gone: 409 no_page_for_line naming the shot (never another capture he did not see)
+/** The page_still the newest Real screen job of this line (current version) used, from the job's result; null when none is on record. */
+function recordedAssetOf(db, contentId, versionId, lineId) {
+  const row = db.get(
+    `SELECT result_json FROM jobs WHERE type = 'shot.render' AND status = 'succeeded'
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ?
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END = ?
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = 'screen'
+     ORDER BY COALESCE(finished_at, updated_at) DESC, rowid DESC LIMIT 1`, contentId, versionId, lineId,
+  );
+  const assetId = parse(row?.result_json ?? 'null')?.assetId;
+  return typeof assetId === 'string' ? assetId : null;
+}
+
 async function noPageCheck(S, id) {
   const { db, api } = S;
   const target = S.targets.screen;
   if (!target?.ready) return skip(id, 'no Real screen video was made ready (see checks 1 and 2)');
-  const assets = db.all("SELECT id, created_at FROM assets WHERE kind = 'page_still' AND content_id = ?", target.id);
-  if (!assets.length) return skip(id, `${target.id}: no page_still capture of this video is on file to age`);
-  for (const a of assets) db.run('UPDATE assets SET created_at = ? WHERE id = ?', GONE_LONG_AGO, a.id);
+  const assetId = recordedAssetOf(db, target.id, S.currentVersion(db, target.id).id, target.lineId);
+  const asset = assetId ? db.get("SELECT id, path FROM assets WHERE id = ? AND kind = 'page_still' AND content_id = ?", assetId, target.id) : null;
+  if (!asset) return skip(id, `${target.id}: the shot of line ${target.lineId} has no page_still on record in its job result (${assetId ?? 'none'})`);
+  // The page's file is "moved" in the copy's row only (the file itself is never touched); the row is put back right after.
+  db.run("UPDATE assets SET path = path || '.moved-by-check-7' WHERE id = ?", asset.id);
+  let r = null;
+  let state = '';
   const make = (await api('GET', makeUrl(target.id))).body?.data;
-  const state = stateOf(db, target.id);
-  const r = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines) });
-  for (const a of assets) db.run('UPDATE assets SET created_at = ? WHERE id = ?', a.created_at, a.id); // the page is back for check 3
+  try {
+    state = stateOf(db, target.id);
+    r = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines) });
+  } finally {
+    db.run('UPDATE assets SET path = ? WHERE id = ?', asset.path, asset.id); // the page is back for check 3
+  }
   const bad = [];
   if (r.status !== 409 || r.body?.error?.code !== 'no_page_for_line') bad.push(`POST apply -> ${errOf(r)}`);
   if (!same(r.body?.error?.details?.shots, [target.lineId])) bad.push(`details.shots ${JSON.stringify(r.body?.error?.details?.shots)}, expected ${JSON.stringify([target.lineId])}`);
   if (!/^Shots? [\d, and]+ ha(s|ve) no captured page to show\.$/.test(r.body?.error?.message ?? '')) bad.push(`message "${r.body?.error?.message}"`);
-  if (stateOf(db, target.id) !== state) bad.push('the refused call wrote something');
-  check(id, bad.length === 0, `${target.id}: ${assets.length} page_still capture(s) aged to ${GONE_LONG_AGO.slice(0, 4)} (put back after): ${errOf(r)}, details.shots ${JSON.stringify(r.body?.error?.details?.shots)}; nothing written${problems(bad)}`);
+  if (!/Make this shot again/.test(r.body?.error?.hint ?? '')) bad.push(`hint "${r.body?.error?.hint}" does not tell him to make the shot again`);
+  const unchanged = stateOf(db, target.id) === state;
+  if (!unchanged) bad.push('the refused call wrote something');
+  if (db.get('SELECT path FROM assets WHERE id = ?', asset.id)?.path !== asset.path) bad.push('the asset row was not put back');
+  check(id, bad.length === 0, `${target.id}: the page its shot used (${asset.id}, named in the job result) was made unusable in the copy's row (put back after): ${errOf(r)}, details.shots ${JSON.stringify(r.body?.error?.details?.shots)}, hint "${r.body?.error?.hint ?? ''}"; versions, jobs, OK and posts unchanged: ${unchanged}${problems(bad)}`);
 }
 
 // ---- 8. the phone: phone.js blocks the write; the read works

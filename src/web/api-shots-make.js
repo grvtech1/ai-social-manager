@@ -5,6 +5,7 @@
 // Remake is the laptop's job (src/web/phone.js blocks it; checked here too). CSRF and the { ok, data, error } envelope come from the
 // router and the guard. The preview is served only from the preview folder (preview-files.js): ids and looks are checked first.
 import { z } from 'zod';
+import { paths } from '../config.js';
 import { AppError, invalid } from '../core/errors.js';
 import { getItem, currentVersion } from '../content/store.js';
 import { LOOK_KEYS, isLook } from '../looks/catalog.js';
@@ -56,7 +57,7 @@ function previewFile(db, contentId, lineId, look) {
 
 /** `shared` = what registerLooksMake returns ({ reads, checksNow }): the PC checks and reads are shared for a minute. */
 export function registerShotsMake(router, { db, getSettings, secrets, log }, { reads, checksNow }) {
-  const ctx = () => ({ db, settings: getSettings(), secrets, log });
+  const ctx = () => ({ db, settings: getSettings(), dataDir: paths.data, secrets, log }); // dataDir: the picture of a page the video shows
 
   router.post('/api/content/:id/shots/:lineId/remake', async (req, res, { id, lineId }) => {
     laptopOnly(req);

@@ -452,6 +452,43 @@ test('a first-make shot copied the page that is in the video; a newer capture no
   assert.equal(f.versions(), versions);
 });
 
+test('the page its shot used is gone (row or file): 409 no_page_for_line naming the shot, never a newer capture he did not see', async () => {
+  const f = await readyVideo();
+  const newer = unrelatedCapture(f, f.pageId);
+  const before = approvalState(f.db, f.id);
+  // The file of the shot's page is gone: the row says where it was.
+  const row = f.db.get('SELECT path FROM assets WHERE id = ?', f.pageId);
+  f.db.run("UPDATE assets SET path = path || '.gone' WHERE id = ?", f.pageId);
+  f.db.run("UPDATE assets SET path = ? WHERE id = ?", row.path, newer); // the newer one is fine on disk
+  const noFile = await refused(f, { revs: await f.revs() }, 409);
+  assert.equal(noFile.code, 'no_page_for_line');
+  assert.deepEqual(noFile.details.shots, ['ctx']);
+  // The row is gone.
+  f.db.run("UPDATE assets SET path = ? WHERE id = ?", row.path, f.pageId);
+  f.db.run('DELETE FROM assets WHERE id = ?', f.pageId);
+  const noRow = await refused(f, { revs: await f.revs() }, 409);
+  assert.equal(noRow.code, 'no_page_for_line');
+  assert.equal(approvalState(f.db, f.id), before, 'nothing was written');
+});
+
+test('a succeeded shot job for old words is not the shot: its asset is ignored (the same job the screen reads)', async () => {
+  const f = await readyVideo();
+  const stale = unrelatedCapture(f, f.pageId);
+  const id = shotJob(f.db, { contentId: f.id, lineId: 'ctx', look: 'screen', textHash: 'f'.repeat(64), status: 'succeeded', at: Date.now() + 120_000 });
+  f.db.run('UPDATE jobs SET result_json = ? WHERE id = ?', JSON.stringify({ look: 'screen', bytes: 9, assetId: stale }), id);
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.equal(currentVersion(f.db, f.id).package.scenes.find((s) => s.id === 'ctx').broll.assetId, f.pageId, 'the page of the shot for these words');
+});
+
+test('a shot made before the job kept its asset (no asset on record) still finds the page the old way', async () => {
+  const f = await readyVideo();
+  f.db.run("UPDATE jobs SET result_json = '{\"seconds\":6}' WHERE type = 'shot.render'");
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.equal(currentVersion(f.db, f.id).package.scenes.find((s) => s.id === 'ctx').broll.assetId, f.pageId);
+});
+
 test('two lines on the same page, both remade: each line gets the asset its own shot used, not the newest capture', async () => {
   const points = [POINTS[0], POINTS[1], ['ctx2', 'context', 'Phir se: July 18 ko ek automated test mein Claude ne police website pe tip submit kar di thi.', ['c1']], POINTS[2]];
   const f = setup({ points });

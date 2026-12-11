@@ -15,6 +15,7 @@ import { SHOT_ADAPTERS } from './availability.js';
 import { makeState } from './make-state.js';
 import { assertFresh, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
+import { lineHash } from './text-hash.js';
 
 const NOTE = 'Looks from the Make screen';
 const ENDED = Object.freeze(['uploading', 'published']);
@@ -28,12 +29,17 @@ const LAST_SHOT = `SELECT result_json FROM jobs WHERE type = 'shot.render' AND s
   AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?
   AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END = ?
   AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = 'screen'
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.textHash') END = ?
   ORDER BY COALESCE(finished_at, updated_at) DESC, rowid DESC LIMIT 1`;
 
-/** { lineId: the asset its newest Real screen job used | null } for the lines whose Real screen shot is ready for this version. */
-function shotAssetsOf(db, contentId, versionId, shots) {
+/**
+ * { lineId: the asset its newest Real screen job used | null } for the lines whose Real screen shot is ready for this version.
+ * A job counts only for the line's current words (textHash), as on the Make screen (shot-rows.js jobsByLine).
+ */
+function shotAssetsOf(db, contentId, version, shots) {
   const entries = shots.filter((s) => s.look === 'screen' && s.state === 'ready').map((s) => {
-    const row = db.get(LAST_SHOT, contentId, versionId, s.lineId);
+    const scene = version.package.scenes.find((x) => x.id === s.lineId);
+    const row = scene ? db.get(LAST_SHOT, contentId, version.id, s.lineId, lineHash(scene.narration)) : null;
     let assetId = null;
     try {
       assetId = row?.result_json ? JSON.parse(row.result_json)?.assetId ?? null : null;
@@ -144,7 +150,7 @@ export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false 
   assertMade(state, version.package);
   assertSupported(state.lines);
   const looks = state.lines.map((l) => ({ lineId: l.lineId, look: l.look }));
-  const shotAssets = shotAssetsOf(db, contentId, version.id, state.shots);
+  const shotAssets = shotAssetsOf(db, contentId, version, state.shots);
   const pages = await capturedPages({ db, pkg: version.package, contentId, looks, shotAssets });
   const next = applyLooks({ pkg: version.package, looks, pages }); // 409 no_page_for_line before anything is written
   // The video already shows these looks: nothing to put in, so no version, no render, no OK taken back and nothing to confirm.
