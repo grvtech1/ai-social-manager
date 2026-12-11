@@ -364,12 +364,14 @@ const free = (S) => S.pool.filter((p) => !S.used.has(p.id)).sort((a, b) => rankO
 // ---- c. 3D
 async function threeDCheck(S, id) {
   const { api, phone, db } = S;
-  const it = free(S).find((p) => p.make.lines.length >= 3);
-  if (!it) return skip(id, 'no scripted video with 3 or more lines to make 3D shots on');
+  // a 3D shot is one line of at most 15 s (spec-from-line SHOT_SECONDS); 14 s leaves room for the board's rounding
+  const shortLines = (p) => p.make.lines.filter((l) => Number.isFinite(l.start) && Number.isFinite(l.end) && l.end - l.start > 0 && l.end - l.start <= 14);
+  const it = free(S).find((p) => p.make.lines.length >= 3 && shortLines(p).length >= 2);
+  if (!it) return skip(id, 'no scripted video with 3 or more lines, two of them short enough (14 s or less) for a 3D shot');
   S.used.add(it.id);
   const active0 = activeEngine(db);
   if (active0 >= S.maxActive) return skip(id, `the copy already holds ${active0} engine jobs waiting or running (the queue holds ${S.maxActive}), so a 3D shot cannot be queued first`);
-  const [l1, l2] = it.make.lines.map((l) => l.lineId);
+  const [l1, l2] = shortLines(it).map((l) => l.lineId);
   const snap = snapOf(db, it.id);
   const bad = await setLooks(S, it.id, { [l1]: '3d', [l2]: '3d' }, 'text');
   const jobs0 = jobIds(db);
