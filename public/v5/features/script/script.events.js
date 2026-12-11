@@ -38,6 +38,19 @@ export function keyAction(ev, { menuOpen }) {
   return null;
 }
 
+const FOCUS_ATTRS = Object.freeze([['tag', 'data-tag'], ['pick', 'data-pick'], ['hook', 'data-hook'], ['hk', 'data-hk'], ['ask', 'data-ask'], ['chip', 'data-chip'], ['undo', 'data-undo'], ['act', 'data-act']]);
+const PLAIN = /^[\w-]{1,40}$/;
+
+/** A selector that finds this control again after the screen is drawn anew (so the focus stays), or null. */
+export function focusSelector(el) {
+  if (!el) return null;
+  for (const [key, attr] of FOCUS_ATTRS) {
+    const value = el.dataset?.[key];
+    if (value !== undefined) return PLAIN.test(value) ? `[${attr}="${value}"]` : null;
+  }
+  return el.id && PLAIN.test(el.id) ? `#${el.id}` : null;
+}
+
 /** Calls the controller for an action. A look pick belongs to the line whose menu is open. */
 export async function runAction(ctl, a) {
   switch (a.type) {
@@ -55,7 +68,7 @@ export async function runAction(ctl, a) {
     case 'next': return ctl.next();
     case 'fix': return ctl.fix(a.action);
     case 'move': return ctl.moveMenu(a.delta);
-    case 'closeMenu': return ctl.closeMenu();
+    case 'closeMenu': return ctl.closeMenu({ focus: a.focus !== false });
     default: return undefined;
   }
 }

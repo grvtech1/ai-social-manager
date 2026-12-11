@@ -72,6 +72,14 @@ test('the tag menu: opens on the line\'s look (the first look when it has none),
   assert.equal(env.ctl.ui.menu, null, 'pressing the same tag again closes it');
 });
 
+test('the tag menu closed by a click elsewhere keeps the focus where the click put it', async () => {
+  const env = await started();
+  env.ctl.openMenu('s3'); env.ctl.takeFocus();
+  env.ctl.closeMenu({ focus: false });
+  assert.equal(env.ctl.ui.menu, null);
+  assert.equal(env.ctl.takeFocus(), null);
+});
+
 test('the tag menu: a line with no look starts on the first look; another line\'s tag moves the menu there', async () => {
   const planned = clone(FIXTURE.data);
   const env = await started({ impl: { plan: async () => ({ planned: 0, pickId: null }) }, data: planned });

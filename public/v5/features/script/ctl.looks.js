@@ -33,9 +33,10 @@ export function looksActions(ctx) {
     return plan();
   }
 
-  function closeMenu() {
+  /** focus: false when he clicked somewhere else (the focus is already where he put it). */
+  function closeMenu({ focus = true } = {}) {
     const lineId = ctx.ui.menu?.lineId;
-    ctx.focusSel = lineId ? selector('data-tag', lineId) : null;
+    ctx.focusSel = focus && lineId ? selector('data-tag', lineId) : null;
     ctx.update({ menu: null });
   }
 

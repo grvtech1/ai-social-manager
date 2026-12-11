@@ -2,7 +2,7 @@
 // them to controller calls. Pure: plain objects stand for the elements and keys, a recording stub stands for the controller.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clickAction, keyAction, runAction } from '../public/v5/features/script/script.events.js';
+import { clickAction, keyAction, runAction, focusSelector } from '../public/v5/features/script/script.events.js';
 
 const el = (dataset = {}, extra = {}) => ({ dataset, ...extra });
 
@@ -48,6 +48,28 @@ test('keyAction: Enter in the ask box sends it, but not while a Hindi or other w
   assert.equal(keyAction({ key: 'Enter', target: { id: 'other' } }, { menuOpen: false }), null);
 });
 
+test('focusSelector: the control that has the focus is found again after the screen is drawn anew', () => {
+  assert.equal(focusSelector(el({ tag: 's3' })), '[data-tag="s3"]');
+  assert.equal(focusSelector(el({ hook: '1' })), '[data-hook="1"]');
+  assert.equal(focusSelector(el({ pick: 'riso' })), '[data-pick="riso"]');
+  assert.equal(focusSelector(el({ chip: '0' })), '[data-chip="0"]');
+  assert.equal(focusSelector(el({ act: 'plan' })), '[data-act="plan"]');
+  assert.equal(focusSelector(el({ undo: 'pck_x1' })), '[data-undo="pck_x1"]');
+  assert.equal(focusSelector(el({ hk: 'confirm' })), '[data-hk="confirm"]');
+  assert.equal(focusSelector(el({ ask: 'cancel' })), '[data-ask="cancel"]');
+  assert.equal(focusSelector(el({}, { id: 'ask-text' })), '#ask-text');
+  assert.equal(focusSelector(el({})), null);
+  assert.equal(focusSelector(null), null);
+  assert.equal(focusSelector(el({ tag: 'a"]b' })), null, 'a value that is not a plain id is never put in a selector');
+});
+
+test('runAction: closing the menu by a click elsewhere does not pull the focus to the tag', async () => {
+  const calls = [];
+  await runAction({ closeMenu: (...a) => calls.push(a) }, { type: 'closeMenu', focus: false });
+  await runAction({ closeMenu: (...a) => calls.push(a) }, { type: 'closeMenu' });
+  assert.deepEqual(calls, [[{ focus: false }], [{ focus: true }]]);
+});
+
 test('runAction: each action calls its controller method with the right arguments', async () => {
   const calls = [];
   const rec = (name) => (...a) => { calls.push([name, ...a]); };
@@ -59,7 +81,7 @@ test('runAction: each action calls its controller method with the right argument
     { type: 'fix', action: 'retry' }, { type: 'move', delta: -1 }, { type: 'closeMenu' }];
   for (const a of all) await runAction(ctl, a);
   assert.deepEqual(calls, [['openMenu', 's3'], ['pickLook', 's3', 'riso'], ['chooseHook', 1], ['confirmHook'], ['cancelHook'], ['askConfirm'], ['askCancel'], ['askChip', 0],
-    ['undo', 'pck_x'], ['plan'], ['ask'], ['next'], ['fix', 'retry'], ['moveMenu', -1], ['closeMenu']]);
+    ['undo', 'pck_x'], ['plan'], ['ask'], ['next'], ['fix', 'retry'], ['moveMenu', -1], ['closeMenu', { focus: true }]]);
 });
 
 test('runAction: a pick uses the line whose menu is open (the look button does not carry the line)', async () => {
