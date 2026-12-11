@@ -27,7 +27,7 @@
 
 /* the AI PICK and look notes */
 .script-page .pick-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: var(--paper); font-size: 13px; color: var(--ink2); }
-.script-page .pick-note .btn.y { background: var(--yellow); }
+.script-page .pick-note .btn.y:not([disabled]) { background: var(--yellow); }
 
 /* hooks */
 .script-page .hooks { display: grid; gap: 8px; margin-top: 10px; }

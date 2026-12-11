@@ -40,7 +40,8 @@ function wireEvents(view, ctl, signal) {
     if (a) runAction(ctl, a);
   }, { signal });
   document.addEventListener('click', (ev) => {
-    if (ctl.ui.menu && !view.contains(ev.target)) ctl.closeMenu({ focus: false });
+    // The path was fixed when the click started: the clicked tag is drawn anew by now, so view.contains(ev.target) would say "outside".
+    if (ctl.ui.menu && !ev.composedPath().includes(view)) ctl.closeMenu({ focus: false });
   }, { signal });
   view.addEventListener('keydown', (ev) => {
     const a = keyAction(ev, { menuOpen: Boolean(ctl.ui.menu) });
