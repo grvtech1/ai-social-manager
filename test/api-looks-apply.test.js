@@ -226,15 +226,20 @@ test('shots not made yet are listed by number; a line with no look counts as not
   assert.equal(error.code, 'shots_not_made');
 });
 
-test('3D, Paper drawing and AI clip are refused with a plain reason naming the shot; nothing is dropped', async () => {
+test('3D and Paper drawing are refused with a plain reason naming the shot; nothing is dropped', async () => {
   const f = await readyVideo();
   f.setLook('opinion', '3d');
-  const error = await refused(f, { revs: await f.revs() }, 409, /^Shot 3 uses 3D, which cannot go into the video yet\. Choose Your face, Text card or Real screen for it\.$/);
+  const error = await refused(f, { revs: await f.revs() }, 409, /^Shot 3 uses 3D, which cannot go into the video yet\. Choose Your face, Text card, Real screen or AI clip for it\.$/);
   assert.equal(error.code, 'look_unsupported');
   f.setLook('opinion', 'riso');
   await refused(f, { revs: await f.revs() }, 409, /Shot 3 uses Paper drawing/);
+});
+
+test('AI clip can go into the video, but only once its clip is made: until then the shot is named as not made', async () => {
+  const f = await readyVideo();
   f.setLook('opinion', 'clip');
-  await refused(f, { revs: await f.revs() }, 409, /Shot 3 uses AI clip/);
+  const error = await refused(f, { revs: await f.revs() }, 409, /^Shot 3 is not made yet\.$/);
+  assert.equal(error.code, 'shots_not_made');
 });
 
 test('a shot not made comes before a look that cannot go in (the order of the checks)', async () => {

@@ -1,5 +1,5 @@
 // P1D D3: the registry of shot makers (src/looks/shot-render.js) and the adapters of Your face, Text card and Real screen.
-// 3D, Paper drawing and AI clip have no maker yet (D5 to D7): they stay "cannot be made on this screen yet".
+// 3D and Paper drawing have no maker yet (D6, D7): they stay "cannot be made on this screen yet". AI clip has one (D5).
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +28,7 @@ test('adapterFor: an unknown look, or a name that only looks like one, has no ad
 
 test('the looks that can be made are exactly the ones availability.js says have a shot maker', () => {
   assert.deepEqual([...makesNow()].sort(), [...SHOT_ADAPTERS].sort());
-  assert.deepEqual([...makesNow()].sort(), ['face', 'screen', 'text']);
+  assert.deepEqual([...makesNow()].sort(), ['clip', 'face', 'screen', 'text']);
 });
 
 test('available reads the look from the availability answer; a look that was not checked is not available', () => {
@@ -100,9 +100,9 @@ test('Real screen status: a job made for other words is ignored (a rewrite reuse
   assert.equal(shotStatus(db, shot({ textHash: 'new' })).state, 'none');
 });
 
-test('3D, Paper drawing and AI clip cannot be made on this screen yet: start refuses with the reason and what to do, no job', () => {
+test('3D and Paper drawing cannot be made on this screen yet: start refuses with the reason and what to do, no job', () => {
   const db = freshDb();
-  for (const look of ['3d', 'riso', 'clip']) {
+  for (const look of ['3d', 'riso']) {
     assert.throws(() => startShot({ db }, shot({ look })), (err) => err.code === 'look_unavailable' && err.status === 409 && /cannot be made on this screen yet/.test(err.message) && err.hint.length > 0 && err.details.look === look, look);
     assert.equal(shotStatus(db, shot({ look })).state, 'none', look);
     assert.deepEqual(adapterFor(look).samples(db), [], look);

@@ -13,8 +13,8 @@ import { LOOK_KEYS, LOOKS } from './catalog.js';
 const DISK_NEED_GB = 3; // the render floor of src/ops/prune.js (MIN_FREE_BYTES)
 const CAPTURE_NEED_GB = 1.2; // a Real screen page capture (P1D plan: "a real capture needs C: >= 1.2 GB free")
 const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
-export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen']); // the looks that have a shot maker today (D3); 3D, Paper and AI clip follow in D5 to D7
-export const VIDEO_LOOKS = Object.freeze(['face', 'text', 'screen']); // the looks Next: Post can put into the video; a maker alone (3D, Paper) does not add a look here
+export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen', 'clip']); // the looks that have a shot maker today (D3, D5); 3D and Paper follow in D6 and D7
+export const VIDEO_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']); // the looks Next: Post can put into the video; a maker alone (3D, Paper) does not add a look here
 const FREE_GB = /\(([\d.]+) GB free\)/;
 const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'Puppeteer', python: 'Python', rhubarb: 'Rhubarb (the mouth timing tool)', rig: 'the presenter rig' });
 

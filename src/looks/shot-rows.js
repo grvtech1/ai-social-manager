@@ -52,7 +52,7 @@ export function heavyQueue(db, now = new Date()) {
 export const queueCounts = (queue) => Object.freeze({ running: queue.filter((j) => j.status === 'running').length, waiting: queue.filter((j) => j.status !== 'running').length });
 
 /** One plain sentence from a job's saved error: its first real line, no paths, no keys; a generic one for what reads as a bug. */
-function plainFailure(raw) {
+export function plainFailure(raw) {
   const line = String(raw ?? '').split(/\r?\n/).map((l) => l.trim()).find((l) => l && !/^at\s/.test(l)) ?? '';
   const text = stripAbsPaths(redactString(line)).replace(CONTROL, ' ').replace(/^\w*Error:\s*/, '').replace(/\s+/g, ' ').trim();
   return !/[\p{L}]{3}/u.test(text) || INTERNAL.test(text) ? GENERIC : [...text].slice(0, ERROR_MAX).join('');

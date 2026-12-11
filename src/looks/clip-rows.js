@@ -1,0 +1,71 @@
+// The state of an AI clip shot (P1D D5), read from the ai_clip_runs rows: the newest run of this video, for the script now, that holds a
+// point of the line. A preview run (src/cloud/ai-clips.js) only makes the clip; Next: Post puts it into the video. Reads only.
+//   clipRowState(db, { contentId, versionId, lineId }) -> frozen { state, seconds, error, clip }
+//     state: 'none' | 'queued' | 'making' | 'ready' | 'failed' | 'gone'; clip = { assetId, prompt, show: 'full' | 'half' } when ready.
+//   withClipStates(db, { contentId, versionId, shots }) -> the shots of shot-rows.js with the clip lines read from the runs
+//   readyClips(db, { contentId, versionId, lineIds }) -> frozen { lineId: clip } for the lines whose clip is made
+import fs from 'node:fs';
+import { parseJson } from '../core/util.js';
+import { plainFailure } from './shot-rows.js';
+
+const RECENT_RUNS = 20;
+const STATE_OF = Object.freeze({ queued: 'queued', uploading: 'queued', processing: 'queued', running: 'making', importing: 'making' });
+const FIX = 'Try again later or choose another look.';
+const GONE = Object.freeze({ message: 'The AI clip of this shot is gone.', fix: 'Make this shot again.' });
+const NOT_MADE = 'The AI clip was not made.';
+
+const list = (v) => (Array.isArray(v) ? v : []);
+const result = (state, over = {}) => Object.freeze({ state, seconds: null, error: null, clip: null, ...over });
+const failed = (raw) => result('failed', { error: Object.freeze({ message: plainFailure(raw || NOT_MADE), fix: FIX }) });
+
+/** The newest run of this video, for this script version, that has a point for the line: { run, task } or null. */
+function newestRun(db, { contentId, versionId, lineId }) {
+  const rows = db.all('SELECT status, tasks_json, result_json, error FROM ai_clip_runs WHERE content_id = ? AND version_id = ? ORDER BY created_at DESC, id DESC LIMIT ?', contentId, versionId, RECENT_RUNS);
+  for (const run of rows) {
+    const task = list(parseJson(run.tasks_json, [])).find((t) => t?.sceneId === lineId);
+    if (task) return { run, task };
+  }
+  return null;
+}
+
+/** The clip's asset is still a clip of this video and its file can be opened. */
+function assetThere(db, contentId, assetId) {
+  const row = typeof assetId === 'string' ? db.get("SELECT path FROM assets WHERE id = ? AND kind = 'ai_video' AND content_id = ?", assetId, contentId) : null;
+  return Boolean(row?.path && fs.existsSync(row.path));
+}
+
+/** Why the run left no clip for the line: what the run said of the line, else of the whole run. */
+function whyNot(run, lineId) {
+  const said = list(parseJson(run.result_json, null)?.failed).find((f) => String(f).startsWith(`${lineId}: `));
+  return said ? String(said).slice(lineId.length + 2) : run.error;
+}
+
+function doneState({ run, task }, { contentId, lineId }, db) {
+  const made = list(parseJson(run.result_json, null)?.clips).find((c) => c?.sceneId === lineId);
+  if (!made) return failed(whyNot(run, lineId));
+  if (!assetThere(db, contentId, made.assetId)) return result('gone', { error: GONE });
+  return result('ready', { seconds: task.seconds, clip: Object.freeze({ assetId: made.assetId, prompt: String(task.shot ?? ''), show: task.shape === 'portrait' ? 'full' : 'half' }) });
+}
+
+export function clipRowState(db, shot) {
+  const found = newestRun(db, shot);
+  if (!found) return result('none');
+  const { status } = found.run;
+  if (Object.hasOwn(STATE_OF, status)) return result(STATE_OF[status]);
+  if (status === 'done') return doneState(found, shot, db);
+  return status === 'failed' ? failed(found.run.error) : result('none'); // a cancelled run made nothing
+}
+
+export function withClipStates(db, { contentId, versionId, shots }) {
+  if (typeof versionId !== 'string') return shots;
+  return Object.freeze(shots.map((s) => {
+    if (s.look !== 'clip') return s;
+    const { state, seconds, error } = clipRowState(db, { contentId, versionId, lineId: s.lineId });
+    return Object.freeze({ ...s, state, seconds, error, previewUrl: null, progress: null, position: null, ahead: Object.freeze([]) });
+  }));
+}
+
+export function readyClips(db, { contentId, versionId, lineIds }) {
+  const found = lineIds.map((lineId) => [lineId, clipRowState(db, { contentId, versionId, lineId }).clip]).filter(([, clip]) => clip);
+  return Object.freeze(Object.fromEntries(found));
+}
