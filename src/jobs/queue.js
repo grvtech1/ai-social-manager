@@ -2,6 +2,7 @@
 // either re-queued (idempotent work) or handed to reconciliation (publishing).
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, conflict } from '../core/errors.js';
+import { redactString } from '../core/logger.js';
 
 /** Job types whose side effects are external and must never be blindly retried after a crash. */
 // M6: riso.voice.dispatch is non-idempotent (starts a GPU run on Kaggle — never auto-retry).
@@ -97,8 +98,10 @@ export function fail(db, jobId, error, { retryable = false, paused = false } = {
   return db.tx(() => {
     const job = db.get('SELECT * FROM jobs WHERE id = ?', jobId);
     if (!job) return null;
-    const message = String(error?.message ?? error).slice(0, 2000);
-    const hint = error?.hint ? ` — ${error.hint}` : '';
+    // The saved text is served to the browser (the jobs routes): no key, token or secret may be in it. Only the text is changed;
+    // whether to retry comes from error.retryable and the job's own rules, never from the words.
+    const message = redactString(String(error?.message ?? error)).slice(0, 2000);
+    const hint = error?.hint ? ` — ${redactString(String(error.hint))}` : '';
     const now = new Date();
     if (paused) {
       db.run("UPDATE jobs SET status = 'paused', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?", message + hint, now.toISOString(), jobId);
