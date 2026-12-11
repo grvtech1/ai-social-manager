@@ -215,6 +215,18 @@ describe('v5 Script in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
+  it('a click elsewhere closes the open look menu: outside the screen (the page header) and inside it (the title); a click on the tag itself closes it too', async () => {
+    await openScript(1440, 900);
+    for (const outside of ['#top', '.shead h2', '[data-tag="s3"]']) {
+      await click('[data-tag="s3"]');
+      await wait('document.querySelector(".lmenu") !== null');
+      await click(outside);
+      await wait('document.querySelector(".lmenu") === null', 5000);
+    }
+    assert.equal(callsTo('PUT', '/looks/').length, 0, 'closing a menu saves nothing');
+    assert.deepEqual(errors, []);
+  });
+
   it('Undo of the AI looks puts the lines back, says so, and the plan does not run again', async () => {
     await openScript(1440, 900);
     await click('.lpanel .pick [data-undo]');
