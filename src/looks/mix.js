@@ -28,7 +28,12 @@ const CLIP_WINDOW = 4; // at most one AI clip in any 4 lines in a row
 // The relaxations of the neighbour rule, tried in order when a line has no look left: [ignore next locked, ignore previous].
 const RELAX_STEPS = Object.freeze([[false, false], [true, false], [true, true]]);
 
-const entryOf = (item) => (typeof item === 'string' ? LOOKS.find((l) => l.key === item) : item);
+/** The role list of a line; a role that is not one of ours (even a built-in object name) has none. */
+const prefsOf = (role) => {
+  const name = typeof role === 'string' ? role.toLowerCase() : '';
+  return Object.hasOwn(ROLE_PREFERENCES, name) ? ROLE_PREFERENCES[name] : [];
+};
+const entryOf =(item) => (typeof item === 'string' ? LOOKS.find((l) => l.key === item) : item);
 const labelFor = (key) => LOOKS.find((l) => l.key === key)?.label ?? key;
 const lcFirst = (text) => (/^[A-Z][a-z]/.test(text) ? `${text[0].toLowerCase()}${text.slice(1)}` : text);
 const sentence = (text) => (/[.!?]$/.test(text) ? text : `${text}.`);
@@ -55,7 +60,7 @@ function lockedByLine(lines, locked) {
 
 /** Look keys in the order a line would like them: the plan's look, its role list, then the rest (all of them can be made). */
 function rankFor(line, candidateKeys) {
-  const wanted = [line.source === 'ai' ? line.look : null, ...(ROLE_PREFERENCES[String(line.role).toLowerCase()] ?? []), ...candidateKeys];
+  const wanted = [line.source === 'ai' ? line.look : null, ...prefsOf(line.role), ...candidateKeys];
   return [...new Set(wanted)].filter((k) => candidateKeys.includes(k));
 }
 
@@ -75,7 +80,7 @@ function choose({ ranked, prev, nextLocked, clipOk, used }) {
 function whyPicked({ look, line, label, forced }) {
   if (forced) return `${label} was the best look left for this line.`;
   if (line.source === 'ai' && line.look === look) return 'Kept the look from the script plan.';
-  if ((ROLE_PREFERENCES[String(line.role).toLowerCase()] ?? []).includes(look)) return `${label} suits this ${line.role} line.`;
+  if (prefsOf(line.role).includes(look)) return `${label} suits this ${line.role} line.`;
   return `${label} keeps this line different from the lines next to it.`;
 }
 

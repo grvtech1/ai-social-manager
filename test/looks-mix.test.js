@@ -26,6 +26,16 @@ test('mix: the role preferences are followed (hook face, demo screen, takeaway t
   for (const a of result.assignments) assert.ok(a.reason.length > 0);
 });
 
+test('mix: a role that is a built-in object name is just an unknown role (no error)', () => {
+  for (const role of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf', undefined, null, 7]) {
+    const ls = deepFreeze([{ lineId: 's1', role, look: null, source: null }, { lineId: 's2', role, look: null, source: null }]);
+    const looks = seq(mix({ lines: ls }), ls);
+    assert.equal(looks.length, 2, String(role));
+    assert.ok(looks.every(Boolean), String(role));
+    assert.notEqual(looks[0], looks[1], String(role));
+  }
+});
+
 test('mix: with the first look missing, the next one in the role list is used', () => {
   const ls = lines('hook');
   assert.deepEqual(seq(mix({ lines: ls, availability: allAvailable({ face: false }) }), ls), ['clip']);
