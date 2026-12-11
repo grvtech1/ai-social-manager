@@ -112,7 +112,7 @@
 .mk-ov.bad .mk-od { font-weight: 400; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .mk-ov.k-waits, .mk-ov.k-gone { background: rgba(255,249,230,.96); color: var(--warn-ink); }
 .mk-ov.k-waits .mk-ot, .mk-ov.k-gone .mk-ot { color: var(--warn-strong); }
-.k-queued img, .k-queued .mk-txt, .k-making img, .k-making .mk-txt { filter: grayscale(.6); opacity: .5; }
+.k-queued img, .k-queued .mk-txt, .k-making img, .k-making .mk-txt, .k-paused img, .k-paused .mk-txt { filter: grayscale(.6); opacity: .5; }
 .k-notMade img { filter: saturate(.5); opacity: .8; }
 .mk-rib { position: absolute; left: -6px; right: -6px; top: 44%; z-index: 1; padding: 6px 4px; border-top: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink); background: var(--warn-bg); color: var(--warn-strong); text-align: center; font-weight: 900; font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; transform: rotate(-7deg); }
 @keyframes mk-fade { from { opacity: 0; } to { opacity: 1; } }

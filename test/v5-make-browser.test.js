@@ -404,6 +404,14 @@ describe('v5 Make in the browser', { skip }, () => {
     assert.equal(callsTo(`POST /api/content/${ID}/shots/l2/remake`).length, 1, 'one remake');
   });
 
+  it('a paused shot shows "Waiting" with its reason on the paper chip, with no progress bar and no Try again', async () => {
+    await openMake(1440, 900, (m) => { Object.assign(m.shots.find((s) => s.lineId === 'l2'), { state: 'paused', reason: 'Waits for free space on C:.' }); return m; });
+    await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-ov.q") !== null');
+    const chip = await text('[data-shot="l2"] .mk-ov.q');
+    assert.ok(chip.includes('Waiting') && chip.includes('Waits for free space on C:.'), chip);
+    assert.equal(await evalJs('document.querySelector("[data-shot=\\"l2\\"] [role=progressbar], [data-retry=\\"l2\\"]")'), null);
+  });
+
   it('polling stops on a 4xx (signed out): the server\'s words show with a Fix and no more reads are sent', async () => {
     await openMake();
     await sleep(500);

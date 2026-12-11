@@ -26,7 +26,7 @@ function overlayView(card) {
   const s = card.status;
   if (!s || card.kind === 'notMade') return '';
   // Queued and making: the frame stays dimmed behind; the words sit on a small solid paper chip so they read over any frame.
-  if (card.kind === 'queued') return html`<span class="mk-ov q"><span class="mk-sc"><span class="mk-ot">${s.title}</span><span class="mk-od">${s.detail}</span></span></span>`;
+  if (card.kind === 'queued' || card.kind === 'paused') return html`<span class="mk-ov q"><span class="mk-sc"><span class="mk-ot">${s.title}</span><span class="mk-od">${s.detail}</span></span></span>`;
   if (card.kind === 'making') return html`<span class="mk-ov m"><span class="mk-sc"><span class="mk-ot">${s.title}</span>${s.detail ? html`<span class="mk-od">${s.detail}</span>` : ''}${progressView(card.progress, s.label)}</span></span>`;
   return html`<span class="mk-ov bad k-${card.kind}">${icon('warn', { small: true })}<span class="mk-ot">${s.title}</span>${s.detail ? html`<span class="mk-od">${s.detail}</span>` : ''}${fixLine(s.fix)}</span>`;
 }

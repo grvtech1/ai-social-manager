@@ -5,7 +5,7 @@ import { STRINGS } from '../../strings/en.js';
 import { ownPath } from '../../core/own-path.js';
 
 const KNOWN = new Set(LOOKS.map((l) => l.key));
-const SHOT_STATES = new Set(['none', 'queued', 'making', 'ready', 'failed', 'gone']);
+const SHOT_STATES = new Set(['none', 'queued', 'making', 'paused', 'ready', 'failed', 'gone']);
 const WAITS = new Set(['none', 'drive', 'kaggle', 'disk', 'setup']);
 const SCREEN_STATES = new Set(['ready', 'recording', 'no_script', 'no_lines']);
 
@@ -87,6 +87,7 @@ const shotOf = (s) => Object.freeze({
   previewUrl: mediaPath(s.previewUrl),
   seconds: num(s.seconds),
   error: errorOf(s.error),
+  reason: text(s.reason),
 });
 
 const estimateOf = (e) => Object.freeze({

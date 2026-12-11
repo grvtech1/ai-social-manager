@@ -38,6 +38,29 @@ test('ready, making and queued states come from the shots; the queued one is "Ne
   assert.equal(cards[7].status.label, 'Next after shot 7');
 });
 
+test('paused (waits for D: or space on C:): "Waiting" with the server\'s reason, else a plain sentence; no progress; it keeps the polling on', () => {
+  const said = variant((m) => { Object.assign(shot(m, 'l7'), { state: 'paused', progress: null, position: null, ahead: [], error: { message: 'Waits for the D: drive.', fix: 'Plug in D:.' } }); return m; });
+  const card = shotCards(said)[6];
+  assert.equal(card.kind, 'paused');
+  assert.equal(card.progress, null);
+  assert.equal(card.status.title, 'Waiting');
+  assert.equal(card.status.detail, 'Waits for the D: drive.');
+  assert.equal(card.status.action, undefined, 'no Try again while paused');
+  const plain = shotCards(variant((m) => { Object.assign(shot(m, 'l7'), { state: 'paused', progress: null }); delete shot(m, 'l7').error; return m; }))[6];
+  assert.equal(plain.status.detail, 'Waits for the D: drive or free space on C:.');
+  assert.equal(plain.status.label, 'Waiting: Waits for the D: drive or free space on C:.');
+  assert.equal(hasActiveShot(variant((m) => { m.shots.forEach((s) => { s.state = s.lineId === 'l7' ? 'paused' : 'ready'; }); return m; })), true, 'a paused job can start any moment');
+});
+
+test('ahead: jobs of other videos (contentId "", lineId null) count as ahead but never match a shot of this video', () => {
+  const one = variant((m) => { shot(m, 'l8').ahead = [{ type: 'shot.render', contentId: '', lineId: null }]; return m; });
+  assert.equal(shotCards(one)[7].status.label, '1 job ahead', 'not "Next after shot N"');
+  const two = variant((m) => { shot(m, 'l8').ahead = [{ type: 'shot.render', contentId: '', lineId: null }, { type: 'shot.render', contentId: FIX.make.item.id, lineId: 'l7' }]; return m; });
+  assert.equal(shotCards(two)[7].status.label, '2 jobs ahead');
+  const blankMatch = variant((m) => { shot(m, 'l8').ahead = [{ type: 'shot.render', contentId: '', lineId: 'l7' }]; return m; });
+  assert.equal(shotCards(blankMatch)[7].status.label, '1 job ahead', 'a blank video id never matches this video');
+});
+
 test('making without a percent says "Making..." and never makes up a time', () => {
   const make = variant((m) => { shot(m, 'l7').progress = null; delete shot(m, 'l7').minutesLeft; return m; });
   const card = shotCards(make)[6];

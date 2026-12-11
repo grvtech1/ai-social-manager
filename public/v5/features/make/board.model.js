@@ -6,7 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 const M = STRINGS.make;
 const ST = M.state;
 const INSTANT = new Set(['face', 'text']);
-const ACTIVE = new Set(['queued', 'making']);
+const ACTIVE = new Set(['queued', 'making', 'paused']); // paused: a job waiting for D: or space on C: (it can start any moment)
 const WAITING = new Set(['drive', 'kaggle', 'disk', 'setup']);
 
 /** 75 -> '1:15'; with approx -> 'about 1:15'. '' when unknown. */
@@ -58,6 +58,10 @@ function statusOf(state, kind, line, shot) {
     case 'ready': return null;
     case 'queued': return queuedStatus(state, shot);
     case 'making': return makingStatus(shot);
+    case 'paused': { // no position, no progress, no Try again: it starts again on its own
+      const detail = shot?.error?.message || shot?.reason || ST.pausedWhy;
+      return { title: ST.paused, detail, label: `${ST.paused}: ${detail}` };
+    }
     case 'failed': return { title: ST.failed, detail: shot?.error?.message ?? '', fix: fixOr(shot?.error?.fix), action: ST.tryAgain, label: ST.failed };
     case 'waits': return { title: ST.waits[av.waits], detail: av.reason, fix: fixOr(av.fix), label: ST.waits[av.waits] };
     case 'gone': {

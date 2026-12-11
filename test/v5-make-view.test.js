@@ -139,6 +139,15 @@ test('making shows a progress bar and its words; queued shows "after shot 7"', (
   assert.ok(textOf(String(shotCardView(cards[7], {}))).includes('after shot 7'));
 });
 
+test('paused shows "Waiting" and its reason on the solid paper chip over the dimmed frame; no progress bar, no Try again', () => {
+  const state = make((m) => { Object.assign(m.shots.find((s) => s.lineId === 'l7'), { state: 'paused', progress: null, position: null, ahead: [] }); return m; });
+  const card = String(shotCardView(shotCards(state)[6], {}));
+  assert.match(card, /k-paused/);
+  assert.match(card, /<span class="mk-ov q"><span class="mk-sc"><span class="mk-ot">Waiting<\/span><span class="mk-od">Waits for the D: drive or free space on C:\.<\/span><\/span><\/span>/);
+  assert.doesNotMatch(card, /role="progressbar"/);
+  assert.doesNotMatch(card, /data-retry=/);
+});
+
 test('failed shows the reason, a visible Fix line and Try again', () => {
   const state = make((m) => { Object.assign(m.shots[1], { state: 'failed', error: { message: 'The 3D engine stopped.', fix: 'Free some memory, then try again.' } }); return m; });
   const card = String(shotCardView(shotCards(state)[1], {}));

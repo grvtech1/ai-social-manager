@@ -19,6 +19,13 @@ test('selectedLine: the chosen line, else the first; defaultSelection is the fir
   assert.equal(selectedLine(make((m) => { m.lines = []; return m; }), 'l1'), null);
 });
 
+test('a paused shot (waits for D: or space on C:): Make it again is off with that reason, never "Try again"', () => {
+  const s = make((m) => { Object.assign(m.shots.find((x) => x.lineId === 'l7'), { state: 'paused', progress: null, position: null, ahead: [] }); return m; });
+  const b = sideButtons(s, line(s, 'l7'), { changes: [], mixPickId: null });
+  assert.equal(b.remake.disabled, true);
+  assert.equal(b.remake.reason, 'This shot waits for the D: drive or free space on C:.');
+});
+
 test('tiles: every catalog look, Paper drawing last and marked "Pick by hand"', () => {
   const tiles = optionTiles(make(), line(make(), 'l4'));
   assert.deepEqual(tiles.map((t) => t.key), ['face', '3d', 'screen', 'clip', 'text', 'riso']);
@@ -26,15 +33,18 @@ test('tiles: every catalog look, Paper drawing last and marked "Pick by hand"', 
   assert.ok(tiles.slice(0, -1).every((t) => !t.byHand));
 });
 
-test('tiles: In use on the line\'s look; frames prefer the made preview, then the line\'s samples, then the catalog frame', () => {
+test('tiles: In use on the line\'s look; frames prefer the made preview, then the line\'s own frame, then the catalog frame', () => {
   const s = make();
+  assert.equal('samples' in FIX.make.lines[0], false, 'the D2 answer has no lines[].samples');
   const tiles = optionTiles(s, line(s, 'l4'));
   const t = (k) => tiles.find((x) => x.key === k);
   assert.equal(t('3d').inUse, true);
   assert.equal(tiles.filter((x) => x.inUse).length, 1);
   assert.equal(t('3d').img, '/v5/looks/d3b.jpg');
-  assert.equal(t('riso').img, '/v5/looks/riso2.jpg');
-  assert.equal(t('clip').img, '/v5/looks/clip2.jpg');
+  assert.equal(t('riso').img, '/v5/looks/riso.jpg', 'no samples: the catalog still from his reels');
+  assert.equal(t('clip').img, '/v5/looks/clip.jpg');
+  const withSamples = make((m) => { m.lines[3].samples = { riso: '/v5/looks/riso2.jpg' }; return m; });
+  assert.equal(optionTiles(withSamples, line(withSamples, 'l4')).find((x) => x.key === 'riso').img, '/v5/looks/riso2.jpg', 'an answer that has samples still uses them');
   assert.equal(t('face').img, '/v5/looks/face.jpg');
   assert.equal(t('text').img, null);
   assert.equal(t('text').card, true);
