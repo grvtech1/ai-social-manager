@@ -14,6 +14,8 @@
 .st { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 .st.done::after { content: ''; width: 18px; height: 2px; background: var(--line); margin-left: 4px; }
 .st.done svg { background: var(--mint); color: var(--ink); border-radius: 99px; padding: 2px; width: 18px; height: 18px; }
+.st-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; color: inherit; }
+.st-link:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .st.now { background: var(--yellow); color: var(--ink); padding: 4px 12px 4px 4px; border-radius: 99px; border: 1.5px solid var(--ink); }
 .st.now b { width: 22px; height: 22px; border-radius: 99px; background: var(--card); display: grid; place-items: center; font-size: 12px; }
 

@@ -1,0 +1,64 @@
+// App v5 P1D (PR D4): the selected shot panel. Pure: a larger 9:16 preview of the shot with its number, times and line,
+// why it has this look (the AI PICK note, or "You chose this look"), the "Show this line as" tiles, and the side buttons
+// ("Make it again", "Undo last change") with the note under them. Off on the phone with "Change this at the laptop".
+import { html } from '../../core/html.js';
+import { icon } from '../../ui/icons.js';
+import { aiPick } from '../../ui/ai-pick.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { shotCards, timeText } from './board.model.js';
+import { optionTiles, sideButtons } from './shot.model.js';
+import { frameView } from './board.view.js';
+import { optionsView } from './options.view.js';
+import { offAttr } from './off.js';
+
+const M = STRINGS.make;
+const langOf = (lang) => (lang ? html` lang="${lang}"` : '');
+
+const spanText = (line) => {
+  const from = timeText(line.start, false);
+  const to = timeText(line.end, false);
+  if (!from) return '';
+  const span = to ? `${from} – ${to}` : from;
+  return line.timeApprox ? fmt(M.about, { t: span }) : span;
+};
+
+/**
+ * Why this look. Paper drawing is his hand pick only, so it always reads as his choice, whatever the answer's source says.
+ * The AI PICK note has no Undo here: one plan pick covers every line, so undoing it from one shot would change the others;
+ * the side "Undo last change" is this shot's undo (P1D-PLAN section 4).
+ */
+function whyView(line) {
+  const mine = html`<p class="mk-mine">${icon('check', { small: true })}${M.youChose}</p>`;
+  if (line.look === 'riso' || line.source === 'owner') return mine;
+  if (line.source === 'ai' && line.reason) return aiPick({ reason: line.reason });
+  return '';
+}
+
+function shotBox(state, line) {
+  const card = shotCards(state).find((c) => c.lineId === line.lineId);
+  return html`<div class="box mk-shotbox"><div class="mk-big">${frameView(card, { lang: state.lang, cls: 'mk-bfr' })}</div>
+<div class="mk-info"><h3 id="mk-sel-h">${fmt(M.shotTitle, { n: line.n })} <span class="mk-span-t">${spanText(line)}</span></h3><p class="mk-line"${langOf(state.lang)}>“${line.text}”</p>${whyView(line)}</div></div>`;
+}
+
+function sideBox(state, line, { session, busy, error, remaking }) {
+  const b = sideButtons(state, line, session);
+  const phone = !state.canWrite;
+  const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
+  return html`<div class="box mk-side">
+<button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remake.reason ? html` aria-describedby="mk-remake-why"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
+${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remake.reason}</p>` : ''}
+<button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>
+<p class="mk-note">${b.note}</p>${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${errorView(error)}</div>`;
+}
+
+/** A failed change on this shot: what went wrong and a visible Fix. */
+export const errorView = (error) => (error?.message ? html`<p class="mk-err" role="alert">${icon('warn', { small: true })}<span>${error.message} <span class="mk-fix"><b>${M.state.fix}</b> ${error.fix || M.fixGeneric}</span></span></p>` : '');
+
+/** ui = { session: { changes, mixPickId }, busy, error ({ where: 'shot', message, fix }), remaking (lineId) }. */
+export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null } = {}) {
+  if (!line) return '';
+  const mine = error?.where === 'shot' ? error : null;
+  return html`<section class="mk-sel" aria-labelledby="mk-sel-h">${shotBox(state, line)}
+<div class="box mk-optbox"><h3>${M.showAs}</h3>${optionsView(optionTiles(state, line), { lang: state.lang, busy })}</div>
+${sideBox(state, line, { session, busy, error: mine, remaking })}</section>`;
+}

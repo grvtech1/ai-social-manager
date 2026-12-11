@@ -1,0 +1,146 @@
+// App v5 P1D (PR D4): the Make board model (pure, immutable). Each line as a shot card with a clear state, the readout
+// ("6 of 8 ready · about 4 min left"), the counts per look, the timeline segments and what keeps the page polling.
+// Times come only from the server's history: no number is ever made up here.
+import { STRINGS, fmt } from '../../strings/en.js';
+
+const M = STRINGS.make;
+const ST = M.state;
+const INSTANT = new Set(['face', 'text']);
+const ACTIVE = new Set(['queued', 'making', 'paused']); // paused: a job waiting for D: or space on C: (it can start any moment)
+const WAITING = new Set(['drive', 'kaggle', 'disk', 'setup']);
+
+/** 75 -> '1:15'; with approx -> 'about 1:15'. '' when unknown. */
+export function timeText(seconds, approx) {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return '';
+  const s = Math.floor(seconds);
+  const t = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return approx ? fmt(M.about, { t }) : t;
+}
+
+const lookOf = (state, key) => state.looks.find((l) => l.key === key) ?? null;
+export const shotOf = (state, lineId, look) => state.shots.find((s) => s.lineId === lineId && s.look === look) ?? null;
+const lineNumber = (state, lineId) => state.lines.find((l) => l.lineId === lineId)?.n ?? null;
+
+/** What the shot of this line (for its current look) is doing now. */
+function kindOf(state, line, shot) {
+  if (!line.look) return 'notMade';
+  if (shot && shot.state !== 'none') return shot.state;
+  const av = state.availability[line.look];
+  if (INSTANT.has(line.look) && av?.available !== false) return 'ready';
+  if (av?.available === false && WAITING.has(av.waits)) return 'waits';
+  return 'notMade';
+}
+
+function queuedStatus(state, shot) {
+  const ahead = shot?.ahead ?? [];
+  if (ahead.length === 1 && ahead[0].contentId === state.id && ahead[0].lineId) {
+    const n = lineNumber(state, ahead[0].lineId);
+    if (n !== null) return { title: ST.next, detail: fmt(ST.afterShot, { n }), label: fmt(ST.nextAfter, { n }) };
+  }
+  const label = ahead.length === 0 ? ST.nextInLine : ahead.length === 1 ? ST.jobOne : fmt(ST.jobsMany, { n: ahead.length });
+  return { title: ST.next, detail: label, label };
+}
+
+function makingStatus(shot) {
+  const m = shot?.minutesLeft ?? null;
+  const pct = shot?.progress ?? null;
+  if (pct === null) return { title: ST.makingDots, detail: m ? fmt(ST.timeOnly, { m }) : '', label: [ST.makingDots, m ? fmt(ST.timeOnly, { m }) : ''].filter(Boolean).join(' ') };
+  const title = fmt(ST.makingPct, { pct }); // "Making 62%" over "about 1 min": the chip fits two lines at 1280
+  const detail = m ? fmt(ST.timeOnly, { m }) : '';
+  return { title, detail, label: detail ? `${title} · ${detail}` : title };
+}
+
+/** The words on the card for its state: { title, detail, fix, action, label } (label = the full sentence for screen readers). */
+function statusOf(state, kind, line, shot) {
+  const av = state.availability[line.look] ?? {};
+  const fixOr = (fix) => fix || M.fixGeneric;
+  switch (kind) {
+    case 'ready': return null;
+    case 'queued': return queuedStatus(state, shot);
+    case 'making': return makingStatus(shot);
+    case 'paused': { // no position, no progress, no Try again: it starts again on its own
+      const detail = shot?.error?.message || shot?.reason || ST.pausedWhy;
+      return { title: ST.paused, detail, label: `${ST.paused}: ${detail}` };
+    }
+    case 'failed': return { title: ST.failed, detail: shot?.error?.message ?? '', fix: fixOr(shot?.error?.fix), action: ST.tryAgain, label: ST.failed };
+    case 'waits': return { title: ST.waits[av.waits], detail: av.reason, fix: fixOr(av.fix), label: ST.waits[av.waits] };
+    case 'gone': {
+      const title = av.waits === 'drive' ? ST.goneDrive : ST.gone;
+      return { title, detail: shot?.error?.message ?? '', fix: fixOr(shot?.error?.fix || av.fix), label: title };
+    }
+    default: return { title: ST.notMade, detail: '', label: ST.notMade };
+  }
+}
+
+function cardOf(state, line) {
+  const shot = line.look ? shotOf(state, line.lineId, line.look) : null;
+  const kind = kindOf(state, line, shot);
+  const look = lookOf(state, line.look);
+  const isCard = line.look === 'text' && !shot?.previewUrl;
+  return Object.freeze({
+    lineId: line.lineId,
+    n: line.n,
+    text: line.text,
+    look: line.look,
+    lookLabel: look?.label ?? M.lookNone,
+    tag: look?.tag ?? '',
+    lookCls: line.look ? `lk-${line.look}` : 'lk-none',
+    kind,
+    img: isCard ? null : (kind === 'ready' && shot?.previewUrl) || line.frame.url || look?.img || null,
+    card: isCard,
+    cardText: line.frame.text || line.text,
+    progress: kind === 'making' ? shot?.progress ?? null : null,
+    atText: timeText(line.start, line.timeApprox),
+    status: statusOf(state, kind, line, shot),
+  });
+}
+
+/** Every line as a card, in line order. */
+export const shotCards = (state) => Object.freeze(state.lines.map((l) => cardOf(state, l)));
+
+/** "6 of 8 ready", the time left from history (or "no history yet", or nothing when the estimates did not load), the bar's percent. */
+export function readout(state) {
+  const cards = shotCards(state);
+  const total = cards.length;
+  const ready = cards.filter((c) => c.kind === 'ready').length;
+  const pct = total ? Math.round((ready / total) * 100) : 0;
+  if (total && ready === total) return Object.freeze({ ready, total, pct, text: fmt(M.allReady, { total }), left: '' });
+  const { loaded, totals } = state.estimates;
+  const m = totals.remainingMinutes;
+  const k = totals.unknownShots;
+  let left = '';
+  if (loaded && m > 0) left = k === 0 ? fmt(M.left, { m }) : fmt(k === 1 ? M.leftPlusOne : M.leftPlusMany, { m, k });
+  else if (loaded && k > 0) left = M.noHistory;
+  else if (loaded && m === 0) left = M.leftNone; // the server's 0: nothing left to make (null stays "no history yet")
+  return Object.freeze({ ready, total, pct, text: fmt(M.readyOf, { n: ready, total }), left });
+}
+
+/** Every catalog look with its count in this video; a look with no shot is dimmed, never removed. */
+export const lookCounts = (state) => Object.freeze(state.looks.map((l) => {
+  const count = state.lines.filter((line) => line.look === l.key).length;
+  return Object.freeze({ key: l.key, label: l.label, tag: l.tag, img: l.img, count, dim: count === 0 });
+}));
+
+/** True when there are at least two shots and no two neighbours share a look (the "no two shots look the same" hint). */
+export const looksDiffer = (lines) => lines.length > 1 && lines.every((l, i) => i === 0 || (l.look && l.look !== lines[i - 1].look));
+
+/** The timeline strip: each line's share of the length in percent (even split when the times are unknown). */
+export function segments(state) {
+  const lines = state.lines;
+  const timed = lines.every((l) => l.start !== null && l.end !== null && l.end > l.start);
+  const total = timed ? Math.max(state.seconds ?? 0, lines.at(-1)?.end ?? 0) : 0;
+  return Object.freeze(lines.map((l, i) => {
+    const from = timed && total ? (l.start / total) * 100 : (i / lines.length) * 100;
+    const width = timed && total ? ((l.end - l.start) / total) * 100 : 100 / lines.length;
+    return Object.freeze({ lineId: l.lineId, n: l.n, look: l.look, cls: l.look ? `lk-${l.look}` : 'lk-none', from, width });
+  }));
+}
+
+/** The page polls only while a shot is waiting in the queue or being made. */
+export const hasActiveShot = (state) => shotCards(state).some((c) => ACTIVE.has(c.kind));
+
+/** The numbers of the shots that are not ready (Next: Post names them). */
+export const notReadyNumbers = (state) => shotCards(state).filter((c) => c.kind !== 'ready').map((c) => c.n);
+
+/** Heavy shots that are not made and can be made now ("Make the rest"). */
+export const heavyNotMade = (state) => shotCards(state).filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && state.availability[c.look]?.available === true);

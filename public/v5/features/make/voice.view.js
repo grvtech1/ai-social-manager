@@ -1,0 +1,43 @@
+// App v5 P1D (PR D4): the voice track under the storyboard. Pure: the narration's waveform (GET /api/assets/:id/waveform peaks)
+// with a mark where each shot starts and the selected shot's stretch lit, and whether every line matches the voice.
+// Every position is an SVG attribute in percent (no style attribute).
+import { html } from '../../core/html.js';
+import { icon } from '../../ui/icons.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { segments } from './board.model.js';
+
+const M = STRINGS.make;
+const BARS = 180;
+const pct = (x) => `${Math.round(Math.min(100, Math.max(0, x)) * 100) / 100}%`;
+
+/** At most BARS bars: the loudest peak of each bucket (0..1). */
+function bars(peaks) {
+  if (!Array.isArray(peaks) || !peaks.length) return [];
+  const n = Math.min(BARS, peaks.length);
+  return Array.from({ length: n }, (_, k) => {
+    const from = Math.floor((k * peaks.length) / n);
+    const to = Math.max(from + 1, Math.floor(((k + 1) * peaks.length) / n));
+    return Math.max(0, Math.min(1, ...peaks.slice(from, to).map((p) => Number(p) || 0)));
+  });
+}
+
+/** "All 8 lines match the voice", the mismatch with its Fix, or "Voice not made yet" with its Fix. */
+function statusView(state) {
+  const v = state.voice;
+  if (!v.assetId) return html`<span class="mk-vs warn">${icon('warn', { small: true })}${M.voiceNone}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${M.voiceNoneFix}</span>`;
+  if (v.matches === false) return html`<span class="mk-vs bad">${icon('warn', { small: true })}${M.voiceMismatch}</span><span class="mk-vfix"><b>${M.state.fix}</b> ${M.voiceMismatchFix}</span>`;
+  if (v.matches === true) return html`<span class="mk-vs ok">${icon('check', { small: true })}${fmt(M.voiceMatch, { n: state.lines.length })}</span>`;
+  return html`<span class="mk-vs">${M.voiceUnknown}</span>`;
+}
+
+/** { peaks (null while loading), selected (lineId) } -> the voice row. */
+export function voiceView(state, { peaks = null, selected = null } = {}) {
+  const segs = segments(state);
+  const sel = segs.find((s) => s.lineId === selected);
+  const wave = bars(peaks);
+  const drawn = wave.length
+    ? wave.map((p, k) => { const h = Math.max(8, p * 100); return html`<rect class="mk-bar" x="${pct((k / wave.length) * 100)}" y="${pct((100 - h) / 2)}" width="${pct(55 / wave.length)}" height="${pct(h)}" rx="1"/>`; })
+    : html`<line class="mk-flat" x1="0" x2="100%" y1="50%" y2="50%"/>`;
+  const cuts = segs.slice(1).map((s) => html`<line class="mk-cut" x1="${pct(s.from)}" x2="${pct(s.from)}" y1="0" y2="100%"/>`);
+  return html`<div class="mk-voice"><span class="mk-vl">${icon('mic', { small: true })}<b>${M.voice}</b></span><svg class="mk-wave" aria-hidden="true">${sel ? html`<rect class="mk-span" x="${pct(sel.from)}" y="0" width="${pct(sel.width)}" height="100%" rx="4"/>` : ''}${drawn}${cuts}</svg><span class="mk-vst">${statusView(state)}</span></div>`;
+}

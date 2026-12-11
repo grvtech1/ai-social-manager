@@ -1,0 +1,96 @@
+// App v5 P1D (PR D4): the Make screen's changes. They run one at a time through one queue; a repeat of a change that is still
+// waiting (a double click: same key) is dropped. After every change, done or refused, the screen reads the shots again (a
+// stale rev is not repeated forever) and polls while a shot is queued or making. Nothing here takes an OK away.
+import { STRINGS, fmt } from '../../strings/en.js';
+import { createQueue } from '../edit/edit.queue.js';
+import { errorParts } from './make.api.js';
+import { heavyNotMade } from './board.model.js';
+import { selectedLine, sideButtons } from './shot.model.js';
+
+const M = STRINGS.make;
+
+/** run(where, key, task, patch): where = 'shot' | 'looks' (where an error shows); key = what the change is; patch = ui meanwhile. */
+function createRunner(ctx) {
+  const pending = new Set();
+  const queue = createQueue((err) => { ctx.set({ busy: false, remaking: null, error: { where: 'shot', ...errorParts(err) } }); ctx.draw(); });
+  return function run(where, key, task, patch = {}) {
+    if (pending.has(key)) return;
+    pending.add(key);
+    queue.add(async () => {
+      try {
+        ctx.set({ busy: true, error: null, ...patch });
+        ctx.draw();
+        let failed = null;
+        try { await task(); } catch (err) { failed = err; }
+        ctx.refresher.wrote(); // a refresh that began before this change is dropped
+        if (!failed) ctx.poller.resume(); // the server took a change: polling (stopped on a 4xx) starts over
+        await ctx.refreshAfterChange(); // a 4xx here stops it again
+        ctx.set({ busy: false, remaking: null, ...(failed ? { error: { where, ...errorParts(failed) } } : {}) });
+        ctx.draw();
+        ctx.poller.kick();
+      } finally {
+        pending.delete(key);
+      }
+    });
+  };
+}
+
+const lineNow = (ctx, lineId) => ctx.state.lines.find((l) => l.lineId === lineId);
+const withSession = (ctx, patch) => ({ session: { ...ctx.ui.session, ...patch } });
+
+/** The selected shot: his look pick, Make it again, Undo last change. Each reads the line's newest rev when it runs. */
+function shotActions(ctx, run, undoPick) {
+  const selected = () => selectedLine(ctx.state, ctx.ui.selected);
+  function pickLook(look) {
+    const l = selected();
+    if (!l || l.look === look) return;
+    run('shot', `look:${l.lineId}:${look}`, async () => {
+      const now = lineNow(ctx, l.lineId) ?? l;
+      await ctx.calls.setLook(ctx.id, l.lineId, look, now.rev);
+      ctx.set(withSession(ctx, { changes: [...ctx.ui.session.changes, { lineId: l.lineId, from: now.look, to: look }] }));
+    });
+  }
+  const remake = (lineId) => run('shot', `remake:${lineId}`, () => ctx.calls.remake(ctx.id, lineId), { remaking: lineId });
+  function sideUndo() {
+    const l = selected();
+    const b = sideButtons(ctx.state, l, ctx.ui.session).undo;
+    if (b.kind === 'mix') { undoPick(b.pickId); return; }
+    if (b.kind !== 'look') return;
+    run('shot', `side-undo:${l.lineId}`, async () => {
+      await ctx.calls.setLook(ctx.id, l.lineId, b.change.from, (lineNow(ctx, l.lineId) ?? l).rev);
+      const at = ctx.ui.session.changes.lastIndexOf(b.change);
+      ctx.set(withSession(ctx, { changes: ctx.ui.session.changes.filter((_, k) => k !== at) }));
+    });
+  }
+  return { pickLook, remake, sideUndo };
+}
+
+/** The whole video: Mix, One look, Undo of a pick, Make the rest, Pick looks for lines with none. */
+function looksActions(ctx, run) {
+  const mix = () => run('looks', 'mix', async () => {
+    const a = await ctx.calls.mix(ctx.id, { mode: 'mix', lines: ctx.state.lines });
+    const skipped = Array.isArray(a?.skipped) ? a.skipped.map((s) => String(s?.reason ?? '')).filter(Boolean) : [];
+    const notes = Array.isArray(a?.notes) ? a.notes.map(String) : [];
+    ctx.set({ oneOpen: false, note: { kind: 'mix', pickId: a?.pickId ?? null, text: M.mixReason, skipped, notes }, ...withSession(ctx, { mixPickId: a?.pickId ?? null }) });
+  });
+  const oneLook = (look) => run('looks', `one:${look}`, async () => {
+    const a = await ctx.calls.mix(ctx.id, { mode: 'one', look, lines: ctx.state.lines });
+    const label = ctx.state.looks.find((l) => l.key === look)?.label ?? look;
+    ctx.set({ oneOpen: false, note: { kind: 'one', pickId: a?.pickId ?? null, text: fmt(M.oneDone, { look: label }) }, ...withSession(ctx, { mixPickId: a?.pickId ?? null }) });
+  });
+  const undoPick = (pickId) => run('looks', `undo:${pickId}`, async () => {
+    const a = await ctx.calls.undo(ctx.id, pickId);
+    const kept = Number.isInteger(a?.kept) && a.kept > 0 ? (a.kept === 1 ? M.keptOne : fmt(M.keptMany, { n: a.kept })) : '';
+    ctx.set({ note: { kind: 'done', text: `${M.undone}${kept}` }, ...withSession(ctx, { mixPickId: null }) });
+  });
+  const makeRest = () => run('looks', 'rest', async () => { for (const c of heavyNotMade(ctx.state)) await ctx.calls.remake(ctx.id, c.lineId); });
+  const plan = () => run('looks', 'plan', () => ctx.calls.plan(ctx.id));
+  return { mix, oneLook, undoPick, makeRest, plan };
+}
+
+/** ctx = { id, calls, state, ui, set, draw, refresher, refreshAfterChange, poller }. */
+export function createActions(ctx) {
+  const run = createRunner(ctx);
+  const looks = looksActions(ctx, run);
+  return Object.freeze({ ...looks, ...shotActions(ctx, run, looks.undoPick) });
+}

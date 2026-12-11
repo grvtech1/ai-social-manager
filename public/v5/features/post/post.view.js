@@ -63,9 +63,13 @@ export function coverView(model, { step = 'edit', error = '', canMake = false, m
 const P = STRINGS.post;
 const LOGO = Object.freeze({ instagram: 'ig', youtube: 'yt', facebook: 'fb' });
 
-/** Script, Make or Record, Edit and Post: the video's stages. `now` = the index of this screen (default Post); later ones are open. */
-export function stageTrackView(now = P.stageNames.length - 1) {
+/**
+ * Script, Make or Record, Edit and Post: the video's stages. `now` = the index of this screen (default Post); later ones are open.
+ * links = { [index]: href } makes a done step a link back to its screen (P1D: Make links back to Script).
+ */
+export function stageTrackView(now = P.stageNames.length - 1, { links = {} } = {}) {
   const steps = P.stageNames.map((name, i) => {
+    if (i < now && links[i]) return html`<li class="st done"><a class="st-link" href="${links[i]}">${icon('check', { small: true })}<span>${name}</span></a></li>`;
     if (i < now) return html`<li class="st done">${icon('check', { small: true })}<span>${name}</span></li>`;
     if (i === now) return html`<li class="st now" aria-current="step"><b>${i + 1}</b><span>${name}</span></li>`;
     return html`<li class="st next"><b>${i + 1}</b><span>${name}</span></li>`;
