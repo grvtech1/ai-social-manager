@@ -84,6 +84,40 @@ test('estimate: only the last HISTORY_KEEP runs are used (the input is oldest fi
   assert.equal(out.label, `about 2 min from ${HISTORY_KEEP} earlier runs`);
 });
 
+test('estimate: a run that took exactly N minutes for the shot length gives N, never N + 1 from float error', () => {
+  for (let seconds = 1; seconds <= 60; seconds += 1) {
+    for (let minutes = 1; minutes <= 12; minutes += 1) {
+      assert.equal(est('3d', seconds, [run('3d', seconds, minutes)]).minutes, minutes, `${minutes} min for ${seconds} s`);
+    }
+  }
+  assert.equal(est('3d', 7, [{ look: '3d', seconds: 7, ms: 60_000 }]).minutes, 1);
+  assert.equal(est('riso', 4, [{ look: 'riso', ms: 3 * MIN }]).minutes, 3);
+});
+
+test('estimate: runs that carry `at` (an ISO time) are put oldest first before the last HISTORY_KEEP are kept', () => {
+  const at = (n) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
+  const old = Array.from({ length: 12 }, (_, n) => run('3d', 10, 100, { at: at(n) }));
+  const recent = Array.from({ length: HISTORY_KEEP }, (_, n) => run('3d', 10, 2, { at: at(100 + n) }));
+  const newestFirst = [...recent].reverse().concat([...old].reverse());
+  const out = est('3d', 10, newestFirst);
+  assert.equal(out.samples, HISTORY_KEEP);
+  assert.equal(out.minutes, 2);
+  const shuffled = [old[2], recent[7], old[0], ...recent.slice(0, 7), ...old.slice(4), ...recent.slice(8), old[1], old[3]];
+  assert.equal(est('3d', 10, shuffled).minutes, 2);
+  const paperOld = Array.from({ length: 12 }, (_, n) => ({ look: 'riso', ms: 90 * MIN, at: at(n) }));
+  const paperNew = Array.from({ length: HISTORY_KEEP }, (_, n) => ({ look: 'riso', ms: 3 * MIN, at: at(100 + n) }));
+  assert.equal(est('riso', 4, [...paperNew].reverse().concat([...paperOld].reverse())).minutes, 3);
+});
+
+test('estimate: without `at` on every run the given order is kept (the last runs of the list are the newest)', () => {
+  const old = Array.from({ length: 5 }, () => run('3d', 10, 100));
+  const recent = Array.from({ length: HISTORY_KEEP }, () => run('3d', 10, 2));
+  const partly = [...old.map((s, n) => (n ? s : { ...s, at: '2026-12-01T00:00:00.000Z' })), ...recent];
+  assert.equal(est('3d', 10, partly).minutes, 2);
+  const badTimes = [...old.map((s) => ({ ...s, at: 'not a time' })), ...recent.map((s) => ({ ...s, at: 'x' }))];
+  assert.equal(est('3d', 10, badTimes).minutes, 2);
+});
+
 test('estimate: Your face and Text card are ready at once, with or without runs', () => {
   for (const look of ['face', 'text']) {
     for (const samples of [[], [run(look, 10, 5)]]) {
