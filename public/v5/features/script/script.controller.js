@@ -4,13 +4,15 @@
 import { linesWithoutLook } from './lines.model.js';
 import { createContext } from './ctl.context.js';
 import { looksActions } from './ctl.looks.js';
+import { hooksActions } from './ctl.hooks.js';
 
 export function createScriptController(deps) {
   const ctx = createContext(deps);
   const looks = looksActions(ctx);
+  const hooks = hooksActions(ctx);
 
   /** Undo has one button for every AI pick: the hook pick's id goes to the hook, the rest are look plans. */
-  const undo = (pickId) => looks.undoLooks(pickId);
+  const undo = (pickId) => (pickId && pickId === ctx.state?.hookPick?.undoId ? hooks.undoHook(pickId) : looks.undoLooks(pickId));
 
   async function start() {
     if (!(await ctx.reload())) return;
@@ -35,5 +37,8 @@ export function createScriptController(deps) {
     pickLook: looks.pickLook,
     pickActive: looks.pickActive,
     undo,
+    chooseHook: hooks.chooseHook,
+    confirmHook: hooks.confirmHook,
+    cancelHook: hooks.cancelHook,
   });
 }

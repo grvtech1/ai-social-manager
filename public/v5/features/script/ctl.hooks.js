@@ -1,0 +1,51 @@
+// App v5 P1B (PR B5): the controller's hook actions. Another hook and the Undo of an AI hook pick are both a new version of the video
+// (the OK is taken back, a render starts), so on an approved video each asks first with the same strip (ui.hookStep: the index, or 'undo').
+import { plainError } from './script.api.js';
+import { needsOk, hookUndoNeedsOk, hookResult } from './hooks.model.js';
+import { undoText } from './undo.model.js';
+import { selector } from './ctl.context.js';
+
+export function hooksActions(ctx) {
+  /** One save at a time: busy, the call, the hooks read again, then the answer in words (or the plain reason). */
+  async function save(run, said) {
+    ctx.update({ hookBusy: true, hookStep: null, hookMessage: '', hookError: '' });
+    let answer;
+    try {
+      answer = await run();
+    } catch (err) {
+      if (ctx.alive) ctx.update({ hookBusy: false, hookError: plainError(err) });
+      return;
+    }
+    await ctx.reload();
+    if (ctx.alive) ctx.update({ hookBusy: false, hookMessage: said(answer) });
+  }
+
+  const ask = (step) => { ctx.focusSel = selector('data-hk', 'confirm'); ctx.update({ hookStep: step, hookMessage: '', hookError: '' }); };
+
+  const saveChoice = (index) => save(() => ctx.calls.chooseHook(ctx.id, index), hookResult);
+  const saveUndo = (pickId) => save(() => ctx.calls.undo(pickId), (answer) => undoText({ ...answer, kind: 'hook' }));
+
+  async function chooseHook(index) {
+    const s = ctx.state;
+    if (!ctx.canWrite() || ctx.ui.hookBusy || !s.hooks.some((h) => h.index === index && !h.chosen)) return;
+    if (needsOk(s, index)) { ask(index); return; }
+    await saveChoice(index);
+  }
+
+  async function undoHook(pickId) {
+    if (!ctx.canWrite() || ctx.ui.hookBusy) return;
+    if (hookUndoNeedsOk(ctx.state)) { ask('undo'); return; }
+    await saveUndo(pickId);
+  }
+
+  async function confirmHook() {
+    const step = ctx.ui.hookStep;
+    if (step === null || ctx.ui.hookBusy) return;
+    if (step === 'undo') { const pickId = ctx.state.hookPick?.undoId; if (pickId) await saveUndo(pickId); else ctx.update({ hookStep: null }); return; }
+    await saveChoice(step);
+  }
+
+  const cancelHook = () => ctx.update({ hookStep: null });
+
+  return { chooseHook, undoHook, confirmHook, cancelHook };
+}
