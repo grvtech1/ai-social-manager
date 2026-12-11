@@ -147,6 +147,18 @@ test('GET: a hook he chose before a new script was written does not hide the AI 
   assert.notEqual((await f.get()).hookPick, null);
 });
 
+test('GET: the hook note is plain: the app\'s technical note becomes one sentence, a long reason is cut at 200', async () => {
+  const f = setup();
+  const base = currentVersion(f.db, f.item.id).package;
+  const note = 'App picked hook 2: in scene 1 it passes the QC hook checks (hook 1 warned on hook.length, hook.matches). Warning opener.';
+  addVersion(f.db, f.item.id, { ...base, hookRationale: note }, { createdBy: 'ai:test', note: 'Script drafted' });
+  assert.deepEqual((await f.get()).hookPick, { reason: 'The AI chose a hook that passes the hook checks.', undoId: null });
+  addVersion(f.db, f.item.id, { ...base, hookRationale: `Good short opener. ${'y'.repeat(280)}` }, { createdBy: 'ai:test', note: 'Script drafted' });
+  const { reason } = (await f.get()).hookPick;
+  assert.equal([...reason].length, 200);
+  assert.ok(reason.startsWith('Good short opener. yyy'));
+});
+
 test('GET: an unknown video is a 404 envelope', async () => {
   const f = setup();
   const reply = await call(f.router, 'GET', '/api/content/cnt_nope/looks');

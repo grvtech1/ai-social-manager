@@ -8,6 +8,7 @@ import { getItem, currentVersion } from '../content/store.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { hookChecksFor } from '../qc/hook.js';
 import { conflict, notFound } from '../core/errors.js';
+import { plainHookNote } from '../ai-picks/record-hook.js';
 import { listPicks, recordPick } from '../ai-picks/store.js';
 import { HOOK_READ } from '../content/hook-timing.js';
 import { LOOKS } from './catalog.js';
@@ -80,7 +81,8 @@ function hookPickOf(db, contentId, pkg) {
     `SELECT 1 AS found FROM content_versions WHERE content_id = ? AND change_note LIKE 'Hook changed to option%'
      AND version_no > COALESCE((SELECT MAX(version_no) FROM content_versions WHERE content_id = ? AND (change_note LIKE 'Script drafted%' OR change_note LIKE 'Regenerated%')), 0) LIMIT 1`,
     contentId, contentId);
-  return !chosenByHim && pkg.hookRationale ? Object.freeze({ reason: pkg.hookRationale, undoId: null }) : null;
+  const note = plainHookNote(pkg.hookRationale);
+  return !chosenByHim && note ? Object.freeze({ reason: note, undoId: null }) : null;
 }
 
 /** The answer of GET /api/content/:id/looks. `canWrite` is false on the phone. 404 for an unknown video. */
