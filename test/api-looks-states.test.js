@@ -69,11 +69,11 @@ test('an error that is only a stack or a path becomes one plain sentence; a miss
 
 const GENERIC = 'The script could not be written. Try again.';
 // Nothing of a private place, a key or a program's inside may reach the screen.
-const LEAK = /nas-home|gaurav-private|Program Files|secret notes|key\.txt|\/home\/|private|script\.json|draft\.json|AIza|sk-proj|eyJ|Bearer|example\.com|https?|\\|:\/|\.json|\.txt|\.js\b|REDACTED|reading|undefined/;
+const LEAK = /nas-home|private-share|Program Files|secret notes|key\.txt|\/home\/|private|script\.json|draft\.json|AIza|sk-proj|eyJ|Bearer|example\.com|https?|\\|:\/|\.json|\.txt|\.js\b|REDACTED|reading|undefined/;
 
 test('private places, keys and addresses never reach the screen', () => {
   for (const error of [
-    'Cannot open \\\\nas-home\\gaurav-private\\scripts\\draft.json now',
+    'Cannot open \\\\nas-home\\private-share\\scripts\\draft.json now',
     'Could not read C:\\Program Files\\App\\secret notes\\key.txt: access denied',
     "Failed to load '/home/x/private/script.json'",
     'Failed to load "/home/x/private folder/script.json" today',
