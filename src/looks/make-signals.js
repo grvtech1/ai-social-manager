@@ -1,0 +1,69 @@
+// What the Make screen needs to know about the video and this PC before it can say which looks can be made (P1D D2). It feeds
+// looksAvailability (availability.js), which holds the rules. Everything here only reads: settings, the video's package, the
+// take list, the 3D set-up, the Paper pack, the Kaggle token and week. A part that cannot be read is null ("not checked"),
+// never a guess, so the screen never shows a look as ready on a guess.
+//   makeSignals(ctx, pkg, deps?) -> { madeAs, hasFace, engineMissing, risoPack, clipsToken, kaggleOver, hasSource, shotAdapters }
+// ctx = { db, settings, secrets, log? }; pkg = the video's current package, or null when it has no script. `deps` replaces the
+// readers in tests: { engineMissing, risoPack, kaggleOver } (functions) and { signals } (values that win over what was read).
+import { paths } from '../config.js';
+import { slotFor, usageByOwner, overBudget } from '../cloud/accounts.js';
+import { TAKE_KIND } from '../content/takes-job.js';
+import { resolveEngineConfig } from '../reels/engine-config.js';
+import { engineDiscover, missingEngineTools } from '../reels/engine-setup.js';
+import { getActivePack } from '../riso/engine/pack.js';
+
+/** The looks that have a shot maker today. 3D, Paper drawing and AI clip are added when their makers land (D7, D6, D5). */
+export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen']);
+
+/** The ids of what the 3D engine is missing on this PC (Chrome too), or null when that cannot be checked. */
+async function engineTools(settings) {
+  return missingEngineTools(resolveEngineConfig({ settings: settings?.engineReels }), undefined, await engineDiscover());
+}
+
+/** True when the busiest Kaggle account is out of hours this week (the same account the PC check names), else false. */
+function kaggleWeekOver(db, settings) {
+  const [owner] = Object.entries(usageByOwner(db)).sort((a, b) => b[1] - a[1])[0] ?? [];
+  return owner ? overBudget(db, settings, owner) : false;
+}
+
+/** Runs one reader; when it throws the answer is `fallback` and the reason goes to the log. */
+async function attempt(ctx, name, read, fallback) {
+  try {
+    return await read();
+  } catch (err) {
+    ctx.log?.warn?.(`Make screen: could not check ${name} (${err.message})`);
+    return fallback;
+  }
+}
+
+/** A real presenter (a photo or avatar counts as one, "none" does not). */
+const presenterOf = (pkg) => (pkg?.presenter && pkg.presenter.mode !== 'none' ? pkg.presenter : null);
+
+/** His face is available: the presenter has a clip, or the take plan names a take, or any take of his is saved. */
+function hasFaceVideo(db, pkg) {
+  const presenter = presenterOf(pkg);
+  if (!presenter) return false;
+  if (presenter.assetId || (pkg.takePlan?.points ?? []).length > 0) return true;
+  return Boolean(db.get('SELECT 1 AS found FROM assets WHERE kind = ? LIMIT 1', TAKE_KIND));
+}
+
+const hasPageToShow = (pkg) => (pkg.sources ?? []).length > 0 || (pkg.scenes ?? []).some((s) => s.broll?.kind === 'page');
+
+export async function makeSignals(ctx, pkg, deps = {}) {
+  const { db, settings, secrets } = ctx;
+  const engineMissing = await attempt(ctx, 'the 3D set-up', deps.engineMissing ?? (() => engineTools(settings)), null);
+  const risoPack = await attempt(ctx, 'the Paper drawing pack', deps.risoPack ?? (() => getActivePack(paths.data)), null);
+  const kaggleOver = await attempt(ctx, 'the Kaggle hours', deps.kaggleOver ?? (() => kaggleWeekOver(db, settings)), null);
+  const clipsToken = await attempt(ctx, 'the Kaggle sign-in', () => Boolean(slotFor(settings ?? {}, secrets, 'clips')), false);
+  return Object.freeze({
+    madeAs: pkg ? (presenterOf(pkg) ? 'face' : 'ai') : undefined,
+    hasFace: pkg ? hasFaceVideo(db, pkg) : undefined,
+    engineMissing: Array.isArray(engineMissing) ? Object.freeze([...engineMissing]) : null,
+    risoPack: risoPack ?? null,
+    clipsToken,
+    kaggleOver: typeof kaggleOver === 'boolean' ? kaggleOver : null,
+    hasSource: pkg ? hasPageToShow(pkg) : undefined,
+    shotAdapters: SHOT_ADAPTERS,
+    ...deps.signals,
+  });
+}

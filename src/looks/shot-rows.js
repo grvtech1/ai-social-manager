@@ -1,0 +1,100 @@
+// The state of each shot on the Make screen, read from the job rows (never from a new table), and the heavy-work queue.
+// A shot belongs to a line, its look and the words of the line: a job made for other words or another look is ignored,
+// because a rewrite reuses line ids. Reads only. Until the shot makers land (D3 to D7) the only rows are `shot.render` jobs.
+//   heavyQueue(db)                       -> frozen [{ id, type, status, contentId, lineId }]: running first, then the queue in the worker's order
+//   shotsOf(db, { contentId, lines, queue, minutesFor }) -> frozen [{ lineId, look, state, progress, minutesLeft, position, ahead, previewUrl, seconds, error }]
+// `lines` = [{ lineId, look, frame, textHash }]; `minutesFor(look, lineId)` = the history minutes of a shot, or null.
+import { parseJson } from '../core/util.js';
+import { redactString } from '../core/logger.js';
+import { stripAbsPaths } from '../core/strip-paths.js';
+
+const HEAVY = Object.freeze(['shot.render', 'engine.reels']);
+const RECENT_SHOT_JOBS = 300;
+const QUEUE_MAX = 100;
+const ERROR_MAX = 160;
+const GENERIC = 'This shot could not be made.';
+const FIX = 'Try again, or choose another look for this shot.';
+// What reads as a bug of the app, not as a reason he can act on.
+const INTERNAL = /Cannot read propert|\(reading |is not (?:a function|defined|iterable|a constructor)|Unexpected token|\bundefined\b|\bis null\b|\[REDACTED\]/i;
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
+
+const STATE_OF = Object.freeze({ queued: 'queued', paused: 'queued', running: 'making', succeeded: 'ready', failed: 'failed' });
+
+const payloadOf = (row) => {
+  const p = parseJson(row.payload_json, null);
+  return p && typeof p === 'object' && !Array.isArray(p) ? p : {};
+};
+
+/** Running first, then waiting, in the order the worker takes jobs (priority, then the time it may run, then age). */
+export function heavyQueue(db) {
+  const marks = HEAVY.map(() => '?').join(',');
+  const rows = db.all(
+    `SELECT id, type, status, payload_json FROM jobs WHERE type IN (${marks}) AND status IN ('running', 'queued', 'paused')
+     ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, priority DESC, run_after ASC, created_at ASC, id ASC LIMIT ?`,
+    ...HEAVY, QUEUE_MAX,
+  );
+  return Object.freeze(rows.map((r) => {
+    const p = payloadOf(r);
+    return Object.freeze({ id: r.id, type: r.type, status: r.status, contentId: typeof p.contentId === 'string' ? p.contentId : '', lineId: typeof p.lineId === 'string' ? p.lineId : null });
+  }));
+}
+
+export const queueCounts = (queue) => Object.freeze({ running: queue.filter((j) => j.status === 'running').length, waiting: queue.filter((j) => j.status !== 'running').length });
+
+/** One plain sentence from a job's saved error: its first real line, no paths, no keys; a generic one for what reads as a bug. */
+function plainFailure(raw) {
+  const line = String(raw ?? '').split(/\r?\n/).map((l) => l.trim()).find((l) => l && !/^at\s/.test(l)) ?? '';
+  const text = stripAbsPaths(redactString(line)).replace(CONTROL, ' ').replace(/^\w*Error:\s*/, '').replace(/\s+/g, ' ').trim();
+  return !/[\p{L}]{3}/u.test(text) || INTERNAL.test(text) ? GENERIC : [...text].slice(0, ERROR_MAX).join('');
+}
+
+/** The newest job of this video for each line, only when it is for the line's current look and words. */
+function jobsByLine(db, contentId, lines) {
+  const want = new Map(lines.map((l) => [l.lineId, l]));
+  const out = new Map();
+  for (const row of db.all("SELECT id, status, payload_json, result_json, last_error FROM jobs WHERE type = 'shot.render' ORDER BY created_at DESC, id DESC LIMIT ?", RECENT_SHOT_JOBS)) {
+    const p = payloadOf(row);
+    const line = want.get(p.lineId);
+    if (p.contentId !== contentId || !line || out.has(p.lineId) || !Object.hasOwn(STATE_OF, row.status)) continue;
+    if (p.look === line.look && p.textHash === line.textHash) out.set(p.lineId, row);
+  }
+  return out;
+}
+
+const previewRoute = (contentId, lineId, look) => `/api/content/${encodeURIComponent(contentId)}/shots/${encodeURIComponent(lineId)}/preview?look=${look}`;
+
+/** A look with no job to wait for is ready only where the app really has the picture: the card drawn from the line, a real take, a captured page. */
+function instantShot(line) {
+  const { look, frame } = line;
+  if (look === 'text') return { state: 'ready', previewUrl: null };
+  if (look === 'face' && frame?.kind === 'take' && frame.real) return { state: 'ready', previewUrl: frame.url };
+  if (look === 'screen' && frame?.kind === 'page' && frame.real) return { state: 'ready', previewUrl: frame.url };
+  return { state: 'none', previewUrl: null };
+}
+
+function fromJob(row, { contentId, line, queue, minutesFor }) {
+  const state = STATE_OF[row.status];
+  const result = parseJson(row.result_json, null);
+  const at = queue.findIndex((j) => j.id === row.id);
+  const waiting = state === 'queued' || state === 'making';
+  const seconds = typeof result?.seconds === 'number' && result.seconds > 0 ? result.seconds : null;
+  return {
+    state,
+    previewUrl: state === 'ready' ? previewRoute(contentId, line.lineId, line.look) : null,
+    seconds: state === 'ready' ? seconds : null,
+    position: waiting && at >= 0 ? at + 1 : null,
+    ahead: waiting && at >= 0 ? queue.slice(0, at).map(({ type, contentId: c, lineId }) => ({ type, contentId: c, lineId })) : [],
+    minutesLeft: state === 'making' ? minutesFor(line.look, line.lineId) : null,
+    error: state === 'failed' ? Object.freeze({ message: plainFailure(row.last_error), fix: FIX }) : null,
+  };
+}
+
+export function shotsOf(db, { contentId, lines, queue, minutesFor }) {
+  const made = jobsByLine(db, contentId, lines.filter((l) => l.look));
+  return Object.freeze(lines.filter((l) => l.look).map((line) => {
+    const row = made.get(line.lineId);
+    const base = { lineId: line.lineId, look: line.look, progress: null, minutesLeft: null, position: null, ahead: [], previewUrl: null, seconds: null, error: null };
+    const shot = row ? fromJob(row, { contentId, line, queue, minutesFor }) : instantShot(line);
+    return Object.freeze({ ...base, ...shot, ahead: Object.freeze(shot.ahead?.map((a) => Object.freeze(a)) ?? []) });
+  }));
+}
