@@ -118,6 +118,46 @@ test('a line that already has its page shown from a capture uses that picture: n
   assert.ok(findPreview({ root: root(f), contentId: f.item.id, versionId: withPage.id, lineId: 'opinion', look: 'screen' }));
 });
 
+/** A video whose line 'opinion' already shows a captured page (recent, with the line on it) and the shot asked for that line. */
+async function withShownPage() {
+  const f = setup();
+  const own = fakeCapture(f, REPORT);
+  const asset = await own.capture({ url: 'https://example.com/report', contentId: f.item.id });
+  const withPage = addVersion(f.db, f.item.id, { ...f.version.package, scenes: f.version.package.scenes.map((s) => (s.id === 'ctx' ? { ...s, broll: { kind: 'page', assetId: asset.id, page: { sourceId: 's1', marks: [{ text: 'a tip to a police website' }], stamps: [] } } } : s)) }, { createdBy: 'test' });
+  const shot = { contentId: f.item.id, versionId: withPage.id, lineId: 'ctx', look: 'screen', textHash: lineHash(withPage.package.scenes[1].narration) };
+  return { f, asset, withPage, shot };
+}
+const pages = (f) => f.db.all("SELECT id FROM assets WHERE kind = 'page_still' AND content_id = ?", f.item.id).map((r) => r.id);
+
+test('a shot made AGAIN (fresh in the payload) captures the page anew, even when the line shows a page and a recent capture is on file', async () => {
+  const { f, asset, shot, withPage } = await withShownPage();
+  const cap = fakeCapture(f, REPORT);
+  const result = await run(f, { ...shot, fresh: true }, { capture: cap.capture });
+  assert.deepEqual(cap.calls, ['https://example.com/report'], 'the page was captured, not the picture the line shows');
+  const now = pages(f);
+  assert.equal(now.length, 2);
+  assert.ok(now.includes(asset.id) && now.some((id) => id !== asset.id), 'a new asset next to the old one');
+  assert.ok(findPreview({ root: root(f), contentId: f.item.id, versionId: withPage.id, lineId: 'ctx', look: 'screen' }));
+  assert.equal(result.look, 'screen');
+});
+
+test('fresh is only true for true: "yes", 1 or a string do not skip the picture the line shows', async () => {
+  for (const fresh of ['yes', 1, 'true', null]) {
+    const { f, shot } = await withShownPage();
+    const cap = fakeCapture(f, REPORT);
+    await run(f, { ...shot, fresh }, { capture: cap.capture });
+    assert.deepEqual(cap.calls, [], `fresh ${JSON.stringify(fresh)} reuses the picture`);
+  }
+});
+
+test('a shot made again whose capture fails says so: it does not quietly keep the old picture', async () => {
+  const { f, shot, withPage } = await withShownPage();
+  const cap = fakeCapture(f, REPORT, { fails: { code: 'timeout', message: 'the page took too long' } });
+  await assert.rejects(run(f, { ...shot, fresh: true }, { capture: cap.capture }), (err) => err.code === 'screen_capture_failed');
+  assert.ok(!findPreview({ root: root(f), contentId: f.item.id, versionId: withPage.id, lineId: 'ctx', look: 'screen' }), 'no picture kept');
+  assert.equal(pages(f).length, 1, 'no new asset');
+});
+
 test('a run changes no version, approval, post or line look', async () => {
   const f = setup();
   f.db.run('UPDATE content_items SET approved_version_id = ? WHERE id = ?', f.version.id, f.item.id);

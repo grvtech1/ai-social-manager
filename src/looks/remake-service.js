@@ -50,6 +50,20 @@ function assertRoom(db, shot) {
   if (remade >= REMAKES_PER_VIDEO) throw refuse('remake_cap', `You have made ${REMAKES_PER_VIDEO} shots again for this video.`, 'Open Post with the shots you have.');
 }
 
+/**
+ * True when this line was made in this look before (in any version of the script): a job that ran or is not cancelled. The first make
+ * may use the picture the line already shows; a make again must capture the page anew.
+ */
+function madeBefore(db, shot) {
+  return Boolean(db.get(
+    `SELECT id FROM jobs WHERE ${OWN}
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END = ?
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = ?
+     AND (status != 'cancelled' OR started_at IS NOT NULL) LIMIT 1`,
+    shot.contentId, shot.lineId, shot.look,
+  ));
+}
+
 const summary = (db, shot) => {
   const { state, position, ahead } = shotStatus(db, shot);
   return { lineId: shot.lineId, look: shot.look, state, position, ahead };
@@ -74,7 +88,7 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
   }
   return db.tx(() => {
     assertRoom(db, shot);
-    const { job } = startShot(ctx, shot, { seconds: secondsOf(view, index) });
+    const { job } = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot) });
     return { status: 202, data: { shot: summary(db, shot), job: { id: job.id, status: job.status } } };
   });
 }

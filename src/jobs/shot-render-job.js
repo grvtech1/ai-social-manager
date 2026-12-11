@@ -45,7 +45,8 @@ export async function shotRenderJob({ db, settings, payload, log = () => {}, sig
   try {
     signal?.throwIfAborted();
     const { pkg, scene } = sceneOf(db, shot);
-    const { from } = await adapter.render({ db, settings, log, signal }, shot, { pkg, scene, capture });
+    // fresh: set by the remake route when the shot was made before; only `true` counts (the payload is the server's own).
+    const { from } = await adapter.render({ db, settings, log, signal }, shot, { pkg, scene, capture, fresh: payload.fresh === true });
     signal?.throwIfAborted();
     // The capture takes a while: ask again, right before saving, whether this is still the version and the words that were asked for.
     sceneOf(db, shot);

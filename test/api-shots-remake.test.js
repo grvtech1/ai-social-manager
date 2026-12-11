@@ -88,6 +88,80 @@ test('remake of a Real screen shot: 202 { shot, job }, one shot.render job for t
   assert.ok(payload.seconds > 0, 'the length of the line goes with the job (the history of its time)');
 });
 
+const finish = (f, jobId, status = 'succeeded') => {
+  const now = new Date().toISOString();
+  f.db.run('UPDATE jobs SET status = ?, started_at = ?, finished_at = ? WHERE id = ?', status, now, now, jobId);
+};
+const freshOf = (row) => JSON.parse(row.payload_json).fresh;
+
+test('the FIRST make of a Real screen shot is not fresh; a shot made AGAIN (after a finished or failed one) is: fresh:true in the job payload', async () => {
+  const f = setup();
+  f.setLook('s2', 'screen');
+  assert.equal((await f.remake('s2')).status, 202);
+  const [first] = f.jobs();
+  assert.equal(freshOf(first), undefined, 'the first make may use the picture the line shows');
+  finish(f, first.id, 'failed'); // a retry after a failed shot is a make again
+  assert.equal((await f.remake('s2')).status, 202);
+  const [, second] = f.jobs();
+  assert.equal(freshOf(second), true);
+  finish(f, second.id, 'succeeded');
+  assert.equal((await f.remake('s2')).status, 202);
+  assert.equal(freshOf(f.jobs()[2]), true);
+});
+
+test('another line, or a job that was cancelled before it started, does not make the next make "again"', async () => {
+  const f = setup();
+  f.setLook('s2', 'screen');
+  f.setLook('s3', 'screen');
+  assert.equal((await f.remake('s2')).status, 202);
+  finish(f, f.jobs()[0].id);
+  assert.equal((await f.remake('s3')).status, 202);
+  assert.equal(freshOf(f.jobs()[1]), undefined, 'a different line: its first make');
+  const f2 = setup();
+  f2.setLook('s2', 'screen');
+  assert.equal((await f2.remake('s2')).status, 202);
+  f2.db.run("UPDATE jobs SET status = 'cancelled' WHERE id = ?", f2.jobs()[0].id);
+  assert.equal((await f2.remake('s2')).status, 202);
+  assert.equal(freshOf(f2.jobs()[1]), undefined, 'a cancelled job that never ran made nothing');
+});
+
+test('after Next: Post (a new version) the shot of a line made before is made AGAIN: fresh:true', async () => {
+  const f = setup();
+  f.setLook('s2', 'screen');
+  assert.equal((await f.remake('s2')).status, 202);
+  finish(f, f.jobs()[0].id);
+  addVersion(f.db, f.id, f.version.package, { createdBy: 'test', note: 'Looks from the Make screen' });
+  assert.equal((await f.remake('s2')).status, 202);
+  assert.equal(freshOf(f.jobs()[1]), true);
+});
+
+test('the browser cannot ask for fresh: a body with it is refused 422 and nothing is queued', async () => {
+  const f = setup();
+  f.setLook('s2', 'screen');
+  const reply = await f.remake('s2', { look: 'screen', fresh: true });
+  assert.equal(reply.status, 422, JSON.stringify(reply.body));
+  assert.equal(f.jobs().length, 0);
+});
+
+test('a shot made again meets the same PC checks: C: blocked refuses it (the 1.2 GB floor), and so does a phone', async () => {
+  const f = setup({ checks: DISK_BLOCKED });
+  f.setLook('s2', 'screen');
+  shotJob(f.db, { contentId: f.id, lineId: 's2', look: 'screen', textHash: lineHash(f.pkg.scenes[1].narration), status: 'succeeded' });
+  const before = f.jobs().length;
+  const blocked = await f.remake('s2');
+  assert.equal(blocked.status, 409, JSON.stringify(blocked.body));
+  assert.equal(blocked.body.error.code, 'look_unavailable');
+  const g = setup();
+  g.setLook('s2', 'screen');
+  shotJob(g.db, { contentId: g.id, lineId: 's2', look: 'screen', textHash: lineHash(g.pkg.scenes[1].narration), status: 'succeeded' });
+  const gBefore = g.jobs().length;
+  const phone = await g.remake('s2', {}, { phone: true });
+  assert.equal(phone.status, 403);
+  assert.equal(phone.body.error.code, 'laptop_only');
+  assert.equal(f.jobs().length, before);
+  assert.equal(g.jobs().length, gBefore, 'a phone starts nothing');
+});
+
 test('remake with a look in the body makes that look, whatever the line shows now; the line keeps its look', async () => {
   const f = setup();
   f.setLook('s1', 'face');

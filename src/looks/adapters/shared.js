@@ -42,12 +42,15 @@ export function rowsStatus(db, shot) {
   return status({ state, progress, position, ahead, previewUrl, seconds, error });
 }
 
-/** Queues one shot.render job. Each remake of a line and look has its own key, so a repeat is a new job, not the old one. */
-export function enqueueShot(db, shot, { seconds = null } = {}) {
+/**
+ * Queues one shot.render job. Each remake of a line and look has its own key, so a repeat is a new job, not the old one.
+ * `fresh` (the server's own word, never the browser's): the shot was made before, so the job captures the page anew.
+ */
+export function enqueueShot(db, shot, { seconds = null, fresh = false } = {}) {
   return db.tx(() => {
     const prefix = `shot:${shot.versionId}:${shot.lineId}:${shot.look}:`;
     const made = db.get('SELECT COUNT(*) AS n FROM jobs WHERE substr(idempotency_key, 1, ?) = ?', prefix.length, prefix).n;
-    const payload = { ...shot, ...(typeof seconds === 'number' && seconds > 0 ? { seconds } : {}) };
+    const payload = { ...shot, ...(typeof seconds === 'number' && seconds > 0 ? { seconds } : {}), ...(fresh === true ? { fresh: true } : {}) };
     return enqueue(db, { type: SHOT_JOB, payload, maxAttempts: 1, idempotencyKey: `${prefix}${made + 1}` });
   });
 }

@@ -34,8 +34,9 @@ export function pageChoice(pkg, evidenceById, sceneId) {
 
 export const evidenceMap = (db, pkg) => Object.fromEntries(evidenceByIds(db, [...new Set(pkg.sources.map((s) => s.evidenceId).filter(Boolean))]).map((e) => [e.id, e]));
 
-export async function renderScreen({ db, log = () => {} }, shot, { pkg, scene, capture }) {
-  const own = ownPicture(db, scene);
+/** `fresh` = a shot made again: the page is captured anew (a new asset), never the picture the line shows or a recent capture. */
+export async function renderScreen({ db, log = () => {} }, shot, { pkg, scene, capture, fresh = false }) {
+  const own = fresh ? null : ownPicture(db, scene);
   if (own) return own;
   const evidenceById = evidenceMap(db, pkg);
   const choice = pageChoice(pkg, evidenceById, scene.id);
@@ -49,7 +50,7 @@ export async function renderScreen({ db, log = () => {} }, shot, { pkg, scene, c
       throw err;
     }
   };
-  const shown = await resolvePage({ db, pkg, contentId: shot.contentId, capture: watching, log, evidenceById }, choice);
+  const shown = await resolvePage({ db, pkg, contentId: shot.contentId, capture: watching, log, evidenceById, fresh }, choice);
   const asset = shown.kind === 'page' && shown.assetId ? db.get("SELECT path FROM assets WHERE id = ? AND kind = 'page_still'", shown.assetId) : null;
   if (asset?.path && fs.existsSync(asset.path)) return { from: asset.path };
   if (failure) throw new AppError('screen_capture_failed', `The page could not be captured: ${CAPTURE_REASON[failure.code] ?? SITE_BLOCKED}.`, { status: 502 });
