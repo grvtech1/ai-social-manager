@@ -27,7 +27,12 @@ function versionToUse(db, contentId) {
   }
   if (item.approved_version_id || activeApproval(db, contentId)) throw no('riso_approved', 'This video is approved. Take the approval back first.');
   if (!STATES.includes(item.state)) throw no('riso_state', 'This video cannot become a Riso reel at this stage.');
-  const working = db.get("SELECT 1 FROM jobs WHERE status IN ('queued', 'running') AND json_extract(payload_json, '$.contentId') = ?", contentId);
+  // A shot of the Make screen (a Real screen capture, a 3D preview) never changes the video, so it does not make the video busy.
+  const working = db.get(
+    `SELECT 1 FROM jobs WHERE status IN ('queued', 'running') AND json_extract(payload_json, '$.contentId') = ?
+     AND type != 'shot.render' AND NOT (type = 'engine.reels' AND json_extract(payload_json, '$.mode') = 'preview')`,
+    contentId,
+  );
   if (working || activeVoiceRun(db, contentId)) throw no('riso_busy', 'The app is already working on this video. Wait until it is done.');
   return { item, version };
 }

@@ -231,6 +231,20 @@ test('Mix never writes Paper drawing, even when Paper drawing can be made', asyn
   assert.ok(f.rows().every((r) => r.look !== 'riso'));
 });
 
+test('Mix never writes 3D while 3D cannot go into the video, even when 3D can be made; it says why it left 3D out', async () => {
+  const f = setup({
+    settingsPatch: { engineReels: { enabled: true } },
+    deps: { ...SIGNAL_DEPS, signals: { hasSource: true, shotAdapters: ['face', 'text', 'screen', 'riso', '3d', 'clip'] } },
+  });
+  const state = (await f.get()).body.data;
+  assert.equal(state.availability['3d'].available, true, 'the test set-up makes 3D available');
+  const reply = await f.mix({ mode: 'mix' });
+  assert.equal(reply.status, 201);
+  assert.ok(!looksOf(reply).includes('3d'));
+  assert.ok(f.rows().every((r) => r.look !== '3d'));
+  assert.ok(reply.body.data.skipped.some((s) => s.look === '3d' && /cannot go into the video yet/.test(s.reason)), JSON.stringify(reply.body.data.skipped));
+});
+
 // ---- POST mix: One look ----
 
 test('One look: every line gets it as HIS pick (source owner, actor owner), over his earlier picks too, as one pick', async () => {

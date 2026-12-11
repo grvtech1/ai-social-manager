@@ -99,12 +99,40 @@ test('one Paper run less than the cap still goes through; the runs of another sc
   assert.equal((await other.remake('s1')).status, 202);
 });
 
-test('a waiting Paper run counts toward the waiting cap of the video, with the shot jobs', async () => {
+test('a Paper line that only joins the run already going is not refused by the caps (the run counts as waiting, and the video is full)', async () => {
   const w = world();
-  await w.remake('s1');
+  const first = await w.remake('s1');
   for (const lineId of ['s2', 's3']) shotJob(w.db, { contentId: w.video.contentId, lineId, look: 'screen', textHash: 'h', status: 'queued' });
-  await assert.rejects(() => w.remake('s2'), (err) => err.code === 'shot_queue_full' && err.status === 409);
+  const joined = await w.remake('s2');
+  assert.equal(joined.status, 202);
+  assert.equal(joined.data.job.id, first.data.job.id, 'the same run, nothing new');
   assert.equal(steps(w), 1);
+  assert.equal(w.runs(), 1);
+});
+
+test('a shot of the Make screen being made (Real screen, a 3D preview) does not stop a Paper run: shots never change the video', async () => {
+  const w = world();
+  shotJob(w.db, { contentId: w.video.contentId, lineId: 's2', look: 'screen', textHash: 'h', status: 'running' });
+  w.db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at) VALUES ('job_3dpreview1', 'engine.reels', ?, 'queued', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    JSON.stringify({ contentId: w.video.contentId, mode: 'preview', projectDir: 'x', specName: 'y.spec.json' }));
+  const done = await w.remake('s1');
+  assert.equal(done.status, 202);
+  assert.equal(w.runs(), 1);
+});
+
+test('a job that does change the video (a render of it) still stops a Paper run, in plain words', async () => {
+  const w = world();
+  w.db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at) VALUES ('job_render0001', 'render', ?, 'queued', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    JSON.stringify({ contentId: w.video.contentId }));
+  await assert.rejects(() => w.remake('s1'), (err) => err.status === 409 && /already working on this video/.test(err.message) && !/Riso/.test(err.message));
+  assert.equal(w.runs(), 0);
+});
+
+test('a Paper press that would start a new run counts the waiting shot jobs: 3 waiting -> refused, no new step', async () => {
+  const w = world();
+  for (const lineId of ['s2', 's3', 's4']) shotJob(w.db, { contentId: w.video.contentId, lineId, look: 'screen', textHash: 'h', status: 'queued' });
+  await assert.rejects(() => w.remake('s1'), (err) => err.code === 'shot_queue_full' && err.status === 409);
+  assert.equal(steps(w), 0);
 });
 
 test('remake is refused with the reason and the Fix when Paper drawing is off or no pack is active, and nothing is queued', async () => {

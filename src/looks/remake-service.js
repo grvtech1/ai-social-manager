@@ -60,9 +60,17 @@ function withThreeD(db, shot, { active, waiting, remade }) {
   };
 }
 
+/** True when this script version's Paper run waits or runs, and its job too: a Paper press then only joins it (riso.js reuses it). */
+const paperRunLive = (db, shot) => Boolean(db.get(
+  `SELECT s.id FROM riso_steps s JOIN jobs j ON j.id = s.job_id
+   WHERE s.kind = 'stills' AND s.input_key = ? AND s.status IN ('queued', 'running', 'paused') AND j.status IN ('queued', 'running', 'paused') LIMIT 1`,
+  `content:${shot.versionId}`,
+));
+
 function assertRoom(db, shot) {
   const { active, waiting, remade } = load(db, shot);
   if (active) throw refuse('shot_job_exists', 'This shot is already being made.', 'Wait for it to finish.', { jobId: active.id });
+  if (shot.look === 'riso' && paperRunLive(db, shot)) return; // joining the run already counted adds nothing to wait for or to remake
   if (waiting >= WAITING_PER_VIDEO) throw refuse('shot_queue_full', `${WAITING_PER_VIDEO} shots of this video are waiting already.`, 'Wait for one to finish, then make this shot again.');
   if (remade >= REMAKES_PER_VIDEO) throw refuse('remake_cap', `You have made ${REMAKES_PER_VIDEO} shots again for this video.`, 'Open Post with the shots you have.');
 }

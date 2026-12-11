@@ -2,12 +2,14 @@
 // looks (line_looks) and ONE pick row (ai_picks) that holds every row it replaced and the rev of every row it wrote, so the
 // Undo of P1B puts every line back exactly. Nothing here adds a version, makes a job or touches an approval: a look is not
 // part of the script version.
-//   Mix       source 'ai', actor 'ai': the AI's lines only; his own picks are locked and kept; never Paper drawing.
+//   Mix       source 'ai', actor 'ai': the AI's lines only; his own picks are locked and kept; never Paper drawing, and only looks
+//             Next: Post can put into the video (VIDEO_LOOKS: not 3D yet).
 //   One look  source 'owner', actor 'owner': every line, his picks included (his explicit choice; Paper drawing is allowed).
 import { AppError, conflict } from '../core/errors.js';
 import { isRecordingOrigin } from '../content/recording-origin.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { recordPick } from '../ai-picks/store.js';
+import { VIDEO_LOOKS } from './availability.js';
 import { CLIPS_PER_MIX } from './limits.js';
 import { applyPlan } from './line-looks.js';
 import { readEnvironment } from './make-state.js';
@@ -55,13 +57,20 @@ function mixLines(version, view) {
   });
 }
 
+const NOT_IN_VIDEO = 'It cannot go into the video yet.';
+
+/** Mix plans only looks Next: Post can put into the video: a look with a maker but no way into the video (3D) is left out, with why. */
+const forMix = (availability) => Object.freeze(Object.fromEntries(Object.entries(availability ?? {}).map(([key, entry]) => [
+  key, VIDEO_LOOKS.includes(key) || entry?.available !== true ? entry : Object.freeze({ ...entry, available: false, reason: NOT_IN_VIDEO }),
+])));
+
 /** What each mode writes: the rule's answer and how it is written. */
 function choose(mode, { version, view, body, availability }) {
   if (mode === 'one') {
     const result = oneLook({ lines: view.lines.map((l) => ({ lineId: l.lineId })), look: body.look, availability, madeAs: view.madeAs });
     return { result, write: { source: 'owner', actor: 'owner', replaceOwner: true }, rowReason: () => '', pickReason: ONE_REASON };
   }
-  const result = mixLooks({ lines: mixLines(version, view), availability, locked: [], limits: { CLIPS_PER_MIX }, madeAs: view.madeAs });
+  const result = mixLooks({ lines: mixLines(version, view), availability: forMix(availability), locked: [], limits: { CLIPS_PER_MIX }, madeAs: view.madeAs });
   return { result, write: { source: 'ai', actor: 'ai', replaceOwner: false }, rowReason: (a) => a.reason, pickReason: MIX_REASON };
 }
 
