@@ -400,6 +400,7 @@ test('the slow PC readers run once a minute, the history once a quarter minute, 
   const calls = { engine: 0, pack: 0, kaggle: 0, samples: 0 };
   const deps = {
     engineMissing: async () => { calls.engine += 1; return []; },
+    hasBrowser: () => true,
     risoPack: () => { calls.pack += 1; return null; },
     kaggleOver: () => { calls.kaggle += 1; return false; },
     samples: (db) => { calls.samples += 1; return allSamples(db); },
@@ -430,10 +431,12 @@ test('the slow PC readers run once a minute, the history once a quarter minute, 
 test('a reader that failed is not remembered: the next call tries again', async () => {
   const f = setupScript();
   let calls = 0;
-  const deps = { engineMissing: async () => { calls += 1; if (calls === 1) throw new Error('cannot look'); return []; }, risoPack: () => null, kaggleOver: () => false, signals: { hasSource: true } };
+  // 3D reads the 3D set-up (the cached reader); its maker is named here so the set-up is what decides.
+  const deps = { engineMissing: async () => { calls += 1; if (calls === 1) throw new Error('cannot look'); return []; }, hasBrowser: () => true, risoPack: () => null, kaggleOver: () => false, signals: { hasSource: true, shotAdapters: ['face', 'text', 'screen', '3d'] } };
+  const settings = { ...f.settings, engineReels: { ...(f.settings.engineReels ?? {}), enabled: true } };
   const router = createRouter();
-  registerLooksMake(router, { db: f.db, getSettings: () => f.settings, secrets: null, log: quiet }, { checks: () => OK_CHECKS, deps, now: () => 5 });
-  const read = async () => (await call(router, 'GET', `/api/content/${f.item.id}/make`)).body.data.availability.screen.available;
+  registerLooksMake(router, { db: f.db, getSettings: () => settings, secrets: null, log: quiet }, { checks: () => OK_CHECKS, deps, now: () => 5 });
+  const read = async () => (await call(router, 'GET', `/api/content/${f.item.id}/make`)).body.data.availability['3d'].available;
   assert.equal(await read(), null, 'not checked');
   assert.equal(await read(), true, 'checked on the second call');
   assert.equal(calls, 2);

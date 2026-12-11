@@ -2,15 +2,16 @@
 // looksAvailability (availability.js), which holds the rules. Everything here only reads: settings, the video's package, the
 // take list, the 3D set-up, the Paper pack, the Kaggle token and week. A part that cannot be read is null ("not checked"),
 // never a guess, so the screen never shows a look as ready on a guess.
-//   makeSignals(ctx, pkg, deps?) -> { madeAs, hasFace, engineMissing, risoPack, clipsToken, kaggleOver, hasSource, shotAdapters }
+//   makeSignals(ctx, pkg, deps?) -> { madeAs, hasFace, engineMissing, risoPack, clipsToken, kaggleOver, hasSource, hasBrowser, shotAdapters }
 // ctx = { db, settings, secrets, log? }; pkg = the video's current package, or null when it has no script. `deps` replaces the
-// readers: { engineMissing, risoPack, kaggleOver } (each (ctx) => value; the route passes the minute-long cached ones of
+// readers: { engineMissing, hasBrowser, risoPack, kaggleOver } (each (ctx) => value; the route passes the minute-long cached ones of
 // shared-reads.js) and { signals } (values that win over what was read, for tests).
 import { paths } from '../config.js';
 import { slotFor, usageByOwner, overBudget } from '../cloud/accounts.js';
 import { TAKE_KIND } from '../content/takes-job.js';
 import { resolveEngineConfig } from '../reels/engine-config.js';
 import { engineDiscover, missingEngineTools } from '../reels/engine-setup.js';
+import { browserCandidates } from '../media/cdp.js';
 import { getActivePack } from '../riso/engine/pack.js';
 import { SHOT_ADAPTERS } from './availability.js';
 
@@ -32,6 +33,7 @@ function kaggleWeekOver({ db, settings }) {
 /** What is read from this PC, each as (ctx) => value. The slow ones are shared for a minute by shared-reads.js. */
 export const defaultReaders = Object.freeze({
   engineMissing: engineTools,
+  hasBrowser: () => browserCandidates().length > 0, // the browser the Real screen capture opens (Chrome or Edge)
   risoPack: () => getActivePack(paths.data),
   kaggleOver: kaggleWeekOver,
 });
@@ -65,6 +67,7 @@ export async function makeSignals(ctx, pkg, deps = {}) {
   const engineMissing = await attempt(ctx, 'the 3D set-up', () => read.engineMissing(ctx), null);
   const risoPack = await attempt(ctx, 'the Paper drawing pack', () => read.risoPack(ctx), null);
   const kaggleOver = await attempt(ctx, 'the Kaggle hours', () => read.kaggleOver(ctx), null);
+  const hasBrowser = await attempt(ctx, 'the browser', () => read.hasBrowser(ctx), null);
   const clipsToken = await attempt(ctx, 'the Kaggle sign-in', () => Boolean(slotFor(settings ?? {}, secrets, 'clips')), false);
   return Object.freeze({
     madeAs: pkg ? (presenterOf(pkg) ? 'face' : 'ai') : undefined,
@@ -74,6 +77,7 @@ export async function makeSignals(ctx, pkg, deps = {}) {
     clipsToken,
     kaggleOver: typeof kaggleOver === 'boolean' ? kaggleOver : null,
     hasSource: pkg ? hasPageToShow(pkg) : undefined,
+    hasBrowser: typeof hasBrowser === 'boolean' ? hasBrowser : null,
     shotAdapters: SHOT_ADAPTERS,
     ...deps.signals,
   });

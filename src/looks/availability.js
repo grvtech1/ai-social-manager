@@ -3,7 +3,7 @@
 //   looksAvailability({ checks, settings, signals, looks })
 //     checks: GET /api/preflight answers [{ id, ok, level: 'ok'|'warn'|'block', message, fix }], or null when they did not load.
 //     settings: the app settings (engineReels.enabled, risoReels.enabled).
-//     signals: { madeAs, hasFace, engineMissing: [ids] | null, risoPack, clipsToken, kaggleOver, hasSource, shotAdapters? }; a missing madeAs, hasFace or hasSource is "not checked".
+//     signals: { madeAs, hasFace, engineMissing: [ids] | null, risoPack, clipsToken, kaggleOver, hasSource, hasBrowser, shotAdapters? }; a missing madeAs, hasFace or hasSource is "not checked".
 //       shotAdapters: the looks whose shot maker exists (default face, text, screen); any other look is "cannot be made on this screen yet".
 //     looks: look keys or catalog entries (default: every look of the catalog).
 //   -> { [key]: { available: true | false | null, reason, fix, waits: 'none'|'drive'|'kaggle'|'disk'|'setup' } }
@@ -83,9 +83,10 @@ function engineRule({ settings, signals }) {
   return bad(`3D is not set up on this PC: ${listNames(names)} ${names.length > 1 ? 'are' : 'is'} missing.`, 'Finish the 3D set-up in Settings, then try again.');
 }
 
-function chromeRule({ signals }) {
-  if (!Array.isArray(signals?.engineMissing)) return unknown('the Chrome browser could not be checked');
-  return signals.engineMissing.includes('chrome') ? bad('The Chrome browser was not found on this PC.', 'Install Google Chrome, then reload this page.') : null;
+/** Real screen: the page capture opens Chrome or Edge (src/media/cdp.js browserCandidates), not the 3D engine's own Chrome. */
+function browserRule({ signals }) {
+  if (typeof signals?.hasBrowser !== 'boolean') return unknown('the browser could not be checked');
+  return signals.hasBrowser ? null : bad('No Chrome or Edge browser was found on this PC.', 'Install Google Chrome or Microsoft Edge, then reload this page.');
 }
 
 function sourceRule({ signals }) {
@@ -114,7 +115,7 @@ function paperSetupRule({ settings, signals }) {
 const RULES = Object.freeze({
   face: [makerRule, faceRule],
   text: [makerRule],
-  screen: [makerRule, captureDiskRule, chromeRule, sourceRule],
+  screen: [makerRule, captureDiskRule, browserRule, sourceRule],
   '3d': [makerRule, diskRule, engineRule, driveRule],
   riso: [makerRule, diskRule, paperSetupRule, driveRule],
   clip: [makerRule, diskRule, clipSetupRule, kaggleRule],

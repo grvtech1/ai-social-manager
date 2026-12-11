@@ -10,7 +10,7 @@ import { deepFreeze } from './looks-rules-helpers.js';
 const check = (id, level, message = id, fix = level === 'ok' ? '' : 'Fix it.') => ({ id, ok: level === 'ok', level, message, fix });
 const OK_CHECKS = [check('disk', 'ok', 'Disk: 9.0 GB free (a render needs 3.0 GB)'), check('drive-d', 'ok', 'D: is connected'), check('ffmpeg', 'ok'), check('kaggle', 'ok', 'Kaggle: 2.0 of 30 GPU hours used this week (busiest account)')];
 const SETTINGS = { engineReels: { enabled: true }, risoReels: { enabled: true } };
-const SIGNALS = { madeAs: 'presenter', hasFace: true, engineMissing: [], risoPack: 'paper-v2', clipsToken: true, kaggleOver: false, hasSource: true, shotAdapters: [...LOOK_KEYS] };
+const SIGNALS = { madeAs: 'presenter', hasFace: true, engineMissing: [], risoPack: 'paper-v2', clipsToken: true, kaggleOver: false, hasSource: true, hasBrowser: true, shotAdapters: [...LOOK_KEYS] };
 const RENDERING = ['screen', '3d', 'riso', 'clip']; // the looks that make a file on this PC or in the cloud
 const run = (over = {}) => looksAvailability(deepFreeze({ checks: OK_CHECKS, settings: SETTINGS, signals: SIGNALS, ...over }));
 const swap = (id, replacement) => OK_CHECKS.map((c) => (c.id === id ? replacement : c));
@@ -140,17 +140,20 @@ test('availability: Your face needs a face video: a video made fully by AI has n
   assert.equal(aiOnly.face.available, false);
 });
 
-test('availability: Real screen needs Chrome and a page to show', () => {
-  const noChrome = run({ signals: { ...SIGNALS, engineMissing: ['chrome'] } });
-  assert.equal(noChrome.screen.available, false);
-  assert.match(noChrome.screen.reason, /Chrome/);
-  assert.equal(noChrome['3d'].available, false, 'the same missing tool stops 3D too');
+test('availability: Real screen needs a browser on this PC (Chrome or Edge, what the page capture uses) and a page to show', () => {
+  const noBrowser = run({ signals: { ...SIGNALS, hasBrowser: false } });
+  assert.equal(noBrowser.screen.available, false);
+  assert.match(noBrowser.screen.reason, /Chrome or Edge/);
+  const engineChromeMissing = run({ signals: { ...SIGNALS, engineMissing: ['chrome'] } });
+  assert.equal(engineChromeMissing.screen.available, true, "the 3D engine's own Chrome is not what the page capture uses");
+  assert.equal(engineChromeMissing['3d'].available, false, 'it stops 3D');
+  assert.equal(run({ signals: { ...SIGNALS, hasBrowser: undefined } }).screen.available, null, 'not checked, never a guess');
   const noSource = run({ signals: { ...SIGNALS, hasSource: false } });
   assert.equal(noSource.screen.available, false);
   assert.match(noSource.screen.reason, /page/);
   const rhubarbOnly = run({ signals: { ...SIGNALS, engineMissing: ['rhubarb'] } });
   assert.equal(rhubarbOnly.screen.available, true, 'a missing 3D tool that Real screen does not use is no problem for it');
-  assert.equal(run({ signals: { ...SIGNALS, engineMissing: null } }).screen.available, null);
+  assert.equal(run({ signals: { ...SIGNALS, engineMissing: null } }).screen.available, true, 'the 3D set-up not being readable does not stop a page capture');
 });
 
 test('availability: Text card can always be made', () => {
@@ -190,7 +193,7 @@ test('availability: no text anywhere suggests another account or switching', () 
     { checks: swap('drive-d', check('drive-d', 'warn')) },
     { checks: swap('kaggle', check('kaggle', 'warn', 'Kaggle GPU week nearly used up', 'Or add another Kaggle account.')) },
     { checks: null },
-    { signals: { ...SIGNALS, madeAs: 'ai', hasFace: false, engineMissing: ['chrome', 'python', 'rhubarb', 'puppeteer', 'rig'], risoPack: null, clipsToken: false, hasSource: false, kaggleOver: true } },
+    { signals: { ...SIGNALS, madeAs: 'ai', hasFace: false, engineMissing: ['chrome', 'python', 'rhubarb', 'puppeteer', 'rig'], risoPack: null, clipsToken: false, hasSource: false, hasBrowser: false, kaggleOver: true } },
     { settings: { engineReels: { enabled: false }, risoReels: { enabled: false } } },
   ];
   for (const over of problems) {
@@ -227,7 +230,7 @@ test('availability: a missing signal is "not checked", never ready (face video, 
     assert.equal(out.face.available, true);
   }
   assert.equal(run({ signals: { ...SIGNALS, hasFace: undefined, madeAs: 'ai' } }).face.available, false, 'a real problem still comes first');
-  assert.equal(run({ signals: { ...SIGNALS, hasSource: undefined, engineMissing: ['chrome'] } }).screen.available, false);
+  assert.equal(run({ signals: { ...SIGNALS, hasSource: undefined, hasBrowser: false } }).screen.available, false);
 });
 
 test('availability: a look with no shot maker yet cannot be made on this screen (default: only Your face, Text card and Real screen)', () => {

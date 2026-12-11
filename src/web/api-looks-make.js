@@ -66,14 +66,14 @@ const laptopOnly = (req) => {
 
 /**
  * `checks` = () => the preflight checks (the 60-second answer of GET /api/preflight), or null/throw when they cannot be read.
- * `deps` replaces what is read from this PC in tests (readers { engineMissing, risoPack, kaggleOver, samples } and values
- * { signals }); `now` is the clock of the caches. The slow reads are shared between calls (src/looks/shared-reads.js): the
- * screen polls every 3 s.
+ * `deps` replaces what is read from this PC in tests (readers { engineMissing, hasBrowser, risoPack, kaggleOver, samples } and
+ * values { signals }); `now` is the clock of the caches. The slow reads are shared between calls (src/looks/shared-reads.js): the
+ * screen polls every 3 s. hasBrowser is a few file checks, so it is not cached.
  */
 export function registerLooksMake(router, { db, getSettings, secrets, log }, { checks = () => null, deps = {}, now = Date.now } = {}) {
   const ctx = () => ({ db, settings: getSettings(), dataDir: paths.data, secrets, log });
-  const { engineMissing, risoPack, kaggleOver, samples, signals } = deps;
-  const reads = Object.freeze({ ...createSharedReads({ readers: { engineMissing, risoPack, kaggleOver }, samples, now }), signals });
+  const { engineMissing, hasBrowser, risoPack, kaggleOver, samples, signals } = deps;
+  const reads = Object.freeze({ ...createSharedReads({ readers: { engineMissing, risoPack, kaggleOver }, samples, now }), ...(hasBrowser ? { hasBrowser } : {}), signals });
   const checksNow = () => {
     try {
       return checks();

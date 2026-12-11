@@ -354,9 +354,9 @@ const cx = (extra = {}) => ({ db: freshDb('looks-make'), settings: { engineReels
 const PKG = Object.freeze({ presenter: { mode: 'camera', assetId: 'ast_1' }, sources: [{ id: 's1' }], scenes: [{ id: 's1' }] });
 
 test('signals: what the screen reads from the video and this PC', async () => {
-  const signals = await makeSignals(cx(), PKG, { engineMissing: async () => ['rhubarb'], risoPack: () => ({ sha12: 'abcdef123456' }), kaggleOver: () => true });
+  const signals = await makeSignals(cx(), PKG, { engineMissing: async () => ['rhubarb'], hasBrowser: () => true, risoPack: () => ({ sha12: 'abcdef123456' }), kaggleOver: () => true });
   assert.deepEqual({ ...signals, risoPack: Boolean(signals.risoPack) }, {
-    madeAs: 'face', hasFace: true, engineMissing: ['rhubarb'], risoPack: true, clipsToken: true, kaggleOver: true, hasSource: true, shotAdapters: ['face', 'text', 'screen'],
+    madeAs: 'face', hasFace: true, engineMissing: ['rhubarb'], risoPack: true, clipsToken: true, kaggleOver: true, hasSource: true, hasBrowser: true, shotAdapters: ['face', 'text', 'screen'],
   });
   assert.deepEqual(SHOT_ADAPTERS, ['face', 'text', 'screen']);
   assert.equal(SHOT_ADAPTERS, MAKERS, 'one list of the looks that have a shot maker, not two');

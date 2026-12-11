@@ -29,7 +29,7 @@ export const OK_CHECKS = deepFreeze([
 export const DISK_BLOCKED = deepFreeze([check('disk', 'block', 'Free disk space is below the render floor (0.8 GB free)', 'Free some space. Renders are blocked until then.'), ...OK_CHECKS.slice(1)]);
 
 /** Signals the real gatherers would find on a PC where Chrome is there and 3D is not set up: nothing is read from this PC. */
-export const SIGNAL_DEPS = deepFreeze({ engineMissing: async () => [], risoPack: () => null, kaggleOver: () => false, signals: { hasSource: true } });
+export const SIGNAL_DEPS = deepFreeze({ engineMissing: async () => [], hasBrowser: () => true, risoPack: () => null, kaggleOver: () => false, signals: { hasSource: true } });
 
 export const FACE = Object.freeze({ mode: 'camera', assetId: 'ast_face1' });
 
