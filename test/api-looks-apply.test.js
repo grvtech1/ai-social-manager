@@ -20,6 +20,7 @@ import { registerLooksMake } from '../src/web/api-looks-make.js';
 import { phoneBlocked } from '../src/web/phone.js';
 import { paths } from '../src/config.js';
 import { applyLooksToVideo } from '../src/looks/apply-service.js';
+import { SHOT_ADAPTERS, VIDEO_LOOKS } from '../src/looks/availability.js';
 import { shotRenderJob } from '../src/jobs/shot-render-job.js';
 import { applyPlan, listRows } from '../src/looks/line-looks.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
@@ -235,6 +236,17 @@ test('3D, Paper drawing and AI clip are refused with a plain reason naming the s
   await refused(f, { revs: await f.revs() }, 409, /Shot 3 uses Paper drawing/);
   f.setLook('opinion', 'clip');
   await refused(f, { revs: await f.revs() }, 409, /Shot 3 uses AI clip/);
+});
+
+test('Paper drawing has a shot maker now, and Next: Post still refuses it with its plain reason and writes nothing', async () => {
+  assert.ok(SHOT_ADAPTERS.includes('riso') && !VIDEO_LOOKS.includes('riso'));
+  const f = await readyVideo();
+  f.setLook('opinion', 'riso');
+  const versions = f.versions();
+  const error = await refused(f, { revs: await f.revs() }, 409, /^Shot 3 uses Paper drawing, which cannot go into the video yet\. Choose Your face, Text card or Real screen for it\.$/);
+  assert.equal(error.code, 'look_unsupported');
+  assert.equal(f.versions(), versions);
+  assert.equal(f.renders().length, 0, 'no render was queued');
 });
 
 test('a shot not made comes before a look that cannot go in (the order of the checks)', async () => {

@@ -28,7 +28,7 @@ export const availableFrom = (look) => (ctx) => {
   return Object.freeze({ available: entry.available === true ? true : entry.available === null ? null : false, reason: String(entry.reason ?? ''), fix: String(entry.fix ?? '') });
 };
 
-const status = (over = {}) => Object.freeze({ state: 'none', progress: null, position: null, ahead: Object.freeze([]), previewUrl: null, seconds: null, error: null, ...over });
+export const status = (over = {}) => Object.freeze({ state: 'none', progress: null, position: null, ahead: Object.freeze([]), previewUrl: null, seconds: null, error: null, ...over });
 
 /** A look with nothing to wait for: it is ready at once, and the page draws it (the read model of shot-rows.js finds the picture). */
 export const readyStatus = () => status({ state: 'ready' });

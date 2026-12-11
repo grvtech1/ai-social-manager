@@ -31,7 +31,7 @@ function checked({ contentId, versionId, lineId, look }) {
 }
 
 /** The real place of `p`, or null when it does not exist. */
-function realOf(p) {
+export function realOf(p) {
   try {
     return fs.realpathSync.native(p);
   } catch {
@@ -39,7 +39,7 @@ function realOf(p) {
   }
 }
 
-const inside = (realRoot, real) => {
+export const inside = (realRoot, real) => {
   const rel = real ? path.relative(realRoot, real) : '..';
   return Boolean(rel) && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
