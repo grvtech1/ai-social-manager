@@ -92,12 +92,13 @@ async function captureWhenFree(capture, args) {
 }
 
 /** A page choice with its capture: the lines on it kept, the typing field and the button found. */
-export async function resolvePage({ db, pkg, contentId, capture, log, evidenceById, fresh = false }, choice) {
+export async function resolvePage({ db, pkg, contentId, capture, log, evidenceById, fresh = false, useAsset = null }, choice) {
   const source = pkg.sources.find((s) => s.id === choice.page.sourceId);
   const text = sourceText(evidenceById[source.evidenceId]);
   const point = pkg.scenes.findIndex((s) => s.id === choice.sceneId) + 1;
   const figure = () => figureChoice(pkg, evidenceById, choice.sceneId);
-  let asset = fresh ? null : reusableCapture(db, contentId, source.url, choice.page.marks); // fresh: a shot made again captures anew
+  // useAsset: a capture chosen by the caller (the page a shot showed); fresh: a shot made again captures anew
+  let asset = useAsset ?? (fresh ? null : reusableCapture(db, contentId, source.url, choice.page.marks));
   if (!asset) {
     try {
       // The capture starts at the first line, so a line deep in an article is on the still.

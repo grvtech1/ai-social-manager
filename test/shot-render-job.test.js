@@ -13,7 +13,7 @@ import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { AppError } from '../src/core/errors.js';
 import { newId, nowIso } from '../src/core/util.js';
-import { claimNext, fail, getJob } from '../src/jobs/queue.js';
+import { claimNext, complete, fail, getJob } from '../src/jobs/queue.js';
 import { shotRenderJob } from '../src/jobs/shot-render-job.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { maxRunFor } from '../src/jobs/worker.js';
@@ -96,14 +96,14 @@ test('a good run captures the page that says the line, keeps one picture and wri
   assert.deepEqual(cap.calls, ['https://example.com/report']);
   const file = findPreview({ root: root(f), contentId: f.item.id, versionId: f.version.id, lineId: 'ctx', look: 'screen' });
   assert.ok(file && fs.readFileSync(file).equals(JPEG));
-  assert.deepEqual(result, { look: 'screen', seconds: 6.5, bytes: JPEG.length });
+  assert.deepEqual(result, { look: 'screen', seconds: 6.5, bytes: JPEG.length, assetId: f.db.get("SELECT id FROM assets WHERE kind = 'page_still'").id });
   assert.ok(!JSON.stringify(result).includes(f.dir) && !/[A-Za-z]:[\\/]/.test(JSON.stringify(result)));
 });
 
 test('a result with no length in the payload has no seconds (nothing is made up)', async () => {
   const f = setup();
   const result = await run(f, shotOf(f), { capture: fakeCapture(f, REPORT).capture });
-  assert.deepEqual(Object.keys(result).sort(), ['bytes', 'look']);
+  assert.deepEqual(Object.keys(result).sort(), ['assetId', 'bytes', 'look']);
 });
 
 test('a line that already has its page shown from a capture uses that picture: no new capture', async () => {
@@ -150,12 +150,45 @@ test('fresh is only true for true: "yes", 1 or a string do not skip the picture 
   }
 });
 
-test('a shot made again whose capture fails says so: it does not quietly keep the old picture', async () => {
-  const { f, shot, withPage } = await withShownPage();
-  const cap = fakeCapture(f, REPORT, { fails: { code: 'timeout', message: 'the page took too long' } });
-  await assert.rejects(run(f, { ...shot, fresh: true }, { capture: cap.capture }), (err) => err.code === 'screen_capture_failed');
-  assert.ok(!findPreview({ root: root(f), contentId: f.item.id, versionId: withPage.id, lineId: 'ctx', look: 'screen' }), 'no picture kept');
-  assert.equal(pages(f).length, 1, 'no new asset');
+test('a shot made again whose capture fails: the shot reads failed with a plain message, the earlier picture is not offered as ready, no new asset', async () => {
+  const { f, asset, shot, withPage } = await withShownPage();
+  const where = { root: root(f), contentId: f.item.id, versionId: withPage.id, lineId: 'ctx', look: 'screen' };
+  // The first make copies the page the line shows and leaves its picture and its finished job.
+  const first = startShot({ db: f.db }, shot);
+  const firstJob = claimNext(f.db, 'w', 60_000);
+  assert.equal(firstJob.id, first.job.id);
+  const made = await run(f, firstJob.payload, { capture: fakeCapture(f, REPORT).capture });
+  complete(f.db, firstJob.id, made);
+  assert.ok(findPreview(where), 'an earlier picture is on disk');
+  // Made again: the capture fails.
+  const again = startShot({ db: f.db }, shot, { fresh: true });
+  const job = claimNext(f.db, 'w', 60_000);
+  assert.equal(job.id, again.job.id);
+  assert.equal(job.payload.fresh, true);
+  const cap = fakeCapture(f, REPORT, { fails: { code: 'timeout', message: 'Navigation timeout at C:\\work\\tools\\chrome.exe' } });
+  await assert.rejects(run(f, job.payload, { capture: cap.capture }), (err) => {
+    assert.equal(err.code, 'screen_capture_failed');
+    assert.equal(err.message, 'The page could not be captured: the page took too long to load.');
+    fail(f.db, job.id, err);
+    return true;
+  });
+  assert.deepEqual(cap.calls, ['https://example.com/report'], 'a capture was tried, not the picture the line shows');
+  const state = shotStatus(f.db, shot);
+  assert.equal(state.state, 'failed');
+  assert.equal(state.previewUrl, null, 'the earlier picture is not offered as ready');
+  assert.equal(state.error.message, 'The page could not be captured: the page took too long to load.');
+  assert.ok(!/[A-Za-z]:[\\/]/.test(state.error.message));
+  assert.deepEqual(pages(f), [asset.id], 'no new asset');
+});
+
+test('the job result names the page its picture is of: the line\'s own page on a first make, the NEW capture on a make again', async () => {
+  const { f, asset, shot } = await withShownPage();
+  const first = await run(f, shot, { capture: fakeCapture(f, REPORT).capture });
+  assert.equal(first.assetId, asset.id, 'copied the page in the video');
+  const again = await run(f, { ...shot, fresh: true }, { capture: fakeCapture(f, REPORT).capture });
+  assert.notEqual(again.assetId, asset.id);
+  assert.ok(pages(f).includes(again.assetId), 'a page_still of this video');
+  assert.ok(!JSON.stringify(again).includes(f.dir), 'an id, never a path');
 });
 
 test('a run changes no version, approval, post or line look', async () => {

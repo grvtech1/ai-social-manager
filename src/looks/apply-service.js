@@ -23,6 +23,28 @@ const JOB_OF = "type = 'shot.render' AND status IN ('queued', 'running', 'paused
 const refuse = (code, message, hint, details = null) => new AppError(code, message, { status: 409, hint, details });
 const shotWords = (ns) => (ns.length === 1 ? `Shot ${ns[0]}` : `Shots ${listText(ns)}`);
 
+const LAST_SHOT = `SELECT result_json FROM jobs WHERE type = 'shot.render' AND status = 'succeeded'
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ?
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END = ?
+  AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = 'screen'
+  ORDER BY COALESCE(finished_at, updated_at) DESC, rowid DESC LIMIT 1`;
+
+/** { lineId: the asset its newest Real screen job used | null } for the lines whose Real screen shot is ready for this version. */
+function shotAssetsOf(db, contentId, versionId, shots) {
+  const entries = shots.filter((s) => s.look === 'screen' && s.state === 'ready').map((s) => {
+    const row = db.get(LAST_SHOT, contentId, versionId, s.lineId);
+    let assetId = null;
+    try {
+      assetId = row?.result_json ? JSON.parse(row.result_json)?.assetId ?? null : null;
+    } catch {
+      assetId = null;
+    }
+    return [s.lineId, typeof assetId === 'string' ? assetId : null];
+  });
+  return Object.freeze(Object.fromEntries(entries));
+}
+
 /** The line ids of this version's shot jobs that are waiting, running or paused. */
 const activeLineIds = (db, contentId, versionId) => db.all(
   `SELECT CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END AS line_id FROM jobs WHERE ${JOB_OF}`, contentId, versionId,
@@ -122,8 +144,8 @@ export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false 
   assertMade(state, version.package);
   assertSupported(state.lines);
   const looks = state.lines.map((l) => ({ lineId: l.lineId, look: l.look }));
-  const remade = state.shots.filter((s) => s.look === 'screen' && s.state === 'ready').map((s) => s.lineId);
-  const pages = await capturedPages({ db, pkg: version.package, contentId, looks, remade });
+  const shotAssets = shotAssetsOf(db, contentId, version.id, state.shots);
+  const pages = await capturedPages({ db, pkg: version.package, contentId, looks, shotAssets });
   const next = applyLooks({ pkg: version.package, looks, pages }); // 409 no_page_for_line before anything is written
   // The video already shows these looks: nothing to put in, so no version, no render, no OK taken back and nothing to confirm.
   // It writes nothing, so it is allowed on a video that is being posted or is posted too (Post opens).

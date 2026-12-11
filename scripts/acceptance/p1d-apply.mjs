@@ -11,6 +11,8 @@
 //   node scripts/acceptance/p1d-apply.mjs <path to the copy .db>
 // Env: ASM_ACCEPT_TMP = where this run's throw-away data folder goes (default: the folder of the copy).
 // Checks: 1 real videos picked (Your face, full AI video, a Real screen line) - 2 looks picked and Real screen shot made -
+//   2c (Real screen only, after its first apply) make it again twice: each is a real fresh capture (a new page_still, named in the
+//   job result), and the next apply puts exactly that page in; a blocked capture is a FAIL with its plain reason, not a skip -
 //   3 apply: ONE new version, ONE content.render job keyed on it, valid package, scenes match the picks - 4 apply again: 202, job
 //   null, no version - 5 approved and scheduled: 409 needs_confirm and nothing written, then confirm takes the OK back and stops
 //   the schedule - 6 a post scheduled_remote: 409 post_in_flight even with confirm - 7 no captured page: 409 no_page_for_line with
@@ -437,6 +439,46 @@ async function repeatCheck(S, kind, target) {
   check(id, bad.length === 0, `${target.id}: ${r.status}, job ${JSON.stringify(r.body?.data?.job)}, version ${r.body?.data?.versionId}; versions, jobs, OK and posts as they were${problems(bad)}`);
 }
 
+// ---- 2c. make it again: a real fresh capture (a NEW page_still), then apply puts exactly that page in; twice, the newest wins
+const pageIds = (db, id) => db.all("SELECT id FROM assets WHERE kind = 'page_still' AND content_id = ? ORDER BY created_at, rowid", id).map((r) => r.id);
+
+/** One round: remake the line through the route, run the job (a real capture), apply. -> the asset that went in, or null (bad has why). */
+async function makeAgainRound(S, target, round, bad) {
+  const { db, api } = S;
+  const had = new Set(pageIds(db, target.id));
+  const r = await api('POST', shotUrl(target.id, target.lineId, 'remake'), { look: 'screen' });
+  if (r.status !== 202 || !r.body?.data?.job?.id) { bad.push(`round ${round}: POST remake -> ${errOf(r)}`); return null; }
+  const jobId = r.body.data.job.id;
+  if (parse(db.get('SELECT payload_json FROM jobs WHERE id = ?', jobId).payload_json)?.fresh !== true) bad.push(`round ${round}: the job does not say fresh`);
+  const done = await runShotJob(S, jobId);
+  if (done.failure) { bad.push(`round ${round}: the page could not be captured again after ${done.secs} s: ${done.failure.code} "${done.failure.message}"`); return null; }
+  const added = pageIds(db, target.id).filter((id) => !had.has(id));
+  if (added.length !== 1) bad.push(`round ${round}: ${added.length} new page_still assets (exactly one expected)`);
+  const [asset] = added;
+  if (!asset || done.result?.assetId !== asset) bad.push(`round ${round}: the job result names ${done.result?.assetId}, the new asset is ${asset}`);
+  const make = (await api('GET', makeUrl(target.id))).body?.data;
+  if (shotOf(make, target.lineId)?.state !== 'ready') bad.push(`round ${round}: GET make: the shot is ${JSON.stringify(shotOf(make, target.lineId))}`);
+  const versions = versionsOf(db, target.id);
+  const confirm = make.item.approved || make.item.scheduled;
+  const a = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines), ...(confirm ? { confirm: true } : {}) });
+  if (a.status !== 202 || !a.body?.data?.job) bad.push(`round ${round}: POST apply -> ${errOf(a)}${a.status === 202 ? ', job null (no change)' : ''}`);
+  if (versionsOf(db, target.id) !== versions + 1) bad.push(`round ${round}: versions ${versions} -> ${versionsOf(db, target.id)} (exactly one new)`);
+  const used = S.currentVersion(db, target.id).package.scenes.find((s) => s.id === target.lineId)?.broll?.assetId;
+  if (used !== asset) bad.push(`round ${round}: the video uses ${used}, not the new asset ${asset}`);
+  return asset;
+}
+
+async function makeAgainCheck(S, target) {
+  const id = '2c. make it again (screen)';
+  if (freeMb() < MIN_FREE_MB) return skip(id, `only ${Math.round(freeMb())} MB free on the drive of the temp folder (a capture needs ${MIN_FREE_MB} MB)`);
+  const bad = [];
+  const first = await makeAgainRound(S, target, 1, bad);
+  const second = first ? await makeAgainRound(S, target, 2, bad) : null;
+  if (first && second && first === second) bad.push('the second make again gave the same asset');
+  S.touched.add(target.id);
+  check(id, bad.length === 0, `${target.id} line ${target.lineId}: make again -> a real fresh capture (new asset ${first}), apply put exactly that page in (one new version); again -> ${second}, apply put in the newest${problems(bad)}`);
+}
+
 async function applyFlow(S, kind) {
   const target = S.targets[kind];
   if (!target) return;
@@ -444,6 +486,7 @@ async function applyFlow(S, kind) {
   await guarded(`3. apply (${kind})`, () => applyCheck(S, kind, target));
   if (!target.applied) return skip(`4. no change (${kind})`, 'the first apply did not go through');
   await guarded(`4. no change (${kind})`, () => repeatCheck(S, kind, target));
+  if (kind === 'screen') await guarded('2c. make it again (screen)', () => makeAgainCheck(S, target));
 }
 
 // ---- the videos for 5 and 6: one line flips between Your face and Text card, so there is a change to put in

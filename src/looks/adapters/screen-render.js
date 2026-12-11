@@ -17,7 +17,7 @@ const noPage = () => new AppError('no_page_for_line', 'No page of this video say
 function ownPicture(db, scene) {
   if (scene.broll?.kind !== 'page' || typeof scene.broll.assetId !== 'string') return null;
   const row = db.get("SELECT path FROM assets WHERE id = ? AND kind = 'page_still'", scene.broll.assetId);
-  return row?.path && fs.existsSync(row.path) ? { from: row.path } : null;
+  return row?.path && fs.existsSync(row.path) ? { from: row.path, assetId: scene.broll.assetId } : null;
 }
 
 /** The first page choice the rules accept for this line: a source that quotes it word for word, the quote highlighted. */
@@ -34,7 +34,7 @@ export function pageChoice(pkg, evidenceById, sceneId) {
 
 export const evidenceMap = (db, pkg) => Object.fromEntries(evidenceByIds(db, [...new Set(pkg.sources.map((s) => s.evidenceId).filter(Boolean))]).map((e) => [e.id, e]));
 
-/** `fresh` = a shot made again: the page is captured anew (a new asset), never the picture the line shows or a recent capture. */
+/** -> { from, assetId }: the picture's file and the page_still asset it is a picture of (the job keeps it for Next: Post). `fresh` = a shot made again: the page is captured anew (a new asset), never the picture the line shows or a recent capture. */
 export async function renderScreen({ db, log = () => {} }, shot, { pkg, scene, capture, fresh = false }) {
   const own = fresh ? null : ownPicture(db, scene);
   if (own) return own;
@@ -52,7 +52,7 @@ export async function renderScreen({ db, log = () => {} }, shot, { pkg, scene, c
   };
   const shown = await resolvePage({ db, pkg, contentId: shot.contentId, capture: watching, log, evidenceById, fresh }, choice);
   const asset = shown.kind === 'page' && shown.assetId ? db.get("SELECT path FROM assets WHERE id = ? AND kind = 'page_still'", shown.assetId) : null;
-  if (asset?.path && fs.existsSync(asset.path)) return { from: asset.path };
+  if (asset?.path && fs.existsSync(asset.path)) return { from: asset.path, assetId: shown.assetId };
   if (failure) throw new AppError('screen_capture_failed', `The page could not be captured: ${CAPTURE_REASON[failure.code] ?? SITE_BLOCKED}.`, { status: 502 });
   throw new AppError('line_not_on_page', 'The line is not on the page that was captured.', { status: 409 });
 }

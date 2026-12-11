@@ -46,13 +46,14 @@ export async function shotRenderJob({ db, settings, payload, log = () => {}, sig
     signal?.throwIfAborted();
     const { pkg, scene } = sceneOf(db, shot);
     // fresh: set by the remake route when the shot was made before; only `true` counts (the payload is the server's own).
-    const { from } = await adapter.render({ db, settings, log, signal }, shot, { pkg, scene, capture, fresh: payload.fresh === true });
+    const { from, assetId } = await adapter.render({ db, settings, log, signal }, shot, { pkg, scene, capture, fresh: payload.fresh === true });
     signal?.throwIfAborted();
     // The capture takes a while: ask again, right before saving, whether this is still the version and the words that were asked for.
     sceneOf(db, shot);
     const saved = savePreview({ root, ...shot, currentVersionId: currentVersion(db, shot.contentId).id, from });
     const seconds = typeof payload.seconds === 'number' && payload.seconds > 0 ? payload.seconds : null;
-    return { look: shot.look, ...(seconds ? { seconds } : {}), bytes: saved.bytes };
+    // assetId: the page the picture is of (an id, no path): Next: Post puts exactly that page into the video.
+    return { look: shot.look, ...(seconds ? { seconds } : {}), bytes: saved.bytes, ...(typeof assetId === 'string' && assetId ? { assetId } : {}) };
   } catch (err) {
     if (signal?.aborted) throw signal.reason ?? err;
     throw plain(err);

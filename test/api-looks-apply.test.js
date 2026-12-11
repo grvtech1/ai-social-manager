@@ -59,7 +59,7 @@ async function call(router, method, url, body, { phone = false } = {}) {
   return reply;
 }
 
-function setup({ presenter = FACE } = {}) {
+function setup({ presenter = FACE, points = POINTS } = {}) {
   const db = freshDb('looks-apply');
   const settings = settingsFor(db);
   for (const e of EVIDENCE) db.run('INSERT INTO evidence (id, url, publisher, title, summary, excerpt, retrieved_at) VALUES (?, ?, ?, ?, NULL, ?, ?)', e.id, e.url, e.publisher, e.title, e.excerpt, nowIso());
@@ -68,7 +68,7 @@ function setup({ presenter = FACE } = {}) {
   const visuals = base.scenes.map((s) => s.visual).filter((v) => v.type !== 'media');
   const pkg = {
     ...base, presenter,
-    scenes: POINTS.map(([id, role, narration, claimIds], i) => ({ id, role, narration, claimIds, visual: visuals[i % visuals.length] })),
+    scenes: points.map(([id, role, narration, claimIds], i) => ({ id, role, narration, claimIds, visual: visuals[i % visuals.length] })),
     sources: EVIDENCE.map((e, i) => ({ id: `s${i + 1}`, url: e.url, publisher: e.publisher, title: e.title, publishedAt: null, retrievedAt: nowIso(), evidenceId: e.id, verifiedAt: null })),
     claims: [{ id: 'c1', text: 'On July 18 Claude submitted a tip to a police website', type: 'confirmed_fact', sourceIds: ['s1'] }],
   };
@@ -92,13 +92,13 @@ function setup({ presenter = FACE } = {}) {
     apply: async (body, o) => call(router, 'POST', `/api/content/${id}/looks/apply`, body === undefined ? { revs: await api.revs() } : body, o),
     versions: () => db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', id).n,
     renders: () => db.all("SELECT * FROM jobs WHERE type = 'content.render' ORDER BY created_at, rowid"),
-    makeScreenReady: (lineId = 'ctx', versionId) => makeScreenReady(f, lineId, versionId),
+    makeScreenReady: (lineId = 'ctx', versionId, opts) => makeScreenReady(f, lineId, versionId, opts),
   };
   return api;
 }
 
 /** Real screen made for a line: the job ran with a fake capture (page_still asset + preview file) and left its job row. */
-async function makeScreenReady(f, lineId, versionId = f.version.id) {
+async function makeScreenReady(f, lineId, versionId = f.version.id, { fresh = false } = {}) {
   const scene = f.pkg.scenes.find((s) => s.id === lineId);
   const capture = async ({ url, contentId }) => {
     const words = REPORT.split(' ').map((t, i) => [t, 10 + (i % 8) * 60, 20 + Math.floor(i / 8) * 30, 55, 22, 0]);
@@ -110,8 +110,9 @@ async function makeScreenReady(f, lineId, versionId = f.version.id) {
     return f.db.get('SELECT * FROM assets WHERE id = ?', assetId);
   };
   const textHash = lineHash(scene.narration);
-  await shotRenderJob({ db: f.db, settings: f.settings, payload: { contentId: f.id, versionId, lineId, look: 'screen', textHash }, log: () => {} }, { capture });
-  shotJob(f.db, { contentId: f.id, lineId, look: 'screen', textHash, status: 'succeeded', versionId });
+  const result = await shotRenderJob({ db: f.db, settings: f.settings, payload: { contentId: f.id, versionId, lineId, look: 'screen', textHash, ...(fresh ? { fresh: true } : {}) }, log: () => {} }, { capture });
+  const jobId = shotJob(f.db, { contentId: f.id, lineId, look: 'screen', textHash, status: 'succeeded', versionId });
+  f.db.run('UPDATE jobs SET result_json = ? WHERE id = ?', JSON.stringify(result), jobId); // what the real job keeps (the asset it used)
   return f.db.get("SELECT id FROM assets WHERE kind = 'page_still' AND content_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1", f.id).id;
 }
 
@@ -428,6 +429,45 @@ test('Make it again that gives the same page changes nothing: no new version', a
   assert.equal(reply.status, 202, JSON.stringify(reply.body));
   assert.equal(reply.body.data.job, null);
   assert.equal(f.versions(), versions);
+});
+
+/** A newer capture of the same page that no shot of this video used (as another line's remake or a storyboard rerun leaves). */
+function unrelatedCapture(f, likeId) {
+  const like = f.db.get('SELECT * FROM assets WHERE id = ?', likeId);
+  const id = newId('ast');
+  f.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, content_id, created_at, meta_json) VALUES (?, 'page_still', ?, 'page.png', 'x', 'web_capture', 'quoted', '[]', ?, ?, ?)", id, like.path, f.id, new Date(Date.now() + 60_000).toISOString(), like.meta_json);
+  return id;
+}
+
+test('a first-make shot copied the page that is in the video; a newer capture nobody used is on file: apply changes nothing', async () => {
+  const f = await readyVideo();
+  assert.equal((await f.apply()).status, 202);
+  const second = currentVersion(f.db, f.id);
+  assert.equal(await f.makeScreenReady('ctx', second.id), f.pageId, 'the shot copied the page in the video');
+  unrelatedCapture(f, f.pageId);
+  const versions = f.versions();
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.equal(reply.body.data.job, null, 'the picture he saw is the one in the video: no change, no new OK needed');
+  assert.equal(f.versions(), versions);
+});
+
+test('two lines on the same page, both remade: each line gets the asset its own shot used, not the newest capture', async () => {
+  const points = [POINTS[0], POINTS[1], ['ctx2', 'context', 'Phir se: July 18 ko ek automated test mein Claude ne police website pe tip submit kar di thi.', ['c1']], POINTS[2]];
+  const f = setup({ points });
+  f.setLook('hook', 'face');
+  f.setLook('ctx', 'screen');
+  f.setLook('ctx2', 'screen');
+  f.setLook('opinion', 'text');
+  const first = await f.makeScreenReady('ctx');
+  const other = await f.makeScreenReady('ctx2', undefined, { fresh: true });
+  assert.notEqual(other, first, 'two captures');
+  f.db.run("UPDATE assets SET created_at = ? WHERE id = ?", new Date(Date.now() + 60_000).toISOString(), other);
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  const scenes = Object.fromEntries(currentVersion(f.db, f.id).package.scenes.map((s) => [s.id, s]));
+  assert.equal(scenes.ctx.broll.assetId, first, 'the line shows the page its shot made');
+  assert.equal(scenes.ctx2.broll.assetId, other);
 });
 
 test('GET make says which lines the video already shows with their look (inVideo), so the screen needs no remake', async () => {
