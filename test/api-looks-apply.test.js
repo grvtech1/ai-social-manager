@@ -471,6 +471,23 @@ test('the page its shot used is gone (row or file): 409 no_page_for_line naming 
   assert.equal(approvalState(f.db, f.id), before, 'nothing was written');
 });
 
+test('a line shows page A, was made again, its shot recorded page B and B is gone: 409 no_page_for_line (the video never differs from what he saw)', async () => {
+  const f = await readyVideo();
+  assert.equal((await f.apply()).status, 202);
+  const second = currentVersion(f.db, f.id);
+  const b = await f.makeScreenReady('ctx', second.id, { fresh: true });
+  assert.notEqual(b, f.pageId, 'a new capture');
+  for (const gone of ['file', 'row']) {
+    const row = f.db.get('SELECT path FROM assets WHERE id = ?', b);
+    if (gone === 'file') f.db.run("UPDATE assets SET path = path || '.gone' WHERE id = ?", b);
+    else { f.db.run("UPDATE assets SET path = ? WHERE id = ?", row.path, b); f.db.run('DELETE FROM assets WHERE id = ?', b); }
+    const error = await refused(f, { revs: await f.revs() }, 409);
+    assert.equal(error.code, 'no_page_for_line', gone);
+    assert.deepEqual(error.details.shots, ['ctx'], gone);
+  }
+  assert.equal(currentVersion(f.db, f.id).id, second.id, 'still the version he saw');
+});
+
 test('a succeeded shot job for old words is not the shot: its asset is ignored (the same job the screen reads)', async () => {
   const f = await readyVideo();
   const stale = unrelatedCapture(f, f.pageId);

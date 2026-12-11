@@ -98,6 +98,14 @@ test('screen: a line that shows a page takes a page that was captured again (ano
   assert.equal(sceneOf(same, 's2'), sceneOf(pkg, 's2'), 'the same asset: the scene is the very same object');
 });
 
+test('screen: a line that shows a page whose shot named a page that is gone is refused, naming the shot', () => {
+  const { pkg } = video();
+  assert.throws(
+    () => applyLooks({ pkg, looks: [{ lineId: 's2', look: 'screen' }], pages: { s2: { gone: true } } }),
+    (err) => err.code === 'no_page_for_line' && err.status === 409 && JSON.stringify(err.details) === JSON.stringify({ shots: ['s2'] }),
+  );
+});
+
 test('screen: a line with no page and no captured page is refused, naming the shot', () => {
   const { pkg } = video();
   assert.throws(() => applyLooks({ pkg, looks: [{ lineId: 's4', look: 'screen' }] }), (err) => err.code === 'no_page_for_line' && err.status === 409 && /Shot 4\b/.test(err.message));

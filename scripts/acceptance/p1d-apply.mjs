@@ -597,15 +597,19 @@ async function inFlightCheck(S, id) {
 }
 
 // ---- 7. the page its shot used is gone: 409 no_page_for_line naming the shot (never another capture he did not see)
-/** The page_still the newest Real screen job of this line (current version) used, from the job's result; null when none is on record. */
-function recordedAssetOf(db, contentId, versionId, lineId) {
+/**
+ * The page_still the newest Real screen job of this line (current version, the line's current words) used, from the job's result;
+ * null when none is on record. The same job apply reads (src/looks/apply-service.js LAST_SHOT).
+ */
+function recordedAssetOf(db, contentId, versionId, lineId, textHash) {
   const row = db.get(
     `SELECT result_json FROM jobs WHERE type = 'shot.render' AND status = 'succeeded'
      AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ?
      AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?
      AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END = ?
      AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.look') END = 'screen'
-     ORDER BY COALESCE(finished_at, updated_at) DESC, rowid DESC LIMIT 1`, contentId, versionId, lineId,
+     AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.textHash') END = ?
+     ORDER BY COALESCE(finished_at, updated_at) DESC, rowid DESC LIMIT 1`, contentId, versionId, lineId, textHash,
   );
   const assetId = parse(row?.result_json ?? 'null')?.assetId;
   return typeof assetId === 'string' ? assetId : null;
@@ -615,16 +619,19 @@ async function noPageCheck(S, id) {
   const { db, api } = S;
   const target = S.targets.screen;
   if (!target?.ready) return skip(id, 'no Real screen video was made ready (see checks 1 and 2)');
-  const assetId = recordedAssetOf(db, target.id, S.currentVersion(db, target.id).id, target.lineId);
+  const version = S.currentVersion(db, target.id);
+  const { lineHash } = await mod('src/looks/text-hash.js');
+  const scene = version.package.scenes.find((s) => s.id === target.lineId);
+  const assetId = scene ? recordedAssetOf(db, target.id, version.id, target.lineId, lineHash(scene.narration)) : null;
   const asset = assetId ? db.get("SELECT id, path FROM assets WHERE id = ? AND kind = 'page_still' AND content_id = ?", assetId, target.id) : null;
   if (!asset) return skip(id, `${target.id}: the shot of line ${target.lineId} has no page_still on record in its job result (${assetId ?? 'none'})`);
-  // The page's file is "moved" in the copy's row only (the file itself is never touched); the row is put back right after.
-  db.run("UPDATE assets SET path = path || '.moved-by-check-7' WHERE id = ?", asset.id);
-  let r = null;
-  let state = '';
+  // Everything that can throw is read first; the copy is changed by the first statement inside the try and put back in the finally.
   const make = (await api('GET', makeUrl(target.id))).body?.data;
+  const state = stateOf(db, target.id);
+  let r = null;
   try {
-    state = stateOf(db, target.id);
+    // The page's file is "moved" in the copy's row only (the file itself is never touched); the row is put back right after.
+    db.run("UPDATE assets SET path = path || '.moved-by-check-7' WHERE id = ?", asset.id);
     r = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines) });
   } finally {
     db.run('UPDATE assets SET path = ? WHERE id = ?', asset.path, asset.id); // the page is back for check 3

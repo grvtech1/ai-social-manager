@@ -67,7 +67,10 @@ export const anotherPage = (scene, look, page) => look === 'screen' && scene.bro
 function choiceFor(scene, look, pages) {
   if (!look) return null;
   // A line that shows a page keeps it, unless its shot was made again and gave ANOTHER capture: then the new picture goes in.
-  if (alreadyShows(scene, look)) return anotherPage(scene, look, pages[scene.id]) ? { ...pages[scene.id], sceneId: scene.id } : null;
+  if (alreadyShows(scene, look)) {
+    if (look === 'screen' && pages[scene.id]?.gone === true) return { missing: scene.id }; // the page its shot showed is gone
+    return anotherPage(scene, look, pages[scene.id]) ? { ...pages[scene.id], sceneId: scene.id } : null;
+  }
   if (look === 'face') return { sceneId: scene.id, kind: 'face' };
   if (look === 'text') return { sceneId: scene.id, kind: 'big', show: 'half', motion: textMotion(scene.narration) };
   const page = pages[scene.id];

@@ -6,8 +6,9 @@
 //     with every line on it;
 //   - a line that already shows a page keeps that page (no lookup at all).
 // P1D has not been released, so no shot rows from before the job kept its asset exist; the fallback is only a safety net.
-// When the shot names an asset that is gone (row or file) the line gets no page, never a newer capture he did not see. The
-// choice carries the asset id and its marks. Nothing is captured here: apply-looks.js then says which shot has no page.
+// When the shot names an asset that is gone (row or file) the line is refused (409 no_page_for_line, details.shots), also when it
+// already shows another page: the video must never differ from the picture he saw. It never gets a newer capture he did not see.
+// The choice carries the asset id and its marks. Nothing is captured here.
 import fs from 'node:fs';
 import { evidenceMap, pageChoice } from './adapters/screen-render.js';
 import { needsPage } from './apply-looks.js';
@@ -16,6 +17,8 @@ import { resolvePage } from '../content/storyboard-job.js';
 const NO_CAPTURE = async () => {
   throw Object.assign(new Error('not captured'), { code: 'no_capture' });
 };
+
+const GONE = Object.freeze({ gone: true });
 
 /** The asset a shot used, when it is a page_still of this video and its file is still there; else null. */
 function shotAsset(db, contentId, assetId) {
@@ -28,7 +31,7 @@ function shotAsset(db, contentId, assetId) {
  * `looks` = [{ lineId, look }] -> { lineId: page choice } for the lines that need a captured page and have one. `shotAssets` =
  * { lineId: asset id | null } for the lines whose Real screen shot is made for this version (the asset its job used). A line that
  * already shows a page is looked at again only when its shot has an asset on record, so a page captured again goes in
- * (apply-looks.js anotherPage); with none it keeps the page it shows.
+ * (apply-looks.js anotherPage); with none on record it keeps the page it shows. A recorded asset that is gone gives { gone: true }.
  */
 export async function capturedPages({ db, pkg, contentId, looks, shotAssets = {} }) {
   const evidenceById = evidenceMap(db, pkg);
@@ -36,8 +39,9 @@ export async function capturedPages({ db, pkg, contentId, looks, shotAssets = {}
     const scene = pkg.scenes.find((s) => s.id === lineId);
     if (!scene || look !== 'screen') return null;
     const asset = shotAsset(db, contentId, shotAssets[lineId]);
-    // The shot named its page but it is gone (row or file): never another capture he did not see; the line has no page (409 no_page_for_line).
-    if (typeof shotAssets[lineId] === 'string' && !asset) return null;
+    // The shot named its page but it is gone (row or file): never another capture he did not see, and never the page the line shows
+    // while the Make preview showed another. The line is marked { gone: true }: apply-looks.js refuses it (409 no_page_for_line).
+    if (typeof shotAssets[lineId] === 'string' && !asset) return [lineId, GONE];
     const showsPage = scene.broll?.kind === 'page';
     if (!needsPage(scene, look) && !(showsPage && asset)) return null;
     const choice = pageChoice(pkg, evidenceById, lineId);
