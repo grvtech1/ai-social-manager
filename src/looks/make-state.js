@@ -11,6 +11,7 @@ import { estimateLook } from './estimate.js';
 import { allSamples } from './history.js';
 import { makeSignals } from './make-signals.js';
 import { voiceOf } from './make-voice.js';
+import { pictureCheck, previewsRoot } from './preview-files.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
@@ -88,7 +89,8 @@ function boardOf(ctx, contentId, view, pkg, deps) {
     return minutes > 0 ? minutes : null;
   };
   const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration) }));
-  const shots = shotsOf(db, { contentId, lines: shotLines, queue, minutesFor });
+  const versionId = currentVersion(db, contentId)?.id ?? null;
+  const shots = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
   return freeze({ voice, lines, seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots) }) });
 }
 

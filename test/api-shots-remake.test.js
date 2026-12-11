@@ -432,3 +432,71 @@ test('a failed shot reaches the front as { message, fix } and its look is still 
   assert.ok(shot.error.fix.length > 5);
   assert.equal(state.lines.find((l) => l.lineId === 's1').look, 'screen');
 });
+
+// ---- a shot is ready only while its picture can be opened (review round) ----
+
+const readShot = async (f, lineId = 's1') => {
+  const read = await call(f.router, 'GET', `/api/content/${f.id}/make`);
+  return read.body.data.shots.find((s) => s.lineId === lineId);
+};
+const madeShot = (f, over = {}) => shotJob(f.db, { contentId: f.id, lineId: 's1', look: 'screen', textHash: lineHash(f.pkg.scenes[0].narration), status: 'succeeded', versionId: f.version.id, ...over });
+
+test('a made shot is ready while its picture is there; a new version of the script (another line edited) makes it "none", never ready with a dead address', async () => {
+  const f = setup();
+  f.setLook('s1', 'screen');
+  keep(f);
+  madeShot(f);
+  assert.equal((await readShot(f)).state, 'ready');
+  addVersion(f.db, f.id, { ...f.pkg, scenes: f.pkg.scenes.map((s, i) => (i === 1 ? { ...s, narration: `${s.narration} Aur ek baat.` } : s)) }, { createdBy: 'test' });
+  const after = await readShot(f);
+  assert.deepEqual([after.state, after.previewUrl, after.error], ['none', null, null], 'the words of line 1 did not change, but its picture belongs to the older script');
+  await serve(f, async (base) => assert.equal((await fetch(`${base}/s1/preview?look=screen`)).status, 404, 'and the address is dead indeed'));
+});
+
+test('a ready job whose picture was removed or trimmed is "gone" with a plain reason and fix, not ready', async () => {
+  const f = setup();
+  f.setLook('s1', 'screen');
+  const saved = keep(f);
+  madeShot(f);
+  fs.rmSync(path.join(previewsRoot(), f.id, f.version.id, saved.name));
+  const shot = await readShot(f);
+  assert.equal(shot.state, 'gone');
+  assert.equal(shot.previewUrl, null);
+  assert.ok(shot.error.message.length > 10 && shot.error.fix.length > 10);
+  assert.equal(/[A-Za-z]:\\|\/Users\//.test(JSON.stringify(shot)), false);
+});
+
+test('a job that waited while the script got a new version fails as obsolete, but the unchanged line does not show "failed"', async () => {
+  const f = setup();
+  f.setLook('s1', 'screen');
+  madeShot(f, { status: 'failed', error: 'The script changed while this shot waited.' });
+  assert.equal((await readShot(f)).state, 'failed', 'while it is the same version it is the shot\'s own failure');
+  addVersion(f.db, f.id, f.pkg, { createdBy: 'test' });
+  const after = await readShot(f);
+  assert.deepEqual([after.state, after.error], ['none', null]);
+});
+
+test('a job queued or running for an older version holds no place on its line either', async () => {
+  const f = setup();
+  f.setLook('s1', 'screen');
+  madeShot(f, { status: 'queued' });
+  addVersion(f.db, f.id, f.pkg, { createdBy: 'test' });
+  const shot = await readShot(f);
+  assert.deepEqual([shot.state, shot.position], ['none', null]);
+});
+
+test('a job that was cancelled after it started still counts as a remake, so remake and cancel cannot go on for ever; one cancelled before it started does not', async () => {
+  const f = setup();
+  f.setLook('s1', 'screen');
+  for (let i = 0; i < REMAKES_PER_VIDEO - 1; i += 1) shotJob(f.db, { contentId: f.id, lineId: `y${i}`, look: 'screen', textHash: 'h', status: 'cancelled', versionId: f.version.id });
+  for (let i = 0; i < 5; i += 1) {
+    const id = shotJob(f.db, { contentId: f.id, lineId: `q${i}`, look: 'screen', textHash: 'h', status: 'queued', versionId: f.version.id });
+    f.db.run("UPDATE jobs SET status = 'cancelled' WHERE id = ?", id);
+  }
+  const tenth = await f.remake('s1');
+  assert.equal(tenth.status, 202, 'nine that started + five that never did: the tenth is still allowed');
+  f.db.run("UPDATE jobs SET status = 'cancelled' WHERE id = ?", tenth.body.data.job.id);
+  f.db.run("UPDATE jobs SET started_at = ? WHERE id = ?", new Date().toISOString(), tenth.body.data.job.id);
+  const capped = await f.remake('s1');
+  assert.deepEqual([capped.status, capped.body.error.code], [409, 'remake_cap']);
+});

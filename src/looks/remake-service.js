@@ -39,7 +39,7 @@ function load(db, shot) {
     ...own, shot.versionId, shot.lineId, shot.look,
   );
   const waiting = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND status IN ('queued', 'running')`, ...own).n;
-  const remade = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND ${VERSION} AND status != 'cancelled'`, ...own, shot.versionId).n;
+  const remade = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND ${VERSION} AND (status != 'cancelled' OR started_at IS NOT NULL)`, ...own, shot.versionId).n;
   return { active, waiting, remade };
 }
 

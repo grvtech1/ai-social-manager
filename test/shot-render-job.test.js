@@ -18,7 +18,7 @@ import { shotRenderJob } from '../src/jobs/shot-render-job.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { maxRunFor } from '../src/jobs/worker.js';
 import { startShot, shotStatus } from '../src/looks/shot-render.js';
-import { findPreview } from '../src/looks/preview-files.js';
+import { findPreview, savePreview } from '../src/looks/preview-files.js';
 import { listRows } from '../src/looks/line-looks.js';
 import { lineHash } from '../src/looks/text-hash.js';
 import { approvalState } from './looks-make-helpers.js';
@@ -242,4 +242,24 @@ test('shot.render is one of the worker\'s handlers (it runs this job) and has a 
   const handlers = createHandlers({ db: f.db, secrets: { has: () => false }, getSettings: () => f.settings });
   assert.equal(typeof handlers['shot.render'], 'function');
   await assert.rejects(handlers['shot.render']({ lineId: 'ctx' }, { log: () => {}, signal: undefined }), (err) => err.code === 'validation_failed');
+});
+
+test('a slow job that ends after the script became a newer version saves nothing and leaves the newer version\'s pictures alone', async () => {
+  const f = setup();
+  const newer = { id: null };
+  const cap = fakeCapture(f, REPORT, { onCall: () => { newer.id = addVersion(f.db, f.item.id, f.version.package, { createdBy: 'test' }).id; } });
+  // the newer version already has a picture of its own for this line (made by a quicker job)
+  const early = scratch();
+  fs.writeFileSync(path.join(early, 'p.bin'), JPEG);
+  const keepNewer = () => savePreview({ root: root(f), contentId: f.item.id, versionId: newer.id, lineId: 'ctx', look: 'screen', from: path.join(early, 'p.bin') });
+  await assert.rejects(run(f, shotOf(f), { capture: async (args) => { const a = await cap.capture(args); keepNewer(); return a; } }), (err) => err.code === 'shot_obsolete');
+  assert.ok(findPreview({ root: root(f), contentId: f.item.id, versionId: newer.id, lineId: 'ctx', look: 'screen' }), 'the newer version keeps its picture');
+  assert.equal(findPreview({ root: root(f), contentId: f.item.id, versionId: f.version.id, lineId: 'ctx', look: 'screen' }), null, 'nothing was saved for the older one');
+});
+
+test('words that changed while the page was captured: nothing is saved either', async () => {
+  const f = setup();
+  const cap = fakeCapture(f, REPORT, { onCall: () => { f.db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...f.version.package, scenes: f.version.package.scenes.map((s) => (s.id === 'ctx' ? { ...s, narration: `${s.narration} Aur.` } : s)) }), f.version.id); } });
+  await assert.rejects(run(f, shotOf(f), { capture: cap.capture }), (err) => err.code === 'shot_obsolete');
+  assert.equal(findPreview({ root: root(f), contentId: f.item.id, versionId: f.version.id, lineId: 'ctx', look: 'screen' }), null);
 });

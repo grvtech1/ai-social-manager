@@ -1,10 +1,13 @@
 // Shared fixtures of the P1D D2 tests (not a test file): a scripted video, the PC checks, the injected signals, job and asset rows.
 import './helpers.js';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { addVersion, currentVersion } from '../src/content/store.js';
 import { newId, nowIso } from '../src/core/util.js';
+import { savePreview, previewsRoot } from '../src/looks/preview-files.js';
 import { seedItem } from './p1b-fixtures.js';
 
 const deepFreeze = (v) => {
@@ -65,13 +68,15 @@ export function approvalState(db, contentId) {
 }
 
 /** A job row of the shot maker: `status`, and for a finished one how long it ran. */
-export function shotJob(db, { contentId, lineId, look, textHash, status = 'queued', minutes = 1, seconds = 6, error = null, at = Date.now(), versionId = 'ver_x' }) {
+export function shotJob(db, { contentId, lineId, look, textHash, status = 'queued', minutes = 1, seconds = 6, error = null, at = Date.now(), versionId = null }) {
   const id = newId('job');
+  // Unless a version is named, the job is for the video's current version of the script (what a remake of now would make).
+  const version = versionId ?? db.get('SELECT current_version_id AS v FROM content_items WHERE id = ?', contentId)?.v ?? 'ver_x';
   const iso = (ms) => new Date(ms).toISOString();
   const done = status === 'succeeded' || status === 'failed';
   db.run(
     'INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at, started_at, finished_at, result_json, last_error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    id, 'shot.render', JSON.stringify({ contentId, versionId, lineId, look, textHash }), status, iso(at), iso(at), iso(at),
+    id, 'shot.render', JSON.stringify({ contentId, versionId: version, lineId, look, textHash }), status, iso(at), iso(at), iso(at),
     status === 'queued' ? null : iso(at), done ? iso(at + minutes * 60_000) : null,
     status === 'succeeded' ? JSON.stringify({ seconds }) : null, error,
   );
@@ -87,4 +92,16 @@ export function voiceAsset(db, { contentId, ids, fingerprint, perLine = 6, kind 
     id, kind, path.join(paths.data, 'voices', name), name, contentId, nowIso(), JSON.stringify({ narrationFingerprint: fingerprint, scenes }),
   );
   return id;
+}
+
+/** The picture a finished shot job leaves behind (a small jpeg in the preview folder of the test data folder). */
+export function keepShotPicture({ contentId, versionId, lineId, look = 'screen' }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-pic-'));
+  const from = path.join(dir, 'p.bin');
+  fs.writeFileSync(from, Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(100, 4)]));
+  try {
+    return savePreview({ root: previewsRoot(), contentId, versionId, lineId, look, from });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }

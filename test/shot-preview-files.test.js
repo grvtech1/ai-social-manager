@@ -155,3 +155,79 @@ test('dropOldVersions on a video with no folder does nothing, and never throws',
   assert.doesNotThrow(() => dropOldVersions({ root: s.root, contentId: 'cnt_none', keepVersionId: 'ver_1' }));
   assert.doesNotThrow(() => dropOldVersions({ root: s.root, contentId: '../x', keepVersionId: 'ver_1' }));
 });
+
+// ---- review round: a save never harms what is current, never fails on a busy file, is never half written ----
+
+let busyCalls = 0;
+const busy = () => { busyCalls += 1; throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' }); };
+
+test('a save for a version that is no longer the current one is refused and touches nothing: the current version keeps its pictures', () => {
+  const s = scratch();
+  savePreview({ root: s.root, ...shot({ versionId: 'ver_2' }), from: s.make('v2.bin') });
+  assert.throws(() => savePreview({ root: s.root, ...shot({ versionId: 'ver_1' }), currentVersionId: 'ver_2', from: s.make('v1.bin') }), (err) => err.code === 'shot_obsolete' && err.status === 409);
+  assert.ok(findPreview({ root: s.root, ...shot({ versionId: 'ver_2' }) }), 'the pictures of the current version are still there');
+  assert.equal(findPreview({ root: s.root, ...shot({ versionId: 'ver_1' }) }), null);
+  assert.deepEqual(fs.readdirSync(path.join(s.root, 'cnt_a')), ['ver_2']);
+});
+
+test('a save for the current version still drops the older ones', () => {
+  const s = scratch();
+  savePreview({ root: s.root, ...shot({ versionId: 'ver_1' }), from: s.make('a.bin') });
+  savePreview({ root: s.root, ...shot({ versionId: 'ver_2' }), currentVersionId: 'ver_2', from: s.make('b.bin') });
+  assert.deepEqual(fs.readdirSync(path.join(s.root, 'cnt_a')), ['ver_2']);
+});
+
+test('a file Windows will not let go of (an old version, a trimmed file, the old copy) never fails a save', () => {
+  const s = scratch();
+  savePreview({ root: s.root, ...shot({ versionId: 'ver_1' }), from: s.make('old.bin') });
+  const saved = savePreview({ root: s.root, ...shot({ versionId: 'ver_2' }), from: s.make('new.bin'), remove: busy });
+  assert.equal(saved.bytes, JPEG.length);
+  assert.ok(findPreview({ root: s.root, ...shot({ versionId: 'ver_2' }) }), 'the new picture is kept');
+  for (let i = 1; i <= MAX_FILES + 2; i += 1) assert.doesNotThrow(() => savePreview({ root: s.root, ...shot({ versionId: 'ver_2', lineId: `s${i}` }), from: s.make(`p${i}.bin`), remove: busy }));
+  assert.doesNotThrow(() => dropOldVersions({ root: s.root, contentId: 'cnt_a', keepVersionId: 'ver_2', remove: busy }));
+  assert.ok(busyCalls > 3, 'the removals were really tried (and failed quietly)');
+});
+
+test('the picture is written under a temporary name and moved into place: a copy that dies leaves the old picture and no stray file', () => {
+  const s = scratch();
+  savePreview({ root: s.root, ...shot(), from: s.make('old.bin', PNG) });
+  const dir = path.join(s.root, 'cnt_a', 'ver_1');
+  const died = (from, to) => { fs.writeFileSync(to, 'half'); throw new Error('disk error'); };
+  assert.throws(() => savePreview({ root: s.root, ...shot(), from: s.make('new.bin'), copy: died }), /disk error/);
+  assert.deepEqual(fs.readdirSync(dir), ['s1.screen.png'], 'the old picture stays, nothing half written is left');
+  assert.ok(fs.readFileSync(findPreview({ root: s.root, ...shot() })).equals(PNG));
+  let seen = null;
+  savePreview({ root: s.root, ...shot(), from: s.make('new2.bin'), copy: (from, to) => { seen = { to, served: fs.readFileSync(findPreview({ root: s.root, ...shot() })) }; fs.copyFileSync(from, to); } });
+  assert.ok(path.basename(seen.to).endsWith('.tmp') && path.dirname(seen.to) === dir, 'written beside its place under a temporary name');
+  assert.ok(seen.served.equals(PNG), 'while it is written, the old picture is what is served');
+  assert.deepEqual(fs.readdirSync(dir), ['s1.screen.jpg']);
+});
+
+test('temporary files left by a crashed save are not counted as pictures and are cleaned up by the next save', () => {
+  const s = scratch();
+  savePreview({ root: s.root, ...shot(), from: s.make('a.bin') });
+  const dir = path.join(s.root, 'cnt_a', 'ver_1');
+  fs.writeFileSync(path.join(dir, '.s9.screen.jpg.1.tmp'), 'half');
+  assert.equal(findPreview({ root: s.root, ...shot({ lineId: 's9' }) }), null);
+  savePreview({ root: s.root, ...shot({ lineId: 's2' }), from: s.make('b.bin') });
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['s1.screen.jpg', 's2.screen.jpg']);
+});
+
+test('a video folder that is a link out of the preview folder is not cleaned or written through', (t) => {
+  const s = scratch();
+  const outside = path.join(s.dir, 'outside');
+  fs.mkdirSync(path.join(outside, 'ver_old'), { recursive: true });
+  fs.writeFileSync(path.join(outside, 'ver_old', 'keep.txt'), 'mine');
+  fs.mkdirSync(s.root, { recursive: true });
+  try {
+    fs.symlinkSync(outside, path.join(s.root, 'cnt_a'), 'junction');
+  } catch {
+    t.skip('this PC does not allow links');
+    return;
+  }
+  dropOldVersions({ root: s.root, contentId: 'cnt_a', keepVersionId: 'ver_1' });
+  assert.ok(fs.existsSync(path.join(outside, 'ver_old', 'keep.txt')), 'nothing outside was deleted');
+  assert.throws(() => savePreview({ root: s.root, ...shot(), from: s.make('a.bin') }), (err) => err.code === 'validation_failed');
+  assert.ok(fs.existsSync(path.join(outside, 'ver_old', 'keep.txt')));
+  assert.deepEqual(fs.readdirSync(outside), ['ver_old'], 'and nothing was written there');
+});

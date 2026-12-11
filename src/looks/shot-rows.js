@@ -2,15 +2,17 @@
 // A shot belongs to a line, its look and the words of the line: a job made for other words or another look is ignored,
 // because a rewrite reuses line ids. Reads only. Until the shot makers land (D3 to D7) the only rows are `shot.render` jobs.
 //   heavyQueue(db)                       -> frozen [{ id, type, status, contentId, lineId }]: running first, then the queue in the worker's order
-//   shotsOf(db, { contentId, lines, queue, minutesFor }) -> frozen [{ lineId, look, state, progress, minutesLeft, position, ahead, previewUrl, seconds, error }]
+//   shotsOf(db, { contentId, versionId?, lines, queue, minutesFor, hasPicture? }) -> frozen [{ lineId, look, state, progress, minutesLeft, position, ahead, previewUrl, seconds, error }]
 // `lines` = [{ lineId, look, frame, textHash }]; `minutesFor(look, lineId)` = the history minutes of a shot, or null.
+// `versionId` = the script version now: a job made for another version is ignored (its picture went with that version).
+// `hasPicture(lineId, look)` = the file of a made shot can still be opened; without it a finished job is "ready", with it a
+// shot whose file is gone says 'gone' (the screen shows "Preview is gone" and a Fix).
 import { parseJson } from '../core/util.js';
 import { redactString } from '../core/logger.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 
-const HEAVY = Object.freeze(['shot.render', 'engine.reels']);
 const RECENT_SHOT_JOBS = 300;
-const QUEUE_MAX = 100;
+const QUEUE_MAX = 200;
 const ERROR_MAX = 160;
 const GENERIC = 'This shot could not be made.';
 const FIX = 'Try again, or choose another look for this shot.';
@@ -26,20 +28,25 @@ const payloadOf = (row) => {
 };
 
 /**
- * Running first, then waiting, in the order the worker takes jobs (priority, then the time it may run, then age). A paused job
- * (it waits for D: or the disk) is not in the queue: it holds no place and is not "ahead" of anyone; its shot says 'paused'.
+ * The queue of the one worker: the job running now first, then every job it may take now, of ANY kind (a render, a transcription
+ * or a post that comes first holds the worker as much as a shot does), in the order claimNext (queue.js) takes them: priority,
+ * then the time it may run, then age, then id. A job that may not run yet is not ahead of anyone. A paused job (it waits for
+ * D: or the disk) is not in the queue: it holds no place and is not "ahead" of anyone; its shot says 'paused'.
  */
-export function heavyQueue(db) {
-  const marks = HEAVY.map(() => '?').join(',');
+export function heavyQueue(db, now = new Date()) {
   const rows = db.all(
-    `SELECT id, type, status, payload_json FROM jobs WHERE type IN (${marks}) AND status IN ('running', 'queued')
+    `SELECT id, type, status,
+       CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END AS content_id,
+       CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END AS line_id
+     FROM jobs WHERE status = 'running' OR (status = 'queued' AND run_after <= ?)
      ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, priority DESC, run_after ASC, created_at ASC, id ASC LIMIT ?`,
-    ...HEAVY, QUEUE_MAX,
+    now.toISOString(), QUEUE_MAX,
   );
-  return Object.freeze(rows.map((r) => {
-    const p = payloadOf(r);
-    return Object.freeze({ id: r.id, type: r.type, status: r.status, contentId: typeof p.contentId === 'string' ? p.contentId : '', lineId: typeof p.lineId === 'string' ? p.lineId : null });
-  }));
+  return Object.freeze(rows.map((r) => Object.freeze({
+    id: r.id, type: r.type, status: r.status,
+    contentId: typeof r.content_id === 'string' ? r.content_id : '',
+    lineId: typeof r.line_id === 'string' ? r.line_id : null,
+  })));
 }
 
 export const queueCounts = (queue) => Object.freeze({ running: queue.filter((j) => j.status === 'running').length, waiting: queue.filter((j) => j.status !== 'running').length });
@@ -52,13 +59,14 @@ function plainFailure(raw) {
 }
 
 /** The newest job of this video for each line, only when it is for the line's current look and words. */
-function jobsByLine(db, contentId, lines) {
+function jobsByLine(db, contentId, lines, versionId) {
   const want = new Map(lines.map((l) => [l.lineId, l]));
   const out = new Map();
   for (const row of db.all("SELECT id, status, payload_json, result_json, last_error FROM jobs WHERE type = 'shot.render' ORDER BY created_at DESC, id DESC LIMIT ?", RECENT_SHOT_JOBS)) {
     const p = payloadOf(row);
     const line = want.get(p.lineId);
     if (p.contentId !== contentId || !line || out.has(p.lineId) || !Object.hasOwn(STATE_OF, row.status)) continue;
+    if (versionId !== undefined && p.versionId !== versionId) continue; // made for an older script: its picture is gone with it
     if (p.look === line.look && p.textHash === line.textHash) out.set(p.lineId, row);
   }
   return out;
@@ -80,7 +88,13 @@ const aheadOf = (job, contentId) => (job.contentId === contentId
   ? { type: job.type, contentId: job.contentId, lineId: job.lineId }
   : { type: job.type, contentId: '', lineId: null });
 
-function fromJob(row, { contentId, line, queue, minutesFor }) {
+const GONE = Object.freeze({ message: 'The picture of this shot is gone.', fix: 'Make this shot again.' });
+
+/** A finished job is "ready" only while its picture can still be opened (`hasPicture(lineId, look)`, when the caller can check it). */
+function fromJob(row, { contentId, line, queue, minutesFor, hasPicture }) {
+  if (row.status === 'succeeded' && hasPicture && !hasPicture(line.lineId, line.look)) {
+    return { state: 'gone', previewUrl: null, seconds: null, position: null, ahead: [], minutesLeft: null, error: GONE };
+  }
   const state = STATE_OF[row.status];
   const result = parseJson(row.result_json, null);
   const at = queue.findIndex((j) => j.id === row.id);
@@ -97,12 +111,12 @@ function fromJob(row, { contentId, line, queue, minutesFor }) {
   };
 }
 
-export function shotsOf(db, { contentId, lines, queue, minutesFor }) {
-  const made = jobsByLine(db, contentId, lines.filter((l) => l.look));
+export function shotsOf(db, { contentId, versionId, lines, queue, minutesFor, hasPicture }) {
+  const made = jobsByLine(db, contentId, lines.filter((l) => l.look), versionId);
   return Object.freeze(lines.filter((l) => l.look).map((line) => {
     const row = made.get(line.lineId);
     const base = { lineId: line.lineId, look: line.look, progress: null, minutesLeft: null, position: null, ahead: [], previewUrl: null, seconds: null, error: null };
-    const shot = row ? fromJob(row, { contentId, line, queue, minutesFor }) : instantShot(line);
+    const shot = row ? fromJob(row, { contentId, line, queue, minutesFor, hasPicture }) : instantShot(line);
     return Object.freeze({ ...base, ...shot, ahead: Object.freeze(shot.ahead?.map((a) => Object.freeze(a)) ?? []) });
   }));
 }

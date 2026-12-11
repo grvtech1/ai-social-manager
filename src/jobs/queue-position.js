@@ -1,6 +1,7 @@
-// Where one heavy job stands in the one worker's queue (P1D D3): the running job first, then the queue in the order the worker
-// takes jobs (heavyQueue of src/looks/shot-rows.js, so the Make screen and the remake answer always agree). A job that is paused
-// (it waits for D: or the disk) holds no place; another video's job is only "a job": its ids stay out of the answer.
+// Where one job stands in the one worker's queue (P1D D3): the running job first, then every job the worker may take now, of any
+// kind and in the order claimNext takes them (heavyQueue of src/looks/shot-rows.js, so the Make screen and the remake answer
+// always agree). A job that is paused (it waits for D: or the disk) holds no place; another video's job is only "a job": its ids
+// stay out of the answer.
 //   queuePosition(db, jobId) -> frozen { position: 1.. | null, ahead: [{ type, contentId, lineId }] }
 import { heavyQueue } from '../looks/shot-rows.js';
 

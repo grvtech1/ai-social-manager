@@ -27,7 +27,7 @@ test('the routes: making a storyboard or transcribing takes is blocked on the ph
     'reels.render',
     // 4 Dec: every riso job runs on the laptop (Kaggle token, renders, local files)
     'riso.from_content', 'riso.gate', 'riso.pick', 'riso.render', 'riso.stills', 'riso.timeline', 'riso.voice.collect', 'riso.voice.dispatch', 'riso.voice.poll',
-    'screen.analyze', 'takes.from_recording', 'takes.transcribe', 'voice.dispatch', 'voice.poll', 'voice.transliterate']);
+    'screen.analyze', 'shot.render', 'takes.from_recording', 'takes.transcribe', 'voice.dispatch', 'voice.poll', 'voice.transliterate']);
   // Poori AI video sends his voice clip to Kaggle and chains laptop work; looking at it and stopping a voice run are fine.
   assert.ok(phoneBlocked('POST', '/api/content/cnt_1/full-ai'));
   assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/full-ai'));
@@ -66,5 +66,20 @@ test('retry: a phone cannot start a failed storyboard again; the laptop can; oth
   const qc = failed('content.qc');
   retry({ viaPhone: true }, res, { id: qc });
   assert.equal(body.data.status, 'queued', 'a QC run may be retried from the phone');
+  db.close();
+});
+
+test('a shot job (one page capture) is the laptop\'s: a phone cannot retry it, and nobody retries it from the job list, so the caps of a remake always apply', () => {
+  assert.ok(LAPTOP_ONLY_JOBS.has('shot.render'));
+  const db = freshDb();
+  const retry = routesFor(db)['post /api/jobs/:id/retry'];
+  const job = enqueue(db, { type: 'shot.render', payload: { contentId: 'cnt_1', versionId: 'ver_1', lineId: 's1', look: 'screen', textHash: 'h' } });
+  db.run("UPDATE jobs SET status = 'failed' WHERE id = ?", job.id);
+  let body = null;
+  const res = { writeHead: () => {}, end: (b) => { body = JSON.parse(b); } };
+  assert.throws(() => retry({ viaPhone: true }, res, { id: job.id }), (err) => err.code === 'laptop_only' && err.status === 403);
+  assert.throws(() => retry({ viaPhone: false }, res, { id: job.id }), (err) => err.status === 409 && /Make it again/.test(err.message) && !/[A-Za-z]:\\/.test(err.message));
+  assert.equal(db.get('SELECT status FROM jobs WHERE id = ?', job.id).status, 'failed', 'a refused retry changes nothing');
+  assert.equal(body, null);
   db.close();
 });

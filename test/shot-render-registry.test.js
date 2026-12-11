@@ -8,7 +8,7 @@ import { LOOK_KEYS } from '../src/looks/catalog.js';
 import { SHOT_ADAPTERS } from '../src/looks/availability.js';
 import { ADAPTERS, adapterFor, makesNow, shotStatus, startShot } from '../src/looks/shot-render.js';
 import { claimNext, enqueue } from '../src/jobs/queue.js';
-import { shotJob } from './looks-make-helpers.js';
+import { keepShotPicture, shotJob } from './looks-make-helpers.js';
 
 const shot = (over = {}) => ({ contentId: 'cnt_a', versionId: 'ver_1', lineId: 's1', look: 'screen', textHash: 'h1', ...over });
 const jobCount = (db) => db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'shot.render'").n;
@@ -83,6 +83,7 @@ test('Real screen status follows the job: none, queued with its place, making, r
   db.run("UPDATE jobs SET status = 'succeeded' WHERE id = ?", other.id);
   assert.equal(claimNext(db, 'w', 60_000).id, job.id);
   assert.equal(shotStatus(db, shot()).state, 'making');
+  keepShotPicture(shot());
   db.run("UPDATE jobs SET status = 'succeeded', result_json = ? WHERE id = ?", JSON.stringify({ seconds: 6.5 }), job.id);
   const ready = shotStatus(db, shot());
   assert.deepEqual([ready.state, ready.seconds, ready.previewUrl], ['ready', 6.5, '/api/content/cnt_a/shots/s1/preview?look=screen']);

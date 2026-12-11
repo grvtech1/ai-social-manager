@@ -5,6 +5,7 @@ import { AppError, invalid } from '../../core/errors.js';
 import { enqueue } from '../../jobs/queue.js';
 import { isLook } from '../catalog.js';
 import { lookSamples } from '../history.js';
+import { pictureCheck, previewsRoot } from '../preview-files.js';
 import { heavyQueue, shotsOf } from '../shot-rows.js';
 
 const ID = /^[\w-]{1,80}$/;
@@ -34,7 +35,8 @@ export const readyStatus = () => status({ state: 'ready' });
 
 /** The state of one shot from its job rows: none, queued, making, paused, ready, failed. */
 export function rowsStatus(db, shot) {
-  const [made] = shotsOf(db, { contentId: shot.contentId, lines: [{ lineId: shot.lineId, look: shot.look, frame: null, textHash: shot.textHash }], queue: heavyQueue(db), minutesFor: () => null });
+  const hasPicture = pictureCheck({ root: previewsRoot(), contentId: shot.contentId, versionId: shot.versionId });
+  const [made] = shotsOf(db, { contentId: shot.contentId, versionId: shot.versionId, lines: [{ lineId: shot.lineId, look: shot.look, frame: null, textHash: shot.textHash }], queue: heavyQueue(db), minutesFor: () => null, hasPicture });
   if (!made) return status();
   const { state, progress, position, ahead, previewUrl, seconds, error } = made;
   return status({ state, progress, position, ahead, previewUrl, seconds, error });

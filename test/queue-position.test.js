@@ -61,11 +61,46 @@ test('a 3D preview of the same worker is ahead too, without a video or line', ()
   assert.deepEqual(queuePosition(db, mine.id).ahead, [{ type: 'engine.reels', contentId: '', lineId: null }]);
 });
 
-test('jobs of other kinds (a post, a render) are not counted', () => {
+test('the one worker takes any kind of job: a render, a transcription or a post that comes first is ahead too', () => {
   const db = freshDb();
   enqueue(db, { type: 'content.render', payload: { contentId: 'cnt_a' }, runAfter: later(1) });
+  enqueue(db, { type: 'takes.transcribe', payload: { contentId: 'cnt_other' }, runAfter: later(2) });
+  const mine = shot(db, 'cnt_a', 's1', { runAfter: later(3) });
+  assert.deepEqual(queuePosition(db, mine.id), {
+    position: 3,
+    ahead: [{ type: 'content.render', contentId: 'cnt_a', lineId: null }, { type: 'takes.transcribe', contentId: '', lineId: null }],
+  }, 'this video\'s own render is named by video; another video\'s job has no id');
+});
+
+test('a running job of any kind holds the worker: it is first, and a job that may not run yet is not ahead of anyone', () => {
+  const db = freshDb();
+  const render = enqueue(db, { type: 'content.render', payload: { contentId: 'cnt_a' }, runAfter: later(1) });
   const mine = shot(db, 'cnt_a', 's1', { runAfter: later(2) });
-  assert.deepEqual(queuePosition(db, mine.id), { position: 1, ahead: [] });
+  enqueue(db, { type: 'publish.post', payload: { postId: 'p' }, runAfter: new Date(Date.now() + 3_600_000).toISOString() });
+  assert.equal(claimNext(db, 'w', 60_000).id, render.id);
+  assert.deepEqual(queuePosition(db, mine.id), { position: 2, ahead: [{ type: 'content.render', contentId: 'cnt_a', lineId: null }] });
+  assert.equal(queuePosition(db, render.id).position, 1);
+});
+
+test('the places are exactly the order the worker takes the jobs, ties and all', () => {
+  const db = freshDb();
+  const same = later(1);
+  const made = [
+    enqueue(db, { type: 'shot.render', payload: payload('cnt_a', 's1'), runAfter: same }),
+    enqueue(db, { type: 'content.render', payload: { contentId: 'cnt_b' }, runAfter: same }),
+    enqueue(db, { type: 'takes.transcribe', payload: { contentId: 'cnt_a' }, runAfter: same, priority: 2 }),
+    enqueue(db, { type: 'shot.render', payload: payload('cnt_a', 's2'), runAfter: later(0) }),
+    enqueue(db, { type: 'engine.reels', payload: { mode: 'preview' }, runAfter: same }),
+    enqueue(db, { type: 'shot.render', payload: payload('cnt_b', 's1'), runAfter: same }),
+  ];
+  const promised = made.map((j) => [queuePosition(db, j.id).position, j.id]).sort((a, b) => a[0] - b[0]).map(([, id]) => id);
+  assert.deepEqual(made.map((j) => queuePosition(db, j.id).position).sort(), [1, 2, 3, 4, 5, 6]);
+  const taken = [];
+  for (let job = claimNext(db, 'w', 60_000); job; job = claimNext(db, 'w', 60_000)) {
+    taken.push(job.id);
+    db.run("UPDATE jobs SET status = 'succeeded' WHERE id = ?", job.id);
+  }
+  assert.deepEqual(taken, promised);
 });
 
 test('a paused job holds no place and is nobody\'s "ahead"', () => {

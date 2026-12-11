@@ -17,7 +17,7 @@ import { makeSignals, SHOT_ADAPTERS } from '../src/looks/make-signals.js';
 import { voiceOf } from '../src/looks/make-voice.js';
 import { SHOT_ADAPTERS as MAKERS } from '../src/looks/availability.js';
 import { recordingVideo } from './editor-ai-pass-helpers.js';
-import { OK_CHECKS, DISK_BLOCKED, SIGNAL_DEPS, setupScript, shotJob, voiceAsset, approveAndSchedule } from './looks-make-helpers.js';
+import { OK_CHECKS, DISK_BLOCKED, SIGNAL_DEPS, setupScript, shotJob, keepShotPicture, voiceAsset, approveAndSchedule } from './looks-make-helpers.js';
 
 const fingerprint = (pkg) => crypto.createHash('sha256').update(pkg.scenes.filter((s) => s.narration).map((s) => speechText(s.narration)).join('\n')).digest('hex');
 const state = (f, { checks = OK_CHECKS, canWrite = true, deps = SIGNAL_DEPS } = {}) => makeState(f.ctx, f.item.id, { canWrite, checks, deps });
@@ -210,6 +210,7 @@ test('shots: queued, making, ready and failed come from the job rows; the queue 
   const hash = (id) => lineHash(textOf(f, id));
   const base = Date.now();
   shotJob(f.db, { contentId: f.item.id, lineId: 's1', look: 'screen', textHash: hash('s1'), status: 'succeeded', seconds: 4, at: base - 5000 });
+  keepShotPicture({ contentId: f.item.id, versionId: f.version.id, lineId: 's1' });
   shotJob(f.db, { contentId: f.item.id, lineId: 's2', look: 'screen', textHash: hash('s2'), status: 'running', at: base - 4000 });
   shotJob(f.db, { contentId: f.item.id, lineId: 's3', look: 'screen', textHash: hash('s3'), status: 'queued', at: base - 3000 });
   shotJob(f.db, { contentId: f.item.id, lineId: 's4', look: 'screen', textHash: hash('s4'), status: 'failed', error: 'Chrome stopped at C:\\Users\\someone\\work\\page.log: Error: Protocol error', at: base - 2000 });
@@ -263,6 +264,7 @@ test('shots: a job made for other words of the line, or for another look, is ign
   shotJob(f.db, { contentId: 'cnt_other', lineId: 's2', look: 'screen', textHash: lineHash(textOf(f, 's2')), status: 'succeeded' });
   assert.equal((await state(f)).shots.find((s) => s.lineId === 's2').state, 'none');
   shotJob(f.db, { contentId: f.item.id, lineId: 's2', look: 'screen', textHash: lineHash(textOf(f, 's2')), status: 'succeeded' });
+  keepShotPicture({ contentId: f.item.id, versionId: f.version.id, lineId: 's2' });
   assert.equal((await state(f)).shots.find((s) => s.lineId === 's2').state, 'ready');
 });
 

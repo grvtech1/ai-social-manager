@@ -47,7 +47,9 @@ export async function shotRenderJob({ db, settings, payload, log = () => {}, sig
     const { pkg, scene } = sceneOf(db, shot);
     const { from } = await adapter.render({ db, settings, log, signal }, shot, { pkg, scene, capture });
     signal?.throwIfAborted();
-    const saved = savePreview({ root, ...shot, from });
+    // The capture takes a while: ask again, right before saving, whether this is still the version and the words that were asked for.
+    sceneOf(db, shot);
+    const saved = savePreview({ root, ...shot, currentVersionId: currentVersion(db, shot.contentId).id, from });
     const seconds = typeof payload.seconds === 'number' && payload.seconds > 0 ? payload.seconds : null;
     return { look: shot.look, ...(seconds ? { seconds } : {}), bytes: saved.bytes };
   } catch (err) {
