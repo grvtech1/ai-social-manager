@@ -91,6 +91,7 @@ export const STRINGS = Object.freeze({
     heading: 'Ready to post',
     back: 'My videos',
     backToEdit: 'Back to edit',
+    backToMake: 'Back to Make',
     stages: 'Stages',
     stageNames: Object.freeze(['Script', 'Make or Record', 'Edit', 'Post']),
     where: 'Where',

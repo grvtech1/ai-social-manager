@@ -12,6 +12,9 @@ const DEFAULT_TIME = '18:30'; // the same default as the v2 publish sheet
 /** The posts that block a platform: published ones of any version, and open ones of the current version (the server's rules). */
 const blockingPosts = (posts, versionId) => posts.filter((p) => p.state === 'published' || !versionId || !p.version_id || p.version_id === versionId);
 
+/** A package with a script (as src/content/recording-origin.js sees it): not one made from his recording, and not none. */
+const fromScript = (pkg) => Boolean(pkg) && !(pkg.generation?.method === 'manual' && pkg.generation?.provider === 'recording');
+
 export function fromDetail({ detail, accounts = null, settings, posts = [], now = Date.now() }) {
   const item = detail?.item ?? {};
   const versionId = detail?.version?.id ?? item.current_version_id ?? null;
@@ -26,6 +29,7 @@ export function fromDetail({ detail, accounts = null, settings, posts = [], now 
     renderId: detail?.render?.id ?? null,
     approvalId: (detail?.item && currentApproval({ ...detail, approvals: detail.approvals ?? [] })?.id) ?? null,
     pkg: detail?.version?.package ?? null,
+    madeFromScript: fromScript(detail?.version?.package), // Post links back to Make for these; a video from his recording goes back to Edit only
     versionId: detail?.version?.id ?? null, // sent with a caption save: the server refuses it when another version came meanwhile
     videoUrl: detail?.urls?.video ?? null,
     posterUrl: detail?.urls?.cover ?? null,

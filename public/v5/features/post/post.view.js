@@ -77,8 +77,11 @@ export function stageTrackView(now = P.stageNames.length - 1, { links = {} } = {
   return html`<ol class="steps" aria-label="${P.stages}">${steps}</ol>`;
 }
 
-/** The screen's top row: back to My videos, the video title, the stage track, and (with an id) "Back to edit". */
-export const postTopView = ({ title, lang = '', id = null }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView()}${id ? html`<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a>` : ''}</div>`;
+/**
+ * The screen's top row: back to My videos, the video title, the stage track, and (with an id) "Back to edit". `make` (a video made
+ * from a script, not from his recording) adds "Back to Make" before it.
+ */
+export const postTopView = ({ title, lang = '', id = null, make = false }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView()}${id ? html`<span class="plinks">${make ? html`<a class="back to-make" href="#/make/${encodeURIComponent(id)}">${icon('back', { small: true })}${P.backToMake}</a>` : ''}<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a></span>` : ''}</div>`;
 
 /** The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip. */
 export function headView({ line, action, busy = false }) {
