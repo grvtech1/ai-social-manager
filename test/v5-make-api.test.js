@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadMake, makeApi, plainError } from '../public/v5/features/make/make.api.js';
-import { fromMake, nextState, ownPath } from '../public/v5/features/make/make.data.js';
+import { fromMake, nextState, mediaPath } from '../public/v5/features/make/make.data.js';
 
 const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
 
@@ -100,10 +100,27 @@ test('nextState keeps the last good state when a poll answer is broken', () => {
   assert.equal(nextState(null, null).ok, false);
 });
 
+test('mediaPath: the two media folders and only the exact media routes (a take still, a shot preview), nothing else under /api/', () => {
+  for (const good of ['/v5/looks/face.jpg', '/files/assets/a1/voice.mp3', '/api/takes/ast_1/frame?t=2.5', '/api/takes/ast_1/frame?t=3', '/api/content/x/shots/l1/preview?look=3d', '/api/content/cnt_1/shots/l-8/preview?look=riso']) assert.equal(mediaPath(good), good, good);
+  const bad = [
+    'https://evil.example/a.jpg', '//evil/a.jpg', '/v5/looks/../../app.db', '/etc/passwd', 'javascript:alert(1)', '/v5/looks/%2e%2e/x', null, 42,
+    '/api/content/x/make', '/api/content/x/looks/mix', '/api/content/x/shots/l1/remake', '/api/content/x/shots/l1/preview', '/api/content/x/shots/l1/preview?look=nope',
+    '/api/content/x/shots/l1/preview?look=3d&x=1', '/api/takes/ast_1/frame', '/api/takes/ast_1/frame?t=-1', '/api/takes/ast_1/delete', '/api/takes/a/b/frame?t=1', '/api/settings',
+  ];
+  for (const b of bad) assert.equal(mediaPath(b), null, String(b));
+});
+
+test('fromMake drops a line or shot whose id is not a plain short id, so an id never reaches a selector or an address', () => {
+  const m = structuredClone(FIX.make);
+  m.lines[1].lineId = 'l2"] , [x';
+  m.lines[2].lineId = 'x'.repeat(81);
+  m.shots[0].lineId = 'bad id';
+  const s = fromMake(m);
+  assert.deepEqual(s.lines.map((l) => l.lineId), ['l1', 'l4', 'l5', 'l6', 'l7', 'l8']);
+  assert.equal(s.shots.some((x) => x.lineId === 'bad id'), false);
+});
+
 test('fromMake: frames only from this app\'s folders; damaged parts become empty or "not checked"', () => {
-  assert.equal(ownPath('/v5/looks/face.jpg'), '/v5/looks/face.jpg');
-  assert.equal(ownPath('/api/content/x/shots/l1/preview?look=3d'), '/api/content/x/shots/l1/preview?look=3d');
-  for (const bad of ['https://evil.example/a.jpg', '//evil/a.jpg', '/v5/looks/../../app.db', '/etc/passwd', 'javascript:alert(1)', '/v5/looks/%2e%2e/x', null, 42]) assert.equal(ownPath(bad), null, String(bad));
   const m = structuredClone(FIX.make);
   m.lines[0].frame.url = 'https://evil.example/a.jpg';
   m.shots[0].previewUrl = '/files/../secret';

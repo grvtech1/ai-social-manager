@@ -2,6 +2,7 @@
 // frozen screen state. Nothing here throws on a damaged answer: unknown parts become empty or "not checked", never "ready".
 import { LOOKS } from '../home/home.model.js';
 import { STRINGS } from '../../strings/en.js';
+import { ownPath } from '../../core/own-path.js';
 
 const KNOWN = new Set(LOOKS.map((l) => l.key));
 const SHOT_STATES = new Set(['none', 'queued', 'making', 'ready', 'failed', 'gone']);
@@ -15,12 +16,19 @@ const int = (v, fallback) => (Number.isInteger(v) && v >= 0 ? v : fallback);
 const array = (v) => (Array.isArray(v) ? v : []);
 const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
-/** Only an address under a known folder of this app reaches an <img> or <audio>: never another site, a protocol or another path. */
-const PREFIXES = Object.freeze(['/files/', '/api/takes/', '/api/content/', '/v5/looks/']);
-export const ownPath = (url) => {
-  if (typeof url !== 'string' || !/^\/[^\s\\]*$/.test(url) || /%2e|%2f|%5c|\.\.|\/\//i.test(url)) return null;
-  return PREFIXES.some((p) => url.startsWith(p) && url.length > p.length) ? url : null;
-};
+/**
+ * Only this app's media reaches an <img> or <audio>: a file under /files/ or /v5/looks/ (the shared allow-list), or one of
+ * the exact media routes: a still of a take (GET /api/takes/:id/frame?t=) and a shot preview (P1D D3, GET
+ * /api/content/:id/shots/:lineId/preview?look=). Never any other /api/ address, another site, a protocol or a parent folder.
+ */
+const MEDIA_FOLDERS = Object.freeze(['/files/', '/v5/looks/']);
+const MEDIA_ROUTES = Object.freeze([
+  /^\/api\/takes\/[\w-]{1,80}\/frame\?t=\d+(\.\d+)?$/,
+  new RegExp(`^/api/content/[\\w-]{1,80}/shots/[\\w-]{1,80}/preview\\?look=(${LOOKS.map((l) => l.key).join('|')})$`),
+]);
+export const mediaPath = (url) => (ownPath(url, MEDIA_FOLDERS) ?? (ownPath(url, ['/api/']) && MEDIA_ROUTES.some((r) => r.test(url)) ? url : null));
+const ID = /^[\w-]{1,80}$/;
+const idOk = (v) => typeof v === 'string' && ID.test(v);
 
 const langAttr = (lang) => {
   const l = text(lang).toLowerCase();
@@ -29,10 +37,10 @@ const langAttr = (lang) => {
 
 const frameOf = (f) => {
   const kind = ['take', 'page', 'card', 'sample'].includes(f?.kind) ? f.kind : 'none';
-  return Object.freeze({ kind, url: kind === 'card' || kind === 'none' ? null : ownPath(f.url), text: orNull(f?.text) });
+  return Object.freeze({ kind, url: kind === 'card' || kind === 'none' ? null : mediaPath(f.url), text: orNull(f?.text) });
 };
 
-const samplesOf = (s) => Object.freeze(Object.fromEntries(Object.entries(object(s)).filter(([k]) => KNOWN.has(k)).map(([k, v]) => [k, ownPath(v)]).filter(([, v]) => v)));
+const samplesOf = (s) => Object.freeze(Object.fromEntries(Object.entries(object(s)).filter(([k]) => KNOWN.has(k)).map(([k, v]) => [k, mediaPath(v)]).filter(([, v]) => v)));
 
 const lineOf = (l, i) => Object.freeze({
   lineId: l.lineId,
@@ -76,7 +84,7 @@ const shotOf = (s) => Object.freeze({
   minutesLeft: Number.isInteger(s.minutesLeft) && s.minutesLeft > 0 ? s.minutesLeft : null,
   position: int(s.position, null),
   ahead: Object.freeze(array(s.ahead).filter((a) => a && typeof a === 'object').map(aheadOf)),
-  previewUrl: ownPath(s.previewUrl),
+  previewUrl: mediaPath(s.previewUrl),
   seconds: num(s.seconds),
   error: errorOf(s.error),
 });
@@ -112,7 +120,7 @@ const voiceOf = (v) => Object.freeze({
   assetId: orNull(v?.assetId),
   matches: v?.matches === true ? true : v?.matches === false ? false : null,
   measured: v?.measured === true,
-  audioUrl: ownPath(v?.audioUrl),
+  audioUrl: mediaPath(v?.audioUrl),
 });
 
 /** The six looks in catalog order, each with its sticker class and the frame from his reels (null = drawn, the Text card). */
@@ -126,9 +134,9 @@ export function fromMake(data, { estimates = null, preflight = undefined } = {})
   const d = object(data);
   const item = object(d.item);
   const pc = pcOf(preflight);
-  const lines = array(d.lines).filter((l) => l && typeof l.lineId === 'string' && l.lineId).map(lineOf);
+  const lines = array(d.lines).filter((l) => l && idOk(l.lineId)).map(lineOf);
   const avail = object(d.availability);
-  const shots = array(d.shots).filter((s) => s && typeof s.lineId === 'string' && KNOWN.has(s.look)).map(shotOf);
+  const shots = array(d.shots).filter((s) => s && idOk(s.lineId) && KNOWN.has(s.look)).map(shotOf);
   return Object.freeze({
     ok: Boolean(data && typeof data === 'object' && Array.isArray(d.lines)),
     id: text(item.id),
