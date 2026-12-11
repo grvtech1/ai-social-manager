@@ -108,6 +108,42 @@ test('status follows the stills step: queued with its place, making, ready with 
   assert.equal(failed.previewUrl, null);
 });
 
+test('status: a run that waits or runs but whose job failed, was cancelled or is gone is "failed" with a plain sentence, not "making" for ever', () => {
+  const gone = (db, jobId) => db.run('DELETE FROM jobs WHERE id = ?', jobId);
+  const set = (status) => (db, jobId) => db.run('UPDATE jobs SET status = ? WHERE id = ?', status, jobId);
+  for (const [name, stop] of [['failed', set('failed')], ['cancelled', set('cancelled')], ['missing', gone]]) {
+    for (const stepStatus of ['queued', 'running']) {
+      const w = world();
+      const { runRef, job } = w.riso.start({ db: w.db }, w.shot('s1'));
+      updateStep(w.db, runRef, { status: stepStatus });
+      stop(w.db, job.id);
+      const out = w.riso.status(w.db, w.shot('s1'));
+      assert.equal(out.state, 'failed', `${name} job, ${stepStatus} step`);
+      assert.equal(out.error.message, 'The Paper drawing run stopped. Make it again.');
+      assert.ok(out.error.fix.length > 0);
+      assert.equal(out.previewUrl, null);
+    }
+  }
+});
+
+test('status: a run whose job is still waiting or running is not called stopped (a paused job waits for D: or space)', () => {
+  const w = world();
+  const { runRef, job } = w.riso.start({ db: w.db }, w.shot('s1'));
+  for (const jobStatus of ['queued', 'running', 'paused']) {
+    w.db.run('UPDATE jobs SET status = ? WHERE id = ?', jobStatus, job.id);
+    updateStep(w.db, runRef, { status: 'running' });
+    assert.notEqual(w.riso.status(w.db, w.shot('s1')).state, 'failed', jobStatus);
+  }
+});
+
+test('status: while the run works, the answer names the phase it is in', () => {
+  const w = world();
+  const { runRef } = w.riso.start({ db: w.db }, w.shot('s1'));
+  assert.equal(w.riso.status(w.db, w.shot('s1')).phase, null);
+  updateStep(w.db, runRef, { status: 'running', resultJson: { phase: 'drawings' } });
+  assert.equal(w.riso.status(w.db, w.shot('s1')).phase, 'drawings');
+});
+
 test('status: an error with a path in it never shows the path', () => {
   const w = world();
   const { runRef } = w.riso.start({ db: w.db }, w.shot('s1'));

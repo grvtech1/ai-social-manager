@@ -3,6 +3,7 @@
 // picture of a line is its drawing on the D: drive (riso-still.js). No shot.render job. The mix never picks this look (catalog.js).
 import { paths } from '../../config.js';
 import { AppError } from '../../core/errors.js';
+import { parseJson } from '../../core/util.js';
 import { getActivePack } from '../../riso/engine/pack.js';
 import { startFromContent } from '../../riso/from-content/start.js';
 import { reelsProjectsRoot } from '../../web/reels-paths.js';
@@ -24,17 +25,31 @@ function placeOf(db, step, contentId) {
   return { position: at < 0 ? null : at + 1, ahead: Object.freeze(ahead) };
 }
 
+const STOPPED = Object.freeze({ message: 'The Paper drawing run stopped. Make it again.', fix: 'Press Make it again to start the run once more.' });
+const ALIVE = ['queued', 'running', 'paused'];
+
+/** A step that waits or runs only while its job does: a job that failed, was cancelled or is gone (a stopped job cannot close its step). */
+const stopped = (db, step) => !ALIVE.includes(db.get('SELECT status FROM jobs WHERE id = ?', step.job_id ?? '')?.status);
+const phaseOf = (step) => {
+  const phase = parseJson(step.result_json, null)?.phase;
+  return typeof phase === 'string' ? phase : null;
+};
+/** The answer of the shot-render adapters plus the phase of the run (script, drawings, stills) while it works. */
+const answer = (over = {}, phase = null) => Object.freeze({ ...status(over), phase });
+
 function readStatus(db, shot, root) {
   const run = risoRunOf(db, shot);
-  if (!run) return status();
+  if (!run) return answer();
   const { step } = run;
-  if (step.status === 'failed') return status({ state: 'failed', error: Object.freeze({ message: plainFailure(step.error), fix: FIX }) });
+  if (step.status === 'failed') return answer({ state: 'failed', error: Object.freeze({ message: plainFailure(step.error), fix: FIX }) });
   if (FINISHED.includes(step.status)) {
     return stillOfRun(root, run, shot.lineId)
-      ? status({ state: 'ready', previewUrl: previewRoute(shot.contentId, shot.lineId, 'riso') })
-      : status({ state: 'gone', error: GONE });
+      ? answer({ state: 'ready', previewUrl: previewRoute(shot.contentId, shot.lineId, 'riso') })
+      : answer({ state: 'gone', error: GONE });
   }
-  return Object.hasOwn(STATE, step.status) ? status({ state: STATE[step.status], ...placeOf(db, step, shot.contentId) }) : status();
+  if (!Object.hasOwn(STATE, step.status)) return answer();
+  if (stopped(db, step)) return answer({ state: 'failed', error: STOPPED });
+  return answer({ state: STATE[step.status], ...placeOf(db, step, shot.contentId) }, phaseOf(step));
 }
 
 /** `activePack`, `startRun` and `root` are seams for the tests; the app uses the active Riso engine, startFromContent and the reels folder. */
