@@ -257,13 +257,13 @@ test('editTopView: back to My videos, the title (escaped), the stage track with 
   assert.match(String(editTopView({ title: 'x', saving: true })), /Saving\.\.\./);
 });
 
-test('Home: a video being made links to its Edit screen only when Edit can open it; Post: "Back to edit"', () => {
-  const row = { id: 'cnt_1', title: 'Rec', lang: '', coverUrl: null, stage: 'editing', note: 'Being made now', tone: '', editable: true };
+test('Home: a video being made from his recording links to Edit; any other video being made links to Make (P1D D8); Post: "Back to edit"', () => {
+  const row = { id: 'cnt_1', title: 'Rec', lang: '', coverUrl: null, stage: 'editing', note: 'Being made now', tone: '', editable: true, fromRecording: true };
   const board = (rows) => ({ total: rows.length, searching: false, columns: [{ key: 'making', label: 'Being made', count: rows.length, hidden: 0, rows }] });
   assert.match(String(boardView(board([row]))), /href="#\/edit\/cnt_1"/);
-  const script = String(boardView(board([{ ...row, id: 'cnt_2', title: 'Script video', editable: false }])));
+  const script = String(boardView(board([{ ...row, id: 'cnt_2', title: 'Script video', editable: false, fromRecording: false }])));
   assert.doesNotMatch(script, /href="#\/edit\//, 'a script video would land on "not split into sentences"');
-  assert.match(script, /<b>Script video<\/b>/);
+  assert.match(script, /href="#\/make\/cnt_2"[^>]*>Script video</);
   assert.match(String(postTopView({ title: 'Rec', id: 'cnt_1' })), /href="#\/edit\/cnt_1"[^>]*>.*Back to edit/s);
   assert.doesNotMatch(String(postTopView({ title: 'Rec' })), /Back to edit/, 'no id, no link');
 });
