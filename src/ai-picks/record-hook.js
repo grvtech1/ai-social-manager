@@ -16,6 +16,15 @@ export function recordHookPick(db, { contentId, versionId, pkg, swap }) {
     target: 'hook',
     before: hookAt(swap.from),
     after: hookAt(swap.to),
-    reason: String(pkg.hookRationale || `The app picked hook ${swap.to + 1}: it passes the hook checks hook ${swap.from + 1} warned on.`),
+    reason: reasonOf(pkg.hooks?.[swap.to]?.rationale),
   });
+}
+
+const SENTENCE = 'The AI chose a hook that passes the hook checks.';
+const REASON_MAX = 200;
+
+/** What the screen shows: one plain sentence and the chosen hook's own short reason, cut at 200 characters. (The technical note stays in the version's hookRationale.) */
+function reasonOf(rationale) {
+  const own = typeof rationale === 'string' ? rationale.trim() : '';
+  return [...(own ? `${SENTENCE} ${own}` : SENTENCE)].slice(0, REASON_MAX).join('');
 }

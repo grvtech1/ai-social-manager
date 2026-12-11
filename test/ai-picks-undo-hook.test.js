@@ -47,8 +47,24 @@ test('a swap is recorded as one hook pick with the exact hooks before and after 
   assert.equal(pick.versionId, version.id);
   assert.deepEqual(pick.before, { index: 0, text: pkg.hooks[0].text });
   assert.deepEqual(pick.after, { index: 1, text: pkg.hooks[1].text });
-  assert.match(pick.reason, /^App picked hook 2/);
+  // plain words for the screen: a fixed sentence and the chosen hook's own short reason (the technical note stays in the version's pkg.hookRationale)
+  assert.equal(pick.reason, 'The AI chose a hook that passes the hook checks. Correction opener.');
+  assert.match(pkg.hookRationale, /^App picked hook 2/);
   assert.deepEqual(listPicks(db, item.id).map((p) => p.id), [pick.id]);
+});
+
+test('the pick\'s reason is one plain sentence when the hook has no reason of its own, and is cut at 200 characters', () => {
+  const db = freshDb('undo-hook');
+  const settings = settingsFor(db);
+  const { item, version, pkg, swap } = drafted(db, settings);
+  const twin = createContentItem(db, { title: 'Twin', series: 'ai-in-30', pillar: 'tutorial' });
+  const noReason = { ...pkg, hooks: pkg.hooks.map((h, i) => (i === 1 ? { ...h, rationale: '' } : h)) };
+  assert.equal(recordHookPick(db, { contentId: twin.id, versionId: version.id, pkg: noReason, swap }).reason, 'The AI chose a hook that passes the hook checks.');
+  const long = { ...pkg, hooks: pkg.hooks.map((h, i) => (i === 1 ? { ...h, rationale: 'x'.repeat(190) } : h)) };
+  const cut = recordHookPick(db, { contentId: twin.id, versionId: version.id, pkg: long, swap }).reason;
+  assert.equal([...cut].length, 200);
+  assert.ok(cut.startsWith('The AI chose a hook that passes the hook checks. xxx'));
+  assert.ok(item.id);
 });
 
 test('no swap: no row is written', () => {
