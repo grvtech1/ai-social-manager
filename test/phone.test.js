@@ -90,6 +90,23 @@ test('a phone cannot manage secrets, settings, Telegram, sources, backups, accou
   assert.ok(!isPhonePublicPath('/') && !isPhonePublicPath('/api/overview') && !isPhonePublicPath('/launch') && !isPhonePublicPath('/api/health'), 'health shows job details: paired phones only');
 });
 
+// P1B: a look or an Undo changes what the next render makes (the Undo of a hook also makes a new version): the laptop's job.
+// Reading the looks and the AI picks is fine from the phone.
+test('a phone cannot change a look, plan looks or undo an AI pick; it can read them', () => {
+  for (const [m, p] of [['PUT', '/api/content/cnt_1/looks/s1'], ['POST', '/api/content/cnt_1/looks/plan'], ['DELETE', '/api/content/cnt_1/looks/s1'], ['POST', '/api/ai-picks/pck_abcdefghij12/undo']]) {
+    assert.ok(phoneBlocked(m, p), `${m} ${p}`);
+  }
+  // `.` does not match a line break: a line id ending in one (the guard sees the decoded path) must not slip past the rule.
+  for (const end of ['%0A', '%0D', '%E2%80%A8', '%E2%80%A9', '%0A%0Dx']) {
+    for (const [m, p] of [['PUT', `/api/content/cnt_1/looks/s1${end}`], ['POST', `/api/content/cnt_1/looks/plan${end}`], ['PUT', `/api/content/cnt_1${end}/looks/s1`], ['POST', `/api/ai-picks/pck_abcdefghij12${end}/undo`]]) {
+      assert.ok(phoneBlocked(m, decodeURIComponent(p)), `${m} ${p}`);
+    }
+  }
+  for (const [m, p] of [['GET', '/api/content/cnt_1/looks'], ['GET', '/api/content/cnt_1/ai-picks'], ['GET', '/api/content/cnt_1/ai-picks?kind=look&open=true']]) {
+    assert.ok(!phoneBlocked(m, p.split('?')[0]), `${m} ${p}`);
+  }
+});
+
 // ---- the real server, with a phone name set (as Tailscale would give it) ----
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 19000 + Math.floor(Math.random() * 400) * 2;

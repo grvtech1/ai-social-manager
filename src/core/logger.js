@@ -15,6 +15,12 @@ const SECRET_VALUE_PATTERNS = [
   /AIza[0-9A-Za-z_-]{35}(?![\w-])/g, // Google API keys
   /\bKGAT_[A-Za-z0-9_-]{8,}/g, // Kaggle API tokens
   /(?<=\/share\/|%2Fshare%2F)[A-Za-z0-9_-]+/gi, // temporary share link tokens (/share/<token>, also percent-encoded)
+  // A value named like a secret (password=..., KEY: ..., api_key = ...). The value needs a digit and 6+ characters: a sentence such
+  // as "No API key: add one in Setup" is not a secret.
+  /\b[A-Za-z_]*(?:key|token|secret|password|pass)\s*[=:]\s*(?=[^\s)\]}"',;]*\d)[^\s)\]}"',;]{6,}/gi,
+  /\bgithub_pat_\w{20,}/g, // GitHub fine-grained tokens
+  /\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, // a raw JWT
+  /\b[a-f0-9]{32}\b/g, // a 32-character hex key (the legacy Kaggle key)
 ];
 
 export function redactString(text) {

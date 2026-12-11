@@ -10,6 +10,7 @@ import { AppError, conflict, notFound } from '../core/errors.js';
 import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { nowIso, parseJson, sha256File } from '../core/util.js';
 import { presenterMode } from '../content/presenter.js';
+import { recordPick } from '../ai-picks/store.js';
 import { COVER_ID, COVER_LOOKS, RUN_NAME, defaultRunners, listCoverRuns, makeCovers, newRunDir, redrawCovers } from './covers.js';
 import { ffmpeg } from './ffmpeg.js';
 import { lookFilter } from './look.js';
@@ -168,6 +169,46 @@ export function chosenCover(render) {
   return file ? { ...choice, file } : null;
 }
 
+// A cover named by what identifies it (never a file or folder: those are re-derived and checked when it is used).
+const coverRef = (c) => (c && RUN_NAME.test(String(c.run ?? '')) && COVER_ID.test(String(c.id ?? '')) ? { run: c.run, id: c.id, look: c.look } : null);
+
+/**
+ * Keep an AI cover change for the Script screen's note and its Undo (src/ai-picks). Only an actor that is not him is the AI.
+ * Advisory: when the note cannot be written the cover still changes, and the audit log says so.
+ */
+function recordAiCover(db, render, actor, before, after, reason) {
+  if (OWNER_ACTORS.includes(actor)) return;
+  // The same cover chosen again changes nothing: no note. (His own re-pick of the cover the AI chose is not detected here: the
+  // Script screen confirms before he does that.)
+  if (before && after && before.run === after.run && before.id === after.id) return;
+  try {
+    recordPick(db, { contentId: render.content_id, versionId: render.version_id, kind: 'cover', target: render.id, before, after, reason, actor });
+  } catch (err) {
+    db.audit(actor, 'ai_pick.record_failed', render.id, { kind: 'cover', error: String(err.message).slice(0, 200) });
+  }
+}
+
+/**
+ * Why `target` ({ run, id } or null: no cover) cannot become this render's cover right now: { message, code } in plain words, or
+ * null when it can. code is 'cover_gone' (the candidate was pruned: the automatic cover is still possible), else the AppError's
+ * code. For Undo's dry check.
+ */
+export function coverChoiceProblem(db, renderId, target = null) {
+  try {
+    const render = renderFor(db, renderId);
+    assertNotPublishing(db, render);
+    if (!target) return null;
+    const candidate = RUN_NAME.test(String(target.run ?? '')) && COVER_ID.test(String(target.id ?? ''))
+      ? listCoverRuns(render.dir).find((r) => r.run === target.run)?.candidates.find((c) => c.id === target.id)
+      : null;
+    const file = candidate && realFileIn(path.join(render.dir, 'covers'), path.join(render.dir, 'covers', target.run, `cover-${target.id}-${candidate.look}.png`));
+    return file ? null : { message: 'That cover is gone', code: 'cover_gone' };
+  } catch (err) {
+    if (err instanceof AppError) return { message: err.message, code: err.code };
+    throw err;
+  }
+}
+
 /** The sha256 of the chosen cover (null: none chosen). The approval keeps it; the publish step compares. */
 export async function chosenCoverSha(render) {
   const cover = chosenCover(render);
@@ -205,8 +246,11 @@ export function chooseCover(db, renderId, { run, id }, actor = 'owner') {
   const file = realFileIn(path.join(render.dir, 'covers'), path.join(render.dir, 'covers', run, `cover-${id}-${candidate.look}.png`));
   if (!file) throw notFound('Cover');
   const choice = { run, id, look: candidate.look, take: found.take, t: candidate.t, line: found.line, avatar: Boolean(found.avatar), chosenAt: nowIso() };
-  db.run('UPDATE renders SET cover_choice_json = ?, cover_path = ? WHERE id = ?', JSON.stringify(choice), file, renderId);
-  db.audit(actor, 'cover.choose', renderId, { run, id, look: candidate.look });
+  db.tx(() => {
+    db.run('UPDATE renders SET cover_choice_json = ?, cover_path = ? WHERE id = ?', JSON.stringify(choice), file, renderId);
+    db.audit(actor, 'cover.choose', renderId, { run, id, look: candidate.look });
+    recordAiCover(db, render, actor, coverRef(parseJson(render.cover_choice_json, null)), coverRef(choice), 'The AI chose this cover.');
+  });
   return { ...choice, file };
 }
 
@@ -235,7 +279,12 @@ export function clearCover(db, renderId, actor = 'owner') {
   const render = renderFor(db, renderId);
   assertNotPublishing(db, render);
   const auto = realFileIn(render.dir, path.join(render.dir, 'cover.png'));
-  db.run('UPDATE renders SET cover_choice_json = NULL, cover_path = ? WHERE id = ?', auto, renderId);
-  db.audit(actor, 'cover.clear', renderId);
+  db.tx(() => {
+    db.run('UPDATE renders SET cover_choice_json = NULL, cover_path = ? WHERE id = ?', auto, renderId);
+    db.audit(actor, 'cover.clear', renderId);
+    // Going back to the automatic cover only changes something when a cover was chosen.
+    const before = coverRef(parseJson(render.cover_choice_json, null));
+    if (before) recordAiCover(db, render, actor, before, null, 'The AI went back to the automatic cover.');
+  });
   return { renderId, chosen: null };
 }

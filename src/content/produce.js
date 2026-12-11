@@ -2,8 +2,8 @@
 // script → render → QC chain.
 import { createContentItem, getItem } from './store.js';
 import { enqueue } from '../jobs/queue.js';
-import { invalid, notFound } from '../core/errors.js';
-import { nowIso, parseJson, zonedTimeToUtc } from '../core/util.js';
+import { conflict, invalid, notFound } from '../core/errors.js';
+import { newId, nowIso, parseJson, zonedTimeToUtc } from '../core/util.js';
 
 function startChain(db, contentId, instructions = null) {
   return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true }, idempotencyKey: `script:${contentId}:${Date.now()}`, maxAttempts: 2 });
@@ -39,10 +39,20 @@ export function produceFromSlot(db, settings, slotId) {
   return res;
 }
 
+// One script at a time per video: a second click (or one after the screen stopped waiting) would write two scripts and chain two renders.
+// startChain above needs no such check: it runs for a video made a moment ago, which has no job yet.
+export const SCRIPT_BUSY = 'A script is already being written for this video.';
+const scriptBusy = (db, contentId) => Boolean(db.get("SELECT 1 AS busy FROM jobs WHERE type = 'content.script' AND status IN ('queued', 'running', 'paused') AND json_extract(payload_json, '$.contentId') = ? LIMIT 1", contentId));
+
 export function regenerate(db, contentId, stage, { instructions = null } = {}) {
   getItem(db, contentId);
-  const key = `${stage}:${contentId}:${Date.now()}`;
-  if (stage === 'script') return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true }, idempotencyKey: key, maxAttempts: 2 });
+  const key = `${stage}:${contentId}:${newId('try')}`; // not the clock: two calls in one millisecond must not be read as one
+  if (stage === 'script') {
+    return db.tx(() => {
+      if (scriptBusy(db, contentId)) throw conflict(SCRIPT_BUSY);
+      return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true }, idempotencyKey: key, maxAttempts: 2 });
+    });
+  }
   if (stage === 'render') return enqueue(db, { type: 'content.render', payload: { contentId, force: true, chain: true }, idempotencyKey: key, maxAttempts: 2 });
   if (stage === 'qc') return enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: key, maxAttempts: 2 });
   throw invalid('Stage must be script, render or qc');
