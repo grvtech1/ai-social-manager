@@ -25,6 +25,8 @@ const LIVE_DATA = path.resolve(process.env.ASM_LIVE_DATA_DIR ?? (fs.existsSync(p
 const LIVE_DB = path.join(LIVE_DATA, 'app.db');
 const PHONE_HOST = 'laptop.tail.ts.net';
 const PHONE_HEADERS = { host: PHONE_HOST, origin: `https://${PHONE_HOST}`, 'x-csrf-token': 'acceptance-csrf' };
+// The words of a refusal's details as the person reads them (JSON would add \" escapes that look like a Windows path).
+const detailTexts = (details) => (Array.isArray(details) ? details.flatMap((d) => [d?.path, d?.message].filter((x) => typeof x === 'string' && x)) : []);
 const CAP_POOL = 30; // scripted videos read
 const CAP_SCAN = 150; // videos looked at to find them
 const CAP_PROBE_ITEMS = 30; // videos whose lines are looked at for a page
@@ -104,7 +106,7 @@ async function serve(db, settings) {
       res.on('end', () => {
         const bytes = Buffer.concat(chunks);
         const j = String(res.headers['content-type'] ?? '').includes('json') ? parse(bytes.toString('utf8')) : null;
-        if (j?.ok === false) errors.push({ status: res.statusCode, where: `${method} ${p.split('?')[0]}`, text: [j.error?.message, j.error?.hint, j.error?.details ? JSON.stringify(j.error.details) : ''].filter(Boolean).join(' | ') });
+        if (j?.ok === false) errors.push({ status: res.statusCode, where: `${method} ${p.split('?')[0]}`, text: [j.error?.message, j.error?.hint, ...detailTexts(j.error?.details)].filter(Boolean).join(' | ') });
         resolve({ status: res.statusCode, headers: res.headers, bytes, body: j });
       });
     });

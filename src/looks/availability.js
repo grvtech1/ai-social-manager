@@ -11,6 +11,7 @@
 import { LOOK_KEYS, LOOKS } from './catalog.js';
 
 const DISK_NEED_GB = 3; // the render floor of src/ops/prune.js (MIN_FREE_BYTES)
+const CAPTURE_NEED_GB = 1.2; // a Real screen page capture (P1D plan: "a real capture needs C: >= 1.2 GB free")
 const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
 export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen']); // the looks that have a shot maker today (D3); 3D, Paper and AI clip follow in D5 to D7
 const FREE_GB = /\(([\d.]+) GB free\)/;
@@ -36,6 +37,16 @@ function diskRule({ checks }) {
   const gb = FREE_GB.exec(disk.message)?.[1];
   return bad(`C: is low (${gb ? `about ${gb} GB free, a` : 'a'} render needs ${DISK_NEED_GB} GB).`,
     'Free some space on C: (empty the Recycle Bin or delete old downloads). Renders wait until then.', 'disk');
+}
+
+/** Real screen: a page capture is small, so a disk blocked for renders still allows it while CAPTURE_NEED_GB is free. */
+function captureDiskRule({ checks }) {
+  const disk = checkState(checks, 'disk');
+  if (disk.state !== 'block') return diskRule({ checks });
+  const gb = Number(FREE_GB.exec(disk.message)?.[1]);
+  if (Number.isFinite(gb) && gb >= CAPTURE_NEED_GB) return null;
+  return bad(`C: is low (${Number.isFinite(gb) ? `about ${gb} GB free, a` : 'a'} page capture needs ${CAPTURE_NEED_GB} GB).`,
+    'Free some space on C: (empty the Recycle Bin or delete old downloads).', 'disk');
 }
 
 function driveRule({ checks }) {
@@ -103,7 +114,7 @@ function paperSetupRule({ settings, signals }) {
 const RULES = Object.freeze({
   face: [makerRule, faceRule],
   text: [makerRule],
-  screen: [makerRule, diskRule, chromeRule, sourceRule],
+  screen: [makerRule, captureDiskRule, chromeRule, sourceRule],
   '3d': [makerRule, diskRule, engineRule, driveRule],
   riso: [makerRule, diskRule, paperSetupRule, driveRule],
   clip: [makerRule, diskRule, clipSetupRule, kaggleRule],

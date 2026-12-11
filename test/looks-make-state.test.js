@@ -112,7 +112,7 @@ test('a full disk blocks the looks that render and not Your face or Text card', 
   const f = setupScript();
   const d = await state(f, { checks: DISK_BLOCKED });
   assert.equal(d.availability.screen.available, false);
-  assert.match(d.availability.screen.reason, /^C: is low \(about 1\.2 GB free, a render needs 3 GB\)/);
+  assert.match(d.availability.screen.reason, /^C: is low \(about 0\.8 GB free, a page capture needs 1\.2 GB\)/);
   assert.equal(d.availability.screen.waits, 'disk');
   assert.equal(d.availability.face.available, true);
   assert.equal(d.availability.text.available, true);

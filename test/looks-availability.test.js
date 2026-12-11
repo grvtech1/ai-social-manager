@@ -25,9 +25,10 @@ test('availability: every look of the catalog is answered, and all can be made w
   }
 });
 
-test('availability: a blocked disk stops every look that renders, with the C: words; face and text are not blocked', () => {
+test('availability: a blocked disk stops every look that renders, with the C: words; face, text and a small page capture are not blocked', () => {
   const out = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full (1.4 GB free)', 'Free some space. Renders are blocked until then.')) });
-  for (const key of RENDERING) {
+  assert.equal(out.screen.available, true, 'Real screen is a page capture: 1.4 GB is enough');
+  for (const key of RENDERING.filter((k) => k !== 'screen')) {
     assert.equal(out[key].available, false, key);
     assert.equal(out[key].waits, 'disk', key);
     assert.match(out[key].reason, /^C: is low \(about 1\.4 GB free, a render needs 3 GB\)\.$/, key);
@@ -277,4 +278,16 @@ test('availability: the `looks` list limits the answer; inputs are not changed; 
 test('availability: a name that is not a look is "not available", never ready', () => {
   const out = run({ looks: ['banana'] });
   assert.equal(out.banana.available, false);
+});
+
+test('availability: Real screen is a small page capture, so it needs 1.2 GB free on C:, not the 3 GB of a render', () => {
+  const low = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full (1.5 GB free)')) });
+  assert.equal(low.screen.available, true, 'a capture fits in 1.5 GB');
+  assert.equal(low['3d'].available, false, 'a render does not');
+  const tiny = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full (0.9 GB free)')) });
+  assert.equal(tiny.screen.available, false);
+  assert.equal(tiny.screen.waits, 'disk');
+  assert.match(tiny.screen.reason, /page capture needs 1\.2 GB/);
+  const unreadable = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full')) });
+  assert.equal(unreadable.screen.available, false, 'a blocked disk with no number stays blocked');
 });

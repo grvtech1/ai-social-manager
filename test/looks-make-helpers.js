@@ -26,7 +26,7 @@ export const OK_CHECKS = deepFreeze([
   check('kaggle', 'ok', 'Kaggle: no GPU use this week'),
 ]);
 /** The same PC with C: nearly full. */
-export const DISK_BLOCKED = deepFreeze([check('disk', 'block', 'Free disk space is below the render floor (1.2 GB free)', 'Free some space. Renders are blocked until then.'), ...OK_CHECKS.slice(1)]);
+export const DISK_BLOCKED = deepFreeze([check('disk', 'block', 'Free disk space is below the render floor (0.8 GB free)', 'Free some space. Renders are blocked until then.'), ...OK_CHECKS.slice(1)]);
 
 /** Signals the real gatherers would find on a PC where Chrome is there and 3D is not set up: nothing is read from this PC. */
 export const SIGNAL_DEPS = deepFreeze({ engineMissing: async () => [], risoPack: () => null, kaggleOver: () => false, signals: { hasSource: true } });
