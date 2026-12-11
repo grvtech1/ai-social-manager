@@ -233,12 +233,12 @@ test('availability: a missing signal is "not checked", never ready (face video, 
   assert.equal(run({ signals: { ...SIGNALS, hasSource: undefined, hasBrowser: false } }).screen.available, false);
 });
 
-test('availability: a look with no shot maker yet cannot be made on this screen (default: Your face, Text card, Real screen and AI clip)', () => {
+test('availability: a look with no shot maker yet cannot be made on this screen (default makers: Your face, Text card, Real screen, AI clip and Paper drawing)', () => {
   const { shotAdapters, ...noList } = SIGNALS;
   for (const signals of [noList, { ...SIGNALS, shotAdapters: undefined }, { ...SIGNALS, shotAdapters: 'all' }]) {
     const out = run({ signals });
-    for (const key of ['face', 'text', 'screen', 'clip']) assert.equal(out[key].available, true, key);
-    for (const key of ['3d', 'riso']) {
+    for (const key of ['face', 'text', 'screen', 'clip', 'riso']) assert.equal(out[key].available, true, key);
+    for (const key of ['3d']) {
       assert.equal(out[key].available, false, key);
       assert.equal(out[key].waits, 'setup', key);
       assert.equal(out[key].reason, 'This look cannot be made on this screen yet.', key);
@@ -250,7 +250,7 @@ test('availability: a look with no shot maker yet cannot be made on this screen 
 test('availability: the "cannot be made yet" fix names only looks this video can use (a full AI video is never told to choose Your face)', () => {
   const { shotAdapters, ...noList } = SIGNALS;
   const ai = run({ signals: { ...noList, madeAs: 'ai' } });
-  for (const key of ['3d', 'riso']) assert.equal(ai[key].fix, 'Choose Text card, Real screen or AI clip for now.', key);
+  for (const key of ['3d']) assert.equal(ai[key].fix, 'Choose Text card, Real screen or AI clip for now.', key);
   const twoMakers = run({ signals: { ...SIGNALS, shotAdapters: ['face', 'text'] } });
   assert.equal(twoMakers.screen.fix, 'Choose Your face or Text card for now.');
 });

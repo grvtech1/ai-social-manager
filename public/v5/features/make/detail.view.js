@@ -63,7 +63,7 @@ function sideBox(state, line, { session, busy, error, remaking, shotTexts }) {
 <button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remake.reason ? html` aria-describedby="mk-remake-why"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
 ${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remake.reason}</p>` : ''}
 <button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>
-${watchLink(state, line)}<p class="mk-note">${b.note}</p>${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${errorView(error)}</div>`;
+${watchLink(state, line)}<p class="mk-note">${b.note}</p>${b.makeNote ? html`<p class="mk-note mk-paper-run">${b.makeNote}</p>` : ''}${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${errorView(error)}</div>`;
 }
 
 /** A failed change on this shot: what went wrong and a visible Fix. */

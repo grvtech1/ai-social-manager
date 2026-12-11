@@ -14,6 +14,7 @@ import { allSamples } from './history.js';
 import { makeSignals } from './make-signals.js';
 import { voiceOf } from './make-voice.js';
 import { pictureCheck, previewsRoot } from './preview-files.js';
+import { withRisoStates } from './riso-rows.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
@@ -100,7 +101,8 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration) }));
   const versionId = currentVersion(db, contentId)?.id ?? null;
   const made = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
-  const shots = withClipStates(db, { contentId, versionId, shots: made, pkg }); // an AI clip is a run of ai-clips.js, not a shot.render job
+  const withClips = withClipStates(db, { contentId, versionId, shots: made, pkg }); // an AI clip is a run of ai-clips.js, not a shot.render job
+  const shots = withRisoStates(db, { contentId, versionId, shots: withClips, minutesFor }); // Paper drawing is the video's one riso run
   return freeze({ voice, lines, seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots) }) });
 }
 

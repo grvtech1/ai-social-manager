@@ -13,7 +13,7 @@ import { LOOK_KEYS, LOOKS } from './catalog.js';
 const DISK_NEED_GB = 3; // the render floor of src/ops/prune.js (MIN_FREE_BYTES)
 const CAPTURE_NEED_GB = 1.2; // a Real screen page capture (P1D plan: "a real capture needs C: >= 1.2 GB free")
 const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
-export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen', 'clip']); // the looks that have a shot maker today (D3, D5); 3D and Paper follow in D6 and D7
+export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen', 'clip', 'riso']); // the looks that have a shot maker today (D3, D5, D6); 3D follows in D7
 export const VIDEO_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']); // the looks Next: Post can put into the video; a maker alone (3D, Paper) does not add a look here
 const FREE_GB = /\(([\d.]+) GB free\)/;
 const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'Puppeteer', python: 'Python', rhubarb: 'Rhubarb (the mouth timing tool)', rig: 'the presenter rig' });
@@ -101,8 +101,9 @@ const orList = (words) => (words.length < 2 ? words.join('') : `${words.slice(0,
 function makerRule({ key, signals }) {
   const makers = Array.isArray(signals?.shotAdapters) ? signals.shotAdapters : SHOT_ADAPTERS;
   if (makers.includes(key)) return null;
-  // The fix names only looks this video can use: a full AI video has no face, so it is never told to choose Your face.
-  const usable = makers.filter((k) => !(k === 'face' && signals?.madeAs === 'ai')).map((k) => LOOKS.find((l) => l.key === k)?.label).filter(Boolean);
+  // The fix names only looks this video can use: a full AI video has no face, so it is never told to choose Your face. Paper drawing
+  // is a look he picks by hand (not mixable): it is never the one the app points him to.
+  const usable = makers.filter((k) => !(k === 'face' && signals?.madeAs === 'ai')).map((k) => LOOKS.find((l) => l.key === k && l.mixable)?.label).filter(Boolean);
   const fix = usable.length ? `Choose ${orList(usable)} for now.` : 'Pick a different look for now.';
   return bad('This look cannot be made on this screen yet.', fix);
 }

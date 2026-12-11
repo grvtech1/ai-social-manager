@@ -72,7 +72,7 @@ function jobsByLine(db, contentId, lines, versionId) {
   return out;
 }
 
-const previewRoute = (contentId, lineId, look) => `/api/content/${encodeURIComponent(contentId)}/shots/${encodeURIComponent(lineId)}/preview?look=${look}`;
+export const previewRoute = (contentId, lineId, look) => `/api/content/${encodeURIComponent(contentId)}/shots/${encodeURIComponent(lineId)}/preview?look=${look}`;
 
 /** A look with no job to wait for is ready only where the app really has the picture: the card drawn from the line, a real take, a captured page. */
 function instantShot(line) {
@@ -84,7 +84,7 @@ function instantShot(line) {
 }
 
 /** A job in front of a shot: this video's own jobs say which line; another video's is only "a job" (its ids stay out of the answer). */
-const aheadOf = (job, contentId) => (job.contentId === contentId
+export const aheadOf = (job, contentId) => (job.contentId === contentId
   ? { type: job.type, contentId: job.contentId, lineId: job.lineId }
   : { type: job.type, contentId: '', lineId: null });
 

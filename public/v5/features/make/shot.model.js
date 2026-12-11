@@ -84,6 +84,7 @@ export function sideButtons(state, line, session = {}) {
     remake: remakeButton(state, line),
     undo: undoButton(state, line, session),
     note: line.look === 'riso' ? M.eachChangePaper : M.eachChange,
+    makeNote: line.look === 'riso' ? M.makePaper : '',
     laptop: state.canWrite ? '' : M.laptop,
   });
 }

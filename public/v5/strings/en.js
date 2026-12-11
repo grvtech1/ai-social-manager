@@ -451,6 +451,7 @@ export const STRINGS = Object.freeze({
     undoMix: 'Undo the mix',
     eachChange: 'Each change only remakes this shot.',
     eachChangePaper: 'Each change remakes the Paper drawings for the whole video (one run).',
+    makePaper: 'Makes the Paper drawings for the whole video (one run)', // equals MAKE_TEXT of src/looks/adapters/riso.js (a test compares)
     laptop: 'Change this at the laptop',
     pcUnchecked: 'Could not check this PC',
     pcUncheckedFix: 'Looks that need the PC show "not checked". Reload the page to check again.',
