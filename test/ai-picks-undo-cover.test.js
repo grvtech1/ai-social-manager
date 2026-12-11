@@ -173,6 +173,22 @@ test('the dry check: Undo holds an approved video\'s post only when the cover it
   assert.equal(check().revokesApproval, true, 'approved with the automatic cover: 1B is a change');
 });
 
+test('the dry check: a saved cover with no look is found by its run and id (the look comes from the candidate list)', async () => {
+  const db = freshDb('undo-cover');
+  const world = await seedRender(db, { runs: [RUN, RUN2] });
+  const { settings, renderId, item } = world;
+  chooseCover(db, renderId, { run: RUN, id: '1B' }, 'owner');
+  chooseCover(db, renderId, { run: RUN2, id: '1A' }, 'claude-code');
+  const [saved] = listPicks(db, item.id);
+  db.run('UPDATE ai_picks SET before_json = ? WHERE id = ?', JSON.stringify({ run: RUN, id: '1B' }), saved.id);
+  const pick = listPicks(db, item.id)[0];
+  assert.equal(pick.before.look, undefined);
+  approveWith(db, world, sha(RUN, '1B'));
+  assert.deepEqual({ ...checkUndo(ctxOf(db, settings), pick) }, { undoable: true, why: '', revokesApproval: false });
+  db.run("UPDATE approvals SET cover_sha256 = ? WHERE id = 'apr_1'", sha(RUN2, '1A'));
+  assert.equal(checkUndo(ctxOf(db, settings), pick).revokesApproval, true);
+});
+
 test('the dry check: back to the automatic cover matches an approval made without a chosen cover, and not one made with it', async () => {
   const db = freshDb('undo-cover');
   const world = await seedRender(db);

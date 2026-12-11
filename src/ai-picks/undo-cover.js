@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { conflict, notFound } from '../core/errors.js';
 import { parseJson, sha256 } from '../core/util.js';
 import { activeApproval } from '../content/store.js';
-import { chooseCover, chosenCover, clearCover, coverChoiceProblem } from '../media/cover-choice.js';
+import { chooseCover, chosenCover, clearCover, coverChoiceProblem, coverRuns } from '../media/cover-choice.js';
 
 // The app passes a logger as a function (jobs) or as an object with warn (routes).
 const warn = (log, message) => (typeof log === 'function' ? log(message, null, 'warn') : log?.warn?.(message));
@@ -37,7 +37,9 @@ function holdsPost(db, pick) {
   if (!approval || approval.render_id !== pick.target) return false;
   const restored = ref(pick.before);
   const render = db.get('SELECT * FROM renders WHERE id = ?', pick.target);
-  const cover = restored ? chosenCover({ ...render, cover_choice_json: JSON.stringify(restored) }) : null;
+  // The look comes from the run's candidate list, as chooseCover takes it: a saved ref may not hold one.
+  const look = restored ? coverRuns(db, pick.target).runs.find((r) => r.run === restored.run)?.candidates.find((c) => c.id === restored.id)?.look ?? restored.look : null;
+  const cover = restored ? chosenCover({ ...render, cover_choice_json: JSON.stringify({ ...restored, look }) }) : null;
   return (cover ? sha256(fs.readFileSync(cover.file)) : null) !== (approval.cover_sha256 ?? null);
 }
 
