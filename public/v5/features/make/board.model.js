@@ -89,6 +89,7 @@ function cardOf(state, line) {
     kind,
     img: isCard ? null : (kind === 'ready' && line.look !== 'clip' && shot?.previewUrl) || line.frame.url || look?.img || null, // a clip's address is a video, not a picture
     card: isCard,
+    watch: kind === 'ready' && line.look === '3d' ? shot?.movieUrl ?? null : null, // the 3D preview is a video to open, never a picture
     cardText: line.frame.text || line.text,
     progress: kind === 'making' ? shot?.progress ?? null : null,
     atText: timeText(line.start, line.timeApprox),

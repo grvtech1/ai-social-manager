@@ -46,8 +46,9 @@ async function call(router, method, url, body, { phone = false } = {}) {
   return reply;
 }
 
-function setup({ presenter, checks = OK_CHECKS, deps = SIGNAL_DEPS } = {}) {
+function setup({ presenter, checks = OK_CHECKS, deps = SIGNAL_DEPS, engine = false } = {}) {
   const f = setupScript(presenter === undefined ? {} : { presenter });
+  if (engine) f.settings = { ...f.settings, engineReels: { ...f.settings.engineReels, enabled: true } }; // 3D reels switched on
   const router = createRouter();
   const ctx = { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet };
   registerLooks(router, ctx);
@@ -587,4 +588,106 @@ test('a job that was cancelled after it started still counts as a remake, so rem
   f.db.run("UPDATE jobs SET started_at = ? WHERE id = ?", new Date().toISOString(), tenth.body.data.job.id);
   const capped = await f.remake('s1');
   assert.deepEqual([capped.status, capped.body.error.code], [409, 'remake_cap']);
+});
+
+// ---- a heavy look: 3D (D7 round 2) ----
+// A 3D shot is an engine.reels preview job whose spec folder is _shots/<video>/<line>. It counts toward the same caps as a shot.render job.
+
+/** The same video with 3D switched on and an empty reels folder (the route reads the folder from ASM_REELS_PROJECTS_ROOT). */
+function setup3d(t) {
+  const f = setup({ engine: true });
+  const base = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'remake-3d-'));
+  const root = path.join(base, 'reels');
+  fs.mkdirSync(root);
+  const before = process.env.ASM_REELS_PROJECTS_ROOT;
+  process.env.ASM_REELS_PROJECTS_ROOT = root;
+  t.after(() => {
+    if (before === undefined) delete process.env.ASM_REELS_PROJECTS_ROOT;
+    else process.env.ASM_REELS_PROJECTS_ROOT = before;
+    fs.rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  });
+  const engineJobs = () => f.db.all("SELECT * FROM jobs WHERE type = 'engine.reels' ORDER BY created_at, rowid");
+  /** A 3D preview job of THIS video for a line, as the adapter queues it (made by hand so the engine queue limit is not in the way). */
+  const threeJob = (lineId, status = 'queued', at = new Date().toISOString()) => {
+    const dir = path.join(root, '_shots', f.id, lineId);
+    const job = enqueue(f.db, { type: 'engine.reels', payload: { projectDir: dir, specFile: path.join(dir, 'a1b2c3d4e5f60718.spec.json'), mode: 'preview', contentId: f.id }, maxAttempts: 6, priority: 1 });
+    f.db.run('UPDATE jobs SET status = ?, created_at = ?, started_at = ? WHERE id = ?', status, at, status === 'queued' ? null : at, job.id);
+    return job.id;
+  };
+  return { ...f, root, engineJobs, threeJob };
+}
+
+test('remake of a 3D shot: 202 { shot, job }, one engine.reels preview job, no shot.render job, and no version', async (t) => {
+  const f = setup3d(t);
+  f.setLook('s1', '3d');
+  const versions = f.versions();
+  const reply = await f.remake('s1');
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.deepEqual(reply.body.data.shot, { lineId: 's1', look: '3d', state: 'queued', position: 1, ahead: [] });
+  const [row] = f.engineJobs();
+  assert.equal(reply.body.data.job.id, row.id);
+  assert.equal(JSON.parse(row.payload_json).mode, 'preview');
+  assert.equal(f.jobs().length, 0);
+  assert.equal(f.versions(), versions);
+});
+
+test('the engine queue is full: the remake answers 200 with state "wait", the plain message and fix, and writes no job', async (t) => {
+  const f = setup3d(t);
+  f.setLook('s1', '3d');
+  for (let i = 0; i < 3; i += 1) enqueue(f.db, { type: 'engine.reels', payload: { projectDir: `p${i}`, specFile: `s${i}`, mode: 'preview', contentId: 'cnt_other' } });
+  const reply = await f.remake('s1');
+  assert.equal(reply.status, 200, JSON.stringify(reply.body));
+  assert.deepEqual([reply.body.ok, reply.body.error], [true, null]);
+  assert.deepEqual(reply.body.data.shot, { lineId: 's1', look: '3d', state: 'wait', position: null, ahead: [] });
+  assert.equal(reply.body.data.job, null);
+  assert.match(reply.body.data.wait.message, /3 reel jobs are already waiting or running/);
+  assert.ok(reply.body.data.wait.fix.length > 5);
+  assert.doesNotMatch(JSON.stringify(reply.body), /[A-Za-z]:\\|\/Users\//);
+  assert.equal(f.engineJobs().length, 3, 'nothing was queued');
+  assert.equal(f.jobs().length, 0);
+});
+
+test('3D preview jobs of this video wait in the same queue as shot jobs: the fourth is refused with shot_queue_full', async (t) => {
+  const f = setup3d(t);
+  f.setLook('s1', '3d');
+  for (let i = 0; i < WAITING_PER_VIDEO; i += 1) f.threeJob(`x${i}`);
+  const full = await f.remake('s1');
+  assert.deepEqual([full.status, full.body.error.code], [409, 'shot_queue_full']);
+  assert.match(full.body.error.message, new RegExp(`${WAITING_PER_VIDEO} shots of this video are waiting already`));
+  assert.equal(f.engineJobs().length, WAITING_PER_VIDEO);
+});
+
+test('waiting shots of both kinds are added up, and another video\'s 3D jobs are not counted', async (t) => {
+  const f = setup3d(t);
+  f.setLook('s1', '3d');
+  f.threeJob('x0');
+  shotJob(f.db, { contentId: f.id, lineId: 'x1', look: 'screen', textHash: 'h', status: 'queued' });
+  assert.equal((await f.remake('s1')).status, 202, 'two waiting + this one is the third');
+  f.db.run("UPDATE jobs SET status = 'succeeded' WHERE id = ?", f.engineJobs().at(-1).id);
+  f.db.run("UPDATE jobs SET created_at = '2000-01-01T00:00:00.000Z' WHERE status = 'succeeded'");
+  enqueue(f.db, { type: 'engine.reels', payload: { projectDir: path.join(f.root, '_shots', 'cnt_other', 'x9'), specFile: 'y', mode: 'preview', contentId: 'cnt_other' } });
+  f.db.run("UPDATE jobs SET status = 'succeeded' WHERE status = 'queued' AND type = 'engine.reels' AND json_extract(payload_json, '$.contentId') = ?", f.id);
+  assert.equal((await f.remake('s1')).status, 202, 'a job of another video does not fill this video\'s queue');
+});
+
+test('a 3D shot already being made for this line is refused with shot_job_exists, before the queue and the cap', async (t) => {
+  const f = setup3d(t);
+  f.setLook('s1', '3d');
+  const first = await f.remake('s1');
+  assert.equal(first.status, 202);
+  const again = await f.remake('s1');
+  assert.deepEqual([again.status, again.body.error.code], [409, 'shot_job_exists']);
+  assert.equal(f.engineJobs().length, 1);
+});
+
+test('3D previews count toward the remake cap of this version; those made before this version of the script do not', async (t) => {
+  const f = setup3d(t);
+  f.setLook('s1', '3d');
+  for (let i = 0; i < 5; i += 1) f.threeJob(`z${i}`, 'succeeded', '2000-01-01T00:00:00.000Z');
+  for (let i = 0; i < REMAKES_PER_VIDEO - 1; i += 1) f.threeJob(`y${i}`, 'succeeded');
+  assert.equal((await f.remake('s1')).status, 202, 'the tenth');
+  f.db.run("UPDATE jobs SET status = 'succeeded' WHERE status = 'queued'");
+  const capped = await f.remake('s1');
+  assert.deepEqual([capped.status, capped.body.error.code], [409, 'remake_cap']);
+  assert.match(capped.body.error.message, new RegExp(`${REMAKES_PER_VIDEO} shots`));
 });

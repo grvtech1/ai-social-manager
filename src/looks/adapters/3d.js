@@ -1,0 +1,106 @@
+// 3D: a shot is a small engine.reels PREVIEW job for a one-line spec (src/reels/spec-from-line.js) written into
+// <reels folder>/_shots/<video id>/<line id>/<words hash>.spec.json. The engine job is the one the engine routes queue (retries, stop,
+// progress, disk and memory guards, the preview file), so a shot does not run the engine inside a shot.render job. Nothing is
+// enqueued from inside a job: the state of a shot is read from its job row. The disclosure flags are the server's own (DISCLOSURE).
+// start answers { runRef, state: 'queued', job }, or { runRef: null, state: 'wait', job: null, wait: { message, fix } } when the engine
+// queue is full (a wait, not a failure: nothing was queued and the same press may be tried again).
+import { AppError } from '../../core/errors.js';
+import { WORDS_PER_SECOND } from '../../content/cold-open.js';
+import { currentVersion } from '../../content/store.js';
+import { enqueueEngineJob } from '../../jobs/engine-reels-enqueue.js';
+import { specFromLine } from '../../reels/spec-from-line.js';
+import { writeShotSpec } from '../../reels/write-spec.js';
+import { DISCLOSURE, cleanText, jobDetail } from '../../web/engine-reels-support.js';
+import { reelsProjectsRoot } from '../../web/reels-paths.js';
+import { lookSamples } from '../history.js';
+import { FIX, GONE, aheadOf, heavyQueue, plainFailure } from '../shot-rows.js';
+import { lineHash } from '../text-hash.js';
+import { threeDJobs } from '../three-d-jobs.js';
+import { availableFrom, status } from './shared.js';
+
+const ACTIVE = Object.freeze(['queued', 'running', 'paused']);
+const fold = (s) => (process.platform === 'win32' ? String(s).toLowerCase() : String(s));
+const specName = (textHash) => `${textHash}.spec.json`;
+
+/** The words of the line this shot was asked for, from the script now; else the shot is out of date (a rewrite reuses line ids). */
+function narrationOf(db, shot) {
+  const version = currentVersion(db, shot.contentId);
+  const scene = version?.id === shot.versionId ? version.package.scenes.find((s) => s.id === shot.lineId) : null;
+  if (!scene || lineHash(scene.narration) !== shot.textHash) throw new AppError('shot_obsolete', 'The script changed, so this shot cannot be made.', { status: 409, hint: 'Open Make again.' });
+  return scene.narration;
+}
+
+/**
+ * The newest job of this shot (its line, and a spec named for the words) that was not cancelled, or null, from `jobs` (threeDJobs).
+ * The spec is named for the words only, not for the length: an old preview of the same words made at another length stays "ready"
+ * until the shot is made again.
+ */
+function jobOf(jobs, shot) {
+  const found = jobs.find((j) => j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specName(shot.textHash)));
+  return found?.row ?? null;
+}
+
+/** The length of the shot: the one asked for, else about as long as the words take to say. */
+const secondsFor = (given, narration) => (typeof given === 'number' && given > 0 ? given : narration.trim().split(/\s+/).length / WORDS_PER_SECOND);
+
+function place(queue, row, contentId) {
+  const at = queue.findIndex((j) => j.id === row.id);
+  if (at < 0) return { position: null, ahead: [] };
+  return { position: at + 1, ahead: Object.freeze(queue.slice(0, at).map((j) => Object.freeze(aheadOf(j, contentId)))) };
+}
+
+/** Ready only while the preview can still be opened: a finished job whose file is gone (`previewThere(row)` says so) is gone. */
+function readyOrGone(db, row, previewThere) {
+  const detail = jobDetail(db, row);
+  const url = detail.result?.previewUrl;
+  if (!url || !previewThere(row)) return { state: 'gone', error: GONE };
+  const { range } = detail.result;
+  return { state: 'ready', previewUrl: url, seconds: range ? Math.round((range.end - range.start) * 100) / 100 : null };
+}
+
+/**
+ * The state of a shot from its job row. `known` lets a caller that reads many shots give what is the same for all of them, so it is
+ * read once: { jobs: threeDJobs(...), queue: heavyQueue(...), root, previewThere(row) -> boolean }. Each is read here when not given.
+ * Only a running or a finished job is opened in full (jobDetail); a job that waits, is paused or failed needs only its row.
+ */
+function statusOf(db, shot, known = {}) {
+  const jobs = known.jobs ?? threeDJobs(db, shot.contentId, { root: known.root });
+  const row = jobOf(jobs, shot);
+  if (!row) return status();
+  switch (row.status) {
+    case 'queued': return status({ state: 'queued', ...place(known.queue ?? heavyQueue(db), row, shot.contentId) });
+    case 'running': return status({ state: 'making', progress: jobDetail(db, row).progress?.percent ?? null });
+    case 'paused': return status({ state: 'paused' });
+    case 'succeeded': return status(readyOrGone(db, row, known.previewThere ?? (() => true)));
+    default: return status({ state: 'failed', error: Object.freeze({ message: plainFailure(row.last_error), fix: FIX }) });
+  }
+}
+
+function start(ctx, shot, opts = {}) {
+  const root = ctx.reelsRoot ?? reelsProjectsRoot();
+  const active = jobOf(threeDJobs(ctx.db, shot.contentId, { root }), shot);
+  if (active && ACTIVE.includes(active.status)) {
+    throw new AppError('shot_job_exists', 'This shot is already being made.', { status: 409, hint: 'Wait for it to finish.', details: { jobId: active.id } });
+  }
+  const narration = narrationOf(ctx.db, shot);
+  const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) } });
+  const { projectDir, specFile } = writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specName(shot.textHash), spec, files });
+  const payload = { projectDir, specFile, mode: 'preview', contentId: shot.contentId, disclosureProfile: DISCLOSURE, range: { start: 0, end: spec.duration } };
+  try {
+    const job = enqueueEngineJob(ctx.db, payload);
+    return Object.freeze({ runRef: job.id, state: 'queued', job });
+  } catch (err) {
+    if (err?.code !== 'engine_queue_full') throw err;
+    return Object.freeze({ runRef: null, state: 'wait', job: null, wait: Object.freeze({ message: cleanText(err.message), fix: cleanText(err.hint) }) });
+  }
+}
+
+export const threeD = Object.freeze({
+  look: '3d',
+  makes: true,
+  instant: false,
+  available: availableFrom('3d'),
+  start,
+  status: statusOf,
+  samples: (db) => lookSamples(db, '3d'),
+});

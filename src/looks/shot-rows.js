@@ -15,7 +15,7 @@ const RECENT_SHOT_JOBS = 300;
 const QUEUE_MAX = 200;
 const ERROR_MAX = 160;
 const GENERIC = 'This shot could not be made.';
-const FIX = 'Try again, or choose another look for this shot.';
+export const FIX = 'Try again, or choose another look for this shot.';
 // What reads as a bug of the app, not as a reason he can act on.
 const INTERNAL = /Cannot read propert|\(reading |is not (?:a function|defined|iterable|a constructor)|Unexpected token|\bundefined\b|\bis null\b|\[REDACTED\]/i;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
@@ -88,7 +88,7 @@ export const aheadOf = (job, contentId) => (job.contentId === contentId
   ? { type: job.type, contentId: job.contentId, lineId: job.lineId }
   : { type: job.type, contentId: '', lineId: null });
 
-const GONE = Object.freeze({ message: 'The picture of this shot is gone.', fix: 'Make this shot again.' });
+export const GONE = Object.freeze({ message: 'The picture of this shot is gone.', fix: 'Make this shot again.' });
 
 /** A finished job is "ready" only while its picture can still be opened (`hasPicture(lineId, look)`, when the caller can check it). */
 function fromJob(row, { contentId, line, queue, minutesFor, hasPicture }) {

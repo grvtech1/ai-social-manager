@@ -5,7 +5,7 @@
 //     settings: the app settings (engineReels.enabled, risoReels.enabled).
 //     signals: { madeAs, hasFace, engineMissing: [ids] | null, risoPack, clipsToken, kaggleOver, hasSource, hasBrowser, hinglish?, shotAdapters? }; a missing madeAs, hasFace or hasSource is "not checked".
 //       hinglish: false = the script is not Hinglish, so Paper drawing cannot be made (a missing value says nothing).
-//       shotAdapters: the looks whose shot maker exists (default face, text, screen); any other look is "cannot be made on this screen yet".
+//       shotAdapters: the looks whose shot maker exists (default SHOT_ADAPTERS); any other look is "cannot be made on this screen yet".
 //     looks: look keys or catalog entries (default: every look of the catalog).
 //   -> { [key]: { available: true | false | null, reason, fix, waits: 'none'|'drive'|'kaggle'|'disk'|'setup' } }
 // null means "not checked": the screen never shows it as ready. Words are plain English and never suggest another Kaggle account.
@@ -13,8 +13,9 @@ import { LOOK_KEYS, LOOKS } from './catalog.js';
 
 const DISK_NEED_GB = 3; // the render floor of src/ops/prune.js (MIN_FREE_BYTES)
 const CAPTURE_NEED_GB = 1.2; // a Real screen page capture (P1D plan: "a real capture needs C: >= 1.2 GB free")
+const PREVIEW_NEED_GB = 1; // a one-line 3D preview: the engine's own floor of 600 MB (engine-disk.js DISK.floorMB) + about 60 MB of windows and margin, rounded up
 const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
-export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen', 'clip', 'riso']); // the looks that have a shot maker today (D3, D5, D6); 3D follows in D7
+export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen', 'clip', 'riso', '3d']); // the looks that have a shot maker (D3, D5, D6, D7)
 export const VIDEO_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']); // the looks Next: Post can put into the video; a maker alone (3D, Paper) does not add a look here
 const FREE_GB = /\(([\d.]+) GB free\)/;
 const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'Puppeteer', python: 'Python', rhubarb: 'Rhubarb (the mouth timing tool)', rig: 'the presenter rig' });
@@ -41,15 +42,17 @@ function diskRule({ checks }) {
     'Free some space on C: (empty the Recycle Bin or delete old downloads). Renders wait until then.', 'disk');
 }
 
-/** Real screen: a page capture is small, so a disk blocked for renders still allows it while CAPTURE_NEED_GB is free. */
-function captureDiskRule({ checks }) {
+/** A small job (a page capture, a 3D preview): a disk blocked for renders still allows it while `needGb` is free. */
+const smallDiskRule = (needGb, what) => ({ checks }) => {
   const disk = checkState(checks, 'disk');
   if (disk.state !== 'block') return diskRule({ checks });
   const gb = Number(FREE_GB.exec(disk.message)?.[1]);
-  if (Number.isFinite(gb) && gb >= CAPTURE_NEED_GB) return null;
-  return bad(`C: is low (${Number.isFinite(gb) ? `about ${gb} GB free, a` : 'a'} page capture needs ${CAPTURE_NEED_GB} GB).`,
+  if (Number.isFinite(gb) && gb >= needGb) return null;
+  return bad(`C: is low (${Number.isFinite(gb) ? `about ${gb} GB free, a` : 'a'} ${what} needs ${needGb} GB).`,
     'Free some space on C: (empty the Recycle Bin or delete old downloads).', 'disk');
-}
+};
+const captureDiskRule = smallDiskRule(CAPTURE_NEED_GB, 'page capture');
+const previewDiskRule = smallDiskRule(PREVIEW_NEED_GB, '3D preview');
 
 function driveRule({ checks }) {
   const drive = checkState(checks, 'drive-d', 'drive');
@@ -124,7 +127,7 @@ const RULES = Object.freeze({
   face: [makerRule, faceRule],
   text: [makerRule],
   screen: [makerRule, captureDiskRule, browserRule, sourceRule],
-  '3d': [makerRule, diskRule, engineRule, driveRule],
+  '3d': [makerRule, previewDiskRule, engineRule, driveRule],
   riso: [makerRule, diskRule, paperSetupRule, paperLanguageRule, driveRule],
   clip: [makerRule, diskRule, clipSetupRule, kaggleRule],
 });

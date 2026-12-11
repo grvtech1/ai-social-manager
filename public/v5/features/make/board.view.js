@@ -40,13 +40,21 @@ export function frameView(card, { lang = '', cls = 'mk-fr' } = {}) {
   return html`<span class="fr ${cls} ${card.lookCls} k-${card.kind}">${inner}${rib}<span class="mk-num">${card.n}</span>${card.tag ? html`<span class="tag ${card.tag}">${card.lookLabel}</span>` : ''}${overlayView(card)}</span>`;
 }
 
+/** A ready 3D shot is a video on the laptop-only engine route: a visible link that opens it in a new tab; on the phone, where to watch it. */
+export const watchView = (card, canWrite) => {
+  if (!card.watch) return '';
+  return canWrite
+    ? html`<a class="link mk-watch" href="${card.watch}" target="_blank" rel="noopener">${M.watchPreview}</a>`
+    : html`<span class="mk-why mk-watch">${M.watchLaptop}</span>`;
+};
+
 const stateWord = (card) => (card.kind === 'ready' ? M.state.ready : card.status?.label ?? '');
 
 /** One card. The selected card is pressed and is the one Tab stops on (the arrows move between cards). */
 export function shotCardView(card, { selected = false, lang = '', canWrite = true, busy = false } = {}) {
   const retry = card.kind === 'failed'
     ? html`<button type="button" class="btn sm mk-retry" data-retry="${card.lineId}"${offAttr(!canWrite, busy)}>${icon('redo', { small: true })}${M.state.tryAgain}</button>` : '';
-  return html`<li class="mk-cell"><button type="button" class="mk-shot${selected ? ' on' : ''}" data-shot="${card.lineId}" aria-pressed="${selected ? 'true' : 'false'}" tabindex="${selected ? '0' : '-1'}" aria-label="${fmt(M.shotAria, { n: card.n, look: card.lookLabel, state: stateWord(card) })}">${frameView(card, { lang })}<span class="mk-say"${langOf(lang)}>${card.text}</span><span class="mk-tm">${card.atText}</span></button>${retry}</li>`;
+  return html`<li class="mk-cell"><button type="button" class="mk-shot${selected ? ' on' : ''}" data-shot="${card.lineId}" aria-pressed="${selected ? 'true' : 'false'}" tabindex="${selected ? '0' : '-1'}" aria-label="${fmt(M.shotAria, { n: card.n, look: card.lookLabel, state: stateWord(card) })}">${frameView(card, { lang })}<span class="mk-say"${langOf(lang)}>${card.text}</span><span class="mk-tm">${card.atText}</span></button>${retry}${watchView(card, canWrite)}</li>`;
 }
 
 /** The strip under the cards: one segment per shot, as wide as its seconds, in its look's colour; the playhead for Play all. */

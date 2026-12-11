@@ -10,6 +10,7 @@ import { readEnvironment } from './make-state.js';
 import { scriptVersion } from './mix-service.js';
 import { adapterFor, shotStatus, startShot } from './shot-render.js';
 import { lineHash } from './text-hash.js';
+import { threeDJobs } from './three-d-jobs.js';
 
 const OWN = "type = 'shot.render' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ?";
 const VERSION = "CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.versionId') END = ?";
@@ -42,7 +43,19 @@ function load(db, shot) {
   const waiting = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND status IN ('queued', 'running')`, ...own).n + paper(" AND status IN ('queued', 'running')");
   const remade = db.get(`SELECT COUNT(*) AS n FROM jobs WHERE ${OWN} AND ${VERSION} AND (status != 'cancelled' OR started_at IS NOT NULL)`, ...own, shot.versionId).n
     + paper(" AND status != 'cancelled'");
-  return { active, waiting, remade };
+  return withThreeD(db, shot, { active, waiting, remade });
+}
+
+/** The 3D previews of this video (engine.reels jobs) count like shot jobs: a job made since this version of the script was written is of this version. */
+function withThreeD(db, shot, { active, waiting, remade }) {
+  const since = db.get('SELECT created_at FROM content_versions WHERE id = ?', shot.versionId)?.created_at ?? '';
+  const heavy = threeDJobs(db, shot.contentId).map((j) => ({ ...j, ...j.row }));
+  const activeThree = shot.look === '3d' ? heavy.find((j) => j.lineId === shot.lineId && ['queued', 'running', 'paused'].includes(j.status)) : null;
+  return {
+    active: active ?? activeThree,
+    waiting: waiting + heavy.filter((j) => j.status === 'queued' || j.status === 'running').length,
+    remade: remade + heavy.filter((j) => j.created_at >= since && (j.status !== 'cancelled' || j.started_at)).length,
+  };
 }
 
 function assertRoom(db, shot) {
@@ -90,7 +103,9 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
   }
   return db.tx(() => {
     assertRoom(db, shot);
-    const { job } = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot), written: body.shot ?? null });
-    return { status: 202, data: { shot: summary(db, shot), job: { id: job.id, status: job.status } } };
+    const started = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot), written: body.shot ?? null });
+    // The engine's queue is full (3D): a wait, not a failure. Nothing was queued; the same press may be tried again.
+    if (!started.job) return { status: 200, data: { shot: { lineId, look, state: started.state, position: null, ahead: [] }, job: null, wait: started.wait } };
+    return { status: 202, data: { shot: summary(db, shot), job: { id: started.job.id, status: started.job.status } } };
   });
 }
