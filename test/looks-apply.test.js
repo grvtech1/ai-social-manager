@@ -3,7 +3,7 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyLooks, unsupportedShots, unsupportedMessage, withLookDisclosures, textMotion } from '../src/looks/apply-looks.js';
+import { applyLooks, needsPage, unsupportedShots, unsupportedMessage, withLookDisclosures, textMotion } from '../src/looks/apply-looks.js';
 import { validatePackage } from '../src/content/package-schema.js';
 import { withDisclosures } from '../src/content/presenter.js';
 import { setupScript } from './looks-make-helpers.js';
@@ -92,6 +92,15 @@ test('screen: a line that already shows a page keeps it; no new page is needed',
 test('screen: a line with no page and no captured page is refused, naming the shot', () => {
   const { pkg } = video();
   assert.throws(() => applyLooks({ pkg, looks: [{ lineId: 's4', look: 'screen' }] }), (err) => err.code === 'no_page_for_line' && err.status === 409 && /Shot 4\b/.test(err.message));
+});
+
+test('needsPage: only Real screen on a scene that does not show a page (or a recording) now', () => {
+  const { pkg } = video();
+  const s = (id) => pkg.scenes.find((x) => x.id === id);
+  assert.equal(needsPage(s('s1'), 'screen'), true, 'a card now');
+  assert.equal(needsPage(s('s2'), 'screen'), false, 'a page already');
+  assert.equal(needsPage(s('s1'), 'text'), false);
+  assert.equal(needsPage(s('s1'), 'face'), false);
 });
 
 test('a line whose look is what it shows now is not touched; a line with no look is left alone', () => {
