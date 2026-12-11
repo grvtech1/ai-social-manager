@@ -504,6 +504,69 @@ describe('v5 Make in the browser', { skip }, () => {
     await shoot('make-390.png', 390, 844);
   });
 
+  // Next: Post (P1D D8). Every line a look that can go into the video (Your face, Text card, Real screen) and every shot made.
+  const allReady = (m) => {
+    const looks = ['face', 'text', 'screen', 'face', 'text', 'face', 'screen', 'text'];
+    m.lines.forEach((l, i) => { l.look = looks[i]; l.source = 'owner'; });
+    m.shots = m.lines.map((l) => ({ lineId: l.lineId, look: l.look, state: 'ready', progress: null, minutesLeft: null, position: null, ahead: [], previewUrl: l.look === 'text' ? null : '/v5/looks/scr.jpg', seconds: 5, error: null }));
+    return m;
+  };
+  const revsOf = (m) => Object.fromEntries(m.lines.map((l) => [l.lineId, l.rev]));
+  const APPLY = `POST /api/content/${ID}/looks/apply`;
+
+  it('Next: Post is off with its reason while a shot uses 3D, Paper drawing or AI clip, and on when every shot can go in', async () => {
+    await openMake();
+    assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), true);
+    assert.ok((await text('#mk-next-why')).includes('cannot go into the video yet'), await text('#mk-next-why'));
+    assert.ok(!(await text('#mk-head')).includes('next update'));
+    await evalJs('document.querySelector("[data-act=\\"next\\"]").click()');
+    await sleep(300);
+    assert.equal(callsTo(APPLY).length, 0, 'a click on the off button sends nothing');
+    await openMake(1440, 900, allReady);
+    assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), false);
+    assert.equal(await text('#mk-next-why'), 'This puts the shots into your video.');
+    await guards();
+  });
+
+  it('Next: Post sends the revs of every line once and goes to the Post screen of the video', async () => {
+    state.answers[APPLY] = () => ({ versionId: 'ver_fixture1', job: { id: 'job_render1', status: 'queued' } });
+    await openMake(1440, 900, allReady);
+    await click('[data-act="next"]');
+    await wait(`location.hash === "#/post/${ID}"`, 8000);
+    assert.equal(callsTo(APPLY).length, 1);
+    assert.deepEqual(callsTo(APPLY)[0].body, { revs: revsOf(allReady(structuredClone(FIX.make))) });
+  });
+
+  it('on an approved video the warning shows with a visible Confirm; Confirm sends confirm:true and goes to Post; Cancel sends nothing', async () => {
+    const asked = { message: 'Putting these looks into the video needs a new OK. Your scheduled post will stop.', hint: 'Confirm to go on, or leave the looks as they are.' };
+    state.answers[APPLY] = (body) => (body?.confirm === true ? { versionId: 'ver_fixture2', job: null } : { __status: 409, error: { code: 'needs_confirm', ...asked } });
+    await openMake(1440, 900, allReady);
+    await click('[data-act="next"]');
+    await wait('document.querySelector("[data-act=\\"apply-confirm\\"]") !== null', 8000);
+    assert.equal(await evalJs('location.hash'), `#/make/${ID}`, 'it stays until he confirms');
+    assert.ok((await text('.mk-bands .confirm')).includes('Your scheduled post will stop.'));
+    assert.equal(await evalJs('(() => { const b = document.querySelector("[data-act=\\"apply-confirm\\"]"); const r = b.getBoundingClientRect(); return r.width > 40 && r.height >= 40 && getComputedStyle(b).visibility === "visible" && !b.disabled; })()'), true, 'a visible button, not hover-only');
+    await guards();
+    await click('[data-act="apply-cancel"]');
+    await wait('document.querySelector("[data-act=\\"apply-confirm\\"]") === null');
+    assert.equal(callsTo(APPLY).length, 1, 'Cancel sends nothing');
+    await click('[data-act="next"]');
+    await wait('document.querySelector("[data-act=\\"apply-confirm\\"]") !== null', 8000);
+    await click('[data-act="apply-confirm"]');
+    await wait(`location.hash === "#/post/${ID}"`, 8000);
+    assert.deepEqual(callsTo(APPLY).map((c) => c.body?.confirm === true), [false, false, true]);
+  });
+
+  it('a refusal (a shot was not made) shows its words and its Fix in a band and stays on the screen', async () => {
+    state.answers[APPLY] = () => ({ __status: 409, error: { code: 'shots_not_made', message: 'Shots 5 and 7 are not made yet.', hint: 'Make them on this screen, or choose another look for them.' } });
+    await openMake(1440, 900, allReady);
+    await click('[data-act="next"]');
+    await wait('document.querySelector(".mk-band.bad") !== null', 8000);
+    const said = await text('.mk-band.bad');
+    assert.ok(said.includes('Shots 5 and 7 are not made yet.') && said.includes('Fix:') && said.includes('Make them on this screen'), said);
+    assert.equal(await evalJs('location.hash'), `#/make/${ID}`);
+  });
+
   // Last: it leaves the Make screen for Home, whose answers this fake server does not have.
   it('after leaving the screen no more /make polls are sent', async () => {
     await openMake();
