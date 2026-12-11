@@ -34,13 +34,18 @@ const kindOf = (scene) => {
   }
 };
 
+/** A full AI video has no face: a scene that would show him shows its card instead. */
+export const NO_FACE_REASON = 'This video has no face, so a card shows this line.';
+
 /**
  * { look, reason } for one scene. `sbEntry` is the storyboard's entry for it (storyboard.scenes[]) or null: its `why` is used
  * when it is a real sentence and he has not changed the point since (a point he changes keeps its old reason there).
+ * `madeAs` 'ai' (a full AI video, presenter mode none) never gets 'face': that line is a Text card.
  */
-export function lookOfPoint(scene, sbEntry) {
+export function lookOfPoint(scene, sbEntry, { madeAs = 'face' } = {}) {
   const asked = kindOf(scene);
   const kind = Object.hasOwn(LOOK_OF_KIND, asked) ? asked : 'face';
+  if (madeAs === 'ai' && LOOK_OF_KIND[kind] === FACE) return Object.freeze({ look: TEXT, reason: NO_FACE_REASON });
   const look = LOOK_OF_KIND[kind];
   const why = typeof sbEntry?.why === 'string' ? sbEntry.why.trim() : '';
   const reason = why && sbEntry.by !== 'owner' ? why : REASONS[look === TEXT ? TEXT : kind];

@@ -181,7 +181,7 @@ async function planOne(api, cid) {
   const plan = await api('POST', `${looksUrl(cid)}/plan`, {});
   if (plan.status !== 200) return { refused: `${cid}: ${plan.status} ${plan.body?.error?.message}` };
   const post = (await api('GET', looksUrl(cid))).body.data;
-  return { id: cid, pickId: plan.body.data.pickId, planned: plan.body.data.planned, before: d.unplanned, lines: post.lines, unplanned: post.unplanned };
+  return { id: cid, madeAs: post.madeAs, pickId: plan.body.data.pickId, planned: plan.body.data.planned, before: d.unplanned, lines: post.lines, unplanned: post.unplanned };
 }
 
 // ---- b. the plan over real scripts: what the planner chose per line
@@ -203,10 +203,14 @@ async function planCheck(S, id) {
   const outside = ai.filter((l) => !cat.AI_LOOKS.includes(l.look));
   if (unknown.length) bad.push(`${unknown.length} lines with a look outside the catalog (${[...new Set(unknown.map((l) => l.look))]})`);
   if (outside.length) bad.push(`${outside.length} AI lines outside AI_LOOKS ${JSON.stringify(cat.AI_LOOKS)} (${tallyText(tally(outside))})`);
+  // A full AI video (presenter mode none or missing) has no face to film, so an AI-planned "face" line there is a FAIL.
+  const noFace = S.planned.filter((p) => p.madeAs === 'ai').flatMap((p) => p.lines.filter((l) => l.source === 'ai' && l.look === 'face').map((l) => `${p.id}/${l.lineId}`));
+  if (noFace.length) bad.push(`${noFace.length} AI lines planned as face on a full AI video (${noFace.slice(0, 3).join(', ')})`);
   for (const p of S.planned) {
+    if (!['face', 'ai'].includes(p.madeAs)) bad.push(`${p.id}: madeAs ${p.madeAs}`);
     if (p.planned !== p.before || p.unplanned !== 0) bad.push(`${p.id}: planned ${p.planned} of ${p.before} unplanned, ${p.unplanned} still without a look`);
     if (p.planned > 0 && !/^pck_/.test(p.pickId ?? '')) bad.push(`${p.id}: pick id ${p.pickId}`);
-    note(`${p.id}: ${p.lines.length} lines (${tallyText(tally(p.lines))}), planned ${p.planned}, pick ${p.pickId}`);
+    note(`${p.id} (${p.madeAs}): ${p.lines.length} lines (${tallyText(tally(p.lines))}), planned ${p.planned}, pick ${p.pickId}`);
   }
   if (again.status !== 200 || again.body?.data?.planned !== 0 || again.body.data.pickId !== null) bad.push(`planning twice -> ${again.status} ${JSON.stringify(again.body?.data)}`);
   // Decision: src/looks/catalog.js AI_LOOKS and from-storyboard.js say the planner never answers 'riso' (his rule) or '3d' (no engine path yet), so 3d from a plan is a FAIL too.
