@@ -12,6 +12,7 @@ import { phoneBlocked } from '../src/web/phone.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
 import { addVersion, currentVersion, getItem } from '../src/content/store.js';
 import { AI_LOOKS, LOOK_KEYS } from '../src/looks/catalog.js';
+import { madeAsOf } from '../src/looks/service.js';
 import { seedItem, quiet } from './p1b-fixtures.js';
 import { recordingVideo } from './editor-ai-pass-helpers.js';
 
@@ -128,6 +129,12 @@ test('POST plan on a full AI video (presenter mode none): madeAs ai and no line 
   assert.equal(d.unplanned, 0);
   assert.ok(d.lines.every((l) => l.look !== 'face'), `looks: ${d.lines.map((l) => l.look).join(',')}`);
   assert.ok(d.lines.some((l) => l.look === 'text' && l.reason === 'This video has no face, so a card shows this line.'));
+});
+
+test('madeAsOf follows the app rule presenterMode: no presenter, no mode or mode none is a full AI video', () => {
+  const cases = [[null, 'ai'], [{}, 'ai'], [{ presenter: {} }, 'ai'], [{ presenter: { look: 'x' } }, 'ai'], [{ presenter: { mode: null } }, 'ai'],
+    [{ presenter: { mode: 'none' } }, 'ai'], [{ presenter: { mode: 'camera' } }, 'face'], [{ presenter: { mode: 'avatar' } }, 'face']];
+  for (const [pkg, want] of cases) assert.equal(madeAsOf(pkg), want, JSON.stringify(pkg));
 });
 
 test('GET: three hooks with checks, the standing one marked, the writer\'s reason as the hook note', async () => {
