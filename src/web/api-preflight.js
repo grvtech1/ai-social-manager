@@ -8,13 +8,18 @@ import { runPreflight } from '../ops/preflight.js';
 
 export const PREFLIGHT_CACHE_MS = 60_000;
 
-/** `run` and `now` are for tests. */
+/**
+ * `run` and `now` are for tests. Returns the reader of the cached checks, so another route (the Make screen) shares the same
+ * 60-second answer instead of running the checks again.
+ */
 export function registerPreflight(router, ctx, { run = runPreflight, now = Date.now } = {}) {
   let cached = null;
-  router.get('/api/preflight', (_req, res) => {
+  const checks = () => {
     if (!cached || now() - cached.at >= PREFLIGHT_CACHE_MS) {
       cached = { at: now(), checks: run({ db: ctx.db, settings: ctx.getSettings(), log: ctx.log ?? console }) };
     }
-    ok(res, { checks: cached.checks });
-  });
+    return cached.checks;
+  };
+  router.get('/api/preflight', (_req, res) => ok(res, { checks: checks() }));
+  return checks;
 }

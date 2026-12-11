@@ -1,0 +1,86 @@
+// P1D D2: nothing on the Make screen takes an approval back. After Mix, One look, a pick for one line, Undo and every read, an
+// approved video keeps its approval (revoked_at stays NULL), its approved version, its scheduled post and its version count.
+// Only "Next: Post" (PR D8) makes a new version. (A remake of one shot joins this test when D3 adds the route.)
+import './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { createRouter, fail } from '../src/web/http.js';
+import { registerLooks } from '../src/web/api-looks.js';
+import { registerAiPicks } from '../src/web/api-ai-picks.js';
+import { registerLooksMake } from '../src/web/api-looks-make.js';
+import { quiet } from './p1b-fixtures.js';
+import { OK_CHECKS, SIGNAL_DEPS, setupScript, approveAndSchedule, approvalState } from './looks-make-helpers.js';
+
+async function call(router, method, url, body) {
+  const u = new URL(url, 'http://127.0.0.1');
+  const route = router.match(method, u.pathname);
+  assert.ok(route, `no route for ${method} ${u.pathname}`);
+  const reply = {};
+  const res = { writeHead(status) { reply.status = status; }, end(value) { reply.body = JSON.parse(value); } };
+  const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+  req.viaPhone = false;
+  try {
+    await route.handler(req, res, route.params, u);
+  } catch (err) {
+    fail(res, err);
+  }
+  return reply;
+}
+
+function approvedVideo() {
+  const f = setupScript();
+  const version = approveAndSchedule(f);
+  const router = createRouter();
+  const ctx = { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet };
+  registerLooks(router, ctx);
+  registerAiPicks(router, ctx);
+  registerLooksMake(router, ctx, { checks: () => OK_CHECKS, deps: SIGNAL_DEPS });
+  const id = f.item.id;
+  const revs = async () => Object.fromEntries((await call(router, 'GET', `/api/content/${id}/make`)).body.data.lines.map((l) => [l.lineId, l.rev]));
+  return { ...f, router, id, version, call: (m, p, b) => call(router, m, `/api/content/${id}${p}`, b), revs };
+}
+
+test('an approved, scheduled video keeps its approval through Mix, One look, a pick, Undo and every read', async () => {
+  const f = approvedVideo();
+  const before = approvalState(f.db, f.id);
+  const approval = () => f.db.get("SELECT revoked_at, revoked_reason FROM approvals WHERE id = 'apr_d2'");
+  const post = () => f.db.get("SELECT state, version_id, scheduled_at, last_error FROM posts WHERE id = 'pst_d2'");
+  const postBefore = post();
+  const check = (step) => {
+    assert.equal(approval().revoked_at, null, `${step}: the approval is still there`);
+    assert.equal(f.db.get('SELECT approved_version_id AS v FROM content_items WHERE id = ?', f.id).v, f.version.id, `${step}: the approved version is the same`);
+    assert.deepEqual(post(), postBefore, `${step}: the scheduled post is unchanged`);
+    assert.equal(f.db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', f.id).n, 2, `${step}: no new version`);
+    assert.equal(approvalState(f.db, f.id), before, `${step}: nothing else of the approval changed (jobs too)`);
+  };
+  assert.equal(postBefore.state, 'scheduled');
+
+  const mixed = await f.call('POST', '/looks/mix', { mode: 'mix', revs: await f.revs() });
+  assert.equal(mixed.status, 201);
+  check('after Mix');
+
+  const pick = await f.call('PUT', '/looks/s1', { look: 'text', rev: (await f.revs()).s1 });
+  assert.equal(pick.status, 200);
+  check('after a pick for one line');
+
+  const one = await f.call('POST', '/looks/mix', { mode: 'one', look: 'screen', revs: await f.revs() });
+  assert.equal(one.status, 201);
+  check('after One look');
+
+  assert.equal((await f.call('GET', '/looks/estimates')).status, 200);
+  assert.equal((await f.call('GET', '/make')).status, 200);
+  check('after the reads');
+
+  const undone = await call(f.router, 'POST', `/api/ai-picks/${one.body.data.pickId}/undo?content=${f.id}`, {});
+  assert.equal(undone.status, 200);
+  check('after Undo of One look');
+});
+
+test('a Mix that is refused (stale, unavailable look) changes no approval either', async () => {
+  const f = approvedVideo();
+  const before = approvalState(f.db, f.id);
+  assert.equal((await f.call('POST', '/looks/mix', { mode: 'mix', revs: { s1: 9 } })).status, 409);
+  assert.equal((await f.call('POST', '/looks/mix', { mode: 'one', look: '3d' })).status, 409);
+  assert.equal(approvalState(f.db, f.id), before);
+});
