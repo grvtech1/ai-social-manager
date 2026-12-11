@@ -20,7 +20,7 @@ const labelOf = (key) => LOOKS.find((l) => l.key === key)?.label ?? key;
 const cut = (text, max) => [...text].slice(0, max).join('').trim();
 
 /** '3' | '2 and 3' | '5, 7 and 8'. */
-const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
+export const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
 
 /** The lines `[{ lineId, n, look }]` whose look has no way into the video yet. A line with no look is not one of them. */
 export const unsupportedShots = (lines) => Object.freeze(lines.filter((l) => l.look && !SHOT_ADAPTERS.includes(l.look)));
@@ -50,9 +50,14 @@ export function textMotion(narration) {
 const noPage = (n) => new AppError('no_page_for_line', `Shot ${n} has no captured page to show.`, { status: 409, hint: 'Make this shot again, or choose another look for it.' });
 const isPage = (choice) => choice?.kind === 'page' && typeof choice.assetId === 'string' && choice.assetId.length > 0 && Boolean(choice.page);
 
+const alreadyShows = (scene, look) => lookOfPoint(scene, null).look === look;
+
+/** True when Real screen must bring a captured page onto this scene (it shows another look now). */
+export const needsPage = (scene, look) => look === 'screen' && !alreadyShows(scene, look);
+
 /** The storyboard choice that puts `look` on this scene, or null when the scene already shows that look. */
 function choiceFor(scene, look, n, pages) {
-  if (!look || lookOfPoint(scene, null).look === look) return null;
+  if (!look || alreadyShows(scene, look)) return null;
   if (look === 'face') return { sceneId: scene.id, kind: 'face' };
   if (look === 'text') return { sceneId: scene.id, kind: 'big', show: 'half', motion: textMotion(scene.narration) };
   const page = pages[scene.id];

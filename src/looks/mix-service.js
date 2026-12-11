@@ -32,7 +32,7 @@ export function scriptVersion(db, contentId) {
 }
 
 /** `revs` (a Map line id -> rev, or null) must be exactly what the screen saw: a line that moved, came or went is stale. */
-function assertFresh(lines, revs) {
+export function assertFresh(lines, revs) {
   if (!revs) return;
   const now = new Map(lines.map((l) => [l.lineId, l.rev]));
   const same = revs.size === now.size && [...now].every(([id, rev]) => revs.get(id) === rev);

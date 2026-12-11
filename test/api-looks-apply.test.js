@@ -1,0 +1,307 @@
+// P1D D8: POST /api/content/:id/looks/apply (src/web/api-looks-make.js, src/looks/apply-service.js): "Next: Post".
+// Rules: laptop only; the checks run in a fixed order (stale revs, a shot job active, a shot not made, a look that cannot go in, an OK
+// to take back) and a refusal writes nothing; a good call makes exactly ONE version and queues the render; the OK is taken back only
+// with `confirm: true`. The page capture is a fake that writes a small real picture: no browser, no network, no render.
+import './helpers.js';
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { freshDb, settingsFor } from './helpers.js';
+import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { newId, nowIso } from '../src/core/util.js';
+import { createRouter, fail } from '../src/web/http.js';
+import { registerLooks } from '../src/web/api-looks.js';
+import { registerLooksMake } from '../src/web/api-looks-make.js';
+import { phoneBlocked } from '../src/web/phone.js';
+import { shotRenderJob } from '../src/jobs/shot-render-job.js';
+import { applyPlan, listRows } from '../src/looks/line-looks.js';
+import { lineHash, wordsOf } from '../src/looks/text-hash.js';
+import { validatePackage } from '../src/content/package-schema.js';
+import { quiet } from './p1b-fixtures.js';
+import { recordingVideo } from './editor-ai-pass-helpers.js';
+import { FACE, OK_CHECKS, SIGNAL_DEPS, approvalState, approveAndSchedule, shotJob } from './looks-make-helpers.js';
+
+const REPORT = 'On July 18, during an automated test, Claude submitted a tip to a police website. The tip was flagged as spam by the police system. Anthropic told police on October 8, more than two months later.';
+const POLICE = 'Police said they were told on 7 October 2026. The form asks for a description of the incident.';
+const EVIDENCE = [
+  { id: 'ev1', url: 'https://example.com/report', publisher: 'Anthropic report', title: 'Agent incident report', excerpt: REPORT },
+  { id: 'ev2', url: 'https://example.com/police', publisher: 'Philadelphia police', title: 'Police statement', excerpt: POLICE },
+];
+const POINTS = [
+  ['hook', 'hook', 'Claude ne police ko ek fake tip bhej di, aur kisi ko pata nahi chala.', []],
+  ['ctx', 'context', 'July 18 ko ek automated test mein Claude ne police website pe tip submit kar di, aur wo spam mein chali gayi.', ['c1']],
+  ['opinion', 'takeaway', 'Agent ko sirf ye mat batao ki kya karna hai, ye bhi batao ki kya bilkul nahi karna, warna wo apni marzi chalayega.', []],
+];
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 9)]);
+const made = [];
+after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
+
+async function call(router, method, url, body, { phone = false } = {}) {
+  const u = new URL(url, 'http://127.0.0.1');
+  const route = router.match(method, u.pathname);
+  assert.ok(route, `no route for ${method} ${u.pathname}`);
+  const reply = {};
+  const res = { writeHead(status) { reply.status = status; }, end(value) { reply.body = JSON.parse(value); } };
+  const req = Readable.from(body === undefined ? [] : [Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))]);
+  req.viaPhone = phone;
+  try {
+    await route.handler(req, res, route.params, u);
+  } catch (err) {
+    fail(res, err);
+  }
+  return reply;
+}
+
+function setup({ presenter = FACE } = {}) {
+  const db = freshDb('looks-apply');
+  const settings = settingsFor(db);
+  for (const e of EVIDENCE) db.run('INSERT INTO evidence (id, url, publisher, title, summary, excerpt, retrieved_at) VALUES (?, ?, ?, ?, NULL, ?, ?)', e.id, e.url, e.publisher, e.title, e.excerpt, nowIso());
+  const item = createContentItem(db, { title: 'Claude fake tip', series: 'ai-in-30', pillar: 'news' });
+  const base = packageFromIdea(getIdea('token-basics'), settings);
+  const visuals = base.scenes.map((s) => s.visual).filter((v) => v.type !== 'media');
+  const pkg = {
+    ...base, presenter,
+    scenes: POINTS.map(([id, role, narration, claimIds], i) => ({ id, role, narration, claimIds, visual: visuals[i % visuals.length] })),
+    sources: EVIDENCE.map((e, i) => ({ id: `s${i + 1}`, url: e.url, publisher: e.publisher, title: e.title, publishedAt: null, retrievedAt: nowIso(), evidenceId: e.id, verifiedAt: null })),
+    claims: [{ id: 'c1', text: 'On July 18 Claude submitted a tip to a police website', type: 'confirmed_fact', sourceIds: ['s1'] }],
+  };
+  const version = addVersion(db, item.id, pkg, { createdBy: 'test' });
+  const router = createRouter();
+  const ctx = { db, getSettings: () => settings, secrets: { has: () => false }, log: quiet };
+  registerLooks(router, ctx);
+  registerLooksMake(router, ctx, { checks: () => OK_CHECKS, deps: SIGNAL_DEPS });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-apply-'));
+  made.push(dir);
+  const id = item.id;
+  const f = { db, settings, item, id, version, pkg, router, dir };
+  const api = {
+    ...f,
+    setLook: (lineId, look) => {
+      const scene = pkg.scenes.find((s) => s.id === lineId);
+      const rev = listRows(db, id).find((r) => r.line_id === lineId || r.lineId === lineId)?.rev ?? 0;
+      return applyPlan(db, { contentId: id, versionId: version.id, entries: [{ lineId, look, reason: '', textHash: lineHash(scene.narration), words: wordsOf(scene.narration), rev }], source: 'owner', actor: 'owner', replaceOwner: true });
+    },
+    revs: async () => Object.fromEntries((await call(router, 'GET', `/api/content/${id}/make`)).body.data.lines.map((l) => [l.lineId, l.rev])),
+    apply: async (body, o) => call(router, 'POST', `/api/content/${id}/looks/apply`, body === undefined ? { revs: await api.revs() } : body, o),
+    versions: () => db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', id).n,
+    renders: () => db.all("SELECT * FROM jobs WHERE type = 'content.render' ORDER BY created_at, rowid"),
+    makeScreenReady: (lineId = 'ctx') => makeScreenReady(f, lineId),
+  };
+  return api;
+}
+
+/** Real screen made for a line: the job ran with a fake capture (page_still asset + preview file) and left its job row. */
+async function makeScreenReady(f, lineId) {
+  const scene = f.pkg.scenes.find((s) => s.id === lineId);
+  const capture = async ({ url, contentId }) => {
+    const words = REPORT.split(' ').map((t, i) => [t, 10 + (i % 8) * 60, 20 + Math.floor(i / 8) * 30, 55, 22, 0]);
+    const meta = { url, finalUrl: url, title: 'Page', capturedAt: nowIso(), css: { w: 500, h: 400 }, scale: 2, y0: 0, docHeight: 800, words, blocks: [[0, 0, 500, 400]], images: [], fields: [], buttons: [], pii: [], truncated: false };
+    const assetId = newId('ast');
+    const file = path.join(f.dir, `${assetId}.png`);
+    fs.writeFileSync(file, JPEG);
+    f.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, content_id, created_at, meta_json) VALUES (?, 'page_still', ?, 'page.png', 'x', 'web_capture', 'quoted', '[]', ?, ?, ?)", assetId, file, contentId, nowIso(), JSON.stringify(meta));
+    return f.db.get('SELECT * FROM assets WHERE id = ?', assetId);
+  };
+  const textHash = lineHash(scene.narration);
+  await shotRenderJob({ db: f.db, settings: f.settings, payload: { contentId: f.id, versionId: f.version.id, lineId, look: 'screen', textHash }, log: () => {} }, { capture });
+  shotJob(f.db, { contentId: f.id, lineId, look: 'screen', textHash, status: 'succeeded' });
+  return f.db.get("SELECT id FROM assets WHERE kind = 'page_still' AND content_id = ?", f.id).id;
+}
+
+/** A video where every line is ready: hook = face, ctx = Real screen (made), opinion = Text card. */
+async function readyVideo(opts) {
+  const f = setup(opts);
+  f.setLook('hook', 'face');
+  f.setLook('ctx', 'screen');
+  f.setLook('opinion', 'text');
+  f.pageId = await f.makeScreenReady('ctx');
+  return f;
+}
+const refused = async (f, body, status, pattern, o) => {
+  const before = approvalState(f.db, f.id);
+  const reply = await f.apply(body, o);
+  assert.equal(reply.status, status, JSON.stringify(reply.body));
+  assert.equal(reply.body.ok, false);
+  if (pattern) assert.match(reply.body.error.message, pattern);
+  assert.equal(approvalState(f.db, f.id), before, 'a refusal writes nothing');
+  return reply.body.error;
+};
+
+test('a video with every shot ready: 202 { versionId, job }, exactly one new version, one content.render job', async () => {
+  const f = await readyVideo();
+  const versions = f.versions();
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.deepEqual([reply.body.ok, reply.body.error], [true, null]);
+  assert.deepEqual(Object.keys(reply.body.data).sort(), ['job', 'versionId']);
+  assert.equal(f.versions(), versions + 1);
+  const now = currentVersion(f.db, f.id);
+  assert.equal(reply.body.data.versionId, now.id);
+  const [job] = f.renders();
+  assert.equal(reply.body.data.job.id, job.id);
+  assert.equal(job.idempotency_key, `render:${now.id}`);
+  assert.equal(JSON.parse(job.payload_json).contentId, f.id);
+  assert.equal(f.renders().length, 1);
+});
+
+test('the new version holds the looks: face has no b-roll, Real screen points at the CAPTURED page, Text card is a big card', async () => {
+  const f = await readyVideo();
+  assert.equal((await f.apply()).status, 202);
+  const scenes = Object.fromEntries(currentVersion(f.db, f.id).package.scenes.map((s) => [s.id, s]));
+  assert.equal(scenes.hook.broll, undefined);
+  assert.equal(scenes.ctx.broll.kind, 'page');
+  assert.equal(scenes.ctx.broll.assetId, f.pageId, 'the capture of the page, not the preview copy');
+  assert.equal(f.db.get('SELECT kind FROM assets WHERE id = ?', scenes.ctx.broll.assetId).kind, 'page_still');
+  assert.equal(scenes.opinion.broll.kind, 'motion');
+  assert.equal(scenes.opinion.broll.motion.type, 'big');
+  assert.ok(validatePackage(currentVersion(f.db, f.id).package).ok);
+});
+
+test('the looks stay as they were and no shot job is made (only the render)', async () => {
+  const f = await readyVideo();
+  const rows = JSON.stringify(listRows(f.db, f.id));
+  const shotJobs = () => f.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'shot.render'").n;
+  const before = shotJobs();
+  assert.equal((await f.apply()).status, 202);
+  assert.equal(JSON.stringify(listRows(f.db, f.id)), rows);
+  assert.equal(shotJobs(), before);
+});
+
+test('laptop only: from the phone it is 403, and the phone rule blocks the route as well', async () => {
+  const f = await readyVideo();
+  assert.equal(phoneBlocked('POST', `/api/content/${f.id}/looks/apply`), true);
+  const error = await refused(f, { revs: await f.revs() }, 403, undefined, { phone: true });
+  assert.equal(error.code, 'laptop_only');
+});
+
+test('the body is strict: revs are needed, no other key, confirm is true or false, the revs are whole numbers', async () => {
+  const f = await readyVideo();
+  const revs = await f.revs();
+  for (const body of [{}, { revs, extra: 1 }, { revs, confirm: 'yes' }, { revs: { hook: 'x' } }, { revs: [1] }, { revs: { hook: -1 } }]) {
+    await refused(f, body, 422);
+  }
+  assert.equal((await f.apply({ revs, confirm: false })).status, 202);
+});
+
+test('stale revs: a line that changed in another window is a 409 with the same words as Mix', async () => {
+  const f = await readyVideo();
+  const revs = await f.revs();
+  f.setLook('opinion', 'face');
+  const error = await refused(f, { revs }, 409, /changed in another window/);
+  assert.equal(error.message, 'The looks changed in another window. Reload.');
+});
+
+test('a shot job still waiting or running is a 409 that names its shot', async () => {
+  const f = await readyVideo();
+  const hash = lineHash(f.pkg.scenes[1].narration);
+  shotJob(f.db, { contentId: f.id, lineId: 'ctx', look: 'screen', textHash: hash, status: 'running' });
+  await refused(f, { revs: await f.revs() }, 409, /Shot 2 is still being made/);
+});
+
+test('the checks run in order: stale revs first, then an active job, then a shot not made', async () => {
+  const f = await readyVideo();
+  f.setLook('opinion', 'screen'); // not made: no picture for it
+  const staleRevs = { hook: 0, ctx: 0, opinion: 0 };
+  assert.match((await refused(f, { revs: staleRevs }, 409)).message, /changed in another window/);
+  const waiting = shotJob(f.db, { contentId: f.id, lineId: 'hook', look: 'face', textHash: lineHash(f.pkg.scenes[0].narration), status: 'queued' });
+  assert.match((await refused(f, { revs: await f.revs() }, 409)).message, /Shot 1 is still being made/);
+  f.db.run("UPDATE jobs SET status = 'cancelled' WHERE id = ?", waiting);
+  assert.equal((await refused(f, { revs: await f.revs() }, 409)).message, 'Shot 3 is not made yet.');
+});
+
+test('shots not made yet are listed by number; a line with no look counts as not made', async () => {
+  const f = setup();
+  f.setLook('hook', 'face');
+  f.setLook('ctx', 'screen'); // no picture yet
+  // 'opinion' has no look at all
+  const error = await refused(f, { revs: await f.revs() }, 409, /^Shots 2 and 3 are not made yet\.$/);
+  assert.equal(error.code, 'shots_not_made');
+});
+
+test('3D, Paper drawing and AI clip are refused with a plain reason naming the shot; nothing is dropped', async () => {
+  const f = await readyVideo();
+  f.setLook('opinion', '3d');
+  const error = await refused(f, { revs: await f.revs() }, 409, /^Shot 3 uses 3D, which cannot go into the video yet\. Choose Your face, Text card or Real screen for it\.$/);
+  assert.equal(error.code, 'look_unsupported');
+  f.setLook('opinion', 'riso');
+  await refused(f, { revs: await f.revs() }, 409, /Shot 3 uses Paper drawing/);
+  f.setLook('opinion', 'clip');
+  await refused(f, { revs: await f.revs() }, 409, /Shot 3 uses AI clip/);
+});
+
+test('a shot not made comes before a look that cannot go in (the order of the checks)', async () => {
+  const f = await readyVideo();
+  f.setLook('opinion', '3d');
+  f.setLook('hook', 'screen'); // Real screen, not made
+  await refused(f, { revs: await f.revs() }, 409, /^Shot 1 is not made yet\.$/);
+});
+
+test('an approved video asks first: needs_confirm says the OK is taken back, and nothing changes', async () => {
+  const f = await readyVideo();
+  const version = currentVersion(f.db, f.id);
+  f.db.run('UPDATE content_items SET approved_version_id = ? WHERE id = ?', version.id, f.id);
+  f.db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES ('apr_d8', ?, ?, 'h', 'approved', 'owner', ?)", f.id, version.id, nowIso());
+  const error = await refused(f, { revs: await f.revs() }, 409, /needs a new OK/);
+  assert.equal(error.code, 'needs_confirm');
+  assert.doesNotMatch(error.message, /scheduled post/);
+});
+
+test('an approved and scheduled video: the warning also says the scheduled post will stop; confirm: true goes on and takes the OK back', async () => {
+  const f = await readyVideo();
+  const old = approveAndSchedule(f);
+  const error = await refused(f, { revs: await f.revs() }, 409, /needs a new OK\. Your scheduled post will stop\./);
+  assert.equal(error.code, 'needs_confirm');
+  const versions = f.versions();
+  const reply = await f.apply({ revs: await f.revs(), confirm: true });
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.equal(f.versions(), versions + 1, 'exactly one version');
+  assert.equal(f.db.get('SELECT approved_version_id AS v FROM content_items WHERE id = ?', f.id).v, null);
+  assert.ok(f.db.get('SELECT revoked_at FROM approvals WHERE content_id = ?', f.id).revoked_at);
+  assert.equal(f.db.get("SELECT state FROM posts WHERE id = 'pst_d2'").state, 'cancelled');
+  assert.notEqual(currentVersion(f.db, f.id).id, old.id);
+});
+
+test('a video that is not approved takes confirm: true without any warning (it is just not needed)', async () => {
+  const f = await readyVideo();
+  assert.equal((await f.apply({ revs: await f.revs(), confirm: true })).status, 202);
+});
+
+test('a video from his recording is not made shot by shot: 409 not_make_video; an unknown video is 404', async () => {
+  const r = recordingVideo();
+  const router = createRouter();
+  registerLooksMake(router, { db: r.db, getSettings: () => r.settings, secrets: { has: () => false }, log: quiet }, { checks: () => OK_CHECKS, deps: SIGNAL_DEPS });
+  const reply = await call(router, 'POST', `/api/content/${r.id}/looks/apply`, { revs: {} });
+  assert.equal(reply.status, 409);
+  assert.equal(reply.body.error.code, 'not_make_video');
+  assert.equal((await call(router, 'POST', '/api/content/nope/looks/apply', { revs: {} })).status, 404);
+});
+
+test('when the render must wait for his recording the version is still made: job is null', async () => {
+  const f = setup({ presenter: { mode: 'camera', assetId: null } });
+  for (const lineId of ['hook', 'ctx', 'opinion']) f.setLook(lineId, 'text');
+  const reply = await f.apply();
+  assert.equal(reply.status, 202, JSON.stringify(reply.body));
+  assert.equal(reply.body.data.versionId, currentVersion(f.db, f.id).id);
+  assert.equal(reply.body.data.job, null);
+  assert.equal(f.renders().length, 0);
+  assert.match(f.db.get('SELECT state_reason FROM content_items WHERE id = ?', f.id).state_reason, /Waiting for your camera clip/);
+});
+
+test('a Real screen shot whose capture is gone from the video: 409 no_page_for_line, nothing is written', async () => {
+  const f = await readyVideo();
+  f.db.run("DELETE FROM assets WHERE kind = 'page_still'");
+  const error = await refused(f, { revs: await f.revs() }, 409, /^Shot 2 has no captured page to show\.$/);
+  assert.equal(error.code, 'no_page_for_line');
+});
+
+test('a video that is already posted is not changed: 409', async () => {
+  const f = await readyVideo();
+  f.db.run("UPDATE content_items SET state = 'published' WHERE id = ?", f.id);
+  const error = await refused(f, { revs: await f.revs() }, 409);
+  assert.equal(error.code, 'ended');
+});

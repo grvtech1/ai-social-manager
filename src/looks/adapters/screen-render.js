@@ -21,7 +21,7 @@ function ownPicture(db, scene) {
 }
 
 /** The first page choice the rules accept for this line: a source that quotes it word for word, the quote highlighted. */
-function pageChoice(pkg, evidenceById, sceneId) {
+export function pageChoice(pkg, evidenceById, sceneId) {
   const ctx = pointContexts(pkg, evidenceById).find((c) => c.scene.id === sceneId);
   for (const proof of (ctx?.proofs ?? []).filter((p) => p.quote && p.sourceId)) {
     const line = highlightLine(proof.quote, proof.found);
@@ -32,7 +32,7 @@ function pageChoice(pkg, evidenceById, sceneId) {
   return null;
 }
 
-const evidenceMap = (db, pkg) => Object.fromEntries(evidenceByIds(db, [...new Set(pkg.sources.map((s) => s.evidenceId).filter(Boolean))]).map((e) => [e.id, e]));
+export const evidenceMap = (db, pkg) => Object.fromEntries(evidenceByIds(db, [...new Set(pkg.sources.map((s) => s.evidenceId).filter(Boolean))]).map((e) => [e.id, e]));
 
 export async function renderScreen({ db, log = () => {} }, shot, { pkg, scene, capture }) {
   const own = ownPicture(db, scene);

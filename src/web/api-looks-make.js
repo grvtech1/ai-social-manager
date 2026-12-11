@@ -1,13 +1,15 @@
-// The Make screen's routes (P1D D2). A look is never part of the script version: none of these adds a version, makes a job or
-// touches an approval.
+// The Make screen's routes (P1D D2, D8). A look is not part of the script version: only Apply adds a version (and takes an approval
+// back); the reads, Mix and One look never add a version, make a job or touch an approval.
 //   GET  /api/content/:id/make              the whole screen in one read (phone allowed: it only reads)
 //   GET  /api/content/:id/looks/estimates   minutes for every look of every line, from his own history (phone allowed)
 //   POST /api/content/:id/looks/mix         { mode: 'mix' } or { mode: 'one', look }, plus { revs } -> 201 { lines, pickId, skipped, notes }
-// Mix and One look are the laptop's job (src/web/phone.js blocks /looks/* writes; checked here too). CSRF and the
+//   POST /api/content/:id/looks/apply       { revs, confirm? } -> 202 { versionId, job }: the ONE new version of the video (Next: Post)
+// Mix, One look and Apply are the laptop's job (src/web/phone.js blocks /looks/* writes; checked here too). CSRF and the
 // { ok, data, error } envelope come from the router and the guard.
 import { z } from 'zod';
 import { AppError, invalid } from '../core/errors.js';
 import { paths } from '../config.js';
+import { applyLooksToVideo } from '../looks/apply-service.js';
 import { LOOK_KEYS } from '../looks/catalog.js';
 import { estimatesView, makeState } from '../looks/make-state.js';
 import { mixOrOne } from '../looks/mix-service.js';
@@ -55,6 +57,16 @@ function parseMixBody(raw) {
   return Object.freeze({ mode, look, revs: parseRevs(revs) });
 }
 
+const ApplyBody = z.object({ revs: z.unknown(), confirm: z.boolean().optional() }).strict();
+
+function parseApplyBody(raw) {
+  const parsed = ApplyBody.safeParse(raw);
+  if (!parsed.success) throw invalid('Send the revision of each line, and confirm true or false', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+  // The looks are put into the video exactly as the screen showed them: without the revisions a pick made in another window could be lost.
+  if (parsed.data.revs === undefined) throw invalid('Next: Post needs the revision of each line the screen showed. Reload the page and try again.');
+  return Object.freeze({ revs: parseRevs(parsed.data.revs), confirm: parsed.data.confirm === true });
+}
+
 const idOf = (id) => {
   if (!ID.test(id)) throw invalid('That is not a video of this app.');
   return id;
@@ -92,6 +104,14 @@ export function registerLooksMake(router, { db, getSettings, secrets, log }, { c
     idOf(id);
     const body = parseMixBody(await readJson(req, BODY_LIMIT));
     ok(res, await mixOrOne(ctx(), id, body, { checks: checksNow(), deps: reads }), 201);
+  });
+
+  // "Next: Post": the one write that makes a version (the OK is taken back, so it asks first: 409 needs_confirm, then confirm: true).
+  router.post('/api/content/:id/looks/apply', async (req, res, { id }) => {
+    laptopOnly(req);
+    idOf(id);
+    const body = parseApplyBody(await readJson(req, BODY_LIMIT));
+    ok(res, await applyLooksToVideo(ctx(), id, body, { checks: checksNow(), deps: reads }), 202);
   });
 
   // What the shot routes (api-shots-make.js) share with these: the same PC checks and the same minute-long reads.
