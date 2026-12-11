@@ -71,7 +71,7 @@ test('listExtras: the topic title when the video came from a topic, and every fi
   assert.equal(c6.topic, 'Hackers disrupt refrigeration systems');
   assert.equal(out.find((i) => i.id === 'c1').topic, null);
   for (const [i, row] of out.entries()) {
-    const { coverUrl, renderedAt, topic, approvalId, editable, ...rest } = row;
+    const { coverUrl, renderedAt, topic, approvalId, editable, fromRecording, ...rest } = row;
     assert.deepEqual(rest, items[i], 'the original row, unchanged, in the same order');
   }
   assert.notEqual(out, items, 'a new array; the rows given are not edited');
@@ -95,6 +95,23 @@ test('listExtras: editable = the Edit screen can open it (current version from h
   assert.equal(byId.c5.editable, false, 'an empty package');
   db.run("UPDATE content_versions SET package_json = '{not json' WHERE id = 'v5-1'");
   assert.equal(listExtras(db, listContent(db), paths.data).find((i) => i.id === 'c5').editable, false, 'a damaged package: not editable, no error');
+});
+
+test('listExtras: fromRecording = the current version starts from his recording (a lines video from a script is editable but is not one)', (t) => {
+  const { db, cleanup } = seed();
+  t.after(cleanup);
+  const pkg = (id, value) => db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify(value), id);
+  pkg('v1-1', { generation: { method: 'manual', provider: 'recording' }, takePlan: { engine: 'points' } });
+  pkg('v2-1', { generation: { method: 'ai', provider: 'openai' }, takePlan: { engine: 'lines', lines: [] } });
+  pkg('v3-1', { generation: { method: 'ai', provider: 'recording' } });
+  const byId = Object.fromEntries(listExtras(db, listContent(db), paths.data).map((i) => [i.id, i]));
+  assert.equal(byId.c1.fromRecording, true, 'his recording');
+  assert.equal(byId.c2.fromRecording, false, 'a lines video from a script');
+  assert.equal(byId.c3.fromRecording, false, 'not a manual recording');
+  assert.equal(byId.c4b.fromRecording, false, 'no version yet');
+  assert.equal(byId.c5.fromRecording, false, 'an empty package');
+  db.run("UPDATE content_versions SET package_json = '{not json' WHERE id = 'v1-1'");
+  assert.equal(listExtras(db, listContent(db), paths.data).find((i) => i.id === 'c1').fromRecording, false, 'a damaged package: no error');
 });
 
 test('listExtras: four queries for the whole list, and none for an empty one', (t) => {

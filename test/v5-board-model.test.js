@@ -71,6 +71,14 @@ test('a row says whether the Edit screen can open it (GET /api/content editable:
   assert.equal(rows.find((r) => r.id === 'c').editable, false, 'only a real true');
 });
 
+test('a row says whether the video starts from his recording (GET /api/content fromRecording): only a real true', () => {
+  const videos = buildVideos({ items: [item('a', 'rendered', { editable: true, fromRecording: true }), item('b', 'rendered', { editable: true }), item('c', 'rendered', { fromRecording: 'yes' })] });
+  const rows = buildBoard(videos).columns[1].rows;
+  assert.equal(rows.find((r) => r.id === 'a').fromRecording, true);
+  assert.equal(rows.find((r) => r.id === 'b').fromRecording, false, 'a lines video from a script');
+  assert.equal(rows.find((r) => r.id === 'c').fromRecording, false, 'only a real true');
+});
+
 test('only a same-origin cover reaches a row', () => {
   const videos = buildVideos({ items: [item('a', 'approved', { coverUrl: '/files/media/a/cover.png' }), item('b', 'approved', { coverUrl: 'https://evil.example/x.png' })] });
   const rows = buildBoard(videos).columns[2].rows;

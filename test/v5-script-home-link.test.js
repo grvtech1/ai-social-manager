@@ -23,9 +23,15 @@ test('a Scripts column video that Edit can open (his recording) keeps its Edit l
   assert.doesNotMatch(out, /#\/script\//);
 });
 
-test('the other columns are as before: Ready links to Post, Being made links to Edit only when Edit can open it, Posted has no link', () => {
+test('the other columns: Ready links to Post, Posted has no link', () => {
   assert.match(String(boardView(board('ready', [row({ stage: 'ready' })]))), /href="#\/post\/cnt_1"/);
-  assert.match(String(boardView(board('making', [row({ stage: 'editing', editable: true })]))), /href="#\/edit\/cnt_1"/);
-  assert.doesNotMatch(String(boardView(board('making', [row({ stage: 'editing' })]))), /href="#\//);
   assert.doesNotMatch(String(boardView(board('posted', [row({ stage: 'live' })]))), /href="#\//);
+});
+
+test('Being made links to the Make screen (P1D D8); a video from his recording keeps its Edit link', () => {
+  assert.match(String(boardView(board('making', [row({ id: 'cnt_a&1', stage: 'editing' })]))), /<a class="vl" href="#\/make\/cnt_a%261">A script<\/a>/);
+  assert.match(String(boardView(board('making', [row({ stage: 'editing', editable: true })]))), /href="#\/make\/cnt_1"/, 'a lines video from a script: Make');
+  const rec = String(boardView(board('making', [row({ stage: 'editing', editable: true, fromRecording: true })])));
+  assert.match(rec, /href="#\/edit\/cnt_1"/);
+  assert.doesNotMatch(rec, /#\/make\//);
 });
