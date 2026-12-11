@@ -1,0 +1,94 @@
+// App v5 P1B (PR B5): the controller's ask box and state fixes. Both write a NEW script (regenerate: a new version, the OK is taken
+// back), so both ask first; then the job is watched every pollMs for at most maxPolls rounds (the way the other pollers do), the new
+// script is read, and its lines are planned (once). The ask box is not the editor chat: that one only moves layouts and pages.
+import { STRINGS } from '../../strings/en.js';
+import { plainError } from './script.api.js';
+import { checkAsk, ASK_CHIPS } from './ask.model.js';
+import { selector } from './ctl.context.js';
+
+const stillWriting = STRINGS.script.ask.stillWriting;
+
+export function askActions(ctx, looks) {
+  /** Resolves 'done' when the job is no longer running, 'timeout' after maxPolls rounds, 'stopped' when the screen closed. */
+  const waitForJob = () => new Promise((resolve) => {
+    const round = (n) => {
+      ctx.timer = ctx.timers.set(async () => {
+        if (!ctx.alive) { resolve('stopped'); return; }
+        try {
+          const answer = await ctx.calls.looks(ctx.id);
+          if (answer?.script?.state !== 'writing') { resolve('done'); return; }
+        } catch { /* one look failed: the next round tries again */ }
+        if (n + 1 >= ctx.maxPolls) resolve('timeout');
+        else round(n + 1);
+      }, ctx.pollMs);
+    };
+    round(0);
+  });
+
+  /** After a job: read the new script, and plan its lines once. Returns false when it ended without a new script. */
+  async function finishJob(outcome, errorKey) {
+    if (outcome === 'stopped' || !ctx.alive) return;
+    if (outcome === 'timeout') { ctx.update({ askBusy: false, stateBusy: false, [errorKey]: stillWriting }); return; }
+    ctx.planTried = false;
+    await ctx.reload();
+    if (!ctx.alive) return;
+    ctx.update({ askBusy: false, stateBusy: false, askText: '', askStep: 'edit', fixStep: null, undone: false, noteMessage: '', noteError: '' });
+    await looks.maybePlan();
+  }
+
+  /** who: 'ask' (the box under the lines) or 'fix' (the state panel's button). instructions: his words, or none. */
+  async function rewrite(instructions, who) {
+    const busy = who === 'ask' ? 'askBusy' : 'stateBusy';
+    const errorKey = who === 'ask' ? 'askError' : 'stateError';
+    ctx.update({ [busy]: true, [errorKey]: '', askStep: 'edit', fixStep: null });
+    try {
+      await ctx.calls.regenerate(ctx.id, instructions);
+    } catch (err) {
+      if (ctx.alive) ctx.update({ [busy]: false, [errorKey]: plainError(err) });
+      return;
+    }
+    await finishJob(await waitForJob(), errorKey);
+  }
+
+  /** A screen opened while the script is being written: watch the job, then show the script. */
+  async function watch() {
+    if (ctx.state?.script.state !== 'writing') return;
+    await finishJob(await waitForJob(), 'stateError');
+  }
+
+  const askInput = (text) => { ctx.ui = Object.freeze({ ...ctx.ui, askText: String(text) }); }; // no redraw: the caret stays where he types
+  const askChip = (i) => {
+    const chip = ASK_CHIPS[i];
+    if (!chip || !ctx.canWrite() || ctx.ui.askBusy) return;
+    ctx.focusSel = '#ask-text';
+    ctx.update({ askText: chip.text, askError: '', askStep: 'edit' });
+  };
+
+  function ask() {
+    if (!ctx.canWrite() || ctx.ui.askBusy) return;
+    const checked = checkAsk(ctx.ui.askText);
+    if (!checked.ok) { ctx.update({ askError: checked.error, askStep: 'edit' }); return; }
+    ctx.focusSel = selector('data-ask', 'confirm');
+    ctx.update({ askError: '', askStep: 'warn' });
+  }
+
+  /** Confirm of either strip: the ask box's, or the state panel's (Write the script, Try again). */
+  async function askConfirm() {
+    if (!ctx.canWrite()) return;
+    if (ctx.ui.askStep === 'warn' && !ctx.ui.askBusy) await rewrite(checkAsk(ctx.ui.askText).text, 'ask');
+    else if (ctx.ui.fixStep === 'warn' && !ctx.ui.stateBusy) await rewrite(undefined, 'fix');
+  }
+
+  const askCancel = () => ctx.update({ askStep: 'edit', fixStep: null });
+
+  /** The state panel's button: write, retry (a new script), or reload. A script that exists, or an OK, means the strip first. */
+  async function fix(action) {
+    if (action === 'reload') { await ctx.reload(); return; }
+    if (!ctx.canWrite() || ctx.ui.stateBusy || (action !== 'write' && action !== 'retry')) return;
+    const s = ctx.state;
+    if (s.script.state === 'ready' || s.approval.approved) { ctx.focusSel = selector('data-ask', 'confirm'); ctx.update({ fixStep: 'warn', stateError: '' }); return; }
+    await rewrite(undefined, 'fix');
+  }
+
+  return { watch, askInput, askChip, ask, askConfirm, askCancel, fix };
+}

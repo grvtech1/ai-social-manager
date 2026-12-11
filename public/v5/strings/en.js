@@ -303,6 +303,7 @@ export const STRINGS = Object.freeze({
       confirm: 'Write a new script',
       cancel: 'Keep this script',
       busy: 'Writing a new script...',
+      stillWriting: 'The script is still being written. Reload in a few minutes to see it.',
     }),
     hooks: Object.freeze({
       title: 'Pick a hook',

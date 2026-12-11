@@ -1,0 +1,189 @@
+// App v5 P1B (PR B5): the Script screen controller, the ask box, the state fixes and Next. Anything that writes a new script asks first
+// (it is a new version: the OK is taken back), then waits for the job the way the other pollers do (every 5 s, with an end).
+// The fake world's timers run only when the test says so.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeEnv, started, clone, FIXTURE, apiError, settle } from './v5-script-ctl-helpers.js';
+
+const noScript = (state, extra = {}) => ({ ...clone(FIXTURE.data), script: { state, error: state === 'failed' ? 'The AI did not answer in time.' : null, jobId: null }, lines: [], hooks: [], lineCount: 0, unplanned: 0, ...extra });
+const finish = (env) => { env.data = clone(FIXTURE.data); env.data.lines[0].look = null; env.data.lines[0].source = null; env.data.unplanned = 1; };
+
+test('the chips fill the box and keep the focus there; typing makes no redraw (the caret must stay where it is)', async () => {
+  const env = await started();
+  env.ctl.askChip(1);
+  assert.equal(env.ctl.ui.askText, 'Make it about 30 seconds.');
+  assert.equal(env.ctl.takeFocus(), '#ask-text');
+  const draws = env.redraws;
+  env.ctl.askInput('Use simpler words please');
+  assert.equal(env.ctl.ui.askText, 'Use simpler words please');
+  assert.equal(env.redraws, draws);
+});
+
+test('Send with nothing written says what to write; nothing is asked', async () => {
+  const env = await started();
+  env.ctl.askInput('   ');
+  env.ctl.ask();
+  assert.equal(env.ctl.ui.askError, 'Write what to change.');
+  assert.equal(env.ctl.ui.askStep, 'edit');
+  env.ctl.askInput('a'.repeat(601));
+  env.ctl.ask();
+  assert.equal(env.ctl.ui.askError, 'Use 600 letters at most.');
+});
+
+test('Send always asks first (a new script is a new version); Keep this script puts the strip away', async () => {
+  const env = await started();
+  env.ctl.askInput('Use simpler words.');
+  env.ctl.ask();
+  assert.equal(env.ctl.ui.askStep, 'warn');
+  assert.equal(env.ctl.ui.askError, '');
+  assert.equal(env.calls('regenerate').length, 0);
+  assert.equal(env.ctl.takeFocus(), '[data-ask="confirm"]');
+  env.ctl.askCancel();
+  assert.equal(env.ctl.ui.askStep, 'edit');
+  assert.equal(env.calls('regenerate').length, 0);
+  await env.ctl.askConfirm();
+  assert.equal(env.calls('regenerate').length, 0, 'a confirm with nothing waiting does nothing');
+});
+
+test('Write a new script: the words go to regenerate, the box shows it is writing, and it waits every 5 s until the job is done; then the new script is read and its lines are planned', async () => {
+  const env = await started();
+  const plans = env.calls('plan').length;
+  env.ctl.askInput('Use simpler words.');
+  env.ctl.ask();
+  const done = env.ctl.askConfirm();
+  await settle();
+  assert.deepEqual(env.calls('regenerate')[0], ['regenerate', 'cnt_1', 'Use simpler words.']);
+  assert.equal(env.ctl.ui.askBusy, true);
+  assert.equal(env.ctl.ui.askStep, 'edit');
+  await env.tick();
+  assert.equal(env.calls('looks').length, 1, 'one look at the job per round');
+  assert.equal(env.ctl.ui.askBusy, true, 'still writing');
+  finish(env);
+  await env.tick();
+  await done;
+  assert.equal(env.ctl.ui.askBusy, false);
+  assert.equal(env.ctl.ui.askText, '');
+  assert.equal(env.ctl.state.script.state, 'ready');
+  assert.equal(env.calls('plan').length, plans + 1, 'the new script gets its looks planned, once');
+});
+
+test('a job that takes too long: the box stops waiting and says to look again later (the job goes on)', async () => {
+  const env = await started();
+  env.ctl.askInput('Make it 30 s');
+  env.ctl.ask();
+  const done = env.ctl.askConfirm();
+  await settle();
+  await env.tick(); await env.tick(); await env.tick();
+  await done;
+  assert.equal(env.ctl.ui.askBusy, false);
+  assert.equal(env.ctl.ui.askError, 'The script is still being written. Reload in a few minutes to see it.');
+});
+
+test('a rewrite that cannot start shows the server\'s plain reason and the words stay in the box', async () => {
+  const env = await started({ impl: { regenerate: async () => { throw apiError('This video is scheduled', { status: 409, hint: 'Edit the script first.' }); } } });
+  env.ctl.askInput('Use simpler words.');
+  env.ctl.ask();
+  await env.ctl.askConfirm();
+  assert.equal(env.ctl.ui.askError, 'This video is scheduled Edit the script first.');
+  assert.equal(env.ctl.ui.askBusy, false);
+  assert.equal(env.ctl.ui.askText, 'Use simpler words.');
+});
+
+test('the phone cannot ask, confirm, fix or go to Make', async () => {
+  const env = await started({ data: { ...clone(FIXTURE.data), canWrite: false } });
+  env.ctl.askInput('Use simpler words.');
+  env.ctl.ask();
+  await env.ctl.askConfirm();
+  await env.ctl.fix('write');
+  env.ctl.next();
+  assert.equal(env.ctl.ui.askStep, 'edit');
+  assert.equal(env.calls('regenerate').length, 0);
+  assert.deepEqual(env.went, []);
+});
+
+test('Write the script on a video with no script and no OK: no strip, regenerate with no instructions, then it waits', async () => {
+  const env = await started({ data: noScript('none') });
+  const done = env.ctl.fix('write');
+  await settle();
+  assert.deepEqual(env.calls('regenerate')[0].slice(0, 2), ['regenerate', 'cnt_1']);
+  assert.equal(env.calls('regenerate')[0][2], undefined, 'no instructions');
+  assert.equal(env.ctl.ui.stateBusy, true);
+  finish(env);
+  await env.tick();
+  await done;
+  assert.equal(env.ctl.ui.stateBusy, false);
+  assert.equal(env.ctl.state.script.state, 'ready');
+});
+
+test('Try again on a failed script of an approved video asks first (the new script is a new version); then it writes', async () => {
+  const env = await started({ data: noScript('failed'), approved: true });
+  await env.ctl.fix('retry');
+  assert.equal(env.ctl.ui.fixStep, 'warn');
+  assert.equal(env.calls('regenerate').length, 0);
+  assert.equal(env.ctl.takeFocus(), '[data-ask="confirm"]');
+  const done = env.ctl.askConfirm();
+  await settle();
+  assert.equal(env.calls('regenerate').length, 1);
+  assert.equal(env.ctl.ui.fixStep, null);
+  finish(env);
+  await env.tick();
+  await done;
+  assert.equal(env.ctl.state.script.state, 'ready');
+});
+
+test('Try again on a READY script with no lines replaces a script: it always asks first, even with no OK; Keep this script calls nothing', async () => {
+  const env = await started({ data: noScript('ready') });
+  await env.ctl.fix('retry');
+  assert.equal(env.ctl.ui.fixStep, 'warn');
+  assert.equal(env.calls('regenerate').length, 0);
+  env.ctl.askCancel();
+  assert.equal(env.ctl.ui.fixStep, null);
+  assert.equal(env.calls('regenerate').length, 0);
+});
+
+test('a fix that cannot start shows the reason in the state panel', async () => {
+  const env = await started({ data: noScript('none'), impl: { regenerate: async () => { throw apiError('The topic is missing.', { status: 422 }); } } });
+  await env.ctl.fix('write');
+  assert.equal(env.ctl.ui.stateError, 'The topic is missing.');
+  assert.equal(env.ctl.ui.stateBusy, false);
+});
+
+test('Reload reads the script again', async () => {
+  const env = await started({ data: noScript('writing') });
+  const loads = env.calls('load').length;
+  await env.ctl.fix('reload');
+  assert.equal(env.calls('load').length, loads + 1);
+});
+
+test('a screen opened while the script is being written watches the job and shows the script when it is done', async () => {
+  const env = await started({ data: noScript('writing') });
+  assert.equal(env.timers.length, 1, 'one timer waiting');
+  finish(env);
+  await env.tick();
+  assert.equal(env.ctl.state.script.state, 'ready');
+  assert.equal(env.calls('plan').length, 1);
+});
+
+test('closing the screen stops the waiting: no more calls, no redraw', async () => {
+  const env = await started({ data: noScript('writing') });
+  env.ctl.stop();
+  const calls = env.log.length;
+  const draws = env.redraws;
+  await env.tick();
+  assert.equal(env.log.length, calls);
+  assert.equal(env.redraws, draws);
+});
+
+test('Next: Make opens the video page for this id; refused while a hook, a look or a rewrite is being saved', async () => {
+  const env = await started();
+  env.ctl.next();
+  assert.deepEqual(env.went, ['/?ui=2#/videos/cnt_1']);
+  const busy = makeEnv();
+  await busy.ctl.start();
+  busy.ctl.askInput('x');
+  busy.ctl.ask();
+  busy.ctl.askConfirm();
+  await settle();
+  busy.ctl.next();
+  assert.deepEqual(busy.went, [], 'a new script is being written: do not leave');
+});

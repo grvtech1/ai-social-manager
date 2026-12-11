@@ -2,14 +2,17 @@
 // in one of its methods. It calls only what is handed in (`load`, `calls`, `timers`, `go`), draws only through `redraw`, and knows no
 // DOM: the route (script.route.js) turns events into these calls and the state into markup. Unit-tested with a fake world.
 import { linesWithoutLook } from './lines.model.js';
+import { makeHref } from './script.data.js';
 import { createContext } from './ctl.context.js';
 import { looksActions } from './ctl.looks.js';
 import { hooksActions } from './ctl.hooks.js';
+import { askActions } from './ctl.ask.js';
 
 export function createScriptController(deps) {
   const ctx = createContext(deps);
   const looks = looksActions(ctx);
   const hooks = hooksActions(ctx);
+  const asks = askActions(ctx, looks);
 
   /** Undo has one button for every AI pick: the hook pick's id goes to the hook, the rest are look plans. */
   const undo = (pickId) => (pickId && pickId === ctx.state?.hookPick?.undoId ? hooks.undoHook(pickId) : looks.undoLooks(pickId));
@@ -17,6 +20,14 @@ export function createScriptController(deps) {
   async function start() {
     if (!(await ctx.reload())) return;
     await looks.maybePlan();
+    asks.watch(); // not awaited: it waits for a job that is still running
+  }
+
+  /** Next: Make. Not while something is being saved or written: leaving then would lose the answer. */
+  function next() {
+    const u = ctx.ui;
+    if (!ctx.canWrite() || u.lineBusy !== null || u.hookBusy || u.askBusy || u.stateBusy || u.planning || u.noteBusy) return;
+    deps.go(makeHref(ctx.id));
   }
 
   return Object.freeze({
@@ -40,5 +51,12 @@ export function createScriptController(deps) {
     chooseHook: hooks.chooseHook,
     confirmHook: hooks.confirmHook,
     cancelHook: hooks.cancelHook,
+    askInput: asks.askInput,
+    askChip: asks.askChip,
+    ask: asks.ask,
+    askConfirm: asks.askConfirm,
+    askCancel: asks.askCancel,
+    fix: asks.fix,
+    next,
   });
 }
