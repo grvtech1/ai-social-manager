@@ -177,7 +177,7 @@ async function main() {
   const { settings } = loadSettings(db);
   const srv = await serve(db, settings);
   const S = {
-    db, settings, ...srv, before, after, pool: [], skips: {}, recording: null, targets: {}, touched: new Set(), sequence: 0,
+    db, settings, ...srv, before, after, pool: [], skips: {}, recording: null, targets: {}, touched: new Set(), usedFresh: new Set(), sequence: 0,
     currentVersion: (await mod('src/content/store.js')).currentVersion,
     renderScreen: (await mod('src/looks/adapters/screen-render.js')).renderScreen,
     validatePackage: (await mod('src/content/package-schema.js')).validatePackage,
@@ -459,6 +459,38 @@ async function flipLine(S, target) {
   return { line, to, make: (await S.api('GET', makeUrl(target.id))).body?.data };
 }
 
+/**
+ * A video no check has applied yet, with every line set to Text card so that apply has something to put in (checks 5 and 6 when no
+ * applied Your face video is there). `used` = ids already taken by an earlier fresh check. -> { id, make, what } or { why }.
+ */
+async function freshChange(S, used) {
+  const taken = new Set(Object.values(S.targets).map((t) => t?.id));
+  const seen = { applied: 0, notQuiet: 0, noText: 0, alreadyCards: 0, failed: 0 };
+  for (const it of S.pool) {
+    if (used.has(it.id) || taken.has(it.id)) { seen.applied += 1; continue; }
+    if (!quiet(it) || !usable(S, it)) { seen.notQuiet += 1; continue; }
+    if (it.make.availability?.text?.available === false) { seen.noText += 1; continue; }
+    const version = S.currentVersion(S.db, it.id);
+    const cards = (l) => S.shownLook(version.package.scenes.find((s) => s.id === l.lineId), null).look === 'text';
+    if (it.make.lines.every(cards)) { seen.alreadyCards += 1; continue; }
+    const { make, bad } = await pickLooks(S, it, it.make.lines.map(() => 'text'));
+    if (bad.length) { seen.failed += 1; continue; }
+    used.add(it.id);
+    S.touched.add(it.id);
+    return { id: it.id, make, what: `a full ${make.madeAs === 'ai' ? 'AI ' : ''}video not applied before, every line set to Text card` };
+  }
+  return { why: `no unapplied video with a changeable line among the ${S.pool.length} read (taken by earlier checks ${seen.applied}, with an OK or a schedule or not usable ${seen.notQuiet}, no Text card here ${seen.noText}, already all cards ${seen.alreadyCards}, looks could not be set ${seen.failed})` };
+}
+
+/** The video for check 5 or 6: a line of an applied Your face video flipped, else a fresh video set to Text card. */
+async function changeable(S, used) {
+  const target = flipTarget(S);
+  const flip = target ? await flipLine(S, target) : { why: 'no applied Your face video' };
+  if (!flip.why) return { id: target.id, make: flip.make, what: `an applied video, line ${flip.line.lineId} -> ${flip.to}` };
+  const fresh = await freshChange(S, used);
+  return fresh.why ? { why: `${flip.why}; ${fresh.why}` } : fresh;
+}
+
 /** An OK on the current version and a post of it, as the app writes them (on the copy only). */
 function approveAndPost(S, id, { platform, state }) {
   const { db } = S;
@@ -476,12 +508,10 @@ function approveAndPost(S, id, { platform, state }) {
 // ---- 5. approved and scheduled: ask first, then take the OK back and stop the schedule
 async function confirmCheck(S, id) {
   const { db, api } = S;
-  const target = flipTarget(S);
-  if (!target) return skip(id, 'no applied video with Your face and Text card lines to change');
-  const flip = await flipLine(S, target);
-  if (flip.why) return skip(id, `${target.id}: ${flip.why}`);
+  const target = await changeable(S, S.usedFresh);
+  if (target.why) return skip(id, target.why);
   const { approval, post } = approveAndPost(S, target.id, { platform: 'youtube', state: 'scheduled' });
-  const revs = revsOf(flip.make.lines);
+  const revs = revsOf(target.make.lines);
   const state = stateOf(db, target.id);
   const versions = versionsOf(db, target.id);
   const ask = await api('POST', applyUrl(target.id), { revs });
@@ -501,18 +531,16 @@ async function confirmCheck(S, id) {
   if (posted?.state !== 'cancelled') bad.push(`the local schedule is ${posted?.state}, not cancelled`);
   if (db.all('SELECT id FROM jobs WHERE idempotency_key = ?', `render:${now.id}`).length !== 1) bad.push('no single render job for the new version');
   S.touched.add(target.id);
-  check(id, bad.length === 0, `${target.id} (line ${flip.line.lineId} -> ${flip.to}): without confirm ${errOf(ask)}, nothing written; with confirm ${go.status}, new version ${go.body?.data?.versionId}, OK taken back (approved_version_id null, approval revoked), post ${post} now ${posted?.state}${problems(bad)}`);
+  check(id, bad.length === 0, `${target.id} (${target.what}, approved with a local scheduled post): without confirm ${errOf(ask)}, nothing written; with confirm ${go.status}, new version ${go.body?.data?.versionId}, OK taken back (approved_version_id null, approval revoked), post ${post} now ${posted?.state}${problems(bad)}`);
 }
 
 // ---- 6. a post that is already on the platform's side: never, not even with confirm
 async function inFlightCheck(S, id) {
   const { db, api } = S;
-  const target = flipTarget(S);
-  if (!target) return skip(id, 'no applied video with Your face and Text card lines to change');
-  const flip = await flipLine(S, target);
-  if (flip.why) return skip(id, `${target.id}: ${flip.why}`);
+  const target = await changeable(S, S.usedFresh); // a separate fresh video from check 5 when no applied Your face video is there
+  if (target.why) return skip(id, target.why);
   approveAndPost(S, target.id, { platform: 'youtube', state: 'scheduled_remote' });
-  const revs = revsOf(flip.make.lines);
+  const revs = revsOf(target.make.lines);
   const state = stateOf(db, target.id);
   const bad = [];
   const answers = [];
@@ -523,7 +551,7 @@ async function inFlightCheck(S, id) {
     if (r.body?.error?.details?.state !== 'scheduled_remote') bad.push(`details ${JSON.stringify(r.body?.error?.details)}`);
     if (stateOf(db, target.id) !== state) bad.push(`${body.confirm ? 'with' : 'without'} confirm: something was written`);
   }
-  check(id, bad.length === 0, `${target.id} (a change is waiting, a youtube post is scheduled_remote): ${answers.join(' | ')}; nothing written either time${problems(bad)}`);
+  check(id, bad.length === 0, `${target.id} (${target.what}; a youtube post is scheduled_remote): ${answers.join(' | ')}; nothing written either time${problems(bad)}`);
 }
 
 // ---- 7. the page capture is gone: 409 no_page_for_line and the shots named
