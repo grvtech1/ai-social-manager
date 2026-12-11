@@ -39,12 +39,20 @@ function assertFresh(lines, revs) {
   if (!same) throw conflict(STALE, 'Reload the page to see the latest looks.');
 }
 
-/** The lines as mixLooks reads them. A line with no look yet takes the look the Script plan would give it (nothing is written for that). */
+/**
+ * The lines as mixLooks reads them. A line with no look yet takes the look the Script plan would give it (nothing is written for
+ * that). Real screen needs a page to show, and that is per line: a line whose scene has no page may not get it, however many
+ * pages the video has as sources (the shot maker would have nothing to capture).
+ */
 function mixLines(version, view) {
+  const scenes = new Map(version.package.scenes.map((s) => [s.id, s]));
   const planned = new Map(planLooks({ scenes: version.package.scenes, storyboard: version.package.storyboard ?? null, rows: [] }).map((e) => [e.lineId, e.look]));
-  return view.lines.map((l) => (l.look
-    ? { lineId: l.lineId, role: l.role, look: l.look, source: l.source }
-    : { lineId: l.lineId, role: l.role, look: planned.get(l.lineId) ?? null, source: planned.has(l.lineId) ? 'ai' : null }));
+  return view.lines.map((l) => {
+    const not = scenes.get(l.lineId)?.broll?.kind === 'page' ? [] : ['screen'];
+    return l.look
+      ? { lineId: l.lineId, role: l.role, look: l.look, source: l.source, not }
+      : { lineId: l.lineId, role: l.role, look: planned.get(l.lineId) ?? null, source: planned.has(l.lineId) ? 'ai' : null, not };
+  });
 }
 
 /** What each mode writes: the rule's answer and how it is written. */

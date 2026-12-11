@@ -8,7 +8,7 @@ import { checkUndo } from '../ai-picks/undo.js';
 import { looksAvailability } from './availability.js';
 import { LOOK_KEYS } from './catalog.js';
 import { estimateLook } from './estimate.js';
-import { lookSamples } from './history.js';
+import { allSamples } from './history.js';
 import { makeSignals } from './make-signals.js';
 import { voiceOf } from './make-voice.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
@@ -43,18 +43,17 @@ function timedLines(view, voice) {
     const end = measured ? round2(measured[i].end) : Math.max(start, view.lines[i + 1]?.at ?? seconds ?? start);
     return freeze({
       lineId: line.lineId, n: line.n, role: line.role, text: line.narration, start, end, timeApprox: !measured,
-      look: line.look, source: line.source, reason: line.reason, rev: line.rev, frame: line.frame, samples: freeze({}), pickId: line.pickId,
+      look: line.look, source: line.source, reason: line.reason, rev: line.rev, frame: line.frame, pickId: line.pickId,
     });
   });
   return { lines: freeze(lines), seconds };
 }
 
-/** { lineId, byLook: { look: estimate } } for every line and every look, from the finished runs only. */
-function estimateRows(db, lines) {
-  const samples = new Map(LOOK_KEYS.map((look) => [look, lookSamples(db, look)]));
+/** { lineId, byLook: { look: estimate } } for every line and every look, from the finished runs only (`samples` = allSamples). */
+function estimateRows(lines, samples) {
   return freeze(lines.map((line) => freeze({
     lineId: line.lineId,
-    byLook: freeze(Object.fromEntries(LOOK_KEYS.map((look) => [look, estimateLook({ look, shotSeconds: line.end - line.start, samples: samples.get(look) })]))),
+    byLook: freeze(Object.fromEntries(LOOK_KEYS.map((look) => [look, estimateLook({ look, shotSeconds: line.end - line.start, samples: samples[look] })]))),
   })));
 }
 
@@ -78,11 +77,11 @@ function totalsOf(rows, shots) {
 }
 
 /** The timed lines, the voice, the shots, the queue and the estimates: what does not depend on this PC's checks. */
-function boardOf(ctx, contentId, view, pkg) {
+function boardOf(ctx, contentId, view, pkg, deps) {
   const { db, dataDir } = ctx;
   const voice = voiceOf(db, dataDir, contentId, pkg);
   const { lines, seconds } = timedLines(view, voice);
-  const rows = estimateRows(db, lines);
+  const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
   const minutesFor = (look, lineId) => {
     const minutes = rows.find((r) => r.lineId === lineId)?.byLook[look]?.minutes;
@@ -94,9 +93,9 @@ function boardOf(ctx, contentId, view, pkg) {
 }
 
 /** GET /api/content/:id/looks/estimates. */
-export function estimatesView(ctx, contentId) {
+export function estimatesView(ctx, contentId, deps) {
   const view = looksView(ctx, contentId, { canWrite: false });
-  return boardOf(ctx, contentId, view, readablePackage(ctx.db, view, contentId)).estimates;
+  return boardOf(ctx, contentId, view, readablePackage(ctx.db, view, contentId), deps).estimates;
 }
 
 const itemOf = (db, view, contentId) => {
@@ -117,7 +116,7 @@ function screenState(view, pkg) {
 /** GET /api/content/:id/make. `checks` = GET /api/preflight's checks, or null when they did not load. */
 export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
   const { view, pkg, availability } = await readEnvironment(ctx, contentId, { canWrite, checks, deps });
-  const board = boardOf(ctx, contentId, view, pkg);
+  const board = boardOf(ctx, contentId, view, pkg, deps);
   const { voice } = board;
   return freeze({
     item: itemOf(ctx.db, view, contentId),

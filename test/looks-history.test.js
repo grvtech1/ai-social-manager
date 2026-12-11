@@ -3,7 +3,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
-import { lookSamples } from '../src/looks/history.js';
+import { allSamples, lookSamples } from '../src/looks/history.js';
 import { estimateLook } from '../src/looks/estimate.js';
 import { HISTORY_KEEP } from '../src/looks/limits.js';
 import { LOOK_KEYS } from '../src/looks/catalog.js';
@@ -138,6 +138,24 @@ test('damaged JSON in a row is skipped, never thrown', () => {
   db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at, started_at, finished_at, result_json) VALUES ('job_bad', 'shot.render', '{not json', 'succeeded', ?, ?, ?, ?, ?, '{also bad')", iso(0), iso(0), iso(0), iso(1), iso(2));
   db.run("INSERT INTO ai_clip_runs (id, content_id, version_id, engine, model, status, tasks_json, created_at, updated_at, started_at, finished_at) VALUES ('acr_bad', 'c', 'v', 'e', 'm', 'done', 'nope', ?, ?, ?, ?)", iso(0), iso(0), iso(1), iso(2));
   for (const look of LOOK_KEYS) assert.deepEqual(lookSamples(db, look), []);
+});
+
+test('allSamples reads every table once: shot.render is one query for every look, and the answer equals lookSamples', () => {
+  const db = fresh();
+  job(db, 1, { ...shot('screen', 6), ran: [10, 12] });
+  job(db, 2, { ...shot('3d', 5), ran: [30, 40] });
+  job(db, 3, { ...shot('clip', 4), ran: [50, 52] });
+  clipRun(db, 4);
+  const sqls = [];
+  const spy = { ...db, all: (sql, ...p) => { sqls.push(sql); return db.all(sql, ...p); } };
+  const all = allSamples(spy);
+  assert.equal(sqls.filter((s) => s.includes("type = ?")).length, 2, 'one read of shot.render and one of engine.reels');
+  assert.equal(sqls.length, 4, 'shot.render, engine.reels, ai_clip_runs, riso_steps');
+  assert.deepEqual(Object.keys(all).sort(), [...LOOK_KEYS].sort());
+  for (const look of LOOK_KEYS) assert.deepEqual(all[look], lookSamples(db, look), look);
+  assert.equal(all.screen.length, 1);
+  assert.equal(all['3d'].length, 1);
+  assert.equal(all.clip.length, 2, 'a clip shot and a finished clip run');
 });
 
 test('reading changes nothing and the answer is frozen', () => {

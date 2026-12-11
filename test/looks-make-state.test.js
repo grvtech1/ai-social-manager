@@ -15,6 +15,7 @@ import { planScriptLooks, setOwnerLook } from '../src/looks/service.js';
 import { makeState } from '../src/looks/make-state.js';
 import { makeSignals, SHOT_ADAPTERS } from '../src/looks/make-signals.js';
 import { voiceOf } from '../src/looks/make-voice.js';
+import { SHOT_ADAPTERS as MAKERS } from '../src/looks/availability.js';
 import { recordingVideo } from './editor-ai-pass-helpers.js';
 import { OK_CHECKS, DISK_BLOCKED, SIGNAL_DEPS, setupScript, shotJob, voiceAsset, approveAndSchedule } from './looks-make-helpers.js';
 
@@ -36,7 +37,7 @@ test('the answer has the keys the Make screen reads, for a scripted video', asyn
   assert.deepEqual(d.looks.map((l) => l.key), LOOK_KEYS);
   assert.ok(f.lineIds.length >= 3);
   const line = d.lines[0];
-  assert.deepEqual(Object.keys(line).sort(), ['end', 'frame', 'lineId', 'look', 'n', 'pickId', 'reason', 'rev', 'role', 'samples', 'source', 'start', 'text', 'timeApprox']);
+  assert.deepEqual(Object.keys(line).sort(), ['end', 'frame', 'lineId', 'look', 'n', 'pickId', 'reason', 'rev', 'role', 'source', 'start', 'text', 'timeApprox']);
   assert.deepEqual([line.lineId, line.n, line.text, line.look, line.source, line.rev, line.pickId], ['s1', 1, textOf(f, 's1'), null, null, 0, null]);
   assert.deepEqual(Object.keys(line.frame).sort(), ['kind', 'real', 'text', 'url']);
   assert.deepEqual(Object.keys(d.availability).sort(), [...LOOK_KEYS].sort());
@@ -224,6 +225,36 @@ test('shots: queued, making, ready and failed come from the job rows; the queue 
   assert.deepEqual(d.queue, { running: 1, waiting: 1 });
 });
 
+test('shots: the jobs ahead of a shot never name another video: only what the screen needs (a count, and this video\'s own line)', async () => {
+  const f = setupScript();
+  pick(f, 's1', 'screen');
+  pick(f, 's2', 'screen');
+  const hash = (id) => lineHash(textOf(f, id));
+  const base = Date.now();
+  shotJob(f.db, { contentId: 'cnt_someone_elses', lineId: 'secret-line', look: 'screen', textHash: 'h', status: 'running', at: base - 4000 });
+  shotJob(f.db, { contentId: f.item.id, lineId: 's1', look: 'screen', textHash: hash('s1'), status: 'queued', at: base - 3000 });
+  shotJob(f.db, { contentId: f.item.id, lineId: 's2', look: 'screen', textHash: hash('s2'), status: 'queued', at: base - 2000 });
+  const by = Object.fromEntries((await state(f)).shots.map((s) => [s.lineId, s]));
+  assert.deepEqual(by.s1.ahead, [{ type: 'shot.render', contentId: '', lineId: null }], 'another video\'s job is a job, nothing more');
+  assert.deepEqual(by.s2.ahead, [{ type: 'shot.render', contentId: '', lineId: null }, { type: 'shot.render', contentId: f.item.id, lineId: 's1' }]);
+  assert.equal(JSON.stringify(by).includes('cnt_someone_elses') || JSON.stringify(by).includes('secret-line'), false);
+});
+
+test('shots: a paused job (it waits for D: or the disk) is shown as paused: no place in the queue, and it is not "ahead" of anyone', async () => {
+  const f = setupScript();
+  pick(f, 's1', 'screen');
+  pick(f, 's2', 'screen');
+  const hash = (id) => lineHash(textOf(f, id));
+  const base = Date.now();
+  shotJob(f.db, { contentId: f.item.id, lineId: 's1', look: 'screen', textHash: hash('s1'), status: 'paused', at: base - 3000 });
+  shotJob(f.db, { contentId: f.item.id, lineId: 's2', look: 'screen', textHash: hash('s2'), status: 'queued', at: base - 2000 });
+  const d = await state(f);
+  const by = Object.fromEntries(d.shots.map((s) => [s.lineId, s]));
+  assert.deepEqual([by.s1.state, by.s1.position, by.s1.ahead], ['paused', null, []]);
+  assert.deepEqual([by.s2.state, by.s2.position, by.s2.ahead], ['queued', 1, []], 'the paused job is not in front of it');
+  assert.deepEqual(d.queue, { running: 0, waiting: 1 });
+});
+
 test('shots: a job made for other words of the line, or for another look, is ignored', async () => {
   const f = setupScript();
   pick(f, 's2', 'screen');
@@ -281,6 +312,32 @@ test('an unknown video is a 404', async () => {
   await assert.rejects(() => makeState(f.ctx, 'cnt_nope', { canWrite: true, checks: OK_CHECKS, deps: SIGNAL_DEPS }), (e) => e.status === 404);
 });
 
+test('a line with no words has no time: a zero-length scene of an empty line is measured, of a spoken line it is not', () => {
+  const f = setupScript();
+  const spoken = (n) => ({ id: n, narration: `line ${n}` });
+  const pkg = { scenes: [spoken('a'), { id: 'b', narration: '' }, spoken('c')] };
+  const write = (scenes) => f.db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, voice_consent, platforms_allowed_json, content_id, created_at, meta_json) VALUES (?, 'voice_narration', 'x', 'v.wav', 'x', 'generated', 'owned', 1, '[]', ?, ?, ?)", newId('ast'), f.item.id, nowIso(), JSON.stringify({ narrationFingerprint: fingerprint(pkg), scenes }));
+  write([{ id: 'a', start: 0, end: 2 }, { id: 'b', start: 2, end: 2 }, { id: 'c', start: 2, end: 5 }]);
+  const empty = voiceOf(f.db, '.', f.item.id, pkg);
+  assert.deepEqual([empty.matches, empty.measured, empty.scenes.length], [true, true, 3]);
+  f.db.run('DELETE FROM assets WHERE content_id = ?', f.item.id);
+  write([{ id: 'a', start: 0, end: 2 }, { id: 'b', start: 2, end: 4 }, { id: 'c', start: 4, end: 4 }]);
+  const spokenZero = voiceOf(f.db, '.', f.item.id, pkg);
+  assert.deepEqual([spokenZero.matches, spokenZero.measured], [false, false], 'a spoken line cannot take no time');
+});
+
+test('a voice chosen by hand is found even when more than 20 newer narrations exist', () => {
+  const f = setupScript();
+  const first = voiceAsset(f.db, { contentId: f.item.id, ids: f.lineIds, fingerprint: fingerprint(f.pkg) });
+  f.db.run("UPDATE assets SET created_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", first);
+  for (let i = 0; i < 25; i += 1) voiceAsset(f.db, { contentId: f.item.id, ids: f.lineIds, fingerprint: 'another', name: `v${i}.wav` });
+  const pinned = { ...f.pkg, voice: { ...(f.pkg.voice ?? {}), narrationAssetId: first } };
+  const voice = voiceOf(f.db, '.', f.item.id, pinned);
+  assert.deepEqual([voice.assetId, voice.matches, voice.measured], [first, true, true]);
+  const other = voiceOf(f.db, '.', f.item.id, { ...f.pkg, voice: { narrationAssetId: 'ast_not_there' } });
+  assert.deepEqual([other.matches, other.measured], [false, false]);
+});
+
 test('a voice with an empty scene list is never "measured" (there is nothing to time)', () => {
   const f = setupScript();
   const empty = { scenes: [] };
@@ -300,6 +357,7 @@ test('signals: what the screen reads from the video and this PC', async () => {
     madeAs: 'face', hasFace: true, engineMissing: ['rhubarb'], risoPack: true, clipsToken: true, kaggleOver: true, hasSource: true, shotAdapters: ['face', 'text', 'screen'],
   });
   assert.deepEqual(SHOT_ADAPTERS, ['face', 'text', 'screen']);
+  assert.equal(SHOT_ADAPTERS, MAKERS, 'one list of the looks that have a shot maker, not two');
 });
 
 test('signals: no presenter = a full AI video; a page scene counts as a source; no sources = no page to show', async () => {

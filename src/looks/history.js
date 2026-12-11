@@ -6,7 +6,7 @@
 //   riso_steps         Paper drawing stills runs that finished: the run's time for each line
 // -> frozen [{ look, seconds?, ms, at }], oldest first, at most HISTORY_KEEP. Paper has no `seconds` (it is timed per line).
 import { parseJson } from '../core/util.js';
-import { isLook } from './catalog.js';
+import { LOOK_KEYS, isLook } from './catalog.js';
 import { HISTORY_KEEP } from './limits.js';
 
 const FETCH = HISTORY_KEEP * 2; // newest rows read from each table; bad rows are dropped before the cut to HISTORY_KEEP
@@ -33,11 +33,10 @@ const finishedJobs = (db, type) => db.all(
   type, FETCH_JOBS,
 );
 
-function shotJobs(db, look) {
-  return finishedJobs(db, 'shot.render')
-    .filter((r) => parseJson(r.payload_json, null)?.look === look)
-    .map((r) => sample(look, between(r.started_at, r.finished_at), r.finished_at, parseJson(r.result_json, null)?.seconds));
-}
+/** The shot.render rows (read once) that made this look. */
+const shotsOf = (rows, look) => rows
+  .filter((r) => parseJson(r.payload_json, null)?.look === look)
+  .map((r) => sample(look, between(r.started_at, r.finished_at), r.finished_at, parseJson(r.result_json, null)?.seconds));
 
 function engineRanges(db) {
   return finishedJobs(db, 'engine.reels').map((r) => {
@@ -68,16 +67,19 @@ function paperStills(db) {
   });
 }
 
-const SOURCES = Object.freeze({
-  screen: (db) => shotJobs(db, 'screen'),
-  '3d': (db) => [...shotJobs(db, '3d'), ...engineRanges(db)],
-  clip: (db) => [...shotJobs(db, 'clip'), ...clipRuns(db)],
-  riso: paperStills,
-});
+const newest = (found) => Object.freeze(found.filter(Boolean).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-HISTORY_KEEP));
 
-/** The finished runs of one look, oldest first (at most HISTORY_KEEP). Face and Text card are instant: no samples. */
-export function lookSamples(db, look) {
-  if (!isLook(look) || INSTANT.includes(look)) return Object.freeze([]);
-  const found = SOURCES[look](db).filter(Boolean).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  return Object.freeze(found.slice(-HISTORY_KEEP));
+/** { look: samples } for every look: each table is read once (four queries). Face and Text card are instant: no samples. */
+export function allSamples(db) {
+  const shots = finishedJobs(db, 'shot.render');
+  const found = {
+    screen: shotsOf(shots, 'screen'),
+    '3d': [...shotsOf(shots, '3d'), ...engineRanges(db)],
+    clip: [...shotsOf(shots, 'clip'), ...clipRuns(db)],
+    riso: paperStills(db),
+  };
+  return Object.freeze(Object.fromEntries(LOOK_KEYS.map((look) => [look, newest(INSTANT.includes(look) ? [] : found[look])])));
 }
+
+/** The finished runs of one look, oldest first (at most HISTORY_KEEP). */
+export const lookSamples = (db, look) => (isLook(look) ? allSamples(db)[look] : Object.freeze([]));

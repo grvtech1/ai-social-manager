@@ -1,7 +1,8 @@
 // "Mix looks for me" and "One look for all": the pure rules of the Make screen (P1D plan, PR D1). No database, no files, no random
 // numbers: the same input gives the same answer. Inputs are never changed; answers are new frozen objects.
 //   mixLooks({ lines, looks, availability, locked, limits, madeAs })
-//     lines: [{ lineId, role, look?, source? }] in script order; `look` with source 'ai' is the script plan's choice.
+//     lines: [{ lineId, role, look?, source?, not? }] in script order; `look` with source 'ai' is the script plan's choice;
+//       `not` = look keys this line must not get (Real screen on a line with no page to show).
 //     locked: [{ lineId, look }] his own picks, kept as they are (a line with source 'owner' and a look counts as locked too).
 //     availability: looksAvailability()'s answer; only a look with available === true can be picked.
 //   -> { assignments: [{ lineId, look, reason }] (the mixed lines only), skipped: [{ look, reason }], notes: [string] }
@@ -30,6 +31,8 @@ const prefsOf = (role) => {
   const name = typeof role === 'string' ? role.toLowerCase() : '';
   return Object.hasOwn(ROLE_PREFERENCES, name) ? ROLE_PREFERENCES[name] : [];
 };
+/** The look keys a line must not get; anything that is not a list of names is no ban. */
+const notOf = (line) => (Array.isArray(line.not) ? line.not.filter((k) => typeof k === 'string') : []);
 const entryOf = (item) => (typeof item === 'string' ? LOOKS.find((l) => l.key === item) : item);
 const labelFor = (key) => LOOKS.find((l) => l.key === key)?.label ?? key;
 const lcFirst = (text) => (/^[A-Z][a-z]/.test(text) ? `${text[0].toLowerCase()}${text.slice(1)}` : text);
@@ -73,7 +76,7 @@ function whyPicked({ look, line, label, forced }) {
 function walk({ lines, candidates, locked, cap }) {
   const keys = candidates.map((l) => l.key);
   const fixed = lines.map((l) => locked.get(l.lineId) ?? null);
-  const found = searchLooks({ fixed, ranked: lines.map((l) => rankFor(l, keys)), keys, cap });
+  const found = searchLooks({ fixed, ranked: lines.map((l) => rankFor(l, keys)), keys, cap, banned: lines.map(notOf) });
   const assignments = lines.flatMap((line, i) => (fixed[i] || !found.looks[i] ? [] : [{
     lineId: line.lineId, look: found.looks[i], reason: whyPicked({ look: found.looks[i], line, label: labelFor(found.looks[i]), forced: found.forced[i] }),
   }]));

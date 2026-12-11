@@ -12,7 +12,7 @@ import { LOOK_KEYS } from './catalog.js';
 
 const DISK_NEED_GB = 3; // the render floor of src/ops/prune.js (MIN_FREE_BYTES)
 const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
-const DEFAULT_MAKERS = Object.freeze(['face', 'text', 'screen']); // the looks that have a shot maker today (D3); 3D, Paper and AI clip follow in D5 to D7
+export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen']); // the looks that have a shot maker today (D3); 3D, Paper and AI clip follow in D5 to D7
 const FREE_GB = /\(([\d.]+) GB free\)/;
 const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'Puppeteer', python: 'Python', rhubarb: 'Rhubarb (the mouth timing tool)', rig: 'the presenter rig' });
 
@@ -84,7 +84,7 @@ function sourceRule({ signals }) {
 
 /** Until a look's shot maker exists (PR D5 to D7) it cannot be made on this screen: the mix never picks it. */
 function makerRule({ key, signals }) {
-  const makers = Array.isArray(signals?.shotAdapters) ? signals.shotAdapters : DEFAULT_MAKERS;
+  const makers = Array.isArray(signals?.shotAdapters) ? signals.shotAdapters : SHOT_ADAPTERS;
   return makers.includes(key) ? null : bad('This look cannot be made on this screen yet.', 'Choose Your face, Text card or Real screen for now.');
 }
 

@@ -11,6 +11,7 @@ import { paths } from '../config.js';
 import { LOOK_KEYS } from '../looks/catalog.js';
 import { estimatesView, makeState } from '../looks/make-state.js';
 import { mixOrOne } from '../looks/mix-service.js';
+import { createSharedReads } from '../looks/shared-reads.js';
 import { ok, readJson } from './http.js';
 
 const BODY_LIMIT = 4096;
@@ -49,6 +50,8 @@ function parseMixBody(raw) {
   const parsed = MixBody.safeParse(raw);
   if (!parsed.success) throw invalid('Send mode "mix", or mode "one" with a look from the list', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
   const { mode, look, revs } = parsed.data;
+  // One look replaces every line, his own picks too: without the revisions the screen saw it could silently undo a pick made in another window.
+  if (mode === 'one' && revs === undefined) throw invalid('One look needs the revision of each line the screen showed. Reload the page and try again.');
   return Object.freeze({ mode, look, revs: parseRevs(revs) });
 }
 
@@ -63,10 +66,14 @@ const laptopOnly = (req) => {
 
 /**
  * `checks` = () => the preflight checks (the 60-second answer of GET /api/preflight), or null/throw when they cannot be read.
- * `deps` replaces what is read from this PC in tests (see src/looks/make-signals.js).
+ * `deps` replaces what is read from this PC in tests (readers { engineMissing, risoPack, kaggleOver, samples } and values
+ * { signals }); `now` is the clock of the caches. The slow reads are shared between calls (src/looks/shared-reads.js): the
+ * screen polls every 3 s.
  */
-export function registerLooksMake(router, { db, getSettings, secrets, log }, { checks = () => null, deps = {} } = {}) {
+export function registerLooksMake(router, { db, getSettings, secrets, log }, { checks = () => null, deps = {}, now = Date.now } = {}) {
   const ctx = () => ({ db, settings: getSettings(), dataDir: paths.data, secrets, log });
+  const { engineMissing, risoPack, kaggleOver, samples, signals } = deps;
+  const reads = Object.freeze({ ...createSharedReads({ readers: { engineMissing, risoPack, kaggleOver }, samples, now }), signals });
   const checksNow = () => {
     try {
       return checks();
@@ -76,14 +83,14 @@ export function registerLooksMake(router, { db, getSettings, secrets, log }, { c
     }
   };
 
-  router.get('/api/content/:id/make', async (req, res, { id }) => ok(res, await makeState(ctx(), idOf(id), { canWrite: !req.viaPhone, checks: checksNow(), deps })));
+  router.get('/api/content/:id/make', async (req, res, { id }) => ok(res, await makeState(ctx(), idOf(id), { canWrite: !req.viaPhone, checks: checksNow(), deps: reads })));
 
-  router.get('/api/content/:id/looks/estimates', (_req, res, { id }) => ok(res, estimatesView(ctx(), idOf(id))));
+  router.get('/api/content/:id/looks/estimates', (_req, res, { id }) => ok(res, estimatesView(ctx(), idOf(id), reads)));
 
   router.post('/api/content/:id/looks/mix', async (req, res, { id }) => {
     laptopOnly(req);
     idOf(id);
     const body = parseMixBody(await readJson(req, BODY_LIMIT));
-    ok(res, await mixOrOne(ctx(), id, body, { checks: checksNow(), deps }), 201);
+    ok(res, await mixOrOne(ctx(), id, body, { checks: checksNow(), deps: reads }), 201);
   });
 }

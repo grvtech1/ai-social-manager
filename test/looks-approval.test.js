@@ -81,6 +81,6 @@ test('a Mix that is refused (stale, unavailable look) changes no approval either
   const f = approvedVideo();
   const before = approvalState(f.db, f.id);
   assert.equal((await f.call('POST', '/looks/mix', { mode: 'mix', revs: { s1: 9 } })).status, 409);
-  assert.equal((await f.call('POST', '/looks/mix', { mode: 'one', look: '3d' })).status, 409);
+  assert.equal((await f.call('POST', '/looks/mix', { mode: 'one', look: '3d', revs: await f.revs() })).status, 409);
   assert.equal(approvalState(f.db, f.id), before);
 });

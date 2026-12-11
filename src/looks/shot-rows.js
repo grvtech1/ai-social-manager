@@ -18,18 +18,21 @@ const FIX = 'Try again, or choose another look for this shot.';
 const INTERNAL = /Cannot read propert|\(reading |is not (?:a function|defined|iterable|a constructor)|Unexpected token|\bundefined\b|\bis null\b|\[REDACTED\]/i;
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
 
-const STATE_OF = Object.freeze({ queued: 'queued', paused: 'queued', running: 'making', succeeded: 'ready', failed: 'failed' });
+const STATE_OF = Object.freeze({ queued: 'queued', paused: 'paused', running: 'making', succeeded: 'ready', failed: 'failed' });
 
 const payloadOf = (row) => {
   const p = parseJson(row.payload_json, null);
   return p && typeof p === 'object' && !Array.isArray(p) ? p : {};
 };
 
-/** Running first, then waiting, in the order the worker takes jobs (priority, then the time it may run, then age). */
+/**
+ * Running first, then waiting, in the order the worker takes jobs (priority, then the time it may run, then age). A paused job
+ * (it waits for D: or the disk) is not in the queue: it holds no place and is not "ahead" of anyone; its shot says 'paused'.
+ */
 export function heavyQueue(db) {
   const marks = HEAVY.map(() => '?').join(',');
   const rows = db.all(
-    `SELECT id, type, status, payload_json FROM jobs WHERE type IN (${marks}) AND status IN ('running', 'queued', 'paused')
+    `SELECT id, type, status, payload_json FROM jobs WHERE type IN (${marks}) AND status IN ('running', 'queued')
      ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, priority DESC, run_after ASC, created_at ASC, id ASC LIMIT ?`,
     ...HEAVY, QUEUE_MAX,
   );
@@ -72,6 +75,11 @@ function instantShot(line) {
   return { state: 'none', previewUrl: null };
 }
 
+/** A job in front of a shot: this video's own jobs say which line; another video's is only "a job" (its ids stay out of the answer). */
+const aheadOf = (job, contentId) => (job.contentId === contentId
+  ? { type: job.type, contentId: job.contentId, lineId: job.lineId }
+  : { type: job.type, contentId: '', lineId: null });
+
 function fromJob(row, { contentId, line, queue, minutesFor }) {
   const state = STATE_OF[row.status];
   const result = parseJson(row.result_json, null);
@@ -83,7 +91,7 @@ function fromJob(row, { contentId, line, queue, minutesFor }) {
     previewUrl: state === 'ready' ? previewRoute(contentId, line.lineId, line.look) : null,
     seconds: state === 'ready' ? seconds : null,
     position: waiting && at >= 0 ? at + 1 : null,
-    ahead: waiting && at >= 0 ? queue.slice(0, at).map(({ type, contentId: c, lineId }) => ({ type, contentId: c, lineId })) : [],
+    ahead: waiting && at >= 0 ? queue.slice(0, at).map((job) => aheadOf(job, contentId)) : [],
     minutesLeft: state === 'making' ? minutesFor(line.look, line.lineId) : null,
     error: state === 'failed' ? Object.freeze({ message: plainFailure(row.last_error), fix: FIX }) : null,
   };

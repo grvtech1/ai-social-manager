@@ -24,12 +24,12 @@ const advance = (state, look, mixed) => ({ prev: look, tail: pushTail(state.tail
  * `fixed`: the look of every locked line, null for a free line. `keys`: the looks that can be picked.
  * clipRules false: no cap and no window. freeOnly: count only matches between two mixed lines.
  */
-function makeSolver({ fixed, keys, cap, clipRules, freeOnly = false }) {
+function makeSolver({ fixed, keys, cap, clipRules, freeOnly = false, banned = [] }) {
   const memo = new Map();
   const blank = unassignedPrice(fixed.length);
   const clipAllowed = (i, s) => !clipRules || (s.clips < cap && !s.tail.includes(CLIP) && !fixed.slice(i + 1, i + CLIP_WINDOW).includes(CLIP));
   const options = (i, s) => {
-    const allowed = keys.filter((k) => k !== CLIP || clipAllowed(i, s));
+    const allowed = keys.filter((k) => !banned[i]?.includes(k) && (k !== CLIP || clipAllowed(i, s)));
     return allowed.length ? allowed : [null]; // blank only when nothing is allowed here
   };
   const matches = (i, s, look) => (freeOnly ? Number(look === s.prev && !fixed[i - 1]) : Number(look === s.prev) + Number(fixed[i + 1] === look));
@@ -67,28 +67,28 @@ function chooseFor({ solver, i, state, rankedLine, used }) {
  * stays (the best total is above the best total of matches between two mixed lines); too few looks, when even with no clip
  * rules two mixed lines still match.
  */
-function causesOf({ pairs, fixed, keys }) {
+function causesOf({ pairs, fixed, keys, banned }) {
   if (!pairs.length) return { clips: false, locked: false, fewLooks: false };
-  const loose = makeSolver({ fixed, keys, cap: 0, clipRules: false }).best(0, START);
-  const looseFree = makeSolver({ fixed, keys, cap: 0, clipRules: false, freeOnly: true }).best(0, START);
+  const loose = makeSolver({ fixed, keys, cap: 0, clipRules: false, banned }).best(0, START);
+  const looseFree = makeSolver({ fixed, keys, cap: 0, clipRules: false, freeOnly: true, banned }).best(0, START);
   return { clips: loose < pairs.length, locked: loose > looseFree, fewLooks: looseFree > 0 };
 }
 
-function explain({ looks, fixed, keys }) {
+function explain({ looks, fixed, keys, banned }) {
   const pairs = looks.filter((look, i) => i > 0 && look && look === looks[i - 1] && !(fixed[i] && fixed[i - 1]));
   return {
     forced: looks.map((look, i) => Boolean(look) && !fixed[i] && (look === looks[i - 1] || look === fixed[i + 1])),
-    causes: causesOf({ pairs, fixed, keys }),
+    causes: causesOf({ pairs, fixed, keys, banned }),
     unassigned: looks.filter((look) => !look).length,
   };
 }
 
 /**
- * ranked[i]: the looks line i likes, best first. Returns frozen { looks, forced, causes, unassigned }: looks[i] is the final look of
+ * ranked[i]: the looks line i likes, best first. banned[i]: looks line i may not get (default none). Returns frozen { looks, forced, causes, unassigned }: looks[i] is the final look of
  * line i (his pick, the mix's choice, or null when nothing can be put there); forced[i] says a mixed line matches a neighbour.
  */
-export function searchLooks({ fixed, ranked, keys, cap }) {
-  const solver = makeSolver({ fixed, keys, cap, clipRules: true });
+export function searchLooks({ fixed, ranked, keys, cap, banned = [] }) {
+  const solver = makeSolver({ fixed, keys, cap, clipRules: true, banned });
   const used = new Map();
   for (const look of fixed.filter(Boolean)) used.set(look, (used.get(look) ?? 0) + 1); // his picks count from the start
   const looks = [];
@@ -99,5 +99,5 @@ export function searchLooks({ fixed, ranked, keys, cap }) {
     looks.push(look);
     state = advance(state, look, !locked);
   });
-  return Object.freeze({ looks: Object.freeze(looks), ...explain({ looks, fixed, keys }) });
+  return Object.freeze({ looks: Object.freeze(looks), ...explain({ looks, fixed, keys, banned }) });
 }

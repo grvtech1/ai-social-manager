@@ -15,6 +15,7 @@ import { phoneBlocked } from '../src/web/phone.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
 import { LOOK_KEYS } from '../src/looks/catalog.js';
 import { applyPlan, listRows } from '../src/looks/line-looks.js';
+import { allSamples } from '../src/looks/history.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
 import { registerPreflight, PREFLIGHT_CACHE_MS } from '../src/web/api-preflight.js';
 import { quiet } from './p1b-fixtures.js';
@@ -40,8 +41,8 @@ async function call(router, method, url, body, { phone = false } = {}) {
   return reply;
 }
 
-function setup({ presenter, settingsPatch = {}, checks = OK_CHECKS, deps = SIGNAL_DEPS } = {}) {
-  const f = setupScript(presenter === undefined ? {} : { presenter });
+function setup({ presenter, mutate, settingsPatch = {}, checks = OK_CHECKS, deps = SIGNAL_DEPS } = {}) {
+  const f = setupScript({ ...(presenter === undefined ? {} : { presenter }), ...(mutate ? { mutate } : {}) });
   const settings = { ...f.settings, ...settingsPatch };
   const router = createRouter();
   const ctx = { db: f.db, getSettings: () => settings, secrets: { has: () => false }, log: quiet };
@@ -262,7 +263,7 @@ test('One look on a look that cannot be made: 409 look_unavailable with the reas
   const f = setup();
   const before = approvalState(f.db, f.id);
   for (const look of ['3d', 'clip', 'riso']) {
-    const reply = await f.mix({ mode: 'one', look });
+    const reply = await f.mix({ mode: 'one', look, revs: await f.revsNow() });
     assert.equal(reply.status, 409, look);
     assert.equal(reply.body.error.code, 'look_unavailable');
     assert.ok(reply.body.error.message.length > 10 && reply.body.error.hint.length > 10, look);
@@ -276,7 +277,7 @@ test('One look on a look that cannot be made: 409 look_unavailable with the reas
 
 test('One look "Your face" on a full AI video is a 409 (it has no face video)', async () => {
   const f = setup({ presenter: null });
-  const reply = await f.mix({ mode: 'one', look: 'face' });
+  const reply = await f.mix({ mode: 'one', look: 'face', revs: await f.revsNow() });
   assert.deepEqual([reply.status, reply.body.error.code], [409, 'look_unavailable']);
 });
 
@@ -285,7 +286,7 @@ test('One look "Paper drawing" is allowed when it can be made: it is his explici
     settingsPatch: { risoReels: { enabled: true } },
     deps: { ...SIGNAL_DEPS, signals: { hasSource: true, risoPack: { sha12: 'abcdef123456' }, shotAdapters: ['face', 'text', 'screen', 'riso'] } },
   });
-  const reply = await f.mix({ mode: 'one', look: 'riso' });
+  const reply = await f.mix({ mode: 'one', look: 'riso', revs: await f.revsNow() });
   assert.equal(reply.status, 201);
   assert.ok(f.rows().every((r) => r.look === 'riso' && r.source === 'owner'));
 });
@@ -340,6 +341,93 @@ test('revs: ids and numbers are checked (shape of an id, whole numbers, at most 
   ];
   for (const revs of bad) assert.equal((await f.mix({ mode: 'mix', revs })).status, 422, JSON.stringify(revs).slice(0, 60));
   assert.equal(f.rows().length, 0);
+});
+
+test('One look needs the revisions the screen saw: without them it is a 422 and writes nothing; with stale ones a 409', async () => {
+  const f = setup();
+  await f.plan();
+  const seen = await f.revsNow();
+  const before = JSON.stringify([f.rows(), f.picks()]);
+  const none = await f.mix({ mode: 'one', look: 'text' });
+  assert.equal(none.status, 422);
+  assert.match(none.body.error.message, /revision/i);
+  await call(f.router, 'PUT', f.url('/looks/s1'), { look: 'screen', rev: seen.s1 }); // another window picked a look for s1
+  const lost = JSON.stringify([f.rows(), f.picks()]);
+  const stale = await f.mix({ mode: 'one', look: 'text', revs: seen });
+  assert.deepEqual([stale.status, stale.body.error.message], [409, STALE]);
+  assert.equal(JSON.stringify([f.rows(), f.picks()]), lost, 'the other window\'s pick was not replaced');
+  assert.notEqual(lost, before);
+  assert.equal((await f.mix({ mode: 'one', look: 'text', revs: await f.revsNow() })).status, 201);
+  assert.equal((await f.mix({ mode: 'mix' })).status, 201, 'Mix may leave revs out: it works from the rows as they are when it writes');
+});
+
+// ---- Mix and the page of each line ----
+
+const withPageOnLine3 = (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 2 ? { ...s, broll: { kind: 'page', assetId: 'ast_page1', page: { marks: [{ text: 'a line of the page' }] } } } : s)) });
+
+test('Mix gives Real screen only to a line that has a page to show (the video having a source is not enough)', async () => {
+  const none = setup();
+  const noPage = await none.mix({ mode: 'mix' });
+  assert.equal(noPage.status, 201);
+  assert.ok(!looksOf(noPage).includes('screen'), `no line has a page: ${looksOf(noPage)}`);
+  assert.ok(noNeighboursEqual(looksOf(noPage)));
+
+  const f = setup({ mutate: withPageOnLine3 });
+  const reply = await f.mix({ mode: 'mix' });
+  const looks = looksOf(reply);
+  assert.ok(looks.every((look, i) => look !== 'screen' || i === 2), `screen only on the line with the page: ${looks}`);
+  assert.ok(noNeighboursEqual(looks));
+});
+
+test('One look "Real screen" is still his explicit choice for every line', async () => {
+  const f = setup();
+  assert.equal((await f.mix({ mode: 'one', look: 'screen', revs: await f.revsNow() })).status, 201);
+});
+
+// ---- the slow reads are shared (the screen polls every 3 s, from the laptop and the phone) ----
+
+test('the slow PC readers run once a minute, the history once a quarter minute, not once a call', async () => {
+  const f = setupScript();
+  const calls = { engine: 0, pack: 0, kaggle: 0, samples: 0 };
+  const deps = {
+    engineMissing: async () => { calls.engine += 1; return []; },
+    risoPack: () => { calls.pack += 1; return null; },
+    kaggleOver: () => { calls.kaggle += 1; return false; },
+    samples: (db) => { calls.samples += 1; return allSamples(db); },
+    signals: { hasSource: true },
+  };
+  let clock = 1_000_000;
+  let settings = f.settings;
+  const router = createRouter();
+  registerLooksMake(router, { db: f.db, getSettings: () => settings, secrets: null, log: quiet }, { checks: () => OK_CHECKS, deps, now: () => clock });
+  const make = () => call(router, 'GET', `/api/content/${f.item.id}/make`, undefined);
+  const phone = () => call(router, 'GET', `/api/content/${f.item.id}/make`, undefined, { phone: true });
+  await make();
+  await phone();
+  await call(router, 'GET', `/api/content/${f.item.id}/looks/estimates`);
+  assert.deepEqual(calls, { engine: 1, pack: 1, kaggle: 1, samples: 1 }, 'three reads, one pass over the slow things');
+  clock += 16_000;
+  await make();
+  assert.deepEqual(calls, { engine: 1, pack: 1, kaggle: 1, samples: 2 }, 'the history is fresh again after 15 s');
+  settings = { ...settings, engineReels: { ...settings.engineReels, enabled: !settings.engineReels?.enabled } };
+  await make();
+  assert.equal(calls.engine, 2, 'a changed 3D setting is read at once');
+  clock += 50_000;
+  await make();
+  assert.deepEqual(calls, { engine: 2, pack: 2, kaggle: 2, samples: 3 }, 'what is older than a minute is read again (the 3D answer was only 50 s old)');
+  assert.equal((await make()).body.data.availability.screen.available, true);
+});
+
+test('a reader that failed is not remembered: the next call tries again', async () => {
+  const f = setupScript();
+  let calls = 0;
+  const deps = { engineMissing: async () => { calls += 1; if (calls === 1) throw new Error('cannot look'); return []; }, risoPack: () => null, kaggleOver: () => false, signals: { hasSource: true } };
+  const router = createRouter();
+  registerLooksMake(router, { db: f.db, getSettings: () => f.settings, secrets: null, log: quiet }, { checks: () => OK_CHECKS, deps, now: () => 5 });
+  const read = async () => (await call(router, 'GET', `/api/content/${f.item.id}/make`)).body.data.availability.screen.available;
+  assert.equal(await read(), null, 'not checked');
+  assert.equal(await read(), true, 'checked on the second call');
+  assert.equal(calls, 2);
 });
 
 // ---- refusals ----

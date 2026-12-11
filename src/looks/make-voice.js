@@ -25,7 +25,9 @@ const finite = (n) => typeof n === 'number' && Number.isFinite(n);
 function measuredScenes(meta, pkg) {
   const saved = meta.scenes;
   if (!Array.isArray(saved) || !saved.length || saved.length !== pkg.scenes.length) return null;
-  const sound = saved.every((s, i) => s?.id === pkg.scenes[i].id && finite(s.start) && finite(s.end) && s.start >= 0 && s.end > s.start
+  // A line with no words takes no time (end = start); a spoken line must take some.
+  const timed = (s, scene) => finite(s.start) && finite(s.end) && s.start >= 0 && (scene.narration?.trim() ? s.end > s.start : s.end >= s.start);
+  const sound = saved.every((s, i) => s?.id === pkg.scenes[i].id && timed(s, pkg.scenes[i])
     && (i === 0 || s.start >= saved[i - 1].end - EPSILON));
   return sound ? Object.freeze(saved.map((s) => Object.freeze({ id: s.id, start: s.start, end: s.end }))) : null;
 }
@@ -33,12 +35,16 @@ function measuredScenes(meta, pkg) {
 export function voiceOf(db, dataDir, contentId, pkg) {
   if (!pkg) return NONE;
   const kinds = VOICE_KINDS.map(() => '?').join(',');
-  const assets = db.all(`SELECT id, path, meta_json FROM assets WHERE content_id = ? AND kind IN (${kinds}) ORDER BY created_at DESC, id DESC LIMIT ?`, contentId, ...VOICE_KINDS, RECENT)
-    .map((a) => ({ ...a, meta: parseJson(a.meta_json, {}) ?? {} }));
+  const withMeta = (a) => ({ ...a, meta: parseJson(a.meta_json, {}) ?? {} });
+  const assets = db.all(`SELECT id, path, meta_json FROM assets WHERE content_id = ? AND kind IN (${kinds}) ORDER BY created_at DESC, id DESC LIMIT ?`, contentId, ...VOICE_KINDS, RECENT).map(withMeta);
   if (!assets.length) return NONE;
   const pinned = pkg.voice?.narrationAssetId ?? null;
   const fingerprint = fingerprintOf(pkg.scenes);
-  const found = pinned ? assets.find((a) => a.id === pinned) : assets.find((a) => a.meta.narrationFingerprint === fingerprint);
+  // A voice he chose by hand is found by its id, however many newer ones there are.
+  const pinnedRow = pinned && !assets.some((a) => a.id === pinned)
+    ? db.get(`SELECT id, path, meta_json FROM assets WHERE id = ? AND content_id = ? AND kind IN (${kinds})`, pinned, contentId, ...VOICE_KINDS)
+    : null;
+  const found = pinned ? (assets.find((a) => a.id === pinned) ?? (pinnedRow && withMeta(pinnedRow))) : assets.find((a) => a.meta.narrationFingerprint === fingerprint);
   if (!found) return Object.freeze({ assetId: assets[0].id, matches: false, measured: false, audioUrl: null, scenes: NONE.scenes });
   const scenes = measuredScenes(found.meta, pkg);
   // A voice chosen by hand for this script counts when its lines are this script's. One found by its words matches by them,
