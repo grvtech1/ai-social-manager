@@ -3,7 +3,8 @@
 //   looksAvailability({ checks, settings, signals, looks })
 //     checks: GET /api/preflight answers [{ id, ok, level: 'ok'|'warn'|'block', message, fix }], or null when they did not load.
 //     settings: the app settings (engineReels.enabled, risoReels.enabled).
-//     signals: { madeAs, hasFace?, engineMissing: [ids] | null, risoPack, clipsToken, kaggleOver, hasSource }.
+//     signals: { madeAs, hasFace, engineMissing: [ids] | null, risoPack, clipsToken, kaggleOver, hasSource, shotAdapters? }; a missing madeAs, hasFace or hasSource is "not checked".
+//       shotAdapters: the looks whose shot maker exists (default face, text, screen); any other look is "cannot be made on this screen yet".
 //     looks: look keys or catalog entries (default: every look of the catalog).
 //   -> { [key]: { available: true | false | null, reason, fix, waits: 'none'|'drive'|'kaggle'|'disk'|'setup' } }
 // null means "not checked": the screen never shows it as ready. Words are plain English and never suggest another Kaggle account.
@@ -11,7 +12,8 @@ import { LOOK_KEYS } from './catalog.js';
 
 const DISK_NEED_GB = 3; // the render floor of src/ops/prune.js (MIN_FREE_BYTES)
 const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
-const FREE_GB = /\(([\d.]+) GB free\)/;
+const DEFAULT_MAKERS = Object.freeze(['face', 'text', 'screen']); // the looks that have a shot maker today (D3); 3D, Paper and AI clip follow in D5 to D7
+const FREE_GB =/\(([\d.]+) GB free\)/;
 const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'Puppeteer', python: 'Python', rhubarb: 'Rhubarb (the mouth timing tool)', rig: 'the presenter rig' });
 
 const bad = (reason, fix, waits = 'setup') => ({ state: 'bad', reason, fix, waits });
@@ -57,7 +59,9 @@ const clipSetupRule = ({ signals }) => (signals?.clipsToken ? null : bad('AI cli
 function faceRule({ signals }) {
   if (!signals || typeof signals !== 'object') return unknown('this video could not be checked');
   if (signals.madeAs === 'ai') return bad('This video is made fully by AI, so it has no face video.', 'Pick a different look for these lines.');
-  return signals.hasFace === false ? bad('This video has no face video yet.', 'Add or record your face video, or pick a different look.') : null;
+  if (signals.hasFace === false) return bad('This video has no face video yet.', 'Add or record your face video, or pick a different look.');
+  // A signal that is missing is never taken as "yes".
+  return typeof signals.madeAs === 'string' && typeof signals.hasFace === 'boolean' ? null : unknown('this video could not be checked');
 }
 
 function engineRule({ settings, signals }) {
@@ -73,7 +77,16 @@ function chromeRule({ signals }) {
   return signals.engineMissing.includes('chrome') ? bad('The Chrome browser was not found on this PC.', 'Install Google Chrome, then reload this page.') : null;
 }
 
-const sourceRule = ({ signals }) => (signals?.hasSource === false ? bad('This video has no web page to show.', 'Add a page to the script, or pick a different look.') : null);
+function sourceRule({ signals }) {
+  if (signals?.hasSource === false) return bad('This video has no web page to show.', 'Add a page to the script, or pick a different look.');
+  return typeof signals?.hasSource === 'boolean' ? null : unknown('the web page of this video could not be checked');
+}
+
+/** Until a look's shot maker exists (PR D5 to D7) it cannot be made on this screen: the mix never picks it. */
+function makerRule({ key, signals }) {
+  const makers = Array.isArray(signals?.shotAdapters) ? signals.shotAdapters : DEFAULT_MAKERS;
+  return makers.includes(key) ? null : bad('This look cannot be made on this screen yet.', 'Choose Your face, Text card or Real screen for now.');
+}
 
 function paperSetupRule({ settings, signals }) {
   if (settings?.risoReels?.enabled !== true) return bad('Paper drawing is switched off.', 'Turn on Paper drawing in Settings.');
@@ -82,18 +95,18 @@ function paperSetupRule({ settings, signals }) {
 
 // The checks of each look, in the order they are told: the disk first (every render needs it), then set-up, then waits.
 const RULES = Object.freeze({
-  face: [faceRule],
-  text: [],
-  screen: [diskRule, chromeRule, sourceRule],
-  '3d': [diskRule, engineRule, driveRule],
-  riso: [diskRule, paperSetupRule, driveRule],
-  clip: [diskRule, clipSetupRule, kaggleRule],
+  face: [makerRule, faceRule],
+  text: [makerRule],
+  screen: [makerRule, diskRule, chromeRule, sourceRule],
+  '3d': [makerRule, diskRule, engineRule, driveRule],
+  riso: [makerRule, diskRule, paperSetupRule, driveRule],
+  clip: [makerRule, diskRule, clipSetupRule, kaggleRule],
 });
 
 function answerFor(key, ctx) {
   const rules = Object.hasOwn(RULES, key) ? RULES[key] : null;
   if (!rules) return { available: false, reason: 'This look is not known.', fix: 'Choose one of the looks in the list.', waits: 'none' };
-  const found = rules.map((rule) => rule(ctx)).filter(Boolean);
+  const found = rules.map((rule) => rule({ ...ctx, key })).filter(Boolean);
   const first = found.find((f) => f.state === 'bad') ?? found[0];
   if (!first) return { available: true, reason: 'Ready.', fix: '', waits: 'none' };
   return { available: first.state === 'bad' ? false : null, reason: first.reason, fix: first.fix, waits: first.waits };

@@ -10,7 +10,7 @@ import { deepFreeze } from './looks-rules-helpers.js';
 const check = (id, level, message = id, fix = level === 'ok' ? '' : 'Fix it.') => ({ id, ok: level === 'ok', level, message, fix });
 const OK_CHECKS = [check('disk', 'ok', 'Disk: 9.0 GB free (a render needs 3.0 GB)'), check('drive-d', 'ok', 'D: is connected'), check('ffmpeg', 'ok'), check('kaggle', 'ok', 'Kaggle: 2.0 of 30 GPU hours used this week (busiest account)')];
 const SETTINGS = { engineReels: { enabled: true }, risoReels: { enabled: true } };
-const SIGNALS = { madeAs: 'presenter', hasFace: true, engineMissing: [], risoPack: 'paper-v2', clipsToken: true, kaggleOver: false, hasSource: true };
+const SIGNALS = { madeAs: 'presenter', hasFace: true, engineMissing: [], risoPack: 'paper-v2', clipsToken: true, kaggleOver: false, hasSource: true, shotAdapters: [...LOOK_KEYS] };
 const RENDERING = ['screen', '3d', 'riso', 'clip']; // the looks that make a file on this PC or in the cloud
 const run = (over = {}) => looksAvailability(deepFreeze({ checks: OK_CHECKS, settings: SETTINGS, signals: SIGNALS, ...over }));
 const swap = (id, replacement) => OK_CHECKS.map((c) => (c.id === id ? replacement : c));
@@ -207,6 +207,53 @@ test('availability: every look that cannot be made or was not checked has a reas
     assert.match(out[key].reason, /\.$/, key);
     assert.match(out[key].fix, /^[A-Z].*\.$/, key);
   }
+});
+
+test('availability: a missing signal is "not checked", never ready (face video, source page, how the video was made)', () => {
+  const { hasFace, ...noHasFace } = SIGNALS;
+  const { hasSource, ...noHasSource } = SIGNALS;
+  const { madeAs, ...noMadeAs } = SIGNALS;
+  for (const signals of [noHasFace, noMadeAs, { ...SIGNALS, hasFace: 'yes' }, { ...SIGNALS, madeAs: null }]) {
+    const out = run({ signals });
+    assert.equal(out.face.available, null, JSON.stringify(signals));
+    assert.match(out.face.reason, /not checked/);
+    assert.equal(out.text.available, true);
+  }
+  for (const signals of [noHasSource, { ...SIGNALS, hasSource: 1 }, { ...SIGNALS, hasSource: null }]) {
+    const out = run({ signals });
+    assert.equal(out.screen.available, null, JSON.stringify(signals));
+    assert.match(out.screen.reason, /not checked/);
+    assert.equal(out.face.available, true);
+  }
+  assert.equal(run({ signals: { ...SIGNALS, hasFace: undefined, madeAs: 'ai' } }).face.available, false, 'a real problem still comes first');
+  assert.equal(run({ signals: { ...SIGNALS, hasSource: undefined, engineMissing: ['chrome'] } }).screen.available, false);
+});
+
+test('availability: a look with no shot maker yet cannot be made on this screen (default: only Your face, Text card and Real screen)', () => {
+  const { shotAdapters, ...noList } = SIGNALS;
+  for (const signals of [noList, { ...SIGNALS, shotAdapters: undefined }, { ...SIGNALS, shotAdapters: 'all' }]) {
+    const out = run({ signals });
+    for (const key of ['face', 'text', 'screen']) assert.equal(out[key].available, true, key);
+    for (const key of ['3d', 'riso', 'clip']) {
+      assert.equal(out[key].available, false, key);
+      assert.equal(out[key].waits, 'setup', key);
+      assert.equal(out[key].reason, 'This look cannot be made on this screen yet.', key);
+      assert.equal(out[key].fix, 'Choose Your face, Text card or Real screen for now.', key);
+    }
+  }
+});
+
+test('availability: the shot makers named in the signal decide, and a look that has one is judged by the usual checks', () => {
+  const some = run({ signals: { ...SIGNALS, shotAdapters: ['face', 'text', 'screen', '3d'] } });
+  assert.equal(some['3d'].available, true);
+  assert.equal(some.clip.available, false);
+  assert.equal(some.riso.available, false);
+  const noScreen = run({ signals: { ...SIGNALS, shotAdapters: ['face', 'text'] } });
+  assert.equal(noScreen.screen.available, false);
+  assert.equal(noScreen.screen.reason, 'This look cannot be made on this screen yet.');
+  const blocked = run({ signals: { ...SIGNALS, shotAdapters: ['face', 'text', 'screen', '3d'] }, checks: swap('drive-d', check('drive-d', 'warn')) });
+  assert.equal(blocked['3d'].waits, 'drive');
+  assert.equal(blocked.clip.waits, 'setup', 'the missing shot maker is told before anything else');
 });
 
 test('availability: the `looks` list limits the answer; inputs are not changed; the answer is frozen', () => {
