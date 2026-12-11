@@ -16,6 +16,7 @@ import { pictureCheck, previewsRoot } from './preview-files.js';
 import { heavyQueue, queueCounts, shotsOf } from './shot-rows.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
+import { withThreeDStates } from './three-d-rows.js';
 
 const freeze = Object.freeze;
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -98,7 +99,7 @@ function boardOf(ctx, contentId, view, pkg, deps) {
   };
   const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration) }));
   const versionId = currentVersion(db, contentId)?.id ?? null;
-  const shots = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
+  const shots = withThreeDStates(db, shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) }), { contentId, versionId, lines: shotLines, minutesFor });
   return freeze({ voice, lines, seconds, queue, shots, estimates: freeze({ lines: rows, totals: totalsOf(rows, shots) }) });
 }
 

@@ -4,22 +4,20 @@
 // enqueued from inside a job: the state of a shot is read from its job row. The disclosure flags are the server's own (DISCLOSURE).
 // start answers { runRef, state: 'queued', job }, or { runRef: null, state: 'wait', job: null, wait: { message, fix } } when the engine
 // queue is full (a wait, not a failure: nothing was queued and the same press may be tried again).
-import path from 'node:path';
 import { AppError } from '../../core/errors.js';
-import { parseJson } from '../../core/util.js';
 import { WORDS_PER_SECOND } from '../../content/cold-open.js';
 import { currentVersion } from '../../content/store.js';
 import { enqueueEngineJob } from '../../jobs/engine-reels-enqueue.js';
 import { specFromLine } from '../../reels/spec-from-line.js';
-import { SHOTS_FOLDER, writeShotSpec } from '../../reels/write-spec.js';
+import { writeShotSpec } from '../../reels/write-spec.js';
 import { DISCLOSURE, cleanText, jobDetail } from '../../web/engine-reels-support.js';
 import { reelsProjectsRoot } from '../../web/reels-paths.js';
 import { lookSamples } from '../history.js';
 import { FIX, GONE, heavyQueue, plainFailure } from '../shot-rows.js';
 import { lineHash } from '../text-hash.js';
+import { threeDJobs } from '../three-d-jobs.js';
 import { availableFrom, status } from './shared.js';
 
-const RECENT_JOBS = 200;
 const ACTIVE = Object.freeze(['queued', 'running', 'paused']);
 const fold = (s) => (process.platform === 'win32' ? String(s).toLowerCase() : String(s));
 const specName = (textHash) => `${textHash}.spec.json`;
@@ -32,21 +30,10 @@ function narrationOf(db, shot) {
   return scene.narration;
 }
 
-/** True when a job payload is the one-line spec of this shot: its folder is _shots/<video>/<line> and its spec is named for the words. */
-function isShot(payload, shot) {
-  if (typeof payload?.projectDir !== 'string' || typeof payload.specFile !== 'string') return false;
-  const dir = path.resolve(payload.projectDir);
-  return fold(path.basename(dir)) === fold(shot.lineId) && fold(path.basename(path.dirname(dir))) === fold(shot.contentId)
-    && fold(path.basename(path.dirname(path.dirname(dir)))) === fold(SHOTS_FOLDER) && fold(path.basename(payload.specFile)) === fold(specName(shot.textHash));
-}
-
-/** The newest job of this shot that was not cancelled, or null. */
+/** The newest job of this shot (its line, and a spec named for the words) that was not cancelled, or null. */
 function jobOf(db, shot) {
-  const rows = db.all(
-    `SELECT * FROM jobs WHERE type = 'engine.reels' AND json_valid(payload_json) AND json_extract(payload_json, '$.contentId') = ?
-     ORDER BY created_at DESC, id DESC LIMIT ?`, shot.contentId, RECENT_JOBS,
-  );
-  return rows.find((row) => row.status !== 'cancelled' && isShot(parseJson(row.payload_json, null), shot)) ?? null;
+  const found = threeDJobs(db, shot.contentId).find((j) => j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specName(shot.textHash)));
+  return found?.row ?? null;
 }
 
 /** The length of the shot: the one asked for, else about as long as the words take to say. */
