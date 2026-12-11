@@ -8,6 +8,8 @@ import { looksActions } from './ctl.looks.js';
 import { hooksActions } from './ctl.hooks.js';
 import { askActions } from './ctl.ask.js';
 
+const isBusy = (u) => u.lineBusy !== null || u.hookBusy || u.askBusy || u.stateBusy || u.planning || u.noteBusy;
+
 export function createScriptController(deps) {
   const ctx = createContext(deps);
   const looks = looksActions(ctx);
@@ -25,8 +27,7 @@ export function createScriptController(deps) {
 
   /** Next: Make. Not while something is being saved or written: leaving then would lose the answer. */
   function next() {
-    const u = ctx.ui;
-    if (!ctx.canWrite() || u.lineBusy !== null || u.hookBusy || u.askBusy || u.stateBusy || u.planning || u.noteBusy) return;
+    if (!ctx.canWrite() || isBusy(ctx.ui)) return;
     deps.go(makeHref(ctx.id));
   }
 
@@ -36,8 +37,17 @@ export function createScriptController(deps) {
     get loadError() { return ctx.loadError; },
     /** The ui the views read: "Looks taken back" only while some line still has no look. */
     viewUi: () => ({ ...ctx.ui, undone: ctx.ui.undone && ctx.state !== null && linesWithoutLook(ctx.state) > 0 }),
-    /** The selector to focus after the next redraw (once). */
-    takeFocus: () => { const sel = ctx.focusSel; ctx.focusSel = null; return sel; },
+    /**
+     * The selector to focus after the next redraw, once. `usable(selector)` tells whether that control is drawn and enabled: a control
+     * that is disabled while it saves keeps the hint for the redraw that enables it. With nothing busy the hint is dropped, never stale.
+     */
+    takeFocus: (usable = () => true) => {
+      const sel = ctx.focusSel;
+      if (!sel) return null;
+      if (usable(sel)) { ctx.focusSel = null; return sel; }
+      if (!isBusy(ctx.ui)) ctx.focusSel = null;
+      return null;
+    },
     start,
     reload: ctx.reload,
     stop: () => { ctx.alive = false; if (ctx.timer) deps.timers.clear(ctx.timer); },

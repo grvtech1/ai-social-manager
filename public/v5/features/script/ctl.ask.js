@@ -32,6 +32,7 @@ export function askActions(ctx, looks) {
     ctx.planTried = false;
     await ctx.reload();
     if (!ctx.alive) return;
+    if (errorKey === 'askError') ctx.focusSel = '#ask-text'; // the box was disabled while it wrote: the hint waits for the redraw that enables it
     ctx.update({ askBusy: false, stateBusy: false, askText: '', askStep: 'edit', fixStep: null, undone: false, noteMessage: '', noteError: '' });
     await looks.maybePlan();
   }
@@ -44,6 +45,7 @@ export function askActions(ctx, looks) {
     try {
       await ctx.calls.regenerate(ctx.id, instructions);
     } catch (err) {
+      if (ctx.alive && who === 'ask') ctx.focusSel = '#ask-text';
       if (ctx.alive) ctx.update({ [busy]: false, [errorKey]: plainError(err) });
       return;
     }

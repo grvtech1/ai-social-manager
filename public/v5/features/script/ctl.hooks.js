@@ -7,7 +7,8 @@ import { selector } from './ctl.context.js';
 
 export function hooksActions(ctx) {
   /** One save at a time: busy, the call, the hooks read again, then the answer in words (or the plain reason). */
-  async function save(run, said) {
+  async function save(run, said, focus = null) {
+    ctx.focusSel = focus; // the card is disabled while it saves: the hint waits for the redraw that enables it
     ctx.update({ hookBusy: true, hookStep: null, hookMessage: '', hookError: '' });
     let answer;
     try {
@@ -22,7 +23,7 @@ export function hooksActions(ctx) {
 
   const ask = (step) => { ctx.focusSel = selector('data-hk', 'confirm'); ctx.update({ hookStep: step, hookMessage: '', hookError: '' }); };
 
-  const saveChoice = (index) => save(() => ctx.calls.chooseHook(ctx.id, index), hookResult);
+  const saveChoice = (index) => save(() => ctx.calls.chooseHook(ctx.id, index), hookResult, selector('data-hook', index));
   const saveUndo = (pickId) => save(() => ctx.calls.undo(ctx.id, pickId), (answer) => undoText({ ...answer, kind: 'hook' }));
 
   async function chooseHook(index) {

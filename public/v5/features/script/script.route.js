@@ -37,7 +37,7 @@ export async function mount(view, route) {
     view.innerHTML = state ? String(scriptView(state, ctl.viewUi(), { id })) : plainPage(fmt(S.loadFailed, { why: ctl.loadError }), { retry: true });
     root = view.firstElementChild;
     view.removeAttribute('aria-busy');
-    const sel = ctl.takeFocus() ?? kept?.sel;
+    const sel = ctl.takeFocus((s) => { const e = view.querySelector(s); return Boolean(e) && !e.disabled; }) ?? kept?.sel;
     const el = sel ? view.querySelector(sel) : null;
     if (!el || el.disabled) return;
     el.focus();

@@ -67,6 +67,24 @@ test('the ask box cannot be typed in while its strip waits for the answer', () =
   assert.doesNotMatch(String(askView(fromLooks(FIXTURE.data), { askText: 'x', askStep: 'edit' })), /id="ask-text"[^>]* disabled/);
 });
 
+test('after a rewrite from the ask box (done, or refused) the focus goes back to the box once it is enabled again', async () => {
+  const env = await started();
+  env.ctl.askInput('Use simpler words.');
+  env.ctl.ask();
+  const done = env.ctl.askConfirm();
+  await settle();
+  assert.equal(env.ctl.takeFocus(() => false), null, 'the box is disabled while it writes');
+  finish(env);
+  await env.tick();
+  await done;
+  assert.equal(env.ctl.takeFocus(() => true), '#ask-text');
+  const refused = await started({ impl: { regenerate: async () => { throw apiError('The topic is missing.', { status: 422 }); } } });
+  refused.ctl.askInput('Use simpler words.');
+  refused.ctl.ask();
+  await refused.ctl.askConfirm();
+  assert.equal(refused.ctl.takeFocus(() => true), '#ask-text');
+});
+
 test('Write a new script: the words go to regenerate, the box shows it is writing, and it waits every 5 s until the job is done; then the new script is read and its lines are planned', async () => {
   const env = await started();
   const plans = env.calls('plan').length;

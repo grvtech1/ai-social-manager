@@ -2,7 +2,7 @@
 // of the video (the OK is taken back, a render starts): on an approved video each asks first with the same strip.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { started, clone, FIXTURE, deferred, apiError } from './v5-script-ctl-helpers.js';
+import { started, clone, FIXTURE, deferred, apiError, settle } from './v5-script-ctl-helpers.js';
 
 const HOOK_PICK = { reason: 'The AI swapped the hook to one that passes the checks.', undoId: 'pck_hookpick0001' };
 const withPick = () => ({ ...clone(FIXTURE.data), hookPick: HOOK_PICK });
@@ -11,6 +11,18 @@ const hookUndoStub = (env) => async () => {
   env.data.hookPick = null;
   return { pickId: 'pck_hookpick0001', kind: 'hook', restored: 1, kept: [], version: 3, approvalRevoked: env.approved };
 };
+
+test('after another hook is saved the focus goes back to that hook card (kept while the cards are disabled)', async () => {
+  const env = await started();
+  const d = deferred();
+  env.impl.chooseHook = () => d.promise;
+  const p = env.ctl.chooseHook(1);
+  await settle();
+  assert.equal(env.ctl.takeFocus(() => false), null);
+  d.resolve({ version: 2, unchanged: false, approvalRevoked: false, captionChanged: false, waitingFor: null });
+  await p;
+  assert.equal(env.ctl.takeFocus(() => true), '[data-hook="1"]');
+});
 
 test('another hook on a video with no OK: saved at once, the answer is said, the screen reads the hooks again', async () => {
   const env = await started();

@@ -105,6 +105,27 @@ test('the tag menu does not open on the phone, for an unknown line, or while a l
   await p;
 });
 
+test('the focus hint of a look pick waits while the tag is disabled (saving) and is used once it can take the focus', async () => {
+  const env = await started();
+  const d = deferred();
+  env.impl.setLook = () => d.promise;
+  const p = env.ctl.pickLook('s3', 'riso');
+  await settle();
+  assert.equal(env.ctl.takeFocus(() => false), null, 'the tag is disabled while it saves: nothing to focus yet');
+  d.resolve({});
+  await p;
+  assert.equal(env.ctl.takeFocus(() => true), '[data-tag="s3"]', 'the hint was kept for the redraw that enables the tag');
+  assert.equal(env.ctl.takeFocus(() => true), null, 'and it is used once');
+});
+
+test('a focus hint for a control that never comes back is dropped when nothing is busy', async () => {
+  const env = await started();
+  env.ctl.openMenu('s3');
+  env.ctl.closeMenu();
+  assert.equal(env.ctl.takeFocus(() => false), null);
+  assert.equal(env.ctl.takeFocus(() => true), null, 'no stale hint is left to steal the focus later');
+});
+
 test('a look pick: shown at once (his pick, a neutral frame), saved with the rev the screen saw, then the server\'s line replaces it', async () => {
   const env = await started();
   const before = line(env, 's3');
