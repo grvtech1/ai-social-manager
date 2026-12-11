@@ -8,7 +8,7 @@
 //     looks: look keys or catalog entries (default: every look of the catalog).
 //   -> { [key]: { available: true | false | null, reason, fix, waits: 'none'|'drive'|'kaggle'|'disk'|'setup' } }
 // null means "not checked": the screen never shows it as ready. Words are plain English and never suggest another Kaggle account.
-import { LOOK_KEYS } from './catalog.js';
+import { LOOK_KEYS, LOOKS } from './catalog.js';
 
 const DISK_NEED_GB = 3; // the render floor of src/ops/prune.js (MIN_FREE_BYTES)
 const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
@@ -82,10 +82,16 @@ function sourceRule({ signals }) {
   return typeof signals?.hasSource === 'boolean' ? null : unknown('the web page of this video could not be checked');
 }
 
+const orList = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} or ${words.at(-1)}`);
+
 /** Until a look's shot maker exists (PR D5 to D7) it cannot be made on this screen: the mix never picks it. */
 function makerRule({ key, signals }) {
   const makers = Array.isArray(signals?.shotAdapters) ? signals.shotAdapters : SHOT_ADAPTERS;
-  return makers.includes(key) ? null : bad('This look cannot be made on this screen yet.', 'Choose Your face, Text card or Real screen for now.');
+  if (makers.includes(key)) return null;
+  // The fix names only looks this video can use: a full AI video has no face, so it is never told to choose Your face.
+  const usable = makers.filter((k) => !(k === 'face' && signals?.madeAs === 'ai')).map((k) => LOOKS.find((l) => l.key === k)?.label).filter(Boolean);
+  const fix = usable.length ? `Choose ${orList(usable)} for now.` : 'Pick a different look for now.';
+  return bad('This look cannot be made on this screen yet.', fix);
 }
 
 function paperSetupRule({ settings, signals }) {

@@ -243,6 +243,14 @@ test('availability: a look with no shot maker yet cannot be made on this screen 
   }
 });
 
+test('availability: the "cannot be made yet" fix names only looks this video can use (a full AI video is never told to choose Your face)', () => {
+  const { shotAdapters, ...noList } = SIGNALS;
+  const ai = run({ signals: { ...noList, madeAs: 'ai' } });
+  for (const key of ['3d', 'riso', 'clip']) assert.equal(ai[key].fix, 'Choose Text card or Real screen for now.', key);
+  const twoMakers = run({ signals: { ...SIGNALS, shotAdapters: ['face', 'text'] } });
+  assert.equal(twoMakers.screen.fix, 'Choose Your face or Text card for now.');
+});
+
 test('availability: the shot makers named in the signal decide, and a look that has one is judged by the usual checks', () => {
   const some = run({ signals: { ...SIGNALS, shotAdapters: ['face', 'text', 'screen', '3d'] } });
   assert.equal(some['3d'].available, true);
