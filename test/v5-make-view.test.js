@@ -105,8 +105,18 @@ test('the looks row can be reached and scrolled with the keys at 390 (tabindex 0
   assert.match(String(looksBarView(make(), {})), /<ul class="mk-lookrow" tabindex="0" aria-label="Looks in this video and how many shots use each">/);
 });
 
-test('Next: Post names the shots that are not made yet', () => {
-  assert.ok(textOf(page(make())).includes('Shots 7 and 8 are not made yet.'));
+test('Next: Post names the shots that are not made yet (once every look can go into the video)', () => {
+  const state = make((m) => {
+    for (const i of [1, 3, 4, 5]) { m.lines[i].look = 'text'; m.shots[i].look = 'text'; }
+    m.lines[7].look = 'screen'; // shot 8 waits in the queue, shot 7 is being made
+    m.shots[7].look = 'screen';
+    return m;
+  });
+  assert.ok(textOf(page(state)).includes('Shots 7 and 8 are not made yet.'));
+});
+
+test('Next: Post says which shots use a look that cannot go into the video yet (3D, Paper drawing, AI clip)', () => {
+  assert.ok(textOf(page(make())).includes('Shots 2, 4, 5, 6 and 8 use looks that cannot go into the video yet.'));
 });
 
 test('his line text and the title are escaped everywhere', () => {

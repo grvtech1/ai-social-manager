@@ -1,0 +1,203 @@
+// App v5 P1D (PR D8): "Next: Post" on the Make screen. The button is on only when every line has a look the video can take, every
+// shot is made and no shot is being made; otherwise it is off with the reason. A click sends the revs of the lines; the server's
+// needs_confirm shows the warning with a visible Confirm button, which sends the call again with confirm:true; a good answer
+// goes to #/post/<id>. Views are pure (escaped, no style attribute); the actions run on a fake screen context.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fromMake } from '../public/v5/features/make/make.data.js';
+import { headView } from '../public/v5/features/make/make.view.js';
+import { bandsView } from '../public/v5/features/make/states.view.js';
+import { nextState } from '../public/v5/features/make/next.model.js';
+import { makeApi } from '../public/v5/features/make/make.api.js';
+import { createActions } from '../public/v5/features/make/make.actions.js';
+
+const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
+const EVIL = '<img src=x onerror="alert(1)"> & \'quoted\'';
+const make = (change = (m) => m) => fromMake(change(structuredClone(FIX.make)), { estimates: structuredClone(FIX.estimates), preflight: FIX.preflight });
+const textOf = (markup) => String(markup).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+/** Every line a look that can go into the video, and every shot made: Your face, Text card or Real screen. */
+const ALL_READY = ['face', 'text', 'screen', 'face', 'text', 'face', 'screen', 'text'];
+function ready(m) {
+  m.lines.forEach((l, i) => { l.look = ALL_READY[i]; l.source = 'owner'; });
+  m.shots = m.lines.map((l) => ({ lineId: l.lineId, look: l.look, state: 'ready', progress: null, minutesLeft: null, position: null, ahead: [], previewUrl: '/v5/looks/scr.jpg', seconds: 5, error: null }));
+  return m;
+}
+
+// ---- when the button is on, and what it says when it is off ----
+
+test('the button is on when every line has a look the video can take and every shot is made', () => {
+  const n = nextState(make(ready));
+  assert.equal(n.can, true);
+  assert.equal(n.why, 'This puts the shots into your video.');
+});
+
+test('3D, Paper drawing and AI clip: off, and it says which shots and what to choose instead', () => {
+  const many = nextState(make());
+  assert.equal(many.can, false);
+  assert.equal(many.why, 'Shots 2, 4, 5, 6 and 8 use looks that cannot go into the video yet. Choose Your face, Text card or Real screen for them.');
+  const one = nextState(make((m) => { ready(m); m.lines[1].look = '3d'; m.shots[1].look = '3d'; return m; }));
+  assert.equal(one.can, false);
+  assert.equal(one.why, 'Shot 2 uses 3D, which cannot go into the video yet. Choose Your face, Text card or Real screen for it.');
+});
+
+test('a shot not made yet, being made or waiting: off, with the numbers (the words the screen already shows)', () => {
+  const making = nextState(make((m) => { ready(m); m.shots[6].state = 'making'; return m; }));
+  assert.deepEqual([making.can, making.why], [false, 'Shot 7 is not made yet.']);
+  const two = nextState(make((m) => { ready(m); m.shots[2].state = 'failed'; m.shots[6].state = 'queued'; return m; }));
+  assert.deepEqual([two.can, two.why], [false, 'Shots 3 and 7 are not made yet.']);
+});
+
+test('a line with no look yet is not made: off', () => {
+  const n = nextState(make((m) => { ready(m); m.lines[3].look = null; m.lines[3].source = null; m.shots.splice(3, 1); return m; }));
+  assert.deepEqual([n.can, n.why], [false, 'Shot 4 is not made yet.']);
+});
+
+test('on the phone it is off and says to change this at the laptop', () => {
+  const n = nextState(make((m) => { ready(m); m.canWrite = false; return m; }));
+  assert.deepEqual([n.can, n.why], [false, 'Change this at the laptop']);
+});
+
+test('a script with no lines has nothing to put in: off', () => {
+  assert.equal(nextState(make((m) => { m.lines = []; m.shots = []; return m; })).can, false);
+});
+
+// ---- the markup ----
+
+test('the head: Next: Post is a real button, off with a reason it points to, on when it can go', () => {
+  const off = String(headView(make()));
+  assert.match(off, /<button[^>]*data-act="next"[^>]*\sdisabled/);
+  assert.match(off, /aria-describedby="mk-next-why"/);
+  assert.ok(textOf(off).includes('cannot go into the video yet'));
+  assert.ok(!textOf(off).includes('next update'), 'the "comes in the next update" note is gone');
+  const on = String(headView(make(ready)));
+  assert.doesNotMatch(on.match(/<button[^>]*data-act="next"[^>]*>/)[0], /disabled|aria-disabled/);
+  assert.ok(textOf(on).includes('This puts the shots into your video.'));
+  assert.doesNotMatch(on, /\sstyle=/i);
+});
+
+test('while a change is on its way the button says so with aria-disabled (it keeps the focus)', () => {
+  const busy = String(headView(make(ready), { busy: true })).match(/<button[^>]*data-act="next"[^>]*>/)[0];
+  assert.match(busy, /aria-disabled="true"/);
+});
+
+test('the confirm strip: the server words escaped, a visible Confirm and Cancel, no style attribute', () => {
+  const state = make(ready);
+  const markup = String(bandsView(state, { confirm: { message: EVIL, fix: 'Confirm to go on.' } }));
+  assert.ok(!markup.includes('<img'), 'escaped');
+  assert.match(markup, /&lt;img/);
+  assert.match(markup, /<button[^>]*data-act="apply-confirm"[^>]*>[^<]*Put the shots in and go to Post/);
+  assert.match(markup, /<button[^>]*data-act="apply-cancel"[^>]*>[^<]*Cancel/);
+  assert.match(markup, /role="alert"/);
+  assert.doesNotMatch(markup, /\sstyle=/i);
+  assert.equal(String(bandsView(state, {})).includes('apply-confirm'), false);
+});
+
+test('a refusal of the apply (a shot not made, a stale line) shows as a band with its Fix', () => {
+  const markup = textOf(bandsView(make(ready), { error: { where: 'next', message: 'Shot 3 is not made yet.', fix: 'Make them on this screen.' } }));
+  assert.ok(markup.includes('Shot 3 is not made yet.') && markup.includes('Make them on this screen.'));
+  assert.ok(!textOf(bandsView(make(ready), { error: { where: 'shot', message: 'Other', fix: 'x' } })).includes('Other'), 'a shot error shows in the shot panel, not here');
+});
+
+// ---- the call ----
+
+test('apply sends the revs of every line and confirm only when it is true', async () => {
+  const sent = [];
+  const api = async (method, path, body) => { sent.push([method, path, body]); return { versionId: 'ver_1', job: null }; };
+  const calls = makeApi(api);
+  const state = make(ready);
+  await calls.apply('cnt_makefixture01', { lines: state.lines });
+  await calls.apply('cnt_makefixture01', { lines: state.lines, confirm: true });
+  assert.equal(sent[0][0], 'POST');
+  assert.equal(sent[0][1], '/api/content/cnt_makefixture01/looks/apply');
+  assert.deepEqual(sent[0][2], { revs: Object.fromEntries(state.lines.map((l) => [l.lineId, l.rev])) });
+  assert.deepEqual(sent[1][2], { revs: sent[0][2].revs, confirm: true });
+});
+
+// ---- the actions: a fake screen context ----
+
+function screen({ state = make(ready), apply = async () => ({ versionId: 'ver_1', job: { id: 'job_1', status: 'queued' } }) } = {}) {
+  const box = { ui: { selected: null, busy: false, error: null, confirm: null, session: { changes: [], mixPickId: null } } };
+  const went = [];
+  const drawn = [];
+  const ctx = {
+    id: 'cnt_makefixture01',
+    get state() { return state; },
+    get ui() { return box.ui; },
+    set: (patch) => { box.ui = { ...box.ui, ...patch }; },
+    draw: () => drawn.push(box.ui),
+    $: () => null,
+    go: (hash) => went.push(hash),
+    calls: { apply },
+    refresher: { wrote() {} },
+    poller: { resume() {}, kick() {} },
+    refreshAfterChange: async () => {},
+  };
+  return { ctx, box, went, drawn, actions: createActions(ctx) };
+}
+
+test('a good answer goes to the Post screen of this video', async () => {
+  const s = screen();
+  await s.actions.next();
+  assert.deepEqual(s.went, ['#/post/cnt_makefixture01']);
+  assert.equal(s.box.ui.error, null);
+  assert.equal(s.box.ui.confirm, null);
+});
+
+test('needs_confirm shows the warning and goes nowhere; Confirm sends it again with confirm:true and then goes to Post', async () => {
+  const sent = [];
+  const apply = async (id, { confirm }) => {
+    sent.push(confirm === true);
+    if (!confirm) throw Object.assign(new Error('Putting these looks into the video needs a new OK. Your scheduled post will stop.'), { code: 'needs_confirm', hint: 'Confirm to go on, or leave the looks as they are.' });
+    return { versionId: 'ver_2', job: null };
+  };
+  const s = screen({ apply });
+  await s.actions.next();
+  assert.deepEqual(s.went, []);
+  assert.equal(s.box.ui.confirm.message, 'Putting these looks into the video needs a new OK. Your scheduled post will stop.');
+  assert.equal(s.box.ui.error, null, 'it is a question, not an error');
+  await s.actions.apply(true);
+  assert.deepEqual(sent, [false, true]);
+  assert.deepEqual(s.went, ['#/post/cnt_makefixture01']);
+  assert.equal(s.box.ui.confirm, null);
+});
+
+test('Cancel puts the warning away and sends nothing', async () => {
+  const sent = [];
+  const apply = async (id, { confirm }) => { sent.push(confirm); throw Object.assign(new Error('needs a new OK'), { code: 'needs_confirm' }); };
+  const s = screen({ apply });
+  await s.actions.next();
+  s.actions.cancelApply();
+  assert.equal(s.box.ui.confirm, null);
+  assert.deepEqual(sent, [false]);
+  assert.deepEqual(s.went, []);
+});
+
+test('a refusal (shots not made, stale) shows its message and Fix and stays on the screen', async () => {
+  const apply = async () => { throw Object.assign(new Error('Shots 5 and 7 are not made yet.'), { code: 'shots_not_made', hint: 'Make them on this screen, or choose another look for them.' }); };
+  const s = screen({ apply });
+  await s.actions.next();
+  assert.deepEqual(s.went, []);
+  assert.deepEqual(s.box.ui.error, { where: 'next', message: 'Shots 5 and 7 are not made yet.', fix: 'Make them on this screen, or choose another look for them.' });
+  assert.equal(s.box.ui.confirm, null);
+});
+
+test('Next does nothing while the button is off (a shot is not made, or the phone)', async () => {
+  const sent = [];
+  const s = screen({ state: make(), apply: async () => { sent.push(1); return {}; } });
+  await s.actions.next();
+  assert.deepEqual([sent.length, s.went.length], [0, 0]);
+});
+
+test('a second click while the first is still going sends one call', async () => {
+  let n = 0;
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const s = screen({ apply: async () => { n += 1; await gate; return { versionId: 'v', job: null }; } });
+  const first = s.actions.next();
+  const second = s.actions.next();
+  release();
+  await Promise.all([first, second]);
+  assert.equal(n, 1);
+});

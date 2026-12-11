@@ -2,7 +2,7 @@
 // returns the answer's `data` and throws an ApiError with the server's plain message and hint.
 // The make read and the estimates (P1D PR D2), Mix / One look (D2) and remake (D3) are new endpoints; the look pick, plan
 // and Undo are P1B's (src/web/api-looks.js, api-ai-picks.js); the preflight and waveform already exist.
-// Nothing here makes a new version of the video: no call on this screen takes an OK away.
+// Only `apply` (Next: Post, D8) makes a new version of the video and takes an OK away, and the server asks first.
 import { STRINGS } from '../../strings/en.js';
 
 const enc = encodeURIComponent;
@@ -37,6 +37,9 @@ export const makeApi = (api) => Object.freeze({
   },
   // Makes this one shot again (no version, no approval change). Answer: { shot: { lineId, look, state, position, ahead }, job }.
   remake: (id, lineId, look = null) => api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/remake`, look ? { look } : {}),
+  // Next: Post. Puts the looks into the video as ONE new version and queues its render. The server asks first when the video is
+  // approved or scheduled (409 needs_confirm); the same call with confirm:true goes on. Answer: { versionId, job }.
+  apply: (id, { lines = [], confirm = false } = {}) => api('POST', `/api/content/${enc(id)}/looks/apply`, { revs: revsOf(lines), ...(confirm ? { confirm: true } : {}) }),
   // His pick for one line (P1B): no render, no version. `rev` = the line's rev the screen saw.
   setLook: (id, lineId, look, rev) => api('PUT', `/api/content/${enc(id)}/looks/${enc(lineId)}`, { look, rev }),
   // Plans a look for every line that has none (P1B): { planned, pickId }.

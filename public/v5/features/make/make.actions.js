@@ -1,10 +1,12 @@
 // App v5 P1D (PR D4): the Make screen's changes. They run one at a time through one queue; a repeat of a change that is still
 // waiting (a double click: same key) is dropped. After every change, done or refused, the screen reads the shots again (a
-// stale rev is not repeated forever) and polls while a shot is queued or making. Nothing here takes an OK away.
+// stale rev is not repeated forever) and polls while a shot is queued or making. Only Next: Post (nextActions) takes an OK away,
+// and only after the server asked and he confirmed.
 import { STRINGS, fmt } from '../../strings/en.js';
 import { createQueue } from '../edit/edit.queue.js';
 import { errorParts } from './make.api.js';
 import { heavyNotMade } from './board.model.js';
+import { nextState } from './next.model.js';
 import { selectedLine, sideButtons } from './shot.model.js';
 
 const M = STRINGS.make;
@@ -14,11 +16,11 @@ function createRunner(ctx) {
   const pending = new Set();
   const queue = createQueue((err) => { ctx.set({ busy: false, remaking: null, error: { where: 'shot', ...errorParts(err) } }); ctx.draw(); });
   return function run(where, key, task, patch = {}) {
-    if (pending.has(key)) return;
+    if (pending.has(key)) return undefined;
     pending.add(key);
-    queue.add(async () => {
+    return queue.add(async () => {
       try {
-        ctx.set({ busy: true, error: null, ...patch });
+        ctx.set({ busy: true, error: null, confirm: null, ...patch });
         ctx.draw();
         let failed = null;
         try { await task(); } catch (err) { failed = err; }
@@ -89,9 +91,36 @@ function looksActions(ctx, run) {
   return { mix, oneLook, undoPick, makeRest, plan };
 }
 
+/**
+ * Next: Post, the one change that makes a new version of the video. The server asks first when that would take an OK back
+ * (409 needs_confirm): the screen shows the warning (a question, not an error) and Confirm sends the same call with confirm:true.
+ * A refusal shows its words and Fix in the head; a good answer goes to the Post screen.
+ */
+function nextActions(ctx, run) {
+  const send = async (confirm) => {
+    try {
+      await ctx.calls.apply(ctx.id, { lines: ctx.state.lines, confirm });
+    } catch (err) {
+      if (err?.code !== 'needs_confirm' || confirm) throw err;
+      ctx.set({ confirm: errorParts(err) });
+      ctx.draw();
+      ctx.$('[data-act="apply-confirm"]')?.focus();
+      return;
+    }
+    ctx.go(`#/post/${encodeURIComponent(ctx.id)}`);
+  };
+  const apply = (confirm) => (nextState(ctx.state).can ? run('next', 'apply', () => send(confirm)) : undefined);
+  const cancelApply = () => {
+    ctx.set({ confirm: null });
+    ctx.draw();
+    ctx.$('[data-act="next"]')?.focus();
+  };
+  return { next: () => apply(false), apply, cancelApply };
+}
+
 /** ctx = { id, calls, state, ui, set, draw, refresher, refreshAfterChange, poller }. */
 export function createActions(ctx) {
   const run = createRunner(ctx);
   const looks = looksActions(ctx, run);
-  return Object.freeze({ ...looks, ...shotActions(ctx, run, looks.undoPick) });
+  return Object.freeze({ ...looks, ...nextActions(ctx, run), ...shotActions(ctx, run, looks.undoPick) });
 }

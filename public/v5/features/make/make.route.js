@@ -1,7 +1,7 @@
 // App v5 P1D (PR D4): the Make screen (#/make/<contentId>). Browser only: loads the answers, then hands the work to small
 // controllers: make.draw.js (slots), make.actions.js (changes, one at a time), make.play.js (Play all) and make.poll.js
 // (polls while a shot is queued or making: stops on a 4xx, backs off on a 5xx, waits while the tab is hidden). Nothing is
-// written just by opening the page. Nothing here makes a version of the video, so nothing takes an OK away.
+// written just by opening the page. Only Next: Post (make.actions.js) makes a version of the video, after it asked and he confirmed.
 import { api } from '../../../v2/core/dom.js';
 import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
@@ -19,7 +19,7 @@ import { isOff } from './off.js';
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
 const CLICKABLE = '[data-shot],[data-seg],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act]';
-const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, session: { changes: [], mixPickId: null }, remaking: null, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
+const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, session: { changes: [], mixPickId: null }, remaking: null, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${M.back}</a></div></div>`);
 
 /** A failed refresh: a 4xx stops the polling and says so with the server's words (a 401 tells him how to sign in again). */
@@ -60,6 +60,7 @@ function createContext(view, id) {
     get ui() { return box.ui; },
     set: (patch) => { box.ui = { ...box.ui, ...patch }; },
     alive: () => box.alive,
+    go: (hash) => { window.location.hash = hash; },
     here: () => box.alive && view.querySelector('.make-page') !== null,
     $: (sel) => view.querySelector(sel),
     adopt: (state, preflight) => { box.state = state; box.preflight = preflight; box.ui = { ...FIRST_UI, selected: defaultSelection(state) }; },
@@ -122,6 +123,7 @@ function createEvents(ctx, loader) {
     play: () => player.start(), 'play-close': () => player.stop(), 'play-toggle': () => player.toggle(),
     remake: () => actions.remake(selectedLine(ctx.state, ctx.ui.selected).lineId), undo: () => actions.sideUndo(),
     rest: () => actions.makeRest(), plan: () => actions.plan(), 'one-cancel': closeOne,
+    next: () => actions.next(), 'apply-confirm': () => actions.apply(true), 'apply-cancel': () => actions.cancelApply(),
   });
   function route(d) {
     if ('shot' in d) select(d.shot);

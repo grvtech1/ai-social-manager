@@ -4,7 +4,8 @@ import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { stageTrackView } from '../post/post.view.js';
-import { readout, looksDiffer, notReadyNumbers, heavyNotMade } from './board.model.js';
+import { readout, looksDiffer, heavyNotMade } from './board.model.js';
+import { nextState } from './next.model.js';
 import { playSpans, playLength, clockText } from './play.model.js';
 import { selectedLine } from './shot.model.js';
 import { boardView, progressView } from './board.view.js';
@@ -21,9 +22,6 @@ const enc = encodeURIComponent;
 /** Back to My videos, the title, and the stage track with Make now and Script a link back. */
 export const makeTopView = ({ title, lang, id }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${M.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView(MAKE_STAGE, { links: { 0: `#/script/${enc(id)}` } })}</div>`;
 
-/** '7 and 8', '5, 7 and 8'. */
-const listText = (ns) => (ns.length < 2 ? String(ns[0] ?? '') : `${ns.slice(0, -1).join(', ')} and ${ns.at(-1)}`);
-
 /** "AI gave each line..." only when AI chose every look; Paper drawing is always his hand pick, so it never counts as AI. */
 const allByAi = (lines) => lines.length > 0 && lines.every((l) => l.source === 'ai' && l.look !== 'riso');
 
@@ -34,21 +32,16 @@ function hintView(state, note) {
   return html`<p class="mk-hint">${M.hintPlain}</p>`;
 }
 
-function nextWhy(state) {
-  const ns = notReadyNumbers(state);
-  if (!ns.length) return M.nextLater;
-  return fmt(ns.length === 1 ? M.notMadeOne : M.notMadeMany, { list: listText(ns) });
-}
-
 /** The head: heading, hint, the readout (bar, "6 of 8 ready", time left, Make the rest), Play all and Next: Post. */
 export function headView(state, { note = null, busy = false } = {}) {
   const r = readout(state);
   const rest = heavyNotMade(state).length > 0 && state.canWrite;
   const length = clockText(playLength(playSpans(state)));
+  const go = nextState(state);
   return html`<section class="mk-head"><div class="mk-htext"><h2>${M.heading}</h2>${hintView(state, note)}</div>
 <div class="mk-acts"><div class="mk-prog">${progressView(r.pct, r.text)}<span class="mk-rt"><b>${r.text}</b>${r.left ? html` · ${r.left}` : ''}</span>${rest ? html`<button type="button" class="btn sm" data-act="rest"${offAttr(false, busy)}>${M.makeRest}</button>` : ''}</div>
 <button type="button" class="btn" data-act="play"${state.lines.length ? '' : html` disabled`}>${icon('play', { small: true })}${fmt(M.playAll, { length })}</button>
-<div class="mk-next"><button type="button" class="btn k" data-act="next" disabled aria-describedby="mk-next-why">${M.next}${icon('arrow', { small: true })}</button><p class="mk-why" id="mk-next-why">${nextWhy(state)}</p></div></div></section>`;
+<div class="mk-next"><button type="button" class="btn k" data-act="next"${offAttr(!go.can, busy)} aria-describedby="mk-next-why">${M.next}${icon('arrow', { small: true })}</button><p class="mk-why" id="mk-next-why">${go.why}</p></div></div></section>`;
 }
 
 /** The ready screen, or the state page (recording-first, no script) under the same top row. */
