@@ -68,7 +68,8 @@ test('GET ai-picks: the envelope, newest first, only the public fields of each p
   const reply = await f.call('GET', f.url('/ai-picks'));
   assert.equal(reply.status, 200);
   assert.deepEqual(Object.keys(reply.body).sort(), ['data', 'error', 'ok']);
-  assert.deepEqual(Object.keys(reply.body.data), ['picks']);
+  assert.deepEqual(Object.keys(reply.body.data), ['picks', 'canWrite']);
+  assert.equal(reply.body.data.canWrite, true, 'at the laptop');
   const { picks } = reply.body.data;
   assert.deepEqual(picks.map((p) => p.kind), ['look', 'hook']);
   assert.equal(picks[0].id, planned.pickId);
@@ -104,6 +105,7 @@ test('GET ai-picks: an unknown video is a 404; the phone may read the list', asy
   const phone = await f.call('GET', f.url('/ai-picks'), undefined, { phone: true });
   assert.equal(phone.status, 200);
   assert.equal(phone.body.data.picks.length, 1);
+  assert.equal(phone.body.data.canWrite, false, 'from the phone');
 });
 
 test('GET ai-picks: picks of another video are not in the list', async () => {

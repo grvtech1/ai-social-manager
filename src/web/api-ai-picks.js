@@ -30,7 +30,8 @@ export function registerAiPicks(router, { db, getSettings, log }) {
   router.get('/api/content/:id/ai-picks', (req, res, { id }, url) => {
     const query = queryOf(url, ListQuery);
     getItem(db, id); // 404 for an unknown video
-    ok(res, { picks: listViews({ db, settings: getSettings(), log }, id, { kind: query.kind ?? null, open: query.open === 'true' }) });
+    // canWrite: not the phone (Undo is the laptop's job): the Post screen reads it here instead of asking for the whole looks answer.
+    ok(res, { picks: listViews({ db, settings: getSettings(), log }, id, { kind: query.kind ?? null, open: query.open === 'true' }), canWrite: !req.viaPhone });
   });
 
   router.post('/api/ai-picks/:id/undo', async (req, res, { id }, url) => {
