@@ -1,0 +1,61 @@
+// App v5 P1B (PR B5): what a click or a key on the Script screen means. The views mark each control with a data attribute
+// (data-tag, data-pick, data-hook, data-hk, data-ask, data-chip, data-undo, data-act); this maps them to controller calls.
+// Pure: no DOM needed, so it runs under node --test. The route only finds the control (closest button) and calls these.
+import { isSubmitKey } from '../home/home.model.js';
+
+const FIX = new Set(['write', 'retry', 'reload']);
+const SIMPLE_ACT = Object.freeze({ plan: 'plan', ask: 'ask', next: 'next' });
+const index = (value) => (/^\d{1,3}$/.test(String(value)) ? Number(value) : null);
+
+/** The action of a clicked control (`el.dataset` and `el.disabled`), or null when it means nothing here (a link goes by itself). */
+export function clickAction(el) {
+  const d = el?.dataset;
+  if (!d || el.disabled) return null;
+  if (d.tag) return { type: 'tag', lineId: d.tag };
+  if (d.pick) return { type: 'pick', look: d.pick };
+  if (d.hook !== undefined) return index(d.hook) === null ? null : { type: 'hook', index: index(d.hook) };
+  if (d.hk === 'confirm') return { type: 'hookConfirm' };
+  if (d.hk === 'cancel') return { type: 'hookCancel' };
+  if (d.ask === 'confirm') return { type: 'askConfirm' };
+  if (d.ask === 'cancel') return { type: 'askCancel' };
+  if (d.chip !== undefined) return index(d.chip) === null ? null : { type: 'chip', index: index(d.chip) };
+  if (d.undo) return { type: 'undo', pickId: d.undo };
+  if (SIMPLE_ACT[d.act]) return { type: SIMPLE_ACT[d.act] };
+  if (FIX.has(d.act)) return { type: 'fix', action: d.act };
+  return null;
+}
+
+/** The action of a key. With the look menu open: Up and Down move, Escape closes, Tab closes and lets the focus go on. */
+export function keyAction(ev, { menuOpen }) {
+  if (menuOpen) {
+    if (ev.key === 'ArrowDown') return { type: 'move', delta: 1, prevent: true };
+    if (ev.key === 'ArrowUp') return { type: 'move', delta: -1, prevent: true };
+    if (ev.key === 'Escape') return { type: 'closeMenu', prevent: true };
+    if (ev.key === 'Tab') return { type: 'closeMenu', prevent: false };
+    return null;
+  }
+  if (ev.target?.id === 'ask-text' && isSubmitKey(ev)) return { type: 'ask', prevent: true };
+  return null;
+}
+
+/** Calls the controller for an action. A look pick belongs to the line whose menu is open. */
+export async function runAction(ctl, a) {
+  switch (a.type) {
+    case 'tag': return ctl.openMenu(a.lineId);
+    case 'pick': return ctl.ui.menu ? ctl.pickLook(ctl.ui.menu.lineId, a.look) : undefined;
+    case 'hook': return ctl.chooseHook(a.index);
+    case 'hookConfirm': return ctl.confirmHook();
+    case 'hookCancel': return ctl.cancelHook();
+    case 'askConfirm': return ctl.askConfirm();
+    case 'askCancel': return ctl.askCancel();
+    case 'chip': return ctl.askChip(a.index);
+    case 'undo': return ctl.undo(a.pickId);
+    case 'plan': return ctl.plan();
+    case 'ask': return ctl.ask();
+    case 'next': return ctl.next();
+    case 'fix': return ctl.fix(a.action);
+    case 'move': return ctl.moveMenu(a.delta);
+    case 'closeMenu': return ctl.closeMenu();
+    default: return undefined;
+  }
+}

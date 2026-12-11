@@ -282,6 +282,35 @@ test('phone (canWrite false): every tag, hook card and Next is disabled and "Cha
   assert.match(out, /Gemini ab aapka kaam khud karega\? Free mein\./);
 });
 
+test('scriptView: the answer of an Undo or a plan shows in words under the notes; a refusal shows as an alert', () => {
+  const ok = String(scriptView(state(), { noteMessage: 'Looks taken back. One of your own picks was kept.' }, { id: 'c' }));
+  assert.match(ok, /<p class="say" role="status" aria-live="polite">Looks taken back\. One of your own picks was kept\.<\/p>/);
+  const bad = String(scriptView(state(), { noteError: 'Already undone' }, { id: 'c' }));
+  assert.match(bad, /<p class="say bad" role="alert">Already undone<\/p>/);
+  assert.doesNotMatch(String(scriptView(state(), {}, { id: 'c' })), /class="say( bad)?" role="(status|alert)"[^>]*>\s*</);
+});
+
+test('stateView: a refusal shows under the button, and the new-OK strip (the same one as the ask box) comes before a write', () => {
+  const failed = stateModel({ state: 'failed', error: 'Out of time.' }, { id: 'c' });
+  assert.match(String(stateView(failed, { error: 'This video is scheduled' })), /<p class="say bad" role="alert">This video is scheduled<\/p>/);
+  const strip = { title: 'Write a new script?', why: 'This writes a new script. It becomes a new version of the video.', yes: 'Write a new script', no: 'Keep this script' };
+  const out = String(stateView(failed, { strip }));
+  assert.match(out, /<div class="confirm" role="alert"><b>Write a new script\?<\/b>/);
+  assert.match(out, /data-ask="confirm"[^>]*>Write a new script<\/button>/);
+  assert.match(out, /data-ask="cancel"[^>]*>Keep this script<\/button>/);
+  assert.doesNotMatch(String(stateView(failed, {})), /class="confirm"/);
+});
+
+test('scriptView: Try again on an approved video with a failed script shows the strip with "the OK is taken back"; an empty ready script shows it too', () => {
+  const failed = state({ script: { state: 'failed', error: 'Out of time.' }, lines: [], hooks: [] }, { approved: true });
+  const out = String(scriptView(failed, { fixStep: 'warn', stateError: 'Nope' }, { id: 'c' }));
+  assert.match(out, /<span>This writes a new script\. It becomes a new version, and the OK is taken back\.<\/span>/);
+  assert.match(out, /<p class="say bad" role="alert">Nope<\/p>/);
+  const empty = String(scriptView(state({ lines: [], lineCount: 0, unplanned: 0 }), { fixStep: 'warn' }, { id: 'c' }));
+  assert.match(empty, /data-ask="confirm"/);
+  assert.match(empty, /<h2>This script has no lines<\/h2>/);
+});
+
 test('no emoji anywhere in the markup of the whole screen, in any state', () => {
   const states = [state(), state({ canWrite: false }), state({}, { approved: true }), state({ script: { state: 'failed', error: 'x' } })];
   for (const s of states) assert.doesNotMatch(String(scriptView(s, { menu: { lineId: 's1', active: 'face' }, hookStep: 1, askStep: 'warn', askText: 'x' }, { id: 'c' })), /\p{Extended_Pictographic}/u);

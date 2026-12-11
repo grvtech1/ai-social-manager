@@ -10,6 +10,7 @@ import { stateModel } from './states.model.js';
 import { linesView, lookNotesView } from './lines.view.js';
 import { hooksView } from './hooks.view.js';
 import { askView } from './ask.view.js';
+import { askConfirm } from './ask.model.js';
 import { stateView } from './state.view.js';
 
 const S = STRINGS.script;
@@ -28,9 +29,12 @@ function headView(state) {
 export function scriptView(state, ui = {}, { id }) {
   const top = scriptTopView(state);
   const model = stateModel(state.script, { id, lineCount: state.lines.length });
-  if (model) return html`<div class="script-page">${top}${stateView(model, { busy: ui.stateBusy === true, canWrite: state.canWrite })}</div>`;
+  if (model) {
+    const strip = ui.fixStep === 'warn' ? askConfirm(state) : null;
+    return html`<div class="script-page">${top}${stateView(model, { busy: ui.stateBusy === true, canWrite: state.canWrite, error: ui.stateError ?? '', strip })}</div>`;
+  }
   const notes = lookNotes(state, { planning: ui.planning === true, undone: ui.undone === true });
   return html`<div class="script-page">${top}${headView(state)}
 <div class="sgrid">${hooksView(state, ui)}<section class="lpanel" aria-labelledby="ln-title"><div class="lh"><h3 id="ln-title">${S.linesTitle}</h3><span class="muted">${S.linesNote} · ${S.timesNote}</span></div>
-${lookNotesView(notes, { canWrite: state.canWrite })}${linesView(state, ui)}${askView(state, ui)}</section></div></div>`;
+${lookNotesView(notes, { canWrite: state.canWrite })}${ui.noteMessage ? html`<p class="say" role="status" aria-live="polite">${ui.noteMessage}</p>` : ''}${ui.noteError ? html`<p class="say bad" role="alert">${ui.noteError}</p>` : ''}${linesView(state, ui)}${askView(state, ui)}</section></div></div>`;
 }
