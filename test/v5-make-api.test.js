@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadMake, makeApi, plainError } from '../public/v5/features/make/make.api.js';
 import { fromMake, nextState, mediaPath } from '../public/v5/features/make/make.data.js';
+import { timelineView } from '../public/v5/features/edit/timeline.view.js';
 
 const FIX = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-make.json', import.meta.url), 'utf8'));
 
@@ -108,6 +109,16 @@ test('mediaPath: the two media folders and only the exact media routes (a take s
     '/api/content/x/shots/l1/preview?look=3d&x=1', '/api/takes/ast_1/frame', '/api/takes/ast_1/frame?t=-1', '/api/takes/ast_1/delete', '/api/takes/a/b/frame?t=1', '/api/settings',
   ];
   for (const b of bad) assert.equal(mediaPath(b), null, String(b));
+});
+
+test('mediaPath takes the take stills exactly as the app builds them (the Edit timeline\'s r1 times, Studio\'s toFixed(2))', () => {
+  const strip = String(timelineView({ doc: { inserts: [], cutRanges: [], lines: [], words: [] }, seconds: 31.7, takeId: 'ast_take01' }));
+  const urls = [...strip.matchAll(/src="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, '&'));
+  assert.equal(urls.length, 12);
+  for (const u of urls) assert.equal(mediaPath(u), u, u);
+  assert.ok(urls.includes('/api/takes/ast_take01/frame?t=1.3'));
+  assert.equal(mediaPath('/api/takes/ast_take01/frame?t=15.85'), '/api/takes/ast_take01/frame?t=15.85', 'public/js/views/studio-takes.js: toFixed(2)');
+  for (const bad of ['/api/takes/ast_take01/frame?t=1e3', '/api/takes/ast_take01/frame?t=.5', '/api/takes/ast_take01/frame?t=1.2345', '/api/takes/ast_take01/frame?t=NaN']) assert.equal(mediaPath(bad), null, bad);
 });
 
 test('fromMake drops a line or shot whose id is not a plain short id, so an id never reaches a selector or an address', () => {

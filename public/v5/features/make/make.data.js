@@ -23,7 +23,7 @@ const object = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {})
  */
 const MEDIA_FOLDERS = Object.freeze(['/files/', '/v5/looks/']);
 const MEDIA_ROUTES = Object.freeze([
-  /^\/api\/takes\/[\w-]{1,80}\/frame\?t=\d+(\.\d+)?$/,
+  /^\/api\/takes\/[\w-]{1,80}\/frame\?t=\d{1,5}(\.\d{1,2})?$/, // seconds as the app writes them: 3, 1.3 (Edit), 15.85 (Studio)
   new RegExp(`^/api/content/[\\w-]{1,80}/shots/[\\w-]{1,80}/preview\\?look=(${LOOKS.map((l) => l.key).join('|')})$`),
 ]);
 export const mediaPath = (url) => (ownPath(url, MEDIA_FOLDERS) ?? (ownPath(url, ['/api/']) && MEDIA_ROUTES.some((r) => r.test(url)) ? url : null));
