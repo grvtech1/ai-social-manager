@@ -1,0 +1,106 @@
+// Which looks can be made now, and if not, why and what to do (P1D plan, PR D1). Pure: the preflight checks, the settings and the
+// signals are plain objects that the read model gathers later; nothing is read here.
+//   looksAvailability({ checks, settings, signals, looks })
+//     checks: GET /api/preflight answers [{ id, ok, level: 'ok'|'warn'|'block', message, fix }], or null when they did not load.
+//     settings: the app settings (engineReels.enabled, risoReels.enabled).
+//     signals: { madeAs, hasFace?, engineMissing: [ids] | null, risoPack, clipsToken, kaggleOver, hasSource }.
+//     looks: look keys or catalog entries (default: every look of the catalog).
+//   -> { [key]: { available: true | false | null, reason, fix, waits: 'none'|'drive'|'kaggle'|'disk'|'setup' } }
+// null means "not checked": the screen never shows it as ready. Words are plain English and never suggest another Kaggle account.
+import { LOOK_KEYS } from './catalog.js';
+
+const DISK_NEED_GB = 3; // the render floor of src/ops/prune.js (MIN_FREE_BYTES)
+const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a check that failed to run
+const FREE_GB = /\(([\d.]+) GB free\)/;
+const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'Puppeteer', python: 'Python', rhubarb: 'Rhubarb (the mouth timing tool)', rig: 'the presenter rig' });
+
+const bad = (reason, fix, waits = 'setup') => ({ state: 'bad', reason, fix, waits });
+const unknown = (what) => ({ state: 'unknown', reason: `This look was not checked: ${what}.`, fix: 'Reload this page to check again.', waits: 'none' });
+const listNames = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/** 'unknown' (no list, or the check could not run), 'absent', or the level of the check. `group` is the id of the step that made it. */
+function checkState(checks, id, group = id) {
+  if (!Array.isArray(checks)) return { state: 'unknown' };
+  const own = checks.find((c) => c?.id === id);
+  const step = checks.find((c) => c?.id === group && c !== own);
+  if (COULD_NOT.test(own?.message ?? '') || COULD_NOT.test(step?.message ?? '')) return { state: 'unknown' };
+  return own ? { state: own.level, message: own.message ?? '' } : { state: 'absent' };
+}
+
+function diskRule({ checks }) {
+  const disk = checkState(checks, 'disk');
+  if (disk.state === 'unknown' || disk.state === 'absent') return unknown('the free space on C: could not be read');
+  if (disk.state !== 'block') return null;
+  const gb = FREE_GB.exec(disk.message)?.[1];
+  return bad(`C: is low (${gb ? `about ${gb} GB free, a` : 'a'} render needs ${DISK_NEED_GB} GB).`,
+    'Free some space on C: (empty the Recycle Bin or delete old downloads). Renders wait until then.', 'disk');
+}
+
+function driveRule({ checks }) {
+  const drive = checkState(checks, 'drive-d', 'drive');
+  if (drive.state === 'unknown') return unknown('the D: drive could not be checked');
+  if (drive.state === 'absent' || drive.state === 'ok') return null;
+  return bad('The D: drive is not connected.', 'Plug in the D: drive.', 'drive');
+}
+
+function kaggleRule({ checks, signals }) {
+  const used = bad('The Kaggle hours for this week are used up.', 'AI clips can be made again when the Kaggle week starts over. Pick a different look for now.', 'kaggle');
+  if (signals?.kaggleOver === true) return used;
+  const kaggle = checkState(checks, 'kaggle');
+  if (kaggle.state === 'ok') return null;
+  if (kaggle.state === 'warn' || kaggle.state === 'block') return used;
+  return kaggle.state === 'absent' && typeof signals?.kaggleOver === 'boolean' ? null : unknown('the Kaggle hours could not be checked');
+}
+
+const clipSetupRule = ({ signals }) => (signals?.clipsToken ? null : bad('AI clips need a Kaggle sign-in, and none is saved.', 'Add the Kaggle sign-in in Settings.'));
+
+function faceRule({ signals }) {
+  if (!signals || typeof signals !== 'object') return unknown('this video could not be checked');
+  if (signals.madeAs === 'ai') return bad('This video is made fully by AI, so it has no face video.', 'Pick a different look for these lines.');
+  return signals.hasFace === false ? bad('This video has no face video yet.', 'Add or record your face video, or pick a different look.') : null;
+}
+
+function engineRule({ settings, signals }) {
+  if (settings?.engineReels?.enabled !== true) return bad('3D reels are switched off.', 'Turn on 3D reels in Settings.');
+  if (!Array.isArray(signals?.engineMissing)) return unknown('the 3D set-up could not be checked');
+  if (!signals.engineMissing.length) return null;
+  const names = signals.engineMissing.map((id) => TOOL_WORDS[id] ?? id);
+  return bad(`3D is not set up on this PC: ${listNames(names)} ${names.length > 1 ? 'are' : 'is'} missing.`, 'Finish the 3D set-up in Settings, then try again.');
+}
+
+function chromeRule({ signals }) {
+  if (!Array.isArray(signals?.engineMissing)) return unknown('the Chrome browser could not be checked');
+  return signals.engineMissing.includes('chrome') ? bad('The Chrome browser was not found on this PC.', 'Install Google Chrome, then reload this page.') : null;
+}
+
+const sourceRule = ({ signals }) => (signals?.hasSource === false ? bad('This video has no web page to show.', 'Add a page to the script, or pick a different look.') : null);
+
+function paperSetupRule({ settings, signals }) {
+  if (settings?.risoReels?.enabled !== true) return bad('Paper drawing is switched off.', 'Turn on Paper drawing in Settings.');
+  return signals?.risoPack ? null : bad('No Paper drawing pack is active.', 'Choose a pack in Settings, under Paper drawing.');
+}
+
+// The checks of each look, in the order they are told: the disk first (every render needs it), then set-up, then waits.
+const RULES = Object.freeze({
+  face: [faceRule],
+  text: [],
+  screen: [diskRule, chromeRule, sourceRule],
+  '3d': [diskRule, engineRule, driveRule],
+  riso: [diskRule, paperSetupRule, driveRule],
+  clip: [diskRule, clipSetupRule, kaggleRule],
+});
+
+function answerFor(key, ctx) {
+  const rules = Object.hasOwn(RULES, key) ? RULES[key] : null;
+  if (!rules) return { available: false, reason: 'This look is not known.', fix: 'Choose one of the looks in the list.', waits: 'none' };
+  const found = rules.map((rule) => rule(ctx)).filter(Boolean);
+  const first = found.find((f) => f.state === 'bad') ?? found[0];
+  if (!first) return { available: true, reason: 'Ready.', fix: '', waits: 'none' };
+  return { available: first.state === 'bad' ? false : null, reason: first.reason, fix: first.fix, waits: first.waits };
+}
+
+export function looksAvailability({ checks, settings, signals, looks }) {
+  const keys = (looks ?? LOOK_KEYS).map((l) => (typeof l === 'string' ? l : l?.key));
+  const ctx = { checks, settings, signals };
+  return Object.freeze(Object.fromEntries(keys.map((key) => [key, Object.freeze(answerFor(key, ctx))])));
+}
