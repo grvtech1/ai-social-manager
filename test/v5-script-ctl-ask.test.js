@@ -4,6 +4,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scriptView } from '../public/v5/features/script/script.view.js';
+import { askView } from '../public/v5/features/script/ask.view.js';
+import { fromLooks } from '../public/v5/features/script/script.data.js';
 import { makeEnv, started, clone, FIXTURE, apiError, settle } from './v5-script-ctl-helpers.js';
 
 const noScript = (state, extra = {}) => ({ ...clone(FIXTURE.data), script: { state, error: state === 'failed' ? 'The AI did not answer in time.' : null, jobId: null }, lines: [], hooks: [], lineCount: 0, unplanned: 0, ...extra });
@@ -44,6 +46,25 @@ test('Send always asks first (a new script is a new version); Keep this script p
   assert.equal(env.calls('regenerate').length, 0);
   await env.ctl.askConfirm();
   assert.equal(env.calls('regenerate').length, 0, 'a confirm with nothing waiting does nothing');
+});
+
+test('Keep waiting for the OK, then the box is emptied: Confirm checks the words again and writes nothing blind', async () => {
+  const env = await started();
+  env.ctl.askInput('Use simpler words.');
+  env.ctl.ask();
+  assert.equal(env.ctl.ui.askStep, 'warn');
+  env.ctl.askInput('   ');
+  await env.ctl.askConfirm();
+  assert.equal(env.calls('regenerate').length, 0);
+  assert.equal(env.ctl.ui.askError, 'Write what to change.');
+  assert.equal(env.ctl.ui.askStep, 'edit');
+  assert.equal(env.ctl.ui.askBusy, false);
+});
+
+test('the ask box cannot be typed in while its strip waits for the answer', () => {
+  const warn = String(askView(fromLooks(FIXTURE.data), { askText: 'Use simpler words.', askStep: 'warn' }));
+  assert.match(warn, /<input class="in" id="ask-text"[^>]* disabled/);
+  assert.doesNotMatch(String(askView(fromLooks(FIXTURE.data), { askText: 'x', askStep: 'edit' })), /id="ask-text"[^>]* disabled/);
 });
 
 test('Write a new script: the words go to regenerate, the box shows it is writing, and it waits every 5 s until the job is done; then the new script is read and its lines are planned', async () => {

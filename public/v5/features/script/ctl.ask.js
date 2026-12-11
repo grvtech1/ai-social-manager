@@ -75,8 +75,11 @@ export function askActions(ctx, looks) {
   /** Confirm of either strip: the ask box's, or the state panel's (Write the script, Try again). */
   async function askConfirm() {
     if (!ctx.canWrite()) return;
-    if (ctx.ui.askStep === 'warn' && !ctx.ui.askBusy) await rewrite(checkAsk(ctx.ui.askText).text, 'ask');
-    else if (ctx.ui.fixStep === 'warn' && !ctx.ui.stateBusy) await rewrite(undefined, 'fix');
+    if (ctx.ui.askStep === 'warn' && !ctx.ui.askBusy) {
+      const checked = checkAsk(ctx.ui.askText); // the words are checked again: the box may have been emptied since Send
+      if (!checked.ok) { ctx.update({ askError: checked.error, askStep: 'edit' }); return; }
+      await rewrite(checked.text, 'ask');
+    } else if (ctx.ui.fixStep === 'warn' && !ctx.ui.stateBusy) await rewrite(undefined, 'fix');
   }
 
   const askCancel = () => ctx.update({ askStep: 'edit', fixStep: null });
