@@ -20,9 +20,17 @@ test('every row of the check-in tables has a label in the strings file', () => {
 });
 
 test('the screen file has no English words of its own outside the strings file', () => {
-  const source = fs.readFileSync(new URL('../public/v2/features/stats/stats-compare.js', import.meta.url), 'utf8');
-  const quoted = [...source.matchAll(/'([^'\n]*)'/g)].map((m) => m[1]);
-  const words = quoted.filter((s) => /[A-Za-z]{3,} [A-Za-z]{2,}/.test(s));
+  const raw = fs.readFileSync(new URL('../public/v2/features/stats/stats-compare.js', import.meta.url), 'utf8');
+  // Comments are not shown on screen (and their apostrophes would pair up as fake strings): drop them first.
+  const source = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+  const quoted = [
+    ...[...source.matchAll(/'([^'\n]*)'/g)].map((m) => m[1]),
+    ...[...source.matchAll(/"([^"\n]*)"/g)].map((m) => m[1]),
+    // template text between ${...} parts and outside tags is what a person reads
+    ...[...source.matchAll(/`([^`]*)`/g)].flatMap((m) => m[1].replace(/\$\{[^}]*\}/g, '\n').replace(/<[^>]*>/g, '\n').split('\n')).map((s) => s.trim()),
+  ];
+  const classList = (s) => s.split(/\s+/).every((t) => /^[a-z]+(-[a-z0-9]+)+$/.test(t)); // "st-compare-pickers st-compare-entry-pair"
+  const words = quoted.filter((s) => /[A-Za-z]{3,} [A-Za-z]{2,}/.test(s) && !classList(s));
   assert.deepEqual(words, [], 'move these into en.stats-compare.js');
   for (const label of [...Object.values(T.hours), ...Object.values(T.metrics), ...Object.values(T.platforms)]) {
     assert.ok(!quoted.includes(label), `"${label}" is typed in the screen file; use the strings file`);

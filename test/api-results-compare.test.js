@@ -122,6 +122,12 @@ test('POST numbers: true, false, arrays and objects are not numbers (they used t
   } finally { f.db.close(); }
 });
 
+test('parseNumberValues: built-in object names are unknown numbers, not saved as metrics (security review 12 Dec)', () => {
+  for (const key of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'valueOf']) {
+    assert.throws(() => parseNumberValues('youtube', JSON.parse(`{"${key}": 5}`)), /Unknown youtube number/, key);
+  }
+});
+
 test('parseNumberValues takes numbers and number text only', () => {
   assert.deepEqual(parseNumberValues('youtube', { shownInFeed: 5 }), [{ metric: 'shownInFeed', value: 5 }]);
   assert.deepEqual(parseNumberValues('youtube', { shownInFeed: ' 7 ' }), [{ metric: 'shownInFeed', value: 7 }]);

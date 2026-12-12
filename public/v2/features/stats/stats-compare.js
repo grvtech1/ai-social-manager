@@ -24,7 +24,9 @@ const ENTRY = Object.freeze({
 const NUMBER = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 1 });
 const WHEN = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 const hoursLabel = hours => T.hours[hours] ?? T.ageShort.replace('{hours}', NUMBER.format(hours));
-const postLabel = post => [WHEN.format(new Date(post.publishedAt)), post.title, post.trial ? T.trial : ''].filter(Boolean).join(' · ');
+// Intl.DateTimeFormat throws on a bad date (toLocaleDateString said "Invalid Date"): leave the date out instead.
+const dateOf = iso => (Number.isFinite(Date.parse(iso)) ? WHEN.format(new Date(iso)) : '');
+const postLabel = post => [dateOf(post.publishedAt), post.title, post.trial ? T.trial : ''].filter(Boolean).join(' · ');
 const sideName = side => (side === 'a' ? T.a : T.b);
 
 function valueCell(reading, { unit, divisor }) {
@@ -122,101 +124,106 @@ function refsOf(box) {
   };
 }
 
-function createController(refs, { api, signal, say }) {
+/** The screen's shared parts: its elements, the data calls, and what it knows right now (posts, the pair shown, requests). */
+function createContext(refs, { api, signal, say }) {
   const state = { posts: null, active: null, request: 0, saving: false };
-  const live = token => !signal?.aborted && token === state.request;
-  const announce = (text, canRetry = false) => {
-    refs.notice.textContent = text;
-    refs.retry.hidden = !canRetry;
-    if (text) say(canRetry ? 'assertive' : 'polite', text);
+  return {
+    refs, api, signal, state,
+    live: token => !signal?.aborted && token === state.request,
+    announce(text, canRetry = false) {
+      refs.notice.textContent = text;
+      refs.retry.hidden = !canRetry;
+      if (text) say(canRetry ? 'assertive' : 'polite', text);
+    },
   };
-  const choose = (select, other) => {
-    const prior = select.value;
-    const options = state.posts.filter(post => post.platform === refs.platform.value && post.id !== other.value);
-    select.replaceChildren(new Option(T.choose, ''), ...options.map(post => new Option(postLabel(post), post.id)));
-    if (options.some(post => post.id === prior)) select.value = prior;
-    select.disabled = options.length === 0;
-  };
-  const refill = () => { choose(refs.a, refs.b); choose(refs.b, refs.a); };
+}
 
-  async function loadPair({ afterSave = false } = {}) {
-    const token = ++state.request;
-    if (!afterSave) { state.active = null; refs.result.replaceChildren(); }
-    if (!refs.a.value || !refs.b.value) { announce(T.pickTwo); return; }
-    announce(T.loading);
-    try {
-      const next = await api('GET', `${PATH}?${new URLSearchParams({ a: refs.a.value, b: refs.b.value })}`);
-      if (!live(token)) return;
-      if (afterSave) refs.result.querySelector('.st-compare-windows').innerHTML = String(html`${tablesHtml(next.a.platform, next.checkIns)}`);
-      else { state.active = next; refs.result.innerHTML = String(comparisonHtml(next)); }
-      announce(afterSave ? T.saved : '');
-      if (afterSave) refs.notice.focus({ preventScroll: true });
-    } catch (error) {
-      if (live(token)) announce(failText(error, afterSave ? T.refreshFailed : T.failed), true);
-    }
+function choose(ctx, select, other) {
+  const prior = select.value;
+  const options = ctx.state.posts.filter(post => post.platform === ctx.refs.platform.value && post.id !== other.value);
+  select.replaceChildren(new Option(T.choose, ''), ...options.map(post => new Option(postLabel(post), post.id)));
+  if (options.some(post => post.id === prior)) select.value = prior;
+  select.disabled = options.length === 0;
+}
+const refill = ctx => { choose(ctx, ctx.refs.a, ctx.refs.b); choose(ctx, ctx.refs.b, ctx.refs.a); };
+
+async function loadPair(ctx, { afterSave = false } = {}) {
+  const { refs, state } = ctx;
+  const token = ++state.request;
+  if (!afterSave) { state.active = null; refs.result.replaceChildren(); }
+  if (!refs.a.value || !refs.b.value) { ctx.announce(T.pickTwo); return; }
+  ctx.announce(T.loading);
+  try {
+    const next = await ctx.api('GET', `${PATH}?${new URLSearchParams({ a: refs.a.value, b: refs.b.value })}`);
+    if (!ctx.live(token)) return;
+    if (afterSave) refs.result.querySelector('.st-compare-windows').innerHTML = String(html`${tablesHtml(next.a.platform, next.checkIns)}`);
+    else { state.active = next; refs.result.innerHTML = String(comparisonHtml(next)); }
+    ctx.announce(afterSave ? T.saved : '');
+    if (afterSave) refs.notice.focus({ preventScroll: true });
+  } catch (error) {
+    if (ctx.live(token)) ctx.announce(failText(error, afterSave ? T.refreshFailed : T.failed), true);
   }
+}
 
-  async function loadPosts() {
-    announce(T.loading);
-    try {
-      const data = await api('GET', PATH);
-      if (signal?.aborted) return;
-      state.posts = data.posts;
-      const only = platform => state.posts.some(post => post.platform === platform);
-      if (!only('youtube') && only('instagram')) refs.platform.value = 'instagram';
-      refill();
-      announce(state.posts.length ? T.pickTwo : T.empty);
-    } catch (error) {
-      if (!signal?.aborted) announce(failText(error, T.failed), true);
-    }
+async function loadPosts(ctx) {
+  ctx.announce(T.loading);
+  try {
+    const data = await ctx.api('GET', PATH);
+    if (ctx.signal?.aborted) return;
+    ctx.state.posts = data.posts;
+    const has = platform => data.posts.some(post => post.platform === platform);
+    if (!has('youtube') && has('instagram')) ctx.refs.platform.value = 'instagram';
+    refill(ctx);
+    ctx.announce(data.posts.length ? T.pickTwo : T.empty);
+  } catch (error) {
+    if (!ctx.signal?.aborted) ctx.announce(failText(error, T.failed), true);
   }
+}
 
-  async function save(form) {
-    const post = state.active?.[form.dataset.compareMetric];
-    if (!post) return;
-    if (state.saving) { announce(T.busy); return; }
-    const sent = readForm(form);
-    if (!Object.keys(sent.values).length) { announce(T.blank); return; }
-    const token = state.request;
-    const buttons = [...refs.result.querySelectorAll('button[type="submit"]')];
-    state.saving = true;
-    buttons.forEach(button => { button.disabled = true; });
-    try {
-      await api('POST', `${PATH}/${encodeURIComponent(post.id)}/numbers`, sent.body);
-      if (live(token)) { clearSent(form, sent); await loadPair({ afterSave: true }); }
-    } catch (error) {
-      if (live(token)) announce(failText(error, T.saveFailed));
-    } finally {
-      state.saving = false;
-      buttons.forEach(button => { button.disabled = false; });
-    }
+async function save(ctx, form) {
+  const { state, refs } = ctx;
+  const post = state.active?.[form.dataset.compareMetric];
+  if (!post) return;
+  if (state.saving) { ctx.announce(T.busy); return; }
+  const sent = readForm(form);
+  if (!Object.keys(sent.values).length) { ctx.announce(T.blank); return; }
+  const token = state.request;
+  const buttons = [...refs.result.querySelectorAll('button[type="submit"]')];
+  state.saving = true;
+  buttons.forEach(button => { button.disabled = true; });
+  try {
+    await ctx.api('POST', `${PATH}/${encodeURIComponent(post.id)}/numbers`, sent.body);
+    if (ctx.live(token)) { clearSent(form, sent); await loadPair(ctx, { afterSave: true }); }
+  } catch (error) {
+    if (ctx.live(token)) ctx.announce(failText(error, T.saveFailed));
+  } finally {
+    state.saving = false;
+    buttons.forEach(button => { button.disabled = false; });
   }
+}
 
-  function changeHours(select) {
-    const post = state.active?.[select.form.dataset.compareMetric];
-    if (post) showReadingAge(select.form, Number(select.value) !== post.currentHours);
-  }
-
-  return { state, loadPosts, loadPair, refill, save, changeHours };
+function changeHours(ctx, select) {
+  const post = ctx.state.active?.[select.form.dataset.compareMetric];
+  if (post) showReadingAge(select.form, Number(select.value) !== post.currentHours);
 }
 
 export function mountComparison(box, { api = defaultApi, signal, say = () => {} } = {}) {
   if (signal?.aborted) return;
   box.innerHTML = String(shellHtml());
   const refs = refsOf(box);
-  const c = createController(refs, { api, signal, say });
+  const ctx = createContext(refs, { api, signal, say });
   const on = (el, type, fn) => el.addEventListener(type, fn, { signal });
+  const repick = () => { if (ctx.state.posts) { refill(ctx); loadPair(ctx); } };
   on(refs.platform, 'change', () => {
-    if (!c.state.posts) return;
+    if (!ctx.state.posts) return;
     refs.a.value = '';
     refs.b.value = '';
-    c.refill();
-    c.loadPair();
+    repick();
   });
-  on(refs.a, 'change', () => { if (c.state.posts) { c.refill(); c.loadPair(); } });
-  on(refs.b, 'change', () => { if (c.state.posts) { c.refill(); c.loadPair(); } });
-  on(refs.retry, 'click', () => (c.state.posts ? c.loadPair({ afterSave: Boolean(c.state.active) }) : c.loadPosts()));
-  on(refs.result, 'change', event => { if (event.target.name === 'hours') c.changeHours(event.target); });
-  on(refs.result, 'submit', event => { event.preventDefault(); c.save(event.target); });
-  c.loadPosts();
+  on(refs.a, 'change', repick);
+  on(refs.b, 'change', repick);
+  on(refs.retry, 'click', () => (ctx.state.posts ? loadPair(ctx, { afterSave: Boolean(ctx.state.active) }) : loadPosts(ctx)));
+  on(refs.result, 'change', event => { if (event.target.name === 'hours') changeHours(ctx, event.target); });
+  on(refs.result, 'submit', event => { event.preventDefault(); save(ctx, event.target); });
+  loadPosts(ctx);
 }

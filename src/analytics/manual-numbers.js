@@ -83,10 +83,11 @@ export async function verifyYoutubePost(url, { fetchImpl = (...a) => fetch(...a)
 
 /** [{ metric, value }] from the boxes you filled in; an empty box is skipped, never stored as 0. */
 export function parseNumberValues(platform, values = {}) {
-  const fields = Object.fromEntries((NUMBER_FIELDS[platform] ?? []).map((f) => [f.key, f]));
+  // A Map, not a plain object: "constructor" or "toString" must be unknown numbers, not inherited fields.
+  const fields = new Map((NUMBER_FIELDS[platform] ?? []).map((f) => [f.key, f]));
   const rows = [];
   for (const [key, raw] of Object.entries(values ?? {})) {
-    const f = fields[key];
+    const f = fields.get(key);
     if (!f) throw invalid(`Unknown ${platform} number "${key}"`);
     if (raw === '' || raw === null || raw === undefined) continue;
     if (typeof raw === 'string' && raw.trim() === '') continue;
