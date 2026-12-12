@@ -74,7 +74,9 @@ test('the v2 run opens the matching v2 view for each of them, under the same nam
   ]);
   // 1 Dec: 'series' (the riso series page) is v2-only like the record pages: it has no v1 twin to pair with
   // 4 Dec: 'new-video' (the New video sheet) and 'make-3d' (the 3D reel page it opens) are v2-only too
-  const shared = (routes) => names(routes).filter((n) => !/^(record|teleprompter|post-item-look|series|new-video|make-3d)/.test(n));
+  // 12 Dec: 'analytics-compare' (Stats > Compare posts) is v2-only
+  const shared = (routes) => names(routes).filter((n) => !/^(record|teleprompter|post-item-look|series|new-video|make-3d|analytics-compare)/.test(n));
+  assert.ok(names(v2).includes('analytics-compare') && !names(screenRoutes({ ...IDS, ui: null })).includes('analytics-compare'));
   assert.deepEqual(shared(v2), shared(screenRoutes({ ...IDS, ui: null })), 'scripts/smoke/visual-diff.mjs pairs the two runs by name');
   assert.ok(names(v2).includes('series') && !names(screenRoutes({ ...IDS, ui: null })).includes('series'), 'the Series page is shot in the v2 run only');
   assert.equal('studio-review' in byName(screenRoutes({ ...IDS, ui: '2', reviewId: null })), false);

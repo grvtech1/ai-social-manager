@@ -110,6 +110,32 @@ test('missed checkpoints accept historical readings for both post types, without
   } finally { db.close(); }
 });
 
+test('the window edges named in the error message are accepted and shown (12 Dec review)', () => {
+  const db = freshDb();
+  const publishedAt = new Date(Date.now() - 240 * 3600000).toISOString();
+  try {
+    const link = addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/abc123DEF48', publishedAt });
+    saveComparisonNumbers(db, link.id, { hours: 24, readingAgeHours: 15.6, values: { shownInFeed: 10 } });
+    saveComparisonNumbers(db, link.id, { hours: 72, readingAgeHours: 46.8, values: { shownInFeed: 20 } });
+    saveComparisonNumbers(db, link.id, { hours: 168, readingAgeHours: 226.8, values: { shownInFeed: 30 } });
+    assert.throws(() => saveComparisonNumbers(db, link.id, { hours: 24, readingAgeHours: 15.59, values: { shownInFeed: 1 } }), /from 15.6 to 32.4/);
+    const pair = postComparison(db, link.id, addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/abc123DEF49', publishedAt }).id);
+    assert.deepEqual(pair.checkIns.map(c => c.a.shownInFeed?.value), [10, 20, 30]);
+  } finally { db.close(); }
+});
+
+test('a null body or all-blank numbers are refused plainly, nothing saved (12 Dec review)', () => {
+  const db = freshDb();
+  const publishedAt = new Date(Date.now() - 240 * 3600000).toISOString();
+  try {
+    const link = addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/abc123DEF50', publishedAt });
+    assert.throws(() => saveComparisonNumbers(db, link.id, null), err => err.status === 422);
+    assert.throws(() => saveComparisonNumbers(db, link.id, { hours: 24, readingAgeHours: 24, values: { shownInFeed: '', stayedPct: ' ' } }),
+      err => err.status === 422 && /at least one number/.test(err.message));
+    assert.equal(db.get('SELECT COUNT(*) n FROM metric_observations').n, 0);
+  } finally { db.close(); }
+});
+
 test('the newest in-window manual correction wins over an older reading closer to the check-in', () => {
   const [day] = buildCheckIns([
     reading('shownInFeed', 999, 50, '24h', 'manual_form'),

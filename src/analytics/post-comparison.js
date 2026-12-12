@@ -5,6 +5,8 @@ import { recordNumbers } from './manual-numbers.js';
 import { recordTrackedNumbers } from './tracked-links.js';
 
 const HOURS = [24, 72, 168];
+// windowOf multiplies by 0.65 / 1.35, so 24 h gives 15.600000000000001: round to the 2 decimals the message shows.
+const windowFor = hours => windowOf(hours).map(edge => Math.round(edge * 100) / 100);
 const EDITABLE = { youtube: ['shownInFeed', 'stayedPct'], instagram: ['skipRate'] };
 
 // A check-in can display a nearby automated reading, but entry opens at the target age.
@@ -13,7 +15,7 @@ function postAge(publishedAt, now) {
   return (now - Date.parse(publishedAt)) / MS_PER_HOUR;
 }
 function currentCheckIn(age) {
-  return HOURS.find(hours => age >= hours && age <= windowOf(hours)[1]) ?? null;
+  return HOURS.find(hours => age >= hours && age <= windowFor(hours)[1]) ?? null;
 }
 const METRICS = new Set([
   'views', 'shownInFeed', 'stayedToWatchPct', 'engagedViews', 'averageViewDuration', 'averageViewPercentage',
@@ -23,7 +25,7 @@ const METRICS = new Set([
 // Rows arrive in saved order for manual readings and collection order for other sources.
 export function buildCheckIns(rows) {
   return HOURS.map(hours => {
-    const [from, to] = windowOf(hours);
+    const [from, to] = windowFor(hours);
     const metrics = {};
     for (const row of rows) {
       const ageHours = row.post_age_hours;
@@ -88,7 +90,8 @@ export function postComparison(db, left, right, now = Date.now()) {
 }
 
 /** Use the comparison's fixed check-ins for both types of post, even if reminder settings differ. */
-export function saveComparisonNumbers(db, id, { hours, readingAgeHours, values } = {}) {
+export function saveComparisonNumbers(db, id, body) {
+  const { hours, readingAgeHours, values } = body ?? {};
   const post = comparisonPosts(db).find(item => item.id === id);
   if (!post) throw notFound('Published post');
   const now = Date.now();
@@ -98,7 +101,7 @@ export function saveComparisonNumbers(db, id, { hours, readingAgeHours, values }
     throw invalid('Enter the post age when you got the reading for this past check-in.');
   }
   const observedAge = readingAgeHours === undefined ? age : readingAgeHours;
-  const [from, to] = windowOf(hours);
+  const [from, to] = windowFor(hours);
   if (!Number.isFinite(observedAge) || observedAge < from || observedAge > to || observedAge > age) {
     throw invalid(`The reading must be from ${Number(from.toFixed(2))} to ${Number(to.toFixed(2))} hours after posting and cannot be in the future.`);
   }
@@ -106,6 +109,7 @@ export function saveComparisonNumbers(db, id, { hours, readingAgeHours, values }
     || !Object.keys(values).length || Object.keys(values).some(key => !EDITABLE[post.platform].includes(key))) {
     throw invalid('Enter a comparison metric for this platform.');
   }
+  if (Object.values(values).every(value => String(value ?? '').trim() === '')) throw invalid('Enter at least one number.');
   const label = `${hours}h`;
   const collectedAt = readingAgeHours === undefined ? new Date(now).toISOString()
     : new Date(Date.parse(post.publishedAt) + Math.round(observedAge * MS_PER_HOUR)).toISOString();

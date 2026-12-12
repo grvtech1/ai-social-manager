@@ -101,5 +101,7 @@ export function screenRoutes({ ui = null, readyId = null, editId = null, scriptI
     // 4 Dec (v2 only): the New video sheet, and the 3D reel page it opens. The 3D page waits for the engine card itself to draw
     // inside its slot: a wrong import path left that slot empty, and no unit test opened the page in a browser.
     ...(v2 ? [['new-video', '#/home', 'click:[data-action="newvideo"]', 'dialog[open] [data-chooser-target]'], ['make-3d', '#/make/3d', null, '.make-3d-slot > *']] : []),
+    // 12 Dec (v2 only): Stats > Compare posts, waiting for its post pickers
+    ...(v2 ? [['analytics-compare', '#/analytics', 'compare', '.st-compare-pickers']] : []),
   ];
 }
