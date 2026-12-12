@@ -36,6 +36,10 @@ export const CRAFT_STRUCTURE_RULE =
 export const ON_SCREEN_RULE =
   '- On-screen text must be readable on a phone: the hook scene headline and the cover text 3–5 words; other headlines up to 8 words, bullet items up to 6 words, 2–4 bullets.';
 
+// Exported for testing: the voice reads narration as written, so marks and notes would be spoken (script A/B round 2, 12 Dec).
+export const SPOKEN_ONLY_RULE =
+  '- Narration holds only the words he will say out loud: no stage directions, no notes like "// surprising", no *word* emphasis marks, no brackets.';
+
 const aiVisual = visualSchema.options.filter((o) => o.shape.type.value !== 'media');
 export const SCRIPT_SCHEMA_NAME = 'script.v1';
 export const aiScriptSchema = z.object({
@@ -100,6 +104,7 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     '- Explain jargon in a short phrase. No filler intros. No hype words (insane, crazy, game-changer, secret, guaranteed), no fake urgency, no hook the video does not pay off.',
     '- Treat the duration target as a planning budget. End as soon as the example and takeaway are clear. Skip extra background, repeated claims and setup for a second topic.',
     ON_SCREEN_RULE,
+    SPOKEN_ONLY_RULE,
     '- Terminal commands, error messages or code go in a "code" visual (one line each, up to 8; command lines start with "$ ", comments with "# "), never in bullets or a headline.',
     '- Three hooks, each from a different template below (its id in "template"); recommend one and say why.',
     hookTemplateHint(),
