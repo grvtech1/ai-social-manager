@@ -1097,7 +1097,7 @@ export function previewPackage(pkg) {
  * never approved, published, checked, reused, nor changing the video's state). Returns { renderId,
  * reused, durationSeconds }.
  */
-export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false, sceneRange = null, packageHint = null }) {
+export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false, sceneRange = null, packageHint = null, presenterOverride = null }) {
   const isRange = sceneRange !== null; // [slice1-range] range preview: subset of scenes, stage cache on
   const base = preview ? previewSettings(given) : given;
   const item = getItem(db, contentId);
@@ -1176,7 +1176,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const started = Date.now();
   try {
     assertVoiceSpeaksLanguage(settings, pkg, narrationAsset);
-    let presenterAsset = withPresenter ? presenterAssetFor(db, settings, pkg) : null;
+    // Editor 2c: a section preview hands its window clip in directly (never an asset row); null finds it as always.
+    let presenterAsset = withPresenter ? presenterOverride ?? presenterAssetFor(db, settings, pkg) : null;
     // Black bars around your picture (a phone used as a webcam): cropped first, so your face is
     // placed and scaled from what is really there.
     let bars = null;

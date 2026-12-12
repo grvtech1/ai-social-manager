@@ -1,0 +1,110 @@
+// Editor 2c: POST /api/content/:id/editor/window-preview through the app's own router and error envelope
+// (src/web/api-editor-window.js): a checked body, 409 for a video not made from takes or a draft that moved on, a job
+// for a new section, and the kept preview at once (no job) when the same section was made already. No full render is
+// needed, and no answer ever holds a folder of this PC.
+import './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { createRouter, fail } from '../src/web/http.js';
+import { registerEditorWindow } from '../src/web/api-editor-window.js';
+import { renderEditorWindowPreview } from '../src/content/editor-window-preview.js';
+import { windowFixture, handEdit } from './editor-window-fixture.js';
+import fs from 'node:fs';
+
+async function call(router, method, url, body) {
+  const u = new URL(url, 'http://127.0.0.1');
+  const route = router.match(method, u.pathname);
+  assert.ok(route, `no route for ${method} ${u.pathname}`);
+  const reply = {};
+  const res = { writeHead(status) { reply.status = status; }, end(value) { reply.body = JSON.parse(value); } };
+  const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+  req.headers = { 'content-type': 'application/json' };
+  try {
+    await route.handler(req, res, route.params, u);
+  } catch (err) {
+    fail(res, err);
+  }
+  return reply;
+}
+
+function setup(opts) {
+  const f = windowFixture(opts);
+  const router = createRouter();
+  registerEditorWindow(router, { db: f.db, secrets: null, getSettings: () => f.settings });
+  return { ...f, router, url: `/api/content/${f.item.id}/editor/window-preview` };
+}
+
+const jobs = (db) => db.all("SELECT * FROM jobs WHERE type = 'editor.window-preview'");
+const NO_PATHS = /[A-Za-z]:[\\/]|\/Users\/|uploads/;
+
+test('POST window-preview: a new section queues one job (no full render needed); asking again while it waits queues none', async () => {
+  const f = setup();
+  const r = await call(f.router, 'POST', f.url, { rev: f.rev, from: 3.5, length: 8 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.state, 'making');
+  assert.equal(r.body.data.preview, null, 'nothing made yet');
+  assert.equal(r.body.data.job.type, 'editor.window-preview');
+  assert.deepEqual(r.body.data.job.payload, { contentId: f.item.id, rev: f.rev, from: 3.5, length: 8 });
+  const again = await call(f.router, 'POST', f.url, { rev: f.rev, from: 3.5, length: 8 });
+  assert.equal(again.body.data.job.id, r.body.data.job.id);
+  assert.equal(jobs(f.db).length, 1);
+  assert.doesNotMatch(JSON.stringify([r.body, again.body]), NO_PATHS, 'no folder of this PC');
+});
+
+test('POST window-preview: the same section already made is answered at once; nothing is queued', async () => {
+  const f = setup();
+  const deps = {
+    plan: async () => ({ story: { pieces: [] }, edit: handEdit(f.takeA, f.takeB) }),
+    join: async ({ out }) => { fs.writeFileSync(out, 'j'); return { file: out, seconds: 9, matched: {} }; },
+    render: async ({ contentId }) => {
+      const { paths } = await import('../src/config.js');
+      const { newId, nowIso } = await import('../src/core/util.js');
+      const path = await import('node:path');
+      const id = newId('rnd');
+      const dir = path.join(paths.media, contentId, id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'final.mp4'), 'v');
+      f.db.run("INSERT INTO renders (id, content_id, version_id, status, dir, video_path, created_at) VALUES (?, ?, 'v', 'range_preview', ?, ?, ?)", id, contentId, dir, path.join(dir, 'final.mp4'), nowIso());
+      return { renderId: id, durationSeconds: 9 };
+    },
+  };
+  const made = await renderEditorWindowPreview({ db: f.db, secrets: null, settings: f.settings, contentId: f.item.id, rev: f.rev, from: 3.5, length: 8, deps });
+  const r = await call(f.router, 'POST', f.url, { rev: f.rev, from: 3.5, length: 8 });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.data.state, 'ready');
+  assert.deepEqual(r.body.data.preview, { url: made.url, from: made.from, to: made.to, seconds: made.seconds, key: made.key });
+  assert.equal(r.body.data.job, null);
+  assert.equal(jobs(f.db).length, 0, 'a cache hit enqueues nothing');
+  // Another start is new work: the kept preview is named with it, so the screen can keep showing it.
+  const other = await call(f.router, 'POST', f.url, { rev: f.rev, from: 0, length: 8 });
+  assert.equal(other.body.data.state, 'making');
+  assert.equal(other.body.data.preview.url, made.url);
+  assert.doesNotMatch(JSON.stringify([r.body, other.body]), NO_PATHS);
+});
+
+test('POST window-preview: a body that is not { rev, from, length } is a plain 422', async () => {
+  const f = setup();
+  for (const body of [{}, { rev: f.rev }, { rev: -1, from: 0 }, { rev: f.rev, from: -2 }, { rev: f.rev, from: 'x' }, { rev: f.rev, from: 0, length: 3 }, { rev: f.rev, from: 0, length: 11 }, { rev: f.rev, from: 0, path: 'C:/x' }, { rev: f.rev, from: 1e9 }]) {
+    const r = await call(f.router, 'POST', f.url, body);
+    assert.equal(r.status, 422, JSON.stringify(body));
+    assert.equal(r.body.ok, false);
+  }
+  assert.equal(jobs(f.db).length, 0);
+});
+
+test('POST window-preview: 409 for a video not made from takes, and for a draft that changed', async () => {
+  for (const opts of [{ mode: 'none' }, { lines: false }]) {
+    const f = setup(opts);
+    const r = await call(f.router, 'POST', f.url, { rev: f.rev, from: 0, length: 8 });
+    assert.equal(r.status, 409, JSON.stringify(opts));
+    assert.match(r.body.error.message, /recording/i);
+  }
+  const f = setup();
+  const stale = await call(f.router, 'POST', f.url, { rev: f.rev + 3, from: 0, length: 8 });
+  assert.equal(stale.status, 409);
+  assert.match(stale.body.error.message, /changed/i);
+  assert.equal(jobs(f.db).length, 0);
+  const none = await call(f.router, 'POST', '/api/content/cnt_nothere/editor/window-preview', { rev: 0, from: 0, length: 8 });
+  assert.ok([404, 409].includes(none.status), String(none.status));
+});

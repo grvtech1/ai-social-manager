@@ -52,6 +52,7 @@ import { coverJob } from '../media/cover-choice.js';
 import { makePreview } from '../content/preview-job.js';
 import { renderEditorRange } from '../content/editor-preview.js';
 import { renderEditorRangeDraft } from '../content/editor-range-preview.js';
+import { renderEditorWindowPreview } from '../content/editor-window-preview.js';
 import { renderEditorDelivery } from '../content/editor-delivery.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram, takeSendAgain } from '../imageposts/jobs.js';
 import { AppError } from '../core/errors.js';
@@ -432,6 +433,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'content.preview': ({ contentId }, ctx) => makePreview({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
     'editor.range': (payload) => renderEditorRange({db,...payload}),
     'editor.range-draft': (payload, ctx) => renderEditorRangeDraft({ db, secrets, settings: getSettings(), log: ctx.log, ...payload }),
+    // Editor 2c: a few seconds of a recording from his takes, by output time (src/content/editor-window-preview.js).
+    'editor.window-preview': ({ contentId, rev, from, length }, ctx) => renderEditorWindowPreview({ db, secrets, settings: getSettings(), contentId, rev, from, length, log: ctx.log }),
     'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
     'content.render': async ({ contentId, force = false, chain = true, local = false }, ctx) => {
       const settings = getSettings();

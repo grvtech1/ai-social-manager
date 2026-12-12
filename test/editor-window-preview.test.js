@@ -1,0 +1,151 @@
+// Editor 2c: the section preview job (src/content/editor-window-preview.js) with the planner, the join and the render
+// stood in: the guards (a recording from takes, the draft he has open), the mini package and the window clip the render
+// is handed, the cache (same window = no new work) and the last good preview kept when a new one fails.
+import './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../src/config.js';
+import { newId, nowIso, parseJson } from '../src/core/util.js';
+import { commandEditorDraft } from '../src/content/edit-drafts.js';
+import { createHandlers } from '../src/jobs/handlers.js';
+import { windowFixture, handEdit } from './editor-window-fixture.js';
+import { renderEditorWindowPreview, latestWindowPreview, miniPackage, windowRequest } from '../src/content/editor-window-preview.js';
+
+/** Stand-ins that record their calls: the join writes a small file; the render files a range_preview row as renderContent does. */
+function stubs(f, { failRender = false } = {}) {
+  const calls = { plan: 0, join: [], render: [] };
+  const deps = {
+    plan: async () => { calls.plan += 1; return { story: { pieces: [] }, edit: handEdit(f.takeA, f.takeB) }; },
+    join: async (args) => { calls.join.push(args); fs.writeFileSync(args.out, 'window join'); return { file: args.out, seconds: 5, matched: {}, batches: 1 }; },
+    render: async (args) => {
+      calls.render.push({ ...args, override: { ...args.presenterOverride, exists: fs.existsSync(args.presenterOverride.path) } });
+      const renderId = newId('rnd');
+      const dir = path.join(paths.media, args.contentId, renderId);
+      fs.mkdirSync(dir, { recursive: true });
+      const status = failRender ? 'range_preview_failed' : 'range_preview';
+      const video = path.join(dir, 'final.mp4');
+      fs.writeFileSync(video, `preview ${renderId}`);
+      f.db.run("INSERT INTO renders (id, content_id, version_id, status, dir, video_path, duration_s, created_at) VALUES (?, ?, 'ver_stub', ?, ?, ?, 5, ?)", renderId, args.contentId, status, dir, video, nowIso());
+      if (failRender) throw new Error('render broke');
+      return { renderId, reused: false, durationSeconds: 5 };
+    },
+  };
+  return { calls, deps };
+}
+
+const run = (f, deps, extra = {}) => renderEditorWindowPreview({ db: f.db, secrets: null, settings: f.settings, contentId: f.item.id, rev: f.rev, from: 3.5, length: 10, deps, ...extra });
+const NO_PATHS = /[A-Za-z]:[\\/]|\/Users\/|uploads/;
+
+test('window preview: the window joined from the original takes, rendered from a mini package, kept as the latest', async () => {
+  const f = windowFixture();
+  const { calls, deps } = stubs(f);
+  const out = await run(f, deps);
+  assert.equal(out.kind, 'window-preview');
+  assert.deepEqual([out.from, out.to, out.seconds], [3, 12, 9]);
+  assert.match(out.url, new RegExp(`^/files/media/${f.item.id}/window-preview/[0-9a-f]{16,}\\.mp4$`));
+  assert.doesNotMatch(JSON.stringify(out), NO_PATHS, 'no folder of this PC');
+  // The join: the original take files, the window's parts with exact frames.
+  const take = (id) => f.db.get('SELECT path FROM assets WHERE id = ?', id).path;
+  assert.deepEqual(calls.join[0].segments.map((s) => [s.file, s.f0, s.f1, s.frames]), [[take(f.takeA), 150, 300, 150], [take(f.takeB), 30, 150, 120]]);
+  // The render: the window clip handed in (never an asset row), one point with both of its lines, captions from the window.
+  const r = calls.render[0];
+  assert.equal(r.override.exists, true);
+  assert.equal(r.override.kind, 'presenter_video');
+  assert.equal(f.db.get('SELECT COUNT(*) AS n FROM assets WHERE path = ?', r.presenterOverride.path).n, 0);
+  assert.deepEqual(r.packageHint.scenes.map((s) => [s.id, s.narration]), [['ctx', 'July 18 ko test mein ye hua. Aur kisi ko pata nahi chala.']]);
+  assert.deepEqual(r.sceneRange, { from: 0, to: 0 });
+  assert.equal(r.preview, true);
+  const meta = parseJson(r.presenterOverride.meta_json, {});
+  assert.equal(meta.joinedFrom.engine, 'lines');
+  assert.equal(meta.joinedFrom.tight, true);
+  assert.deepEqual(meta.joinedFrom.lines.map((l) => [l.id, l.start, l.end]), [['ctx:1', 0.2, 4.8], ['ctx:2', 5.2, 8.8]]);
+  assert.equal(meta.transcript.words[0].text, 'July');
+  // Nothing of the render or the join is left behind but the kept preview.
+  assert.equal(f.db.get("SELECT COUNT(*) AS n FROM renders WHERE content_id = ?", f.item.id).n, 0);
+  assert.equal(fs.existsSync(r.presenterOverride.path), false, 'the window join is removed');
+  const latest = latestWindowPreview(f.item.id);
+  assert.equal(latest.url, out.url);
+  assert.equal(latest.key, out.key);
+});
+
+test('window preview: the same window again does no new work, even from another start hint inside it', async () => {
+  const f = windowFixture();
+  const { calls, deps } = stubs(f);
+  const first = await run(f, deps);
+  const again = await run(f, deps, { from: 3.9 });
+  assert.equal(again.url, first.url);
+  assert.equal(again.reused, true);
+  assert.equal(calls.join.length, 1, 'joined once');
+  assert.equal(calls.render.length, 1, 'rendered once');
+});
+
+test('window preview: a failed render keeps the last good preview; its own files and row are removed', async () => {
+  const f = windowFixture();
+  const good = await run(f, stubs(f).deps);
+  const file = path.join(paths.media, f.item.id, 'window-preview', path.basename(good.url));
+  assert.ok(fs.existsSync(file));
+  const { calls, deps } = stubs(f, { failRender: true });
+  await assert.rejects(run(f, deps, { from: 0 }), /render broke/);
+  assert.ok(fs.existsSync(file), 'the last good preview stays');
+  assert.equal(latestWindowPreview(f.item.id).url, good.url);
+  assert.equal(f.db.get("SELECT COUNT(*) AS n FROM renders WHERE content_id = ?", f.item.id).n, 0, 'the failed row goes');
+  assert.equal(fs.existsSync(calls.render[0].presenterOverride.path), false, 'the window join goes');
+  assert.deepEqual(fs.readdirSync(path.join(paths.media, f.item.id, 'window-preview')).filter((n) => n.endsWith('.mp4')), [path.basename(good.url)]);
+});
+
+test('window preview: a new window replaces the last one once it is made', async () => {
+  const f = windowFixture();
+  const first = await run(f, stubs(f).deps);
+  const second = await run(f, stubs(f).deps, { from: 0, length: 8 });
+  assert.notEqual(second.url, first.url);
+  assert.deepEqual([second.from, second.to], [0, 8]);
+  const names = fs.readdirSync(path.join(paths.media, f.item.id, 'window-preview')).filter((n) => n.endsWith('.mp4'));
+  assert.deepEqual(names, [path.basename(second.url)]);
+});
+
+test('guards: not a recording from takes, or a draft that moved on, is a 409 before any work', async () => {
+  for (const opts of [{ mode: 'none' }, { lines: false }]) {
+    const f = windowFixture(opts);
+    const { calls, deps } = stubs(f);
+    await assert.rejects(run(f, deps), (err) => err.status === 409 && /recording/i.test(err.message));
+    assert.equal(calls.plan, 0);
+  }
+  const f = windowFixture();
+  const { calls, deps } = stubs(f);
+  await assert.rejects(run(f, deps, { rev: f.rev + 1 }), (err) => err.status === 409 && /changed/i.test(err.message));
+  assert.equal(calls.plan, 0);
+  assert.throws(() => windowRequest(f.db, f.settings, f.item.id, { rev: f.rev + 1, from: 0, length: 8 }), (err) => err.status === 409);
+});
+
+test('request key: the same request is the same key; a draft change or another start is another key', () => {
+  const f = windowFixture();
+  const a = windowRequest(f.db, f.settings, f.item.id, { rev: f.rev, from: 3.5, length: 10 }).requestKey;
+  assert.equal(windowRequest(f.db, f.settings, f.item.id, { rev: f.rev, from: 3.5, length: 10 }).requestKey, a);
+  assert.notEqual(windowRequest(f.db, f.settings, f.item.id, { rev: f.rev, from: 4, length: 10 }).requestKey, a);
+  const moved = commandEditorDraft(f.db, f.item.id, f.rev, { type: 'pace.set', speed: 1.02 });
+  assert.notEqual(windowRequest(f.db, f.settings, f.item.id, { rev: moved.rev, from: 3.5, length: 10 }).requestKey, a);
+});
+
+test('miniPackage: the points in the window, each said only as far as its lines in it; line ids follow the trimmed text', () => {
+  const f = windowFixture();
+  const edit = handEdit(f.takeA, f.takeB);
+  const pkg = { scenes: [{ id: 'hook', narration: 'One. Two.' }, { id: 'ctx', narration: 'July 18 ko test mein ye hua. Aur kisi ko pata nahi chala.' }, { id: 'cta', narration: 'Comment.' }], presenter: { mode: 'camera' } };
+  const part = { lines: [{ id: 'ctx:2', sceneId: 'ctx', start: 0.2, end: 3.8 }, { id: 'cta:1', sceneId: 'cta', start: 4.2, end: 6.8 }] };
+  const mini = miniPackage(pkg, part, { edit, t0: 8 });
+  assert.deepEqual(mini.pkg.scenes.map((s) => [s.id, s.narration]), [['ctx', 'Aur kisi ko pata nahi chala.'], ['cta', 'Comment.']]);
+  assert.deepEqual(mini.lines.map((l) => l.id), ['ctx:1', 'cta:1']);
+  assert.deepEqual(mini.markers, [4], 'where cta starts, on the window clock');
+  assert.equal(pkg.scenes[1].narration, 'July 18 ko test mein ye hua. Aur kisi ko pata nahi chala.', 'the draft is not changed');
+});
+
+test('job editor.window-preview: registered next to editor.range-draft and runs the preview', async () => {
+  const f = windowFixture();
+  const handlers = createHandlers({ db: f.db, secrets: null, getSettings: () => f.settings });
+  assert.equal(typeof handlers['editor.window-preview'], 'function');
+  assert.equal(typeof handlers['editor.range-draft'], 'function');
+  // With no stand-ins the stand-in files cannot be read: the job fails plainly and keeps nothing.
+  await assert.rejects(handlers['editor.window-preview']({ contentId: f.item.id, rev: f.rev, from: 0, length: 8 }, { log: () => {}, job: { id: 'job_x' } }));
+  assert.equal(latestWindowPreview(f.item.id), null);
+});
