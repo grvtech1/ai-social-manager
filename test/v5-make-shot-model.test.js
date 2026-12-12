@@ -162,3 +162,46 @@ test('moveSelection: arrows move along the row and stop at the ends; Home and En
   assert.equal(moveSelection(ids, 'l1', 'a'), null);
   assert.equal(moveSelection([], 'l1', 'ArrowRight'), null);
 });
+
+const LONG = 'This line is too long for a 3D shot (more than 15 seconds).';
+const LONG_FIX = 'Split it into two lines in the script, or pick another look.';
+const longLine = (id, extra = {}) => (m) => { Object.assign(m.lines.find((l) => l.lineId === id), { long3d: true, ...extra }); return m; };
+
+test('long 3D: the 3D tile of a line over 15 s is dim and off with its reason and Fix; the other tiles are not touched', () => {
+  const s = make(longLine('l1'));
+  const tiles = optionTiles(s, line(s, 'l1'));
+  const three = tiles.find((x) => x.key === '3d');
+  assert.deepEqual([three.available, three.dim, three.disabled, three.reason, three.fix], [false, true, true, LONG, LONG_FIX]);
+  for (const t of tiles.filter((x) => x.key !== '3d')) assert.equal(t.reason === LONG, false, t.key);
+  assert.equal(tiles.find((x) => x.key === 'face').disabled, false);
+});
+
+test('long 3D: a line that is not long keeps its 3D tile usable', () => {
+  const s = make(longLine('l1', { long3d: false }));
+  const three = optionTiles(s, line(s, 'l1')).find((x) => x.key === '3d');
+  assert.deepEqual([three.available, three.dim, three.disabled, three.reason], [true, false, false, '']);
+  const plain = make();
+  assert.equal(optionTiles(plain, line(plain, 'l1')).find((x) => x.key === '3d').disabled, false, 'an answer with no long3d flag at all');
+});
+
+test('long 3D: a 3D look that is already unavailable keeps its own reason', () => {
+  const off = make((m) => { m.availability['3d'] = { available: false, reason: 'Chrome is missing.', fix: 'Install it.' }; return longLine('l1')(m); });
+  const t = optionTiles(off, line(off, 'l1')).find((x) => x.key === '3d');
+  assert.deepEqual([t.reason, t.fix], ['Chrome is missing.', 'Install it.']);
+});
+
+test('long 3D: Make it again is off for a 3D line over 15 s, with that reason; not for another look', () => {
+  const s = make(longLine('l4'));
+  const b = sideButtons(s, line(s, 'l4'), {});
+  assert.deepEqual([b.remake.disabled, b.remake.reason], [true, LONG]);
+  const other = make(longLine('l4', { look: 'screen' }));
+  assert.equal(sideButtons(other, line(other, 'l4'), {}).remake.reason === LONG, false);
+  const phone = make((m) => { m.canWrite = false; return longLine('l4')(m); });
+  assert.equal(sideButtons(phone, line(phone, 'l4'), {}).remake.reason, 'Change this at the laptop', 'the laptop reason comes first');
+});
+
+test('long 3D: a PC that was not checked still shows the long-line reason, since that refusal is certain', () => {
+  const s = make(longLine('l1'), { preflight: null });
+  const three = optionTiles(s, line(s, 'l1')).find((x) => x.key === '3d');
+  assert.deepEqual([three.available, three.reason, three.disabled], [false, LONG, true]);
+});

@@ -8,6 +8,7 @@ import { checkUndo } from '../ai-picks/undo.js';
 import { looksAvailability } from './availability.js';
 import { withClipStates } from './clip-rows.js';
 import { lookOfPoint } from './from-storyboard.js';
+import { secondsOf, tooLongFor3d } from './line-seconds.js';
 import { LOOK_KEYS } from './catalog.js';
 import { estimateLook } from './estimate.js';
 import { allSamples } from './history.js';
@@ -59,6 +60,7 @@ function timedLines(view, voice, pkg) {
       lineId: line.lineId, n: line.n, role: line.role, text: line.narration, start, end, timeApprox: !measured,
       look: line.look, source: line.source, reason: line.reason, rev: line.rev, frame: line.frame, pickId: line.pickId,
       inVideo: shownInVideo(pkg, line),
+      long3d: tooLongFor3d(secondsOf(view, i)), // the script-pace length the 3D shot refuses on, not the measured one
     });
   });
   return { lines: freeze(lines), seconds };

@@ -450,6 +450,8 @@ export const STRINGS = Object.freeze({
     remaking: 'Starting...',
     beingMade: 'This shot is being made now.',
     pausedReason: 'This shot waits for the D: drive or free space on C:.',
+    long3d: 'This line is too long for a 3D shot (more than 15 seconds).',
+    long3dFix: 'Split it into two lines in the script, or pick another look.',
     undoLast: 'Undo last change',
     undoMix: 'Undo the mix',
     eachChange: 'Each change only remakes this shot.',
