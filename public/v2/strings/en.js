@@ -1,7 +1,8 @@
 // Every word the v2 shell says, in plain English, in one place (simple English, sentence case; plan section 9 rule 9).
 // Hinglish belongs to scripts and captions, never to the interface: test/no-hinglish-ui.test.js walks this file with no allowlist.
-// Pure: no DOM. The only import is en.settings.js (the Settings sentences, kept in a second file for the 800-line guide).
+// Pure: no DOM. Feature strings can live in adjacent modules.
 import { settingsA, settingsB } from './en.settings.js';
+import { compare } from './en.stats-compare.js';
 import { context } from './en.context.js';
 import { risoReel, fromScript } from './en.riso.js';
 
@@ -555,7 +556,8 @@ export const STRINGS = deepFreeze({
   // R4-V2 P6-B3: the Stats page. Every number on it comes with its own n; a hint is never called a rule.
   stats: {
     title: 'Stats', strip: 'Stats · numbers from the platforms', loadFailed: 'Stats did not load. Try again.', retry: 'Try again', loading: 'Loading numbers…',
-    tabsLabel: 'Stats sections', tabs: { week: 'This week', videos: 'All videos', learning: 'Learning', more: 'Check-ins and imports' },
+    tabsLabel: 'Stats sections', tabs: { week: 'This week', videos: 'All videos', compare: 'Compare posts', learning: 'Learning', more: 'Check-ins and imports' },
+    compare,
     summary: { some: '{with} of {n} published videos have numbers.', dueOne: '{n} check-in is due.', dueMany: '{n} check-ins are due.', empty: 'No video has been published from the app yet.' },
     empty: { title: 'No numbers yet', body: 'Numbers show up about a day after a video goes live. A lesson needs at least 3 videos of one kind.', action: 'See videos' },
     week: {

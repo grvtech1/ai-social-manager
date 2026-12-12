@@ -25,7 +25,7 @@ export async function render(el, rest = [], params = {}) {
       mount(body, html`<p class="small muted">Open each post's analytics (YouTube Studio → Analytics, or Instagram → Insights) and type what it shows. Leave a box empty when the platform does not show it; nothing is estimated.</p>
         ${due.map((d, i) => html`<form class="card" data-due="${i}"><div class="spread"><strong>${d.title}</strong><span class="badge">${d.platform} · ${d.label} check-in · posted ${d.ageHours} h ago</span></div>
           <p class="small"><a href="${d.url}" target="_blank" rel="noopener">Open the post</a> · still needed: ${d.missing.map((m) => label(d, m)).join(', ')}</p>
-          <div class="grid g4">${d.fields.map((f) => field({ label: f.label, name: f.key, type: 'number', attrs: 'min="0" step="any"' }))}</div>
+          <div class="grid g4">${d.fields.map((f) => field({ label: f.label, name: f.key, type: 'number', attrs: f.integer ? 'min="0" step="1"' : 'min="0" step="any"' }))}</div>
           <button class="btn primary" type="submit">Save ${d.label} numbers</button></form>`)}`);
       body.querySelectorAll('[data-due]').forEach((form) => form.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -290,7 +290,7 @@ function trackedNumbers(link, refresh, mine) {
   const videoForm = mine ? html`<form id="trk-video" class="card"><h3>Video file (Home → Meri videos)</h3><div class="grid g2">${field({ label: 'Which video is this post?', name: 'file', type: 'select', value: link.videoFile ?? '', options, help: html`Files in <code>${mine.folder}</code>. YouTube and Instagram posts of the same video: pick the same file on both.` })}<div><button class="btn" type="submit">Save video</button></div></div></form>` : '';
   modal(`Numbers: ${link.title ?? link.remoteId}`, html`<p class="small"><a href="${link.url}" target="_blank" rel="noopener noreferrer">Open the post</a>, then its analytics (YouTube Studio → Analytics, or Instagram → Insights). Fill only what it shows; an empty box stays unknown.${link.platform === 'youtube' ? ' Views, likes and comments arrive every morning from your Data API key: type them only when no key is set.' : ''}</p>
     ${videoForm}
-    <form id="trk-numbers"><div class="grid g4">${link.fields.map((f) => field({ label: f.label, name: f.key, type: 'number', attrs: `min="0" step="any"${f.max ? ` max="${f.max}"` : ''}` }))}</div>
+    <form id="trk-numbers"><div class="grid g4">${link.fields.map((f) => field({ label: f.label, name: f.key, type: 'number', attrs: `min="0" step="${f.integer ? 1 : 'any'}"${f.max ? ` max="${f.max}"` : ''}` }))}</div>
     <div class="spread"><button class="btn primary" type="submit">Save numbers</button><button class="btn sm ghost" data-remove type="button">Stop tracking this post</button></div></form>`.toString(), {
     onMount: (root, close) => {
       const vf = root.querySelector('#trk-video');

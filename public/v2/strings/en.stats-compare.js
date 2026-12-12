@@ -1,0 +1,16 @@
+export const compare = {
+      title: 'Compare posts', platform: 'Platform', a: 'Post A', b: 'Post B', metric: 'Metric',
+      about: 'Compare two posts on the same platform. Each number shows how old the post was when it was recorded.',
+      missing: 'Missing', entered: 'Entered', recorded: 'Collected', trial: 'Trial Reel',
+      choose: 'Choose a post', pickTwo: 'Choose two published posts to compare.', empty: 'No published posts with a known posting date yet.',
+      audience: 'One post was set up as a Trial Reel. The audiences may differ, so treat this comparison as a starting point.',
+      bothTrials: 'Both posts were set up as Trial Reels. Compare them before either is shared with everyone.',
+      loading: 'Loading numbers…', retry: 'Try again', failed: 'Could not load the comparison.',
+      shown: 'Shown in feed', stayed: 'Stayed to watch %', skip: 'Skip rate %', save: 'Save numbers', saved: 'Check-in numbers saved.', blank: 'Enter at least one number.',
+      enterNumbers: 'Enter check-in numbers', checkIn: 'Check-in',
+      entryHelp: 'Use YouTube Studio or Instagram Insights for the selected check-in.',
+      notDue: 'The first check-in opens 24 hours after posting.',
+      readingAge: 'Hours after posting', readingHelp: 'Use the age of the post when these numbers were measured. For example, enter 24 for a first-day reading.',
+      more: 'Enter other check-in numbers',
+      saveFailed: 'Could not save the check-in numbers.', refreshFailed: 'The number was saved. Could not refresh the comparison.',
+};

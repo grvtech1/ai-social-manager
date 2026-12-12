@@ -54,8 +54,9 @@
 }
 
 @media (max-width: 47.99rem) {
-  /* four tabs do not fit in 390 px: they wrap to a second row, so "Check-ins and imports" is never cut off (this page only; the shared tab widget is not changed) */
+  /* Keep all five tabs reachable at phone widths. */
   [data-kind="v2"] .st-stack .pp-tabs__list { flex-wrap: wrap; overflow-x: visible; }
+  [data-kind="v2"] .st-stack .pp-tabs__tab { padding-inline: var(--pp-space-2); }
   [data-kind="v2"] .st-card { padding: var(--pp-space-4); }
   [data-kind="v2"] .st-table .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   [data-kind="v2"] .st-table .tbl, [data-kind="v2"] .st-table .tbl tbody { display: block; }
@@ -65,4 +66,51 @@
   [data-kind="v2"] .st-table .tbl td:nth-child(2) { display: none; }
   [data-kind="v2"] .st-table .tbl td[data-label]::before { content: attr(data-label) " "; color: var(--pp-text-muted); }
   [data-kind="v2"] .st-best { grid-template-columns: 5rem minmax(0, 1fr); }
+}
+
+/* Post comparison keeps both readings aligned on phones. */
+[data-kind="v2"] .st-compare-pickers,
+[data-kind="v2"] .st-compare-windows {
+  display: grid; gap: var(--pp-space-3);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+[data-kind="v2"] .st-compare-pickers label,
+[data-kind="v2"] .st-compare-entry { display: grid; gap: var(--pp-space-2); min-width: 0; }
+[data-kind="v2"] .st-compare-pickers select,
+[data-kind="v2"] .st-compare-entry input,
+[data-kind="v2"] .st-compare-entry button {
+  min-width: 0; min-height: var(--pp-target); width: 100%;
+  padding: 0 var(--pp-space-2); border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-card); color: var(--pp-text); background: var(--pp-surface);
+}
+[data-kind="v2"] .st-compare-entry-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-kind="v2"] .st-compare-check-in { display: grid; gap: var(--pp-space-2); }
+[data-kind="v2"] .st-compare-check-in h3 { margin: 0; font-size: 1rem; }
+[data-kind="v2"] .st-compare-entry {
+  align-content: start; padding: var(--pp-space-3); border: 1px solid var(--pp-border);
+  border-radius: var(--pp-radius-card);
+}
+[data-kind="v2"] .st-compare-entry [data-reading-age][hidden] { display: none; }
+[data-kind="v2"] .st-compare-entry small { color: var(--pp-text-muted); }
+[data-kind="v2"] .st-compare-table {
+  width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums;
+}
+[data-kind="v2"] .st-compare-table caption {
+  padding: var(--pp-space-2) 0; font-weight: 700; text-align: left;
+}
+[data-kind="v2"] .st-compare-table th,
+[data-kind="v2"] .st-compare-table td {
+  padding: var(--pp-space-2); text-align: left; vertical-align: top;
+  border-bottom: 1px solid var(--pp-border); overflow-wrap: anywhere;
+}
+[data-kind="v2"] .st-compare-table th:first-child { width: 40%; }
+[data-kind="v2"] .st-compare-table small { display: block; color: var(--pp-text-muted); }
+[data-kind="v2"] .st-compare-missing { color: var(--pp-text-muted); }
+
+[data-kind="v2"] [data-comparison] { display: grid; gap: var(--pp-space-3); min-width: 0; }
+@media (max-width: 63.99rem) {
+  [data-kind="v2"] .st-compare-windows { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .st-compare-pickers { grid-template-columns: minmax(0, 1fr); }
 }

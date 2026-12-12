@@ -8,7 +8,7 @@ import { isHinglish } from '../ideas/ideas.model.js';
 import { median, videoCount } from './charts.js';
 
 const T = STRINGS.stats;
-export const TABS = Object.freeze(['week', 'videos', 'learning', 'more']);
+export const TABS = Object.freeze(['week', 'videos', 'compare', 'learning', 'more']);
 export const DEFAULT_TAB = 'week';
 export const MIN_KIND_N = 3; // the server's WHY.minGroup; why.rules.minGroup wins when it sends one
 export const FIRM_N = 10; // fewer videos in a kind than this: its median is a rough guide
