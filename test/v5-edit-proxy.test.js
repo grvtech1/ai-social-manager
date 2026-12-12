@@ -77,6 +77,23 @@ test('swapSource: a paused video gets the copy at the same time; a playing one w
   p.dispatchEvent(new Event('loadedmetadata'));
   assert.equal(p.currentTime, 5, 'where he paused');
 
+  const own = new FakeVideo();
+  own.currentTime = 9;
+  swapSource(own, '/files/media/take-proxies/ast_abc123.mp4');
+  own.currentTime = 2; // he clicked a word while the copy loaded
+  own.dispatchEvent(new Event('seeking'));
+  own.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(own.currentTime, 2, 'his own seek wins');
+
+  const broken = new FakeVideo();
+  broken.currentTime = 6;
+  swapSource(broken, '/files/media/take-proxies/ast_abc123.mp4');
+  broken.currentTime = 0;
+  broken.dispatchEvent(new Event('error'));
+  assert.equal(broken.src, '/files/uploads/take.mp4', 'a copy that cannot play gives the original back');
+  broken.dispatchEvent(new Event('loadedmetadata'));
+  assert.equal(broken.currentTime, 6);
+
   const gone = new AbortController();
   const q = new FakeVideo();
   q.paused = false;

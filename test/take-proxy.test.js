@@ -136,6 +136,51 @@ test('requestProxy: a failed copy leaves nothing behind and is not tried again a
   assert.equal(tries, 2);
 });
 
+test('review fixes: a copy that throws, or whose take is removed while it waits or is made, never stops the next one', async () => {
+  resetProxyQueue();
+  const throws = take('ast_proxythrow1', fakeSource('throw.mp4'));
+  const goneEarly = take('ast_proxyearly1', fakeSource('early.mp4'));
+  const goneDuring = take('ast_proxyduring1', fakeSource('during.mp4'));
+  const after = take('ast_proxyafter1', fakeSource('after.mp4'));
+  const opts = { free: () => 50 * GB };
+  requestProxy(throws, { ...opts, make: () => { throw new TypeError('not even a promise'); } });
+  requestProxy(goneEarly, { ...opts, make: async () => assert.fail('made a removed take') });
+  fs.rmSync(goneEarly.path);
+  requestProxy(goneDuring, { ...opts, make: async (args) => { fs.rmSync(goneDuring.path); fs.writeFileSync(args.at(-1), 'x'); } });
+  requestProxy(after, { ...opts, make: async (args) => fs.writeFileSync(args.at(-1), 'x') });
+  await requestProxy.idle();
+  assert.deepEqual([throws, goneEarly, goneDuring, after].map((t) => proxyReady(t.id)), [false, false, false, true]);
+  assert.deepEqual(fs.readdirSync(proxyRoot()).filter((n) => n.includes('.part')), []);
+  assert.deepEqual(requestProxy(throws, opts), { state: 'failed' }, 'not left "making" for good');
+  removeProxy(after.id);
+});
+
+test('review fixes: the disk is checked again when a waiting copy starts; a take outside the data folder is refused', async () => {
+  resetProxyQueue();
+  const a = take('ast_proxyroom1', fakeSource('room1.mp4'));
+  const b = take('ast_proxyroom2', fakeSource('room2.mp4'));
+  let free = 50 * GB;
+  requestProxy(a, { make: async (args) => { free = 0.5 * GB; fs.writeFileSync(args.at(-1), 'x'); }, free: () => free });
+  requestProxy(b, { make: async () => assert.fail('made past the floor'), free: () => free });
+  await requestProxy.idle();
+  assert.deepEqual([proxyReady(a.id), proxyReady(b.id)], [true, false]);
+  assert.deepEqual(requestProxy(b, { free: () => free }), { state: 'skipped', reason: 'disk' });
+  removeProxy(a.id);
+  const outside = path.join(path.dirname(paths.data), `outside-${process.pid}.mp4`);
+  fs.writeFileSync(outside, 'x');
+  try {
+    assert.deepEqual(requestProxy(take('ast_proxyout1', outside), { make: async () => assert.fail('made'), free: () => 50 * GB }), { state: 'skipped', reason: 'missing' });
+  } finally { fs.rmSync(outside, { force: true }); }
+});
+
+test('pruneProxies: a half-made file left by a stopped app goes', () => {
+  fs.mkdirSync(proxyRoot(), { recursive: true });
+  const left = path.join(proxyRoot(), 'ast_leftover1.part.mp4');
+  fs.writeFileSync(left, 'half');
+  pruneProxies();
+  assert.equal(fs.existsSync(left), false);
+});
+
 test('pruneProxies: past the budget the least recently used copies go; the one just made stays', () => {
   fs.mkdirSync(proxyRoot(), { recursive: true });
   const ids = ['ast_pruneold1', 'ast_prunemid1', 'ast_prunenew1'];
