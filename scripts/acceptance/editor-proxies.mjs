@@ -1,5 +1,6 @@
-// Editor phase 2b real-data acceptance: every real take of the live app gets its light copy through the app's own code
-// (src/media/take-proxy.js), written into a scratch data folder (ASM_DATA_DIR), never the live one. The takes are listed
+// Editor phase 2b real-data acceptance: every real take of the live app gets its light copy with the app's own FFmpeg
+// arguments (proxyArgs, src/media/take-proxy.js), written into a scratch data folder (ASM_DATA_DIR), never the live one.
+// (requestProxy itself refuses takes outside its data folder, so the queue is covered by test/take-proxy.test.js.) The takes are listed
 // from a VACUUM INTO copy of the live database (opened read-only, and must be byte-for-byte the same after); the live
 // database is never opened. The take videos are only read.
 //   ASM_DATA_DIR=<scratch folder> node scripts/acceptance/editor-proxies.mjs <db copy> <live data folder>
@@ -11,7 +12,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { paths } from '../../src/config.js';
 import { ffmpeg, runBinary, locateFfmpeg } from '../../src/media/ffmpeg.js';
-import { proxyFile, requestProxy } from '../../src/media/take-proxy.js';
+import { proxyArgs, proxyFile } from '../../src/media/take-proxy.js';
 
 const liveDb = path.resolve(process.argv[2] ?? ''); // the copy: only ever opened read-only
 const live = path.resolve(process.argv[3] ?? '');
@@ -54,10 +55,13 @@ for (const t of takes) {
   if (!fs.existsSync(src)) { rows.push({ id: t.id, skipped: 'file gone' }); continue; }
   const seconds = JSON.parse(t.meta_json ?? '{}').takeLook?.seconds ?? null;
   const started = Date.now();
-  const asked = requestProxy({ id: t.id, path: src, seconds });
-  await requestProxy.idle();
   const file = proxyFile(t.id);
-  if (!fs.existsSync(file)) { bad += 1; rows.push({ id: t.id, fail: `not made (${asked.state} ${asked.reason ?? ''})` }); continue; }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    await ffmpeg(proxyArgs(src, file), { timeoutMs: 20 * 60_000 });
+  } catch (err) {
+    bad += 1; rows.push({ id: t.id, seconds, fail: `not made: ${err.message.slice(0, 200)}` }); continue;
+  }
   const o = await streams(src);
   const c = await streams(file);
   const gap = await keyGap(file);
