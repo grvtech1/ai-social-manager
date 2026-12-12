@@ -27,7 +27,7 @@ function takeOf(editor, takes, pkg) {
   if (!w) return null;
   const t = (takes?.takes ?? []).find((x) => x.id === id) ?? {};
   const list = Array.isArray(w.words) ? w.words : [];
-  return freezeAll({ id, url: t.url ?? null, seconds: Number(t.seconds ?? w.seconds ?? list.at(-1)?.end ?? 0) || 0, words: list });
+  return freezeAll({ id, url: t.url ?? null, proxyUrl: t.proxyUrl ?? null, seconds: Number(t.seconds ?? w.seconds ?? list.at(-1)?.end ?? 0) || 0, words: list });
 }
 
 /** The AI first pass is applied and no applied "Undo AI edit" step (kind 'ai-undo') after it took it back. */

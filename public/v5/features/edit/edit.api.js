@@ -1,4 +1,4 @@
-// App v5 P1C (PR C4): the Edit screen's calls to the existing API. No new endpoint: the editor draft and its commands
+// App v5 P1C (PR C4): the Edit screen's calls to the existing API (and, since editor phase 2b, the take's light copy): the editor draft and its commands
 // (src/web/api-editor.js), the AI first pass (api-editor-ai-pass.js), the takes (api-takes.js), the waveform
 // (api-waveform.js), the preflight (api-preflight.js) and the upload (api-content.js POST /api/assets).
 // `api(method, path, body, opts)` is v2's transport (CSRF, timeouts, ApiError).
@@ -31,6 +31,8 @@ export const editApi = (api) => {
     aiUndo: (id, rev) => draft(id, 'ai-pass/undo')(rev),
     editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
     waveform: (takeId) => api('GET', `/api/assets/${enc(takeId)}/waveform`),
+    // The take's light copy for the player (api-takes.js): { state: 'ready', url } | { state: 'making' | 'failed' | 'skipped' }.
+    proxy: (takeId) => api('POST', `/api/takes/${enc(takeId)}/proxy`, {}),
     // His recording as a take of this video: the server queues the transcription (src/content/recording-route.js).
     // voice_consent comes only from his own tick ("This is me, or I have the person's written consent"); without it the
     // server refuses the file.

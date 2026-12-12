@@ -7,6 +7,7 @@
 import path from 'node:path';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
+import { proxyFile, proxyReady, requestProxy } from '../media/take-proxy.js';
 import { paths } from '../config.js';
 import { addVersion, currentVersion, latestRender } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
@@ -30,6 +31,8 @@ const takeView = (t) => {
   const tr = savedTranscript(t);
   return {
     id: t.id, name: t.original_name, url: mediaUrl(paths.data, t.path), createdAt: t.created_at,
+    // The light copy the Edit screen plays (src/media/take-proxy.js), once made; the video is always made from `url`.
+    proxyUrl: proxyReady(t.id) ? mediaUrl(paths.data, proxyFile(t.id)) : null,
     seconds: t.meta.takeLook?.seconds ?? null, clipped: Boolean(t.meta.takeLook?.clipped), measured: Boolean(t.meta.takeLook),
     transcript: tr ? { words: tr.words.length, source: tr.provenance.source, text: tr.text.slice(0, 400) } : null,
     exclude: t.meta.exclude ?? [],
@@ -237,6 +240,15 @@ export function registerTakes(router, ctx) {
     if (!Number.isFinite(t) || t < 0 || t > length + 0.5) throw invalid('A time inside the take');
     const file = await takeFrame({ id: a.id, path: a.path }, Math.min(t, Math.max(0, length - 0.05)));
     serveFile(req, res, file, path.join(paths.media, 'take-frames'));
+  });
+
+  // The take's light copy for the Edit screen's player: started in the background on the first ask (one at a time), then
+  // its /files/ address. A short disk or a failed copy is not an error: the editor keeps playing the original.
+  router.post('/api/takes/:id/proxy', (req, res, { id }) => {
+    const a = db.get('SELECT * FROM assets WHERE id = ?', id);
+    if (!a || a.kind !== TAKE_KIND) throw notFound('Take');
+    const got = requestProxy({ id: a.id, path: a.path, seconds: parseJson(a.meta_json, {}).takeLook?.seconds ?? null });
+    ok(res, got.state === 'ready' ? { state: 'ready', url: mediaUrl(paths.data, got.file) } : got);
   });
 
   // A part of a take never to use (a phone call, a mistake): seconds on the take's own clock.

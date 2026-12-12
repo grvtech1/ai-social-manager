@@ -1,0 +1,190 @@
+// Editor phase 2b (12 Dec night): a light copy of each take for the Edit screen's player. His phone keys a frame only every
+// ~8.3 s, so Chrome seeks on the original miss 250 ms (phase 0: p95 252-332 ms); a 540-wide copy keyed every 15 frames
+// seeks in ~17 ms. The copy is a cache: made one at a time, kept under a budget (least recently used go first), never
+// made when the disk is short, and the final video always uses the original.
+import './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../src/config.js';
+import { ffmpeg, runBinary, locateFfmpeg } from '../src/media/ffmpeg.js';
+import { PROXY, proxyArgs, proxyFile, proxyRoot, requestProxy, proxyReady, removeProxy, pruneProxies, resetProxyQueue } from '../src/media/take-proxy.js';
+
+const take = (id, src) => ({ id, path: src, seconds: 3 });
+const GB = 1e9;
+
+function fakeSource(name = 'src.mp4', bytes = 1000) {
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const file = path.join(paths.uploads, name);
+  fs.writeFileSync(file, Buffer.alloc(bytes));
+  return file;
+}
+
+/** A make() that writes its output file when released, so a test can look at the state while it runs. */
+function heldMake() {
+  const calls = [];
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const make = async (args) => {
+    calls.push(args);
+    await gate;
+    fs.writeFileSync(args.at(-1), 'proxy');
+  };
+  return { make, calls, release: () => release() };
+}
+
+test('proxyArgs: short side 540 (never larger than the take), a key frame every 15 frames, the take\'s own times, sound kept, fast start', () => {
+  const args = proxyArgs('in.mp4', 'out.part.mp4');
+  const at = (flag) => args[args.indexOf(flag) + 1];
+  assert.equal(at('-i'), 'in.mp4');
+  assert.equal(args.at(-1), 'out.part.mp4');
+  assert.match(at('-vf'), /540/);
+  assert.match(at('-vf'), /gte\(iw,ih\)/, 'landscape and square keep their short side at 540 too');
+  assert.match(at('-vf'), /min\(540,i[wh]\)/, 'a small take is never scaled up');
+  assert.equal(at('-g'), String(PROXY.gop));
+  assert.equal(at('-keyint_min'), String(PROXY.gop));
+  assert.equal(at('-sc_threshold'), '0');
+  assert.equal(at('-fps_mode'), 'passthrough', 'the copy keeps the take\'s frame times, so a time on one is the same on the other');
+  assert.equal(at('-pix_fmt'), 'yuv420p');
+  assert.equal(at('-c:a'), 'aac');
+  assert.ok(args.includes('0:a:0?'), 'a take without sound still gets a copy');
+  assert.equal(at('-movflags'), '+faststart');
+});
+
+test('proxyFile: only an id the app makes, always inside the cache folder', () => {
+  assert.equal(proxyFile('ast_abc123'), path.join(proxyRoot(), 'ast_abc123.mp4'));
+  for (const bad of ['', '../x', 'ast_../../x', 'AST_abc123', 'ast_abc123/..', null, undefined, 42]) assert.equal(proxyFile(bad), null, String(bad));
+});
+
+test('requestProxy: the first ask starts one copy; asks while it runs do not start another; then it is ready', async () => {
+  resetProxyQueue();
+  const src = fakeSource('one.mp4');
+  const t = take('ast_proxyone1', src);
+  const held = heldMake();
+  const opts = { make: held.make, free: () => 50 * GB };
+  assert.deepEqual(requestProxy(t, opts), { state: 'making' });
+  assert.deepEqual(requestProxy(t, opts), { state: 'making' });
+  assert.equal(proxyReady(t.id), false);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(held.calls.length, 1);
+  held.release();
+  await requestProxy.idle();
+  assert.equal(proxyReady(t.id), true);
+  assert.equal(fs.readFileSync(proxyFile(t.id), 'utf8'), 'proxy');
+  assert.deepEqual(fs.readdirSync(proxyRoot()).filter((n) => n.includes('.part')), [], 'the half-made file is renamed, never left');
+  assert.deepEqual(requestProxy(t, opts), { state: 'ready', file: proxyFile(t.id) });
+  assert.equal(held.calls.length, 1, 'a ready copy is not made again');
+  removeProxy(t.id);
+});
+
+test('requestProxy: two takes are made one after the other, never at once', async () => {
+  resetProxyQueue();
+  const a = take('ast_proxyaaa1', fakeSource('a.mp4'));
+  const b = take('ast_proxybbb1', fakeSource('b.mp4'));
+  let running = 0;
+  let most = 0;
+  const make = async (args) => {
+    running += 1; most = Math.max(most, running);
+    await new Promise((r) => setTimeout(r, 20));
+    fs.writeFileSync(args.at(-1), 'x');
+    running -= 1;
+  };
+  requestProxy(a, { make, free: () => 50 * GB });
+  requestProxy(b, { make, free: () => 50 * GB });
+  await requestProxy.idle();
+  assert.equal(most, 1);
+  assert.equal(proxyReady(a.id) && proxyReady(b.id), true);
+  removeProxy(a.id);
+  removeProxy(b.id);
+});
+
+test('requestProxy: a short disk makes nothing and says so; the editor keeps the original', async () => {
+  resetProxyQueue();
+  const t = take('ast_proxydisk1', fakeSource('disk.mp4'));
+  let made = 0;
+  const got = requestProxy(t, { make: async () => { made += 1; }, free: () => 0.5 * GB });
+  assert.deepEqual(got, { state: 'skipped', reason: 'disk' });
+  const unknown = requestProxy(t, { make: async () => { made += 1; }, free: () => Number.NaN });
+  assert.deepEqual(unknown, { state: 'skipped', reason: 'disk' }, 'a disk that cannot say how much is free counts as short');
+  await requestProxy.idle();
+  assert.equal(made, 0);
+  assert.equal(proxyReady(t.id), false);
+});
+
+test('requestProxy: a take whose file is gone, or an id the app would not make, is refused before any FFmpeg', () => {
+  resetProxyQueue();
+  assert.deepEqual(requestProxy(take('ast_proxygone1', path.join(paths.uploads, 'nope.mp4')), { make: async () => assert.fail('made'), free: () => 50 * GB }), { state: 'skipped', reason: 'missing' });
+  assert.deepEqual(requestProxy(take('../evil', fakeSource('evil.mp4')), { make: async () => assert.fail('made'), free: () => 50 * GB }), { state: 'skipped', reason: 'missing' });
+});
+
+test('requestProxy: a failed copy leaves nothing behind and is not tried again at once', async () => {
+  resetProxyQueue();
+  const t = take('ast_proxyfail1', fakeSource('fail.mp4'));
+  let tries = 0;
+  const make = async (args) => { tries += 1; fs.writeFileSync(args.at(-1), 'half'); throw new Error('ffmpeg exited with code 1'); };
+  let now = 1_000_000;
+  const opts = { make, free: () => 50 * GB, now: () => now };
+  assert.deepEqual(requestProxy(t, opts), { state: 'making' });
+  await requestProxy.idle();
+  assert.equal(proxyReady(t.id), false);
+  assert.deepEqual(fs.readdirSync(proxyRoot()).filter((n) => n.startsWith(t.id)), []);
+  assert.deepEqual(requestProxy(t, opts), { state: 'failed' });
+  now += 11 * 60_000;
+  assert.deepEqual(requestProxy(t, opts), { state: 'making' }, 'after ten minutes it may be tried again');
+  await requestProxy.idle();
+  assert.equal(tries, 2);
+});
+
+test('pruneProxies: past the budget the least recently used copies go; the one just made stays', () => {
+  fs.mkdirSync(proxyRoot(), { recursive: true });
+  const ids = ['ast_pruneold1', 'ast_prunemid1', 'ast_prunenew1'];
+  ids.forEach((id, i) => {
+    fs.writeFileSync(proxyFile(id), Buffer.alloc(100));
+    const at = new Date(Date.UTC(2026, 11, 1 + i));
+    fs.utimesSync(proxyFile(id), at, at);
+  });
+  pruneProxies({ maxBytes: 150, keep: 'ast_pruneold1' });
+  assert.deepEqual(ids.map((id) => fs.existsSync(proxyFile(id))), [true, false, false], 'oldest kept because asked; then newest-first fill');
+  pruneProxies({ maxBytes: 0 });
+  assert.deepEqual(ids.map((id) => fs.existsSync(proxyFile(id))), [false, false, false]);
+});
+
+test('a ready copy asked for again counts as used now (it is the last to go)', async () => {
+  resetProxyQueue();
+  const t = take('ast_proxytouch1', fakeSource('touch.mp4'));
+  fs.mkdirSync(proxyRoot(), { recursive: true });
+  fs.writeFileSync(proxyFile(t.id), 'x');
+  const old = new Date(Date.UTC(2026, 0, 1));
+  fs.utimesSync(proxyFile(t.id), old, old);
+  requestProxy(t, { make: async () => assert.fail('made'), free: () => 50 * GB });
+  assert.ok(fs.statSync(proxyFile(t.id)).mtimeMs > old.getTime() + 1000);
+  removeProxy(t.id);
+  assert.equal(fs.existsSync(proxyFile(t.id)), false);
+  removeProxy('../nope');
+});
+
+test('real FFmpeg: a 1080x1920 take becomes a 540x960 copy keyed every half second, same length, with sound', async () => {
+  resetProxyQueue();
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const src = path.join(paths.uploads, 'real-take.mp4');
+  // Like his phone: one key frame for the whole clip.
+  await ffmpeg(['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1080x1920:rate=30:duration=3', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '300', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', src], { timeoutMs: 120_000 });
+  const t = take('ast_proxyreal1', src);
+  assert.deepEqual(requestProxy(t, { free: () => 50 * GB }), { state: 'making' });
+  await requestProxy.idle();
+  assert.equal(proxyReady(t.id), true);
+  const { ffprobe } = locateFfmpeg();
+  const { stdout } = await runBinary(ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,width,height,duration', '-of', 'json', proxyFile(t.id)]);
+  const streams = JSON.parse(stdout).streams;
+  const v = streams.find((s) => s.codec_type === 'video');
+  assert.deepEqual([v.width, v.height], [540, 960]);
+  assert.ok(Math.abs(Number(v.duration) - 3) < 0.04, `length ${v.duration}`);
+  assert.ok(streams.some((s) => s.codec_type === 'audio'), 'sound kept');
+  const keys = await runBinary(ffprobe, ['-v', 'error', '-skip_frame', 'nokey', '-select_streams', 'v:0', '-show_entries', 'frame=pts_time', '-of', 'csv=p=0', proxyFile(t.id)]);
+  const times = keys.stdout.split(/\r?\n/).filter(Boolean).map((line) => Number.parseFloat(line)); // the first line may end in ','
+  assert.ok(times.length >= 6, `key frames at ${times.join(', ')}`);
+  const gaps = times.slice(1).map((x, i) => x - times[i]);
+  assert.ok(Math.max(...gaps) <= 0.51, `largest gap between key frames ${Math.max(...gaps)}`);
+  removeProxy(t.id);
+});

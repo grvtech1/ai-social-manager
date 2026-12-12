@@ -12,6 +12,7 @@ import { buildDoc, toggleWord, rangeCommand, lookCommand, summaryOf, visibleLine
 import { outputClock, clockText, lengthText } from './clock.model.js';
 import { playSpans } from './play.model.js';
 import { createPlayer } from './edit.player.js';
+import { watchProxy, swapSource } from './edit.proxy.js';
 import { createQueue } from './edit.queue.js';
 import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
@@ -127,7 +128,7 @@ export async function mount(view, route) {
     rebuild();
     const first = doc.words.find((w) => w.kept);
     const poster = s.take.seconds > 0 ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round((first?.start ?? 0) * 10) / 10}` : null;
-    into('#e-preview', previewView({ url: s.take.url, poster, length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions, playing: false }));
+    into('#e-preview', previewView({ url: s.take.proxyUrl ?? s.take.url, poster, length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions, playing: false }));
     if (!ui.sel) {
       // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.
       const firstLine = doc.lines.find((l) => l.kind === 'kept');
@@ -137,6 +138,8 @@ export async function mount(view, route) {
     const video = $('#e-video');
     if (video) {
       player = createPlayer({ video, spans: () => playSpans(doc), onTime: playhead, onState: (playing) => { set({ playing }); if (here()) drawHead(); }, signal: stop.signal });
+      // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
+      if (!s.take.proxyUrl) watchProxy({ takeId: s.take.id, ask: calls.proxy, use: (url) => swapSource(video, url, stop.signal), signal: stop.signal });
     }
     drawEdit();
     loadWave(s.take.id, 0);

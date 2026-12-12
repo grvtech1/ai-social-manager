@@ -42,6 +42,7 @@ import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sh
 import { parseTranscript } from '../media/transcript.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { takeFramesDir } from '../media/take-frames.js';
+import { removeProxy } from '../media/take-proxy.js';
 import { syncLedger } from '../learning/ledger.js';
 import { isTasteCheck, qcCleared, acceptView, tickState, privacyState, findingOf } from '../qc/override.js';
 import { PRIVACY_CHECK, privacyGroups } from '../qc/privacy-confirm.js';
@@ -625,6 +626,8 @@ export function registerContent(router, ctx) {
     // A take's stills for the Takes tab go with it.
     const stills = a.kind === 'take_video' ? takeFramesDir(a.id) : null;
     if (stills) fs.rmSync(stills, { recursive: true, force: true });
+    // ...and its light copy for the Edit screen.
+    if (a.kind === 'take_video') removeProxy(a.id);
     // A screen recording's blurred/steadied copies go with it.
     if (a.kind === 'screen_recording') removeScreenDerivatives(a);
     db.run('DELETE FROM assets WHERE id = ?', id);
