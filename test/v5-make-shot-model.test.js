@@ -205,3 +205,9 @@ test('long 3D: a PC that was not checked still shows the long-line reason, since
   const three = optionTiles(s, line(s, 'l1')).find((x) => x.key === '3d');
   assert.deepEqual([three.available, three.reason, three.disabled], [false, LONG, true]);
 });
+
+test('long 3D: Make it again for a 3D line that is already unavailable on this PC keeps that reason', () => {
+  const s = make((m) => { m.availability['3d'] = { available: false, reason: 'Chrome is missing.', fix: 'Install it.' }; return longLine('l4')(m); });
+  const b = sideButtons(s, line(s, 'l4'), {});
+  assert.deepEqual([b.remake.disabled, b.remake.reason], [true, 'Chrome is missing.']);
+});

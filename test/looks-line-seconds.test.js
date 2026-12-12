@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { secondsOf, tooLongFor3d } from '../src/looks/line-seconds.js';
+import { SHOT_SECONDS } from '../src/reels/spec-from-line.js';
+import { STRINGS } from '../public/v5/strings/en.js';
 
 const view = (ats, seconds) => ({ lines: ats.map((at) => ({ at })), seconds });
 
@@ -32,4 +34,8 @@ test('tooLongFor3d: only a finite number over 15 seconds', () => {
   assert.equal(tooLongFor3d(undefined), false);
   assert.equal(tooLongFor3d(Infinity), false);
   assert.equal(tooLongFor3d(NaN), false);
+});
+
+test('the Make screen text names the same limit the server refuses on', () => {
+  assert.ok(STRINGS.make.long3d.includes(String(SHOT_SECONDS.max)), STRINGS.make.long3d);
 });

@@ -68,8 +68,8 @@ function remakeButton(state, line) {
   if (!line.look) return Object.freeze({ label, disabled: true, reason: M.lookNone });
   if (shot && ACTIVE.has(shot.state)) return Object.freeze({ label, disabled: true, reason: M.beingMade });
   if (shot?.state === 'paused') return Object.freeze({ label, disabled: true, reason: M.pausedReason });
-  if (line.look === '3d' && line.long3d) return Object.freeze({ label, disabled: true, reason: M.long3d });
   if (av?.available === false) return Object.freeze({ label, disabled: true, reason: av.reason });
+  if (line.look === '3d' && line.long3d) return Object.freeze({ label, disabled: true, reason: M.long3d });
   return Object.freeze({ label, disabled: false, reason: '' });
 }
 
