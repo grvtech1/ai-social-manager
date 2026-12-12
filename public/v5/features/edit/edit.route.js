@@ -19,7 +19,7 @@ import { timelineView } from './timeline.view.js';
 import { insertPanelView } from './insert-panel.view.js';
 import { previewView, previewMetaView } from './preview.view.js';
 import { IDLE, startHint } from './window.model.js';
-import { windowView } from './window.view.js';
+import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText } from './edit.view.js';
 
@@ -104,14 +104,19 @@ export async function mount(view, route) {
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
   const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected() }));
   const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
-  // Drawn only when it changes, so a job check never reloads the section he is watching.
-  let winDrawn = { slot: null, markup: '' };
+  // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
+  // line (only its words, so a screen reader reads each one) and the section, redrawn only when the section changes.
+  let winDrawn = { box: null, key: '' };
   const drawWin = () => {
-    const markup = String(windowView({ state: ui.win }));
-    const slot = $('#e-win');
-    if (!slot || (slot === winDrawn.slot && markup === winDrawn.markup)) return;
-    into('#e-win', markup);
-    winDrawn = { slot, markup };
+    const [btn, say, box] = ['#e-winbtn', '#e-winsay', '#e-winsection'].map($);
+    if (!btn || !say || !box) return;
+    const part = windowParts(ui.win);
+    for (const name of ['aria-disabled', 'aria-busy']) { if (part.busy) btn.setAttribute(name, 'true'); else btn.removeAttribute(name); }
+    if (say.textContent !== part.say) say.textContent = part.say;
+    say.classList.toggle('bad', part.bad);
+    if (box === winDrawn.box && part.key === winDrawn.key) return;
+    box.innerHTML = String(part.section);
+    winDrawn = { box, key: part.key };
   };
   const rebuild = () => {
     doc = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules });

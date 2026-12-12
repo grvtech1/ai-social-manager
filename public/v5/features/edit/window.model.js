@@ -32,11 +32,15 @@ function shown(p) {
   return { url: p.url, from: p.from, to: p.to, seconds: p.seconds, key: p.key, approximate: Array.isArray(p.approximate) ? p.approximate : [] };
 }
 
-/** The state after POST .../window-preview answered ({ state, preview, job }); `from`: the hint sent. */
-export function fromAnswer(answer, from) {
+/**
+ * The state after POST .../window-preview answered ({ state, preview, job }); `from`: the hint sent; `kept`: the last good
+ * preview. Nothing to follow (no job and no section of this app's own) ends failed at once, so he can ask again.
+ */
+export function fromAnswer(answer, from, kept = null) {
   const preview = shown(answer?.preview);
+  const jobId = typeof answer?.job?.id === 'string' && answer.job.id ? answer.job.id : null;
   if (answer?.state === 'ready' && preview) return { phase: 'ready', from, preview, jobId: null, why: '' };
-  return { phase: 'making', from, preview, jobId: answer?.job?.id ?? null, why: '' };
+  return { phase: jobId ? 'making' : 'failed', from, preview: preview ?? kept, jobId, why: '' };
 }
 
 /** The state after the job was read: done (its preview), failed or stopped (the last good one kept), else as it was. */

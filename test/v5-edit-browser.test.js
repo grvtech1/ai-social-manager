@@ -379,9 +379,14 @@ describe('v5 Edit in the browser', { skip }, () => {
     try {
       await click('#e-winbtn');
       await wait('/^Making the section from \\d+:\\d\\d\\./.test(document.querySelector("#e-win .ewin-say")?.textContent ?? "")');
-      assert.equal(await evalJs('document.getElementById("e-winbtn").disabled'), true, 'one at a time');
+      // Busy, yet the same focusable button: aria-disabled (never disabled), the focus stays on it, a second click asks nothing.
+      assert.deepEqual(await evalJs('(() => { const b = document.getElementById("e-winbtn"); return [b.disabled, b.getAttribute("aria-disabled"), b.getAttribute("aria-busy"), document.activeElement === b]; })()'), [false, 'true', 'true', true]);
+      await evalJs('window.__winSay = document.getElementById("e-winsay"); window.__winBtn = document.getElementById("e-winbtn")');
+      await click('#e-winbtn');
       jobs.set('job_w1', { status: 'succeeded', result: section(1, 0, 6) });
       await wait('document.getElementById("e-winvideo") !== null', 15_000);
+      assert.equal(await evalJs('document.getElementById("e-winbtn").hasAttribute("aria-disabled")'), false, 'free again');
+      await evalJs('window.__winVideo = document.getElementById("e-winvideo")');
       assert.equal(await evalJs('document.getElementById("e-winvideo").getAttribute("src")'), `/files/media/${ids.main}/window-preview/k1.mp4`);
       assert.equal(await evalJs(SAY), 'Section 0:00 to 0:06 is ready.');
       assert.equal(await evalJs('document.querySelector("#e-win .ewin-note")?.textContent'), 'The layout of the first point may differ in the final video.');
@@ -395,6 +400,8 @@ describe('v5 Edit in the browser', { skip }, () => {
       assert.equal(await evalJs(SAY), 'Could not make this section. Try again.');
       assert.doesNotMatch(await evalJs('document.getElementById("e-win").textContent'), /secret/, 'a job error is never shown');
       assert.equal(await evalJs('document.getElementById("e-winvideo")?.getAttribute("src")'), `/files/media/${ids.main}/window-preview/k1.mp4`);
+      assert.equal(await evalJs('document.getElementById("e-winvideo") === window.__winVideo'), true, 'the section video was never redrawn (a playing section is not restarted)');
+      assert.equal(await evalJs('document.getElementById("e-winsay") === window.__winSay && document.getElementById("e-winbtn") === window.__winBtn'), true, 'one lasting status line and button');
     } finally {
       stopAnswering();
       await send('Fetch.disable');

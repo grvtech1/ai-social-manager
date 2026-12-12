@@ -32,6 +32,8 @@
 .caps { margin-top: 12px; }
 /* Preview this section (editor 2c): a text button under the video, its status line, notes and the section video */
 .ewin { margin-top: 12px; display: grid; gap: 8px; justify-items: start; }
+/* while a section is made the button is busy (aria-disabled, it keeps the focus): yellow "at work", as .btn.y[aria-busy] in components.css */
+.ewin .btn[aria-busy="true"] { background: var(--yellow); border: 1.5px solid var(--ink); color: var(--ink); cursor: default; transform: none; }
 .ewin-say { font-size: 13px; color: var(--muted); }
 .ewin-say.bad { color: var(--red); font-weight: 700; }
 .ewin-note { font-size: 12.5px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }

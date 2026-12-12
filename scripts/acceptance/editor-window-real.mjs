@@ -13,11 +13,15 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const mod = (p) => import(pathToFileURL(path.join(APP, p)).href);
+const given = (arg) => typeof arg === 'string' && arg.trim() !== ''; // never the current folder by default
 const dbCopy = path.resolve(process.argv[2] ?? '');
 const live = path.resolve(process.argv[3] ?? '');
 const scratch = path.resolve(process.env.ASM_DATA_DIR ?? '');
 const under = (root, p) => path.resolve(p).toLowerCase().startsWith(`${path.resolve(root).toLowerCase()}${path.sep}`);
-if (!fs.existsSync(dbCopy) || path.basename(dbCopy) === 'app.db' || under(live, dbCopy) || !fs.existsSync(live) || !process.env.ASM_DATA_DIR || scratch === live || under(live, scratch)) {
+const isFile = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() === true;
+const isDir = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
+if (!given(process.argv[2]) || !given(process.argv[3]) || !isFile(dbCopy) || path.basename(dbCopy) === 'app.db' || under(live, dbCopy)
+  || !isDir(live) || !given(process.env.ASM_DATA_DIR) || scratch === live || under(live, scratch)) {
   console.error('Usage: ASM_DATA_DIR=<scratch folder> node scripts/acceptance/editor-window-real.mjs <db copy, not app.db> <live data folder>');
   process.exit(2);
 }

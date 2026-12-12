@@ -5,6 +5,7 @@ import { html } from '../../core/html.js';
 import { ownFile, ownPath } from '../../core/own-path.js'; // the one allow-list for media addresses
 import { icon } from '../../ui/icons.js';
 import { STRINGS } from '../../strings/en.js';
+import { windowShell } from './window.view.js';
 
 const E = STRINGS.edit;
 const ownStill = (url) => ownPath(url, ['/api/takes/']) !== null;
@@ -16,8 +17,8 @@ export function previewView({ url, poster = null, length = '', chips = { ready: 
     ? html`<div class="phone"><video class="screen" id="e-video" src="${url}"${ownStill(poster) ? html` poster="${poster}"` : ''} preload="metadata" playsinline></video></div>
 <div class="vbar"><button type="button" class="pb" id="e-vplay" aria-label="${playing ? E.pause : E.playVideo}">${icon(playing ? 'pause' : 'play', { small: true })}</button><svg class="pg" aria-hidden="true"><rect class="bg" x="0" y="0" width="100%" height="100%" rx="2"/><rect class="fg" id="e-pg" x="0" y="0" width="0%" height="100%" rx="2"/></svg><span class="tm" id="e-vt">0:00</span></div>`
     : html`<div class="phone empty"><p>${E.noVideo}</p></div>`;
-  // Editor 2c: "Preview this section" right under the video (window.view.js draws into #e-win).
-  return html`${video}<div id="e-win"></div><div id="e-pmeta">${previewMetaView({ length, chips, captions })}</div>`;
+  // Editor 2c: "Preview this section" right under the video (drawn once; the screen changes only its parts).
+  return html`${video}${windowShell()}<div id="e-pmeta">${previewMetaView({ length, chips, captions })}</div>`;
 }
 
 /** The part under the video that changes with each edit: length, platform chips, captions (redrawn without the video). */
