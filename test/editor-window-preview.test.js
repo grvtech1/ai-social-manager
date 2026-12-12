@@ -14,10 +14,13 @@ import { windowFixture, handEdit } from './editor-window-fixture.js';
 import { renderEditorWindowPreview, latestWindowPreview, miniPackage, windowRequest } from '../src/content/editor-window-preview.js';
 
 /** Stand-ins that record their calls: the join writes a small file; the render files a range_preview row as renderContent does. */
-function stubs(f, { failRender = false } = {}) {
-  const calls = { plan: 0, join: [], render: [] };
+const MATCH = Object.freeze({ nudged: { gain: 0.95, du: 0, dv: 0, db: 2 } });
+
+function stubs(f, { failRender = false, noVideo = false } = {}) {
+  const calls = { plan: 0, join: [], render: [], match: [] };
   const deps = {
     plan: async () => { calls.plan += 1; return { story: { pieces: [] }, edit: handEdit(f.takeA, f.takeB) }; },
+    match: async (args) => { calls.match.push(args); return MATCH; },
     join: async (args) => { calls.join.push(args); fs.writeFileSync(args.out, 'window join'); return { file: args.out, seconds: 5, matched: {}, batches: 1 }; },
     render: async (args) => {
       calls.render.push({ ...args, override: { ...args.presenterOverride, exists: fs.existsSync(args.presenterOverride.path) } });
@@ -26,7 +29,7 @@ function stubs(f, { failRender = false } = {}) {
       fs.mkdirSync(dir, { recursive: true });
       const status = failRender ? 'range_preview_failed' : 'range_preview';
       const video = path.join(dir, 'final.mp4');
-      fs.writeFileSync(video, `preview ${renderId}`);
+      if (!noVideo) fs.writeFileSync(video, `preview ${renderId}`);
       f.db.run("INSERT INTO renders (id, content_id, version_id, status, dir, video_path, duration_s, created_at) VALUES (?, ?, 'ver_stub', ?, ?, ?, 5, ?)", renderId, args.contentId, status, dir, video, nowIso());
       if (failRender) throw new Error('render broke');
       return { renderId, reused: false, durationSeconds: 5 };
@@ -49,6 +52,11 @@ test('window preview: the window joined from the original takes, rendered from a
   // The join: the original take files, the window's parts with exact frames.
   const take = (id) => f.db.get('SELECT path FROM assets WHERE id = ?', id).path;
   assert.deepEqual(calls.join[0].segments.map((s) => [s.file, s.f0, s.f1, s.frames]), [[take(f.takeA), 150, 300, 150], [take(f.takeB), 30, 150, 120]]);
+  // Colour and loudness matched as in the whole join: measured on all of its parts, handed to the window's join.
+  assert.equal(calls.match[0].segments.length, 4, 'every part of the whole join');
+  assert.deepEqual(calls.match[0].segments.map((s) => s.file), [take(f.takeA), take(f.takeA), take(f.takeB), take(f.takeA)]);
+  assert.equal(calls.join[0].match, MATCH);
+  assert.deepEqual(out.approximate, [], 'every point drawn as in the full render');
   // The render: the window clip handed in (never an asset row), one point with both of its lines, captions from the window.
   const r = calls.render[0];
   assert.equal(r.override.exists, true);
@@ -148,4 +156,37 @@ test('job editor.window-preview: registered next to editor.range-draft and runs 
   // With no stand-ins the stand-in files cannot be read: the job fails plainly and keeps nothing.
   await assert.rejects(handlers['editor.window-preview']({ contentId: f.item.id, rev: f.rev, from: 0, length: 8 }, { log: () => {}, job: { id: 'job_x' } }));
   assert.equal(latestWindowPreview(f.item.id), null);
+});
+
+test('window preview: a render that finished but left no video leaves no render row or folder behind', async () => {
+  const f = windowFixture();
+  const { calls, deps } = stubs(f, { noVideo: true });
+  await assert.rejects(run(f, deps), /made no video/);
+  assert.equal(f.db.get('SELECT COUNT(*) AS n FROM renders WHERE content_id = ?', f.item.id).n, 0, 'no range_preview row the scene-range preview could serve');
+  assert.equal(calls.render.length, 1);
+  const dirs = fs.readdirSync(path.join(paths.media, f.item.id)).filter((n) => n.startsWith('rnd'));
+  assert.deepEqual(dirs, [], 'its folder goes too');
+  assert.equal(latestWindowPreview(f.item.id), null);
+});
+
+test('window preview: a window that starts inside a split point says its layout may differ', async () => {
+  const f = windowFixture({ layouts: { ctx: 'split' } });
+  const rev = f.rev;
+  const inSplit = await run(f, stubs(f).deps, { rev });
+  assert.deepEqual(inSplit.approximate, ['layout of the first point']);
+  assert.deepEqual(latestWindowPreview(f.item.id).approximate, ['layout of the first point']);
+  const fromHook = await run(f, stubs(f).deps, { rev, from: 0, length: 8 });
+  assert.deepEqual(fromHook.approximate, [], 'the hook opens the full video full face too');
+});
+
+test('kept preview: numbers read back from window.json are checked; anything else is dropped', async () => {
+  const f = windowFixture();
+  const made = await run(f, stubs(f).deps);
+  const side = path.join(paths.media, f.item.id, 'window-preview', 'window.json');
+  const saved = JSON.parse(fs.readFileSync(side, 'utf8'));
+  fs.writeFileSync(side, JSON.stringify({ ...saved, from: 'x', to: '12', seconds: null, approximate: ['layout of the first point', '<b>', 7] }));
+  const latest = latestWindowPreview(f.item.id);
+  assert.deepEqual([latest.from, latest.to, latest.seconds], [null, 12, null]);
+  assert.deepEqual(latest.approximate, ['layout of the first point']);
+  assert.equal(latest.url, made.url);
 });

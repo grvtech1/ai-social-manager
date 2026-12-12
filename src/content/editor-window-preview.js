@@ -12,8 +12,8 @@ import { LINES_ENGINE, planStoryJoin } from './story-plan.js';
 import { takesOf } from './takes-job.js';
 import { rangeSettings } from './editor-range-preview.js';
 import { keepPreview, readKept, rememberRequest } from './editor-window-store.js';
-import { joinTakes } from '../media/assemble.js';
-import { PREVIEW, previewSettings, renderContent } from '../media/render.js';
+import { joinTakes, matchFor } from '../media/assemble.js';
+import { PREVIEW, previewSettings, renderContent, sceneLayouts } from '../media/render.js';
 import { parseTranscript, savedTranscript } from '../media/transcript.js';
 import { TRANSCRIPT_CLOCK } from '../cloud/asr-kaggle.js';
 import { FPS } from '../edit/cut.js';
@@ -42,18 +42,31 @@ function recordingDraft(db, contentId, rev) {
   return pkg;
 }
 
+/** A start hint taken to 0.1 s: scrubbing across one spot is one request. */
+export const roundFrom = (from) => Math.round(from * 10) / 10;
+
 /**
- * The checked request { pkg, takeRows, requestKey }: requestKey is the same for the same draft, takes, settings and
- * request (no file is read, so the route can answer a kept preview at once).
+ * The checked request { pkg, takeRows, from, requestKey }: `from` taken to 0.1 s; requestKey is the same for the same
+ * draft, takes, settings and request (no file is read, so the route can answer a kept preview at once).
  */
-export function windowRequest(db, settings, contentId, { rev, from, length }) {
+export function windowRequest(db, settings, contentId, { rev, from: hint, length }) {
   const pkg = recordingDraft(db, contentId, rev);
   const rows = takesOf(db, contentId);
   if (!rows.length) throw conflict('This video has no takes to preview', 'Add your takes in AI Edit first.');
   const takeRows = Object.fromEntries(rows.map((t) => [t.id, t]));
   const takes = rows.map((t) => ({ id: t.id, path: t.path, sha256: t.sha256, meta: t.meta_json }));
+  const from = roundFrom(hint);
   const requestKey = sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, from, length, pkg, takes, settings }));
-  return { pkg, takeRows, requestKey };
+  return { pkg, takeRows, from, requestKey };
+}
+
+/**
+ * What this preview shows differently from the full render: a window opening inside a point the full video does not
+ * show full face (the render always opens on his face). Exactly the full render otherwise.
+ */
+function approximations(db, settings, pkg, mini) {
+  const first = pkg.scenes.findIndex((s) => s.id === mini.pkg.scenes[0]?.id);
+  return first > 0 && sceneLayouts(db, settings, pkg)[first] !== 'face' ? ['layout of the first point'] : [];
 }
 
 /** The line's place in its point (line ids are "<point>:<k>", k from 1). */
@@ -101,10 +114,15 @@ function windowAsset(part, mini, file) {
   return { id: WINDOW_ASSET_ID, kind: 'presenter_video', path: file, original_name: 'section preview.mp4', origin: 'user_upload', license: '', attribution: '', usage_rights: 'owned', voice_consent: 1, privacy_checked: 1, meta_json: JSON.stringify(meta) };
 }
 
-/** What the window shows, hashed: its frames, parts (with each take's file hash), words, lines, package and settings. */
-function windowKey({ win, part, mini, takeRows, settings }) {
-  const segments = part.segments.map((s) => ({ ...s, take: { path: takeRows[s.takeId]?.path, sha256: takeRows[s.takeId]?.sha256 } }));
-  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, settings, preview: PREVIEW }));
+/**
+ * What the window shows, hashed: its frames, parts (with each take's file hash), words, lines, package and settings,
+ * and what the colour and loudness match is measured from (every part of the whole join, the takes' levels).
+ */
+function windowKey({ win, part, mini, edit, takeRows, settings }) {
+  const take = (id) => ({ path: takeRows[id]?.path, sha256: takeRows[id]?.sha256, lufs: takeRows[id]?.meta?.takeLook?.lufs ?? null });
+  const segments = part.segments.map((s) => ({ ...s, take: take(s.takeId) }));
+  const whole = edit.segments.map((s) => ({ takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, take: take(s.takeId) }));
+  return sha256(canonicalJson({ v: WINDOW_PREVIEW_VERSION, frames: [win.f0, win.f1], segments, whole, speed: part.speed, words: part.words, lines: mini.lines, markers: mini.markers, pkg: mini.pkg, settings, preview: PREVIEW }));
 }
 
 /** A render row of this content made by this preview: its folder (only when it is ours) and the row go. */
@@ -114,15 +132,20 @@ function dropRender(db, contentId, row) {
   db.run('DELETE FROM renders WHERE id = ?', row.id);
 }
 
-/** Render rows a failed preview left (started at or after `since`). */
-const leftRows = (db, contentId, since) => db.all("SELECT id, dir FROM renders WHERE content_id = ? AND status IN ('range_previewing', 'range_preview_failed') AND created_at >= ?", contentId, since);
+/**
+ * Render rows a failed preview left (started at or after `since`; jobs run one at a time). A render that finished
+ * before the preview failed is one of them: left as 'range_preview', the scene-range preview would serve it.
+ */
+const leftRows = (db, contentId, since) => db.all("SELECT id, dir FROM renders WHERE content_id = ? AND status IN ('range_previewing', 'range_preview_failed', 'range_preview') AND created_at >= ?", contentId, since);
 
 /** Join the window from the original takes into `out` and render it; returns the finished file (moved into `work`). */
-async function makeWindow({ db, secrets, settings, contentId, takeRows, part, mini, work, deps, log }) {
+async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, work, deps, log }) {
   const out = path.join(work, 'window.mp4');
-  const segments = part.segments.map((s) => ({ file: takeRows[s.takeId].path, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames }));
+  const onFiles = (segs) => segs.map((s) => ({ file: takeRows[s.takeId].path, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames }));
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta?.takeLook?.lufs ?? null]));
-  await deps.join({ segments, out, preset: previewSettings(settings).hardware.x264Preset, levels, speed: part.speed, log });
+  // Colour and loudness nudged as in the whole join (its main take), not as the window's own parts would pick.
+  const match = await deps.match({ segments: onFiles(edit.segments), levels });
+  await deps.join({ segments: onFiles(part.segments), out, preset: previewSettings(settings).hardware.x264Preset, levels, speed: part.speed, match, log });
   const result = await deps.render({
     db, secrets, settings: rangeSettings(settings), contentId, log, force: true, preview: true,
     sceneRange: { from: 0, to: mini.pkg.scenes.length - 1 }, packageHint: mini.pkg, presenterOverride: windowAsset(part, mini, out),
@@ -135,26 +158,32 @@ async function makeWindow({ db, secrets, settings, contentId, takeRows, part, mi
   return file;
 }
 
-const answer = (kept, reused) => ({ kind: 'window-preview', url: kept.url, from: kept.from, to: kept.to, seconds: kept.seconds, key: kept.key, reused });
+/** The kept preview as answered: { url, from, to, seconds, key, approximate }. */
+const shown = (kept) => ({ url: kept.url, from: kept.from, to: kept.to, seconds: kept.seconds, key: kept.key, approximate: kept.approximate });
+const answer = (kept, reused) => ({ kind: 'window-preview', ...shown(kept), reused });
 
-/** The kept section preview { url, from, to, seconds, key }, or null. */
+/**
+ * The kept section preview { url, from, to, seconds, key, approximate }, or null. `approximate`: what it may show
+ * differently from the full render (e.g. 'layout of the first point'); empty when it matches.
+ */
 export function latestWindowPreview(contentId) {
   const kept = readKept(contentId);
-  return kept ? { url: kept.url, from: kept.from, to: kept.to, seconds: kept.seconds, key: kept.key } : null;
+  return kept ? shown(kept) : null;
 }
 
 /**
  * Job 'editor.window-preview': `length` s (5-10) of the draft's joined clip from output time `from`, at preview size.
- * Returns { kind: 'window-preview', url, from, to, seconds, key, reused }. deps: { plan, join, render } for the tests.
+ * Returns { kind: 'window-preview', url, from, to, seconds, key, approximate, reused }. deps: { plan, match, join,
+ * render } for the tests.
  */
-export async function renderEditorWindowPreview({ db, secrets, settings, contentId, rev, from, length = 8, log = () => {}, deps = {} }) {
-  const use = { plan: planStoryJoin, join: joinTakes, render: renderContent, ...deps };
-  const { pkg, takeRows, requestKey } = windowRequest(db, settings, contentId, { rev, from, length });
+export async function renderEditorWindowPreview({ db, secrets, settings, contentId, rev, from: hint, length = 8, log = () => {}, deps = {} }) {
+  const use = { plan: planStoryJoin, match: matchFor, join: joinTakes, render: renderContent, ...deps };
+  const { pkg, takeRows, from, requestKey } = windowRequest(db, settings, contentId, { rev, from: hint, length });
   const { edit } = await use.plan({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
   const win = windowOf(edit, from, length);
   const part = sliceEdit(edit, win);
   const mini = miniPackage(pkg, part, { edit, t0: win.f0 / FPS });
-  const key = windowKey({ win, part, mini, takeRows, settings });
+  const key = windowKey({ win, part, mini, edit, takeRows, settings });
   const kept = readKept(contentId);
   if (kept?.key === key) {
     rememberRequest(contentId, requestKey);
@@ -166,9 +195,10 @@ export async function renderEditorWindowPreview({ db, secrets, settings, content
   const work = fs.mkdtempSync(path.join(paths.tmp, 'window-preview-'));
   const since = nowIso();
   try {
-    const file = await makeWindow({ db, secrets, settings, contentId, takeRows, part, mini, work, deps: use, log });
-    log(`section ${win.start}-${win.end} s (${part.segments.length} part(s)) made`);
-    return answer(keepPreview(contentId, { key, requestKey, from: win.start, to: win.end, seconds: win.seconds, file }), false);
+    const file = await makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, work, deps: use, log });
+    const approximate = approximations(db, settings, pkg, mini);
+    log(`section ${win.start}-${win.end} s (${part.segments.length} part(s)) made${approximate.length ? `; may differ from the full render: ${approximate.join(', ')}` : ''}`);
+    return answer(keepPreview(contentId, { key, requestKey, from: win.start, to: win.end, seconds: win.seconds, approximate, file }), false);
   } catch (err) {
     for (const row of leftRows(db, contentId, since)) dropRender(db, contentId, row);
     throw err;

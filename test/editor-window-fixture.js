@@ -21,11 +21,11 @@ const addAsset = (db, contentId, { kind, file, name, sha, meta }) => {
 };
 
 /** A package for SCENE_IDS with LINES as narration; `mode` 'camera' (from takes) or 'none'. */
-function packageFor(settings, { mode, assetId, lines }) {
+function packageFor(settings, { mode, assetId, lines, layouts = {} }) {
   const base = packageFromIdea(getIdea('token-basics'), settings);
   const scenes = LINES.map((narration, i) => {
     const { beats: _b, delivery: _d, ...s } = base.scenes[i];
-    return { ...s, id: SCENE_IDS[i], role: ['hook', 'context', 'cta'][i], narration, claimIds: [] };
+    return { ...s, id: SCENE_IDS[i], role: ['hook', 'context', 'cta'][i], narration, claimIds: [], ...(layouts[SCENE_IDS[i]] ? { layout: layouts[SCENE_IDS[i]] } : {}) };
   });
   const pkg = { ...base, scenes, claims: [], hooks: base.hooks.map((h) => ({ ...h, text: LINES[0] })) };
   const withPlan = lines ? { ...pkg, takePlan: { madeAt: nowIso(), by: 'test', engine: 'lines', points: [] } } : pkg;
@@ -34,9 +34,10 @@ function packageFor(settings, { mode, assetId, lines }) {
 
 /**
  * { db, settings, item, takeA, takeB, rev }: a video made from two takes (files are stand-ins unless `files` gives
- * real ones: { a, b } with { file, words, sha }). `mode`: 'camera' (default) or 'none'; `lines`: a lines-engine plan.
+ * real ones: { a, b } with { file, words, sha }). `mode`: 'camera' (default) or 'none'; `lines`: a lines-engine plan;
+ * `layouts`: { [sceneId]: 'split' | 'face' } a point's own layout.
  */
-export function windowFixture({ mode = 'camera', lines = true, files = null, settingsPatch = {} } = {}) {
+export function windowFixture({ mode = 'camera', lines = true, files = null, settingsPatch = {}, layouts = {} } = {}) {
   const db = freshDb('editor-window');
   const settings = settingsFor(db, { production: { voice: { provider: 'upload' } }, aiEdit: { engine: 'lines' }, ...settingsPatch });
   const item = createContentItem(db, { title: 'Window', series: 'ai-in-30', pillar: 'news' });
@@ -47,7 +48,7 @@ export function windowFixture({ mode = 'camera', lines = true, files = null, set
   const takeA = addAsset(db, item.id, { kind: 'take_video', file: a.file, name: 'take-A.mp4', sha: a.sha, meta: { transcript: { source: 'test', method: 'asr', clock: 'file', words: a.words.length ? a.words : [{ text: 'x', start: 0, end: 0.2 }] }, takeLook: { seconds: 20, offset: 0, lufs: -20 } } });
   const takeB = addAsset(db, item.id, { kind: 'take_video', file: b.file, name: 'take-B.mp4', sha: b.sha, meta: { transcript: { source: 'test', method: 'asr', clock: 'file', words: b.words.length ? b.words : [{ text: 'x', start: 0, end: 0.2 }] }, takeLook: { seconds: 10, offset: 0, lufs: -20 } } });
   const joined = addAsset(db, item.id, { kind: 'presenter_video', file: standIn('joined'), name: 'takes joined.mp4', sha: 'sha-joined', meta: { joinedFrom: { engine: 'lines', tight: true } } });
-  addVersion(db, item.id, packageFor(settings, { mode, assetId: joined, lines }), { createdBy: 'test' });
+  addVersion(db, item.id, packageFor(settings, { mode, assetId: joined, lines, layouts }), { createdBy: 'test' });
   const rev = getEditorDraft(db, item.id).rev;
   return { db, settings, item, takeA, takeB, rev };
 }

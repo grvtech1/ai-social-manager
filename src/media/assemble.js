@@ -211,6 +211,15 @@ async function measureMatch(segments, facts, levels, outsideSource = false) {
   }
 }
 
+/**
+ * The nudges a join of `segments` would measure (matchTakes()), without joining: a section of a longer join is then
+ * matched as the whole join is (joinTakes({ match })).
+ */
+export async function matchFor({ segments, levels = {}, outsideSource = false }) {
+  const facts = await takeFacts(segments.map((s) => s.file), outsideSource);
+  return measureMatch(segments, facts, levels, outsideSource);
+}
+
 /** One try of the join into `tmp` with at most `size` parts per FFmpeg (in batches when there are more). */
 async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, outsideSource }) {
   const timeoutMs = (secs) => Math.round((120 + secs * 12) * 1000);
@@ -242,16 +251,17 @@ async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, 
  * segments: [{ file, in, out, f0?, f1?, frames? }]; levels: { [file]: integrated LUFS } of the takes, for their sound
  * levels; speed: his pace (1–1.05); batch: parts per FFmpeg (more parts than that are joined in batches). When FFmpeg
  * runs out of memory (a decoder that cannot start), the join is tried again with half as many parts per FFmpeg, down
- * to one: the same clip, only slower. `run`: FFmpeg (the tests' stand-in). `outsideSource`: see joinArgs.
+ * to one: the same clip, only slower. `run`: FFmpeg (the tests' stand-in). `outsideSource`: see joinArgs. `match`:
+ * nudges measured already (matchFor() of a longer join this is a section of); null measures these parts.
  * Returns { file, seconds, matched: matchTakes(), batches }.
  */
-export async function joinTakes({ segments, out, preset = 'veryfast', levels = {}, speed = 1, batch = BATCH, run = ffmpeg, log = () => {}, outsideSource = false }) {
+export async function joinTakes({ segments, out, preset = 'veryfast', levels = {}, speed = 1, batch = BATCH, run = ffmpeg, log = () => {}, outsideSource = false, match: given = null }) {
   if (!segments.length) throw new AppError('invalid', 'Nothing to join: no part of any take was chosen');
   if (segments.length > (segments.length > batch ? MAX_BATCHED : MAX_SEGMENTS)) throw new AppError('invalid', `Too many parts to join (${segments.length})`);
   if (segments.some((s) => !(s.out > s.in) || s.in < 0)) throw new AppError('invalid', 'A part to join has no length');
   const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
   const facts = await takeFacts(segments.map((s) => s.file), outsideSource);
-  const match = await measureMatch(segments, facts, levels, outsideSource);
+  const match = given ?? await measureMatch(segments, facts, levels, outsideSource);
   const seconds = segments.reduce((t, s) => t + partSeconds(s, pace), 0);
   const tmp = `${out}.part.mp4`;
   let batches = 0;

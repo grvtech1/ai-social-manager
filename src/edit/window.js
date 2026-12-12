@@ -25,6 +25,18 @@ function endEdge(lines, k, total) {
   return Math.min(ceil, l.end + WINDOW.lead, total);
 }
 
+/** A window shorter than the minimum takes the next line, else the one before, while it stays within the maximum. */
+function atLeastMin(lines, [a, b], total) {
+  const span = (x, y) => endEdge(lines, y, total) - startEdge(lines, x);
+  let [x, y] = [a, b];
+  while (span(x, y) < WINDOW.min - EPS) {
+    if (y + 1 < lines.length && span(x, y + 1) <= WINDOW.max + EPS) y += 1;
+    else if (x > 0 && span(x - 1, y) <= WINDOW.max + EPS) x -= 1;
+    else break;
+  }
+  return [x, y];
+}
+
 /** The first and last line of the window: forward from the hinted line, back only when the clip ran out of lines. */
 function lineSpan(lines, from, length, total) {
   let a = lines.findIndex((l) => l.end > from);
@@ -34,12 +46,29 @@ function lineSpan(lines, from, length, total) {
   if (b === lines.length - 1) {
     while (a > 0 && endEdge(lines, b, total) - startEdge(lines, a - 1) <= length + EPS) a -= 1;
   }
-  return [a, b];
+  return atLeastMin(lines, [a, b], total);
+}
+
+/** The window's first frame: at or before its first word; past the line before's last word when a frame allows. */
+function startFrame(lines, k) {
+  const f = Math.floor(startEdge(lines, k) * FPS + EPS);
+  if (!k) return f;
+  const prevEnd = Math.ceil(lines[k - 1].end * FPS - EPS);
+  return f >= prevEnd ? f : Math.min(prevEnd, Math.floor(lines[k].start * FPS + EPS));
+}
+
+/** The window's end frame (exclusive): at or after its last word; before the next line's first word when a frame allows. */
+function endFrame(lines, k, total) {
+  const f = Math.ceil(endEdge(lines, k, total) * FPS - EPS);
+  if (k === lines.length - 1) return f;
+  const nextStart = Math.floor(lines[k + 1].start * FPS + EPS);
+  return f <= nextStart ? f : Math.max(nextStart, Math.ceil(lines[k].end * FPS - EPS));
 }
 
 /**
  * The window from an output-time hint (s): { f0, f1 } (output frames, f1 exclusive), { start, end, seconds } and the
- * whole lines in it. `length` is held to 5-10 s; one line longer than that is still taken whole.
+ * whole lines in it. `length` is held to 5-10 s; a shorter window takes a neighbouring line when it stays within 10 s.
+ * One line longer than 10 s is still taken whole (cut inside, its captions could no longer be matched to its words).
  */
 export function windowOf(edit, from, length = 8) {
   if (!Number.isFinite(from) || from < 0) throw invalid('Choose where the section starts: a time in seconds, 0 or more');
@@ -49,8 +78,8 @@ export function windowOf(edit, from, length = 8) {
   const seconds = total / FPS;
   const want = clamp(Number.isFinite(length) ? length : WINDOW.max, WINDOW.min, WINDOW.max);
   const [a, b] = lineSpan(lines, from, want, seconds);
-  const f0 = clamp(Math.round(startEdge(lines, a) * FPS), 0, Math.max(0, total - 1));
-  const f1 = clamp(Math.round(endEdge(lines, b, seconds) * FPS), f0 + 1, Math.max(f0 + 1, total));
+  const f0 = clamp(startFrame(lines, a), 0, Math.max(0, total - 1));
+  const f1 = clamp(endFrame(lines, b, seconds), f0 + 1, Math.max(f0 + 1, total));
   return { f0, f1, start: r3(f0 / FPS), end: r3(f1 / FPS), seconds: r3((f1 - f0) / FPS), lineIds: lines.slice(a, b + 1).map((l) => l.id) };
 }
 
@@ -81,21 +110,24 @@ export function sliceSegments(segments, f0, f1, speed = 1) {
 const inside = (t, t0, t1) => t >= t0 - EPS && t < t1 - EPS;
 
 /**
- * The plan cut down to window { f0, f1 }: { segments, words, lines, markers, cuts, seconds, speed } on the window's
- * clock (0 = the window's first frame). A window over the whole clip gives the whole plan.
+ * The plan cut down to window { f0, f1, lineIds? }: { segments, words, lines, markers, cuts, seconds, speed } on the
+ * window's clock (0 = the window's first frame). Its lines are `lineIds` (windowOf's), else those starting inside it;
+ * a word is in it when its middle is (a sliver of the next line's first word in the last frame is not). A window over
+ * the whole clip gives the whole plan.
  */
 export function sliceEdit(edit, win) {
   const t0 = win.f0 / FPS;
   const t1 = win.f1 / FPS;
   const speed = edit.speed ?? 1;
   const segments = sliceSegments(edit.segments, win.f0, win.f1, speed);
-  const shift = (x) => ({ ...x, start: r3(x.start - t0), end: r3(Math.min(x.end, t1) - t0) });
+  const shift = (x) => ({ ...x, start: r3(Math.max(x.start, t0) - t0), end: r3(Math.min(x.end, t1) - t0) });
   let frame = 0;
   const cuts = segments.slice(0, -1).map((s) => { frame += s.frames; return r3(frame / FPS); });
+  const lineIn = Array.isArray(win.lineIds) ? (l) => win.lineIds.includes(l.id) : (l) => inside(l.start, t0, t1);
   return {
     segments,
-    words: edit.words.filter((w) => inside(w.start, t0, t1)).map(shift),
-    lines: edit.lines.filter((l) => inside(l.start, t0, t1)).map(shift),
+    words: edit.words.filter((w) => inside((w.start + w.end) / 2, t0, t1)).map(shift),
+    lines: edit.lines.filter(lineIn).map(shift),
     markers: (edit.markers ?? []).filter((m) => m > t0 + EPS && m < t1 - EPS).map((m) => r3(m - t0)),
     cuts,
     seconds: r3(framesOf(segments) / FPS),

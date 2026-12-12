@@ -36,7 +36,13 @@ function writeSidecar(dir, value) {
   fs.renameSync(tmp, path.join(dir, SIDECAR));
 }
 
-/** The kept preview { key, requestKeys, from, to, seconds, url }, or null (none, or its file is gone). */
+/** What a preview may say it shows differently from the full render (editor-window-preview.js). */
+export const APPROXIMATE = Object.freeze(['layout of the first point']);
+
+/** A number read back from window.json, or null. */
+const num = (x) => (x === null || x === undefined || x === '' ? null : Number.isFinite(Number(x)) ? Number(x) : null);
+
+/** The kept preview { key, requestKeys, from, to, seconds, approximate, url }, or null (none, or its file is gone). */
 export function readKept(contentId) {
   const dir = windowDir(contentId);
   const side = readSidecar(dir);
@@ -44,7 +50,8 @@ export function readKept(contentId) {
   const file = path.join(dir, `${side.key}.mp4`);
   if (!fs.existsSync(file)) return null;
   const requestKeys = Array.isArray(side.requestKeys) ? side.requestKeys.filter((k) => KEY.test(String(k))) : [];
-  return { key: side.key, requestKeys, from: side.from, to: side.to, seconds: side.seconds, url: mediaUrl(paths.data, file) };
+  const approximate = Array.isArray(side.approximate) ? side.approximate.filter((a) => APPROXIMATE.includes(a)) : [];
+  return { key: side.key, requestKeys, from: num(side.from), to: num(side.to), seconds: num(side.seconds), approximate, url: mediaUrl(paths.data, file) };
 }
 
 const withRequest = (keys, requestKey) => [...keys.filter((k) => k !== requestKey), requestKey].slice(-MAX_REQUESTS);
@@ -61,13 +68,13 @@ export function rememberRequest(contentId, requestKey) {
  * Keep `file` (a finished preview) as the video's section preview under `key`, then drop the one it replaces.
  * Returns readKept().
  */
-export function keepPreview(contentId, { key, requestKey, from, to, seconds, file }) {
+export function keepPreview(contentId, { key, requestKey, from, to, seconds, approximate = [], file }) {
   if (!KEY.test(String(key))) throw invalid('A section preview needs its key');
   const dir = windowDir(contentId);
   fs.mkdirSync(dir, { recursive: true });
   const kept = path.join(dir, `${key}.mp4`);
   fs.renameSync(file, kept);
-  writeSidecar(dir, { key, requestKeys: [requestKey], from, to, seconds });
+  writeSidecar(dir, { key, requestKeys: [requestKey], from, to, seconds, approximate });
   for (const name of fs.readdirSync(dir)) {
     if (name.endsWith('.mp4') && name !== `${key}.mp4`) fs.rmSync(path.join(dir, name), { force: true });
   }

@@ -56,6 +56,7 @@ test('POST window-preview: the same section already made is answered at once; no
   const f = setup();
   const deps = {
     plan: async () => ({ story: { pieces: [] }, edit: handEdit(f.takeA, f.takeB) }),
+    match: async () => ({}),
     join: async ({ out }) => { fs.writeFileSync(out, 'j'); return { file: out, seconds: 9, matched: {} }; },
     render: async ({ contentId }) => {
       const { paths } = await import('../src/config.js');
@@ -73,7 +74,7 @@ test('POST window-preview: the same section already made is answered at once; no
   const r = await call(f.router, 'POST', f.url, { rev: f.rev, from: 3.5, length: 8 });
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(r.body.data.state, 'ready');
-  assert.deepEqual(r.body.data.preview, { url: made.url, from: made.from, to: made.to, seconds: made.seconds, key: made.key });
+  assert.deepEqual(r.body.data.preview, { url: made.url, from: made.from, to: made.to, seconds: made.seconds, key: made.key, approximate: made.approximate });
   assert.equal(r.body.data.job, null);
   assert.equal(jobs(f.db).length, 0, 'a cache hit enqueues nothing');
   // Another start is new work: the kept preview is named with it, so the screen can keep showing it.
@@ -107,4 +108,22 @@ test('POST window-preview: 409 for a video not made from takes, and for a draft 
   assert.equal(jobs(f.db).length, 0);
   const none = await call(f.router, 'POST', '/api/content/cnt_nothere/editor/window-preview', { rev: 0, from: 0, length: 8 });
   assert.ok([404, 409].includes(none.status), String(none.status));
+});
+
+test('POST window-preview: scrubbing queues one job: the start is taken to 0.1 s, and a newer section replaces one still waiting', async () => {
+  const f = setup();
+  const first = await call(f.router, 'POST', f.url, { rev: f.rev, from: 3.51, length: 8 });
+  const near = await call(f.router, 'POST', f.url, { rev: f.rev, from: 3.54, length: 8 });
+  assert.equal(near.body.data.job.id, first.body.data.job.id, '3.51 s and 3.54 s are the same request');
+  assert.equal(first.body.data.job.payload.from, 3.5);
+  const later = await call(f.router, 'POST', f.url, { rev: f.rev, from: 7, length: 8 });
+  assert.notEqual(later.body.data.job.id, first.body.data.job.id);
+  const queued = jobs(f.db).filter((j) => j.status === 'queued');
+  assert.deepEqual(queued.map((j) => j.id), [later.body.data.job.id], 'only the newest one waits');
+  assert.equal(jobs(f.db).find((j) => j.id === first.body.data.job.id).status, 'cancelled');
+  // A job already running is left alone.
+  f.db.run("UPDATE jobs SET status = 'running' WHERE id = ?", later.body.data.job.id);
+  const next = await call(f.router, 'POST', f.url, { rev: f.rev, from: 9, length: 8 });
+  assert.equal(jobs(f.db).find((j) => j.id === later.body.data.job.id).status, 'running');
+  assert.equal(next.body.data.job.status, 'queued');
 });

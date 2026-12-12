@@ -53,7 +53,10 @@ test('windowOf: starts at the line the hint falls in, whole lines only, never lo
     // Whole lines: every chosen line is inside the window, and no other line is cut by its edges.
     for (const l of inside) assert.ok(l.start >= win.start - 1e-6 && l.end <= win.end + 1e-6, `${l.id} inside ${win.start}-${win.end}`);
     for (const l of edit.lines.filter((x) => !win.lineIds.includes(x.id))) assert.ok(l.end <= win.start + 1e-6 || l.start >= win.end - 1e-6, `${l.id} not cut by the window`);
-    if (inside.length > 1) assert.ok(win.seconds <= 8 + 1e-6, `at most 8 s: ${win.seconds}`);
+    // At most the 8 s asked, unless that left it under 5 s: then a neighbouring line within 10 s.
+    const last = inside.at(-1);
+    const withoutLast = inside.length > 1 ? last.start - win.start : Infinity;
+    if (inside.length > 1) assert.ok(win.seconds <= 8 + 1e-6 || (win.seconds <= WINDOW.max + 1e-6 && withoutLast < WINDOW.min + 0.5), `at most 8 s: ${win.seconds}`);
     // The line the hint falls in (or the next one) opens the window, unless the clip ran out of lines after it.
     const hinted = edit.lines.find((l) => l.end > from) ?? edit.lines.at(-1);
     assert.ok(win.lineIds.includes(hinted.id), `${hinted.id} in the window from ${from}`);
@@ -77,6 +80,40 @@ test('windowOf: the length is held to 5-10 s; near the end the window reaches ba
   assert.ok(end.seconds <= 8 && end.seconds >= WINDOW.min, `${end.seconds}`);
   // Mid-clip: forward only, from the line the hint falls in.
   assert.deepEqual(windowOf(small, 3, 8).lineIds, ['p:2', 'p:3', 'p:4']);
+});
+
+/** A clip of `seconds` with these lines (id, start, end), each said as two words. */
+function clipOf(spans, seconds) {
+  const lines = spans.map(([id, start, end]) => ({ id, sceneId: id.split(':')[0], text: 'x', start, end }));
+  const words = lines.flatMap((l) => [{ text: `${l.id}-a`, start: l.start, end: (l.start + l.end) / 2 }, { text: `${l.id}-b`, start: (l.start + l.end) / 2 + 0.01, end: l.end }]);
+  const frames = Math.round(seconds * FPS);
+  return { lines, words, segments: [{ takeId: 't', in: 0, out: seconds, f0: 0, f1: frames, frames }], markers: [], cuts: [], seconds, speed: 1 };
+}
+
+test('windowOf: a short line followed by a long one still gives at least 5 s, from the line before, when the lines allow', () => {
+  // p:2 is 3 s; p:3 (9 s) would make it 12.8 s; p:1 before it brings it to 5.8 s.
+  const clip = clipOf([['p:1', 0.5, 2.5], ['p:2', 2.9, 5.9], ['p:3', 6.3, 15.3]], 16);
+  const win = windowOf(clip, 3, 8);
+  assert.deepEqual(win.lineIds, ['p:1', 'p:2']);
+  assert.ok(win.seconds >= WINDOW.min && win.seconds <= WINDOW.max, `${win.seconds}`);
+  // Forward first when the next line fits within 10 s.
+  const fwd = windowOf(clipOf([['p:1', 0.5, 3.5], ['p:2', 4, 7]], 8), 0, 5);
+  assert.deepEqual(fwd.lineIds, ['p:1', 'p:2']);
+});
+
+test('windowOf + sliceEdit: on a pause shorter than a frame a line keeps its first word, and the next line stays out', () => {
+  // q:1 ends at 1.005 s, q:2 starts at 1.03 s: both inside frame 30. q:2 is long, so a window of q:1 stays alone.
+  const clip = clipOf([['q:1', 0.2, 1.005], ['q:2', 1.03, 11.5], ['q:3', 11.9, 13]], 14);
+  const second = windowOf(clip, 1.01, 10);
+  assert.equal(second.lineIds[0], 'q:2');
+  const partB = sliceEdit(clip, second);
+  assert.equal(partB.words[0].text, 'q:2-a', 'the first word of q:2 is in its window');
+  assert.ok(partB.words[0].start >= 0);
+  const first = windowOf(clip, 0, 5);
+  assert.deepEqual(first.lineIds, ['q:1']);
+  const partA = sliceEdit(clip, first);
+  assert.deepEqual(partA.lines.map((l) => l.id), ['q:1'], 'no line of q:2');
+  assert.deepEqual(partA.words.map((w) => w.text), ['q:1-a', 'q:1-b'], 'no word of q:2');
 });
 
 test('windowOf: a clip with no lines, or a hint that is not a number, is refused in plain words', () => {
