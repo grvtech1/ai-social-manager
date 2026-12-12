@@ -1,0 +1,66 @@
+// Editor 2c: "Preview this section" on the Edit screen. Pure. Where the section starts (the focused sentence, on the
+// clock after cuts), the state of the request ({ phase: 'idle' | 'making' | 'ready' | 'failed', from, preview, jobId,
+// why }) from the server's answer and its job, and what the status line and the notes say. The last good preview stays
+// in the state while a new one is made or when one fails.
+import { ownFile } from '../../core/own-path.js';
+import { STRINGS, fmt } from '../../strings/en.js';
+import { clockText } from './clock.model.js';
+
+const E = STRINGS.edit;
+export const IDLE = Object.freeze({ phase: 'idle', from: 0, preview: null, jobId: null, why: '' });
+const NOTES = Object.freeze({ 'layout of the first point': E.winLayout });
+const tenth = (x) => Math.round(Math.max(0, x) * 10) / 10;
+
+/**
+ * The section's start hint (s, to 0.1 s): the middle of the focused sentence's kept words on the clock after cuts (an
+ * estimate, so the middle: the server snaps to the sentence the hint falls in). No such sentence: the first kept one.
+ */
+export function startHint(doc, clock, focusLine) {
+  const timed = (l) => l.words.filter((i) => typeof clock.starts[i] === 'number');
+  const kept = doc.lines.filter((l) => l.kind === 'kept' && timed(l).length);
+  const line = kept.find((l) => l.k === focusLine) ?? kept[0];
+  if (!line) return 0;
+  const words = timed(line);
+  const last = words.at(-1);
+  const end = clock.starts[last] + (doc.words[last].end - doc.words[last].start) / clock.pace;
+  return tenth((clock.starts[words[0]] + end) / 2);
+}
+
+/** A preview the screen may show (this app's own file), as { url, from, to, seconds, key, approximate }, else null. */
+function shown(p) {
+  if (!p || !ownFile(p.url)) return null;
+  return { url: p.url, from: p.from, to: p.to, seconds: p.seconds, key: p.key, approximate: Array.isArray(p.approximate) ? p.approximate : [] };
+}
+
+/** The state after POST .../window-preview answered ({ state, preview, job }); `from`: the hint sent. */
+export function fromAnswer(answer, from) {
+  const preview = shown(answer?.preview);
+  if (answer?.state === 'ready' && preview) return { phase: 'ready', from, preview, jobId: null, why: '' };
+  return { phase: 'making', from, preview, jobId: answer?.job?.id ?? null, why: '' };
+}
+
+/** The state after the job was read: done (its preview), failed or stopped (the last good one kept), else as it was. */
+export function fromJob(job, state) {
+  if (job?.status === 'succeeded') {
+    const preview = shown(job.result);
+    return preview ? { ...state, phase: 'ready', preview, jobId: null, why: '' } : { ...state, phase: 'failed', jobId: null, why: '' };
+  }
+  // A job's error is never shown: it may name folders of this PC.
+  if (['failed', 'cancelled'].includes(job?.status)) return { ...state, phase: 'failed', jobId: null, why: '' };
+  return state;
+}
+
+/** The status line. */
+export function statusText(state) {
+  const p = state.preview;
+  if (state.phase === 'making') return fmt(p ? E.winMakingKept : E.winMaking, { from: clockText(state.from) });
+  if (state.phase === 'ready' && p) return fmt(E.winReady, { from: clockText(p.from), to: clockText(p.to) });
+  if (state.phase === 'failed') return state.why ? fmt(E.winFailed, { why: state.why }) : E.winGone;
+  return E.winIdle;
+}
+
+/** The plain sentences for what a preview shows differently from the final video. */
+export const notesOf = (approximate) => (Array.isArray(approximate) ? approximate.map((a) => NOTES[a]).filter(Boolean) : []);
+
+/** "Section 0:12 to 0:20". */
+export const sectionText = (p) => fmt(E.winSection, { from: clockText(p.from), to: clockText(p.to) });

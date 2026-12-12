@@ -6,7 +6,8 @@
 // "Leave out this sentence"; Undo AI edit; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Post applies and opens
 // Post; the no-take, waiting and renders-paused states; Space on a focused word cuts it; a Shift+click while a save is on
 // its way; a change from another window; a failed Reset; no AI pass after his Reset ("Run AI edit"); Next on an approved
-// video waits for the queue and asks; the upload needs his "This is me" tick. Screenshots only when V5_SHOTS_DIR is set:
+// video waits for the queue and asks; the upload needs his "This is me" tick; Preview this section (answers stubbed, no
+// worker runs here). Screenshots only when V5_SHOTS_DIR is set:
 // edit-1440.png, edit-1280.png, edit-390.png, edit-notake-1440.png, edit-notake-390.png.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -352,6 +353,69 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(await evalJs('[document.querySelectorAll(".tx .w").length > 0, document.querySelectorAll(".tx button.w").length]'), [true, 0]);
     assert.deepEqual(await evalJs('[document.getElementById("e-next").disabled, document.getElementById("e-undo-ai").disabled, document.querySelector("[data-reset]").disabled]'), [true, true, false]);
     assert.match(await evalJs('document.querySelector(".ehead").textContent'), /Reset the edit first: it was made on an older version\./);
+    assert.deepEqual(errors, []);
+  });
+
+  it('Preview this section: a text button under his video; asks from the focused sentence; the last section stays while a new one is made', async () => {
+    await openEdit(ids.main, 1440, 900, WORDS_IN);
+    const SAY = 'document.querySelector("#e-win .ewin-say")?.textContent ?? ""';
+    assert.equal(await evalJs('document.getElementById("e-winbtn")?.textContent'), 'Preview this section');
+    assert.equal(await evalJs('document.getElementById("e-winbtn").getBoundingClientRect().top >= document.getElementById("e-video").getBoundingClientRect().bottom'), true, 'under his video');
+    assert.match(await evalJs(SAY), /^Choose a sentence/);
+    const asked = [];
+    const jobs = new Map();
+    const reply = (p, body) => send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify({ ok: true, data: body, error: null })).toString('base64') }).catch(() => {});
+    const section = (n, from, to) => ({ url: `/files/media/${ids.main}/window-preview/k${n}.mp4`, from, to, seconds: to - from, key: `k${n}`, approximate: n === 1 ? ['layout of the first point'] : [], reused: false, kind: 'window-preview' });
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/editor/window-preview*' }, { urlPattern: '*/api/jobs/*' }] });
+    const stopAnswering = browser.cdp.on('Fetch.requestPaused', (p) => {
+      if (p.request.url.includes('/window-preview')) {
+        asked.push(JSON.parse(p.request.postData));
+        reply(p, { state: 'making', preview: null, job: { id: `job_w${asked.length}`, status: 'queued' } });
+        return;
+      }
+      const jobId = p.request.url.split('/api/jobs/')[1];
+      reply(p, { job: { id: jobId, status: jobs.get(jobId)?.status ?? 'running', result: jobs.get(jobId)?.result ?? null, error: 'C:/secret/place failed' }, events: [] });
+    });
+    try {
+      await click('#e-winbtn');
+      await wait('/^Making the section from \\d+:\\d\\d\\./.test(document.querySelector("#e-win .ewin-say")?.textContent ?? "")');
+      assert.equal(await evalJs('document.getElementById("e-winbtn").disabled'), true, 'one at a time');
+      jobs.set('job_w1', { status: 'succeeded', result: section(1, 0, 6) });
+      await wait('document.getElementById("e-winvideo") !== null', 15_000);
+      assert.equal(await evalJs('document.getElementById("e-winvideo").getAttribute("src")'), `/files/media/${ids.main}/window-preview/k1.mp4`);
+      assert.equal(await evalJs(SAY), 'Section 0:00 to 0:06 is ready.');
+      assert.equal(await evalJs('document.querySelector("#e-win .ewin-note")?.textContent'), 'The layout of the first point may differ in the final video.');
+      await evalJs('document.activeElement?.blur(); document.body.focus()');
+      for (let i = 0; i < 3; i += 1) await press('ArrowDown', 'ArrowDown', 40);
+      await click('#e-winbtn');
+      await wait('/The last one stays here/.test(document.querySelector("#e-win .ewin-say")?.textContent ?? "")');
+      assert.equal(await evalJs('document.getElementById("e-winvideo")?.getAttribute("src")'), `/files/media/${ids.main}/window-preview/k1.mp4`, 'the last good section stays');
+      jobs.set('job_w2', { status: 'failed', result: null });
+      await wait('document.querySelector("#e-win .ewin-say.bad") !== null', 15_000);
+      assert.equal(await evalJs(SAY), 'Could not make this section. Try again.');
+      assert.doesNotMatch(await evalJs('document.getElementById("e-win").textContent'), /secret/, 'a job error is never shown');
+      assert.equal(await evalJs('document.getElementById("e-winvideo")?.getAttribute("src")'), `/files/media/${ids.main}/window-preview/k1.mp4`);
+    } finally {
+      stopAnswering();
+      await send('Fetch.disable');
+    }
+    const rev = (await draftOf(ids.main)).rev;
+    assert.equal(asked.length, 2);
+    assert.deepEqual(asked.map((a) => Object.keys(a).sort()), [['from', 'rev'], ['from', 'rev']]);
+    assert.equal(asked[1].rev, rev, 'the newest rev');
+    assert.ok(asked[1].from > asked[0].from, `the focused sentence moved on: ${asked[0].from} then ${asked[1].from}`);
+    assert.equal(Math.round(asked[1].from * 10) / 10, asked[1].from, 'to 0.1 s');
+    assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0, 'no style attribute');
+    assert.deepEqual(await evalJs(VIOLET), [], 'no violet');
+    assert.deepEqual(errors, []);
+  });
+
+  it('Preview this section on an edit made on an older version: nothing is asked, the head says Reset first', async () => {
+    await openEdit(ids.stale, 1440, 900, 'document.querySelector("[data-reset]") !== null');
+    await click('#e-winbtn');
+    await sleep(400);
+    assert.match(await evalJs('document.querySelector(".ehead").textContent'), /Reset the edit first: it was made on an older version\./);
+    assert.match(await evalJs('document.querySelector("#e-win .ewin-say").textContent'), /^Choose a sentence/);
     assert.deepEqual(errors, []);
   });
 

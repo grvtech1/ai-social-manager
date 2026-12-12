@@ -248,6 +248,16 @@ export const STRINGS = Object.freeze({
     loadFailed: 'Could not open this edit: {why}',
     noId: 'No video was chosen. Go back to My videos and pick one.',
     toEdit: 'Edit',
+    // Editor 2c: a few seconds of the edit as it will look, made from his takes (no full render).
+    winButton: 'Preview this section',
+    winSection: 'Section {from} to {to}',
+    winIdle: 'Choose a sentence, then preview a few seconds of your edit from there.',
+    winMaking: 'Making the section from {from}. This takes about half a minute.',
+    winMakingKept: 'Making the section from {from}. The last one stays here until the new one is ready.',
+    winReady: 'Section {from} to {to} is ready.',
+    winFailed: 'Could not make this section: {why}',
+    winGone: 'Could not make this section. Try again.',
+    winLayout: 'The layout of the first point may differ in the final video.',
   }),
   // App v5 P1B (PR B4): the Script screen. The spoken lines themselves are his words and are shown as they are.
   script: Object.freeze({

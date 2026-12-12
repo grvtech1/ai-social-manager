@@ -33,6 +33,10 @@ export const editApi = (api) => {
     waveform: (takeId) => api('GET', `/api/assets/${enc(takeId)}/waveform`),
     // The take's light copy for the player (api-takes.js): { state: 'ready', url } | { state: 'making' | 'failed' | 'skipped' }.
     proxy: (takeId) => api('POST', `/api/takes/${enc(takeId)}/proxy`, {}),
+    // Editor 2c: a few seconds of the edit from `from` (s after cuts) (api-editor-window.js): { state, preview, job }.
+    windowPreview: (id, rev, from) => api('POST', `/api/content/${enc(id)}/editor/window-preview`, { rev, from }),
+    // The job that makes it (api-core.js GET /api/jobs/:id): only the job, never its log.
+    job: (jobId) => api('GET', `/api/jobs/${enc(jobId)}`).then((r) => r?.job ?? null),
     // His recording as a take of this video: the server queues the transcription (src/content/recording-route.js).
     // voice_consent comes only from his own tick ("This is me, or I have the person's written consent"); without it the
     // server refuses the file.

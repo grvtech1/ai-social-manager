@@ -18,6 +18,9 @@ import { docView } from './doc.view.js';
 import { timelineView } from './timeline.view.js';
 import { insertPanelView } from './insert-panel.view.js';
 import { previewView, previewMetaView } from './preview.view.js';
+import { IDLE, startHint } from './window.model.js';
+import { windowView } from './window.view.js';
+import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText } from './edit.view.js';
 
 const E = STRINGS.edit;
@@ -56,7 +59,7 @@ export async function mount(view, route) {
   let doc = null;
   let clock = null;
   let ui = { tab: 'all', sel: null, focusLine: null, anchor: null, offer: null, docError: '', headError: '', saving: false, aiBusy: false, aiGone: false,
-    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false };
+    nextStep: 'edit', nextBusy: false, resetBusy: false, staleWords: false, peaks: null, playing: false, upBusy: false, upSay: '', upBad: false, upConsent: false, win: IDLE };
   const set = (patch) => { ui = { ...ui, ...patch }; };
   // A step that throws (even while drawing) shows in the head and the steps after it still run.
   const queue = createQueue((err) => {
@@ -101,6 +104,15 @@ export async function mount(view, route) {
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
   const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected() }));
   const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
+  // Drawn only when it changes, so a job check never reloads the section he is watching.
+  let winDrawn = { slot: null, markup: '' };
+  const drawWin = () => {
+    const markup = String(windowView({ state: ui.win }));
+    const slot = $('#e-win');
+    if (!slot || (slot === winDrawn.slot && markup === winDrawn.markup)) return;
+    into('#e-win', markup);
+    winDrawn = { slot, markup };
+  };
   const rebuild = () => {
     doc = buildDoc({ pkg: s.pkg, take: s.take, rules: s.rules });
     clock = outputClock(doc, { rules: s.rules, speed: s.speed });
@@ -129,6 +141,7 @@ export async function mount(view, route) {
     const first = doc.words.find((w) => w.kept);
     const poster = s.take.seconds > 0 ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round((first?.start ?? 0) * 10) / 10}` : null;
     into('#e-preview', previewView({ url: s.take.proxyUrl ?? s.take.url, poster, length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions, playing: false }));
+    drawWin();
     if (!ui.sel) {
       // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.
       const firstLine = doc.lines.find((l) => l.kind === 'kept');
@@ -216,6 +229,18 @@ export async function mount(view, route) {
       try { applyDraft(await calls.reset(id, s.draft.rev)); set({ staleWords: false, offer: null }); } finally { set({ resetBusy: false }); }
     });
   };
+  // Preview this section: a few seconds of his edit from the focused sentence, asked in the queue's turn (after every
+  // earlier click is saved, so the newest rev). The last good section stays in view while the new one is made.
+  const previewSection = () => {
+    if (ui.win.phase === 'making' || blocked()) return;
+    const from = startHint(doc, clock, ui.focusLine);
+    const kept = ui.win.preview;
+    set({ win: { ...ui.win, phase: 'making', from, why: '' } }); drawWin();
+    queue.add(() => (here() ? askWindow({
+      ask: () => calls.windowPreview(id, s.draft.rev, from), job: calls.job, from, kept, signal: stop.signal,
+      onState: (win) => { set({ win }); if (here()) drawWin(); },
+    }) : undefined));
+  };
   // Next: Post decides when its turn in the queue comes, after every click and a running AI pass are saved, so a change
   // made just before never skips the "needs a new OK" step on an approved or scheduled video.
   function next(confirmed) {
@@ -282,6 +307,7 @@ export async function mount(view, route) {
     if (t.id === 'e-run-ai') return runAiPass();
     if (t.id === 'e-play' || t.id === 'e-vplay') return player?.toggle();
     if (t.id === 'e-next') return next(false);
+    if (t.id === 'e-winbtn') return previewSection();
   }, { signal: stop.signal });
 
   function clickState(ev) {
