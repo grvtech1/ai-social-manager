@@ -92,7 +92,7 @@ test('missed checkpoints accept historical readings for both post types, without
     for (const id of ['older-post', link.id]) {
       assert.throws(() => saveComparisonNumbers(db, id, { hours: 24, values: { shownInFeed: 99 } }), /when you got the reading/);
       assert.throws(() => saveComparisonNumbers(db, id, { hours: 24, readingAgeHours: 240, values: { shownInFeed: 99 } }), /reading must be from/);
-      assert.throws(() => saveComparisonNumbers(db, id, { hours: 24, readingAgeHours: '24', values: { shownInFeed: 99 } }), /reading must be from/);
+      assert.throws(() => saveComparisonNumbers(db, id, { hours: 24, readingAgeHours: '24', values: { shownInFeed: 99 } }), /Hours after posting must be a number/);
       saveComparisonNumbers(db, id, { hours: 24, readingAgeHours: 26, values: { shownInFeed: 122 } });
       saveComparisonNumbers(db, id, { hours: 168, readingAgeHours: 168, values: { shownInFeed: 200 } });
       saveComparisonNumbers(db, id, { hours: 24, readingAgeHours: 24, values: { shownInFeed: 120 } });

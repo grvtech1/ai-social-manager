@@ -90,6 +90,8 @@ export function parseNumberValues(platform, values = {}) {
     if (!f) throw invalid(`Unknown ${platform} number "${key}"`);
     if (raw === '' || raw === null || raw === undefined) continue;
     if (typeof raw === 'string' && raw.trim() === '') continue;
+    // Only a number or number text: Number(false), Number([]) and Number(true) would quietly store 0 or 1.
+    if (typeof raw !== 'number' && typeof raw !== 'string') throw invalid(`${f.label} must be a number, 0 or more`);
     const n = Number(raw);
     if (!Number.isFinite(n) || n < 0) throw invalid(`${f.label} must be a number, 0 or more`);
     if (n > (f.max ?? MAX_VALUE)) throw invalid(f.max ? `${f.label} is at most ${f.max}` : `${f.label} is too large: check the number`);

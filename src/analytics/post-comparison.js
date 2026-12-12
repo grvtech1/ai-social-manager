@@ -91,9 +91,12 @@ export function postComparison(db, left, right, now = Date.now()) {
 
 /** Use the comparison's fixed check-ins for both types of post, even if reminder settings differ. */
 export function saveComparisonNumbers(db, id, body) {
-  const { hours, readingAgeHours, values } = body ?? {};
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid('Send the check-in numbers as a JSON object.');
+  const { hours, readingAgeHours, values } = body;
   const post = comparisonPosts(db).find(item => item.id === id);
   if (!post) throw notFound('Published post');
+  if (typeof hours !== 'number') throw invalid('The check-in must be a number of hours: 24, 72 or 168.');
+  if (readingAgeHours !== undefined && typeof readingAgeHours !== 'number') throw invalid('Hours after posting must be a number.');
   const now = Date.now();
   const age = postAge(post.publishedAt, now);
   if (!HOURS.includes(hours) || !(age >= hours)) throw invalid('This check-in is not due yet.');
