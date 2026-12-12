@@ -38,7 +38,7 @@ export const ON_SCREEN_RULE =
 
 // Exported for testing: the voice reads narration as written, so marks and notes would be spoken (script A/B round 2, 12 Dec).
 export const SPOKEN_ONLY_RULE =
-  '- Narration holds only the words he will say out loud: no stage directions, no notes like "// surprising", no *word* emphasis marks, no brackets.';
+  '- Narration holds only the words the creator will say out loud: no stage directions, no notes like "// surprising", no *word* emphasis marks, no brackets.';
 
 const aiVisual = visualSchema.options.filter((o) => o.shape.type.value !== 'media');
 export const SCRIPT_SCHEMA_NAME = 'script.v1';
