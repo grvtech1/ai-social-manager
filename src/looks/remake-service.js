@@ -7,6 +7,7 @@ import { AppError, notFound } from '../core/errors.js';
 import { currentVersion } from '../content/store.js';
 import { clipLinesOf, clipRunCounts } from './clip-rows.js';
 import { CLIPS_PER_MIX, REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from './limits.js';
+import { secondsOf } from './line-seconds.js';
 import { readEnvironment } from './make-state.js';
 import { scriptVersion } from './mix-service.js';
 import { adapterFor, shotStatus, startShot } from './shot-render.js';
@@ -22,13 +23,6 @@ function unavailable(look, entry) {
   const reason = entry.reason || 'This look cannot be made now.';
   const fix = entry.fix || 'Choose another look.';
   return refuse('look_unavailable', reason, fix, { look, reason, fix });
-}
-
-/** The length of a line in seconds (about: from the script's pace), or null. */
-function secondsOf(view, index) {
-  const start = view.lines[index].at;
-  const end = view.lines[index + 1]?.at ?? view.seconds;
-  return Number.isFinite(start) && Number.isFinite(end) && end > start ? Math.round((end - start) * 100) / 100 : null;
 }
 
 /** The jobs and counts the rules need, read in one place. */

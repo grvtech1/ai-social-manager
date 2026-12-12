@@ -18,6 +18,8 @@ import { registerShotsMake } from '../src/web/api-shots-make.js';
 import { phoneBlocked } from '../src/web/phone.js';
 import { applyPlan, listRows } from '../src/looks/line-looks.js';
 import { lineHash, wordsOf } from '../src/looks/text-hash.js';
+import { looksView } from '../src/looks/service.js';
+import { secondsOf, tooLongFor3d } from '../src/looks/line-seconds.js';
 import { REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from '../src/looks/limits.js';
 import { previewsRoot, savePreview } from '../src/looks/preview-files.js';
 import { enqueue } from '../src/jobs/queue.js';
@@ -46,8 +48,8 @@ async function call(router, method, url, body, { phone = false } = {}) {
   return reply;
 }
 
-function setup({ presenter, checks = OK_CHECKS, deps = SIGNAL_DEPS, engine = false } = {}) {
-  const f = setupScript(presenter === undefined ? {} : { presenter });
+function setup({ presenter, checks = OK_CHECKS, deps = SIGNAL_DEPS, engine = false, mutate } = {}) {
+  const f = setupScript({ ...(presenter === undefined ? {} : { presenter }), ...(mutate ? { mutate } : {}) });
   if (engine) f.settings = { ...f.settings, engineReels: { ...f.settings.engineReels, enabled: true } }; // 3D reels switched on
   const router = createRouter();
   const ctx = { db: f.db, getSettings: () => f.settings, secrets: { has: () => false }, log: quiet };
@@ -594,8 +596,8 @@ test('a job that was cancelled after it started still counts as a remake, so rem
 // A 3D shot is an engine.reels preview job whose spec folder is _shots/<video>/<line>. It counts toward the same caps as a shot.render job.
 
 /** The same video with 3D switched on and an empty reels folder (the route reads the folder from ASM_REELS_PROJECTS_ROOT). */
-function setup3d(t) {
-  const f = setup({ engine: true });
+function setup3d(t, opts = {}) {
+  const f = setup({ engine: true, ...opts });
   const base = fs.mkdtempSync(path.join(process.env.ASM_TEST_RUN_DIR || os.tmpdir(), 'remake-3d-'));
   const root = path.join(base, 'reels');
   fs.mkdirSync(root);
@@ -629,6 +631,25 @@ test('remake of a 3D shot: 202 { shot, job }, one engine.reels preview job, no s
   assert.equal(JSON.parse(row.payload_json).mode, 'preview');
   assert.equal(f.jobs().length, 0);
   assert.equal(f.versions(), versions);
+});
+
+test('a 3D shot of a line over 15 s of script pace is refused with 422 and no job, and the Make answer flags that line long3d', async (t) => {
+  const longFirst = (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: Array.from({ length: 75 }, () => 'word').join(' ') } : s)) });
+  const f = setup3d(t, { mutate: longFirst });
+  const view = looksView(f.ctx, f.id, { canWrite: true });
+  assert.equal(tooLongFor3d(secondsOf(view, 0)), true, `the pinned line is ${secondsOf(view, 0)} s of script pace`);
+  assert.equal(tooLongFor3d(secondsOf(view, 1)), false);
+  f.setLook('s1', '3d');
+  const versions = f.versions();
+  const reply = await f.remake('s1');
+  assert.equal(reply.status, 422, JSON.stringify(reply.body));
+  assert.equal(reply.body.error.code, 'validation_failed');
+  assert.match(reply.body.error.message, /too long for a 3D shot/);
+  assert.equal(f.engineJobs().length, 0);
+  assert.equal(f.jobs().length, 0);
+  assert.equal(f.versions(), versions);
+  const read = await call(f.router, 'GET', `/api/content/${f.id}/make`);
+  assert.deepEqual(read.body.data.lines.map((l) => l.long3d), read.body.data.lines.map((_, i) => i === 0));
 });
 
 test('the engine queue is full: the remake answers 200 with state "wait", the plain message and fix, and writes no job', async (t) => {

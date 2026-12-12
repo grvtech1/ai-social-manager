@@ -23,10 +23,14 @@ function estimateText(state, line, key, made) {
   return e.basis === 'history' && e.minutes && e.label ? e.label : M.noHistory;
 }
 
+const LONG_3D = Object.freeze({ available: false, reason: M.long3d, fix: M.long3dFix });
+/** A 3D shot of a line over 15 s of script pace is refused by the server; a look already unavailable keeps its own reason. */
+const tooLong = (line, key, av) => key === '3d' && line.long3d === true && av?.available !== false;
+
 function tileOf(state, line, look) {
   const shot = shotOf(state, line.lineId, look.key);
   const made = shot?.state === 'ready';
-  const av = state.availability[look.key];
+  const av = tooLong(line, look.key, state.availability[look.key]) ? LONG_3D : state.availability[look.key];
   const inUse = line.look === look.key;
   const img = look.key === 'text' ? null : (made && look.key !== 'clip' && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
   return Object.freeze({
@@ -65,6 +69,7 @@ function remakeButton(state, line) {
   if (shot && ACTIVE.has(shot.state)) return Object.freeze({ label, disabled: true, reason: M.beingMade });
   if (shot?.state === 'paused') return Object.freeze({ label, disabled: true, reason: M.pausedReason });
   if (av?.available === false) return Object.freeze({ label, disabled: true, reason: av.reason });
+  if (line.look === '3d' && line.long3d) return Object.freeze({ label, disabled: true, reason: M.long3d });
   return Object.freeze({ label, disabled: false, reason: '' });
 }
 

@@ -11,8 +11,9 @@ import { speechText } from '../src/media/tts.js';
 import { TAKE_KIND } from '../src/content/takes-job.js';
 import { lineHash } from '../src/looks/text-hash.js';
 import { LOOK_KEYS } from '../src/looks/catalog.js';
-import { planScriptLooks, setOwnerLook } from '../src/looks/service.js';
+import { planScriptLooks, setOwnerLook, looksView } from '../src/looks/service.js';
 import { makeState } from '../src/looks/make-state.js';
+import { secondsOf, tooLongFor3d } from '../src/looks/line-seconds.js';
 import { makeSignals, SHOT_ADAPTERS } from '../src/looks/make-signals.js';
 import { voiceOf } from '../src/looks/make-voice.js';
 import { SHOT_ADAPTERS as MAKERS } from '../src/looks/availability.js';
@@ -37,7 +38,7 @@ test('the answer has the keys the Make screen reads, for a scripted video', asyn
   assert.deepEqual(d.looks.map((l) => l.key), LOOK_KEYS);
   assert.ok(f.lineIds.length >= 3);
   const line = d.lines[0];
-  assert.deepEqual(Object.keys(line).sort(), ['end', 'frame', 'inVideo', 'lineId', 'look', 'n', 'pickId', 'reason', 'rev', 'role', 'source', 'start', 'text', 'timeApprox']);
+  assert.deepEqual(Object.keys(line).sort(), ['end', 'frame', 'inVideo', 'lineId', 'long3d', 'look', 'n', 'pickId', 'reason', 'rev', 'role', 'source', 'start', 'text', 'timeApprox']);
   assert.deepEqual([line.lineId, line.n, line.text, line.look, line.source, line.rev, line.pickId], ['s1', 1, textOf(f, 's1'), null, null, 0, null]);
   assert.deepEqual(Object.keys(line.frame).sort(), ['kind', 'real', 'text', 'url']);
   assert.deepEqual(Object.keys(d.availability).sort(), [...LOOK_KEYS].sort());
@@ -410,4 +411,35 @@ test('shotsOf needs the script version: without it a job of an older script woul
   assert.throws(() => shotsOf(db, { contentId: 'cnt_x', lines: [], queue: [], minutesFor: () => null }), /versionId/);
   assert.deepEqual(shotsOf(db, { contentId: 'cnt_x', versionId: 'ver_x', lines: [], queue: [], minutesFor: () => null }), []);
   assert.deepEqual(shotsOf(db, { contentId: 'cnt_x', versionId: null, lines: [{ lineId: 'l1', look: 'screen', frame: null, textHash: 'h' }], queue: [], minutesFor: () => null }), [], 'no script: no shots');
+});
+
+// The 3D warning: the SAME script-pace seconds the remake refuses on (not the measured voice), so a line over 15 s is flagged before the press.
+const words = (n) => Array.from({ length: n }, () => 'word').join(' ');
+const longLast = (p) => ({ ...p, scenes: p.scenes.map((s, i, all) => (i === all.length - 1 ? { ...s, narration: words(75) } : s)) });
+
+test('long3d: a line over 15 s of script pace is flagged, a short one is not, and the last line ends at the video length', async () => {
+  const f = setupScript({ mutate: longLast });
+  const d = await state(f);
+  const last = d.lines.at(-1);
+  assert.equal(last.long3d, true);
+  assert.equal(tooLongFor3d(secondsOf(looksView(f.ctx, f.item.id, { canWrite: true }), d.lines.length - 1)), true, 'the same seconds the remake uses');
+  assert.deepEqual(d.lines.slice(0, -1).map((l) => l.long3d), d.lines.slice(0, -1).map(() => false));
+  assert.equal(typeof d.lines[0].long3d, 'boolean');
+});
+
+test('long3d: a line of 15 s or less is not flagged', async () => {
+  const f = setupScript();
+  const view = looksView(f.ctx, f.item.id, { canWrite: true });
+  const d = await state(f);
+  assert.ok(view.lines.every((_, i) => !(secondsOf(view, i) > 15)), 'the fixture script has short lines');
+  assert.ok(d.lines.every((l) => l.long3d === false));
+});
+
+test('long3d: the flag follows the script pace even when the voice is measured and each line is short', async () => {
+  const f = setupScript({ mutate: longLast });
+  voiceAsset(f.db, { contentId: f.item.id, ids: f.lineIds, fingerprint: fingerprint(f.pkg), perLine: 3 });
+  const d = await state(f);
+  assert.equal(d.lines.at(-1).timeApprox, false, 'the board times are measured');
+  assert.ok(d.lines.at(-1).end - d.lines.at(-1).start < 15);
+  assert.equal(d.lines.at(-1).long3d, true);
 });

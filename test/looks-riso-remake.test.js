@@ -34,9 +34,10 @@ function world({ enabled = true, pack = true } = {}) {
   const settings = settingsFor(w.db);
   const ctx = { db: w.db, settings: { ...settings, risoReels: { ...settings.risoReels, enabled } }, dataDir: paths.data, secrets: { has: () => false } };
   const deps = { ...SIGNAL_DEPS, risoPack: () => (pack ? { sha12: SHA } : null) };
-  const remake = (lineId) => remakeShot(ctx, w.video.contentId, lineId, { look: 'riso' }, { checks: OK_CHECKS, deps });
+  const remakeAs = (lineId, look) => remakeShot(ctx, w.video.contentId, lineId, { look }, { checks: OK_CHECKS, deps });
+  const remake = (lineId) => remakeAs(lineId, 'riso');
   const runs = () => w.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'riso.from_content'").n;
-  return { ...w, remake, runs, reelRel: slugFor(w.video.contentId, 1) };
+  return { ...w, remake, remakeAs, runs, reelRel: slugFor(w.video.contentId, 1) };
 }
 
 test('remake on a Paper line: 202, one riso run queued, and no shot.render job', async () => {
@@ -122,7 +123,7 @@ test('a shot of the Make screen being made (Real screen, a 3D preview) does not 
 
 test('a job that does change the video (a render of it) still stops a Paper run, in plain words', async () => {
   const w = world();
-  w.db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at) VALUES ('job_render0001', 'render', ?, 'queued', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+  w.db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at) VALUES ('job_render0001', 'content.render', ?, 'queued', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
     JSON.stringify({ contentId: w.video.contentId }));
   await assert.rejects(() => w.remake('s1'), (err) => err.status === 409 && /already working on this video/.test(err.message) && !/Riso/.test(err.message));
   assert.equal(w.runs(), 0);
@@ -133,6 +134,28 @@ test('a Paper press that would start a new run counts the waiting shot jobs: 3 w
   for (const lineId of ['s2', 's3', 's4']) shotJob(w.db, { contentId: w.video.contentId, lineId, look: 'screen', textHash: 'h', status: 'queued' });
   await assert.rejects(() => w.remake('s1'), (err) => err.code === 'shot_queue_full' && err.status === 409);
   assert.equal(steps(w), 0);
+});
+
+test('a Paper step left waiting after its job died is not a run to join: with the video full the caps still refuse', async () => {
+  const w = world();
+  w.db.run("INSERT INTO jobs (id, type, payload_json, status, run_after, created_at, updated_at) VALUES ('job_deadpaper1', 'riso.from_content', ?, 'failed', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+    JSON.stringify({ contentId: w.video.contentId }));
+  const episode = insertEpisode(w.db, { reelRel: w.reelRel, series: 'From your scripts', number: 1, title: 'Meri video', manifestSha: 'from-content' });
+  insertStep(w.db, { episodeId: episode.id, kind: 'stills', status: 'queued', inputKey: `content:${w.video.versionId}`, jobId: 'job_deadpaper1' });
+  for (const lineId of ['s2', 's3', 's4']) shotJob(w.db, { contentId: w.video.contentId, lineId, look: 'screen', textHash: 'h', status: 'queued' });
+  await assert.rejects(() => w.remake('s1'), (err) => err.code === 'shot_queue_full' && err.status === 409);
+  assert.equal(w.runs(), 1, 'only the dead one');
+});
+
+test('a live Paper run counts toward the waiting cap for the other queued looks: a run and 2 shot jobs -> a Real screen remake is refused', async () => {
+  // (a Text card is made at once, with no job, so it never meets the caps)
+  const w = world();
+  await w.remake('s1');
+  shotJob(w.db, { contentId: w.video.contentId, lineId: 's2', look: 'screen', textHash: 'h', status: 'queued' });
+  shotJob(w.db, { contentId: w.video.contentId, lineId: 's3', look: 'face', textHash: 'h', status: 'queued' });
+  const before = w.db.get('SELECT COUNT(*) AS n FROM jobs').n;
+  await assert.rejects(() => w.remakeAs('s3', 'screen'), (err) => err.code === 'shot_queue_full' && err.status === 409);
+  assert.equal(w.db.get('SELECT COUNT(*) AS n FROM jobs').n, before);
 });
 
 test('remake is refused with the reason and the Fix when Paper drawing is off or no pack is active, and nothing is queued', async () => {

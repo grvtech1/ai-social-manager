@@ -255,6 +255,7 @@ async function main() {
     await run('a. migrations', migrationCheck);
     await run('b. make read', makeReadCheck);
     setMode('assumed');
+    await run('c0. 3D too long flag', longThreeDCheck);
     await run('c. 3D', threeDCheck);
     await run('d. Paper drawing', paperCheck);
     await run('e. AI clip', clipCheck);
@@ -361,6 +362,31 @@ const rankOf = (S, p) => (isQuiet(p) ? (postCount(S.db, p.id) === 0 ? 0 : 1) : 2
 const isQuiet = (p) => !p.make.item.approved && !p.make.item.scheduled;
 const free = (S) => S.pool.filter((p) => !S.used.has(p.id)).sort((a, b) => rankOf(S, a) - rankOf(S, b));
 
+// ---- c0. the 3D "too long" flag: every line of the pool has a boolean long3d, and a flagged line's 3D shot is refused by the server
+async function longThreeDCheck(S, id) {
+  const { api, db } = S;
+  const bad = [];
+  const all = S.pool.flatMap((p) => p.make.lines.map((l) => ({ p, l })));
+  const notBool = all.filter(({ l }) => typeof l.long3d !== 'boolean');
+  if (notBool.length) bad.push(`${notBool.length} line(s) without a boolean long3d`);
+  const long = all.filter(({ l }) => l.long3d === true);
+  const it = free(S).find((p) => p.make.lines.some((l) => l.long3d === true));
+  if (!it) return check(id, bad.length === 0, `${all.length} lines read, ${long.length} flagged; no free video with a flagged line, so no refusal was tried (SKIP of the press)${problems(bad)}`);
+  S.used.add(it.id);
+  const line = it.make.lines.find((l) => l.long3d === true);
+  const snap = snapOf(db, it.id);
+  bad.push(...(await setLooks(S, it.id, { [line.lineId]: '3d' }, 'text')));
+  const jobs0 = jobIds(db);
+  const r = await api('POST', shotUrl(it.id, line.lineId, 'remake'), {});
+  const text = String(r.body?.error?.message ?? '');
+  if (r.status !== 422 || !/too long for a 3D shot/.test(text)) bad.push(`POST remake of the flagged line -> ${errOf(r)} (wanted 422 too long)`);
+  if (newJobs(db, jobs0).length !== 0) bad.push('the refused press added a job row');
+  const after = (await freshLines(S, it.id)).find((l) => l.lineId === line.lineId);
+  if (after?.long3d !== true) bad.push(`GET make after the look change: long3d ${after?.long3d}`);
+  bad.push(...diffSnap(db, it.id, snap));
+  S.touched.add(it.id);
+  check(id, bad.length === 0, `${all.length} lines read in ${S.pool.length} videos, ${long.length} flagged too long for 3D; ${it.id} line ${line.lineId} (board ${line.start}-${line.end} s): look 3d set by PUT, POST remake -> ${r.status} "${text}", no job row added${problems(bad)}`);
+}
 // ---- c. 3D
 async function threeDCheck(S, id) {
   const { api, phone, db } = S;
