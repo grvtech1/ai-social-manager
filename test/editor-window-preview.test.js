@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
 import { newId, nowIso, parseJson } from '../src/core/util.js';
-import { commandEditorDraft } from '../src/content/edit-drafts.js';
+import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
+import { addVersion, currentVersion } from '../src/content/store.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { windowFixture, handEdit } from './editor-window-fixture.js';
 import { renderEditorWindowPreview, latestWindowPreview, miniPackage, windowRequest } from '../src/content/editor-window-preview.js';
@@ -189,4 +190,13 @@ test('kept preview: numbers read back from window.json are checked; anything els
   assert.deepEqual([latest.from, latest.to, latest.seconds], [null, 12, null]);
   assert.deepEqual(latest.approximate, ['layout of the first point']);
   assert.equal(latest.url, made.url);
+});
+
+test('guards: a draft made on an older version is a 409 that says to reset it (found on real data, 13 Dec)', async () => {
+  const f = windowFixture();
+  addVersion(f.db, f.item.id, currentVersion(f.db, f.item.id).package, { createdBy: 'test' });
+  assert.equal(getEditorDraft(f.db, f.item.id).stale, true);
+  const { calls, deps } = stubs(f);
+  await assert.rejects(run(f, deps), (err) => err.status === 409 && /newer saved version/i.test(err.message) && /reset/i.test(err.hint));
+  assert.equal(calls.plan, 0);
 });
