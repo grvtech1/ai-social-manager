@@ -157,3 +157,13 @@ test('Auto drops the scale together with the position: captions are exactly toda
   const again = run(scaled, { type: 'caption.place', place: 'top' }).package;
   assert.equal(again.editSettings.captions.position.scale, 1, 'placing again starts from scale 1, not the old scale');
 });
+
+test('mix.set stores clean 0.1 dB values: a tiny value becomes 0 (not stored), 1e-7 never reaches the package', () => {
+  const start = project();
+  const tiny = run(start, { type: 'mix.set', voiceDb: 1e-7, musicDb: -2.04, sfxDb: -2.06 });
+  assert.deepEqual(tiny.package.editSettings.mix, { musicDb: -2, sfxDb: -2.1 });
+  const only = run(start, { type: 'mix.set', voiceDb: 1e-7 });
+  assert.deepEqual(only.package, start.package, 'a level that rounds to 0 is "as made": nothing stored');
+  const clean = run(start, { type: 'mix.set', musicDb: -6.000000001 }).package.editSettings.mix.musicDb;
+  assert.equal(clean, -6);
+});
