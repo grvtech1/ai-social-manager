@@ -31,9 +31,15 @@ export function setMix(pkg, command) {
   return withSetting(pkg, 'mix', Object.keys(mix).length ? mix : null);
 }
 
-/** caption.place: Top / Middle / Bottom as a centred position (his scale kept); Auto removes the position. */
+// The caption text is never smaller than 24 output px (captions.js): a kept scale is raised to meet it for the smallest
+// font the video can have (its own caption size, else Setup's smallest, 40: settings.js), so Top/Middle/Bottom can never fail a render.
+const MIN_CAPTION_PX = 24;
+const SETUP_MIN_FONT = 40;
+const readableScale = (scale, fontSize) => Math.min(1.5, Math.max(scale ?? 1, Math.ceil((MIN_CAPTION_PX * 100) / (fontSize ?? SETUP_MIN_FONT) - 1e-9) / 100));
+
+/** caption.place: Top / Middle / Bottom as a centred position (his scale kept, raised only to stay readable); Auto removes the position and its scale. */
 export function placeCaptions(pkg, { place }) {
   const { position, ...captions } = pkg.editSettings?.captions ?? {};
-  const next = place === 'auto' ? captions : { ...captions, position: { x: 0.5, y: CAPTION_PLACES[place], scale: position?.scale ?? 1 } };
+  const next = place === 'auto' ? captions : { ...captions, position: { x: 0.5, y: CAPTION_PLACES[place], scale: readableScale(position?.scale, captions.fontSize) } };
   return withSetting(pkg, 'captions', Object.keys(next).length ? next : null);
 }

@@ -123,3 +123,37 @@ test('render: with his face measured, Top and Middle stay below the chin (never 
     assert.ok(p.bottom - p.height >= 1000, `${place}: block top ${p.bottom - p.height} is below the chin`);
   }
 });
+
+// Setup's smallest caption font is 40 (settings schema); a video's own override can be as small as 24.
+const rendered = (pkg, setupFont) => {
+  const settings = defaultSettings();
+  settings.production.captions.fontSize = setupFont;
+  return buildAss([CUE], { settings: withEditSettings(settings, pkg), frame: FRAME });
+};
+
+test('caption.place never makes a render fail: a small scale he set is raised so the text stays at least 24 px', () => {
+  const small = run(project(), { type: 'caption.position', x: 0.4, y: 0.5, scale: 0.5 });
+  for (const place of ['top', 'middle', 'bottom']) {
+    const pkg = run(small, { type: 'caption.place', place }).package;
+    assert.ok(pkg.editSettings.captions.position.scale >= 0.6, `${place}: scale ${pkg.editSettings.captions.position.scale}`);
+    assert.doesNotThrow(() => rendered(pkg, 40), `${place} with Setup's smallest font`);
+  }
+  const bigger = run(small, { type: 'caption.position', x: 0.4, y: 0.5, scale: 1.2 }, { type: 'caption.place', place: 'top' }).package;
+  assert.equal(bigger.editSettings.captions.position.scale, 1.2, 'a scale that is already readable is kept');
+});
+
+test('caption.place with a video caption size of 24 keeps the scale at 1 (24 px floor)', () => {
+  const tiny = run(project(), { type: 'captions.set', fontSize: 24 }, { type: 'caption.position', x: 0.5, y: 0.5, scale: 0.5 });
+  const pkg = run(tiny, { type: 'caption.place', place: 'middle' }).package;
+  assert.equal(pkg.editSettings.captions.position.scale, 1);
+  assert.doesNotThrow(() => rendered(pkg, 40));
+});
+
+test('Auto drops the scale together with the position: captions are exactly today\'s again (documented)', () => {
+  const start = project();
+  const scaled = run(start, { type: 'caption.position', x: 0.4, y: 0.5, scale: 1.3 }, { type: 'caption.place', place: 'auto' });
+  assert.equal(scaled.package.editSettings, undefined, 'no position, no scale left behind');
+  assert.equal(rendered(scaled.package, 60).ass, buildAss([CUE], { settings: (() => { const s = defaultSettings(); s.production.captions.fontSize = 60; return s; })(), frame: FRAME }).ass);
+  const again = run(scaled, { type: 'caption.place', place: 'top' }).package;
+  assert.equal(again.editSettings.captions.position.scale, 1, 'placing again starts from scale 1, not the old scale');
+});
