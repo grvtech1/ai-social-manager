@@ -1,6 +1,7 @@
 // App v5 P1C (PR C4): Play on his take video, skipping cut words. Browser only: the pure decisions are play.model.js.
-// While the video plays, each frame asks playStep() whether to go on, jump over a cut, or stop, and reports the time.
-import { playFrom, playStep } from './play.model.js';
+// While the video plays, each frame asks playStep() whether to go on, jump over a cut, or stop, sets the rate of the
+// stretch it is in (rateAt: a sped part, else the pace), and reports the time.
+import { playFrom, playStep, rateAt } from './play.model.js';
 
 /**
  * video: the <video>; spans(): the kept stretches now (playSpans of the current doc); onTime(t): each frame and on seek;
@@ -8,12 +9,16 @@ import { playFrom, playStep } from './play.model.js';
  */
 export function createPlayer({ video, spans, onTime, onState, signal, frames = globalThis }) {
   let raf = 0;
+  // A part he sped up plays at its speed here too, his voice at its own pitch (as the join's atempo keeps it).
+  video.preservesPitch = true;
   const tick = () => {
     raf = 0;
     if (video.paused) return;
     const step = playStep(spans(), video.currentTime);
     if (step.stop) { video.pause(); return; }
     if (step.seek !== null) video.currentTime = step.seek;
+    const rate = rateAt(spans(), video.currentTime);
+    if (video.playbackRate !== rate) video.playbackRate = rate;
     onTime(video.currentTime);
     raf = frames.requestAnimationFrame(tick);
   };

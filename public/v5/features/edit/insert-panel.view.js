@@ -6,6 +6,8 @@ import { html } from '../../core/html.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { lineTime, insertSpan, clockText } from './clock.model.js';
+import { lineSpeed, speedLine } from './speed.model.js';
+import { speedView } from './speed.view.js';
 
 const E = STRINGS.edit;
 const LOOKS = Object.freeze(['text', '3d', 'screen', 'paper', 'none']);
@@ -22,6 +24,12 @@ function lookButton(look, current) {
 
 const looksView = (current) => html`<h3 class="sh">${E.showOver}</h3><div class="opts">${LOOKS.map((l) => lookButton(l, current))}</div>`;
 
+/** Phase 1: the speed buttons of the sentence the selection is in ('' when there is none). */
+const speedOf = (doc, selected) => {
+  const line = speedLine(doc, selected);
+  return line ? speedView({ current: lineSpeed(doc, line) }) : '';
+};
+
 /** { doc, clock, selected: { insert: n } | { line: k } | null } -> the panel. */
 export function insertPanelView({ doc, clock, selected }) {
   const ins = selected?.insert ? doc.inserts.find((x) => x.n === selected.insert) : null;
@@ -29,12 +37,12 @@ export function insertPanelView({ doc, clock, selected }) {
     const span = insertSpan(doc, clock, ins);
     const words = doc.words.slice(ins.fromWord, ins.toWord + 1).map((w) => w.text).join(' ');
     return html`<div class="ih"><b>${fmt(E.insert, { n: ins.n })}</b><span class="tm">${span ? `${clockText(span.from)} - ${clockText(span.to)}` : E.allCut}</span></div>
-<p class="quote">"${words}"</p>${ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : ''}${looksView(ins.look)}`;
+<p class="quote">"${words}"</p>${ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : ''}${looksView(ins.look)}${speedOf(doc, selected)}`;
   }
   const line = Number.isInteger(selected?.line) ? doc.lines[selected.line] : null;
   if (line && line.kind === 'kept') {
     const words = line.words.filter((i) => doc.words[i].kept).map((i) => doc.words[i].text).join(' ');
-    return html`<div class="ih"><b>${fmt(E.lineTitle, { at: clockText(lineTime(doc, clock, line)) })}</b></div><p class="quote">"${words}"</p>${looksView('none')}`;
+    return html`<div class="ih"><b>${fmt(E.lineTitle, { at: clockText(lineTime(doc, clock, line)) })}</b></div><p class="quote">"${words}"</p>${looksView('none')}${speedOf(doc, selected)}`;
   }
   return html`<p class="muted pickline">${E.pickLine}</p>`;
 }

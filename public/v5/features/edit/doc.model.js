@@ -56,10 +56,12 @@ function pausesOf(words, rules) {
 }
 
 const cutRangesOf = (plan, takeId) => (plan?.wordCuts ?? []).find((x) => x.takeId === takeId)?.ranges ?? [];
+// Phase 1: parts of this take at their own speed (src/content/edit-speed.js).
+const speedRangesOf = (plan, takeId) => (plan?.speedRanges ?? []).filter((r) => r.takeId === takeId);
 
 /**
  * { pkg, take: { id, words: [{ text, start, end }] } | null, rules: { long, keep } } -> the frozen document:
- * { takeId, words: [{ i, text, start, end, cut, kept, line, insert }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words }],
+ * { takeId, words: [{ i, text, start, end, cut, kept, line, insert, speed (its part's own speed, or null) }], lines: [{ k, id, kind: 'kept'|'dropped'|'retake', words }],
  *   pauses: [{ afterWord, seconds, saved }], inserts: [{ n, ...insert, allCut }], cutRanges, counts: { all, cuts, inserts }, stale }.
  */
 export function buildDoc({ pkg, take, rules }) {
@@ -69,7 +71,9 @@ export function buildDoc({ pkg, take, rules }) {
   const lines = takeLines(plan, takeId);
   const cutRanges = cutRangesOf(plan, takeId);
   const insertsRaw = (pkg?.editSettings?.inserts ?? []).filter((x) => x.takeId === takeId);
+  const speedRanges = speedRangesOf(plan, takeId);
   const isCut = (i) => cutRanges.some((r) => i >= r.firstWord && i <= r.lastWord);
+  const speedOf = (i) => speedRanges.find((r) => i >= r.firstWord && i <= r.lastWord)?.speed ?? null;
   const insertOf = (i) => insertsRaw.findIndex((x) => i >= x.fromWord && i <= x.toWord) + 1;
   const grouped = groupLines(raw, lines);
   const lineOf = new Map(grouped.flatMap((l) => l.words.map((i) => [i, l])));
@@ -77,14 +81,14 @@ export function buildDoc({ pkg, take, rules }) {
     const l = lineOf.get(i);
     const cut = isCut(i);
     const est = w.est === true; // time not measured: the server refuses to cut it
-    return { i, text: String(w.text ?? ''), start: Number(w.start), end: Number(w.end), cut, est, kept: l?.kind === 'kept' && !cut && !est, line: l?.k ?? -1, insert: insertOf(i) };
+    return { i, text: String(w.text ?? ''), start: Number(w.start), end: Number(w.end), cut, est, kept: l?.kind === 'kept' && !cut && !est, line: l?.k ?? -1, insert: insertOf(i), speed: speedOf(i) };
   });
   const pauses = pausesOf(words, rules);
   const inserts = insertsRaw.map((x, k) => {
     const span = words.slice(x.fromWord, x.toWord + 1);
     return { n: k + 1, ...x, allCut: span.length > 0 && span.every((w) => w.cut) };
   });
-  const stale = [...cutRanges.map((r) => [r.firstWord, r.lastWord, r.from, r.to]), ...insertsRaw.map((x) => [x.fromWord, x.toWord, x.from, x.to])]
+  const stale = [...cutRanges, ...speedRanges].map((r) => [r.firstWord, r.lastWord, r.from, r.to]).concat(insertsRaw.map((x) => [x.fromWord, x.toWord, x.from, x.to]))
     .some(([a, b, f, t]) => !fits(raw, a, b, f, t));
   const docLines = grouped.map((l) => ({
     ...l,

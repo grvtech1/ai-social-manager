@@ -276,6 +276,36 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
+  it('Speed of this part: 1.15x, 1.2x, 1.25x and Normal in view on a chosen sentence; 1.2x is saved, pressed and played at 1.2x; Normal takes it off', async () => {
+    await openEdit(ids.main);
+    const line = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].find((l) => l.querySelectorAll(".w:not(.cut)").length >= 4)?.dataset.line)');
+    await click(`[data-goline="${line}"]`);
+    await wait('document.querySelector(".eins [data-speed=\\"1.2\\"]") !== null');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll(".eins [data-speed]")].map((b) => b.textContent.trim())'), ['1.15x', '1.2x', '1.25x', 'Normal']);
+    assert.equal(await evalJs('[...document.querySelectorAll(".eins [data-speed]")].every((b) => b.getClientRects().length > 0 && b.getBoundingClientRect().width > 20)'), true, 'visible buttons, never behind a menu');
+    assert.match(await evalJs('document.querySelector(".eins").textContent'), /Speed of this part/);
+    await click('.eins [data-speed="1.2"]');
+    await wait('document.querySelector(".eins [data-speed=\\"1.2\\"]")?.getAttribute("aria-pressed") === "true"');
+    const saved = (await draftOf(ids.main)).project.package.takePlan.speedRanges;
+    assert.equal(saved?.length, 1);
+    assert.equal(saved[0].speed, 1.2, 'saved in the draft');
+    // His preview plays that part at 1.2x with his own pitch: seek into it and play.
+    const from = await evalJs(`Number(document.querySelector('.ln[data-line="${line}"] .w:not(.cut)')?.dataset.w)`);
+    assert.ok(Number.isInteger(from));
+    await evalJs(`document.getElementById("e-video").currentTime = ${FILLED[from].start + 0.05}; document.activeElement?.blur()`);
+    await wait('!document.getElementById("e-video").seeking', 5_000);
+    await press(' ', 'Space', 32);
+    await wait(`(() => { const v = document.getElementById("e-video"); return !v.paused && v.playbackRate === 1.2 && v.preservesPitch === true; })()`, 12_000);
+    await press(' ', 'Space', 32);
+    await wait('document.getElementById("e-video").paused', 5_000);
+    await click(`[data-goline="${line}"]`);
+    await wait('document.querySelector(".eins [data-speed=\\"normal\\"]") !== null');
+    await click('.eins [data-speed="normal"]');
+    await wait('document.querySelector(".eins [data-speed=\\"normal\\"]")?.getAttribute("aria-pressed") === "true"');
+    assert.equal((await draftOf(ids.main)).project.package.takePlan.speedRanges, undefined);
+    assert.deepEqual(errors, []);
+  });
+
   it('Space plays the take from the first kept word and skips cuts; Space again pauses', async () => {
     await openEdit(ids.main);
     await evalJs('document.activeElement?.blur()');
