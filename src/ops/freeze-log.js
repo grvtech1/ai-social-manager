@@ -53,6 +53,7 @@ export function createFileWriter(dir, { capBytes = DAILY_CAP_BYTES } = {}) {
     const today = entry.ts.slice(0, 10);
     const file = path.join(dir, `freeze-${today}.jsonl`);
     if (today !== day) {
+      fs.mkdirSync(dir, { recursive: true });
       bytes = fs.existsSync(file) ? fs.statSync(file).size : 0;
       capped = bytes >= capBytes;
       day = today;

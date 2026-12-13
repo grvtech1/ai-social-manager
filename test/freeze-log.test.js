@@ -248,7 +248,9 @@ test('logging never throws into the caller', () => {
   const freeze = createFreezeLog({ write: () => { throw new Error('disk full'); }, slowSqlMs: 0 });
   assert.doesNotThrow(() => freeze.probe.statement('SELECT 1', 5, false));
   assert.doesNotThrow(() => freeze.checkLoop({ percentile: () => 9e9, max: 9e9, reset() {} }));
-  const dir = path.join(os.tmpdir(), 'freeze-missing-dir-never-made', 'x');
+  const blocker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'freeze-blk-')), 'a-file');
+  fs.writeFileSync(blocker, 'x');
+  const dir = path.join(blocker, 'logs'); // a folder that can never be made
   const noDir = createFreezeLog({ dir, slowSqlMs: 0 });
   assert.doesNotThrow(() => noDir.probe.statement('SELECT 1', 5, false));
 });
@@ -280,4 +282,9 @@ test('daily cap: a restart seeds the counter from the file, so a capped day stay
   const second = freezeMod.createFileWriter(dir, { capBytes: 400 });
   for (let i = 0; i < 5; i += 1) second(entryAt('2026-12-14', i));
   assert.equal(fs.statSync(path.join(dir, 'freeze-2026-12-14.jsonl')).size, size);
+});
+test('log folder: a missing folder is created before the first write', () => {
+  const dir = path.join(scratch(), 'logs', 'deeper');
+  freezeMod.createFileWriter(dir)(entryAt('2026-12-14'));
+  assert.equal(fs.readdirSync(dir).length, 1);
 });
