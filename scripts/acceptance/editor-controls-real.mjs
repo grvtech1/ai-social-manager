@@ -9,10 +9,14 @@
 // louder (+2 dB) + captions Top, C = the same levels + captions Bottom. The finished video is settled at -14 LUFS, so a
 // louder voice does not make the video louder: it brings the music and effects down. Pass: (voice - music) rises by >= 10 dB from A to B, both finals at -14 LUFS
 // +/- 1, B is a new section (not the kept one), Top captions sit >= 300 px higher than Bottom. Scratch renders go after.
+// D = the same levels AND the section's first spoken line at 1.25x (speed.range): the plan W0.2 item 4 check. Pass: total
+// loudness -14 LUFS +/- 0.5, true peak <= -1 dBFS, the made video's frames (ffprobe -count_frames) = the planner's frames
+// for the section, a sped part is in the section, and (voice - music) rises by >= 10 dB from A to D.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { isInside, safeToRemove, scratchProblem } from './safe-scratch.mjs';
+import { combinedChecks } from './combined-checks.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const mod = (p) => import(pathToFileURL(path.join(APP, p)).href);
@@ -33,6 +37,7 @@ if (!given(process.argv[2]) || !given(process.argv[3]) || !isFile(dbCopy) || pat
 process.env.ASM_NO_WORKER = '1';
 const NO_SECRETS = Object.freeze({ has: () => false, get: async () => null });
 const TARGET = -14;
+const SPEED = 1.25;
 const MUSIC_ID = 'ast_acc_controls_tone';
 
 const { paths, ensureDataDirs } = await mod('src/config.js');
@@ -41,7 +46,11 @@ const { getSettings } = await mod('src/core/settings.js');
 const { commandEditorDraft, getEditorDraft } = await mod('src/content/edit-drafts.js');
 const { renderEditorWindowPreview, windowRequest } = await mod('src/content/editor-window-preview.js');
 const { renderContent } = await mod('src/media/render.js');
-const { ffmpeg } = await mod('src/media/ffmpeg.js');
+const { ffmpeg, audioStats, runBinary, locateFfmpeg } = await mod('src/media/ffmpeg.js');
+const { planStoryJoin } = await mod('src/content/story-plan.js');
+const { savedTranscript } = await mod('src/media/transcript.js');
+const { keptLinesOf, insideLine } = await mod('src/content/edit-words.js');
+const { windowOf, sliceEdit } = await mod('src/edit/window.js');
 const { nowIso, sha256File } = await mod('src/core/util.js');
 if (path.resolve(paths.data) !== scratch) { console.error('SETUP: the app data folder is not the scratch folder'); process.exit(2); }
 ensureDataDirs();
@@ -96,7 +105,50 @@ async function section(db, settings, id, from, label) {
   const levels = { total: await lufs(file), voice: await lufs(file, VOICE_BAND), music: await lufs(file, MUSIC_BAND) };
   const row = { label, from: out.from, to: out.to, reused: out.reused === true, wallSeconds: Number(((Date.now() - t0) / 1000).toFixed(1)), levels, voiceMinusMusic: Number((levels.voice - levels.music).toFixed(1)), captions: ys.length, captionYMedian: sorted.length ? sorted[Math.floor(sorted.length / 2)] : null };
   say(row);
-  return row;
+  return { ...row, file };
+}
+
+/** Video frames in a made file, decoded and counted (ffprobe -count_frames). */
+async function framesOf(file) {
+  const out = (await runBinary(locateFfmpeg().ffprobe, ['-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries', 'stream=nb_read_frames', '-of', 'json', file], { timeoutMs: 120_000 })).stdout;
+  return Number(JSON.parse(out).streams[0].nb_read_frames);
+}
+
+/** The section the app will make from `from` (its planner and window, as the job does) and its first sentence that can be sped. */
+async function plannedSection(db, settings, id, from) {
+  const { pkg, takeRows, from: at } = windowRequest(db, settings, id, { rev: getEditorDraft(db, id).rev, from, length: 8 });
+  const { edit } = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: savedTranscript });
+  const win = windowOf(edit, at, 8);
+  const sped = sliceEdit(edit, win).segments.filter((s) => s.speed === SPEED).length;
+  return { pkg, takeRows, win, planFrames: win.f1 - win.f0, sped };
+}
+
+/** The first line of the section that is kept, has >= 4 measured words in one run: { takeId, firstWord, lastWord }; else null. */
+function spokenRange({ pkg, takeRows, win }) {
+  for (const lineId of win.lineIds) {
+    const line = (pkg.takePlan?.lines ?? []).find((l) => l.id === lineId && l.status === 'kept');
+    const words = line && takeRows[line.takeId] ? savedTranscript(takeRows[line.takeId])?.words ?? [] : [];
+    const idx = words.flatMap((w, i) => (insideLine(w, line) ? [i] : []));
+    if (line && keptLinesOf(pkg.takePlan, line.takeId).some((l) => l.id === line.id) && idx.length >= 4 && idx.every((i) => !words[i].est) && idx.at(-1) - idx[0] === idx.length - 1) {
+      return { takeId: line.takeId, firstWord: idx[0], lastWord: idx.at(-1) };
+    }
+  }
+  return null;
+}
+
+/** Case D: the case-C levels plus the section's spoken line at 1.25x; returns its row (A's balance compared) and checks. */
+async function combined(db, settings, id, a) {
+  const range = spokenRange(await plannedSection(db, settings, id, 0.5));
+  if (!range) throw new Error('No spoken line in the section can be sped (>= 4 measured words in one run)');
+  step(db, id, { type: 'speed.range', ...range, speed: SPEED });
+  const plan = await plannedSection(db, settings, id, 0.5);
+  const d = await section(db, settings, id, 0.5, 'D same levels, the first spoken line at 1.25x');
+  const frames = await framesOf(d.file);
+  const stats = await audioStats(d.file);
+  const balanceMoved = Number((d.voiceMinusMusic - a.voiceMinusMusic).toFixed(1));
+  const measured = { lufs: d.levels.total, truePeak: stats.truePeakDbfs, frames, planFrames: plan.planFrames, spedParts: plan.sped, balanceMoved };
+  say({ label: 'D measured', ...measured, window: [d.from, d.to], statsLufs: stats.integratedLufs });
+  return { balanceMoved, checks: combinedChecks(measured), row: d };
 }
 
 /** The first recording video that can have a section; null when none. */
@@ -124,13 +176,15 @@ async function run(db) {
   step(db, id, { type: 'caption.place', place: 'bottom' });
   const c = await section(db, settings, id, 0.5, 'C same levels, captions Bottom');
   const balanceMoved = Number((b.voiceMinusMusic - a.voiceMinusMusic).toFixed(1));
+  const d = await combined(db, settings, id, a);
   const checks = {
     balanceMoved: balanceMoved >= 10,
     loudnessKept: [a, b, c].every((r) => Math.abs(r.levels.total - TARGET) <= 1),
     newSection: !b.reused && !c.reused,
     captionsMoved: Number.isFinite(b.captionYMedian) && Number.isFinite(c.captionYMedian) && c.captionYMedian - b.captionYMedian >= 300,
+    ...d.checks,
   };
-  return { video: id, balanceMovedDb: balanceMoved, captionY: { auto: a.captionYMedian, top: b.captionYMedian, bottom: c.captionYMedian }, checks, pass: Object.values(checks).every(Boolean) };
+  return { video: id, balanceMovedDb: balanceMoved, combinedBalanceMovedDb: d.balanceMoved, captionY: { auto: a.captionYMedian, top: b.captionYMedian, bottom: c.captionYMedian }, checks, pass: Object.values(checks).every(Boolean) };
 }
 
 const db = openDatabase(dbCopy);
