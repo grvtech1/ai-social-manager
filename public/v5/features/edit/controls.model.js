@@ -29,8 +29,14 @@ export function mixCommand(mix, channel, dir) {
   return next === now ? null : { type: 'mix.set', [KEYS[channel]]: next };
 }
 
-/** "As made" at 0, else "+2 dB" / "-12 dB". */
-export const levelText = (db) => (num(db) === 0 ? E.asMade : fmt(E.dB, { n: db > 0 ? `+${db}` : String(db) }));
+/** "As made" at 0, else steps: "1 step louder", "3 steps quieter" (a step = MIX_STEPS[channel] dB; the dB never show). */
+export function levelText(db, channel) {
+  const dB = num(db);
+  if (dB === 0) return E.asMade;
+  const n = Math.max(1, Math.round(Math.abs(dB) / (MIX_STEPS[channel] ?? 1)));
+  const key = dB > 0 ? (n === 1 ? 'stepLouder' : 'stepsLouder') : (n === 1 ? 'stepQuieter' : 'stepsQuieter');
+  return fmt(E[key], { n });
+}
 
 /** 'auto' (no position), the button whose position this is, or '' for a position he set by hand elsewhere. */
 export function placeOf(pkg) {

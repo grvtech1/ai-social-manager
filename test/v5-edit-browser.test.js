@@ -242,9 +242,9 @@ describe('v5 Edit in the browser', { skip }, () => {
     await wait('document.querySelector("[data-place=top]")?.getAttribute("aria-pressed") === "true"');
     assert.deepEqual((await draftOf(ids.controls)).project.package.editSettings.captions.position, { x: 0.5, y: 0.34, scale: 1 });
     await click('[data-mix="voice-up"]');
-    await wait('document.getElementById("e-mix-voice")?.textContent === "+2 dB"');
+    await wait('document.getElementById("e-mix-voice")?.textContent === "1 step louder"');
     await click('[data-mix="sfx-down"]');
-    await wait('document.getElementById("e-mix-sfx")?.textContent === "-3 dB"');
+    await wait('document.getElementById("e-mix-sfx")?.textContent === "1 step quieter"');
     assert.deepEqual((await draftOf(ids.controls)).project.package.editSettings.mix, { voiceDb: 2, sfxDb: -3 });
     await click('[data-place="auto"]');
     await wait('document.querySelector("[data-place=auto]")?.getAttribute("aria-pressed") === "true"');

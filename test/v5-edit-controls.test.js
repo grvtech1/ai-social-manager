@@ -37,10 +37,17 @@ test('mixCommand: Quieter / Louder step by 2 dB (voice) and 3 dB (music, effects
   assert.equal(mixCommand(mixOf(pkg()), 'voice', 'sideways'), null);
 });
 
-test('levelText: "As made" at 0, a signed number of dB otherwise', () => {
-  assert.equal(levelText(0), 'As made');
-  assert.equal(levelText(2), '+2 dB');
-  assert.equal(levelText(-12), '-12 dB');
+test('levelText: "As made" at 0, otherwise whole steps louder or quieter (a step is 2 dB for the voice, 3 dB for the rest)', () => {
+  assert.equal(levelText(0, 'voice'), 'As made');
+  assert.equal(levelText(2, 'voice'), '1 step louder');
+  assert.equal(levelText(4, 'voice'), '2 steps louder');
+  assert.equal(levelText(6, 'voice'), '3 steps louder');
+  assert.equal(levelText(-6, 'voice'), '3 steps quieter');
+  assert.equal(levelText(-3, 'music'), '1 step quieter');
+  assert.equal(levelText(-12, 'sfx'), '4 steps quieter');
+  assert.equal(levelText(3, 'music'), '1 step louder');
+  assert.equal(levelText(1, 'music'), '1 step louder', 'a value between steps still reads as a step, never as dB');
+  for (const c of ['voice', 'music', 'sfx']) for (const db of [-24, -6, 0, 6]) assert.doesNotMatch(levelText(db, c), /dB|[+-]\d/);
 });
 
 test('placeOf / placeCommand: Auto when no position; a button position by its place; a hand-set position is none of them', () => {
@@ -68,7 +75,7 @@ test('soundView: three rows, each with Quieter, the value and Louder; off at a l
   assert.doesNotMatch(html, /data-mix="voice-down"[^>]*disabled/);
   assert.match(html, /data-mix="music-down"[^>]*disabled/, 'no music: off');
   assert.match(html, /This video has no music\./);
-  assert.match(html, /<output class="mixval"[^>]*>\+6 dB<\/output>/);
+  assert.match(html, /<output class="mixval"[^>]*>3 steps louder<\/output>/);
   assert.match(html, /<output class="mixval"[^>]*>As made<\/output>/);
   assert.match(html, /aria-label="Your voice louder"/);
   assert.doesNotMatch(html, /style=/);

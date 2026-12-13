@@ -19,7 +19,7 @@ function levelRow([key, name], value, on) {
   const off = (limit) => (!on || value === limit ? html` disabled` : '');
   return html`<div class="mixrow"><span class="mixname">${name}</span>
 <button type="button" class="btn sm" data-mix="${key}-down" aria-label="${fmt(E.quieterOf, { name })}"${off(min)}>${E.quieter}</button>
-<output class="mixval" id="e-mix-${key}" aria-live="polite">${levelText(value)}</output>
+<output class="mixval" id="e-mix-${key}" aria-live="polite">${levelText(value, key)}</output>
 <button type="button" class="btn sm" data-mix="${key}-up" aria-label="${fmt(E.louderOf, { name })}"${off(max)}>${E.louder}</button></div>`;
 }
 
