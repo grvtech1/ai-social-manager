@@ -5,8 +5,9 @@
 //   ASM_DATA_DIR=<scratch folder> node scripts/acceptance/editor-controls-real.mjs <db copy, not app.db> <live data folder> [log file]
 // His Setup has no music, so a test track (a 6 kHz tone, made here in the scratch folder) is added to the COPY's library
 // and chosen for the video: the music is then measured alone through a 6 kHz band-pass, his voice through a 1 kHz low-pass.
-// Three sections from the same place: A = as made (Auto captions), B = music -12 dB + voice +2 dB + captions Top,
-// C = the same levels + captions Bottom. Pass: (voice - music) rises by >= 10 dB from A to B, both finals at -14 LUFS
+// Three sections from the same place: A = as made (Auto captions), B = music 4 steps quieter (-12 dB) + voice 1 step
+// louder (+2 dB) + captions Top, C = the same levels + captions Bottom. The finished video is settled at -14 LUFS, so a
+// louder voice does not make the video louder: it brings the music and effects down. Pass: (voice - music) rises by >= 10 dB from A to B, both finals at -14 LUFS
 // +/- 1, B is a new section (not the kept one), Top captions sit >= 300 px higher than Bottom. Scratch renders go after.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -119,7 +120,7 @@ async function run(db) {
   const a = await section(db, settings, id, 0.5, 'A as made');
   step(db, id, { type: 'mix.set', musicDb: -12, voiceDb: 2 });
   step(db, id, { type: 'caption.place', place: 'top' });
-  const b = await section(db, settings, id, 0.5, 'B music -12 dB, voice +2 dB, captions Top');
+  const b = await section(db, settings, id, 0.5, 'B music 4 steps quieter, voice 1 step louder (the music and effects come down), captions Top');
   step(db, id, { type: 'caption.place', place: 'bottom' });
   const c = await section(db, settings, id, 0.5, 'C same levels, captions Bottom');
   const balanceMoved = Number((b.voiceMinusMusic - a.voiceMinusMusic).toFixed(1));
