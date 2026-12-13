@@ -236,7 +236,9 @@ test('a stored clip path is never handed to a program as it is: URL-like, relati
   const real = db.get('SELECT path FROM assets WHERE id = ?', assetId).path;
   const notes = path.join(paths.uploads, 'notes.txt');
   fs.writeFileSync(notes, 'not a video');
-  for (const bad of [`http://127.0.0.1:9/../../${real}`, path.relative(process.cwd(), real), notes, path.join(paths.data, 'app.db')]) {
+  const relative = path.relative(process.cwd(), real);
+  const relativeForm = path.isAbsolute(relative) ? [] : [relative]; // on another drive Windows has no relative form: it gives the real path back
+  for (const bad of [`http://127.0.0.1:9/../../${real}`, ...relativeForm, notes, path.join(paths.data, 'app.db')]) {
     db.run('UPDATE assets SET path = ? WHERE id = ?', bad, assetId);
     await assert.rejects(job({ db, renderId, request: { line: 'ok line' }, run: fakeRunners() }), /missing/, bad);
   }
