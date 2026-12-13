@@ -121,6 +121,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     const db = openDatabase(path.join(paths.data, 'app.db'));
     const settings = settingsFor(db);
     ids.main = readyVideo(db, settings, file, 'My recording: ChatGPT PDF fix');
+    ids.controls = readyVideo(db, settings, file, 'Caption place and sound');
     ids.apply = readyVideo(db, settings, file, 'A recording to post');
     ids.noTake = createRecording(db, settings, { title: 'Nothing uploaded yet' }).contentId;
     ids.waiting = createRecording(db, settings, { title: 'Waiting for words' }).contentId;
@@ -225,6 +226,31 @@ describe('v5 Edit in the browser', { skip }, () => {
     await wait(isCut(word));
     await click(`[data-w="${word + 2}"]`, 8);
     await wait(`${isCut(word + 1)} && ${isCut(word + 2)}`);
+    assert.deepEqual(errors, []);
+  });
+
+  it('editor 3a + 3b: caption place and sound levels are visible under the video; a click saves; the value shows', async () => {
+    await openEdit(ids.controls);
+    const shown = await evalJs('[...document.querySelectorAll(".epv [data-place], .epv [data-mix]")].filter((e) => e.offsetParent && !e.closest("details")).length');
+    assert.equal(shown, 10, '4 caption place buttons and 3 x (Quieter, Louder), none behind a menu');
+    assert.deepEqual(await evalJs('[...document.querySelectorAll(".epv [data-place]")].map((b) => b.textContent.trim())'), ['Auto', 'Top', 'Middle', 'Bottom']);
+    assert.equal(await evalJs('document.querySelector("[data-place=auto]").getAttribute("aria-pressed")'), 'true', 'Auto by default');
+    assert.equal(await evalJs('document.getElementById("e-mix-voice").textContent'), 'As made');
+    assert.equal(await evalJs('document.querySelector("[data-mix=music-up]").disabled'), true, 'this video has no music');
+    assert.match(await evalJs('document.querySelector(".emix").textContent'), /This video has no music\./);
+    await click('[data-place="top"]');
+    await wait('document.querySelector("[data-place=top]")?.getAttribute("aria-pressed") === "true"');
+    assert.deepEqual((await draftOf(ids.controls)).project.package.editSettings.captions.position, { x: 0.5, y: 0.34, scale: 1 });
+    await click('[data-mix="voice-up"]');
+    await wait('document.getElementById("e-mix-voice")?.textContent === "+2 dB"');
+    await click('[data-mix="sfx-down"]');
+    await wait('document.getElementById("e-mix-sfx")?.textContent === "-3 dB"');
+    assert.deepEqual((await draftOf(ids.controls)).project.package.editSettings.mix, { voiceDb: 2, sfxDb: -3 });
+    await click('[data-place="auto"]');
+    await wait('document.querySelector("[data-place=auto]")?.getAttribute("aria-pressed") === "true"');
+    assert.equal((await draftOf(ids.controls)).project.package.editSettings?.captions?.position, undefined);
+    assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0, 'no style attribute');
+    assert.deepEqual(await evalJs(VIOLET), [], 'no violet');
     assert.deepEqual(errors, []);
   });
 

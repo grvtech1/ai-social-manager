@@ -22,6 +22,7 @@ import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText } from './edit.view.js';
+import { mixCommand, placeCommand } from './controls.model.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -37,7 +38,7 @@ const STATE_PAGE = String(html`<div class="wrap edit-page"><div id="e-top"></div
 /** A stable key for the focused control, so a redraw can put the focus back on it. */
 const focusKey = (el) => {
   const d = el?.dataset ?? {};
-  for (const k of ['w', 'tab', 'look', 'goline', 'cap', 'offer']) if (k in d) return `[data-${k}="${d[k]}"]`;
+  for (const k of ['w', 'tab', 'look', 'goline', 'cap', 'offer', 'place', 'mix']) if (k in d) return `[data-${k}="${d[k]}"]`;
   if ('ins' in d) return `${el.tagName === 'BUTTON' ? 'button' : ''}[data-ins="${d.ins}"]`;
   return el?.id ? `#${el.id}` : null;
 };
@@ -99,7 +100,8 @@ export async function mount(view, route) {
   }));
   const drawBands = () => into('#e-bands', bandsView({ staleWords: ui.staleWords || doc.stale, staleVersion: s.draft.stale, editExists: s.editExists, renderBlock: s.renderBlock, resetBusy: ui.resetBusy }));
   const chips = () => readiness(platformRows({ ...s.rowsInput, media: { ...s.rowsInput.media, durationS: clock.end } }));
-  const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions }));
+  const controls = () => ({ captions: s.captions, place: s.place, mix: s.mix, sound: s.sound }); // editor 3a + 3b
+  const drawMeta = () => into('#e-pmeta', previewMetaView({ length: lengthText(s.take.seconds, clock.end), chips: chips(), ...controls() }));
   const drawDoc = () => into('#e-doc', docView(doc, { tab: ui.tab, clock, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale }));
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
   const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected() }));
@@ -145,7 +147,7 @@ export async function mount(view, route) {
     rebuild();
     const first = doc.words.find((w) => w.kept);
     const poster = s.take.seconds > 0 ? `/api/takes/${encodeURIComponent(s.take.id)}/frame?t=${Math.round((first?.start ?? 0) * 10) / 10}` : null;
-    into('#e-preview', previewView({ url: s.take.proxyUrl ?? s.take.url, poster, length: lengthText(s.take.seconds, clock.end), chips: chips(), captions: s.captions, playing: false }));
+    into('#e-preview', previewView({ url: s.take.proxyUrl ?? s.take.url, poster, length: lengthText(s.take.seconds, clock.end), chips: chips(), ...controls(), playing: false }));
     drawWin();
     if (!ui.sel) {
       // The panel opens on the first insert, else the first sentence, so its look buttons are in view at once.
@@ -305,6 +307,9 @@ export async function mount(view, route) {
     }
     if (d.undo === 'ins') { const sel = selected(); const ins = sel?.insert && doc.inserts[sel.insert - 1]; if (ins) result(lookCommand(doc, sel, 'none')); return; }
     if (d.cap) { send({ type: 'captions.set', highlightStyle: d.cap === 'clean' ? 'none' : 'highlighter' }); return; }
+    // Editor 3a + 3b: caption place and sound levels, each worked out in the queue's turn (on the newest draft).
+    if (d.place) { blocked() || run(async () => { const c = placeCommand(d.place, s.place); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }); return; }
+    if (d.mix) { const [ch, dir] = d.mix.split('-'); blocked() || run(async () => { const c = mixCommand(s.mix, ch, dir); if (c) applyDraft(await calls.command(id, s.draft.rev, c)); }); return; }
     if ('seek' in d) { const box = t.getBoundingClientRect(); player?.seek(((ev.clientX - box.left) / box.width) * s.take.seconds); return; }
     if ('reset' in d) return reset();
     if (d.next) { if (d.next === 'confirm') next(true); else { set({ nextStep: 'edit' }); drawHead(); } return; }

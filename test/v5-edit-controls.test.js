@@ -1,0 +1,99 @@
+// Editor 3a + 3b on the v5 Edit screen: the pure model (levels, steps, commands, caption place) and the view (visible
+// buttons under the video, values shown, no style attribute, simple English).
+import './env.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mixOf, mixCommand, levelText, placeOf, placeCommand, soundOn, MIX_STEPS } from '../public/v5/features/edit/controls.model.js';
+import { soundView, placeView } from '../public/v5/features/edit/controls.view.js';
+import { previewMetaView } from '../public/v5/features/edit/preview.view.js';
+import { screenState } from '../public/v5/features/edit/edit.data.js';
+import { MIX_RANGE } from '../src/media/mix-range.js';
+import { CAPTION_PLACES } from '../src/content/edit-controls.js';
+import { CAPTION_PLACES as UI_PLACES, MIX_LIMITS } from '../public/v5/features/edit/controls.model.js';
+
+const pkg = (editSettings) => (editSettings ? { editSettings } : {});
+const SETTINGS = { production: { music: { enabled: true, assetId: 'ast_music', volumeDb: -22 }, sfx: { enabled: true } } };
+
+test('the browser copies of the ranges and caption places match the server', () => {
+  assert.deepEqual(MIX_LIMITS, MIX_RANGE);
+  assert.deepEqual(UI_PLACES, CAPTION_PLACES);
+  assert.deepEqual(MIX_STEPS, { voice: 2, music: 3, sfx: 3 });
+});
+
+test('mixOf: 0 = as made for every level not stored; values are read as stored', () => {
+  assert.deepEqual(mixOf(pkg()), { voice: 0, music: 0, sfx: 0 });
+  assert.deepEqual(mixOf(pkg({ mix: { voiceDb: 2, musicDb: -12 } })), { voice: 2, music: -12, sfx: 0 });
+  assert.ok(Object.isFrozen(mixOf(pkg())));
+});
+
+test('mixCommand: Quieter / Louder step by 2 dB (voice) and 3 dB (music, effects), stop at the limits', () => {
+  assert.deepEqual(mixCommand(mixOf(pkg()), 'voice', 'up'), { type: 'mix.set', voiceDb: 2 });
+  assert.deepEqual(mixCommand(mixOf(pkg()), 'music', 'down'), { type: 'mix.set', musicDb: -3 });
+  assert.deepEqual(mixCommand({ voice: 0, music: -9, sfx: 0 }, 'music', 'down'), { type: 'mix.set', musicDb: -12 });
+  assert.deepEqual(mixCommand({ voice: 5, music: 0, sfx: 0 }, 'voice', 'up'), { type: 'mix.set', voiceDb: 6 }, 'clamped to the top');
+  assert.equal(mixCommand({ voice: 6, music: 0, sfx: 0 }, 'voice', 'up'), null, 'at the top: nothing to send');
+  assert.equal(mixCommand({ voice: 0, music: -24, sfx: 0 }, 'music', 'down'), null);
+  assert.equal(mixCommand(mixOf(pkg()), 'bass', 'up'), null);
+  assert.equal(mixCommand(mixOf(pkg()), 'voice', 'sideways'), null);
+});
+
+test('levelText: "As made" at 0, a signed number of dB otherwise', () => {
+  assert.equal(levelText(0), 'As made');
+  assert.equal(levelText(2), '+2 dB');
+  assert.equal(levelText(-12), '-12 dB');
+});
+
+test('placeOf / placeCommand: Auto when no position; a button position by its place; a hand-set position is none of them', () => {
+  assert.equal(placeOf(pkg()), 'auto');
+  assert.equal(placeOf(pkg({ captions: { position: { x: 0.5, y: 0.34, scale: 1 } } })), 'top');
+  assert.equal(placeOf(pkg({ captions: { position: { x: 0.5, y: 1, scale: 1.2 } } })), 'bottom');
+  assert.equal(placeOf(pkg({ captions: { position: { x: 0.3, y: 0.6, scale: 1 } } })), '');
+  assert.deepEqual(placeCommand('top', 'auto'), { type: 'caption.place', place: 'top' });
+  assert.equal(placeCommand('top', 'top'), null, 'the place he has: nothing to send');
+  assert.equal(placeCommand('left', 'auto'), null);
+});
+
+test('soundOn: music only when this video has music (Setup or his choice, not muted); effects unless switched off', () => {
+  assert.deepEqual(soundOn(pkg(), SETTINGS), { music: true, sfx: true });
+  assert.deepEqual(soundOn(pkg(), {}), { music: false, sfx: true });
+  assert.deepEqual(soundOn(pkg({ music: { mute: true }, sfx: { enabled: false } }), SETTINGS), { music: false, sfx: false });
+  assert.deepEqual(soundOn(pkg({ music: { enabled: true, assetId: 'ast_m2' }, sfx: { mute: true } }), {}), { music: true, sfx: false });
+});
+
+test('soundView: three rows, each with Quieter, the value and Louder; off at a limit; no music = a note and off buttons', () => {
+  const html = String(soundView({ mix: { voice: 6, music: -12, sfx: 0 }, on: { music: false, sfx: true } }));
+  assert.match(html, /<p>Sound<\/p>/);
+  for (const name of ['Your voice', 'Music', 'Sound effects']) assert.ok(html.includes(`<span class="mixname">${name}</span>`), name);
+  assert.match(html, /data-mix="voice-up"[^>]*disabled/, 'voice at +6: Louder is off');
+  assert.doesNotMatch(html, /data-mix="voice-down"[^>]*disabled/);
+  assert.match(html, /data-mix="music-down"[^>]*disabled/, 'no music: off');
+  assert.match(html, /This video has no music\./);
+  assert.match(html, /<output class="mixval"[^>]*>\+6 dB<\/output>/);
+  assert.match(html, /<output class="mixval"[^>]*>As made<\/output>/);
+  assert.match(html, /aria-label="Your voice louder"/);
+  assert.doesNotMatch(html, /style=/);
+});
+
+test('placeView: Auto / Top / Middle / Bottom as pressed buttons, with the always-clear note', () => {
+  const html = String(placeView('middle'));
+  assert.match(html, /<p>Caption place<\/p>/);
+  assert.deepEqual([...html.matchAll(/data-place="(\w+)"/g)].map((m) => m[1]), ['auto', 'top', 'middle', 'bottom']);
+  assert.match(html, /data-place="middle" aria-pressed="true"/);
+  assert.match(html, /data-place="auto" aria-pressed="false"/);
+  assert.match(html, /Captions always stay clear of your face and the app buttons\./);
+  assert.doesNotMatch(html, /style=/);
+});
+
+test('previewMetaView shows the captions look, the caption place and the sound controls (all visible, under the video)', () => {
+  const html = String(previewMetaView({ length: '1:00 → 0:50', captions: 'clean', place: 'top', mix: { voice: 2, music: 0, sfx: 0 }, sound: { music: true, sfx: true } }));
+  assert.ok(html.indexOf('data-cap="clean"') < html.indexOf('data-place="auto"'));
+  assert.ok(html.indexOf('data-place="auto"') < html.indexOf('data-mix="voice-down"'));
+  assert.doesNotMatch(html, /<details|hidden/);
+});
+
+test('screenState carries the mix, the caption place and which sounds this video has', () => {
+  const s = screenState({ detail: { item: { id: 'c1' }, version: { package: { editSettings: { mix: { musicDb: -12 }, captions: { position: { x: 0.5, y: 0.6, scale: 1 } } } } } }, settings: SETTINGS, editor: null, takes: null });
+  assert.deepEqual(s.mix, { voice: 0, music: -12, sfx: 0 });
+  assert.equal(s.place, 'middle');
+  assert.deepEqual(s.sound, { music: true, sfx: true });
+});

@@ -43,6 +43,14 @@
 .caps .seg { display: flex; width: 100%; }
 .caps .seg button { flex: 1; }
 .caps .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(17,17,17,.12); }
+/* Editor 3a + 3b: caption place buttons and the sound levels (Quieter, value, Louder), under the video */
+.enote { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.emix { margin-top: 12px; display: grid; gap: 6px; }
+.emix > p:first-child { font-size: 12px; color: var(--muted); font-weight: 700; }
+.mixrow { display: grid; grid-template-columns: minmax(0, 1fr) auto 64px auto; align-items: center; gap: 6px; }
+.mixname { font-size: 13px; font-weight: 700; color: var(--ink); }
+.mixval { font-family: Mono, monospace; font-size: 12px; color: var(--ink); text-align: center; }
+.mixrow .btn[disabled] { opacity: .45; cursor: default; }
 
 /* document */
 .edoc .tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
