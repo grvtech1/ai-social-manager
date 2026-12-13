@@ -106,7 +106,7 @@ test('slow SQL: text only (whitespace collapsed, capped), never the parameters, 
   assert.ok(sql.every((l) => typeof l.ms === 'number'));
   assert.ok(!JSON.stringify(lines).includes('param-value'));
   lines.length = 0;
-  db.get(`SELECT '${'x'.repeat(500)}'`);
+  db.get(`SELECT ${'1, '.repeat(250)}1`);
   assert.equal(lines[0].sql.length, 300);
 });
 
@@ -216,6 +216,20 @@ test('event loop: one line only when p99 is over 100 ms or the longest stall ove
   freeze.checkLoop(hist(30, 900));
   assert.deepEqual(lines.map((l) => [l.kind, l.p99Ms, l.maxMs]), [['loop', 150, 200], ['loop', 30, 900]]);
   assert.equal(resets, 4, 'every minute starts a fresh window');
+});
+
+test('slow SQL: quoted literals are masked whole (a path, doubled quotes); numbers and unquoted SQL stay', () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write, slowSqlMs: 0 });
+  const logged = (sql) => {
+    lines.length = 0;
+    freeze.probe.statement(sql, 5, false);
+    return lines[0].sql;
+  };
+  assert.equal(logged("VACUUM INTO 'C:\\some\\dir\\x.db'"), "VACUUM INTO '?'");
+  assert.equal(logged("SELECT 'it''s a secret', 42 FROM t WHERE a = 'x'"), "SELECT '?', 42 FROM t WHERE a = '?'");
+  assert.equal(logged("SELECT ''''"), "SELECT '?'");
+  assert.equal(logged('SELECT a, 7 FROM t WHERE b = ? LIMIT 5'), 'SELECT a, 7 FROM t WHERE b = ? LIMIT 5');
 });
 
 test('log file: one line of JSON per event in a daily freeze file, with no secrets', () => {

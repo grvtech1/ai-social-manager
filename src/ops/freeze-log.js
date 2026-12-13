@@ -55,7 +55,9 @@ function makeEmit(sinkWrite) {
   };
 }
 
-const collapse = (sql) => redactString(String(sql).replace(/\s+/g, ' ').trim().slice(0, SQL_CAP));
+// A '...' literal (doubled '' inside it included) becomes '?' before anything else: a path or a value never reaches the log.
+const QUOTED = /'(?:[^']|'')*'/g;
+const collapse = (sql) => redactString(String(sql).replace(QUOTED, "'?'").replace(/\s+/g, ' ').trim().slice(0, SQL_CAP));
 
 function makeProbe(emit, slowSqlMs) {
   return {
