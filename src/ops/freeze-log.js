@@ -44,33 +44,31 @@ function fileWriter(dir) {
   };
 }
 
-/**
- * `probe` is handed to openDatabase (src/db/database.js): `probe.on` is the one boolean the database checks per statement.
- * It starts off; `start(db)` decides. `write` replaces the file (tests); thresholds are in ms.
- */
-export function createFreezeLog({ dir = null, write = null, slowSqlMs = SLOW_SQL_MS, slowRequestMs = SLOW_REQUEST_MS } = {}) {
-  const sinkWrite = write ?? (dir ? fileWriter(dir) : () => {});
-  const emit = (fields) => {
+// One JSON line per event; a failing sink never throws into a request or a statement.
+function makeEmit(sinkWrite) {
+  return (fields) => {
     try {
       sinkWrite({ ts: nowIso(), ...fields });
     } catch {
       // Logging must never throw into a request or a statement.
     }
   };
-  let loopTimer = null;
-  let expiryTimer = null;
-  let histogram = null;
+}
 
-  const probe = {
+const collapse = (sql) => redactString(String(sql).replace(/\s+/g, ' ').trim().slice(0, SQL_CAP));
+
+function makeProbe(emit, slowSqlMs) {
+  return {
     on: false,
     statement(sql, ms, inTx) {
-      if (ms < slowSqlMs) return;
-      emit({ kind: 'sql', ms: round(ms), inTx, sql: redactString(String(sql).replace(/\s+/g, ' ').trim().slice(0, SQL_CAP)) });
+      if (ms >= slowSqlMs) emit({ kind: 'sql', ms: round(ms), inTx, sql: collapse(sql) });
     },
   };
+}
 
-  /** Called when a request starts; the returned function names the matched route template (else "unmatched"). */
-  function watch(req, res) {
+/** Called when a request starts; the returned function names the matched route template (else "unmatched"). */
+function makeWatch(probe, emit, slowRequestMs) {
+  return (req, res) => {
     if (!probe.on) return () => {};
     const t0 = performance.now();
     let route = 'unmatched';
@@ -79,14 +77,30 @@ export function createFreezeLog({ dir = null, write = null, slowSqlMs = SLOW_SQL
       if (ms >= slowRequestMs) emit({ kind: 'request', method: req.method, route, status: res.statusCode, ms: round(ms) });
     });
     return (pattern) => { route = pattern; };
-  }
+  };
+}
 
-  function checkLoop(h) {
+function makeCheckLoop(emit) {
+  return (h) => {
     const p99Ms = h.percentile(99) / NS_PER_MS;
     const maxMs = h.max / NS_PER_MS;
     h.reset();
     if (p99Ms > LOOP_P99_MS || maxMs > LOOP_MAX_MS) emit({ kind: 'loop', p99Ms: round(p99Ms), maxMs: round(maxMs) });
-  }
+  };
+}
+
+/**
+ * `probe` is handed to openDatabase (src/db/database.js): `probe.on` is the one boolean the database checks per statement.
+ * It starts off; `start(db)` decides. `write` replaces the file (tests); thresholds are in ms.
+ * The wall-clock cost of the timer is measured by hand: scripts/bench/freeze-log-overhead.mjs.
+ */
+export function createFreezeLog({ dir = null, write = null, slowSqlMs = SLOW_SQL_MS, slowRequestMs = SLOW_REQUEST_MS } = {}) {
+  const emit = makeEmit(write ?? (dir ? fileWriter(dir) : () => {}));
+  const probe = makeProbe(emit, slowSqlMs);
+  const checkLoop = makeCheckLoop(emit);
+  let loopTimer = null;
+  let expiryTimer = null;
+  let histogram = null;
 
   function stop() {
     probe.on = false;
@@ -115,5 +129,5 @@ export function createFreezeLog({ dir = null, write = null, slowSqlMs = SLOW_SQL
     return decision;
   }
 
-  return { probe, watch, checkLoop, start, stop };
+  return { probe, watch: makeWatch(probe, emit, slowRequestMs), checkLoop, start, stop };
 }
