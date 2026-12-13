@@ -418,3 +418,63 @@ test('slow SQL masking: comments are stripped first and double-quoted literals a
   assert.ok(!logged("SELECT 'cut off here").includes('cut off'), 'an unfinished literal is masked too');
   assert.ok(!logged('SELECT 1 /* never closed secret').includes('secret'), 'an unfinished comment is dropped');
 });
+
+const putRow = (db, json) => db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('freeze_log', ?, 'x') ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json", json);
+const rowSince = (db) => JSON.parse(db.get("SELECT value_json FROM settings WHERE key = 'freeze_log'").value_json).since;
+
+test('settings row: a start date in the future is invalid, so it is a first start', () => {
+  const db = freshDb();
+  putRow(db, JSON.stringify({ since: new Date(T0 + 400 * DAY).toISOString() }));
+  const decision = freezeSwitch(db, T0);
+  assert.equal(decision.on, true);
+  assert.equal(decision.since, T0, 'the start moves to now, it does not push the window a year out');
+  assert.equal(Date.parse(rowSince(db)), T0);
+});
+
+test('settings row: a start that is not a date string (a number, null, an object) is a first start', () => {
+  for (const since of [5, null, {}, true, 1e15]) {
+    const db = freshDb();
+    putRow(db, JSON.stringify({ since }));
+    assert.equal(freezeSwitch(db, T0).since, T0, `since ${JSON.stringify(since)}`);
+  }
+});
+
+test('settings row: only the boolean false turns it off; any other enabled is ignored', () => {
+  for (const enabled of ['false', 0, null, 'no', [], {}]) {
+    const db = freshDb();
+    putRow(db, JSON.stringify({ enabled }));
+    assert.equal(freezeSwitch(db, T0).on, true, `enabled ${JSON.stringify(enabled)}`);
+  }
+  const db = freshDb();
+  putRow(db, JSON.stringify({ enabled: false }));
+  assert.equal(freezeSwitch(db, T0).on, false);
+});
+
+test('settings row: a row that is not an object leaves the log off and the app starts', () => {
+  for (const json of ['[]', '5', 'null', '"text"', 'true']) {
+    const db = freshDb();
+    putRow(db, json);
+    assert.throws(() => freezeSwitch(db, T0), /not an object/, json);
+    const freeze = createFreezeLog({ write: () => {} });
+    const decision = freeze.start(db, T0);
+    assert.equal(decision.on, false, json);
+    assert.match(decision.error, /not an object/);
+    assert.equal(freeze.probe.on, false);
+  }
+});
+
+test('expiry timer: the delay never passes the largest setTimeout delay', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const delays = [];
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...rest) => { delays.push(ms); return real(fn, ms, ...rest); };
+  try {
+    const freeze = createFreezeLog({ write: () => {} });
+    freeze.start(freshDb(), T0);
+    freeze.stop();
+  } finally {
+    globalThis.setTimeout = real;
+  }
+  assert.equal(delays.length, 1);
+  assert.ok(delays[0] > 0 && delays[0] <= 2 ** 31 - 1);
+});

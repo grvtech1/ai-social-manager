@@ -18,14 +18,17 @@ const LOOP_MAX_MS = 500;
 const LOOP_CHECK_MS = 60_000;
 const SQL_CAP = 300;
 const NS_PER_MS = 1e6;
+const MAX_TIMER_MS = 2 ** 31 - 1; // the longest delay setTimeout takes
 const round = (ms) => Math.round(ms * 10) / 10;
 
 /** Is the log on at `now`? The start date is stored the first time this runs and never moves. */
 export function freezeSwitch(db, now = Date.now()) {
   const row = db.get('SELECT value_json FROM settings WHERE key = ?', KEY);
   const stored = row ? JSON.parse(row.value_json) : {};
-  let since = Date.parse(stored.since);
-  if (!Number.isFinite(since)) {
+  if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) throw new Error('the freeze_log settings row is not an object');
+  // A start that is not a date string, or lies in the future, is invalid: it counts as a first start (never a window pushed out).
+  let since = typeof stored.since === 'string' ? Date.parse(stored.since) : NaN;
+  if (!Number.isFinite(since) || since > now) {
     since = now;
     db.run(
       "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
@@ -164,7 +167,7 @@ export function createFreezeLog({ dir = null, write = null, slowSqlMs = SLOW_SQL
     histogram = monitorEventLoopDelay({ resolution: 20 });
     histogram.enable();
     loopTimer = setInterval(() => checkLoop(histogram), LOOP_CHECK_MS).unref();
-    expiryTimer = setTimeout(stop, decision.until - now).unref();
+    expiryTimer = setTimeout(stop, Math.min(decision.until - now, MAX_TIMER_MS)).unref();
     return decision;
   }
 
