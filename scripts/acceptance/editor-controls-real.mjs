@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { isInside, safeToRemove, scratchProblem } from './safe-scratch.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const mod = (p) => import(pathToFileURL(path.join(APP, p)).href);
@@ -19,12 +20,13 @@ const dbCopy = path.resolve(process.argv[2] ?? '');
 const live = path.resolve(process.argv[3] ?? '');
 const logFile = given(process.argv[4]) ? path.resolve(process.argv[4]) : null;
 const scratch = path.resolve(process.env.ASM_DATA_DIR ?? '');
-const under = (root, p) => path.resolve(p).toLowerCase().startsWith(`${path.resolve(root).toLowerCase()}${path.sep}`);
 const isFile = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() === true;
 const isDir = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
-if (!given(process.argv[2]) || !given(process.argv[3]) || !isFile(dbCopy) || path.basename(dbCopy) === 'app.db' || under(live, dbCopy)
-  || !isDir(live) || !given(process.env.ASM_DATA_DIR) || scratch === live || under(live, scratch) || (logFile && under(live, logFile))) {
+const refusal = given(process.argv[3]) && isDir(live) ? scratchProblem({ scratch: process.env.ASM_DATA_DIR, live }) : null;
+if (!given(process.argv[2]) || !given(process.argv[3]) || !isFile(dbCopy) || path.basename(dbCopy) === 'app.db' || isInside(live, dbCopy)
+  || !isDir(live) || refusal !== null || (logFile && isInside(live, logFile))) {
   console.error('Usage: ASM_DATA_DIR=<scratch folder> node scripts/acceptance/editor-controls-real.mjs <db copy, not app.db> <live data folder> [log file]');
+  if (refusal) console.error(`Refused: ${refusal}`);
   process.exit(2);
 }
 process.env.ASM_NO_WORKER = '1';
@@ -138,7 +140,7 @@ try {
   summary = { pass: false, fail: String(err?.stack ?? err).slice(0, 800) };
 } finally {
   db.close();
-  if (process.env.KEEP !== '1') for (const dir of [paths.media, paths.tmp, paths.uploads, path.join(paths.data, 'cache')]) if (under(scratch, dir)) fs.rmSync(dir, { recursive: true, force: true });
+  if (process.env.KEEP !== '1') for (const dir of [paths.media, paths.tmp, paths.uploads, path.join(paths.data, 'cache')]) if (safeToRemove({ scratch, live }, dir)) fs.rmSync(dir, { recursive: true, force: true });
 }
 say({ summary });
 if (logFile) fs.writeFileSync(logFile, `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');

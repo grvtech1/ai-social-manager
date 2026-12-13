@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { canonicalPath, isInside, isSameOrInside, safeToRemove, scratchProblem } from '../scripts/acceptance/safe-scratch.mjs';
 
 const WIN = { platform: 'win32', realpath: (p) => p };
@@ -73,4 +75,39 @@ test('with the real file system: a folder made in the temp folder is fine, and t
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
+});
+
+// The controls acceptance script is held to the same guard (it used its own case-sensitive check, with no real paths).
+const CONTROLS_SCRIPT = fileURLToPath(new URL('../scripts/acceptance/editor-controls-real.mjs', import.meta.url));
+
+function runControls(scratchOf) {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'safe-scratch-run-'));
+  try {
+    const live = path.join(base, 'live');
+    fs.mkdirSync(live);
+    const dbCopy = path.join(base, 'copy.db');
+    fs.writeFileSync(dbCopy, 'not a database');
+    return spawnSync(process.execPath, [CONTROLS_SCRIPT, dbCopy, live], { env: { ...process.env, ASM_DATA_DIR: scratchOf(base, live) }, encoding: 'utf8', timeout: 60_000 });
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+}
+
+test('editor-controls-real refuses a scratch folder that holds the live data folder', () => {
+  const run = runControls((base) => base);
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /Refused: .*holds the live data folder/);
+});
+
+test('editor-controls-real refuses the live data folder in another letter case', { skip: process.platform !== 'win32' }, () => {
+  const run = runControls((_base, live) => path.join(path.dirname(live), 'LIVE'));
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /Refused: .*live data folder/);
+});
+
+test('editor-controls-real has no guard of its own: it uses the shared helper', () => {
+  const source = fs.readFileSync(CONTROLS_SCRIPT, 'utf8');
+  assert.match(source, /from '\.\/safe-scratch\.mjs'/);
+  assert.doesNotMatch(source, /const under =/);
+  assert.match(source, /safeToRemove\(/);
 });
