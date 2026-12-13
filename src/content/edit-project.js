@@ -12,6 +12,7 @@ import { clipSource, duplicatePoint, splitPoint } from './edit-timeline.js';
 import { normalizeAnchor } from '../media/captions.js';
 import { RANGE_SPEEDS } from '../edit/speed-ranges.js';
 import { applySpeedRange } from './edit-speed.js';
+import { controlCommandSchemas, placeCaptions, setMix } from './edit-controls.js';
 
 const sid = z.string().min(1).max(60);
 const number = z.number().finite();
@@ -64,6 +65,8 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('insert.clear'), takeId: sid, fromWord: wordIndex }).strict(),
   // Phase 1: a part of his take at 1.15x, 1.2x or 1.25x, or back at Normal (null) (edit-speed.js).
   z.object({ type: z.literal('speed.range'), takeId: sid, firstWord: wordIndex, lastWord: wordIndex, speed: z.union(RANGE_SPEEDS.map((s) => z.literal(s))).nullable() }).strict(),
+  // Editor 3a + 3b: mix.set (voice / music / effects levels) and caption.place (Auto / Top / Middle / Bottom); edit-controls.js.
+  ...controlCommandSchemas,
 ]);
 
 export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -123,6 +126,8 @@ export function applyEditorCommand(project, input, context = {}) {
       if (pkg.editSettings?.captions?.cues?.length) throw invalid('Reset custom caption timings before changing the speed of a part');
       pkg.takePlan = applySpeedRange(plan(pkg), command, context);
       break;
+    case 'mix.set': pkg = setMix(pkg, command); break; // editor 3b
+    case 'caption.place': pkg = placeCaptions(pkg, command); break; // editor 3a
     case 'point.move': {
       if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before changing the point order');
       const { index } = point(pkg, command.sceneId);

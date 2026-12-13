@@ -5,6 +5,7 @@ import { fromDetail } from '../post/post.data.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { mainTakeId, isAiPassEntry } from './doc.model.js';
 import { pauseRules } from './clock.model.js';
+import { mixOf, placeOf, soundOn } from './controls.model.js';
 
 const E = STRINGS.edit;
 const NAMES = STRINGS.post.platform;
@@ -92,6 +93,10 @@ export function screenState(raw) {
     // after his Reset the pass waits for his "Run AI edit".
     autoRun: aiCanRun && linesVersion && draft.rev === 0 && !history.length,
     captions: captionChoice(pkg),
+    // Editor 3a + 3b: the caption place button, his sound levels, and which sounds this video has.
+    place: placeOf(pkg),
+    mix: mixOf(pkg),
+    sound: soundOn(pkg, raw.settings),
     rowsInput: post.rowsInput,
   });
 }

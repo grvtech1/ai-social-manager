@@ -244,3 +244,11 @@ test('runGoBack: a count of zero (or less) calls nothing', async () => {
   assert.equal(out.done, 0);
   assert.equal(out.stopped, null);
 });
+
+test('actionLabel: the sound levels and the caption place buttons have their own plain names (not the generic line)', () => {
+  assert.equal(actionLabel(['mix.set']), 'Change the sound levels');
+  assert.equal(actionLabel(['caption.place']), 'Move the captions');
+  assert.equal(actionLabel(['mix.set', 'caption.place']), '2 changes: Change the sound levels, Move the captions');
+  assert.equal(S.kinds['mix.set'], 'Sound');
+  assert.equal(S.kinds['caption.place'], 'Captions');
+});

@@ -13,6 +13,8 @@ export function withEditSettings(settings, pkg) {
     // a video's kinetic variant changes only that option; Setup's accent, pop and scale stay
     if (key === 'captions' && override.kinetic) production.captions.kinetic = { ...settings.production.captions?.kinetic, ...override.kinetic };
   }
+  // Editor 3b: his voice / music / effects trims, read by the sound graph (audio-mix.js); only present when he set one.
+  if (edits.mix) production.mix = { ...edits.mix };
   return { ...settings, production };
 }
 

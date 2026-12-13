@@ -22,7 +22,8 @@ import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELIN
 import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
 import { faceExtentForCue, silhouette } from './silhouette.js';
-import { withEditSettings, editedCaptionCues, audioFades } from './edit-settings.js';
+import { withEditSettings, editedCaptionCues } from './edit-settings.js';
+import { audioMixGraph, LIMITER, VOICE_STEREO } from './audio-mix.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
 import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
@@ -660,11 +661,8 @@ async function mixAudio({ dir, audio, total }) {
 }
 
 export const TARGET_LUFS = -14;
-// Sample peaks at most -2 dBFS (true peaks stay under the -1.5 dBTP the platforms ask for).
-const LIMITER = 'alimiter=limit=0.79:attack=1:release=50:level=false';
-// The voice as stereo, said outright: one channel (a stereo take is folded first) at -3 dB in each side, so the
-// stereo file measures what the mono voice did (a full-level copy in both sides measured +3 LU, review 104).
-export const VOICE_STEREO = 'aformat=channel_layouts=mono,pan=stereo|c0=0.70711*c0|c1=0.70711*c0';
+// The limiter and the voice-as-stereo filter live with the sound graph (audio-mix.js); the voice filter stays exported here.
+export { VOICE_STEREO };
 // The true peak allowed as published (after AAC).
 export const TP_CEILING = -1;
 
@@ -801,15 +799,11 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   const videoIn = settings.production.progressBar
     ? `${norm},drawbox=x=0:y=${barY}:w=iw:h=8:color=white@0.16:t=fill[pb0];color=c=0x${accent}:s=1080x8:r=${FPS}[pbc];[pb0][pbc]overlay=x='-w+w*t/${total.toFixed(3)}':y=${barY}:shortest=1[pb1];[pb1]`
     : `${norm},`;
-  // Voice (+ music) at the measured gain → whooshes at their own level → the peak limiter.
+  // Voice (+ music) at the measured gain → whooshes at their own level → the peak limiter (audio-mix.js audioMixGraph,
+  // with his voice / music / effects trims from editSettings.mix; none = the graph as before).
   // [slice6-audio] music.mute=true → musicAsset is null (withEditSettings sets enabled:false, line ~1703) → voice-only path.
   // [slice6-audio] music.fadeIn/fadeOut → audioFades() appends afade filters; voice track never touched.
-  let audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},${loud}[pre]`;
-  if (musicAsset) {
-    inputs.push('-stream_loop', '-1', '-i', musicAsset.path);
-    const vol = settings.production.music.volumeDb;
-    audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB${audioFades(settings.production.music,total)}[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`; // [slice6-audio]
-  }
+  if (musicAsset) inputs.push('-stream_loop', '-1', '-i', musicAsset.path);
   // Each whoosh starts a little before its card lands, so it peaks as the card appears; a pop
   // lands with its word.
   const sounds = [
@@ -821,20 +815,11 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     // A soft hit at t=0 when the cold open lands (the clip appears before a word is spoken).
     ...(hitTimes.length ? [{ file: await makeHit(dir), lead: 0, times: hitTimes, tag: 'h' }] : []),
   ];
-  if (sounds.length) {
-    const mixIn = [];
-    for (const snd of sounds) {
-      const input = inputs.filter((x) => x === '-i').length;
-      inputs.push('-i', path.basename(snd.file));
-      const delays = snd.times.map((s) => Math.max(0, Math.round((s - snd.lead) * 1000)));
-      audioGraph += `;[${input}:a]aresample=48000,volume=${settings.production.sfx?.volumeDb ?? 0}dB,asplit=${delays.length}${delays.map((_, k) => `[${snd.tag}${k}]`).join('')}`; // [slice6-audio] sfx volume; sfx.mute=true → sfxOn=false → no sounds array → loop never entered
-      audioGraph += delays.map((ms, k) => `;[${snd.tag}${k}]adelay=delays=${ms}:all=1${audioFades(settings.production.sfx,total)}[${snd.tag}d${k}]`).join(''); // [slice6-audio] sfx fade
-      mixIn.push(...delays.map((_, k) => `[${snd.tag}d${k}]`));
-    }
-    audioGraph += `;[pre]${mixIn.join('')}amix=inputs=${mixIn.length + 1}:duration=first:normalize=0,${LIMITER}[a]`;
-  } else {
-    audioGraph += `;[pre]${LIMITER}[a]`;
-  }
+  // [slice6-audio] sfx volume + fade in the graph; sfx.mute=true → sfxOn=false → no sounds array.
+  const first = inputs.filter((x) => x === '-i').length;
+  const placed = sounds.map((snd, i) => ({ input: first + i, tag: snd.tag, delays: snd.times.map((s) => Math.max(0, Math.round((s - snd.lead) * 1000))) }));
+  inputs.push(...sounds.flatMap((snd) => ['-i', path.basename(snd.file)]));
+  const audioGraph = audioMixGraph({ production: settings.production, total, loud, music: Boolean(musicAsset), sounds: placed });
   // The sound first, on its own: measured as it will be published and settled at -14 LUFS.
   const mix = path.join(dir, 'mix.wav');
   await ffmpeg([...inputs, '-filter_complex', audioGraph, '-map', '[a]', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-t', total.toFixed(3), mix], { cwd: dir, timeoutMs: 10 * 60_000 });

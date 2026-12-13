@@ -12,7 +12,22 @@ function values(source, changed) {
   ]));
 }
 
+// Editor 3b: his voice / music / effects levels (editSettings.mix, dB on top of each track as made; absent = 0).
+const MIX_FIELDS = ['voiceDb', 'musicDb', 'sfxDb'];
+function diffMix(before, after) {
+  const was = before.editSettings?.mix ?? {};
+  const now = after.editSettings?.mix ?? {};
+  const changed = MIX_FIELDS.filter((field) => (was[field] ?? 0) !== (now[field] ?? 0));
+  if (!changed.length) return [];
+  const levels = (source) => Object.fromEntries(changed.map((field) => [field, source[field] ?? 0]));
+  return [makeItem({ id: 'audio:mix', kind: 'audio', labelKey: 'diff.audio.mix', channel: 'mix', command: 'mix.set', before: levels(was), after: levels(now), at: { type: 'whole' } })];
+}
+
 export function diffAudio(before, after) {
+  return [...diffChannels(before, after), ...diffMix(before, after)];
+}
+
+function diffChannels(before, after) {
   return Object.entries(FIELDS).flatMap(([channel, fields]) => {
     const was = before.editSettings?.[channel] ?? {};
     const now = after.editSettings?.[channel] ?? {};
