@@ -75,7 +75,13 @@ function cueLines(item) {
   return [fill(S.lines.caption, no) + (was ? `, ${was}` : ''), whole(item.before, S.lines.textBefore), whole(item.after, S.lines.textAfter)];
 }
 
+// Editor 3b: a level trim in dB on top of the track as made; 0 = "as made".
+const MIX_LABELS = Object.freeze({ voiceDb: 'voice', musicDb: 'music', sfxDb: 'sfx' });
+const trimText = (db) => (!isNum(db) || db === 0 ? S.lines.asMade : fill(S.lines.dB, db > 0 ? `+${db}` : db));
+const mixLines = (was, now) => Object.keys(now).filter((k) => own(MIX_LABELS, k)).map((field) => fill(S.lines.level, S.lines[MIX_LABELS[field]], move(trimText(was[field]), trimText(now[field]))));
+
 function audioLines(item) {
+  if (item.channel === 'mix') return mixLines(isObj(item.before) ? item.before : {}, isObj(item.after) ? item.after : {});
   const label = item.channel === 'sfx' ? S.lines.sfx : S.lines.music;
   const was = isObj(item.before) ? item.before : {};
   const now = isObj(item.after) ? item.after : {};
