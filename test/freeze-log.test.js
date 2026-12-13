@@ -366,3 +366,37 @@ test('probe safety: a probe that throws never changes a result or an error of th
   assert.deepEqual(db.all('SELECT a FROM t ORDER BY a').map((r) => r.a), ['one', 'two'], 'the failed transaction rolled back');
   assert.doesNotThrow(() => db.tx(() => {}), 'the connection is not left inside a transaction');
 });
+
+test('probe on: a transaction that throws rolls back and re-throws the same error', () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write, slowSqlMs: 0 });
+  const db = tempDb(freeze.probe);
+  db.exec('CREATE TABLE t (a TEXT)');
+  freeze.probe.on = true;
+  const boom = new Error('inside the transaction');
+  assert.throws(() => db.tx((d) => { d.run('INSERT INTO t VALUES (?)', 'x'); throw boom; }), (err) => err === boom);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM t').n, 0, 'rolled back');
+  assert.deepEqual(lines.filter((l) => /^(BEGIN|COMMIT|ROLLBACK)/.test(l.sql)).map((l) => l.sql), ['BEGIN IMMEDIATE', 'ROLLBACK']);
+});
+
+test('probe on: a nested transaction joins the outer one (one BEGIN, one COMMIT) and keeps the in-transaction flag', () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write, slowSqlMs: 0 });
+  const db = tempDb(freeze.probe);
+  db.exec('CREATE TABLE t (a TEXT)');
+  freeze.probe.on = true;
+  lines.length = 0;
+  const out = db.tx((outer) => outer.tx((inner) => { inner.run('INSERT INTO t VALUES (?)', 'x'); return 7; }));
+  assert.equal(out, 7);
+  assert.deepEqual(lines.map((l) => [l.sql, l.inTx]), [['BEGIN IMMEDIATE', false], ['INSERT INTO t VALUES (?)', true], ['COMMIT', true]]);
+  lines.length = 0;
+  db.get('SELECT 1 AS n');
+  assert.equal(lines[0].inTx, false, 'the depth counter is back to zero');
+});
+
+test('server wiring: the request is watched at its start and the matched route template is named where it is routed', () => {
+  const src = fs.readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
+  assert.match(src, /const matched = freeze\.watch\(req, res\);/);
+  assert.match(src, /const route = router\.match\([^)]*\);\s*if \(route\) \{\s*matched\(route\.pattern\);\s*return await route\.handler/);
+  assert.match(src, /openDatabase\(paths\.db, freeze\.probe\)/);
+});
