@@ -1,0 +1,119 @@
+// W1.1 part 1: the freeze log. It only MEASURES why the app freezes when idle (a slow SQL statement, a slow request, an event-loop
+// stall) and writes one JSON line per event to data/logs/freeze-<day>.jsonl (kept 14 days: src/ops/prune.js). It changes no
+// locking and no worker. On by default for 7 days from the first start with this code, then off by itself; `enabled: false`
+// in the settings row 'freeze_log' turns it off at once (read at start-up, no screen for it).
+// Never logged: SQL parameters, request paths with ids, query strings, bodies or headers.
+import fs from 'node:fs';
+import path from 'node:path';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { redactString } from '../core/logger.js';
+import { nowIso } from '../core/util.js';
+
+export const FREEZE_WINDOW_MS = 7 * 86_400_000;
+const KEY = 'freeze_log';
+const SLOW_SQL_MS = 100;
+const SLOW_REQUEST_MS = 1000;
+const LOOP_P99_MS = 100;
+const LOOP_MAX_MS = 500;
+const LOOP_CHECK_MS = 60_000;
+const SQL_CAP = 300;
+const NS_PER_MS = 1e6;
+const round = (ms) => Math.round(ms * 10) / 10;
+
+/** Is the log on at `now`? The start date is stored the first time this runs and never moves. */
+export function freezeSwitch(db, now = Date.now()) {
+  const row = db.get('SELECT value_json FROM settings WHERE key = ?', KEY);
+  const stored = row ? JSON.parse(row.value_json) : {};
+  let since = Date.parse(stored.since);
+  if (!Number.isFinite(since)) {
+    since = now;
+    db.run(
+      "INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+      KEY,
+      JSON.stringify({ ...stored, since: new Date(since).toISOString() }),
+      nowIso()
+    );
+  }
+  const until = since + FREEZE_WINDOW_MS;
+  return { on: stored.enabled !== false && now < until, since, until };
+}
+
+function fileWriter(dir) {
+  return (entry) => {
+    fs.appendFileSync(path.join(dir, `freeze-${entry.ts.slice(0, 10)}.jsonl`), `${JSON.stringify(entry)}\n`);
+  };
+}
+
+/**
+ * `probe` is handed to openDatabase (src/db/database.js): `probe.on` is the one boolean the database checks per statement.
+ * It starts off; `start(db)` decides. `write` replaces the file (tests); thresholds are in ms.
+ */
+export function createFreezeLog({ dir = null, write = null, slowSqlMs = SLOW_SQL_MS, slowRequestMs = SLOW_REQUEST_MS } = {}) {
+  const sinkWrite = write ?? (dir ? fileWriter(dir) : () => {});
+  const emit = (fields) => {
+    try {
+      sinkWrite({ ts: nowIso(), ...fields });
+    } catch {
+      // Logging must never throw into a request or a statement.
+    }
+  };
+  let loopTimer = null;
+  let expiryTimer = null;
+  let histogram = null;
+
+  const probe = {
+    on: false,
+    statement(sql, ms, inTx) {
+      if (ms < slowSqlMs) return;
+      emit({ kind: 'sql', ms: round(ms), inTx, sql: redactString(String(sql).replace(/\s+/g, ' ').trim().slice(0, SQL_CAP)) });
+    },
+  };
+
+  /** Called when a request starts; the returned function names the matched route template (else "unmatched"). */
+  function watch(req, res) {
+    if (!probe.on) return () => {};
+    const t0 = performance.now();
+    let route = 'unmatched';
+    res.once('close', () => {
+      const ms = performance.now() - t0;
+      if (ms >= slowRequestMs) emit({ kind: 'request', method: req.method, route, status: res.statusCode, ms: round(ms) });
+    });
+    return (pattern) => { route = pattern; };
+  }
+
+  function checkLoop(h) {
+    const p99Ms = h.percentile(99) / NS_PER_MS;
+    const maxMs = h.max / NS_PER_MS;
+    h.reset();
+    if (p99Ms > LOOP_P99_MS || maxMs > LOOP_MAX_MS) emit({ kind: 'loop', p99Ms: round(p99Ms), maxMs: round(maxMs) });
+  }
+
+  function stop() {
+    probe.on = false;
+    clearInterval(loopTimer);
+    clearTimeout(expiryTimer);
+    histogram?.disable();
+    loopTimer = null;
+    expiryTimer = null;
+    histogram = null;
+  }
+
+  /** Decide from the settings row, then (when on) watch the event loop and switch off by itself at the end of the window. */
+  function start(db, now = Date.now()) {
+    let decision;
+    try {
+      decision = freezeSwitch(db, now);
+    } catch (err) {
+      return { on: false, error: err.message }; // a row that cannot be read leaves the log off; the app starts as before
+    }
+    if (!decision.on) return decision;
+    probe.on = true;
+    histogram = monitorEventLoopDelay({ resolution: 20 });
+    histogram.enable();
+    loopTimer = setInterval(() => checkLoop(histogram), LOOP_CHECK_MS).unref();
+    expiryTimer = setTimeout(stop, decision.until - now).unref();
+    return decision;
+  }
+
+  return { probe, watch, checkLoop, start, stop };
+}
