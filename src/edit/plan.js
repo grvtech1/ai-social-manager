@@ -4,6 +4,8 @@
 // needs to know about the result: where each point starts (its marker), where each line and word lands, where the
 // picture cuts. Optional speed (1.00–1.05) scales it all. Pure: the takes' words and sound levels in, the plan out.
 import { FPS, RULES, cutPiece, onFrames, scaledRules, speechGate } from './cut.js';
+import { rangeFramesOf, splitBySpeed } from './speed-ranges.js';
+import { outTime } from './timeline-map.js';
 
 export const GAP = Object.freeze({ inPoint: 0.24, newPoint: 0.3 });
 export const SPEED = Object.freeze({ min: 1, max: 1.05 });
@@ -56,18 +58,27 @@ function withGaps(cut, lineById, gap, pointGap, scaleOf) {
   });
 }
 
+/** The part where moment t ends up when the parts after `seg` carry straight on at another speed (speed seams). */
+function seamEnd(parts, seg, t) {
+  let k = parts.indexOf(seg);
+  while (parts[k + 1]?.speedSeam && t > parts[k + 1].in) k += 1;
+  return parts[k];
+}
+
 /**
  * plan: { lines: [{ id, sceneId, status, take, start, end }], pieces: [{ take, start, end, lineIds, cutouts }] } on
  * the transcripts' clocks (choose.js); takes: { [takeId]: { words: [{ text, start, end }] (transcript clock), offset
  * (s from the transcript's clock to the file's), levels (10 ms dB, file clock) } }; modeOfScene(sceneId): 'face' |
  * 'broll'; sceneOrder: the script's scene ids in order; pauseScale: his learned pauses, one number or { face, broll }
- * (cut.js scaledRules). Returns { segments: [{ takeId, in, out, f0, f1, frames,
- * lineId, sceneId }] (file clock), words: [{ text, start, end }], lines: [{ id, sceneId, text, start, end }], markers
- * (where each point after the first starts), cuts (where the picture cuts), seconds, speed, pieces: [what each
- * piece's cutting did] } — times on the joined clip's clock.
+ * (cut.js scaledRules); speedRanges: parts he chose to play faster ([{ takeId, from, to, speed }], transcript clock,
+ * speed-ranges.js): their parts play at their own speed instead of the pace. Returns { segments: [{ takeId, in, out,
+ * f0, f1, frames, lineId, sceneId, speed?, speedSeam? }] (file clock), words: [{ text, start, end }], lines: [{ id,
+ * sceneId, text, start, end }], markers (where each point after the first starts), cuts (where the picture cuts: never
+ * at a speed seam), seconds, speed, pieces: [what each piece's cutting did] } — times on the joined clip's clock.
  */
-export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder = null, gap = GAP.inPoint, pointGap = GAP.newPoint, speed = 1, pauseScale = 1 }) {
+export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder = null, gap = GAP.inPoint, pointGap = GAP.newPoint, speed = 1, pauseScale = 1, speedRanges = null }) {
   const pace = Math.min(SPEED.max, Math.max(SPEED.min, Number(speed) || 1));
+  const ranges = rangeFramesOf(speedRanges, takes);
   const rules = scaledRules(pauseScale);
   // Each layout's scale as clamped: the pauses between pieces follow the layout a piece ends on.
   const scaleOf = (sceneId) => {
@@ -82,11 +93,13 @@ export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder 
   const lines = [];
   let frame = 0;
   // Where a moment of a part lands in the joined clip (s).
-  const at = (seg, t) => (seg.startFrame + Math.max(0, Math.min(seg.f1 - seg.f0, (t - seg.in) * FPS)) / pace) / FPS;
+  const at = (seg, t) => outTime(seg, t, seg.speed ?? pace);
   for (const c of cut) {
-    const mine = onFrames(c.segs, { levels: takes[c.pc.take].levels, gate: gates[c.pc.take] }).map((s) => {
-      const frames = partFrames(s.f0, s.f1, pace);
-      const seg = { takeId: c.pc.take, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames, lineId: s.lineId, sceneId: lineById.get(s.lineId)?.sceneId ?? null, startFrame: frame };
+    const framed = onFrames(c.segs, { levels: takes[c.pc.take].levels, gate: gates[c.pc.take] }).flatMap((s) => splitBySpeed(s, ranges[c.pc.take] ?? []));
+    const mine = framed.map((s) => {
+      const frames = partFrames(s.f0, s.f1, s.speed ?? pace);
+      const own = { ...(s.speed ? { speed: s.speed } : {}), ...(s.speedSeam ? { speedSeam: true } : {}) };
+      const seg = { takeId: c.pc.take, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames, lineId: s.lineId, sceneId: lineById.get(s.lineId)?.sceneId ?? null, ...own, startFrame: frame };
       frame += frames;
       return seg;
     });
@@ -98,7 +111,8 @@ export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder 
     const placed = inPiece.filter((w) => !cutOut(w)).map((w) => {
       const seg = mine.find((s) => w.s >= s.in - 1e-6 && w.s < s.out) ?? mine.find((s) => s.out > w.s) ?? mine.at(-1);
       const start = at(seg, Math.max(w.s, seg.in));
-      return { text: w.text, start: r3(start), end: r3(Math.max(start, at(seg, Math.min(w.e, seg.out)))), s: w.s };
+      const last = seamEnd(mine, seg, w.e);
+      return { text: w.text, start: r3(start), end: r3(Math.max(start, at(last, Math.min(w.e, last.out)))), s: w.s };
     });
     words.push(...placed);
     for (const id of c.pc.lineIds) {
@@ -123,7 +137,7 @@ export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder 
     words: words.map(({ s: _s, ...w }) => w),
     lines,
     markers,
-    cuts: segments.slice(1).map((s) => r3(s.startFrame / FPS)),
+    cuts: segments.slice(1).filter((s) => !s.speedSeam).map((s) => r3(s.startFrame / FPS)),
     seconds: r3(frame / FPS),
     speed: pace,
     pieces: cut.map((c) => ({ take: c.pc.take, lineIds: c.pc.lineIds, parts: c.segs.length, pauses: c.res.pauses, hesitations: c.res.hesitations, cuts: c.res.cuts.map((x) => ({ text: x.text, why: x.why })), gapAfter: c.gapAfter, ...(c.res.note ? { note: c.res.note } : {}) })),

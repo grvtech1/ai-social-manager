@@ -181,6 +181,8 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   // Setup's.
   const scales = pauseScalesOf(pkg.takePlan, settings);
   const pauseScale = scales.face === scales.broll ? scales.face : scales;
-  const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale });
+  // His chosen parts at their own speed (editor `speed.range`): each replaces the pace for its part.
+  const speedRanges = pkg.takePlan?.speedRanges ?? null;
+  const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale, speedRanges });
   return { story: { ...story, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) }, edit };
 }
