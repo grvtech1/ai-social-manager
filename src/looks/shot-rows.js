@@ -39,7 +39,7 @@ export function heavyQueue(db, now = new Date()) {
        CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END AS content_id,
        CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.lineId') END AS line_id
      FROM jobs WHERE status = 'running' OR (status = 'queued' AND run_after <= ?)
-     ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, priority DESC, run_after ASC, created_at ASC, id ASC LIMIT ?`,
+     ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, priority DESC, run_after ASC, created_at ASC, rowid ASC LIMIT ?`,
     now.toISOString(), QUEUE_MAX,
   );
   return Object.freeze(rows.map((r) => Object.freeze({
