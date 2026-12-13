@@ -171,19 +171,18 @@ const fades = (d, seamIn, seamOut) => [
 export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false, outsideSource = false, seamBefore = false, seamAfter = false } = {}) {
   const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
   const inputs = segments.flatMap((s) => ['-threads', String(DECODE_THREADS), '-ss', seekSeconds(s.in), '-t', sourceSeconds(s).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', s.file]);
-  // A join with parts at their own speed holds every planned part to its exact frames: a 1x part read with a rounded
-  // -t can take one frame more (29 planned frames from 2.600 s gave 30), which would move every later word by a frame.
-  const ranged = segments.some((s) => rateOf(s, pace) !== pace);
   const chains = segments.flatMap((s, k) => {
     const rate = rateOf(s, pace);
     const frames = outFrames(s, rate);
     const d = frames / JOIN.fps;
     const f = facts[s.file];
     const m = match[s.file];
+    // A part planned on frames is held to exactly those frames: read with a rounded -t, a 1x part can take one frame more
+    // (29 planned frames from 0.967 s gave 30), which would move every later word by a frame.
     // Faster (his pace, or a part's own speed): the picture is retimed and held to exactly `frames`; the sound is sped
     // up with atempo, which keeps his pitch (never a pitch change).
     const retime = rate !== 1 ? `setpts=(PTS-STARTPTS)/${rate},` : 'setpts=PTS-STARTPTS,';
-    const exact = rate !== 1 || batch || (ranged && Number.isInteger(s.frames)) ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
+    const exact = rate !== 1 || batch || Number.isInteger(s.frames) ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
     const picture = `[${k}:v]${retime}${f.hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)}[v${k}]`;
     const tempo = rate !== 1 ? `atempo=${rate}` : '';
     const sound = f.audio

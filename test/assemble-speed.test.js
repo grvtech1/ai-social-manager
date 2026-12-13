@@ -23,8 +23,9 @@ test('joinArgs: a part with its own speed is retimed and tempo-changed alone, th
   const graph = graphOf(joinArgs(segs, FACTS, 'o.mp4'));
   const [first, , second] = graph.split(';');
   assert.match(first, /^\[0:v\]setpts=PTS-STARTPTS,scale=/, 'the part at 1x is not retimed');
-  assert.match(first, /trim=end_frame=30,/, 'but held to its planned frames in a join with a sped part');
-  assert.doesNotMatch(graphOf(joinArgs([segs[0]], FACTS, 'o.mp4')), /trim=end_frame/, 'a join without sped parts is as before');
+  assert.match(first, /trim=end_frame=30,/, 'but held to its planned frames');
+  assert.match(graphOf(joinArgs([segs[0]], FACTS, 'o.mp4')), /trim=end_frame=30,/, 'a join without sped parts holds its planned frames too');
+  assert.doesNotMatch(graphOf(joinArgs([{ file: 'a.mp4', in: 0, out: 1 }], FACTS, 'o.mp4')), /trim=end_frame/, 'a part without planned frames is joined as before');
   assert.doesNotMatch(graph.split(';')[1], /atempo/);
   assert.match(second, /^\[1:v\]setpts=\(PTS-STARTPTS\)\/1\.2,/);
   assert.match(second, /fps=30,tpad=stop_mode=clone:stop=2,trim=end_frame=25,setpts=PTS-STARTPTS/);

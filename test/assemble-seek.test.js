@@ -1,33 +1,14 @@
 // The exact seek: a part planned from source frame f0 must start on frame f0 (never one later). The source's luma
-// carries its frame number (16 + 4 * N), so the joined picture says which source frame each output frame came from.
+// carries its frame number (indexed-take-fixture.js), so the joined picture says which source frame each output frame came from.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
-import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
+import { ffmpegVersion } from '../src/media/ffmpeg.js';
 import { joinArgs, joinTakes } from '../src/media/assemble.js';
-
-const SOURCE_FRAMES = 48;
-const STEP = 4; // luma per frame: a lossy encode moves a level by a step or two
-const PLAIN = 4; // pixels per side of the grey frame we read back
-
-async function indexedTake(dir) {
-  const file = path.join(dir, 'indexed.mov');
-  await ffmpeg(['-f', 'lavfi', '-i', `color=c=black:s=360x640:r=30:d=${SOURCE_FRAMES / 30 + 0.1}`, '-vf', "geq=lum='16+4*N':cb=128:cr=128,format=yuv420p",
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-qp', '0', '-g', '12', '-frames:v', String(SOURCE_FRAMES), file]);
-  return file;
-}
-
-/** The source frame number of each frame of `video` (from its luma). */
-async function frameNumbers(video, dir) {
-  const raw = path.join(dir, 'frames.raw');
-  await ffmpeg(['-i', video, '-vf', `crop=${PLAIN}:${PLAIN}:0:0,format=yuv420p`, '-f', 'rawvideo', raw]);
-  const buf = fs.readFileSync(raw);
-  const per = PLAIN * PLAIN * 3 / 2; // yuv420p: the luma plane comes first
-  return Array.from({ length: buf.length / per }, (_, i) => Math.round((buf[i * per] - 16) / STEP));
-}
+import { frameNumbers, indexedTake } from './indexed-take-fixture.js';
 
 test('a part planned from source frame f0 starts on frame f0, whatever f0 mod 3 is', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
   fs.mkdirSync(paths.tmp, { recursive: true });
