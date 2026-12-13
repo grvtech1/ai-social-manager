@@ -80,9 +80,16 @@ function makeEmit(sinkWrite) {
   };
 }
 
-// A '...' literal (doubled '' inside it included) becomes '?' before anything else: a path or a value never reaches the log.
-const QUOTED = /'(?:[^']|'')*'/g;
-const collapse = (sql) => redactString(String(sql).replace(QUOTED, "'?'").replace(/\s+/g, ' ').trim().slice(0, SQL_CAP));
+// One left-to-right pass before anything else, so a path or a value never reaches the log: a '...' or "..." literal (doubled quotes
+// inside it included, an unfinished one too) becomes '?' / "?", and a -- line comment or /* block */ comment is dropped. Scanning once
+// means a quote inside a comment, or a comment marker inside a literal, cannot confuse the next token.
+const SQL_TOKENS = /'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+const maskToken = (token) => {
+  if (token.startsWith("'")) return "'?'";
+  if (token.startsWith('"')) return '"?"';
+  return ' ';
+};
+const collapse = (sql) => redactString(String(sql).replace(SQL_TOKENS, maskToken).replace(/\s+/g, ' ').trim().slice(0, SQL_CAP));
 
 function makeProbe(emit, slowSqlMs) {
   return {

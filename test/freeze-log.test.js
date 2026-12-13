@@ -400,3 +400,21 @@ test('server wiring: the request is watched at its start and the matched route t
   assert.match(src, /const route = router\.match\([^)]*\);\s*if \(route\) \{\s*matched\(route\.pattern\);\s*return await route\.handler/);
   assert.match(src, /openDatabase\(paths\.db, freeze\.probe\)/);
 });
+
+test('slow SQL masking: comments are stripped first and double-quoted literals are masked', () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write, slowSqlMs: 0 });
+  const logged = (sql) => {
+    lines.length = 0;
+    freeze.probe.statement(sql, 5, false);
+    return lines[0].sql;
+  };
+  const line = logged("SELECT 1 -- don't\nWHERE x = 'secret value'");
+  assert.equal(line, "SELECT 1 WHERE x = '?'");
+  assert.ok(!line.includes('secret value'));
+  assert.equal(logged("SELECT /* it's here */ 2 WHERE y = 'other secret'"), "SELECT 2 WHERE y = '?'");
+  assert.equal(logged('SELECT "my private col" FROM t'), 'SELECT "?" FROM t');
+  assert.equal(logged("SELECT 'a -- b', 'second secret' FROM t"), "SELECT '?', '?' FROM t", 'a comment marker inside a literal does not eat the next one');
+  assert.ok(!logged("SELECT 'cut off here").includes('cut off'), 'an unfinished literal is masked too');
+  assert.ok(!logged('SELECT 1 /* never closed secret').includes('secret'), 'an unfinished comment is dropped');
+});
