@@ -80,14 +80,16 @@ test('diff: a level change is one "audio" row for mix.set with before and after 
   assert.deepEqual([items[0].before, items[0].after], [{ voiceDb: 0, musicDb: 0 }, { voiceDb: 2, musicDb: -12 }]);
 });
 
-test('diff row in simple English: "Your voice level: as made to +2 dB"', () => {
+test('diff row in simple English, in the same steps as the controls: "Your voice level: As made to 1 step louder"', () => {
   const before = baseProject();
   const [item] = diffProjects(before, afterCommands(before, { type: 'mix.set', voiceDb: 2, musicDb: -12 }), baseContext()).filter((i) => i.kind === 'audio');
   const summary = diffSummary(item);
   assert.equal(summary.title, 'Change the sound levels');
-  assert.deepEqual(summary.lines, ['Your voice level: as made to +2 dB', 'Music level: as made to -12 dB']);
+  assert.deepEqual(summary.lines, ['Your voice level: As made to 1 step louder', 'Music level: As made to 4 steps quieter']);
   const back = diffSummary({ ...item, before: { sfxDb: -6 }, after: { sfxDb: 0 } });
-  assert.deepEqual(back.lines, ['Sound effects level: -6 dB to as made']);
+  assert.deepEqual(back.lines, ['Sound effects level: 2 steps quieter to As made']);
+  const none = diffSummary({ ...item, before: {}, after: { voiceDb: -6, musicDb: 6, sfxDb: -24 } });
+  assert.doesNotMatch(none.lines.join(' | '), /dB|\d dB|[+-]\d/, 'no dB figures: the same steps wording as the controls');
 });
 
 test('the render reads the mix from the package; no mix = the same settings object as before', () => {

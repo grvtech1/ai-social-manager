@@ -2,6 +2,7 @@
 // suggestion has none, from its editor command. Pure: no DOM, no network, nothing is changed. Every value that comes from the
 // server goes out as text only (the views set it with textContent or the escaping html helper).
 import { EDITOR_SUGGEST as S } from './strings.js';
+import { levelText } from '../v5/features/edit/controls.model.js';
 
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -75,10 +76,9 @@ function cueLines(item) {
   return [fill(S.lines.caption, no) + (was ? `, ${was}` : ''), whole(item.before, S.lines.textBefore), whole(item.after, S.lines.textAfter)];
 }
 
-// Editor 3b: a level trim in dB on top of the track as made; 0 = "as made".
+// Editor 3b: a level trim on top of the track as made, in the same steps wording as the controls (levelText); 0 = "As made".
 const MIX_LABELS = Object.freeze({ voiceDb: 'voice', musicDb: 'music', sfxDb: 'sfx' });
-const trimText = (db) => (!isNum(db) || db === 0 ? S.lines.asMade : fill(S.lines.dB, db > 0 ? `+${db}` : db));
-const mixLines = (was, now) => Object.keys(now).filter((k) => own(MIX_LABELS, k)).map((field) => fill(S.lines.level, S.lines[MIX_LABELS[field]], move(trimText(was[field]), trimText(now[field]))));
+const mixLines = (was, now) => Object.keys(now).filter((k) => own(MIX_LABELS, k)).map((field) => fill(S.lines.level, S.lines[MIX_LABELS[field]], move(levelText(was[field], MIX_LABELS[field]), levelText(now[field], MIX_LABELS[field]))));
 
 function audioLines(item) {
   if (item.channel === 'mix') return mixLines(isObj(item.before) ? item.before : {}, isObj(item.after) ? item.after : {});

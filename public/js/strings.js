@@ -516,7 +516,7 @@ export const EDITOR_SUGGEST = Object.freeze({
     line: 'Line: "{a}"', textBefore: 'Before: "{a}"', textAfter: 'After: "{a}"', caption: 'Caption {a}', captionMoves: 'Caption {a} moves: {b}', captionList: 'Caption list: {a} cues to {b} cues',
     change: '{a}: {b}', beforeAfter: '{a} to {b}', notSet: 'not set', normal: 'normal',
     layout: 'Point layout: {a}', cardStyle: 'Card style: {a}', clip: 'Clip start and end: {a}', motion: 'The card changes place or size',
-    level: '{a} level: {b}', setting: '{a} {b}', music: 'Music', sfx: 'Sound effects', voice: 'Your voice', asMade: 'as made', dB: '{a} dB',
+    level: '{a} level: {b}', setting: '{a} {b}', music: 'Music', sfx: 'Sound effects', voice: 'Your voice',
     partSpeed: 'Speed of this part: {a}', partWords: 'Words: "{a}"',
     pace: 'Pace: {a}', paceLength: 'Video: {a}', pauses: 'Pauses: {a}', speed: '{a}x', seconds: '{a} s', percent: '{a}%',
     videoLength: 'Video length: {a}', lengthPartial: 'Points that are added are not counted.',
