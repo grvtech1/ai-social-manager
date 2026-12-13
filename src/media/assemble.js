@@ -153,13 +153,20 @@ function lutFor(m) {
   return `,lutyuv=${parts.join(':')}`;
 }
 
+/** The 12 ms fades that keep a cut from clicking; none on the side of a speed seam (the sound runs straight on there). */
+const fades = (d, seamIn, seamOut) => [
+  ...(seamIn ? [] : [`afade=t=in:d=${JOIN.fade}`]),
+  ...(seamOut ? [] : [`afade=t=out:st=${Math.max(0, d - JOIN.fade).toFixed(3)}:d=${JOIN.fade}`]),
+];
+
 /**
  * The FFmpeg arguments that join `segments` ([{ file, in, out, f0?, f1?, frames? }], seconds on each file's clock)
  * into `out`. `facts`: takeFacts() of the files; `match`: matchTakes() for them; `speed`: his pace (1–1.05);
- * `batch`: a part of a batched join (Matroska with lossless sound and no B-frames, joined later without
- * re-encoding the picture); `outsideSource`: the files came from outside the app, so each is read as a local MP4 only. Exposed for the tests.
+ * `seamBefore` / `seamAfter`: the part before / after these parts is the same
+ * take carried straight on (a speed seam), so no fade there; `batch`: a part of a batched join (Matroska with lossless
+ * sound and no B-frames, joined later without re-encoding the picture); `outsideSource`: the files came from outside the app, so each is read as a local MP4 only. Exposed for the tests.
  */
-export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false, outsideSource = false } = {}) {
+export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false, outsideSource = false, seamBefore = false, seamAfter = false } = {}) {
   const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
   const inputs = segments.flatMap((s) => ['-threads', String(DECODE_THREADS), '-ss', s.in.toFixed(3), '-t', sourceSeconds(s).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', s.file]);
   // A join with parts at their own speed holds every planned part to its exact frames: a 1x part read with a rounded
@@ -176,9 +183,9 @@ export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}
     const retime = rate !== 1 ? `setpts=(PTS-STARTPTS)/${rate},` : 'setpts=PTS-STARTPTS,';
     const exact = rate !== 1 || batch || (ranged && Number.isInteger(s.frames)) ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
     const picture = `[${k}:v]${retime}${f.hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)}[v${k}]`;
-    const tempo = rate !== 1 ? `atempo=${rate},` : '';
+    const tempo = rate !== 1 ? `atempo=${rate}` : '';
     const sound = f.audio
-      ? `[${k}:a]asetpts=PTS-STARTPTS,aresample=48000:async=1,aformat=sample_rates=48000:channel_layouts=stereo,${tempo}apad=whole_dur=${d.toFixed(3)},atrim=0:${d.toFixed(3)},${m?.db ? `volume=${m.db}dB,` : ''}afade=t=in:d=${JOIN.fade},afade=t=out:st=${Math.max(0, d - JOIN.fade).toFixed(3)}:d=${JOIN.fade}[a${k}]`
+      ? `[${k}:a]${['asetpts=PTS-STARTPTS', 'aresample=48000:async=1', 'aformat=sample_rates=48000:channel_layouts=stereo', ...(tempo ? [tempo] : []), `apad=whole_dur=${d.toFixed(3)}`, `atrim=0:${d.toFixed(3)}`, ...(m?.db ? [`volume=${m.db}dB`] : []), ...fades(d, k > 0 ? s.speedSeam : seamBefore, k < segments.length - 1 ? segments[k + 1].speedSeam : seamAfter)].join(',')}[a${k}]`
       : `anullsrc=r=48000:cl=stereo,atrim=0:${d.toFixed(3)}[a${k}]`;
     return [picture, sound];
   });
@@ -250,7 +257,7 @@ async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, 
     for (let k = 0; k < segments.length; k += size) {
       const part = segments.slice(k, k + size);
       const file = path.join(work, `b${String(files.length).padStart(3, '0')}.mkv`);
-      await run(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true, outsideSource }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0)) });
+      await run(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true, outsideSource, seamBefore: Boolean(segments[k]?.speedSeam), seamAfter: Boolean(segments[k + size]?.speedSeam) }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0)) });
       files.push(file);
     }
     const list = path.join(work, 'list.txt');

@@ -39,7 +39,7 @@ test('sliceEdit: a speed seam is not a picture cut in the window either', () => 
 test('window preview: the window join gets each part\'s own speed', async () => {
   const f = windowFixture();
   const base = handEdit(f.takeA, f.takeB);
-  const sped = { ...base.segments[1], f0: 150, f1: 300, frames: 125, speed: 1.2 };
+  const sped = { ...base.segments[1], f0: 150, f1: 300, frames: 125, speed: 1.2, speedSeam: true };
   const edit = { ...base, segments: [base.segments[0], sped, ...base.segments.slice(2)], seconds: 14.167 };
   const joins = [];
   const deps = {
@@ -60,6 +60,7 @@ test('window preview: the window join gets each part\'s own speed', async () => 
   assert.equal(joins.length, 1);
   const withSpeed = joins[0].segments.filter((s) => s.speed === 1.2);
   assert.equal(withSpeed.length, 1, 'the sped part reaches the window join');
+  assert.equal(withSpeed[0].speedSeam, true, 'and so does its speed seam, so the join adds no fade there');
   assert.ok(joins[0].segments.filter((s) => s.speed === undefined).length >= 1, 'the other parts carry no speed');
   f.db.close();
 });

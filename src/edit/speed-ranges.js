@@ -76,3 +76,10 @@ export function splitBySpeed(seg, ranges) {
     ...(k > 0 ? { speedSeam: true } : {}),
   }));
 }
+
+/** A planned part as the join takes it: its file and frames, its own speed and whether it is a speed seam (no fade there). */
+export const joinPart = (file, s) => ({
+  file, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames,
+  ...(s.speed ? { speed: s.speed } : {}),
+  ...(s.speedSeam ? { speedSeam: true } : {}),
+});

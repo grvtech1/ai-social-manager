@@ -13,6 +13,7 @@ import { takesOf } from './takes-job.js';
 import { rangeSettings } from './editor-range-preview.js';
 import { keepPreview, readKept, rememberRequest } from './editor-window-store.js';
 import { joinTakes, matchFor } from '../media/assemble.js';
+import { joinPart } from '../edit/speed-ranges.js';
 import { PREVIEW, previewSettings, renderContent, sceneLayouts } from '../media/render.js';
 import { parseTranscript, savedTranscript } from '../media/transcript.js';
 import { TRANSCRIPT_CLOCK } from '../cloud/asr-kaggle.js';
@@ -143,7 +144,7 @@ const leftRows = (db, contentId, since) => db.all("SELECT id, dir FROM renders W
 /** Join the window from the original takes into `out` and render it; returns the finished file (moved into `work`). */
 async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, work, deps, log }) {
   const out = path.join(work, 'window.mp4');
-  const onFiles = (segs) => segs.map((s) => ({ file: takeRows[s.takeId].path, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames, ...(s.speed ? { speed: s.speed } : {}) }));
+  const onFiles = (segs) => segs.map((s) => joinPart(takeRows[s.takeId].path, s));
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta?.takeLook?.lufs ?? null]));
   // Colour and loudness nudged as in the whole join (its main take), not as the window's own parts would pick.
   const match = await deps.match({ segments: onFiles(edit.segments), levels });
