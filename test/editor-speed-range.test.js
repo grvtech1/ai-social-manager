@@ -14,7 +14,7 @@ import { addVersion, createContentItem } from '../src/content/store.js';
 import { nowIso } from '../src/core/util.js';
 import { registerEditor } from '../src/web/api-editor.js';
 import { createRouter } from '../src/web/http.js';
-import { baseContext, baseProject, deepFreeze, takeWords } from './edit-diff-helpers.js';
+import { baseContext, baseProject, deepFreeze, takeWords, only, withPackage } from './edit-diff-helpers.js';
 
 const ctx = (extra = {}) => ({ takeWords: takeWords(60), takeLimit: 30, author: 'owner', ...extra });
 const speedOf = (firstWord, lastWord, speed, takeId = 'tk_a') => ({ type: 'speed.range', takeId, firstWord, lastWord, speed });
@@ -119,6 +119,28 @@ test('diff: a speed change of a part is one plain row with its words and both sp
   assert.equal(item.text, 'w8 w9 w10 w11 w12 w13 w14 w15');
   const back = diffProjects(after, run(after, speedOf(8, 15, null)), baseContext()).filter((i) => i.labelKey === 'diff.timing.speed_range');
   assert.deepEqual([back[0].before, back[0].after], [{ speed: 1.2 }, { speed: null }]);
+});
+
+const lengthOf = (before, after) => only(diffProjects(before, after, baseContext()), 'length')[0] ?? null;
+const near = (got, want) => assert.ok(Math.abs(got - want) < 0.002, `${got} is not near ${want}`);
+
+test('diff: the video length line follows a speed change (words 8-15 are 3.9 s of the take; the old render is 48 s)', () => {
+  const before = baseProject();
+  const fast = run(before, speedOf(8, 15, 1.2));
+  const sooner = lengthOf(before, fast);
+  assert.ok(sooner, 'a speed change shows a length line');
+  assert.deepEqual([sooner.lengthBefore, sooner.lengthAfter], [48, 47.35]);
+  near(lengthOf(fast, run(fast, speedOf(8, 15, null))).lengthAfter, 48 + 3.9 * (1 - 1 / 1.2));
+  near(lengthOf(fast, run(fast, speedOf(8, 15, 1.25))).lengthAfter, 48 + 3.9 * (1 - 1 / 1.2) - 3.9 * (1 - 1 / 1.25));
+  assert.equal(lengthOf(fast, fast), null, 'no change, no line');
+});
+
+test('diff: a part at its own speed is not scaled by a new pace', () => {
+  const before = baseProject();
+  const paced = (project) => withPackage(project, (p) => { p.takePlan.speed = 1.04; });
+  near(lengthOf(before, paced(run(before, speedOf(8, 15, 1.2)))).lengthAfter, 48 / 1.04 + 3.9 * (1 / 1.2 - 1 / 1.04));
+  const fast = run(before, speedOf(8, 15, 1.2));
+  near(lengthOf(fast, paced(fast)).lengthAfter, 48 / 1.04 + (3.9 / 1.2) * (1 - 1 / 1.04));
 });
 
 test('diff row text: simple English with the words and normal or the speed on each side', () => {

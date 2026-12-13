@@ -63,6 +63,16 @@ test('clock: times after cuts and speed; the sped sentence is shorter by its spe
   assert.deepEqual(outputClock(plain, { rules: RULES, speed: 1.04 }).starts, before.starts.map((s) => (s === null ? null : s / 1.04)), 'no range: as before');
 });
 
+test('clock: a pause is sped only inside one range; two separate ranges at the same speed keep the pause between them at the pace', () => {
+  const one = outputClock(docWith([sped(3, 6, 1.2)]), { rules: RULES, speed: 1 });
+  const two = outputClock(docWith([sped(3, 4, 1.2), sped(5, 6, 1.2)]), { rules: RULES, speed: 1 });
+  const gap = WORDS[5].start - WORDS[4].end;
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+  near(one.starts[5] - one.starts[4], (WORDS[4].end - WORDS[4].start + gap) / 1.2);
+  near(two.starts[5] - two.starts[4], (WORDS[4].end - WORDS[4].start) / 1.2 + gap);
+  near(two.starts[4] - two.starts[3], (WORDS[3].end - WORDS[3].start + (WORDS[4].start - WORDS[3].end)) / 1.2);
+});
+
 test('play: a sped run is its own span with its rate; rateAt gives the rate at a time, else the pace', () => {
   const spans = playSpans(docWith([sped(9, 12, 1.2)]));
   assert.deepEqual(spans.map((s) => [s.from, s.to, s.rate ?? 1]), [
@@ -87,6 +97,7 @@ test('player: the video plays each span at its rate and keeps his pitch', () => 
   frame();
   assert.equal(video.playbackRate, 1.2);
   assert.equal(video.preservesPitch, true);
+  assert.equal(video.webkitPreservesPitch, true, 'the older WebKit name too');
   video.currentTime = WORDS[14].start;
   frame();
   assert.equal(video.playbackRate, 1);

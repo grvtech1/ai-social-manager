@@ -15,7 +15,7 @@ export function pauseRules(scale = 1) {
 /**
  * { starts: [output start or null per word], end, pace, rates: [each word's playback rate] }: where each kept word
  * starts on the output clock, and the length. A word in a part with its own speed (phase 1, doc word.speed) plays at
- * that speed, and so does the pause between two words of that part; everything else plays at the pace.
+ * that speed, and so does the pause between two words of that same part (not between two separate parts); everything else plays at the pace.
  */
 export function outputClock(doc, { rules = FACE, speed = 1 } = {}) {
   const pace = Number(speed) >= 1 ? Number(speed) : 1;
@@ -29,7 +29,7 @@ export function outputClock(doc, { rules = FACE, speed = 1 } = {}) {
   const starts = words.map((w) => {
     if (!w.kept) return null;
     const gap = prev ? Math.max(0, gapBefore(w, prev)) : 0;
-    if (prev && w.speed && prev.speed === w.speed) fast += gap / w.speed;
+    if (prev && w.speed && prev.part === w.part) fast += gap / w.speed;
     else base += gap;
     const at = base / pace + fast;
     const length = Math.max(0, w.end - w.start);

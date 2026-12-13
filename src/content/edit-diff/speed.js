@@ -40,3 +40,19 @@ export function diffSpeedRanges(before, after, ctx) {
     before: { speed: run.was }, after: { speed: run.now },
   })));
 }
+
+const rangeSeconds = (r) => Math.max(0, r.to - r.from);
+const sum = (list, one) => list.reduce((n, r) => n + one(r), 0);
+
+/**
+ * What the speed ranges add to the video's length (seconds) over the clock that scales everything by the pace: a part
+ * at its own speed lasts its take seconds over that speed and is never scaled by the pace. `ratio` = old pace over new
+ * pace, `newPace` = the new pace. Each old range (inside the render's length, scaled by `ratio` there) goes back to the
+ * pace, each new range then moves from the pace to its own speed.
+ */
+export function speedLengthShift(before, after, { ratio, newPace }) {
+  const [was, now] = [before, after].map((pkg) => pkg.takePlan?.speedRanges ?? []);
+  const back = sum(was, (r) => rangeSeconds(r) * (1 / newPace - ratio / r.speed));
+  const forth = sum(now, (r) => rangeSeconds(r) * (1 / r.speed - 1 / newPace));
+  return back + forth;
+}

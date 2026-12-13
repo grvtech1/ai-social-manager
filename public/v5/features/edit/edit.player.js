@@ -11,6 +11,7 @@ export function createPlayer({ video, spans, onTime, onState, signal, frames = g
   let raf = 0;
   // A part he sped up plays at its speed here too, his voice at its own pitch (as the join's atempo keeps it).
   video.preservesPitch = true;
+  video.webkitPreservesPitch = true;
   const tick = () => {
     raf = 0;
     if (video.paused) return;
