@@ -36,13 +36,37 @@ test('golden: all-zero trims and an empty mix are the same as no mix', () => {
   }
 });
 
-test('music -12 dB and voice +2 dB: music level adds, voice gain only on the voice (not the ducking key)', () => {
-  const graph = audioMixGraph({ production: production({ mix: { voiceDb: 2, musicDb: -12 } }), total: 30, loud, music: true, sounds: [] });
+test('music -12 dB and voice -2 dB: music level adds, voice gain only on the voice (not the ducking key)', () => {
+  const graph = audioMixGraph({ production: production({ mix: { voiceDb: -2, musicDb: -12 } }), total: 30, loud, music: true, sounds: [] });
   assert.match(graph, /\[2:a\]aresample=48000,volume=-34dB,afade/);
   assert.match(graph, /asplit=2\[vo\]\[sc\]/);
-  assert.match(graph, /\[vo\]volume=2dB\[vt\];\[vt\]\[duck\]amix=inputs=2/);
+  assert.match(graph, /\[vo\]volume=-2dB\[vt\];\[vt\]\[duck\]amix=inputs=2/);
   assert.match(graph, /\[m\]\[sc\]sidechaincompress/, 'the ducking key is the untrimmed voice');
   assert.ok(graph.endsWith(`;[pre]${LIM}[a]`));
+});
+
+test('a louder voice never gets gain before the limiter: voice +4 lowers the music and the effects by 4 instead', () => {
+  const graph = audioMixGraph({ production: production({ mix: { voiceDb: 4, musicDb: -3, sfxDb: -6 } }), total: 30, loud, music: true, sounds: SOUNDS });
+  assert.match(graph, /\[2:a\]aresample=48000,volume=-29dB,afade/, 'music -22 -3 -4');
+  assert.equal((graph.match(/volume=-13dB,asplit/g) ?? []).length, 2, 'effects -3 -6 -4');
+  assert.doesNotMatch(graph, /\[vo\]volume=/, 'no gain on the voice');
+  assert.match(graph, /\[vo\]\[duck\]amix=inputs=2/);
+});
+
+test('a louder voice with no trims on the others: music and effects fall by the same amount', () => {
+  const graph = audioMixGraph({ production: production({ mix: { voiceDb: 6 } }), total: 30, loud, music: true, sounds: SOUNDS });
+  assert.match(graph, /\[2:a\]aresample=48000,volume=-28dB,afade/);
+  assert.equal((graph.match(/volume=-9dB,asplit/g) ?? []).length, 2);
+});
+
+test('the lowered music and effects stay inside their ranges; voice only or no music or effects drops a positive voice trim', () => {
+  const low = audioMixGraph({ production: production({ mix: { voiceDb: 6, musicDb: -24, sfxDb: -24 } }), total: 30, loud, music: true, sounds: SOUNDS });
+  assert.match(low, /\[2:a\]aresample=48000,volume=-46dB,afade/, 'music trim stays -24 (not -30)');
+  assert.equal((low.match(/volume=-27dB,asplit/g) ?? []).length, 2, 'effects trim stays -24');
+  assert.equal(audioMixGraph({ production: production({ mix: { voiceDb: 6 } }), total: 30, loud, music: false, sounds: [] }), GOLDEN_VOICE);
+  const fxOnly = audioMixGraph({ production: production({ mix: { voiceDb: 2 } }), total: 30, loud, music: false, sounds: SOUNDS });
+  assert.doesNotMatch(fxOnly, /volume=2dB/);
+  assert.equal((fxOnly.match(/volume=-5dB,asplit/g) ?? []).length, 2);
 });
 
 test('effects trim adds to the effects level; voice trim with no music sits after the measured gain', () => {
@@ -59,22 +83,46 @@ test('mixTrims clamps to the safe range and ignores anything that is not a numbe
   assert.deepEqual(mixTrims({ voiceDb: -2.26, musicDb: Number.NaN, sfxDb: 3 }), { voice: -2.3, music: 0, sfx: 3 });
 });
 
-test('ffmpeg runs the trimmed graph, and the voice-vs-music balance moves the expected way', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+const NEEDS_FFMPEG = { skip: !ffmpegVersion() && 'FFmpeg not installed' };
+
+// Renders the voice (300 Hz) + music (3 kHz) pair through the graph; returns its true peak and the two bands' loudness
+// (the music alone through a high-pass, the voice alone through a low-pass). `voiceGain` is in dB on the 1/8 sine.
+async function renderPair(dir, mix, out, voiceGain = 0) {
+  const graph = audioMixGraph({ production: production({ mix, music: { volumeDb: -10 } }), total: 2, loud: 'volume=0dB', music: true, sounds: [] });
+  await ffmpeg(['-y', '-i', 'v.wav', '-i', 'v.wav', '-i', 'm.wav', '-filter_complex', graph, '-map', '[a]', '-t', '2', out], { cwd: dir });
+  const band = async (f) => { const tmp = path.join(dir, `b-${f}-${out}`); await ffmpeg(['-y', '-i', out, '-af', f, tmp], { cwd: dir }); return (await audioStats(tmp)).integratedLufs; };
+  return { peak: (await audioStats(path.join(dir, out))).truePeakDbfs, music: await band('highpass=f=1500,highpass=f=1500'), voice: await band('lowpass=f=600,lowpass=f=600'), voiceGain };
+}
+
+async function makePair(dir, voiceDb) {
+  await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=300:duration=2:sample_rate=48000', '-af', `volume=${voiceDb}dB`, '-ac', '1', 'v.wav'], { cwd: dir });
+  await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=3000:duration=2:sample_rate=48000', '-af', 'volume=8dB', '-ac', '2', 'm.wav'], { cwd: dir });
+}
+
+test('ffmpeg runs the trimmed graph, and the voice-vs-music balance moves the expected way', NEEDS_FFMPEG, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mix-'));
   try {
-    await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=300:duration=2:sample_rate=48000', '-ac', '1', 'v.wav'], { cwd: dir });
-    await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=3000:duration=2:sample_rate=48000', '-ac', '2', 'm.wav'], { cwd: dir });
-    const run = async (mix, out) => {
-      const graph = audioMixGraph({ production: production({ mix, music: { volumeDb: -10 } }), total: 2, loud: 'volume=0dB', music: true, sounds: [] });
-      await ffmpeg(['-y', '-i', 'v.wav', '-i', 'v.wav', '-i', 'm.wav', '-filter_complex', graph, '-map', '[a]', '-t', '2', out], { cwd: dir });
-      // the 3 kHz music measured alone through a high-pass, the 300 Hz voice through a low-pass
-      const band = async (f) => { const tmp = path.join(dir, `b-${f}-${out}`); await ffmpeg(['-y', '-i', out, '-af', f, tmp], { cwd: dir }); return (await audioStats(tmp)).integratedLufs; };
-      return { music: await band('highpass=f=1500,highpass=f=1500'), voice: await band('lowpass=f=600,lowpass=f=600') };
-    };
-    const plain = await run(undefined, 'a.wav');
-    const moved = await run({ voiceDb: 2, musicDb: -12 }, 'b.wav');
-    assert.ok(moved.voice - plain.voice > 1.5, `voice rose ${moved.voice - plain.voice}`);
+    await makePair(dir, 0);
+    const plain = await renderPair(dir, undefined, 'a.wav');
+    const moved = await renderPair(dir, { voiceDb: -2, musicDb: -12 }, 'b.wav');
+    assert.ok(plain.voice - moved.voice > 1.5, `voice fell ${plain.voice - moved.voice}`);
     assert.ok(plain.music - moved.music > 10, `music fell ${plain.music - moved.music}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ffmpeg: a loud voice at +6 stays under the limiter and still stands 6 dB further above the music', NEEDS_FFMPEG, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mix-'));
+  try {
+    await makePair(dir, 16); // a 300 Hz voice near full scale (0.79), -3 dB in the stereo fold, so +6 would pass the limiter
+    const plain = await renderPair(dir, undefined, 'a.wav');
+    const louder = await renderPair(dir, { voiceDb: 6 }, 'b.wav');
+    const ceiling = 20 * Math.log10(0.79);
+    assert.ok(louder.peak <= ceiling + 0.2, `true peak ${louder.peak} dBFS, ceiling ${ceiling.toFixed(2)}`);
+    assert.ok(louder.peak < ceiling - 1, `the limiter is not squashing the voice: true peak ${louder.peak} dBFS, ceiling ${ceiling.toFixed(2)}`);
+    const gap = (r) => r.voice - r.music;
+    assert.ok(Math.abs(gap(louder) - gap(plain) - 6) < 1.2, `voice minus music moved ${(gap(louder) - gap(plain)).toFixed(2)} dB`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

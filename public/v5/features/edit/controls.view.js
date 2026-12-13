@@ -23,9 +23,9 @@ function levelRow([key, name], value, on) {
 <button type="button" class="btn sm" data-mix="${key}-up" aria-label="${fmt(E.louderOf, { name })}"${off(max)}>${E.louder}</button></div>`;
 }
 
-/** mix = { voice, music, sfx } dB; on = { music, sfx } (his voice is always there). */
+/** mix = { voice, music, sfx } dB; on = { music, sfx } (the voice buttons need one of them: a louder voice lowers the others). */
 export function soundView({ mix, on }) {
-  const has = { voice: true, ...on };
-  const notes = [!has.music ? E.noMusic : '', !has.sfx ? E.noSfx : '', E.soundNote].filter(Boolean).map((t) => html`<p class="enote">${t}</p>`);
+  const has = { voice: Boolean(on.music || on.sfx), ...on }; // a louder voice lowers the music and effects, so it needs one
+  const notes = [!has.voice ? E.noBalance : '', !has.music ? E.noMusic : '', !has.sfx ? E.noSfx : '', E.soundNote].filter(Boolean).map((t) => html`<p class="enote">${t}</p>`);
   return html`<div class="emix"><p>${E.sound}</p>${ROWS.map((row) => levelRow(row, mix[row[0]], has[row[0]]))}${notes}</div>`;
 }

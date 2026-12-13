@@ -27,7 +27,7 @@ function soundsGraph(sounds, production, total, trim) {
  * @returns {string} ends in [a]
  */
 export function audioMixGraph({ production, total, loud, music = false, sounds = [] }) {
-  const trim = mixTrims(production.mix);
+  const trim = graphTrims(production.mix);
   // The voice trim is on the voice itself, never on the ducking key, so the music ducks exactly as before.
   const voicePad = trim.voice ? `[vo]volume=${trim.voice}dB[vt];[vt]` : '[vo]';
   const voice = music
@@ -46,6 +46,18 @@ const clampDb = (value, { min, max }) => (Number.isFinite(value) ? Math.round(Ma
 
 /** { voice, music, sfx } in dB from editSettings.mix, clamped to MIX_RANGE (a stored value is never trusted). */
 export const mixTrims = (mix) => ({ voice: clampDb(mix?.voiceDb, MIX_RANGE.voice), music: clampDb(mix?.musicDb, MIX_RANGE.music), sfx: clampDb(mix?.sfxDb, MIX_RANGE.sfx) });
+
+/**
+ * The trims the graph really applies. A louder voice (+n) never gets gain before the limiter (that would squash its
+ * peaks): it lowers the music and the effects by n instead, each kept inside its range (music and effects already at
+ * -24 stay there). A quieter voice is applied as it is.
+ */
+export function graphTrims(mix) {
+  const trim = mixTrims(mix);
+  const lift = Math.max(0, trim.voice);
+  if (!lift) return trim;
+  return { voice: 0, music: clampDb(trim.music - lift, MIX_RANGE.music), sfx: clampDb(trim.sfx - lift, MIX_RANGE.sfx) };
+}
 
 // A level plus its trim; the level itself (same number, same text) when there is no trim.
 const plusDb = (level, trim) => (trim ? Math.round((level + trim) * 100) / 100 : level);

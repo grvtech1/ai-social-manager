@@ -97,3 +97,13 @@ test('screenState carries the mix, the caption place and which sounds this video
   assert.equal(s.place, 'middle');
   assert.deepEqual(s.sound, { music: true, sfx: true });
 });
+
+test('soundView: with neither music nor effects the voice buttons are off, with a plain note (a louder voice lowers the others)', () => {
+  const none = String(soundView({ mix: { voice: 0, music: 0, sfx: 0 }, on: { music: false, sfx: false } }));
+  assert.match(none, /data-mix="voice-up"[^>]*disabled/);
+  assert.match(none, /data-mix="voice-down"[^>]*disabled/);
+  assert.match(none, /No music or effects to balance your voice against\./);
+  const music = String(soundView({ mix: { voice: 0, music: 0, sfx: 0 }, on: { music: true, sfx: false } }));
+  assert.doesNotMatch(music, /data-mix="voice-(up|down)"[^>]*disabled/);
+  assert.doesNotMatch(music, /to balance your voice against/);
+});

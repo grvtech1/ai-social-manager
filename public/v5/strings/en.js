@@ -247,6 +247,7 @@ export const STRINGS = Object.freeze({
     dB: '{n} dB',
     noMusic: 'This video has no music.',
     noSfx: 'Sound effects are off for this video.',
+    noBalance: 'No music or effects to balance your voice against.',
     soundNote: 'The finished video keeps the same overall loudness. Preview this section to hear it.',
     noTake: 'Upload your recording to start your edit.',
     upload: 'Upload your recording',
