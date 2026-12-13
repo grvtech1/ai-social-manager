@@ -5,6 +5,8 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { visibleLines } from './doc.model.js';
 import { lineTime, clockText } from './clock.model.js';
+import { lineSpeed, speedLine } from './speed.model.js';
+import { speedView } from './speed.view.js';
 
 const E = STRINGS.edit;
 export const LOOK_CLASS = Object.freeze({ text: 'lk-text', '3d': 'lk-3d', screen: 'lk-screen', paper: 'lk-paper' });
@@ -55,7 +57,11 @@ const offerView = () => html`<div class="confirm" role="alert"><b>${E.leaveOutWh
 export function docView(doc, { tab = 'all', clock, selected = null, focusLine = null, offer = null, error = '', locked = false } = {}) {
   const tabs = TABS.map(([key, name, countKey]) => html`<button type="button" role="tab" aria-selected="${key === tab ? 'true' : 'false'}" data-tab="${key}"${key === tab ? '' : html` tabindex="-1"`}>${name} <span class="ct">${doc.counts[countKey]}</span></button>`);
   const lines = visibleLines(doc, tab);
+  // On the phone the side panel sits under the whole document, so the chosen sentence's speed row also sits right
+  // under it here (edit.css shows this copy only on the phone and hides the panel's copy there).
+  const sped = speedLine(doc, selected);
+  const speedUnder = (l) => (sped && l.k === sped.k ? html`<div class="spd-inline">${speedView({ current: lineSpeed(doc, sped) })}</div>` : '');
   return html`<div class="tools"><div class="seg" role="tablist" aria-label="${E.tabs}">${tabs}</div><span class="muted note">${E.timesNote}</span></div>
 ${offer ? offerView() : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}
-<div class="tx" role="tabpanel">${lines.length ? lines.map((l) => lineView(doc, l, { clock, selected, focusLine, locked })) : html`<p class="muted">${E.noLines}</p>`}</div>`;
+<div class="tx" role="tabpanel">${lines.length ? lines.map((l) => html`${lineView(doc, l, { clock, selected, focusLine, locked })}${speedUnder(l)}`) : html`<p class="muted">${E.noLines}</p>`}</div>`;
 }

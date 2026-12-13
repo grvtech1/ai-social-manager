@@ -9,6 +9,7 @@ import { createPlayer } from '../public/v5/features/edit/edit.player.js';
 import { SPEEDS, lineSpeed, speedCommand, speedLine } from '../public/v5/features/edit/speed.model.js';
 import { speedView } from '../public/v5/features/edit/speed.view.js';
 import { insertPanelView } from '../public/v5/features/edit/insert-panel.view.js';
+import { docView } from '../public/v5/features/edit/doc.view.js';
 import { PKG, TAKE, TAKE_ID, RULES, WORDS, withPlan } from './v5-edit-fixture.js';
 
 const sped = (first, last, speed) => ({ takeId: TAKE_ID, firstWord: first, lastWord: last, from: WORDS[first].start, to: WORDS[last].end, speed });
@@ -121,4 +122,24 @@ test('panel: a chosen sentence or insert shows the speed buttons; nothing chosen
   assert.match(String(insertPanelView({ doc: fast, clock, selected: { insert: 1 } })), /data-speed="1\.25" aria-pressed="true"/);
   assert.match(String(insertPanelView({ doc: plain, clock: outputClock(plain, { rules: RULES }), selected: { line: 0 } })), /data-speed="normal" aria-pressed="true"/);
   assert.doesNotMatch(String(insertPanelView({ doc: plain, clock, selected: null })), /data-speed/);
+});
+
+test('panel: the speed buttons come before the big look tiles, for a sentence and for an insert', () => {
+  const clock = outputClock(plain, { rules: RULES });
+  for (const selected of [{ line: 0 }, { insert: 1 }]) {
+    const out = String(insertPanelView({ doc: plain, clock, selected }));
+    assert.ok(out.indexOf('class="spd"') > 0, JSON.stringify(selected));
+    assert.ok(out.indexOf('class="spd"') < out.indexOf('class="opts"'), `speed above the looks for ${JSON.stringify(selected)}`);
+  }
+});
+
+test('doc: one speed row right under the chosen sentence (the phone shows it, CSS hides it on wider screens)', () => {
+  const fast = docWith([sped(9, 12, 1.25)]);
+  const clock = outputClock(fast, { rules: RULES, speed: 1 });
+  const out = String(docView(fast, { clock, selected: { insert: 1 } }));
+  assert.equal((out.match(/class="spd-inline"/g) || []).length, 1);
+  assert.match(out, new RegExp(`data-line="${L2}"(?:(?!data-line=)[^])*</p><div class="spd-inline"><div class="spd">`), 'directly after the sentence the insert is in');
+  assert.match(out, /class="spd-inline">[^]*data-speed="1\.25" aria-pressed="true"/);
+  assert.doesNotMatch(String(docView(plain, { clock, selected: null })), /data-speed/, 'nothing chosen');
+  assert.doesNotMatch(String(docView(plain, { clock, selected: { line: 1 } })), /data-speed/, 'a retake has no speed');
 });

@@ -347,6 +347,27 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
+  it('on a phone the speed row sits right under the chosen sentence (the panel copy is hidden) and saves', async () => {
+    await openEdit(ids.main, 390, 844);
+    const line = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].find((l) => l.querySelectorAll(".w:not(.cut)").length >= 4)?.dataset.line)');
+    await click(`[data-goline="${line}"]`);
+    const row = `.ln[data-line="${line}"] + .spd-inline`;
+    await wait(`document.querySelector('${row} [data-speed="1.2"]') !== null`);
+    assert.equal(await evalJs('document.querySelectorAll(".tx .spd-inline").length'), 1);
+    assert.equal(await evalJs('getComputedStyle(document.querySelector(".eins .spd")).display'), 'none', 'no second copy far below');
+    assert.equal(await evalJs(`[...document.querySelectorAll('${row} [data-speed]')].every((b) => b.getBoundingClientRect().width > 20)`), true, 'four visible buttons');
+    const gap = await evalJs(`document.querySelector('${row}').getBoundingClientRect().top - document.querySelector('.ln[data-line="${line}"]').getBoundingClientRect().bottom`);
+    assert.ok(gap >= 0 && gap < 40, `right under the sentence (gap ${gap}px)`);
+    assert.ok(await evalJs('document.documentElement.scrollWidth <= 390'), 'nothing wider than the screen');
+    await click(`${row} [data-speed="1.2"]`);
+    await wait(`document.querySelector('${row} [data-speed="1.2"]')?.getAttribute("aria-pressed") === "true"`);
+    assert.equal((await draftOf(ids.main)).project.package.takePlan.speedRanges?.[0]?.speed, 1.2);
+    await click(`${row} [data-speed="normal"]`);
+    await wait(`document.querySelector('${row} [data-speed="normal"]')?.getAttribute("aria-pressed") === "true"`);
+    assert.equal((await draftOf(ids.main)).project.package.takePlan.speedRanges, undefined);
+    assert.deepEqual(errors, []);
+  });
+
   it('Space plays the take from the first kept word and skips cuts; Space again pauses', async () => {
     await openEdit(ids.main);
     await evalJs('document.activeElement?.blur()');

@@ -37,12 +37,12 @@ export function insertPanelView({ doc, clock, selected }) {
     const span = insertSpan(doc, clock, ins);
     const words = doc.words.slice(ins.fromWord, ins.toWord + 1).map((w) => w.text).join(' ');
     return html`<div class="ih"><b>${fmt(E.insert, { n: ins.n })}</b><span class="tm">${span ? `${clockText(span.from)} - ${clockText(span.to)}` : E.allCut}</span></div>
-<p class="quote">"${words}"</p>${ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : ''}${looksView(ins.look)}${speedOf(doc, selected)}`;
+<p class="quote">"${words}"</p>${ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : ''}${speedOf(doc, selected)}${looksView(ins.look)}`;
   }
   const line = Number.isInteger(selected?.line) ? doc.lines[selected.line] : null;
   if (line && line.kind === 'kept') {
     const words = line.words.filter((i) => doc.words[i].kept).map((i) => doc.words[i].text).join(' ');
-    return html`<div class="ih"><b>${fmt(E.lineTitle, { at: clockText(lineTime(doc, clock, line)) })}</b></div><p class="quote">"${words}"</p>${looksView('none')}${speedOf(doc, selected)}`;
+    return html`<div class="ih"><b>${fmt(E.lineTitle, { at: clockText(lineTime(doc, clock, line)) })}</b></div><p class="quote">"${words}"</p>${speedOf(doc, selected)}${looksView('none')}`;
   }
   return html`<p class="muted pickline">${E.pickLine}</p>`;
 }
