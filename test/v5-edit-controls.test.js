@@ -115,6 +115,17 @@ test('soundView: with neither music nor effects the voice buttons are off, with 
   assert.doesNotMatch(music, /to balance your voice against/);
 });
 
+test('soundView: with no music or effects a stored voice level can still be taken back toward As made, not moved further away', () => {
+  const view = (voice) => String(soundView({ mix: { voice, music: 0, sfx: 0 }, on: { music: false, sfx: false } }));
+  const quiet = view(-3);
+  assert.doesNotMatch(quiet, /data-mix="voice-up"[^>]*disabled/, 'voice at -3: Louder moves toward 0, so it stays on');
+  assert.match(quiet, /data-mix="voice-down"[^>]*disabled/, 'voice at -3: Quieter moves away, so it is off');
+  const loud = view(2);
+  assert.doesNotMatch(loud, /data-mix="voice-down"[^>]*disabled/, 'voice at +2: Quieter moves toward 0, so it stays on');
+  assert.match(loud, /data-mix="voice-up"[^>]*disabled/, 'voice at +2: Louder moves away, so it is off');
+  assert.match(loud, /No music or effects to balance your voice against\./, 'the note stays');
+});
+
 // A DOM-like slot: querySelector over a list of { sel, disabled, dataset } buttons.
 const fakeSlot = (buttons) => ({ querySelector: (sel) => buttons.find((b) => b.sel === sel) ?? null });
 const btn = (mix, disabled) => ({ sel: `[data-mix="${mix}"]`, disabled, dataset: { mix } });

@@ -16,11 +16,12 @@ export function placeView(place) {
 
 function levelRow([key, name], value, on) {
   const { min, max } = MIX_LIMITS[key];
-  const off = (limit) => (!on || value === limit ? html` disabled` : '');
+  // With no such sound the buttons are off, except one that moves a stored level back toward "As made" (0).
+  const off = (limit, toward) => (value === limit || (!on && !toward) ? html` disabled` : '');
   return html`<div class="mixrow"><span class="mixname">${name}</span>
-<button type="button" class="btn sm" data-mix="${key}-down" aria-label="${fmt(E.quieterOf, { name })}"${off(min)}>${E.quieter}</button>
+<button type="button" class="btn sm" data-mix="${key}-down" aria-label="${fmt(E.quieterOf, { name })}"${off(min, value > 0)}>${E.quieter}</button>
 <output class="mixval" id="e-mix-${key}" aria-live="polite">${levelText(value, key)}</output>
-<button type="button" class="btn sm" data-mix="${key}-up" aria-label="${fmt(E.louderOf, { name })}"${off(max)}>${E.louder}</button></div>`;
+<button type="button" class="btn sm" data-mix="${key}-up" aria-label="${fmt(E.louderOf, { name })}"${off(max, value < 0)}>${E.louder}</button></div>`;
 }
 
 /** mix = { voice, music, sfx } dB; on = { music, sfx } (the voice buttons need one of them: a louder voice lowers the others). */
