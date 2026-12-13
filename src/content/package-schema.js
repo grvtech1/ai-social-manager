@@ -172,6 +172,8 @@ const wordRangeSchema = z.object({ firstWord: wordIndex, lastWord: wordIndex, fr
   .refine(r => r.lastWord >= r.firstWord && r.to > r.from, 'A word range must end after it starts');
 /** The most speed ranges a video holds (all takes together). */
 export const MAX_SPEED_RANGES = 100;
+/** The most words all speed ranges of a video cover together: 120 for each range it may hold. */
+export const MAX_SPEED_WORDS = MAX_SPEED_RANGES * 120;
 const rangeSpeed = z.union(RANGE_SPEEDS.map((s) => z.literal(s)));
 /** The looks an insert over his words can have (P1C). */
 export const INSERT_LOOKS = Object.freeze(['text', '3d', 'screen', 'paper']);
@@ -552,6 +554,7 @@ export function validatePackage(pkg) {
   }
   const speedRanges = [...(p.takePlan?.speedRanges ?? [])].sort((a, b) => a.takeId.localeCompare(b.takeId) || a.firstWord - b.firstWord);
   if (speedRanges.some((r, i) => i && r.takeId === speedRanges[i - 1].takeId && r.firstWord <= speedRanges[i - 1].lastWord)) issues.push({path:'takePlan.speedRanges',message:'speed ranges of one take must not overlap'});
+  if (speedRanges.reduce((n, r) => n + r.lastWord - r.firstWord + 1, 0) > MAX_SPEED_WORDS) issues.push({path:'takePlan.speedRanges',message:`speed ranges may cover at most ${MAX_SPEED_WORDS} words in all`});
   const knownLines = new Set((p.takePlan?.lines ?? []).map(l => l.id));
   if ((p.takePlan?.lineChoices ?? []).some(c => !knownLines.has(c.lineId))) issues.push({path:'takePlan.lineChoices',message:'a line choice must belong to the current take plan'});
   const transforms=p.editSettings?.transforms ?? [];

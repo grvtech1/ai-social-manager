@@ -44,10 +44,10 @@ test('joinArgs: a part speed replaces the pace (never multiplies); the pace stil
   assert.doesNotMatch(graph, /1\.3125/);
 });
 
-test('joinTakes refuses a part speed outside 1 to 1.25 before running FFmpeg', async () => {
+test('joinTakes refuses a part speed that is not 1, 1.15, 1.2 or 1.25 before running FFmpeg', async () => {
   let ran = false;
   const run = async () => { ran = true; };
-  await assert.rejects(joinTakes({ segments: [{ file: 'a.mp4', in: 0, out: 1, speed: 1.5 }], out: 'o.mp4', run }), /speed must be from 1x to 1.25x/);
+  await assert.rejects(joinTakes({ segments: [{ file: 'a.mp4', in: 0, out: 1, speed: 1.5 }], out: 'o.mp4', run }), /speed must be 1x, 1.15x, 1.2x or 1.25x/);
   assert.equal(ran, false);
 });
 

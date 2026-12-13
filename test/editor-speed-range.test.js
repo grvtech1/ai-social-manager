@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEditorCommand, createEditProject, parseEditorCommand, sameProject } from '../src/content/edit-project.js';
-import { validatePackage } from '../src/content/package-schema.js';
+import { MAX_SPEED_RANGES, MAX_SPEED_WORDS, validatePackage } from '../src/content/package-schema.js';
 import { carryWordEdits } from '../src/content/word-edits-carry.js';
 import { diffProjects } from '../src/content/edit-diff/index.js';
 import { diffSummary } from '../public/js/editor-suggest-model.js';
@@ -82,6 +82,17 @@ test('the package refuses overlapping or bad ranges of one take', () => {
   assert.ok(!withRanges([r, { ...r, firstWord: 15, lastWord: 20, from: 7.5, to: 10.4 }]).ok, 'overlap');
   assert.ok(!withRanges([{ ...r, speed: 1.3 }]).ok, 'a speed he cannot choose');
   assert.ok(!withRanges([]).ok, 'no empty list');
+});
+
+test('the package holds a limited number of sped words in all (as it holds a limited number of ranges)', () => {
+  const pkg = baseProject().package;
+  const withRanges = (speedRanges) => validatePackage({ ...pkg, takePlan: { ...pkg.takePlan, speedRanges } });
+  const range = (takeId, firstWord, lastWord) => ({ takeId, firstWord, lastWord, from: firstWord, to: lastWord + 1, speed: 1.2 });
+  assert.equal(MAX_SPEED_WORDS, MAX_SPEED_RANGES * 120);
+  assert.ok(withRanges([range('tk_a', 0, MAX_SPEED_WORDS - 1)]).ok, 'exactly the limit is fine');
+  const over = withRanges([range('tk_a', 0, MAX_SPEED_WORDS - 1), range('tk_b', 0, 0)]);
+  assert.equal(over.ok, false);
+  assert.ok(over.issues.some((i) => i.path === 'takePlan.speedRanges' && /words/.test(i.message)), JSON.stringify(over.issues));
 });
 
 test('carry onto a new plan: ranges whose words are the same stay, the rest are dropped and named', () => {

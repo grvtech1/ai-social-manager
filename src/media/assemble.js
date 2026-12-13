@@ -241,7 +241,7 @@ export async function matchFor({ segments, levels = {}, outsideSource = false })
 function checkPartSpeeds(segments) {
   for (const s of segments) {
     if (s.speed === undefined || s.speed === null) continue;
-    try { checkedRangeSpeed(s.speed); } catch (err) { throw new AppError('invalid', err.message); }
+    checkedRangeSpeed(s.speed);
   }
 }
 

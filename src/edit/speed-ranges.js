@@ -1,6 +1,7 @@
 // Pure: parts of his takes he chose to play faster (takePlan.speedRanges, made by the editor's `speed.range`).
 // A range's speed replaces the whole-video pace for that part (never multiplies it); his voice keeps its pitch
 // (the join uses atempo, never a pitch change). Every function returns new objects; no input is changed.
+import { invalid } from '../core/errors.js';
 import { FPS } from './cut.js';
 import { fitsWords } from './word-times.js';
 
@@ -11,11 +12,11 @@ export const RANGE_SPEED = Object.freeze({ min: 1, max: 1.25 });
 
 const EPS = 1e-6;
 
-/** A plain refusal when a part's speed is outside RANGE_SPEED. */
+/** A plain refusal (an AppError) when a part's speed is not 1x or one of RANGE_SPEEDS. */
 export function checkedRangeSpeed(speed) {
-  const n = Number(speed);
-  if (!Number.isFinite(n) || n < RANGE_SPEED.min - 1e-9 || n > RANGE_SPEED.max + 1e-9) {
-    throw new Error(`A part's speed must be from ${RANGE_SPEED.min}x to ${RANGE_SPEED.max}x (got ${speed})`);
+  const n = typeof speed === 'number' ? speed : NaN;
+  if (n !== RANGE_SPEED.min && !RANGE_SPEEDS.includes(n)) {
+    throw invalid(`A part's speed must be 1x, ${RANGE_SPEEDS.map((s) => `${s}x`).join(', ').replace(/, ([^,]*)$/, ' or $1')} (got ${speed})`);
   }
   return n;
 }
