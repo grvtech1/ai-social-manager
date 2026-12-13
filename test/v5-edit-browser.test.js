@@ -265,6 +265,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.equal(await evalJs('document.querySelector("[data-mix=voice-up]").disabled'), true);
     assert.equal(await evalJs('document.activeElement?.getAttribute("data-mix")'), 'voice-down', 'focus is on Quieter');
     assert.equal(await evalJs('document.getElementById("e-mix-voice").getAttribute("aria-live")'), 'polite');
+    assert.equal(await evalJs('[...document.querySelectorAll(".mixval, .mixname")].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().height < 20)'), true, 'the step words and names stay on one line');
     assert.deepEqual(errors, []);
   });
 

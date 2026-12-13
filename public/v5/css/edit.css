@@ -47,9 +47,9 @@
 .enote { font-size: 12px; color: var(--muted); margin-top: 6px; }
 .emix { margin-top: 12px; display: grid; gap: 6px; }
 .emix > p:first-child { font-size: 12px; color: var(--muted); font-weight: 700; }
-.mixrow { display: grid; grid-template-columns: minmax(0, 1fr) auto 64px auto; align-items: center; gap: 6px; }
-.mixname { font-size: 13px; font-weight: 700; color: var(--ink); }
-.mixval { font-family: Mono, monospace; font-size: 12px; color: var(--ink); text-align: center; }
+.mixrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px; }
+.mixname { grid-column: 1 / -1; font-size: 13px; font-weight: 700; color: var(--ink); }
+.mixval { font-family: Mono, monospace; font-size: 12px; color: var(--ink); text-align: center; white-space: nowrap; }
 .mixrow .btn[disabled] { opacity: .45; cursor: default; }
 
 /* document */
