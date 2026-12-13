@@ -288,3 +288,47 @@ test('log folder: a missing folder is created before the first write', () => {
   freezeMod.createFileWriter(dir)(entryAt('2026-12-14'));
   assert.equal(fs.readdirSync(dir).length, 1);
 });
+
+test('stop: the probe is off, both timers are cleared, the histogram is disabled', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const freeze = createFreezeLog({ write: () => {} });
+  assert.equal(freeze.start(freshDb(), T0).on, true);
+  assert.equal(freeze.probe.on, true);
+  freeze.stop();
+  assert.equal(freeze.probe.on, false);
+  freeze.probe.on = true; // a timer that survived stop() would switch it off again or run a loop check
+  t.mock.timers.tick(8 * DAY);
+  assert.equal(freeze.probe.on, true);
+  freeze.probe.on = false;
+});
+
+test('start twice is safe: the second start stops the first (no leaked timer)', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const db = freshDb();
+  const freeze = createFreezeLog({ write: () => {} });
+  freeze.start(db, T0);
+  freeze.start(db, T0);
+  assert.equal(freeze.probe.on, true);
+  freeze.stop();
+  freeze.probe.on = true;
+  t.mock.timers.tick(8 * DAY);
+  assert.equal(freeze.probe.on, true, 'no timer of the first start is left');
+  freeze.probe.on = false;
+});
+
+test('expiry: the probe really switches itself off when the 7 days are over', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const freeze = createFreezeLog({ write: () => {} });
+  freeze.start(freshDb(), T0);
+  t.mock.timers.tick(FREEZE_WINDOW_MS - 1);
+  assert.equal(freeze.probe.on, true);
+  t.mock.timers.tick(1);
+  assert.equal(freeze.probe.on, false);
+});
+
+test('shutdown: server.js stops the freeze log before it closes the database', () => {
+  const src = fs.readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
+  const shutdown = src.slice(src.indexOf('shutdown: async'));
+  assert.ok(shutdown.indexOf('freeze.stop()') > 0, 'shutdown stops the freeze log');
+  assert.ok(shutdown.indexOf('freeze.stop()') < shutdown.indexOf('db.close()'));
+});

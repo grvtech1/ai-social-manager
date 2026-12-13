@@ -141,6 +141,7 @@ export function createFreezeLog({ dir = null, write = null, slowSqlMs = SLOW_SQL
 
   /** Decide from the settings row, then (when on) watch the event loop and switch off by itself at the end of the window. */
   function start(db, now = Date.now()) {
+    stop(); // a second start never leaves the first one's timers or histogram running
     let decision;
     try {
       decision = freezeSwitch(db, now);

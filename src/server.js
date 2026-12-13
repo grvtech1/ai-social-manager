@@ -199,6 +199,7 @@ async function main() {
       quickTunnel.stop();
       shareListener.close();
       server?.close();
+      freeze.stop(); // before the database closes: no statement is timed on a closed handle
       db.close();
       try {
         fs.rmSync(paths.pidFile, { force: true });
