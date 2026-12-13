@@ -85,6 +85,9 @@ const EXPORT_KEEP_DAYS = 60;
 // Working files of jobs that were cut short (a check, a download); a running job is never this old.
 const TMP_KEEP_DAYS = 1;
 const DAILY_LOG = /^app-\d{4}-\d{2}-\d{2}\.jsonl$/;
+// The freeze log (src/ops/freeze-log.js): a few lines a day for 7 days, read once, kept 14 days.
+const FREEZE_LOG_KEEP_DAYS = 14;
+const FREEZE_LOG = /^freeze-\d{4}-\d{2}-\d{2}\.jsonl$/;
 
 /** Removes the entries of `dir` that `match` and were last changed before the cutoff; returns their paths. */
 function removeOlder(dir, { olderThanDays, match = () => true, now, dryRun }) {
@@ -108,7 +111,8 @@ export function pruneLogsAndExports({ db = null, now = new Date(), dryRun = fals
   const exports = removeOlder(paths.exports, { olderThanDays: EXPORT_KEEP_DAYS, now, dryRun });
   if (db && !dryRun) for (const dir of exports) db.run('DELETE FROM exports WHERE dir_path = ?', dir);
   return {
-    logs: removeOlder(paths.logs, { olderThanDays: LOG_KEEP_DAYS, match: (n) => DAILY_LOG.test(n), now, dryRun }).length,
+    logs: removeOlder(paths.logs, { olderThanDays: LOG_KEEP_DAYS, match: (n) => DAILY_LOG.test(n), now, dryRun }).length
+      + removeOlder(paths.logs, { olderThanDays: FREEZE_LOG_KEEP_DAYS, match: (n) => FREEZE_LOG.test(n), now, dryRun }).length,
     exports: exports.length,
     // A staged restore waits in tmp until the next start, however long that takes.
     tmp: removeOlder(paths.tmp, { olderThanDays: TMP_KEEP_DAYS, match: (n) => n !== 'restore-staging', now, dryRun }).length,

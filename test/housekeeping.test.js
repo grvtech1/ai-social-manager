@@ -65,3 +65,19 @@ test('a removed export folder takes its row with it; old leftovers in tmp go too
   assert.deepEqual([fs.existsSync(left), fs.existsSync(fresh)], [false, true], 'a working file of today stays');
   fs.rmSync(fresh, { force: true });
 });
+
+test('freeze logs are kept 14 days (the daily app logs 30); other files in the log folder stay', () => {
+  fs.mkdirSync(paths.logs, { recursive: true });
+  const old = path.join(paths.logs, 'freeze-2026-11-01.jsonl');
+  const recent = path.join(paths.logs, 'freeze-2026-12-10.jsonl');
+  const appLog = path.join(paths.logs, 'app-2026-11-20.jsonl');
+  const stray = path.join(paths.logs, 'freeze-notes.txt');
+  for (const f of [old, recent, appLog, stray]) fs.writeFileSync(f, 'x');
+  aged(old, 15);
+  aged(recent, 13);
+  aged(appLog, 20);
+  aged(stray, 40);
+  const r = pruneLogsAndExports();
+  assert.equal(r.logs, 1);
+  assert.deepEqual([old, recent, appLog, stray].map((f) => fs.existsSync(f)), [false, true, true, true]);
+});

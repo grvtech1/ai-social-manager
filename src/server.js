@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HOST, PORT, SHARE_PORT, assertLoopbackHost, ensureDataDirs, paths } from './config.js';
 import { createLogger } from './core/logger.js';
+import { createFreezeLog } from './ops/freeze-log.js';
 import { openDatabase } from './db/database.js';
 import { getSettings } from './core/settings.js';
 import { createSecretStore } from './core/secrets.js';
@@ -100,7 +101,10 @@ async function main() {
     }
   }
   const restored = await applyRestoreAtBoot(log); // installed locked down (after-restore.js)
-  const db = openDatabase(paths.db);
+  const freeze = createFreezeLog({ dir: paths.logs }); // W1.1: measures slow SQL / requests / loop stalls for 7 days (src/ops/freeze-log.js)
+  const db = openDatabase(paths.db, freeze.probe);
+  const freezeStart = freeze.start(db);
+  if (freezeStart.error) log.warn('freeze log is off: its settings row could not be read', { error: freezeStart.error });
   recordRestore(db, restored, log);
   const settingsNow = () => getSettings(db);
   // No account configuration/token callback is supplied until an authorized setup is implemented.
@@ -195,6 +199,7 @@ async function main() {
       quickTunnel.stop();
       shareListener.close();
       server?.close();
+      freeze.stop(); // before the database closes: no statement is timed on a closed handle
       db.close();
       try {
         fs.rmSync(paths.pidFile, { force: true });
@@ -280,6 +285,7 @@ async function main() {
 
   server = http.createServer(async (req, res) => {
     let url;
+    const matched = freeze.watch(req, res);
     try {
       url = new URL(req.url, `http://${HOST}:${PORT}`);
       // Phone pairing (its HTTPS name only): the form, then the one-time code -> device key cookie.
@@ -341,7 +347,10 @@ async function main() {
         return serveFile(req, res, path.join(paths.data, rel), path.join(paths.data, top));
       }
       const route = router.match(req.method, url.pathname);
-      if (route) return await route.handler(req, res, route.params, url);
+      if (route) {
+        matched(route.pattern);
+        return await route.handler(req, res, route.params, url);
+      }
       if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
         if (url.pathname === '/' || url.pathname === '/index.html') {
           // R4-V2 F1: the cookie, else the setting (read only then), else the first shell. No second shell: the first, nothing read.

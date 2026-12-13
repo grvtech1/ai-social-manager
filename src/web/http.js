@@ -32,7 +32,7 @@ export function createRouter() {
       names.push(m.slice(1));
       return '([^/]+)';
     })}$`);
-    routes.push({ method, re, names, handler, opts });
+    routes.push({ method, pattern, re, names, handler, opts });
   };
   return {
     get: (p, h, o) => add('GET', p, h, o),
@@ -43,7 +43,7 @@ export function createRouter() {
       for (const r of routes) {
         if (r.method !== method) continue;
         const m = pathname.match(r.re);
-        if (m) return { handler: r.handler, opts: r.opts, params: Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])])) };
+        if (m) return { handler: r.handler, opts: r.opts, pattern: r.pattern, params: Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])])) };
       }
       return null;
     },
