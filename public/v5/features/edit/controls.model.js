@@ -45,6 +45,19 @@ export function placeOf(pkg) {
   return Object.keys(CAPTION_PLACES).find((k) => p.x === 0.5 && p.y === CAPTION_PLACES[k]) ?? '';
 }
 
+/**
+ * The control to focus after a redraw of `slot`: the one at `key`; when that button went off (a level at its limit)
+ * the other button of its row; null when neither can take focus. `slot` is anything with querySelector.
+ */
+export function focusTarget(slot, key) {
+  const el = slot.querySelector(key);
+  if (!el || !el.disabled) return el;
+  const [channel, dir] = String(el.dataset?.mix ?? '').split('-');
+  if (!Object.hasOwn(DIRS, dir)) return null;
+  const sibling = slot.querySelector(`[data-mix="${channel}-${dir === 'up' ? 'down' : 'up'}"]`);
+  return sibling && !sibling.disabled ? sibling : null;
+}
+
 /** The caption.place for a button; null for the place he already has or an unknown name. */
 export const placeCommand = (place, current) => (PLACES.includes(place) && place !== current ? { type: 'caption.place', place } : null);
 

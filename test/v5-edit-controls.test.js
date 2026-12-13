@@ -3,7 +3,7 @@
 import './env.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mixOf, mixCommand, levelText, placeOf, placeCommand, soundOn, MIX_STEPS } from '../public/v5/features/edit/controls.model.js';
+import { mixOf, mixCommand, levelText, focusTarget, placeOf, placeCommand, soundOn, MIX_STEPS } from '../public/v5/features/edit/controls.model.js';
 import { soundView, placeView } from '../public/v5/features/edit/controls.view.js';
 import { previewMetaView } from '../public/v5/features/edit/preview.view.js';
 import { screenState } from '../public/v5/features/edit/edit.data.js';
@@ -113,4 +113,19 @@ test('soundView: with neither music nor effects the voice buttons are off, with 
   const music = String(soundView({ mix: { voice: 0, music: 0, sfx: 0 }, on: { music: true, sfx: false } }));
   assert.doesNotMatch(music, /data-mix="voice-(up|down)"[^>]*disabled/);
   assert.doesNotMatch(music, /to balance your voice against/);
+});
+
+// A DOM-like slot: querySelector over a list of { sel, disabled, dataset } buttons.
+const fakeSlot = (buttons) => ({ querySelector: (sel) => buttons.find((b) => b.sel === sel) ?? null });
+const btn = (mix, disabled) => ({ sel: `[data-mix="${mix}"]`, disabled, dataset: { mix } });
+
+test('focusTarget: a Quieter / Louder button that went off at its limit hands the focus to the other button of its row', () => {
+  const slot = fakeSlot([btn('voice-down', false), btn('voice-up', true), btn('music-down', false), btn('music-up', false)]);
+  assert.equal(focusTarget(slot, '[data-mix="voice-up"]'), slot.querySelector('[data-mix="voice-down"]'));
+  assert.equal(focusTarget(slot, '[data-mix="music-up"]'), slot.querySelector('[data-mix="music-up"]'), 'still on: stays');
+  const both = fakeSlot([btn('sfx-down', true), btn('sfx-up', true)]);
+  assert.equal(focusTarget(both, '[data-mix="sfx-up"]'), null, 'both off (no such sound): nothing to focus');
+  assert.equal(focusTarget(fakeSlot([]), '[data-place="top"]'), null, 'gone: null');
+  const place = fakeSlot([{ sel: '[data-place="top"]', disabled: false, dataset: { place: 'top' } }]);
+  assert.equal(focusTarget(place, '[data-place="top"]'), place.querySelector('[data-place="top"]'));
 });

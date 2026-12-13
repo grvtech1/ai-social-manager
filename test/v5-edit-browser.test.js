@@ -254,6 +254,20 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
+  it('editor 3a + 3b: when Louder goes off at its limit the focus moves to Quieter, not to the page', async () => {
+    await openEdit(ids.controls);
+    for (let i = 0; i < 4 && !(await evalJs('document.querySelector("[data-mix=voice-up]").disabled')); i += 1) {
+      const before = await evalJs('document.getElementById("e-mix-voice").textContent');
+      await click('[data-mix="voice-up"]');
+      await wait(`document.getElementById("e-mix-voice")?.textContent !== ${JSON.stringify(before)}`);
+    }
+    assert.equal(await evalJs('document.getElementById("e-mix-voice").textContent'), '3 steps louder');
+    assert.equal(await evalJs('document.querySelector("[data-mix=voice-up]").disabled'), true);
+    assert.equal(await evalJs('document.activeElement?.getAttribute("data-mix")'), 'voice-down', 'focus is on Quieter');
+    assert.equal(await evalJs('document.getElementById("e-mix-voice").getAttribute("aria-live")'), 'polite');
+    assert.deepEqual(errors, []);
+  });
+
   it('keys: Down and Up move between sentences, Ctrl+Z undoes, Ctrl+Shift+Z redoes', async () => {
     await openEdit(ids.main);
     await evalJs('document.activeElement?.blur(); document.body.focus()');

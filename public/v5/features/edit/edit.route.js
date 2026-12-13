@@ -22,7 +22,7 @@ import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText } from './edit.view.js';
-import { mixCommand, placeCommand } from './controls.model.js';
+import { focusTarget, mixCommand, placeCommand } from './controls.model.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -87,7 +87,7 @@ export async function mount(view, route) {
     if (!slot) return;
     const key = slot.contains(document.activeElement) ? focusKey(document.activeElement) : null;
     slot.innerHTML = String(markup);
-    if (key) slot.querySelector(key)?.focus({ preventScroll: true });
+    if (key) focusTarget(slot, key)?.focus({ preventScroll: true }); // a level button gone off at its limit: its row's other button
   };
   const drawTop = () => into('#e-top', editTopView({ title: s.title, lang: s.lang, saving: ui.saving }));
   const drawHead = () => into('#e-head', editHeadView({
