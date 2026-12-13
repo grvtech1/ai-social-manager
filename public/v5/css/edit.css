@@ -61,7 +61,7 @@
 .tx .ln { border-radius: 8px; padding: 0 6px; margin: 0 -6px; }
 .tx .ln + .ln { margin-top: 8px; }
 .tx .ln.focus { background: var(--warn-soft); }
-/* the chosen sentence's speed row under it: phone only (see the 640px block) */
+/* the chosen sentence's speed row under it: only where the panel sits under the document (see the 1100px block) */
 .tx .spd-inline { display: none; line-height: 1.4; margin: 8px 0 12px; }
 .tx .spd-inline + .ln { margin-top: 8px; }
 .tx .spd-inline .sh { font-size: 14px; font-weight: 900; margin: 0 0 6px; color: var(--ink); }
@@ -150,6 +150,10 @@
 @media (max-width: 1100px) {
   .egrid { grid-template-columns: 240px minmax(0, 1fr); }
   .eins { grid-column: 2; }
+  /* the panel sits under the whole document here: the speed row shows under the chosen sentence instead; the panel's
+     copy hides only when that row is on the page (a tab that hides the chosen sentence keeps the panel's copy) */
+  .tx .spd-inline { display: block; }
+  .egrid:has(.tx .spd-inline) .eins .spd { display: none; }
 }
 /* phone: one column, nothing wider than the screen */
 @media (max-width: 640px) {
@@ -164,7 +168,4 @@
   .eband .btn { margin-left: 0; }
   /* the band's button goes under the text, not into the icon column (which widened it and pushed the text right) */
   .eband .band-row .btn { grid-column: 2; justify-self: start; }
-  /* the panel sits under the whole document here: the speed row shows under the chosen sentence instead */
-  .tx .spd-inline { display: block; }
-  .eins .spd { display: none; }
 }

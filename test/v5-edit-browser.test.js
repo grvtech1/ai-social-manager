@@ -368,6 +368,27 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
+  it('exactly one speed row is visible at every width and on every tab (a tab that hides the sentence keeps the panel row)', async () => {
+    const visible = 'Array.from(document.querySelectorAll("[data-speed=\\"1.2\\"]")).filter((b) => b.getClientRects().length > 0).length';
+    for (const [width, inline] of [[1440, false], [900, true], [390, true]]) {
+      await openEdit(ids.main, width, 900);
+      const line = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake):not(.dropped)")].find((l) => !l.querySelector(".ins") && l.querySelectorAll(".w:not(.cut)").length >= 4)?.dataset.line)');
+      assert.ok(Number.isInteger(line), 'a kept sentence with no insert');
+      await click(`[data-goline="${line}"]`);
+      await wait(`document.querySelector('.ln[data-line="${line}"].focus') !== null`);
+      assert.equal(await evalJs(visible), 1, `${width}: all`);
+      assert.equal(await evalJs(`document.querySelector('.ln[data-line="${line}"] + .spd-inline')?.getClientRects().length > 0`), inline, `${width}: under the sentence`);
+      for (const tab of ['cuts', 'inserts']) {
+        await click(`[data-tab="${tab}"]`);
+        await wait(`document.querySelector('[data-tab="${tab}"]').getAttribute("aria-selected") === "true"`);
+        if (tab === 'inserts') assert.equal(await evalJs(`document.querySelector('.ln[data-line="${line}"]') === null`), true, 'Inserts hides a sentence with no insert');
+        assert.equal(await evalJs(visible), 1, `${width}: ${tab}`);
+      }
+      await click('[data-tab="all"]');
+    }
+    assert.deepEqual(errors, []);
+  });
+
   it('Space plays the take from the first kept word and skips cuts; Space again pauses', async () => {
     await openEdit(ids.main);
     await evalJs('document.activeElement?.blur()');
