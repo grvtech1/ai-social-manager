@@ -2,6 +2,7 @@
 // A range's speed replaces the whole-video pace for that part (never multiplies it); his voice keeps its pitch
 // (the join uses atempo, never a pitch change). Every function returns new objects; no input is changed.
 import { FPS } from './cut.js';
+import { fitsWords } from './word-times.js';
 
 /** The speeds a chosen part may have (his choice, 13 Dec: 1.15x to 1.25x). */
 export const RANGE_SPEEDS = Object.freeze([1.15, 1.2, 1.25]);
@@ -83,3 +84,12 @@ export const joinPart = (file, s) => ({
   ...(s.speed ? { speed: s.speed } : {}),
   ...(s.speedSeam ? { speedSeam: true } : {}),
 });
+
+/**
+ * The ranges whose words are still the words they were chosen on (a new transcript moves them: no wrong word is sped),
+ * as the word cuts check theirs. wordsByTake: { [takeId]: [{ text, start, end }] }; a take with no saved words keeps its ranges.
+ */
+export function fittingSpeedRanges(speedRanges, wordsByTake = {}) {
+  if (!Array.isArray(speedRanges)) return speedRanges ?? null;
+  return speedRanges.filter((r) => !wordsByTake[r.takeId] || fitsWords(wordsByTake[r.takeId], r.firstWord, r.lastWord, r.from, r.to));
+}

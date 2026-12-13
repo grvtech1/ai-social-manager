@@ -1,7 +1,7 @@
 // Parts of his takes at their own speed, on whole frames (src/edit/speed-ranges.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkedRangeSpeed, rangeFramesOf, splitBySpeed } from '../src/edit/speed-ranges.js';
+import { checkedRangeSpeed, rangeFramesOf, splitBySpeed, fittingSpeedRanges } from '../src/edit/speed-ranges.js';
 
 const TAKES = { a: { offset: 0.1 }, b: {} };
 
@@ -47,4 +47,13 @@ test('splitBySpeed: a range over the whole part gives it the speed; touching ran
   assert.deepEqual(splitBySpeed(SEG, [{ f0: 0, f1: 200, speed: 1.25 }]), [{ ...SEG, speed: 1.25 }]);
   const joined = splitBySpeed(SEG, [{ f0: 20, f1: 50, speed: 1.2 }, { f0: 50, f1: 70, speed: 1.2 }]);
   assert.deepEqual(joined.map((p) => [p.f0, p.f1, p.speed ?? 1]), [[30, 70, 1.2], [70, 90, 1]]);
+});
+
+test('fittingSpeedRanges: keeps a range whose words are still its words, drops the rest, keeps a take with no saved words', () => {
+  const words = [{ text: 'a', start: 0, end: 0.5 }, { text: 'b', start: 0.6, end: 1 }, { text: 'c', start: 1.1, end: 1.5 }];
+  const ok = { takeId: 't', firstWord: 0, lastWord: 1, from: 0, to: 1, speed: 1.2 };
+  const moved = { takeId: 't', firstWord: 1, lastWord: 2, from: 0.6, to: 1.9, speed: 1.2 };
+  const noWords = { takeId: 'u', firstWord: 0, lastWord: 1, from: 0, to: 1, speed: 1.15 };
+  assert.deepEqual(fittingSpeedRanges([ok, moved, noWords], { t: words }), [ok, noWords]);
+  assert.equal(fittingSpeedRanges(null, { t: words }), null);
 });

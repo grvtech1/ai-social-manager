@@ -209,6 +209,25 @@ test('phase 1c: the hook at 1.2x through the real join: frames = plan, a later w
   }
 });
 
+test('a speed range whose words changed since he chose it is dropped from the join (no wrong word is sped)', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const { db, settings, item } = setup();
+  const words = [...said(LINES[0], 0.5), ...said(LINES[1], 5), ...said(LINES[2], 12)];
+  const file = await takeFile(words, 16);
+  const takeId = addTake(db, item.id, file, 'take.mp4', { transcript: { source: 'test', method: 'asr', clock: 'file', words }, takeLook: { seconds: 16, offset: 0, lufs: -20 } });
+  try {
+    await planJoins({ db, secrets: none, settings, contentId: item.id });
+    const pkg = currentVersion(db, item.id).package;
+    const last = said(LINES[0], 0.5).length - 1;
+    const range = { takeId, firstWord: 0, lastWord: last, from: words[0].start, to: words[last].end, speed: 1.2 };
+    addVersion(db, item.id, { ...pkg, takePlan: { ...pkg.takePlan, speedRanges: [{ ...range, to: range.to + 0.5 }] } }, { createdBy: 'test' });
+    const stale = await joinPlannedTakes({ db, settings, contentId: item.id });
+    const meta = parseJson(db.get('SELECT * FROM assets WHERE id = ?', stale.assetId).meta_json, {});
+    assert.equal(meta.joinedFrom.segments.some((s) => s.speed), false, 'the stale range is not applied');
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
 test('privacy and limits: the cloud gets only what the render reads of a line-by-line join, never the words cut out; the join keeps the word limit; his line and pace decisions are kept', async () => {
   const { metaForCloud } = await import('../src/cloud/bundle.js');
   const { planStoryJoin, MAX_STORY_WORDS } = await import('../src/content/story-plan.js');
