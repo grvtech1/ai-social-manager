@@ -2,7 +2,12 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { joinArgs } from '../src/media/assemble.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../src/config.js';
+import { ffmpegVersion } from '../src/media/ffmpeg.js';
+import { indexedTake } from './indexed-take-fixture.js';
+import { joinArgs, joinTakes } from '../src/media/assemble.js';
 import { joinPart } from '../src/edit/speed-ranges.js';
 
 const FACTS = { 'a.mp4': { hdr: false, audio: true } };
@@ -48,4 +53,38 @@ test('joinPart: the part handed to the join carries its own speed and speed seam
   const base = { in: 1, out: 2, f0: 30, f1: 60, frames: 25, lineId: 'l', sceneId: 's', takeId: 't' };
   assert.deepEqual(joinPart('t.mp4', { ...base, speed: 1.2, speedSeam: true }), { file: 't.mp4', in: 1, out: 2, f0: 30, f1: 60, frames: 25, speed: 1.2, speedSeam: true });
   assert.deepEqual(joinPart('t.mp4', base), { file: 't.mp4', in: 1, out: 2, f0: 30, f1: 60, frames: 25 });
+});
+
+// --- a seam on the edge of a batch (joinInto hands each batch its neighbours' seams) ---
+
+/** joinTakes over 5 six-frame parts of one take, 2 parts per FFmpeg; `seams` = the indices that carry straight on from the part before. */
+async function batchedJoin(seams) {
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(paths.tmp, 'join-seam-'));
+  try {
+    const take = await indexedTake(dir, { audio: true });
+    const segments = [0, 1, 2, 3, 4].map((i) => ({ file: take, in: (i * 6) / 30, out: (i * 6 + 6) / 30, f0: i * 6, f1: i * 6 + 6, frames: 6, ...(seams.includes(i) ? { speedSeam: true } : {}) }));
+    const calls = [];
+    const run = async (args) => { calls.push(args); fs.writeFileSync(args.at(-1), ''); return {}; };
+    await joinTakes({ segments, out: path.join(dir, 'joined.mp4'), batch: 2, run, match: {} });
+    return calls.filter((args) => args.includes('-filter_complex')).map((args) => graphOf(args));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+const fadesOf = (graph, k) => [fadeIn(soundOf(graph, k)), fadeOut(soundOf(graph, k))];
+
+test('joinTakes in batches: a speed seam on a batch edge has no fade on either side, every real cut keeps its fades', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  // parts 0 1 | 2 3 | 4: seams before part 2 and part 4 (both batch edges) and before part 3 (inside a batch)
+  const [b0, b1, b2] = await batchedJoin([2, 3, 4]);
+  assert.deepEqual([fadesOf(b0, 0), fadesOf(b0, 1)], [[true, true], [true, false]], 'batch 0: the cut before part 1 keeps its fades; no fade out at the seam into part 2');
+  assert.deepEqual([fadesOf(b1, 0), fadesOf(b1, 1)], [[false, false], [false, false]], 'batch 1: seam in from batch 0, seam inside, seam out to batch 2');
+  assert.deepEqual(fadesOf(b2, 0), [false, true], 'batch 2: no fade in at the seam; the end keeps its fade out');
+});
+
+test('joinTakes in batches: a join with no speed seam keeps every fade, and a first part flagged as a seam keeps its fade in', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const plain = await batchedJoin([]);
+  plain.forEach((graph, b) => [0, 1].forEach((k) => { if (b * 2 + k < 5) assert.deepEqual(fadesOf(graph, k), [true, true], `part ${b * 2 + k}`); }));
+  const [first] = await batchedJoin([0]);
+  assert.equal(fadeIn(soundOf(first, 0)), true, 'the join starts there: nothing before it to run on from (as in a join with one FFmpeg)');
 });

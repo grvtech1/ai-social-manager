@@ -258,7 +258,7 @@ async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, 
     for (let k = 0; k < segments.length; k += size) {
       const part = segments.slice(k, k + size);
       const file = path.join(work, `b${String(files.length).padStart(3, '0')}.mkv`);
-      await run(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true, outsideSource, seamBefore: Boolean(segments[k]?.speedSeam), seamAfter: Boolean(segments[k + size]?.speedSeam) }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0)) });
+      await run(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true, outsideSource, seamBefore: k > 0 && Boolean(segments[k]?.speedSeam), seamAfter: Boolean(segments[k + size]?.speedSeam) }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0)) });
       files.push(file);
     }
     const list = path.join(work, 'list.txt');
