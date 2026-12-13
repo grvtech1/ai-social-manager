@@ -77,7 +77,7 @@ test('a package-shaped fixture has the key set of a real package (checked read-o
 test('the module is pure by construction: no clock, randomness, I/O or logging, and only these imports', async () => {
   const fs = await import('node:fs');
   const dir = new URL('../src/content/edit-diff/', import.meta.url);
-  const allowed = new Set(['zod', '../package-schema.js', '../../core/errors.js', '../../core/util.js', '../../media/transcript.js']);
+  const allowed = new Set(['zod', '../package-schema.js', '../../core/errors.js', '../../core/util.js', '../../media/transcript.js', '../../edit/speed-ranges.js', '../edit-words.js']);
   for (const name of fs.readdirSync(dir)) {
     const source = fs.readFileSync(new URL(name, dir), 'utf8');
     assert.doesNotMatch(source, /Date\.now|new Date|Math\.random|node:|process\.|console\.|fetch\(|\.sort\(\)/, name);

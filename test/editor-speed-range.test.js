@@ -189,3 +189,29 @@ test('speed.range through /editor/command: stored on the draft with the saved wo
   assert.equal(normal.result.data.project.package.takePlan.speedRanges, undefined);
   f.db.close();
 });
+
+// --- the length line counts only what is played: the part's seconds minus the words cut inside it ---
+
+const FAST = { takeId: 'tk_a', firstWord: 8, lastWord: 15, from: 4, to: 7.9, speed: 1.2 };
+const CUT_10_12 = { takeId: 'tk_a', ranges: [{ firstWord: 10, lastWord: 12, from: 5, to: 6.4 }] }; // 3 words, 1.4 s
+const planWith = (project, takePlan) => withPackage(project, (p) => { Object.assign(p.takePlan, takePlan); });
+
+test('diff: words cut inside a sped part are not counted in its length (words 8-15 minus words 10-12 = 2.5 s played)', () => {
+  const cutOnly = planWith(baseProject(), { wordCuts: [CUT_10_12] });
+  const cutAndFast = planWith(cutOnly, { speedRanges: [FAST] });
+  near(lengthOf(cutOnly, cutAndFast).lengthAfter, 48 - 2.5 * (1 - 1 / 1.2));
+  near(lengthOf(cutAndFast, cutOnly).lengthAfter, 48 + 2.5 * (1 - 1 / 1.2));
+});
+
+test('diff: cutting words inside a sped part shortens the video by those words at the part\'s speed', () => {
+  const fast = planWith(baseProject(), { speedRanges: [FAST] });
+  const cutAndFast = planWith(fast, { wordCuts: [CUT_10_12] });
+  // the cut line counts 1.4 s at the pace (1x); the part's own speed gives 0.2333 s of it back: 1.4 / 1.2 in all
+  near(lengthOf(fast, cutAndFast).lengthAfter, 48 - 1.4 / 1.2);
+});
+
+test('diff: a speed range whose words no longer fit the transcript adds nothing to the length (the plan drops it)', () => {
+  const before = baseProject();
+  const fast = planWith(before, { speedRanges: [{ ...FAST, to: 9.9 }] });
+  assert.equal(lengthOf(before, fast), null, 'the range does not fit, so there is no length change');
+});

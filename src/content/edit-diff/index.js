@@ -38,7 +38,7 @@ export function diffProjects(beforeProject, afterProject, contextInput) {
   const newPace = paceOf(after, ctx);
   const edits = collectEdits({ cuts, structure, oldClock, ratio: oldSpeed / newPace });
   const newClock = createNewClock(oldClock, after.scenes.map((s) => s.id), edits);
-  const shift = speedLengthShift(before, after, { ratio: oldSpeed / newPace, newPace });
+  const shift = speedLengthShift(before, after, { ratio: oldSpeed / newPace, newPace, takeWords: ctx.takeWords });
   const lengths = { before: oldClock.duration, after: newClock.total == null ? null : round3(newClock.total + shift), complete: structure.adds.length === 0 };
   const captionsLocked = Boolean(before.editSettings?.captions?.cues?.length || after.editSettings?.captions?.cues?.length);
   return [

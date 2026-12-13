@@ -1,6 +1,8 @@
 // Parts of his takes played at their own speed (takePlan.speedRanges, `speed.range`): one row per run of words whose
 // speed changes the same way (before and after; null = Normal).
 import { makeItem } from './shared.js';
+import { fittingSpeedRanges } from '../../edit/speed-ranges.js';
+import { wordCutsOf } from '../edit-words.js';
 
 const MAX_TEXT = 160;
 
@@ -41,18 +43,27 @@ export function diffSpeedRanges(before, after, ctx) {
   })));
 }
 
-const rangeSeconds = (r) => Math.max(0, r.to - r.from);
 const sum = (list, one) => list.reduce((n, r) => n + one(r), 0);
+const overlap = (a, b) => Math.max(0, Math.min(a.to, b.to) - Math.max(a.from, b.from));
+
+/** The ranges the plan still speeds: those whose words are still the words they were chosen on (as the plan checks them). */
+const fittingOf = (pkg, takeWords) => fittingSpeedRanges(pkg.takePlan?.speedRanges, takeWords) ?? [];
+
+/** The seconds of a range that are played: its take seconds minus the words cut inside it (the cuts of the same package). */
+function keptSeconds(pkg, r) {
+  const cut = sum(wordCutsOf(pkg.takePlan, r.takeId), (c) => overlap(r, c));
+  return Math.max(0, r.to - r.from - cut);
+}
 
 /**
  * What the speed ranges add to the video's length (seconds) over the clock that scales everything by the pace: a part
- * at its own speed lasts its take seconds over that speed and is never scaled by the pace. `ratio` = old pace over new
- * pace, `newPace` = the new pace. Each old range (inside the render's length, scaled by `ratio` there) goes back to the
- * pace, each new range then moves from the pace to its own speed.
+ * at its own speed lasts its played take seconds (the words cut inside it left out) over that speed and is never scaled
+ * by the pace. `ratio` = old pace over new pace, `newPace` = the new pace, `takeWords` = the saved words of each take.
+ * Each old range (inside the render's length, scaled by `ratio` there) goes back to the pace, each new range then moves
+ * from the pace to its own speed.
  */
-export function speedLengthShift(before, after, { ratio, newPace }) {
-  const [was, now] = [before, after].map((pkg) => pkg.takePlan?.speedRanges ?? []);
-  const back = sum(was, (r) => rangeSeconds(r) * (1 / newPace - ratio / r.speed));
-  const forth = sum(now, (r) => rangeSeconds(r) * (1 / r.speed - 1 / newPace));
+export function speedLengthShift(before, after, { ratio, newPace, takeWords }) {
+  const back = sum(fittingOf(before, takeWords), (r) => keptSeconds(before, r) * (1 / newPace - ratio / r.speed));
+  const forth = sum(fittingOf(after, takeWords), (r) => keptSeconds(after, r) * (1 / r.speed - 1 / newPace));
   return back + forth;
 }
