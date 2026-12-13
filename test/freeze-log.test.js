@@ -332,3 +332,24 @@ test('shutdown: server.js stops the freeze log before it closes the database', (
   assert.ok(shutdown.indexOf('freeze.stop()') > 0, 'shutdown stops the freeze log');
   assert.ok(shutdown.indexOf('freeze.stop()') < shutdown.indexOf('db.close()'));
 });
+
+test('probe safety: statement() never throws, even when the SQL text cannot be read', () => {
+  const freeze = createFreezeLog({ write: () => {}, slowSqlMs: 0 });
+  const hostile = { toString() { throw new Error('no text'); } };
+  assert.doesNotThrow(() => freeze.probe.statement(hostile, 5, false));
+});
+
+test('probe safety: a probe that throws never changes a result or an error of the database', () => {
+  const thrower = { on: true, statement() { throw new Error('probe broke'); } };
+  const db = tempDb(thrower);
+  db.exec('CREATE TABLE t (a TEXT)');
+  assert.equal(db.run('INSERT INTO t VALUES (?)', 'one').changes, 1);
+  assert.equal(db.get('SELECT a FROM t').a, 'one');
+  assert.deepEqual(db.all('SELECT a FROM t').map((r) => r.a), ['one']);
+  assert.throws(() => db.run('INSERT INTO missing_table VALUES (1)'), /missing_table/, 'the statement\'s own error, not the probe\'s');
+  assert.equal(db.tx((d) => { d.run('INSERT INTO t VALUES (?)', 'two'); return 'done'; }), 'done');
+  const boom = new Error('inside the transaction');
+  assert.throws(() => db.tx((d) => { d.run('INSERT INTO t VALUES (?)', 'three'); throw boom; }), (err) => err === boom);
+  assert.deepEqual(db.all('SELECT a FROM t ORDER BY a').map((r) => r.a), ['one', 'two'], 'the failed transaction rolled back');
+  assert.doesNotThrow(() => db.tx(() => {}), 'the connection is not left inside a transaction');
+});

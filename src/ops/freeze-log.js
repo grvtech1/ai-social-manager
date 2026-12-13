@@ -88,7 +88,11 @@ function makeProbe(emit, slowSqlMs) {
   return {
     on: false,
     statement(sql, ms, inTx) {
-      if (ms >= slowSqlMs) emit({ kind: 'sql', ms: round(ms), inTx, sql: collapse(sql) });
+      try {
+        if (ms >= slowSqlMs) emit({ kind: 'sql', ms: round(ms), inTx, sql: collapse(sql) });
+      } catch {
+        // Never throws into a statement: the text could not be read.
+      }
     },
   };
 }

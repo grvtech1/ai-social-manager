@@ -75,7 +75,14 @@ function wrap(raw, probe) {
   let depth = 0;
   // Time one statement (BEGIN IMMEDIATE included: a busy wait on the lock shows up there). One performance.now() pair, only while on.
   const begin = () => (probe.on ? performance.now() : 0);
-  const end = (sql, t0) => { if (t0) probe.statement(sql, performance.now() - t0, depth > 0); };
+  const end = (sql, t0) => {
+    if (!t0) return;
+    try {
+      probe.statement(sql, performance.now() - t0, depth > 0);
+    } catch {
+      // A probe error must never replace a result or an error of the statement (end() runs in a finally block).
+    }
+  };
 
   const execTimed = (sql) => {
     const t0 = begin();
