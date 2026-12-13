@@ -63,7 +63,7 @@ export function enqueue(db, { type, payload = {}, runAfter = null, maxAttempts =
 export function claimNext(db, workerId, leaseMs, now = new Date()) {
   return db.tx(() => {
     const row = db.get(
-      `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? ORDER BY priority DESC, run_after ASC, created_at ASC, id ASC LIMIT 1`, // the same tie-break as the queue shown on the Make screen (shot-rows.js)
+      `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? ORDER BY priority DESC, run_after ASC, created_at ASC, rowid ASC LIMIT 1`, // rowid = order queued (the id has a random tail: two jobs queued in one millisecond must not swap); the same tie-break as the queue shown on the Make screen (shot-rows.js)
       now.toISOString()
     );
     if (!row) return null;
