@@ -120,19 +120,30 @@ test('slow SQL: a failed statement is timed too (a busy wait that gives up)', ()
   assert.match(lines[0].sql, /INSERT INTO missing_table/);
 });
 
+// A fake clock (every performance.now() call moves it by `step` ms), so a statement "takes" exactly `step` ms and no test waits on a real one.
+const withClock = (step, fn) => {
+  const real = performance.now;
+  let now = 0;
+  performance.now = () => { now += step; return now; };
+  try {
+    return fn();
+  } finally {
+    performance.now = real;
+  }
+};
+
 test('slow SQL: only statements over the limit are logged', () => {
   const { lines, write } = sink();
   const freeze = createFreezeLog({ write });
-  freeze.probe.on = true;
   const db = tempDb(freeze.probe);
-  db.get('SELECT 1 AS n');
-  assert.equal(lines.length, 0, 'a fast statement is not logged');
-  db.get('WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 8000000) SELECT count(*) AS n FROM c');
+  freeze.probe.on = true;
+  withClock(1, () => db.get('SELECT 1 AS n'));
+  assert.equal(lines.length, 0, 'a statement of 1 ms is not logged');
+  withClock(150, () => db.get('SELECT 2 AS n'));
   assert.equal(lines.length, 1);
-  assert.ok(lines[0].ms > 100);
+  assert.deepEqual([lines[0].sql, lines[0].ms], ['SELECT 2 AS n', 150]);
 });
 
-// The cost proof: exact clock-call counts, not timings. For the wall-clock figure run scripts/bench/freeze-log-overhead.mjs by hand.
 test('off: no statement is timed, so performance.now is not called at all', () => {
   const { lines, write } = sink();
   const freeze = createFreezeLog({ write, slowSqlMs: 0 });
@@ -166,17 +177,19 @@ const closed = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('slow requests: the route template, method, status and time; no ids, query or headers', async () => {
   const { lines, write } = sink();
-  const freeze = createFreezeLog({ write, slowRequestMs: 20 });
+  const freeze = createFreezeLog({ write, slowRequestMs: 150 });
   freeze.probe.on = true;
   const router = createRouter();
-  router.get('/api/content/:id', async (req, res) => { await closed(40); res.writeHead(201); res.end('{}'); });
+  router.get('/api/content/:id', async (req, res) => { await closed(300); res.writeHead(201); res.end('{}'); });
   router.get('/api/fast', (req, res) => { res.end('{}'); });
+  const closes = [];
   const server = http.createServer(async (req, res) => {
     const matched = freeze.watch(req, res);
+    closes.push(new Promise((r) => res.once('close', r))); // the freeze log's own 'close' listener is already on res: ours runs after it
     const url = new URL(req.url, 'http://x');
     const route = router.match(req.method, url.pathname);
     if (route) { matched(route.pattern); return route.handler(req, res); }
-    await closed(40);
+    await closed(300);
     res.writeHead(404);
     res.end();
   });
@@ -186,13 +199,13 @@ test('slow requests: the route template, method, status and time; no ids, query 
     await request(port, '/api/content/cnt_secret99?token=abc');
     await request(port, '/api/fast');
     await request(port, '/some/unknown/cnt_secret99');
-    await closed(20);
+    await Promise.all(closes);
   } finally {
     server.close();
   }
   const reqLines = lines.filter((l) => l.kind === 'request');
   assert.deepEqual(reqLines.map((l) => [l.method, l.route, l.status]), [['GET', '/api/content/:id', 201], ['GET', 'unmatched', 404]]);
-  assert.ok(reqLines.every((l) => l.ms >= 20));
+  assert.ok(reqLines.every((l) => l.ms >= 150));
   assert.ok(!JSON.stringify(lines).includes('secret99') && !JSON.stringify(lines).includes('token'));
 });
 
