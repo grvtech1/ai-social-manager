@@ -17,6 +17,7 @@ import { diffAudio } from './audio.js';
 import { diffOther } from './other.js';
 import { diffEffects } from './effects.js';
 import { diffTiming, paceOf } from './timing.js';
+import { diffSpeedRanges } from './speed.js';
 
 function checkedPackage(project, which) {
   const checked = validatePackage(project?.package);
@@ -45,6 +46,7 @@ export function diffProjects(beforeProject, afterProject, contextInput) {
     ...diffLayout(before, after),
     ...diffAudio(before, after),
     ...diffTiming(before, after, ctx, lengths),
+    ...diffSpeedRanges(before, after, ctx),
     ...diffOther(before, after, structure),
     ...diffEffects(ctx),
   ].map((item) => structuredClone(placeItem(item, oldClock, newClock)));

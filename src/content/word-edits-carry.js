@@ -1,21 +1,23 @@
-// Pure: his word cuts (takePlan.wordCuts) and inserts (editSettings.inserts) carried onto a newly planned package, kept
+// Pure: his word cuts (takePlan.wordCuts), speed ranges (takePlan.speedRanges) and inserts (editSettings.inserts) carried onto a newly planned package, kept
 // only where the take's words are still the same (same indices, same times). The rest is dropped and named in a plain
 // note, never cut in the wrong place. Returns { package, note } (note null when nothing was dropped); no input is changed.
 import { fitsWords } from './edit-words.js';
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
+const total = ({ cuts, inserts, speeds = 0 }) => cuts + inserts + speeds;
+
 /** "1 cut was removed", "2 inserts were removed", "1 cut and 2 inserts were removed": only the counts that are not zero. */
-function removed({ cuts, inserts }, suffix = '') {
-  const parts = [...(cuts ? [plural(cuts, 'cut')] : []), ...(inserts ? [plural(inserts, 'insert')] : [])];
-  return `${parts.join(' and ')}${suffix} ${cuts + inserts === 1 ? 'was' : 'were'} removed`;
+function removed({ cuts, inserts, speeds = 0 }, suffix = '') {
+  const parts = [...(cuts ? [plural(cuts, 'cut')] : []), ...(inserts ? [plural(inserts, 'insert')] : []), ...(speeds ? [plural(speeds, 'speed change')] : [])];
+  return `${parts.join(' and ')}${suffix} ${total({ cuts, inserts, speeds }) === 1 ? 'was' : 'were'} removed`;
 }
 
 /** The note for what was dropped: words changed on a take that is still there, or a take that is gone. null when nothing. */
 function noteOf(changed, gone, goneTakes) {
   const sentences = [
-    ...(changed.cuts + changed.inserts ? [`Your words changed, so ${removed(changed)}.`] : []),
-    ...(gone.cuts + gone.inserts ? [`${goneTakes === 1 ? 'The take was' : `${goneTakes} takes were`} removed, so ${removed(gone, goneTakes === 1 ? ' on it' : ' on them')} too.`] : []),
+    ...(total(changed) ? [`Your words changed, so ${removed(changed)}.`] : []),
+    ...(total(gone) ? [`${goneTakes === 1 ? 'The take was' : `${goneTakes} takes were`} removed, so ${removed(gone, goneTakes === 1 ? ' on it' : ' on them')} too.`] : []),
   ];
   return sentences.length ? `${sentences.join(' ')} Check the edit.` : null;
 }
@@ -33,12 +35,16 @@ export function carryWordEdits(previous, next, wordsByTake, takeIds = Object.key
 
   const droppedCuts = oldCuts.flatMap((x) => x.ranges.filter((r) => !fits(x.takeId, r.firstWord, r.lastWord, r.from, r.to)).map(() => x.takeId));
   const droppedInserts = oldInserts.filter((i) => !inserts.includes(i)).map((i) => i.takeId);
+  const oldSpeeds = previous.takePlan?.speedRanges ?? [];
+  const speedRanges = oldSpeeds.filter((r) => fits(r.takeId, r.firstWord, r.lastWord, r.from, r.to));
+  const droppedSpeeds = oldSpeeds.filter((r) => !speedRanges.includes(r)).map((r) => r.takeId);
   const count = (ids, gone) => ids.filter((takeId) => isGone(takeId) === gone).length;
-  const changed = { cuts: count(droppedCuts, false), inserts: count(droppedInserts, false) };
-  const gone = { cuts: count(droppedCuts, true), inserts: count(droppedInserts, true) };
-  const goneTakes = new Set([...droppedCuts, ...droppedInserts].filter(isGone)).size;
+  const changed = { cuts: count(droppedCuts, false), inserts: count(droppedInserts, false), speeds: count(droppedSpeeds, false) };
+  const gone = { cuts: count(droppedCuts, true), inserts: count(droppedInserts, true), speeds: count(droppedSpeeds, true) };
+  const goneTakes = new Set([...droppedCuts, ...droppedInserts, ...droppedSpeeds].filter(isGone)).size;
 
-  const { wordCuts: _cuts, ...plan } = next.takePlan ?? {};
+  const { wordCuts: _cuts, speedRanges: _speeds, ...bare } = next.takePlan ?? {};
+  const plan = speedRanges.length ? { ...bare, speedRanges } : bare;
   const { inserts: _inserts, ...settings } = next.editSettings ?? {};
   const editSettings = inserts.length ? { ...settings, inserts } : settings;
   const { editSettings: _settings, ...rest } = next;

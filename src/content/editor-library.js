@@ -51,7 +51,7 @@ export function referencedAssets(pkg) {
   for (const p of pkg.takePlan?.points ?? []) { if(p.takeId) ids.add(p.takeId); for(const a of p.alternatives ?? []) if(a.takeId) ids.add(a.takeId); }
   for (const l of pkg.takePlan?.lines ?? []) if(l.takeId) ids.add(l.takeId);
   for (const x of pkg.takePlan?.takeExcludes ?? []) ids.add(x.takeId);
-  for (const x of [...(pkg.takePlan?.wordCuts ?? []), ...(pkg.editSettings?.inserts ?? [])]) ids.add(x.takeId);
+  for (const x of [...(pkg.takePlan?.wordCuts ?? []), ...(pkg.takePlan?.speedRanges ?? []), ...(pkg.editSettings?.inserts ?? [])]) ids.add(x.takeId);
   return [...ids];
 }
 

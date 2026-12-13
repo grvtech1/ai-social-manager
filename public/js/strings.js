@@ -495,7 +495,7 @@ export const EDITOR_SUGGEST = Object.freeze({
   kinds: Object.freeze({
     cut: 'Cut', order: 'Order', captions_text: 'Captions', captions_style: 'Captions', layout: 'Layout', audio: 'Sound', timing: 'Timing', length: 'Length', other: 'Other',
     'line.decision': 'Cut', 'take.exclude': 'Cut', 'trim.atWord': 'Cut', 'caption.override': 'Captions', 'scene.layout': 'Layout', 'pace.set': 'Timing', 'pauses.set': 'Timing', 'music.set': 'Sound', 'sfx.set': 'Sound', 'point.move': 'Order',
-    'words.cut': 'Cut', 'insert.set': 'Insert', 'insert.clear': 'Insert',
+    'words.cut': 'Cut', 'insert.set': 'Insert', 'insert.clear': 'Insert', 'speed.range': 'Timing',
   }),
   layouts: Object.freeze({ face: 'Face', split: 'Half screen', cutaway: 'Cutaway' }),
   // titles of the typed diff items (the server sends a label key, never text)
@@ -506,6 +506,7 @@ export const EDITOR_SUGGEST = Object.freeze({
     'diff.captions.text': 'Change caption words', 'diff.captions.time': 'Move a caption', 'diff.captions.cues_set': 'Replace the caption list', 'diff.captions.style': 'Change caption style', 'diff.captions.position': 'Move the captions',
     'diff.layout.scene': 'Change point layout', 'diff.layout.clip': 'Change where a clip starts or ends', 'diff.layout.motion': 'Move or resize a card', 'diff.layout.card_style': 'Change card style',
     'diff.audio.music': 'Change the music', 'diff.audio.sfx': 'Change sound effects', 'diff.timing.speed': 'Change the pace', 'diff.timing.pauses': 'Change the pauses', 'diff.timing.pause_scale': 'Change the pauses',
+    'diff.timing.speed_range': 'Change the speed of a part',
     'diff.length.total': 'The video gets a different length', 'diff.order.move': 'Move a point', 'diff.order.split': 'Split a point', 'diff.order.merge': 'Join two points', 'diff.order.duplicate': 'Copy a point', 'diff.order.add': 'Add a point',
     other: 'Another change',
   }),
@@ -516,6 +517,7 @@ export const EDITOR_SUGGEST = Object.freeze({
     change: '{a}: {b}', beforeAfter: '{a} to {b}', notSet: 'not set', normal: 'normal',
     layout: 'Point layout: {a}', cardStyle: 'Card style: {a}', clip: 'Clip start and end: {a}', motion: 'The card changes place or size',
     level: '{a} level: {b}', setting: '{a} {b}', music: 'Music', sfx: 'Sound effects',
+    partSpeed: 'Speed of this part: {a}', partWords: 'Words: "{a}"',
     pace: 'Pace: {a}', paceLength: 'Video: {a}', pauses: 'Pauses: {a}', speed: '{a}x', seconds: '{a} s', percent: '{a}%',
     videoLength: 'Video length: {a}', lengthPartial: 'Points that are added are not counted.',
     moveTo: 'Point moves from position {a} to position {b}', split: 'One point becomes two', merge: 'Two points become one', duplicate: 'A copy of a point is added', add: 'A new point is added', remove: 'The point is taken out',
@@ -565,7 +567,7 @@ export const EDITOR_CHANGES = Object.freeze({
     'caption.override': 'Change caption words', 'caption.position': 'Move the captions', 'captions.set': 'Change caption style', 'style.set': 'Change card style',
     'music.set': 'Change the music', 'sfx.set': 'Change sound effects', 'pace.set': 'Change the pace', 'pauses.set': 'Change the pauses',
     'preset.apply': 'Use a preset', 'voice.pick': 'Choose a voice', 'asset.relink': 'Reconnect a missing file', 'motion.control': 'Move or resize a card',
-    'words.cut': 'Cut or keep words', 'insert.set': 'Add or change an insert', 'insert.clear': 'Remove an insert',
+    'words.cut': 'Cut or keep words', 'insert.set': 'Add or change an insert', 'insert.clear': 'Remove an insert', 'speed.range': 'Change the speed of a part',
   }),
   time: Object.freeze({ now: 'just now', minutes: '{a} min ago', hours: '{a} h ago' }),
 });

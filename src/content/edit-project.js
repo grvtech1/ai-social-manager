@@ -10,6 +10,8 @@ import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { clipSource, duplicatePoint, splitPoint } from './edit-timeline.js';
 import { normalizeAnchor } from '../media/captions.js';
+import { RANGE_SPEEDS } from '../edit/speed-ranges.js';
+import { applySpeedRange } from './edit-speed.js';
 
 const sid = z.string().min(1).max(60);
 const number = z.number().finite();
@@ -60,6 +62,8 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('words.cut'), takeId: sid, ranges: z.array(z.object({ firstWord: wordIndex, lastWord: wordIndex }).strict()).min(1).max(100), cut: z.boolean() }).strict(),
   z.object({ type: z.literal('insert.set'), takeId: sid, fromWord: wordIndex, toWord: wordIndex, look: z.enum(INSERT_LOOKS), text: z.string().trim().min(1).max(120).optional(), why: z.string().max(160).optional() }).strict(),
   z.object({ type: z.literal('insert.clear'), takeId: sid, fromWord: wordIndex }).strict(),
+  // Phase 1: a part of his take at 1.15x, 1.2x or 1.25x, or back at Normal (null) (edit-speed.js).
+  z.object({ type: z.literal('speed.range'), takeId: sid, firstWord: wordIndex, lastWord: wordIndex, speed: z.union(RANGE_SPEEDS.map((s) => z.literal(s))).nullable() }).strict(),
 ]);
 
 export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -115,6 +119,10 @@ export function applyEditorCommand(project, input, context = {}) {
     case 'words.cut': pkg.takePlan = applyWordCut(plan(pkg), command, context); break;
     case 'insert.set': pkg = setInsert(pkg, command, context); break;
     case 'insert.clear': pkg = clearInsert(pkg, command, context); break;
+    case 'speed.range':
+      if (pkg.editSettings?.captions?.cues?.length) throw invalid('Reset custom caption timings before changing the speed of a part');
+      pkg.takePlan = applySpeedRange(plan(pkg), command, context);
+      break;
     case 'point.move': {
       if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before changing the point order');
       const { index } = point(pkg, command.sceneId);
