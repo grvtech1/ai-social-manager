@@ -192,6 +192,10 @@ test('bandsView and statePageView: each state in plain words with a visible acti
   assert.match(bands, /data-reset/);
   assert.match(bands, /Your edit already exists/);
   assert.match(bands, /Previews are paused: Only 1\.9 GB &lt;free&gt;\. You can still edit\./);
+  // The server's disk reason has no full stop (prune.js assertDiskSpace); the band adds exactly one.
+  const real = String(bandsView({ renderBlock: 'The disk is nearly full (3.0 GB free)' }));
+  assert.match(real, /Previews are paused: The disk is nearly full \(3\.0 GB free\)\. You can still edit\./);
+  assert.doesNotMatch(String(bandsView({ renderBlock: 'Done!' })), /Done!\./);
   assert.equal(String(bandsView({})), '');
   const noTake = String(statePageView({ mode: 'noTake' }));
   assert.match(noTake, /Upload your recording/);

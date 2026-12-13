@@ -43,6 +43,9 @@ export function editHeadView({ summary, ai = {}, play = {}, next = {}, error = '
 <div class="acts"><div class="row">${undo}${playBtn}${nextBtn}</div>${aiWhy ? html`<p class="why" id="e-ai-why">${aiWhy}</p>` : ''}${runBtn}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }
 
+/** A reason from the server ends with a full stop before the next sentence ("…3.0 GB free" has none). */
+const sentence = (s) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+
 /** The notices above the edit; nothing when none applies. */
 export function bandsView({ staleWords = false, staleVersion = false, editExists = false, renderBlock = '', resetBusy = false } = {}) {
   const reset = html`<button type="button" class="btn sm" data-reset${resetBusy ? html` disabled` : ''}>${resetBusy ? E.resetting : E.reset}</button>`;
@@ -50,7 +53,7 @@ export function bandsView({ staleWords = false, staleVersion = false, editExists
     staleWords ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${E.staleWords}</b></span>${reset}</div>` : '',
     !staleWords && staleVersion ? html`<div class="band-row block">${icon('warn', { small: true })}<span><b>${E.staleVersion}</b></span>${reset}</div>` : '',
     editExists ? html`<div class="band-row warn">${icon('warn', { small: true })}<span><b>${E.editExists}</b></span></div>` : '',
-    renderBlock ? html`<div class="band-row warn">${icon('warn', { small: true })}<span><b>${fmt(E.renderBlocked, { why: renderBlock })}</b></span></div>` : '',
+    renderBlock ? html`<div class="band-row warn">${icon('warn', { small: true })}<span><b>${fmt(E.renderBlocked, { why: sentence(renderBlock) })}</b></span></div>` : '',
   ].filter((r) => r !== '');
   return rows.length ? html`<section class="band eband" role="status">${rows}</section>` : html``;
 }
