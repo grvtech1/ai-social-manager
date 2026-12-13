@@ -108,6 +108,7 @@ test('slow SQL: only statements over the limit are logged', () => {
   assert.ok(lines[0].ms > 100);
 });
 
+// The cost proof: exact clock-call counts, not timings. For the wall-clock figure run scripts/bench/freeze-log-overhead.mjs by hand.
 test('off: no statement is timed, so performance.now is not called at all', () => {
   const { lines, write } = sink();
   const freeze = createFreezeLog({ write, slowSqlMs: 0 });
@@ -125,35 +126,6 @@ test('off: no statement is timed, so performance.now is not called at all', () =
     performance.now = real;
   }
   assert.equal(lines.filter((l) => l.kind === 'sql').length, 100);
-});
-
-// A bare `SELECT 1` costs ~0.7 us here, so one performance.now() pair (~0.25 us) is a third of it: that measures the clock, not the
-// app. The statement below is a keyed read from a table with a few rows, the cheapest thing the app really runs (~3 us). Measured
-// 9-18% (~0.4 us per statement) over several runs; 15% was too tight for a noisy laptop, so the bound is 30%. A statement that
-// matters (a write, a lock wait) takes 100 us to seconds, where 0.4 us is nothing.
-test('overhead: 10,000 small keyed reads with the log on stay within 30% of off', () => {
-  const { write } = sink();
-  const freeze = createFreezeLog({ write });
-  const db = tempDb(freeze.probe);
-  for (let i = 0; i < 20; i += 1) db.run("INSERT INTO settings (key, value_json, updated_at) VALUES (?, '{}', 'x')", `k${i}`);
-  const batch = () => {
-    const t = performance.now();
-    for (let i = 0; i < 10_000; i += 1) db.get('SELECT value_json FROM settings WHERE key = ?', 'k7');
-    return performance.now() - t;
-  };
-  batch(); // warm up
-  // Rounds alternate off/on and the fastest of each is compared, so a burst of noise on this busy laptop hits both sides.
-  const times = { off: [], on: [] };
-  for (let round = 0; round < 15; round += 1) {
-    for (const mode of ['off', 'on']) {
-      freeze.probe.on = mode === 'on';
-      times[mode].push(batch());
-    }
-  }
-  const off = Math.min(...times.off);
-  const on = Math.min(...times.on);
-  console.log(`freeze-log overhead: off ${off.toFixed(1)} ms, on ${on.toFixed(1)} ms per 10,000 statements (${((on / off - 1) * 100).toFixed(1)}%)`);
-  assert.ok(on <= off * 1.3, `on ${on.toFixed(1)} ms vs off ${off.toFixed(1)} ms`);
 });
 
 test('router: a match carries its pattern (the template, not the real path)', () => {
