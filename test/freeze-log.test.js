@@ -252,3 +252,32 @@ test('logging never throws into the caller', () => {
   const noDir = createFreezeLog({ dir, slowSqlMs: 0 });
   assert.doesNotThrow(() => noDir.probe.statement('SELECT 1', 5, false));
 });
+
+// Items from the review (cap, shutdown, probe safety, masking, settings row, log folder).
+const freezeMod = await import('../src/ops/freeze-log.js');
+const scratch = () => fs.mkdtempSync(path.join(os.tmpdir(), 'freeze-w-'));
+const entryAt = (day, n = 0) => ({ ts: `${day}T10:00:00.000Z`, kind: 'sql', ms: 120, inTx: false, sql: `SELECT ${n}` });
+
+test('daily cap: writes stop at the cap, exactly one capped line, the next day starts fresh', () => {
+  const dir = scratch();
+  const writer = freezeMod.createFileWriter(dir, { capBytes: 400 });
+  for (let i = 0; i < 20; i += 1) writer(entryAt('2026-12-14', i));
+  const lines = fs.readFileSync(path.join(dir, 'freeze-2026-12-14.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.filter((l) => l.kind === 'capped').length, 1);
+  assert.equal(lines.at(-1).kind, 'capped', 'the capped line is the last one');
+  assert.ok(lines.length < 20 && lines.length > 1);
+  assert.ok(fs.statSync(path.join(dir, 'freeze-2026-12-14.jsonl')).size < 400 + 200);
+  writer(entryAt('2026-12-15', 1));
+  const next = fs.readFileSync(path.join(dir, 'freeze-2026-12-15.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(next.map((l) => l.kind), ['sql']);
+});
+
+test('daily cap: a restart seeds the counter from the file, so a capped day stays capped without a second line', () => {
+  const dir = scratch();
+  const first = freezeMod.createFileWriter(dir, { capBytes: 400 });
+  for (let i = 0; i < 20; i += 1) first(entryAt('2026-12-14', i));
+  const size = fs.statSync(path.join(dir, 'freeze-2026-12-14.jsonl')).size;
+  const second = freezeMod.createFileWriter(dir, { capBytes: 400 });
+  for (let i = 0; i < 5; i += 1) second(entryAt('2026-12-14', i));
+  assert.equal(fs.statSync(path.join(dir, 'freeze-2026-12-14.jsonl')).size, size);
+});

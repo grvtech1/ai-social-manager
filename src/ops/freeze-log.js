@@ -38,9 +38,33 @@ export function freezeSwitch(db, now = Date.now()) {
   return { on: stored.enabled !== false && now < until, since, until };
 }
 
-function fileWriter(dir) {
+const DAILY_CAP_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Appends one JSON line per event to freeze-<day>.jsonl. A day's file stops growing at `capBytes` (5 MB): the line that would pass it is
+ * replaced by one {kind:'capped'} line, nothing more is written that day, and the next day starts fresh. The counter is seeded from the
+ * file size on the first write of each day, so a restart does not reset it.
+ */
+export function createFileWriter(dir, { capBytes = DAILY_CAP_BYTES } = {}) {
+  let day = null;
+  let bytes = 0;
+  let capped = false;
   return (entry) => {
-    fs.appendFileSync(path.join(dir, `freeze-${entry.ts.slice(0, 10)}.jsonl`), `${JSON.stringify(entry)}\n`);
+    const today = entry.ts.slice(0, 10);
+    const file = path.join(dir, `freeze-${today}.jsonl`);
+    if (today !== day) {
+      bytes = fs.existsSync(file) ? fs.statSync(file).size : 0;
+      capped = bytes >= capBytes;
+      day = today;
+    }
+    if (capped) return;
+    let line = `${JSON.stringify(entry)}\n`;
+    if (bytes + Buffer.byteLength(line) > capBytes) {
+      capped = true;
+      line = `${JSON.stringify({ ts: entry.ts, kind: 'capped', capBytes })}\n`;
+    }
+    fs.appendFileSync(file, line);
+    bytes += Buffer.byteLength(line);
   };
 }
 
@@ -97,7 +121,7 @@ function makeCheckLoop(emit) {
  * The wall-clock cost of the timer is measured by hand: scripts/bench/freeze-log-overhead.mjs.
  */
 export function createFreezeLog({ dir = null, write = null, slowSqlMs = SLOW_SQL_MS, slowRequestMs = SLOW_REQUEST_MS } = {}) {
-  const emit = makeEmit(write ?? (dir ? fileWriter(dir) : () => {}));
+  const emit = makeEmit(write ?? (dir ? createFileWriter(dir) : () => {}));
   const probe = makeProbe(emit, slowSqlMs);
   const checkLoop = makeCheckLoop(emit);
   let loopTimer = null;
