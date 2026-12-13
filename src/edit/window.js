@@ -83,9 +83,10 @@ export function windowOf(edit, from, length = 8) {
   return { f0, f1, start: r3(f0 / FPS), end: r3(f1 / FPS), seconds: r3((f1 - f0) / FPS), lineIds: lines.slice(a, b + 1).map((l) => l.id) };
 }
 
-/** One part cut to output frames [head, frames - tail): its source frames moved by the same time at its pace. */
-function trimmed(s, head, tail, speed) {
+/** One part cut to output frames [head, frames - tail): its source frames moved by the same time at its own speed, else the pace. */
+function trimmed(s, head, tail, pace) {
   if (!head && !tail) return s;
+  const speed = s.speed ?? pace;
   const frames = s.frames - head - tail;
   const f0 = s.f0 + (speed === 1 ? head : Math.round(head * speed));
   const f1 = tail ? Math.min(s.f1, f0 + Math.max(1, speed === 1 ? frames : Math.round(frames * speed))) : s.f1;
@@ -121,8 +122,9 @@ export function sliceEdit(edit, win) {
   const speed = edit.speed ?? 1;
   const segments = sliceSegments(edit.segments, win.f0, win.f1, speed);
   const shift = (x) => ({ ...x, start: r3(Math.max(x.start, t0) - t0), end: r3(Math.min(x.end, t1) - t0) });
+  // Where the picture cuts: where each part starts, except a part that only changes speed (a speed seam).
   let frame = 0;
-  const cuts = segments.slice(0, -1).map((s) => { frame += s.frames; return r3(frame / FPS); });
+  const cuts = segments.flatMap((s, k) => { const at = frame; frame += s.frames; return k && !s.speedSeam ? [r3(at / FPS)] : []; });
   const lineIn = Array.isArray(win.lineIds) ? (l) => win.lineIds.includes(l.id) : (l) => inside(l.start, t0, t1);
   return {
     segments,

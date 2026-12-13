@@ -109,7 +109,7 @@ function windowAsset(part, mini, file) {
     ...(mini.markers ? { markers: mini.markers } : {}),
     joinedFrom: {
       engine: LINES_ENGINE, tight: true, speed: part.speed,
-      segments: part.segments.map((s) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames })),
+      segments: part.segments.map((s) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, ...(s.speed ? { speed: s.speed } : {}) })),
       cuts: part.cuts, lines: mini.lines,
     },
   };
@@ -143,7 +143,7 @@ const leftRows = (db, contentId, since) => db.all("SELECT id, dir FROM renders W
 /** Join the window from the original takes into `out` and render it; returns the finished file (moved into `work`). */
 async function makeWindow({ db, secrets, settings, contentId, takeRows, edit, part, mini, work, deps, log }) {
   const out = path.join(work, 'window.mp4');
-  const onFiles = (segs) => segs.map((s) => ({ file: takeRows[s.takeId].path, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames }));
+  const onFiles = (segs) => segs.map((s) => ({ file: takeRows[s.takeId].path, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames, ...(s.speed ? { speed: s.speed } : {}) }));
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta?.takeLook?.lufs ?? null]));
   // Colour and loudness nudged as in the whole join (its main take), not as the window's own parts would pick.
   const match = await deps.match({ segments: onFiles(edit.segments), levels });
