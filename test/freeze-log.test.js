@@ -11,6 +11,7 @@ import { EventEmitter } from 'node:events';
 import { freshDb } from './helpers.js';
 import { openDatabase } from '../src/db/database.js';
 import { createRouter } from '../src/web/http.js';
+import { getSettings, getOps } from '../src/core/settings.js';
 import { createFreezeLog, freezeSwitch, FREEZE_WINDOW_MS } from '../src/ops/freeze-log.js';
 
 const DAY = 86_400_000;
@@ -45,6 +46,29 @@ test('switch: an unreadable stored start counts as a first start', () => {
   db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('freeze_log', ?, ?)", JSON.stringify({ since: 'not a date' }), '2026-12-14T00:00:00Z');
   assert.equal(freezeSwitch(db, T0).on, true);
   assert.equal(freezeSwitch(db, T0 + 6 * DAY).on, true);
+});
+
+test('undo: deleting the freeze_log row is a first start again (on for 7 days from then)', () => {
+  const db = freshDb();
+  assert.equal(freezeSwitch(db, T0).on, true);
+  assert.equal(freezeSwitch(db, T0 + 8 * DAY).on, false, 'the first window is over');
+  db.run("DELETE FROM settings WHERE key = 'freeze_log'");
+  const freeze = createFreezeLog({ write: () => {} });
+  const decision = freeze.start(db, T0 + 10 * DAY);
+  assert.equal(decision.error, undefined, 'the app starts normally');
+  assert.equal(decision.on, true);
+  assert.equal(decision.since, T0 + 10 * DAY);
+  assert.equal(freezeSwitch(db, T0 + 16.9 * DAY).on, true);
+  assert.equal(freezeSwitch(db, T0 + 17 * DAY).on, false);
+  freeze.stop();
+});
+
+test('an app without this code ignores the row: the settings readers only ask for their own keys', () => {
+  const db = freshDb();
+  const before = { app: getSettings(db), ops: getOps(db) };
+  freezeSwitch(db, T0);
+  assert.ok(db.get("SELECT 1 AS found FROM settings WHERE key = 'freeze_log'"), 'the row exists');
+  assert.deepEqual({ app: getSettings(db), ops: getOps(db) }, before);
 });
 
 test('start: turns the probe on inside the window and leaves it off outside', () => {
