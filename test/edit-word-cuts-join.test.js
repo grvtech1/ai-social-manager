@@ -113,14 +113,14 @@ function levelsFor(words, seconds) {
 const cutOf = (words, indices) => ({ takeId: 'tk_rec', ranges: indices.map((i) => ({ firstWord: i, lastWord: i, from: words[i].start, to: words[i].end })) });
 
 /** planStoryJoin on the recording with stubbed sound; `said` drops script words to make the line finder's own slips. */
-async function joinOf(name, { wordCuts, said = (lines) => lines } = {}) {
+async function joinOf(name, { wordCuts, speedRanges, said = (lines) => lines } = {}) {
   const db = freshDb(name);
   const settings = settingsFor(db);
   const { lines, words, seconds } = recording();
   const script = said(lines);
   const base = baseProject().package;
   const scenes = base.scenes.map((s, i) => ({ ...s, narration: [script[2 * i], script[2 * i + 1]].map((l) => `${l.join(' ')}.`).join(' ') }));
-  const pkg = deepFreeze({ ...base, scenes, takePlan: { madeAt: '2026-12-10T00:00:00Z', by: 'test', engine: 'lines', points: [], ...(wordCuts ? { wordCuts: [wordCuts(words)] } : {}) } });
+  const pkg = deepFreeze({ ...base, scenes, takePlan: { madeAt: '2026-12-10T00:00:00Z', by: 'test', engine: 'lines', points: [], ...(wordCuts ? { wordCuts: [wordCuts(words)] } : {}), ...(speedRanges ? { speedRanges: speedRanges(words) } : {}) } });
   const takeRows = { tk_rec: { id: 'tk_rec', path: 'tk_rec.mp4', original_name: 'rec.mp4', meta: { takeLook: { seconds } } } };
   const levels = levelsFor(words, seconds);
   const result = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: () => ({ words }), levelsOf: async () => levels, shiftOf: async () => 0 });
@@ -152,6 +152,17 @@ test('the same recording without word cuts joins with no cut-outs and keeps ever
   const { story, edit } = await joinOf('word-cuts-join-none');
   assert.equal(story.pieces.flatMap((p) => p.cutouts).length, 0);
   assert.equal(edit.words.filter((w) => w.text === 'umm').length, 10);
+});
+
+test('phase 1: his speed range on the take plan reaches the join plan (its second line at 1.2x, the rest as recorded)', async () => {
+  const plain = await joinOf('speed-join-plain');
+  const ranged = (w) => [{ takeId: 'tk_rec', firstWord: LINE_WORDS, lastWord: 2 * LINE_WORDS - 1, from: w[LINE_WORDS].start, to: w[2 * LINE_WORDS - 1].end, speed: 1.2 }];
+  const { edit } = await joinOf('speed-join', { speedRanges: ranged });
+  const sped = edit.segments.filter((s) => s.speed === 1.2);
+  assert.ok(sped.length >= 1, 'a part plays at 1.2x');
+  assert.ok(edit.seconds < plain.edit.seconds, `${edit.seconds} s vs ${plain.edit.seconds} s`);
+  assert.equal(edit.cuts.length, plain.edit.cuts.length, 'no new picture cut');
+  assert.deepEqual(edit.lines[0], plain.edit.lines[0], 'the first line does not move');
 });
 
 test('through the real join: a cut on the first and last words moves the piece edges; nothing else is cut', async () => {

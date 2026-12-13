@@ -1,6 +1,7 @@
 // The content package: everything needed to render, review and publish one video.
 // AI output, template output and manual edits all validate against this one schema.
 import { z } from 'zod';
+import { RANGE_SPEEDS } from '../edit/speed-ranges.js';
 
 export const CLAIM_TYPES = ['confirmed_fact', 'vendor_claim', 'demonstrated_result', 'prediction', 'rumor', 'advice'];
 export const MEDIA_LABELS = ['Real screen recording', 'Real screenshot', 'Illustration', 'AI-generated illustration'];
@@ -169,6 +170,11 @@ const cutoutSchema = z.object({
 const wordIndex = z.number().int().min(0).max(12000);
 const wordRangeSchema = z.object({ firstWord: wordIndex, lastWord: wordIndex, from: z.number().min(0).max(36000), to: z.number().min(0).max(36000) }).strict()
   .refine(r => r.lastWord >= r.firstWord && r.to > r.from, 'A word range must end after it starts');
+/** The most speed ranges a video holds (all takes together). */
+export const MAX_SPEED_RANGES = 100;
+/** The most words all speed ranges of a video cover together: 120 for each range it may hold. */
+export const MAX_SPEED_WORDS = MAX_SPEED_RANGES * 120;
+const rangeSpeed = z.union(RANGE_SPEEDS.map((s) => z.literal(s)));
 /** The looks an insert over his words can have (P1C). */
 export const INSERT_LOOKS = Object.freeze(['text', '3d', 'screen', 'paper']);
 const insertSchema = z.object({
@@ -191,6 +197,10 @@ export const takePlanSchema = z.object({
   // P1C: single words he cut inside kept lines (indices in the take's saved words, and their times on its transcript clock).
   // The join cuts them out of the pieces AFTER the line finder (src/edit/word-cuts.js), so a cut word never hides its line.
   wordCuts: z.array(z.object({ takeId: text(60), ranges: z.array(wordRangeSchema).min(1).max(100) }).strict()).min(1).max(30).optional(),
+  // Phase 1: parts he chose to play faster (`speed.range`): the same word range as a cut, at 1.15x, 1.2x or 1.25x. The
+  // join plays each at its own speed instead of the pace (src/edit/speed-ranges.js); no two of one take overlap.
+  speedRanges: z.array(z.object({ takeId: text(60), firstWord: wordIndex, lastWord: wordIndex, from: z.number().min(0).max(36000), to: z.number().min(0).max(36000), speed: rangeSpeed }).strict()
+    .refine(r => r.lastWord >= r.firstWord && r.to > r.from, 'A speed range must end after it starts')).min(1).max(MAX_SPEED_RANGES).optional(),
   lines: z.array(storyLineSchema).max(200).optional(),
   pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(120).optional(),
   leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),
@@ -542,6 +552,9 @@ export function validatePackage(pkg) {
     const ids = (p.takePlan?.[key] ?? []).map(x => x[idKey]);
     if (new Set(ids).size !== ids.length) issues.push({path:`takePlan.${key}`,message:`duplicate ${idKey}`});
   }
+  const speedRanges = [...(p.takePlan?.speedRanges ?? [])].sort((a, b) => a.takeId.localeCompare(b.takeId) || a.firstWord - b.firstWord);
+  if (speedRanges.some((r, i) => i && r.takeId === speedRanges[i - 1].takeId && r.firstWord <= speedRanges[i - 1].lastWord)) issues.push({path:'takePlan.speedRanges',message:'speed ranges of one take must not overlap'});
+  if (speedRanges.reduce((n, r) => n + r.lastWord - r.firstWord + 1, 0) > MAX_SPEED_WORDS) issues.push({path:'takePlan.speedRanges',message:`speed ranges may cover at most ${MAX_SPEED_WORDS} words in all`});
   const knownLines = new Set((p.takePlan?.lines ?? []).map(l => l.id));
   if ((p.takePlan?.lineChoices ?? []).some(c => !knownLines.has(c.lineId))) issues.push({path:'takePlan.lineChoices',message:'a line choice must belong to the current take plan'});
   const transforms=p.editSettings?.transforms ?? [];

@@ -11,6 +11,7 @@ import { screenState, withDraft, applyStep, readiness } from './edit.data.js';
 import { buildDoc, toggleWord, rangeCommand, lookCommand, summaryOf, visibleLines } from './doc.model.js';
 import { outputClock, clockText, lengthText } from './clock.model.js';
 import { playSpans } from './play.model.js';
+import { speedCommand } from './speed.model.js';
 import { createPlayer } from './edit.player.js';
 import { watchProxy, swapSource } from './edit.proxy.js';
 import { createQueue } from './edit.queue.js';
@@ -155,7 +156,7 @@ export async function mount(view, route) {
     }
     const video = $('#e-video');
     if (video) {
-      player = createPlayer({ video, spans: () => playSpans(doc), onTime: playhead, onState: (playing) => { set({ playing }); if (here()) drawHead(); }, signal: stop.signal });
+      player = createPlayer({ video, spans: () => playSpans(doc, clock.pace), onTime: playhead, onState: (playing) => { set({ playing }); if (here()) drawHead(); }, signal: stop.signal });
       // Seeking his phone's originals is slow: the light copy takes over once the server has made it.
       if (!s.take.proxyUrl) watchProxy({ takeId: s.take.id, ask: calls.proxy, use: (url) => swapSource(video, url, stop.signal), signal: stop.signal });
     }
@@ -301,6 +302,12 @@ export async function mount(view, route) {
       if (r?.command?.type === 'insert.set') { send(r.command, () => set({ sel: { insertFrom: r.command.fromWord } })); return; }
       if (r?.command) { const k = doc.words[r.command.fromWord]?.line; send(r.command, () => set({ sel: { line: k } })); return; }
       if (r?.error) { set({ docError: r.error }); drawDoc(); }
+      return;
+    }
+    if (d.speed) {
+      const r = speedCommand(doc, selected(), d.speed === 'normal' ? null : Number(d.speed));
+      if (r?.command) send(r.command);
+      else if (r?.error) { set({ docError: r.error }); drawDoc(); }
       return;
     }
     if (d.undo === 'ins') { const sel = selected(); const ins = sel?.insert && doc.inserts[sel.insert - 1]; if (ins) result(lookCommand(doc, sel, 'none')); return; }

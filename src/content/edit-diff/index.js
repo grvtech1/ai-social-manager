@@ -9,6 +9,7 @@ import { validatePackage } from '../package-schema.js';
 import { invalid } from '../../core/errors.js';
 import { checkContextFits, parseContext } from './context.js';
 import { collectEdits, createNewClock, createOldClock, placeItem } from './clock.js';
+import { round3 } from './shared.js';
 import { analyzeScenes, diffOrder } from './order.js';
 import { diffCuts } from './cut.js';
 import { diffCaptionsStyle, diffCaptionsText } from './captions.js';
@@ -17,6 +18,7 @@ import { diffAudio } from './audio.js';
 import { diffOther } from './other.js';
 import { diffEffects } from './effects.js';
 import { diffTiming, paceOf } from './timing.js';
+import { diffSpeedRanges, speedLengthShift } from './speed.js';
 
 function checkedPackage(project, which) {
   const checked = validatePackage(project?.package);
@@ -33,9 +35,11 @@ export function diffProjects(beforeProject, afterProject, contextInput) {
   const structure = analyzeScenes(before.scenes, after.scenes);
   const oldClock = createOldClock(before, ctx);
   const cuts = diffCuts({ before, after, ctx, structure, oldClock, speed: oldSpeed });
-  const edits = collectEdits({ cuts, structure, oldClock, ratio: oldSpeed / paceOf(after, ctx) });
+  const newPace = paceOf(after, ctx);
+  const edits = collectEdits({ cuts, structure, oldClock, ratio: oldSpeed / newPace });
   const newClock = createNewClock(oldClock, after.scenes.map((s) => s.id), edits);
-  const lengths = { before: oldClock.duration, after: newClock.total, complete: structure.adds.length === 0 };
+  const shift = speedLengthShift(before, after, { ratio: oldSpeed / newPace, newPace });
+  const lengths = { before: oldClock.duration, after: newClock.total == null ? null : round3(newClock.total + shift), complete: structure.adds.length === 0 };
   const captionsLocked = Boolean(before.editSettings?.captions?.cues?.length || after.editSettings?.captions?.cues?.length);
   return [
     ...cuts,
@@ -45,6 +49,7 @@ export function diffProjects(beforeProject, afterProject, contextInput) {
     ...diffLayout(before, after),
     ...diffAudio(before, after),
     ...diffTiming(before, after, ctx, lengths),
+    ...diffSpeedRanges(before, after, ctx),
     ...diffOther(before, after, structure),
     ...diffEffects(ctx),
   ].map((item) => structuredClone(placeItem(item, oldClock, newClock)));

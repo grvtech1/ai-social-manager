@@ -4,6 +4,8 @@
 // needs to know about the result: where each point starts (its marker), where each line and word lands, where the
 // picture cuts. Optional speed (1.00–1.05) scales it all. Pure: the takes' words and sound levels in, the plan out.
 import { FPS, RULES, cutPiece, onFrames, scaledRules, speechGate } from './cut.js';
+import { rangeFramesOf, splitBySpeed } from './speed-ranges.js';
+import { outTime } from './timeline-map.js';
 
 export const GAP = Object.freeze({ inPoint: 0.24, newPoint: 0.3 });
 export const SPEED = Object.freeze({ min: 1, max: 1.05 });
@@ -56,17 +58,75 @@ function withGaps(cut, lineById, gap, pointGap, scaleOf) {
   });
 }
 
+/** The part where moment t ends up when the parts after `seg` carry straight on at another speed (speed seams). */
+function seamEnd(parts, seg, t) {
+  let k = parts.indexOf(seg);
+  while (parts[k + 1]?.speedSeam && t > parts[k + 1].in) k += 1;
+  return parts[k];
+}
+
+/** A piece's parts on whole frames, split where a speed range starts or ends, each with its planned frames and start frame. */
+function partsOf(c, { takes, gates, ranges, pace, lineById }, firstFrame) {
+  let frame = firstFrame;
+  return onFrames(c.segs, { levels: takes[c.pc.take].levels, gate: gates[c.pc.take] }).flatMap((s) => splitBySpeed(s, ranges[c.pc.take] ?? [])).map((s) => {
+    const frames = partFrames(s.f0, s.f1, s.speed ?? pace);
+    const own = { ...(s.speed ? { speed: s.speed } : {}), ...(s.speedSeam ? { speedSeam: true } : {}) };
+    const seg = { takeId: c.pc.take, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames, lineId: s.lineId, sceneId: lineById.get(s.lineId)?.sceneId ?? null, ...own, startFrame: frame };
+    frame += frames;
+    return seg;
+  });
+}
+
+/**
+ * His words in a piece, minus what was cut out, each where it lands in the joined clip (a word whose start fell in a
+ * removed pause lands at the start of the next part). `mine`: the piece's parts; `pace`: the speed of a part with none of its own.
+ */
+function placeWords(c, mine, pace) {
+  const at = (seg, t) => outTime(seg, t, seg.speed ?? pace);
+  const inPiece = c.words.filter((w) => w.s >= c.pc.start + c.off - 0.05 && w.s < c.pc.end + c.off - 0.01);
+  const cutOut = (w) => c.res.cuts.some((x) => (w.s + w.e) / 2 >= x.start && (w.s + w.e) / 2 <= x.end);
+  return inPiece.filter((w) => !cutOut(w)).map((w) => {
+    const seg = mine.find((s) => w.s >= s.in - 1e-6 && w.s < s.out) ?? mine.find((s) => s.out > w.s) ?? mine.at(-1);
+    const start = at(seg, Math.max(w.s, seg.in));
+    const last = seamEnd(mine, seg, w.e);
+    return { text: w.text, start: r3(start), end: r3(Math.max(start, at(last, Math.min(w.e, last.out)))), s: w.s };
+  });
+}
+
+/** The lines of a piece on the joined clip's clock, from the words placed in it. */
+function placeLines(c, placed, lineById) {
+  return c.pc.lineIds.flatMap((id) => {
+    const l = lineById.get(id);
+    const own = placed.filter((w) => w.s >= l.start + c.off - 0.01 && w.s <= l.end + c.off + 0.01);
+    return own.length ? [{ id, sceneId: l.sceneId, text: String(l.text ?? '').slice(0, 400), start: own[0].start, end: own.at(-1).end }] : [];
+  });
+}
+
+/** Where each point after the first starts: at its first piece's start when a piece opens it, else in the pause before its first word. */
+function markersOf(order, { lines, cut, segments, words }) {
+  return order.slice(1).map((sceneId) => {
+    const first = lines.find((l) => l.sceneId === sceneId);
+    if (!first) return null;
+    const opens = cut.find((c) => c.pc.lineIds[0] === first.id);
+    const seg = opens ? segments.find((s) => s.takeId === opens.pc.take && s.lineId === first.id) : null;
+    if (seg) return r3(seg.startFrame / FPS);
+    const prev = words.filter((w) => w.end <= first.start).at(-1);
+    return r3(prev ? Math.max((prev.end + first.start) / 2, first.start - 0.15) : first.start);
+  }).filter((m) => m !== null);
+}
+
 /**
  * plan: { lines: [{ id, sceneId, status, take, start, end }], pieces: [{ take, start, end, lineIds, cutouts }] } on
  * the transcripts' clocks (choose.js); takes: { [takeId]: { words: [{ text, start, end }] (transcript clock), offset
  * (s from the transcript's clock to the file's), levels (10 ms dB, file clock) } }; modeOfScene(sceneId): 'face' |
  * 'broll'; sceneOrder: the script's scene ids in order; pauseScale: his learned pauses, one number or { face, broll }
- * (cut.js scaledRules). Returns { segments: [{ takeId, in, out, f0, f1, frames,
- * lineId, sceneId }] (file clock), words: [{ text, start, end }], lines: [{ id, sceneId, text, start, end }], markers
- * (where each point after the first starts), cuts (where the picture cuts), seconds, speed, pieces: [what each
- * piece's cutting did] } — times on the joined clip's clock.
+ * (cut.js scaledRules); speedRanges: parts he chose to play faster ([{ takeId, from, to, speed }], transcript clock,
+ * speed-ranges.js): their parts play at their own speed instead of the pace. Returns { segments: [{ takeId, in, out,
+ * f0, f1, frames, lineId, sceneId, speed?, speedSeam? }] (file clock), words: [{ text, start, end }], lines: [{ id,
+ * sceneId, text, start, end }], markers (where each point after the first starts), cuts (where the picture cuts: never
+ * at a speed seam), seconds, speed, pieces: [what each piece's cutting did] } — times on the joined clip's clock.
  */
-export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder = null, gap = GAP.inPoint, pointGap = GAP.newPoint, speed = 1, pauseScale = 1 }) {
+export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder = null, gap = GAP.inPoint, pointGap = GAP.newPoint, speed = 1, pauseScale = 1, speedRanges = null }) {
   const pace = Math.min(SPEED.max, Math.max(SPEED.min, Number(speed) || 1));
   const rules = scaledRules(pauseScale);
   // Each layout's scale as clamped: the pauses between pieces follow the layout a piece ends on.
@@ -77,53 +137,26 @@ export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder 
   const lineById = new Map(plan.lines.map((l) => [l.id, l]));
   const gates = Object.fromEntries(Object.entries(takes).map(([id, t]) => [id, speechGate(t.levels)]));
   const cut = withGaps(cutPieces(plan, takes, lineById, modeOfScene, gates, rules), lineById, gap, pointGap, scaleOf);
+  const ctx = { takes, gates, ranges: rangeFramesOf(speedRanges, takes), pace, lineById };
   const segments = [];
   const words = [];
   const lines = [];
   let frame = 0;
-  // Where a moment of a part lands in the joined clip (s).
-  const at = (seg, t) => (seg.startFrame + Math.max(0, Math.min(seg.f1 - seg.f0, (t - seg.in) * FPS)) / pace) / FPS;
   for (const c of cut) {
-    const mine = onFrames(c.segs, { levels: takes[c.pc.take].levels, gate: gates[c.pc.take] }).map((s) => {
-      const frames = partFrames(s.f0, s.f1, pace);
-      const seg = { takeId: c.pc.take, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames, lineId: s.lineId, sceneId: lineById.get(s.lineId)?.sceneId ?? null, startFrame: frame };
-      frame += frames;
-      return seg;
-    });
+    const mine = partsOf(c, ctx, frame);
+    frame = mine.length ? mine.at(-1).startFrame + mine.at(-1).frames : frame;
+    const placed = placeWords(c, mine, pace);
     segments.push(...mine);
-    // His words in this piece, minus what was cut out, each where it lands (a word whose start fell in a removed
-    // pause lands at the start of the next part).
-    const inPiece = c.words.filter((w) => w.s >= c.pc.start + c.off - 0.05 && w.s < c.pc.end + c.off - 0.01);
-    const cutOut = (w) => c.res.cuts.some((x) => (w.s + w.e) / 2 >= x.start && (w.s + w.e) / 2 <= x.end);
-    const placed = inPiece.filter((w) => !cutOut(w)).map((w) => {
-      const seg = mine.find((s) => w.s >= s.in - 1e-6 && w.s < s.out) ?? mine.find((s) => s.out > w.s) ?? mine.at(-1);
-      const start = at(seg, Math.max(w.s, seg.in));
-      return { text: w.text, start: r3(start), end: r3(Math.max(start, at(seg, Math.min(w.e, seg.out)))), s: w.s };
-    });
     words.push(...placed);
-    for (const id of c.pc.lineIds) {
-      const l = lineById.get(id);
-      const own = placed.filter((w) => w.s >= l.start + c.off - 0.01 && w.s <= l.end + c.off + 0.01);
-      if (own.length) lines.push({ id, sceneId: l.sceneId, text: String(l.text ?? '').slice(0, 400), start: own[0].start, end: own.at(-1).end });
-    }
+    lines.push(...placeLines(c, placed, lineById));
   }
-  // Where each point starts: at its first piece's start when a piece opens it, else in the pause before its first word.
   const order = sceneOrder ?? [...new Set(lines.map((l) => l.sceneId))];
-  const markers = order.slice(1).map((sceneId) => {
-    const first = lines.find((l) => l.sceneId === sceneId);
-    if (!first) return null;
-    const opens = cut.find((c) => c.pc.lineIds[0] === first.id);
-    const seg = opens ? segments.find((s) => s.takeId === opens.pc.take && s.lineId === first.id) : null;
-    if (seg) return r3(seg.startFrame / FPS);
-    const prev = words.filter((w) => w.end <= first.start).at(-1);
-    return r3(prev ? Math.max((prev.end + first.start) / 2, first.start - 0.15) : first.start);
-  }).filter((m) => m !== null);
   return {
     segments: segments.map(({ startFrame: _s, ...s }) => s),
     words: words.map(({ s: _s, ...w }) => w),
     lines,
-    markers,
-    cuts: segments.slice(1).map((s) => r3(s.startFrame / FPS)),
+    markers: markersOf(order, { lines, cut, segments, words }),
+    cuts: segments.slice(1).filter((s) => !s.speedSeam).map((s) => r3(s.startFrame / FPS)),
     seconds: r3(frame / FPS),
     speed: pace,
     pieces: cut.map((c) => ({ take: c.pc.take, lineIds: c.pc.lineIds, parts: c.segs.length, pauses: c.res.pauses, hesitations: c.res.hesitations, cuts: c.res.cuts.map((x) => ({ text: x.text, why: x.why })), gapAfter: c.gapAfter, ...(c.res.note ? { note: c.res.note } : {}) })),

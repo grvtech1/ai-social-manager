@@ -9,6 +9,7 @@ import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { buildEdit } from '../edit/plan.js';
 import { withWordCuts } from '../edit/word-cuts.js';
+import { fittingSpeedRanges } from '../edit/speed-ranges.js';
 import { takeLevels, transcriptShift } from '../edit/levels.js';
 import { sceneLayouts } from '../media/render.js';
 import { invalid, notFound } from '../core/errors.js';
@@ -155,7 +156,8 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
     choices: pkg.takePlan?.lineChoices ?? [],
   });
   // His word cuts come after the line finder, as piece cut-outs: they never reach it (a cut "umm" must not hide its line).
-  const story = withWordCuts(chosen, pkg.takePlan?.wordCuts, Object.fromEntries(usable.map(({ t, tr }) => [t.id, tr.words])));
+  const savedWords = Object.fromEntries(usable.map(({ t, tr }) => [t.id, tr.words]));
+  const story = withWordCuts(chosen, pkg.takePlan?.wordCuts, savedWords);
   const waiting = undecided(story);
   if (waiting.length) {
     throw invalid(`${waiting.length === 1 ? 'A line is' : `${waiting.length} lines are`} in no take: "${waiting[0].text.slice(0, 80)}"${waiting.length > 1 ? ' and more' : ''}. Record ${waiting.length > 1 ? 'them' : 'it'}, or choose "leave it out" in Takes`);
@@ -181,6 +183,8 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   // Setup's.
   const scales = pauseScalesOf(pkg.takePlan, settings);
   const pauseScale = scales.face === scales.broll ? scales.face : scales;
-  const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale });
+  // His chosen parts at their own speed (editor `speed.range`): each replaces the pace for its part.
+  const speedRanges = fittingSpeedRanges(pkg.takePlan?.speedRanges, savedWords);
+  const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale, speedRanges });
   return { story: { ...story, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) }, edit };
 }

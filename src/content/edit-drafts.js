@@ -106,7 +106,7 @@ function commandContext(db, id, command, prepared, project) {
     if (prepared?.verifiedReplacement !== replacement.id || prepared.size !== stat.size || prepared.mtimeMs !== stat.mtimeMs) throw invalid('Verify the unchanged replacement file before relinking it');
     return prepared;
   }
-  if (command.type.startsWith('take.') || ['line.take', 'words.cut', 'insert.set'].includes(command.type)) {
+  if (command.type.startsWith('take.') || ['line.take', 'words.cut', 'insert.set', 'speed.range'].includes(command.type)) {
     const take = ownedTake(db, id, command.takeId);
     const transcript = savedTranscript(take);
     return { takeWords: transcript?.words ?? [], takeLimit: take.meta.takeLook?.seconds ?? transcript?.words.at(-1)?.end ?? 0 };

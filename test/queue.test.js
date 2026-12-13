@@ -86,3 +86,14 @@ test('lease recovery: the job this app is running is never taken back; a job int
   assert.equal(stopped.status, 'failed');
   assert.match(stopped.last_error, /Interrupted 2 times/);
 });
+
+test('jobs queued in the same millisecond run in the order they were queued, whatever their random ids sort like', () => {
+  const db = freshDb();
+  const when = '2026-12-13T10:00:00.000Z';
+  // The ids carry a random tail, so two jobs made in one millisecond can have ids in either order: the first-queued gets the LATER id here.
+  ['job_zzz', 'job_mmm', 'job_aaa'].forEach((id, i) => {
+    db.run(`INSERT INTO jobs (id, type, payload_json, status, priority, attempts, max_attempts, run_after, created_at, updated_at) VALUES (?, ?, '{}', 'queued', 0, 0, 1, ?, ?, ?)`, id, `t.${i}`, when, when, when);
+  });
+  const order = [1, 2, 3].map(() => claimNext(db, 'w', 60_000, new Date('2026-12-13T10:00:01.000Z')).type);
+  assert.deepEqual(order, ['t.0', 't.1', 't.2']);
+});

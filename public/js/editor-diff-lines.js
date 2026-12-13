@@ -92,6 +92,11 @@ function timingLines(item) {
     const length = bothNumbers(was.durationSeconds, now.durationSeconds) ? fill(S.lines.paceLength, move(secondsText(was.durationSeconds), secondsText(now.durationSeconds, now.durationEstimated === true))) : '';
     return [moved(S.lines.pace, was.speed, now.speed, speedText), length];
   }
+  if (item.labelKey === 'diff.timing.speed_range') {
+    const words = typeof item.text === 'string' && item.text ? fill(S.lines.partWords, item.text.slice(0, 160)) : '';
+    const rate = (v) => (isNum(v) ? speedText(v) : S.lines.normal);
+    return [words, fill(S.lines.partSpeed, move(rate(was.speed), rate(now.speed)))];
+  }
   if (item.labelKey === 'diff.timing.pauses') {
     const sides = Object.keys(now).map((side) => `${side === 'broll' ? 'b-roll' : side} ${move(isNum(was[side]) ? speedText(was[side]) : S.lines.normal, isNum(now[side]) ? speedText(now[side]) : S.lines.normal)}`);
     return [fill(S.lines.pauses, sides.join(', '))];

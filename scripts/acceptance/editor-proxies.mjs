@@ -13,11 +13,14 @@ import { DatabaseSync } from 'node:sqlite';
 import { paths } from '../../src/config.js';
 import { ffmpeg, runBinary, locateFfmpeg } from '../../src/media/ffmpeg.js';
 import { proxyArgs, proxyFile } from '../../src/media/take-proxy.js';
+import { isInside, scratchProblem } from './safe-scratch.mjs';
 
 const liveDb = path.resolve(process.argv[2] ?? ''); // the copy: only ever opened read-only
 const live = path.resolve(process.argv[3] ?? '');
-if (!fs.existsSync(liveDb) || path.basename(liveDb) === 'app.db' || !fs.existsSync(live) || path.resolve(paths.data) === live) {
+const refusal = fs.existsSync(live) ? scratchProblem({ scratch: process.env.ASM_DATA_DIR, live }) : null;
+if (!fs.existsSync(liveDb) || path.basename(liveDb) === 'app.db' || isInside(live, liveDb) || !fs.existsSync(live) || refusal !== null || path.resolve(paths.data) !== path.resolve(process.env.ASM_DATA_DIR)) {
   console.error('Usage: ASM_DATA_DIR=<scratch folder> node scripts/acceptance/editor-proxies.mjs <db copy, not app.db> <live data folder>');
+  if (refusal) console.error(`Refused: ${refusal}`);
   process.exit(2);
 }
 const shaOf = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');

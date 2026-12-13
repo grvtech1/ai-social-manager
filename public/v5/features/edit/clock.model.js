@@ -1,7 +1,8 @@
 // App v5 P1C (PR C4): times after cuts. Pure. The join cuts on his sound (src/edit/cut.js), so these are estimates: the
 // screen says "Times are after cuts (about)". Rules: walk the kept words in order; between two of them, a gap with
 // left-out words in it becomes min(gap before, gap after, rules.keep); a gap longer than rules.long becomes rules.keep;
-// any other gap stays. Everything is divided by the pace (takePlan.speed, 1 to 1.05).
+// any other gap stays. Everything is divided by the pace (takePlan.speed, 1 to 1.05), or by a part's own speed (1.15 to
+// 1.25, takePlan.speedRanges) inside that part.
 const FACE = Object.freeze({ long: 0.8, keep: 0.3 }); // src/edit/cut.js RULES.face
 
 /** The join's face pause rules scaled by his pause scale (0.6 to 1.4; anything else = 1), as src/edit/cut.js scaledRules. */
@@ -11,23 +12,34 @@ export function pauseRules(scale = 1) {
   return Object.freeze({ long: FACE.long * s, keep: FACE.keep * s });
 }
 
-/** { starts: [output start or null per word], end }: where each kept word starts on the output clock, and the length. */
+/**
+ * { starts: [output start or null per word], end, pace, rates: [each word's playback rate] }: where each kept word
+ * starts on the output clock, and the length. A word in a part with its own speed (phase 1, doc word.speed) plays at
+ * that speed, and so does the pause between two words of that same part (not between two separate parts); everything else plays at the pace.
+ */
 export function outputClock(doc, { rules = FACE, speed = 1 } = {}) {
   const pace = Number(speed) >= 1 ? Number(speed) : 1;
   const words = doc.words;
   const gapBefore = (w, prev) => (w.i > prev.i + 1
     ? Math.min(words[prev.i + 1].start - prev.end, w.start - words[w.i - 1].end, rules.keep)
     : (w.start - prev.end > rules.long ? rules.keep : w.start - prev.end));
-  let end = 0;
+  let base = 0; // take seconds played at the pace (divided by it once, as the join does)
+  let fast = 0; // output seconds of the parts at their own speed
   let prev = null;
   const starts = words.map((w) => {
     if (!w.kept) return null;
-    const at = prev ? end + Math.max(0, gapBefore(w, prev)) : 0;
-    end = at + Math.max(0, w.end - w.start);
+    const gap = prev ? Math.max(0, gapBefore(w, prev)) : 0;
+    if (prev && w.speed && prev.part === w.part) fast += gap / w.speed;
+    else base += gap;
+    const at = base / pace + fast;
+    const length = Math.max(0, w.end - w.start);
+    if (w.speed) fast += length / w.speed;
+    else base += length;
     prev = w;
-    return at / pace;
+    return at;
   });
-  return Object.freeze({ starts: Object.freeze(starts), end: end / pace, pace });
+  const rates = words.map((w) => w.speed || pace);
+  return Object.freeze({ starts: Object.freeze(starts), end: base / pace + fast, pace, rates: Object.freeze(rates) });
 }
 
 /** A line's output time: its first kept word's start, or null (nothing kept). */
@@ -41,7 +53,7 @@ export function insertSpan(doc, clock, ins) {
   const kept = doc.words.slice(ins.fromWord, ins.toWord + 1).filter((w) => typeof clock.starts[w.i] === 'number');
   if (!kept.length) return null;
   const last = kept.at(-1);
-  return Object.freeze({ from: clock.starts[kept[0].i], to: clock.starts[last.i] + (last.end - last.start) / clock.pace });
+  return Object.freeze({ from: clock.starts[kept[0].i], to: clock.starts[last.i] + (last.end - last.start) / (clock.rates?.[last.i] ?? clock.pace) });
 }
 
 /** Seconds as m:ss ('' for no time). */

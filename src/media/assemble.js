@@ -16,6 +16,7 @@ import { ffmpeg, probe, probeMp4 } from './ffmpeg.js';
 import { withX264Threads, x264Threads } from './memory.js';
 import { AppError } from '../core/errors.js';
 import { paths } from '../config.js';
+import { checkedRangeSpeed } from '../edit/speed-ranges.js';
 
 export const JOIN = Object.freeze({ w: 1080, h: 1920, fps: 30, fade: 0.012, crf: 17 });
 const HDR = new Set(['arib-std-b67', 'smpte2084']);
@@ -36,9 +37,13 @@ const scratchDir = (prefix) => { fs.mkdirSync(paths.tmp, { recursive: true }); r
 // A part lasts whole frames: its picture and its sound are then the same length, and many parts never drift. A part
 // planned on frames (f0, f1) reads exactly those; at a faster pace it lasts `frames` (or its frames over the pace).
 const sourceFrames = (s) => (Number.isInteger(s.f0) && Number.isInteger(s.f1) && s.f1 > s.f0 ? s.f1 - s.f0 : Math.max(1, Math.round((s.out - s.in) * JOIN.fps)));
+// Where an exact seek starts: rounded DOWN to the millisecond (0.0667 s is frame 2: 0.067 would pass its time and drop it).
+const seekSeconds = (t) => (Math.floor(t * 1000 + 1e-6) / 1000).toFixed(3);
 const sourceSeconds = (s) => sourceFrames(s) / JOIN.fps;
 const outFrames = (s, speed = 1) => (Number.isInteger(s.frames) && s.frames > 0 ? s.frames : Math.max(1, Math.round(sourceFrames(s) / speed)));
 const partSeconds = (s, speed = 1) => outFrames(s, speed) / JOIN.fps;
+// A part he chose to play faster (speed-ranges.js) plays at its own speed instead of the pace: never both.
+const rateOf = (s, pace) => (s.speed === undefined || s.speed === null ? pace : Number(s.speed));
 // HLG or PQ → SDR BT.709 (the studio compositor and the platforms expect SDR).
 const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
 
@@ -150,27 +155,38 @@ function lutFor(m) {
   return `,lutyuv=${parts.join(':')}`;
 }
 
+/** The 12 ms fades that keep a cut from clicking; none on the side of a speed seam (the sound runs straight on there). */
+const fades = (d, seamIn, seamOut) => [
+  ...(seamIn ? [] : [`afade=t=in:d=${JOIN.fade}`]),
+  ...(seamOut ? [] : [`afade=t=out:st=${Math.max(0, d - JOIN.fade).toFixed(3)}:d=${JOIN.fade}`]),
+];
+
 /**
  * The FFmpeg arguments that join `segments` ([{ file, in, out, f0?, f1?, frames? }], seconds on each file's clock)
  * into `out`. `facts`: takeFacts() of the files; `match`: matchTakes() for them; `speed`: his pace (1–1.05);
- * `batch`: a part of a batched join (Matroska with lossless sound and no B-frames, joined later without
- * re-encoding the picture); `outsideSource`: the files came from outside the app, so each is read as a local MP4 only. Exposed for the tests.
+ * `seamBefore` / `seamAfter`: the part before / after these parts is the same
+ * take carried straight on (a speed seam), so no fade there; `batch`: a part of a batched join (Matroska with lossless
+ * sound and no B-frames, joined later without re-encoding the picture); `outsideSource`: the files came from outside the app, so each is read as a local MP4 only. Exposed for the tests.
  */
-export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false, outsideSource = false } = {}) {
+export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false, outsideSource = false, seamBefore = false, seamAfter = false } = {}) {
   const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
-  const inputs = segments.flatMap((s) => ['-threads', String(DECODE_THREADS), '-ss', s.in.toFixed(3), '-t', sourceSeconds(s).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', s.file]);
+  const inputs = segments.flatMap((s) => ['-threads', String(DECODE_THREADS), '-ss', seekSeconds(s.in), '-t', sourceSeconds(s).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', s.file]);
   const chains = segments.flatMap((s, k) => {
-    const frames = outFrames(s, pace);
+    const rate = rateOf(s, pace);
+    const frames = outFrames(s, rate);
     const d = frames / JOIN.fps;
     const f = facts[s.file];
     const m = match[s.file];
-    // At a faster pace the picture is retimed and held to exactly `frames`; the sound is sped up without its pitch.
-    const retime = pace !== 1 ? `setpts=(PTS-STARTPTS)/${pace},` : 'setpts=PTS-STARTPTS,';
-    const exact = pace !== 1 || batch ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
+    // A part planned on frames is held to exactly those frames: read with a rounded -t, a 1x part can take one frame more
+    // (29 planned frames from 0.967 s gave 30), which would move every later word by a frame.
+    // Faster (his pace, or a part's own speed): the picture is retimed and held to exactly `frames`; the sound is sped
+    // up with atempo, which keeps his pitch (never a pitch change).
+    const retime = rate !== 1 ? `setpts=(PTS-STARTPTS)/${rate},` : 'setpts=PTS-STARTPTS,';
+    const exact = rate !== 1 || batch || Number.isInteger(s.frames) ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
     const picture = `[${k}:v]${retime}${f.hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)}[v${k}]`;
-    const tempo = pace !== 1 ? `atempo=${pace},` : '';
+    const tempo = rate !== 1 ? `atempo=${rate}` : '';
     const sound = f.audio
-      ? `[${k}:a]asetpts=PTS-STARTPTS,aresample=48000:async=1,aformat=sample_rates=48000:channel_layouts=stereo,${tempo}apad=whole_dur=${d.toFixed(3)},atrim=0:${d.toFixed(3)},${m?.db ? `volume=${m.db}dB,` : ''}afade=t=in:d=${JOIN.fade},afade=t=out:st=${Math.max(0, d - JOIN.fade).toFixed(3)}:d=${JOIN.fade}[a${k}]`
+      ? `[${k}:a]${['asetpts=PTS-STARTPTS', 'aresample=48000:async=1', 'aformat=sample_rates=48000:channel_layouts=stereo', ...(tempo ? [tempo] : []), `apad=whole_dur=${d.toFixed(3)}`, `atrim=0:${d.toFixed(3)}`, ...(m?.db ? [`volume=${m.db}dB`] : []), ...fades(d, k > 0 ? s.speedSeam : seamBefore, k < segments.length - 1 ? segments[k + 1].speedSeam : seamAfter)].join(',')}[a${k}]`
       : `anullsrc=r=48000:cl=stereo,atrim=0:${d.toFixed(3)}[a${k}]`;
     return [picture, sound];
   });
@@ -220,10 +236,18 @@ export async function matchFor({ segments, levels = {}, outsideSource = false })
   return measureMatch(segments, facts, levels, outsideSource);
 }
 
+/** A plain refusal for a part whose own speed is outside 1x to 1.25x (before any FFmpeg runs). */
+function checkPartSpeeds(segments) {
+  for (const s of segments) {
+    if (s.speed === undefined || s.speed === null) continue;
+    checkedRangeSpeed(s.speed);
+  }
+}
+
 /** One try of the join into `tmp` with at most `size` parts per FFmpeg (in batches when there are more). */
 async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, outsideSource }) {
   const timeoutMs = (secs) => Math.round((120 + secs * 12) * 1000);
-  const seconds = segments.reduce((t, s) => t + partSeconds(s, pace), 0);
+  const seconds = segments.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0);
   if (segments.length <= size) {
     await run(joinArgs(segments, facts, tmp, { preset, match, speed: pace, outsideSource }), { timeoutMs: timeoutMs(seconds) });
     return 1;
@@ -234,7 +258,7 @@ async function joinInto({ segments, facts, tmp, size, preset, match, pace, run, 
     for (let k = 0; k < segments.length; k += size) {
       const part = segments.slice(k, k + size);
       const file = path.join(work, `b${String(files.length).padStart(3, '0')}.mkv`);
-      await run(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true, outsideSource }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, pace), 0)) });
+      await run(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true, outsideSource, seamBefore: Boolean(segments[k]?.speedSeam), seamAfter: Boolean(segments[k + size]?.speedSeam) }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0)) });
       files.push(file);
     }
     const list = path.join(work, 'list.txt');
@@ -259,10 +283,11 @@ export async function joinTakes({ segments, out, preset = 'veryfast', levels = {
   if (!segments.length) throw new AppError('invalid', 'Nothing to join: no part of any take was chosen');
   if (segments.length > (segments.length > batch ? MAX_BATCHED : MAX_SEGMENTS)) throw new AppError('invalid', `Too many parts to join (${segments.length})`);
   if (segments.some((s) => !(s.out > s.in) || s.in < 0)) throw new AppError('invalid', 'A part to join has no length');
+  checkPartSpeeds(segments);
   const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
   const facts = await takeFacts(segments.map((s) => s.file), outsideSource);
   const match = given ?? await measureMatch(segments, facts, levels, outsideSource);
-  const seconds = segments.reduce((t, s) => t + partSeconds(s, pace), 0);
+  const seconds = segments.reduce((t, s) => t + partSeconds(s, rateOf(s, pace)), 0);
   const tmp = `${out}.part.mp4`;
   let batches = 0;
   try {

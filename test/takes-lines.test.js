@@ -172,6 +172,62 @@ test('joinPlannedTakes (lines): cut on the takes\' sound, joined; words on the p
   }
 });
 
+/** The first moment (s) after `from` where a joined clip's sound gets loud. */
+async function onsetAfter(file, from) {
+  const raw = `${file}.raw`;
+  await ffmpeg(['-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '48000', '-f', 's16le', raw]);
+  const buf = fs.readFileSync(raw);
+  fs.rmSync(raw, { force: true });
+  const samples = new Int16Array(buf.buffer, buf.byteOffset, buf.length / 2);
+  for (let i = Math.round(from * 48000); i < samples.length; i += 1) if (Math.abs(samples[i]) > 3000) return i / 48000;
+  return null;
+}
+
+test('phase 1c: the hook at 1.2x through the real join: frames = plan, a later word heard where its transcript says', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async (t) => {
+  const { db, settings, item } = setup();
+  const words = [...said(LINES[0], 0.5), ...said(LINES[1], 5), ...said(LINES[2], 12)];
+  const file = await takeFile(words, 16);
+  const takeId = addTake(db, item.id, file, 'take.mp4', { transcript: { source: 'test', method: 'asr', clock: 'file', words }, takeLook: { seconds: 16, offset: 0, lufs: -20 } });
+  try {
+    await planJoins({ db, secrets: none, settings, contentId: item.id });
+    const pkg = currentVersion(db, item.id).package;
+    const last = said(LINES[0], 0.5).length - 1;
+    addVersion(db, item.id, { ...pkg, takePlan: { ...pkg.takePlan, speedRanges: [{ takeId, firstWord: 0, lastWord: last, from: words[0].start, to: words[last].end, speed: 1.2 }] } }, { createdBy: 'test' });
+    const r = await joinPlannedTakes({ db, settings, contentId: item.id });
+    const asset = db.get('SELECT * FROM assets WHERE id = ?', r.assetId);
+    const meta = parseJson(asset.meta_json, {});
+    assert.ok(meta.joinedFrom.segments.some((s) => s.speed === 1.2), 'the clip records which part was sped');
+    const planFrames = meta.joinedFrom.segments.reduce((n, s) => n + s.frames, 0);
+    const v = (await probe(asset.path)).streams.find((s) => s.codec_type === 'video');
+    assert.equal(Number(v.nb_frames), planFrames);
+    const comment = meta.transcript.words.find((w) => w.text === 'Comment');
+    const heard = await onsetAfter(asset.path, comment.start - 0.25);
+    t.diagnostic(`frames ${v.nb_frames}/${planFrames}; "Comment" transcript ${comment.start} s, heard ${heard?.toFixed(4)} s`);
+    assert.ok(heard !== null && Math.abs(heard - comment.start) <= 1 / 30, `heard ${heard}, transcript ${comment.start}`);
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
+test('a speed range whose words changed since he chose it is dropped from the join (no wrong word is sped)', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const { db, settings, item } = setup();
+  const words = [...said(LINES[0], 0.5), ...said(LINES[1], 5), ...said(LINES[2], 12)];
+  const file = await takeFile(words, 16);
+  const takeId = addTake(db, item.id, file, 'take.mp4', { transcript: { source: 'test', method: 'asr', clock: 'file', words }, takeLook: { seconds: 16, offset: 0, lufs: -20 } });
+  try {
+    await planJoins({ db, secrets: none, settings, contentId: item.id });
+    const pkg = currentVersion(db, item.id).package;
+    const last = said(LINES[0], 0.5).length - 1;
+    const range = { takeId, firstWord: 0, lastWord: last, from: words[0].start, to: words[last].end, speed: 1.2 };
+    addVersion(db, item.id, { ...pkg, takePlan: { ...pkg.takePlan, speedRanges: [{ ...range, to: range.to + 0.5 }] } }, { createdBy: 'test' });
+    const stale = await joinPlannedTakes({ db, settings, contentId: item.id });
+    const meta = parseJson(db.get('SELECT * FROM assets WHERE id = ?', stale.assetId).meta_json, {});
+    assert.equal(meta.joinedFrom.segments.some((s) => s.speed), false, 'the stale range is not applied');
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
 test('privacy and limits: the cloud gets only what the render reads of a line-by-line join, never the words cut out; the join keeps the word limit; his line and pace decisions are kept', async () => {
   const { metaForCloud } = await import('../src/cloud/bundle.js');
   const { planStoryJoin, MAX_STORY_WORDS } = await import('../src/content/story-plan.js');

@@ -22,6 +22,7 @@ import { measureTakeLook } from '../media/take-measure.js';
 import { facePython, scanTakeFace } from '../media/take-face.js';
 import { cutList, joinedWords } from '../media/take-choice.js';
 import { joinTakes } from '../media/assemble.js';
+import { joinPart } from '../edit/speed-ranges.js';
 import { hearRecording } from '../media/timing.js';
 import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
@@ -428,7 +429,9 @@ async function joinLines({ db, settings, contentId, pkg, editorVersionId = null,
   const id = newId('ast');
   const out = path.join(paths.uploads, `${id}.mp4`);
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta.takeLook?.lufs ?? null]));
-  const joined = await joinTakes({ segments: edit.segments.map((s) => ({ file: takeRows[s.takeId].path, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames })), out, preset: settings.hardware.x264Preset, levels, speed: edit.speed, log });
+  // A part he chose to play faster carries its own speed (it replaces the pace there).
+  const ownSpeed = (s) => (s.speed ? { speed: s.speed } : {});
+  const joined = await joinTakes({ segments: edit.segments.map((s) => joinPart(takeRows[s.takeId].path, s)), out, preset: settings.hardware.x264Preset, levels, speed: edit.speed, log });
   const matched = matchedTakes(joined.matched, takeRows);
   const cuts = story.pieces.flatMap((p) => p.cutouts.map((c) => c.text));
   // His confirmed rules that shaped this edit (pace, pauses): named in the log and kept with the clip.
@@ -446,7 +449,7 @@ async function joinLines({ db, settings, contentId, pkg, editorVersionId = null,
       engine: LINES_ENGINE,
       tight: true,
       speed: edit.speed,
-      segments: edit.segments.map((s) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames })),
+      segments: edit.segments.map((s) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, ...ownSpeed(s) })),
       cuts: edit.cuts,
       lines: edit.lines,
       pieces: edit.pieces,
