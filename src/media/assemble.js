@@ -37,6 +37,8 @@ const scratchDir = (prefix) => { fs.mkdirSync(paths.tmp, { recursive: true }); r
 // A part lasts whole frames: its picture and its sound are then the same length, and many parts never drift. A part
 // planned on frames (f0, f1) reads exactly those; at a faster pace it lasts `frames` (or its frames over the pace).
 const sourceFrames = (s) => (Number.isInteger(s.f0) && Number.isInteger(s.f1) && s.f1 > s.f0 ? s.f1 - s.f0 : Math.max(1, Math.round((s.out - s.in) * JOIN.fps)));
+// Where an exact seek starts: rounded DOWN to the millisecond (0.0667 s is frame 2: 0.067 would pass its time and drop it).
+const seekSeconds = (t) => (Math.floor(t * 1000 + 1e-6) / 1000).toFixed(3);
 const sourceSeconds = (s) => sourceFrames(s) / JOIN.fps;
 const outFrames = (s, speed = 1) => (Number.isInteger(s.frames) && s.frames > 0 ? s.frames : Math.max(1, Math.round(sourceFrames(s) / speed)));
 const partSeconds = (s, speed = 1) => outFrames(s, speed) / JOIN.fps;
@@ -168,7 +170,7 @@ const fades = (d, seamIn, seamOut) => [
  */
 export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false, outsideSource = false, seamBefore = false, seamAfter = false } = {}) {
   const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
-  const inputs = segments.flatMap((s) => ['-threads', String(DECODE_THREADS), '-ss', s.in.toFixed(3), '-t', sourceSeconds(s).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', s.file]);
+  const inputs = segments.flatMap((s) => ['-threads', String(DECODE_THREADS), '-ss', seekSeconds(s.in), '-t', sourceSeconds(s).toFixed(3), ...(outsideSource ? OUTSIDE_INPUT : []), '-i', s.file]);
   // A join with parts at their own speed holds every planned part to its exact frames: a 1x part read with a rounded
   // -t can take one frame more (29 planned frames from 2.600 s gave 30), which would move every later word by a frame.
   const ranged = segments.some((s) => rateOf(s, pace) !== pace);
