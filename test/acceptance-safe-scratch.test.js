@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { canonicalPath, isInside, isSameOrInside, safeToRemove, scratchProblem } from '../scripts/acceptance/safe-scratch.mjs';
+import { canonicalPath, isInside, isSameOrInside, mainCheckoutData, safeToRemove, scratchProblem } from '../scripts/acceptance/safe-scratch.mjs';
 
 const WIN = { platform: 'win32', realpath: (p) => p };
 const LINUX = { platform: 'linux', realpath: (p) => p };
@@ -110,4 +110,63 @@ test('editor-controls-real has no guard of its own: it uses the shared helper', 
   assert.match(source, /from '\.\/safe-scratch\.mjs'/);
   assert.doesNotMatch(source, /const under =/);
   assert.match(source, /safeToRemove\(/);
+});
+
+// Run from a worktree, the app's own data/ folder is the worktree's, so the MAIN checkout's data/ (the live app's) is guarded too.
+function fakeWorktree() {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'safe-scratch-wt-'));
+  const main = path.join(base, 'main');
+  const wt = path.join(main, '.worktrees', 'feature');
+  fs.mkdirSync(path.join(main, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(main, 'data'), { recursive: true });
+  fs.mkdirSync(wt, { recursive: true });
+  const run = (cmd, args, opts) => {
+    assert.equal(cmd, 'git');
+    assert.deepEqual(args, ['rev-parse', '--git-common-dir']);
+    assert.equal(opts.cwd, wt);
+    return `${path.join(main, '.git')}\n`;
+  };
+  return { base, main, wt, run };
+}
+
+test('mainCheckoutData: the data folder next to the common .git, found through git (an args array, no shell)', () => {
+  const { base, main, wt, run } = fakeWorktree();
+  try {
+    assert.equal(canonicalPath(mainCheckoutData(wt, run)), canonicalPath(path.join(main, 'data')));
+    assert.equal(mainCheckoutData(wt, () => '.git\n'), path.join(wt, 'data'), 'in a main checkout git prints a relative .git');
+    assert.equal(mainCheckoutData(wt, () => { throw new Error('no git'); }), null, 'no git means no main checkout to guard');
+    assert.equal(mainCheckoutData(wt, () => path.join(base, 'bare.git')), null, 'a common dir that is not named .git is not a checkout');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('mainCheckoutData: in this repo it is a data folder beside a .git', () => {
+  const found = mainCheckoutData();
+  assert.equal(path.basename(found), 'data');
+  assert.equal(fs.existsSync(path.join(path.dirname(found), '.git')), true);
+});
+
+test('scratchProblem from a worktree: the main checkout data folder (and what holds or sits in it) is refused', () => {
+  const { base, main, wt, run } = fakeWorktree();
+  try {
+    const mainData = mainCheckoutData(wt, run);
+    const opts = { live: path.join(base, 'live'), appData: path.join(wt, 'data'), mainData };
+    const problem = (scratch) => scratchProblem({ scratch, ...opts });
+    assert.match(problem(path.join(main, 'data')), /main checkout's data folder/);
+    assert.match(problem(main), /holds the .* data folder/, 'the main checkout holds the worktree and its data');
+    assert.match(scratchProblem({ scratch: main, live: opts.live, appData: path.join(base, 'elsewhere', 'data'), mainData }), /holds the main checkout's data folder/);
+    assert.equal(problem(path.join(base, 'scratch')), null);
+    assert.equal(safeToRemove({ scratch: path.join(main, 'data'), live: opts.live, appData: opts.appData, mainData }, path.join(main, 'data', 'media')), false);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('scratchProblem: a drive root or a path with fewer than 2 segments is refused', () => {
+  const opts = { live: dir('live'), appData: dir('app', 'data'), mainData: null, ...WIN };
+  const root = path.parse(path.resolve(path.sep)).root;
+  assert.match(scratchProblem({ scratch: root, ...opts }), /./);
+  assert.match(scratchProblem({ scratch: path.resolve(path.sep, 'solo'), ...opts }), /fewer than 2 folders/);
+  assert.equal(scratchProblem({ scratch: path.resolve(path.sep, 'solo', 'two'), ...opts }), null);
 });
