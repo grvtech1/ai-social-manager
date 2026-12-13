@@ -4,14 +4,17 @@ import { migrations } from './migrations.js';
 import { nowIso } from '../core/util.js';
 import { assertJobActive } from '../core/job-context.js';
 
-export function openDatabase(file) {
+// The freeze log's switch (src/ops/freeze-log.js): while `on` is false a statement costs one boolean check, nothing more.
+const NO_PROBE = Object.freeze({ on: false, statement() {} });
+
+export function openDatabase(file, probe = NO_PROBE) {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec('PRAGMA synchronous = NORMAL;');
   db.exec('PRAGMA foreign_keys = ON;');
   db.exec('PRAGMA busy_timeout = 5000;');
   migrate(db);
-  return wrap(db);
+  return wrap(db, probe);
 }
 
 /** Apply the migrations not applied yet, each in its own transaction (exported for tests; `list` defaults to the app's). */
@@ -59,7 +62,7 @@ function norm(params) {
   });
 }
 
-function wrap(raw) {
+function wrap(raw, probe) {
   const cache = new Map();
   const stmt = (sql) => {
     let s = cache.get(sql);
@@ -70,25 +73,47 @@ function wrap(raw) {
     return s;
   };
   let depth = 0;
+  // Time one statement (BEGIN IMMEDIATE included: a busy wait on the lock shows up there). One performance.now() pair, only while on.
+  const begin = () => (probe.on ? performance.now() : 0);
+  const end = (sql, t0) => { if (t0) probe.statement(sql, performance.now() - t0, depth > 0); };
+
+  const execTimed = (sql) => {
+    const t0 = begin();
+    try { raw.exec(sql); } finally { end(sql, t0); }
+  };
 
   const api = {
     raw,
-    get: (sql, ...p) => stmt(sql).get(...norm(p)) ?? null,
-    all: (sql, ...p) => stmt(sql).all(...norm(p)),
-    run: (sql, ...p) => { assertJobActive(); return stmt(sql).run(...norm(p)); },
-    exec: (sql) => { assertJobActive(); return raw.exec(sql); },
+    get: (sql, ...p) => {
+      const t0 = begin();
+      try { return stmt(sql).get(...norm(p)) ?? null; } finally { end(sql, t0); }
+    },
+    all: (sql, ...p) => {
+      const t0 = begin();
+      try { return stmt(sql).all(...norm(p)); } finally { end(sql, t0); }
+    },
+    run: (sql, ...p) => {
+      assertJobActive();
+      const t0 = begin();
+      try { return stmt(sql).run(...norm(p)); } finally { end(sql, t0); }
+    },
+    exec: (sql) => {
+      assertJobActive();
+      const t0 = begin();
+      try { return raw.exec(sql); } finally { end(sql, t0); }
+    },
     /** Run fn inside one IMMEDIATE transaction (nested calls join the outer one). */
     tx(fn) {
       assertJobActive();
       if (depth > 0) return fn(api);
-      raw.exec('BEGIN IMMEDIATE');
+      execTimed('BEGIN IMMEDIATE');
       depth += 1;
       try {
         const out = fn(api);
-        raw.exec('COMMIT');
+        execTimed('COMMIT');
         return out;
       } catch (err) {
-        raw.exec('ROLLBACK');
+        execTimed('ROLLBACK');
         throw err;
       } finally {
         depth -= 1;
