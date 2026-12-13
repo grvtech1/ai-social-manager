@@ -1,0 +1,244 @@
+// W1.1 part 1: the freeze log. It only measures (slow statements, slow requests, event-loop stalls) for 7 days after the
+// first start with this code; it never changes locking or the worker. Temp databases only, never data/app.db.
+import './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { EventEmitter } from 'node:events';
+import { freshDb } from './helpers.js';
+import { openDatabase } from '../src/db/database.js';
+import { createRouter } from '../src/web/http.js';
+import { createFreezeLog, freezeSwitch, FREEZE_WINDOW_MS } from '../src/ops/freeze-log.js';
+
+const DAY = 86_400_000;
+const T0 = Date.parse('2026-12-14T08:00:00.000Z');
+const sink = () => {
+  const lines = [];
+  return { lines, write: (line) => lines.push(line) };
+};
+const tempDb = (probe) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'freeze-log-'));
+  return openDatabase(path.join(dir, 'f.db'), probe);
+};
+
+test('switch: on at day 0 and at day 6.9, off at day 7; the start is stored once', () => {
+  const db = freshDb();
+  assert.equal(freezeSwitch(db, T0).on, true);
+  assert.equal(freezeSwitch(db, T0 + 6.9 * DAY).on, true, 'a later start does not move the first start date');
+  assert.equal(freezeSwitch(db, T0 + 7 * DAY).on, false);
+  assert.equal(freezeSwitch(db, T0 + 30 * DAY).on, false);
+  assert.equal(freezeSwitch(db, T0).until, T0 + FREEZE_WINDOW_MS);
+});
+
+test('switch: an explicit off in settings wins inside the 7 days', () => {
+  const db = freshDb();
+  db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('freeze_log', ?, ?)", JSON.stringify({ enabled: false }), '2026-12-14T00:00:00Z');
+  assert.equal(freezeSwitch(db, T0).on, false);
+  assert.equal(freezeSwitch(db, T0 + DAY).on, false);
+});
+
+test('switch: an unreadable stored start counts as a first start', () => {
+  const db = freshDb();
+  db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('freeze_log', ?, ?)", JSON.stringify({ since: 'not a date' }), '2026-12-14T00:00:00Z');
+  assert.equal(freezeSwitch(db, T0).on, true);
+  assert.equal(freezeSwitch(db, T0 + 6 * DAY).on, true);
+});
+
+test('start: turns the probe on inside the window and leaves it off outside', () => {
+  const db = freshDb();
+  const a = createFreezeLog({ write: () => {} });
+  a.start(db, T0);
+  assert.equal(a.probe.on, true);
+  a.stop();
+  const b = createFreezeLog({ write: () => {} });
+  b.start(db, T0 + 8 * DAY);
+  assert.equal(b.probe.on, false);
+  b.stop();
+});
+
+test('start: a stored row that cannot be read leaves the log off and does not throw', () => {
+  const db = freshDb();
+  db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('freeze_log', '{broken', 'x')");
+  const freeze = createFreezeLog({ write: () => {} });
+  const decision = freeze.start(db, T0);
+  assert.equal(decision.on, false);
+  assert.match(decision.error, /JSON/);
+  assert.equal(freeze.probe.on, false);
+});
+
+test('slow SQL: text only (whitespace collapsed, capped), never the parameters, with the transaction flag', () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write, slowSqlMs: 0 });
+  freeze.probe.on = true;
+  const db = tempDb(freeze.probe);
+  db.exec('CREATE TABLE t (a TEXT, b TEXT)');
+  lines.length = 0;
+  db.tx(() => db.run('INSERT INTO t\n   (a, b)   VALUES (?, ?)', 'param-value-one', 'param-value-two'));
+  const sql = lines.filter((l) => l.kind === 'sql');
+  assert.deepEqual(sql.map((l) => [l.sql, l.inTx]), [['BEGIN IMMEDIATE', false], ['INSERT INTO t (a, b) VALUES (?, ?)', true], ['COMMIT', true]]);
+  assert.ok(sql.every((l) => typeof l.ms === 'number'));
+  assert.ok(!JSON.stringify(lines).includes('param-value'));
+  lines.length = 0;
+  db.get(`SELECT '${'x'.repeat(500)}'`);
+  assert.equal(lines[0].sql.length, 300);
+});
+
+test('slow SQL: a failed statement is timed too (a busy wait that gives up)', () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write, slowSqlMs: 0 });
+  freeze.probe.on = true;
+  const db = tempDb(freeze.probe);
+  assert.throws(() => db.run('INSERT INTO missing_table VALUES (1)'));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0].sql, /INSERT INTO missing_table/);
+});
+
+test('slow SQL: only statements over the limit are logged', () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write });
+  freeze.probe.on = true;
+  const db = tempDb(freeze.probe);
+  db.get('SELECT 1 AS n');
+  assert.equal(lines.length, 0, 'a fast statement is not logged');
+  db.get('WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 8000000) SELECT count(*) AS n FROM c');
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].ms > 100);
+});
+
+test('off: no statement is timed, so performance.now is not called at all', () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write, slowSqlMs: 0 });
+  const db = tempDb(freeze.probe);
+  const real = performance.now;
+  let calls = 0;
+  performance.now = () => { calls += 1; return real.call(performance); };
+  try {
+    for (let i = 0; i < 100; i += 1) db.get('SELECT 1 AS n');
+    assert.equal(calls, 0);
+    freeze.probe.on = true;
+    for (let i = 0; i < 100; i += 1) db.get('SELECT 1 AS n');
+    assert.equal(calls, 200, 'one pair per statement when on');
+  } finally {
+    performance.now = real;
+  }
+  assert.equal(lines.filter((l) => l.kind === 'sql').length, 100);
+});
+
+// A bare `SELECT 1` costs ~0.7 us here, so one performance.now() pair (~0.25 us) is a third of it: that measures the clock, not the
+// app. The statement below is a keyed read from a table with a few rows, the cheapest thing the app really runs (~3 us). Measured
+// 9-18% (~0.4 us per statement) over several runs; 15% was too tight for a noisy laptop, so the bound is 30%. A statement that
+// matters (a write, a lock wait) takes 100 us to seconds, where 0.4 us is nothing.
+test('overhead: 10,000 small keyed reads with the log on stay within 30% of off', () => {
+  const { write } = sink();
+  const freeze = createFreezeLog({ write });
+  const db = tempDb(freeze.probe);
+  for (let i = 0; i < 20; i += 1) db.run("INSERT INTO settings (key, value_json, updated_at) VALUES (?, '{}', 'x')", `k${i}`);
+  const batch = () => {
+    const t = performance.now();
+    for (let i = 0; i < 10_000; i += 1) db.get('SELECT value_json FROM settings WHERE key = ?', 'k7');
+    return performance.now() - t;
+  };
+  batch(); // warm up
+  // Rounds alternate off/on and the fastest of each is compared, so a burst of noise on this busy laptop hits both sides.
+  const times = { off: [], on: [] };
+  for (let round = 0; round < 15; round += 1) {
+    for (const mode of ['off', 'on']) {
+      freeze.probe.on = mode === 'on';
+      times[mode].push(batch());
+    }
+  }
+  const off = Math.min(...times.off);
+  const on = Math.min(...times.on);
+  console.log(`freeze-log overhead: off ${off.toFixed(1)} ms, on ${on.toFixed(1)} ms per 10,000 statements (${((on / off - 1) * 100).toFixed(1)}%)`);
+  assert.ok(on <= off * 1.3, `on ${on.toFixed(1)} ms vs off ${off.toFixed(1)} ms`);
+});
+
+test('router: a match carries its pattern (the template, not the real path)', () => {
+  const router = createRouter();
+  router.get('/api/content/:id', () => {});
+  assert.equal(router.match('GET', '/api/content/cnt_123').pattern, '/api/content/:id');
+  assert.equal(router.match('GET', '/nope'), null);
+});
+
+const request = (port, urlPath) => new Promise((resolve, reject) => {
+  http.get({ host: '127.0.0.1', port, path: urlPath }, (res) => { res.resume(); res.on('end', resolve); }).on('error', reject);
+});
+const closed = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('slow requests: the route template, method, status and time; no ids, query or headers', async () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write, slowRequestMs: 20 });
+  freeze.probe.on = true;
+  const router = createRouter();
+  router.get('/api/content/:id', async (req, res) => { await closed(40); res.writeHead(201); res.end('{}'); });
+  router.get('/api/fast', (req, res) => { res.end('{}'); });
+  const server = http.createServer(async (req, res) => {
+    const matched = freeze.watch(req, res);
+    const url = new URL(req.url, 'http://x');
+    const route = router.match(req.method, url.pathname);
+    if (route) { matched(route.pattern); return route.handler(req, res); }
+    await closed(40);
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const { port } = server.address();
+    await request(port, '/api/content/cnt_secret99?token=abc');
+    await request(port, '/api/fast');
+    await request(port, '/some/unknown/cnt_secret99');
+    await closed(20);
+  } finally {
+    server.close();
+  }
+  const reqLines = lines.filter((l) => l.kind === 'request');
+  assert.deepEqual(reqLines.map((l) => [l.method, l.route, l.status]), [['GET', '/api/content/:id', 201], ['GET', 'unmatched', 404]]);
+  assert.ok(reqLines.every((l) => l.ms >= 20));
+  assert.ok(!JSON.stringify(lines).includes('secret99') && !JSON.stringify(lines).includes('token'));
+});
+
+test('slow requests: with the switch off nothing is watched', () => {
+  const freeze = createFreezeLog({ write: () => assert.fail('nothing may be logged') });
+  const res = new EventEmitter();
+  const matched = freeze.watch({ method: 'GET' }, res);
+  matched('/x');
+  assert.equal(res.listenerCount('close'), 0);
+});
+
+test('event loop: one line only when p99 is over 100 ms or the longest stall over 500 ms', () => {
+  const { lines, write } = sink();
+  const freeze = createFreezeLog({ write });
+  let resets = 0;
+  const hist = (p99Ms, maxMs) => ({ percentile: () => p99Ms * 1e6, max: maxMs * 1e6, reset: () => { resets += 1; } });
+  freeze.checkLoop(hist(30, 200));
+  freeze.checkLoop(hist(100, 500));
+  assert.equal(lines.length, 0, 'a quiet minute writes nothing');
+  freeze.checkLoop(hist(150, 200));
+  freeze.checkLoop(hist(30, 900));
+  assert.deepEqual(lines.map((l) => [l.kind, l.p99Ms, l.maxMs]), [['loop', 150, 200], ['loop', 30, 900]]);
+  assert.equal(resets, 4, 'every minute starts a fresh window');
+});
+
+test('log file: one line of JSON per event in a daily freeze file, with no secrets', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'freeze-dir-'));
+  const freeze = createFreezeLog({ dir, slowSqlMs: 0 });
+  freeze.probe.statement("SELECT 'sk-ant-abcdefghijklmnopqrstuvwxyz0123'", 12.34, false);
+  const files = fs.readdirSync(dir);
+  assert.equal(files.length, 1);
+  assert.match(files[0], /^freeze-\d{4}-\d{2}-\d{2}\.jsonl$/);
+  const entry = JSON.parse(fs.readFileSync(path.join(dir, files[0]), 'utf8').trim());
+  assert.equal(entry.kind, 'sql');
+  assert.ok(entry.ts && !entry.sql.includes('sk-ant-abcdefgh'));
+});
+
+test('logging never throws into the caller', () => {
+  const freeze = createFreezeLog({ write: () => { throw new Error('disk full'); }, slowSqlMs: 0 });
+  assert.doesNotThrow(() => freeze.probe.statement('SELECT 1', 5, false));
+  assert.doesNotThrow(() => freeze.checkLoop({ percentile: () => 9e9, max: 9e9, reset() {} }));
+  const dir = path.join(os.tmpdir(), 'freeze-missing-dir-never-made', 'x');
+  const noDir = createFreezeLog({ dir, slowSqlMs: 0 });
+  assert.doesNotThrow(() => noDir.probe.statement('SELECT 1', 5, false));
+});
