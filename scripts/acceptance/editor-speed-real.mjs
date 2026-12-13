@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
+import { isInside, safeToRemove, scratchProblem } from './safe-scratch.mjs';
 
 const APP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const mod = (p) => import(pathToFileURL(path.join(APP, p)).href);
@@ -16,12 +17,13 @@ const given = (arg) => typeof arg === 'string' && arg.trim() !== '';
 const [dbCopy, live, samples] = [2, 3, 4].map((k) => path.resolve(process.argv[k] ?? ''));
 const logFile = given(process.argv[5]) ? path.resolve(process.argv[5]) : null;
 const scratch = path.resolve(process.env.ASM_DATA_DIR ?? '');
-const under = (root, p) => path.resolve(p).toLowerCase().startsWith(`${path.resolve(root).toLowerCase()}${path.sep}`);
 const isFile = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isFile() === true;
 const isDir = (p) => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
-if (![2, 3, 4].every((k) => given(process.argv[k])) || !isFile(dbCopy) || path.basename(dbCopy) === 'app.db' || under(live, dbCopy) || !isDir(live)
-  || !given(process.env.ASM_DATA_DIR) || scratch === live || under(live, scratch) || under(live, samples)) {
+const refusal = given(process.argv[3]) && isDir(live) ? scratchProblem({ scratch: process.env.ASM_DATA_DIR, live }) : null;
+if (![2, 3, 4].every((k) => given(process.argv[k])) || !isFile(dbCopy) || path.basename(dbCopy) === 'app.db' || isInside(live, dbCopy) || !isDir(live)
+  || refusal !== null || isInside(live, samples)) {
   console.error('Usage: ASM_DATA_DIR=<scratch> node scripts/acceptance/editor-speed-real.mjs <db copy, not app.db> <live data folder> <samples folder> [log file]');
+  if (refusal) console.error(`Refused: ${refusal}`);
   process.exit(2);
 }
 process.env.ASM_NO_WORKER = '1';
@@ -186,7 +188,7 @@ try {
   report = { pass: false, fail: String(err?.stack ?? err).slice(0, 800) };
 } finally {
   db.close();
-  if (process.env.KEEP !== '1') for (const dir of [paths.media, paths.tmp, paths.uploads, path.join(paths.data, 'cache')]) if (under(scratch, dir)) fs.rmSync(dir, { recursive: true, force: true });
+  if (process.env.KEEP !== '1') for (const dir of [paths.media, paths.tmp, paths.uploads, path.join(paths.data, 'cache')]) if (safeToRemove({ scratch, live }, dir)) fs.rmSync(dir, { recursive: true, force: true });
 }
 const line = JSON.stringify({ at: new Date().toISOString(), ...report });
 console.log(line);
