@@ -130,6 +130,16 @@ test('a script line field is allowed', () => {
   assert.equal(drafts.read('c1', 'line-l_3', 'the line')?.text, 'a line he typed');
 });
 
+test('a Make shot box field is allowed, narrowly: shot-<line id> only', () => {
+  const { storage, drafts } = setup();
+  assert.equal(drafts.save('c1', 'shot-l4', 'Two hands move paper cards', ''), true);
+  assert.equal(drafts.read('c1', 'shot-l4', '')?.text, 'Two hands move paper cards');
+  for (const field of ['shot-', 'shot', 'shot-a b', 'shot-a.b', `shot-${'x'.repeat(61)}`, 'Shot-l4', 'shots-l4']) {
+    assert.equal(drafts.save('c1', field, 'x', ''), false, `refused: ${field}`);
+  }
+  assert.equal(storage.map.size, 1);
+});
+
 test('storage that throws (quota full, storage off) never breaks: save says false, the rest do nothing', () => {
   const boom = () => { throw new Error('QuotaExceededError'); };
   const storage = { get length() { return boom(); }, key: boom, getItem: boom, setItem: boom, removeItem: boom };

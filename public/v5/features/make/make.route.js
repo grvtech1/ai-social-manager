@@ -15,10 +15,13 @@ import { createDrawer } from './make.draw.js';
 import { createActions } from './make.actions.js';
 import { createPlayer } from './make.play.js';
 import { isOff } from './off.js';
+import { createDrafts, browserStorage } from '../../core/drafts.js';
+import { createDraftWriter } from '../../core/draft-writer.js';
+import { createShotDrafts } from './shot-drafts.js';
 
 const M = STRINGS.make;
 const ID = /^[\w-]{1,80}$/;
-const CLICKABLE = '[data-shot],[data-seg],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act]';
+const CLICKABLE = '[data-shot],[data-seg],[data-look],[data-mode],[data-one],[data-undo],[data-retry],[data-act],[data-shotdraft]';
 const FIRST_UI = Object.freeze({ selected: null, peaks: null, oneOpen: false, note: null, busy: false, error: null, confirm: null, recapture: [], session: { changes: [], mixPickId: null }, remaking: null, wait: null, pollError: '', pollFix: '', playOpen: false, playing: false, playIndex: 0, playT: 0, playMarkT: 0 });
 const plainPage = (text) => String(html`<div class="wrap make-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${M.back}</a></div></div>`);
 
@@ -66,11 +69,17 @@ function createContext(view, id) {
     adopt: (state, preflight) => { box.state = state; box.preflight = preflight; box.ui = { ...FIRST_UI, selected: defaultSelection(state) }; },
   };
   wireRefresh(ctx, box);
+  // W1.4: the words he types in "What the clip shows" are kept in the browser until the shot is sent.
+  const drafts = createDrafts({ storage: browserStorage() });
+  const writer = createDraftWriter({ drafts, timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) } });
+  drafts.sweep();
+  ctx.flushDrafts = () => writer.flush();
+  ctx.shotDrafts = createShotDrafts({ drafts, writer, id });
   ctx.drawer = createDrawer(view, ctx);
   ctx.draw = () => ctx.drawer.draw();
   ctx.actions = createActions(ctx);
   ctx.player = createPlayer(ctx);
-  ctx.dispose = () => { box.alive = false; stop.abort(); ctx.poller.stop(); ctx.player.dispose(); };
+  ctx.dispose = () => { box.alive = false; writer.flush(); stop.abort(); ctx.poller.stop(); ctx.player.dispose(); };
   return ctx;
 }
 
@@ -94,6 +103,7 @@ function createLoader(ctx) {
       const s = fromMake(got.make, got);
       if (!s.ok) throw new Error(M.answerBroken); // a null or garbled answer is a load error, never "no lines"
       ctx.adopt(s, got.preflight);
+      ctx.set(ctx.shotDrafts.restore(s.lines)); // typing kept from before, with its notice
       ctx.drawer.mountShell();
       ctx.draw();
       ctx.poller.resume(); // Try again after a stop starts the polling over
@@ -133,6 +143,7 @@ function createEvents(ctx, loader) {
     else if (d.mode === 'one') { ctx.set({ oneOpen: !ctx.ui.oneOpen }); ctx.draw(); }
     else if ('one' in d) actions.oneLook(d.one);
     else if ('undo' in d) actions.undoPick(d.undo);
+    else if (d.shotdraft === 'discard') actions.discardShotDraft(selectedLine(ctx.state, ctx.ui.selected).lineId);
     else if ('retry' in d) actions.remake(d.retry);
     else ACTS[d.act]?.();
   }
@@ -167,6 +178,7 @@ export async function mount(view, route) {
     if (box && ctx.state) ctx.actions.typeShot(box.dataset.shottext, box.value);
   }, { signal: ctx.signal });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ctx.poller.kick(); }, { signal: ctx.signal });
+  window.addEventListener('pagehide', () => ctx.flushDrafts(), { signal: ctx.signal }); // the page is closing: keep the last words now
   loader.start();
   return () => ctx.dispose();
 }

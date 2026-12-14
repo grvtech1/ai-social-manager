@@ -68,8 +68,29 @@ function shotActions(ctx, run, undoPick) {
     const needs = line?.look === 'clip' && ctx.state.shots.some((s) => s.lineId === lineId && s.look === 'clip' && s.needsShot);
     return needs ? ctx.ui.shotTexts?.[lineId] ?? null : null;
   };
-  const typeShot = (lineId, text) => ctx.set({ shotTexts: { ...ctx.ui.shotTexts, [lineId]: String(text ?? '') } }); // no redraw: the box already shows it
-  const remake = (lineId) => run('shot', `remake:${lineId}`, async () => ctx.set({ wait: waitOf(lineId, await ctx.calls.remake(ctx.id, lineId, null, typedShot(lineId))) }), () => ({ remaking: lineId, wait: null, ...unmarked(ctx, lineId) }));
+  const typeShot = (lineId, text) => {
+    ctx.set({ shotTexts: { ...ctx.ui.shotTexts, [lineId]: String(text ?? '') } }); // no redraw: the box already shows it
+    ctx.shotDrafts?.typed(lineId, text); // W1.4: kept in the browser until the shot is sent
+  };
+  const withoutNote = (lineId) => Object.fromEntries(Object.entries(ctx.ui.shotNotes ?? {}).filter(([k]) => k !== lineId));
+  /** The shot went out with his words (not "wait": the queue was full and nothing was taken): the kept typing is no longer needed. */
+  const sent = (lineId, answer) => {
+    if (answer?.shot?.state === 'wait') return;
+    ctx.shotDrafts?.forget(lineId);
+    ctx.set({ shotNotes: withoutNote(lineId) });
+  };
+  /** "Use the saved version": the box goes back to empty (nothing is saved for it), the kept typing and the notice go. */
+  function discardShotDraft(lineId) {
+    ctx.shotDrafts?.forget(lineId);
+    ctx.set({ shotTexts: { ...ctx.ui.shotTexts, [lineId]: '' }, shotNotes: withoutNote(lineId) });
+    ctx.draw();
+    ctx.$('#mk-shot-text')?.focus();
+  }
+  const remake = (lineId) => run('shot', `remake:${lineId}`, async () => {
+    const answer = await ctx.calls.remake(ctx.id, lineId, null, typedShot(lineId));
+    sent(lineId, answer);
+    ctx.set({ wait: waitOf(lineId, answer) });
+  }, () => ({ remaking: lineId, wait: null, ...unmarked(ctx, lineId) }));
   function sideUndo() {
     const l = selected();
     const b = sideButtons(ctx.state, l, ctx.ui.session).undo;
@@ -81,7 +102,7 @@ function shotActions(ctx, run, undoPick) {
       ctx.set(withSession(ctx, { changes: ctx.ui.session.changes.filter((_, k) => k !== at) }));
     });
   }
-  return { pickLook, remake, typeShot, sideUndo };
+  return { pickLook, remake, typeShot, discardShotDraft, sideUndo };
 }
 
 /** The whole video: Mix, One look, Undo of a pick, Make the rest, Pick looks for lines with none. */
