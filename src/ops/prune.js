@@ -125,10 +125,11 @@ export function pruneLogsAndExports({ db = null, now = new Date(), dryRun = fals
 export const MIN_FREE_BYTES = Number(process.env.ASM_MIN_FREE_BYTES) > 0 ? Number(process.env.ASM_MIN_FREE_BYTES) : 3e9;
 
 export const TOOL_CALLS_KEEP_DAYS = 90;
+export const CATCH_UP_KEEP_DAYS = 30; // an offer lasts 12 hours; an older row only takes space
 
 /**
  * Prune high-volume, non-security tables (job_events, ai_cache, health_alerts) older than
- * `olderThanDays`; tool_calls (the scorecard's telemetry) are kept TOOL_CALLS_KEEP_DAYS instead.
+ * `olderThanDays`; tool_calls (the scorecard's telemetry) are kept TOOL_CALLS_KEEP_DAYS and catch-up offers CATCH_UP_KEEP_DAYS instead.
  * The audit_log is never pruned in bulk because it contains the security trail
  * (backup.verified, secret.*, account.*, telegram.*, restore.*, settings.update, keyword_dm.*,
  * cover.*, asset.privacy_*) that backup retention and restore-drill logic depends on.
@@ -143,14 +144,17 @@ export function pruneDbTables(db, { olderThanDays, now = new Date() } = {}) {
   let aiCache = 0;
   let healthAlerts = 0;
   let toolCalls = 0;
+  let catchUpOffers = 0;
+  const catchUpCutoff = new Date(now.getTime() - CATCH_UP_KEEP_DAYS * 86_400_000).toISOString();
   db.tx(() => {
     jobEvents = del('job_events', 'at');
     aiCache = del('ai_cache', 'created_at');
     healthAlerts = del('health_alerts', 'sent_at');
     toolCalls = del('tool_calls', 'started_at', toolCallsCutoff);
+    catchUpOffers = del('catch_up_offers', 'created_at', catchUpCutoff);
   });
-  db.audit('system', 'db.pruned', null, { olderThanDays, jobEvents, aiCache, healthAlerts, toolCalls, cutoff });
-  return { jobEvents, aiCache, healthAlerts, toolCalls };
+  db.audit('system', 'db.pruned', null, { olderThanDays, jobEvents, aiCache, healthAlerts, toolCalls, catchUpOffers, cutoff });
+  return { jobEvents, aiCache, healthAlerts, toolCalls, catchUpOffers };
 }
 
 const RENDER_DISK_HINT = 'Free some space: Operations → clean up old renders, or empty Downloads and the recycle bin. A render or a join of your takes needs up to 3 GB.';
