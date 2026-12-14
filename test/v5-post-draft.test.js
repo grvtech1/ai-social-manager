@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDrafts } from '../public/v5/core/drafts.js';
-import { restoreDrafts, bringBack, forgetPlatform, forgetAll } from '../public/v5/features/post/caption-drafts.js';
+import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from '../public/v5/features/post/caption-drafts.js';
 import { captionsOf } from '../public/v5/features/post/caption.model.js';
 import { captionView } from '../public/v5/features/post/post.view.js';
 import { STRINGS } from '../public/v5/strings/en.js';
@@ -80,6 +80,29 @@ test('forgetPlatform removes that platform\'s kept typing and any write still wa
   forgetPlatform(drafts, writer, 'c1', 'instagram');
   assert.deepEqual([...map.keys()], ['asm.v5.draft.c1.title']);
   assert.deepEqual(cancelled, [['c1', 'caption'], ['c1', 'hashtags']]);
+});
+
+test('a save does not delete typing that was held because the saved words changed', () => {
+  const { map, drafts, writer, cancelled } = setup();
+  drafts.save('c1', 'caption', 'My unsaved caption', 'Saved caption'); // held: the saved caption changed since (NEWER)
+  drafts.save('c1', 'hashtags', '#one #two #three', '#one #two');
+  const { typed, notice } = restoreDrafts(drafts, 'c1', NEWER);
+  assert.equal(notice.kind, 'changed');
+  const typedNow = { ...typed, instagram: { ...typed.instagram, hashtags: '#one #two #three' } }; // he changed only the hashtags and saves
+  const keep = heldFields(notice, 'instagram', typedNow, captionsOf(NEWER));
+  assert.deepEqual(keep, ['caption']);
+  forgetPlatform(drafts, writer, 'c1', 'instagram', keep);
+  assert.deepEqual([...map.keys()], ['asm.v5.draft.c1.caption'], 'the held caption stays; the saved hashtags are cleared');
+  assert.deepEqual(cancelled, [['c1', 'hashtags']]);
+});
+
+test('typing into a held field replaces the held draft, so a save of it clears it', () => {
+  const { drafts } = setup();
+  drafts.save('c1', 'caption', 'My unsaved caption', 'Saved caption');
+  const { typed, notice } = restoreDrafts(drafts, 'c1', NEWER);
+  const typedNow = { ...typed, instagram: { ...typed.instagram, caption: 'Typed again after the notice' } };
+  assert.deepEqual(heldFields(notice, 'instagram', typedNow, captionsOf(NEWER)), []);
+  assert.deepEqual(heldFields(null, 'instagram', typed, captionsOf(NEWER)), []);
 });
 
 test('forgetAll removes the kept typing of both platforms', () => {

@@ -30,9 +30,17 @@ export function bringBack(drafts, id, pkg, typed, held) {
   return freezeFields(Object.fromEntries(PLATFORMS.map((key) => [key, { ...typed[key], ...held[key] }])));
 }
 
-/** The words of one platform were saved (or cancelled): its kept typing and any write still waiting go. */
-export function forgetPlatform(drafts, writer, id, key) {
-  (DRAFT_FIELDS[key] ?? []).forEach((name) => { writer.cancel(id, name); drafts.clear(id, name); });
+/**
+ * The fields of platform `key` whose kept typing is still the HELD one (notice.held): he has not typed in them since, so the field still
+ * shows the saved words and the held draft was not replaced. A save must leave these alone: the notice promised to keep them.
+ */
+export function heldFields(notice, key, typed, saved) {
+  return Object.keys(notice?.held?.[key] ?? {}).filter((name) => typed?.[key]?.[name] === saved?.[key]?.[name]);
+}
+
+/** The words of one platform were saved (or cancelled): its kept typing and any write still waiting go, except the fields in `keep`. */
+export function forgetPlatform(drafts, writer, id, key, keep = []) {
+  (DRAFT_FIELDS[key] ?? []).filter((name) => !keep.includes(name)).forEach((name) => { writer.cancel(id, name); drafts.clear(id, name); });
 }
 
 export function forgetAll(drafts, writer, id) {

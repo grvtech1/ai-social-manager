@@ -187,6 +187,36 @@ describe('v5 Post keeps unsaved typing', { skip }, () => {
     await guards();
   });
 
+  it('a save of other fields does not delete typing that was held because the saved words changed', async () => {
+    await open();
+    await type(' plus my own words');
+    state.caption = 'Someone edited this at the laptop';
+    state.versionId = 'v3';
+    await open();
+    assert.match(await noteText(), /saved version changed/);
+    await evalJs('(() => { const e = document.querySelector("#cap-tags"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); })()');
+    await send('Input.insertText', { text: ' #two' });
+    await sleep(800);
+    await click('[data-cap="save"]');
+    await wait('document.querySelector("#p-cap .say")?.textContent.startsWith("Caption saved")');
+    assert.equal((await kept()).text, TYPED, 'the held typing is still kept after the save');
+    assert.equal(await evalJs(`localStorage.getItem("asm.v5.draft.${ID}.hashtags")`), null, 'the saved hashtags are cleared');
+  });
+
+  it('typing that has not been written yet is not lost when a save reloads the page data', async () => {
+    await open();
+    await evalJs('(() => { const e = document.querySelector("#cap-text"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); })()');
+    await send('Input.insertText', { text: ' plus my own words' }); // not written yet: the 500 ms have not passed
+    await click('[data-tab="youtube"]');
+    await evalJs('(() => { const e = document.querySelector("#cap-title"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); })()');
+    await send('Input.insertText', { text: ' now' });
+    await click('[data-cap="save"]');
+    await wait('document.querySelector("#p-cap .say")?.textContent.startsWith("Caption saved")');
+    await click('[data-tab="instagram"]');
+    await wait('document.querySelector("#cap-text") !== null');
+    assert.equal(await field(), TYPED, 'the Instagram typing is still there after the reload');
+  });
+
   it('typing still works when the browser refuses storage (nothing is kept, nothing breaks)', async () => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: 'Object.defineProperty(window, "localStorage", { get() { throw new DOMException("denied", "SecurityError"); } });' });
     await open();

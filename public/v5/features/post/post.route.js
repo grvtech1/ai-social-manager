@@ -6,7 +6,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
-import { restoreDrafts, bringBack, forgetPlatform, forgetAll } from './caption-drafts.js';
+import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from './caption-drafts.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
 import { createDraftWriter } from '../../core/draft-writer.js';
 import { coverChoices, coverLine, coverUndo } from './cover.model.js';
@@ -91,6 +91,7 @@ export async function mount(view, route) {
     const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
     const picked = await readPicks(covers);
     if (!here()) return;
+    writer.flush(); // typing still waiting for its 500 ms is kept now, so the fresh read below does not show the old words
     const { typed, notice } = restoreDrafts(drafts, id, data.pkg);
     set({ raw: got, data, rows: platformRows(data.rowsInput), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick' });
     drawAll();
@@ -199,6 +200,7 @@ export async function mount(view, route) {
       set({ capStep: 'warn' }); drawCaption(); $('[data-cap="confirm"]')?.focus(); return;
     }
     const savedTab = st.tab; // he may switch tabs while it saves
+    const heldKept = heldFields(st.notice, savedTab, st.typed, captionsOf(st.data.pkg)); // typing held because the saved words changed stays kept
     set({ capStep: 'edit', capBusy: true }); drawCaption();
     let saved;
     try {
@@ -209,7 +211,7 @@ export async function mount(view, route) {
       return;
     }
     set({ capBusy: false });
-    forgetPlatform(drafts, writer, id, savedTab); // saved: the kept typing of these fields is no longer needed
+    forgetPlatform(drafts, writer, id, savedTab, heldKept); // saved: the kept typing of these fields is no longer needed
     try {
       await load();
     } catch {
