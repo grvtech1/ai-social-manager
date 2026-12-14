@@ -170,3 +170,12 @@ test('hashOf is stable and tells different texts apart', () => {
   assert.notEqual(hashOf('abc'), hashOf('abd'));
   assert.equal(hashOf(undefined), hashOf(''));
 });
+
+test('a draft stamped in the future is treated as unreadable: dropped on read and by sweep', () => {
+  const key = 'asm.v5.draft.c1.caption';
+  const { storage, drafts } = setup({ [key]: JSON.stringify({ text: 'x', base: hashOf(''), at: 1e300 }) });
+  assert.equal(drafts.read('c1', 'caption', ''), null);
+  assert.equal(storage.map.has(key), false);
+  storage.map.set(key, JSON.stringify({ text: 'x', base: hashOf(''), at: 1e300 }));
+  assert.equal(drafts.sweep(), 1);
+});

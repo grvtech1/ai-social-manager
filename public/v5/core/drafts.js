@@ -39,7 +39,8 @@ const guarded = (fn, fallback) => {
 export const browserStorage = (scope = globalThis) => guarded(() => scope.localStorage ?? null, null);
 
 export function createDrafts({ storage, now = Date.now, ttlMs = DRAFT_TTL_MS }) {
-  const expired = (v) => now() - v.at > ttlMs;
+  // A stamp in the future cannot be trusted (it would never expire): treat it like an old one.
+  const expired = (v) => v.at > now() || now() - v.at > ttlMs;
   const remove = (key) => guarded(() => { storage.removeItem(key); }, undefined);
 
   /** Keeps `text` for this video + field. false = refused (unknown field, bad id, not text, too long) or not kept (storage trouble). */
