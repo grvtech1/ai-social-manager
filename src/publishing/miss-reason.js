@@ -10,7 +10,8 @@ const BUSY_MIN_WAIT_MS = 60_000; // a wait shorter than this is not "a job in th
 /** Plain-English reason per code, for the catch-up offer: "Missed at 4:45 PM because ...". */
 export const MISS_BECAUSE = Object.freeze({
   asleep: 'the laptop was asleep or off',
-  worker_busy: 'the app was busy with another job',
+  lane_busy: 'the app was busy sending another video',
+  worker_busy: 'the app was busy with another job', // rows written before the publish lane (a long job of another kind held the one worker)
   approval_revoked: 'its approval was revoked',
   retry: 'a retry after an earlier failure came too late',
   other: 'the app was off or offline',
@@ -21,6 +22,7 @@ export function missCodeFromText(text) {
   const said = String(text ?? '');
   if (/while trying again after/.test(said)) return 'retry';
   if (/computer asleep or off\)/.test(said)) return 'asleep';
+  if (/busy sending another video/.test(said)) return 'lane_busy';
   if (/waited \d+ min behind/.test(said)) return 'worker_busy';
   if (/its approval was revoked/.test(said)) return 'approval_revoked';
   return 'other';
@@ -34,11 +36,11 @@ function sleptDuring(db, startMs, endMs) {
   });
 }
 
-/** A job that was running when this publish fell due (not a publish job: those have their own lane). */
+/** Another publish job that was running when this one fell due. Since the publish lane (F1) only a publish can hold a publish. */
 function blockingJob(db, jobId, dueMs) {
   const due = new Date(dueMs).toISOString();
   return db.get(
-    `SELECT type FROM jobs WHERE id != ? AND type NOT LIKE 'publish.%' AND started_at IS NOT NULL AND started_at < ?
+    `SELECT type FROM jobs WHERE id != ? AND type LIKE 'publish.%' AND started_at IS NOT NULL AND started_at < ?
        AND ((finished_at IS NOT NULL AND finished_at >= ?) OR (finished_at IS NULL AND status = 'running')) ORDER BY started_at ASC LIMIT 1`,
     jobId ?? '', due, due,
   );
@@ -46,7 +48,7 @@ function blockingJob(db, jobId, dueMs) {
 
 /**
  * { code, text } for a post whose publish started `at` (ms) past its slot. `text` goes after "Missed its slot by N min ".
- * Order: a retry's own cause, a sleep, a job in the way, a revoked approval, else the old words.
+ * Order: a retry's own cause, a sleep, another publish in the way, a revoked approval, else the old words.
  */
 export function missReason(db, { job = null, post, at = Date.now() }) {
   const earlier = job?.payload?.retryOfJobId && post.last_error ? String(post.last_error).replace(/ \(retrying\)$/, '') : null;
@@ -55,7 +57,7 @@ export function missReason(db, { job = null, post, at = Date.now() }) {
   if (sleptDuring(db, dueMs, at)) return { code: 'asleep', text: '(computer asleep or off)' };
   const waitedMs = at - dueMs;
   const blocker = job && waitedMs >= BUSY_MIN_WAIT_MS ? blockingJob(db, job.id, dueMs) : null;
-  if (blocker) return { code: 'worker_busy', text: `(the app waited ${Math.round(waitedMs / 60_000)} min behind another job: ${blocker.type})` };
+  if (blocker) return { code: 'lane_busy', text: `(the app was busy sending another video: waited ${Math.round(waitedMs / 60_000)} min)` };
   const approval = db.get('SELECT revoked_at, revoked_reason FROM approvals WHERE id = ?', post.approval_id);
   if (approval?.revoked_at && approval.revoked_at <= new Date(at).toISOString()) {
     return { code: 'approval_revoked', text: `(its approval was revoked${approval.revoked_reason ? `: ${approval.revoked_reason}` : ''})` };

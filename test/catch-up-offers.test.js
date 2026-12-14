@@ -276,7 +276,7 @@ test('down step: with the table dropped the offers simply vanish and the app wor
 
 test('an offer says why in plain words, for every miss reason', async () => {
   const w = await world();
-  const reasons = { asleep: /laptop was asleep/, worker_busy: /busy with another job/, approval_revoked: /approval was revoked/, retry: /retry/, other: /off or offline/ };
+  const reasons = { asleep: /laptop was asleep/, worker_busy: /busy with another job/, lane_busy: /busy sending another video/, approval_revoked: /approval was revoked/, retry: /retry/, other: /off or offline/ };
   for (const [code, pattern] of Object.entries(reasons)) {
     w.db.run('UPDATE publish_attempts SET details_json = ? WHERE post_id = ?', JSON.stringify({ missReason: code }), w.post);
     const [offer] = catchUpOffers(w.db, w.settings, MISSED + MIN);

@@ -37,6 +37,7 @@ const RULES = [
     // W0.4 F2: the words of src/publishing/miss-reason.js say which cause it was.
     what: (text) => {
       if (/while trying again after/i.test(text)) return 'The platform refused the video, and the automatic later try came after the planned time.';
+      if (/busy sending another video/i.test(text)) return 'The app was busy sending another video at the planned time, so this post started too late.';
       if (/behind another job/i.test(text)) return 'The app was busy with another job at the planned time, so this post started too late.';
       if (/computer asleep or off\)/i.test(text)) return 'The PC was off or asleep at the planned time.';
       if (/its approval was revoked/i.test(text)) return 'The approval was cancelled before the planned time, so nothing was sent.';

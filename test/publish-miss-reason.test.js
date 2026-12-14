@@ -34,9 +34,9 @@ function publishJob(db, postId, dueMs, startedMs) {
   return { id: job.id, payload: { postId }, run_after: at(dueMs), started_at: at(startedMs), attempts: 1, max_attempts: 4 };
 }
 
-function otherJob(db, type, startedMs, finishedMs) {
+function otherJob(db, type, startedMs, finishedMs, status = 'succeeded') {
   const job = enqueue(db, { type, idempotencyKey: `other:${type}:${startedMs}` });
-  db.run("UPDATE jobs SET status = 'succeeded', started_at = ?, finished_at = ? WHERE id = ?", at(startedMs), at(finishedMs), job.id);
+  db.run('UPDATE jobs SET status = ?, started_at = ?, finished_at = ? WHERE id = ?', status, at(startedMs), status === 'running' ? null : at(finishedMs), job.id);
   return job.id;
 }
 
@@ -63,22 +63,44 @@ test('miss text names sleep when a sleep_gap covers the slot', async () => {
   assert.equal(JSON.parse(lastAttempt(db, ids[0]).details_json).missReason, 'asleep');
 });
 
-test('miss text names the job that blocked the queue', async () => {
+test('miss text says the app was busy sending another video when another publish held the lane', async () => {
   const { db, settings, ids, now, slot } = await missedSetup();
-  otherJob(db, 'content.script', slot - 12 * MIN, now);
+  otherJob(db, 'publish.post', slot - 12 * MIN, now);
   const job = publishJob(db, ids[0], slot, now);
   await publishPost({ db, secrets: null, settings, postId: ids[0], job, adapters: {} });
   const { last_error: text } = db.get('SELECT last_error FROM posts WHERE id = ?', ids[0]);
-  assert.match(text, /waited/);
-  assert.match(text, /content\.script/);
+  assert.match(text, /busy sending another video/);
+  assert.match(text, /waited \d+ min/);
   assert.doesNotMatch(text, /asleep/);
-  assert.equal(JSON.parse(lastAttempt(db, ids[0]).details_json).missReason, 'worker_busy');
+  assert.equal(JSON.parse(lastAttempt(db, ids[0]).details_json).missReason, 'lane_busy');
+});
+
+test('a still-running publish job that began before the slot is named too; a long non-publish job is no longer a cause', async () => {
+  const a = await missedSetup();
+  otherJob(a.db, 'publish.post', a.slot - 5 * MIN, a.now, 'running');
+  const postA = a.db.get('SELECT * FROM posts WHERE id = ?', a.ids[0]);
+  assert.equal(missReason(a.db, { job: publishJob(a.db, a.ids[0], a.slot, a.now), post: postA, at: a.now }).code, 'lane_busy');
+  // The main worker's jobs cannot hold a publish any more (F1): a script job over the slot is not the reason.
+  const b = await missedSetup();
+  otherJob(b.db, 'content.script', b.slot - 12 * MIN, b.now);
+  const postB = b.db.get('SELECT * FROM posts WHERE id = ?', b.ids[0]);
+  assert.equal(missReason(b.db, { job: publishJob(b.db, b.ids[0], b.slot, b.now), post: postB, at: b.now }).code, 'other');
+});
+
+test('a short main-worker job overlapping the slot while another publish held the lane: the reason is the lane', async () => {
+  const { db, ids, now, slot } = await missedSetup();
+  otherJob(db, 'publish.post', slot - 5 * MIN, now);
+  otherJob(db, 'content.script', slot - 2 * MIN, slot + 3 * MIN);
+  const post = db.get('SELECT * FROM posts WHERE id = ?', ids[0]);
+  const r = missReason(db, { job: publishJob(db, ids[0], slot, now), post, at: now });
+  assert.equal(r.code, 'lane_busy');
+  assert.doesNotMatch(r.text, /content\.script/);
 });
 
 test('a sleep wins over a job that was also running (the sleep is why the slot passed)', async () => {
   const { db, ids, now, slot } = await missedSetup();
   db.audit('scheduler', 'sleep_gap', null, { from: at(slot - MIN), to: at(now), minutes: 99 });
-  otherJob(db, 'content.script', slot - 12 * MIN, now);
+  otherJob(db, 'publish.post', slot - 12 * MIN, now);
   const job = publishJob(db, ids[0], slot, now);
   const post = db.get('SELECT * FROM posts WHERE id = ?', ids[0]);
   assert.equal(missReason(db, { job, post, at: now }).code, 'asleep');
@@ -104,10 +126,10 @@ test('with no cause on record the old words stay (the app was off or offline)', 
 
 test('a job that waited only a few seconds is not blamed', async () => {
   const { db, ids, now, slot } = await missedSetup();
-  otherJob(db, 'content.script', slot - 5 * MIN, slot + 5_000);
+  otherJob(db, 'publish.post', slot - 5 * MIN, slot + 5_000);
   const post = db.get('SELECT * FROM posts WHERE id = ?', ids[0]);
   const r = missReason(db, { job: publishJob(db, ids[0], slot, slot + 5_000), post, at: slot + 5_000 });
-  assert.notEqual(r.code, 'worker_busy');
+  assert.notEqual(r.code, 'lane_busy');
   assert.ok(now > slot);
 });
 
@@ -123,10 +145,12 @@ test('miss text keeps the retry cause', async () => {
 
 test('the screen explains each kind of miss in plain words', () => {
   const asleep = 'Missed its slot by 40 min (computer asleep or off). Policy "hold_for_review": not published automatically.';
-  const busy = 'Missed its slot by 32 min (the app waited 32 min behind another job: content.script). Policy "hold_for_review": not published automatically.';
+  const busy = 'Missed its slot by 32 min (the app was busy sending another video: waited 32 min). Policy "hold_for_review": not published automatically.';
   const old = 'Missed its slot by 42 min (computer asleep, off or offline). Policy "skip": not published automatically.';
   assert.match(plainError(asleep).what, /off or asleep/);
-  assert.match(plainError(busy).what, /busy with another job/);
+  assert.match(plainError(busy).what, /busy sending another video/);
+  const older = 'Missed its slot by 32 min (the app waited 32 min behind another job: content.script). Policy "hold_for_review": not published automatically.';
+  assert.match(plainError(older).what, /busy with another job/, 'rows written before the lane keep their words');
   assert.match(plainError(old).what, /off, asleep or offline/);
 });
 
