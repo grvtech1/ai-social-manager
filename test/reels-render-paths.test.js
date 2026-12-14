@@ -33,7 +33,9 @@ test('validateReelsPaths: valid paths inside root → returns resolved absolute 
   const { root, proj, voice, spec } = makeTree();
   try {
     const result = validateReelsPaths(proj, voice, spec, root);
-    assert.ok(result.projectDir.startsWith(root), 'projectDir must be resolved under root');
+    // The result is a real path; a temp root can be a short 8.3 name (C:\Users\RUNNER~1\...), so compare real to real.
+    const realRoot = process.platform === 'win32' ? fs.realpathSync.native(root) : fs.realpathSync(root);
+    assert.ok(result.projectDir.startsWith(realRoot), 'projectDir must be resolved under root');
     assert.ok(result.voiceFile.startsWith(result.projectDir), 'voiceFile must be under projectDir');
     assert.ok(result.specFile.startsWith(result.projectDir), 'specFile must be under projectDir');
   } finally {

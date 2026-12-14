@@ -1,6 +1,7 @@
 # CI fast list (W7.1), read by .github/workflows/ci.yml. One test file per line; lines starting with # are ignored.
 # Picked 14 Dec 2026: files that start no real process and need no ffmpeg, browser, Python, models or live data, and that pass
-# alone in under 8 s on the laptop (473 of 473 candidates). The full suite still runs before every deploy.
+# alone in under 8 s on the laptop. 14 Dec: 4 files that reach ffmpeg (cover-approval, cover-everywhere, imageposts-publish-status,
+# take-face) were dropped after the first GitHub run (no ffmpeg there). The full suite still runs before every deploy.
 # Regenerate with the picker when tests move; a file listed here that no longer exists fails CI on purpose.
 test/acceptance-combined-checks.test.js
 test/after-posting.test.js
@@ -66,8 +67,6 @@ test/content-list-extras.test.js
 test/content-p0.test.js
 test/content.test.js
 test/core.test.js
-test/cover-approval.test.js
-test/cover-everywhere.test.js
 test/cover-realpath.test.js
 test/critic-native.test.js
 test/critic-timestamps.test.js
@@ -199,7 +198,6 @@ test/imageposts-media.test.js
 test/imageposts-newsroom.test.js
 test/imageposts-photos.test.js
 test/imageposts-publish-notes.test.js
-test/imageposts-publish-status.test.js
 test/imageposts-slide-order.test.js
 test/imageposts-spec.test.js
 test/imageposts-store.test.js
@@ -365,7 +363,6 @@ test/sweep-publish-real-token-expiry.test.js
 test/sweep-publish-schedule-stop.test.js
 test/sweep-publish-youtube-early.test.js
 test/sweep-video-cancel-inflight.test.js
-test/take-face.test.js
 test/takes-replan-word-edits.test.js
 test/telegram-big-story.test.js
 test/timeline-map.test.js
