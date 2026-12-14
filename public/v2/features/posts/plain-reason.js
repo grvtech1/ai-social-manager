@@ -8,6 +8,18 @@ export const TECHNICAL_MAX = 300; // characters of raw error text kept behind Te
 const URL_RE = /https?:\/\/\S+/gi;
 const READABLE = /^.{1,100}$/;
 const TECHNICAL = /HTTP|Error:|[A-Z_]{4,}|\d{3}\b|https?:/;
+const LIMIT = /\b429\b|quota|rate.?limit|too many requests/i;
+// A publish attempt's note starts with the platform's name (src/imageposts/publish-status.js); a Meta limit also carries Meta's own code.
+const PLATFORM_NOTE = /^(?:Not sent to )?(Instagram|Facebook|YouTube)\b/;
+const META_CODE = /\(#\d+\)|Application request limit|\bMeta code\b/;
+
+/** A limit from a publish attempt names the platform; only an error from the AI provider says "the AI service". */
+function limitWords(full) {
+  const R = STRINGS.posts.reasons;
+  const platform = PLATFORM_NOTE.exec(full)?.[1];
+  if (platform) return R.platformLimit.replace('{name}', platform);
+  return META_CODE.test(full) ? R.platformLimitUnnamed : R.limit;
+}
 
 /**
  * A raw error (a provider's own words) as { plain, technical }: ONE plain sentence for the known causes (limit or quota, busy, too slow), a short
@@ -20,7 +32,7 @@ export function plainReason(raw) {
   const text = withoutMetaCode(full);
   if (!text) return null;
   const R = STRINGS.posts.reasons;
-  const known = /\b429\b|quota|rate.?limit|too many requests/i.test(text) ? R.limit
+  const known = LIMIT.test(text) ? limitWords(full)
     : /time[ds]?[ -]?out|ETIMEDOUT|took too long/i.test(text) ? R.slow
       : /\b5\d\d\b|unavailable|overloaded|high demand|bad gateway/i.test(text) ? R.busy : null;
   if (!known && READABLE.test(text) && !TECHNICAL.test(text)) return { plain: text, technical: text === full ? null : full };

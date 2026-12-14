@@ -381,7 +381,7 @@ export const STRINGS = deepFreeze({
       rejected: { line: 'Rejected. It will not be posted.', sub: 'Ask the app to make a new one, or leave it.' },
       lastError: 'The last attempt said: {why}', publishedNone: 'Published.',
     },
-    reasons: { limit: 'The AI service has reached its limit. Try again later.', busy: 'The AI service was busy. Try again.', slow: 'The AI service took too long. Try again.', other: 'The app could not finish this post. Try again.', technical: 'Technical details' },
+    reasons: { limit: 'The AI service has reached its limit. Try again later.', platformLimit: '{name} has limited posting for now. Try again later.', platformLimitUnnamed: 'The social platform has limited posting for now. Try again later.', busy: 'The AI service was busy. Try again.', slow: 'The AI service took too long. Try again.', other: 'The app could not finish this post. Try again.', technical: 'Technical details' },
     pictures: { one: '{n} picture', other: '{n} pictures' },
     slide: {
       textTitle: 'Slide {i} text', cover: 'cover', last: 'last slide', save: 'Save and draw again', saving: 'Saving…', saved: 'Saved. The app is drawing the slides again.', noFields: 'This slide has no text you can edit here.',
