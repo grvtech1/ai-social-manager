@@ -4,15 +4,17 @@
 import { redactString } from '../core/logger.js';
 
 const MAX_TEXT = 200;
-const scrub = (value) => redactString(String(value).replace(/(https?:\/\/[^\s?#]+)\?\S*/g, '$1')).slice(0, MAX_TEXT);
+const MAX_ID = 64; // Meta's error type and trace id are short words; anything longer is not kept in full
+export const scrub = (value, max = MAX_TEXT) => redactString(String(value).replace(/(https?:\/\/[^\s?#]+)[?#]\S*/g, '$1')).slice(0, max);
+const shortId = (value) => (value == null ? null : scrub(value, MAX_ID));
 
 /** The part of a Meta error body worth keeping, as the `details` fields the adapters put on their errors. */
 export function metaFields(e = {}) {
   return {
     graphCode: e.code ?? null,
     graphSubcode: e.error_subcode ?? null,
-    graphType: e.type ?? null,
-    graphTrace: e.fbtrace_id ?? null,
+    graphType: shortId(e.type),
+    graphTrace: shortId(e.fbtrace_id),
   };
 }
 
@@ -29,7 +31,7 @@ export function failureDetails(err) {
   return {
     errorCode: err?.code ?? null,
     status: err?.status ?? null,
-    ...(hasMeta ? { meta: { code: d.graphCode ?? null, subcode: d.graphSubcode ?? null, type: d.graphType ?? null, trace: d.graphTrace ?? null } } : {}),
+    ...(hasMeta ? { meta: { code: d.graphCode ?? null, subcode: d.graphSubcode ?? null, type: shortId(d.graphType), trace: shortId(d.graphTrace) } } : {}),
     ...(d.containerStatus ? { containerStatus: scrub(d.containerStatus), containerDetail: scrub(d.containerDetail ?? '') } : {}),
     ...(d.uploadMethod ? { uploadMethod: scrub(d.uploadMethod) } : {}),
   };
