@@ -58,6 +58,56 @@ Units:
 ${lines}`;
 }
 
+// ── Words only (the ZONOS dictionary path) ───────────────────────────────────
+
+export const WORDS_SCHEMA = z.object({ words: z.array(z.object({ rom: z.string().min(1), dev: z.string().min(1) })) });
+export const WORDS_SCHEMA_NAME = 'transliterate_words_v1';
+
+/** Only the words the dictionary lacks are listed: no script line, no other word of it, leaves the app. */
+function buildWordsPrompt(words) {
+  return `Write each word below the way it is spoken, in Hindi letters (Devanagari), for a Hindi voice.
+
+For EVERY word return:
+  "rom": the word exactly as listed
+  "dev": how it sounds, in Hindi letters (a brand name may stay in Roman letters)
+
+Rules:
+- One answer per listed word; do NOT add, drop or repeat words.
+- A number in a word (7b, q4): say it the way it is spoken, in Hindi letters.
+- Return ONLY valid JSON matching the schema; no commentary.
+
+Words:
+${words.map((w) => `Word: ${w}`).join('\n')}`;
+}
+
+/**
+ * Ask `call` (the app's `structuredCall`) for the spelling of `words` (dictionary keys) and check the answer before it is
+ * trusted: every asked word back exactly once, none else, and every character in the voice vocab.
+ * Returns `[{ word, dev }]` in the order asked. Throws an AppError when the answer cannot be trusted: nothing is returned.
+ */
+export async function transliterateWords(words, { call }) {
+  const asked = [...new Set(words)];
+  if (!asked.length) return [];
+  const result = await call({
+    system: 'You are a Hindi/Hinglish transliterator. Return only valid JSON.',
+    user: buildWordsPrompt(asked),
+    schema: WORDS_SCHEMA,
+    schemaName: WORDS_SCHEMA_NAME,
+  });
+  const got = new Map();
+  for (const { rom, dev } of result.data.words) {
+    const key = rom.trim().toLowerCase();
+    if (!asked.includes(key)) throw new AppError('transliterate_words_extra', `The answer holds a word nobody asked for: "${key.slice(0, 40)}"`);
+    if (got.has(key)) throw new AppError('transliterate_words_duplicate', `The answer holds "${key}" twice`);
+    const { ok, missing } = checkVocab(dev);
+    if (!ok) throw new AppError('transliterate_vocab', `"${key}": Devanagari contains characters not in the IndicF5 vocab: ${missing.join(', ')}`);
+    got.set(key, dev.trim());
+  }
+  const left = asked.filter((w) => !got.has(w));
+  if (left.length) throw new AppError('transliterate_words_missing', `The answer left out ${left.length} word(s), first: "${left[0].slice(0, 40)}"`);
+  return asked.map((word) => ({ word, dev: got.get(word) }));
+}
+
 // ── Main export ───────────────────────────────────────────────────────────────
 
 /**

@@ -21,6 +21,7 @@ import { slotsAvailable } from '../riso/voice/slots.js';
 import { cleanupKaggle } from './kaggle-cleanup.js';
 import { segmentUnits } from '../voice/segment-units.js';
 import { transliterate } from '../voice/transliterate.js';
+import { spellUnits, NeedsWordsError } from '../voice/word-step.js';
 import { zonosTools } from '../voice/zonos-tools.js';
 import { makeZonosNarration } from '../voice/zonos.js';
 import { structuredCall } from '../ai/llm.js';
@@ -163,6 +164,7 @@ export function publicVoiceRun(run) {
     finishedAt: run.finished_at ?? null,
     kernelUrl: run.kernel_url ?? null,
     cancellable: CANCELLABLE.has(run.status),
+    needsWords: run.status === 'failed' && run.result?.code === 'needs_words' ? asArray(run.result.words) : [], // the stop-and-ask list
     cleanupPending: run.cleanup && !run.cleanup.allVerified ? run.cleanup.pending ?? [] : [],
   };
 }
@@ -222,7 +224,7 @@ async function cleanRun(db, run, kaggle) {
   }
 }
 
-async function failRun({ db, runId, reason, kaggle, log }) {
+async function failRun({ db, runId, reason, kaggle, log, result = null }) {
   const run = getVoiceRun(db, runId);
   log(`Voice run failed: ${reason}`, null, 'warn');
   if (kaggle) {
@@ -233,7 +235,7 @@ async function failRun({ db, runId, reason, kaggle, log }) {
         .catch(() => {});
     }
   }
-  finish(db, run, { status: 'failed', error: reason }, await cleanRun(db, run, kaggle));
+  finish(db, run, { status: 'failed', error: reason, result }, await cleanRun(db, run, kaggle));
   failItem(db, run.content_id, reason);
   return { status: 'failed', reason };
 }
@@ -308,8 +310,10 @@ export async function transliterateVoice({ db, secrets, settings, runId, log = (
     const ask = call ?? structuredCall;
     const callFn = (args) => ask({ db, secrets, settings, task: 'transliterate', contentId: run.content_id, ...args });
 
-    // Transliterate units (LLM call + validation).
-    const translatedUnits = await transliterate(rawUnits, scenes, { call: callFn });
+    // ZONOS: the dictionary first, the provider only for the words it lacks. The Kaggle engines keep the whole-line call.
+    const translatedUnits = run.engine === 'zonos'
+      ? await spellUnits(db, rawUnits, { engine: 'zonos', call: callFn })
+      : await transliterate(rawUnits, scenes, { call: callFn });
 
     // Store units_json and advance to 'uploading'.
     if (!advance(db, runId, ['transliterating'], { status: 'uploading', units_json: JSON.stringify(translatedUnits) })) {
@@ -321,7 +325,10 @@ export async function transliterateVoice({ db, secrets, settings, runId, log = (
     log(`Voice run transliterated: ${translatedUnits.length} units`);
     return { runId, units: translatedUnits.length };
   } catch (err) {
-    await failRun({ db, runId, reason: err.message, kaggle: null, log });
+    // Words the dictionary and the provider could not spell: the run stops with the list (the raw provider error goes to the log only).
+    const result = err instanceof NeedsWordsError ? { code: 'needs_words', words: err.words } : null;
+    if (err.cause) log(`The helper that spells words did not answer: ${err.cause.message}`, null, 'warn');
+    await failRun({ db, runId, reason: err.message, kaggle: null, log, result });
     return { status: 'failed', reason: err.message };
   }
 }

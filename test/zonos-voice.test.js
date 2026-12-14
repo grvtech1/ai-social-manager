@@ -55,7 +55,8 @@ function video(db, settings) {
   return { contentId: item.id, versionId: v.id, pkg };
 }
 
-const llm = async ({ user }) => ({ data: { units: [...user.matchAll(/^Unit (u\d+) \(scene [^)]+\): (.+)$/gm)].map(([, id, text]) => ({ id, tokens: text.split(/\s+/).map((w) => ({ dev: w, rom: w })) })) } });
+// A ZONOS run asks only for the words its dictionary lacks (W0.3): each is answered with itself.
+const llm = async ({ user }) => ({ data: { words: [...user.matchAll(/^Word: (.+)$/gm)].map(([, w]) => ({ rom: w, dev: w })) } });
 /** The faked program: writes speech as long as the text needs. */
 const speak = (calls = []) => async (exe, args) => {
   calls.push(args);
