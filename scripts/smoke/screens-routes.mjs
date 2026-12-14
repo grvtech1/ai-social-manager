@@ -103,5 +103,7 @@ export function screenRoutes({ ui = null, readyId = null, editId = null, scriptI
     ...(v2 ? [['new-video', '#/home', 'click:[data-action="newvideo"]', 'dialog[open] [data-chooser-target]'], ['make-3d', '#/make/3d', null, '.make-3d-slot > *']] : []),
     // 12 Dec (v2 only): Stats > Compare posts, waiting for its post pickers
     ...(v2 ? [['analytics-compare', '#/analytics', 'compare', '.st-compare-pickers']] : []),
+    // 14 Dec (v2 only): Settings > Accounts, waiting for the Facebook switch card to load
+    ...(v2 ? [['setup-accounts', '#/settings/accounts', null, '#fbsw-result']] : []),
   ];
 }
