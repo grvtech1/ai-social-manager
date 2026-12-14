@@ -8,7 +8,7 @@ import { createFreezeLog } from './ops/freeze-log.js';
 import { openDatabase } from './db/database.js';
 import { getSettings } from './core/settings.js';
 import { createSecretStore } from './core/secrets.js';
-import { createWorker } from './jobs/worker.js';
+import { createWorkerWithPublishLane } from './jobs/publish-lane.js';
 import { createHandlers } from './jobs/handlers.js';
 import { createScheduler } from './jobs/scheduler.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases } from './jobs/queue.js';
@@ -31,6 +31,7 @@ import { clearBrowserLeftovers } from './media/cdp.js';
 import { registerCore } from './web/api-core.js';
 import { registerContent } from './web/api-content.js';
 import { registerGrowth } from './web/api-growth.js';
+import { registerCatchUp } from './web/api-catch-up.js';
 import { registerAutomation } from './web/api-automation.js';
 import { registerIdeas } from './web/api-ideas.js';
 import { registerPresenter } from './web/api-presenter.js';
@@ -156,7 +157,7 @@ async function main() {
   quickTunnel = createQuickTunnel({ port: SHARE_PORT, host: HOST, listener: shareListener, log: log.child('tunnel') });
   quickTunnel.cleanupStale();
   const handlers = createHandlers({ db, secrets, getSettings: settingsNow, quickTunnel,veoRuntime });
-  const worker = createWorker({ db, handlers, log: log.child('worker') });
+  const worker = createWorkerWithPublishLane({ db, handlers, log: log.child('worker') });
   const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler'), liveJobs: () => worker.liveJobIds(),onRecovered:(jobs)=>veoRuntime.recover({queueJobs:jobs,poll:false}) });
   const telegram = createTelegramService({ db, secrets, getSettings: settingsNow, log: log.child('telegram') });
 
@@ -212,6 +213,7 @@ async function main() {
   registerCore(router, ctx);
   registerContent(router, ctx);
   registerGrowth(router, ctx);
+  registerCatchUp(router, ctx); // W0.4: offers to post a missed slot (his click only)
   registerAutomation(router, ctx);
   registerIdeas(router, ctx);
   registerPresenter(router, ctx);

@@ -41,6 +41,10 @@ const WAKE_STEP_MS = 1000; // the hold is waited in short steps: stop() is not k
 
 /** { ok, problem? } for the dashboard: a worker loop that stopped moving, or a job far past its limit. */
 export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
+  if (status?.lane) {
+    const lane = workerHealth(status.lane, now, limitFor);
+    if (!lane.ok) return { ok: false, problem: `Publishing lane: ${lane.problem}` };
+  }
   if (status?.current?.cancelling) return { ok: false, problem: `${status.current.type} exceeded its time limit. Cancellation is pending; the next job is held until cleanup finishes. If this persists, restart the app.` };
   if (!status?.running) return { ok: true };
   if (status.current?.since && now - status.current.since > limitFor(status.current.type)) {
@@ -52,7 +56,8 @@ export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
   return { ok: true };
 }
 
-export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = Date.now, wait = sleep }) {
+/** `types` / `excludeTypes`: which job types this worker claims (the publish lane takes only publish jobs; see publish-lane.js). */
+export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = Date.now, wait = sleep, types = null, excludeTypes = null }) {
   const workerId = `${os.hostname()}:${process.pid}`;
   let running = false;
   let loopActive = false;
@@ -177,7 +182,7 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor, clock = 
       }
       let job = null;
       try {
-        job = claimNext(db, workerId, LEASE_MS);
+        job = claimNext(db, workerId, LEASE_MS, new Date(), { types, excludeTypes });
       } catch (err) {
         log.error('claim failed', { error: err.message });
       }

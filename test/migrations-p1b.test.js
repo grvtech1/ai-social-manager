@@ -16,7 +16,7 @@ const now = () => new Date().toISOString();
 
 test('migrations 34 and 35 exist, in order, right after 33', () => {
   const versions = migrations.map((m) => m.version);
-  assert.deepEqual(versions.slice(-3), [33, 34, 35]);
+  assert.deepEqual(versions.slice(-4, -1), [33, 34, 35], '36 (W0.4 catch_up_offers) follows'); // 14 Dec: 36 added after 35
   assert.equal(new Set(versions).size, versions.length, 'no version twice');
   assert.match(migrations.find((m) => m.version === 34).name, /ai_picks/);
   assert.match(migrations.find((m) => m.version === 35).name, /line_looks/);
@@ -73,7 +73,7 @@ test('a copy at version 33 gets 34 and 35, keeps its rows, and a second run chan
     assert.equal(raw.prepare("SELECT name FROM sqlite_master WHERE name IN ('ai_picks','line_looks')").all().length, 0);
     raw.prepare("INSERT INTO tool_calls (kind, provider, started_at, ok) VALUES ('llm', 'x', ?, 1)").run(now());
     migrate(raw);
-    assert.equal(raw.prepare('SELECT MAX(version) AS v FROM schema_migrations').get().v, 35);
+    assert.equal(raw.prepare('SELECT MAX(version) AS v FROM schema_migrations').get().v, 36);
     assert.equal(raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('ai_picks','line_looks')").all().length, 2);
     assert.equal(raw.prepare('SELECT COUNT(*) AS n FROM tool_calls').get().n, 1);
     const before = raw.prepare('SELECT COUNT(*) AS n FROM schema_migrations').get().n;

@@ -20,7 +20,11 @@ const RULES = [
     what: 'The Facebook version is made, but you have not confirmed it yet.',
     tryThis: 'Watch it on the video page, press "Facebook version looks good", then press Retry.', button: video },
   { code: 'approval_changed', test: /approval .*(revoked|replaced)/i,
-    what: 'The approval for this post was cancelled or replaced, so nothing was sent.',
+    // W0.4 F6: when the text carries the reason (and the platform that held it), the reason is shown.
+    what: (text) => {
+      const why = /revoked or replaced: (.+)$/.exec(text)?.[1];
+      return why ? `The approval for this post was cancelled (${why}), so nothing was sent.` : 'The approval for this post was cancelled or replaced, so nothing was sent.';
+    },
     tryThis: 'Approve the current version of the video, then publish it again.', button: video },
   // A news post whose sources only could not be opened (nothing gone or changed): the new words and the old "0 removed, 0 changed".
   { code: 'sources_unchecked', test: /^Held: (\d+ source\(s\) could not be checked\.|0 source\(s\) removed, 0 changed, \d+ could not be checked)/i,
@@ -30,9 +34,15 @@ const RULES = [
     what: 'Publishing was paused because something changed after you approved.',
     tryThis: 'Open the video, look at the Checks tab and approve it again.', button: video },
   { code: 'missed_slot', test: /Missed its slot/i,
-    what: (text) => (/while trying again after/i.test(text)
-      ? 'The platform refused the video, and the automatic later try came after the planned time.'
-      : 'The PC was off, asleep or offline at the planned time.'),
+    // W0.4 F2: the words of src/publishing/miss-reason.js say which cause it was.
+    what: (text) => {
+      if (/while trying again after/i.test(text)) return 'The platform refused the video, and the automatic later try came after the planned time.';
+      if (/busy sending another video/i.test(text)) return 'The app was busy sending another video at the planned time, so this post started too late.';
+      if (/behind another job/i.test(text)) return 'The app was busy with another job at the planned time, so this post started too late.';
+      if (/computer asleep or off\)/i.test(text)) return 'The PC was off or asleep at the planned time.';
+      if (/its approval was revoked/i.test(text)) return 'The approval was cancelled before the planned time, so nothing was sent.';
+      return 'The PC was off, asleep or offline at the planned time.';
+    },
     tryThis: 'Press Retry to publish it now.', button: null },
   { code: 'network', test: /Network error calling|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i,
     what: 'The PC could not reach the platform. The internet may be down.',

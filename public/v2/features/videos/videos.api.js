@@ -374,7 +374,7 @@ export async function loadVideos({ force = false } = {}) {
   return app.store.get();
 }
 export const onVideosChange = (fn) => getAppData().store.subscribe(fn);
-export const loadDetail = (id, { signal } = {}) => ask(['videos:detail', id], () => http('GET', `/api/content/${enc(id)}`), { signal });
+export const loadDetail = (id, { signal } = {}) => ask(['videos:detail', id], async () => (await import('./catch-up.api.js')).withOffers(id, await http('GET', `/api/content/${enc(id)}`)), { signal }); // with the offers to post a missed slot
 export const dropDetail = (id) => { invalidate(['videos:detail', id]); invalidate(['videos:numbers']); };
 /** The newest reading of every platform for every published video (the Numbers block of a video's page). */
 export const loadNumbers = () => ask(['videos:numbers'], () => http('GET', '/api/analytics/why-views'));

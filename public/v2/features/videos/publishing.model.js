@@ -1,5 +1,6 @@
 import { STRINGS } from '../../strings/en.js';
 import { whenText } from './qc-accept.model.js';
+import { offerForPost, offerView } from './catch-up.model.js';
 
 const T = STRINGS.videos;
 const REMOTE_STATES = Object.freeze({
@@ -46,6 +47,7 @@ export function destinationsFor(d, video, stage, { tz, enabledPlatforms = [] } =
       when: whenText(at, tz), earlier: Boolean(remote?.version_id && versionId && remote.version_id !== versionId),
       previous: !attempt && rows[0]?.state === 'cancelled' ? T.destinations.previousCancelled : '',
       locked: remote || queued ? T.destinations[key] : '', note: waits ? remote.recovery_hint ?? '' : '',
+      offer: offerView(offerForPost(d.catchUp, attempt?.id), tz), // a missed slot he may still post (W0.4)
     };
   });
 }

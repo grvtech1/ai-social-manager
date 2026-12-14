@@ -1264,4 +1264,26 @@ CREATE TABLE line_looks (
 CREATE INDEX idx_line_looks_version ON line_looks(content_id, version_id);
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 36,
+    name: 'W0.4: catch_up_offers (the offers to post a missed slot, and the one click each may use)',
+    sql: `
+-- v36: one row per miss (post + the time the miss was written), kept so a restart reuses the same key and a key is used once.
+-- Additive only. Dropping it loses nothing but the offers: they are worked out again from publish_attempts and approvals.
+CREATE TABLE catch_up_offers (
+  offer_key   TEXT PRIMARY KEY,           -- post id + '@' + the missed attempt's finished_at
+  post_id     TEXT NOT NULL,
+  platform    TEXT NOT NULL,
+  slot_at     TEXT,                       -- the planned time that was missed
+  missed_at   TEXT NOT NULL,              -- when the miss was written
+  expires_at  TEXT NOT NULL,              -- missed_at + 12 h
+  reason_code TEXT NOT NULL,              -- asleep | worker_busy | approval_revoked | retry | other
+  created_at  TEXT NOT NULL,              -- the first time it was offered
+  used_at     TEXT,                       -- his click: a key is used once
+  used_by     TEXT
+);
+CREATE INDEX idx_catch_up_offers_post ON catch_up_offers(post_id);
+`,
+  },
 ];

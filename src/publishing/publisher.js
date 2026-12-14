@@ -28,6 +28,10 @@ import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
 import { assertDiskSpace, MIN_FREE_BYTES } from '../ops/prune.js';
 import { VIDEO_CHECKS_HINT } from './meta-errors.js';
+import { missReason } from './miss-reason.js';
+import { failureDetails } from './meta-details.js';
+import { assertInstagramLive } from './instagram-check.js';
+import { approvalInvalidMessage } from './revoke-reason.js';
 import { paths } from '../config.js';
 
 // Publishing writes no video files (the render is sent as it is), only logs, the database and saved upload progress:
@@ -352,7 +356,7 @@ export function cancelPost(db, postId, { notOnAccount = false, actor = 'owner' }
  * 15 minutes ahead with "upload early" on is sent now with that publish time, as Publish does. Without `settings` nothing
  * is sent early. One transaction: a failure part-way queues nothing.
  */
-export function retryPost(db, postId, { settings = null, actor = 'owner' } = {}) {
+export function retryPost(db, postId, { settings = null, actor = 'owner', idempotencyKey = null } = {}) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
   // Instagram said "published" but the Reel was not found and he checked: it is not there. His Retry uploads afresh
@@ -377,7 +381,7 @@ export function retryPost(db, postId, { settings = null, actor = 'owner' } = {})
     stopChecks(db, postId);
     setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(manual ? { upload_session_json: null } : {}) });
     const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
-    enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead && !early ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}:retry` });
+    enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead && !early ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: idempotencyKey ?? `publish:${postId}:${attempt}:retry` });
     if (ahead) followPlannedPost(db, post, hint);
     auditPress(db, actor, 'post.retry', post);
     return db.get('SELECT * FROM posts WHERE id = ?', postId);
@@ -708,6 +712,7 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     throw new MissingRequirementError('Instagram account does not have publishing permission', 'Reconnect Instagram in Settings → Accounts to allow publishing.');
   }
   const t = await instagramToken({ db, secrets });
+  await assertInstagramLive({ db, secrets, settings }); // Meta is asked now: a dead token fails here in a second, before any upload
   const version = settings.publishing.instagram.graphVersion;
   let publicUrl = null;
   if (settings.publishing.instagram.uploadMethod === 'public_url') {
@@ -899,12 +904,11 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     }
     const late = lateDecision(settings, post.scheduled_at);
     if (!late.publish) {
-      // A later try of a failed attempt (retryOfJobId) keeps the real cause, not "asleep or offline".
-      const earlier = job?.payload?.retryOfJobId && post.last_error ? String(post.last_error).replace(/ \(retrying\)$/, '') : null;
-      const why = earlier ? `while trying again after: ${earlier.slice(0, 240)}` : '(computer asleep, off or offline)';
+      // The cause on record (miss-reason.js): a retry's own error, a sleep, a job in the way, a revoked approval.
+      const { code: missCode, text: why } = missReason(db, { job, post });
       const msg = `Missed its slot by ${Math.round(late.lateMinutes)} min ${why}. Policy "${late.policy}": not published automatically.`;
       setPost(db, postId, { state: 'missed', last_error: msg, recovery_hint: 'Reschedule it or publish now from the Studio.' });
-      finishAttempt('missed', msg);
+      finishAttempt('missed', msg, { missReason: missCode });
       moveContent(db, post.content_id, 'approved', msg);
       log(msg, null, 'warn');
       return { missed: true };
@@ -916,7 +920,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     if (stoppedBeforeUpload(db, post, null, { finishAttempt, log })) return { cancelled: true };
 
     const approval = db.get('SELECT * FROM approvals WHERE id = ?', post.approval_id);
-    if (!approval || approval.revoked_at || approval.version_id !== post.version_id) throw new AppError('approval_invalid', 'The approval for this post was revoked or replaced', { hint: 'Review and approve the current version, then publish it.' });
+    if (!approval || approval.revoked_at || approval.version_id !== post.version_id) throw new AppError('approval_invalid', approvalInvalidMessage(db, post, approval), { hint: 'Review and approve the current version, then publish it.' });
     const render = db.get('SELECT * FROM renders WHERE id = ?', approval.render_id);
     if (!render) throw conflict('The approved render is missing', 'Render and review this version again.');
     const version = await verifyIntegrity(db, approval.version_id, render);
@@ -1039,6 +1043,9 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     if (err.details?.trialRefused && post.platform === 'instagram') {
       try { recordTrialReelIneligible(db); } catch (flagErr) { log(`[warn] Could not record Trial Reel ineligibility for post ${postId}: ${flagErr.message}`); }
     }
+    // Meta's code and subcode (and the container status) are kept with the attempt and logged: a 190 alone is not a dead token.
+    const failure = failureDetails(err);
+    if (failure.meta) log(`${post.platform}: Meta code ${failure.meta.code}/${failure.meta.subcode ?? 'none'}`, null, 'warn');
     if (willRetry) {
       // The generic queue must not replay an ambiguous external side effect. This handler
       // already separated uncertain/notSent outcomes above, so it owns this known retry.
@@ -1057,7 +1064,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
         // A container refused before any publish request can never go live: the later try starts fresh, never resuming it.
         const dead = deadBeforePublish(db, postId, err);
         setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (retrying)`, recovery_hint: dead ? `Trying again with a fresh upload at ${retryAt}.` : `Saved progress resumes at ${retryAt}.`, ...(dead ? { upload_session_json: null } : {}) });
-        finishAttempt('retry', err.message);
+        finishAttempt('retry', err.message, failure);
         const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
         moveContent(db, post.content_id, live ? 'published' : 'scheduled', `Waiting to retry ${post.platform}: ${err.message.slice(0, 120)}`);
         next = enqueue(db, { type: 'publish.post', payload: { postId, retryOfJobId: job.id }, runAfter: retryAt, maxAttempts: remaining,
@@ -1070,7 +1077,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       return { retrying: true, retryAt, jobId: next.id };
     } else {
       setPost(db, postId, { state: 'failed', last_error: err.message, recovery_hint: err.hint ?? 'See the job history; fix the cause and press Retry.', ...(deadBeforePublish(db, postId, err) ? { upload_session_json: null } : {}) });
-      finishAttempt('failed', err.message);
+      finishAttempt('failed', err.message, failure);
       const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
       moveContent(db, post.content_id, live ? 'published' : 'failed', `Publishing to ${post.platform} failed: ${err.message.slice(0, 120)}`);
     }

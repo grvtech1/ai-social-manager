@@ -60,11 +60,14 @@ export function enqueue(db, { type, payload = {}, runAfter = null, maxAttempts =
   });
 }
 
-export function claimNext(db, workerId, leaseMs, now = new Date()) {
+/** `types`: take only these job types (a reserved lane). `excludeTypes`: never take these (the other workers). Both optional. */
+export function claimNext(db, workerId, leaseMs, now = new Date(), { types = null, excludeTypes = null } = {}) {
+  const only = types?.length ? ` AND type IN (${types.map(() => '?').join(', ')})` : '';
+  const not = excludeTypes?.length ? ` AND type NOT IN (${excludeTypes.map(() => '?').join(', ')})` : '';
   return db.tx(() => {
     const row = db.get(
-      `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? ORDER BY priority DESC, run_after ASC, created_at ASC, rowid ASC LIMIT 1`, // rowid = order queued (the id has a random tail: two jobs queued in one millisecond must not swap); the same tie-break as the queue shown on the Make screen (shot-rows.js)
-      now.toISOString()
+      `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ?${only}${not} ORDER BY priority DESC, run_after ASC, created_at ASC, rowid ASC LIMIT 1`, // rowid = order queued (the id has a random tail: two jobs queued in one millisecond must not swap); the same tie-break as the queue shown on the Make screen (shot-rows.js)
+      now.toISOString(), ...(types?.length ? types : []), ...(excludeTypes?.length ? excludeTypes : [])
     );
     if (!row) return null;
     const lease = new Date(now.getTime() + leaseMs).toISOString();

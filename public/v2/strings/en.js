@@ -212,7 +212,7 @@ export const STRINGS = deepFreeze({
       tick: { one: 'Tick {n} check to approve', other: 'Tick {n} checks to approve' }, tickMore: { one: 'Tick {n} more check to approve', other: 'Tick {n} more checks to approve' },
       mustFix: { one: 'Fix {n} check to approve', other: 'Fix {n} checks to approve' }, needTick: { one: 'Tick "I watched this version" to approve', other: 'Tick "I watched this version" to approve' },
     },
-    done: { retry: 'Trying again.', render: 'Making the video again.', fb: 'Making the Facebook version.' },
+    done: { catchUp: 'Posting it now.', retry: 'Trying again.', render: 'Making the video again.', fb: 'Making the Facebook version.' },
     approved: { toast: 'Approved. It is ready to publish.', said: 'Approved. The video is ready to publish.' },
     checks: {
       none: 'Checks run after the edit. Nothing to check yet.', approved: 'Approved, version {n}', passed: { one: '{n} check passed', other: '{n} checks passed' },
@@ -226,6 +226,8 @@ export const STRINGS = deepFreeze({
       publishing: 'Sending', processing: 'Processing on the platform', reconcile: 'Check the platform', recovery: 'Open publishing tools',
       action: 'Needs attention', private: 'Uploaded privately', unlisted: 'Uploaded unlisted', check: 'Needs your check',
       earlier: 'Earlier version', previousCancelled: 'Previous attempt cancelled',
+      // W0.4: a missed slot he may still post. {slot} and {until} are clock times such as 4:45 PM; {because} is a reason such as "the laptop was asleep or off".
+      catchUp: { text: 'Missed at {slot} because {because}. Post it now? (Offer ends at {until})', button: 'Post it now', failed: 'The post could not be sent. {why}' },
     },
     // QC single tick: the failing checks in the Checks tab and his one tick. {when} is a day and time such as "9 Nov, 18:40".
     accept: {

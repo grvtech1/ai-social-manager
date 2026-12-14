@@ -315,9 +315,8 @@ function createPage(pageEl, addr) {
     });
     if (await sheet.closed) await data.reloadVideo(d.item.id);
   }
-  function record() { // recording mode is its own page (features/record); the older recorder window is not opened from here any more
-    globalThis.location.hash = `#/record/${encodeURIComponent(st.detail.item.id)}`;
-  }
+  // recording mode is its own page (features/record); the older recorder window is not opened from here any more
+  const record = () => { globalThis.location.hash = `#/record/${encodeURIComponent(st.detail.item.id)}`; };
   const toast = async (message, options) => (await import('../../ui/pp-toast-region.js')).toast(message, options);
   const fix = (send, said) => async () => { await send(); await toast(said); };
   const showMore = (flag) => () => { const before = st.ids.length; patch({ [flag]: true }); drawList(); rowEl(st.ids[before])?.focus(); };
@@ -335,6 +334,7 @@ function createPage(pageEl, addr) {
     ...Object.fromEntries(TOOL_IDS.map((id) => [`act-${id}`, (b) => busy(b, () => runAct(id, b))])), // every button of the tools panel
     'manual-check-link': (b) => busy(b, () => runAct('manual-check-link', b)), 'manual-check-retry': (b) => busy(b, () => runAct('manual-check-retry', b)), 'manual-check-close': (b) => busy(b, () => runAct('manual-check-close', b)),
     record: (b) => busy(b, record),
+    'catch-up': (b) => busy(b, fix(async () => (await import('./catch-up.api.js')).catchUpPost(st.selected, b.dataset.post, b.dataset.key, b), T.done.catchUp), T.destinations.catchUp.failed),
     'retry-post': (b) => busy(b, fix(() => data.retryPost(st.selected, st.model.status.primary.postId), T.done.retry)),
     'retry-render': (b) => busy(b, fix(() => data.regenerate(st.selected, 'render'), T.done.render)),
     'make-fb': (b) => busy(b, fix(() => data.makeFacebookVersion(st.selected), T.done.fb)),
@@ -350,7 +350,7 @@ function createPage(pageEl, addr) {
       if (row && twoPane() && ev.button === 0 && !(ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey)) { ev.preventDefault(); pick(row.dataset.jk); return; }
       const btn = ev.target.closest?.('[data-action]');
       const mine = btn && !btn.closest('.pp-tabs__panel[data-tab="takes"]'); // the v1 Takes panel keeps its own buttons
-      const run = mine && btn.getAttribute('aria-busy') !== 'true' ? actions[btn.dataset.action] : null;
+      const run = mine && btn.getAttribute('aria-busy') !== 'true' && btn.getAttribute('aria-disabled') !== 'true' ? actions[btn.dataset.action] : null;
       if (!run) return;
       ev.preventDefault();
       run(btn);
