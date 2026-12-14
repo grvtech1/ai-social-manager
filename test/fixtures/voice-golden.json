@@ -1,0 +1,37 @@
+{
+  "note": "Generic words only (function and everyday words). No script text, names or brands: test 20 enforces it. The dictionary rows go in as seed rows; the units are resolved against them.",
+  "words": {
+    "hai": "है",
+    "hain": "हैं",
+    "nahi": "नहीं",
+    "matlab": "मतलब",
+    "bhi": "भी",
+    "ki": "की",
+    "ho": "हो",
+    "do": "दो",
+    "lo": "लो",
+    "kiya": "किया",
+    "banaya": "बनाया",
+    "chahiye": "चाहिए",
+    "haan": "हाँ",
+    "aur": "और",
+    "kya": "क्या",
+    "ke": "के",
+    "ko": "को",
+    "se": "से",
+    "par": "पर",
+    "toh": "तो"
+  },
+  "units": [
+    { "id": "u01", "sceneId": "s1", "text": "Kya hai? Nahi, haan." },
+    { "id": "u02", "sceneId": "s1", "text": "Matlab aur bhi ho. Toh lo!" },
+    { "id": "u03", "sceneId": "s2", "text": "Kiya banaya chahiye 16 do." },
+    { "id": "u04", "sceneId": "s2", "text": "Ke ko se par ki hain." }
+  ],
+  "expected": [
+    { "id": "u01", "sceneId": "s1", "text": "Kya hai? Nahi, haan.", "tokens": [{ "dev": "क्या", "rom": "Kya" }, { "dev": "है", "rom": "hai?" }, { "dev": "नहीं", "rom": "Nahi," }, { "dev": "हाँ", "rom": "haan." }] },
+    { "id": "u02", "sceneId": "s1", "text": "Matlab aur bhi ho. Toh lo!", "tokens": [{ "dev": "मतलब", "rom": "Matlab" }, { "dev": "और", "rom": "aur" }, { "dev": "भी", "rom": "bhi" }, { "dev": "हो", "rom": "ho." }, { "dev": "तो", "rom": "Toh" }, { "dev": "लो", "rom": "lo!" }] },
+    { "id": "u03", "sceneId": "s2", "text": "Kiya banaya chahiye 16 do.", "tokens": [{ "dev": "किया", "rom": "Kiya" }, { "dev": "बनाया", "rom": "banaya" }, { "dev": "चाहिए", "rom": "chahiye" }, { "dev": "सोलह", "rom": "16" }, { "dev": "दो", "rom": "do." }] },
+    { "id": "u04", "sceneId": "s2", "text": "Ke ko se par ki hain.", "tokens": [{ "dev": "के", "rom": "Ke" }, { "dev": "को", "rom": "ko" }, { "dev": "से", "rom": "se" }, { "dev": "पर", "rom": "par" }, { "dev": "की", "rom": "ki" }, { "dev": "हैं", "rom": "hain." }] }
+  ]
+}

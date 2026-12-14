@@ -22,6 +22,7 @@ import { cleanupKaggle } from './kaggle-cleanup.js';
 import { segmentUnits } from '../voice/segment-units.js';
 import { transliterate } from '../voice/transliterate.js';
 import { spellUnits, NeedsWordsError } from '../voice/word-step.js';
+import { SEED_NAME } from '../voice/seed-build.js';
 import { zonosTools } from '../voice/zonos-tools.js';
 import { makeZonosNarration } from '../voice/zonos.js';
 import { structuredCall } from '../ai/llm.js';
@@ -312,7 +313,7 @@ export async function transliterateVoice({ db, secrets, settings, runId, log = (
 
     // ZONOS: the dictionary first, the provider only for the words it lacks. The Kaggle engines keep the whole-line call.
     const translatedUnits = run.engine === 'zonos'
-      ? await spellUnits(db, rawUnits, { engine: 'zonos', call: callFn })
+      ? await spellUnits(db, rawUnits, { engine: 'zonos', call: callFn, seedFile: path.join(paths.data, SEED_NAME), log })
       : await transliterate(rawUnits, scenes, { call: callFn });
 
     // Store units_json and advance to 'uploading'.
