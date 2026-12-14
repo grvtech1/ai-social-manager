@@ -196,3 +196,12 @@ test('W0.5: with "Post to Facebook" off, a picture post is not sent to Facebook 
   assert.equal(res.url, 'https://www.facebook.com/aipopup/posts/5');
   db.close();
 });
+
+test('W0.5: a flip to off while the Facebook token is fetched stops the picture post before anything is sent', async () => {
+  const { db, post, base } = await approved('ip-fb-switch-race');
+  const getToken = async () => { setFacebookSwitch(db, false); return PAGE; };
+  const refused = async () => { throw new Error('Facebook must not be called while the switch is off'); };
+  await assert.rejects(publishImagePostFacebook({ ...base, getToken, publish: refused }), /Post to Facebook is off/);
+  assert.equal(getImagePost(db, post.id).state, 'approved', 'the post is unlocked again, not stuck "publishing"');
+  db.close();
+});

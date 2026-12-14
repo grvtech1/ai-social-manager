@@ -301,6 +301,11 @@ async function publishFacebookOnce({ db, secrets, settings, postId, sendAgain = 
     return { post: approved, token: access, locks: lock, confirmed: again };
   });
   if (already) return already;
+  // W0.5: the switch may have been turned off while the token was fetched: the last moment before anything is sent.
+  if (!isFacebookOn(db)) {
+    if (locks) endPublishing(db, postId);
+    throw new MissingRequirementError('Post to Facebook is off', 'Turn it on in Settings > Accounts, then press Publish again.');
+  }
   let posted = false;
   try {
     const res = await publish({

@@ -64,3 +64,6 @@ export function facebookSkip(db, post) {
   const off = !isFacebookOn(db) || (post.scheduled_at && facebookWasOffAt(db, post.scheduled_at));
   return off ? { message: SKIP_MESSAGE, hint: SKIP_HINT } : null;
 }
+
+/** The last moment before a Facebook upload (the post is already claimed): is the switch off now? Returns { message, hint } or null. */
+export const facebookOffNow = (db, post) => (post?.platform === 'facebook' && !isFacebookOn(db) ? { message: SKIP_MESSAGE, hint: SKIP_HINT } : null);

@@ -24,7 +24,7 @@ import { youtubeDuplicate } from './youtube-duplicate.js';
 import { adoptedProgress, checkEarlierUpload, keptForCheck } from './earlier-upload.js';
 import { PLATFORM_NAMES, knownOnYoutube, livePost, needsManualCheck, otherPostRefusal, publishJobRunning, publishJobWaiting, readSession, replacedWaysOut, stopChecks } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
-import { SKIPPED_LABEL, facebookSkip } from './facebook-switch.js';
+import { SKIPPED_LABEL, facebookOffNow, facebookSkip, isFacebookOn } from './facebook-switch.js';
 
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
@@ -151,13 +151,16 @@ function setPost(db, postId, fields) {
   db.run(`UPDATE posts SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map((c) => fields[c]), nowIso(), postId);
 }
 
+const facebookOffError = (hint) => new MissingRequirementError('Post to Facebook is off', `Turn it on in Settings > Accounts. ${hint}`);
+
 /**
  * W0.5: a Facebook post whose turn came while "Post to Facebook" was off (or whose slot fell in such a time). Nothing is sent and no
  * attempt is started: the post ends "missed" with the plain reason, so the Facebook adapter is never called and the missed-slot
  * policy never posts it later. The video's state moves back to approved only when no other post of it is live or still on its way.
  */
-function skipFacebookSlot(db, post, skip, log) {
+function skipFacebookSlot(db, post, skip, log, finishAttempt = null) {
   setPost(db, post.id, { state: 'missed', last_error: skip.message, recovery_hint: skip.hint });
+  finishAttempt?.('skipped', skip.message); // a claimed post: its attempt ends here
   const others = db.get(`SELECT 1 AS x FROM posts WHERE content_id = ? AND id != ? AND state IN ('published', ${OPEN_POST_STATES.map(() => '?').join(', ')})`, post.content_id, post.id, ...OPEN_POST_STATES);
   if (!others) moveContent(db, post.content_id, 'approved', skip.message);
   log(skip.message, null, 'warn');
@@ -221,6 +224,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   for (const platform of platforms) {
     if (!settings.publishing.platforms.includes(platform)) throw invalid(`${platform} is not enabled in Setup → Publishing`);
     if (!publishablePlatforms(item).includes(platform)) throw invalid(`${platform} is not selected for this video`);
+    if (platform === 'facebook' && !isFacebookOn(db) && when.getTime() <= Date.now() + 60_000) throw facebookOffError('Or untick Facebook to publish the other platforms now, or choose a later time.');
     const account = getAccount(db, platform);
     if (account.status !== 'connected') throw new MissingRequirementError(`${PLATFORM_NAMES[platform] ?? platform} is not connected (${account.status})`, 'Connect it in Publishing → Accounts, or use Export for a manual upload.');
     const live = livePost(db, contentId, platform);
@@ -499,6 +503,7 @@ function assertCoverPermission(db, platform) {
     throw new MissingRequirementError('YouTube account does not have upload permission', 'Reconnect YouTube in Settings → Accounts to allow uploads.');
   }
   if (platform === 'facebook') {
+    if (!isFacebookOn(db)) throw facebookOffError('Then press Apply cover.');
     const scopes = getAccount(db, 'facebook').scopes;
     const missing = ['pages_manage_engagement', 'pages_read_user_content'].filter((s) => !scopes.includes(s));
     if (missing.length) throw new MissingRequirementError(`The Facebook Page token lacks ${missing.join(' and ')}, which a Reel's cover needs`, 'Paste a new token in Publishing → Facebook with those permissions ticked.');
@@ -1001,6 +1006,9 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     // The last moment before anything leaves this laptop: the checks above can take a while, and a Cancel (or a
     // revoked approval) pressed meanwhile must still stop it here. Nothing awaits between this check and the upload.
     if (!adopted && stoppedBeforeUpload(db, post, approval.id, { finishAttempt, log })) return { cancelled: true };
+    // W0.5: the switch may have been turned off while the checks above ran. An upload kept from an earlier try is not stopped.
+    const fbOff = adopted ? null : facebookOffNow(db, post);
+    if (fbOff) return skipFacebookSlot(db, post, fbOff, log, finishAttempt);
     if (!adopted && heldForOtherPost(db, post, { finishAttempt, log })) return { refused: true };
     moveContent(db, post.content_id, 'uploading', `Publishing to ${post.platform}`);
     const saveSession = (s) => db.run('UPDATE posts SET upload_session_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), nowIso(), postId);
