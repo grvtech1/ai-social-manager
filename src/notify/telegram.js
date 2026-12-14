@@ -21,6 +21,7 @@ import { TAGS } from '../learning/registry.js';
 import { connectionHealth, sendHealthAlerts } from '../ops/health.js';
 import { jobPulse, pulseAlerts, sendPulseAlerts } from '../ops/pulse.js';
 import { sendBigStoryAlerts } from './big-story.js';
+import { SKIPPED_LABEL } from '../publishing/facebook-switch.js';
 
 const STATE_KEY = 'telegram_state';
 const PAIRING_MS = 10 * 60_000;
@@ -135,7 +136,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
       if (allQc.length > MAX_QC_LINES) events.push({ kind: 'more', text: `…and ${allQc.length - MAX_QC_LINES} more QC-blocked videos` });
 
       const MAX_POST_LINES = 8;
-      const allPosts = db.all("SELECT p.platform, p.state, p.last_error, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state IN ('failed', 'needs_reconciliation', 'held_for_review', 'missed') AND p.updated_at > ? AND p.updated_at <= ?", since, until);
+      const allPosts = db.all("SELECT p.platform, p.state, p.last_error, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state IN ('failed', 'needs_reconciliation', 'held_for_review', 'missed') AND p.updated_at > ? AND p.updated_at <= ? AND COALESCE(p.last_error, '') NOT LIKE ?", since, until, `${SKIPPED_LABEL}%`); // a post skipped on purpose (Facebook switch off) is not a problem
       for (const p of allPosts.slice(0, MAX_POST_LINES)) events.push({ kind: 'post', platform: p.platform, state: p.state, error: p.last_error, title: p.title });
       if (allPosts.length > MAX_POST_LINES) events.push({ kind: 'more', text: `…and ${allPosts.length - MAX_POST_LINES} more post problems` });
     }

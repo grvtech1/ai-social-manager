@@ -17,6 +17,7 @@ import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { applyPostCover, facebookCoverStep, postCoverInfo, publishPost, schedulePublishing } from '../src/publishing/publisher.js';
 import { facebookScopes, facebookSetReelCover } from '../src/publishing/facebook.js';
+import { setFacebookSwitch } from '../src/publishing/facebook-switch.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { chooseCover, clearCover } from '../src/media/cover-choice.js';
 import { svgToPng } from '../src/media/slides.js';
@@ -323,4 +324,15 @@ test('Publishing → Posts lists whether his cover went on each post, and Apply 
   assert.equal(coverCalls(fake).length, 2);
   assert.equal(db.get("SELECT actor FROM audit_log WHERE action = 'post.cover'").actor, 'phone', 'the audit says which device changed the live post');
   db.close();
+});
+
+test('W0.5: Apply cover on a Facebook Reel is refused while "Post to Facebook" is off, and sends nothing', async (t) => {
+  const { db, settings, fake, postId, renderId } = await publishedOnFacebook(t);
+  const before = coverCalls(fake).length;
+  chooseCover(db, renderId, { run: RUN, id: '1B' });
+  setFacebookSwitch(db, false);
+  await assert.rejects(applyPostCover({ db, secrets, settings, postId, expected: `${RUN}/1B` }), /Post to Facebook is off/);
+  assert.equal(coverCalls(fake).length, before, 'Facebook was not called');
+  setFacebookSwitch(db, true);
+  assert.equal((await applyPostCover({ db, secrets, settings, postId, expected: `${RUN}/1B` })).platform, 'facebook', 'on again, it works');
 });
