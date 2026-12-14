@@ -73,5 +73,51 @@ test('the video page draws a "Post it now" button for an offer, with no inline s
   assert.match(view, /data-post="\$\{p\.offer\.postId\}"/);
   assert.doesNotMatch(view.match(/data-action="catch-up"[^`]*/)[0], /style=/);
   const route = fs.readFileSync(new URL('../public/v2/features/videos/videos.route.js', import.meta.url), 'utf8');
-  assert.match(route, /'catch-up': \(b\) => busy\(b, fix\(async \(\) => \(await import\('\.\/catch-up\.api\.js'\)\)\.catchUpPost\(st\.selected, b\.dataset\.post, b\.dataset\.key\)/);
+  assert.match(route, /'catch-up': \(b\) => busy\(b, fix\(async \(\) => \(await import\('\.\/catch-up\.api\.js'\)\)\.catchUpPost\(st\.selected, b\.dataset\.post, b\.dataset\.key, b\)/);
+});
+
+// ---- W0.4 L7: a double click on "Post it now" asks the server once and shows no error ----
+
+const { catchUpPost } = await import('../public/v2/features/videos/catch-up.api.js');
+
+function fakeButton() {
+  const attrs = new Map();
+  return { attrs, setAttribute: (k, v) => attrs.set(k, String(v)), removeAttribute: (k) => attrs.delete(k), getAttribute: (k) => attrs.get(k) ?? null };
+}
+const gate = () => { let open; const wait = new Promise((r) => { open = r; }); return { wait, open }; };
+
+test('while the request is in flight the button is off (aria-disabled and busy) and a second click sends nothing and shows no error', async () => {
+  const btn = fakeButton();
+  const door = gate();
+  const sent = [];
+  const send = async (method, path, body) => { sent.push({ method, path, body }); await door.wait; return { ok: true }; };
+  const reloaded = [];
+  const reload = async (id) => { reloaded.push(id); };
+  const first = catchUpPost('c1', 'post_a', 'post_a@k', btn, { send, reload });
+  assert.equal(btn.getAttribute('aria-disabled'), 'true');
+  assert.equal(btn.getAttribute('aria-busy'), 'true');
+  const second = await catchUpPost('c1', 'post_a', 'post_a@k', btn, { send, reload }); // the same offer, no error thrown
+  assert.equal(second, null);
+  door.open();
+  await first;
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0], { method: 'POST', path: '/api/posts/post_a/catch-up', body: { key: 'post_a@k' } });
+  assert.deepEqual(reloaded, ['c1']);
+  assert.equal(btn.getAttribute('aria-disabled'), 'true', 'it stays off until the page draws the new state');
+});
+
+test('a request that fails turns the button on again, so he can try once more', async () => {
+  const btn = fakeButton();
+  let n = 0;
+  const send = async () => { n += 1; if (n === 1) throw new Error('offline'); return { ok: true }; };
+  await assert.rejects(catchUpPost('c1', 'post_b', 'post_b@k', btn, { send, reload: async () => {} }), /offline/);
+  assert.equal(btn.getAttribute('aria-disabled'), null);
+  await catchUpPost('c1', 'post_b', 'post_b@k', btn, { send, reload: async () => {} });
+  assert.equal(n, 2);
+});
+
+test('the click handler ignores a button that is off', () => {
+  const route = fs.readFileSync(new URL('../public/v2/features/videos/videos.route.js', import.meta.url), 'utf8');
+  assert.match(route, /btn\.getAttribute\('aria-disabled'\) !== 'true'/);
+  assert.match(route, /catchUpPost\(st\.selected, b\.dataset\.post, b\.dataset\.key, b\)/);
 });
