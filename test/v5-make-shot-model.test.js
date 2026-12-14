@@ -23,7 +23,7 @@ test('a paused shot (waits for D: or space on C:): Make it again is off with tha
   const s = make((m) => { Object.assign(m.shots.find((x) => x.lineId === 'l7'), { state: 'paused', progress: null, position: null, ahead: [] }); return m; });
   const b = sideButtons(s, line(s, 'l7'), { changes: [], mixPickId: null });
   assert.equal(b.remake.disabled, true);
-  assert.equal(b.remake.reason, 'This shot waits for the D: drive or free space on C:.');
+  assert.equal(b.remake.reason, 'This shot waits for the second drive or free space on the main drive.');
 });
 
 test('tiles: every catalog look, Paper drawing last and marked "Pick by hand"', () => {

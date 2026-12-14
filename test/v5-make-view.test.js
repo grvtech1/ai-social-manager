@@ -161,7 +161,7 @@ test('paused shows "Waiting" and its reason on the solid paper chip over the dim
   const state = make((m) => { Object.assign(m.shots.find((s) => s.lineId === 'l7'), { state: 'paused', progress: null, position: null, ahead: [] }); return m; });
   const card = String(shotCardView(shotCards(state)[6], {}));
   assert.match(card, /k-paused/);
-  assert.match(card, /<span class="mk-ov q"><span class="mk-sc"><span class="mk-ot">Waiting<\/span><span class="mk-od">Waits for the D: drive or free space on C:\.<\/span><\/span><\/span>/);
+  assert.match(card, /<span class="mk-ov q"><span class="mk-sc"><span class="mk-ot">Waiting<\/span><span class="mk-od">Waits for the second drive or free space on the main drive\.<\/span><\/span><\/span>/);
   assert.doesNotMatch(card, /role="progressbar"/);
   assert.doesNotMatch(card, /data-retry=/);
 });
@@ -188,7 +188,7 @@ test('waits and gone show their reason and Fix', () => {
   const state = make((m) => { m.shots = m.shots.filter((s) => s.lineId !== 'l6'); Object.assign(m.shots[1], { state: 'gone', error: { message: 'The file is not there.', fix: 'Plug in the D: drive.' } }); return m; });
   const cards = shotCards(state);
   const waits = textOf(String(shotCardView(cards[5], {})));
-  assert.ok(waits.includes('Waits for Kaggle'));
+  assert.ok(waits.includes('Waits for the online computer'));
   assert.ok(waits.includes('Fix: Try again after the hours reset on Monday'));
   const gone = textOf(String(shotCardView(cards[1], {})));
   assert.ok(gone.includes('Preview is gone'));
@@ -304,7 +304,7 @@ test('states: loading, an error with Retry and a Fix, recording-first, no script
   const none = String(stateView(make((m) => { m.state = 'no_script'; return m; })));
   assert.match(none, /href="#\/script\/cnt_makefixture01"/);
   const bands = textOf(String(bandsView(make((m) => m, { preflight: { checks: [{ id: 'disk', level: 'block', message: 'Only 1.1 GB free on C:.', fix: 'Free space on C:.' }] } }), {})));
-  assert.ok(bands.includes('C: is low. Renders wait.'));
+  assert.ok(bands.includes('The main drive is almost full. Making videos waits.'));
   assert.ok(bands.includes('Free space on C:.'));
   const pc = textOf(String(bandsView(make((m) => m, { preflight: null }), {})));
   assert.ok(pc.includes('Could not check this PC'));

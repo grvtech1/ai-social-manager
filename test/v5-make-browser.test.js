@@ -472,7 +472,7 @@ describe('v5 Make in the browser', { skip }, () => {
     assert.ok((await evalJs('document.querySelector("[data-shot=\\"l5\\"]").getAttribute("aria-label")')).includes('Not made yet'));
     // paused (the server sends no reason: the plain sentence), no bar and no Try again
     const paused = await text('[data-shot="l2"] .mk-ov.q');
-    assert.ok(paused.startsWith('Waiting') && paused.includes('Waits for the D: drive or free space on C:.'), paused);
+    assert.ok(paused.startsWith('Waiting') && paused.includes('Waits for the second drive or free space on the main drive.'), paused);
     assert.equal(await evalJs('document.querySelector("[data-shot=\\"l2\\"] [role=progressbar], [data-retry=\\"l2\\"]")'), null);
     // failed: the reason, a visible Fix line and Try again; the failed words are the ones the Real screen job saves
     const failed = await text('[data-shot="l3"] .mk-ov.bad');
