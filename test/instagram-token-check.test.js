@@ -230,3 +230,24 @@ test('the check gives up after 10 seconds of silence and proves nothing', async 
   assert.equal(r.checked, false);
   assert.equal(getAccount(db, 'instagram').status, 'connected');
 });
+
+// ---- review fix L3: a failing check after a failed reading must not hide the reading's own error ----
+
+test('analytics.collect: if the follow-up check itself fails, the original error and its retry flag survive', async () => {
+  const ctx = await reelPost('ig-collect-check', 'instagram');
+  ctx.db.run("UPDATE posts SET state = 'published', published_at = ?, remote_id = 'p1' WHERE id = ?", new Date(Date.now() - 3 * 3_600_000).toISOString(), ctx.postId);
+  saveAccount(ctx.db, 'instagram', { status: 'connected' });
+  const storeDown = Object.assign(new Error('The Windows secret store could not process the value'), { code: 'secret_store_failed', status: 500 });
+  const brokenSecrets = { has: () => true, get: async () => { throw storeDown; }, getJson: async () => { throw storeDown; }, setJson: async () => {}, remove() {} };
+  let settingsReads = 0;
+  const getSettings = () => {
+    settingsReads += 1;
+    if (settingsReads > 1) throw new Error('settings could not be read for the follow-up check');
+    return ctx.settings;
+  };
+  const handlers = createHandlers({ db: ctx.db, secrets: brokenSecrets, getSettings });
+  await assert.rejects(
+    handlers['analytics.collect']({ postId: ctx.postId, label: 'early' }, { log: () => {} }),
+    (err) => /secret store/.test(err.message) && err.retryable === true,
+  );
+});

@@ -553,7 +553,11 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'publish.reconcile': ({ postId }, ctx) => reconcilePost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
     'publish.verify': ({ postId }, ctx) => verifyScheduledPost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
     'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log })
-      .catch(async (err) => { await afterInstagramRefusal({ db, secrets, settings: getSettings(), err }); throw retryableRead(err); }),
+      .catch(async (err) => {
+        // The follow-up check is a bonus: if it fails too, the reading's own error (and its retry flag) is still the one reported.
+        try { await afterInstagramRefusal({ db, secrets, settings: getSettings(), err }); } catch (checkErr) { ctx.log(`Instagram token check skipped: ${checkErr.message}`, null, 'warn'); }
+        throw retryableRead(err);
+      }),
     'analytics.tracked_refresh': (_, ctx) => refreshTrackedLinksJob({ db, secrets, settings: getSettings(), log: ctx.log }),
     'analytics.numbers_reminder': () => numbersReminderJob({ db, settings: getSettings(), secrets }),
     'brief.daily': (p, ctx) => dailyBriefJob({ db, settings: getSettings(), log: ctx.log }),
