@@ -21,7 +21,7 @@ import { pruneKeywordDmSends, runKeywordDms } from '../community/keyword-dm.js';
 import { pruneBackups, verifyBackup } from '../ops/backup.js';
 import { runBackup } from '../ops/backup-run.js';
 import { instagramRefresh } from '../publishing/instagram.js';
-import { afterInstagramRefusal, instagramCheck } from '../publishing/instagram-check.js';
+import { afterInstagramRefusal, instagramCheck, isExpiredByCheck } from '../publishing/instagram-check.js';
 import { facebookCheck } from '../publishing/facebook.js';
 import { youtubeAccessToken } from '../publishing/youtube.js';
 import { getAccount } from '../publishing/oauth.js';
@@ -634,7 +634,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
 
     'accounts.refresh': async (p, ctx) => {
       const out = {};
-      if (getAccount(db, 'instagram').status === 'connected') {
+      const igAccount = getAccount(db, 'instagram');
+      if (igAccount.status === 'connected' || isExpiredByCheck(igAccount)) {
         // Meta is asked first, not the saved date: a token it refuses is marked expired at once and not refreshed.
         out.instagramCheck = await instagramCheck({ db, secrets, settings: getSettings() });
         out.instagram = out.instagramCheck.valid === false ? { skipped: 'Meta refused the token' } : await instagramRefresh({ db, secrets });

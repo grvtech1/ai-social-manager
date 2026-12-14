@@ -132,3 +132,101 @@ test('publish for Instagram stops before upload when the check fails', async (t)
   const attempt = ctx.db.get('SELECT details_json FROM publish_attempts WHERE post_id = ?', ctx.postId);
   assert.equal(JSON.parse(attempt.details_json).meta.subcode, 463);
 });
+
+// ---- review fixes: a 190 without a dead-token subcode is asked twice; a later valid answer clears an expiry this check made ----
+
+const noWait = async () => {};
+const answers = (...list) => { let i = 0; return async () => list[Math.min(i++, list.length - 1)](); };
+
+test('a 190 without a subcode once, then a valid answer: the account stays connected', async (t) => {
+  const { db, settings } = igSetup();
+  const calls = t.mock.method(globalThis, 'fetch', answers(() => refused(190, null), () => Response.json({ user_id: '42' })));
+  const waits = [];
+  const r = await instagramCheck({ db, secrets: liveSecrets, settings, wait: async (ms) => { waits.push(ms); } });
+  assert.equal(r.valid, true);
+  assert.equal(getAccount(db, 'instagram').status, 'connected');
+  assert.equal(calls.mock.callCount(), 2);
+  assert.deepEqual(waits, [60_000], 'asked again about a minute later');
+});
+
+test('a 190 without a subcode twice: expired', async (t) => {
+  const { db, settings } = igSetup();
+  t.mock.method(globalThis, 'fetch', async () => refused(190, null));
+  const r = await instagramCheck({ db, secrets: liveSecrets, settings, wait: noWait });
+  assert.equal(r.valid, false);
+  assert.equal(getAccount(db, 'instagram').status, 'expired');
+});
+
+test('a 190 with a dead-token subcode (458, 460, 463, 467) is expired at once, with no second question', async (t) => {
+  for (const sub of [458, 460, 463, 467]) {
+    const { db, settings } = igSetup();
+    const calls = t.mock.method(globalThis, 'fetch', async () => refused(190, sub));
+    const waits = [];
+    const r = await instagramCheck({ db, secrets: liveSecrets, settings, wait: async (ms) => { waits.push(ms); } });
+    assert.equal(r.valid, false, String(sub));
+    assert.equal(calls.mock.callCount(), 1);
+    assert.deepEqual(waits, []);
+    assert.equal(getAccount(db, 'instagram').status, 'expired');
+    t.mock.restoreAll();
+  }
+});
+
+test('a 190 once and then a rate limit proves nothing', async (t) => {
+  const { db, settings } = igSetup();
+  t.mock.method(globalThis, 'fetch', answers(() => refused(190, null), () => refused(4, null)));
+  const r = await instagramCheck({ db, secrets: liveSecrets, settings, wait: noWait });
+  assert.equal(r.valid, undefined);
+  assert.equal(getAccount(db, 'instagram').status, 'connected');
+});
+
+test('expired by this check, then a valid answer: connected again', async (t) => {
+  const { db, settings } = igSetup();
+  t.mock.method(globalThis, 'fetch', async () => refused(190, 463));
+  await instagramCheck({ db, secrets: liveSecrets, settings, wait: noWait });
+  assert.equal(getAccount(db, 'instagram').status, 'expired');
+  t.mock.restoreAll();
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ user_id: '42' }));
+  const r = await instagramCheck({ db, secrets: liveSecrets, settings, wait: noWait });
+  assert.equal(r.valid, true);
+  const account = getAccount(db, 'instagram');
+  assert.equal(account.status, 'connected');
+  assert.equal(account.last_error, null);
+});
+
+test('expired for another reason: a valid answer does not change it', async (t) => {
+  const { db, settings } = igSetup();
+  saveAccount(db, 'instagram', { status: 'expired', last_error: 'Long-lived token expired' });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ user_id: '42' }));
+  await instagramCheck({ db, secrets: liveSecrets, settings, wait: noWait });
+  assert.equal(getAccount(db, 'instagram').status, 'expired');
+});
+
+test('accounts.refresh asks again for an account this check expired, and reconnects it when Meta accepts the token', async (t) => {
+  const { db, settings } = igSetup();
+  saveAccount(db, 'instagram', { status: 'expired', last_error: 'Instagram refused the token (Meta code 190/463). Reconnect Instagram in Publishing → Accounts.' });
+  const urls = [];
+  t.mock.method(globalThis, 'fetch', async (url) => { urls.push(String(url)); return Response.json({ user_id: '42', access_token: 'x', expires_in: 5000000 }); });
+  const handlers = createHandlers({ db, secrets: liveSecrets, getSettings: () => settings });
+  const out = await handlers['accounts.refresh']({}, { log: () => {} });
+  assert.equal(out.instagramCheck.valid, true);
+  assert.equal(getAccount(db, 'instagram').status, 'connected');
+  assert.ok(urls.some((u) => /\/me\?/.test(u)));
+});
+
+test('the check gives up after 10 seconds of silence and proves nothing', async (t) => {
+  const { db, settings } = igSetup();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(globalThis, 'fetch', (url, init) => new Promise((resolve, reject) => {
+    init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+  }));
+  let settled = false;
+  const pending = instagramCheck({ db, secrets: liveSecrets, settings, wait: noWait }).then((r) => { settled = true; return r; });
+  await Promise.resolve();
+  t.mock.timers.tick(9_999);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(settled, false, 'still waiting at 9.999 s');
+  t.mock.timers.tick(1);
+  const r = await pending;
+  assert.equal(r.checked, false);
+  assert.equal(getAccount(db, 'instagram').status, 'connected');
+});
