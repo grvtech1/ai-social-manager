@@ -28,6 +28,8 @@ import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
 import { assertDiskSpace, MIN_FREE_BYTES } from '../ops/prune.js';
 import { VIDEO_CHECKS_HINT } from './meta-errors.js';
+import { missReason } from './miss-reason.js';
+import { approvalInvalidMessage } from './revoke-reason.js';
 import { paths } from '../config.js';
 
 // Publishing writes no video files (the render is sent as it is), only logs, the database and saved upload progress:
@@ -899,12 +901,11 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     }
     const late = lateDecision(settings, post.scheduled_at);
     if (!late.publish) {
-      // A later try of a failed attempt (retryOfJobId) keeps the real cause, not "asleep or offline".
-      const earlier = job?.payload?.retryOfJobId && post.last_error ? String(post.last_error).replace(/ \(retrying\)$/, '') : null;
-      const why = earlier ? `while trying again after: ${earlier.slice(0, 240)}` : '(computer asleep, off or offline)';
+      // The cause on record (miss-reason.js): a retry's own error, a sleep, a job in the way, a revoked approval.
+      const { code: missCode, text: why } = missReason(db, { job, post });
       const msg = `Missed its slot by ${Math.round(late.lateMinutes)} min ${why}. Policy "${late.policy}": not published automatically.`;
       setPost(db, postId, { state: 'missed', last_error: msg, recovery_hint: 'Reschedule it or publish now from the Studio.' });
-      finishAttempt('missed', msg);
+      finishAttempt('missed', msg, { missReason: missCode });
       moveContent(db, post.content_id, 'approved', msg);
       log(msg, null, 'warn');
       return { missed: true };
@@ -916,7 +917,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     if (stoppedBeforeUpload(db, post, null, { finishAttempt, log })) return { cancelled: true };
 
     const approval = db.get('SELECT * FROM approvals WHERE id = ?', post.approval_id);
-    if (!approval || approval.revoked_at || approval.version_id !== post.version_id) throw new AppError('approval_invalid', 'The approval for this post was revoked or replaced', { hint: 'Review and approve the current version, then publish it.' });
+    if (!approval || approval.revoked_at || approval.version_id !== post.version_id) throw new AppError('approval_invalid', approvalInvalidMessage(db, post, approval), { hint: 'Review and approve the current version, then publish it.' });
     const render = db.get('SELECT * FROM renders WHERE id = ?', approval.render_id);
     if (!render) throw conflict('The approved render is missing', 'Render and review this version again.');
     const version = await verifyIntegrity(db, approval.version_id, render);
