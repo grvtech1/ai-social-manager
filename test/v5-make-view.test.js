@@ -188,7 +188,7 @@ test('waits and gone show their reason and Fix', () => {
   const state = make((m) => { m.shots = m.shots.filter((s) => s.lineId !== 'l6'); Object.assign(m.shots[1], { state: 'gone', error: { message: 'The file is not there.', fix: 'Plug in the D: drive.' } }); return m; });
   const cards = shotCards(state);
   const waits = textOf(String(shotCardView(cards[5], {})));
-  assert.ok(waits.includes('Waits for the online computer'));
+  assert.ok(waits.includes('Waits for Kaggle'));
   assert.ok(waits.includes('Fix: Try again after the hours reset on Monday'));
   const gone = textOf(String(shotCardView(cards[1], {})));
   assert.ok(gone.includes('Preview is gone'));

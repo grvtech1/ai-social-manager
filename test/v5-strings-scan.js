@@ -59,3 +59,37 @@ export function scanLiterals(src) {
   code(false);
   return out;
 }
+
+// ---- the plain-words rules, shared by the v5 screen test and the server-text test ----
+// Kaggle is the owner's own word for a service he uses every day (like Instagram), so it is allowed.
+const JARGON = ['ffmpeg', 'zonos', 'voxcpm', 'sqlite', 'whisper', 'rhubarb', 'kokoro', 'hyperflow', 'chromium', 'puppeteer',
+  'python', 'powershell', 'npm', 'stderr', 'stdout', 'json', 'api', 'preflight', 'render', 'renders', 'rendered', 'rendering', 'renderid', 'localhost'];
+const HINGLISH = ['karo', 'karna', 'kare', 'hai', 'hain', 'nahi', 'nahin', 'kya', 'kyun', 'abhi', 'wala', 'wali', 'accha', 'achha', 'theek', 'thik',
+  'bhai', 'chalo', 'dekho', 'likho', 'batao', 'bolo', 'aur', 'ke', 'ki', 'mera', 'meri', 'apna', 'aapka', 'kaise', 'kaam'];
+
+// [what it is, pattern, words only: skip one-word literals (classes, ids, keys)]
+export const PLAIN_RULES = Object.freeze([
+  ['a file path', /[A-Za-z]:[\\/]|\\\\|\/Users\/|(?:^|\s)\/home\/|~\//],
+  ['a drive letter', /(?:^|[^\w])[A-Z]:(?![\w/\\])/],
+  ['a tool or engine name', new RegExp(`\\b(?:${JARGON.join('|')})\\b`, 'i'), true],
+  ['a setting or key name', /\b[A-Z][A-Z0-9]+_[A-Z0-9_]+\b|\bapp\.db\b|\.(?:env|json|db|ps1)\b/, true],
+  ['a Hinglish word', new RegExp(`\\b(?:${HINGLISH.join('|')})\\b`, 'i'), true],
+  ['an emoji', /\p{Extended_Pictographic}/u],
+]);
+
+/** The names of the rules a text breaks. `multiWord` false (a class, id or key) skips the word rules. */
+export const plainProblems = (text, multiWord = true) => PLAIN_RULES.filter(([, re, wordsOnly]) => (multiWord || !wordsOnly) && re.test(text)).map(([name]) => name);
+
+/**
+ * The texts a script holds: [text, multiWord]. Markup is not text: its words are the text between tags, plus the labels in
+ * aria-label, title, placeholder and alt. A URL, a route or a regex source (starts with / ^ # .) is code.
+ */
+export function sourceTexts(src) {
+  const out = [];
+  for (const raw of scanLiterals(src)) {
+    const labels = [...raw.matchAll(/\b(?:aria-label|title|placeholder|alt)="([^"]*)"/g)].map((m) => m[1]);
+    const text = raw.replace(/<[^>]*>/g, ' ').replace(/\u0000/g, ' ').trim();
+    for (const t of [/^[/^#.]/.test(text) ? '' : text, ...labels].filter(Boolean)) out.push([t, /\s/.test(t)]);
+  }
+  return out;
+}

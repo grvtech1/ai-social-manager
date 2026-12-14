@@ -455,7 +455,7 @@ export const STRINGS = Object.freeze({
       pausedWhy: 'Waits for the second drive or free space on the main drive.',
       failed: 'Could not make this shot',
       tryAgain: 'Try again',
-      waits: Object.freeze({ drive: 'Waits for the second drive', kaggle: 'Waits for the online computer', disk: 'Waits for space on the main drive', setup: 'Waits for set up' }),
+      waits: Object.freeze({ drive: 'Waits for the second drive', kaggle: 'Waits for Kaggle', disk: 'Waits for space on the main drive', setup: 'Waits for set up' }),
       gone: 'Preview is gone',
       goneDrive: 'Preview is gone: plug in the second drive',
       notMade: 'Not made yet',

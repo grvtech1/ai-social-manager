@@ -109,7 +109,7 @@ test('a heavy look that cannot be made now waits for D: or Kaggle, with the reas
   });
   const card = shotCards(make)[5];
   assert.equal(card.kind, 'waits');
-  assert.equal(card.status.title, 'Waits for the online computer');
+  assert.equal(card.status.title, 'Waits for Kaggle');
   assert.equal(card.status.detail, 'The Kaggle hours for this week are used up.');
   assert.match(card.status.fix, /Monday/);
   const drive = variant((m) => {
