@@ -18,11 +18,26 @@ const devWords = (t) => scriptWords(String(t ?? '').replace(DANDA, '')).map(({ w
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const listDir = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 
-/** Where the seed is written: the data folder's own file by default; any other path must be inside the data folder. */
+/** The real path of `p` (links followed); the part that is not there yet is added back. */
+function realish(p) {
+  const rest = [];
+  let cur = path.resolve(p);
+  while (!fs.existsSync(cur) && path.dirname(cur) !== cur) { rest.unshift(path.basename(cur)); cur = path.dirname(cur); }
+  return path.join(fs.realpathSync.native(cur), ...rest);
+}
+
+/**
+ * Where the seed is written: the data folder's own file by default; any other path must be inside the data folder.
+ * Checked on real paths (a folder that is a link out of the data folder is refused), and an existing file must be a plain
+ * file with one name: a link, or a hard link shared with another name, could write somewhere else.
+ */
 export function seedOutPath(out = null) {
-  const file = out ? path.resolve(out) : path.join(paths.data, SEED_NAME);
-  if (!insideDir(paths.data, file)) throw new AppError('seed_out', 'The seed is written only inside the data folder');
-  return file;
+  const wanted = out ? path.resolve(out) : path.join(paths.data, SEED_NAME);
+  const real = path.join(realish(path.dirname(wanted)), path.basename(wanted));
+  if (!insideDir(realish(paths.data), real)) throw new AppError('seed_out', 'The seed is written only inside the data folder');
+  const have = fs.lstatSync(wanted, { throwIfNoEntry: false });
+  if (have && (have.isSymbolicLink() || !have.isFile() || have.nlink > 1)) throw new AppError('seed_out', 'The seed file must be a plain file, not a link');
+  return wanted;
 }
 
 const unitFilesOf = (dir) => {

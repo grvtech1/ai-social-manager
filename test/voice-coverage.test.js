@@ -13,6 +13,7 @@ import { createContentItem, addVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { GATE, measure, readScripts } from '../scripts/voice-coverage-lib.mjs';
+import { liveDbReason } from '../scripts/voice-live-db-guard.mjs';
 
 const script = (n, text) => ({ id: `c${n}`, at: `2026-12-0${n}`, scenes: [{ id: 's1', narration: text }] });
 const tmp = (name) => { const d = path.join(paths.data, `cov-${name}-${process.pid}`); fs.mkdirSync(d, { recursive: true }); return d; };
@@ -118,4 +119,29 @@ test('the command: prints the three numbers, never script text; refuses the live
   assert.equal(live.status, 1);
   assert.match(live.stderr, /live database/);
   assert.equal(run('--db', path.join(dir, 'absent.db')).status, 1);
+});
+
+test('live database guard: the same file by any path, and any app.db in a data folder of the app, is refused', (t) => {
+  const main = tmp('main');
+  fs.mkdirSync(path.join(main, 'data'), { recursive: true });
+  const live = path.join(main, 'data', 'app.db');
+  fs.writeFileSync(live, 'x');
+  const roots = [main];
+  assert.match(liveDbReason(live, { liveDb: live, roots: [] }), /live database/, 'the live path itself');
+  const other = tmp('other');
+  fs.mkdirSync(path.join(other, 'data'), { recursive: true });
+  const stray = path.join(other, 'data', 'app.db');
+  fs.writeFileSync(stray, 'x');
+  assert.equal(liveDbReason(stray, { liveDb: live, roots }), null, 'an app.db that is not under the app is a copy');
+  const named = path.join(main, 'data', 'APP.DB');
+  assert.match(liveDbReason(named, { liveDb: path.join(other, 'zzz.db'), roots }), /live database/, 'an app.db in the data folder of the main checkout, any case');
+  const copy = path.join(tmp('copies'), 'copy.db');
+  fs.writeFileSync(copy, 'x');
+  assert.equal(liveDbReason(copy, { liveDb: live, roots }), null, 'a copy elsewhere passes');
+  const hard = path.join(tmp('copies'), 'hard.db');
+  fs.linkSync(live, hard);
+  assert.match(liveDbReason(hard, { liveDb: live, roots }), /live database|link/i, 'a second name for the live file');
+  const soft = path.join(tmp('copies'), 'soft.db');
+  try { fs.symlinkSync(live, soft, 'file'); } catch (err) { if (!['EPERM', 'EACCES'].includes(err.code)) throw err; return t.skip('no file links here'); }
+  assert.match(liveDbReason(soft, { liveDb: live, roots }), /live database/, 'a link to the live file');
 });

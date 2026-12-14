@@ -205,3 +205,39 @@ test('the builder keys every pair the way the lookup does (symbols stay on the w
   assert.ok(keys.includes('apk'));
   for (const k of keys) assert.equal(k, wordKey(k), 'a key is its own wordKey');
 });
+
+/** Make a link, or null when this machine does not allow it (the test is then skipped). */
+function tryLink(make) {
+  try { make(); return true; } catch (err) { if (['EPERM', 'EACCES', 'ENOSYS'].includes(err.code)) return false; throw err; }
+}
+
+test('the seed path is checked on real paths: a folder that is a link out of the data folder is refused', (t) => {
+  const outside = path.join(path.dirname(paths.data), `seed-outside-${process.pid}`); // beside the data folder, not in it
+  fs.mkdirSync(outside, { recursive: true });
+  const link = path.join(scratch('linkhome'), 'jump');
+  if (!tryLink(() => fs.symlinkSync(outside, link, 'junction'))) return t.skip('this machine does not allow folder links');
+  try {
+    assert.throws(() => seedOutPath(path.join(link, 'seed.json')), /data folder/i);
+    assert.throws(() => seedOutPath(path.join(link, 'deeper', 'seed.json')), /data folder/i, 'also when the folder does not exist yet');
+  } finally {
+    fs.rmdirSync(link);
+    fs.rmdirSync(outside);
+  }
+});
+
+test('the seed path refuses an existing file that is a link or has another name for the same data', (t) => {
+  const dir = scratch('files');
+  const real = path.join(dir, 'real.json');
+  fs.writeFileSync(real, '{}');
+  const hard = path.join(dir, 'hard.json');
+  fs.linkSync(real, hard);
+  assert.throws(() => seedOutPath(hard), /link/i, 'a hard link (two names, one file)');
+  assert.throws(() => seedOutPath(real), /link/i, 'and so is the first name');
+  const lone = path.join(dir, 'lone.json');
+  fs.writeFileSync(lone, '{}');
+  assert.equal(seedOutPath(lone), lone, 'a plain file is fine');
+  assert.equal(seedOutPath(path.join(dir, 'new.json')), path.join(dir, 'new.json'), 'a file that is not there yet is fine');
+  const soft = path.join(dir, 'soft.json');
+  if (!tryLink(() => fs.symlinkSync(lone, soft, 'file'))) return t.skip('this machine does not allow file links');
+  assert.throws(() => seedOutPath(soft), /link/i);
+});

@@ -6,10 +6,9 @@
 // Never name the live database: make a copy first (with the snapshot tool). It is opened read-only.
 // Only counts are printed, never script text. Exit code 1 when a gate fails.
 import fs from 'node:fs';
-import path from 'node:path';
-import { paths } from '../src/config.js';
 import { seedOutPath } from '../src/voice/seed-build.js';
 import { GATE, MODES, measure, readScripts } from './voice-coverage-lib.mjs';
+import { liveDbReason } from './voice-live-db-guard.mjs';
 
 const argOf = (name) => { const at = process.argv.indexOf(name); return at >= 0 ? process.argv[at + 1] ?? null : null; };
 const mark = (ok) => (ok ? 'PASS' : 'FAIL');
@@ -25,7 +24,8 @@ function report(r) {
 function main() {
   const db = argOf('--db');
   if (!db || !fs.existsSync(db)) { console.error('Name a copy of the database: --db <file>'); return 1; }
-  if (path.resolve(db).toLowerCase() === paths.db.toLowerCase()) { console.error('That is the live database. Make a copy and name the copy.'); return 1; }
+  const refused = liveDbReason(db);
+  if (refused) { console.error(refused); return 1; }
   const seedFile = argOf('--seed') ?? seedOutPath();
   if (!fs.existsSync(seedFile)) console.warn('No seed file: the table starts empty. Build it with scripts/build-voice-seed.mjs.');
   const count = Number(argOf('--count') ?? 30);
