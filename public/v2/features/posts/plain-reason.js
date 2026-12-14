@@ -13,6 +13,9 @@ const LIMIT = /\b429\b|quota|rate.?limit|too many requests/i;
 const PLATFORM_NOTE = /^(?:Not sent to )?(Instagram|Facebook|YouTube)\b/;
 const META_CODE = /\(#\d+\)|Application request limit|\bMeta code\b/;
 
+const SLOW = /time[ds]?[ -]?out|ETIMEDOUT|took too long/i;
+const BUSY = /\b5\d\d\b|unavailable|overloaded|high demand|bad gateway/i;
+
 /** A limit from a publish attempt names the platform; only an error from the AI provider says "the AI service". */
 function limitWords(full) {
   const R = STRINGS.posts.reasons;
@@ -20,6 +23,12 @@ function limitWords(full) {
   if (platform) return R.platformLimit.replace('{name}', platform);
   return META_CODE.test(full) ? R.platformLimitUnnamed : R.limit;
 }
+
+/** Busy and slow follow the same rule: a publish attempt's note names the platform, anything else is the AI provider. */
+const sourced = (full, platformWords, aiWords) => {
+  const platform = PLATFORM_NOTE.exec(full)?.[1];
+  return platform ? platformWords.replace('{name}', platform) : aiWords;
+};
 
 /**
  * A raw error (a provider's own words) as { plain, technical }: ONE plain sentence for the known causes (limit or quota, busy, too slow), a short
@@ -33,8 +42,8 @@ export function plainReason(raw) {
   if (!text) return null;
   const R = STRINGS.posts.reasons;
   const known = LIMIT.test(text) ? limitWords(full)
-    : /time[ds]?[ -]?out|ETIMEDOUT|took too long/i.test(text) ? R.slow
-      : /\b5\d\d\b|unavailable|overloaded|high demand|bad gateway/i.test(text) ? R.busy : null;
+    : SLOW.test(text) ? sourced(full, R.platformSlow, R.slow)
+      : BUSY.test(text) ? sourced(full, R.platformBusy, R.busy) : null;
   if (!known && READABLE.test(text) && !TECHNICAL.test(text)) return { plain: text, technical: text === full ? null : full };
   let technical = full;
   if (full.length > TECHNICAL_MAX) {

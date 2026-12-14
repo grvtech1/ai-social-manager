@@ -48,6 +48,28 @@ test('the platform words are plain English with no AI, code or link', () => {
   }
 });
 
+test('a busy (5xx) publish error names the platform; the AI provider keeps the AI wording', () => {
+  assert.equal(plainReason('Instagram publishing failed: HTTP 503 Service Unavailable').plain, 'Instagram was busy. Try again later.');
+  assert.equal(plainReason('Not sent to Facebook: the Page API is overloaded').plain, 'Facebook was busy. Try again later.');
+  assert.equal(plainReason('YouTube upload failed: HTTP 502 bad gateway').plain, 'YouTube was busy. Try again later.');
+  assert.equal(plainReason('Provider returned HTTP 503: This model is currently experiencing high demand.').plain, R.busy);
+  assert.equal(plainReason('Provider returned HTTP 503 while writing the Instagram caption').plain, R.busy, 'a platform name later in the text is not the source');
+});
+
+test('a slow (timeout) publish error names the platform; the AI provider keeps the AI wording', () => {
+  assert.equal(plainReason('Instagram publishing failed: the request timed out after 60 s').plain, 'Instagram took too long to answer. Try again later.');
+  assert.equal(plainReason('Facebook ETIMEDOUT during publishing').plain, 'Facebook took too long to answer. Try again later.');
+  assert.equal(plainReason('The request timed out after 60 s').plain, R.slow);
+  assert.equal(plainReason('Provider ETIMEDOUT').plain, R.slow);
+});
+
+test('the busy and slow platform words are plain English with no AI, code or link', () => {
+  for (const text of [R.platformBusy, R.platformSlow]) {
+    assert.match(text, /^[\x20-\x7E]+$/);
+    assert.doesNotMatch(text, /\bAI\b|\d|https?:/);
+  }
+});
+
 test('other publish errors are unchanged: readable ones are shown as they are, a busy one stays busy', () => {
   assert.equal(plainReason('Instagram carousel picture 1 failed: Invalid parameter').plain, 'Instagram carousel picture 1 failed: Invalid parameter');
   assert.equal(plainReason('Provider returned HTTP 503: This model is currently experiencing high demand.').plain, R.busy);
