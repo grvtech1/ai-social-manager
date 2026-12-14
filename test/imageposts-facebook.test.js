@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { saveAccount } from '../src/publishing/oauth.js';
+import { setFacebookSwitch } from '../src/publishing/facebook-switch.js';
 import { facebookReadiness, makeImagePost, publishImagePostFacebook } from '../src/imageposts/jobs.js';
 import { approveImagePost, createImagePost, getImagePost, markPosted, setFbState, setIgState, updateCaption } from '../src/imageposts/store.js';
 
@@ -182,4 +183,16 @@ test('Facebook: a source that cannot be checked three times holds the post; a ch
   assert.deepEqual(other.waits, []);
   db.close();
   other.db.close();
+});
+
+test('W0.5: with "Post to Facebook" off, a picture post is not sent to Facebook and stays approved; on again, it goes', async () => {
+  const { db, post, base } = await approved('ip-fb-switch-off');
+  setFacebookSwitch(db, false);
+  const refused = async () => { throw new Error('Facebook must not be called while the switch is off'); };
+  await assert.rejects(publishImagePostFacebook({ ...base, publish: refused }), /Post to Facebook is off/);
+  assert.equal(getImagePost(db, post.id).state, 'approved');
+  setFacebookSwitch(db, true);
+  const res = await publishImagePostFacebook({ ...base, publish: async () => ({ postId: '111_5', permalink: 'https://www.facebook.com/aipopup/posts/5' }) });
+  assert.equal(res.url, 'https://www.facebook.com/aipopup/posts/5');
+  db.close();
 });

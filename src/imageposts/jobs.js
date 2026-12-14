@@ -8,6 +8,7 @@ import { getOps } from '../core/settings.js';
 import { localDate, nowIso, parseJson, sleep } from '../core/util.js';
 import { cancelJob, enqueue } from '../jobs/queue.js';
 import { getAccount } from '../publishing/oauth.js';
+import { isFacebookOn } from '../publishing/facebook-switch.js';
 import { configIssueNote, instagramPublishCarousel, instagramToken } from '../publishing/instagram.js';
 import { createShare, revokeShares, shareUrl } from '../publishing/shares.js';
 import { tunnelOrigin } from '../publishing/share-listener.js';
@@ -226,6 +227,7 @@ export function facebookReadiness(db, settings) {
   if (settings.publishing.mode === 'export_only') missing.push('Publishing mode is "Export only" (Setup → Publishing → Mode: publish_approved)');
   if (account.status !== 'connected') missing.push('Your Facebook Page is not connected (Publishing → Facebook → Paste a token)');
   else if (!account.scopes.includes(FACEBOOK_PUBLISH_SCOPE)) missing.push('The Facebook token has no permission to post (pages_manage_posts): paste a new one');
+  if (!isFacebookOn(db)) missing.push('Post to Facebook is off (Settings > Accounts: turn it on)');
   return { ready: missing.length === 0, missing };
 }
 

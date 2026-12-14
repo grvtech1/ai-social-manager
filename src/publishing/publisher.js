@@ -24,6 +24,8 @@ import { youtubeDuplicate } from './youtube-duplicate.js';
 import { adoptedProgress, checkEarlierUpload, keptForCheck } from './earlier-upload.js';
 import { PLATFORM_NAMES, knownOnYoutube, livePost, needsManualCheck, otherPostRefusal, publishJobRunning, publishJobWaiting, readSession, replacedWaysOut, stopChecks } from './post-check.js';
 import { parsePostUrl } from './post-url.js';
+import { SKIPPED_LABEL, facebookSkip } from './facebook-switch.js';
+
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
 import { assertDiskSpace, MIN_FREE_BYTES } from '../ops/prune.js';
@@ -147,6 +149,19 @@ function deadBeforePublish(db, postId, err) {
 function setPost(db, postId, fields) {
   const cols = Object.keys(fields);
   db.run(`UPDATE posts SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map((c) => fields[c]), nowIso(), postId);
+}
+
+/**
+ * W0.5: a Facebook post whose turn came while "Post to Facebook" was off (or whose slot fell in such a time). Nothing is sent and no
+ * attempt is started: the post ends "missed" with the plain reason, so the Facebook adapter is never called and the missed-slot
+ * policy never posts it later. The video's state moves back to approved only when no other post of it is live or still on its way.
+ */
+function skipFacebookSlot(db, post, skip, log) {
+  setPost(db, post.id, { state: 'missed', last_error: skip.message, recovery_hint: skip.hint });
+  const others = db.get(`SELECT 1 AS x FROM posts WHERE content_id = ? AND id != ? AND state IN ('published', ${OPEN_POST_STATES.map(() => '?').join(', ')})`, post.content_id, post.id, ...OPEN_POST_STATES);
+  if (!others) moveContent(db, post.content_id, 'approved', skip.message);
+  log(skip.message, null, 'warn');
+  return { skipped: SKIPPED_LABEL, facebookOff: true };
 }
 
 /**
@@ -876,6 +891,8 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
   if (settings.publishing.mode === 'export_only') throw new MissingRequirementError('Publishing mode is "Export only"', 'Change the mode in Setup → Publishing.');
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
+  const fbSkip = facebookSkip(db, post);
+  if (fbSkip) return skipFacebookSlot(db, post, fbSkip, log);
   // Nothing of this video is sent while another post of it is on that platform or may be: asked before the claim and any
   // platform call (nothing awaits in between), and again just before the upload.
   if (['scheduled', 'pending'].includes(post.state) && heldForOtherPost(db, post, { log })) return { refused: true };
