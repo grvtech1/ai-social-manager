@@ -31,6 +31,7 @@ import { clearBrowserLeftovers } from './media/cdp.js';
 import { registerCore } from './web/api-core.js';
 import { registerContent } from './web/api-content.js';
 import { registerGrowth } from './web/api-growth.js';
+import { registerCatchUp } from './web/api-catch-up.js';
 import { registerAutomation } from './web/api-automation.js';
 import { registerIdeas } from './web/api-ideas.js';
 import { registerPresenter } from './web/api-presenter.js';
@@ -212,6 +213,7 @@ async function main() {
   registerCore(router, ctx);
   registerContent(router, ctx);
   registerGrowth(router, ctx);
+  registerCatchUp(router, ctx); // W0.4: offers to post a missed slot (his click only)
   registerAutomation(router, ctx);
   registerIdeas(router, ctx);
   registerPresenter(router, ctx);
