@@ -1,0 +1,53 @@
+# W7.1 fast CI: on every push to main and every pull request, check for committed keys and run the fast test list.
+# The full suite (13,000+ tests, needs ffmpeg, Chrome, Python and local models) still runs on the laptop before deploy.
+# Safety: read-only token, no secrets, no pull_request_target, actions pinned by commit SHA.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # a newer push to a pull request replaces its older run; runs on main always finish, so every commit there is checked
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fast:
+    runs-on: windows-latest
+    # the fast list took 7 min on the laptop (474 files, 14 Dec 2026); a slower runner gets room, a hang does not
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Key and secret-file scan
+        run: node scripts/ci-key-scan.mjs
+
+      # --ignore-scripts: no package install scripts run (none of the fast tests need the native model downloads).
+      - name: Install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Every listed line must be a test file path; an empty or odd list fails here instead of running the whole suite.
+      - name: Fast tests
+        shell: bash
+        run: |
+          mapfile -t files < <(grep -v '^#' test/ci-fast.txt | tr -d '\r' | grep .)
+          [ "${#files[@]}" -gt 0 ] || { echo "test/ci-fast.txt lists no test files"; exit 1; }
+          for f in "${files[@]}"; do
+            [[ "$f" =~ ^test/[A-Za-z0-9._/-]+\.m?js$ ]] || { echo "not a test file path: $f"; exit 1; }
+            [ -f "$f" ] || { echo "listed test file is missing: $f"; exit 1; }
+          done
+          echo "running ${#files[@]} test files"
+          node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 "${files[@]}"
