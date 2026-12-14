@@ -78,6 +78,7 @@
 .cap .bd { padding: 10px 14px; display: grid; gap: 4px; }
 .cap .ft { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 0 14px 12px; }
 .cap .confirm { margin: 0 14px 12px; }
+.cap .draft-note { margin-top: 12px; }
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--well); }
 .seg button { padding: 6px 12px; border-radius: 9px; font-weight: 700; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .seg button[aria-selected="true"] { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(17,17,17,.12); }

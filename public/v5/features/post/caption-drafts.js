@@ -1,0 +1,40 @@
+// App v5 W1.4 "Never lose typing": what the Post screen does with kept caption typing. Pure over an injected drafts store (core/drafts.js).
+// The kept fields are the ones he can edit: Instagram caption and hashtags, YouTube title and description.
+import { captionsOf } from './caption.model.js';
+
+export const DRAFT_FIELDS = Object.freeze({ instagram: Object.freeze(['caption', 'hashtags']), youtube: Object.freeze(['title', 'description']) });
+const PLATFORMS = Object.keys(DRAFT_FIELDS);
+
+const freezeFields = (typed) => Object.freeze(Object.fromEntries(PLATFORMS.map((k) => [k, Object.freeze({ ...typed[k] })])));
+
+/**
+ * { typed, notice } for a video just opened. typed = the saved words with his kept typing over them. If the saved words are still the
+ * ones he typed over, notice = { kind: 'restored' }. If they changed since, they stay (nothing is overwritten) and his typing waits in
+ * notice.held ({ instagram: { caption } }) with kind 'changed'. No kept typing: notice null.
+ */
+export function restoreDrafts(drafts, id, pkg) {
+  const saved = captionsOf(pkg);
+  const found = PLATFORMS.flatMap((key) => DRAFT_FIELDS[key].map((name) => ({ key, name, got: drafts.read(id, name, saved[key][name]) }))).filter((f) => f.got);
+  const fresh = found.filter((f) => !f.got.serverChanged);
+  const stale = found.filter((f) => f.got.serverChanged);
+  const typed = freezeFields(Object.fromEntries(PLATFORMS.map((key) => [key, { ...saved[key], ...Object.fromEntries(fresh.filter((f) => f.key === key).map((f) => [f.name, f.got.text])) }])));
+  const held = Object.fromEntries(PLATFORMS.filter((key) => stale.some((f) => f.key === key)).map((key) => [key, Object.fromEntries(stale.filter((f) => f.key === key).map((f) => [f.name, f.got.text]))]));
+  const kind = stale.length ? 'changed' : fresh.length ? 'restored' : null;
+  return { typed, notice: kind ? Object.freeze({ kind, held: Object.freeze(held) }) : null };
+}
+
+/** "Bring back my typing": the held words go into the fields, and are kept again over the words saved now. Returns the new typed. */
+export function bringBack(drafts, id, pkg, typed, held) {
+  const saved = captionsOf(pkg);
+  Object.entries(held).forEach(([key, fields]) => Object.entries(fields).forEach(([name, text]) => drafts.save(id, name, text, saved[key]?.[name])));
+  return freezeFields(Object.fromEntries(PLATFORMS.map((key) => [key, { ...typed[key], ...held[key] }])));
+}
+
+/** The words of one platform were saved (or cancelled): its kept typing and any write still waiting go. */
+export function forgetPlatform(drafts, writer, id, key) {
+  (DRAFT_FIELDS[key] ?? []).forEach((name) => { writer.cancel(id, name); drafts.clear(id, name); });
+}
+
+export function forgetAll(drafts, writer, id) {
+  PLATFORMS.forEach((key) => forgetPlatform(drafts, writer, id, key));
+}

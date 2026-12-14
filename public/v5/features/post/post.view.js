@@ -34,18 +34,28 @@ function captionBody(tab, fields, lang, busy) {
 const countText = (tab, fields) => (tab === 'instagram' ? fmt(C.count, { n: count(fields.instagram.caption), max: LIMITS.caption })
   : tab === 'youtube' ? fmt(C.count, { n: count(fields.youtube.title), max: LIMITS.title }) : '');
 
+const D = STRINGS.draft;
+
+/** W1.4: the strip over the caption fields when kept typing came back ('restored') or waits because the saved words changed ('changed'). */
+function draftNote(notice) {
+  if (!notice) return '';
+  const changed = notice.kind === 'changed';
+  const keep = changed ? html`<button type="button" class="btn sm k" data-draft="keep">${D.keepMine}</button>` : '';
+  return html`<div class="confirm draft-note" role="status"><b>${changed ? D.changed : D.restored}</b>${changed ? html`<span>${D.changedWhy}</span>` : ''}<div class="acts">${keep}<button type="button" class="btn sm" data-draft="discard">${D.useSaved}</button></div></div>`;
+}
+
 /**
  * The caption panel: the platform tabs, that platform's fields, Save, and (step 'warn') the "needs a new OK" strip before the save.
  * fields = captionsOf() (or what he typed); lang = the lang attribute of his words (Hinglish captions); error = a refusal to show.
  * dirty = this tab's words differ from the saved ones (Save); changed = any tab's do (Cancel puts the saved words back).
  */
-export function captionView({ tab = 'instagram', fields, step = 'edit', dirty = false, changed = false, busy = false, error = '', lang = '' }) {
+export function captionView({ tab = 'instagram', fields, step = 'edit', dirty = false, changed = false, busy = false, error = '', lang = '', notice = null }) {
   const tabs = TABS.map((k) => html`<button type="button" role="tab" aria-selected="${k === tab ? 'true' : 'false'}" data-tab="${k}"${k === tab ? '' : html` tabindex="-1"`}>${NAMES[k]}</button>`);
   const editable = tab !== 'facebook';
   const undo = html`<button type="button" class="btn sm" data-cap="cancel"${!changed || busy ? html` disabled` : ''}>${C.undo}</button>`;
   const save = editable ? html`<button type="button" class="btn sm" data-cap="save"${!dirty || busy ? html` disabled` : ''}>${busy ? C.saving : C.save}</button>` : '';
   return html`<div class="cap"><div class="hd"><div class="seg" role="tablist" aria-label="${C.tabs}">${tabs}</div><span class="muted cnt" id="cap-count">${countText(tab, fields)}</span></div>
-<div class="bd" role="tabpanel">${captionBody(tab, fields, lang, busy)}</div>
+${draftNote(notice)}<div class="bd" role="tabpanel">${captionBody(tab, fields, lang, busy)}</div>
 <div class="ft"><span class="say${error ? ' bad' : ''}" role="status" aria-live="polite">${error}</span>${undo}${save}</div>
 ${step === 'warn' ? confirmView({ title: C.warn, why: C.warnWhy, yes: C.confirm, no: C.cancel, attr: 'cap' }) : ''}</div>`;
 }

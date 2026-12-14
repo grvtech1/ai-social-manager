@@ -147,6 +147,14 @@ export const STRINGS = Object.freeze({
     titleLong: 'The YouTube title can be {max} letters at most.',
     descLong: 'The YouTube description can be {max} letters at most.',
   }),
+  // W1.4 Never lose typing: the notice above the caption fields when unsaved typing comes back.
+  draft: Object.freeze({
+    restored: 'Restored your unsaved typing',
+    changed: 'The saved version changed after you typed this',
+    changedWhy: 'Your typing is kept. Choose which one to use.',
+    useSaved: 'Use the saved version',
+    keepMine: 'Bring back my typing',
+  }),
   cover: Object.freeze({
     title: 'Cover',
     note: 'from your video',

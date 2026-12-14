@@ -6,6 +6,9 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
 import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
+import { restoreDrafts, bringBack, forgetPlatform, forgetAll } from './caption-drafts.js';
+import { createDrafts, browserStorage } from '../../core/drafts.js';
+import { createDraftWriter } from '../../core/draft-writer.js';
 import { coverChoices, coverLine, coverUndo } from './cover.model.js';
 import { createCoverMaker } from './cover-maker.js';
 import { postTopView, headView, platformsView, whenView, previewView, captionView, coverView } from './post.view.js';
@@ -40,8 +43,12 @@ export async function mount(view, route) {
   const here = () => alive && Boolean(root) && view.contains(root);
   let st = { raw: null, data: null, rows: [], choice: 'slot', picked: { date: '', time: '' }, busy: false, done: '', error: '', fbBusy: false,
     covers: null, coverPick: null, canWrite: null, coverStep: 'edit', coverPending: null, coverBusy: false, coverError: '', coverMaking: false,
-    tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '' };
+    tab: 'instagram', typed: null, capStep: 'edit', capBusy: false, capError: '', notice: null };
   const set = (patch) => { st = { ...st, ...patch }; };
+  // W1.4: unsaved caption typing is kept in the browser and comes back when this video is opened again.
+  const drafts = createDrafts({ storage: browserStorage() });
+  const writer = createDraftWriter({ drafts, timers: { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h) } });
+  drafts.sweep();
   const $ = (sel) => view.querySelector(sel);
 
   // ---- drawing ----
@@ -65,7 +72,7 @@ export async function mount(view, route) {
     const undo = $('#p-cap .ft [data-cap="cancel"]');
     if (undo) undo.disabled = !changed() || capLocked();
   };
-  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang })); syncCapButtons(); };
+  const drawCaption = () => { $('#p-cap').innerHTML = String(captionView({ tab: st.tab, fields: st.typed, step: st.capStep, dirty: dirty(), changed: changed(), busy: st.capBusy, error: st.capError, lang: st.data.lang, notice: st.notice })); syncCapButtons(); };
   const drawAll = () => {
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
@@ -84,7 +91,8 @@ export async function mount(view, route) {
     const covers = await loadCovers(api, data.renderId).catch((err) => { set({ coverError: fmt(V.loadFailed, { why: why(err) }) }); return null; });
     const picked = await readPicks(covers);
     if (!here()) return;
-    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, ...picked, typed: captionsOf(data.pkg), choice: data.slot.date ? st.choice : 'pick' });
+    const { typed, notice } = restoreDrafts(drafts, id, data.pkg);
+    set({ raw: got, data, rows: platformRows(data.rowsInput), covers, ...picked, typed, notice, choice: data.slot.date ? st.choice : 'pick' });
     drawAll();
   }
 
@@ -111,6 +119,7 @@ export async function mount(view, route) {
     if (t.id === 'post-go') return go();
     if (t.dataset.tab) { set({ tab: t.dataset.tab, capStep: 'edit', capError: '' }); drawCaption(); $(`[data-tab="${t.dataset.tab}"]`)?.focus(); return; }
     if (t.dataset.cap) return captionAction(t.dataset.cap);
+    if (t.dataset.draft) return draftAction(t.dataset.draft);
     if (t.classList.contains('cv') && !t.classList.contains('on')) return coverChange({ run: t.dataset.run, id: t.dataset.id });
     if (t.dataset.undo && st.canWrite === false) return undefined; // the phone cannot undo: the button is not drawn, and a click that got here is ignored
     if (t.dataset.undo === 'cover') return coverChange('clear');
@@ -174,6 +183,7 @@ export async function mount(view, route) {
     const [key, name] = field;
     set({ typed: { ...st.typed, [key]: { ...st.typed[key], [name]: el.value } }, capStep: 'edit', capError: '' });
     const fields = st.typed[key];
+    writer.write(id, name, el.value, captionsOf(st.data.pkg)[key][name]); // kept after 500 ms of no typing
     $('#cap-count').textContent = fmt(C.count, { n: [...(key === 'instagram' ? fields.caption : fields.title)].length, max: key === 'instagram' ? 2200 : 100 });
     syncCapButtons();
     drawHead(); // an unsaved caption holds the main button (the head is outside the caption: the focus stays in the field)
@@ -182,12 +192,13 @@ export async function mount(view, route) {
   // ---- Caption ----
   async function captionAction(kind) {
     if (capLocked()) return; // one save at a time, and none while a publish is on its way
-    if (kind === 'cancel') { set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg) }); drawCaption(); drawHead(); return; }
+    if (kind === 'cancel') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); drawCaption(); drawHead(); return; }
     const checked = withCaption(st.data.pkg, st.tab, st.typed[st.tab]);
     if (checked.error) { set({ capError: checked.error }); drawCaption(); return; }
     if (changeStep({ approved: Boolean(st.data.approvalId), confirmed: kind === 'confirm' }) === 'warn') {
       set({ capStep: 'warn' }); drawCaption(); $('[data-cap="confirm"]')?.focus(); return;
     }
+    const savedTab = st.tab; // he may switch tabs while it saves
     set({ capStep: 'edit', capBusy: true }); drawCaption();
     let saved;
     try {
@@ -198,6 +209,7 @@ export async function mount(view, route) {
       return;
     }
     set({ capBusy: false });
+    forgetPlatform(drafts, writer, id, savedTab); // saved: the kept typing of these fields is no longer needed
     try {
       await load();
     } catch {
@@ -209,6 +221,15 @@ export async function mount(view, route) {
     }
     if (!here()) return;
     $('#p-cap .say').textContent = C.saved;
+  }
+
+  /** The notice's two buttons: put the saved words back for good, or bring back the typing that waited because the saved words changed. */
+  function draftAction(kind) {
+    if (capLocked()) return;
+    if (kind === 'discard') { forgetAll(drafts, writer, id); set({ capStep: 'edit', capError: '', typed: captionsOf(st.data.pkg), notice: null }); }
+    else if (kind === 'keep' && st.notice) set({ typed: bringBack(drafts, id, st.data.pkg, st.typed, st.notice.held), notice: null, capStep: 'edit', capError: '' });
+    else return;
+    drawCaption(); drawHead();
   }
 
   // ---- Cover ----
@@ -244,6 +265,7 @@ export async function mount(view, route) {
     if (here()) drawCover();
   }
 
+  window.addEventListener('pagehide', () => writer.flush(), { signal: stop.signal }); // the page is closing: keep the last words now
   // The cleanup goes back at once and the video loads after: leaving mid-load must not draw into (or replace) the next screen.
   view.innerHTML = SKELETON;
   root = view.firstElementChild;
@@ -252,5 +274,5 @@ export async function mount(view, route) {
   }).finally(() => {
     if (alive) view.removeAttribute('aria-busy');
   });
-  return () => { alive = false; coverMaker.stop(); stop.abort(); };
+  return () => { alive = false; writer.flush(); coverMaker.stop(); stop.abort(); };
 }
