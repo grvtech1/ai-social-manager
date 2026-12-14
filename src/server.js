@@ -56,6 +56,7 @@ import { registerPreflight } from './web/api-preflight.js';
 import { registerAiCompare } from './web/api-ai-compare.js';
 import { registerVoiceRef } from './web/api-voice-ref.js';
 import { registerFullAi } from './web/api-full-ai.js';
+import { registerVoiceWords } from './web/api-voice-words.js';
 import { registerEditor } from './web/api-editor.js';
 import { registerEditorResources } from './web/api-editor-resources.js';
 import { registerEditorWindow } from './web/api-editor-window.js';
@@ -240,6 +241,7 @@ async function main() {
   registerAiCompare(router, ctx);
   registerVoiceRef(router, ctx);
   registerFullAi(router, ctx);
+  registerVoiceWords(router, ctx); // W0.3: the words a ZONOS voice could not spell, and his spelling
   registerEditor(router, ctx);
   registerEditorResources(router, ctx);
   registerEditorWindow(router, ctx); // Editor 2c: "Preview this section" of a recording from takes
