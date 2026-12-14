@@ -47,8 +47,10 @@ test('model: typing makes a new state; Save is on only when every word has text'
 
 test('model: the body sends each word key and its trimmed spelling; a 400 about letters is found', () => {
   assert.deepEqual(payloadOf(typedAll()), [{ word: 'apk', dev: 'एपीके' }, { word: 'knobs', dev: 'नॉब्स' }]);
-  assert.deepEqual(badLetters({ status: 400, details: { word: 'apk', chars: ['中'] } }), { key: 'apk', chars: ['中'] });
-  assert.equal(badLetters({ status: 500, details: { word: 'apk', chars: ['中'] } }), null);
+  const two = { status: 400, details: { bad: [{ word: 'apk', chars: ['中'] }, { word: 'knobs', chars: ['文', '字'] }, { word: 'q'.repeat(41), chars: [] }] } };
+  assert.deepEqual(badLetters(two), { rows: [{ key: 'apk', chars: ['中'] }, { key: 'knobs', chars: ['文', '字'] }], rest: 1 });
+  assert.deepEqual(badLetters({ status: 400, details: { bad: [{ word: 'zzz', chars: [] }] } }), { rows: [], rest: 1 }, 'a problem that is not letters is for the general message');
+  assert.equal(badLetters({ status: 500, details: { bad: [{ word: 'apk', chars: ['中'] }] } }), null);
   assert.equal(badLetters(new Error('x')), null);
   assert.equal(badLetters(null), null);
 });
@@ -57,7 +59,7 @@ test('view: the list has the title, why, fix, three columns, one input per word 
   const markup = String(voiceWordsView(typedAll()));
   const text = textOf(markup);
   assert.ok(text.includes('The voice stopped. 2 words need their Hindi spelling.'));
-  assert.ok(text.includes('Why: The helper that spells words is not available right now. Nothing was guessed.'));
+  assert.ok(text.includes('Why: The helper that spells words could not spell these words. Nothing was guessed.'));
   assert.ok(text.includes('Fix: Type each word the way it should sound, in Hindi letters, then make the voice again.'));
   for (const col of ['Word in your script', 'Times', 'How it should sound']) assert.ok(text.includes(col), col);
   assert.equal((markup.match(/data-vw="/g) ?? []).length, 2);
@@ -191,7 +193,7 @@ test('controller: save does nothing while a word is empty or while it is already
 });
 
 test('controller: a 400 about letters marks that word and keeps what he typed; another error says why above the buttons', async () => {
-  let fail = Object.assign(new Error('These letters cannot be used for "apk": 中. Use Hindi letters.'), { status: 400, details: { word: 'apk', chars: ['中'] } });
+  let fail = Object.assign(new Error('These letters cannot be used for "apk": 中. Use Hindi letters.'), { status: 400, details: { bad: [{ word: 'apk', chars: ['中'] }] } });
   const ctx = fakeCtx({ voiceWords: async () => pending(), saveVoiceWords: async () => { throw fail; } });
   const vw = createVoiceWords(ctx);
   await vw.load();
@@ -225,4 +227,78 @@ test('a script word named like an inherited property is an ordinary word', () =>
   const typed = withTyped(withTyped(vw, 'constructor', 'कंस्ट्रक्टर'), 'valueof', 'वैल्यू');
   assert.equal(rowsReady(typed), true);
   assert.deepEqual(payloadOf(typed).map((p) => p.word), ['constructor', 'valueof']);
+});
+
+const LONG = 'q'.repeat(41);
+const withLong = () => fromPending(pending({ words: [{ key: 'apk', word: 'apk', times: 2, firstLine: 1 }, { key: LONG, word: LONG, times: 1, firstLine: 3, tooLong: true }] }));
+
+test('too-long word: it is listed with its own reason and no input, and Save does not wait for it', () => {
+  const vw = withLong();
+  assert.equal(vw.words[1].tooLong, true);
+  assert.equal(vw.words[0].tooLong, false);
+  const markup = String(voiceWordsView(vw));
+  assert.equal((markup.match(/data-vw="/g) ?? []).length, 1, 'only the word that can be spelled has a box');
+  assert.ok(textOf(markup).includes('This word is too long to be said. Shorten or remove it in the script.'));
+  assert.ok(textOf(markup).includes('The voice stopped. 2 words need their Hindi spelling.'));
+  assert.equal(rowsReady(vw), false);
+  const typed = withTyped(vw, 'apk', 'एपीके');
+  assert.equal(rowsReady(typed), true, 'the long word needs no text');
+  assert.deepEqual(payloadOf(typed), [{ word: 'apk', dev: 'एपीके' }], 'and is never sent');
+  const only = fromPending(pending({ words: [{ key: LONG, word: LONG, times: 1, firstLine: 3, tooLong: true }] }));
+  assert.equal(rowsReady(only), false, 'nothing to type: Save stays off');
+  assert.match(String(voiceWordsView(only)).match(/data-act="vw-save"[^>]*>/)[0], /disabled/);
+});
+
+test('controller: a 400 naming several words marks each one with letters; a problem that is not letters shows above the buttons', async () => {
+  const fail = Object.assign(new Error('2 words cannot be saved: "apk", "knobs". x'), { status: 400, details: { bad: [{ word: 'apk', chars: ['中'] }, { word: 'knobs', chars: ['文'] }] } });
+  const ctx = fakeCtx({ voiceWords: async () => pending(), saveVoiceWords: async () => { throw fail; } });
+  const vw = createVoiceWords(ctx);
+  await vw.load();
+  vw.type('apk', '中'); vw.type('knobs', '文');
+  await vw.save();
+  assert.deepEqual(ctx.ui.vw.errors, { apk: { chars: ['中'] }, knobs: { chars: ['文'] } });
+  assert.equal(ctx.ui.vw.error, '');
+  const odd = Object.assign(new Error('The word "qqq" is too long (most 40 letters)'), { status: 400, details: { bad: [{ word: 'qqq', chars: [] }] } });
+  const ctx2 = fakeCtx({ voiceWords: async () => pending(), saveVoiceWords: async () => { throw odd; } });
+  const vw2 = createVoiceWords(ctx2);
+  await vw2.load();
+  vw2.type('apk', 'ए'); vw2.type('knobs', 'ब');
+  await vw2.save();
+  assert.deepEqual(ctx2.ui.vw.errors, {});
+  assert.match(ctx2.ui.vw.error, /too long/);
+});
+
+test('controller: words saved but the voice could not start says so, with the reason', async () => {
+  const ctx = fakeCtx({ voiceWords: async () => pending(), saveVoiceWords: async () => ({ saved: 2, runId: null, notStarted: 'ZONOS is not set up on this PC.' }) });
+  const vw = createVoiceWords(ctx);
+  await vw.load();
+  vw.type('apk', 'ए'); vw.type('knobs', 'ब');
+  await vw.save();
+  assert.equal(ctx.ui.vw.done, false);
+  assert.equal(ctx.ui.vw.notice, 'Your words were saved. The voice could not start: ZONOS is not set up on this PC.');
+  const text = textOf(voiceWordsView(ctx.ui.vw));
+  assert.ok(text.includes('Your words were saved. The voice could not start: ZONOS is not set up on this PC.'));
+  assert.ok(!text.includes('Save words and make the voice'));
+});
+
+test('controller: after a save the page watches, so a second stop shows the new list (done does not stick)', async () => {
+  let answer = pending({ stopped: true });
+  const later = [];
+  const ctx = Object.assign(fakeCtx({ voiceWords: async () => answer, saveVoiceWords: async () => ({ saved: 2, runId: 'vr2' }) }), { schedule: (fn) => later.push(fn) });
+  const vw = createVoiceWords(ctx);
+  await vw.load();
+  vw.type('apk', 'ए'); vw.type('knobs', 'ब');
+  await vw.save();
+  assert.equal(ctx.ui.vw.done, true);
+  assert.equal(later.length, 1, 'one look is planned');
+  answer = pending({ stopped: false, words: [] });
+  await later.shift()();
+  assert.equal(ctx.ui.vw.done, true, 'the voice is still being made: the note stays');
+  assert.equal(later.length, 1, 'and it looks again later');
+  answer = pending({ stopped: true, words: [{ key: 'zeta', word: 'zeta', times: 1, firstLine: 4 }] });
+  await later.shift()();
+  assert.equal(ctx.ui.vw.done, false, 'a new stop replaces the saved note');
+  assert.deepEqual(ctx.ui.vw.words.map((w) => w.key), ['zeta']);
+  assert.equal(later.length, 0, 'no more looking once the list is back');
+  assert.ok(textOf(voiceWordsView(ctx.ui.vw)).includes('The voice stopped. 1 word needs its Hindi spelling.'));
 });

@@ -56,6 +56,11 @@ const helper = (calls = []) => async ({ user, ...rest }) => {
   calls.push({ user, ...rest });
   return { data: { words: asked(user).map((w) => ({ rom: w, dev: `${w}-dev` })) } };
 };
+/** Swap the narration of the queued version's scenes (the other package fields stay). */
+function withScenes(t, scenes) {
+  const row = t.db.get('SELECT id, package_json FROM content_versions WHERE content_id = ?', t.contentId);
+  t.db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...JSON.parse(row.package_json), scenes }), row.id);
+}
 const count = (db) => db.get('SELECT COUNT(*) AS n FROM voice_words').n;
 
 test('no provider call when every word is known', async () => {
@@ -99,21 +104,51 @@ test('a provider answer for a word nobody asked is refused', async () => {
   assert.equal(count(t.db), before, 'nothing was saved');
 });
 
-test('a provider answer with a bad Devanagari character is refused', async () => {
+test('a provider row with a bad Hindi letter is refused alone: the good row is kept and the bad word stays on the list', async () => {
   const t = queued();
   const before = count(t.db);
-  const bad = async ({ user }) => ({ data: { words: asked(user).map((w) => ({ rom: w, dev: '中' })) } });
-  await assert.rejects(transliterateWords(['apk'], { call: bad }), (e) => e.code === 'transliterate_vocab');
-  await run(t, bad);
-  assert.equal(getVoiceRun(t.db, t.runId).result.code, 'needs_words');
-  assert.equal(count(t.db), before);
+  const mixed = async ({ user }) => ({ data: { words: asked(user).map((w) => ({ rom: w, dev: w === 'knobs' ? '中' : 'एपीके' })) } });
+  const got = await transliterateWords(['apk', 'knobs'], { call: mixed });
+  assert.deepEqual(got, { spelled: [{ word: 'apk', dev: 'एपीके' }], refused: [{ word: 'knobs', code: 'transliterate_vocab' }] });
+  await run(t, mixed);
+  const r = getVoiceRun(t.db, t.runId);
+  assert.equal(r.result.code, 'needs_words');
+  assert.deepEqual(r.result.words.map((w) => w.key), ['knobs'], 'only the refused word is still on the list');
+  assert.equal(count(t.db), before + 1, 'the good row was saved');
+  assert.equal(t.db.get("SELECT dev FROM voice_words WHERE rom_key = 'apk'").dev, 'एपीके');
+  assert.ok(!t.db.get("SELECT 1 FROM voice_words WHERE rom_key = 'knobs'"), 'the bad row was dropped');
 });
 
-test('a provider answer that leaves out or repeats a word is refused', async () => {
+test('a provider answer that leaves a word out refuses that word alone; one word twice is refused whole', async () => {
   const left = async () => ({ data: { words: [{ rom: 'apk', dev: 'एपीके' }] } });
-  await assert.rejects(transliterateWords(['apk', 'knobs'], { call: left }), (e) => e.code === 'transliterate_words_missing');
+  const got = await transliterateWords(['apk', 'knobs'], { call: left });
+  assert.deepEqual(got.refused, [{ word: 'knobs', code: 'transliterate_words_missing' }]);
   const twice = async () => ({ data: { words: [{ rom: 'apk', dev: 'एपीके' }, { rom: 'APK', dev: 'एपीके' }] } });
   await assert.rejects(transliterateWords(['apk'], { call: twice }), (e) => e.code === 'transliterate_words_duplicate');
+});
+
+test('a word over the length cap is never sent to the provider and is listed as too long', async () => {
+  const t = queued();
+  const longWord = 'x'.repeat(41);
+  withScenes(t, [{ id: 's1', narration: `Kya hai ${longWord} apk.` }]);
+  const calls = [];
+  await run(t, helper(calls));
+  assert.equal(calls.length, 1);
+  assert.deepEqual(asked(calls[0].user), ['apk'], 'the long word is not sent');
+  const r = getVoiceRun(t.db, t.runId);
+  assert.equal(r.result.code, 'needs_words');
+  assert.deepEqual(r.result.words.map((w) => [w.key, w.tooLong]), [[longWord, true]]);
+  assert.deepEqual(publicVoiceRun(r).needsWords.map((w) => w.tooLong), [true]);
+});
+
+test('when the only unknown word is too long the provider is not called at all', async () => {
+  const t = queued(['hai', 'kya', 'nahi', 'apk', 'knobs']);
+  withScenes(t, [{ id: 's1', narration: `Kya hai ${'y'.repeat(50)}.` }]);
+  await run(t, async () => { throw new Error('the provider was called'); });
+  const r = getVoiceRun(t.db, t.runId);
+  assert.equal(r.result.code, 'needs_words');
+  assert.equal(r.result.words.length, 1);
+  assert.equal(r.result.words[0].tooLong, true);
 });
 
 test('provider down stops the run with the word list, not the quota error', async () => {
@@ -186,9 +221,23 @@ test('a run he cancelled while the provider was answering stays cancelled and sh
   assert.deepEqual(publicVoiceRun(got).needsWords, []);
 });
 
-test('a provider spelling that is empty or too long is refused whole, so nothing good is thrown away by a bad row', async () => {
+test('a provider spelling that is empty or too long is refused for that word only', async () => {
   const blank = async ({ user }) => ({ data: { words: asked(user).map((w) => ({ rom: w, dev: '   ' })) } });
-  await assert.rejects(transliterateWords(['apk'], { call: blank }), (e) => e.code === 'transliterate_words_dev');
+  assert.deepEqual((await transliterateWords(['apk'], { call: blank })).refused, [{ word: 'apk', code: 'transliterate_words_dev' }]);
   const long = async ({ user }) => ({ data: { words: asked(user).map((w) => ({ rom: w, dev: 'ए'.repeat(61) })) } });
-  await assert.rejects(transliterateWords(['apk'], { call: long }), (e) => e.code === 'transliterate_words_dev');
+  assert.deepEqual((await transliterateWords(['apk'], { call: long })).refused, [{ word: 'apk', code: 'transliterate_words_dev' }]);
+});
+
+test('queueing the voice again clears the "needs words" reason on the video, and only that reason', async () => {
+  const t = queued();
+  await run(t, async () => { throw new Error(QUOTA); });
+  const reason = () => t.db.get('SELECT state_reason FROM content_items WHERE id = ?', t.contentId).state_reason;
+  assert.match(reason(), /needs words/);
+  queueVoiceRun(t.db, t.settings, noSecrets, { contentId: t.contentId, versionId: getVoiceRun(t.db, t.runId).version_id, refAssetId: null, engine: 'zonos' });
+  assert.equal(reason(), null, 'the old stop reason is gone once the voice starts again');
+  const u = queued();
+  u.db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', 'Waiting for recording', u.contentId);
+  u.db.run("UPDATE voice_runs SET status = 'failed' WHERE id = ?", u.runId);
+  queueVoiceRun(u.db, u.settings, noSecrets, { contentId: u.contentId, versionId: getVoiceRun(u.db, u.runId).version_id, refAssetId: null, engine: 'zonos' });
+  assert.equal(u.db.get('SELECT state_reason FROM content_items WHERE id = ?', u.contentId).state_reason, 'Waiting for recording', 'another reason stays');
 });

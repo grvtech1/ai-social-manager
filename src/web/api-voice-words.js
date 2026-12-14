@@ -35,6 +35,16 @@ function rowsOf(body) {
   });
 }
 
+/** The words are saved already: a voice that cannot start is told as { notStarted: plain reason }, not as a failed save. */
+function tryQueue(queue) {
+  try {
+    return { runId: queue().runId };
+  } catch (err) {
+    const reason = err instanceof AppError ? [err.message, err.hint].filter(Boolean).join(' ') : 'Something unexpected stopped it. Try again from the video page.';
+    return { runId: null, notStarted: reason.slice(0, 300) };
+  }
+}
+
 export function registerVoiceWords(router, ctx) {
   const { db, secrets, getSettings } = ctx;
 
@@ -55,7 +65,8 @@ export function registerVoiceWords(router, ctx) {
     const saved = saveWords(db, rows, 'owner');
     db.audit(req.viaPhone ? 'phone' : 'owner', 'voice.words', contentId, { saved });
     const version = stopped ? currentVersion(db, contentId) : null;
-    const queued = stopped ? queueVoiceRun(db, getSettings(), secrets, { contentId, versionId: version.id, refAssetId: stopped.ref_asset_id, engine: ENGINE }) : null;
-    ok(res, { saved, runId: queued?.runId ?? null });
+    const start = stopped ? tryQueue(() => queueVoiceRun(db, getSettings(), secrets, { contentId, versionId: version.id, refAssetId: stopped.ref_asset_id, engine: ENGINE })) : { runId: null };
+    if (start.notStarted) db.audit(req.viaPhone ? 'phone' : 'owner', 'voice.words.not_started', contentId, { reason: start.notStarted });
+    ok(res, { saved, runId: start.runId, ...(start.notStarted ? { notStarted: start.notStarted } : {}) });
   });
 }

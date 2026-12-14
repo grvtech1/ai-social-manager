@@ -9,7 +9,12 @@ const M = STRINGS.make;
 
 export const needsTitle = (n) => fmt(n === 1 ? M.voiceNeedsTitleOne : M.voiceNeedsTitle, { n });
 
+function longRow(w) {
+  return html`<tr><th scope="row" class="vw-word">${w.word}</th><td class="vw-times">${w.times}</td><td class="vw-sound"><p class="mk-err vw-long">${icon('warn', { small: true })}<span>${M.voiceWordLong}</span></p></td></tr>`;
+}
+
 function rowView(vw, w, i) {
+  if (w.tooLong) return longRow(w);
   const bad = errorOf(vw, w.key);
   return html`<tr><th scope="row" class="vw-word">${w.word}</th><td class="vw-times">${w.times}</td><td class="vw-sound"><input class="vw-in" type="text" lang="hi" maxlength="60" autocomplete="off" spellcheck="false" data-vw="${w.key}" value="${typedOf(vw, w.key)}" aria-label="${fmt(M.voiceInputAria, { word: w.word })}"${bad ? html` aria-invalid="true" aria-describedby="vw-err-${i}"` : ''}${vw.busy ? html` disabled` : ''}>${bad ? html`<p class="mk-err" id="vw-err-${i}" role="alert">${icon('warn', { small: true })}<span>${fmt(M.voiceWordBad, { chars: bad.chars.join(' ') })}</span></p>` : ''}</td></tr>`;
 }
@@ -26,6 +31,8 @@ ${vw.error ? html`<p class="mk-err" role="alert">${icon('warn', { small: true })
 <p class="mk-note">${M.voiceHeardReminder}</p></section>`;
 }
 
+const noticeView = (text) => html`<section class="vw" role="alert"><p class="vw-line">${icon('warn', { small: true })}${text}</p></section>`;
+
 const doneView = () => html`<section class="vw" aria-live="polite"><p class="vw-line vw-ok">${icon('check', { small: true })}${M.voiceQueued}</p><p class="mk-note">${M.voiceHeardReminder}</p></section>`;
 
 const readingsView = (list) => html`<div class="vw-readings">${list.map((w) => html`<p class="mk-note">${fmt(M.voiceTwoReadings, { word: w.word })}</p>`)}</div>`;
@@ -33,6 +40,7 @@ const readingsView = (list) => html`<div class="vw-readings">${list.map((w) => h
 /** vw = the list state with what he typed (null before it loads): the list, the "saved" note, or only the two-readings notes. */
 export function voiceWordsView(vw) {
   if (!vw) return '';
+  if (vw.notice) return noticeView(vw.notice);
   if (vw.done) return doneView();
   if (vw.stopped && vw.words.length && !vw.hidden) return listView(vw);
   return vw.twoReadings.length ? readingsView(vw.twoReadings) : '';

@@ -99,12 +99,41 @@ test('owner spelling is saved and the next run needs no provider', async () => {
   assert.equal(w.db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'voice.words'").n, 1);
 });
 
+test('words saved but the voice cannot start: the answer says so, with the plain reason (not a generic error)', async () => {
+  const w = world();
+  await stopped(w);
+  fs.writeFileSync(path.join(paths.data, 'local-tools.json'), JSON.stringify({ zonosDir: path.join(paths.data, 'gone-tool'), risoVoiceRefDir: path.join(paths.data, 'gone-ref') }));
+  const r = await request(w.router, 'POST', '/api/voice-words', { contentId: w.contentId, makeAgain: true, words: [{ word: 'apk', dev: 'एपीके' }, { word: 'Knobs', dev: 'नॉब्स' }] });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal(r.data.saved, 2);
+  assert.equal(r.data.runId, null);
+  assert.match(r.data.notStarted, /ZONOS is not set up/);
+  assert.equal(w.db.get('SELECT COUNT(*) AS n FROM voice_words WHERE source = ?', 'owner').n, 2, 'the words stay saved');
+  installZonos();
+});
+
 test('owner spelling outside the vocab is refused with the bad letters named, and nothing is saved', async () => {
   const w = world();
   const r = await request(w.router, 'POST', '/api/voice-words', { words: [{ word: 'good', dev: 'गुड' }, { word: 'apk', dev: '中文' }] });
   assert.equal(r.status, 400);
   assert.match(r.error.message, /中/);
-  assert.deepEqual(r.error.details, { word: 'apk', chars: ['中', '文'] });
+  assert.deepEqual(r.error.details.bad.map((x) => [x.word, x.chars]), [['apk', ['中', '文']]]);
+  assert.equal(w.db.get('SELECT COUNT(*) AS n FROM voice_words WHERE source = ?', 'owner').n, 0);
+});
+
+test('a refused batch names every bad word, and a too-long word is named with its own reason', async () => {
+  const w = world();
+  const long = 'q'.repeat(41);
+  const r = await request(w.router, 'POST', '/api/voice-words', { words: [{ word: 'good', dev: 'गुड' }, { word: long, dev: 'ए' }, { word: 'apk', dev: '中' }] });
+  assert.equal(r.status, 400);
+  assert.match(r.error.message, /2 words cannot be saved/);
+  assert.match(r.error.message, new RegExp(long.slice(0, 20)));
+  assert.match(r.error.message, /"apk"/);
+  assert.deepEqual(r.error.details.bad.map((x) => [x.word, x.code, x.chars]), [[long.slice(0, 40), 'voice_word_long', []], ['apk', 'voice_dev_chars', ['中']]]);
+  const one = await request(w.router, 'POST', '/api/voice-words', { words: [{ word: long, dev: 'ए' }] });
+  assert.equal(one.status, 400);
+  assert.equal(one.error.code, 'voice_word_long');
+  assert.ok(one.error.details?.bad?.length === 1, 'details are never null');
   assert.equal(w.db.get('SELECT COUNT(*) AS n FROM voice_words WHERE source = ?', 'owner').n, 0);
 });
 

@@ -47,7 +47,7 @@ export function lookupWords(db, keys, engine) {
 /**
  * Fill every unit's tokens ({dev, rom}: one per script word, in order, `rom` as written) from the table.
  * Returns { units, unknown, report }. `units` is null while any word is unknown: a unit is never half made.
- * `unknown`: [{ key, word, uses, unitIds, firstLine }] once per word, in the order they first appear.
+ * `unknown`: [{ key, word, uses, unitIds, firstLine, tooLong }] once per word (`tooLong`: the key is over the cap, so it can never be saved), in the order they first appear.
  * `report.twoReadings`: [{ key, word }] for words whose row says it can be read two ways (filled, never switched).
  */
 export function resolveUnits(db, units, engine) {
@@ -62,7 +62,7 @@ export function resolveUnits(db, units, engine) {
       const dev = row?.dev ?? numberWord(key);
       if (row?.readings > 1 && !twoReadings.has(key)) twoReadings.set(key, { key, word: splitWord(word).core });
       if (dev) return [{ dev, rom: word }];
-      const seen = unknown.get(key) ?? { key, word: splitWord(word).core, uses: 0, unitIds: [], firstLine: at + 1 };
+      const seen = unknown.get(key) ?? { key, word: splitWord(word).core, uses: 0, unitIds: [], firstLine: at + 1, tooLong: key.length > MAX_WORD_LENGTH };
       if (!seen.unitIds.includes(u.id)) seen.unitIds.push(u.id);
       unknown.set(key, { ...seen, uses: seen.uses + 1 });
       return [];
@@ -89,13 +89,34 @@ function cleanRow({ word, dev, engine = 'any', readings = 1 }) {
 }
 
 /**
- * Save words. Every row is checked first; one bad row refuses the whole batch. 'owner' rows replace an older spelling;
+ * Every row checked. A bad batch throws ONE 400 that names every bad word: details.bad = [{ word, code, message, chars }]
+ * (`chars`: the letters the voice lacks, [] for any other problem). One bad row keeps its own message.
+ */
+function cleanRows(rows) {
+  const clean = [];
+  const bads = [];
+  for (const row of rows) {
+    try {
+      clean.push(cleanRow(row));
+    } catch (err) {
+      if (!(err instanceof AppError)) throw err;
+      bads.push({ word: String(row.word ?? '').trim().slice(0, MAX_WORD_LENGTH), code: err.code, message: err.message, chars: err.details?.chars ?? [] });
+    }
+  }
+  if (!bads.length) return clean;
+  const names = bads.slice(0, 5).map((x) => `"${x.word}"`).join(', ');
+  const message = bads.length === 1 ? bads[0].message : `${bads.length} words cannot be saved: ${names}${bads.length > 5 ? ', ...' : ''}. ${bads[0].message}`;
+  throw bad(bads[0].code, message, { bad: bads });
+}
+
+/**
+ * Save words. Every row is checked first; one bad row refuses the whole batch (the 400 names every bad word). 'owner' rows replace an older spelling;
  * 'seed' and 'ai' rows only fill a gap (an earlier spelling is never overwritten by them).
  */
 export function saveWords(db, rows, source) {
   const status = SOURCE_STATUS[source];
   if (!status) throw bad('voice_source', `Unknown source "${source}"`);
-  const clean = rows.map(cleanRow);
+  const clean = cleanRows(rows);
   const at = nowIso();
   const upsert = source === 'owner'
     ? 'ON CONFLICT(rom_key, engine) DO UPDATE SET dev = excluded.dev, source = excluded.source, status = excluded.status, updated_at = excluded.updated_at'

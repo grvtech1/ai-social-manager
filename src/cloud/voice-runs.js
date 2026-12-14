@@ -170,10 +170,17 @@ export function publicVoiceRun(run) {
   };
 }
 
+const FAILED_PREFIX = 'Poori AI video: voice failed — ';
+
 /** Set the item's state_reason on failure (so Studio shows why the full-AI flow stopped). */
 function failItem(db, contentId, reason) {
   const short = String(reason ?? 'unknown').slice(0, 500);
-  db.run("UPDATE content_items SET state_reason = ? WHERE id = ?", `Poori AI video: voice failed — ${short}`, contentId);
+  db.run("UPDATE content_items SET state_reason = ? WHERE id = ?", `${FAILED_PREFIX}${short}`, contentId);
+}
+
+/** A voice that starts again no longer "needs words": clear that reason on the video (and only that one). */
+function clearNeedsWordsReason(db, contentId) {
+  db.run('UPDATE content_items SET state_reason = NULL WHERE id = ? AND state_reason LIKE ?', contentId, `${FAILED_PREFIX}needs words%`);
 }
 
 /** End a run with its status and (on success) its cleanup receipt. */
@@ -278,6 +285,7 @@ export function queueVoiceRun(db, settings, secrets, { contentId, versionId, ref
       id, contentId, versionId, refAssetId ?? null, engine, now, now,
     );
     enqueue(db, { type: 'voice.transliterate', payload: { runId: id }, idempotencyKey: `voice.transliterate:${id}`, maxAttempts: 1 });
+    clearNeedsWordsReason(db, contentId);
     db.audit('owner', 'voice.queue', contentId, { runId: id, versionId });
     return { runId: id };
   });

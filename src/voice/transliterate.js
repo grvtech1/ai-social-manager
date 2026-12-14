@@ -83,31 +83,36 @@ ${words.map((w) => `Word: ${w}`).join('\n')}`;
 
 /**
  * Ask `call` (the app's `structuredCall`) for the spelling of `words` (dictionary keys) and check the answer before it is
- * trusted: every asked word back exactly once, none else, and every character in the voice vocab.
- * Returns `[{ word, dev }]` in the order asked. Throws an AppError when the answer cannot be trusted: nothing is returned.
+ * trusted. An answer with a word nobody asked for, or one word twice, cannot be trusted at all: it throws and nothing is returned.
+ * A row that is bad on its own (a letter outside the voice vocab, an empty or over-long spelling, a word left out) is refused
+ * alone: the good rows stay good.
+ * Returns `{ spelled: [{ word, dev }], refused: [{ word, code }] }`, both in the order asked.
  */
 export async function transliterateWords(words, { call }) {
   const asked = [...new Set(words)];
-  if (!asked.length) return [];
+  if (!asked.length) return { spelled: [], refused: [] };
   const result = await call({
     system: 'You are a Hindi/Hinglish transliterator. Return only valid JSON.',
     user: buildWordsPrompt(asked),
     schema: WORDS_SCHEMA,
     schemaName: WORDS_SCHEMA_NAME,
   });
-  const got = new Map();
+  const seen = new Set();
+  const spelled = new Map();
+  const refused = new Map();
   for (const { rom, dev } of result.data.words) {
     const key = rom.trim().toLowerCase();
     if (!asked.includes(key)) throw new AppError('transliterate_words_extra', `The answer holds a word nobody asked for: "${key.slice(0, 40)}"`);
-    if (got.has(key)) throw new AppError('transliterate_words_duplicate', `The answer holds "${key}" twice`);
-    const { ok, missing } = checkVocab(dev);
-    if (!ok) throw new AppError('transliterate_vocab', `"${key}": Devanagari contains characters not in the IndicF5 vocab: ${missing.join(', ')}`);
-    if (!dev.trim() || dev.trim().length > MAX_DEV_LENGTH) throw new AppError('transliterate_words_dev', `"${key}": the spelling is empty or too long`);
-    got.set(key, dev.trim());
+    if (seen.has(key)) throw new AppError('transliterate_words_duplicate', `The answer holds "${key}" twice`);
+    seen.add(key);
+    const code = !checkVocab(dev).ok ? 'transliterate_vocab' : !dev.trim() || dev.trim().length > MAX_DEV_LENGTH ? 'transliterate_words_dev' : null;
+    if (code) refused.set(key, code);
+    else spelled.set(key, dev.trim());
   }
-  const left = asked.filter((w) => !got.has(w));
-  if (left.length) throw new AppError('transliterate_words_missing', `The answer left out ${left.length} word(s), first: "${left[0].slice(0, 40)}"`);
-  return asked.map((word) => ({ word, dev: got.get(word) }));
+  return {
+    spelled: asked.filter((w) => spelled.has(w)).map((word) => ({ word, dev: spelled.get(word) })),
+    refused: asked.filter((w) => !spelled.has(w)).map((word) => ({ word, code: refused.get(word) ?? 'transliterate_words_missing' })),
+  };
 }
 
 // ── Main export ───────────────────────────────────────────────────────────────

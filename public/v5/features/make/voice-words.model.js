@@ -4,7 +4,7 @@ const text = (v) => (typeof v === 'string' ? v : '');
 const array = (v) => (Array.isArray(v) ? v : []);
 const count = (v) => (Number.isInteger(v) && v > 0 ? v : 1);
 
-const wordOf = (w) => Object.freeze({ key: text(w.key), word: text(w.word) || text(w.key), times: count(w.times), firstLine: count(w.firstLine) });
+const wordOf = (w) => Object.freeze({ key: text(w.key), word: text(w.word) || text(w.key), times: count(w.times), firstLine: count(w.firstLine), tooLong: w.tooLong === true });
 const readingOf = (w) => Object.freeze({ key: text(w.key), word: text(w.word) || text(w.key) });
 const usable = (w) => w && typeof w === 'object' && text(w.key).length > 0;
 
@@ -20,6 +20,7 @@ export function fromPending(data) {
     error: '',
     busy: false,
     done: false,
+    notice: '',
     hidden: false,
   });
 }
@@ -33,14 +34,22 @@ export const typedOf = (vw, key) => (Object.hasOwn(vw.typed, key) ? text(vw.type
 /** The error shown under a word ({ chars }), or null. */
 export const errorOf = (vw, key) => (Object.hasOwn(vw.errors, key) ? vw.errors[key] : null);
 
-/** Every row has some text: only then the Save button is on. */
-export const rowsReady = (vw) => vw.words.length > 0 && vw.words.every((w) => typedOf(vw, w.key).trim() !== '');
+/** The words he can spell: a too-long word has no box (it must be shortened in the script). */
+const typable = (vw) => vw.words.filter((w) => !w.tooLong);
 
-/** The body of POST /api/voice-words: the key of each word and what he typed. */
-export const payloadOf = (vw) => vw.words.map((w) => ({ word: w.key, dev: typedOf(vw, w.key).trim() }));
+/** Every word with a box has some text: only then the Save button is on. */
+export const rowsReady = (vw) => typable(vw).length > 0 && typable(vw).every((w) => typedOf(vw, w.key).trim() !== '');
 
-/** A 400 about one word's letters -> { key, chars }, else null. */
+/** The body of POST /api/voice-words: the key of each word with a box and what he typed. */
+export const payloadOf = (vw) => typable(vw).map((w) => ({ word: w.key, dev: typedOf(vw, w.key).trim() }));
+
+/**
+ * A 400 that names bad words -> { rows: [{ key, chars }] (the words with letters the voice lacks), rest } (how many bad words
+ * have another reason: they go in the message above the buttons), else null.
+ */
 export function badLetters(err) {
-  const d = err?.details;
-  return err?.status === 400 && d && typeof d.word === 'string' && Array.isArray(d.chars) ? { key: d.word, chars: d.chars.map(String) } : null;
+  const bad = err?.details?.bad;
+  if (err?.status !== 400 || !Array.isArray(bad) || !bad.length) return null;
+  const rows = bad.filter((b) => typeof b?.word === 'string' && Array.isArray(b.chars) && b.chars.length).map((b) => ({ key: b.word, chars: b.chars.map(String) }));
+  return { rows, rest: bad.length - rows.length };
 }

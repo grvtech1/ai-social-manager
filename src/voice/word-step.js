@@ -6,8 +6,8 @@ import { importSeed } from './dictionary-seed.js';
 import { segmentUnits } from './segment-units.js';
 import { transliterateWords } from './transliterate.js';
 
-/** What the stop-and-ask list shows of an unknown word: { key, word, times, firstLine }. */
-const listed = (unknown) => unknown.map(({ key, word, uses, firstLine }) => ({ key, word, times: uses, firstLine }));
+/** What the stop-and-ask list shows of an unknown word: { key, word, times, firstLine, tooLong? }. */
+const listed = (unknown) => unknown.map(({ key, word, uses, firstLine, tooLong }) => ({ key, word, times: uses, firstLine, ...(tooLong ? { tooLong: true } : {}) }));
 
 /** The run cannot go on until these words are spelled. `words`: the list; `cause`: why the provider did not do it. */
 export class NeedsWordsError extends AppError {
@@ -37,18 +37,26 @@ function loadSeed(db, seedFile, log) {
   }
 }
 
+/** Ask the provider for these words (never a too-long one). Good rows are saved as 'ai'; returns the refusals as an Error, or null. */
+async function askProvider(db, words, engine, call) {
+  if (!words.length) return null;
+  const { spelled, refused } = await transliterateWords(words.map((w) => w.key), { call });
+  saveWords(db, spelled.map(({ word, dev }) => ({ word, dev, engine })), 'ai');
+  return refused.length ? new Error(`The helper's answer was refused for: ${refused.map((r) => `${r.word} (${r.code})`).join(', ')}`) : null;
+}
+
 /** units -> units with tokens ({dev, rom}), or a NeedsWordsError. Words the provider spells are kept as 'ai' rows for the next run. */
 export async function spellUnits(db, units, { engine, call, seedFile = null, log = () => {} }) {
   loadSeed(db, seedFile, log);
   const first = resolveUnits(db, units, engine);
   if (first.units) return first.units;
+  let cause = null;
   try {
-    const spelled = await transliterateWords(first.unknown.map((w) => w.key), { call });
-    saveWords(db, spelled.map(({ word, dev }) => ({ word, dev, engine })), 'ai');
+    cause = await askProvider(db, first.unknown.filter((w) => !w.tooLong), engine, call);
   } catch (err) {
     throw new NeedsWordsError(first.unknown, err);
   }
   const second = resolveUnits(db, units, engine);
-  if (!second.units) throw new NeedsWordsError(second.unknown);
+  if (!second.units) throw new NeedsWordsError(second.unknown, cause);
   return second.units;
 }
