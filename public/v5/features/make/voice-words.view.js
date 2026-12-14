@@ -3,15 +3,15 @@
 import { html } from '../../core/html.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { rowsReady } from './voice-words.model.js';
+import { rowsReady, typedOf, errorOf } from './voice-words.model.js';
 
 const M = STRINGS.make;
 
 export const needsTitle = (n) => fmt(n === 1 ? M.voiceNeedsTitleOne : M.voiceNeedsTitle, { n });
 
 function rowView(vw, w, i) {
-  const bad = vw.errors[w.key];
-  return html`<tr><th scope="row" class="vw-word">${w.word}</th><td class="vw-times">${w.times}</td><td class="vw-sound"><input class="vw-in" type="text" lang="hi" maxlength="60" autocomplete="off" spellcheck="false" data-vw="${w.key}" value="${vw.typed[w.key] ?? ''}" aria-label="${fmt(M.voiceInputAria, { word: w.word })}"${bad ? html` aria-invalid="true" aria-describedby="vw-err-${i}"` : ''}${vw.busy ? html` disabled` : ''}>${bad ? html`<p class="mk-err" id="vw-err-${i}" role="alert">${icon('warn', { small: true })}<span>${fmt(M.voiceWordBad, { chars: bad.chars.join(' ') })}</span></p>` : ''}</td></tr>`;
+  const bad = errorOf(vw, w.key);
+  return html`<tr><th scope="row" class="vw-word">${w.word}</th><td class="vw-times">${w.times}</td><td class="vw-sound"><input class="vw-in" type="text" lang="hi" maxlength="60" autocomplete="off" spellcheck="false" data-vw="${w.key}" value="${typedOf(vw, w.key)}" aria-label="${fmt(M.voiceInputAria, { word: w.word })}"${bad ? html` aria-invalid="true" aria-describedby="vw-err-${i}"` : ''}${vw.busy ? html` disabled` : ''}>${bad ? html`<p class="mk-err" id="vw-err-${i}" role="alert">${icon('warn', { small: true })}<span>${fmt(M.voiceWordBad, { chars: bad.chars.join(' ') })}</span></p>` : ''}</td></tr>`;
 }
 
 function listView(vw) {

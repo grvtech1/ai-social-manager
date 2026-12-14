@@ -27,11 +27,17 @@ export function fromPending(data) {
 /** The words he typed so far, one more (a new object). */
 export const withTyped = (vw, key, value) => Object.freeze({ ...vw, typed: Object.freeze({ ...vw.typed, [key]: value }), errors: Object.freeze(Object.fromEntries(Object.entries(vw.errors).filter(([k]) => k !== key))), error: '' });
 
+/** What he typed for a word, or '' (own keys only: a word named "constructor" is no inherited property). */
+export const typedOf = (vw, key) => (Object.hasOwn(vw.typed, key) ? text(vw.typed[key]) : '');
+
+/** The error shown under a word ({ chars }), or null. */
+export const errorOf = (vw, key) => (Object.hasOwn(vw.errors, key) ? vw.errors[key] : null);
+
 /** Every row has some text: only then the Save button is on. */
-export const rowsReady = (vw) => vw.words.length > 0 && vw.words.every((w) => text(vw.typed[w.key]).trim() !== '');
+export const rowsReady = (vw) => vw.words.length > 0 && vw.words.every((w) => typedOf(vw, w.key).trim() !== '');
 
 /** The body of POST /api/voice-words: the key of each word and what he typed. */
-export const payloadOf = (vw) => vw.words.map((w) => ({ word: w.key, dev: text(vw.typed[w.key]).trim() }));
+export const payloadOf = (vw) => vw.words.map((w) => ({ word: w.key, dev: typedOf(vw, w.key).trim() }));
 
 /** A 400 about one word's letters -> { key, chars }, else null. */
 export function badLetters(err) {

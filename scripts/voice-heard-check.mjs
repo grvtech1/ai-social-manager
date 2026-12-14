@@ -15,7 +15,7 @@ function readInputs() {
   const dir = argOf('--wavs');
   const linesFile = argOf('--lines');
   if (!dir || !linesFile || !fs.existsSync(dir) || !fs.existsSync(linesFile)) throw new Error('Name the made lines and their text: --wavs <folder> --lines <text file>');
-  const files = fs.readdirSync(dir).filter((f) => /\.wav$/i.test(f)).sort().map((f) => path.join(dir, f));
+  const files = fs.readdirSync(dir).filter((f) => /\.wav$/i.test(f)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((f) => path.join(dir, f));
   const lines = fs.readFileSync(linesFile, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const extra = argOf('--aliases');
   const aliases = extra ? [...ALIASES, ...JSON.parse(fs.readFileSync(extra, 'utf8'))] : ALIASES;

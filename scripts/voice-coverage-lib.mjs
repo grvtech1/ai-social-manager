@@ -32,11 +32,12 @@ export function readScripts(file) {
 function measureOne(db, script) {
   const units = segmentUnits(script.scenes);
   const total = units.reduce((n, u) => n + scriptWords(u.text).length, 0);
+  // What the table knows is read BEFORE the resolver runs, so the check does not trust the resolver's own answer.
+  const known = lookupWords(db, units.flatMap((u) => scriptWords(u.text).map((w) => w.key)), 'zonos');
   const r = resolveUnits(db, units, 'zonos');
   const listed = r.unknown.reduce((n, w) => n + w.uses, 0);
-  const keys = (r.units ?? []).flatMap((u) => u.tokens.map((t) => wordKey(t.rom)));
-  const known = lookupWords(db, keys, 'zonos');
-  const guessed = keys.filter((k) => !known.has(k) && numberWord(k) === null).length; // spoken, yet in no table: stays 0 by design
+  const spoken = (r.units ?? []).flatMap((u) => u.tokens.map((t) => wordKey(t.rom)));
+  const guessed = spoken.filter((k) => !known.has(k) && numberWord(k) === null).length; // spoken, yet in no table
   return { total, covered: total - listed, list: r.unknown.length, guessed };
 }
 

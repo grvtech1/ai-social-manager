@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { AppError } from '../core/errors.js';
 import { checkVocab } from './vocab-check.js';
+import { MAX_DEV_LENGTH } from './dictionary.js';
 
 // ── Schema ───────────────────────────────────────────────────────────────────
 
@@ -101,6 +102,7 @@ export async function transliterateWords(words, { call }) {
     if (got.has(key)) throw new AppError('transliterate_words_duplicate', `The answer holds "${key}" twice`);
     const { ok, missing } = checkVocab(dev);
     if (!ok) throw new AppError('transliterate_vocab', `"${key}": Devanagari contains characters not in the IndicF5 vocab: ${missing.join(', ')}`);
+    if (!dev.trim() || dev.trim().length > MAX_DEV_LENGTH) throw new AppError('transliterate_words_dev', `"${key}": the spelling is empty or too long`);
     got.set(key, dev.trim());
   }
   const left = asked.filter((w) => !got.has(w));

@@ -154,6 +154,7 @@ const PHONE_BLOCKED = [
   [/^\/api\/phone(\/|$)/, 'any'],
   [/^\/api\/telegram(\/|$)/, 'any'],
   [/^\/api\/secrets(\/|$)/, 'write'],
+  [/^\/api\/voice-words$/, 'write'], // his spelling of a word changes every later voice, not just this video
   // Checking the Kaggle accounts sends every saved Kaggle token (his brothers' too) to Kaggle: the laptop's job.
   [/^\/api\/cloud\/(check|accounts\/check)$/, 'write'],
   [/^\/api\/settings(\/|$)/, 'write'],

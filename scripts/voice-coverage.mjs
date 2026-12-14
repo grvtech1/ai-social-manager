@@ -3,7 +3,7 @@
 //   2. the stop-and-ask list: words a script still needs spelled (gate: 15 or fewer on every script)
 //   3. guessed words: spoken without a spelling in the table (gate: 0)
 //   node scripts/voice-coverage.mjs --db <copy of the database> [--seed <file>] [--count 30] [--mode seed|older|growing|all]
-// Never name the live database: make a copy first (node D:/reel-engine-scratch/tools/db-snapshot.mjs <copy>). It is opened read-only.
+// Never name the live database: make a copy first (with the snapshot tool). It is opened read-only.
 // Only counts are printed, never script text. Exit code 1 when a gate fails.
 import fs from 'node:fs';
 import path from 'node:path';

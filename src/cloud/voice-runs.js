@@ -326,6 +326,7 @@ export async function transliterateVoice({ db, secrets, settings, runId, log = (
     log(`Voice run transliterated: ${translatedUnits.length} units`);
     return { runId, units: translatedUnits.length };
   } catch (err) {
+    if (getVoiceRun(db, runId)?.status !== 'transliterating') return { skipped: 'cancelled' }; // he stopped it while the provider was answering
     // Words the dictionary and the provider could not spell: the run stops with the list (the raw provider error goes to the log only).
     const result = err instanceof NeedsWordsError ? { code: 'needs_words', words: err.words } : null;
     if (err.cause) log(`The helper that spells words did not answer: ${err.cause.message}`, null, 'warn');

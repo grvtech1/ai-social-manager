@@ -9,17 +9,17 @@ import { numberWord } from './numbers-hi.js';
 export const MAX_WORD_LENGTH = 40;
 export const MAX_DEV_LENGTH = 60;
 const CHUNK = 400;
-const LEAD = /^[^\p{L}\p{M}\p{N}]*/u;
-const TRAIL = /[^\p{L}\p{M}\p{N}]*$/u;
+// A letter, a mark of a Hindi letter, a digit, or a symbol that changes what is said (100%, $5, & alone) belongs to the word.
+const KEEP = /[\p{L}\p{M}\p{N}%$₹€£+&=@#]/u;
 const SOURCE_STATUS = Object.freeze({ seed: 'confirmed', owner: 'confirmed', ai: 'proposed' });
 
 /** "(Mamba)," -> { lead: '(', core: 'Mamba', trail: '),' }: the marks around a word, and the word. */
 export function splitWord(word) {
-  const s = String(word ?? '');
-  const lead = LEAD.exec(s)[0];
-  const rest = s.slice(lead.length);
-  const trail = TRAIL.exec(rest)[0];
-  return { lead, core: rest.slice(0, rest.length - trail.length), trail };
+  const chars = [...String(word ?? '')];
+  const first = chars.findIndex((c) => KEEP.test(c));
+  if (first < 0) return { lead: chars.join(''), core: '', trail: '' };
+  const last = chars.findLastIndex((c) => KEEP.test(c));
+  return { lead: chars.slice(0, first).join(''), core: chars.slice(first, last + 1).join(''), trail: chars.slice(last + 1).join('') };
 }
 
 /** The dictionary key of a script word: lower-case, edge marks removed ('' when nothing is left). */
@@ -75,8 +75,10 @@ const bad = (code, message, details = null) => new AppError(code, message, { sta
 
 /** One row, checked: { key, dev, engine, readings }. Throws a 400 that names the problem. */
 function cleanRow({ word, dev, engine = 'any', readings = 1 }) {
+  if (String(word ?? '').length > MAX_WORD_LENGTH * 4) throw bad('voice_word_long', `A word is too long (most ${MAX_WORD_LENGTH} letters)`);
   const key = wordKey(word);
   if (!key) throw bad('voice_word_empty', 'There is no word to save');
+  if (/\s/.test(key)) throw bad('voice_word_space', `"${key.slice(0, 20)}" is more than one word: save one word at a time`);
   if (key.length > MAX_WORD_LENGTH) throw bad('voice_word_long', `The word "${key.slice(0, 20)}..." is too long (most ${MAX_WORD_LENGTH} letters)`);
   const spoken = String(dev ?? '').trim();
   if (!spoken) throw bad('voice_dev_empty', `How "${key}" should sound is empty`);
@@ -96,7 +98,7 @@ export function saveWords(db, rows, source) {
   const clean = rows.map(cleanRow);
   const at = nowIso();
   const upsert = source === 'owner'
-    ? 'ON CONFLICT(rom_key, engine) DO UPDATE SET dev = excluded.dev, source = excluded.source, status = excluded.status, readings = excluded.readings, updated_at = excluded.updated_at'
+    ? 'ON CONFLICT(rom_key, engine) DO UPDATE SET dev = excluded.dev, source = excluded.source, status = excluded.status, updated_at = excluded.updated_at'
     : 'ON CONFLICT(rom_key, engine) DO NOTHING';
   db.tx(() => {
     for (const r of clean) {

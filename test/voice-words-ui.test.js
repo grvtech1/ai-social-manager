@@ -216,3 +216,13 @@ test('controller: Not now hides the list', async () => {
   vw.dismiss();
   assert.equal(String(voiceWordsView(ctx.ui.vw)), '');
 });
+
+test('a script word named like an inherited property is an ordinary word', () => {
+  const vw = fromPending(pending({ words: [{ key: 'constructor', word: 'constructor', times: 2, firstLine: 1 }, { key: 'valueof', word: 'valueOf', times: 1, firstLine: 1 }] }));
+  const markup = String(voiceWordsView(vw));
+  assert.doesNotMatch(markup, /native code|aria-invalid/);
+  assert.equal(rowsReady(vw), false);
+  const typed = withTyped(withTyped(vw, 'constructor', 'कंस्ट्रक्टर'), 'valueof', 'वैल्यू');
+  assert.equal(rowsReady(typed), true);
+  assert.deepEqual(payloadOf(typed).map((p) => p.word), ['constructor', 'valueof']);
+});

@@ -139,3 +139,9 @@ test('make again needs a run that stopped on words, a valid video, and the lapto
   assert.equal(plain.status, 200, 'saving words alone works from the phone');
   assert.equal(plain.data.runId, null);
 });
+
+test('a paired phone cannot write words at all (the phone rules block the route)', async () => {
+  const { phoneBlocked } = await import('../src/web/phone.js');
+  assert.equal(phoneBlocked('POST', '/api/voice-words'), true);
+  assert.equal(phoneBlocked('GET', '/api/voice-words/pending'), false, 'reading the list is fine');
+});

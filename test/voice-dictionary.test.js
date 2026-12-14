@@ -133,3 +133,29 @@ test('offline: a covered script makes tokens with fetch removed', () => {
     globalThis.fetch = real;
   }
 });
+
+test('symbols that change what is said stay on the word, so they are asked and never dropped', () => {
+  const db = freshDb('vw-dict');
+  rows(db, [['hai', 'है']]);
+  const out = resolveUnits(db, [unit('u01', '100% hai & $5 hai')], 'zonos');
+  assert.deepEqual(out.unknown.map((w) => w.key), ['100%', '&', '$5']);
+  assert.equal(wordKey('(100%),'), '100%');
+});
+
+test('a very long run of marks is cheap to take apart and refused as a word to save', () => {
+  const db = freshDb('vw-dict');
+  const long = `${'!'.repeat(200_000)}a`;
+  const t0 = Date.now();
+  assert.equal(wordKey(long), 'a');
+  assert.ok(Date.now() - t0 < 500, 'linear, not quadratic');
+  assert.throws(() => rows(db, [[long, 'ए']], 'owner'), /too long/);
+  assert.throws(() => rows(db, [['two words', 'ए']], 'owner'), /one word at a time/);
+});
+
+test('saving his spelling again keeps the two-readings flag of the word', () => {
+  const db = freshDb('vw-dict');
+  rows(db, [['saath', 'साथ', 2]], 'seed');
+  rows(db, [['saath', 'साठ']], 'owner');
+  const row = db.get("SELECT dev, readings FROM voice_words WHERE rom_key = 'saath'");
+  assert.deepEqual({ ...row }, { dev: 'साठ', readings: 2 });
+});

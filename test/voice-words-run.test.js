@@ -172,3 +172,23 @@ test('a Kaggle engine run still uses the whole-line path (no dictionary)', async
   assert.equal(getVoiceRun(t.db, t.runId).status, 'uploading');
   assert.equal(count(t.db), 3, 'the table holds only the three seed rows: it was not used or grown');
 });
+
+test('a run he cancelled while the provider was answering stays cancelled and shows no word list', async () => {
+  const t = queued();
+  const r = await run(t, async () => {
+    t.db.run("UPDATE voice_runs SET status = 'cancelled' WHERE id = ?", t.runId);
+    throw new Error(QUOTA);
+  });
+  assert.deepEqual(r, { skipped: 'cancelled' });
+  const got = getVoiceRun(t.db, t.runId);
+  assert.equal(got.status, 'cancelled');
+  assert.equal(got.result, null);
+  assert.deepEqual(publicVoiceRun(got).needsWords, []);
+});
+
+test('a provider spelling that is empty or too long is refused whole, so nothing good is thrown away by a bad row', async () => {
+  const blank = async ({ user }) => ({ data: { words: asked(user).map((w) => ({ rom: w, dev: '   ' })) } });
+  await assert.rejects(transliterateWords(['apk'], { call: blank }), (e) => e.code === 'transliterate_words_dev');
+  const long = async ({ user }) => ({ data: { words: asked(user).map((w) => ({ rom: w, dev: 'ए'.repeat(61) })) } });
+  await assert.rejects(transliterateWords(['apk'], { call: long }), (e) => e.code === 'transliterate_words_dev');
+});
