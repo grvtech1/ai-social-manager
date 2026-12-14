@@ -6,8 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { transcribeWords, whisperModelReady } from '../src/media/asr.js';
-import { fasterWhisperFiles } from '../src/media/asr-faster-whisper.js';
-import { ALIASES, MAX_ERROR_PCT, heardCheck, heardWords, pickEngine } from './voice-heard-lib.mjs';
+import { fileURLToPath } from 'node:url';
+import { fasterWhisperFiles, fasterWhisperTools } from '../src/media/asr-faster-whisper.js';
+import { runBinary } from '../src/media/ffmpeg.js';
+import { ALIASES, MAX_ERROR_PCT, heardCheck, heardWords, pickEngine, workerText } from './voice-heard-lib.mjs';
+
+const WORKER = fileURLToPath(new URL('../src/media/faster-whisper-worker.py', import.meta.url));
 
 const argOf = (name) => { const at = process.argv.indexOf(name); return at >= 0 ? process.argv[at + 1] ?? null : null; };
 
@@ -30,7 +34,13 @@ async function main() {
     return 1;
   }
   const heard = new Map();
-  const transcribe = async (file) => { const r = await transcribeWords(file, { language: 'hi', engine }); heard.set(file, r.text ?? ''); return r.text ?? ''; };
+  const textOf = async (file) => {
+    if (engine !== 'faster-whisper') return (await transcribeWords(file, { language: 'hi', engine })).text ?? '';
+    const { python, modelDir } = fasterWhisperTools(); // words only: the caption-time cleaner is not part of a word check
+    const { stdout } = await runBinary(python, ['-I', '-X', 'utf8', WORKER], { timeoutMs: 10 * 60_000, input: JSON.stringify({ audioFile: path.resolve(file), modelDir, language: 'hi' }) });
+    return workerText(stdout);
+  };
+  const transcribe = async (file) => { const text = await textOf(file); heard.set(file, text); return text; };
   const r = await heardCheck({ files, lines, transcribe, aliases });
   console.log(`engine ${engine}; ${files.length} lines, ${r.words} spoken words, ${r.errors} word errors`);
   console.log(`word error: ${r.wer}%   (gate <= ${MAX_ERROR_PCT}%)  ${r.pass ? 'PASS' : 'FAIL'}`);

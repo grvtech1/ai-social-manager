@@ -57,5 +57,17 @@ export async function heardCheck({ files, lines, transcribe, aliases = ALIASES, 
   return { words, errors, wer, perLine, pass: words > 0 && wer <= maxPct };
 }
 
+/**
+ * The heard text from the faster-whisper worker's answer. Only the words count here: the caption cleaner refuses lines whose
+ * fast words come back with zero-length times, but the word error needs the text, not the times.
+ */
+export function workerText(stdout) {
+  let out = null;
+  try { out = JSON.parse(stdout); } catch { /* handled below */ }
+  if (!out || typeof out.text !== 'string') throw new Error('The offline speech model did not answer with text');
+  if (out.text.includes('�')) throw new Error('The offline speech model answered with broken letters');
+  return out.text.trim();
+}
+
 /** Which speech-to-text to use: the offline faster-whisper when it is set up, else the app's whisper only when its model is already there. */
 export const pickEngine = ({ fasterReady, whisperReady }) => (fasterReady ? 'faster-whisper' : whisperReady ? 'whisper' : null);

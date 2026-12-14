@@ -8,7 +8,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../src/config.js';
-import { ALIASES, editDistance, heardCheck, heardWords, normaliseSpelling, pickEngine } from '../scripts/voice-heard-lib.mjs';
+import { ALIASES, editDistance, heardCheck, heardWords, normaliseSpelling, pickEngine, workerText } from '../scripts/voice-heard-lib.mjs';
 
 const fake = (heardByFile) => async (file) => heardByFile[file];
 
@@ -78,4 +78,14 @@ test('the command stops with a plain message when no offline speech model is rea
   const lost = run('--wavs', path.join(dir, 'absent'), '--lines', path.join(dir, 'lines.txt'));
   assert.equal(lost.status, 1);
   assert.match(lost.stderr, /Name the made lines/);
+});
+
+// 14 Dec: the heard check reads the words only. The caption cleaner (checkedWhisperResult) refuses a line whose fast words
+// come back with zero-length times (9 of 16 on one ZONOS line), but the word error needs the text, not the times.
+test('workerText: the heard text is read from the worker answer, whatever its word times', () => {
+  const answer = { text: ' क्या है ', words: [{ text: 'क्या', start: 1, end: 1 }, { text: 'है', start: 1, end: 1 }], seconds: 2 };
+  assert.equal(workerText(JSON.stringify(answer)), 'क्या है');
+  assert.throws(() => workerText('not json'), /did not answer/);
+  assert.throws(() => workerText(JSON.stringify({ words: [] })), /did not answer/);
+  assert.throws(() => workerText(JSON.stringify({ text: 'x\uFFFDy' })), /broken letters/);
 });
