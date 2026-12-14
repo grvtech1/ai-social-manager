@@ -356,7 +356,7 @@ export function cancelPost(db, postId, { notOnAccount = false, actor = 'owner' }
  * 15 minutes ahead with "upload early" on is sent now with that publish time, as Publish does. Without `settings` nothing
  * is sent early. One transaction: a failure part-way queues nothing.
  */
-export function retryPost(db, postId, { settings = null, actor = 'owner' } = {}) {
+export function retryPost(db, postId, { settings = null, actor = 'owner', idempotencyKey = null } = {}) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
   // Instagram said "published" but the Reel was not found and he checked: it is not there. His Retry uploads afresh
@@ -381,7 +381,7 @@ export function retryPost(db, postId, { settings = null, actor = 'owner' } = {})
     stopChecks(db, postId);
     setPost(db, postId, { state: 'scheduled', scheduled_at: ahead ? post.scheduled_at : nowIso(), last_error: null, recovery_hint: hint, ...(manual ? { upload_session_json: null } : {}) });
     const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
-    enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead && !early ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}:retry` });
+    enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: ahead && !early ? post.scheduled_at : null, maxAttempts: 4, priority: 10, idempotencyKey: idempotencyKey ?? `publish:${postId}:${attempt}:retry` });
     if (ahead) followPlannedPost(db, post, hint);
     auditPress(db, actor, 'post.retry', post);
     return db.get('SELECT * FROM posts WHERE id = ?', postId);
