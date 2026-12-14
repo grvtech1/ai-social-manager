@@ -29,6 +29,19 @@ test('bandView: nothing without rows; block and warn rows carry their level and 
   noStyle(out);
 });
 
+test('bandView: one compact chip that counts the rows and opens the full list (W1.3)', () => {
+  const rows = (...levels) => preflightRows({ checks: levels.map((level, i) => ({ id: `c${i}`, level, message: `Message ${i}`, fix: `Fix ${i}` })) });
+  const three = String(bandView(rows('warn', 'warn', 'block')));
+  assert.match(three, /^<details class="band[^"]*" id="preflight"/, 'a disclosure the top bar link can reach');
+  assert.match(three, /<summary class="band-chip block"[^>]*>[\s\S]*Setup needs 3 things[\s\S]*<\/summary>/, 'the chip names the count and is strong when a row blocks');
+  assert.doesNotMatch(three.split('</summary>')[0], /Message/, 'the rows are not in the chip');
+  assert.equal((three.split('</summary>')[1].match(/class="band-row /g) ?? []).length, 3, 'all rows stay in the list');
+  assert.match(three, /Fix 0/);
+  assert.match(String(bandView(rows('warn'))), /<summary class="band-chip warn"[^>]*>[\s\S]*Setup needs 1 thing[\s\S]*<\/summary>/, 'singular, and the lighter style');
+  assert.doesNotMatch(String(bandView(rows('warn'))), /1 things/);
+  noStyle(three);
+});
+
 test('looksView: 6 looks, each frame by class (no inline picture), Paper drawing included, the text card drawn', () => {
   const out = String(looksView(LOOKS));
   assert.equal((out.match(/class="lk"/g) ?? []).length, 6);

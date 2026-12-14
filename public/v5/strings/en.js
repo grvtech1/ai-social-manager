@@ -28,6 +28,8 @@ export const STRINGS = Object.freeze({
     loadFailed: 'Could not load your videos: {why}',
     retry: 'Try again',
     preflightTitle: 'Before you make a video',
+    setupOne: 'Setup needs {n} thing',
+    setupMany: 'Setup needs {n} things',
   }),
   looks: Object.freeze({
     face: Object.freeze({ label: 'Your face', use: 'hooks and opinions' }),

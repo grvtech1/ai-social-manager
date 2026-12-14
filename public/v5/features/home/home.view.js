@@ -6,10 +6,16 @@ import { STRINGS, fmt } from '../../strings/en.js';
 
 const H = STRINGS.home;
 
-/** The preflight band (block rows, then lighter warn rows). Nothing when there are no rows. */
+/**
+ * The preflight band: ONE small chip ("Setup needs 3 things", strong when a row blocks) that opens the full list
+ * (block rows, then lighter warn rows). Nothing when there are no rows.
+ */
 export function bandView(rows) {
   if (!rows.length) return html``;
-  return html`<section class="band" id="preflight" tabindex="-1" aria-label="${H.preflightTitle}">${rows.map((r) => html`<div class="band-row ${r.level}">${icon('warn', { small: true })}<span><b>${r.message}</b></span>${r.fix ? html`<span class="fix">${r.fix}</span>` : ''}</div>`)}</section>`;
+  const level = rows.some((r) => r.level === 'block') ? 'block' : 'warn';
+  const label = fmt(rows.length === 1 ? H.setupOne : H.setupMany, { n: rows.length });
+  const list = rows.map((r) => html`<div class="band-row ${r.level}">${icon('warn', { small: true })}<span><b>${r.message}</b></span>${r.fix ? html`<span class="fix">${r.fix}</span>` : ''}</div>`);
+  return html`<details class="band" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span></summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${list}</div></details>`;
 }
 
 /** The prompt: the page's h1 labels the textarea; the main button starts the script. */
