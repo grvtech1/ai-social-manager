@@ -154,6 +154,7 @@ export const STRINGS = Object.freeze({
     changedWhy: 'Your typing is kept. Choose which one to use.',
     useSaved: 'Use the saved version',
     keepMine: 'Bring back my typing',
+    discardTyping: 'Clear my typing',
   }),
   cover: Object.freeze({
     title: 'Cover',

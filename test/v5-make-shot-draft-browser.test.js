@@ -1,5 +1,5 @@
 // App v5 W1.4 "Never lose typing": the Make screen's "What the clip shows" box in a real browser (src/media/cdp.js). The words are kept in
-// localStorage per line, come back after a reload with "Restored your unsaved typing" and a "Use the saved version" button, and are cleared
+// localStorage per line, come back after a reload with "Restored your unsaved typing" and a "Clear my typing" button, and are cleared
 // when the shot is sent. A small static server serves public/ with the app's own security headers and answers the calls the screen makes.
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -131,7 +131,7 @@ describe('v5 Make keeps the typing in "What the clip shows"', { skip }, () => {
     await new Promise((r) => (server ? server.close(r) : r()));
   });
 
-  it('typing is kept, comes back after a reload with the notice, and "Use the saved version" empties the box', async () => {
+  it('typing is kept, comes back after a reload with the notice, and "Clear my typing" empties the box', async () => {
     await open();
     assert.equal(await box(), '');
     assert.equal(await noteText(), null);
@@ -142,7 +142,7 @@ describe('v5 Make keeps the typing in "What the clip shows"', { skip }, () => {
 
     await open(); // the page closed and opened again
     assert.equal(await box(), TYPED, 'the typing is back');
-    assert.match(await noteText(), /^Restored your unsaved typing Use the saved version$/);
+    assert.match(await noteText(), /^Restored your unsaved typing Clear my typing$/);
     await guards();
 
     await click('[data-shotdraft="discard"]');

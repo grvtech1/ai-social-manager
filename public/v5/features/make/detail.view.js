@@ -44,9 +44,9 @@ function shotBox(state, line) {
 function shotTextBox(state, line, shotTexts, shotNotes) {
   const shot = line.look === 'clip' ? shotOf(state, line.lineId, 'clip') : null;
   if (!shot?.needsShot || ['queued', 'making', 'paused'].includes(shot.state)) return '';
-  // W1.4: kept typing came back. The saved version of this box is an empty one (the words only go out with Make this shot).
+  // W1.4: kept typing came back. This box has no saved version (the words only go out with Make this shot), so the button clears it.
   const note = shotNotes[line.lineId] === 'restored'
-    ? html`<div class="confirm draft-note" role="status"><b>${STRINGS.draft.restored}</b><div class="acts"><button type="button" class="btn sm" data-shotdraft="discard">${STRINGS.draft.useSaved}</button></div></div>` : '';
+    ? html`<div class="confirm draft-note" role="status"><b>${STRINGS.draft.restored}</b><div class="acts"><button type="button" class="btn sm" data-shotdraft="discard">${STRINGS.draft.discardTyping}</button></div></div>` : '';
   return html`<div class="mk-shottext">${note}<label for="mk-shot-text">${M.clipShotLabel}</label>
 <p class="mk-why" id="mk-shot-hint">${M.clipShotHint}</p>
 <textarea id="mk-shot-text" class="mk-ta" rows="3" maxlength="1000" data-shottext="${line.lineId}" aria-describedby="mk-shot-hint"${offAttr(!state.canWrite)}>${shotTexts[line.lineId] ?? ''}</textarea></div>`;

@@ -1,5 +1,5 @@
 // App v5 W1.4 "Never lose typing" on the Make screen: what he types in "What the clip shows" is kept per line (field shot-<lineId>), comes
-// back when the video is opened again with "Restored your unsaved typing" and a "Use the saved version" button (the saved version of
+// back when the video is opened again with "Restored your unsaved typing" and a "Clear my typing" button (there is no saved version of
 // that box is an empty one), and is cleared once the shot is sent. Pure parts over an injected drafts store, plus the action wiring.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -79,10 +79,11 @@ test('forget removes the kept typing and any write still waiting', () => {
 // ---- the box ----
 const view = (ui = {}) => { const s = withClip(); return String(detailView(s, s.lines[1], ui)); };
 
-test('a restored box shows "Restored your unsaved typing" and a visible "Use the saved version" button', () => {
+test('a restored box shows "Restored your unsaved typing" and a visible "Clear my typing" button', () => {
   const html = view({ shotTexts: { [L2()]: TYPED }, shotNotes: { [L2()]: 'restored' } });
   assert.match(html, /Restored your unsaved typing/);
-  assert.match(html, /<button type="button" class="btn sm" data-shotdraft="discard">Use the saved version<\/button>/);
+  assert.match(html, /<button type="button" class="btn sm" data-shotdraft="discard">Clear my typing<\/button>/);
+  assert.doesNotMatch(html, /saved version/i, 'this box has no saved version');
   assert.ok(html.indexOf('Restored your unsaved typing') < html.indexOf('<textarea'), 'the notice is above the box');
   assert.doesNotMatch(html, /\sstyle=/i);
 });
@@ -144,7 +145,7 @@ test('a refused shot, or one that waits behind a full queue, keeps the typing', 
   assert.equal(waiting.kept.map.size, 1);
 });
 
-test('"Use the saved version" empties the box, forgets the typing and drops the notice', () => {
+test('"Clear my typing" empties the box, forgets the typing and drops the notice', () => {
   const s = screen();
   s.kept.drafts.save(ID, `shot-${L2()}`, TYPED, '');
   s.actions.typeShot(L2(), TYPED);
