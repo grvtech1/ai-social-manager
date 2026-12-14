@@ -12,19 +12,37 @@ const { offerView, offerForPost } = await import('../public/v2/features/videos/c
 const { destinationsFor } = await import('../public/v2/features/videos/publishing.model.js');
 
 const TZ = 'Asia/Kolkata';
-const offer = (patch = {}) => ({ key: 'post_a@2026-11-12T11:15:00.000Z', postId: 'post_a', platform: 'youtube', missedAt: '2026-11-12T11:15:00.000Z', expiresAt: '2026-11-12T23:15:00.000Z', because: 'the laptop was asleep or off', ...patch });
+const offer = (patch = {}) => ({ key: 'post_a@2026-11-12T11:15:00.000Z', postId: 'post_a', platform: 'youtube', slotAt: '2026-11-12T11:15:00.000Z', missedAt: '2026-11-12T13:00:00.000Z', expiresAt: '2026-11-13T01:00:00.000Z', because: 'the laptop was asleep or off', ...patch });
 
-test('the offer says when it was missed, why, and when the offer ends, in plain English', () => {
-  const view = offerView(offer(), TZ);
-  assert.equal(view.text, 'Missed at 4:45 PM because the laptop was asleep or off. Post it now? (Offer ends at 4:45 AM)');
+const SAME_EVENING = Date.parse('2026-11-12T14:00:00.000Z'); // 7:30 PM on 12 Nov, his time
+const NEXT_MORNING = Date.parse('2026-11-13T03:00:00.000Z'); // 8:30 AM on 13 Nov, his time
+
+test('the offer names the planned time, not the time the app noticed the miss, and shows the day when it is not today', () => {
+  const view = offerView(offer(), TZ, SAME_EVENING);
+  assert.equal(view.text, 'Missed at 4:45 PM because the laptop was asleep or off. Post it now? (Offer ends at 13 Nov, 6:30 AM)');
   assert.equal(view.button, 'Post it now');
   assert.equal(view.postId, 'post_a');
   assert.equal(view.key, 'post_a@2026-11-12T11:15:00.000Z');
 });
 
+test('the next morning the planned time also shows its day, and the end of the offer is today', () => {
+  const view = offerView(offer(), TZ, NEXT_MORNING);
+  assert.equal(view.text, 'Missed at 12 Nov, 4:45 PM because the laptop was asleep or off. Post it now? (Offer ends at 6:30 AM)');
+});
+
+test('the day is his day: a planned time just after midnight in his zone is the next calendar day there', () => {
+  const view = offerView(offer({ slotAt: '2026-11-12T19:00:00.000Z' }), TZ, Date.parse('2026-11-12T19:10:00.000Z'));
+  assert.match(view.text, /^Missed at 12:30 AM because/); // 13 Nov 00:30 in Kolkata, and now is also 13 Nov there
+});
+
+test('an older offer without a planned time falls back to the miss time', () => {
+  const view = offerView(offer({ slotAt: undefined }), TZ, SAME_EVENING);
+  assert.match(view.text, /^Missed at 6:30 PM because/);
+});
+
 test('no offer, or one that cannot be read, shows nothing', () => {
   assert.equal(offerView(null, TZ), null);
-  assert.equal(offerView(offer({ missedAt: 'nonsense' }), TZ), null);
+  assert.equal(offerView(offer({ slotAt: 'nonsense', missedAt: 'nonsense' }), TZ), null);
   assert.equal(offerView(offer({ key: '' }), TZ), null);
 });
 
@@ -45,7 +63,7 @@ test('the platform row of a missed post carries the offer, and the others do not
     catchUp: [offer()],
   };
   const rows = destinationsFor(d, { targets: ['youtube', 'instagram'] }, 'ready', { tz: TZ, enabledPlatforms: ['youtube', 'instagram'] });
-  assert.match(rows.find((r) => r.platform === 'youtube').offer.text, /^Missed at 4:45 PM because/);
+  assert.match(rows.find((r) => r.platform === 'youtube').offer.text, /^Missed at (12 Nov, )?4:45 PM because/);
   assert.equal(rows.find((r) => r.platform === 'instagram').offer, null);
 });
 
