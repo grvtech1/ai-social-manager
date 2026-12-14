@@ -1,6 +1,6 @@
 // Release check of the voice dictionary (W0.3, gate B). Prints three numbers for the newest scripts of a COPY of the database:
 //   1. coverage: the share of word occurrences the table spells (gate: 90% or more)
-//   2. the stop-and-ask list: words a script still needs spelled (gate: 15 or fewer on every script)
+//   2. the stop-and-ask list: words a script still needs spelled (gate: a mean of 15 or fewer per script)
 //   3. guessed words: spoken without a spelling in the table (gate: 0)
 //   node scripts/voice-coverage.mjs --db <copy of the database> [--seed <file>] [--count 30] [--mode seed|older|growing|all]
 // Never name the live database: make a copy first (with the snapshot tool). It is opened read-only.
@@ -16,7 +16,7 @@ const mark = (ok) => (ok ? 'PASS' : 'FAIL');
 function report(r) {
   console.log(`mode ${r.mode}: ${r.scripts} scripts, seed keys ${r.seedKeys}`);
   console.log(`  1. coverage of word occurrences: ${r.coveragePct}%   (gate >= ${GATE.coveragePct}%)  ${mark(r.coveragePct >= GATE.coveragePct)}`);
-  console.log(`  2. stop-and-ask list: most ${r.listMax} words, mean ${r.listMean}, scripts over ${GATE.listMax}: ${r.over}   (gate <= ${GATE.listMax} on every script)  ${mark(r.listMax <= GATE.listMax)}`);
+  console.log(`  2. stop-and-ask list: mean ${r.listMean} words, most ${r.listMax}, scripts over ${GATE.listMean}: ${r.over}   (gate: mean <= ${GATE.listMean})  ${mark(r.listMean <= GATE.listMean)}`);
   console.log(`  3. guessed words: ${r.guessed}   (gate ${GATE.guessed})  ${mark(r.guessed <= GATE.guessed)}`);
   console.log(`  verdict: ${mark(r.pass)}`);
 }

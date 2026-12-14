@@ -8,7 +8,8 @@ import { importSeed } from '../src/voice/dictionary-seed.js';
 import { numberWord } from '../src/voice/numbers-hi.js';
 import { segmentUnits } from '../src/voice/segment-units.js';
 
-export const GATE = Object.freeze({ coveragePct: 90, listMax: 15, guessed: 0 });
+// The stop-list line is judged on the mean words per script (his pick, 14 Dec); the most and the count over 15 are still shown.
+export const GATE = Object.freeze({ coveragePct: 90, listMean: 15, guessed: 0 });
 export const MODES = Object.freeze(['seed', 'older', 'growing']);
 const TAUGHT = 'अ'; // stands for the spelling the provider or he would give: only its presence matters here
 
@@ -73,11 +74,11 @@ export function measure({ scripts, seedFile, count = 30, mode = 'growing' }) {
       coveragePct: total ? Math.round((1000 * covered) / total) / 10 : 0,
       listMax: Math.max(0, ...lists),
       listMean: lists.length ? Math.round((10 * lists.reduce((a, b) => a + b, 0)) / lists.length) / 10 : 0,
-      over: lists.filter((n) => n > GATE.listMax).length,
+      over: lists.filter((n) => n > GATE.listMean).length,
       guessed: perScript.reduce((n, m) => n + m.guessed, 0),
       perScript,
     };
-    return { ...out, pass: out.coveragePct >= GATE.coveragePct && out.listMax <= GATE.listMax && out.guessed <= GATE.guessed };
+    return { ...out, pass: out.coveragePct >= GATE.coveragePct && out.listMean <= GATE.listMean && out.guessed <= GATE.guessed };
   } finally {
     db.close();
   }

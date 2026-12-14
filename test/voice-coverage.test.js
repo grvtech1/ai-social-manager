@@ -55,20 +55,33 @@ test('coverage: a growing table teaches each script to the next; older mode hold
 test('coverage: numbers 0 to 100 are covered, other digits are on the list; the gate lines', () => {
   const r = measure({ scripts: [script(1, '16 aur 7b hai')], seedFile: seedWith(SEED), count: 1, mode: 'seed' });
   assert.deepEqual(r.perScript[0], { total: 4, covered: 3, list: 1, guessed: 0 });
-  assert.deepEqual({ ...GATE }, { coveragePct: 90, listMax: 15, guessed: 0 });
+  assert.deepEqual({ ...GATE }, { coveragePct: 90, listMean: 15, guessed: 0 });
   const full = measure({ scripts: [script(1, 'kya hai kya hai kya hai kya hai kya hai')], seedFile: seedWith(SEED), count: 1, mode: 'seed' });
   assert.equal(full.coveragePct, 100);
   assert.equal(full.pass, true);
 });
 
-test('coverage: a list over 15 words fails the gate even when the coverage is high', () => {
-  const many = Array.from({ length: 16 }, (_, i) => `w${String.fromCharCode(97 + i)}x`).join(' ');
-  const text = `${many} ${'kya hai '.repeat(200)}`;
+// 14 Dec (his pick, "Average 15 or less"): the stop-list line is judged on the mean, not on every script.
+const unknownWords = (n, tag) => Array.from({ length: n }, (_, i) => `w${tag}${String.fromCharCode(97 + i)}x`).join(' ');
+
+test('coverage: a mean list over 15 words fails the gate even when the coverage is high', () => {
+  const text = `${unknownWords(16, 'a')} ${'kya hai '.repeat(200)}`;
   const r = measure({ scripts: [script(1, text)], seedFile: seedWith(SEED), count: 1, mode: 'seed' });
   assert.ok(r.coveragePct > 90);
   assert.equal(r.listMax, 16);
   assert.equal(r.over, 1);
+  assert.equal(r.listMean, 16);
   assert.equal(r.pass, false);
+});
+
+test('coverage: one script over 15 passes when the mean list is 15 or less', () => {
+  const filler = 'kya hai '.repeat(200);
+  const scripts = [script(1, `${unknownWords(20, 'b')} ${filler}`), script(2, `${unknownWords(4, 'c')} ${filler}`)];
+  const r = measure({ scripts, seedFile: seedWith(SEED), count: 2, mode: 'seed' });
+  assert.equal(r.listMax, 20);
+  assert.equal(r.over, 1);
+  assert.equal(r.listMean, 12);
+  assert.equal(r.pass, true);
 });
 
 test('coverage: an unknown mode is refused; a missing seed file starts empty', () => {
@@ -110,7 +123,7 @@ test('the command: prints the three numbers, never script text; refuses the live
   const run = (...args) => spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', bin, ...args], { encoding: 'utf8', env: { ...process.env, ASM_DATA_DIR: paths.data } });
   const ok = run('--db', copy, '--seed', seed, '--count', '1', '--mode', 'all');
   assert.match(ok.stdout, /coverage of word occurrences: 75%/);
-  assert.match(ok.stdout, /stop-and-ask list: most 1 words/);
+  assert.match(ok.stdout, /stop-and-ask list: mean 1 words, most 1/);
   assert.match(ok.stdout, /guessed words: 0/);
   assert.doesNotMatch(ok.stdout + ok.stderr, /secretword/);
   assert.equal(ok.status, 1, 'a gate failed (75% is under 90%)');
