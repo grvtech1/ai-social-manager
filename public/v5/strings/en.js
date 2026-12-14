@@ -30,6 +30,8 @@ export const STRINGS = Object.freeze({
     preflightTitle: 'Before you make a video',
     setupOne: 'Setup needs {n} thing',
     setupMany: 'Setup needs {n} things',
+    setupBlockOne: ', {n} blocks making videos',
+    setupBlockMany: ', {n} block making videos',
   }),
   looks: Object.freeze({
     face: Object.freeze({ label: 'Your face', use: 'hooks and opinions' }),

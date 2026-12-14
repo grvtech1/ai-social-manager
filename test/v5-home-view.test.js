@@ -42,6 +42,14 @@ test('bandView: one compact chip that counts the rows and opens the full list (W
   noStyle(three);
 });
 
+test('bandView: a screen reader hears how many rows block making videos; nothing extra for warnings only', () => {
+  const rows = (...levels) => preflightRows({ checks: levels.map((level, i) => ({ id: `c${i}`, level, message: `Message ${i}`, fix: '' })) });
+  const chip = (out) => out.split('</summary>')[0];
+  assert.match(chip(String(bandView(rows('warn', 'warn', 'block')))), /Setup needs 3 things<\/span><span class="sr">, 1 blocks making videos<\/span>/);
+  assert.match(chip(String(bandView(rows('block', 'block', 'warn')))), /<span class="sr">, 2 block making videos<\/span>/);
+  assert.doesNotMatch(chip(String(bandView(rows('warn', 'warn')))), /class="sr"|block making/);
+});
+
 test('looksView: 6 looks, each frame by class (no inline picture), Paper drawing included, the text card drawn', () => {
   const out = String(looksView(LOOKS));
   assert.equal((out.match(/class="lk"/g) ?? []).length, 6);

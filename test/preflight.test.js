@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { MIN_FREE_BYTES } from '../src/ops/prune.js';
 import { recordToolCall } from '../src/ops/tool-calls.js';
+import { plainProblems } from './v5-strings-scan.js';
 import { createRouter } from '../src/web/http.js';
 import { registerPreflight, PREFLIGHT_CACHE_MS } from '../src/web/api-preflight.js';
 import {
@@ -44,7 +45,6 @@ test('tools: FFmpeg missing blocks; Whisper and ZONOS missing warn with the fix'
   const ff = ffmpegCheck({ version: () => null });
   assert.equal(ff.level, 'block');
   assert.equal(ff.message, 'The video tools are missing, so videos cannot be made');
-  assert.equal(ff.fix, 'Run the setup again.');
   assert.equal(whisperCheck({ ready: () => true }).level, 'ok');
   assert.equal(whisperCheck({ ready: () => false }).level, 'warn');
   assert.equal(zonosCheck({ zonos: () => ({ missing: [] }) }).level, 'ok');
@@ -165,4 +165,59 @@ test('GET /api/preflight is computed at most once a minute on the server', async
   assert.deepEqual(await ids(), ['run-2'], 'a fresh run after the minute');
   assert.equal(runs, 2);
   assert.equal(PREFLIGHT_CACHE_MS, 60_000);
+});
+
+test('cloned voice: each missing part gets its own plain message and fix (no file names)', () => {
+  const row = (engineMissing, refMissing) => zonosCheck({ zonos: () => ({ missing: ['x'], engineMissing, refMissing }) });
+  const engine = row(true, false);
+  const clip = row(false, true);
+  const both = row(true, true);
+  assert.equal(engine.message, 'The voice engine files are missing on this PC');
+  assert.equal(clip.message, 'Your voice clip was not found');
+  assert.equal(both.message, 'The voice engine files and your voice clip are missing on this PC');
+  assert.match(engine.fix, /voice folder in the tools file of the app/);
+  assert.match(clip.fix, /voice clip folder in the tools file of the app/);
+  for (const c of [engine, clip, both]) {
+    assert.equal(c.id, 'zonos');
+    assert.equal(c.level, 'warn');
+    assert.match(c.fix, /second drive/);
+  }
+  assert.equal(new Set([engine.message, clip.message, both.message]).size, 3);
+  assert.equal(zonosCheck({ zonos: () => ({ missing: [], engineMissing: false, refMissing: false }) }).level, 'ok');
+  assert.equal(zonosCheck({ zonos: () => ({ missing: ['x'] }) }).message, 'Your cloned voice is not set up on this PC', 'no flags: the general sentence');
+});
+
+test('two extra drives: each row says which one (second, third) and keeps its id; a connected one is ok', () => {
+  const tools = { reelEngineScratchDir: 'E:\\scratch', zonosDir: 'D:/tools/zonos', pythonExe: 'C:\\py\\python.exe' };
+  const rows = driveChecks({ tools, dataDir: 'C:\\app\\data', exists: () => false });
+  assert.deepEqual(rows.map((r) => r.id), ['drive-d', 'drive-e'], 'in drive order');
+  assert.deepEqual(rows.map((r) => r.message), ['The second drive is not connected', 'The third drive is not connected']);
+  assert.match(rows[0].fix, /^Plug in the second drive\./);
+  assert.match(rows[1].fix, /^Plug in the third drive\./);
+  assert.equal(new Set(rows.map((r) => r.fix)).size, 2);
+  const half = driveChecks({ tools, dataDir: 'C:\\app\\data', exists: (p) => /^D:/i.test(p) });
+  assert.deepEqual(half.map((r) => r.level), ['ok', 'warn']);
+  assert.equal(half[1].message, 'The third drive is not connected');
+});
+
+test('the blocking video-tools row tells what to do', () => {
+  assert.equal(ffmpegCheck({ version: () => null }).fix, 'Run the app setup again: the same setup step you ran when you first installed the app.');
+});
+
+test('a check that cannot run says so in plain words, with no tool name (and keeps its id)', () => {
+  const boom = () => { throw new Error('secret detail'); };
+  const rows = runPreflight({
+    db: { all: boom }, settings: { publishing: { timezone: 'UTC' } }, log: { warn: () => {} },
+    deps: { tools: { zonosDir: 'D:\\z' }, exists: boom, ffmpegVersion: boom, whisperReady: boom, zonos: boom, kaggleUsage: boom },
+  });
+  const by = Object.fromEntries(rows.map((r) => [r.id, r]));
+  const labels = { drive: 'The extra drives', ffmpeg: 'The video tools', whisper: 'Speech reading', zonos: 'Your cloned voice', tokens: 'Account sign-ins', kaggle: 'The Kaggle hours' };
+  for (const [id, label] of Object.entries(labels)) {
+    assert.equal(by[id]?.message, `${label} could not be checked`, id);
+    assert.equal(by[id].fix, 'Restart the app and check again.');
+    assert.equal(by[id].level, 'warn');
+  }
+  assert.doesNotMatch(JSON.stringify(rows), /secret detail/);
+  const bad = rows.flatMap((r) => [r.message, r.fix].flatMap((t) => plainProblems(t).map((name) => `${r.id}: ${name}: ${t}`)));
+  assert.deepEqual(bad, []);
 });

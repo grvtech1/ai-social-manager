@@ -14,8 +14,10 @@ export function bandView(rows) {
   if (!rows.length) return html``;
   const level = rows.some((r) => r.level === 'block') ? 'block' : 'warn';
   const label = fmt(rows.length === 1 ? H.setupOne : H.setupMany, { n: rows.length });
+  const blocking = rows.filter((r) => r.level === 'block').length;
+  const heard = blocking ? html`<span class="sr">${fmt(blocking === 1 ? H.setupBlockOne : H.setupBlockMany, { n: blocking })}</span>` : '';
   const list = rows.map((r) => html`<div class="band-row ${r.level}">${icon('warn', { small: true })}<span><b>${r.message}</b></span>${r.fix ? html`<span class="fix">${r.fix}</span>` : ''}</div>`);
-  return html`<details class="band" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span></summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${list}</div></details>`;
+  return html`<details class="band" id="preflight"><summary class="band-chip ${level}">${icon('warn', { small: true })}<span>${label}</span>${heard}</summary><div class="band-list" role="group" aria-label="${H.preflightTitle}">${list}</div></details>`;
 }
 
 /** The prompt: the page's h1 labels the textarea; the main button starts the script. */

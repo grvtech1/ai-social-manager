@@ -100,7 +100,9 @@ describe('v5 first screen in the browser', { skip }, () => {
       const button = await bottomOf('#prompt .btn.k');
       t.diagnostic(`topic box top y=${top}, box bottom y=${box}, Write the script button bottom y=${button} (screen ${height} px)`);
       assert.equal(await evalJs('document.querySelectorAll(".band-chip").length'), 1, 'one chip');
-      assert.match(await evalJs('document.querySelector(".band-chip").textContent.trim()'), /^Setup needs 3 things$/);
+      assert.match(await evalJs('document.querySelector(".band-chip").textContent.trim()'), /^Setup needs 3 things, 1 blocks making videos$/);
+      assert.ok(await evalJs('document.querySelector(".band-chip").getBoundingClientRect().height >= 44'), 'a touch target of at least 44 px');
+      assert.equal(await evalJs('document.querySelector(".band-chip .sr").getBoundingClientRect().width <= 1'), true, 'the spoken part takes no room');
       assert.equal(await evalJs('document.querySelectorAll(".band-row").length'), 3, 'the rows are in the page');
       assert.equal(await evalJs('[...document.querySelectorAll(".band-row")].some((e) => e.checkVisibility())'), false, 'but hidden until the chip is opened');
       assert.ok(box <= height, `the topic box ends at ${box}, inside the ${height} px screen`);
