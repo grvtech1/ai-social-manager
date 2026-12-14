@@ -7,7 +7,7 @@
 //   2. no publish call was sent for it (the deadBeforePublish rule): no media id, finish call or video id saved, no remote id;
 //   3. its approval is unchanged: not revoked by `now`, and still the video's active approval;
 //   4. it is less than 12 hours after the miss was written (CATCH_UP_WINDOW_MS);
-//   5. the platform is still switched on in Setup;
+//   5. the platform is still switched on in Setup (for Facebook: "Post to Facebook" was on from the slot to now);
 //   6. he has not posted it by hand, and no other post of the video is on that platform.
 // The key is post id + "@" + the miss time, so the same miss reuses the same key after a restart. A key is used once.
 import { activeApproval } from '../content/store.js';
@@ -16,6 +16,7 @@ import { parseJson } from '../core/util.js';
 import { livePost, publishJobWaiting, readSession } from './post-check.js';
 import { MISS_BECAUSE, missCodeFromText } from './miss-reason.js';
 import { retryPost } from './publisher.js';
+import { facebookOffBetween } from './facebook-switch.js';
 
 export const CATCH_UP_WINDOW_MS = 12 * 3_600_000;
 
@@ -23,8 +24,12 @@ export const offerKey = (postId, missedAt) => `${postId}@${missedAt}`;
 
 const iso = (ms) => new Date(ms).toISOString();
 
-/** Rule 5 lives here alone, so a later "Post to Facebook" switch changes one line. */
-const platformOn = (settings, platform) => (settings.publishing.platforms ?? []).includes(platform);
+/**
+ * Rule 5: the platform is on in Setup. For Facebook the "Post to Facebook" switch (W0.5) must also have been on for the whole
+ * time from the slot to `now`: a slot it held, or one missed while it was off at any moment since, is never offered back.
+ */
+const platformOn = (db, settings, row, nowIso) => (settings.publishing.platforms ?? []).includes(row.platform)
+  && !(row.platform === 'facebook' && facebookOffBetween(db, row.scheduled_at ?? row.missed_at, nowIso));
 
 const hasLedger = (db) => Boolean(db.get("SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'catch_up_offers'"));
 
@@ -57,7 +62,7 @@ function safeToday(db, row) {
 }
 
 function eligible(db, settings, row, nowIso, replay) {
-  if (!platformOn(settings, row.platform)) return false;
+  if (!platformOn(db, settings, row, nowIso)) return false;
   if (row.published_at && row.published_at <= nowIso) return false; // he posted it by hand
   if (!approvalUnchanged(db, row, nowIso)) return false;
   return replay || safeToday(db, row);

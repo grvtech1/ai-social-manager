@@ -45,6 +45,14 @@ export function facebookWasOffAt(db, at) {
   return readPeriods(db).some((p) => Date.parse(p.from) <= t && (!p.to || t < Date.parse(p.to)));
 }
 
+/** Was Facebook off at any moment from `from` to `to` (ISO times)? Used so a catch-up offer never brings back a slot the switch held. */
+export function facebookOffBetween(db, from, to) {
+  const a = Date.parse(from);
+  const b = Date.parse(to);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+  return readPeriods(db).some((p) => Date.parse(p.from) <= b && (!p.to || Date.parse(p.to) > a));
+}
+
 export function switchStatus(db) {
   const { periods, unreadable } = readState(db);
   const open = openPeriod(periods);
