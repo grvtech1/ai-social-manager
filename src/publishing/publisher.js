@@ -29,6 +29,7 @@ import { maybeAutoEnableRule } from '../community/keyword-dm.js';
 import { assertDiskSpace, MIN_FREE_BYTES } from '../ops/prune.js';
 import { VIDEO_CHECKS_HINT } from './meta-errors.js';
 import { missReason } from './miss-reason.js';
+import { failureDetails } from './meta-details.js';
 import { approvalInvalidMessage } from './revoke-reason.js';
 import { paths } from '../config.js';
 
@@ -1040,6 +1041,9 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     if (err.details?.trialRefused && post.platform === 'instagram') {
       try { recordTrialReelIneligible(db); } catch (flagErr) { log(`[warn] Could not record Trial Reel ineligibility for post ${postId}: ${flagErr.message}`); }
     }
+    // Meta's code and subcode (and the container status) are kept with the attempt and logged: a 190 alone is not a dead token.
+    const failure = failureDetails(err);
+    if (failure.meta) log(`${post.platform}: Meta code ${failure.meta.code}/${failure.meta.subcode ?? 'none'}`, null, 'warn');
     if (willRetry) {
       // The generic queue must not replay an ambiguous external side effect. This handler
       // already separated uncertain/notSent outcomes above, so it owns this known retry.
@@ -1058,7 +1062,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
         // A container refused before any publish request can never go live: the later try starts fresh, never resuming it.
         const dead = deadBeforePublish(db, postId, err);
         setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (retrying)`, recovery_hint: dead ? `Trying again with a fresh upload at ${retryAt}.` : `Saved progress resumes at ${retryAt}.`, ...(dead ? { upload_session_json: null } : {}) });
-        finishAttempt('retry', err.message);
+        finishAttempt('retry', err.message, failure);
         const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
         moveContent(db, post.content_id, live ? 'published' : 'scheduled', `Waiting to retry ${post.platform}: ${err.message.slice(0, 120)}`);
         next = enqueue(db, { type: 'publish.post', payload: { postId, retryOfJobId: job.id }, runAfter: retryAt, maxAttempts: remaining,
@@ -1071,7 +1075,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       return { retrying: true, retryAt, jobId: next.id };
     } else {
       setPost(db, postId, { state: 'failed', last_error: err.message, recovery_hint: err.hint ?? 'See the job history; fix the cause and press Retry.', ...(deadBeforePublish(db, postId, err) ? { upload_session_json: null } : {}) });
-      finishAttempt('failed', err.message);
+      finishAttempt('failed', err.message, failure);
       const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
       moveContent(db, post.content_id, live ? 'published' : 'failed', `Publishing to ${post.platform} failed: ${err.message.slice(0, 120)}`);
     }

@@ -8,6 +8,7 @@ import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
 import { metaInEnglish, VIDEO_CHECKS_HINT, withMetaRaw } from './meta-errors.js';
+import { metaFields, withMetaDetails } from './meta-details.js';
 
 // Base URLs are overridable only so contract tests can point at a local mock server.
 const AUTHORIZE = process.env.ASM_TEST_IG_AUTHORIZE ?? 'https://www.instagram.com/oauth/authorize';
@@ -37,13 +38,13 @@ const WAIT_CODES = Object.freeze([4, 17, 32, 613]);
 function graphError(r, what) {
   const e = r.json?.error ?? {};
   const code = e.code;
-  if (code === 190) return new MissingRequirementError('Instagram access token is invalid or expired', 'Reconnect Instagram in Publishing → Accounts.');
+  if (code === 190) return withMetaDetails(new MissingRequirementError('Instagram access token is invalid or expired', 'Reconnect Instagram in Publishing → Accounts.'), e);
   if (WAIT_CODES.includes(code) || e.is_transient) {
     // Instagram's own code and words, so a repeat can be told apart (a rate limit or a passing problem on its side).
     const why = WAIT_CODES.includes(code) ? 'rate limit' : 'a temporary problem';
     const english = metaInEnglish({ message: String(e.message ?? '') });
     const said = english.text ? `: ${english.text.slice(0, 160)}` : '';
-    return withMetaRaw(new IntegrationError(`Instagram asked to wait (${why}, code ${code ?? 'none'}${said}) during ${what}`, { retryable: true, status: 429, hint: 'Press Publish again in a few minutes: it goes on from where it stopped.' }), english.raw);
+    return withMetaDetails(withMetaRaw(new IntegrationError(`Instagram asked to wait (${why}, code ${code ?? 'none'}${said}) during ${what}`, { retryable: true, status: 429, hint: 'Press Publish again in a few minutes: it goes on from where it stopped.' }), english.raw), e);
   }
   // Meta's words in English (they come in the account's language); the original ones go to the log (err.metaRaw, never in details).
   const english = metaInEnglish({ message: `${e.error_user_title ? `${e.error_user_title}: ` : ''}${e.error_user_msg ?? e.message ?? `HTTP ${r.status}`}`, subcode: e.error_subcode });
@@ -60,7 +61,7 @@ function graphError(r, what) {
   // Meta's code and subcode end the message (inside the 400 characters), so the next failure says which one it was.
   const meta = code === undefined ? '' : ` (Meta code ${code}${e.error_subcode ? `/${e.error_subcode}` : ''})`;
   // Include the raw Graph API error code in details so callers can detect permission errors (10, 200).
-  return withMetaRaw(new IntegrationError(`${`Instagram ${what} failed: ${message}`.slice(0, 400 - meta.length)}${meta}`, { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } }), english.raw);
+  return withMetaRaw(new IntegrationError(`${`Instagram ${what} failed: ${message}`.slice(0, 400 - meta.length)}${meta}`, { retryable: retryableStatus(r.status), status: r.status, hint, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), ...metaFields(e) } }), english.raw);
 }
 
 /**
@@ -289,8 +290,8 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
         await onState(s);
         break;
       }
-      if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not process the video: ${st.detail ?? 'unknown error'}`, { hint: VIDEO_CHECKS_HINT, details: { containerFailed: true } });
-      if (st.code === 'EXPIRED') throw new IntegrationError('The Instagram container expired (24 h) before publishing', { details: { containerFailed: true } });
+      if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not process the video: ${st.detail ?? 'unknown error'}`, { hint: VIDEO_CHECKS_HINT, details: { containerFailed: true, containerStatus: st.code, containerDetail: st.detail ?? null, uploadMethod: publicUrl ? 'link' : 'resumable' } });
+      if (st.code === 'EXPIRED') throw new IntegrationError('The Instagram container expired (24 h) before publishing', { details: { containerFailed: true, containerStatus: st.code, uploadMethod: publicUrl ? 'link' : 'resumable' } });
       if (Date.now() > deadline) throw new IntegrationError('Instagram is still processing the video after 10 minutes', { retryable: true, details: { stillProcessing: true } });
       if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped while Instagram processed the video; it can resume later');
       await sleep(POLL_MS);

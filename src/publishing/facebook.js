@@ -14,6 +14,7 @@ import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
 import { metaInEnglish, withMetaRaw } from './meta-errors.js';
+import { withMetaDetails } from './meta-details.js';
 
 // Base URLs are overridable only so contract tests can point at a local mock server.
 const GRAPH = process.env.ASM_TEST_FB_GRAPH ?? 'https://graph.facebook.com';
@@ -61,6 +62,10 @@ const pathId = (id, pattern, what) => {
 };
 
 function graphError(r, what) {
+  return withMetaDetails(facebookRefusal(r, what), r.json?.error ?? {});
+}
+
+function facebookRefusal(r, what) {
   const e = r.json?.error ?? {};
   const code = e.code;
   if (code === 190) return new MissingRequirementError('Facebook refused the Page token (expired or revoked)', 'Connect the Facebook Page again in Publishing → Facebook.');
