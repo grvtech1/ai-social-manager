@@ -1286,4 +1286,26 @@ CREATE TABLE catch_up_offers (
 CREATE INDEX idx_catch_up_offers_post ON catch_up_offers(post_id);
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 37,
+    name: 'W0.3: voice_words (the word dictionary: script word -> how it is spoken)',
+    sql: `
+-- v37: one row per script word and engine. Additive only; its down step is DOWN_37 (src/db/migrations-down.js).
+CREATE TABLE voice_words (
+  rom_key    TEXT NOT NULL,                 -- script word: lower-case, edge punctuation removed
+  engine     TEXT NOT NULL DEFAULT 'any',   -- 'any' | 'zonos' | 'voxcpm2' | 'indicf5'
+  dev        TEXT NOT NULL,                 -- what is spoken, in Hindi letters; may hold a space or hyphen
+  source     TEXT NOT NULL CHECK (source IN ('seed','ai','owner')),
+  status     TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','confirmed')),
+  readings   INTEGER NOT NULL DEFAULT 1,    -- more than 1: a word with two readings
+  uses       INTEGER NOT NULL DEFAULT 0,
+  note       TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (rom_key, engine)
+);
+CREATE INDEX idx_voice_words_source ON voice_words(source, status);
+`,
+  },
 ];
