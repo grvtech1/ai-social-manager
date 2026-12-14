@@ -8,7 +8,7 @@ import { createFreezeLog } from './ops/freeze-log.js';
 import { openDatabase } from './db/database.js';
 import { getSettings } from './core/settings.js';
 import { createSecretStore } from './core/secrets.js';
-import { createWorker } from './jobs/worker.js';
+import { createWorkerWithPublishLane } from './jobs/publish-lane.js';
 import { createHandlers } from './jobs/handlers.js';
 import { createScheduler } from './jobs/scheduler.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases } from './jobs/queue.js';
@@ -156,7 +156,7 @@ async function main() {
   quickTunnel = createQuickTunnel({ port: SHARE_PORT, host: HOST, listener: shareListener, log: log.child('tunnel') });
   quickTunnel.cleanupStale();
   const handlers = createHandlers({ db, secrets, getSettings: settingsNow, quickTunnel,veoRuntime });
-  const worker = createWorker({ db, handlers, log: log.child('worker') });
+  const worker = createWorkerWithPublishLane({ db, handlers, log: log.child('worker') });
   const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler'), liveJobs: () => worker.liveJobIds(),onRecovered:(jobs)=>veoRuntime.recover({queueJobs:jobs,poll:false}) });
   const telegram = createTelegramService({ db, secrets, getSettings: settingsNow, log: log.child('telegram') });
 
