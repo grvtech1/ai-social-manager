@@ -9,11 +9,23 @@ import { nowIso, parseJson } from '../core/util.js';
 export const FB_SWITCH_KEY = 'facebook_switch';
 const MAX_PERIODS = 100;
 
-function readPeriods(db) {
+let warnedUnreadable = false;
+
+/** { periods, unreadable }: a missing row is on with no history; a row that cannot be read also counts as on (warned once, shown on the card). */
+function readState(db) {
   const row = db.get('SELECT value_json FROM settings WHERE key = ?', FB_SWITCH_KEY);
-  const periods = parseJson(row?.value_json, null)?.periods;
-  return Array.isArray(periods) ? periods.filter((p) => p && typeof p.from === 'string') : [];
+  if (!row) return { periods: [], unreadable: false };
+  const periods = parseJson(row.value_json, null)?.periods;
+  if (!Array.isArray(periods)) {
+    if (!warnedUnreadable) {
+      warnedUnreadable = true;
+      process.stderr.write('WARN  The Facebook switch setting could not be read; it counts as On\n');
+    }
+    return { periods: [], unreadable: true };
+  }
+  return { periods: periods.filter((p) => p && typeof p.from === 'string'), unreadable: false };
 }
+const readPeriods = (db) => readState(db).periods;
 
 const openPeriod = (periods) => periods.find((p) => !p.to) ?? null;
 
@@ -34,8 +46,9 @@ export function facebookWasOffAt(db, at) {
 }
 
 export function switchStatus(db) {
-  const open = openPeriod(readPeriods(db));
-  return { on: !open, offSince: open?.from ?? null };
+  const { periods, unreadable } = readState(db);
+  const open = openPeriod(periods);
+  return { on: !open, offSince: open?.from ?? null, unreadable };
 }
 
 /** Turn it on or off (a repeat of the current value changes nothing). `now` is a time in ms, for tests. */

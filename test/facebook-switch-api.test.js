@@ -8,15 +8,15 @@ import { freshDb } from './helpers.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { createRouter } from '../src/web/http.js';
 import { registerFacebookSwitch } from '../src/web/api-fb-switch.js';
-import { isFacebookOn } from '../src/publishing/facebook-switch.js';
+import { isFacebookOn, setFacebookSwitch } from '../src/publishing/facebook-switch.js';
 import { phoneBlocked } from '../src/web/phone.js';
 
 const BASE = '/api/settings/facebook-switch';
 
-function rig() {
+function rig(timezone = 'Asia/Kolkata') {
   const db = freshDb();
   const router = createRouter();
-  registerFacebookSwitch(router, { db });
+  registerFacebookSwitch(router, { db, getSettings: () => ({ publishing: { timezone } }) });
   const call = async (method, path, body = null) => {
     const m = router.match(method, path);
     assert.ok(m, `${method} ${path} is routed`);
@@ -35,7 +35,7 @@ test('status: on by default, with nothing skipped', async () => {
   const { call } = rig();
   const r = await call('GET', BASE);
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body.data, { on: true, offSince: null, skipped: { count: 0, posts: [] } });
+  assert.deepEqual(r.body.data, { on: true, offSince: null, unreadable: false, skipped: { count: 0, posts: [] }, willNotGoOut: { count: 0, posts: [] } });
 });
 
 test('preflight: the counts and the plain sentence', async () => {
@@ -74,14 +74,31 @@ test('a body without a true or false "on" is refused', async () => {
   assert.equal((await call('POST', BASE, null)).status, 422);
 });
 
-test('status lists posts skipped while Facebook was off', async () => {
-  const { db, call } = rig();
-  await call('POST', BASE, { on: false, confirmed: true });
+function seedPost(db, { contentId, title, state, at }) {
+  db.run("INSERT INTO content_items (id, title, series, pillar, state, created_at, updated_at) VALUES (?, ?, 's', 'p', 'approved', ?, ?)", contentId, title, nowIso(), nowIso());
   db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, scheduled_at, created_at, updated_at)
-          VALUES (?, 'c1', 'facebook', 'v1', 'a1', 'missed', 'publish', ?, ?, ?)`, newId('post'), new Date(Date.now() + 3_600_000).toISOString(), nowIso(), nowIso());
+          VALUES (?, ?, 'facebook', 'v1', 'a1', ?, 'publish', ?, ?, ?)`, newId('post'), contentId, state, at, nowIso(), nowIso());
+}
+
+test('status lists a slot that passed while off as skipped, and one still ahead as "will not go out" (never as skipped)', async () => {
+  const { db, call } = rig();
+  setFacebookSwitch(db, false, { now: Date.now() - 2 * 3_600_000 });
+  seedPost(db, { contentId: 'c-past', title: 'Past one', state: 'missed', at: new Date(Date.now() - 3_600_000).toISOString() });
+  seedPost(db, { contentId: 'c-future', title: 'Future one', state: 'scheduled', at: new Date(Date.now() + 3_600_000).toISOString() });
   const r = await call('GET', BASE);
   assert.equal(r.body.data.skipped.count, 1);
-  assert.equal(r.body.data.skipped.posts[0].contentId, 'c1');
+  assert.equal(r.body.data.skipped.posts[0].contentId, 'c-past');
+  assert.equal(r.body.data.skipped.posts[0].title, 'Past one');
+  assert.match(r.body.data.skipped.posts[0].slotText, /India time$/, 'his timezone, not UTC');
+  assert.equal(r.body.data.willNotGoOut.count, 1);
+  assert.equal(r.body.data.willNotGoOut.posts[0].contentId, 'c-future');
+});
+
+test('the preflight rows show the slot in his timezone', async () => {
+  const { db, call } = rig('Asia/Kolkata');
+  seedPost(db, { contentId: 'c1', title: 'Agents', state: 'scheduled', at: '2026-12-03T10:00:00.000Z' });
+  const r = await call('GET', `${BASE}/preflight`);
+  assert.deepEqual(r.body.data.rows, [{ kind: 'post', title: 'Agents', slotText: '3 Dec 2026, 15:30 India time' }]);
 });
 
 test('eligibility: "Not enough posts yet" and no change to the switch', async () => {
