@@ -175,3 +175,14 @@ test('a dot inside a number or a name does not end a sentence: 5.2 is one word, 
   assert.deepEqual(four.map((u) => u.text), ['One. Two? Three!', 'Four। Five.'], 'real sentence ends still split, 3 to a unit');
   assert.deepEqual(segmentUnits([{ id: 's1', narration: 'Kya hai.\u201D Nahi.' }]).map((u) => u.text), ['Kya hai.\u201D Nahi.']);
 });
+
+test('spokenText keeps the pause mark when the word ends with a closing quote or bracket', () => {
+  const t = (rom, dev = 'है') => spokenText([{ dev, rom }]);
+  assert.equal(t('hai.\u201D'), 'है।');
+  assert.equal(t('hai?)'), 'है?');
+  assert.equal(t('hai!"'), 'है!');
+  assert.equal(t('hai,\u2019'), 'है,');
+  assert.equal(t('hai.)]'), 'है।');
+  assert.equal(t('hai\u201D'), 'है', 'a quote alone is no pause');
+  assert.equal(t('hai.\u201D', 'है।'), 'है।', 'a spelling that has its own mark is kept');
+});

@@ -29,11 +29,13 @@ const SLOWEST = 3.5;
 const FASTEST = 12;
 const LINE_MS = 5 * 60_000;
 
+const CLOSERS = /[\u201D\u2019"')\]}]+$/; // a quote or bracket that closes a word: the pause mark is just before it
+
 /** What is spoken: the Hindi words, with the script's own commas, full stops and question marks. */
 export function spokenText(tokens) {
   return tokens.map(({ dev, rom }) => {
     if (/[,.?!।]$/.test(dev)) return dev;
-    const mark = /[,.?!]$/.exec(rom)?.[0] ?? '';
+    const mark = /[,.?!]$/.exec(rom.replace(CLOSERS, ''))?.[0] ?? '';
     return dev + (mark === '.' ? '।' : mark);
   }).join(' ');
 }
