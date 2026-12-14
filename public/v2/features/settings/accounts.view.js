@@ -9,6 +9,7 @@ import { STRINGS } from '../../strings/en.js';
 import { PLATFORMS, accountCard, setupChecklist, isLaptopOnly } from './accounts.model.js';
 import { loadAccounts, loadPhone, loadTelegram, startConnect, disconnect, resetTrial } from './accounts.api.js';
 import { openTokenDialog } from './accounts.token.js';
+import { mountFacebookSwitch } from './facebook-switch.view.js';
 import { phoneHtml, telegramHtml, phoneOnPhoneHtml, phoneActions } from './accounts.phone.js';
 import { card, chip, lockControls, bindActions, lazyTabs, done, problem, errorText, focusAfter, uid, isWide } from './settings-a.parts.js';
 
@@ -65,6 +66,7 @@ export async function render(pageEl, rest, params = {}, ctx = {}, deps = {}) {
   let alive = true;
   let phoneCtl = null;
   let toolsMount = null;
+  let fbSwitch = null;
   const readOnly = ctx.laptop === false;
   const opts = { readOnly };
   pageEl.setAttribute('data-screen', 'settings-accounts');
@@ -73,8 +75,13 @@ export async function render(pageEl, rest, params = {}, ctx = {}, deps = {}) {
   pageEl.append(host);
 
   async function drawAccounts(panel) {
+    fbSwitch?.destroy();
     panel.innerHTML = String(accountsHtml(await loadAccounts(deps), { ...opts, open: isWide() }));
     if (readOnly) lockControls(panel);
+    // W0.5: the Post to Facebook switch has its own card and its own calls, below the platform cards.
+    const slot = pageEl.ownerDocument.createElement('div');
+    panel.append(slot);
+    fbSwitch = mountFacebookSwitch(slot, { readOnly, ...(deps.fbCall ? { call: deps.fbCall } : {}) });
   }
 
   async function drawPhone(panel) {
@@ -157,5 +164,5 @@ export async function render(pageEl, rest, params = {}, ctx = {}, deps = {}) {
     ...Object.fromEntries(['phone-refresh', 'phone-on', 'phone-off', 'phone-pair', 'phone-remove', 'tg-pair', 'tg-test', 'tg-unpair'].map((name) => [name, (el) => phoneCtl?.actions[name](el)])),
   }, (err, el) => problem(errorText(err), el));
 
-  return { destroy() { alive = false; phoneCtl?.stop(); closeTools(); stopActions(); tabs.destroy(); } };
+  return { destroy() { alive = false; fbSwitch?.destroy(); phoneCtl?.stop(); closeTools(); stopActions(); tabs.destroy(); } };
 }
