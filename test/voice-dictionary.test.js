@@ -8,6 +8,7 @@ import { wordKey, splitWord, resolveUnits, saveWords, lookupWords } from '../src
 import { HINDI_NUMBERS } from '../src/voice/numbers-hi.js';
 import { checkVocab } from '../src/voice/vocab-check.js';
 import { spokenText } from '../src/voice/zonos.js';
+import { segmentUnits } from '../src/voice/segment-units.js';
 
 const rows = (db, list, source = 'seed', engine = 'any') => saveWords(db, list.map(([word, dev, readings]) => ({ word, dev, engine, readings })), source);
 const unit = (id, text) => ({ id, sceneId: 's1', text });
@@ -158,4 +159,19 @@ test('saving his spelling again keeps the two-readings flag of the word', () => 
   rows(db, [['saath', 'साठ']], 'owner');
   const row = db.get("SELECT dev, readings FROM voice_words WHERE rom_key = 'saath'");
   assert.deepEqual({ ...row }, { dev: 'साठ', readings: 2 });
+});
+
+test('a dot inside a number or a name does not end a sentence: 5.2 is one word, asked, never spoken as 5 and 2', () => {
+  const db = freshDb('vw-dict');
+  rows(db, [['gpt', 'जीपीटी'], ['is', 'इज़'], ['good', 'गुड']]);
+  const units = segmentUnits([{ id: 's1', narration: 'GPT 5.2 is good. It is v2.1 and ep.2 now... Done!' }]);
+  assert.deepEqual(units.map((u) => u.text), ['GPT 5.2 is good. It is v2.1 and ep.2 now... Done!']);
+  const out = resolveUnits(db, units, 'zonos');
+  assert.equal(out.units, null);
+  assert.deepEqual(out.unknown.map((w) => w.key).sort(), ['5.2', 'ep.2', 'it', 'now', 'v2.1', 'and', 'done'].sort());
+  rows(db, [['5.2', 'पाँच दशमलव दो']], 'owner');
+  assert.ok(!resolveUnits(db, units, 'zonos').unknown.some((w) => w.key === '5.2'), 'a row for it is used');
+  const four = segmentUnits([{ id: 's1', narration: 'One. Two? Three! Four। Five.' }]);
+  assert.deepEqual(four.map((u) => u.text), ['One. Two? Three!', 'Four। Five.'], 'real sentence ends still split, 3 to a unit');
+  assert.deepEqual(segmentUnits([{ id: 's1', narration: 'Kya hai.\u201D Nahi.' }]).map((u) => u.text), ['Kya hai.\u201D Nahi.']);
 });

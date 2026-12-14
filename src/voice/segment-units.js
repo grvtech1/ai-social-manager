@@ -3,8 +3,8 @@
 // the pick step compare takes fairly.
 const MAX_SENTENCES = 3;
 
-/** Sentence boundaries: ., ?, !, Devanagari danda (।) and double danda (॥). */
-const SENT_END = /[.?!।॥]+\s*/g;
+/** Sentence boundaries: ? ! and the Devanagari danda (।) and double danda (॥); a full stop only when a space (or the end, or a closing quote or bracket and then a space) follows, so 5.2, v2.1 and ep.2 stay whole. */
+const SENT_END = /(?:[?!।॥]+|\.+[\u201D\u2019"')\]]*(?=\s|$))\s*/g;
 
 /**
  * Split a narration string into its sentences. Trailing whitespace is trimmed; empty strings
