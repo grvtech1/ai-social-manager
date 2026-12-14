@@ -25,7 +25,8 @@ export function splitWord(word) {
 /** The dictionary key of a script word: lower-case, edge marks removed ('' when nothing is left). */
 export const wordKey = (word) => splitWord(word).core.toLowerCase();
 
-const scriptWords = (text) => String(text ?? '').split(/\s+/).map((word) => ({ word, key: wordKey(word) })).filter((w) => w.key);
+/** The words of a script text in order, as written, each with its key; marks alone are no words. */
+export const scriptWords = (text) => String(text ?? '').split(/\s+/).map((word) => ({ word, key: wordKey(word) })).filter((w) => w.key);
 
 /** key -> { dev, readings } for the keys that have a row: the engine's own row first, else the 'any' row. */
 export function lookupWords(db, keys, engine) {

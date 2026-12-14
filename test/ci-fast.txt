@@ -454,11 +454,17 @@ test/v5-script-states.test.js
 test/v5-script-undo-text.test.js
 test/v5-script-view.test.js
 test/veo-assembly-recovery.test.js
+test/voice-dictionary.test.js
 test/voice-flow.test.js
 test/voice-pick-acceptance.test.js
 test/voice-pick-settings.test.js
 test/voice-ref-api.test.js
 test/voice-skeleton.test.js
+test/voice-words-api.test.js
+test/voice-words-migration.test.js
+test/voice-words-run.test.js
+test/voice-words-seed.test.js
+test/voice-words-ui.test.js
 test/wave-e-b3-captions-match.test.js
 test/wave-e-home-data.test.js
 test/wave-e-tg-aiedit.test.js
