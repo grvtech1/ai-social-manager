@@ -30,6 +30,7 @@ import { assertDiskSpace, MIN_FREE_BYTES } from '../ops/prune.js';
 import { VIDEO_CHECKS_HINT } from './meta-errors.js';
 import { missReason } from './miss-reason.js';
 import { failureDetails } from './meta-details.js';
+import { assertInstagramLive } from './instagram-check.js';
 import { approvalInvalidMessage } from './revoke-reason.js';
 import { paths } from '../config.js';
 
@@ -711,6 +712,7 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     throw new MissingRequirementError('Instagram account does not have publishing permission', 'Reconnect Instagram in Settings → Accounts to allow publishing.');
   }
   const t = await instagramToken({ db, secrets });
+  await assertInstagramLive({ db, secrets, settings }); // Meta is asked now: a dead token fails here in a second, before any upload
   const version = settings.publishing.instagram.graphVersion;
   let publicUrl = null;
   if (settings.publishing.instagram.uploadMethod === 'public_url') {

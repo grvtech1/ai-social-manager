@@ -14,6 +14,7 @@ import { metaFields, withMetaDetails } from './meta-details.js';
 const AUTHORIZE = process.env.ASM_TEST_IG_AUTHORIZE ?? 'https://www.instagram.com/oauth/authorize';
 const SHORT_TOKEN = process.env.ASM_TEST_IG_TOKEN ?? 'https://api.instagram.com/oauth/access_token';
 const GRAPH = process.env.ASM_TEST_IG_GRAPH ?? 'https://graph.instagram.com';
+export const IG_GRAPH = GRAPH; // the live token check (instagram-check.js) asks the same address
 const RUPLOAD = process.env.ASM_TEST_IG_RUPLOAD ?? 'https://rupload.facebook.com/ig-api-upload';
 const POLL_MS = Number(process.env.ASM_TEST_IG_POLL_MS ?? 20_000);
 

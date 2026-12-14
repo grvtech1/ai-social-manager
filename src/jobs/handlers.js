@@ -21,6 +21,7 @@ import { pruneKeywordDmSends, runKeywordDms } from '../community/keyword-dm.js';
 import { pruneBackups, verifyBackup } from '../ops/backup.js';
 import { runBackup } from '../ops/backup-run.js';
 import { instagramRefresh } from '../publishing/instagram.js';
+import { afterInstagramRefusal, instagramCheck } from '../publishing/instagram-check.js';
 import { facebookCheck } from '../publishing/facebook.js';
 import { youtubeAccessToken } from '../publishing/youtube.js';
 import { getAccount } from '../publishing/oauth.js';
@@ -551,7 +552,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat, tunnel: quickTunnel }),
     'publish.reconcile': ({ postId }, ctx) => reconcilePost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
     'publish.verify': ({ postId }, ctx) => verifyScheduledPost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
-    'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log }).catch((err) => { throw retryableRead(err); }),
+    'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log })
+      .catch(async (err) => { await afterInstagramRefusal({ db, secrets, settings: getSettings(), err }); throw retryableRead(err); }),
     'analytics.tracked_refresh': (_, ctx) => refreshTrackedLinksJob({ db, secrets, settings: getSettings(), log: ctx.log }),
     'analytics.numbers_reminder': () => numbersReminderJob({ db, settings: getSettings(), secrets }),
     'brief.daily': (p, ctx) => dailyBriefJob({ db, settings: getSettings(), log: ctx.log }),
@@ -632,7 +634,11 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
 
     'accounts.refresh': async (p, ctx) => {
       const out = {};
-      if (getAccount(db, 'instagram').status === 'connected') out.instagram = await instagramRefresh({ db, secrets });
+      if (getAccount(db, 'instagram').status === 'connected') {
+        // Meta is asked first, not the saved date: a token it refuses is marked expired at once and not refreshed.
+        out.instagramCheck = await instagramCheck({ db, secrets, settings: getSettings() });
+        out.instagram = out.instagramCheck.valid === false ? { skipped: 'Meta refused the token' } : await instagramRefresh({ db, secrets });
+      }
       if (getAccount(db, 'youtube').status === 'connected') {
         try {
           await youtubeAccessToken({ db, secrets });
