@@ -6,17 +6,36 @@ import { button } from '../../ui/button.js';
 import { confirmDialog } from '../../ui/confirm-dialog.js';
 import { FB_SWITCH as T } from '../../strings/en.fb-switch.js';
 import { card, chip, bindActions, done, problem, errorText } from './settings-a.parts.js';
-import { switchModel } from './facebook-switch.model.js';
+import { switchModel, preflightView } from './facebook-switch.model.js';
 import { loadSwitch, loadPreflight, loadEligibility, turnOff, turnOn } from './facebook-switch.api.js';
+
+const listHtml = (rows) => (rows.length ? html`<ul class="pp-set-list">${rows.map((r) => html`<li><span>${r}</span></li>`)}</ul>` : '');
 
 export function facebookSwitchHtml(status, { readOnly = false } = {}) {
   const m = switchModel(status);
   if (!m) return card({ id: 'fbsw', title: T.title, body: html`<p class="pp-set-meta">${T.unavailable}</p>` });
-  const rows = m.skippedRows.length ? html`<ul class="pp-set-list">${m.skippedRows.map((r) => html`<li><span>${r}</span></li>`)}</ul>` : '';
   const flip = button({ label: m.toggleLabel, variant: m.on ? 'quiet' : 'neo', id: 'fbsw-toggle', action: 'fb-switch-toggle', disabledReason: readOnly ? T.readOnly : undefined });
   const check = button({ label: T.checkButton, variant: 'quiet', id: 'fbsw-check', action: 'fb-switch-check' });
-  const body = html`<p class="pp-set-card__sub">${m.note}</p>${m.skippedLine ? html`<p class="pp-set-meta">${m.skippedLine}</p>${rows}` : ''}<div class="pp-set-actions">${flip}${check}</div><p class="pp-set-meta">${T.checkHint}</p><p class="pp-set-meta" id="fbsw-result"</p>`;
+  const unreadable = m.unreadable ? html`<p class="pp-set-meta" data-tone="warn">${m.unreadable}</p>` : '';
+  const skipped = m.skippedLine ? html`<p class="pp-set-meta">${m.skippedLine}</p>${listHtml(m.skippedRows)}` : '';
+  const ahead = m.aheadLine ? html`<p class="pp-set-meta">${m.aheadLine}</p>${listHtml(m.aheadRows)}` : '';
+  const body = html`<p class="pp-set-card__sub">${m.note}</p>${unreadable}${skipped}${ahead}<div class="pp-set-actions">${flip}${check}</div><p class="pp-set-meta">${T.checkHint}</p><p class="pp-set-meta" id="fbsw-result"></p>`;
   return card({ id: 'fbsw', title: m.heading, head: chip({ tone: m.tone, word: m.on ? T.on : T.off }), body });
+}
+
+/** The body of the confirm box, built from text nodes only (what the server sent is never read as markup). */
+export function confirmBody(doc, pre) {
+  const v = preflightView(pre);
+  const box = doc.createElement('div');
+  const add = (tag, text, into = box) => { const el = doc.createElement(tag); el.textContent = text; into.append(el); return el; };
+  add('p', v.message);
+  if (v.lines.length) {
+    const ul = doc.createElement('ul');
+    v.lines.forEach((line) => add('li', line, ul));
+    box.append(ul);
+  }
+  if (v.more) add('p', v.more);
+  return box;
 }
 
 /** Draws the card into `host` and listens for its two buttons. Returns { ready, destroy }. `deps.call` is the tests' stand-in for the server. */
@@ -31,7 +50,8 @@ export function mountFacebookSwitch(host, { readOnly = false, ...deps } = {}) {
     const now = await loadSwitch(deps);
     if (now.on) {
       const pre = await loadPreflight(deps);
-      const yes = await confirmDialog({ title: T.confirmTitle, body: pre.message, confirmLabel: T.confirmButton, cancelLabel: T.cancel, opener: el });
+      const doc = host.ownerDocument ?? globalThis.document;
+      const yes = await confirmDialog({ title: T.confirmTitle, body: confirmBody(doc, pre), confirmLabel: T.confirmButton, cancelLabel: T.cancel, opener: el, doc });
       if (!yes) return;
       await turnOff(deps);
       done(T.saidOff);

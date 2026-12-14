@@ -10,13 +10,15 @@ globalThis.document = shell.doc;
 globalThis.window = globalThis;
 globalThis.localStorage = { getItem: () => null, setItem() {} };
 
-const { switchModel, whenText } = await import('../public/v2/features/settings/facebook-switch.model.js');
-const { facebookSwitchHtml, mountFacebookSwitch } = await import('../public/v2/features/settings/facebook-switch.view.js');
+const { switchModel, preflightView } = await import('../public/v2/features/settings/facebook-switch.model.js');
+const { facebookSwitchHtml, mountFacebookSwitch, confirmBody } = await import('../public/v2/features/settings/facebook-switch.view.js');
 const { FB_SWITCH: T } = await import('../public/v2/strings/en.fb-switch.js');
 
 const tick = () => new Promise((r) => setImmediate(r));
 const ON = { on: true, offSince: null, skipped: { count: 0, posts: [] } };
-const OFF = { on: false, offSince: '2026-12-01T10:00:00.000Z', skipped: { count: 2, posts: [{ id: 'p1', contentId: 'c1', scheduledAt: '2026-12-03T10:00:00.000Z' }, { id: 'p2', contentId: 'c2', scheduledAt: '2026-12-04T10:00:00.000Z' }] } };
+const OFF = { on: false, offSince: '2026-12-01T10:00:00.000Z', unreadable: false,
+  skipped: { count: 2, posts: [{ id: 'p1', contentId: 'c1', title: 'Agents', scheduledAt: '2026-12-03T10:00:00.000Z', slotText: '3 Dec 2026, 15:30 India time' }, { id: 'p2', contentId: 'c2', title: 'Prompts', scheduledAt: '2026-12-04T10:00:00.000Z', slotText: '4 Dec 2026, 15:30 India time' }] },
+  willNotGoOut: { count: 1, posts: [{ id: 'p3', contentId: 'c3', title: 'Next week', scheduledAt: '2026-12-20T10:00:00.000Z', slotText: '20 Dec 2026, 15:30 India time' }] } };
 
 test('the model says Post to Facebook: On or Off in plain words', () => {
   assert.equal(switchModel(ON).heading, 'Post to Facebook: On');
@@ -24,7 +26,11 @@ test('the model says Post to Facebook: On or Off in plain words', () => {
   assert.equal(switchModel(OFF).heading, 'Post to Facebook: Off');
   assert.equal(switchModel(OFF).toggleLabel, 'Turn on');
   assert.equal(switchModel(OFF).skippedLine, '2 Facebook posts were skipped while Facebook was off. Nothing was deleted.');
-  assert.deepEqual(switchModel(OFF).skippedRows, ['Planned for 3 Dec 2026, 10:00 UTC', 'Planned for 4 Dec 2026, 10:00 UTC']);
+  assert.deepEqual(switchModel(OFF).skippedRows, ['Agents: planned for 3 Dec 2026, 15:30 India time', 'Prompts: planned for 4 Dec 2026, 15:30 India time'], 'his timezone, as the server wrote it');
+  assert.equal(switchModel(OFF).aheadLine, 'Will not go out unless you turn Facebook back on before then');
+  assert.deepEqual(switchModel(OFF).aheadRows, ['Next week: planned for 20 Dec 2026, 15:30 India time']);
+  assert.equal(switchModel(ON).aheadLine, '');
+  assert.match(switchModel(OFF).note, /^No new posts or changes are sent to Facebook while this is off\. Numbers for old posts are still read\./);
   assert.equal(switchModel({ ...OFF, skipped: { count: 1, posts: [] } }).skippedLine, '1 Facebook post was skipped while Facebook was off. Nothing was deleted.');
   assert.equal(switchModel(ON).skippedLine, '');
 });
@@ -33,10 +39,6 @@ test('an unreadable status is not guessed: the model is null and the card says s
   assert.equal(switchModel({}), null);
   assert.equal(switchModel(null), null);
   assert.match(String(facebookSwitchHtml({})), /could not be read/);
-});
-
-test('a time that cannot be read is shown as it is', () => {
-  assert.equal(whenText('not a time'), 'not a time');
 });
 
 test('the card html has the state, both buttons, and no inline style', () => {
@@ -50,7 +52,9 @@ test('the card html has the state, both buttons, and no inline style', () => {
   assert.match(off, /Post to Facebook: Off/);
   assert.match(off, /Turn on/);
   assert.match(off, /Skipped while Facebook was off/);
-  assert.match(off, /Planned for 3 Dec 2026/);
+  assert.match(off, /Agents: planned for 3 Dec 2026, 15:30 India time/);
+  assert.match(off, /Will not go out unless you turn Facebook back on before then/);
+  assert.match(off, /Next week: planned for 20 Dec 2026/);
 });
 
 test('on a phone the flip button states its reason; the check stays available', () => {
@@ -161,4 +165,66 @@ test('the Accounts tab draws the card (through its own call) and stops it when t
   } finally {
     shell.doc.createElement = create;
   }
+});
+
+// A strict check of the real markup (no stubbed querySelector): every tag is closed with ">" before the next "<", and every
+// element that opens is closed in order. This is what caught <p id="fbsw-result"</p> (a missing ">").
+const VOID = new Set(['br', 'hr', 'img', 'input', 'meta', 'link']);
+function assertWellFormed(markup, label) {
+  const text = String(markup);
+  const stack = [];
+  for (let i = text.indexOf('<'); i !== -1; i = text.indexOf('<', i + 1)) {
+    const end = text.indexOf('>', i);
+    const next = text.indexOf('<', i + 1);
+    assert.ok(end !== -1 && (next === -1 || end < next), `${label}: a tag at ${i} is not closed with ">" (${text.slice(i, i + 40)})`);
+    const tag = text.slice(i + 1, end);
+    const name = /^\/?([A-Za-z][A-Za-z0-9-]*)/.exec(tag)?.[1]?.toLowerCase();
+    if (!name || tag.endsWith('/') || VOID.has(name)) continue;
+    if (tag.startsWith('/')) assert.equal(stack.pop(), name, `${label}: </${name}> closes the wrong element`);
+    else stack.push(name);
+  }
+  assert.deepEqual(stack, [], `${label}: elements left open`);
+}
+
+test('the real card markup is well formed in every state', () => {
+  const states = { on: ON, off: OFF, 'unreadable setting': { ...ON, unreadable: true }, 'cannot be read': {} };
+  for (const [name, status] of Object.entries(states)) {
+    assertWellFormed(facebookSwitchHtml(status), name);
+    assertWellFormed(facebookSwitchHtml(status, { readOnly: true }), `${name}, phone`);
+  }
+  assert.match(String(facebookSwitchHtml(ON)), /<p class="pp-set-meta" id="fbsw-result"><\/p>/);
+});
+
+test('an unreadable setting is said on the card: it counts as On', () => {
+  const card = String(facebookSwitchHtml({ ...ON, unreadable: true }));
+  assert.match(card, /The Facebook setting could not be read; it counts as On\./);
+  assert.match(card, /Post to Facebook: On/);
+  assert.doesNotMatch(String(facebookSwitchHtml(ON)), /could not be read/);
+});
+
+test('the confirm box shows the sentence, at most 5 rows, and "and N more"', () => {
+  const rows = Array.from({ length: 7 }, (_, i) => ({ kind: i < 6 ? 'post' : 'version', title: `Video ${i + 1}`, slotText: i < 6 ? `${i + 1} Dec 2026, 15:30 India time` : null }));
+  const v = preflightView({ message: '6 approved Facebook posts and 1 Facebook version will not go out while this is off. Nothing is deleted.', rows });
+  assert.equal(v.lines.length, 5);
+  assert.equal(v.lines[0], 'Video 1: planned for 1 Dec 2026, 15:30 India time');
+  assert.equal(v.more, 'and 2 more');
+  const small = preflightView({ message: 'm', rows: [{ kind: 'version', title: 'Long video', slotText: null }] });
+  assert.deepEqual([...small.lines], ['Long video (Facebook version)']);
+  assert.equal(small.more, '');
+  const body = confirmBody(shell.doc, { message: 'm', rows });
+  const words = (n) => n.textContent;
+  assert.match(words(body), /^m/);
+  assert.match(words(body), /and 2 more$/);
+  assert.equal(body.childNodes.length, 3, 'sentence, list, "and N more"');
+  assert.equal(body.childNodes[1].childNodes.length, 5);
+});
+
+test('a title with markup in it is shown as text in the confirm box, never as markup', () => {
+  const body = confirmBody(shell.doc, { message: 'm', rows: [{ kind: 'post', title: '<img src=x onerror=alert(1)>', slotText: 'a' }] });
+  assert.equal(body.childNodes[1].childNodes[0].textContent, '<img src=x onerror=alert(1)>: planned for a');
+});
+
+test('the markup checker itself catches the old bug (a missing ">")', () => {
+  assert.throws(() => assertWellFormed('<div><p class="pp-set-meta" id="fbsw-result"</p></div>', 'old'), /not closed/);
+  assert.throws(() => assertWellFormed('<div><p>text</div>', 'open'), /wrong element/);
 });
