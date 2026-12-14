@@ -77,10 +77,13 @@ test('every fixed number is in the voice vocab and none repeats', () => {
   assert.equal(new Set(HINDI_NUMBERS).size, 101);
 });
 
-test('a row for a number beats the fixed table (his own choice wins)', () => {
+test('the fixed table wins over any row for a number from 0 to 100; a number beyond it can have a row', () => {
   const db = freshDb('vw-dict');
   rows(db, [['4', 'फ़ोर']], 'owner', 'zonos');
-  assert.equal(resolveUnits(db, [unit('u01', '4')], 'zonos').units[0].tokens[0].dev, 'फ़ोर');
+  rows(db, [['101', 'एक सौ एक']], 'owner', 'zonos');
+  const tokens = resolveUnits(db, [unit('u01', '4 101')], 'zonos').units[0].tokens;
+  assert.equal(tokens[0].dev, 'चार');
+  assert.equal(tokens[1].dev, 'एक सौ एक');
 });
 
 test('a word with two readings is flagged, not guessed', () => {

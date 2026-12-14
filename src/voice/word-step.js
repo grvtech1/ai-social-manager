@@ -30,8 +30,8 @@ export function pendingWords(db, pkg, engine = 'zonos') {
 function loadSeed(db, seedFile, log) {
   if (!seedFile) return;
   try {
-    const { imported, dropped, invalid } = importSeed(db, seedFile);
-    if (imported || dropped.length || invalid.length) log(`Voice dictionary seed: ${imported} new, ${dropped.length} left out (spellings disagree: ${dropped.map((d) => d.key).join(', ')}), ${invalid.length} refused (letters the voice lacks)`);
+    const { imported, dropped, invalid, thin = [] } = importSeed(db, seedFile);
+    if (imported || dropped.length || invalid.length) log(`Voice dictionary seed: ${imported} new, ${dropped.length} left out (spellings disagree: ${dropped.map((d) => d.key).join(', ')}), ${invalid.length} refused (letters the voice lacks), ${thin.length} left out (seen once)`);
   } catch (err) {
     log(`Voice dictionary seed not used: ${err.message}`, null, 'warn');
   }

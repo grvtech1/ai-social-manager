@@ -11,7 +11,7 @@ import { freshDb } from './helpers.js';
 import { paths } from '../src/config.js';
 import { buildSeed, seedOutPath } from '../src/voice/seed-build.js';
 import { importSeed } from '../src/voice/dictionary-seed.js';
-import { resolveUnits, saveWords } from '../src/voice/dictionary.js';
+import { resolveUnits, saveWords, wordKey } from '../src/voice/dictionary.js';
 import { spellUnits } from '../src/voice/word-step.js';
 
 const GOLDEN = JSON.parse(fs.readFileSync(new URL('./fixtures/voice-golden.json', import.meta.url), 'utf8'));
@@ -88,7 +88,7 @@ test('importer: ki at 4 of 6 and saath at 1 of 2 are dropped; a 5-of-6 key is ke
     { rom: 'ki', devs: [['की', 4], ['कि', 2]] },
     { rom: 'saath', devs: [['साथ', 1], ['साठ', 1]] },
     { rom: 'hai', devs: [['है', 5], ['हैं', 1]] },
-    { rom: 'kya', devs: [['क्या', 1]] },
+    { rom: 'kya', devs: [['क्या', 2]] },
     { rom: 'bad', devs: [['中', 3]] },
   ] }));
   const db = freshDb('vw-seed');
@@ -113,7 +113,7 @@ test('importer: a second import changes nothing, and a spelling he saved is neve
 
 test('importer: no file is no import; a damaged file is a plain error', () => {
   const db = freshDb('vw-seed');
-  assert.deepEqual(importSeed(db, path.join(scratch('none'), 'missing.json')), { imported: 0, dropped: [], invalid: [], missing: true });
+  assert.deepEqual(importSeed(db, path.join(scratch('none'), 'missing.json')), { imported: 0, dropped: [], invalid: [], thin: [], numbers: [], missing: true });
   const file = path.join(scratch('out'), 'bad.json');
   fs.writeFileSync(file, '{ not json');
   assert.throws(() => importSeed(db, file), /seed file/i);
@@ -156,4 +156,52 @@ test('golden file holds no private text: only the listed generic words, short, n
   }
   const raw = fs.readFileSync(new URL('./fixtures/voice-golden.json', import.meta.url), 'utf8');
   assert.doesNotMatch(raw, /[A-Za-z]:[\\/]|\\\\|@|https?:/, 'no path, e-mail or link');
+});
+
+test('importer: a key seen only once is not imported (it goes to the provider); twice is enough', () => {
+  const file = path.join(scratch('out'), 'seed.json');
+  fs.writeFileSync(file, JSON.stringify({ pairs: [
+    { rom: 'once', devs: [['वन्स', 1]] },
+    { rom: 'twice', devs: [['ट्वाइस', 2]] },
+    { rom: 'split', devs: [['स्प्लिट', 1], ['स्पलिट', 1]] },
+  ] }));
+  const db = freshDb('vw-seed');
+  const out = importSeed(db, file);
+  assert.deepEqual(db.all('SELECT rom_key FROM voice_words ORDER BY rom_key').map((r) => r.rom_key), ['twice']);
+  assert.deepEqual(out.thin, ['once']);
+  assert.equal(out.imported, 1);
+  assert.deepEqual(out.dropped.map((d) => d.key), ['split'], 'two spellings still follow the majority rule');
+});
+
+test('numbers 0 to 100 come from the fixed table: the seed leaves them out, and a row for one never wins', () => {
+  const file = path.join(scratch('out'), 'seed.json');
+  fs.writeFileSync(file, JSON.stringify({ pairs: [
+    { rom: '16', devs: [['सिक्सटीन', 9]] },
+    { rom: '100', devs: [['हंड्रेड', 9]] },
+    { rom: '101', devs: [['एक सौ एक', 3]] },
+  ] }));
+  const db = freshDb('vw-seed');
+  const out = importSeed(db, file);
+  assert.deepEqual(out.numbers, ['16', '100']);
+  assert.deepEqual(db.all('SELECT rom_key FROM voice_words').map((r) => r.rom_key), ['101'], 'only a number outside the table can be a row');
+  saveWords(db, [{ word: '16', dev: 'ग़लत' }, { word: '7', dev: 'ग़लत' }], 'owner');
+  const got = resolveUnits(db, [{ id: 'u', text: '16 7 101' }], 'zonos').units[0].tokens.map((t) => t.dev);
+  assert.deepEqual(got.slice(0, 2), ['सोलह', 'सात'], 'the table wins over any row');
+  assert.equal(got[2], 'एक सौ एक');
+});
+
+test('the builder keys every pair the way the lookup does (symbols stay on the word), and leaves the table numbers out', () => {
+  const root = scratch('reels2');
+  write(path.join(root, 'r1', 'research', 'script_v1.md'), '1. Use C++ and 100% now\n2. Say 7 apk\n');
+  write(path.join(root, 'r1', 'voice', 'job-inputs', 'units_v1.json'), JSON.stringify({ units: [
+    { id: 'u01', text: 'यूज़ सी++ और 100% अभी', lines: [1] },
+    { id: 'u02', text: 'कहो सात एपीके', lines: [2] },
+  ] }));
+  const seed = buildSeed(root);
+  const keys = seed.pairs.map((p) => p.rom);
+  assert.ok(keys.includes('c++') && keys.includes('100%'), keys.join(' '));
+  assert.ok(!keys.includes('c'), 'the plus signs are not stripped from the key');
+  assert.ok(!keys.includes('7'), 'a number from the table is no seed key');
+  assert.ok(keys.includes('apk'));
+  for (const k of keys) assert.equal(k, wordKey(k), 'a key is its own wordKey');
 });

@@ -59,7 +59,7 @@ export function resolveUnits(db, units, engine) {
     ...u,
     tokens: lists[at].flatMap(({ word, key }) => {
       const row = found.get(key);
-      const dev = row?.dev ?? numberWord(key);
+      const dev = numberWord(key) ?? row?.dev; // the fixed table wins over any row for 0 to 100
       if (row?.readings > 1 && !twoReadings.has(key)) twoReadings.set(key, { key, word: splitWord(word).core });
       if (dev) return [{ dev, rom: word }];
       const seen = unknown.get(key) ?? { key, word: splitWord(word).core, uses: 0, unitIds: [], firstLine: at + 1, tooLong: key.length > MAX_WORD_LENGTH };

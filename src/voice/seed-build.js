@@ -7,11 +7,14 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { AppError } from '../core/errors.js';
 import { insideDir } from '../core/safe-paths.js';
+import { scriptWords, splitWord } from './dictionary.js';
+import { numberWord } from './numbers-hi.js';
 
 export const SEED_NAME = 'voice-dictionary-seed.json';
-const EDGE = /^[^\p{L}\p{N}ऀ-ॿ]+|[^\p{L}\p{N}ऀ-ॿ़]+$/gu;
 const DANDA = /[।॥]/g;
-const words = (t) => String(t ?? '').split(/\s+/).map((w) => w.replace(DANDA, '').replace(EDGE, '')).filter(Boolean);
+// Both sides are cut into words the way the lookup does it (dictionary.js), so a key here is a key there.
+const romWords = (t) => scriptWords(t).map(({ key }) => key);
+const devWords = (t) => scriptWords(String(t ?? '').replace(DANDA, '')).map(({ word }) => splitWord(word).core);
 const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 const listDir = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir) : []);
 
@@ -55,7 +58,8 @@ export function buildSeed(reelsDir) {
   const stats = { reels: 0, filesTried: 0, linesTried: 0, linesAligned: 0, wordsAligned: 0 };
   const pairs = new Map();
   const add = (rom, dev) => {
-    const key = rom.toLowerCase();
+    if (numberWord(rom)) return; // 0 to 100 come from the fixed table, never from the seed
+    const key = rom;
     const counts = pairs.get(key) ?? new Map();
     counts.set(dev, (counts.get(dev) ?? 0) + 1);
     pairs.set(key, counts);
@@ -77,8 +81,8 @@ export function buildSeed(reelsDir) {
         const romLine = scripts.map((m) => m.get(n)).find(Boolean);
         if (!romLine) continue;
         stats.linesTried += 1;
-        const rom = words(romLine);
-        const dev = words(texts.join(' '));
+        const rom = romWords(romLine);
+        const dev = devWords(texts.join(' '));
         if (rom.length !== dev.length) continue;
         stats.linesAligned += 1;
         stats.wordsAligned += rom.length;
