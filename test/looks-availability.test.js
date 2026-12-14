@@ -32,7 +32,7 @@ test('availability: a blocked disk stops every look that renders, with the C: wo
   for (const key of RENDERING.filter((k) => k !== 'screen' && k !== '3d')) {
     assert.equal(out[key].available, false, key);
     assert.equal(out[key].waits, 'disk', key);
-    assert.match(out[key].reason, /^C: is low \(about 1\.4 GB free, a render needs 3 GB\)\.$/, key);
+    assert.match(out[key].reason, /^The main drive is low \(about 1\.4 GB free, a video needs 3 GB\)\.$/, key);
     assert.ok(out[key].fix.length > 10, key);
   }
   assert.equal(out.face.available, true);
@@ -41,7 +41,7 @@ test('availability: a blocked disk stops every look that renders, with the C: wo
 
 test('availability: a blocked disk with no number in its message still says C: is low', () => {
   const out = run({ checks: swap('disk', check('disk', 'block', 'The disk is nearly full')) });
-  assert.equal(out.clip.reason, 'C: is low (a render needs 3 GB).');
+  assert.equal(out.clip.reason, 'The main drive is low (a video needs 3 GB).');
 });
 
 test('availability: a disk that could not be read or checked is "not checked", never ready', () => {
@@ -62,8 +62,8 @@ test('availability: D: not connected stops 3D and Paper drawing only, with a Plu
   for (const key of ['3d', 'riso']) {
     assert.equal(out[key].available, false, key);
     assert.equal(out[key].waits, 'drive', key);
-    assert.equal(out[key].reason, 'The D: drive is not connected.', key);
-    assert.match(out[key].fix, /Plug in the D: drive/, key);
+    assert.equal(out[key].reason, 'The second drive is not connected.', key);
+    assert.match(out[key].fix, /Plug in the second drive/, key);
   }
   for (const key of ['face', 'text', 'screen', 'clip']) assert.equal(out[key].available, true, key);
 });
@@ -113,7 +113,7 @@ test('availability: 3D needs to be switched on, set up, and its tools found', ()
   assert.equal(missing['3d'].available, false);
   assert.equal(missing['3d'].waits, 'setup');
   assert.match(missing['3d'].reason, /Chrome/);
-  assert.match(missing['3d'].reason, /Python/);
+  assert.match(missing['3d'].reason, /the script tool/);
   assert.doesNotMatch(missing['3d'].reason, /rhubarb/i);
   const unknown = run({ signals: { ...SIGNALS, engineMissing: null } });
   assert.equal(unknown['3d'].available, null);

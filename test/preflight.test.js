@@ -33,9 +33,8 @@ test('second drive: a configured D: path that is missing warns "D: is not connec
   assert.equal(missing.length, 1);
   assert.equal(missing[0].id, 'drive-d');
   assert.equal(missing[0].level, 'warn');
-  assert.equal(missing[0].message, 'D: is not connected');
-  assert.match(missing[0].fix, /reelEngineScratchDir/);
-  assert.match(missing[0].fix, /zonosDir/);
+  assert.equal(missing[0].message, 'The second drive is not connected');
+  assert.match(missing[0].fix, /^Plug in the second drive\./);
   assert.equal(driveChecks({ tools, dataDir: 'C:\\app\\data', exists: () => true })[0].level, 'ok');
   assert.deepEqual(driveChecks({ tools: { pythonExe: 'C:\\py.exe' }, dataDir: 'C:\\app\\data', exists: () => true }), []);
 });
@@ -44,13 +43,14 @@ test('tools: FFmpeg missing blocks; Whisper and ZONOS missing warn with the fix'
   assert.equal(ffmpegCheck({ version: () => 'ffmpeg version 8.0' }).level, 'ok');
   const ff = ffmpegCheck({ version: () => null });
   assert.equal(ff.level, 'block');
-  assert.match(ff.fix, /setup\.ps1/);
+  assert.equal(ff.message, 'The video tools are missing, so videos cannot be made');
+  assert.equal(ff.fix, 'Run the setup again.');
   assert.equal(whisperCheck({ ready: () => true }).level, 'ok');
   assert.equal(whisperCheck({ ready: () => false }).level, 'warn');
   assert.equal(zonosCheck({ zonos: () => ({ missing: [] }) }).level, 'ok');
   const z = zonosCheck({ zonos: () => ({ missing: ['ZONOS is not set up on this PC (zonosDir in data\\local-tools.json)'] }) });
   assert.equal(z.level, 'warn');
-  assert.match(z.message, /ZONOS is not set up/);
+  assert.match(z.message, /cloned voice is not set up/);
 });
 
 test('tokens: expired blocks, ending within 7 days warns, YouTube is judged by its error only, token values never shown', () => {

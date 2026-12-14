@@ -261,7 +261,7 @@ test('Real screen with no page to show, or with C: blocked: 409 look_unavailable
   disk.setLook('s1', 'screen');
   const b = await disk.remake('s1');
   assert.deepEqual([b.status, b.body.error.code], [409, 'look_unavailable']);
-  assert.match(b.body.error.message, /C: is low/);
+  assert.match(b.body.error.message, /main drive is low/);
   assert.equal((await disk.remake('s1', { look: 'text' })).status, 200, 'Text card needs no disk');
   assert.deepEqual([...noPage.jobs(), ...disk.jobs()], []);
 });

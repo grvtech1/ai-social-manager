@@ -18,6 +18,7 @@ export const AI_FAIL_WARN = 3;
 export const AI_FAIL_WARN_SHARE = 0.2;
 const AI_WINDOW_MS = 86_400_000;
 const DRIVE = /^([A-Za-z]):[\\/]/;
+const DISK_FIX = 'Free some space: clean up old files in Operations, or empty Downloads and the recycle bin. Making a video needs up to 3 GB, and making videos waits until then.';
 
 const check = (id, level, message, fix = '') => Object.freeze({ id, ok: level === 'ok', level, message, fix: level === 'ok' ? '' : fix });
 const gb = (bytes) => (bytes / 1e9).toFixed(1);
@@ -27,12 +28,12 @@ export function diskCheck({ dir, statfs }) {
   try {
     assertDiskSpace(dir, { statfs });
   } catch (err) {
-    return check('disk', 'block', err.message, `${err.hint} Renders are blocked until then.`);
+    return check('disk', 'block', err.message, DISK_FIX);
   }
   let free = Number.NaN;
   try { const s = statfs(dir); free = Number(s.bavail) * Number(s.bsize); } catch { /* unknown below */ }
   if (!Number.isFinite(free)) return check('disk', 'warn', 'Free disk space could not be read', 'Check the disk in Windows Explorer.');
-  return check('disk', 'ok', `Disk: ${gb(free)} GB free (a render needs ${gb(MIN_FREE_BYTES)} GB)`);
+  return check('disk', 'ok', `Disk: ${gb(free)} GB free (making a video needs ${gb(MIN_FREE_BYTES)} GB)`);
 }
 
 /** Each other drive named in data/local-tools.json (D: for scratch, ZONOS ...): connected or not, and what needs it. */
@@ -43,28 +44,28 @@ export function driveChecks({ tools, dataDir, exists }) {
     .map(([k, v]) => [DRIVE.exec(v)[1].toUpperCase(), k])
     .filter(([d]) => d !== home)
     .reduce((acc, [d, k]) => ({ ...acc, [d]: [...(acc[d] ?? []), k] }), {});
-  return Object.entries(byDrive).map(([d, keys]) => (exists(`${d}:\\`)
-    ? check(`drive-${d.toLowerCase()}`, 'ok', `${d}: is connected`)
-    : check(`drive-${d.toLowerCase()}`, 'warn', `${d}: is not connected`, `Plug in the ${d}: drive. Until then these cannot run: ${keys.join(', ')} (data\\local-tools.json).`)));
+  return Object.entries(byDrive).map(([d]) => (exists(`${d}:\\`)
+    ? check(`drive-${d.toLowerCase()}`, 'ok', 'The second drive is connected')
+    : check(`drive-${d.toLowerCase()}`, 'warn', 'The second drive is not connected', 'Plug in the second drive. Until then some video and voice tools cannot run.')));
 }
 
 export function ffmpegCheck({ version }) {
   return version()
-    ? check('ffmpeg', 'ok', 'FFmpeg is ready')
-    : check('ffmpeg', 'block', 'The video tools (FFmpeg) are missing, so videos cannot be made', 'Run scripts\\setup.ps1 to fix it.');
+    ? check('ffmpeg', 'ok', 'The video tools are ready')
+    : check('ffmpeg', 'block', 'The video tools are missing, so videos cannot be made', 'Run the setup again.');
 }
 
 export function whisperCheck({ ready }) {
   return ready()
-    ? check('whisper', 'ok', 'Offline Whisper is ready')
-    : check('whisper', 'warn', 'Offline Whisper is not set up', 'Name its Python and model folder (fasterWhisperPython, fasterWhisperModelDir) in data\\local-tools.json.');
+    ? check('whisper', 'ok', 'Offline speech reading is ready')
+    : check('whisper', 'warn', 'Offline speech reading is not set up', 'Set its program and model folder in the tools file of the app.');
 }
 
 export function zonosCheck({ zonos }) {
   const { missing } = zonos();
   return missing.length
-    ? check('zonos', 'warn', missing.join('; '), 'Set zonosDir and risoVoiceRefDir in data\\local-tools.json; if they are on D:, connect it.')
-    : check('zonos', 'ok', 'ZONOS voice is ready');
+    ? check('zonos', 'warn', 'Your cloned voice is not set up on this PC', 'Check the voice files and your voice clip in the tools file of the app. If they are on the second drive, connect it.')
+    : check('zonos', 'ok', 'Your cloned voice is ready');
 }
 
 function firstSentence(text) {

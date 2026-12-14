@@ -386,7 +386,7 @@ test('availability: the switch off, no pack or no D: drive each say why, in plai
   assert.deepEqual([off.available, noPack.available, noDrive.available], [false, false, false]);
   assert.match(off.reason, /switched off/);
   assert.match(noPack.reason, /No Paper drawing pack/);
-  assert.match(noDrive.reason, /D: drive is not connected/);
+  assert.match(noDrive.reason, /second drive is not connected/);
   assert.equal(noDrive.waits, 'drive');
   for (const a of [off, noPack, noDrive]) assert.ok(a.fix.length > 5);
 });

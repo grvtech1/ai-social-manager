@@ -18,7 +18,7 @@ const COULD_NOT = /could not be (checked|read)/i; // how the preflight words a c
 export const SHOT_ADAPTERS = Object.freeze(['face', 'text', 'screen', 'clip', 'riso', '3d']); // the looks that have a shot maker (D3, D5, D6, D7)
 export const VIDEO_LOOKS = Object.freeze(['face', 'text', 'screen', 'clip']); // the looks Next: Post can put into the video; a maker alone (3D, Paper) does not add a look here
 const FREE_GB = /\(([\d.]+) GB free\)/;
-const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'Puppeteer', python: 'Python', rhubarb: 'Rhubarb (the mouth timing tool)', rig: 'the presenter rig' });
+const TOOL_WORDS = Object.freeze({ chrome: 'Chrome', puppeteer: 'the page tool', python: 'the script tool', rhubarb: 'the mouth timing tool', rig: 'the presenter rig' });
 
 const bad = (reason, fix, waits = 'setup') => ({ state: 'bad', reason, fix, waits });
 const unknown = (what) => ({ state: 'unknown', reason: `This look was not checked: ${what}.`, fix: 'Reload this page to check again.', waits: 'none' });
@@ -35,11 +35,11 @@ function checkState(checks, id, group = id) {
 
 function diskRule({ checks }) {
   const disk = checkState(checks, 'disk');
-  if (disk.state === 'unknown' || disk.state === 'absent') return unknown('the free space on C: could not be read');
+  if (disk.state === 'unknown' || disk.state === 'absent') return unknown('the free space on the main drive could not be read');
   if (disk.state !== 'block') return null;
   const gb = FREE_GB.exec(disk.message)?.[1];
-  return bad(`C: is low (${gb ? `about ${gb} GB free, a` : 'a'} render needs ${DISK_NEED_GB} GB).`,
-    'Free some space on C: (empty the Recycle Bin or delete old downloads). Renders wait until then.', 'disk');
+  return bad(`The main drive is low (${gb ? `about ${gb} GB free, a` : 'a'} video needs ${DISK_NEED_GB} GB).`,
+    'Free some space on the main drive (empty the Recycle Bin or delete old downloads). Making videos waits until then.', 'disk');
 }
 
 /** A small job (a page capture, a 3D preview): a disk blocked for renders still allows it while `needGb` is free. */
@@ -48,17 +48,17 @@ const smallDiskRule = (needGb, what) => ({ checks }) => {
   if (disk.state !== 'block') return diskRule({ checks });
   const gb = Number(FREE_GB.exec(disk.message)?.[1]);
   if (Number.isFinite(gb) && gb >= needGb) return null;
-  return bad(`C: is low (${Number.isFinite(gb) ? `about ${gb} GB free, a` : 'a'} ${what} needs ${needGb} GB).`,
-    'Free some space on C: (empty the Recycle Bin or delete old downloads).', 'disk');
+  return bad(`The main drive is low (${Number.isFinite(gb) ? `about ${gb} GB free, a` : 'a'} ${what} needs ${needGb} GB).`,
+    'Free some space on the main drive (empty the Recycle Bin or delete old downloads).', 'disk');
 };
 const captureDiskRule = smallDiskRule(CAPTURE_NEED_GB, 'page capture');
 const previewDiskRule = smallDiskRule(PREVIEW_NEED_GB, '3D preview');
 
 function driveRule({ checks }) {
   const drive = checkState(checks, 'drive-d', 'drive');
-  if (drive.state === 'unknown') return unknown('the D: drive could not be checked');
+  if (drive.state === 'unknown') return unknown('the second drive could not be checked');
   if (drive.state === 'absent' || drive.state === 'ok') return null;
-  return bad('The D: drive is not connected.', 'Plug in the D: drive.', 'drive');
+  return bad('The second drive is not connected.', 'Plug in the second drive.', 'drive');
 }
 
 function kaggleRule({ checks, signals }) {
