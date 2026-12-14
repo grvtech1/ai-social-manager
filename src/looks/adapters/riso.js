@@ -17,7 +17,7 @@ export const MAKE_TEXT = 'Makes the Paper drawings for the whole video (one run)
 const STATE = Object.freeze({ queued: 'queued', running: 'making' });
 const ALIVE = ['queued', 'running', 'paused'];
 const FIX = 'Try again, or choose another look for this shot.';
-const GONE = Object.freeze({ message: 'The picture of this shot is gone.', fix: 'Plug in the D: drive if it is out, or make the Paper drawings again.' });
+const GONE = Object.freeze({ message: 'The picture of this shot is gone.', fix: 'Plug in the second drive if it is out, or make the Paper drawings again.' });
 const STOPPED = Object.freeze({ message: 'The Paper drawing run stopped. Make it again.', fix: 'Press Make it again to start the run once more.' });
 const NO_WORDS = Object.freeze({ message: 'This line has no spoken words, so it has no Paper drawing.', fix: 'Choose another look for this line.' });
 // The words of start.js are for the older Riso screen; here the look is called Paper drawing.

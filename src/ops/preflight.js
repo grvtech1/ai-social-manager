@@ -18,6 +18,14 @@ export const AI_FAIL_WARN = 3;
 export const AI_FAIL_WARN_SHARE = 0.2;
 const AI_WINDOW_MS = 86_400_000;
 const DRIVE = /^([A-Za-z]):[\\/]/;
+const ORDINALS = Object.freeze(['second', 'third', 'fourth', 'fifth', 'sixth']);
+// What each check is called when it could not run (the reason goes to the log, never to the screen).
+const CHECK_LABELS = Object.freeze({
+  disk: 'Free space', drive: 'The extra drives', ffmpeg: 'The video tools', whisper: 'Speech reading', zonos: 'Your cloned voice',
+  tokens: 'Account sign-ins', kaggle: 'The Kaggle hours', ai: 'AI calls',
+});
+const TOOLS_FILE = 'the tools file of the app';
+const DISK_FIX = 'Free some space: clean up old files in Operations, or empty Downloads and the recycle bin. Making a video needs up to 3 GB, and making videos waits until then.';
 
 const check = (id, level, message, fix = '') => Object.freeze({ id, ok: level === 'ok', level, message, fix: level === 'ok' ? '' : fix });
 const gb = (bytes) => (bytes / 1e9).toFixed(1);
@@ -27,44 +35,59 @@ export function diskCheck({ dir, statfs }) {
   try {
     assertDiskSpace(dir, { statfs });
   } catch (err) {
-    return check('disk', 'block', err.message, `${err.hint} Renders are blocked until then.`);
+    return check('disk', 'block', err.message, DISK_FIX);
   }
   let free = Number.NaN;
   try { const s = statfs(dir); free = Number(s.bavail) * Number(s.bsize); } catch { /* unknown below */ }
   if (!Number.isFinite(free)) return check('disk', 'warn', 'Free disk space could not be read', 'Check the disk in Windows Explorer.');
-  return check('disk', 'ok', `Disk: ${gb(free)} GB free (a render needs ${gb(MIN_FREE_BYTES)} GB)`);
+  return check('disk', 'ok', `Disk: ${gb(free)} GB free (making a video needs ${gb(MIN_FREE_BYTES)} GB)`);
 }
 
-/** Each other drive named in data/local-tools.json (D: for scratch, ZONOS ...): connected or not, and what needs it. */
+/**
+ * Each other drive named in data/local-tools.json (D: for scratch, ZONOS ...): connected or not. The rows say "the second
+ * drive", "the third drive" in letter order (no letter or path is shown); the id keeps the letter (drive-d).
+ */
 export function driveChecks({ tools, dataDir, exists }) {
   const home = DRIVE.exec(`${dataDir}\\`)?.[1]?.toUpperCase();
-  const byDrive = Object.entries(tools)
-    .filter(([, v]) => typeof v === 'string' && DRIVE.test(v))
-    .map(([k, v]) => [DRIVE.exec(v)[1].toUpperCase(), k])
-    .filter(([d]) => d !== home)
-    .reduce((acc, [d, k]) => ({ ...acc, [d]: [...(acc[d] ?? []), k] }), {});
-  return Object.entries(byDrive).map(([d, keys]) => (exists(`${d}:\\`)
-    ? check(`drive-${d.toLowerCase()}`, 'ok', `${d}: is connected`)
-    : check(`drive-${d.toLowerCase()}`, 'warn', `${d}: is not connected`, `Plug in the ${d}: drive. Until then these cannot run: ${keys.join(', ')} (data\\local-tools.json).`)));
+  const letters = [...new Set(Object.values(tools)
+    .filter((v) => typeof v === 'string' && DRIVE.test(v))
+    .map((v) => DRIVE.exec(v)[1].toUpperCase())
+    .filter((d) => d !== home))].sort();
+  return letters.map((d, i) => {
+    const id = `drive-${d.toLowerCase()}`;
+    const name = `The ${ORDINALS[i] ?? 'next'} drive`;
+    return exists(`${d}:\\`)
+      ? check(id, 'ok', `${name} is connected`)
+      : check(id, 'warn', `${name} is not connected`, `Plug in ${name.toLowerCase()}. Until then some video and voice tools cannot run.`);
+  });
 }
 
 export function ffmpegCheck({ version }) {
   return version()
-    ? check('ffmpeg', 'ok', 'FFmpeg is ready')
-    : check('ffmpeg', 'block', 'The video tools (FFmpeg) are missing, so videos cannot be made', 'Run scripts\\setup.ps1 to fix it.');
+    ? check('ffmpeg', 'ok', 'The video tools are ready')
+    : check('ffmpeg', 'block', 'The video tools are missing, so videos cannot be made', 'Run the app setup again: the same setup step you ran when you first installed the app.');
 }
 
 export function whisperCheck({ ready }) {
   return ready()
-    ? check('whisper', 'ok', 'Offline Whisper is ready')
-    : check('whisper', 'warn', 'Offline Whisper is not set up', 'Name its Python and model folder (fasterWhisperPython, fasterWhisperModelDir) in data\\local-tools.json.');
+    ? check('whisper', 'ok', 'Offline speech reading is ready')
+    : check('whisper', 'warn', 'Offline speech reading is not set up', 'Set its program and model folder in the tools file of the app.');
 }
 
+const VOICE_ROWS = Object.freeze({
+  engine: ['The voice engine files are missing on this PC', 'voice folder'],
+  clip: ['Your voice clip was not found', 'voice clip folder'],
+  both: ['The voice engine files and your voice clip are missing on this PC', 'voice folders'],
+  unknown: ['Your cloned voice is not set up on this PC', 'voice folders'],
+});
+
+/** Which part is missing comes from the file checks (engineMissing, refMissing), never from the words of a message. */
 export function zonosCheck({ zonos }) {
-  const { missing } = zonos();
-  return missing.length
-    ? check('zonos', 'warn', missing.join('; '), 'Set zonosDir and risoVoiceRefDir in data\\local-tools.json; if they are on D:, connect it.')
-    : check('zonos', 'ok', 'ZONOS voice is ready');
+  const { missing, engineMissing, refMissing } = zonos();
+  if (!missing.length) return check('zonos', 'ok', 'Your cloned voice is ready');
+  const key = engineMissing && refMissing ? 'both' : (engineMissing ? 'engine' : (refMissing ? 'clip' : 'unknown'));
+  const [message, folder] = VOICE_ROWS[key];
+  return check('zonos', 'warn', message, `Check the ${folder} in ${TOOLS_FILE}. If it is on the second drive, connect that drive.`);
 }
 
 function firstSentence(text) {
@@ -125,7 +148,7 @@ function safe(id, fn, log) {
     return Array.isArray(out) ? out : [out];
   } catch (err) {
     log.warn(`preflight: the ${id} check failed (${err.message})`);
-    return [check(id, 'warn', `${id[0].toUpperCase()}${id.slice(1)} could not be checked`, 'See the app log for the reason.')];
+    return [check(id, 'warn', `${CHECK_LABELS[id] ?? 'A setup check'} could not be checked`, 'Restart the app and check again.')];
   }
 }
 

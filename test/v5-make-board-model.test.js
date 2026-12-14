@@ -55,8 +55,8 @@ test('paused (waits for D: or space on C:): "Waiting" with the server\'s reason,
   assert.equal(card.status.detail, 'Waits for the D: drive.');
   assert.equal(card.status.action, undefined, 'no Try again while paused');
   const plain = shotCards(variant((m) => { Object.assign(shot(m, 'l7'), { state: 'paused', progress: null }); delete shot(m, 'l7').error; return m; }))[6];
-  assert.equal(plain.status.detail, 'Waits for the D: drive or free space on C:.');
-  assert.equal(plain.status.label, 'Waiting: Waits for the D: drive or free space on C:.');
+  assert.equal(plain.status.detail, 'Waits for the second drive or free space on the main drive.');
+  assert.equal(plain.status.label, 'Waiting: Waits for the second drive or free space on the main drive.');
   assert.equal(hasActiveShot(variant((m) => { m.shots.forEach((s) => { s.state = s.lineId === 'l7' ? 'paused' : 'ready'; }); return m; })), true, 'a paused job can start any moment');
 });
 
@@ -117,7 +117,7 @@ test('a heavy look that cannot be made now waits for D: or Kaggle, with the reas
     m.availability['3d'] = { available: false, reason: 'The D: drive is not connected.', fix: 'Plug in the D: drive.', waits: 'drive' };
     return m;
   });
-  assert.equal(shotCards(drive)[1].status.title, 'Waits for the D: drive');
+  assert.equal(shotCards(drive)[1].status.title, 'Waits for the second drive');
 });
 
 test('gone says "plug in D:" when D: is out', () => {
@@ -128,7 +128,7 @@ test('gone says "plug in D:" when D: is out', () => {
   });
   const card = shotCards(make)[1];
   assert.equal(card.kind, 'gone');
-  assert.equal(card.status.title, 'Preview is gone: plug in D:');
+  assert.equal(card.status.title, 'Preview is gone: plug in the second drive');
   assert.equal(card.status.fix, 'Plug in the D: drive.');
 });
 

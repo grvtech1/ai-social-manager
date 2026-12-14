@@ -10,8 +10,10 @@ const isFile = (p) => { try { return !isNetworkPath(p) && path.isAbsolute(p) && 
 export function zonosTools() {
   const { zonosDir, risoVoiceRefDir } = localTools();
   const t = { exe: path.join(zonosDir, 'bin', 'llama-tts.exe'), model: path.join(zonosDir, 'ZONOS3-Mini-AD-Q4_K_M.gguf'), mmproj: path.join(zonosDir, 'mmproj.gguf'), ref: path.join(risoVoiceRefDir, 'ref_plus.wav') };
-  return { ...t, missing: [
-    ...([t.exe, t.model, t.mmproj].every(isFile) ? [] : ['ZONOS is not set up on this PC (zonosDir in data\\local-tools.json)']),
-    ...(isFile(t.ref) ? [] : ['Your voice clip ref_plus.wav was not found (risoVoiceRefDir in data\\local-tools.json)']),
+  const engineMissing = ![t.exe, t.model, t.mmproj].every(isFile);
+  const refMissing = !isFile(t.ref);
+  return { ...t, engineMissing, refMissing, missing: [
+    ...(engineMissing ? ['ZONOS is not set up on this PC (zonosDir in data\\local-tools.json)'] : []),
+    ...(refMissing ? ['Your voice clip ref_plus.wav was not found (risoVoiceRefDir in data\\local-tools.json)'] : []),
   ] };
 }

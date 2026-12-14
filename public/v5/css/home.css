@@ -1,8 +1,14 @@
 /* App v5 Home: preflight band, prompt, looks, board. Every inline style of the mock is a class here. */
 .wrap { max-width: 1240px; margin: 0 auto; padding: 0 28px 40px; }
 
-/* preflight band: block rows in the warning yellow, warn rows lighter */
-.band { display: grid; gap: 6px; }
+/* preflight band: one small chip that opens the list; block rows in the warning yellow, warn rows lighter */
+.band { display: block; margin-top: 12px; }
+.band-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 700; color: var(--warn-ink); cursor: pointer; list-style: none; }
+.band-chip::-webkit-details-marker { display: none; }
+.band-chip .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.band-chip.warn { background: var(--warn-soft); border: 1px solid var(--warn-soft-line); }
+.band-chip.block { background: var(--warn-bg); border: 2px solid var(--warn-strong); color: var(--warn-strong); }
+.band-list { display: grid; gap: 6px; margin-top: 8px; }
 .band-row { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 14px; font-size: 13.5px; }
 .band-row.block { background: var(--warn-bg); color: var(--warn-ink); }
 .band-row.block b { color: var(--warn-strong); }

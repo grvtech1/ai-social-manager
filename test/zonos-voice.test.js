@@ -94,6 +94,7 @@ test('engineStatus: zonos says what is missing on this PC', () => {
 test('zonosTools: a network path is never used', () => {
   fs.writeFileSync(path.join(paths.data, 'local-tools.json'), JSON.stringify({ zonosDir: '\\\\evil\\share', risoVoiceRefDir: '//evil/share' }));
   assert.ok(zonosTools().missing.length >= 2);
+  assert.ok(zonosTools().engineMissing && zonosTools().refMissing, 'the flags say which part is missing');
   uninstall();
 });
 

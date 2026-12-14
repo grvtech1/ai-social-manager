@@ -27,6 +27,16 @@ export async function mount(view) {
     shellState.patch({ needs: rows.length });
   });
 
+  // The top bar's "N things need you" link leads here: open the list and put focus on its chip.
+  const openSetup = (ev) => {
+    if (!ev.target.closest?.('a[href="#preflight"]')) return;
+    const band = $('preflight');
+    if (!band) return;
+    band.open = true;
+    band.querySelector('summary')?.focus();
+  };
+  document.addEventListener('click', openSetup);
+
   // ---- board ----
   const appData = getAppData();
   let expanded = [];
@@ -107,5 +117,6 @@ export async function mount(view) {
     stopData();
     stopSearch();
     stopJobs();
+    document.removeEventListener('click', openSetup);
   };
 }
