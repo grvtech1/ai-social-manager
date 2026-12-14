@@ -208,7 +208,7 @@ test('a check that cannot run says so in plain words, with no tool name (and kee
   const boom = () => { throw new Error('secret detail'); };
   const rows = runPreflight({
     db: { all: boom }, settings: { publishing: { timezone: 'UTC' } }, log: { warn: () => {} },
-    deps: { tools: { zonosDir: 'D:\\z' }, exists: boom, ffmpegVersion: boom, whisperReady: boom, zonos: boom, kaggleUsage: boom },
+    deps: { dataDir: 'C:\\app\\data', statfs: () => ({ bavail: 1e9, bsize: 4096 }), tools: { zonosDir: 'D:\\z' }, exists: boom, ffmpegVersion: boom, whisperReady: boom, zonos: boom, kaggleUsage: boom },
   });
   const by = Object.fromEntries(rows.map((r) => [r.id, r]));
   const labels = { drive: 'The extra drives', ffmpeg: 'The video tools', whisper: 'Speech reading', zonos: 'Your cloned voice', tokens: 'Account sign-ins', kaggle: 'The Kaggle hours' };

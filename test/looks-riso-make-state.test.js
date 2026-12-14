@@ -83,13 +83,13 @@ test('a finished Paper step with its stills: "ready" with the preview of the lin
   }
 });
 
-test('a finished step whose pictures are not there (D: out): "gone" with a Fix', async () => {
+test('a finished step whose pictures are not there (second drive out): "gone" with a Fix', async () => {
   const w = world();
   updateStep(w.db, w.run.runRef, { status: 'done', resultJson: { count: 4 } });
   const s = await w.shot('s1');
   assert.equal(s.state, 'gone');
   assert.equal(s.previewUrl, null);
-  assert.ok(s.error.message.length > 0 && /D:/.test(s.error.fix));
+  assert.ok(s.error.message.length > 0 && /second drive/.test(s.error.fix));
 });
 
 test('a failed step: "failed" with the plain error and a Fix; a stopped run says so', async () => {
