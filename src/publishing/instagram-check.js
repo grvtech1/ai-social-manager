@@ -5,7 +5,7 @@
 import { request } from './http.js';
 import { IG_GRAPH } from './instagram.js';
 import { getAccount, saveAccount } from './oauth.js';
-import { metaFields, withMetaDetails } from './meta-details.js';
+import { metaFields, scrub, withMetaDetails } from './meta-details.js';
 import { MissingRequirementError } from '../core/errors.js';
 
 const DEAD_SUBCODES = new Set([458, 460, 463, 467]); // Meta's own "this token is dead" subcodes (app removed, password changed, session ended, ...)
@@ -21,7 +21,7 @@ async function askMe(token, version) {
   try {
     return await request(`${IG_GRAPH}/${version}/me?fields=user_id&access_token=${encodeURIComponent(token)}`, { timeoutMs: CHECK_TIMEOUT_MS });
   } catch (err) {
-    return { failed: `Instagram could not be reached (${String(err.message).slice(0, 80)})` };
+    return { failed: `Instagram could not be reached (${scrub(err.message, 80)})` };
   }
 }
 

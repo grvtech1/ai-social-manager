@@ -153,3 +153,17 @@ test('the script runs end to end on a copy under another name and leaves no fold
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the script refuses a hard link to another file (it could be the live database under another name)', async () => {
+  const file = await history();
+  const { dir, copy } = copyOf(file, 'copy.db');
+  const linked = path.join(dir, 'linked.db');
+  fs.linkSync(copy, linked);
+  try {
+    const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', SCRIPT, linked], { encoding: 'utf8' });
+    assert.equal(r.status, 2, r.stderr + r.stdout);
+    assert.match(r.stderr, /hard link/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

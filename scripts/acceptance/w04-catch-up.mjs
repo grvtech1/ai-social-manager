@@ -39,6 +39,9 @@ function refuseLive(file) {
   if (process.env.ASM_LIVE_DATA_DIR) lives.push(path.join(path.resolve(process.env.ASM_LIVE_DATA_DIR), 'app.db'));
   const byName = path.basename(file).toLowerCase() === 'app.db';
   const byPattern = /[\\/]ai-social-manager[\\/]data[\\/]/i.test(file);
+  // A hard link can be the live database under any name and in any folder: a real copy (VACUUM INTO) has one link only.
+  const linked = (() => { try { return fs.statSync(file).nlink > 1; } catch { return false; } })();
+  if (linked) setupFail(`refusing ${path.basename(file)}: it is a hard link to another file (it could be the live database). Make a real copy with VACUUM INTO.`);
   if (byName || hasMarker || byPattern || lives.some((l) => lower(l) === lower(file) || sameFile(file, l))) {
     setupFail(`refusing ${path.basename(file)}: it looks like the live database (its name, a LIVE marker beside it, or the live path). This script writes: make a copy (VACUUM INTO) under another name, in a folder of its own, and pass that.`);
   }
