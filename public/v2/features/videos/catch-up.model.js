@@ -1,7 +1,9 @@
 // A missed slot he may still post (W0.4 F3): the words and the button of one offer. The server decides what is offered and
 // checks the key again on the click; this only says it in plain English.
 import { STRINGS } from '../../strings/en.js';
-import { fmt } from '../../ui/button.js';
+// A model stays free of the DOM: ui/button.js pulls core/dom.js -> js/lib.js, which reads `document` when it loads, and
+// publishing.model.js (read by v5 screens and node tests) imports this file. So the tiny {key} filler lives here.
+const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 
 const T = STRINGS.videos.destinations.catchUp;
 const CLOCK = { hour: 'numeric', minute: '2-digit', hour12: true };
