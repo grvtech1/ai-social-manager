@@ -68,6 +68,7 @@ import { registerEditorDelivery } from './web/api-editor-delivery.js';
 import { registerRecordings } from './web/api-recordings.js';
 import { registerEditorAiPass } from './web/api-editor-ai-pass.js';
 import { registerFbVersion } from './web/api-fb-version.js';
+import { registerFacebookSwitch } from './web/api-fb-switch.js';
 import { registerMoves } from './web/api-moves.js';
 import { registerAnimatedRender } from './web/api-animated.js';
 import { registerEngineReels } from './web/api-engine-reels.js'; // R3-PORT
@@ -249,6 +250,7 @@ async function main() {
   registerRecordings(router, ctx); // P1C: recording-first videos
   registerEditorAiPass(router, ctx); // P1C: the AI first pass and "Undo AI edit"
   registerFbVersion(router, ctx);
+  registerFacebookSwitch(router, ctx); // W0.5: Post to Facebook on/off
   registerMoves(router, ctx); // Slice 8: /moves/* static + /api/content/:id/moves routes
   registerEngineReels(router, ctx); // R3-PORT
   registerRiso(router, ctx); // Phase 1: AI-andar-se series

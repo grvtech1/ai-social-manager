@@ -46,3 +46,10 @@ export function facebookEligibility(db) {
   const head = `Median views of the last ${ELIGIBILITY_POSTS} Facebook posts: ${mid}.`;
   return { enough: true, eligible, median: mid, message: eligible ? `${head} Eligible.` : `${head} Not eligible yet (needs at least ${ELIGIBLE_MEDIAN}).` };
 }
+
+/** Facebook posts that read "Skipped while Facebook was off", newest slot first (at most `limit`), with the full count. */
+export function listSkipped(db, { limit = 20 } = {}) {
+  const rows = db.all("SELECT * FROM posts WHERE platform = 'facebook' AND state IN ('scheduled', 'pending', 'missed') ORDER BY scheduled_at DESC")
+    .filter((p) => skippedWhileOff(db, p));
+  return { count: rows.length, posts: rows.slice(0, limit).map((p) => ({ id: p.id, contentId: p.content_id, scheduledAt: p.scheduled_at })) };
+}
