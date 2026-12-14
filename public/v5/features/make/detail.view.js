@@ -41,10 +41,13 @@ function shotBox(state, line) {
 }
 
 /** An AI clip line the script wrote no shot for: the box he writes what the clip shows in (above the Make button). */
-function shotTextBox(state, line, shotTexts) {
+function shotTextBox(state, line, shotTexts, shotNotes) {
   const shot = line.look === 'clip' ? shotOf(state, line.lineId, 'clip') : null;
   if (!shot?.needsShot || ['queued', 'making', 'paused'].includes(shot.state)) return '';
-  return html`<div class="mk-shottext"><label for="mk-shot-text">${M.clipShotLabel}</label>
+  // W1.4: kept typing came back. This box has no saved version (the words only go out with Make this shot), so the button clears it.
+  const note = shotNotes[line.lineId] === 'restored'
+    ? html`<div class="confirm draft-note" role="status"><b>${STRINGS.draft.restored}</b><div class="acts"><button type="button" class="btn sm" data-shotdraft="discard">${STRINGS.draft.discardTyping}</button></div></div>` : '';
+  return html`<div class="mk-shottext">${note}<label for="mk-shot-text">${M.clipShotLabel}</label>
 <p class="mk-why" id="mk-shot-hint">${M.clipShotHint}</p>
 <textarea id="mk-shot-text" class="mk-ta" rows="3" maxlength="1000" data-shottext="${line.lineId}" aria-describedby="mk-shot-hint"${offAttr(!state.canWrite)}>${shotTexts[line.lineId] ?? ''}</textarea></div>`;
 }
@@ -59,11 +62,11 @@ function watchLink(state, line) {
 const waitView = (wait) => (wait?.message
   ? html`<p class="mk-wait" role="status"><b>${M.waitTitle}</b> ${wait.message} <span class="mk-fix"><b>${M.state.fix}</b> ${wait.fix || M.fixGeneric}</span></p>` : '');
 
-function sideBox(state, line, { session, busy, error, remaking, shotTexts, wait }) {
+function sideBox(state, line, { session, busy, error, remaking, shotTexts, shotNotes, wait }) {
   const b = sideButtons(state, line, session);
   const phone = !state.canWrite;
   const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
-  return html`<div class="box mk-side">${shotTextBox(state, line, shotTexts)}
+  return html`<div class="box mk-side">${shotTextBox(state, line, shotTexts, shotNotes)}
 <button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remake.reason ? html` aria-describedby="mk-remake-why"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
 ${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remake.reason}</p>` : ''}${waitView(wait)}
 <button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>
@@ -73,11 +76,11 @@ ${watchLink(state, line)}<p class="mk-note">${b.note}</p>${b.makeNote ? html`<p 
 /** A failed change on this shot: what went wrong and a visible Fix. */
 export const errorView = (error) => (error?.message ? html`<p class="mk-err" role="alert">${icon('warn', { small: true })}<span>${error.message} <span class="mk-fix"><b>${M.state.fix}</b> ${error.fix || M.fixGeneric}</span></span></p>` : '');
 
-/** ui = { session: { changes, mixPickId }, busy, error ({ where: 'shot', message, fix }), remaking (lineId), shotTexts, wait ({ lineId, message, fix }) }. */
-export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null, shotTexts = {}, wait = null } = {}) {
+/** ui = { session: { changes, mixPickId }, busy, error ({ where: 'shot', message, fix }), remaking (lineId), shotTexts, shotNotes ({ lineId: 'restored' }), wait ({ lineId, message, fix }) }. */
+export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null, shotTexts = {}, shotNotes = {}, wait = null } = {}) {
   if (!line) return '';
   const mine = error?.where === 'shot' ? error : null;
   return html`<section class="mk-sel" aria-labelledby="mk-sel-h">${shotBox(state, line)}
 <div class="box mk-optbox"><h3>${M.showAs}</h3>${optionsView(optionTiles(state, line), { lang: state.lang, busy })}</div>
-${sideBox(state, line, { session, busy, error: mine, remaking, shotTexts, wait: wait?.lineId === line.lineId ? wait : null })}</section>`;
+${sideBox(state, line, { session, busy, error: mine, remaking, shotTexts, shotNotes, wait: wait?.lineId === line.lineId ? wait : null })}</section>`;
 }
