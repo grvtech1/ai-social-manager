@@ -67,4 +67,7 @@ test('research run: the "Galat hai" counts are read once per run, not once per t
   const after = new Map(db.all('SELECT id, score FROM topics WHERE id IN (' + open.map(() => '?').join(',') + ')', ...open.map((t) => t.id)).map((r) => [r.id, r.score]));
   const signals = loadSignals(db, NOW);
   for (const { id } of open) assert.equal(rescoreTopic(db, id, settings, { now: NOW, signals }), after.get(id), id);
+  // And the counts the run passed really lower a sibling of the dismissed topic (no counts = a higher score).
+  const without = open.map(({ id }) => rescoreTopic(db, id, settings, { now: NOW, signals, dismissCounts: {} }));
+  assert.ok(open.some(({ id }, i) => without[i] > after.get(id)), 'the "Galat hai" penalty applied to at least one topic');
 });
