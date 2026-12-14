@@ -51,6 +51,9 @@ export const makeApi = (api) => Object.freeze({
   // Takes back a Mix, One look or plan (P1B). The video's id is required (422 without it).
   undo: (id, pickId) => api('POST', `/api/ai-picks/${enc(pickId)}/undo?content=${enc(id)}`, {}),
   waveform: (assetId) => api('GET', `/api/assets/${enc(assetId)}/waveform`),
+  // W0.3: the words a ZONOS voice run stopped on ({ words, twoReadings, stopped }), and his spelling of them (makeAgain queues the voice again).
+  voiceWords: (id) => api('GET', `/api/voice-words/pending?contentId=${enc(id)}`),
+  saveVoiceWords: (id, words, makeAgain) => api('POST', '/api/voice-words', { words, ...(makeAgain ? { contentId: id, makeAgain: true } : {}) }),
 });
 
 /** { message, fix } for a failed call: the server's plain message, and its hint as the Fix (or a plain Fix when it gave none). */

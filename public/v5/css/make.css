@@ -154,6 +154,26 @@
 .mk-vfix { font-size: 12px; color: var(--ink2); }
 .mk-vfix b { color: var(--ink); }
 
+/* the words a ZONOS voice run stopped on: the list he fills in (W0.3) */
+.vw { margin-top: 12px; padding: 14px 16px; border-radius: 14px; background: var(--warn-soft); border: 1.5px solid var(--line); color: var(--ink); }
+.vw-title { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 15px; color: var(--warn-ink); }
+.vw-line { margin: 2px 0; font-size: 13px; color: var(--ink2); }
+.vw-line b { color: var(--ink); }
+.vw-ok { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--green); }
+.vw-table { width: 100%; margin: 10px 0; border-collapse: collapse; font-size: 13px; }
+.vw-table th, .vw-table td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.vw-table thead th { font-size: 12px; color: var(--muted); }
+.vw-word { font-weight: 700; overflow-wrap: anywhere; }
+.vw-times { width: 56px; }
+.vw-in { width: 100%; min-height: 44px; padding: 6px 10px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); font-size: 15px; }
+.vw-in[aria-invalid="true"] { border-color: var(--red); }
+.vw-in:disabled { background: var(--well); color: var(--muted); }
+.vw-sound .mk-err { margin-top: 6px; }
+.vw-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.vw-btn { min-height: 44px; }
+.vw .btn.y:not([disabled]) { background: var(--yellow); }
+.vw-readings { margin-top: 8px; }
+
 /* the selected shot: preview + line | Show this line as | side buttons */
 .mk-sel { display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr) 210px; gap: 16px; align-items: stretch; margin-top: 14px; }
 /* the shot card fills its height: a larger preview, and the preview + words centred in the card (never an empty bottom) */

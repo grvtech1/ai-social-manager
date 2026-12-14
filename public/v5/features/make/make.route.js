@@ -14,6 +14,7 @@ import { createPoller, createRefresher, afterFailure } from './make.poll.js';
 import { createDrawer } from './make.draw.js';
 import { createActions } from './make.actions.js';
 import { createPlayer } from './make.play.js';
+import { createVoiceWords } from './voice-words.actions.js';
 import { isOff } from './off.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
 import { createDraftWriter } from '../../core/draft-writer.js';
@@ -79,6 +80,7 @@ function createContext(view, id) {
   ctx.draw = () => ctx.drawer.draw();
   ctx.actions = createActions(ctx);
   ctx.player = createPlayer(ctx);
+  ctx.voiceWords = createVoiceWords(ctx);
   ctx.dispose = () => { box.alive = false; writer.flush(); stop.abort(); ctx.poller.stop(); ctx.player.dispose(); };
   return ctx;
 }
@@ -108,6 +110,7 @@ function createLoader(ctx) {
       ctx.draw();
       ctx.poller.resume(); // Try again after a stop starts the polling over
       loadWave(ctx);
+      ctx.voiceWords.load(); // W0.3: the words a ZONOS voice run stopped on (nothing when there are none)
     } catch (err) {
       if (ctx.alive()) ctx.view.innerHTML = String(errorView(fmt(M.loadFailed, { why: plainError(err) })));
     } finally {
@@ -134,6 +137,7 @@ function createEvents(ctx, loader) {
     remake: () => actions.remake(selectedLine(ctx.state, ctx.ui.selected).lineId), undo: () => actions.sideUndo(),
     rest: () => actions.makeRest(), plan: () => actions.plan(), 'one-cancel': closeOne,
     next: () => actions.next(), 'apply-confirm': () => actions.apply(true), 'apply-cancel': () => actions.cancelApply(),
+    'vw-save': () => ctx.voiceWords.save(), 'vw-dismiss': () => ctx.voiceWords.dismiss(),
   });
   function route(d) {
     if ('shot' in d) select(d.shot);
@@ -176,6 +180,8 @@ export async function mount(view, route) {
   view.addEventListener('input', (ev) => { // what he types in "What the clip shows" is kept for its line (no redraw)
     const box = ev.target.closest?.('[data-shottext]');
     if (box && ctx.state) ctx.actions.typeShot(box.dataset.shottext, box.value);
+    const word = ev.target.closest?.('[data-vw]'); // the spelling of a word the voice stopped on
+    if (word && ctx.state) ctx.voiceWords.type(word.dataset.vw, word.value);
   }, { signal: ctx.signal });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) ctx.poller.kick(); }, { signal: ctx.signal });
   window.addEventListener('pagehide', () => ctx.flushDrafts(), { signal: ctx.signal }); // the page is closing: keep the last words now

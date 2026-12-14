@@ -9,15 +9,16 @@ import { looksBarView } from './looks-bar.view.js';
 import { detailView } from './detail.view.js';
 import { stateView, bandsView } from './states.view.js';
 import { playView } from './play.view.js';
+import { voiceWordsView } from './voice-words.view.js';
 import { withRecapture } from './recapture.model.js';
 
 const M = STRINGS.make;
-const SHELL = String(html`<div class="wrap make-page"><div id="mk-top"></div><div id="mk-head"></div><div id="mk-bands"></div><div id="mk-looks"></div><div id="mk-board"></div><div id="mk-sel"></div><p class="mk-keys">${M.keys}</p><div id="mk-play"></div></div>`);
-const FOCUS_KEYS = ['shot', 'look', 'mode', 'one', 'act', 'undo', 'retry', 'seg', 'shottext'];
+const SHELL = String(html`<div class="wrap make-page"><div id="mk-top"></div><div id="mk-head"></div><div id="mk-bands"></div><div id="mk-looks"></div><div id="mk-board"></div><div id="mk-words"></div><div id="mk-sel"></div><p class="mk-keys">${M.keys}</p><div id="mk-play"></div></div>`);
+const FOCUS_KEYS = ['shot', 'look', 'mode', 'one', 'act', 'undo', 'retry', 'seg', 'shottext', 'vw'];
 const KEEP_SCROLL = ['.mk-scroll', '.mk-lookrow'];
 // When the focused control is gone after a redraw (the note's Undo after it ran), the focus goes to the slot's main control.
 const FALLBACK = Object.freeze({ '#mk-looks': '[data-mode="mix"]', '#mk-sel': '[data-act="remake"]', '#mk-head': '[data-act="play"]', '#mk-board': '.mk-shot[tabindex="0"]' });
-const OTHER_SLOTS = ['#mk-bands', '#mk-looks', '#mk-board', '#mk-sel', '#mk-play'];
+const OTHER_SLOTS = ['#mk-bands', '#mk-looks', '#mk-board', '#mk-words', '#mk-sel', '#mk-play'];
 
 /** A selector that finds the same control in the new markup (values escaped), or null. */
 export function focusKey(el) {
@@ -27,7 +28,7 @@ export function focusKey(el) {
   return k ? `[data-${k}="${CSS.escape(d[k])}"]` : null;
 }
 
-const TYPED = '[data-shottext]'; // the box "What the clip shows": its text is not in the markup he sees until the next redraw
+const TYPED = '[data-shottext],[data-vw]'; // the boxes he types in ("What the clip shows", the spelling of a word): the text is not in the markup until the next redraw
 /** The selection of the box he is typing in, or null for any other control. */
 function caretOf(el) {
   return el?.matches?.(TYPED) ? { start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection ?? 'none' } : null;
@@ -64,7 +65,8 @@ export function createDrawer(view, ctx) {
     into('#mk-head', headView(state, ui));
     into('#mk-bands', bandsView(state, ui));
     into('#mk-looks', looksBarView(state, ui));
-    into('#mk-board', boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks, busy: ui.busy }));
+    into('#mk-board', boardView(state, { selected: line?.lineId ?? null, peaks: ui.peaks, busy: ui.busy, words: ui.vw }));
+    into('#mk-words', voiceWordsView(ui.vw));
     into('#mk-sel', detailView(state, line, ui));
     into('#mk-play', ui.playOpen ? playView(state, { index: ui.playIndex, t: ui.playMarkT, playing: ui.playing }) : '');
     $('.mk-tl')?.classList.toggle('playing', ui.playOpen);

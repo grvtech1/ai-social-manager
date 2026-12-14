@@ -64,9 +64,9 @@ export function stripView(state, selected) {
   return html`<div class="mk-tl"><span class="mk-tlh">${M.timeline}</span><svg class="mk-strip" role="img" aria-label="${M.timelineAria}">${segs}<line class="mk-ph" id="mk-ph" x1="0%" x2="0%" y1="0" y2="100%"/></svg><span class="mk-tle">${end ? `0:00 – ${clockText(end)}` : ''}</span></div>`;
 }
 
-/** The storyboard box: the cards, the strip and the voice. ui = { selected, peaks, busy }. */
-export function boardView(state, { selected = null, peaks = null, busy = false } = {}) {
+/** The storyboard box: the cards, the strip and the voice. ui = { selected, peaks, busy, words (the stop-and-ask list state) }. */
+export function boardView(state, { selected = null, peaks = null, busy = false, words = null } = {}) {
   const cards = shotCards(state).map((c) => shotCardView(c, { selected: c.lineId === selected, lang: state.lang, canWrite: state.canWrite, busy }));
   return html`<section class="mk-board" aria-label="${M.boardAria}"><div class="mk-scroll"><ul class="mk-shots mk-n${Math.min(8, state.lines.length)}">${cards}</ul></div>
-${stripView(state, selected)}${voiceView(state, { peaks, selected })}</section>`;
+${stripView(state, selected)}${voiceView(state, { peaks, selected, words })}</section>`;
 }
