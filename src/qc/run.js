@@ -19,7 +19,7 @@ import { creatorReviewChecks } from './creator-review.js';
 import { captionClearanceCheck } from './caption-clearance.js';
 import { lookOf } from '../media/look.js';
 import { LOOK_LABELS } from '../content/package-schema.js';
-import { humanOnlyCheck, ownRecordedVoice } from './human-policy.js';
+import { humanOnlyCheck, ownRecordedVoice, voiceDisclosureMismatch } from './human-policy.js';
 import { criticChecks } from '../critic/index.js';
 import { decisionsOf } from '../content/story-plan.js';
 import { applyMutes, mutedChecks } from '../learning/rules.js';
@@ -160,7 +160,7 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     checks.push({ id: 'series.length', group: 'Craft', label: 'Length keeps the series promise', status: over ? 'fail' : 'pass', detail: `${render.duration_s.toFixed(1)}s for "${seriesName}" (≤ ${promise}s).`, fix: over ? 'Tighten the script, speed up the voice, or rename the series.' : null });
   }
   const recorded = ownRecordedVoice(render, pkg);
-  if (recorded === pkg.disclosures.syntheticVoice) {
+  if (voiceDisclosureMismatch(render, pkg)) {
     checks.push({ id: 'disclosure.voice_match', group: 'Platform', label: 'Voice disclosure matches the narration', status: 'warn', detail: recorded ? 'Narration is your own recording, but the descriptions say the voice is synthetic.' : 'Narration is synthetic, but the package does not disclose it.', fix: 'Edit the script (disclosures) so descriptions match the actual narration.' });
   }
   checks.push(...humanChecks({ db, settings, pkg, render, recorded }));

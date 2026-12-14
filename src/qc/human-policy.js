@@ -1,5 +1,8 @@
 export const ownRecordedVoice = (render, pkg) => ['upload', 'camera', 'avatar'].includes(render.tts_provider) && !pkg.disclosures.aiTwin;
 
+/** True when the "synthetic voice" disclosure is wrong for this narration. A video with no voice (provider 'none') has nothing to disclose. */
+export const voiceDisclosureMismatch = (render, pkg) => render.tts_provider !== 'none' && ownRecordedVoice(render, pkg) === pkg.disclosures.syntheticVoice;
+
 export function humanOnlyCheck(settings, pkg, render, recorded = ownRecordedVoice(render, pkg)) {
   if (!settings.review?.humanOnly) return null;
   const ai = [];
