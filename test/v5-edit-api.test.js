@@ -20,7 +20,7 @@ test('loadEdit reads the video (with accounts, settings, posts), the editor draf
     'GET /api/content/cnt_1': { item: { id: 'cnt_1' } },
     'GET /api/accounts': { youtube: { status: 'connected' } },
     'GET /api/settings': { settings: { publishing: {} } },
-    'GET /api/posts': [],
+    'GET /api/posts?covers=0': [],
     'GET /api/content/cnt_1/editor': { rev: 3, takes: [] },
     'GET /api/content/cnt_1/takes': { takes: [], pauses: { face: 1 } },
     'GET /api/preflight': { checks: [] },
@@ -31,7 +31,7 @@ test('loadEdit reads the video (with accounts, settings, posts), the editor draf
   assert.deepEqual(got.takes, { takes: [], pauses: { face: 1 } });
   assert.deepEqual(got.preflight, { checks: [] });
   assert.deepEqual(got.accounts, { youtube: { status: 'connected' } });
-  assert.deepEqual(calls.map((c) => c[1]).sort(), ['/api/accounts', '/api/content/cnt_1', '/api/content/cnt_1/editor', '/api/content/cnt_1/takes', '/api/posts', '/api/preflight', '/api/settings']);
+  assert.deepEqual(calls.map((c) => c[1]).sort(), ['/api/accounts', '/api/content/cnt_1', '/api/content/cnt_1/editor', '/api/content/cnt_1/takes', '/api/posts?covers=0', '/api/preflight', '/api/settings']);
 });
 
 test('loadEdit: the preflight may fail (null: the screen works without it); the draft may not', async () => {
