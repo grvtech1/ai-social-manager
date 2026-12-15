@@ -154,6 +154,17 @@ function groupMedians(posts, key, metric) {
   return Object.entries(groups).map(([group, xs]) => ({ group, n: xs.length, median: median(xs) })).sort((a, b) => b.median - a.median);
 }
 
+/** One post per video and platform: the newest version that has this number (posts come newest first). */
+function oncePerVideo(posts, metric) {
+  const seen = new Set();
+  return posts.filter((p) => {
+    const key = `${p.platform} ${p.contentId}`;
+    if (!Number.isFinite(primaryValue(p, metric)) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /**
  * Latest views observation per post, in one query. For Facebook, `views` (fb_reels_total_plays) is
  * preferred; `plays` (blue_reels_play_count) is used as a fallback when `views` is absent.
@@ -227,9 +238,9 @@ export function dashboardSummary(db, settings) {
     byPillar: groupMedians(withData, 'pillar', metric),
     byDuration: groupMedians(withData, 'durationBucket', metric),
     byHook: groupMedians(withData, 'hookAngle', metric),
-    byTopic: groupMedians(withData.map((p) => ({ ...p, topic: TOPIC_LABELS[topicTypeOf(p)] })).filter((p) => p.topic), 'topic', 'views'),
+    byTopic: groupMedians(oncePerVideo(withData, 'views').map((p) => ({ ...p, topic: TOPIC_LABELS[topicTypeOf(p)] })).filter((p) => p.topic), 'topic', 'views'),
     // Only Instagram reports a skip rate; the opening fewest people skip comes first.
-    byOpening: groupMedians(withData.filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
+    byOpening: groupMedians(oncePerVideo(withData, 'skip_rate').filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
     ranks,
     experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) })),
     audienceQuestions: db.all("SELECT id, platform, author, text, published_at FROM comments WHERE category = 'question' AND status IN ('new', 'drafted') ORDER BY fetched_at DESC LIMIT 15"),

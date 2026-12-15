@@ -156,3 +156,20 @@ test('Results: views per topic type, and the skip rate per opening with the lowe
   assert.deepEqual(r.byOpening, [{ group: 'instagram · A story or a fact', n: 2, median: 40 }, { group: 'instagram · Starts with "AI"', n: 1, median: 72 }]);
   assert.deepEqual(r.byTopic.map((g) => [g.group, g.n]).sort(), [['instagram · How something works', 1], ['instagram · Problem → fix', 1], ['youtube · News', 1]], 'a title that says neither is left out');
 }));
+
+test('Results: a video published again as a new version counts once, by its newest version', () => withDb('hl-republished', (db, s) => {
+  news(db, s, [300, 500], 'instagram');
+  const old = db.get('SELECT * FROM posts ORDER BY rowid LIMIT 1');
+  const v = addVersion(db, old.content_id, packageFromIdea(getIdea('agents-explained'), s), { createdBy: 'test' });
+  db.run("UPDATE content_items SET title = 'News 0', series = 'AI Tools', pillar = 'news' WHERE id = ?", old.content_id);
+  db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, reviewer, decision, created_at) VALUES ('apr-2', ?, ?, 'h', 'owner', 'approved', '2026-11-08T00:00:00Z')", old.content_id, v.id);
+  const at = '2026-11-08T13:00:00Z';
+  db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, published_at, created_at, updated_at)
+    VALUES ('post-2', ?, 'instagram', ?, 'apr-2', 'published', 'publish', 'r2', ?, ?, ?)`, old.content_id, v.id, at, at, at);
+  for (const [id, metric, value] of [['post-2', 'views', 700], ['post-2', 'reels_skip_rate', 40], [old.id, 'reels_skip_rate', 80]]) {
+    db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, 'instagram', ?, ?, '2026-11-11T13:00:00Z', 72, '72h', 'api')", id, metric, value);
+  }
+  const r = dashboardSummary(db, s);
+  assert.deepEqual(r.byTopic, [{ group: 'instagram · News', n: 2, median: 600 }], 'News 0 counts 700, not 300 and 700');
+  assert.deepEqual(r.byOpening.map((g) => [g.n, g.median]), [[1, 40]]);
+}));
