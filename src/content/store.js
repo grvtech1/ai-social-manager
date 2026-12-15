@@ -9,6 +9,7 @@ import { withCreatorReview } from '../qc/creator-review.js';
 import { withCurrentHumanPolicy } from '../qc/human-policy.js';
 import { TYPED_OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails, acceptAll, isTasteCheck, isOwnerReviewCheck } from '../qc/override.js';
 import { privacyGroups, confirmPrivacy } from '../qc/privacy-confirm.js';
+import { CREATOR_ONLY_CHECK_IDS } from '../qc/check-classes.js';
 import { getSettings } from '../core/settings.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
 import { manualCheckState } from '../publishing/post-check.js';
@@ -184,6 +185,11 @@ export async function approve(db, contentId, { versionId, acknowledged = [], ove
   // learned rule or any job, whatever they pass.
   if (accept && reviewer !== 'owner') throw invalid('Only you can accept the checks, on the video page');
   if (privacy && reviewer !== 'owner') throw invalid('Only you can confirm the screens, on the video page');
+  // The checks only he can judge by watching the exact video (src/qc/check-classes.js) are his own boxes too: Telegram
+  // ('owner (Telegram)') and the auto-publish rules ('auto-rules') cannot acknowledge them, whatever they pass.
+  if (reviewer !== 'owner' && Array.isArray(acknowledged) && acknowledged.some((id) => CREATOR_ONLY_CHECK_IDS.includes(id))) {
+    throw invalid('Only you can tick the checks about how the video looks and sounds, in the app');
+  }
   // Typed reasons: at most one per check a reason may name (TYPED_OVERRIDABLE), and each says what it was written for: the
   // render (top-level renderId) and the finding of its check. A bare reason could clear a re-rendered video's new findings.
   if (Array.isArray(overrides) && overrides.length > TYPED_OVERRIDABLE.size) throw invalid(`At most ${TYPED_OVERRIDABLE.size} reasons, one per check a reason may name`);

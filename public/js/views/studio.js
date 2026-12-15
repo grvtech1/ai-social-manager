@@ -308,7 +308,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
           const remember = [...body.querySelectorAll('[data-remember]:checked')].map((b) => b.dataset.remember);
           const minutes = Number(body.querySelector('[name=minutes]').value);
           // His one tick goes as accept: the server checks it again against this render and each finding.
-          await api('POST', `/api/content/${d.item.id}/approve`, { versionId: d.version.id, acknowledged: boxes.map((b) => b.dataset.ack), ...(tick && acceptBox?.checked ? { accept: tick } : {}), note: body.querySelector('[name=note]').value || null, remember, ...(minutes > 0 ? { minutesSpent: minutes } : {}) });
+          await api('POST', `/api/content/${d.item.id}/approve`, { versionId: d.version.id, renderId: d.render?.id, qcId: d.qc?.id, acknowledged: boxes.map((b) => b.dataset.ack), ...(tick && acceptBox?.checked ? { accept: tick } : {}), note: body.querySelector('[name=note]').value || null, remember, ...(minutes > 0 ? { minutesSpent: minutes } : {}) });
           if (remember.length) window.dispatchEvent(new Event('app:settings-changed'));
           close();
           await refresh();

@@ -37,6 +37,7 @@ import { reschedule } from '../publishing/publisher.js';
 import { enqueue } from '../jobs/queue.js';
 import { probe } from '../media/ffmpeg.js';
 import { AppError, invalid, notFound } from '../core/errors.js';
+import { CREATOR_ONLY_CHECK_IDS } from '../qc/check-classes.js';
 import { updateSettings, getOps } from '../core/settings.js';
 import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sha256, sha256File, zonedTimeToUtc } from '../core/util.js';
 import { parseTranscript } from '../media/transcript.js';
@@ -367,6 +368,12 @@ export function registerContent(router, ctx) {
     // ({ renderId, finding, groups: [screen keys] }). Both are checked in approve() on the same path as the reasons. This
     // route is the only way in: a browser with his laptop session or his paired phone, the Origin and the CSRF token
     // (createGuard). The paired phone may approve, so it may tick and confirm; the device is recorded.
+    // Ticking a check about how the video looks and sounds must name the render and the quality report he looked at,
+    // otherwise a re-render between the tick and the click would be approved without a look (409 only fires when sent).
+    const ackIds = Array.isArray(b.acknowledged) ? b.acknowledged : [];
+    if (ackIds.some((x) => CREATOR_ONLY_CHECK_IDS.includes(x)) && (typeof b.renderId !== 'string' || !b.renderId || typeof b.qcId !== 'string' || !b.qcId)) {
+      throw invalid('Review must name the render and quality report you checked');
+    }
     const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], overrides: rawOverrides, renderId: b.renderId, qcId: b.qcId, accept: b.accept ?? null, privacy: b.privacy ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
     // Standing decisions: the owner chose not to be asked again for this voice / standard AI label.
     const remember = Array.isArray(b.remember) ? b.remember : [];
