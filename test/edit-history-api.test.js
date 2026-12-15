@@ -229,7 +229,7 @@ test('no migration: the edit_drafts table keeps its eight columns, no history ta
   // 10 Dec: raised to 35 on purpose — v5 P1B adds ai_picks (v34) and line_looks (v35)
   // 14 Dec: raised to 36 on purpose — W0.4 adds catch_up_offers (v36)
   // 14 Dec: raised to 37 on purpose — W0.3 adds voice_words (v37)
-  // 15 Dec: raised to 38 on purpose — W1.1 adds five indexes (v38)
+  // 15 Dec: raised to 38 on purpose — W1.1 adds six indexes (v38)
   assert.equal(migrations.at(-1).version, 38, 'phase P2 adds no migration; raise this number only when a later phase adds one on purpose');
   assert.equal(db.get('SELECT MAX(version) AS v FROM schema_migrations').v, 38);
   const tables = db.all("SELECT name FROM sqlite_master WHERE type = 'table'").map((t) => t.name);

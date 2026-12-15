@@ -11,6 +11,7 @@ DELETE FROM schema_migrations WHERE version = 37;
 export const DOWN_38 = `
 DROP INDEX idx_jobs_type_status;
 DROP INDEX idx_jobs_status_finished;
+DROP INDEX idx_jobs_status_updated;
 DROP INDEX idx_qc_version;
 DROP INDEX idx_qc_result;
 DROP INDEX idx_topics_big_story;

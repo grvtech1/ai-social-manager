@@ -15,7 +15,7 @@ import { claimNext, enqueue } from '../src/jobs/queue.js';
 import { createTelegramService } from '../src/notify/telegram.js';
 import { settingsFor } from './helpers.js';
 
-const V38 = ['idx_jobs_status_finished', 'idx_jobs_type_status', 'idx_qc_result', 'idx_qc_version', 'idx_topics_big_story'];
+const V38 = ['idx_jobs_status_finished', 'idx_jobs_status_updated', 'idx_jobs_type_status', 'idx_qc_result', 'idx_qc_version', 'idx_topics_big_story'];
 const v38Indexes = (db) => db.all("SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name").map((r) => r.name).filter((n) => V38.includes(n));
 
 /** A database in its own file, with every statement's text recorded. */
@@ -29,7 +29,7 @@ function fileDb(t) {
   return { db, file, dir, seen, others };
 }
 
-test('v38 adds five indexes and its down step removes only them', (t) => {
+test('v38 adds six indexes and its down step removes only them', (t) => {
   const { db } = fileDb(t);
   assert.deepEqual(v38Indexes(db), V38);
   db.raw.exec(DOWN_38);
