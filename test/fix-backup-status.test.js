@@ -79,6 +79,16 @@ test('lastBackupOutcome: reports the most recent completed job', () => {
   db.close();
 });
 
+test('lastBackupOutcome: two jobs saved in the same millisecond give the later one, whichever way round', () => {
+  for (const order of [['succeeded', 'failed'], ['failed', 'succeeded']]) {
+    const db = freshDb('bkst-tie');
+    for (const status of order) insertJob(db, { status, ...(status === 'failed' ? { last_error: 'Network error' } : {}) });
+    db.run("UPDATE jobs SET updated_at = '2026-12-15T00:00:00.000Z', finished_at = '2026-12-15T00:00:00.000Z'");
+    assert.equal(lastBackupOutcome(db).ok, order[1] === 'succeeded', order.join(' then '));
+    db.close();
+  }
+});
+
 // ── test 6 ─────────────────────────────────────────────────────────────────
 // CRITICAL: a failed backup must NEVER be reported as a success.
 test('lastBackupOutcome: a failed backup is never reported as ok=true', () => {

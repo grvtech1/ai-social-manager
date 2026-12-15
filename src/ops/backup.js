@@ -204,7 +204,7 @@ export function listBackups() {
  */
 export function lastBackupOutcome(db) {
   const job = db.get(
-    "SELECT status, last_error, finished_at, updated_at FROM jobs WHERE type = 'ops.backup' AND status IN ('succeeded', 'failed') ORDER BY updated_at DESC LIMIT 1",
+    "SELECT status, last_error, finished_at, updated_at FROM jobs WHERE type = 'ops.backup' AND status IN ('succeeded', 'failed') ORDER BY updated_at DESC, rowid DESC LIMIT 1",
   );
   if (!job) return null;
   const at = job.finished_at ?? job.updated_at;
