@@ -9,11 +9,11 @@ DELETE FROM schema_migrations WHERE version = 37;
 
 // v38 (indexes only): a rollback loses no data, the statements only get slower again.
 export const DOWN_38 = `
-DROP INDEX idx_jobs_type_status;
-DROP INDEX idx_jobs_status_finished;
-DROP INDEX idx_jobs_status_updated;
-DROP INDEX idx_qc_version;
-DROP INDEX idx_qc_result;
-DROP INDEX idx_topics_big_story;
+DROP INDEX IF EXISTS idx_jobs_type_status;
+DROP INDEX IF EXISTS idx_jobs_status_finished;
+DROP INDEX IF EXISTS idx_jobs_status_updated;
+DROP INDEX IF EXISTS idx_qc_version;
+DROP INDEX IF EXISTS idx_qc_result;
+DROP INDEX IF EXISTS idx_topics_big_story;
 DELETE FROM schema_migrations WHERE version = 38;
 `;

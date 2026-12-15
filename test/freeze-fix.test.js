@@ -8,11 +8,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { openDatabase } from '../src/db/database.js';
+import { paths } from '../src/config.js';
+import { withJobContext } from '../src/core/job-context.js';
+import { migrate, openDatabase } from '../src/db/database.js';
 import { DOWN_38 } from '../src/db/migrations-down.js';
 import { snapshotDatabase } from '../src/db/snapshot.js';
 import { claimNext, enqueue } from '../src/jobs/queue.js';
 import { createTelegramService } from '../src/notify/telegram.js';
+import { createBackup } from '../src/ops/backup.js';
 import { settingsFor } from './helpers.js';
 
 const V38 = ['idx_jobs_status_finished', 'idx_jobs_status_updated', 'idx_jobs_type_status', 'idx_qc_result', 'idx_qc_version', 'idx_topics_big_story'];
@@ -36,6 +39,15 @@ test('v38 adds six indexes and its down step removes only them', (t) => {
   assert.deepEqual(v38Indexes(db), []);
   assert.equal(db.get('SELECT MAX(version) AS v FROM schema_migrations').v, 37);
   assert.equal(db.get('PRAGMA integrity_check').integrity_check, 'ok');
+});
+
+test('an index that is already there never stops the app from starting, and the down step can run twice', (t) => {
+  const { db } = fileDb(t);
+  db.raw.exec(DOWN_38);
+  db.raw.exec(DOWN_38);
+  db.raw.exec('CREATE INDEX idx_jobs_status_updated ON jobs(status, updated_at)');
+  migrate(db.raw);
+  assert.deepEqual(v38Indexes(db), V38);
 });
 
 test('the minute check reads jobs, topics and qc_reports through an index, never the whole table', async (t) => {
@@ -80,6 +92,8 @@ test('two pollers get one claim, and a job queued after an empty look is taken o
   const claims = [claimNext(db, 'w1', 60_000), claimNext(second, 'w2', 60_000)].filter(Boolean);
   assert.deepEqual(claims.map((c) => c.id), [job.id]);
   assert.equal(claims[0].attempts, 1);
+  const later = enqueue(second, { type: 'noop' });
+  assert.equal(claimNext(db, 'w1', 60_000).id, later.id);
 });
 
 test('the look and the claim ask for the same jobs: lanes and later jobs are respected', (t) => {
@@ -105,7 +119,9 @@ test('a snapshot runs off the main thread, holds every row and passes the integr
   for (let i = 0; i < 50; i += 1) enqueue(db, { type: 'noop' });
   seen.length = 0;
   const target = path.join(dir, "it's a copy.db");
-  await snapshotDatabase(db, target);
+  const copying = snapshotDatabase(db, target);
+  db.run("UPDATE heartbeats SET last_tick_at = 'now' WHERE id = 1"); // the app goes on reading and writing meanwhile
+  await copying;
   assert.ok(!seen.some((sql) => /VACUUM/i.test(sql)), 'no VACUUM on the app connection');
   const copy = new DatabaseSync(target, { readOnly: true });
   try {
@@ -114,6 +130,20 @@ test('a snapshot runs off the main thread, holds every row and passes the integr
     assert.equal(copy.prepare('SELECT last_tick_at AS v FROM heartbeats').get().v, 'now');
   } finally { copy.close(); }
   await assert.rejects(snapshotDatabase(db, target), /already exists|not empty/i, 'a failure in the worker reaches the caller');
+});
+
+test('a backup whose job is stopped during the copy makes no archive and leaves no staging folder', async (t) => {
+  const { db } = fileDb(t);
+  const before = fs.existsSync(paths.backups) ? fs.readdirSync(paths.backups) : [];
+  const controller = new AbortController();
+  const scope = { signal: controller.signal, active: true, ownsLease: () => true };
+  let packed = false;
+  const backup = withJobContext(scope, () => createBackup(db, { uploads: false, pack: async () => { packed = true; } }));
+  controller.abort(new Error('stopped by a person'));
+  await assert.rejects(backup, /stopped by a person/);
+  assert.equal(packed, false);
+  assert.deepEqual(fs.readdirSync(paths.backups), before);
+  assert.deepEqual(fs.readdirSync(paths.tmp).filter((n) => n.startsWith('backup-')), []);
 });
 
 test('a database with no file (tests) still gets its snapshot', async (t) => {

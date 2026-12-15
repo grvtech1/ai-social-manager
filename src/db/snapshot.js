@@ -21,4 +21,5 @@ export async function snapshotDatabase(db, target) {
     worker.once('error', reject);
     worker.once('exit', (code) => (code === 0 ? resolve() : reject(new Error(`The database copy stopped (code ${code})`))));
   });
+  assertJobActive(); // a job stopped during the copy ends here, not after the next steps of a backup (the copy itself cannot be cut short)
 }

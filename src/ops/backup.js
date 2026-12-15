@@ -132,15 +132,17 @@ export async function createBackup(db, { keep = 10, uploads = true, pack = tarPa
   assertBackupSpace(statfs, uploads);
   const stamp = nowIso().replace(/[:.]/g, '-');
   const staging = path.join(paths.tmp, `backup-${stamp}`);
-  fs.mkdirSync(staging, { recursive: true });
   const snapshot = path.join(staging, 'app.db');
-  await snapshotDatabase(db, snapshot);
-  if (uploads && fs.existsSync(paths.uploads)) fs.cpSync(paths.uploads, path.join(staging, 'uploads'), { recursive: true, filter: keptUpload });
   const file = path.join(paths.backups, `backup-${stamp}${uploads ? '' : '-db'}.tar.gz`);
   // Written as .part and renamed when complete: a failed archive is never listed, restored, or
   // counted by the pruning below (which would otherwise remove a good backup in its place).
   const part = `${file}.part`;
   try {
+    fs.mkdirSync(staging, { recursive: true });
+    // The database first: an upload added meanwhile is only an extra file. One deleted in between fails the restore drill, so that
+    // archive is not trusted and the older backups stay.
+    await snapshotDatabase(db, snapshot);
+    if (uploads && fs.existsSync(paths.uploads)) fs.cpSync(paths.uploads, path.join(staging, 'uploads'), { recursive: true, filter: keptUpload });
     const savedDb = new DatabaseSync(snapshot, { readOnly: true });
     let rows;
     try { rows = savedDb.prepare('SELECT id, path, origin, sha256 FROM assets').all(); } finally { savedDb.close(); }

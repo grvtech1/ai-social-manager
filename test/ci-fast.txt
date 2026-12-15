@@ -178,6 +178,7 @@ test/fix-reel-publish-never-twice.test.js
 test/fix-reel-resume-planned-time.test.js
 test/fix-reel-unreadable-session.test.js
 test/fix-retry-close-audit.test.js
+test/freeze-fix.test.js
 test/fx-huge-strike.review-fixes.test.js
 test/hinglish-credibility.test.js
 test/hinglish-triage.test.js
@@ -462,7 +463,6 @@ test/voice-ref-api.test.js
 test/voice-skeleton.test.js
 test/voice-words-api.test.js
 test/voice-words-migration.test.js
-test/freeze-fix.test.js
 test/voice-words-run.test.js
 test/voice-words-seed.test.js
 test/voice-words-ui.test.js
