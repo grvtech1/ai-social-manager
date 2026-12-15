@@ -1308,4 +1308,19 @@ CREATE TABLE voice_words (
 CREATE INDEX idx_voice_words_source ON voice_words(source, status);
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 38,
+    name: 'W1.1: indexes for the once-a-minute check (the slow statements of the freeze log)',
+    sql: `
+-- v38: these statements read whole tables every minute and froze the app on a busy laptop. Indexes only; the down step is DOWN_38.
+CREATE INDEX idx_jobs_type_status ON jobs(type, status, updated_at);      -- the last backup (src/ops/backup.js)
+CREATE INDEX idx_jobs_status_finished ON jobs(status, finished_at);       -- the ops pulse (src/ops/pulse.js)
+CREATE INDEX idx_qc_version ON qc_reports(version_id, created_at);        -- the newest check of a version
+CREATE INDEX idx_qc_result ON qc_reports(result, created_at);             -- new failed checks (src/notify/telegram.js)
+-- The WHERE must stay word for word the one in src/notify/big-story.js, or SQLite does not use the index.
+CREATE INDEX idx_topics_big_story ON topics(status)
+  WHERE json_extract(CASE WHEN json_valid(demand_json) THEN demand_json END, '$.bigStory.lane') IS NOT NULL;
+`,
+  },
 ];

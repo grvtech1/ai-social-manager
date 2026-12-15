@@ -28,6 +28,7 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { paths } from '../config.js';
+import { snapshotDatabase } from '../db/snapshot.js';
 import { AppError, invalid, MissingRequirementError, notFound } from '../core/errors.js';
 import { nowIso, sha256File } from '../core/util.js';
 import { MIN_FREE_BYTES } from './prune.js';
@@ -441,7 +442,7 @@ export async function createVaultSnapshot(db, { dir, keep = KEEP, statfs = fs.st
   const work = fs.mkdtempSync(path.join(paths.tmp, 'vault-'));
   try {
     const dbFile = path.join(work, 'app.db');
-    db.exec(`VACUUM INTO '${dbFile.replace(/'/g, "''")}'`);
+    await snapshotDatabase(db, dbFile);
 
     // Every kept upload: hashed (unchanged files reuse their hash), stored once. A file still being written (.part)
     // is not an upload yet; one removed while the backup runs is no longer one.

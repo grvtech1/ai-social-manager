@@ -17,7 +17,7 @@ test('v37 creates voice_words with its columns and index', () => {
   const pk = db.all('PRAGMA table_info(voice_words)').filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name);
   assert.deepEqual(pk, ['rom_key', 'engine']);
   const versions = migrations.map((m) => m.version);
-  assert.deepEqual(versions.slice(-2), [36, 37]);
+  assert.deepEqual(versions.slice(-3, -1), [36, 37]);
   assert.equal(new Set(versions).size, versions.length);
 });
 

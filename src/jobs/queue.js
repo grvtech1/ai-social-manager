@@ -64,10 +64,15 @@ export function enqueue(db, { type, payload = {}, runAfter = null, maxAttempts =
 export function claimNext(db, workerId, leaseMs, now = new Date(), { types = null, excludeTypes = null } = {}) {
   const only = types?.length ? ` AND type IN (${types.map(() => '?').join(', ')})` : '';
   const not = excludeTypes?.length ? ` AND type NOT IN (${excludeTypes.map(() => '?').join(', ')})` : '';
+  const due = `status = 'queued' AND run_after <= ?${only}${not}`;
+  const params = [now.toISOString(), ...(types ?? []), ...(excludeTypes ?? [])];
+  // A plain read first: an idle poll takes no write lock, so it never waits (with the whole app) for another program that holds it.
+  // Only a hint: the SELECT inside the transaction below is the claim.
+  if (!db.get(`SELECT 1 AS due FROM jobs WHERE ${due} LIMIT 1`, ...params)) return null;
   return db.tx(() => {
     const row = db.get(
-      `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ?${only}${not} ORDER BY priority DESC, run_after ASC, created_at ASC, rowid ASC LIMIT 1`, // rowid = order queued (the id has a random tail: two jobs queued in one millisecond must not swap); the same tie-break as the queue shown on the Make screen (shot-rows.js)
-      now.toISOString(), ...(types?.length ? types : []), ...(excludeTypes?.length ? excludeTypes : [])
+      `SELECT * FROM jobs WHERE ${due} ORDER BY priority DESC, run_after ASC, created_at ASC, rowid ASC LIMIT 1`, // rowid = order queued (the id has a random tail: two jobs queued in one millisecond must not swap); the same tie-break as the queue shown on the Make screen (shot-rows.js)
+      ...params
     );
     if (!row) return null;
     const lease = new Date(now.getTime() + leaseMs).toISOString();

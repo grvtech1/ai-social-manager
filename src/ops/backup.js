@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { paths } from '../config.js';
+import { snapshotDatabase } from '../db/snapshot.js';
 import { runBinary } from '../media/ffmpeg.js';
 import { invalid, MissingRequirementError, notFound } from '../core/errors.js';
 import { nowIso, safeFilename, sha256File } from '../core/util.js';
@@ -133,7 +134,7 @@ export async function createBackup(db, { keep = 10, uploads = true, pack = tarPa
   const staging = path.join(paths.tmp, `backup-${stamp}`);
   fs.mkdirSync(staging, { recursive: true });
   const snapshot = path.join(staging, 'app.db');
-  db.exec(`VACUUM INTO '${snapshot.replace(/'/g, "''")}'`);
+  await snapshotDatabase(db, snapshot);
   if (uploads && fs.existsSync(paths.uploads)) fs.cpSync(paths.uploads, path.join(staging, 'uploads'), { recursive: true, filter: keptUpload });
   const file = path.join(paths.backups, `backup-${stamp}${uploads ? '' : '-db'}.tar.gz`);
   // Written as .part and renamed when complete: a failed archive is never listed, restored, or

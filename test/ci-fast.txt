@@ -462,6 +462,7 @@ test/voice-ref-api.test.js
 test/voice-skeleton.test.js
 test/voice-words-api.test.js
 test/voice-words-migration.test.js
+test/freeze-fix.test.js
 test/voice-words-run.test.js
 test/voice-words-seed.test.js
 test/voice-words-ui.test.js
