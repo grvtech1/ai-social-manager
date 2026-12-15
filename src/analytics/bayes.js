@@ -9,6 +9,9 @@
 
 export const PRIOR_TRIALS = 10;
 export const DRAWS = 4000;
+// Plain counts: most videos get a few hundred and one gets thousands, so an average is decided by the hits (on the
+// channel's own views, two random halves came out "95% likely better" in 22-35% of splits; with the median, 7-8%).
+const BY_MEDIAN = new Set(['views', 'reach']);
 // Metrics where less is better.
 const LOWER_IS_BETTER = new Set(['skip_rate']);
 
@@ -61,6 +64,14 @@ function drawMean(xs, rnd) {
   return sum / total;
 }
 
+/** Dirichlet(1)-weighted median of xs: the typical video of one draw. */
+function drawMedian(xs, rnd) {
+  const weighed = xs.map((x) => ({ x, w: -Math.log(1 - rnd()) })).sort((p, q) => p.x - q.x);
+  const half = weighed.reduce((sum, v) => sum + v.w, 0) / 2;
+  let passed = 0;
+  return weighed.find((v) => (passed += v.w) >= half)?.x ?? weighed.at(-1).x;
+}
+
 /**
  * P(the second variant is better than the first) from their per-video values a and b, for `metric` (less is better
  * for a skip rate): { pBetter, draws }, or null when a side has fewer than two videos (one video has no spread: it
@@ -70,9 +81,10 @@ export function pBetter(a, b, metric, { draws = DRAWS, seed = 7 } = {}) {
   if (a.length < 2 || b.length < 2) return null;
   const rnd = mulberry32(seed);
   const sign = lowerIsBetter(metric) ? -1 : 1;
+  const draw = BY_MEDIAN.has(metric) ? drawMedian : drawMean;
   let ahead = 0;
   for (let i = 0; i < draws; i += 1) {
-    const d = sign * (drawMean(b, rnd) - drawMean(a, rnd));
+    const d = sign * (draw(b, rnd) - draw(a, rnd));
     if (d > 0) ahead += 1;
     else if (d === 0) ahead += 0.5;
   }

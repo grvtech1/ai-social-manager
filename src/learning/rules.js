@@ -18,6 +18,8 @@ import { goldenGate } from './gate.js';
 export const STATUSES = Object.freeze(['candidate', 'confirmed', 'refuted', 'expired']);
 const MIN_VIDEOS = 2;
 const CANDIDATE_DAYS = 60;
+const WITHDRAWN = 'the numbers no longer support it';
+const expiry = () => new Date(Date.now() + CANDIDATE_DAYS * 86400_000).toISOString();
 
 const view = (r) => {
   const def = ruleDef(r.key);
@@ -37,9 +39,8 @@ function setStatus(db, key, status, { by, why, value } = {}) {
 function suggest(db, key, { evidence = [], why }) {
   if (!ruleDef(key) || get(db, key)) return false;
   const at = nowIso();
-  const expires = new Date(Date.now() + CANDIDATE_DAYS * 86400_000).toISOString();
   db.run('INSERT INTO learned_rules (key, status, value_json, evidence_json, history_json, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-    key, 'candidate', 'null', JSON.stringify(evidence), JSON.stringify([{ at, from: null, to: 'candidate', by: 'app', why }]), at, at, expires);
+    key, 'candidate', 'null', JSON.stringify(evidence), JSON.stringify([{ at, from: null, to: 'candidate', by: 'app', why }]), at, at, expiry());
   return true;
 }
 
@@ -138,7 +139,23 @@ export const anyConfirmed = (db, keys) => keys.some((key) => get(db, key)?.statu
  * A rule an experiment suggests (src/learning/experiments-live.js): a candidate, once, until he confirms it. A rule he
  * said no to is not suggested again (his no stands); Results → Experiments still lets him apply it later.
  */
-export const suggestFromExperiment = (db, key, { evidence = [], why }) => suggest(db, key, { evidence, why });
+export function suggestFromExperiment(db, key, { evidence = [], why }) {
+  const r = get(db, key);
+  const back = r?.status === 'expired' && parseJson(r.history_json, []).at(-1)?.why === WITHDRAWN;
+  if (!back && r?.status !== 'candidate') return suggest(db, key, { evidence, why });
+  // Still suggested: the numbers of today, not those of the first day. Withdrawn before: suggested again.
+  if (back) setStatus(db, key, 'candidate', { by: 'app', why });
+  db.run('UPDATE learned_rules SET evidence_json = ?, expires_at = COALESCE(expires_at, ?) WHERE key = ?', JSON.stringify(evidence), expiry(), key);
+  return back;
+}
+
+/** The suggestions among `keys` that this experiment made and no longer supports go away; what he decided stays. */
+export function withdrawSuggestions(db, keys, experimentId) {
+  for (const key of keys) {
+    const r = get(db, key);
+    if (r?.status === 'candidate' && parseJson(r.evidence_json, [])[0]?.experiment === experimentId) setStatus(db, key, 'expired', { by: 'app', why: WITHDRAWN });
+  }
+}
 
 /** The confirmed rules that changed Setup under `section` (e.g. 'aiEdit'): [{ key, text }] — for the "your rule" note. */
 export const settingRulesIn = (db, section) => db.all("SELECT key FROM learned_rules WHERE status = 'confirmed'").map((r) => r.key)

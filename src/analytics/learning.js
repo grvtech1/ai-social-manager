@@ -4,7 +4,7 @@ import { calculated, CALCULATED_LABELS } from './metrics.js';
 import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
 import { snapshotAt, unavailableFor } from './collect.js';
 import { spendSummary } from '../core/costs.js';
-import { detectedVariant, isDetected } from '../learning/experiments-live.js';
+import { detectedVariant, isDetected, minPerArm } from '../learning/experiments-live.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, invalid } from '../core/errors.js';
 import { isRecordingOrigin } from '../content/recording-origin.js';
@@ -69,6 +69,8 @@ export function publishedPosts(db, ageHours = 72) {
     });
 }
 
+const MIN_MEDIAN_VIEWS = 5;
+
 function primaryValue(post, metric) {
   return post.calc[metric] ?? post.raw[metric];
 }
@@ -80,6 +82,7 @@ export function analyzeExperiment(db, experimentId) {
   // A detected experiment (src/learning/experiments-live.js) reads each published video's own variant (who spoke,
   // problem-fix or news); any other, the variant its script was given.
   const detected = isDetected(exp);
+  const need = minPerArm(exp);
   const posts = publishedPosts(db, exp.compare_at_hours)
     .map((p) => {
       if (!detected) return p;
@@ -97,12 +100,16 @@ export function analyzeExperiment(db, experimentId) {
     // The videos each variant has with every number the comparison needs (a skip rate needs its views too).
     const valued = videoValues(posts.filter((p) => p.platform === platform), exp.primary_metric, (p) => primaryValue(p, exp.primary_metric));
     const of = (variant) => valued.filter((x) => x.post.experiment.variant === variant).map((x) => x.value);
-    const enough = arms.every((a) => Math.min(a.n, of(a.variant).length) >= exp.min_posts_per_arm);
+    const enough = arms.every((a) => Math.min(a.n, of(a.variant).length) >= need);
+    // 0 against 1 view is a platform nobody sees, not a better kind of video.
+    const unseen = exp.primary_metric === 'views' && arms.every((a) => !(a.median >= MIN_MEDIAN_VIEWS));
     let verdict;
     let interval = null;
     let chance = null;
     if (!enough || arms.length < 2) {
-      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${exp.min_posts_per_arm} per variant with ${exp.primary_metric} at ~${exp.compare_at_hours}h; have ${arms.map((a) => `${a.variant}: ${Math.min(a.n, of(a.variant).length)}`).join(', ')}).` };
+      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${need} per variant with ${exp.primary_metric} at ~${exp.compare_at_hours}h; have ${arms.map((a) => `${a.variant}: ${Math.min(a.n, of(a.variant).length)}`).join(', ')}).` };
+    } else if (unseen) {
+      verdict = { label: 'insufficient', text: `Almost no views on either side (both medians under ${MIN_MEDIAN_VIEWS}): nothing to compare yet.` };
     } else {
       interval = bootstrapMedianDiff(arms[0].values, arms[1].values);
       // How likely the second variant is better, the video as the unit (bayes.js); for a skip rate, lower is better.
