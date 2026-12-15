@@ -2,13 +2,16 @@
 import { tgEscape as e, CAPTION_MAX, TEXT_MAX } from './telegram-api.js';
 import { formatLocal } from '../core/util.js';
 import { PORT } from '../config.js';
+import { CREATOR_ONLY_CHECK_IDS } from '../qc/check-classes.js';
 
 const clip = (s, n) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
 
 // Checks you can only judge with links or files in front of you are never acknowledged by phone.
 // privacy.screen_scan: a recording not scanned, or shown unblurred, is looked at on the laptop, not waved through
 // from a phone tap.
-const NEEDS_PC = new Set(['sources.verified', 'sources.fresh', 'assets.privacy', 'content.links', 'privacy.screen_scan']);
+// The creator-only checks (creator review, presenter review, privacy screens) are his to judge by watching the video:
+// the shared list in src/qc/check-classes.js, so Telegram and approve() never disagree.
+const NEEDS_PC = new Set(['sources.verified', 'sources.fresh', 'assets.privacy', 'content.links', 'privacy.screen_scan', ...CREATOR_ONLY_CHECK_IDS]);
 const MAX_PHONE_ITEMS = 4;
 
 /**

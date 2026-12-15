@@ -163,5 +163,13 @@ export const classOf = (check) => {
 /** { kind, why } of a check id with no finding to read: a finding row is hard here. An id not in the table is hard. */
 export const checkClass = (id) => classOf({ id, detail: '' });
 
+/**
+ * The checks only he can judge by watching the exact video (creator review, presenter review, the screen confirmation).
+ * No phone button, auto-publish rule or other reviewer may acknowledge them: one list, read by Telegram and by approve().
+ */
+export const CREATOR_ONLY_CHECK_IDS = Object.freeze([
+  'creator.visuals', 'creator.payoff', 'creator.delivery', 'creator.voice', 'creator.avatar_identity', 'presenter.review', 'privacy.media',
+]);
+
 /** True when a failing check with this id is taste whatever it found; false for hard, finding-dependent and unknown ids. */
 export const isTaste = (id) => checkClass(id).kind === 'taste';
