@@ -374,7 +374,7 @@ export function registerContent(router, ctx) {
     if (ackIds.some((x) => CREATOR_ONLY_CHECK_IDS.includes(x)) && (typeof b.renderId !== 'string' || !b.renderId || typeof b.qcId !== 'string' || !b.qcId)) {
       throw invalid('Review must name the render and quality report you checked');
     }
-    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], overrides: rawOverrides, renderId: b.renderId, qcId: b.qcId, accept: b.accept ?? null, privacy: b.privacy ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
+    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: ackIds, overrides: rawOverrides, renderId: b.renderId, qcId: b.qcId, accept: b.accept ?? null, privacy: b.privacy ?? null, timeZone: getSettings().publishing.timezone, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
     // Standing decisions: the owner chose not to be asked again for this voice / standard AI label.
     const remember = Array.isArray(b.remember) ? b.remember : [];
     if (remember.length) {
