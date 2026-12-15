@@ -6,9 +6,10 @@ import { freshDb, settingsFor } from './helpers.js';
 import { newId } from '../src/core/util.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
 import { pBetter } from '../src/analytics/bayes.js';
-import { analyzeExperiment } from '../src/analytics/learning.js';
+import { analyzeExperiment, dashboardSummary } from '../src/analytics/learning.js';
 import { confirmRule, listRules, undoRule } from '../src/learning/rules.js';
 import { ensureLiveExperiments, suggestFromResult } from '../src/learning/experiments-live.js';
+import { openingTypeOf } from '../src/learning/opening-type.js';
 import { topicTypeOf } from '../src/learning/topic-type.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
@@ -126,4 +127,32 @@ test('a rule he confirmed or said no to is never touched by the numbers', () => 
   undoRule(db, 'topic.problem_fix');
   assert.equal(suggestFromResult(db, exp, now), null);
   assert.equal(status('topic.problem_fix'), 'refuted');
+}));
+
+test('the opening is read from the first spoken words', () => {
+  const of = (narration) => openingTypeOf({ scenes: [{ narration }] });
+  assert.equal(of('AI ne aaj ek naya kaam kiya'), 'ai_first');
+  assert.equal(of('"AI" har jagah hai'), 'ai_first');
+  assert.equal(of('Aisa kabhi nahi hua'), 'story', 'a word that only starts with "ai"');
+  assert.equal(of('ChatGPT ab naya kaam karta hai'), 'name_first');
+  assert.equal(of('Socho aapke paas ek purana phone hai'), 'to_viewer');
+  assert.equal(of('Ek dukaan mein kal raat light chali gayi aur phir aap'), 'story', 'the viewer comes after the opening');
+  assert.equal(of(''), null);
+  assert.equal(openingTypeOf({}), null);
+});
+
+test('Results: views per topic type, and the skip rate per opening with the lowest first', () => withDb('hl-results', (db, s) => {
+  const opening = (title, narration, skip) => {
+    post(db, s, { title, views: 100, platform: 'instagram' });
+    const p = db.get("SELECT id, version_id FROM posts WHERE platform = 'instagram' ORDER BY rowid DESC LIMIT 1");
+    db.run("UPDATE content_versions SET package_json = json_set(package_json, '$.scenes[0].narration', ?) WHERE id = ?", narration, p.version_id);
+    db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, 'instagram', 'reels_skip_rate', ?, '2026-11-04T13:00:00Z', 72, '72h', 'api')", p.id, skip);
+  };
+  opening('Token kya hota hai', 'AI har line ke tukde karta hai', 72);
+  opening('Ye setting band karo', 'Ek dukaan mein light chali gayi', 35);
+  opening('Purana phone', 'Ek ladke ne kal ye kiya', 45);
+  news(db, s, [300]);
+  const r = dashboardSummary(db, s);
+  assert.deepEqual(r.byOpening, [{ group: 'instagram · A story or a fact', n: 2, median: 40 }, { group: 'instagram · Starts with "AI"', n: 1, median: 72 }]);
+  assert.deepEqual(r.byTopic.map((g) => [g.group, g.n]).sort(), [['instagram · How something works', 1], ['instagram · Problem → fix', 1], ['youtube · News', 1]], 'a title that says neither is left out');
 }));

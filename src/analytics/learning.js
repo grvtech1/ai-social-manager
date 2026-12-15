@@ -5,6 +5,8 @@ import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
 import { snapshotAt, unavailableFor } from './collect.js';
 import { spendSummary } from '../core/costs.js';
 import { detectedVariant, isDetected, minPerArm } from '../learning/experiments-live.js';
+import { OPENING_LABELS, openingTypeOf } from '../learning/opening-type.js';
+import { TOPIC_LABELS, topicTypeOf } from '../learning/topic-type.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, invalid } from '../core/errors.js';
 import { isRecordingOrigin } from '../content/recording-origin.js';
@@ -60,7 +62,7 @@ export function publishedPosts(db, ageHours = 72) {
       return {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
-        hookAngle: hookAngleOf(pkg), experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
+        hookAngle: hookAngleOf(pkg), opening: OPENING_LABELS[openingTypeOf(pkg)], experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
         // Who spoke (why-views.js speakerOf), for the experiments that read it from the video itself.
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
@@ -225,6 +227,9 @@ export function dashboardSummary(db, settings) {
     byPillar: groupMedians(withData, 'pillar', metric),
     byDuration: groupMedians(withData, 'durationBucket', metric),
     byHook: groupMedians(withData, 'hookAngle', metric),
+    byTopic: groupMedians(withData.map((p) => ({ ...p, topic: TOPIC_LABELS[topicTypeOf(p)] })).filter((p) => p.topic), 'topic', 'views'),
+    // Only Instagram reports a skip rate; the opening fewest people skip comes first.
+    byOpening: groupMedians(withData.filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
     ranks,
     experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) })),
     audienceQuestions: db.all("SELECT id, platform, author, text, published_at FROM comments WHERE category = 'question' AND status IN ('new', 'drafted') ORDER BY fetched_at DESC LIMIT 15"),

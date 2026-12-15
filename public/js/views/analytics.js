@@ -116,6 +116,8 @@ export async function render(el, rest = [], params = {}) {
         <div class="grid g2">
           <div class="card"><h2>By hook angle</h2>${table(s.byHook)}</div>
           <div class="card"><h2>By duration</h2>${table(s.byDuration)}</div>
+          <div class="card"><h2>By topic type</h2>${table(s.byTopic, 'Median views', num)}<p class="help">A group with under 5 posts says little.</p></div>
+          <div class="card"><h2>By opening</h2>${table(s.byOpening, 'Skipped in the first 3 s', pct)}<p class="help">Lower is better. A group with under 5 posts says little.</p></div>
         </div>
         <div class="grid g2">
           <div class="card"><h2>Audience questions worth answering</h2>${s.audienceQuestions.length ? html`<ul>${s.audienceQuestions.map((q) => html`<li>${q.text} <span class="muted small">— ${q.author ?? 'viewer'} (${q.platform})</span></li>`)}</ul>` : html`<p class="muted small">None yet. Comments are fetched when enabled (Setup → Advanced) or imported in Community.</p>`}</div>
@@ -323,8 +325,8 @@ function trackedNumbers(link, refresh, mine) {
   });
 }
 
-function table(groups) {
-  return groups.length ? html`<table><thead><tr><th>Group</th><th class="num">Posts</th><th class="num">Median avg % viewed</th></tr></thead><tbody>${groups.map((g) => html`<tr><td>${g.group}</td><td class="num">${g.n}</td><td class="num">${pct(g.median)}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No data yet.</p>`;
+function table(groups, head = 'Median avg % viewed', show = pct) {
+  return groups.length ? html`<table><thead><tr><th>Group</th><th class="num">Posts</th><th class="num">${head}</th></tr></thead><tbody>${groups.map((g) => html`<tr><td>${g.group}</td><td class="num">${g.n}</td><td class="num">${show(g.median)}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No data yet.</p>`;
 }
 
 // Where viewers left, and maybe why (src/learning/retention-report.js): guesses to test, never causes.
