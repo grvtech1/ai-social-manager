@@ -27,8 +27,8 @@ export const editApi = (api) => {
     reset: (id, rev) => draft(id, 'reset')(rev),
     // Apply = one new version of the video (src/content/edit-drafts.js applyEditorDraft): the OK is taken back, if any.
     apply: (id, rev) => draft(id, 'apply')(rev),
-    aiPass: (id, rev) => draft(id, 'ai-pass')(rev),
-    aiUndo: (id, rev) => draft(id, 'ai-pass/undo')(rev),
+    cleanup: (id, rev) => draft(id, 'cleanup')(rev),
+    undoCleanup: (id, rev) => draft(id, 'cleanup/undo')(rev),
     editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
     waveform: (takeId) => api('GET', `/api/assets/${enc(takeId)}/waveform`),
     // The take's light copy for the player (api-takes.js): { state: 'ready', url } | { state: 'making' | 'failed' | 'skipped' }.

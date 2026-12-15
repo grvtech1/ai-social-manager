@@ -13,7 +13,7 @@ function values(source, changed) {
 }
 
 // Editor 3b: his voice / music / effects levels (editSettings.mix, dB on top of each track as made; absent = 0).
-const MIX_FIELDS = ['voiceDb', 'musicDb', 'sfxDb'];
+const MIX_FIELDS = ['voiceDb', 'musicDb', 'sfxDb', 'levelVoice'];
 function diffMix(before, after) {
   const was = before.editSettings?.mix ?? {};
   const now = after.editSettings?.mix ?? {};
