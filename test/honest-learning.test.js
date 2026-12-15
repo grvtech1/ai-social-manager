@@ -155,6 +155,7 @@ test('Results: views per topic type, and the skip rate per opening with the lowe
   const r = dashboardSummary(db, s);
   assert.deepEqual(r.byOpening, [{ group: 'instagram · A story or a fact', n: 2, median: 40 }, { group: 'instagram · Starts with "AI"', n: 1, median: 72 }]);
   assert.deepEqual(r.byTopic.map((g) => [g.group, g.n]).sort(), [['instagram · How something works', 1], ['instagram · Problem → fix', 1], ['youtube · News', 1]], 'a title that says neither is left out');
+  assert.deepEqual(r.byTopic.map((g) => g.group.split(' · ')[0]), ['youtube', 'instagram', 'instagram'], 'one platform at a time, in the usual order');
 }));
 
 test('Results: a video published again as a new version counts once, by its newest version', () => withDb('hl-republished', (db, s) => {

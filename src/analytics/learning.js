@@ -238,7 +238,9 @@ export function dashboardSummary(db, settings) {
     byPillar: groupMedians(withData, 'pillar', metric),
     byDuration: groupMedians(withData, 'durationBucket', metric),
     byHook: groupMedians(withData, 'hookAngle', metric),
-    byTopic: groupMedians(oncePerVideo(withData, 'views').map((p) => ({ ...p, topic: TOPIC_LABELS[topicTypeOf(p)] })).filter((p) => p.topic), 'topic', 'views'),
+    // Views mean different things on each platform, so each platform's rows stay together (best first inside each).
+    byTopic: groupMedians(oncePerVideo(withData, 'views').map((p) => ({ ...p, topic: TOPIC_LABELS[topicTypeOf(p)] })).filter((p) => p.topic), 'topic', 'views')
+      .sort((x, y) => PLATFORMS.indexOf(x.group.split(' · ')[0]) - PLATFORMS.indexOf(y.group.split(' · ')[0])),
     // Only Instagram reports a skip rate; the opening fewest people skip comes first.
     byOpening: groupMedians(oncePerVideo(withData, 'skip_rate').filter((p) => p.opening), 'opening', 'skip_rate').reverse(),
     ranks,
