@@ -41,7 +41,7 @@ function rig(over = {}) {
   const clock = { t: 100_000 };
   const calls = [];
   const state = { fail: new Set(over.fail ?? []) };
-  const answers = { '/api/overview': OVERVIEW, '/api/content': ITEMS, '/api/posts': [], '/api/comments': COMMENTS, '/api/image-posts?state=review': IMAGE_POSTS };
+  const answers = { '/api/overview': OVERVIEW, '/api/content': ITEMS, '/api/posts?covers=0': [], '/api/comments': COMMENTS, '/api/image-posts?state=review': IMAGE_POSTS };
   const api = async (method, p) => { calls.push(p); if (state.fail.has(p)) throw new Error('offline'); return answers[p]; };
   const subs = [];
   const q = createQueryClient({ now: () => clock.t, win: null });

@@ -468,7 +468,7 @@ export async function facebookCoverStep({ cover, session, setCover, prepare = up
 const COVER_KEY = Object.freeze({ youtube: 'thumbnail', facebook: 'cover' });
 
 /** The cover he has chosen now for the render a post was published from (null: none chosen, or no approval). */
-function postCover(db, post) {
+export function postCover(db, post) {
   const approval = post.approval_id ? db.get('SELECT render_id FROM approvals WHERE id = ?', post.approval_id) : null;
   const render = approval ? db.get('SELECT * FROM renders WHERE id = ?', approval.render_id) : null;
   return render ? chosenCover(render) : null;
@@ -479,12 +479,13 @@ const coverChoice = (cover) => `${cover.run}/${cover.id}`;
 
 /**
  * For Publishing → Posts: whether his cover went on this post ({ cover, coverId }), whether Apply cover can run, and the
- * cover it would put on the post now ({ choice, id, file }: the route turns the file into a picture link).
+ * cover it would put on the post now ({ choice, id, file }: the route turns the file into a picture link). `coverOf` finds that
+ * cover (the posts list asks once per approval).
  */
-export function postCoverInfo(db, post) {
+export function postCoverInfo(db, post, coverOf = postCover) {
   const key = COVER_KEY[post.platform];
   const session = readSession(post.upload_session_json);
-  const chosen = key && session && post.state === 'published' && post.mode !== 'manual' && post.remote_id ? postCover(db, post) : null;
+  const chosen = key && session && post.state === 'published' && post.mode !== 'manual' && post.remote_id ? coverOf(db, post) : null;
   return {
     cover: key ? session?.[key] ?? null : null,
     coverId: key ? session?.coverId ?? null : null,

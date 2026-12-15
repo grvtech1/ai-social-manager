@@ -66,7 +66,7 @@ function server() {
   };
   const overview = { alerts: [], worker: { running: true } };
   const answers = {
-    '/api/overview': overview, '/api/content': items, '/api/posts': posts, '/api/comments': [], '/api/image-posts?state=review': [],
+    '/api/overview': overview, '/api/content': items, '/api/posts?covers=0': posts, '/api/comments': [], '/api/image-posts?state=review': [],
     '/api/analytics/why-views': why, '/api/analytics/due': [],
   };
   return { items, posts, overview, answers, why };
@@ -162,7 +162,7 @@ test('one definition: every page reads the snapshot the shell loaded, so a chang
   const r = await load();
   const s = r.data.store.get().snapshot;
   // one more upload fails on a live video: Live stays 18, Needs you and the badge move to 47, the shelf to 13, nothing else moves
-  r.answers['/api/posts'] = [...r.answers['/api/posts'], post(r.items.find((i) => i.state === 'published').id, 'instagram', 'failed', 'Instagram could not process this video')];
+  r.answers['/api/posts?covers=0'] = [...r.answers['/api/posts?covers=0'], post(r.items.find((i) => i.state === 'published').id, 'instagram', 'failed', 'Instagram could not process this video')];
   await r.data.load({ force: true });
   const t = r.data.store.get().snapshot;
   assert.deepEqual([t.total, t.listed, t.live, t.liveShelf, t.liveNeedsYou, t.needsYou], [69, 60, 18, 13, 5, 47]);

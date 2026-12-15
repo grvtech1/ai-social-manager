@@ -316,10 +316,11 @@ export function registerContent(router, ctx) {
     const qcAccept = detail.qc ? { ...acceptView(detail.qc), versionId: detail.version.id, ...tickState(detail.approvals, here), privacy, screens: privacyState(detail.approvals, here) } : null;
     ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, qcAccept, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
   });
+  // The + keeps idx_jobs_created (v39) out: walking it to find one video's jobs is slower than reading the table (30 ms, not 15).
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
     `SELECT j.id, j.type, j.status, j.attempts, j.max_attempts, j.last_error, j.created_at, j.updated_at,
        (SELECT message FROM job_events e WHERE e.job_id = j.id ORDER BY e.id DESC LIMIT 1) AS last_event
-     FROM jobs j WHERE json_extract(j.payload_json, '$.contentId') = ? ORDER BY j.created_at DESC LIMIT 12`, id)));
+     FROM jobs j WHERE json_extract(j.payload_json, '$.contentId') = ? ORDER BY +j.created_at DESC LIMIT 12`, id)));
   router.get('/api/content/:id/versions/:vid',(req, res, { id, vid }) => {
     const v = db.get('SELECT * FROM content_versions WHERE id = ? AND content_id = ?', vid, id);
     if (!v) throw notFound('Version');

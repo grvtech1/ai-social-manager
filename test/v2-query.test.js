@@ -230,7 +230,7 @@ function appData(over = {}) {
   const win = new FakeWin();
   const clock = { t: 100_000 };
   const calls = [];
-  const api = async (method, path) => { calls.push(path); if (over.fail === path) throw new Error('offline'); return { '/api/overview': OVERVIEW, '/api/content': ITEMS, '/api/posts': [] }[path]; };
+  const api = async (method, path) => { calls.push(path); if (over.fail === path) throw new Error('offline'); return { '/api/overview': OVERVIEW, '/api/content': ITEMS, '/api/posts?covers=0': [] }[path]; };
   const subs = [];
   const jobs = { subscribe: (fn) => { subs.push(fn); return () => subs.splice(subs.indexOf(fn), 1); } };
   const q = createQueryClient({ now: () => clock.t, win: null });
@@ -266,7 +266,7 @@ test('app data: two loads at once are one load', async () => {
 });
 
 test('app data: a failed first load says so and sends no counts', async () => {
-  const { data, events } = appData({ fail: '/api/posts' });
+  const { data, events } = appData({ fail: '/api/posts?covers=0' });
   await data.load();
   assert.equal(data.store.get().status, 'error');
   assert.match(data.store.get().error, /offline/);

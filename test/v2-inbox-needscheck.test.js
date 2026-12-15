@@ -65,7 +65,7 @@ test('toItems keeps the server order and queues exactly the rows that wait: draf
 
 // ---------- the page data, the badge, the card ----------
 test('loadInbox: the comments from GET /api/comments with needsCheck arrive as check items; the rail badge counts the same rows', async () => {
-  const api = async (method, path) => ({ '/api/comments': ROWS, '/api/posts': POSTS })[path] ?? [];
+  const api = async (method, path) => ({ '/api/comments': ROWS, '/api/posts?covers=0': POSTS })[path] ?? [];
   const ask = (key, fn) => fn();
   const data = await loadInbox({ ask, api, now: () => NOW });
   assert.deepEqual(data.items.filter((i) => i.sendState === 'check').map((i) => i.id), ['cmt_2', 'cmt_4']);

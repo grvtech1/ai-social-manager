@@ -1403,15 +1403,15 @@ test('api: loadInbox reads the comments and the posts, names the video, and keep
   const api = async (method, path) => { paths.push([method, path]); return path === '/api/comments' ? drafted(2) : POSTS; };
   const ok = await P.loadInbox({ ask, api, now: () => NOW });
   assert.deepEqual(asked.sort(), ['app:posts', 'inbox:comments']);
-  assert.deepEqual(paths.sort(), [['GET', '/api/comments'], ['GET', '/api/posts']]);
+  assert.deepEqual(paths.sort(), [['GET', '/api/comments'], ['GET', '/api/posts?covers=0']]);
   assert.equal(ok.items.length, 2);
   assert.equal(ok.items[0].video.title, 'Google TV in one minute');
-  const noPosts = await P.loadInbox({ ask, api: async (m, p) => { if (p === '/api/posts') throw new Error('x'); return drafted(2); }, now: () => NOW });
+  const noPosts = await P.loadInbox({ ask, api: async (m, p) => { if (p === '/api/posts?covers=0') throw new Error('x'); return drafted(2); }, now: () => NOW });
   assert.equal(noPosts.items.length, 2);
   assert.equal(noPosts.items[0].video, null);
   await assert.rejects(P.loadInbox({ ask, api: async (m, p) => { if (p === '/api/comments') throw new Error('offline'); return []; } }), /offline/);
   const abort = Object.assign(new Error('gone'), { name: 'AbortError' });
-  await assert.rejects(P.loadInbox({ ask, api: async (m, p) => { if (p === '/api/posts') throw abort; return drafted(1); } }), /gone/, 'a route change still ends the load');
+  await assert.rejects(P.loadInbox({ ask, api: async (m, p) => { if (p === '/api/posts?covers=0') throw abort; return drafted(1); } }), /gone/, 'a route change still ends the load');
 });
 
 test('api: loadInbox says when the server cap was hit (200 rows is all it ever returns)', async () => {

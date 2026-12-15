@@ -68,7 +68,7 @@ export function createAppData({ api, query: ask = query, invalidate: drop = inva
       const [overview, items, posts, active, extra] = await Promise.all([
         ask('app:overview', () => api('GET', '/api/overview'), opts),
         ask('app:content', () => api('GET', '/api/content'), opts),
-        ask('app:posts', () => api('GET', '/api/posts'), opts),
+        ask('app:posts', () => api('GET', '/api/posts?covers=0'), opts),
         ask('app:jobs', fetchJobs, opts),
         readBadges(),
       ]);

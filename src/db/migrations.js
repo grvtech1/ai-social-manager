@@ -1324,4 +1324,14 @@ CREATE INDEX IF NOT EXISTS idx_topics_big_story ON topics(status)
   WHERE json_extract(CASE WHEN json_valid(demand_json) THEN demand_json END, '$.bigStory.lane') IS NOT NULL;
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 39,
+    name: 'W1.2: indexes for the jobs list and the evidence list',
+    sql: `
+-- v39: both lists sorted the whole table for their newest rows (61 ms and 122 ms, now under 1 ms). Indexes only; the down step is DOWN_39.
+CREATE INDEX IF NOT EXISTS idx_jobs_created ON jobs(created_at);                                       -- src/jobs/queue.js listJobs
+CREATE INDEX IF NOT EXISTS idx_evidence_recent ON evidence(COALESCE(published_at, retrieved_at));      -- src/research/evidence.js listEvidence
+`,
+  },
 ];

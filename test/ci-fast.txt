@@ -213,6 +213,7 @@ test/instagram-later-retry.test.js
 test/job-http.test.js
 test/join-punch.test.js
 test/learning-telegram.test.js
+test/light-reads.test.js
 test/line-looks-repo.test.js
 test/lipsync.test.js
 test/live-experiments.test.js

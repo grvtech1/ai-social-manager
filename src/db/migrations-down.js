@@ -17,3 +17,10 @@ DROP INDEX IF EXISTS idx_qc_result;
 DROP INDEX IF EXISTS idx_topics_big_story;
 DELETE FROM schema_migrations WHERE version = 38;
 `;
+
+// v39 (indexes only): a rollback loses no data.
+export const DOWN_39 = `
+DROP INDEX IF EXISTS idx_jobs_created;
+DROP INDEX IF EXISTS idx_evidence_recent;
+DELETE FROM schema_migrations WHERE version = 39;
+`;

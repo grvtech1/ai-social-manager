@@ -9,7 +9,7 @@ export async function loadPost(api, id) {
     api('GET', `/api/content/${enc(id)}`),
     soft(api('GET', '/api/accounts'), null),
     api('GET', '/api/settings'),
-    soft(api('GET', '/api/posts'), []),
+    soft(api('GET', '/api/posts?covers=0'), []),
   ]);
   return { detail, accounts, settings: settings?.settings ?? {}, posts: Array.isArray(posts) ? posts : [] };
 }

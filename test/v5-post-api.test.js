@@ -23,7 +23,7 @@ test('loadPost reads the video, accounts, settings and posts; accounts and posts
   });
   const got = await loadPost(api, 'cnt_1');
   assert.deepEqual(got, { detail: { item: { id: 'cnt_1' } }, accounts: null, settings: { publishing: { timezone: 'Asia/Kolkata' } }, posts: [] });
-  assert.deepEqual(calls.map((c) => c[1]).sort(), ['/api/accounts', '/api/content/cnt_1', '/api/posts', '/api/settings']);
+  assert.deepEqual(calls.map((c) => c[1]).sort(), ['/api/accounts', '/api/content/cnt_1', '/api/posts?covers=0', '/api/settings']);
 });
 
 test('loadPost fails when the video itself cannot be read', async () => {

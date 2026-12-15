@@ -11,7 +11,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { paths } from '../src/config.js';
 import { withJobContext } from '../src/core/job-context.js';
 import { migrate, openDatabase } from '../src/db/database.js';
-import { DOWN_38 } from '../src/db/migrations-down.js';
+import { DOWN_38, DOWN_39 } from '../src/db/migrations-down.js';
 import { snapshotDatabase } from '../src/db/snapshot.js';
 import { claimNext, enqueue } from '../src/jobs/queue.js';
 import { createTelegramService } from '../src/notify/telegram.js';
@@ -35,6 +35,7 @@ function fileDb(t) {
 test('v38 adds six indexes and its down step removes only them', (t) => {
   const { db } = fileDb(t);
   assert.deepEqual(v38Indexes(db), V38);
+  db.raw.exec(DOWN_39); // the newest step goes first
   db.raw.exec(DOWN_38);
   assert.deepEqual(v38Indexes(db), []);
   assert.equal(db.get('SELECT MAX(version) AS v FROM schema_migrations').v, 37);

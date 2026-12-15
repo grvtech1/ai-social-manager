@@ -24,7 +24,7 @@ async function soft(promise, fallback) {
 export async function loadInbox({ ask = query, api = lazyApi, now = Date.now } = {}) {
   const [rows, posts] = await Promise.all([
     ask('inbox:comments', () => api('GET', '/api/comments'), { ttl: 0 }),
-    soft(ask('app:posts', () => api('GET', '/api/posts'), { ttl: POSTS_TTL_MS }), []),
+    soft(ask('app:posts', () => api('GET', '/api/posts?covers=0'), { ttl: POSTS_TTL_MS }), []),
   ]);
   return { rows, posts, items: toItems(rows, { posts, now: now() }), capped: rows.length >= COMMENTS_CAP };
 }

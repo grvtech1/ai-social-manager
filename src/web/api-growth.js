@@ -6,8 +6,8 @@ import { consumeOAuthState, createOAuthState, getAccount, pkcePair } from '../pu
 import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes } from '../publishing/youtube.js';
 import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, instagramScopes } from '../publishing/instagram.js';
 import { facebookConnectWithToken, facebookDisconnect, facebookScopes } from '../publishing/facebook.js';
-import { applyPostCover, cancelPost, postCoverInfo, recordManualPost, resetTrialReelIneligible, retryPost, schedulePublishing } from '../publishing/publisher.js';
-import { manualCheckState } from '../publishing/post-check.js';
+import { applyPostCover, cancelPost, recordManualPost, resetTrialReelIneligible, retryPost, schedulePublishing } from '../publishing/publisher.js';
+import { listPosts } from './posts-list.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
@@ -21,7 +21,7 @@ import { ensureLiveExperiments, liveSpec, liveSummary, ruleOf, suggestFromResult
 import { ruleDef } from '../learning/registry.js';
 import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
-import { activeApproval, getItem } from '../content/store.js';
+import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, listComments, queueReplySend, topicFromComment, updateComment } from '../community/comments.js';
 import { isRuleTarget, keywordDmList, keywordDmView, normalizeKeywords, runKeywordDms, saveDmOffer, saveKeywordRule } from '../community/keyword-dm.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
@@ -111,14 +111,8 @@ export function registerGrowth(router, ctx) {
 
   // ---- publishing ----
   // The upload record stays on this PC; each post says only whether his cover went on it, and shows the cover Apply
-  // cover would send now as a picture link (never its path on this PC).
-  router.get('/api/posts', (req, res) => ok(res, db.all('SELECT p.*, c.title FROM posts p JOIN content_items c ON c.id = p.content_id ORDER BY p.updated_at DESC LIMIT 200').map((row) => {
-    const { upload_session_json: _s, ...p } = row;
-    const { chosenCover, ...cover } = postCoverInfo(db, row);
-    const shown = chosenCover ? { choice: chosenCover.choice, id: chosenCover.id, url: mediaUrl(paths.data, chosenCover.file) } : null;
-    // The session itself never leaves the server; only whether the post waits for his check.
-    return { ...p, ...cover, chosenCover: shown, ...manualCheckState(db, row, activeApproval(db, row.content_id)), attemptsLog:db.all('SELECT attempt_no, started_at, finished_at, outcome, error FROM publish_attempts WHERE post_id = ? ORDER BY attempt_no', p.id) };
-  })));
+  // cover would send now as a picture link (never its path on this PC). ?covers=0 (the new pages) leaves that picture out: src/web/posts-list.js.
+  router.get('/api/posts', (req, res, p, url) => ok(res, listPosts(db, { dataDir: paths.data, covers: url?.searchParams.get('covers') !== '0' })));
   router.post('/api/content/:id/publish', async (req, res, { id }) => {
     const b = await readJson(req);
     const s = getSettings();
