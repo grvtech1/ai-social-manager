@@ -5,7 +5,7 @@
 // then compared by a Bayesian bootstrap over their videos (Rubin 1981: each draw weighs the videos by Dirichlet(1)
 // weights): P(better) is the share of draws in which the second variant comes out ahead. Pooling every viewer of a
 // variant instead (a plain beta-binomial) lets one video that took off decide it, and claims far more certainty than
-// four videos give. Seeded: the same numbers always give the same answer.
+// four videos give. A plain count (views) is compared by its median, not its mean. Seeded: the same numbers always give the same answer.
 
 export const PRIOR_TRIALS = 10;
 export const DRAWS = 4000;
@@ -69,7 +69,7 @@ function drawMedian(xs, rnd) {
   const weighed = xs.map((x) => ({ x, w: -Math.log(1 - rnd()) })).sort((p, q) => p.x - q.x);
   const half = weighed.reduce((sum, v) => sum + v.w, 0) / 2;
   let passed = 0;
-  return weighed.find((v) => (passed += v.w) >= half)?.x ?? weighed.at(-1).x;
+  return weighed.find((v) => (passed += v.w) >= half).x;
 }
 
 /**

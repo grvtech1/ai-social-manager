@@ -4,8 +4,8 @@
 // none is null and counts on no side of a comparison.
 const NEWS_SERIES = /\bnews\b/i;
 const CONCEPT_SERIES = /\bandar se\b/i;
-const DO = /\b(?:karo|karein|chalao|bachao|hatao|tareeka|tarika|scam|how to|fix)\b/i;
-const CONCEPT = /\b(?:samjho|explained|what is|kya (?:hai|hota hai|hoti hai)|ka (?:farq|matlab)|kaise (?:banti|banta|chalta|chalti|kaam))\b/i;
+const DO = /\b(?:karo|karein|chalao|bachao|hatao|tareeka|tarika|scam|how to|fix)\b/i; // hinglish-ok: words looked for in titles, not UI text
+const CONCEPT = /\b(?:samjho|explained|what is|kya (?:hai|hota hai|hoti hai)|ka (?:farq|matlab)|kaise (?:banti|banta|chalta|chalti|kaam))\b/i; // hinglish-ok: words looked for in titles, not UI text
 
 /** 'news' | 'concept' | 'problem_fix' | null for { pillar, series, title }. */
 export function topicTypeOf({ pillar, series, title } = {}) {
