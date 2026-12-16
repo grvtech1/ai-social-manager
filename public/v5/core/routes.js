@@ -1,6 +1,7 @@
 // App v5: the screens, each loaded only when first opened. Later screens join here behind their own flags.
 export const ROUTES = Object.freeze({
   home: () => import('../features/home/home.route.js'),
+  results: () => import('../features/results/results.route.js'),
   edit: () => import('../features/edit/edit.route.js'),
   post: () => import('../features/post/post.route.js'),
   script: () => import('../features/script/script.route.js'),

@@ -194,15 +194,15 @@ describe('v5 Home in the browser', { skip }, () => {
     }
   });
 
-  it('Tab order: skip link, search, (needs chip, setup chip), topic, Write the script, then the board', async () => {
+  it('Tab order: skip link, search, Results, (needs chip, setup chip), topic, Write the script, then the board', async () => {
     await open(1440, 900);
     const seen = [];
-    for (let i = 0; i < 6; i += 1) {
+    for (let i = 0; i < 7; i += 1) {
       await press('Tab', 'Tab', 9);
       seen.push(await evalJs('(() => { const e = document.activeElement; const r = e.getBoundingClientRect(); return (e.id || e.className || e.tagName) + (r.width > 0 && r.height > 0 ? "" : " (hidden)"); })()'));
     }
     const order = seen.filter((s) => s !== 'chip warn needs' && !s.startsWith('band-chip'));
-    assert.deepEqual(order.slice(0, 4), ['skip', 'search', 'topic', 'btn k'], seen.join(' > '));
+    assert.deepEqual(order.slice(0, 5), ['skip', 'search', 'results-link', 'topic', 'btn k'], seen.join(' > '));
     assert.ok(!seen.some((s) => s.endsWith('(hidden)')), seen.join(' > '));
   });
 

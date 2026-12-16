@@ -38,6 +38,12 @@ test('P1B: the app knows #/script/<id>: the Script screen, loaded only when open
   assert.equal(typeof ROUTES.script, 'function');
 });
 
+test('Results has its own lazy route', async () => {
+  const { ROUTES } = await import('../public/v5/core/routes.js');
+  assert.deepEqual(resolveRoute('#/results', Object.keys(ROUTES)), { name: 'results', rest: [], params: {} });
+  assert.equal(typeof ROUTES.results, 'function');
+});
+
 test('a fragment that is not a route is left alone (null)', () => {
   assert.equal(resolveRoute('#view', known), null);
 });

@@ -450,6 +450,7 @@ test/v5-post-data.test.js
 test/v5-post-view.test.js
 test/v5-redraw.test.js
 test/v5-results-model.test.js
+test/v5-results-view.test.js
 test/v5-router.test.js
 test/v5-script-api.test.js
 test/v5-script-ask.test.js

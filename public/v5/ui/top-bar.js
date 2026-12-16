@@ -10,7 +10,7 @@ const T = STRINGS.top;
 /** Pure: the bar's markup. */
 export const topBarView = ({ needs = 0, search = '' } = {}) => html`<div class="brand"><span class="mark" aria-hidden="true">P</span>${STRINGS.app.name}</div>
 <label class="search">${icon('search', { small: true })}<input id="search" type="search" placeholder="${T.search}" aria-label="${T.search}" autocomplete="off" value="${search}"><span class="kbd" aria-hidden="true">${T.searchKey}</span></label>
-<div class="tr">${needs > 0 ? html`<a class="chip warn needs" href="#preflight">${needsText(needs)}</a>` : ''}</div>`;
+<div class="tr"><a class="results-link" href="#/results">${STRINGS.results.link}</a><span class="setup-link">${needs > 0 ? html`<a class="chip warn needs" href="#preflight">${needsText(needs)}</a>` : ''}</span></div>`;
 
 /**
  * Draws the bar into `el` and wires it: typing calls onSearch(text); Ctrl K focuses the box.
@@ -26,7 +26,7 @@ export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document
       box.focus();
     }
   });
-  const tr = el.querySelector('.tr');
+  const tr = el.querySelector('.setup-link');
   return Object.freeze({
     setNeeds(n) {
       tr.innerHTML = n > 0 ? String(html`<a class="chip warn needs" href="#preflight">${needsText(n)}</a>`) : '';
