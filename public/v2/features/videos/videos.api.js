@@ -10,7 +10,7 @@ import { slotText, zonedMs, approveCardState } from '../../../js/publish-spacing
 import { acceptModel, PRIVACY_CHECK } from './qc-accept.model.js';
 import { qcView, approveGate, canApprove, gateFor, approvePayload } from './approve.model.js'; // the approve gate and its body
 import { currentApproval, destinationsFor } from './publishing.model.js';
-import { boundFindings, chaptersFrom, sourceName } from './review-binding.js';
+import { boundFindings, chaptersFrom, sourceName } from './review-binding.js'; import { reviewCounts } from './review-counts.js';
 import { isNoVoice, noVoiceStatus } from './no-voice.model.js'; export { qcView, approveGate, canApprove, approvePayload, isNoVoice };
 
 const T = STRINGS.videos;
@@ -248,7 +248,7 @@ function reviewStatus(d, gate, am) {
   if (fresh && am?.hard.length) return { line: fmt(T.status.hard, { label: am.hard[0].label }), sub: am.hard[0].fix ?? am.hard[0].why, primary: { label: T.actions.checkAgain, action: 'open-checks' } };
   // The screens wait for his own look: the same sentence, and what to do on this page (the boxes are in Checks).
   if (fresh && am?.screenRow) return { line: fmt(T.status.hard, { label: am.screenRow.label }), sub: T.status.privacySub, primary: { label: T.actions.checkAgain, action: 'open-checks' } };
-  const sub = fresh ? reviewCounts(q) : '';
+  const sub = fresh ? reviewSentence(reviewCounts(q)) : '';
   const taste = fresh ? am?.taste.length ?? 0 : 0;
   const line = !taste ? T.status.review : am.ticked ? plural(taste, T.status.accepted) : plural(taste, T.status.taste);
   return {
@@ -312,7 +312,7 @@ const APPROVED = new Set(['approved', 'scheduled', 'uploading', 'published', 'fa
 const money = (n) => `$${Number(n ?? 0).toFixed(Number(n) < 1 ? 3 : 2)}`;
 const langOf = (d, video) => (d.item?.language === 'hinglish' || d.version?.package?.language === 'hinglish' || video?.lang === 'hi-Latn' ? 'hi-Latn' : '');
 const PUBLISH_STAGES = new Set(['ready', 'scheduled', 'publishing', 'live', 'learned']);
-const reviewCounts = (q) => fmt(T.status.reviewSub, { passed: plural(q.passed.length, T.status.checksPassed), warns: plural(q.warns.length, T.status.warnsToAccept), manual: q.manual.length });
+const reviewSentence = ({ passed, warns, manual }) => fmt(T.status.reviewSub, { passed: plural(passed, T.status.checksPassed), warns: plural(warns, T.status.warnsToAccept), manual });
 
 function playerModel(d, q) {
   if (!d.urls?.video) return null;
@@ -352,7 +352,7 @@ export function buildDetailModel(d, video, ctx = {}) {
     eyebrow: seconds ? fmt(T.detail.eyebrow, { seconds }) : '', editHref: d.urls?.video ? `#/videos/${encodeURIComponent(d.item.id)}/edit` : null,
     player: playerModel(d, q), coverUrl: video?.coverUrl ?? null, gate: gateFor(d, ticked, tickedKey, screens), approved: APPROVED.has(d.item.state), versionNo: d.version?.version_no ?? null,
     accept: acceptModel(d, { tickedKey, screens, tz, chips: timeChips }),
-    reviewCounts: review && q && d.qc.render_id === d.render?.id ? reviewCounts(q) : '',
+    reviewCounts: review && q && d.qc.render_id === d.render?.id ? reviewSentence(reviewCounts(q)) : '',
     destinations, remainingPlatforms,
     checks: q && Object.freeze({
       ...q, manual: q.manual.map((c) => Object.freeze({ ...c, checked: ticked.has(c.id) })), warns: q.warns.map((c) => Object.freeze({ ...c, chips: timeChips(c.detail) })),

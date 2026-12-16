@@ -4,7 +4,7 @@
 // middle halves do not overlap; the views of YouTube, Instagram and Facebook are never added together; a missing number carries its reason;
 // nothing says what caused a result. "Real face = 3-6x views" is not a rule and appears nowhere.
 import { STRINGS } from '../../strings/en.js';
-import { isHinglish } from '../ideas/ideas.model.js';
+import { bestOf, viewsOf, ageDays, PLATFORMS, WEEK_DAYS, isHinglish } from './best-of.js';
 import { median, videoCount } from './charts.js';
 
 const T = STRINGS.stats;
@@ -12,10 +12,7 @@ export const TABS = Object.freeze(['week', 'videos', 'compare', 'learning', 'mor
 export const DEFAULT_TAB = 'week';
 export const MIN_KIND_N = 3; // the server's WHY.minGroup; why.rules.minGroup wins when it sends one
 export const FIRM_N = 10; // fewer videos in a kind than this: its median is a rough guide
-const WEEK_DAYS = 7;
 const BAR_VIDEOS = 12;
-const DAY_MS = 86_400_000;
-const PLATFORMS = Object.freeze(['youtube', 'instagram', 'facebook']);
 
 const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 const num = (n) => Number(n).toLocaleString('en-IN');
@@ -29,9 +26,6 @@ export function quartiles(values) {
   const at = (p) => { const i = (s.length - 1) * p; const lo = Math.floor(i); return s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo); };
   return { q1: at(0.25), q3: at(0.75) };
 }
-
-const viewsOf = (video, platform) => { const x = video.platforms?.[platform]?.views; return Number.isFinite(x) ? x : null; };
-const ageDays = (video, now) => (now - Date.parse(video.publishedAt)) / DAY_MS;
 
 /** One table cell: the number, or null with the reason it is missing. A real 0 is a number. */
 function cellOf(video, platform, { now, failed }) {
@@ -67,17 +61,6 @@ function lessonOf(groups, minKind, published) {
   const leftOut = minKind > 1 ? ` ${fmt(T.lesson.leftOut, { min: minKind })}` : ''; // plural-safe: it is not said for a minimum of 1
   const text = `${pair} ${firm ? T.lesson.gap : T.lesson.hint} ${used}${leftOut} ${T.lesson.swing}`;
   return { kind: firm ? 'gap' : 'hint', text, n: a.n + b.n, groups: [a, b] };
-}
-
-/** The best video of the last 7 days, ranked on ONE platform: YouTube if any of them has a YouTube number, else Instagram, else Facebook. */
-function bestOf(week, now) {
-  for (const platform of PLATFORMS) {
-    const ranked = week.filter((v) => viewsOf(v, platform) !== null).sort((a, b) => viewsOf(b, platform) - viewsOf(a, platform) || Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
-    if (!ranked.length) continue;
-    const v = ranked[0];
-    return { id: v.contentId, title: v.title, lang: isHinglish(v.title) ? 'hi-Latn' : '', platform, views: viewsOf(v, platform), days: Math.max(0, Math.floor(ageDays(v, now))), verdict: v.verdict?.text ?? '' };
-  }
-  return null;
 }
 
 function summaryOf(n, withNumbers, due) {

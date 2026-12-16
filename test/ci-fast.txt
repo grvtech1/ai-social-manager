@@ -386,6 +386,7 @@ test/v2-accent-rule.test.js
 test/v2-ai-suggest.test.js
 test/v2-app-badges.test.js
 test/v2-automations-logic.test.js
+test/v2-best-of.test.js
 test/v2-calendar-logic.test.js
 test/v2-counts-pages.test.js
 test/v2-css-literals.test.js
@@ -401,6 +402,7 @@ test/v2-posts-send-again.test.js
 test/v2-posts-unconfirmed.test.js
 test/v2-qc-accept-logic.test.js
 test/v2-query.test.js
+test/v2-review-counts.test.js
 test/v2-series-stills.test.js
 test/v2-settings-index.test.js
 test/v2-settings-strip.test.js
@@ -438,6 +440,7 @@ test/v5-make-next.test.js
 test/v5-make-paper-text.test.js
 test/v5-make-play-model.test.js
 test/v5-make-poll.test.js
+test/v5-model-imports.test.js
 test/v5-post-api.test.js
 test/v5-post-back-to-make.test.js
 test/v5-post-caption.test.js
@@ -446,6 +449,7 @@ test/v5-post-cover.test.js
 test/v5-post-data.test.js
 test/v5-post-view.test.js
 test/v5-redraw.test.js
+test/v5-results-model.test.js
 test/v5-router.test.js
 test/v5-script-api.test.js
 test/v5-script-ask.test.js

@@ -1,0 +1,20 @@
+// Shared Stats ranking. The caller selects the week before comparing platforms.
+import { isHinglish } from '../ideas/ideas.model.js';
+export { isHinglish };
+
+export const WEEK_DAYS = 7;
+const DAY_MS = 86_400_000;
+export const PLATFORMS = Object.freeze(['youtube', 'instagram', 'facebook']);
+export const viewsOf = (video, platform) => { const x = video.platforms?.[platform]?.views; return Number.isFinite(x) ? x : null; };
+export const ageDays = (video, now) => (now - Date.parse(video.publishedAt)) / DAY_MS;
+
+/** The best video of the last 7 days, ranked on ONE platform: YouTube if any of them has a YouTube number, else Instagram, else Facebook. */
+export function bestOf(week, now) {
+  for (const platform of PLATFORMS) {
+    const ranked = week.filter((v) => viewsOf(v, platform) !== null).sort((a, b) => viewsOf(b, platform) - viewsOf(a, platform) || Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+    if (!ranked.length) continue;
+    const v = ranked[0];
+    return { id: v.contentId, title: v.title, lang: isHinglish(v.title) ? 'hi-Latn' : '', platform, views: viewsOf(v, platform), days: Math.max(0, Math.floor(ageDays(v, now))), verdict: v.verdict?.text ?? '' };
+  }
+  return null;
+}
