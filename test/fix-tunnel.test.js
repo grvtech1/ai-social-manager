@@ -40,7 +40,7 @@ function pidFile() {
 test('tunnel retries automatically when cloudflared exits code 1 on the first spawn', async () => {
   let spawns = 0;
   const listener = fakeListener();
-  const tunnel = createQuickTunnel({
+  const tunnel = createQuickTunnel({ lookup: async () => true, // the name exists at once: no DNS in tests
     port: 18801,
     listener,
     locate: () => 'cloudflared.exe',
@@ -73,7 +73,7 @@ test('tunnel retries automatically when cloudflared exits code 1 on the first sp
 test('tunnel gives up after MAX_ATTEMPTS consecutive code-1 exits and surfaces the error', async () => {
   let spawns = 0;
   const listener = fakeListener();
-  const tunnel = createQuickTunnel({
+  const tunnel = createQuickTunnel({ lookup: async () => true, // the name exists at once: no DNS in tests
     port: 18802,
     listener,
     locate: () => 'cloudflared.exe',
@@ -107,7 +107,7 @@ test('tunnel gives up after MAX_ATTEMPTS consecutive code-1 exits and surfaces t
 test('tunnel does not retry a non-retryable failure (wrong server on port)', async () => {
   let spawns = 0;
   const listener = fakeListener();
-  const tunnel = createQuickTunnel({
+  const tunnel = createQuickTunnel({ lookup: async () => true, // the name exists at once: no DNS in tests
     port: 18803,
     listener,
     locate: () => 'cloudflared.exe',
@@ -142,7 +142,7 @@ test('tunnel does not retry a non-retryable failure (wrong server on port)', asy
 test('a cloudflared stopped from outside (code 1, no trycloudflare refusal) is not started again', async () => {
   let spawns = 0;
   const listener = fakeListener();
-  const tunnel = createQuickTunnel({
+  const tunnel = createQuickTunnel({ lookup: async () => true, // the name exists at once: no DNS in tests
     port: 18804,
     listener,
     locate: () => 'cloudflared.exe',

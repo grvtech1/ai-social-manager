@@ -143,8 +143,12 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   try {
     let base = readiness.origin;
     if (!base) {
-      log('opening a temporary public link (Cloudflare) so Instagram can fetch the pictures');
-      lease = await tunnel.acquire();
+      log('opening a temporary public link (Cloudflare) so Instagram can fetch the pictures; a new link can take a few minutes to start working');
+      // Pause during the wait must not park this job: nothing releases a parked imagepost.publish, so it fails instead.
+      lease = await tunnel.acquire().catch((err) => {
+        if (!err.paused) throw err;
+        throw new AppError('link_wait_paused', err.message, { hint: 'Resume publishing in Operations, then press Publish again.' });
+      });
       base = lease.origin;
     }
     const imageUrls = post.slides.map((s) => {

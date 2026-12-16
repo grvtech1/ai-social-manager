@@ -110,3 +110,28 @@ test('a later try that misses the slot says what it was retrying after, not "com
     assert.doesNotMatch(post.last_error, /computer asleep/);
   } finally { db.close(); }
 });
+
+test('the second link is late or paused: the dead first container is forgotten, so the later try starts fresh', async () => {
+  const db = freshDb('ig-later-retry-late-link');
+  try {
+    const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+    saveAccount(db, 'instagram', { status: 'connected', scopes: ['instagram_business_content_publish'] });
+    const item = createContentItem(db, { title: 'Late link', series: 'ai-in-30', pillar: 'tutorial' });
+    const version = addVersion(db, item.id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
+    await fakeRenderAndQc(db, item.id, version.id);
+    await approve(db, item.id, { reviewer: 'owner', versionId: version.id, acknowledged: ['disclosure.ai'] });
+    const [postId] = schedulePublishing(db, settings, item.id, { platforms: ['instagram'] });
+    for (const second of [Object.assign(new Error('name late'), { details: { linkLate: true } }), Object.assign(new Error('paused'), { paused: true })]) {
+      db.run('UPDATE posts SET upload_session_json = NULL WHERE id = ?', postId);
+      let opened = 0;
+      const links = { available: () => true, acquire: async () => { opened += 1; if (opened === 2) throw second; return { origin: 'https://able-baker.trycloudflare.com', release: () => {} }; } };
+      const publish = async (url) => {
+        if (!url) throw needsLink();
+        db.run('UPDATE posts SET upload_session_json = ? WHERE id = ?', JSON.stringify({ containerId: 'dead', uploaded: true }), postId);
+        throw containerError();
+      };
+      await assert.rejects(instagramWithVideoLink({ db, postId, filePath: videoFile('latelink'), tunnel: links, publish }));
+      assert.ok(!readSession(db.get('SELECT upload_session_json FROM posts WHERE id = ?', postId).upload_session_json)?.containerId, second.message);
+    }
+  } finally { db.close(); }
+});

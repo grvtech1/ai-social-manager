@@ -51,7 +51,7 @@ function tunnelWith(mode, extra = {}) {
   const tunnel = createQuickTunnel({
     port: 18788, listener, locate: () => 'C:\\tools\\cloudflared.exe', verify: async () => true, spawnImpl: spawned.impl,
     probe: async (origin, { token, body }) => (listener.check?.token === token && listener.check.body.equals(body) ? 'ours' : 'other'),
-    log: quiet, startTimeoutMs: 3000, pidFile: path.join(paths.tmp, `tunnel-${Date.now()}-${Math.random().toString(36).slice(2)}.pid`), ...extra,
+    log: quiet, startTimeoutMs: 3000, lookup: async () => true, pidFile: path.join(paths.tmp, `tunnel-${Date.now()}-${Math.random().toString(36).slice(2)}.pid`), ...extra,
   });
   return { tunnel, spawned, listener };
 }
@@ -248,7 +248,7 @@ test('with the real share listener: open exactly while the link is, the secret c
     const r = await fetch(`${local}/share/${token}`);
     return r.status === 200 && Buffer.from(await r.arrayBuffer()).equals(body) ? 'ours' : 'other';
   };
-  tunnel = createQuickTunnel({ port, listener, locate: () => 'cloudflared.exe', verify: async () => true, spawnImpl: spawned.impl, probe, log: quiet, startTimeoutMs: 3000, pidFile: path.join(paths.tmp, `tunnel-l-${Date.now()}.pid`) });
+  tunnel = createQuickTunnel({ port, listener, locate: () => 'cloudflared.exe', verify: async () => true, spawnImpl: spawned.impl, probe, lookup: async () => true, log: quiet, startTimeoutMs: 3000, pidFile: path.join(paths.tmp, `tunnel-l-${Date.now()}.pid`) });
   try {
     listener.sync();
     assert.equal(listener.isOpen(), false, 'closed with no tunnel named and none open');
@@ -282,7 +282,7 @@ test('with the real share listener: open exactly while the link is, the secret c
   await new Promise((r) => stranger.listen(port, '127.0.0.1', r));
   const blocked = createShareListener({ db, port, host: '127.0.0.1', mediaDir: paths.media, log: quiet });
   const spawned2 = fakeSpawn('ok');
-  const tunnel2 = createQuickTunnel({ port, listener: blocked, locate: () => 'cloudflared.exe', verify: async () => true, spawnImpl: spawned2.impl, probe, log: quiet, pidFile: path.join(paths.tmp, `tunnel-s-${Date.now()}.pid`) });
+  const tunnel2 = createQuickTunnel({ port, listener: blocked, locate: () => 'cloudflared.exe', verify: async () => true, spawnImpl: spawned2.impl, probe, lookup: async () => true, log: quiet, pidFile: path.join(paths.tmp, `tunnel-s-${Date.now()}.pid`) });
   try {
     await assert.rejects(tunnel2.acquire(), /in use by another program/);
     assert.equal(spawned2.started.length, 0);

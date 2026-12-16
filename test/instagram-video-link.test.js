@@ -8,7 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
-import { instagramWithVideoLink } from '../src/publishing/publisher.js';
+import { IG_LATE_LINK_RETRY_SEC, instagramCoverStep, instagramWithVideoLink } from '../src/publishing/publisher.js';
 import { createShare, resolveShare, revokeAllShares, revokeShare } from '../src/publishing/shares.js';
 
 async function mockServer(handler) {
@@ -159,5 +159,25 @@ test('at start-up every share link a stopped publish step left open is ended', (
   assert.equal(resolveShare(db, open), file);
   assert.equal(revokeAllShares(db), 1, 'only the one still open');
   assert.equal(resolveShare(db, open), null);
+  db.close();
+});
+
+test('a link whose name is late is tried again later; a pause stays a pause', async () => {
+  const db = freshDb();
+  const file = videoFile('latelink');
+  const failing = (error) => ({ available: () => true, acquire: async () => { throw error; } });
+  const publish = async () => { throw needsLink(); };
+  const late = Object.assign(new Error('Cloudflare did not publish the address'), { retryable: false, details: { linkLate: true } });
+  await assert.rejects(instagramWithVideoLink({ db, postId: 'pst_vl7', filePath: file, tunnel: failing(late), publish }),
+    (err) => err.retryable === true && err.details.retryAfterSec === IG_LATE_LINK_RETRY_SEC && err.details.linkFailed === true);
+  assert.ok(IG_LATE_LINK_RETRY_SEC <= 5 * 60, 'two 10 min waits and this still fit in the slot\'s 30 min grace');
+  const paused = Object.assign(new Error('Publishing was paused'), { paused: true });
+  await assert.rejects(instagramWithVideoLink({ db, postId: 'pst_vl8', filePath: file, tunnel: failing(paused), publish }), (err) => err === paused);
+  await assert.rejects(instagramCoverStep({ db, cover: { file }, postId: 'pst_vl9', origin: null, tunnel: failing(paused), prepare: async (f) => f }), (err) => err === paused);
+  const noCover = await instagramCoverStep({ db, cover: { file }, postId: 'pst_vl10', origin: null, tunnel: failing(late), prepare: async (f) => f });
+  assert.equal(noCover.coverUrl, null, 'a cover never stops the video');
+  const stopping = Object.assign(new Error('The app stopped before the temporary link was ready'), { details: { linkLate: true, appStopping: true } });
+  await assert.rejects(instagramCoverStep({ db, cover: { file }, postId: 'pst_vl11', origin: null, tunnel: failing(stopping), prepare: async (f) => f }),
+    (err) => err.retryable === true && err.details.appStopping === true && err.details.retryAfterSec === IG_LATE_LINK_RETRY_SEC);
   db.close();
 });

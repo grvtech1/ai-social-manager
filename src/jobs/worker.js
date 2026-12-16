@@ -26,6 +26,8 @@ const MAX_RUN_MS = Object.freeze({ 'content.render': 150 * MIN, 'cloud.dispatch'
   'riso.from_content': 20 * MIN,
   // P1D D3: one shot of the Make screen (a page capture today; 3D, Paper and AI clips come later).
   'shot.render': 40 * MIN,
+  // A Reel may wait for its temporary link's name (10 min, src/publishing/quick-tunnel.js) before Instagram processes it.
+  'publish.post': 60 * MIN,
   // Phase 7: riso cleanup (10 min).
   'riso.cleanup': 10 * MIN });
 const DEFAULT_MAX_RUN_MS = 45 * MIN;

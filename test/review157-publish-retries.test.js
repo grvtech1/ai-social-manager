@@ -234,3 +234,19 @@ for (const platform of ['instagram', 'facebook']) {
     } finally { f.db.close(); }
   });
 }
+
+test('Pause while a carousel waits for its link: the job fails plainly, so Publish can be pressed again (never parked)', async () => {
+  const f = await imageFixture('instagram');
+  try {
+    const job = enqueue(f.db, { type: f.type, payload: { postId: f.post.id }, maxAttempts: 4 });
+    claimNext(f.db, 'worker', 1000);
+    const paused = Object.assign(new Error('Publishing was paused while the temporary link was not ready yet. Nothing was sent to Instagram'), { paused: true });
+    const tunnel = { available: () => true, acquire: async () => { throw paused; } };
+    const error = await f.invoke({ ...f.base, origin: null, tunnel, publish: async () => assert.fail('nothing may be sent') }).catch((err) => err);
+    assert.match(error.message, /Nothing was sent/);
+    assert.ok(!error.paused, 'a parked imagepost.publish has no way to be released');
+    assert.match(error.hint, /press Publish again/);
+    assert.equal(fail(f.db, job.id, error, { retryable: Boolean(error.retryable) }).status, 'failed');
+    assert.equal(getImagePost(f.db, f.post.id).state, 'approved', 'unlocked');
+  } finally { f.db.close(); }
+});

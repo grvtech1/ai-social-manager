@@ -139,6 +139,9 @@ export function lateDecision(settings, scheduledAt, now = Date.now()) {
 /** After both quick temporary-link tries ended in an Instagram ERROR container: the next try waits at least this long. */
 export const IG_LATER_RETRY_SEC = 15 * 60;
 
+/** A temporary link whose name came too late (nothing was sent). Short, so a Reel still makes its slot's grace after waiting. */
+export const IG_LATE_LINK_RETRY_SEC = 5 * 60;
+
 /** When a post that reached nothing (offline) is tried again: 30 s, 1, 2, 4 min, then every 5 min. */
 export const offlineRetryMs = (attemptNo) => Math.min(5 * 60_000, 30_000 * 2 ** Math.max(0, attemptNo - 1));
 
@@ -585,10 +588,14 @@ export async function instagramCoverStep({ db, cover, postId, origin = tunnelOri
   let release = nothing;
   if (!base && tunnel?.available()) {
     try {
+      log('Instagram cover: opening the temporary link; a new link can take a few minutes to start working');
       const lease = await tunnel.acquire();
       base = lease.origin;
       release = lease.release;
     } catch (err) {
+      if (err.paused) throw err;                  // Pause or Emergency stop: the whole post waits
+      // The app is shutting down: the post is tried again after the next start, not sent now without its cover.
+      if (err.details?.appStopping) throw new IntegrationError(err.message, { hint: err.hint ?? null, retryable: true, details: { ...err.details, retryAfterSec: IG_LATE_LINK_RETRY_SEC } });
       log(`Instagram cover: the temporary link did not open (${err.message})`, null, 'warn');
     }
   }
@@ -684,10 +691,13 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
     }
     let lease;
     try {
+      log('Opening the temporary link for the video; a new link can take a few minutes to start working');
       lease = await tunnel.acquire();
     } catch (linkErr) {
+      if (linkErr.paused) throw linkErr;          // waits like any paused post, and goes on when resumed
+      const late = Boolean(linkErr.details?.linkLate);
       throw new IntegrationError(`${needsLink.message}; the temporary link for the video did not open (${linkErr.message})`.slice(0, 400), {
-        hint: linkErr.hint ?? null, retryable: Boolean(linkErr.retryable), status: needsLink.status, details: { ...needsLink.details, linkFailed: true },
+        hint: linkErr.hint ?? null, retryable: late || Boolean(linkErr.retryable), status: needsLink.status, details: { ...needsLink.details, linkFailed: true, ...(late ? { retryAfterSec: IG_LATE_LINK_RETRY_SEC } : {}) },
       });
     }
     const token = createShare(db, { filePath, postId, ttlMinutes: VIDEO_LINK_MINUTES });
@@ -719,6 +729,8 @@ export async function instagramWithVideoLink({ db, postId, filePath, tunnel, pub
       }
       throw threw;
     }
+    // The first try's container is dead: forgotten now, so no later ending (a late or paused second link) resumes it.
+    if (deadBeforePublish(db, postId, threw)) setPost(db, postId, { upload_session_json: null });
   }
 
   // Should not be reached (the loop returns or throws in every path).
@@ -743,6 +755,7 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
   }
   // The cover never stops the video: if it cannot be prepared, the Reel goes with a note.
   const { coverUrl, note: coverNote, release: endCoverLink } = await instagramCoverStep({ db, cover, postId: post.id, tunnel, log }).catch((err) => {
+    if (err.paused || err.details?.appStopping) throw err;
     log(`Instagram cover left out (${err.message})`, null, 'warn');
     return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.`, release: () => {} };
   });

@@ -5,16 +5,18 @@
 // why). Only the pinned cloudflared build runs (its SHA-256 is checked before every start). The share port is taken by
 // this app's listener BEFORE cloudflared is pointed at it, and a one-off secret check sent through the tunnel must come
 // back with this app's bytes, so a program that grabbed the port first can never answer Instagram's fetches. Steps that
-// overlap share one tunnel; the last one to finish closes it. A cloudflared left running by a crash is stopped at the
+// overlap share one tunnel; the last one to finish closes it. A new address can reach Cloudflare's name servers minutes
+// after cloudflared has it, so the link is handed out only once those servers know it (nameTimeoutMs). A cloudflared left running by a crash is stopped at the
 // next start (data/tunnel.pid, and only when that process really is this app's quick tunnel).
 import crypto from 'node:crypto';
+import dns from 'node:dns';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { execFileSync, spawn } from 'node:child_process';
 import { paths } from '../config.js';
 import { localTools } from '../core/local-tools.js';
-import { IntegrationError, MissingRequirementError } from '../core/errors.js';
+import { IntegrationError, MissingRequirementError, PausedError } from '../core/errors.js';
 import { randomToken, sha256File, sleep } from '../core/util.js';
 
 /** The one cloudflared build the app runs; scripts\get-cloudflared.ps1 pins the same (a test keeps the two equal). */
@@ -29,6 +31,11 @@ const MAX_LIFETIME_MS = 30 * 60_000;
 const QUICK_ADDRESS = /https:\/\/((?:[a-z0-9]+-)+[a-z0-9]+)\.trycloudflare\.com(?![\w.-])/i;
 const REGISTERED = /Registered tunnel connection/i;
 const RETRY_HINT = 'Press Publish again in a minute. If it keeps failing, check the internet connection (a firewall or DNS filter may block Cloudflare).';
+const LATE_NAME_HINT = 'Cloudflare\'s free link service is slow or down just now. Press Publish again later (in half an hour or so).';
+const NAME_ZONE = 'trycloudflare.com';
+const NAME_TIMEOUT_MS = 10 * 60_000;
+const NAME_POLL_MS = 5000;
+const MAX_UNASKED = 5;       // questions in a row that got no answer at all: the name servers cannot be asked from here
 const SYSTEM32 = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32');
 const quietLog = { info: () => {}, warn: () => {} };
 
@@ -68,6 +75,49 @@ export async function probeTunnel(origin, { token, body, timeoutMs = 30_000, fet
     await sleep(1500);
   }
   return 'unreachable';
+}
+
+/**
+ * Asks the name servers of trycloudflare.com themselves whether `host` exists yet: true, false, or null when they could
+ * not be asked. Not this PC's DNS: a "no such name" answer asked too early is cached there and outlasts the delay.
+ */
+export async function lookupPublished(host, { system = dns.promises, createResolver = () => new dns.promises.Resolver({ timeout: 4000, tries: 2 }) } = {}) {
+  let resolver;
+  try {
+    const servers = await system.resolveNs(NAME_ZONE);
+    const addresses = (await Promise.all(servers.map((server) => system.resolve4(server)))).flat();
+    resolver = createResolver();
+    resolver.setServers(addresses.slice(0, 4));
+  } catch {
+    return null;       // the name servers were not found: nothing is known about the link
+  }
+  try {
+    await resolver.resolve4(host);
+    return true;
+  } catch (err) {
+    return ['ENOTFOUND', 'ENODATA'].includes(err.code) ? false : null;
+  }
+}
+
+/**
+ * Waits for `host` to exist: 'published', 'missing' (not within `timeoutMs`, or stopped), 'halted' (`halted()` said to
+ * stop waiting), 'unknown' (the name servers never answered at all, so they cannot be asked from this PC).
+ */
+export async function waitForPublished(host, { lookup = lookupPublished, timeoutMs = NAME_TIMEOUT_MS, pollMs = NAME_POLL_MS, signal = null, halted = () => false } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  let unasked = 0;
+  let answered = false;      // once they have answered, a lost question is a short drop, never a reason to go on
+  while (!signal?.aborted) {
+    if (halted()) return 'halted';
+    const found = await lookup(host);
+    if (found) return 'published';
+    answered ||= found === false;
+    unasked = found === null ? unasked + 1 : 0;
+    if (!answered && unasked >= MAX_UNASKED) return 'unknown';
+    if (Date.now() >= deadline) break;
+    await sleep(pollMs);
+  }
+  return 'missing';
 }
 
 /** The command line of process `pid` ('' when it is not running or cannot be read). */
@@ -110,7 +160,8 @@ export function createQuickTunnel({
   port, host = '127.0.0.1', listener, locate = () => locateCloudflared(), verify = verifyCloudflared, spawnImpl = spawn, probe = probeTunnel,
   log = quietLog, startTimeoutMs = 45_000, probeTimeoutMs = 30_000, maxLifetimeMs = MAX_LIFETIME_MS, pidFile = PID_FILE,
   isOurTunnel = (pid) => isOurTunnelProcess(pid, { host, port }), killPid = (pid) => process.kill(pid),
-  retryDelayMs = 10_000,
+  retryDelayMs = 10_000, lookup = lookupPublished, nameTimeoutMs = NAME_TIMEOUT_MS, namePollMs = NAME_POLL_MS,
+  halted = () => false,       // Pause or the Emergency stop: a wait for the name ends as a pause
 }) {
   if (!listener) throw new Error('createQuickTunnel needs the share listener');
   let child = null;      // the cloudflared running now
@@ -120,6 +171,8 @@ export function createQuickTunnel({
   let users = 0;         // steps holding it now
   let lifetime = null;   // the safety limit's timer
   let checking = null;   // aborts the check through the tunnel when the link stops first
+  let abandon = null;    // while the name is awaited: ends that start when the link is stopped
+  let closing = false;   // the app is shutting down: no more waiting for names
 
   const syncListener = () => {
     try {
@@ -130,6 +183,8 @@ export function createQuickTunnel({
   };
 
   function stop(why) {
+    const giveUp = abandon;
+    abandon = null;
     const c = child;
     child = null;
     address = null;
@@ -155,6 +210,7 @@ export function createQuickTunnel({
       log.info(`temporary link closed${why ? ` (${why})` : ''}`);
       syncListener();
     }
+    giveUp?.();
   }
 
   /** Runs cloudflared and resolves with its address once it is connected and the check came back from this app. */
@@ -180,12 +236,12 @@ export function createQuickTunnel({
       let registered = false;
       let phase = 'starting';     // starting → checking → ready, or failed
       const tail = () => (recent.length ? `: ${recent.slice(-2).join(' | ')}` : '');
-      const fail = (message, retryable = true) => {
+      const fail = (message, retryable = true, { hint = null, details = null, error = null } = {}) => {
         if (phase === 'ready' || phase === 'failed') return;
         phase = 'failed';
         clearTimeout(timer);
         if (child === c) stop('could not open');
-        reject(new IntegrationError(message, { retryable, hint: retryable ? RETRY_HINT : `Nothing was sent to Instagram. Restart the app and try again; if it happens again, find the program using port ${port}.` }));
+        reject(error ?? new IntegrationError(message, { retryable, details, hint: hint ?? (retryable ? RETRY_HINT : `Nothing was sent to Instagram. Restart the app and try again; if it happens again, find the program using port ${port}.`) }));
       };
       // A start-up timeout is not a transient blip that warrants a retry (the process was running but
       // never became ready), so retryable is explicitly false here.
@@ -196,6 +252,27 @@ export function createQuickTunnel({
         clearTimeout(timer);
         const controller = new AbortController();
         checking = controller;
+        log.info(`waiting for Cloudflare to publish ${found}`);
+        // linkLate: nothing was sent and the link may well work later, so an unattended Reel tries again by itself.
+        const late = (message, hint, extra = {}) => fail(message, false, { hint, details: { linkLate: true, ...extra } });
+        const stopped = () => late('The app stopped before the temporary link was ready', 'Nothing was sent to Instagram. Press Publish again after the app has started.', { appStopping: true });
+        abandon = stopped;
+        const named = await waitForPublished(new URL(found).hostname, { lookup, timeoutMs: nameTimeoutMs, pollMs: namePollMs, signal: controller.signal, halted: () => closing || halted() }).catch(() => 'unknown');
+        if (phase !== 'checking' || child !== c) return;   // it stopped meanwhile: already rejected
+        abandon = null;
+        if (closing) {
+          stopped();
+          return;
+        }
+        if (named === 'halted') {
+          fail(null, false, { error: new PausedError('Publishing was paused while the temporary link was not ready yet. Nothing was sent to Instagram', 'Resume publishing in Operations.') });
+          return;
+        }
+        if (named === 'missing') {
+          late(`Cloudflare did not publish the temporary link's address within ${Math.max(1, Math.round(nameTimeoutMs / 60_000))} min`, `Nothing was sent to Instagram. ${LATE_NAME_HINT}`);
+          return;
+        }
+        if (named === 'unknown') log.warn(`could not ask Cloudflare's name servers about ${found}; going on without that wait`);
         const answer = await probe(found, { token: check.token, body: check.body, timeoutMs: probeTimeoutMs, signal: controller.signal }).catch(() => 'unreachable');
         if (checking === controller) checking = null;
         if (phase !== 'checking' || child !== c) return;   // it stopped meanwhile: already rejected
@@ -329,6 +406,11 @@ export function createQuickTunnel({
     active: () => Boolean(child || starting),
     acquire,
     stop: () => stop('the app is stopping'),
+    /** At shutdown, before the worker is waited for: a step still waiting for its link's name ends now, unsent. */
+    stopWaiting() {
+      closing = true;
+      if (abandon) stop('the app is stopping');
+    },
     cleanupStale,
   };
 }
