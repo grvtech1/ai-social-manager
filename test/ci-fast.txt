@@ -347,6 +347,7 @@ test/screen-render.test.js
 test/script-spoken-only-rule.test.js
 test/security-low-fixes.test.js
 test/security.test.js
+test/server-spawn-scan.test.js
 test/settings-suggest-needs-free.test.js
 test/setup-suggest-model.test.js
 test/shot-preview-files.test.js
