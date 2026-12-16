@@ -104,3 +104,112 @@ test('Instagram shows seconds, percentages and the sample size for each metric',
   const out = text(page(rows));
   for (const value of ['27%', '0.64 s', '5']) assert.ok(out.includes(value + ' 3 videos'), value);
 });
+
+// The route imports the shared API client, which reads the CSRF tag when it loads.
+globalThis.document ??= { querySelector: () => null };
+const { mount } = await import('../public/v5/features/results/results.route.js');
+const { loadResults } = await import('../public/v5/features/results/results.api.js');
+const { mountTopBar } = await import('../public/v5/ui/top-bar.js');
+
+const good = { posts: [], byTopic: [], byOpening: [] };
+const badShapes = [
+  { ...good, posts: [null] }, { ...good, posts: ['row'] }, { ...good, byTopic: [null] },
+  { ...good, byTopic: [{ n: 1 }] }, { ...good, byOpening: [{ group: 5 }] },
+];
+const reply = data => async () => new Response(JSON.stringify({ ok: true, data }),
+  { headers: { 'content-type': 'application/json' } });
+const until = async check => { for (let i = 0; i < 200 && !check(); i++) await new Promise(r => setTimeout(r, 5)); };
+function fakeView() {
+  const attrs = new Map();
+  const listeners = new Set();
+  return {
+    innerHTML: '', attrs, listeners,
+    setAttribute: (k, v) => attrs.set(k, v), removeAttribute: k => attrs.delete(k),
+    addEventListener: (_, fn) => listeners.add(fn), removeEventListener: (_, fn) => listeners.delete(fn),
+    querySelector: () => null, focus() {},
+  };
+}
+
+test('a reply with a bad row is a failed load', async () => {
+  for (const shape of badShapes) assert.deepEqual(await loadResults(async () => shape), { failed: true });
+  assert.equal((await loadResults(async () => good)).failed, false);
+});
+
+test('a bad or undrawable reply ends in the failed state, never stuck on loading', async t => {
+  // Passes the shape check, but the title cannot become text when the ranking draws it.
+  const undrawable = { ...good, posts: [0, 1, 2, 3].map(i => ({ ...post(i, 'youtube', 100 + i, 3),
+    publishedAt: new Date(Date.now() - 3 * 86400000).toISOString(), title: { toString: 1, valueOf: 1 } })) };
+  t.mock.method(console, 'error', () => {});
+  for (const shape of [...badShapes, undrawable]) {
+    t.mock.method(globalThis, 'fetch', reply(shape));
+    const view = fakeView();
+    const stop = mount(view);
+    await until(() => !view.attrs.has('aria-busy'));
+    assert.equal(view.attrs.has('aria-busy'), false);
+    assert.ok(view.innerHTML.includes(T.failed) && view.innerHTML.includes('data-retry'));
+    stop();
+  }
+});
+
+test('leaving the page removes the listener and a late reply draws nothing', async t => {
+  let answer;
+  t.mock.method(globalThis, 'fetch', () => new Promise(resolve => { answer = resolve; }));
+  const view = fakeView();
+  const stop = mount(view);
+  await until(() => answer);
+  assert.equal(view.listeners.size, 1);
+  stop();
+  assert.equal(view.listeners.size, 0);
+  const before = view.innerHTML;
+  answer(await reply(good)());
+  await new Promise(r => setTimeout(r, 30));
+  assert.equal(view.innerHTML, before);
+});
+
+test('the Facebook note shows only when a card has a Facebook row', () => {
+  const row = platform => [{ group: platform + ' · A', n: 5, median: 1 }];
+  assert.equal(T.facebookNote, 'Facebook numbers can differ a little between these cards and the last 4 weeks below.');
+  assert.ok(!page(videos(5), { byTopic: row('youtube') }).includes(T.facebookNote));
+  for (const key of ['byTopic', 'byOpening']) {
+    assert.ok(page(videos(5), { [key]: row('facebook') }).includes(T.facebookNote), key);
+  }
+});
+
+test('the Results link is marked as the current page only on Results', () => {
+  const attrs = new Map();
+  const link = { setAttribute: (k, v) => attrs.set(k, v), removeAttribute: k => attrs.delete(k) };
+  const other = { addEventListener() {} };
+  const el = { innerHTML: '', querySelector: sel => sel === '.results-link' ? link : other };
+  let onHash;
+  const win = { location: { hash: '#/results' }, addEventListener: (name, fn) => { if (name === 'hashchange') onHash = fn; } };
+  mountTopBar(el, { doc: other, win });
+  assert.equal(attrs.get('aria-current'), 'page');
+  win.location.hash = '#/home';
+  onHash();
+  assert.equal(attrs.has('aria-current'), false);
+  win.location.hash = '#/results';
+  onHash();
+  assert.equal(attrs.get('aria-current'), 'page');
+});
+
+test('a platform switch that cannot draw shows the failed state, not a half-switched page', async t => {
+  const recent = (i, platform, extra) => ({ ...post(i, platform, 100 + i, 3),
+    publishedAt: new Date(Date.now() - 3 * 86400000).toISOString(), ...extra });
+  const posts = [...[0, 1, 2, 3, 4].map(i => recent(i, 'youtube')),
+    ...[5, 6, 7, 8].map(i => recent(i, 'instagram', { title: { toString: 1, valueOf: 1 } }))];
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'fetch', reply({ ...good, posts }));
+  const view = fakeView();
+  let pressed = false;
+  const chip = { dataset: { platform: 'instagram' }, getAttribute: () => 'false', setAttribute: () => { pressed = true; } };
+  view.querySelectorAll = () => [chip];
+  view.querySelector = () => ({ innerHTML: '' });
+  const stop = mount(view);
+  await until(() => !view.attrs.has('aria-busy'));
+  assert.ok(view.innerHTML.includes('res-week'), 'the first platform draws');
+  const [click] = view.listeners;
+  click({ target: { closest: sel => sel === '[data-platform]' ? chip : null } });
+  assert.ok(view.innerHTML.includes(T.failed));
+  assert.equal(pressed, false);
+  stop();
+});

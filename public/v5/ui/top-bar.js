@@ -16,8 +16,17 @@ export const topBarView = ({ needs = 0, search = '' } = {}) => html`<div class="
  * Draws the bar into `el` and wires it: typing calls onSearch(text); Ctrl K focuses the box.
  * Returns { setNeeds(n) } so a page can update the chip without redrawing the box.
  */
-export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document } = {}) {
+export function mountTopBar(el, { onSearch = () => {}, doc = globalThis.document, win = globalThis.window } = {}) {
   el.innerHTML = String(topBarView());
+  const results = el.querySelector('.results-link');
+  const markCurrent = () => {
+    if (win.location.hash === '#/results') results.setAttribute('aria-current', 'page');
+    else results.removeAttribute('aria-current');
+  };
+  if (results && win) {
+    win.addEventListener('hashchange', markCurrent);
+    markCurrent();
+  }
   const box = el.querySelector('#search');
   box.addEventListener('input', () => onSearch(box.value));
   doc.addEventListener('keydown', (ev) => {

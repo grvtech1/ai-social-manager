@@ -24,7 +24,7 @@ export const STRINGS = Object.freeze({
     skipped: 'Median skip rate in the first 3 seconds. Lower is better.',
     few: 'Few posts',
     caution: 'A group with under 5 posts says little.',
-    facebookNote: 'Facebook numbers can differ a little between these cards and the table below.',
+    facebookNote: 'Facebook numbers can differ a little between these cards and the last 4 weeks below.',
     post: '1 post',
     posts: '{n} posts',
     video: '1 video',

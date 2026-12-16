@@ -7,6 +7,19 @@ export function mount(view) {
   let summary;
   let now;
 
+  // A reply that passes the shape check can still hold a value the page cannot draw: then the whole
+  // page shows the failed state and this returns null.
+  function draw(render) {
+    try {
+      return String(render());
+    } catch (err) {
+      console.error('Results could not be drawn', err);
+      summary = undefined;
+      view.innerHTML = String(resultsView({ failed: true }));
+      return null;
+    }
+  }
+
   async function load(retry = false) {
     view.setAttribute('aria-busy', 'true');
     view.innerHTML = String(resultsView({}));
@@ -14,7 +27,8 @@ export function mount(view) {
     if (!active) return;
     now = Date.now();
     summary = state.summary;
-    view.innerHTML = String(resultsView(state, now));
+    const markup = draw(() => resultsView(state, now));
+    if (markup !== null) view.innerHTML = markup;
     view.removeAttribute('aria-busy');
     if (retry) (view.querySelector('[data-retry], [aria-pressed="true"]') ?? view).focus();
   }
@@ -23,10 +37,12 @@ export function mount(view) {
     if (event.target.closest('[data-retry]')) return load(true);
     const chip = event.target.closest('[data-platform]');
     if (!chip || !summary || chip.getAttribute('aria-pressed') === 'true') return;
+    const ranks = draw(() => ranksView(summary.posts, now, chip.dataset.platform));
+    if (ranks === null) return;
     for (const button of view.querySelectorAll('[data-platform]')) {
       button.setAttribute('aria-pressed', String(button === chip));
     }
-    view.querySelector('#res-ranks').innerHTML = String(ranksView(summary.posts, now, chip.dataset.platform));
+    view.querySelector('#res-ranks').innerHTML = ranks;
   }
 
   view.addEventListener('click', click);

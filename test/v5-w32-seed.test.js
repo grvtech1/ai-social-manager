@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { canApprove, gateFor } from '../public/v2/features/videos/approve.model.js';
+import { ROOT } from '../src/config.js';
 import { probeMp4 } from '../src/media/ffmpeg.js';
 import { creatorReviewChecks } from '../src/qc/creator-review.js';
 
@@ -48,6 +51,106 @@ test('shots override is independently checked and an attempted publish fails tea
     } finally { db.close(); }
     assert.throws(() => assertNoAttempts(dir), /publish attempt/i);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// The parent of wt was only ever a root when the test TEMP sits directly under wt, so that is where this
+// check can tell the two apart.
+test('a folder beside the worktrees folder is not a scratch root', async () => {
+  const { serverDirectory } = await helper();
+  const outside = path.join(path.dirname(path.dirname(ROOT)), 'w32-outside-probe');
+  assert.throws(() => serverDirectory({ ASM_DATA_DIR: outside }), /below the scratch root/);
+  assert.throws(() => serverDirectory({ ASM_DATA_DIR: process.env.ASM_DATA_DIR, V5_SHOTS_DATA: outside }), /below the scratch root/);
+});
+
+test('a write is refused before any request leaves unless the test opts in', async t => {
+  const { scratchClient } = await helper();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w32-client-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'session.key'), 'made-up');
+    const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response('{}'));
+    const client = scratchClient('http://127.0.0.1:1', dir);
+    for (const method of ['POST', 'put', 'PATCH', 'DELETE']) {
+      assert.throws(() => client.request('/api/posts', { method }), /allowWrite/);
+    }
+    assert.equal(fetchMock.mock.callCount(), 0);
+    await client.request('/api/posts', { method: 'head' });
+    await client.request('/api/posts', { method: 'POST', allowWrite: true });
+    assert.equal(fetchMock.mock.callCount(), 2);
+    assert.equal('allowWrite' in fetchMock.mock.calls[1].arguments[1], false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a linked file or folder is refused at any depth', async () => {
+  const { assertUnlinked } = await helper();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w32-links-'));
+  try {
+    const data = path.join(dir, 'data');
+    const deep = path.join(data, 'a', 'b');
+    const other = path.join(dir, 'other');
+    fs.mkdirSync(deep, { recursive: true });
+    fs.mkdirSync(other);
+    fs.writeFileSync(path.join(other, 'secret.txt'), 'made-up');
+    assert.doesNotThrow(() => assertUnlinked(data));
+    const hard = path.join(deep, 'hard.txt');
+    fs.linkSync(path.join(other, 'secret.txt'), hard);
+    assert.throws(() => assertUnlinked(data), /linked/);
+    fs.unlinkSync(hard);
+    const junction = path.join(deep, 'junction');
+    fs.symlinkSync(other, junction, 'junction');
+    try { assert.throws(() => assertUnlinked(data), /linked/); }
+    finally { fs.rmSync(junction, { force: true, recursive: false }); }
+    assert.ok(fs.existsSync(path.join(other, 'secret.txt')), 'the link target was left alone');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('the server does not start on a data folder that holds a linked file', async t => {
+  const { startW32Server } = await helper();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w32-start-'));
+  const before = { data: process.env.ASM_DATA_DIR, shots: process.env.V5_SHOTS_DATA };
+  try {
+    const data = path.join(dir, 'data');
+    fs.mkdirSync(path.join(data, 'deep'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'outside.txt'), 'made-up');
+    fs.linkSync(path.join(dir, 'outside.txt'), path.join(data, 'deep', 'hard.txt'));
+    process.env.ASM_DATA_DIR = data;
+    delete process.env.V5_SHOTS_DATA;
+    await assert.rejects(startW32Server(t), /linked/);
+  } finally {
+    process.env.ASM_DATA_DIR = before.data;
+    if (before.shots !== undefined) process.env.V5_SHOTS_DATA = before.shots;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('teardown ends the whole process tree of the scratch server', { skip: process.platform !== 'win32' }, async () => {
+  const { trackServer } = await helper();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w32-tree-'));
+  const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  let grandchild;
+  try {
+    const db = new DatabaseSync(path.join(dir, 'app.db'));
+    try { db.exec('CREATE TABLE publish_attempts (id INTEGER PRIMARY KEY)'); } finally { db.close(); }
+    const pidFile = path.join(dir, 'grandchild.pid');
+    const script = path.join(dir, 'parent.cjs');
+    fs.writeFileSync(script, `const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'ignore' });
+fs.writeFileSync(process.argv[2], String(c.pid));
+setTimeout(() => {}, 60000);
+`);
+    const child = spawn(process.execPath, [script, pidFile], { stdio: 'ignore', windowsHide: true });
+    let cleanup;
+    await trackServer({ after: fn => { cleanup = fn; } }, child, dir);
+    for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await sleep(50);
+    grandchild = Number(fs.readFileSync(pidFile, 'utf8'));
+    assert.equal(alive(grandchild), true);
+    await cleanup();
+    for (let i = 0; i < 100 && alive(grandchild); i++) await sleep(50);
+    assert.equal(alive(grandchild), false, 'the grandchild must be gone');
+  } finally {
+    if (grandchild && alive(grandchild)) process.kill(grandchild);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a spawn error without close rejects startup and releases teardown', async () => {

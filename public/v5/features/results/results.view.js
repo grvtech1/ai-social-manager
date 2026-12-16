@@ -85,7 +85,8 @@ function sections(summary, now, selected) {
   const { days, platforms } = outcomeRow(rows, now);
   return html`<p class="res-intro">${cadence(postsPerWeek(rows, now))}</p>
     <div class="res-cards">${card(byTopic)}${card(byOpening, true)}</div>
-    <p class="res-note res-foot">${T.facebookNote}</p>
+    ${[byTopic, byOpening].some(list => groupsOf(list).facebook.length)
+      ? html`<p class="res-note res-foot">${T.facebookNote}</p>` : ''}
     ${weekView(rows, now, selected ?? defaultPlatform(rows, now))}
     <section class="res-outcomes"><h2>${fmt(T.period, { n: days / WEEK_DAYS })}</h2>
       <div class="res-grid">${PLATFORMS.map(p => outcome(p, platforms[p]))}</div></section>`;

@@ -13,20 +13,41 @@ const existing = new Map([
   ['v5/features/post/post.data.js', "import { currentApproval } from '../../../v2/features/videos/publishing.model.js';"],
 ]);
 
-function inspect(file, follow) {
-  const src = fs.readFileSync(path.join(root, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
-  assert.doesNotMatch(src.replace(imports, ''), /\b(?:document|window)\b/, file);
-  for (const [, spec] of src.matchAll(imports)) {
+// Browser state and network calls belong in routes, views and *.api.js files, never in a model or data file.
+const browserState = /\b(?:document|window|localStorage|location)\b|\bfetch\s*\(/;
+
+/** Checks one file's source and returns what it imports. */
+function check(file, source) {
+  const src = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+  assert.doesNotMatch(src.replace(imports, ''), browserState, file);
+  return [...src.matchAll(imports)].map(([, spec]) => {
     const target = path.posix.resolve('/' + path.posix.dirname(file), spec).slice(1);
-    assert.doesNotMatch(target, /(?:^|\/)(?:ui\/|core\/(?:dom|store)(?:\.js|$))/, file);
-    if (file.startsWith('v5/') && target.startsWith('v2/') && !allowed.includes(target)) {
+    // Windows resolves any letter case, so the rules compare in lower case.
+    const lower = target.toLowerCase();
+    assert.doesNotMatch(lower, /(?:^|\/)(?:ui\/|core\/(?:dom|store)(?:\.js|$))/, file);
+    if (file.startsWith('v5/') && lower.startsWith('v2/') && !allowed.includes(lower)) {
       const prior = existing.get(file);
       assert.ok(prior?.includes("'" + spec + "'") && src.split(/\r?\n/).includes(prior) &&
         src.split(spec).length === 2, file + ' -> ' + target);
     }
-    if (follow) inspect(target, false);
-  }
+    return target;
+  });
 }
+
+function inspect(file, follow) {
+  const targets = check(file, fs.readFileSync(path.join(root, file), 'utf8'));
+  if (follow) for (const target of targets) inspect(target, false);
+}
+
+test('the guard catches browser state, network calls and a mixed-case import', () => {
+  const file = 'v5/features/a/a.model.js';
+  for (const source of ['localStorage.getItem(1);', 'const hash = location.hash;', "await fetch('/x');",
+    "import b from '../../UI/button.js';", "import d from '../../../v2/core/DOM.js';",
+    "import m from '../../../V2/features/stats/stats.model.js';"]) {
+    assert.throws(() => check(file, source), /a\.model|->/, source);
+  }
+  assert.doesNotThrow(() => check(file, "import { a } from '../../../v2/features/stats/best-of.js'; const fetched = 1;"));
+});
 
 test('v5 models and data modules and their direct imports stay independent of browser state', () => {
   const files = fs.readdirSync(path.join(root, 'v5'), { recursive: true });

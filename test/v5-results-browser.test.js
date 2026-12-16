@@ -131,7 +131,7 @@ async function checkLayout(b, width, summary) {
     const height = await js('document.documentElement.scrollHeight');
     const shot = await b.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true,
       clip: { x: 0, y: 0, width, height, scale: 1 } });
-    fs.writeFileSync(path.join(process.env.V5_SHOTS_DIR, 'results-' + width + '.png'), Buffer.from(shot.data, 'base64'), { flag: 'wx' });
+    fs.writeFileSync(path.join(process.env.V5_SHOTS_DIR, 'results-' + width + '.png'), Buffer.from(shot.data, 'base64'), { flag: 'w' });
   }
   await checkControls(b);
   for (const platform of chips) await checkWeek(b, platform);

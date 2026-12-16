@@ -1,7 +1,7 @@
 // The W3.2 tests use test/env.mjs. The screenshot override is an existing
 // disposable data directory, owned and removed by the caller just like the seed.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -40,10 +40,11 @@ export function checkedDirectory(dir, roots, protectedDirs, resolve = real) {
 export function serverDirectory(env = process.env) {
   if (!env.ASM_DATA_DIR) throw Error('Set ASM_DATA_DIR before starting a test server.');
   if (!MAIN_DATA) throw Error('Cannot identify the main checkout.');
-  // The configured test temp folder and this checkout are siblings under scratch/wt.
+  // The configured test temp folder and this checkout are siblings under scratch/wt. Only wt itself is a
+  // root: its parent also holds old copies of live data.
   const wt = path.dirname(ROOT);
   const roots = [os.tmpdir()];
-  if (path.basename(wt) === 'wt' && key(path.dirname(os.tmpdir())) === key(wt)) roots.push(path.dirname(wt));
+  if (path.basename(wt) === 'wt' && key(path.dirname(os.tmpdir())) === key(wt)) roots.push(wt);
   const blocked = [fallback, MAIN_DATA].flatMap(p => [p, protectedPath(p)]);
   const validate = dir => {
     const actual = checkedDirectory(dir, roots, blocked);
@@ -83,12 +84,17 @@ async function waitForServer(child, base, dir) {
   throw Error('Scratch server did not become ready.');
 }
 
-function client(base, dir) {
+/** Read-only by default: a write needs `allowWrite: true`, so a real-data copy is never changed by accident. */
+export function scratchClient(base, dir) {
   const key = fs.readFileSync(path.join(dir, 'session.key'), 'utf8').trim();
   const cookie = SESSION_COOKIE + '=' + key;
-  const request = (route, options = {}) => {
+  const request = (route, { allowWrite = false, ...options } = {}) => {
     const url = new URL(route, base);
     if (url.origin !== base) throw Error('Only the scratch server can be called.');
+    const method = String(options.method ?? 'GET').toUpperCase();
+    if (!allowWrite && method !== 'GET' && method !== 'HEAD') {
+      throw Error('Pass allowWrite: true to send ' + method + ' to the scratch server.');
+    }
     const headers = new Headers(options.headers);
     headers.set('Cookie', cookie);
     return fetch(url, { ...options, headers, redirect: 'error' });
@@ -103,14 +109,29 @@ function client(base, dir) {
   return { base, dir, key, request, get };
 }
 
+/** Refuses a symlink, a junction or a hard-linked file at any depth, so a scratch copy cannot reach other data. */
+export function assertUnlinked(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isSymbolicLink() || (entry.isFile() && fs.statSync(full).nlink !== 1)) {
+      throw Error('Use an independent scratch folder without linked files.');
+    }
+    if (entry.isDirectory()) assertUnlinked(full);
+  }
+}
+
+// Windows does not end grandchildren with their parent. A process that is already gone is not an error.
+function killTree(pid) {
+  if (process.platform !== 'win32') return Promise.resolve();
+  return new Promise(resolve => {
+    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => resolve());
+  });
+}
+
 export async function startW32Server(t) {
   const dir = serverDirectory();
   if (typeof t?.after !== 'function') throw Error('A test teardown hook is required.');
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isSymbolicLink() || (entry.isFile() && fs.statSync(path.join(dir, entry.name)).nlink !== 1)) {
-      throw Error('Use an independent scratch folder without linked files.');
-    }
-  }
+  assertUnlinked(dir);
   assertNoAttempts(dir);
   const port = await freePort();
   const share = await freePort(port);
@@ -123,13 +144,16 @@ export async function startW32Server(t) {
     { cwd: ROOT, env, windowsHide: true, stdio: 'ignore' });
   await trackServer(t, child, dir);
   await waitForServer(child, base, dir);
-  return client(base, dir);
+  return scratchClient(base, dir);
 }
 
 export async function trackServer(t, child, dir) {
   const closed = new Promise(resolve => child.once('close', resolve).once('error', resolve));
   t.after(async () => {
-    if (child.pid && child.exitCode === null && !child.signalCode) child.kill();
+    if (child.pid && child.exitCode === null && !child.signalCode) {
+      await killTree(child.pid); // first: once the parent is gone its tree cannot be found
+      child.kill();
+    }
     await closed;
     assertNoAttempts(dir);
   });
