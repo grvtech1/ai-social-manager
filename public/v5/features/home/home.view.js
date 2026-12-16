@@ -43,19 +43,19 @@ const thumb = (row, colKey) => {
   return html`<span class="fr sc">${icon(colKey === 'scripts' ? 'pen' : 'film')}</span>`;
 };
 
-// Ready videos open the Post screen; videos being made open the Make screen (P1D), except one that starts from his recording:
+// Ready and Posted videos open the Post screen; videos being made open the Make screen (P1D), except one that starts from his recording:
 // it has no script to make shots from, so it opens the Edit screen (P1C). A video in Scripts opens the Script screen (P1B),
 // except one Edit can open. `editable` (src/web/content-list.js editableVersions) means "his recording OR a lines video": the list
 // has no flag that tells the two apart in Scripts, so a lines video there opens Edit too. `fromRecording` is the recording only.
 const linkOf = (row, colKey) => {
-  if (colKey === 'ready') return 'post';
+  if (colKey === 'ready' || colKey === 'posted') return 'post';
   if (colKey === 'scripts') return row.editable ? 'edit' : 'script';
   if (colKey === 'making') return row.fromRecording ? 'edit' : 'make';
   return '';
 };
 const titleOf = (row, colKey) => {
   const to = linkOf(row, colKey);
-  return to ? html`<a class="vl" href="#/${to}/${encodeURIComponent(row.id)}">${row.title}</a>` : row.title;
+  return to ? html`<a class="vl${colKey === 'posted' ? ' go' : ''}" href="#/${to}/${encodeURIComponent(row.id)}">${row.title}</a>` : row.title;
 };
 const rowView = (row, colKey) => html`<li class="vi">${thumb(row, colKey)}<div><b${row.lang ? html` lang="${row.lang}"` : ''}>${titleOf(row, colKey)}</b><div class="m">${row.tone ? html`<span class="chip ${row.tone}">${row.note}</span>` : row.note}</div></div></li>`;
 

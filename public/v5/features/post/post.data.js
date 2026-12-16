@@ -3,31 +3,36 @@
 import { currentApproval } from '../../../v2/features/videos/publishing.model.js';
 import { nextFreeSlot } from '../../../js/publish-spacing.js';
 import { STRINGS, fmt } from '../../strings/en.js';
-import { PLATFORM_ORDER } from './post.model.js';
+import { PLATFORM_ORDER, ON_PLATFORM_STATES } from './post.model.js';
+import { postStates, approvalClosed } from './states.model.js';
 
 const P = STRINGS.post;
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 const DEFAULT_TIME = '18:30'; // the same default as the v2 publish sheet
 
-/** The posts that block a platform: published ones of any version, and open ones of the current version (the server's rules). */
-const blockingPosts = (posts, versionId) => posts.filter((p) => p.state === 'published' || !versionId || !p.version_id || p.version_id === versionId);
+/** The posts that block a platform: copies on the platform of any version, and queued ones of the current version (the server's rules). */
+const blockingPosts = (posts, versionId) => posts.filter((p) => ON_PLATFORM_STATES.includes(p.state) || !versionId || !p.version_id || p.version_id === versionId);
 
 /** A package with a script (as src/content/recording-origin.js sees it): not one made from his recording, and not none. */
 const fromScript = (pkg) => Boolean(pkg) && !(pkg.generation?.method === 'manual' && pkg.generation?.provider === 'recording');
 
-export function fromDetail({ detail, accounts = null, settings, posts = [], now = Date.now() }) {
+export function fromDetail({ detail, accounts = null, settings, ops = null, posts = [], now = Date.now() }) {
   const item = detail?.item ?? {};
   const versionId = detail?.version?.id ?? item.current_version_id ?? null;
   const pub = settings?.publishing ?? {};
   const tz = pub.timezone;
   const duration = Number(detail?.render?.duration_s);
   const slot = nextFreeSlot(posts, { contentId: item.id, now, time: pub.postTimes?.youtube ?? DEFAULT_TIME, tz, plannedAt: item.scheduled_at ?? null });
+  const approvalId = (detail?.item && currentApproval({ ...detail, approvals: detail.approvals ?? [] })?.id) ?? null;
+  const posted = Array.isArray(detail?.posts) ? detail.posts : [];
   return Object.freeze({
     id: item.id ?? null,
     title: String(item.title ?? ''),
     lang: item.language === 'hinglish' ? 'hi-Latn' : '',
     renderId: detail?.render?.id ?? null,
-    approvalId: (detail?.item && currentApproval({ ...detail, approvals: detail.approvals ?? [] })?.id) ?? null,
+    approvalId,
+    states: postStates({ posts: posted, approvals: detail?.approvals ?? [], versionId, currentApprovalId: approvalId, itemState: item.state ?? '', paused: Boolean(ops?.emergencyStop || ops?.paused?.publishing), exportOnly: pub.mode === 'export_only', tz, now }),
+    closed: approvalClosed(item.state ?? '', approvalId),
     pkg: detail?.version?.package ?? null,
     madeFromScript: fromScript(detail?.version?.package), // Post links back to Make for these; a video from his recording goes back to Edit only
     versionId: detail?.version?.id ?? null, // sent with a caption save: the server refuses it when another version came meanwhile
@@ -40,7 +45,7 @@ export function fromDetail({ detail, accounts = null, settings, posts = [], now 
       enabled: Array.isArray(pub.platforms) ? pub.platforms : [],
       accounts,
       media: Object.freeze({ durationS: duration > 0 ? duration : null, fbReady: Boolean(detail?.urls?.fb), fbNeedsReview: Boolean(detail?.urls?.fbNeedsReview) }),
-      posts: blockingPosts(Array.isArray(detail?.posts) ? detail.posts : [], versionId),
+      posts: blockingPosts(posted, versionId),
       pkg: detail?.version?.package ?? null,
     }),
   });

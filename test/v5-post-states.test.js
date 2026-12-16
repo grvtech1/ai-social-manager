@@ -1,0 +1,294 @@
+// W3.2 S3 "Post states": the Post screen says what each post is doing and what to do about it, never offers a second copy of
+// a video that is on the platform, and the Home "Posted" column opens it. Pure models and views only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { postStates, postingDone, settled, linesFor } from '../public/v5/features/post/states.model.js';
+import { statesView } from '../public/v5/features/post/states.view.js';
+import { platformRows, mainAction, ON_PLATFORM_STATES } from '../public/v5/features/post/post.model.js';
+import { fromDetail } from '../public/v5/features/post/post.data.js';
+import { headView } from '../public/v5/features/post/post.view.js';
+import { boardView } from '../public/v5/features/home/home.view.js';
+import { POST_STATES } from '../src/publishing/post-states.js';
+
+const TZ = 'Asia/Kolkata';
+const NOW = Date.parse('2026-12-07T04:30:00Z'); // Mon 7 Dec 2026, 10:00 in India
+const post = (over = {}) => ({ id: 'p1', platform: 'youtube', state: 'published', version_id: 'v2', approval_id: 'a1', scheduled_at: '2026-12-10T11:00:00Z', ...over });
+const OK = Object.freeze({ id: 'a1', revoked_at: null, revoked_reason: null });
+const revoked = (reason) => ({ id: 'a1', revoked_at: '2026-12-07T00:00:00Z', revoked_reason: reason });
+const statesOf = (posts, over = {}) => postStates({ posts, approvals: [OK], versionId: 'v2', currentApprovalId: 'a1', tz: TZ, now: NOW, ...over });
+const one = (row, over) => statesOf([row], over)[0];
+const CONNECTED = Object.freeze({ instagram: { status: 'connected' }, youtube: { status: 'connected' }, facebook: { status: 'connected' } });
+
+test('every state the app knows has its own word and one line on what to do', () => {
+  const unknown = one(post({ state: 'something_new' }));
+  for (const state of POST_STATES) {
+    const entry = one(post({ state }));
+    assert.ok(entry.word && entry.todo, state);
+    assert.notEqual(entry.word, unknown.word, `${state} has no text of its own`);
+  }
+});
+
+test('the words, one per state', () => {
+  const word = (state, over) => one(post({ state, ...over })).word;
+  assert.deepEqual(['pending', 'scheduled', 'scheduled_remote', 'uploading', 'processing_remote', 'needs_reconciliation', 'held_for_review'].map((s) => word(s)),
+    ['Queued', 'Scheduled', 'Scheduled', 'Sending', 'Processing on the platform', 'Upload outcome unknown', 'Approval needed again']);
+  assert.deepEqual(['published', 'failed', 'missed', 'uploaded_private', 'uploaded_unlisted', 'cancelled'].map((s) => word(s)),
+    ['Published', 'Failed', 'Missed', 'Private upload', 'Unlisted upload', 'Cancelled']);
+});
+
+test('a scheduled post says when it goes out', () => {
+  assert.equal(one(post({ state: 'scheduled' })).todo, 'Goes out Thu 16:30. Nothing to do.');
+  assert.equal(one(post({ state: 'scheduled', scheduled_at: null })).todo, 'Goes out at the set time. Nothing to do.');
+});
+
+test('an unknown upload asks him to look only when the app cannot tell', () => {
+  // The buttons named are the ones the video page really has (public/v2/features/videos/videos.api.js checkStatus).
+  const todo = (over) => one(post({ state: 'needs_reconciliation', ...over })).todo;
+  assert.equal(todo({ needsManualCheck: true }), 'Look at YouTube. Then on the video page, press I posted it myself, or Retry.');
+  assert.equal(todo({ needsManualCheck: true, retryBlocked: true }), 'Look at YouTube. Then on the video page, press I posted it myself, or Not on my account.');
+  assert.equal(todo({ needsManualCheck: false }), 'The app has not confirmed it yet. You can press Check platform in Publishing tools.');
+});
+
+test('a state the app does not know says it needs attention', () => {
+  const entry = one(post({ state: 'something_new' }));
+  assert.equal(entry.word, 'Needs attention');
+  assert.equal(entry.todo, 'Open the video page to see what happened.');
+});
+
+test('a held post says what changed, in the app’s own words', () => {
+  const held = (reason) => one(post({ state: 'held_for_review' }), { approvals: [revoked(reason)], currentApprovalId: null }).todo;
+  assert.equal(held('cover changed after approval'), 'The cover changed after your approval. Look at it and approve again on the video page.');
+  assert.equal(held('quality checks changed before publishing'), 'The quality checks changed after your approval. Look at the video and approve again on the video page.');
+  assert.equal(held('sources changed before publishing'), 'A source changed after your approval. Check the sources and approve again on the video page.');
+  assert.equal(held('something else'), 'Something changed after your approval. Look at the video and approve again on the video page.');
+});
+
+test('after the new approval, a held post says to send it, not to approve again', () => {
+  const entry = one(post({ state: 'held_for_review' }), { approvals: [revoked('sources changed before publishing'), { id: 'a2', revoked_at: null }], currentApprovalId: 'a2' });
+  assert.equal(entry.word, 'Held');
+  assert.equal(entry.todo, 'You approved it again. Choose a time below and post it.');
+});
+
+test('a scheduled or queued post whose approval was taken back never reads Scheduled', () => {
+  for (const state of ['scheduled', 'pending']) {
+    const entry = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: null });
+    assert.equal(entry.word, 'Approval needed again');
+  }
+});
+
+test('a queued post whose approval was taken back names the way out: the server refuses a second one until it is cancelled', () => {
+  for (const state of ['scheduled', 'pending']) {
+    const taken = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: null });
+    // Approve FIRST: cancelling the last queued post moves the video to "approved", where approving is refused (publisher.js cancelPost).
+    assert.equal(taken.todo, 'Approve it on the video page first. Then press Cancel for it in Publishing tools and post it again.');
+    const again = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: 'a2' });
+    assert.equal(again.todo, 'It will not go out like this. Press Cancel for it in Publishing tools, then post it again.');
+  }
+});
+
+// Only a video in review can be approved (content/store.js approve), and a published one never goes back there.
+test('after another platform has published, a held or ended post does not ask for an approval that cannot be given', () => {
+  const closed = 'It will not go out. A video that is already published cannot be approved again.';
+  for (const state of ['held_for_review', 'failed', 'missed', 'cancelled', 'scheduled']) {
+    const entry = one(post({ state }), { approvals: [revoked('sources changed before publishing')], currentApprovalId: null, itemState: 'published' });
+    assert.equal(entry.todo, closed, state);
+    assert.equal(entry.open, false, state);
+  }
+});
+
+test('an ended post without an approval says to approve first; a cancelled video says it will not go out', () => {
+  for (const state of ['failed', 'missed', 'cancelled']) {
+    const entry = one(post({ state }), { currentApprovalId: null, itemState: 'review_required' });
+    assert.equal(entry.todo, 'It did not go out. Approve the video on the video page, then post it again.', state);
+    const gone = one(post({ state }), { currentApprovalId: null, itemState: 'cancelled' });
+    assert.equal(gone.todo, 'It will not go out. This video was cancelled.', state);
+    assert.equal(gone.open, false, state);
+  }
+});
+
+test('a rejected or cancelled video never asks for an approval', () => {
+  const words = { rejected: 'It will not go out. This video was rejected.', cancelled: 'It will not go out. This video was cancelled.' };
+  for (const [itemState, text] of Object.entries(words)) {
+    for (const state of ['held_for_review', 'scheduled', 'failed', 'missed', 'cancelled']) {
+      const entry = one(post({ state }), { approvals: [revoked('rejected')], currentApprovalId: null, itemState });
+      assert.equal(entry.todo, text, `${itemState} ${state}`);
+      assert.equal(entry.open, false, `${itemState} ${state}`);
+    }
+  }
+});
+
+test('when no approval can be given any more, the screen has no post button asking for one', () => {
+  const held = [post({ platform: 'instagram' }), post({ platform: 'youtube', state: 'held_for_review' })];
+  const data = dataOf(held, { item: { id: 'cnt_1', title: 'T', state: 'published', current_version_id: 'v2', targetPlatforms: ['youtube', 'instagram'] },
+    approvals: [revoked('sources changed before publishing')] });
+  const rows = platformRows(data.rowsInput);
+  assert.equal(data.closed, true);
+  assert.equal(postingDone(rows, data.states, data.closed), true);
+  assert.equal(settled(rows, data.states, data.closed), true);
+  // With the approval still there, the same video can go to the platforms it has not reached.
+  const open = dataOf([post({ platform: 'instagram' })], { item: { id: 'cnt_1', title: 'T', state: 'published', current_version_id: 'v2', targetPlatforms: ['youtube', 'instagram'] } });
+  assert.equal(open.closed, false);
+  assert.equal(postingDone(platformRows(open.rowsInput), open.states, open.closed), false);
+});
+
+test('in Export only mode a queued post does not say when it goes out', () => {
+  const data = fromDetail({ detail: detail([post({ state: 'scheduled' })]), accounts: CONNECTED, settings: { publishing: { timezone: TZ, mode: 'export_only' } }, now: NOW });
+  assert.equal(data.states[0].todo, 'Publishing is set to Export only, so it will not go out from the app.');
+});
+
+test('a queued post does not promise a time that has passed, or any time while publishing is paused', () => {
+  assert.equal(one(post({ state: 'scheduled', scheduled_at: '2026-12-07T04:00:00Z' })).todo, 'Its time has passed and it has not gone out yet. Wait a little.');
+  for (const state of ['scheduled', 'pending']) {
+    assert.equal(one(post({ state }), { paused: true }).todo, 'Publishing is paused. It will not go out until you turn it back on.', state);
+  }
+  assert.equal(one(post({ state: 'scheduled_remote' }), { paused: true }).todo, 'YouTube publishes it on its own. Nothing to do.');
+  const data = fromDetail({ detail: detail([post({ state: 'scheduled' })]), accounts: CONNECTED, settings: { publishing: { timezone: TZ } }, ops: { paused: { publishing: true } }, now: NOW });
+  assert.match(data.states[0].todo, /paused/);
+});
+
+test('an upload that is not finished is not called scheduled', () => {
+  for (const state of ['uploading', 'processing_remote', 'needs_reconciliation']) {
+    assert.equal(rowOf(dataOf([post({ state, version_id: 'v1' })]), 'youtube').reason, 'An upload to YouTube is not finished yet.', state);
+  }
+});
+
+test('the server’s hint and error text are never shown', () => {
+  for (const state of POST_STATES) {
+    const entries = statesOf([post({ state, recovery_hint: 'HINT-TEXT', last_error: 'ERROR-TEXT' })]);
+    const markup = String(statesView(entries));
+    assert.ok(!markup.includes('HINT-TEXT') && !markup.includes('ERROR-TEXT'), state);
+  }
+});
+
+// Rows come newest first, as GET /api/content/:id sends them.
+test('one entry per platform: published first', () => {
+  const entries = statesOf([post({ id: 'new', state: 'cancelled' }), post({ id: 'old', state: 'published', version_id: 'v1' })]);
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].word, 'Published');
+});
+
+test('a copy that is on the platform comes before a queued one, and a queued one before an ended one', () => {
+  assert.equal(statesOf([post({ state: 'scheduled' }), post({ state: 'uploaded_private', version_id: 'v1' })])[0].word, 'Private upload');
+  assert.equal(statesOf([post({ state: 'failed' }), post({ state: 'scheduled' })])[0].word, 'Scheduled');
+  assert.equal(statesOf([post({ state: 'missed' }), post({ state: 'failed' })])[0].word, 'Missed');
+});
+
+test('an ended post of an older version is not shown', () => {
+  assert.deepEqual(statesOf([post({ state: 'failed', version_id: 'v1' })]), []);
+  assert.deepEqual(statesOf([]), []);
+});
+
+test('platforms come in the screen’s order, and nothing can be changed by the caller', () => {
+  const entries = statesOf([post({ platform: 'facebook' }), post({ platform: 'youtube' }), post({ platform: 'instagram' })]);
+  assert.deepEqual(entries.map((e) => e.key), ['instagram', 'youtube', 'facebook']);
+  assert.ok(Object.isFrozen(entries) && entries.every(Object.isFrozen));
+});
+
+test('the panel shows the platform, the word and the line; with no posts it is empty', () => {
+  const markup = String(statesView(statesOf([post({ state: 'failed' })])));
+  assert.match(markup, /Your posts/);
+  assert.match(markup, /YouTube Short/);
+  assert.match(markup, /Failed/);
+  assert.match(markup, /Choose a time below and post it again\./);
+  assert.equal(String(statesView([])), '');
+});
+
+// ---- no second copy ----
+
+const detail = (posts, over = {}) => ({
+  item: { id: 'cnt_1', title: 'T', current_version_id: 'v2', targetPlatforms: ['youtube', 'instagram'] },
+  version: { id: 'v2', package: {} }, render: { id: 'r1', duration_s: 40 }, urls: { fb: '/files/a.mp4' },
+  approvals: [{ id: 'a1', version_id: 'v2', render_id: 'r1', decision: 'approved', revoked_at: null }], posts, ...over,
+});
+const dataOf = (posts, over) => fromDetail({ detail: detail(posts, over), accounts: CONNECTED, settings: { publishing: { timezone: TZ, platforms: ['youtube', 'instagram', 'facebook'] } }, now: NOW });
+const rowOf = (data, key) => platformRows(data.rowsInput).find((r) => r.key === key);
+
+test('a private or unlisted upload is not offered again, also from an older version', () => {
+  for (const state of ['uploaded_private', 'uploaded_unlisted']) {
+    for (const version_id of ['v2', 'v1']) {
+      const row = rowOf(dataOf([post({ state, version_id })]), 'youtube');
+      assert.equal(row.canPost, false, `${state} ${version_id}`);
+      assert.equal(row.reason, 'Already uploaded to YouTube.');
+    }
+  }
+});
+
+test('an older version’s copy that is on its way or unknown blocks too, as the server does', () => {
+  for (const state of ['uploading', 'processing_remote', 'scheduled_remote', 'needs_reconciliation']) {
+    assert.equal(rowOf(dataOf([post({ state, version_id: 'v1' })]), 'youtube').canPost, false, state);
+  }
+  for (const state of ['scheduled', 'failed', 'cancelled']) {
+    assert.equal(rowOf(dataOf([post({ state, version_id: 'v1' })]), 'youtube').canPost, true, state);
+  }
+});
+
+test('the screen blocks on the same states as the server', () => {
+  const server = readFileSync(new URL('../src/publishing/post-check.js', import.meta.url), 'utf8').match(/const ON_PLATFORM = "([^"]+)"/)[1];
+  assert.deepEqual([...server.matchAll(/'(\w+)'/g)].map((m) => m[1]).sort(), [...ON_PLATFORM_STATES].sort());
+});
+
+test('the screen’s data carries the states', () => {
+  const data = dataOf([post({ state: 'held_for_review' })], { approvals: [revoked('cover changed after approval')] });
+  assert.equal(data.states[0].word, 'Approval needed again');
+});
+
+test('a video already posted everywhere has its states and no post button', () => {
+  const posts = ['instagram', 'youtube', 'facebook'].map((platform) => post({ platform }));
+  const data = dataOf(posts);
+  const rows = platformRows(data.rowsInput);
+  assert.equal(postingDone(rows, data.states), true);
+  const action = mainAction({ rows, choice: 'now', tz: TZ, now: NOW, approvalId: data.approvalId });
+  const markup = String(headView({ line: 'x', action, done: true }));
+  assert.ok(!markup.includes('post-go'));
+  assert.match(markup, /Your posts are below\./);
+  assert.match(markup, /id="post-done"/); // the "what happened" message still has its place
+});
+
+test('the post button stays while a platform can still take the video, or when there is no post yet', () => {
+  const data = dataOf([post({ platform: 'youtube' })]);
+  assert.equal(postingDone(platformRows(data.rowsInput), data.states), false);
+  const none = dataOf([], { item: { id: 'cnt_1', title: 'T', current_version_id: 'v2', targetPlatforms: [] } });
+  assert.equal(postingDone(platformRows(none.rowsInput), none.states), false);
+});
+
+test('a post that still needs him keeps the button, even when no platform can take the video now', () => {
+  for (const state of ['failed', 'missed', 'cancelled', 'held_for_review']) {
+    const states = statesOf([post({ state })], { currentApprovalId: null });
+    assert.equal(postingDone([{ canPost: false }], states), false, state);
+  }
+  assert.equal(postingDone([{ canPost: false }], statesOf([post({ state: 'uploaded_private' })])), true);
+});
+
+test('a failed post on a platform that cannot take it says where the reason is, not "choose a time"', () => {
+  const states = statesOf([post({ platform: 'facebook', state: 'failed' }), post({ platform: 'youtube', state: 'failed' })]);
+  const rows = [{ key: 'youtube', canPost: true, fix: null }, { key: 'facebook', canPost: false, fix: 'make' }];
+  const lines = linesFor(states, rows).map((e) => [e.key, e.todo]);
+  assert.deepEqual(lines, [['youtube', 'Choose a time below and post it again.'], ['facebook', 'It did not go out. Why it is off is shown under Where, below.']]);
+  const held = statesOf([post({ state: 'held_for_review' })], { currentApprovalId: null });
+  assert.equal(linesFor(held, [{ key: 'youtube', canPost: false, fix: null }])[0].todo, held[0].todo);
+});
+
+test('a Facebook version that can still be made keeps the screen open', () => {
+  const states = statesOf([post()]);
+  assert.equal(postingDone([{ canPost: false, fix: 'make' }], states), false);
+  assert.equal(postingDone([{ canPost: false, fix: 'review' }], states), false);
+  assert.equal(postingDone([{ canPost: false, fix: null }], states), true);
+});
+
+test('cover and caption editing go only when every post is already on its platform', () => {
+  const none = [{ canPost: false, fix: null }];
+  for (const state of ['published', 'uploaded_private', 'uploaded_unlisted', 'processing_remote']) assert.equal(settled(none, statesOf([post({ state })])), true, state);
+  // A queued post can still be changed, as before.
+  assert.equal(settled(none, statesOf([post({ state: 'scheduled' })])), false);
+  assert.equal(settled(none, statesOf([post(), post({ platform: 'instagram', state: 'pending' })])), false);
+  assert.equal(settled([{ canPost: true, fix: null }], statesOf([post()])), false);
+});
+
+test('the Home Posted column opens the Post screen; the Making column does not', () => {
+  const row = (id) => ({ id, title: `Video ${id}`, note: 'n', tone: '', lang: '', editable: false, fromRecording: false });
+  const col = (key, id) => ({ key, label: key, count: 1, hidden: 0, rows: [row(id)] });
+  const markup = String(boardView({ total: 2, searching: false, columns: [col('posted', 'cnt_done'), col('making', 'cnt_work')] }));
+  assert.match(markup, /<a class="vl go" href="#\/post\/cnt_done">/);
+  assert.ok(!markup.includes('#/post/cnt_work'));
+});

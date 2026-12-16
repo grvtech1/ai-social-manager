@@ -5,6 +5,8 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { platformRows, togglePlatform, mainAction, doneText, whenLabel, slotOnClick } from './post.model.js';
 import { fromDetail, headLine } from './post.data.js';
+import { postingDone, settled, linesFor } from './states.model.js';
+import { statesView } from './states.view.js';
 import { captionsOf, withCaption, captionChanged, changeStep } from './caption.model.js';
 import { restoreDrafts, bringBack, forgetPlatform, forgetAll, heldFields } from './caption-drafts.js';
 import { createDrafts, browserStorage } from '../../core/drafts.js';
@@ -21,11 +23,11 @@ const ID = /^[\w-]{1,80}$/;
 const EDITABLE = Object.freeze(['instagram', 'youtube']); // the caption tabs with their own words (Facebook uses Instagram's)
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 
-const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div>
+const SKELETON = String(html`<div class="wrap post-page"><div id="p-top"></div><div id="p-head"></div><div id="p-states"></div>
 <div class="pgrid"><aside class="pv" id="p-preview" aria-label="${P.preview}"></aside>
 <section class="box"><h3 class="sh">${P.where}</h3><div id="p-plats"></div><p class="say" id="p-plats-say" role="status" aria-live="polite"></p>
-<h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></section>
-<section class="box"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><h3 class="sh">${P.when}</h3><div id="p-when"></div></section></div></div>`);
+<div id="p-cover-box"><h3 class="sh">${V.title} <span>${V.note}</span></h3><div id="p-cover"></div></div></section>
+<section class="box" id="p-edit"><h3 class="sh">${C.title}</h3><div id="p-cap"></div><div id="p-when-box"><h3 class="sh">${P.when}</h3><div id="p-when"></div></div></section></div></div>`);
 
 const plainPage = (text) => String(html`<div class="wrap post-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${P.back}</a></div></div>`);
 
@@ -54,8 +56,11 @@ export async function mount(view, route) {
   // ---- drawing ----
   const changed = () => EDITABLE.some((k) => captionChanged(st.data.pkg, k, st.typed[k])); // any tab typed but not saved
   const action = () => mainAction({ rows: st.rows, choice: st.choice, slot: st.data.slot, picked: st.picked, tz: st.data.tz, now: Date.now(), approvalId: st.data.approvalId, captionDirty: changed() });
+  const done = () => postingDone(st.rows, st.data.states, st.data.closed);
   function drawHead() {
-    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy }));
+    $('#p-head').innerHTML = String(headView({ line: headLine(st.rows), action: action(), busy: st.busy, done: done() }));
+    $('#p-when-box').hidden = done();
+    $('#p-edit').hidden = $('#p-cover-box').hidden = settled(st.rows, st.data.states, st.data.closed);
     const msg = $('#post-done');
     msg.textContent = st.done || st.error;
     msg.className = st.done ? 'chip ok' : st.error ? 'say bad' : '';
@@ -76,6 +81,7 @@ export async function mount(view, route) {
   const drawAll = () => {
     $('#p-top').innerHTML = String(postTopView({ title: st.data.title, lang: st.data.lang, id, make: st.data.madeFromScript }));
     $('#p-preview').innerHTML = String(previewView({ videoUrl: st.data.videoUrl, posterUrl: st.data.posterUrl }));
+    $('#p-states').innerHTML = String(statesView(linesFor(st.data.states, st.rows)));
     drawHead(); drawPlats(); drawWhen(); drawCover(); drawCaption();
   };
 

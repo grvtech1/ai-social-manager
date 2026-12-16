@@ -296,6 +296,8 @@ test('the real offline API serves all review, publish and analytics fixtures', a
   const { startW32Server } = await helper();
   const { seedW32, WRITTEN_STATES } = await import('./v5-w32-seed.mjs');
   assert.deepEqual(WRITTEN_STATES, states);
+  const { POST_STATES, READ_ONLY_STATES } = await import('../src/publishing/post-states.js');
+  assert.deepEqual([...states].sort(), POST_STATES.filter(s => !READ_ONLY_STATES.includes(s)).sort()); // the seed covers every written state
   const seed = await seedW32();
   const server = await startW32Server(t);
   assert.notEqual(new URL(server.base).port, '8787');

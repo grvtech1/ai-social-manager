@@ -3,7 +3,7 @@
 const enc = encodeURIComponent;
 const soft = (p, fallback) => p.catch(() => fallback);
 
-/** { detail, accounts, settings, posts }. The video must load; accounts (null = unknown) and posts ([] = no spacing check) may fail. */
+/** { detail, accounts, settings, ops, posts }. The video must load; accounts (null = unknown) and posts ([] = no spacing check) may fail. */
 export async function loadPost(api, id) {
   const [detail, accounts, settings, posts] = await Promise.all([
     api('GET', `/api/content/${enc(id)}`),
@@ -11,7 +11,7 @@ export async function loadPost(api, id) {
     api('GET', '/api/settings'),
     soft(api('GET', '/api/posts?covers=0'), []),
   ]);
-  return { detail, accounts, settings: settings?.settings ?? {}, posts: Array.isArray(posts) ? posts : [] };
+  return { detail, accounts, settings: settings?.settings ?? {}, ops: settings?.ops ?? null, posts: Array.isArray(posts) ? posts : [] };
 }
 
 /** GET /api/renders/:id/covers, or null when the video has no render yet. */

@@ -18,11 +18,11 @@ test('loadPost reads the video, accounts, settings and posts; accounts and posts
   const { api, calls } = fake({
     'GET /api/content/cnt_1': { item: { id: 'cnt_1' } },
     'GET /api/accounts': new Error('down'),
-    'GET /api/settings': { settings: { publishing: { timezone: 'Asia/Kolkata' } } },
+    'GET /api/settings': { settings: { publishing: { timezone: 'Asia/Kolkata' } }, ops: { emergencyStop: true } },
     'GET /api/posts': new Error('down'),
   });
   const got = await loadPost(api, 'cnt_1');
-  assert.deepEqual(got, { detail: { item: { id: 'cnt_1' } }, accounts: null, settings: { publishing: { timezone: 'Asia/Kolkata' } }, posts: [] });
+  assert.deepEqual(got, { detail: { item: { id: 'cnt_1' } }, accounts: null, settings: { publishing: { timezone: 'Asia/Kolkata' } }, ops: { emergencyStop: true }, posts: [] });
   assert.deepEqual(calls.map((c) => c[1]).sort(), ['/api/accounts', '/api/content/cnt_1', '/api/posts?covers=0', '/api/settings']);
 });
 

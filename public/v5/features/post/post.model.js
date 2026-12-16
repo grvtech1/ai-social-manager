@@ -6,7 +6,11 @@ import { STRINGS, fmt } from '../../strings/en.js';
 const P = STRINGS.post;
 export const PLATFORM_ORDER = Object.freeze(['instagram', 'youtube', 'facebook']);
 const YT_TITLE_MAX = 100; // package-schema.js platforms.youtube.title
-const OPEN_STATES = new Set(['pending', 'scheduled', 'uploading', 'needs_reconciliation', 'processing_remote', 'scheduled_remote']);
+// The server's rules (src/publishing/post-check.js ON_PLATFORM): a copy of any version in one of these blocks another.
+export const ON_PLATFORM_STATES = Object.freeze(['published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading']);
+const UPLOADED_STATES = new Set(['uploaded_private', 'uploaded_unlisted']);
+const UNFINISHED_STATES = new Set(['uploading', 'processing_remote', 'needs_reconciliation']);
+const OPEN_STATES = new Set(['pending', 'scheduled', ...ON_PLATFORM_STATES]);
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -30,6 +34,8 @@ function blockOf(key, { offered, enabled, accounts, media, posts }) {
   if (accounts?.[key]?.status !== 'connected') return { reason: key === 'facebook' ? P.notConnectedFacebook : fmt(P.notConnected, { name }), fix: null };
   const mine = posts.filter((p) => p.platform === key);
   if (mine.some((p) => p.state === 'published')) return { reason: fmt(P.alreadyPosted, { name }), fix: null };
+  if (mine.some((p) => UPLOADED_STATES.has(p.state))) return { reason: fmt(P.alreadyUploaded, { name }), fix: null };
+  if (mine.some((p) => UNFINISHED_STATES.has(p.state))) return { reason: fmt(P.notFinished, { name }), fix: null };
   if (mine.some((p) => OPEN_STATES.has(p.state))) return { reason: fmt(P.alreadyScheduled, { name }), fix: null };
   if (key === 'facebook') {
     const fb = facebookBlock({ durationS: Number(media?.durationS), fbReady: Boolean(media?.fbReady), fbNeedsReview: Boolean(media?.fbNeedsReview) });

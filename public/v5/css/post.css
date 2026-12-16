@@ -48,6 +48,8 @@
 .pl.bad { background: var(--warn-soft); border-color: var(--warn-soft-line); }
 .pl.bad .d { color: var(--warn-ink); }
 .pl .rt { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.pl:has(.rt .btn) .rt { grid-column: 2 / -1; justify-content: flex-start; } /* a row with its own button keeps its words wide */
+.pstates { margin-bottom: 16px; }
 .lg { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; }
 .lg-instagram { background: #D6336C; color: #fff; }
 .lg-youtube { background: #CC1A14; color: #fff; }

@@ -71,7 +71,7 @@ export function coverView(model, { step = 'edit', error = '', canMake = false, m
 }
 
 const P = STRINGS.post;
-const LOGO = Object.freeze({ instagram: 'ig', youtube: 'yt', facebook: 'fb' });
+export const LOGO = Object.freeze({ instagram: 'ig', youtube: 'yt', facebook: 'fb' });
 
 /**
  * Script, Make or Record, Edit and Post: the video's stages. `now` = the index of this screen (default Post); later ones are open.
@@ -93,8 +93,15 @@ export function stageTrackView(now = P.stageNames.length - 1, { links = {} } = {
  */
 export const postTopView = ({ title, lang = '', id = null, make = false }) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${P.back}</a><h1 class="vt"${lang ? html` lang="${lang}"` : ''}>${title}</h1>${stageTrackView()}${id ? html`<span class="plinks">${make ? html`<a class="back to-make" href="#/make/${encodeURIComponent(id)}">${icon('back', { small: true })}${P.backToMake}</a>` : ''}<a class="back to-edit" href="#/edit/${encodeURIComponent(id)}">${icon('pen', { small: true })}${P.backToEdit}</a></span>` : ''}</div>`;
 
-/** The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip. */
-export function headView({ line, action, busy = false }) {
+/**
+ * The head: "Ready to post", one line, the one main button (its label = what it does), why it is off, and the "what happened" chip.
+ * done = no platform can take the video and its posts are shown below: no button at all, so nothing offers to post it again.
+ */
+export function headView({ line, action, busy = false, done = false }) {
+  if (done) {
+    return html`<section class="phead"><div><h2>${P.doneHeading}</h2><p class="line">${P.doneLine}</p></div>
+<div class="acts"><span id="post-done" role="status" aria-live="polite"></span></div></section>`;
+  }
   const off = action.disabled || busy;
   const attrs = off ? html` disabled${action.reason ? html` aria-describedby="post-why"` : ''}` : '';
   return html`<section class="phead"><div><h2>${P.heading}</h2><p class="line">${line}</p></div>
