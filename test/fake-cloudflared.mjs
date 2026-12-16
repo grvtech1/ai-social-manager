@@ -1,7 +1,7 @@
 // Stands in for cloudflared in tests: prints what the real one prints for a quick tunnel (on stderr), then waits to
 // be stopped. FAKE_CF_MODE: ok (address, then a registered connection), exit (trycloudflare refuses, fails at once),
 // ended (stopped from outside with code 1, as Task Manager does), silent (prints nothing),
-// unregistered (address only). FAKE_CF_ARGS (a file path) receives the arguments it was started with.
+// unregistered (address only), limited (trycloudflare answers 429). FAKE_CF_ARGS (a file path) receives the arguments it was started with.
 import fs from 'node:fs';
 
 const mode = process.env.FAKE_CF_MODE ?? 'ok';
@@ -10,6 +10,11 @@ if (process.env.FAKE_CF_ARGS) fs.writeFileSync(process.env.FAKE_CF_ARGS, JSON.st
 
 if (mode === 'exit') {
   say('ERR', 'failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": dial tcp: lookup api.trycloudflare.com: no such host');
+  process.exit(1);
+}
+if (mode === 'limited') {
+  say('INF', 'Requesting new quick Tunnel on trycloudflare.com...');
+  say('ERR', 'quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed');
   process.exit(1);
 }
 if (mode === 'ended') {

@@ -335,3 +335,20 @@ test('server.js registers the routes with a tagged line', () => {
   assert.match(src, /import \{ registerEngineReels \} from '\.\/web\/api-engine-reels\.js'; \/\/ R3-PORT/);
   assert.match(src, /registerEngineReels\(router, ctx\); \/\/ R3-PORT/);
 });
+
+test('preview video (M5): two writes inside one clock tick share a size and a time, and the right bytes are still judged', async (t) => {
+  const w = world(t);
+  const mine = previewJob(w);
+  const file = path.join(w.scratch, w.reelId, 'make', 'preview.mp4');
+  const tick = new Date(); // both writes get exactly this time, as two writes a millisecond apart can
+  const write = (bytes) => { writePreview(w, bytes); fs.utimesSync(file, tick, tick); };
+  const other = Buffer.concat([MP4.subarray(0, MP4.length - 6), Buffer.from('OTHER!')]);
+  write(other);
+  assert.equal((await get(w, mine)).status, 410);
+  write(MP4);
+  assert.equal((await get(w, mine)).status, 200, 'the real file is not judged by the bytes that were there before');
+  write(other);
+  const replaced = await get(w, mine);
+  assert.equal(replaced.status, 410, 'other bytes are never served on the strength of an earlier good check');
+  assert.ok(!replaced.buffer.includes('OTHER!'));
+});

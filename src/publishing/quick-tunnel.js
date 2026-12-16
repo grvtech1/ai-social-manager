@@ -32,6 +32,11 @@ const QUICK_ADDRESS = /https:\/\/((?:[a-z0-9]+-)+[a-z0-9]+)\.trycloudflare\.com(
 const REGISTERED = /Registered tunnel connection/i;
 const RETRY_HINT = 'Press Publish again in a minute. If it keeps failing, check the internet connection (a firewall or DNS filter may block Cloudflare).';
 const LATE_NAME_HINT = 'Cloudflare\'s free link service is slow or down just now. Press Publish again later (in half an hour or so).';
+// cloudflared's words when trycloudflare will not give out more links for now; asking again at once only adds to it.
+const TOO_MANY_LINKS = /status 429|too many requests/i;
+const TOO_MANY_HINT = 'Nothing was sent to Instagram. Wait an hour or so, then press Publish again.';
+const TOO_MANY_MESSAGE = 'Cloudflare is not giving out new temporary links right now: too many were asked for (error 429)';
+const TOO_MANY_PAUSE_MS = 10 * 60_000;    // meanwhile a step fails with the same words, without asking again
 const NAME_ZONE = 'trycloudflare.com';
 const NAME_TIMEOUT_MS = 10 * 60_000;
 const NAME_POLL_MS = 5000;
@@ -162,6 +167,7 @@ export function createQuickTunnel({
   isOurTunnel = (pid) => isOurTunnelProcess(pid, { host, port }), killPid = (pid) => process.kill(pid),
   retryDelayMs = 10_000, lookup = lookupPublished, nameTimeoutMs = NAME_TIMEOUT_MS, namePollMs = NAME_POLL_MS,
   halted = () => false,       // Pause or the Emergency stop: a wait for the name ends as a pause
+  tooManyPauseMs = TOO_MANY_PAUSE_MS,
 }) {
   if (!listener) throw new Error('createQuickTunnel needs the share listener');
   let child = null;      // the cloudflared running now
@@ -173,6 +179,7 @@ export function createQuickTunnel({
   let checking = null;   // aborts the check through the tunnel when the link stops first
   let abandon = null;    // while the name is awaited: ends that start when the link is stopped
   let closing = false;   // the app is shutting down: no more waiting for names
+  let limitedUntil = 0;  // Cloudflare answered 429: not asked again before this
 
   const syncListener = () => {
     try {
@@ -312,6 +319,11 @@ export function createQuickTunnel({
           if (child === c) stop(`cloudflared stopped (${code ?? signal})`);
           return;
         }
+        if (recent.some((l) => TOO_MANY_LINKS.test(l))) {
+          limitedUntil = Date.now() + tooManyPauseMs;
+          fail(TOO_MANY_MESSAGE, false, { hint: TOO_MANY_HINT });
+          return;
+        }
         const how = code !== null ? `, code ${code}` : signal ? `, ${signal}` : '';
         fail(`The temporary link for Instagram could not open (cloudflared stopped${how})${tail()}`, code === 1 && recent.some((l) => TRYCLOUDFLARE_REFUSED.test(l)));
       });
@@ -319,6 +331,7 @@ export function createQuickTunnel({
   }
 
   async function start() {
+    if (Date.now() < limitedUntil) throw new IntegrationError(TOO_MANY_MESSAGE, { retryable: false, hint: TOO_MANY_HINT });
     const exe = locate();
     if (!exe) throw new MissingRequirementError('The free tunnel helper (cloudflared) is not on this PC', CLOUDFLARED_SETUP_HINT);
     if (!(await verify(exe))) {

@@ -46,14 +46,18 @@ const isDirectory = (p) => {
 };
 
 // A preview is read many times (the browser asks for ranges), so the sha256 of a file is worked out once for its (path, size, time).
+// A file written moments ago can be written again with the same size and time stamp, so its hash is not kept until it has
+// been left alone for SETTLED_MS.
 const hashes = new Map();
 const HASHES_KEPT = 8;
+const SETTLED_MS = 2000;
 async function sha256Of(file, st) {
   const key = `${file}|${st.size}|${st.mtimeMs}`;
   if (hashes.has(key)) return hashes.get(key);
   const hash = crypto.createHash('sha256');
   for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
   const hex = hash.digest('hex');
+  if (Date.now() - st.mtimeMs < SETTLED_MS) return hex;
   if (hashes.size >= HASHES_KEPT) hashes.delete(hashes.keys().next().value);
   hashes.set(key, hex);
   return hex;

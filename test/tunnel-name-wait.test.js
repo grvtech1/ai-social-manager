@@ -34,7 +34,7 @@ function fakeDns(resolve4, { ns = async () => ['a.ns.example', 'b.ns.example'] }
   };
 }
 
-function tunnelWith(extra = {}) {
+function tunnelWith({ mode = 'ok', ...extra } = {}) {
   const started = [];
   const probed = [];
   const listener = {
@@ -47,7 +47,7 @@ function tunnelWith(extra = {}) {
   const tunnel = createQuickTunnel({
     port: 18790, listener, locate: () => 'cloudflared.exe', verify: async () => true, log: quiet, startTimeoutMs: 3000,
     spawnImpl: (exe, args, opts) => {
-      const child = spawn(process.execPath, [FAKE, ...args], { ...opts, env: { ...process.env, FAKE_CF_MODE: 'ok' } });
+      const child = spawn(process.execPath, [FAKE, ...args], { ...opts, env: { ...process.env, FAKE_CF_MODE: mode } });
       started.push(child);
       return child;
     },
@@ -157,4 +157,21 @@ test('the app shutting down ends a wait before the worker is stopped, and starts
   await exited(started[0]);
   await assert.rejects(tunnel.acquire(), (err) => err.details?.linkLate === true);
   await exited(started[1]);
+});
+
+test('Cloudflare refusing more links (429) is said in plain words, and it is not asked again at once', async () => {
+  const { tunnel, started } = tunnelWith({ mode: 'limited', retryDelayMs: 0 });
+  await assert.rejects(tunnel.acquire(), (err) => /too many/i.test(err.message) && /429/.test(err.message)
+    && !/INF|Tunnelstore/.test(err.message) && err.retryable === false && /Wait an hour/.test(err.hint) && /Nothing was sent/.test(err.hint));
+  assert.equal(started.length, 1);
+  await assert.rejects(tunnel.acquire(), /429/);
+  assert.equal(started.length, 1, 'the next step (a Reel asks for its cover, then its video) does not ask Cloudflare again');
+});
+
+test('after the pause that follows a 429, Cloudflare is asked again', async () => {
+  const { tunnel, started } = tunnelWith({ mode: 'limited', tooManyPauseMs: 20 });
+  await assert.rejects(tunnel.acquire(), /429/);
+  await new Promise((r) => setTimeout(r, 40));
+  await assert.rejects(tunnel.acquire(), /429/);
+  assert.equal(started.length, 2);
 });
