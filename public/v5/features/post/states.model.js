@@ -78,13 +78,14 @@ function textOf(row, ctx) {
   return line(known.word, todo, tone, { open: again, again });
 }
 
-/** One entry per platform that has a post worth showing: { key, name, word, todo, tone, open, sent }, in the screen's platform order. */
+/** One entry per platform that has a post worth showing: { key, name, word, todo, tone, open, sent, earlier }, in the screen's platform order. */
 export function postStates({ posts = [], approvals = [], versionId = null, currentApprovalId = null, itemState = '', paused = false, exportOnly = false, tz, now = Date.now() }) {
   const ctx = { approvals, currentApprovalId, itemState, paused, exportOnly, tz, now };
   return Object.freeze(PLATFORM_ORDER.flatMap((key) => {
     const row = rowFor(posts.filter((p) => p.platform === key), versionId);
     const sent = row ? ON_PLATFORM_STATES.includes(row.state) : false;
-    return row ? [Object.freeze({ key, name: P.rowName[key], sent, ...textOf(row, ctx) })] : [];
+    const earlier = sent && Boolean(row.version_id && versionId && row.version_id !== versionId); // a copy of an older version
+    return row ? [Object.freeze({ key, name: P.rowName[key], sent, earlier, ...textOf(row, ctx) })] : [];
   }));
 }
 

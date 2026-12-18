@@ -1,0 +1,26 @@
+/* App v5 W3.2 S4: the Review screen. Light surfaces only; 44 px targets. */
+.rv-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 6px 0 16px; }
+.rv-head h2 { font-size: 30px; font-weight: 900; letter-spacing: -.02em; line-height: 1.1; }
+.rv-grid { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.rv-right { display: grid; gap: 16px; min-width: 0; }
+.rv-video { display: grid; gap: 8px; justify-items: center; margin: 0; }
+.rv-video figcaption { font-size: 13px; font-weight: 700; color: var(--ink2); text-align: center; }
+/* The video element itself is the sized box: its own ratio, never a fixed frame. */
+.review-video { display: block; height: min(45vh, 480px); width: auto; max-width: 100%; object-fit: contain; border-radius: 18px; background: var(--well); }
+.rv-note { font-size: 13px; color: var(--warn-ink); margin-top: 8px; }
+.rv-list { list-style: none; display: grid; gap: 4px; margin: 4px 0 12px; }
+.rv-list li { min-height: 44px; display: flex; align-items: center; padding: 8px 12px; border-radius: 12px; background: var(--well); font-size: 13.5px; }
+.rv-list li:focus { outline: 3px solid var(--ink); outline-offset: 2px; }
+.rv-checks .line { color: var(--ink2); font-size: 14px; margin: 2px 0 10px; }
+.rv-passed summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: 14px; }
+.rv-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.rv-acts .btn, .rv-head .btn { min-height: 44px; }
+.rv-older { font-size: 13px; }
+.rv-early { margin-top: 16px; }
+.rv-stands { margin-bottom: 0; }
+@media (max-width: 760px) {
+  .rv-grid { grid-template-columns: minmax(0, 1fr); }
+  .rv-head h2 { font-size: 24px; }
+  .rv-head .btn { width: 100%; justify-content: center; }
+}
+.rv-page .ptop .back { min-height: 44px; display: inline-flex; align-items: center; }

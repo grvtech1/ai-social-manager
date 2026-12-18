@@ -1,0 +1,66 @@
+// W3.2 S4: the Review screen's markup. Pure. Every call passes `slots` on purpose.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { reviewModel } from '../public/v5/features/review/review.model.js';
+import { reviewView, plainPage } from '../public/v5/features/review/review.view.js';
+
+const NOW = Date.parse('2026-12-07T04:30:00Z');
+const detail = (over = {}) => ({
+  item: { id: 'cnt_1', title: 'A <b>video</b>', language: 'hinglish', state: 'review_required', current_version_id: 'v2' },
+  version: { id: 'v2', version_no: 3 }, render: { id: 'r1' },
+  qc: { id: 'q', render_id: 'r1', result: 'warn', checks: [{ id: 'video.format', status: 'pass', label: 'Video format' }, { id: 'captions.fit', status: 'warn', label: 'Captions fit' }, { id: 'creator.visuals', status: 'manual', label: 'x' }] },
+  approvals: [], posts: [], urls: { video: '/files/m/a.mp4', cover: '/files/m/a.jpg' }, ...over,
+});
+const view = (over, slots = []) => String(reviewView(reviewModel(detail(over), { now: NOW, tz: 'Asia/Kolkata' }), { slots }));
+
+test('the exact video first, sized by its own class, with its version and a poster', () => {
+  const m = view();
+  assert.match(m, /This is the exact video that will be posted: version 3/);
+  assert.match(m, /<video class="review-video" src="\/files\/m\/a.mp4" poster="\/files\/m\/a.jpg" controls preload="metadata" playsinline>/);
+  assert.ok(m.indexOf('review-video') < m.indexOf('passed'), 'the video comes before the counts');
+  assert.match(m, /<h1 class="vt" lang="hi-Latn">A &lt;b&gt;video&lt;\/b&gt;<\/h1>/);
+});
+
+test('counts in plain words, the checks in groups, and one button to the first check', () => {
+  const m = view();
+  assert.match(m, /1 passed, 1 warning, 1 for you to check/);
+  assert.match(m, /For you to check/);
+  assert.match(m, /data-check="creator.visuals" tabindex="-1"/);
+  assert.match(m, /<button type="button" class="btn k" data-first>Go to the first check you have not done<\/button>/);
+  assert.match(m, /<details class="rv-passed"><summary>Passed \(1\)<\/summary>/);
+});
+
+test('without a slot: no box to tick and no way to approve, and the older app is named', () => {
+  const m = view();
+  assert.doesNotMatch(m, /type="checkbox"|role="checkbox"|>Approve/);
+  assert.match(m, /To approve for now, use the older app\./);
+  assert.doesNotMatch(m, /href="\/\?ui=2|href="#\/videos/, 'no link: the apps switch by a cookie');
+});
+
+test('with a slot, its place is drawn and the older-app line is not', () => {
+  const m = view({}, [{ mount: () => ({}) }]);
+  assert.match(m, /<div class="rv-slot" id="rv-slot-0"><\/div>/);
+  assert.doesNotMatch(m, /older app/);
+});
+
+test('empty states and the other video states', () => {
+  assert.match(view({ render: null, qc: null, urls: {} }), /There is no finished video for this version yet\./);
+  assert.match(view({ qc: null }), /The checks have not run on this video yet\./);
+  assert.match(view({ urls: { video: '/files/m/a.mp4', fbNeedsReview: true } }), /Facebook gets its own shorter cut/);
+  const approved = view({ item: { ...detail().item, state: 'approved' } });
+  assert.match(approved, /Approved, version 3/);
+  assert.match(approved, /href="#\/post\/cnt_1"/);
+  assert.doesNotMatch(approved, /data-first|older app/);
+  const posted = view({ item: { ...detail().item, state: 'published' }, posts: [{ id: 'p', platform: 'youtube', state: 'published', version_id: 'v2' }] });
+  assert.match(posted, /Where it stands/);
+  assert.match(posted, /Published/);
+  assert.match(posted, /href="#\/post\/cnt_1"/);
+  assert.doesNotMatch(posted, /data-check|review-video/);
+  const early = view({ item: { ...detail().item, state: 'rendered' } });
+  assert.match(early, /This video is not ready to review yet\./);
+  assert.doesNotMatch(early, /data-check/);
+});
+
+test('a page with only a message has a way back', () => {
+  assert.match(String(plainPage('Gone')), /<span>Gone<\/span><a class="btn sm" href="#\/home">My videos<\/a>/);
+});

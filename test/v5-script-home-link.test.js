@@ -36,3 +36,14 @@ test('Being made links to the Make screen (P1D D8); a video from his recording k
   assert.match(rec, /href="#\/edit\/cnt_1"/);
   assert.doesNotMatch(rec, /#\/make\//);
 });
+
+// W3.2 S4: a video waiting for review opens the Review screen; its Edit or Make link stays as a second, smaller link.
+test('a video in review links to Review, with its Make or Edit link beside it', () => {
+  const made = String(boardView(board('making', [row({ stage: 'review' })])));
+  assert.match(made, /<a class="vl" href="#\/review\/cnt_1">A script<\/a>/);
+  assert.match(made, /<a class="vl2" href="#\/make\/cnt_1">Make<\/a>/);
+  const rec = String(boardView(board('making', [row({ stage: 'review', fromRecording: true })])));
+  assert.match(rec, /<a class="vl2" href="#\/edit\/cnt_1">Edit<\/a>/);
+  const editing = String(boardView(board('making', [row({ stage: 'editing' })])));
+  assert.doesNotMatch(editing, /#\/review\/|class="vl2"/);
+});
