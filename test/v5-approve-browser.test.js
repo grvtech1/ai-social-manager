@@ -22,12 +22,13 @@ test('Approve: nothing ticked sends nothing; every box then Approve approves exa
   let clicks = 0;
   const press = async (k, code, keyCode) => { clicks += 1; await page.key(k, code, keyCode); };
 
-  // Home to Review with its Approve box: one click (Home shows 3 videos a column, so any video in review it shows).
+  // Home to Review with its Approve box: one key press on the link (Home shows 3 videos a column, so any video in review it shows).
   await page.go('#/home', 'document.querySelector(".board a.vl[href^=\'#/review/\']") !== null');
-  clicks = 1;
-  await page.evalJs('document.querySelector(".board a.vl[href^=\'#/review/\']").click()');
-  await page.wait('document.querySelector(".rv-page") !== null && !document.querySelector("#view").hasAttribute("aria-busy")');
-  assert.equal(clicks, 1, 'Home to Review in one click');
+  await page.evalJs('document.querySelector(".board a.vl[href^=\'#/review/\']").focus()');
+  clicks = 0;
+  await press('Enter', 'Enter', 13);
+  await page.wait('document.querySelector("[data-go]") !== null');
+  assert.equal(clicks, 1, 'Home to Review in one press');
   const id = seed.review.camera.open;
 
   for (const width of [390, 1440]) {
@@ -91,6 +92,10 @@ test('Approve: nothing ticked sends nothing; every box then Approve approves exa
   assert.equal(new URL(url).pathname, `/api/content/${id}/approve`);
   const body = JSON.parse(postData);
   assert.ok(body.renderId && body.qcId && body.versionId);
+  // The camera video has only his own check boxes: no screen to confirm and no "I watched this version" tick, so neither is sent.
+  assert.ok(ids.every((x) => CREATOR_CHECK_IDS.includes(x)), 'only his own checks here');
+  assert.equal('privacy' in body, false);
+  assert.equal('accept' in body, false);
   assert.deepEqual(body.acknowledged.filter((x) => CREATOR_CHECK_IDS.includes(x)).sort(), ids.filter((x) => CREATOR_CHECK_IDS.includes(x)).sort());
 
   const after = await server.get(`/api/content/${id}`);

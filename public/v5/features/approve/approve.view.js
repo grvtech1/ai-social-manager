@@ -28,13 +28,14 @@ function tasteView(m, busy) {
 
 function goButton(m, busy) {
   const label = busy ? A.busy : m.versionNo ? fmt(A.button, { n: m.versionNo }) : A.buttonNoNo;
-  const off = busy || !m.enabled;
-  return html`<button type="button" class="btn k ap-go" data-go${on(off, 'disabled')}${busy ? html` aria-busy="true"` : ''}${m.enabled ? '' : html` aria-describedby="ap-why"`}>${label}</button>`;
+  // While approving the button keeps the focus (aria-disabled, not disabled); the slot ignores presses then.
+  if (busy) return html`<button type="button" class="btn k ap-go" data-go aria-disabled="true" aria-busy="true">${label}</button>`;
+  return html`<button type="button" class="btn k ap-go" data-go${on(!m.enabled, 'disabled')}${m.enabled ? '' : html` aria-describedby="ap-why"`}>${label}</button>`;
 }
 
 /** The Approve box, or nothing when the video is not in review. opts = { busy, say }. */
 export function approveView(m, { busy = false, say = '' } = {}) {
   if (!m) return html``;
   return html`<section class="box ap" aria-labelledby="ap-h"><h3 class="sh" id="ap-h">${A.title}</h3><p class="line">${A.intro}</p>
-${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy)}${say ? html`<p class="say bad" role="alert">${say}</p>` : ''}</section>`;
+${boxesView(m, busy)}${screensView(m, busy)}${tasteView(m, busy)}<p class="ap-why" id="ap-why">${m.reason}</p>${goButton(m, busy)}${say ? html`<p class="say bad ap-say" role="alert">${say}</p>` : ''}</section>`;
 }

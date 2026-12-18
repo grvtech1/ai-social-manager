@@ -60,8 +60,9 @@ export function tickScreen(d, ticks, screen, on) {
 }
 
 /** Why Approve is grey, in the order he can act on it, or '' when it is ready. */
-function reasonOf({ q, fix, screens, broken, needTaste, left }) {
+function reasonOf({ q, blocked, fix, screens, broken, needTaste, left }) {
   if (!q) return A.reasons.noChecks;
+  if (blocked) return A.reasons.unexplained;
   if (fix > 0) return count(fix, A.reasons.fix);
   if (broken) return A.reasons.screenBroken;
   if (screens > 0) return count(screens, A.reasons.screens);
@@ -96,8 +97,12 @@ export function approveModel(d, ticks) {
   const screensDone = hasScreens && Boolean(privacyPayload(d, t.screens));
   const fix = q ? q.mustFix.filter((c) => !(c.id === PRIVACY_CHECK && hasScreens)).length : 0;
   const boxes = boxChecks(q).map((c) => freeze({ id: c.id, name: nameOf(c), checked: t.boxes.includes(c.id) }));
+  // The server also refuses a report that failed without naming a check (src/qc/override.js UNEXPLAINED_FAIL), and any
+  // hard check it lists that is not a failing check here: no tick can clear those.
+  const named = new Set(q ? q.mustFix.map((c) => c.id) : []);
+  const blocked = Boolean(q) && ((q.result === 'fail' && q.fails.length === 0) || (d.qcAccept?.hard ?? []).some((h) => !named.has(h.id)));
   const reason = reasonOf({
-    q, fix, broken: hasScreens && usable.length < groups.length,
+    q, blocked, fix, broken: hasScreens && usable.length < groups.length,
     screens: hasScreens && !screensDone ? usable.filter((g) => !g.checked).length : 0,
     needTaste: q ? q.overridable.length > 0 && !acceptPayload(d, t.accept, t.screens) : false,
     left: boxes.filter((b) => !b.checked).length,

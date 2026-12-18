@@ -57,5 +57,6 @@ export async function openBrowser(t, server) {
     assert.ok(await evalJs('document.documentElement.scrollWidth') <= width, 'no sideways scroll');
   };
   const writes = () => calls.filter(([m]) => m !== 'GET' && m !== 'HEAD');
-  return { send, evalJs, wait, size, go, key, guards, writes, calls };
+  const on = (event, fn) => cdp.on(event, fn);
+  return { send, on, evalJs, wait, size, go, key, guards, writes, calls };
 }

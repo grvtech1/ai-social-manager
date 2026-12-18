@@ -1,15 +1,18 @@
 // App v5 W3.2 S7: the Approve box as a slot of the Review screen (review.slots.js, contract in review.host.js). Browser only.
 // His ticks live in the host's memo (one visit to the page): a redraw keeps them, leaving the page drops them, and
 // freshTicks drops them when the video, its file, its checks or its latest approval changed. After an approve the ticks are
-// cleared and the screen loads again (it then shows the approved layout). memo = { ticks, note }: note is a message for
-// the next drawing (the video changed under him), shown once.
+// cleared and the screen loads again (it then shows the approved layout). memo = { ticks, note }: note says how the last
+// press ended when the screen had to load again ('refused' or 'unknown'), shown once on the next drawing.
+//   refused: the app said no (409, 422, any 4xx). The screen loads again; if that dropped his ticks the video changed under
+//            him, else the reason Approve is grey (or the refusal sentence) is what to read.
+//   unknown: no answer, or the app failed (offline, timeout, 5xx): it may have been approved, so the screen loads again to show it.
 import { STRINGS } from '../../strings/en.js';
 import { postApprove } from './approve.api.js';
 import { EMPTY_TICKS, approveModel, freshTicks, tickAccept, tickBox, tickScreen } from './approve.model.js';
 import { approveView } from './approve.view.js';
 
 const A = STRINGS.approve;
-const CHANGED = 409; // the video file or its checks changed since the page was loaded
+const unknownEnd = (err) => err?.code === 'offline' || err?.code === 'timeout' || !(err?.status >= 400 && err?.status < 500);
 
 /** The selector of the control that has the focus, so the focus comes back to it after a redraw. */
 function handleOf(el) {
@@ -24,8 +27,11 @@ export const approveSlot = Object.freeze({
     const stop = new AbortController();
     let alive = true;
     let busy = false;
-    let say = memo.get()?.note ?? '';
-    let ticks = freshTicks(detail, memo.get()?.ticks ?? EMPTY_TICKS);
+    const was = memo.get();
+    let ticks = freshTicks(detail, was?.ticks ?? EMPTY_TICKS);
+    // A note belongs to the press that made it: still the same ticks (nothing changed), or for 'refused' ticks just dropped.
+    const same = ticks === was?.ticks;
+    let say = was?.note === 'unknown' ? (same ? A.unknown : '') : was?.note === 'refused' ? (same ? A.refused : A.changed) : '';
     const keep = (next) => { ticks = next; memo.set(Object.freeze({ ticks, note: '' })); };
     keep(ticks);
 
@@ -60,13 +66,8 @@ export const approveSlot = Object.freeze({
       } catch (err) {
         if (!alive) return;
         busy = false;
-        if (err?.status === CHANGED) {
-          memo.set(Object.freeze({ ticks: EMPTY_TICKS, note: A.changed }));
-          await reload();
-          return;
-        }
-        say = A.failed;
-        draw();
+        memo.set(Object.freeze({ ticks, note: unknownEnd(err) ? 'unknown' : 'refused' }));
+        await reload();
       }
     }, { signal: stop.signal });
 

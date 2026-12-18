@@ -56,6 +56,6 @@ export function reviewView(m, { slots = [] } = {}) {
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);
   const first = inReview && m.firstOpen ? html`<button type="button" class="btn k" data-first>${R.first}</button>` : '';
   const places = inReview ? (slots.length ? slots.map((_, i) => html`<div class="rv-slot" id="rv-slot-${i}"></div>`) : html`<p class="muted rv-older">${R.olderApp}</p>`) : '';
-  return html`<div class="wrap rv-page">${topView(m)}<section class="rv-head"><h2>${head}</h2>${first}</section>
+  return html`<div class="wrap rv-page">${topView(m)}<section class="rv-head"><h2 tabindex="-1">${head}</h2>${first}</section>
 <div class="rv-grid"><div class="rv-left">${videoView(m)}</div><div class="rv-right">${standsView(m)}${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved' })}${places}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}</div></div></div>`;
 }

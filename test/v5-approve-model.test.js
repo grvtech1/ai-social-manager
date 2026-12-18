@@ -119,6 +119,20 @@ test('a screen with no name cannot be confirmed here, and Approve says why', () 
   assert.equal(m.enabled, false);
 });
 
+test('a checks report that failed without naming a check keeps Approve grey, as the server does', () => {
+  const qc = { ...detail().qc, result: 'fail', checks: [check('creator.visuals', 'manual')] };
+  const d = detail({ qc, qcAccept: { renderId: 'r1', acceptable: [], hard: [{ id: 'qc.unexplained_fail', why: 'x' }] } });
+  const t = tickBox(d, freshTicks(d, EMPTY_TICKS), 'creator.visuals', true);
+  const m = model(d, t);
+  assert.equal(m.enabled, false);
+  assert.equal(m.reason, A.reasons.unexplained);
+  assert.equal(m.body, null);
+  // The same with a check that may be accepted: the reason is not the one tick, which could never clear it.
+  const taste = detail({ qc: { ...qc, checks: [check('creator.visuals', 'manual')] }, qcOverridable: ['captions.face_clearance'],
+    qcAccept: { renderId: 'r1', acceptable: [{ id: 'captions.face_clearance', finding: 'f' }], hard: [{ id: 'qc.unexplained_fail', why: 'x' }] } });
+  assert.equal(model(taste, tickAccept(taste, tickBox(taste, freshTicks(taste, EMPTY_TICKS), 'creator.visuals', true), true)).reason, A.reasons.unexplained);
+});
+
 test('no checks for this video file: nothing to tick, Approve grey', () => {
   for (const d of [detail({ qc: null }), detail({ qc: { ...detail().qc, render_id: 'r0' } })]) {
     const m = model(d);

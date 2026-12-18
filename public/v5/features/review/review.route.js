@@ -27,10 +27,14 @@ export function mount(view, route) {
   const stop = new AbortController();
 
   function draw(detail) {
+    const doc = globalThis.document;
+    const hadFocus = view.contains(doc.activeElement) && doc.activeElement !== view;
     host.cleanup();
     model = reviewModel(detail, { now: Date.now() });
     view.innerHTML = String(reviewView(model, { slots: SLOTS }));
     host.mount((i) => view.querySelector(`#rv-slot-${i}`), { detail, api, reload: load });
+    // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
+    if (hadFocus && !view.contains(doc.activeElement)) view.querySelector('.rv-head h2')?.focus();
   }
 
   async function load() {

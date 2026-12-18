@@ -52,8 +52,8 @@ test('while approving everything is locked and says so; a message is announced',
   const t = tickBox(d, freshTicks(d, EMPTY_TICKS), 'creator.visuals', true);
   const busy = draw(d, t, { busy: true });
   assert.match(busy, /data-box="creator.visuals" checked disabled>/);
-  assert.match(busy, /data-go disabled aria-busy="true"[^>]*>Approving\.\.\.<\/button>/);
-  assert.match(draw(d, t, { say: 'Approving did not work' }), /<p class="say bad" role="alert">Approving did not work<\/p>/);
+  assert.match(busy, /data-go aria-disabled="true" aria-busy="true">Approving\.\.\.<\/button>/, 'keeps the focus while busy');
+  assert.match(draw(d, t, { say: 'It did not work' }), /<p class="say bad ap-say" role="alert">It did not work<\/p>/);
 });
 
 test('nothing at all for a video that is not in review', () => {

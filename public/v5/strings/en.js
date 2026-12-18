@@ -271,14 +271,16 @@ export const STRINGS = Object.freeze({
     busy: 'Approving...',
     reasons: Object.freeze({
       noChecks: 'The checks have not run on this video yet, so it cannot be approved.',
+      unexplained: 'The checks failed without saying why. Run the checks again on the Edit screen.',
       fix: Object.freeze({ one: 'Fix {n} check first: make the video again on the Edit screen.', many: 'Fix {n} checks first: make the video again on the Edit screen.' }),
       screenBroken: 'A flagged screen has no name, so it cannot be checked here. Make the video again.',
       screens: Object.freeze({ one: 'Look at {n} screen and tick its box.', many: 'Look at {n} screens and tick a box for each.' }),
       taste: 'Tick “I watched this version” to approve.',
       boxes: Object.freeze({ one: 'Tick {n} more box to approve.', many: 'Tick {n} more boxes to approve.' }),
     }),
-    failed: 'Approving did not work, and nothing was changed. Try again.',
+    refused: 'The app did not approve this version. Read why Approve is grey, or make the video again if its file is missing.',
     changed: 'This video changed while you were checking it. Look at it again, then tick again.',
+    unknown: 'The app did not answer, so this version may or may not be approved. The page has loaded again to show where it stands.',
   }),
   caption: Object.freeze({
     title: 'Caption',
