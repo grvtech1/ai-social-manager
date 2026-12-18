@@ -8,6 +8,7 @@ import { snapshotAt } from './collect.js';
 // What YouTube Studio / Instagram Insights show for one post, and how each is stored.
 export const NUMBER_FIELDS = Object.freeze({
   youtube: [
+    { key: 'shownInFeed', label: 'Shown in feed', integer: true },
     { key: 'views', label: 'Views' },
     // Shorts: Studio → Engagement → "How viewers engaged" (stayed vs swiped away). Not in the API.
     { key: 'stayedPct', label: 'Stayed to watch %', metric: 'stayedToWatchPct', max: 100 },
@@ -88,25 +89,28 @@ export function parseNumberValues(platform, values = {}) {
     const f = fields[key];
     if (!f) throw invalid(`Unknown ${platform} number "${key}"`);
     if (raw === '' || raw === null || raw === undefined) continue;
+    if (typeof raw === 'string' && raw.trim() === '') continue;
     const n = Number(raw);
     if (!Number.isFinite(n) || n < 0) throw invalid(`${f.label} must be a number, 0 or more`);
     if (n > (f.max ?? MAX_VALUE)) throw invalid(f.max ? `${f.label} is at most ${f.max}` : `${f.label} is too large: check the number`);
+    if (f.integer && !Number.isInteger(n)) throw invalid(`${f.label} must be a whole number`);
     rows.push({ metric: f.metric ?? key, value: Math.round(n * (f.scale ?? 1) * 100) / 100 });
   }
   return rows;
 }
 
 /** Store the numbers you typed for one check-in (`label`: "24h", "72h", "168h" or "manual"). */
-export function recordNumbers(db, postId, { label = 'manual', values = {} } = {}) {
+export function recordNumbers(db, postId, { label = 'manual', values = {} } = {}, observation) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
   if (!post.published_at) throw invalid('This post is not published yet');
   if (!/^(\d{1,4}h|manual)$/.test(String(label))) throw invalid('Unknown check-in');
   const rows = parseNumberValues(post.platform, values);
-  const age = hoursBetween(post.published_at, new Date());
+  const age = observation?.ageHours ?? hoursBetween(post.published_at, new Date());
+  const collectedAt = observation?.collectedAt ?? nowIso();
   db.tx(() => {
     for (const r of rows) {
-      db.run('INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', postId, post.platform, r.metric, r.value, nowIso(), age, label, 'manual_form');
+      db.run('INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', postId, post.platform, r.metric, r.value, collectedAt, age, label, 'manual_form');
       db.run('DELETE FROM metric_unavailable WHERE post_id = ? AND metric IN (?, ?)', postId, r.metric, '*');
     }
   });

@@ -44,9 +44,35 @@ const why = { videos, median: {}, bySpeaker: [], speakers: { face: 'Your face', 
 if (qs.get('tab')) history.replaceState(null, '', '#/stats?tab=' + qs.get('tab'));
 else history.replaceState(null, '', '#/stats');
 const legacy = { learning: async () => ({ render: async (el) => { el.innerHTML = '<p id="legacy-learning">Legacy learning page</p>'; } }), more: async () => ({ render: async (el) => { el.innerHTML = '<div class="view-head"><h1>Stats</h1></div><div id="a-outer-tabs"></div><p id="legacy-more">Legacy numbers page</p>'; } }) };
+const comparePosts = [
+  { id: 'a', platform: 'youtube', title: 'PDF answer first', publishedAt: new Date(NOW - DAY * 4).toISOString(), currentHours: 72, availableHours: [24, 72] },
+  { id: 'b', platform: 'youtube', title: 'Question first', publishedAt: new Date(NOW - DAY).toISOString(), currentHours: 24, availableHours: [24] },
+  { id: 'i', platform: 'instagram', title: 'Trial test', publishedAt: new Date(NOW - DAY).toISOString(), trial: 'MANUAL', currentHours: 24, availableHours: [24] },
+  { id: 'k', platform: 'instagram', title: 'Tracked Reel', publishedAt: new Date(NOW - DAY).toISOString(), tracked: true, currentHours: 24, availableHours: [24] },
+  { id: 'l', platform: 'instagram', title: 'Second Trial', publishedAt: new Date(NOW - DAY).toISOString(), trial: 'MANUAL', currentHours: 24, availableHours: [24] },
+];
+window.compareWrites = [];
+const emptyCheckIns = [24, 72, 168].map(hours => ({ hours, a: {}, b: {} }));
+const compareApi = async (method, url, data) => {
+  if (method === 'POST') {
+    window.compareWrites.push({ url, data });
+    if (window.delayComparisonSave) await new Promise(resolve => setTimeout(resolve, 100));
+    return { saved: 1 };
+  }
+  if (!url.includes('?')) return { posts: comparePosts };
+  const params = new URLSearchParams(url.split('?')[1]);
+  const a = comparePosts.find(post => post.id === params.get('a'));
+  const b = comparePosts.find(post => post.id === params.get('b'));
+  if (a.platform === 'instagram') return { a, b, checkIns: emptyCheckIns };
+  return { a, b, checkIns: [
+    { hours: 24, a: { shownInFeed: { value: 450, ageHours: 24.3, source: 'manual_form' }, stayedToWatchPct: { value: 42, ageHours: 24, source: 'manual_form' } },
+      b: { shownInFeed: { value: 0, ageHours: 25, source: 'manual_form' } } },
+    { hours: 72, a: {}, b: {} }, { hours: 168, a: {}, b: {} },
+  ] };
+};
 const page = document.createElement('div');
 // c3 is a video with no YouTube number (i % 7 === 3), so its failed upload is what the table says; a video that has a number never shows "failed".
-await render(page, [], { tab: qs.get('tab') || undefined }, { load: async () => buildStats(why, { now: NOW, failed: ['c3:youtube'], due: 2 }), say() {}, legacy });
+await render(page, [], { tab: qs.get('tab') || undefined }, { load: async () => buildStats(why, { now: NOW, failed: ['c3:youtube'], due: 2 }), say() {}, legacy, compareApi });
 document.getElementById('view').append(page);
 window.__ready = true;
 `;
@@ -95,7 +121,11 @@ function boot() {
       await evalJs(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)})`);
       await sleep(300);
     };
-    return { evalJs, open, close: async () => { await browser.close().catch(() => {}); server.close(); } };
+    const screenshot = async (file) => {
+      const result = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+      fs.writeFileSync(file, Buffer.from(result.data, 'base64'));
+    };
+    return { evalJs, open, screenshot, close: async () => { await browser.close().catch(() => {}); server.close(); } };
   })();
   return booting;
 }
@@ -199,10 +229,85 @@ test('phone 390: every view is <= 2,600 px tall (the Table page <= 2,750), no si
   assert.equal(await evalJs('[...document.querySelectorAll("#view a, #view button, #view [role=tab]")].filter((el) => !(el.getAttribute("aria-label") || el.textContent.trim())).length'), 0, 'no unnamed control');
 });
 
-test('phone 390: all four tabs are inside the screen (they wrap to a second row), Check-ins and imports included', { skip }, async () => {
+test('phone 390: all five tabs are inside the screen (they wrap to a second row), Check-ins and imports included', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ width: 390 });
-  assert.equal(await evalJs('document.querySelectorAll("[role=tab]").length'), 4);
+  assert.equal(await evalJs('document.querySelectorAll("[role=tab]").length'), 5);
   assert.equal(await evalJs('[...document.querySelectorAll("[role=tab]")].every((t) => { const r = t.getBoundingClientRect(); return r.left >= 0 && r.right <= document.documentElement.clientWidth; })'), true, 'no tab is cut off');
   assert.equal(await evalJs('[...document.querySelectorAll("[role=tab]")].every((t) => t.getBoundingClientRect().height >= 44)'), true);
+});
+
+test('Compare posts shows the three check-ins, an actual zero and an absent value, and saves metrics', { skip }, async () => {
+  const { evalJs, open, screenshot } = await boot();
+  for (const width of [1440, 390]) {
+    await open({ width, tab: 'compare' });
+    assert.equal(await evalJs(SELECTED_TAB), 'Compare posts');
+    await evalJs(`(() => {
+      const a = document.querySelector('[name=compare-a]');
+      const b = document.querySelector('[name=compare-b]');
+      a.value = 'a'; a.dispatchEvent(new Event('change'));
+      b.value = 'b'; b.dispatchEvent(new Event('change'));
+    })()`);
+    await sleep(200);
+    assert.equal(await evalJs('[...document.querySelectorAll(".st-compare-table caption")].map(c => c.textContent).join(",")'), '24 hours,72 hours,7 days');
+    assert.match(await evalJs('document.querySelector(".st-compare-table tbody tr").textContent'), /450\s*24\.3 h.*0\s*25 h/s);
+    assert.equal(await evalJs('document.querySelector(".st-compare-table tbody tr:nth-child(2) td:last-child").textContent'), 'Missing');
+    assert.equal(await evalJs('document.querySelectorAll("details.st-compare-check-in").length'), 0);
+    assert.equal(await evalJs('[...document.querySelectorAll(".st-compare-entry button")].every(el => el.getBoundingClientRect().height >= 44)'), true);
+    assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true);
+    if (process.env.ASM_RESULTS_SCREENSHOTS) await screenshot(path.join(process.env.ASM_RESULTS_SCREENSHOTS, `compare-${width}.png`));
+  }
+  await evalJs(`(() => {
+    const form = document.querySelector('form[data-compare-metric="a"]');
+    form.elements.hours.value = '24';
+    form.elements.hours.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!form.elements.readingAgeHours.required || form.elements.readingAgeHours.disabled) throw Error('Historical age entry is not enabled');
+    form.elements.readingAgeHours.value = '25';
+    form.elements.shownInFeed.value = '610';
+    form.requestSubmit();
+  })()`);
+  await sleep(200);
+  assert.deepEqual(await evalJs('window.compareWrites'), [{ url: '/api/analytics/compare/a/numbers', data: { hours: 24, readingAgeHours: 25, values: { shownInFeed: '610' } } }]);
+  assert.match(await evalJs('document.querySelector("[data-compare-status]").textContent'), /saved/i);
+});
+test('Instagram comparison explains Trial audiences and saves the tracked skip rate once during overlapping submits', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390, tab: 'compare' });
+  await evalJs(`(() => {
+    const pick = (name, value) => {
+      const field = document.querySelector('[name=' + name + ']');
+      field.value = value;
+      field.dispatchEvent(new Event('change'));
+    };
+    pick('compare-platform', 'instagram');
+    pick('compare-a', 'i');
+    pick('compare-b', 'k');
+  })()`);
+  await sleep(200);
+  assert.match(await evalJs('document.querySelector("[data-comparison]").textContent'), /Trial Reel.*audiences may differ/);
+  assert.match(await evalJs('document.querySelector(".st-compare-table").textContent'), /Skipped in 3 s/);
+  await evalJs(`(() => {
+    window.delayComparisonSave = true;
+    const b = document.querySelector('form[data-compare-metric="b"]');
+    const a = document.querySelector('form[data-compare-metric="a"]');
+    b.elements.skipRate.value = '74.1';
+    a.elements.skipRate.value = '52.2';
+    b.requestSubmit();
+    a.requestSubmit();
+  })()`);
+  assert.equal(await evalJs('document.querySelectorAll("[data-comparison] button[disabled]").length'), 2);
+  await sleep(250);
+  assert.deepEqual(await evalJs('window.compareWrites'), [
+    { url: '/api/analytics/compare/k/numbers', data: { hours: 24, values: { skipRate: '74.1' } } },
+  ]);
+  assert.match(await evalJs('document.querySelector("[data-compare-status]").textContent'), /saved/i);
+  assert.equal(await evalJs('document.querySelector(\'[data-compare-metric="a"]\').elements.skipRate.value'), '52.2', 'other post retains the unsaved entry');
+  assert.equal(await evalJs('document.querySelector(\'[data-compare-metric="b"]\').elements.skipRate.value'), '', 'saved field clears');
+  await evalJs(`(() => {
+    const field = document.querySelector('[name=compare-b]');
+    field.value = 'l';
+    field.dispatchEvent(new Event('change'));
+  })()`);
+  await sleep(200);
+  assert.match(await evalJs('document.querySelector("[data-comparison]").textContent'), /Both posts were set up as Trial Reels/);
 });

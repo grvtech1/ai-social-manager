@@ -16,6 +16,7 @@ import { loadStats } from './stats.api.js';
 import { resolveTab } from './stats.model.js';
 import { headerHtml, weekHtml, videosHtml, viewHtml, drawCharts, watchCharts, dropDuplicateHeading, loadFailedHtml, VIEW_MODES } from './stats.view.js';
 import { failText } from '../../core/request.js';
+import { mountComparison } from './stats-compare.js';
 
 const T = S.stats;
 const LEGACY = Object.freeze({ learning: () => import('../../../js/views/learning.js'), more: () => import('../../../js/views/analytics.js') });
@@ -37,6 +38,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   let mode = VIEW_MODES[0];
   let watcher = null;
   const mounted = new Set();
+  const comparison = new AbortController();
 
   const panel = (id) => tabs?.el.querySelector(`.pp-tabs__panel[data-tab="${id}"]`) ?? null;
   const fill = (el, markup) => { el.classList.add('st-panel'); el.innerHTML = String(markup); };
@@ -65,6 +67,10 @@ export async function render(pageEl, rest, params, deps = {}) {
   const shown = (id) => {
     if (id === 'videos' && mode === 'charts') drawCharts(panel('videos'), stats);
     if (id === 'learning' || id === 'more') mountLegacy(id);
+    if (id === 'compare' && !mounted.has(id)) {
+      mounted.add(id);
+      mountComparison(panel(id), { api: deps.compareApi, signal: comparison.signal, say });
+    }
   };
 
   function show(next) {
@@ -75,6 +81,7 @@ export async function render(pageEl, rest, params, deps = {}) {
       tabs: [
         { id: 'week', label: T.tabs.week, panel: (el) => fill(el, weekHtml(stats)) },
         { id: 'videos', label: T.tabs.videos, panel: (el) => fill(el, videosHtml(stats, mode)) },
+        { id: 'compare', label: T.tabs.compare, panel: (el) => fill(el, '') },
         { id: 'learning', label: T.tabs.learning, panel: (el) => fill(el, '') },
         { id: 'more', label: T.tabs.more, panel: (el) => fill(el, '') },
       ],
@@ -110,5 +117,5 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (mode === 'charts') drawCharts(panel('videos'), stats);
   });
   await refresh();
-  return { destroy: () => { alive = false; watcher?.stop(); } };
+  return { destroy: () => { alive = false; comparison.abort(); watcher?.stop(); } };
 }

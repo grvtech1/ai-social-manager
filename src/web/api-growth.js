@@ -16,6 +16,7 @@ import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manua
 import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, removeTrackedLink, trackedRefreshSources } from '../analytics/tracked-links.js';
 import { linkMyVideo, listMyVideos, MY_VIDEOS_FOLDER } from '../analytics/my-videos.js';
 import { whyViews } from '../analytics/why-views.js';
+import { comparisonPosts, postComparison, saveComparisonNumbers } from '../analytics/post-comparison.js';
 import { ensureLiveExperiments, liveSpec, liveSummary, ruleOf, suggestFromResult, VARIANT_LABELS } from '../learning/experiments-live.js';
 import { ruleDef } from '../learning/registry.js';
 import { dailyBrief } from '../planning/brief.js';
@@ -178,6 +179,15 @@ export function registerGrowth(router, ctx) {
   router.get('/api/brief', (req, res) => ok(res, dailyBrief(db, getSettings())));
   // "Views kam kyun?": each published video's opening, watch and reach next to his own middle values (why-views.js).
   router.get('/api/analytics/why-views', (req, res) => ok(res, whyViews(db)));
+  router.get('/api/analytics/compare', (req, res, params, url) => {
+    const a = url.searchParams.get('a');
+    const b = url.searchParams.get('b');
+    if ((a === null) !== (b === null)) throw invalid('Provide both posts to compare.');
+    ok(res, a === null ? { posts: comparisonPosts(db) } : postComparison(db, a, b));
+  });
+  router.post('/api/analytics/compare/:id/numbers', async (req, res, { id }) => {
+    ok(res, saveComparisonNumbers(db, id, await readJson(req, 10_000)), 201);
+  });
   // The curve, and where viewers left with what was on screen there (src/learning/retention-report.js).
   router.get('/api/analytics/posts/:id/retention', (req, res, { id }) => ok(res, { ...(retentionCurve(db, id) ?? {}), report: retentionReport(db, id) }));
   router.get('/api/analytics/definitions', (req, res) => ok(res, db.all('SELECT * FROM metric_definitions ORDER BY platform, metric')));

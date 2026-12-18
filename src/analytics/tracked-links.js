@@ -82,15 +82,16 @@ export function listTrackedLinks(db) {
 }
 
 /** The numbers you typed from YouTube Studio / Instagram Insights for one tracked link. */
-export function recordTrackedNumbers(db, id, { values = {}, ages = [] } = {}) {
+export function recordTrackedNumbers(db, id, { values = {}, ages = [] } = {}, observation) {
   const link = getRow(db, id);
   const rows = parseNumberValues(link.platform, values);
-  const age = link.published_at ? hoursBetween(link.published_at, new Date()) : null;
+  const age = observation?.ageHours ?? (link.published_at ? hoursBetween(link.published_at, new Date()) : null);
   // Typed while a check-in is open (24 h, 72 h, 7 days): the numbers answer it, so it closes.
-  const label = (age !== null && openCheckIn(ages, age)) || 'manual';
+  const label = observation?.label ?? ((age !== null && openCheckIn(ages, age)) || 'manual');
+  const collectedAt = observation?.collectedAt ?? nowIso();
   db.tx(() => {
     for (const r of rows) {
-      db.run('INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, link.platform, r.metric, r.value, nowIso(), age, label, 'manual_form');
+      db.run('INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, link.platform, r.metric, r.value, collectedAt, age, label, 'manual_form');
     }
     db.run('UPDATE tracked_links SET updated_at = ? WHERE id = ?', nowIso(), id);
   });
