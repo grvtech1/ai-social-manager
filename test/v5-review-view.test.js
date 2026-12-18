@@ -16,7 +16,7 @@ const view = (over, slots = []) => String(reviewView(reviewModel(detail(over), {
 test('the exact video first, sized by its own class, with its version and a poster', () => {
   const m = view();
   assert.match(m, /This is the exact video that will be posted: version 3/);
-  assert.match(m, /<video class="review-video" src="\/files\/m\/a.mp4" poster="\/files\/m\/a.jpg" controls preload="metadata" playsinline>/);
+  assert.match(m, /<video class="review-video" src="\/files\/m\/a.mp4" poster="\/files\/m\/a.jpg" controls preload="metadata" playsinline aria-label="[^"]+">/);
   assert.ok(m.indexOf('review-video') < m.indexOf('passed'), 'the video comes before the counts');
   assert.match(m, /<h1 class="vt" lang="hi-Latn">A &lt;b&gt;video&lt;\/b&gt;<\/h1>/);
 });
@@ -63,4 +63,31 @@ test('empty states and the other video states', () => {
 
 test('a page with only a message has a way back', () => {
   assert.match(String(plainPage('Gone')), /<span>Gone<\/span><a class="btn sm" href="#\/home">My videos<\/a>/);
+});
+
+test('a video still being made, one whose making failed, and a stopped video each get their own sentence', () => {
+  assert.match(view({ render: { id: 'r1', status: 'running' }, urls: {} }), /This video is still being made\./);
+  const failed = view({ render: { id: 'r1', status: 'failed' }, urls: {} });
+  assert.match(failed, /Making this video failed\./);
+  assert.doesNotMatch(failed, /file is missing|data-check/);
+  const stopped = view({ item: { ...detail().item, state: 'rejected' } });
+  assert.match(stopped, /This video was stopped, so there is nothing to review\./);
+  assert.doesNotMatch(stopped, /not ready to review/);
+});
+
+test('screens to look at are counted with the checks for him', () => {
+  const qc = { ...detail().qc, checks: [{ id: 'privacy.media', status: 'fail' }, { id: 'creator.visuals', status: 'manual' }] };
+  const m = view({ qc, qcAccept: { renderId: 'r1', privacy: { finding: 'f', groups: [{ key: 'a1' }] } } });
+  assert.match(m, /0 passed, 0 warnings, 2 for you to check/);
+  assert.doesNotMatch(m, /To fix first/);
+});
+
+test('where it stands shows the word, not the Post screen’s instructions; a missing file is announced; the video has a name', () => {
+  const posts = [{ id: 'p', platform: 'youtube', state: 'failed', version_id: 'v2' }];
+  const posted = view({ item: { ...detail().item, state: 'failed' }, posts });
+  assert.match(posted, /Failed|Did not go out|failed/i);
+  assert.doesNotMatch(posted, /below/);
+  const m = view();
+  assert.match(m, /playsinline aria-label="This is the exact video that will be posted: version 3">/);
+  assert.match(m, /<p class="say bad rv-missing" role="status" hidden>/);
 });

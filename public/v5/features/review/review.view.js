@@ -14,28 +14,29 @@ export const plainPage = (text, { retry = false } = {}) => html`<div class="wrap
 const topView = (m) => html`<div class="ptop"><a class="back" href="#/home">${icon('back', { small: true })}${R.back}</a><h1 class="vt"${m.lang ? html` lang="${m.lang}"` : ''}>${m.title}</h1></div>`;
 
 function videoView(m) {
-  if (m.problem === 'noVideo') return html`<p class="empty">${R.noVideo}</p>`;
+  if (m.problem === 'noVideo' || m.problem === 'notMade') return html`<p class="empty">${m.problem === 'notMade' ? R.notMade : R.noVideo}</p>`;
+  if (m.problem === 'makeFailed') return html`<p class="say bad">${R.makeFailed}</p>`;
   if (!m.videoUrl) return html`<p class="say bad">${R.missingFile}</p>`;
   const label = m.versionNo ? fmt(R.exact, { n: m.versionNo }) : R.exactNoNo;
-  return html`<figure class="rv-video"><figcaption>${label}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline></video><p class="say bad rv-missing" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut}</p>` : ''}`;
+  return html`<figure class="rv-video"><figcaption>${label}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut}</p>` : ''}`;
 }
 
-const countsText = (c) => [many(c.passed, R.counts.passed), many(c.warns, R.counts.warns), fmt(R.counts.manual, { n: c.manual })].join(', ');
+const countsText = (c, screens) => [many(c.passed, R.counts.passed), many(c.warns, R.counts.warns), fmt(R.counts.manual, { n: c.manual + screens })].join(', ');
 const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.name}</li>`;
 
 function checksView(m) {
-  if (m.problem === 'noVideo') return '';
+  if (m.problem === 'noVideo' || m.problem === 'notMade' || m.problem === 'makeFailed') return '';
   if (m.problem === 'noChecks') return html`<section class="box rv-checks"><p class="empty">${R.noChecks}</p></section>`;
   const groups = m.groups.map((g) => (g.key === 'passed'
     ? html`<details class="rv-passed"><summary>${fmt(R.passedCount, { n: g.checks.length })}</summary><ul class="rv-list">${g.checks.map(checkItem)}</ul></details>`
     : html`<h3 class="sh rv-${g.key}">${R.groups[g.key]} <span>${g.checks.length}</span></h3><ul class="rv-list">${g.checks.map(checkItem)}</ul>`));
-  return html`<section class="box rv-checks" aria-label="${R.checksTitle}"><h3 class="sh">${R.checksTitle}</h3><p class="line">${countsText(m.counts)}</p>${groups}</section>`;
+  return html`<section class="box rv-checks" aria-label="${R.checksTitle}"><h3 class="sh">${R.checksTitle}</h3><p class="line">${countsText(m.counts, m.screens)}</p>${groups}</section>`;
 }
 
-/** Where each platform stands, in the Post screen's words; a copy of an earlier version says so. */
+/** Where each platform stands, in the Post screen's words (the word only: what to do is on the Post screen); a copy of an earlier version says so. */
 function standsView(m) {
   if (!m.states.length) return '';
-  const rows = m.states.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b><span class="d">${e.todo}</span></div><div class="rt"><span class="chip ${e.tone}">${e.earlier ? fmt(R.earlier, { word: e.word }) : e.word}</span></div></div>`);
+  const rows = m.states.map((e) => html`<div class="pl"><span class="lg lg-${e.key}">${icon(LOGO[e.key])}</span><div><b>${e.name}</b></div><div class="rt"><span class="chip ${e.tone}">${e.earlier ? fmt(R.earlier, { word: e.word }) : e.word}</span></div></div>`);
   return html`<section class="box rv-stands" aria-label="${R.stands}"><h3 class="sh">${R.stands}</h3><div class="plats">${rows}</div></section>`;
 }
 
@@ -43,7 +44,7 @@ const postLink = (m) => html`<a class="btn" href="#/post/${encodeURIComponent(m.
 
 /** The whole screen. slots = the features that fill places here (review.slots.js); with none, the older app is named. */
 export function reviewView(m, { slots = [] } = {}) {
-  if (m.kind === 'notReady') return html`<div class="wrap rv-page">${topView(m)}<p class="empty rv-early">${R.notReady}</p></div>`;
+  if (m.kind === 'notReady' || m.kind === 'stopped') return html`<div class="wrap rv-page">${topView(m)}<p class="empty rv-early">${m.kind === 'stopped' ? R.stopped : R.notReady}</p></div>`;
   if (m.kind === 'posts') return html`<div class="wrap rv-page">${topView(m)}${standsView(m)}<p class="rv-acts">${postLink(m)}</p></div>`;
   const inReview = m.kind === 'review';
   const head = inReview ? R.heading : (m.versionNo ? fmt(R.approved, { n: m.versionNo }) : R.approvedNoNo);

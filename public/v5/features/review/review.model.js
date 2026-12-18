@@ -1,11 +1,11 @@
 // App v5 W3.2 S4: the Review screen's model. Pure and immutable: no DOM, no network.
-// Input: GET /api/content/:id. The checks only he can judge use the app's own words; the server's details are never shown.
+// Input: GET /api/content/:id. Every check uses the app's own words (strings/checks.js); the server's labels and details are never shown.
 import { qcView } from '../../../v2/features/videos/approve.model.js';
 import { reviewCounts } from '../../../v2/features/videos/review-counts.js';
 import { ownFile } from '../../core/own-path.js';
 import { STRINGS } from '../../strings/en.js';
+import { CHECK_NAMES } from '../../strings/checks.js';
 import { postStates } from '../post/states.model.js';
-import { CREATOR_CHECK_IDS } from './check-ids.js';
 
 const R = STRINGS.review;
 
@@ -15,26 +15,36 @@ export function currentApprovalId(d) {
   return d?.approvals?.find((a) => a.version_id === versionId && a.render_id === d.render?.id && a.decision === 'approved' && !a.revoked_at)?.id ?? null;
 }
 
-const ownCheck = (id) => CREATOR_CHECK_IDS.includes(id) || id.startsWith('creator.');
+const PRIVACY_CHECK = 'privacy.media';
+const STOPPED = new Set(['rejected', 'cancelled', 'expired']);
+const FAILED_MAKING = new Set(['failed', 'cancelled']);
 
-/** The check's name: the app's words for his own checks (never the server's), else the server's short name. */
-function nameOf(check) {
+/** The check's name in the app's own words, or one fixed sentence for a check this app has no name for. */
+export const nameOf = (check) => {
   const id = String(check?.id ?? '');
-  if (Object.hasOwn(R.checks, id)) return R.checks[id];
-  if (ownCheck(id)) return R.unknownCheck;
-  return typeof check?.label === 'string' && check.label.trim() ? check.label : R.unknownCheck;
-}
+  return Object.hasOwn(CHECK_NAMES, id) ? CHECK_NAMES[id] : R.unknownCheck;
+};
 
-const kindOf = (state, posts) => (state === 'review_required' ? 'review' : state === 'approved' ? 'approved' : posts.length ? 'posts' : 'notReady');
+function kindOf(state, posts) {
+  if (state === 'review_required') return 'review';
+  if (state === 'approved') return 'approved';
+  if (posts.length) return 'posts';
+  return STOPPED.has(state) ? 'stopped' : 'notReady';
+}
 
 function problemOf(d) {
   if (!d.render) return 'noVideo';
+  if (d.render.status && d.render.status !== 'succeeded') return FAILED_MAKING.has(d.render.status) ? 'makeFailed' : 'notMade';
   return d.qc && d.qc.render_id === d.render.id ? '' : 'noChecks';
 }
 
+/** The flagged screens the page can show: privacy.media then waits for his own look, not for a fix. */
+const screensOf = (d) => (Array.isArray(d?.qcAccept?.privacy?.groups) ? d.qcAccept.privacy.groups.length : 0);
+
 /** The checks in the order of what holds Approve: to fix, needs his OK, for him to check, then warnings and passed. */
-function groupsOf(q) {
-  const groups = [['fix', q.mustFix], ['okNeeded', q.overridable], ['yours', q.manual], ['warn', q.warns], ['passed', q.passed]];
+function groupsOf(q, screens) {
+  const isScreens = (c) => screens > 0 && c.id === PRIVACY_CHECK;
+  const groups = [['fix', q.mustFix.filter((c) => !isScreens(c))], ['okNeeded', q.overridable], ['yours', [...q.mustFix.filter(isScreens), ...q.manual]], ['warn', q.warns], ['passed', q.passed]];
   return Object.freeze(groups.filter(([, list]) => list.length).map(([key, list]) => Object.freeze({
     key, checks: Object.freeze(list.map((c) => Object.freeze({ id: String(c.id), name: nameOf(c) }))),
   })));
@@ -46,6 +56,8 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
   const versionId = d?.version?.id ?? item.current_version_id ?? null;
   const problem = problemOf(d ?? {});
   const q = problem ? null : qcView(d);
+  const screens = q && q.mustFix.some((c) => c.id === PRIVACY_CHECK) ? screensOf(d) : 0;
+  const groups = q ? groupsOf(q, screens) : Object.freeze([]);
   const states = postStates({ posts, approvals: d?.approvals ?? [], versionId, currentApprovalId: currentApprovalId(d), itemState: item.state ?? '', tz, now });
   return Object.freeze({
     id: item.id ?? null,
@@ -58,8 +70,9 @@ export function reviewModel(d, { now = Date.now(), tz } = {}) {
     fbCut: Boolean(d?.urls?.fbNeedsReview),
     problem,
     counts: q ? Object.freeze(reviewCounts(q)) : null,
-    groups: q ? groupsOf(q) : Object.freeze([]),
-    firstOpen: q ? ((q.mustFix[0] ?? q.overridable[0] ?? q.manual[0])?.id ?? null) : null,
+    screens: screens > 0 ? 1 : 0,
+    groups,
+    firstOpen: groups.find((g) => g.key !== 'warn' && g.key !== 'passed')?.checks[0]?.id ?? null,
     states,
   });
 }

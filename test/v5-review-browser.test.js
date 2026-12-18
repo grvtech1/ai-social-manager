@@ -1,6 +1,7 @@
 // W3.2 S4: the Review screen in a real browser (src/media/cdp.js) against the real offline server on a seeded throw-away data
 // folder (test/v5-w32-server-helper.mjs). Phone (390) and laptop (1440) width, keyboard only. Every request the page makes is
-// recorded at the browser's own network layer (fetch and XMLHttpRequest): pressing every control sends nothing but GET.
+// recorded at the browser's network layer (CDP Network.requestWillBeSent: fetch, XHR, beacons, forms, media and navigations):
+// pressing every control sends nothing but GET.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -8,10 +9,8 @@ import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
 
 const skip = !locateBrowser() ? 'no browser installed' : false;
-const SPY = `window.__csp = []; window.__calls = [];
-document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective));
-const f = window.fetch; window.fetch = (input, init = {}) => { window.__calls.push([(init.method || (input && input.method) || 'GET').toUpperCase(), String(input && input.url || input)]); return f(input, init); };
-const o = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function (m, u, ...r) { window.__calls.push([String(m).toUpperCase(), String(u)]); return o.call(this, m, u, ...r); };`;
+const SPY = `window.__csp = [];
+document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective));`;
 
 async function openBrowser(t, server) {
   const browser = await launchBrowser({ width: 1440, height: 900 });
@@ -23,8 +22,11 @@ async function openBrowser(t, server) {
   const errors = [];
   cdp.on('Runtime.exceptionThrown', (p) => errors.push(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text));
   cdp.on('Runtime.consoleAPICalled', (p) => { if (p.type === 'error') errors.push(p.args?.map((a) => a.value ?? a.description).join(' ')); });
+  const calls = [];
+  cdp.on('Network.requestWillBeSent', (p) => calls.push([p.request.method, p.request.url]));
   await send('Page.enable');
   await send('Runtime.enable');
+  await send('Network.enable');
   await send('Network.setCookie', { name: SESSION_COOKIE, value: server.key, url: server.base });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: SPY });
   const evalJs = async (expression) => {
@@ -57,7 +59,8 @@ async function openBrowser(t, server) {
     assert.equal(await evalJs('document.querySelectorAll("#view [style]").length'), 0, 'no style attribute');
     assert.ok(await evalJs('document.documentElement.scrollWidth') <= width, 'no sideways scroll');
   };
-  return { send, evalJs, wait, size, go, key, guards };
+  const writes = () => calls.filter(([m]) => m !== 'GET' && m !== 'HEAD');
+  return { send, evalJs, wait, size, go, key, guards, writes, calls };
 }
 
 const FOCUSABLE = '#view a[href], #view button:not([disabled]), #view summary, #view video[controls]';
@@ -98,18 +101,24 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     await page.wait('document.activeElement?.hasAttribute("data-check")');
     await page.evalJs('document.querySelectorAll("#view summary").forEach((s) => s.click())');
     await page.guards(width);
-    assert.deepEqual(await page.evalJs('window.__calls.filter(([m]) => m !== "GET")'), [], 'nothing but GET');
+    assert.ok(page.calls.some(([, u]) => u.includes('/api/content/')), 'the spy sees the page load');
+    assert.deepEqual(page.writes(), [], 'nothing but GET');
   }
 
   // A held video says where it stands; a deleted file says it is missing; Home opens Review in one click.
   await page.go(`#/review/${seed.held}`, 'document.querySelector(".rv-stands") !== null');
   assert.match(await page.evalJs('document.querySelector(".rv-stands").innerText'), /Approval needed again/);
-  await page.go(`#/review/${seed.deleted}`, 'document.querySelector(".rv-missing:not([hidden]), .rv-page .say.bad") !== null');
+  // A deleted file: either the player failed and says so (and is hidden), or the page knew before and has no player.
+  await page.go(`#/review/${seed.deleted}`, `(document.querySelector(".rv-missing:not([hidden])") && document.querySelector(".review-video").hidden)
+    || (!document.querySelector(".review-video") && /missing/.test(document.querySelector(".rv-page .say.bad")?.innerText ?? ""))`);
   await page.guards(1440);
+  // No usable id: one sentence and a way back, both 44 px.
+  await page.go('#/review/not%20an%20id', 'document.querySelector(".rv-page .board-state") !== null');
+  assert.deepEqual(await page.evalJs('[...document.querySelectorAll(".rv-page .board-state .btn")].filter((e) => e.getBoundingClientRect().height < 44).length'), 0, 'way back under 44 px');
   // Home shows 3 videos a column: any video in review it shows opens Review.
   await page.go('#/home', 'document.querySelector(".board a.vl[href^=\'#/review/\']") !== null');
   await page.evalJs('document.querySelector(".board a.vl[href^=\'#/review/\']").click()');
   await page.wait('document.querySelector(".review-video") !== null');
   await page.guards(1440);
-  assert.deepEqual(await page.evalJs('window.__calls.filter(([m]) => m !== "GET")'), [], 'nothing but GET');
+  assert.deepEqual(page.writes(), [], 'nothing but GET');
 });

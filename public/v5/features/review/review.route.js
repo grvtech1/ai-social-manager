@@ -1,7 +1,7 @@
 // App v5 W3.2 S4: the Review screen (#/review/<contentId>). Browser only: one GET, the pure view, and two buttons that only
 // move the focus or load again. Slots (review.slots.js) are mounted after every drawing and cleaned before the next.
 import { api } from '../../../v2/core/dom.js';
-import { STRINGS, fmt } from '../../strings/en.js';
+import { STRINGS } from '../../strings/en.js';
 import { loadReview } from './review.api.js';
 import { reviewModel } from './review.model.js';
 import { reviewView, plainPage } from './review.view.js';
@@ -10,7 +10,8 @@ import { slotHost } from './review.host.js';
 
 const R = STRINGS.review;
 const ID = /^[\w-]{1,80}$/;
-const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
+// A failed load says one fixed sentence: never the server's message or hint, never a script error.
+const failedText = (err) => (err?.status === 404 ? R.notFound : R.loadFailed);
 
 export function mount(view, route) {
   const id = route.rest[0];
@@ -21,6 +22,7 @@ export function mount(view, route) {
   }
   let alive = true;
   let model = null;
+  let asked = 0; // only the newest load may draw: a slow older answer is dropped
   const host = slotHost(SLOTS);
   const stop = new AbortController();
 
@@ -32,16 +34,18 @@ export function mount(view, route) {
   }
 
   async function load() {
+    const mine = ++asked;
+    const current = () => alive && mine === asked;
     try {
       const detail = await loadReview(api, id);
-      if (alive) draw(detail);
+      if (current()) draw(detail);
     } catch (err) {
-      if (!alive) return;
+      if (!current()) return;
       host.cleanup();
       model = null;
-      view.innerHTML = String(plainPage(fmt(R.loadFailed, { why: why(err) }), { retry: true }));
+      view.innerHTML = String(plainPage(failedText(err), { retry: err?.status !== 404 }));
     } finally {
-      if (alive) view.removeAttribute('aria-busy');
+      if (current()) view.removeAttribute('aria-busy');
     }
   }
 

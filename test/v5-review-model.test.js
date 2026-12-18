@@ -7,6 +7,8 @@ import { qcView } from '../public/v2/features/videos/approve.model.js';
 import { reviewCounts } from '../public/v2/features/videos/review-counts.js';
 import { currentApproval } from '../public/v2/features/videos/publishing.model.js';
 import { STRINGS } from '../public/v5/strings/en.js';
+import { CHECK_NAMES } from '../public/v5/strings/checks.js';
+import { CHECK_CLASSES } from '../src/qc/check-classes.js';
 
 const NOW = Date.parse('2026-12-07T04:30:00Z');
 const check = (id, status, label = `Label ${id}`) => ({ id, status, label, detail: 'SERVER-DETAIL' });
@@ -45,15 +47,39 @@ test('the checks come in the order of what holds Approve: to fix, needs your OK,
   assert.equal(model({ qc: { ...detail().qc, checks: [check('video.format', 'pass')] } }).firstOpen, null);
 });
 
-test('checks only you can judge use the app’s own words, never the server’s; other checks keep their short name', () => {
+test('every check uses the app’s own words, never the server’s; an unknown check gets one fixed sentence', () => {
   const names = Object.fromEntries(model().groups.flatMap((g) => g.checks.map((c) => [c.id, c.name])));
-  assert.equal(names['creator.visuals'], STRINGS.review.checks['creator.visuals']);
-  assert.equal(names['video.format'], 'Label video.format');
-  for (const id of CREATOR_CHECK_IDS) assert.ok(STRINGS.review.checks[id], `${id} has no words`);
-  // An unknown check of the creator kind must not fall back to the server's text.
-  const odd = model({ qc: { ...detail().qc, checks: [check('creator.new_thing', 'manual', 'SERVER-LABEL'), check('video.odd', 'warn', '')] } });
+  assert.equal(names['creator.visuals'], CHECK_NAMES['creator.visuals']);
+  assert.equal(names['video.format'], CHECK_NAMES['video.format']);
+  for (const id of CREATOR_CHECK_IDS) assert.ok(CHECK_NAMES[id], `${id} has no words`);
+  const odd = model({ qc: { ...detail().qc, checks: [check('creator.new_thing', 'manual', 'SERVER-LABEL'), check('video.odd', 'warn', 'SERVER-LABEL')] } });
   assert.deepEqual(odd.groups.flatMap((g) => g.checks.map((c) => c.name)), [STRINGS.review.unknownCheck, STRINGS.review.unknownCheck]);
-  assert.ok(!JSON.stringify(model()).includes('SERVER-DETAIL'));
+  const text = JSON.stringify(model());
+  assert.ok(!text.includes('SERVER-DETAIL') && !text.includes('Label '));
+});
+
+test('every check the server knows has a name in the new app', () => {
+  for (const id of Object.keys(CHECK_CLASSES)) assert.ok(typeof CHECK_NAMES[id] === 'string' && CHECK_NAMES[id].trim(), `${id} has no name`);
+  assert.ok(Object.isFrozen(CHECK_NAMES));
+});
+
+test('screens to look at are his to check, not something to fix, while the page has their evidence', () => {
+  const qc = { ...detail().qc, checks: [check('privacy.media', 'fail'), check('creator.visuals', 'manual'), check('video.duration', 'fail')] };
+  const withScreens = model({ qc, qcAccept: { renderId: 'r1', privacy: { finding: 'f', groups: [{ key: 'a1', name: 'shot.png' }] } } });
+  assert.deepEqual(withScreens.groups.map((g) => [g.key, g.checks.map((c) => c.id)]), [['fix', ['video.duration']], ['yours', ['privacy.media', 'creator.visuals']]]);
+  assert.equal(withScreens.screens, 1);
+  assert.equal(withScreens.firstOpen, 'video.duration');
+  // With no evidence to show, it cannot be confirmed here: it stays a check to fix.
+  const bare = model({ qc });
+  assert.deepEqual(bare.groups.map((g) => [g.key, g.checks.map((c) => c.id)]), [['fix', ['privacy.media', 'video.duration']], ['yours', ['creator.visuals']]]);
+  assert.equal(bare.screens, 0);
+});
+
+test('a video still being made, or whose making failed, says so', () => {
+  assert.equal(model({ render: { id: 'r1', status: 'running' }, urls: {} }).problem, 'notMade');
+  assert.equal(model({ render: { id: 'r1', status: 'queued' }, urls: {} }).problem, 'notMade');
+  assert.equal(model({ render: { id: 'r1', status: 'failed' }, urls: {} }).problem, 'makeFailed');
+  assert.equal(model({ render: { id: 'r1', status: 'failed' }, urls: {} }).counts, null);
 });
 
 test('empty states: no finished video, or checks not run on this video', () => {
@@ -80,6 +106,7 @@ test('the state table for the video itself', () => {
     assert.equal(model({ ...item(state), posts: [{ id: 'p', platform: 'youtube', state: 'failed', version_id: 'v2' }] }).kind, 'posts', state);
   }
   for (const state of ['rendered', 'scripted', 'something_new']) assert.equal(model(item(state)).kind, 'notReady', state);
+  for (const state of ['rejected', 'cancelled', 'expired']) assert.equal(model(item(state)).kind, 'stopped', state);
 });
 
 test('where it stands: the Post screen’s words, and an earlier version’s copy says so', () => {

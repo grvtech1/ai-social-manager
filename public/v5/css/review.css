@@ -14,7 +14,7 @@
 .rv-checks .line { color: var(--ink2); font-size: 14px; margin: 2px 0 10px; }
 .rv-passed summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; font-size: 14px; }
 .rv-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-.rv-acts .btn, .rv-head .btn { min-height: 44px; }
+.rv-acts .btn, .rv-head .btn, .rv-page .board-state .btn { min-height: 44px; }
 .rv-older { font-size: 13px; }
 .rv-early { margin-top: 16px; }
 .rv-stands { margin-bottom: 0; }
