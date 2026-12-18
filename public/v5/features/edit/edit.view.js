@@ -1,5 +1,5 @@
 // App v5 P1C (PR C4): the Edit screen's frame. Pure: the top row (back, title, stages, Saved), the head ("Your edit is
-// ready", the summary, and the three visible buttons: Undo AI edit, Play, Next: Post with its "needs a new OK" step),
+// ready", the summary, and the visible buttons: Clean up or Undo clean up, Play, Next: Post with its "needs a new OK" step),
 // the notice bands (words changed, older version, edit exists, renders paused) and the pages for the states before
 // an edit exists (no take, waiting for the transcription, not split into sentences). No style attribute.
 import { html } from '../../core/html.js';
@@ -24,23 +24,36 @@ export const editTopView = ({ title, lang = '', saving = false }) => html`<div c
 
 const confirmView = (scheduled) => html`<div class="confirm" role="alert"><b>${scheduled ? E.warnScheduled : E.warn}</b><div class="acts"><button type="button" class="btn sm k" data-next="confirm">${E.confirm}</button><button type="button" class="btn sm" data-next="cancel">${E.cancel}</button></div></div>`;
 
+function cleanupWhy(step) {
+  if (step.applied) return step.canUndo ? '' : E.undoLater;
+  return step.canRun ? '' : E.keepSentence;
+}
+
+function cleanupText({ wordsCut, pausesShortened, partsLevelled }) {
+  const changes = [];
+  if (wordsCut) changes.push(fmt(E.cleanupCuts, { words: wordsCut === 1 ? E.oneWord : fmt(E.wordCount, { n: wordsCut }) }));
+  if (pausesShortened) changes.push(fmt(E.cleanupPauses, { pauses: pausesShortened === 1 ? E.onePause : fmt(E.pauseCount, { n: pausesShortened }) }));
+  if (partsLevelled) changes.push(fmt(E.cleanupSound, { parts: partsLevelled === 1 ? E.onePart : fmt(E.partCount, { n: partsLevelled }) }));
+  if (!changes.length) changes.push(E.cleanupEmpty);
+  if (!pausesShortened && !partsLevelled) changes.push(E.cleanupHandled);
+  return changes.join(' ');
+}
+function cleanupButton(step, stale, reason) {
+  const label = step.applied ? (step.busy ? E.undoingCleanup : E.undoCleanup) : (step.busy ? E.cleaning : E.cleanup);
+  return html`<button type="button" class="btn" id="e-cleanup"${stale || reason || step.busy ? html` disabled` : ''}${reason ? html` aria-describedby="e-cleanup-why"` : ''}>${step.applied ? icon('undo', { small: true }) : ''}${label}</button>`;
+}
+
 /**
- * The head. ai = { applied, gone, busy, canRun }; play = { label, playing, off }; next = { step: 'edit' | 'warn', scheduled, busy, off }.
- * Undo AI edit is always shown: off (with why) when there is nothing to undo or the AI edit is too old. When the AI
- * pass can run (after his Reset it does not run by itself) a visible "Run AI edit" button sits under the row.
- * stale = the draft was made on an older version: Undo AI edit and Next: Post are off with "Reset the edit first".
+ * Show only a recording's cleanup action. No-op feedback is local to the current revision.
  */
-export function editHeadView({ summary, ai = {}, play = {}, next = {}, error = '', stale = false }) {
-  const aiOff = !ai.applied || ai.busy || stale;
-  const canRun = !ai.applied && ai.canRun && !stale;
-  // A draft made on an older version cannot be changed or saved until Reset: Undo AI edit and Next: Post wait.
-  const aiWhy = stale ? E.resetFirst : ai.gone ? E.aiGone : !ai.applied && !canRun ? E.noAiEdit : '';
-  const runBtn = canRun ? html`<p class="why"><button type="button" class="btn sm" id="e-run-ai"${ai.busy ? html` disabled` : ''}>${ai.busy ? E.runningAi : E.runAi}</button></p>` : '';
-  const undo = html`<button type="button" class="btn" id="e-undo-ai"${aiOff ? html` disabled` : ''}${aiWhy ? html` aria-describedby="e-ai-why"` : ''}>${icon('undo', { small: true })}${ai.busy ? E.undoingAi : E.undoAi}</button>`;
+export function editHeadView({ summary, cleanup, play = {}, next = {}, error = '', stale = false }) {
+  const reason = stale ? E.resetFirst : cleanup ? cleanupWhy(cleanup) : '';
+  const action = cleanup ? cleanupButton(cleanup, stale, reason) : '';
+  const result = cleanup?.unchanged ? {} : cleanup?.canUndo ? cleanup.summary : null;
   const playBtn = html`<button type="button" class="btn" id="e-play"${play.off ? html` disabled` : ''}>${icon(play.playing ? 'pause' : 'play', { small: true })}${play.playing ? E.pause : play.label}</button>`;
   const nextBtn = html`<button type="button" class="btn k" id="e-next"${next.busy || next.off || stale ? html` disabled` : ''}>${next.busy ? E.saving : E.next}${icon('arrow', { small: true })}</button>`;
-  return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line">${summary}</p></div>
-<div class="acts"><div class="row">${undo}${playBtn}${nextBtn}</div>${aiWhy ? html`<p class="why" id="e-ai-why">${aiWhy}</p>` : ''}${runBtn}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
+  return html`<section class="phead ehead"><div class="hl"><h1>${E.heading}</h1><p class="line" role="status">${result ? cleanupText(result) : summary}</p></div>
+<div class="acts"><div class="row">${action}${playBtn}${nextBtn}</div>${reason ? html`<p class="why" id="e-cleanup-why">${reason}</p>` : ''}${next.step === 'warn' ? confirmView(next.scheduled) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}</div></section>`;
 }
 
 /** A reason from the server ends with a full stop before the next sentence ("…3.0 GB free" has none). */

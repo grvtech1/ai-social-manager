@@ -146,35 +146,31 @@ test('previewView: his take (own files only), the length before and after cuts, 
   assert.doesNotMatch(String(previewView({ url: '/files/uploads/a.mp4', poster: 'https://evil.example/p.jpg', chips: { ready: '', fixes: [] } })), /poster=/);
 });
 
-test('editHeadView: the heading, the summary, and the three visible buttons; Undo AI edit off with its reason', () => {
-  const out = String(editHeadView({ summary: 'AI cut 3 pauses and fillers (2.2 s) and added 2 inserts over your talk. Red = cut.', ai: { applied: true }, play: { label: 'Play · 0:05' }, next: { step: 'edit' } }));
+test('only Play and Post are available outside a recording', () => {
+  const out = String(editHeadView({ summary: 'Ready', play: { label: 'Play' } }));
   assert.match(out, /<h1[^>]*>Your edit is ready<\/h1>/);
-  assert.match(out, /AI cut 3 pauses/);
-  assert.match(out, /id="e-undo-ai"[^>]*>.*Undo AI edit/s);
-  assert.match(out, /id="e-play"[^>]*>.*Play · 0:05/s);
+  assert.match(out, /id="e-play"[^>]*>.*Play/s);
   assert.match(out, /id="e-next"[^>]*>.*Next: Post/s);
-  assert.doesNotMatch(out, /id="e-undo-ai"[^>]*disabled/);
-  const gone = String(editHeadView({ summary: '', ai: { applied: false, gone: true }, play: { label: 'Play · 0:05' }, next: { step: 'edit' } }));
-  assert.match(gone, /id="e-undo-ai"[^>]*disabled/);
-  assert.match(gone, /This AI edit is too old to undo\. Use Reset\./);
+  assert.doesNotMatch(out, /e-run-ai|e-undo-ai|e-cleanup/);
   noStyle(out);
 });
 
-test('editHeadView: "Run AI edit" is a visible button when the AI pass can run (after a Reset); Undo AI edit stays in the row', () => {
-  const out = String(editHeadView({ summary: '', ai: { applied: false, canRun: true }, play: { label: 'Play' }, next: { step: 'edit' } }));
-  assert.match(out, /<button type="button" class="btn sm" id="e-run-ai">Run AI edit<\/button>/);
-  assert.match(out, /class="row">.*id="e-undo-ai"[^>]*disabled.*id="e-play".*id="e-next"/s);
-  assert.match(String(editHeadView({ summary: '', ai: { applied: false, canRun: true, busy: true }, play: { label: 'Play' }, next: { step: 'edit' } })), /id="e-run-ai" disabled>Running AI edit\.\.\.</);
-  assert.doesNotMatch(String(editHeadView({ summary: '', ai: { applied: true }, play: { label: 'Play' }, next: { step: 'edit' } })), /e-run-ai/);
-  assert.doesNotMatch(String(editHeadView({ summary: '', ai: { applied: false }, play: { label: 'Play' }, next: { step: 'edit' } })), /e-run-ai/);
+test('report only actual changes and keep no-op feedback distinct from an undoable edit', () => {
+  const idle = String(editHeadView({ cleanup: { canRun: true, unchanged: true } }));
+  assert.match(idle, /Nothing to clean up\. Pauses, sound and captions are already handled when the video is made\./);
+  assert.doesNotMatch(idle, /Undo clean up/);
+  const words = String(editHeadView({ cleanup: { applied: true, canUndo: true, summary: { wordsCut: 2 } } }));
+  assert.match(words, /Cut 2 words\. Pauses, sound and captions are already handled when the video is made\./);
+  const sound = String(editHeadView({ cleanup: { applied: true, canUndo: true, summary: { partsLevelled: 1 } } }));
+  assert.match(sound, /across 1 part\./);
+  assert.doesNotMatch(sound, /Cut |Shortened|Captions on/);
 });
-
 test('editHeadView: the "needs a new OK" step before saving an approved or scheduled video', () => {
-  const warn = String(editHeadView({ summary: '', ai: { applied: true }, play: { label: 'Play' }, next: { step: 'warn', scheduled: true } }));
+  const warn = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', scheduled: true } }));
   assert.match(warn, /Saving this edit needs a new OK\. Your scheduled post will stop\./);
   assert.match(warn, /data-next="confirm"/);
   assert.match(warn, /data-next="cancel"/);
-  const approvedOnly = String(editHeadView({ summary: '', ai: { applied: true }, play: { label: 'Play' }, next: { step: 'warn', scheduled: false } }));
+  const approvedOnly = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'warn', scheduled: false } }));
   assert.match(approvedOnly, /Saving this edit needs a new OK\./);
   assert.doesNotMatch(approvedOnly, /scheduled post/);
 });
@@ -208,19 +204,19 @@ test('bandsView and statePageView: each state in plain words with a visible acti
   for (const s of [bands, noTake, waiting]) noStyle(s);
 });
 
-test('a stale draft (older version): words are plain text, Undo AI edit and Next: Post are off with "Reset the edit first", Play stays on', () => {
+test('a stale draft (older version): words are plain text, Clean up and Next: Post are off with "Reset the edit first", Play stays on', () => {
   const clk = outputClock(doc, { rules: RULES, speed: 1 });
   const words = String(docView(doc, { tab: 'all', clock: clk, locked: true }));
   assert.doesNotMatch(words, /<button[^>]*data-w=/);
   assert.match(words, /<span class="w[^"]*" title="Reset the edit first: it was made on an older version\.">/);
   assert.match(words, /Hi/, 'the words are still shown');
   assert.match(String(docView(doc, { tab: 'all', clock: clk })), /<button[^>]*data-w="3"/, 'unlocked: buttons');
-  const head = String(editHeadView({ summary: '', ai: { applied: true }, play: { label: 'Play' }, next: { step: 'edit' }, stale: true }));
-  assert.match(head, /id="e-undo-ai"[^>]*disabled/);
+  const head = String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'edit' }, stale: true }));
+  assert.match(head, /id="e-cleanup"[^>]*disabled/);
   assert.match(head, /id="e-next"[^>]*disabled/);
   assert.doesNotMatch(head, /id="e-play"[^>]*disabled/);
   assert.match(head, /Reset the edit first: it was made on an older version\./);
-  assert.doesNotMatch(String(editHeadView({ summary: '', ai: { applied: true }, play: { label: 'Play' }, next: { step: 'edit' } })), /id="e-next"[^>]*disabled/);
+  assert.doesNotMatch(String(editHeadView({ summary: '', cleanup: { canRun: true }, play: { label: 'Play' }, next: { step: 'edit' } })), /id="e-next"[^>]*disabled/);
   noStyle(words);
 });
 
@@ -277,4 +273,16 @@ test('the Edit strings are simple English: no Hinglish word, no emoji', () => {
   const all = JSON.stringify(E);
   assert.doesNotMatch(all, HINGLISH);
   assert.doesNotMatch(all, /\p{Extended_Pictographic}/u);
+});
+
+test('cleanup replaces the AI action, stays visible while busy and reports the counts', () => {
+  const render = cleanup => String(editHeadView({ summary: 'Ready', cleanup }));
+  const initial = render({ canRun: true });
+  assert.match(initial, /Clean up my recording/);
+  assert.doesNotMatch(initial, /Undo AI edit|Run AI edit/);
+  assert.match(render({ busy: true, canRun: true }), /id="e-cleanup"[^>]*disabled/);
+  const done = render({ applied: true, canUndo: true, summary: { wordsCut: 2, pausesShortened: 3, partsLevelled: 4 } });
+  assert.match(done, /Undo clean up/);
+  assert.match(done, /2 words/);
+  assert.match(done, /3 pauses/);
 });

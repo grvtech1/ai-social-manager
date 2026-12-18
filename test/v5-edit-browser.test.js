@@ -1,11 +1,11 @@
 // App v5 P1C (PR C4): the v5 Edit screen in a real browser (src/media/cdp.js, headless Edge/Chrome) on a server with a
 // throw-away data folder. Seeded: recording-first videos made from the 60 s fixture (with "umm" and "aaa" said into it)
 // over a real small take file, one with no take, one waiting for its transcription.
-// Checks: the AI first pass runs on open; no CSP violation or script error; no style attribute, no violet, no wrapped
+// Checks: cleanup waits for a click; no CSP violation or script error; no style attribute, no violet, no wrapped
 // button at 1440 and 1280; one column and nothing past the edge at 390; click a word (cut, keep), Shift+click a range,
-// "Leave out this sentence"; Undo AI edit; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Post applies and opens
+// "Leave out this sentence"; Undo clean up; keys (Up/Down, Ctrl+Z, Ctrl+Shift+Z, Space); Play; Next: Post applies and opens
 // Post; the no-take, waiting and renders-paused states; Space on a focused word cuts it; a Shift+click while a save is on
-// its way; a change from another window; a failed Reset; no AI pass after his Reset ("Run AI edit"); Next on an approved
+// its way; a change from another window; a failed Reset; no AI pass after his Reset ("Clean up my recording"); Next on an approved
 // video waits for the queue and asks; the upload needs his "This is me" tick; Preview this section (answers stubbed, no
 // worker runs here). Screenshots only when V5_SHOTS_DIR is set:
 // edit-1440.png, edit-1280.png, edit-390.png, edit-notake-1440.png, edit-notake-390.png.
@@ -43,9 +43,9 @@ function addTake(db, contentId, { words = null, file }) {
 }
 
 /** A recording-first video with his take transcribed and its lines made ("Your edit is ready"). */
-function readyVideo(db, settings, file, title) {
+function readyVideo(db, settings, file, title, words = FILLED) {
   const { contentId } = createRecording(db, settings, { title, language: 'hinglish' });
-  addTake(db, contentId, { words: FILLED, file });
+  addTake(db, contentId, { words, file });
   startRecordingEdit(db, contentId);
   return contentId;
 }
@@ -71,9 +71,9 @@ describe('v5 Edit in the browser', { skip }, () => {
       await sleep(120);
     }
   };
-  const AI_DONE = 'document.querySelector(".ehead .line")?.textContent.startsWith("AI cut")';
+  const CLEAN = 'document.querySelector("#e-cleanup")?.textContent.trim() === "Undo clean up"';
   const WORDS_IN = 'document.querySelector(".tx .w") !== null';
-  const openEdit = async (id, width = 1440, height = 900, ready = AI_DONE) => {
+  const openEdit = async (id, width = 1440, height = 900, ready = WORDS_IN) => {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Page.navigate', { url: `${base}/#/edit/${id}` });
     await wait(`document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && (${ready})`);
@@ -120,6 +120,8 @@ describe('v5 Edit in the browser', { skip }, () => {
     await ffmpeg(['-y', '-v', 'error', '-f', 'lavfi', '-i', `testsrc2=s=180x320:r=15:d=${TAKE_SECONDS}`, '-f', 'lavfi', '-i', `sine=frequency=220:sample_rate=16000:d=${TAKE_SECONDS}`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '35', '-c:a', 'aac', '-b:a', '32k', '-shortest', file]);
     const db = openDatabase(path.join(paths.data, 'app.db'));
     const settings = settingsFor(db);
+    ids.clean = readyVideo(db, settings, file, 'Already clean', FILLED.filter(w => !['umm', 'aaa'].includes(w.text)));
+    ids.shots = readyVideo(db, settings, file, 'My recording');
     ids.main = readyVideo(db, settings, file, 'My recording: ChatGPT PDF fix');
     ids.controls = readyVideo(db, settings, file, 'Caption place and sound');
     ids.apply = readyVideo(db, settings, file, 'A recording to post');
@@ -159,6 +161,7 @@ describe('v5 Edit in the browser', { skip }, () => {
     const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
     send = (m, p = {}) => cdp.send(m, p, sessionId);
     cdp.on('Runtime.exceptionThrown', (p) => errors.push(`exception: ${p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text}`));
+    cdp.on('Runtime.consoleAPICalled', p => { if (p.type === 'error') errors.push('console error'); });
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__csp = []; document.addEventListener("securitypolicyviolation", (e) => window.__csp.push(e.violatedDirective + " " + e.blockedURI));' });
@@ -173,15 +176,62 @@ describe('v5 Edit in the browser', { skip }, () => {
     await sleep(800);
   });
 
+  it('no changes is a normal response without an undo step or a new revision', async () => {
+    await openEdit(ids.clean, 390, 844);
+    const before = await draftOf(ids.clean);
+    await click('#e-cleanup');
+    await wait('document.querySelector(".ehead .line").textContent.startsWith("Nothing to clean up.")');
+    assert.equal(await evalJs('document.querySelector("#e-cleanup").textContent.trim()'), 'Clean up my recording');
+    const after = await draftOf(ids.clean);
+    assert.equal(after.rev, before.rev);
+    assert.deepEqual(after.history, before.history);
+    assert.deepEqual(errors, []);
+    await shoot('cleanup-390-unchanged.png', 390, 844);
+  });
+
+  const clean = async () => {
+    await click('#e-cleanup');
+    await wait(CLEAN + ' && !document.querySelector("#e-cleanup").disabled');
+  };
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    it('explicit cleanup, exact undo and touch targets at ' + width, async () => {
+      await openEdit(ids.shots, width, height);
+      const before = await draftOf(ids.shots);
+      assert.equal(before.dirty, false);
+      const snap = async phase => {
+        await evalJs('window.scrollTo(0,0)');
+        const box = await evalJs('document.querySelector("#e-cleanup").getBoundingClientRect().toJSON()');
+        assert.ok(box.width >= 44 && box.height >= 44 && box.top >= 0 && box.bottom <= height, JSON.stringify(box));
+        assert.ok(await evalJs('document.documentElement.scrollWidth <= innerWidth'));
+        assert.deepEqual(errors, []);
+        await shoot('cleanup-' + width + '-' + phase + '.png', width, height);
+      };
+      await snap('before');
+      await holding('*/editor/cleanup', async ({ heldOne, release }) => {
+        await click('#e-cleanup');
+        await heldOne();
+        assert.equal(await evalJs('document.querySelector("#e-cleanup").disabled'), true);
+        await release();
+      });
+      await wait(CLEAN);
+      await snap('after');
+      await click('#e-cleanup');
+      await wait('document.querySelector("#e-cleanup")?.textContent.trim() === "Clean up my recording"');
+      await snap('undo');
+      assert.deepEqual((await draftOf(ids.shots)).project, before.project);
+    });
+  }
+
   for (const [width, height] of [[1440, 900], [1280, 800]]) {
-    it(`at ${width}: the AI pass ran, three columns, the visible buttons, no CSP violation, no style attribute, no violet, no wrapped button`, async () => {
+    it(`at ${width}: cleanup is applied, three columns, the visible buttons, no CSP violation, no style attribute, no violet, no wrapped button`, async () => {
       await openEdit(ids.main, width, height);
+      if (width === 1440) await clean();
       assert.deepEqual(await evalJs('window.__csp'), []);
       assert.deepEqual(errors, []);
       assert.equal(await evalJs('document.querySelector("h1").textContent'), 'Your edit is ready');
-      assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^AI cut (?:1 pause or filler|\d+ pauses and fillers) \([\d.]+ s\)(?: and added (?:1 insert|\d+ inserts) over your talk)?\. Red = cut\. Click any word to keep or cut it\.$/);
+      assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Cut 2 words\. Pauses, sound and captions are already handled when the video is made\./);
       assert.equal(await evalJs(isCut(umm)), true, 'the AI cut "umm"');
-      assert.deepEqual(await evalJs('[...document.querySelectorAll(".ehead .row .btn")].map((b) => b.textContent.trim())'), ['Undo AI edit', `Play · ${await evalJs('document.querySelector("#e-play").textContent.trim().split("· ")[1]')}`, 'Next: Post']);
+      assert.deepEqual(await evalJs('[...document.querySelectorAll(".ehead .row .btn")].map((b) => b.textContent.trim())'), ['Undo clean up', `Play · ${await evalJs('document.querySelector("#e-play").textContent.trim().split("· ")[1]')}`, 'Next: Post']);
       assert.equal(await evalJs('new Set([...document.querySelectorAll(".ehead .row .btn")].map((b) => Math.round(b.getBoundingClientRect().top))).size'), 1, 'the buttons in one row');
       assert.equal(await evalJs('new Set([".epv", ".edoc", ".eins"].map((s) => Math.round(document.querySelector(s).getBoundingClientRect().top))).size'), 1, 'three columns in one row');
       assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0, 'no style attribute anywhere');
@@ -400,20 +450,16 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('Undo AI edit gives the edit back without the AI changes; the button turns off', async () => {
+  it('the cleanup undo cannot erase later edits', async () => {
     await openEdit(ids.main);
-    assert.equal(await evalJs(isCut(umm)), true);
-    await click('#e-undo-ai');
-    await wait(`!${isCut(umm)}`);
-    await wait('document.getElementById("e-undo-ai").disabled');
-    assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Your edit:/);
-    const draft = await draftOf(ids.main);
-    assert.ok(!(draft.project.package.takePlan.wordCuts ?? []).some((x) => x.ranges.some((r) => umm >= r.firstWord && umm <= r.lastWord)), '"umm" is kept in the draft');
+    assert.equal(await evalJs('document.querySelector("#e-cleanup").disabled'), true);
+    assert.match(await evalJs('document.querySelector("#e-cleanup-why").textContent'), /later changes/);
     assert.deepEqual(errors, []);
   });
 
   it('Next: Post saves the edit as a new version and opens the Post screen', async () => {
     await openEdit(ids.apply);
+    await clean();
     const before = await evalJs(`fetch("/api/content/${ids.apply}").then((r) => r.json()).then((j) => j.data.versions.length)`);
     await click('#e-next');
     await wait(`location.hash === "#/post/${ids.apply}"`);
@@ -425,7 +471,7 @@ describe('v5 Edit in the browser', { skip }, () => {
   });
 
   it('Tab to a word and Space cuts it: Space plays only when no button or link has focus', async () => {
-    await openEdit(ids.main, 1440, 900, WORDS_IN); // its AI edit was undone above
+    await openEdit(ids.main, 1440, 900, WORDS_IN);
     const word = await evalJs('Number([...document.querySelectorAll(".ln:not(.retake) .w:not(.cut)")][12].dataset.w)');
     await evalJs(`document.querySelector('[data-w="${word}"]').focus()`);
     await press(' ', 'Space', 32);
@@ -449,22 +495,22 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('a change from another window: Undo AI edit says so, and his next click works on the new draft', async () => {
+  it('a change from another window: Undo clean up says so, and keeps the newer changes', async () => {
     await openEdit(ids.other);
+    await clean();
     const status = await evalJs(`(async () => { const d = await fetch("/api/content/${ids.other}/editor").then((r) => r.json()).then((j) => j.data); const r = await fetch("/api/content/${ids.other}/editor/command", { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content }, body: JSON.stringify({ rev: d.rev, command: { type: "captions.set", highlightStyle: "none" } }) }); return r.status; })()`);
     assert.equal(status, 200);
-    await click('#e-undo-ai');
+    await click('#e-cleanup');
     await wait('/changed in another window/.test(document.querySelector(".ehead").textContent)');
-    await wait('!document.getElementById("e-undo-ai").disabled');
-    await click('#e-undo-ai');
-    await wait(`!${isCut(umm)}`);
+    await wait('document.getElementById("e-cleanup").disabled');
+    assert.equal(await evalJs(isCut(umm)), true);
     assert.deepEqual(errors, []);
   });
 
-  it('an edit made on an older version: words are plain text, Undo AI edit and Next: Post are off with the reason, Reset stays on', async () => {
+  it('an edit made on an older version: words are plain text, Undo clean up and Next: Post are off with the reason, Reset stays on', async () => {
     await openEdit(ids.stale, 1440, 900, 'document.querySelector("[data-reset]") !== null');
     assert.deepEqual(await evalJs('[document.querySelectorAll(".tx .w").length > 0, document.querySelectorAll(".tx button.w").length]'), [true, 0]);
-    assert.deepEqual(await evalJs('[document.getElementById("e-next").disabled, document.getElementById("e-undo-ai").disabled, document.querySelector("[data-reset]").disabled]'), [true, true, false]);
+    assert.deepEqual(await evalJs('[document.getElementById("e-next").disabled, document.getElementById("e-cleanup").disabled, document.querySelector("[data-reset]").disabled]'), [true, true, false]);
     assert.match(await evalJs('document.querySelector(".ehead").textContent'), /Reset the edit first: it was made on an older version\./);
     assert.deepEqual(errors, []);
   });
@@ -558,14 +604,12 @@ describe('v5 Edit in the browser', { skip }, () => {
     assert.deepEqual(errors, []);
   });
 
-  it('after his Reset the AI pass does not run again on open; "Run AI edit" runs it when he clicks', async () => {
+  it('after his Reset the AI pass does not run again on open; "Clean up my recording" runs it when he clicks', async () => {
     await openEdit(ids.afterReset, 1440, 900, 'document.querySelector(".ehead .line") !== null');
     await sleep(1500);
     assert.match(await evalJs('document.querySelector(".ehead .line").textContent'), /^Your edit:/);
     assert.equal((await draftOf(ids.afterReset)).history.length, 0, 'his Reset stands');
-    await click('#e-run-ai');
-    await wait(AI_DONE);
-    await wait('document.getElementById("e-run-ai") === null');
+    await clean();
     assert.deepEqual(errors, []);
   });
 

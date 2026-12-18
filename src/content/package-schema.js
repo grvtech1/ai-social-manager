@@ -486,7 +486,7 @@ export const packageSchema = z.object({
     music: z.object({ enabled: z.boolean().optional(), assetId: z.string().max(60).nullable().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),
     sfx: z.object({ enabled: z.boolean().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),
     // Editor 3b: his voice / music / effects levels in dB on top of each track as made (0 = as made, never stored; mix-range.js).
-    mix: z.object({ voiceDb: mixLevel(MIX_RANGE.voice), musicDb: mixLevel(MIX_RANGE.music), sfxDb: mixLevel(MIX_RANGE.sfx) }).strict().optional(),
+    mix: z.object({ levelVoice: z.literal(true).optional(), voiceDb: mixLevel(MIX_RANGE.voice), musicDb: mixLevel(MIX_RANGE.music), sfxDb: mixLevel(MIX_RANGE.sfx) }).strict().optional(),
     transforms:z.array(z.object({sceneId:text(12),x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5),opacity:z.number().min(0.2).max(1),keyframes:z.array(z.object({at:z.number().min(0).max(3600),x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5),opacity:z.number().min(0.2).max(1),easing:z.enum(['linear','ease-in','ease-out','ease-in-out'])}).strict()).max(30)}).strict()).max(10).optional(),
     // Slice 4 (M2): per-cue time and text edits. Each entry overrides one dynamically-computed cue
     // by its zero-based index. Times are milliseconds so the UI avoids float rounding. Raw newlines

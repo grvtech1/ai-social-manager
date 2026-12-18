@@ -23,9 +23,9 @@ const stale = () => conflict('This draft changed in another window', 'Reload the
 const gone = () => new AppError('conflict', AI_EDIT_GONE, { status: 409, details: { mode: 'gone' } });
 
 /** The draft at `rev` of a recording-first video and its raw log (404 for no video, 409 for another kind or another rev). */
-function openDraft(db, id, rev) {
+export function openDraft(db, id, rev) {
   getItem(db, id);
-  if (!isRecordingItem(db, id)) throw conflict('The AI first pass works only on a video started from your recording.');
+  if (!isRecordingItem(db, id)) throw conflict('This edit works only on a video started from your recording.');
   const draft = getEditorDraft(db, id);
   if (draft.rev !== rev) throw stale();
   const row = db.get('SELECT commands_json, cursor, base_json FROM edit_drafts WHERE content_id = ?', id);
@@ -38,7 +38,7 @@ export function assertPassSize(words) {
 }
 
 /** The take that holds most of the kept lines, with its saved words (the same words words.cut checks against). */
-function mainTake(db, id, lines) {
+export function mainTake(db, id, lines) {
   const counts = new Map();
   for (const l of lines) counts.set(l.takeId, (counts.get(l.takeId) ?? 0) + 1);
   const takeId = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];

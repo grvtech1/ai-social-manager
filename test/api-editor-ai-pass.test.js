@@ -110,3 +110,17 @@ test('the server registers both routes', async () => {
   assert.match(source, /import \{ registerEditorAiPass \} from '\.\/web\/api-editor-ai-pass\.js';/);
   assert.match(source, /registerEditorAiPass\(router, ctx\)/);
 });
+
+test('cleanup and undo use strict revisions, block phones and reject stale requests', async () => {
+  const f = setup();
+  for (const suffix of ['', '/undo']) {
+    const url = '/api/content/' + f.id + '/editor/cleanup' + suffix;
+    assert.equal(phoneBlocked('POST', url), true);
+    for (const rev of [-1, '1', 0.7]) assert.equal((await call(f.router, 'POST', url, { rev })).status, 422);
+    assert.equal((await call(f.router, 'POST', url, { rev: 0, kind: 'cleanup' })).status, 422);
+    assert.equal((await call(f.router, 'POST', url, { rev: 90 })).status, 409);
+    const ok = await call(f.router, 'POST', url, { rev: f.draft.rev + Number(Boolean(suffix)) });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.data.draft.history[0].applied, !suffix);
+  }
+});
