@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '../public');
-const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js'].map(f => 'v2/features/' + f);
+// W3.2 S7: Approve reuses the old app's pure approve body and tick rules (approve.model.js, qc-accept.model.js).
+const allowed = ['videos/review-counts.js', 'stats/best-of.js', 'videos/approve.model.js', 'videos/qc-accept.model.js'].map(f => 'v2/features/' + f);
 const imports = /\b(?:import\s*(?:\(\s*)?|from\s*)['"]([^'"]+)['"]/g;
 
 // These two imports predate Results. Pin the exact binding and owner, never a general exception.

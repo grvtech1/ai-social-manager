@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { reviewModel } from '../public/v5/features/review/review.model.js';
 import { reviewView, plainPage } from '../public/v5/features/review/review.view.js';
+import { STRINGS } from '../public/v5/strings/en.js';
 
 const NOW = Date.parse('2026-12-07T04:30:00Z');
 const detail = (over = {}) => ({
@@ -59,6 +60,14 @@ test('empty states and the other video states', () => {
   const early = view({ item: { ...detail().item, state: 'rendered' } });
   assert.match(early, /This video is not ready to review yet\./);
   assert.doesNotMatch(early, /data-check/);
+});
+
+test('a failed load says a whole fixed sentence, with nothing left to fill in', () => {
+  for (const key of ['loadFailed', 'notFound', 'noId']) {
+    const text = STRINGS.review[key];
+    assert.ok(typeof text === 'string' && text.length > 10, key);
+    assert.doesNotMatch(text, /[{}]/, key);
+  }
 });
 
 test('a page with only a message has a way back', () => {

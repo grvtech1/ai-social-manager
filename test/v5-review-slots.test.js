@@ -4,10 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SLOTS } from '../public/v5/features/review/review.slots.js';
 import { slotHost } from '../public/v5/features/review/review.host.js';
+import { approveSlot } from '../public/v5/features/approve/approve.slot.js';
 
-test('the production slot list (S4: none yet; S7 adds the approve slot)', () => {
+test('the production slot list holds exactly the Approve slot', () => {
   assert.ok(Array.isArray(SLOTS) && Object.isFrozen(SLOTS));
-  assert.equal(SLOTS.length, 0);
+  assert.deepEqual(SLOTS, [approveSlot]);
 });
 
 test('a slot is mounted once, cleaned once, gets the same api, and its focus target wins', () => {

@@ -4,68 +4,13 @@
 // pressing every control sends nothing but GET.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
-import { SESSION_COOKIE } from '../src/web/session.js';
+import { locateBrowser } from '../src/media/cdp.js';
+import { openBrowser } from './v5-cdp-page.mjs';
 
 const skip = !locateBrowser() ? 'no browser installed' : false;
-const SPY = `window.__csp = [];
-document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(e.violatedDirective));`;
+const FOCUSABLE = '#view a[href], #view button:not([disabled]), #view summary, #view video[controls], #view input:not([disabled])';
 
-async function openBrowser(t, server) {
-  const browser = await launchBrowser({ width: 1440, height: 900 });
-  t.after(() => browser.close().catch(() => {}));
-  const { cdp } = browser;
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
-  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
-  const send = (method, params = {}) => cdp.send(method, params, sessionId);
-  const errors = [];
-  cdp.on('Runtime.exceptionThrown', (p) => errors.push(p.exceptionDetails?.exception?.description ?? p.exceptionDetails?.text));
-  cdp.on('Runtime.consoleAPICalled', (p) => { if (p.type === 'error') errors.push(p.args?.map((a) => a.value ?? a.description).join(' ')); });
-  const calls = [];
-  cdp.on('Network.requestWillBeSent', (p) => calls.push([p.request.method, p.request.url]));
-  await send('Page.enable');
-  await send('Runtime.enable');
-  await send('Network.enable');
-  await send('Network.setCookie', { name: SESSION_COOKIE, value: server.key, url: server.base });
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: SPY });
-  const evalJs = async (expression) => {
-    const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-    return r.result.value;
-  };
-  const wait = async (expression, ms = 20_000) => {
-    const end = Date.now() + ms;
-    for (;;) {
-      if (await evalJs(expression).catch(() => false)) return;
-      if (Date.now() > end) throw new Error(`Timed out: ${expression}\nPage: ${await evalJs('document.body?.innerText?.slice(0, 400)').catch(() => '')}`);
-      await sleep(100);
-    }
-  };
-  const size = (width) => send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 600 });
-  const go = async (hash, ready) => {
-    await send('Page.navigate', { url: 'about:blank' });
-    await send('Page.navigate', { url: `${server.base}/?ui=3${hash}` });
-    await wait(ready);
-  };
-  const key = async (k, code, keyCode, shift = false) => {
-    // Enter must carry its text to activate a button, as a real key press does.
-    const text = k === 'Enter' ? { text: '\r' } : {};
-    for (const type of [k === 'Enter' ? 'keyDown' : 'rawKeyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: keyCode, modifiers: shift ? 8 : 0, ...(type === 'keyUp' ? {} : text) });
-  };
-  const guards = async (width) => {
-    assert.deepEqual(await evalJs('window.__csp'), [], 'no CSP violation');
-    assert.deepEqual(errors, [], 'no console error');
-    assert.equal(await evalJs('document.querySelectorAll("#view [style]").length'), 0, 'no style attribute');
-    assert.ok(await evalJs('document.documentElement.scrollWidth') <= width, 'no sideways scroll');
-  };
-  const writes = () => calls.filter(([m]) => m !== 'GET' && m !== 'HEAD');
-  return { send, evalJs, wait, size, go, key, guards, writes, calls };
-}
-
-const FOCUSABLE = '#view a[href], #view button:not([disabled]), #view summary, #view video[controls]';
-
-test('Review: the exact video first, plain checks, keyboard only, and nothing but GET', { skip, timeout: 240_000 }, async (t) => {
+test('Review: the exact video first, plain checks, keyboard only, and nothing but GET with the Approve box mounted', { skip, timeout: 240_000 }, async (t) => {
   const { startW32Server } = await import('./v5-w32-server-helper.mjs');
   const { seedW32 } = await import('./v5-w32-seed.mjs');
   const seed = await seedW32();
@@ -84,21 +29,23 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     const text = await page.evalJs('document.querySelector("#view").innerText');
     assert.match(text, /This is the exact video that will be posted: version \d+/);
     assert.match(text, /\d+ passed, \d+ warnings?, \d+ for you to check/);
-    assert.match(text, /To approve for now, use the older app\./);
-    assert.equal(await page.evalJs('document.querySelectorAll("#view input[type=checkbox], #view [role=checkbox]").length'), 0);
+    assert.doesNotMatch(text, /older app/);
+    assert.ok(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]").length') > 0, 'the Approve box is mounted');
+    assert.equal(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]:checked").length'), 0, 'nothing ticked');
 
     // Every control is at least 44 px tall and Tab reaches each one.
-    const small = await page.evalJs(`[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].filter((e) => e.tagName !== 'VIDEO' && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 80))`);
+    const small = await page.evalJs(`[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].map((e) => (e.tagName === 'INPUT' ? e.closest('label') : e)).filter((e) => e.tagName !== 'VIDEO' && e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 80))`);
     assert.deepEqual(small, [], 'controls under 44 px');
     const want = await page.evalJs(`document.querySelectorAll(${JSON.stringify(FOCUSABLE)}).length`);
     await page.evalJs('document.activeElement?.blur(); window.__seen = new Set(); document.addEventListener("focusin", (e) => { if (e.target.closest("#view")) window.__seen.add(e.target); });');
     for (let i = 0; i < 60; i += 1) await page.key('Tab', 'Tab', 9);
     assert.equal(await page.evalJs(`[...document.querySelectorAll(${JSON.stringify(FOCUSABLE)})].filter((e) => !window.__seen.has(e)).length`), 0, `Tab reaches all ${want} controls`);
 
-    // "Go to the first check" moves the focus there, by keyboard, and ticks nothing.
+    // "Go to the first check" moves the focus to the first box not ticked, by keyboard, and ticks nothing.
     await page.evalJs('document.querySelector("[data-first]").focus()');
     await page.key('Enter', 'Enter', 13);
-    await page.wait('document.activeElement?.hasAttribute("data-check")');
+    await page.wait('document.activeElement?.matches("input[type=checkbox]:not(:checked)")');
+    assert.equal(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]:checked").length'), 0, 'going there ticks nothing');
     await page.evalJs('document.querySelectorAll("#view summary").forEach((s) => s.click())');
     await page.guards(width);
     assert.ok(page.calls.some(([, u]) => u.includes('/api/content/')), 'the spy sees the page load');
