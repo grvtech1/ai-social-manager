@@ -28,7 +28,7 @@ const tenth = (db) => Math.round(db * 10) / 10; // the schema accepts 1e-7: stor
 
 /** mix.set: the named levels change; a level of 0 is "as made" and is not stored. */
 export function setMix(pkg, command) {
-  const patch = Object.fromEntries(MIX_KEYS.filter((k) => command[k] !== undefined).map((k) => [k, tenth(command[k])]));
+  const patch = Object.fromEntries(MIX_KEYS.filter((k) => command[k] !== undefined).map((k) => [k, k === 'levelVoice' ? command[k] : tenth(command[k])]));
   const mix = Object.fromEntries(Object.entries({ ...pkg.editSettings?.mix, ...patch }).filter(([, v]) => v !== 0));
   return withSetting(pkg, 'mix', Object.keys(mix).length ? mix : null);
 }
