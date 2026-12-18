@@ -90,7 +90,7 @@ export const CHECK_NAMES = Object.freeze({
   'claims.quoted': 'Quotes are accurate',
   'claims.dates': 'Sources agree on the dates',
   'sources.fresh': 'Sources are recent',
-  'sources.verified': 'Sources were checked',
+  'sources.verified': 'The sources say what the video says',
   'facts.onscreen': 'Facts on screen show their source',
   'facts.spoken': 'Numbers are said correctly',
   'facts.pack': 'Only checked facts are used',

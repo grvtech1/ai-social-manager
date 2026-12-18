@@ -44,6 +44,20 @@ test('with a slot, its place is drawn and the older-app line is not', () => {
   assert.doesNotMatch(m, /older app/);
 });
 
+test('with the Approve box, his checks are listed once, in the box, and the Checks list points there', () => {
+  const m = view({}, [{ mount: () => ({}) }]);
+  assert.doesNotMatch(m, /data-check="creator.visuals"/);
+  assert.match(m, /<p class="line rv-below">Your 1 check is in the Approve box below\.<\/p>/);
+  assert.match(m, /1 for you to check/);
+});
+
+test('after approval his checks read as done', () => {
+  const approved = view({ item: { ...detail().item, state: 'approved' } });
+  assert.match(approved, /1 checked by you/);
+  assert.match(approved, /Checked by you/);
+  assert.doesNotMatch(approved, /for you to check|For you to check/);
+});
+
 test('empty states and the other video states', () => {
   assert.match(view({ render: null, qc: null, urls: {} }), /There is no finished video for this version yet\./);
   assert.match(view({ qc: null }), /The checks have not run on this video yet\./);

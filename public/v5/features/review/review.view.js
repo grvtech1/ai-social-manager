@@ -21,16 +21,22 @@ function videoView(m) {
   return html`<figure class="rv-video"><figcaption>${label}</figcaption><video class="review-video" src="${m.videoUrl}"${m.posterUrl ? html` poster="${m.posterUrl}"` : ''} controls preload="metadata" playsinline aria-label="${label}"></video><p class="say bad rv-missing" role="status" hidden>${R.missingFile}</p></figure>${m.fbCut ? html`<p class="rv-note">${R.fbCut}</p>` : ''}`;
 }
 
-const countsText = (c, screens) => [many(c.passed, R.counts.passed), many(c.warns, R.counts.warns), fmt(R.counts.manual, { n: c.manual + screens })].join(', ');
+const countsText = (c, screens, done) => [many(c.passed, R.counts.passed), many(c.warns, R.counts.warns), fmt(done ? R.counts.done : R.counts.manual, { n: c.manual + screens })].join(', ');
 const checkItem = (c) => html`<li data-check="${c.id}" tabindex="-1">${c.name}</li>`;
 
-function checksView(m) {
+// inBox: the Approve box below lists his checks, so this list points there instead of listing them twice. done: approved.
+function groupView(g, { inBox, done }) {
+  if (g.key === 'passed') return html`<details class="rv-passed"><summary>${fmt(R.passedCount, { n: g.checks.length })}</summary><ul class="rv-list">${g.checks.map(checkItem)}</ul></details>`;
+  if (g.key === 'yours' && inBox) return html`<p class="line rv-below">${many(g.checks.length, R.yoursBelow)}</p>`;
+  const title = g.key === 'yours' && done ? R.groups.yoursDone : R.groups[g.key];
+  return html`<h3 class="sh rv-${g.key}">${title} <span>${g.checks.length}</span></h3><ul class="rv-list">${g.checks.map(checkItem)}</ul>`;
+}
+
+function checksView(m, opts) {
   if (m.problem === 'noVideo' || m.problem === 'notMade' || m.problem === 'makeFailed') return '';
   if (m.problem === 'noChecks') return html`<section class="box rv-checks"><p class="empty">${R.noChecks}</p></section>`;
-  const groups = m.groups.map((g) => (g.key === 'passed'
-    ? html`<details class="rv-passed"><summary>${fmt(R.passedCount, { n: g.checks.length })}</summary><ul class="rv-list">${g.checks.map(checkItem)}</ul></details>`
-    : html`<h3 class="sh rv-${g.key}">${R.groups[g.key]} <span>${g.checks.length}</span></h3><ul class="rv-list">${g.checks.map(checkItem)}</ul>`));
-  return html`<section class="box rv-checks" aria-label="${R.checksTitle}"><h3 class="sh">${R.checksTitle}</h3><p class="line">${countsText(m.counts, m.screens)}</p>${groups}</section>`;
+  const groups = m.groups.map((g) => groupView(g, opts));
+  return html`<section class="box rv-checks" aria-label="${R.checksTitle}"><h3 class="sh">${R.checksTitle}</h3><p class="line">${countsText(m.counts, m.screens, opts.done)}</p>${groups}</section>`;
 }
 
 /** Where each platform stands, in the Post screen's words (the word only: what to do is on the Post screen); a copy of an earlier version says so. */
@@ -51,5 +57,5 @@ export function reviewView(m, { slots = [] } = {}) {
   const first = inReview && m.firstOpen ? html`<button type="button" class="btn k" data-first>${R.first}</button>` : '';
   const places = inReview ? (slots.length ? slots.map((_, i) => html`<div class="rv-slot" id="rv-slot-${i}"></div>`) : html`<p class="muted rv-older">${R.olderApp}</p>`) : '';
   return html`<div class="wrap rv-page">${topView(m)}<section class="rv-head"><h2>${head}</h2>${first}</section>
-<div class="rv-grid"><div class="rv-left">${videoView(m)}</div><div class="rv-right">${standsView(m)}${checksView(m)}${places}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}</div></div></div>`;
+<div class="rv-grid"><div class="rv-left">${videoView(m)}</div><div class="rv-right">${standsView(m)}${checksView(m, { inBox: inReview && slots.length > 0, done: m.kind === 'approved' })}${places}${inReview ? '' : html`<p class="rv-acts">${postLink(m)}</p>`}</div></div></div>`;
 }
