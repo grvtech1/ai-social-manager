@@ -23,9 +23,10 @@ test('a Scripts column video that Edit can open (his recording) keeps its Edit l
   assert.doesNotMatch(out, /#\/script\//);
 });
 
-test('the other columns: Ready links to Post, Posted has no link', () => {
+// W3.2 S3: a Posted video opens its Post screen too, where its posts' states are shown.
+test('the other columns: Ready and Posted link to Post', () => {
   assert.match(String(boardView(board('ready', [row({ stage: 'ready' })]))), /href="#\/post\/cnt_1"/);
-  assert.doesNotMatch(String(boardView(board('posted', [row({ stage: 'live' })]))), /href="#\//);
+  assert.match(String(boardView(board('posted', [row({ stage: 'live' })]))), /<a class="vl go" href="#\/post\/cnt_1">/);
 });
 
 test('Being made links to the Make screen (P1D D8); a video from his recording keeps its Edit link', () => {
