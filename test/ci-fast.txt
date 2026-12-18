@@ -459,6 +459,8 @@ test/voice-pick-acceptance.test.js
 test/voice-pick-settings.test.js
 test/voice-ref-api.test.js
 test/voice-skeleton.test.js
+test/w40-acceptance.test.js
+test/w40-local-transcribe.test.js
 test/wave-e-b3-captions-match.test.js
 test/wave-e-home-data.test.js
 test/wave-e-tg-aiedit.test.js
