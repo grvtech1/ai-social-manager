@@ -200,6 +200,7 @@ export const STRINGS = Object.freeze({
     stuck: 'Approve it on the video page first. Then press Cancel for it in Publishing tools and post it again.',
     stuckApproved: 'It will not go out like this. Press Cancel for it in Publishing tools, then post it again.',
     closed: 'It will not go out. A video that is already published cannot be approved again.',
+    noApproval: 'It cannot be approved as it is. Edit the video to make a new version, then approve that.',
     videoCancelled: 'It will not go out. This video was cancelled.',
     videoRejected: 'It will not go out. This video was rejected.',
     exportOnly: 'Publishing is set to Export only, so it will not go out from the app.',

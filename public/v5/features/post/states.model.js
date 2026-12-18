@@ -9,6 +9,8 @@ const S = STRINGS.postStates;
 const QUEUED = new Set(['pending', 'scheduled']);
 const TRY_AGAIN = new Set(['failed', 'missed', 'cancelled']); // ended without reaching the platform: he may still send it
 const DROPPED = Object.freeze({ rejected: 'videoRejected', cancelled: 'videoCancelled' }); // video states that send nothing more
+// Video states in which, with no approval, approving is refused (store.js approve needs review_required) and nothing moves it back.
+const CLOSED = Object.freeze({ published: 'closed', approved: 'noApproval' });
 const WARN = new Set(['held_for_review', 'needs_reconciliation', 'failed', 'missed']);
 // The reasons publisher.js writes on the approval it takes back when it holds a post.
 const HELD_BY = Object.freeze({
@@ -31,14 +33,14 @@ function rowFor(rows, versionId) {
 const line = (word, todo, tone, { open = false, again = false } = {}) => ({ word, todo, tone, open, again });
 
 /** No approval can be given any more: only a video in review is approved, and these do not go back there by approving. */
-export const approvalClosed = (itemState, currentApprovalId) => !currentApprovalId && (itemState === 'published' || Object.hasOwn(DROPPED, itemState));
+export const approvalClosed = (itemState, currentApprovalId) => !currentApprovalId && Boolean(CLOSED[itemState] || Object.hasOwn(DROPPED, itemState));
 
 /** Held, or still queued on an approval that was taken back. closed = no approval can be given any more. */
 function heldText(approval, row, { currentApprovalId, itemState, closed }) {
   const approved = Boolean(currentApprovalId) && currentApprovalId !== row.approval_id;
   const word = approved ? S.approvedAgain.word : S.held_for_review.word;
   if (Object.hasOwn(DROPPED, itemState)) return line(S.approvedAgain.word, S[DROPPED[itemState]], 'warn');
-  if (closed) return line(S.approvedAgain.word, S.closed, 'warn');
+  if (closed) return line(S.approvedAgain.word, S[CLOSED[itemState]], 'warn');
   // A queued row blocks a second post of this version (publisher.js): it must be cancelled first.
   if (QUEUED.has(row.state)) return line(word, approved ? S.stuckApproved : S.stuck, 'warn', { open: true });
   // He has approved since the hold: asking him to approve again would be wrong.
@@ -59,7 +61,7 @@ function caseText(row, { currentApprovalId, itemState, paused, exportOnly, close
   }
   if (!TRY_AGAIN.has(row.state)) return '';
   if (Object.hasOwn(DROPPED, itemState)) return S[DROPPED[itemState]];
-  if (closed) return S.closed;
+  if (closed) return S[CLOSED[itemState]];
   return currentApprovalId ? '' : S.approveFirst;
 }
 

@@ -107,6 +107,23 @@ test('an ended post without an approval says to approve first; a cancelled video
   }
 });
 
+// A missed or cancelled sibling post moves a held video to "approved" without an approval (publisher.js); approve() then
+// refuses (only a video in review is approved) and nothing moves it back: only a new version helps.
+test('an approved video with no approval says to make a new version, and offers no post button', () => {
+  const text = 'It cannot be approved as it is. Edit the video to make a new version, then approve that.';
+  for (const state of ['held_for_review', 'scheduled', 'failed', 'missed', 'cancelled']) {
+    const entry = one(post({ state }), { approvals: [revoked('cover changed after approval')], currentApprovalId: null, itemState: 'approved' });
+    assert.equal(entry.todo, text, state);
+    assert.equal(entry.open, false, state);
+  }
+  const data = dataOf([post({ platform: 'instagram', state: 'held_for_review' }), post({ state: 'missed' })], {
+    item: { id: 'cnt_1', title: 'T', state: 'approved', current_version_id: 'v2', targetPlatforms: ['youtube', 'instagram'] }, approvals: [revoked('cover changed after approval')] });
+  assert.equal(data.closed, true);
+  assert.equal(postingDone(platformRows(data.rowsInput), data.states, data.closed), true);
+  // An approved video WITH its approval is open as before.
+  assert.equal(one(post({ state: 'failed' }), { itemState: 'approved' }).todo, 'Choose a time below and post it again.');
+});
+
 test('a rejected or cancelled video never asks for an approval', () => {
   const words = { rejected: 'It will not go out. This video was rejected.', cancelled: 'It will not go out. This video was cancelled.' };
   for (const [itemState, text] of Object.entries(words)) {
