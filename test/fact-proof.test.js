@@ -69,3 +69,37 @@ test('quote cards: word for word in the source passes, a changed word fails QC, 
   assert.equal(proofChecks(unsaved, ev, check).find((c) => c.id === 'motion.quotes').status, 'manual');
   assert.equal(proofChecks({ ...quoted, scenes: [] }, ev, check).find((c) => c.id === 'motion.quotes'), undefined, 'no quote cards, no check');
 });
+
+// A4 (20 Dec 2026): a figure in the page is not proof when its sentence says something else.
+const REVIEW_PKG = (text) => ({ sources: [{ id: 's1', publisher: 'Report', evidenceId: 'ev1' }], claims: [{ id: 'k1', text, type: 'fact', sourceIds: ['s1'] }] });
+const page = (excerpt) => ({ ev1: { excerpt } });
+
+test('claimProof: a figure found under another action is a review flag, not proof', () => {
+  const [p] = claimProof(REVIEW_PKG('Anthropic fixed 12 bugs in Claude Code'), page('Anthropic reported 12 bugs in Claude Code.'));
+  assert.equal(p.status, 'review');
+  assert.deepEqual(p.found, []);
+  assert.equal(p.quote, null, 'a flagged sentence is not shown as the proof');
+  assert.deepEqual(p.review.map((r) => [r.text, r.sourceId, r.quote]), [['12', 's1', 'Anthropic reported 12 bugs in Claude Code.']]);
+  assert.match(p.review[0].why, /says "fixed", the source says "reported"/);
+});
+
+test('claimProof: another entity or a negation moves the figure to review too; a correct sentence stays quoted', () => {
+  const status = (claim, excerpt) => claimProof(REVIEW_PKG(claim), page(excerpt))[0].status;
+  assert.equal(status('OpenAI fixed 12 bugs in Claude Code', 'Anthropic fixed 12 bugs in Claude Code.'), 'review');
+  assert.equal(status('Anthropic fixed 12 bugs in Claude Code', 'Anthropic has not fixed 12 bugs in Claude Code.'), 'review');
+  assert.equal(status('Anthropic fixed 12 bugs in Claude Code', 'Last week Anthropic fixed 12 bugs in Claude Code.'), 'quoted');
+});
+
+test('claimProof: a second sentence that backs the claim wins over a first that does not', () => {
+  const [p] = claimProof(REVIEW_PKG('Anthropic fixed 12 bugs in Claude Code'), page('Anthropic reported 12 bugs in Claude Code. A week later Anthropic fixed 12 bugs in Claude Code.'));
+  assert.equal(p.status, 'quoted');
+  assert.match(p.quote, /A week later Anthropic fixed/);
+});
+
+test('proofChecks: a review flag is a warning that names the figure and why', () => {
+  const check = (id, group, label, status, detail) => ({ id, group, label, status, detail });
+  const checks = proofChecks(REVIEW_PKG('Anthropic fixed 12 bugs in Claude Code'), [{ id: 'ev1', excerpt: 'Anthropic reported 12 bugs in Claude Code.' }], check);
+  const quoted = checks.find((c) => c.id === 'claims.quoted');
+  assert.equal(quoted.status, 'warn');
+  assert.match(quoted.detail, /k1: 12 is in s1 but its sentence says something different/);
+});
