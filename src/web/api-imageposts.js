@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { paths } from '../config.js';
 import { readJson, ok, mediaUrl, serveFile } from './http.js';
+import { newId } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, conflict, invalid } from '../core/errors.js';
 import { evidenceByIds } from '../research/evidence.js';
@@ -10,11 +11,12 @@ import { captionWithTags, IMAGE_POST_KINDS, slideText, TEMPLATE_IDS } from '../i
 import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imageposts/generate.js';
 import { TEMPLATE_INFO } from '../imageposts/templates/index.js';
 import { templatePreview } from '../imageposts/templates/previews.js';
-import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
+import { absInMedia, approveImagePost, assertNotImported, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
 import { facebookReadiness, instagramReadiness, publishImagePostAll, requestFacebookSendAgain } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
 import { currentNote, publishAttention, publishStatus, unconfirmedFacebookSend } from '../imageposts/publish-status.js';
+import { copyToTemplate } from '../imageposts/import-convert.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../imageposts/edits.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
@@ -87,6 +89,8 @@ export function summary(p, running = []) {
     publishStatus: where.status, publishLive: where.live, publishMissing: where.missing,
     publishUnconfirmed: attention.unconfirmed, publishNotes: attention.notes,
     facebookSendAgain: running.includes('facebook') ? null : unconfirmedFacebookSend(p),
+    // A design imported from his own finished pictures: null, 'legacy_unverified', 'saved_unchecked' or 'verified' (its slides cannot be edited here).
+    importStatus: p.importStatus, importChecks: p.generation?.import?.checks ?? null,
   };
 }
 
@@ -96,6 +100,9 @@ function creatorStatus(db, settings) {
   const a = c.assetId ? db.get("SELECT path FROM assets WHERE id = ? AND kind = 'creator_cutout'", c.assetId) : null;
   return { set: Boolean(a), onCover: c.onCover !== false, photo: a ? mediaUrl(paths.data, a.path) : null };
 }
+
+/** A check of an imported design that is queued or running. */
+const activeCheck = (db, id) => db.get("SELECT id FROM jobs WHERE status IN ('queued', 'running', 'paused') AND type = 'imagepost.import_check' AND json_extract(payload_json, '$.postId') = ? LIMIT 1", id) ?? null;
 
 function activeJob(db, id) {
   return db.get("SELECT id, type, status FROM jobs WHERE status IN ('queued', 'running', 'paused') AND type IN ('imagepost.make', 'imagepost.publish', 'imagepost.publish_facebook') AND json_extract(payload_json, '$.postId') = ? ORDER BY created_at DESC LIMIT 1", id) ?? null;
@@ -176,6 +183,7 @@ export function registerImagePosts(router, ctx) {
       fbState: p.fbState ? { pictures: p.fbState.photoIds?.length ?? 0, sent: Boolean(p.fbState.postSent), published: Boolean(p.fbState.postId) } : null,
       facebook: { ready: fb.ready, missing: fb.missing, connected: getAccount(db, 'facebook').status === 'connected', page: getAccount(db, 'facebook').account_name ?? null },
       job: activeJob(db, id),
+      checking: Boolean(activeCheck(db, id)),
       // what the post delivers and how to fix a miss; whether its cover can show a real photo
       value: p.spec ? valueCheck(p.spec) : null,
       coverPhoto: (TEMPLATE_RULES[p.template ?? 'classic']?.cover ?? []).includes('photo'),
@@ -291,6 +299,7 @@ export function registerImagePosts(router, ctx) {
   router.post('/api/image-posts/:id/rewrite', async (req, res, { id }) => {
     const body = parse(z.object({ instructions: z.string().trim().max(500).nullish(), template: templateField }).strict(), await readJson(req, 10_000));
     const old = getImagePost(db, id);
+    assertNotImported(old); // his finished design is never set aside for an unrelated AI post (copy it to a template instead)
     // Still being made by a live job: wait. "generating" with no job left (an interrupted run) may be retried.
     if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
     // the same template, unless he picked another one (checked against the kind before the old post is set aside)
@@ -299,6 +308,22 @@ export function registerImagePosts(router, ctx) {
     rejectImagePost(db, id, 'replaced by a new attempt');
     const post = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin, template });
     const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  // An imported design is never edited: a copy in a look the app draws is (the import stays as it is).
+  router.post('/api/image-posts/:id/copy-to-template', async (req, res, { id }) => {
+    const body = parse(z.object({ template: z.enum(TEMPLATE_IDS).nullish() }).strict(), await readJson(req, 2_000));
+    const { post, job } = copyToTemplate(db, id, { template: body.template ?? null });
+    ok(res, { post: summary(post), job }, 201);
+  });
+
+  // Run the checks of an imported design again (they crashed or found a problem that is fixed now).
+  router.post('/api/image-posts/:id/run-checks', async (req, res, { id }) => {
+    const post = getImagePost(db, id);
+    if (post.importStatus !== 'saved_unchecked') throw conflict('There is nothing to check for this post', 'Only an imported design whose checks are not finished can be checked again.');
+    if (activeCheck(db, id)) throw conflict('The checks are already running', 'Wait for them to finish.');
+    const job = enqueue(db, { type: 'imagepost.import_check', payload: { postId: id }, idempotencyKey: `imagepost-import-check:${post.generation.import.opId}:run-${newId('c')}`, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });
 

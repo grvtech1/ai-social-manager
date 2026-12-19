@@ -234,3 +234,28 @@ test('renderImagePost writes 01.png.. in order with their sha256 and a JPEG for 
     assert.ok(fs.statSync(f.jpg).size < 8 * 1024 * 1024, 'under Instagram 8 MB');
   });
 });
+
+// ---- A5: slidesForPost moved to a pure module; the same function is still exported here ----
+test('slidesForPost: same function from render.js and slides.js; news adds Sources before the call to action; a bar template folds it in', async () => {
+  const pure = await import('../src/imageposts/slides.js');
+  assert.equal(pure.slidesForPost, slidesForPost);
+  const classic = { template: 'classic', kind: 'news', sources: [{ id: 's1' }], slides: [{ type: 'cover' }, { type: 'point' }, { type: 'cta' }] };
+  assert.deepEqual(slidesForPost(classic).map((s) => s.type), ['cover', 'point', 'sources', 'cta']);
+  assert.deepEqual(slidesForPost({ ...classic, sources: [] }).map((s) => s.type), ['cover', 'point', 'cta']);
+  assert.deepEqual(slidesForPost({ ...classic, kind: 'work' }).map((s) => s.type), ['cover', 'point', 'cta']);
+  assert.equal(classic.slides.length, 3, 'the post is not changed');
+  const { TEMPLATE_RULES } = await import('../src/imageposts/templates/rules.js');
+  const { TEMPLATE_SAMPLES } = await import('../src/imageposts/templates/samples.js');
+  for (const [template, sample] of Object.entries(TEMPLATE_SAMPLES)) {
+    const drawn = slidesForPost(sample);
+    if (TEMPLATE_RULES[template].ctaInline) {
+      assert.equal(drawn.length, sample.slides.length - 1);
+      assert.deepEqual(drawn.at(-1).ctaBar, sample.slides.at(-1));
+    } else {
+      assert.deepEqual(drawn, sample.slides);
+    }
+  }
+  const { isTemplated, templateSlides } = await import('../src/imageposts/templates/index.js');
+  assert.equal(isTemplated(classic), false);
+  assert.equal(templateSlides, pure.templateSlides);
+});

@@ -265,6 +265,14 @@ async function detailPage(ctx, pageEl, id) {
       await write('publishAll', undefined, T.actions.publishAllStarted, { focusPrimary: true })();
     }),
     rewrite: () => fresh({}),
+    // An imported design is never edited: the copy is a new post in a look the app draws (the import stays as it is).
+    'copy-to-template': async () => {
+      patch({ error: null, result: null });
+      const made = await ctx.send('copyToTemplate', id, {});
+      ctx.note(T.imported.copied);
+      ctx.go(`#/posts/${encodeURIComponent(made.post.id)}`);
+    },
+    'run-checks': write('runChecks', {}, T.imported.checksQueued),
     'look-apply': async () => {
       const template = pageEl.querySelector('input[name="ptpl"]:checked')?.value ?? 'auto';
       const instructions = await ctx.ask({ title: T.look.dialogTitle, bodyHtml: html`${dialogField('pm-ins', T.look.instructions, 500)}`, confirmLabel: T.make.submit, cancelLabel: T.make.cancel, read: note, doc: ctx.doc });

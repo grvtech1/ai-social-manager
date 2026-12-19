@@ -7,27 +7,9 @@ import { conflict, invalid } from '../core/errors.js';
 import { insideDir } from '../core/safe-paths.js';
 import { parseJson } from '../core/util.js';
 import { svgToPngAsync } from '../media/slides.js';
+import { imageInfo } from './image-info.js';
 
-/** Width, height and type of a PNG or JPEG file, or null. */
-export function imageInfo(file) {
-  try {
-    const b = fs.readFileSync(file);
-    if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47) return { width: b.readUInt32BE(16), height: b.readUInt32BE(20), mime: 'image/png' };
-    let i = 2;
-    while (b[0] === 0xff && b[1] === 0xd8 && i + 9 < b.length) {
-      if (b[i] !== 0xff) {
-        i += 1;
-        continue;
-      }
-      const m = b[i + 1];
-      if (m >= 0xc0 && m <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(m)) return { width: b.readUInt16BE(i + 7), height: b.readUInt16BE(i + 5), mime: 'image/jpeg' };
-      i += 2 + b.readUInt16BE(i + 2);
-    }
-  } catch {
-    // unreadable
-  }
-  return null;
-}
+export { imageInfo };
 
 export const dataUri = (file, mime) => `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
 

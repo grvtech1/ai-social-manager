@@ -298,7 +298,7 @@ const hookHtml = (h) => html`${String(h ?? '').split(/(\*[^*]+\*)/).filter(Boole
 /** The AI's other hooks for the cover: one press puts it on the cover and the slides are drawn again. */
 function hooksCard(d) {
   const options = d.spec?.hookOptions ?? [];
-  if (!options.length || !['review', 'approved'].includes(d.state) || d.job) return '';
+  if (d.importStatus || !options.length || !['review', 'approved'].includes(d.state) || d.job) return '';
   return html`
     <div class="card hooks-card">
       <h3>More hooks <span class="small muted">· Other AI-written covers; click to regenerate</span></h3>
@@ -339,8 +339,35 @@ function photoResults(d, data) {
     </figure>`)}</div>`;
 }
 
+const APPROVE_BLOCKED = 'The checks of this imported design are not finished or have failed. Run the checks again.';
+const IMPORT_WHY = "Imported designs can't be edited here. Copy it to a template to change it.";
+const IMPORT_LABEL = { verified: 'Imported design · read-only', legacy_unverified: 'Imported design · not verified' };
+
+/** An imported design (his own finished pictures): what it is, why nothing can be edited, and the two things that can be done. */
+function importCard(d) {
+  if (!d.importStatus) return '';
+  const failed = d.importChecks === 'failed';
+  const label = d.importStatus === 'saved_unchecked' ? `Imported design · checks ${failed ? 'failed' : 'pending'}` : IMPORT_LABEL[d.importStatus] ?? IMPORT_LABEL.verified;
+  const note = d.importStatus === 'saved_unchecked'
+    ? (failed ? 'The check found a picture that is missing or changed. Fix the files, then run the checks again.' : 'The app has not finished checking the saved pictures.')
+    : d.importStatus === 'legacy_unverified' ? 'This design was filed before the app kept proof of its pictures.' : '';
+  const problems = failed && d.importStatus === 'saved_unchecked' ? (d.generation?.import?.problems ?? []).map(String) : [];
+  return html`
+    <div class="card import-card">
+      <h3>${label}</h3>
+      ${note ? html`<p class="small">${note}</p>` : ''}
+      ${problems.length ? html`<ul class="small">${problems.slice(0, 5).map((p) => html`<li>${p}</li>`)}${problems.length > 5 ? html`<li>and ${problems.length - 5} more</li>` : ''}</ul>` : ''}
+      <p class="small muted" id="import-why">${IMPORT_WHY}</p>
+      <div class="row">
+        <button class="btn" type="button" data-copy-template>Copy to template</button>
+        ${d.importStatus === 'saved_unchecked' ? html`<button class="btn ghost" type="button" data-run-checks ${d.checking ? 'disabled' : ''}>${d.checking ? 'Checking now' : 'Run checks again'}</button>` : ''}
+      </div>
+      <p class="small muted">Copy to template makes a new post you can edit. This design stays as it is.</p>
+    </div>`;
+}
+
 export function detailView(d) {
-  const editable = ['review', 'approved'].includes(d.state);
+  const editable = ['review', 'approved'].includes(d.state) && !d.importStatus;
   const issues = d.renderIssues ?? [];
   const igMissing = d.instagram?.missing ?? [];
   const fbMissing = d.facebook?.missing ?? [];
@@ -363,6 +390,7 @@ export function detailView(d) {
           </figure>`)}</div>` : ''}
     </div>
 
+    ${importCard(d)}
     ${d.spec ? valueCard(d) : ''}
     ${hooksCard(d)}
 
@@ -385,11 +413,12 @@ export function detailView(d) {
         <h3>Your review</h3>
         <p class="small">Read every slide: facts, Hinglish, spelling, the prompt. Approving locks these exact pictures and caption.</p>
         <div class="row">
-          <button class="btn primary" type="button" data-approve>Approve</button>
-          <button class="btn" type="button" data-edit>Edit slide text</button>
-          <button class="btn" type="button" data-rewrite>Ask the AI to rewrite</button>
+          ${d.importStatus === 'saved_unchecked' ? html`<button class="btn primary" type="button" data-approve-off disabled aria-describedby="approve-why">Approve</button>` : html`<button class="btn primary" type="button" data-approve>Approve</button>`}
+          ${d.importStatus ? html`<button class="btn" type="button" data-edit-off disabled aria-describedby="import-why">Edit slide text</button>` : html`<button class="btn" type="button" data-edit>Edit slide text</button>`}
+          ${d.importStatus ? html`<button class="btn" type="button" data-rewrite-off disabled aria-describedby="import-why">Ask the AI to rewrite</button>` : html`<button class="btn" type="button" data-rewrite>Ask the AI to rewrite</button>`}
           <button class="btn ghost" type="button" data-reject>Reject</button>
         </div>
+        ${d.importStatus === 'saved_unchecked' ? html`<p class="small muted" id="approve-why">${APPROVE_BLOCKED}</p>` : ''}
       </div>` : ''}
 
     ${editable && d.spec && !d.job ? photoCard(d) : ''}
@@ -470,7 +499,7 @@ async function drawDetail(el, id, refresh) {
   }
   mount(el, detailView(d));
   drawDmBox(el, id, d.title);
-  if (d.job) timer = setTimeout(() => drawDetail(el, id, refresh), 5000);
+  if (d.job || d.checking) timer = setTimeout(() => drawDetail(el, id, refresh), 5000);
   const thumbs = el.querySelectorAll('[data-thumb]');
   wireCarousels(el, (i) => thumbs.forEach((t, j) => t.classList.toggle('on', j === i)));
   const big = el.querySelector('.ig-big');
@@ -533,6 +562,9 @@ async function drawDetail(el, id, refresh) {
       }),
     });
   }));
+  // An imported design is never edited: the copy is a new post (the import stays as it is).
+  el.querySelector('[data-copy-template]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/copy-to-template`, {}), 'A copy was made. You can edit it.').then((r) => { if (r) location.hash = `#/posts/${r.post.id}`; }));
+  el.querySelector('[data-run-checks]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/run-checks`, {}), 'The checks are running.').then((r) => r && drawDetail(el, id, refresh)));
   el.querySelector('[data-edit]')?.addEventListener('click', () => modal('Edit slide text', slideEditor(d).toString(), {
     wide: true,
     onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {

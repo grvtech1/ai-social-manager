@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { conflict, invalid } from '../core/errors.js';
 import { enqueue } from '../jobs/queue.js';
 import { MAX_SLIDES, MIN_SLIDES, validateImagePost } from './spec.js';
-import { getImagePost, updateSpec } from './store.js';
+import { assertNotImported, getImagePost, updateSpec } from './store.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
 
 const redraw = (db, id) => enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
@@ -21,6 +21,7 @@ function specOf(db, id) {
   const post = getImagePost(db, id);
   if (!post.spec) throw conflict('This post has no slides yet');
   if (!EDIT_STATES.has(post.state)) throw conflict(`${STATE_NOTE[post.state] ?? `This post is ${post.state}`}: it cannot change here`, 'Open the post that is waiting for your review.');
+  assertNotImported(post);
   return post;
 }
 

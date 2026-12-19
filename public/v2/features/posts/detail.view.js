@@ -23,8 +23,17 @@ const section = (ui, id, summary, body) => html`<details class="pp-psec" id="pp-
 // ---------- status box ----------
 function statusBox(m, ui) {
   const s = m.status;
-  const primary = s.primary ? button({ variant: 'neo', size: 'lg', label: s.primary.label, action: s.primary.action, busy: s.primary.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null }) : '';
+  const primary = s.primary ? button({ variant: 'neo', size: 'lg', label: s.primary.label, action: s.primary.action, busy: s.primary.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : s.primary.action === 'approve' ? m.imported?.approveBlocked ?? null : null }) : '';
   return html`<div class="statusbox" data-tone="${s.tone}"><div>${postTag(s.tag, m.state)}<p class="status-line">${s.line}</p>${s.sub ? html`<p class="status-sub">${s.sub}</p>` : ''}${s.error ? html`<p class="status-sub pp-warn">${s.error}</p>` : ''}${s.technical ? technicalHtml(s.technical) : ''}</div>${primary}</div>${ui.error ? html`<div class="errbox pp-perr" id="pp-perr">${icon('alert')}<p class="errbox-what">${ui.error}</p></div>` : ''}`;
+}
+
+// ---------- imported design: what it is, why nothing can be edited, and the two things that can be done ----------
+function importBanner(m) {
+  const i = m.imported;
+  if (!i) return '';
+  const I = T.imported;
+  const run = i.status === 'saved_unchecked' ? button({ size: 'sm', variant: 'quiet', label: i.checking ? I.checking : I.runChecks, icon: 'refresh', action: 'run-checks', busy: i.checking, disabledReason: i.canRunChecks ? null : I.checking }) : '';
+  return html`<div class="pp-pimport" role="note"><p class="small"><strong>${i.label}</strong>${i.note ? html` · ${i.note}` : ''}</p>${i.problems.length ? html`<ul class="small pp-warn">${i.problems.map((p) => html`<li>${p}</li>`)}${i.moreProblems ? html`<li>${fmt(I.more, { n: i.moreProblems })}</li>` : ''}</ul>` : ''}<p class="small pp-muted" id="pp-import-why">${i.why}</p><p class="small pp-muted">${I.copyHelp}</p><div class="pp-prow">${button({ size: 'sm', label: I.copy, icon: 'copy', action: 'copy-to-template' })}${run}</div></div>`;
 }
 
 // ---------- slide strip, big slide, tools ----------
@@ -46,6 +55,10 @@ function limits(m) {
  * the reasons are one visible line the buttons point to (aria-describedby). The result of the last action is the line under the buttons (see stage).
  */
 function tools(m, s, ui) {
+  if (m.imported) { // the same buttons, all off, with the reason they point to
+    const off = [['slide-up', fmt(T.slide.up, { n: s.n })], ['slide-down', fmt(T.slide.down, { n: s.n })], ['slide-copy', fmt(T.slide.copy, { n: s.n })]];
+    return html`<div class="pp-ptools" role="group" aria-label="${fmt(T.detail.slideSaid, { i: s.n, n: m.slides.length })}">${off.map(([action, label]) => html`<button class="btn btn-sm" type="button" data-action="${action}" aria-disabled="true" aria-describedby="pp-import-why">${label}</button>`)}</div>`;
+  }
   if (!m.editable || m.busy) return '';
   const dirty = unsavedChanges(m, ui).count > 0;
   const remove = s.type === 'shot' ? { ok: s.canRemove, reason: s.reason } : null;
@@ -70,6 +83,7 @@ function stage(m, s, ui) {
 
 // ---------- forms ----------
 function slideForm(m, s, ui) {
+  if (m.imported) return html`<p class="small pp-muted">${m.imported.why}</p>`;
   if (!m.editable || m.busy || !s.fields.length) return m.editable && !m.busy ? html`<p class="small pp-muted">${T.slide.noFields}</p>` : '';
   const draft = ui.drafts?.[s.index] ?? {};
   const valueOf = (f) => draft[f.key] ?? s.values[f.key];
@@ -163,7 +177,7 @@ export function detailHtml(m, ui = {}) {
     ? fmt(T.detail.eyebrowSlides, { kind: m.kindLabel, template: m.templateName, slides: plural(m.slides.length, T.list.slides) })
     : fmt(T.detail.eyebrow, { kind: m.kindLabel, template: m.templateName });
   const tools = button({ variant: 'quiet', size: 'sm', label: T.moreTools, href: `#/posts/${encodeURIComponent(m.id)}/tools` });
-  const head = html`<div class="pp-prow"><a class="btn btn-quiet pp-back" href="#/posts">${icon('chev-l')}${T.back}</a>${tools}</div><header class="page-head"><p class="strip mono">${eyebrow}</p><h1 class="title" tabindex="-1"${attr('lang', safeLang(m.lang))}>${m.title}</h1></header>${statusBox(m, ui)}`;
+  const head = html`<div class="pp-prow"><a class="btn btn-quiet pp-back" href="#/posts">${icon('chev-l')}${T.back}</a>${tools}</div><header class="page-head"><p class="strip mono">${eyebrow}</p><h1 class="title" tabindex="-1"${attr('lang', safeLang(m.lang))}>${m.title}</h1></header>${statusBox(m, ui)}${importBanner(m)}`;
   if (!s) return html`<div class="pp-pdetail">${head}${making(m)}</div>`;
   return html`<div class="pp-pdetail">${head}${limits(m)}<div class="pp-pgrid3">${strip(m, sel)}${stage(m, s, ui)}<div class="pp-ppanel">${slideForm(m, s, ui)}${m.caption.text ? captionForm(m, ui) : ''}${valueChecks(m, ui)}${look(m, ui)}${where(m, ui)}</div></div></div>`;
 }
