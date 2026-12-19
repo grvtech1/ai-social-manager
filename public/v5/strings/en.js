@@ -264,6 +264,8 @@ export const STRINGS = Object.freeze({
     screensLook: 'Play each moment and look for names, emails, passwords, open tabs and messages.',
     screenBox: 'I looked at {name} at {times} and nothing private shows',
     screenBoxAnyTime: 'I looked at {name} and nothing private shows',
+    seek: 'Play from {time}',
+    picture: 'Picture of {name}',
     tasteTitle: Object.freeze({ one: '{n} check did not pass', many: '{n} checks did not pass' }),
     tasteBox: 'I watched this version and it is fine as it is',
     button: 'Approve version {n}',

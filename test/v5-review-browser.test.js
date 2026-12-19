@@ -47,6 +47,16 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     await page.wait('document.activeElement?.matches("input[type=checkbox]:not(:checked)")');
     assert.equal(await page.evalJs('document.querySelectorAll("#view input[type=checkbox]:checked").length'), 0, 'going there ticks nothing');
     await page.evalJs('document.querySelectorAll("#view summary").forEach((s) => s.click())');
+
+    // A flagged screen's "Play from" button (the seed has no flagged screen, so one is placed as the Approve box draws it):
+    // the review video jumps to that moment, takes the focus, and nothing is sent.
+    await page.evalJs('document.querySelector(".ap").insertAdjacentHTML("beforeend", \'<p class="ap-at"><button type="button" class="btn ap-seek" data-seek="0.5">Play from 0:00</button></p>\')');
+    await page.evalJs('document.querySelector("[data-seek]").focus()');
+    await page.key('Enter', 'Enter', 13);
+    await page.wait('Math.abs(document.querySelector(".review-video").currentTime - 0.5) < 0.2 || document.querySelector(".review-video").currentTime > 0.5');
+    assert.equal(await page.evalJs('document.activeElement?.classList.contains("review-video")'), true, 'the video has the focus');
+    assert.ok(await page.evalJs('document.querySelector(".ap-seek").getBoundingClientRect().height') >= 44, 'the play button is 44 px');
+    await page.evalJs('document.querySelector(".review-video").pause(); document.querySelector(".ap-at").remove()');
     await page.guards(width);
     assert.ok(page.calls.some(([, u]) => u.includes('/api/content/')), 'the spy sees the page load');
     assert.deepEqual(page.writes(), [], 'nothing but GET');

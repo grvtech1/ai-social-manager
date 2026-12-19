@@ -17,7 +17,11 @@ function boxesView(m, busy) {
 function screensView(m, busy) {
   if (!m.screens.length) return '';
   const text = (s) => (s.times ? fmt(A.screenBox, { name: s.name, times: s.times }) : fmt(A.screenBoxAnyTime, { name: s.name }));
-  return html`<fieldset class="ap-group"><legend>${A.screensTitle}</legend><p class="line">${A.screensLook}</p>${m.screens.map((s) => tick('data-screen', s.key, s.checked, busy, text(s)))}</fieldset>`;
+  // The picture and the play buttons sit with each box; playing a moment changes nothing, so they stay on while approving.
+  const shot = (s) => (s.picture ? html`<img class="ap-shot" src="${s.picture}" alt="${fmt(A.picture, { name: s.name })}" loading="lazy">` : '');
+  const plays = (s) => (s.moments.length ? html`<p class="ap-at">${s.moments.map((x) => html`<button type="button" class="btn ap-seek" data-seek="${x.t}">${fmt(A.seek, { time: x.label })}</button>`)}</p>` : '');
+  const one = (s) => html`<div class="ap-screen">${shot(s)}${tick('data-screen', s.key, s.checked, busy, text(s))}${plays(s)}</div>`;
+  return html`<fieldset class="ap-group"><legend>${A.screensTitle}</legend><p class="line">${A.screensLook}</p>${m.screens.map(one)}</fieldset>`;
 }
 
 function tasteView(m, busy) {

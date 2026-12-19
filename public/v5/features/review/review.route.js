@@ -64,6 +64,18 @@ export function mount(view, route) {
     if (button) button.hidden = !firstTarget();
   }
 
+  /** A flagged screen's "Play from" button: the review video jumps there and plays, with the focus on it for the keyboard. */
+  function playFrom(t) {
+    const video = view.querySelector('.review-video');
+    if (!video || video.hidden || !Number.isFinite(t) || t < 0) return;
+    video.currentTime = t;
+    video.scrollIntoView({ block: 'center' });
+    video.focus();
+    // A refused play (no sound allowed yet, or the file just went missing) leaves the video paused at that moment; the
+    // missing-file sentence comes from the video's own error event.
+    video.play()?.catch?.(() => {});
+  }
+
   // A tick redraws the slot first (its own listener, lower down), then this one sees the new boxes.
   view.addEventListener('change', showFirst, { signal: stop.signal });
 
@@ -71,6 +83,7 @@ export function mount(view, route) {
     const button = ev.target.closest('button');
     if (!button) return;
     if (button.hasAttribute('data-retry')) { load(); return; }
+    if (button.hasAttribute('data-seek')) { playFrom(Number(button.dataset.seek)); return; }
     if (!button.hasAttribute('data-first')) return;
     const target = firstTarget();
     target?.scrollIntoView({ block: 'center' });

@@ -67,3 +67,19 @@ test('the Review screen has exactly the Approve slot, and with it the older-app 
   assert.match(page, /id="rv-slot-0"/);
   assert.doesNotMatch(page, /older app/);
 });
+
+test('each screen shows its picture (a still from this app only) and a button per moment that plays the video from there', () => {
+  const groups = [
+    { key: 'a1', name: 'tab <x>.png', url: '/files/media/tab.png', moments: [{ start: 65, end: 70 }, { start: 3, end: 4 }] },
+    { key: 'a2', name: 'term.mp4', url: 'https://elsewhere.example/t.png', moments: [] },
+  ];
+  const d = detail({ qcAccept: { ...detail().qcAccept, privacy: { finding: 'pf', groups } } });
+  const m = draw(d);
+  assert.match(m, /<img class="ap-shot" src="\/files\/media\/tab.png" alt="Picture of tab &lt;x&gt;.png" loading="lazy">/);
+  assert.equal((m.match(/<img /g) ?? []).length, 1, 'no picture from another site');
+  assert.match(m, /<button type="button" class="btn ap-seek" data-seek="65">Play from 1:05<\/button>/);
+  assert.match(m, /<button type="button" class="btn ap-seek" data-seek="3">Play from 0:03<\/button>/);
+  assert.equal((m.match(/data-seek=/g) ?? []).length, 2, 'a screen with no moment has no play button');
+  // While approving the boxes are locked, but playing a moment changes nothing, so it stays.
+  assert.doesNotMatch(draw(d, EMPTY_TICKS, { busy: true }), /data-seek="65" disabled/);
+});

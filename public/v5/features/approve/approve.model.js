@@ -4,6 +4,7 @@
 // never acknowledged without his own tick, even when it arrives as a warning. Ticks live in memory only (approve.slot.js).
 import { approvePayload, manualKey, qcView } from '../../../v2/features/videos/approve.model.js';
 import { acceptModel, acceptPayload, privacyPayload, screensKey, tickKey, PRIVACY_CHECK } from '../../../v2/features/videos/qc-accept.model.js';
+import { ownPath } from '../../core/own-path.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { CREATOR_CHECK_IDS } from '../review/check-ids.js';
 import { nameOf } from '../review/review.model.js';
@@ -80,9 +81,16 @@ export function bodyOf(d, t) {
   return freeze({ ...base, acknowledged: freeze(base.acknowledged.filter((id) => !isCreator(id) || t.boxes.includes(id))) });
 }
 
+/** One flagged screen: its moments to play from ({ t, label }), and its picture only for a still under /files/ (else ''). */
+const screenOf = (g) => freeze({
+  key: g.key, name: g.name, times: g.chips.map((c) => c.label).join(', '), checked: g.checked,
+  moments: freeze(g.chips.map((c) => freeze({ t: c.t, label: c.label }))),
+  picture: ownPath(g.url, ['/files/']) ?? '',
+});
+
 /**
  * The Approve box, or null when the video is not in review.
- * { boxes: [{ id, name, checked }], screens: [{ key, name, times, checked }], taste: { count, ticked } | null,
+ * { boxes: [{ id, name, checked }], screens: [{ key, name, times, checked, moments, picture }], taste: { count, ticked } | null,
  *   versionNo, reason, enabled, body }. body is null until every condition is met.
  */
 export function approveModel(d, ticks) {
@@ -109,7 +117,7 @@ export function approveModel(d, ticks) {
   });
   return freeze({
     boxes: freeze(boxes),
-    screens: freeze(hasScreens ? usable.map((g) => freeze({ key: g.key, name: g.name, times: g.chips.map((c) => c.label).join(', '), checked: g.checked })) : []),
+    screens: freeze(hasScreens ? usable.map(screenOf) : []),
     // Offered while the screens still wait too: the tick only counts (acceptPayload) once nothing else blocks.
     taste: a?.taste.length ? freeze({ count: a.taste.length, ticked: t.accept !== '' && t.accept === tickKey(d) }) : null,
     versionNo: Number.isInteger(d.version?.version_no) ? d.version.version_no : null,

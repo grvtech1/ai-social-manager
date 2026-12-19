@@ -110,6 +110,21 @@ test('each flagged screen has its own box; all of them send the screen confirmat
   assert.equal('accept' in ok.body, false);
 });
 
+test('each screen carries the moments to jump to and, for a still, its picture from this app only', () => {
+  const qc = { ...detail().qc, result: 'fail', checks: [check('privacy.media', 'fail')] };
+  const groups = [
+    { key: 'a1', name: 'tab.png', url: '/files/media/tab.png', moments: [{ start: 12, end: 14 }, { start: 65.5, end: 70 }] },
+    { key: 'a2', name: 'term.mp4', url: null, moments: [] },
+    { key: 'a3', name: 'far.png', url: 'https://elsewhere.example/far.png', moments: [] },
+    { key: 'a4', name: 'up.png', url: '/files/../app.db', moments: [] },
+  ];
+  const m = model(detail({ qc, qcAccept: { renderId: 'r1', acceptable: [], hard: [{ id: 'privacy.media', why: 'x' }], privacy: { finding: 'pf', groups } } }));
+  assert.deepEqual(m.screens[0].moments, [{ t: 12, label: '0:12' }, { t: 65.5, label: '1:05' }]);
+  assert.deepEqual(m.screens.map((s) => s.picture), ['/files/media/tab.png', '', '', ''], 'only a picture under /files/');
+  assert.deepEqual(m.screens[1].moments, []);
+  assert.ok(Object.isFrozen(m.screens[0].moments) && Object.isFrozen(m.screens[0].moments[0]));
+});
+
 test('a screen with no name cannot be confirmed here, and Approve says why', () => {
   const qc = { ...detail().qc, result: 'fail', checks: [check('privacy.media', 'fail')] };
   const privacy = { finding: 'pf', groups: [{ key: '', name: '', moments: [], unusable: true }] };
