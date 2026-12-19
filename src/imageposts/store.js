@@ -18,7 +18,18 @@ export function readState(json) {
   return value && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
 
+/**
+ * Where a post came from, as far as its pictures go: null (made by the app), 'legacy_unverified' (filed by the old
+ * importer: no manifest to prove the files), 'saved_unchecked' (saved by the checked import, checks still to run or
+ * failed) or 'verified' (saved and the checks passed). Anything but null is a frozen design: see assertNotImported.
+ */
+export function importStatusOf(generation) {
+  if (!generation?.import) return generation?.method === 'import' ? 'legacy_unverified' : null;
+  return generation.import.checks === 'passed' ? 'verified' : 'saved_unchecked';
+}
+
 function decode(row) {
+  const generation = parseJson(row.generation_json, null);
   return {
     id: row.id,
     kind: row.kind,
@@ -46,7 +57,8 @@ function decode(row) {
     unreadable: [['instagram', row.ig_state_json], ['facebook', row.fb_state_json]].filter(([, json]) => readState(json) === null).map(([platform]) => platform),
     fbPostedAt: row.fb_posted_at,
     fbUrl: row.fb_url,
-    generation: parseJson(row.generation_json, null),
+    generation,
+    importStatus: importStatusOf(generation),
     lastError: row.last_error,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -117,6 +129,11 @@ export async function setRender(db, id, { spec, files, issues = [], renderDir = 
   return getImagePost(db, id);
 }
 
+/** An imported design is his finished artwork: its slides are never changed or drawn again here (copy it to a template). */
+export function assertNotImported(post) {
+  if (post.importStatus) throw conflict('This is an imported design, so its slides cannot be changed here', 'Copy it to a template to make a version you can edit.');
+}
+
 /** Facebook may already have the post: its request went out, or it came back. */
 const facebookStarted = (post) => Boolean(post.fbState?.postSent || post.fbState?.postId);
 
@@ -178,6 +195,7 @@ export function updateCaption(db, id, { caption, hashtags }) {
 export function updateSpec(db, id, spec) {
   const post = getImagePost(db, id);
   assertEditable(post);
+  assertNotImported(post);
   // Same kind and template as the post was made in: an edit changes words, never the look.
   const checked = validateImagePost({ ...spec, kind: post.kind, template: post.template });
   if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
