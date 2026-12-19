@@ -45,3 +45,15 @@ export function buildBoard(videos = [], { limit = 3, search = '' } = {}) {
   });
   return Object.freeze({ total: shown.length, searching: q !== '', columns: Object.freeze(columns) });
 }
+
+// Ready and Posted videos open the Post screen; a video in review opens Review (W3.2 S4); videos being made open the Make screen (P1D), except one that starts from his recording:
+// it has no script to make shots from, so it opens the Edit screen (P1C). A video in Scripts opens the Script screen (P1B),
+// except one Edit can open. `editable` (src/web/content-list.js editableVersions) means "his recording OR a lines video": the list
+// has no flag that tells the two apart in Scripts, so a lines video there opens Edit too. `fromRecording` is the recording only.
+/** The screen a board row opens ('post', 'edit', 'script', 'review', 'make'), or '' for none. */
+export const linkOf = (row, colKey) => {
+  if (colKey === 'ready' || colKey === 'posted') return 'post';
+  if (colKey === 'scripts') return row.editable ? 'edit' : 'script';
+  if (colKey === 'making') return row.stage === 'review' ? 'review' : row.fromRecording ? 'edit' : 'make';
+  return '';
+};

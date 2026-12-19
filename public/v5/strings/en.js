@@ -83,6 +83,20 @@ export const STRINGS = Object.freeze({
     setupMany: 'Setup needs {n} things',
     setupBlockOne: ', {n} blocks making videos',
     setupBlockMany: ', {n} block making videos',
+    // W3.2 S5: the block under the board. {title} becomes the link to the video.
+    block: Object.freeze({
+      nextTitle: 'Next',
+      next: Object.freeze({
+        record: 'The script for {title} is ready.',
+        review: '{title} needs your check.',
+        ready: '{title} is ready to post.',
+        fix: 'A post of {title} needs one tap from you.',
+      }),
+      nothing: 'Nothing needs you right now.',
+      numbers: 'Your numbers',
+      failed: 'Could not load the numbers right now.',
+      week: 'Last 7 days on {platform}',
+    }),
   }),
   looks: Object.freeze({
     face: Object.freeze({ label: 'Your face', use: 'hooks and opinions' }),

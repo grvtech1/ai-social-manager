@@ -58,7 +58,7 @@ function weekView(rows, now, selected) {
     <div><h2>${T.week}</h2><p class="res-note">${T.soFar}</p></div>
     <div class="res-switch" role="group" aria-label="${T.platform}">${PLATFORMS.map(p => html`
       <button type="button" aria-pressed="${String(p === selected)}" aria-controls="res-ranks" data-platform="${p}">${names[p]}</button>`)}</div></div>
-    <div id="res-ranks" aria-live="polite">${ranksView(rows, now, selected)}</div></section>`;
+    <div id="res-ranks" class="res-ranks" aria-live="polite">${ranksView(rows, now, selected)}</div></section>`;
 }
 
 function metric(label, result, unit = '', css = '') {
@@ -80,16 +80,21 @@ function outcome(platform, row) {
     ${metric(T.followers, row.followersPer1000, '', 'res-followers')}</dl></div>`;
 }
 
+/** The outcome row of the last weeks, per platform (also shown under the Home board, W3.2 S5). */
+export function outcomesView(rows, now) {
+  const { days, platforms } = outcomeRow(rows, now);
+  return html`<section class="res-outcomes"><h2>${fmt(T.period, { n: days / WEEK_DAYS })}</h2>
+      <div class="res-grid">${PLATFORMS.map(p => outcome(p, platforms[p]))}</div></section>`;
+}
+
 function sections(summary, now, selected) {
   const { posts: rows, byTopic, byOpening } = summary;
-  const { days, platforms } = outcomeRow(rows, now);
   return html`<p class="res-intro">${cadence(postsPerWeek(rows, now))}</p>
     <div class="res-cards">${card(byTopic)}${card(byOpening, true)}</div>
     ${[byTopic, byOpening].some(list => groupsOf(list).facebook.length)
       ? html`<p class="res-note res-foot">${T.facebookNote}</p>` : ''}
     ${weekView(rows, now, selected ?? defaultPlatform(rows, now))}
-    <section class="res-outcomes"><h2>${fmt(T.period, { n: days / WEEK_DAYS })}</h2>
-      <div class="res-grid">${PLATFORMS.map(p => outcome(p, platforms[p]))}</div></section>`;
+    ${outcomesView(rows, now)}`;
 }
 
 export function resultsView({ summary, failed }, now, selected) {

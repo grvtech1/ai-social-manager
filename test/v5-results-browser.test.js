@@ -187,7 +187,8 @@ test('read-only Results from Home on an isolated S1a server', async t => {
       const before = b.reads.length;
       await fromHome(b, server, width);
       await checkLayout(b, width, summary);
-      assert.deepEqual(b.reads.slice(before), [summaryPath]);
+      // W3.2 S5: Home's block asks for the numbers once (after its board), then the Results page asks once.
+      assert.deepEqual(b.reads.slice(before), [summaryPath, summaryPath]);
     });
   }
   await t.test('one retry loads populated topic cards without writes', () => checkRetry(b, server, summary));

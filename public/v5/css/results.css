@@ -15,7 +15,7 @@
 .res-intro { font-size: 15px; }
 .res-note { font-size: 13px; margin-top: 5px; }
 .res-foot { margin: 12px 0; }
-.res-cards, .res-grid, #res-ranks { display: grid; gap: var(--gap); margin-top: var(--gap); }
+.res-cards, .res-grid, .res-ranks { display: grid; gap: var(--gap); margin-top: var(--gap); }
 .res-card, .res-week, .res-platform, .res-state {
   min-width: 0; padding: var(--inset); border: 1px solid var(--line); border-radius: 20px;
   background: var(--card); box-shadow: var(--sh);
@@ -27,14 +27,14 @@
 .res-name::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--blue); }
 .res-youtube::before { background: var(--red); }
 .res-instagram::before { background: var(--pink); }
-.res-card-row, .res-heading, .res-platform dl > div, #res-ranks li {
+.res-card-row, .res-heading, .res-platform dl > div, .res-ranks li {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
 }
 .res-card-row { padding-top: 9px; }
 .results .res-few { display: inline-block; padding: 2px 7px; border-radius: 6px; color: var(--warn-ink); background: var(--warn-bg); font-weight: 700; }
 .res-value, .res-platform dd { text-align: right; }
 .res-value { flex-shrink: 0; }
-.res-value strong, #res-ranks strong { font-size: 18px; letter-spacing: -.02em; }
+.res-value strong, .res-ranks strong { font-size: 18px; letter-spacing: -.02em; }
 .res-caution { margin-top: auto; border-radius: 10px; padding: 10px 12px; background: var(--paper); font-size: 13px; }
 .res-week, .res-outcomes, .res-state { margin-top: 26px; }
 .res-heading { flex-wrap: wrap; }
@@ -42,14 +42,14 @@
 .res-switch button { min-height: 44px; padding: 0 16px; border-radius: 11px; font-weight: 700; border: 1px solid transparent; }
 .res-switch button[aria-pressed="true"] { background: var(--yellow); border-color: var(--ink); }
 .res-switch button:hover { border-color: var(--ink); }
-#res-ranks > div { min-width: 0; background: var(--cream); border: 1px solid var(--line); border-radius: 14px; padding: 15px; }
-#res-ranks li, .res-platform dl > div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.res-ranks > div { min-width: 0; background: var(--cream); border: 1px solid var(--line); border-radius: 14px; padding: 15px; }
+.res-ranks li, .res-platform dl > div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .res-platform dt { color: var(--muted); font-size: 13px; }
 .res-platform dd { min-width: 0; }
 .res-state { display: grid; justify-items: start; gap: 12px; }
 .res-state .btn { min-height: 44px; }
 @media (min-width: 1024px) {
-  .res-cards, #res-ranks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .res-cards, .res-ranks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .res-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
