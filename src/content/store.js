@@ -14,6 +14,7 @@ import { getSettings } from '../core/settings.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
 import { manualCheckState } from '../publishing/post-check.js';
 import { noteWithCarry, planEffectsCarry, saveEffectsCarry } from '../moves/carry-store.js';
+import { flagPackage } from './hook-answer.js';
 
 export function packageHash(pkg) {
   return sha256(canonicalJson(pkg));
@@ -60,7 +61,8 @@ export function currentVersion(db, contentId) {
  */
 export function addVersion(db, contentId, pkg, { createdBy, note = null, actor = 'system', restoredFrom = null }) {
   // Every version carries how to say each line (teleprompter): yours where it still fits, else a first version.
-  const check = validatePackage(Array.isArray(pkg?.scenes) ? withDelivery(pkg) : pkg);
+  // A hook he chose whose answer an edit removed is flagged payoff_deleted (never changed for him): src/content/hook-answer.js.
+  const check = validatePackage(Array.isArray(pkg?.scenes) ? withDelivery(flagPackage(pkg)) : pkg);
   if (!check.ok) throw invalid('The content package is invalid', check.issues);
   const value = check.value;
   return db.tx(() => {

@@ -14,7 +14,8 @@ import { aiSchemaFor, templatePromptLines } from './templates/prompts.js';
 import { brandFor } from './logos.js';
 import { createImagePost } from './store.js';
 import { ICON_NAMES } from './icons.js';
-import { HOOK_WORDS, pickHook, scoreHook } from './hooks.js';
+import { HOOK_WORDS, pickHookByAnswer, scoreHook } from './hooks.js';
+import { flagSpec } from '../content/hook-answer.js';
 import { valueCheck } from './value-check.js';
 import { AI_TERMS, inScope, newsBadge } from '../research/scope.js';
 
@@ -250,16 +251,19 @@ function tidy(slide) {
 }
 
 /**
- * The cover keeps the strongest of the AI's hooks (src/imageposts/hooks.js); the others that fit the cover are offered
- * in the editor. Returns the slides with that hook and the options.
+ * The cover keeps the hook that the post's own slides answer (src/imageposts/hooks.js pickHookByAnswer); the other
+ * supported hooks that fit the cover are offered in the editor. A hook the owner chose in an earlier version of this post
+ * stays. Returns the slides with that hook, the options, the recorded choice and, when no hook has evidence, the next action.
  */
-function withBestHook(slides, hooks, ctx) {
+function withBestHook(slides, hooks, ctx, { post, sources, language }) {
   const cover = slides[0];
-  if (cover?.type !== 'cover' || typeof cover.hook !== 'string') return { slides, options: [] };
-  const picked = pickHook(cover.hook, hooks, ctx);
+  if (cover?.type !== 'cover' || typeof cover.hook !== 'string') return { slides, options: [], hookChoice: null, hookNext: null };
+  const evidence = sources.map((s) => [s.title, s._ev?.summary, s._ev?.what_changed, s._ev?.excerpt].filter(Boolean).join('\n'));
+  const picked = pickHookByAnswer(cover.hook, hooks, ctx, { slides, evidence, lang: language === 'en' ? 'en' : 'hi', ownerChoice: post.spec?.hookChoice ?? null, contentRevision: post.specHash ?? 0 });
   const max = HOOK_WORDS[ctx.template] ?? HOOK_WORDS.classic;
   const options = picked.options.filter((h) => scoreHook(h, ctx).words <= max);
-  return { slides: [{ ...cover, hook: picked.hook }, ...slides.slice(1)], options };
+  const hookNext = picked.nextAction ? { nextAction: picked.nextAction, line: picked.line } : null;
+  return { slides: [{ ...cover, hook: picked.hook }, ...slides.slice(1)], options, hookChoice: picked.hookChoice, hookNext };
 }
 
 function assemble(post, data, sources, settings) {
@@ -268,25 +272,28 @@ function assemble(post, data, sources, settings) {
   const maxTags = Math.min(5, settings.publishing.instagram.maxHashtags ?? 5);
   const template = post.template ?? 'classic';
   const drawn = (data.slides ?? []).map((s) => withIcons(tidy(CITES.has(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s)));
-  const { slides, options } = withBestHook(drawn, data.hooks, { kind: post.kind, template });
+  const language = settings.audience.language ?? 'hinglish';
+  const { slides, options, hookChoice, hookNext } = withBestHook(drawn, data.hooks, { kind: post.kind, template }, { post, sources, language });
   // a search the slide rules would refuse (a hidden character, a bare web address) is left out, never the whole post
   // the logo of a Newsroom post: the company named in the title and the sources (plain word matching, never an AI's claim)
   const brand = template === 'newsroom' ? brandFor({ title: data.title ?? post.title, texts: usedSources.map((s) => `${s.title} ${s._ev?.summary ?? ''} ${s._ev?.what_changed ?? ''}`) }) : null;
   const query = post.kind === 'news' ? clean(data.photoQuery, 60) : '';
   const photoQuery = query.length >= 2 && slideLineOk(query, 60) ? query : '';
-  return {
+  const spec = flagSpec({
     kind: post.kind,
     template,
     ...(brand ? { brand } : {}),
-    language: settings.audience.language ?? 'hinglish',
+    language,
     title: data.title,
     slides,
     caption: data.caption,
     hashtags: (data.hashtags ?? []).slice(0, maxTags),
     sources: (post.kind === 'news' && !usedSources.length ? sources.slice(0, 1) : usedSources).map(publicSource),
     ...(options.length ? { hookOptions: options } : {}),
+    ...(hookChoice ? { hookChoice } : {}),
     ...(photoQuery.length >= 2 ? { photoQuery } : {}),
-  };
+  });
+  return { spec, hookNext };
 }
 
 /** No AI: a plain, honest news post straight from the evidence (what changed / why it matters). */
@@ -347,9 +354,9 @@ export async function writeImagePostSpec({ db, secrets, settings, post, callAi =
       schema: templated(post) ? aiSchemaFor(post.template) : aiSchema,
       schemaName: templated(post) ? `image-post.${post.template}.v2` : 'image-post.v2',
     });
-    const spec = assemble(post, res.data, sources, settings);
+    const { spec, hookNext } = assemble(post, res.data, sources, settings);
     const checked = validateImagePost(spec);
-    const generation = { method: 'ai', provider: res.provider, model: res.model, at: nowIso(), attempts: attempt };
+    const generation = { method: 'ai', provider: res.provider, model: res.model, at: nowIso(), attempts: attempt, ...(hookNext ? { hookNext } : {}) };
     if (checked.ok) {
       const misses = valueCheck(checked.value).critical;
       const answer = { spec: checked.value, generation: misses.length ? { ...generation, valueMisses: misses.map((m) => m.id) } : generation };

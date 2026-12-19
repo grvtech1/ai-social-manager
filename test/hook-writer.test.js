@@ -174,3 +174,14 @@ test('packageFromAnswer files the passing hook, keeps the template ids, and the 
   assert.equal(v.ok, true, JSON.stringify(v.issues?.slice(0, 3)));
   assert.equal((v.value ?? pkg).hooks[2].template, 'result-first', 'template id survives validation');
 });
+
+test('A6: pickPassingHook never replaces a hook the owner chose, even when it warns in QC', () => {
+  const hookChoice = { offerId: 'hk_0123456789ab', chosenBy: 'owner', text: 'ChatGPT ko aise sawaal mat poochna.', answerRef: null, contentRevision: 2, format: 'video', angle: 'problem' }; // hinglish-ok: test fixture
+  const data = answer({ hookChoice });
+  const { data: out, swap } = pickPassingHook(data);
+  assert.equal(swap, null);
+  assert.equal(out, data, 'the same object back: nothing rewritten');
+  assert.equal(out.recommendedHook, 0);
+  // the app's own earlier choice does not protect a hook
+  assert.ok(pickPassingHook(answer({ hookChoice: { ...hookChoice, chosenBy: 'app' } })).swap);
+});

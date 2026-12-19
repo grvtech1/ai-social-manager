@@ -8,7 +8,7 @@ import path from 'node:path';
 import { freshDb } from './helpers.js';
 import { paths } from '../src/config.js';
 import { newId, nowIso } from '../src/core/util.js';
-import { createImagePost, getImagePost, markPosted } from '../src/imageposts/store.js';
+import { createImagePost, getImagePost, markPosted, updateSpec } from '../src/imageposts/store.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../src/imageposts/edits.js';
 import { TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
 
@@ -134,4 +134,45 @@ test('a frozen import (saved or legacy) refuses every edit before anything is wr
     assert.equal(db.get('SELECT COUNT(*) AS n FROM jobs').n, jobs, 'no redraw job');
     assert.equal(db.get('SELECT COUNT(*) AS n FROM audit_log').n, audits);
   }
+});
+
+// ---- A6: his pick is recorded, and an edit that removes its answer flags it ----
+test('A6: swapping the hook records his choice with its answer link; an edit that removes the answer flags payoff_deleted and keeps the hook', () => {
+  const db = freshDb();
+  const sample = TEMPLATE_SAMPLES.chat;
+  const booking = 'Booking se pehle Muse aapse *poochta* hai?'; // hinglish-ok: test fixture
+  const slides = sample.slides.map((s, i) => (i === 2 ? { type: 'prompt', label: 'BOOKING STEP', prompt: 'Muse booking se pehle aapse [3 cheezein] poochta hai', note: 'Apni baat [brackets] mein daalo.', teaser: 'Aage' } : s)); // hinglish-ok: test fixture
+  const post = postWith(db, { ...sample, slides, hookOptions: [booking] });
+  const { post: after } = swapHook(db, post.id, booking);
+  const choice = after.spec.hookChoice;
+  assert.equal(choice.chosenBy, 'owner');
+  assert.equal(choice.text, booking);
+  assert.equal(choice.format, 'image_post');
+  assert.equal(choice.answerRef.slideId, 'slide-3');
+  assert.equal(choice.flag ?? null, null);
+  db.run("UPDATE image_posts SET state = 'review' WHERE id = ?", post.id);
+  const edited = updateSpec(db, post.id, { ...after.spec, slides: after.spec.slides.map((s, i) => (i === 2 ? { ...s, prompt: 'Mere [dost] ko [message] ka polite reply likho', note: 'Apni baat [brackets] mein daalo.' } : s)) }); // hinglish-ok: test fixture
+  assert.equal(edited.spec.hookChoice.flag, 'payoff_deleted');
+  assert.equal(edited.spec.hookChoice.text, booking, 'the hook he chose is not changed for him');
+  assert.equal(edited.spec.slides[0].hook, booking);
+  db.close();
+});
+
+test('D-A6-4 an owner edit of the cover hook re-records his pick for the hook on screen (new text, new answer link); an app record is dropped', () => {
+  const db = freshDb();
+  const sample = TEMPLATE_SAMPLES.chat;
+  const booking = 'Booking se pehle Muse aapse *poochta* hai?'; // hinglish-ok: test fixture
+  const slides = sample.slides.map((s, i) => (i === 2 ? { type: 'prompt', label: 'BOOKING STEP', prompt: 'Muse booking se pehle aapse [3 cheezein] poochta hai', note: 'Apni baat [brackets] mein daalo.', teaser: 'Aage' } : s)); // hinglish-ok: test fixture
+  const record = (chosenBy) => ({ offerId: 'hk_0123456789ab', chosenBy, text: sample.slides[0].hook, answerRef: null, contentRevision: 1, format: 'image_post', angle: 'result' });
+  const edit = (post) => updateSpec(db, post.id, { ...post.spec, slides: [{ ...post.spec.slides[0], hook: booking }, ...post.spec.slides.slice(1)] });
+  const mine = postWith(db, { ...sample, slides, hookChoice: record('owner') });
+  db.run("UPDATE image_posts SET spec_hash = 'rev-1' WHERE id = ?", mine.id);
+  const after = edit(getImagePost(db, mine.id)).spec;
+  assert.deepEqual([after.hookChoice.chosenBy, after.hookChoice.text, after.hookChoice.format], ['owner', booking, 'image_post']);
+  assert.equal(after.hookChoice.contentRevision, 'rev-1', 'the revision his edit started from');
+  assert.equal(after.hookChoice.answerRef.slideId, 'slide-3');
+  assert.equal(after.slides[0].hook, booking, 'the hook itself is only what he wrote');
+  const app = postWith(db, { ...sample, slides, hookChoice: record('app') });
+  assert.equal(edit(app).spec.hookChoice, null);
+  db.close();
 });

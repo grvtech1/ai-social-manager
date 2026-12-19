@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { ICON_NAMES } from './icons.js';
 import { TEMPLATE_IDS, TEMPLATE_RULES } from './templates/rules.js';
 import { isLogoId } from './logos.js';
+import { hookChoiceSchema } from '../content/hook-answer.js';
 
 export { TEMPLATE_IDS };
 export const IMAGE_POST_KINDS = Object.freeze(['news', 'daily', 'work']);
@@ -120,6 +121,8 @@ export const imagePostSchema = z.object({
   // The AI's other hooks for the cover (src/imageposts/hooks.js), offered in the editor; and for news, what a real
   // photo search should look for ("Tesla Roadster"). Optional: posts made before 17 Oct have neither.
   hookOptions: z.array(slideLine(80)).max(3).optional(),
+  // The hook on the cover: who chose it, the slide that answers it and the revision (src/content/hook-answer.js).
+  hookChoice: hookChoiceSchema.nullish(),
   photoQuery: slideLine(60).optional(),
 });
 

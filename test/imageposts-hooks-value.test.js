@@ -4,7 +4,7 @@
 // to fix it, with the misses that make a post hollow marked critical. Pure functions, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOOK_PASS, hookLineOk, pickHook, scoreHook } from '../src/imageposts/hooks.js';
+import { HOOK_PASS, hookLineOk, pickHook, pickHookByAnswer, scoreHook } from '../src/imageposts/hooks.js';
 import { MAX_SLIDE_WORDS, valueCheck } from '../src/imageposts/value-check.js';
 
 test('a hook that only names the topic scores low; a number, "aap", a question or a stake lifts it', () => {
@@ -133,4 +133,108 @@ test('a still picture cannot "tell you at the end": a video loop gives a hook no
   const later = scoreHook('Main end mein *bataunga* tareeka', { kind: 'daily' });
   assert.equal(later.has.loop, true);
   assert.equal(later.score, 3, 'only its length and highlight count');
+});
+
+// ---- A6 (T6): the hook is chosen by the line that answers it, not by its score alone ----
+// hinglish-ok: Hinglish test fixtures (slide text and hooks)
+const T6_GENERIC = 'Aapke *3 sawaal* hain?';
+const T6_BOOKING = '*Booking* se pehle Muse aapse poochta hai?';
+const t6Slides = () => [
+  cover({ hook: T6_GENERIC }),
+  { type: 'point', heading: 'BOOKING STEP', body: 'Muse booking se pehle aapse 3 cheezein poochta hai', sourceIds: [], teaser: 'Aage' },
+  { type: 'cta', headline: 'Save karo', sub: null },
+];
+
+test('T6: the generic 7-point question does not displace the answer-linked booking hook on score alone', () => {
+  assert.ok(scoreHook(T6_GENERIC, { kind: 'daily' }).score > scoreHook(T6_BOOKING, { kind: 'daily' }).score, 'on score alone the generic one wins');
+  assert.equal(pickHook(T6_GENERIC, [T6_BOOKING], { kind: 'daily' }).hook, T6_GENERIC, 'the old pick');
+  const picked = pickHookByAnswer(T6_GENERIC, [T6_BOOKING], { kind: 'daily' }, { slides: t6Slides() });
+  assert.equal(picked.hook, T6_BOOKING);
+  assert.equal(picked.nextAction, null);
+  assert.deepEqual(picked.offers.map((o) => o.text), [T6_BOOKING], 'the unanswered one is not offered');
+  assert.equal(picked.offers[0].answerRef.slideId, 'slide-2');
+  assert.equal(picked.hookChoice.chosenBy, 'app');
+  assert.equal(picked.hookChoice.offerId, picked.offers[0].offerId);
+  assert.equal(picked.hookChoice.format, 'image_post');
+});
+
+test('T6: an explicit creator pick survives a re-pick, even a generic one; the others stay offered', () => {
+  const owner = { offerId: 'hk_0123456789ab', chosenBy: 'owner', text: T6_GENERIC, answerRef: null, contentRevision: 3, format: 'image_post', angle: 'problem' };
+  const picked = pickHookByAnswer(T6_BOOKING, [T6_GENERIC], { kind: 'daily' }, { slides: t6Slides(), ownerChoice: owner });
+  assert.equal(picked.hook, T6_GENERIC);
+  assert.deepEqual([picked.hookChoice.chosenBy, picked.hookChoice.text, picked.hookChoice.contentRevision, picked.hookChoice.answerRef], ['owner', T6_GENERIC, 3, null], 'his pick, his revision; its offer is made again for these slides');
+  assert.ok(picked.options.includes(T6_BOOKING), 'the supported one is still offered');
+});
+
+// D-A6-3: his pick is offered again against the new slides, and with his pick standing there is no "add a source" next step.
+test('D-A6-3 his pick is rebuilt against the new slides (new answer link) and keeps its revision', () => {
+  const owner = { offerId: 'hk_0123456789ab', chosenBy: 'owner', text: T6_BOOKING, answerRef: { slideId: 'slide-9', span: [0, 3] }, contentRevision: 3, format: 'image_post', angle: 'problem' };
+  const picked = pickHookByAnswer(T6_GENERIC, [], { kind: 'daily' }, { slides: t6Slides(), ownerChoice: owner, contentRevision: 'new-hash' });
+  assert.equal(picked.hook, T6_BOOKING);
+  assert.equal(picked.hookChoice.answerRef.slideId, 'slide-2');
+  assert.notEqual(picked.hookChoice.offerId, owner.offerId);
+  assert.deepEqual([picked.hookChoice.chosenBy, picked.hookChoice.contentRevision, picked.hookChoice.flag], ['owner', 3, undefined]);
+});
+
+test('D-A6-3 his pick that the new slides no longer answer is flagged payoff_deleted, never changed, and asks for no source', () => {
+  const owner = { offerId: 'hk_0123456789ab', chosenBy: 'owner', text: T6_BOOKING, answerRef: { slideId: 'slide-2', span: [0, 3] }, contentRevision: 3, format: 'image_post', angle: 'problem' };
+  const picked = pickHookByAnswer(T6_GENERIC, [], { kind: 'daily' }, { slides: [cover(), { type: 'cta', headline: 'Save', sub: null }], ownerChoice: owner });
+  assert.equal(picked.hook, T6_BOOKING);
+  assert.deepEqual([picked.hookChoice.answerRef, picked.hookChoice.flag], [null, 'payoff_deleted']);
+  assert.deepEqual([picked.nextAction, picked.line], [null, null], 'he chose it himself: no "add a source"');
+});
+
+// D-A6-6: with no supported hook the cover takes the best answered hook, else the best hook without a figure, else the top score.
+const plainSlides = (body) => [cover(), { type: 'point', heading: 'Booking', body, sourceIds: [], teaser: 'Aage' }, { type: 'cta', headline: 'Save', sub: null }];
+
+test('D-A6-6 no supported hook: the best answered hook covers the post, and the next step is still to add a source', () => {
+  const answeredFigure = 'Booking mein *₹500* bachao';
+  const picked = pickHookByAnswer(T6_GENERIC, [answeredFigure], { kind: 'daily' }, { slides: plainSlides('Booking mein 500 rupaye bachao, seedha') });
+  assert.equal(picked.offers.length, 0);
+  assert.equal(picked.hook, answeredFigure, 'a slide answers it, only its figure has no source');
+  assert.equal(picked.nextAction, 'capture_evidence');
+  assert.equal(picked.hookChoice, null);
+});
+
+test('D-A6-6 no supported hook and none answered: the best hook with no figure covers the post', () => {
+  const figure = '*30 min* ka kaam 30 second mein';
+  const picked = pickHookByAnswer(figure, ['Ye *trick* sab karte hain'], { kind: 'daily' }, { slides: plainSlides('Kuch bilkul aur likha hai') });
+  assert.equal(picked.hook, 'Ye *trick* sab karte hain', 'the other one carries a figure that has no source');
+  assert.equal(picked.nextAction, 'capture_evidence');
+});
+
+test('D-A6-6 every hook has a figure and none is answered: the top score covers the post', () => {
+  const both = ['*30 min* ka kaam 30 second mein', '*45 min* ka kaam 10 second mein'];
+  const picked = pickHookByAnswer(both[0], [both[1]], { kind: 'daily' }, { slides: plainSlides('Kuch bilkul aur likha hai') });
+  assert.equal(picked.hook, pickHook(both[0], [both[1]], { kind: 'daily' }).hook);
+});
+
+test('three offers, one per angle where possible: a result, a problem and a contrast, each linked to its answer', () => {
+  const slides = [
+    cover(),
+    { type: 'point', heading: 'Reply', body: 'Gmail mein Gemini button reply likhta hai, boss ko 2 line ka summary deta hai', sourceIds: [], teaser: 'Aage' },
+    { type: 'point', heading: 'Galti', body: 'Log reply mein context nahi dete, ye galti jawab bigaadti hai', sourceIds: [], teaser: 'Aage' },
+    { type: 'cta', headline: 'Save karo', sub: null },
+  ];
+  const hooks = ['Gemini se reply *2 line* mein?', 'Reply mein ye *galti* karte ho?', 'Gemini button vs *haath* ka reply'];
+  const picked = pickHookByAnswer('Kuch *aur* hi hook', hooks, { kind: 'daily' }, { slides });
+  assert.equal(picked.offers.length, 3);
+  assert.deepEqual(picked.offers.map((o) => o.angle).sort(), ['contrast', 'problem', 'result']);
+  assert.ok(picked.offers.every((o) => o.answerRef && o.supported));
+});
+
+test('an unsupported hook is filtered out of the offers: a figure with no source, or no answering line', () => {
+  const slides = [cover(), { type: 'point', heading: 'Booking', body: 'Booking mein 500 paise bachao, seedha', sourceIds: [], teaser: 'Aage' }, { type: 'cta', headline: 'Save', sub: null }];
+  const picked = pickHookByAnswer('Booking mein *₹500* bachao', ['Booking mein *paise* bachao'], { kind: 'daily' }, { slides });
+  assert.deepEqual(picked.offers.map((o) => o.text), ['Booking mein *paise* bachao']);
+  assert.equal(pickHookByAnswer('Booking mein *₹500* bachao', [], { kind: 'daily' }, { slides, evidence: ['Booking mein ₹500 bachao.'] }).offers.length, 1, 'a source that says it backs the figure');
+});
+
+test('no option has evidence: no offers, the cover keeps its best hook, and the answer says what to do next in plain words', () => {
+  const picked = pickHookByAnswer(T6_GENERIC, ['Ye *trick* sab karte hain'], { kind: 'daily' }, { slides: [cover(), { type: 'cta', headline: 'Save', sub: null }] });
+  assert.equal(picked.nextAction, 'capture_evidence');
+  assert.match(picked.line, /source/i);
+  assert.deepEqual(picked.options, []);
+  assert.equal(picked.hook, T6_GENERIC, 'the post still has a cover hook');
+  assert.equal(picked.hookChoice, null);
 });

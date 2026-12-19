@@ -553,6 +553,8 @@ export const STRINGS = Object.freeze({
       title: 'Pick a hook',
       topic: 'Topic:',
       overTime: 'Longer than the hook time',
+      unsupported: 'No source line backs this hook yet.',
+      noEvidence: 'None of these hooks has a source line behind it. Add the source, then pick again.',
       warn: 'Changing the hook needs a new OK',
       warnWhy: 'Saving this hook needs a new OK.',
       warnScheduled: ' Your scheduled post will stop.',

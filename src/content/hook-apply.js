@@ -14,7 +14,7 @@ import { enqueue } from '../jobs/queue.js';
 export function chooseHookVersion({ db, settings, log }, contentId, index, { note = `Hook changed to option ${index + 1}`, actor = 'owner' } = {}) {
   const version = currentVersion(db, contentId);
   if (!version) throw notFound('Content version');
-  const chosen = chooseHook(version.package, index);
+  const chosen = chooseHook(version.package, index, { chosenBy: 'owner', contentRevision: version.version_no });
   if (!chosen) {
     // The hook already in use: no new version, so the approval stays.
     return { version: version.version_no, unchanged: true, approvalRevoked: false, captionChanged: false, waitingFor: null };

@@ -6,6 +6,7 @@
 import { truncate } from '../core/util.js';
 import { hookCheck, hookLengthCheck, hookOpenerStyleCheck, DEFER_VALUE } from '../qc/hook.js';
 import { chooseHook, opensWithChosenHook } from '../content/hook-choice.js';
+import { isOwnerChoice } from '../content/hook-answer.js';
 
 /**
  * Hook templates. Each entry has:
@@ -63,7 +64,8 @@ const warnedChecks = (pkg) => [hookLengthCheck(pkg), hookCheck(pkg), hookOpenerS
 /**
  * When the AI's recommended hook warns in the hook checks QC runs on scene 1, recommend a sibling hook that passes them
  * instead, and open scene 1 with it. No extra AI call. Returns { data, swap } with swap = { from, to, warned } or null;
- * the input is never mutated, and the same object comes back when nothing changes. Left alone when scene 1 does not
+ * the input is never mutated, and the same object comes back when nothing changes. Left alone when the owner chose the hook
+ * (hookChoice.chosenBy 'owner'), when scene 1 does not
  * start with the whole recommended hook (a switch could not keep hook.matches), when no sibling passes, during a
  * hook-style experiment (a switch would change the arm), and during a hook-angle experiment when no sibling of the same
  * angle passes. Same-angle siblings are tried first.
@@ -71,6 +73,8 @@ const warnedChecks = (pkg) => [hookLengthCheck(pkg), hookCheck(pkg), hookOpenerS
 export function pickPassingHook(data, { experiment = null } = {}) {
   const current = data.hooks?.[data.recommendedHook];
   if (!current || !data.scenes?.[0] || experiment?.variable === 'hook_style') return { data, swap: null };
+  // A hook he chose himself stays, however QC rates it (src/content/hook-answer.js).
+  if (isOwnerChoice(data)) return { data, swap: null };
   if (!opensWithChosenHook(data)) return { data, swap: null };
   const warned = warnedChecks(data);
   if (!warned.length) return { data, swap: null };

@@ -29,9 +29,9 @@
         "frame": { "kind": "take", "url": "/api/takes/ast_face01/frame?t=1", "text": null, "real": true }, "pickId": "pck_lookplan0001" }
     ],
     "hooks": [
-      { "index": 0, "text": "Gemini ab aapka kaam khud karega? Free mein.", "rationale": "Famous name first, then a promise. Same shape as your best video.", "checksPassed": 4, "checksTotal": 4, "chosen": true, "overTime": false },
-      { "index": 1, "text": "Free mein assistant? Gemini ka naya Tasks", "rationale": "Good, but \"assistant\" is vague.", "checksPassed": 3, "checksTotal": 4, "chosen": false, "overTime": false },
-      { "index": 2, "text": "Ye feature India mein aa gaya hai", "rationale": "No name, no problem: weak in the first 2 s.", "checksPassed": 2, "checksTotal": 4, "chosen": false, "overTime": true }
+      { "index": 0, "text": "Gemini ab aapka kaam khud karega? Free mein.", "rationale": "Famous name first, then a promise. Same shape as your best video.", "checksPassed": 4, "checksTotal": 4, "chosen": true, "overTime": false, "answer": "Gemini Tasks ka naya assistant aapka kaam khud karta hai.", "supported": true },
+      { "index": 1, "text": "Free mein assistant? Gemini ka naya Tasks", "rationale": "Good, but \"assistant\" is vague.", "checksPassed": 3, "checksTotal": 4, "chosen": false, "overTime": false, "answer": "Tasks free mein milta hai.", "supported": true },
+      { "index": 2, "text": "Ye feature India mein aa gaya hai", "rationale": "No name, no problem: weak in the first 2 s.", "checksPassed": 2, "checksTotal": 4, "chosen": false, "overTime": true, "answer": null, "supported": false }
     ],
     "hookPick": { "reason": "Famous name first, then a promise. Same shape as your best video.", "undoId": null },
     "looks": [

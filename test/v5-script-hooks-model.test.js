@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { fromLooks } from '../public/v5/features/script/script.data.js';
-import { hookCards, hookNote, needsOk, hookUndoNeedsOk, hookConfirm, hookResult } from '../public/v5/features/script/hooks.model.js';
+import { hookCards, hookNext, hookNote, needsOk, hookUndoNeedsOk, hookConfirm, hookResult } from '../public/v5/features/script/hooks.model.js';
 
 const DATA = JSON.parse(fs.readFileSync(new URL('./fixtures/v5-script-looks.json', import.meta.url), 'utf8')).data;
 const state = (over = {}, approval) => fromLooks({ ...DATA, ...over }, approval);
@@ -84,4 +84,26 @@ test('the models are frozen and leave the state alone', () => {
   const cards = hookCards(s);
   assert.ok(Object.isFrozen(cards) && Object.isFrozen(cards[0]));
   assert.equal(s.hooks[0].chosen, true);
+});
+
+// ---- A6: a hook card shows the line that answers it; an option with no evidence says so, and when none has any, what to do next ----
+const withAnswers = (flags) => DATA.hooks.map((h, i) => ({ ...h, answer: flags[i] ? `Line ${i + 1} answers it.` : null, supported: flags[i] }));
+
+test('hookCards: a card carries its answer line and whether it is supported; data from before this check counts as supported', () => {
+  const cards = hookCards(state({ hooks: withAnswers([true, false, true]) }));
+  assert.deepEqual(cards.map((c) => c.supported), [true, false, true]);
+  assert.equal(cards[0].answer, 'Line 1 answers it.');
+  assert.equal(cards[1].answer, '');
+  assert.deepEqual(cards.map((c) => c.nextAction), [null, 'capture_evidence', null]);
+  assert.equal(cards[1].unsupportedText, 'No source line backs this hook yet.');
+  assert.equal(cards[0].unsupportedText, '');
+  assert.deepEqual(hookCards(state({ hooks: DATA.hooks.map(({ answer, supported, ...old }) => old) })).map((c) => c.supported), [true, true, true], 'old answers have no field: nothing is flagged');
+});
+
+test('hookNext: when no hook has evidence the panel says what to do next; one supported hook is enough to say nothing', () => {
+  assert.deepEqual(hookNext(state({ hooks: withAnswers([false, false, false]) })), { action: 'capture_evidence', line: 'None of these hooks has a source line behind it. Add the source, then pick again.' });
+  assert.equal(hookNext(state({ hooks: withAnswers([false, true, false]) })), null);
+  assert.equal(hookNext(state({ hooks: DATA.hooks.map(({ answer, supported, ...old }) => old) })), null, 'no field from the server: no next step');
+  assert.equal(hookNext(state()), null, 'the fixture has two supported hooks');
+  assert.equal(hookNext(state({ hooks: [] })), null, 'no hooks: the empty line is shown instead');
 });
