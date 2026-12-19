@@ -14,7 +14,7 @@ import { chatReplyHtml } from './studio-chat-reply.js';
 
 const KIND = { face: 'Your face', page: 'Real page', quote: 'Quote card', big: 'Big value', rules: 'Rules list', timeline: 'Timeline', access: 'Access map', end: 'Closing question', own: 'Your recording', stock: 'Stock clip', ai: 'AI clip' };
 const SHOW = { half: 'half screen', full: 'full screen', face: 'your face' };
-const PROOF = { quoted: ['pass', 'in the source'], partial: ['warn', 'not all in the source'], unchecked: ['manual', 'no saved source text'], nothing_to_check: ['', 'no figures or dates'] };
+const PROOF = { quoted: ['pass', 'in the source'], partial: ['warn', 'not all in the source'], review: ['warn', 'the source says something else'], unchecked: ['manual', 'no saved source text'], nothing_to_check: ['', 'no figures or dates'] };
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Every word a card puts on screen, so nothing reaches the video unread.
@@ -31,7 +31,7 @@ const motionLine = (m) => [({
 
 function factsStep(sb) {
   const f = sb.facts;
-  const toCheck = f.claims.filter((c) => c.status === 'partial').length + f.dates.length + f.quotes.filter((q) => q.status === 'not_in_source').length;
+  const toCheck = f.claims.filter((c) => c.status === 'partial' || c.status === 'review').length + f.dates.length + f.quotes.filter((q) => q.status === 'not_in_source').length;
   const unchecked = f.claims.filter((c) => c.status === 'unchecked').length;
   const [tone, note] = !f.claims.length ? ['good', 'advice only'] : toCheck ? ['warn', `${toCheck} to check`] : unchecked ? ['', `${unchecked} without source text`] : ['good', 'all in the sources'];
   return { id: 'facts', title: 'Facts', tone, note };
@@ -87,6 +87,8 @@ function factsHtml(sb) {
     const [tone, label] = PROOF[p.status] ?? ['', p.status];
     return html`<li>${tone ? badge(tone, label) : html`<span class="badge">${label}</span>`} <strong>${p.claimId}</strong> ${claim(p.claimId)?.text ?? ''}
       ${p.missing.length && p.status === 'partial' ? html`<div class="help">Not in its source: ${p.missing.join(', ')} — check it, then fix the script or the source.</div>` : ''}
+      ${p.notes?.length ? html`<div class="help">Said in words, found as digits: ${p.notes.map((n) => n.text).join(', ')} — listen to the take and check they match the source.</div>` : ''}
+      ${p.review?.length ? html`<div class="help">Its sentence says something else: ${p.review.map((r) => `${r.text} (${r.why})`).join('; ')} — change the script to match the source, or link a source that says it.</div>` : ''}
       ${p.quote ? html`<div class="help">${p.sourceId}: "${p.quote}"</div>` : ''}</li>`;
   })}</ul>
   ${sb.facts.dates.length ? html`<div class="alert warn small"><span><strong>The sources give different dates:</strong> ${sb.facts.dates.map((x) => `${x.claimId} says ${x.said}; ${x.sources.map((s) => `${s.publisher}: ${s.date}`).join(', ')}`).join(' · ')} — say which source gives which date, or use the primary source's.</span></div>` : ''}
