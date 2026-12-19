@@ -20,7 +20,8 @@ function screensView(m, busy) {
   // The picture and the play buttons sit with each box; playing a moment changes nothing, so they stay on while approving.
   const shot = (s) => (s.picture ? html`<img class="ap-shot" src="${s.picture}" alt="${fmt(A.picture, { name: s.name })}" loading="lazy">` : '');
   const plays = (s) => (s.moments.length ? html`<p class="ap-at">${s.moments.map((x) => html`<button type="button" class="btn ap-seek" data-seek="${x.t}">${fmt(A.seek, { time: x.label })}</button>`)}</p>` : '');
-  const one = (s) => html`<div class="ap-screen">${shot(s)}${tick('data-screen', s.key, s.checked, busy, text(s))}${plays(s)}</div>`;
+  // A group named after the screen, so a screen reader tells two "Play from 0:12" buttons apart.
+  const one = (s) => html`<div class="ap-screen" role="group" aria-label="${s.name}">${shot(s)}${tick('data-screen', s.key, s.checked, busy, text(s))}${plays(s)}</div>`;
   return html`<fieldset class="ap-group"><legend>${A.screensTitle}</legend><p class="line">${A.screensLook}</p>${m.screens.map(one)}</fieldset>`;
 }
 

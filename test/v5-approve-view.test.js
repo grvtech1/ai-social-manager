@@ -81,5 +81,7 @@ test('each screen shows its picture (a still from this app only) and a button pe
   assert.match(m, /<button type="button" class="btn ap-seek" data-seek="3">Play from 0:03<\/button>/);
   assert.equal((m.match(/data-seek=/g) ?? []).length, 2, 'a screen with no moment has no play button');
   // While approving the boxes are locked, but playing a moment changes nothing, so it stays.
-  assert.doesNotMatch(draw(d, EMPTY_TICKS, { busy: true }), /data-seek="65" disabled/);
+  assert.match(draw(d, EMPTY_TICKS, { busy: true }), /<button type="button" class="btn ap-seek" data-seek="65">Play from 1:05<\/button>/);
+  // Each screen is a group named after it, so two "Play from" buttons are told apart by a screen reader.
+  assert.match(m, /<div class="ap-screen" role="group" aria-label="tab &lt;x&gt;.png">/);
 });

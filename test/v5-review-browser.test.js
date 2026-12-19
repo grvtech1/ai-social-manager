@@ -56,6 +56,7 @@ test('Review: the exact video first, plain checks, keyboard only, and nothing bu
     await page.wait('Math.abs(document.querySelector(".review-video").currentTime - 0.5) < 0.2 || document.querySelector(".review-video").currentTime > 0.5');
     assert.equal(await page.evalJs('document.activeElement?.classList.contains("review-video")'), true, 'the video has the focus');
     assert.ok(await page.evalJs('document.querySelector(".ap-seek").getBoundingClientRect().height') >= 44, 'the play button is 44 px');
+    assert.deepEqual(page.writes(), [], 'playing a moment sends nothing');
     await page.evalJs('document.querySelector(".review-video").pause(); document.querySelector(".ap-at").remove()');
     await page.guards(width);
     assert.ok(page.calls.some(([, u]) => u.includes('/api/content/')), 'the spy sees the page load');
