@@ -10,7 +10,7 @@ import { bandView, promptView, looksView, boardView, boardErrorView } from './ho
 import { loadPreflight, startVideo } from './home.api.js';
 import { loadResults } from '../results/results.api.js';
 import { nextStep } from './next.model.js';
-import { blockView } from './block.view.js';
+import { nextView, numbersView } from './block.view.js';
 import { icon } from '../../ui/icons.js';
 import { createRedraw } from '../../core/redraw.js';
 
@@ -18,7 +18,7 @@ const H = STRINGS.home;
 const made = new Map(); // title -> topic id whose start failed (see startVideo)
 
 export async function mount(view) {
-  view.innerHTML = '<div class="wrap"><div id="band-slot"></div><div id="prompt-slot"></div><div id="looks-slot"></div><div id="board-slot"></div><div id="block-slot"></div></div>';
+  view.innerHTML = '<div class="wrap"><div id="band-slot"></div><div id="prompt-slot"></div><div id="looks-slot"></div><div id="board-slot"></div><section class="results hb" aria-labelledby="hb-next-h"><div id="next-slot"></div><div id="numbers-slot"></div></section></div>';
   const $ = (id) => view.querySelector(`#${id}`);
   $('prompt-slot').innerHTML = String(promptView());
   $('looks-slot').innerHTML = String(looksView(LOOKS));
@@ -61,7 +61,8 @@ export async function mount(view) {
   let numbers; // undefined while loading, then { failed } or { failed: false, summary }
   let numbersAt = 0;
   let numbersAsked = false;
-  const block = createRedraw($('block-slot'), document);
+  const drawNext = createRedraw($('next-slot'), document);
+  const drawNumbers = createRedraw($('numbers-slot'), document);
   function drawBlock() {
     const { snapshot } = appData.store.get();
     if (!snapshot) return;
@@ -74,14 +75,14 @@ export async function mount(view) {
         drawBlock();
       });
     }
-    const next = nextStep(buildBoard(snapshot.videos, { limit: Infinity }), snapshot.needsYouIds);
+    drawNext(String(nextView(nextStep(buildBoard(snapshot.videos, { limit: Infinity }), snapshot.needsYouIds, snapshot.videos))));
     try {
-      block(String(blockView({ next, numbers, now: numbersAt })));
+      drawNumbers(String(numbersView(numbers, numbersAt)));
     } catch (err) {
       // A reply that passed the shape check but cannot be drawn: the board stays, the numbers say they failed.
       console.error('Home numbers could not be drawn', err);
       numbers = Object.freeze({ failed: true });
-      block(String(blockView({ next, numbers, now: numbersAt })));
+      drawNumbers(String(numbersView(numbers, numbersAt)));
     }
   }
   $('board-slot').addEventListener('click', (ev) => {

@@ -90,7 +90,7 @@ export const STRINGS = Object.freeze({
         record: 'The script for {title} is ready.',
         review: '{title} needs your check.',
         ready: '{title} is ready to post.',
-        fix: 'A post of {title} needs one tap from you.',
+        fix: '{title} needs one tap from you.',
       }),
       nothing: 'Nothing needs you right now.',
       numbers: 'Your numbers',

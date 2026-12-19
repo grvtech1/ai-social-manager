@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextStep, NEED_STAGES } from '../public/v5/features/home/next.model.js';
 import { YOU_STAGES } from '../public/v2/shared/status-model.js';
-import { blockView } from '../public/v5/features/home/block.view.js';
+import { nextView, numbersView } from '../public/v5/features/home/block.view.js';
 import { ranksView, defaultPlatform, outcomesView } from '../public/v5/features/results/results.view.js';
 import { STRINGS } from '../public/v5/strings/en.js';
 
@@ -29,7 +29,14 @@ test('Next is the first board row that needs him, left to right and newest first
   assert.deepEqual(nextStep(b, ['m1', 'r1']), { kind: 'review', id: 'm1', title: 'Clip m1', lang: '', to: 'review' });
   assert.deepEqual(nextStep(b, ['r1']), { kind: 'ready', id: 'r1', title: 'Clip r1', lang: '', to: 'post' });
   assert.equal(nextStep(b, []), null, 'nothing needs him');
-  assert.equal(nextStep(b, ['gone']), null, 'an id not on the board is not invented');
+  assert.equal(nextStep(b, ['gone']), null, 'an id not on the board or in the videos is not invented');
+});
+
+test('a video that needs him but is not on the board (a cancelled video with a failed post) is still Next, and opens Post', () => {
+  const b = board({ scripts: [row('s1', 'writing')] });
+  const videos = [{ id: 'c1', title: 'Gone & back', lang: 'hi-Latn', state: 'cancelled' }];
+  assert.deepEqual(nextStep(b, ['c1'], videos), { kind: 'fix', id: 'c1', title: 'Gone & back', lang: 'hi-Latn', to: 'post' });
+  assert.equal(nextStep(b, ['zz'], videos), null);
 });
 
 test('a posted video with an upload that needs one tap is a "fix" step that opens Post; a record step without an edit opens Script', () => {
@@ -44,16 +51,18 @@ test('the stages that need him are the shared "needs you" stages', () => {
 });
 
 test('the Next sentence links the title, escaped, and says plainly when nothing needs him', () => {
-  const s = String(blockView({ next: { kind: 'review', id: 'a b', title: 'Tom & <Jerry>', lang: 'hi-Latn', to: 'review' }, numbers: { failed: true }, now }));
+  const s = String(nextView({ kind: 'review', id: 'a b', title: 'Tom & <Jerry>', lang: 'hi-Latn', to: 'review' }));
   assert.match(s, /<a class="vl" href="#\/review\/a%20b" lang="hi-Latn">Tom &amp; &lt;Jerry&gt;<\/a>/);
   assert.match(s, /<p class="hb-next"><a [^>]+>Tom &amp; &lt;Jerry&gt;<\/a> needs your check\.<\/p>/);
   for (const kind of ['record', 'review', 'ready', 'fix']) assert.ok(B.next[kind].includes('{title}'), `${kind} names the video`);
-  assert.ok(text(String(blockView({ next: null, numbers: { failed: true }, now }))).includes(B.nothing));
+  assert.ok(text(String(nextView(null))).includes(B.nothing));
+  // A one-tap fix can be a failed render (no post at all) or a failed post: the words fit both.
+  assert.doesNotMatch(B.next.fix, /post/i);
 });
 
 test('the numbers say quietly that they are loading, failed or not there yet: no alert, no button, no second Results link', () => {
   for (const [numbers, words] of [[undefined, T.loading], [{ failed: true }, B.failed], [{ summary: { posts: [], byTopic: [], byOpening: [] } }, T.afterFirst]]) {
-    const s = String(blockView({ next: null, numbers, now }));
+    const s = String(numbersView(numbers, now));
     assert.ok(text(s).includes(words), words);
     assert.doesNotMatch(s, /role="alert"|<button|href="#\/results"/);
   }
@@ -63,7 +72,7 @@ test('with posts: the best and worst of the last 7 days and the outcome row are 
   const posts = [...Array.from({ length: 7 }, (_, i) => post(i, 'instagram', 100 * (i + 1), 2 + (i % 4))), post(9, 'youtube', 50, 3)];
   const platform = defaultPlatform(posts, now);
   assert.equal(platform, 'instagram');
-  const s = String(blockView({ next: null, numbers: { summary: { posts, byTopic: [], byOpening: [] } }, now }));
+  const s = String(numbersView({ summary: { posts, byTopic: [], byOpening: [] } }, now));
   assert.ok(s.includes(String(ranksView(posts, now, platform))), 'same best and worst as Results');
   assert.ok(s.includes(String(outcomesView(posts, now))), 'same outcome row as Results');
   assert.ok(text(s).includes(B.week.replace('{platform}', 'Instagram')));

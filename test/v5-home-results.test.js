@@ -35,11 +35,20 @@ test('Home block: numbers after the board, never why-views, and a quiet line whe
   // 2. The board draws, then the numbers are asked for once (let through) and drawn below it.
   await page.wait('document.querySelector(".board") !== null');
   for (let i = 0; i < 100 && !held.length; i += 1) await sleep(100);
+  // While the numbers load, his keyboard is on the Next link: their arrival does not take the focus away.
+  await page.wait('document.querySelector(".hb-next a") !== null');
+  await page.evalJs('document.querySelector(".hb-next a").focus()');
   for (const p of held.splice(0)) await page.send('Fetch.continueRequest', { requestId: p.requestId });
   await page.wait('document.querySelector(".hb .res-outcomes, .hb .res-note:not([role])") !== null');
+  assert.equal(await page.evalJs('document.activeElement?.closest(".hb-next") !== null'), true, 'the Next link keeps the focus');
   assert.equal(asked(page, '/api/analytics/summary'), 1, 'one numbers request');
   assert.equal(await page.evalJs('!!(document.querySelector(".board").compareDocumentPosition(document.querySelector(".hb")) & Node.DOCUMENT_POSITION_FOLLOWING)'), true, 'the block sits below the board');
-  assert.match(await page.evalJs('document.querySelector(".hb").innerText'), new RegExp(`${B.nextTitle}`));
+  // The seed has videos in review, so Next links one of them, the way the board would open it.
+  assert.match(await page.evalJs('document.querySelector(".hb-next a")?.getAttribute("href") ?? ""'), /^#\/(?:script|edit|make|review|post)\/[\w%-]+$/);
+  // The app refreshes its videos by itself: the numbers are still asked for only once on this visit.
+  await page.evalJs('window.dispatchEvent(new Event("focus")); document.dispatchEvent(new Event("visibilitychange"))');
+  await sleep(3000);
+  assert.equal(asked(page, '/api/analytics/summary'), 1, 'still one numbers request');
   for (const width of [390, 1440]) { await page.size(width); await page.guards(width); }
 
   // 3. The numbers fail: the board is still there and works, the block says so quietly (no alert, no button).
