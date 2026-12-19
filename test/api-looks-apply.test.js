@@ -91,7 +91,13 @@ function setup({ presenter = FACE, points = POINTS } = {}) {
       return applyPlan(db, { contentId: id, versionId: version.id, entries: [{ lineId, look, reason: '', textHash: lineHash(scene.narration), words: wordsOf(scene.narration), rev }], source: 'owner', actor: 'owner', replaceOwner: true });
     },
     revs: async () => Object.fromEntries((await call(router, 'GET', `/api/content/${id}/make`)).body.data.lines.map((l) => [l.lineId, l.rev])),
-    apply: async (body, o) => call(router, 'POST', `/api/content/${id}/looks/apply`, body === undefined ? { revs: await api.revs() } : body, o),
+    // The page sends the version it showed together with the revs it showed; here the "page" has just loaded both (so a test that makes
+    // a new version in between and then applies again is a reloaded page). { raw: true } sends the body exactly as given.
+    apply: async (body, o) => {
+      const sent = body === undefined ? { revs: await api.revs() } : body;
+      const withVersion = !o?.raw && sent && typeof sent === 'object' && !Array.isArray(sent) && 'revs' in sent && !('versionId' in sent);
+      return call(router, 'POST', `/api/content/${id}/looks/apply`, withVersion ? { ...sent, versionId: currentVersion(db, id).id } : sent, o);
+    },
     versions: () => db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', id).n,
     renders: () => db.all("SELECT * FROM jobs WHERE type = 'content.render' ORDER BY created_at, rowid"),
     makeScreenReady: (lineId = 'ctx', versionId, opts) => makeScreenReady(f, lineId, versionId, opts),
@@ -188,7 +194,7 @@ test('the body is strict: revs are needed, no other key, confirm is true or fals
   const f = await readyVideo();
   const revs = await f.revs();
   for (const body of [{}, { revs, extra: 1 }, { revs, confirm: 'yes' }, { revs: { hook: 'x' } }, { revs: [1] }, { revs: { hook: -1 } }]) {
-    await refused(f, body, 422);
+    await refused(f, body, 422, undefined, { raw: true });
   }
   assert.equal((await f.apply({ revs, confirm: false })).status, 202);
 });
@@ -316,7 +322,7 @@ test('a video from his recording is not made shot by shot: 409 not_make_video; a
   const r = recordingVideo();
   const router = createRouter();
   registerLooksMake(router, { db: r.db, getSettings: () => r.settings, secrets: { has: () => false }, log: quiet }, { checks: () => OK_CHECKS, deps: SIGNAL_DEPS });
-  const reply = await call(router, 'POST', `/api/content/${r.id}/looks/apply`, { revs: {} });
+  const reply = await call(router, 'POST', `/api/content/${r.id}/looks/apply`, { revs: {}, versionId: currentVersion(r.db, r.id)?.id });
   assert.equal(reply.status, 409);
   assert.equal(reply.body.error.code, 'not_make_video');
   assert.equal((await call(router, 'POST', '/api/content/nope/looks/apply', { revs: {} })).status, 404);
@@ -344,7 +350,8 @@ test('a Real screen shot whose capture is gone from the video: 409 no_page_for_l
 async function direct(f, body, beforeWrite) {
   const ctx = { db: f.db, settings: f.settings, dataDir: paths.data, secrets: { has: () => false }, log: quiet };
   const revs = new Map(Object.entries(await f.revs()));
-  return applyLooksToVideo(ctx, f.id, { revs, ...body }, { checks: OK_CHECKS, deps: SIGNAL_DEPS, beforeWrite });
+  const versionId = currentVersion(f.db, f.id).id; // read with the revs: what the screen showed
+  return applyLooksToVideo(ctx, f.id, { revs, versionId, ...body }, { checks: OK_CHECKS, deps: SIGNAL_DEPS, beforeWrite });
 }
 
 test('a video that starts uploading after every outer check is refused inside the write: 409 ended, nothing written', async () => {

@@ -168,7 +168,8 @@ function clipVideo(clips = ['s2'], mutate = undefined) {
   for (const id of f.lineIds) setOwnerLook(f.ctx, f.item.id, id, { look: clips.includes(id) ? 'clip' : 'face', rev: 0 });
   return f;
 }
-const applyNow = (f) => applyLooksToVideo(withToken(f), f.item.id, { confirm: false }, { checks: OK_CHECKS, deps: SIGNAL_DEPS });
+// The page sends the version it showed; here the "page" has just loaded the current one.
+const applyNow = (f) => applyLooksToVideo(withToken(f), f.item.id, { confirm: false, versionId: currentVersion(f.db, f.item.id).id }, { checks: OK_CHECKS, deps: SIGNAL_DEPS });
 
 test('Next: Post puts the made clip into the video: one version, one render, the clip on its line, the AI disclosure set', async () => {
   const f = clipVideo();

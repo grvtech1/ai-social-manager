@@ -141,6 +141,22 @@ function answerFor(key, ctx) {
   return { available: first.state === 'bad' ? false : null, reason: first.reason, fix: first.fix, waits: first.waits };
 }
 
+/**
+ * What each look CAN do, apart from whether it can be made on this PC now (P01 A2): canPreview = it has a shot maker (signals
+ * .shotAdapters, default SHOT_ADAPTERS); canApply = Next: Post can put it into the video (VIDEO_LOOKS). limit 'preview_only' =
+ * a preview can be made but it cannot go into the video (3D and Paper drawing today), said before any job is spent.
+ *   looksCapabilities({ signals, looks? }) -> frozen { [key]: { canPreview, canApply, limit: 'preview_only' | null } }
+ */
+export function looksCapabilities({ signals, looks }) {
+  const makers = Array.isArray(signals?.shotAdapters) ? signals.shotAdapters : SHOT_ADAPTERS;
+  const keys = (looks ?? LOOK_KEYS).map((l) => (typeof l === 'string' ? l : l?.key));
+  return Object.freeze(Object.fromEntries(keys.map((key) => {
+    const canPreview = makers.includes(key);
+    const canApply = VIDEO_LOOKS.includes(key);
+    return [key, Object.freeze({ canPreview, canApply, limit: canPreview && !canApply ? 'preview_only' : null })];
+  })));
+}
+
 export function looksAvailability({ checks, settings, signals, looks }) {
   const keys = (looks ?? LOOK_KEYS).map((l) => (typeof l === 'string' ? l : l?.key));
   const ctx = { checks, settings, signals };

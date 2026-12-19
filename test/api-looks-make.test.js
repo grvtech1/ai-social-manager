@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
-import { createContentItem } from '../src/content/store.js';
+import { createContentItem, currentVersion } from '../src/content/store.js';
 import { createRouter, createGuard, fail } from '../src/web/http.js';
 import { registerLooks } from '../src/web/api-looks.js';
 import { registerAiPicks } from '../src/web/api-ai-picks.js';
@@ -51,13 +51,16 @@ function setup({ presenter, mutate, settingsPatch = {}, checks = OK_CHECKS, deps
   registerLooksMake(router, ctx, { checks: typeof checks === 'function' ? checks : () => checks, deps });
   const id = f.item.id;
   const url = (p = '') => `/api/content/${id}${p}`;
+  // The page sends the version it showed with every Mix; here the "page" has just loaded the current one.
+  const withVersion = (body) => (body && typeof body === 'object' && !Array.isArray(body) && 'mode' in body && !('versionId' in body) ? { ...body, versionId: currentVersion(f.db, id)?.id } : body);
   return {
     ...f,
     router,
     id,
     url,
     get: (p = '/make', o) => call(router, 'GET', url(p), undefined, o),
-    mix: (body, o) => call(router, 'POST', url('/looks/mix'), body, o),
+    mix: (body, o) => call(router, 'POST', url('/looks/mix'), withVersion(body), o),
+    mixRaw: (body, o) => call(router, 'POST', url('/looks/mix'), body, o), // exactly the body given: for the bodies that must be refused
     plan: () => call(router, 'POST', url('/looks/plan'), {}),
     undo: (pickId) => call(router, 'POST', `/api/ai-picks/${pickId}/undo?content=${id}`, {}),
     rows: () => listRows(f.db, id),
@@ -78,7 +81,7 @@ test('GET /make: the { ok, data, error } envelope and the keys the Make screen r
   assert.deepEqual(Object.keys(reply.body).sort(), ['data', 'error', 'ok']);
   assert.deepEqual([reply.body.ok, reply.body.error], [true, null]);
   const d = reply.body.data;
-  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shots', 'state', 'unplanned', 'voice']);
+  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
   assert.equal(d.lines.length, f.lineIds.length);
   assert.deepEqual(d.looks.map((l) => l.key), LOOK_KEYS);
   assert.deepEqual(d.item.id, f.id);
@@ -145,27 +148,27 @@ test('Mix: 201 { lines, pickId, skipped, notes }; every line gets a look, no two
   assert.ok(reply.body.data.skipped.some((s) => s.look === 'clip') && reply.body.data.skipped.every((s) => /left out/.test(s.reason)));
 });
 
-test('Mix: no revs sent is allowed (the screen just opened); an unplanned script is planned and mixed as ONE pick', async () => {
+test('Mix right after the screen opened (every line still rev 0): an unplanned script is planned and mixed as ONE pick', async () => {
   const f = setup();
   assert.equal(f.rows().length, 0);
-  const reply = await f.mix({ mode: 'mix' });
+  const reply = await f.mix({ mode: 'mix', revs: await f.revsNow() });
   assert.equal(reply.status, 201);
   assert.equal(f.picks().length, 1, 'plan + mix is one pick');
   assert.equal(f.rows().length, f.lineIds.length);
-  assert.equal(f.picks()[0].reason, 'Mixed so no two shots look the same.');
+  assert.equal(f.picks()[0].reason, 'Mixed the looks so neighbouring shots differ where they can.');
   assert.deepEqual([f.picks()[0].kind, f.picks()[0].actor, f.picks()[0].target], ['look', 'ai', 'looks']);
 });
 
 test('Mix: writes only line_looks and the one pick: no version, no job, no render; approval untouched', async () => {
   const f = setup();
   const before = approvalState(f.db, f.id);
-  await f.mix({ mode: 'mix' });
+  await f.mix({ mode: 'mix', revs: await f.revsNow() });
   assert.equal(approvalState(f.db, f.id), before);
 });
 
 test('Mix: the same input twice gives the same looks, and the second one writes nothing new', async () => {
   const f = setup();
-  const first = await f.mix({ mode: 'mix' });
+  const first = await f.mix({ mode: 'mix', revs: await f.revsNow() });
   const rows = JSON.stringify(f.rows());
   const second = await f.mix({ mode: 'mix', revs: await f.revsNow() });
   assert.equal(second.status, 201);
@@ -188,7 +191,7 @@ test('Mix: his own picks are locked and kept exactly as they are; the rest is mi
 
 test('Mix then Undo (P1B) puts every line back, deep-equal: after a plan, and from a script with no looks', async () => {
   const fresh = setup();
-  const reply = await fresh.mix({ mode: 'mix' });
+  const reply = await fresh.mix({ mode: 'mix', revs: await fresh.revsNow() });
   const undone = await fresh.undo(reply.body.data.pickId);
   assert.equal(undone.status, 200, JSON.stringify(undone.body));
   assert.deepEqual(fresh.rows(), [], 'a script that had no looks has none again');
@@ -225,7 +228,7 @@ test('Mix never writes Paper drawing, even when Paper drawing can be made', asyn
   });
   const state = (await f.get()).body.data;
   assert.equal(state.availability.riso.available, true, 'the test set-up makes Paper drawing available');
-  const reply = await f.mix({ mode: 'mix' });
+  const reply = await f.mix({ mode: 'mix', revs: await f.revsNow() });
   assert.equal(reply.status, 201);
   assert.ok(!looksOf(reply).includes('riso'));
   assert.ok(f.rows().every((r) => r.look !== 'riso'));
@@ -238,7 +241,7 @@ test('Mix never writes 3D while 3D cannot go into the video, even when 3D can be
   });
   const state = (await f.get()).body.data;
   assert.equal(state.availability['3d'].available, true, 'the test set-up makes 3D available');
-  const reply = await f.mix({ mode: 'mix' });
+  const reply = await f.mix({ mode: 'mix', revs: await f.revsNow() });
   assert.equal(reply.status, 201);
   assert.ok(!looksOf(reply).includes('3d'));
   assert.ok(f.rows().every((r) => r.look !== '3d'));
@@ -297,7 +300,7 @@ test('One look "Your face" on a full AI video is a 409 (it has no face video)', 
 
 test('Mix on a full AI video with no looks yet: the plan it starts from has no face, and no line ends as Your face', async () => {
   const f = setup({ presenter: null });
-  const reply = await f.mix({ mode: 'mix' });
+  const reply = await f.mix({ mode: 'mix', revs: await f.revsNow() });
   assert.equal(reply.status, 201);
   const looks = looksOf(reply);
   assert.equal(looks.length, f.lineIds.length);
@@ -342,7 +345,7 @@ test('revs that leave a line out, or name a line that is not there, are stale', 
 test('revs: a line id of "__proto__" never pollutes anything; it is just a line that is not there', async () => {
   const f = setup();
   const seen = await f.revsNow();
-  const raw = JSON.stringify({ mode: 'mix', revs: seen }).replace('"revs":{', '"revs":{"__proto__":0,');
+  const raw = JSON.stringify({ mode: 'mix', revs: seen, versionId: currentVersion(f.db, f.id).id }).replace('"revs":{', '"revs":{"__proto__":0,');
   assert.match(raw, /"__proto__":0/);
   const reply = await f.mix(raw);
   assert.deepEqual([reply.status, reply.body.error.message], [409, STALE]);
@@ -381,7 +384,9 @@ test('One look needs the revisions the screen saw: without them it is a 422 and 
   assert.equal(JSON.stringify([f.rows(), f.picks()]), lost, 'the other window\'s pick was not replaced');
   assert.notEqual(lost, before);
   assert.equal((await f.mix({ mode: 'one', look: 'text', revs: await f.revsNow() })).status, 201);
-  assert.equal((await f.mix({ mode: 'mix' })).status, 201, 'Mix may leave revs out: it works from the rows as they are when it writes');
+  const rowsNow = JSON.stringify([f.rows(), f.picks()]);
+  assert.equal((await f.mix({ mode: 'mix' })).status, 422, 'Mix needs the revs too (P01): a Mix with none could undo a pick made in another window');
+  assert.equal(JSON.stringify([f.rows(), f.picks()]), rowsNow, 'a refused Mix writes nothing');
 });
 
 // ---- Mix and the page of each line ----
@@ -390,13 +395,13 @@ const withPageOnLine3 = (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 2 
 
 test('Mix gives Real screen only to a line that has a page to show (the video having a source is not enough)', async () => {
   const none = setup();
-  const noPage = await none.mix({ mode: 'mix' });
+  const noPage = await none.mix({ mode: 'mix', revs: await none.revsNow() });
   assert.equal(noPage.status, 201);
   assert.ok(!looksOf(noPage).includes('screen'), `no line has a page: ${looksOf(noPage)}`);
   assert.ok(noNeighboursEqual(looksOf(noPage)));
 
   const f = setup({ mutate: withPageOnLine3 });
-  const reply = await f.mix({ mode: 'mix' });
+  const reply = await f.mix({ mode: 'mix', revs: await f.revsNow() });
   const looks = looksOf(reply);
   assert.ok(looks.every((look, i) => look !== 'screen' || i === 2), `screen only on the line with the page: ${looks}`);
   assert.ok(noNeighboursEqual(looks));
@@ -461,8 +466,8 @@ test('a reader that failed is not remembered: the next call tries again', async 
 test('the body is strict: unknown keys, a bad mode or look, a look with Mix, no look with One look: 422; bad JSON: 400', async () => {
   const f = setup();
   const bodies = [{ mode: 'mix', extra: 1 }, { mode: 'all' }, {}, { mode: 'one' }, { mode: 'one', look: 'nope' }, { mode: 'mix', look: 'text' }, { mode: 'mix', look: 5 }, [], 'null', '"mix"'];
-  for (const body of bodies) assert.equal((await f.mix(body)).status, 422, JSON.stringify(body));
-  assert.equal((await f.mix('{not json')).status, 400);
+  for (const body of bodies) assert.equal((await f.mixRaw(body)).status, 422, JSON.stringify(body));
+  assert.equal((await f.mixRaw('{not json')).status, 400);
   assert.equal(f.rows().length, 0);
 });
 
@@ -470,19 +475,19 @@ test('a video from his recording is a 409 not_make_video; a video with no script
   const f = recordingVideo();
   const router = createRouter();
   registerLooksMake(router, { db: f.db, getSettings: () => f.settings, secrets: null, log: quiet }, { checks: () => OK_CHECKS, deps: SIGNAL_DEPS });
-  const rec = await call(router, 'POST', `/api/content/${f.id}/looks/mix`, { mode: 'mix' });
+  const rec = await call(router, 'POST', `/api/content/${f.id}/looks/mix`, { mode: 'mix', revs: {}, versionId: currentVersion(f.db, f.id)?.id });
   assert.deepEqual([rec.status, rec.body.error.code], [409, 'not_make_video']);
   assert.match(rec.body.error.message, /recording/);
   const item = createContentItem(f.db, { title: 'No script', series: 'ai-in-30', pillar: 'tutorial' });
-  const none = await call(router, 'POST', `/api/content/${item.id}/looks/mix`, { mode: 'mix' });
+  const none = await call(router, 'POST', `/api/content/${item.id}/looks/mix`, { mode: 'mix', revs: {}, versionId: currentVersion(f.db, item.id)?.id });
   assert.deepEqual([none.status, none.body.error.code], [409, 'conflict']);
-  assert.equal((await call(router, 'POST', '/api/content/cnt_nope/looks/mix', { mode: 'mix' })).status, 404);
-  assert.equal((await call(router, 'POST', '/api/content/bad%20id/looks/mix', { mode: 'mix' })).status, 422);
+  assert.equal((await call(router, 'POST', '/api/content/cnt_nope/looks/mix', { mode: 'mix', revs: {} })).status, 404);
+  assert.equal((await call(router, 'POST', '/api/content/bad%20id/looks/mix', { mode: 'mix', revs: {} })).status, 422);
 });
 
 test('the phone cannot Mix or choose One look (403, nothing written); the phone still reads', async () => {
   const f = setup();
-  const reply = await f.mix({ mode: 'mix' }, { phone: true });
+  const reply = await f.mix({ mode: 'mix', revs: await f.revsNow() }, { phone: true });
   assert.deepEqual([reply.status, reply.body.error.code], [403, 'laptop_only']);
   assert.equal(f.rows().length, 0);
   assert.equal(phoneBlocked('POST', f.url('/looks/mix')), true, 'src/web/phone.js blocks it before the route');

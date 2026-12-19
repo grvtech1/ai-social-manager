@@ -2,14 +2,18 @@
 // each refusal says what to do. Your face and Text card are ready at once (no job, no cost); Real screen queues one shot.render job.
 // Nothing here adds a version, changes a look, takes an approval back or records a pick: a remake only adds a job row.
 //   remakeShot(ctx, contentId, lineId, { look? }, { checks, deps }) -> { status: 200 | 202, data: { shot, job } }
-// 404 unknown video or line; 409 not_make_video / no script, no_look, look_unavailable, shot_job_exists, shot_queue_full, remake_cap, clip_limit (a third AI clip line), clip_run_active (one AI clip at a time).
-import { AppError, notFound } from '../core/errors.js';
+// 404 unknown video or line; 409 not_make_video / no script, no_look, look_unavailable, shot_job_exists, shot_queue_full, remake_cap, clip_limit (a third AI clip line), clip_run_active (one AI clip at a time),
+// capture_required (a demo step with no proof of its own), plays_recording (Real screen on a line that plays his recording).
+import { AppError, conflict, notFound } from '../core/errors.js';
 import { currentVersion } from '../content/store.js';
 import { clipLinesOf, clipRunCounts } from './clip-rows.js';
 import { CLIPS_PER_MIX, REMAKES_PER_VIDEO, WAITING_PER_VIDEO } from './limits.js';
-import { secondsOf } from './line-seconds.js';
+import { CAPTURE_REQUIRED, lineEvidence } from './line-evidence.js';
+import { lineTiming } from './line-seconds.js';
+import { voiceOf } from './make-voice.js';
 import { readEnvironment } from './make-state.js';
-import { scriptVersion } from './mix-service.js';
+import { assertSeenVersion, scriptVersion } from './mix-service.js';
+import { looksView } from './service.js';
 import { adapterFor, shotStatus, startShot } from './shot-render.js';
 import { lineHash } from './text-hash.js';
 import { threeDJobs } from './three-d-jobs.js';
@@ -90,6 +94,35 @@ function madeBefore(db, shot) {
   ));
 }
 
+export const CAPTURE_MESSAGE = (n) => `Capture required. Shot ${n} is a step of a demo with no page or recording of its own.`;
+export const CAPTURE_HINT = 'Add its page or recording on the Script page, or pick another look for this shot.';
+export const RECORDING_HINT = 'Add it again on the Script page, or pick another look for this shot.';
+
+/**
+ * A demo step waiting for its proof gets no shot in any look (nothing is made in its place, nothing is borrowed). A line that plays
+ * his recording has nothing to make in Real screen: the recording goes in as it is, and no page is captured instead.
+ */
+function assertProof(proof, { look, n }) {
+  if (proof?.status === CAPTURE_REQUIRED) throw refuse('capture_required', CAPTURE_MESSAGE(n), CAPTURE_HINT, { shot: n });
+  if (look === 'screen' && proof?.kind === 'recording' && !proof.onDisk) {
+    throw refuse('recording_missing', `Shot ${n}'s screen recording is not on this PC any more.`, RECORDING_HINT, { shot: n });
+  }
+  if (look === 'screen' && proof?.kind === 'recording') {
+    throw refuse('plays_recording', `Shot ${n} plays your screen recording, so there is nothing to make.`, 'It goes into the video as it is.', { shot: n });
+  }
+}
+
+/**
+ * The checks above awaited the PC checks: the line and the version read before them must still be the ones there now (another tab
+ * may have picked a look or mixed meanwhile), else no shot is made for a look the line no longer has. Nothing awaits after this.
+ */
+function assertUnmovedLine(ctx, contentId, { line, versionId }) {
+  const now = looksView(ctx, contentId, { canWrite: true }).lines.find((l) => l.lineId === line.lineId);
+  if (currentVersion(ctx.db, contentId)?.id !== versionId || now?.rev !== line.rev || now?.look !== line.look) {
+    throw conflict('This shot changed while it was checked. Reload.', 'Reload the page to see the latest looks.');
+  }
+}
+
 const summary = (db, shot) => {
   const { state, position, ahead } = shotStatus(db, shot);
   return { lineId: shot.lineId, look: shot.look, state, position, ahead };
@@ -98,24 +131,31 @@ const summary = (db, shot) => {
 export async function remakeShot(ctx, contentId, lineId, body, { checks, deps }) {
   const { db } = ctx;
   scriptVersion(db, contentId);
-  const { view, pkg, availability } = await readEnvironment(ctx, contentId, { canWrite: true, checks, deps });
+  const { view, pkg, versionId, availability } = await readEnvironment(ctx, contentId, { canWrite: true, checks, deps });
   const index = view.lines.findIndex((l) => l.lineId === lineId);
   if (index < 0) throw notFound('Shot');
   const line = view.lines[index];
+  assertUnmovedLine(ctx, contentId, { line, versionId });
   const look = body.look ?? line.look;
   if (!look) throw refuse('no_look', 'This shot has no look yet.', 'Pick a look for it, or press Mix looks for me.');
   const adapter = adapterFor(look);
   const entry = adapter ? adapter.available({ availability }) : { available: false, reason: 'This look is not known.', fix: 'Choose one of the looks in the list.' };
   if (entry.available !== true) throw unavailable(look, entry);
-  const shot = { contentId, versionId: currentVersion(db, contentId).id, lineId, look, textHash: lineHash(line.narration) };
+  // The version the screen showed, checked after the awaited reads and again where the job is queued.
+  assertSeenVersion(currentVersion(db, contentId), body.versionId);
+  assertProof(lineEvidence(db, { contentId, pkg, lines: view.lines }).get(lineId), { look, n: line.n });
+  const shot = { contentId, versionId: body.versionId, lineId, look, textHash: lineHash(line.narration) };
   if (adapter.instant) {
     const started = startShot(ctx, shot);
     return { status: 200, data: { shot: { lineId, look, state: started.state, position: null, ahead: [] }, job: null } };
   }
   return db.tx(() => {
+    assertSeenVersion(currentVersion(db, contentId), body.versionId);
     assertRoom(db, shot);
     if (look === 'clip') assertClipRoom(db, shot, { pkg, n: line.n });
-    const started = startShot(ctx, shot, { seconds: secondsOf(view, index), fresh: madeBefore(db, shot), written: body.shot ?? null });
+    // The length the board shows for this line (measured voice, else script pace): the same one the 3D length check and freshness use.
+    const { seconds } = lineTiming(view, voiceOf(db, ctx.dataDir, contentId, pkg), index);
+    const started = startShot(ctx, shot, { seconds, fresh: madeBefore(db, shot), written: body.shot ?? null });
     // The engine's queue is full (3D): a wait, not a failure. Nothing was queued; the same press may be tried again.
     if (!started.job) return { status: 200, data: { shot: { lineId, look, state: started.state, position: null, ahead: [] }, job: null, wait: started.wait } };
     return { status: 202, data: { shot: summary(db, shot), job: { id: started.job.id, status: started.job.status } } };

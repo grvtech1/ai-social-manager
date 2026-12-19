@@ -2,8 +2,9 @@
 // back); the reads, Mix and One look never add a version, make a job or touch an approval.
 //   GET  /api/content/:id/make              the whole screen in one read (phone allowed: it only reads)
 //   GET  /api/content/:id/looks/estimates   minutes for every look of every line, from his own history (phone allowed)
-//   POST /api/content/:id/looks/mix         { mode: 'mix' } or { mode: 'one', look }, plus { revs } -> 201 { lines, pickId, skipped, notes }
-//   POST /api/content/:id/looks/apply       { revs, confirm? } -> 202 { versionId, job }: the ONE new version of the video (Next: Post)
+//   POST /api/content/:id/looks/mix         { mode: 'mix' } or { mode: 'one', look }, plus { revs, versionId } -> 201 { lines, pickId, skipped, notes }
+//   POST /api/content/:id/looks/apply       { revs, versionId, confirm? } -> 202 { versionId, job }: the ONE new version of the video (Next: Post)
+// versionId = GET Make's versionId: a write from a page that showed another version (or none) is a 409 Reload with nothing written.
 // Mix, One look and Apply are the laptop's job (src/web/phone.js blocks /looks/* writes; checked here too). CSRF and the
 // { ok, data, error } envelope come from the router and the guard.
 import { z } from 'zod';
@@ -21,10 +22,15 @@ const ID = /^[\w-]{1,80}$/;
 const REVS_MAX = 50; // a script has at most 10 lines
 const REVS_MESSAGE = 'Send the revision of each line as a whole number.';
 
+// The script version the screen showed (GET Make's versionId). Optional here so that an older page is told to reload (409 from
+// the service), not that its request is malformed.
+const VersionId = z.string().regex(ID).optional();
+
 const MixBody = z.object({
   mode: z.enum(['mix', 'one']),
   look: z.enum(LOOK_KEYS).optional(),
   revs: z.unknown().optional(), // read by parseRevs: a plain object of line ids, never merged into another object
+  versionId: VersionId,
 }).strict().superRefine((body, issue) => {
   if (body.mode === 'one' && !body.look) issue.addIssue({ code: 'custom', path: ['look'], message: 'One look needs the look to use' });
   if (body.mode === 'mix' && body.look) issue.addIssue({ code: 'custom', path: ['look'], message: 'Mix looks for me takes no look' });
@@ -51,20 +57,20 @@ function parseRevs(raw) {
 function parseMixBody(raw) {
   const parsed = MixBody.safeParse(raw);
   if (!parsed.success) throw invalid('Send mode "mix", or mode "one" with a look from the list', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-  const { mode, look, revs } = parsed.data;
-  // One look replaces every line, his own picks too: without the revisions the screen saw it could silently undo a pick made in another window.
-  if (mode === 'one' && revs === undefined) throw invalid('One look needs the revision of each line the screen showed. Reload the page and try again.');
-  return Object.freeze({ mode, look, revs: parseRevs(revs) });
+  const { mode, look, revs, versionId } = parsed.data;
+  // Mix and One look rewrite lines: without the revisions the screen saw they could silently undo a pick made in another window.
+  if (revs === undefined) throw invalid(`${mode === 'one' ? 'One look' : 'Mix looks for me'} needs the revision of each line the screen showed. Reload the page and try again.`);
+  return Object.freeze({ mode, look, revs: parseRevs(revs), versionId });
 }
 
-const ApplyBody = z.object({ revs: z.unknown(), confirm: z.boolean().optional() }).strict();
+const ApplyBody = z.object({ revs: z.unknown(), confirm: z.boolean().optional(), versionId: VersionId }).strict();
 
 function parseApplyBody(raw) {
   const parsed = ApplyBody.safeParse(raw);
   if (!parsed.success) throw invalid('Send the revision of each line, and confirm true or false', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
   // The looks are put into the video exactly as the screen showed them: without the revisions a pick made in another window could be lost.
   if (parsed.data.revs === undefined) throw invalid('Next: Post needs the revision of each line the screen showed. Reload the page and try again.');
-  return Object.freeze({ revs: parseRevs(parsed.data.revs), confirm: parsed.data.confirm === true });
+  return Object.freeze({ revs: parseRevs(parsed.data.revs), confirm: parsed.data.confirm === true, versionId: parsed.data.versionId });
 }
 
 const idOf = (id) => {

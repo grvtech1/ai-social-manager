@@ -42,3 +42,12 @@ ffmpeg -ss <start> -to <end> -i screen.mp4 -an -c:v libx264 -crf 16 -pix_fmt yuv
 ## 4. Placement & Phone Readability Rules
 - **Verify full-size split frames (`video-review`):** UI text must stay legible on a phone (a tall vertical phone screen shrunk uncropped inside a horizontal half-box becomes unreadable — use `split` + `autozoom.js` tap zoom or `cutaway` full-screen view cleanly clear of the bottom-quarter platform overlay).
 - **Show don't replace:** Never swap a real product demo point with Veo/AI synthetic B-roll (`broll-shots`).
+
+## 5. Demo Steps on the Make Screen (`?ui=3`, `#/make/<id>`)
+A run of consecutive `demo` lines where any line names its own page or recording is one continuous demo (`src/looks/line-evidence.js`). Every step of that run needs its own proof:
+- **Mix looks for me** keeps each step that has its proof on **Real screen**: the same asset, marks and clip in/out. Nothing is borrowed from another line. A recording plays as it is: no page is captured for it. The shots around the demo still vary.
+- **Capture required** shows on a step with no page or recording of its own. No shot is made for it, **Make the rest** skips it and **Next: Post** is refused. To fix it, attach its page or recording (section 3) or pick another look for that shot.
+- A look the creator picks on a real step stays, with a **Source check** note. Watch that the shot still shows what the line says.
+- A Studio media scene counts as its own proof while its file is on this PC. Only a *Real screen recording* or *Real screenshot* makes its run a demo; an illustration does not.
+- **Needs its screen recording again** = the recording's file is gone from this PC. Add it again on the Script page, or pick another look for that shot. **Next: Post** checks this again just before it writes, so a file removed meanwhile is caught too.
+- **Reload** (409) = the page shows an older version of the script. Reload Make before Mix, Make it again or Next: Post; nothing was written.

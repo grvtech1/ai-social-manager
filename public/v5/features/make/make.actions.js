@@ -91,7 +91,7 @@ function shotActions(ctx, run, undoPick) {
   }
   const remake = (lineId) => run('shot', `remake:${lineId}`, async () => {
     const words = typedShot(lineId);
-    const answer = await ctx.calls.remake(ctx.id, lineId, null, words);
+    const answer = await ctx.calls.remake(ctx.id, lineId, null, words, ctx.state.versionId);
     sent(lineId, answer, words);
     ctx.set({ wait: waitOf(lineId, answer) });
   }, () => ({ remaking: lineId, wait: null, ...unmarked(ctx, lineId) }));
@@ -112,14 +112,14 @@ function shotActions(ctx, run, undoPick) {
 /** The whole video: Mix, One look, Undo of a pick, Make the rest, Pick looks for lines with none. */
 function looksActions(ctx, run) {
   const mix = () => run('looks', 'mix', async () => {
-    const a = await ctx.calls.mix(ctx.id, { mode: 'mix', lines: ctx.state.lines });
+    const a = await ctx.calls.mix(ctx.id, { mode: 'mix', lines: ctx.state.lines, versionId: ctx.state.versionId });
     const skipped = Array.isArray(a?.skipped) ? a.skipped.map((s) => String(s?.reason ?? '')).filter(Boolean) : [];
     const notes = Array.isArray(a?.notes) ? a.notes.map(String) : [];
     ctx.set({ oneOpen: false, note: { kind: 'mix', pickId: a?.pickId ?? null, text: M.mixReason, skipped, notes }, ...withSession(ctx, { mixPickId: a?.pickId ?? null }) });
   });
   const oneLook = (look) => run('looks', `one:${look}`, async () => {
-    const a = await ctx.calls.mix(ctx.id, { mode: 'one', look, lines: ctx.state.lines });
-    const label = ctx.state.looks.find((l) => l.key === look)?.label ?? look;
+    const a = await ctx.calls.mix(ctx.id, { mode: 'one', look, lines: ctx.state.lines, versionId: ctx.state.versionId });
+    const label = ctx.state.looks.find((l) => l.key === look)?.name ?? look;
     ctx.set({ oneOpen: false, note: { kind: 'one', pickId: a?.pickId ?? null, text: fmt(M.oneDone, { look: label }) }, ...withSession(ctx, { mixPickId: a?.pickId ?? null }) });
   });
   const undoPick = (pickId) => run('looks', `undo:${pickId}`, async () => {
@@ -134,10 +134,11 @@ function looksActions(ctx, run) {
    */
   const makeRest = () => run('looks', 'rest', async () => {
     let first = null;
+    const { versionId } = ctx.state; // the version the press was made on: a newer one met during the loop is refused, never used
     for (const c of heavyNotMade(ctx.state)) {
       let answer = null;
       try {
-        answer = await ctx.calls.remake(ctx.id, c.lineId);
+        answer = await ctx.calls.remake(ctx.id, c.lineId, null, null, versionId);
       } catch (err) {
         if (err?.code !== 'clip_run_active') first = first ?? err;
       }
@@ -164,7 +165,7 @@ function nextActions(ctx, run) {
   };
   const send = async (confirm) => {
     try {
-      await ctx.calls.apply(ctx.id, { lines: ctx.state.lines, confirm });
+      await ctx.calls.apply(ctx.id, { lines: ctx.state.lines, confirm, versionId: ctx.state.versionId });
     } catch (err) {
       if (err?.code === 'no_page_for_line') markNoPage(err);
       if (err?.code !== 'needs_confirm' || confirm) throw err;

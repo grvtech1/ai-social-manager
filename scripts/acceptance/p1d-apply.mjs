@@ -55,6 +55,8 @@ const applyUrl = (id) => `${looksUrl(id)}/apply`;
 const shotUrl = (id, lineId, tail) => `/api/content/${enc(id)}/shots/${enc(lineId)}/${tail}`;
 const errOf = (res) => `${res.status} ${res.body?.error?.code ?? '-'} "${res.body?.error?.message ?? ''}"`;
 const revsOf = (lines) => Object.fromEntries(lines.map((l) => [l.lineId, l.rev]));
+// The script version GET Make shows now: a Remake or Next: Post write must send it back (the real screen does), else it gets a 409 Reload.
+const versionOf = async (api, id) => (await api('GET', makeUrl(id))).body?.data?.versionId;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // ---- the copy: given, never the live file
@@ -339,7 +341,7 @@ async function runShotJob(S, jobId) {
 /** Makes the Real screen shot of the line: the remake route, then the job. -> an explanation when it cannot be made, else null. */
 async function makeScreenShot(S, target) {
   if (target.kind === 'capture' && freeMb() < MIN_FREE_MB) return `only ${Math.round(freeMb())} MB free on the drive of the temp folder (a capture needs ${MIN_FREE_MB} MB)`;
-  const r = await S.api('POST', shotUrl(target.id, target.lineId, 'remake'), { look: 'screen' });
+  const r = await S.api('POST', shotUrl(target.id, target.lineId, 'remake'), { look: 'screen', versionId: await versionOf(S.api, target.id) });
   if (r.status !== 202 || !r.body?.data?.job?.id) return `POST remake -> ${errOf(r)}`;
   const done = await runShotJob(S, r.body.data.job.id);
   if (done.failure) return `the shot.render job failed after ${done.secs} s: ${done.failure.code} "${done.failure.message}"${done.failure.code === 'screen_capture_failed' ? ' (the page could not be captured from this PC)' : ''}`;
@@ -380,7 +382,7 @@ async function applyCheck(S, kind, target) {
   const renders = renderJobs(db);
   const jobs = jobsCount(db);
   const confirm = target.make.item.approved || target.make.item.scheduled;
-  const r = await api('POST', applyUrl(target.id), { revs: revsOf(target.make.lines), ...(confirm ? { confirm: true } : {}) });
+  const r = await api('POST', applyUrl(target.id), { revs: revsOf(target.make.lines), versionId: await versionOf(api, target.id), ...(confirm ? { confirm: true } : {}) });
   const bad = [];
   if (r.status !== 202 || r.body?.ok !== true) bad.push(`POST apply -> ${errOf(r)}`);
   const now = S.currentVersion(db, target.id);
@@ -427,7 +429,7 @@ async function repeatCheck(S, kind, target) {
   const id = `4. no change (${kind})`;
   const make = (await api('GET', makeUrl(target.id))).body?.data;
   const state = stateOf(db, target.id);
-  const r = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines) });
+  const r = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines), versionId: make.versionId });
   const bad = [];
   const current = S.currentVersion(db, target.id);
   if (r.status !== 202 || r.body?.ok !== true) bad.push(`POST apply -> ${errOf(r)}`);
@@ -445,7 +447,7 @@ const pageIds = (db, id) => db.all("SELECT id FROM assets WHERE kind = 'page_sti
 async function makeAgainRound(S, target, round, bad) {
   const { db, api } = S;
   const had = new Set(pageIds(db, target.id));
-  const r = await api('POST', shotUrl(target.id, target.lineId, 'remake'), { look: 'screen' });
+  const r = await api('POST', shotUrl(target.id, target.lineId, 'remake'), { look: 'screen', versionId: await versionOf(api, target.id) });
   if (r.status !== 202 || !r.body?.data?.job?.id) { bad.push(`round ${round}: POST remake -> ${errOf(r)}`); return null; }
   const jobId = r.body.data.job.id;
   if (parse(db.get('SELECT payload_json FROM jobs WHERE id = ?', jobId).payload_json)?.fresh !== true) bad.push(`round ${round}: the job does not say fresh`);
@@ -459,7 +461,7 @@ async function makeAgainRound(S, target, round, bad) {
   if (shotOf(make, target.lineId)?.state !== 'ready') bad.push(`round ${round}: GET make: the shot is ${JSON.stringify(shotOf(make, target.lineId))}`);
   const versions = versionsOf(db, target.id);
   const confirm = make.item.approved || make.item.scheduled;
-  const a = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines), ...(confirm ? { confirm: true } : {}) });
+  const a = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines), versionId: make.versionId, ...(confirm ? { confirm: true } : {}) });
   if (a.status !== 202 || !a.body?.data?.job) bad.push(`round ${round}: POST apply -> ${errOf(a)}${a.status === 202 ? ', job null (no change)' : ''}`);
   if (versionsOf(db, target.id) !== versions + 1) bad.push(`round ${round}: versions ${versions} -> ${versionsOf(db, target.id)} (exactly one new)`);
   const used = S.currentVersion(db, target.id).package.scenes.find((s) => s.id === target.lineId)?.broll?.assetId;
@@ -556,13 +558,13 @@ async function confirmCheck(S, id) {
   const revs = revsOf(target.make.lines);
   const state = stateOf(db, target.id);
   const versions = versionsOf(db, target.id);
-  const ask = await api('POST', applyUrl(target.id), { revs });
+  const ask = await api('POST', applyUrl(target.id), { revs, versionId: await versionOf(api, target.id) });
   const bad = [];
   if (ask.status !== 409 || ask.body?.error?.code !== 'needs_confirm') bad.push(`without confirm -> ${errOf(ask)}`);
   if (ask.body?.error?.details?.approved !== true || ask.body?.error?.details?.scheduled !== true) bad.push(`details ${JSON.stringify(ask.body?.error?.details)}`);
   if (!/scheduled post will stop/i.test(ask.body?.error?.message ?? '')) bad.push('the warning does not say the scheduled post will stop');
   if (stateOf(db, target.id) !== state) bad.push('the refused call wrote something');
-  const go = await api('POST', applyUrl(target.id), { revs, confirm: true });
+  const go = await api('POST', applyUrl(target.id), { revs, confirm: true, versionId: await versionOf(api, target.id) });
   if (go.status !== 202 || go.body?.ok !== true) bad.push(`with confirm -> ${errOf(go)}`);
   const now = S.currentVersion(db, target.id);
   if (versionsOf(db, target.id) !== versions + 1 || go.body?.data?.versionId !== now.id) bad.push('not exactly one new version');
@@ -587,7 +589,7 @@ async function inFlightCheck(S, id) {
   const bad = [];
   const answers = [];
   for (const body of [{ revs }, { revs, confirm: true }]) {
-    const r = await api('POST', applyUrl(target.id), body);
+    const r = await api('POST', applyUrl(target.id), { ...body, versionId: await versionOf(api, target.id) });
     answers.push(errOf(r));
     if (r.status !== 409 || r.body?.error?.code !== 'post_in_flight') bad.push(`${body.confirm ? 'with' : 'without'} confirm -> ${errOf(r)}`);
     if (r.body?.error?.details?.state !== 'scheduled_remote') bad.push(`details ${JSON.stringify(r.body?.error?.details)}`);
@@ -632,7 +634,7 @@ async function noPageCheck(S, id) {
   try {
     // The page's file is "moved" in the copy's row only (the file itself is never touched); the row is put back right after.
     db.run("UPDATE assets SET path = path || '.moved-by-check-7' WHERE id = ?", asset.id);
-    r = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines) });
+    r = await api('POST', applyUrl(target.id), { revs: revsOf(make.lines), versionId: make.versionId });
   } finally {
     db.run('UPDATE assets SET path = ? WHERE id = ?', asset.path, asset.id); // the page is back for check 3
   }
@@ -660,7 +662,7 @@ async function phoneCheck(S, id) {
   if (target) {
     const make = (await api('GET', makeUrl(target.id))).body?.data;
     const state = stateOf(db, target.id);
-    const w = await phone('POST', applyUrl(target.id), { revs: revsOf(make.lines), confirm: true });
+    const w = await phone('POST', applyUrl(target.id), { revs: revsOf(make.lines), confirm: true, versionId: make.versionId });
     write = errOf(w);
     if (w.status !== 403 || !w.body?.error?.message) bad.push(`phone POST apply -> ${errOf(w)}`);
     if (stateOf(db, target.id) !== state) bad.push('the phone call wrote something');
@@ -676,13 +678,14 @@ async function refusalCheck(S, id) {
   const { api } = S;
   const it = Object.values(S.targets).find((t) => t?.make) ?? S.pool[0];
   const lines = it?.make.lines ?? [];
+  const versionId = it ? await versionOf(api, it.id) : undefined; // so the stale-revs refusal below is about the revs, not the version
   const tries = [
     ['unknown video', 404, null, 'POST', applyUrl('cnt_does_not_exist'), { revs: {} }],
     ['bad video id', 400, null, 'POST', '/api/content/a%5Cb/looks/apply', { revs: {} }],
     ['no revs', 422, null, 'POST', it ? applyUrl(it.id) : applyUrl('x'), {}],
     ['an extra key', 422, null, 'POST', it ? applyUrl(it.id) : applyUrl('x'), { revs: {}, extra: 1 }],
     ['confirm that is not true or false', 422, null, 'POST', it ? applyUrl(it.id) : applyUrl('x'), { revs: {}, confirm: 'yes' }],
-    ['revs that are not the screen', 409, 'conflict', 'POST', it ? applyUrl(it.id) : applyUrl('x'), { revs: revsOf(lines.slice(1)) }],
+    ['revs that are not the screen', 409, 'conflict', 'POST', it ? applyUrl(it.id) : applyUrl('x'), { revs: revsOf(lines.slice(1)), versionId }],
   ];
   if (S.recording) tries.push(['a video from a recording', 409, 'not_make_video', 'POST', applyUrl(S.recording), { revs: {} }]);
   const bad = [];

@@ -72,39 +72,65 @@ function whyPicked({ look, line, label, forced }) {
   return `${label} keeps this line different from the lines next to it.`;
 }
 
-/** The exact search (mix-search.js) over the whole video; the answer lists the mixed lines only. */
-function walk({ lines, candidates, locked, cap }) {
+export const STEP_REASON = 'This step shows its own page or recording.';
+
+/**
+ * The exact search (mix-search.js) over the whole video; the answer lists the mixed lines and the kept steps. A kept step
+ * (`steps`, his picks win) is fixed like his picks, so a match next to it is not charged; a step waiting for its proof keeps its
+ * look (none = nothing can be put there) and is never written.
+ */
+function walk({ lines, candidates, locked, steps, cap }) {
   const keys = candidates.map((l) => l.key);
-  const fixed = lines.map((l) => locked.get(l.lineId) ?? null);
-  const found = searchLooks({ fixed, ranked: lines.map((l) => rankFor(l, keys)), keys, cap, banned: lines.map(notOf) });
-  const assignments = lines.flatMap((line, i) => (fixed[i] || !found.looks[i] ? [] : [{
-    lineId: line.lineId, look: found.looks[i], reason: whyPicked({ look: found.looks[i], line, label: labelFor(found.looks[i]), forced: found.forced[i] }),
-  }]));
-  return { assignments, causes: found.causes, unassigned: found.unassigned };
+  const stepOf = (l) => (locked.has(l.lineId) ? null : steps.get(l.lineId) ?? null);
+  const fixed = lines.map((l) => locked.get(l.lineId) ?? stepOf(l)?.look ?? null);
+  const banned = lines.map((l) => (stepOf(l) ? keys : notOf(l)));
+  const found = searchLooks({ fixed, ranked: lines.map((l) => rankFor(l, keys)), keys, cap, banned });
+  const assignments = lines.flatMap((line, i) => {
+    const step = stepOf(line);
+    if (step) return step.write ? [{ lineId: line.lineId, look: step.look, reason: STEP_REASON }] : [];
+    return fixed[i] || !found.looks[i] ? [] : [{
+      lineId: line.lineId, look: found.looks[i], reason: whyPicked({ look: found.looks[i], line, label: labelFor(found.looks[i]), forced: found.forced[i] }),
+    }];
+  });
+  const waiting = lines.filter((l) => stepOf(l) && !stepOf(l).look).length; // blank on purpose: not "no look could be put there"
+  return { assignments, causes: found.causes, unassigned: found.unassigned - waiting };
 }
 
-/** One note for each cause that is true: his picks, the clip limits, or too few looks that can be made. */
-function notesFor({ keptCount, candidates, causes, unassigned }) {
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+/** Who the matches next to fixed lines are for: his picks, the real steps, or both. */
+const keptFor = (keptCount, stepCount) => (keptCount && stepCount ? 'to keep your picks and the real steps' : stepCount ? 'to keep the real steps' : 'because of the looks you chose');
+
+/** One note for each cause that is true: his picks, the real steps, the clip limits, or too few looks that can be made. */
+function notesFor({ keptCount, stepCount, candidates, causes, unassigned }) {
   const names = listNames(candidates.map((l) => l.label));
   return [
     ...(keptCount > 0 ? [`Kept ${keptCount} you chose.`] : []),
+    ...(stepCount > 0 ? [`Kept ${count(stepCount, 'step', 'steps')} on ${stepCount === 1 ? 'its' : 'their'} own page or recording.`] : []),
     ...(unassigned > 0 && !candidates.length ? ['No look can be made right now, so no line was changed.'] : []),
     ...(unassigned > 0 && candidates.length ? ['Some lines were left as they are because no look could be put there.'] : []),
-    ...(causes.locked ? ['A few neighbouring shots match because of the looks you chose.'] : []),
+    ...(causes.locked ? [`A few neighbouring shots match ${keptFor(keptCount, stepCount)}.`] : []),
     ...(causes.clips ? ['A few neighbouring shots match because AI clips are limited.'] : []),
     ...(causes.fewLooks ? [`Only ${names} can be made now, so some neighbouring shots look the same.`] : []),
   ];
 }
 
-/** Mix: every line he did not pick gets a look; no two neighbours the same when that can be done; never Paper drawing. */
-export function mixLooks({ lines, looks, availability, locked, limits, madeAs }) {
+/**
+ * Mix: every line he did not pick gets a look; neighbours differ where they can; never Paper drawing.
+ * `steps`: [{ lineId, look, write }] the lines whose proof decides their look (line-evidence.js): `look` with write = kept on
+ * its proof (Real screen); write false = left as it is (waiting for a capture, or a source check). His picks win over a step.
+ */
+export function mixLooks({ lines, looks, availability, locked, limits, madeAs, steps = [] }) {
   const lineList = lines ?? [];
   const { candidates, skipped } = candidatesOf({ looks, availability, madeAs });
   const lockedMap = lockedByLine(lineList, locked);
-  const { assignments, causes, unassigned } = walk({ lines: lineList, candidates, locked: lockedMap, cap: limits?.CLIPS_PER_MIX ?? CLIPS_PER_MIX });
+  const stepMap = new Map((steps ?? []).map((s) => [s.lineId, s]));
+  const { assignments, causes, unassigned } = walk({ lines: lineList, candidates, locked: lockedMap, steps: stepMap, cap: limits?.CLIPS_PER_MIX ?? CLIPS_PER_MIX });
   const keptCount = lineList.filter((l) => lockedMap.has(l.lineId)).length;
-  const notes = notesFor({ keptCount, candidates, causes, unassigned });
-  return Object.freeze({ assignments: freezeAll(assignments), skipped: freezeAll(skipped), notes: Object.freeze(notes) });
+  const stepCount = lineList.filter((l) => !lockedMap.has(l.lineId) && stepMap.get(l.lineId)?.write).length;
+  const notes = notesFor({ keptCount, stepCount, candidates, causes, unassigned });
+  // A look kept on real steps is not "left out", even when it cannot be made for other lines (their own proof needs no maker).
+  const kept = new Set(assignments.filter((a) => a.reason === STEP_REASON).map((a) => a.look));
+  return Object.freeze({ assignments: freezeAll(assignments), skipped: freezeAll(skipped.filter((s) => !kept.has(s.look))), notes: Object.freeze(notes) });
 }
 
 function unavailable(look, entry, noFace) {

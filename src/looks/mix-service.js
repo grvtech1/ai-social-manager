@@ -11,6 +11,7 @@ import { currentVersion, getItem } from '../content/store.js';
 import { recordPick } from '../ai-picks/store.js';
 import { VIDEO_LOOKS } from './availability.js';
 import { CLIPS_PER_MIX } from './limits.js';
+import { CAPTURE_REQUIRED, SOURCE_CHECK, lineEvidence } from './line-evidence.js';
 import { applyPlan } from './line-looks.js';
 import { readEnvironment } from './make-state.js';
 import { mixLooks, oneLook } from './mix.js';
@@ -18,7 +19,7 @@ import { planLooks } from './plan.js';
 import { looksView } from './service.js';
 import { lineHash, wordsOf } from './text-hash.js';
 
-export const MIX_REASON = 'Mixed so no two shots look the same.';
+export const MIX_REASON = 'Mixed the looks so neighbouring shots differ where they can.';
 export const ONE_REASON = 'You chose one look for all lines.';
 export const STALE = 'The looks changed in another window. Reload.';
 
@@ -31,6 +32,16 @@ export function scriptVersion(db, contentId) {
     throw new AppError('not_make_video', 'This video starts from your recording, so it is not made shot by shot.', { status: 409, hint: 'Open it in Edit to change it.' });
   }
   return version;
+}
+
+export const OUTDATED = 'This page shows an older version of the script. Reload.';
+
+/**
+ * `versionId` = the script version the screen showed (GET Make's versionId). A change is made only on that version: a newer
+ * version can keep every line's rev, so the revs alone cannot tell. A page that sends no version (an older page) is never trusted.
+ */
+export function assertSeenVersion(version, versionId) {
+  if (typeof versionId !== 'string' || versionId !== version.id) throw conflict(OUTDATED, 'Reload the page to see the latest version.');
 }
 
 /** `revs` (a Map line id -> rev, or null) must be exactly what the screen saw: a line that moved, came or went is stale. */
@@ -50,7 +61,7 @@ function mixLines(version, view) {
   const scenes = new Map(version.package.scenes.map((s) => [s.id, s]));
   const planned = new Map(planLooks({ scenes: version.package.scenes, storyboard: version.package.storyboard ?? null, rows: [], madeAs: view.madeAs }).map((e) => [e.lineId, e.look]));
   return view.lines.map((l) => {
-    const not = scenes.get(l.lineId)?.broll?.kind === 'page' ? [] : ['screen'];
+    const not = ['page', 'recording'].includes(scenes.get(l.lineId)?.broll?.kind) ? [] : ['screen']; // his recording is a real screen too
     return l.look
       ? { lineId: l.lineId, role: l.role, look: l.look, source: l.source, not }
       : { lineId: l.lineId, role: l.role, look: planned.get(l.lineId) ?? null, source: planned.has(l.lineId) ? 'ai' : null, not };
@@ -64,14 +75,40 @@ const forMix = (availability) => Object.freeze(Object.fromEntries(Object.entries
   key, VIDEO_LOOKS.includes(key) || entry?.available !== true ? entry : Object.freeze({ ...entry, available: false, reason: NOT_IN_VIDEO }),
 ])));
 
+/**
+ * The steps of a continuous demo, resolved before the search (line-evidence.js): a step with its proof is kept on Real screen;
+ * a step waiting for its proof, or that needs a source check, is left as it is. Never another line's page.
+ */
+function stepsOf(evidence, lines) {
+  return lines.flatMap((l) => {
+    const e = evidence.get(l.lineId);
+    if (!e?.required || e.kind === 'media') return []; // his media plays as it is: Mix treats the line as before
+    return [e.status === 'ok' ? { lineId: l.lineId, look: 'screen', write: true } : { lineId: l.lineId, look: l.look ?? null, write: false }];
+  });
+}
+
 /** What each mode writes: the rule's answer and how it is written. */
-function choose(mode, { version, view, body, availability }) {
+function choose(mode, { version, view, body, availability, evidence }) {
   if (mode === 'one') {
     const result = oneLook({ lines: view.lines.map((l) => ({ lineId: l.lineId })), look: body.look, availability, madeAs: view.madeAs });
     return { result, write: { source: 'owner', actor: 'owner', replaceOwner: true }, rowReason: () => '', pickReason: ONE_REASON };
   }
-  const result = mixLooks({ lines: mixLines(version, view), availability: forMix(availability), locked: [], limits: { CLIPS_PER_MIX }, madeAs: view.madeAs });
+  const lines = mixLines(version, view);
+  const result = mixLooks({ lines, availability: forMix(availability), locked: [], limits: { CLIPS_PER_MIX }, madeAs: view.madeAs, steps: stepsOf(evidence, lines) });
   return { result, write: { source: 'ai', actor: 'ai', replaceOwner: false }, rowReason: (a) => a.reason, pickReason: MIX_REASON };
+}
+
+const shotsText = (ns) => (ns.length === 1 ? `Shot ${ns[0]}` : `Shots ${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`);
+
+/** What the demo steps need after the change: a capture first, or a check that his look still shows the real step. */
+function evidenceNotes(evidence, lines) {
+  const ns = (status) => lines.filter((l) => evidence.get(l.lineId)?.status === status).map((l) => l.n);
+  const capture = ns(CAPTURE_REQUIRED);
+  const check = ns(SOURCE_CHECK);
+  return [
+    ...(capture.length ? [`${shotsText(capture)} ${capture.length === 1 ? 'needs' : 'need'} a capture first: ${capture.length === 1 ? 'it has' : 'they have'} no page or recording of ${capture.length === 1 ? 'its' : 'their'} own.`] : []),
+    ...(check.length ? [`${shotsText(check)} ${check.length === 1 ? 'needs' : 'need'} a source check: a real step shows the look you chose.`] : []),
+  ];
 }
 
 /** The rows applyPlan takes: the words and hash of each line, and the rev it has now (0 with no row). */
@@ -87,16 +124,20 @@ function entriesOf(version, view, assignments, rowReason) {
 function writeLooks(ctx, contentId, body, availability) {
   const { db } = ctx;
   const version = scriptVersion(db, contentId);
+  assertSeenVersion(version, body.versionId);
   const view = looksView(ctx, contentId, { canWrite: true });
   assertFresh(view.lines, body.revs);
-  const mode = choose(body.mode, { version, view, body, availability });
+  const evidence = lineEvidence(db, { contentId, pkg: version.package, lines: view.lines });
+  const mode = choose(body.mode, { version, view, body, availability, evidence });
   const done = applyPlan(db, { contentId, versionId: version.id, entries: entriesOf(version, view, mode.result.assignments, mode.rowReason), ...mode.write });
   // Nothing changed (a second Mix that picks the same looks) = nothing to undo, so no pick.
   const pick = done.after.length
     ? recordPick(db, { contentId, versionId: version.id, kind: 'look', target: 'looks', before: done.before, after: done.after, actor: done.actor, reason: mode.pickReason })
     : null;
   const { lines } = looksView(ctx, contentId, { canWrite: true });
-  return Object.freeze({ lines, pickId: pick?.id ?? null, skipped: mode.result.skipped, notes: mode.result.notes });
+  const after = lineEvidence(db, { contentId, pkg: version.package, lines });
+  const notes = [...mode.result.notes, ...evidenceNotes(after, lines)];
+  return Object.freeze({ lines, pickId: pick?.id ?? null, skipped: mode.result.skipped, notes: Object.freeze(notes) });
 }
 
 /**
