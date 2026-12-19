@@ -1,6 +1,6 @@
 // The routes of one shot on the Make screen (P1D D3). A shot is never part of the script version: none of these adds a version or
 // touches an approval.
-//   POST /api/content/:id/shots/:lineId/remake            { look?, shot? } -> 202 { shot, job } (200 { shot, job: null } for Your face and Text card)
+//   POST /api/content/:id/shots/:lineId/remake            { look?, shot?, versionId } -> 202 { shot, job } (200 { shot, job: null } for Your face and Text card)
 //                                                          `shot` = what an AI clip shows, when the script has not written it (cleanShot checks it)
 //   GET  /api/content/:id/shots/:lineId/preview?look=     the picture of a made shot (phone allowed: it only reads); Paper drawing: the line's still in the reels folder
 //   GET  /api/content/:id/clips/:assetId                  the made AI clip (an ai_video of this video, an MP4 inside the uploads folder)
@@ -23,7 +23,8 @@ const ID = /^[\w-]{1,80}$/;
 const PICTURES = Object.freeze(['jpeg', 'png']);
 const SHOT_TEXT_MAX = 1000; // a sane size for the body; the real rules (length, no web address, no private detail) are cleanShot's
 
-const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional(), shot: z.string().max(SHOT_TEXT_MAX).optional() }).strict();
+// versionId = GET Make's versionId; optional here so an older page is told to reload (409 from remakeShot), never served.
+const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional(), shot: z.string().max(SHOT_TEXT_MAX).optional(), versionId: z.string().regex(ID).optional() }).strict();
 
 const idOf = (id) => {
   if (!ID.test(id)) throw invalid('That is not a video of this app.');
@@ -41,7 +42,7 @@ const laptopOnly = (req) => {
 function parseRemake(raw) {
   const parsed = RemakeBody.safeParse(raw);
   if (!parsed.success) throw invalid('Send nothing, or a look from the list (and for an AI clip, what it shows)', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
-  return Object.freeze({ look: parsed.data.look ?? null, shot: parsed.data.shot ?? null });
+  return Object.freeze({ look: parsed.data.look ?? null, shot: parsed.data.shot ?? null, versionId: parsed.data.versionId ?? null });
 }
 
 /** The AI clip of this video as an MP4 inside the uploads folder: by its id AND this video AND its kind, never by a path. */

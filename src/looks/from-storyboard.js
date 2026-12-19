@@ -15,6 +15,9 @@ const LOOK_OF_KIND = Object.freeze({
   big: TEXT, rules: TEXT, timeline: TEXT, access: TEXT, end: TEXT, quote: TEXT,
 });
 
+/** The look a storyboard or point kind shows (an unknown kind shows his face). */
+export const lookOfKind = (kind) => (Object.hasOwn(LOOK_OF_KIND, kind) ? LOOK_OF_KIND[kind] : FACE);
+
 /** The fixed sentence per kind, used when the storyboard gave no reason of its own. */
 export const REASONS = Object.freeze({
   face: 'You say this to the camera.',

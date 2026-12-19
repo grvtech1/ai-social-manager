@@ -224,7 +224,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await click('[data-mode="mix"]');
     await wait('document.querySelector(".mk-note-row .pick .k") !== null');
     const [mix] = callsTo(`POST /api/content/${ID}/looks/mix`);
-    assert.deepEqual(mix.body, { mode: 'mix', revs: { l1: 2, l2: 2, l3: 2, l4: 2, l5: 3, l6: 2, l7: 2, l8: 2 } });
+    assert.deepEqual(mix.body, { mode: 'mix', revs: { l1: 2, l2: 2, l3: 2, l4: 2, l5: 3, l6: 2, l7: 2, l8: 2 }, versionId: 'ver_makefixture01' }); // the version the page shows (P01)
     assert.equal((await text('.mk-note-row .pick .k')).toLowerCase(), 'ai pick');
     assert.ok((await text('.mk-note-row')).includes('Mixed the looks, except what is listed here.'), 'a Mix that left a line out does not claim "no two shots look the same"');
     assert.ok((await text('.mk-skip')).includes('AI clip left out'));
@@ -266,7 +266,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await click('[data-act="remake"]');
     await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-sc")?.textContent.includes("after shot 7")');
     const [r] = callsTo(`POST /api/content/${ID}/shots/l2/remake`);
-    assert.deepEqual(r.body, {});
+    assert.deepEqual(r.body, { versionId: 'ver_makefixture01' }, 'only the version the page shows: the shot keeps its look');
     assert.equal(await evalJs('document.querySelector("[data-act=\\"remake\\"]").getAttribute("aria-disabled")'), 'true', 'off while it waits (and still focusable)');
     assert.equal(await text('#mk-remake-why'), 'This shot is being made now.');
     const before = callsTo(`GET /api/content/${ID}/make`).length;
@@ -292,7 +292,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await send('Input.insertText', { text: 'Two hands move paper cards on a desk' });
     await click('[data-act="remake"]');
     await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-sc")?.textContent.includes("after shot 7")');
-    assert.deepEqual(callsTo(`POST /api/content/${ID}/shots/l2/remake`)[0].body, { shot: 'Two hands move paper cards on a desk' });
+    assert.deepEqual(callsTo(`POST /api/content/${ID}/shots/l2/remake`)[0].body, { shot: 'Two hands move paper cards on a desk', versionId: 'ver_makefixture01' });
     await guards();
   });
 
@@ -319,7 +319,7 @@ describe('v5 Make in the browser', { skip }, () => {
     assert.equal(await evalJs('document.querySelector("#mk-shot-text").value'), 'Two hands big move cards');
     await click('[data-act="remake"]');
     await wait('document.querySelector("[data-shot=\\"l2\\"] .mk-sc")?.textContent.includes("after shot 7")');
-    assert.deepEqual(callsTo(`POST /api/content/${ID}/shots/l2/remake`)[0].body, { shot: 'Two hands big move cards' });
+    assert.deepEqual(callsTo(`POST /api/content/${ID}/shots/l2/remake`)[0].body, { shot: 'Two hands big move cards', versionId: 'ver_makefixture01' });
     await guards();
   });
 
@@ -486,7 +486,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await click('[data-retry="l3"]');
     await wait('document.querySelector("[data-shot=\\"l3\\"] .mk-sc")?.textContent.includes("after shot 7")');
     assert.equal(callsTo(`POST /api/content/${ID}/shots/l3/remake`).length, 1);
-    assert.deepEqual(callsTo(`POST /api/content/${ID}/shots/l3/remake`)[0].body, {}, 'Try again sends nothing but {}: the shot keeps its look');
+    assert.deepEqual(callsTo(`POST /api/content/${ID}/shots/l3/remake`)[0].body, { versionId: 'ver_makefixture01' }, 'Try again sends only the version it shows: the shot keeps its look');
   });
 
   it('polling stops on a 4xx (signed out): the server\'s words show with a Fix and no more reads are sent', async () => {
@@ -559,6 +559,52 @@ describe('v5 Make in the browser', { skip }, () => {
     m.shots = m.lines.map((l) => ({ lineId: l.lineId, look: l.look, state: 'ready', progress: null, minutesLeft: null, position: null, ahead: [], previewUrl: l.look === 'text' ? null : '/v5/looks/scr.jpg', seconds: 5, error: null }));
     return m;
   };
+
+  // P01 A3: a demo of three steps. Step 3 has no page of its own (Capture required); his Text card on step 5 is a real step (Source check).
+  const withProof = (m) => {
+    const x = allReady(m);
+    x.lines[1].evidence = { kind: 'page', status: 'ok' };
+    x.lines[2].evidence = { kind: 'page', status: 'capture_required' };
+    x.lines[4].evidence = { kind: 'page', status: 'source_check' };
+    return x;
+  };
+  const CAPTURE_NEXT = 'Capture required for shot 3: it is a demo step with no page or recording of its own.';
+  const SOURCE = 'Source check: this is a real step, shown with the look you chose. Check it still shows what you say.';
+
+  it('P01 A3: Capture required on its shot, Next: Post off and naming it, at 1440, 390 and 320 with no sideways scroll', async () => {
+    for (const [width, height] of [[1440, 900], [390, 844], [320, 700]]) {
+      await openMake(width, height, withProof);
+      await guards();
+      assert.equal(await evalJs('document.documentElement.scrollWidth <= window.innerWidth'), true, `no sideways page scroll at ${width}`);
+      assert.ok((await text('[data-shot="l3"]')).includes('Capture required'), await text('[data-shot="l3"]'));
+      assert.equal(await evalJs('document.querySelector("[data-act=\\"next\\"]").disabled'), true);
+      assert.equal(await text('#mk-next-why'), CAPTURE_NEXT);
+      await shoot(`make-proof-${width}.png`, width, height);
+    }
+    await evalJs('document.querySelector("[data-act=\\"next\\"]").click()');
+    await sleep(300);
+    assert.equal(callsTo(APPLY).length, 0, 'the off Next: Post sends nothing');
+  });
+
+  it('P01 A3 with the keys: on the waiting step Make it again is off with Capture required; his look on a real step says Source check', async () => {
+    await openMake(1440, 900, withProof);
+    await click('[data-shot="l2"]');
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 2")');
+    await press('ArrowRight', 'ArrowRight', 39);
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 3")');
+    assert.equal(await focused(), 'l3');
+    assert.ok((await text('#mk-remake-why')).startsWith('Capture required.'), await text('#mk-remake-why'));
+    await evalJs('document.querySelector("[data-act=\\"remake\\"]").click()');
+    await sleep(300);
+    assert.equal(callsTo(`POST /api/content/${ID}/shots/l3/remake`).length, 0, 'no job is asked for the waiting step');
+    await press('ArrowRight', 'ArrowRight', 39);
+    await press('ArrowRight', 'ArrowRight', 39);
+    await wait('document.querySelector("#mk-sel-h")?.textContent.startsWith("Shot 5")');
+    assert.ok((await evalJs('document.querySelector("[data-shot=\\"l5\\"]").closest(".mk-cell").innerText')).includes(SOURCE), 'the card says it in words');
+    assert.ok((await text('.mk-info')).includes(SOURCE), 'and the panel too');
+    await guards();
+    await shoot('make-proof-keys-1440.png', 1440, 900);
+  });
   const revsOf = (m) => Object.fromEntries(m.lines.map((l) => [l.lineId, l.rev]));
   const APPLY = `POST /api/content/${ID}/looks/apply`;
 
@@ -582,7 +628,7 @@ describe('v5 Make in the browser', { skip }, () => {
     await click('[data-act="next"]');
     await wait(`location.hash === "#/post/${ID}"`, 8000);
     assert.equal(callsTo(APPLY).length, 1);
-    assert.deepEqual(callsTo(APPLY)[0].body, { revs: revsOf(allReady(structuredClone(FIX.make))) });
+    assert.deepEqual(callsTo(APPLY)[0].body, { revs: revsOf(allReady(structuredClone(FIX.make))), versionId: 'ver_makefixture01' });
   });
 
   it('on an approved video the warning shows with a visible Confirm; Confirm sends confirm:true and goes to Post; Cancel sends nothing', async () => {

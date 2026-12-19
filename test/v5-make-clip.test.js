@@ -150,17 +150,17 @@ test('Make this shot sends what he typed for a clip line that needs a shot; typi
   s.actions.typeShot('other_line', 'Another');
   assert.deepEqual(s.box.ui.shotTexts, { [id]: 'Two hands move paper cards on a desk', other_line: 'Another' });
   await s.actions.remake(id);
-  assert.deepEqual(s.sent, [['cnt_makefixture01', id, null, 'Two hands move paper cards on a desk']]);
+  assert.deepEqual(s.sent, [['cnt_makefixture01', id, null, 'Two hands move paper cards on a desk', 'ver_makefixture01']], 'with the script version the screen shows');
 });
 
 test('a clip line with nothing typed sends no text (the server then says what is missing); other looks never send text', async () => {
   const s = screen(withClip());
   await s.actions.remake(lineOf(withClip()).lineId);
-  assert.deepEqual(s.sent[0].slice(2), [null, null]);
+  assert.deepEqual(s.sent[0].slice(2), [null, null, 'ver_makefixture01']);
   const other = screen(withClip({ needsShot: false }));
   other.actions.typeShot(lineOf(withClip()).lineId, 'ignored words for a clip that has its shot');
   await other.actions.remake(lineOf(withClip()).lineId);
-  assert.deepEqual(other.sent[0].slice(2), [null, null], 'the script already wrote the shot');
+  assert.deepEqual(other.sent[0].slice(2), [null, null, 'ver_makefixture01'], 'the script already wrote the shot');
 });
 
 test('Make the rest leaves out a clip line that still needs its shot written', () => {

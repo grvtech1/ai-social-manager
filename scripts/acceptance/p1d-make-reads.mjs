@@ -173,6 +173,8 @@ const rowsOf = (db, cid) => db.all('SELECT * FROM line_looks WHERE content_id = 
 const picksOf = (db, cid) => db.get('SELECT COUNT(*) AS n FROM ai_picks WHERE content_id = ?', cid).n;
 const jobsOf = (db) => db.get('SELECT COUNT(*) AS n FROM jobs').n;
 const revsOf = (lines) => Object.fromEntries(lines.map((l) => [l.lineId, l.rev]));
+// The script version GET Make shows now: a Mix write must send it back (the real screen does), else it gets a 409 Reload.
+const versionOf = async (api, id) => (await api('GET', makeUrl(id))).body?.data?.versionId;
 const brief = (lines) => lines.map((l) => ({ lineId: l.lineId, look: l.look, source: l.source, reason: l.reason ?? '' }));
 const sceneCount = (db, cid) => parse(db.get('SELECT v.package_json AS p FROM content_items i JOIN content_versions v ON v.id = i.current_version_id WHERE i.id = ?', cid)?.p)?.scenes?.length ?? null;
 const timed = async (fn) => { const t = performance.now(); const r = await fn(); return { r, ms: performance.now() - t }; };
@@ -328,7 +330,7 @@ async function mixOne(S, it) {
   const madeAs = (await api('GET', looksUrl(id))).body?.data?.madeAs;
   const make = (await api('GET', makeUrl(id))).body.data;
   const before = { lines: make.lines, rows: rowsOf(db, id), picks: picksOf(db, id), snap: snapOf(db, id), jobs: jobsOf(db) };
-  const one = await api('POST', url, { mode: 'mix', revs: revsOf(make.lines) });
+  const one = await api('POST', url, { mode: 'mix', revs: revsOf(make.lines), versionId: make.versionId });
   const d1 = one.body?.data;
   if (one.status !== 201 || one.body?.ok !== true || !Array.isArray(d1?.lines) || !('pickId' in d1) || !('skipped' in d1) || !('notes' in d1)) return { id, madeAs, bad: [`Mix -> ${one.status} ${one.body?.error?.message ?? JSON.stringify(one.body)?.slice(0, 80)}`] };
   const ai = d1.lines.filter((l) => l.source === 'ai');
@@ -338,7 +340,7 @@ async function mixOne(S, it) {
   if (picksOf(db, id) !== before.picks + (d1.pickId ? 1 : 0)) bad.push(`ai_picks went ${before.picks} -> ${picksOf(db, id)} for pickId ${d1.pickId}`);
   if (d1.pickId && db.get("SELECT kind FROM ai_picks WHERE id = ? AND content_id = ?", d1.pickId, id)?.kind !== 'look') bad.push(`pick ${d1.pickId} is not a look pick of this video`);
   const mid = { rows: rowsOf(db, id), picks: picksOf(db, id) };
-  const two = await api('POST', url, { mode: 'mix', revs: revsOf(d1.lines) });
+  const two = await api('POST', url, { mode: 'mix', revs: revsOf(d1.lines), versionId: await versionOf(api, id) });
   const d2 = two.body?.data;
   if (two.status !== 201 || d2?.pickId !== null) bad.push(`second Mix -> ${two.status}, pickId ${d2?.pickId} (expected nothing new)`);
   if (!same(brief(d2?.lines ?? []), brief(d1.lines))) bad.push('second Mix gave other looks');
@@ -384,7 +386,7 @@ async function phoneCheck(S, id) {
   const { api, phone, db } = S;
   const state = () => JSON.stringify([rowsOf(db, it.id), picksOf(db, it.id)]);
   const before = state();
-  const mix = await phone('POST', `${looksUrl(it.id)}/mix`, { mode: 'mix', revs: revsOf(it.make.lines) });
+  const mix = await phone('POST', `${looksUrl(it.id)}/mix`, { mode: 'mix', revs: revsOf(it.make.lines), versionId: await versionOf(api, it.id) });
   const [pMake, lMake, pEst] = [await phone('GET', makeUrl(it.id)), await api('GET', makeUrl(it.id)), await phone('GET', `${looksUrl(it.id)}/estimates`)];
   const e = mix.body?.error;
   const bad = [];
@@ -405,7 +407,7 @@ async function errorCheck(S, id) {
   if (it) {
     await mix(it.id, { mode: 'nope' });
     await mix(it.id, { mode: 'one' });
-    await mix(it.id, { mode: 'mix', revs: { [it.make.lines[0].lineId]: 99999 } });
+    await mix(it.id, { mode: 'mix', revs: { [it.make.lines[0].lineId]: 99999 }, versionId: await versionOf(S.api, it.id) }); // a stale line, not a stale version
     await mix(it.id, { mode: 'mix', revs: 'x' });
   }
   const refusals = [['recording video', S.recording], ['video with no script', S.noScript]];

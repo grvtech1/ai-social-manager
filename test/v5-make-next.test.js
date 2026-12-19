@@ -57,7 +57,7 @@ test('3D and Paper drawing: off, and it says which shots and what to choose inst
   assert.equal(many.why, 'Shots 2, 4, 5 and 8 use looks that cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for them.');
   const one = nextState(make((m) => { ready(m); m.lines[1].look = '3d'; m.shots[1].look = '3d'; return m; }));
   assert.equal(one.can, false);
-  assert.equal(one.why, 'Shot 2 uses 3D, which cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for it.');
+  assert.equal(one.why, 'Shot 2 uses 3D title, which cannot go into the video yet. Choose Your face, Text card, Real screen or AI clip for it.');
 });
 
 test('a shot not made yet, being made or waiting: off, with the numbers (the words the screen already shows)', () => {

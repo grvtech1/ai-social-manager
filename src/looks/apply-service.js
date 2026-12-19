@@ -3,7 +3,7 @@
 // a fixed order and every refusal comes before anything is written; the writes then run in one transaction that looks again at
 // what could have moved since (the version, the revs, the shot jobs, the OK).
 //   applyLooksToVideo(ctx, contentId, { revs: Map, confirm }, { checks, deps }) -> { versionId, job: { id, status } | null }
-// 404 unknown video; 409 not_make_video, ended, conflict (stale revs), shot_job_active, clip_limit, shots_not_made, look_unsupported,
+// 404 unknown video; 409 not_make_video, ended, conflict (stale revs), shot_job_active, capture_required, clip_limit, shots_not_made, look_unsupported,
 // no_page_for_line, no_clip_for_line, needs_confirm (the OK would be taken back and he did not confirm).
 import { AppError, conflict } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
@@ -11,11 +11,13 @@ import { saveAndRender } from '../content/presenter-actions.js';
 import { stockCredit } from '../media/stock.js';
 import { applyLooks, listText, needsClip, needsPage, sameScenes,unsupportedMessage, unsupportedShots, withLookDisclosures } from './apply-looks.js';
 import { capturedPages } from './apply-pages.js';
+import { CAPTURE_REQUIRED, lineEvidence } from './line-evidence.js';
+import { CAPTURE_HINT, RECORDING_HINT } from './remake-service.js';
 import { VIDEO_LOOKS } from './availability.js';
 import { activeClipLines, readyClips } from './clip-rows.js';
 import { CLIPS_PER_MIX } from './limits.js';
 import { makeState } from './make-state.js';
-import { assertFresh, scriptVersion } from './mix-service.js';
+import { assertFresh, assertSeenVersion, scriptVersion } from './mix-service.js';
 import { looksView } from './service.js';
 import { lineHash } from './text-hash.js';
 
@@ -79,7 +81,7 @@ function isReady(state, line, pkg, clips) {
   }
   if (line.look === 'screen') {
     const scene = pkg.scenes.find((s) => s.id === line.lineId);
-    if (scene && !needsPage(scene, 'screen')) return true;
+    if (scene && !needsPage(scene, 'screen') && line.inVideo) return true; // inVideo: its page or recording file is still on this PC
     return state.shots.some((s) => s.lineId === line.lineId && s.look === 'screen' && s.state === 'ready');
   }
   return state.availability[line.look]?.available !== false;
@@ -90,6 +92,21 @@ function assertClipLimit(lines) {
   const extra = lines.filter((l) => l.look === 'clip').slice(CLIPS_PER_MIX).map((l) => l.n);
   if (!extra.length) return;
   throw refuse('clip_limit', `This video can have at most ${CLIPS_PER_MIX} AI clips. Choose another look for ${extra.length === 1 ? 'shot' : 'shots'} ${listText(extra)}.`, null, { shots: extra });
+}
+
+/** A demo step with no proof of its own cannot go into the video in any look (line-evidence.js): the shots are named, nothing is written. */
+function assertProof(lines) {
+  const ns = lines.filter((l) => l.evidence?.status === CAPTURE_REQUIRED).map((l) => l.n);
+  if (!ns.length) return;
+  throw refuse('capture_required', `Capture required for ${ns.length === 1 ? 'shot' : 'shots'} ${listText(ns)}: ${ns.length === 1 ? 'it is a demo step' : 'they are demo steps'} with no page or recording of ${ns.length === 1 ? 'its' : 'their'} own.`, CAPTURE_HINT, { shots: ns });
+}
+
+/** Real screen on a line that plays his recording, whose file is gone from this PC: nothing can be made for it, so say what to do. */
+function assertRecordings(lines) {
+  const ns = lines.filter((l) => l.look === 'screen' && l.evidence?.kind === 'recording' && l.inVideo === false).map((l) => l.n);
+  if (!ns.length) return;
+  const one = ns.length === 1;
+  throw refuse('recording_missing', `${shotWords(ns)} ${one ? 'needs its screen recording' : 'need their screen recordings'} again: ${one ? 'it is' : 'they are'} not on this PC any more.`, RECORDING_HINT, { shots: ns });
 }
 
 function assertMade(state, pkg, clips) {
@@ -130,12 +147,24 @@ function assertConfirmed(db, contentId, confirm) {
   }
 }
 
-/** Everything that was read before the writes still holds: the same script version, the same revs, no shot being made. */
+/**
+ * Everything that was read before the writes still holds: the same script version, the same revs, no shot being made, every
+ * demo step still has its proof (an asset row can go while the checks run), and every played recording is still on this PC
+ * (its file can go while the pages are captured).
+ */
 function assertUnmoved(ctx, contentId, plan) {
   const version = currentVersion(ctx.db, contentId);
   if (version.id !== plan.versionId) throw conflict('The script changed while the looks were checked. Reload.', 'Reload the page to see the latest looks.');
-  assertFresh(looksView(ctx, contentId, { canWrite: true }).lines, plan.revs);
-  assertNoActiveShot(ctx.db, contentId, version.id, plan.lines);
+  const { lines } = looksView(ctx, contentId, { canWrite: true });
+  assertFresh(lines, plan.revs);
+  const evidence = lineEvidence(ctx.db, { contentId, pkg: version.package, lines });
+  const now = plan.lines.map((l) => {
+    const proof = evidence.get(l.lineId) ?? null;
+    return { n: l.n, look: l.look, evidence: proof, inVideo: proof ? proof.onDisk : l.inVideo };
+  });
+  assertNoActiveShot(ctx.db, contentId, version.id, plan.lines); // the order of applyLooksToVideo's own checks: one situation, one answer
+  assertProof(now);
+  assertRecordings(now);
   assertOpen(ctx.db, contentId);
   assertConfirmed(ctx.db, contentId, plan.confirm);
   return version;
@@ -155,12 +184,15 @@ function write(ctx, contentId, plan) {
 }
 
 /** `beforeWrite` = a test-only seam: runs after every outer check and before the transaction, to change what the write must re-check. */
-export async function applyLooksToVideo(ctx, contentId, { revs, confirm = false }, { checks, deps, beforeWrite = null }) {
+export async function applyLooksToVideo(ctx, contentId, { revs, versionId, confirm = false }, { checks, deps, beforeWrite = null }) {
   const { db } = ctx;
   const version = scriptVersion(db, contentId);
+  assertSeenVersion(version, versionId); // the version the screen showed; the write rechecks it (assertUnmoved)
   const state = await makeState(ctx, contentId, { canWrite: true, checks, deps });
   assertFresh(state.lines, revs);
   assertNoActiveShot(db, contentId, version.id, state.lines);
+  assertProof(state.lines);
+  assertRecordings(state.lines);
   assertClipLimit(state.lines);
   const clips = readyClips(db, { contentId, versionId: version.id, lineIds: state.lines.filter((l) => l.look === 'clip').map((l) => l.lineId) });
   assertMade(state, version.package, clips);

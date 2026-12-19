@@ -28,7 +28,7 @@ const pick = (f, id, look) => setOwnerLook(f.ctx, f.item.id, id, { look, rev: 0 
 test('the answer has the keys the Make screen reads, for a scripted video', async () => {
   const f = setupScript();
   const d = await state(f);
-  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shots', 'state', 'unplanned', 'voice']);
+  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
   assert.equal(d.state, 'ready');
   assert.deepEqual(d.item, { id: f.item.id, title: f.pkg.topic.title, lang: f.pkg.language, state: 'scripted', approved: false, scheduled: false });
   assert.equal(d.madeAs, 'face');
@@ -38,7 +38,7 @@ test('the answer has the keys the Make screen reads, for a scripted video', asyn
   assert.deepEqual(d.looks.map((l) => l.key), LOOK_KEYS);
   assert.ok(f.lineIds.length >= 3);
   const line = d.lines[0];
-  assert.deepEqual(Object.keys(line).sort(), ['end', 'frame', 'inVideo', 'lineId', 'long3d', 'look', 'n', 'pickId', 'reason', 'rev', 'role', 'source', 'start', 'text', 'timeApprox']);
+  assert.deepEqual(Object.keys(line).sort(), ['end', 'evidence', 'frame', 'inVideo', 'lineId', 'long3d', 'look', 'n', 'pickId', 'reason', 'rev', 'role', 'source', 'start', 'text', 'timeApprox', 'timing']);
   assert.deepEqual([line.lineId, line.n, line.text, line.look, line.source, line.rev, line.pickId], ['s1', 1, textOf(f, 's1'), null, null, 0, null]);
   assert.deepEqual(Object.keys(line.frame).sort(), ['kind', 'real', 'text', 'url']);
   assert.deepEqual(Object.keys(d.availability).sort(), [...LOOK_KEYS].sort());
@@ -435,11 +435,12 @@ test('long3d: a line of 15 s or less is not flagged', async () => {
   assert.ok(d.lines.every((l) => l.long3d === false));
 });
 
-test('long3d: the flag follows the script pace even when the voice is measured and each line is short', async () => {
+test('long3d (P01): with a measured voice the flag follows the measured length, the one the 3D shot is made with, not the script pace', async () => {
   const f = setupScript({ mutate: longLast });
   voiceAsset(f.db, { contentId: f.item.id, ids: f.lineIds, fingerprint: fingerprint(f.pkg), perLine: 3 });
   const d = await state(f);
   assert.equal(d.lines.at(-1).timeApprox, false, 'the board times are measured');
   assert.ok(d.lines.at(-1).end - d.lines.at(-1).start < 15);
-  assert.equal(d.lines.at(-1).long3d, true);
+  assert.deepEqual(d.lines.at(-1).timing, { basis: 'measured', seconds: 3 }, 'one length for the board, the 3D check and the job');
+  assert.equal(d.lines.at(-1).long3d, false, 'long by the script pace, but the voice says 3 s');
 });
