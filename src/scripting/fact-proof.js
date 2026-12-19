@@ -7,6 +7,7 @@
 // only in part, says nothing about what is not in it, so that fact is his to check on the page (18 Oct 2026: six
 // videos warned "not in its source" for figures on pages the app had read 6,000 characters of, or not at all).
 import { quoteFits, sourceText, textState } from '../research/source-words.js';
+import { matchClaim, spokenFigures } from './claim-match.js';
 import { datesIn, figuresIn, numbersIn, ratesIn, sameFigure, specificFigure, workedOut } from '../research/figures.js';
 
 export { datesIn, numbersIn } from '../research/figures.js';
@@ -43,6 +44,11 @@ function unreadWhy(src, ev) {
 }
 
 const VERIFIED = new Set(['found', 'elsewhere', 'worked']);
+// A figure in a sentence that says something else than the claim earns no proof: only `exact` keeps credit, every other match
+// moves the figure to `review`. Two exceptions (lead decisions D-A4-1, D-A4-2): `unsupported` stays a find (the sentence has no action
+// or name to compare, e.g. a table row: nothing speaks against the figure), and `translated` ("sau" said, "100" printed) stays a find
+// with a note for a person.
+const KEEPS_CREDIT = new Set(['exact', 'unsupported', 'translated']);
 const ROUNDS = 4;
 const shownFigures = (row) => row.facts.filter((x) => x.fact.kind === 'number' && VERIFIED.has(x.state)).map((x) => x.fact);
 
@@ -60,88 +66,127 @@ function workOut(row, rows, rates) {
   return changed ? { ...row, facts } : row;
 }
 
-/**
- * Each factual claim against its sources' saved text: { claimId, status, found, missing, unchecked, worked, elsewhere,
- * quote, sourceId }. A figure or date is found in a cited source; else found in another source of the video (a
- * specific figure: `elsewhere`); else worked out in one step from figures shown right (`worked`, with how); else
- * `unchecked` when a cited page is not saved whole (with why), or `missing`. status: 'quoted' (every fact shown),
- * 'partial' (some missing), 'unchecked' (none missing, some not checkable), 'nothing_to_check' (no figures or dates).
- * evidenceById: { [evidenceId]: evidence row (title, summary, excerpt, published_at, check_note) }.
- */
-export function claimProof(pkg, evidenceById) {
+/** The saved pages of a script's sources, each read once: { sourceOf, evOf, pageOf } (page: { text, figures, dates }). */
+function readers(pkg, evidenceById) {
   const sourceOf = (sid) => pkg.sources.find((s) => s.id === sid);
   const evOf = (sid) => evidenceById[sourceOf(sid)?.evidenceId];
-  const read = new Map();
+  const pages = new Map();
   const pageOf = (sid) => {
-    if (!read.has(sid)) {
+    if (!pages.has(sid)) {
       const text = sourceText(evOf(sid));
-      read.set(sid, { text, figures: figuresIn(text, { spelled: true }), dates: datesIn(text) });
+      pages.set(sid, { text, figures: figuresIn(text, { spelled: true }), dates: datesIn(text) });
     }
-    return read.get(sid);
+    return pages.get(sid);
   };
-  const locate = (f, sids) => {
-    for (const sid of sids) {
-      const page = pageOf(sid);
-      if (f.kind === 'number') {
-        const hit = page.figures.find((g) => sameFigure(g, f));
-        if (hit) return { sid, at: hit.index };
-      } else {
-        const hit = page.dates.find((x) => sameDay(x, f));
-        if (hit) return { sid, at: hit.index };
-        if (publishedOn(evOf(sid), f)) return { sid, at: -1 };
-      }
+  return { sourceOf, evOf, pageOf };
+}
+
+/**
+ * The first place a fact is in the sources whose sentence backs the claim (`claim`: the claim's sentence of the fact); else the first
+ * place whose sentence does not (with why): { sid, at, why? }.
+ */
+function locate(r, f, sids, claim, lang) {
+  let flagged = null;
+  for (const sid of sids) {
+    const page = r.pageOf(sid);
+    const hits = f.kind === 'number' ? page.figures.filter((g) => sameFigure(g, f)) : page.dates.filter((x) => sameDay(x, f));
+    for (const hit of hits) {
+      const m = matchClaim({ claim, excerpt: sentenceAt(page.text, hit.index), lang });
+      if (KEEPS_CREDIT.has(m.match)) return { sid, at: hit.index };
+      flagged ??= { sid, at: hit.index, why: m.why };
     }
-    return null;
-  };
+    if (f.kind === 'date' && publishedOn(r.evOf(sid), f)) return { sid, at: -1 };
+  }
+  return flagged;
+}
 
-  let rows = pkg.claims.filter((c) => c.type !== 'advice').map((c) => {
-    const others = pkg.sources.map((s) => s.id).filter((sid) => !c.sourceIds.includes(sid));
-    // A stated rate's figure ("₹94.96" in "$1 = ₹94.96") stands only on the claim's own sources (the rate's page).
-    const rateFigures = ratesIn(c.text).map((r) => ({ value: r.value, unit: r.to }));
-    const facts = [...numbersIn(c.text).map((n) => ({ kind: 'number', ...n })), ...datesIn(c.text).map((d) => ({ kind: 'date', ...d }))].map((fact) => {
-      const own = locate(fact, c.sourceIds);
-      if (own) return { fact, state: 'found', ...own };
-      const mayBeElsewhere = fact.kind === 'number' && specificFigure(fact) && !rateFigures.some((r) => sameFigure(fact, r));
-      const away = mayBeElsewhere ? locate(fact, others) : null;
-      return away ? { fact, state: 'elsewhere', ...away } : { fact, state: 'pending' };
-    });
-    return { claim: c, facts };
-  });
+/**
+ * One fact of a claim: found in a cited source, else in another source of the video (a specific figure), else `review` when the only
+ * places have a sentence that says something else, else pending. An exact place in any source earns the credit, whatever the others say.
+ */
+function resolveFact(r, c, fact, others, lang) {
+  const clause = sentenceAt(c.text, fact.index);
+  const own = locate(r, fact, c.sourceIds, clause, lang);
+  if (own && !own.why) return { fact, state: 'found', ...own };
+  // A stated rate's figure ("₹94.96" in "$1 = ₹94.96") stands only on the claim's own sources (the rate's page).
+  const rateFigures = ratesIn(c.text).map((x) => ({ value: x.value, unit: x.to }));
+  const mayBeElsewhere = fact.kind === 'number' && specificFigure(fact) && !rateFigures.some((x) => sameFigure(fact, x));
+  const away = mayBeElsewhere ? locate(r, fact, others, clause, lang) : null;
+  if (away && !away.why) return { fact, state: 'elsewhere', ...away };
+  const flagged = own ?? away;
+  return flagged ? { fact, state: 'review', ...flagged } : { fact, state: 'pending' };
+}
 
-  // Worked-out figures, a round at a time: a result shown right can be a figure of the next ("₹25,889 = ₹1,39,746 − ₹1,13,857").
-  // A stated rate counts once its own figure is shown right in the claim that states it ("₹94.96" on the exchange-rate
-  // page), never because some other claim has a figure of the same value.
-  const rates = rows.flatMap((row) => ratesIn(row.claim.text).filter((r) => shownFigures(row).some((f) => sameFigure(f, { value: r.value, unit: r.to }))));
+/** A claim with each of its figures and dates resolved. lang 'en': no figure said in Hinglish words. */
+function resolveClaim(r, pkg, c, lang) {
+  const others = pkg.sources.map((s) => s.id).filter((sid) => !c.sourceIds.includes(sid));
+  const spoken = lang === 'en' ? [] : spokenFigures(c.text).map((n) => ({ kind: 'number', spoken: true, ...n }));
+  const facts = [...numbersIn(c.text).map((n) => ({ kind: 'number', ...n })), ...spoken, ...datesIn(c.text).map((d) => ({ kind: 'date', ...d }))];
+  return { claim: c, facts: facts.map((fact) => resolveFact(r, c, fact, others, lang)) };
+}
+
+/**
+ * Worked-out figures, a round at a time: a result shown right can be a figure of the next ("₹25,889 = ₹1,39,746 − ₹1,13,857").
+ * A stated rate counts once its own figure is shown right in the claim that states it ("₹94.96" on the exchange-rate page), never
+ * because some other claim has a figure of the same value.
+ */
+function workedOutRows(first) {
+  let rows = first;
+  const rates = rows.flatMap((row) => ratesIn(row.claim.text).filter((x) => shownFigures(row).some((f) => sameFigure(f, { value: x.value, unit: x.to }))));
   for (let round = 0; round < ROUNDS; round += 1) {
     const next = rows.map((row) => workOut(row, rows, rates));
     const changed = next.some((row, i) => row !== rows[i]);
     rows = next;
     if (!changed) break;
   }
+  return rows;
+}
 
-  return rows.map(({ claim: c, facts }) => {
-    if (!facts.length) return { claimId: c.id, status: 'nothing_to_check', found: [], missing: [], unchecked: [], worked: [], elsewhere: [], quote: null, sourceId: null };
-    const whys = c.sourceIds.map((sid) => ({ sid, why: unreadWhy(sourceOf(sid), evOf(sid)) })).filter((x) => x.why);
-    const unread = !c.sourceIds.length ? [{ sid: null, why: 'no source is linked to it' }] : whys;
-    const unchecked = [];
-    const missing = [];
-    for (const x of facts.filter((y) => y.state === 'pending')) {
-      if (unread.length) unchecked.push({ text: x.fact.text, sourceIds: unread.map((u) => u.sid).filter(Boolean), why: unread[0].why });
-      else missing.push(x.fact.text);
-    }
-    const first = facts.find((x) => x.state === 'found' && x.at >= 0);
-    return {
-      claimId: c.id,
-      status: missing.length ? 'partial' : unchecked.length ? 'unchecked' : 'quoted',
-      found: facts.filter((x) => x.state === 'found').map((x) => x.fact.text),
-      missing,
-      unchecked,
-      worked: facts.filter((x) => x.state === 'worked').map((x) => ({ text: x.fact.text, how: x.how })),
-      elsewhere: facts.filter((x) => x.state === 'elsewhere').map((x) => ({ text: x.fact.text, sourceId: x.sid })),
-      quote: first ? sentenceAt(pageOf(first.sid).text, first.at) : null,
-      sourceId: first?.sid ?? null,
-    };
-  });
+/** The result row of a resolved claim (see claimProof). */
+function resultRow(r, { claim: c, facts }) {
+  const empty = { found: [], missing: [], unchecked: [], worked: [], elsewhere: [], review: [], notes: [], quote: null, sourceId: null };
+  if (!facts.length) return { claimId: c.id, status: 'nothing_to_check', ...empty };
+  const whys = c.sourceIds.map((sid) => ({ sid, why: unreadWhy(r.sourceOf(sid), r.evOf(sid)) })).filter((x) => x.why);
+  const unread = !c.sourceIds.length ? [{ sid: null, why: 'no source is linked to it' }] : whys;
+  const unchecked = [];
+  const missing = [];
+  for (const x of facts.filter((y) => y.state === 'pending')) {
+    if (unread.length) unchecked.push({ text: x.fact.text, sourceIds: unread.map((u) => u.sid).filter(Boolean), why: unread[0].why });
+    else missing.push(x.fact.text);
+  }
+  const review = facts.filter((x) => x.state === 'review').map((x) => ({ text: x.fact.text, why: x.why, sourceId: x.sid, quote: sentenceAt(r.pageOf(x.sid).text, x.at) }));
+  const first = facts.find((x) => x.state === 'found' && x.at >= 0);
+  return {
+    claimId: c.id,
+    status: missing.length ? 'partial' : review.length ? 'review' : unchecked.length ? 'unchecked' : 'quoted',
+    found: facts.filter((x) => x.state === 'found').map((x) => x.fact.text),
+    missing,
+    unchecked,
+    worked: facts.filter((x) => x.state === 'worked').map((x) => ({ text: x.fact.text, how: x.how })),
+    elsewhere: facts.filter((x) => x.state === 'elsewhere').map((x) => ({ text: x.fact.text, sourceId: x.sid })),
+    review,
+    // a figure said in words ("sau") and found as digits: found, but a person checks it by ear
+    notes: facts.filter((x) => x.fact.spoken && (x.state === 'found' || x.state === 'elsewhere')).map((x) => ({ text: x.fact.text, why: 'translated', human: 'needed' })),
+    quote: first ? sentenceAt(r.pageOf(first.sid).text, first.at) : null,
+    sourceId: first?.sid ?? null,
+  };
+}
+
+/**
+ * Each factual claim against its sources' saved text: { claimId, status, found, missing, unchecked, worked, elsewhere,
+ * quote, sourceId }. A figure or date is found in a cited source; else found in another source of the video (a
+ * specific figure: `elsewhere`); else worked out in one step from figures shown right (`worked`, with how); else
+ * `unchecked` when a cited page is not saved whole (with why), or `missing`. status: 'quoted' (every fact shown),
+ * 'partial' (some missing), 'review' (none missing, but a figure's sentence says something else than the claim: `review` has
+ * { text, why, sourceId, quote }), 'unchecked' (none missing, some not checkable), 'nothing_to_check' (no figures or dates).
+ * `notes`: [{ text, why: 'translated', human: 'needed' }] for a figure said in words ("sau") and printed in digits: found, but a person checks it.
+ * evidenceById: { [evidenceId]: evidence row (title, summary, excerpt, published_at, check_note) }.
+ */
+export function claimProof(pkg, evidenceById) {
+  const r = readers(pkg, evidenceById);
+  const lang = pkg.language === 'en' ? 'en' : 'hi';
+  const resolved = pkg.claims.filter((c) => c.type !== 'advice').map((c) => resolveClaim(r, pkg, c, lang));
+  return workedOutRows(resolved).map((row) => resultRow(r, row));
 }
 
 // Words that say nothing about what a date is of.
@@ -229,20 +274,25 @@ export function proofChecks(pkg, evidence, check, { handChecked = new Set() } = 
   const proof = claimProof(pkg, byId);
   const partial = proof.filter((p) => p.status === 'partial');
   const unchecked = proof.flatMap((p) => p.unchecked.map((u) => ({ ...u, claimId: p.claimId })));
-  const shown = proof.filter((p) => p.status !== 'nothing_to_check' && !p.missing.length && !p.unchecked.length);
+  const reviewed = proof.flatMap((p) => p.review.map((r) => ({ ...r, claimId: p.claimId })));
+  const shown = proof.filter((p) => p.status !== 'nothing_to_check' && !p.missing.length && !p.unchecked.length && !p.review.length);
   const worked = proof.flatMap((p) => p.worked);
   const elsewhere = proof.flatMap((p) => p.elsewhere);
+  const spoken = proof.flatMap((p) => p.notes).length;
   const notes = [
     worked.length ? `worked out: ${firstFew(worked.map((w) => w.how), '; ')}` : '',
     elsewhere.length ? `in another source of this video: ${firstFew(elsewhere.map((e) => `${e.text} (${e.sourceId})`), ', ')}` : '',
+    spoken ? `${spoken} said in words (check them by ear)` : '',
   ].filter(Boolean);
   const byHand = handLines(unchecked.filter((u) => !u.sourceIds.length || !u.sourceIds.every((sid) => handChecked.has(sid))));
   const out = [];
-  if (partial.length) {
+  if (partial.length || reviewed.length) {
     const sourcesOf = (id) => pkg.claims.find((c) => c.id === id)?.sourceIds ?? [];
     const missing = partial.map((p) => `${p.claimId}: ${list(p.missing)} not in the text of ${list(sourcesOf(p.claimId))} (read in full)`);
-    out.push(check('claims.quoted', 'Accuracy', LABEL, 'warn', [...missing, ...byHand].join('; '),
-      'Open the source: if it is there (in a chart, an image or a table the page draws), tick; if you counted or worked it out, say how in the script; otherwise correct the figure or link the source that has it.'));
+    const flags = reviewed.map((r) => `${r.claimId}: ${r.text} is in ${r.sourceId} but its sentence says something different (${r.why})`);
+    out.push(check('claims.quoted', 'Accuracy', LABEL, 'warn', [...missing, ...flags, ...byHand].join('; '),
+      partial.length ? 'Open the source: if it is there (in a chart, an image or a table the page draws), tick; if you counted or worked it out, say how in the script; otherwise correct the figure or link the source that has it.'
+        : 'Read the sentence in the source: change the claim to say what the source says, or link a source that says it your way.'));
   } else if (byHand.length) {
     out.push(check('claims.quoted', 'Accuracy', LABEL, 'manual', byHand.join('; '), 'Open the page, find each figure or date, then tick.'));
   } else {

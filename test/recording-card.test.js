@@ -60,6 +60,13 @@ test('recordingCard: exact shots carry a sourced fact; the screen line says what
   assert.equal(card.storyboardApproved, false);
 });
 
+test('recordingCard: a figure whose sentence says something else is not a sourced fact: no star, and it is listed as unproven', () => {
+  const proof = [{ claimId: 'c1', status: 'review', found: [], missing: [], unchecked: [], worked: [], elsewhere: [], review: [{ text: '18 July', why: 'x', sourceId: 's1', quote: 'It was reported.' }], quote: null, sourceId: null }];
+  const shot = recordingCard(cardPackage(), { proof }).shots[1];
+  assert.equal(shot.exact, false);
+  assert.deepEqual(shot.unproven, ['18 July']);
+});
+
 test('recordingCardMarkdown: bold stress, ★ shots with the facts to say exactly, the checklist ticked off', () => {
   const md = recordingCardMarkdown(recordingCard(cardPackage()));
   assert.match(md, /^# Recording card: /);

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "about": "A4 shared claim cases. match: exact | unsupported | contradiction | different_action | different_entity | negated | scope | date | translated | review. human: needed | not_needed. credit: only an exact match earns proof credit. appliesTo: the repos whose test runs the case (app = matchClaim, stage = proofVerdict, tools = checkNumbers on screen figures, kit = lint RET-PROOF on a beat). kit cases give the beat flags in `beat`.",
+  "cases": [
+    { "id": "empty-excerpt", "claim": "Anthropic fixed 12 bugs in Claude Code.", "excerpt": "", "expected": { "match": "unsupported", "human": "needed", "credit": false }, "appliesTo": ["app", "stage", "tools"] },
+    { "id": "wrong-verb-fixed-vs-reported", "claim": "Anthropic fixed 12 bugs in Claude Code.", "excerpt": "Anthropic reported 12 bugs in Claude Code.", "expected": { "match": "different_action", "human": "not_needed", "credit": false }, "appliesTo": ["app", "stage"] },
+    { "id": "correct-control", "claim": "Anthropic fixed 12 bugs in Claude Code.", "excerpt": "Last week Anthropic fixed 12 bugs in Claude Code.", "expected": { "match": "exact", "human": "not_needed", "credit": true }, "appliesTo": ["app", "stage", "tools"] },
+    { "id": "translated-100-vs-sau", "claim": "100 merchants use the tool.", "excerpt": "Sau merchants use the tool.", "expected": { "match": "translated", "human": "needed", "credit": false }, "appliesTo": ["app", "stage", "tools"] },
+    { "id": "translated-sau-vs-100", "claim": "Sau merchants use the tool.", "excerpt": "100 merchants use the tool.", "expected": { "match": "translated", "human": "needed", "credit": false }, "appliesTo": ["app", "stage"] },
+    { "id": "different-entity", "claim": "OpenAI fixed 12 bugs in Claude Code.", "excerpt": "Anthropic fixed 12 bugs in Claude Code.", "expected": { "match": "different_entity", "human": "not_needed", "credit": false }, "appliesTo": ["app", "stage"] },
+    { "id": "negation", "claim": "Anthropic fixed 12 bugs in Claude Code.", "excerpt": "Anthropic has not fixed 12 bugs in Claude Code.", "expected": { "match": "negated", "human": "not_needed", "credit": false }, "appliesTo": ["app", "stage"] },
+    { "id": "scope", "claim": "Anthropic fixed 12 bugs for all users.", "excerpt": "Anthropic fixed 12 bugs for some users.", "expected": { "match": "scope", "human": "not_needed", "credit": false }, "appliesTo": ["app", "stage"] },
+    { "id": "date", "claim": "Anthropic fixed 12 bugs on 8 October.", "excerpt": "Anthropic fixed 12 bugs on 7 October.", "expected": { "match": "date", "human": "not_needed", "credit": false }, "appliesTo": ["app", "stage"] },
+    { "id": "unlisted-verb", "claim": "Anthropic cancelled the Claude Code plan.", "excerpt": "Anthropic postponed the Claude Code plan.", "expected": { "match": "review", "human": "needed", "credit": false }, "appliesTo": ["app", "stage"] },
+    { "id": "figure-differs", "claim": "Anthropic fixed 12 bugs in Claude Code.", "excerpt": "Anthropic fixed 15 bugs in Claude Code.", "expected": { "match": "contradiction", "human": "not_needed", "credit": false }, "appliesTo": ["app", "stage", "tools"] },
+    { "id": "launched-vs-announced", "claim": "Acme launched the editor.", "excerpt": "Acme announced the editor.", "expected": { "match": "different_action", "human": "not_needed", "credit": false }, "appliesTo": ["app", "stage"] },
+    { "id": "tested-vs-rolled-out", "claim": "Acme tested the editor.", "excerpt": "Acme rolled out the editor.", "expected": { "match": "different_action", "human": "not_needed", "credit": false }, "appliesTo": ["app", "stage"] },
+    { "id": "hero-shot-is-not-proof", "claim": "A hero shot of the product.", "excerpt": "", "beat": { "hero": true }, "expected": { "match": "unsupported", "human": "needed", "credit": false }, "appliesTo": ["kit"] },
+    { "id": "proof-flag-control", "claim": "A beat that shows the real result.", "excerpt": "", "beat": { "proof": true }, "expected": { "match": "exact", "human": "not_needed", "credit": true }, "appliesTo": ["kit"] }
+  ]
+}
