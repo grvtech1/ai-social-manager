@@ -9,7 +9,7 @@ import { freshDb } from './helpers.js';
 import { paths } from '../src/config.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { createImagePost, getImagePost, markPosted } from '../src/imageposts/store.js';
-import { addPhoto, swapHook } from '../src/imageposts/edits.js';
+import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../src/imageposts/edits.js';
 import { TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
 
 function postWith(db, spec, state = 'review') {
@@ -110,4 +110,28 @@ test('a post without slides between which a photo can go says so', () => {
   db.run('UPDATE image_posts SET spec_json = ?, state = ? WHERE id = ?', JSON.stringify({ ...TEMPLATE_SAMPLES.chat, slides: [TEMPLATE_SAMPLES.chat.slides[0]] }), 'review', post.id);
   assert.throws(() => addPhoto(db, post.id, { assetId: photoAsset(db), credit: 'Photo: X, CC0', use: 'slide' }), /no slides to put a photo between/);
   db.close();
+});
+
+// ---- A5: every edit on a frozen import is refused and writes nothing ----
+test('a frozen import (saved or legacy) refuses every edit before anything is written or downloaded', () => {
+  const db = freshDb();
+  const sample = TEMPLATE_SAMPLES.chat;
+  for (const generation of [{ method: 'import', at: 'x', import: { opId: 'op_edit_0001', payloadDigest: 'd'.repeat(64), manifest: {}, checks: 'pending' } }, { method: 'import', at: 'x', note: 'old.json' }]) {
+    const post = postWith(db, { ...sample, hookOptions: ['Aap bhi ye *galti* karte ho?'] }, 'review');
+    db.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify(generation), post.id);
+    const asset = photoAsset(db);
+    const before = getImagePost(db, post.id);
+    const jobs = db.get('SELECT COUNT(*) AS n FROM jobs').n;
+    const audits = db.get('SELECT COUNT(*) AS n FROM audit_log').n;
+    const refused = (e) => e.code === 'conflict' && /imported design/.test(e.message);
+    assert.throws(() => swapHook(db, post.id, 'Aap bhi ye *galti* karte ho?'), refused);
+    assert.throws(() => checkAddPhoto(db, post.id, 'slide'), refused);
+    assert.throws(() => addPhoto(db, post.id, { assetId: asset, credit: 'Photo: Test, CC BY 2.0', use: 'slide' }), refused);
+    assert.throws(() => moveSlide(db, post.id, { index: 1, to: 2 }), refused);
+    assert.throws(() => duplicateSlide(db, post.id, { index: 1 }), refused);
+    assert.throws(() => removeCopy(db, post.id, { index: 1 }), refused);
+    assert.deepEqual(getImagePost(db, post.id), before);
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM jobs').n, jobs, 'no redraw job');
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM audit_log').n, audits);
+  }
 });

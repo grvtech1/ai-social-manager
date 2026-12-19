@@ -9,6 +9,7 @@ import { whereToFix } from '../../shared/where-to-fix.js';
 import { STRINGS } from '../../strings/en.js';
 import { TECHNICAL_MAX, plainReason } from './plain-reason.js';
 import { NAME, notConfirmedLine, publishWords } from './publish-words.js';
+import { importedOf } from './imported.js';
 
 export { plainReason };
 
@@ -43,6 +44,8 @@ export const ENDPOINTS = Object.freeze({
   sendFacebookAgain: ['POST', (id) => `/api/image-posts/${id}/send-facebook-again`], // only after his confirm step: { confirm: true, sentAt }
   publishAll: ['POST', (id) => `/api/image-posts/${id}/publish-all`],
   posted: ['POST', (id) => `/api/image-posts/${id}/posted`],
+  copyToTemplate: ['POST', (id) => `/api/image-posts/${id}/copy-to-template`], // an imported design is never edited: this makes an editable copy
+  runChecks: ['POST', (id) => `/api/image-posts/${id}/run-checks`], // queues the checks of an imported design again
 });
 
 export function endpoint(name, id = '') {
@@ -319,13 +322,14 @@ function stateStatus(d, where, words) {
 /** The whole post page as data. `options` = GET /api/image-posts/options (or null). */
 export function buildDetail(d, { options = null } = {}) {
   const slides = slidesOf(d);
-  const editable = EDITABLE.has(d.state);
+  const imported = importedOf(d);
+  const editable = EDITABLE.has(d.state) && !imported;
   const where = whereOf(d);
   const caption = { text: d.spec?.caption ?? '', tags: [...(d.spec?.hashtags ?? [])] };
   const template = d.template ?? 'classic';
   return Object.freeze({
     id: String(d.id), title: String(d.title ?? ''), lang: langOf(d.title), kind: d.kind, kindLabel: T.kinds[d.kind] ?? String(d.kind), template, templateName: T.templates[template]?.name ?? template,
-    state: d.state, stateKey: stateKey(d.state), editable, busy: Boolean(d.job), job: d.job ?? null, createdAt: d.createdAt,
+    state: d.state, stateKey: stateKey(d.state), editable, imported, busy: Boolean(d.job), job: d.job ?? null, createdAt: d.createdAt,
     slides, limits: { count: slides.length, min: LIMITS.slidesMin, max: LIMITS.slidesMax, atMin: slides.length <= LIMITS.slidesMin, atMax: slides.length >= LIMITS.slidesMax },
     status: statusOf(d, where), where,
     caption: { ...caption, counts: captionCounts({ caption: caption.text, hashtags: caption.tags }) },

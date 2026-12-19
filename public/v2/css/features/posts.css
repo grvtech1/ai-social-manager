@@ -66,6 +66,7 @@
 [data-kind="v2"] .pp-pform .h3, [data-kind="v2"] .pp-psec .h3 { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
 [data-kind="v2"] .pp-pform p { margin: 0; }
 [data-kind="v2"] .pp-prow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); }
+[data-kind="v2"] .pp-pimport { display: grid; gap: var(--pp-space-2); padding: var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); margin-block: var(--pp-space-3); }
 [data-kind="v2"] .pp-prow .input { flex: 1 1 10rem; min-width: 0; }
 [data-kind="v2"] .pp-capro { white-space: pre-wrap; overflow-wrap: anywhere; }
 [data-kind="v2"] .pp-hooks ul, [data-kind="v2"] .pp-pchecks, [data-kind="v2"] .pp-pwhere, [data-kind="v2"] .pp-sources, [data-kind="v2"] .pp-tagchips { display: grid; gap: var(--pp-space-2); margin: 0; padding: 0; list-style: none; }

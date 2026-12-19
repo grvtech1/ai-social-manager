@@ -16,8 +16,11 @@ import {
 } from './visuals.js';
 import { creatorAvatar, dataUri } from './media.js';
 import { coverPlain, coverWithCreator } from './covers.js';
-import { isTemplated, renderTemplateSlideSvg, templateSlides } from './templates/index.js';
+import { isTemplated, renderTemplateSlideSvg } from './templates/index.js';
+import { slidesForPost } from './slides.js';
 import { creditChip } from './templates/frame.js';
+
+export { slidesForPost };
 
 const Y0 = TOP + 24;                                    // where a paper slide starts laying out (then centred)
 const CENTRED = new Set(['point', 'list', 'steps', 'prompt', 'compare', 'stat', 'sources', 'shot', 'table']);
@@ -403,17 +406,6 @@ const DRAW = {
     return { svg: bar + head.svg + (sub?.svg ?? '') + follow.svg, fixed, top: barY, bottom, overflow: [head.overflow && 'headline', sub?.overflow && 'subtitle', follow.width > WIDTH && 'follow button'].filter(Boolean) };
   },
 };
-
-/**
- * The slides as drawn: a news post gets a sources slide just before its call to action. A post in a template is drawn
- * by its template (its sources sit on its slides; its call to action may be a bar on the last slide).
- */
-export function slidesForPost(post) {
-  if (isTemplated(post)) return templateSlides(post);
-  const slides = [...post.slides];
-  if (post.kind === 'news' && (post.sources ?? []).length) slides.splice(slides.length - 1, 0, { type: 'sources' });
-  return slides;
-}
 
 /**
  * One slide as SVG. `index` is 0-based in the drawn order (slidesForPost); returns overflow messages.
