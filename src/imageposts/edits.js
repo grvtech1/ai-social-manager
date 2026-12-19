@@ -4,6 +4,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import { conflict, invalid } from '../core/errors.js';
 import { enqueue } from '../jobs/queue.js';
+import { hookOffer, makeHookChoice, specUnits } from '../content/hook-answer.js';
+import { angleOf } from './hooks.js';
 import { MAX_SLIDES, MIN_SLIDES, validateImagePost } from './spec.js';
 import { getImagePost, updateSpec } from './store.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
@@ -51,13 +53,15 @@ function slidesWithPhoto(slides, { use, assetId, credit, after, heading, caption
   return [...slides.slice(0, at), shot, ...slides.slice(at)];
 }
 
-/** Put another of the AI's hooks on the cover; the one it replaces joins the others. Returns { post, job }. */
+/** Put another of the AI's hooks on the cover; the one it replaces joins the others. His pick is recorded (hookChoice). Returns { post, job }. */
 export function swapHook(db, id, hook) {
   const post = specOf(db, id);
   const options = post.spec.hookOptions ?? [];
   if (typeof hook !== 'string' || !options.includes(hook)) throw invalid('That hook is not one of this post\'s other hooks');
   const [cover, ...rest] = post.spec.slides;
-  const next = { ...post.spec, slides: [{ ...cover, hook }, ...rest], hookOptions: [cover.hook, ...options.filter((h) => h !== hook)] };
+  const offer = hookOffer(hook, { units: specUnits(post.spec), angle: angleOf(hook, { kind: post.kind, template: post.template }) });
+  const hookChoice = makeHookChoice(offer, { chosenBy: 'owner', contentRevision: post.specHash ?? 0, format: 'image_post' });
+  const next = { ...post.spec, slides: [{ ...cover, hook }, ...rest], hookOptions: [cover.hook, ...options.filter((h) => h !== hook)], hookChoice };
   const updated = updateSpec(db, id, next);
   db.audit('owner', 'imagepost.hook', id, { hook });
   return { post: updated, job: redraw(db, id) };

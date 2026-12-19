@@ -57,6 +57,9 @@ const hookOf =(h, i) => Object.freeze({
   checksTotal: Number.isInteger(h.checksTotal) ? h.checksTotal : null,
   chosen: h.chosen === true,
   overTime: h.overTime === true,
+  // The line that answers the hook, and whether a source backs it (A6). No field from an older server: unknown, not flagged.
+  answer: typeof h.answer === 'string' && h.answer ? text(h.answer) : null,
+  supported: typeof h.supported === 'boolean' ? h.supported : null,
 });
 
 const lookOf = (l) => Object.freeze({ key: l.key, label: text(l.label), tag: text(l.tag), mixable: l.mixable !== false });

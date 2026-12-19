@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { RANGE_SPEEDS } from '../edit/speed-ranges.js';
 import { MIX_RANGE } from '../media/mix-range.js';
+import { answerRefSchema, hookChoiceSchema } from './hook-answer.js';
 
 export const CLAIM_TYPES = ['confirmed_fact', 'vendor_claim', 'demonstrated_result', 'prediction', 'rumor', 'advice'];
 export const MEDIA_LABELS = ['Real screen recording', 'Real screenshot', 'Illustration', 'AI-generated illustration'];
@@ -408,9 +409,12 @@ export const packageSchema = z.object({
   language: z.enum(['en', 'hi', 'hinglish']),
   hooks: z
     // template: the hook template the writer used (src/scripting/hooks.js), kept to compare results per template.
-    .array(z.object({ text: text(120), angle: z.enum(['question', 'outcome', 'myth', 'contrast', 'news', 'mistake']), rationale: text(200), template: z.string().regex(/^[a-z-]{2,30}$/).optional() }))
+    // offerId + answerRef: the offer and the line that answers it, once he chose it (src/content/hook-answer.js).
+    .array(z.object({ text: text(120), angle: z.enum(['question', 'outcome', 'myth', 'contrast', 'news', 'mistake']), rationale: text(200), template: z.string().regex(/^[a-z-]{2,30}$/).optional(), offerId: hookChoiceSchema.shape.offerId.optional(), answerRef: answerRefSchema.nullable().optional() }))
     .length(3),
   recommendedHook: z.number().int().min(0).max(2),
+  // His pick, recorded when he chooses a hook: offer, text, answer link, revision, format (src/content/hook-answer.js).
+  hookChoice: hookChoiceSchema.nullable().optional(),
   hookRationale: text(300),
   scenes: z.array(sceneSchema).min(3).max(10),
   // essential = the narration depends on the recording (e.g. a live test); no approval without it.
