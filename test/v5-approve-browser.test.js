@@ -38,6 +38,7 @@ test('Approve: nothing ticked sends nothing; every box then Approve approves exa
     const boxes = await count(BOXES);
     assert.ok(boxes > 0);
     assert.equal(await count(`${BOXES}:checked`), 0, 'nothing ticked at first');
+    assert.equal(await page.evalJs('document.querySelector("[data-first]").hidden'), false, 'a first check to go to');
     assert.equal(await page.evalJs('document.querySelector("[data-go]").disabled'), true);
     assert.match(await page.evalJs('document.querySelector("#ap-why").innerText'), new RegExp(`Tick ${boxes} more box`));
     // Pressing the grey button sends nothing.
@@ -73,6 +74,13 @@ test('Approve: nothing ticked sends nothing; every box then Approve approves exa
     await press(' ', 'Space', 32);
     await page.wait(`document.activeElement?.checked === true`);
   }
+  await page.wait('document.querySelector("[data-go]").disabled === false');
+  // Nothing is left to go to: "Go to the first check" is hidden, and comes back when a box is ticked off again.
+  assert.equal(await page.evalJs('document.querySelector("[data-first]").hidden'), true, 'no first check left');
+  await page.evalJs(`document.querySelector(${JSON.stringify(selector(ids[0]))}).click()`);
+  await page.wait('document.querySelector("[data-first]").hidden === false');
+  await page.evalJs(`document.querySelector(${JSON.stringify(selector(ids[0]))}).click()`);
+  await page.wait('document.querySelector("[data-first]").hidden === true');
   await page.wait('document.querySelector("[data-go]").disabled === false');
   await page.evalJs('document.querySelector("[data-go]").focus()');
   await press('Enter', 'Enter', 13);

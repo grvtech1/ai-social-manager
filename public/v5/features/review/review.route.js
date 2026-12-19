@@ -33,6 +33,7 @@ export function mount(view, route) {
     model = reviewModel(detail, { now: Date.now() });
     view.innerHTML = String(reviewView(model, { slots: SLOTS }));
     host.mount((i) => view.querySelector(`#rv-slot-${i}`), { detail, api, reload: load });
+    showFirst();
     // Drawn again under his keyboard (after Approve, or a reload): the focus goes to the heading, not to the top of the page.
     if (hadFocus && !view.contains(doc.activeElement)) view.querySelector('.rv-head h2')?.focus();
   }
@@ -53,13 +54,25 @@ export function mount(view, route) {
     }
   }
 
+  /** Where "Go to the first check" leads: his first box not ticked, else the first open check in the list, else nowhere. */
+  const firstTarget = () => host.focusTarget()
+    ?? (model?.firstOpen ? view.querySelector(`[data-check="${CSS.escape(model.firstOpen)}"]`) : null);
+
+  /** The button shows only while it leads somewhere (every box ticked: hidden; a box ticked off again: back). */
+  function showFirst() {
+    const button = view.querySelector('[data-first]');
+    if (button) button.hidden = !firstTarget();
+  }
+
+  // A tick redraws the slot first (its own listener, lower down), then this one sees the new boxes.
+  view.addEventListener('change', showFirst, { signal: stop.signal });
+
   view.addEventListener('click', (ev) => {
     const button = ev.target.closest('button');
     if (!button) return;
     if (button.hasAttribute('data-retry')) { load(); return; }
     if (!button.hasAttribute('data-first')) return;
-    const own = model?.firstOpen ? view.querySelector(`[data-check="${CSS.escape(model.firstOpen)}"]`) : null;
-    const target = host.focusTarget() ?? own;
+    const target = firstTarget();
     target?.scrollIntoView({ block: 'center' });
     target?.focus();
   }, { signal: stop.signal });
