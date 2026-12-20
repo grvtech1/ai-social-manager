@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { datesIn, numbersIn } from '../research/figures.js';
-import { matchClaim } from '../scripting/claim-match.js';
+import { matchClaim, spokenFigures } from '../scripting/claim-match.js';
 
 export const ANGLES = Object.freeze(['result', 'problem', 'contrast']);
 /** The package's hook angles (package-schema.js) on the three angles a draft offers. */
@@ -143,12 +143,13 @@ export function specUnits(spec) {
 const plain = (text) => String(text ?? '').replace(/\*/g, '').replace(/\s+/g, ' ').trim();
 
 /**
- * A figure or a date in a hook is a claim: backed when a source sentence says the same (A4: exact, or a figure said in
- * words and printed in digits). A hook with no figure or date needs no source. `excerpts` = the sources' texts.
+ * A figure or a date in a hook is a claim, said in digits or in words ("sau", "twelve"): backed when a source sentence says the
+ * same (A4: exact, or a figure said in words and printed in digits). A hook with no figure or date needs no source. `excerpts` = the sources' texts.
  */
 export function claimSupported(text, excerpts = [], lang = 'hi') {
   const claim = plain(text);
-  if (!numbersIn(claim).length && !datesIn(claim).length) return true;
+  const spoken = spokenFigures(claim, { hinglish: lang !== 'en', english: true });
+  if (!numbersIn(claim).length && !datesIn(claim).length && !spoken.length) return true;
   return excerpts.some((excerpt) => ['exact', 'translated'].includes(matchClaim({ claim, excerpt, lang }).match));
 }
 
