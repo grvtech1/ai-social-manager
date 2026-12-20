@@ -80,8 +80,14 @@ His ask: "achhe se dikhe, visuals achhe ho, engaging ho, value delivered, better
   `breaking.js`, `chat.js`, `quiz.js`, `mistake.js`, `top3.js`, `index.js` (one slide in its template),
   `previews.js` (the picker's pictures), `samples.js` (one post per template: previews and tests).
 - `image_posts.template` (migration 12); `settings.imagePosts.template`.
-- A finished post made outside the app goes in with `AI-PopUp-work/tools/app/import-post.mjs` (sources as
-  evidence, photos with their licence and credit, drawn by the app; review 103's Tesla post went in this way).
+- A finished carousel design made outside the app (his PNG + JPEG per slide) goes in with `AI-PopUp-work/tools/app/`
+  `import-post-preflight.mjs <post.json> --app <app folder> --out manifest.json` (files only), then
+  `import-post-save.mjs <post.json> --app <app folder> --data <data folder> --op <id> --expected manifest.json --run-checks`
+  (one replayable save; `--expected` is required; the live data folder is refused without `--allow-live`). Code:
+  `src/imageposts/import-manifest.js`, `import-save.js`. The post is `saved_unchecked` until its checks pass and cannot be
+  approved before that. An imported design is never edited or redrawn here: copy it to a template. The old
+  `import-post.mjs` and `import-post-custom.mjs` (review 103's Tesla post went in with the first) are kept only for
+  history and are not to be run.
 - Tests: `test/imageposts-templates-*.test.js`, `test/slide-lines.test.js`; hooks, value check, edits and photos:
   `test/imageposts-hooks-value.test.js`, `test/imageposts-edits.test.js`, `test/imageposts-photos.test.js`,
   `test/imageposts-photos-api.test.js`, `test/imageposts-generate.test.js`.

@@ -21,6 +21,11 @@ description: Engineering architecture and safe development rules for ai-social-m
   - State machine & approvals (`src/content/states.js`, `src/content/store.js`, `src/content/next-step.js`).
   - CAS draft engine with undo/redo/apply & AI proposals (`src/content/edit-project.js`, `src/content/edit-drafts.js`, `src/content/edit-chat.js`, `src/content/edit-propose/job.js`).
   - Acyclic community/publishing dependency split: `src/core/errors.js` holds `PausedError`, `src/community/classify.js` holds pure Hinglish/English comment triage so `comments.js`, `keyword-dm.js`, and `publisher.js` form a clean DAG.
+- **Image posts (`src/imageposts/`):** a design made outside the app (his PNG + JPEG per slide) goes in by the checked import (tools `import-post-preflight.mjs`, then `import-post-save.mjs --expected <manifest>`), never by editing the database and never by the old `import-post.mjs` / `import-post-custom.mjs` (kept for history, not to be run).
+  - Files-only check: `import-manifest.js` (no database, no network; a test walks its imports). One replayable save: `import-save.js` (same operation id + same pictures = the same post; same id + other pictures = 409 `operation_payload_mismatch`; a picture changed since the preflight = `source_changed`; the post starts in `review`).
+  - Status is `importStatus` (`store.js`): `saved_unchecked` (new import) cannot be approved until `imagepost.import_check` passes (`POST /api/image-posts/:id/run-checks` runs it again); `verified` after it passes; `legacy_unverified` is an older import with no manifest.
+  - Every imported design is frozen: `updateSpec`, re-making and `POST /api/image-posts/:id/rewrite` refuse it (`assertNotImported`). `POST /api/image-posts/:id/copy-to-template` makes an editable copy.
+  - Cover hook: `flagSpec` (`src/content/hook-answer.js`) records a cover hook he types as his pick (`hookChoice`); regeneration of the same post keeps and re-links it, while `/rewrite` makes a new post with no carry-over.
 - **Media, Moves & QC Engines (`src/media/`, `src/moves/`, `src/qc/`, `src/critic/`):**
   - FFmpeg pipeline (`src/media/render.js`, `src/media/edit-settings.js`, `src/media/ffmpeg.js`).
   - 16 deterministic SVG/HTML overlays (`src/moves/index.js`, `src/moves/lib/`).
