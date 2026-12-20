@@ -63,6 +63,7 @@ test/caption-chunks.test.js
 test/captions-highlight-style.test.js
 test/card-style-slides.test.js
 test/ci-key-scan.test.js
+test/claim-match-perf.test.js
 test/clip-files.test.js
 test/comment-send-retry.test.js
 test/content-list-extras.test.js
