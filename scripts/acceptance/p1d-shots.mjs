@@ -5,8 +5,9 @@
 // folder and is removed however the run ends (also on Ctrl-C). The data folder of this run is throw-away too. The app's real route
 // handlers answer on 127.0.0.1 (a free port, never the app's own) behind the app's own guard (createGuard: session cookie, CSRF
 // token, phone refusal); like src/server.js the handler sets req.viaPhone from what the guard answers. No worker loop runs: the
-// ONE job that is run (check d) is a shot.render, run in-process through the real handler with the real page capture (the network:
-// the page of the source), capped at 3 minutes. No other job type is ever run, nothing is published, no account is reached.
+// jobs that are run (check d: the first of up to 3 candidate lines that gives a picture ends it) are shot.render jobs, run in-process
+// through the real handler with the real page capture (the network: the page of the source), all together capped at 3 minutes. No
+// other job type is ever run, nothing is published, no account is reached.
 //   node scripts/acceptance/p1d-shots.mjs
 // Env: ASM_LIVE_DATA_DIR = folder holding the live app.db (default: this checkout's data/, else the main app's data/),
 //      ASM_ACCEPT_TMP = where the copy goes (default <main app>/.worktrees/suite-tmp-r),
@@ -30,9 +31,11 @@ const detailTexts = (details) => (Array.isArray(details) ? details.flatMap((d) =
 const CAP_POOL = 30; // scripted videos read
 const CAP_SCAN = 150; // videos looked at to find them
 const CAP_PROBE_ITEMS = 30; // videos whose lines are looked at for a page
-const CAPTURE_CAP_MS = 3 * 60_000; // the one real capture
+const CAPTURE_CAP_MS = 3 * 60_000; // all the real captures of check d together (one cap, not one per try)
+const MAX_TRIES = 3; // candidates (a video and a line a source page says) check d tries before it gives up
 const MIN_FREE_MB = 1200; // C: free space below which no capture is tried
 const IMAGE_TYPE = /^image\/(jpeg|png)\b/;
+const LEAKY = /\b[A-Za-z]:[\\/]|\\|\n\s+at\s|node_modules|\.m?js:\d+|\/(?:Users|home)\//i; // a path, a drive letter or a stack in a text
 
 const results = [];
 const report = (id, status, text) => { results.push({ id, status }); console.log(`${status} ${id}: ${text}`); };
@@ -161,7 +164,7 @@ async function main() {
   const srv = await serve(db, settings);
   const S = {
     db, settings, ...srv, before, after, migrations, totals: totalsOf(db), pool: [], snaps: {}, skips: {}, recording: null, noScript: null,
-    queued: null, enqueued: 0, preview: null, setLook: null, jobFailure: null,
+    queued: null, enqueued: 0, preview: null, setLook: null, jobFailure: null, cands: [], extra: [], read: new Set(),
     currentVersion: (await mod('src/content/store.js')).currentVersion,
     renderScreen: (await mod('src/looks/adapters/screen-render.js')).renderScreen,
     previewsRoot: (await mod('src/looks/preview-files.js')).previewsRoot,
@@ -169,6 +172,7 @@ async function main() {
   const run = (id, fn) => guarded(id, () => fn(S, id));
   try {
     await loadPool(S);
+    await findRecording(S);
     await run('a. setup', setupCheck);
     await run('b. text remake', textCheck);
     await run('c. queue position', queueCheck);
@@ -185,6 +189,7 @@ async function loadPool(S) {
   const { db, api } = S;
   for (const { id } of db.all('SELECT id FROM content_items ORDER BY created_at DESC LIMIT ?', CAP_SCAN)) {
     if (S.pool.length >= CAP_POOL) break;
+    S.read.add(id);
     const r = await api('GET', makeUrl(id));
     const state = r.body?.data?.state;
     if (r.status !== 200) { S.skips[`http ${r.status}`] = (S.skips[`http ${r.status}`] ?? 0) + 1; continue; }
@@ -196,6 +201,16 @@ async function loadPool(S) {
     }
     S.pool.push({ id, make: r.body.data });
     S.snaps[id] = snapOf(db, id);
+  }
+}
+
+/** When none of the videos read comes from a recording: the newest one of the whole copy (the same rule: GET make says 'recording'), read only. */
+async function findRecording(S) {
+  if (S.recording) return;
+  for (const { id } of S.db.all('SELECT id FROM content_items ORDER BY created_at DESC')) {
+    if (S.read.has(id)) continue;
+    const r = await S.api('GET', makeUrl(id));
+    if (r.status === 200 && r.body?.data?.state === 'recording') { S.recording = id; return; }
   }
 }
 
@@ -248,19 +263,29 @@ async function probe(S, it, line) {
   }
 }
 
-/** A line the page capture can work on (one a source quotes word for word), on a video where Real screen is available. */
-async function findLine(S) {
+/**
+ * The lines the page capture can work on (ones a source quotes word for word), on videos where Real screen is available: up to MAX_TRIES,
+ * the first line of each video before a second line of one (a video's lines often quote one page). The first one is the line this check
+ * always took. When no line needs the page but one has a captured page of the video, that one alone. -> { list } or { why }
+ */
+async function findLines(S) {
   const usable = S.pool.filter((p) => p.make.availability?.screen?.available === true);
   if (!usable.length) return { why: `Real screen is not available on this PC (${S.pool[0]?.make.availability?.screen?.reason ?? 'no reason given'})` };
+  const firsts = [];
+  const more = [];
   let cached = null;
   for (const it of usable.slice(0, CAP_PROBE_ITEMS)) {
+    if (firsts.length >= MAX_TRIES) break;
+    let seen = false;
     for (const line of it.make.lines) {
       const kind = await probe(S, it, line);
-      if (kind === 'capture') return { it, line, kind };
+      if (kind === 'capture') { (seen ? more : firsts).push({ it, line, kind }); seen = true; }
       if (kind === 'cached' && !cached) cached = { it, line, kind };
     }
   }
-  return cached ?? { why: `no line of the ${Math.min(usable.length, CAP_PROBE_ITEMS)} newest videos with Real screen is quoted word for word by a source` };
+  const list = [...firsts, ...more].slice(0, MAX_TRIES);
+  if (list.length) return { list };
+  return cached ? { list: [cached] } : { why: `no line of the ${Math.min(usable.length, CAP_PROBE_ITEMS)} newest videos with Real screen is quoted word for word by a source` };
 }
 
 /** The shot lines of the video have to carry the look Real screen (a shot's state is read for the line's own look): One look on the copy when they do not. */
@@ -282,8 +307,10 @@ async function withScreenLook(S, found) {
 // ---- c. queue position: two Real screen remakes, one waits behind the other
 async function queueCheck(S, id) {
   const { api, db } = S;
-  const found = await findLine(S);
-  if (found.why) return skip(id, found.why);
+  const { list, why } = await findLines(S);
+  if (why) return skip(id, why);
+  S.cands = list; // check d tries these in order
+  const found = list[0];
   const set = await withScreenLook(S, found);
   if (set.why) return skip(id, set.why);
   const second = set.make.lines.find((l) => l.lineId !== set.line.lineId && l.look === 'screen');
@@ -328,17 +355,13 @@ const previewFiles = (S, id, lineId) => {
   return fs.readdirSync(dir, { recursive: true }).map((f) => path.join(dir, String(f))).filter((f) => path.basename(f).startsWith(`${lineId}.screen.`) && fs.statSync(f).isFile());
 };
 
-// ---- d. one real capture through the real shot.render handler
-async function captureCheck(S, id) {
-  const { db, api } = S;
-  if (!S.queued) return skip(id, 'no Real screen shot was queued by check c, so there is no job to run');
-  const free = (() => { const st = fs.statfsSync(work); return Number(st.bavail) * Number(st.bsize) / (1024 * 1024); })();
-  if (free < MIN_FREE_MB) return skip(id, `only ${Math.round(free)} MB free on the drive of the temp folder (the capture needs ${MIN_FREE_MB} MB)`);
+/** Runs one queued shot.render job in-process through the real handler. `capMs` = what is left of check d's one cap. -> { result, failure, secs } */
+async function runShotJob(S, jobId, capMs) {
+  const { db } = S;
   const { addEvent, complete, fail, getJob } = await mod('src/jobs/queue.js');
   const { createHandlers } = await mod('src/jobs/handlers.js');
   const { AppError } = await mod('src/core/errors.js');
-  const { first } = S.queued;
-  const job = getJob(db, first.jobId);
+  const job = getJob(db, jobId);
   const handler = createHandlers({ db, secrets: NO_SECRETS, getSettings: () => S.settings })['shot.render'];
   const now = new Date().toISOString();
   db.run("UPDATE jobs SET status = 'running', attempts = attempts + 1, started_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'", now, now, job.id);
@@ -349,7 +372,7 @@ async function captureCheck(S, id) {
       const err = new AppError('job_timeout', `The shot did not finish within ${CAPTURE_CAP_MS / 60_000} minutes.`, { retryable: false });
       controller.abort(err);
       reject(err);
-    }, CAPTURE_CAP_MS);
+    }, capMs);
   });
   const t0 = performance.now();
   let result = null;
@@ -362,16 +385,71 @@ async function captureCheck(S, id) {
     failure = err;
     fail(db, job.id, err, { retryable: false });
   } finally { clearTimeout(timer); }
-  const secs = Math.round((performance.now() - t0) / 100) / 10;
-  if (failure) {
-    S.errors.push({ status: failure.status ?? 0, where: 'job shot.render', text: String(failure.message ?? '') });
-    S.jobFailure = failure;
-    if (failure.code === 'screen_capture_failed') return skip(id, `the page could not be captured from this PC after ${secs} s (${failure.message}); no picture to check`);
-    return check(id, false, `the shot.render job failed after ${secs} s: ${failure.code} "${failure.message}"`);
+  return { result, failure, secs: Math.round((performance.now() - t0) / 100) / 10 };
+}
+
+/** The host name of the page a source gives for a line (never the whole address); '?' when it cannot be read. */
+async function pageHost(S, id, lineId) {
+  try {
+    const { pageChoice, evidenceMap } = await mod('src/looks/adapters/screen-render.js');
+    const pkg = S.currentVersion(S.db, id).package;
+    const source = pkg.sources.find((s) => s.id === pageChoice(pkg, evidenceMap(S.db, pkg), lineId)?.page?.sourceId);
+    return new URL(source.url).hostname || '?';
+  } catch { return '?'; }
+}
+
+/** Queues the Real screen shot of one more candidate by the remake route (as check c does), or finds the job check c already queued for it. -> { jobId } or { code, message } */
+async function queueExtra(S, c) {
+  const { db, api } = S;
+  const held = [S.queued.first, S.queued.second].find((q) => q && S.queued.id === c.it.id && q.lineId === c.line.lineId && jobStatus(db, q.jobId) === 'queued');
+  if (held) return { jobId: held.jobId };
+  const was = S.setLook;
+  const make = (await api('GET', makeUrl(c.it.id))).body?.data ?? c.it.make; // the pool's read is older than check c's writes
+  const set = await withScreenLook(S, { it: { ...c.it, make }, line: c.line });
+  if (S.setLook !== was) S.setLook = was; // check c's own text keeps naming its video only; this video is listed in S.extra
+  S.extra.push(c.it.id);
+  if (set.why) return { code: 'look_not_set', message: set.why };
+  const r = await api('POST', shotUrl(c.it.id, c.line.lineId, 'remake'), { look: 'screen', versionId: await versionOf(api, c.it.id) });
+  if (r.status !== 202 || !r.body?.data?.job?.id) return { code: r.body?.error?.code ?? `http_${r.status}`, message: String(r.body?.error?.message ?? '') };
+  S.enqueued += 1;
+  return { jobId: r.body.data.job.id };
+}
+
+// ---- d. one real capture through the real shot.render handler: up to MAX_TRIES candidates, the first success counts
+async function captureCheck(S, id) {
+  const { db, api } = S;
+  if (!S.queued) return skip(id, 'no Real screen shot was queued by check c, so there is no job to run');
+  const free = (() => { const st = fs.statfsSync(work); return Number(st.bavail) * Number(st.bsize) / (1024 * 1024); })();
+  if (free < MIN_FREE_MB) return skip(id, `only ${Math.round(free)} MB free on the drive of the temp folder (the capture needs ${MIN_FREE_MB} MB)`);
+  const cands = S.cands.slice(0, MAX_TRIES);
+  const deadline = performance.now() + CAPTURE_CAP_MS; // ONE cap for all the tries together
+  const failed = [];
+  let won = null;
+  let stopped = '';
+  for (const [k, c] of cands.entries()) {
+    const left = deadline - performance.now();
+    if (left <= 0) { stopped = `; the ${CAPTURE_CAP_MS / 60_000}-minute cap was used up, so ${cands.length - k} candidate(s) were not tried`; break; }
+    const t = { id: c.it.id, lineId: c.line.lineId, kind: c.kind, host: await pageHost(S, c.it.id, c.line.lineId) };
+    const q = k === 0 ? { jobId: S.queued.first.jobId } : await queueExtra(S, c);
+    if (!q.jobId) { failed.push({ ...t, ...q }); continue; }
+    const done = await runShotJob(S, q.jobId, left);
+    if (!done.failure) { won = { ...t, jobId: q.jobId, result: done.result, secs: done.secs }; break; }
+    const message = String(done.failure.message ?? '');
+    S.errors.push({ status: done.failure.status ?? 0, where: 'job shot.render', text: message });
+    S.jobFailure = done.failure;
+    failed.push({ ...t, code: done.failure.code, message, secs: done.secs });
   }
-  const bad = [];
-  const make = (await api('GET', makeUrl(S.queued.id))).body?.data;
-  const shot = shotOf(make, first.lineId);
+  const plain = (t) => Boolean(t.message) && !LEAKY.test(t.message);
+  const said = (t) => `${t.id} line ${t.lineId} (page host ${t.host}): ${t.code ?? '-'} ${plain(t) ? `"${t.message}"` : '(not a plain answer: it holds a path or a stack, or has no message)'}${t.secs === undefined ? '' : ` after ${t.secs} s`}`;
+  if (!won) {
+    const all = failed.map(said).join('; ');
+    if (failed.length && failed.every((t) => t.code === 'screen_capture_failed' && plain(t))) return skip(id, `no page could be captured from this PC (${all}); no picture to check`);
+    return check(id, false, `no picture from ${failed.length} of ${cands.length} candidate(s): ${all}${stopped}`);
+  }
+  const bad = failed.filter((t) => !plain(t)).map((t) => `a failed candidate's answer is not plain (${said(t)})`);
+  const { secs, result } = won;
+  const make = (await api('GET', makeUrl(won.id))).body?.data;
+  const shot = shotOf(make, won.lineId);
   if (shot?.state !== 'ready' || typeof shot?.previewUrl !== 'string') bad.push(`GET make: the shot is ${JSON.stringify(shot)}`);
   const got = typeof shot?.previewUrl === 'string' ? await api('GET', shot.previewUrl) : null;
   const type = String(got?.headers?.['content-type'] ?? '');
@@ -381,12 +459,13 @@ async function captureCheck(S, id) {
     if (!got.bytes.length) bad.push('preview has no bytes');
     else if (!isImage(got.bytes)) bad.push('preview bytes are not a JPEG or PNG');
   }
-  const files = previewFiles(S, S.queued.id, first.lineId);
+  const files = previewFiles(S, won.id, won.lineId);
   const inside = files.filter((f) => !path.relative(dataDir, f).startsWith('..') && !path.isAbsolute(path.relative(dataDir, f)));
   if (!inside.length) bad.push(`no preview file under the throw-away data folder (found ${files.length} files)`);
-  if (jobStatus(db, job.id) !== 'succeeded') bad.push(`the job row says ${jobStatus(db, job.id)}`);
+  if (jobStatus(db, won.jobId) !== 'succeeded') bad.push(`the job row says ${jobStatus(db, won.jobId)}`);
   S.preview = got && got.status === 200 && IMAGE_TYPE.test(type) && got.bytes.length ? { url: shot.previewUrl, bytes: got.bytes.length, type } : null;
-  check(id, bad.length === 0, `${secs} s, ${S.queued.kind === 'capture' ? 'a real page capture' : 'a captured page of the video was reused (no network)'}; job result ${JSON.stringify(result)}; GET make -> ${shot?.state}, previewUrl ${shot?.previewUrl}; ` +
+  const earlier = failed.length ? `candidate ${failed.length + 1} of ${cands.length} (${failed.length} before it failed: ${failed.map(said).join('; ')}); ` : '';
+  check(id, bad.length === 0, `${earlier}${won.id} line ${won.lineId} (page host ${won.host}) ${secs} s, ${won.kind === 'capture' ? 'a real page capture' : 'a captured page of the video was reused (no network)'}; job result ${JSON.stringify(result)}; GET make -> ${shot?.state}, previewUrl ${shot?.previewUrl}; ` +
     `GET preview -> ${got?.status} ${type} ${got?.bytes?.length} bytes; ${inside.length} file(s) under the throw-away data folder (${inside.map((f) => path.relative(dataDir, f).replaceAll('\\', '/')).join(', ')}); ${Math.round(free)} MB free before${problems(bad)}`);
 }
 
@@ -442,7 +521,7 @@ async function errorCheck(S, id) {
     const r = await api(method, p, body);
     if (r.status < 400 || r.status > 499) bad.push(`${label}: ${method} -> ${r.status}`);
   }
-  const leaks = errors.filter((e) => /\b[A-Za-z]:[\\/]|\\|\n\s+at\s|node_modules|\.m?js:\d+|\/(?:Users|home)\//i.test(e.text));
+  const leaks = errors.filter((e) => LEAKY.test(e.text));
   for (const e of leaks) bad.push(`${e.where} ${e.status}: ${e.text.slice(0, 80)}`);
   if (errors.some((e) => !e.text)) bad.push('a refused answer has no message');
   if (!S.recording) skip(`${id} (recording video)`, 'no recording video among the videos read');
@@ -463,7 +542,7 @@ function approvalCheck(S, id) {
   if (now.versions !== S.totals.versions) bad.push(`content_versions ${S.totals.versions} -> ${now.versions}`);
   if (now.approvals !== S.totals.approvals) bad.push(`active approvals ${S.totals.approvals} -> ${now.approvals}`);
   if (now.jobs !== S.totals.jobs + S.enqueued) bad.push(`jobs ${S.totals.jobs} -> ${now.jobs} but ${S.enqueued} remakes were queued`);
-  const touched = [S.queued?.id, S.setLook].filter(Boolean);
+  const touched = [S.queued?.id, S.setLook, ...S.extra].filter(Boolean);
   check(id, bad.length === 0, `${Object.keys(S.snaps).length} videos compared (versions, current and approved version ids, active approvals), ${touched.length ? `touched: ${[...new Set(touched)].join(', ')}` : 'none was touched by a queued shot'}; ` +
     `content_versions ${S.totals.versions} -> ${now.versions}; active approvals ${S.totals.approvals} -> ${now.approvals}; jobs ${S.totals.jobs} -> ${now.jobs} (${S.enqueued} queued by remake)${problems(bad)}`);
 }

@@ -464,28 +464,36 @@ async function paperCheck(S, id) {
     const jobs0 = jobIds(db);
     const eps0 = db.get('SELECT COUNT(*) AS n FROM riso_episodes').n;
     const snap = snapOf(db, cand.id);
+    // A video made into a Paper reel before has stills rows already: remember them (id, state), count only what this press adds.
+    const versionId = S.currentVersion(db, cand.id).id;
+    const was = stepsOf(db, versionId).map((s) => ({ id: s.id, status: s.status }));
     const r = await api('POST', shotUrl(cand.id, l1, 'remake'), { look: 'riso', versionId: await freshVersion(S, cand.id) });
     if (r.status !== 202) { tried.push(`${cand.id}: ${errOf(r)}`); continue; }
-    started = { cand, l1, l2, r, jobs0, eps0, snap };
+    started = { cand, l1, l2, r, jobs0, eps0, snap, versionId, was };
     break;
   }
   if (started) {
-    const { cand, l1, l2, r, jobs0, eps0, snap } = started;
+    const { cand, l1, l2, r, jobs0, eps0, snap, versionId, was } = started;
     S.used.add(cand.id);
     S.touched.add(cand.id);
-    const versionId = S.currentVersion(db, cand.id).id;
-    const steps = stepsOf(db, versionId);
+    const wasIds = new Set(was.map((s) => s.id));
+    const newSteps = () => stepsOf(db, versionId).filter((s) => !wasIds.has(s.id));
+    const steps = newSteps();
     const fresh = newJobs(db, jobs0);
     const riso = fresh.filter((j) => j.type === 'riso.from_content');
-    if (steps.length !== 1) bad.push(`riso_steps stills rows for this version: ${steps.length}`);
+    const earlierNow = was.map((w) => stepsOf(db, versionId).find((s) => s.id === w.id)?.status ?? 'gone'); // the earlier rows' states after the press
+    const earlier = was.length ? `${was.length} earlier row${was.length === 1 ? '' : 's'}: ${earlierNow.join(', ')}` : 'no earlier row';
+    if (steps.length !== 1) bad.push(`new riso_steps stills rows for this version: ${steps.length} (wanted 1; ${earlier})`);
+    if (earlierNow.some((st) => ['queued', 'running', 'paused'].includes(st))) bad.push(`an earlier stills row is still working: ${earlierNow.join(', ')}`);
+    if (earlierNow.includes('gone')) bad.push(`an earlier stills row is gone: ${earlierNow.join(', ')}`);
     if (fresh.length !== 1 || riso.length !== 1) bad.push(`new job rows ${JSON.stringify(fresh.map((j) => j.type))} (wanted exactly one riso.from_content)`);
     if (riso[0] && (riso[0].status !== 'queued' || riso[0].id !== r.body?.data?.job?.id)) bad.push(`the Paper job is ${riso[0].status}, answer named ${r.body?.data?.job?.id}`);
-    if (steps[0] && steps[0].job_id !== riso[0]?.id) bad.push('the stills step does not name the job');
+    if (steps[0] && steps[0].job_id !== riso[0]?.id) bad.push('the new stills step does not name the job');
     const second = await api('POST', shotUrl(cand.id, l2, 'remake'), { look: 'riso', versionId: await freshVersion(S, cand.id) });
-    const steps2 = stepsOf(db, versionId);
+    const steps2 = newSteps();
     const fresh2 = newJobs(db, jobs0);
     if (second.status !== 202 || second.body?.data?.job?.id !== riso[0]?.id) bad.push(`second Paper line -> ${errOf(second)} job ${second.body?.data?.job?.id} (the first run is ${riso[0]?.id})`);
-    if (steps2.length !== 1 || fresh2.length !== 1) bad.push(`after the second Paper line: ${steps2.length} stills rows, ${fresh2.length} new jobs (wanted 1 and 1)`);
+    if (steps2.length !== 1 || fresh2.length !== 1) bad.push(`after the second Paper line: ${steps2.length} new stills rows, ${fresh2.length} new jobs (wanted 1 and 1)`);
     const pick = await setLooks(S, cand.id, { [l1]: 'riso', [l2]: 'riso' }, 'text');
     bad.push(...pick);
     const make = (await api('GET', makeUrl(cand.id))).body?.data;
@@ -494,8 +502,8 @@ async function paperCheck(S, id) {
     if (![s1, s2].every((s) => s && ['queued', 'making'].includes(s.state))) bad.push(`GET make: Paper shots are ${JSON.stringify([s1?.state, s2?.state])}`);
     bad.push(...diffSnap(db, cand.id, snap));
     S.riso = { id: cand.id, l1, l2 };
-    check(id, bad.length === 0, `${cand.id} (Hinglish) lines ${l1}, ${l2}: first POST remake -> ${r.status}, ${steps.length} riso_steps stills row, new rows ${JSON.stringify(fresh.map((j) => `${j.type}:${j.status}`))}, riso_episodes ${eps0} -> ${db.get('SELECT COUNT(*) AS n FROM riso_episodes').n}; ` +
-      `second Paper line -> ${second.status}, same job ${second.body?.data?.job?.id === riso[0]?.id}, still ${steps2.length} stills row and ${fresh2.length} job; GET make states ${s1?.state}/${s2?.state}; versions/approvals unchanged${problems(bad)}`);
+    check(id, bad.length === 0, `${cand.id} (Hinglish) lines ${l1}, ${l2}: first POST remake -> ${r.status}, ${steps.length} new riso_steps stills row (${earlier}), new rows ${JSON.stringify(fresh.map((j) => `${j.type}:${j.status}`))}, riso_episodes ${eps0} -> ${db.get('SELECT COUNT(*) AS n FROM riso_episodes').n}; ` +
+      `second Paper line -> ${second.status}, same job ${second.body?.data?.job?.id === riso[0]?.id}, still ${steps2.length} new stills row and ${fresh2.length} job; GET make states ${s1?.state}/${s2?.state}; versions/approvals unchanged${problems(bad)}`);
   } else if (!hinglish.length) {
     skip(id, 'no Hinglish scripted video among the videos read, so no Paper run can be started (availability is checked in b)');
   } else {

@@ -205,8 +205,10 @@ function makeProblems(id, res, db, cat) {
 async function makeCheck(S, id) {
   const { db, api, cat } = S;
   const bad = [];
+  const read = new Set();
   for (const { id: cid } of db.all('SELECT id FROM content_items ORDER BY created_at DESC LIMIT ?', CAP_SCAN)) {
     if (S.items.length >= CAP_ITEMS) break;
+    read.add(cid);
     const { r, ms } = await timed(() => api('GET', makeUrl(cid)));
     S.first ??= { id: cid, ms };
     const state = r.body?.data?.state;
@@ -218,6 +220,12 @@ async function makeCheck(S, id) {
     }
     bad.push(...makeProblems(cid, r, db, cat));
     if (r.status === 200) { S.items.push({ id: cid, make: r.body.data, firstMs: ms }); note(`${cid} (${r.body.data.madeAs}): ${r.body.data.lines.length} lines, ${Math.round(ms)} ms${r.body.data.item?.approved ? ', approved' : ''}`); }
+  }
+  // None of the videos read comes from a recording: the newest one of the whole copy (the same rule: GET make says 'recording'), read only.
+  for (const { id: cid } of S.recording ? [] : db.all('SELECT id FROM content_items ORDER BY created_at DESC')) {
+    if (read.has(cid)) continue;
+    const r = await api('GET', makeUrl(cid));
+    if (r.status === 200 && r.body?.data?.state === 'recording') { S.recording = cid; break; }
   }
   if (!S.items.length) return skip(id, `no scripted video among the newest ${CAP_SCAN} (skipped by state: ${JSON.stringify(S.skips)})`);
   check(id, bad.length === 0, `${S.items.length} scripted videos read (cap ${CAP_ITEMS}); skipped by state ${JSON.stringify(S.skips)}; every answer has the { ok, data, error } envelope, the keys of make-state.js, ` +
