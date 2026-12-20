@@ -110,6 +110,9 @@ const AFTER_FUTURE = new RegExp(`${AFTER_FILLER}(?:${FUTURE_HI}|kar(?:ega|egi|en
 const AFTER_MODAL = new RegExp(`${AFTER_FILLER}(?:${MODAL_HI})\\b`);
 const AFTER_DONE = new RegExp(`^(?:\\s+(?:nahi|nahin))*\\s+(?:(?:kar\\s+)?(?:kiya|kiye|ki|diya|diye)|ho\\s+(?:gaya|gayi|gaye))\\b`); // hinglish-ok: Hinglish verb endings read in scripts, not UI text
 
+// the markers sit within a few words of the verb: only this many characters round it are read (a long text stays linear)
+const TENSE_WINDOW = 120;
+
 /** The tenses each audited action of a text is given in: Map of slot -> Set of 'done' | 'future' | 'modal'. */
 function tensesOf(text) {
   const raw = String(text ?? '');
@@ -122,8 +125,8 @@ function tensesOf(text) {
     const ing = Object.hasOwn(ING_VERBS, word);
     const base = BASE_VERBS.has(word) || word === 'rolledout';
     if (!past && !base && !ing) continue;
-    const before = t.slice(0, m.index).split(/[,;:.!?]/).pop();
-    const after = t.slice(m.index + m[0].length).split(/[,;:.!?]/)[0];
+    const before = t.slice(Math.max(0, m.index - TENSE_WINDOW), m.index).split(/[,;:.!?]/).pop();
+    const after = t.slice(m.index + m[0].length, m.index + m[0].length + TENSE_WINDOW).split(/[,;:.!?]/)[0];
     const marked = BEFORE_FUTURE.test(before) ? 'future' : BEFORE_MODAL.test(before) ? 'modal' : null;
     const own = (ing && BEFORE_AUX.test(before) ? 'future' : null)
       ?? (base && BEFORE_DONE.test(before) ? 'done' : null)
@@ -135,6 +138,56 @@ function tensesOf(text) {
     tenses.set(key, new Set([...(tenses.get(key) ?? []), tense]));
   }
   return tenses;
+}
+
+// A4d: model versions. A name word joined to a version ("GPT-5", "o4-mini", "Gemini 2.5 Pro", "Llama-3.1-70B", "iOS 18") is one name: another
+// version or tier is another model. The digits of a version are no figure. Spoken versions ("GPT paanch") are not read.
+const ci = (word) => [...word].map((ch) => `[${ch.toUpperCase()}${ch}]`).join('');
+const TIERS = ['pro', 'flash', 'mini', 'ultra', 'nano', 'max', 'plus', 'lite', 'turbo'];
+// A count is no version: a number cut short ("4090"), one with a thousands comma ("2,500"), or one with a magnitude word, "%" or "x" after it ("800 million", "20%", "2x").
+// figures.js has no list of magnitude words to import (its NUMBER pattern holds them inline), so this closed list stands here; extend it only with a test.
+const COUNT_WORDS = ['thousand', 'hundred', 'million', 'billion', 'trillion', 'lakh', 'crore', 'karod', 'arab', 'hazaar', 'sau', 'mn', 'bn', 'percent']; // hinglish-ok: magnitude words read in scripts, not UI text
+const NOT_A_COUNT = `(?!\\d|[.,]\\d)(?!\\s*(?:%|(?:${COUNT_WORDS.map(ci).join('|')})(?![A-Za-z0-9])|[xX](?![A-Za-z0-9])))`;
+const VERSION_TAIL = `(\\d{1,3}(?:\\.\\d+)*)${NOT_A_COUNT}([A-Za-z](?![A-Za-z0-9]))?((?:[-\\s]+(?:${TIERS.map(ci).join('|')}|\\d+(?:\\.\\d+)?[Bb])(?![A-Za-z0-9])){0,2})`;
+const VERSION_JOINED = new RegExp(`(?<![A-Za-z0-9])([A-Za-z]{1,12})-?${VERSION_TAIL}`, 'g');
+const VERSION_SPACED = new RegExp(`(?<![A-Za-z0-9])([A-Za-z]{2,12})\\s+${VERSION_TAIL}`, 'g');
+// words that sit before a number without naming a model: dates, money, places in a document
+const VERSION_NOT_BASE = new Set([...NOT_NAMES, 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'usd', 'eur', 'inr', 'gbp', 'rs', 'jpy', 'cny', 'aud', 'cad',
+  'top', 'pre', 'post', 'mid', 'non', 'anti', 'over', 'under', 'version', 'page', 'chapter', 'section', 'step', 'day', 'week', 'month', 'year', 'part', 'level', 'phase', 'round', 'figure', 'table', 'number', 'item', 'episode', 'season', 'vol', 'volume', 'no']);
+// the word at `index` opens a sentence or a line (only the 40 characters before it are read)
+const startsSentence = (text, index) => {
+  const lead = text.slice(Math.max(0, index - 40), index);
+  return (index <= 40 && /^\s*$/.test(lead)) || /(?:[.!?]\s+|\n\s*)$/.test(lead);
+};
+// a spaced base needs a capital, and a plain capitalised word that only starts the sentence ("Cost 20") is a name only with a dotted version or a tier ("Llama 3.1 70B")
+const spacedBase = (m, text) => /[A-Z]/.test(m[1]) && (/[A-Z]/.test(m[1].slice(1)) || m[2].includes('.') || m[4] !== '' || !startsSentence(text, m.index));
+
+/** The model versions of a text: [{ base, version, tier, text, index, end }], base lower case, tier as words ("pro", "70b"). */
+function versionsIn(text) {
+  const s = String(text ?? '');
+  const found = (re, spaced) => [...s.matchAll(re)].filter((m) => !VERSION_NOT_BASE.has(m[1].toLowerCase()) && (!spaced || spacedBase(m, s)))
+    .map((m) => ({ base: m[1].toLowerCase(), version: (m[2] + (m[3] ?? '')).toLowerCase(), tier: m[4].toLowerCase().replace(/[-\s]+/g, ' ').trim(), text: m[0], index: m.index, end: m.index + m[0].length }));
+  const joined = found(VERSION_JOINED, false);
+  const spaced = found(VERSION_SPACED, true).filter((v) => !joined.some((j) => v.index < j.end && j.index < v.end));
+  return [...joined, ...spaced].sort((a, b) => a.index - b.index);
+}
+
+/** A version the claim names that the source names differently, or not at all: { match, why } or null. */
+function versionVerdict(c, s) {
+  for (const v of c.versions) {
+    const same = s.versions.filter((x) => x.base === v.base);
+    if (!same.length) {
+      if (s.words.has(v.base) && !s.versions.length) return verdict('review', `The claim says "${v.text}", the source does not say which version.`);
+      continue;
+    }
+    if (same.some((x) => x.version === v.version && x.tier === v.tier)) continue;
+    const sameVersion = same.filter((x) => x.version === v.version);
+    if (!sameVersion.length) return verdict('different_entity', `The claim says "${v.text}", the source says "${same[0].text}": a different version.`);
+    if (!v.tier) continue; // the source names more than the claim: left as it was
+    if (sameVersion.every((x) => !x.tier)) return verdict('review', `The claim says "${v.text}", the source does not say which version.`);
+    return verdict('different_entity', `The claim says "${v.text}", the source says "${sameVersion[0].text}": a different model.`);
+  }
+  return null;
 }
 
 /** One action both sides give, with no tense in common: a review that names both tenses, or null. */
@@ -174,6 +227,7 @@ const overlaps = (a, b) => a.index < b.index + b.text.length && b.index < a.inde
 /** A sentence read for what a claim can slide on: names, actions, "not", scope words, figures, dates. lang 'en': no spoken Hinglish numbers. */
 function read(text, lang = 'hi') {
   const words = wordsOf(text);
+  const versions = versionsIn(text);
   const names = new Map(namesIn(text).filter((n) => !NOT_NAMES.has(n.name) && !NUMBER_WORDS.has(n.name)).map((n) => [n.name, n.strong]));
   const readOf = { hinglish: lang !== 'en', english: true };
   const spoken = spokenFigures(text, readOf);
@@ -195,8 +249,14 @@ function read(text, lang = 'hi') {
     plain: spoken.filter((f) => f.english).flatMap((f) => f.values),
     modal: MODAL_PHRASE.test(normal(text)) || MODAL_WORD.test(normal(text)),
     tenses: tensesOf(text),
+    versions,
   };
 }
+
+// A4d: the digits of a version are no figure on a side only when the other side names the same model ("Gemini 2.5" both sides). A version the other
+// side never names keeps its digits as figures, so it cannot earn credit. New objects: neither read is changed.
+const insideVersion = (f, v) => f.index >= v.index && f.index + f.text.length <= v.end;
+const withoutSharedVersions = (r, other) => ({ ...r, figures: r.figures.filter((f) => !r.versions.some((v) => insideVersion(f, v) && other.versions.some((x) => x.base === v.base))) });
 
 /** The sentence of the excerpt that shares the most content words with the claim, or null when none is about it. */
 function bestSentence(claim, excerpt) {
@@ -373,13 +433,17 @@ export function spokenFigures(text, { hinglish = true, english = false } = {}) {
  * Only `exact` earns proof credit. lang 'en' leaves out the spoken Hinglish numbers ("sau" = 100); the translation check comes last, so it never hides another mismatch.
  */
 export function matchClaim({ claim, excerpt, lang = 'hi' }) {
-  const c = read(claim, lang);
-  const sentence = bestSentence(c, excerpt);
+  const claimRead = read(claim, lang);
+  const sentence = bestSentence(claimRead, excerpt);
   if (!sentence) return verdict('unsupported');
-  const s = read(sentence, lang);
+  const sentenceRead = read(sentence, lang);
+  const c = withoutSharedVersions(claimRead, sentenceRead);
+  const s = withoutSharedVersions(sentenceRead, claimRead);
   if (c.negated !== s.negated) return verdict('negated');
   const swap = swappedName(c, s);
   if (swap === 'strong') return verdict('different_entity');
+  const version = versionVerdict(c, s);
+  if (version?.match === 'different_entity') return version;
   const action = actionVerdict(c, s);
   if (action) return action;
   const dated = dateVerdict(c, s);
@@ -388,6 +452,7 @@ export function matchClaim({ claim, excerpt, lang = 'hi' }) {
   if (figure === 'contradiction') return verdict('contradiction');
   const spokenOff = spokenVerdict(c, s);
   if (spokenOff === 'contradiction') return verdict('contradiction');
+  if (version) return version; // a "which version" review waits for the stronger checks above
   if (!sameSet(...scopeWords(c, s))) return verdict('scope');
   if (c.modal !== s.modal) return verdict('review', 'One side says it can or will be done, the other says it was done: a person must check that they mean the same.');
   const tense = tenseVerdict(c, s);
