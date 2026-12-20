@@ -38,6 +38,8 @@ function assertSameRuns(actual, expected, label, tol = TOL) {
 }
 /** Every job of the fixture's video is done (the trace calls the job bodies itself; nothing else may block an Apply). */
 const finishJobs = (db) => db.run("UPDATE jobs SET status = 'succeeded' WHERE status IN ('queued', 'running', 'paused')");
+/** The last 40 lines of a render's log, to end a failure message with. */
+const logTail = (logs) => `\nrender log (last 40 lines):\n${logs.slice(-40).join('\n')}`;
 
 test('the trace writes only on D: and its regions do not overlap', { skip }, () => {
   assert.match(paths.data, /^D:/i, `paths.data is ${paths.data}: run with TEMP, TMP and TMPDIR on D: (the lead's heavy-run command)`);
@@ -65,7 +67,7 @@ test('insert trace: the cards reach the frames they belong to', { skip, timeout:
       for (const c of CASES) {
         const w = s.lay.windows[c.id];
         const frames = w.take === 'A' ? fa : fb;
-        assertSameRuns(runsWhere(frames, (f) => f.marker === c.id), [[Math.ceil(w.from * FPS), Math.floor(w.to * FPS) + 1]], `marker ${c.id} on the take file`);
+        assertSameRuns(runsWhere(frames, (f) => f.marker === c.id), [[Math.floor(w.from * FPS + 1e-6), Math.ceil(w.to * FPS - 1e-6)]], `marker ${c.id} on the take file`);
       }
       const floor = Math.max(...fa.map((f) => f.card), ...fb.map((f) => f.card));
       t.diagnostic(`noise floor: the most card colour in any take frame is ${(floor * 100).toFixed(1)}% (a card needs ${CARD_ON * 100}%)`);
@@ -103,16 +105,22 @@ test('insert trace: the cards reach the frames they belong to', { skip, timeout:
       state.joinedFrames = joined;
       assert.equal(joined.length, state.total);
       joined.forEach((f, k) => assert.ok(f.ok, `joined frame ${k}: the code bands cannot be read`));
+      // Every case runs (and the decoy check after them); the failures are listed together at the end.
+      const failures = [];
+      const collect = (check) => { try { check(); } catch (error) { failures.push(error.message); } };
       for (const c of withInsert) {
-        const w = s.lay.windows[c.id];
-        const mine = state.spans.filter((x) => x.key === `${s.takes[w.take]}:${w.firstWord}`);
-        assert.ok(mine.every((x) => !x.dropped), `${c.id}: the mapper dropped it: ${JSON.stringify(mine)}`);
-        const marker = runsWhere(joined, (f) => f.marker === c.id);
-        t.diagnostic(`${c.id} (${c.what}): marker ${JSON.stringify(marker)}, mapper ${JSON.stringify(runOf(mine))}, frames ${joined[marker[0]?.[0]]?.code}..${joined[marker[0]?.[1] - 1]?.code}`);
-        assertSameRuns(runOf(mine), marker, `${c.id}: mapper span vs marker run`);
+        collect(() => {
+          const w = s.lay.windows[c.id];
+          const mine = state.spans.filter((x) => x.key === `${s.takes[w.take]}:${w.firstWord}`);
+          assert.ok(mine.every((x) => !x.dropped), `${c.id}: the mapper dropped it: ${JSON.stringify(mine)}`);
+          const marker = runsWhere(joined, (f) => f.marker === c.id);
+          t.diagnostic(`${c.id} (${c.what}): marker ${JSON.stringify(marker)}, mapper ${JSON.stringify(runOf(mine))}, frames ${joined[marker[0]?.[0]]?.code}..${joined[marker[0]?.[1] - 1]?.code}`);
+          assertSameRuns(runOf(mine), marker, `${c.id}: mapper span vs marker run`);
+        });
       }
       const decoy = runsWhere(joined, (f) => f.marker === 'decoy');
-      assert.equal(decoy.length, 1, 'the decoy marker is in the joined clip once');
+      collect(() => assert.equal(decoy.length, 1, 'the decoy marker is in the joined clip once'));
+      assert.equal(failures.length, 0, `${failures.length} L2 check(s) failed:\n${failures.join('\n')}`);
     });
 
     await t.test('L2: rate, clock and edges', () => {
@@ -156,7 +164,7 @@ test('insert trace: the cards reach the frames they belong to', { skip, timeout:
       const made = await renderContent({ db: s.db, secrets: null, settings, contentId: s.item.id, force: true, log: (m, _d, level) => logs.push(`${level ?? 'info'}: ${m}`) });
       state.masterSeconds = Math.round((Date.now() - started) / 1000);
       t.diagnostic(`TIMED master render of the fixture (${(state.total / FPS).toFixed(1)} s of video): ${state.masterSeconds} s`);
-      assert.equal(made.reused, false);
+      assert.equal(made.reused, false, `the master was reused, not rendered${logTail(logs)}`);
       state.masterFile = s.db.get('SELECT video_path FROM renders WHERE id = ?', made.renderId).video_path;
       const master = readAll(await decode(state.masterFile, dir, 'master'), box);
       state.master = master;
@@ -164,22 +172,22 @@ test('insert trace: the cards reach the frames they belong to', { skip, timeout:
       t.diagnostic(`C0: ${drawn} master frames show a card (0 before the fix: nothing draws an insert)`);
       // Frame identity first: the card test below is meaningless on shifted frames.
       const n = Math.min(master.length, state.joinedFrames.length);
-      assert.ok(Math.abs(master.length - state.joinedFrames.length) <= 1, `master ${master.length} frames vs joined ${state.joinedFrames.length}`);
+      assert.ok(Math.abs(master.length - state.joinedFrames.length) <= 1, `master ${master.length} frames vs joined ${state.joinedFrames.length}${logTail(logs)}`);
       const wrong = Array.from({ length: n }, (_, k) => k).filter((k) => master[k].code !== state.joinedFrames[k].code);
-      assert.equal(wrong.length, 0, `${wrong.length} master frames are not the joined clip's frame k (first: ${wrong[0]}, read ${master[wrong[0]]?.code}, expected ${state.joinedFrames[wrong[0]]?.code}); a zoom or crop may have moved the bands`);
+      assert.equal(wrong.length, 0, `${wrong.length} master frames are not the joined clip's frame k (first: ${wrong[0]}, read ${master[wrong[0]]?.code}, expected ${state.joinedFrames[wrong[0]]?.code}); a zoom or crop may have moved the bands${logTail(logs)}`);
       for (const c of withInsert) {
         const w = s.lay.windows[c.id];
         const mine = state.spans.filter((x) => x.key === `${s.takes[w.take]}:${w.firstWord}`);
         const card = runsWhere(master, (f) => f.card >= CARD_ON);
         const inside = card.filter(([a, b]) => mine.some((x) => a < x.endFrame + 2 && b > x.startFrame - 2));
         t.diagnostic(`${c.id}: card runs ${JSON.stringify(inside)}, mapper ${JSON.stringify(runOf(mine))}`);
-        assertSameRuns(inside, runOf(mine), `${c.id}: the drawn card vs the mapper span (master)`);
+        assertSameRuns(inside, runOf(mine), `${c.id}: the drawn card vs the mapper span (master)${logTail(logs)}`);
       }
       const all = runOf(state.spans.filter((x) => !x.dropped));
       const stray = runsWhere(master, (f) => f.card >= CARD_ON).filter(([a, b]) => !all.some(([x, y]) => a >= x - TOL - 1 && b <= y + TOL + 1));
-      assert.deepEqual(stray, [], 'a card is drawn where no insert is (the C5 decoy line included)');
+      assert.deepEqual(stray, [], `a card is drawn where no insert is (the C5 decoy line included)${logTail(logs)}`);
       const decoy = runsWhere(master, (f) => f.marker === 'decoy')[0];
-      assert.ok(master.slice(decoy[0], decoy[1]).every((f) => f.card < CARD_ON), 'C5: the first telling never gets the second one\'s card');
+      assert.ok(master.slice(decoy[0], decoy[1]).every((f) => f.card < CARD_ON), `C5: the first telling never gets the second one's card${logTail(logs)}`);
     });
 
     await t.test('L3 section: the same cards on the window clock (C7 rate part before the window, C9 inserts outside)', async () => {
@@ -195,9 +203,10 @@ test('insert trace: the cards reach the frames they belong to', { skip, timeout:
       assert.deepEqual([out.from, out.to], [win.start, win.end]);
       const file = path.join(paths.media, s.item.id, 'window-preview', `${out.key}.mp4`);
       const sec = readAll(await decode(file, dir, 'section'), box);
-      assert.ok(Math.abs(sec.length - (win.f1 - win.f0)) <= 1, `section ${sec.length} frames vs window ${win.f1 - win.f0}`);
-      const wrong = sec.map((f, k) => k).filter((k) => state.master[win.f0 + k] && sec[k].code !== state.master[win.f0 + k].code);
-      assert.equal(wrong.length, 0, `${wrong.length} section frames are not master frame f0 + k (f0 ${win.f0}; first ${wrong[0]})`);
+      assert.ok(Math.abs(sec.length - (win.f1 - win.f0)) <= 1, `section ${sec.length} frames vs window ${win.f1 - win.f0}${logTail(logs)}`);
+      // Against the joined clip's own frames, not the master's: two unreadable frames would otherwise agree (-1 == -1).
+      const wrong = sec.map((f, k) => k).filter((k) => !sec[k].ok || (state.joinedFrames[win.f0 + k] && sec[k].code !== state.joinedFrames[win.f0 + k].code));
+      assert.equal(wrong.length, 0, `${wrong.length} section frames are unreadable or not the joined clip's frame f0 + k (f0 ${win.f0}; first ${wrong[0]}, read ${sec[wrong[0]]?.code}, expected ${state.joinedFrames[win.f0 + wrong[0]]?.code})${logTail(logs)}`);
       let inWindow = 0;
       let outside = 0;
       for (const c of withInsert) {
@@ -207,7 +216,7 @@ test('insert trace: the cards reach the frames they belong to', { skip, timeout:
         const card = runsWhere(sec, (f) => f.card >= CARD_ON);
         const own = card.filter(([a, b]) => expected.some(([x, y]) => a < y + 2 && b > x - 2));
         t.diagnostic(`${c.id} in the section: card ${JSON.stringify(own)}, expected ${JSON.stringify(expected)}`);
-        assertSameRuns(own, expected, `${c.id}: section card vs master span minus f0`);
+        assertSameRuns(own, expected, `${c.id}: section card vs master span minus f0${logTail(logs)}`);
         if (expected.length) inWindow += 1; else outside += 1;
       }
       assert.ok(inWindow >= 1 && outside >= 1, `the window must hold some inserts and miss some (${inWindow} in, ${outside} out)`);

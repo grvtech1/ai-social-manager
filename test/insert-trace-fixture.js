@@ -159,12 +159,12 @@ function codeFilters(offset) {
   ];
 }
 const hex = ([r, g, b]) => `0x${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
-/** The marker band: black, and a case's colour while the source time is inside its insert's words. */
+/** The marker band: black, and a case's colour on the frames [floor(from*FPS), ceil(to*FPS)): the frame during which the first word starts, a half-open end (the mapper's rule). */
 function markerFilters(windows) {
   const y0 = Math.round(H * REGION.marker[0]);
   const h = Math.round(H * REGION.marker[1]) - y0;
   const box = (color, enable) => `drawbox=x=${CODE_X0}:y=${y0}:w=${SLOT * SLOTS}:h=${h}:color=${color}:t=fill${enable ? `:enable='${enable}'` : ''}`;
-  return [box('black'), ...windows.map((w) => box(hex(MARKERS[w.id]), `between(t,${w.from},${w.to})`))];
+  return [box('black'), ...windows.map((w) => box(hex(MARKERS[w.id]), `between(n,${Math.floor(w.from * FPS + 1e-6)},${Math.ceil(w.to * FPS - 1e-6) - 1})`))];
 }
 
 /** A take file: the test picture, the number bands, the marker band, a 330 Hz tone exactly where each word is said. */
@@ -276,7 +276,8 @@ const packageOf = (settings, joinedId) => {
   // Captions off: an explicit empty list of custom cues (the editor's own way to have none). Pop-ups: the scenes carry no beats.
   const pkg = { ...base, scenes, claims: [], hooks: base.hooks.map((h) => ({ ...h, text: LINES[0].text })), editSettings: { captions: { cues: [] } } };
   const withPlan = { ...pkg, takePlan: { madeAt: nowIso(), by: 'test', engine: 'lines', points: [] } };
-  return applyPresenter(withPlan, { mode: 'camera', assetId: joinedId, layout: 'face', background: 'original' });
+  // focusY 0.6 keeps the face layout from shifting the picture, so the frame-code bands stay readable.
+  return applyPresenter(withPlan, { mode: 'camera', assetId: joinedId, layout: 'face', background: 'original', focusY: 0.6 });
 };
 
 /** { db, settings, item, takes: { A, B } (asset ids), lay, rev }: the video with its plan lines written (the draft is at `rev`). */
