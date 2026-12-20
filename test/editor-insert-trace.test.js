@@ -245,7 +245,11 @@ test('insert trace: the cards reach the frames they belong to', { skip, timeout:
 
     await t.test('C6: a line or the words under an insert taken away: refused with the plain reason (after S5), else the dangling insert has no piece', async () => {
       const inserts = getEditorDraft(s.db, s.item.id).project.package.editSettings.inserts;
-      const numberOf = (id) => inserts.findIndex((i) => keyOf(i) === `${s.takes[s.lay.windows[id].take]}:${s.lay.windows[id].firstWord}`) + 1;
+      // "Insert n" is counted per take, as the Edit screen shows it (insertNumber in edit-words.js).
+      const numberOf = (id) => {
+        const takeId = s.takes[s.lay.windows[id].take];
+        return inserts.filter((i) => i.takeId === takeId).findIndex((i) => keyOf(i) === `${takeId}:${s.lay.windows[id].firstWord}`) + 1;
+      };
       const w = (id) => s.lay.windows[id];
       const attempt = async (command, sentence, id) => {
         try {
