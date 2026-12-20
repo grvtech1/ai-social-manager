@@ -93,3 +93,36 @@ test('the cover view: the warning before a change on an approved video', () => {
   assert.match(html, /data-cv="confirm"[^>]*>Change the cover</);
   assert.match(html, /data-cv="cancel"[^>]*>Keep this cover</);
 });
+
+// ---------- P09 step 4: the three named crops and their check results ----------
+const crop = (id, name, eyes, number) => ({ id, look: 'bold', t: 3, issues: [], url: `/files/r/covers/R3/cover-${id}-bold.png`, edgesUrl: null, crop: name, checks: { eyes: { state: 'x', text: eyes }, number: { state: 'y', text: number } } });
+const CROPS = Object.freeze({
+  renderId: 'rnd_1', chosen: null, chosenBy: null,
+  runs: [{ run: 'R3', candidates: [
+    crop('1A', 'close', 'Eyes checked: open.', 'Number checked: 12 is readable.'),
+    crop('1B', 'medium', 'Eyes checked: closed. You decide.', 'Number checked: the cover says 20, the video says 12. Change the cover line.'),
+    crop('1C', 'wide', 'Eyes not checked yet. You decide.', 'Number checked: 12 is too small to read. Make it bigger.'),
+    crop('2A', 'close', 'Eyes checked: open.', 'Number checked: 12 is cut off. Make the line shorter.'),
+  ] }],
+});
+const plain = (s) => String(s).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+
+test('crops: each picture is named Close, Medium or Wide, and its eyes and number results are written out, never as a tick', () => {
+  const m = coverChoices(CROPS);
+  assert.deepEqual(m.items.map((c) => c.crop), ['close', 'medium', 'wide', 'close']);
+  const html = String(coverView(m, {}));
+  const words = plain(html);
+  assert.match(words, /Close\. Eyes checked: open\. Number checked: 12 is readable\./);
+  assert.match(words, /Medium\. Eyes checked: closed\. You decide\. Number checked: the cover says 20, the video says 12\. Change the cover line\./);
+  assert.match(words, /Wide\. Eyes not checked yet\. You decide\. Number checked: 12 is too small to read\. Make it bigger\./);
+  assert.match(words, /Number checked: 12 is cut off\. Make the line shorter\./);
+  assert.match(html, /aria-label="Cover 2: Medium"/);
+  assert.doesNotMatch(html, /✓|✔|check-circle/);
+  assert.equal((html.match(/class="cv/g) ?? []).length, 4, 'the picture buttons are still the only cv elements');
+});
+
+test('crops: a cover with no number on its line shows only the eyes result; an old cover shows no check lines at all', () => {
+  const noNumber = { ...CROPS, runs: [{ run: 'R3', candidates: [{ ...crop('1A', 'close', 'Eyes checked: open.', null), checks: { eyes: { state: 'open', text: 'Eyes checked: open.' }, number: { state: 'none', text: null } } }] }] };
+  assert.match(plain(coverView(coverChoices(noNumber), {})), /Close\. Eyes checked: open\.\s*$|Close\. Eyes checked: open\. /);
+  assert.doesNotMatch(String(coverView(coverChoices(ANSWER), {})), /crop-notes/);
+});

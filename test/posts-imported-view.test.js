@@ -77,3 +77,35 @@ test('a failed check lists what is wrong: at most five lines, then "and N more"'
   assert.match(html, /and 2 more/);
   assert.doesNotMatch(page({ importStatus: 'saved_unchecked', importChecks: 'pending' }), /Slide 1:/);
 });
+
+// ---------- P09 step 4: the v2 post page ----------
+const H2 = await import('./posts-design-helpers.js');
+const A2 = await import('../public/v2/features/posts/posts.api.js');
+const { detailHtml: v2Detail } = await import('../public/v2/features/posts/detail.view.js');
+const v2 = (extra, opts = {}) => String(v2Detail(A2.buildDetail(H2.detail('review', { importStatus: 'verified', importChecks: 'passed', ...extra }, opts), { options: H2.OPTIONS }), {}));
+const COPY_HELP = 'Makes a new post you can edit. This design stays as it is.';
+const PNG_ONLY = 'This picture has no text the app can edit. You can still change the caption.';
+
+test('v2: with the design tools on, the two new slide buttons join the imported post\'s off buttons and point to its reason line', () => {
+  const out = v2({}, { on: true, ids: true });
+  for (const action of ['slide-single', 'undo']) assert.match(out, new RegExp(`data-action="${action}"[^>]*aria-disabled="true"[^>]*aria-describedby="pp-import-why"`), action);
+  assert.match(out, /id="pp-import-why"/);
+  assert.doesNotMatch(v2({}), /data-action="(slide-single|undo)"/, 'switch off: nothing new');
+});
+
+test('v2: the ordinary imported banner keeps the app\'s sentence and its help line: guard (green before and after)', () => {
+  const words = H2.textOf(v2({}));
+  assert.ok(words.includes("Imported designs can't be edited here. Copy it to a template to change it."));
+  assert.ok(words.includes(COPY_HELP));
+  assert.match(v2({}), /data-action="copy-to-template"(?![^>]*aria-disabled)/);
+});
+
+test('v2: a PNG-only import says so in place of that sentence, has no help line, and Copy to template is off pointing to it', () => {
+  const out = v2({ spec: null, slideFiles: [], slideText: [] });
+  const words = H2.textOf(out);
+  assert.ok(words.includes(PNG_ONLY));
+  assert.ok(!words.includes("Imported designs can't be edited here"));
+  assert.ok(!words.includes(COPY_HELP));
+  assert.match(out, /data-action="copy-to-template"[^>]*aria-disabled="true"[^>]*aria-describedby="pp-import-why"/);
+  assert.match(out, /id="pp-import-why"[^>]*>This picture has no text/);
+});

@@ -54,7 +54,7 @@ export function registerCovers(router, ctx) {
         from: r.from ?? null,
         // New words on these frames need the frames kept with the run (covers made from 14 Oct on).
         reusable: Array.isArray(r.frames) && r.frames.length > 0 && r.frames.every((f) => typeof f?.still === 'string'),
-        candidates: r.candidates.map((c) => ({ id: c.id, look: c.look, t: c.t, issues: c.issues ?? [], url: fileUrl(dir, r.run, c.file), edgesUrl: coversUrl(dir, c.edges) })),
+        candidates: r.candidates.map((c) => ({ id: c.id, look: c.look, t: c.t, issues: c.issues ?? [], url: fileUrl(dir, r.run, c.file), edgesUrl: coversUrl(dir, c.edges), ...(c.crop ? { crop: c.crop, checks: c.checks ?? null } : {}) })),
       })),
     });
   });

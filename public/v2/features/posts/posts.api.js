@@ -10,6 +10,7 @@ import { STRINGS } from '../../strings/en.js';
 import { TECHNICAL_MAX, plainReason } from './plain-reason.js';
 import { NAME, notConfirmedLine, publishWords } from './publish-words.js';
 import { importedOf } from './imported.js';
+import { designOf, designStatus } from './posts.design.js';
 
 export { plainReason };
 
@@ -46,6 +47,9 @@ export const ENDPOINTS = Object.freeze({
   posted: ['POST', (id) => `/api/image-posts/${id}/posted`],
   copyToTemplate: ['POST', (id) => `/api/image-posts/${id}/copy-to-template`], // an imported design is never edited: this makes an editable copy
   runChecks: ['POST', (id) => `/api/image-posts/${id}/run-checks`], // queues the checks of an imported design again
+  undo: ['POST', (id) => `/api/image-posts/${id}/undo`], // design tools: take back the last change; the body names the version he sees
+  single: ['POST', (id) => `/api/image-posts/${id}/single`], // design tools: one picture from one slide, as a new post
+  exportSingle: ['POST', (id) => `/api/image-posts/${id}/export-single`], // design tools: save the approved single in a folder
 });
 
 export function endpoint(name, id = '') {
@@ -90,6 +94,7 @@ function cardOf(r) {
     id: String(r.id), href: `#/posts/${encodeURIComponent(r.id)}`, title: String(r.title ?? ''), lang: langOf(r.title), kind: r.kind, template: r.template ?? 'classic',
     state: r.state, key: stateKey(r.state), tag: words.tag ?? stateKey(r.state), partial: words.partial, line: words.line, slideCount: Number(r.slides) || 0, images: (Array.isArray(r.slideImages) ? r.slideImages : []).filter(ownFile).slice(0, 2),
     postedOn: postedOn(r), reason: r.state === 'failed' ? plainReason(r.lastError) : null,
+    ...(r.shape ? { shape: r.shape } : {}), ...(r.madeFrom ? { madeFrom: r.madeFrom } : {}), // single or guide, and the post a single came from (design tools)
   });
 }
 
@@ -223,7 +228,7 @@ export const removeTag = (tags, tag) => tags.filter((t) => t !== tag);
 export function unsavedChanges(m, ui = {}) {
   const slides = Object.entries(ui.drafts ?? {}).filter(([i, values]) => Object.entries(values).some(([key, v]) => v !== m.slides[Number(i)]?.values?.[key])).length;
   const c = ui.caption;
-  const caption = Boolean(c) && (c.text !== m.caption.text || c.tags.join(' ') !== m.caption.tags.join(' '));
+  const caption = Boolean(c) && (c.text !== m.caption.text || c.tags.join(' ') !== m.caption.tags.join(' ') || (c.alt !== undefined && c.alt !== m.design?.altText));
   return { slides, caption, count: slides + (caption ? 1 : 0) };
 }
 
@@ -259,7 +264,7 @@ function slidesOf(d) {
     const lines = (Array.isArray(d.slideText?.[i]) ? d.slideText[i] : []).map(plain).filter(Boolean);
     const image = [files[i]?.jpg, files[i]?.png].find(ownFile) ?? null;
     return Object.freeze({
-      index: i, n: i + 1, type: s.type, isCover: i === 0 && s.type === 'cover', isLast: i === specSlides.length - 1, image, lines,
+      index: i, n: i + 1, slideId: s.id ?? `legacy-${i + 1}`, type: s.type, isCover: i === 0 && s.type === 'cover', isLast: i === specSlides.length - 1, image, lines,
       label: fmt(T.detail.slideLabel, { i: i + 1, n: specSlides.length, text: clip(lines.slice(0, 2).join('. '), 160) }), canRemove: rules[i].canRemove, locked: rules[i].locked, reason: rules[i].reason, moves: { up: rules[i].up, down: rules[i].down, copy: rules[i].copy }, fields: slideFields(s), values: valuesOf(s),
     });
   });
@@ -325,13 +330,14 @@ export function buildDetail(d, { options = null } = {}) {
   const imported = importedOf(d);
   const editable = EDITABLE.has(d.state) && !imported;
   const where = whereOf(d);
+  const design = designOf(d, { ownFile });
   const caption = { text: d.spec?.caption ?? '', tags: [...(d.spec?.hashtags ?? [])] };
   const template = d.template ?? 'classic';
   return Object.freeze({
     id: String(d.id), title: String(d.title ?? ''), lang: langOf(d.title), kind: d.kind, kindLabel: T.kinds[d.kind] ?? String(d.kind), template, templateName: T.templates[template]?.name ?? template,
     state: d.state, stateKey: stateKey(d.state), editable, imported, busy: Boolean(d.job), job: d.job ?? null, createdAt: d.createdAt,
     slides, limits: { count: slides.length, min: LIMITS.slidesMin, max: LIMITS.slidesMax, atMin: slides.length <= LIMITS.slidesMin, atMax: slides.length >= LIMITS.slidesMax },
-    status: statusOf(d, where), where,
+    status: designStatus(statusOf(d, where), d, design), where, design,
     caption: { ...caption, counts: captionCounts({ caption: caption.text, hashtags: caption.tags }) },
     value: d.value ? { passed: d.value.passed, total: d.value.total, items: d.value.items ?? [] } : null,
     issues: Array.isArray(d.renderIssues) ? d.renderIssues : [],

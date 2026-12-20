@@ -43,6 +43,9 @@
 /* ---------- one post ---------- */
 [data-kind="v2"] .pp-back { justify-self: start; }
 [data-kind="v2"] .pp-pgrid3 { display: grid; grid-template-columns: 5.5rem minmax(0, 24rem) minmax(0, 1fr); align-items: start; gap: var(--pp-space-6); min-width: 0; }
+[data-kind="v2"] .pp-pgrid-single { grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); } /* a single picture has no slide strip */
+[data-kind="v2"] .pp-exportdir { display: block; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-pcard-from { margin: 0; }
 [data-kind="v2"] .pp-pleft { display: grid; gap: var(--pp-space-2); min-width: 0; }
 [data-kind="v2"] .pp-pleft p { margin: 0; }
 [data-kind="v2"] .pp-pstrip { display: grid; gap: var(--pp-space-2); margin: 0; padding: 0; list-style: none; }

@@ -6,6 +6,7 @@ import { compare } from './en.stats-compare.js';
 import { context } from './en.context.js';
 import { risoReel, fromScript } from './en.riso.js';
 import { imported } from './en.imported.js';
+import { design } from './en.posts-design.js';
 
 const deepFreeze = (o) => {
   for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v);
@@ -417,7 +418,7 @@ export const STRINGS = deepFreeze({
       title: 'Value check {passed} of {total}', mustPass: 'must pass', passed: 'Passed', todo: 'To fix', shrunk: 'Some text was shrunk to fit: {list}', sources: 'Sources: check the facts',
     },
     look: { label: 'Look', dialogTitle: 'Make a new post with this look', title: 'Look: {name}', note: 'Pick another look and the app makes a new post about the same thing. This post is set aside.', apply: 'Make it with this look', instructions: 'What should change? (optional)', rewriting: 'Making a new post with this look.' },
-    imported,
+    imported, design,
     where: {
       title: 'Where it goes', instagram: 'Instagram carousel, {pictures} (2 to 10 allowed)', facebook: 'Facebook Page, the same pictures', youtube: 'YouTube: post it by hand, then mark it posted',
       schedule: 'Image posts cannot be scheduled. Publish when you are ready.', publishInstagram: 'Publish to Instagram', publishFacebook: 'Publish to Facebook', publishFacebookPage: 'Publish to Facebook ({page})', publishing: 'Publishing…',

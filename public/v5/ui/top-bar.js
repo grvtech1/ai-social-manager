@@ -8,9 +8,9 @@ import { needsText } from '../features/home/home.model.js';
 const T = STRINGS.top;
 
 /** Pure: the bar's markup. */
-export const topBarView = ({ needs = 0, search = '' } = {}) => html`<div class="brand"><span class="mark" aria-hidden="true">P</span>${STRINGS.app.name}</div>
+export const topBarView = ({ needs = 0, search = '', imagePosts = false } = {}) => html`<div class="brand"><span class="mark" aria-hidden="true">P</span>${STRINGS.app.name}</div>
 <label class="search">${icon('search', { small: true })}<input id="search" type="search" placeholder="${T.search}" aria-label="${T.search}" autocomplete="off" value="${search}"><span class="kbd" aria-hidden="true">${T.searchKey}</span></label>
-<div class="tr"><a class="results-link" href="#/results">${STRINGS.results.link}</a><span class="setup-link">${needs > 0 ? html`<a class="chip warn needs" href="#preflight">${needsText(needs)}</a>` : ''}</span></div>`;
+<div class="tr"><a class="results-link" href="#/results">${STRINGS.results.link}</a>${imagePosts ? html`<a class="results-link" href="#/posts">${T.imagePosts}</a>` : ''}<span class="setup-link">${needs > 0 ? html`<a class="chip warn needs" href="#preflight">${needsText(needs)}</a>` : ''}</span></div>`;
 
 /**
  * Draws the bar into `el` and wires it: typing calls onSearch(text); Ctrl K focuses the box.

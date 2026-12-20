@@ -6,7 +6,8 @@ import { getJobs } from '../../core/jobs.js';
 import { toast } from '../../ui/pp-toast-region.js';
 import { confirmDialog } from '../../ui/confirm-dialog.js';
 import { STRINGS as S } from '../../strings/en.js';
-import { loadList, loadDetail, send } from './posts.api.js';
+import { loadDetail, send } from './posts.api.js';
+import { loadListPage } from './posts.design-load.js';
 import { askDialog } from './list.view.js';
 
 const T = S.posts;
@@ -30,7 +31,7 @@ export function context(pageEl, deps) {
   return {
     doc, win, say: deps.say ?? announce, note: deps.toast ?? toast, jobs: deps.jobs ?? getJobs(), appData: deps.appData ?? null,
     go: deps.go ?? ((hash) => { win.location.hash = hash; }), replaceUrl: deps.replaceUrl ?? ((hash) => win.history?.replaceState?.(null, '', hash)),
-    list: deps.loadList ?? loadList, detail: deps.loadDetail ?? loadDetail, send: deps.send ?? send, ask: deps.askDialog ?? askDialog, sure: deps.sure ?? confirmDialog,
+    list: deps.loadList ?? loadListPage, detail: deps.loadDetail ?? loadDetail, send: deps.send ?? send, ask: deps.askDialog ?? askDialog, sure: deps.sure ?? confirmDialog,
     copy: deps.copy ?? (async (text) => { try { await win.navigator.clipboard.writeText(text); return true; } catch { return false; } }),
     phone: deps.phone ?? (() => Boolean(win.matchMedia?.(PHONE)?.matches)), timers: deps.timers ?? globalThis,
   };

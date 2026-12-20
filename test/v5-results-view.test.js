@@ -213,3 +213,12 @@ test('a platform switch that cannot draw shows the failed state, not a half-swit
   assert.equal(pressed, false);
   stop();
 });
+
+test('the Image posts link: absent unless the design tools are on, then one link to #/posts', () => {
+  assert.doesNotMatch(String(topBarView({ needs: 0 })), /Image posts|href="#\/posts"/);
+  assert.doesNotMatch(String(topBarView({ imagePosts: false })), /Image posts/);
+  const bar = String(topBarView({ imagePosts: true }));
+  assert.equal(bar.match(/href="#\/posts"/g)?.length, 1);
+  assert.match(bar, /<a [^>]*href="#\/posts"[^>]*>Image posts<\/a>/);
+  assert.equal(bar.match(/href="#\/results"/g)?.length, 1, 'the Results link is still there once');
+});
