@@ -1,11 +1,12 @@
 // App v5 P1D (PR D4): the selected shot (pure, immutable). The "Show this line as" tiles with their state, estimate, reason
 // and Fix (Paper drawing last, "Pick by hand"), the side buttons, and the arrow keys between shot cards.
-import { STRINGS } from '../../strings/en.js';
+import { STRINGS, fmt } from '../../strings/en.js';
 import { playsRecording, recordingGone, shotOf } from './board.model.js';
 
 const M = STRINGS.make;
 const INSTANT = new Set(['face', 'text']);
 const ACTIVE = new Set(['queued', 'making']);
+const MASTER_ACTIVE = new Set(['queued', 'making', 'paused']); // the full-size shot (P06 C1) waits, is made, or waits for the drive
 
 /** The chosen line, else the first one; null when the video has no lines. */
 export const selectedLine = (state, lineId) => state.lines.find((l) => l.lineId === lineId) ?? state.lines[0] ?? null;
@@ -71,6 +72,7 @@ function remakeButton(state, line) {
   if (playsRecording(line)) return Object.freeze({ label, disabled: true, reason: recordingGone(line) ? M.recordingGone : M.playsRecording });
   if (shot && ACTIVE.has(shot.state)) return Object.freeze({ label, disabled: true, reason: M.beingMade });
   if (shot?.state === 'paused') return Object.freeze({ label, disabled: true, reason: M.pausedReason });
+  if (MASTER_ACTIVE.has(shot?.master?.state)) return Object.freeze({ label, disabled: true, reason: M.full.remakeWait });
   if (av?.available === false) return Object.freeze({ label, disabled: true, reason: av.reason });
   if (line.look === '3d' && line.long3d) return Object.freeze({ label, disabled: true, reason: M.long3d });
   return Object.freeze({ label, disabled: false, reason: '' });
@@ -95,6 +97,49 @@ export function sideButtons(state, line, session = {}) {
     makeNote: line.look === 'riso' ? M.makePaper : '',
     laptop: state.canWrite ? '' : M.laptop,
   });
+}
+
+// ---- the full-size 3D shot (P06 C1) ----
+const F = M.full;
+const PREVIEW_ACTIVE = new Set(['queued', 'making', 'paused']);
+
+/** Where a waiting or running full-size shot is: its place in the queue, its percent, or why it waits. Never a guessed time. */
+function masterDetail(master) {
+  if (master.state === 'paused') return M.state.pausedWhy;
+  if (master.state === 'making') return master.progress === null ? '' : fmt(M.state.makingPct, { pct: master.progress });
+  if (!master.position) return '';
+  const ahead = master.position - 1;
+  return ahead === 0 ? M.state.nextInLine : ahead === 1 ? M.state.jobOne : fmt(M.state.jobsMany, { n: ahead });
+}
+
+/** The reason sentence of a saved shot the reader does not accept ('' when it does, or when there is none). Ends with "Your pick is kept." */
+const savedWhy = (saved) => (saved && saved.verdict !== 'verified' ? `${F.why[saved.reason] ?? F.why.digest_mismatch} ${F.pickKept}` : '');
+
+/**
+ * What a 3D line says about its full-size shot, or null when it says nothing (the line looks as it always did).
+ * { say, detail, reason, off, button: { act: 'master' | 'promote', label, off (phone), why (a reason shown beside a waiting button) } | null }
+ * Switch on (state.shotPromotion) and the shot has a `master`: the state sentence and its one button. Switch off: only a line that already has a saved
+ * shot (`saved`, no `master`) says the one off sentence, and has no button. ui = { savedNow: [lineIds saved in this visit] }.
+ */
+export function fullShot(state, line, { savedNow = [] } = {}) {
+  const shot = line?.look === '3d' ? shotOf(state, line.lineId, '3d') : null;
+  if (!shot) return null;
+  const say = (fields) => Object.freeze({ say: '', detail: '', reason: '', off: '', button: null, ...fields });
+  if (!state.shotPromotion) return shot.saved ? say({ off: F.off }) : null;
+  const master = shot.master;
+  if (!master) return null;
+  const phone = !state.canWrite;
+  const make = (label) => Object.freeze({ act: 'master', label, off: phone, why: PREVIEW_ACTIVE.has(shot.state) ? F.previewWait : '' });
+  switch (master.state) {
+    case 'queued': case 'making': case 'paused': return say({ say: F.making, detail: masterDetail(master) });
+    case 'ready': return say({ say: F.ready, button: Object.freeze({ act: 'promote', label: F.save, off: phone, why: '' }) });
+    case 'failed': return say({ say: F.failed, reason: F.failWhy[master.error?.why] ?? '', button: make(M.state.tryAgain) });
+    case 'saved': {
+      if (shot.saved?.verdict === 'verified') return say({ say: savedNow.includes(line.lineId) ? F.savedChecks : F.saved });
+      return say({ say: savedWhy(shot.saved || { verdict: 'unverified', reason: null }), button: make(F.make) });
+    }
+    default: return say({ say: F.notSaved, reason: savedWhy(shot.saved), button: make(F.make) }); // none, gone: a saved shot of older words says why it no longer fits
+  }
 }
 
 const MOVES = Object.freeze({ ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 });

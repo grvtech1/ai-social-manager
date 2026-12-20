@@ -90,8 +90,9 @@ const RECORDINGS = [
   f('production.screenTutorial.followCursor', 'switch', MORE),
 ];
 
-// The 3D reel engine's switch (R3-PORT; the classic Settings page had it in Production). Its status card is drawn by reel.view.js.
-const REEL = [sw('engineReels.enabled')];
+// The 3D reel engine's two switches: the engine itself (R3-PORT; the classic Settings page had it in Production) and "Save finished 3D shots" (P06 C1).
+// The status card under them is drawn by reel.view.js.
+const REEL = [sw('engineReels.enabled'), sw('engineReels.shotPromotion')];
 
 const CREATOR = [
   f('brand.name', 'text'),

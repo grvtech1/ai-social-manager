@@ -1,7 +1,7 @@
-// The Reel engine tab of Settings > Voice and video (the 3D reels switch): the pure rules and the words. Dependency-free (node built-ins only).
+// The Reel engine tab of Settings > Voice and video (the 3D reels switch and the "Save finished 3D shots" switch): the pure rules and the words. Dependency-free (node built-ins only).
 // public/v2/features/settings/reel.model.js turns what GET /api/engine-reels/status said (or that the call failed, or that this is a phone) into
 // ONE state: ready, off, notSetUp, unchecked, laptopOnly; describeReel() gives that state its words from strings/en.settings.js (block `reel`).
-// The tab is a field table entry (settings-b.fields.js, voice.reel) so the switch uses the same edit store, save bar and Ctrl+S as every field.
+// The tab is a field table entry (settings-b.fields.js, voice.reel) so the switches use the same edit store, save bar and Ctrl+S as every field.
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test test/v2-settings-reel-logic.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,6 +16,7 @@ globalThis.localStorage = { getItem: () => null, setItem() {} };
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const M = await import('../public/v2/features/settings/reel.model.js');
 const F = await import('../public/v2/features/settings/settings-b.fields.js');
+const L = await import('../public/v2/features/settings/settings-b.logic.js');
 const { STRINGS } = await import('../public/v2/strings/en.js');
 const T = STRINGS.settingsB;
 const W = T.reel;
@@ -120,11 +121,32 @@ test('the words: plain English, no file name with an extension, no developer wor
 });
 
 // ---------- the tab and the switch ----------
-test('the Reel engine tab comes after Recordings and holds exactly the one switch, engineReels.enabled', () => {
+test('the Reel engine tab comes after Recordings and holds exactly the two switches, engineReels.enabled and engineReels.shotPromotion', () => {
   assert.deepEqual(F.TAB_ORDER.voice, ['voice', 'captions', 'video', 'sound', 'recordings', 'reel']);
-  assert.deepEqual(F.FIELDS.voice.reel.map((d) => [d.path, d.kind]), [['engineReels.enabled', 'switch']]);
+  assert.deepEqual(F.FIELDS.voice.reel.map((d) => [d.path, d.kind]), [['engineReels.enabled', 'switch'], ['engineReels.shotPromotion', 'switch']]);
   assert.equal(M.REEL_PATH, 'engineReels.enabled');
   assert.equal(T.tabs.voice.reel, 'Reel engine');
+});
+
+test('the second switch is "Save finished 3D shots": a calm hint, off until turned on, and it never publishes', () => {
+  const w = T.f['engineReels.shotPromotion'];
+  assert.ok(w, 'the switch has its words');
+  assert.equal(w.label, 'Save finished 3D shots');
+  assert.ok(w.hint.length > 0 && w.hint.length <= 260, `hint is ${w.hint.length} characters`);
+  for (const re of [/full-size/, /3D shot/, /off until you turn it on/, /never publishes/]) assert.match(w.hint, re);
+  assert.doesNotMatch(w.hint, /\.json\b|puppeteer|\bAPI\b|shotPromotion|[A-Za-z]:\\/i);
+});
+
+test('the second switch is off when the setting is absent, and turning it on writes engineReels.shotPromotion = true (nothing else)', () => {
+  const st = L.createEditStore({ settings: { engineReels: { enabled: true } } });
+  assert.equal(Boolean(L.valueNow(st, 'engineReels.shotPromotion')), false, 'an old settings file has no key: off');
+  assert.equal(L.valueNow(st, 'engineReels.enabled'), true);
+  st.apply('engineReels.shotPromotion', true);
+  assert.equal(L.valueNow(st, 'engineReels.shotPromotion'), true);
+  const patch = L.buildPatch(st);
+  assert.equal(patch.settings.engineReels.shotPromotion, true);
+  assert.deepEqual(patch.settings, { engineReels: { shotPromotion: true } });
+  assert.equal(patch.memory, null);
 });
 
 test('the switch has the classic name and a calm 2 to 3 sentence explanation: 3D reels from a reel folder, opens Chrome, memory and disk, off until turned on, publishes nothing', () => {

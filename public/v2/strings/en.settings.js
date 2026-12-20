@@ -148,6 +148,7 @@ export const settingsB = {
     'stock.orientation': { label: 'Stock clip shape' },
     'stock.maxClipMB': { label: 'Largest stock clip to download (MB)' },
     'engineReels.enabled': { label: 'Reel engine (3D reels)', hint: 'Lets this app make 3D reels from a reel folder on this PC. It opens Chrome and needs free memory and disk space while it works. It is off until you turn it on, and it never publishes anything.' },
+    'engineReels.shotPromotion': { label: 'Save finished 3D shots', hint: 'Lets you save a finished full-size 3D shot to one line of a video, on the Make page. It is off until you turn it on, and it never publishes anything.' },
     'production.screenTutorial.privacyBlur': { label: 'Blur private details on screen recordings', hint: 'Finds emails, phone numbers, one-time codes, cards, ID numbers, bank numbers, secrets and chat lists. The text found is never stored or sent.' },
     'production.screenTutorial.alwaysBlur': { label: 'Always blur these words', hint: 'One per line, 2 to 60 characters each. Your name, email, number or company. They stay on this PC.' },
     'production.screenTutorial.idleSpeedUp': { label: 'Speed through loading and waiting', hint: 'Still stretches and spinners play fast. The action stays at normal speed.' },
