@@ -186,5 +186,26 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   // His chosen parts at their own speed (editor `speed.range`): each replaces the pace for its part.
   const speedRanges = fittingSpeedRanges(pkg.takePlan?.speedRanges, savedWords);
   const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale, speedRanges });
-  return { story: { ...story, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) }, edit };
+  const cores = keptCores(edit.segments, savedWords, shifts);
+  const geometry = { segments: edit.segments.map((s, k) => ({ ...s, ...cores[k] })), speed: edit.speed, shifts };
+  return { story: { ...story, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) }, edit, shifts, geometry };
 }
+
+/**
+ * Where the kept words of each part lie on the file clock: [{ wordsIn, wordsOut }] in the parts' order, the first kept
+ * word's start to the last one's end (a word is in a part when its middle is; words are on the transcript clock, `shifts`
+ * moves them onto the file's). What lies outside is the cut's own padding (lead, tail), never a word he kept. A part with
+ * no kept word has an empty core at its start (padding only), except a pause between two speed seams: that part is whole.
+ */
+function keptCores(segments, wordsByTake, shifts) {
+  return segments.map((s, k) => {
+    const shift = shifts[s.takeId] ?? 0;
+    const held = (t) => Math.min(s.out, Math.max(s.in, t));
+    const mine = (wordsByTake[s.takeId] ?? []).filter((w) => String(w.text ?? '').trim() && (w.start + w.end) / 2 + shift >= s.in - 1e-6 && (w.start + w.end) / 2 + shift < s.out - 1e-6);
+    if (mine.length) return { wordsIn: held(Math.min(...mine.map((w) => w.start)) + shift), wordsOut: held(Math.max(...mine.map((w) => w.end)) + shift) };
+    return s.speedSeam && segments[k + 1]?.speedSeam ? { wordsIn: s.in, wordsOut: s.out } : { wordsIn: s.in, wordsOut: s.in };
+  });
+}
+
+/** What a joined clip keeps of one part's cut geometry (clip meta; an old clip has none of it). */
+export const storedGeometry = ({ f0, f1, wordsIn, wordsOut }) => ({ f0, f1, wordsIn, wordsOut });

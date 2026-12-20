@@ -125,6 +125,7 @@ export const settingsB = {
     'production.motion': { label: 'Motion', hint: 'Dynamic brings points in as they are said, with a slow zoom. It holds viewers best but renders slower. Subtle only fades. None is still.' },
     'production.coldOpen': { label: 'Show a clip from later during the hook', hint: 'Auto shows a real clip from later in the video during the hook line. Off uses one only where you pick it.' },
     'production.autoPunchIn': { label: 'Zoom in a little on long still shots', hint: 'Your face zooms in a little at the start of a sentence inside long still stretches. Needs the punch-in zoom to be on.' },
+    'production.editorCards': { label: 'Show editor cards in the video', hint: 'Cards you put over your words in the editor are drawn into new videos. Videos you already approved are never changed.' },
     'production.progressBar': { label: 'Progress bar along the top' },
     'production.scenePadSeconds': { label: 'Pause between scenes (seconds)' },
     'production.autoDraftDaysAhead': { label: 'Draft calendar slots this many days ahead', hint: '0 turns this off.' },

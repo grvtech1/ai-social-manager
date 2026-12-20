@@ -9,7 +9,6 @@ import { freshDb, settingsFor, defaultSettings } from './helpers.js';
 import { paths } from '../src/config.js';
 import { ffmpeg, ffmpegVersion, locateFfmpeg, runBinary } from '../src/media/ffmpeg.js';
 import { savedTranscript } from '../src/media/transcript.js';
-import { transcriptShift } from '../src/edit/levels.js';
 import { planStoryJoin } from '../src/content/story-plan.js';
 import { takesOf } from '../src/content/takes-job.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
@@ -326,10 +325,9 @@ export function structureCommands(s) {
   ];
 }
 
-/** The geometry the mapper reads, from the planner (until S2 stores each part's kept-word core, a part counts whole: the padding rule is unit-tested in insert-spans.test.js): { edit, geometry: { segments, speed, shifts } } for the draft's package. */
+/** The geometry the mapper reads, as the planner gives it and the clip stores it (S2: each part's frames, its kept-word core, the takes' shifts): { edit, takeRows, geometry: { segments, speed, shifts } } for the draft's package. */
 export async function geometryOf(s, pkg) {
   const takeRows = Object.fromEntries(takesOf(s.db, s.item.id).map((t) => [t.id, t]));
-  const { edit } = await planStoryJoin({ db: s.db, settings: s.settings, pkg, takeRows, transcriptOf: savedTranscript });
-  const shifts = Object.fromEntries(await Promise.all(Object.values(takeRows).map(async (t) => [t.id, await transcriptShift(t, savedTranscript(t))])));
-  return { edit, takeRows, geometry: { segments: edit.segments.map((g) => ({ wordsIn: g.in, wordsOut: g.out, ...g })), speed: edit.speed, shifts } };
+  const { edit, geometry } = await planStoryJoin({ db: s.db, settings: s.settings, pkg, takeRows, transcriptOf: savedTranscript });
+  return { edit, takeRows, geometry };
 }

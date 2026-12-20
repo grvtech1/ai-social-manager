@@ -1,0 +1,356 @@
+{
+  "noInserts": {
+    "renderSettings": {
+      "plain": {
+        "voice": {
+          "provider": "presenter_clip"
+        },
+        "timing": {
+          "method": "whisper",
+          "whisperModel": "onnx-community/whisper-base_timestamped"
+        },
+        "tighten": {
+          "enabled": true,
+          "maxPause": 0.35
+        },
+        "cleanup": {
+          "enabled": true
+        },
+        "split": {
+          "presenterHeight": 820,
+          "splitOrder": "faceTop",
+          "speakingIndicator": true,
+          "jumpZoom": true
+        },
+        "cameraLayout": "face",
+        "sfx": {
+          "enabled": true
+        },
+        "editing": "popups-depth-mixed-v2-slides-cold",
+        "captions": {
+          "fontSize": 76,
+          "maxCharsPerLine": 24,
+          "maxLines": 2,
+          "maxWordsPerChunk": 2,
+          "position": "lower",
+          "highlightWord": true,
+          "highlightStyle": "colour",
+          "popScale": true,
+          "keyTerms": true,
+          "source": "spoken",
+          "colors": {
+            "text": "#FFFFFF",
+            "active": "#FFD23F",
+            "key": "#22D3EE"
+          },
+          "style": "chunk",
+          "kinetic": {
+            "variant": "phrase",
+            "previewNext": true,
+            "accent": "cardStyle",
+            "popMs": 120,
+            "serifScale": 1.15
+          }
+        },
+        "captionLayout": 3,
+        "safeArea": {
+          "top": 220,
+          "bottom": 470,
+          "left": 72,
+          "right": 150
+        },
+        "motion": "dynamic",
+        "progressBar": true,
+        "pad": 0.25,
+        "music": {
+          "enabled": false,
+          "assetId": "",
+          "volumeDb": -22
+        },
+        "colors": {
+          "background": "#0B1020",
+          "surface": "#161E3A",
+          "primary": "#7C5CFF",
+          "accent": "#22D3EE",
+          "text": "#F5F7FF",
+          "muted": "#A9B1D6",
+          "warning": "#FBBF24",
+          "success": "#34D399",
+          "danger": "#F87171"
+        },
+        "cardStyle": "blue",
+        "brand": "AI, Made Practical",
+        "handles": {
+          "instagram": "",
+          "youtube": ""
+        }
+      },
+      "measured": {
+        "voice": {
+          "provider": "presenter_clip"
+        },
+        "timing": {
+          "method": "whisper",
+          "whisperModel": "onnx-community/whisper-base_timestamped"
+        },
+        "tighten": {
+          "enabled": true,
+          "maxPause": 0.35
+        },
+        "cleanup": {
+          "enabled": true
+        },
+        "split": {
+          "presenterHeight": 820,
+          "splitOrder": "faceTop",
+          "speakingIndicator": true,
+          "jumpZoom": true
+        },
+        "cameraLayout": "face",
+        "sfx": {
+          "enabled": true
+        },
+        "editing": "popups-depth-mixed-v2-slides-cold",
+        "faceCaptionSafeBottom": 210,
+        "captions": {
+          "fontSize": 76,
+          "maxCharsPerLine": 24,
+          "maxLines": 2,
+          "maxWordsPerChunk": 2,
+          "position": "lower",
+          "highlightWord": true,
+          "highlightStyle": "colour",
+          "popScale": true,
+          "keyTerms": true,
+          "source": "spoken",
+          "colors": {
+            "text": "#FFFFFF",
+            "active": "#FFD23F",
+            "key": "#22D3EE"
+          },
+          "style": "chunk",
+          "kinetic": {
+            "variant": "phrase",
+            "previewNext": true,
+            "accent": "cardStyle",
+            "popMs": 120,
+            "serifScale": 1.15
+          }
+        },
+        "captionLayout": 3,
+        "safeArea": {
+          "top": 220,
+          "bottom": 470,
+          "left": 72,
+          "right": 150
+        },
+        "motion": "dynamic",
+        "progressBar": true,
+        "pad": 0.25,
+        "music": {
+          "enabled": false,
+          "assetId": "",
+          "volumeDb": -22
+        },
+        "colors": {
+          "background": "#0B1020",
+          "surface": "#161E3A",
+          "primary": "#7C5CFF",
+          "accent": "#22D3EE",
+          "text": "#F5F7FF",
+          "muted": "#A9B1D6",
+          "warning": "#FBBF24",
+          "success": "#34D399",
+          "danger": "#F87171"
+        },
+        "cardStyle": "blue",
+        "brand": "AI, Made Practical",
+        "handles": {
+          "instagram": "",
+          "youtube": ""
+        }
+      }
+    },
+    "fingerprints": {
+      "plain": "51b6d86cdcb1fd49f35bc756a378548f91644d822632cc3c3f5d3a5ee6f2eb27",
+      "measured": "7cde058e321c345b4720574c990e92cd8dd1c2c3c9771b48ef0b38721c21d465"
+    }
+  },
+  "withInserts": {
+    "renderSettings": {
+      "plain": {
+        "voice": {
+          "provider": "presenter_clip"
+        },
+        "timing": {
+          "method": "whisper",
+          "whisperModel": "onnx-community/whisper-base_timestamped"
+        },
+        "tighten": {
+          "enabled": true,
+          "maxPause": 0.35
+        },
+        "cleanup": {
+          "enabled": true
+        },
+        "split": {
+          "presenterHeight": 820,
+          "splitOrder": "faceTop",
+          "speakingIndicator": true,
+          "jumpZoom": true
+        },
+        "cameraLayout": "face",
+        "sfx": {
+          "enabled": true
+        },
+        "editing": "popups-depth-mixed-v2-slides-cold",
+        "captions": {
+          "fontSize": 76,
+          "maxCharsPerLine": 24,
+          "maxLines": 2,
+          "maxWordsPerChunk": 2,
+          "position": "lower",
+          "highlightWord": true,
+          "highlightStyle": "colour",
+          "popScale": true,
+          "keyTerms": true,
+          "source": "spoken",
+          "colors": {
+            "text": "#FFFFFF",
+            "active": "#FFD23F",
+            "key": "#22D3EE"
+          },
+          "style": "chunk",
+          "kinetic": {
+            "variant": "phrase",
+            "previewNext": true,
+            "accent": "cardStyle",
+            "popMs": 120,
+            "serifScale": 1.15
+          }
+        },
+        "captionLayout": 3,
+        "safeArea": {
+          "top": 220,
+          "bottom": 470,
+          "left": 72,
+          "right": 150
+        },
+        "motion": "dynamic",
+        "progressBar": true,
+        "pad": 0.25,
+        "music": {
+          "enabled": false,
+          "assetId": "",
+          "volumeDb": -22
+        },
+        "colors": {
+          "background": "#0B1020",
+          "surface": "#161E3A",
+          "primary": "#7C5CFF",
+          "accent": "#22D3EE",
+          "text": "#F5F7FF",
+          "muted": "#A9B1D6",
+          "warning": "#FBBF24",
+          "success": "#34D399",
+          "danger": "#F87171"
+        },
+        "cardStyle": "blue",
+        "brand": "AI, Made Practical",
+        "handles": {
+          "instagram": "",
+          "youtube": ""
+        }
+      },
+      "measured": {
+        "voice": {
+          "provider": "presenter_clip"
+        },
+        "timing": {
+          "method": "whisper",
+          "whisperModel": "onnx-community/whisper-base_timestamped"
+        },
+        "tighten": {
+          "enabled": true,
+          "maxPause": 0.35
+        },
+        "cleanup": {
+          "enabled": true
+        },
+        "split": {
+          "presenterHeight": 820,
+          "splitOrder": "faceTop",
+          "speakingIndicator": true,
+          "jumpZoom": true
+        },
+        "cameraLayout": "face",
+        "sfx": {
+          "enabled": true
+        },
+        "editing": "popups-depth-mixed-v2-slides-cold",
+        "faceCaptionSafeBottom": 210,
+        "captions": {
+          "fontSize": 76,
+          "maxCharsPerLine": 24,
+          "maxLines": 2,
+          "maxWordsPerChunk": 2,
+          "position": "lower",
+          "highlightWord": true,
+          "highlightStyle": "colour",
+          "popScale": true,
+          "keyTerms": true,
+          "source": "spoken",
+          "colors": {
+            "text": "#FFFFFF",
+            "active": "#FFD23F",
+            "key": "#22D3EE"
+          },
+          "style": "chunk",
+          "kinetic": {
+            "variant": "phrase",
+            "previewNext": true,
+            "accent": "cardStyle",
+            "popMs": 120,
+            "serifScale": 1.15
+          }
+        },
+        "captionLayout": 3,
+        "safeArea": {
+          "top": 220,
+          "bottom": 470,
+          "left": 72,
+          "right": 150
+        },
+        "motion": "dynamic",
+        "progressBar": true,
+        "pad": 0.25,
+        "music": {
+          "enabled": false,
+          "assetId": "",
+          "volumeDb": -22
+        },
+        "colors": {
+          "background": "#0B1020",
+          "surface": "#161E3A",
+          "primary": "#7C5CFF",
+          "accent": "#22D3EE",
+          "text": "#F5F7FF",
+          "muted": "#A9B1D6",
+          "warning": "#FBBF24",
+          "success": "#34D399",
+          "danger": "#F87171"
+        },
+        "cardStyle": "blue",
+        "brand": "AI, Made Practical",
+        "handles": {
+          "instagram": "",
+          "youtube": ""
+        }
+      }
+    },
+    "fingerprints": {
+      "plain": "84a03502b1c53ac741edcd6fcb847821f5a2be563259645d432777a4f91bcda8",
+      "measured": "01b50a4679a988ae7291581640f7ee71350e38023f72021c2586d7dbd543adf2"
+    }
+  }
+}

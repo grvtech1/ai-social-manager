@@ -27,7 +27,7 @@ import { hearRecording } from '../media/timing.js';
 import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { ASR_SOURCE, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
-import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storyPlan, undecided } from './story-plan.js';
+import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storedGeometry, storyPlan, undecided } from './story-plan.js';
 import { isRecordingOrigin } from './recording-package.js';
 import { carryWordEdits } from './word-edits-carry.js';
 import { transcriptShift } from '../edit/levels.js';
@@ -425,7 +425,7 @@ const MAX_MARKERS = 20;
  */
 async function joinLines({ db, settings, contentId, pkg, editorVersionId = null, log }) {
   const takeRows = Object.fromEntries(takesOf(db, contentId).map((t) => [t.id, t]));
-  const { story, edit } = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
+  const { story, edit, shifts, geometry } = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
   const id = newId('ast');
   const out = path.join(paths.uploads, `${id}.mp4`);
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta.takeLook?.lufs ?? null]));
@@ -449,7 +449,10 @@ async function joinLines({ db, settings, contentId, pkg, editorVersionId = null,
       engine: LINES_ENGINE,
       tight: true,
       speed: edit.speed,
-      segments: edit.segments.map((s) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, ...ownSpeed(s) })),
+      // The cut geometry (an editor insert is placed on it later, src/edit/insert-spans.js): each part's source frames and
+      // kept-word core, and each take's shift from its transcript clock to the file's. An older clip has neither.
+      segments: edit.segments.map((s, k) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames, ...ownSpeed(s), ...storedGeometry(geometry.segments[k]) })),
+      shifts,
       cuts: edit.cuts,
       lines: edit.lines,
       pieces: edit.pieces,

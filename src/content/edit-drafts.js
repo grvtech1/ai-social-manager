@@ -20,12 +20,20 @@ import { conflict, invalid, notFound } from '../core/errors.js';
 import { BATCH_KINDS, MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntry, checkBatch, checkEntries, failedAt, fitBytes, historyItems, moveCursor, stepDetail } from './edit-history.js';
 import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
+import { insertNotes } from './insert-notes.js';
 
 const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
 function json(value) { return JSON.stringify(value); }
 function readRow(db, id) { return db.get('SELECT * FROM edit_drafts WHERE content_id = ?', id); }
 
-function decode(row, version) {
+/** `insertNotes` (why a card of the draft is not in the video): computed on every read of the draft, never saved; absent when there is nothing to say. */
+function cardNotes(db, row, project, version) {
+  if (!db || row.base_version_id !== version?.id || !project.package.editSettings?.inserts?.length) return {};
+  const notes = insertNotes({ db, settings: getSettings(db), version, pkg: project.package, contentId: row.content_id });
+  return notes.length ? { insertNotes: notes } : {};
+}
+
+function decode(row, version, db = null) {
   let project, base, commands;
   try {
     project = JSON.parse(row.project_json);
@@ -45,6 +53,7 @@ function decode(row, version) {
     updatedAt: row.updated_at,
     history: historyItems(commands, row.cursor),
     ...bakedNotice(version),
+    ...cardNotes(db, row, project, version),
   };
 }
 
@@ -63,7 +72,7 @@ function createRow(db, id, version) {
 export function getEditorDraft(db, id) {
   return db.tx(() => {
     const version = requireVersion(db, id);
-    return decode(readRow(db, id) ?? createRow(db, id, version), version);
+    return decode(readRow(db, id) ?? createRow(db, id, version), version, db);
   });
 }
 
@@ -83,7 +92,7 @@ function persist(db, id, row, project, commands, cursor, extra = {}) {
   if (Buffer.byteLength(encoded.project) + Buffer.byteLength(encoded.commands) > MAX_DRAFT_BYTES) throw invalid('This draft history is full', 'Apply this draft before making more edits.');
   const result = db.run('UPDATE edit_drafts SET rev = rev + 1, project_json = ?, commands_json = ?, cursor = ?, updated_at = ?, base_version_id = ?, base_json = ? WHERE content_id = ? AND rev = ?', encoded.project, encoded.commands, cursor, nowIso(), extra.baseVersionId ?? row.base_version_id, extra.baseJson ?? row.base_json, id, row.rev);
   if (Number(result.changes) !== 1) throw conflict('This draft changed in another window');
-  return decode(readRow(db, id), requireVersion(db, id));
+  return decode(readRow(db, id), requireVersion(db, id), db);
 }
 
 function ownedTake(db, contentId, takeId) {
@@ -176,7 +185,7 @@ export function commandEditorDraft(db, id, rev, input, prepared = {}) {
     const { row } = checkedRow(db, id, rev);
     const project = JSON.parse(row.project_json);
     const result = applyChecked(db, id, project, command, prepared);
-    if (sameProject(project, result.project)) return decode(row, requireVersion(db, id));
+    if (sameProject(project, result.project)) return decode(row, requireVersion(db, id), db);
     const commands = appendEntries(JSON.parse(row.commands_json), row.cursor, [{ command: result.command, before: project, after: result.project, at: nowIso() }]);
     const draft = persist(db, id, row, result.project, commands, commands.length);
     // [slice3-relink] For asset.relink: include both asset ids and sha256 hashes in the audit
@@ -225,7 +234,7 @@ export function commandsEditorDraft(db, id, input, { kind = null, summary = null
   return db.tx(() => {
     const { row } = checkedRow(db, id, input.expectedRev);
     const steps = applyBatch(db, id, JSON.parse(row.project_json), commands, by);
-    if (!steps.length) return decode(row, requireVersion(db, id));
+    if (!steps.length) return decode(row, requireVersion(db, id), db);
     const project = steps.at(-1).after;
     const batch = batchEntry(steps, { by, why, at: nowIso(), batchId: newId('bat'), kind });
     const entry = kind === 'cleanup' ? { ...batch, summary } : batch;
@@ -312,7 +321,7 @@ function travel(db, id, rev, direction) {
     const { row, version } = checkedRow(db, id, rev);
     const commands = JSON.parse(row.commands_json);
     const move = moveCursor(commands, row.cursor, direction);
-    if (!move) return decode(row, version);
+    if (!move) return decode(row, version, db);
     const draft = persist(db, id, row, move.project, commands, move.cursor);
     const cleanup = commands[Math.min(row.cursor, move.cursor)]?.kind === 'cleanup';
     const marker = cleanup ? { kind: direction < 0 ? 'cleanup-undo' : 'cleanup' } : {};

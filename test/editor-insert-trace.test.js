@@ -25,6 +25,8 @@ import {
 } from './insert-trace-fixture.js';
 
 const skip = skipUnlessFfmpeg();
+// The render reads the card as one flat colour in its box (the test seam of src/media/insert-overlay.js: solidTestCard); every render of this file.
+process.env.ASM_TEST_INSERT_CARD_SOLID = '1';
 const TOL = 1; // frames per edge (the repo's bound, editor-window-join.test.js:75)
 const keyOf = (i) => `${i.takeId}:${i.fromWord}`;
 const runOf = (spans) => spans.map((s) => [s.startFrame, s.endFrame]);

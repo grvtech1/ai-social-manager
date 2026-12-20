@@ -72,6 +72,8 @@ import { cardStyleId, styleOfSettings, withCardStyle } from './card-style.js';
 import { cachedClip } from './clip-cache.js';
 import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
+import { insertCardBox, insertCards, insertDrawState, skippedInserts, solidTestCard } from './insert-overlay.js';
+import { LOCKED_STATES } from './locked-states.js';
 import { heardCaptionWords } from '../edit/captions.js';
 import { strayFramesIn } from '../qc/cut-frames.js';
 import { coldOpenDuration, resolveColdOpen } from '../content/cold-open.js';
@@ -79,7 +81,7 @@ import { movingWindowsOf, plannedEvents, punchInTimes, sentenceStarts } from './
 import { clickBoxesFor, idleNote, idlePlan, recordingTiming, screenAssets, screenKey, screenSources, screenTimings, withScreenSource, zoomBoxes } from './screen-render.js';
 
 const FPS = 30;
-const LOCKED_STATES = new Set(['approved', 'scheduled', 'uploading', 'published']);
+export { LOCKED_STATES };
 
 // A narration recording attached to the item always wins over synthetic voice.
 // When the video has its own engine (pkg.voice), that overrides the Setup provider.
@@ -114,7 +116,7 @@ export function transcriptKey(db, pkg, narrationAsset = null) {
 }
 
 // Exported for fingerprint unit tests; not part of the public render API.
-export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null, moveTimeline = null, faceMeasured = false) {
+export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null, moveTimeline = null, faceMeasured = false, insertDraw = null) {
   const p = settings.production;
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)
@@ -134,6 +136,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
       // Bundle 2: only present when they change the edit, so other renders keep their fingerprints.
       ...(p.autoPunchIn ? { autoPunchIn: true } : {}),
       ...(p.coldOpen === 'off' ? { coldOpen: 'off' } : {}),
+      // Editor cards (B1): only present when this render draws them (insertDrawState), so every other render keeps its fingerprint.
+      ...(insertDraw ? { inserts: insertDraw } : {}),
     } : {}),
     ...(CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),
     // A face-first video's captions may sit lower than Setup's bottom safe area (face-caption-zone.js): that is part of the
@@ -854,8 +858,8 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
 }
 
 /** The two fingerprints of a render's inputs: `plain` (the face not measured: what main always gave) and `measured` (the capped caption zone; the same as `plain` when no zone applies). */
-function fingerprintsOf(pkg, args) {
-  const of = (measured) => sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(...args, measured))));
+function fingerprintsOf(pkg, args, insertDraw = null) {
+  const of = (measured) => sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(...args, measured, insertDraw))));
   return { plain: of(false), measured: of(true) };
 }
 
@@ -911,7 +915,7 @@ function currentFingerprints(db, settings, contentId) {
   const face = layout === 'face' || layout === 'mixed';
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const screen = screenKey(screenAssets(pkg.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
-  return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)]) };
+  return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)], insertDrawState({ db, settings, version, pkg, clip: null })) };
 }
 
 const PRESENTER_KINDS = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
@@ -1134,7 +1138,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   // "no approved timeline") so the render fingerprint changes and a fresh render is triggered,
   // which will show the Hinglish QC warning via nonFaceMoveWarning below.
   // `fingerprint` is what main always gave (the face is not known yet); once it was measured the render is filed under `fingerprints.measured`.
-  const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)]);
+  // Editor cards (B1): null unless the switch is on, a text insert is there and this version may still change; a section is checked on its own window clip.
+  const insertDraw = insertDrawState({ db, settings, version, pkg, clip: presenterOverride });
+  const drawnCards = []; // the inserts this render drew, recorded in its timings (the Edit screen counts the ones an approved video lacks)
+  const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)], insertDraw);
   const fingerprint = fingerprints.plain;
 
   if (!force && !preview) {
@@ -1161,6 +1168,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const started = Date.now();
   try {
     assertVoiceSpeaksLanguage(settings, pkg, narrationAsset);
+    if (insertDraw && !face) for (const line of skippedInserts(pkg, 'split layout')) log(line, null, 'warn');
     // Editor 2c: a section preview hands its window clip in directly (never an asset row); null finds it as always.
     let presenterAsset = withPresenter ? presenterOverride ?? presenterAssetFor(db, settings, pkg) : null;
     // Black bars around your picture (a phone used as a webcam): cropped first, so your face is
@@ -1627,8 +1635,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         }
       }
       // The pop-ups: in the space between the top of the frame and your head.
-      const zoneTop = sa.top + 40;
-      const zone = { x: 72, y: zoneTop, w: 1080 - 144, h: Math.max(200, headTopY - 30 - zoneTop) };
+      const zone = insertCardBox({ safeTop: sa.top, headTopY });
       const stacks = new Map();
       for (const [n, p] of beatPlans.entries()) {
         const stack = p.beat.kind === 'check' ? stacks.get(p.scene) ?? [] : [];
@@ -1650,6 +1657,13 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const moveOvs = _moveResult.overlays;
       moveQcWarning = _moveResult.moveQcWarning;
       for (const o of moveOvs) faceOverlays.push(o);
+      // Editor cards (B1): last in the list, so each lies on top of the hook box, the pop-ups and the moves of its zone.
+      if (insertDraw) {
+        const cards = await insertCards({ pkg, clip: presenterAsset, box: insertCardBox({ safeTop: sa.top, headTopY }), dir, settings, solid: solidTestCard(), log });
+        for (const o of cards.overlays) faceOverlays.push(o);
+        drawnCards.push(...cards.drawn);
+        log(`editor cards: ${cards.overlays.length} drawn`);
+      }
       // Split points: you on top and the demo below, played over your full-frame clip for their time.
       let splitFile = null;
       if (mixed) {
@@ -1856,7 +1870,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       isRange ? 'range_preview' : preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson), // [slice1-range]
       JSON.stringify({
         // V-P1: the lane the QC quality numbers judge this render by (src/qc/media-metrics.js).
-        scenes: timings, lane: laneForRender({ tts_provider: audio.provider }, pkg), captionCues: cues.length, captionClearance, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
+        scenes: timings, lane: laneForRender({ tts_provider: audio.provider }, pkg), captionCues: cues.length, ...(insertDraw ? { insertCards: drawnCards } : {}), captionClearance, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
         // Sentence timing from pauses: the points whose part of the recording holds no speech at all.
         unspokenScenes: audio.timing?.sentenceTiming === 'pauses' ? audio.timing.scriptWords.map((w, i) => (w ? -1 : i)).filter((i) => i >= 0) : [],

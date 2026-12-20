@@ -6,6 +6,7 @@ import { html } from '../../core/html.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { lineTime, insertSpan, clockText } from './clock.model.js';
+import { noteLine } from './insert-note.model.js';
 import { lineSpeed, speedLine } from './speed.model.js';
 import { speedView } from './speed.view.js';
 
@@ -30,14 +31,15 @@ const speedOf = (doc, selected) => {
   return line ? speedView({ current: lineSpeed(doc, line) }) : '';
 };
 
-/** { doc, clock, selected: { insert: n } | { line: k } | null } -> the panel. */
-export function insertPanelView({ doc, clock, selected }) {
+/** { doc, clock, selected: { insert: n } | { line: k } | null, notes } -> the panel. `notes`: why a card is not in the video (the notes the draft carries). */
+export function insertPanelView({ doc, clock, selected, notes = [] }) {
   const ins = selected?.insert ? doc.inserts.find((x) => x.n === selected.insert) : null;
   if (ins) {
     const span = insertSpan(doc, clock, ins);
     const words = doc.words.slice(ins.fromWord, ins.toWord + 1).map((w) => w.text).join(' ');
+    const note = noteLine(notes.find((x) => x.takeId === ins.takeId && x.fromWord === ins.fromWord), ins.n);
     return html`<div class="ih"><b>${fmt(E.insert, { n: ins.n })}</b><span class="tm">${span ? `${clockText(span.from)} - ${clockText(span.to)}` : E.allCut}</span></div>
-<p class="quote">"${words}"</p>${ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : ''}${speedOf(doc, selected)}${looksView(ins.look)}`;
+<p class="quote">"${words}"</p>${note ? html`<p class="muted pickline">${note}</p>` : ''}${ins.by === 'ai' && ins.why ? aiPick({ reason: ins.why, undoId: 'ins' }) : ''}${speedOf(doc, selected)}${looksView(ins.look)}`;
   }
   const line = Number.isInteger(selected?.line) ? doc.lines[selected.line] : null;
   if (line && line.kind === 'kept') {
