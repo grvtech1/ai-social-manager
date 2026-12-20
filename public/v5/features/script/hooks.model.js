@@ -4,6 +4,7 @@ import { STRINGS, fmt } from '../../strings/en.js';
 import { checksText } from '../home/home.model.js';
 
 const H = STRINGS.script.hooks;
+const NO_EVIDENCE_ACTION = 'capture_evidence';
 
 const inUse = (state, index) => state.hooks.some((h) => h.index === index && h.chosen);
 
@@ -27,7 +28,16 @@ export function hookCards(state) {
     overTime: h.overTime,
     overTimeText: h.overTime ? H.overTime : '',
     asks: needsOk(state, h.index),
+    answer: h.answer ?? '',
+    supported: h.supported !== false,
+    nextAction: h.supported === false ? NO_EVIDENCE_ACTION : null,
+    unsupportedText: h.supported === false ? H.unsupported : '',
   })));
+}
+/** When no hook has a source line behind it: what to do next and a plain line. Null while one is supported, or when the server did not say. */
+export function hookNext(state) {
+  const none = state.hooks.length > 0 && state.hooks.every((h) => h.supported === false);
+  return none ? Object.freeze({ action: NO_EVIDENCE_ACTION, line: H.noEvidence }) : null;
 }
 
 /** The AI PICK note: its reason, and an Undo only when the server gave an id (the AI changed a hook to go back from). No reason: no note. */

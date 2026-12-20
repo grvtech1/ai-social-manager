@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
 import { visualSchema, BEAT_KINDS, CLAIM_TYPES, cueWords } from '../content/package-schema.js';
 import { measuredPace } from '../content/pace.js';
-import { addVersion, getItem, getVersion } from '../content/store.js';
+import { addVersion, currentVersion, getItem, getVersion } from '../content/store.js';
+import { keepOwnerHook } from '../content/hook-choice.js';
 import { applyPresenter } from '../content/presenter.js';
 import { getIdea } from '../research/ideas.js';
 import { bySourceValue, deepenEvidence, evidenceByIds, titleIsOwners } from '../research/evidence.js';
@@ -317,10 +318,21 @@ export function scriptQualityReport(pkg, { hinglish, wordsPerSecond }) {
   return pkg.factPack ? withNewsChecks(report, pkg, wordsPerSecond) : report;
 }
 
+/** The script a rewrite replaces (to keep his hook). A copy that cannot be read is no reason to stop the rewrite. */
+function priorPackage(db, contentId, log) {
+  try {
+    return currentVersion(db, contentId)?.package ?? null;
+  } catch (err) {
+    log(`the earlier script could not be read, so no hook of his is carried over: ${err.message}`, null, 'warn');
+    return null;
+  }
+}
+
 export async function scriptContent({ db, secrets, settings, contentId, jobId = null, log = () => {}, instructions = null, actor = 'system' }) {
   const ctx = draftContext(db, settings, contentId);
   const { item, topic, experiment, idea, evidenceIds, seriesId, preferredHookAngle, language } = ctx;
 
+  const prior = priorPackage(db, contentId, log);
   let pkg;
   let createdBy;
   let swap = null; // the hook swap the AI made in this draft (null: none; recorded for Undo once the version is stored)
@@ -347,6 +359,12 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
     pkg = skeletonPackage(item.title, settings, seriesId);
     createdBy = 'manual';
     log('no AI provider and no source material: created an [EDIT] skeleton for manual writing', null, 'warn');
+  }
+  // A rewrite keeps the hook he chose (A6): the AI's own pick is then not in force, so no Undo note for it.
+  const kept = keepOwnerHook(pkg, prior);
+  if (kept !== pkg) {
+    pkg = kept;
+    swap = null;
   }
   const version = addVersion(db, contentId, finishPackage(db, settings, ctx, pkg), { createdBy, note: instructions ? `Regenerated: ${truncate(instructions, 120)}` : 'Script drafted', actor });
   // Advisory: the note on the Script screen ("the AI picked this hook") and its Undo. A failure here never blocks the script.

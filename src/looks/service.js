@@ -12,6 +12,9 @@ import { conflict, notFound } from '../core/errors.js';
 import { plainHookNote } from '../ai-picks/record-hook.js';
 import { listPicks, recordPick } from '../ai-picks/store.js';
 import { HOOK_READ } from '../content/hook-timing.js';
+import { ANGLE_OF, hookOffer, packageUnits } from '../content/hook-answer.js';
+import { evidenceByIds } from '../research/evidence.js';
+import { sourceText } from '../research/source-words.js';
 import { LOOKS } from './catalog.js';
 import { lineFrames } from './frames.js';
 import { applyPlan, listRows, putOwnerRow } from './line-looks.js';
@@ -66,11 +69,23 @@ function linesOf({ db, settings, dataDir }, contentId, version) {
   }));
 }
 
-function hooksOf(pkg) {
+/** The sources' words a figure in a hook can be checked against (the evidence the script cites). */
+function sourceTexts(db, pkg) {
+  const ids = [...new Set((pkg.sources ?? []).map((s) => s.evidenceId).filter(Boolean))];
+  return evidenceByIds(db, ids).map(sourceText).filter(Boolean);
+}
+
+/** Each hook with the line that answers it (`answer`) and whether it is supported (answered, its figures backed by a source). */
+function hooksOf(db, pkg) {
+  const units = packageUnits(pkg);
+  const evidence = sourceTexts(db, pkg);
+  const lang = pkg.language === 'en' ? 'en' : 'hi';
   return Object.freeze(pkg.hooks.map((hook, index) => {
     const checks = hookChecksFor(pkg, index);
     const seconds = Math.round((wordCount(hook.text) / HOOK_READ.wordsPerSecond) * 10) / 10;
-    return Object.freeze({ index, text: hook.text, rationale: hook.rationale ?? '', checksPassed: checks.filter((c) => c.status === 'pass').length, checksTotal: checks.length, chosen: index === (pkg.recommendedHook ?? 0), overTime: seconds > HOOK_READ.warnSeconds });
+    const offer = hookOffer(hook.text, { units, evidence, lang, angle: ANGLE_OF[hook.angle] ?? 'result' });
+    const line = units.find((u) => u.id === (offer.answerRef?.sceneId ?? null));
+    return Object.freeze({ index, text: hook.text, rationale: hook.rationale ?? '', checksPassed: checks.filter((c) => c.status === 'pass').length, checksTotal: checks.length, chosen: index === (pkg.recommendedHook ?? 0), overTime: seconds > HOOK_READ.warnSeconds, answer: line ? line.text.slice(0, 160) : null, supported: offer.supported });
   }));
 }
 
@@ -108,7 +123,7 @@ export function looksView(ctx, contentId, { canWrite }) {
     // Only "not the phone", in every state: the screen's Write the script and Try again buttons need it with no script yet.
     canWrite: Boolean(canWrite),
     lines,
-    hooks: pkg ? hooksOf(pkg) : Object.freeze([]),
+    hooks: pkg ? hooksOf(db, pkg) : Object.freeze([]),
     hookPick: pkg ? hookPickOf(db, contentId, pkg) : null,
     looks: Object.freeze(looksList()),
   });

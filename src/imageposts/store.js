@@ -7,6 +7,8 @@ import { conflict, invalid, notFound } from '../core/errors.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
 import { answeredByApproval, PLATFORM_NAME, unreadableAdvice } from './publish-status.js';
 import { TEMPLATE_IDS, validateImagePost } from './spec.js';
+import { flagSpec } from '../content/hook-answer.js';
+import { angleOf } from './hooks.js';
 import { insideDir } from '../core/safe-paths.js';
 
 const PUBLIC_LINK = /^https:\/\/[^\s"'<>]+$/i;
@@ -196,8 +198,11 @@ export function updateSpec(db, id, spec) {
   const post = getImagePost(db, id);
   assertEditable(post);
   assertNotImported(post);
-  // Same kind and template as the post was made in: an edit changes words, never the look.
-  const checked = validateImagePost({ ...spec, kind: post.kind, template: post.template });
+  // Same kind and template as the post was made in: an edit changes words, never the look. A hook he chose that no slide
+  // answers any more is flagged payoff_deleted (never changed for him); a record follows the cover hook when he edits it
+  // (his own is made again for the new hook on the revision he edited, an app record is dropped).
+  const ctx = { kind: post.kind, template: post.template };
+  const checked = validateImagePost(flagSpec({ ...spec, ...ctx }, { contentRevision: post.specHash ?? 0, angleOf: (hook) => angleOf(hook, ctx) }));
   if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
   db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = '[]', state = 'generating', approved_hash = NULL, approved_at = NULL, ${DROP_UNFINISHED}, updated_at = ? WHERE id = ?`,
     JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), checked.value.title, nowIso(), id);

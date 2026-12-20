@@ -114,13 +114,13 @@ test('an invalid AI answer is retried once with the problems; a second bad answe
   await assert.rejects(writeImagePostSpec({ db, secrets, settings, post, callAi: alwaysBad, aiReady: true }), /not valid/);
 });
 
-test('the AI writes three hooks: the cover keeps the strongest, the others that fit are offered; news gets a photo search', async () => {
+test('the AI writes three hooks: the cover keeps the strongest one the slides answer, the others that fit are offered; news gets a photo search', async () => {
   db.run(`UPDATE image_posts SET state = 'rejected'`);
   const post = prepareImagePost(db, settings, { kind: 'news', topicId: tGemini });
   let asked = null;
   const answer = {
     ...goodAi('news'),
-    hooks: ['Gmail mein *Gemini* aaya', 'Aapke email ab *30 second* mein?', 'Ye *Gmail* button 90% log nahi jaante', `${'bahut lamba hook '.repeat(3)}*yahan*`],
+    hooks: ['Gmail mein *Gemini* aaya', 'Aapke email ab *30 second* mein?', 'Gemini se *reply* draft kaise likhein?', `${'bahut lamba hook '.repeat(3)}*yahan*`],
     photoQuery: '  Gemini app https://x.example ',
   };
   const callAi = async (args) => {
@@ -131,10 +131,13 @@ test('the AI writes three hooks: the cover keeps the strongest, the others that 
   assert.match(asked.system, /COVER HOOKS/);
   assert.match(asked.system, /"photoQuery"/);
   assert.equal(asked.schemaName, 'image-post.v2');
-  assert.equal(spec.slides[0].hook, 'Aapke email ab *30 second* mein?', 'the strongest: "aap", a number, a question, a stake');
-  assert.ok(spec.hookOptions.includes('*Gemini* ab email reply likhega'), 'the hook the AI put on the cover is offered too');
-  assert.ok(spec.hookOptions.length <= 3);
-  assert.ok(spec.hookOptions.every((h) => !/lamba/.test(h)), 'a hook too long for the cover is not offered');
+  // A6: a hook is kept only when a slide answers it and its figures are backed: "30 second" has no source, "Gmail ... aaya" has no answer
+  assert.equal(spec.slides[0].hook, 'Gemini se *reply* draft kaise likhein?', 'the strongest of the hooks the slides answer');
+  assert.deepEqual(spec.hookOptions, ['*Gemini* ab email reply likhega'], 'the hook the AI put on the cover is offered too; the unsupported ones are not');
+  assert.equal(spec.hookChoice.chosenBy, 'app');
+  assert.equal(spec.hookChoice.text, 'Gemini se *reply* draft kaise likhein?');
+  assert.equal(spec.hookChoice.answerRef.slideId, 'slide-2');
+  assert.equal(spec.hookChoice.format, 'image_post');
   assert.equal(spec.photoQuery, 'Gemini app', 'cleaned: no link');
 
   db.run(`UPDATE image_posts SET state = 'rejected'`);
@@ -208,4 +211,56 @@ test('without AI: a news post is built from the evidence; a use-case post asks f
   await assert.rejects(writeImagePostSpec({ db, secrets, settings, post: work, aiReady: false }), /Gemini/);
   // keep the import used
   assert.equal(typeof setRender, 'function');
+});
+
+test('A6: no hook has evidence: the post keeps its cover hook, offers none, and the generation says what to do next', async () => {
+  db.run(`UPDATE image_posts SET state = 'rejected'`);
+  const post = prepareImagePost(db, settings, { kind: 'work', theme: 'meeting notes' });
+  const data = goodAi('work');
+  const answer = { ...data, slides: [{ ...data.slides[0], hook: '*Zaroori* khabar aayi hai' }, ...data.slides.slice(1)], hooks: ['Aapke email ab *30 second* mein?'] };
+  const { spec, generation } = await writeImagePostSpec({ db, secrets, settings, post, callAi: async () => ({ data: answer, provider: 'fake', model: 'f', usd: 0 }), aiReady: true });
+  assert.equal(spec.slides[0].hook, '*Zaroori* khabar aayi hai', 'D-A6-6: no hook is supported or answered, so the best one without a figure covers the post');
+  assert.equal(spec.hookOptions, undefined);
+  assert.equal(spec.hookChoice, undefined);
+  assert.equal(generation.hookNext.nextAction, 'capture_evidence');
+  assert.match(generation.hookNext.line, /source/i);
+});
+
+const callWith = (data) => async () => ({ data, provider: 'fake', model: 'f', usd: 0 });
+const OWN = { offerId: 'hk_0123456789ab', chosenBy: 'owner', text: 'Mera *apna* hook', answerRef: null, contentRevision: 5, format: 'image_post', angle: 'problem' };
+
+test('A6: a hook he chose before stays when the post is written again, as his pick on its original revision', async () => {
+  db.run(`UPDATE image_posts SET state = 'rejected'`);
+  const post = prepareImagePost(db, settings, { kind: 'work', theme: 'meeting notes' });
+  const answer = { ...goodAi('work'), hooks: ['Gemini se *reply* draft kaise likhein?'] };
+  const { spec } = await writeImagePostSpec({ db, secrets, settings, post: { ...post, spec: { hookChoice: OWN } }, callAi: callWith(answer), aiReady: true });
+  assert.equal(spec.slides[0].hook, 'Mera *apna* hook');
+  assert.deepEqual([spec.hookChoice.chosenBy, spec.hookChoice.text, spec.hookChoice.contentRevision], ['owner', OWN.text, 5]);
+  assert.ok(spec.hookOptions.includes('Gemini se *reply* draft kaise likhein?'));
+});
+
+test('D-A6-3 a rewrite rebuilds his pick against the new slides: a new answer link, flagged when its line is gone, and no "add a source" step', async () => {
+  db.run(`UPDATE image_posts SET state = 'rejected'`);
+  const post = prepareImagePost(db, settings, { kind: 'work', theme: 'meeting notes' });
+  const base = goodAi('work');
+  const own = { ...OWN, text: 'Gemini *reply* draft karta hai', answerRef: { slideId: 'slide-7', span: [0, 5] } };
+  const answered = await writeImagePostSpec({ db, secrets, settings, post: { ...post, spec: { hookChoice: own } }, callAi: callWith({ ...base, hooks: [] }), aiReady: true });
+  assert.equal(answered.spec.hookChoice.answerRef.slideId, 'slide-2', 'the slide that answers it now');
+  assert.equal(answered.spec.hookChoice.flag, undefined);
+  const hollow = { ...base, hooks: [], slides: [base.slides[0], { type: 'point', heading: 'Kuch', body: 'Kuch bilkul aur likha hai', sourceIds: [] }, ...base.slides.slice(2)] };
+  const lost = await writeImagePostSpec({ db, secrets, settings, post: { ...post, spec: { hookChoice: own } }, callAi: callWith(hollow), aiReady: true });
+  assert.equal(lost.spec.slides[0].hook, own.text, 'never changed for him');
+  assert.deepEqual([lost.spec.hookChoice.answerRef, lost.spec.hookChoice.flag], [null, 'payoff_deleted']);
+  assert.equal(lost.generation.hookNext, undefined, 'he chose it himself: no "add a source"');
+});
+
+test('LOW the app\'s own choice records the revision of the post it was made on (its spec hash)', async () => {
+  db.run(`UPDATE image_posts SET state = 'rejected'`);
+  const post = prepareImagePost(db, settings, { kind: 'work', theme: 'meeting notes' });
+  const answer = { ...goodAi('work'), hooks: ['Gemini se *reply* draft kaise likhein?'] };
+  const { spec } = await writeImagePostSpec({ db, secrets, settings, post: { ...post, specHash: 'abc123' }, callAi: callWith(answer), aiReady: true });
+  assert.equal(spec.hookChoice.chosenBy, 'app');
+  assert.equal(spec.hookChoice.contentRevision, 'abc123');
+  const first = await writeImagePostSpec({ db, secrets, settings, post: { ...post, specHash: null }, callAi: callWith(answer), aiReady: true });
+  assert.equal(first.spec.hookChoice.contentRevision, 0);
 });
