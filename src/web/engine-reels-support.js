@@ -15,7 +15,7 @@ import { AppError, invalid } from '../core/errors.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 import { parseJson } from '../core/util.js';
 import { isReelId } from '../reels/engine-disk.js';
-import { PREVIEW_PARTS } from '../jobs/engine-reels.js';
+import { MASTER_PARTS, PREVIEW_PARTS } from '../jobs/engine-reels.js';
 import { mediaUrl } from './http.js';
 
 export const API_BASE = '/api/engine-reels';
@@ -173,7 +173,7 @@ const lastName = (p) => cleanText(typeof p === 'string' ? p.split(/[\\/]/).filte
 
 export function jobSummary(row) {
   const payload = parseJson(row.payload_json, {});
-  return { id: row.id, mode: payload.mode === 'full' ? 'full' : 'preview', status: row.status, reel: lastName(payload.projectDir), spec: lastName(payload.specFile), createdAt: row.created_at, finishedAt: row.finished_at ?? null };
+  return { id: row.id, mode: payload.mode === 'full' ? 'full' : payload.mode === 'master' ? 'master' : 'preview', status: row.status, reel: lastName(payload.projectDir), spec: lastName(payload.specFile), createdAt: row.created_at, finishedAt: row.finished_at ?? null };
 }
 
 const EVENTS_SHOWN = 15;
@@ -201,6 +201,13 @@ const SHA256 = /^[0-9a-f]{64}$/;
 export const previewResultOk = (r) => Boolean(r) && r.mode === 'preview' && isReelId(r.reelId) && (r.previewFile === PREVIEW_PARTS.join('/') ? r.range === undefined : rangeFileOk(r))
   && Number.isSafeInteger(r.bytes) && r.bytes >= 0 && (r.sha256 === null || (typeof r.sha256 === 'string' && SHA256.test(r.sha256)));
 
+/**
+ * P06 C1: true when a stored master result is exactly what the master job writes: the file name is fixed (make/master.mp4), the reel id is a safe
+ * name, and the size is a real one (more than 0). No preview address is made for it: a master is saved to a line, never played from here.
+ */
+export const masterResultOk = (r) => Boolean(r) && r.mode === 'master' && isReelId(r.reelId) && r.masterFile === MASTER_PARTS.join('/')
+  && Number.isSafeInteger(r.bytes) && r.bytes > 0 && (r.sha256 === null || (typeof r.sha256 === 'string' && SHA256.test(r.sha256)));
+
 // Slice 1A: a range preview is runs/range-<f0>-<f1>/preview.mp4 and its stored range must be exactly those frames (the name is rebuilt from the numbers)
 const RANGE_FILE = /^runs\/range-(\d{1,7})-(\d{1,7})\/preview\.mp4$/;
 export const rangeOf = (r) => {
@@ -218,6 +225,7 @@ function rangeFileOk(r) {
 function resultView(db, row, mode, r) {
   if (!r || typeof r !== 'object') return null;
   const out = { windows: windowsOf(r.windows), minutes: numberOr(r.minutes, 100_000), gpu: typeof r.gpu === 'string' ? cleanText(r.gpu, 40) : null };
+  if (mode === 'master') return masterResultOk(r) ? { ...out, bytes: r.bytes, masterReady: true } : out;
   if (mode === 'preview') return previewResultOk(r) ? {
     ...out, previewUrl: `${API_BASE}/preview/${row.id}`,
     ...(['mix', 'voice', 'none', 'failed'].includes(r.previewAudio) && { previewAudio: r.previewAudio }),

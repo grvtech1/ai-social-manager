@@ -1,0 +1,205 @@
+// Saving a finished full-size 3D shot (a master) to its line (P06 C1): what POST /api/content/:id/shots/:lineId/promote does.
+//   promoteShot(ctx, contentId, lineId, { versionId, jobId }, { capMs }?) -> { assetId, state: 'saved', next: 'Run checks again' }
+//     ctx = { db, settings, dataDir, secrets, log } (the routes' own; `reelsRoot` only in tests). `jobId` = the succeeded master job of THIS line.
+//   assertPromotionOn(settings): the switch engineReels.shotPromotion (default off); 409 promotion_off otherwise.
+//   payloadDigestOf({ contentId, lineId, versionId, jobId, masterSha256 }) -> sha256 hex of the canonical JSON of those five values.
+// Steps (the file work is done outside the database transaction; inside it there are database statements and ONE statSync):
+//   1 the job: a succeeded master job whose spec folder is exactly this video's line, for the words the line has now, on the version the screen showed
+//   2 the master in the engine's scratch folder: its size and sha256 (chunked, capped), its probe facts
+//   3 a copy to <uploads>/<id>.mp4.part, its sha256 (the stamp is read before it), renamed to <id>.mp4
+//   4 the manifest `aipop.shot/1` built from those facts and judged by the reader (readShot) before anything is written
+//   5 ONE transaction: the script is still the one saved against, the same opKey is not saved already (same payload: that asset is the answer;
+//     another payload: 409 promotion_conflict), the file still has its stamp (else file_changed, rolled back), one `ai_video` row of this video
+// A failure before the commit removes the staged files; a failure after it keeps them (the row stands, promoting again gives the same asset).
+// Nothing here adds a version, takes an approval back or queues a job.
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../config.js';
+import { AppError, notFound } from '../core/errors.js';
+import { newId, nowIso, parseJson, sha256 } from '../core/util.js';
+import { probe } from '../media/ffmpeg.js';
+import { MASTER_PARTS } from '../jobs/engine-reels.js';
+import { masterResultOk } from '../web/engine-reels-support.js';
+import { reelsProjectsRoot } from '../web/reels-paths.js';
+import { scriptVersion } from './mix-service.js';
+import { GONE } from './shot-rows.js';
+import { HASH_CAP_MS, hashFile, sameStamp, verifyMaster } from './shot-master.js';
+import { SHOT_SCHEMA, opKeyOf, readShot, shotDigest } from './shot-manifest.js';
+import { lineHash } from './text-hash.js';
+import { scratchDirOf } from './three-d-preview.js';
+import { threeDJobs } from './three-d-jobs.js';
+
+const TEMPLATE = 'hero3d'; // the one template spec-from-line.js writes
+const NEXT = 'Run checks again';
+const fold = (s) => (process.platform === 'win32' ? String(s).toLowerCase() : String(s));
+const refuse = (code, message, hint) => new AppError(code, message, { status: 409, hint });
+
+const notReady = (why = 'This shot is not ready to save.') => refuse('shot_not_ready', why, 'Make the full-size shot first, then save it.');
+const obsolete = () => refuse('shot_obsolete', 'The script changed, so this shot cannot be saved.', 'Open Make again.');
+const fileChanged = () => refuse('file_changed', 'The file changed.', 'Try again.');
+
+export function assertPromotionOn(settings) {
+  if (settings?.engineReels?.shotPromotion !== true) throw refuse('promotion_off', 'Saving 3D shots is switched off.', 'Turn it on in Settings, Reel engine.');
+}
+
+export const payloadDigestOf = ({ contentId, lineId, versionId, jobId, masterSha256 }) => shotDigest({ contentId, lineId, versionId, jobId, masterSha256 });
+
+let kitCommit = null;
+/** The commit of the 3D kit the engine copy came from (VENDOR.md, "Source commit: aipop-3d-kit <hash>"), or 'unknown'. */
+function kitCommitOf() {
+  if (kitCommit === null) {
+    try {
+      const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'reels', 'engine', 'VENDOR.md'), 'utf8');
+      kitCommit = /^Source commit:\s*aipop-3d-kit\s+([0-9a-f]{7,40})\s*$/im.exec(text)?.[1] ?? 'unknown';
+    } catch {
+      kitCommit = 'unknown';
+    }
+  }
+  return kitCommit;
+}
+
+/** The line of the script the screen showed, with its words' hash and which time (1, 2, ...) these words are said in the video. */
+function lineOf(version, versionId, lineId) {
+  if (version.id !== versionId) throw obsolete();
+  const scenes = version.package.scenes;
+  const scene = scenes.find((s) => s.id === lineId);
+  if (!scene) throw notFound('Shot');
+  const textHash = lineHash(scene.narration);
+  const occurrence = scenes.filter((s) => lineHash(s.narration) === textHash).indexOf(scene) + 1;
+  return { textHash, occurrence };
+}
+
+/** The master job of this line: succeeded, in master mode, for the words of the line now; its facts are { row, result, specFile }. */
+function masterJobOf(ctx, contentId, lineId, textHash, jobId) {
+  const item = threeDJobs(ctx.db, contentId, { root: ctx.reelsRoot ?? reelsProjectsRoot() }).find((j) => j.row.id === jobId);
+  const result = item ? parseJson(item.row.result_json, null) : null;
+  const ours = item && item.mode === 'master' && fold(item.lineId) === fold(lineId) && item.specName === `${textHash}.spec.json` && item.row.status === 'succeeded';
+  if (!ours || !masterResultOk(result)) throw notReady();
+  const payload = parseJson(item.row.payload_json, {});
+  return { row: item.row, result, specFile: path.join(payload.projectDir, item.specName) };
+}
+
+/** The spec the master was made from: its length and its hash. */
+function specOf(specFile) {
+  try {
+    const bytes = fs.readFileSync(specFile);
+    const seconds = Number(JSON.parse(bytes.toString('utf8')).duration);
+    if (Number.isFinite(seconds) && seconds > 0) return { seconds, sha256: sha256(bytes) };
+  } catch {
+    // an unreadable spec is the same refusal as a missing one
+  }
+  throw notReady();
+}
+
+/** The master in the engine's scratch folder with its facts (size, hash, probe); the job's own size and hash must match what is found. */
+async function masterOf(ctx, job, capMs) {
+  const scratch = scratchDirOf(ctx.settings);
+  if (!scratch) throw notReady();
+  const file = path.join(scratch, job.result.reelId, ...MASTER_PARTS);
+  const facts = await verifyMaster(file, { root: scratch, capMs });
+  if (facts.where !== 'ok') throw refuse('shot_gone', GONE.message, GONE.fix);
+  if (facts.bytes !== job.result.bytes || (job.result.sha256 && facts.sha256 !== job.result.sha256)) throw notReady('This shot is not the picture the engine made.');
+  return { file, facts };
+}
+
+/** The picture stream's codec and frame count, from one more probe of the master (verifyMaster keeps only the facts the reader takes). */
+async function streamOf(file, durationS) {
+  let video = null;
+  try {
+    video = (await probe(file)).streams?.find((s) => s?.codec_type === 'video');
+  } catch {
+    video = null;
+  }
+  const counted = Number(video?.nb_frames);
+  return { vcodec: typeof video?.codec_name === 'string' ? video.codec_name : 'unknown', frames: Number.isInteger(counted) && counted > 0 ? counted : Math.round(durationS * 30) };
+}
+
+/** A copy in the uploads folder, hashed, then renamed to its final name; returns { id, part, final, copy }. A failure here leaves nothing for the caller to clean (it cleans both names). */
+async function stageCopy(source, expectSha, capMs, names) {
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  await fs.promises.copyFile(source, names.part, fs.constants.COPYFILE_EXCL);
+  const copy = await hashFile(names.part, { capMs });
+  if (copy.sha256 !== expectSha) throw fileChanged(); // the master changed while it was copied
+  fs.renameSync(names.part, names.final);
+  return copy;
+}
+
+function manifestOf({ ids, line, job, spec, master, copy, stream }) {
+  const { contentId, versionId, lineId, jobId } = ids;
+  const opKey = opKeyOf({ contentId, versionId, lineId, textHash: line.textHash, masterSha256: copy.sha256 });
+  return {
+    schema: SHOT_SCHEMA,
+    opKey,
+    payloadDigest: payloadDigestOf({ ...ids, masterSha256: copy.sha256 }),
+    line: { contentId, versionId, lineId, textHash: line.textHash, occurrence: line.occurrence, secondsWanted: spec.seconds },
+    master: { sha256: copy.sha256, bytes: copy.bytes, frames: stream.frames, fps: 30, durationS: master.durationS, width: master.width, height: master.height, vcodec: stream.vcodec, firstPts: 0, hasAudio: master.hasAudio },
+    origin: { route: '3d-kit', mode: 'master', specSha256: spec.sha256, kitCommit: kitCommitOf(), template: TEMPLATE, reelId: job.result.reelId, sourceJobId: jobId },
+    events: [],
+    sound: { stemSha256: null, receiptSha256: null },
+    rights: { origin: 'generated', license: 'CC0-1.0', usageRights: 'owned', illustrative: true },
+  };
+}
+
+/** The reader of the manifest must accept what is about to be saved (a proxy, a picture with sound or of another length is not a master). */
+function assertReadable(manifest, { contentId, textHash, spec, copy, master }) {
+  const file = { where: 'ok', bytes: copy.bytes, sha256: copy.sha256, width: master.width, height: master.height, hasAudio: master.hasAudio, durationS: master.durationS };
+  const seen = readShot(manifest, { contentId, textHash, secondsWanted: spec.seconds, jobMode: 'master', file });
+  if (seen.verdict !== 'verified') throw notReady('This shot is not a full-size silent picture of this line.');
+}
+
+/** The one transaction. Only database statements and one stamp compare: no file is read, hashed, copied or removed here. */
+function commit(ctx, { ids, line, manifest, names, copy }) {
+  const { db } = ctx;
+  return db.tx(() => {
+    lineOf(scriptVersion(db, ids.contentId), ids.versionId, ids.lineId); // the script is still the one this was made for
+    const same = db.get(
+      "SELECT id, meta_json FROM assets WHERE content_id = ? AND kind = 'ai_video' AND CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.shot.opKey') END = ? ORDER BY created_at, rowid LIMIT 1",
+      ids.contentId, manifest.opKey,
+    );
+    if (same) {
+      if (parseJson(same.meta_json, {})?.shot?.payloadDigest !== manifest.payloadDigest) throw refuse('promotion_conflict', 'A different shot was saved for these words already.', 'Make this shot again, then save it.');
+      return { assetId: same.id, existing: true };
+    }
+    if (!sameStamp(names.final, copy.stamp)) throw fileChanged();
+    db.run(
+      `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at, meta_json)
+       VALUES (?, 'ai_video', ?, ?, ?, 'generated', 'CC0-1.0', ?, 'owned', ?, ?, 0, 1, 0, ?, ?, ?)`,
+      names.id, names.final, `shot-${ids.lineId}.mp4`, copy.sha256, 'Made by this app', 'A full-size 3D shot you approved', JSON.stringify(['youtube', 'instagram']), ids.contentId, nowIso(), JSON.stringify({ shot: manifest }),
+    );
+    return { assetId: names.id, existing: false };
+  });
+}
+
+function removeStaged(ctx, names) {
+  for (const file of [names.part, names.final]) {
+    try {
+      fs.rmSync(file, { force: true });
+    } catch (err) {
+      ctx.log?.warn?.(`A staged shot file could not be removed: ${err.code ?? 'error'}`);
+    }
+  }
+}
+
+export async function promoteShot(ctx, contentId, lineId, { versionId, jobId }, { capMs = HASH_CAP_MS } = {}) {
+  assertPromotionOn(ctx.settings);
+  const line = lineOf(scriptVersion(ctx.db, contentId), versionId, lineId);
+  const job = masterJobOf(ctx, contentId, lineId, line.textHash, jobId);
+  const spec = specOf(job.specFile);
+  const { file, facts } = await masterOf(ctx, job, capMs);
+  const stream = await streamOf(file, facts.durationS);
+  const id = newId('ast');
+  const names = { id, part: path.join(paths.uploads, `${id}.mp4.part`), final: path.join(paths.uploads, `${id}.mp4`) };
+  const ids = { contentId, versionId, lineId, jobId };
+  try {
+    const copy = await stageCopy(file, facts.sha256, capMs, names);
+    const manifest = manifestOf({ ids, line, job, spec, master: facts, copy, stream });
+    assertReadable(manifest, { contentId, textHash: line.textHash, spec, copy, master: facts });
+    const done = commit(ctx, { ids, line, manifest, names, copy });
+    if (done.existing) removeStaged(ctx, names); // the same save was made already: this copy is not needed
+    return Object.freeze({ assetId: done.assetId, state: 'saved', next: NEXT });
+  } catch (err) {
+    // After the commit the row stands and its file stays (promoting again gives the same asset); before it, nothing of this call stays.
+    if (!ctx.db.get('SELECT id FROM assets WHERE id = ?', id)) removeStaged(ctx, names);
+    throw err;
+  }
+}

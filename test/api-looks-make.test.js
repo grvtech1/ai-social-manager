@@ -5,6 +5,7 @@ import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { Readable } from 'node:stream';
 import { createContentItem, currentVersion } from '../src/content/store.js';
 import { createRouter, createGuard, fail } from '../src/web/http.js';
@@ -21,6 +22,7 @@ import { registerPreflight, PREFLIGHT_CACHE_MS } from '../src/web/api-preflight.
 import { quiet } from './p1b-fixtures.js';
 import { recordingVideo } from './editor-ai-pass-helpers.js';
 import { OK_CHECKS, SIGNAL_DEPS, setupScript, approvalState } from './looks-make-helpers.js';
+import { callRoute, finishMaster, finishPreview, plantSaved, queueShotJob, real, routesOf, setLook, world3d } from './looks-master-helpers.js';
 
 const STALE = 'The looks changed in another window. Reload.';
 
@@ -81,7 +83,7 @@ test('GET /make: the { ok, data, error } envelope and the keys the Make screen r
   assert.deepEqual(Object.keys(reply.body).sort(), ['data', 'error', 'ok']);
   assert.deepEqual([reply.body.ok, reply.body.error], [true, null]);
   const d = reply.body.data;
-  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
+  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shotPromotion', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
   assert.equal(d.lines.length, f.lineIds.length);
   assert.deepEqual(d.looks.map((l) => l.key), LOOK_KEYS);
   assert.deepEqual(d.item.id, f.id);
@@ -545,4 +547,57 @@ test('server.js registers the routes with the shared 60-second preflight answer'
   assert.match(source, /import \{ registerLooksMake \} from '\.\/web\/api-looks-make\.js';/);
   assert.match(source, /registerLooksMake\(router, ctx, \{ checks: preflightChecks \}\)/);
   assert.match(source, /const preflightChecks = registerPreflight\(router, ctx\)/);
+});
+
+// ---- S4a (C1): the names the Make screen reads for the full-size shot, over the real route -----------------------------------------------------------
+// shotPromotion (boolean, beside canWrite) and, on each 3D shot that has its preview state, master { state, position, progress, bytes, error } and saved.
+
+const MASTER_KEYS = ['bytes', 'error', 'position', 'progress', 'state'];
+/** The preview file of a succeeded preview job where the preview route (and the Make read) look for it: the scratch folder of the world. */
+function putPreviewFile(w, entry, result) {
+  const target = path.join(w.scratch, entry.reelId, ...result.previewFile.split('/'));
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftyp'), Buffer.alloc(result.bytes - 8)]));
+}
+
+test('GET /make: shotPromotion is a boolean that follows the switch (default false)', async () => {
+  const off = setup();
+  assert.equal((await off.get()).body.data.shotPromotion, false);
+  const on = setup({ settingsPatch: { engineReels: { enabled: true, shotPromotion: true } } });
+  assert.equal((await on.get()).body.data.shotPromotion, true);
+  assert.equal((await on.get('/make', { phone: true })).body.data.shotPromotion, true, 'the phone reads the switch too');
+});
+
+test('GET /make: a 3D line with its preview ready and a master queued sends master { state, position, progress, bytes, error } and saved, beside the preview\'s own fields', async (t) => {
+  const w = world3d(t);
+  setLook(w, 's1', '3d');
+  const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
+  putPreviewFile(w, preview, finishPreview(w, preview));
+  queueShotJob(w, { mode: 'master', status: 'queued' });
+  const reply = await callRoute(routesOf(w), 'GET', `/api/content/${w.item.id}/make`);
+  assert.equal(reply.status, 200);
+  const d = reply.body.data;
+  assert.equal(d.shotPromotion, true);
+  const s1 = d.shots.find((s) => s.lineId === 's1');
+  assert.equal(s1.state, 'ready', 'the preview fields are as before');
+  assert.equal(s1.previewUrl, `/api/engine-reels/preview/${preview.job.id}`);
+  assert.deepEqual(Object.keys(s1.master).sort(), MASTER_KEYS);
+  assert.deepEqual({ ...s1.master }, { state: 'queued', position: 1, progress: null, bytes: null, error: null });
+  assert.equal(s1.saved, null);
+  assert.ok(d.shots.filter((s) => s.look !== '3d').every((s) => !('master' in s)), 'a line that is not 3D has no master');
+});
+
+test('GET /make: a master already saved to the line sends saved as { verdict, reason } of the reader, and master.state "saved"', real, async (t) => {
+  const w = world3d(t);
+  setLook(w, 's1', '3d');
+  const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
+  putPreviewFile(w, preview, finishPreview(w, preview));
+  const master = queueShotJob(w, { mode: 'master', status: 'queued' });
+  await finishMaster(w, master);
+  await plantSaved(t, w);
+  const s1 = (await callRoute(routesOf(w), 'GET', `/api/content/${w.item.id}/make`)).body.data.shots.find((s) => s.lineId === 's1');
+  assert.equal(s1.master.state, 'saved');
+  assert.ok(['verified', 'unverified', 'stale', 'gone'].includes(s1.saved.verdict), s1.saved.verdict);
+  assert.ok('reason' in s1.saved);
+  assert.doesNotMatch(JSON.stringify(s1), /[A-Za-z]:[\\/]/, 'no path reaches the screen');
 });

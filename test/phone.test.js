@@ -316,6 +316,36 @@ test('server (PS0): a laptop-only route with its own sentence answers it with th
   }
 });
 
+// P06 S4a (C1): the two routes that make and save a full-size 3D shot are laptop-only, each with its own sentence. The server test sits before the
+// test that spams the pairing form (that limit is per minute, and a paired phone is needed here).
+const MASTER_SENTENCE = 'Make and save shots at the laptop.';
+const LAPTOP_HINT = 'Open the app on the laptop.';
+
+test('server (S4a): a paired phone that asks for a master or a save gets 403 laptop_only with exactly the sentence and the hint "Open the app on the laptop."; settings keep the generic answer', async () => {
+  const code = JSON.parse((await laptop('POST', '/api/phone/pairing', {})).text).data.code;
+  const paired = await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: `https://${PHONE_HOST}` }, body: `code=${code}` });
+  assert.equal(paired.status, 303);
+  const cookie = String(paired.headers['set-cookie']).split(';')[0];
+  try {
+    const phoneCsrf = (await call({ path: '/', host: PHONE_HOST, headers: { Cookie: cookie } })).text.match(/name="csrf-token" content="([^"]+)"/)[1];
+    const phoneSend = async (method, p, body = '{}') => {
+      const r = await call({ method, path: p, host: PHONE_HOST, headers: { Cookie: cookie, 'X-CSRF-Token': phoneCsrf, Origin: `https://${PHONE_HOST}`, 'Content-Type': 'application/json' }, body });
+      return { status: r.status, error: JSON.parse(r.text).error };
+    };
+    for (const route of ['master', 'promote']) {
+      const answer = await phoneSend('POST', `/api/content/c1/shots/s1/${route}`, JSON.stringify({ versionId: 'ver_x', jobId: 'job_x' }));
+      assert.equal(answer.status, 403, route);
+      assert.deepEqual([answer.error.code, answer.error.message, answer.error.hint], ['laptop_only', MASTER_SENTENCE, LAPTOP_HINT], route);
+    }
+    const settings = await phoneSend('PUT', '/api/settings');
+    assert.equal(settings.status, 403);
+    assert.deepEqual(settings.error, GENERIC_LAPTOP_ONLY, 'the generic answer has no hint, byte for byte as before');
+  } finally {
+    const id = JSON.parse((await laptop('GET', '/api/phone')).text).data.devices.at(-1).id;
+    assert.equal((await laptop('DELETE', `/api/phone/devices/${id}`)).status, 200);
+  }
+});
+
 test('server: any other name is refused, and pairing exists on the phone name only', async () => {
   assert.equal((await call({ path: '/api/health', host: 'other.tail0test.ts.net' })).status, 403);
   // Through the forwarding, a tailnet device could name 127.0.0.1 as Host: a forwarded request is never the laptop.
@@ -343,3 +373,19 @@ test('server: a request carrying Tailscale-Funnel-Request is refused even on the
   assert.equal(r2.status, 403, 'Funnel request on localhost must also be refused');
 });
 
+
+// ---- P06 S4a (C1): the two routes that make and save a full-size 3D shot are laptop-only, each with its own sentence ----
+
+test('S4a: phoneBlockEntry names the master route and the promote route, with the sentence "Make and save shots at the laptop."; reading them stays open', () => {
+  for (const [route, name] of [['master', 'master'], ['promote', 'promote']]) {
+    const entry = phoneBlockEntry('POST', `/api/content/c1/shots/s1/${route}`);
+    assert.ok(entry, `POST .../${name} is laptop-only`);
+    assert.equal(entry[2], MASTER_SENTENCE, name);
+    assert.match(entry[2], /\.$/, 'every route sentence ends with a full stop');
+    assert.equal(phoneBlocked('POST', `/api/content/c1/shots/s1/${route}`), true, name);
+    assert.equal(phoneBlockEntry('GET', `/api/content/c1/shots/s1/${route}`), null, `reading ${name} is fine`);
+  }
+  assert.equal(phoneBlockEntry('POST', '/api/content/c1/shots/s1/remake')[2], 'Shots are made at the laptop: the next render needs your attention there.', 'the remake sentence is unchanged');
+  assert.equal(phoneBlockEntry('PUT', '/api/settings')[2], undefined, 'settings keeps the generic answer');
+  assert.equal(phoneBlockEntry('POST', '/api/content/c1/shots/s1/other'), null, 'only these two routes are named');
+});

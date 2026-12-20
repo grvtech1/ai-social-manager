@@ -275,3 +275,104 @@ test('real files: a file reached through an escaping junction reads as gone(not_
     assert.deepEqual(readShot(await manifestFor(good), ctxFor(await factsOf(through, fx.uploads), good.durationS)), { verdict: 'gone', reason: 'not_in_uploads' });
   });
 });
+
+// ---- S4a (C1): verifyMaster, sameStamp and the hash cap, src/looks/shot-master.js (RED: the module does not exist yet) -----------------------------
+// verifyMaster(file, { root, capMs = HASH_CAP_MS }) -> { where, bytes, sha256, width, height, hasAudio, durationS, stamp: { bytes, mtimeMs } } : the facts
+// the reader takes, plus the stamp of the file as it was hashed. Assumption: it never throws for a file that is missing, outside or unreadable (the facts
+// say so, as factsOf does above); it throws only the `hash_cap` refusal. This test file's own factsOf is the oracle: the two must agree.
+
+const loadMaster = () => import('../src/looks/shot-master.js');
+const FACTS = ['where', 'bytes', 'sha256', 'width', 'height', 'hasAudio', 'durationS'];
+const pick = (facts) => Object.fromEntries(FACTS.map((k) => [k, facts[k]]));
+
+test('HASH_CAP_MS is 1000 (5 x 3.2 ms/MB x 30 MB = 480 ms, raised to the 1000 ms floor)', async () => {
+  const { HASH_CAP_MS } = await loadMaster();
+  assert.equal(HASH_CAP_MS, 1000);
+});
+
+test('verifyMaster: the facts of a real master equal what the reader is given by the test-local oracle, and the stamp is the file\'s size and mtime', real, async () => {
+  const { verifyMaster } = await loadMaster();
+  const fx = await fixtures();
+  const file = fx.file('master.mp4');
+  const got = await verifyMaster(file, { root: fx.uploads });
+  assert.deepEqual(pick(got), pick(await factsOf(file, fx.uploads)));
+  assert.equal(got.where, 'ok');
+  assert.deepEqual([got.width, got.height, got.hasAudio], [1080, 1920, false]);
+  const st = fs.statSync(file);
+  assert.deepEqual({ ...got.stamp }, { bytes: st.size, mtimeMs: st.mtimeMs });
+  assert.equal(got.bytes, st.size);
+  assert.equal(got.sha256, sha(fs.readFileSync(file)));
+});
+
+test('verifyMaster: a preview, a file with sound, a truncated file and one more byte are read as they are (the reader, not verifyMaster, judges them)', real, async () => {
+  const { verifyMaster } = await loadMaster();
+  const fx = await fixtures();
+  for (const name of ['proxy.mp4', 'with-aac.mp4', 'p720.mp4', 'square.mp4', 'truncated.mp4', 'appended.mp4', 'flipped.mp4']) {
+    assert.deepEqual(pick(await verifyMaster(fx.file(name), { root: fx.uploads })), pick(await factsOf(fx.file(name), fx.uploads)), name);
+  }
+});
+
+test('verifyMaster: a file outside the folder, one that is not there, and one behind an escaping junction say where, and give no hash', real, async () => {
+  const { verifyMaster } = await loadMaster();
+  const fx = await fixtures();
+  const moved = path.join(fx.elsewhere, 'moved.mp4');
+  const absent = fx.file('unplugged.mp4');
+  for (const [file, where] of [[moved, 'outside'], [absent, 'missing']]) {
+    const got = await verifyMaster(file, { root: fx.uploads });
+    assert.equal(got.where, where, file);
+    assert.deepEqual(pick(got), pick(await factsOf(file, fx.uploads)), file);
+    assert.equal(got.sha256, null);
+  }
+  await withEscapeJunction(async (fx2, through) => {
+    const got = await verifyMaster(through, { root: fx2.uploads });
+    assert.equal(got.where, 'outside');
+    assert.equal(got.sha256, null);
+  });
+});
+
+test('verifyMaster: { capMs: 0 } ends with the hash_cap refusal at any disk speed: "The file could not be read.", hint "Try again."; the real cap lets the same file through', real, async () => {
+  const { verifyMaster } = await loadMaster();
+  const fx = await fixtures();
+  const err = await verifyMaster(fx.file('master.mp4'), { root: fx.uploads, capMs: 0 }).then(() => null, (e) => e);
+  assert.ok(err, 'the cap is checked after the last chunk too, so even a file of one chunk is refused');
+  assert.deepEqual([err.code, err.message, err.hint], ['hash_cap', 'The file could not be read.', 'Try again.']);
+  assert.ok(err.status >= 400 && err.status < 500, 'a refusal, not a crash');
+  const ok = await verifyMaster(fx.file('master.mp4'), { root: fx.uploads });
+  assert.equal(ok.where, 'ok');
+});
+
+test('verifyMaster hashes in chunks: it never reads the whole file at once (the plan: chunked, async)', real, async () => {
+  const { verifyMaster } = await loadMaster();
+  const fx = await fixtures();
+  const file = fx.file('master.mp4');
+  const whole = [];
+  const realSync = fs.readFileSync;
+  const realAsync = fs.promises.readFile;
+  const same = (p) => typeof p === 'string' && path.resolve(p) === path.resolve(file);
+  fs.readFileSync = (p, ...rest) => { if (same(p)) whole.push('readFileSync'); return realSync.call(fs, p, ...rest); };
+  fs.promises.readFile = (p, ...rest) => { if (same(p)) whole.push('promises.readFile'); return realAsync.call(fs.promises, p, ...rest); };
+  try {
+    await verifyMaster(file, { root: fx.uploads });
+  } finally {
+    fs.readFileSync = realSync;
+    fs.promises.readFile = realAsync;
+  }
+  assert.deepEqual(whole, []);
+});
+
+test('sameStamp(path, stamp): true for the file as it was, false after a byte is appended or the time moves, and never true for a file that is gone', real, async () => {
+  const { sameStamp, verifyMaster } = await loadMaster();
+  const fx = await fixtures();
+  const copy = fx.file('stamp-copy.mp4');
+  fs.copyFileSync(fx.file('master.mp4'), copy);
+  const { stamp } = await verifyMaster(copy, { root: fx.uploads });
+  assert.equal(sameStamp(copy, stamp), true);
+  assert.equal(sameStamp(copy, { ...stamp, bytes: stamp.bytes + 1 }), false, 'another size');
+  const later = new Date(stamp.mtimeMs + 5000);
+  fs.utimesSync(copy, later, later);
+  assert.equal(sameStamp(copy, stamp), false, 'another mtime');
+  fs.rmSync(copy);
+  let answer;
+  try { answer = sameStamp(copy, stamp); } catch { answer = false; } // the plan lets the call throw: the writer reads a throw as file_changed
+  assert.equal(answer, false);
+});

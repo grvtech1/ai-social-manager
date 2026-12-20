@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stableReelId } from '../src/jobs/engine-reels.js';
-import { addEvent, claimNext } from '../src/jobs/queue.js';
+import { addEvent, claimNext, enqueue } from '../src/jobs/queue.js';
 import { makeState } from '../src/looks/make-state.js';
 import { GONE } from '../src/looks/shot-rows.js';
 import { setOwnerLook } from '../src/looks/service.js';
@@ -15,6 +15,7 @@ import { startShot } from '../src/looks/shot-render.js';
 import { withThreeDStates } from '../src/looks/three-d-rows.js';
 import { lineHash } from '../src/looks/text-hash.js';
 import { OK_CHECKS, SIGNAL_DEPS, setupScript } from './looks-make-helpers.js';
+import { MASTER_FILE, plantSaved, real, tinyFile } from './looks-master-helpers.js';
 
 function world(t) {
   const f = setupScript();
@@ -201,4 +202,195 @@ test('the Make screen read (makeState) shows the real state of a 3D line', async
   const s1 = ofLine(after.shots, 's1');
   assert.deepEqual([s1.state, s1.position], ['queued', 1]);
   assert.deepEqual(after.queue, { running: 0, waiting: 1 });
+});
+
+// ---- S4a (C1, N5): the full-size shot on the Make screen's 3D line ---------------------------------------------------------------------------------
+// Each 3D shot that already has its preview state gains two keys, added AFTER the early return of a line with no job (so the first test of this file, and
+// the whole of the preview-only cases above, stay as they are):
+//   master: { state, position, progress, bytes, error }   (state in the preview's words, plus 'saved'; 'none' while there is no master job)
+//   saved:  the reader's { verdict, reason } for a master already saved to this line, or null
+// The master rows are made by hand here (the preview's own spec, mode 'master', one attempt), so these tests do not depend on how start queues them.
+
+/** The shot of a line, which must carry the master key (so a missing key reads as a failed assert, not as a TypeError). */
+function masterLine(shots, lineId) {
+  const shot = ofLine(shots, lineId);
+  assert.ok(shot.master, 'the 3D line has no "master" key');
+  return shot;
+}
+const MASTER_KEYS = ['bytes', 'error', 'position', 'progress', 'state'];
+
+/** A master job on the spec of the preview `job`, queued by hand: the same payload with no range. */
+function masterOf(w, preview) {
+  const { range, ...payload } = JSON.parse(w.row(preview).payload_json);
+  return enqueue(w.db, { type: 'engine.reels', payload: { ...payload, mode: 'master' }, maxAttempts: 1, priority: 1 });
+}
+
+/** The master job ends well the way the engine job writes it: the result in the row and the real tiny master in the scratch folder (unless `file` is false). */
+async function finishMasterRow(w, job, { file = true } = {}) {
+  const payload = JSON.parse(w.row(job).payload_json);
+  const reelId = stableReelId(payload.projectDir, path.basename(payload.specFile));
+  const target = path.join(w.scratch, reelId, ...MASTER_FILE.split('/'));
+  let bytes = 0;
+  if (file) {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(await tinyFile('master'), target);
+    bytes = fs.statSync(target).size;
+  }
+  const result = { mode: 'master', reelId, masterFile: MASTER_FILE, bytes, sha256: null, windows: { total: 1, cached: 0, rendered: 1 }, minutes: 1, gpu: null };
+  w.db.run("UPDATE jobs SET status = 'succeeded', result_json = ? WHERE id = ?", JSON.stringify(result), job.id);
+  return { target, bytes };
+}
+
+/** A 3D line whose preview is ready (file there), and its master job queued. */
+function withMaster(t) {
+  const w = world(t);
+  const { job: preview } = w.begin();
+  w.finish(preview);
+  return { w, preview, master: masterOf(w, preview) };
+}
+const seconds1 = (w) => w.lines.map((l) => (l.lineId === 's1' ? { ...l, seconds: 1 } : l));
+
+test('a master that is queued: the line keeps its ready preview and gains master.state "queued" with its place; nothing else of the master is set', (t) => {
+  const { w } = withMaster(t);
+  const s1 = masterLine(w.overlay(), 's1');
+  assert.equal(s1.state, 'ready', 'the preview is read as before');
+  assert.deepEqual(Object.keys(s1.master).sort(), MASTER_KEYS);
+  assert.deepEqual({ ...s1.master }, { state: 'queued', position: 1, progress: null, bytes: null, error: null });
+  assert.equal(s1.saved, null);
+  assert.ok(Object.isFrozen(s1.master));
+});
+
+test('a master that is running: master.state "making" with the engine percent and no place; paused: "paused"', (t) => {
+  const { w, master } = withMaster(t);
+  assert.equal(claimNext(w.db, 'w', 60_000).id, master.id);
+  addEvent(w.db, master.id, 'info', 'Rendering', { progress: { done: 1, toRender: 4, percent: 40 } });
+  const s1 = masterLine(w.overlay(), 's1');
+  assert.deepEqual([s1.master.state, s1.master.progress, s1.master.position], ['making', 40, null]);
+  assert.equal(s1.state, 'ready', 'the preview did not change');
+  w.db.run("UPDATE jobs SET status = 'paused' WHERE id = ?", master.id);
+  assert.deepEqual([masterLine(w.overlay(), 's1').master.state, masterLine(w.overlay(), 's1').master.position], ['paused', null]);
+});
+
+test('a master that succeeded: master.state "ready" with its bytes and no preview address (the preview address is the preview\'s)', real, async (t) => {
+  const { w, preview, master } = withMaster(t);
+  const { bytes } = await finishMasterRow(w, master);
+  const s1 = masterLine(w.overlay(), 's1');
+  assert.deepEqual({ ...s1.master }, { state: 'ready', position: null, progress: null, bytes, error: null });
+  assert.ok(bytes > 1000);
+  assert.deepEqual([s1.state, s1.previewUrl], ['ready', `/api/engine-reels/preview/${preview.id}`], 'the preview keeps its own address');
+  assert.doesNotMatch(JSON.stringify(s1.master), /preview|[A-Za-z]:[\\/]/);
+});
+
+test('a master that succeeded but whose file is gone from the scratch folder: master.state "gone" with the plain words, no path', real, async (t) => {
+  const { w, master } = withMaster(t);
+  const { target } = await finishMasterRow(w, master);
+  assert.equal(masterLine(w.overlay(), 's1').master.state, 'ready');
+  fs.rmSync(target);
+  const s1 = masterLine(w.overlay(), 's1');
+  assert.deepEqual([s1.master.state, s1.master.bytes], ['gone', null]);
+  assert.deepEqual(s1.master.error, GONE);
+  assert.equal(s1.state, 'ready', 'the preview is still there');
+});
+
+test('a master that failed: master.state "failed" with a plain message and a fix, no path; the preview is not "failed" for it', (t) => {
+  const { w, master } = withMaster(t);
+  w.db.run("UPDATE jobs SET status = 'failed', last_error = ? WHERE id = ?", `Not enough free space on D:. See ${w.root}${path.sep}x.log`, master.id);
+  const s1 = masterLine(w.overlay(), 's1');
+  assert.equal(s1.master.state, 'failed');
+  assert.match(s1.master.error.message, /Not enough free space/);
+  assert.doesNotMatch(s1.master.error.message, /[A-Za-z]:[\\/]/);
+  assert.ok(s1.master.error.fix.length > 5);
+  assert.equal(s1.state, 'ready');
+  assert.equal(s1.error, null);
+});
+
+test('a 3D line with a preview and no master job has master.state "none" and saved null; a Text card line has neither key', (t) => {
+  const w = world(t);
+  const { job } = w.begin();
+  w.finish(job);
+  const out = w.overlay();
+  const s1 = masterLine(out, 's1');
+  assert.deepEqual({ ...s1.master }, { state: 'none', position: null, progress: null, bytes: null, error: null });
+  assert.equal(s1.saved, null);
+  assert.deepEqual(Object.keys(ofLine(out, 's2')).sort(), Object.keys(w.baseShots.find((s) => s.lineId === 's2')).sort(), 'a line that is not 3D is returned as it was');
+});
+
+test('a failed preview and a ready master are read on their own: state "failed", master.state "ready"', real, async (t) => {
+  const { w, preview, master } = withMaster(t);
+  await finishMasterRow(w, master);
+  w.db.run("UPDATE jobs SET status = 'failed', result_json = NULL, last_error = 'The engine stopped.' WHERE id = ?", preview.id);
+  const s1 = masterLine(w.overlay(), 's1');
+  assert.equal(s1.state, 'failed');
+  assert.equal(s1.master.state, 'ready');
+});
+
+test('a promoted master: master.state "saved" and saved is the reader\'s verdict, "verified", with no reason', real, async (t) => {
+  const { w, master } = withMaster(t);
+  await finishMasterRow(w, master);
+  await plantSaved(t, w);
+  const s1 = masterLine(w.overlay({ lines: seconds1(w) }), 's1');
+  assert.equal(s1.master.state, 'saved');
+  assert.deepEqual([s1.saved.verdict, s1.saved.reason], ['verified', null]);
+  assert.ok(Object.isFrozen(s1.saved));
+});
+
+test('a saved master whose file is no longer in the uploads folder is read by the reader as gone(file_missing)', real, async (t) => {
+  const { w, master } = withMaster(t);
+  await finishMasterRow(w, master);
+  const planted = await plantSaved(t, w);
+  fs.rmSync(planted.file);
+  const s1 = masterLine(w.overlay({ lines: seconds1(w) }), 's1');
+  assert.deepEqual([s1.saved.verdict, s1.saved.reason], ['gone', 'file_missing']);
+});
+
+test('a saved master of other words of the line is read as wrong_text (the saved shot is matched to its line, the words are judged by the reader)', real, async (t) => {
+  const { w, master } = withMaster(t);
+  await finishMasterRow(w, master);
+  await plantSaved(t, w, { textHash: lineHash('the words of an older script') });
+  const s1 = masterLine(w.overlay({ lines: seconds1(w) }), 's1');
+  assert.equal(s1.saved.reason, 'wrong_text');
+});
+
+test('a saved master of another video, or of another line, is not this line\'s', real, async (t) => {
+  const { w, master } = withMaster(t);
+  await finishMasterRow(w, master);
+  await plantSaved(t, w, { lineId: 's2' });
+  const s1 = masterLine(w.overlay({ lines: seconds1(w) }), 's1');
+  assert.equal(s1.saved, null, 'the saved shot of line s2 is not read for s1');
+  assert.notEqual(s1.master.state, 'saved');
+});
+
+test('guard (green before and after): one read still asks for the 3D jobs of the video and the queue ONCE when masters are in the list', (t) => {
+  const w = world(t);
+  const ids = w.lineIds.slice(0, 3);
+  const jobs = ids.map((id) => w.begin(id).job);
+  jobs.forEach((job) => w.finish(job));
+  masterOf(w, jobs[0]);
+  masterOf(w, jobs[1]);
+  const lines = w.lines.map((l) => (ids.includes(l.lineId) ? { ...l, look: '3d' } : l));
+  const shots = w.baseShots.map((s) => (ids.includes(s.lineId) ? { ...s, look: '3d', state: 'none' } : s));
+  const sql = [];
+  const spy = new Proxy(w.db, {
+    get: (target, prop) => (typeof target[prop] === 'function'
+      ? (...args) => {
+        if (typeof args[0] === 'string') sql.push(args[0]);
+        return target[prop](...args);
+      }
+      : target[prop]),
+  });
+  const out = withThreeDStates(spy, shots, { contentId: w.item.id, versionId: w.version.id, lines, minutesFor: () => null, scratchDir: w.scratch });
+  assert.deepEqual(ids.map((id) => ofLine(out, id).state), ['ready', 'ready', 'ready']);
+  const count = (re) => sql.filter((q) => re.test(q)).length;
+  assert.equal(count(/ORDER BY created_at DESC/), 1, 'the 3D jobs of the video');
+  assert.equal(count(/status = 'queued' AND run_after/), 1, 'the queue');
+});
+
+test('the answer stays frozen with the new keys: the line, its master and its saved verdict', real, async (t) => {
+  const { w, master } = withMaster(t);
+  await finishMasterRow(w, master);
+  await plantSaved(t, w);
+  const out = w.overlay({ lines: seconds1(w) });
+  assert.ok(out.filter((s) => s.look === '3d').every((s) => Object.isFrozen(s) && Object.isFrozen(s.ahead)), 'a 3D line is frozen (a line that is not 3D is given back as it came)');
+  const s1 = masterLine(out, 's1');
+  assert.ok(Object.isFrozen(s1.master) && Object.isFrozen(s1.saved));
 });

@@ -27,6 +27,7 @@ export const ENGINE_REELS_DEFAULTS = Object.freeze({
   minFreeMemoryMB: 3000,
   cacheMaxMB: 400,
   lockWaitMinutes: 5, // the engine's own default is 40: the app's single worker must not sit behind an outside render
+  shotPromotion: false, // P06 C1: the switch that lets a finished full-size 3D shot be made and saved to a line; its own key, `enabled` still only starts the engine
 });
 
 const NUMBER_FIELDS = Object.freeze({
@@ -43,7 +44,7 @@ const whole = (f) => z.number().int().min(f.min).max(f.max);
 const numberSchemas = Object.fromEntries(Object.entries(NUMBER_FIELDS).map(([name, f]) => [name, whole(f)]));
 
 /** The `engineReels` block of the settings. A function default: every parse gets its own object. */
-export const engineReelsSchema = z.object({ enabled: z.boolean(), ...numberSchemas })
+export const engineReelsSchema = z.object({ enabled: z.boolean(), shotPromotion: z.boolean().default(false), ...numberSchemas })
   .default(() => ({ ...ENGINE_REELS_DEFAULTS }));
 
 // ---- machine paths ----

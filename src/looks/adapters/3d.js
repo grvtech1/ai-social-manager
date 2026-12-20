@@ -2,6 +2,8 @@
 // <reels folder>/_shots/<video id>/<line id>/<words hash>.spec.json. The engine job is the one the engine routes queue (retries, stop,
 // progress, disk and memory guards, the preview file), so a shot does not run the engine inside a shot.render job. Nothing is
 // enqueued from inside a job: the state of a shot is read from its job row. The disclosure flags are the server's own (DISCLOSURE).
+// A line can also have a MASTER job (P06 C1: the full-size picture, start(..., { master: true }), no range, one attempt): its state is read on its own
+// (status with { mode: 'master' }); a line has at most one active job in either mode.
 // start answers { runRef, state: 'queued', job }, or { runRef: null, state: 'wait', job: null, wait: { message, fix } } when the engine
 // queue is full (a wait, not a failure: nothing was queued and the same press may be tried again).
 import { AppError } from '../../core/errors.js';
@@ -32,11 +34,12 @@ function narrationOf(db, shot) {
 
 /**
  * The newest job of this shot (its line, and a spec named for the words) that was not cancelled, or null, from `jobs` (threeDJobs).
+ * `mode` ('preview' | 'master'): only that mode's jobs; absent, a job of any mode (the start guard: one shot has one active job).
  * The spec is named for the words only, not for the length: an old preview of the same words made at another length stays "ready"
  * until the shot is made again.
  */
-function jobOf(jobs, shot) {
-  const found = jobs.find((j) => j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specName(shot.textHash)));
+function jobOf(jobs, shot, mode) {
+  const found = jobs.find((j) => (mode === undefined || j.mode === mode) && j.row.status !== 'cancelled' && fold(j.lineId) === fold(shot.lineId) && fold(j.specName) === fold(specName(shot.textHash)));
   return found?.row ?? null;
 }
 
@@ -58,20 +61,29 @@ function readyOrGone(db, row, previewThere) {
   return { state: 'ready', previewUrl: url, seconds: range ? Math.round((range.end - range.start) * 100) / 100 : null };
 }
 
+/** Ready only while the master file can still be found: a finished master job whose file is gone (`masterThere(row)` says so) is gone. */
+function masterReadyOrGone(db, row, masterThere) {
+  const result = jobDetail(db, row).result;
+  if (!result?.masterReady || !masterThere(row)) return { state: 'gone', error: GONE };
+  return { state: 'ready', bytes: result.bytes };
+}
+
 /**
  * The state of a shot from its job row. `known` lets a caller that reads many shots give what is the same for all of them, so it is
- * read once: { jobs: threeDJobs(...), queue: heavyQueue(...), root, previewThere(row) -> boolean }. Each is read here when not given.
+ * read once: { jobs: threeDJobs(...), queue: heavyQueue(...), root, previewThere(row) -> boolean, masterThere(row) -> boolean }. Each is read here when not given.
+ * `known.mode` is 'master' for the full-size shot (its answer also has `bytes`, and never a preview address); anything else reads the preview.
  * Only a running or a finished job is opened in full (jobDetail); a job that waits, is paused or failed needs only its row.
  */
 function statusOf(db, shot, known = {}) {
   const jobs = known.jobs ?? threeDJobs(db, shot.contentId, { root: known.root });
-  const row = jobOf(jobs, shot);
+  const master = known.mode === 'master';
+  const row = jobOf(jobs, shot, master ? 'master' : 'preview');
   if (!row) return status();
   switch (row.status) {
     case 'queued': return status({ state: 'queued', ...place(known.queue ?? heavyQueue(db), row, shot.contentId) });
     case 'running': return status({ state: 'making', progress: jobDetail(db, row).progress?.percent ?? null });
     case 'paused': return status({ state: 'paused' });
-    case 'succeeded': return status(readyOrGone(db, row, known.previewThere ?? (() => true)));
+    case 'succeeded': return status(master ? masterReadyOrGone(db, row, known.masterThere ?? (() => true)) : readyOrGone(db, row, known.previewThere ?? (() => true)));
     default: return status({ state: 'failed', error: Object.freeze({ message: plainFailure(row.last_error), fix: FIX }) });
   }
 }
@@ -85,9 +97,10 @@ function start(ctx, shot, opts = {}) {
   const narration = narrationOf(ctx.db, shot);
   const { spec, files } = specFromLine({ line: { lineId: shot.lineId, narration }, timing: { seconds: secondsFor(opts.seconds, narration) } });
   const { projectDir, specFile } = writeShotSpec({ root, contentId: shot.contentId, lineId: shot.lineId, specName: specName(shot.textHash), spec, files });
-  const payload = { projectDir, specFile, mode: 'preview', contentId: shot.contentId, disclosureProfile: DISCLOSURE, range: { start: 0, end: spec.duration } };
+  const master = opts.master === true; // the full-size shot: no range, and one attempt (a failed one is not run again by itself)
+  const payload = { projectDir, specFile, mode: master ? 'master' : 'preview', contentId: shot.contentId, disclosureProfile: DISCLOSURE, ...(master ? {} : { range: { start: 0, end: spec.duration } }) };
   try {
-    const job = enqueueEngineJob(ctx.db, payload);
+    const job = enqueueEngineJob(ctx.db, payload, master ? { maxAttempts: 1 } : undefined);
     return Object.freeze({ runRef: job.id, state: 'queued', job });
   } catch (err) {
     if (err?.code !== 'engine_queue_full') throw err;

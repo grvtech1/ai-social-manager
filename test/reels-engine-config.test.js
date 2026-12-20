@@ -19,7 +19,7 @@ const asDir = (...dirs) => (p) => dirs.includes(p);
 // ---- the settings block ----
 
 test('the engineReels block defaults to OFF with the documented numbers', () => {
-  assert.deepEqual({ ...ENGINE_REELS_DEFAULTS }, { enabled: false, minFreeDiskMB: 600, minFreeMemoryMB: 3000, cacheMaxMB: 400, lockWaitMinutes: 5 });
+  assert.deepEqual({ ...ENGINE_REELS_DEFAULTS }, { enabled: false, minFreeDiskMB: 600, minFreeMemoryMB: 3000, cacheMaxMB: 400, lockWaitMinutes: 5, shotPromotion: false });
   assert.ok(Object.isFrozen(ENGINE_REELS_DEFAULTS));
   assert.deepEqual(defaultSettings().engineReels, { ...ENGINE_REELS_DEFAULTS }, 'config/default-settings.json carries the same block');
   assert.deepEqual(validateSettings(defaultSettings()).engineReels, { ...ENGINE_REELS_DEFAULTS });
@@ -43,6 +43,34 @@ test('the block rejects out-of-range, fractional and wrongly typed values and ac
   for (const [key, value] of [['minFreeDiskMB', 600], ['minFreeDiskMB', 100000], ['minFreeMemoryMB', 1000], ['cacheMaxMB', 50], ['lockWaitMinutes', 0], ['lockWaitMinutes', 40], ['enabled', true]]) {
     assert.equal(engineReelsSchema.safeParse({ ...ok, [key]: value }).success, true, `${key}=${String(value)} must be accepted`);
   }
+});
+
+// S4a (C1): engineReels.shotPromotion, the switch that lets a finished 3D shot be saved to a line (default OFF; a plain true/false like `enabled`)
+
+test('shotPromotion is false when the engineReels block is absent, present without the key, or from a settings file written before the key existed', () => {
+  const { engineReels, ...rest } = defaultSettings();
+  assert.equal(settingsSchema.parse(rest).engineReels.shotPromotion, false, 'no block at all');
+  const { shotPromotion, ...withoutKey } = { ...ENGINE_REELS_DEFAULTS, enabled: true };
+  assert.equal('shotPromotion' in withoutKey, false);
+  assert.equal(engineReelsSchema.parse(withoutKey).shotPromotion, false, 'a block with no key: the inner default, not only the block default');
+  assert.equal(engineReelsSchema.parse(withoutKey).enabled, true, 'the other keys are kept');
+  const old = structuredClone(defaultSettings());
+  delete old.engineReels.shotPromotion;
+  assert.equal(validateSettings(old).engineReels.shotPromotion, false, 'an old settings file');
+  assert.equal(validateSettings(defaultSettings()).engineReels.shotPromotion, false);
+});
+
+test('shotPromotion accepts true and false, and refuses anything else', () => {
+  const ok = { ...ENGINE_REELS_DEFAULTS };
+  for (const value of [true, false]) assert.equal(engineReelsSchema.parse({ ...ok, shotPromotion: value }).shotPromotion, value);
+  for (const value of ['yes', 'true', 1, 0, null]) assert.equal(engineReelsSchema.safeParse({ ...ok, shotPromotion: value }).success, false, `shotPromotion=${String(value)} must be refused`);
+});
+
+test('shotPromotion does not touch the switch that starts the engine: enabled stays its own key', () => {
+  const on = engineReelsSchema.parse({ ...ENGINE_REELS_DEFAULTS, shotPromotion: true });
+  assert.deepEqual([on.enabled, on.shotPromotion], [false, true]);
+  const other = engineReelsSchema.parse({ ...ENGINE_REELS_DEFAULTS, enabled: true });
+  assert.deepEqual([other.enabled, other.shotPromotion], [true, false]);
 });
 
 // ---- precedence for the numbers ----

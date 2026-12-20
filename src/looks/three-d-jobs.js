@@ -1,8 +1,9 @@
-// Which engine.reels jobs are the 3D shots of a video: a PREVIEW whose spec folder is exactly <reels folder>/_shots/<video id>/<line id> (the
+// Which engine.reels jobs are the 3D shots of a video: a PREVIEW or a MASTER (the full-size shot, P06 C1) whose spec folder is exactly <reels folder>/_shots/<video id>/<line id> (the
 // folder src/reels/write-spec.js makes) and whose payload names the video. A job that only ends in the same folder names, somewhere else,
 // is not one. Reads only. Shared by the 3D adapter (the state of one shot), the remake rules (the waiting and remake caps) and the Make
 // screen overlay.
-//   threeDJobs(db, contentId, { root }?) -> frozen [{ row, lineId, specName }], newest first (the job row is the database's own)
+//   threeDJobs(db, contentId, { root }?) -> frozen [{ row, lineId, specName, mode }], newest first (the job row is the database's own; mode 'preview' | 'master')
+//   activeMasterJobs(db) -> frozen [job row], every master job that is queued, running or paused (the rollback check and the Make screen: an older app cannot read it)
 // `root` = the reels folder (default: the one the shot writer uses, reelsProjectsRoot()).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,13 +38,22 @@ export function threeDJobs(db, contentId, { root = reelsProjectsRoot() } = {}) {
   const rows = db.all(
     `SELECT * FROM jobs WHERE type = 'engine.reels'
        AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.contentId') END = ?
-       AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.mode') END = 'preview'
+       AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.mode') END IN ('preview', 'master')
      ORDER BY created_at DESC, id DESC LIMIT ?`, contentId, RECENT_JOBS,
   );
   const found = rows.flatMap((row) => {
     const payload = parseJson(row.payload_json, null);
     const lineId = lineOfFolder(payload?.projectDir, contentId, base);
-    return lineId && typeof payload.specFile === 'string' ? [Object.freeze({ row, lineId, specName: path.basename(payload.specFile) })] : [];
+    return lineId && typeof payload.specFile === 'string' ? [Object.freeze({ row, lineId, specName: path.basename(payload.specFile), mode: payload.mode })] : [];
   });
   return Object.freeze(found);
+}
+
+/** The master jobs that are queued, running or paused (any video). A master job cannot be read by the build before master, so a rollback waits for these. */
+export function activeMasterJobs(db) {
+  return Object.freeze(db.all(
+    `SELECT * FROM jobs WHERE type = 'engine.reels' AND status IN ('queued', 'running', 'paused')
+       AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.mode') END = 'master'
+     ORDER BY created_at, id`,
+  ));
 }

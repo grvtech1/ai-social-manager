@@ -3,6 +3,8 @@
 // mode "preview": a small, fast render for polish. The file is KEPT in the reel's cache folder and returned by name; nothing
 //                 is filed. mode "full": the same render at full size, then the EXISTING filing path (reelsRenderJob: loudness,
 //                 cover, probe, file as "rendered", QC queued). Nothing is ever published or scheduled here.
+// mode "master" (P06 C1): the full-size picture of one line (no sound, no range), kept as <scratch>/<reel id>/make/master.mp4 and returned by
+//                 name; nothing is filed. Saving it to a line is a separate, explicit step (src/looks/shot-promote.js).
 //
 // Steps (each can fail with a plain-English AppError; the temporary copy is removed on every path):
 //   1. payload (zod) and settings: the job is OFF unless Settings > Reel engine is on;
@@ -34,7 +36,7 @@ import { AppError, invalid } from '../core/errors.js';
 import { jobSignal } from '../core/job-context.js';
 import { stripAbsPaths } from '../core/strip-paths.js';
 import { sha256File } from '../core/util.js';
-import { ffmpeg } from '../media/ffmpeg.js';
+import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { freeCommitMb } from '../media/memory.js';
 import { resolveEngineConfig } from '../reels/engine-config.js';
 import { cleanText } from '../reels/engine-progress.js';
@@ -51,7 +53,7 @@ import { maxRunFor } from './worker.js';
 
 export const SNAPSHOT_FOLDER = '_snap';
 // The worker stops any engine.reels job after 90 minutes (worker.js): these leave room for the steps around the render.
-export const ENGINE_TIMEOUTS = Object.freeze({ dryRun: 60_000, preview: 30 * 60_000, full: 70 * 60_000 });
+export const ENGINE_TIMEOUTS = Object.freeze({ dryRun: 60_000, preview: 30 * 60_000, master: 30 * 60_000, full: 70 * 60_000 }); // master: to be tuned after the first real one (P06 S5b)
 export const LOCK_GRACE_MS = 60_000; // after the lock wait, the engine needs a moment to say "busy" before the run's time limit
 const WORKER_MARGIN_MS = 3 * 60_000; // the engine run ends this long before the worker's own limit (that one ends the job as job_timeout, not retried)
 // The job event that says the finished video is being filed. From here Stop is refused (the cancel route looks for this exact text): a
@@ -61,6 +63,8 @@ const RETRY_LATER_SEC = 300;
 const MB = 1024 * 1024;
 export const SWEEP_AGE_MS = Object.freeze({ job: 10 * 60_000, startup: 2 * 3_600_000 }); // a snapshot folder this old is not in use (an estimate takes a minute)
 export const PREVIEW_PARTS = Object.freeze(['make', 'preview.mp4']); // R3-PORT-4: the preview route serves exactly this file
+export const MASTER_PARTS = Object.freeze(['make', 'master.mp4']); // P06 C1: the full-size picture a master job keeps; it is saved to a line by hand (src/looks/shot-promote.js), never filed
+export const MASTER_TEMP = 'master.part.mp4'; // written first, renamed after the checks. Never 'make/master.mp4', which is all a saved shot may name, so it can never be promoted
 
 // ---- the payload ----
 
@@ -69,7 +73,7 @@ const flag = z.boolean().optional();
 const PAYLOAD = z.object({
   projectDir: text(500),
   specFile: text(500),
-  mode: z.enum(['preview', 'full']),
+  mode: z.enum(['preview', 'full', 'master']),
   importFile: text(500).optional(),
   contentId: text(80).nullish(),
   disclosureProfile: z.object({ syntheticPresenter: flag, aiTwin: flag, syntheticVoice: flag, animated: flag }).strict().nullish(),
@@ -218,7 +222,7 @@ function previewWav(loaded) {
 }
 
 function makeRoom(job, plan, snap, { _freeMB, _dirs }, log) {
-  const perWindowMB = DISK.windowMB[job.mode === 'full' ? 'full' : 'preview'];
+  const perWindowMB = DISK.windowMB[job.mode === 'preview' ? 'preview' : 'full']; // a master is full size too
   const assemblies = job.mode === 'preview' && previewWav(job.loaded) ? 2 : 1;
   const { pruned } = ensureDiskBudget({
     keepReelId: job.reelId, scratchDir: job.config.scratchDir, ..._dirs, freeMB: _freeMB, minFreeDiskMB: job.config.minFreeDiskMB,
@@ -316,6 +320,50 @@ async function renderPreview(job, snap, ctx) {
     return previewResult(job, result, { bytes: fs.statSync(out).size, sha256: await sha256File(out) }, 'failed');
   } finally {
     quietly(ctx.log, 'Could not remove the temporary preview', () => fs.rmSync(temp, { force: true }));
+  }
+}
+
+const frameRateOf = (stream) => {
+  const [a, b] = String(stream?.avg_frame_rate ?? stream?.r_frame_rate ?? '').split('/').map(Number);
+  return Number.isFinite(a) && Number.isFinite(b) && b > 0 ? a / b : null;
+};
+
+/** ffprobe says the file is a full-size silent picture: one 1080x1920 video stream at 30 frames a second, no audio stream, with a length. */
+async function checkMasterFile(file, probeFile) {
+  const refuse = () => bad('The reel engine made a video that is not a full-size silent picture (1080 by 1920, 30 frames a second).');
+  let info;
+  try {
+    info = await probeFile(file);
+  } catch {
+    throw refuse();
+  }
+  const streams = Array.isArray(info?.streams) ? info.streams : [];
+  const video = streams.filter((s) => s?.codec_type === 'video');
+  const length = Number(info?.format?.duration);
+  const fps = frameRateOf(video[0]);
+  if (video.length !== 1 || video[0].width !== 1080 || video[0].height !== 1920 || streams.some((x) => x?.codec_type === 'audio') || !(Math.abs(fps - 30) < 0.01) || !(length > 0)) throw refuse();
+}
+
+/**
+ * P06 C1: the full-size picture of one line (no range, no sound, nothing filed, nothing queued after it). The engine writes
+ * make/master.part.mp4; only after ffprobe (1080x1920, 30 fps, no sound) and the sha256 pass is it renamed to make/master.mp4. On any
+ * failure the temporary file is removed and the job fails, so a half-written file is never taken for a master.
+ */
+async function renderMaster(job, snap, ctx) {
+  const out = path.join(job.config.scratchDir, job.reelId, ...MASTER_PARTS);
+  const part = path.join(path.dirname(out), MASTER_TEMP);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.rmSync(part, { force: true }); // a part an earlier run left is not this run's
+  try {
+    const { result, video } = await renderReel(job, snap, part, ctx);
+    await checkMasterFile(part, ctx.probeFile);
+    const sha256 = await sha256File(part);
+    if (video.sha256 && video.sha256 !== sha256) throw bad('The video file does not match what the reel engine reported.');
+    ctx.signal?.throwIfAborted();
+    fs.renameSync(part, out);
+    return Object.freeze({ mode: 'master', reelId: job.reelId, masterFile: MASTER_PARTS.join('/'), bytes: video.bytes, sha256, ...summary(result) });
+  } finally {
+    quietly(ctx.log, 'Could not remove the temporary full-size file', () => fs.rmSync(part, { force: true }));
   }
 }
 
@@ -482,7 +530,7 @@ export async function engineReelsJob(opts) {
 
 async function runJob(opts) {
   const { db, settings, log = () => {}, signal = jobSignal(), reelsRoot = reelsProjectsRoot(), jobId = null } = opts;
-  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio, muxPreview: opts._muxPreview ?? muxPreview, rmRun: opts._rmRun ?? fs.rmSync };
+  const ctx = { db, settings, log, signal, jobId, run: opts._run ?? runEngine, importer: opts._import ?? reelsRenderJob, prepareAudio: opts._prepareAudio ?? prepareEngineAudio, muxPreview: opts._muxPreview ?? muxPreview, rmRun: opts._rmRun ?? fs.rmSync, probeFile: opts._probe ?? probe };
   signal?.throwIfAborted();
   const job = prepare({ ...opts, reelsRoot });
   for (const reason of Object.values(job.config.reasons)) log(stripAbsPaths(reason), null, 'warn'); // a value that fell back to its default, and why
@@ -504,7 +552,7 @@ async function runJob(opts) {
     signal?.throwIfAborted();
     const audio = job.full ? await checkAudio(job, snap, ctx) : null;
     signal?.throwIfAborted();
-    const out = job.mode === 'preview' ? await renderPreview(job, snap, ctx) : await renderFull(job, snap, ctx, audio);
+    const out = job.mode === 'preview' ? await renderPreview(job, snap, ctx) : job.mode === 'master' ? await renderMaster(job, snap, ctx) : await renderFull(job, snap, ctx, audio);
     tidyCaches(job, log);
     return out;
   } finally {

@@ -9,8 +9,11 @@ export const MAX_ACTIVE_JOBS = 3; // waiting + running + paused: the queue of on
 const ACTIVE = "('queued', 'running', 'paused')";
 const NOCASE = process.platform === 'win32' ? ' COLLATE NOCASE' : ''; // Windows file names ignore case: Reel.spec.json is reel.spec.json
 
-/** Queues one engine.reels job; engine_job_exists (details.jobId) or engine_queue_full when it may not be queued now. */
-export function enqueueEngineJob(db, payload) {
+/**
+ * Queues one engine.reels job; engine_job_exists (details.jobId) or engine_queue_full when it may not be queued now.
+ * `maxAttempts` (default MAX_ATTEMPTS): a master job asks for 1, so a failed one is not run again by itself (the owner presses Try again).
+ */
+export function enqueueEngineJob(db, payload, { maxAttempts = MAX_ATTEMPTS } = {}) {
   return db.tx(() => {
     const dupe = db.get(`SELECT id FROM jobs WHERE type = 'engine.reels' AND status IN ${ACTIVE} AND json_extract(payload_json, '$.projectDir')${NOCASE} = ? AND json_extract(payload_json, '$.specFile')${NOCASE} = ? LIMIT 1`, payload.projectDir, payload.specFile);
     if (dupe) {
@@ -20,6 +23,6 @@ export function enqueueEngineJob(db, payload) {
     if (active >= MAX_ACTIVE_JOBS) {
       throw new AppError('engine_queue_full', `${MAX_ACTIVE_JOBS} reel jobs are already waiting or running. Wait for one to finish, or stop one, then try again.`, { status: 409, hint: 'Wait for a job to finish, or stop one.' });
     }
-    return enqueue(db, { type: 'engine.reels', payload, maxAttempts: MAX_ATTEMPTS, priority: 1 });
+    return enqueue(db, { type: 'engine.reels', payload, maxAttempts, priority: 1 });
   });
 }
