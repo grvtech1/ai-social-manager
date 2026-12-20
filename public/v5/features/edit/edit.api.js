@@ -30,6 +30,9 @@ export const editApi = (api) => {
     cleanup: (id, rev) => draft(id, 'cleanup')(rev),
     undoCleanup: (id, rev) => draft(id, 'cleanup/undo')(rev),
     editor: (id) => api('GET', `/api/content/${enc(id)}/editor`),
+    // P10 E2: the pacing hints (src/web/api-editor-pacing.js) and keeping one as it is; { key, reason } only.
+    pacing: (id) => api('GET', `/api/content/${enc(id)}/editor/pacing`),
+    dismissPacing: (id, key, reason) => api('POST', `/api/content/${enc(id)}/editor/pacing/dismiss`, { key, reason }),
     waveform: (takeId) => api('GET', `/api/assets/${enc(takeId)}/waveform`),
     // The take's light copy for the player (api-takes.js): { state: 'ready', url } | { state: 'making' | 'failed' | 'skipped' }.
     proxy: (takeId) => api('POST', `/api/takes/${enc(takeId)}/proxy`, {}),

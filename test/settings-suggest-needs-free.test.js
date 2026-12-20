@@ -56,6 +56,44 @@ test('one save that moves both is judged as a whole: Main AI with the flag off i
   assert.equal(updateSettings(db, { aiEdit: { ai: 'free', proposals: true } }, 'test').aiEdit.proposals, true);
 });
 
+// ---- P10 E2: aiEdit.pacingHints ("Show pacing hints in the editor"), default off, no link to the AI choice ----
+const storeRaw = (db, value) => db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('app', ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json", JSON.stringify(value), new Date().toISOString());
+
+test('pacingHints is false in the default settings', () => {
+  assert.equal(validateSettings(defaultSettings()).aiEdit.pacingHints, false);
+});
+
+test('an old settings file without the key loads unchanged, with pacingHints off and no problem', () => {
+  const db = freshDb();
+  const stored = defaultSettings();
+  delete stored.aiEdit.pacingHints;
+  Object.assign(stored.aiEdit, { gapSeconds: 0.3 });
+  storeRaw(db, stored);
+  const { settings, problems } = loadSettings(db);
+  assert.equal(settings.aiEdit.pacingHints, false);
+  assert.equal(settings.aiEdit.gapSeconds, 0.3);
+  assert.deepEqual(problems, []);
+});
+
+test('guard (green before and after): a file that carries the key still passes the non-strict aiEdit block, and the rest is kept', () => {
+  const db = freshDb();
+  const stored = defaultSettings();
+  Object.assign(stored.aiEdit, { pacingHints: true, gapSeconds: 0.3 });
+  storeRaw(db, stored);
+  const { settings, problems } = loadSettings(db);
+  assert.deepEqual(problems, []);
+  assert.equal(settings.aiEdit.gapSeconds, 0.3);
+});
+
+test('switching pacingHints on saves { aiEdit: { pacingHints } } alone, with any AI choice (it never needs the free AI), and off again', () => {
+  const db = freshDb();
+  settingsFor(db, { aiEdit: { ai: 'main' } });
+  assert.equal(updateSettings(db, { aiEdit: { pacingHints: true } }, 'test').aiEdit.pacingHints, true);
+  const { settings } = loadSettings(db);
+  assert.deepEqual([settings.aiEdit.ai, settings.aiEdit.pacingHints, settings.aiEdit.proposals], ['main', true, false]);
+  assert.equal(updateSettings(db, { aiEdit: { pacingHints: false } }, 'test').aiEdit.pacingHints, false);
+});
+
 test('an old stored pair (Main AI and flag on) is repaired when it is read: the flag goes back to off, the rest is kept', () => {
   const db = freshDb();
   const stored = defaultSettings();

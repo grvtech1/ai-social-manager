@@ -474,6 +474,14 @@ export const settingsA = {
       savedOff: 'Suggest edits is off.',
       failed: 'Could not save the Suggest edits setting.',
     },
+    pacing: {
+      title: 'Pacing hints',
+      label: 'Show pacing hints in the editor',
+      help: 'Short tips where a picture stays the same for a long time. They never change your video.',
+      savedOn: 'Pacing hints are on.',
+      savedOff: 'Pacing hints are off.',
+      failed: 'Could not save the Pacing hints setting.',
+    },
     fields: {
       dailyUsd: { label: 'Daily limit (USD)', hint: 'The most the app may spend in one day.' }, monthlyUsd: { label: 'Monthly limit (USD)' }, perJobMaxUsd: { label: 'Limit for one job (USD)', hint: 'A job with a bigger estimate is refused.' },
       freeFallbacks: { label: 'Use the free AIs', hint: 'Off means the main AI only, and AI compare is off.' },

@@ -45,6 +45,15 @@ export function placeOf(pkg) {
   return Object.keys(CAPTION_PLACES).find((k) => p.x === 0.5 && p.y === CAPTION_PLACES[k]) ?? '';
 }
 
+/** A stable selector for the focused control, so a redraw can put the focus back on it (the Edit route's slots). */
+export const focusKey = (el) => {
+  const d = el?.dataset ?? {};
+  for (const k of ['w', 'tab', 'look', 'goline', 'cap', 'offer', 'place', 'mix', 'pseek']) if (k in d) return `[data-${k}="${d[k]}"]`;
+  if ('pdismiss' in d) return `[data-pdismiss="${d.pdismiss}"][data-reason="${d.reason}"]`;
+  if ('ins' in d) return `${el.tagName === 'BUTTON' ? 'button' : ''}[data-ins="${d.ins}"]`;
+  return el?.id ? `#${el.id}` : null;
+};
+
 /**
  * The control to focus after a redraw of `slot`: the one at `key`; when that button went off (a level at its limit)
  * the other button of its row; null when neither can take focus. `slot` is anything with querySelector.

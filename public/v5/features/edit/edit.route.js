@@ -22,8 +22,10 @@ import { previewView, previewMetaView } from './preview.view.js';
 import { IDLE, startHint } from './window.model.js';
 import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
-import { editTopView, editHeadView, bandsView, statePageView, summaryText } from './edit.view.js';
-import { focusTarget, mixCommand, placeCommand } from './controls.model.js';
+import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from './edit.view.js';
+import { pacingView } from './pacing.view.js';
+import { keepFailure, seekTimeFor } from './pacing.model.js';
+import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -31,19 +33,7 @@ const WAIT_POLL_MS = 15_000;
 const OWN_SPACE = 'button, a, input, textarea, select, [role="button"], [contenteditable="true"]'; // Space belongs to these
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 const plainPage = (text) => String(html`<div class="wrap edit-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${E.back}</a></div></div>`);
-const SKELETON = String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-head"></div><div id="e-bands"></div>
-<div class="egrid"><aside class="epv" id="e-preview" aria-label="${E.preview}"></aside>
-<section class="box edoc"><div id="e-doc"></div><div id="e-tline"></div></section>
-<aside class="box eins" id="e-ins" aria-label="${E.showOver}"></aside></div></div>`);
 const STATE_PAGE = String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-state"></div></div>`);
-/** A stable key for the focused control, so a redraw can put the focus back on it. */
-const focusKey = (el) => {
-  const d = el?.dataset ?? {};
-  for (const k of ['w', 'tab', 'look', 'goline', 'cap', 'offer', 'place', 'mix']) if (k in d) return `[data-${k}="${d[k]}"]`;
-  if ('ins' in d) return `${el.tagName === 'BUTTON' ? 'button' : ''}[data-ins="${d.ins}"]`;
-  return el?.id ? `#${el.id}` : null;
-};
-
 export async function mount(view, route) {
   const id = route.rest[0];
   if (!id || !ID.test(id)) {
@@ -71,6 +61,8 @@ export async function mount(view, route) {
   });
   let player = null;
   let poll = null;
+  let pace = null; // P10 E2: the pacing hints answer ({ hints, hidden, canWrite }), only when the switch is on
+  let paceState = { busyKey: null, error: '' };
 
   // ---- drawing ----
   const selected = () => {
@@ -106,7 +98,8 @@ export async function mount(view, route) {
   const drawDoc = () => into('#e-doc', docView(doc, { tab: ui.tab, clock, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale }));
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
   const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected(), notes: s.draft.insertNotes }));
-  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
+  const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
+  const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
   // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
   // line (only its words, so a screen reader reads each one) and the section, redrawn only when the section changes.
   let winDrawn = { box: null, key: '' };
@@ -143,7 +136,7 @@ export async function mount(view, route) {
   }
   function showEdit() {
     if (poll) { clearInterval(poll); poll = null; }
-    view.innerHTML = SKELETON;
+    view.innerHTML = editSkeleton({ pace: s.pacingOn });
     root = view.firstElementChild;
     rebuild();
     const first = doc.words.find((w) => w.kept);
@@ -164,12 +157,35 @@ export async function mount(view, route) {
     }
     drawEdit();
     loadWave(s.take.id, 0);
+    if (s.pacingOn) loadPace();
   }
   async function load() {
     const got = await loadEdit(api, id);
     if (!alive) return;
     s = screenState(got);
     if (s.mode === 'ready') { if (!doc || !$('#e-doc')) showEdit(); else { rebuild(); drawEdit(); } } else showStatePage();
+  }
+  // The hints are read once the screen is up; a 404 means the switch was turned off meanwhile (no panel), any other failure is said in the head.
+  function loadPace() {
+    calls.pacing(id).then((answer) => { if (here()) { pace = answer; drawPace(); } }).catch((err) => {
+      if (here() && err?.status !== 404) { set({ headError: fmt(E.failed, { why: why(err) }) }); drawHead(); }
+    });
+  }
+  // "Keep as it is": one of three choices for one hint, saved on the server; the list is read again so the next hint fills it.
+  async function keepHint(key, reason) {
+    if (!pace?.canWrite || paceState.busyKey) return;
+    paceState = { busyKey: key, error: '' }; drawPace();
+    try {
+      await calls.dismissPacing(id, key, reason);
+      // saved: if the list cannot be read again, this hint just leaves it
+      pace = await calls.pacing(id).catch(() => ({ ...pace, hints: pace.hints.filter((h) => h.key !== key) }));
+      paceState = { busyKey: null, error: '' };
+    } catch (err) {
+      const failed = keepFailure(err); // a 404: the switch went off or the hint is gone, so read the list again
+      if (failed.reread) pace = await calls.pacing(id).catch(() => pace);
+      paceState = { busyKey: null, error: failed.error };
+    }
+    if (here()) drawPace();
   }
   function loadWave(takeId, tries) {
     calls.waveform(takeId).then((r) => { if (here()) { set({ peaks: r?.peaks ?? null }); drawTimeline(); } }).catch((err) => {
@@ -284,6 +300,13 @@ export async function mount(view, route) {
     const t = ev.target.closest('button, [data-ins], [data-seek]');
     if (!t) return;
     const d = t.dataset;
+    if ('pseek' in d) {
+      const hint = pace?.hints.find((h) => h.key === d.pseek);
+      const at = hint ? seekTimeFor(doc, clock, hint) : null;
+      if (at === null) { paceState = { busyKey: null, error: STRINGS.pacing.notInVideo }; drawPace(); } else player?.seek(at);
+      return;
+    }
+    if ('pdismiss' in d) return keepHint(d.pdismiss, d.reason);
     if ('w' in d) {
       const i = Number(d.w);
       const anchor = ui.anchor;

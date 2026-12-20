@@ -422,6 +422,8 @@ export const settingsSchema = z.object({
     fromRecorder: z.boolean(),
     // R5: "Suggest edits" in the editor (src/content/edit-propose). Off = every suggestion route answers "not enabled".
     proposals: z.boolean().default(false),
+    // P10 E2: "Show pacing hints in the editor" (src/scripting/pacing.js). Off = no panel and the pacing routes answer "switched off".
+    pacingHints: z.boolean().default(false),
   }).refine((a) => !(a.proposals && a.ai === 'main'), { message: SUGGEST_NEEDS_FREE, path: ['proposals'] }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({
