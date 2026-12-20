@@ -69,3 +69,118 @@ test('quote cards: word for word in the source passes, a changed word fails QC, 
   assert.equal(proofChecks(unsaved, ev, check).find((c) => c.id === 'motion.quotes').status, 'manual');
   assert.equal(proofChecks({ ...quoted, scenes: [] }, ev, check).find((c) => c.id === 'motion.quotes'), undefined, 'no quote cards, no check');
 });
+
+// A4 (20 Dec 2026): a figure in the page is not proof when its sentence says something else.
+const REVIEW_PKG = (text) => ({ sources: [{ id: 's1', publisher: 'Report', evidenceId: 'ev1' }], claims: [{ id: 'k1', text, type: 'fact', sourceIds: ['s1'] }] });
+const page = (excerpt) => ({ ev1: { excerpt } });
+
+test('claimProof: a figure found under another action is a review flag, not proof', () => {
+  const [p] = claimProof(REVIEW_PKG('Anthropic fixed 12 bugs in Claude Code'), page('Anthropic reported 12 bugs in Claude Code.'));
+  assert.equal(p.status, 'review');
+  assert.deepEqual(p.found, []);
+  assert.equal(p.quote, null, 'a flagged sentence is not shown as the proof');
+  assert.deepEqual(p.review.map((r) => [r.text, r.sourceId, r.quote]), [['12', 's1', 'Anthropic reported 12 bugs in Claude Code.']]);
+  assert.match(p.review[0].why, /says "fixed", the source says "reported"/);
+});
+
+test('claimProof: another entity or a negation moves the figure to review too; a correct sentence stays quoted', () => {
+  const status = (claim, excerpt) => claimProof(REVIEW_PKG(claim), page(excerpt))[0].status;
+  assert.equal(status('OpenAI fixed 12 bugs in Claude Code', 'Anthropic fixed 12 bugs in Claude Code.'), 'review');
+  assert.equal(status('Anthropic fixed 12 bugs in Claude Code', 'Anthropic has not fixed 12 bugs in Claude Code.'), 'review');
+  assert.equal(status('Anthropic fixed 12 bugs in Claude Code', 'Last week Anthropic fixed 12 bugs in Claude Code.'), 'quoted');
+});
+
+test('claimProof: a second sentence that backs the claim wins over a first that does not', () => {
+  const [p] = claimProof(REVIEW_PKG('Anthropic fixed 12 bugs in Claude Code'), page('Anthropic reported 12 bugs in Claude Code. A week later Anthropic fixed 12 bugs in Claude Code.'));
+  assert.equal(p.status, 'quoted');
+  assert.match(p.quote, /A week later Anthropic fixed/);
+});
+
+test('proofChecks: a review flag is a warning that names the figure and why', () => {
+  const check = (id, group, label, status, detail) => ({ id, group, label, status, detail });
+  const checks = proofChecks(REVIEW_PKG('Anthropic fixed 12 bugs in Claude Code'), [{ id: 'ev1', excerpt: 'Anthropic reported 12 bugs in Claude Code.' }], check);
+  const quoted = checks.find((c) => c.id === 'claims.quoted');
+  assert.equal(quoted.status, 'warn');
+  assert.match(quoted.detail, /k1: 12 is in s1 but its sentence says something different/);
+});
+
+// A4 lead decisions (20 Dec 2026): on a located figure only `exact` keeps credit (D-A4-1); a translation is a note (D-A4-2).
+const one = (claim, excerpt) => claimProof(REVIEW_PKG(claim), page(excerpt))[0];
+
+test('claimProof: a located figure whose sentence has another date or another figure is a review flag', () => {
+  const day = one('Anthropic fixed 12 bugs on 8 October', 'Anthropic fixed 12 bugs on 7 October.');
+  assert.deepEqual(day.review.map((r) => r.text), ['12']);
+  assert.match(day.review[0].why, /different date/);
+  const year = one('Anthropic fixed 12 bugs in 2025', 'Anthropic fixed 12 bugs in 2026.');
+  assert.equal(year.status, 'review');
+  const figure = one('Anthropic fixed 12 bugs and 400 flaws', 'Anthropic fixed 12 bugs and 15 flaws.');
+  assert.deepEqual(figure.review.map((r) => r.text), ['12']);
+  assert.match(figure.review[0].why, /different figure/);
+});
+
+test('claimProof: a spoken figure ("sau") found as digits stays found and adds a translated note', () => {
+  const p = one('Sau flaws reported in the audit', '100 flaws reported in the audit.');
+  assert.equal(p.status, 'quoted');
+  assert.deepEqual(p.found, ['sau']);
+  assert.deepEqual(p.review, []);
+  assert.deepEqual(p.notes, [{ text: 'sau', why: 'translated', human: 'needed' }]);
+});
+
+test('claimProof: a translation never hides another mismatch (action, year)', () => {
+  assert.equal(one('Sau flaws fixed in the audit', '100 flaws reported in the audit.').status, 'review');
+  assert.equal(one('Sau flaws reported in 2025', '100 flaws reported in 2026.').status, 'review');
+});
+
+test('claimProof: a table row has no action to compare, so its figure stays found (D-A4-1)', () => {
+  const p = one('100 flaws reported', 'Flaws: 100');
+  assert.equal(p.status, 'quoted');
+  assert.deepEqual(p.review, []);
+  assert.deepEqual(p.notes, []);
+});
+
+// A4 review pass (20 Dec 2026): spoken figures that are pieces of a bigger number, English words, other sources, notes.
+const zeroFigures = (claim) => one(claim, 'Nothing about it here.').status;
+
+test('claimProof: pieces of a bigger spoken number are not figures of their own', () => {
+  for (const claim of ['Model ko do hazaar pacchees tak train kiya gaya', 'Company ki value paanch sau pachaas arab dollar hai', 'Ye das lakh tokens handle karta hai',
+    'Ye ek lakh aththaais hazaar users ke liye hai', 'Teen sau users aaye', 'Ye do hazaar solah mein aaya']) {
+    assert.equal(zeroFigures(claim), 'nothing_to_check', claim);
+  }
+});
+
+test('claimProof: a standalone spoken figure is matched with its digits and noted', () => {
+  const cases = [['Chauranave percent log khush hain', '94% of people are happy.'], ['Das guna tez hai', 'It is 10x faster.'], ['Sau rupaye ka plan hai', 'The plan costs Rs 100.']];
+  for (const [claim, excerpt] of cases) {
+    const p = one(claim, excerpt);
+    assert.equal(p.status, 'quoted', claim);
+    assert.equal(p.notes.length, 1, claim);
+    assert.equal(p.notes[0].why, 'translated');
+  }
+});
+
+test('claimProof: an English package has no spoken Hinglish figures ("Bees", "Das")', () => {
+  const en = (claim, excerpt) => claimProof({ ...REVIEW_PKG(claim), language: 'en' }, page(excerpt))[0];
+  assert.equal(en('Bees pollinate about 70% of crops', 'Bees pollinate roughly 70% of crops.').status, 'quoted');
+  assert.equal(en('Das announced a 12% cut', 'Das announced a 12% cut.').status, 'quoted');
+  assert.equal(en('Das announced a cut', 'Nothing.').status, 'nothing_to_check');
+});
+
+test('claimProof: a figure flagged in its own source is credited when another source of the video says it exactly', () => {
+  const pkg = { sources: [{ id: 's1', publisher: 'A', evidenceId: 'ev1' }, { id: 's2', publisher: 'B', evidenceId: 'ev2' }], claims: [{ id: 'k1', text: 'Anthropic fixed 417 bugs in Claude Code', type: 'fact', sourceIds: ['s1'] }] };
+  const [p] = claimProof(pkg, { ev1: { excerpt: 'Anthropic reported 417 bugs in Claude Code.' }, ev2: { excerpt: 'Anthropic fixed 417 bugs in Claude Code.' } });
+  assert.equal(p.status, 'quoted');
+  assert.deepEqual(p.elsewhere, [{ text: '417', sourceId: 's2' }]);
+});
+
+test('proofChecks: the pass message counts the figures said in words', () => {
+  const check = (id, group, label, status, detail) => ({ id, group, label, status, detail });
+  const q = proofChecks(REVIEW_PKG('Sau flaws reported in the audit'), [{ id: 'ev1', excerpt: '100 flaws reported in the audit.' }], check).find((c) => c.id === 'claims.quoted');
+  assert.equal(q.status, 'pass');
+  assert.match(q.detail, /1 said in words \(check them by ear\)/);
+});
+
+test('claimProof: "only 20" of another clause does not change the claim\'s "100 languages"', () => {
+  const p = one('It supports over 100 languages, but only 20 are fully tested', 'It supports over 100 languages.');
+  assert.deepEqual(p.review, []);
+  assert.deepEqual(p.found, ['100']);
+});
