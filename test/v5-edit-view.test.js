@@ -11,7 +11,9 @@ import { docView } from '../public/v5/features/edit/doc.view.js';
 import { timelineView } from '../public/v5/features/edit/timeline.view.js';
 import { insertPanelView } from '../public/v5/features/edit/insert-panel.view.js';
 import { previewView } from '../public/v5/features/edit/preview.view.js';
-import { editTopView, editHeadView, bandsView, statePageView, summaryText } from '../public/v5/features/edit/edit.view.js';
+import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from '../public/v5/features/edit/edit.view.js';
+import { pacingView } from '../public/v5/features/edit/pacing.view.js';
+import { takeTimeAt } from '../public/v5/features/edit/pacing.model.js';
 import { boardView } from '../public/v5/features/home/home.view.js';
 import { postTopView } from '../public/v5/features/post/post.view.js';
 import { PKG, TAKE, RULES, WORDS, deepFreeze } from './v5-edit-fixture.js';
@@ -285,4 +287,114 @@ test('cleanup replaces the AI action, stays visible while busy and reports the c
   assert.match(done, /Undo clean up/);
   assert.match(done, /2 words/);
   assert.match(done, /3 pauses/);
+});
+
+// ---- P10 E2: the pacing panel (#e-pace), drawn only when "Show pacing hints in the editor" is on ----
+const P = STRINGS.pacing;
+const H = (n, over = {}) => ({ key: `k${n}`, sceneId: `s${n}`, line: n, from: 14, to: 20, seconds: 6, kind: 'cut', why: 'still', ...over });
+const panel = (over = {}) => String(pacingView({ hints: [H(3)], hidden: 0, canWrite: true, ready: true, stale: false, ...over }));
+
+test('the skeleton with the switch off is today\'s Edit screen, byte for byte; on adds one slot #e-pace directly under #e-bands', () => {
+  const off = editSkeleton({ pace: false });
+  assert.equal(off, editSkeleton({}), 'off is the default');
+  assert.doesNotMatch(off, /e-pace/);
+  const on = editSkeleton({ pace: true });
+  assert.match(on, /<div id="e-bands"><\/div>\s*<div id="e-pace"><\/div>/);
+  assert.equal(on.replace(/\s*<div id="e-pace"><\/div>/, ''), off, 'nothing else changes');
+  assert.match(off, /<div id="e-top"><\/div><div id="e-head"><\/div><div id="e-bands"><\/div>\n<div class="egrid">/);
+});
+
+test('the panel: heading, the row, why it may help, the buttons, the footer; never inside a menu or a closed section', () => {
+  const out = panel();
+  assert.match(out, /<h2[^>]*>Pacing hints<\/h2>/);
+  assert.match(out, /Line 3: the picture does not change for 6 s \(0:14 to 0:20\)\. A cut or a new picture here is one way to add variety\. Your call\./);
+  assert.match(out, /Why this may help: a long still picture can feel slow\. This is a rule of thumb, not a result\./);
+  assert.match(out, /Show me where/);
+  for (const label of ['Not now (hide 3 days)', 'It is meant to be still (always hide)', 'People need time to read it (always hide)']) assert.ok(out.includes(label), label);
+  assert.match(out, /Keep as it is/);
+  assert.match(out, /Hints only\. Your video is not changed\./);
+  assert.doesNotMatch(out, /<details|<summary|aria-expanded="false"|hidden/);
+  noStyle(out);
+});
+
+test('a row whose scene cannot be tied to one script line starts with the time and shows no "Line" word', () => {
+  const out = panel({ hints: [H(3, { line: null })] });
+  assert.match(out, /0:14 to 0:20: the picture does not change for 6 s\. A cut or a new picture here is one way to add variety\. Your call\./);
+  assert.doesNotMatch(out, /Line \d/);
+});
+
+test('each kind of hint says its own way to add variety, in plain words', () => {
+  for (const kind of ['cut', 'new picture', 'crop', 'reveal']) {
+    const out = panel({ hints: [H(1, { kind })] });
+    assert.match(out, /is one way to add variety\. Your call\./, kind);
+  }
+  assert.notEqual(panel({ hints: [H(1, { kind: 'reveal' })] }), panel({ hints: [H(1, { kind: 'cut' })] }));
+});
+
+test('over the cap the panel says how many are shown and hidden; with none hidden it says nothing about it', () => {
+  const capped = panel({ hints: [H(1), H(2), H(3)], hidden: 4 });
+  assert.ok(capped.includes('3 shown. 4 more hidden. The longest stills come first.'));
+  assert.doesNotMatch(panel({ hints: [H(1), H(2)], hidden: 0 }), /more hidden|shown\./);
+});
+
+test('no hints: the empty state and the footer; no buttons and no laptop line, on a phone too', () => {
+  for (const canWrite of [true, false]) {
+    const out = panel({ hints: [], canWrite });
+    assert.ok(out.includes('No pacing hints. Nothing stays the same for too long.'));
+    assert.match(out, /Hints only\. Your video is not changed\./);
+    assert.doesNotMatch(out, /<button|Change this at the laptop/);
+  }
+});
+
+test('"Show me where" is never hidden: it is disabled with its reason beside it while the video loads or the edit is old', () => {
+  const ok = panel();
+  assert.match(ok, /<button[^>]*data-pseek="k3"(?![^>]*disabled)[^>]*>Show me where/);
+  assert.doesNotMatch(ok, /still loading|Reset the edit first/);
+  const loading = panel({ ready: false });
+  assert.match(loading, /<button[^>]*data-pseek="k3"[^>]*disabled[^>]*>Show me where/);
+  assert.ok(loading.includes('The video is still loading.'));
+  const stale = panel({ stale: true });
+  assert.match(stale, /<button[^>]*data-pseek="k3"[^>]*disabled/);
+  assert.ok(stale.includes('Reset the edit first.'));
+  assert.ok(!panel({ ready: false, stale: true }).includes('The video is still loading.'), 'an old edit says Reset first, not "loading"');
+});
+
+test('at the laptop the three chips work; on a phone they are disabled and ONE line says "Change this at the laptop", with no toast', () => {
+  const laptop = panel({ hints: [H(1), H(2)] });
+  assert.equal(count(laptop, /data-pdismiss="/g), 6);
+  assert.doesNotMatch(laptop, /data-pdismiss="[^"]*"[^>]*disabled/);
+  assert.doesNotMatch(laptop, /Change this at the laptop/);
+  const phone = panel({ hints: [H(1), H(2)], canWrite: false });
+  assert.equal(count(phone, /data-pdismiss="[^"]*"[^>]*disabled/g), 6);
+  assert.equal(count(phone, /Change this at the laptop/g), 1, 'once, however many hints');
+  assert.match(phone, /data-pseek="k1"(?![^>]*disabled)/, '"Show me where" only moves the player: it stays live');
+  assert.doesNotMatch(phone, /toast/i);
+});
+
+test('a chip carries the hint key and its reason; while one is being saved the chips of that panel are off', () => {
+  const out = panel();
+  assert.match(out, /data-pdismiss="k3" data-reason="not_now"/);
+  assert.match(out, /data-pdismiss="k3" data-reason="meant_still"/);
+  assert.match(out, /data-pdismiss="k3" data-reason="need_time"/);
+  assert.equal(count(panel({ busyKey: 'k3' }), /data-pdismiss="k3"[^>]*disabled/g), 3);
+});
+
+test('a failed save keeps the hint and says so; the phone refusal shows the server\'s own sentence only', () => {
+  const failed = panel({ error: P.saveFailed });
+  assert.match(failed, /role="alert"[^>]*>Could not save this\. The hint is still here\. Try again\./);
+  const refused = panel({ error: 'Dismiss hints at the laptop.', canWrite: false });
+  assert.match(refused, /role="alert"[^>]*>Dismiss hints at the laptop\./);
+  assert.doesNotMatch(refused, /Try again/);
+});
+
+test('no pacing text promises views, reach or watch time', () => {
+  const all = JSON.stringify(P) + panel({ hints: [H(1), H(2), H(3)], hidden: 4, ready: false, error: P.saveFailed });
+  assert.doesNotMatch(all, /\b(views?|reach|watch(ing)?|keep watching|more people|boost|score)\b/i);
+});
+
+test('the first kept word at or after a hint time gives the take time "Show me where" seeks to', () => {
+  const kept = doc.words.filter((w) => typeof clock.starts[w.i] === 'number');
+  assert.equal(takeTimeAt(doc, clock, 0), kept[0].start);
+  assert.equal(takeTimeAt(doc, clock, clock.starts[kept[1].i]), kept[1].start);
+  assert.equal(takeTimeAt(doc, clock, clock.end + 100), null, 'past the end: nothing to seek to');
 });

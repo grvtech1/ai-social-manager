@@ -417,7 +417,8 @@
     "speed": 1,
     "pauseScale": 1,
     "fromRecorder": true,
-    "proposals": false
+    "proposals": false,
+    "pacingHints": false
   },
   "presenter": {
     "defaultMode": "none",

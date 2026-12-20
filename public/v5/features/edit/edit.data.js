@@ -94,6 +94,7 @@ export function screenState(raw) {
     place: placeOf(pkg),
     mix: mixOf(pkg),
     sound: soundOn(pkg, raw.settings),
+    pacingOn: raw.settings?.aiEdit?.pacingHints === true, // P10 E2: "Show pacing hints in the editor"
     rowsInput: post.rowsInput,
   });
 }

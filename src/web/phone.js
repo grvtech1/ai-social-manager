@@ -175,6 +175,9 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/chat$/, 'write'],
   // R5: asking for edit suggestions sends the script and his request to the free AI, and using one changes the draft: the laptop's job.
   [/^\/api\/content\/[^/]+\/editor\/(propose|proposal\/(accept|skip))$/, 'write'],
+  // P10 E2: keeping a pacing hint as it is is written at the laptop (reading the hints is fine). The third element is the route's own
+  // sentence: PS0 answers with it (and the hint "Open the app on the laptop."); without PS0 the generic laptop-only answer is sent.
+  [/^\/api\/content\/[^/]+\/editor\/pacing\/dismiss$/, 'write', 'Dismiss hints at the laptop.'],
   // P1C: the AI first pass (and taking it back) edits the whole draft at once: the laptop's job, like Suggest edits.
   [/^\/api\/content\/[^/]+\/editor\/(?:ai-pass|cleanup)(\/undo)?$/, 'write'],
   // Asking for AI clips sends the shots to Kaggle (stopping a run is fine from the phone).

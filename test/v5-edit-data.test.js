@@ -158,3 +158,10 @@ test('cleanup is explicit, works over edits, and undo waits for later changes to
   assert.equal(withDraft(done, { history: [step, { applied: true }] }).cleanup.canUndo, false);
   assert.equal(withDraft(done, { history: [{ ...step, applied: false }] }).cleanup.canRun, true);
 });
+
+test('P10 E2: pacingOn follows settings.aiEdit.pacingHints and is off for anything but true (also for an old settings answer)', () => {
+  const withFlag = (value) => ({ ...answers(), settings: { aiEdit: { pacingHints: value } } });
+  assert.equal(screenState(withFlag(true)).pacingOn, true);
+  for (const value of [false, undefined, 'true', 1, null]) assert.equal(screenState(withFlag(value)).pacingOn, false, String(value));
+  assert.equal(screenState(answers()).pacingOn, false, 'settings without an aiEdit block');
+});

@@ -99,3 +99,15 @@ test('upload sends his recording as a take of this video (raw body, owned, voice
   assert.equal(body, file);
   assert.deepEqual(opts, { raw: true, headers: { 'Content-Type': 'video/mp4' } });
 });
+
+test('P10 E2: pacing reads GET .../editor/pacing and a dismissal posts { key, reason } to .../pacing/dismiss', async () => {
+  const calls = [];
+  const api = async (method, path, body) => { calls.push([method, path, body]); return { ok: true }; };
+  const e = editApi(api);
+  await e.pacing('cnt 1');
+  await e.dismissPacing('cnt 1', 'k1', 'not_now');
+  assert.deepEqual(calls, [
+    ['GET', '/api/content/cnt%201/editor/pacing', undefined],
+    ['POST', '/api/content/cnt%201/editor/pacing/dismiss', { key: 'k1', reason: 'not_now' }],
+  ]);
+});

@@ -15,6 +15,14 @@
 .ehead .confirm { max-width: 460px; }
 .eband { margin-bottom: 12px; }
 .eband .btn { margin-left: auto; }
+.epace { margin-bottom: 12px; padding: 14px 16px; }
+.epace h2 { font-size: 18px; font-weight: 800; margin-bottom: 8px; }
+.epace .plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.epace .prow { display: grid; gap: 6px; }
+.epace .pl { font-weight: 700; }
+.epace .why, .epace .pcap { font-size: 13px; color: var(--muted); }
+.epace .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.epace .btn { min-height: 44px; }
 
 /* three columns: preview, document + timeline, insert panel */
 .egrid { display: grid; grid-template-columns: 270px minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
