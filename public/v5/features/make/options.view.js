@@ -14,7 +14,8 @@ function tileFrame(t, lang) {
     ? html`<span class="mk-txt sm"><span${lang ? html` lang="${lang}"` : ''}>${t.cardText}</span></span>`
     : t.img ? html`<img src="${t.img}" alt="" loading="lazy" decoding="async">` : html`<span class="mk-noimg"></span>`;
   const use = t.inUse ? html`<span class="mk-use">${M.inUse}</span>` : ''; // on the frame, so a long name never squeezes it
-  return html`<span class="fr mk-tfr lk-${t.key}">${inner}<span class="mk-est${t.available === null ? ' unk' : ''}">${t.est}</span>${use}</span>`;
+  const est = t.dim ? '' : html`<span class="mk-est${t.available === null ? ' unk' : ''}">${t.est}</span>`; // a look that cannot be made has no time to show
+  return html`<span class="fr mk-tfr lk-${t.key}">${inner}${est}${use}</span>`;
 }
 
 function tileView(t, { lang, busy, back }) {
