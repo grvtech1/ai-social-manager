@@ -6,7 +6,7 @@ import { recordTrackedNumbers } from './tracked-links.js';
 
 const HOURS = [24, 72, 168];
 // windowOf multiplies by 0.65 / 1.35, so 24 h gives 15.600000000000001: round to the 2 decimals the message shows.
-const windowFor = hours => windowOf(hours).map(edge => Math.round(edge * 100) / 100);
+export const windowFor = hours => windowOf(hours).map(edge => Math.round(edge * 100) / 100);
 const EDITABLE = { youtube: ['shownInFeed', 'stayedPct'], instagram: ['skipRate'] };
 
 // A check-in can display a nearby automated reading, but entry opens at the target age.
@@ -23,14 +23,15 @@ const METRICS = new Set([
 ]);
 
 // Rows arrive in saved order for manual readings and collection order for other sources.
-export function buildCheckIns(rows) {
+// `metricSet` is the set of metrics to read; Compare keeps its own, outcome-cohorts.js passes a wider one.
+export function buildCheckIns(rows, metricSet = METRICS) {
   return HOURS.map(hours => {
     const [from, to] = windowFor(hours);
     const metrics = {};
     for (const row of rows) {
       const ageHours = row.post_age_hours;
       if (!Number.isFinite(ageHours) || ageHours < from || ageHours > to) continue;
-      if (!METRICS.has(row.metric) || !Number.isFinite(row.value)) continue;
+      if (!metricSet.has(row.metric) || !Number.isFinite(row.value)) continue;
       if (/^\d+h$/.test(row.snapshot_label ?? '') && row.snapshot_label !== `${hours}h`) continue;
       const previous = metrics[row.metric];
       if (previous?.source === 'manual_form') continue;
@@ -41,7 +42,7 @@ export function buildCheckIns(rows) {
   });
 }
 
-const trialType = options => {
+export const trialType = options => {
   const trial = parseJson(options, {})?.trial;
   return ['MANUAL', 'SS_PERFORMANCE'].includes(trial) ? trial : null;
 };

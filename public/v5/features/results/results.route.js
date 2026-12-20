@@ -1,11 +1,14 @@
 import { api } from '../../../v2/core/dom.js';
 import { loadResults } from './results.api.js';
 import { resultsView, ranksView } from './results.view.js';
+import { defaultHookPick, nextHookPick } from './hooks.model.js';
+import { HOOK_KEYS, hookBodyView } from './hooks.view.js';
 
 export function mount(view) {
   let active = true;
   let summary;
   let now;
+  let pick; // the Hook results choices; undefined until the first click
 
   // A reply that passes the shape check can still hold a value the page cannot draw: then the whole
   // page shows the failed state and this returns null.
@@ -27,14 +30,35 @@ export function mount(view) {
     if (!active) return;
     now = Date.now();
     summary = state.summary;
+    pick = undefined;
     const markup = draw(() => resultsView(state, now));
     if (markup !== null) view.innerHTML = markup;
     view.removeAttribute('aria-busy');
     if (retry) (view.querySelector('[data-retry], [aria-pressed="true"]') ?? view).focus();
   }
 
+  // A Hook results chip redraws only its body. The chips outside the body keep their place, so only they change aria-pressed.
+  function hookClick(chip) {
+    const { hook, value } = chip.dataset;
+    const key = HOOK_KEYS[hook];
+    if (!key || !summary?.outcomes || chip.getAttribute('aria-pressed') === 'true') return;
+    const before = pick ?? defaultHookPick(summary.outcomes);
+    const next = nextHookPick(before, { [key]: value });
+    if (next === before) return;
+    const body = draw(() => hookBodyView(summary.outcomes, next));
+    if (body === null) return;
+    pick = next;
+    for (const button of view.querySelectorAll('[data-hook]')) {
+      if (button.dataset.hook === hook) button.setAttribute('aria-pressed', String(button.dataset.value === String(next[key])));
+    }
+    view.querySelector('#res-hooks-body').innerHTML = body;
+    if (hook === 'kind') view.querySelector('[data-hook="kind"][aria-pressed="true"]')?.focus();
+  }
+
   function click(event) {
     if (event.target.closest('[data-retry]')) return load(true);
+    const hookChip = event.target.closest('[data-hook]');
+    if (hookChip) return hookClick(hookChip);
     const chip = event.target.closest('[data-platform]');
     if (!chip || !summary || chip.getAttribute('aria-pressed') === 'true') return;
     const ranks = draw(() => ranksView(summary.posts, now, chip.dataset.platform));

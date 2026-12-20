@@ -48,9 +48,20 @@
 .res-platform dd { min-width: 0; }
 .res-state { display: grid; justify-items: start; gap: 12px; }
 .res-state .btn { min-height: 44px; }
+.res-hooks { display: grid; gap: var(--gap); margin-top: 26px; }
+.res-hook-chips, .res-hook-body { display: grid; gap: 10px; }
+.res-hook-body { gap: var(--gap); }
+.res-hook-top { border-radius: 10px; padding: 10px 12px; background: var(--paper); font-size: 13px; }
+.res-hook-group { min-width: 0; padding: var(--inset); border: 1px solid var(--line); border-radius: 20px; background: var(--card); box-shadow: var(--sh); }
+.res-hook-rows { display: grid; gap: 12px; margin-top: 12px; }
+.res-hook-row { padding-top: 12px; border-top: 1px solid var(--line); }
+.res-hook-row h4 { font-size: 14px; }
+.res-hook-row ul { display: grid; gap: 4px; margin-top: 6px; font-size: 14px; }
 @media (min-width: 1024px) {
   .res-cards, .res-ranks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .res-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .res-grid, .res-hook-rows { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .res-hook-chips { grid-template-columns: repeat(2, max-content); }
+  .res-hook-row { border-top: 0; padding-top: 0; }
 }
 @media (max-width: 640px) {
   .top .tr { gap: 6px; }

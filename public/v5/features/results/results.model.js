@@ -1,7 +1,7 @@
 import { ageDays, isHinglish, PLATFORMS, WEEK_DAYS } from '../../../v2/features/stats/best-of.js';
 
 const MIN_VIEWS = 100;
-const MIN_SAMPLE = 3;
+export const MIN_SAMPLE = 3;
 const count = value => Number.isFinite(value) && value >= 0 ? value : null;
 
 // Only rankings can use a reading outside the snapshot window. A recorded zero wins over plays.
