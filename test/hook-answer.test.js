@@ -47,6 +47,15 @@ test('claimSupported: a hook with no figure or date needs no source; a figure ne
   assert.equal(claimSupported('Anthropic ne 100 flaws fix kiye', ['Anthropic fixed 100 flaws in the review.'], 'en'), true);
 });
 
+test('claimSupported: a figure said in words is a claim too (it is not a hook with no figure)', () => {
+  assert.equal(claimSupported('Sau bugs fix kiye', ['The team reported 100 bugs in the tool last month.']), false, 'reported is not fixed');
+  assert.equal(claimSupported('Claude Code ne sau bugs fix kiye', ['Anthropic reported 100 bugs in Claude Code.']), false);
+  assert.equal(claimSupported('Sau bugs fix kiye', []), false, 'no evidence');
+  assert.equal(claimSupported('Claude Code ne sau bugs fix kiye', ['Anthropic fixed 100 bugs in Claude Code.']), true, 'sau = 100: translated');
+  assert.equal(claimSupported('Twelve bugs fixed in Claude', [], 'en'), false, 'an English number word is a figure in every lang');
+  assert.equal(claimSupported('Claude Code ne bugs fix kiye', []), true, 'no figure: no source needed');
+});
+
 test('hookOffer: supported means answered AND its figures backed; the id is the same for the same words and angle', () => {
   const units = specUnits({ slides: slides() });
   const answered = hookOffer('Booking se pehle Muse aapse poochta hai?', { units, evidence: [], angle: 'problem' });

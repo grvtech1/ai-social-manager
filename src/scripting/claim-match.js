@@ -22,9 +22,12 @@ const NEGATORS = new Set(['not', 'never', 'no', 'nahi', 'nahin', 'without', 'can
 const SCOPE = new Set(['all', 'every', 'everyone', 'always', 'only', 'just', 'some', 'most', 'entire', 'sab', 'sabhi', 'sirf', 'har']); // hinglish-ok: scope words read in scripts, not UI text
 // Numbers said as Hinglish words. "do" (give) and "ek" (a) are left out: they are everyday words.
 const SPOKEN = { zero: 0, teen: 3, chaar: 4, paanch: 5, chhe: 6, saat: 7, aath: 8, nau: 9, das: 10, solah: 16, bees: 20, pacchees: 25, tees: 30, chaalis: 40, pachaas: 50, sattar: 70, chauranave: 94, sau: 100, hazaar: 1000 }; // hinglish-ok: number words read in scripts, not UI text
-// Words that make a spoken number longer ("do hazaar pacchees", "paanch sau pachaas arab"): a number word beside one of them is a piece
+// English number words read as figures in every lang. "one" to "ten" are left out on purpose (too ambiguous: "one of", "ten"): figures under 10 stay open.
+const ENGLISH_NUMBERS = { eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const NUMBER_WORDS = new Set([...Object.keys(SPOKEN), ...Object.keys(ENGLISH_NUMBERS)]);
+// Words that make a spoken number longer ("do hazaar pacchees", "paanch sau pachaas arab", "twenty five"): a number word beside one of them is a piece
 // of a bigger number, not a figure of its own.
-const PIECE_WORDS = new Set([...Object.keys(SPOKEN), 'ek', 'do', 'char', 'panch', 'chhah', 'gyarah', 'barah', 'terah', 'chaudah', 'pandrah', 'satrah', 'atharah', 'unnis', 'ikkis', 'baaees', 'teis', 'chaubis', 'chhabbis', 'sattaais', 'aththaais', 'aththaavan', 'untees', 'paintees', 'paintaalis', 'saath', 'pachattar', 'assi', 'nabbe', 'ninyaanave', // hinglish-ok: number words read in scripts, not UI text
+const PIECE_WORDS = new Set([...Object.keys(SPOKEN), ...Object.keys(ENGLISH_NUMBERS), 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'ek', 'do', 'char', 'panch', 'chhah', 'gyarah', 'barah', 'terah', 'chaudah', 'pandrah', 'satrah', 'atharah', 'unnis', 'ikkis', 'baaees', 'teis', 'chaubis', 'chhabbis', 'sattaais', 'aththaais', 'aththaavan', 'untees', 'paintees', 'paintaalis', 'saath', 'pachattar', 'assi', 'nabbe', 'ninyaanave', // hinglish-ok: number words read in scripts, not UI text
   'lakh', 'crore', 'arab', 'karod', 'million', 'billion', 'trillion', 'thousand', 'hundred']);
 // Capitalised words that start a sentence or name a month are not names of anyone.
 const NOT_NAMES = new Set(['the', 'a', 'an', 'it', 'its', 'he', 'she', 'they', 'we', 'i', 'this', 'that', 'these', 'those', 'on', 'in', 'at', 'last', 'next', 'today', 'yesterday', 'there', 'here', 'so', 'but', 'and', 'then', 'also', 'after', 'before', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday',
@@ -71,9 +74,9 @@ function namesIn(text) {
 }
 
 /** The scope words ("only", "all") of a text, each with the nearest figure of its clause (or none): [{ word, figure }]. */
-function scopeItems(text, spoken) {
+function scopeItems(text, readOf) {
   return String(text ?? '').split(/[,;:]|\bbut\b/i).flatMap((clause) => {
-    const spots = [...numbersIn(clause), ...(spoken ? spokenFigures(clause) : [])];
+    const spots = [...numbersIn(clause), ...spokenFigures(clause, readOf)];
     return [...clause.toLowerCase().matchAll(/[a-z]+/g)].filter((m) => SCOPE.has(m[0])).map((m) => ({
       word: m[0],
       figure: spots.reduce((a, f) => (!a || Math.abs(f.index - m.index) < Math.abs(a.index - m.index) ? f : a), null),
@@ -81,19 +84,20 @@ function scopeItems(text, spoken) {
   });
 }
 
-/** A sentence read for what a claim can slide on: names, actions, "not", scope words, figures, dates. lang 'en': no spoken numbers. */
+/** A sentence read for what a claim can slide on: names, actions, "not", scope words, figures, dates. lang 'en': no spoken Hinglish numbers. */
 function read(text, lang = 'hi') {
   const words = wordsOf(text);
-  const names = new Map(namesIn(text).filter((n) => !NOT_NAMES.has(n.name)).map((n) => [n.name, n.strong]));
-  const spoken = lang === 'en' ? [] : spokenFigures(text);
+  const names = new Map(namesIn(text).filter((n) => !NOT_NAMES.has(n.name) && !NUMBER_WORDS.has(n.name)).map((n) => [n.name, n.strong]));
+  const readOf = { hinglish: lang !== 'en', english: true };
+  const spoken = spokenFigures(text, readOf);
   return {
     words: new Set(words),
-    terms: new Set([...termsOf(normal(text))].filter((w) => !(w in SPOKEN)).map(slot)),
+    terms: new Set([...termsOf(normal(text))].filter((w) => !NUMBER_WORDS.has(w)).map(slot)),
     names,
     actions: new Set(words.filter(isAction)),
     groups: new Set(words.map(groupOf).filter(Boolean)),
     negated: words.some(isNegator),
-    scope: scopeItems(text, lang !== 'en'),
+    scope: scopeItems(text, readOf),
     figures: numbersIn(text),
     dates: datesIn(text),
     years: new Set(String(text ?? '').match(/\b(?:19|20)\d\d\b/g) ?? []),
@@ -157,6 +161,14 @@ function figureVerdict(c, s) {
   return unmatched.some((f) => spare.some((g) => compatible(f, g))) ? 'contradiction' : 'unsupported';
 }
 
+/** A figure the claim says in words that the source gives as another number (in digits or in words): 'contradiction', 'unsupported' or null. */
+function spokenVerdict(c, s) {
+  const backed = (v) => s.spoken.includes(v) || s.figures.some((f) => f.value === v);
+  if (c.spoken.every(backed)) return null;
+  const spare = s.spoken.some((v) => !c.spoken.includes(v)) || s.figures.some((g) => !g.unit && !c.spoken.includes(g.value) && !c.figures.some((f) => sameFigure(f, g)));
+  return spare ? 'contradiction' : 'unsupported';
+}
+
 function dateVerdict(c, s) {
   const unmatched = c.dates.filter((d) => !s.dates.some((x) => sameDay(x, d)));
   if (unmatched.length) return s.dates.length ? 'date' : 'unsupported';
@@ -164,18 +176,22 @@ function dateVerdict(c, s) {
   return s.years.size && [...c.years].some((y) => !s.years.has(y)) ? 'date' : null;
 }
 
+const spokenValue = (word, { hinglish, english }) => (hinglish && SPOKEN[word] >= 10 ? SPOKEN[word] : english ? ENGLISH_NUMBERS[word] : undefined);
+
 /**
- * The figures a text says in Hinglish words ("sau", "chauranave"), two digits or more: [{ text, value, digits, unit, index }]. A number word
- * beside another number word, a scale word ("lakh", "arab") or a digit is a piece of a bigger number ("do hazaar pacchees") and is skipped.
+ * The figures a text says in words, two digits or more: [{ text, value, digits, unit, index }]. `hinglish` (default on) reads "sau",
+ * "chauranave"; `english` (default off) reads "twelve", "ninety" (eleven to ninety, never one to ten). A number word beside another
+ * number word, a scale word ("lakh", "arab") or a digit is a piece of a bigger number ("do hazaar pacchees") and is skipped.
  */
-export function spokenFigures(text) {
+export function spokenFigures(text, { hinglish = true, english = false } = {}) {
   const tokens = [...String(text ?? '').matchAll(/[A-Za-z]+|\d[\d,.]*/g)];
   return tokens.flatMap((m, i) => {
     const word = m[0].toLowerCase();
-    if (!(SPOKEN[word] >= 10)) return [];
+    const value = spokenValue(word, { hinglish, english });
+    if (!(value >= 10)) return [];
     const beside = [tokens[i - 1], tokens[i + 1]].filter(Boolean).map((x) => x[0].toLowerCase());
     if (beside.some((w) => PIECE_WORDS.has(w) || /^\d/.test(w))) return [];
-    return [{ text: word, value: SPOKEN[word], digits: String(SPOKEN[word]), unit: '', index: m.index }];
+    return [{ text: word, value, digits: String(value), unit: '', index: m.index }];
   });
 }
 
@@ -198,9 +214,11 @@ export function matchClaim({ claim, excerpt, lang = 'hi' }) {
   if (dated === 'date') return verdict('date');
   const figure = figureVerdict(c, s);
   if (figure === 'contradiction') return verdict('contradiction');
+  const spokenOff = spokenVerdict(c, s);
+  if (spokenOff === 'contradiction') return verdict('contradiction');
   if (!sameSet(...scopeWords(c, s))) return verdict('scope');
   if (swap === 'weak') return verdict('review', 'The sentences start with different words (the claim and the source name the subject differently): a person must check that they mean the same.');
   // last: a figure said in words and printed in digits is only a translation when nothing else differs
   if (translated(c, s)) return verdict('translated');
-  return verdict(figure ?? dated ?? 'exact');
+  return verdict(figure ?? spokenOff ?? dated ?? 'exact');
 }

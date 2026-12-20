@@ -87,7 +87,9 @@ test('the models are frozen and leave the state alone', () => {
 });
 
 // ---- A6: a hook card shows the line that answers it; an option with no evidence says so, and when none has any, what to do next ----
-const withAnswers = (flags) => DATA.hooks.map((h, i) => ({ ...h, answer: flags[i] ? `Line ${i + 1} answers it.` : null, supported: flags[i] }));
+const WHY = { true: null, false: 'figure_unsupported' };
+const withAnswers = (flags, whys = []) => DATA.hooks.map((h, i) => ({ ...h, answer: flags[i] ? `Line ${i + 1} answers it.` : null, supported: flags[i], why: flags[i] ? null : whys[i] ?? WHY.false }));
+const OLD = (hooks) => hooks.map(({ answer, supported, why, ...old }) => old);
 
 test('hookCards: a card carries its answer line and whether it is supported; data from before this check counts as supported', () => {
   const cards = hookCards(state({ hooks: withAnswers([true, false, true]) }));
@@ -95,15 +97,26 @@ test('hookCards: a card carries its answer line and whether it is supported; dat
   assert.equal(cards[0].answer, 'Line 1 answers it.');
   assert.equal(cards[1].answer, '');
   assert.deepEqual(cards.map((c) => c.nextAction), [null, 'capture_evidence', null]);
-  assert.equal(cards[1].unsupportedText, 'No source line backs this hook yet.');
+  assert.equal(cards[1].unsupportedText, 'No source backs the number in this hook yet.');
   assert.equal(cards[0].unsupportedText, '');
-  assert.deepEqual(hookCards(state({ hooks: DATA.hooks.map(({ answer, supported, ...old }) => old) })).map((c) => c.supported), [true, true, true], 'old answers have no field: nothing is flagged');
+  assert.deepEqual(hookCards(state({ hooks: OLD(DATA.hooks) })).map((c) => c.supported), [true, true, true], 'old answers have no field: nothing is flagged');
 });
 
-test('hookNext: when no hook has evidence the panel says what to do next; one supported hook is enough to say nothing', () => {
-  assert.deepEqual(hookNext(state({ hooks: withAnswers([false, false, false]) })), { action: 'capture_evidence', line: 'None of these hooks has a source line behind it. Add the source, then pick again.' });
+test('hookCards: a hook no line answers is not blamed on the source: its own plain note and no "add the source" action', () => {
+  const cards = hookCards(state({ hooks: withAnswers([false, false, true], ['no_answer', 'figure_unsupported']) }));
+  assert.equal(cards[0].unsupportedText, 'No line of the script answers this hook yet.');
+  assert.equal(cards[0].nextAction, null);
+  assert.equal(cards[1].unsupportedText, 'No source backs the number in this hook yet.');
+  assert.equal(cards[1].nextAction, 'capture_evidence');
+});
+
+test('hookNext: the "add the source" step only when no hook is supported and a figure has no source', () => {
+  const none = 'None of these hooks has a source line behind it. Add the source, then pick again.';
+  assert.deepEqual(hookNext(state({ hooks: withAnswers([false, false, false]) })), { action: 'capture_evidence', line: none });
+  assert.deepEqual(hookNext(state({ hooks: withAnswers([false, false, false], ['no_answer', 'figure_unsupported', 'no_answer']) })), { action: 'capture_evidence', line: none });
+  assert.deepEqual(hookNext(state({ hooks: withAnswers([false, false, false], ['no_answer', 'no_answer', 'no_answer']) })), { action: null, line: 'Add a line that answers the hook, or pick another hook.' });
   assert.equal(hookNext(state({ hooks: withAnswers([false, true, false]) })), null);
-  assert.equal(hookNext(state({ hooks: DATA.hooks.map(({ answer, supported, ...old }) => old) })), null, 'no field from the server: no next step');
+  assert.equal(hookNext(state({ hooks: OLD(DATA.hooks) })), null, 'no field from the server: no next step');
   assert.equal(hookNext(state()), null, 'the fixture has two supported hooks');
   assert.equal(hookNext(state({ hooks: [] })), null, 'no hooks: the empty line is shown instead');
 });

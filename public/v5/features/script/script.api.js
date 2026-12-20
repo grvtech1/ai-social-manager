@@ -4,6 +4,8 @@
 import { STRINGS } from '../../strings/en.js';
 
 const enc = encodeURIComponent;
+// The Script screen shows which line answers each hook and whether its figures are backed: the server reads the sources only when asked.
+const WITH_ANSWERS = '?hooks=answers';
 const MAX_INSTRUCTIONS = 600; // the length the server keeps (regenerate in src/web/api-content.js)
 
 /**
@@ -13,7 +15,7 @@ const MAX_INSTRUCTIONS = 600; // the length the server keeps (regenerate in src/
  */
 export async function loadScript(api, id) {
   const [looks, detail] = await Promise.all([
-    api('GET', `/api/content/${enc(id)}/looks`),
+    api('GET', `/api/content/${enc(id)}/looks${WITH_ANSWERS}`),
     api('GET', `/api/content/${enc(id)}`).catch(() => null),
   ]);
   const item = detail?.item;
@@ -24,7 +26,7 @@ export async function loadScript(api, id) {
 const instructionsOf = (text) => (typeof text === 'string' ? text.trim().slice(0, MAX_INSTRUCTIONS) : '');
 
 export const scriptApi = (api) => Object.freeze({
-  looks: (id) => api('GET', `/api/content/${enc(id)}/looks`),
+  looks: (id) => api('GET', `/api/content/${enc(id)}/looks${WITH_ANSWERS}`),
   // A look change writes no version: it never takes an OK away. `rev` = the line's rev the screen saw (0 when it had no look).
   setLook: (id, lineId, look, rev) => api('PUT', `/api/content/${enc(id)}/looks/${enc(lineId)}`, { look, rev }),
   // Plans a look for every line that has none; the answer is { planned, pickId }.

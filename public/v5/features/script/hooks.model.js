@@ -6,6 +6,9 @@ import { checksText } from '../home/home.model.js';
 const H = STRINGS.script.hooks;
 const NO_EVIDENCE_ACTION = 'capture_evidence';
 
+// A hook that is not supported is blamed on the source only when a figure in it has no source; an older server says nothing: treated so.
+const FIGURE = 'figure_unsupported';
+const unsupportedBy = (h) => (h.supported === false ? h.why ?? FIGURE : null);
 const inUse = (state, index) => state.hooks.some((h) => h.index === index && h.chosen);
 
 /** Picking this hook asks first: any hook but the one in use, while the video is approved. */
@@ -30,14 +33,20 @@ export function hookCards(state) {
     asks: needsOk(state, h.index),
     answer: h.answer ?? '',
     supported: h.supported !== false,
-    nextAction: h.supported === false ? NO_EVIDENCE_ACTION : null,
-    unsupportedText: h.supported === false ? H.unsupported : '',
+    nextAction: unsupportedBy(h) === FIGURE ? NO_EVIDENCE_ACTION : null,
+    unsupportedText: { no_answer: H.noAnswer, [FIGURE]: H.unsupported }[unsupportedBy(h)] ?? '',
   })));
 }
-/** When no hook has a source line behind it: what to do next and a plain line. Null while one is supported, or when the server did not say. */
+/**
+ * When no hook is supported: what to do next and a plain line. "Add the source" only when a figure has no source; when no line
+ * answers any hook the step is to write such a line or pick another hook (action null). Null while one is supported, or when the server did not say.
+ */
 export function hookNext(state) {
   const none = state.hooks.length > 0 && state.hooks.every((h) => h.supported === false);
-  return none ? Object.freeze({ action: NO_EVIDENCE_ACTION, line: H.noEvidence }) : null;
+  if (!none) return null;
+  return state.hooks.some((h) => unsupportedBy(h) === FIGURE)
+    ? Object.freeze({ action: NO_EVIDENCE_ACTION, line: H.noEvidence })
+    : Object.freeze({ action: null, line: H.noAnswerNext });
 }
 
 /** The AI PICK note: its reason, and an Undo only when the server gave an id (the AI changed a hook to go back from). No reason: no note. */

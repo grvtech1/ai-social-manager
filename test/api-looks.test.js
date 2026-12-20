@@ -49,7 +49,7 @@ function setup() {
   addVersion(db, item.id, { ...base, scenes, presenter }, { createdBy: 'test', note: 'A card' });
   const router = createRouter();
   registerLooks(router, { db, getSettings: () => settings, log: quiet });
-  const get = async (opts) => (await call(router, 'GET', `/api/content/${item.id}/looks`, undefined, opts)).body.data;
+  const get = async (opts, query = '') => (await call(router, 'GET', `/api/content/${item.id}/looks${query}`, undefined, opts)).body.data;
   return { db, settings, item, router, get, lineCount: scenes.length, base: { ...base, scenes, presenter } };
 }
 const counts = (db, id) => ({
@@ -100,7 +100,7 @@ test('GET: the { ok, data, error } envelope, the script, a line for each scene w
 test('GET: the real answer has exactly the keys of the front end\'s fixture (test/fixtures/v5-script-looks.json)', async () => {
   const f = setup();
   await call(f.router, 'POST', `/api/content/${f.item.id}/looks/plan`, {});
-  const real = await f.get();
+  const real = await f.get(undefined, '?hooks=answers'); // the Script screen asks for each hook's answer and why
   const want = FIXTURE.data;
   const keys = (o) => Object.keys(o).sort();
   assert.deepEqual(keys(real), keys(want));

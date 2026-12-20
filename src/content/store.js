@@ -54,6 +54,10 @@ export function currentVersion(db, contentId) {
   return item.current_version_id ? getVersion(db, item.current_version_id) : null;
 }
 
+/** Scenes and hooks are the shape flagPackage reads (a scene or a hook is an object, hooks may be absent): anything else goes to validation as it is (flagging and delivery both read scenes). */
+const isObject = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+const wholeShape = (pkg) => pkg.scenes.every(isObject) && (pkg.hooks === undefined || (Array.isArray(pkg.hooks) && pkg.hooks.every(isObject)));
+
 /**
  * Store a new immutable version. Any active approval is revoked, scheduled posts for older
  * versions are cancelled and the item returns to 'scripted' so it must be rendered, checked
@@ -62,7 +66,7 @@ export function currentVersion(db, contentId) {
 export function addVersion(db, contentId, pkg, { createdBy, note = null, actor = 'system', restoredFrom = null }) {
   // Every version carries how to say each line (teleprompter): yours where it still fits, else a first version.
   // A hook he chose whose answer an edit removed is flagged payoff_deleted (never changed for him): src/content/hook-answer.js.
-  const check = validatePackage(Array.isArray(pkg?.scenes) ? withDelivery(flagPackage(pkg)) : pkg);
+  const check = validatePackage(Array.isArray(pkg?.scenes) && wholeShape(pkg) ? withDelivery(flagPackage(pkg)) : pkg);
   if (!check.ok) throw invalid('The content package is invalid', check.issues);
   const value = check.value;
   return db.tx(() => {

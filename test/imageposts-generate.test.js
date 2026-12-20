@@ -264,3 +264,23 @@ test('LOW the app\'s own choice records the revision of the post it was made on 
   const first = await writeImagePostSpec({ db, secrets, settings, post: { ...post, specHash: null }, callAi: callWith(answer), aiReady: true });
   assert.equal(first.spec.hookChoice.contentRevision, 0);
 });
+
+test('fix pass: what_changed is an AI extraction and never backs a hook figure; the title, summary and page text do', async () => {
+  db.run(`UPDATE image_posts SET state = 'rejected'`);
+  const hook = 'Claude Code ne *12 bugs* fix kiye';
+  const slidesOf = (data) => [data.slides[0], { type: 'point', heading: 'Kya badla?', body: 'Claude Code ne 12 bugs fix kiye is update mein.', sourceIds: ['s1'] }, ...data.slides.slice(2)];
+  const run = async (text) => {
+    const ev = evidence({ title: `Claude Code update ${text.length}`, what: 'Claude Code fixed 12 bugs in the tool.' });
+    db.run(`UPDATE evidence SET summary = ?, excerpt = ? WHERE id = ?`, text, text, ev);
+    const post = prepareImagePost(db, settings, { kind: 'news', topicId: topic({ title: `Claude Code update ${ev}`, ev: [ev] }) });
+    const data = goodAi('news');
+    const answer = { ...data, slides: slidesOf(data), hooks: [hook] };
+    return writeImagePostSpec({ db, secrets, settings, post, callAi: callWith(answer), aiReady: true });
+  };
+  const unbacked = await run('The release notes list small changes.');
+  assert.equal(unbacked.spec.hookChoice, undefined, 'only what_changed says it: no supported hook, no record');
+  assert.ok(!(unbacked.spec.hookOptions ?? []).includes(hook));
+  assert.equal(unbacked.generation.hookNext.nextAction, 'capture_evidence');
+  const backed = await run('Anthropic says Claude Code fixed 12 bugs in the tool.');
+  assert.equal(backed.spec.hookChoice.text, hook, 'the summary and page text say it');
+});

@@ -75,17 +75,23 @@ function sourceTexts(db, pkg) {
   return evidenceByIds(db, ids).map(sourceText).filter(Boolean);
 }
 
-/** Each hook with the line that answers it (`answer`) and whether it is supported (answered, its figures backed by a source). */
-function hooksOf(db, pkg) {
-  const units = packageUnits(pkg);
-  const evidence = sourceTexts(db, pkg);
+/**
+ * Each hook with its checks. With `answers` (the Script screen asks) also the line that answers it (`answer`), whether it is
+ * supported (answered, its figures backed by a source) and `why` not (null | 'no_answer' | 'figure_unsupported'); the sources
+ * are read only then, so the Make page and the writes stay quick.
+ */
+function hooksOf(db, pkg, answers) {
+  const units = answers ? packageUnits(pkg) : [];
+  const evidence = answers ? sourceTexts(db, pkg) : [];
   const lang = pkg.language === 'en' ? 'en' : 'hi';
   return Object.freeze(pkg.hooks.map((hook, index) => {
     const checks = hookChecksFor(pkg, index);
     const seconds = Math.round((wordCount(hook.text) / HOOK_READ.wordsPerSecond) * 10) / 10;
+    const base = { index, text: hook.text, rationale: hook.rationale ?? '', checksPassed: checks.filter((c) => c.status === 'pass').length, checksTotal: checks.length, chosen: index === (pkg.recommendedHook ?? 0), overTime: seconds > HOOK_READ.warnSeconds };
+    if (!answers) return Object.freeze(base);
     const offer = hookOffer(hook.text, { units, evidence, lang, angle: ANGLE_OF[hook.angle] ?? 'result' });
     const line = units.find((u) => u.id === (offer.answerRef?.sceneId ?? null));
-    return Object.freeze({ index, text: hook.text, rationale: hook.rationale ?? '', checksPassed: checks.filter((c) => c.status === 'pass').length, checksTotal: checks.length, chosen: index === (pkg.recommendedHook ?? 0), overTime: seconds > HOOK_READ.warnSeconds, answer: line ? line.text.slice(0, 160) : null, supported: offer.supported });
+    return Object.freeze({ ...base, answer: line ? line.text.slice(0, 160) : null, supported: offer.supported, why: offer.why });
   }));
 }
 
@@ -103,8 +109,11 @@ function hookPickOf(db, contentId, pkg) {
   return !chosenByHim && note ? Object.freeze({ reason: note, undoId: null }) : null;
 }
 
-/** The answer of GET /api/content/:id/looks. `canWrite` is false on the phone. 404 for an unknown video. */
-export function looksView(ctx, contentId, { canWrite }) {
+/**
+ * The answer of GET /api/content/:id/looks. `canWrite` is false on the phone. 404 for an unknown video. `hookAnswers` (default off)
+ * adds each hook's answer line, supported and why: it reads the sources, so only the Script screen asks.
+ */
+export function looksView(ctx, contentId, { canWrite, hookAnswers = false }) {
   const { db, settings } = ctx;
   const item = getItem(db, contentId);
   const version = currentVersion(db, contentId);
@@ -123,7 +132,7 @@ export function looksView(ctx, contentId, { canWrite }) {
     // Only "not the phone", in every state: the screen's Write the script and Try again buttons need it with no script yet.
     canWrite: Boolean(canWrite),
     lines,
-    hooks: pkg ? hooksOf(db, pkg) : Object.freeze([]),
+    hooks: pkg ? hooksOf(db, pkg, hookAnswers) : Object.freeze([]),
     hookPick: pkg ? hookPickOf(db, contentId, pkg) : null,
     looks: Object.freeze(looksList()),
   });
