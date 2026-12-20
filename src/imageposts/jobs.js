@@ -22,7 +22,7 @@ import { renderImagePost } from './render.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
-import { absInMedia, assertCarousel, assertNotImported, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, setIgState, setRender } from './store.js';
+import { absInMedia, assertCarousel, assertNotImported, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, setIgState, setRender, specForWrite } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
 
@@ -41,6 +41,9 @@ function pruneOldRenders(postId, keepDir) {
   }
 }
 
+/** What is drawn from an AI spec is what will be stored: the post's own format and guide, and the ids only the app gives. */
+export const specToDraw = (db, spec, stored) => specForWrite(db, spec, stored);
+
 /**
  * Write (unless only a re-draw is needed) and draw a post; it then waits for his review.
  * A budget pause leaves it "generating" so the job resumes; any other error marks it failed with the reason.
@@ -55,7 +58,7 @@ export async function makeImagePost({ db, secrets, settings, postId, rewrite = t
     if (!spec || rewrite) ({ spec, generation } = await writeImagePostSpec({ db, secrets, settings, post, jobId, instructions, ...(callAi ? { callAi } : {}), ...(aiReady !== undefined ? { aiReady } : {}) }));
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const dir = path.join(paths.media, 'image-posts', post.id, stamp);
-    const { files, issues } = await renderImagePost({ post: spec, settings, dir, creator: creatorFor(db, settings), shots: shotsFor(db, spec) });
+    const { files, issues } = await renderImagePost({ post: rewrite ? specToDraw(db, spec, post.spec) : spec, settings, dir, creator: creatorFor(db, settings), shots: shotsFor(db, spec) });
     const stored = await setRender(db, post.id, { spec, files, issues, renderDir: dir, generation });
     if (stored.state !== 'review') {                     // rejected while it was being drawn: these pictures belong to nothing
       fs.rmSync(dir, { recursive: true, force: true });

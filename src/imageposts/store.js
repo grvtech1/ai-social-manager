@@ -225,18 +225,24 @@ export function updateCaption(db, id, { caption, hashtags }) {
 }
 
 /**
- * Store a checked spec and send the post back to be drawn: the old pictures and approval go. `history` (the undo list) is saved
- * in the same write; null leaves the saved record as it is. A hook he chose that no slide answers any more is flagged
+ * Store a checked spec and send the post back to be drawn: the old pictures and approval go. The undo list is saved in the
+ * same write: `history` is the new list; `entry` is the step to add (none when the spec is the same as the stored one);
+ * `forget` drops a list the new spec no longer follows (an edit made while the design tools were off). A hook he chose that no slide answers any more is flagged
  * payoff_deleted (never changed for him); a cover hook he typed is recorded as his pick, on the revision he edited.
  */
-function writeSpec(db, post, spec, { history = null, byOwner }) {
+function writeSpec(db, post, spec, { history = null, entry = null, forget = false, byOwner }) {
   const ctx = { kind: post.kind, template: post.template };
   const previous = post.spec?.slides?.[0]?.type === 'cover' ? post.spec.slides[0].hook : null;
   const checked = validateImagePost(flagSpec({ ...spec, ...ctx }, { contentRevision: post.specHash ?? 0, angleOf: (hook) => angleOf(hook, ctx), byOwner, previous }));
   if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
-  const generation = history ? JSON.stringify(mergeGeneration(post.generation, { undo: history }, { rewrite: false })) : null;
+  const hash = sha256(canonicalJson(checked.value));
+  const same = hash === post.specHash;
+  const list = entry && !same ? [...undoList(post), entry].slice(-MAX_UNDO) : history;
+  const { undo: _old, ...withoutUndo } = post.generation ?? {};
+  const kept = list ? mergeGeneration(post.generation, { undo: list }, { rewrite: false }) : forget && !same && post.generation && 'undo' in post.generation ? withoutUndo : null;
+  const generation = kept ? JSON.stringify(kept) : null;
   db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = '[]', state = 'generating', approved_hash = NULL, approved_at = NULL, generation_json = COALESCE(?, generation_json), ${DROP_UNFINISHED}, updated_at = ? WHERE id = ?`,
-    JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), checked.value.title, generation, nowIso(), post.id);
+    JSON.stringify(checked.value), hash, checked.value.title, generation, nowIso(), post.id);
 }
 
 const undoList = (post) => (Array.isArray(post.generation?.undo) ? post.generation.undo : []);
@@ -247,9 +253,11 @@ export function updateSpec(db, id, spec, { action = 'edit' } = {}) {
   assertEditable(post);
   assertNotImported(post);
   // Same kind and template as the post was made in: an edit changes words, never the look. With the design tools on, the post
-  // keeps the last few versions of its spec (the undo list); saving them never changes the spec hash or the approval.
-  const history = post.spec && designToolsOn(db) ? [...undoList(post), { at: nowIso(), action, specHash: post.specHash, spec: post.spec }].slice(-MAX_UNDO) : null;
-  writeSpec(db, post, specForWrite(db, spec, post.spec), { history, byOwner: true });
+  // keeps the last few versions of its spec (the undo list); saving them never changes the spec hash or the approval. An edit made
+  // while they are off is not recorded, so the list is dropped: a later undo must not jump back over it.
+  const on = designToolsOn(db);
+  const entry = post.spec && on ? { at: nowIso(), action, specHash: post.specHash, spec: post.spec } : null;
+  writeSpec(db, post, specForWrite(db, spec, post.spec), { entry, forget: !on, byOwner: true });
   db.audit('owner', 'imagepost.edit', id, {});
   return getImagePost(db, id);
 }

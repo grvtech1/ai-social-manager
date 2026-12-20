@@ -16,3 +16,6 @@ export function importedOf(d) {
     approveBlocked: d.importStatus === 'saved_unchecked' ? I.approveBlocked : null, problems: all.slice(0, 5), moreProblems: Math.max(0, all.length - 5),
   });
 }
+
+/** The toast after Copy to template: a copy that an earlier click made (no job drew a new one) is named as that, not as new. */
+export const copyNoteOf = (made) => (made?.job ? T.imported.copied : T.imported.copiedBefore);

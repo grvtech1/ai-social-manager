@@ -647,3 +647,13 @@ test('v2: a failed check says what is wrong, at most five lines, then "and N mor
   assert.doesNotMatch(page, /Slide 6:/);
   assert.deepEqual(A.buildDetail(detail('review', { importStatus: 'verified' }), { options: OPTIONS }).imported.problems, []);
 });
+
+// ---------- Review fix R4: copying an imported design that was copied before must not say a copy was made ----------
+test('v2: the copy toast says "a copy was made" only when a job drew one; an earlier copy is named as such', async () => {
+  const { copyNoteOf } = await import('../public/v2/features/posts/imported.js');
+  assert.equal(copyNoteOf({ post: { id: 'p2' }, job: { id: 'j1' } }), 'A copy was made. You can edit it.');
+  const before = copyNoteOf({ post: { id: 'p2' }, job: null });
+  assert.equal(before, 'This design was copied before. Opening that copy.');
+  assert.equal(S.posts.imported.copiedBefore, before);
+  assert.match(read('public/v2/features/posts/posts.route.js'), /ctx\.note\(copyNoteOf\(made\)\)/, 'the route uses it');
+});

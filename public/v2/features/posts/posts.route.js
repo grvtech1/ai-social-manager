@@ -20,6 +20,7 @@ import {
 import { listHtml, errorHtml as listError, makeFormHtml } from './list.view.js';
 import { context, draw, bindClicks, hideBrokenPictures, onJobs } from './posts.page.js';
 import { detailHtml, errorHtml as detailError } from './detail.view.js';
+import { copyNoteOf } from './imported.js';
 import { failText } from '../../core/request.js';
 
 const T = S.posts;
@@ -269,7 +270,7 @@ async function detailPage(ctx, pageEl, id) {
     'copy-to-template': async () => {
       patch({ error: null, result: null });
       const made = await ctx.send('copyToTemplate', id, {});
-      ctx.note(T.imported.copied);
+      ctx.note(copyNoteOf(made));
       ctx.go(`#/posts/${encodeURIComponent(made.post.id)}`);
     },
     'run-checks': write('runChecks', {}, T.imported.checksQueued),

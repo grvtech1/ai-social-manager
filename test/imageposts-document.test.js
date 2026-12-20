@@ -864,6 +864,63 @@ test('RED fix B (ON): ensureSlideIds remaps only the links of slides it minted; 
   assert.equal('hookChoice' in ensureSlideIds(workSpec), false);
 });
 
+// ---- Review fixes R1-R4 (after step 2a) ----
+
+test('RED R1: an edit made while the switch is off drops the undo list, so a later undo never skips over it', async () => {
+  switchOn();
+  const { id } = await madePost(workSpec, 'r1');
+  updateSpec(db, id, { ...getImagePost(db, id).spec, title: 'Meeting notes v1' });
+  assert.equal(undoOf(id).length, 1, 'recorded while the switch is on');
+  switchOff();
+  updateSpec(db, id, { ...getImagePost(db, id).spec, title: 'Meeting notes v2' });
+  updateSpec(db, id, { ...getImagePost(db, id).spec, title: 'Meeting notes v3' });
+  await redrawn(id, 'r1a');
+  switchOn();
+  const shown = (await http('GET', R(), { id })).body.data;
+  assert.equal(shown.undoSteps, 0, 'the old history no longer fits the post');
+  const r = await http('POST', R('/undo'), { id }, { specHash: shown.specHash });
+  assert.equal(r.status, 409);
+  assert.equal(r.body.error.message, 'Nothing to undo yet.');
+  assert.equal(getImagePost(db, id).spec.title, 'Meeting notes v3', 'nothing was lost');
+  switchOff();
+});
+
+test('RED R2: saving the same slides again records no undo step', async () => {
+  switchOn();
+  const { id } = await madePost(workSpec, 'r2');
+  updateSpec(db, id, { ...getImagePost(db, id).spec, title: 'Meeting notes v1' });
+  await redrawn(id, 'r2a');
+  assert.equal(undoOf(id).length, 1);
+  const same = getImagePost(db, id).spec.slides;
+  assert.equal((await http('PUT', R('/slides'), { id }, { slides: same })).status, 202);
+  assert.equal(undoOf(id).length, 1, 'the same slides are not a change');
+  await redrawn(id, 'r2b');
+  updateSpec(db, id, { ...getImagePost(db, id).spec });
+  assert.equal(undoOf(id).length, 1, 'neither is the same spec');
+  updateSpec(db, id, { ...getImagePost(db, id).spec, title: 'Meeting notes v2' });
+  assert.equal(undoOf(id).length, 2, 'a real change still is');
+  switchOff();
+});
+
+test('RED R3: the spec handed to the drawer has the stored post\'s own format and guide, never the AI\'s', async () => {
+  switchOff();
+  const { specToDraw } = await import('../src/imageposts/jobs.js');
+  const { id } = await madePost(workSpec, 'r3');
+  const stored = validateImagePost({ ...getImagePost(db, id).spec, format: 'carousel', guide: true }).value;
+  db.run('UPDATE image_posts SET spec_json = ? WHERE id = ?', JSON.stringify(stored), id);
+  const post = getImagePost(db, id);
+  const fromAi = { ...workSpec, slides: workSpec.slides.map((s, i) => ({ ...s, id: IDS[i] })), format: 'single', guide: undefined };
+  const drawn = specToDraw(db, fromAi, post.spec);
+  assert.equal(drawn.format, 'carousel');
+  assert.equal(drawn.guide, true);
+  assert.ok(drawn.slides.every((s) => s.id === undefined), 'while the switch is off the AI\'s ids are not kept');
+  switchOn();
+  const on = specToDraw(db, { ...workSpec, slides: workSpec.slides.map((s, i) => ({ ...s, id: IDS[i] })) }, post.spec);
+  assert.ok(on.slides.every((s) => SL_ID.test(s.id) && !IDS.includes(s.id)), 'with it on, the app gives the ids');
+  assert.equal(on.guide, true);
+  switchOff();
+});
+
 // ---- D1 test 12 ----
 
 test('guard (green before and after) test 12: nothing above queued a publish job', () => {
