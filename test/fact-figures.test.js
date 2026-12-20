@@ -3,7 +3,7 @@
 // and for figures on pages read only 6,000 characters deep or not at all).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { figuresIn, numbersIn, ratesIn, sameFigure, workedOut } from '../src/research/figures.js';
+import { backs, figuresIn, numbersIn, ratesIn, sameFigure, small, spelledIn, workedOut } from '../src/research/figures.js';
 import { claimProof, dateConflicts, factsToLookFor, proofChecks } from '../src/scripting/fact-proof.js';
 import { textState } from '../src/research/source-words.js';
 import { PAGE_TEXT_MAX } from '../src/research/fetch.js';
@@ -218,4 +218,71 @@ test('claimProof: "5%" is found on "5 per cent", never on a bare 5', () => {
   const bare = run('Accuracy rose 5% this year.', 'See table 5. Accuracy rose 9 per cent this year.');
   assert.equal(bare.status, 'partial');
   assert.deepEqual(bare.missing, ['5%']);
+});
+
+// A4g (20 Dec 2026): a year is only a bare four-digit number; commas group digits only in real groups; sized figures are not "small".
+test('a four-digit number is a year only when it is bare: a comma, a sign, a size or a unit make it a figure', () => {
+  assert.deepEqual(numbersIn('₹1,999 and $2,000 and 2,000 engineers and 2000K and 2024 hours').map((n) => n.value), [1999, 2000, 2000, 2_000_000, 2024]);
+  assert.deepEqual(numbersIn('in 2025, 1999 and 2,025').map((n) => n.value), [2025]);
+});
+test('commas group digits only in Western (1,234,567) or Indian (12,34,567) groups; any other comma ends the figure', () => {
+  assert.deepEqual(numbersIn('1,00,000 and 1,234,567 and 12,34,567 and 1,499.50').map((n) => n.value), [100000, 1234567, 1234567, 1499.5]);
+  assert.deepEqual(numbersIn('10,20 and 1,2,3 and 1,2345 and 12,3456').map((n) => n.value), [10, 20, 2345, 12, 3456]);
+});
+test('small() is true only for a whole number below 10 with no size word', () => {
+  assert.deepEqual(['5', '5.0', '0', '9'].map((d) => small({ digits: d, size: 1 })), [true, true, true, true]);
+  assert.deepEqual(['0.5', '2.5', '10', '99'].map((d) => small({ digits: d, size: 1 })), [false, false, false, false]);
+  assert.deepEqual(numbersIn('5 million, 4K, $2 billion, 5 lakh, $3, 5%, 2x').map((n) => small(n)), [false, false, false, false, true, true, true]);
+});
+test('equal infinite figures are the same figure', () => {
+  assert.ok(sameFigure({ value: Infinity, unit: '' }, { value: Infinity, unit: '' }));
+  assert.ok(!sameFigure({ value: Infinity, unit: '' }, { value: 5, unit: '' }));
+});
+test('one definition of a stated rate: "$1 = Rs 94.96" is a rate and its base, "Rsomething" is no currency', () => {
+  assert.deepEqual(ratesIn('rate ($1 = Rs 94.96) and ($1  =  Rs. 95)').map((r) => [r.from, r.to, r.value]), [['$', '₹', 94.96], ['$', '₹', 95]]);
+  assert.deepEqual(ratesIn('rate ($1 = Rsomething 94.96)'), []);
+  assert.deepEqual(numbersIn('rate ($1 = Rsomething 94.96)').map((n) => n.value), [1, 94.96]);
+});
+
+// A4g round 2: a figure backs another only when both count the same thing.
+test('backs(): a size word and full digits agree only with the same unit or the same counted word', () => {
+  const [full] = numbersIn('Netflix streams 4,000 titles.');
+  const [k] = numbersIn('Netflix streams 4K titles.');
+  const [kBare] = numbersIn('in 4K.');
+  const [kMovies] = numbersIn('Netflix streams 4K movies.');
+  assert.ok(backs(full, k) && backs(k, full), 'the same counted word');
+  assert.ok(!backs(full, kBare), '4K with nothing after it backs no full-digit figure');
+  assert.ok(!backs(full, kMovies), 'another counted word');
+  const [usd] = numbersIn('It raised $2,000,000,000.');
+  const [bn] = numbersIn('It raised $2 billion.');
+  assert.ok(backs(usd, bn), 'the same currency');
+  const [users] = numbersIn('5,000,000 users');
+  const [fund] = numbersIn('a $5M fund');
+  assert.ok(!backs(users, fund) && !backs(fund, users), 'a one-sided unit never counts');
+});
+test('backs(): a small figure needs the same unit on both sides', () => {
+  const one = (t) => figuresIn(t)[0];
+  assert.ok(backs(one('5.0%'), one('5%')));
+  assert.ok(!backs(one('2.0 update'), one('2x faster')));
+  assert.ok(!backs(one('3 users'), one('$3 plan')));
+  assert.ok(backs(one('3 users'), one('3 users')));
+});
+test('numbersIn(text, { counted }) also reads a bare digit that counts a word ("3 users"), not "step 3 of" or "3rd"', () => {
+  assert.deepEqual(numbersIn('3 users and 2 takes', { counted: true }).map((f) => f.value), [3, 2]);
+  assert.deepEqual(numbersIn('3 users and 2 takes').map((f) => f.value), []);
+  assert.deepEqual(numbersIn('step 3 of 5, the 3rd, at 3 pm', { counted: true }).map((f) => f.value), []);
+});
+test('spelledIn() gives the English number words with the word they count', () => {
+  assert.deepEqual(spelledIn('It has three users and twenty-five tips.').map((w) => ({ value: w.value, next: w.next })), [{ value: 3, next: 'user' }, { value: 25, next: 'tip' }]);
+});
+
+// A4g round 3 (G7, G9): a bare 4-digit number is a year only after a date word or beside a month, or when it counts nothing.
+test('a bare 4-digit number that counts a word ("2000 users") is a figure; after a date word or beside a month it stays a year', () => {
+  assert.deepEqual(numbersIn('Acme has 2000 users and 1999 engineers.').map((n) => n.value), [2000, 1999]);
+  assert.deepEqual(numbersIn('In 2024 users grew. Since 2020 it rose. By 2030, from 2019, until 2025, of 2020.').map((n) => n.value), []);
+  assert.deepEqual(numbersIn('Acme launched in October 2025 and sold 2000 units. It was 2026.').map((n) => n.value), [2000]);
+});
+test('"Rs" or "Rs." before a figure is the rupee unit; "Rsomething" is not', () => {
+  assert.deepEqual(figuresIn('Rs 9,000 and Rs. 8K and ₹7 and Rsomething 6').map((f) => [f.value, f.unit]), [[9000, '₹'], [8000, '₹'], [7, '₹'], [6, '']]);
+  assert.ok(backs(figuresIn('Rs 9,000')[0], figuresIn('Rs 9K')[0]));
 });
