@@ -33,6 +33,7 @@ export const SENTENCES = Object.freeze({
   count: (n) => `A guide has 6 slides. This one has ${n}.`,
   caveat: 'Slide 5 should say what can go wrong (the caveat).',
   examples: 'The examples come after the caveat. Move them up.',
+  noExamples: 'Add the examples (a list) before the caveat.',
   source: 'Add the source the news came from.',
   cta: 'The last slide should tell people what to do next.',
 });

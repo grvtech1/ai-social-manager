@@ -11,7 +11,7 @@ import { captionWithTags, IMAGE_POST_KINDS, slideText, TEMPLATE_IDS } from '../i
 import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imageposts/generate.js';
 import { TEMPLATE_INFO } from '../imageposts/templates/index.js';
 import { templatePreview } from '../imageposts/templates/previews.js';
-import { absInMedia, approveImagePost, assertCarousel, assertGuideOutline, assertNotImported, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
+import { absInMedia, approveImagePost, assertCarousel, assertGuideOutline, assertNotImported, getImagePost, keptPhoneCheck, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
 import { facebookReadiness, instagramReadiness, publishImagePostAll, requestFacebookSendAgain } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
@@ -178,7 +178,7 @@ export function registerImagePosts(router, ctx) {
     const evidence = p.kind === 'news' ? evidenceByIds(db, p.evidenceIds).map((e) => ({ title: e.title, publisher: e.publisher, url: e.url, publishedAt: e.published_at })) : [];
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     const fb = facebookReadiness(db, settings);
-    const { undo: history, phoneCheck, ...visible } = p.generation ?? {};
+    const { undo: history, phoneCheck: _kept, ...visible } = p.generation ?? {};
     ok(res, {
       ...summary(p, publishingNow(db).get(id)),
       theme: p.theme,
@@ -189,7 +189,7 @@ export function registerImagePosts(router, ctx) {
       caption: p.spec ? captionWithTags(p.spec) : null,
       evidence,
       generation: p.generation ? visible : null,
-      ...(settings.imagePosts.designTools === true ? { specHash: p.specHash, undoSteps: Array.isArray(history) ? history.length : 0, ...(p.spec?.guide === true ? { phoneCheck: phoneCheck ?? null } : {}) } : {}),
+      ...(settings.imagePosts.designTools === true ? { specHash: p.specHash, undoSteps: Array.isArray(history) ? history.length : 0, ...(p.spec?.guide === true ? { phoneCheck: keptPhoneCheck(p) } : {}) } : {}),
       igUrl: p.igUrl,
       ytUrl: p.ytUrl,
       igState: p.igState ? { pictures: p.igState.items?.length ?? 0, carousel: Boolean(p.igState.carouselId), published: Boolean(p.igState.mediaId) } : null,

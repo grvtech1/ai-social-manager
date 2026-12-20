@@ -183,7 +183,7 @@ test('RED 2: the examples (the list slide) come after the caveat, or there are n
   const { guideHardIssues } = await guideModule();
   const [cover, question, list, compare, caveat, cta] = GUIDE.slides;
   assert.ok(sentencesOf(guideHardIssues({ ...GUIDE, slides: [cover, question, compare, caveat, list, cta] })).includes(SENTENCES.examples), 'list after the caveat');
-  assert.ok(sentencesOf(guideHardIssues(replaceAt(GUIDE, 2, { type: 'steps', heading: 'Kaise', steps: ['Ek', 'Do'] }))).includes(SENTENCES.examples), 'no list slide');
+  assert.ok(sentencesOf(guideHardIssues(replaceAt(GUIDE, 2, { type: 'steps', heading: 'Kaise', steps: ['Ek', 'Do'] }))).includes(SENTENCES.noExamples), 'no list slide: a sentence that does not speak of examples that are not there');
 });
 
 test('RED 2: the call to action is missing or not last -> the last-slide sentence', async () => {
@@ -528,4 +528,29 @@ test('lead fix 5 (f): a check made for older pictures is dropped, and an edit th
   const after = rawGeneration(database, id);
   assert.deepEqual(after.undo, [{ marker: 'meanwhile' }], 'the edit made while it ran is kept');
   assert.deepEqual(after.phoneCheck.shas, now.slides.map((s) => s.sha256));
+});
+
+test('lead fix 5 (g): GET shows a kept phone check only while it describes the pictures now', async () => {
+  const { database, settings, id } = await madeBy('imageposts-guide-pc-g', { on: true, shape: 'guide' });
+  const gen = rawGeneration(database, id);
+  database.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify({ ...gen, phoneCheck: { ...gen.phoneCheck, shas: ['old'] } }), id);
+  assert.equal((await detailOf(database, settings, id)).phoneCheck, null, 'a result for other pictures is not shown');
+});
+
+test('lead fix 5 (h): a kept result made with another size floor is stale, so approve checks again', async () => {
+  const { database, id } = await madeBy('imageposts-guide-pc-h', { on: true, shape: 'guide' });
+  const gen = rawGeneration(database, id);
+  database.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify({ ...gen, phoneCheck: { ...gen.phoneCheck, minPx: 7 } }), id);
+  let asked = 0;
+  await approveImagePost(database, id, { smallText: true, phoneCheck: async () => { asked += 1; return CLEAN(); } });
+  assert.equal(asked, 1);
+});
+
+test('lead fix 5 (i): a phone check that breaks during approve does not stop the approval (advice only)', async () => {
+  const { database, id } = await madeBy('imageposts-guide-pc-i', { on: true, shape: 'guide' });
+  const gen = rawGeneration(database, id);
+  database.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify({ ...gen, phoneCheck: undefined }), id);
+  await approveImagePost(database, id, { smallText: true, phoneCheck: async () => { throw new Error('decoder gone'); } });
+  assert.equal(getImagePost(database, id).state, 'approved');
+  assert.equal(warningOf(database, id), undefined, 'nothing was found, so no warning');
 });

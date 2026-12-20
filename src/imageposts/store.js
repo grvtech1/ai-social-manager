@@ -9,6 +9,7 @@ import { answeredByApproval, PLATFORM_NAME, unreadableAdvice } from './publish-s
 import { getSettings } from '../core/settings.js';
 import { TEMPLATE_IDS, slideText, validateImagePost } from './spec.js';
 import { documentRevisions, ensureSlideIds, keepOwnKeys, MAX_UNDO, mergeGeneration } from './document.js';
+import { MIN_CONTRAST, PHONE_MIN_PX } from './phone-floor.js';
 import { slideRefsForPost } from './slides.js';
 import { guideHardIssues } from './guide.js';
 import { flagSpec } from '../content/hook-answer.js';
@@ -325,21 +326,32 @@ export function savePhoneCheck(db, post, result) {
   // read the row again: an edit (and its undo entry) may have landed while the check ran; a result for other pictures is dropped
   const current = getImagePost(db, post.id);
   if (!sameList(shas, current.slides.map((s) => s.sha256))) return;
-  const phoneCheck = { issues: result.issues ?? [], orphans: result.orphans ?? [], unseen: result.unseen ?? [], notRun: result.notRun ?? [], checkedAt: nowIso(), shas };
+  const phoneCheck = { issues: result.issues ?? [], orphans: result.orphans ?? [], unseen: result.unseen ?? [], notRun: result.notRun ?? [], checkedAt: nowIso(), shas, minPx: PHONE_MIN_PX, minContrast: MIN_CONTRAST };
   db.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify(mergeGeneration(current.generation, { phoneCheck }, { rewrite: false })), post.id);
+}
+
+/** The kept phone check while it still holds: made of these pictures and with today's limits; else null. */
+export function keptPhoneCheck(post) {
+  const kept = post.generation?.phoneCheck;
+  const same = kept && sameList(kept.shas, post.slides.map((s) => s.sha256)) && kept.minPx === PHONE_MIN_PX && kept.minContrast === MIN_CONTRAST;
+  return same ? kept : null;
 }
 
 /**
  * Did the phone check find text that is too small? The 'small-text' warning is kept only with that reason (advice: a post that
- * is not a guide has nothing to check). `check` is the phone check, replaceable in tests.
+ * is not a guide has nothing to check). `check` is the phone check, replaceable in tests. A check that breaks finds nothing:
+ * it is advice and never stops an approval.
  */
 async function foundSmallText(db, post, check) {
-  // the result kept when the guide was drawn is used while it still describes these pictures; else the check is made once and kept
-  const kept = post.generation?.phoneCheck;
-  let result = kept && sameList(kept.shas, post.slides.map((s) => s.sha256)) ? kept : null;
+  // the result kept when the guide was drawn is used while it still holds; else the check is made once and kept
+  let result = keptPhoneCheck(post);
   if (!result) {
     const run = check ?? (async (p) => (await import('./phone-check.js')).phoneCheck(p, { settings: getSettings(db) }));
-    result = await run(post);
+    try {
+      result = await run(post);
+    } catch {
+      return false;
+    }
     if (post.spec?.guide === true) savePhoneCheck(db, post, result);
   }
   return result.issues.some((issue) => issue.kind === 'size');
@@ -366,7 +378,8 @@ export async function approveImagePost(db, id, { actor = 'owner', smallText = fa
   const now = nowIso();
   db.tx(() => {
     const again = getImagePost(db, id);
-    if (again.state !== 'review' || again.specHash !== post.specHash) throw conflict('The post changed while it was being approved', 'Look at it again.');
+    const samePictures = sameList(again.slides.map((s) => s.sha256), post.slides.map((s) => s.sha256)); // a re-draw while the check ran
+    if (again.state !== 'review' || again.specHash !== post.specHash || !samePictures) throw conflict('The post changed while it was being approved', 'Look at it again.');
     // With the design tools on, what he approved is kept beside the post (the old snapshot stays until he approves again).
     const snapshot = designToolsOn(db) ? JSON.stringify(mergeGeneration(again.generation, { approval: approvalSnapshot(again, now, warn) }, { rewrite: false })) : null;
     db.run(`UPDATE image_posts SET state = 'approved', approved_hash = ?, approved_at = ?, generation_json = COALESCE(?, generation_json), updated_at = ? WHERE id = ?`, hash, now, snapshot, now, id);

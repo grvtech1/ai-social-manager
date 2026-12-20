@@ -12,14 +12,13 @@ import { renderSlideSvg } from './render.js';
 import { slidesForPost } from './slides.js';
 import { slideText } from './spec.js';
 import { absInMedia } from './store.js';
+import { MIN_CONTRAST, PHONE_MIN_PX } from './phone-floor.js';
 
 export const PHONE_WIDTH = 360;
 export const PHONE_HEIGHT = 450;
 const SLIDE_WIDTH = 1080;
 const SCALE = PHONE_WIDTH / SLIDE_WIDTH;
-// PROVISIONAL: 10 px at 360 px wide is lead decision 4 of the plan and is still open with the creator. The only place it is written.
-export const PHONE_MIN_PX = 10;
-export const MIN_CONTRAST = 3;
+export { MIN_CONTRAST, PHONE_MIN_PX } from './phone-floor.js';
 const CAVEAT_AT = 4;   // slide 5 of a guide
 
 const words = (s) => String(s ?? '').split(/\s+/).filter(Boolean);
@@ -147,7 +146,7 @@ export async function decodeGray(file) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-check-'));
   const raw = path.join(dir, 'gray.raw');
   try {
-    await ffmpeg(['-v', 'error', '-i', file, '-frames:v', '1', '-vf', `scale=${PHONE_WIDTH}:${PHONE_HEIGHT}:flags=area,format=gray`, '-f', 'rawvideo', raw], { timeoutMs: 60_000 });
+    await ffmpeg(['-v', 'error', '-protocol_whitelist', 'file', '-i', file, '-frames:v', '1', '-vf', `scale=${PHONE_WIDTH}:${PHONE_HEIGHT}:flags=area,format=gray`, '-f', 'rawvideo', raw], { timeoutMs: 60_000 });
     const data = fs.readFileSync(raw);
     if (data.length !== PHONE_WIDTH * PHONE_HEIGHT) throw new Error(`The picture ${path.basename(file)} did not decode to ${PHONE_WIDTH}x${PHONE_HEIGHT}`);
     return { width: PHONE_WIDTH, height: PHONE_HEIGHT, data };

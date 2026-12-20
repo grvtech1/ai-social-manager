@@ -12,7 +12,7 @@ export const GUIDE_CHECKS = Object.freeze([
   {
     id: 'examples', label: 'The examples come before the caveat',
     ok: (s) => { const at = s.slides.findIndex((x) => x.type === 'list'); return at >= 0 && at < CAVEAT_AT; },
-    sentence: () => 'The examples come after the caveat. Move them up.',
+    sentence: (s) => (s.slides.some((x) => x.type === 'list') ? 'The examples come after the caveat. Move them up.' : 'Add the examples (a list) before the caveat.'),
   },
   {
     id: 'source', label: 'A news guide names its source',
