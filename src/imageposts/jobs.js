@@ -19,10 +19,11 @@ import { captionWithTags } from './spec.js';
 import { clearResolvedNote, rememberPublishFailure, resumeState, savingRefusal } from './publish-notes.js';
 import { unconfirmedFacebookSend, unreadableNote } from './publish-status.js';
 import { renderImagePost } from './render.js';
+import { phoneCheck } from './phone-check.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
-import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, setIgState, setRender, specForWrite } from './store.js';
+import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, designToolsOn, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, savePhoneCheck, setIgState, setRender, specForWrite } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
 
@@ -48,7 +49,7 @@ export const specToDraw = (db, spec, stored) => specForWrite(db, spec, stored);
  * Write (unless only a re-draw is needed) and draw a post; it then waits for his review.
  * A budget pause leaves it "generating" so the job resumes; any other error marks it failed with the reason.
  */
-export async function makeImagePost({ db, secrets, settings, postId, rewrite = true, instructions = null, shape = null, jobId = null, log = () => {}, callAi, aiReady }) {
+export async function makeImagePost({ db, secrets, settings, postId, rewrite = true, instructions = null, shape = null, jobId = null, log = () => {}, callAi, aiReady, phoneDecode }) {
   const post = getImagePost(db, postId);
   assertNotImported(post);                               // his finished artwork is never written or drawn again
   if (post.state !== 'generating') return { skipped: post.state };
@@ -65,6 +66,15 @@ export async function makeImagePost({ db, secrets, settings, postId, rewrite = t
       return { skipped: stored.state };
     }
     pruneOldRenders(post.id, dir);
+    // A guide drawn with the design tools on gets its phone check once, now, and it is kept (advice; approve and GET read it).
+    // It is advice: if it breaks, the drawn post stays in review and approve makes the check itself.
+    if (stored.spec?.guide === true && designToolsOn(db)) {
+      try {
+        savePhoneCheck(db, stored, await phoneCheck(stored, { settings, ...(phoneDecode ? { decode: phoneDecode } : {}) }));
+      } catch (err) {
+        log(`phone check skipped for "${stored.title}": ${err.message}`);
+      }
+    }
     log(`image post ready for review: "${stored.title}" (${files.length} slides)${issues.length ? `; check: ${issues.join('; ')}` : ''}`);
     return { postId: post.id, slides: files.length, issues };
   } catch (err) {

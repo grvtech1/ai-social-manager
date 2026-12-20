@@ -178,7 +178,7 @@ export function registerImagePosts(router, ctx) {
     const evidence = p.kind === 'news' ? evidenceByIds(db, p.evidenceIds).map((e) => ({ title: e.title, publisher: e.publisher, url: e.url, publishedAt: e.published_at })) : [];
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     const fb = facebookReadiness(db, settings);
-    const { undo: history, ...visible } = p.generation ?? {};
+    const { undo: history, phoneCheck, ...visible } = p.generation ?? {};
     ok(res, {
       ...summary(p, publishingNow(db).get(id)),
       theme: p.theme,
@@ -189,7 +189,7 @@ export function registerImagePosts(router, ctx) {
       caption: p.spec ? captionWithTags(p.spec) : null,
       evidence,
       generation: p.generation ? visible : null,
-      ...(settings.imagePosts.designTools === true ? { specHash: p.specHash, undoSteps: Array.isArray(history) ? history.length : 0 } : {}),
+      ...(settings.imagePosts.designTools === true ? { specHash: p.specHash, undoSteps: Array.isArray(history) ? history.length : 0, ...(p.spec?.guide === true ? { phoneCheck: phoneCheck ?? null } : {}) } : {}),
       igUrl: p.igUrl,
       ytUrl: p.ytUrl,
       igState: p.igState ? { pictures: p.igState.items?.length ?? 0, carousel: Boolean(p.igState.carouselId), published: Boolean(p.igState.mediaId) } : null,

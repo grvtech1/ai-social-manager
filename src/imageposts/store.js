@@ -317,13 +317,32 @@ function approvalSnapshot(post, at, smallText) {
   };
 }
 
+const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** Keep the phone check of a guide beside it (generation.phoneCheck), with the sha256 of each picture it read: it is stale when they differ. */
+export function savePhoneCheck(db, post, result) {
+  const shas = post.slides.map((s) => s.sha256);
+  // read the row again: an edit (and its undo entry) may have landed while the check ran; a result for other pictures is dropped
+  const current = getImagePost(db, post.id);
+  if (!sameList(shas, current.slides.map((s) => s.sha256))) return;
+  const phoneCheck = { issues: result.issues ?? [], orphans: result.orphans ?? [], unseen: result.unseen ?? [], notRun: result.notRun ?? [], checkedAt: nowIso(), shas };
+  db.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify(mergeGeneration(current.generation, { phoneCheck }, { rewrite: false })), post.id);
+}
+
 /**
  * Did the phone check find text that is too small? The 'small-text' warning is kept only with that reason (advice: a post that
  * is not a guide has nothing to check). `check` is the phone check, replaceable in tests.
  */
 async function foundSmallText(db, post, check) {
-  const run = check ?? (async (p) => (await import('./phone-check.js')).phoneCheck(p, { settings: getSettings(db) }));
-  return (await run(post)).issues.some((issue) => issue.kind === 'size');
+  // the result kept when the guide was drawn is used while it still describes these pictures; else the check is made once and kept
+  const kept = post.generation?.phoneCheck;
+  let result = kept && sameList(kept.shas, post.slides.map((s) => s.sha256)) ? kept : null;
+  if (!result) {
+    const run = check ?? (async (p) => (await import('./phone-check.js')).phoneCheck(p, { settings: getSettings(db) }));
+    result = await run(post);
+    if (post.spec?.guide === true) savePhoneCheck(db, post, result);
+  }
+  return result.issues.some((issue) => issue.kind === 'size');
 }
 
 /** He approves what he sees: the spec and every slide exactly as rendered. */

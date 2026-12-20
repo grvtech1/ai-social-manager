@@ -414,3 +414,118 @@ test('guard (green before and after) 4: a rewrite of an APPROVED guide sets it a
   assert.equal(fresh.approvedHash, null);
   assert.equal(fresh.generation?.approval, undefined);
 });
+
+// ======================================================================================================
+// 5. The phone check is run once, when a guide is drawn, and kept (generation.phoneCheck)
+// ======================================================================================================
+
+const rawGeneration = (database, id) => JSON.parse(database.get('SELECT generation_json FROM image_posts WHERE id = ?', id).generation_json ?? '{}');
+
+/** A counting stand-in for the picture decoder: it calls the real one, so the check still reads real pictures. */
+async function countingDecode() {
+  const { decodeGray } = await import('../src/imageposts/phone-check.js');
+  const spy = { calls: 0, decode: async (file) => { spy.calls += 1; return decodeGray(file); } };
+  return spy;
+}
+
+/** A database with the switch `on` or off, and a post of kind daily made by the make job from a fake AI (a guide, or not). */
+async function madeBy(name, { on, shape }) {
+  const database = freshDb(name);
+  const settings = settingsFor(database, { imagePosts: { designTools: on } });
+  const post = prepareImagePost(database, settings, { kind: 'daily', theme: `ai chunna ${name}`, template: 'classic' });
+  const { callAi } = answering(shape === 'guide' ? aiGuide() : { ...aiGuide(), slides: [GUIDE.slides[0], GUIDE.slides[1], GUIDE.slides[3], GUIDE.slides[5]] });
+  const spy = await countingDecode();
+  await makeImagePost({ db: database, secrets, settings, postId: post.id, rewrite: true, shape, callAi, aiReady: true, phoneDecode: spy.decode });
+  return { database, settings, id: post.id, spy };
+}
+
+async function detailOf(database, settings, id) {
+  const table = new Map();
+  const router = Object.fromEntries(['get', 'post', 'put', 'patch', 'del'].map((m) => [m, (p, h) => table.set(`${m.toUpperCase()} ${p}`, h)]));
+  registerImagePosts(router, { db: database, getSettings: () => settings, quickTunnel: null });
+  const out = {};
+  await table.get('GET /api/image-posts/:id')({ headers: {} }, { writeHead(status) { out.status = status; }, end(text) { out.body = JSON.parse(text); }, setHeader() {} }, { id }, new URL('http://127.0.0.1/x'));
+  return out.body.data;
+}
+
+test('RED 5 (a): the make job of a guide keeps the phone check in generation.phoneCheck; GET returns it and decodes nothing', async () => {
+  const { database, settings, id, spy } = await madeBy('imageposts-guide-pc-a', { on: true, shape: 'guide' });
+  const stored = getImagePost(database, id);
+  const kept = rawGeneration(database, id).phoneCheck;
+  assert.ok(kept, 'the result is kept');
+  assert.deepEqual(kept.issues, [], 'a plain guide drawn as the app draws it has no miss');
+  assert.equal(typeof kept.checkedAt, 'string');
+  assert.deepEqual(kept.shas, stored.slides.map((s) => s.sha256), 'the pictures it read');
+  assert.equal(spy.calls, 3, 'it read the three slides that hold a part to read, once');
+  const detail = await detailOf(database, settings, id);
+  assert.deepEqual(detail.phoneCheck, kept);
+  assert.equal(detail.generation.phoneCheck, undefined, 'one place only, not also inside generation');
+  assert.equal(spy.calls, 3, 'GET decoded nothing');
+});
+
+test('RED 5 (b): approve with smallText reads a fresh stored result without checking; a redraw makes it stale and approve checks again, once', async () => {
+  const { database, id } = await madeBy('imageposts-guide-pc-b', { on: true, shape: 'guide' });
+  const { savePhoneCheck } = await import('../src/imageposts/store.js');
+  savePhoneCheck(database, getImagePost(database, id), { issues: [{ kind: 'size', slide: 5, element: 'caveat' }], orphans: [] });
+  let asked = 0;
+  const check = async () => { asked += 1; return CLEAN(); };
+  await approveImagePost(database, id, { smallText: true, phoneCheck: check });
+  assert.equal(asked, 0, 'the stored result is read, not made again');
+  assert.equal(warningOf(database, id), 'small-text', 'it said small text, so the warning is kept');
+  // the pictures change (a new drawing): the stored result no longer matches them
+  const again = getImagePost(database, id);
+  database.run("UPDATE image_posts SET state = 'generating', approved_hash = NULL WHERE id = ?", id);
+  await setRender(database, id, { spec: again.spec, files: writeSlides(id, 'redrawn', 6) });
+  await approveImagePost(database, id, { smallText: true, phoneCheck: check });
+  assert.equal(asked, 1, 'stale: checked again');
+  assert.equal(warningOf(database, id), undefined, 'the new check found nothing');
+  assert.deepEqual(rawGeneration(database, id).phoneCheck.shas, getImagePost(database, id).slides.map((s) => s.sha256), 'and the new result is kept');
+});
+
+test('guard (green before and after) 5 (c): the make job of a post that is not a guide keeps no phone check and decodes nothing', async () => {
+  const { database, id, spy } = await madeBy('imageposts-guide-pc-c', { on: true, shape: null });
+  assert.equal(getImagePost(database, id).spec.guide, undefined);
+  assert.equal(rawGeneration(database, id).phoneCheck, undefined);
+  assert.equal(spy.calls, 0);
+});
+
+test('guard (green before and after) 5 (d): with the switch off nothing is computed or kept, and GET has no phoneCheck', async () => {
+  const { database, settings, id, spy } = await madeBy('imageposts-guide-pc-d', { on: false, shape: 'guide' });
+  assert.equal(getImagePost(database, id).spec.guide, true);
+  assert.equal(rawGeneration(database, id).phoneCheck, undefined);
+  assert.equal(spy.calls, 0);
+  assert.equal('phoneCheck' in (await detailOf(database, settings, id)), false);
+});
+
+test('guard (green before and after) 5: GET of a post that is not a guide has no phoneCheck, switch on', async () => {
+  const { database, settings, id } = await madeBy('imageposts-guide-pc-e', { on: true, shape: null });
+  assert.equal('phoneCheck' in (await detailOf(database, settings, id)), false);
+});
+
+test('guard (green before and after) 5 (d): a result kept while the switch was on is not shown after it is turned off', async () => {
+  const { database, id } = await madeBy('imageposts-guide-pc-f', { on: true, shape: 'guide' });
+  const off = settingsFor(database, { imagePosts: { designTools: false } });
+  const detail = await detailOf(database, off, id);
+  assert.equal('phoneCheck' in detail, false);
+  assert.equal(detail.generation?.phoneCheck, undefined);
+});
+
+test('lead fix 5 (f): a check made for older pictures is dropped, and an edit that landed meanwhile is kept', async () => {
+  const { database, id } = await madeBy('imageposts-guide-pc-f', { on: true, shape: 'guide' });
+  const { savePhoneCheck } = await import('../src/imageposts/store.js');
+  const before = getImagePost(database, id);                       // the pictures the slow check read
+  const keptBefore = rawGeneration(database, id).phoneCheck;
+  // while it ran, the post was drawn again: its pictures are new
+  database.run("UPDATE image_posts SET state = 'generating', approved_hash = NULL WHERE id = ?", id);
+  await setRender(database, id, { spec: before.spec, files: writeSlides(id, 'meanwhile', 6) });
+  savePhoneCheck(database, before, { issues: [{ kind: 'size', slide: 2, element: 'tag' }] });
+  assert.deepEqual(rawGeneration(database, id).phoneCheck, keptBefore, 'the late result for old pictures is not written');
+  // an undo entry written while the check ran survives the save
+  const now = getImagePost(database, id);
+  const gen = { ...rawGeneration(database, id), undo: [{ marker: 'meanwhile' }] };
+  database.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify(gen), id);
+  savePhoneCheck(database, now, { issues: [] });
+  const after = rawGeneration(database, id);
+  assert.deepEqual(after.undo, [{ marker: 'meanwhile' }], 'the edit made while it ran is kept');
+  assert.deepEqual(after.phoneCheck.shas, now.slides.map((s) => s.sha256));
+});
