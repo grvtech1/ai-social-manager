@@ -2,6 +2,7 @@ import { html } from '../../core/html.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { PLATFORMS, WEEK_DAYS } from '../../../v2/features/stats/best-of.js';
 import { groupsOf, outcomeRow, postsPerWeek, weekOf } from './results.model.js';
+import { hookResultsView } from './hooks.view.js';
 
 const T = STRINGS.results;
 const names = STRINGS.post.platform;
@@ -94,7 +95,8 @@ function sections(summary, now, selected) {
     ${[byTopic, byOpening].some(list => groupsOf(list).facebook.length)
       ? html`<p class="res-note res-foot">${T.facebookNote}</p>` : ''}
     ${weekView(rows, now, selected ?? defaultPlatform(rows, now))}
-    ${outcomesView(rows, now)}`;
+    ${outcomesView(rows, now)}
+    ${hookResultsView(summary.outcomes)}`;
 }
 
 export function resultsView({ summary, failed }, now, selected) {

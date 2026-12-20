@@ -187,6 +187,17 @@ test('one summary load supplies all three sections, no other endpoint', async ()
   assert.deepEqual(result, { failed: false, summary });
 });
 
+// Phase 10 E3 (S1): the Hook results ride on the same summary, so the one-load rule must hold with `outcomes` in it.
+test('guard (green before and after): a summary that carries `outcomes` loads from the one endpoint and is passed on untouched', async () => {
+  const outcomes = { groups: [{ platform: 'instagram', windowHours: 72, trial: null, topic: 'concept', band: '30–45s', posts: 1, rows: [] }], leftOut: 2 };
+  const summary = { posts: videos(4), byTopic: [], byOpening: [], outcomes };
+  const calls = [];
+  const result = await loadResults(async (...args) => { calls.push(args); return summary; });
+  assert.deepEqual(calls, [['GET', '/api/analytics/summary']]);
+  assert.equal(result.failed, false);
+  assert.deepEqual(result.summary.outcomes, outcomes);
+});
+
 test('one failed state on request failure or incomplete response, no retry', async () => {
   for (const result of [new Error('offline'), null, { posts: [] }]) {
     let calls = 0;

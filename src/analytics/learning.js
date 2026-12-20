@@ -3,6 +3,8 @@
 import { calculated, CALCULATED_LABELS } from './metrics.js';
 import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
 import { snapshotAt, unavailableFor } from './collect.js';
+import { buildOutcomes } from './outcome-cohorts.js';
+import { trialType } from './post-comparison.js';
 import { spendSummary } from '../core/costs.js';
 import { detectedVariant, isDetected, minPerArm } from '../learning/experiments-live.js';
 import { OPENING_LABELS, openingTypeOf } from '../learning/opening-type.js';
@@ -63,6 +65,8 @@ export function publishedPosts(db, ageHours = 72) {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
         hookAngle: hookAngleOf(pkg), opening: OPENING_LABELS[openingTypeOf(pkg)], experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
+        // E3 (outcome-cohorts.js): the hook record of the published version, and the Instagram trial label.
+        hookChoice: pkg.hookChoice ?? null, trial: p.platform === 'instagram' ? trialType(p.options_json) : null,
         // Who spoke (why-views.js speakerOf), for the experiments that read it from the video itself.
         presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
@@ -233,6 +237,7 @@ export function dashboardSummary(db, settings) {
     note: 'Metrics are compared only within a platform at ~72 h after publishing. YouTube, Instagram and Facebook define "views" differently and are never summed.',
     posts: postsWithLatest.map(({ unavailable, ...p }) => ({ ...p, unavailableCount: unavailable.length, unavailable: unavailable.slice(0, 20) })),
     viewsByPlatform,
+    outcomes: buildOutcomes(db, posts),
     byPlatform: groupMedians(withData, 'platform', metric),
     bySeries: groupMedians(withData, 'series', metric),
     byPillar: groupMedians(withData, 'pillar', metric),

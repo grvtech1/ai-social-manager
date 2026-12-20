@@ -280,6 +280,7 @@ test/next-step-aiedit.test.js
 test/no-hinglish-ui.test.js
 test/numbers-reminder.test.js
 test/openai-compatible.test.js
+test/outcome-cohorts.test.js
 test/overview-alert-text.test.js
 test/overview-alerts-collapsed.test.js
 test/package-expected-version.test.js
