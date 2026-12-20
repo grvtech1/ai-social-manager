@@ -3,7 +3,6 @@
 // changes the video and never promises a result.
 import { createHash } from 'node:crypto';
 import { motionTexts } from '../content/package-schema.js';
-import { WORDS_PER_SECOND } from './fb-cut.js';
 import { ownFootage } from './storyboard.js';
 
 // ONE table of numbers. They are provisional: the creator has not confirmed them yet, so a later change is one edit here.
@@ -28,10 +27,13 @@ const countWords = (texts) => texts.join(' ').split(/\s+/).filter(Boolean).lengt
 export const holdLimit = (words, rules = PACING) => Math.max(rules.stallSeconds, rules.readLeadSeconds + words / rules.readWordsPerSecond + rules.readGraceSeconds);
 
 const kindOf = (span) => (span.type === 'face' && span.layout === 'face' ? 'crop' : KIND_OF[span.type] ?? 'cut');
-const keyOf = (span, kind) => createHash('sha1').update(`${span.sceneId}|${kind}|${Math.round(span.from)}|${Math.round(span.to)}`).digest('hex').slice(0, 16);
+// The key is not made from times (a re-render of the same edit moves them, and would bring a hidden hint back): it is the scene,
+// the kind, which stretch of the scene it is, and the held part as a share of the scene, to 0.1.
+const keyOf = (span, kind) => createHash('sha1').update(`${span.sceneId}|${kind}|${span.part ?? 0}|${round1(span.share ?? 1)}`).digest('hex').slice(0, 16);
 
 /**
- * The stills among `spans` ([{ sceneId, line, from, to, type, layout, words, silent }], seconds on the video's clock), the longest
+ * The stills among `spans` ([{ sceneId, line, from, to, share, part, type, layout, words, silent }], seconds on the video's clock; share = the held part of its
+ * scene, 0 to 1; part = which stretch of the scene, from 0), the longest
  * first: [{ key, sceneId, line, from, to, seconds, kind, why }]. A span is a hint only when it is LONGER than its limit.
  */
 export function findStills(spans, rules = PACING) {
@@ -61,26 +63,26 @@ function traits(scene) {
   return { type: 'face', layout: scene.layout ?? null, words: 0 };
 }
 
-/** Each scene's [from, to]: the render's own times when it has them for every scene, else the words said at 2.6 a second. */
+/** Each scene's [from, to] from the render's own times; null unless the render has them for every scene (no guessing from the words). */
 function timeline(scenes, timings) {
   const timed = new Map((Array.isArray(timings?.scenes) ? timings.scenes : []).filter((t) => Number.isFinite(t?.start) && Number.isFinite(t?.end) && t.end > t.start).map((t) => [t.sceneId, t]));
-  if (scenes.length && scenes.every((s) => timed.has(s.id))) return scenes.map((s) => ({ from: timed.get(s.id).start, to: timed.get(s.id).end }));
-  let at = 0;
-  return scenes.map((s) => {
-    const from = at;
-    at += countWords([s.narration ?? '']) / WORDS_PER_SECOND;
-    return { from, to: at };
-  });
+  if (!scenes.length || !scenes.every((s) => timed.has(s.id))) return null;
+  return scenes.map((s) => ({ from: timed.get(s.id).start, to: timed.get(s.id).end }));
 }
 
-/** The spans of a script: one per scene, split where the render cut inside it. `line` is the scene's place in the script (1, 2, 3 ...). */
+/**
+ * The spans of a script: one per scene, split where the render cut inside it, or null when the render does not time every scene.
+ * `line` is the scene's place in the script (1, 2, 3 ...). Times are on the current version's rendered video, which is what the Edit
+ * player plays.
+ */
 export function spansOf(pkg, timings) {
   const scenes = pkg?.scenes ?? [];
   const times = timeline(scenes, timings);
+  if (!times) return null;
   const cuts = (Array.isArray(timings?.cutTimes) ? timings.cutTimes : []).filter(Number.isFinite).sort((a, b) => a - b);
   return scenes.flatMap((scene, i) => {
     const { from, to } = times[i];
     const edges = [from, ...cuts.filter((t) => t > from && t < to), to];
-    return edges.slice(1).map((end, k) => ({ sceneId: scene.id, line: i + 1, from: edges[k], to: end, silent: false, layout: null, ...traits(scene) }));
+    return edges.slice(1).map((end, k) => ({ sceneId: scene.id, line: i + 1, from: edges[k], to: end, part: k, share: (end - edges[k]) / (to - from), silent: false, layout: null, ...traits(scene) }));
   });
 }

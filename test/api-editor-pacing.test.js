@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import { Readable } from 'node:stream';
 import { freshDb, settingsFor } from './helpers.js';
 import { seedItem } from './p1b-fixtures.js';
+import { addVersion } from '../src/content/store.js';
 import { createRouter, createGuard, fail } from '../src/web/http.js';
 import * as phoneModule from '../src/web/phone.js';
 import { SESSION_COOKIE } from '../src/web/session.js';
@@ -41,12 +42,14 @@ async function call(router, method, url, body, { phone = false } = {}) {
   return reply;
 }
 
+const addRender = (db, item, version, scenes, id, status, at) => db.run('INSERT INTO renders (id, content_id, version_id, status, timings_json, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, item.id, version.id, status, JSON.stringify({ scenes, cutTimes: [] }), at);
+
 /** A video of five scenes (hook, s1, s2, s3, cta) with a finished render whose scene times we choose. */
-function setup({ on = true, times = [[0, 3], [3, 12], [12, 15], [15, 26], [26, 28]], db = freshDb('pacing-api') } = {}) {
+function setup({ on = true, render = true, times = [[0, 3], [3, 12], [12, 15], [15, 26], [26, 28]], db = freshDb('pacing-api') } = {}) {
   const settings = settingsFor(db);
   const { item, version } = seedItem(db, settings);
   const scenes = version.package.scenes.map((s, i) => ({ sceneId: s.id, start: times[i][0], end: times[i][1] }));
-  db.run("INSERT INTO renders (id, content_id, version_id, status, timings_json, created_at) VALUES ('rnd_1', ?, ?, 'succeeded', ?, ?)", item.id, version.id, JSON.stringify({ scenes, cutTimes: [] }), new Date().toISOString());
+  if (render) addRender(db, item, version, scenes, 'rnd_1', 'succeeded', new Date().toISOString());
   let current = withFlag(settings, on);
   const router = createRouter();
   if (registerEditorPacing) registerEditorPacing(router, { db, getSettings: () => current });
@@ -124,6 +127,48 @@ test('GET: 5 hints show 3 and say 2 are hidden; a dismissed hint is not counted 
   assert.equal(second.hints.length, 3, 'the next one fills the list');
   assert.equal(second.hidden, 1, 'dismissed hints are not hidden ones');
   assert.ok(!second.hints.some((h) => h.key === first.hints[0].key));
+});
+
+test('GET: no successful render of the current version answers { hints: [], needsRender: true }, never a guess from the words', async () => {
+  const none = setup({ render: false });
+  assert.deepEqual((await none.get()).body.data, { hints: [], hidden: 0, canWrite: true, needsRender: true });
+  assert.deepEqual((await none.get({ phone: true })).body.data, { hints: [], hidden: 0, canWrite: false, needsRender: true });
+  const failed = setup({ render: false });
+  const scenes = failed.version.package.scenes.map((s, i) => ({ sceneId: s.id, start: i * 10, end: i * 10 + 9 }));
+  addRender(failed.db, failed.item, failed.version, scenes, 'rnd_f', 'failed', new Date().toISOString());
+  assert.equal((await failed.get()).body.data.needsRender, true, 'a failed render does not count');
+  const partial = setup({ render: false });
+  addRender(partial.db, partial.item, partial.version, scenes.slice(0, 2), 'rnd_p', 'succeeded', new Date().toISOString());
+  assert.equal((await partial.get()).body.data.needsRender, true, 'a render with no time for some scene does not count');
+  const old = setup();
+  addVersion(old.db, old.item.id, { ...old.version.package, scenes: old.version.package.scenes.map((x, i) => (i === 1 ? { ...x, narration: x.narration + ' again' } : x)) }, { createdBy: 'test' });
+  assert.equal((await old.get()).body.data.needsRender, true, 'a render of another version does not count');
+  assert.equal(rows(none.db, none.item.id).length, 0, 'nothing is written');
+});
+
+test('GET: with a render the answer has no needsRender field; with the switch off a missing render is still the off 404', async () => {
+  const f = setup();
+  assert.equal(Object.hasOwn((await f.get()).body.data, 'needsRender'), false);
+  const off = setup({ on: false, render: false });
+  assert.equal((await off.get()).body.error.message, OFF_MESSAGE);
+});
+
+test('POST dismiss: with no render of this version no hint exists, so the dismiss is a 404 and writes nothing', async () => {
+  const f = setup({ render: false });
+  assert.equal((await f.dismiss({ key: 'anything', reason: 'not_now' })).status, 404);
+  assert.equal(rows(f.db, f.item.id).length, 0);
+});
+
+test('a hint dismissed with "always hide" stays hidden after a re-render of the same edit with every time shifted 0.6 s', async () => {
+  const f = setup();
+  const first = (await f.get()).body.data.hints;
+  assert.equal(first.length, 2);
+  await f.dismiss({ key: first[0].key, reason: 'meant_still' });
+  const shifted = f.version.package.scenes.map((s, i) => ({ sceneId: s.id, start: [0, 3, 12, 15, 26][i] + 0.6, end: [3, 12, 15, 26, 28][i] + 0.6 }));
+  addRender(f.db, f.item, f.version, shifted, 'rnd_2', 'succeeded', new Date(Date.now() + 60000).toISOString());
+  const after = (await f.get()).body.data.hints;
+  assert.deepEqual(after.map((h) => h.sceneId), [first[1].sceneId], 'the dismissed one is still hidden, the other one still shows');
+  assert.notEqual(after[0].from, first[1].from, 'control: the new render really has other times');
 });
 
 // ---- on: the dismissal ----

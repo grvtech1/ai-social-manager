@@ -13,7 +13,8 @@ import { insertPanelView } from '../public/v5/features/edit/insert-panel.view.js
 import { previewView } from '../public/v5/features/edit/preview.view.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from '../public/v5/features/edit/edit.view.js';
 import { pacingView } from '../public/v5/features/edit/pacing.view.js';
-import { takeTimeAt } from '../public/v5/features/edit/pacing.model.js';
+import { takeTimeAt, keepFailure } from '../public/v5/features/edit/pacing.model.js';
+import { focusKey } from '../public/v5/features/edit/controls.model.js';
 import { boardView } from '../public/v5/features/home/home.view.js';
 import { postTopView } from '../public/v5/features/post/post.view.js';
 import { PKG, TAKE, RULES, WORDS, deepFreeze } from './v5-edit-fixture.js';
@@ -397,4 +398,44 @@ test('the first kept word at or after a hint time gives the take time "Show me w
   assert.equal(takeTimeAt(doc, clock, 0), kept[0].start);
   assert.equal(takeTimeAt(doc, clock, clock.starts[kept[1].i]), kept[1].start);
   assert.equal(takeTimeAt(doc, clock, clock.end + 100), null, 'past the end: nothing to seek to');
+});
+
+// ---- P10 E2 review fixes ----
+
+test('no render of this version yet: one plain line, no hints, no buttons; the empty-state line is not used', () => {
+  for (const canWrite of [true, false]) {
+    const out = panel({ hints: [], needsRender: true, canWrite });
+    assert.ok(out.includes('Make this version of the video to see pacing hints.'));
+    assert.ok(!out.includes('No pacing hints.'), 'it is not an empty list');
+    assert.doesNotMatch(out, /<button|Change this at the laptop/);
+  }
+  assert.ok(!panel().includes('Make this version'), 'with a render the line is not drawn');
+});
+
+test('the held time is rounded UP to a whole second, so it never reads as exactly the limit', () => {
+  assert.match(panel({ hints: [H(1, { seconds: 5.4, from: 3, to: 8.4 })] }), /does not change for 6 s/);
+  assert.match(panel({ hints: [H(1, { seconds: 6, from: 14, to: 20 })] }), /does not change for 6 s/);
+  assert.match(panel({ hints: [H(1, { seconds: 5.1, from: 0, to: 5.1 })] }), /does not change for 6 s/);
+  assert.match(panel({ hints: [H(1, { line: null, seconds: 7.2, from: 0, to: 7.2 })] }), /does not change for 8 s/);
+});
+
+test('a spot that is not in the video has its own plain sentence', () => {
+  assert.equal(STRINGS.pacing.notInVideo, 'This part is not in the video now.');
+  assert.ok(panel({ error: STRINGS.pacing.notInVideo }).includes('This part is not in the video now.'));
+});
+
+test('a failed keep: any 404 and the phone refusal show the server\'s own sentence (a 404 also re-reads the list); other failures say could not save', () => {
+  assert.deepEqual(keepFailure({ status: 404, code: 'pacing_off', message: 'Pacing hints are switched off.' }), { error: 'Pacing hints are switched off.', reread: true });
+  assert.deepEqual(keepFailure({ status: 404, code: 'not_found', message: 'That hint was not found.' }), { error: 'That hint was not found.', reread: true });
+  assert.deepEqual(keepFailure({ status: 403, code: 'laptop_only', message: 'Dismiss hints at the laptop.' }), { error: 'Dismiss hints at the laptop.', reread: false });
+  assert.deepEqual(keepFailure({ status: 500, message: 'disk full' }), { error: STRINGS.pacing.saveFailed, reread: false });
+  assert.deepEqual(keepFailure(new Error('network')), { error: STRINGS.pacing.saveFailed, reread: false });
+});
+
+test('the focus survives a redraw of the pacing panel: its buttons have a focus key', () => {
+  const el = (dataset, tagName = 'BUTTON') => ({ dataset, tagName });
+  assert.equal(focusKey(el({ pseek: 'k3' })), '[data-pseek="k3"]');
+  assert.equal(focusKey(el({ pdismiss: 'k3', reason: 'need_time' })), '[data-pdismiss="k3"][data-reason="need_time"]');
+  assert.equal(focusKey(el({ w: '4' })), '[data-w="4"]', 'the keys that were there still work');
+  assert.equal(focusKey({ dataset: {}, id: 'e-cleanup' }), '#e-cleanup');
 });

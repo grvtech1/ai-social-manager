@@ -24,8 +24,8 @@ import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from './edit.view.js';
 import { pacingView } from './pacing.view.js';
-import { takeTimeAt } from './pacing.model.js';
-import { focusTarget, mixCommand, placeCommand } from './controls.model.js';
+import { keepFailure, takeTimeAt } from './pacing.model.js';
+import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
 
 const E = STRINGS.edit;
 const ID = /^[\w-]{1,80}$/;
@@ -34,14 +34,6 @@ const OWN_SPACE = 'button, a, input, textarea, select, [role="button"], [content
 const why = (err) => [err?.message ?? String(err), err?.hint].filter(Boolean).join(' ');
 const plainPage = (text) => String(html`<div class="wrap edit-page"><div class="board-state" role="alert"><span>${text}</span><a class="btn sm" href="#/home">${E.back}</a></div></div>`);
 const STATE_PAGE = String(html`<div class="wrap edit-page"><div id="e-top"></div><div id="e-state"></div></div>`);
-/** A stable key for the focused control, so a redraw can put the focus back on it. */
-const focusKey = (el) => {
-  const d = el?.dataset ?? {};
-  for (const k of ['w', 'tab', 'look', 'goline', 'cap', 'offer', 'place', 'mix']) if (k in d) return `[data-${k}="${d[k]}"]`;
-  if ('ins' in d) return `${el.tagName === 'BUTTON' ? 'button' : ''}[data-ins="${d.ins}"]`;
-  return el?.id ? `#${el.id}` : null;
-};
-
 export async function mount(view, route) {
   const id = route.rest[0];
   if (!id || !ID.test(id)) {
@@ -106,7 +98,7 @@ export async function mount(view, route) {
   const drawDoc = () => into('#e-doc', docView(doc, { tab: ui.tab, clock, selected: selected(), focusLine: ui.focusLine, offer: ui.offer, error: ui.docError, locked: s.draft.stale }));
   const drawTimeline = () => into('#e-tline', timelineView({ doc, seconds: s.take.seconds, takeId: s.take.id, peaks: ui.peaks, selected: selected() }));
   const drawPanel = () => into('#e-ins', insertPanelView({ doc, clock, selected: selected() }));
-  const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.url), stale: s.draft.stale, ...paceState })); };
+  const drawPace = () => { if (pace) into('#e-pace', pacingView({ ...pace, ready: Boolean(player) && Boolean(s.take?.proxyUrl ?? s.take?.url), stale: s.draft.stale, ...paceState })); };
   const drawEdit = () => { drawTop(); drawHead(); drawBands(); drawPace(); drawMeta(); drawDoc(); drawTimeline(); drawPanel(); };
   // Preview this section changes in parts: the same button (busy = aria-disabled, so it keeps the focus), the same status
   // line (only its words, so a screen reader reads each one) and the section, redrawn only when the section changes.
@@ -189,7 +181,9 @@ export async function mount(view, route) {
       pace = await calls.pacing(id).catch(() => ({ ...pace, hints: pace.hints.filter((h) => h.key !== key) }));
       paceState = { busyKey: null, error: '' };
     } catch (err) {
-      paceState = { busyKey: null, error: err?.code === 'laptop_only' ? err.message : STRINGS.pacing.saveFailed };
+      const failed = keepFailure(err); // a 404: the switch went off or the hint is gone, so read the list again
+      if (failed.reread) pace = await calls.pacing(id).catch(() => pace);
+      paceState = { busyKey: null, error: failed.error };
     }
     if (here()) drawPace();
   }
@@ -306,7 +300,11 @@ export async function mount(view, route) {
     const t = ev.target.closest('button, [data-ins], [data-seek]');
     if (!t) return;
     const d = t.dataset;
-    if ('pseek' in d) { const at = takeTimeAt(doc, clock, pace?.hints.find((h) => h.key === d.pseek)?.from); if (at !== null && player) player.seek(at); return; }
+    if ('pseek' in d) {
+      const at = takeTimeAt(doc, clock, pace?.hints.find((h) => h.key === d.pseek)?.from);
+      if (at === null) { paceState = { busyKey: null, error: STRINGS.pacing.notInVideo }; drawPace(); } else player?.seek(at);
+      return;
+    }
     if ('pdismiss' in d) return keepHint(d.pdismiss, d.reason);
     if ('w' in d) {
       const i = Number(d.w);

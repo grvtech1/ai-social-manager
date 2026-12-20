@@ -48,15 +48,30 @@ test('an intentional silence is never flagged', () => {
   assert.deepEqual(findStills([span({ from: 0, to: 30, silent: true })]), []);
 });
 
-test('each hint names a kind and a why; the key is stable and changes with the scene, the kind or the span', () => {
-  const [a] = findStills([span({ sceneId: 's2', from: 3, to: 11 })]);
+test('each hint names a kind and a why; the key is stable and changes with the scene, the kind, the part or the held share of the scene', () => {
+  const [a] = findStills([span({ sceneId: 's2', from: 3, to: 11, share: 0.5 })]);
   assert.ok(['cut', 'new picture', 'crop', 'reveal'].includes(a.kind), a.kind);
   assert.equal(typeof a.why, 'string');
-  assert.equal(findStills([span({ sceneId: 's2', from: 3, to: 11 })])[0].key, a.key, 'the same span gives the same key');
-  for (const other of [span({ sceneId: 's3', from: 3, to: 11 }), span({ sceneId: 's2', from: 3, to: 12 }), span({ sceneId: 's2', from: 3, to: 11, type: 'picture' })]) {
+  assert.equal(findStills([span({ sceneId: 's2', from: 3, to: 11, share: 0.5 })])[0].key, a.key, 'the same span gives the same key');
+  for (const other of [span({ sceneId: 's3', from: 3, to: 11, share: 0.5 }), span({ sceneId: 's2', from: 3, to: 11, share: 0.8 }), span({ sceneId: 's2', from: 3, to: 11, share: 0.5, type: 'picture' }), span({ sceneId: 's2', from: 3, to: 11, share: 0.5, part: 1 })]) {
     assert.notEqual(findStills([other])[0].key, a.key);
   }
-  assert.equal(findStills([span({ sceneId: 's2', from: 3.02, to: 11.04 })])[0].key, a.key, 'the span is rounded, so a tiny shift keeps the key');
+  assert.equal(findStills([span({ sceneId: 's2', from: 3.02, to: 11.04, share: 0.52 })])[0].key, a.key, 'the share is rounded to 0.1, so a tiny shift keeps the key');
+});
+
+test('the key is not made from the times: a re-render of the same edit with every time shifted 0.6 s keeps every key', () => {
+  const pkg = { scenes: [scene('s1'), scene('s2'), scene('s3')] };
+  const shifted = (by) => ({ scenes: timings().scenes.map((t) => ({ ...t, start: t.start + by, end: t.end + by })), cutTimes: [4 + by] });
+  const keys = (t) => findStills(spansOf(pkg, t)).map((h) => [h.sceneId, h.key]).sort();
+  assert.equal(keys({ ...timings(), cutTimes: [4] }).length, 1);
+  assert.deepEqual(keys(shifted(0.6)), keys(shifted(0)));
+});
+
+test('two stills of one scene (a cut in the middle of a long scene) get two different keys', () => {
+  const pkg = { scenes: [scene('s1')] };
+  const hints = findStills(spansOf(pkg, { scenes: [{ sceneId: 's1', start: 0, end: 24 }], cutTimes: [12] }));
+  assert.equal(hints.length, 2);
+  assert.notEqual(hints[0].key, hints[1].key);
 });
 
 test('the longest stills come first; no hint carries a field named score or quota', () => {
@@ -101,14 +116,13 @@ test('spansOf: a motion card counts its own words (a long card with few words is
   assert.deepEqual(findStills(spansOf({ scenes: [few, many] }, t)).map((h) => h.sceneId), ['s1']);
 });
 
-test('spansOf: without render timings the length comes from the words said (2.6 a second), one scene after the other', () => {
+test('spansOf: with no render times for every scene there are no spans at all (null): times are never guessed from the words', () => {
   const words = (n) => Array.from({ length: n }, (_, i) => `w${i}`).join(' ');
   const pkg = { scenes: [scene('s1', { narration: words(5) }), scene('s2', { narration: words(26) })] };
-  const spans = spansOf(pkg, null);
-  assert.equal(spans.length, 2);
-  assert.ok(Math.abs(spans[0].to - 5 / 2.6) < 0.01);
-  assert.ok(Math.abs(spans[1].from - spans[0].to) < 0.001 && Math.abs(spans[1].to - (5 + 26) / 2.6) < 0.01);
-  assert.deepEqual(findStills(spans).map((h) => h.sceneId), ['s2'], '26 words = 10 s of one face');
+  assert.equal(spansOf(pkg, null), null);
+  assert.equal(spansOf(pkg, {}), null);
+  assert.equal(spansOf(pkg, { scenes: [{ sceneId: 's1', start: 0, end: 3 }], cutTimes: [] }), null, 'one scene has no time');
+  assert.notEqual(spansOf(pkg, { scenes: [{ sceneId: 's1', start: 0, end: 3 }, { sceneId: 's2', start: 3, end: 14 }] }), null, 'control: times for both scenes');
 });
 
 test('the row number is the one the Script screen draws for the same line', () => {
@@ -116,7 +130,7 @@ test('the row number is the one the Script screen draws for the same line', () =
   const settings = settingsFor(db);
   const { item, version } = seedItem(db, settings);
   const pkg = version.package;
-  const spans = spansOf(pkg, null);
+  const spans = spansOf(pkg, { scenes: pkg.scenes.map((s, i) => ({ sceneId: s.id, start: i, end: i + 1 })) });
   const answer = looksView({ db, settings, dataDir: process.env.ASM_DATA_DIR }, item.id, { canWrite: true });
   const script = fromLooks(answer);
   assert.equal(spans.length, script.lines.length);
