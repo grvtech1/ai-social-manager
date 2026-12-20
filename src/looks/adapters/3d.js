@@ -81,6 +81,10 @@ function statusOf(db, shot, known = {}) {
   const master = known.mode === 'master';
   const row = jobOf(jobs, shot, master ? 'master' : 'preview');
   if (!row) return status();
+  return master ? Object.freeze({ ...statusOfRow(db, shot, row, known, master), jobId: row.id }) : statusOfRow(db, shot, row, known, master); // a master's answer names its job (the Save button sends it)
+}
+
+function statusOfRow(db, shot, row, known, master) {
   switch (row.status) {
     case 'queued': return status({ state: 'queued', ...place(known.queue ?? heavyQueue(db), row, shot.contentId) });
     case 'running': return status({ state: 'making', progress: jobDetail(db, row).progress?.percent ?? null });

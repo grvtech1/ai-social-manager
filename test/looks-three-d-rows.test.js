@@ -217,7 +217,7 @@ function masterLine(shots, lineId) {
   assert.ok(shot.master, 'the 3D line has no "master" key');
   return shot;
 }
-const MASTER_KEYS = ['bytes', 'error', 'position', 'progress', 'state'];
+const MASTER_KEYS = ['bytes', 'error', 'jobId', 'position', 'progress', 'state'];
 
 /** A master job on the spec of the preview `job`, queued by hand: the same payload with no range. */
 function masterOf(w, preview) {
@@ -368,11 +368,11 @@ test('the switch is off: a preview made for other words of the line is no previe
 });
 
 test('a master that is queued: the line keeps its ready preview and gains master.state "queued" with its place; nothing else of the master is set', (t) => {
-  const { w } = withMaster(t);
+  const { w, master } = withMaster(t);
   const s1 = masterLine(w.overlay(), 's1');
   assert.equal(s1.state, 'ready', 'the preview is read as before');
   assert.deepEqual(Object.keys(s1.master).sort(), MASTER_KEYS);
-  assert.deepEqual({ ...s1.master }, { state: 'queued', position: 1, progress: null, bytes: null, error: null });
+  assert.deepEqual({ ...s1.master }, { state: 'queued', position: 1, progress: null, bytes: null, error: null, jobId: master.id });
   assert.equal(s1.saved, null);
   assert.ok(Object.isFrozen(s1.master));
 });
@@ -392,7 +392,7 @@ test('a master that succeeded: master.state "ready" with its bytes and no previe
   const { w, preview, master } = withMaster(t);
   const { bytes } = await finishMasterRow(w, master);
   const s1 = masterLine(w.overlay(), 's1');
-  assert.deepEqual({ ...s1.master }, { state: 'ready', position: null, progress: null, bytes, error: null });
+  assert.deepEqual({ ...s1.master }, { state: 'ready', position: null, progress: null, bytes, error: null, jobId: master.id });
   assert.ok(bytes > 1000);
   assert.deepEqual([s1.state, s1.previewUrl], ['ready', `/api/engine-reels/preview/${preview.id}`], 'the preview keeps its own address');
   assert.doesNotMatch(JSON.stringify(s1.master), /preview|[A-Za-z]:[\\/]/);
@@ -421,13 +421,50 @@ test('a master that failed: master.state "failed" with a plain message and a fix
   assert.equal(s1.error, null);
 });
 
+test('master.jobId is the id of the master job the state comes from, in every state, and null when the line has no master job (S4a fix 10)', real, async (t) => {
+  const { w, preview, master } = withMaster(t);
+  const idNow = () => masterLine(w.overlay(), 's1').master.jobId;
+  assert.equal(idNow(), master.id, 'queued');
+  assert.notEqual(idNow(), preview.id, 'never the preview job');
+  claimNext(w.db, 'w', 60_000);
+  assert.equal(idNow(), master.id, 'making');
+  w.db.run("UPDATE jobs SET status = 'paused' WHERE id = ?", master.id);
+  assert.equal(idNow(), master.id, 'paused');
+  w.db.run("UPDATE jobs SET status = 'failed', last_error = 'The engine stopped.' WHERE id = ?", master.id);
+  assert.equal(idNow(), master.id, 'failed');
+  const { target } = await finishMasterRow(w, master);
+  assert.equal(idNow(), master.id, 'ready');
+  fs.rmSync(target);
+  assert.equal(masterLine(w.overlay(), 's1').master.state, 'gone');
+  assert.equal(idNow(), master.id, 'gone');
+  w.db.run("UPDATE jobs SET status = 'cancelled' WHERE id = ?", master.id);
+  const none = masterLine(w.overlay(), 's1').master;
+  assert.deepEqual([none.state, none.jobId], ['none', null], 'no master job (a cancelled one is not one)');
+});
+
+test('master.jobId is the job\'s id also when a saved shot of the words now makes master.state "saved"; with the switch off there is no master key at all (S4a fix 10)', real, async (t) => {
+  const { w, master } = withMaster(t);
+  await plantSaved(t, w);
+  const s1 = masterLine(w.overlay({ lines: seconds1(w) }), 's1');
+  assert.deepEqual([s1.master.state, s1.master.jobId], ['saved', master.id]);
+  assert.equal('master' in ofLine(w.overlay({ lines: seconds1(w), settings: {} }), 's1'), false);
+});
+
+test('a failed master\'s error is { message, fix } and the job row keeps no error code, so none is sent (S4a fix 10: the code is lost in queue.fail, which stores message + hint only)', (t) => {
+  const { w, master } = withMaster(t);
+  w.db.run("UPDATE jobs SET status = 'failed', last_error = ? WHERE id = ?", 'Not enough free memory to render (900 MB free, needs 2000 MB). Close other programs. — Close other programs to free memory.', master.id);
+  const s1 = masterLine(w.overlay(), 's1');
+  assert.deepEqual(Object.keys(s1.master.error).sort(), ['fix', 'message']);
+  assert.equal(s1.master.jobId, master.id);
+});
+
 test('a 3D line with a preview and no master job has master.state "none" and saved null; a Text card line has neither key', (t) => {
   const w = world(t);
   const { job } = w.begin();
   w.finish(job);
   const out = w.overlay({ settings: ON }); // the switch is on (review fix, HIGH 1)
   const s1 = masterLine(out, 's1');
-  assert.deepEqual({ ...s1.master }, { state: 'none', position: null, progress: null, bytes: null, error: null });
+  assert.deepEqual({ ...s1.master }, { state: 'none', position: null, progress: null, bytes: null, error: null, jobId: null });
   assert.equal(s1.saved, null);
   assert.deepEqual(Object.keys(ofLine(out, 's2')).sort(), Object.keys(w.baseShots.find((s) => s.lineId === 's2')).sort(), 'a line that is not 3D is returned as it was');
 });

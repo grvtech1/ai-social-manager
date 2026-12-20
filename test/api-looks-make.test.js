@@ -22,7 +22,7 @@ import { registerPreflight, PREFLIGHT_CACHE_MS } from '../src/web/api-preflight.
 import { quiet } from './p1b-fixtures.js';
 import { recordingVideo } from './editor-ai-pass-helpers.js';
 import { OK_CHECKS, SIGNAL_DEPS, setupScript, approvalState } from './looks-make-helpers.js';
-import { callRoute, finishMaster, finishPreview, plantSaved, queueShotJob, real, routesOf, setLook, world3d } from './looks-master-helpers.js';
+import { callRoute, finishMaster, finishPreview, plantSaved, queueShotJob, real, routesOf, setLook, setStatus, world3d } from './looks-master-helpers.js';
 
 const STALE = 'The looks changed in another window. Reload.';
 
@@ -552,7 +552,7 @@ test('server.js registers the routes with the shared 60-second preflight answer'
 // ---- S4a (C1): the names the Make screen reads for the full-size shot, over the real route -----------------------------------------------------------
 // shotPromotion (boolean, beside canWrite) and, on each 3D shot that has its preview state, master { state, position, progress, bytes, error } and saved.
 
-const MASTER_KEYS = ['bytes', 'error', 'position', 'progress', 'state'];
+const MASTER_KEYS = ['bytes', 'error', 'jobId', 'position', 'progress', 'state'];
 /** The preview file of a succeeded preview job where the preview route (and the Make read) look for it: the scratch folder of the world. */
 function putPreviewFile(w, entry, result) {
   const target = path.join(w.scratch, entry.reelId, ...result.previewFile.split('/'));
@@ -568,12 +568,12 @@ test('GET /make: shotPromotion is a boolean that follows the switch (default fal
   assert.equal((await on.get('/make', { phone: true })).body.data.shotPromotion, true, 'the phone reads the switch too');
 });
 
-test('GET /make: a 3D line with its preview ready and a master queued sends master { state, position, progress, bytes, error } and saved, beside the preview\'s own fields', async (t) => {
+test('GET /make: a 3D line with its preview ready and a master queued sends master { state, position, progress, bytes, error, jobId } and saved, beside the preview\'s own fields', async (t) => {
   const w = world3d(t);
   setLook(w, 's1', '3d');
   const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
   putPreviewFile(w, preview, finishPreview(w, preview));
-  queueShotJob(w, { mode: 'master', status: 'queued' });
+  const master = queueShotJob(w, { mode: 'master', status: 'queued' });
   const reply = await callRoute(routesOf(w), 'GET', `/api/content/${w.item.id}/make`);
   assert.equal(reply.status, 200);
   const d = reply.body.data;
@@ -582,7 +582,7 @@ test('GET /make: a 3D line with its preview ready and a master queued sends mast
   assert.equal(s1.state, 'ready', 'the preview fields are as before');
   assert.equal(s1.previewUrl, `/api/engine-reels/preview/${preview.job.id}`);
   assert.deepEqual(Object.keys(s1.master).sort(), MASTER_KEYS);
-  assert.deepEqual({ ...s1.master }, { state: 'queued', position: 1, progress: null, bytes: null, error: null });
+  assert.deepEqual({ ...s1.master }, { state: 'queued', position: 1, progress: null, bytes: null, error: null, jobId: master.job.id });
   assert.equal(s1.saved, null);
   assert.ok(d.shots.filter((s) => s.look !== '3d').every((s) => !('master' in s)), 'a line that is not 3D has no master');
 });
@@ -616,6 +616,23 @@ test('GET /make with the switch off: a 3D line that already has a saved shot sen
   assert.doesNotMatch(JSON.stringify(s1), /[A-Za-z]:[\\/]/, 'no path reaches the screen');
 });
 
+test('GET /make: master.jobId is the master job\'s id (queued, then failed with its plain message and no error code), and null while the line has no master job (S4a fix 10)', real, async (t) => {
+  const w = world3d(t);
+  setLook(w, 's1', '3d');
+  const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
+  putPreviewFile(w, preview, finishPreview(w, preview));
+  const board = async () => (await callRoute(routesOf(w), 'GET', `/api/content/${w.item.id}/make`)).body.data.shots.find((s) => s.lineId === 's1');
+  assert.deepEqual([(await board()).master.state, (await board()).master.jobId], ['none', null]);
+  const master = queueShotJob(w, { mode: 'master', status: 'queued' });
+  const queued = await board();
+  assert.deepEqual([queued.master.state, queued.master.jobId], ['queued', master.job.id]);
+  setStatus(w, master.job.id, 'failed');
+  w.db.run('UPDATE jobs SET last_error = ? WHERE id = ?', 'Not enough free memory to render. Close other programs.', master.job.id);
+  const failed = await board();
+  assert.deepEqual([failed.master.state, failed.master.jobId], ['failed', master.job.id]);
+  assert.deepEqual(Object.keys(failed.master.error).sort(), ['fix', 'message']);
+});
+
 test('GET /make: a master already saved to the line sends saved as { verdict, reason } of the reader (verified), and master.state "saved"', real, async (t) => {
   // The first line is two words, so the board's length for it is under a second and the shot is the 1 s minimum: the 1 s test master fits it, whatever the script's pace.
   const w = world3d(t, { mutate: (p) => ({ ...p, scenes: p.scenes.map((s, i) => (i === 0 ? { ...s, narration: 'Hello there.' } : s)) }) });
@@ -628,5 +645,6 @@ test('GET /make: a master already saved to the line sends saved as { verdict, re
   const s1 = (await callRoute(routesOf(w), 'GET', `/api/content/${w.item.id}/make`)).body.data.shots.find((s) => s.lineId === 's1');
   assert.equal(s1.master.state, 'saved');
   assert.deepEqual({ ...s1.saved }, { verdict: 'verified', reason: null });
+  assert.equal(s1.master.jobId, master.job.id, 'the id of the master job, for the Save button after a reload (S4a fix 10)');
   assert.doesNotMatch(JSON.stringify(s1), /[A-Za-z]:[\\/]/, 'no path reaches the screen');
 });

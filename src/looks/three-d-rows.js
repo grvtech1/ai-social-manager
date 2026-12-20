@@ -10,7 +10,8 @@
 // engineReels.shotPromotion (in `settings`) is exactly true it has both. With the switch off it has `saved` only, and only when the line has a saved shot
 // (of any words): the screen reads "saved present, master absent" as the switch-off case. A line with no saved shot keeps the keys it had. The saved shots
 // of the video are read ONCE for the whole call, and only when some line has a preview (no preview anywhere: no read).
-//   master ={ state: 'none'|'queued'|'making'|'paused'|'ready'|'failed'|'gone'|'saved', position, progress, bytes, error }   the master job of the line's words
+//   master ={ state: 'none'|'queued'|'making'|'paused'|'ready'|'failed'|'gone'|'saved', position, progress, bytes, error, jobId }   the master job of the line's words
+//            (jobId = the id of that job, the one the Save button sends; null while the line has no master job. An error is { message, fix }: the queue keeps no error code)
 //            ('saved' = this line has a saved shot of the words it has now, whatever its verdict below; a saved shot of other words leaves the job's state)
 //   saved  = the reader's verdict { verdict, reason } (shot-manifest.js readShot) of the newest saved shot of this line, or null; the file is looked at (place, size)
 //            but not hashed again here: the sha256 and the facts are the ones recorded when it was saved
@@ -48,7 +49,7 @@ function savedOf(saved, { contentId, lineId, textHash, seconds }) {
 
 const masterOf = (found, { current }) => Object.freeze({
   state: current ? 'saved' : found.state, // a saved shot of the words now wins over the job state; its verdict says whether it still fits. A shot of other words does not
-  position: found.position ?? null, progress: found.progress ?? null, bytes: found.bytes ?? null, error: found.error ?? null,
+  position: found.position ?? null, progress: found.progress ?? null, bytes: found.bytes ?? null, error: found.error ?? null, jobId: found.jobId ?? null, // the master job the state comes from (null: none)
 });
 
 export function withThreeDStates(db, shots, { contentId, versionId, lines, minutesFor, scratchDir, settings, root }) {
