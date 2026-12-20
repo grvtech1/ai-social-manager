@@ -101,6 +101,19 @@ test('spansOf: a long face scene with no cut is one still; a cut inside it split
   assert.deepEqual(findStills(spansOf(pkg, timings([4]))).map((h) => [h.from, h.to]), [[4, 11]], 'a 1 s and a 7 s stretch: only the long one');
 });
 
+test('every hint carries its scene\'s own render start and end (sceneFrom, sceneTo), on the same 0.1 s grid as from, so the first stretch starts exactly where its scene does', () => {
+  const pkg = { scenes: [scene('s1')] };
+  const hints = findStills(spansOf(pkg, { scenes: [{ sceneId: 's1', start: 2.06, end: 26.04 }], cutTimes: [14.04] })).sort((x, y) => x.from - y.from);
+  assert.deepEqual(hints.map((h) => [h.from, h.sceneFrom, h.sceneTo]), [[2.1, 2.1, 26], [14, 2.1, 26]]);
+  assert.equal(findStills([span({ from: 3, to: 11 })])[0].sceneFrom, 3, 'a span with no scene times of its own is its own scene');
+});
+
+test('guard (green before and after): the key does not depend on sceneFrom or sceneTo (a re-render that moves the scene keeps the key)', () => {
+  const [a] = findStills([span({ sceneId: 's2', from: 3, to: 11, sceneFrom: 3, sceneTo: 11 })]);
+  const [b] = findStills([span({ sceneId: 's2', from: 8, to: 16, sceneFrom: 8, sceneTo: 16 })]);
+  assert.ok(a.key && a.key === b.key);
+});
+
 test('spansOf: his own footage, a page with unknown words and a scene with pop-ups are never flagged', () => {
   const pkg = { scenes: [scene('s1', { visual: { type: 'media' } }), scene('s2', { broll: { kind: 'page', assetId: 'a', page: { marks: [], stamps: [] } } }), scene('s3', { beats: [{ word: 'x', text: 'X', kind: 'keyword' }] })] };
   const long = { scenes: [{ sceneId: 's1', start: 0, end: 20 }, { sceneId: 's2', start: 20, end: 40 }, { sceneId: 's3', start: 40, end: 60 }], cutTimes: [] };

@@ -9,6 +9,10 @@
 // video waits for the queue and asks; the upload needs his "This is me" tick; Preview this section (answers stubbed, no
 // worker runs here). Screenshots only when V5_SHOTS_DIR is set:
 // edit-1440.png, edit-1280.png, edit-390.png, edit-notake-1440.png, edit-notake-390.png.
+// P10 E2 (pacing hints, settings.aiEdit.pacingHints, switched on for each case through PUT /api/settings and back off after it): the panel lists a
+// hint at 320, 390 and 1440 px; no render of this version = the needsRender line and no chips; the phone answer (canWrite false, stubbed on the
+// real answer: no phone host here) = chips off and one laptop line; "Always hide" survives a reload; switch off = no panel and no request;
+// "Show me where" seeks the player. PNGs of the panel (e2-pacing-320.png, -390, -1440) only when REEL_SHOTS_DIR is set.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,10 +30,13 @@ import { addVersion, currentVersion } from '../src/content/store.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { settingsFor } from './helpers.js';
 import { FILLED } from './editor-ai-pass-helpers.js';
+import { buildDoc } from '../public/v5/features/edit/doc.model.js';
+import { outputClock, pauseRules } from '../public/v5/features/edit/clock.model.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const SHOTS = process.env.V5_SHOTS_DIR ?? '';
+const PACE_SHOTS = process.env.REEL_SHOTS_DIR ?? '';
 const skip = !locateBrowser() ? 'no browser installed' : !locateFfmpeg() ? 'no ffmpeg' : false;
 const TAKE_SECONDS = Math.ceil(FILLED.at(-1).end + 1);
 const WAIT_REASON = 'Turn on Kaggle in Setup to transcribe your recording.';
@@ -40,6 +47,32 @@ function addTake(db, contentId, { words = null, file }) {
   const meta = { takeLook: { seconds: TAKE_SECONDS }, ...(words ? { transcript: { source: 'Whisper large-v3 on Kaggle', method: 'asr', clock: 'file', words: words.map((w) => ({ ...w })) } } : {}) };
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'recording.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)", id, file, contentId, nowIso(), JSON.stringify(meta));
   return id;
+}
+
+const r2 = (n) => Math.round(n * 100) / 100;
+/** Scene times on the Edit screen's OWN clock (buildDoc + outputClock, as edit.route.js builds them for a draft with no change): each scene from its first line's first kept word. */
+function editClockScenes(pkg, words) {
+  const doc = buildDoc({ pkg, take: { id: pkg.takePlan.lines[0].takeId, words }, rules: pauseRules() });
+  const clock = outputClock(doc, { rules: pauseRules(), speed: 1 });
+  const starts = pkg.scenes.map((s, i) => (i === 0 ? 0 : clock.starts[doc.lines.find((l) => l.id === `${s.id}:1`).words.find((w) => doc.words[w].kept)]));
+  return pkg.scenes.map((s, i) => ({ sceneId: s.id, start: r2(starts[i]), end: r2(starts[i + 1] ?? clock.end) }));
+}
+
+/**
+ * A finished render of the video's current version (synthetic rows, no file). By default each scene is as long as its lines' take pieces joined,
+ * one after the other (no pause cut, no join gap); with `onEditClock` the scene times are the Edit screen's own clock.
+ */
+function addRender(db, contentId, { onEditClock = false } = {}) {
+  const version = currentVersion(db, contentId);
+  let at = 0;
+  const scenes = onEditClock ? editClockScenes(version.package, FILLED) : version.package.scenes.map((s) => {
+    const length = version.package.takePlan.lineChoices.filter((c) => c.lineId.split(':')[0] === s.id).reduce((n, c) => n + (c.end - c.start), 0);
+    const row = { sceneId: s.id, start: r2(at), end: r2(at + length) };
+    at += length;
+    return row;
+  });
+  db.run("INSERT INTO renders (id, content_id, version_id, status, timings_json, created_at) VALUES (?, ?, ?, 'succeeded', ?, ?)", newId('rnd'), contentId, version.id, JSON.stringify({ scenes, cutTimes: [] }), nowIso());
+  return scenes;
 }
 
 /** A recording-first video with his take transcribed and its lines made ("Your edit is ready"). */
@@ -142,6 +175,14 @@ describe('v5 Edit in the browser', { skip }, () => {
     ids.approved = readyVideo(db, settings, file, 'Approved already');
     const own = addVersion(db, ids.approved, currentVersion(db, ids.approved).package, { createdBy: 'owner', note: 'Editor draft applied', actor: 'owner' });
     db.run("INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at) VALUES (?, ?, ?, ?, 'approved', 'owner', ?)", newId('apr'), ids.approved, own.id, own.content_hash, nowIso());
+    // P10 E2: videos with a finished render of their current version (the long stills), and one with no render at all.
+    ids.pace = readyVideo(db, settings, file, 'Long stills video');
+    ids.paceScenes = addRender(db, ids.pace);
+    ids.paceHide = readyVideo(db, settings, file, 'Always hide video');
+    addRender(db, ids.paceHide);
+    ids.paceSync = readyVideo(db, settings, file, 'Seek video');
+    ids.paceSyncScenes = addRender(db, ids.paceSync, { onEditClock: true });
+    ids.paceNoRender = readyVideo(db, settings, file, 'No render video');
     ids.takeFile = file;
     db.close();
     const port = 23900 + Math.floor(Math.random() * 300) * 2;
@@ -695,5 +736,208 @@ describe('v5 Edit in the browser', { skip }, () => {
       await send('Fetch.disable');
     }
     assert.deepEqual(errors, []);
+  });
+
+  // ---- P10 E2: pacing hints ----
+  const PACE_READY = 'document.querySelector("#e-pace .pace-row, #e-pace .line") !== null';
+  const PACE_TEXT = 'document.getElementById("e-pace")?.textContent ?? ""';
+  const ROW = /^Line \d+: the picture does not change for \d+ s \(\d+:\d\d to \d+:\d\d\)\. A closer crop here is one way to add variety\. Your call\.$/;
+  /** The switch, through the app's own settings route (the page's CSRF token); the page must be an app page. */
+  const setPacing = async (on) => {
+    await send('Page.navigate', { url: `${base}/#/home` });
+    await wait('document.readyState === "complete" && document.querySelector("meta[name=csrf-token]") !== null');
+    const status = await evalJs(`fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content }, body: JSON.stringify({ aiEdit: { pacingHints: ${on} } }) }).then((r) => r.status)`);
+    assert.equal(status, 200);
+  };
+  /** Runs fn with the switch on, then puts it back off (the other cases in this file are today's screen). */
+  const withPacing = async (fn) => {
+    await setPacing(true);
+    try { await fn(); } finally { await setPacing(false); }
+  };
+  /** The panel only, as a PNG, when REEL_SHOTS_DIR is set. */
+  const shootPanel = async (name) => {
+    if (!PACE_SHOTS) return;
+    fs.mkdirSync(PACE_SHOTS, { recursive: true });
+    const box = await evalJs('(() => { const r = document.getElementById("e-pace").getBoundingClientRect(); return { x: Math.max(0, r.left + scrollX), y: r.top + scrollY, width: r.width, height: r.height }; })()');
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { ...box, scale: 1 } });
+    fs.writeFileSync(path.join(PACE_SHOTS, name), Buffer.from(shot.data, 'base64'));
+  };
+  /** Answers the page's pacing list as a phone would (canWrite false) on top of the REAL answer: there is no phone host in this test. */
+  const asPhone = async (fn) => {
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/editor/pacing', requestStage: 'Response' }] });
+    const off = browser.cdp.on('Fetch.requestPaused', async (p) => {
+      try {
+        const got = await send('Fetch.getResponseBody', { requestId: p.requestId });
+        const body = JSON.parse(got.base64Encoded ? Buffer.from(got.body, 'base64').toString('utf8') : got.body);
+        const headers = p.responseHeaders.filter((h) => h.name.toLowerCase() !== 'content-length');
+        await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: p.responseStatusCode, responseHeaders: headers, body: Buffer.from(JSON.stringify({ ...body, data: { ...body.data, canWrite: false } })).toString('base64') });
+      } catch { send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {}); }
+    });
+    try { await fn(); } finally { off(); await send('Fetch.disable'); }
+  };
+  const paceApi = (id) => evalJs(`fetch("/api/content/${id}/editor/pacing").then((r) => r.json()).then((j) => j.data)`);
+
+  for (const [width, height] of [[320, 700], [390, 844], [1440, 900]]) {
+    it(`pacing hints on, a render of this version with a long still: the panel lists the hint at ${width} px`, async () => {
+      await withPacing(async () => {
+        await openEdit(ids.pace, width, height, PACE_READY);
+        await wait('document.querySelector("#e-pace [data-pseek]:not([disabled])") !== null');
+        assert.equal(await evalJs('document.getElementById("e-pace").previousElementSibling?.id'), 'e-bands', 'right under the notice bands');
+        assert.equal(await evalJs('document.querySelector("#e-pace h2").textContent'), 'Pacing hints');
+        const rows = await evalJs('[...document.querySelectorAll("#e-pace .pace-row .pace-text")].map((p) => p.textContent)');
+        assert.ok(rows.length >= 1 && rows.length <= 3, `1 to 3 hints, got ${rows.length}`);
+        for (const r of rows) assert.match(r, ROW);
+        assert.deepEqual(await evalJs('[...document.querySelectorAll("#e-pace .pace-row:first-child [data-pdismiss]")].map((b) => b.textContent.trim())'), ['Not now (hide 3 days)', 'It is meant to be still (always hide)', 'People need time to read it (always hide)']);
+        assert.equal(await evalJs('[...document.querySelectorAll("#e-pace .pace-row:first-child [data-pdismiss]")].every((b) => !b.disabled)'), true, 'the laptop can keep it as it is');
+        assert.equal(await evalJs(`(${PACE_TEXT}).includes("Change this at the laptop")`), false, 'no phone line on the laptop');
+        assert.equal(await evalJs('document.documentElement.scrollWidth <= innerWidth'), true, 'no sideways scroll');
+        const past = await evalJs(`[...document.querySelectorAll("#e-pace, #e-pace *")].filter((e) => e.getClientRects().length && (e.getBoundingClientRect().right > ${width} + 0.5 || e.getBoundingClientRect().left < -0.5)).map((e) => e.tagName + "." + e.className)`);
+        assert.deepEqual(past, [], 'nothing past the screen edge');
+        const clipped = await evalJs('[...document.querySelectorAll("#e-pace button")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.textContent.trim())');
+        assert.deepEqual(clipped, [], 'no cut button');
+        const small = await evalJs('[...document.querySelectorAll("#e-pace button")].filter((b) => b.getBoundingClientRect().height < 44).map((b) => b.textContent.trim())');
+        assert.deepEqual(small, [], 'every button at least 44 px tall');
+        assert.equal(await evalJs('document.querySelectorAll("[style]").length'), 0, 'no style attribute');
+        assert.deepEqual(await evalJs(VIOLET), [], 'no violet');
+        assert.deepEqual(await evalJs('window.__csp'), []);
+        await shootPanel(`e2-pacing-${width}.png`);
+        assert.deepEqual(errors, []);
+      });
+    });
+  }
+
+  it('pacing hints on, no render of this version: the panel says to make the video; no hint, no chip', async () => {
+    await withPacing(async () => {
+      await openEdit(ids.paceNoRender, 1440, 900, PACE_READY);
+      assert.equal(await evalJs('document.querySelector("#e-pace .line")?.textContent'), 'Make this version of the video to see pacing hints.');
+      assert.equal(await evalJs('document.querySelectorAll("#e-pace .pace-row, #e-pace [data-pdismiss], #e-pace [data-pseek]").length'), 0);
+      assert.equal(await evalJs(`(${PACE_TEXT}).includes("No pacing hints.")`), false, 'not the "nothing stays still" line');
+      assert.equal((await paceApi(ids.paceNoRender)).needsRender, true);
+      assert.deepEqual(errors, []);
+    });
+  });
+
+  it('pacing hints on a phone (390): the chips are off, "Change this at the laptop" shows once, no toast and no second line', async () => {
+    await withPacing(async () => {
+      await asPhone(async () => {
+        await openEdit(ids.pace, 390, 844, PACE_READY);
+        await wait('document.querySelector("#e-pace [data-pseek]:not([disabled])") !== null');
+        const chips = await evalJs('[...document.querySelectorAll("#e-pace [data-pdismiss]")].map((b) => b.disabled)');
+        assert.ok(chips.length >= 3 && chips.every(Boolean), `every chip is off: ${JSON.stringify(chips)}`);
+        assert.equal(await evalJs(`(${PACE_TEXT}).split("Change this at the laptop").length - 1`), 1, 'the laptop line once');
+        assert.equal(await evalJs('document.querySelectorAll("#e-pace .say.bad, #e-pace [role=alert], .toast").length'), 0, 'no toast and no error line');
+        assert.equal(await evalJs('document.querySelectorAll("#e-pace [data-pseek]:not([disabled])").length > 0'), true, 'Show me where still works');
+        await click('#e-pace [data-pdismiss]'); // a click on an off chip does nothing
+        await sleep(300);
+        assert.equal(await evalJs('document.querySelectorAll("#e-pace .say.bad, .toast").length'), 0);
+        assert.equal(await evalJs('document.documentElement.scrollWidth <= 390'), true);
+      });
+      assert.deepEqual(errors, []);
+    });
+  });
+
+  it('"always hide" a hint, reload the page: the hint stays hidden (and no new version is made)', async () => {
+    await withPacing(async () => {
+      await openEdit(ids.paceHide, 1440, 900, PACE_READY);
+      await wait('document.querySelector("#e-pace [data-pseek]:not([disabled])") !== null');
+      const keysOf = () => evalJs('[...document.querySelectorAll("#e-pace [data-pseek]")].map((b) => b.dataset.pseek)');
+      const before = await keysOf();
+      assert.ok(before.length >= 1);
+      const versions = await versionsOf(ids.paceHide);
+      const key = before[0];
+      await click(`#e-pace [data-pdismiss="${key}"][data-reason="meant_still"]`);
+      await wait(`document.querySelector('#e-pace [data-pdismiss="${key}"]') === null`);
+      assert.equal(await evalJs(`(${PACE_TEXT}).includes("could not")`), false);
+      await send('Page.reload');
+      await wait(`document.readyState === "complete" && !document.getElementById("view").hasAttribute("aria-busy") && (${PACE_READY})`);
+      await sleep(300);
+      assert.equal((await keysOf()).includes(key), false, 'the hidden hint did not come back');
+      assert.equal((await paceApi(ids.paceHide)).hints.some((h) => h.key === key), false, 'nor in the server list');
+      assert.equal(await versionsOf(ids.paceHide), versions, 'no new version');
+      assert.deepEqual(errors, []);
+    });
+  });
+
+  // Found by the PNGs: the pacing row's <p class="pl"> was also the Post screen's platform row (post.css:45, a global rule: a 34 px
+  // first column, a border, padding), so the sentence was squeezed into a column of about 60 px at every width.
+  for (const width of [390, 1440]) {
+    it(`the hint sentence is as wide as its row at ${width} (the Post screen's .pl rule does not reach it)`, async () => {
+      await withPacing(async () => {
+        await openEdit(ids.pace, width, 900, PACE_READY);
+        // the box of the words themselves (a range), not of the <p>: the <p> stays full width while its words sit in a 34 px grid column
+        const [text, box] = await evalJs('(() => { const p = document.querySelector("#e-pace li > p:first-child"); const r = document.createRange(); r.selectNodeContents(p); return [r.getBoundingClientRect().width, p.clientWidth]; })()');
+        // a short sentence in a wide box is not squeezed: it only has to be wider than a 34 px column (52 px before the fix), and fill 60 % of a narrow box
+        assert.ok(text >= Math.min(box * 0.6, 300), `the words are ${Math.round(text)} px wide in a ${Math.round(box)} px sentence box`);
+      });
+    });
+  }
+
+  it('pacing hints off (the default): no panel, no pacing request, the same frame as before; the routes answer 404 with their own sentence', async () => {
+    await setPacing(false);
+    await evalJs('performance.clearResourceTimings()'); // the page is one document across the hash routes: forget the earlier cases' requests
+    await openEdit(ids.pace, 1440, 900);
+    await sleep(500);
+    assert.equal(await evalJs('document.getElementById("e-pace")'), null);
+    assert.equal(await evalJs('document.querySelectorAll(".epace").length'), 0);
+    assert.deepEqual(await evalJs('[...document.querySelector(".edit-page").children].map((e) => e.id || e.className)'), ['e-top', 'e-head', 'e-bands', 'egrid']);
+    assert.equal(await evalJs('document.body.innerText.includes("Pacing hints")'), false);
+    assert.equal(await evalJs('performance.getEntriesByType("resource").some((e) => e.name.includes("/editor/pacing"))'), false, 'the page never asked');
+    const answer = await evalJs(`fetch("/api/content/${ids.pace}/editor/pacing").then(async (r) => [r.status, (await r.json()).error])`);
+    assert.equal(answer[0], 404);
+    assert.equal(answer[1].message, 'Pacing hints are switched off.');
+    assert.equal(answer[1].hint, 'Turn them on in Settings, AI.');
+    assert.deepEqual(errors, []);
+  });
+
+  // A global rule of another screen once reached the pacing row by its class name too (home.css:25 `.prow`: margin-top 10 px, align-items center),
+  // so the rows were 10 px further apart than the panel's own gap. The check is by structure (li, first paragraph), not by class name.
+  it('no rule of another screen reaches the pacing rows: no extra margin, no border or padding on the hint sentence, rows stack as a grid', async () => {
+    await withPacing(async () => {
+      await openEdit(ids.pace, 1440, 900, PACE_READY);
+      const seen = await evalJs('(() => { const li = document.querySelector("#e-pace li"); const p = li.querySelector(":scope > p:first-child"); const a = getComputedStyle(li); const b = getComputedStyle(p); return { margin: a.marginTop, align: a.alignItems, display: a.display, pad: b.paddingTop + b.paddingLeft, border: b.borderTopWidth, pdisplay: b.display }; })()');
+      assert.deepEqual(seen, { margin: '0px', align: 'normal', display: 'grid', pad: '0px0px', border: '0px', pdisplay: 'block' });
+    });
+  });
+  /** Opens the video with the switch on and presses "Show me where" for each listed hint: where the player lands, against the hint's time and where the scene starts in the take. */
+  const seekNumbers = async (id) => {
+    await openEdit(id, 1440, 900, PACE_READY);
+    await wait('document.querySelector("#e-pace [data-pseek]:not([disabled])") !== null');
+    const hints = (await paceApi(id)).hints;
+    const choices = (await draftOf(id)).project.package.takePlan.lineChoices;
+    const out = [];
+    for (const h of hints) {
+      await evalJs('document.getElementById("e-video").currentTime = 0');
+      await wait('!document.getElementById("e-video").seeking', 5_000);
+      await click(`#e-pace [data-pseek="${h.key}"]`);
+      await wait('document.getElementById("e-video").currentTime > 0 || document.querySelector("#e-pace .say.bad") !== null', 5_000);
+      const landed = await evalJs('document.getElementById("e-video").currentTime');
+      out.push({ scene: h.sceneId, hintFrom: h.from, landed: r2(landed), sceneStartInTake: choices.find((c) => c.lineId.split(':')[0] === h.sceneId).start });
+    }
+    return out;
+  };
+
+  it('"Show me where" seeks the player: on the Edit screen\'s own clock it lands on the first word of the hint\'s scene', async (t) => {
+    await withPacing(async () => {
+      const numbers = await seekNumbers(ids.paceSync);
+      t.diagnostic(`seek (render times on the Edit clock) ${JSON.stringify(numbers)} render ${JSON.stringify(ids.paceSyncScenes)}`);
+      assert.ok(numbers.length >= 1);
+      for (const n of numbers) {
+        assert.ok(n.landed > 0, `the player moved for ${n.scene}`);
+        assert.ok(n.landed >= n.sceneStartInTake - 0.05 && n.landed <= n.sceneStartInTake + 0.7, `${n.scene}: hint at ${n.hintFrom} s -> take ${n.landed} s, scene starts at ${n.sceneStartInTake} s`);
+      }
+      assert.deepEqual(errors, []);
+    });
+  });
+
+  // The same press when the render's scene times are the plain sum of the version's line pieces (no pause cut, no join gap): the render's clock is NOT the
+  // Edit screen's clock here (seconds apart), so the seek must be scene-relative: it lands on the first word of the hint's scene, whatever the render says.
+  it('"Show me where" with render times that are the plain sum of the line pieces still lands on the first word of the hint\'s scene', async (t) => {
+    await withPacing(async () => {
+      const numbers = await seekNumbers(ids.pace);
+      t.diagnostic(`seek (render times = sum of pieces) ${JSON.stringify(numbers)} render ${JSON.stringify(ids.paceScenes)} edit clock ${JSON.stringify(editClockScenes((await draftOf(ids.pace)).project.package, FILLED))}`);
+      assert.ok(numbers.length >= 1);
+      for (const n of numbers) assert.ok(Math.abs(n.landed - n.sceneStartInTake) <= 0.05, `${n.scene}: hint at ${n.hintFrom} s -> take ${n.landed} s, the scene starts at ${n.sceneStartInTake} s`);
+      assert.deepEqual(errors, []);
+    });
   });
 });

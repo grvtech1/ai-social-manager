@@ -116,6 +116,14 @@ test('GET: an unknown video is a 404', async () => {
   assert.notEqual(reply.body.error.message, OFF_MESSAGE);
 });
 
+test('GET: each hint also names its scene\'s start and end on the render (sceneFrom, sceneTo), for the client\'s scene-relative seek; the dismissal row does not store them', async () => {
+  const f = setup();
+  const { hints } = (await f.get()).body.data;
+  assert.deepEqual(hints.map((h) => [h.sceneId, h.sceneFrom, h.sceneTo]), [['s3', 15, 26], ['s1', 3, 12]]);
+  await f.dismiss({ key: hints[0].key, reason: 'not_now' });
+  assert.deepEqual(Object.keys(JSON.parse(rows(f.db, f.item.id)[0].details_json)).sort(), ['from', 'key', 'reason', 'sceneId', 'to']);
+});
+
 test('GET: 5 hints show 3 and say 2 are hidden; a dismissed hint is not counted as hidden', async () => {
   const f = setup({ times: [[0, 6], [6, 14], [14, 23], [23, 33], [33, 40]] });
   const first = (await f.get()).body.data;

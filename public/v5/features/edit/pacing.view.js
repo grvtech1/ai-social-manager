@@ -16,7 +16,7 @@ function rowText(h) {
 function hintView(h, { canWrite, reason, busy }) {
   const why = `pw-${h.key}`;
   const chips = CHIPS.map(([code, label]) => html`<button type="button" class="btn sm" data-pdismiss="${h.key}" data-reason="${code}"${!canWrite || busy ? html` disabled` : ''}>${label}</button>`);
-  return html`<li class="prow"><p class="pl">${rowText(h)}</p><p class="why">${P.help}</p>
+  return html`<li class="pace-row"><p class="pace-text">${rowText(h)}</p><p class="why">${P.help}</p>
 <div class="acts"><button type="button" class="btn sm" data-pseek="${h.key}"${reason ? html` disabled aria-describedby="${why}"` : ''}>${P.seek}</button>${reason ? html`<span class="why" id="${why}">${reason}</span>` : ''}</div>
 <div class="acts" role="group" aria-label="${P.keep}"><span class="field-label">${P.keep}</span>${chips}</div></li>`;
 }

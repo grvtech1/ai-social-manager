@@ -33,8 +33,8 @@ const keyOf = (span, kind) => createHash('sha1').update(`${span.sceneId}|${kind}
 
 /**
  * The stills among `spans` ([{ sceneId, line, from, to, share, part, type, layout, words, silent }], seconds on the video's clock; share = the held part of its
- * scene, 0 to 1; part = which stretch of the scene, from 0), the longest
- * first: [{ key, sceneId, line, from, to, seconds, kind, why }]. A span is a hint only when it is LONGER than its limit.
+ * scene, 0 to 1; part = which stretch of the scene, from 0; sceneFrom/sceneTo = the whole scene's start and end on the render, default the span's own), the longest
+ * first: [{ key, sceneId, line, from, to, sceneFrom, sceneTo, seconds, kind, why }]; all times are on the same 0.1 s grid. A span is a hint only when it is LONGER than its limit.
  */
 export function findStills(spans, rules = PACING) {
   return spans
@@ -42,7 +42,7 @@ export function findStills(spans, rules = PACING) {
     .filter((s) => round3(s.to - s.from) > holdLimit(s.words ?? 0, rules))
     .map((s) => {
       const kind = kindOf(s);
-      return { key: keyOf(s, kind), sceneId: s.sceneId, line: s.line, from: round1(s.from), to: round1(s.to), seconds: round1(s.to - s.from), kind, why: s.words > 0 ? 'text_held' : 'still' };
+      return { key: keyOf(s, kind), sceneId: s.sceneId, line: s.line, from: round1(s.from), to: round1(s.to), sceneFrom: round1(s.sceneFrom ?? s.from), sceneTo: round1(s.sceneTo ?? s.to), seconds: round1(s.to - s.from), kind, why: s.words > 0 ? 'text_held' : 'still' };
     })
     .sort((a, b) => b.seconds - a.seconds || a.from - b.from);
 }
@@ -83,6 +83,6 @@ export function spansOf(pkg, timings) {
   return scenes.flatMap((scene, i) => {
     const { from, to } = times[i];
     const edges = [from, ...cuts.filter((t) => t > from && t < to), to];
-    return edges.slice(1).map((end, k) => ({ sceneId: scene.id, line: i + 1, from: edges[k], to: end, part: k, share: (end - edges[k]) / (to - from), silent: false, layout: null, ...traits(scene) }));
+    return edges.slice(1).map((end, k) => ({ sceneId: scene.id, line: i + 1, from: edges[k], to: end, part: k, share: (end - edges[k]) / (to - from), sceneFrom: from, sceneTo: to, silent: false, layout: null, ...traits(scene) }));
   });
 }

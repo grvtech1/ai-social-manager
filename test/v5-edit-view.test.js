@@ -13,7 +13,7 @@ import { insertPanelView } from '../public/v5/features/edit/insert-panel.view.js
 import { previewView } from '../public/v5/features/edit/preview.view.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from '../public/v5/features/edit/edit.view.js';
 import { pacingView } from '../public/v5/features/edit/pacing.view.js';
-import { takeTimeAt, keepFailure } from '../public/v5/features/edit/pacing.model.js';
+import { takeTimeAt, keepFailure, seekTimeFor } from '../public/v5/features/edit/pacing.model.js';
 import { focusKey } from '../public/v5/features/edit/controls.model.js';
 import { boardView } from '../public/v5/features/home/home.view.js';
 import { postTopView } from '../public/v5/features/post/post.view.js';
@@ -398,6 +398,34 @@ test('the first kept word at or after a hint time gives the take time "Show me w
   assert.equal(takeTimeAt(doc, clock, 0), kept[0].start);
   assert.equal(takeTimeAt(doc, clock, clock.starts[kept[1].i]), kept[1].start);
   assert.equal(takeTimeAt(doc, clock, clock.end + 100), null, 'past the end: nothing to seek to');
+});
+
+// "Show me where" is scene-relative: the hint's times are on the render's clock, the Edit screen's clock is an estimate, so the seek maps
+// the hint's place INSIDE its scene (sceneFrom to sceneTo on the render) onto the same scene on the Edit clock.
+const sceneIds = { l1: 'a:1', l2: 'b:1', l3: 'b:2' }; // scene a = line l1, scene b = lines l2 and l3
+const scenePkg = { ...PKG, takePlan: { ...PKG.takePlan, lines: PKG.takePlan.lines.map((l) => ({ ...l, id: sceneIds[l.id] })) } };
+const sceneDoc = buildDoc({ pkg: scenePkg, take: TAKE, rules: RULES });
+const sceneClock = outputClock(sceneDoc, { rules: RULES, speed: 1 });
+const aHint = (over) => ({ sceneId: 'b', from: 22.98, to: 30, sceneFrom: 22.98, sceneTo: 30, ...over });
+const wordAt = (i) => WORDS[i].start;
+
+test('seekTimeFor: a hint at the start of its scene lands on the scene\'s first kept word, whatever the render\'s clock says', () => {
+  assert.equal(seekTimeFor(sceneDoc, sceneClock, aHint()), wordAt(9), 'scene b starts at word 9 although the render says 22.98 s');
+  assert.equal(seekTimeFor(sceneDoc, sceneClock, aHint({ sceneId: 'a', from: 0.5, sceneFrom: 0.5, sceneTo: 4 })), wordAt(3), 'scene a: its first KEPT word (0 to 2 are cut)');
+});
+
+test('seekTimeFor: a later stretch of a scene is placed by its share of the scene, scaled to the Edit clock, and stays inside the scene', () => {
+  const b = { from: sceneClock.starts[9], end: sceneClock.end };
+  const mid = seekTimeFor(sceneDoc, sceneClock, aHint({ sceneFrom: 20, sceneTo: 30, from: 25 }));
+  const wanted = b.from + (5 / 10) * (b.end - b.from); // half way through the scene
+  assert.equal(mid, WORDS.find((w, i) => i >= 9 && typeof sceneClock.starts[i] === 'number' && sceneClock.starts[i] >= wanted).start);
+  assert.equal(seekTimeFor(sceneDoc, sceneClock, aHint({ sceneFrom: 20, sceneTo: 30, from: 29.9 })), wordAt(17), 'near the end: never past the scene\'s last kept word');
+  assert.equal(seekTimeFor(sceneDoc, sceneClock, aHint({ sceneFrom: 20, sceneTo: 30, from: 19 })), wordAt(9), 'before the scene: its first word');
+});
+
+test('seekTimeFor: no kept word in the hint\'s scene (or an unknown scene) is null, and a render scene of no length does not divide by zero', () => {
+  assert.equal(seekTimeFor(sceneDoc, sceneClock, aHint({ sceneId: 'nope' })), null);
+  assert.equal(seekTimeFor(sceneDoc, sceneClock, aHint({ sceneFrom: 25, sceneTo: 25, from: 25 })), wordAt(9));
 });
 
 // ---- P10 E2 review fixes ----

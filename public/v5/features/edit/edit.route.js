@@ -24,7 +24,7 @@ import { windowParts } from './window.view.js';
 import { askWindow } from './edit.window.js';
 import { editTopView, editHeadView, bandsView, statePageView, summaryText, editSkeleton } from './edit.view.js';
 import { pacingView } from './pacing.view.js';
-import { keepFailure, takeTimeAt } from './pacing.model.js';
+import { keepFailure, seekTimeFor } from './pacing.model.js';
 import { focusKey, focusTarget, mixCommand, placeCommand } from './controls.model.js';
 
 const E = STRINGS.edit;
@@ -301,7 +301,8 @@ export async function mount(view, route) {
     if (!t) return;
     const d = t.dataset;
     if ('pseek' in d) {
-      const at = takeTimeAt(doc, clock, pace?.hints.find((h) => h.key === d.pseek)?.from);
+      const hint = pace?.hints.find((h) => h.key === d.pseek);
+      const at = hint ? seekTimeFor(doc, clock, hint) : null;
       if (at === null) { paceState = { busyKey: null, error: STRINGS.pacing.notInVideo }; drawPace(); } else player?.seek(at);
       return;
     }
