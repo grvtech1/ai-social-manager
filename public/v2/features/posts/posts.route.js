@@ -140,8 +140,9 @@ async function detailPage(ctx, pageEl, id) {
   const tagsNow = () => ui.caption?.tags ?? model.caption.tags;
   const captionNow = () => ui.caption?.text ?? model.caption.text;
   const altNow = () => ui.caption?.alt ?? model.design?.altText ?? '';
+  const hasAlt = () => Boolean(model.design?.on && model.design.single); // the short description exists only while the design tools are on
   /** The caption he is typing; a single picture's short description travels with it. */
-  const captionDraft = (change) => ({ text: captionNow(), tags: tagsNow(), ...(model.design?.single ? { alt: altNow() } : {}), ...change });
+  const captionDraft = (change) => ({ text: captionNow(), tags: tagsNow(), ...(hasAlt() ? { alt: altNow() } : {}), ...change });
 
   const paint = (fallback = null) => draw(pageEl, detailHtml(model, { ...ui, open: !ctx.phone() }), fallback);
   const schedule = () => {
@@ -310,7 +311,7 @@ async function detailPage(ctx, pageEl, id) {
       await write('slides', { slides }, T.slide.removed, { after: () => patch({ drafts: {}, selected: Math.max(0, i - 1) }) })();
     },
     'caption-save': async () => {
-      await write('caption', { caption: captionNow(), hashtags: tagsNow(), ...(model.design?.single ? { altText: altNow() } : {}) }, T.caption.saved, { after: () => patch({ caption: null }) })();
+      await write('caption', { caption: captionNow(), hashtags: tagsNow(), ...(hasAlt() ? { altText: altNow() } : {}) }, T.caption.saved, { after: () => patch({ caption: null }) })();
     },
     copy: async () => {
       const text = [captionNow(), tagsNow().join(' ')].filter(Boolean).join('\n\n');

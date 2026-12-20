@@ -89,6 +89,15 @@ test('the switch off, on a guide made while it was on: the one line sits in the 
   assert.doesNotMatch(H.textOf(page(H.guideOf('review', {}, { items: outline() }))), /switched off/);
 });
 
+test('L9: switch off, a guide with a Sources page shows only the one switch-off line: no Sources label, no guide limits line', () => {
+  const six = H.guideOf('review', {}, { on: false, items: outline() });
+  const out = page({ ...six, slideFiles: [...six.slideFiles, { n: 7, type: 'sources', png: '/files/a/6.png', jpg: '/files/a/6.jpg' }] });
+  assert.doesNotMatch(out, /Sources page \(added by the app\)/);
+  assert.ok(!H.textOf(out).includes('6 slides you wrote, plus a Sources page the app adds.'));
+  assert.doesNotMatch(out, /files\/a\/6\.jpg/, 'the extra page is not drawn');
+  assert.equal(H.textOf(out).split(OFF_LINE).length - 1, 1);
+});
+
 test('the phone check is not asked about for an ordinary carousel', () => {
   assert.equal(model(H.detail('review', {}, { on: true, ids: true })).design.approve, null);
 });

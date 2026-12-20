@@ -94,7 +94,7 @@ const phoneAnswer = (message) => Object.assign(new Error(message), { code: 'lapt
 
 test('from a paired phone each laptop-only button shows the server\'s sentence once, as a toast, and nothing else', async () => {
   for (const [action, name, sentence] of [['export-single', 'exportSingle', 'Export the picture at the laptop.'], ['undo', 'undo', 'Undo this at the laptop.'], ['slide-single', 'single', 'Make the picture at the laptop.']]) {
-    const post = action === 'undo' ? { ...H.singleOf('approved'), undoSteps: 2 } : H.singleOf('approved');
+    const post = { undo: { ...H.singleOf('approved'), undoSteps: 2 }, 'slide-single': H.detail('review', {}, { on: true, ids: true }) }[action] ?? H.singleOf('approved');
     const p = await H.openPost(post, { phone: true, answers: { [name]: () => { throw phoneAnswer(sentence); } } });
     await p.click(action);
     assert.deepEqual(p.log.toasts.map(([text]) => text), [sentence], action);
@@ -105,7 +105,39 @@ test('from a paired phone each laptop-only button shows the server\'s sentence o
   }
 });
 
-test('the three buttons stay visible on a phone', () => {
+test('Export picture and Undo stay visible on a phone; Make one picture is not on a single\'s own page (L7)', () => {
   const out = page({ ...H.singleOf('approved'), undoSteps: 1 });
-  for (const action of ['export-single', 'undo', 'slide-single']) assert.match(out, new RegExp(`data-action="${action}"`));
+  for (const action of ['export-single', 'undo']) assert.match(out, new RegExp(`data-action="${action}"`));
+  assert.doesNotMatch(out, /data-action="slide-single"/);
+  assert.doesNotMatch(H.textOf(out), /Make one picture from this slide/);
+  assert.match(page(H.detail('review', {}, { on: true, ids: true })), /data-action="slide-single"/, 'a carousel keeps it');
+});
+
+test('H1: switch OFF, a single made earlier: no short-description field, and Save caption never sends altText; the caption saves', async () => {
+  const off = H.singleOf('review', {}, { on: false });
+  const out = page(off);
+  assert.doesNotMatch(out, /data-alt|pp-alt/);
+  assert.doesNotMatch(H.textOf(out), /Short description for people who cannot see the picture/);
+  const p = await H.openPost(off);
+  await p.type({ 'data-caption': '' }, 'A new caption');
+  await p.click('caption-save');
+  assert.deepEqual(p.log.sent.at(-1), ['caption', 'p1', { caption: 'A new caption', hashtags: ['#AI'] }]);
+  assert.ok(!('altText' in p.log.sent.at(-1)[2]));
+  assert.equal(p.log.toasts.at(-1)[0], 'Caption saved.');
+  assert.match(page(H.singleOf('review')), /data-alt/, 'switch on: the field is there');
+});
+
+test('L8: a single shows the short-description field even when its caption is empty', () => {
+  const d = H.singleOf('review');
+  d.spec.caption = '';
+  const out = page(d);
+  assert.match(out, /data-alt[^>]*>Search Gmail by sender</);
+  assert.match(out, /data-action="caption-save"/);
+});
+
+test('L6: a single\'s page shows Reject while it can be changed (switch on); not when posted, not with the switch off', () => {
+  for (const state of ['review', 'approved']) assert.match(page(H.singleOf(state)), /data-action="reject"/, state);
+  assert.doesNotMatch(page(H.singleOf('published')), /data-action="reject"/);
+  assert.doesNotMatch(page(H.singleOf('review', {}, { on: false })), /data-action="reject"/);
+  assert.match(page(H.detail('review', {}, { on: true, ids: true })), /data-action="reject"/, 'a carousel keeps its Reject');
 });

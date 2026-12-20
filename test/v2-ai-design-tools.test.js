@@ -25,9 +25,10 @@ test('guard (green before and after): with the switch off every screen is byte f
   assert.deepEqual({
     review: sha(md(H.detail('review'))), approved: sha(md(H.detail('approved'))), ready: sha(md(ready())),
     imported: sha(md(H.detail('review', { importStatus: 'verified', importChecks: 'passed' }))),
+    pngOnly: sha(md(H.detail('review', { importStatus: 'verified', importChecks: 'passed', spec: null, slideFiles: [], slideText: [] }))), // M2: taken from the parent commit
     list: sha(listHtml(A.buildList(ROWS), {})), empty: sha(listHtml(A.buildList([]), {})), make: sha(makeFormHtml()),
   }, {
-    review: 'd8a00f8a1d964465', approved: 'db7d7bdae699ab77', ready: 'ecd4c04980ec56bf', imported: '5d3477018588209b',
+    review: 'd8a00f8a1d964465', approved: 'db7d7bdae699ab77', ready: 'ecd4c04980ec56bf', imported: '5d3477018588209b', pngOnly: 'e40abaf163d83564',
     list: 'a8728d1044eb490d', empty: 'b62875a29e495b99', make: '895a66fb095d2d70',
   });
 });
@@ -73,6 +74,16 @@ test('list tags: "Single picture" / "Short guide" before the kind, and a link to
   assert.match(H.textOf(on), /Short guide · /);
   const off = String(listHtml(A.buildList(rows), { designTools: false }));
   assert.doesNotMatch(off, /Single picture|Short guide|Made from/);
+});
+
+test('M5: a card links to the post a single was made from only when madeFrom names a post id (a string)', () => {
+  const link = (madeFrom) => String(listHtml(A.buildList([{ ...ROWS[0], id: 's', shape: 'single', madeFrom }]), { designTools: true }));
+  assert.match(link({ postId: 'p0', title: 'Gmail tricks' }), /href="#\/posts\/p0"/);
+  for (const bad of [{ postId: 5, title: 'x' }, { title: 'x' }, { postId: null, title: 'x' }, 'p0', null]) {
+    const out = link(bad);
+    assert.doesNotMatch(out, /Made from|href="#\/posts\/(5|null|undefined)/, JSON.stringify(bad));
+  }
+  assert.equal(A.buildList([{ ...ROWS[0], madeFrom: { postId: 5 } }]).cards[0].madeFrom, undefined);
 });
 
 const WORDS = S.posts.design.settings;
@@ -130,6 +141,31 @@ test('a click saves { imagePosts: { designTools } } and tells him; a failure is 
   assert.equal(bad.sw.getAttribute('aria-checked'), 'false');
   assert.deepEqual(problems, [['Refused', bad.sw]]);
   stopBad();
+});
+
+test('L11: the switch keeps keyboard focus after saving, when the card is drawn again', async () => {
+  const doc = createDocument();
+  const { host, sw } = rig(doc, 'false');
+  const redraw = () => { const fresh = rig(doc, 'true'); host.replaceChildren(...fresh.host.childNodes); }; // the page draws the card again: a new switch node
+  const stop = wireDesignTools(host, { onSaved: async () => redraw() }, { saveSettings: async () => {}, done() {}, problem() {} });
+  sw.focus();
+  assert.equal(doc.activeElement, sw);
+  sw.click();
+  await new Promise((r) => setImmediate(r));
+  const now = host.querySelector('#ai-design-tools-sw');
+  assert.notEqual(now, sw, 'the switch is a new node');
+  assert.equal(doc.activeElement, now, 'focus is back on the same control');
+  stop();
+  // a switch that did not have focus is not given it
+  const other = rig(doc, 'false');
+  const stopOther = wireDesignTools(other.host, { onSaved: async () => {} }, { saveSettings: async () => {}, done() {}, problem() {} });
+  const input = doc.createElement('button');
+  doc.body.append(input);
+  input.focus();
+  other.sw.click();
+  await new Promise((r) => setImmediate(r));
+  assert.equal(doc.activeElement, input);
+  stopOther();
 });
 
 test('Settings > AI draws the card in its own slot, and read-only on a phone', async () => {

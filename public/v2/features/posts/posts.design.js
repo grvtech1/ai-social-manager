@@ -42,7 +42,7 @@ export function designOf(d, { ownFile = () => true } = {}) {
   const phone = on && guide && Array.isArray(d.phoneCheck?.issues)
     ? d.phoneCheck.issues.filter((i) => typeof i?.sentence === 'string').map((i) => Object.freeze({ slide: i.slide, kind: i.kind, sentence: i.sentence })) : [];
   const spec = { single, guide, phone };
-  const sourcesFile = guide && Array.isArray(d.slideFiles) ? d.slideFiles[d.spec?.slides?.length ?? -1] : null;
+  const sourcesFile = on && guide && Array.isArray(d.slideFiles) ? d.slideFiles[d.spec?.slides?.length ?? -1] : null;
   const sourcesPage = [sourcesFile?.jpg, sourcesFile?.png].find(ownFile) ?? null;
   return Object.freeze({
     on, single, guide, phone, altText: String(d.spec?.altText ?? ''), undoSteps: on ? d.undoSteps : 0, specHash: d.specHash ?? null,
@@ -67,10 +67,16 @@ export function designStatus(status, d, design) {
 /** The two new slide buttons for slide `s` of the model `m`: { single, undo, note } where each button is { ok, reason }. */
 export function slideDesign(m, s) {
   const busy = no(T.actions.busy);
-  const single = m.busy ? busy : SINGLE_SLIDE_TYPES.includes(s.type) ? yes : no(D.reasons.notSingle);
+  const gone = POSTED.has(m.state) ? D.reasons.postedSingle : D.reasons.notReady; // only used while the post cannot be changed (not review or approved)
+  let single = yes;
+  if (m.busy) single = busy;
+  else if (!m.editable) single = no(gone);
+  else if (m.template !== 'classic') single = no(D.reasons.notClassic);
+  else if (!SINGLE_SLIDE_TYPES.includes(s.type)) single = no(D.reasons.notSingle);
   let undo = yes;
   if (m.busy) undo = busy;
   else if (POSTED.has(m.state)) undo = no(D.reasons.posted);
+  else if (!m.editable) undo = no(D.reasons.notReady);
   else if (!m.design.undoSteps) undo = no(D.reasons.nothing);
   return Object.freeze({ single, undo, note: undo.ok && m.state === 'approved' ? D.reasons.needsApproval : null });
 }

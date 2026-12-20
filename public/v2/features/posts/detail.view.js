@@ -88,7 +88,7 @@ function designButtons(m, s, ui) {
   if (!m.design?.on || m.imported) return '';
   const r = slideDesign(m, s);
   const dirty = unsavedChanges(m, ui).count > 0;
-  const rules = [['slide-single', D.slideTools.single, r.single], ['undo', D.slideTools.undo, r.undo]];
+  const rules = [...(m.design.single ? [] : [['slide-single', D.slideTools.single, r.single]]), ['undo', D.slideTools.undo, r.undo]]; // a single is not made into a single again
   const off = (rule) => dirty || !rule.ok;
   const buttons = rules.map(([action, label, rule]) => html`<button class="btn btn-sm" type="button" data-action="${action}"${attr('aria-disabled', off(rule) ? 'true' : null)}${attr('aria-describedby', off(rule) ? 'pp-dtool-why' : null)}>${label}</button>`);
   const reasons = [...new Set([...rules.filter(([, , rule]) => !rule.ok).map(([, , rule]) => rule.reason), ...(dirty ? [T.actions.unsaved] : [])])];
@@ -131,13 +131,13 @@ function captionForm(m, ui) {
   const k = m.caption.counts;
   const sources = m.evidence.length ? html`<h2 class="h3">${T.check.sources}</h2><ul class="small pp-sources">${m.evidence.map((e) => html`<li>${e.url ? html`<a class="pp-link" href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a>` : e.title} · ${e.publisher}</li>`)}</ul>` : '';
   const copy = button({ size: 'sm', variant: 'quiet', label: T.caption.copy, icon: 'copy', action: 'copy' });
-  if (!m.editable) return html`<section class="pp-pform"><h2 class="h3">${T.caption.title}</h2><p class="pp-capro">${c.text}</p><p class="small">${c.tags.join(' ')}</p><div class="pp-prow">${copy}</div>${sources}</section>`;
+  if (!m.editable && !m.imported?.pngOnly) return html`<section class="pp-pform"><h2 class="h3">${T.caption.title}</h2><p class="pp-capro">${c.text}</p><p class="small">${c.tags.join(' ')}</p><div class="pp-prow">${copy}</div>${sources}</section>`;
   const hint = html`${fmtHtml(T.caption.counter, { n: html`<span data-n="cap">${k.chars}</span>`, max: LIMITS.captionMax.toLocaleString('en-US') })} · ${fmtHtml(T.caption.withTags, { n: html`<span data-n="ig">${k.withTags}</span>`, max: LIMITS.captionWithTagsMax.toLocaleString('en-US') })} · ${T.caption.noLinks}`;
   const over = k.overInstagram ? html`<p class="err">${icon('alert')}<span>${fmt(T.caption.overInstagram, { max: LIMITS.captionWithTagsMax.toLocaleString('en-US') })}</span></p>` : '';
   const addRow = c.tags.length < LIMITS.hashtagsMax
     ? html`<div class="pp-prow"><label class="u-sr-only" for="pp-tag">${T.caption.addLabel}</label><input class="input" id="pp-tag" type="text" placeholder="${T.caption.addPlaceholder}" maxlength="41" autocomplete="off" lang="en">${button({ size: 'sm', label: T.caption.add, action: 'tag-add' })}</div>`
     : html`<p class="hint">${fmt(T.caption.atMax, { max: LIMITS.hashtagsMax })}</p>`;
-  const alt = m.design?.single ? field({ id: 'pp-alt', label: D.single.altLabel, type: 'textarea', value: c.alt ?? m.design.altText, max: 420, attrs: { rows: 2, 'data-alt': '' } }) : '';
+  const alt = m.design?.on && m.design.single ? field({ id: 'pp-alt', label: D.single.altLabel, type: 'textarea', value: c.alt ?? m.design.altText, max: 420, attrs: { rows: 2, 'data-alt': '' } }) : '';
   return html`<fieldset class="pp-pform" id="pp-capform"><legend class="h3">${T.caption.title}</legend>${field({ id: 'pp-cap', label: T.caption.label, type: 'textarea', value: c.text, max: LIMITS.captionMax, hint, lang: langOf(c.text), attrs: { rows: 5, 'data-caption': '' } })}${over}<div class="field-box"><p class="field-label" id="pp-tags-l">${T.caption.tags} <span class="small pp-muted">· <span data-n="tags">${c.tags.length}</span> ${fmt(T.caption.tagsCount, { max: LIMITS.hashtagsMax })}</span></p>${chips(c.tags, ui, true)}${addRow}</div>${alt}<div class="pp-prow">${button({ size: 'sm', label: T.caption.save, action: 'caption-save' })}${copy}</div>${sources}</fieldset>`;
 }
 
@@ -146,7 +146,7 @@ function valueChecks(m, ui) {
   const items = m.value.items.map((i) => html`<li class="${i.ok ? 'pp-ok' : 'pp-bad'}">${icon(i.ok ? 'check' : 'alert')}<span>${i.label}${i.critical && !i.ok ? html` <span class="small pp-muted">(${T.check.mustPass})</span>` : ''}${i.fix ? html`<span class="small"> ${i.fix}</span>` : ''}</span></li>`);
   const shrunk = m.issues.length ? html`<li class="pp-bad">${icon('alert')}<span>${fmt(T.check.shrunk, { list: m.issues.join(' · ') })}</span></li>` : '';
   const phone = (m.design?.phone ?? []).map((i) => html`<li class="pp-bad">${icon('alert')}<span>${i.sentence}</span></li>`);
-  const anyway = m.state === 'review' && m.design?.approve?.anyway ? html`<div class="pp-prow">${button({ size: 'sm', variant: 'quiet', label: D.checks.anyway, action: 'approve-anyway', disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>` : '';
+  const anyway = m.state === 'review' && m.design?.approve?.anyway ? html`<div class="pp-prow pp-pdesign-row">${button({ size: 'sm', variant: 'quiet', label: D.checks.anyway, action: 'approve-anyway', disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>` : '';
   return section(ui, 'checks', fmt(T.check.title, { passed: m.value.passed, total: m.value.total }), html`<ul class="pp-pchecks">${items}${shrunk}${phone}</ul>${anyway}`, m.design?.checksOpen === true);
 }
 
@@ -186,7 +186,9 @@ function destLine(m, platform) {
 }
 
 function where(m, ui) {
-  if (m.design?.single) return '';
+  if (m.design?.single) { // no places to post a single: only Reject, while it can be changed (design tools on)
+    return m.design.on && m.editable ? html`<div class="pp-prow pp-pdesign-row">${button({ size: 'sm', variant: 'quiet', label: T.actions.reject, action: 'reject', disabledReason: m.busy ? T.actions.busy : null })}</div>` : '';
+  }
   const list = PLATFORMS.map(([p, name]) => destination(m, p, name, ui));
   const reject = m.editable ? html`<div class="pp-prow">${button({ size: 'sm', variant: 'quiet', label: T.actions.reject, action: 'reject', disabledReason: m.busy ? T.actions.busy : null })}</div>` : '';
   return section(ui, 'where', T.where.title, html`<ul class="pp-pwhere">${list}</ul><p class="small pp-muted">${icon('clock')} ${T.where.schedule}</p>${reject}`);
@@ -206,8 +208,9 @@ export function detailHtml(m, ui = {}) {
     : fmt(T.detail.eyebrow, { kind: m.kindLabel, template: m.templateName });
   const tools = button({ variant: 'quiet', size: 'sm', label: T.moreTools, href: `#/posts/${encodeURIComponent(m.id)}/tools` });
   const head = html`<div class="pp-prow"><a class="btn btn-quiet pp-back" href="#/posts">${icon('chev-l')}${T.back}</a>${tools}</div><header class="page-head"><p class="strip mono">${eyebrow}</p><h1 class="title" tabindex="-1"${attr('lang', safeLang(m.lang))}>${m.title}</h1></header>${statusBox(m, ui)}${importBanner(m)}`;
-  if (!s) return html`<div class="pp-pdetail">${head}${m.imported?.pngOnly ? '' : making(m)}</div>`;
-  return html`<div class="pp-pdetail">${head}${limits(m)}<div class="pp-pgrid3${m.design?.single ? ' pp-pgrid-single' : ''}">${strip(m, sel)}${stage(m, s, ui)}<div class="pp-ppanel">${slideForm(m, s, ui)}${m.caption.text ? captionForm(m, ui) : ''}${valueChecks(m, ui)}${look(m, ui)}${where(m, ui)}</div></div></div>`;
+  if (!s) return html`<div class="pp-pdetail">${head}${m.imported?.pngOnly ? html`<div class="pp-ppanel">${captionForm(m, ui)}</div>` : making(m)}</div>`;
+  const single = m.design?.on && m.design.single; // the short description of a single is asked for even before it has a caption
+  return html`<div class="pp-pdetail">${head}${limits(m)}<div class="pp-pgrid3${m.design?.single ? ' pp-pgrid-single' : ''}">${strip(m, sel)}${stage(m, s, ui)}<div class="pp-ppanel">${slideForm(m, s, ui)}${m.caption.text || single ? captionForm(m, ui) : ''}${valueChecks(m, ui)}${look(m, ui)}${where(m, ui)}</div></div></div>`;
 }
 
 export function errorHtml(what) {

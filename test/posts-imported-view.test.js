@@ -100,8 +100,37 @@ test('v2: the ordinary imported banner keeps the app\'s sentence and its help li
   assert.match(v2({}), /data-action="copy-to-template"(?![^>]*aria-disabled)/);
 });
 
-test('v2: a PNG-only import says so in place of that sentence, has no help line, and Copy to template is off pointing to it', () => {
-  const out = v2({ spec: null, slideFiles: [], slideText: [] });
+const PNG = { spec: null, slideFiles: [], slideText: [] };
+
+test('M2: switch OFF, a PNG-only import is today\'s page: the app\'s sentence and help line, no new words, Copy to template on', () => {
+  const out = v2(PNG);
+  const words = H2.textOf(out);
+  assert.ok(!words.includes(PNG_ONLY));
+  assert.ok(words.includes("Imported designs can't be edited here. Copy it to a template to change it."));
+  assert.ok(words.includes(COPY_HELP));
+  assert.match(out, /data-action="copy-to-template"(?![^>]*aria-disabled)/);
+  assert.doesNotMatch(out, /pp-capform|data-action="caption-save"/);
+});
+
+test('M3: switch ON, a PNG-only import draws the caption form, so "You can still change the caption." is true', async () => {
+  const out = v2(PNG, { on: true });
+  assert.match(out, /id="pp-capform"/);
+  assert.match(out, /data-action="caption-save"/);
+  assert.match(out, /data-caption/);
+  assert.doesNotMatch(out, /data-alt/);
+  assert.ok(H2.textOf(out).includes(PNG_ONLY));
+  const p = await H2.openPost(H2.detail('review', { importStatus: 'verified', importChecks: 'passed', ...PNG }, { on: true }));
+  await p.type({ 'data-caption': '' }, 'My caption');
+  await p.click('caption-save');
+  assert.deepEqual(p.log.sent.at(-1), ['caption', 'p1', { caption: 'My caption', hashtags: [] }]);
+});
+
+test('M3: an ordinary imported design (with slides) keeps its read-only caption, switch on or off', () => {
+  for (const on of [true, false]) assert.doesNotMatch(v2({}, { on, ids: true }), /id="pp-capform"/, String(on));
+});
+
+test('v2: a PNG-only import says so in place of that sentence, has no help line, and Copy to template is off pointing to it (switch on)', () => {
+  const out = v2(PNG, { on: true });
   const words = H2.textOf(out);
   assert.ok(words.includes(PNG_ONLY));
   assert.ok(!words.includes("Imported designs can't be edited here"));

@@ -20,13 +20,14 @@ export function designActions({ ctx, id, patch, view, saved, write, reload }) {
       ctx.note(D.singleStarted);
       ctx.go(`#/posts/${encodeURIComponent(made.post.id)}`);
     }),
-    // Undo names the version he is looking at; a post that changed since answers 409 and the page is read again.
+    // Undo names the version he is looking at; a post that changed since answers 409 with the server's own sentence and the page is read again.
+    // Any other failure (another 409 too) goes to the page's one error line, with the server's words.
     undo: saved(async () => {
       patch({ error: null, result: null });
       try {
         await ctx.send('undo', id, { specHash: view().model.design.specHash });
       } catch (err) {
-        if (err?.status !== 409) throw err;
+        if (err?.status !== 409 || err.message !== D.undoConflict) throw err;
         patch({ error: D.undoConflict });
         await reload();
         ctx.say('assertive', D.undoConflict);

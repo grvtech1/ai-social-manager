@@ -48,11 +48,32 @@ let post = { ...row(0), id: 'p0', kind: 'daily', template: 'chat', theme: null, 
   value: { passed: 4, total: 6, items: [{ id: 'hook', ok: true, label: 'Hook stops the scroll', fix: null, critical: false }, { id: 'prompt', ok: false, label: 'A copy-paste prompt', fix: 'Add a prompt slide.', critical: true }] }, coverPhoto: false };
 const templates = ['breaking', 'chat', 'quiz', 'mistake', 'top3', 'classic'].map((id) => ({ id, name: id, help: '', kinds: id === 'breaking' ? ['news'] : id === 'chat' || id === 'mistake' ? ['daily', 'work'] : ['news', 'daily', 'work'] }));
 window.__sent = [];
+// ?scenario=...: P09 step 4 screens with the design tools ON (only the screenshots case uses them). The fields the server adds while it is on: specHash, undoSteps, phoneCheck, shape, madeFrom.
+const scenario = new URLSearchParams(location.search).get('scenario');
+let designTools = false;
+const onTools = (d) => ({ ...d, specHash: 'hash-1', undoSteps: d.undoSteps ?? 0 });
+const classic = { template: 'classic' };
+const singleOf = (state) => onTools({ ...post, ...classic, id: 'p0', state, slides: 1, spec: { ...post.spec, template: 'classic', format: 'single', altText: 'Search Gmail by sender', slides: [slides[1]] },
+  slideFiles: [{ n: 1, type: 'point', png: '/files/a/1.png', jpg: '/files/a/1.png' }], slideText: [['Find mail from one person']], generation: { method: 'single', madeFrom: { postId: 'p9', slideId: 's2' } }, value: null });
+const guideItems = ['count', 'caveat', 'examples', 'source', 'cta'].map((id) => ({ id: 'guide-' + id, ok: true, label: id + ' check', fix: null, critical: true }));
+const SCENARIOS = {
+  'list-tags': () => { designTools = true; rows.splice(0, rows.length, { ...row(0), shape: 'single', madeFrom: { postId: 'p9', title: 'Gmail search tricks' } }, { ...row(1), shape: 'guide' }, row(2)); },
+  'make-form': () => { designTools = true; },
+  'guide-checks': () => { post = onTools({ ...post, ...classic, spec: { ...post.spec, template: 'classic', guide: true }, value: { passed: 5, total: 5, items: guideItems },
+    phoneCheck: { issues: [{ slide: 5, element: 'caveat', kind: 'size', size: 8, sentence: 'On a phone the caveat on slide 5 is too small. Make the text shorter or bigger.' }], orphans: [], unseen: [], notRun: [] } }); },
+  'single-review': () => { post = singleOf('review'); },
+  'single-approved': () => { post = singleOf('approved'); },
+  'single-exported': () => { post = singleOf('approved'); },
+  'undo-disabled': () => { post = onTools({ ...post, ...classic, undoSteps: 0 }); },
+  'png-only': () => { post = onTools({ ...post, importStatus: 'verified', importChecks: 'passed', spec: null, slideFiles: [], slideText: [], slides: 0, value: null }); },
+};
+SCENARIOS[scenario]?.();
 const deps = {
-  loadList: async () => ({ rows, options: { templates } }),
+  loadList: async () => ({ rows, options: { templates }, designTools }),
   loadDetail: async () => ({ post: JSON.parse(JSON.stringify(post)), options: { templates } }),
   send: async (name, id, body) => {
     window.__sent.push({ name, id, body });
+    if (name === 'exportSingle') return { dir: 'D:/exports/2026-12-20_single_p0', reused: false, files: ['image.jpg'] };
     if (name === 'approve') post = { ...post, state: 'approved' };
     if (name === 'moveSlide' || name === 'duplicateSlide') post = { ...post, state: 'generating', job: { id: 'j1', type: 'imagepost.make', status: 'running' } };
     return { ok: true };
@@ -61,7 +82,10 @@ const deps = {
   toast() {}, go() {}, jobs: { subscribe: () => () => {} }, appData: { store: { get: () => ({ snapshot: null }) } },
 };
 const holder = document.createElement('div');
-await render(holder, page === 'post' ? ['p0'] : [], {}, deps);
+if (scenario === 'settings-on' || scenario === 'settings-off') {
+  const { designToolsHtml } = await import('/v2/features/settings/ai.designtools.js');
+  holder.innerHTML = String(designToolsHtml({ imagePosts: { designTools: scenario === 'settings-on' } }));
+} else await render(holder, page === 'post' ? ['p0'] : [], {}, deps);
 document.getElementById('view').replaceChildren(holder);
 window.__ready = true;
 `;
@@ -104,9 +128,9 @@ function boot() {
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code, text: type === 'keyDown' && k.length === 1 ? k : undefined });
       await sleep(80);
     };
-    const open = async ({ page, width }) => {
+    const open = async ({ page, width, scenario = '' }) => {
       await send('Emulation.setDeviceMetricsOverride', { width, height: width < 600 ? 844 : 900, deviceScaleFactor: 1, mobile: width < 600 });
-      await send('Page.navigate', { url: `${base}/fixture.html?n=${Math.random()}&page=${page}` });
+      await send('Page.navigate', { url: `${base}/fixture.html?n=${Math.random()}&page=${page}&scenario=${scenario}` });
       for (let i = 0; i < 100; i += 1) {
         if (await evalJs('window.__ready === true').catch(() => false)) break;
         await sleep(150);
@@ -114,7 +138,12 @@ function boot() {
       assert.equal(await evalJs('window.__ready === true'), true, 'the fixture page drew');
       await sleep(300);
     };
-    return { evalJs, open, key, close: async () => { await browser.close().catch(() => {}); server.close(); } };
+    const shot = async (file) => {
+      const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, Buffer.from(data, 'base64'));
+    };
+    return { evalJs, open, key, shot, close: async () => { await browser.close().catch(() => {}); server.close(); } };
   })();
   return booting;
 }
@@ -349,4 +378,30 @@ test('list at 390: one column of compact rows, the first rows end within the fir
   assert.ok(first <= 190, `a row is ${first} px tall (compact)`);
   const page = await evalJs('document.documentElement.scrollHeight');
   assert.ok(page <= LIMIT.listPhone, `the list is ${page} px tall (limit ${LIMIT.listPhone})`);
+});
+
+// P09 step 4 screenshots (the lead runs this with REEL_SHOTS_DIR set): the design-tools screens at 390 and 1440 (the slide previews also at 320 and 360).
+const SHOTS = process.env.REEL_SHOTS_DIR || '';
+const SHOT_SCREENS = [
+  { name: 'settings-card-on', scenario: 'settings-on', page: 'list' }, { name: 'settings-card-off', scenario: 'settings-off', page: 'list' },
+  { name: 'make-form', scenario: 'make-form', page: 'list', before: 'document.querySelector("[data-action=make]").click()' },
+  { name: 'list-tags', scenario: 'list-tags', page: 'list' },
+  { name: 'guide-checks-open', scenario: 'guide-checks', page: 'post', narrow: true },
+  { name: 'single-review', scenario: 'single-review', page: 'post', narrow: true }, { name: 'single-approved', scenario: 'single-approved', page: 'post', narrow: true },
+  { name: 'single-exported', scenario: 'single-exported', page: 'post', narrow: true, before: 'document.querySelector("[data-action=export-single]").click()' },
+  { name: 'undo-disabled-reason', scenario: 'undo-disabled', page: 'post', narrow: true },
+  { name: 'png-only-banner', scenario: 'png-only', page: 'post' },
+];
+
+test('screenshots (only when REEL_SHOTS_DIR is set): the design-tools screens, 390 and 1440 (previews also 320 and 360)', { skip: skip || (SHOTS ? false : 'set REEL_SHOTS_DIR to write screenshots'), timeout: 600_000 }, async () => {
+  const { evalJs, open, shot } = await boot();
+  for (const screen of SHOT_SCREENS) {
+    for (const width of screen.narrow ? [320, 360, 390, 1440] : [390, 1440]) {
+      await open({ page: screen.page, width, scenario: screen.scenario });
+      if (screen.before) { await evalJs(screen.before); await sleep(400); }
+      const file = path.join(SHOTS, `p09-${screen.name}-${width}.png`);
+      await shot(file);
+      assert.ok(fs.existsSync(file), file);
+    }
+  }
 });

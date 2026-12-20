@@ -120,6 +120,7 @@
   [data-kind="v2"] .pp-pcard-link .pp-stack { grid-row: 1 / span 3; margin-right: var(--pp-space-3); }
   [data-kind="v2"] .pp-pcard-link > :not(.pp-stack) { grid-column: 2; }
   [data-kind="v2"] .pp-ptools .btn { flex: 1 1 9rem; min-height: var(--pp-target); }
+  [data-kind="v2"] .pp-pdesign-row .btn { min-height: var(--pp-target); } /* Approve anyway and Reject on a single (design tools only) */
   /* the one primary (Approve, Publish) sits in the thumb zone above the bottom bar; it steps aside while a field is typed in, and the page leaves room */
   [data-kind="v2"] .pp-pdetail .statusbox:has(.btn-neo) .btn-neo { position: fixed; z-index: 15; left: var(--pp-page-pad); right: var(--pp-page-pad); bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom) + var(--pp-space-3)); width: auto; }
   [data-kind="v2"] .pp-pdetail:has(.statusbox .btn-neo) { padding-bottom: calc(var(--pp-ctl-h) + var(--pp-space-4)); }

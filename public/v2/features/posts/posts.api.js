@@ -94,7 +94,7 @@ function cardOf(r) {
     id: String(r.id), href: `#/posts/${encodeURIComponent(r.id)}`, title: String(r.title ?? ''), lang: langOf(r.title), kind: r.kind, template: r.template ?? 'classic',
     state: r.state, key: stateKey(r.state), tag: words.tag ?? stateKey(r.state), partial: words.partial, line: words.line, slideCount: Number(r.slides) || 0, images: (Array.isArray(r.slideImages) ? r.slideImages : []).filter(ownFile).slice(0, 2),
     postedOn: postedOn(r), reason: r.state === 'failed' ? plainReason(r.lastError) : null,
-    ...(r.shape ? { shape: r.shape } : {}), ...(r.madeFrom ? { madeFrom: r.madeFrom } : {}), // single or guide, and the post a single came from (design tools)
+    ...(r.shape ? { shape: r.shape } : {}), ...(typeof r.madeFrom?.postId === 'string' ? { madeFrom: { postId: r.madeFrom.postId, title: String(r.madeFrom.title ?? '') } } : {}), // single or guide, and the post a single came from (design tools)
   });
 }
 
@@ -327,7 +327,7 @@ function stateStatus(d, where, words) {
 /** The whole post page as data. `options` = GET /api/image-posts/options (or null). */
 export function buildDetail(d, { options = null } = {}) {
   const slides = slidesOf(d);
-  const imported = importedOf(d);
+  const imported = importedOf(d, { on: typeof d.undoSteps === 'number' }); // the server sends undoSteps only while the design tools are on
   const editable = EDITABLE.has(d.state) && !imported;
   const where = whereOf(d);
   const design = designOf(d, { ownFile });

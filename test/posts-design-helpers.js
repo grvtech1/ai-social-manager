@@ -76,10 +76,10 @@ export async function openPost(post, { answers = {}, phone = false } = {}) {
   const docStub = { activeElement: null, documentElement: { dataset: {} }, querySelector: () => null, addEventListener() {}, removeEventListener() {}, defaultView: { location: { hash: '' }, history: null, matchMedia: () => ({ matches: false }) } };
   const el = { innerHTML: '', ownerDocument: docStub, contains: () => false, querySelector: () => null, querySelectorAll: () => [], setAttribute() {}, addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); } };
   const control = (attrs) => ({ tagName: 'BUTTON', getAttribute: (n) => attrs[n] ?? null, hasAttribute: (n) => n in attrs, setAttribute() {}, removeAttribute() {} });
-  const log = { sent: [], said: [], toasts: [], went: [], asked: [] };
+  const log = { sent: [], said: [], toasts: [], went: [], asked: [], loads: 0 };
   let current = post;
   await render(el, ['p1'], {}, {
-    loadDetail: async () => ({ post: structuredClone(current), options: OPTIONS }),
+    loadDetail: async () => { log.loads += 1; return { post: structuredClone(current), options: OPTIONS }; },
     send: async (name, id, body) => {
       log.sent.push([name, id, body]);
       const reply = answers[name];
@@ -90,7 +90,7 @@ export async function openPost(post, { answers = {}, phone = false } = {}) {
     jobs: { subscribe: () => () => {} }, timers: { setTimeout: () => 0, clearTimeout() {} }, phone: () => phone, appData: { store: { get: () => ({ snapshot: null }) } },
   });
   const click = (action, attrs = {}) => listeners.click[0]({ target: { closest: () => control({ 'data-action': action, ...attrs }) }, preventDefault() {} });
-  const type = (attrs, value) => listeners.input[0]({ target: { getAttribute: (n) => attrs[n] ?? null, hasAttribute: (n) => n in attrs, value } });
+  const type = (attrs, value) => listeners.input[0]({ target: { getAttribute: (n) => attrs[n] ?? null, hasAttribute: (n) => n in attrs, value, dataset: {} } });
   return { el, log, click, type, set: (next) => { current = next; } };
 }
 

@@ -116,9 +116,29 @@ test('crops: each picture is named Close, Medium or Wide, and its eyes and numbe
   assert.match(words, /Medium\. Eyes checked: closed\. You decide\. Number checked: the cover says 20, the video says 12\. Change the cover line\./);
   assert.match(words, /Wide\. Eyes not checked yet\. You decide\. Number checked: 12 is too small to read\. Make it bigger\./);
   assert.match(words, /Number checked: 12 is cut off\. Make the line shorter\./);
-  assert.match(html, /aria-label="Cover 2: Medium"/);
+  assert.match(html, /aria-label="Medium, picture 2"/);
   assert.doesNotMatch(html, /✓|✔|check-circle/);
   assert.equal((html.match(/class="cv/g) ?? []).length, 4, 'the picture buttons are still the only cv elements');
+});
+
+test('L10: each crop button points to its own note (unique ids), and two crops with the same name read differently', () => {
+  const html = String(coverView(coverChoices(CROPS), {}));
+  const buttons = [...html.matchAll(/<button[^>]*class="cv[^"]*"[^>]*>/g)].map((m) => m[0]);
+  const labels = buttons.map((b) => b.match(/aria-label="([^"]*)"/)[1]);
+  assert.deepEqual(labels, ['Close, picture 1', 'Medium, picture 2', 'Wide, picture 3', 'Close, picture 4']);
+  assert.equal(new Set(labels).size, labels.length, 'distinct accessible text');
+  const described = buttons.map((b) => b.match(/aria-describedby="([^"]*)"/)?.[1]);
+  assert.equal(new Set(described).size, 4, 'four different notes');
+  for (const id of described) assert.equal((html.match(new RegExp(`<li[^>]*id="${id}"`, 'g')) ?? []).length, 1, id);
+  const note = (id) => plain(html.match(new RegExp(`<li[^>]*id="${id}"[^>]*>(.*?)</li>`))[1]);
+  assert.match(note(described[3]), /Number checked: 12 is cut off/);
+  assert.match(note(described[0]), /Number checked: 12 is readable/);
+});
+
+test('L10 guard (green before and after): an older cover has no notes and its buttons point to nothing', () => {
+  const html = String(coverView(coverChoices(ANSWER), {}));
+  assert.doesNotMatch(html, /aria-describedby/);
+  assert.match(html, /aria-label="Cover 1"/);
 });
 
 test('crops: a cover with no number on its line shows only the eyes result; an old cover shows no check lines at all', () => {

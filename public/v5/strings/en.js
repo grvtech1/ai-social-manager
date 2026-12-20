@@ -7,7 +7,6 @@ export const STRINGS = Object.freeze({
     searchKey: 'Ctrl K',
     needsOne: '{n} thing needs you',
     needsMany: '{n} things need you',
-    imagePosts: 'Image posts',
   }),
   results: Object.freeze({
     title: 'Results',

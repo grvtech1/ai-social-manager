@@ -33,11 +33,13 @@ export function wireDesignTools(slot, { onSaved, readOnly = false } = {}, deps =
     const sw = ev.target?.closest?.('#ai-design-tools-sw');
     if (!sw || sw.getAttribute('aria-disabled') === 'true' || sw.getAttribute('aria-busy') === 'true') return;
     const want = sw.getAttribute('aria-checked') !== 'true';
+    const focused = sw.ownerDocument?.activeElement === sw;
     sw.setAttribute('aria-busy', 'true');
     try {
       await save({ imagePosts: { designTools: want } });
       toggleSwitch(sw);
       await onSaved?.();
+      if (focused) slot.querySelector('#ai-design-tools-sw')?.focus(); // the card was drawn again: the new switch takes the focus back
       say(want ? W.savedOn : W.savedOff);
     } catch (err) {
       if (err?.name !== 'AbortError') show(errorText(err, W.failed), sw);

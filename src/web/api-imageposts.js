@@ -88,8 +88,19 @@ function publishingNow(db) {
   return rows.reduce((now, r) => now.set(r.postId, [...(now.get(r.postId) ?? []), r.type === 'imagepost.publish' ? 'instagram' : 'facebook']), new Map());
 }
 
-/** Exported for unit testing only. */
-export function summary(p, running = []) {
+const POST_ID = /^ip_[0-9a-z]+$/;
+
+/** Design tools only: what a post is (a single picture or a short guide) and the post a single was made from, for the list tags. */
+function designTags(p) {
+  const from = p.generation?.madeFrom?.postId;
+  return {
+    ...(p.spec?.format === 'single' ? { shape: 'single' } : p.spec?.guide === true ? { shape: 'guide' } : {}),
+    ...(typeof from === 'string' && POST_ID.test(from) ? { madeFrom: { postId: from, title: p.title } } : {}),
+  };
+}
+
+/** Exported for unit testing only. `design` = the design tools are on: the list row then also says what the post is. */
+export function summary(p, running = [], { design = false } = {}) {
   const where = publishStatus(p);
   const attention = publishAttention(p, running);
   return {
@@ -102,6 +113,7 @@ export function summary(p, running = []) {
     facebookSendAgain: running.includes('facebook') ? null : unconfirmedFacebookSend(p),
     // A design imported from his own finished pictures: null, 'legacy_unverified', 'saved_unchecked' or 'verified' (its slides cannot be edited here).
     importStatus: p.importStatus, importChecks: p.generation?.import?.checks ?? null,
+    ...(design ? designTags(p) : {}),
   };
 }
 
@@ -135,7 +147,8 @@ export function registerImagePosts(router, ctx) {
   router.get('/api/image-posts', (req, res, params, url) => {
     const state = url.searchParams.get('state');
     const now = publishingNow(db);
-    ok(res, listImagePosts(db, { state: state && /^[a-z]{3,20}$/.test(state) ? state : null, limit: 60 }).map((p) => summary(p, now.get(p.id))));
+    const design = getSettings().imagePosts.designTools === true;
+    ok(res, listImagePosts(db, { state: state && /^[a-z]{3,20}$/.test(state) ? state : null, limit: 60 }).map((p) => summary(p, now.get(p.id), { design })));
   });
 
   // What a new post could be about: fresh trusted AI news, and the use-case themes (next one first).

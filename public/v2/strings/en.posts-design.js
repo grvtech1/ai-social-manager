@@ -17,6 +17,9 @@ export const design = {
   reasons: {
     notSingle: 'This kind of slide cannot be a single picture.', posted: 'This post is already posted, so it cannot be undone.', nothing: 'Nothing to undo yet.',
     needsApproval: 'You will need to approve again.',
+    notClassic: 'A single picture uses the classic look.', // the server's own sentence
+    notReady: 'This post is not ready. Wait for it to finish, or pick a ready post.', // the server's own sentence
+    postedSingle: 'This post is already posted. Make a new post instead.',
   },
   singleStarted: 'Making the picture. It takes about a minute.',
   undone: 'Undone. The app is drawing the slides again.', undoConflict: 'This post changed. Look again, then undo.',
