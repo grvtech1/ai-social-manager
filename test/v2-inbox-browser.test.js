@@ -5,7 +5,7 @@
 // reduced motion plays no animation. Phone (390): the page <= 2,500 px (v4 1,587; Community 13,045 today), 0 targets under 44 px, text >= 12 px,
 // no sideways overflow. No app server, no network: the page gets its data and its server from the fixture (it records every call in window.__calls).
 // Keys go through the browser's input pipeline (Input.dispatchKeyEvent). The screen-reader sentence is written 50 ms after the action (core/a11y.js),
-// so it is polled for, at most 1 s.
+// so it is polled for (every 50 ms, until a 5 s deadline: a loaded machine can stall for seconds).
 // Run (PowerShell, integration worktree): node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v2-inbox-browser.test.js
 import './helpers.js';
 import test from 'node:test';
@@ -22,7 +22,8 @@ const skip = !locateBrowser() ? 'no browser installed' : false;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 const LIMIT = { pagePhone: 2500, minTarget: 44, minText: 12 };
-const POLL_TRIES = 20; // 20 x 50 ms = 1 s
+const POLL_STEP_MS = 50;
+const POLL_BUDGET_MS = 5000; // a deadline, not a count: a stalled machine eats tries but not time
 
 const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/v2/css/fixture.css"></head><body><main id="view" data-kind="v2" tabindex="-1"></main><div id="announce-polite" class="u-sr-only"></div><div id="alert-region" class="u-sr-only"></div><script type="module" src="/fixture.js"></script></body></html>';
 
@@ -128,12 +129,14 @@ function boot() {
     };
     const said = async (kind, pattern) => { // bounded wait for the sentence the page tried to say
       const id = kind === 'polite' ? 'announce-polite' : 'alert-region';
-      for (let i = 0; i < POLL_TRIES; i += 1) {
-        const text = await evalJs(`document.getElementById(${JSON.stringify(id)}).textContent`);
-        if (pattern.test(text)) return text;
-        await sleep(50);
+      const read = () => evalJs(`document.getElementById(${JSON.stringify(id)}).textContent`);
+      const deadline = performance.now() + POLL_BUDGET_MS;
+      let text = await read();
+      while (!pattern.test(text) && performance.now() < deadline) {
+        await sleep(POLL_STEP_MS);
+        text = await read();
       }
-      return evalJs(`document.getElementById(${JSON.stringify(id)}).textContent`);
+      return text; // on a timeout this is what the region last held, so the assert message shows it
     };
     return { evalJs, open, press, said, close: async () => { await browser.close().catch(() => {}); server.close(); } };
   })();
