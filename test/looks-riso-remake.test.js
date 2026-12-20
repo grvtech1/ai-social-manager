@@ -8,6 +8,7 @@ import path from 'node:path';
 import { settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { remakeShot } from '../src/looks/remake-service.js';
+import { currentVersion } from '../src/content/store.js';
 import { slugFor } from '../src/riso/from-content/folder.js';
 import { REMAKES_PER_VIDEO } from '../src/looks/limits.js';
 import { insertEpisode, insertStep, updateStep } from '../src/riso/steps-store.js';
@@ -34,7 +35,8 @@ function world({ enabled = true, pack = true } = {}) {
   const settings = settingsFor(w.db);
   const ctx = { db: w.db, settings: { ...settings, risoReels: { ...settings.risoReels, enabled } }, dataDir: paths.data, secrets: { has: () => false } };
   const deps = { ...SIGNAL_DEPS, risoPack: () => (pack ? { sha12: SHA } : null) };
-  const remakeAs = (lineId, look) => remakeShot(ctx, w.video.contentId, lineId, { look }, { checks: OK_CHECKS, deps });
+  // The page sends the version it showed; here the "page" has just loaded the current one.
+  const remakeAs = (lineId, look) => remakeShot(ctx, w.video.contentId, lineId, { look, versionId: currentVersion(w.db, w.video.contentId).id }, { checks: OK_CHECKS, deps });
   const remake = (lineId) => remakeAs(lineId, 'riso');
   const runs = () => w.db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'riso.from_content'").n;
   return { ...w, remake, remakeAs, runs, reelRel: slugFor(w.video.contentId, 1) };

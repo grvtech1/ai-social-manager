@@ -3,11 +3,29 @@
 import { LOOKS } from '../home/home.model.js';
 import { STRINGS } from '../../strings/en.js';
 import { ownPath } from '../../core/own-path.js';
+import { APPLY_LOOKS } from './next.model.js';
 
 const KNOWN = new Set(LOOKS.map((l) => l.key));
 const SHOT_STATES = new Set(['none', 'queued', 'making', 'paused', 'ready', 'failed', 'gone']);
 const WAITS = new Set(['none', 'drive', 'kaggle', 'disk', 'setup']);
 const SCREEN_STATES = new Set(['ready', 'recording', 'no_script', 'no_lines']);
+const TIMING_BASES = new Set(['measured', 'script_pace', 'none']);
+const FRESH = new Set(['fresh', 'stale', 'unverified']);
+const PROOF_KINDS = new Set(['page', 'recording']);
+const PROOF_STATES = new Set(['ok', 'capture_required', 'source_check']);
+/**
+ * A line's proof as the server says it: { kind, status } for a demo step, { kind, status: null } for a page or recording outside a
+ * demo, or null. An unknown status, or no status and no known kind, is no claim either way.
+ */
+const evidenceOf = (e) => {
+  if (e?.status === null && PROOF_KINDS.has(e.kind)) return Object.freeze({ kind: e.kind, status: null });
+  return e && PROOF_STATES.has(e.status) ? Object.freeze({ kind: PROOF_KINDS.has(e.kind) ? e.kind : null, status: e.status }) : null;
+};
+/** A known basis with its length; anything else is { none, null } (no length is shown without a known basis). */
+const timingOf = (t) => {
+  const basis = TIMING_BASES.has(t?.basis) ? t.basis : 'none';
+  return Object.freeze({ basis, seconds: basis === 'none' ? null : num(t?.seconds) });
+};
 
 const text = (v) => (typeof v === 'string' ? v : '');
 const orNull = (v) => (typeof v === 'string' && v ? v : null);
@@ -63,7 +81,23 @@ const lineOf = (l, i) => Object.freeze({
   pickId: orNull(l.pickId),
   inVideo: l.inVideo === true,
   long3d: l.long3d === true,
+  // the one length of the line (the server's: board, 3D length check and shot job all use it); seconds only through num()
+  timing: timingOf(l.timing),
+  evidence: evidenceOf(l.evidence),
 });
+
+/**
+ * What each look can do, as the server sends it (state.capabilities). Explicit booleans win. A missing or damaged entry (an old
+ * server) is conservative: it can go into the video only when the app already knew it could (APPLY_LOOKS), it has no preview
+ * claim, and a look that cannot go in is "preview_only". A partial answer never makes 3D or Paper drawing applicable.
+ */
+const capabilityOf = (key, c) => {
+  const e = object(c);
+  const canApply = typeof e.canApply === 'boolean' ? e.canApply : APPLY_LOOKS.includes(key);
+  const canPreview = typeof e.canPreview === 'boolean' ? e.canPreview : false;
+  const limit = e.limit === 'preview_only' || e.limit === null ? e.limit : canApply ? null : 'preview_only';
+  return Object.freeze({ canPreview, canApply, limit });
+};
 
 const INSTANT = new Set(['face', 'text']); // previews that need no render, so no PC check
 
@@ -95,6 +129,7 @@ const shotOf = (s) => Object.freeze({
   seconds: num(s.seconds),
   error: errorOf(s.error),
   reason: text(s.reason),
+  fresh: FRESH.has(s.fresh) ? s.fresh : null, // a ready 3D shot only: 'stale' = made for the same words at another length (the preview stays)
   needsShot: s.needsShot === true, // an AI clip line the script wrote no shot for: the screen asks him what the clip shows
 });
 
@@ -132,8 +167,20 @@ const voiceOf = (v) => Object.freeze({
   audioUrl: mediaPath(v?.audioUrl),
 });
 
-/** The six looks in catalog order, each with its sticker class and the frame from his reels (null = drawn, the Text card). */
-const catalog = () => Object.freeze(LOOKS.map((l) => Object.freeze({ key: l.key, label: l.label, tag: l.tag, use: l.use, mixable: l.mixable, img: l.still ? `/v5/looks/${l.still}` : null })));
+/**
+ * The six looks in catalog order, each with its sticker class and the frame from his reels (null = drawn, the Text card).
+ * `label` is the shared catalog label; `name` is what the Make screen calls it ("3D title"); `previewOnly` is the server's limit.
+ */
+const catalog = (caps) => Object.freeze(LOOKS.map((l) => Object.freeze({
+  key: l.key,
+  label: l.label,
+  name: STRINGS.make.lookNames[l.key] ?? l.label,
+  tag: l.tag,
+  use: l.use,
+  mixable: l.mixable,
+  img: l.still ? `/v5/looks/${l.still}` : null,
+  previewOnly: caps[l.key].limit === 'preview_only',
+})));
 
 /**
  * data = the make answer's `data` (the v2 transport unwraps { ok, data, error }).
@@ -145,10 +192,12 @@ export function fromMake(data, { estimates = null, preflight = undefined } = {})
   const pc = pcOf(preflight);
   const lines = array(d.lines).filter((l) => l && idOk(l.lineId)).map(lineOf);
   const avail = object(d.availability);
+  const caps = Object.freeze(Object.fromEntries(LOOKS.map((l) => [l.key, capabilityOf(l.key, object(d.capabilities)[l.key])])));
   const shots = array(d.shots).filter((s) => s && idOk(s.lineId) && KNOWN.has(s.look)).map(shotOf);
   return Object.freeze({
     ok: Boolean(data && typeof data === 'object' && Array.isArray(d.lines)),
     id: text(item.id),
+    versionId: idOk(d.versionId) ? d.versionId : null, // the script version shown; every change sends it back (none = the server asks to reload)
     title: text(item.title),
     lang: langAttr(item.lang),
     state: SCREEN_STATES.has(d.state) ? d.state : lines.length ? 'ready' : 'no_lines',
@@ -159,7 +208,8 @@ export function fromMake(data, { estimates = null, preflight = undefined } = {})
     approval: Object.freeze({ approved: item.approved === true, scheduled: item.scheduled === true }),
     pickId: orNull(d.pickId),
     lines: Object.freeze(lines),
-    looks: catalog(),
+    looks: catalog(caps),
+    capabilities: caps, // what each look can do: canApply decides Next: Post; limit 'preview_only' is the tag before anything is made
     availability: Object.freeze(Object.fromEntries(LOOKS.map((l) => [l.key, availOf(l.key, avail[l.key], pc.checked)]))),
     estimates: estimatesOf(estimates ?? d.estimates),
     shots: Object.freeze(shots),

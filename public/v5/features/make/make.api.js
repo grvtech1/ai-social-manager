@@ -23,6 +23,7 @@ export async function loadMake(api, id) {
 }
 
 const revsOf = (lines) => Object.fromEntries((lines ?? []).map((l) => [l.lineId, l.rev]));
+const withVersion = (versionId) => (typeof versionId === 'string' && versionId ? { versionId } : {});
 
 export const makeApi = (api) => Object.freeze({
   make: (id) => api('GET', `/api/content/${enc(id)}/make`),
@@ -30,20 +31,21 @@ export const makeApi = (api) => Object.freeze({
   preflight: () => api('GET', '/api/preflight'),
   // { mode: 'mix' } gives every line a look so no two neighbours match; { mode: 'one', look } puts one look on every line.
   // revs = each line's rev the screen saw (409 when a line changed in another window). Answer: { lines, pickId, skipped, notes }.
-  mix: (id, { mode, look = null, lines = [] }) => {
+  // versionId (every change below) = the script version the screen showed: the server refuses a change on another version (409 Reload).
+  mix: (id, { mode, look = null, lines = [], versionId = null }) => {
     if (!MODES.has(mode)) return Promise.reject(new TypeError(`unknown mode ${mode}`));
     if (mode === 'one' && !look) return Promise.reject(new TypeError('One look needs a look'));
-    return api('POST', `/api/content/${enc(id)}/looks/mix`, { mode, ...(mode === 'one' ? { look } : {}), revs: revsOf(lines) });
+    return api('POST', `/api/content/${enc(id)}/looks/mix`, { mode, ...(mode === 'one' ? { look } : {}), revs: revsOf(lines), ...withVersion(versionId) });
   },
   // Makes this one shot again (no version, no approval change). Answer: { shot: { lineId, look, state, position, ahead }, job }.
   // `shot` = what an AI clip shows, when the script wrote none (the server checks it and says what is wrong in plain words).
-  remake: (id, lineId, look = null, shot = null) => {
+  remake: (id, lineId, look = null, shot = null, versionId = null) => {
     const said = typeof shot === 'string' ? shot.trim() : '';
-    return api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/remake`, { ...(look ? { look } : {}), ...(said ? { shot: said } : {}) });
+    return api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/remake`, { ...(look ? { look } : {}), ...(said ? { shot: said } : {}), ...withVersion(versionId) });
   },
   // Next: Post. Puts the looks into the video as ONE new version and queues its render. The server asks first when the video is
   // approved or scheduled (409 needs_confirm); the same call with confirm:true goes on. Answer: { versionId, job }.
-  apply: (id, { lines = [], confirm = false } = {}) => api('POST', `/api/content/${enc(id)}/looks/apply`, { revs: revsOf(lines), ...(confirm ? { confirm: true } : {}) }),
+  apply: (id, { lines = [], confirm = false, versionId = null } = {}) => api('POST', `/api/content/${enc(id)}/looks/apply`, { revs: revsOf(lines), ...(confirm ? { confirm: true } : {}), ...withVersion(versionId) }),
   // His pick for one line (P1B): no render, no version. `rev` = the line's rev the screen saw.
   setLook: (id, lineId, look, rev) => api('PUT', `/api/content/${enc(id)}/looks/${enc(lineId)}`, { look, rev }),
   // Plans a look for every line that has none (P1B): { planned, pickId }.

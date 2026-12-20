@@ -9,7 +9,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
-import { createContentItem, addVersion } from '../src/content/store.js';
+import { createContentItem, addVersion, currentVersion } from '../src/content/store.js';
 import { paths } from '../src/config.js';
 import { createRouter, fail } from '../src/web/http.js';
 import { registerLooks } from '../src/web/api-looks.js';
@@ -64,7 +64,12 @@ function setup({ presenter, checks = OK_CHECKS, deps = SIGNAL_DEPS, engine = fal
   return {
     ...f, router, id,
     setLook: (lineId, look) => applyPlan(f.db, { contentId: id, versionId: f.version.id, entries: [entry(lineId, look)], source: 'owner', actor: 'owner', replaceOwner: true }),
-    remake: (lineId, body = {}, o) => call(router, 'POST', `/api/content/${id}/shots/${lineId}/remake`, body, o),
+    // The page sends the version it showed; here the "page" has just loaded the current one (so a test that makes a new version and then
+    // remakes is a reloaded page). { raw: true } sends the body exactly as given.
+    remake: (lineId, body = {}, o) => {
+      const withVersion = !o?.raw && body && typeof body === 'object' && !Array.isArray(body) && !('versionId' in body);
+      return call(router, 'POST', `/api/content/${id}/shots/${lineId}/remake`, withVersion ? { ...body, versionId: currentVersion(f.db, id)?.id } : body, o);
+    },
     preview: (lineId, look = 'screen', o) => call(router, 'GET', `/api/content/${id}/shots/${lineId}/preview?look=${look}`, undefined, o),
     jobs: () => f.db.all("SELECT * FROM jobs WHERE type = 'shot.render' ORDER BY created_at, rowid"),
     versions: () => f.db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', id).n,
@@ -376,7 +381,7 @@ test('the body is strict: an extra key, a look that is not in the catalog, or so
   const f = setup();
   f.setLook('s1', 'screen');
   for (const bad of [{ look: 'banana' }, { look: 3 }, { look: 'screen', extra: 1 }, { jobId: 'x' }, [], { look: null }]) {
-    const reply = await f.remake('s1', bad);
+    const reply = await f.remake('s1', bad, { raw: true });
     assert.equal(reply.status, 422, JSON.stringify(bad));
     assert.equal(reply.body.ok, false);
   }
@@ -389,7 +394,7 @@ test('a video from his recording, and a video with no script, cannot be made sho
   const router = createRouter();
   const ctx = { db: rec.db, getSettings: () => rec.settings, secrets: null, log: quiet };
   registerShotsMake(router, ctx, registerLooksMake(router, ctx, { checks: () => OK_CHECKS, deps: SIGNAL_DEPS }));
-  const a = await call(router, 'POST', `/api/content/${rec.id}/shots/s1/remake`, {});
+  const a = await call(router, 'POST', `/api/content/${rec.id}/shots/s1/remake`, { versionId: currentVersion(rec.db, rec.id)?.id });
   assert.equal(a.status, 409);
   const item = createContentItem(rec.db, { title: 'No script', series: 'ai-in-30', pillar: 'tutorial' });
   const b = await call(router, 'POST', `/api/content/${item.id}/shots/s1/remake`, {});

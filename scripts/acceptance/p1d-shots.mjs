@@ -140,6 +140,8 @@ const totalsOf = (db) => ({
 });
 const jobsOf = (db) => db.get('SELECT COUNT(*) AS n FROM jobs').n;
 const revsOf = (lines) => Object.fromEntries(lines.map((l) => [l.lineId, l.rev]));
+// The script version GET Make shows now: a Mix or Remake write must send it back (the real screen does), else it gets a 409 Reload.
+const versionOf = async (api, id) => (await api('GET', makeUrl(id))).body?.data?.versionId;
 const jobStatus = (db, id) => db.get('SELECT status FROM jobs WHERE id = ?', id)?.status ?? null;
 const isImage = (buf) => (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) || (buf.length > 4 && buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])));
 const shotOf = (make, lineId) => (make?.shots ?? []).find((s) => s.lineId === lineId) ?? null;
@@ -221,7 +223,7 @@ async function textCheck(S, id) {
   if (!it) return skip(id, 'no scripted video to make a Text card on');
   const line = it.make.lines.find((l) => l.look === 'text') ?? it.make.lines[0];
   const jobsBefore = jobsOf(db);
-  const r = await api('POST', shotUrl(it.id, line.lineId, 'remake'), { look: 'text' });
+  const r = await api('POST', shotUrl(it.id, line.lineId, 'remake'), { look: 'text', versionId: await versionOf(api, it.id) });
   const d = r.body?.data;
   const bad = [];
   if (r.status !== 200 || r.body?.ok !== true) bad.push(`POST remake -> ${errOf(r)}`);
@@ -266,7 +268,7 @@ async function withScreenLook(S, found) {
   const { api } = S;
   let make = found.it.make;
   if (make.lines.find((l) => l.lineId === found.line.lineId)?.look !== 'screen') {
-    const r = await api('POST', `${looksUrl(found.it.id)}/mix`, { mode: 'one', look: 'screen', revs: revsOf(make.lines) });
+    const r = await api('POST', `${looksUrl(found.it.id)}/mix`, { mode: 'one', look: 'screen', revs: revsOf(make.lines), versionId: await versionOf(api, found.it.id) });
     if (r.status !== 201) return { why: `One look could not set Real screen on the copy of ${found.it.id}: ${errOf(r)}` };
     S.setLook = found.it.id;
     const again = await api('GET', makeUrl(found.it.id));
@@ -287,7 +289,7 @@ async function queueCheck(S, id) {
   const second = set.make.lines.find((l) => l.lineId !== set.line.lineId && l.look === 'screen');
   const bad = [];
   const post = async (line) => {
-    const r = await api('POST', shotUrl(set.id, line.lineId, 'remake'), { look: 'screen' });
+    const r = await api('POST', shotUrl(set.id, line.lineId, 'remake'), { look: 'screen', versionId: await versionOf(api, set.id) });
     if (r.status !== 202 || !r.body?.data?.job?.id) { bad.push(`POST remake ${line.lineId} -> ${errOf(r)}`); return null; }
     S.enqueued += 1;
     return { lineId: line.lineId, jobId: r.body.data.job.id };
@@ -398,7 +400,7 @@ async function capsCheck(S, id) {
   let again = 'skipped (no shot is still waiting)';
   if (active) {
     const jobs = jobsOf(db);
-    const r = await api('POST', shotUrl(S.queued.id, active.lineId, 'remake'), { look: 'screen' });
+    const r = await api('POST', shotUrl(S.queued.id, active.lineId, 'remake'), { look: 'screen', versionId: await versionOf(api, S.queued.id) });
     again = errOf(r);
     if (r.status !== 409 || r.body?.error?.code !== 'shot_job_exists') bad.push(`remake of a shot being made -> ${errOf(r)}`);
     if (jobsOf(db) !== jobs) bad.push('the refused remake added a job row');

@@ -70,7 +70,8 @@ function setup({ written = [], shows = [] } = {}) {
   return {
     ...f, router, id,
     setLook: (lineId, look) => applyPlan(f.db, { contentId: id, versionId: f.version.id, entries: [entry(lineId, look)], source: 'owner', actor: 'owner', replaceOwner: true }),
-    remake: (lineId, body = {}) => call(router, 'POST', `/api/content/${id}/shots/${lineId}/remake`, body),
+    // The page sends the script version it shows (GET Make's versionId) with the body.
+    remake: async (lineId, body = {}) => call(router, 'POST', `/api/content/${id}/shots/${lineId}/remake`, { versionId: (await call(router, 'GET', `/api/content/${id}/make`)).body.data.versionId, ...body }),
     make: async () => (await call(router, 'GET', `/api/content/${id}/make`)).body.data,
     runs: () => f.db.all('SELECT id FROM ai_clip_runs'),
   };

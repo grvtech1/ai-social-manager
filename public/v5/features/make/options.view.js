@@ -4,6 +4,7 @@
 import { html } from '../../core/html.js';
 import { STRINGS } from '../../strings/en.js';
 import { offAttr } from './off.js';
+import { previewTag } from './preview.view.js';
 
 const M = STRINGS.make;
 
@@ -18,7 +19,7 @@ function tileFrame(t, lang) {
 function tileView(t, { lang, busy }) {
   const why = t.reason || t.fix
     ? html`<p class="mk-off">${t.reason}${t.fix ? html` <span class="mk-fix"><b>${M.state.fix}</b> ${t.fix}</span>` : ''}</p>` : '';
-  return html`<li class="mk-opt${t.inUse ? ' on' : ''}${t.dim ? ' dim' : ''}"><button type="button" class="mk-tile" data-look="${t.key}" aria-pressed="${t.inUse ? 'true' : 'false'}"${offAttr(t.disabled, busy)}>${tileFrame(t, lang)}<span class="mk-nm"><span>${t.label}</span></span><span class="mk-ds">${t.byHand ? html`<span class="mk-hand">${M.pickByHand}</span>` : t.use}</span></button>${why}</li>`;
+  return html`<li class="mk-opt${t.inUse ? ' on' : ''}${t.dim ? ' dim' : ''}"><button type="button" class="mk-tile" data-look="${t.key}" aria-pressed="${t.inUse ? 'true' : 'false'}"${offAttr(t.disabled, busy)}>${tileFrame(t, lang)}<span class="mk-nm"><span>${t.label}</span>${previewTag(t.previewOnly)}</span><span class="mk-ds">${t.byHand ? html`<span class="mk-hand">${M.pickByHand}</span>` : t.use}</span></button>${why}</li>`;
 }
 
 /** tiles = optionTiles(); ui = { lang, busy (a change is on its way) }. */

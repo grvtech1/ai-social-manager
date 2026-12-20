@@ -5,10 +5,11 @@
 import { getItem, currentVersion } from '../content/store.js';
 import { listPicks } from '../ai-picks/store.js';
 import { checkUndo } from '../ai-picks/undo.js';
-import { looksAvailability } from './availability.js';
+import { looksAvailability, looksCapabilities } from './availability.js';
 import { withClipStates } from './clip-rows.js';
 import { lookOfPoint } from './from-storyboard.js';
-import { secondsOf, tooLongFor3d } from './line-seconds.js';
+import { lineEvidence } from './line-evidence.js';
+import { lineTiming, tooLongFor3d } from './line-seconds.js';
 import { LOOK_KEYS } from './catalog.js';
 import { estimateLook } from './estimate.js';
 import { allSamples } from './history.js';
@@ -36,31 +37,45 @@ const readablePackage = (db, view, contentId) => {
 export async function readEnvironment(ctx, contentId, { canWrite, checks, deps }) {
   const view = looksView(ctx, contentId, { canWrite });
   const pkg = readablePackage(ctx.db, view, contentId);
+  const versionId = currentVersion(ctx.db, contentId)?.id ?? null; // read with the lines, before anything awaits: what the screen shows
   // Paper drawing is made only from a Hinglish video (the item's language, as the Paper run itself checks).
   const hinglish = getItem(ctx.db, contentId).language === 'hinglish';
   const signals = await makeSignals(ctx, pkg, { ...deps, signals: { hinglish, ...deps?.signals } });
   const availability = looksAvailability({ checks, settings: ctx.settings, signals, looks: LOOK_KEYS });
-  return freeze({ view, pkg, signals, availability });
+  const capabilities = looksCapabilities({ signals, looks: LOOK_KEYS }); // what each look can do, apart from "can be made now"
+  return freeze({ view, pkg, versionId, signals, availability, capabilities });
 }
 
-/** True when the video (its current version) already shows this line with the look it has now: after an apply, a Real screen page is in it. */
-const shownInVideo = (pkg, line) => {
+/**
+ * True when the video (its current version) already shows this line with the look it has now: after an apply, a Real screen page is
+ * in it. A page or recording whose file is gone from this PC is not "in the video" any more (`proof` = line-evidence.js's entry).
+ */
+const shownInVideo = (pkg, line, proof) => {
   const scene = pkg?.scenes?.find((s) => s.id === line.lineId);
-  return Boolean(scene && line.look && lookOfPoint(scene, null).look === line.look);
+  return Boolean(scene && line.look && lookOfPoint(scene, null).look === line.look && (!proof?.kind || proof.onDisk));
 };
 
+/**
+ * What the screen shows about a line's proof (line-evidence.js): { kind, status } for a demo step, { kind, status: null } for a
+ * line outside a demo that names its page or recording (a recording plays as it is), or null for a line with no proof.
+ */
+const evidenceView = (proof) => (proof ? freeze({ kind: proof.kind, status: proof.status }) : null);
+
 /** Each line with its start and end: measured when the voice is this script's, else "about" from the script's pace. */
-function timedLines(view, voice, pkg) {
+function timedLines(view, voice, pkg, evidence) {
   const measured = voice.measured ? voice.scenes : null;
   const seconds = measured ? round2(measured.at(-1).end) : view.seconds;
   const lines = view.lines.map((line, i) => {
     const start = measured ? round2(measured[i].start) : line.at;
     const end = measured ? round2(measured[i].end) : Math.max(start, view.lines[i + 1]?.at ?? seconds ?? start);
+    const timing = lineTiming(view, voice, i); // the one length of this line: shown, checked for 3D and given to its shot job
     return freeze({
       lineId: line.lineId, n: line.n, role: line.role, text: line.narration, start, end, timeApprox: !measured,
       look: line.look, source: line.source, reason: line.reason, rev: line.rev, frame: line.frame, pickId: line.pickId,
-      inVideo: shownInVideo(pkg, line),
-      long3d: tooLongFor3d(secondsOf(view, i)), // the script-pace length the 3D shot refuses on, not the measured one
+      inVideo: shownInVideo(pkg, line, evidence.get(line.lineId)),
+      evidence: evidenceView(evidence.get(line.lineId)),
+      timing,
+      long3d: tooLongFor3d(timing.seconds),
     });
   });
   return { lines: freeze(lines), seconds };
@@ -104,7 +119,8 @@ function totalsOf(rows, shots, paperRun) {
 function boardOf(ctx, contentId, view, pkg, deps) {
   const { db, dataDir } = ctx;
   const voice = voiceOf(db, dataDir, contentId, pkg);
-  const { lines, seconds } = timedLines(view, voice, pkg);
+  const evidence = pkg ? lineEvidence(db, { contentId, pkg, lines: view.lines }) : new Map();
+  const { lines, seconds } = timedLines(view, voice, pkg, evidence);
   const rows = estimateRows(lines, (deps?.samples ?? allSamples)(db));
   const queue = heavyQueue(db);
   const perLine = (look, lineId) => {
@@ -118,7 +134,7 @@ function boardOf(ctx, contentId, view, pkg, deps) {
     return each && lineCount ? each * lineCount : null;
   };
   const minutesFor = (look, lineId) => (look === 'riso' ? paperRun(lineId) : perLine(look, lineId));
-  const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration) }));
+  const shotLines = lines.map((l, i) => freeze({ lineId: l.lineId, look: l.look, frame: l.frame, textHash: lineHash(view.lines[i].narration), seconds: l.timing.seconds }));
   const versionId = currentVersion(db, contentId)?.id ?? null;
   const made = shotsOf(db, { contentId, versionId, lines: shotLines, queue, minutesFor, hasPicture: pictureCheck({ root: previewsRoot(dataDir), contentId, versionId }) });
   const with3d = withThreeDStates(db, made, { contentId, versionId, lines: shotLines, minutesFor, settings: ctx.settings }); // a 3D shot is an engine.reels preview job
@@ -150,11 +166,12 @@ function screenState(view, pkg) {
 
 /** GET /api/content/:id/make. `checks` = GET /api/preflight's checks, or null when they did not load. */
 export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
-  const { view, pkg, availability } = await readEnvironment(ctx, contentId, { canWrite, checks, deps });
+  const { view, pkg, versionId, availability, capabilities } = await readEnvironment(ctx, contentId, { canWrite, checks, deps });
   const board = boardOf(ctx, contentId, view, pkg, deps);
   const { voice } = board;
   return freeze({
     item: itemOf(ctx.db, view, contentId),
+    versionId, // sent back by Mix, One look, Make it again and Next: Post: a change is made only on the version the screen showed
     state: screenState(view, pkg),
     madeAs: view.madeAs,
     canWrite: view.canWrite,
@@ -164,6 +181,7 @@ export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
     lines: board.lines,
     looks: freeze(view.looks.map((l) => freeze({ ...l }))),
     availability,
+    capabilities,
     estimates: board.estimates,
     shots: board.shots,
     voice: freeze({ assetId: voice.assetId, matches: voice.matches, measured: voice.measured, audioUrl: voice.audioUrl }),

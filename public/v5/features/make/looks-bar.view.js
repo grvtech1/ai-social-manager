@@ -8,6 +8,7 @@ import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { lookCounts } from './board.model.js';
 import { offAttr } from './off.js';
+import { previewTag } from './preview.view.js';
 
 const M = STRINGS.make;
 const LOOKS = STRINGS.looks;
@@ -23,7 +24,7 @@ function oneListView(state, busy) {
   const items = ordered.map((l) => {
     const av = state.availability[l.key];
     const why = av.available === false ? html`<span class="mk-off">${av.reason} <span class="mk-fix"><b>${M.state.fix}</b> ${av.fix}</span></span>` : '';
-    return html`<li class="${av.available === false ? 'dim' : ''}"><button type="button" class="mk-onebtn" data-one="${l.key}"${offAttr(av.available === false, busy)}><span class="mk-th lk-${l.key}">${thumb(l.img)}</span><span>${l.label}</span>${l.mixable ? '' : html`<span class="mk-hand">${M.pickByHand}</span>`}</button>${why}</li>`;
+    return html`<li class="${av.available === false ? 'dim' : ''}"><button type="button" class="mk-onebtn" data-one="${l.key}"${offAttr(av.available === false, busy)}><span class="mk-th lk-${l.key}">${thumb(l.img)}</span><span>${l.name}</span>${previewTag(l.previewOnly)}${l.mixable ? '' : html`<span class="mk-hand">${M.pickByHand}</span>`}</button>${why}</li>`;
   });
   return html`<div class="mk-one" role="group" aria-labelledby="mk-one-h"><p class="mk-oneh" id="mk-one-h">${M.oneTitle}</p><ul>${items}</ul><button type="button" class="btn sm q" data-act="one-cancel">${M.oneCancel}</button></div>`;
 }

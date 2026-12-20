@@ -8,6 +8,7 @@ import { shotCards, segments } from './board.model.js';
 import { playSpans, playLength, clockText } from './play.model.js';
 import { voiceView } from './voice.view.js';
 import { offAttr } from './off.js';
+import { freshView, sourceView } from './preview.view.js';
 
 const M = STRINGS.make;
 const pct = (x) => `${Math.round(Math.min(100, Math.max(0, x)) * 100) / 100}%`;
@@ -54,7 +55,7 @@ const stateWord = (card) => (card.kind === 'ready' ? M.state.ready : card.status
 export function shotCardView(card, { selected = false, lang = '', canWrite = true, busy = false } = {}) {
   const retry = card.kind === 'failed'
     ? html`<button type="button" class="btn sm mk-retry" data-retry="${card.lineId}"${offAttr(!canWrite, busy)}>${icon('redo', { small: true })}${M.state.tryAgain}</button>` : '';
-  return html`<li class="mk-cell"><button type="button" class="mk-shot${selected ? ' on' : ''}" data-shot="${card.lineId}" aria-pressed="${selected ? 'true' : 'false'}" tabindex="${selected ? '0' : '-1'}" aria-label="${fmt(M.shotAria, { n: card.n, look: card.lookLabel, state: stateWord(card) })}">${frameView(card, { lang })}<span class="mk-say"${langOf(lang)}>${card.text}</span><span class="mk-tm">${card.atText}</span></button>${retry}${watchView(card, canWrite)}</li>`;
+  return html`<li class="mk-cell"><button type="button" class="mk-shot${selected ? ' on' : ''}" data-shot="${card.lineId}" aria-pressed="${selected ? 'true' : 'false'}" tabindex="${selected ? '0' : '-1'}" aria-label="${fmt(M.shotAria, { n: card.n, look: card.lookLabel, state: stateWord(card) })}">${frameView(card, { lang })}<span class="mk-say"${langOf(lang)}>${card.text}</span><span class="mk-tm">${card.atText}</span></button>${retry}${watchView(card, canWrite)}${freshView(card)}${sourceView(card)}</li>`;
 }
 
 /** The strip under the cards: one segment per shot, as wide as its seconds, in its look's colour; the playhead for Play all. */

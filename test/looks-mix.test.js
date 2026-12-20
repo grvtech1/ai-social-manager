@@ -357,3 +357,13 @@ test('oneLook: a look that was not checked, or is not a look, is refused too', (
 test('oneLook: Your face is refused for a video made fully by AI', () => {
   assert.throws(() => oneLook({ lines: lines('hook'), look: 'face', availability: allAvailable(), madeAs: 'ai' }), (err) => err.code === 'look_unavailable' && err.details.reason.length > 0);
 });
+
+test('P01 A3: steps kept on their own recording while Real screen cannot be made for other lines: no note says Real screen was left out', () => {
+  const lineList = lines('hook', 'demo', 'demo', 'demo', 'takeaway');
+  const steps = ['s2', 's3', 's4'].map((lineId) => ({ lineId, look: 'screen', write: true }));
+  const r = mix({ lines: lineList, availability: onlyAvailable('face', 'text'), madeAs: 'human', steps });
+  assert.deepEqual(seq(r, lineList).slice(1, 4), ['screen', 'screen', 'screen']);
+  assert.ok(!r.skipped.some((s) => s.look === 'screen'), JSON.stringify(r.skipped));
+  assert.ok(r.notes.some((n) => /Kept 3 steps on their own page or recording/.test(n)), JSON.stringify(r.notes));
+  assert.ok(!['s1', 's5'].some((id) => r.assignments.find((a) => a.lineId === id)?.look === 'screen'), 'other lines still never get it');
+});

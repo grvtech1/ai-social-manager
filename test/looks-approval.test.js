@@ -41,7 +41,8 @@ function approvedVideo() {
   registerLooksMake(router, ctx, { checks: () => OK_CHECKS, deps: SIGNAL_DEPS });
   const id = f.item.id;
   const revs = async () => Object.fromEntries((await call(router, 'GET', `/api/content/${id}/make`)).body.data.lines.map((l) => [l.lineId, l.rev]));
-  return { ...f, router, id, version, call: (m, p, b) => call(router, m, `/api/content/${id}${p}`, b), revs };
+  const shown = async () => (await call(router, 'GET', `/api/content/${id}/make`)).body.data.versionId; // the version the screen shows
+  return { ...f, router, id, version, call: (m, p, b) => call(router, m, `/api/content/${id}${p}`, b), revs, shown };
 }
 
 test('an approved, scheduled video keeps its approval through Mix, One look, a pick, Undo and every read', async () => {
@@ -59,7 +60,7 @@ test('an approved, scheduled video keeps its approval through Mix, One look, a p
   };
   assert.equal(postBefore.state, 'scheduled');
 
-  const mixed = await f.call('POST', '/looks/mix', { mode: 'mix', revs: await f.revs() });
+  const mixed = await f.call('POST', '/looks/mix', { mode: 'mix', revs: await f.revs(), versionId: await f.shown() });
   assert.equal(mixed.status, 201);
   check('after Mix');
 
@@ -67,7 +68,7 @@ test('an approved, scheduled video keeps its approval through Mix, One look, a p
   assert.equal(pick.status, 200);
   check('after a pick for one line');
 
-  const one = await f.call('POST', '/looks/mix', { mode: 'one', look: 'screen', revs: await f.revs() });
+  const one = await f.call('POST', '/looks/mix', { mode: 'one', look: 'screen', revs: await f.revs(), versionId: await f.shown() });
   assert.equal(one.status, 201);
   check('after One look');
 
@@ -83,8 +84,8 @@ test('an approved, scheduled video keeps its approval through Mix, One look, a p
 test('a Mix that is refused (stale, unavailable look) changes no approval either', async () => {
   const f = approvedVideo();
   const before = approvalState(f.db, f.id);
-  assert.equal((await f.call('POST', '/looks/mix', { mode: 'mix', revs: { s1: 9 } })).status, 409);
-  assert.equal((await f.call('POST', '/looks/mix', { mode: 'one', look: '3d', revs: await f.revs() })).status, 409);
+  assert.equal((await f.call('POST', '/looks/mix', { mode: 'mix', revs: { s1: 9 }, versionId: await f.shown() })).status, 409);
+  assert.equal((await f.call('POST', '/looks/mix', { mode: 'one', look: '3d', revs: await f.revs(), versionId: await f.shown() })).status, 409);
   assert.equal(approvalState(f.db, f.id), before);
 });
 
@@ -99,9 +100,9 @@ test('a remake of one shot, and the job it makes (here one that fails), take no 
   assert.equal(pick.status, 200);
   const afterPick = withoutJobs();
   assert.equal(afterPick, before);
-  const remade = await call(router, 'POST', `/api/content/${f.id}/shots/s1/remake`, {});
+  const remade = await call(router, 'POST', `/api/content/${f.id}/shots/s1/remake`, { versionId: await f.shown() });
   assert.equal(remade.status, 202);
-  assert.equal((await call(router, 'POST', `/api/content/${f.id}/shots/s2/remake`, { look: 'text' })).status, 200);
+  assert.equal((await call(router, 'POST', `/api/content/${f.id}/shots/s2/remake`, { look: 'text', versionId: await f.shown() })).status, 200);
   assert.equal(withoutJobs(), before, 'after the remakes');
   const job = claimNext(f.db, 'w', 60_000);
   await shotRenderJob({ db: f.db, settings: f.settings, payload: job.payload, log: () => {} }).catch((err) => fail_(f.db, job.id, err));

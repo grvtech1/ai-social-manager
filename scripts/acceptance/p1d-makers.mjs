@@ -356,6 +356,8 @@ async function setLooks(S, id, picks, fallback) {
   return bad;
 }
 const freshLines = async (S, id) => (await S.api('GET', makeUrl(id))).body?.data?.lines ?? [];
+// The script version GET Make shows now: a Remake or Next: Post write must send it back (the real screen does), else it gets a 409 Reload.
+const freshVersion = async (S, id) => (await S.api('GET', makeUrl(id))).body?.data?.versionId;
 
 const itemRow = (db, id) => db.get('SELECT state, language, approved_version_id FROM content_items WHERE id = ?', id);
 const rankOf = (S, p) => (isQuiet(p) ? (postCount(S.db, p.id) === 0 ? 0 : 1) : 2);
@@ -377,7 +379,7 @@ async function longThreeDCheck(S, id) {
   const snap = snapOf(db, it.id);
   bad.push(...(await setLooks(S, it.id, { [line.lineId]: '3d' }, 'text')));
   const jobs0 = jobIds(db);
-  const r = await api('POST', shotUrl(it.id, line.lineId, 'remake'), {});
+  const r = await api('POST', shotUrl(it.id, line.lineId, 'remake'), { versionId: await freshVersion(S, it.id) });
   const text = String(r.body?.error?.message ?? '');
   if (r.status !== 422 || !/too long for a 3D shot/.test(text)) bad.push(`POST remake of the flagged line -> ${errOf(r)} (wanted 422 too long)`);
   if (newJobs(db, jobs0).length !== 0) bad.push('the refused press added a job row');
@@ -401,7 +403,7 @@ async function threeDCheck(S, id) {
   const snap = snapOf(db, it.id);
   const bad = await setLooks(S, it.id, { [l1]: '3d', [l2]: '3d' }, 'text');
   const jobs0 = jobIds(db);
-  const r1 = await api('POST', shotUrl(it.id, l1, 'remake'), {});
+  const r1 = await api('POST', shotUrl(it.id, l1, 'remake'), { versionId: await freshVersion(S, it.id) });
   const d1 = r1.body?.data;
   const fresh = newJobs(db, jobs0);
   const engines = fresh.filter((j) => j.type === 'engine.reels');
@@ -417,13 +419,13 @@ async function threeDCheck(S, id) {
   if (fold(payload.projectDir) !== fold(wantDir)) bad.push(`projectDir is not <reels>/_shots/<video>/<line>: ${path.relative(work, String(payload.projectDir))}`);
   const specThere = insideDir(payload.specFile) && fs.existsSync(payload.specFile) && Boolean(parse(fs.readFileSync(payload.specFile, 'utf8')));
   if (!specThere) bad.push('the spec file is not written (valid JSON) inside the shot folder');
-  const again = await api('POST', shotUrl(it.id, l1, 'remake'), {});
+  const again = await api('POST', shotUrl(it.id, l1, 'remake'), { versionId: await freshVersion(S, it.id) });
   const jobsAfter1 = db.get('SELECT COUNT(*) AS n FROM jobs').n;
   if (again.status !== 409 || again.body?.error?.code !== 'shot_job_exists') bad.push(`same press again -> ${errOf(again)}`);
   if (newJobs(db, jobs0).length !== 1) bad.push('the refused second press added a job row');
   const shot = shotOf((await api('GET', makeUrl(it.id))).body?.data, l1);
   if (shot?.state !== 'queued' || !Number.isInteger(shot?.position)) bad.push(`GET make shot is ${JSON.stringify({ state: shot?.state, position: shot?.position })}`);
-  const ph = await phone('POST', shotUrl(it.id, l2, 'remake'), {});
+  const ph = await phone('POST', shotUrl(it.id, l2, 'remake'), { versionId: await freshVersion(S, it.id) });
   if (ph.status !== 403) bad.push(`phone POST remake -> ${errOf(ph)}`);
   // fill the engine queue to its limit with the app's own enqueue, then a remake of the other line must wait
   let filled = 0;
@@ -434,7 +436,7 @@ async function threeDCheck(S, id) {
   }
   S.fillers = filled;
   const jobsFull = db.get('SELECT COUNT(*) AS n FROM jobs').n;
-  const r2 = await api('POST', shotUrl(it.id, l2, 'remake'), {});
+  const r2 = await api('POST', shotUrl(it.id, l2, 'remake'), { versionId: await freshVersion(S, it.id) });
   const d2 = r2.body?.data;
   if (activeEngine(db) !== S.maxActive) bad.push(`the engine queue holds ${activeEngine(db)}, wanted ${S.maxActive}`);
   if (r2.status !== 200 || d2?.shot?.state !== 'wait' || d2?.job !== null) bad.push(`remake with the queue full -> ${errOf(r2)} ${JSON.stringify({ state: d2?.shot?.state, job: d2?.job })}`);
@@ -462,7 +464,7 @@ async function paperCheck(S, id) {
     const jobs0 = jobIds(db);
     const eps0 = db.get('SELECT COUNT(*) AS n FROM riso_episodes').n;
     const snap = snapOf(db, cand.id);
-    const r = await api('POST', shotUrl(cand.id, l1, 'remake'), { look: 'riso' });
+    const r = await api('POST', shotUrl(cand.id, l1, 'remake'), { look: 'riso', versionId: await freshVersion(S, cand.id) });
     if (r.status !== 202) { tried.push(`${cand.id}: ${errOf(r)}`); continue; }
     started = { cand, l1, l2, r, jobs0, eps0, snap };
     break;
@@ -479,7 +481,7 @@ async function paperCheck(S, id) {
     if (fresh.length !== 1 || riso.length !== 1) bad.push(`new job rows ${JSON.stringify(fresh.map((j) => j.type))} (wanted exactly one riso.from_content)`);
     if (riso[0] && (riso[0].status !== 'queued' || riso[0].id !== r.body?.data?.job?.id)) bad.push(`the Paper job is ${riso[0].status}, answer named ${r.body?.data?.job?.id}`);
     if (steps[0] && steps[0].job_id !== riso[0]?.id) bad.push('the stills step does not name the job');
-    const second = await api('POST', shotUrl(cand.id, l2, 'remake'), { look: 'riso' });
+    const second = await api('POST', shotUrl(cand.id, l2, 'remake'), { look: 'riso', versionId: await freshVersion(S, cand.id) });
     const steps2 = stepsOf(db, versionId);
     const fresh2 = newJobs(db, jobs0);
     if (second.status !== 202 || second.body?.data?.job?.id !== riso[0]?.id) bad.push(`second Paper line -> ${errOf(second)} job ${second.body?.data?.job?.id} (the first run is ${riso[0]?.id})`);
@@ -505,7 +507,7 @@ async function paperCheck(S, id) {
   const probe = (await api('GET', makeUrl(other.id))).body?.data;
   const a = probe?.availability?.riso;
   const jobs1 = jobIds(db);
-  const press = await api('POST', shotUrl(other.id, other.make.lines[0].lineId, 'remake'), { look: 'riso' });
+  const press = await api('POST', shotUrl(other.id, other.make.lines[0].lineId, 'remake'), { look: 'riso', versionId: await freshVersion(S, other.id) });
   const bad2 = [];
   if (a?.available !== false || !/Hinglish/.test(a?.reason ?? '') || !a?.fix) bad2.push(`availability.riso is ${JSON.stringify(a)}`);
   if (press.status !== 409 || press.body?.error?.code !== 'look_unavailable') bad2.push(`POST remake -> ${errOf(press)}`);
@@ -540,16 +542,16 @@ async function clipCheck(S, id) {
   if (av?.available !== true) bad.push(`availability.clip is ${JSON.stringify(av)} (a fake token is saved)`);
   const quiet = () => newJobs(db, jobs0).length === 0 && runsOf(db, cand.id).length === 0;
   // 1. no written shot and no body shot: refused in plain words, nothing queued
-  const none = await api('POST', shotUrl(cand.id, plan.a, 'remake'), { look: 'clip' });
+  const none = await api('POST', shotUrl(cand.id, plan.a, 'remake'), { look: 'clip', versionId: await freshVersion(S, cand.id) });
   if (none.status < 400 || none.status > 499 || !none.body?.error?.message) bad.push(`no shot at all -> ${errOf(none)}`);
   else if (!/shot|shows|write/i.test(none.body.error.message)) bad.push(`the refusal does not say what to do: "${none.body.error.message}"`);
   if (!quiet()) bad.push('the refused press (no shot) left a run or a job');
   // 2. a body shot naming a web address
-  const addr = await api('POST', shotUrl(cand.id, plan.a, 'remake'), { look: 'clip', shot: URL_SHOT });
+  const addr = await api('POST', shotUrl(cand.id, plan.a, 'remake'), { look: 'clip', shot: URL_SHOT, versionId: await freshVersion(S, cand.id) });
   if (addr.status < 400 || addr.status > 499 || !/web address/i.test(addr.body?.error?.message ?? '')) bad.push(`shot with a web address -> ${errOf(addr)}`);
   if (!quiet()) bad.push('the refused press (web address) left a run or a job');
   // 3. a body shot: 202, one run (preview), one dispatch job queued
-  const ok1 = await api('POST', shotUrl(cand.id, plan.a, 'remake'), { look: 'clip', shot: GOOD_SHOT });
+  const ok1 = await api('POST', shotUrl(cand.id, plan.a, 'remake'), { look: 'clip', shot: GOOD_SHOT, versionId: await freshVersion(S, cand.id) });
   const runs1 = runsOf(db, cand.id);
   const task = parse(runs1[0]?.tasks_json ?? '')?.[0];
   const fresh1 = newJobs(db, jobs0);
@@ -559,17 +561,17 @@ async function clipCheck(S, id) {
   if (task?.preview !== true || task?.sceneId !== plan.a) bad.push(`task is ${JSON.stringify({ preview: task?.preview, sceneId: task?.sceneId })}`);
   if (fresh1.length !== 1 || dispatch1.length !== 1 || dispatch1[0].status !== 'queued' || parse(dispatch1[0].payload_json)?.runId !== runs1[0]?.id) bad.push(`new job rows ${JSON.stringify(fresh1.map((j) => `${j.type}:${j.status}`))} (wanted one queued aiclips.dispatch for the run)`);
   // 4. a second clip line while the first run is active: the Make-screen wording
-  const second = await api('POST', shotUrl(cand.id, plan.b, 'remake'), { look: 'clip', shot: GOOD_SHOT });
+  const second = await api('POST', shotUrl(cand.id, plan.b, 'remake'), { look: 'clip', shot: GOOD_SHOT, versionId: await freshVersion(S, cand.id) });
   if (second.status !== 409 || second.body?.error?.code !== 'clip_run_active') bad.push(`second clip line while one is active -> ${errOf(second)}`);
   else if (second.body.error.message !== ONE_AT_A_TIME) bad.push(`clip_run_active says "${second.body.error.message}"`);
   if (runsOf(db, cand.id).length !== 1 || newJobs(db, jobs0).length !== 1) bad.push('the refused second clip line added a run or a job');
   // 5. the first run ends (simulated on the copy: the worker never runs); the second line is accepted
   const ended = new Date().toISOString();
   db.run("UPDATE ai_clip_runs SET status = 'failed', error = ?, finished_at = ?, updated_at = ? WHERE id = ?", 'Simulated end of the run by the acceptance script (no worker runs).', ended, ended, runs1[0]?.id);
-  const ok2 = await api('POST', shotUrl(cand.id, plan.b, 'remake'), { look: 'clip', shot: GOOD_SHOT });
+  const ok2 = await api('POST', shotUrl(cand.id, plan.b, 'remake'), { look: 'clip', shot: GOOD_SHOT, versionId: await freshVersion(S, cand.id) });
   if (ok2.status !== 202) bad.push(`second clip line once the first ended -> ${errOf(ok2)}`);
   // 6. a third distinct clip line: the limit
-  const third = await api('POST', shotUrl(cand.id, plan.c, 'remake'), { look: 'clip', shot: GOOD_SHOT });
+  const third = await api('POST', shotUrl(cand.id, plan.c, 'remake'), { look: 'clip', shot: GOOD_SHOT, versionId: await freshVersion(S, cand.id) });
   if (third.status !== 409 || third.body?.error?.code !== 'clip_limit') bad.push(`third distinct clip line -> ${errOf(third)}`);
   const runs3 = runsOf(db, cand.id);
   const dispatch3 = newJobs(db, jobs0).filter((j) => j.type === 'aiclips.dispatch');
@@ -594,8 +596,8 @@ const box = (type, ...parts) => {
 const tinyMp4 = () => Buffer.concat([box('ftyp', Buffer.from('isom'), Buffer.alloc(4), Buffer.from('isomiso2mp41')), box('moov', box('mvhd', Buffer.alloc(100))), box('mdat', Buffer.alloc(16))]);
 
 async function applyOn(S, id, confirm = false) {
-  const lines = await freshLines(S, id);
-  return S.api('POST', `${looksUrl(id)}/apply`, { revs: revsOf(lines), confirm });
+  const make = (await S.api('GET', makeUrl(id))).body?.data;
+  return S.api('POST', `${looksUrl(id)}/apply`, { revs: revsOf(make?.lines ?? []), versionId: make?.versionId, confirm });
 }
 
 async function applyCheck(S, id) {

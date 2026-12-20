@@ -66,6 +66,8 @@
 .mk-onebtn[disabled] img { filter: grayscale(1); opacity: .45; }
 .mk-one .mk-off { display: block; margin-top: 4px; font-size: 11.5px; color: var(--ink2); }
 .mk-hand { display: inline-block; padding: 1px 6px; border-radius: 5px; background: var(--well); color: var(--ink2); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.mk-prev { position: relative; display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--muted); color: var(--ink2); font-size: 11px; font-weight: 700; white-space: nowrap; vertical-align: middle; }
+.mk-fresh { margin: 4px 0 0; }
 .mk-note-row { display: grid; gap: 6px; margin-bottom: 12px; }
 .mk-plan { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; font-weight: 700; font-size: 13.5px; }
 /* a control that waits (a change is on its way, or its reason shows beside it) is aria-disabled: it looks off but keeps the focus */
@@ -196,7 +198,8 @@
 .mk-opt.dim .mk-tfr img { filter: grayscale(1); opacity: .45; }
 .mk-est { position: absolute; right: 6px; top: 6px; z-index: 1; padding: 1px 6px; border-radius: 5px; background: var(--card); color: var(--ink); font-family: Mono, monospace; font-size: 10.5px; box-shadow: 0 0 0 1px rgba(17,17,17,.08); }
 .mk-est.unk { background: var(--warn-bg); color: var(--warn-ink); }
-.mk-nm { display: flex; align-items: center; gap: 6px; margin-top: 7px; font-weight: 900; font-size: 13px; }
+.mk-nm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 7px; font-weight: 900; font-size: 13px; }
+.mk-nm .mk-prev { margin-left: 0; } /* the tag goes under the name when the tile is narrow (390 px: three tiles a row) */
 .mk-use { position: absolute; left: 6px; bottom: 6px; z-index: 1; padding: 2px 6px; border-radius: 5px; background: var(--yellow); color: var(--ink); font-size: 10.5px; font-weight: 900; box-shadow: 0 0 0 1.5px var(--ink); }
 .mk-ds { margin-top: 1px; font-size: 12px; color: var(--muted); }
 .mk-off { margin-top: 6px; font-size: 11.5px; line-height: 1.35; color: var(--warn-ink); }

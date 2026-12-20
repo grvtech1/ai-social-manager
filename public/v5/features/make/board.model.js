@@ -23,11 +23,12 @@ const lineNumber = (state, lineId) => state.lines.find((l) => l.lineId === lineI
 
 /** What the shot of this line (for its current look) is doing now. */
 function kindOf(state, line, shot) {
+  if (line.evidence?.status === 'capture_required') return 'capture'; // a demo step with no proof of its own: nothing is made for it, in any look
   if (!line.look) return 'notMade';
   if (shot && shot.state !== 'none') return shot.state;
   if (['screen', 'clip'].includes(line.look) && line.inVideo) return 'ready'; // after Next: Post the page or clip is in the video; the shot of the old version is not needed
   const av = state.availability[line.look];
-  if (INSTANT.has(line.look) && av?.available !== false) return 'ready';
+  if (INSTANT.has(line.look) && av?.available === true) return 'ready'; // an answer that did not say true (not checked) is not made
   if (av?.available === false && WAITING.has(av.waits)) return 'waits';
   return 'notMade';
 }
@@ -63,6 +64,7 @@ function statusOf(state, kind, line, shot) {
       const detail = shot?.error?.message || shot?.reason || ST.pausedWhy;
       return { title: ST.paused, detail, label: `${ST.paused}: ${detail}` };
     }
+    case 'capture': return { title: ST.capture, detail: ST.captureWhy, fix: ST.captureFix, label: `${ST.capture}: ${ST.captureWhy}` };
     case 'failed': return { title: ST.failed, detail: shot?.error?.message ?? '', fix: fixOr(shot?.error?.fix), action: ST.tryAgain, label: ST.failed };
     case 'waits': return { title: ST.waits[av.waits], detail: av.reason, fix: fixOr(av.fix), label: ST.waits[av.waits] };
     case 'gone': {
@@ -83,7 +85,10 @@ function cardOf(state, line) {
     n: line.n,
     text: line.text,
     look: line.look,
-    lookLabel: look?.label ?? M.lookNone,
+    lookLabel: look?.name ?? M.lookNone,
+    previewOnly: look?.previewOnly === true,
+    sourceCheck: line.evidence?.status === 'source_check', // his look on a real demo step: kept, with a warning
+    fresh: kind === 'ready' && line.look === '3d' && ['stale', 'unverified'].includes(shot?.fresh) ? shot.fresh : null, // the preview stays either way
     tag: look?.tag ?? '',
     lookCls: line.look ? `lk-${line.look}` : 'lk-none',
     kind,
@@ -121,7 +126,7 @@ export function readout(state) {
 /** Every catalog look with its count in this video; a look with no shot is dimmed, never removed. */
 export const lookCounts = (state) => Object.freeze(state.looks.map((l) => {
   const count = state.lines.filter((line) => line.look === l.key).length;
-  return Object.freeze({ key: l.key, label: l.label, tag: l.tag, img: l.img, count, dim: count === 0 });
+  return Object.freeze({ key: l.key, label: l.name, tag: l.tag, img: l.img, count, dim: count === 0 });
 }));
 
 /** True when there are at least two shots and no two neighbours share a look (the "no two shots look the same" hint). */
@@ -149,9 +154,15 @@ export const notReadyNumbers = (state) => shotCards(state).filter((c) => c.kind 
  * Heavy shots that are not made and can be made now ("Make the rest"). An AI clip that still needs its shot written waits for him.
  * The cloud makes one AI clip at a time per video: at most the first clip line is started, and none while a clip is queued or making.
  */
+/** Real screen on a line that plays his recording: nothing to make (it plays as it is, or its file must be added again). */
+export const playsRecording = (line) => line?.look === 'screen' && line?.evidence?.kind === 'recording';
+/** ...and its file is gone from this PC (the server says so on the line). */
+export const recordingGone = (line) => playsRecording(line) && line.inVideo === false;
+
 export function heavyNotMade(state) {
   const cards = shotCards(state);
-  const startable = cards.filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && state.availability[c.look]?.available === true
+  const plays = new Set(state.lines.filter(playsRecording).map((l) => l.lineId));
+  const startable = cards.filter((c) => c.kind === 'notMade' && c.look && !INSTANT.has(c.look) && !plays.has(c.lineId) && state.availability[c.look]?.available === true
     && !(c.look === 'clip' && shotOf(state, c.lineId, 'clip')?.needsShot === true));
   const clipBusy = cards.some((c) => c.look === 'clip' && ACTIVE.has(c.kind));
   const oneClip = clipBusy ? [] : startable.filter((c) => c.look === 'clip').slice(0, 1);

@@ -1,7 +1,7 @@
 // App v5 P1D (PR D4): the selected shot (pure, immutable). The "Show this line as" tiles with their state, estimate, reason
 // and Fix (Paper drawing last, "Pick by hand"), the side buttons, and the arrow keys between shot cards.
 import { STRINGS } from '../../strings/en.js';
-import { shotOf } from './board.model.js';
+import { playsRecording, recordingGone, shotOf } from './board.model.js';
 
 const M = STRINGS.make;
 const INSTANT = new Set(['face', 'text']);
@@ -35,7 +35,8 @@ function tileOf(state, line, look) {
   const img = look.key === 'text' ? null : (made && look.key !== 'clip' && shot.previewUrl) || line.samples[look.key] || (inUse ? line.frame.url : null) || look.img;
   return Object.freeze({
     key: look.key,
-    label: look.label,
+    label: look.name,
+    previewOnly: look.previewOnly === true,
     use: look.use,
     tag: look.tag,
     img,
@@ -65,7 +66,9 @@ function remakeButton(state, line) {
   const made = shot && ['ready', 'failed', 'gone'].includes(shot.state);
   const label = made || INSTANT.has(line.look) ? M.remake : M.makeShot;
   if (!state.canWrite) return Object.freeze({ label, disabled: true, reason: M.laptop });
+  if (line.evidence?.status === 'capture_required') return Object.freeze({ label, disabled: true, reason: `${M.state.capture}. ${M.state.captureFix}` });
   if (!line.look) return Object.freeze({ label, disabled: true, reason: M.lookNone });
+  if (playsRecording(line)) return Object.freeze({ label, disabled: true, reason: recordingGone(line) ? M.recordingGone : M.playsRecording });
   if (shot && ACTIVE.has(shot.state)) return Object.freeze({ label, disabled: true, reason: M.beingMade });
   if (shot?.state === 'paused') return Object.freeze({ label, disabled: true, reason: M.pausedReason });
   if (av?.available === false) return Object.freeze({ label, disabled: true, reason: av.reason });
