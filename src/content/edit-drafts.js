@@ -21,6 +21,7 @@ import { BATCH_KINDS, MAX_DRAFT_BYTES, MAX_HISTORY, appendEntries, batchEntry, c
 import { historyContext } from './edit-history-context.js';
 import { bakedNotice } from './baked.js';
 import { insertNotes } from './insert-notes.js';
+import { DRAFT_REFUSED_STATES } from '../media/locked-states.js';
 
 const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
 function json(value) { return JSON.stringify(value); }
@@ -348,7 +349,7 @@ function assertNoMutatingJob(db,id) {
 }
 function assertEditableState(db,id) {
   const item = getItem(db,id);
-  if (['uploading','published','cancelled'].includes(item.state)) throw conflict(`This video is ${item.state}`, 'Create a separate editable video instead of replacing this publication.');
+  if (DRAFT_REFUSED_STATES.includes(item.state)) throw conflict(`This video is ${item.state}`, 'Create a separate editable video instead of replacing this publication.');
 }
 function enqueueApplied(db, settings, id, previous, version,{forceJoin=false}={}) {
   const pkg = version.package;

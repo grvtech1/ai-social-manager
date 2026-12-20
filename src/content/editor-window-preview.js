@@ -113,8 +113,19 @@ export function miniPackage(pkg, part, { edit = null, t0 = 0, cards = null } = {
     return { ...scene, narration: kept.map((l) => said[lineIndex(l.id)]).filter(Boolean).join(' ') };
   });
   const lines = part.lines.map((l) => ({ ...l, id: renamed.get(l.id) }));
-  const inside = cards ? { editSettings: { ...pkg.editSettings, inserts: insertsInside(pkg, cards.geometry) } } : {};
-  return { pkg: { ...pkg, scenes, ...inside }, lines, markers: windowMarkers(pkg, ids, edit, t0) };
+  return { pkg: { ...(cards ? withInsertsInside(pkg, cards.geometry) : pkg), scenes }, lines, markers: windowMarkers(pkg, ids, edit, t0) };
+}
+
+/**
+ * The package with only the inserts that land in the window. None landing leaves the `inserts` key out (the schema wants at
+ * least one), and an editSettings left empty is dropped, as clearing the last insert does (edit-inserts.js).
+ */
+function withInsertsInside(pkg, geometry) {
+  const { inserts: _all, ...others } = pkg.editSettings ?? {};
+  const inserts = insertsInside(pkg, geometry);
+  const editSettings = inserts.length ? { ...others, inserts } : others;
+  const { editSettings: _was, ...bare } = pkg;
+  return Object.keys(editSettings).length ? { ...bare, editSettings } : bare;
 }
 
 /** The package's inserts that map to a piece of the window (the mapper of the master draw, on the window's geometry), in their order. */

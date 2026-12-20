@@ -193,7 +193,7 @@ test('cards ON, a plan without geometry (a clip made before cards): no insert is
   const f = fixture({ inserts: drawable, editorCards: true });
   const { calls, deps } = stubs(f, (x) => planned(x, { geometry: false }));
   await run(f, deps);
-  assert.deepEqual(calls.render[0].packageHint.editSettings.inserts, []);
+  assert.equal('inserts' in (calls.render[0].packageHint.editSettings ?? {}), false, 'no list at all: the package schema wants at least one insert in it');
   assert.notEqual(requestKey(f), keyBefore(f));
 });
 
@@ -222,7 +222,21 @@ test('miniPackage: without the cards option the package is exactly as before (sa
   assert.equal(plain.pkg.editSettings, pkg.editSettings, 'untouched: the very same object');
   const cards = windowPreview.miniPackage(pkg, part, { edit, t0: win.f0 / FPS, cards: { geometry: windowPreview.windowGeometry(geometry, win) } });
   assert.deepEqual(cards.pkg.editSettings.inserts.map((i) => i.text), ['Inside A', 'Inside B']);
-  assert.deepEqual(windowPreview.miniPackage(pkg, part, { edit, t0: win.f0 / FPS, cards: { geometry: null } }).pkg.editSettings.inserts, [], 'no geometry: none can be placed');
+  assert.equal('inserts' in (windowPreview.miniPackage(pkg, part, { edit, t0: win.f0 / FPS, cards: { geometry: null } }).pkg.editSettings ?? {}), false, 'no geometry: none can be placed, so no list');
   assert.deepEqual(plain.lines, cards.lines);
   assert.equal(pkg.editSettings.inserts.length, 5, 'the input package keeps all of them');
+});
+
+test('miniPackage: when no insert lands in the window the section package has no `inserts` key (an empty list is invalid), and its other editSettings stay', () => {
+  const f = fixture({ inserts: drawable, editorCards: true });
+  const { edit, geometry } = planned(f);
+  const win = windowOf(edit, 3.5, 10);
+  const part = sliceEdit(edit, win);
+  const pkg = draftPackage(f);
+  const withOther = { ...pkg, editSettings: { ...pkg.editSettings, inserts: [], zoom: 'keep' } };
+  const none = windowPreview.miniPackage(withOther, part, { edit, t0: win.f0 / FPS, cards: { geometry: windowPreview.windowGeometry(geometry, win) } });
+  assert.equal('inserts' in none.pkg.editSettings, false);
+  assert.equal(none.pkg.editSettings.zoom, 'keep', 'the other settings are untouched');
+  const alone = windowPreview.miniPackage({ ...pkg, editSettings: { inserts: pkg.editSettings.inserts } }, part, { edit, t0: win.f0 / FPS, cards: { geometry: null } });
+  assert.equal('editSettings' in alone.pkg, false, 'an editSettings left empty is dropped, as clearing the last insert does');
 });

@@ -6,6 +6,9 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
 import { commandEditorDraft, getEditorDraft } from '../src/content/edit-drafts.js';
 import { insertNotes } from '../src/content/insert-notes.js';
@@ -21,15 +24,21 @@ const asset = (db, item, id, kind, meta) => db.run('INSERT INTO assets (id,kind,
  * A video of take tk_a (and tk_b) with `inserts` over its words. Options: editorCards (the switch), layout ('face' | 'split'),
  * geometry (the clip keeps cut geometry), takes (the take rows it has), wordCuts, lines (a patch for takePlan.lines by id).
  */
-function world({ inserts = [card(2, 4)], editorCards = true, layout = 'face', geometry = true, takes = ['tk_a', 'tk_b'], wordCuts = null, lines = {} } = {}) {
+function world({ inserts = [card(2, 4)], editorCards = true, layout = 'face', geometry = true, takes = ['tk_a', 'tk_b'], wordCuts = null, lines = {}, scenes = {}, coldOpenClip = false } = {}) {
   const db = freshDb('insert-notes');
   const settings = settingsFor(db, { production: { editorCards } });
   const item = createContentItem(db, { title: 'Notes', series: 'ai-in-30', pillar: 'tutorial' });
   asset(db, item, 'ast_joined', 'presenter_video', { joinedFrom: geometry ? GEOMETRY : { engine: 'lines', tight: true } });
   for (const id of takes) asset(db, item, id, 'take_video', { takeLook: { seconds: 24 }, transcript: { source: 'fixture', method: 'manual', clock: 'file', words: takeWords(48) } });
+  if (coldOpenClip) { // the stock clip the fixture's point s4 names, with its file on disk (a cold open plays only then)
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'insert-notes-')), 'stock.mp4');
+    fs.writeFileSync(file, 'x');
+    asset(db, item, 'ast_stock', 'stock_video', {});
+    db.run('UPDATE assets SET path = ? WHERE id = ?', file, 'ast_stock');
+  }
   const base = baseProject().package;
   const takePlan = { ...base.takePlan, lines: base.takePlan.lines.map((l) => ({ ...l, ...(lines[l.id] ?? {}) })), ...(wordCuts ? { wordCuts } : {}) };
-  const pkg = { ...base, presenter: { ...base.presenter, layout }, takePlan, ...(inserts.length ? { editSettings: { ...base.editSettings, inserts } } : {}) };
+  const pkg = { ...base, presenter: { ...base.presenter, layout }, takePlan, scenes: base.scenes.map((s) => ({ ...s, ...(scenes[s.id] ?? {}) })), ...(inserts.length ? { editSettings: { ...base.editSettings, inserts } } : {}) };
   addVersion(db, item.id, pkg, { createdBy: 'test' });
   const version = currentVersion(db, item.id);
   return { db, settings, item, version, pkg: version.package, notes: () => insertNotes({ db, settings: settingsFor(db), version: currentVersion(db, item.id), pkg: version.package, contentId: item.id }) };
@@ -53,6 +62,37 @@ test('line 1, the switch is off: "off" for each card that would be drawn', () =>
 
 test('line 2, the split layout: "split"', () => {
   assert.deepEqual(codes(world({ layout: 'split' })), [[2, 'split']]);
+});
+
+// ---- review fix 1: a mixed video is judged per point (and the cold open), not as a whole ----
+// Point s4 (take tk_b, lines s4:1 0-4 s) is a split point; the hook (tk_a, hook:1 0-4 s) and s2 (tk_a, 8-12 s) are full-face.
+const SPLIT_S4 = { s4: { layout: 'split' } };
+const onB = (fromWord, toWord) => card(fromWord, toWord, { takeId: 'tk_b' });
+
+test('line 2, a mixed video: a card on a split point has the note "split"; a card on a full-face point of the same video has none', () => {
+  const w = world({ scenes: SPLIT_S4, inserts: [card(2, 4), card(18, 20), onB(2, 4)] });
+  assert.deepEqual(codes(w), [[2, 'split']], 'only the tk_b card (point s4) is covered; hook and s2 cards are drawn');
+  assert.deepEqual(w.notes()[0].takeId, 'tk_b');
+});
+
+test('line 2, a mixed video: the split point is found by the sentence the card sits in, not by its take or time alone', () => {
+  const w = world({ scenes: SPLIT_S4, inserts: [card(2, 4), onB(18, 20)] }); // tk_b 9-10.4 s is s5:1: full face
+  assert.deepEqual(w.notes(), []);
+});
+
+test('line 2, the cold open: a card on the hook\'s first sentence is under the cold open\'s split picture; the second sentence is not', () => {
+  const w = world({ coldOpenClip: true, inserts: [card(2, 4), card(10, 12)] }); // 1-2.4 s: hook:1; 5-6.4 s: hook:2
+  assert.deepEqual(codes(w), [[2, 'split']]);
+});
+
+test('guard (green before and after) line 2: no cold open the render would play (no clip file here, or an explicit "off"): no note', () => {
+  assert.deepEqual(world().notes(), [], 'the clip has no file here');
+  const off = world({ coldOpenClip: true });
+  assert.deepEqual(insertNotes({ db: off.db, settings: settingsFor(off.db), version: off.version, pkg: { ...off.pkg, coldOpen: null }, contentId: off.item.id }), [], 'the owner turned it off');
+});
+
+test('line 2, the whole video split keeps its note whatever the card sits on', () => {
+  assert.deepEqual(codes(world({ layout: 'split', inserts: [card(2, 4), card(18, 20)] })), [[2, 'split'], [18, 'split']]);
 });
 
 test('line 3, a clip made before cards were supported (no cut geometry): "no-geometry"', () => {
@@ -84,6 +124,22 @@ test('line 4: a post that is waiting (not cancelled) also keeps the video as it 
   assert.deepEqual(w.notes(), []);
   post('instagram', 'pending');
   assert.equal(w.notes()[0].code, 'approved');
+});
+
+test('line 4: a video that is uploading or published has no note: "make a new version" is not offered where a draft is refused', () => {
+  for (const state of ['uploading', 'published']) {
+    const w = world({ inserts: [card(2, 4), card(10, 12)] });
+    w.db.run('UPDATE content_items SET state = ? WHERE id = ?', state, w.item.id);
+    assert.deepEqual(w.notes(), [], state);
+  }
+});
+
+test('guard (green before and after) line 4: approved and scheduled videos (a draft can still be opened) keep the note', () => {
+  for (const state of ['approved', 'scheduled']) {
+    const w = world();
+    w.db.run('UPDATE content_items SET state = ? WHERE id = ?', state, w.item.id);
+    assert.deepEqual(codes(w), [[2, 'approved']], state);
+  }
 });
 
 test('line 5a, the take it was made on is no longer in the video: "take-gone"', () => {

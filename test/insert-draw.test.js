@@ -203,13 +203,13 @@ const word = (extra) => ({ takeId: 'ast_take_a', fromWord: 0, toWord: 3, from: 0
 const CARD_INSERTS = [word({}), word({ fromWord: 8, toWord: 11, from: 1.5, to: 3, text: 'Second' })];
 const dirOf = () => fs.mkdtempSync(path.join(os.tmpdir(), 'insert-cards-'));
 
-async function cards({ inserts = CARD_INSERTS, clip = CLIP, solid = null } = {}) {
+async function cards({ inserts = CARD_INSERTS, clip = CLIP, solid = null, splitWindows } = {}) {
   const { insertCards, insertCardBox } = await overlay();
   const s = scenario({ inserts, editorCards: true });
   const dir = dirOf();
   const notes = [];
   const box = insertCardBox({ safeTop: 220, headTopY: 745 });
-  const result = await insertCards({ pkg: s.pkg, clip, box, dir, settings: withCardStyle(s.settings, s.pkg), solid, log: (line) => notes.push(line) });
+  const result = await insertCards({ pkg: s.pkg, clip, box, dir, settings: withCardStyle(s.settings, s.pkg), solid, splitWindows, log: (line) => notes.push(line) });
   return { ...result, dir, logged: notes, box };
 }
 const near = (a, b) => Math.abs(a - b) < 1e-9;
@@ -375,6 +375,84 @@ test('insertCards: `drawn` names each insert that got an overlay, once; an inser
   } finally {
     fs.rmSync(some.dir, { recursive: true, force: true });
     fs.rmSync(gone.dir, { recursive: true, force: true });
+  }
+});
+
+// ---- review fix 1: a card on a split-layout stretch is covered by the split picture, so it is neither drawn nor recorded ----
+
+test('insertCards: an insert wholly inside a split window (a split scene, or the cold open) is skipped with a note and is not in `drawn`', async () => {
+  const { INSERT_CARD_COLOR } = await overlay();
+  // The first insert is frames 0-33; the second is frames 45-60 and 90-120. Seconds on the output clock: 0-1.5 s = frames 0-45.
+  const r = await cards({ solid: INSERT_CARD_COLOR, splitWindows: [[0, 1.5]] });
+  try {
+    assert.equal(r.overlays.length, 2, 'only the two runs of the second insert');
+    assert.deepEqual(r.drawn, [{ takeId: 'ast_take_a', fromWord: 8 }], 'the covered insert is not recorded as drawn');
+    assert.deepEqual(r.notes, ['insert skipped: split layout (Insert 1)']);
+    assert.deepEqual(r.logged, r.notes, 'the same line goes to the render log');
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('insertCards: a run partly inside a split window is drawn only on the frames outside it; a run on the full layout is as before', async () => {
+  const { INSERT_CARD_COLOR } = await overlay();
+  const r = await cards({ solid: INSERT_CARD_COLOR, splitWindows: [[1, 2]] }); // frames 30-60 are split
+  try {
+    assert.equal(r.overlays.length, 2, 'insert 1 (frames 0-30 left), insert 2: its run 45-60 is covered, its run 90-120 is drawn');
+    const [a, b] = r.overlays;
+    assert.equal(a.start, 0, 'insert 1 starts on frame 0');
+    assert.ok(near(a.end - a.start, 30 / 30), `insert 1 ends where the split begins: ${a.end - a.start}`);
+    assert.ok(near(b.start, 89.5 / 30) && near(b.end - b.start, 30 / 30), 'the run on the full layout is unchanged');
+    assert.deepEqual(r.drawn, [{ takeId: 'ast_take_a', fromWord: 0 }, { takeId: 'ast_take_a', fromWord: 8 }]);
+    assert.deepEqual(r.notes, [], 'a card still shown somewhere is not a skipped one');
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('guard (green before and after) insertCards: no split window (an empty list, or none given) changes nothing', async () => {
+  const { INSERT_CARD_COLOR } = await overlay();
+  const a = await cards({ solid: INSERT_CARD_COLOR });
+  const b = await cards({ solid: INSERT_CARD_COLOR, splitWindows: [] });
+  try {
+    assert.equal(a.overlays.length, 3);
+    assert.deepEqual(b.overlays.map(({ file, ...o }) => o), a.overlays.map(({ file, ...o }) => o));
+    assert.deepEqual(b.drawn, a.drawn);
+  } finally {
+    fs.rmSync(a.dir, { recursive: true, force: true });
+    fs.rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
+test('the render passes the split windows (the cold open and each split scene) to insertCards', () => {
+  const src = fs.readFileSync(path.join(here, '..', 'src', 'media', 'render.js'), 'utf8');
+  assert.match(src, /await insertCards\(\{.*, splitWindows, log \}\)/);
+});
+
+// ---- review fix 2: the log's "Insert n" is the number the Edit screen shows (counted per take) ----
+
+const B_INSERT = (extra) => word({ takeId: 'other', fromWord: 0, toWord: 3, from: 0, to: 0.9, text: 'Take B', ...extra });
+
+test('skippedInserts: "Insert n" counts per take, as the Edit screen does', async () => {
+  const { skippedInserts } = await overlay();
+  const pkg = { editSettings: { inserts: [word({}), B_INSERT(), word({ fromWord: 8, toWord: 11, from: 1.5, to: 3, text: 'Third' })] } };
+  assert.deepEqual(skippedInserts(pkg, 'split layout'), [
+    'insert skipped: split layout (Insert 1)', 'insert skipped: split layout (Insert 1)', 'insert skipped: split layout (Insert 2)'
+  ]);
+});
+
+test('insertCards: its notes use the per-take number too, and two takes\' cards never share a picture file', async () => {
+  const { INSERT_CARD_COLOR } = await overlay();
+  const inserts = [word({}), B_INSERT({ look: '3d' }), word({ fromWord: 8, toWord: 11, from: 1.5, to: 3, look: '3d' })];
+  const skipped = await cards({ inserts });
+  const both = await cards({ solid: INSERT_CARD_COLOR, inserts: [word({}), B_INSERT()] });
+  try {
+    assert.deepEqual(skipped.notes, ['insert skipped: the 3d look is not drawn yet (Insert 1)', 'insert skipped: the 3d look is not drawn yet (Insert 2)'], 'take B\'s first insert is Insert 1 of its take');
+    assert.equal(both.overlays.length, 2);
+    assert.notEqual(both.overlays[0].file, both.overlays[1].file, 'each insert has its own picture');
+  } finally {
+    fs.rmSync(skipped.dir, { recursive: true, force: true });
+    fs.rmSync(both.dir, { recursive: true, force: true });
   }
 });
 

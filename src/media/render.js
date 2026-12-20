@@ -964,6 +964,18 @@ export function sceneLayouts(db, settings, pkg) {
   return pkg.scenes.map((s, i) => (!wantsFace ? 'split' : i === 0 ? 'face' : s.layout ?? (['page', 'motion'].includes(s.broll?.kind) && s.shot === 'cutaway' ? 'face' : moving(s) ? 'split' : 'face')));
 }
 
+/**
+ * Whether a face-first render of this package opens with a cold open (the split picture over the hook's first sentence):
+ * the same test as the render's own (a hook first point, a chosen clip of the right kind whose file is here), minus the
+ * hook being at least 1 s long (known only from the voice). Read by the Edit screen's insert notes.
+ */
+export function coldOpenPlays(db, settings, pkg) {
+  const resolved = ['face', 'mixed'].includes(chooseLayout(db, settings, pkg)) ? resolveColdOpen(pkg, settings) : null;
+  const scene = resolved ? pkg.scenes.find((s) => s.id === resolved.sceneId) : null;
+  const src = scene ? clipSourceFor(db, scene) : null;
+  return pkg.scenes[0]?.role === 'hook' && Boolean(src && COLD_OPEN_FILES[src.kind] === src.asset?.kind && src.asset.path && fs.existsSync(src.asset.path));
+}
+
 /** Which part of a half screen is on top in this video: its own choice (Studio → AI Edit), else Setup's. */
 export const splitOrderOf = (settings, pkg) => (pkg.presenter?.splitOrder ?? settings.presenter.splitOrder ?? 'faceTop') === 'clipTop' ? 'clipTop' : 'faceTop';
 
@@ -1659,7 +1671,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       for (const o of moveOvs) faceOverlays.push(o);
       // Editor cards (B1): last in the list, so each lies on top of the hook box, the pop-ups and the moves of its zone.
       if (insertDraw) {
-        const cards = await insertCards({ pkg, clip: presenterAsset, box: insertCardBox({ safeTop: sa.top, headTopY }), dir, settings, solid: solidTestCard(), log });
+        // The split windows (the cold open, each split point) show a whole-frame picture over the full-frame one: no card there.
+        const cards = await insertCards({ pkg, clip: presenterAsset, box: insertCardBox({ safeTop: sa.top, headTopY }), dir, settings, solid: solidTestCard(), splitWindows, log });
         for (const o of cards.overlays) faceOverlays.push(o);
         drawnCards.push(...cards.drawn);
         log(`editor cards: ${cards.overlays.length} drawn`);
