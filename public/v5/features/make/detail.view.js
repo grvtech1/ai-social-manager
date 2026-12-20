@@ -6,7 +6,7 @@ import { icon } from '../../ui/icons.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { STRINGS, fmt } from '../../strings/en.js';
 import { shotCards, shotOf, timeText } from './board.model.js';
-import { optionTiles, sideButtons } from './shot.model.js';
+import { fullShot, optionTiles, sideButtons } from './shot.model.js';
 import { frameView, watchView } from './board.view.js';
 import { freshView, previewTag, sourceView } from './preview.view.js';
 import { optionsView } from './options.view.js';
@@ -63,13 +63,24 @@ function watchLink(state, line) {
 const waitView = (wait) => (wait?.message
   ? html`<p class="mk-wait" role="status"><b>${M.waitTitle}</b> ${wait.message} <span class="mk-fix"><b>${M.state.fix}</b> ${wait.fix || M.fixGeneric}</span></p>` : '');
 
-function sideBox(state, line, { session, busy, error, remaking, shotTexts, shotNotes, wait }) {
+/** The full-size 3D shot of the line (P06 C1): its state sentence, why it waits or failed, and its one button; or the one off sentence. Nothing for any other line. */
+function fullView(state, line, { busy, savedNow }) {
+  const f = fullShot(state, line, { savedNow });
+  if (!f) return '';
+  if (f.off) return html`<p class="mk-why mk-full-off">${f.off}</p>`;
+  const b = f.button;
+  const button = b ? html`<button type="button" class="btn sm" data-act="${b.act}"${offAttr(b.off, b.why !== '' || busy)}${b.why ? html` aria-describedby="mk-full-why"` : ''}>${b.label}</button>
+${b.why && state.canWrite ? html`<p class="mk-why" id="mk-full-why">${b.why}</p>` : ''}` : '';
+  return html`<div class="mk-full"><p class="mk-why mk-full-say">${f.say}</p>${f.detail ? html`<p class="mk-why">${f.detail}</p>` : ''}${f.reason ? html`<p class="mk-why">${f.reason}</p>` : ''}${button}</div>`;
+}
+
+function sideBox(state, line, { session, busy, error, remaking, shotTexts, shotNotes, wait, savedNow }) {
   const b = sideButtons(state, line, session);
   const phone = !state.canWrite;
   const remakeWait = b.remake.disabled || busy || remaking === line.lineId;
   return html`<div class="box mk-side">${shotTextBox(state, line, shotTexts, shotNotes)}
 <button type="button" class="btn sm" data-act="remake"${offAttr(phone, remakeWait)}${b.remake.reason ? html` aria-describedby="mk-remake-why"` : ''}>${icon('redo', { small: true })}${remaking === line.lineId ? M.remaking : b.remake.label}</button>
-${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remake.reason}</p>` : ''}${waitView(wait)}
+${b.remake.reason && state.canWrite ? html`<p class="mk-why" id="mk-remake-why">${b.remake.reason}</p>` : ''}${waitView(wait)}${fullView(state, line, { busy, savedNow })}
 <button type="button" class="btn sm q" data-act="undo"${offAttr(phone, b.undo.disabled || busy)}>${icon('undo', { small: true })}${b.undo.label}</button>
 ${watchLink(state, line)}<p class="mk-note">${b.note}</p>${b.makeNote ? html`<p class="mk-note mk-paper-run">${b.makeNote}</p>` : ''}${b.laptop ? html`<p class="mk-laptop" role="status">${b.laptop}</p>` : ''}${errorView(error)}</div>`;
 }
@@ -77,11 +88,11 @@ ${watchLink(state, line)}<p class="mk-note">${b.note}</p>${b.makeNote ? html`<p 
 /** A failed change on this shot: what went wrong and a visible Fix. */
 export const errorView = (error) => (error?.message ? html`<p class="mk-err" role="alert">${icon('warn', { small: true })}<span>${error.message} <span class="mk-fix"><b>${M.state.fix}</b> ${error.fix || M.fixGeneric}</span></span></p>` : '');
 
-/** ui = { session: { changes, mixPickId }, busy, error ({ where: 'shot', message, fix }), remaking (lineId), shotTexts, shotNotes ({ lineId: 'restored' }), wait ({ lineId, message, fix }) }. */
-export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null, shotTexts = {}, shotNotes = {}, wait = null } = {}) {
+/** ui = { session: { changes, mixPickId }, busy, error ({ where: 'shot', message, fix }), remaking (lineId), shotTexts, shotNotes ({ lineId: 'restored' }), wait ({ lineId, message, fix }), savedNow ([lineId]: saved in this visit) }. */
+export function detailView(state, line, { session = {}, busy = false, error = null, remaking = null, shotTexts = {}, shotNotes = {}, wait = null, savedNow = [] } = {}) {
   if (!line) return '';
   const mine = error?.where === 'shot' ? error : null;
   return html`<section class="mk-sel" aria-labelledby="mk-sel-h">${shotBox(state, line)}
 <div class="box mk-optbox"><h3>${M.showAs}</h3>${optionsView(optionTiles(state, line), { lang: state.lang, busy })}</div>
-${sideBox(state, line, { session, busy, error: mine, remaking, shotTexts, shotNotes, wait: wait?.lineId === line.lineId ? wait : null })}</section>`;
+${sideBox(state, line, { session, busy, error: mine, remaking, shotTexts, shotNotes, wait: wait?.lineId === line.lineId ? wait : null, savedNow })}</section>`;
 }

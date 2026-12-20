@@ -1,6 +1,6 @@
 // R4-V2 P7-S2: Settings > Voice and video. Six tabs of fields (voice, captions, video, sound and cuts, recordings, reel engine) drawn by settings-b.form.js,
 // plus the voice cards that act at once and do not use the save bar: hear a sample, your cloned-voice clip, and the Windows voices on this PC.
-// The Reel engine tab is one switch (a field, saved with the bar) and its status card (reel.view.js).
+// The Reel engine tab is two switches (fields, saved with the bar) and its status card (reel.view.js).
 // Section contract (the route calls it): render(host, rest, params, ctx) -> { destroy }. ctx: { edits, laptop, api, say, refresh }.
 import { html, mount } from '../../core/dom.js';
 import { button } from '../../ui/button.js';
