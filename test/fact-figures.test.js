@@ -152,3 +152,70 @@ test('claimProof: a figure missing from a page read in full is missing; a date i
   assert.equal(quoted.status, 'warn');
   assert.match(quoted.detail, /c1: 36 not in the text of s1 \(read in full\)/);
 });
+
+// A4f (20 Dec 2026): a single digit with a magnitude word is a figure ("5 million" is as specific as "15 million"); a bare single digit still is not.
+test('a single digit with a magnitude word or an x multiplier is a figure, a bare one is not', () => {
+  assert.deepEqual(numbersIn('5 million users').map((n) => n.value), [5_000_000]);
+  assert.deepEqual(numbersIn('8 billion visits').map((n) => n.value), [8e9]);
+  assert.deepEqual(numbersIn('1 billion').map((n) => n.value), [1e9]);
+  assert.deepEqual(numbersIn('$5M raised, 3 crore users, 2 lakh people').map((n) => n.value), [5e6, 3e7, 2e5]);
+  assert.deepEqual(numbersIn('2x faster').map((n) => [n.value, n.unit]), [[2, 'x']]);
+  assert.deepEqual(numbersIn('15 million users').map((n) => n.value), [15_000_000]);
+  assert.deepEqual(numbersIn('5 users, 2 tips, 3 times, 4 mm thin').map((n) => n.value), [], 'a bare single digit stays open');
+});
+
+// A4f2 (20 Dec 2026): a single digit is dropped only when it is bare; a price, a percent or a multiplier is a figure.
+test('a single digit with a currency sign or a percent is a figure, a bare one is not', () => {
+  assert.deepEqual(numbersIn('costs $3 per million input tokens').map((n) => [n.value, n.unit]), [[3, '$']]);
+  assert.deepEqual(numbersIn('a plan for ₹9, €5 and £7').map((n) => [n.value, n.unit]), [[9, '₹'], [5, '€'], [7, '£']]);
+  assert.deepEqual(numbersIn('up 5% and 6 % and 7 percent').map((n) => [n.value, n.unit]), [[5, '%'], [6, '%'], [7, '%']]);
+  assert.deepEqual(numbersIn('7 hours, 3 times, 2 tips and 4 users').map((n) => n.value), [], 'a bare single digit stays open');
+});
+test('the base of a stated exchange rate is no price', () => {
+  assert.deepEqual(numbersIn('ECB rate ($1 = ₹94.96) and a $3 plan').map((n) => n.text), ['₹94.96', '$3']);
+});
+
+// A4f review H3: a one-digit fact is found only on a figure the page marks (a price, a percent, a size, an x) or with the same unit, never on a bare digit.
+test('claimProof: a one-digit fact is not found on a bare digit of the page', () => {
+  const run = (claim, page) => proofOf(pkgOf([['c1', claim, ['s1']]], [src('s1', 'ev1')]), [{ id: 'ev1', title: 'Page', excerpt: page }]).c1;
+  const price = run('ChatGPT Plus now costs $5 a month.', 'OpenAI released GPT-5 today. ChatGPT Plus still costs $20 a month.');
+  assert.equal(price.status, 'partial');
+  assert.deepEqual(price.missing, ['$5']);
+  const percent = run('ChatGPT Plus accuracy is up 5% this year.', 'See table 5. ChatGPT Plus accuracy is up 9% this year.');
+  assert.equal(percent.status, 'partial');
+  assert.deepEqual(percent.missing, ['5%']);
+  const times = run('ChatGPT Plus is 2x faster now.', 'Version 2 shipped. ChatGPT Plus is 3x faster now.');
+  assert.equal(times.status, 'partial');
+  assert.deepEqual(times.missing, ['2x']);
+});
+test('claimProof: a one-digit fact is still found on its marked or same-unit figure', () => {
+  const run = (claim, page) => proofOf(pkgOf([['c1', claim, ['s1']]], [src('s1', 'ev1')]), [{ id: 'ev1', title: 'Page', excerpt: page }]).c1;
+  assert.deepEqual(run('ChatGPT Plus now costs $5 a month.', 'ChatGPT Plus now costs $5 a month.').missing, []);
+  assert.deepEqual(run('ChatGPT Plus now costs $5 a month.', 'ChatGPT Plus now costs 5 dollars a month.').missing, []);
+  assert.deepEqual(run('ChatGPT Plus accuracy is up 5% this year.', 'ChatGPT Plus accuracy is up 5 percent this year.').missing, []);
+  assert.deepEqual(run('ChatGPT Plus is 2x faster now.', 'ChatGPT Plus is 2 times faster now.').missing, []);
+  assert.deepEqual(run('ChatGPT Plus has 5,000,000 users now.', 'ChatGPT Plus has 5,000,000 users now.').missing, []);
+});
+
+// A4f review: only the base 1 of a stated rate is skipped, with any spaces and Rs on the right.
+test('the base 1 of a stated rate is skipped in every spelling, any other digit is a price', () => {
+  assert.deepEqual(numbersIn('rate ($1  =  ₹94.96) today').map((n) => n.value), [94.96]);
+  assert.deepEqual(numbersIn('rate ($1 = Rs 94.96) today').map((n) => n.value), [94.96]);
+  assert.deepEqual(numbersIn('rate ($1 = Rs. 94.96) today').map((n) => n.value), [94.96]);
+  assert.deepEqual(numbersIn('Claude Pro costs $3 ~ ₹250 per month').map((n) => n.value), [3, 250]);
+});
+
+// A4f re-review: "per cent" (Indian news style) is a percent; "percentage points" is a unit of its own.
+test('"per cent" is read as a percent, "percentage" is not', () => {
+  assert.deepEqual(numbersIn('up 5 per cent and 6 percent and 7 % and $1%').map((n) => [n.value, n.unit]), [[5, '%'], [6, '%'], [7, '%'], [1, '$']]);
+  assert.deepEqual(figuresIn('Usage rose 15 percentage points').map((f) => [f.value, f.unit]), [[15, 'pt']]);
+});
+test('claimProof: "5%" is found on "5 per cent", never on a bare 5', () => {
+  const run = (claim, page) => proofOf(pkgOf([['c1', claim, ['s1']]], [src('s1', 'ev1')]), [{ id: 'ev1', title: 'Page', excerpt: page }]).c1;
+  const found = run('Accuracy rose 5% this year.', 'Accuracy rose 5 per cent this year.');
+  assert.equal(found.status, 'quoted');
+  assert.deepEqual(found.missing, []);
+  const bare = run('Accuracy rose 5% this year.', 'See table 5. Accuracy rose 9 per cent this year.');
+  assert.equal(bare.status, 'partial');
+  assert.deepEqual(bare.missing, ['5%']);
+});
