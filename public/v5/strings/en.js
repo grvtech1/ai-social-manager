@@ -1,6 +1,7 @@
-// App v5: every word on screen, in simple English (no Hinglish, no emoji). Pure: no imports.
+// App v5: every word on screen, in simple English (no Hinglish, no emoji). Pure: its only import is the pacing strings.
+import { pacing } from './en.pacing.js';
 export const STRINGS = Object.freeze({
-  app: Object.freeze({ name: 'AI PopUp', skip: 'Skip to the page' }),
+  app: Object.freeze({ name: 'AI PopUp', skip: 'Skip to the page' }), pacing, // P10 E2 (en.pacing.js)
   shell: Object.freeze({ openFailed: 'This page could not open. Please reload and try again.', reload: 'Reload' }),
   top: Object.freeze({
     search: 'Search your videos',
@@ -791,15 +792,6 @@ export const STRINGS = Object.freeze({
     recording: Object.freeze({ title: 'This video starts from your recording', message: 'Its shots come from what you recorded, so you change them in Edit.', fix: 'Open Edit' }),
     noScript: Object.freeze({ title: 'No script yet', message: 'Write the script first. Every line then becomes a shot.', fix: 'Open Script' }),
     noLines: Object.freeze({ title: 'This script has no lines', message: 'Write the script again, then every line becomes a shot.', fix: 'Open Script' }),
-  }),
-  // P10 E2: the pacing panel on the Edit screen (only when "Show pacing hints in the editor" is on). Hints only: no promise of a result.
-  pacing: Object.freeze({
-    heading: 'Pacing hints', lineLabel: 'Line {n}', empty: 'No pacing hints. Nothing stays the same for too long.', footer: 'Hints only. Your video is not changed.',
-    row: '{where}: the picture does not change for {s} s ({from} to {to}). {idea} Your call.', rowTime: '{from} to {to}: the picture does not change for {s} s. {idea} Your call.',
-    idea: Object.freeze({ cut: 'A cut or a new picture here is one way to add variety.', 'new picture': 'A new picture here is one way to add variety.', crop: 'A closer crop here is one way to add variety.', reveal: 'Showing one part at a time here is one way to add variety.' }),
-    help: 'Why this may help: a long still picture can feel slow. This is a rule of thumb, not a result.', seek: 'Show me where', loading: 'The video is still loading.', stale: 'Reset the edit first.',
-    keep: 'Keep as it is', notNow: 'Not now (hide 3 days)', meantStill: 'It is meant to be still (always hide)', needTime: 'People need time to read it (always hide)',
-    cap: '{shown} shown. {hidden} more hidden. The longest stills come first.', saveFailed: 'Could not save this. The hint is still here. Try again.', laptop: 'Change this at the laptop',
   }),
 });
 
