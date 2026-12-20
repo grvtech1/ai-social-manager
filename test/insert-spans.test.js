@@ -3,10 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { insertSpans } from '../src/edit/insert-spans.js';
+import { timelineMap } from '../src/edit/timeline-map.js';
 
 const deepFreeze = (o) => { Object.values(o).forEach((v) => { if (v && typeof v === 'object') deepFreeze(v); }); return Object.freeze(o); };
 // A part of a take, file clock in seconds, on 30 fps frames. `frames` is what the join makes (round((f1 - f0) / rate)).
-const seg = (takeId, a, b, extra = {}) => ({ takeId, in: a, out: b, f0: Math.round(a * 30), f1: Math.round(b * 30), frames: Math.round((b - a) * 30), ...extra });
+const seg = (takeId, a, b, extra = {}) => ({ takeId, in: a, out: b, wordsIn: a, wordsOut: b, f0: Math.round(a * 30), f1: Math.round(b * 30), frames: Math.round((b - a) * 30), ...extra });
 const ins = (takeId, from, to, fromWord = 0) => ({ takeId, fromWord, toWord: fromWord + 2, from, to, look: 'text', by: 'owner', text: 'Card' });
 const at = (r, k = 0) => [r[k].startFrame, r[k].endFrame];
 
@@ -98,7 +99,7 @@ test('non-adjacent pieces: another take between them is not bridged, one span pe
 });
 
 test('non-adjacent pieces: a one-frame part of another take between two pieces is not bridged either', () => {
-  const geo = { segments: [seg('a', 0, 2), { takeId: 'b', in: 0, out: 1 / 30, f0: 0, f1: 1, frames: 1 }, seg('a', 2, 4)], speed: 1, shifts: {} };
+  const geo = { segments: [seg('a', 0, 2), { takeId: 'b', in: 0, out: 1 / 30, wordsIn: 0, wordsOut: 1 / 30, f0: 0, f1: 1, frames: 1 }, seg('a', 2, 4)], speed: 1, shifts: {} };
   assert.equal(insertSpans(geo, [ins('a', 1, 3)]).length, 2);
 });
 
@@ -139,7 +140,7 @@ test('first and last frame: the span starts at frame 0 and ends exactly on the c
 });
 
 test('first and last frame: an end that rounds past the last frame is held to the clip total', () => {
-  const geo = { segments: [{ takeId: 'a', in: 0, out: 34 / 30, f0: 0, f1: 34, frames: 32 }], speed: 1.05, shifts: {} };
+  const geo = { segments: [{ takeId: 'a', in: 0, out: 34 / 30, wordsIn: 0, wordsOut: 34 / 30, f0: 0, f1: 34, frames: 32 }], speed: 1.05, shifts: {} };
   const [s] = insertSpans(geo, [ins('a', 0.2, 34 / 30)]);
   assert.equal(s.endFrame, 32, '34 / 1.05 = 32.38 ceils to 33, held to 32');
 });
@@ -152,7 +153,7 @@ test('first and last frame: a take shift that moves the words past the part is h
 });
 
 test('section: a window part that starts inside a take part maps on the window clock (frame 0 = its first frame)', () => {
-  const win = { segments: [{ takeId: 'a', in: 5, out: 8, f0: 150, f1: 240, frames: 72, speed: 1.25 }], speed: 1.05, shifts: { a: 0 } };
+  const win = { segments: [{ takeId: 'a', in: 5, out: 8, wordsIn: 5, wordsOut: 8, f0: 150, f1: 240, frames: 72, speed: 1.25 }], speed: 1.05, shifts: { a: 0 } };
   const r = insertSpans(win, [ins('a', 4, 6), ins('a', 7, 9, 6)]);
   assert.deepEqual(at(r, 0), [0, 24], '5-6 s of the take at 1.25x: 30 / 1.25 = 24 frames from frame 0');
   assert.deepEqual(at(r, 1), [48, 72]);
@@ -171,4 +172,50 @@ test('no inserts: an empty list; the inputs are never changed and the same input
   assert.deepEqual(insertSpans(geo, []), []);
   assert.deepEqual(insertSpans(geo, undefined), []);
   assert.deepEqual(insertSpans(geo, list), insertSpans(geo, list));
+});
+
+test('padding: a fully cut insert that starts in the previous part\'s tail has no piece left (the tail is padding, not a kept word)', () => {
+  const geo = { segments: [seg('a', 0, 2, { wordsOut: 1.9 }), seg('a', 2.5, 5, { wordsIn: 2.6 })], speed: 1, shifts: {} };
+  assert.deepEqual(insertSpans(geo, [ins('a', 1.95, 2.3)]), [{ key: 'a:0', dropped: 'no-piece' }]);
+});
+
+test('padding: the same inside the next part\'s lead has no piece left', () => {
+  const geo = { segments: [seg('a', 0, 2, { wordsOut: 1.9 }), seg('a', 2.5, 5, { wordsIn: 2.6 })], speed: 1, shifts: {} };
+  assert.deepEqual(insertSpans(geo, [ins('a', 2.3, 2.55)]), [{ key: 'a:0', dropped: 'no-piece' }]);
+  assert.deepEqual(insertSpans(geo, [ins('a', 1.95, 2.55)]), [{ key: 'a:0', dropped: 'no-piece' }], 'padding on both sides of the cut is still no piece');
+});
+
+test('padding: an interior cut word (two parts side by side, both with kept words) is still ONE run', () => {
+  const geo = { segments: [seg('a', 0, 2, { wordsOut: 1.9 }), seg('a', 2.3, 5, { wordsIn: 2.4 })], speed: 1, shifts: {} };
+  const r = insertSpans(geo, [ins('a', 1, 3)]);
+  assert.equal(r.length, 1);
+  assert.deepEqual(at(r), [30, 60 + 21]);
+});
+
+test('padding: one kept word is enough, and the piece keeps its padded extent', () => {
+  const geo = { segments: [seg('a', 0, 2, { wordsOut: 1.9 }), seg('a', 2.5, 5, { wordsIn: 2.6 })], speed: 1, shifts: {} };
+  const r = insertSpans(geo, [ins('a', 1, 2.3)]);
+  assert.equal(r.length, 1);
+  assert.deepEqual(at(r), [30, 60]);
+});
+
+test('no geometry: a part without its kept-word core (or with an impossible one) skips every insert', () => {
+  const bare = { takeId: 'a', in: 0, out: 10, f0: 0, f1: 300, frames: 300 };
+  assert.deepEqual(insertSpans({ segments: [bare], speed: 1 }, [ins('a', 2, 3)]), [{ key: 'a:0', dropped: 'no-geometry' }]);
+  assert.deepEqual(insertSpans({ segments: [{ ...bare, wordsIn: 1 }], speed: 1 }, [ins('a', 2, 3)]), [{ key: 'a:0', dropped: 'no-geometry' }]);
+  assert.deepEqual(insertSpans({ segments: [seg('a', 0, 10, { wordsIn: 5, wordsOut: 4 })], speed: 1 }, [ins('a', 2, 3)]), [{ key: 'a:0', dropped: 'no-geometry' }]);
+  assert.deepEqual(insertSpans({ segments: [seg('a', 1, 10, { wordsIn: 0.5 })], speed: 1 }, [ins('a', 2, 3)]), [{ key: 'a:0', dropped: 'no-geometry' }], 'wordsIn before the part starts');
+  assert.deepEqual(insertSpans({ segments: [seg('a', 0, 10, { wordsOut: 11 })], speed: 1 }, [ins('a', 2, 3)]), [{ key: 'a:0', dropped: 'no-geometry' }], 'wordsOut after the part ends');
+});
+
+test('one placement rule: the mapper spans are the frames of timelineMap.spanToOutput pieces', () => {
+  const geo = { segments: [seg('a', 0, 3, { frames: 86 }), seg('a', 3, 6, { speed: 1.25, speedSeam: true, frames: 72 }), seg('b', 0, 2, { frames: 60 })], speed: 1.05, shifts: { a: 0.1, b: 0 } };
+  const list = [ins('a', 1, 4), ins('a', 4, 5.5, 7), ins('b', 0.5, 1.5, 2)];
+  const spans = insertSpans(geo, list);
+  const map = timelineMap(geo);
+  assert.equal(spans.length, 3);
+  list.forEach((i, k) => {
+    const pieces = map.spanToOutput(i.takeId, i.from + geo.shifts[i.takeId], i.to + geo.shifts[i.takeId]);
+    assert.deepEqual([spans[k].startFrame, spans[k].endFrame], [Math.floor(pieces[0].start * 30 + 1e-6), Math.ceil(pieces.at(-1).end * 30 - 1e-6)]);
+  });
 });

@@ -325,10 +325,10 @@ export function structureCommands(s) {
   ];
 }
 
-/** The geometry the mapper reads, from the planner: { edit, geometry: { segments, speed, shifts } } for the draft's package. */
+/** The geometry the mapper reads, from the planner (until S2 stores each part's kept-word core, a part counts whole: the padding rule is unit-tested in insert-spans.test.js): { edit, geometry: { segments, speed, shifts } } for the draft's package. */
 export async function geometryOf(s, pkg) {
   const takeRows = Object.fromEntries(takesOf(s.db, s.item.id).map((t) => [t.id, t]));
   const { edit } = await planStoryJoin({ db: s.db, settings: s.settings, pkg, takeRows, transcriptOf: savedTranscript });
   const shifts = Object.fromEntries(await Promise.all(Object.values(takeRows).map(async (t) => [t.id, await transcriptShift(t, savedTranscript(t))])));
-  return { edit, takeRows, geometry: { segments: edit.segments, speed: edit.speed, shifts } };
+  return { edit, takeRows, geometry: { segments: edit.segments.map((g) => ({ wordsIn: g.in, wordsOut: g.out, ...g })), speed: edit.speed, shifts } };
 }
