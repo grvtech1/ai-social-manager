@@ -5,14 +5,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { freshDb } from './helpers.js';
+import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { AppError } from '../src/core/errors.js';
 import { saveImport, runImportChecks, existingEvidence } from '../src/imageposts/import-save.js';
 import { buildImportManifest } from '../src/imageposts/import-manifest.js';
 import { copyToTemplate } from '../src/imageposts/import-convert.js';
 import { sha256 } from '../src/core/util.js';
-import { approveImagePost, getImagePost } from '../src/imageposts/store.js';
+import { approveImagePost, createImagePost, getImagePost, rejectImagePost } from '../src/imageposts/store.js';
 import { makeImagePost } from '../src/imageposts/jobs.js';
 import { flatPng, t4Post, t4WithPhoto, writeArt } from './import-fixture.js';
 
@@ -415,4 +415,95 @@ test('what is stored holds hashes and captions only: no local path, no copy of t
   assert.equal(m.assets[0].file, undefined);
   assert.match(m.slides[0].pngSha, /^[0-9a-f]{64}$/);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---- Phase 09 step 2a: the import write point (lead ruling 1) and the repeat-safe fork (D1 test 10) ----
+const SLIDE_ID = /^sl_[0-9a-z]{6,40}$/;
+const rawSpec = (id) => db.get('SELECT spec_json, spec_hash FROM image_posts WHERE id = ?', id);
+const forks = (sourceId) => count("SELECT COUNT(*) AS n FROM image_posts WHERE json_extract(generation_json, '$.forkOf.postId') = ?", sourceId);
+
+test('RED ruling 1 (switch off): an import that carries slide ids, format, guide or altText is stored as the same import without them', async () => {
+  settingsFor(db, { imagePosts: { designTools: false } });
+  const dir = scratch();
+  const plain = t4Post();
+  const noisy = { ...plain, slides: plain.slides.map((s, i) => ({ ...s, id: `sl_import${String(i + 1).padStart(2, '0')}` })), format: 'carousel', guide: true, altText: 'Sneaked in alt text' };
+  const a = await saveImport({ db, opId: nextOp(), post: noisy, art: writeArt(dir, 10), lookup });
+  const b = await saveImport({ db, opId: nextOp(), post: plain, art: writeArt(dir, 10), lookup });
+  const [ra, rb] = [rawSpec(a.post.id), rawSpec(b.post.id)];
+  assert.doesNotMatch(ra.spec_json, /"(format|guide|altText)":|"id":"sl_/);
+  assert.equal(ra.spec_json, rb.spec_json);
+  assert.equal(ra.spec_hash, rb.spec_hash);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('RED test 10 (switch on): copy to template leaves the import, its files and its approval byte for byte; the copy has ids and forkOf; copying twice gives one copy', async () => {
+  settingsFor(db, { imagePosts: { designTools: true } });
+  const dir = scratch();
+  const saved = (await saveImport({ db, opId: nextOp(), post: t4Post(), art: writeArt(dir, 10), lookup })).post;
+  const verified = (await saveImport({ db, opId: nextOp(), post: t4Post(), art: writeArt(dir, 10), lookup })).post;
+  await runImportChecks({ db, postId: verified.id });
+  await approveImagePost(db, verified.id);
+  const legacy = createImagePost(db, { kind: 'news', title: 'An old import', origin: 'manual', template: 'classic' });
+  db.run('UPDATE image_posts SET spec_json = ?, generation_json = ? WHERE id = ?', JSON.stringify(getImagePost(db, saved.id).spec), JSON.stringify({ method: 'import', at: '2026-10-01T00:00:00.000Z' }), legacy.id);
+  const cases = [[saved.id, 'saved_unchecked'], [verified.id, 'verified'], [legacy.id, 'legacy_unverified']];
+  for (const [id, status] of cases) {
+    const source = getImagePost(db, id);
+    assert.equal(source.importStatus, status);
+    const row = db.get('SELECT * FROM image_posts WHERE id = ?', id);
+    const files = source.slides.map((s) => s.jpg);
+    const { post: copy, job } = copyToTemplate(db, id, { template: 'classic' });
+    assert.deepEqual(db.get('SELECT * FROM image_posts WHERE id = ?', id), row, `${status}: the import row is untouched`);
+    assert.deepEqual(getImagePost(db, id).slides.map((s) => s.jpg), files, `${status}: its files are untouched`);
+    assert.equal(copy.importStatus, null, `${status}: the copy is a normal post`);
+    assert.ok(copy.spec.slides.every((s) => SLIDE_ID.test(s.id)) && new Set(copy.spec.slides.map((s) => s.id)).size === copy.spec.slides.length, `${status}: every slide of the copy has an id`);
+    const digest = source.generation?.import?.payloadDigest ?? null;
+    assert.deepEqual(copy.generation.forkOf, {
+      postId: id, importStatus: status, importDigest: digest,
+      slideMap: Object.fromEntries(source.spec.slides.map((_, i) => [`legacy-${i + 1}`, copy.spec.slides[i].id])),
+    });
+    assert.equal(copy.generation.copiedFrom, id, 'the existing words of the copy stay');
+    assert.equal(job.type, 'imagepost.make');
+    const again = copyToTemplate(db, id, { template: 'classic' });
+    assert.equal(again.post.id, copy.id, `${status}: copying twice is one copy`);
+    assert.equal(again.job, null, `${status}: and no second draw`);
+    assert.equal(forks(id), 1);
+    assert.equal(count("SELECT COUNT(*) AS n FROM jobs WHERE type = 'imagepost.make' AND json_extract(payload_json, '$.postId') = ?", copy.id), 1);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('RED test 10: a copy he set aside, or one made in another look, does not count as the copy', async () => {
+  settingsFor(db, { imagePosts: { designTools: true } });
+  const dir = scratch();
+  const { post } = await saveImport({ db, opId: nextOp(), post: t4Post(), art: writeArt(dir, 10), lookup });
+  const first = copyToTemplate(db, post.id, { template: 'classic' }).post;
+  rejectImagePost(db, first.id, 'not wanted');
+  const second = copyToTemplate(db, post.id, { template: 'classic' }).post;
+  assert.notEqual(second.id, first.id, 'a set-aside copy is not handed back');
+  db.run("UPDATE image_posts SET template = 'quiz' WHERE id = ?", second.id);
+  const third = copyToTemplate(db, post.id, { template: 'classic' }).post;
+  assert.notEqual(third.id, second.id, 'a copy in another look is another copy');
+  assert.equal(forks(post.id), 3);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('RED test 10 (switch off): the copy has no ids, still has forkOf, and copying twice is still one copy', async () => {
+  settingsFor(db, { imagePosts: { designTools: false } });
+  const dir = scratch();
+  const { post } = await saveImport({ db, opId: nextOp(), post: t4Post(), art: writeArt(dir, 10), lookup });
+  const { post: copy } = copyToTemplate(db, post.id, { template: 'classic' });
+  assert.ok(copy.spec.slides.every((s) => s.id === undefined));
+  assert.equal(copy.generation.forkOf.postId, post.id);
+  assert.equal(copyToTemplate(db, post.id, { template: 'classic' }).post.id, copy.id);
+  assert.equal(forks(post.id), 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('RED test 10: an imported picture with nothing the app can draw refuses in plain words and makes nothing', () => {
+  const art = createImagePost(db, { kind: 'news', title: 'Pictures only', origin: 'manual', template: 'classic' });
+  db.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify({ method: 'import', at: '2026-10-01T00:00:00.000Z' }), art.id);
+  const [posts, jobs] = [count('SELECT COUNT(*) AS n FROM image_posts'), count('SELECT COUNT(*) AS n FROM jobs')];
+  assert.throws(() => copyToTemplate(db, art.id, { template: 'classic' }), (e) => e.status === 409 && e.message === 'This picture has no text the app can edit' && e.hint === 'You can still change the caption.');
+  assert.equal(count('SELECT COUNT(*) AS n FROM image_posts'), posts);
+  assert.equal(count('SELECT COUNT(*) AS n FROM jobs'), jobs);
 });

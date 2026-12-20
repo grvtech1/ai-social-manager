@@ -121,6 +121,35 @@ test('PS0: phoneBlockEntry gives the refusing entry (with its own sentence when 
   assert.equal(phoneBlocked('GET', '/api/overview'), false);
 });
 
+// Phase 09 D1 test 11: the three image-post routes that cancel an approval or start work on the laptop.
+const IMAGE_POST_LAPTOP_ONLY = [
+  ['/api/image-posts/ip_abc123/undo', 'Undo this at the laptop.'],
+  ['/api/image-posts/ip_abc123/single', 'Make the picture at the laptop.'],
+  ['/api/image-posts/ip_abc123/export-single', 'Export the picture at the laptop.'],
+];
+
+test('RED P09 test 11: undo, make-a-single and export-a-single are laptop-only writes, each with its own sentence; reading them stays allowed', () => {
+  for (const [route, sentence] of IMAGE_POST_LAPTOP_ONLY) {
+    assert.equal(phoneBlocked('POST', route), true, `POST ${route}`);
+    assert.equal(phoneBlockEntry('POST', route)[2], sentence, route);
+    assert.match(sentence, /\.$/, 'ends with a full stop');
+    assert.equal(phoneBlocked('GET', route), false, `GET ${route}`);
+  }
+  for (const route of ['/api/image-posts/ip_abc123/undo/more', '/api/image-posts/undo', '/api/image-posts/ip_abc123/single/x', '/api/image-posts/a/b/export-single']) {
+    assert.equal(phoneBlocked('POST', route), false, `${route} is not one of the three routes`);
+  }
+});
+
+test('guard (green before and after) P09 test 11: the other image-post routes stay allowed from the phone', () => {
+  for (const [method, route] of [
+    ['POST', '/api/image-posts'], ['GET', '/api/image-posts'], ['GET', '/api/image-posts/ip_abc123'], ['POST', '/api/image-posts/ip_abc123/approve'],
+    ['POST', '/api/image-posts/ip_abc123/hook'], ['PUT', '/api/image-posts/ip_abc123/slides'], ['POST', '/api/image-posts/ip_abc123/slides/move'],
+    ['POST', '/api/image-posts/ip_abc123/slides/duplicate'], ['PUT', '/api/image-posts/ip_abc123/caption'], ['POST', '/api/image-posts/ip_abc123/rewrite'],
+  ]) {
+    assert.equal(phoneBlocked(method, route), false, `${method} ${route}`);
+  }
+});
+
 // ---- the real server, with a phone name set (as Tailscale would give it) ----
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 19000 + Math.floor(Math.random() * 400) * 2;
@@ -310,6 +339,38 @@ test('server (PS0): a laptop-only route with its own sentence answers it with th
     const settings = await phoneSend('PUT', '/api/settings');
     assert.equal(settings.status, 403);
     assert.deepEqual(settings.error, GENERIC_LAPTOP_ONLY, 'the generic answer has no hint, byte for byte as before PS0');
+  } finally {
+    const id = JSON.parse((await laptop('GET', '/api/phone')).text).data.devices.at(-1).id;
+    assert.equal((await laptop('DELETE', `/api/phone/devices/${id}`)).status, 200);
+  }
+});
+
+test('RED server (P09 test 11): a paired phone gets each image-post laptop-only route\'s own sentence with the hint; reading stays allowed; /api/settings keeps the generic answer', async () => {
+  const code = JSON.parse((await laptop('POST', '/api/phone/pairing', {})).text).data.code;
+  const paired = await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: `https://${PHONE_HOST}` }, body: `code=${code}` });
+  assert.equal(paired.status, 303);
+  const cookie = String(paired.headers['set-cookie']).split(';')[0];
+  try {
+    const phoneCsrf = (await call({ path: '/', host: PHONE_HOST, headers: { Cookie: cookie } })).text.match(/name="csrf-token" content="([^"]+)"/)[1];
+    const phoneSend = async (method, p) => {
+      const r = await call({ method, path: p, host: PHONE_HOST, headers: { Cookie: cookie, 'X-CSRF-Token': phoneCsrf, Origin: `https://${PHONE_HOST}`, 'Content-Type': 'application/json' }, body: method === 'GET' ? undefined : '{}' });
+      return { status: r.status, error: JSON.parse(r.text).error };
+    };
+    for (const [route, sentence] of [
+      ['/api/image-posts/ip_abc123/undo', 'Undo this at the laptop.'],
+      ['/api/image-posts/ip_abc123/single', 'Make the picture at the laptop.'],
+      ['/api/image-posts/ip_abc123/export-single', 'Export the picture at the laptop.'],
+    ]) {
+      const refused = await phoneSend('POST', route);
+      assert.equal(refused.status, 403, route);
+      assert.equal(refused.error.code, 'laptop_only');
+      assert.equal(refused.error.message, sentence);
+      assert.equal(refused.error.hint, 'Open the app on the laptop.');
+      assert.notEqual((await phoneSend('GET', route)).status, 403, `reading ${route} is not a laptop-only refusal`);
+    }
+    const settings = await phoneSend('PUT', '/api/settings');
+    assert.equal(settings.status, 403);
+    assert.deepEqual(settings.error, GENERIC_LAPTOP_ONLY, 'an existing entry keeps the generic answer, byte for byte, hint null');
   } finally {
     const id = JSON.parse((await laptop('GET', '/api/phone')).text).data.devices.at(-1).id;
     assert.equal((await laptop('DELETE', `/api/phone/devices/${id}`)).status, 200);

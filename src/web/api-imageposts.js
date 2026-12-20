@@ -17,7 +17,8 @@ import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
 import { currentNote, publishAttention, publishStatus, unconfirmedFacebookSend } from '../imageposts/publish-status.js';
 import { copyToTemplate } from '../imageposts/import-convert.js';
-import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../imageposts/edits.js';
+import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook, undoLast } from '../imageposts/edits.js';
+import { assertDesignTools } from '../imageposts/document.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
 
@@ -49,6 +50,10 @@ const sendAgainBody = z.object({ confirm: z.literal(true), sentAt: z.string().ma
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
 const removeCopyBody = z.object({ index: z.number().int().min(1).max(20) }).strict();
 const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
+// Approving takes no body, or { smallText: true }: he approves although the phone check found text that is small there.
+const approveBody = z.object({ smallText: z.literal(true).optional() }).strict();
+// Undo names the version he is looking at, so a post that changed since (or was already undone) is not undone again.
+const undoBody = z.object({ specHash: z.string().max(80) }).strict();
 const photoSearchBody = z.object({ q: z.string().trim().min(2).max(100) }).strict();
 const photoBody = z.object({
   // a Wikimedia Commons file, looked up again here (its licence and credit are never taken from the browser)
@@ -165,6 +170,7 @@ export function registerImagePosts(router, ctx) {
     const evidence = p.kind === 'news' ? evidenceByIds(db, p.evidenceIds).map((e) => ({ title: e.title, publisher: e.publisher, url: e.url, publishedAt: e.published_at })) : [];
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     const fb = facebookReadiness(db, settings);
+    const { undo: history, ...visible } = p.generation ?? {};
     ok(res, {
       ...summary(p, publishingNow(db).get(id)),
       theme: p.theme,
@@ -174,7 +180,8 @@ export function registerImagePosts(router, ctx) {
       renderIssues: p.renderIssues,
       caption: p.spec ? captionWithTags(p.spec) : null,
       evidence,
-      generation: p.generation,
+      generation: p.generation ? visible : null,
+      ...(settings.imagePosts.designTools === true ? { specHash: p.specHash, undoSteps: Array.isArray(history) ? history.length : 0 } : {}),
       igUrl: p.igUrl,
       ytUrl: p.ytUrl,
       igState: p.igState ? { pictures: p.igState.items?.length ?? 0, carousel: Boolean(p.igState.carouselId), published: Boolean(p.igState.mediaId) } : null,
@@ -290,7 +297,7 @@ export function registerImagePosts(router, ctx) {
     const slides = current.spec.slides;
     const at = Math.min(Math.max(1, body.after + 1), slides.length - 1);
     const shot = { type: 'shot', assetId: body.assetId, heading: body.heading || null, caption: body.caption || null, ...(photo ? { credit: body.credit } : {}) };
-    const post = updateSpec(db, id, { ...current.spec, slides: [...slides.slice(0, at), shot, ...slides.slice(at)] });
+    const post = updateSpec(db, id, { ...current.spec, slides: [...slides.slice(0, at), shot, ...slides.slice(at)] }, { action: 'shot' });
     const job = enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });
@@ -327,7 +334,18 @@ export function registerImagePosts(router, ctx) {
     ok(res, { post: summary(post), job }, 202);
   });
 
-  router.post('/api/image-posts/:id/approve', async (req, res, { id }) => ok(res, summary(await approveImagePost(db, id))));
+  router.post('/api/image-posts/:id/approve', async (req, res, { id }) => {
+    const body = parse(approveBody, await readJson(req, 1_000));
+    ok(res, summary(await approveImagePost(db, id, { smallText: body.smallText === true })));
+  });
+
+  // Take back the last change (design tools only). The post goes back to his review and is drawn again.
+  router.post('/api/image-posts/:id/undo', async (req, res, { id }) => {
+    assertDesignTools(getSettings());
+    const body = parse(undoBody, await readJson(req, 1_000));
+    const { post, job } = undoLast(db, id, body);
+    ok(res, { post: summary(post), job }, 202);
+  });
 
   router.post('/api/image-posts/:id/reject', async (req, res, { id }) => {
     const body = parse(rejectBody, await readJson(req, 5_000));

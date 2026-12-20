@@ -240,7 +240,7 @@ const lower = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v);
 
 /** The fixed words of template slides the way the rules spell them ("In" → "in", "b" → "B"): no retry for a capital. */
 function tidy(slide) {
-  const out = { ...slide };
+  const { id: _given, ...out } = slide; // a slide's id is the app's to give (document.js), never the AI's
   if (out.context) out.context = { ...out.context, type: lower(out.context.type) };
   if (out.messages) out.messages = out.messages.map((m) => ({ ...m, from: lower(m.from) }));
   if (out.stamp) out.stamp = { ...out.stamp, tone: lower(out.stamp.tone) };

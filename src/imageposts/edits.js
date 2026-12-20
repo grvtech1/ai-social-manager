@@ -7,7 +7,7 @@ import { enqueue } from '../jobs/queue.js';
 import { hookOffer, makeHookChoice, specUnits } from '../content/hook-answer.js';
 import { angleOf } from './hooks.js';
 import { MAX_SLIDES, MIN_SLIDES, validateImagePost } from './spec.js';
-import { assertNotImported, getImagePost, updateSpec } from './store.js';
+import { assertNotImported, getImagePost, restoreSpec, updateSpec } from './store.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
 
 const redraw = (db, id) => enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
@@ -63,7 +63,7 @@ export function swapHook(db, id, hook) {
   const offer = hookOffer(hook, { units: specUnits(post.spec), angle: angleOf(hook, { kind: post.kind, template: post.template }) });
   const hookChoice = makeHookChoice(offer, { chosenBy: 'owner', contentRevision: post.specHash ?? 0, format: 'image_post' });
   const next = { ...post.spec, slides: [{ ...cover, hook }, ...rest], hookOptions: [cover.hook, ...options.filter((h) => h !== hook)], hookChoice };
-  const updated = updateSpec(db, id, next);
+  const updated = updateSpec(db, id, next, { action: 'hook' });
   db.audit('owner', 'imagepost.hook', id, { hook });
   return { post: updated, job: redraw(db, id) };
 }
@@ -78,7 +78,7 @@ export function addPhoto(db, id, { assetId, credit, use = 'slide', after = 0, he
   if (asset?.kind !== 'image') throw invalid('That is not a photo of this app (add the photo first)');
   if (typeof credit !== 'string' || !credit.trim()) throw invalid('A photo needs its credit line (who took it and the licence)');
   const nextSlides = slidesWithPhoto(post.spec.slides, { use, assetId, credit: credit.trim(), after, heading, caption });
-  const updated = updateSpec(db, id, { ...post.spec, slides: nextSlides });
+  const updated = updateSpec(db, id, { ...post.spec, slides: nextSlides }, { action: 'photo' });
   db.audit('owner', 'imagepost.photo', id, { assetId, use });
   return { post: updated, job: redraw(db, id) };
 }
@@ -112,7 +112,7 @@ function apply(db, id, post, slides, note, action, details) {
   const spec = { ...post.spec, slides };
   const checked = validateImagePost({ ...spec, kind: post.kind, template: post.template });
   if (!checked.ok) throw invalid(note[post.template] ?? 'That change would break the post, so it was not made.');
-  const updated = updateSpec(db, id, spec);
+  const updated = updateSpec(db, id, spec, { action: action.replace(/^imagepost\./, '') });
   db.audit('owner', action, id, details);
   return { post: updated, job: redraw(db, id) };
 }
@@ -137,7 +137,8 @@ export function duplicateSlide(db, id, { index }) {
   slideNumber(slides, index, 'index');
   if (isEnd(slides, index)) throw invalid('The cover and the last slide cannot be copied.');
   if (slides.length >= MAX_SLIDES) throw invalid(`A post has at most ${MAX_SLIDES} slides.`);
-  const next = [...slides.slice(0, index + 1), structuredClone(slides[index]), ...slides.slice(index + 1)];
+  const { id: _own, ...copy } = structuredClone(slides[index]); // a copy is its own slide: it never carries the id of the one it was made from
+  const next = [...slides.slice(0, index + 1), copy, ...slides.slice(index + 1)];
   return apply(db, id, post, next, COPY_NOTE, 'imagepost.duplicate', { index });
 }
 
@@ -151,9 +152,21 @@ export function removeCopy(db, id, { index }) {
   const { slides } = post.spec;
   slideNumber(slides, index, 'index');
   if (isEnd(slides, index)) throw invalid('The cover and the last slide cannot be removed.');
-  const twin = [slides[index - 1], slides[index + 1]].some((s) => s !== undefined && isDeepStrictEqual(s, slides[index]));
+  const sameSlide = ({ id: _a, ...one }, { id: _b, ...other }) => isDeepStrictEqual(one, other); // a copy's id differs from its twin's
+  const twin = [slides[index - 1], slides[index + 1]].some((s) => s !== undefined && sameSlide(s, slides[index]));
   if (!twin) throw invalid('Only an unchanged copy of a slide can be taken back. This slide has no copy next to it, or it was changed after it was copied.');
   if (slides.length <= MIN_SLIDES) throw invalid(`A post needs at least ${MIN_SLIDES} slides.`);
   return apply(db, id, post, slides.filter((_, i) => i !== index), {}, 'imagepost.uncopy', { index });
 }
 
+/**
+ * Takes back the last change (the one in the undo list), when `specHash` is the hash of the post he is looking at: a post that
+ * changed since (or was already undone) is refused and nothing is taken from the list. Like every slide edit it goes back to his
+ * review (the approval is not restored) and is drawn again. Returns { post, job }.
+ */
+export function undoLast(db, id, { specHash }) {
+  if (specHash !== getImagePost(db, id).specHash) throw conflict('This post changed. Look again, then undo.');
+  specOf(db, id);
+  const post = restoreSpec(db, id);
+  return { post, job: redraw(db, id) };
+}
