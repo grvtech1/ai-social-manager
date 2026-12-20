@@ -312,6 +312,8 @@ export function registerImagePosts(router, ctx) {
     const body = parse(z.object({ instructions: z.string().trim().max(500).nullish(), template: templateField }).strict(), await readJson(req, 10_000));
     const old = getImagePost(db, id);
     assertNotImported(old); // his finished design is never set aside for an unrelated AI post (copy it to a template instead)
+    // A single is one slide of another post: the AI never rewrites it (that would set it aside and make an unrelated carousel).
+    if (old.spec?.format === 'single') throw conflict('This picture was made from a post. Make a new one from that post.');
     // Still being made by a live job: wait. "generating" with no job left (an interrupted run) may be retried.
     if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
     // the same template, unless he picked another one (checked against the kind before the old post is set aside)

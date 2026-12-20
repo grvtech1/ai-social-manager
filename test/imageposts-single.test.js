@@ -10,7 +10,8 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
-import { canonicalJson, sha256, sha256File } from '../src/core/util.js';
+import { canonicalJson, localDate, sha256, sha256File } from '../src/core/util.js';
+import { enqueue } from '../src/jobs/queue.js';
 import { absInMedia, approveImagePost, createImagePost, getImagePost, updateCaption } from '../src/imageposts/store.js';
 import { makeImagePost } from '../src/imageposts/jobs.js';
 import { imageInfo } from '../src/imageposts/media.js';
@@ -233,6 +234,7 @@ test('RED test 4: a post that is not a single picture, and a single with no alt 
   const notSingle = await outcome(() => exportSingle(db, on(), parent.id));
   assert.equal(notSingle?.status, 409);
   assert.equal(notSingle.message, 'This is not a single picture.');
+  assert.equal(notSingle.hint, 'Only a picture made from one slide can be exported here.');
   const { single } = await approvedSingle(db, { stamp: 'e3s' });
   db.run("UPDATE image_posts SET spec_json = json_remove(spec_json, '$.altText') WHERE id = ?", single.id);
   const noAlt = await outcome(() => exportSingle(db, on(), single.id));
@@ -381,4 +383,152 @@ test('RED test 5: a single with alt text approves with the design tools off, and
   const err = await outcome(() => approveImagePost(db, bare.id));
   assert.equal(err?.message, ALT_FIRST);
   on();
+});
+
+// ---- Review fixes (after 3a) ----
+const jobCount = () => db.get('SELECT COUNT(*) AS n FROM jobs').n;
+const NOT_READY = 'This post is not ready. Wait for it to finish, or pick a ready post.';
+
+// F1: the AI never rewrites a single
+
+test('RED F1: an AI rewrite of a single is refused (409); the single stays, no post is made, no job is queued (design tools on or off)', async () => {
+  for (const switchState of [on, off]) {
+    on();
+    const { single } = await approvedSingle(db, { stamp: `f1${switchState === on ? 'a' : 'b'}` });
+    switchState();
+    const before = { raw: rawOf(single.id), posts: postCount(), jobs: jobCount() };
+    const r = await http('POST', R('/rewrite'), { id: single.id }, {});
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.equal(r.body.error.message, 'This picture was made from a post. Make a new one from that post.');
+    assert.deepEqual(rawOf(single.id), before.raw, 'the single is untouched (not set aside)');
+    assert.equal(postCount(), before.posts);
+    assert.equal(jobCount(), before.jobs);
+  }
+  on();
+});
+
+test('guard (green before and after) F1: a redraw without the AI keeps the single, its alt text and its format', async () => {
+  on();
+  const { single } = await approvedSingle(db, { stamp: 'f1c' });
+  const r = await http('PUT', R('/slides'), { id: single.id }, { slides: single.spec.slides });
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  assert.equal(r.body.data.job.payload.rewrite, false);
+  const after = getImagePost(db, single.id);
+  assert.equal(after.spec.format, 'single');
+  assert.equal(after.spec.altText, single.spec.altText);
+  assert.equal(after.state, 'generating');
+});
+
+// F3: a parent that is not ready
+
+test('RED F3: a post that is rejected, failed or still being made, or has a job running, cannot be the parent of a single (409); nothing is made', async () => {
+  const { createSingleFrom } = await singleModule();
+  on();
+  for (const state of ['rejected', 'failed', 'generating']) {
+    const parent = await parentPost(db, NEWS, `f3-${state}`);
+    db.run('UPDATE image_posts SET state = ? WHERE id = ?', state, parent.id);
+    const count = postCount();
+    const err = await outcome(() => createSingleFrom(db, parent.id, { slideId: parent.spec.slides[1].id }));
+    assert.equal(err?.status, 409, state);
+    assert.equal(err.message, NOT_READY, state);
+    assert.equal(postCount(), count, state);
+  }
+  const busy = await parentPost(db, NEWS, 'f3-job');
+  enqueue(db, { type: 'imagepost.make', payload: { postId: busy.id, rewrite: false }, idempotencyKey: `imagepost-make:${busy.id}`, maxAttempts: 1 });
+  const err = await outcome(() => createSingleFrom(db, busy.id, { slideId: busy.spec.slides[1].id }));
+  assert.equal(err?.message, NOT_READY, 'a job is running for it');
+});
+
+test('guard (green before and after) F3: an approved post can still be the parent of a single', async () => {
+  const { createSingleFrom } = await singleModule();
+  on();
+  const parent = await parentPost(db, NEWS, 'f3-ok');
+  await approveImagePost(db, parent.id);
+  assert.equal(createSingleFrom(db, parent.id, { slideId: parent.spec.slides[1].id }).post.state, 'generating');
+});
+
+// F2: the export folder appears whole or not at all
+
+const day = () => localDate(new Date(), on().publishing.timezone);
+
+test('RED F2: while the picture is being copied no folder with the final name exists (a crash then leaves none)', async () => {
+  on();
+  const { exportSingle } = await singleModule();
+  const { single } = await approvedSingle(db, { stamp: 'f2a' });
+  let seen = null;
+  const crash = (from, to) => {
+    seen = exportsOf(single.id);
+    fs.copyFileSync(from, to);
+    throw new Error('the app stopped');
+  };
+  const err = await outcome(() => exportSingle(db, on(), single.id, { copy: crash }));
+  assert.equal(err?.message, 'the app stopped');
+  assert.ok(seen.every((name) => name.includes('.part-')), `a named folder showed up too early: ${seen}`);
+  assert.deepEqual(exportsOf(single.id), [], 'nothing stays');
+});
+
+test('RED F2: two exports at the same time give ONE folder for one approval', async () => {
+  on();
+  const { exportSingle } = await singleModule();
+  const { single } = await approvedSingle(db, { stamp: 'f2b' });
+  const [one, two] = await Promise.all([exportSingle(db, on(), single.id), exportSingle(db, on(), single.id)]);
+  assert.equal(one.dir, two.dir);
+  assert.deepEqual([one.reused, two.reused].sort(), [false, true]);
+  assert.equal(exportsOf(single.id).length, 1);
+});
+
+test('guard (green before and after) F2: a torn copy while a damaged folder is made whole leaves that folder exactly as it was; the next try repairs it', async () => {
+  on();
+  const { exportSingle } = await singleModule();
+  const { single } = await approvedSingle(db, { stamp: 'f2c' });
+  const first = await exportSingle(db, on(), single.id);
+  fs.writeFileSync(path.join(first.dir, 'image.jpg'), 'damaged');
+  const snapshot = () => fs.readdirSync(first.dir).sort().map((n) => [n, fs.readFileSync(path.join(first.dir, n), 'utf8')]);
+  const before = snapshot();
+  const torn = (from, to) => fs.writeFileSync(to, fs.readFileSync(from).subarray(0, 4));
+  const err = await outcome(() => exportSingle(db, on(), single.id, { copy: torn }));
+  assert.equal(err?.status, 409);
+  assert.deepEqual(snapshot(), before, 'the old folder is as it was');
+  assert.equal(exportsOf(single.id).length, 1, 'no temporary folder stays');
+  const mended = await exportSingle(db, on(), single.id);
+  assert.equal(mended.dir, first.dir);
+  assert.equal(await sha256File(path.join(first.dir, 'image.jpg')), single.slides[0].sha256);
+  assert.equal(exportsOf(single.id).length, 1, 'the old copy was removed after the swap');
+});
+
+test('RED F2: a leftover .part folder of this post (a crash) is ignored and removed by the next export; another post\'s is left alone', async () => {
+  on();
+  const { exportSingle } = await singleModule();
+  const { single } = await approvedSingle(db, { stamp: 'f2d' });
+  const mine = path.join(paths.exports, `${day()}_single_${single.id}.part-crash1`);
+  const other = path.join(paths.exports, `${day()}_single_ip_other0.part-crash1`);
+  for (const dir of [mine, other]) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'image.jpg'), 'half');
+  }
+  const out = await exportSingle(db, on(), single.id);
+  assert.equal(path.basename(out.dir), `${day()}_single_${single.id}`, 'the leftover did not count as an earlier folder');
+  assert.equal(fs.existsSync(mine), false, 'the leftover was removed');
+  assert.equal(fs.existsSync(other), true, 'another post\'s was not touched');
+  fs.rmSync(other, { recursive: true, force: true });
+});
+
+// F4: a folder with a file of his own is never reused or cleaned
+
+test('RED F4: a folder holding an extra file is not reused; a new folder is made and his file stays', async () => {
+  on();
+  const { exportSingle } = await singleModule();
+  const { single } = await approvedSingle(db, { stamp: 'f4' });
+  const first = await exportSingle(db, on(), single.id);
+  const mine = path.join(first.dir, 'my-notes.txt');
+  fs.writeFileSync(mine, 'keep me');
+  const next = await exportSingle(db, on(), single.id);
+  assert.notEqual(next.dir, first.dir);
+  assert.equal(next.reused, false);
+  assert.match(path.basename(next.dir), /_2$/);
+  assert.equal(fs.readFileSync(mine, 'utf8'), 'keep me', 'his file is still there');
+  assert.deepEqual(fs.readdirSync(next.dir).sort(), ['alt.txt', 'caption.txt', 'image.jpg', 'manifest.json']);
+  const again = await exportSingle(db, on(), single.id);
+  assert.equal(again.dir, next.dir, 'the whole folder is used again');
+  assert.equal(again.reused, true);
 });
