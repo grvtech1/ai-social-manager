@@ -86,6 +86,11 @@ test('a missing render folder is refused', () => {
   assert.throws(() => coverRuns(dbWith(renderAt(gone)), 'r1'), /no finished video/);
 });
 
+test('the refusal is a full sentence with a full stop, so the screen can add the hint after it', () => {
+  const gone = path.join(paths.media, `cover-dir-gone-${process.pid}`);
+  assert.throws(() => coverRuns(dbWith(renderAt(gone)), 'r1'), (err) => err.message === 'This render has no finished video yet.' && err.hint === 'Render the video first.');
+});
+
 // 6 Dec security review (LOW-1): the stored folder is string-checked against the media folder BEFORE any disk call, so a
 // UNC value from a restored backup (\\host\share) is never opened (opening it would send his Windows login hash).
 test('realRenderDir refuses a UNC or out-of-media folder without touching the disk; a real folder inside still passes', () => {

@@ -59,24 +59,24 @@ function renderFor(db, renderId) {
   const render = db.get('SELECT * FROM renders WHERE id = ?', renderId);
   if (!render) throw notFound('Render');
   const dir = render.status === 'succeeded' ? realRenderDir(render.dir) : null;
-  if (!dir) throw conflict('This render has no finished video to make covers for', 'Render the video first.');
+  if (!dir) throw conflict('This render has no finished video yet.', 'Render the video first.');
   return { ...render, dir };
 }
 
 // While the video is going out, its cover stays as it is.
 function assertNotPublishing(db, render) {
   const state = db.get('SELECT state FROM content_items WHERE id = ?', render.content_id)?.state;
-  if (state === 'uploading') throw conflict('This video is being published right now', 'Change the cover after the upload finishes.');
+  if (state === 'uploading') throw conflict('This video is being published right now.', 'Change the cover after the upload finishes.');
 }
 
 /** The clip a render was made from (his original take, never the edited final), and whether it is the AI avatar. */
 function takeFor(db, render) {
   const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', render.version_id)?.package_json, null);
   const mode = pkg ? presenterMode(pkg) : 'none';
-  if (!TAKE_KINDS[mode]) throw conflict('Covers are made from a clip of you, and this video has none', 'Use a camera or AI avatar clip as the presenter (Studio → Layout & media).');
+  if (!TAKE_KINDS[mode]) throw conflict('Covers are made from a clip of you, and this video has none.', 'Use a camera or AI avatar clip as the presenter (Studio → Layout & media).');
   const asset = pkg.presenter.assetId ? db.get('SELECT kind, path, original_name FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
   const take = asset?.kind === TAKE_KINDS[mode] ? realFileIn(paths.uploads, asset.path) : null;
-  if (!take || !TAKE_TYPES.test(take)) throw conflict('The clip this video was made from is missing', 'Upload it again in Studio → Layout & media.');
+  if (!take || !TAKE_TYPES.test(take)) throw conflict('The clip this video was made from is missing.', 'Upload it again in Studio → Layout & media.');
   // The name he knows the clip by (the phone's file name), not the app's own copy name.
   return { take, name: String(asset.original_name || path.basename(take)).slice(0, 120), avatar: mode === 'avatar' };
 }
@@ -136,7 +136,7 @@ export async function coverJob({ db, renderId, request, from = null, log = () =>
   const source = from ? null : sourceForCover(db, render);
   try {
     const s = statfs(render.dir);
-    if (s.bavail * s.bsize < MIN_FREE_BYTES) throw new AppError('disk_low', 'Less than 1.5 GB free on this PC', { hint: 'Free some disk space, then make the covers again.' });
+    if (s.bavail * s.bsize < MIN_FREE_BYTES) throw new AppError('disk_low', 'Less than 1.5 GB free on this PC.', { hint: 'Free some disk space, then make the covers again.' });
   } catch (err) {
     if (err.code === 'disk_low') throw err; // a failed reading is not a reason to refuse
   }
