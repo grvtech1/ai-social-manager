@@ -117,7 +117,7 @@ test('coverJob: full-AI video (mode none) does not throw the "no camera/avatar t
   await assert.rejects(
     () => coverJob({ db, renderId, request: { line: 'AI kya hai' }, log: () => {} }),
     (err) => {
-      assert.notEqual(err.message, 'Covers are made from a clip of you, and this video has none', 'must not throw the old presenter-required error');
+      assert.notEqual(err.message, 'Covers are made from a clip of you, and this video has none.', 'must not throw the old presenter-required error');
       return true;
     },
   );
