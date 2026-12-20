@@ -358,3 +358,188 @@ for (const [claim, excerpt, expected] of TAIL_CASES) {
     assert.equal(matchClaim({ claim, excerpt }).match, expected);
   });
 }
+
+// A4c (20 Dec 2026): the claim and its source must agree on tense. A "done" claim is never credited by a "will do" source, and the reverse.
+// Tense is read from the action verb phrase (done | future | modal), not from any word of the sentence. The Stage port answers the same.
+const TENSE_REVIEW_CASES = [
+  ['Google ne ye model launch kiya.', 'Google will launch the model next month.', 'done', 'future'],
+  ['Google ne ye model launch kar diya.', 'Google plans to launch the model.', 'done', 'future'],
+  ['OpenAI ne 12 bugs fix kiye.', 'OpenAI is going to fix 12 bugs.', 'done', 'future'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI will fix 12 bugs.', 'done', 'future'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI could fix 12 bugs.', 'done', 'modal'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI is set to fix 12 bugs.', 'done', 'future'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI is about to fix 12 bugs.', 'done', 'future'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI may fix 12 bugs.', 'done', 'modal'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI might fix 12 bugs.', 'done', 'modal'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI can fix 12 bugs.', 'done', 'modal'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI will also fix 12 bugs.', 'done', 'future'],
+  ['Google launched the model.', 'Google will be launching the model, it will launch the model.', 'done', 'future'],
+  ['OpenAI ye 12 bugs fix karega.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI ye 12 bugs fix karegi.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI ye 12 bugs fix karenge.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI ye 12 bugs fix karunga.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI ye 12 bugs fix karoge.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI ye 12 bugs fix karne wala hai.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI ye 12 bugs fix karne wali hai.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI ye 12 bugs fix karne wale hain.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI ye 12 bugs fix hone wala hai.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['Google ye model launch karega.', 'Google launched the model.', 'future', 'done'],
+  ['Google ye model release karne wala hai.', 'Google launched the model.', 'future', 'done'],
+  ['OpenAI will fix 12 bugs.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI will fix 12 bugs.', 'OpenAI could fix 12 bugs.', 'future', 'modal'],
+  ['OpenAI ye 12 bugs fix karega.', 'OpenAI can fix 12 bugs.', 'future', 'modal'],
+  ['OpenAI could fix 12 bugs.', 'OpenAI fixed 12 bugs.', 'modal', 'done'],
+];
+for (const [claim, excerpt, a, b] of TENSE_REVIEW_CASES) {
+  test(`tense differs, never exact: "${claim}" vs "${excerpt}"`, () => {
+    const r = matchClaim({ claim, excerpt });
+    assert.equal(r.match, 'review');
+    assert.equal(r.human, 'needed');
+    assert.ok(r.why.includes(`"${a}"`) && r.why.includes(`"${b}"`), r.why);
+  });
+}
+
+const TENSE_SAME_CASES = [
+  ['OpenAI will fix 12 bugs.', 'OpenAI is going to fix 12 bugs.', 'exact'],
+  ['OpenAI ye 12 bugs fix karega.', 'OpenAI will fix 12 bugs.', 'exact'],
+  ['OpenAI ye 12 bugs fix karne wala hai.', 'OpenAI plans to fix 12 bugs.', 'exact'],
+  ['OpenAI will fix 12 bugs.', 'OpenAI is expected to fix 12 bugs.', 'exact'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI is expected to fix 12 bugs.', 'review'],
+  ['OpenAI fixed 12 bugs.', 'OpenAI has fixed 12 bugs.', 'exact'],
+  ['OpenAI ne 12 bugs fix kiye.', 'OpenAI fixed 12 bugs.', 'exact'],
+  ['OpenAI could fix 12 bugs.', 'OpenAI may fix 12 bugs.', 'exact'],
+  ['OpenAI ne 12 bugs fix kiye.', 'OpenAI fixed 12 bugs, and more fixes will follow.', 'exact'],
+  ['OpenAI ne 12 bugs fix kiye.', 'OpenAI fixed 12 bugs and will fix more next week.', 'exact'],
+  ['Is model mein aapko 1M context milega.', 'The model has a 1M context window.', 'exact'],
+  ['Aap isse code likh sakte hain.', 'You can write code with it.', 'unsupported'],
+  ['Ye free mein milega.', 'It is free.', 'unsupported'],
+];
+for (const [claim, excerpt, expected] of TENSE_SAME_CASES) {
+  test(`same tense or no action tense keeps its answer: "${claim}" vs "${excerpt}" is ${expected}`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, expected);
+  });
+}
+
+test('the tense of an unrelated verb does not count against the claim', () => {
+  assert.equal(matchClaim({ claim: 'OpenAI fixed 12 bugs.', excerpt: 'OpenAI will launch the editor and fixed 12 bugs.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'OpenAI fixed 12 bugs.', excerpt: 'OpenAI will launch the editor and will fix 12 bugs.' }).match, 'review');
+});
+
+test('a Hinglish modal against a past source stays a review', () => {
+  assert.equal(matchClaim({ claim: 'OpenAI ye 12 bugs fix kar sakta hai.', excerpt: 'OpenAI fixed 12 bugs.' }).match, 'review');
+});
+
+// A4c fix pass (20 Dec 2026): more future and intent forms, -ing forms, would/should/must, curly apostrophes, negated tenses.
+const PAST = 'Google launched the model.';
+const TENSE_REVIEW_MORE = [
+  // Hindi future and intent
+  ['Google ye model launch karengi.', PAST, 'future', 'done'],
+  ['Google ye model launch karungi.', PAST, 'future', 'done'],
+  ['Google ye model launch kar dega.', PAST, 'future', 'done'],
+  ['Google ye model launch kar degi.', PAST, 'future', 'done'],
+  ['Google ye model launch karne ja raha hai.', PAST, 'future', 'done'],
+  ['Google ye model launch karne ja rahi hai.', PAST, 'future', 'done'],
+  ['Google ye model launch hone ja rahe hain.', PAST, 'future', 'done'],
+  ['Google ye model launch karna chahta hai.', PAST, 'future', 'done'],
+  ['Google ye model launch karna chahti hai.', PAST, 'future', 'done'],
+  ['Google ye model launch karna chahte hain.', PAST, 'future', 'done'],
+  // English future and intent
+  ['Google is launching the model.', PAST, 'future', 'done'],
+  ['Google will be launching the model.', PAST, 'future', 'done'],
+  ['OpenAI are fixing 12 bugs.', 'OpenAI fixed 12 bugs.', 'future', 'done'],
+  ['OpenAI is releasing the model.', 'OpenAI released the model.', 'future', 'done'],
+  ['OpenAI is shipping the model.', 'OpenAI shipped the model.', 'future', 'done'],
+  ['OpenAI is rolling out the model.', 'OpenAI rolled out the model.', 'future', 'done'],
+  [PAST, 'Google is launching the model.', 'done', 'future'],
+  ['Google plans on launching the model.', PAST, 'future', 'done'],
+  ['Google is preparing to launch the model.', PAST, 'future', 'done'],
+  ['Google aims to launch the model.', PAST, 'future', 'done'],
+  ['Google wants to launch the model.', PAST, 'future', 'done'],
+  ['Google intends to launch the model.', PAST, 'future', 'done'],
+  ['Google to launch the model.', PAST, 'future', 'done'],
+  ['Google has yet to launch the model.', PAST, 'future', 'done'],
+  [PAST, 'Google has yet to launch the model.', 'done', 'future'],
+  // would, should, must
+  [PAST, 'Google would launch the model.', 'done', 'modal'],
+  [PAST, 'Google should launch the model.', 'done', 'modal'],
+  [PAST, 'Google must launch the model.', 'done', 'modal'],
+  // curly apostrophes read like straight ones
+  ['Google’ll launch the model.', PAST, 'future', 'done'],
+  ['Google won’t launch the model.', 'Google didn’t launch the model.', 'future', 'done'],
+  // negated done against negated future or modal
+  ['Google did not launch the model.', 'Google will not launch the model.', 'done', 'future'],
+  ["Google didn't launch the model.", "Google won't launch the model.", 'done', 'future'],
+  ['OpenAI did not fix 12 bugs.', "OpenAI can't fix 12 bugs.", 'done', 'modal'],
+  ['Google ye model launch nahi kiya.', 'Google ye model launch nahi karega.', 'done', 'future'],
+  ['Google ye model launch nahin kiya.', 'Google ye model launch nahin karega.', 'done', 'future'],
+];
+for (const [claim, excerpt, a, b] of TENSE_REVIEW_MORE) {
+  test(`tense differs (fix pass): "${claim}" vs "${excerpt}"`, () => {
+    const r = matchClaim({ claim, excerpt });
+    assert.equal(r.match, 'review');
+    assert.equal(r.human, 'needed');
+    assert.ok(r.why.includes(`"${a}"`) && r.why.includes(`"${b}"`), r.why);
+  });
+}
+
+const TENSE_EXACT_MORE = [
+  ['Google did not launch the model.', 'Google has not launched the model.'],
+  ['Google will not launch the model.', "Google won't launch the model."],
+  ['Google won’t launch the model.', 'Google will not launch the model.'],
+  ['Google didn’t launch the model.', 'Google did not launch the model.'],
+  ['Google ye model launch nahi kiya.', 'Google did not launch the model.'],
+  ['Google ye model launch karega.', 'Google is launching the model.'],
+  ['Google to launch the model.', 'Google will launch the model.'],
+  ['Google has launched the model.', PAST],
+  ['The model was launched by Google.', PAST],
+  ['Google ne ye model launch kiya gaya.', PAST],
+  ['Google launched the model and will expand.', PAST],
+  ['Google rolled out the model.', 'Google rolled out the model.'],
+  ['Google launched the model, which users can try.', PAST],
+  ['OpenAI fixed 12 bugs while launching the editor.', 'OpenAI fixed 12 bugs.'],
+];
+for (const [claim, excerpt] of TENSE_EXACT_MORE) {
+  test(`same tense stays exact (fix pass): "${claim}" vs "${excerpt}"`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, 'exact');
+  });
+}
+
+// "denge" is one of the old modal words, so the old modal check already answers review (with its own reason)
+test('"kar denge" against a past source is a review', () => {
+  assert.equal(matchClaim({ claim: 'Google ye model launch kar denge.', excerpt: PAST }).match, 'review');
+});
+
+// A4c fix pass 2 (20 Dec 2026): a possessive 's or a quote mark round a word is not part of the word, so a sentence is exact against itself.
+const SELF_CASES = [
+  'OpenAI’s GPT-5 launched.',
+  'Google launched Gemini’s update.',
+  'Google launched ‘Gemini’.',
+  '‘Google’ launched the model.',
+  'Google launched the ‘Pro’ plan at ₹1,499.',
+  'Google’s model launched.',
+  'Anthropic’s Claude launched a fix.',
+];
+for (const curly of SELF_CASES) {
+  for (const sentence of [curly, curly.replace(/[\u2018\u2019]/g, "'")]) {
+    test(`a sentence is exact against itself: ${sentence}`, () => {
+      assert.equal(matchClaim({ claim: sentence, excerpt: sentence }).match, 'exact');
+    });
+  }
+}
+test('curly and straight apostrophes are the same sentence', () => {
+  assert.equal(matchClaim({ claim: 'OpenAI’s GPT-5 launched.', excerpt: "OpenAI's GPT-5 launched." }).match, 'exact');
+  assert.equal(matchClaim({ claim: "OpenAI's GPT-5 launched.", excerpt: 'OpenAI’s GPT-5 launched.' }).match, 'exact');
+});
+
+// "was/were" + -ing is a past progressive: it has no tense of its own.
+test('"was testing" and "were fixing" carry no tense', () => {
+  assert.equal(matchClaim({ claim: 'Google tested the model.', excerpt: 'Google was testing the model.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'OpenAI were fixing 12 bugs.', excerpt: 'OpenAI fixed 12 bugs.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Google tested the model.', excerpt: 'Google is testing the model.' }).match, 'review');
+});
+
+// The headline rule needs a name before "to": a capitalised verb form ("Ships to") is not one.
+test('a capitalised verb before "to" is no headline subject', () => {
+  assert.notEqual(matchClaim({ claim: 'Google Ships to release notes.', excerpt: 'Google released notes.' }).match, 'review');
+  assert.equal(matchClaim({ claim: 'OpenAI to launch GPT-6.', excerpt: 'OpenAI launched GPT-6.' }).match, 'review');
+});

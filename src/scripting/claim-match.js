@@ -70,7 +70,9 @@ const HINGLISH_VERB_SRC = `\\b(${Object.keys(HINGLISH_VERBS).join('|')})${ENGLIS
 const ROLLEDOUT_SRC = `rolledout${ENGLISH_VERB_ENDING}`;
 // A verb phrase followed by "can be" or "will be" ("theek kiya ja sakta hai", "fix kiya jayega") is not "done": it is left unread,
 // and read() marks the sentence as modal so a claim and a source that differ on it go to a person.
-const FUTURE = 'jayega|jayegi|jayenge|jayengi|jaega|jaegi|jaenge|jaye|jaaye|jaayegi|jaayenge|hoga|hogi|honge|denge|sakta|sakte|sakti|chahiye|jana\\s+hai|jaana\\s+hai'; // hinglish-ok: modal and future words read in scripts, not UI text
+const FUTURE_HI = 'jayega|jayegi|jayenge|jayengi|jaega|jaegi|jaenge|jaye|jaaye|jaayegi|jaayenge|hoga|hogi|honge|denge|jana\\s+hai|jaana\\s+hai'; // hinglish-ok: future words read in scripts, not UI text
+const MODAL_HI = 'sakta|sakte|sakti|chahiye'; // hinglish-ok: modal words read in scripts, not UI text
+const FUTURE = `${FUTURE_HI}|${MODAL_HI}`;
 const MODAL = `ja|jaa|ho\\s+jayega|ho\\s+jayegi|ho\\s+jayenge|jaane\\s+chahiye|jaana\\s+chahiye|${FUTURE}`; // hinglish-ok: modal and future words read in scripts, not UI text
 const NOT_MODAL = `(?!\\s+(?:${MODAL})\\b)`;
 const HINGLISH_VERB = new RegExp(HINGLISH_VERB_SRC + NOT_MODAL, 'g');
@@ -80,11 +82,69 @@ const MODAL_PHRASE = new RegExp(`(?:${[HINGLISH_VERB_SRC, ROLLEDOUT_SRC, ...HIND
 const MODAL_WORD = new RegExp(`\\b(?:${FUTURE})\\b`);
 const hindiVerbs = (text) => HINDI_VERBS.reduce((t, [src, word]) => t.replace(new RegExp(src + NOT_MODAL, 'g'), word), text);
 /** The text as compared: lower case, "rolled out" one word, a verb with a Hinglish ending in its English past tense. */
-const normal = (text) => hindiVerbs(String(text ?? '').normalize('NFKC').toLowerCase().replace(/(?:rolled|rolling|rolls|roll) out/g, 'rolledout').replace(HINGLISH_VERB, (_, verb) => HINGLISH_VERBS[verb]).replace(ROLLEDOUT_VERB, 'rolledout'));
-const wordsOf = (text) => normal(text).match(/[a-z][a-z']*/g) ?? [];
+const normal = (text) => hindiVerbs(String(text ?? '').normalize('NFKC').toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/(?:rolled|rolling|rolls|roll) out/g, 'rolledout').replace(HINGLISH_VERB, (_, verb) => HINGLISH_VERBS[verb]).replace(ROLLEDOUT_VERB, 'rolledout'));
+// a possessive 's and a quote mark round a word are not part of it ("OpenAI's", "'Gemini'" are the words OpenAI and Gemini)
+const bare = (word) => word.replace(/'s$/, '').replace(/'+$/, '');
+const wordsOf = (text) => (normal(text).match(/[a-z][a-z']*/g) ?? []).map(bare);
 const groupOf = (word) => GROUP_OF[word] ?? GROUP_OF[word.replace(/^un/, '')];
 const isAction = (word) => groupOf(word) || (word.length >= 5 && word.endsWith('ed'));
 const isNegator = (word) => NEGATORS.has(word) || word.endsWith("n't") || (word.startsWith('un') && !!GROUP_OF[word.slice(2)]);
+
+// A4c: the tense of each audited action: done (past, perfect), future or modal. It is read from the words right next to the action verb
+// ("will fix", "plans to launch", "fix karega", "fix kiya jayega"), never from a word elsewhere in the sentence. A claim and a source
+// that give one action in different tenses are not the same sentence. The word lists are explicit on purpose: extend them only with a test.
+const BASE_VERBS = new Set(Object.keys(HINGLISH_VERBS).filter((v) => v !== 'found'));
+// the -ing form of each base verb ("rolling out" is read as one word, "rollingout", before the text is normalised)
+const ING_VERBS = { launching: 'launch', fixing: 'fix', patching: 'patch', resolving: 'resolve', reporting: 'report', finding: 'find', discovering: 'discover', disclosing: 'disclose', releasing: 'release', shipping: 'ship', announcing: 'announce', previewing: 'preview', teasing: 'tease', testing: 'test', trialing: 'trial', trialling: 'trial', rollingout: 'rolledout' };
+const FILLER = "(?:\\s+(?:also|soon|now|then|just|finally|not|never|be|been|being|have))*";
+const BEFORE_FUTURE = new RegExp(`(?:\\bwill|\\bshall|'ll|\\bwon't|\\bgoing\\s+to|\\bplans?\\s+(?:to|on)|\\bplanning\\s+(?:to|on)|\\bset\\s+to|\\bexpected\\s+to|\\babout\\s+to|\\bpreparing\\s+to|\\baims?\\s+to|\\bwants?\\s+to|\\bintends?\\s+to|\\byet\\s+to)${FILLER}\\s*$`);
+const BEFORE_MODAL = new RegExp(`\\b(?:can|could|may|might|would|should|must|cannot|can't|couldn't)${FILLER}\\s*$`);
+const BEFORE_DONE = new RegExp(`\\b(?:did|didn't)${FILLER}\\s*$`); // "did not launch"
+const BEFORE_AUX = new RegExp(`\\b(?:is|are|am|be)(?:n't)?${FILLER}\\s*$`); // "is launching" reads as future, never as done; "was launching" has no tense
+// a verb form before "to" ("Ships to release", "Plans to fix") is no subject
+const NOT_SUBJECT = new Set([...BASE_VERBS, ...Object.keys(GROUP_OF), ...Object.keys(ING_VERBS), ...[...BASE_VERBS].flatMap((v) => [`${v}s`, `${v}es`]),
+  ...['plan', 'aim', 'want', 'intend', 'prepare'].flatMap((v) => [v, `${v}s`, `${v}d`, `${v}ed`])]);
+const HEADLINE = new RegExp(`\\b([A-Z][A-Za-z0-9]*)\\s+to\\s+(?=(?:${[...BASE_VERBS].join('|')}|roll\\s+out)\\b)`, 'g'); // "Google to launch" is "Google will launch"
+const AFTER_FILLER = '^(?:\\s+(?:kar|kiya|kiye|ki|diya|diye|ja|jaa|jaane|jaana|ho|nahi|nahin))*\\s+'; // hinglish-ok: Hinglish verb endings read in scripts, not UI text
+const AFTER_FUTURE = new RegExp(`${AFTER_FILLER}(?:${FUTURE_HI}|kar(?:ega|egi|enge|engi|unga|ungi|oge)|dega|degi|(?:karne|hone)\\s+(?:wala|wali|wale|ja\\s+(?:raha|rahi|rahe))|karna\\s+chaht[aie])\\b`); // hinglish-ok: future words read in scripts, not UI text
+const AFTER_MODAL = new RegExp(`${AFTER_FILLER}(?:${MODAL_HI})\\b`);
+const AFTER_DONE = new RegExp(`^(?:\\s+(?:nahi|nahin))*\\s+(?:(?:kar\\s+)?(?:kiya|kiye|ki|diya|diye)|ho\\s+(?:gaya|gayi|gaye))\\b`); // hinglish-ok: Hinglish verb endings read in scripts, not UI text
+
+/** The tenses each audited action of a text is given in: Map of slot -> Set of 'done' | 'future' | 'modal'. */
+function tensesOf(text) {
+  const raw = String(text ?? '');
+  const rolledDone = /\brolled\s*out\b/i.test(raw);
+  const t = normal(raw.replace(HEADLINE, (m, w) => (NOT_SUBJECT.has(w.toLowerCase()) ? m : `${w} will `)).replace(/\brolling\s+out\b/gi, 'rollingout'));
+  const tenses = new Map();
+  for (const m of t.matchAll(/[a-z][a-z']*/g)) {
+    const word = bare(m[0]);
+    const past = Object.hasOwn(GROUP_OF, word) && word !== 'rolledout';
+    const ing = Object.hasOwn(ING_VERBS, word);
+    const base = BASE_VERBS.has(word) || word === 'rolledout';
+    if (!past && !base && !ing) continue;
+    const before = t.slice(0, m.index).split(/[,;:.!?]/).pop();
+    const after = t.slice(m.index + m[0].length).split(/[,;:.!?]/)[0];
+    const marked = BEFORE_FUTURE.test(before) ? 'future' : BEFORE_MODAL.test(before) ? 'modal' : null;
+    const own = (ing && BEFORE_AUX.test(before) ? 'future' : null)
+      ?? (base && BEFORE_DONE.test(before) ? 'done' : null)
+      ?? (base && AFTER_FUTURE.test(after) ? 'future' : base && AFTER_MODAL.test(after) ? 'modal' : base && AFTER_DONE.test(after) ? 'done' : null)
+      ?? (past || (word === 'rolledout' && rolledDone) ? 'done' : null);
+    const tense = marked ?? own;
+    if (!tense) continue;
+    const key = slot(HINGLISH_VERBS[ING_VERBS[word] ?? word] ?? ING_VERBS[word] ?? word);
+    tenses.set(key, new Set([...(tenses.get(key) ?? []), tense]));
+  }
+  return tenses;
+}
+
+/** One action both sides give, with no tense in common: a review that names both tenses, or null. */
+function tenseVerdict(c, s) {
+  for (const [key, own] of c.tenses) {
+    const theirs = s.tenses.get(key);
+    if (theirs && ![...own].some((x) => theirs.has(x))) return verdict('review', `The claim says the action is "${[...own][0]}", the source says it is "${[...theirs][0]}": a person must check that they mean the same.`);
+  }
+  return null;
+}
 
 /**
  * The names in a text: capitalised words, as { name, strong }. A word that only starts a sentence is weak ("Pricing", "Cost": it is
@@ -134,6 +194,7 @@ function read(text, lang = 'hi') {
     spokenGroups: spoken.map((f) => f.values),
     plain: spoken.filter((f) => f.english).flatMap((f) => f.values),
     modal: MODAL_PHRASE.test(normal(text)) || MODAL_WORD.test(normal(text)),
+    tenses: tensesOf(text),
   };
 }
 
@@ -329,6 +390,8 @@ export function matchClaim({ claim, excerpt, lang = 'hi' }) {
   if (spokenOff === 'contradiction') return verdict('contradiction');
   if (!sameSet(...scopeWords(c, s))) return verdict('scope');
   if (c.modal !== s.modal) return verdict('review', 'One side says it can or will be done, the other says it was done: a person must check that they mean the same.');
+  const tense = tenseVerdict(c, s);
+  if (tense) return tense;
   if (swap === 'weak') return verdict('review', 'The sentences start with different words (the claim and the source name the subject differently): a person must check that they mean the same.');
   // last: a figure said in words and printed in digits is only a translation when nothing else differs
   if (translated(c, s)) return verdict('translated');
