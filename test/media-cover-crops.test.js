@@ -9,7 +9,8 @@ import { paths } from '../src/config.js';
 import { SAFE, thumbnailSvg } from '../src/media/thumbnail.js';
 import { svgToPng } from '../src/media/slides.js';
 import { KEY_BAND, coverCrops } from '../src/media/cover-crops.js';
-import { EYES_OPEN_MIN, eyesCheck, numberCheck } from '../src/media/cover-checks.js';
+import { EYES_OPEN_MIN, NUMBER_MIN_SIZE, eyesCheck, numberCheck } from '../src/media/cover-checks.js';
+import { PHONE_MIN_PX } from '../src/imageposts/phone-floor.js';
 import { COVER_LOOKS, coverRequest, listCoverRuns, makeCovers, redrawCovers } from '../src/media/covers.js';
 
 fs.mkdirSync(paths.media, { recursive: true });
@@ -34,10 +35,23 @@ test('three crops of one frame record are distinct, inside the frame, never upsc
   assert.deepEqual(FRAME.face, { cx: 1080, cy: 1500, h: 700 }, 'the frame record is not touched');
 });
 
-test('a native 1080x1920 frame: the crops still differ and never pass 1.02; eyes that cannot fit under the cover line are said, not hidden', () => {
+const SAME_SIZE = { kind: 'same_size', sentence: 'This video is already cover size, so there is one crop, not three.' };
+
+test('H1: a frame that is already cover size gives ONE crop (medium) and says why, not three look-alikes', () => {
   const native = coverCrops({ width: 1080, height: 1920, face: { cx: 540, cy: 760, h: 420 } });
-  assert.equal(new Set(native.map((c) => JSON.stringify(c.window))).size, 3);
-  for (const c of native) assert.ok(c.place.scale <= 1.02);
+  assert.deepEqual(native.map((c) => c.name), ['medium']);
+  assert.ok(native[0].issues.some((i) => i.kind === 'same_size' && i.sentence === SAME_SIZE.sentence), JSON.stringify(native[0].issues));
+  assert.ok(native[0].place.scale <= 1.02);
+});
+
+test('H1: a 4K frame (bigger than the cover) gives three crops whose SCALES differ, with no same-size issue', () => {
+  const crops = coverCrops({ width: 3840, height: 2160, face: { cx: 1920, cy: 900, h: 600 } });
+  assert.deepEqual(crops.map((c) => c.name), ['close', 'medium', 'wide']);
+  assert.equal(new Set(crops.map((c) => c.place.scale)).size, 3, crops.map((c) => c.place.scale).join(' '));
+  assert.ok(crops.every((c) => !c.issues.some((i) => i.kind === 'same_size')));
+});
+
+test('eyes that cannot fit under the cover line are said, not hidden', () => {
   const low = coverCrops({ width: 2160, height: 3840, face: { cx: 1080, cy: 3700, h: 700 } }); // no picture below him to move up
   assert.ok(low.every((c) => c.issues.some((i) => /eyes do not fit under the cover line/.test(i))), 'the picture cannot move up, so the eyes sit too low');
 });
@@ -92,6 +106,32 @@ test('number: the cover line must say the verified claim\'s figure', () => {
   assert.equal(unverified.text, 'Number not checked yet. You decide.');
 });
 
+test('H2/M3: the number check is about the figure only; the same figure in other words is fine', () => {
+  const state = (line, claim) => numberCheck({ line, claim }).state;
+  assert.equal(state('₹500 *bachao*', 'You can save ₹500 every month.'), 'ok', 'the reviewer\'s case: same price, other words');
+  assert.equal(state('50% *OFF*?', 'This is 50% off only for students.'), 'ok', 'the reviewer\'s case: same percent, other words');
+  assert.equal(state('12 *galtiyan*', 'People make 12 mistakes with tokens every day.'), 'ok', 'same figure, other language and words');
+  assert.equal(state('5 *free* tools', 'There are 5 free tools.'), 'ok');
+});
+
+test('H2/M3: a figure with another value or size is refused, in the plain words', () => {
+  const said = (line, claim) => numberCheck({ line, claim });
+  const million = said('12 *users*', 'Over 12 million users signed up.');
+  assert.deepEqual([million.state, million.text], ['refused', 'Number checked: the cover says 12, the video says 12 million. Change the cover line.'], '12 is not 12 million');
+  const free = said('3 *FREE* tools', 'There are 5 free tools.');
+  assert.deepEqual([free.state, free.text], ['refused', 'Number checked: the cover says 3, the video says 5. Change the cover line.']);
+  assert.equal(said('₹500 *bachao*', 'You can save ₹900 every month.').state, 'refused');
+  assert.equal(said('50% *OFF*', 'You get 30% off today.').state, 'refused');
+});
+
+test('M4: the size floor is PHONE_MIN_PX x 9 (a cover is a profile-grid tile: 120 px of a 360 px phone, 1/9 of 1080); 88 px fails, 100 px passes', () => {
+  assert.equal(NUMBER_MIN_SIZE, PHONE_MIN_PX * 9);
+  assert.equal(NUMBER_MIN_SIZE, 90);
+  const eleven = '12 galtiyan jo har roz sab log karte hain aur seekhte'; // drawn at 100 px
+  assert.equal(numberCheck({ line: eleven, claim: eleven }).state, 'ok', '100 px passes');
+  assert.equal(numberCheck({ line: `${eleven} nahi`, claim: eleven }).state, 'too_small', '88 px fails');
+});
+
 test('number: under the size floor or clipped is an issue with the plain words', () => {
   const long = '12 galtiyan jo har roz sab log karte hain aur seekhte nahi';
   const small = numberCheck({ line: long, claim: long });
@@ -105,9 +145,9 @@ test('number: under the size floor or clipped is an issue with the plain words',
 // ---- the crops path (frames kept, no Python, no cut-out) -------------------------------------------------------------------
 
 /** Runners that count every program call; the picker makes synthetic frames (flat colour, numbers for the face). `cutouts` = today's looks need them. */
-function spyRunners({ frames = 1, cutouts = false } = {}) {
+function spyRunners({ frames = 1, cutouts = false, native = false } = {}) {
   const calls = { picker: 0, refiner: 0, matte: 0, exec: 0 };
-  const [w, h, face] = cutouts ? [1080, 1920, { cx: 540, cy: 600, h: 420 }] : [1440, 2560, { cx: 720, cy: 1200, h: 620 }];
+  const [w, h, face] = cutouts || native ? [1080, 1920, { cx: 540, cy: cutouts ? 600 : 760, h: 420 }] : [1440, 2560, { cx: 720, cy: 1200, h: 620 }];
   return {
     calls,
     ffmpeg: 'ffmpeg', ffprobe: 'ffprobe',
@@ -187,6 +227,32 @@ test('crops on kept frames (redraw): no runner is even passed in, and it draws t
   assert.equal(listed.crops, true);
 });
 
+test('H1: crops on a take that is already cover size: one candidate (1A, medium) that carries the plain sentence as an issue string', async () => {
+  const manifest = await makeCovers({ take: take(), dir: fs.mkdtempSync(path.join(paths.media, 'covers-')), request: CROPS, run: spyRunners({ native: true }) });
+  assert.deepEqual(manifest.candidates.map((c) => [c.id, c.crop]), [['1A', 'medium']]);
+  assert.ok(manifest.candidates[0].issues.includes(SAME_SIZE.sentence), JSON.stringify(manifest.candidates[0].issues));
+  assert.ok(manifest.candidates[0].issues.every((i) => typeof i === 'string'), 'the screens read issues as plain strings');
+});
+
+test('L7: with crops the badge and the prop are not drawn, so covers.json does not record them', async () => {
+  const manifest = await makeCovers({ take: take(), dir: fs.mkdtempSync(path.join(paths.media, 'covers-')), request: { ...CROPS, badge: '3 FIX', prop: 'lock' }, run: spyRunners() });
+  assert.deepEqual([manifest.badge, manifest.prop], ['', '']);
+  const off = await makeCovers({ take: take(), dir: fs.mkdtempSync(path.join(paths.media, 'covers-')), request: { line: 'AI ka *FAKE* source?', badge: '3 FIX', prop: 'lock' }, run: spyRunners({ cutouts: true }) });
+  assert.deepEqual([off.badge, off.prop], ['3 FIX', 'lock'], 'guard: crops off keeps both');
+});
+
+test('M6: a redraw of a crops run stays in crops mode without the caller sending crops again', async () => {
+  const root = fs.mkdtempSync(path.join(paths.media, 'render-'));
+  const first = path.join(root, 'covers', '20261220T030000Z');
+  fs.mkdirSync(first, { recursive: true });
+  await makeCovers({ take: take(), dir: first, request: CROPS, run: spyRunners() });
+  const second = path.join(root, 'covers', '20261220T040000Z');
+  fs.mkdirSync(second, { recursive: true });
+  const manifest = await redrawCovers({ fromRun: '20261220T030000Z', dir: second, request: coverRequest({ line: '12 *galtiyan* se bacho' }) });
+  assert.deepEqual(manifest.candidates.map((c) => c.crop), ['close', 'medium', 'wide']);
+  assert.equal(manifest.crops, true);
+});
+
 test('crops on: each cover carries its eyes and number checks; no checker or claim means "not_checked", never a pass', async () => {
   const none = await makeCovers({ take: take(), dir: fs.mkdtempSync(path.join(paths.media, 'covers-')), request: CROPS, run: spyRunners() });
   assert.deepEqual(none.candidates.map((c) => [c.checks.eyes.state, c.checks.number.state]), Array(3).fill(['not_checked', 'not_checked']));
@@ -206,4 +272,10 @@ test('guard (green before and after): crops off, the candidates carry no crop an
   assert.deepEqual(manifest.candidates.map((c) => c.id), ['1A', '1B', '1C']);
   assert.ok(manifest.candidates.every((c) => !('crop' in c) && !('checks' in c)));
   assert.ok(!('crops' in manifest));
+});
+
+test('lead ruling: an answer line with no figure in it cannot prove the cover wrong, so the number is not checked', () => {
+  const out = numberCheck({ line: '12 *galtiyan* jo sab karte hain', claim: 'Ye galtiyan sab karte hain, aur inka hal simple hai.' });
+  assert.equal(out.state, 'not_checked');
+  assert.equal(out.text, 'Number not checked yet. You decide.');
 });

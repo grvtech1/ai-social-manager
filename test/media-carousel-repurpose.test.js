@@ -33,6 +33,8 @@ test('when no whole sentence fits beside the qualifier, the first is cut short a
   const first = 'A token is a small piece of text that the model reads in one step, and every model counts them for what you send and for what it writes back to you.';
   const body = bodyOf(packageWith(withNarration('s2', `${first} ${QUALIFIER}`)), 's2');
   assert.ok(body.length <= 170 && body.endsWith(QUALIFIER) && body.includes('…'), body);
+  const kept = body.slice(0, body.indexOf('…'));
+  assert.ok(first.startsWith(kept) && /\s/.test(first[kept.length]), `cut at a word end, not inside a word: "${kept}"`);
 });
 
 test('a long line keeps the sentence with its figure when no qualifier is there', () => {

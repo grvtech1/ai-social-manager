@@ -5,7 +5,7 @@
 import { EYE_AT, SAFE, placePicture } from './thumbnail.js';
 import { H, W } from './slides.js';
 
-/** The cover line's band, from the top of the safe area (thumbnail.js puts the words there): about two lines of 150 px. */
+/** The cover line's band (px on the 1080 wide cover), from the top of the safe area (thumbnail.js puts the words there): about two lines of 150 px. It is a layout band for the eyes, not the phone floor. */
 export const KEY_BAND = Object.freeze({ top: SAFE.top + 10, bottom: SAFE.top + 10 + 360 });
 const EYES_CLEAR = 30; // px between the words and the eyes (the same gap thumbnail.js keeps)
 
@@ -16,6 +16,7 @@ const PRESETS = Object.freeze([
 ]);
 
 const r = (v) => Math.round(v);
+const SAME_SIZE = Object.freeze({ kind: 'same_size', sentence: 'This video is already cover size, so there is one crop, not three.' });
 
 function crop(frame, { name, faceHeight, eyesY }) {
   const { width: iw, height: ih, face } = frame;
@@ -31,7 +32,14 @@ function crop(frame, { name, faceHeight, eyesY }) {
   return Object.freeze({ name, faceHeight, faceY: r(faceY), place, window: Object.freeze(window), eyesY: r(eyes), issues: Object.freeze(issues) });
 }
 
-/** The three crops of `frame` = { width, height, face: { cx, cy, h } } (the picker's record): [{ name, faceHeight, faceY, place, window, eyesY, issues }]. */
+/**
+ * The three crops of `frame` = { width, height, face: { cx, cy, h } } (the picker's record): [{ name, faceHeight, faceY, place, window, eyesY, issues }].
+ * A frame that is not bigger than the cover draws all three at one scale: they would look alike, so only `medium` is returned, with the
+ * issue { kind: 'same_size', sentence }.
+ */
 export function coverCrops(frame) {
-  return Object.freeze(PRESETS.map((preset) => crop(frame, preset)));
+  const all = PRESETS.map((preset) => crop(frame, preset));
+  if (!all.every((c) => c.place.scale === all[0].place.scale)) return Object.freeze(all);
+  const medium = all.find((c) => c.name === 'medium');
+  return Object.freeze([Object.freeze({ ...medium, issues: Object.freeze([SAME_SIZE, ...medium.issues]) })]);
 }

@@ -52,7 +52,7 @@ export function coverRequest({ line, badge = '', prop = '', looks = COVER_LOOKS,
   if (!list.length || (!cropped && list.some((l) => !COVER_LOOKS.includes(l)))) throw bad(`Looks are ${COVER_LOOKS.join(', ')}`);
   const n = Number(frames === undefined ? (cropped ? 1 : 3) : frames);
   if (!Number.isInteger(n) || n < 1 || n > 4) throw bad('Between 1 and 4 frames');
-  return Object.freeze({ line: text, badge: tag, prop: prop || '', looks: Object.freeze(list), frames: n, ...(cropped ? { crops: true } : {}) });
+  return Object.freeze({ line: text, badge: cropped ? '' : tag, prop: cropped ? '' : prop || '', looks: Object.freeze(list), frames: n, ...(cropped ? { crops: true } : {}) });
 }
 
 /** The programs a run uses. Tests pass their own. */
@@ -207,7 +207,7 @@ async function drawCrops({ f, still, req, dir, avatar, checks, headCut, log }) {
     await breathe();
     const eyes = await eyesCheck(path.join(dir, file), { detector: checks?.detector });
     const number = numberCheck({ line: req.line, claim: checks?.claim });
-    made.push({ id, file, look: CROP_LOOK, crop: crop.name, t: f.t, issues: [...headCut, ...crop.issues, ...drawn.issues], edges: null, checks: { eyes, number } });
+    made.push({ id, file, look: CROP_LOOK, crop: crop.name, t: f.t, issues: [...headCut, ...crop.issues.map((i) => i.sentence ?? i), ...drawn.issues], edges: null, checks: { eyes, number } });
   }
   return made;
 }
@@ -265,7 +265,7 @@ async function drawCovers({ frames, dir, req, take, avatar, from = null, log, ch
  * takes seconds. The new run is its own folder; the frames stay where they were made.
  */
 export async function redrawCovers({ fromRun, dir, request, log = () => {}, checks = null }) {
-  const req = coverRequest(request);
+  coverRequest(request); // refuse a bad request before any file is read
   if (!RUN_NAME.test(String(fromRun ?? ''))) throw bad('Unknown set of covers');
   let source;
   try {
@@ -273,6 +273,7 @@ export async function redrawCovers({ fromRun, dir, request, log = () => {}, chec
   } catch {
     throw new AppError('cover_frames_missing', 'That set of covers is gone', { hint: 'Make new covers (untick "same frames").' });
   }
+  const req = coverRequest(source.crops === true ? { ...request, crops: true } : request); // a crops run is redrawn as crops
   if (!Array.isArray(source.frames) || !source.frames.length || !source.frames.every((f) => f && typeof f.still === 'string')) {
     throw new AppError('cover_frames_missing', 'Those covers were made before frames were kept', { hint: 'Make new covers once (untick "same frames"); later word changes are then quick.' });
   }

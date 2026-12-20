@@ -12,6 +12,9 @@ const BODY_CHARS = 170;
 // A sentence the line must not lose when it is shortened: a qualifier (only, unless, but …) or a figure.
 const KEEPS = /\b(only|unless|except|but|however|although|until|beta|limited|sirf|lekin|magar|agar)\b|\d/i; // hinglish-ok: qualifier words of a spoken Hinglish line (matching, not UI)
 
+// `text` cut to at most `max` characters at a word end, never inside a word.
+const cutAtWord = (text, max) => (/\s/.test(text[max] ?? ' ') ? text.slice(0, max) : text.slice(0, max).replace(/\s*\S+$/, '')).trimEnd();
+
 /** First sentence(s) up to ~BODY_CHARS, cut at a sentence end where possible; the last sentence with a qualifier or a figure is kept. */
 function shortBody(narration) {
   const text = String(narration).replace(/\s+/g, ' ').trim();
@@ -26,7 +29,7 @@ function shortBody(narration) {
   }
   if (tail && out) return `${out}${tail}`.trim();
   // No whole sentence fits beside it: the first one is cut short, the qualifier stays.
-  if (tail && BODY_CHARS - tail.length >= 40) return `${sentences[0].trim().slice(0, BODY_CHARS - tail.length - 2).trimEnd()}…${tail}`.trim();
+  if (tail && BODY_CHARS - tail.length >= 40) return `${cutAtWord(sentences[0].trim(), BODY_CHARS - tail.length - 2)}…${tail}`.trim();
   return (out || `${text.slice(0, BODY_CHARS - 1)}…`).trim();
 }
 

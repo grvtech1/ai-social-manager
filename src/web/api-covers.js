@@ -26,7 +26,8 @@ export function registerCovers(router, ctx) {
 
   router.post('/api/renders/:id/covers', async (req, res, { id }) => {
     const body = await readJson(req, 10_000);
-    const request = coverRequest(body);
+    // Crops are a design tool: while the switch is off the key is ignored, as if it had not been sent.
+    const request = coverRequest(body?.crops === true && ctx.getSettings().imagePosts?.designTools !== true ? { ...body, crops: false } : body);
     // `from`: new words on the frames of that earlier run (seconds), instead of new frames from his clip (minutes).
     const from = body?.from ?? null;
     if (from !== null && !RUN_NAME.test(String(from))) throw new AppError('validation_failed', 'Unknown set of covers', { status: 422 });
