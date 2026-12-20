@@ -254,14 +254,16 @@ export function updateSpec(db, id, spec, { action = 'edit' } = {}) {
   return getImagePost(db, id);
 }
 
-/** Take back the last change: the spec it had goes back (as a normal edit: the approval goes, the pictures are drawn again). */
+/** Take back the last change: the slides and design it had go back, the caption stays (as a normal edit: the approval goes, the pictures are drawn again). */
 export function restoreSpec(db, id) {
   const post = getImagePost(db, id);
   assertEditable(post);
   assertNotImported(post);
   const undo = undoList(post);
   if (!undo.length) throw conflict('Nothing to undo yet.');
-  writeSpec(db, post, undo.at(-1).spec, { history: undo.slice(0, -1), byOwner: false });
+  // The caption is a revision of its own: undo brings back the slides and the design, never the words under the picture.
+  const { caption, hashtags } = post.spec;
+  writeSpec(db, post, { ...undo.at(-1).spec, caption, hashtags }, { history: undo.slice(0, -1), byOwner: false });
   db.audit('owner', 'imagepost.undo', id, {});
   return getImagePost(db, id);
 }

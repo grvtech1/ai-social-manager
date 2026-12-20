@@ -800,6 +800,70 @@ test('guard (green before and after) test 13: with the switch off a carousel can
   assert.equal(r.body.data.job.type, 'imagepost.make');
 });
 
+// ---- Fixes after step 2a: undo keeps the caption; a hook link follows ids when they are minted ----
+
+test('RED fix A (ON): undo puts the slides and design back but never the caption or hashtags (the caption revision is unchanged)', async () => {
+  switchOn();
+  const { documentRevisions } = await documentModule();
+  const post = await madePost(workSpec, 'fa');
+  const id = post.id;
+  const original = getImagePost(db, id);
+  updateSpec(db, id, { ...original.spec, title: 'Meeting notes, v2', slides: original.spec.slides.map((s) => (s.type === 'steps' ? { ...s, heading: 'Kaise karein' } : s)) });
+  await redrawn(id, 'fa1');
+  const caption = { caption: 'Naya caption: meeting notes ka prompt slide 3 par hai.', hashtags: ['#AI', '#kaam'] };
+  updateCaption(db, id, caption);
+  const edited = getImagePost(db, id);
+  const captionRev = documentRevisions(edited).caption;
+  assert.notEqual(captionRev, documentRevisions(original).caption);
+
+  const r = await http('POST', R('/undo'), { id }, { specHash: edited.specHash });
+  assert.equal(r.status, 202);
+  const undone = getImagePost(db, id);
+  assert.equal(undone.spec.title, original.spec.title, 'the title is back');
+  assert.deepEqual(undone.spec.slides.map(({ id: _id, ...s }) => s), original.spec.slides.map(({ id: _id, ...s }) => s), 'the slides are back');
+  assert.equal(undone.spec.caption, caption.caption, 'the caption is the new one');
+  assert.deepEqual(undone.spec.hashtags, caption.hashtags, 'and so are the hashtags');
+  assert.equal(documentRevisions(undone).caption, captionRev, 'the caption revision did not change');
+  assert.equal(undoOf(id).length, 0, 'one change was taken back');
+  switchOff();
+});
+
+test('RED fix B (ON): when ids are minted at the first edit, a hook link slide-<n> becomes that slide\'s id, and the hook still finds its slide', async () => {
+  switchOff();
+  const { id } = await madePost(hookSpec, 'fb');
+  swapHook(db, id, HOOK_B);
+  await redrawn(id, 'fb1');
+  const before = getImagePost(db, id).spec;
+  assert.equal(before.hookChoice.answerRef.slideId, 'slide-3', 'no ids yet: the link is by position');
+  assert.deepEqual(idsOf(id), [undefined, undefined, undefined, undefined]);
+
+  switchOn();
+  updateSpec(db, id, { ...before, title: 'Meeting notes v2' });
+  const after = getImagePost(db, id).spec;
+  const ids = idsOf(id);
+  assert.ok(ids.every((x) => SL_ID.test(x)));
+  assert.equal(after.hookChoice.answerRef.slideId, ids[2], 'the link names slide 3 by its new id');
+  assert.notEqual(after.hookChoice.flag, 'payoff_deleted');
+  const units = specUnits(after);
+  assert.ok(units.some((u) => u.id === ids[2]), 'the hook units carry that id');
+  assert.equal(findAnswer(after.hookChoice.text, units)?.slideId, ids[2], 'hook-answer still finds the answering slide');
+  switchOff();
+});
+
+test('RED fix B (ON): ensureSlideIds remaps only the links of slides it minted; ids that were already held stay; nothing changes without a link', async () => {
+  const { ensureSlideIds } = await documentModule();
+  const link = (slideId) => ({ offerId: 'hk_0123456789ab', chosenBy: 'owner', text: 'x', answerRef: { slideId, span: [0, 1] }, contentRevision: 0, format: 'image_post', angle: 'result' });
+  const spec = { ...workSpec, hookChoice: link('slide-3') };
+  const minted = ensureSlideIds(spec);
+  assert.equal(minted.hookChoice.answerRef.slideId, minted.slides[2].id);
+  assert.deepEqual(minted.hookChoice.answerRef.span, [0, 1], 'only the slide id changes');
+  assert.equal(spec.hookChoice.answerRef.slideId, 'slide-3', 'the input is not changed');
+  const held = ensureSlideIds({ ...spec, slides: spec.slides.map((s, i) => ({ ...s, id: IDS[i] })) });
+  assert.equal(held.hookChoice.answerRef.slideId, 'slide-3', 'nothing was minted, so the link is left as it is');
+  assert.equal(ensureSlideIds({ ...spec, hookChoice: { ...spec.hookChoice, answerRef: null } }).hookChoice.answerRef, null);
+  assert.equal('hookChoice' in ensureSlideIds(workSpec), false);
+});
+
 // ---- D1 test 12 ----
 
 test('guard (green before and after) test 12: nothing above queued a publish job', () => {

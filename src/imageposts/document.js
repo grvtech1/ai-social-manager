@@ -48,7 +48,7 @@ export function mergeGeneration(existing, incoming, { rewrite }) {
 /**
  * Every slide with an id, as a new spec: a slide's own id is kept; a slide without one takes the id of the previous
  * slide at the same position and of the same type, when no other slide holds it; else a new id. Two slides with one
- * id are refused.
+ * id are refused. A hook link that named a slide by position (slide-<n>) now names the id that slide just got.
  */
 export function ensureSlideIds(spec, previousSlides = []) {
   const given = spec.slides.map((s) => s.id).filter(Boolean);
@@ -61,7 +61,16 @@ export function ensureSlideIds(spec, previousSlides = []) {
     used.add(id);
     return { ...slide, id };
   });
-  return { ...spec, slides };
+  return { ...spec, slides, ...linkToIds(spec, slides) };
+}
+
+/** The hook link of a spec, moved from a slide's place (slide-<n>) to the id that slide was given; {} when nothing moves. */
+function linkToIds(spec, slides) {
+  const ref = spec.hookChoice?.answerRef;
+  const place = /^slide-(\d+)$/.exec(ref?.slideId ?? '');
+  const n = place ? Number(place[1]) - 1 : -1;
+  if (n < 0 || !slides[n] || spec.slides[n].id) return {};
+  return { hookChoice: { ...spec.hookChoice, answerRef: { ...ref, slideId: slides[n].id } } };
 }
 
 /**
