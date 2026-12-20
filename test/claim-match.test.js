@@ -543,3 +543,161 @@ test('a capitalised verb before "to" is no headline subject', () => {
   assert.notEqual(matchClaim({ claim: 'Google Ships to release notes.', excerpt: 'Google released notes.' }).match, 'review');
   assert.equal(matchClaim({ claim: 'OpenAI to launch GPT-6.', excerpt: 'OpenAI launched GPT-6.' }).match, 'review');
 });
+
+// A4d (20 Dec 2026): a model version is part of the name. "GPT-5" is not "GPT-4"; a version digit is never a figure.
+const VERSION_DIFFERENT = [
+  ['OpenAI launched GPT-5.', 'OpenAI launched GPT-4.', 'GPT-5', 'GPT-4'],
+  ['OpenAI launched GPT-4o.', 'OpenAI launched GPT-4.', 'GPT-4o', 'GPT-4'],
+  ['OpenAI launched GPT-4.1.', 'OpenAI launched GPT-4.5.', 'GPT-4.1', 'GPT-4.5'],
+  ['OpenAI launched o3.', 'OpenAI launched o4-mini.', 'o3', 'o4-mini'],
+  ['Apple launched iOS 18.', 'Apple launched iOS 17.', 'iOS 18', 'iOS 17'],
+  ['Acme launched on Windows 11.', 'Acme launched on Windows 10.', 'Windows 11', 'Windows 10'],
+  ['Google launched Gemini 2.5.', 'Google launched Gemini 3.', 'Gemini 2.5', 'Gemini 3'],
+  ['Meta launched Llama 3.1 70B.', 'Meta launched Llama 3.1 8B.', 'Llama 3.1 70B', 'Llama 3.1 8B'],
+  ['OpenAI launched GPT-5.', 'OpenAI launched GPT-4 and GPT-3.', 'GPT-5', 'GPT-4'],
+];
+for (const [claim, excerpt, a, b] of VERSION_DIFFERENT) {
+  test(`a different version is a different entity: "${claim}" vs "${excerpt}"`, () => {
+    const r = matchClaim({ claim, excerpt });
+    assert.equal(r.match, 'different_entity');
+    assert.ok(r.why.includes(a) && r.why.includes(b), r.why);
+  });
+}
+test('the same version with another tier is a different entity', () => {
+  assert.equal(matchClaim({ claim: 'Google launched Gemini 2.5 Pro.', excerpt: 'Google launched Gemini 2.5 Flash.' }).match, 'different_entity');
+});
+
+const VERSION_REVIEW = [
+  ['OpenAI launched GPT-5.', 'OpenAI launched GPT.'],
+  ['Apple launched iOS 18.', 'Apple launched iOS.'],
+  ['Google launched Gemini 2.5 Pro.', 'Google launched Gemini 2.5.'],
+];
+for (const [claim, excerpt] of VERSION_REVIEW) {
+  test(`the source does not say which version: "${claim}" vs "${excerpt}"`, () => {
+    const r = matchClaim({ claim, excerpt });
+    assert.equal(r.match, 'review');
+    assert.equal(r.human, 'needed');
+    assert.match(r.why, /does not say which/);
+  });
+}
+
+const VERSION_EXACT = [
+  ['Anthropic launched Claude Opus 4.5.', 'Anthropic launched Claude Opus 4.5.'],
+  ['Meta launched Llama 3.1 70B.', 'Meta launched Llama-3.1-70B.'],
+  ['Meta launched Llama-3.1-70B.', 'Meta launched Llama 3.1 70B.'],
+  ['OpenAI launched GPT 5.', 'OpenAI launched GPT-5.'],
+  ['OpenAI launched GPT-4.', 'OpenAI launched GPT-4 and GPT-5.'],
+  ['OpenAI launched GPT.', 'OpenAI launched GPT-5.'],
+  ['OpenAI launched o3.', 'OpenAI launched o3-mini.'],
+  ['Anthropic launched Claude 4.5.', 'Anthropic launched Claude Opus 4.5.'],
+  ['Google launched Gemini 2.5.', 'Google launched Gemini 2.5 Pro.'],
+  ['GPT-5 costs $20.', 'GPT-5 costs $20.'],
+];
+for (const [claim, excerpt] of VERSION_EXACT) {
+  test(`same version stays exact: "${claim}" vs "${excerpt}"`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, 'exact');
+  });
+}
+
+// a version digit is no figure, and the figure verdicts do not move
+test('a figure next to a version is still compared', () => {
+  assert.equal(matchClaim({ claim: 'GPT-5 costs $20.', excerpt: 'GPT-5 costs $25.' }).match, 'contradiction');
+  assert.equal(matchClaim({ claim: 'iOS 18 fixed 12 bugs.', excerpt: 'iOS 18 fixed 14 bugs.' }).match, 'contradiction');
+  assert.equal(matchClaim({ claim: 'Llama 3.1 70B fixed 12 bugs.', excerpt: 'Llama-3.1-70B fixed 12 bugs.' }).match, 'exact');
+});
+test('a version digit is not read as a figure', () => {
+  assert.equal(matchClaim({ claim: 'iOS 18 fixed 12 bugs.', excerpt: 'iOS fixed 12 bugs.' }).match, 'review');
+});
+
+// words that are not model names keep their old answers
+const VERSION_GUARDS = [
+  ['Acme shipped on March 12.', 'Acme shipped on March 13.', 'date'],
+  ['Acme shipped on Oct 5.', 'Acme shipped on Oct 6.', 'date'],
+  ['Acme costs USD 20 a month.', 'Acme costs USD 25 a month.', 'contradiction'],
+  ['Cost 20 dollars.', 'Cost 25 dollars.', 'contradiction'],
+  ['Acme fixed 12 bugs.', 'Acme fixed 14 bugs.', 'contradiction'],
+  ['Acme fixed 12 bugs in Claude Code.', 'Acme fixed 12 bugs in Claude Code.', 'exact'],
+];
+for (const [claim, excerpt, expected] of VERSION_GUARDS) {
+  test(`not a version: "${claim}" vs "${excerpt}" is ${expected}`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, expected);
+  });
+}
+
+// A4c/A4d speed: the tense and version readers look at a few words around each verb, so a long excerpt stays linear.
+// 40,000 words: linear is ~0.5-1.5 s even under suite load, quadratic was ~16 s, so 5 s keeps a wide margin both ways.
+test('a 40,000-word excerpt is matched in under 5 seconds', () => {
+  const words = 'Google ne ye model launch kiya aur users ke liye 20 hazaar log GPT-5 use karte hain plans to fix bugs ';
+  const excerpt = words.repeat(2000);
+  const started = performance.now();
+  matchClaim({ claim: 'Google ne model launch kiya.', excerpt });
+  assert.ok(performance.now() - started < 5000, `took ${performance.now() - started} ms`);
+});
+
+// A4d review fixes (20 Dec 2026). Each pair below is answered as A4c (4e99cb58) answered it: a version token is read only when it
+// is a whole version, and a version digit leaves the figures only when the other side names the same model.
+const VERSION_UNCHANGED = [
+  // a number cut short is no version: "4090" is not "409"
+  ['Google launched RTX 4090.', 'Google launched RTX 4091.', 'contradiction'],
+  ['Acme fixed Bug 1000.', 'Acme fixed Bug 1001.', 'contradiction'],
+  ['Acme fixed Ticket 1234.', 'Acme fixed Ticket 1235.', 'contradiction'],
+  // a thousands separator is no version point
+  ['Google added Gemini 2,500 users.', 'Google added Gemini 2,700 users.', 'contradiction'],
+  ['Google added Gemini 20,000 users.', 'Google added Gemini 20,500 users.', 'contradiction'],
+  ['Google ne Gemini 2,500 users jode.', 'Google ne Gemini 2,700 users jode.', 'contradiction'],
+  // a version the source never names earns nothing
+  ['Google launched Gemini 2.5 Pro.', 'Google launched a model.', 'unsupported'],
+  ['Google launched Gemini 2.5 Pro.', 'Google launched it.', 'unsupported'],
+  ['Google launched Gemini 2.5 Pro.', 'Google launched 25 models.', 'contradiction'],
+  ['Anthropic launched Claude 3.5 Sonnet.', 'Anthropic launched a model.', 'unsupported'],
+  ['Apple launched iPhone 15 Pro.', 'Apple launched a phone.', 'unsupported'],
+  ['Meta launched Llama 3.1 70B.', 'Meta launched a model.', 'unsupported'],
+  // a count after a name is a count, not a version
+  ['OpenAI reported ChatGPT 800 million users.', 'OpenAI reported ChatGPT 900 million users.', 'contradiction'],
+  ['OpenAI reported ChatGPT 50 million users.', 'OpenAI reported ChatGPT 50 billion users.', 'contradiction'],
+  ['Anthropic reported Claude 20% faster.', 'Anthropic reported Claude 30% faster.', 'contradiction'],
+  ['Anthropic reported Claude 20 percent faster.', 'Anthropic reported Claude 30 percent faster.', 'contradiction'],
+  ['Anthropic reported Claude 20x faster.', 'Anthropic reported Claude 30x faster.', 'contradiction'],
+  ['Google ne Gemini 2 lakh developers jode.', 'Google ne Gemini 3 lakh developers jode.', 'contradiction'],
+  ['Google ne Gemini 20 crore users jode.', 'Google ne Gemini 30 crore users jode.', 'contradiction'],
+  // the reverse of the known limit: the claim has no version token, so nothing is dropped
+  ['Google added Gemini and 100 users.', 'Google added Gemini 100 users.', 'exact'],
+  ['Google added Gemini and 100 users.', 'Google added Gemini 200 users.', 'contradiction'],
+  // known limit, kept: a person decides
+  ['Google added Gemini 100 users.', 'Google added Gemini and 100 users.', 'review'],
+];
+for (const [claim, excerpt, expected] of VERSION_UNCHANGED) {
+  test(`A4d keeps the A4c answer ${expected}: "${claim}" vs "${excerpt}"`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, expected);
+  });
+}
+test('a count with a magnitude word is never exact against another count', () => {
+  assert.notEqual(matchClaim({ claim: 'ChatGPT 50 million users', excerpt: 'ChatGPT 50 billion users' }).match, 'exact');
+});
+test('a real model version is still a different entity', () => {
+  assert.equal(matchClaim({ claim: 'OpenAI launched GPT-5.', excerpt: 'OpenAI launched GPT-4.' }).match, 'different_entity');
+  assert.equal(matchClaim({ claim: 'Meta launched Llama 3.1 70B.', excerpt: 'Meta launched Llama 3.1 8B.' }).match, 'different_entity');
+});
+test('the same model on both sides is still exact, another tier is not', () => {
+  assert.equal(matchClaim({ claim: 'Google launched Gemini 2.5 Pro.', excerpt: 'Google launched Gemini 2.5 Pro.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Google launched Gemini 2.5 Pro.', excerpt: 'Google launched Gemini 2.5 Flash.' }).match, 'different_entity');
+});
+
+// A4d rule R2: a "does not say which version" review never hides a stronger mismatch (a figure, an action or a date that differs).
+const VERSION_REVIEW_HELD = [
+  ['OpenAI launched GPT-5 for 800 million users.', 'OpenAI launched GPT for 900 million users.', 'contradiction'],
+  ['OpenAI launched GPT-5 for 800 million users.', 'OpenAI launched GPT 900 million users.', 'contradiction'],
+  ['Microsoft ne Phi-3.5 20 log ke saath launch kiya.', 'Microsoft launched Phi and 100 users.', 'contradiction'],
+  ['OpenAI fixed GPT-5.', 'OpenAI reported GPT.', 'different_action'],
+  ['OpenAI launched GPT-5.', 'OpenAI launched GPT.', 'review'],
+  ['Google launched Gemini 2.5 Pro.', 'Google launched Gemini 2.5.', 'review'],
+  ['OpenAI launched GPT-5 for 800 million users.', 'OpenAI launched GPT for 800 million users.', 'review'],
+];
+for (const [claim, excerpt, expected] of VERSION_REVIEW_HELD) {
+  test(`a version review waits for the stronger checks (${expected}): "${claim}" vs "${excerpt}"`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, expected);
+  });
+}
+test('a different version is still returned first', () => {
+  assert.equal(matchClaim({ claim: 'OpenAI launched GPT-5 for 800 million users.', excerpt: 'OpenAI launched GPT-4 for 900 million users.' }).match, 'different_entity');
+});
