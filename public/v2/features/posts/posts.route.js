@@ -20,6 +20,8 @@ import {
 import { listHtml, errorHtml as listError, makeFormHtml } from './list.view.js';
 import { context, draw, bindClicks, hideBrokenPictures, onJobs } from './posts.page.js';
 import { detailHtml, errorHtml as detailError } from './detail.view.js';
+import { copyNoteOf } from './imported.js';
+import { designActions } from './posts.design-actions.js';
 import { failText } from '../../core/request.js';
 
 const T = S.posts;
@@ -42,7 +44,7 @@ async function listPage(ctx, pageEl, params) {
 
   const paint = () => {
     model = buildList(data.rows, { filter, limit: shown });
-    draw(pageEl, listHtml(model, { error }), '.pp-pbar .btn, .pp-pempty .btn');
+    draw(pageEl, listHtml(model, { error, designTools: data.designTools === true }), '.pp-pbar .btn, .pp-pempty .btn');
   };
   const badge = () => {
     const { snapshot: snap, badges } = (ctx.appData ?? getAppData()).store.get();
@@ -70,8 +72,8 @@ async function listPage(ctx, pageEl, params) {
 
   async function make() {
     const values = await ctx.ask({
-      title: T.make.title, bodyHtml: makeFormHtml(), confirmLabel: T.make.submit, cancelLabel: T.make.cancel, doc: ctx.doc,
-      read: (el) => ({ kind: el.querySelector('input[name="kind"]:checked')?.value ?? 'news', instructions: el.querySelector('[data-form="note"]')?.value.trim() || null }),
+      title: T.make.title, bodyHtml: makeFormHtml({ designTools: data.designTools === true }), confirmLabel: T.make.submit, cancelLabel: T.make.cancel, doc: ctx.doc,
+      read: (el) => ({ kind: el.querySelector('input[name="kind"]:checked')?.value ?? 'news', instructions: el.querySelector('[data-form="note"]')?.value.trim() || null, ...(data.designTools === true ? { shape: el.querySelector('input[name="shape"]:checked')?.value ?? 'carousel' } : {}) }),
     });
     if (!values) return;
     try {
@@ -137,6 +139,10 @@ async function detailPage(ctx, pageEl, id) {
   const slidesNow = () => post.spec?.slides ?? [];
   const tagsNow = () => ui.caption?.tags ?? model.caption.tags;
   const captionNow = () => ui.caption?.text ?? model.caption.text;
+  const altNow = () => ui.caption?.alt ?? model.design?.altText ?? '';
+  const hasAlt = () => Boolean(model.design?.on && model.design.single); // the short description exists only while the design tools are on
+  /** The caption he is typing; a single picture's short description travels with it. */
+  const captionDraft = (change) => ({ text: captionNow(), tags: tagsNow(), ...(hasAlt() ? { alt: altNow() } : {}), ...change });
 
   const paint = (fallback = null) => draw(pageEl, detailHtml(model, { ...ui, open: !ctx.phone() }), fallback);
   const schedule = () => {
@@ -169,7 +175,11 @@ async function detailPage(ctx, pageEl, id) {
     pendingUndo = null;
     run();
   }
-  const fail = (err) => { patch({ error: failText(err, fmt(T.actions.failed, { why: whyText(err) })) }); paint('#pp-perr'); ctx.say('assertive', ui.error); };
+  // A phone answers laptop_only with the sentence for that button: it is shown once, as a toast, never in the error box and never as an alert.
+  const fail = (err) => {
+    if (err?.code === 'laptop_only') { ctx.note(String(err.message ?? '')); return; }
+    patch({ error: failText(err, fmt(T.actions.failed, { why: whyText(err) })) }); paint('#pp-perr'); ctx.say('assertive', ui.error);
+  };
   /** A write: clear the old error, send, tell him, read the post again. `undo` (a copy only) puts an Undo on the toast. */
   const write = (name, body, said, { after, undo, ...opts } = {}) => async () => {
     patch({ error: null, result: null });
@@ -240,7 +250,7 @@ async function detailPage(ctx, pageEl, id) {
     pslide: (el) => select(Number(el.getAttribute('data-i'))),
     pprev: () => select(ui.selected - 1),
     pnext: () => select(ui.selected + 1),
-    approve: saved(write('approve', undefined, T.actions.approved, { focusPrimary: true })),
+    ...designActions({ ctx, id, patch, view: () => ({ model, ui }), saved, write, reload }),
     publish: saved(write('publish', undefined, T.actions.publishStarted, { focusPrimary: true })),
     'publish-facebook': saved(write('publishFacebook', undefined, T.actions.facebookStarted)),
     // The one way to send an unconfirmed post again: he is asked first, and the request names the send he was asked about.
@@ -269,7 +279,7 @@ async function detailPage(ctx, pageEl, id) {
     'copy-to-template': async () => {
       patch({ error: null, result: null });
       const made = await ctx.send('copyToTemplate', id, {});
-      ctx.note(T.imported.copied);
+      ctx.note(copyNoteOf(made));
       ctx.go(`#/posts/${encodeURIComponent(made.post.id)}`);
     },
     'run-checks': write('runChecks', {}, T.imported.checksQueued),
@@ -301,7 +311,7 @@ async function detailPage(ctx, pageEl, id) {
       await write('slides', { slides }, T.slide.removed, { after: () => patch({ drafts: {}, selected: Math.max(0, i - 1) }) })();
     },
     'caption-save': async () => {
-      await write('caption', { caption: captionNow(), hashtags: tagsNow() }, T.caption.saved, { after: () => patch({ caption: null }) })();
+      await write('caption', { caption: captionNow(), hashtags: tagsNow(), ...(hasAlt() ? { altText: altNow() } : {}) }, T.caption.saved, { after: () => patch({ caption: null }) })();
     },
     copy: async () => {
       const text = [captionNow(), tagsNow().join(' ')].filter(Boolean).join('\n\n');
@@ -311,12 +321,12 @@ async function detailPage(ctx, pageEl, id) {
     'tag-add': () => {
       const input = pageEl.querySelector('#pp-tag');
       const added = addTag(tagsNow(), input?.value);
-      patch({ caption: { text: captionNow(), tags: added.tags }, tagError: added.error ?? null });
+      patch({ caption: captionDraft({ tags: added.tags }), tagError: added.error ?? null });
       paint(added.error ? '#pp-tag' : '#pp-tag, [data-action="tag-add"]');
       if (added.error) ctx.say('assertive', added.error);
     },
     'tag-remove': (el) => {
-      patch({ caption: { text: captionNow(), tags: removeTag(tagsNow(), el.getAttribute('data-tag')) }, tagError: null });
+      patch({ caption: captionDraft({ tags: removeTag(tagsNow(), el.getAttribute('data-tag')) }), tagError: null });
       paint('#pp-tag, #pp-cap');
     },
     'mark-posted': async (el) => {
@@ -342,8 +352,10 @@ async function detailPage(ctx, pageEl, id) {
       const n = all.replace(/[*|]/g, ' ').trim().split(/\s+/).filter(Boolean).length;
       const out = pageEl.querySelector('[data-n="words"]');
       if (out) { out.textContent = String(n); }
+    } else if (el?.hasAttribute?.('data-alt')) {
+      patch({ caption: captionDraft({ alt: el.value }) });
     } else if (el?.hasAttribute?.('data-caption')) {
-      patch({ caption: { text: el.value, tags: tagsNow() } });
+      patch({ caption: captionDraft({ text: el.value }) });
       const k = captionCounts({ caption: el.value, hashtags: tagsNow() });
       pageEl.querySelector('[data-n="cap"]')?.replaceChildren(String(k.chars));
       pageEl.querySelector('[data-n="ig"]')?.replaceChildren(String(k.withTags));

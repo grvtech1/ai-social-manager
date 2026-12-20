@@ -12,7 +12,7 @@ export function coverChoices(answer, { limit = COVER_LIMIT } = {}) {
   const newest = runs[0];
   const fromNewest = (Array.isArray(newest?.candidates) ? newest.candidates : [])
     .filter((c) => typeof c?.url === 'string' && c.url)
-    .map((c) => ({ run: newest.run, id: c.id, url: c.url }));
+    .map((c) => ({ run: newest.run, id: c.id, url: c.url, ...(c.crop ? { crop: String(c.crop), checks: c.checks ?? null } : {}) })); // a crops run also names its crop and carries its check results
   const chosenItem = chosen && typeof chosen.url === 'string' && chosen.url && !fromNewest.some((c) => isChosen(c.run, c.id))
     ? [{ run: chosen.run, id: chosen.id, url: chosen.url }]
     : [];

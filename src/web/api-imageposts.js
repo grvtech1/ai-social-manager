@@ -11,13 +11,15 @@ import { captionWithTags, IMAGE_POST_KINDS, slideText, TEMPLATE_IDS } from '../i
 import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imageposts/generate.js';
 import { TEMPLATE_INFO } from '../imageposts/templates/index.js';
 import { templatePreview } from '../imageposts/templates/previews.js';
-import { absInMedia, approveImagePost, assertNotImported, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
+import { absInMedia, approveImagePost, assertCarousel, assertGuideOutline, assertNotImported, getImagePost, keptPhoneCheck, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
 import { facebookReadiness, instagramReadiness, publishImagePostAll, requestFacebookSendAgain } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
 import { currentNote, publishAttention, publishStatus, unconfirmedFacebookSend } from '../imageposts/publish-status.js';
 import { copyToTemplate } from '../imageposts/import-convert.js';
-import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../imageposts/edits.js';
+import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook, undoLast } from '../imageposts/edits.js';
+import { assertDesignTools } from '../imageposts/document.js';
+import { createSingleFrom, exportSingle } from '../imageposts/single.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
 
@@ -28,8 +30,13 @@ const createBody = z.object({
   theme: z.string().trim().min(3).max(80).nullish(),
   instructions: z.string().trim().max(500).nullish(),
   template: templateField,
+  // carousel (the default) or a short guide of six slides; asked for only with the design tools on
+  shape: z.enum(['carousel', 'guide']).optional(),
 }).strict();
-const captionBody = z.object({ caption: z.string().max(2200), hashtags: z.array(z.string().max(60)).max(10) }).strict();
+// altText: the short description of a single picture (design tools only).
+const captionBody = z.object({ caption: z.string().max(2200), hashtags: z.array(z.string().max(60)).max(10), altText: z.string().max(420).optional() }).strict();
+// Make one picture from a slide: the slide is named by its id (legacy-<n> for a slide saved before ids).
+const singleBody = z.object({ slideId: z.string().min(1).max(60) }).strict();
 const slidesBody = z.object({ slides: z.array(z.record(z.string(), z.unknown())).min(1).max(10) }).strict();
 const rejectBody = z.object({ reason: z.string().trim().max(300).nullish() }).strict();
 const shotBody = z.object({
@@ -49,6 +56,10 @@ const sendAgainBody = z.object({ confirm: z.literal(true), sentAt: z.string().ma
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
 const removeCopyBody = z.object({ index: z.number().int().min(1).max(20) }).strict();
 const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
+// Approving takes no body, or { smallText: true }: he approves although the phone check found text that is small there.
+const approveBody = z.object({ smallText: z.literal(true).optional() }).strict();
+// Undo names the version he is looking at, so a post that changed since (or was already undone) is not undone again.
+const undoBody = z.object({ specHash: z.string().max(80) }).strict();
 const photoSearchBody = z.object({ q: z.string().trim().min(2).max(100) }).strict();
 const photoBody = z.object({
   // a Wikimedia Commons file, looked up again here (its licence and credit are never taken from the browser)
@@ -77,8 +88,19 @@ function publishingNow(db) {
   return rows.reduce((now, r) => now.set(r.postId, [...(now.get(r.postId) ?? []), r.type === 'imagepost.publish' ? 'instagram' : 'facebook']), new Map());
 }
 
-/** Exported for unit testing only. */
-export function summary(p, running = []) {
+const POST_ID = /^ip_[0-9a-z]+$/;
+
+/** Design tools only: what a post is (a single picture or a short guide) and the post a single was made from, for the list tags. */
+function designTags(p) {
+  const from = p.generation?.madeFrom?.postId;
+  return {
+    ...(p.spec?.format === 'single' ? { shape: 'single' } : p.spec?.guide === true ? { shape: 'guide' } : {}),
+    ...(typeof from === 'string' && POST_ID.test(from) ? { madeFrom: { postId: from, title: p.title } } : {}),
+  };
+}
+
+/** Exported for unit testing only. `design` = the design tools are on: the list row then also says what the post is. */
+export function summary(p, running = [], { design = false } = {}) {
   const where = publishStatus(p);
   const attention = publishAttention(p, running);
   return {
@@ -91,6 +113,7 @@ export function summary(p, running = []) {
     facebookSendAgain: running.includes('facebook') ? null : unconfirmedFacebookSend(p),
     // A design imported from his own finished pictures: null, 'legacy_unverified', 'saved_unchecked' or 'verified' (its slides cannot be edited here).
     importStatus: p.importStatus, importChecks: p.generation?.import?.checks ?? null,
+    ...(design ? designTags(p) : {}),
   };
 }
 
@@ -124,7 +147,8 @@ export function registerImagePosts(router, ctx) {
   router.get('/api/image-posts', (req, res, params, url) => {
     const state = url.searchParams.get('state');
     const now = publishingNow(db);
-    ok(res, listImagePosts(db, { state: state && /^[a-z]{3,20}$/.test(state) ? state : null, limit: 60 }).map((p) => summary(p, now.get(p.id))));
+    const design = getSettings().imagePosts.designTools === true;
+    ok(res, listImagePosts(db, { state: state && /^[a-z]{3,20}$/.test(state) ? state : null, limit: 60 }).map((p) => summary(p, now.get(p.id), { design })));
   });
 
   // What a new post could be about: fresh trusted AI news, and the use-case themes (next one first).
@@ -153,9 +177,11 @@ export function registerImagePosts(router, ctx) {
   router.post('/api/image-posts', async (req, res) => {
     const body = parse(createBody, await readJson(req, 10_000));
     const settings = getSettings();
-    const template = body.template ?? settings.imagePosts.template ?? 'auto';
+    if (body.shape !== undefined) assertDesignTools(settings);
+    const guide = body.shape === 'guide';
+    const template = guide ? 'classic' : (body.template ?? settings.imagePosts.template ?? 'auto');   // a guide is always in the classic look
     const post = prepareImagePost(db, settings, { kind: body.kind, topicId: body.topicId ?? null, theme: body.theme ?? null, origin: 'manual', template });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });
 
@@ -165,6 +191,7 @@ export function registerImagePosts(router, ctx) {
     const evidence = p.kind === 'news' ? evidenceByIds(db, p.evidenceIds).map((e) => ({ title: e.title, publisher: e.publisher, url: e.url, publishedAt: e.published_at })) : [];
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     const fb = facebookReadiness(db, settings);
+    const { undo: history, phoneCheck: _kept, ...visible } = p.generation ?? {};
     ok(res, {
       ...summary(p, publishingNow(db).get(id)),
       theme: p.theme,
@@ -174,7 +201,8 @@ export function registerImagePosts(router, ctx) {
       renderIssues: p.renderIssues,
       caption: p.spec ? captionWithTags(p.spec) : null,
       evidence,
-      generation: p.generation,
+      generation: p.generation ? visible : null,
+      ...(settings.imagePosts.designTools === true ? { specHash: p.specHash, undoSteps: Array.isArray(history) ? history.length : 0, ...(p.spec?.guide === true ? { phoneCheck: keptPhoneCheck(p) } : {}) } : {}),
       igUrl: p.igUrl,
       ytUrl: p.ytUrl,
       igState: p.igState ? { pictures: p.igState.items?.length ?? 0, carousel: Boolean(p.igState.carouselId), published: Boolean(p.igState.mediaId) } : null,
@@ -261,6 +289,7 @@ export function registerImagePosts(router, ctx) {
 
   router.put('/api/image-posts/:id/caption', async (req, res, { id }) => {
     const body = parse(captionBody, await readJson(req, 20_000));
+    if (body.altText !== undefined) assertDesignTools(getSettings());
     ok(res, summary(updateCaption(db, id, body)));
   });
 
@@ -290,7 +319,7 @@ export function registerImagePosts(router, ctx) {
     const slides = current.spec.slides;
     const at = Math.min(Math.max(1, body.after + 1), slides.length - 1);
     const shot = { type: 'shot', assetId: body.assetId, heading: body.heading || null, caption: body.caption || null, ...(photo ? { credit: body.credit } : {}) };
-    const post = updateSpec(db, id, { ...current.spec, slides: [...slides.slice(0, at), shot, ...slides.slice(at)] });
+    const post = updateSpec(db, id, { ...current.spec, slides: [...slides.slice(0, at), shot, ...slides.slice(at)] }, { action: 'shot' });
     const job = enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });
@@ -300,14 +329,19 @@ export function registerImagePosts(router, ctx) {
     const body = parse(z.object({ instructions: z.string().trim().max(500).nullish(), template: templateField }).strict(), await readJson(req, 10_000));
     const old = getImagePost(db, id);
     assertNotImported(old); // his finished design is never set aside for an unrelated AI post (copy it to a template instead)
+    // A single is one slide of another post: the AI never rewrites it (that would set it aside and make an unrelated carousel).
+    if (old.spec?.format === 'single') throw conflict('This picture was made from a post. Make a new one from that post.');
+    // A short guide is rewritten as a guide: with the design tools off that is refused here, before anything is set aside (never a plain carousel in its place).
+    const guide = old.spec?.guide === true;
+    if (guide) assertDesignTools(getSettings());
     // Still being made by a live job: wait. "generating" with no job left (an interrupted run) may be retried.
     if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
     // the same template, unless he picked another one (checked against the kind before the old post is set aside)
-    const template = body.template ?? old.template;
+    const template = guide ? 'classic' : (body.template ?? old.template);
     if (template !== 'auto' && !TEMPLATE_INFO.find((t) => t.id === template)?.kinds.includes(old.kind)) throw invalid(`The ${template} template does not suit this kind of post`);
     rejectImagePost(db, id, 'replaced by a new attempt');
     const post = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin, template });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });
 
@@ -327,7 +361,34 @@ export function registerImagePosts(router, ctx) {
     ok(res, { post: summary(post), job }, 202);
   });
 
-  router.post('/api/image-posts/:id/approve', async (req, res, { id }) => ok(res, summary(await approveImagePost(db, id))));
+  router.post('/api/image-posts/:id/approve', async (req, res, { id }) => {
+    const body = parse(approveBody, await readJson(req, 1_000));
+    ok(res, summary(await approveImagePost(db, id, { smallText: body.smallText === true })));
+  });
+
+  // Take back the last change (design tools only). The post goes back to his review and is drawn again.
+  router.post('/api/image-posts/:id/undo', async (req, res, { id }) => {
+    assertDesignTools(getSettings());
+    const body = parse(undoBody, await readJson(req, 1_000));
+    const { post, job } = undoLast(db, id, body);
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  // One picture from one slide (design tools only): a new post, drawn like any other, never sent to Instagram or Facebook.
+  router.post('/api/image-posts/:id/single', async (req, res, { id }) => {
+    assertDesignTools(getSettings());
+    const body = parse(singleBody, await readJson(req, 1_000));
+    const { post, job } = createSingleFrom(db, id, body);
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  // Save the approved single picture with its caption and short description in a folder of its own (design tools only). Nothing is posted.
+  router.post('/api/image-posts/:id/export-single', async (req, res, { id }) => {
+    assertDesignTools(getSettings());
+    parse(z.object({}).strict(), await readJson(req, 1_000));
+    const { post, ...saved } = await exportSingle(db, getSettings(), id);
+    ok(res, { ...saved, post: summary(post) });
+  });
 
   router.post('/api/image-posts/:id/reject', async (req, res, { id }) => {
     const body = parse(rejectBody, await readJson(req, 5_000));
@@ -348,6 +409,8 @@ export function registerImagePosts(router, ctx) {
     if (post.igPostedAt) throw conflict('This post is already on Instagram');
     // 'publishing' with no job left = an interrupted attempt: pressing Publish again resumes it.
     if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
+    assertCarousel(post);
+    assertGuideOutline(post);
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     if (!ig.ready) throw conflict(`Instagram publishing is not ready: ${ig.missing.join('; ')}`, ig.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish', payload: { postId: id }, idempotencyKey: `imagepost-publish:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
@@ -359,6 +422,8 @@ export function registerImagePosts(router, ctx) {
     const post = getImagePost(db, id);
     if (post.fbPostedAt) throw conflict('This post is already on Facebook');
     if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
+    assertCarousel(post);
+    assertGuideOutline(post);
     const fb = facebookReadiness(db, settings);
     if (!fb.ready) throw conflict(`Facebook publishing is not ready: ${fb.missing.join('; ')}`, fb.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId: id }, idempotencyKey: `imagepost-publish-facebook:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);

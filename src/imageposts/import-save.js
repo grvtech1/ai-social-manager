@@ -11,6 +11,7 @@ import { canonicalJson, newId, nowIso, parseJson, sha256 } from '../core/util.js
 import { enqueue } from '../jobs/queue.js';
 import { buildImportManifest, publicManifest } from './import-manifest.js';
 import { validateImagePost } from './spec.js';
+import { keepOwnKeys } from './document.js';
 import { absInMedia, getImagePost, sendBackToReview } from './store.js';
 
 const OP_ID = /^[a-z0-9_-]{8,64}$/;
@@ -154,7 +155,7 @@ function finalSpec(manifest, assetIds, evidence) {
     return key === 'assetId' && typeof x === 'string' && x.startsWith('@') ? assetIds[x.slice(1)].id : x;
   };
   const post = swap(manifest.post);
-  const checked = validateImagePost({ ...post, language: post.language ?? 'hinglish', sources: (post.sources ?? []).map((s) => ({ ...s, evidenceId: evidence[s.id] ?? null })) });
+  const checked = validateImagePost(keepOwnKeys({ ...post, language: post.language ?? 'hinglish', sources: (post.sources ?? []).map((s) => ({ ...s, evidenceId: evidence[s.id] ?? null })) }));
   if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
   return checked.value;
 }

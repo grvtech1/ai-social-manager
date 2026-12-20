@@ -6,7 +6,12 @@ import { paths } from '../config.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
 import { answeredByApproval, PLATFORM_NAME, unreadableAdvice } from './publish-status.js';
-import { TEMPLATE_IDS, validateImagePost } from './spec.js';
+import { getSettings } from '../core/settings.js';
+import { TEMPLATE_IDS, slideText, validateImagePost } from './spec.js';
+import { documentRevisions, ensureSlideIds, keepOwnKeys, MAX_UNDO, mergeGeneration } from './document.js';
+import { MIN_CONTRAST, PHONE_MIN_PX } from './phone-floor.js';
+import { slideRefsForPost } from './slides.js';
+import { guideHardIssues } from './guide.js';
 import { flagSpec } from '../content/hook-answer.js';
 import { angleOf } from './hooks.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -32,6 +37,7 @@ export function importStatusOf(generation) {
 
 function decode(row) {
   const generation = parseJson(row.generation_json, null);
+  const spec = parseJson(row.spec_json, null);
   return {
     id: row.id,
     kind: row.kind,
@@ -42,7 +48,9 @@ function decode(row) {
     topicId: row.topic_id,
     theme: row.theme,
     evidenceIds: parseJson(row.evidence_ids_json, []),
-    spec: parseJson(row.spec_json, null),
+    spec,
+    // Only a row whose spec says so has a format (an old row reads exactly as it did); readers use post.format ?? 'carousel'.
+    ...(spec?.format ? { format: spec.format } : {}),
     specHash: row.spec_hash,
     renderDir: row.render_dir,
     slides: parseJson(row.slides_json, []),
@@ -65,6 +73,15 @@ function decode(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/** The design tools are on (settings imagePosts.designTools): ids, undo history and approval snapshots are written only then. */
+export const designToolsOn = (db) => getSettings(db).imagePosts.designTools === true;
+
+/** A spec a caller wants stored, as the app writes it: the app's own keys come from the stored post; ids are minted only while the design tools are on. */
+export function specForWrite(db, spec, stored) {
+  const own = keepOwnKeys(spec, stored);
+  return designToolsOn(db) ? ensureSlideIds(own, stored?.slides) : own;
 }
 
 export function getImagePost(db, id) {
@@ -110,23 +127,27 @@ export function absInMedia(rel) {
 }
 
 /** The rendered slides of a valid spec: the post goes to review (any old approval is gone with the old pictures). */
-export async function setRender(db, id, { spec, files, issues = [], renderDir = null, generation = null }) {
-  const made = getImagePost(db, id).template;
-  const drawn = spec?.template ?? 'classic';
-  if (drawn !== made) throw invalid(`The slides are in the ${drawn} template, but this post is made in ${made}`);
+export async function setRender(db, id, { spec: written, files, issues = [], renderDir = null, generation = null, guide = false }) {
+  const post = getImagePost(db, id);
+  const drawn = written?.template ?? 'classic';
+  if (drawn !== post.template) throw invalid(`The slides are in the ${drawn} template, but this post is made in ${post.template}`);
+  // a short guide the app has just written and checked: its marker is the app's own, so it is given here (never taken from the spec)
+  const spec = written ? specForWrite(db, written, guide ? { ...post.spec, guide: true } : post.spec) : written;
   const checked = validateImagePost(spec);
   if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
-  const slides = [];
-  for (const f of files) {
-    slides.push({ png: relInMedia(f.png), jpg: relInMedia(f.jpg), sha256: await sha256File(f.jpg), pngSha256: await sha256File(f.png), type: f.type ?? null });
-  }
   const value = checked.value;
+  // A post whose slides have ids names each drawn picture by its slide (the Sources page: 'sources'); one without ids is recorded as before.
+  const refs = value.slides.some((s) => s.id) ? slideRefsForPost(value) : [];
+  const slides = [];
+  for (const [i, f] of files.entries()) {
+    slides.push({ png: relInMedia(f.png), jpg: relInMedia(f.jpg), sha256: await sha256File(f.jpg), pngSha256: await sha256File(f.png), type: f.type ?? null, ...(refs[i] ? { id: refs[i] } : {}) });
+  }
   // Only a post still being made takes the new pictures: one he rejected meanwhile stays rejected.
   db.run(
     `UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = ?, render_issues_json = ?, render_dir = ?, generation_json = COALESCE(?, generation_json),
        state = 'review', approved_hash = NULL, approved_at = NULL, last_error = NULL, updated_at = ? WHERE id = ? AND state = 'generating'`,
     JSON.stringify(value), sha256(canonicalJson(value)), value.title, JSON.stringify(slides), JSON.stringify(issues),
-    renderDir ? relInMedia(renderDir) : null, generation ? JSON.stringify(generation) : null, nowIso(), id,
+    renderDir ? relInMedia(renderDir) : null, generation ? JSON.stringify(mergeGeneration(post.generation, generation, { rewrite: true })) : null, nowIso(), id,
   );
   return getImagePost(db, id);
 }
@@ -134,6 +155,29 @@ export async function setRender(db, id, { spec, files, issues = [], renderDir = 
 /** An imported design is his finished artwork: its slides are never changed or drawn again here (copy it to a template). */
 export function assertNotImported(post) {
   if (post.importStatus) throw conflict('This is an imported design, so its slides cannot be changed here', 'Copy it to a template to make a version you can edit.');
+}
+
+/** The one refusal for a post that is not a carousel (a single, or one picture): the check below and the picture count at publish time. */
+export const notACarousel = () => conflict('A single picture is not a carousel', 'Post it yourself, or make a carousel of 2 or more pictures.');
+
+/**
+ * Only a carousel goes to Instagram or Facebook: refused when the spec says it is a single (read raw, whatever else it
+ * holds) or when it has fewer than 2 pictures. A carousel still being drawn counts its spec slides, so it is not refused
+ * here. Pure, and always on (it is not behind the design-tools setting).
+ */
+export function assertCarousel(post) {
+  const pictures = Math.max(post.spec?.slides?.length ?? 0, post.slides?.length ?? 0);
+  if (post.spec?.format === 'single' || pictures < 2) throw notACarousel();
+}
+
+/**
+ * A short guide (the app's own marker) whose outline is broken goes nowhere: the first miss is the answer, the others its hint.
+ * Pure, and always on (not behind the design-tools setting). A post without the marker is never checked.
+ */
+export function assertGuideOutline(post) {
+  if (post.spec?.guide !== true) return;
+  const [first, ...rest] = guideHardIssues(post.spec);
+  if (first) throw conflict(first.sentence, rest.length ? rest.map((i) => i.sentence).join(' ') : null);
 }
 
 /** Facebook may already have the post: its request went out, or it came back. */
@@ -180,12 +224,18 @@ export function sendBackToReview(db, id, reason) {
   return Number(r.changes ?? 0) > 0;
 }
 
-/** New caption or hashtags: the pictures stay, the approval does not. */
-export function updateCaption(db, id, { caption, hashtags }) {
+/** A single picture goes out only with its short description (alt text); a post that is not a single needs none. */
+export function assertAltText(post) {
+  if (post.spec?.format === 'single' && !post.spec.altText?.trim()) throw conflict('Add a short description first.', 'Say what the picture shows, in a few words.');
+}
+
+/** New caption or hashtags (and, for a single picture, its short description): the pictures stay, the approval does not. */
+export function updateCaption(db, id, { caption, hashtags, altText }) {
   const post = getImagePost(db, id);
   assertEditable(post);
   if (!post.spec) throw conflict('This post has no slides yet');
-  const checked = validateImagePost({ ...post.spec, caption, hashtags });
+  if (altText !== undefined && post.spec.format !== 'single') throw invalid('Only a single picture has a short description.');
+  const checked = validateImagePost({ ...post.spec, caption, hashtags, ...(altText === undefined ? {} : { altText }) });
   if (!checked.ok) throw invalid(`The caption is not valid: ${checked.issues.join('; ')}`);
   db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, state = 'review', approved_hash = NULL, approved_at = NULL, ${DROP_UNFINISHED}, updated_at = ? WHERE id = ?`,
     JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), nowIso(), id);
@@ -193,21 +243,55 @@ export function updateCaption(db, id, { caption, hashtags }) {
   return getImagePost(db, id);
 }
 
-/** New slide text: the old pictures no longer match, so the post waits for a new render. */
-export function updateSpec(db, id, spec) {
+/**
+ * Store a checked spec and send the post back to be drawn: the old pictures and approval go. The undo list is saved in the
+ * same write: `history` is the new list; `entry` is the step to add (none when the spec is the same as the stored one);
+ * `forget` drops a list the new spec no longer follows (an edit made while the design tools were off). A hook he chose that no slide answers any more is flagged
+ * payoff_deleted (never changed for him); a cover hook he typed is recorded as his pick, on the revision he edited.
+ */
+function writeSpec(db, post, spec, { history = null, entry = null, forget = false, byOwner }) {
+  const ctx = { kind: post.kind, template: post.template };
+  const previous = post.spec?.slides?.[0]?.type === 'cover' ? post.spec.slides[0].hook : null;
+  const checked = validateImagePost(flagSpec({ ...spec, ...ctx }, { contentRevision: post.specHash ?? 0, angleOf: (hook) => angleOf(hook, ctx), byOwner, previous }));
+  if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
+  const hash = sha256(canonicalJson(checked.value));
+  const same = hash === post.specHash;
+  const list = entry && !same ? [...undoList(post), entry].slice(-MAX_UNDO) : history;
+  const { undo: _old, ...withoutUndo } = post.generation ?? {};
+  const kept = list ? mergeGeneration(post.generation, { undo: list }, { rewrite: false }) : forget && !same && post.generation && 'undo' in post.generation ? withoutUndo : null;
+  const generation = kept ? JSON.stringify(kept) : null;
+  db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = '[]', state = 'generating', approved_hash = NULL, approved_at = NULL, generation_json = COALESCE(?, generation_json), ${DROP_UNFINISHED}, updated_at = ? WHERE id = ?`,
+    JSON.stringify(checked.value), hash, checked.value.title, generation, nowIso(), post.id);
+}
+
+const undoList = (post) => (Array.isArray(post.generation?.undo) ? post.generation.undo : []);
+
+/** New slide text: the old pictures no longer match, so the post waits for a new render. `action` names the change in the undo list. */
+export function updateSpec(db, id, spec, { action = 'edit' } = {}) {
   const post = getImagePost(db, id);
   assertEditable(post);
   assertNotImported(post);
-  // Same kind and template as the post was made in: an edit changes words, never the look. A hook he chose that no slide
-  // answers any more is flagged payoff_deleted (never changed for him); a cover hook he typed is recorded as his pick, on
-  // the revision he edited (this is only ever his edit).
-  const ctx = { kind: post.kind, template: post.template };
-  const previous = post.spec?.slides?.[0]?.type === 'cover' ? post.spec.slides[0].hook : null;
-  const checked = validateImagePost(flagSpec({ ...spec, ...ctx }, { contentRevision: post.specHash ?? 0, angleOf: (hook) => angleOf(hook, ctx), byOwner: true, previous }));
-  if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
-  db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = '[]', state = 'generating', approved_hash = NULL, approved_at = NULL, ${DROP_UNFINISHED}, updated_at = ? WHERE id = ?`,
-    JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), checked.value.title, nowIso(), id);
+  // Same kind and template as the post was made in: an edit changes words, never the look. With the design tools on, the post
+  // keeps the last few versions of its spec (the undo list); saving them never changes the spec hash or the approval. An edit made
+  // while they are off is not recorded, so the list is dropped: a later undo must not jump back over it.
+  const on = designToolsOn(db);
+  const entry = post.spec && on ? { at: nowIso(), action, specHash: post.specHash, spec: post.spec } : null;
+  writeSpec(db, post, specForWrite(db, spec, post.spec), { entry, forget: !on, byOwner: true });
   db.audit('owner', 'imagepost.edit', id, {});
+  return getImagePost(db, id);
+}
+
+/** Take back the last change: the slides and design it had go back, the caption stays (as a normal edit: the approval goes, the pictures are drawn again). */
+export function restoreSpec(db, id) {
+  const post = getImagePost(db, id);
+  assertEditable(post);
+  assertNotImported(post);
+  const undo = undoList(post);
+  if (!undo.length) throw conflict('Nothing to undo yet.');
+  // The caption is a revision of its own: undo brings back the slides and the design, never the words under the picture.
+  const { caption, hashtags } = post.spec;
+  writeSpec(db, post, { ...undo.at(-1).spec, caption, hashtags }, { history: undo.slice(0, -1), byOwner: false });
+  db.audit('owner', 'imagepost.undo', id, {});
   return getImagePost(db, id);
 }
 
@@ -223,11 +307,63 @@ async function currentHash(post) {
   return sha256(canonicalJson({ spec: post.specHash, slides: shas }));
 }
 
+/** What was approved: the four revisions, the words he saw (caption, each slide, the cover hook) and, when he accepted it, the small-text warning. */
+function approvalSnapshot(post, at, smallText) {
+  const { spec } = post;
+  const slideTexts = spec.slides.map((s, i) => [s.id ?? `legacy-${i + 1}`, slideText(s)]);
+  return {
+    at, specHash: post.specHash, revs: documentRevisions(post),
+    copy: { caption: spec.caption, hashtags: spec.hashtags, slideText: Object.fromEntries(slideTexts), coverHook: spec.slides[0]?.type === 'cover' ? spec.slides[0].hook : null },
+    ...(smallText ? { warning: 'small-text' } : {}),
+  };
+}
+
+const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** Keep the phone check of a guide beside it (generation.phoneCheck), with the sha256 of each picture it read: it is stale when they differ. */
+export function savePhoneCheck(db, post, result) {
+  const shas = post.slides.map((s) => s.sha256);
+  // read the row again: an edit (and its undo entry) may have landed while the check ran; a result for other pictures is dropped
+  const current = getImagePost(db, post.id);
+  if (!sameList(shas, current.slides.map((s) => s.sha256))) return;
+  const phoneCheck = { issues: result.issues ?? [], orphans: result.orphans ?? [], unseen: result.unseen ?? [], notRun: result.notRun ?? [], checkedAt: nowIso(), shas, minPx: PHONE_MIN_PX, minContrast: MIN_CONTRAST };
+  db.run('UPDATE image_posts SET generation_json = ? WHERE id = ?', JSON.stringify(mergeGeneration(current.generation, { phoneCheck }, { rewrite: false })), post.id);
+}
+
+/** The kept phone check while it still holds: made of these pictures and with today's limits; else null. */
+export function keptPhoneCheck(post) {
+  const kept = post.generation?.phoneCheck;
+  const same = kept && sameList(kept.shas, post.slides.map((s) => s.sha256)) && kept.minPx === PHONE_MIN_PX && kept.minContrast === MIN_CONTRAST;
+  return same ? kept : null;
+}
+
+/**
+ * Did the phone check find text that is too small? The 'small-text' warning is kept only with that reason (advice: a post that
+ * is not a guide has nothing to check). `check` is the phone check, replaceable in tests. A check that breaks finds nothing:
+ * it is advice and never stops an approval.
+ */
+async function foundSmallText(db, post, check) {
+  // the result kept when the guide was drawn is used while it still holds; else the check is made once and kept
+  let result = keptPhoneCheck(post);
+  if (!result) {
+    const run = check ?? (async (p) => (await import('./phone-check.js')).phoneCheck(p, { settings: getSettings(db) }));
+    try {
+      result = await run(post);
+    } catch {
+      return false;
+    }
+    if (post.spec?.guide === true) savePhoneCheck(db, post, result);
+  }
+  return result.issues.some((issue) => issue.kind === 'size');
+}
+
 /** He approves what he sees: the spec and every slide exactly as rendered. */
-export async function approveImagePost(db, id, { actor = 'owner' } = {}) {
+export async function approveImagePost(db, id, { actor = 'owner', smallText = false, phoneCheck = null } = {}) {
   const post = getImagePost(db, id);
   if (post.state !== 'review') throw conflict(`Only a post in review can be approved (this one is ${post.state})`);
   if (!post.slides.length) throw conflict('This post has no slides yet');
+  assertAltText(post);
+  assertGuideOutline(post);
   if (post.importStatus === 'saved_unchecked') throw conflict('The checks of this imported design are not finished or have failed.', 'Run the checks again.');
   // A real screenshot goes out only once he has looked for personal details in it (as for screenshots in videos);
   // a real photo (kind image) only with its credit line on the slide, as its licence asks.
@@ -238,11 +374,15 @@ export async function approveImagePost(db, id, { actor = 'owner' } = {}) {
   // News goes out only while its sources still say what it says; that check needs the sources saved as evidence.
   if (post.kind === 'news' && !(post.spec?.sources ?? []).some((s) => s.evidenceId)) throw conflict('This news post has no saved source, so the app cannot check it before posting', 'Add the news pages with Add URL (Research page, or Ideas → More tools), then make the post from that topic.');
   const hash = await currentHash(post);
+  const warn = smallText && designToolsOn(db) && (await foundSmallText(db, post, phoneCheck));
   const now = nowIso();
   db.tx(() => {
     const again = getImagePost(db, id);
-    if (again.state !== 'review' || again.specHash !== post.specHash) throw conflict('The post changed while it was being approved', 'Look at it again.');
-    db.run(`UPDATE image_posts SET state = 'approved', approved_hash = ?, approved_at = ?, updated_at = ? WHERE id = ?`, hash, now, now, id);
+    const samePictures = sameList(again.slides.map((s) => s.sha256), post.slides.map((s) => s.sha256)); // a re-draw while the check ran
+    if (again.state !== 'review' || again.specHash !== post.specHash || !samePictures) throw conflict('The post changed while it was being approved', 'Look at it again.');
+    // With the design tools on, what he approved is kept beside the post (the old snapshot stays until he approves again).
+    const snapshot = designToolsOn(db) ? JSON.stringify(mergeGeneration(again.generation, { approval: approvalSnapshot(again, now, warn) }, { rewrite: false })) : null;
+    db.run(`UPDATE image_posts SET state = 'approved', approved_hash = ?, approved_at = ?, generation_json = COALESCE(?, generation_json), updated_at = ? WHERE id = ?`, hash, now, snapshot, now, id);
     dropAnsweredRefusals(db, again);
   });
   db.audit(actor, 'imagepost.approve', id, { hash });

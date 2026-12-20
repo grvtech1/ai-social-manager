@@ -3,6 +3,7 @@ import { html } from '../../core/html.js';
 import { aiPick } from '../../ui/ai-pick.js';
 import { icon } from '../../ui/icons.js';
 import { STRINGS, fmt } from '../../strings/en.js';
+import { CROP_WORDS } from '../../strings/cover-crops.js';
 import { LIMITS } from './caption.model.js';
 import { ownFile } from '../../core/own-path.js'; // only this app's own files (/files/...) are loaded as media; any other address shows none
 
@@ -60,14 +61,25 @@ ${draftNote(notice)}<div class="bd" role="tabpanel">${captionBody(tab, fields, l
 ${step === 'warn' ? confirmView({ title: C.warn, why: C.warnWhy, yes: C.confirm, no: C.cancel, attr: 'cap' }) : ''}</div>`;
 }
 
+const isCrop = (c) => Boolean(CROP_WORDS.names[c.crop]);
+const noteId = (c) => `crop-note-${c.run}-${c.id}`; // each picture button points to its own note (a run and a picture id are unique together)
+
+/** A crops run: one line per picture, its name and the eyes and number results in the server's words (never a tick). Nothing for an older cover. */
+function cropNotes(items) {
+  const rows = items.filter(isCrop);
+  if (!rows.length) return '';
+  const line = (c) => [`${CROP_WORDS.names[c.crop]}.`, c.checks?.eyes?.text, c.checks?.number?.text].filter((t) => typeof t === 'string' && t).join(' ');
+  return html`<ul class="crop-notes">${rows.map((c) => html`<li id="${noteId(c)}">${line(c)}</li>`)}</ul>`;
+}
+
 /** The cover choices (picture buttons; pressed = chosen), the AI PICK note with Undo, and (step 'warn') the "needs a new OK" strip. */
 export function coverView(model, { step = 'edit', error = '', canMake = false, making = false, pickId = null, canUndo = false } = {}) {
   if (!model.items.length) {
     const make = canMake ? html`<button type="button" class="btn sm y" data-cv="make"${making ? html` disabled aria-busy="true"` : ''}>${making ? V.making : V.make}</button>` : '';
     return html`<p class="empty">${V.none}</p>${make}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}`;
   }
-  const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}" aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${fmt(V.one, { n: i + 1 })}">${ownFile(c.url) ? html`<img src="${c.url}" alt="" loading="lazy" decoding="async">` : ''}</button>`);
-  return html`<div class="covers">${items}</div>${model.aiPick ? aiPick({ reason: model.aiPick.reason, undoId: canUndo ? (pickId ?? 'cover') : null }) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${step === 'warn' ? confirmView({ title: V.warn, why: V.warnWhy, yes: V.confirm, no: V.cancel, attr: 'cv' }) : ''}`;
+  const items = model.items.map((c, i) => html`<button type="button" class="cv${c.on ? ' on' : ''}" data-run="${c.run}" data-id="${c.id}" aria-pressed="${c.on ? 'true' : 'false'}" aria-label="${isCrop(c) ? fmt(CROP_WORDS.label, { n: i + 1, crop: CROP_WORDS.names[c.crop] }) : fmt(V.one, { n: i + 1 })}"${isCrop(c) ? html` aria-describedby="${noteId(c)}"` : ''}>${ownFile(c.url) ? html`<img src="${c.url}" alt="" loading="lazy" decoding="async">` : ''}</button>`);
+  return html`<div class="covers">${items}</div>${cropNotes(model.items)}${model.aiPick ? aiPick({ reason: model.aiPick.reason, undoId: canUndo ? (pickId ?? 'cover') : null }) : ''}${error ? html`<p class="say bad" role="alert">${error}</p>` : ''}${step === 'warn' ? confirmView({ title: V.warn, why: V.warnWhy, yes: V.confirm, no: V.cancel, attr: 'cv' }) : ''}`;
 }
 
 const P = STRINGS.post;

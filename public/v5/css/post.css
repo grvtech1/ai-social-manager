@@ -71,6 +71,7 @@
 .cv { aspect-ratio: 9 / 16; border-radius: 10px; overflow: hidden; background: var(--well); box-shadow: 0 0 0 1px rgba(17,17,17,.08); }
 .cv img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cv.on { box-shadow: 0 0 0 3px var(--ink); }
+.crop-notes { display: grid; gap: 4px; margin: 0 0 10px; padding: 0; list-style: none; font-size: 13px; overflow-wrap: anywhere; }
 #p-cover .empty + .btn { margin-bottom: 6px; }
 
 /* Caption */

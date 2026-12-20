@@ -288,8 +288,9 @@ export function markedBlock({ text, maxSize, minSize, weight, color, y, x = X, m
   return richBlock({ words, maxSize, minSize, weight, color, hlColor: PAPER.ink, hlBg: PAPER.highlight, y, x, maxWidth, maxLines, anchor, lh, step: 2 });
 }
 
-/** Progress dots (current one long) and, until the last slide, a swipe cue. */
+/** Progress dots (current one long) and, until the last slide, a swipe cue. A picture on its own (1 of 1) has neither. */
 export function footer({ index, total, dark, cue: showCue = true }) {
+  if (total <= 1) return '';
   const y = H - 84;
   const on = dark ? 'fill="#FFFFFF"' : 'fill="#7C5CFF"';
   const off = dark ? 'fill="#FFFFFF" fill-opacity="0.35"' : 'fill="#D3CAF7"';
@@ -306,12 +307,17 @@ export function footer({ index, total, dark, cue: showCue = true }) {
   return dots.join('') + cue;
 }
 
+// A guide's tag is read on a phone: 30 px here is 10 px at 360 px wide (owner, 20 Dec). Every other post keeps 24 px, as before.
+const SOURCE_TAG_PX = 24;
+const GUIDE_SOURCE_TAG_PX = 30;
+
 /** "Source: Ars Technica" as a small chip at the bottom of a fact slide. */
 export function sourceTag(slide, post) {
   const names = (slide.sourceIds ?? []).map((id) => post.sources?.find((s) => s.id === id)?.publisher).filter(Boolean);
   if (!names.length) return '';
   const label = `Source: ${[...new Set(names)].join(', ')}`;
-  return chip(label.length > 48 ? `${label.slice(0, 47)}…` : label, { x: X, y: H - 196, size: 24, bg: '#FFFFFF', fg: PAPER.soft, icon: 'newspaper', stroke: PAPER.line, weight: 700 }).svg;
+  const size = post.guide === true ? GUIDE_SOURCE_TAG_PX : SOURCE_TAG_PX;
+  return chip(label.length > 48 ? `${label.slice(0, 47)}…` : label, { x: X, y: H - 196, size, bg: '#FFFFFF', fg: PAPER.soft, icon: 'newspaper', stroke: PAPER.line, weight: 700 }).svg;
 }
 
 export function shortDate(iso) {

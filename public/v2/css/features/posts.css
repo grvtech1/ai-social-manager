@@ -43,6 +43,9 @@
 /* ---------- one post ---------- */
 [data-kind="v2"] .pp-back { justify-self: start; }
 [data-kind="v2"] .pp-pgrid3 { display: grid; grid-template-columns: 5.5rem minmax(0, 24rem) minmax(0, 1fr); align-items: start; gap: var(--pp-space-6); min-width: 0; }
+[data-kind="v2"] .pp-pgrid-single { grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); } /* a single picture has no slide strip */
+[data-kind="v2"] .pp-exportdir { display: block; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-pcard-from { margin: 0; }
 [data-kind="v2"] .pp-pleft { display: grid; gap: var(--pp-space-2); min-width: 0; }
 [data-kind="v2"] .pp-pleft p { margin: 0; }
 [data-kind="v2"] .pp-pstrip { display: grid; gap: var(--pp-space-2); margin: 0; padding: 0; list-style: none; }
@@ -117,6 +120,7 @@
   [data-kind="v2"] .pp-pcard-link .pp-stack { grid-row: 1 / span 3; margin-right: var(--pp-space-3); }
   [data-kind="v2"] .pp-pcard-link > :not(.pp-stack) { grid-column: 2; }
   [data-kind="v2"] .pp-ptools .btn { flex: 1 1 9rem; min-height: var(--pp-target); }
+  [data-kind="v2"] .pp-pdesign-row .btn { min-height: var(--pp-target); } /* Approve anyway and Reject on a single (design tools only) */
   /* the one primary (Approve, Publish) sits in the thumb zone above the bottom bar; it steps aside while a field is typed in, and the page leaves room */
   [data-kind="v2"] .pp-pdetail .statusbox:has(.btn-neo) .btn-neo { position: fixed; z-index: 15; left: var(--pp-page-pad); right: var(--pp-page-pad); bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom) + var(--pp-space-3)); width: auto; }
   [data-kind="v2"] .pp-pdetail:has(.statusbox .btn-neo) { padding-bottom: calc(var(--pp-ctl-h) + var(--pp-space-4)); }

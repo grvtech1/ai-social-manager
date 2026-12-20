@@ -91,3 +91,24 @@ test('more than 10 pictures or none is refused before anything is sent', async (
     server.close();
   }
 });
+
+// ---- Phase 09 step 3a (D3): an approved single picture never reaches Instagram ----
+
+test('RED 3a: the Instagram handler refuses an approved single before any token fetch or call to Instagram', async () => {
+  const { freshDb, settingsFor } = await import('./helpers.js');
+  const { saveAccount } = await import('../src/publishing/oauth.js');
+  const { publishImagePostInstagram } = await import('../src/imageposts/jobs.js');
+  const { approvedSingle } = await import('./imageposts-single-helpers.js');
+  const db = freshDb('ig-single');
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved' }, imagePosts: { designTools: true } });
+  saveAccount(db, 'instagram', { status: 'connected', account_id: '17840000', account_name: 'aipop_up', scopes: ['instagram_business_basic', 'instagram_business_content_publish'], token_expires_at: null, last_error: null });
+  const { single } = await approvedSingle(db, { stamp: 'ig' });
+  const calls = { token: 0, publish: 0 };
+  await assert.rejects(
+    publishImagePostInstagram({ db, secrets: { has: () => false, get: async () => null }, settings, postId: single.id, origin: 'https://laptop.ts.net', wait: async () => {},
+      getToken: async () => { calls.token += 1; return { access_token: 't', user_id: '17840000' }; }, publish: async () => { calls.publish += 1; return {}; } }),
+    (err) => err.status === 409 && err.message === 'A single picture is not a carousel',
+  );
+  assert.deepEqual(calls, { token: 0, publish: 0 });
+  db.close();
+});

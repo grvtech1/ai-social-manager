@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { paths } from '../config.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { ffmpeg } from './ffmpeg.js';
-import { RUN_NAME, COVER_ID, COVER_LOOKS, newRunDir } from './covers.js';
+import { RUN_NAME, COVER_ID, KNOWN_LOOKS, newRunDir } from './covers.js';
 import { realFileIn, realRenderDir } from './cover-choice.js';
 
 // Hamming distance below this = "same enough" frame.
@@ -111,7 +111,7 @@ export async function carryOverCover(db, contentId, newRenderId, { ffmpegFn = ff
   if (!prev) return { carried: false };
 
   const choice = parseJson(prev.cover_choice_json, null);
-  if (!choice || !RUN_NAME.test(String(choice.run ?? '')) || !COVER_ID.test(String(choice.id ?? '')) || !COVER_LOOKS.includes(choice.look)) {
+  if (!choice || !RUN_NAME.test(String(choice.run ?? '')) || !COVER_ID.test(String(choice.id ?? '')) || !KNOWN_LOOKS.includes(choice.look)) {
     return { carried: false };
   }
 

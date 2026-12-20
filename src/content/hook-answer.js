@@ -126,7 +126,7 @@ export function packageUnits(pkg) {
 }
 
 // What a slide says in words: every text of it, never its type, picture ids, sources or credits.
-const NOT_WORDS = new Set(['type', 'assetId', 'icon', 'tone', 'sourceIds', 'credit', 'photo', 'person', 'answer', 'rank', 'time', 'from']);
+const NOT_WORDS = new Set(['id', 'type', 'assetId', 'icon', 'tone', 'sourceIds', 'credit', 'photo', 'person', 'answer', 'rank', 'time', 'from']);
 function wordsOfSlide(value, key = '') {
   if (NOT_WORDS.has(key)) return [];
   if (typeof value === 'string') return [value];
@@ -135,9 +135,9 @@ function wordsOfSlide(value, key = '') {
   return [];
 }
 
-/** The slides of an image post that can answer its cover hook: every slide but the cover, as slide-<n> (n from 1). */
+/** The slides of an image post that can answer its cover hook: every slide but the cover, named by its id (slide-<n>, n from 1, for a slide saved before ids). */
 export function specUnits(spec) {
-  return (spec?.slides ?? []).flatMap((s, i) => (s.type === 'cover' ? [] : [{ key: 'slideId', id: `slide-${i + 1}`, text: wordsOfSlide(s).join('\n') }]));
+  return (spec?.slides ?? []).flatMap((s, i) => (s.type === 'cover' ? [] : [{ key: 'slideId', id: s.id ?? `slide-${i + 1}`, text: wordsOfSlide(s).join('\n') }]));
 }
 
 const plain = (text) => String(text ?? '').replace(/\*/g, '').replace(/\s+/g, ' ').trim();

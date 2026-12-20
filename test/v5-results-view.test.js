@@ -582,3 +582,13 @@ test('RED: the normal and trial chips switch between normal and trial rows, and 
   assert.ok(body.innerHTML.includes('Posts: 2') && !body.innerHTML.includes('Posts: 5'));
   stop();
 });
+
+test('no Image posts link in the v5 top bar: #/posts is not a v5 page, and opening /?ui=2 would change his saved choice of screens', async () => {
+  for (const options of [{ needs: 0 }, { imagePosts: true }]) {
+    const bar = String(topBarView(options));
+    assert.doesNotMatch(bar, /Image posts|href="#\/posts"|ui=2/);
+    assert.equal(bar.match(/href="#\/results"/g)?.length, 1, 'the Results link is still there once');
+  }
+  const { STRINGS } = await import('../public/v5/strings/en.js');
+  assert.ok(!('imagePosts' in STRINGS.top), 'the unused word is gone');
+});

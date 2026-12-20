@@ -545,7 +545,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
     // Studio → Cover: candidates from his original take (cut-out + cover looks), for him to choose from.
     'content.covers': ({ renderId, request, from = null }, ctx) => coverJob({ db, renderId, request, from, log: ctx.log }),
     // Image posts (src/imageposts): write + draw → his review; Instagram only after he presses Publish; the daily draft.
-    'imagepost.make': ({ postId, rewrite = true, instructions = null }, ctx) => makeImagePost({ db, secrets, settings: getSettings(), postId, rewrite, instructions, jobId: ctx.job.id, log: ctx.log }),
+    'imagepost.make': ({ postId, rewrite = true, instructions = null, shape = null }, ctx) => makeImagePost({ db, secrets, settings: getSettings(), postId, rewrite, instructions, shape, jobId: ctx.job.id, log: ctx.log }),
     'imagepost.publish': ({ postId }, ctx) => publishImagePostInstagram({ db, secrets, settings: getSettings(), postId, log: ctx.log, tunnel: quickTunnel }),
     'imagepost.publish_facebook': ({ postId }, ctx) => publishImagePostFacebook({ db, secrets, settings: getSettings(), postId, log: ctx.log, sendAgain: takeSendAgain(db, ctx.job.id) }),
     'imagepost.import_check': ({ postId }) => runImportChecks({ db, postId }),

@@ -289,3 +289,37 @@ test('routes: POST .../slides/remove-copy answers 202 with the post and the redr
   await assert.rejects(call('POST /api/image-posts/:id/slides/remove-copy', { id: 'nope' }, { index: 2 }), /not found/i);
   db.close();
 });
+
+// ---- Phase 09 step 2a (D1 test 8): a copy is its own slide; ids are not part of "the same slide" ----
+const withSlideIds = (spec) => ({ ...spec, slides: spec.slides.map((s, i) => ({ ...s, id: `sl_slide${String(i + 1).padStart(2, '0')}` })) });
+const SLIDE_ID = /^sl_[0-9a-z]{6,40}$/;
+
+test('RED test 8 (design tools on): Duplicate gives the copy a new id, the other slides keep theirs, and removeCopy compares slides without their ids', () => {
+  const { db, post } = setup();
+  settingsFor(db, { imagePosts: { designTools: true } });
+  const id = post(withSlideIds(classic()));
+  const before = getImagePost(db, id).spec.slides.map((s) => s.id);
+  const { post: after } = duplicateSlide(db, id, { index: 2 });
+  const ids = after.spec.slides.map((s) => s.id);
+  assert.equal(ids.length, before.length + 1);
+  assert.deepEqual([ids[0], ids[1], ids[2], ids[4], ids[5], ids[6]], before, 'every other slide keeps its id');
+  assert.match(ids[3], SLIDE_ID);
+  assert.ok(!before.includes(ids[3]), 'the copy has an id of its own');
+  settled(db, id);
+  const back = removeCopy(db, id, { index: 3 });
+  assert.deepEqual(back.post.spec.slides.map((s) => s.id), before, 'the copy goes (its id differs from its twin\'s) and the original keeps its id');
+  db.close();
+});
+
+test('RED test 8 (design tools off): the copy of a slide that has an id gets none; the others keep theirs', () => {
+  const { db, post } = setup();
+  settingsFor(db, { imagePosts: { designTools: false } });
+  const id = post(withSlideIds(classic()));
+  const before = getImagePost(db, id).spec.slides.map((s) => s.id);
+  const ids = duplicateSlide(db, id, { index: 2 }).post.spec.slides.map((s) => s.id);
+  assert.deepEqual([ids[0], ids[1], ids[2], ids[4], ids[5], ids[6]], before);
+  assert.equal(ids[3], undefined, 'none is minted while the switch is off');
+  settled(db, id);
+  assert.deepEqual(removeCopy(db, id, { index: 3 }).post.spec.slides.map((s) => s.id), before);
+  db.close();
+});

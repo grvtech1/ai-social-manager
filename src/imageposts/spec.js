@@ -39,8 +39,10 @@ const assetId = z.string().regex(/^ast_[0-9a-z]{6,40}$/);
 const teaser = optLine(24);
 // A real photo with its credit line, drawn on the slide (Wikimedia and other free licences require it).
 const credited = z.object({ assetId, credit: slideLine(90) });
+// A slide's own id, given by the app (src/imageposts/document.js, never the AI): it stays with the slide when it moves.
+const slideId = z.string().regex(/^sl_[0-9a-z]{6,40}$/);
 
-const slideSchema = z.discriminatedUnion('type', [
+const SLIDE_VARIANTS = [
   z.object({
     type: z.literal('cover'), badge: slideLine(18), hook: slideLine(80), sub: optLine(110), icon,
     // template covers: the answers to guess (quiz), the message the reader got (chat, galti vs sahi), a real photo and
@@ -87,7 +89,8 @@ const slideSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('example'), tone: z.enum(['bad', 'good']), label: slideLine(36), text: slideLine(260), points: z.array(slideLine(46)).min(2).max(3), teaser }),
   // Top 3: one ranked pick per slide, counting down.
   z.object({ type: z.literal('rank'), rank: z.number().int().min(1).max(3), kicker: slideLine(40), name: slideLine(26), tag: optLine(40), why: slideLine(110), sourceIds, teaser }),
-]);
+];
+const slideSchema = z.discriminatedUnion('type', SLIDE_VARIANTS.map((o) => o.extend({ id: slideId.optional() })));
 
 const sourceSchema = z.object({
   id: z.string().regex(/^s\d{1,2}$/),
@@ -124,7 +127,26 @@ export const imagePostSchema = z.object({
   // The hook on the cover: who chose it, the slide that answers it and the revision (src/content/hook-answer.js).
   hookChoice: hookChoiceSchema.nullish(),
   photoQuery: slideLine(60).optional(),
+  // Optional and never defaulted, so an old post's JSON and hash stay as they were: absent = a carousel; guide = a
+  // six-slide short guide.
+  format: z.literal('carousel').optional(),
+  guide: z.literal(true).optional(),
 });
+
+// A single picture: one slide taken from a post, in the classic look; altText describes it for people who cannot see it.
+export const SINGLE_TYPES = new Set(['cover', 'point', 'stat', 'compare', 'list']);
+const singlePostSchema = imagePostSchema.extend({
+  format: z.literal('single'),
+  slides: z.array(slideSchema).length(1, 'A single picture has exactly one slide.'),
+  altText: slideLine(420).optional(),
+});
+
+function singleIssues(post) {
+  const issues = [];
+  if (post.template !== 'classic') issues.push('template: A single picture uses the classic look.');
+  if (!SINGLE_TYPES.has(post.slides[0].type)) issues.push('slides.0: This kind of slide cannot be a single picture.');
+  return issues;
+}
 
 const FACT_SLIDES = new Set(['point', 'list', 'stat', 'table', 'timeline', 'quote', 'answer', 'rank']);
 const LETTERS = ['A', 'B', 'C', 'D'];
@@ -185,17 +207,20 @@ function templateIssues(post) {
 
 /** Check a post: shape, then the rules a schema cannot say (order of slides, every news fact sourced). */
 export function validateImagePost(input) {
-  const parsed = imagePostSchema.safeParse(input);
+  const single = input?.format === 'single';
+  const parsed = (single ? singlePostSchema : imagePostSchema).safeParse(input);
   if (!parsed.success) {
     return { ok: false, issues: parsed.error.issues.map((i) => `${i.path.join('.') || 'post'}: ${i.message}`) };
   }
   const post = parsed.data;
-  const issues = [];
+  const issues = single ? singleIssues(post) : [];
   const { slides } = post;
-  if (slides[0].type !== 'cover') issues.push('slides.0: the first slide must be the cover');
-  if (slides.at(-1).type !== 'cta') issues.push(`slides.${slides.length - 1}: the last slide must be the call to action (cta)`);
-  if (slides.filter((s) => s.type === 'cover').length > 1) issues.push('only one cover slide');
-  if (slides.filter((s) => s.type === 'cta').length > 1) issues.push('only one call to action (cta) slide');
+  if (!single) {
+    if (slides[0].type !== 'cover') issues.push('slides.0: the first slide must be the cover');
+    if (slides.at(-1).type !== 'cta') issues.push(`slides.${slides.length - 1}: the last slide must be the call to action (cta)`);
+    if (slides.filter((s) => s.type === 'cover').length > 1) issues.push('only one cover slide');
+    if (slides.filter((s) => s.type === 'cta').length > 1) issues.push('only one call to action (cta) slide');
+  }
   const known = new Set(post.sources.map((s) => s.id));
   if (known.size !== post.sources.length) issues.push('sources: two sources share an id');
   if (post.kind === 'news' && !post.sources.length) issues.push('sources: a news post needs at least one source');

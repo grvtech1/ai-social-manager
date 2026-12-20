@@ -145,3 +145,41 @@ test('approve is refused while the checks of an import are pending or failed; le
     assert.equal((await approveImagePost(db, (await reviewPost(generation)).id)).state, 'approved');
   }
 });
+
+// ---- Phase 09 step 3a (D3): a single picture needs a short description (alt text) to be approved ----
+// The row is written straight in, as the make job finds it, so these cases do not depend on the creator (single.js).
+
+async function drawnSingle(stamp, altText = 'A meeting notes cover') {
+  const single = { ...spec, format: 'single', ...(altText ? { altText } : {}), slides: [spec.slides[0]] };
+  const post = createImagePost(db, { kind: 'work', title: 'Meeting notes', origin: 'manual' });
+  db.run('UPDATE image_posts SET spec_json = ? WHERE id = ?', JSON.stringify(single), post.id);
+  return setRender(db, post.id, { spec: getImagePost(db, post.id).spec, files: writeSlides(post.id, stamp, 1) });
+}
+
+test('RED (3a): a single with no alt text is not approved (409 "Add a short description first."); with it, it is', async () => {
+  const bare = await drawnSingle('s1', null);
+  assert.equal(bare.spec.format, 'single');
+  assert.equal(bare.spec.altText, undefined);
+  await assert.rejects(approveImagePost(db, bare.id), (err) => err.status === 409 && err.message === 'Add a short description first.');
+  assert.equal(getImagePost(db, bare.id).state, 'review');
+  const described = await drawnSingle('s2');
+  assert.equal((await approveImagePost(db, described.id)).state, 'approved');
+});
+
+test('guard (green before and after) 3a: a carousel needs no alt text to be approved', async () => {
+  const post = createImagePost(db, { kind: 'work', title: 'Meeting notes', origin: 'manual' });
+  await setRender(db, post.id, { spec, files: writeSlides(post.id, 'c1') });
+  assert.equal((await approveImagePost(db, post.id)).state, 'approved');
+});
+
+test('RED (3a): updateCaption can change a single\'s alt text (the approval goes); on a carousel it is refused', async () => {
+  const single = await drawnSingle('s3');
+  await approveImagePost(db, single.id);
+  const edited = updateCaption(db, single.id, { caption: single.spec.caption, hashtags: single.spec.hashtags, altText: 'A new short description' });
+  assert.equal(edited.spec.altText, 'A new short description');
+  assert.equal(edited.state, 'review');
+  assert.equal(edited.approvedHash, null);
+  const carousel = createImagePost(db, { kind: 'work', title: 'Meeting notes', origin: 'manual' });
+  await setRender(db, carousel.id, { spec, files: writeSlides(carousel.id, 'c2') });
+  assert.throws(() => updateCaption(db, carousel.id, { caption: spec.caption, hashtags: [], altText: 'Nope' }), (err) => err.status === 422 && err.message === 'Only a single picture has a short description.');
+});

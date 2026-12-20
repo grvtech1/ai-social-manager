@@ -137,9 +137,23 @@ const aiSchema = z.object({ title: aiStr, slides: z.array(aiSlide), caption: aiS
 
 const templated = (post) => Boolean(post.template && post.template !== 'classic');
 
-/** The SLIDES part of the instructions: the template's story (templates/prompts.js), or the classic slide rules. */
-function slideLines(post) {
+// A short swipe guide (Phase 09 D2): six slides in a fixed order; the server checks the outline (guide.js) and marks the post itself.
+const GUIDE_LINES = Object.freeze([
+  'SHORT GUIDE: this post is a short swipe guide that helps the reader choose. Write exactly 6 slides, in this order:',
+  '- Slide 1, cover: the choice the reader has to make, as a question or a clear promise.',
+  '- Slide 2, point: the one question to ask first (heading) and how to answer it (body).',
+  '- Slide 3, list: 3 or 4 real examples (items), each short and different.',
+  '- Slide 4, compare: how to choose (before: what to try first; after: what to do next).',
+  '- Slide 5, point: the caveat, what can go wrong or what to check (heading and body). It is always slide 5.',
+  '- Slide 6, cta: the call to action (headline, and a sub that asks for a comment or a save).',
+  '- In point bodies, list items and compare texts, wrap the 1-2 most important phrases (1-3 words each) in *stars*. Slide text: no emoji, no links, no hashtags, no hype words. News: slides 2, 3 and 5 cite their source in sourceIds.',
+  `- icon: for the cover, point and list slides, the ONE icon that best shows the idea, from this exact list: ${ICON_NAMES.join(', ')}.`,
+]);
+
+/** The SLIDES part of the instructions: the template's story (templates/prompts.js), the short guide's order, or the classic slide rules. */
+function slideLines(post, guide = false) {
   if (templated(post)) return ['SLIDES', ...templatePromptLines(post)];
+  if (guide) return ['SLIDES', ...GUIDE_LINES];
   return [
     'SLIDES',
     `- ${MIN_SLIDES + 1}-${MAX_SLIDES - 2} slides. Slide 1 is "cover": badge "${badgeOf(post)}", hook of at most 8 words with exactly ONE key word (or a 2-word phrase) wrapped in *stars*, sub of at most 12 words. The last slide is "cta": headline like "Save karo, kaam aayega" or a question that invites comments, sub asking to share or follow.`,
@@ -168,7 +182,7 @@ function hookLines(post) {
   ];
 }
 
-function prompts({ settings, memory, post, sources, recent, instructions }) {
+function prompts({ settings, memory, post, sources, recent, instructions, guide = false }) {
   const maxTags = Math.min(5, settings.publishing.instagram.maxHashtags ?? 5);
   const system = [
     `You write Instagram carousel posts (image slides that people swipe and SAVE) for "${settings.brand.name}" (@${String(settings.brand.handles?.instagram ?? 'aipop_up').replace(/^@/, '')}), an Indian channel that teaches AI simply.`,
@@ -179,7 +193,7 @@ function prompts({ settings, memory, post, sources, recent, instructions }) {
     '- News: every fact (what changed, who gets it, numbers, dates) must come from the SOURCES below and the slide must list their ids in sourceIds ("s1"). Never invent numbers, prices, dates, availability, countries or features. If the sources do not say who gets it or what it costs, do not claim it.',
     '- Attribute company claims ("Google ke mutabiq…"). Predictions and rumours are not facts.',
     '- Use-case posts: practical steps that work in tools that exist today (ChatGPT, Gemini, Claude, Copilot, Perplexity). No news claims, no prices, no "free" or "paid" claims. Health, money or legal topics: general help only, add "expert se confirm karo".',
-    ...slideLines(post),
+    ...slideLines(post, guide),
     ...hookLines(post),
     'CAPTION',
     `- 3-6 short lines in the same Hinglish: the hook in other words, the value, a question that invites comments, a nudge to save. At most 2 emoji. No links.${post.kind === 'news' ? ' Last line: "Source: <publisher names>".' : ''}`,
@@ -240,7 +254,7 @@ const lower = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v);
 
 /** The fixed words of template slides the way the rules spell them ("In" → "in", "b" → "B"): no retry for a capital. */
 function tidy(slide) {
-  const out = { ...slide };
+  const { id: _given, ...out } = slide; // a slide's id is the app's to give (document.js), never the AI's
   if (out.context) out.context = { ...out.context, type: lower(out.context.type) };
   if (out.messages) out.messages = out.messages.map((m) => ({ ...m, from: lower(m.from) }));
   if (out.stamp) out.stamp = { ...out.stamp, tone: lower(out.stamp.tone) };
@@ -331,12 +345,15 @@ export function postAiSettings(settings) {
  * prompt, what the news means for you) goes back once with those fixes; if the second answer is not valid, the first
  * one stays. Never more than two AI calls. Returns { spec, generation }. `callAi` and `aiReady` are injectable for tests.
  */
-export async function writeImagePostSpec({ db, secrets, settings, post, callAi = structuredCall, aiReady = null, jobId = null, instructions = null }) {
+export async function writeImagePostSpec({ db, secrets, settings, post, callAi = structuredCall, aiReady = null, jobId = null, instructions = null, shape = null }) {
+  const guide = shape === 'guide';
+  if (guide && templated(post)) throw invalid('A short guide uses the classic look.');
   const sources = sourcesFor(db, post);
   if (post.kind === 'news' && !sources.length) throw conflict('The evidence for this news topic is gone', 'Make a new post.');
   const aiSettings = postAiSettings(settings);
   const ready = aiReady ?? aiConfigured(aiSettings, secrets);
   if (!ready) {
+    if (guide) throw new MissingRequirementError('No AI is set up to write this guide: add your free Gemini key', 'Setup → Secrets: add your free Gemini API key (gemini_api_key).');
     if (post.kind !== 'news') throw new MissingRequirementError('No AI is set up to write this post: add your free Gemini key', 'Setup → Secrets: add your free Gemini API key (gemini_api_key).');
     const spec = templateSpec(post, sources, settings);
     const checked = validateImagePost(spec);
@@ -345,7 +362,7 @@ export async function writeImagePostSpec({ db, secrets, settings, post, callAi =
   }
   const memory = getBrandMemory(db);
   const recent = db.all("SELECT title FROM image_posts WHERE id != ? AND state NOT IN ('rejected', 'failed') ORDER BY created_at DESC LIMIT 10", post.id).map((r) => r.title);
-  const base = prompts({ settings, memory, post, sources, recent, instructions });
+  const base = prompts({ settings, memory, post, sources, recent, instructions, guide });
   let user = base.user;
   let last = null;
   let usable = null;                  // a valid answer that misses value: kept when the second one is not valid
@@ -360,8 +377,10 @@ export async function writeImagePostSpec({ db, secrets, settings, post, callAi =
     const checked = validateImagePost(spec);
     const generation = { method: 'ai', provider: res.provider, model: res.model, at: nowIso(), attempts: attempt, ...(hookNext ? { hookNext } : {}) };
     if (checked.ok) {
-      const misses = valueCheck(checked.value).critical;
-      const answer = { spec: checked.value, generation: misses.length ? { ...generation, valueMisses: misses.map((m) => m.id) } : generation };
+      // the marker is the app's own: set here, after the checks, never taken from the AI's answer; the outline is then checked as part of the value check
+      const value = guide ? { ...checked.value, guide: true } : checked.value;
+      const misses = valueCheck(value).critical;
+      const answer = { spec: value, generation: misses.length ? { ...generation, valueMisses: misses.map((m) => m.id) } : generation };
       if (!misses.length || attempt === 2) return answer;
       usable = answer;
       user = `${base.user}\n\nYour post follows the rules but misses what makes it useful. Answer again in full and fix these:\n${misses.map((m) => `- ${m.label}: ${m.fix}`).join('\n')}`;

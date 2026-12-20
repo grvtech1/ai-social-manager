@@ -218,6 +218,10 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/animated-render$/, 'any'],
   // R3-PORT: the 3D reel engine runs a browser and local programs on the laptop; its preview file is laptop only too.
   [/^\/api\/engine-reels(\/|$)/, 'any'],
+  // Phase 09: Undo cancels an approval; making a single queues a draw and exporting one writes files, both on the laptop (reading them is fine).
+  [/^\/api\/image-posts\/[^/]+\/undo$/, 'write', 'Undo this at the laptop.'],
+  [/^\/api\/image-posts\/[^/]+\/single$/, 'write', 'Make the picture at the laptop.'],
+  [/^\/api\/image-posts\/[^/]+\/export-single$/, 'write', 'Export the picture at the laptop.'],
   // Phase 1: Riso (AI-andar-se) writes read local episode files and register episodes — laptop only.
   // GET routes are fine from the phone (read-only) and are excluded by the 'write' kind here.
   [/^\/api\/riso(\/|$)/, 'write'],

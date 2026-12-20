@@ -18,7 +18,7 @@ import { svgToPng } from '../src/media/slides.js';
 const RUN = '20261014T020000Z';
 const secrets = { getJson: async () => ({ refresh_token: 'fake-refresh', access_token: 'fake-access', expires_at: Date.now() + 3600_000 }) };
 
-async function approvedVideo({ chooseBefore }) {
+async function approvedVideo({ chooseBefore, cropBefore = false }) {
   const db = freshDb();
   const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
   saveAccount(db, 'youtube', { status: 'connected', scopes: ['https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/youtube.upload'] });
@@ -33,8 +33,10 @@ async function approvedVideo({ chooseBefore }) {
   });
   fs.writeFileSync(path.join(dir, 'covers.json'), JSON.stringify({ line: 'AI *fix*', take: 'take.mp4', candidates }));
   if (chooseBefore) chooseCover(db, renderId, { run: RUN, id: '1A' });
+  const crops = cropBefore ? addCropsRun(path.dirname(dir)) : null;
+  if (crops) chooseCover(db, renderId, { run: crops.run, id: '1B' });
   await approve(db, item.id, { reviewer: 'owner', versionId: v.id, acknowledged: ['disclosure.ai'] });
-  return { db, settings, item, renderId, dir };
+  return { db, settings, item, renderId, dir, crops };
 }
 
 function fakeYoutube(t) {
@@ -112,5 +114,39 @@ test('while the video is being published its cover cannot be changed', async () 
   db.run("UPDATE content_items SET state = 'uploading' WHERE id = ?", item.id);
   assert.throws(() => chooseCover(db, renderId, { run: RUN, id: '1B' }), (err) => err.status === 409);
   assert.throws(() => clearCover(db, renderId), (err) => err.status === 409);
+  db.close();
+});
+
+// D4 (P09 step 3c): the three crops are candidates 1A-1C of one run in the "bold" look, each with its crop name.
+function addCropsRun(runsDir) {
+  const run = '20261014T030000Z';
+  const dir = path.join(runsDir, run);
+  fs.mkdirSync(dir, { recursive: true });
+  const candidates = [['1A', 'close', '#a33'], ['1B', 'medium', '#33a'], ['1C', 'wide', '#3a3']].map(([id, crop, fill]) => {
+    fs.writeFileSync(path.join(dir, `cover-${id}-bold.png`), svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="108" height="192"><rect width="108" height="192" fill="${fill}"/></svg>`));
+    return { id, look: 'bold', crop, file: `cover-${id}-bold.png`, t: 5, issues: [] };
+  });
+  fs.writeFileSync(path.join(dir, 'covers.json'), JSON.stringify({ line: '12 *fix*', take: 'take.mp4', crops: true, candidates }));
+  return { run, dir };
+}
+
+test('a crop chosen after approval holds the post until he approves again, as any other cover does', async (t) => {
+  const { db, settings, item, renderId, dir } = await approvedVideo({ chooseBefore: true });
+  fakeYoutube(t);
+  const crops = addCropsRun(path.dirname(dir));
+  const choice = chooseCover(db, renderId, { run: crops.run, id: '1C' });
+  assert.deepEqual([choice.id, choice.look], ['1C', 'bold']);
+  const [postId] = schedulePublishing(db, settings, item.id, { platforms: ['youtube'] });
+  db.run('UPDATE posts SET upload_session_json = ? WHERE id = ?', JSON.stringify({ videoId: 'coverVideo1' }), postId);
+  assert.deepEqual(await publishPost({ db, settings, secrets, postId }), { held: true });
+  assert.match(db.get('SELECT last_error FROM posts WHERE id = ?', postId).last_error, /cover was changed after approval/);
+  assert.equal(db.get("SELECT revoked_reason FROM approvals WHERE content_id = ? AND decision = 'approved'", item.id).revoked_reason, 'cover changed after approval');
+  db.close();
+});
+
+test('a crop chosen before approval is the approved cover: its sha256 is kept', async () => {
+  const { db, crops } = await approvedVideo({ chooseBefore: false, cropBefore: true });
+  const sha = db.get('SELECT cover_sha256 FROM approvals ORDER BY created_at DESC LIMIT 1').cover_sha256;
+  assert.equal(sha, await sha256File(path.join(crops.dir, 'cover-1B-bold.png')));
   db.close();
 });

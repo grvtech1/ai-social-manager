@@ -185,3 +185,40 @@ test('his cut-out needs his "this is me" and a face position; a checked screensh
   assert.equal(redrawn.spec.slides[2].type, 'shot');
   assert.equal((await send('POST', `/api/image-posts/${made.post.id}/approve`)).status, 200);
 });
+
+test('Phase 09 D3 end to end: with the design tools on, one slide becomes a single picture that is approved and exported, and is never published', async () => {
+  assert.equal((await send('PUT', '/api/settings', { imagePosts: { designTools: true } })).status, 200);
+  const made = await json(await send('POST', '/api/image-posts', { kind: 'work', theme: 'Excel formula likhwana', template: 'classic' }));
+  const settled = async (id) => {
+    const d = await json(await get(`/api/image-posts/${id}`));
+    assert.notEqual(d.state, 'failed', d.lastError || 'Image post render failed');
+    return d.state === 'review' && !d.job ? d : null;
+  };
+  const parent = await waitFor(() => settled(made.post.id), 90000);
+  const calls = aiCalls;
+  const slideId = parent.spec.slides[0].id;
+  assert.match(slideId, /^sl_/);
+  const single = await send('POST', `/api/image-posts/${parent.id}/single`, { slideId });
+  assert.equal(single.status, 202);
+  const { post } = await json(single);
+  const ready = await waitFor(() => settled(post.id), 90000);
+  assert.equal(aiCalls, calls, 'making a single asks the AI nothing');
+  assert.equal(ready.slideFiles.length, 1);
+  assert.equal(ready.spec.format, 'single');
+  assert.equal(ready.spec.altText, 'Excel formula ab AI likhega');
+  assert.equal((await send('POST', `/api/image-posts/${post.id}/export-single`)).status, 409, 'not approved yet');
+  assert.equal((await send('POST', `/api/image-posts/${post.id}/approve`)).status, 200);
+  for (const route of ['publish', 'publish-facebook', 'publish-all']) {
+    const refused = await send('POST', `/api/image-posts/${post.id}/${route}`);
+    assert.equal(refused.status, 409, route);
+    assert.equal((await refused.json()).error.message, 'A single picture is not a carousel', route);
+  }
+  const exported = await send('POST', `/api/image-posts/${post.id}/export-single`);
+  assert.equal(exported.status, 200);
+  const { dir } = await json(exported);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['alt.txt', 'caption.txt', 'image.jpg', 'manifest.json']);
+  assert.equal((await send('PUT', '/api/settings', { imagePosts: { designTools: false } })).status, 200);
+  const off = await send('POST', `/api/image-posts/${post.id}/export-single`);
+  assert.equal(off.status, 404);
+  assert.equal((await off.json()).error.message, 'Design tools for image posts are switched off.');
+});

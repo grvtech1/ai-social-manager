@@ -12,7 +12,8 @@ import { creatorAvatar, imageInfo, shotsFor } from '../src/imageposts/media.js';
 import { svgToPng } from '../src/media/slides.js';
 import { TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
 import { TEMPLATE_RULES } from '../src/imageposts/templates/rules.js';
-import { validateImagePost } from '../src/imageposts/spec.js';
+import { slideText, validateImagePost } from '../src/imageposts/spec.js';
+import { GUIDE, NEWS_GUIDE, replaceAt } from './imageposts-guide-helpers.js';
 
 const db = freshDb('templates-render');
 const settings = settingsFor(db);
@@ -187,4 +188,78 @@ test('renderImagePost writes a template post in order: one picture fewer when th
   assert.deepEqual(files.map((f) => path.basename(f.png)), ['01.png', '02.png', '03.png', '04.png']);
   assert.equal(files.at(-1).type, 'prompt');
   for (const f of files) assert.ok(fs.statSync(f.jpg).size > 20_000);
+});
+
+// ---- Phase 09 step 3a (D3): a single picture is one drawn slide with no page counter ----
+
+const newsSingle = () => {
+  const r = validateImagePost({
+    kind: 'news', template: 'classic', language: 'hinglish', title: 'Gemini Gmail', format: 'single', altText: 'Kya badla?',
+    slides: [{ type: 'point', heading: 'Kya badla?', body: 'Gmail mein naya button aaya hai jo reply draft karta hai.', sourceIds: ['s1'] }],
+    caption: 'Gmail mein Gemini ab reply draft karta hai. Kya aap try karenge?', hashtags: ['#AI'],
+    sources: [{ id: 's1', url: 'https://blog.google/x', publisher: 'Google', title: 'Gemini in Gmail drafts replies', evidenceId: 'ev_gmail01' }],
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.issues));
+  return r.value;
+};
+
+test('RED (3a): a news single is drawn as ONE slide: no Sources page', () => {
+  assert.deepEqual(slidesForPost(newsSingle()).map((s) => s.type), ['point']);
+});
+
+test('RED (3a): a slide drawn as 1 of 1 has no progress dots and no Swipe cue; its source tag stays', () => {
+  const post = newsSingle();
+  const { svg } = renderSlideSvg({ slide: post.slides[0], post, settings, index: 0, total: 1 });
+  assert.doesNotMatch(svg, /class="dot/, 'no dots');
+  assert.doesNotMatch(svg, /Swipe/, 'no Swipe');
+  assert.match(svg, /Source: Google/, 'the source tag is part of the picture');
+});
+
+test('guard (green before and after) 3a: a carousel slide still has one dot per slide and a Swipe cue until the last', () => {
+  const post = newsSingle();
+  const { svg } = renderSlideSvg({ slide: post.slides[0], post, settings, index: 0, total: 4 });
+  assert.equal((svg.match(/class="dot/g) ?? []).length, 4);
+  assert.match(svg, /Swipe/);
+});
+
+// ---- Phase 09 step 3b (D2): a short guide is drawn like any classic post ----
+
+const guideSpec = (spec) => {
+  const r = validateImagePost(JSON.parse(JSON.stringify(spec)));
+  assert.equal(r.ok, true, JSON.stringify(r.issues));
+  return r.value;
+};
+/** Everything drawn as text on one slide, without spaces (words are separate spans, lines separate text). */
+const drawnText = (svg) => [...svg.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/g)].map((m) => m[1]).join('').replace(/\s+/g, '');
+const plain = (text) => slideText({ type: 'cta', headline: text })[0].replace(/\s+/g, '');   // the stars gone
+const itemsDrawn = (svg, items) => items.every((item) => drawnText(svg).includes(plain(item)));
+
+test('guard (green before and after) 3b: a guide draws six slides (seven for news, the Sources page before the call to action), none over its space', () => {
+  const plain = guideSpec(GUIDE);
+  assert.equal(slidesForPost(plain).length, 6);
+  for (let i = 0; i < 6; i += 1) assert.deepEqual(draw(plain, i).overflow, [], `slide ${i + 1}`);
+  const news = guideSpec(NEWS_GUIDE);
+  assert.deepEqual(slidesForPost(news).map((s) => s.type), ['cover', 'point', 'list', 'compare', 'point', 'sources', 'cta']);
+  for (let i = 0; i < 7; i += 1) assert.deepEqual(draw(news, i).overflow, [], `news slide ${i + 1}`);
+});
+
+test('guard (green before and after) 3b: the fourth example is kept through validate, slideText and the drawing; the old fixture that drops it fails', () => {
+  const guide = guideSpec(GUIDE);
+  const items = guide.slides[2].items;
+  assert.equal(items.length, 4, 'validate keeps four examples');
+  assert.equal(slideText(guide.slides[2]).length, 5, 'slideText: heading and four examples');
+  const svg = draw(guide, 2).svg;
+  assert.equal(itemsDrawn(svg, items), true, 'all four are drawn');
+  const dropped = guideSpec(replaceAt(GUIDE, 2, { ...GUIDE.slides[2], items: items.slice(0, 3) }));
+  assert.equal(itemsDrawn(draw(dropped, 2).svg, items), false, 'the fixture with the fourth dropped is told apart');
+});
+
+test('guard (green before and after) 3b: a | in slide text is a character, not a line break (the editor only skips it when counting words); a real line break is refused', () => {
+  const marked = replaceAt(GUIDE, 4, { type: 'point', heading: 'Dhyan rakhein', body: 'AI galat | bhi ho sakta hai.' });
+  const guide = guideSpec(marked);
+  assert.ok(slideText(guide.slides[4]).includes('AI galat | bhi ho sakta hai.'), 'kept as typed');
+  assert.match(draw(guide, 4).svg, /\|/, 'drawn as a bar');
+  const broken = validateImagePost(replaceAt(GUIDE, 4, { type: 'point', heading: 'Dhyan rakhein', body: 'AI galat\nbhi ho sakta hai.' }));
+  assert.equal(broken.ok, false);
+  assert.match(broken.issues.join(' '), /control character/);
 });

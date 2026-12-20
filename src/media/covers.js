@@ -9,7 +9,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { locateFfmpeg, runBinary } from './ffmpeg.js';
 import { svgToPngAsync } from './slides.js';
-import { parseLine, proThumbnailSvg } from './thumbnail.js';
+import { parseLine, proThumbnailSvg, thumbnailSvg } from './thumbnail.js';
+import { coverCrops } from './cover-crops.js';
+import { eyesCheck, numberCheck } from './cover-checks.js';
 import { EXCITING_LOOKS, excitingThumbnailSvg } from './thumb-looks.js';
 import { PROP_NAMES } from './thumb-props.js';
 import { MATTE_MODEL } from './matte.js';
@@ -22,6 +24,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const LOOK_SCRIPTS = path.join(HERE, '..', '..', 'scripts', 'creator', 'look');
 const WORKER = path.join(HERE, 'matte-worker.mjs');
 export const COVER_LOOKS = Object.freeze(['pro', ...EXCITING_LOOKS]);
+// Crops (one look, three pictures of one frame, no cut-out) are drawn in thumbnail.js's own 'bold' look: they are listed and chosen
+// like any cover, but a request for looks never names it.
+export const CROP_LOOK = 'bold';
+export const KNOWN_LOOKS = Object.freeze([...COVER_LOOKS, CROP_LOOK]);
 const MATTE_SIZE = Object.freeze({ width: 512, height: 896 }); // MODNet's own scale; refined at full size
 const LETTERS = 'ABCD';
 export const RUN_NAME = /^\d{8}T\d{6}Z(-\d+)?$/;
@@ -31,8 +37,8 @@ const bad = (message, hint = null) => new AppError('validation_failed', message,
 // Characters that are not text: XML refuses them (the whole run would fail), and a draft could carry them in.
 const NOT_TEXT = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
-/** The request, checked: line (2–60 characters, "*word*" = accent), badge (≤ 14), prop, looks, frames (1–4). */
-export function coverRequest({ line, badge = '', prop = '', looks = COVER_LOOKS, frames = 3 } = {}) {
+/** The request, checked: line (2–60 characters, "*word*" = accent), badge (≤ 14), prop, looks, frames (1–4). crops: true = one look, the three crops of each frame (one frame unless asked). */
+export function coverRequest({ line, badge = '', prop = '', looks = COVER_LOOKS, frames, crops = false } = {}) {
   const text = String(line ?? '').replace(/\s+/g, ' ').trim();
   if (text.replace(/\*/g, '').length < 2 || text.length > 60 || !parseLine(text).length) throw bad('The cover line needs 2–60 characters', 'Mark the word to colour with *stars*, for example: ChatGPT *BHOOL* gaya?'); // hinglish-ok: Hinglish cover hook example in error message hint
   const tag = String(badge ?? '').trim();
@@ -41,11 +47,12 @@ export function coverRequest({ line, badge = '', prop = '', looks = COVER_LOOKS,
   if (parseLine(text).some((x) => x.w.includes('*'))) throw bad('Put the *stars* around one word', 'For example: ChatGPT ko baar baar *INTRO*?');
   if (tag.length > 14) throw bad('The badge is at most 14 characters (for example "1 FIX")');
   if (prop && !PROP_NAMES.includes(prop)) throw bad(`Unknown prop "${String(prop).slice(0, 20)}"`, `Use ${PROP_NAMES.join(', ')} or none.`);
-  const list = [...new Set((Array.isArray(looks) ? looks : String(looks).split(',')).map((l) => String(l).trim()).filter(Boolean))];
-  if (!list.length || list.some((l) => !COVER_LOOKS.includes(l))) throw bad(`Looks are ${COVER_LOOKS.join(', ')}`);
-  const n = Number(frames);
+  const cropped = crops === true;
+  const list = cropped ? [CROP_LOOK] : [...new Set((Array.isArray(looks) ? looks : String(looks).split(',')).map((l) => String(l).trim()).filter(Boolean))];
+  if (!list.length || (!cropped && list.some((l) => !COVER_LOOKS.includes(l)))) throw bad(`Looks are ${COVER_LOOKS.join(', ')}`);
+  const n = Number(frames === undefined ? (cropped ? 1 : 3) : frames);
   if (!Number.isInteger(n) || n < 1 || n > 4) throw bad('Between 1 and 4 frames');
-  return Object.freeze({ line: text, badge: tag, prop: prop || '', looks: Object.freeze(list), frames: n });
+  return Object.freeze({ line: text, badge: cropped ? '' : tag, prop: cropped ? '' : prop || '', looks: Object.freeze(list), frames: n, ...(cropped ? { crops: true } : {}) });
 }
 
 /** The programs a run uses. Tests pass their own. */
@@ -140,8 +147,10 @@ export function chooseFrames(stills, n) {
  * Make the candidates: frames from `take` (the original clip, never an edited final), each cut out and drawn in
  * every requested look. Writes PNGs + covers.json into `dir` and returns the manifest
  * { line, badge, prop, take, candidates: [{ id, file, look, t, issues, edges }] }.
+ * With request.crops the frames are not cut out: each gets its three crops (see drawCrops). `checks` = { detector, claim } for the
+ * eyes and number checks of the crops (none: both say they were not checked).
  */
-export async function makeCovers({ take, takeName = null, dir, request, avatar = false, run = defaultRunners(), log = () => {}, look = null }) {
+export async function makeCovers({ take, takeName = null, dir, request, avatar = false, run = defaultRunners(), log = () => {}, look = null, checks = null }) {
   const req = coverRequest(request);
   if (!take || !fs.existsSync(take)) throw new AppError('cover_take_missing', 'The clip this video was made from is not on this PC any more', { hint: 'Upload the clip again in Studio → Layout & media, then make the covers.' });
   const framesDir = path.join(dir, 'frames');
@@ -161,19 +170,50 @@ export async function makeCovers({ take, takeName = null, dir, request, avatar =
   const rel = (p) => path.relative(path.dirname(dir), p).split(path.sep).join('/');
   const frames = [];
   for (const [i, still] of stills.entries()) {
+    if (req.crops) {
+      frames.push({ n: i + 1, t: still.t, face: still.face, width: still.width, height: still.height, still: rel(still.file) });
+      continue;
+    }
     log(`cover frame ${i + 1}/${stills.length}: cut-out`);
     const cut = await cutoutOf(still, i, dir, run);
     frames.push({ n: i + 1, t: still.t, face: still.face, width: still.width, height: still.height, topTouch: cut.topTouch,
       still: rel(still.file), cutout: rel(cut.file), outline: rel(cut.outline), edges: cut.edges ? rel(cut.edges) : null });
   }
-  return drawCovers({ frames, dir, req, take: takeName ?? path.basename(take), avatar, log });
+  return drawCovers({ frames, dir, req, take: takeName ?? path.basename(take), avatar, log, checks });
 }
 
-/** The candidates for `frames` (records as kept in covers.json) in every requested look, written into `dir`. */
 // Drawing a cover holds the app's one thread for about a second: between covers the dashboard gets its turn.
 const breathe = () => new Promise((resolve) => setImmediate(resolve));
 
-async function drawCovers({ frames, dir, req, take, avatar, from = null, log }) {
+/**
+ * The three crops of one frame (A close, B medium, C wide) in the bold look, drawn on the take's own pixels: no cut-out, no Python and
+ * no generated picture. Each carries the eyes and number checks (advice only): { eyes, number }.
+ */
+async function drawCrops({ f, still, req, dir, avatar, checks, headCut, log }) {
+  const made = [];
+  for (const [i, crop] of coverCrops(still).entries()) {
+    let drawn;
+    let png;
+    try {
+      drawn = thumbnailSvg({ still, line: req.line, look: CROP_LOOK, badge: req.badge, crop });
+      png = await svgToPngAsync(avatar ? withAiTag(drawn.svg) : drawn.svg);
+    } catch (err) {
+      log(`cover frame ${f.n}, ${crop.name}: skipped (${err.message})`, null, 'warn');
+      continue;
+    }
+    const id = `${f.n}${LETTERS[i]}`;
+    const file = `cover-${id}-${CROP_LOOK}.png`;
+    fs.writeFileSync(path.join(dir, file), png);
+    await breathe();
+    const eyes = await eyesCheck(path.join(dir, file), { detector: checks?.detector });
+    const number = numberCheck({ line: req.line, claim: checks?.claim });
+    made.push({ id, file, look: CROP_LOOK, crop: crop.name, t: f.t, issues: [...headCut, ...crop.issues.map((i) => i.sentence ?? i), ...drawn.issues], edges: null, checks: { eyes, number } });
+  }
+  return made;
+}
+
+/** The candidates for `frames` (records as kept in covers.json) in every requested look, written into `dir`. */
+async function drawCovers({ frames, dir, req, take, avatar, from = null, log, checks = null }) {
   const root = path.dirname(dir); // <render dir>/covers
   const at = (p) => {
     const file = path.resolve(root, String(p ?? ''));
@@ -183,8 +223,13 @@ async function drawCovers({ frames, dir, req, take, avatar, from = null, log }) 
   const candidates = [];
   for (const f of frames) {
     const still = { file: at(f.still), width: f.width, height: f.height, face: f.face, t: f.t, topTouch: Boolean(f.topTouch) };
-    const cutout = { file: at(f.cutout), outline: at(f.outline) };
     const headCut = wholeHead(still) ? [] : ['his head is cut at the top of this moment of the clip'];
+    if (req.crops) {
+      candidates.push(...await drawCrops({ f, still, req, dir, avatar, checks, headCut, log }));
+      continue;
+    }
+    if (!f.cutout) throw new AppError('cover_frames_missing', 'Those covers were made as crops: they have no cut-out', { hint: 'Make new covers (untick "same frames").' });
+    const cutout = { file: at(f.cutout), outline: at(f.outline) };
     let letter = 0; // letters count the covers made, so a skipped look leaves no gap (1A, 1B …)
     for (const look of req.looks) {
       let made;
@@ -209,7 +254,7 @@ async function drawCovers({ frames, dir, req, take, avatar, from = null, log }) 
     }
   }
   if (!candidates.length) throw new AppError('cover_none', 'No cover could be drawn from this clip', { hint: 'The cover looks need a 1080×1920 portrait clip of him.' });
-  const manifest = { line: req.line, badge: req.badge, prop: req.prop, take, avatar, from, createdAt: new Date().toISOString(), frames, candidates };
+  const manifest = { line: req.line, badge: req.badge, prop: req.prop, take, avatar, from, ...(req.crops ? { crops: true } : {}), createdAt: new Date().toISOString(), frames, candidates };
   fs.writeFileSync(path.join(dir, 'covers.json'), JSON.stringify(manifest, null, 1));
   log(`${candidates.length} cover(s) ready to choose from`);
   return manifest;
@@ -219,8 +264,8 @@ async function drawCovers({ frames, dir, req, take, avatar, from = null, log }) 
  * New words (badge, picture, looks) on the frames of an earlier run `fromRun`: no Python and no cut-out, so it
  * takes seconds. The new run is its own folder; the frames stay where they were made.
  */
-export async function redrawCovers({ fromRun, dir, request, log = () => {} }) {
-  const req = coverRequest(request);
+export async function redrawCovers({ fromRun, dir, request, log = () => {}, checks = null }) {
+  coverRequest(request); // refuse a bad request before any file is read
   if (!RUN_NAME.test(String(fromRun ?? ''))) throw bad('Unknown set of covers');
   let source;
   try {
@@ -228,12 +273,13 @@ export async function redrawCovers({ fromRun, dir, request, log = () => {} }) {
   } catch {
     throw new AppError('cover_frames_missing', 'That set of covers is gone', { hint: 'Make new covers (untick "same frames").' });
   }
+  const req = coverRequest(source.crops === true ? { ...request, crops: true } : request); // a crops run is redrawn as crops
   if (!Array.isArray(source.frames) || !source.frames.length || !source.frames.every((f) => f && typeof f.still === 'string')) {
     throw new AppError('cover_frames_missing', 'Those covers were made before frames were kept', { hint: 'Make new covers once (untick "same frames"); later word changes are then quick.' });
   }
   const frames = source.frames.slice(0, 4).map((f, i) => ({ ...f, n: i + 1 }));
   log(`new words on the ${frames.length} frame(s) of ${fromRun}`);
-  return drawCovers({ frames, dir, req, take: source.take, avatar: Boolean(source.avatar), from: fromRun, log });
+  return drawCovers({ frames, dir, req, take: source.take, avatar: Boolean(source.avatar), from: fromRun, log, checks });
 }
 
 /** Every finished run of a render, newest first: [{ run, ...manifest }]. Unreadable runs are skipped. */
@@ -242,7 +288,7 @@ export function listCoverRuns(renderDir) {
   if (!fs.existsSync(root)) return [];
   // covers.json is the app's own file, but it is read as untrusted: the folder name wins, and only candidates in the
   // exact shape the app writes are listed (id, look, and the file name made from them).
-  const wellFormed = (c) => c && COVER_ID.test(String(c.id)) && COVER_LOOKS.includes(c.look) && c.file === `cover-${c.id}-${c.look}.png`;
+  const wellFormed = (c) => c && COVER_ID.test(String(c.id)) && KNOWN_LOOKS.includes(c.look) && c.file === `cover-${c.id}-${c.look}.png`;
   return fs.readdirSync(root).filter((n) => RUN_NAME.test(n)).sort().reverse().flatMap((run) => {
     try {
       const manifest = JSON.parse(fs.readFileSync(path.join(root, run, 'covers.json'), 'utf8'));

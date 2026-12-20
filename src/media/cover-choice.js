@@ -10,8 +10,9 @@ import { AppError, conflict, notFound } from '../core/errors.js';
 import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { nowIso, parseJson, sha256File } from '../core/util.js';
 import { presenterMode } from '../content/presenter.js';
+import { findAnswer, packageUnits } from '../content/hook-answer.js';
 import { recordPick } from '../ai-picks/store.js';
-import { COVER_ID, COVER_LOOKS, RUN_NAME, defaultRunners, listCoverRuns, makeCovers, newRunDir, redrawCovers } from './covers.js';
+import { COVER_ID, KNOWN_LOOKS, RUN_NAME, defaultRunners, listCoverRuns, makeCovers, newRunDir, redrawCovers } from './covers.js';
 import { ffmpeg } from './ffmpeg.js';
 import { lookFilter } from './look.js';
 
@@ -128,6 +129,19 @@ export function sourceForCover(db, render) {
 }
 
 /**
+ * The line of the video that answers its hook (src/content/hook-answer.js): what the cover's number is checked against, or null when
+ * the package has no hook or no line answers it (the number is then "not checked"). The eyes detector stays unset: that is the owner's call.
+ */
+function hookAnswerClaim(db, render) {
+  const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', render.version_id)?.package_json, null);
+  const hook = pkg?.hooks?.[pkg.recommendedHook ?? 0]?.text;
+  if (!hook) return null;
+  const units = packageUnits(pkg);
+  const answer = findAnswer(String(hook), units);
+  return units.find((u) => u.id === answer?.sceneId)?.text ?? null;
+}
+
+/**
  * Job content.covers: a new run folder of candidates for one render, from his original clip, or (`from`, a run
  * name) new words on the frames of that earlier run in seconds. A failed run leaves no half-made folder.
  */
@@ -145,10 +159,11 @@ export async function coverJob({ db, renderId, request, from = null, log = () =>
   // The render's look, as measured on its clip: the cover frames take the same curve (PLAYBOOK §19).
   const measured = parseJson(render.timings_json, {})?.look;
   const look = measured ? lookFilter(measured) : null;
+  const checks = { claim: hookAnswerClaim(db, render) }; // used only by crops; no detector is set (open question 3)
   try {
     const manifest = from
-      ? await redrawCovers({ fromRun: from, dir, request, log })
-      : await makeCovers({ take: source.take, takeName: source.name, dir, request, avatar: source.avatar, run: run ?? defaultRunners(), log, look });
+      ? await redrawCovers({ fromRun: from, dir, request, log, checks })
+      : await makeCovers({ take: source.take, takeName: source.name, dir, request, avatar: source.avatar, run: run ?? defaultRunners(), log, look, checks });
     return { renderId, run: name, covers: manifest.candidates.length };
   } catch (err) {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -162,7 +177,7 @@ export async function coverJob({ db, renderId, request, from = null, log = () =>
  */
 export function chosenCover(render) {
   const choice = parseJson(render?.cover_choice_json, null);
-  if (!choice || !RUN_NAME.test(String(choice.run ?? '')) || !COVER_ID.test(String(choice.id ?? '')) || !COVER_LOOKS.includes(choice.look)) return null;
+  if (!choice || !RUN_NAME.test(String(choice.run ?? '')) || !COVER_ID.test(String(choice.id ?? '')) || !KNOWN_LOOKS.includes(choice.look)) return null;
   const dir = realRenderDir(render?.dir);
   if (!dir) return null;
   const file = realFileIn(path.join(dir, 'covers'), path.join(dir, 'covers', choice.run, `cover-${choice.id}-${choice.look}.png`));
