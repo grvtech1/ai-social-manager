@@ -14,7 +14,7 @@ Open the full-screen editor from any rendered video via **Edit video** (`#/video
 2. **Captions (`?step=captions`):**
    - Switch **Layout** (`chunk` vs `kinetic-word` / `kinetic-phrase`), **Highlight style** (5 styles), font size, and drag **On-Canvas Position Handle** (`public/js/views/editor-canvas-overlay.js`).
    - Tune individual caption cues (`±0.1 s` nudges and text edits via `caption.override`), using the per-cue **Play** button (`data-cue-seek`) to jump the preview video directly to that cue's start time before applying.
-3. **Hook (`?step=hook`):** Pick or switch opening 3-second hook variants (`public/js/views/studio-hooks.js`, `src/content/hook-choice.js`).
+3. **Hook (`?step=hook`):** Pick or switch opening 3-second hook variants (`public/js/views/studio-hooks.js`, `src/content/hook-choice.js`). Picking a different hook makes a new version (an approval is revoked) and records it as his choice with the scene that answers it (`hookChoice`, `src/content/hook-answer.js`); picking the hook already in use does nothing (no version, no record). An edit that removes the answering scene flags the choice `payoff_deleted` and leaves the hook as he set it. Undo of an AI hook pick counts as his pick.
 4. **Sounds (`?step=sounds`):**
    - Configure background music track, mute toggle, level (dB), fade-in/out (`0–5 s`), auto-ducking, and SFX on cuts (`public/js/views/studio-editroom.js` / `editor-workspace-step.js`; Settings link goes to `#/settings/voice?tab=sound` in v2, `#/setup` in v1).
    - **Voice Audition (`src/content/voice-candidates.js`, `src/content/voice-pick.js`):** Play and compare candidate TTS takes per narration unit and click **Use this** (`voice.pick`).
