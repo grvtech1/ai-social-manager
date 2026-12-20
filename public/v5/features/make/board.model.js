@@ -88,7 +88,7 @@ function cardOf(state, line) {
     lookLabel: look?.name ?? M.lookNone,
     previewOnly: look?.previewOnly === true,
     sourceCheck: line.evidence?.status === 'source_check', // his look on a real demo step: kept, with a warning
-    fresh: kind === 'ready' && line.look === '3d' && ['stale', 'unverified'].includes(shot?.fresh) ? shot.fresh : null, // the preview stays either way
+    fresh: kind === 'ready' && line.look === '3d' && ['stale', 'unverified'].includes(shot?.fresh) && shot?.master?.state !== 'saved' ? shot.fresh : null, // the preview stays either way; a saved shot says its own state instead (shot.model.js fullShot)
     tag: look?.tag ?? '',
     lookCls: line.look ? `lk-${line.look}` : 'lk-none',
     kind,
@@ -144,8 +144,8 @@ export function segments(state) {
   }));
 }
 
-/** The page polls only while a shot is waiting in the queue or being made. */
-export const hasActiveShot = (state) => shotCards(state).some((c) => ACTIVE.has(c.kind));
+/** The page polls only while a shot is waiting in the queue or being made (a 3D line's full-size shot too, whatever its preview says). */
+export const hasActiveShot = (state) => shotCards(state).some((c) => ACTIVE.has(c.kind)) || state.shots.some((s) => ACTIVE.has(s.master?.state));
 
 /** The numbers of the shots that are not ready (Next: Post names them). */
 export const notReadyNumbers = (state) => shotCards(state).filter((c) => c.kind !== 'ready').map((c) => c.n);

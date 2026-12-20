@@ -7,12 +7,14 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { sha256 } from '../src/core/util.js';
 import { prepare, stableReelId } from '../src/jobs/engine-reels.js';
 import { addEvent, claimNext, enqueue } from '../src/jobs/queue.js';
 import { adapterFor, makesNow, shotStatus, startShot } from '../src/looks/shot-render.js';
 import { lineHash } from '../src/looks/text-hash.js';
 import { DISCLOSURE } from '../src/web/engine-reels-support.js';
 import { setupScript } from './looks-make-helpers.js';
+import { finishMaster, finishPreview, queueShotJob, setStatus, world3d } from './looks-master-helpers.js';
 
 function world(t) {
   const f = setupScript();
@@ -179,4 +181,112 @@ test('start with no reels folder set is refused in plain words and queues nothin
 test('samples: the finished engine previews of the history are the 3D samples', (t) => {
   const w = world(t);
   assert.deepEqual(adapterFor('3d').samples(w.db), []);
+});
+
+// ---- S4a (C1): a line can have a preview job AND a master job; each is read on its own ------------------------------------------------------------
+// Assumption: the adapter's status takes the mode in `known`: adapterFor('3d').status(db, shot, { mode: 'master' }); with no mode it reads the preview
+// (shotStatus(db, shot), the existing tests above, stays exactly as it is). The mode filter is `jobOf`'s (plan C1, "jobOf mode filter").
+
+const masterStatus = (w, lineId = 's1') => adapterFor('3d').status(w.db, w.shot(lineId), { mode: 'master' });
+const previewStatus = (w, lineId = 's1') => shotStatus(w.db, w.shot(lineId));
+
+test('start with { master: true } queues ONE master job for the spec of the preview: no range, one attempt, the server\'s disclosure flags, whatever the caller passes', (t) => {
+  const w = world3d(t);
+  const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
+  finishPreview(w, preview);
+  const started = startShot(w.ctx, w.shot('s1'), { seconds: 1, master: true, disclosureProfile: { aiTwin: true, animated: false }, mode: 'preview', range: { start: 1, end: 2 } });
+  assert.deepEqual([started.state, started.runRef], ['queued', started.job.id]);
+  assert.ok(Object.isFrozen(started));
+  const row = w.db.get('SELECT * FROM jobs WHERE id = ?', started.job.id);
+  // The master records the sha256 of its spec file and the length of its shot as they are NOW: saving the shot later uses these, not the file.
+  assert.deepEqual(JSON.parse(row.payload_json), {
+    projectDir: preview.projectDir, specFile: preview.specFile, mode: 'master', contentId: w.item.id, disclosureProfile: DISCLOSURE,
+    specSha256: sha256(fs.readFileSync(preview.specFile)), specSeconds: 1,
+  });
+  assert.equal(row.max_attempts, 1, 'a master is not run again by itself');
+  assert.equal(w.db.get("SELECT max_attempts AS n FROM jobs WHERE id = ?", preview.job.id).n, 6, 'the preview keeps its six');
+});
+
+test('guard (green before and after): a master asks for no more than a preview does: a full queue is a wait, not a failure', (t) => {
+  const w = world3d(t);
+  for (let i = 0; i < 3; i += 1) enqueue(w.db, { type: 'engine.reels', payload: { projectDir: `p${i}`, specFile: `s${i}`, mode: 'preview' } });
+  const started = startShot(w.ctx, w.shot('s1'), { seconds: 1, master: true });
+  assert.deepEqual([started.state, started.runRef, started.job], ['wait', null, null]);
+  assert.equal(rows(w.db).length, 3, 'nothing was queued');
+});
+
+test('a line with a succeeded preview and a NEWER succeeded master: the preview status reads the preview, the master status reads the master, and neither reports "gone" for the other', async (t) => {
+  const w = world3d(t);
+  const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
+  finishPreview(w, preview);
+  const master = queueShotJob(w, { mode: 'master', status: 'queued' });
+  w.db.run("UPDATE jobs SET created_at = ? WHERE id = ?", new Date(Date.now() + 5000).toISOString(), master.job.id); // the master is the newest row of the line
+  await finishMaster(w, master);
+  const p = previewStatus(w);
+  assert.deepEqual([p.state, p.previewUrl, p.seconds], ['ready', `/api/engine-reels/preview/${preview.job.id}`, 1], 'the preview is still the preview');
+  const m = masterStatus(w);
+  assert.equal(m.state, 'ready');
+  assert.equal(m.bytes, JSON.parse(w.db.get('SELECT result_json FROM jobs WHERE id = ?', master.job.id).result_json).bytes, 'the master carries its size');
+  assert.ok(!m.previewUrl, 'a master has no preview address');
+  assert.equal(m.error, null);
+});
+
+test('a master status of a line with only a preview is "none"; a preview status of a line with only a master is "none"', async (t) => {
+  const onlyPreview = world3d(t);
+  finishPreview(onlyPreview, queueShotJob(onlyPreview, { mode: 'preview', status: 'succeeded' }));
+  assert.equal(masterStatus(onlyPreview).state, 'none', 'the preview is not a master');
+  assert.equal(previewStatus(onlyPreview).state, 'ready');
+  const onlyMaster = world3d(t);
+  const entry = queueShotJob(onlyMaster, { mode: 'master', status: 'queued' });
+  await finishMaster(onlyMaster, entry);
+  assert.equal(previewStatus(onlyMaster).state, 'none', 'the master is not a preview');
+  assert.equal(masterStatus(onlyMaster).state, 'ready');
+});
+
+test('master status follows its own row: queued with its place, making with the engine percent, paused, failed with plain words; a cancelled master is not a shot', (t) => {
+  const w = world3d(t);
+  finishPreview(w, queueShotJob(w, { mode: 'preview', status: 'succeeded' }));
+  const other = enqueue(w.db, { type: 'engine.reels', payload: { projectDir: 'x', specFile: 'y', mode: 'preview', contentId: 'cnt_other' }, priority: 1, runAfter: new Date(Date.now() - 5000).toISOString() });
+  const { job } = startShot(w.ctx, w.shot('s1'), { seconds: 1, master: true });
+  const queued = masterStatus(w);
+  assert.deepEqual([queued.state, queued.position], ['queued', 2]);
+  assert.equal(previewStatus(w).state, 'ready', 'the preview does not change with the master');
+  w.db.run("UPDATE jobs SET status = 'succeeded' WHERE id = ?", other.id);
+  assert.equal(claimNext(w.db, 'w', 60_000).id, job.id);
+  addEvent(w.db, job.id, 'info', 'Rendering', { progress: { done: 1, toRender: 4, percent: 25 } });
+  const making = masterStatus(w);
+  assert.deepEqual([making.state, making.progress, making.position], ['making', 25, null]);
+  w.db.run("UPDATE jobs SET status = 'paused' WHERE id = ?", job.id);
+  assert.deepEqual([masterStatus(w).state, masterStatus(w).position], ['paused', null]);
+  w.db.run("UPDATE jobs SET status = 'failed', last_error = ? WHERE id = ?", `Not enough free space on D: (300 MB free). See ${w.root}${path.sep}x.log`, job.id);
+  const failed = masterStatus(w);
+  assert.equal(failed.state, 'failed');
+  assert.match(failed.error.message, /Not enough free space/);
+  assert.doesNotMatch(failed.error.message, /[A-Za-z]:[\\/]/);
+  assert.ok(failed.error.fix.length > 5);
+  w.db.run("UPDATE jobs SET status = 'cancelled' WHERE id = ?", job.id);
+  assert.equal(masterStatus(w).state, 'none');
+  assert.equal(previewStatus(w).state, 'ready');
+});
+
+test('a master whose file is gone from the scratch folder is "gone", as a preview whose file is gone', async (t) => {
+  const w = world3d(t);
+  const entry = queueShotJob(w, { mode: 'master', status: 'queued' });
+  await finishMaster(w, entry, { file: 'none' });
+  const m = masterStatus(w);
+  assert.equal(m.state, 'gone');
+  assert.ok(m.error && m.error.message.length > 5);
+});
+
+test('the start guard looks at both modes: while a master of the line is queued, running or paused, another start is 409 shot_job_exists (not the queue\'s engine_job_exists); after it ended the line may start again', (t) => {
+  for (const status of ['queued', 'running', 'paused']) {
+    const w = world3d(t);
+    const master = queueShotJob(w, { mode: 'master', status });
+    assert.throws(() => startShot(w.ctx, w.shot('s1'), { seconds: 1 }), (e) => e.code === 'shot_job_exists' && e.status === 409 && e.message === 'This shot is already being made.' && e.hint === 'Wait for it to finish.' && e.details.jobId === master.job.id, status);
+    assert.throws(() => startShot(w.ctx, w.shot('s1'), { seconds: 1, master: true }), (e) => e.code === 'shot_job_exists' && e.details.jobId === master.job.id, `${status} master`);
+    assert.equal(rows(w.db).length, 1, `${status}: nothing was queued`);
+  }
+  const w = world3d(t);
+  queueShotJob(w, { mode: 'master', status: 'failed' });
+  assert.equal(startShot(w.ctx, w.shot('s1'), { seconds: 1 }).state, 'queued');
 });

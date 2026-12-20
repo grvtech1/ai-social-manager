@@ -43,6 +43,11 @@ export const makeApi = (api) => Object.freeze({
     const said = typeof shot === 'string' ? shot.trim() : '';
     return api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/remake`, { ...(look ? { look } : {}), ...(said ? { shot: said } : {}), ...withVersion(versionId) });
   },
+  // The full-size 3D shot (P06 C1; laptop only, behind Settings, Reel engine, "Save finished 3D shots"). Makes it for the line: no version, no approval change.
+  // Answer: { shot, job: { id, status } } when queued, or { shot: { state: 'wait' }, job: null, wait: { message, fix } } when the engine's queue is full.
+  master: (id, lineId, versionId = null) => api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/master`, withVersion(versionId)),
+  // Saves that finished full-size shot (the job that made it) to the line. Answer: { assetId, state: 'saved', next }.
+  promote: (id, lineId, { versionId = null, jobId = null } = {}) => api('POST', `/api/content/${enc(id)}/shots/${enc(lineId)}/promote`, { ...withVersion(versionId), ...(jobId ? { jobId } : {}) }),
   // Next: Post. Puts the looks into the video as ONE new version and queues its render. The server asks first when the video is
   // approved or scheduled (409 needs_confirm); the same call with confirm:true goes on. Answer: { versionId, job }.
   apply: (id, { lines = [], confirm = false, versionId = null } = {}) => api('POST', `/api/content/${enc(id)}/looks/apply`, { revs: revsOf(lines), ...(confirm ? { confirm: true } : {}), ...withVersion(versionId) }),

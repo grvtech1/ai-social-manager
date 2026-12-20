@@ -2,6 +2,9 @@
 // touches an approval.
 //   POST /api/content/:id/shots/:lineId/remake            { look?, shot?, versionId } -> 202 { shot, job } (200 { shot, job: null } for Your face and Text card)
 //                                                          `shot` = what an AI clip shows, when the script has not written it (cleanShot checks it)
+//   POST /api/content/:id/shots/:lineId/master            { versionId } -> 202 { shot, job } (200 { shot, job: null, wait } when the engine queue is full): the full-size 3D shot (P06 C1)
+//   POST /api/content/:id/shots/:lineId/promote           { versionId, jobId } -> { assetId, state: 'saved', next }: saves that finished master to the line (P06 C1)
+//                                                          both are behind the switch engineReels.shotPromotion (409 promotion_off while it is off), laptop only
 //   GET  /api/content/:id/shots/:lineId/preview?look=     the picture of a made shot (phone allowed: it only reads); Paper drawing: the line's still in the reels folder
 //   GET  /api/content/:id/clips/:assetId                  the made AI clip (an ai_video of this video, an MP4 inside the uploads folder)
 // Remake is the laptop's job (src/web/phone.js blocks it; checked here too). CSRF and the { ok, data, error } envelope come from the
@@ -14,7 +17,8 @@ import { LOOK_KEYS, isLook } from '../looks/catalog.js';
 import { findRisoStill } from '../looks/adapters/riso-still.js';
 import { clipPath } from '../looks/clip-files.js';
 import { findPreview, previewsRoot } from '../looks/preview-files.js';
-import { remakeShot } from '../looks/remake-service.js';
+import { masterShot, remakeShot } from '../looks/remake-service.js';
+import { assertPromotionOn, promoteShot } from '../looks/shot-promote.js';
 import { ok, readJson, serveFile, sniffMedia } from './http.js';
 import { reelsProjectsRoot } from './reels-paths.js';
 
@@ -25,6 +29,9 @@ const SHOT_TEXT_MAX = 1000; // a sane size for the body; the real rules (length,
 
 // versionId = GET Make's versionId; optional here so an older page is told to reload (409 from remakeShot), never served.
 const RemakeBody = z.object({ look: z.enum(LOOK_KEYS).optional(), shot: z.string().max(SHOT_TEXT_MAX).optional(), versionId: z.string().regex(ID).optional() }).strict();
+
+const MasterBody = z.object({ versionId: z.string().regex(ID) }).strict();
+const PromoteBody = z.object({ versionId: z.string().regex(ID), jobId: z.string().regex(ID) }).strict();
 
 const idOf = (id) => {
   if (!ID.test(id)) throw invalid('That is not a video of this app.');
@@ -38,6 +45,17 @@ const lineOf = (lineId) => {
 const laptopOnly = (req) => {
   if (req.viaPhone) throw new AppError('laptop_only', 'Shots are made at the laptop: the next render needs your attention there', { status: 403 });
 };
+
+// The master and promote routes: the sentence and the hint of their PHONE_BLOCKED entry (src/web/phone.js), so the answer is the same either way.
+const laptopOnlyForMaster = (req) => {
+  if (req.viaPhone) throw new AppError('laptop_only', 'Make and save shots at the laptop.', { status: 403, hint: 'Open the app on the laptop.' });
+};
+
+function parseBody(schema, raw) {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw invalid('Send the version of the script the screen showed (and, to save, the job).', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+  return Object.freeze({ ...parsed.data });
+}
 
 function parseRemake(raw) {
   const parsed = RemakeBody.safeParse(raw);
@@ -91,6 +109,25 @@ export function registerShotsMake(router, { db, getSettings, secrets, log }, { r
     const body = parseRemake(await readJson(req, BODY_LIMIT));
     const done = await remakeShot(ctx(), id, lineId, body, { checks: checksNow(), deps: reads });
     ok(res, done.data, done.status);
+  });
+
+  router.post('/api/content/:id/shots/:lineId/master', async (req, res, { id, lineId }) => {
+    laptopOnlyForMaster(req);
+    idOf(id);
+    lineOf(lineId);
+    assertPromotionOn(getSettings()); // before anything is read or queued
+    const body = parseBody(MasterBody, await readJson(req, BODY_LIMIT));
+    const done = await masterShot(ctx(), id, lineId, body, { checks: checksNow(), deps: reads });
+    ok(res, done.data, done.status);
+  });
+
+  router.post('/api/content/:id/shots/:lineId/promote', async (req, res, { id, lineId }) => {
+    laptopOnlyForMaster(req);
+    idOf(id);
+    lineOf(lineId);
+    assertPromotionOn(getSettings());
+    const { versionId, jobId } = parseBody(PromoteBody, await readJson(req, BODY_LIMIT));
+    ok(res, await promoteShot(ctx(), id, lineId, { versionId, jobId }));
   });
 
   router.get('/api/content/:id/shots/:lineId/preview', (req, res, { id, lineId }, url) => {

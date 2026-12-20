@@ -189,9 +189,12 @@ const PHONE_BLOCKED = [
   // [\s\S], not `.`: a line break at the end of a decoded line id must not hide the path from the rule.
   [/^\/api\/content\/[^/]+\/looks(\/[\s\S]*)?$/, 'write'],
   // P1D: making one shot again starts a page capture (and later a render) on the laptop. Looking at its picture is fine.
-  [/^\/api\/content\/[^/]+\/shots\/[^/]+\/remake$/, 'write'],
+  // PS0: an optional third element is the route's own sentence (the 403 then also carries the hint "Open the app on the laptop.").
+  [/^\/api\/content\/[^/]+\/shots\/[^/]+\/remake$/, 'write', 'Shots are made at the laptop: the next render needs your attention there.'],
+  // P06 C1: making a full-size shot and saving it to a line are the laptop's too (the Make screen on the phone only reads them).
+  [/^\/api\/content\/[^/]+\/shots\/[^/]+\/(?:master|promote)$/, 'write', 'Make and save shots at the laptop.'],
   // P1B: Undo of an AI pick can make a new version (a hook) or change the cover: at the laptop.
-  [/^\/api\/ai-picks\/[^/]+\/undo$/, 'write'],
+  [/^\/api\/ai-picks\/[^/]+\/undo$/, 'write', 'Undo is done at the laptop: it can change the script or the cover, and the next render needs your attention there.'],
   // Cold-open choice: a new version (it cancels an approval): at the laptop.
   [/^\/api\/content\/[^/]+\/cold-open$/, 'write'],
   // Making the Facebook cut runs ffmpeg here; imported renders can only be fixed on the laptop.
@@ -255,9 +258,13 @@ export function createRefusalAudit(db, { now = Date.now, windowMs = 60_000, maxK
 // reference clip (which lives on the laptop's disk only) or run the IndicF5 kernel against it.
 // reels.render: accesses local project folder + voice files; runs HyperFrames locally.
 export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'content.edit_propose', 'aiclips.dispatch', 'screen.analyze', 'voice.transliterate', 'voice.dispatch', 'voice.poll', 'fullai.next', 'reels.render', 'engine.reels' /* R3-PORT */, 'riso.voice.dispatch', 'riso.voice.poll', 'riso.voice.collect', 'riso.timeline', 'riso.stills', 'riso.from_content', 'riso.pick', 'riso.render', 'riso.gate', 'shot.render' /* P1D: a page capture */]);
-export function phoneBlocked(method, pathname) {
+/** The first PHONE_BLOCKED entry that refuses this request from a phone ([re, kind] or [re, kind, sentence]), or null. */
+export function phoneBlockEntry(method, pathname) {
   const write = !['GET', 'HEAD'].includes(method);
-  return PHONE_BLOCKED.some(([re, kind]) => re.test(pathname) && (kind === 'any' || (kind === 'write' && write) || (kind === 'delete' && method === 'DELETE')));
+  return PHONE_BLOCKED.find(([re, kind]) => re.test(pathname) && (kind === 'any' || (kind === 'write' && write) || (kind === 'delete' && method === 'DELETE'))) ?? null;
+}
+export function phoneBlocked(method, pathname) {
+  return Boolean(phoneBlockEntry(method, pathname));
 }
 
 // ---- Tailscale (the CLI that ships with it; never a shell) ----

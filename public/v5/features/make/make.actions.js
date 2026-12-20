@@ -5,7 +5,7 @@
 import { STRINGS, fmt } from '../../strings/en.js';
 import { createQueue } from '../edit/edit.queue.js';
 import { errorParts } from './make.api.js';
-import { heavyNotMade } from './board.model.js';
+import { heavyNotMade, shotOf } from './board.model.js';
 import { nextState } from './next.model.js';
 import { withRecapture } from './recapture.model.js';
 import { selectedLine, sideButtons } from './shot.model.js';
@@ -95,6 +95,20 @@ function shotActions(ctx, run, undoPick) {
     sent(lineId, answer, words);
     ctx.set({ wait: waitOf(lineId, answer) });
   }, () => ({ remaking: lineId, wait: null, ...unmarked(ctx, lineId) }));
+  /**
+   * The full-size 3D shot (P06 C1). A full queue comes back as the same wait as Make it again. The job's id is remembered from the answer that
+   * queued it, for Save this shot: the read carries it too (shot.master.jobId) and wins. A save the server took is remembered for this visit.
+   */
+  const remembered = (lineId, answer) => (typeof answer?.job?.id === 'string' ? { masterJobs: { ...ctx.ui.masterJobs, [lineId]: answer.job.id } } : {});
+  const master = (lineId) => run('shot', `master:${lineId}`, async () => {
+    const answer = await ctx.calls.master(ctx.id, lineId, ctx.state.versionId);
+    ctx.set({ wait: waitOf(lineId, answer), ...remembered(lineId, answer), savedNow: (ctx.ui.savedNow ?? []).filter((id) => id !== lineId) });
+  }, () => ({ wait: null }));
+  const promote = (lineId) => run('shot', `promote:${lineId}`, async () => {
+    const jobId = shotOf(ctx.state, lineId, '3d')?.master?.jobId ?? ctx.ui.masterJobs?.[lineId] ?? null;
+    const answer = await ctx.calls.promote(ctx.id, lineId, { versionId: ctx.state.versionId, jobId });
+    if (answer?.state === 'saved') ctx.set({ savedNow: [...new Set([...(ctx.ui.savedNow ?? []), lineId])] });
+  });
   function sideUndo() {
     const l = selected();
     const b = sideButtons(ctx.state, l, ctx.ui.session).undo;
@@ -106,7 +120,7 @@ function shotActions(ctx, run, undoPick) {
       ctx.set(withSession(ctx, { changes: ctx.ui.session.changes.filter((_, k) => k !== at) }));
     });
   }
-  return { pickLook, remake, typeShot, discardShotDraft, sideUndo };
+  return { pickLook, remake, master, promote, typeShot, discardShotDraft, sideUndo };
 }
 
 /** The whole video: Mix, One look, Undo of a pick, Make the rest, Pick looks for lines with none. */

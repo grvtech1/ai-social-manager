@@ -475,6 +475,7 @@
     "minFreeDiskMB": 600,
     "minFreeMemoryMB": 3000,
     "cacheMaxMB": 400,
-    "lockWaitMinutes": 5
+    "lockWaitMinutes": 5,
+    "shotPromotion": false
   }
 }

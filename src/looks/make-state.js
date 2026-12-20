@@ -175,6 +175,7 @@ export async function makeState(ctx, contentId, { canWrite, checks, deps }) {
     state: screenState(view, pkg),
     madeAs: view.madeAs,
     canWrite: view.canWrite,
+    shotPromotion: ctx.settings?.engineReels?.shotPromotion === true, // the switch for saving a full-size 3D shot (default off): the screen shows its buttons only when on
     seconds: board.seconds,
     unplanned: view.unplanned,
     pickId: undoablePick(ctx, contentId),

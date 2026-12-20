@@ -2,6 +2,7 @@
 // each refusal says what to do. Your face and Text card are ready at once (no job, no cost); Real screen queues one shot.render job.
 // Nothing here adds a version, changes a look, takes an approval back or records a pick: a remake only adds a job row.
 //   remakeShot(ctx, contentId, lineId, { look? }, { checks, deps }) -> { status: 200 | 202, data: { shot, job } }
+//   masterShot(ctx, contentId, lineId, { versionId }, { checks, deps }) -> the same, for the full-size picture of a 3D shot (see below)
 // 404 unknown video or line; 409 not_make_video / no script, no_look, look_unavailable, shot_job_exists, shot_queue_full, remake_cap, clip_limit (a third AI clip line), clip_run_active (one AI clip at a time),
 // capture_required (a demo step with no proof of its own), plays_recording (Real screen on a line that plays his recording).
 import { AppError, conflict, notFound } from '../core/errors.js';
@@ -46,11 +47,15 @@ function load(db, shot) {
   return withThreeD(db, shot, { active, waiting: waiting + clips.waiting, remade: remade + clips.made });
 }
 
-/** The 3D previews of this video (engine.reels jobs) count like shot jobs: a job made since this version of the script was written is of this version. */
+/**
+ * The 3D previews of this video (engine.reels jobs) count like shot jobs: a job made since this version of the script was written is of this version.
+ * A full-size shot (a master) is not made again, so it is not counted in the waiting or remade caps; but a line has one active job in either mode.
+ */
 function withThreeD(db, shot, { active, waiting, remade }) {
   const since = db.get('SELECT created_at FROM content_versions WHERE id = ?', shot.versionId)?.created_at ?? '';
-  const heavy = threeDJobs(db, shot.contentId).map((j) => ({ ...j, ...j.row }));
-  const activeThree = shot.look === '3d' ? heavy.find((j) => j.lineId === shot.lineId && ['queued', 'running', 'paused'].includes(j.status)) : null;
+  const jobs = threeDJobs(db, shot.contentId).map((j) => ({ ...j, ...j.row, mode: j.mode }));
+  const heavy = jobs.filter((j) => j.mode === 'preview');
+  const activeThree = shot.look === '3d' ? jobs.find((j) => j.lineId === shot.lineId && ['queued', 'running', 'paused'].includes(j.status)) : null;
   return {
     active: active ?? activeThree,
     waiting: waiting + heavy.filter((j) => j.status === 'queued' || j.status === 'running').length,
@@ -159,5 +164,35 @@ export async function remakeShot(ctx, contentId, lineId, body, { checks, deps })
     // The engine's queue is full (3D): a wait, not a failure. Nothing was queued; the same press may be tried again.
     if (!started.job) return { status: 200, data: { shot: { lineId, look, state: started.state, position: null, ahead: [] }, job: null, wait: started.wait } };
     return { status: 202, data: { shot: summary(db, shot), job: { id: started.job.id, status: started.job.status } } };
+  });
+}
+
+/**
+ * The full-size picture (a master) of a 3D shot: what POST /api/content/:id/shots/:lineId/master does (P06 C1). The checks of "Make it again" that apply
+ * (the line and the version are the ones the screen showed, the 3D look can be made now), then one engine.reels job in master mode. The rules of a remake that
+ * count shots (the waiting and the made-again caps) do not apply: a master is not a shot made again. A line still has one active job in either mode
+ * (shot_job_exists). Returns the same { status, data } as remakeShot; `shot` is the MASTER's own state.
+ */
+export async function masterShot(ctx, contentId, lineId, body, { checks, deps }) {
+  const { db } = ctx;
+  scriptVersion(db, contentId);
+  const { view, pkg, versionId, availability } = await readEnvironment(ctx, contentId, { canWrite: true, checks, deps });
+  const index = view.lines.findIndex((l) => l.lineId === lineId);
+  if (index < 0) throw notFound('Shot');
+  const line = view.lines[index];
+  assertUnmovedLine(ctx, contentId, { line, versionId });
+  if (line.look !== '3d') throw refuse('look_not_3d', 'Only a 3D shot can be made full size.', 'Pick the 3D look for this shot first.');
+  const entry = adapterFor('3d').available({ availability });
+  if (entry.available !== true) throw unavailable('3d', entry);
+  assertSeenVersion(currentVersion(db, contentId), body.versionId);
+  assertProof(lineEvidence(db, { contentId, pkg, lines: view.lines }).get(lineId), { look: '3d', n: line.n }); // a demo step with no proof of its own gets no shot, as in Make it again
+  const shot = { contentId, versionId: body.versionId, lineId, look: '3d', textHash: lineHash(line.narration) };
+  return db.tx(() => {
+    assertSeenVersion(currentVersion(db, contentId), body.versionId);
+    const { seconds } = lineTiming(view, voiceOf(db, ctx.dataDir, contentId, pkg), index); // the length the preview had: the same board length
+    const started = startShot(ctx, shot, { seconds, master: true });
+    if (!started.job) return { status: 200, data: { shot: { lineId, look: '3d', state: started.state, position: null, ahead: [] }, job: null, wait: started.wait } };
+    const { state, position, ahead } = adapterFor('3d').status(db, shot, { mode: 'master' });
+    return { status: 202, data: { shot: { lineId, look: '3d', state, position, ahead }, job: { id: started.job.id, status: started.job.status } } };
   });
 }

@@ -5,7 +5,7 @@ import { pipeline } from 'node:stream';
 import zlib from 'node:zlib'; // R4-V2 F1
 import { AppError, toErrorPayload } from '../core/errors.js';
 import { SESSION_COOKIE, isPublicPath, readCookie, safeEqual } from './session.js';
-import { PHONE_COOKIE, isPhonePublicPath, phoneBlocked } from './phone.js';
+import { PHONE_COOKIE, isPhonePublicPath, phoneBlockEntry } from './phone.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
@@ -329,7 +329,9 @@ export function createGuard({ port, csrfToken, sessionKey, phone = null }) {
       throw new AppError('bad_host', 'Requests must use http://127.0.0.1 or http://localhost', { status: 403 });
     }
     if (viaPhone) {
-      if (phoneBlocked(req.method, pathname)) throw new AppError('laptop_only', 'Do this on the laptop: a phone cannot change secrets, settings, accounts, Telegram, sources, backups or pairing', { status: 403 });
+      const blocked = phoneBlockEntry(req.method, pathname);
+      if (blocked?.[2]) throw new AppError('laptop_only', blocked[2], { status: 403, hint: 'Open the app on the laptop.' });
+      if (blocked) throw new AppError('laptop_only', 'Do this on the laptop: a phone cannot change secrets, settings, accounts, Telegram, sources, backups or pairing', { status: 403 });
       if (!isPhonePublicPath(pathname) && !phone.check(readCookie(req, PHONE_COOKIE), req.headers['tailscale-user-login'])) {
         throw new AppError('phone_unpaired', 'Pair this phone first: on the laptop open Setup → Phone and type the code here', { status: 401 });
       }

@@ -28,7 +28,7 @@ const pick = (f, id, look) => setOwnerLook(f.ctx, f.item.id, id, { look, rev: 0 
 test('the answer has the keys the Make screen reads, for a scripted video', async () => {
   const f = setupScript();
   const d = await state(f);
-  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
+  assert.deepEqual(Object.keys(d).sort(), ['availability', 'canWrite', 'capabilities', 'estimates', 'item', 'lines', 'looks', 'madeAs', 'pickId', 'queue', 'seconds', 'shotPromotion', 'shots', 'state', 'unplanned', 'versionId', 'voice']);
   assert.equal(d.state, 'ready');
   assert.deepEqual(d.item, { id: f.item.id, title: f.pkg.topic.title, lang: f.pkg.language, state: 'scripted', approved: false, scheduled: false });
   assert.equal(d.madeAs, 'face');
@@ -443,4 +443,18 @@ test('long3d (P01): with a measured voice the flag follows the measured length, 
   assert.ok(d.lines.at(-1).end - d.lines.at(-1).start < 15);
   assert.deepEqual(d.lines.at(-1).timing, { basis: 'measured', seconds: 3 }, 'one length for the board, the 3D check and the job');
   assert.equal(d.lines.at(-1).long3d, false, 'long by the script pace, but the voice says 3 s');
+});
+
+// ---- S4a (C1): the switch the Make screen reads, beside canWrite ----
+
+test('shotPromotion is false unless the switch engineReels.shotPromotion is exactly true; the phone reads it too', async () => {
+  const f = setupScript();
+  const withSwitch = (value) => ({ ...f, ctx: { ...f.ctx, settings: { ...f.ctx.settings, engineReels: { ...f.ctx.settings.engineReels, shotPromotion: value } } } });
+  assert.equal((await state(f)).shotPromotion, false, 'not set: off');
+  assert.equal((await state(withSwitch(true))).shotPromotion, true);
+  for (const value of [false, 'yes', 1, null, undefined]) assert.equal((await state(withSwitch(value))).shotPromotion, false, String(value));
+  const noBlock = { ...f, ctx: { ...f.ctx, settings: { ...f.ctx.settings, engineReels: undefined } } };
+  assert.equal((await state(noBlock)).shotPromotion, false, 'no engine block at all');
+  const phone = await state(withSwitch(true), { canWrite: false });
+  assert.deepEqual([phone.canWrite, phone.shotPromotion], [false, true]);
 });

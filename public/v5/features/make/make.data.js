@@ -4,6 +4,7 @@ import { LOOKS } from '../home/home.model.js';
 import { STRINGS } from '../../strings/en.js';
 import { ownPath } from '../../core/own-path.js';
 import { APPLY_LOOKS } from './next.model.js';
+import { failureOf } from './master-failure.js';
 
 const KNOWN = new Set(LOOKS.map((l) => l.key));
 const SHOT_STATES = new Set(['none', 'queued', 'making', 'paused', 'ready', 'failed', 'gone']);
@@ -116,6 +117,23 @@ const errorOf = (e) => (e && typeof e === 'object' ? Object.freeze({ message: te
 
 const aheadOf = (a) => Object.freeze({ type: text(a?.type), contentId: text(a?.contentId), lineId: orNull(a?.lineId) });
 
+/**
+ * P06 C1, a 3D shot only. `master` = the full-size shot { state, position, progress, bytes, error: { why } | null, jobId } (sent while the switch is on; a
+ * damaged one is "none"); the engine's own failure text is kept as a reason (master-failure.js), never as text. `saved` = the reader's verdict
+ * { verdict, reason } of the shot saved for the line (sent whenever the line has one). Neither is sent when there is nothing to say: null.
+ */
+const MASTER_STATES = new Set([...SHOT_STATES, 'saved']);
+const VERDICTS = new Set(['verified', 'unverified', 'stale', 'gone']);
+const masterOf = (m) => (m && typeof m === 'object' && !Array.isArray(m) ? Object.freeze({
+  state: MASTER_STATES.has(m.state) ? m.state : 'none',
+  position: int(m.position, null),
+  progress: num(m.progress) !== null && m.progress <= 100 ? Math.round(m.progress) : null,
+  bytes: num(m.bytes),
+  error: m.error && typeof m.error === 'object' ? Object.freeze({ why: failureOf(m.error) }) : null,
+  jobId: idOk(m.jobId) ? m.jobId : null, // the job to save; the answer that queued the shot also carries it (make.actions.js)
+}) : null);
+const savedOf = (v) => (VERDICTS.has(v?.verdict) ? Object.freeze({ verdict: v.verdict, reason: orNull(v.reason) }) : null);
+
 const shotOf = (s) => Object.freeze({
   lineId: s.lineId,
   look: s.look,
@@ -131,6 +149,8 @@ const shotOf = (s) => Object.freeze({
   reason: text(s.reason),
   fresh: FRESH.has(s.fresh) ? s.fresh : null, // a ready 3D shot only: 'stale' = made for the same words at another length (the preview stays)
   needsShot: s.needsShot === true, // an AI clip line the script wrote no shot for: the screen asks him what the clip shows
+  master: s.look === '3d' ? masterOf(s.master) : null,
+  saved: s.look === '3d' ? savedOf(s.saved) : null,
 });
 
 const estimateOf = (e) => Object.freeze({
@@ -203,6 +223,7 @@ export function fromMake(data, { estimates = null, preflight = undefined } = {})
     state: SCREEN_STATES.has(d.state) ? d.state : lines.length ? 'ready' : 'no_lines',
     madeAs: d.madeAs === 'face' ? 'face' : 'ai',
     canWrite: d.canWrite === true,
+    shotPromotion: d.shotPromotion === true, // Settings, Reel engine, "Save finished 3D shots": the full-size shot is drawn only while it is on
     seconds: num(d.seconds),
     unplanned: int(d.unplanned, lines.filter((l) => !l.look).length),
     approval: Object.freeze({ approved: item.approved === true, scheduled: item.scheduled === true }),
