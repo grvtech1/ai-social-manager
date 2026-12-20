@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { matchClaim } from '../src/scripting/claim-match.js';
+import { matchClaim, spokenFigures } from '../src/scripting/claim-match.js';
+import { numbersIn } from '../src/research/figures.js';
 
 const FIXTURE = new URL('./fixtures/a4-claims.v1.json', import.meta.url);
 const FIXTURE_SHA256 = '6c97c245a1afd9c1d528d2b17fda1ac116b54f857de1b23d84aee8ffbaa5fd79';
@@ -123,7 +124,237 @@ test('a spoken figure that the source gives as another number is a contradiction
   assert.equal(matchClaim({ claim: 'Twelve bugs fixed in Claude', excerpt: 'Claude had twenty bugs fixed.' }).match, 'contradiction');
 });
 
-test('a piece of a longer English number is not a figure of its own; one..ten stay unread', () => {
+test('a longer English number is one figure, as before (exact against digits); one..ten stay unread', () => {
   assert.equal(matchClaim({ claim: 'Twenty five bugs fixed in Claude', excerpt: 'Claude had 25 bugs fixed.' }).match, 'exact');
   assert.equal(matchClaim({ claim: 'Five bugs fixed in Claude', excerpt: 'Claude had 20 bugs fixed.' }).match, 'exact');
 });
+
+// Compound spoken numbers (A4b, 20 Dec 2026): a run of number words and scale words is ONE figure.
+test('spokenFigures reads a compound spoken run as one value', () => {
+  const value = (text, opts) => spokenFigures(text, opts).map((f) => f.value);
+  assert.deepEqual(value('3 hazaar users'), [3000]);
+  assert.deepEqual(value('teen hazaar users'), [3000]);
+  assert.deepEqual(value('do hazaar pacchees users'), [2025]);
+  assert.deepEqual(value('paanch sau users'), [500]);
+  assert.deepEqual(value('2.5 lakh users'), [250000]);
+  assert.deepEqual(value('1.5 crore users'), [15000000]);
+  assert.deepEqual(value('do sau crore users'), [2000000000]);
+  assert.deepEqual(value('twenty five users', { english: true }), [25]);
+  assert.deepEqual(value('twenty-five users', { english: true }), [25]);
+  assert.deepEqual(value('3 hazaar users', { hinglish: false }), []);
+});
+
+test('everyday words and loose number words stay unread', () => {
+  const value = (text, opts) => spokenFigures(text, opts).map((f) => f.value);
+  for (const text of ['do baar', 'ek din', 'teen', 'teen log', 'teen chaar log', 'one of them', '2025 mein', 'do 50 log']) {
+    assert.deepEqual(value(text, { english: true }), [], text);
+  }
+  assert.deepEqual(value('sau users'), [100], 'a lone sau is still read');
+});
+
+test('the Indian digit grouping 2,00,000 is 200000', () => {
+  assert.equal(numbersIn('2,00,000 users')[0].value, 200000);
+  assert.equal(matchClaim({ claim: 'Acme has 2,00,000 users.', excerpt: 'Acme has 200,000 users.' }).match, 'exact');
+});
+
+const SPOKEN_CASES = [
+  ['Acme has 3 hazaar users.', 'Acme has 5,000 users.', 'contradiction'],
+  ['Acme has 3 hazaar users.', 'Acme has 3,000 users.', 'translated'],
+  ['Acme has teen hazaar users.', 'Acme has 3,000 users.', 'translated'],
+  ['Acme has teen hazaar users.', 'Acme has 5,000 users.', 'contradiction'],
+  ['Acme has do hazaar pacchees users.', 'Acme has 2,025 users.', 'translated'],
+  ['Acme has 2.5 lakh users.', 'Acme has 250,000 users.', 'translated'],
+  ['Acme has 2.5 lakh users.', 'Acme has 2,00,000 users.', 'contradiction'],
+  ['Acme has 1.5 crore users.', 'Acme has 1,50,00,000 users.', 'translated'],
+  ['Acme has paanch sau users.', 'Acme has 500 users.', 'translated'],
+  ['Acme has paanch sau users.', 'Acme has 700 users.', 'contradiction'],
+  ['Acme has 3 hazaar users.', 'Acme has teen hazaar users.', 'exact'],
+  ['Acme has 2.5 lakh users.', 'Acme has 2.5 lakh users.', 'exact'],
+];
+for (const [claim, excerpt, expected] of SPOKEN_CASES) {
+  test(`compound spoken figure: "${claim}" vs "${excerpt}" is ${expected}`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, expected);
+  });
+}
+
+test('twenty five against 25 is exact (an English number word); a Hinglish run is left alone in lang en', () => {
+  assert.equal(matchClaim({ claim: 'Twenty five bugs fixed in Claude', excerpt: 'Claude had 25 bugs fixed.', lang: 'en' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Twenty five bugs fixed in Claude', excerpt: 'Claude had 26 bugs fixed.', lang: 'en' }).match, 'contradiction');
+  assert.notEqual(matchClaim({ claim: 'Acme has paanch sau users.', excerpt: 'Acme has 500 users.', lang: 'en' }).match, 'translated');
+});
+
+test('a year in a compound run does not break date handling', () => {
+  assert.equal(matchClaim({ claim: 'Acme ne 2025 mein editor launch kiya.', excerpt: 'Acme launched the editor in 2026.' }).match, 'date');
+  assert.equal(matchClaim({ claim: 'Acme ne 2025 mein editor launch kiya.', excerpt: 'Acme launched the editor in 2025.' }).match, 'exact');
+});
+
+// Hindi-only verbs need an ending: the bare word is another word ("theek" = okay, "jaari hai" = ongoing).
+const HINDI_VERB_CASES = [
+  ['Bug ko theek kiya.', 'The bug was reported.', 'different_action'],
+  ['Acme ne bug theek kar diya.', 'Acme reported the bug.', 'different_action'],
+  ['Acme ne editor jaari kiya.', 'Acme announced the editor.', 'different_action'],
+  ['Acme ne editor jaari kiya.', 'Acme released the editor.', 'exact'],
+  ['Acme ka editor jaari hua.', 'Acme announced the editor.', 'different_action'],
+  ['Acme ne editor ka elaan kiya.', 'Acme launched the editor.', 'different_action'],
+  ['Acme ne editor ki ghoshna ki.', 'Acme launched the editor.', 'different_action'],
+  ['Acme ne editor ki ghoshna ki.', 'Acme announced the editor.', 'exact'],
+  ['Google ne 12 bugs pakde.', 'Google fixed 12 bugs.', 'different_action'],
+  ['Google ne 12 bugs pakde.', 'Google found 12 bugs.', 'exact'],
+  ['Google ke 12 bugs pakde gaye.', 'Google fixed 12 bugs.', 'different_action'],
+];
+for (const [claim, excerpt, expected] of HINDI_VERB_CASES) {
+  test(`Hindi verb: "${claim}" vs "${excerpt}" is ${expected}`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, expected);
+  });
+}
+
+test('Hindi words without an ending read no action', () => {
+  for (const claim of ['Acme ka editor theek hai.', 'Acme ka editor jaari hai.', 'Acme ka editor theek chal raha hai.', 'Acme ka editor haath pakde hue hai.']) {
+    assert.notEqual(matchClaim({ claim, excerpt: 'Acme reported the editor.' }).match, 'different_action', claim);
+    assert.notEqual(matchClaim({ claim, excerpt: 'Acme fixed the editor.' }).match, 'different_action', claim);
+    assert.notEqual(matchClaim({ claim, excerpt: 'Acme announced the editor.' }).match, 'different_action', claim);
+  }
+});
+
+// A4b fix pass (20 Dec 2026), after the independent review.
+// 1. A digit before a scale word is ONE value with it: "20 hazaar" is 20000, never the figure 20.
+const DIGIT_SCALE_CASES = [
+  ['OpenAI fixed 20 hazaar bugs.', 'OpenAI fixed 20,000 bugs.', 'translated'],
+  ['OpenAI fixed 50 hazaar bugs.', 'OpenAI fixed 50,000 bugs.', 'translated'],
+  ['OpenAI fixed 20 hazaar bugs.', 'OpenAI fixed 30,000 bugs.', 'contradiction'],
+  ['OpenAI fixed 20,000 bugs.', 'OpenAI fixed 20 hazaar bugs.', 'translated'],
+  ['OpenAI fixed 20 hazaar bugs.', 'OpenAI fixed 20 hazaar bugs.', 'exact'],
+  ['OpenAI fixed ₹2.5 lakh bugs.', 'OpenAI fixed ₹250,000 bugs.', 'translated'],
+];
+for (const [claim, excerpt, expected] of DIGIT_SCALE_CASES) {
+  test(`digit before a scale word: "${claim}" vs "${excerpt}" is ${expected}`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, expected);
+  });
+}
+
+// 2. A modal or future form ("kiya ja sakta hai", "kiya jayega") is not "done": a person checks it.
+const MODAL_CASES = [
+  ['Acme ka bug theek kiya ja sakta hai.', 'Acme fixed the bug.'],
+  ['Acme ka bug theek kar diya jayega.', 'Acme fixed the bug.'],
+  ['Acme ka editor jaari kiya jayega.', 'Acme released the editor.'],
+  ['Acme ka bug fix kiya jayega.', 'Acme fixed the bug.'],
+  ['Acme ka editor launch kiya jaa sakta hai.', 'Acme launched the editor.'],
+  ['Acme ka editor elaan kiya jayega.', 'Acme announced the editor.'],
+  ['Acme ka bug theek kiya hoga.', 'Acme fixed the bug.'],
+];
+for (const [claim, excerpt] of MODAL_CASES) {
+  test(`modal or future form is a review, never exact: "${claim}"`, () => {
+    const r = matchClaim({ claim, excerpt });
+    assert.equal(r.match, 'review');
+    assert.equal(r.human, 'needed');
+  });
+}
+
+test('modal on both sides is the same sentence; a plain past form and "theek nahi kiya" keep their answers', () => {
+  assert.equal(matchClaim({ claim: 'Acme ka bug theek kiya jayega.', excerpt: 'Acme ka bug fix kiya jayega.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Acme ka bug theek kiya gaya.', excerpt: 'Acme fixed the bug.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Acme ne bug theek nahi kiya.', excerpt: 'Acme fixed the bug.' }).match, 'negated');
+  assert.equal(matchClaim({ claim: 'Acme ka bug theek kiya jayega.', excerpt: 'Acme reported the bug.' }).match, 'review');
+});
+
+// 3. A trailing "do" (give) or "ek" (a) after a scale word is not part of the number.
+test('a trailing do or ek after a scale word is not added', () => {
+  const value = (text) => spokenFigures(text).map((f) => f.value);
+  assert.deepEqual(value('teen hazaar do'), [3000]);
+  assert.deepEqual(value('paanch sau do'), [500]);
+  assert.deepEqual(value('sau do'), [100]);
+  assert.deepEqual(value('paanch sau ek'), [500]);
+  assert.deepEqual(value('do hazaar pacchees'), [2025]);
+  assert.deepEqual(value('teen hazaar paanch'), [3005]);
+  assert.equal(matchClaim({ claim: 'Acme has teen hazaar do users.', excerpt: 'Acme has 3,000 users.' }).match, 'translated');
+});
+
+// 5. Clock times and ISO dates are not figures (the Stage port must agree).
+test('a clock time is not a printed figure: das against "10:10" is not backed', () => {
+  assert.equal(matchClaim({ claim: 'OpenAI fixed das bugs.', excerpt: 'Posted 10:10 OpenAI fixed bugs.' }).match, 'unsupported');
+});
+
+// 6. The run builder is linear: ten thousand number words are read at once.
+test('ten thousand number words are read in under a second', () => {
+  const started = performance.now();
+  assert.deepEqual(spokenFigures('teen '.repeat(10000)), []);
+  assert.equal(spokenFigures('do hazaar '.repeat(5000)).length, 1);
+  assert.equal(spokenFigures('twenty five '.repeat(5000), { english: true }).length, 0);
+  assert.equal(spokenFigures('paanch sau, '.repeat(5000)).length, 0, 'a comma list is skipped, as before');
+  assert.ok(performance.now() - started < 1000, `took ${performance.now() - started} ms`);
+});
+
+// 7. LEAD RULING: English number words against the same digits are exact; Hindi number words and units stay translated.
+test('an English compound number against its digits is exact; a different value is a contradiction', () => {
+  assert.equal(matchClaim({ claim: 'Twenty five bugs fixed in Claude', excerpt: 'Claude had 25 bugs fixed.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Twenty five bugs fixed in Claude', excerpt: 'Claude had 25 bugs fixed.', lang: 'en' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Acme has two million users.', excerpt: 'Acme has 2 million users.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Acme has twelve million users.', excerpt: 'Acme has 13 million users.' }).match, 'contradiction');
+  assert.equal(matchClaim({ claim: 'Acme has 3 thousand users.', excerpt: 'Acme has 3,000 users.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Acme has 3 hazaar users.', excerpt: 'Acme has 3,000 users.' }).match, 'translated');
+});
+
+// A4b fix pass 2 (20 Dec 2026).
+// 1. The English-number ruling holds both ways: a digit in the claim against an English compound in the source is exact.
+const SYMMETRY_CASES = [
+  ['Acme fixed 25 bugs.', 'Acme fixed twenty five bugs.', 'exact'],
+  ['Acme fixed 25 bugs.', 'Acme fixed twenty-five bugs.', 'exact'],
+  ['Acme has 500 users.', 'Acme has five hundred users.', 'exact'],
+  ['Acme has 100 users.', 'Acme has one hundred users.', 'exact'],
+  ['Acme fixed 26 bugs.', 'Acme fixed twenty five bugs.', 'contradiction'],
+  ['Acme has 100 users.', 'Acme has sau users.', 'translated'],
+];
+for (const [claim, excerpt, expected] of SYMMETRY_CASES) {
+  test(`English compound in the source: "${claim}" vs "${excerpt}" is ${expected}`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, expected);
+  });
+}
+
+// 2. More modal and future forms; a marker anywhere makes the sentence modal, even with no verb phrase.
+const MORE_MODAL = [
+  'Acme ka bug theek kiya jayenge.', 'Acme ka bug theek kiya jaenge.', 'Acme ka bug theek kiya jaayenge.', 'Acme ka bug theek kiya jayengi.',
+  'Acme ka bug theek kiya jaayegi.', 'Acme ka bug theek kiya jaegi.', 'Acme ka bug theek kiya jana hai.', 'Acme ka bug theek kiya jaana hai.',
+  'Acme ka bug theek kiya jaane chahiye.', 'Acme ka bug theek kiya jaana chahiye.', 'Acme ka bug theek kiya chahiye.',
+  'Acme ka bug theek ho jayega.', 'Acme ka bug theek ho jayegi.', 'Acme ka bug theek ho jayenge.', 'Acme ka bug jald theek hoga.',
+];
+for (const claim of MORE_MODAL) {
+  test(`modal or future marker is a review, never exact: "${claim}"`, () => {
+    assert.equal(matchClaim({ claim, excerpt: 'Acme fixed the bug.' }).match, 'review');
+  });
+}
+test('a plain past form is not modal: "jaari kar diya gaya" is released, "jaari hai" reads no action', () => {
+  assert.equal(matchClaim({ claim: 'Acme ka editor jaari kar diya gaya.', excerpt: 'Acme released the editor.' }).match, 'exact');
+  assert.notEqual(matchClaim({ claim: 'Acme ka editor jaari hai.', excerpt: 'Acme announced the editor.' }).match, 'different_action');
+});
+
+// 3. A scale run that ends in a lone "do" / "ek" or a digit carries two values; the claim matches when either is printed.
+test('an ambiguous tail gives two values: the number without it and with it', () => {
+  const values = (text) => spokenFigures(text).map((f) => f.values);
+  assert.deepEqual(values('paanch sau do users'), [[500, 502]]);
+  assert.deepEqual(values('do sau do users'), [[200, 202]]);
+  assert.deepEqual(values('teen hazaar do users'), [[3000, 3002]]);
+  assert.deepEqual(values('ek sau ek users'), [[100, 101]]);
+  assert.deepEqual(values('20 hazaar 5 users'), [[20000, 20005]]);
+  assert.deepEqual(values('sau 50 users'), [[100, 150]]);
+  assert.deepEqual(values('do hazaar pacchees'), [[2025]]);
+  assert.deepEqual(values('teen hazaar paanch'), [[3005]]);
+  assert.deepEqual(values('do 50 log'), []);
+});
+const TAIL_CASES = [
+  ['Acme has do sau do users.', 'Acme has 202 users.', 'translated'],
+  ['Acme has do sau do users.', 'Acme has 200 users.', 'translated'],
+  ['Acme has ek sau ek users.', 'Acme has 101 users.', 'translated'],
+  ['Acme has paanch sau do users.', 'Acme has 500 users.', 'translated'],
+  ['Acme has paanch sau do users.', 'Acme has 502 users.', 'translated'],
+  ['Acme has paanch sau do users.', 'Acme has 700 users.', 'contradiction'],
+  ['Acme has 20 hazaar 5 users.', 'Acme has 20,005 users.', 'translated'],
+  ['Acme has 20 hazaar 5 users.', 'Acme has 20,000 users.', 'translated'],
+  ['Acme has 20 hazaar 5 users.', 'Acme has 30,000 users.', 'contradiction'],
+  ['Acme has 500 users.', 'Acme has paanch sau do users.', 'translated'],
+  ['Acme has paanch sau do users.', 'Acme has paanch sau do users.', 'exact'],
+];
+for (const [claim, excerpt, expected] of TAIL_CASES) {
+  test(`ambiguous tail: "${claim}" vs "${excerpt}" is ${expected}`, () => {
+    assert.equal(matchClaim({ claim, excerpt }).match, expected);
+  });
+}

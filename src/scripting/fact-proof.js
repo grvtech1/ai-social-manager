@@ -117,12 +117,24 @@ function resolveFact(r, c, fact, others, lang) {
   return flagged ? { fact, state: 'review', ...flagged } : { fact, state: 'pending' };
 }
 
+/** A figure said with an ambiguous tail ("paanch sau do": 500 or 502) is resolved with the value the pages print; none printed: its first value. */
+function resolveFigure(r, c, fact, others, lang) {
+  if (!fact.values) return resolveFact(r, c, fact, others, lang);
+  const tries = fact.values.map((value) => resolveFact(r, c, { ...fact, value }, others, lang));
+  return tries.find((x) => x.state === 'found' || x.state === 'elsewhere') ?? tries[0];
+}
+
 /** A claim with each of its figures and dates resolved. lang 'en': no figure said in Hinglish words. */
 function resolveClaim(r, pkg, c, lang) {
   const others = pkg.sources.map((s) => s.id).filter((sid) => !c.sourceIds.includes(sid));
-  const spoken = lang === 'en' ? [] : spokenFigures(c.text).map((n) => ({ kind: 'number', spoken: true, ...n }));
-  const facts = [...numbersIn(c.text).map((n) => ({ kind: 'number', ...n })), ...spoken, ...datesIn(c.text).map((d) => ({ kind: 'date', ...d }))];
-  return { claim: c, facts: facts.map((fact) => resolveFact(r, c, fact, others, lang)) };
+  const digitFacts = numbersIn(c.text).map((n) => ({ kind: 'number', ...n }));
+  const spokenFacts = lang === 'en' ? [] : spokenFigures(c.text).map((n) => ({ kind: 'number', spoken: true, ...n }));
+  const overlap = (x, y) => x.index < y.index + y.text.length && y.index < x.index + x.text.length;
+  // "20 hazaar" is one figure: the digit 20 is only a piece of it. "2.5 lakh" has the same value as its digit figure: the digit fact stands, once.
+  const digits = digitFacts.filter((d) => !spokenFacts.some((n) => overlap(d, n) && !n.values.includes(d.value)));
+  const spoken = spokenFacts.filter((n) => !digits.some((d) => overlap(d, n) && n.values.includes(d.value)));
+  const facts = [...digits, ...spoken, ...datesIn(c.text).map((d) => ({ kind: 'date', ...d }))];
+  return { claim: c, facts: facts.map((fact) => resolveFigure(r, c, fact, others, lang)) };
 }
 
 /**

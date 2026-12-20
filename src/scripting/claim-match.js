@@ -2,7 +2,7 @@
 // words, or not. Pure: no database, no files, no network. A figure that is in the page is not enough: "fixed 12 bugs" is
 // not "reported 12 bugs", "OpenAI" is not "Anthropic", "has not fixed" is not "fixed". Only `exact` earns proof credit;
 // every other answer is a flag. The word lists are explicit on purpose: extend them only with a test.
-import { datesIn, numbersIn, sameFigure } from '../research/figures.js';
+import { datesIn, figuresIn, numbersIn, sameFigure } from '../research/figures.js';
 import { termsOf } from '../research/fact-match.js';
 
 // Past-tense verbs whose meaning must not slide. Each group has one opposite group: a script that says "fixed" where
@@ -53,9 +53,34 @@ const verdict = (match, why = WHY[match]) => ({ match, human: HUMAN[match] ?? 'n
 
 // "fix kiye", "report kiya", "launch hua", "fix kar diye": an English verb of a group with a Hinglish ending says the same as its past tense.
 const HINGLISH_VERBS = { fix: 'fixed', patch: 'patched', resolve: 'resolved', report: 'reported', find: 'found', found: 'found', discover: 'discovered', disclose: 'disclosed', launch: 'launched', release: 'released', ship: 'shipped', announce: 'announced', preview: 'previewed', tease: 'teased', test: 'tested', trial: 'trialled' };
-const HINGLISH_VERB = new RegExp(`\\b(${Object.keys(HINGLISH_VERBS).join('|')})\\s+(?:kar\\s+)?(?:kiya|kiye|ki|diya|diye|hua|hue|hui|gaya|gaye)\\b`, 'g'); // hinglish-ok: Hinglish endings read in scripts, not UI text
+// Hindi-only verbs (A4b). Each needs a doing ending, never the bare word: "theek" alone is "okay", "jaari hai" is "ongoing".
+// Left out on purpose: "theek hua" ("it went fine"), a bare "ki" after theek/jaari (the word "that"), "pakad" (hold), "pesh kiya" (presented: no group fits).
+const DONE = 'kiya|kiye|kar\\s+di(?:ya|ye)?'; // hinglish-ok: Hindi endings read in scripts, not UI text
+const HINDI_VERBS = [
+  [`\\btheek\\s+(?:${DONE})\\b`, 'fixed'], // hinglish-ok: "theek kiya" = fixed
+  [`\\bjaari\\s+(?:${DONE}|hua|hue)\\b`, 'released'], // hinglish-ok: "jaari kiya / hua" = released (put out), not "jaari hai"
+  [`\\belaan\\s+(?:${DONE})\\b`, 'announced'], // hinglish-ok: "elaan kiya" = announced
+  // "ghoshna" is feminine, so "ghoshna ki" is the usual form; a "ki" that starts a phrase ("ghoshna ki tareekh") is not one
+  [`\\bghoshna\\s+(?:(?:${DONE})\\b|ki(?=\\s*(?:[.!?,;]|$|gayi\\b|gai\\b|thi\\b|hai\\b)))`, 'announced'], // hinglish-ok: "ghoshna ki" = announced
+  // "pakda / pakde / pakdi" = caught, which a script means as found (a bug caught); "pakde hue" is "holding", not caught
+  ['\\bpakd[aei]\\b(?!\\s+(?:hua|hue|hui)\\b)', 'found'], // hinglish-ok: "pakda" = caught = found
+];
+const ENGLISH_VERB_ENDING = '\\s+(?:kar\\s+)?(?:kiya|kiye|ki|diya|diye|hua|hue|hui|gaya|gaye)\\b'; // hinglish-ok: Hinglish endings read in scripts, not UI text
+const HINGLISH_VERB_SRC = `\\b(${Object.keys(HINGLISH_VERBS).join('|')})${ENGLISH_VERB_ENDING}`;
+const ROLLEDOUT_SRC = `rolledout${ENGLISH_VERB_ENDING}`;
+// A verb phrase followed by "can be" or "will be" ("theek kiya ja sakta hai", "fix kiya jayega") is not "done": it is left unread,
+// and read() marks the sentence as modal so a claim and a source that differ on it go to a person.
+const FUTURE = 'jayega|jayegi|jayenge|jayengi|jaega|jaegi|jaenge|jaye|jaaye|jaayegi|jaayenge|hoga|hogi|honge|denge|sakta|sakte|sakti|chahiye|jana\\s+hai|jaana\\s+hai'; // hinglish-ok: modal and future words read in scripts, not UI text
+const MODAL = `ja|jaa|ho\\s+jayega|ho\\s+jayegi|ho\\s+jayenge|jaane\\s+chahiye|jaana\\s+chahiye|${FUTURE}`; // hinglish-ok: modal and future words read in scripts, not UI text
+const NOT_MODAL = `(?!\\s+(?:${MODAL})\\b)`;
+const HINGLISH_VERB = new RegExp(HINGLISH_VERB_SRC + NOT_MODAL, 'g');
+const ROLLEDOUT_VERB = new RegExp(ROLLEDOUT_SRC + NOT_MODAL, 'g');
+const MODAL_PHRASE = new RegExp(`(?:${[HINGLISH_VERB_SRC, ROLLEDOUT_SRC, ...HINDI_VERBS.map(([src]) => src)].join('|')})\\s+(?:${MODAL})\\b`);
+// A future or modal word anywhere makes the sentence modal, even when no verb phrase is read ("theek ho jayega"); the bare "ja" is left out ("ja raha").
+const MODAL_WORD = new RegExp(`\\b(?:${FUTURE})\\b`);
+const hindiVerbs = (text) => HINDI_VERBS.reduce((t, [src, word]) => t.replace(new RegExp(src + NOT_MODAL, 'g'), word), text);
 /** The text as compared: lower case, "rolled out" one word, a verb with a Hinglish ending in its English past tense. */
-const normal = (text) => String(text ?? '').normalize('NFKC').toLowerCase().replace(/(?:rolled|rolling|rolls|roll) out/g, 'rolledout').replace(HINGLISH_VERB, (_, verb) => HINGLISH_VERBS[verb]).replace(/rolledout\s+(?:kar\s+)?(?:kiya|kiye|ki|diya|diye|hua|hue|hui|gaya|gaye)\b/g, 'rolledout'); // hinglish-ok: Hinglish endings read in scripts, not UI text
+const normal = (text) => hindiVerbs(String(text ?? '').normalize('NFKC').toLowerCase().replace(/(?:rolled|rolling|rolls|roll) out/g, 'rolledout').replace(HINGLISH_VERB, (_, verb) => HINGLISH_VERBS[verb]).replace(ROLLEDOUT_VERB, 'rolledout'));
 const wordsOf = (text) => normal(text).match(/[a-z][a-z']*/g) ?? [];
 const groupOf = (word) => GROUP_OF[word] ?? GROUP_OF[word.replace(/^un/, '')];
 const isAction = (word) => groupOf(word) || (word.length >= 5 && word.endsWith('ed'));
@@ -84,12 +109,15 @@ function scopeItems(text, readOf) {
   });
 }
 
+const overlaps = (a, b) => a.index < b.index + b.text.length && b.index < a.index + a.text.length;
+
 /** A sentence read for what a claim can slide on: names, actions, "not", scope words, figures, dates. lang 'en': no spoken Hinglish numbers. */
 function read(text, lang = 'hi') {
   const words = wordsOf(text);
   const names = new Map(namesIn(text).filter((n) => !NOT_NAMES.has(n.name) && !NUMBER_WORDS.has(n.name)).map((n) => [n.name, n.strong]));
   const readOf = { hinglish: lang !== 'en', english: true };
   const spoken = spokenFigures(text, readOf);
+  const piecesOfSpoken = (f) => spoken.some((sp) => overlaps(f, sp) && !sp.values.includes(f.value));
   return {
     words: new Set(words),
     terms: new Set([...termsOf(normal(text))].filter((w) => !NUMBER_WORDS.has(w)).map(slot)),
@@ -98,10 +126,14 @@ function read(text, lang = 'hi') {
     groups: new Set(words.map(groupOf).filter(Boolean)),
     negated: words.some(isNegator),
     scope: scopeItems(text, readOf),
-    figures: numbersIn(text),
+    figures: numbersIn(text).filter((f) => !piecesOfSpoken(f)),
+    printed: figuresIn(text).map((f) => f.value), // every printed figure, years too: a spoken 2025 can be printed 2,025
     dates: datesIn(text),
     years: new Set(String(text ?? '').match(/\b(?:19|20)\d\d\b/g) ?? []),
-    spoken: spoken.map((f) => f.value),
+    spoken: spoken.flatMap((f) => f.values),
+    spokenGroups: spoken.map((f) => f.values),
+    plain: spoken.filter((f) => f.english).flatMap((f) => f.values),
+    modal: MODAL_PHRASE.test(normal(text)) || MODAL_WORD.test(normal(text)),
   };
 }
 
@@ -141,10 +173,12 @@ function actionVerdict(c, s) {
   return own.length && theirs.length ? verdict('review', `The claim says "${own[0]}", the source says "${theirs[0]}": a person must check that they mean the same.`) : null;
 }
 
-/** A figure said in words on one side and in digits on the other. */
+/** A figure said in words on one side and in digits on the other. A longer English number word ("twenty five", "two million") is read like its digits: no translation. */
 function translated(c, s) {
-  const digitsIn = (r, v) => r.figures.some((f) => f.value === v);
-  return c.spoken.some((v) => !s.spoken.includes(v) && digitsIn(s, v)) || s.spoken.some((v) => !c.spoken.includes(v) && digitsIn(c, v) && !c.figures.some((f) => s.figures.some((g) => sameFigure(f, g))));
+  const digitsIn = (r, v) => r.printed.includes(v);
+  // a figure with two values is a translation when either one is printed on the other side (and neither is said the same way there)
+  const said = (r, other) => r.spokenGroups.some((group) => !group.some((v) => other.spoken.includes(v)) && group.some((v) => !r.plain.includes(v) && digitsIn(other, v)));
+  return said(c, s) || (said(s, c) && !c.figures.some((f) => s.figures.some((g) => sameFigure(f, g))));
 }
 
 /** The scope words of each side that belong to a figure both have (or to none): a clause's "only 20" says nothing about "100". */
@@ -155,17 +189,18 @@ function scopeWords(c, s) {
 }
 
 function figureVerdict(c, s) {
-  const unmatched = c.figures.filter((f) => !s.figures.some((g) => sameFigure(f, g)));
+  const unmatched = c.figures.filter((f) => !s.figures.some((g) => sameFigure(f, g)) && !s.plain.includes(f.value));
   if (!unmatched.length) return null;
-  const spare = s.figures.filter((g) => !c.figures.some((f) => sameFigure(f, g)));
+  const plainSpare = s.plain.filter((v) => !c.figures.some((f) => f.value === v)).map((value) => ({ value, unit: '' }));
+  const spare = [...s.figures.filter((g) => !c.figures.some((f) => sameFigure(f, g))), ...plainSpare];
   return unmatched.some((f) => spare.some((g) => compatible(f, g))) ? 'contradiction' : 'unsupported';
 }
 
 /** A figure the claim says in words that the source gives as another number (in digits or in words): 'contradiction', 'unsupported' or null. */
 function spokenVerdict(c, s) {
-  const backed = (v) => s.spoken.includes(v) || s.figures.some((f) => f.value === v);
-  if (c.spoken.every(backed)) return null;
-  const spare = s.spoken.some((v) => !c.spoken.includes(v)) || s.figures.some((g) => !g.unit && !c.spoken.includes(g.value) && !c.figures.some((f) => sameFigure(f, g)));
+  const backed = (group) => group.some((v) => s.spoken.includes(v) || s.printed.includes(v));
+  if (c.spokenGroups.every(backed)) return null;
+  const spare = s.spokenGroups.some((group) => !group.some((v) => c.spoken.includes(v))) || s.figures.some((g) => !g.unit && !c.spoken.includes(g.value) && !c.figures.some((f) => sameFigure(f, g)));
   return spare ? 'contradiction' : 'unsupported';
 }
 
@@ -178,20 +213,96 @@ function dateVerdict(c, s) {
 
 const spokenValue = (word, { hinglish, english }) => (hinglish && SPOKEN[word] >= 10 ? SPOKEN[word] : english ? ENGLISH_NUMBERS[word] : undefined);
 
+// The pieces of a compound spoken number ("do hazaar pacchees", "twenty five", "2.5 lakh"): small words (1 to 99) and scale words.
+const HI_SMALL = { ...Object.fromEntries(Object.entries(SPOKEN).filter(([, v]) => v > 0 && v < 100)), ek: 1, do: 2 }; // hinglish-ok: number words read in scripts, not UI text
+const HI_SCALES = { sau: 100, hazaar: 1e3, lakh: 1e5, crore: 1e7, karod: 1e7, arab: 1e9 }; // hinglish-ok: number words read in scripts, not UI text
+const EN_SMALL = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, ...ENGLISH_NUMBERS };
+const EN_SCALES = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
+// "5 million" is already read as a printed figure, so a digit before these two is not read twice.
+const PRINTED_SCALES = new Set(['million', 'billion']);
+const SPACE_ONLY = /^[\s-]+$/;
+const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
+
+/** One token as a piece of a number: { small | scale | digit }, { blocked } (a number word this lang does not read), or null (not a number). */
+function pieceOf(token, { hinglish, english }) {
+  if (/^\d/.test(token)) return { digit: Number(token.replace(/,/g, '')) };
+  const word = token.toLowerCase();
+  const scale = (hinglish ? own(HI_SCALES, word) : undefined) ?? (english ? own(EN_SCALES, word) : undefined);
+  if (scale) return { scale, word, hi: hinglish && own(HI_SCALES, word) !== undefined };
+  const hi = hinglish ? own(HI_SMALL, word) : undefined;
+  if (hi) return { small: hi, hi: true, soft: word === 'do' || word === 'ek' }; // hinglish-ok: "do" (give) and "ek" (a) are everyday words
+  const en = english ? own(EN_SMALL, word) : undefined;
+  if (en) return { small: en, tens: en >= 20 && en % 10 === 0, ones: en < 10 };
+  return PIECE_WORDS.has(word) ? { blocked: true } : null;
+}
+
 /**
- * The figures a text says in words, two digits or more: [{ text, value, digits, unit, index }]. `hinglish` (default on) reads "sau",
- * "chauranave"; `english` (default off) reads "twelve", "ninety" (eleven to ninety, never one to ten). A number word beside another
- * number word, a scale word ("lakh", "arab") or a digit is a piece of a bigger number ("do hazaar pacchees") and is skipped.
+ * The value of one run of pieces, or null when it is not one sensible number. A small word may follow another only as English tens + ones
+ * ("twenty five"); a scale word needs a small word or digit before it ("teen hazaar", "2.5 lakh"), or stands alone; a digit must sit
+ * right before a scale word ("sau 50" is two things, not 150).
+ */
+function composeSpoken(pieces) {
+  const end = pieces.reduce((st, p, i) => {
+    if (!st) return null;
+    if (p.digit !== undefined) { // "20 hazaar": before a scale word; "20 hazaar 5": the last piece, after one
+      const ok = (!st.prev && pieces[i + 1]?.scale) || (st.prev?.scale && i === pieces.length - 1);
+      return ok ? { ...st, current: st.current + p.digit, prev: p } : null;
+    }
+    if (p.small !== undefined) {
+      const after = st.prev?.small !== undefined;
+      return after && !(st.prev.tens && p.ones) ? null : { ...st, current: st.current + p.small, prev: p };
+    }
+    if (st.prev?.scale && !(st.prev.scale === 100 && p.scale >= 1e3)) return null;
+    return p.scale === 100 ? { ...st, current: (st.current || 1) * 100, prev: p } : { total: st.total + (st.current || 1) * p.scale, current: 0, prev: p };
+  }, { total: 0, current: 0, prev: null });
+  return end ? Math.round(end.total + end.current) : null;
+}
+
+function runValue(run, text, flags) {
+  const pieces = run.map((x) => x.piece);
+  const spaced = run.every((x, i) => i === 0 || SPACE_ONLY.test(text.slice(run[i - 1].end, x.m.index)));
+  if (!spaced || pieces.some((p) => p.blocked)) return null;
+  if (pieces.length === 1) return pieces[0].digit === undefined ? spokenValue(run[0].m[0].toLowerCase(), flags) ?? null : null;
+  if (pieces.length === 2 && pieces[0].digit !== undefined && PRINTED_SCALES.has(pieces[1].word)) return null;
+  return composeSpoken(pieces);
+}
+
+// After a scale word, a lone "do" (give), "ek" (a) or a digit may be the next word of the sentence or the last piece of the number
+// ("paanch sau do": 500 or 502). The figure then carries both values.
+const hasTail = (run) => run.length > 1 && (run.at(-1).piece.soft || run.at(-1).piece.digit !== undefined) && !!run.at(-2).piece.scale;
+// Tokens that follow one another form one run (a plain loop: the text is read once, however long the run is).
+function runsOf(text, flags) {
+  const runs = [];
+  let open = false;
+  for (const m of text.matchAll(/[A-Za-z]+|\d[\d,]*(?:\.\d+)?/g)) {
+    const piece = pieceOf(m[0], flags);
+    if (!piece) { open = false; continue; }
+    const item = { m, piece, end: m.index + m[0].length };
+    if (open) runs.at(-1).push(item); else runs.push([item]);
+    open = true;
+  }
+  return runs;
+}
+
+/**
+ * The figures a text says in words, two digits or more: [{ text, value, values, digits, unit, index, english }]. `hinglish` (default on) reads
+ * "sau", "chauranave"; `english` (default off) reads "twelve", "ninety" (eleven to ninety, never one to ten). A run of number words and
+ * scale words ("teen hazaar", "do hazaar pacchees", "paanch sau", "twenty five", "20 hazaar", "2.5 lakh") is read as ONE figure; `english`
+ * marks a run made of English words only. A scale run that ends in a lone "do", "ek" or digit has two `values` (the first is `value`).
+ * A lone small word ("teen", "one", "do", "ek") stays unread, and a number word beside a digit or a word of a number this lang does not
+ * read is skipped.
  */
 export function spokenFigures(text, { hinglish = true, english = false } = {}) {
-  const tokens = [...String(text ?? '').matchAll(/[A-Za-z]+|\d[\d,.]*/g)];
-  return tokens.flatMap((m, i) => {
-    const word = m[0].toLowerCase();
-    const value = spokenValue(word, { hinglish, english });
+  const s = String(text ?? '');
+  const flags = { hinglish, english };
+  return runsOf(s, flags).flatMap((run) => {
+    const tail = hasTail(run);
+    const value = runValue(tail ? run.slice(0, -1) : run, s, flags);
     if (!(value >= 10)) return [];
-    const beside = [tokens[i - 1], tokens[i + 1]].filter(Boolean).map((x) => x[0].toLowerCase());
-    if (beside.some((w) => PIECE_WORDS.has(w) || /^\d/.test(w))) return [];
-    return [{ text: word, value, digits: String(value), unit: '', index: m.index }];
+    const full = tail ? runValue(run, s, flags) : null;
+    const values = full && full !== value ? [value, full] : [value];
+    const only = run.length > 1 && run.every((x) => x.piece.digit !== undefined || !x.piece.hi);
+    return [{ text: s.slice(run[0].m.index, run.at(-1).end).toLowerCase(), value, values, digits: String(value), unit: '', index: run[0].m.index, english: only }];
   });
 }
 
@@ -217,6 +328,7 @@ export function matchClaim({ claim, excerpt, lang = 'hi' }) {
   const spokenOff = spokenVerdict(c, s);
   if (spokenOff === 'contradiction') return verdict('contradiction');
   if (!sameSet(...scopeWords(c, s))) return verdict('scope');
+  if (c.modal !== s.modal) return verdict('review', 'One side says it can or will be done, the other says it was done: a person must check that they mean the same.');
   if (swap === 'weak') return verdict('review', 'The sentences start with different words (the claim and the source name the subject differently): a person must check that they mean the same.');
   // last: a figure said in words and printed in digits is only a translation when nothing else differs
   if (translated(c, s)) return verdict('translated');
