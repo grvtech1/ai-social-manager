@@ -141,11 +141,18 @@ test('claimProof: a table row has no action to compare, so its figure stays foun
 // A4 review pass (20 Dec 2026): spoken figures that are pieces of a bigger number, English words, other sources, notes.
 const zeroFigures = (claim) => one(claim, 'Nothing about it here.').status;
 
-test('claimProof: pieces of a bigger spoken number are not figures of their own', () => {
-  for (const claim of ['Model ko do hazaar pacchees tak train kiya gaya', 'Company ki value paanch sau pachaas arab dollar hai', 'Ye das lakh tokens handle karta hai',
-    'Ye ek lakh aththaais hazaar users ke liye hai', 'Teen sau users aaye', 'Ye do hazaar solah mein aaya']) {
-    assert.equal(zeroFigures(claim), 'nothing_to_check', claim);
+// A4b (20 Dec 2026): a run of number words is ONE figure, so it is checked once, never piece by piece.
+test('claimProof: a bigger spoken number is one figure of its own, never its pieces', () => {
+  const runs = [['Model ko do hazaar pacchees tak train kiya gaya', 'do hazaar pacchees'], ['Company ki value paanch sau pachaas arab dollar hai', 'paanch sau pachaas arab'], ['Ye das lakh tokens handle karta hai', 'das lakh'],
+    ['Teen sau users aaye', 'teen sau'], ['Ye do hazaar solah mein aaya', 'do hazaar solah']];
+  for (const [claim, said] of runs) {
+    const p = one(claim, 'Nothing about it here.');
+    assert.deepEqual(p.missing, [said], claim);
   }
+});
+
+test('claimProof: a spoken number with a piece the app cannot read is left unchecked, as before', () => {
+  assert.equal(zeroFigures('Ye ek lakh aththaais hazaar users ke liye hai'), 'nothing_to_check');
 });
 
 test('claimProof: a standalone spoken figure is matched with its digits and noted', () => {
@@ -183,4 +190,40 @@ test('claimProof: "only 20" of another clause does not change the claim\'s "100 
   const p = one('It supports over 100 languages, but only 20 are fully tested', 'It supports over 100 languages.');
   assert.deepEqual(p.review, []);
   assert.deepEqual(p.found, ['100']);
+});
+
+test('claimProof: a figure with a digit and a scale word ("2.5 lakh") is one fact, not a digit fact and a spoken fact', () => {
+  assert.deepEqual(one('Acme ke 2.5 lakh users hain', 'Acme has nothing.').missing, ['2.5 lakh']);
+  assert.deepEqual(one('Acme ke 2.5 lakh users hain', 'Acme has 250,000 users.').found, ['2.5 lakh']);
+  assert.deepEqual(one('Acme ke 3 hazaar users hain', 'Acme has 3,000 users.').found, ['3 hazaar']);
+});
+
+// A4b fix pass: a digit before a scale word is one figure with it; dedupe on value and span overlap.
+test('claimProof: "20 hazaar" and "50 hazaar" are found as 20,000 and 50,000, never as the figure 20 or 50', () => {
+  for (const [claim, excerpt, said] of [['Acme ke 20 hazaar users hain', 'Acme has 20,000 users.', '20 hazaar'], ['Acme ke 50 hazaar users hain', 'Acme has 50,000 users.', '50 hazaar']]) {
+    const p = one(claim, excerpt);
+    assert.equal(p.status, 'quoted', claim);
+    assert.deepEqual(p.found, [said], claim);
+    assert.deepEqual(p.missing, [], claim);
+  }
+  assert.deepEqual(one('Acme ke 20 hazaar users hain', 'Acme has nothing.').missing, ['20 hazaar']);
+});
+
+test('claimProof: a currency before a scale word ("₹2.5 lakh") is one fact and no spurious translated note', () => {
+  const p = one('Acme ke ₹2.5 lakh users hain', 'Acme has ₹250,000 users.');
+  assert.equal(p.found.length, 1);
+  assert.deepEqual(p.notes, []);
+  assert.equal(one('Acme ke ₹2.5 lakh users hain', 'Acme has nothing.').missing.length, 1);
+});
+
+// A4b fix pass 2: a figure with an ambiguous tail is matched by the value the page prints.
+test('claimProof: "paanch sau do" is found as 500 or 502, and "20 hazaar 5" as 20,000 or 20,005', () => {
+  for (const [claim, excerpt, said] of [['Acme ke paanch sau do users hain', 'Acme has 500 users.', 'paanch sau do'], ['Acme ke paanch sau do users hain', 'Acme has 502 users.', 'paanch sau do'],
+    ['Acme ke 20 hazaar 5 users hain', 'Acme has 20,005 users.', '20 hazaar 5'], ['Acme ke 20 hazaar 5 users hain', 'Acme has 20,000 users.', '20 hazaar 5']]) {
+    const p = one(claim, excerpt);
+    assert.equal(p.status, 'quoted', `${claim} / ${excerpt}`);
+    assert.deepEqual(p.found, [said], claim);
+    assert.deepEqual(p.missing, [], claim);
+  }
+  assert.deepEqual(one('Acme ke paanch sau do users hain', 'Acme has 700 users.').missing, ['paanch sau do']);
 });
