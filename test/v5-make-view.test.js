@@ -215,6 +215,26 @@ test('every unavailable tile shows its reason AND its Fix as visible text, and i
   assert.doesNotMatch(markup, /\stitle=/, 'no hover-only help');
 });
 
+test('a look that cannot be made draws no time badge, but keeps its reason and Fix; a look that can be made keeps its badge', () => {
+  const state = make((m) => {
+    m.availability['3d'] = { available: false, reason: 'The D: drive is not connected.', fix: 'Plug in the D: drive.', waits: 'drive' };
+    return m;
+  });
+  const tiles = optionTiles(state, selectedLine(state, 'l4'));
+  const markup = String(optionsView(tiles, {}));
+  const tileMarkup = (key) => markup.split('<li').find((p) => p.includes(`data-look="${key}"`));
+  const off = tiles.filter((t) => t.available === false);
+  const on = tiles.filter((t) => t.available === true);
+  assert.ok(off.length >= 1 && on.length >= 1);
+  for (const t of off) {
+    const one = tileMarkup(t.key);
+    assert.doesNotMatch(one, /mk-est/, `${t.key} no badge`);
+    assert.ok(textOf(one).includes(t.reason), `${t.key} reason`);
+    assert.ok(textOf(one).includes(`Fix: ${t.fix}`), `${t.key} fix`);
+  }
+  for (const t of on) assert.match(tileMarkup(t.key), /mk-est/, `${t.key} badge`);
+});
+
 test('tiles: In use badge, the time label, Paper drawing last with "Pick by hand"', () => {
   const state = make();
   const markup = String(optionsView(optionTiles(state, selectedLine(state, 'l4')), {}));
