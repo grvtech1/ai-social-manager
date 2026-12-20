@@ -203,6 +203,7 @@ test/imageposts-media.test.js
 test/imageposts-newsroom.test.js
 test/imageposts-photos.test.js
 test/imageposts-publish-notes.test.js
+test/imageposts-single-guard.test.js
 test/imageposts-slide-order.test.js
 test/imageposts-spec.test.js
 test/imageposts-store.test.js

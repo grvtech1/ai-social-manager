@@ -22,7 +22,7 @@ import { renderImagePost } from './render.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
-import { absInMedia, assertNotImported, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, sendBackToReview, setFbState, setIgState, setRender } from './store.js';
+import { absInMedia, assertCarousel, assertNotImported, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, setIgState, setRender } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
 
@@ -116,6 +116,7 @@ export async function publishImagePostInstagram(args) {
 async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigin(), tunnel = null, log = () => {}, publish = instagramPublishCarousel, getToken = instagramToken, recheck = recheckEvidence, wait = sleep }) {
   // Everything checked before anything is sent: a refusal here is saved for this platform too (publish-notes.js).
   const { already, readiness, post, token, locks } = await savingRefusal(db, postId, 'Instagram', async () => {
+    assertCarousel(getImagePost(db, postId));
     const ops = getOps(db);
     if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
     if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
@@ -248,6 +249,7 @@ export function requestFacebookSendAgain(db, settings, postId, { sentAt }) {
     const post = getImagePost(db, postId);
     if (post.fbPostedAt) throw conflict('This post is already on Facebook');
     if (!['approved', 'publishing', 'published'].includes(post.state)) throw conflict('Approve the post first');
+    assertCarousel(post);
     const open = unconfirmedFacebookSend(post);
     if (!open) throw conflict('Send to Facebook again is not needed for this post', 'Use Publish to Facebook.');
     if (open.sentAt !== sentAt) throw conflict('This post was sent to Facebook again since you looked', 'Reload the page, then check your Facebook Page again.');
@@ -285,6 +287,7 @@ export async function publishImagePostFacebook(args) {
 
 async function publishFacebookOnce({ db, secrets, settings, postId, sendAgain = null, log = () => {}, publish = facebookPublishPhotos, getToken = facebookToken, recheck = recheckEvidence, wait = sleep }) {
   const { already, post, token, locks, confirmed } = await savingRefusal(db, postId, 'Facebook', async () => {
+    assertCarousel(getImagePost(db, postId));
     const ops = getOps(db);
     if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
     if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
@@ -295,6 +298,7 @@ async function publishFacebookOnce({ db, secrets, settings, postId, sendAgain = 
     refuseUnreadable(before, 'facebook');
     const approved = await assertStillApproved(db, postId, { platform: 'facebook' });
     if (!approved.slides.length) throw conflict('This post has no pictures');
+    if (approved.slides.length < 2) throw notACarousel();   // a spec of 2 or more slides with only 1 picture drawn
     // His "send again" counts only for the very send he confirmed; it may send, so news is checked like a first send.
     const again = Boolean(sendAgain) && unconfirmedFacebookSend(approved)?.sentAt === sendAgain.sentAt;
     if (approved.kind === 'news' && (again || (!approved.fbState?.postSent && !approved.fbState?.postId))) await holdIfSourcesChanged(db, approved, 'Facebook', recheck, { wait, log });
@@ -349,6 +353,7 @@ async function publishFacebookOnce({ db, secrets, settings, postId, sendAgain = 
 export function publishImagePostAll(db, settings, postId, { origin = tunnelOrigin(), tunnel = null } = {}) {
   const post = getImagePost(db, postId);
   if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
+  assertCarousel(post);
 
   const ig = instagramReadiness(db, settings, { origin, tunnel });
   const fb = facebookReadiness(db, settings);

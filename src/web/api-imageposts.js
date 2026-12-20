@@ -11,7 +11,7 @@ import { captionWithTags, IMAGE_POST_KINDS, slideText, TEMPLATE_IDS } from '../i
 import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imageposts/generate.js';
 import { TEMPLATE_INFO } from '../imageposts/templates/index.js';
 import { templatePreview } from '../imageposts/templates/previews.js';
-import { absInMedia, approveImagePost, assertNotImported, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
+import { absInMedia, approveImagePost, assertCarousel, assertNotImported, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
 import { facebookReadiness, instagramReadiness, publishImagePostAll, requestFacebookSendAgain } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
@@ -348,6 +348,7 @@ export function registerImagePosts(router, ctx) {
     if (post.igPostedAt) throw conflict('This post is already on Instagram');
     // 'publishing' with no job left = an interrupted attempt: pressing Publish again resumes it.
     if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
+    assertCarousel(post);
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     if (!ig.ready) throw conflict(`Instagram publishing is not ready: ${ig.missing.join('; ')}`, ig.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish', payload: { postId: id }, idempotencyKey: `imagepost-publish:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
@@ -359,6 +360,7 @@ export function registerImagePosts(router, ctx) {
     const post = getImagePost(db, id);
     if (post.fbPostedAt) throw conflict('This post is already on Facebook');
     if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
+    assertCarousel(post);
     const fb = facebookReadiness(db, settings);
     if (!fb.ready) throw conflict(`Facebook publishing is not ready: ${fb.missing.join('; ')}`, fb.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId: id }, idempotencyKey: `imagepost-publish-facebook:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);

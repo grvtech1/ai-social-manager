@@ -136,6 +136,19 @@ export function assertNotImported(post) {
   if (post.importStatus) throw conflict('This is an imported design, so its slides cannot be changed here', 'Copy it to a template to make a version you can edit.');
 }
 
+/** The one refusal for a post that is not a carousel (a single, or one picture): the check below and the picture count at publish time. */
+export const notACarousel = () => conflict('A single picture is not a carousel', 'Post it yourself, or make a carousel of 2 or more pictures.');
+
+/**
+ * Only a carousel goes to Instagram or Facebook: refused when the spec says it is a single (read raw, whatever else it
+ * holds) or when it has fewer than 2 pictures. A carousel still being drawn counts its spec slides, so it is not refused
+ * here. Pure, and always on (it is not behind the design-tools setting).
+ */
+export function assertCarousel(post) {
+  const pictures = Math.max(post.spec?.slides?.length ?? 0, post.slides?.length ?? 0);
+  if (post.spec?.format === 'single' || pictures < 2) throw notACarousel();
+}
+
 /** Facebook may already have the post: its request went out, or it came back. */
 const facebookStarted = (post) => Boolean(post.fbState?.postSent || post.fbState?.postId);
 
