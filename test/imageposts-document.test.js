@@ -744,7 +744,7 @@ test('RED test 9 (ON): approving writes generation.approval, with the small-text
   switchOn();
   const post = await madePost(workSpec, 't9');
   const { id } = post;
-  const approved = await approveImagePost(db, id, { smallText: true });
+  const approved = await approveImagePost(db, id, { smallText: true, phoneCheck: async () => ({ issues: [{ kind: 'size', slide: 5, element: 'caveat' }] }) });   // 3b: the warning is kept only when the phone check found small text
   const snap = generationOf(id)?.approval;
   assert.ok(snap, 'an approval snapshot was written');
   assert.equal(snap.specHash, approved.specHash);
@@ -765,11 +765,11 @@ test('RED test 9 (ON): approving writes generation.approval, with the small-text
   assert.equal('warning' in plain, false, 'a later plain approval clears the warning');
   assert.notEqual(plain.specHash, snap.specHash);
 
-  // over HTTP, with {smallText:true}
+  // over HTTP, with {smallText:true}: the phone check finds nothing to warn about on a post that is not a guide, so it is a plain approval (3b: a warning needs its reason)
   updateSpec(db, id, { ...getImagePost(db, id).spec, title: 'Meeting notes, v3' });
   await redrawn(id, 't9c');
   assert.equal((await http('POST', R('/approve'), { id }, { smallText: true })).status, 200);
-  assert.equal(generationOf(id)?.approval?.warning, 'small-text');
+  assert.equal('warning' in generationOf(id).approval, false);
   switchOff();
 });
 
@@ -968,6 +968,55 @@ test('RED R3: the spec handed to the drawer has the stored post\'s own format an
   assert.ok(on.slides.every((s) => SL_ID.test(s.id) && !IDS.includes(s.id)), 'with it on, the app gives the ids');
   assert.equal(on.guide, true);
   switchOff();
+});
+
+// ---- D1 test 13 (step 3b): guide create and guide rewrite are off with the switch, and work with it ----
+
+const postsNow = () => ({ posts: postCount(), jobs: db.get('SELECT COUNT(*) AS n FROM jobs').n });
+
+test('RED test 13 (OFF): guide create answers 404 with the off sentence and its hint; nothing is made and nothing is queued', async () => {
+  switchOff();
+  const before = postsNow();
+  const r = await http('POST', '/api/image-posts', {}, { kind: 'daily', shape: 'guide' });
+  assert.equal(r.status, 404, JSON.stringify(r.body));   // today: 422, the key shape is unknown
+  assert.equal(r.body.error.message, OFF_SENTENCE);
+  assert.equal(r.body.error.hint, OFF_HINT);
+  assert.deepEqual(postsNow(), before);
+});
+
+test('RED test 13 (ON): guide create makes a classic post and queues a make job that says shape guide; shape carousel is a plain carousel', async () => {
+  switchOn();
+  const r = await http('POST', '/api/image-posts', {}, { kind: 'daily', shape: 'guide', template: 'quiz' });
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  assert.equal(r.body.data.job.payload.shape, 'guide');
+  assert.equal(getImagePost(db, r.body.data.post.id).template, 'classic', 'a guide uses the classic look, whatever look was asked');
+  const plain = await http('POST', '/api/image-posts', {}, { kind: 'daily', shape: 'carousel' });
+  assert.equal(plain.status, 202, JSON.stringify(plain.body));
+  assert.equal(plain.body.data.job.payload.shape ?? null, null);
+  switchOff();
+});
+
+test('RED test 13 (OFF): rewrite of a guide made while the switch was on answers 404 with the off sentence and its hint; the old post stays, no new post, no job', async () => {
+  switchOn();
+  const { guide: _g, ...plain } = (await import('./imageposts-guide-helpers.js')).GUIDE;
+  const old = await madePost(plain, 't13g', 6);
+  db.run('UPDATE image_posts SET spec_json = ? WHERE id = ?', JSON.stringify({ ...getImagePost(db, old.id).spec, guide: true }), old.id);
+  switchOff();
+  const before = { raw: rawOf(old.id), ...postsNow() };
+  const r = await http('POST', R('/rewrite'), { id: old.id }, {});
+  assert.equal(r.status, 404, JSON.stringify(r.body));
+  assert.equal(r.body.error.message, OFF_SENTENCE);
+  assert.equal(r.body.error.hint, OFF_HINT);
+  assert.deepEqual(rawOf(old.id), before.raw, 'the old post is not set aside');
+  assert.deepEqual(postsNow(), { posts: before.posts, jobs: before.jobs });
+});
+
+test('guard (green before and after) test 13: with the switch off a rewrite of an ordinary post still works (202)', async () => {
+  switchOff();
+  const old = await madePost(workSpec, 't13r');
+  const r = await http('POST', R('/rewrite'), { id: old.id }, {});
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  assert.equal(getImagePost(db, old.id).state, 'rejected');
 });
 
 // ---- D1 test 12 ----

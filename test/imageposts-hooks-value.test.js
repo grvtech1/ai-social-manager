@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HOOK_PASS, hookLineOk, pickHook, pickHookByAnswer, scoreHook } from '../src/imageposts/hooks.js';
 import { MAX_SLIDE_WORDS, valueCheck } from '../src/imageposts/value-check.js';
+import { GUIDE, NEWS_GUIDE, NOT_A_CAVEAT, SENTENCES, replaceAt } from './imageposts-guide-helpers.js';
 
 test('a hook that only names the topic scores low; a number, "aap", a question or a stake lifts it', () => {
   const flat = scoreHook('Meeting ke notes se *crisp summary*', { kind: 'work' });
@@ -237,4 +238,31 @@ test('no option has evidence: no offers, the cover keeps its best hook, and the 
   assert.deepEqual(picked.options, []);
   assert.equal(picked.hook, T6_GENERIC, 'the post still has a cover hook');
   assert.equal(picked.hookChoice, null);
+});
+
+// ---- Phase 09 step 3b (D2): the outline of a short guide is part of the checks (server-hard, so critical) ----
+
+const guideItems = (check) => check.items.filter((i) => i.id.startsWith('guide-'));
+
+test('guard (green before and after) 3b: a post without the guide marker gets no guide item', () => {
+  const { guide: _g, ...plain } = GUIDE;
+  assert.deepEqual(guideItems(valueCheck(plain)), []);
+});
+
+test('RED 3b: a guide lists its five outline items, all ok when the outline is whole; a guide asks for no copy-paste prompt', () => {
+  for (const spec of [GUIDE, NEWS_GUIDE]) {
+    const check = valueCheck(spec);
+    assert.deepEqual(guideItems(check).map((i) => i.id), ['guide-count', 'guide-caveat', 'guide-examples', 'guide-source', 'guide-cta']);
+    assert.ok(guideItems(check).every((i) => i.ok && i.critical && i.fix === null));
+    assert.equal(check.items.some((i) => i.id === 'prompt'), false, 'a guide has no prompt slide');
+    assert.deepEqual(check.critical, [], 'nothing critical is missing');
+  }
+});
+
+test('RED 3b: a broken outline shows the plain sentence as the fix of its item, and the item is critical (the AI is sent back once)', () => {
+  const check = valueCheck(replaceAt(GUIDE, 4, NOT_A_CAVEAT));
+  const caveat = guideItems(check).find((i) => i.id === 'guide-caveat');
+  assert.equal(caveat.ok, false);
+  assert.equal(caveat.fix, SENTENCES.caveat);
+  assert.deepEqual(check.critical.map((i) => i.id), ['guide-caveat']);
 });

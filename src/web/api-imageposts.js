@@ -11,7 +11,7 @@ import { captionWithTags, IMAGE_POST_KINDS, slideText, TEMPLATE_IDS } from '../i
 import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imageposts/generate.js';
 import { TEMPLATE_INFO } from '../imageposts/templates/index.js';
 import { templatePreview } from '../imageposts/templates/previews.js';
-import { absInMedia, approveImagePost, assertCarousel, assertNotImported, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
+import { absInMedia, approveImagePost, assertCarousel, assertGuideOutline, assertNotImported, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
 import { facebookReadiness, instagramReadiness, publishImagePostAll, requestFacebookSendAgain } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
@@ -30,6 +30,8 @@ const createBody = z.object({
   theme: z.string().trim().min(3).max(80).nullish(),
   instructions: z.string().trim().max(500).nullish(),
   template: templateField,
+  // carousel (the default) or a short guide of six slides; asked for only with the design tools on
+  shape: z.enum(['carousel', 'guide']).optional(),
 }).strict();
 // altText: the short description of a single picture (design tools only).
 const captionBody = z.object({ caption: z.string().max(2200), hashtags: z.array(z.string().max(60)).max(10), altText: z.string().max(420).optional() }).strict();
@@ -162,9 +164,11 @@ export function registerImagePosts(router, ctx) {
   router.post('/api/image-posts', async (req, res) => {
     const body = parse(createBody, await readJson(req, 10_000));
     const settings = getSettings();
-    const template = body.template ?? settings.imagePosts.template ?? 'auto';
+    if (body.shape !== undefined) assertDesignTools(settings);
+    const guide = body.shape === 'guide';
+    const template = guide ? 'classic' : (body.template ?? settings.imagePosts.template ?? 'auto');   // a guide is always in the classic look
     const post = prepareImagePost(db, settings, { kind: body.kind, topicId: body.topicId ?? null, theme: body.theme ?? null, origin: 'manual', template });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });
 
@@ -314,14 +318,17 @@ export function registerImagePosts(router, ctx) {
     assertNotImported(old); // his finished design is never set aside for an unrelated AI post (copy it to a template instead)
     // A single is one slide of another post: the AI never rewrites it (that would set it aside and make an unrelated carousel).
     if (old.spec?.format === 'single') throw conflict('This picture was made from a post. Make a new one from that post.');
+    // A short guide is rewritten as a guide: with the design tools off that is refused here, before anything is set aside (never a plain carousel in its place).
+    const guide = old.spec?.guide === true;
+    if (guide) assertDesignTools(getSettings());
     // Still being made by a live job: wait. "generating" with no job left (an interrupted run) may be retried.
     if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
     // the same template, unless he picked another one (checked against the kind before the old post is set aside)
-    const template = body.template ?? old.template;
+    const template = guide ? 'classic' : (body.template ?? old.template);
     if (template !== 'auto' && !TEMPLATE_INFO.find((t) => t.id === template)?.kinds.includes(old.kind)) throw invalid(`The ${template} template does not suit this kind of post`);
     rejectImagePost(db, id, 'replaced by a new attempt');
     const post = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin, template });
-    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null, ...(guide ? { shape: 'guide' } : {}) }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });
 
@@ -390,6 +397,7 @@ export function registerImagePosts(router, ctx) {
     // 'publishing' with no job left = an interrupted attempt: pressing Publish again resumes it.
     if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
     assertCarousel(post);
+    assertGuideOutline(post);
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     if (!ig.ready) throw conflict(`Instagram publishing is not ready: ${ig.missing.join('; ')}`, ig.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish', payload: { postId: id }, idempotencyKey: `imagepost-publish:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
@@ -402,6 +410,7 @@ export function registerImagePosts(router, ctx) {
     if (post.fbPostedAt) throw conflict('This post is already on Facebook');
     if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
     assertCarousel(post);
+    assertGuideOutline(post);
     const fb = facebookReadiness(db, settings);
     if (!fb.ready) throw conflict(`Facebook publishing is not ready: ${fb.missing.join('; ')}`, fb.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId: id }, idempotencyKey: `imagepost-publish-facebook:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);

@@ -5,6 +5,7 @@
 // (critical) send the AI back once while it writes; the rest are advice on the post page.
 import { scoreHook, HOOK_PASS } from './hooks.js';
 import { slideText } from './spec.js';
+import { GUIDE_CHECKS } from './guide.js';
 
 // Slides that show instead of tell: a real chat, the wrong vs right reply, before vs after, a real screenshot, the answer.
 const EXAMPLE_TYPES = new Set(['chat', 'example', 'compare', 'shot', 'answer']);
@@ -52,7 +53,8 @@ export function valueCheck(spec) {
       add('example', body.some((s) => EXAMPLE_TYPES.has(s.type)), 'A real example shown (not just described)',
         'Show a real example on a slide: an incoming message and the AI reply, or before vs with AI (compare).', true);
     }
-    if (can.prompt) {
+    // a short guide has no prompt slide (it is question, examples, how to choose, caveat)
+    if (can.prompt && !spec?.guide) {
       add('prompt', body.some((s) => s.type === 'prompt' && /\[[^\]]+\]/.test(s.prompt ?? '')), 'A copy-paste prompt with [bracket] placeholders',
         'Add a prompt slide where the reader fills in their own details in [square brackets].', true);
     }
@@ -66,5 +68,7 @@ export function valueCheck(spec) {
   if (template !== 'classic') {
     add('teasers', body.every((s) => s.type === 'shot' || s.teaser), 'Each slide pulls toward the next (teaser)', 'Add a 2–4 word teaser on each middle slide ("Right way →").');
   }
+  // A short guide's outline: server-hard (guide.js), so each miss is critical and says the plain sentence as its fix.
+  if (spec?.guide) for (const c of GUIDE_CHECKS) add(`guide-${c.id}`, c.ok(spec), c.label, c.sentence(spec), true);
   return { passed: items.filter((i) => i.ok).length, total: items.length, items, critical: items.filter((i) => !i.ok && i.critical) };
 }

@@ -10,6 +10,7 @@ import { getSettings } from '../core/settings.js';
 import { TEMPLATE_IDS, slideText, validateImagePost } from './spec.js';
 import { documentRevisions, ensureSlideIds, keepOwnKeys, MAX_UNDO, mergeGeneration } from './document.js';
 import { slideRefsForPost } from './slides.js';
+import { guideHardIssues } from './guide.js';
 import { flagSpec } from '../content/hook-answer.js';
 import { angleOf } from './hooks.js';
 import { insideDir } from '../core/safe-paths.js';
@@ -125,11 +126,12 @@ export function absInMedia(rel) {
 }
 
 /** The rendered slides of a valid spec: the post goes to review (any old approval is gone with the old pictures). */
-export async function setRender(db, id, { spec: written, files, issues = [], renderDir = null, generation = null }) {
+export async function setRender(db, id, { spec: written, files, issues = [], renderDir = null, generation = null, guide = false }) {
   const post = getImagePost(db, id);
   const drawn = written?.template ?? 'classic';
   if (drawn !== post.template) throw invalid(`The slides are in the ${drawn} template, but this post is made in ${post.template}`);
-  const spec = written ? specForWrite(db, written, post.spec) : written;
+  // a short guide the app has just written and checked: its marker is the app's own, so it is given here (never taken from the spec)
+  const spec = written ? specForWrite(db, written, guide ? { ...post.spec, guide: true } : post.spec) : written;
   const checked = validateImagePost(spec);
   if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
   const value = checked.value;
@@ -165,6 +167,16 @@ export const notACarousel = () => conflict('A single picture is not a carousel',
 export function assertCarousel(post) {
   const pictures = Math.max(post.spec?.slides?.length ?? 0, post.slides?.length ?? 0);
   if (post.spec?.format === 'single' || pictures < 2) throw notACarousel();
+}
+
+/**
+ * A short guide (the app's own marker) whose outline is broken goes nowhere: the first miss is the answer, the others its hint.
+ * Pure, and always on (not behind the design-tools setting). A post without the marker is never checked.
+ */
+export function assertGuideOutline(post) {
+  if (post.spec?.guide !== true) return;
+  const [first, ...rest] = guideHardIssues(post.spec);
+  if (first) throw conflict(first.sentence, rest.length ? rest.map((i) => i.sentence).join(' ') : null);
 }
 
 /** Facebook may already have the post: its request went out, or it came back. */
@@ -305,12 +317,22 @@ function approvalSnapshot(post, at, smallText) {
   };
 }
 
+/**
+ * Did the phone check find text that is too small? The 'small-text' warning is kept only with that reason (advice: a post that
+ * is not a guide has nothing to check). `check` is the phone check, replaceable in tests.
+ */
+async function foundSmallText(db, post, check) {
+  const run = check ?? (async (p) => (await import('./phone-check.js')).phoneCheck(p, { settings: getSettings(db) }));
+  return (await run(post)).issues.some((issue) => issue.kind === 'size');
+}
+
 /** He approves what he sees: the spec and every slide exactly as rendered. */
-export async function approveImagePost(db, id, { actor = 'owner', smallText = false } = {}) {
+export async function approveImagePost(db, id, { actor = 'owner', smallText = false, phoneCheck = null } = {}) {
   const post = getImagePost(db, id);
   if (post.state !== 'review') throw conflict(`Only a post in review can be approved (this one is ${post.state})`);
   if (!post.slides.length) throw conflict('This post has no slides yet');
   assertAltText(post);
+  assertGuideOutline(post);
   if (post.importStatus === 'saved_unchecked') throw conflict('The checks of this imported design are not finished or have failed.', 'Run the checks again.');
   // A real screenshot goes out only once he has looked for personal details in it (as for screenshots in videos);
   // a real photo (kind image) only with its credit line on the slide, as its licence asks.
@@ -321,12 +343,13 @@ export async function approveImagePost(db, id, { actor = 'owner', smallText = fa
   // News goes out only while its sources still say what it says; that check needs the sources saved as evidence.
   if (post.kind === 'news' && !(post.spec?.sources ?? []).some((s) => s.evidenceId)) throw conflict('This news post has no saved source, so the app cannot check it before posting', 'Add the news pages with Add URL (Research page, or Ideas → More tools), then make the post from that topic.');
   const hash = await currentHash(post);
+  const warn = smallText && designToolsOn(db) && (await foundSmallText(db, post, phoneCheck));
   const now = nowIso();
   db.tx(() => {
     const again = getImagePost(db, id);
     if (again.state !== 'review' || again.specHash !== post.specHash) throw conflict('The post changed while it was being approved', 'Look at it again.');
     // With the design tools on, what he approved is kept beside the post (the old snapshot stays until he approves again).
-    const snapshot = designToolsOn(db) ? JSON.stringify(mergeGeneration(again.generation, { approval: approvalSnapshot(again, now, smallText) }, { rewrite: false })) : null;
+    const snapshot = designToolsOn(db) ? JSON.stringify(mergeGeneration(again.generation, { approval: approvalSnapshot(again, now, warn) }, { rewrite: false })) : null;
     db.run(`UPDATE image_posts SET state = 'approved', approved_hash = ?, approved_at = ?, generation_json = COALESCE(?, generation_json), updated_at = ? WHERE id = ?`, hash, now, snapshot, now, id);
     dropAnsweredRefusals(db, again);
   });

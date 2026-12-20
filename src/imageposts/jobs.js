@@ -22,7 +22,7 @@ import { renderImagePost } from './render.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { TEMPLATE_RULES } from './templates/rules.js';
-import { absInMedia, assertCarousel, assertNotImported, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, setIgState, setRender, specForWrite } from './store.js';
+import { absInMedia, assertCarousel, assertGuideOutline, assertNotImported, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, notACarousel, sendBackToReview, setFbState, setIgState, setRender, specForWrite } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
 
@@ -48,18 +48,18 @@ export const specToDraw = (db, spec, stored) => specForWrite(db, spec, stored);
  * Write (unless only a re-draw is needed) and draw a post; it then waits for his review.
  * A budget pause leaves it "generating" so the job resumes; any other error marks it failed with the reason.
  */
-export async function makeImagePost({ db, secrets, settings, postId, rewrite = true, instructions = null, jobId = null, log = () => {}, callAi, aiReady }) {
+export async function makeImagePost({ db, secrets, settings, postId, rewrite = true, instructions = null, shape = null, jobId = null, log = () => {}, callAi, aiReady }) {
   const post = getImagePost(db, postId);
   assertNotImported(post);                               // his finished artwork is never written or drawn again
   if (post.state !== 'generating') return { skipped: post.state };
   try {
     let spec = post.spec;
     let generation = null;
-    if (!spec || rewrite) ({ spec, generation } = await writeImagePostSpec({ db, secrets, settings, post, jobId, instructions, ...(callAi ? { callAi } : {}), ...(aiReady !== undefined ? { aiReady } : {}) }));
+    if (!spec || rewrite) ({ spec, generation } = await writeImagePostSpec({ db, secrets, settings, post, jobId, instructions, shape, ...(callAi ? { callAi } : {}), ...(aiReady !== undefined ? { aiReady } : {}) }));
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const dir = path.join(paths.media, 'image-posts', post.id, stamp);
     const { files, issues } = await renderImagePost({ post: rewrite ? specToDraw(db, spec, post.spec) : spec, settings, dir, creator: creatorFor(db, settings), shots: shotsFor(db, spec) });
-    const stored = await setRender(db, post.id, { spec, files, issues, renderDir: dir, generation });
+    const stored = await setRender(db, post.id, { spec, files, issues, renderDir: dir, generation, guide: rewrite && spec.guide === true });
     if (stored.state !== 'review') {                     // rejected while it was being drawn: these pictures belong to nothing
       fs.rmSync(dir, { recursive: true, force: true });
       return { skipped: stored.state };
@@ -119,7 +119,9 @@ export async function publishImagePostInstagram(args) {
 async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigin(), tunnel = null, log = () => {}, publish = instagramPublishCarousel, getToken = instagramToken, recheck = recheckEvidence, wait = sleep }) {
   // Everything checked before anything is sent: a refusal here is saved for this platform too (publish-notes.js).
   const { already, readiness, post, token, locks } = await savingRefusal(db, postId, 'Instagram', async () => {
-    assertCarousel(getImagePost(db, postId));
+    const queued = getImagePost(db, postId);
+    assertCarousel(queued);
+    assertGuideOutline(queued);
     const ops = getOps(db);
     if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
     if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
@@ -253,6 +255,7 @@ export function requestFacebookSendAgain(db, settings, postId, { sentAt }) {
     if (post.fbPostedAt) throw conflict('This post is already on Facebook');
     if (!['approved', 'publishing', 'published'].includes(post.state)) throw conflict('Approve the post first');
     assertCarousel(post);
+    assertGuideOutline(post);
     const open = unconfirmedFacebookSend(post);
     if (!open) throw conflict('Send to Facebook again is not needed for this post', 'Use Publish to Facebook.');
     if (open.sentAt !== sentAt) throw conflict('This post was sent to Facebook again since you looked', 'Reload the page, then check your Facebook Page again.');
@@ -290,7 +293,9 @@ export async function publishImagePostFacebook(args) {
 
 async function publishFacebookOnce({ db, secrets, settings, postId, sendAgain = null, log = () => {}, publish = facebookPublishPhotos, getToken = facebookToken, recheck = recheckEvidence, wait = sleep }) {
   const { already, post, token, locks, confirmed } = await savingRefusal(db, postId, 'Facebook', async () => {
-    assertCarousel(getImagePost(db, postId));
+    const queued = getImagePost(db, postId);
+    assertCarousel(queued);
+    assertGuideOutline(queued);
     const ops = getOps(db);
     if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
     if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
@@ -357,6 +362,7 @@ export function publishImagePostAll(db, settings, postId, { origin = tunnelOrigi
   const post = getImagePost(db, postId);
   if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
   assertCarousel(post);
+  assertGuideOutline(post);
 
   const ig = instagramReadiness(db, settings, { origin, tunnel });
   const fb = facebookReadiness(db, settings);
