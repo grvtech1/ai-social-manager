@@ -1,38 +1,42 @@
 #!/usr/bin/env node
 // A7 (Phase 04) acceptance, T6: hooks chosen by the line that answers them (A6), through the REAL code on a throw-away database.
-//   node scripts/acceptance/p04-t6-hooks.mjs <outDir on D:> [--tools-a6 <tools root>] [--a1 <Creation-A1-fixtures.json>] [--keep-work]
+//   [ASM_LIVE_DATA_DIR=<live data folder>] node scripts/acceptance/p04-t6-hooks.mjs <outDir> [--tools-a6 <tools root>] [--a1 <Creation-A1-fixtures.json>] [--keep-work]
 // Image posts: writeImagePostSpec (the generate path, AI = a stub function, no provider), swapHook, updateSpec. Videos: scriptContent
 // with a mocked fetch (loopback address only), chooseHookVersion. Tools: qc/hook-gate.mjs run as a real command.
-// Prints scenario | expected | measured | PASS/FAIL, writes <outDir>/t6-result.json, exit 1 on any FAIL. Synthetic data only; the hook
-// texts and the answering slide come from the Creation-A1 T6 fixture. Never the live data folder, never the network.
+// Prints scenario | expected | measured | PASS/FAIL, writes <outDir>/t6-result.json, exit 1 on any FAIL, 2 when refused, 3 on a harness
+// error (no verdict). Synthetic data only; the hook texts and the answering slide come from the Creation-A1 T6 fixture. Never the live
+// data folder (ASM_LIVE_DATA_DIR, else the main checkout's, is only compared with the output folder), never the network. Work happens in <outDir>/work-t6-XXXXXX.
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { freshWork, given, harnessErrorsExit3, isFile, removeWork, unsafeDir } from './p04-guard.mjs';
 
 const argv = process.argv.slice(2);
 const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
 const refuse = (why) => { console.error(`REFUSED: ${why}`); process.exit(2); };
+let work = null; // this run's own folder, made once the guards pass
+harnessErrorsExit3(() => work); // from here on an uncaught error is exit 3 (no verdict), never a scenario FAIL
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(here, '..', '..');
-const toolsRoot = path.resolve(flag('--tools-a6') ?? process.env.AIPOP_TOOLS_A6 ?? refuse('give the tools folder: --tools-a6 <folder> or AIPOP_TOOLS_A6'));
-const a1Path = path.resolve(flag('--a1') ?? process.env.AIPOP_A1_FIXTURES ?? refuse('give the fixture file: --a1 <Creation-A1-fixtures.json> or AIPOP_A1_FIXTURES'));
+const toolsRoot = path.resolve(given(flag('--tools-a6'), process.env.AIPOP_TOOLS_A6) ?? refuse('give the tools folder: --tools-a6 <folder> or AIPOP_TOOLS_A6'));
+const a1Path = path.resolve(given(flag('--a1'), process.env.AIPOP_A1_FIXTURES) ?? refuse('give the fixture file: --a1 <Creation-A1-fixtures.json> or AIPOP_A1_FIXTURES'));
 
 // ---- guards ------------------------------------------------------------------------------------------------------------------------------
 const outArg = argv.find((a, i) => !a.startsWith('--') && !['--tools-a6', '--a1'].includes(argv[i - 1]));
-if (!outArg) refuse('Usage: node scripts/acceptance/p04-t6-hooks.mjs <outDir on D:> [--tools-a6 <tools root>] [--a1 <fixtures json>]');
+if (!outArg) refuse('Usage: [ASM_LIVE_DATA_DIR=<live data folder>] node scripts/acceptance/p04-t6-hooks.mjs <outDir> [--tools-a6 <tools root>] [--a1 <fixtures json>] [--keep-work]');
 const outDir = path.resolve(outArg);
-const inside = (base, p) => { const rel = path.relative(path.resolve(base).toLowerCase(), path.resolve(p).toLowerCase()); return !rel.startsWith('..') && !path.isAbsolute(rel); };
-for (const live of [path.join(appRoot, 'data'), process.env.ASM_LIVE_DATA_DIR].filter(Boolean)) if (inside(live, outDir)) refuse(`${outDir} is inside an app data folder (${live})`);
+const unsafeOut = unsafeDir(outDir);
+if (unsafeOut) refuse(unsafeOut);
 const gatePath = path.join(toolsRoot, 'qc', 'hook-gate.mjs');
-if (!fs.existsSync(gatePath)) refuse(`no A6 tools (qc/hook-gate.mjs) in ${toolsRoot}`);
-if (!fs.existsSync(a1Path)) refuse(`no Creation-A1 fixtures at ${a1Path}`);
+if (!isFile(gatePath)) refuse(`no A6 tools (qc/hook-gate.mjs) in ${toolsRoot}`);
+if (!isFile(a1Path)) refuse(`no Creation-A1 fixtures file at ${a1Path}`);
 const freeMb = (() => { const s = fs.statfsSync(path.parse(outDir).root); return Math.floor((s.bavail * s.bsize) / 1048576); })();
-if (freeMb < 3000) refuse(`only ${freeMb} MB free on D: (the floor is 3000 MB)`);
+if (freeMb < 3000) refuse(`only ${freeMb} MB free on ${path.parse(outDir).root} (the floor is 3000 MB)`);
 
-const work = path.join(outDir, 'work-t6');
+work = freshWork(outDir, 'work-t6');
 const dataDir = path.join(work, 'data');
 fs.mkdirSync(path.join(work, 'tmp'), { recursive: true });
 process.env.ASM_DATA_DIR = dataDir;
@@ -85,7 +89,7 @@ const quiet = { info() {}, warn() {}, error() {} };
 const [genericFx, bookingFx] = T6.candidates;
 const GENERIC = genericFx.text;                          // the fixture's own words (no highlight stars: that is how its scores 7 and 3 were taken)
 const BOOKING = bookingFx.text;
-const ANSWER_ID = 'slide-2';                                  // the fixture's "fixture-slide-2": the second slide of the post
+const ANSWER_ID = /^fixture-(slide-[0-9]+)$/.exec(bookingFx.answerRef ?? '')?.[1] ?? (() => { throw new Error(`the T6 fixture's answerRef ${bookingFx.answerRef} is not fixture-slide-<n>`); })(); // its "fixture-slide-2" = slide-2 of the post
 const answerSlide = { type: 'point', heading: 'BOOKING STEP', body: 'Muse booking se pehle aapse 3 cheezein poochta hai', sourceIds: [] }; // Synthetic booking confirmation step naming Muse and the question
 const elsewhere = { type: 'point', heading: 'Kuch aur', body: 'Kuch bilkul aur likha hai', sourceIds: [] };
 const prompt = { type: 'prompt', label: 'Copy karo', prompt: 'Is booking ka polite reply 3 lines mein likho.', note: null };
@@ -132,7 +136,7 @@ await guard('a', async () => {
   const oldPick = pickHook(GENERIC, [BOOKING], { kind: 'work', template: 'classic' }).hook;
   rec('a0 scores before', `generic scores ${genericFx.before}, booking ${bookingFx.before}; the pass line is ${T6.thresholdBefore}`,
     `generic ${scoreG}, booking ${scoreB}; HOOK_PASS ${HOOK_PASS}; the old score-only pick is ${oldPick === GENERIC ? 'the generic one' : 'the booking one'}`,
-    scoreG > scoreB && scoreG >= T6.thresholdBefore && scoreB < T6.thresholdBefore && oldPick === GENERIC && T6.thresholdBefore === HOOK_PASS);
+    scoreG === genericFx.before && scoreB === bookingFx.before && scoreG >= T6.thresholdBefore && scoreB < T6.thresholdBefore && oldPick === GENERIC && T6.thresholdBefore === HOOK_PASS);
   const g = await generated(dataA);
   postA = g.post;
   const { hook, choice } = slideOf(g.post.spec);
@@ -291,7 +295,7 @@ await guard('f', async () => {
   rec('f4 control: a brand in the first words', 'exit 0 (PASS) even with --answer-ref', `exit ${control.code}: ${control.out.slice(0, 100)}`, control.code === 0);
 });
 rec('g network', 'no real network call; the only AI answers were the mocked loopback ones', `blocked attempts ${net.calls}; mocked answers served ${net.mocked}`, net.calls === 0 && net.mocked >= 2);
-rec('g isolation', `data folder ${dataDir}, outDir on D:`, `app data folder ${paths.data}`, path.resolve(paths.data) === path.resolve(dataDir));
+rec('g isolation', `data folder ${dataDir}, outDir ${outDir}`, `app data folder ${paths.data}`, path.resolve(paths.data) === path.resolve(dataDir));
 
 // ---- output -------------------------------------------------------------------------------------------------------------------------------------------------
 const failed = results.filter((r) => !r.pass);
@@ -301,5 +305,6 @@ console.log(`\nT6: ${results.length - failed.length} PASS, ${failed.length} FAIL
 fs.mkdirSync(outDir, { recursive: true });
 fs.writeFileSync(path.join(outDir, 't6-result.json'), `${JSON.stringify({ generatedAt: new Date().toISOString(), appRoot, toolsRoot, pass: failed.length === 0, passed: results.length - failed.length, failed: failed.length, fixture: T6, results }, null, 2)}\n`);
 db.close();
-if (!argv.includes('--keep-work')) fs.rmSync(work, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+if (argv.includes('--keep-work') || failed.length) console.log(`work folder kept: ${work}`);
+else removeWork(outDir, work);
 process.exit(failed.length ? 1 : 0);
