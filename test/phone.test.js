@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createPhoneAccess, phoneBlocked, isPhonePublicPath, normalizeCode, PHONE_COOKIE } from '../src/web/phone.js';
+import { createPhoneAccess, phoneBlocked, phoneBlockEntry, isPhonePublicPath, normalizeCode, PHONE_COOKIE } from '../src/web/phone.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'asm-phone-'));
 
@@ -107,10 +107,26 @@ test('a phone cannot change a look, plan looks or undo an AI pick; it can read t
   }
 });
 
+test('PS0: phoneBlockEntry gives the refusing entry (with its own sentence when it has one); phoneBlocked stays a strict boolean', () => {
+  const remake = phoneBlockEntry('POST', '/api/content/c1/shots/s1/remake');
+  assert.equal(remake[2], 'Shots are made at the laptop: the next render needs your attention there.');
+  const undo = phoneBlockEntry('POST', '/api/ai-picks/p1/undo');
+  assert.equal(undo[2], 'Undo is done at the laptop: it can change the script or the cover, and the next render needs your attention there.');
+  for (const entry of [remake, undo]) assert.match(entry[2], /\.$/, 'every route sentence ends with a full stop');
+  assert.equal(phoneBlockEntry('PUT', '/api/settings')[2], undefined, 'settings keeps the generic answer');
+  assert.equal(phoneBlockEntry('GET', '/api/content/c1/shots/s1/remake'), null, 'reading is fine');
+  assert.equal(phoneBlockEntry('GET', '/api/overview'), null);
+  assert.equal(phoneBlocked('POST', '/api/content/c1/shots/s1/remake'), true);
+  assert.equal(phoneBlocked('PUT', '/api/settings'), true);
+  assert.equal(phoneBlocked('GET', '/api/overview'), false);
+});
+
 // ---- the real server, with a phone name set (as Tailscale would give it) ----
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = 19000 + Math.floor(Math.random() * 400) * 2;
 const PHONE_HOST = 'laptop.tail0test.ts.net';
+// The generic laptop-only answer as it was before PS0 (a route without its own sentence keeps it exactly).
+const GENERIC_LAPTOP_ONLY = { code: 'laptop_only', message: 'Do this on the laptop: a phone cannot change secrets, settings, accounts, Telegram, sources, backups or pairing', hint: null, details: null };
 const dataDir = tmp();
 let child;
 let laptopCookie;
@@ -256,6 +272,48 @@ test('server: a paired phone may stop and pause; releasing the stop and resuming
   assert.equal(state.paused.scheduler, false);
   const id = JSON.parse((await laptop('GET', '/api/phone')).text).data.devices.at(-1).id;
   assert.equal((await laptop('DELETE', `/api/phone/devices/${id}`)).status, 200);
+});
+
+test('server (PS0): an unpaired phone gets the same laptop-only answer first (the phone block comes before the pairing check)', async () => {
+  const r = await call({ method: 'POST', path: '/api/content/c1/shots/s1/remake', host: PHONE_HOST, headers: { Origin: `https://${PHONE_HOST}`, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal(r.status, 403);
+  const { error } = JSON.parse(r.text);
+  assert.equal(error.code, 'laptop_only');
+  assert.equal(error.message, 'Shots are made at the laptop: the next render needs your attention there.');
+  assert.equal(error.hint, 'Open the app on the laptop.');
+});
+
+test('server (PS0): a laptop-only route with its own sentence answers it with the hint "Open the app on the laptop."; the generic answer is unchanged', async () => {
+  const code = JSON.parse((await laptop('POST', '/api/phone/pairing', {})).text).data.code;
+  const paired = await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: `https://${PHONE_HOST}` }, body: `code=${code}` });
+  assert.equal(paired.status, 303);
+  const cookie = String(paired.headers['set-cookie']).split(';')[0];
+  try {
+    const phoneCsrf = (await call({ path: '/', host: PHONE_HOST, headers: { Cookie: cookie } })).text.match(/name="csrf-token" content="([^"]+)"/)[1];
+    const phoneSend = async (method, p) => {
+      const r = await call({ method, path: p, host: PHONE_HOST, headers: { Cookie: cookie, 'X-CSRF-Token': phoneCsrf, Origin: `https://${PHONE_HOST}`, 'Content-Type': 'application/json' }, body: '{}' });
+      return { status: r.status, error: JSON.parse(r.text).error };
+    };
+
+    const remake = await phoneSend('POST', '/api/content/c1/shots/s1/remake');
+    assert.equal(remake.status, 403);
+    assert.equal(remake.error.code, 'laptop_only');
+    assert.equal(remake.error.message, 'Shots are made at the laptop: the next render needs your attention there.');
+    assert.equal(remake.error.hint, 'Open the app on the laptop.');
+
+    const undo = await phoneSend('POST', '/api/ai-picks/p1/undo');
+    assert.equal(undo.status, 403);
+    assert.equal(undo.error.code, 'laptop_only');
+    assert.equal(undo.error.message, 'Undo is done at the laptop: it can change the script or the cover, and the next render needs your attention there.');
+    assert.equal(undo.error.hint, 'Open the app on the laptop.');
+
+    const settings = await phoneSend('PUT', '/api/settings');
+    assert.equal(settings.status, 403);
+    assert.deepEqual(settings.error, GENERIC_LAPTOP_ONLY, 'the generic answer has no hint, byte for byte as before PS0');
+  } finally {
+    const id = JSON.parse((await laptop('GET', '/api/phone')).text).data.devices.at(-1).id;
+    assert.equal((await laptop('DELETE', `/api/phone/devices/${id}`)).status, 200);
+  }
 });
 
 test('server: any other name is refused, and pairing exists on the phone name only', async () => {
