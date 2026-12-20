@@ -74,12 +74,52 @@ His ask: "achhe se dikhe, visuals achhe ho, engaging ho, value delivered, better
   left behind, a disk error ends the download cleanly, searches and adds are limited to 10 a minute (the same search
   within 10 minutes is answered from the earlier one), and the picture cache only ever deletes its own files.
 
+## Design tools: short guide, single picture, undo, cover crops (Phase 09, 20 Dec 2026)
+
+All of this sits behind one switch: Settings → AI → "Design tools for image posts" (`imagePosts.designTools`, off by default). With it off the
+Posts screens are unchanged and the new routes answer 404 `design_tools_off`. Two guards stay on either way: only a carousel of 2 or more
+pictures can be published, and a short guide's outline is checked before approve and publish. Nothing here posts anything: a single
+picture is exported to a folder and posted by hand; a guide goes out only through the existing publish buttons, after approval.
+
+| Tool | What it makes | Where |
+|---|---|---|
+| Short guide | 6 slides: cover, first question, examples, how to choose, caveat, call to action; classic look; written by the AI only | New post → "Short guide" |
+| Single picture | one slide of a ready classic post as a post of its own; no AI | slide menu → "Make one picture from this slide" |
+| Undo | the last of 5 kept changes to the slides (the caption stays) | post page → "Undo last change" |
+| Cover crops | close, medium and wide crops of one frame of the take | `POST /api/renders/:id/covers` with `crops: true` (no screen button yet) |
+
+**Short guide.** The outline is hard (approve and publish refuse a miss; the first miss is the answer): 6 slides; slide 5 is a point (the
+caveat); a list (the examples) sits before slide 5; a news guide cites its source on some slide; the last slide is a call to action. A news
+guide also gets a Sources page the app adds. Its source tag is drawn at 30 px (24 px on every other post). The **phone check** is advice:
+each example, the caveat, the call to action and the source tag are read as they show on a phone 360 px wide. The text-size floor is
+10 px at that width (PROVISIONAL: still open with the creator). Contrast must reach 3 on the delivered picture. "Approve anyway" is offered for
+the size item only; a hard miss has no "anyway".
+
+**Single picture.** Types: cover, point, stat, compare, list. It needs a short description (alt text, up to 420 characters) to be approved and
+exported. Export picture writes `<day>_single_<id>/` with `image.jpg`, `caption.txt`, `alt.txt` and `manifest.json` ("EXPORTED - NOT PUBLISHED"). It never
+goes to Instagram or Facebook. Make, undo and export work at the laptop only.
+
+**Approval.** A new caption or any slide edit takes the approval back. A slide picture changed or missing on disk is refused at approve, export
+and publish; the post keeps its approval. With the switch on, the approval keeps a copy of what was approved (caption, tags, each slide's text,
+the cover hook) and the four revisions (source, design, caption, delivery).
+
+**Imported designs** stay frozen: copy one to a template to edit it. A PNG-only import (no text) cannot be edited, copied or given a new caption.
+
+**Cover crops** carry two advice checks, drawn from `src/media/cover-checks.js`: eyes (open at 0.30 or more; the app passes no detector today, so
+it says "not checked") and the number on the cover line against the video's own line (size floor 90 px = 9 × the phone floor, PROVISIONAL).
+
+**Not done yet.** OCR on the phone check; an eye detector for covers; a crops button; the page telling the creator about a touched picture;
+a caption for PNG-only art; checks on real posts of the creator.
+
 ## Code
 
 - `src/imageposts/templates/rules.js` (what each template is for and draws), `frame.js` (shared drawing),
   `breaking.js`, `chat.js`, `quiz.js`, `mistake.js`, `top3.js`, `index.js` (one slide in its template),
   `previews.js` (the picker's pictures), `samples.js` (one post per template: previews and tests).
 - `image_posts.template` (migration 12); `settings.imagePosts.template`.
+- Design tools (Phase 09): `src/imageposts/spec.js` (format, guide, altText), `guide.js` (outline), `phone-floor.js` and `phone-check.js` (phone check),
+  `single.js` (single picture and its export), `document.js` (slide ids, revisions, the switch), `store.js` (approval, undo), `src/web/api-imageposts.js`
+  (routes), `src/media/cover-crops.js` and `cover-checks.js` (cover crops), `public/v2/strings/en.posts-design.js` (the words).
 - A finished carousel design made outside the app (his PNG + JPEG per slide) goes in with `AI-PopUp-work/tools/app/`
   `import-post-preflight.mjs <post.json> --app <app folder> --out manifest.json` (files only), then
   `import-post-save.mjs <post.json> --app <app folder> --data <data folder> --op <id> --expected manifest.json --run-checks`
@@ -91,5 +131,8 @@ His ask: "achhe se dikhe, visuals achhe ho, engaging ho, value delivered, better
 - Tests: `test/imageposts-templates-*.test.js`, `test/slide-lines.test.js`; hooks, value check, edits and photos:
   `test/imageposts-hooks-value.test.js`, `test/imageposts-edits.test.js`, `test/imageposts-photos.test.js`,
   `test/imageposts-photos-api.test.js`, `test/imageposts-generate.test.js`.
+- Design-tool tests: `test/imageposts-guide.test.js`, `test/imageposts-single.test.js`, `test/imageposts-single-guard.test.js`,
+  `test/imageposts-phone-check.test.js`, `test/imageposts-document.test.js`, `test/imageposts-release.test.js`, `test/media-cover-crops.test.js`,
+  `test/media-carousel-repurpose.test.js`, `test/posts-guide-view.test.js`, `test/posts-single-view.test.js`.
 - Home → "Meri videos" also lists every video the app published (its chosen cover, each post's numbers), next to the
   files in data/uploads/my-videos (src/analytics/my-videos.js; `test/my-videos-app.test.js`).
