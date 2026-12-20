@@ -256,7 +256,7 @@ function withMaster(t) {
 const seconds1 = (w) => w.lines.map((l) => (l.lineId === 's1' ? { ...l, seconds: 1 } : l));
 
 /** The overlay read through a spy that records every SQL text it is given. */
-function spied(w, over = {}) {
+function spied(w, { shots = w.baseShots, ...over } = {}) {
   const sql = [];
   const spy = new Proxy(w.db, {
     get: (target, prop) => (typeof target[prop] === 'function'
@@ -266,25 +266,105 @@ function spied(w, over = {}) {
       }
       : target[prop]),
   });
-  const out = withThreeDStates(spy, w.baseShots, { contentId: w.item.id, versionId: w.version.id, lines: seconds1(w), minutesFor: () => null, scratchDir: w.scratch, ...over });
+  const out = withThreeDStates(spy, shots, { contentId: w.item.id, versionId: w.version.id, lines: seconds1(w), minutesFor: () => null, scratchDir: w.scratch, ...over });
   return { out, sql };
 }
 
-test('the switch is off, or not exactly true: a 3D line with a preview, a master and a saved shot has exactly its old keys, and no assets are read (the saved shots are not looked for)', real, async (t) => {
+// With the switch OFF (anything but exactly true) a 3D line has the keys it had, plus ONLY `saved` when the line has a saved shot (review fix, HIGH 1 + S4a fix 9):
+// the screen reads "saved present, master absent" as the switch-off case and says so. `master` is never added while the switch is off.
+const OFF = [undefined, {}, { engineReels: {} }, { engineReels: { shotPromotion: false } }, { engineReels: { shotPromotion: 'yes' } }, { engineReels: { shotPromotion: 1 } }];
+const assetReads = (sql) => sql.filter((q) => /\bassets\b/i.test(q));
+
+test('the switch is off, or not exactly true: a 3D line with a preview and a master job but NO saved shot has exactly its old keys; the saved shots are read once, because a preview exists', real, async (t) => {
   const { w, master } = withMaster(t);
   await finishMasterRow(w, master);
-  await plantSaved(t, w);
   const oldKeys = [...Object.keys(w.baseShots[0]), 'fresh'].sort();
-  for (const settings of [undefined, {}, { engineReels: {} }, { engineReels: { shotPromotion: false } }, { engineReels: { shotPromotion: 'yes' } }, { engineReels: { shotPromotion: 1 } }]) {
+  for (const settings of OFF) {
     const { out, sql } = spied(w, { settings });
     const s1 = ofLine(out, 's1');
     assert.deepEqual(Object.keys(s1).sort(), oldKeys, JSON.stringify(settings));
     assert.equal(s1.state, 'ready', 'the preview is read as before');
-    assert.deepEqual(sql.filter((q) => /\bassets\b/i.test(q)), [], `${JSON.stringify(settings)}: no assets query`);
+    assert.equal(assetReads(sql).length, 1, `${JSON.stringify(settings)}: the saved shots are read once`);
   }
   const on = spied(w, { settings: ON });
-  assert.ok(on.sql.some((q) => /\bassets\b/i.test(q)), 'with the switch on the saved shots are read (so the check above could fail)');
-  assert.ok(masterLine(on.out, 's1').master && 'saved' in ofLine(on.out, 's1'));
+  assert.ok(masterLine(on.out, 's1').master && 'saved' in ofLine(on.out, 's1'), 'with the switch on both keys are there (so the key check above could fail)');
+  assert.equal(assetReads(on.sql).length, 1, 'and it is the same one read');
+});
+
+test('the switch is off: a 3D line WITH a saved shot gains `saved` (the reader\'s verdict) and still has no `master`; the saved shot may be of any words of the line', real, async (t) => {
+  const { w, master } = withMaster(t);
+  await finishMasterRow(w, master);
+  await plantSaved(t, w); // the words now
+  const oldKeys = [...Object.keys(w.baseShots[0]), 'fresh'].sort();
+  for (const settings of OFF) {
+    const { out, sql } = spied(w, { settings, lines: seconds1(w) });
+    const s1 = ofLine(out, 's1');
+    assert.deepEqual(Object.keys(s1).sort(), [...oldKeys, 'saved'].sort(), JSON.stringify(settings));
+    assert.equal('master' in s1, false, `${JSON.stringify(settings)}: no master key while the switch is off`);
+    assert.deepEqual({ ...s1.saved }, { verdict: 'verified', reason: null });
+    assert.ok(Object.isFrozen(s1) && Object.isFrozen(s1.saved));
+    assert.equal(s1.state, 'ready', 'the preview is read as before');
+    assert.equal(assetReads(sql).length, 1, 'one read');
+  }
+  await plantSaved(t, w, { textHash: lineHash('the words of an older script') }); // saved last: the newest shot of the line, but of other words
+  const s1 = ofLine(spied(w, { settings: {}, lines: seconds1(w) }).out, 's1');
+  assert.equal('master' in s1, false);
+  assert.deepEqual({ ...s1.saved }, { verdict: 'verified', reason: null }, 'the shot of the words now is the one read, not the newest of other words');
+});
+
+test('the switch is off: a saved shot of OTHER words only is still `saved` (its own verdict: stale, wrong_text), and a saved shot of another line is not this line\'s', real, async (t) => {
+  const { w, master } = withMaster(t);
+  await finishMasterRow(w, master);
+  await plantSaved(t, w, { textHash: lineHash('the words of an older script') });
+  await plantSaved(t, w, { lineId: 's2' });
+  const s1 = ofLine(spied(w, { settings: { engineReels: { shotPromotion: false } }, lines: seconds1(w) }).out, 's1');
+  assert.equal('master' in s1, false);
+  assert.deepEqual([s1.saved.verdict, s1.saved.reason], ['stale', 'wrong_text']);
+});
+
+test('the switch is off: a line whose only saved shot belongs to ANOTHER line has exactly its old keys', real, async (t) => {
+  const w = world(t);
+  w.finish(w.begin().job);
+  await plantSaved(t, w, { lineId: 's2' });
+  const { out, sql } = spied(w, { settings: {}, lines: seconds1(w) });
+  assert.deepEqual(Object.keys(ofLine(out, 's1')).sort(), [...Object.keys(w.baseShots[0]), 'fresh'].sort());
+  assert.equal(assetReads(sql).length, 1, 'the saved shots are read once, because a preview exists');
+});
+
+test('the switch is off: of three 3D lines with a preview only the one with a saved shot gains `saved`; the saved shots are read ONCE for the video', real, async (t) => {
+  const w = world(t);
+  const ids = w.lineIds.slice(0, 3);
+  w.finish(w.begin('s1').job);
+  ids.slice(1).forEach((id) => w.finish(w.begin(id).job));
+  await plantSaved(t, w, { lineId: ids[1] });
+  const lines = w.lines.map((l) => (ids.includes(l.lineId) ? { ...l, look: '3d', seconds: 1 } : l));
+  const shots = w.baseShots.map((s) => (ids.includes(s.lineId) ? { ...s, look: '3d', state: 'none' } : s));
+  const sql = [];
+  const spy = new Proxy(w.db, { get: (target, prop) => (typeof target[prop] === 'function' ? (...args) => { if (typeof args[0] === 'string') sql.push(args[0]); return target[prop](...args); } : target[prop]) });
+  const out = withThreeDStates(spy, shots, { contentId: w.item.id, versionId: w.version.id, lines, minutesFor: () => null, scratchDir: w.scratch, settings: { engineReels: { shotPromotion: false } } });
+  assert.deepEqual(ids.map((id) => ofLine(out, id).state), ['ready', 'ready', 'ready']);
+  assert.deepEqual(ids.map((id) => 'saved' in ofLine(out, id)), [false, true, false], 'only the line with a saved shot');
+  assert.deepEqual(ids.map((id) => 'master' in ofLine(out, id)), [false, false, false]);
+  assert.equal(assetReads(sql).length, 1, 'the saved shots of the video are read once, not once for each line');
+});
+
+test('the switch is off: a 3D line with no preview, and a video with no 3D line, read no assets, whatever is saved', real, async (t) => {
+  const w = world(t);
+  await plantSaved(t, w); // a saved shot is there, but no line has a preview to carry it
+  const noJob = spied(w, { settings: { engineReels: { shotPromotion: false } }, lines: seconds1(w) });
+  assert.deepEqual(noJob.out, w.baseShots, 'the line stays as it was');
+  assert.deepEqual(assetReads(noJob.sql), [], 'a 3D line with no preview: no assets query');
+  const noThreeD = spied(w, { settings: {}, shots: w.baseShots.map((s) => ({ ...s, look: 'text' })) });
+  assert.deepEqual(assetReads(noThreeD.sql), [], 'no 3D line: no assets query');
+});
+
+test('the switch is off: a preview made for other words of the line is no preview of the line, so no assets are read and the saved shot is not shown', real, async (t) => {
+  const { w } = withMaster(t); // a ready preview of the words now
+  await plantSaved(t, w);
+  const lines = w.lines.map((l) => (l.lineId === 's1' ? { ...l, textHash: lineHash('the words of a newer script'), seconds: 1 } : l)); // the line was rewritten since
+  const { out, sql } = spied(w, { settings: {}, lines });
+  assert.equal('saved' in ofLine(out, 's1'), false);
+  assert.deepEqual(assetReads(sql), []);
 });
 
 test('a master that is queued: the line keeps its ready preview and gains master.state "queued" with its place; nothing else of the master is set', (t) => {

@@ -587,7 +587,20 @@ test('GET /make: a 3D line with its preview ready and a master queued sends mast
   assert.ok(d.shots.filter((s) => s.look !== '3d').every((s) => !('master' in s)), 'a line that is not 3D has no master');
 });
 
-test('GET /make with the switch off: a 3D line with its preview, a master and a saved shot sends neither master nor saved (review fix, HIGH 1)', real, async (t) => {
+test('GET /make with the switch off: a 3D line with its preview and a master but no saved shot sends neither master nor saved (review fix, HIGH 1)', real, async (t) => {
+  const w = world3d(t, { promotion: false });
+  setLook(w, 's1', '3d');
+  const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
+  putPreviewFile(w, preview, finishPreview(w, preview));
+  await finishMaster(w, queueShotJob(w, { mode: 'master', status: 'queued' }));
+  const d = (await callRoute(routesOf(w), 'GET', `/api/content/${w.item.id}/make`)).body.data;
+  assert.equal(d.shotPromotion, false);
+  const s1 = d.shots.find((s) => s.lineId === 's1');
+  assert.equal(s1.state, 'ready', 'the preview is as before');
+  assert.deepEqual([('master' in s1), ('saved' in s1)], [false, false]);
+});
+
+test('GET /make with the switch off: a 3D line that already has a saved shot sends `saved` (the reader\'s verdict) and no master, so the screen can say so (S4a fix 9)', real, async (t) => {
   const w = world3d(t, { promotion: false });
   setLook(w, 's1', '3d');
   const preview = queueShotJob(w, { mode: 'preview', status: 'succeeded' });
@@ -598,7 +611,9 @@ test('GET /make with the switch off: a 3D line with its preview, a master and a 
   assert.equal(d.shotPromotion, false);
   const s1 = d.shots.find((s) => s.lineId === 's1');
   assert.equal(s1.state, 'ready', 'the preview is as before');
-  assert.deepEqual([('master' in s1), ('saved' in s1)], [false, false]);
+  assert.equal('master' in s1, false, 'no master key while the switch is off');
+  assert.equal(typeof s1.saved?.verdict, 'string', 'saved is the reader\'s verdict');
+  assert.doesNotMatch(JSON.stringify(s1), /[A-Za-z]:[\\/]/, 'no path reaches the screen');
 });
 
 test('GET /make: a master already saved to the line sends saved as { verdict, reason } of the reader (verified), and master.state "saved"', real, async (t) => {
