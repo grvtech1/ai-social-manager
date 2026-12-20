@@ -11,7 +11,7 @@ import { insideDir, isNetworkPath } from '../core/safe-paths.js';
 import { nowIso, parseJson, sha256File } from '../core/util.js';
 import { presenterMode } from '../content/presenter.js';
 import { recordPick } from '../ai-picks/store.js';
-import { COVER_ID, COVER_LOOKS, RUN_NAME, defaultRunners, listCoverRuns, makeCovers, newRunDir, redrawCovers } from './covers.js';
+import { COVER_ID, KNOWN_LOOKS, RUN_NAME, defaultRunners, listCoverRuns, makeCovers, newRunDir, redrawCovers } from './covers.js';
 import { ffmpeg } from './ffmpeg.js';
 import { lookFilter } from './look.js';
 
@@ -162,7 +162,7 @@ export async function coverJob({ db, renderId, request, from = null, log = () =>
  */
 export function chosenCover(render) {
   const choice = parseJson(render?.cover_choice_json, null);
-  if (!choice || !RUN_NAME.test(String(choice.run ?? '')) || !COVER_ID.test(String(choice.id ?? '')) || !COVER_LOOKS.includes(choice.look)) return null;
+  if (!choice || !RUN_NAME.test(String(choice.run ?? '')) || !COVER_ID.test(String(choice.id ?? '')) || !KNOWN_LOOKS.includes(choice.look)) return null;
   const dir = realRenderDir(render?.dir);
   if (!dir) return null;
   const file = realFileIn(path.join(dir, 'covers'), path.join(dir, 'covers', choice.run, `cover-${choice.id}-${choice.look}.png`));

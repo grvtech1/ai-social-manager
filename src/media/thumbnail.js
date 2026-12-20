@@ -16,7 +16,7 @@ export const SAFE = Object.freeze({ top: 420, bottom: 1500, side: 60 });
 export const LOOKS = Object.freeze(['bold', 'box', 'badge']);
 const ACCENT = '#FFD400';
 const INK = '#111111';
-const WEIGHT = 800;
+export const WEIGHT = 800;
 const SIZES = [170, 150, 132, 116, 100, 88];
 const MAX_LINES = 3;
 const LINE_HEIGHT = 1.08;
@@ -25,7 +25,7 @@ const FEATHER = 160;
 const BAND = '#121212';
 // Where the face goes (centre y, forehead-to-chin height) for each look: words above it, or below.
 const FACE = { bold: { y: 1230, h: 640 }, box: { y: 1230, h: 640 }, badge: { y: 820, h: 540 } };
-const EYE_AT = 0.38; // eyes sit ~38 % down from the forehead point (MediaPipe 10) to the chin (152)
+export const EYE_AT = 0.38; // eyes sit ~38 % down from the forehead point (MediaPipe 10) to the chin (152)
 const MOUTH_AT = 0.78;
 const BADGE_SIZE = 84;
 
@@ -123,13 +123,14 @@ function badgeSvg(tag, { x = SAFE.side, y = SAFE.top + 10 } = {}) {
 /**
  * One cover. still = { file, width, height, face: { cx, cy, h } } (forehead-to-chin, in the still's
  * pixels), line = "ChatGPT *bhool* gaya?", look = bold | box | badge, badge = a short tag ("1 FIX").
+ * crop = { faceHeight, faceY } (src/media/cover-crops.js) puts the face there instead of at the look's own place.
  * Returns { svg, issues }: issues name anything clipped, covering the face, or too small to read.
  */
-export function thumbnailSvg({ still, line, look = 'bold', badge = '' }) {
+export function thumbnailSvg({ still, line, look = 'bold', badge = '', crop = null }) {
   if (!LOOKS.includes(look)) throw new Error(`Unknown look "${look}"`);
   const words = parseLine(line);
   if (!words.length) throw new Error('The cover needs a line of text');
-  const target = FACE[look];
+  const target = crop ? { h: crop.faceHeight, y: crop.faceY } : FACE[look];
   const place = placePicture({ iw: still.width, ih: still.height, face: still.face, faceHeight: target.h, faceY: target.y });
   const issues = [];
   if (place.scale > 1.02) issues.push(`the frame is smaller than the cover and was enlarged ×${place.scale.toFixed(2)}: use the original take`);
