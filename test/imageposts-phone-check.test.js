@@ -79,10 +79,17 @@ test('RED 6: the floor is one named constant, 10 px at 360 px; 30 px on the slid
   assert.deepEqual(small.map((i) => [i.slide, i.element]), [[3, 'example 1'], [3, 'example 2'], [3, 'example 3'], [3, 'example 4']]);
 });
 
-test('RED 6: a source tag is 24 px on the slide, 8 px on a phone: every source tag of a news guide is flagged as small (the plan\'s rule, as written)', async () => {
+test('owner 20 Dec (tag 30 px): a guide draws its source tag at 30 px = 10 px on a phone, so no source tag is flagged as small', async () => {
   const { checkPhone } = await phone();
   const { issues } = checkPhone({ spec: NEWS_GUIDE, svgs: svgsOf(NEWS_GUIDE), grays: grays(NEWS_GUIDE) });
-  assert.deepEqual(issues.filter((i) => i.kind === 'size').map((i) => [i.slide, i.element]), [[2, 'source tag'], [3, 'source tag'], [5, 'source tag']]);
+  assert.deepEqual(issues.filter((i) => i.kind === 'size').map((i) => [i.slide, i.element]), []);
+});
+
+test('owner 20 Dec: only a guide gets the 30 px tag; any other post keeps 24 px, as drawn before', async () => {
+  const { sourceTag } = await import('../src/imageposts/visuals.js');
+  const slide = NEWS_GUIDE.slides.find((x) => (x.sourceIds ?? []).length);
+  assert.match(sourceTag(slide, NEWS_GUIDE), /font-size="30"/);
+  assert.match(sourceTag(slide, { ...NEWS_GUIDE, guide: undefined }), /font-size="24"/);
 });
 
 // ---- contrast ----
@@ -195,13 +202,13 @@ test('RED real: a guide drawn and decoded for real passes the check (text where 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('RED real: a news guide drawn for real keeps its source tags small (8 px) and legible', async () => {
+test('RED real: a news guide drawn for real has source tags big enough (30 px, 10 px on a phone) and legible', async () => {
   const { phoneCheck } = await phone();
   const dir = path.join(paths.media, 'image-posts', 'phone-real3');
   const spec = validateImagePost(NEWS_GUIDE).value;
   const { files } = await renderImagePost({ post: spec, settings, dir });
   const rel = (f) => path.relative(paths.media, f).split(path.sep).join('/');
   const out = await phoneCheck({ spec, slides: files.map((f) => ({ png: rel(f.png), jpg: rel(f.jpg) })) }, { settings });
-  assert.deepEqual(out.issues.map((i) => [i.kind, i.slide, i.element]), [['size', 2, 'source tag'], ['size', 3, 'source tag'], ['size', 5, 'source tag']]);
+  assert.deepEqual(out.issues.map((i) => [i.kind, i.slide, i.element]), []);
   fs.rmSync(dir, { recursive: true, force: true });
 });
