@@ -29,7 +29,8 @@ const laptopOnly = (req) => {
 export function registerLooks(router, { db, getSettings }) {
   const ctx = () => ({ db, settings: getSettings(), dataDir: paths.data });
 
-  router.get('/api/content/:id/looks', (req, res, { id }) => ok(res, looksView(ctx(), id, { canWrite: !req.viaPhone })));
+  // ?hooks=answers: the Script screen also wants each hook's answer line and whether its figures are backed (reads the sources)
+  router.get('/api/content/:id/looks', (req, res, { id }, url) => ok(res, looksView(ctx(), id, { canWrite: !req.viaPhone, hookAnswers: url?.searchParams.get('hooks') === 'answers' })));
 
   router.put('/api/content/:id/looks/:lineId', async (req, res, { id, lineId }) => {
     laptopOnly(req);

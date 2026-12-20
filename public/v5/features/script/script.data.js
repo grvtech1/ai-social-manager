@@ -60,6 +60,8 @@ const hookOf =(h, i) => Object.freeze({
   // The line that answers the hook, and whether a source backs it (A6). No field from an older server: unknown, not flagged.
   answer: typeof h.answer === 'string' && h.answer ? text(h.answer) : null,
   supported: typeof h.supported === 'boolean' ? h.supported : null,
+  // Why it is not supported: no line answers it, or a figure in it has no source. Anything else: unknown.
+  why: h.why === 'no_answer' || h.why === 'figure_unsupported' ? h.why : null,
 });
 
 const lookOf = (l) => Object.freeze({ key: l.key, label: text(l.label), tag: text(l.tag), mixable: l.mixable !== false });

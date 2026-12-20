@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
 import { evidenceByIds } from '../research/evidence.js';
+import { sourceText } from '../research/source-words.js';
 import { getBrandMemory } from '../core/settings.js';
 import { MissingRequirementError, conflict, invalid } from '../core/errors.js';
 import { nowIso, parseJson, truncate } from '../core/util.js';
@@ -258,7 +259,8 @@ function tidy(slide) {
 function withBestHook(slides, hooks, ctx, { post, sources, language }) {
   const cover = slides[0];
   if (cover?.type !== 'cover' || typeof cover.hook !== 'string') return { slides, options: [], hookChoice: null, hookNext: null };
-  const evidence = sources.map((s) => [s.title, s._ev?.summary, s._ev?.what_changed, s._ev?.excerpt].filter(Boolean).join('\n'));
+  // what the source says: title, summary and page text. what_changed is the AI's own extraction and never backs a figure (A4)
+  const evidence = sources.map((s) => sourceText(s._ev)).filter(Boolean);
   const picked = pickHookByAnswer(cover.hook, hooks, ctx, { slides, evidence, lang: language === 'en' ? 'en' : 'hi', ownerChoice: post.spec?.hookChoice ?? null, contentRevision: post.specHash ?? 0 });
   const max = HOOK_WORDS[ctx.template] ?? HOOK_WORDS.classic;
   const options = picked.options.filter((h) => scoreHook(h, ctx).words <= max);

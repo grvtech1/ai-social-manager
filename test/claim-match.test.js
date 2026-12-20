@@ -104,3 +104,26 @@ test('"only" belongs to the nearest figure: another figure of the claim does not
   assert.equal(matchClaim({ claim: 'It supports over 100 languages, but only 20 are fully tested.', excerpt: 'It supports over 100 languages.' }).match, 'unsupported');
   assert.equal(matchClaim({ claim: 'It supports only 100 languages.', excerpt: 'It supports 100 languages.' }).match, 'scope');
 });
+
+// Fix pass (20 Dec 2026): English number words (eleven..ninety) are figures too, in every lang; one..ten stay open.
+test('an English number word is a figure: "Twelve bugs" is not "20 bugs"', () => {
+  assert.notEqual(matchClaim({ claim: 'Twelve bugs fixed in Claude', excerpt: 'Claude had 20 bugs fixed.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Twelve bugs fixed in Claude', excerpt: 'Claude had 20 bugs fixed.' }).match, 'contradiction');
+  assert.equal(matchClaim({ claim: 'Twelve bugs fixed in Claude', excerpt: 'Claude had 20 bugs fixed.', lang: 'en' }).match, 'contradiction');
+});
+
+test('an English number word against the same digits is translated, like sau and 100', () => {
+  assert.equal(matchClaim({ claim: 'Twelve bugs fixed in Claude', excerpt: 'Claude had 12 bugs fixed.' }).match, 'translated');
+  assert.equal(matchClaim({ claim: 'Twelve bugs fixed in Claude', excerpt: 'Claude had 12 bugs fixed.', lang: 'en' }).match, 'translated');
+  assert.equal(matchClaim({ claim: 'Sau bugs fixed in Claude', excerpt: 'Claude had 100 bugs fixed.' }).match, 'translated');
+});
+
+test('a spoken figure that the source gives as another number is a contradiction (Hinglish too)', () => {
+  assert.equal(matchClaim({ claim: 'Sau bugs fixed in Claude', excerpt: 'Claude had 50 bugs fixed.' }).match, 'contradiction');
+  assert.equal(matchClaim({ claim: 'Twelve bugs fixed in Claude', excerpt: 'Claude had twenty bugs fixed.' }).match, 'contradiction');
+});
+
+test('a piece of a longer English number is not a figure of its own; one..ten stay unread', () => {
+  assert.equal(matchClaim({ claim: 'Twenty five bugs fixed in Claude', excerpt: 'Claude had 25 bugs fixed.' }).match, 'exact');
+  assert.equal(matchClaim({ claim: 'Five bugs fixed in Claude', excerpt: 'Claude had 20 bugs fixed.' }).match, 'exact');
+});
