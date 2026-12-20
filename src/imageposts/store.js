@@ -211,12 +211,18 @@ export function sendBackToReview(db, id, reason) {
   return Number(r.changes ?? 0) > 0;
 }
 
-/** New caption or hashtags: the pictures stay, the approval does not. */
-export function updateCaption(db, id, { caption, hashtags }) {
+/** A single picture goes out only with its short description (alt text); a post that is not a single needs none. */
+export function assertAltText(post) {
+  if (post.spec?.format === 'single' && !post.spec.altText?.trim()) throw conflict('Add a short description first.', 'Say what the picture shows, in a few words.');
+}
+
+/** New caption or hashtags (and, for a single picture, its short description): the pictures stay, the approval does not. */
+export function updateCaption(db, id, { caption, hashtags, altText }) {
   const post = getImagePost(db, id);
   assertEditable(post);
   if (!post.spec) throw conflict('This post has no slides yet');
-  const checked = validateImagePost({ ...post.spec, caption, hashtags });
+  if (altText !== undefined && post.spec.format !== 'single') throw invalid('Only a single picture has a short description.');
+  const checked = validateImagePost({ ...post.spec, caption, hashtags, ...(altText === undefined ? {} : { altText }) });
   if (!checked.ok) throw invalid(`The caption is not valid: ${checked.issues.join('; ')}`);
   db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, state = 'review', approved_hash = NULL, approved_at = NULL, ${DROP_UNFINISHED}, updated_at = ? WHERE id = ?`,
     JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), nowIso(), id);
@@ -304,6 +310,7 @@ export async function approveImagePost(db, id, { actor = 'owner', smallText = fa
   const post = getImagePost(db, id);
   if (post.state !== 'review') throw conflict(`Only a post in review can be approved (this one is ${post.state})`);
   if (!post.slides.length) throw conflict('This post has no slides yet');
+  assertAltText(post);
   if (post.importStatus === 'saved_unchecked') throw conflict('The checks of this imported design are not finished or have failed.', 'Run the checks again.');
   // A real screenshot goes out only once he has looked for personal details in it (as for screenshots in videos);
   // a real photo (kind image) only with its credit line on the slide, as its licence asks.

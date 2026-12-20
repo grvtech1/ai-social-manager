@@ -800,6 +800,55 @@ test('guard (green before and after) test 13: with the switch off a carousel can
   assert.equal(r.body.data.job.type, 'imagepost.make');
 });
 
+// ---- D1 test 13 (step 3a): create-single and export-single are off with the switch, and work with it ----
+
+const postCount = () => db.get('SELECT COUNT(*) AS n FROM image_posts').n;
+const exportedFor = (id) => (fs.existsSync(paths.exports) ? fs.readdirSync(paths.exports).filter((n) => n.includes(`_single_${id}`)) : []);
+
+test('RED test 13 (OFF): create-single answers 404 with the off sentence and its hint; nothing is made and nothing is queued', async () => {
+  switchOn();
+  const { parentPost } = await import('./imageposts-single-helpers.js');
+  const parent = await parentPost(db, undefined, 't13c');
+  switchOff();
+  const before = { raw: rawOf(parent.id), posts: postCount(), jobs: db.get('SELECT COUNT(*) AS n FROM jobs').n };
+  const r = await http('POST', R('/single'), { id: parent.id }, { slideId: parent.spec.slides[1].id });
+  assert.equal(r.status, 404);
+  assert.equal(r.body.error.message, OFF_SENTENCE);
+  assert.equal(r.body.error.hint, OFF_HINT);
+  assert.deepEqual(rawOf(parent.id), before.raw);
+  assert.equal(postCount(), before.posts);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM jobs').n, before.jobs);
+});
+
+test('RED test 13 (OFF): export-single answers 404 with the off sentence and its hint; no folder is written', async () => {
+  switchOn();
+  const { approvedSingle } = await import('./imageposts-single-helpers.js');
+  const { single } = await approvedSingle(db, { stamp: 't13e' });
+  switchOff();
+  const before = rawOf(single.id);
+  const r = await http('POST', R('/export-single'), { id: single.id }, {});
+  assert.equal(r.status, 404);
+  assert.equal(r.body.error.message, OFF_SENTENCE);
+  assert.equal(r.body.error.hint, OFF_HINT);
+  assert.deepEqual(rawOf(single.id), before);
+  assert.deepEqual(exportedFor(single.id), []);
+});
+
+test('RED test 13 (ON): create-single makes a single and queues its drawing; export-single writes its folder', async () => {
+  switchOn();
+  const { approvedSingle, parentPost } = await import('./imageposts-single-helpers.js');
+  const parent = await parentPost(db, undefined, 't13on');
+  const made = await http('POST', R('/single'), { id: parent.id }, { slideId: parent.spec.slides[1].id });
+  assert.equal(made.status, 202, JSON.stringify(made.body));
+  assert.equal(made.body.data.job.type, 'imagepost.make');
+  assert.equal(getImagePost(db, made.body.data.post.id).spec.format, 'single');
+  const { single } = await approvedSingle(db, { stamp: 't13on2' });
+  const exported = await http('POST', R('/export-single'), { id: single.id }, {});
+  assert.equal(exported.status, 200, JSON.stringify(exported.body));
+  assert.ok(fs.existsSync(path.join(exported.body.data.dir, 'image.jpg')));
+  switchOff();
+});
+
 // ---- Fixes after step 2a: undo keeps the caption; a hook link follows ids when they are minted ----
 
 test('RED fix A (ON): undo puts the slides and design back but never the caption or hashtags (the caption revision is unchanged)', async () => {

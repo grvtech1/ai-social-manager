@@ -288,8 +288,9 @@ export function markedBlock({ text, maxSize, minSize, weight, color, y, x = X, m
   return richBlock({ words, maxSize, minSize, weight, color, hlColor: PAPER.ink, hlBg: PAPER.highlight, y, x, maxWidth, maxLines, anchor, lh, step: 2 });
 }
 
-/** Progress dots (current one long) and, until the last slide, a swipe cue. */
+/** Progress dots (current one long) and, until the last slide, a swipe cue. A picture on its own (1 of 1) has neither. */
 export function footer({ index, total, dark, cue: showCue = true }) {
+  if (total <= 1) return '';
   const y = H - 84;
   const on = dark ? 'fill="#FFFFFF"' : 'fill="#7C5CFF"';
   const off = dark ? 'fill="#FFFFFF" fill-opacity="0.35"' : 'fill="#D3CAF7"';

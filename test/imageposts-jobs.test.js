@@ -510,3 +510,38 @@ test('a carousel Instagram published WITHOUT its caption (config_issue): it stay
   assert.match(after.lastError, /without its caption/);
   assert.match(after.lastError, /Instagram app/);
 });
+
+// ---- Phase 09 step 3a (D3): the make job draws a single from its stored slide, never asks the AI ----
+
+test('guard (green before and after) 3a: the make job draws a stored single as one picture and keeps its format and alt text (design tools off, no AI call)', async () => {
+  const db = freshDb('ip-jobs-single-off');
+  const settings = settingsFor(db, { imagePosts: { designTools: false } });
+  const single = { kind: 'work', template: 'classic', language: 'hinglish', title: 'Excel formula', format: 'single', altText: 'An Excel formula cover',
+    slides: [{ type: 'cover', badge: 'OFFICE HACK', hook: '*Excel* formula ab AI likhega', sub: 'Bas apni zarurat batao' }],
+    caption: 'Excel formula yaad rakhne ki zarurat nahi. Aap kaunsa formula sabse zyada use karte ho?', hashtags: ['#AI'], sources: [] };
+  const post = createImagePost(db, { kind: 'work', title: 'Excel formula', origin: 'manual' });
+  db.run('UPDATE image_posts SET spec_json = ? WHERE id = ?', JSON.stringify(single), post.id);
+  let aiCalls = 0;
+  const res = await makeImagePost({ db, secrets, settings, postId: post.id, rewrite: false, callAi: async () => { aiCalls += 1; return workAi(); }, aiReady: true });
+  assert.equal(aiCalls, 0);
+  assert.equal(res.slides, 1);
+  const stored = getImagePost(db, post.id);
+  assert.equal(stored.state, 'review');
+  assert.equal(stored.spec.format, 'single');
+  assert.equal(stored.spec.altText, 'An Excel formula cover');
+  assert.equal(stored.slides.length, 1);
+});
+
+test('RED 3a: the make job draws a single made by the app and leaves where it came from (madeFrom) in place', async () => {
+  const db = freshDb('ip-jobs-single-on');
+  const settings = settingsFor(db, { imagePosts: { designTools: true } });
+  const { parentPost } = await import('./imageposts-single-helpers.js');
+  const { createSingleFrom } = await import('../src/imageposts/single.js');
+  const parent = await parentPost(db);
+  const { post } = createSingleFrom(db, parent.id, { slideId: parent.spec.slides[1].id });
+  const res = await makeImagePost({ db, secrets, settings, postId: post.id, rewrite: false, callAi: async () => { throw new Error('no AI'); }, aiReady: true });
+  assert.equal(res.slides, 1);
+  const stored = getImagePost(db, post.id);
+  assert.deepEqual(stored.generation.madeFrom, { postId: parent.id, slideId: parent.spec.slides[1].id });
+  assert.equal(stored.spec.slides[0].id, post.spec.slides[0].id, 'the slide keeps its id through the drawing');
+});

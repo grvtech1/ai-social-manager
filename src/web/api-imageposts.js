@@ -19,6 +19,7 @@ import { currentNote, publishAttention, publishStatus, unconfirmedFacebookSend }
 import { copyToTemplate } from '../imageposts/import-convert.js';
 import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook, undoLast } from '../imageposts/edits.js';
 import { assertDesignTools } from '../imageposts/document.js';
+import { createSingleFrom, exportSingle } from '../imageposts/single.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
 
@@ -30,7 +31,10 @@ const createBody = z.object({
   instructions: z.string().trim().max(500).nullish(),
   template: templateField,
 }).strict();
-const captionBody = z.object({ caption: z.string().max(2200), hashtags: z.array(z.string().max(60)).max(10) }).strict();
+// altText: the short description of a single picture (design tools only).
+const captionBody = z.object({ caption: z.string().max(2200), hashtags: z.array(z.string().max(60)).max(10), altText: z.string().max(420).optional() }).strict();
+// Make one picture from a slide: the slide is named by its id (legacy-<n> for a slide saved before ids).
+const singleBody = z.object({ slideId: z.string().min(1).max(60) }).strict();
 const slidesBody = z.object({ slides: z.array(z.record(z.string(), z.unknown())).min(1).max(10) }).strict();
 const rejectBody = z.object({ reason: z.string().trim().max(300).nullish() }).strict();
 const shotBody = z.object({
@@ -268,6 +272,7 @@ export function registerImagePosts(router, ctx) {
 
   router.put('/api/image-posts/:id/caption', async (req, res, { id }) => {
     const body = parse(captionBody, await readJson(req, 20_000));
+    if (body.altText !== undefined) assertDesignTools(getSettings());
     ok(res, summary(updateCaption(db, id, body)));
   });
 
@@ -345,6 +350,22 @@ export function registerImagePosts(router, ctx) {
     const body = parse(undoBody, await readJson(req, 1_000));
     const { post, job } = undoLast(db, id, body);
     ok(res, { post: summary(post), job }, 202);
+  });
+
+  // One picture from one slide (design tools only): a new post, drawn like any other, never sent to Instagram or Facebook.
+  router.post('/api/image-posts/:id/single', async (req, res, { id }) => {
+    assertDesignTools(getSettings());
+    const body = parse(singleBody, await readJson(req, 1_000));
+    const { post, job } = createSingleFrom(db, id, body);
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  // Save the approved single picture with its caption and short description in a folder of its own (design tools only). Nothing is posted.
+  router.post('/api/image-posts/:id/export-single', async (req, res, { id }) => {
+    assertDesignTools(getSettings());
+    parse(z.object({}).strict(), await readJson(req, 1_000));
+    const { post, ...saved } = await exportSingle(db, getSettings(), id);
+    ok(res, { ...saved, post: summary(post) });
   });
 
   router.post('/api/image-posts/:id/reject', async (req, res, { id }) => {

@@ -4,11 +4,15 @@
 // Rows are built by hand (a 1-picture row is not a valid post spec). Publishers and token fetches are SPIES, the routes
 // run in-process, graph.facebook.com is never reached. Cases that pass on today's code are labelled "guard (green before
 // and after)"; every other case is RED today for the reason in its comment.
+// Step 3a (D3): every case runs twice, with the design tools switched OFF and ON ("[switch off]" / "[switch on]"): the guard
+// is always on, so it must not matter. The last cases use a single made by the app itself (single.js).
 import './helpers.js';
-import test from 'node:test';
+import baseTest from 'node:test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { approvedWorld, PAGE } from './fb-post-helpers.js';
+import { settingsFor } from './helpers.js';
+import { approvedSingle } from './imageposts-single-helpers.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { canonicalJson, sha256 } from '../src/core/util.js';
 import { enqueue } from '../src/jobs/queue.js';
@@ -16,6 +20,11 @@ import * as store from '../src/imageposts/store.js';
 import { publishImagePostAll, publishImagePostFacebook, publishImagePostInstagram, requestFacebookSendAgain } from '../src/imageposts/jobs.js';
 import { registerImagePosts } from '../src/web/api-imageposts.js';
 import { fail } from '../src/web/http.js';
+
+let SWITCH = false;   // the design tools in the case that is running (set by `test` below; the cases run one after the other)
+function test(name, fn) {
+  for (const designTools of [false, true]) baseTest(`${name} [switch ${designTools ? 'on' : 'off'}]`, async (t) => { SWITCH = designTools; await fn(t); });
+}
 
 const SENTENCE = 'A single picture is not a carousel';
 // The plan names the sentence only; this hint is the proposal under test (the lead confirms or changes it before GREEN).
@@ -43,6 +52,10 @@ function reshape(db, id, { pictures, format, specSlides = pictures }) {
 /** A database with publishing on, Instagram and the Page connected, and one approved post (4 pictures, or `shape`). */
 async function world(name, shape = null) {
   const w = await approvedWorld(name);
+  if (SWITCH) {
+    w.settings = settingsFor(w.db, { imagePosts: { designTools: true } });
+    w.base = { ...w.base, settings: w.settings };
+  }
   saveAccount(w.db, 'instagram', IG_ACCOUNT);
   if (shape) reshape(w.db, w.post.id, shape);
   const post = await store.assertStillApproved(w.db, w.post.id);   // the approval hash is valid for the row as built
@@ -245,4 +258,38 @@ test('guard (green before and after): a 4-picture carousel still reaches the Fac
   assert.equal(err, null);
   assert.equal(spy.calls.publish, 1);
   assert.equal(spy.calls.token, 1);
+});
+
+// ---- a single made by the app (D3): the same refusals, the design tools off or on ----
+// RED today: single.js does not exist, so no single can be made. The single is made while the tools are ON, then the switch is set.
+
+async function singleWorld(name) {
+  const w = await world(name);
+  settingsFor(w.db, { imagePosts: { designTools: true } });
+  const { single } = await approvedSingle(w.db, { stamp: name });
+  const settings = settingsFor(w.db, { imagePosts: { designTools: SWITCH } });
+  return { ...w, settings, base: { ...w.base, settings, postId: single.id }, post: single };
+}
+
+for (const [name, label, body] of ROUTES) {
+  test(`RED D3: a single made by the app is refused by the ${label} route (409, the sentence and the hint); no job is queued`, async () => {
+    const w = await singleWorld(`d3-route-${name}`);
+    assert.equal(w.post.spec.format, 'single');
+    assert.equal(w.post.state, 'approved');
+    if (name === 'send-facebook-again') store.setFbState(w.db, w.post.id, { photoIds: ['1'], postSent: true, sentAt: SENT_AT });
+    const out = await routes(w)(name, body());
+    assert.equal(out.status, 409, `${name}: status`);
+    assertRefusedAnswer(out);
+    assert.equal(queuedPublishJobs(w.db), 0, 'nothing queued');
+  });
+}
+
+test('RED D3: a single made by the app never reaches a handler\'s publisher or token fetch, nor the publish-everywhere helper', async () => {
+  const w = await singleWorld('d3-handlers');
+  const spy = spies();
+  assertRefused(await outcome(() => publishImagePostFacebook({ ...w.base, ...spy.facebook })));
+  assertRefused(await outcome(() => instagramHandler(w, spy)));
+  assertRefused(await outcome(async () => publishImagePostAll(w.db, w.settings, w.post.id, { origin: ORIGIN })));
+  assert.deepEqual(spy.calls, { publish: 0, token: 0 });
+  assert.equal(queuedPublishJobs(w.db), 0);
 });

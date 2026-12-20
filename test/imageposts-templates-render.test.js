@@ -188,3 +188,35 @@ test('renderImagePost writes a template post in order: one picture fewer when th
   assert.equal(files.at(-1).type, 'prompt');
   for (const f of files) assert.ok(fs.statSync(f.jpg).size > 20_000);
 });
+
+// ---- Phase 09 step 3a (D3): a single picture is one drawn slide with no page counter ----
+
+const newsSingle = () => {
+  const r = validateImagePost({
+    kind: 'news', template: 'classic', language: 'hinglish', title: 'Gemini Gmail', format: 'single', altText: 'Kya badla?',
+    slides: [{ type: 'point', heading: 'Kya badla?', body: 'Gmail mein naya button aaya hai jo reply draft karta hai.', sourceIds: ['s1'] }],
+    caption: 'Gmail mein Gemini ab reply draft karta hai. Kya aap try karenge?', hashtags: ['#AI'],
+    sources: [{ id: 's1', url: 'https://blog.google/x', publisher: 'Google', title: 'Gemini in Gmail drafts replies', evidenceId: 'ev_gmail01' }],
+  });
+  assert.equal(r.ok, true, JSON.stringify(r.issues));
+  return r.value;
+};
+
+test('RED (3a): a news single is drawn as ONE slide: no Sources page', () => {
+  assert.deepEqual(slidesForPost(newsSingle()).map((s) => s.type), ['point']);
+});
+
+test('RED (3a): a slide drawn as 1 of 1 has no progress dots and no Swipe cue; its source tag stays', () => {
+  const post = newsSingle();
+  const { svg } = renderSlideSvg({ slide: post.slides[0], post, settings, index: 0, total: 1 });
+  assert.doesNotMatch(svg, /class="dot/, 'no dots');
+  assert.doesNotMatch(svg, /Swipe/, 'no Swipe');
+  assert.match(svg, /Source: Google/, 'the source tag is part of the picture');
+});
+
+test('guard (green before and after) 3a: a carousel slide still has one dot per slide and a Swipe cue until the last', () => {
+  const post = newsSingle();
+  const { svg } = renderSlideSvg({ slide: post.slides[0], post, settings, index: 0, total: 4 });
+  assert.equal((svg.match(/class="dot/g) ?? []).length, 4);
+  assert.match(svg, /Swipe/);
+});

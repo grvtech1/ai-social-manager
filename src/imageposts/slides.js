@@ -10,13 +10,14 @@ export function templateSlides(post) {
 }
 
 /**
- * The slides as drawn: a news post gets a sources slide just before its call to action. A post in a template is drawn
- * by its template (its sources sit on its slides; its call to action may be a bar on the last slide).
+ * The slides as drawn: a news post gets a sources slide just before its call to action (a single picture is one slide, never
+ * with it). A post in a template is drawn by its template (its sources sit on its slides; its call to action may be a bar on
+ * the last slide).
  */
 export function slidesForPost(post) {
   if (isTemplated(post)) return templateSlides(post);
   const slides = [...post.slides];
-  if (post.kind === 'news' && (post.sources ?? []).length) slides.splice(slides.length - 1, 0, { type: 'sources' });
+  if (post.kind === 'news' && post.format !== 'single' && (post.sources ?? []).length) slides.splice(slides.length - 1, 0, { type: 'sources' });
   return slides;
 }
 

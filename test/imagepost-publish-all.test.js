@@ -159,3 +159,18 @@ test('IG and FB failures are independent: job types match the platform', async (
   assert.notEqual(igJob.idempotency_key, fbJob.idempotency_key);
   db.close();
 });
+
+// ---- Phase 09 step 3a (D3): a single picture made by the app is never published everywhere ----
+
+test('RED 3a: Publish everywhere refuses an approved single (409) and queues no job, even with both platforms ready', async () => {
+  const db = freshDb('pa-single');
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved' }, imagePosts: { designTools: true } });
+  saveAccount(db, 'instagram', IG);
+  saveAccount(db, 'facebook', FB);
+  const { approvedSingle } = await import('./imageposts-single-helpers.js');
+  const { single } = await approvedSingle(db, { stamp: 'pa' });
+  assert.equal(single.state, 'approved');
+  assert.throws(() => publishImagePostAll(db, settings, single.id, { origin: ORIGIN }), (err) => err.status === 409 && err.message === 'A single picture is not a carousel');
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type LIKE 'imagepost.publish%'").n, 0);
+  db.close();
+});

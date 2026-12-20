@@ -134,7 +134,7 @@ export const imagePostSchema = z.object({
 });
 
 // A single picture: one slide taken from a post, in the classic look; altText describes it for people who cannot see it.
-const SINGLE_TYPES = new Set(['cover', 'point', 'stat', 'compare', 'list']);
+export const SINGLE_TYPES = new Set(['cover', 'point', 'stat', 'compare', 'list']);
 const singlePostSchema = imagePostSchema.extend({
   format: z.literal('single'),
   slides: z.array(slideSchema).length(1, 'A single picture has exactly one slide.'),
