@@ -398,6 +398,8 @@ export const settingsSchema = z.object({
     // The look new posts are made in (src/imageposts/templates): 'auto' picks one that suits the post and differs from
     // the last posts; daily drafts use it too (Auto when the chosen one does not suit the draft's kind).
     template: z.enum(['auto', ...TEMPLATE_IDS]),
+    // Phase 09: Short guide, Make one picture, Undo and Export picture. Off = image posts work exactly as before.
+    designTools: z.boolean().default(false),
   }),
   // AI Edit (storyboard, chat changes, caption spelling): 'free' = the free Gemini only (the model saved in
   // Setup → AI first, src/ai/edit-ai.js); 'main' = the main AI of Setup → AI (may be paid).

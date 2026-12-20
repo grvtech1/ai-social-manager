@@ -407,7 +407,8 @@
       "onCover": true
     },
     "aiNote": true,
-    "template": "auto"
+    "template": "auto",
+    "designTools": false
   },
   "aiEdit": {
     "ai": "free",

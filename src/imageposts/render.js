@@ -7,7 +7,7 @@ import path from 'node:path';
 import { svgToPngAsync } from '../media/slides.js';
 import { measure, fitText } from '../media/fonts.js';
 import { ffmpeg } from '../media/ffmpeg.js';
-import { sha256File } from '../core/util.js';
+import { sha256, sha256File } from '../core/util.js';
 import { accentWords } from './spec.js';
 import {
   W, H, X, WIDTH, TOP, FLOOR, FLOOR_WITH_TAG, PAPER, FAMILY, esc, kindOf, defs, paperBackground, brandBackground,
@@ -431,6 +431,11 @@ export function renderSlideSvg({ slide, post, settings, index, total, creator = 
     `${dark ? brandBackground() : paperBackground()}${header({ settings, post, dark, showKind: !dark, avatar })}${body}${res.fixed ?? ''}` +
     `${footer({ index, total, dark, cue: slide.type !== 'cover' })}</svg>`;
   return { svg, overflow };
+}
+
+/** A slide's own picture, apart from its place in the post: its SVG drawn as slide 1 of 1, hashed (Phase 09 bodyHash). */
+export function slideBodyHash(args) {
+  return sha256(renderSlideSvg({ ...args, index: 0, total: 1 }).svg);
 }
 
 /**

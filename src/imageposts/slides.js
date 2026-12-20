@@ -19,3 +19,12 @@ export function slidesForPost(post) {
   if (post.kind === 'news' && (post.sources ?? []).length) slides.splice(slides.length - 1, 0, { type: 'sources' });
   return slides;
 }
+
+/**
+ * The name of each drawn slide, parallel to slidesForPost: the slide's id, or legacy-<n> for a slide saved before ids
+ * (n from 1 among the post's own slides); 'sources' for the Sources page; a call to action drawn as a bar keeps its host's.
+ */
+export function slideRefsForPost(post) {
+  const named = { ...post, slides: post.slides.map((s, i) => ({ ...s, id: s.id ?? `legacy-${i + 1}` })) };
+  return slidesForPost(named).map((s) => (s.type === 'sources' ? 'sources' : s.id));
+}
