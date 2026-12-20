@@ -11,7 +11,10 @@ const MONTH_DAY = new RegExp(`\\b${MONTH_RE}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\
 const NOT_FIGURES = [/\b\d{4}-\d{2}-\d{2}\b/g, /\b\d{1,2}:\d{2}\b/g];
 // A figure: 41, 41.5, 23,000, ₹1,499, $0.60, 72%, 10 lakh, $10M, 2.5x. Never the tail of a word or a version tag
 // ("A20", "v1.1").
-const NUMBER = /(?:([₹$€£])\s?)?(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?!\d)(?:\s?(%)|\s?(percent|per\s?cent|crore|lakh|million|billion|bn|mn)\b|([kmbx])\b)?/gi;
+// Commas group digits only in real groups: Western (1-3 digits, then groups of 3: 1,234,567) or Indian (1-2 digits, groups of 2,
+// then a last group of 3: 12,34,567). Any other comma ends the figure ("10,20" is 10 and 20).
+const DIGITS = String.raw`(?:\d{1,2}(?:,\d{2})+,\d{3}|\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
+const NUMBER = new RegExp(String.raw`(?:([₹$€£])\s?)?(?<![\w.])(${DIGITS})(?!\d)(?:\s?(%)|\s?(percent|per\s?cent|crore|lakh|million|billion|bn|mn)\b|([kmbx])\b)?`, 'gi');
 const SIZE = { crore: 1e7, lakh: 1e5, million: 1e6, mn: 1e6, m: 1e6, billion: 1e9, bn: 1e9, b: 1e9, k: 1e3 };
 // The word after a figure that says what it counts, in English or Hinglish ("34 hours", "34 ghante", "48MP").
 const UNIT_WORDS = {
@@ -63,8 +66,20 @@ function unitAfter(s, end) {
   return unit ? { unit, raw: m[0] } : null;
 }
 
+// The word right after a position, as the thing a figure counts ("users" of "5 million users"): lower case, a plural s cut.
+const nextWord = (s, end) => {
+  const m = s.slice(end, end + 24).match(/^[\s-]?([a-z]+)/i);
+  return m ? m[1].toLowerCase().replace(/(?<=...)s$/, '') : '';
+};
+
+// The word right before a position ("in" of "in 2025"), lower case, or ''.
+const prevWord = (s, at) => s.slice(Math.max(0, at - 20), at).match(/([a-z]+)\.?[\s,-]*$/i)?.[1].toLowerCase() ?? '';
+// "Rs" or "Rs." right before a figure is the rupee sign ("Rsomething" is not).
+const RS_BEFORE = /(?<![A-Za-z])Rs\.?\s?$/i;
+
 /**
- * Every figure in a text, single digits and years too: [{ text, label, digits, index, value, unit, decimals, size }].
+ * Every figure in a text, single digits and years too: [{ text, label, digits, index, value, unit, decimals, size, next }].
+ * next is the word it counts ("user" of "5 million users"), or ''.
  * label is the figure with its unit word ("9 h"); spelled: also numbers written as words, as pages do for small ones
  * ("nine hours" is 9 hours).
  */
@@ -78,47 +93,98 @@ export function figuresIn(text, { spelled = false } = {}) {
     const at = m.index + (m[1] ? m[0].indexOf(m[2]) : 0);
     while (k < skip.length && skip[k][1] <= at) k += 1;
     if (k < skip.length && skip[k][0] <= at) continue;
-    const digits = m[2].replace(/,/g, '').replace(/\.$/, '');
+    const digits = m[2].replace(/,/g, '');
     const word = (m[3] ?? m[4] ?? m[5] ?? '').toLowerCase().replace(/\s+/g, '');
     const size = SIZE[word] ?? 1;
     const after = unitAfter(s, m.index + m[0].length);
-    const unit = m[1] ?? (word === '%' || word === 'percent' ? '%' : word === 'x' ? 'x' : after?.unit ?? '');
+    const rs = !m[1] && RS_BEFORE.test(s.slice(Math.max(0, m.index - 5), m.index)); // "Rs 9,000" is ₹9,000
+    const unit = m[1] ?? (rs ? '₹' : word === '%' || word === 'percent' ? '%' : word === 'x' ? 'x' : after?.unit ?? '');
     const label = `${m[0]}${after && !m[1] && !word ? after.raw : ''}`.trim();
-    out.push({ text: m[0].trim(), label, digits, index: m.index, value: Number(digits) * size, unit, decimals: digits.split('.')[1]?.length ?? 0, size });
+    out.push({ text: m[0].trim(), label, digits, index: m.index, value: Number(digits) * size, unit, decimals: digits.split('.')[1]?.length ?? 0, size, next: nextWord(s, m.index + m[0].length), prev: prevWord(s, m.index) });
   }
   if (spelled) {
     for (const m of s.matchAll(SPELLED)) {
       const value = m[3] ? ONES.indexOf(m[3].toLowerCase()) : (TENS.indexOf(m[1].toLowerCase()) + 2) * 10 + (m[2] ? ONES.indexOf(m[2].toLowerCase()) : 0);
       const after = unitAfter(s, m.index + m[0].length);
-      out.push({ text: m[0], label: `${m[0]}${after?.raw ?? ''}`, digits: String(value), index: m.index, value, unit: after?.unit ?? '', decimals: 0, size: 1 });
+      out.push({ text: m[0], label: `${m[0]}${after?.raw ?? ''}`, digits: String(value), index: m.index, value, unit: after?.unit ?? '', decimals: 0, size: 1, next: nextWord(s, m.index + m[0].length), prev: prevWord(s, m.index) });
     }
   }
   return out;
 }
 
-/** The figures of a claim worth checking: years and bare single digits ("1 tip", "2 takes") are left out; "5 million", "2x", "$3" and "5%" are figures. */
-export function numbersIn(text) {
+/**
+ * One-digit figures ("1 tip", "$3", "5%", "2x", "5.0"): a whole number below 10 with no size word. "0.5", "2.5", "5 million",
+ * "4K" and "$2 billion" are not small. A small figure turns up by chance, so it anchors no scope word, backs no bigger figure
+ * and is no shared figure of a translation.
+ */
+export const small = (f) => (f.size ?? 1) === 1 && Number.isInteger(Number(f.digits)) && Number(f.digits) < 10;
+
+// Words after a bare digit that count nothing ("step 3 of 5", "the 3rd", "3 pm"): such a digit counts no word, so it is no counted figure.
+// Hindi/Urdu small words after a year ("2025 mein" = in 2025) count nothing either.
+const NOT_COUNTED = new Set(['mein', 'me', 'ko', 'ne', 'ka', 'ki', 'ke', 'se', 'par', 'pe', 'tak', 'hai', 'hain', 'tha', 'thi', 'aur', 'ya', 'bhi', 'toh', 'of', 'to', 'and', 'or', 'in', 'on', 'at', 'for', 'by', 'with', 'the', 'a', 'an', 'is', 'are', 'was', 'were', 'be', 'has', 'have', 'had', 'will', 'would', 'can', 'could', 'as', 'from', 'that', 'this', 'but', 'if', 'so', 'than', 'then', 'it', 'its', 'we', 'you', 'they', 'he', 'she', 'am', 'pm', 'st', 'nd', 'rd', 'th', 'out', 'up', 'down', 'off', 'not']); // hinglish-ok: words read in scripts, not UI text
+/** True when a word right after a figure is something it counts ("users" of "3 users"). */
+export const countedWord = (word) => !!word && !NOT_COUNTED.has(word);
+const DATE_WORDS = new Set(['in', 'since', 'by', 'from', 'until', 'till', 'of', 'year', 'saal', 'san']); // hinglish-ok: Hindi/Urdu "year" words as read in scripts, not UI
+const MONTH_WORDS = new Set([...MONTHS, 'jan', 'feb', 'mar', 'apr', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec']);
+
+// A year is a BARE four-digit number (no comma, currency sign, size word, percent or unit word: "₹1,999", "$2,000", "2000K" are figures) that
+// is dated by a date word before it ("in 2025"), a month beside it ("October 2025"), or counts no word ("Launched 2025.", "2025 and"). "2000 users" and "2000 a month" count something: a figure.
+export const isYear = (f) => /^(19|20)\d\d$/.test(f.digits) && !f.text.includes(',') && !f.unit && f.size === 1
+  && (DATE_WORDS.has(f.prev) || MONTH_WORDS.has(f.prev) || MONTH_WORDS.has(f.next) || !f.next || (NOT_COUNTED.has(f.next) && f.next !== 'a' && f.next !== 'an'));
+
+// The currency that ends a stated rate ("$1 = ₹94.96", "$1 = Rs 94.96"); "Rsomething" is no currency. One definition for the rate and its base.
+const RATE_TO = String.raw`(?:[₹$€£]|Rs(?![a-z])\.?)`;
+const RATE_EQ = String.raw`\s*(?:=|≈|~)\s*`;
+const RATE_BASE = new RegExp(`^${RATE_EQ}${RATE_TO}`, 'i');
+
+
+/**
+ * The figures of a claim worth checking: years and bare single digits ("1 tip", "2 takes") are left out; "5 million", "2x", "$3" and "5%" are figures.
+ * counted: a bare single digit that counts a word ("3 users") is a figure too (a claim says what it says: "3 users" is not "2000 users").
+ */
+export function numbersIn(text, { counted = false } = {}) {
   const s = String(text ?? '');
-  const rateBase = (f) => f.digits === '1' && /^\s*[=≈~]\s*(?:[₹$€£]|Rs\.?)/i.test(s.slice(f.index + f.text.length)); // the "$1" of "$1 = ₹94.96" is a rate's base, not a price
+  const rateBase = (f) => f.digits === '1' && RATE_BASE.test(s.slice(f.index + f.text.length)); // the "$1" of "$1 = ₹94.96" is a rate's base, not a price
   const marked = (f) => f.size > 1 || /(?:%|per\s?cent)$/i.test(f.text) || /\dx$/i.test(f.text) || (/^[₹$€£]/.test(f.text) && !rateBase(f)); // a size, a percent, a price or a multiplier says what the digit counts
-  return figuresIn(text).filter((f) => f.digits && !/^(19|20)\d\d$/.test(f.digits) && (f.digits.replace('.', '').length >= 2 || marked(f)));
+  return figuresIn(text).filter((f) => f.digits && !isYear(f) && (f.digits.replace('.', '').length >= 2 || marked(f) || f.unit === '₹' || (counted && countedWord(f.next))));
 }
 
-const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+// equal values are near (also two infinities); an infinite value is near no finite one
+const near = (a, b) => a === b || (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)));
 /** Two figures may be the same fact: equal values, and no units that disagree ("36 months" is not "36 hours"). */
 export const sameFigure = (a, b) => near(a.value, b.value) && (!a.unit || !b.unit || a.unit === b.unit);
+
+/**
+ * A figure of a claim is backed by a figure of the source: the same value, and both count the same thing. A size word ("5 million", "4K",
+ * "$2 billion") and a small figure ("3", "$3", "5%", "2x") agree only when both sides carry the same unit; full digits against a size word
+ * with no unit on either side also need the same counted word ("5 million users" = "5,000,000 users"; "4K" with another word or none after
+ * it backs no "4,000"). A unit on one side only never counts.
+ */
+export function backs(f, g) {
+  if (!sameFigure(f, g)) return false;
+  const sized = (x) => (x.size ?? 1) > 1;
+  if (!(sized(f) || sized(g) || small(f) || small(g))) return true;
+  if (f.unit !== g.unit) return false;
+  return !!f.unit || sized(f) === sized(g) || (!!f.next && f.next === g.next);
+}
+
+/** The English number words of a text as figures, each with the word it counts: "three users" is { value: 3, next: 'user', text: 'three', index, … }. */
+export function spelledIn(text) {
+  const s = String(text ?? '');
+  return figuresIn(s, { spelled: true }).filter((f) => /^[a-z]/i.test(f.text));
+}
 
 /** True when a figure is specific enough not to turn up by chance on another page: three significant digits or more. */
 export const specificFigure = (f) => f.digits.replace('.', '').replace(/^0+/, '').replace(/0+$/, '').length >= 3;
 
 // "$1 = ₹94.96": a stated exchange rate.
-const RATE = /([₹$€£])\s?1\s?(?:=|≈|~)\s?([₹$€£])\s?(\d[\d,]*(?:\.\d+)?)/g;
+const RATE = new RegExp(String.raw`([₹$€£])\s?1${RATE_EQ}(${RATE_TO})\s?(${DIGITS})`, 'gi');
 
 /** The exchange rates a text states: [{ from, to, value, decimals, text }]. */
 export function ratesIn(text) {
   return [...String(text ?? '').matchAll(RATE)].map((m) => {
     const digits = m[3].replace(/,/g, '');
-    return { from: m[1], to: m[2], value: Number(digits), decimals: digits.split('.')[1]?.length ?? 0, text: m[0] };
+    return { from: m[1], to: /^rs/i.test(m[2]) ? '₹' : m[2], value: Number(digits), decimals: digits.split('.')[1]?.length ?? 0, text: m[0] };
   });
 }
 
@@ -203,3 +269,6 @@ export function workedOut(target, own, { shared = [], rates = [] } = {}) {
   }
   return null;
 }
+
+/** The text with the commas inside its figures hidden ("₹1,499" becomes "₹1_499"), same length: split it at commas without cutting a figure. */
+export const maskCommas = (text) => String(text ?? '').replace(NUMBER, (m) => m.replace(/,/g, '_'));
