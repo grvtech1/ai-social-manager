@@ -172,22 +172,22 @@ function versionsIn(text) {
   return [...joined, ...spaced].sort((a, b) => a.index - b.index);
 }
 
-/** A version the claim names that the source names differently, or not at all: { match, why } or null. */
+/** What the source says to one version of the claim: { match, why } or null (the same, or more than the claim says). */
+function versionOne(v, s) {
+  const same = s.versions.filter((x) => x.base === v.base);
+  if (!same.length) return s.words.has(v.base) && !s.versions.length ? verdict('review', `The claim says "${v.text}", the source does not say which version.`) : null;
+  if (same.some((x) => x.version === v.version && x.tier === v.tier)) return null;
+  const sameVersion = same.filter((x) => x.version === v.version);
+  if (!sameVersion.length) return verdict('different_entity', `The claim says "${v.text}", the source says "${same[0].text}": a different version.`);
+  if (!v.tier) return null; // the source names more than the claim: left as it was
+  if (sameVersion.every((x) => !x.tier)) return verdict('review', `The claim says "${v.text}", the source does not say which version.`);
+  return verdict('different_entity', `The claim says "${v.text}", the source says "${sameVersion[0].text}": a different model.`);
+}
+
+/** Every version the claim names is read: the first different_entity (in claim order), else the first review, else null. */
 function versionVerdict(c, s) {
-  for (const v of c.versions) {
-    const same = s.versions.filter((x) => x.base === v.base);
-    if (!same.length) {
-      if (s.words.has(v.base) && !s.versions.length) return verdict('review', `The claim says "${v.text}", the source does not say which version.`);
-      continue;
-    }
-    if (same.some((x) => x.version === v.version && x.tier === v.tier)) continue;
-    const sameVersion = same.filter((x) => x.version === v.version);
-    if (!sameVersion.length) return verdict('different_entity', `The claim says "${v.text}", the source says "${same[0].text}": a different version.`);
-    if (!v.tier) continue; // the source names more than the claim: left as it was
-    if (sameVersion.every((x) => !x.tier)) return verdict('review', `The claim says "${v.text}", the source does not say which version.`);
-    return verdict('different_entity', `The claim says "${v.text}", the source says "${sameVersion[0].text}": a different model.`);
-  }
-  return null;
+  const found = c.versions.map((v) => versionOne(v, s)).filter(Boolean);
+  return found.find((x) => x.match === 'different_entity') ?? found[0] ?? null;
 }
 
 /** One action both sides give, with no tense in common: a review that names both tenses, or null. */
@@ -211,10 +211,13 @@ function namesIn(text) {
     .map((m) => ({ name: m.name.toLowerCase(), strong: !m.start || /[A-Z0-9]/.test(m.name.slice(1)) || all.some((o) => o !== m && !o.start && o.name === m.name) }));
 }
 
+// A4f: a one-digit figure ("$3", "5%", "4K", "2x") is a requirement of the claim only: it is no anchor of a scope word, it never backs a bigger figure and it never counts as a shared figure
+const small = (f) => f.digits.replace('.', '').length < 2;
+
 /** The scope words ("only", "all") of a text, each with the nearest figure of its clause (or none): [{ word, figure }]. */
 function scopeItems(text, readOf) {
   return String(text ?? '').split(/[,;:]|\bbut\b/i).flatMap((clause) => {
-    const spots = [...numbersIn(clause), ...spokenFigures(clause, readOf)];
+    const spots = [...numbersIn(clause).filter((f) => !small(f)), ...spokenFigures(clause, readOf)];
     return [...clause.toLowerCase().matchAll(/[a-z]+/g)].filter((m) => SCOPE.has(m[0])).map((m) => ({
       word: m[0],
       figure: spots.reduce((a, f) => (!a || Math.abs(f.index - m.index) < Math.abs(a.index - m.index) ? f : a), null),
@@ -299,18 +302,18 @@ function translated(c, s) {
   const digitsIn = (r, v) => r.printed.includes(v);
   // a figure with two values is a translation when either one is printed on the other side (and neither is said the same way there)
   const said = (r, other) => r.spokenGroups.some((group) => !group.some((v) => other.spoken.includes(v)) && group.some((v) => !r.plain.includes(v) && digitsIn(other, v)));
-  return said(c, s) || (said(s, c) && !c.figures.some((f) => s.figures.some((g) => sameFigure(f, g))));
+  return said(c, s) || (said(s, c) && !c.figures.some((f) => !small(f) && s.figures.some((g) => !small(g) && sameFigure(f, g))));
 }
 
 /** The scope words of each side that belong to a figure both have (or to none): a clause's "only 20" says nothing about "100". */
 function scopeWords(c, s) {
-  const has = (r, f) => f === null || [...r.figures, ...r.spoken.map((value) => ({ value, unit: '' }))].some((g) => sameFigure(g, f));
+  const has = (r, f) => f === null || [...r.figures.filter((g) => !small(g)), ...r.spoken.map((value) => ({ value, unit: '' }))].some((g) => sameFigure(g, f));
   const words = (r, other) => new Set(r.scope.filter((x) => has(other, x.figure)).map((x) => x.word));
   return [words(c, s), words(s, c)];
 }
 
 function figureVerdict(c, s) {
-  const unmatched = c.figures.filter((f) => !s.figures.some((g) => sameFigure(f, g)) && !s.plain.includes(f.value));
+  const unmatched = c.figures.filter((f) => !s.figures.some((g) => (small(f) || !small(g)) && sameFigure(f, g)) && !s.plain.includes(f.value));
   if (!unmatched.length) return null;
   const plainSpare = s.plain.filter((v) => !c.figures.some((f) => f.value === v)).map((value) => ({ value, unit: '' }));
   const spare = [...s.figures.filter((g) => !c.figures.some((f) => sameFigure(f, g))), ...plainSpare];

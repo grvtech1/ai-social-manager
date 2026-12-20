@@ -11,7 +11,7 @@ const MONTH_DAY = new RegExp(`\\b${MONTH_RE}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\
 const NOT_FIGURES = [/\b\d{4}-\d{2}-\d{2}\b/g, /\b\d{1,2}:\d{2}\b/g];
 // A figure: 41, 41.5, 23,000, ₹1,499, $0.60, 72%, 10 lakh, $10M, 2.5x. Never the tail of a word or a version tag
 // ("A20", "v1.1").
-const NUMBER = /(?:([₹$€£])\s?)?(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?!\d)(?:\s?(%)|\s?(percent|crore|lakh|million|billion|bn|mn)\b|([kmbx])\b)?/gi;
+const NUMBER = /(?:([₹$€£])\s?)?(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?!\d)(?:\s?(%)|\s?(percent|per\s?cent|crore|lakh|million|billion|bn|mn)\b|([kmbx])\b)?/gi;
 const SIZE = { crore: 1e7, lakh: 1e5, million: 1e6, mn: 1e6, m: 1e6, billion: 1e9, bn: 1e9, b: 1e9, k: 1e3 };
 // The word after a figure that says what it counts, in English or Hinglish ("34 hours", "34 ghante", "48MP").
 const UNIT_WORDS = {
@@ -24,7 +24,7 @@ const UNIT_WORDS = {
   year: ['year', 'years', 'yr', 'yrs', 'saal'],
   gb: ['gb'], tb: ['tb'], mb: ['mb'], mp: ['mp', 'megapixel', 'megapixels'], mah: ['mah'], fps: ['fps'], hz: ['hz'], nm: ['nm', 'nanometer'], mm: ['mm'], cm: ['cm'],
   tokens: ['token', 'tokens'],
-  pt: ['point', 'points', 'pts'],
+  pt: ['point', 'points', 'pts', 'percentage'],
   '₹': ['rupee', 'rupees', 'rs', 'inr'],
   $: ['dollar', 'dollars', 'usd'],
   x: ['guna', 'times'],
@@ -79,7 +79,7 @@ export function figuresIn(text, { spelled = false } = {}) {
     while (k < skip.length && skip[k][1] <= at) k += 1;
     if (k < skip.length && skip[k][0] <= at) continue;
     const digits = m[2].replace(/,/g, '').replace(/\.$/, '');
-    const word = (m[3] ?? m[4] ?? m[5] ?? '').toLowerCase();
+    const word = (m[3] ?? m[4] ?? m[5] ?? '').toLowerCase().replace(/\s+/g, '');
     const size = SIZE[word] ?? 1;
     const after = unitAfter(s, m.index + m[0].length);
     const unit = m[1] ?? (word === '%' || word === 'percent' ? '%' : word === 'x' ? 'x' : after?.unit ?? '');
@@ -96,9 +96,12 @@ export function figuresIn(text, { spelled = false } = {}) {
   return out;
 }
 
-/** The figures of a claim worth checking: years and single digits ("1 tip", "2 takes") are left out. */
+/** The figures of a claim worth checking: years and bare single digits ("1 tip", "2 takes") are left out; "5 million", "2x", "$3" and "5%" are figures. */
 export function numbersIn(text) {
-  return figuresIn(text).filter((f) => f.digits && !/^(19|20)\d\d$/.test(f.digits) && f.digits.replace('.', '').length >= 2);
+  const s = String(text ?? '');
+  const rateBase = (f) => f.digits === '1' && /^\s*[=≈~]\s*(?:[₹$€£]|Rs\.?)/i.test(s.slice(f.index + f.text.length)); // the "$1" of "$1 = ₹94.96" is a rate's base, not a price
+  const marked = (f) => f.size > 1 || /(?:%|per\s?cent)$/i.test(f.text) || /\dx$/i.test(f.text) || (/^[₹$€£]/.test(f.text) && !rateBase(f)); // a size, a percent, a price or a multiplier says what the digit counts
+  return figuresIn(text).filter((f) => f.digits && !/^(19|20)\d\d$/.test(f.digits) && (f.digits.replace('.', '').length >= 2 || marked(f)));
 }
 
 const near = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
