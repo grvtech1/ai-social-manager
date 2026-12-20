@@ -5,6 +5,7 @@ import { settingsA, settingsB } from './en.settings.js';
 import { compare } from './en.stats-compare.js';
 import { context } from './en.context.js';
 import { risoReel, fromScript } from './en.riso.js';
+import { imported } from './en.imported.js';
 
 const deepFreeze = (o) => {
   for (const v of Object.values(o)) if (v && typeof v === 'object') deepFreeze(v);
@@ -416,14 +417,7 @@ export const STRINGS = deepFreeze({
       title: 'Value check {passed} of {total}', mustPass: 'must pass', passed: 'Passed', todo: 'To fix', shrunk: 'Some text was shrunk to fit: {list}', sources: 'Sources: check the facts',
     },
     look: { label: 'Look', dialogTitle: 'Make a new post with this look', title: 'Look: {name}', note: 'Pick another look and the app makes a new post about the same thing. This post is set aside.', apply: 'Make it with this look', instructions: 'What should change? (optional)', rewriting: 'Making a new post with this look.' },
-    imported: {
-      readOnly: 'Imported design · read-only', pending: 'Imported design · checks pending', failed: 'Imported design · checks failed', notVerified: 'Imported design · not verified',
-      why: "Imported designs can't be edited here. Copy it to a template to change it.",
-      pendingNote: 'The app has not finished checking the saved pictures.', failedNote: 'The check found a picture that is missing or changed. Fix the files, then run the checks again.', notVerifiedNote: 'This design was filed before the app kept proof of its pictures.',
-      copy: 'Copy to template', copyHelp: 'Makes a new post you can edit. This design stays as it is.', copied: 'A copy was made. You can edit it.',
-      approveBlocked: 'The checks of this imported design are not finished or have failed. Run the checks again.', more: 'and {n} more',
-      runChecks: 'Run checks again', checking: 'Checking now', checksQueued: 'The checks are running.',
-    },
+    imported,
     where: {
       title: 'Where it goes', instagram: 'Instagram carousel, {pictures} (2 to 10 allowed)', facebook: 'Facebook Page, the same pictures', youtube: 'YouTube: post it by hand, then mark it posted',
       schedule: 'Image posts cannot be scheduled. Publish when you are ready.', publishInstagram: 'Publish to Instagram', publishFacebook: 'Publish to Facebook', publishFacebookPage: 'Publish to Facebook ({page})', publishing: 'Publishing…',
