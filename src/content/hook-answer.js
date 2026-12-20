@@ -183,13 +183,16 @@ export const isOwnerChoice = (owner) => owner?.hookChoice?.chosenBy === 'owner';
 
 /**
  * The record after the hook on screen changed (D-A6-4): his own record is made again for the hook now shown (same revision
- * unless one is given), an app record is dropped. The hook itself is never changed. `on` = { shown, angle, contentRevision }.
+ * unless one is given); so is any record, or none, when he typed that hook himself (`byOwner` and the hook differs from
+ * `previous`, the one shown before his edit); otherwise an app record is dropped. The hook itself is never changed.
+ * `on` = { shown, angle, contentRevision, byOwner, previous, format }.
  */
 function followed(choice, on, units) {
-  if (!choice || !on?.shown || plain(choice.text) === plain(on.shown)) return choice;
-  if (choice.chosenBy !== 'owner') return null;
-  const offer = hookOffer(on.shown, { units, angle: on.angle ?? choice.angle });
-  return makeHookChoice(offer, { chosenBy: 'owner', contentRevision: on.contentRevision ?? choice.contentRevision, format: choice.format });
+  if (!on?.shown || (choice && plain(choice.text) === plain(on.shown))) return choice;
+  const typed = Boolean(on.byOwner) && plain(on.previous) !== plain(on.shown);
+  if (choice?.chosenBy !== 'owner' && !typed) return choice ? null : choice;
+  const offer = hookOffer(on.shown, { units, angle: on.angle ?? choice?.angle ?? 'result' });
+  return makeHookChoice(offer, { chosenBy: 'owner', contentRevision: on.contentRevision ?? choice?.contentRevision ?? 0, format: choice?.format ?? on.format });
 }
 
 /**
@@ -225,8 +228,12 @@ export function flagPackage(pkg) {
   return !pkg?.hooks || next.hookChoice?.offerId === pkg.hookChoice?.offerId ? next : withHookOffer(next, at);
 }
 
-/** The same for an image post's spec: the hook on screen is the cover's. opts: contentRevision, angleOf(text). */
-export function flagSpec(spec, { contentRevision, angleOf } = {}) {
+/**
+ * The same for an image post's spec: the hook on screen is the cover's. opts: contentRevision, angleOf(text), and for his
+ * own edit byOwner + previous (the cover hook before it), so a hook he typed becomes his pick.
+ */
+export function flagSpec(spec, { contentRevision, angleOf, byOwner = false, previous = null } = {}) {
   const shown = spec?.slides?.[0]?.type === 'cover' ? spec.slides[0].hook : null;
-  return flagged(spec, specUnits(spec), typeof shown === 'string' && shown ? { shown, angle: angleOf?.(shown), contentRevision } : null);
+  const on = { shown, angle: angleOf?.(shown), contentRevision, byOwner, previous, format: 'image_post' };
+  return flagged(spec, specUnits(spec), typeof shown === 'string' && shown ? on : null);
 }

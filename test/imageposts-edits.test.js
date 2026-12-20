@@ -158,7 +158,7 @@ test('A6: swapping the hook records his choice with its answer link; an edit tha
   db.close();
 });
 
-test('D-A6-4 an owner edit of the cover hook re-records his pick for the hook on screen (new text, new answer link); an app record is dropped', () => {
+test('D-A6-4 an owner edit of the cover hook records his pick for the hook on screen (new text, new answer link), over his record, an app record or none', () => {
   const db = freshDb();
   const sample = TEMPLATE_SAMPLES.chat;
   const booking = 'Booking se pehle Muse aapse *poochta* hai?'; // hinglish-ok: test fixture
@@ -172,7 +172,14 @@ test('D-A6-4 an owner edit of the cover hook re-records his pick for the hook on
   assert.equal(after.hookChoice.contentRevision, 'rev-1', 'the revision his edit started from');
   assert.equal(after.hookChoice.answerRef.slideId, 'slide-3');
   assert.equal(after.slides[0].hook, booking, 'the hook itself is only what he wrote');
+  // updateSpec is only ever his edit: a cover hook he typed is his pick, whatever the record said before (A7 T6 finding)
   const app = postWith(db, { ...sample, slides, hookChoice: record('app') });
-  assert.equal(edit(app).spec.hookChoice, null);
+  assert.deepEqual([edit(app).spec.hookChoice?.chosenBy, getImagePost(db, app.id).spec.hookChoice?.text], ['owner', booking]);
+  const none = postWith(db, { ...sample, slides });
+  assert.deepEqual([edit(none).spec.hookChoice?.chosenBy, getImagePost(db, none.id).spec.hookChoice?.format], ['owner', 'image_post']);
+  // an edit of another slide is not a pick: no record appears, and an app record of the hook on screen stays the app's
+  const other = (post) => updateSpec(db, post.id, { ...post.spec, slides: post.spec.slides.map((s, i) => (i === 1 ? { ...s, heading: 'Naya heading' } : s)) }); // hinglish-ok: test fixture
+  assert.equal(other(postWith(db, { ...sample, slides })).spec.hookChoice ?? null, null);
+  assert.equal(other(postWith(db, { ...sample, slides, hookChoice: record('app') })).spec.hookChoice.chosenBy, 'app');
   db.close();
 });
